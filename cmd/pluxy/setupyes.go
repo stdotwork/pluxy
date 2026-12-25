@@ -99,6 +99,7 @@ func runSetupYes(x *invocation) error {
 		return err
 	}
 	r.updateCheck()
+	r.rep.Core.ServiceCommand = f.serviceCommand
 	r.add(r.doneStep(f))
 	return r.end()
 }
@@ -340,13 +341,13 @@ func installedProviders(f walkFacts) []string {
 
 func (r *setupRun) accountsStep(f walkFacts) setupStep {
 	if f.done("accounts") {
-		var names []string
+		var working []string
 		for _, a := range f.accounts {
 			if accountServes(a, f.running) {
-				names = append(names, cmpOr(a.Name, a.ID))
+				working = append(working, a.ID)
 			}
 		}
-		return setupStep{Step: "accounts", State: stepDone, Text: "working accounts: " + joinNames(names)}
+		return setupStep{Step: "accounts", State: stepDone, Text: "working accounts: " + joinNames(f.accountNames(working))}
 	}
 	if f.skipped("accounts") {
 		return setupStep{Step: "accounts", State: stepSkipped, Text: "skipped earlier; pluxy takes no requests until an account works"}
@@ -455,6 +456,9 @@ func (r *setupRun) toolsStep(f walkFacts) setupStep {
 	if len(connect) == 1 {
 		restart = "; start it again if it is open, so it reads its new settings"
 	}
+	if includesCodex(connect...) {
+		restart += ". " + codexServerNote
+	}
 	return setupStep{Step: "tools", State: stepDone, Text: "connected " + joinNames(clientNames(connect)) + restart, Did: did, Next: hand}
 }
 
@@ -537,8 +541,11 @@ func (r *setupRun) end() error {
 		}
 	} else if waiting || failed {
 		r.x.printf("Setup is not finished: do what the steps above say, then run pluxy setup --yes again.\n")
-	} else if len(rep.Next) > 0 {
-		r.x.printf("Try it: %s sends one short message through pluxy, as that tool would.\n", r.x.cell(rep.Next[0]))
+	} else {
+		if len(rep.Next) > 0 {
+			r.x.printf("Try it: %s sends one short message through pluxy, as that tool would.\n", r.x.cell(rep.Next[0]))
+		}
+		r.x.sayStartsWithComputer(rep.Core.ServiceCommand)
 	}
 	switch {
 	case failed:

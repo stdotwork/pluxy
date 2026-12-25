@@ -18,7 +18,7 @@ import { providerName } from "../parts";
 import { type Masker, usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
 import { Badge, Notice, useCopy, useKit } from "../ui";
-import { cpaFound, joinNames, kindTitle, onComputer, providerPicks } from "./setup.helpers";
+import { cpaFound, joinNames, kindTitle, onComputer, providerPicks, settleApply } from "./setup.helpers";
 import {
   type Across,
   across,
@@ -158,11 +158,12 @@ const t = strings("setupSwitch", {
     other:
       "{count} accounts that share a sign-in with CLIProxyAPI are now off in pluxy, so the two never renew the same sign-in. They are still in pluxy: switching to pluxy again turns them back on.",
   },
-  nextInstall: "Next, install {names}: the copied accounts use it.",
   needLine: { one: "{what} uses {name}.", other: "{what} use {name}." },
   needSignIns: { one: "{count} sign-in", other: "{count} sign-ins" },
   needKeys: { one: "{count} API key", other: "{count} API keys" },
   needAccounts: { one: "{count} account", other: "{count} accounts" },
+  notReady:
+    "pluxy could not turn on {name}, so its accounts take no requests yet. Turn it on in the next step.",
   notOffered: {
     one: "This pluxy does not offer {names}, so the accounts that need it cannot be used yet.",
     other: "This pluxy does not offer {names}, so the accounts that need them cannot be used yet.",
@@ -233,7 +234,7 @@ type Screen =
       was: Was;
       version?: string;
     }
-  | { kind: "result"; mode: Mode; plan: Plan; left?: SetupSwitched; was: Was }
+  | { kind: "result"; mode: Mode; plan: Plan; left?: SetupSwitched; was: Was; notReady?: NotReady[] }
   | { kind: "refused"; mode: Mode; key: string; refusal: Refusal }
   | { kind: "lost"; mode: Mode; lastBefore?: string }
   | { kind: "dropped"; mode: Mode };
@@ -252,6 +253,20 @@ const fromSwitch = (r: SwitchReport): Plan => ({
   steps: r.steps,
   advice: r.advice,
 });
+
+interface NotReady {
+  id: string;
+  why: string;
+}
+
+async function getReady(api: Pick<Api, "applySetup">, ids: string[]): Promise<NotReady[]> {
+  const reply = await api.applySetup(ids);
+  return ids.flatMap((id) => {
+    const settled = settleApply(reply, id);
+    if (settled.kind === "done") return [];
+    return [{ id, why: settled.kind === "failed" ? (problem(settled.reply) ?? "") : "" }];
+  });
+}
 
 interface Settled {
   status: number;
@@ -764,8 +779,10 @@ export function SwitchStep(props: { nav: SetupNav }) {
     busy.current = true;
     setScreen({ ...plan, kind: "running" });
     const out = await call(api, plan.mode, plan.target, false, plan.version);
-    busy.current = false;
-    if (out.status === 401) return unauthorized();
+    if (out.status === 401) {
+      busy.current = false;
+      return unauthorized();
+    }
     if (out.status === 0) {
       setScreen({ kind: "lost", mode: plan.mode, lastBefore: cpaFound(latest.current)?.last_import?.at });
     } else if (!out.plan) {
@@ -776,14 +793,20 @@ export function SwitchStep(props: { nav: SetupNav }) {
         refusal: { status: out.status, message: out.message },
       });
     } else {
-      const needs = (out.plan.import?.needs ?? []).filter((need) => offered.has(need.pick));
-      if (needs.length > 0) {
-        s.setChoices((c) => ({ ...c, ...Object.fromEntries(needs.map((need) => [need.pick, true])) }));
-      }
-      setScreen({ kind: "result", mode: plan.mode, plan: out.plan, left: plan.left, was: plan.was });
+      const needs = (out.plan.import?.needs ?? []).map((need) => need.pick).filter((id) => offered.has(id));
+      const notReady = plan.mode === "copy" && needs.length > 0 ? await getReady(api, needs) : [];
+      setScreen({
+        kind: "result",
+        mode: plan.mode,
+        plan: out.plan,
+        left: plan.left,
+        was: plan.was,
+        notReady,
+      });
     }
+    busy.current = false;
     s.reload();
-    if (plan.mode !== "copy") kit.extensionsChanged();
+    kit.extensionsChanged();
   };
 
   const checkAgain = async (mode: Mode) => {
@@ -981,7 +1004,7 @@ export function SwitchStep(props: { nav: SetupNav }) {
         );
       }
       const needs = plan.import?.needs ?? [];
-      const ticked = needs.filter((need) => offered.has(need.pick));
+      const ready = needs.filter((need) => offered.has(need.pick));
       const missing = needs.filter((need) => !offered.has(need.pick));
       const link = panelAt(origin, plan.address ?? "");
       const start = plan.steps.find((x) => x.what === "start CLIProxyAPI");
@@ -1027,11 +1050,10 @@ export function SwitchStep(props: { nav: SetupNav }) {
               )}
             </>
           )}
-          {ticked.length > 0 && (
+          {ready.length > 0 && (
             <section class="setup-switch-section">
-              <p>{t("nextInstall", { names: joinNames(ticked.map((need) => pickName(need.pick))) })}</p>
               {plan.import &&
-                ticked.map((need) => {
+                ready.map((need) => {
                   const counts = plan.import ? needCounts(plan.import, need) : undefined;
                   return counts ? (
                     <p class="muted" key={need.pick}>
@@ -1045,6 +1067,12 @@ export function SwitchStep(props: { nav: SetupNav }) {
                 })}
             </section>
           )}
+          {shown.notReady?.map(({ id, why }) => (
+            <Notice key={id} tone="warn">
+              {t("notReady", { name: pickName(id) })}
+              {why && ` ${why}`}
+            </Notice>
+          ))}
           {missing.length > 0 && (
             <p>
               {t("notOffered", {

@@ -32,6 +32,8 @@ type coreStart struct {
 	Log          string `json:"log,omitempty"`
 	StartsAtBoot bool   `json:"starts_at_boot,omitempty"`
 	Why          string `json:"why,omitempty"`
+
+	ServiceCommand string `json:"service_command,omitempty"`
 }
 
 type startPlan struct {
@@ -168,7 +170,7 @@ func (x *invocation) startAsProcess(p *startPlan) (coreStart, error) {
 	if err := os.MkdirAll(logs, 0o700); err != nil {
 		return st, err
 	}
-	st.Log = filepath.Join(logs, "background.log")
+	st.Log = filepath.Join(logs, service.ProcessFile)
 	log, err := os.OpenFile(st.Log, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return st, err

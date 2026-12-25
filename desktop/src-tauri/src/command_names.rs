@@ -19,6 +19,8 @@ pub const COMMANDS: &[&str] = &[
     "core_rollback",
     "core_adopt",
     "key_entry",
+    "view_home",
+    "view_device",
     "certificate_choose",
     "management_key_rotate",
     "sign_out",

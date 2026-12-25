@@ -39,6 +39,7 @@ import { type Feed, standInBrowser, startFeed } from "./feed";
 import { buildFirstRunFixtures } from "./first-run";
 import { buildGrokFixtures } from "./grok";
 import { buildHermesFixtures } from "./hermes";
+import { runHomeView } from "./home-view";
 import { runInstances } from "./instances";
 import { buildLauncherFixtures } from "./launcher";
 import { buildOmpFixtures } from "./omp";
@@ -92,6 +93,7 @@ const REFUSED = /not allowed( on window|\. Permissions associated| by ACL)/;
 const TIMEOUT = 240_000;
 const USAGE_TIMEOUT = 480_000;
 const TRAY_TIMEOUT = 420_000;
+const HOME_VIEW_TIMEOUT = 600_000;
 
 type Mode = "managed" | "local" | "remote";
 interface TestPackage {
@@ -2862,6 +2864,22 @@ func main() {
         c.proc.stdin?.end();
         await new Promise((r) => c.proc.once("exit", r));
       }
+    }
+
+    if (runsSession("home view")) {
+      const h = await runHomeView({
+        bin,
+        probe,
+        appImage,
+        identifier,
+        repoDir,
+        timeoutMs: HOME_VIEW_TIMEOUT,
+        sessions,
+        stopSession,
+        removeRun,
+      });
+      if (h.setup !== undefined) throw new SetupError(h.setup);
+      problems.push(...h.problems.map((x) => `home view: ${x}`));
     }
 
     if (runsSession("packaged")) {

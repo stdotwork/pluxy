@@ -27,11 +27,7 @@ export interface StreamEnd {
 }
 
 export type Feature =
-  | "signOut"
-  | "rotateManagementKey"
-  | "confirmsKeyReplacement"
-  | "httpOnly"
-  | "followsCoreAddress";
+  "signOut" | "rotateManagementKey" | "confirmsKeyReplacement" | "httpOnly" | "followsCoreAddress";
 
 export interface Host {
   call<T>(method: Method, path: string, body?: unknown, options?: CallOptions): Promise<Reply<T>>;

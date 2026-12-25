@@ -3,7 +3,7 @@ import type { ComponentChildren } from "preact";
 import { renderToString } from "preact-render-to-string";
 import type { ActiveRequest, UsageEvent } from "../kit/api";
 import { RequestLines } from "../kit/pages/requestLines";
-import { RequestPane } from "../kit/pages/requestPane";
+import { RequestPane, type SignIn } from "../kit/pages/requestPane";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 
@@ -34,7 +34,12 @@ const shown = (html: string) =>
 const hidden = (tree: ComponentChildren) =>
   renderToString(<PrivacyContext.Provider value={privacyMasks(true)}>{tree}</PrivacyContext.Provider>);
 
-function Pane(props: { e: UsageEvent; trace?: "link" | "text" }) {
+function Pane(props: {
+  e: UsageEvent;
+  trace?: "link" | "text";
+  signIn?: (account: string) => SignIn | undefined;
+  identities?: string[];
+}) {
   return (
     <KitContext.Provider value={KIT}>
       <RequestPane
@@ -43,6 +48,8 @@ function Pane(props: { e: UsageEvent; trace?: "link" | "text" }) {
         choiceName={nameOf}
         idOf={(id) => id}
         editable={() => true}
+        signIn={props.signIn ?? (() => undefined)}
+        identities={props.identities}
         trace={props.trace ?? "link"}
         onClose={() => {}}
       />
@@ -159,4 +166,94 @@ test("an opened request's trace is a link to its log, or copyable text only when
   const text = renderToString(<Pane e={event()} trace="text" />);
   expect(text).not.toContain('href="#/settings/logging/');
   expect(text).toContain('data-part="trace-id"');
+});
+
+const inHours = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
+const untried = (fields: Partial<UsageEvent>) =>
+  event({ failed: true, status: 503, account: undefined, tokens: {}, error: "from core", ...fields });
+
+test("a request no account could take lists the first one back first, and says who that is", () => {
+  const html = renderToString(
+    <Pane
+      e={untried({
+        status: 429,
+        error_code: "quota",
+        left_out: [
+          { account: "Key", state: "other_pool" },
+          { account: "Off", state: "disabled" },
+          { account: "acc_a", state: "exhausted", until: inHours(3) },
+          { account: "acc_b", state: "exhausted", until: inHours(1) },
+        ],
+      })}
+    />,
+  );
+  expect(plain(html)).toMatch(/No account could take it\. Beta is back first, [^.]+\./);
+  const listed = [...html.matchAll(/<li>([^:<]+):/g)].map((m) => m[1]);
+  expect(listed).toEqual(["Beta", "Alpha", "Off", "Key"]);
+  expect(plain(html)).not.toContain("from core");
+  expect(html).not.toMatch(/data-variant="primary"/);
+});
+
+test("no account is called back first once another one's time has passed", () => {
+  const html = renderToString(
+    <Pane
+      e={untried({
+        status: 429,
+        error_code: "quota",
+        left_out: [
+          { account: "acc_a", state: "exhausted", until: inHours(-1) },
+          { account: "acc_b", state: "exhausted", until: inHours(1) },
+          { account: "Third", state: "exhausted", until: inHours(2) },
+        ],
+      })}
+    />,
+  );
+  expect(plain(html)).toContain("No account could take it.");
+  expect(plain(html)).not.toContain("is back first");
+});
+
+test("a request whose accounts all need sign-in says so, and its main button signs in while one still does", () => {
+  const e = untried({
+    error_code: "unavailable",
+    left_out: [
+      { account: "acc_a", state: "needs_login" },
+      { account: "acc_b", state: "needs_login" },
+    ],
+  });
+  const now = renderToString(
+    <Pane e={e} signIn={(id) => ({ label: "Sign in again", href: `#/accounts/${id}/sign-in` })} />,
+  );
+  expect(plain(now)).toContain("Needs sign-in");
+  expect(now).toContain('href="#/accounts/acc_a/sign-in"');
+  expect(plain(now)).toContain("Sign in again: Alpha");
+  expect(plain(now)).not.toContain("Open its log");
+  const other = renderToString(
+    <Pane e={e} signIn={(id) => (id === "acc_b" ? { label: "Sign in again", href: "#/b" } : undefined)} />,
+  );
+  expect(plain(other)).toContain("Sign in again: Beta");
+  const since = renderToString(<Pane e={e} />);
+  expect(plain(since)).not.toContain("Sign in again");
+  expect(plain(since)).toContain("Open its log");
+});
+
+test("a request an account refused shows the reason it was given, masked in privacy mode", () => {
+  const refused = event({
+    failed: true,
+    status: 401,
+    error_code: "auth",
+    error: "No seat left for owner@example.com",
+    tried: [{ account: "acc_b", provider: "pluxy/claude", result: "auth" }],
+  });
+  expect(plain(renderToString(<Pane e={refused} />))).toContain(
+    "Reason given: No seat left for owner@example.com",
+  );
+  const masked = plain(hidden(<Pane e={refused} identities={[]} />));
+  expect(masked).toContain("Reason given: No seat left for");
+  expect(masked).not.toContain("owner@example.com");
+  const named = plain(
+    hidden(<Pane e={{ ...refused, error: 'account "Team seat" has no seat' }} identities={["Team seat"]} />),
+  );
+  expect(named).toContain("has no seat");
+  expect(named).not.toContain("Team seat");
+  expect(plain(hidden(<Pane e={refused} />))).toContain("Reason given: ***");
 });

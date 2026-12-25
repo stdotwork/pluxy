@@ -321,7 +321,7 @@ func TestUsageRecordCarriesEveryFieldOfTheUsageEvent(t *testing.T) {
 		UpstreamModel: "u", ServedModel: "s", Provider: "p/x", Account: "a", AccountName: "Jane", ChainStep: 2, Why: "first", Attempts: 2,
 		Tried: []llm.Tried{{Account: "a", Result: "ok"}}, LeftOut: []llm.LeftOut{{Account: "b"}}, KeyID: "k", Label: "l", Package: "acme/x", Device: "d", DeviceName: "laptop",
 		ClientIP: "127.0.0.1", Failed: true, Status: 429, ErrorCode: "rate_limit", Error: "slow down", RetryAt: &retry, LatencyMS: 9, TTFTMS: &n, AccountKind: "oauth",
-		CostUSD: &cost, CostMissing: usage.MissingPrice, CostSource: usage.SourceUpstream, Reported: &cost, Price: &usage.AppliedPrice{Model: "m", Source: usage.SourceModelsDev,
+		CostUSD: &cost, CostMissing: usage.MissingPrice, CostSource: usage.SourceUpstream, Reported: &cost, PublicID: "acc_1", Price: &usage.AppliedPrice{Model: "m", Source: usage.SourceModelsDev,
 			Rates: usage.Rates{Input: 1, Output: 2, CacheRead: &cost, CacheWrite: &cost, Reasoning: &cost}, Above: 200000},
 		Tokens: usage.Tokens{Input: &n, Output: &n, Reasoning: &n, Cached: &n, CacheWrite: &n, Total: &n}}
 	v := reflect.ValueOf(e)

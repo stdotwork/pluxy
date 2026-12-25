@@ -47,6 +47,7 @@ type block struct {
 	until     time.Time
 	level     int
 	mark      uint64
+	prior     uint64
 	reason    *llm.Error
 	told      bool
 	window    int64
@@ -54,16 +55,43 @@ type block struct {
 	exhausted bool
 	check     time.Time
 	pass      bool
+	yields    bool
 	why       string
 	since     time.Time
+	rest      rest
 }
 
-func (b *block) live(now time.Time) bool { return b.until.After(now) && !b.pass }
+func (b *block) running(now time.Time) bool { return TimeLeft(b.until, now) > 0 }
+
+func (b *block) live(now time.Time) bool { return b.running(now) && !b.pass && !b.yields }
 
 type scopeState struct {
-	blocks [numBlockKinds]block
-	won    uint64
-	born   *list.Element
+	blocks   [numBlockKinds]block
+	won      uint64
+	answered uint64
+	born     *list.Element
+}
+
+func (st *scopeState) limitReset(now time.Time) time.Time {
+	b := &st.blocks[kindIndex(blockRateLimit)]
+	if b.reason == nil || b.reason.LimitResetsAt <= 0 {
+		return time.Time{}
+	}
+	reset := time.Unix(b.reason.LimitResetsAt, 0).UTC()
+	if !reset.After(now) || reset.Sub(now) > maxWindow {
+		return time.Time{}
+	}
+	return reset
+}
+
+func (s *State) modelLimitReset(id, model string, now time.Time) time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := s.scopes[scopeKey{kind: scopeModel, id: id, model: model}]
+	if st == nil {
+		return time.Time{}
+	}
+	return st.limitReset(now)
 }
 
 var (
@@ -160,14 +188,14 @@ func (s *State) oldest() uint64 {
 }
 
 func (s *State) needed(st *scopeState, cutoff time.Time) bool {
-	if st.lastEnd().After(cutoff) {
+	if st.lastEnd().After(cutoff) || !st.limitReset(cutoff).IsZero() {
 		return true
 	}
 	return st.guards(s.oldest())
 }
 
 func (st *scopeState) guards(running uint64) bool {
-	return st.won != 0 && running != 0 && running < st.won
+	return running != 0 && running < max(st.won, st.answered)
 }
 
 type lastFailure struct {
@@ -289,7 +317,7 @@ func (s *State) reserve(a *Account, model string, now time.Time) (uint64, bool) 
 	for _, k := range keys {
 		if st := s.scopes[k]; st != nil {
 			for i := range st.blocks {
-				if b := &st.blocks[i]; b.pass && b.until.After(now) {
+				if b := &st.blocks[i]; b.pass && b.running(now) {
 					b.pass, b.check = false, s.nextCheck(b.until, now)
 				}
 			}
@@ -297,6 +325,7 @@ func (s *State) reserve(a *Account, model string, now time.Time) (uint64, bool) 
 	}
 	s.seq++
 	s.claimProbe(p, s.seq)
+	s.claimRest(a, s.seq, now)
 	if banned {
 		ban.pass, ban.probe = false, s.seq
 		s.bans[a.ID] = ban
@@ -566,6 +595,7 @@ func (s *State) end(a *Account, seq uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.endProbe(a, seq)
+	s.releaseRest(a, seq)
 	delete(s.running, seq)
 	if len(s.order) > 2*len(s.running)+64 {
 		s.order = s.order[:0]
@@ -653,8 +683,10 @@ func (s *State) hold(a *Account, model string, now time.Time) holdBack {
 			continue
 		}
 		for i := range st.blocks {
-			if b := &st.blocks[i]; b.live(now) && b.until.After(h.until) {
-				h.until, h.block, h.key, h.kind = b.until, b, k, i
+			if b := &st.blocks[i]; b.live(now) {
+				if until := wallEnd(b.until, now); until.After(h.until) {
+					h.until, h.block, h.key, h.kind = until, b, k, i
+				}
 			}
 		}
 	}
@@ -673,7 +705,7 @@ func (s *State) passing(a *Account, model string, now time.Time) bool {
 	for _, k := range keysFor(a, model) {
 		if st := s.scopes[k]; st != nil {
 			for i := range st.blocks {
-				if b := &st.blocks[i]; b.pass && b.until.After(now) {
+				if b := &st.blocks[i]; b.pass && b.running(now) {
 					return true
 				}
 			}
@@ -760,8 +792,8 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 	if accepted(e) {
 		s.streakOK(a.ID, seq)
 	}
-	st := s.scopes[key]
-	if st != nil && st.won > seq {
+	st, yields := s.scopes[key], requestsOwn404(e)
+	if st != nil && (st.won > seq || yields && st.blocks[kindIndex(kind)].live(now)) {
 		return
 	}
 	s.maybeSweep(now)
@@ -777,6 +809,9 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 		}
 	}
 	b := &st.blocks[kindIndex(kind)]
+	if b.yields && !yields {
+		*b = block{}
+	}
 	var until time.Time
 	source, why, word := SourceBackoff, "", false
 	switch {
@@ -791,8 +826,10 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 		until = now.Add(fixed)
 	default:
 		step := b.level
-		if b.until.After(now) && step > 0 {
-			step--
+		if b.running(now) {
+			step = max(step-1, 0)
+		} else {
+			b.prior = b.mark
 		}
 		d := base << step
 		if d <= 0 || d >= ceiling {
@@ -803,10 +840,13 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 		}
 		d = d/2 + time.Duration(s.rand()*float64(d/2))
 		until = now.Add(d)
+		if unanswered(e) && key.kind == scopeEndpoint && seq >= st.answered {
+			b.rest.begin(seq, now)
+		}
 	}
-	if word && seq >= b.mark || until.After(b.until) {
+	if word && seq >= b.mark || TimeLeft(until, now) > TimeLeft(b.until, now) {
 		s.set(b, key, kind, until, source, why, now)
-		b.window = e.QuotaWindowMinutes
+		b.window, b.yields = e.QuotaWindowMinutes, yields
 	}
 	if seq >= b.mark {
 		b.mark, b.reason = seq, e
@@ -837,6 +877,7 @@ func (s *State) quotaLast(keys []scopeKey, now time.Time) (last block, other tim
 			continue
 		}
 		for i, b := range st.blocks {
+			b.until = wallEnd(b.until, now)
 			switch {
 			case !b.live(now):
 			case i == kindIndex(blockQuota) && b.told:
@@ -886,6 +927,8 @@ func (s *State) success(a *Account, model string, seq uint64, now time.Time) {
 					s.notify()
 				}
 				*b = block{}
+			} else if b.prior < seq {
+				b.level = 0
 			}
 			if !b.until.IsZero() || b.level > 0 {
 				empty = false
@@ -920,6 +963,9 @@ func classify(e *llm.Error) (kind, scope string, fixed, base, ceiling time.Durat
 		}
 	case llm.CodeNotFound:
 		kind, fixed = blockCooldown, notFoundCooldown
+		if !e.Retryable {
+			fixed, base, ceiling = 0, failureBackoffBase, failureBackoffMax
+		}
 		if scope == "" {
 			scope = scopeModel
 		}

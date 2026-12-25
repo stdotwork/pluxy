@@ -55,11 +55,22 @@ have run it. Extensions mark this through `Retryable` and the scope of the error
 
 - A 503 or 529 (an overloaded upstream) is safe to retry on every provider.
 - A rate limit or used-up quota moves on, and blocks the account or model until its reset.
+- A refusal is sorted by its error code and words, since one status covers many cases (`llm.RefusalOf` in
+  `sdk/llm/refusals.go`). A refusal of what this request needs, such as a 402 that asks for fewer
+  `max_tokens` or a 429 for a long context, tries another account and blocks nothing. A policy refusal
+  ends the request.
+- A 404 for a model the account does not have moves on, and that model stays off the account for 12
+  hours. Any other 404 is about something the request names. It may move too, but it only puts the
+  account last for that model for up to a minute (`yield.go`).
 - A timeout before the first reply byte is safe to retry: at most twice per upstream, then the
   request goes to the next chain step, and at most four times in all (`pause.go`).
 - A 200 stream whose first event is an error is handled as the same HTTP status would be.
   `sdk.RelayStream` and the Codex extension hold a stream's start and keep-alive events until the
   first content, so such an error comes first and the client sees nothing twice.
+- A model request that took a dead idle connection is sent once more by the SDK, inside one attempt
+  ([Dropped connections](../reference/protocol.md#dropped-connections)). When that fails too, it is
+  not safe to retry. A model pool still moves to its next member, so each member can add a second
+  send.
 - Any other 5xx is not retried, because the upstream may have run the request and billed for it.
 - A 401 on a sign-in account first renews the credential and retries once.
 - A prompt over the model's context window fails that request alone and blocks nothing.
@@ -70,6 +81,27 @@ A provider whose upstream keeps failing (5xx, overloads, timeouts, unreachable) 
 `routing.pause_provider_after` failures in a row across the accounts that send to it. After a minute a
 single trial request goes through; each trial that fails doubles the pause, up to 5 minutes. One
 request makes at most `routing.max_provider_attempts` attempts that fail at a provider's upstream.
+
+Requests cut by one dropped connection count toward the pause like one request, not one each, or a
+single network blip would pause a healthy provider under many agents. The window for this is 3
+seconds (`incidentWindow`): a longer one delays the pause of a provider that never answers, whose
+requests time out one after another, and a shorter one splits a drop that connections notice over
+several seconds. The cost is that a provider that fails most requests, but not all, is paused late or
+never, because any answer resets the count.
+
+A connection that fails within 300 ms (`neverConnected` in `pause.go`) is usually the user's own
+network being down, not the provider failing. It blocks the account for 2 seconds each time and is
+left out of the pause count, so requests work again within about 2 seconds of the network returning. A
+connection that takes longer to fail counts like any other failure: trying it every 2 seconds would
+keep delaying requests that another account can answer.
+
+### Accounts that do not answer
+
+After a timeout with no reply, the account rests for a minute, and for up to 5 when the request that
+tries it next times out too (`rest.go`). A resting account is used only when no other can take the
+request, ahead of priority and the order of a chain. Without this, every new request would first wait out
+`header_ms` on the same silent account. Any answer ends the rest. A `transient_error_cooldown_ms` above 0
+replaces it.
 
 ## Blocks and bans
 
@@ -82,6 +114,13 @@ account enable`, or when a scheduled try finds it works (`bancheck.go`): after 3
 sign-in or key, then 1, 2, 4 and every 8 hours; after an hour for a closed account, then less and less
 often, up to daily. Core brings back only what it took out. A usage reading that shows room ends a
 quota block early.
+
+A used-up limit that may open early, such as Claude's weekly limit of one model, is not blocked until its
+reset (`limit_resets_at`). Core shows the reset and tries again after short waits, because credit the
+person buys would otherwise go unused for days.
+
+Measure what is left of a block with `route.TimeLeft`, not `time.Until`: Go's monotonic clock can stand
+still while the computer sleeps, and a block would then last that much longer.
 
 ## Session affinity
 

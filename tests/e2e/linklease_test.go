@@ -17,17 +17,18 @@ import (
 
 func oauthLinkCore(t *testing.T) linkCore {
 	t.Helper()
+	credentials := filepath.Join(t.TempDir(), "credentials")
 	base, path, _ := runCoreArgs(t, map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
 		"management_key":  managementKeyHash,
-		"credentials_dir": filepath.Join(t.TempDir(), "credentials"),
+		"credentials_dir": credentials,
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "oauth", "pluxy-extension.json"),
 			"accounts": []any{},
 		},
 	})
-	return linkCore{base: base, state: filepath.Join(filepath.Dir(path), "state"),
+	return linkCore{base: base, state: filepath.Join(filepath.Dir(path), "state"), credentials: credentials,
 		env: []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}}
 }
 

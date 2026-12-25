@@ -61,15 +61,21 @@ func (c *Core) startLink() {
 		c.creds.SetSharing(linked)
 		c.lender.poke()
 	})
-	c.node.OnHomeChange(c.setLeaseHome)
+	c.node.OnHomeChange(func(home string) {
+		c.setLeaseHome(home)
+		if home != "" {
+			c.linkEndsFirstRun()
+		}
+	})
 	c.node.OnLeases(c.borrow)
 	c.creds.OnLeaseRefused(c.node.Ask)
 	c.creds.OnLeaseRanOut(c.node.Nudge)
 	c.node.OnOnline(func() {
 		c.creds.AskAgain()
-		go c.resumeMoves()
+		c.homeBound.again()
 	})
 	c.home.OnMove(c.homeAcceptsMove)
+	c.home.OnLimited(c.settingsForAccounts)
 	c.home.OnOnline(c.pokeAddresses)
 	c.useHomeKeys(c.node.HomeKeys())
 	c.node.OnKeys(c.useHomeKeys)
@@ -80,7 +86,15 @@ func (c *Core) startLink() {
 	c.home.OnChange(func() { c.publishLinkChange(management.EventDevicesChanged) })
 	c.home.OnAsked(func(r management.LinkRequest) { c.publishLinkEvent(management.EventDeviceAsked, r) })
 	c.node.OnChange(func() { c.publishLinkChange(management.EventLinkChanged) })
+	if _, linked := c.linkedHome(); linked {
+		c.linkEndsFirstRun()
+	}
 	c.node.Start()
+	c.bgWG.Add(1)
+	go func() {
+		defer c.bgWG.Done()
+		c.homeBound.run(c.bgCtx)
+	}()
 	c.bgWG.Add(1)
 	go func() {
 		defer c.bgWG.Done()
@@ -103,6 +117,15 @@ func (c *Core) publishLinkEvent(typ string, data any) {
 	}
 	if err := c.events.Publish(typ, data); err != nil {
 		log.Printf("events: %v", err)
+	}
+}
+
+func (c *Core) linkEndsFirstRun() {
+	if !c.setup.isFirstRun() {
+		return
+	}
+	if err := c.setup.markDone(); err != nil {
+		log.Printf("error: setup: recording that a linked pluxy is set up: %v", err)
 	}
 }
 
@@ -185,13 +208,7 @@ func (c *Core) handleLink(m *server.Management) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	m.Handle("POST /devices/requests/{id}/approve", func(w http.ResponseWriter, r *http.Request) {
-		d, err := c.home.Approve(r.PathValue("id"))
-		if writeLinkError(w, err, "link request") {
-			return
-		}
-		respond.JSON(w, http.StatusOK, management.DeviceReply{Device: d})
-	})
+	m.Handle("POST /devices/requests/{id}/approve", c.approveDevice)
 	m.Handle("POST /devices/requests/{id}/decline", func(w http.ResponseWriter, r *http.Request) {
 		if writeLinkError(w, c.home.Decline(r.PathValue("id")), "link request") {
 			return
@@ -205,8 +222,11 @@ func (c *Core) handleLink(m *server.Management) {
 		}
 		respond.JSON(w, http.StatusOK, d)
 	})
+	m.Handle("PATCH /devices/{id}", c.limitDevice)
 	m.Handle("GET /link", func(w http.ResponseWriter, r *http.Request) {
-		respond.JSON(w, http.StatusOK, c.node.Status())
+		s := c.node.Status()
+		c.homeBound.addAccounts(&s)
+		respond.JSON(w, http.StatusOK, s)
 	})
 	m.Handle("POST /link", func(w http.ResponseWriter, r *http.Request) {
 		var req management.LinkToHomeRequest
@@ -217,11 +237,19 @@ func (c *Core) handleLink(m *server.Management) {
 		if writeLinkError(w, err, "home") {
 			return
 		}
+		c.homeBound.addAccounts(&s)
 		code := http.StatusAccepted
 		if s.State == management.LinkLinked {
 			code = http.StatusOK
 		}
 		respond.JSON(w, code, s)
+	})
+	m.Handle("DELETE /link/requests/{match}", func(w http.ResponseWriter, r *http.Request) {
+		s, err := c.node.Withdraw(r.Context(), r.PathValue("match"))
+		if writeLinkError(w, err, "link request") {
+			return
+		}
+		respond.JSON(w, http.StatusOK, s)
 	})
 	m.Handle("DELETE /link", func(w http.ResponseWriter, r *http.Request) {
 		s, err := c.node.Unlink(r.Context())

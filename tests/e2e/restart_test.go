@@ -190,3 +190,57 @@ func TestASignalWhileARestartEndsRequestsStopsCore(t *testing.T) {
 		t.Errorf("core listened %d times: it started again after the signal to stop", n)
 	}
 }
+
+func TestCommandsReachCoreWhileATLSChangeWaitsForARestart(t *testing.T) {
+	t.Parallel()
+	c := startRestartable(t)
+	dir := t.TempDir()
+	cert, key := filepath.Join(dir, "cert.pem"), filepath.Join(dir, "key.pem")
+	pair := newTestCert(t, "pluxy")
+	pair.write(t, cert, key)
+	run := func(args ...string) string {
+		t.Helper()
+		r := runCLI(t, nil, append(args, "--config", c.config)...)
+		if r.code != 0 {
+			t.Fatalf("pluxy %s: %s", strings.Join(args, " "), r)
+		}
+		return r.stdout + r.stderr
+	}
+	serves := func(scheme string) {
+		t.Helper()
+		url := scheme + strings.TrimPrefix(c.base, "http")
+		resp, err := tlsClient(pair.pool).Get(url + "/healthz")
+		if err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s/healthz: %v %v", url, resp, err)
+		}
+		resp.Body.Close()
+	}
+
+	run("settings", "set", "tls.cert="+cert, "tls.key="+key, "tls.enable=true")
+	run("status")
+	run("restart")
+	serves("https")
+
+	run("settings", "set", "tls.enable=false")
+	run("status")
+	run("restart")
+	serves("http")
+
+	b, err := os.ReadFile(c.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg["tls"].(map[string]any)["enable"] = true
+	if b, err = json.Marshal(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(c.config, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run("status")
+	run("stop")
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 
+	"github.com/stdotwork/pluxy/sdk/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -23,6 +24,7 @@ func buildBody(req llm.Request) ([]byte, *llm.Translation, error) {
 		}
 	}
 	if body == nil {
+		req.Items = anthropicmessages.WithoutBillingLine(req.Items)
 		b, losses, err := openairesponses.EncodeRequestWith(req, openairesponses.EncodeOptions{RemoteMedia: true})
 		if err != nil {
 			return nil, nil, err

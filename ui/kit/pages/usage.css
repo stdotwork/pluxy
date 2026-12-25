@@ -254,6 +254,10 @@
     fill: color-mix(in srgb, var(--px-color-meter-track) 70%, transparent);
   }
 
+  .usage-chart .chart-bar[role="link"] {
+    cursor: pointer;
+  }
+
   .usage-chart .chart-bar:focus {
     outline: none;
   }

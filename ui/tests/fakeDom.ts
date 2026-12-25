@@ -115,6 +115,14 @@ export class FakeNode {
     return [];
   }
 
+  matches() {
+    return false;
+  }
+
+  closest() {
+    return null;
+  }
+
   showModal() {}
   close() {}
 
@@ -227,11 +235,42 @@ export class FakeWindow {
   }
 }
 
+export class FakeHistory {
+  private entries: unknown[] = [null];
+  private at = 0;
+
+  get state() {
+    return this.entries[this.at];
+  }
+
+  get length() {
+    return this.entries.length;
+  }
+
+  pushState(state: unknown) {
+    this.entries = [...this.entries.slice(0, this.at + 1), state];
+    this.at++;
+  }
+
+  replaceState(state: unknown) {
+    this.entries[this.at] = state;
+  }
+
+  go(by: number) {
+    const next = this.at + by;
+    if (next < 0 || next >= this.entries.length) return;
+    this.at = next;
+    fakeWindow().dispatch("popstate");
+  }
+}
+
 const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
 const originalHTMLElement = Object.getOwnPropertyDescriptor(globalThis, "HTMLElement");
 
 const mounted: FakeNode[] = [];
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+const originalHistory = Object.getOwnPropertyDescriptor(globalThis, "history");
+let installedHistory = false;
 const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
 
 export function restoreDom() {
@@ -239,6 +278,8 @@ export function restoreDom() {
     act(() => {
       render(null, root as unknown as Element);
     });
+  if (installedHistory && !originalHistory) Reflect.deleteProperty(globalThis, "history");
+  installedHistory = false;
   if (originalHTMLElement) Object.defineProperty(globalThis, "HTMLElement", originalHTMLElement);
   else Reflect.deleteProperty(globalThis, "HTMLElement");
   if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
@@ -253,10 +294,16 @@ export function installDocument() {
   const document = new FakeDocument();
   Object.defineProperty(globalThis, "document", { configurable: true, value: document });
   Object.defineProperty(globalThis, "window", { configurable: true, value: new FakeWindow() });
+  if (!Object.getOwnPropertyDescriptor(globalThis, "history")) {
+    installedHistory = true;
+    Object.defineProperty(globalThis, "history", { configurable: true, value: new FakeHistory() });
+  }
   if (!originalHTMLElement)
     Object.defineProperty(globalThis, "HTMLElement", { configurable: true, value: FakeNode });
   return document;
 }
+
+export const fakeHistory = () => (globalThis as unknown as { history: FakeHistory }).history;
 
 export const fakeWindow = () => (globalThis as unknown as { window: FakeWindow }).window;
 
@@ -264,6 +311,10 @@ export async function settle() {
   await act(async () => {
     for (let i = 0; i < 20; i++) await Promise.resolve();
   });
+}
+
+export async function untilTheNextAct() {
+  for (let i = 0; i < 10; i++) await Promise.resolve();
 }
 
 export function all(root: FakeNode, tag: string): FakeNode[] {

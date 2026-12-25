@@ -2,10 +2,12 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/cred"
 	"github.com/stdotwork/pluxy/internal/legacy"
 	"github.com/stdotwork/pluxy/internal/manage/respond"
 )
@@ -24,8 +26,9 @@ func (m *Management) importAuthFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Name    string  `json:"name"`
-		Content *string `json:"content"`
+		Name     string  `json:"name"`
+		Content  *string `json:"content"`
+		OnlyHere bool    `json:"only_here"`
 	}
 	if json.Unmarshal(b, &req) != nil || req.Content == nil {
 		respond.Error(w, http.StatusBadRequest, "invalid_request", `send {"name": "<file name>.json", "content": "<the file's text>"}`)
@@ -61,6 +64,11 @@ func (m *Management) importAuthFile(w http.ResponseWriter, r *http.Request) {
 	default:
 		out := []authImported{}
 		for _, f := range imported {
+			if !req.OnlyHere {
+				if _, err := m.creds.SetOnlyHere(f.Record.ID, false); err != nil && !errors.Is(err, cred.ErrNoHome) {
+					reasons = append(reasons, err.Error())
+				}
+			}
 			out = append(out, authImported{ID: f.Record.ID, Extension: f.Record.Extension, Ignored: f.Ignored})
 		}
 		respond.JSON(w, http.StatusOK, map[string]any{"imported": out, "skipped": reasons})

@@ -67,7 +67,7 @@ const PLUXY_WAIT_MS = 4_000;
 const LOOK_EVERY_MS = 30_000;
 
 const kept = new Map<string, Windows>();
-type WindowRead = "read" | "failed" | "unreached" | "refused" | "late";
+type WindowRead = "read" | "failed" | "unreached" | "refused" | "late" | "left";
 
 interface Reading {
   answer: Promise<WindowRead>;
@@ -77,13 +77,17 @@ interface Reading {
 const reading = new Map<string, Reading>();
 const slow = new Set<string>();
 const asked = new Set<string>();
+let generation = 0;
 const READING: Windows = { state: "reading", limits: [] };
 
 export function expireWindows() {
   for (const [id, w] of kept) if (!w.unsupported) asked.add(id);
 }
 
+export const windowsGeneration = () => generation;
+
 export function forgetWindows() {
+  generation++;
   kept.clear();
   reading.clear();
   slow.clear();
@@ -107,9 +111,11 @@ function readWindow(id: string, ask: AskQuota): Reading {
   if (already) return already;
   const stop = new AbortController();
   const began = Date.now();
+  const from = generation;
   const answer = ask(stop.signal)
     .catch((): Reply<QuotaReply> => ({ status: 0 }))
     .then((r): WindowRead => {
+      if (from !== generation) return "left";
       const replaced = reading.get(id) !== mine;
       if (!replaced) reading.delete(id);
       if (stop.signal.aborted && r.status === 0) return "late";
@@ -138,8 +144,10 @@ function missWindow(id: string, error?: string) {
 }
 
 async function readWindowWithin(id: string, ask: AskQuota): Promise<WindowRead> {
+  const from = generation;
   const { answer, stop } = readWindow(id, ask);
   const read = await within<WindowRead>(answer, WINDOWS_WAIT_MS, "late");
+  if (from !== generation) return "left";
   if (read === "late") {
     stop.abort();
     slow.add(id);
@@ -233,6 +241,7 @@ export function useWindows(
       let unreached = 0;
       const late = new Map<string | undefined, number>();
       let given = false;
+      let gone = false;
       let refused = false;
       let looking: Promise<boolean> | undefined;
       const pluxyAnswers = () => {
@@ -257,12 +266,16 @@ export function useWindows(
         unread.push(...rest);
       };
       const work = async () => {
-        while (!refused && !given && wanting()) {
+        while (!refused && !given && !gone && wanting()) {
           const id = left.shift();
           if (id === undefined) return;
           const began = Date.now();
           const ask: AskQuota = (signal) => api.quota(id, WINDOWS_MIN_READ_S, signal);
           const read = await (progress ? readWindowWithin(id, ask) : readWindow(id, ask).answer);
+          if (read === "left") {
+            gone = true;
+            return;
+          }
           if (read !== "read") unread.push(id);
           if (read === "refused") {
             refused = true;
@@ -281,6 +294,7 @@ export function useWindows(
         }
       };
       await Promise.all(Array.from({ length: WINDOWS_AT_ONCE }, work));
+      if (gone) return [];
       if (given) for (const id of left) missWindow(id);
       if (given && mounted.current) bump((n) => n + 1);
       return [...unread, ...left];

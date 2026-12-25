@@ -14,11 +14,14 @@ class MemoryStorage {
   }
 }
 const originalWindow = Object.getOwnPropertyDescriptor(globalThis, "window");
+const originalDocument = Object.getOwnPropertyDescriptor(globalThis, "document");
 const originalFetch = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = originalFetch;
   if (originalWindow) Object.defineProperty(globalThis, "window", originalWindow);
   else Reflect.deleteProperty(globalThis, "window");
+  if (originalDocument) Object.defineProperty(globalThis, "document", originalDocument);
+  else Reflect.deleteProperty(globalThis, "document");
 });
 const response = (status: number, body?: unknown) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status });
@@ -29,6 +32,8 @@ function tab(localStorage = new MemoryStorage(), rotationWaitMs?: number, signIn
     location: { origin: "http://core.test:8400" },
   });
   Object.defineProperty(globalThis, "window", { configurable: true, value: window });
+  const document = Object.assign(new EventTarget(), { visibilityState: "visible" });
+  Object.defineProperty(globalThis, "document", { configurable: true, value: document });
   return { window, host: browserHost({ rotationWaitMs, signInTimeoutMs }) };
 }
 function storageEvent(window: EventTarget, storage: MemoryStorage, oldValue: string, newValue: string) {

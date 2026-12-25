@@ -4,6 +4,8 @@ use std::ffi::OsStr;
 use std::fs::File;
 use std::io::{Read, Write};
 use std::net::TcpListener;
+#[cfg(unix)]
+use std::os::fd::AsRawFd;
 use std::sync::atomic::AtomicBool;
 use std::thread::JoinHandle;
 
@@ -78,12 +80,19 @@ impl FakeCore {
                     .as_bytes(),
                 );
             }
+            #[cfg(unix)]
+            free_the_port_though_a_program_being_started_holds_a_copy(&listener);
         });
         Ok(FakeCore {
             stop,
             thread: Some(thread),
         })
     }
+}
+
+#[cfg(unix)]
+fn free_the_port_though_a_program_being_started_holds_a_copy(listener: &TcpListener) {
+    unsafe { libc::shutdown(listener.as_raw_fd(), libc::SHUT_RDWR) };
 }
 
 impl Drop for FakeCore {
@@ -490,7 +499,8 @@ fn turning_it_on_runs_the_selected_version_as_the_service_and_quitting_leaves_it
 
     let mut started = p.open(&sd, true);
     assert_eq!(sd.lock().unwrap().verbs()[6..], ["status", "install"]);
-    assert_eq!(core_of(&mut started).state, "running");
+    let core = core_of(&mut started);
+    assert_eq!(core.state, "running", "{core:?}");
     assert_eq!(answers(&started), 200);
 }
 
@@ -662,13 +672,104 @@ fn signing_in_to_another_pluxy_while_on_removes_the_service() {
             ..Change::default()
         }))
         .unwrap();
-    c.commit_key(target, "another-key", false).unwrap();
+    c.commit_key(target, ManagementKey::given("another-key".into()), false)
+        .unwrap();
     let s = sd.lock().unwrap();
     assert_eq!(s.calls.last(), Some(&("remove".to_string(), p.program(&a))));
     assert!(s.unit.is_none() && s.core.is_none());
     drop(s);
     assert_eq!(c.mode(), Some(Mode::Local));
     assert!(!c.background);
+}
+
+#[test]
+fn showing_the_home_leaves_the_apps_own_pluxy_and_its_service_running() {
+    let p = place();
+    let a = p.version(1);
+    p.select(&a);
+    let sd = Fake::default();
+    let mut c = p.open(&sd, false);
+    c.set_background(true).unwrap();
+    let device = c.view().target.unwrap();
+    let home = "http://127.0.0.1:1234";
+    let target = c
+        .prepare_home_key(home, "4f6d2c1a9b8e7d6c5b4a39281706f5e4", "server")
+        .unwrap();
+    c.commit_key(target, ManagementKey::given("the-home-key".into()), false)
+        .unwrap();
+    let s = sd.lock().unwrap();
+    assert_ne!(
+        s.calls.last().map(|(verb, _)| verb.as_str()),
+        Some("remove")
+    );
+    assert!(s.unit.is_some() && s.core.is_some());
+    drop(s);
+    assert!(c.background);
+    assert_eq!(c.mode(), Some(Mode::Managed));
+    let view = c.view();
+    assert_eq!(view.target.as_deref(), Some(home));
+    assert_eq!(view.home.as_deref(), Some("server"));
+    assert!(view.core.is_none() && !view.local_key && !view.quit_stops);
+    assert_eq!(c.follow_listen(home, "127.0.0.1:1"), Ok(false));
+
+    c.show_device().unwrap();
+    assert_eq!(c.follow_listen(home, "127.0.0.1:1"), Ok(false));
+    assert_eq!(c.view().target, Some(device));
+    assert_eq!(answers(&c), 200);
+    let core = core_of(&mut c);
+    assert!(core.state == "running" && core.background, "{core:?}");
+}
+
+#[test]
+fn a_port_change_answered_while_the_app_checks_the_home_is_followed_once_the_check_ends() {
+    let p = place();
+    let a = p.version(1);
+    p.select(&a);
+    let sd = Fake::default();
+    let mut c = p.open(&sd, false);
+    c.set_background(true).unwrap();
+    let device = c.view().target.unwrap();
+    let shared = Shared::new(c);
+    let (started, checking) = std::sync::mpsc::channel();
+    let moved = std::thread::scope(|s| {
+        s.spawn(|| {
+            shared
+                .long(|_| {
+                    started.send(()).unwrap();
+                    std::thread::sleep(Duration::from_millis(300));
+                })
+                .unwrap();
+        });
+        checking.recv().unwrap();
+        shared.follow_listen_when_idle(&device, "127.0.0.1:1")
+    });
+    assert_eq!(
+        moved.and_then(|v| v.target).as_deref(),
+        Some("http://127.0.0.1:1")
+    );
+}
+
+#[test]
+fn while_the_home_is_shown_quitting_still_says_it_stops_the_apps_own_pluxy() {
+    let p = place();
+    let a = p.version(1);
+    p.select(&a);
+    let sd = Fake::default();
+    let mut c = p.open(&sd, false);
+    let target = c
+        .prepare_home_key(
+            "http://127.0.0.1:1234",
+            "4f6d2c1a9b8e7d6c5b4a39281706f5e4",
+            "server",
+        )
+        .unwrap();
+    c.commit_key(target, ManagementKey::given("the-home-key".into()), false)
+        .unwrap();
+    let view = c.view();
+    assert_eq!(view.home.as_deref(), Some("server"));
+    assert!(view.quit_stops && c.quit_stops_core(), "{view:?}");
+    c.set_background(true).unwrap();
+    assert!(!c.view().quit_stops);
 }
 
 #[test]
@@ -854,4 +955,183 @@ fn the_setups_background_choice_waits_while_another_pluxy_holds_the_slot_and_run
     ));
     c.set_background(false).unwrap();
     c.stop_core();
+}
+
+fn pluxy_of_its_own(p: &Place, folder: &str) -> PathBuf {
+    let config = p.dir.join(folder).join("config.json");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let cfg = serde_json::json!({
+        "listen": format!("127.0.0.1:{}", unpooled_port()),
+        "management_key": format!("$2a$10${}", "h".repeat(53)),
+    });
+    fs::write(&config, cfg.to_string()).unwrap();
+    config
+}
+
+fn local_mode_at(p: &Place, config: &Path) {
+    let addr = crate::managed::listen_addr(config).unwrap();
+    Settings {
+        mode: Some(Mode::Local),
+        url: Some(format!("http://{addr}")),
+        ..Settings::default()
+    }
+    .save(&p.dirs.settings())
+    .unwrap();
+}
+
+fn opened_with_home(p: &Place, sd: &Fake, home: PathBuf) -> Connection {
+    let mut c = p.open(sd, false);
+    c.home_config = Some(home);
+    c.connect();
+    c
+}
+
+fn local_key_beside(config: &Path) -> String {
+    fs::read_to_string(crate::managed::local_key_path(config))
+        .unwrap()
+        .trim()
+        .to_string()
+}
+
+fn never_asked(_: String, _: bool) -> Result<Option<(String, bool)>, String> {
+    panic!("the app asked for a key")
+}
+
+#[test]
+fn local_mode_signs_in_with_the_local_key_of_the_pluxy_in_pluxys_home() {
+    let p = place();
+    let home = pluxy_of_its_own(&p, "home");
+    let sd = Fake::default();
+    let core = FakeCore::start(&home).unwrap();
+    let first = local_key_beside(&home);
+    local_mode_at(&p, &home);
+
+    let c = opened_with_home(&p, &sd, home.clone());
+    assert!(c.signed_in() && c.holds_local_key(), "{:?}", c.error);
+    assert_eq!(answers(&c), 200);
+    let saved = Settings::load(&p.dirs.settings()).unwrap();
+    assert!(saved.key.is_none() && !saved.keyring, "{saved:?}");
+
+    drop(core);
+    let _core = FakeCore::start(&home).unwrap();
+    assert_ne!(local_key_beside(&home), first);
+    assert_eq!(
+        answers(&c),
+        200,
+        "the key core wrote at its restart was not read"
+    );
+}
+
+#[test]
+fn local_mode_asks_for_a_key_when_the_pluxy_answering_is_not_the_one_of_the_config_found() {
+    let p = place();
+    let home = pluxy_of_its_own(&p, "home");
+    let other = pluxy_of_its_own(&p, "other");
+    fs::copy(&home, &other).unwrap();
+    let sd = Fake::default();
+    let _core = FakeCore::start(&other).unwrap();
+    let stale = crate::managed::local_key_path(&home);
+    fs::create_dir_all(stale.parent().unwrap()).unwrap();
+    fs::write(&stale, "from-a-pluxy-that-stopped\n").unwrap();
+    local_mode_at(&p, &home);
+
+    let conn = Shared::new(opened_with_home(&p, &sd, home.clone()));
+    assert!(!conn.grab().signed_in());
+    let asked = std::cell::Cell::new(0);
+    let typed = local_key_beside(&other);
+    let (entry, view) = enter_key(&conn, &Held::default(), None, KeyTarget::route, |_, _| {
+        asked.set(asked.get() + 1);
+        Ok(Some((typed.clone(), false)))
+    });
+    assert_eq!(entry, Entry::SignedIn);
+    assert_eq!(asked.get(), 1, "the key was not asked for");
+    assert!(view.signed_in && !view.local_key, "{view:?}");
+}
+
+#[test]
+fn local_mode_signs_in_with_the_local_key_of_the_config_the_background_service_runs() {
+    let p = place();
+    let v = p.version(1);
+    p.select(&v);
+    let config = pluxy_of_its_own(&p, "service");
+    let sd = Fake::default();
+    {
+        let mut s = sd.lock().unwrap();
+        s.unit = Some((p.program(&v), config.clone()));
+        s.core = Some(FakeCore::start(&config).unwrap());
+    }
+    local_mode_at(&p, &config);
+
+    let c = opened_with_home(&p, &sd, p.dir.join("no-home").join("config.json"));
+    assert!(c.signed_in() && c.holds_local_key(), "{:?}", c.error);
+    assert_eq!(answers(&c), 200);
+    assert!(sd.lock().unwrap().verbs().contains(&"status"));
+
+    let conn = Shared::new(c);
+    conn.grab().sign_out().unwrap();
+    assert!(!conn.grab().signed_in());
+    let (entry, view) = enter_key(&conn, &Held::default(), None, KeyTarget::route, never_asked);
+    assert_eq!(entry, Entry::SignedIn);
+    assert!(view.signed_in && view.local_key, "{view:?}");
+
+    sd.lock().unwrap().run(
+        &p.program(&v),
+        &[
+            OsStr::new("service"),
+            OsStr::new("restart"),
+            OsStr::new("--config"),
+            config.as_os_str(),
+            OsStr::new("--json"),
+        ],
+    );
+    assert_eq!(
+        answers(&conn.grab()),
+        200,
+        "the key core wrote at its restart was not read"
+    );
+}
+
+#[test]
+fn local_mode_signs_in_to_a_real_pluxy_in_pluxys_home_and_follows_its_restart() {
+    let p = place();
+    let program = crate::managed::real_core();
+    let home = p.dir.join("home");
+    fs::create_dir_all(&home).unwrap();
+    let config = crate::managed::first_config_on_a_free_port(&home);
+    let start =
+        || ManagedCore::start(File::open(&program).unwrap(), &program, &home, None).unwrap();
+    let mut core = start();
+    Settings {
+        mode: Some(Mode::Local),
+        url: Some(core.base().to_string()),
+        ..Settings::default()
+    }
+    .save(&p.dirs.settings())
+    .unwrap();
+    let sd = Fake::default();
+
+    let conn = Shared::new(opened_with_home(&p, &sd, config.clone()));
+    assert!(
+        conn.grab().holds_local_key(),
+        "{:?}",
+        conn.grab().view().error
+    );
+    assert_eq!(answers(&conn.grab()), 200);
+    let first = local_key_beside(&config);
+
+    core.stop();
+    drop(core);
+    let mut core = start();
+    assert_ne!(local_key_beside(&config), first);
+    assert_eq!(
+        answers(&conn.grab()),
+        200,
+        "the key core wrote at its restart was not read"
+    );
+
+    conn.grab().sign_out().unwrap();
+    let (entry, view) = enter_key(&conn, &Held::default(), None, KeyTarget::route, never_asked);
+    assert_eq!(entry, Entry::SignedIn);
+    assert!(view.signed_in && view.local_key, "{view:?}");
+    core.stop();
 }

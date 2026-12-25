@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -18,9 +19,10 @@ import (
 )
 
 type linkCore struct {
-	base  string
-	state string
-	env   []string
+	base        string
+	state       string
+	credentials string
+	env         []string
 }
 
 func startLinkCore(t *testing.T) linkCore {
@@ -104,11 +106,11 @@ func linkDevice(t *testing.T, home, dev linkCore) {
 	linkDeviceAt(t, home, dev, home.base)
 }
 
-func linkDeviceAt(t *testing.T, home, dev linkCore, address string) {
+func linkDeviceAt(t *testing.T, home, dev linkCore, address string, flags ...string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, filepath.Join(binDir, "pluxy"), "link", address)
+	cmd := exec.CommandContext(ctx, filepath.Join(binDir, "pluxy"), append([]string{"link", address}, flags...)...)
 	cmd.Env = append([]string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH")}, dev.env...)
 	stderr, _ := cmd.StderrPipe()
 	var stdout strings.Builder
@@ -212,7 +214,7 @@ func TestLinkTwoCoresThroughTheCLI(t *testing.T) {
 		t.Fatalf("the removed device's token: %d, want 401", r.StatusCode)
 	}
 	for i := range 4 {
-		if r := linkGet(t, home.base+"/v0/link/connect", "pxd_wrong"); r.StatusCode != http.StatusUnauthorized {
+		if r := linkGet(t, home.base+"/v0/link/connect", fmt.Sprintf("pxd_wrong%d", i)); r.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("wrong token %d: %d, want 401", i+2, r.StatusCode)
 		}
 	}

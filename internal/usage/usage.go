@@ -112,6 +112,7 @@ type Event struct {
 	Price         *AppliedPrice `json:"price,omitempty"`
 
 	Reported *float64 `json:"-"`
+	PublicID string   `json:"-"`
 
 	recorded time.Time
 }
@@ -178,9 +179,8 @@ type Store struct {
 	closedQueuedSeq atomic.Uint64
 	incompleteDay   map[string]bool
 
-	todayMu    sync.Mutex
-	todayCache *todaySummary
-	appended   atomic.Uint64
+	todayMu sync.Mutex
+	today   *todayRows
 
 	sumMu     sync.Mutex
 	summaries map[string]*daySummaryFile
@@ -452,7 +452,7 @@ func (t *Totals) add(e *Event) {
 	t.Tokens.Total += deref(k.Total)
 }
 
-func (t *Totals) addRow(r summaryRow) {
+func (t *Totals) addRow(r *summaryRow) {
 	t.Requests += r.Requests
 	if r.Failed {
 		t.Failure += r.Requests
@@ -524,6 +524,14 @@ type Summary struct {
 }
 
 func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
+	for mark := s.summarizedToday(); ; mark = (todayMark{}) {
+		if sum, ok := s.summarize(f, bucket, buckets, mark); ok {
+			return sum
+		}
+	}
+}
+
+func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, mark todayMark) (Summary, bool) {
 	s.mu.Lock()
 	s.expire()
 	now := s.now()
@@ -533,22 +541,18 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 
 	dir := s.dir
 	evicted := s.evicted
-	openSeq := s.openSeq
 	incompleteToday := s.incompleteToday(todayDay)
-	incremental := incompleteToday && bucket == time.Hour && buckets == 0 && f.coversToday(todayStart)
-	var ringEvents []Event
+	readsToday := dir != "" && (f.Until.IsZero() || f.Until.After(todayStart))
+	byHour := readsToday && f.wholeHours(todayStart, bucket)
+	if !byHour {
+		mark = todayMark{}
+	}
+	var todayEvents []Event
+	var snap ringSnapshot
 	if dir == "" {
-		ringEvents = s.events()
-	} else {
-		if incremental {
-			ringEvents = make([]Event, 0, s.n)
-		}
-		for i := range s.n {
-			e := s.ring[(s.head+i)%len(s.ring)]
-			if !e.Timestamp.Before(todayStart) {
-				ringEvents = append(ringEvents, e)
-			}
-		}
+		todayEvents = s.events()
+	} else if readsToday {
+		snap = s.snapshotRing(todayDay, todayStart, incompleteToday, mark)
 	}
 	s.mu.Unlock()
 
@@ -564,27 +568,29 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 	}
 
 	var daySummaries []*daySummaryFile
-	var todayEvents []Event
-	if dir == "" {
-		todayEvents = ringEvents
-		for i := range todayEvents {
-			updateOldest(todayEvents[i].Timestamp)
-		}
-	} else {
+	var today todayView
+	if dir != "" {
 		daySummaries = s.summaryDays(f, todayDay, incompleteToday)
-		if len(daySummaries) > 0 {
-			for _, ds := range daySummaries {
-				if ds.Oldest != nil {
-					updateOldest(*ds.Oldest)
-				}
-			}
+	}
+	if byHour {
+		s.todayMu.Lock()
+		defer s.todayMu.Unlock()
+		var ok bool
+		if today, ok = s.viewTodayLocked(f, snap); !ok {
+			return Summary{}, false
 		}
-		if !incremental && (f.Until.IsZero() || f.Until.After(todayStart)) {
-			todayEvents = s.collectTodayEvents(todayDay, todayStart, incompleteToday, openSeq, ringEvents)
-			for i := range todayEvents {
-				updateOldest(todayEvents[i].Timestamp)
-			}
+		daySummaries = append(daySummaries, today.summary)
+		todayEvents = today.unread
+	} else if readsToday {
+		todayEvents = s.collectTodayEvents(snap)
+	}
+	for _, ds := range daySummaries {
+		if ds.Oldest != nil {
+			updateOldest(*ds.Oldest)
 		}
+	}
+	for i := range todayEvents {
+		updateOldest(todayEvents[i].Timestamp)
 	}
 
 	bucket, buckets, first := resolveSeriesWindow(f, nowUTC, oldest, bucket, buckets)
@@ -598,7 +604,8 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 		if err != nil {
 			continue
 		}
-		for _, r := range ds.Rows {
+		for i := range ds.Rows {
+			r := &ds.Rows[i]
 			hourStart := dayStart.Add(time.Duration(r.Hour) * time.Hour)
 			hourEnd := hourStart.Add(time.Hour)
 			if !f.matchSummaryRow(r, hourStart, hourEnd) {
@@ -630,11 +637,8 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 		}
 	}
 
-	if incremental {
-		state, todayEvents = s.summarizeToday(todayDay, todayStart, state, openSeq, ringEvents, updateOldest)
-		for i := range todayEvents {
-			updateOldest(todayEvents[i].Timestamp)
-		}
+	for device, name := range today.deviceNames {
+		state.groups[4][device].Label = name
 	}
 	for i := range todayEvents {
 		if e := &todayEvents[i]; f.match(e) {
@@ -669,7 +673,7 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 		})
 	}
 	sum.Models, sum.Providers, sum.Accounts, sum.Keys, sum.Devices = out[0], out[1], out[2], out[3], out[4]
-	return sum
+	return sum, true
 }
 
 type summaryState struct {
@@ -719,7 +723,7 @@ func (state *summaryState) addEvent(e *Event, first time.Time, bucket time.Durat
 	}
 }
 
-func (f Filter) matchSummaryRow(r summaryRow, hourStart, hourEnd time.Time) bool {
+func (f Filter) matchSummaryRow(r *summaryRow, hourStart, hourEnd time.Time) bool {
 	return len(f.ErrorCodes) == 0 &&
 		(f.Since.IsZero() || hourEnd.After(f.Since)) &&
 		(f.Until.IsZero() || hourStart.Before(f.Until)) &&

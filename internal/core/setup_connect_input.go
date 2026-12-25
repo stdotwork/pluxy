@@ -307,11 +307,8 @@ func nearestServed(models map[string]string, served, own []string, open func(rol
 	var live []int
 	for i, r := range claudeTiers {
 		m := bareModel(models[r])
-		if m == "" {
-			continue
-		}
 		if !open(r) {
-			if slices.Contains(served, m) {
+			if m != "" && tierServed(served, m) {
 				live = append(live, i)
 			}
 			continue
@@ -339,9 +336,58 @@ func nearestServed(models map[string]string, served, own []string, open func(rol
 	}
 }
 
-func claudeServes(served []string, m string) bool {
+func claudeCodeAlias(m string) bool {
+	return slices.Contains(claudeCodeAliases, strings.ToLower(bareModel(m)))
+}
+
+func tierServed(served []string, m string) bool {
 	b := bareModel(m)
-	return b == "" || slices.Contains(served, b) || slices.Contains(claudeCodeAliases, strings.ToLower(b))
+	return b == "" || slices.ContainsFunc(served, func(s string) bool { return route.SameModel(s, b) })
+}
+
+func claudeServes(served []string, m string) bool {
+	return tierServed(served, m) || claudeCodeAlias(m)
+}
+
+func claudeCodeServed(served []route.ServedModel) ([]string, []string) {
+	chat := usableModels("claude-code", served)
+	return modelIDs(chat), ownModels("claude-code", chat)
+}
+
+var claudeCodeFirstRun = json.RawMessage(`{"state":"not-configured"}`)
+
+func claudeCodeStart(served, own []string) string {
+	pool := chatNames(own)
+	if len(pool) == 0 {
+		pool = chatNames(served)
+	}
+	if !slices.ContainsFunc(claudeTiers, func(r string) bool { return bestTierModel(r, pool) != "" }) {
+		return ""
+	}
+	choice, err := claudeCodeChoice(claudeCodeFirstRun, served, own, "")
+	if m := choice.models["opus"]; err == nil && slices.Contains(served, m) {
+		return m
+	}
+	return ""
+}
+
+func claudeCodeAliasTiers(asked string, served, own []string) map[string]string {
+	if !claudeCodeAlias(asked) || tierServed(served, asked) {
+		return nil
+	}
+	choice, err := claudeCodeChoice(claudeCodeFirstRun, served, own, asked)
+	if err != nil {
+		return nil
+	}
+	tiers := map[string]string{}
+	for _, r := range claudeRoles {
+		m := cmp.Or(choice.models[r], choice.models["sonnet"])
+		if !slices.Contains(served, m) {
+			m = ModelPlaceholder
+		}
+		tiers[r] = m
+	}
+	return tiers
 }
 
 func keptInPlaceOf(m string, served, own []string) string {
@@ -416,22 +462,33 @@ func claudeCodeChoice(settings json.RawMessage, served, own []string, model stri
 		pct = *rb.AutoCompactPct
 	}
 	choice := claudeChoice{models: models, oneM: oneM, window: window, pct: pct, disable: rb.DisableAutoCompact}
-	if rb.State != "configured" {
-		before := maps.Clone(models)
-		nearestServed(models, served, own, func(r string) bool { return models[r] == claudeDefaultModels[r] })
-		if !maps.Equal(before, models) {
-			choice.preselected, choice.preselecting = models["opus"], true
+	kept := maps.Clone(models)
+	fresh := rb.State == "not-configured"
+	ownDefault := func(r string) bool { return rb.State != "configured" && kept[r] == claudeDefaultModels[r] }
+	nearestServed(models, served, own, func(r string) bool {
+		switch {
+		case ownDefault(r):
+			return true
+		case fresh:
+			return claudeCodeAlias(kept[r]) && !tierServed(served, kept[r])
+		}
+		return !tierServed(served, kept[r])
+	})
+	preselect := false
+	for _, r := range claudeRoles {
+		switch {
+		case models[r] == kept[r]:
+		case fresh || ownDefault(r):
+			preselect = true
+		default:
+			models[r] += strings.TrimPrefix(strings.TrimSpace(kept[r]), bareModel(kept[r]))
+			choice.changes = append(choice.changes, management.ClientModelChange{What: r, From: kept[r], To: models[r]})
 		}
 	}
-	if rb.State != "not-configured" && len(chatNames(served)) > 0 {
-		kept := maps.Clone(models)
-		nearestServed(models, served, own, func(r string) bool { return !claudeServes(served, kept[r]) })
-		for _, r := range claudeRoles {
-			if models[r] != kept[r] {
-				models[r] += strings.TrimPrefix(strings.TrimSpace(kept[r]), bareModel(kept[r]))
-				choice.changes = append(choice.changes, management.ClientModelChange{What: r, From: kept[r], To: models[r]})
-			}
-		}
+	if preselect {
+		choice.preselected, choice.preselecting = models["opus"], true
+	}
+	if !fresh && len(chatNames(served)) > 0 {
 		replace := func(what string, m *string) {
 			if !claudeServes(served, *m) {
 				to := keptInPlaceOf(*m, served, own)

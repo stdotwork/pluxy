@@ -27,6 +27,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/usage"
 	"github.com/stdotwork/pluxy/management"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/bounded"
 	"github.com/stdotwork/pluxy/sdk/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/sdk/format/geminigenerate"
 	"github.com/stdotwork/pluxy/sdk/format/openaichat"
@@ -337,7 +338,7 @@ func checkClientKey(cfg *Config, r *http.Request, googleKeys bool, counted *gate
 	}
 	right := isKey(token)
 	if counted != nil {
-		if left := counted.record(right, "client keys"); left > 0 {
+		if left := counted.record(sent(token), right, "client keys"); left > 0 {
 			return keysBlocked(left)
 		}
 	}
@@ -707,6 +708,7 @@ func readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, *llm.Error
 	}
 
 	var reader io.Reader = r.Body
+	size := r.ContentLength
 	if strings.EqualFold(encoding, "gzip") {
 		zr, err := gzip.NewReader(r.Body)
 		if stalled(r, err) {
@@ -720,9 +722,9 @@ func readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, *llm.Error
 				Message: "request body is not valid gzip"}, true
 		}
 		defer zr.Close()
-		reader = zr
+		reader, size = zr, -1
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, io.NopCloser(reader), MaxRequestBody))
+	body, err := bounded.ReadAllSized(http.MaxBytesReader(w, io.NopCloser(reader), MaxRequestBody), size, MaxRequestBody)
 	if err != nil {
 		if stalled(r, err) {
 			return nil, errBodyStalled, true

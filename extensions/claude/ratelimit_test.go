@@ -1,8 +1,10 @@
 package main
 
 import (
+	"io"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -99,6 +101,12 @@ func TestRateLimit(t *testing.T) {
 		{name: "Retry-After beyond 7 days and an hour", headers: map[string]string{hUnifiedStatus: "rejected", h5hStatus: "rejected", "Retry-After": "2034192"}, code: quota, scope: cred},
 		{name: "allowed overage claim keeps a short Retry-After", headers: map[string]string{hRepresentative: "overage", hOverageStatus: "allowed", hUnifiedStatus: "allowed", h7dStatus: "allowed_warning", "Retry-After": "30"},
 			code: limit, scope: model, wait: 30 * time.Second},
+		{name: "extra usage turned off keeps a short Retry-After", headers: map[string]string{hUnifiedStatus: "allowed", hRepresentative: "five_hour", h5hStatus: "allowed", h5hReset: at(5 * time.Hour), h7dStatus: "allowed", h7dReset: at(week), hUnifiedReset: at(5 * time.Hour), hOverageStatus: "rejected", hOverageReason: "org_level_disabled", "Retry-After": "30"},
+			code: limit, scope: model, wait: 30 * time.Second},
+		{name: "extra usage turned off, warning, no Retry-After: no wait made up", headers: map[string]string{hUnifiedStatus: "allowed_warning", hRepresentative: "seven_day", h5hStatus: "allowed", h7dStatus: "allowed_warning", h7dReset: at(week), hUnifiedReset: at(week), hOverageStatus: "rejected", hOverageReason: "org_level_disabled"},
+			code: limit, scope: model},
+		{name: "model's own window refused while the aggregate is allowed", headers: map[string]string{hUnifiedStatus: "allowed", h5hStatus: "allowed", h7dStatus: "allowed", h7dOIStatus: "rejected", "Retry-After": "120"},
+			code: limit, scope: model},
 		{name: "overage claim, no statuses, keeps a short Retry-After", headers: map[string]string{hRepresentative: "overage", hOverageStatus: "allowed", "Retry-After": "30"},
 			code: limit, scope: model, wait: 30 * time.Second},
 		{name: "model's own window, 5h left out, issue 7197", headers: map[string]string{"Retry-After": "546534", hUnifiedStatus: "rejected", hRepresentative: "seven_day_overage_included", h7dStatus: "allowed", h7dUtilization: "0.62", h7dReset: at(6 * 24 * time.Hour), h7dOIStatus: "rejected", h7dOIReset: at(6 * 24 * time.Hour), hOverageStatus: "rejected", hOverageReason: "out_of_credits", hUnifiedReset: at(6 * 24 * time.Hour)},
@@ -188,5 +196,41 @@ func TestRateLimitRepeatedRetryAfter(t *testing.T) {
 	body := []byte(`{"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed the requests per minute rate limit. Please try again later."}}`)
 	if _, _, wait, _ := rateLimit(h, body, false, now); wait != 4*time.Hour {
 		t.Errorf("wait %v, want 4h", wait)
+	}
+}
+
+func TestAModelsOwnLimitSaysWhenItResets(t *testing.T) {
+	now := time.Now()
+	reset := now.Add(6 * 24 * time.Hour).Truncate(time.Second)
+	at := strconv.FormatInt(reset.Unix(), 10)
+	issue7197 := map[string]string{"Retry-After": "546534", hUnifiedStatus: "rejected", hRepresentative: "seven_day_overage_included", h7dStatus: "allowed", h7dUtilization: "0.62", h7dOIStatus: "rejected", h7dOIReset: at, hOverageStatus: "rejected", hOverageReason: "out_of_credits", hUnifiedReset: at}
+	issue5920 := map[string]string{"Retry-After": "97273", hUnifiedStatus: "rejected", hRepresentative: "seven_day_overage_included", h5hStatus: "allowed", h7dStatus: "allowed", h7dOIStatus: "rejected", hOverageStatus: "rejected", hOverageReason: "org_spend_cap_reached"}
+	for _, c := range []struct {
+		name    string
+		headers map[string]string
+		model   string
+		want    time.Time
+	}{
+		{"its reset header, issue 7197", issue7197, "claude-test", reset},
+		{"only Retry-After, issue 5920", issue5920, "claude-test", now.Add(97273 * time.Second)},
+		{"no model asked", issue7197, "", time.Time{}},
+		{"the account's own window", map[string]string{"Retry-After": "546534", hUnifiedStatus: "rejected", h5hStatus: "allowed", h7dStatus: "rejected", h7dReset: at, h7dOIStatus: "rejected", h7dOIReset: at}, "claude-test", time.Time{}},
+		{"a short limit", map[string]string{"Retry-After": "30", hUnifiedStatus: "allowed", h5hStatus: "allowed", h7dStatus: "allowed"}, "claude-test", time.Time{}},
+		{"a short limit with extra usage off", map[string]string{"Retry-After": "30", hUnifiedStatus: "rejected", h5hStatus: "allowed", h7dStatus: "allowed", hOverageStatus: "rejected", hOverageReason: "org_level_disabled"}, "claude-test", time.Time{}},
+		{"a reset in the past", map[string]string{hUnifiedStatus: "rejected", h5hStatus: "allowed", h7dStatus: "allowed", h7dOIStatus: "rejected", h7dOIReset: "1000000000"}, "claude-test", time.Time{}},
+	} {
+		h := http.Header{}
+		for k, v := range c.headers {
+			h.Set(k, v)
+		}
+		resp := &http.Response{StatusCode: http.StatusTooManyRequests, Header: h, Body: io.NopCloser(strings.NewReader(`{"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your account's rate limit. Please try again later."}}`))}
+		e := replyError(resp, c.model, false)
+		got := time.Unix(e.LimitResetsAt, 0)
+		if e.LimitResetsAt == 0 != c.want.IsZero() || !c.want.IsZero() && got.Sub(c.want).Abs() > 2*time.Second {
+			t.Errorf("%s: limit_resets_at %d (%v), want %v", c.name, e.LimitResetsAt, got, c.want)
+		}
+		if !c.want.IsZero() && (e.RetryAfterMS != 0 || e.Code != llm.CodeRateLimit || e.Scope != llm.ScopeModel) {
+			t.Errorf("%s: %+v, want the model's rate limit without a wait, so core keeps trying", c.name, e)
+		}
 	}
 }

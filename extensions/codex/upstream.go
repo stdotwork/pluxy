@@ -48,7 +48,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err != nil {
 		return err
 	}
-	resp, err := post(ctx, call.Request, ur, ur.body, s, a)
+	resp, err := send(ctx, call, ur, ur.body, s, a, out)
 	if err != nil {
 		return err
 	}
@@ -63,7 +63,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		if !ok {
 			return e
 		}
-		if resp, err = post(ctx, call.Request, ur, body, s, a); err != nil {
+		if resp, err = send(ctx, call, ur, body, s, a, out); err != nil {
 			return err
 		}
 		reportQuota(out, a, resp.Header)
@@ -84,7 +84,11 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 }
 
 func post(ctx context.Context, cr llm.Request, ur *upstreamRequest, body []byte, s settings, a account) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL(s, a)+"/responses", bytes.NewReader(body))
+	sendCtx := ctx
+	if a.subscription && isChatGPTBackend(baseURL(s, a)) {
+		sendCtx = sdk.WithZstdBody(ctx)
+	}
+	req, err := http.NewRequestWithContext(sendCtx, http.MethodPost, baseURL(s, a)+"/responses", bytes.NewReader(body))
 	if err != nil {
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
 	}

@@ -7,9 +7,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/stdotwork/pluxy/sdk/protocol"
@@ -32,8 +34,8 @@ var (
 	timeoutLog   io.Writer = os.Stderr
 )
 
-// LogTimeout writes a log line naming which timeout limit fired (header, idle or total), the
-// account, and the limit's value.
+// LogTimeout writes a log line naming which timeout limit fired (header, idle, total or
+// acknowledgement), the account, and the limit's value.
 func LogTimeout(limit, accountID string, value time.Duration) {
 	timeoutLogMu.Lock()
 	w := timeoutLog
@@ -49,15 +51,21 @@ func LogTimeout(limit, accountID string, value time.Duration) {
 }
 
 type timeoutError struct {
+	afterFailedSend atomic.Bool
+
 	kind      string
 	limit     time.Duration
 	account   string
 	retryable bool
+	uploading bool
 }
 
 func (e *timeoutError) Error() string {
 	switch e.kind {
 	case timeoutHeader:
+		if e.uploading {
+			return fmt.Sprintf("upstream request upload stalled for %s", e.limit)
+		}
 		return fmt.Sprintf("upstream response header timeout after %s", e.limit)
 	case timeoutIdle:
 		return fmt.Sprintf("upstream stream idle timeout after %s", e.limit)
@@ -71,19 +79,34 @@ func (e *timeoutError) Timeout() bool { return true }
 func (e *timeoutError) Temporary() bool { return true }
 
 // Retryable reports whether err from an upstream HTTP request happened before the upstream could
-// have processed or answered the request (a failed dial or a timeout before any response byte).
+// have processed or answered the request: a failed dial, a timeout of the call or the connection
+// before any response byte or, for a request made through Upstream with a handler's context, any
+// other failure to get it a connection (a failed TLS handshake, a certificate that does not verify,
+// a proxy that refused). That last kind leaves out a request whose context ended first and one that
+// follows a redirect, since the server that redirected it may have run it. A failed dial counts
+// whatever came before it, even when the request followed a redirect or net/http had sent it on an
+// earlier connection.
 func Retryable(err error) bool {
 	var op *net.OpError
 	if errors.As(err, &op) && op.Op == "dial" {
 		return true
 	}
+	var unsent neverSentError
+	if errors.As(err, &unsent) {
+		return true
+	}
+	var unacked *unackedError
+	if errors.As(err, &unacked) {
+		return true
+	}
 	var te *timeoutError
-	return errors.As(err, &te) && te.retryable
+	return errors.As(err, &te) && te.retryable && !te.afterFailedSend.Load()
 }
 
 type timeoutRecord struct {
-	mu  sync.Mutex
-	cut bool
+	mu         sync.Mutex
+	cut        bool
+	sendFailed bool
 }
 
 type timeoutRecordKey struct{}
@@ -98,8 +121,30 @@ func (r *timeoutRecord) note(ctx context.Context, e *timeoutError) {
 		return
 	}
 	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.sendFailed {
+		e.afterFailedSend.Store(true)
+		return
+	}
 	r.cut = true
+}
+
+func (r *timeoutRecord) markSendFailed() {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.sendFailed = true
 	r.mu.Unlock()
+}
+
+func (r *timeoutRecord) didSendFail() bool {
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.sendFailed
 }
 
 func (r *timeoutRecord) reset() {
@@ -107,7 +152,7 @@ func (r *timeoutRecord) reset() {
 		return
 	}
 	r.mu.Lock()
-	r.cut = false
+	r.cut, r.sendFailed = false, false
 	r.mu.Unlock()
 }
 
@@ -155,8 +200,9 @@ func HeaderTimeout(ctx context.Context, fallback time.Duration) time.Duration {
 
 // SilentBeforeReply returns the error for an upstream that sent nothing back for value after a
 // request went to it on a connection that was already open, such as a turn on a WebSocket, which
-// has no response headers of its own. limit names the limit that ran out ("header" or "idle"), as
-// LogTimeout writes it. It logs the timeout, and the error is sent to core as a retry-safe
+// has no response headers of its own. limit names the limit that ran out ("header", "idle" or, when
+// the connection failed with syscall.ETIMEDOUT, "acknowledgement"), as LogTimeout writes
+// it. It logs the timeout, and the error is sent to core as a retry-safe
 // extension_timeout, as a header timeout of an HTTP request is, so core moves the request to
 // another account.
 func SilentBeforeReply(ctx context.Context, limit string, value time.Duration) error {
@@ -231,35 +277,21 @@ func (t timeoutTransport) nonStreamedHeaderLimit(headerLimit time.Duration) time
 func (t timeoutTransport) roundTripWithHeaderLimit(req *http.Request, headerLimit time.Duration) (*http.Response, context.Context, context.CancelCauseFunc, error) {
 	parentCtx := req.Context()
 	rtCtx, rtCancel := context.WithCancelCause(parentCtx)
-	var (
-		mu          sync.Mutex
-		headersDone bool
-		fired       *timeoutError
-		timer       *time.Timer
-	)
+	sendCtx := rtCtx
+	var wait *headerWait
 	if headerLimit > 0 {
-		timer = time.AfterFunc(headerLimit, func() {
-			mu.Lock()
-			if headersDone || fired != nil || parentCtx.Err() != nil {
-				mu.Unlock()
-				return
-			}
-			te := &timeoutError{kind: timeoutHeader, limit: headerLimit, account: t.info.AccountID, retryable: true}
-			fired = te
-			mu.Unlock()
-			timeoutRecordFrom(parentCtx).note(parentCtx, te)
-			LogTimeout(timeoutHeader, t.info.AccountID, headerLimit)
-			rtCancel(te)
+		wait = startHeaderWait(parentCtx, rtCancel, headerLimit, t.info.AccountID)
+		sendCtx = httptrace.WithClientTrace(rtCtx, &httptrace.ClientTrace{
+			WroteRequest: func(i httptrace.WroteRequestInfo) {
+				if i.Err == nil {
+					wait.sent()
+				}
+			},
 		})
+		req = withBodyProgress(req, wait.sending)
 	}
-	resp, err := t.next.RoundTrip(req.WithContext(rtCtx))
-	mu.Lock()
-	headersDone = true
-	te := fired
-	mu.Unlock()
-	if timer != nil {
-		timer.Stop()
-	}
+	resp, err := t.next.RoundTrip(req.WithContext(sendCtx))
+	te := wait.stop()
 	if err != nil {
 		rtCancel(nil)
 		if te != nil && parentCtx.Err() == nil {
@@ -275,6 +307,104 @@ func (t timeoutTransport) roundTripWithHeaderLimit(req *http.Request, headerLimi
 		return nil, nil, nil, te
 	}
 	return resp, rtCtx, rtCancel, nil
+}
+
+type headerWait struct {
+	parentCtx context.Context
+	cancel    context.CancelCauseFunc
+	limit     time.Duration
+	accountID string
+
+	mu        sync.Mutex
+	timer     *time.Timer
+	deadline  time.Time
+	uploading bool
+	done      bool
+	fired     *timeoutError
+}
+
+func startHeaderWait(parentCtx context.Context, cancel context.CancelCauseFunc, limit time.Duration, accountID string) *headerWait {
+	w := &headerWait{parentCtx: parentCtx, cancel: cancel, limit: limit, accountID: accountID}
+	w.mu.Lock()
+	w.deadline = time.Now().Add(limit)
+	w.timer = time.AfterFunc(limit, w.fire)
+	w.mu.Unlock()
+	return w
+}
+
+func (w *headerWait) sending() { w.restart(true) }
+
+func (w *headerWait) sent() { w.restart(false) }
+
+func (w *headerWait) restart(uploading bool) {
+	w.mu.Lock()
+	if !w.done && w.fired == nil && !timeoutRecordFrom(w.parentCtx).didSendFail() {
+		w.deadline = time.Now().Add(w.limit)
+		w.uploading = uploading
+	}
+	w.mu.Unlock()
+}
+
+func (w *headerWait) fire() {
+	w.mu.Lock()
+	if w.done || w.fired != nil || w.parentCtx.Err() != nil {
+		w.mu.Unlock()
+		return
+	}
+	if left := time.Until(w.deadline); left > 0 {
+		w.timer.Reset(left)
+		w.mu.Unlock()
+		return
+	}
+	te := &timeoutError{kind: timeoutHeader, limit: w.limit, account: w.accountID, retryable: true, uploading: w.uploading}
+	w.fired = te
+	w.mu.Unlock()
+	timeoutRecordFrom(w.parentCtx).note(w.parentCtx, te)
+	LogTimeout(timeoutHeader, w.accountID, w.limit)
+	w.cancel(te)
+}
+
+func (w *headerWait) stop() *timeoutError {
+	if w == nil {
+		return nil
+	}
+	w.mu.Lock()
+	w.done = true
+	te := w.fired
+	w.mu.Unlock()
+	w.timer.Stop()
+	return te
+}
+
+func withBodyProgress(req *http.Request, progress func()) *http.Request {
+	if req.Body == nil || req.Body == http.NoBody {
+		return req
+	}
+	r := *req
+	r.Body = progressBody{ReadCloser: req.Body, progress: progress}
+	if get := req.GetBody; get != nil {
+		r.GetBody = func() (io.ReadCloser, error) {
+			b, err := get()
+			if err != nil || b == nil || b == http.NoBody {
+				return b, err
+			}
+			return progressBody{ReadCloser: b, progress: progress}, nil
+		}
+	}
+	return &r
+}
+
+type progressBody struct {
+	io.ReadCloser
+	progress func()
+}
+
+func (b progressBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if n > 0 {
+		b.progress()
+	}
+	return n, err
 }
 
 func cancelOnClose(rc io.ReadCloser, cancel func()) io.ReadCloser {

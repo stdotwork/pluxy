@@ -9,6 +9,7 @@ import { rich, strings } from "../../ui/kit/strings";
 import { formatTime } from "../../ui/kit/time";
 import { Button, Choices, Notice, PageHead, useKit, useLoad, useThemeState, when } from "../../ui/kit/ui";
 import { Section } from "./clientPage";
+import { quitStops } from "./connectionCopy";
 import { type Connection, reply } from "./host";
 import { Details, Intro, TextField } from "./pageBits";
 
@@ -651,7 +652,7 @@ export function UpdatesPage(props: { connection: Connection }) {
                   failed={!!v.problem}
                 />
               </Section>
-              <AppUpdate update={u} check={checks} managed={c.mode === "managed"} onError={setUpdateError} />
+              <AppUpdate update={u} check={checks} managed={quitStops(c)} onError={setUpdateError} />
               {updateError && <Notice tone="danger">{updateError}</Notice>}
               <ReleaseNotes
                 view={v.app}

@@ -81,7 +81,7 @@ const openForCopy = async (page: Page) => {
     );
   });
   await Promise.all([refreshed, signIn(page, core)]);
-  await expect(screen(page, "found").getByRole("button", { name: "Look again" })).toBeEnabled();
+  await expect(screen(page, "switch")).toBeVisible();
 };
 
 const openSwitch = async (page: Page) => {
@@ -120,18 +120,11 @@ test("a setup core refuses or can no longer read says why, and changes nothing",
   writeFileSync(file, text);
 });
 
-test("a found CLIProxyAPI setup is previewed, copied, and the kind its accounts need is ticked in Install", async ({
+test("a found CLIProxyAPI setup is previewed and copied, and the accounts it brought can be used at once", async ({
   page,
 }) => {
   await openForCopy(page);
   await expect(page.getByRole("heading", { level: 1, name: "Set up pluxy" })).toBeVisible();
-  await expect(screen(page, "found")).toContainText("CLIProxyAPI");
-  await expect(screen(page, "found")).toContainText("2 accounts, not running");
-
-  await openRail(page, "install");
-  const claude = page.locator('[data-part="setup-pick"][data-pick="pluxy/claude"]');
-  await claude.getByRole("checkbox").uncheck();
-  await openRail(page, "switch");
   const step = switchStep(page);
   await expect(step).toHaveAttribute("data-state", "offer");
   await expect(step).toContainText("with 2 accounts. It is not running right now.");
@@ -160,7 +153,7 @@ test("a found CLIProxyAPI setup is previewed, copied, and the kind its accounts 
   await expect(step).toContainText(
     "pluxy now has copies of CLIProxyAPI's accounts, keys and settings. CLIProxyAPI is as it was.",
   );
-  await expect(step).toContainText("Next, install Claude: the copied accounts use it.");
+  await expect(step).toContainText("2 sign-ins use Claude.");
   await expect(page.locator("body")).not.toContainText("fake-c");
   const accounts = (await core.mgmt<Accounts>("GET", "/accounts")).body.accounts;
   expect(accounts.map((a) => `${a.extension} ${a.id}`).sort()).toEqual([
@@ -169,9 +162,6 @@ test("a found CLIProxyAPI setup is previewed, copied, and the kind its accounts 
   ]);
 
   await primary(page).click();
-  await expect(screen(page, "install")).toBeVisible();
-  await expect(claude.getByRole("checkbox")).toBeChecked();
-  await page.getByRole("button", { name: "Install Claude", exact: true }).click();
   await expect(screen(page, "accounts")).toBeVisible();
   await expect(page.locator('[data-part="setup-provider"][data-provider="claude"]')).toContainText(
     "2 accounts",
@@ -295,7 +285,7 @@ test("a page open at CLIProxyAPI's address is sent to pluxy's own address when i
   await expect(step).toHaveAttribute("data-state", "offer");
 });
 
-test("Finish later ends the first run and leaves a card on Home; Setup reopened is the wizard with a way out", async ({
+test("Leaving setup with steps left ends the first run and leaves a card on Home; Setup reopened is the wizard with a way out", async ({
   page,
 }) => {
   const cpa = await found();
@@ -305,7 +295,8 @@ test("Finish later ends the first run and leaves a card on Home; Setup reopened 
   await signIn(page, core);
   await page.goto(`${core.base}/panel/#/setup`);
   await expect(page.locator('[data-part="setup-step"]')).toBeVisible();
-  await page.getByRole("button", { name: "Finish later", exact: true }).click();
+  await openRail(page, "done");
+  await page.getByRole("button", { name: "Go to Home", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
   await expect(nav(page)).toBeVisible();
   expect((await core.mgmt<{ first_run: boolean }>("GET", "/setup")).body.first_run).toBe(false);
@@ -329,7 +320,6 @@ test("Finish later ends the first run and leaves a card on Home; Setup reopened 
   await goTo(page, "Setup");
   await expect(page.locator('[data-part="flow-frame"]')).toBeVisible();
   await expect(page.locator('[data-part="setup-step"]')).toHaveCount(1);
-  await expect(page.locator('[data-part="setup-rail"] li')).toHaveCount(6);
-  await expect(page.getByRole("button", { name: "Finish later" })).toHaveCount(0);
+  await expect(page.locator('[data-part="setup-rail"] li')).toHaveCount(4);
   await expect(page.getByRole("link", { name: "Close setup" })).toBeVisible();
 });

@@ -597,30 +597,57 @@ func (n *Node) approved(a *attempt, ans answer, others []string) error {
 	return nil
 }
 
+func (n *Node) Withdraw(ctx context.Context, match string) (management.UnlinkReply, error) {
+	n.mu.Lock()
+	a := n.attempt
+	if a == nil || a.cancel == nil || a.match != match {
+		n.mu.Unlock()
+		return management.UnlinkReply{}, ErrNotFound
+	}
+	n.mu.Unlock()
+	r, ok := n.withdraw(ctx, a)
+	if !ok {
+		return management.UnlinkReply{}, ErrNotFound
+	}
+	return r, nil
+}
+
+func (n *Node) withdraw(ctx context.Context, a *attempt) (r management.UnlinkReply, ok bool) {
+	n.mu.Lock()
+	if n.attempt != a {
+		n.mu.Unlock()
+		return r, false
+	}
+	n.attempt = nil
+	home := a.home
+	n.setEnded(&management.LinkEnded{Why: management.EndedUnlinked, At: second(n.now()), Home: &home,
+		Message: "the link request was withdrawn here"})
+	n.changed()
+	n.mu.Unlock()
+	a.cancel()
+	path := a.home.Address + requestsPath + "/" + url.PathEscape(a.id)
+	err := n.call(ctx, http.MethodDelete, path, a.secret, nil, nil)
+	return management.UnlinkReply{LinkStatus: n.Status(), HomeTold: err == nil}, true
+}
+
+var unlinkTellWait = 5 * time.Second
+
 func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
 	n.mu.Lock()
 	a, l := n.attempt, n.link
 	asking := a != nil && a.id == ""
 	n.mu.Unlock()
+	tell, cancel := context.WithTimeout(ctx, unlinkTellWait)
+	defer cancel()
 	switch {
 	case asking:
 		return management.UnlinkReply{}, ErrAsking
 	case a != nil:
-		n.mu.Lock()
-		if n.attempt != a {
-			n.mu.Unlock()
+		r, ok := n.withdraw(tell, a)
+		if !ok {
 			return n.Unlink(ctx)
 		}
-		n.attempt = nil
-		home := a.home
-		n.setEnded(&management.LinkEnded{Why: management.EndedUnlinked, At: second(n.now()), Home: &home,
-			Message: "the link request was withdrawn here"})
-		n.changed()
-		n.mu.Unlock()
-		a.cancel()
-		path := a.home.Address + requestsPath + "/" + url.PathEscape(a.id)
-		err := n.call(ctx, http.MethodDelete, path, a.secret, nil, nil)
-		return management.UnlinkReply{LinkStatus: n.Status(), HomeTold: err == nil}, nil
+		return r, nil
 	case l != nil:
 		n.mu.Lock()
 		if n.link == l && n.cancelConn != nil {
@@ -628,13 +655,15 @@ func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
 			n.cancelConn = nil
 		}
 		n.mu.Unlock()
-		err := n.leave(ctx, l)
+		err := n.leave(tell, l)
 		var he *HomeError
 		told := err == nil || errors.As(err, &he) && he.Code == "unauthorized"
 		if err := n.drop(l, management.EndedUnlinked, "unlinked here"); err != nil {
 			return management.UnlinkReply{}, err
 		}
-		return management.UnlinkReply{LinkStatus: n.Status(), HomeTold: told}, nil
+		s := n.Status()
+		s.Name = cmpOr(l.Name, s.Name)
+		return management.UnlinkReply{LinkStatus: s, HomeTold: told}, nil
 	}
 	return management.UnlinkReply{LinkStatus: n.Status(), HomeTold: true}, nil
 }
@@ -720,9 +749,10 @@ func (n *Node) setConnection(l *homeLink, state, lastErr string) {
 		return
 	}
 	was, wasErr := n.connection, n.lastErr
-	if n.connection != state {
-		n.connection, n.since = state, n.now()
+	if (n.connection == management.ConnectionOnline) != (state == management.ConnectionOnline) {
+		n.since = n.now()
 	}
+	n.connection = state
 	if lastErr != "" || state == management.ConnectionOnline {
 		n.lastErr = cleanTo(lastErr, maxReason)
 	}

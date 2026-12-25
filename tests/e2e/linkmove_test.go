@@ -29,9 +29,8 @@ import (
 )
 
 type moveOut struct {
-	Account string        `json:"account"`
-	Home    mgmt.LinkHome `json:"home"`
-	Error   struct {
+	mgmt.MoveToHomeReply
+	Error struct {
 		Code string `json:"code"`
 	} `json:"error"`
 }
@@ -40,7 +39,7 @@ func moveToHome(t *testing.T, c linkCore, id string) (int, mgmt.MoveToHomeReply,
 	t.Helper()
 	var out moveOut
 	code := manage(t, c.base, http.MethodPost, "/accounts/"+id+"/move-to-home", nil, &out)
-	return code, mgmt.MoveToHomeReply{Account: out.Account, Home: out.Home}, out.Error.Code
+	return code, out.MoveToHomeReply, out.Error.Code
 }
 
 func lendsBack(t *testing.T, home, dev linkCore, id string) {
@@ -871,7 +870,7 @@ func user(t *testing.T, n int) *oauthtest.Server {
 
 func pendingMove(t *testing.T, dev linkCore, front *failingFront, srv *oauthtest.Server, id string) {
 	t.Helper()
-	deviceLogin(t, dev.base, srv, id)
+	deviceLoginWith(t, dev.base, srv, map[string]any{"id": id, "only_here": true})
 	mode, _ := front.fail.Load().(string)
 	front.fail.Store("unsent")
 	defer front.fail.Store(mode)

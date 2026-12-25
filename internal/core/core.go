@@ -87,6 +87,7 @@ type snapshot struct {
 	routers           []packageRouters
 	commands          []packageCommands
 	routedAt          time.Time
+	errorSecrets      *errorSecrets
 }
 
 type packageHooks struct {
@@ -111,6 +112,7 @@ type Core struct {
 	overlay        atomic.Pointer[json.RawMessage]
 	homeApply      chan struct{}
 	lentProviders  *lentProviders
+	homeBound      *homeBound
 	leaseWakeMu    sync.Mutex
 	leaseWake      *time.Timer
 	usageNoticeMu  sync.Mutex
@@ -139,6 +141,7 @@ type Core struct {
 	restartAsked    chan struct{}
 	restartOnce     sync.Once
 	canRestart      atomic.Bool
+	computerStart   atomic.Pointer[computerStart]
 	inheritedListen atomic.Bool
 
 	switchMu  sync.Mutex
@@ -236,7 +239,14 @@ func Start(opts Options) (*Core, error) {
 		keys: server.NewKeyCheck(), shared: &server.SharedKeys{}, homeApply: make(chan struct{}, 1), localKey: newKey(), stopAsked: make(chan struct{}), restartAsked: make(chan struct{})}
 	c.lender = newLender(c)
 	c.lentProviders = newLentProviders(c)
+	c.homeBound = newHomeBound(c)
 	c.loadPublicKey()
+	c.opts.Host.HideConfigKeys = func(ev llm.Event) llm.Event {
+		if s := c.cur.Load(); s != nil {
+			return s.errorSecrets.clean(ev)
+		}
+		return ev
+	}
 	c.opts.Host.ProxyURL = func() string {
 		if s := c.cur.Load(); s != nil {
 			return s.Config.ProxyURL
@@ -357,7 +367,7 @@ func Start(opts Options) (*Core, error) {
 	return c, nil
 }
 
-func configSecrets(cfg *server.Config, localKey string, shape func(extension string) *protocol.CredentialShape) *protocol.Redactor {
+func configSecrets(cfg *server.Config, localKey string, shape func(extension string) *protocol.CredentialShape) []*protocol.Credential {
 	var cs []*protocol.Credential
 	for _, k := range []string{localKey, cfg.ManagementKey} {
 		if k != "" && !server.IsKeyHash(k) {
@@ -382,7 +392,7 @@ func configSecrets(cfg *server.Config, localKey string, shape func(extension str
 			cs = append(cs, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: s})
 		}
 	}
-	return protocol.NewRedactor(cs...)
+	return cs
 }
 
 func configDir(configPath string) string {
@@ -601,7 +611,7 @@ func pagesFollowListen(cfg *server.Config) bool {
 }
 
 func keepPages(cfg *server.Config, prev *snapshot) {
-	if prev != nil && prev.pagesFollowListen && pagesFollowListen(cfg) {
+	if prev != nil && prev.pagesFollowListen && cfg.ExtensionPages.ListenOmitted() {
 		cfg.ExtensionPages.Listen = prev.Config.ExtensionPages.Listen
 	}
 }
@@ -784,8 +794,10 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 	if cfg.Usage.On() {
 		next.Usage = c.usage
 	}
+	secrets := configSecrets(cfg, c.localKey, func(extension string) *protocol.CredentialShape { return info(extension).Credential })
+	next.errorSecrets = newErrorSecrets(secrets)
 	next.RequestLog = &server.RequestLog{Dir: c.logs.Dir(), All: cfg.Logs.RequestLog, ErrorMaxFiles: cfg.Logs.ErrorLogs(),
-		Redact: configSecrets(cfg, c.localKey, func(extension string) *protocol.CredentialShape { return info(extension).Credential }), Trim: c.logs.Trim, Writer: c.logWriter}
+		Redact: protocol.NewRedactor(secrets...), Trim: c.logs.Trim, Writer: c.logWriter}
 	router, err := route.New(cfg.Routing, c.configured(next), attempt, c.state)
 	if err != nil {
 		c.discard(next, prev)
@@ -808,7 +820,14 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 		}
 		store.UseShapes(c.shapeOf)
 		c.creds = cred.NewManager(store, providers{c}, cred.Options{Reserved: c.reserved, PublicID: c.state.PublicID, Taken: c.takenByConfig,
-			OnReauth: func(id string) { c.state.Unban(id); c.checks.forget(id) }, OnRemove: func(id string) { c.state.Unban(id); c.state.ForgetQuota(id); c.quotas.Forget(id) }})
+			OnReauth: func(id string) { c.state.Unban(id); c.checks.forget(id) }, OnRemove: func(id string) {
+				c.state.Unban(id)
+				c.state.ForgetQuota(id)
+				c.quotas.Forget(id)
+				if c.home != nil {
+					c.home.ForgetAccount(id)
+				}
+			}})
 		c.setLeaseHome(link.LinkedHome(filepath.Join(StateDir(c.opts.ConfigPath), homeLinkFile)))
 	}
 	var steps contrib.Steps
@@ -1141,8 +1160,12 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	c.pokePackageEvents()
 	c.pokePieceEvents()
 	c.pokeCatalogue()
-	if prev != nil && !c.keys.Same(prev.Config.ManagementKey, next.Config.ManagementKey) {
+	switch {
+	case prev == nil:
+	case !c.keys.Same(prev.Config.ManagementKey, next.Config.ManagementKey):
 		c.events.Disconnect()
+	case prev.Config.ManagementAllowRemote && !next.Config.ManagementAllowRemote:
+		c.events.DisconnectRemote()
 	}
 	c.calls.published(next)
 	c.pokeAccountEvents()
@@ -1283,6 +1306,7 @@ func (c *Core) accountsChanged() {
 	defer c.pokeAccountEvents()
 	defer c.lender.poke()
 	defer c.lentProviders.poke()
+	defer c.homeBound.poke()
 	c.accounts.Lock()
 	defer c.accounts.Unlock()
 	s := c.cur.Load()
@@ -1475,6 +1499,9 @@ func (c *Core) Status() Status {
 		s.Listen = c.shownListen(listen)
 		s.ListenAfterRestart = pendingListen(cur, s.Listen)
 		s.CanRestart = c.canRestart.Load()
+		if start := c.computerStart.Load(); start != nil {
+			s.StartsWithComputer, s.ServiceCommand = &start.starts, start.command
+		}
 		var undone []string
 		if n := c.self.undoneNotice(); n != "" {
 			undone = []string{n}

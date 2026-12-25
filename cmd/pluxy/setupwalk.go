@@ -182,6 +182,8 @@ type walkFacts struct {
 	setup    management.Setup
 	accounts []management.Account
 	running  map[string]bool
+
+	serviceCommand string
 }
 
 type providerWords struct{ title, phrase, account string }
@@ -325,6 +327,7 @@ type setupWalk struct {
 
 func walkSetup(x *invocation) error {
 	w := &setupWalk{x: x, in: newWalkInput(x.ctx, x.stdin, x.terminal())}
+	x.ask = w.ask
 	return w.run()
 }
 
@@ -339,19 +342,15 @@ func (w *setupWalk) load() (walkFacts, error) {
 	if err != nil {
 		return walkFacts{}, err
 	}
-	return walkFacts{setup: s, accounts: accounts, running: w.runningExtensions()}, nil
-}
-
-func (w *setupWalk) runningExtensions() map[string]bool {
-	st, err := w.x.client.Status(w.x.ctx)
-	if err != nil {
-		return nil
+	f := walkFacts{setup: s, accounts: accounts}
+	if st, err := w.x.client.Status(w.x.ctx); err == nil {
+		f.serviceCommand = st.ServiceCommand
+		f.running = make(map[string]bool, len(st.Extensions))
+		for _, e := range st.Extensions {
+			f.running[e.ID] = true
+		}
 	}
-	running := make(map[string]bool, len(st.Extensions))
-	for _, e := range st.Extensions {
-		running[e.ID] = true
-	}
-	return running
+	return f, nil
 }
 
 func (w *setupWalk) loadSettled() (walkFacts, error) {
@@ -543,6 +542,10 @@ func (w *setupWalk) linkStep() error {
 		}
 		if err == nil || w.stops(err) {
 			return err
+		}
+		if errors.As(err, new(afterLinkError)) {
+			printCLIError(w.x.stderr, false, nil, nil, w.x.target, err)
+			return nil
 		}
 		printError(w.x.stderr, false, err)
 	}
@@ -881,13 +884,21 @@ func joinNames(names []string) string {
 	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
 }
 
-func (f walkFacts) accountName(id string) string {
-	for _, a := range f.accounts {
-		if a.ID == id {
-			return cmpOr(a.Name, a.ID)
+func (f walkFacts) accountNames(ids []string) []string {
+	accounts := make([]namedAccount, 0, len(ids))
+	for _, id := range ids {
+		named := namedAccount{id: id}
+		if i := slices.IndexFunc(f.accounts, func(a management.Account) bool { return a.ID == id }); i >= 0 {
+			named.name, named.provider = f.accounts[i].Name, f.accounts[i].Extension
 		}
+		accounts = append(accounts, named)
 	}
-	return id
+	labels := distinctNames(accounts)
+	names := make([]string, 0, len(ids))
+	for _, id := range ids {
+		names = append(names, labels[id])
+	}
+	return names
 }
 
 func (f walkFacts) hasAccount(provider string) bool {
@@ -995,10 +1006,7 @@ func (w *setupWalk) poolAfter(accountID string, words providerWords) (bool, erro
 	if i < 0 {
 		return false, nil
 	}
-	names := make([]string, 0, len(f.setup.Pools[i].Accounts))
-	for _, id := range f.setup.Pools[i].Accounts {
-		names = append(names, f.accountName(id))
-	}
+	names := f.accountNames(f.setup.Pools[i].Accounts)
 	if len(names) >= 2 {
 		w.say("%s: %d accounts, pooled: pluxy shares the work between %s and moves on when one runs out.\n", w.x.cell(words.title), len(names), w.x.cell(joinNames(names)))
 		return false, nil
@@ -1061,10 +1069,7 @@ func (w *setupWalk) finish(f walkFacts) error {
 		w.say("Accounts: none yet.\n")
 	}
 	for _, p := range s.Pools {
-		names := make([]string, 0, len(p.Accounts))
-		for _, id := range p.Accounts {
-			names = append(names, f.accountName(id))
-		}
+		names := f.accountNames(p.Accounts)
 		w.say("%s: %s (%s)\n", w.x.cell(f.providerWords(p.Provider).title), countOf(len(p.Accounts), "account", "accounts"), w.x.cell(strings.Join(names, ", ")))
 	}
 	var used []string
@@ -1098,10 +1103,16 @@ func (w *setupWalk) finish(f walkFacts) error {
 			return err
 		}
 	}
+	if !s.FirstRun && w.device {
+		w.say("Setup is finished.\n")
+		w.nextSteps(f, used)
+		return nil
+	}
 	if !s.FirstRun {
 		if len(open) == 0 {
 			w.say("Setup is finished already.\n")
 		}
+		w.x.sayStartsWithComputer(f.serviceCommand)
 		return nil
 	}
 	a, err := w.choose("Finish setup? [Y/n]: ", "y", "yn")
@@ -1137,8 +1148,13 @@ func (w *setupWalk) nextSteps(f walkFacts, used []string) {
 	default:
 		w.say("Start %s again if they are open, so they read the new settings.\n", w.x.cell(joinNames(used)))
 	}
-	if tools := connectedTools(f.setup); len(tools) > 0 && f.done("accounts") {
+	tools := connectedTools(f.setup)
+	if includesCodex(tools...) {
+		w.say("%s\n", codexServerNote)
+	}
+	if len(tools) > 0 && f.done("accounts") {
 		w.say("pluxy tool test %s sends one short message through pluxy, as %s would.\n", w.x.cell(tools[0].ID), w.x.cell(cmpOr(tools[0].Name, tools[0].ID)))
 	}
 	w.say("pluxy usage events lists the requests your tools send through pluxy.\n")
+	w.x.sayStartsWithComputer(f.serviceCommand)
 }

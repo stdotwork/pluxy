@@ -58,12 +58,14 @@ type Server struct {
 	PaymentRequired bool
 	ReplyFrames     []string
 	NoContentType   bool
+	CompleteJSON    bool
 	AccessTTL       func(n int) time.Duration
 	SIWCGrantScope  string
 	DeviceThrottles int
 	RefreshDelay    time.Duration
 	RefreshNoID     bool
 	Catalog         []map[string]any
+	Responses       func(w http.ResponseWriter, body map[string]any)
 
 	mu          sync.Mutex
 	logMu       sync.Mutex
@@ -654,7 +656,7 @@ func (s *Server) responses(w http.ResponseWriter, r *http.Request) {
 	for k, vs := range s.ReplyHeaders {
 		w.Header()[k] = slices.Clone(vs)
 	}
-	paymentRequired, frames, noContentType := s.PaymentRequired, slices.Clone(s.ReplyFrames), s.NoContentType
+	paymentRequired, frames, noContentType, completeJSON := s.PaymentRequired, slices.Clone(s.ReplyFrames), s.NoContentType, s.CompleteJSON
 	s.mu.Unlock()
 	if paymentRequired {
 		writeJSON(w, http.StatusPaymentRequired, map[string]any{"detail": map[string]string{"code": "deactivated_workspace"}})
@@ -679,7 +681,15 @@ func (s *Server) responses(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{"error": map[string]string{"type": "invalid_request_error", "code": "token_expired", "message": "token expired"}})
 		return
 	}
-	w.Header().Set("Content-Type", "text/event-stream")
+	if s.Responses != nil {
+		s.Responses(w, body)
+		return
+	}
+	contentType := "text/event-stream"
+	if completeJSON {
+		contentType = "application/json"
+	}
+	w.Header().Set("Content-Type", contentType)
 	if noContentType {
 		w.Header()["Content-Type"] = nil
 	}
@@ -690,6 +700,14 @@ func (s *Server) responses(w http.ResponseWriter, r *http.Request) {
 	}
 	model, _ := body["model"].(string)
 	resp := map[string]any{"id": "resp_codextest", "object": "response", "created_at": 1700000000, "status": "in_progress", "model": model, "output": []any{}}
+	if completeJSON {
+		item := map[string]any{"id": "msg_1", "type": "message", "role": "assistant", "status": "completed",
+			"content": []any{map[string]any{"type": "output_text", "text": conformance.ReplyText, "annotations": []any{}}}}
+		resp["status"], resp["output"] = "completed", []any{item}
+		resp["usage"] = map[string]any{"input_tokens": conformance.InputTokens, "output_tokens": conformance.OutputTokens, "total_tokens": conformance.InputTokens + conformance.OutputTokens}
+		_ = json.NewEncoder(w).Encode(resp)
+		return
+	}
 	ev := func(typ string, fields map[string]any) {
 		fields["type"] = typ
 		b, _ := json.Marshal(fields)

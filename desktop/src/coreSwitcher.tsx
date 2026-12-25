@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { Popover } from "../../ui/kit/base";
-import { Icon } from "../../ui/kit/icons";
+import { Icon, type IconName } from "../../ui/kit/icons";
 import { strings } from "../../ui/kit/strings";
 import { useCopy } from "../../ui/kit/ui";
-import { coreName, coreTitle, type SwitcherItem } from "./frameStatus";
+import { coreName, coreTitle, type SwitcherItem, type Views } from "./frameStatus";
 import type { Connection } from "./host";
 
 const t = strings("coreSwitcher", {
@@ -13,6 +13,11 @@ const t = strings("coreSwitcher", {
   copied: "Copied",
   copyFailed: "Could not copy: this window may not reach the clipboard.",
   working: "Working…",
+  view: "Showing {view}. Change",
+  views: "Views",
+  thisDevice: "This device",
+  homeView: "Home",
+  homeOf: "Home · {name}",
 });
 
 function Address(props: { value: string }) {
@@ -37,7 +42,7 @@ function Address(props: { value: string }) {
   );
 }
 
-function Action(props: { label: string; run(): Promise<void> }) {
+function useRun(run: () => Promise<void>) {
   const [running, setRunning] = useState(false);
   const [failed, setFailed] = useState<string>();
   const live = useRef(true);
@@ -47,43 +52,86 @@ function Action(props: { label: string; run(): Promise<void> }) {
     },
     [],
   );
+  const start = async () => {
+    if (running) return;
+    setRunning(true);
+    setFailed(undefined);
+    let why: string | undefined;
+    try {
+      await run();
+    } catch (e) {
+      why = e instanceof Error ? e.message : String(e);
+    }
+    if (!live.current) return;
+    setRunning(false);
+    setFailed(why);
+  };
+  return { running, failed, start };
+}
+
+function Failed(props: { why?: string }) {
+  return props.why === undefined ? null : (
+    <p class="switcher-error" role="alert">
+      {props.why}
+    </p>
+  );
+}
+
+function Action(props: { label: string; run(): Promise<void> }) {
+  const { running, failed, start } = useRun(props.run);
   return (
     <>
-      <button
-        type="button"
-        class="switcher-item"
-        aria-busy={running}
-        onClick={async () => {
-          if (running) return;
-          setRunning(true);
-          setFailed(undefined);
-          let why: string | undefined;
-          try {
-            await props.run();
-          } catch (e) {
-            why = e instanceof Error ? e.message : String(e);
-          }
-          if (!live.current) return;
-          setRunning(false);
-          setFailed(why);
-        }}
-      >
+      <button type="button" class="switcher-item" aria-busy={running} onClick={start}>
         <span>{props.label}</span>
         {running && <span class="switcher-note">{t("working")}</span>}
       </button>
-      {failed !== undefined && (
-        <p class="switcher-error" role="alert">
-          {failed}
-        </p>
-      )}
+      <Failed why={failed} />
     </>
   );
 }
 
-export function CoreSwitcher(props: { connection: Connection; items: SwitcherItem[] }) {
+interface ViewRow {
+  view: Views["current"];
+  icon: IconName;
+  label: string;
+}
+
+function viewRows(views: Views): ViewRow[] {
+  return [
+    { view: "device", icon: "computer", label: t("thisDevice") },
+    { view: "home", icon: "server", label: t("homeOf", { name: views.home }) },
+  ];
+}
+
+function ViewChoice(props: { row: ViewRow; views: Views }) {
+  const { row, views } = props;
+  const { running, failed, start } = useRun(() => views.show(row.view));
+  if (row.view === views.current)
+    return (
+      <span class="sb-view-item" aria-current="true" data-view={row.view}>
+        <Icon name={row.icon} size={14} />
+        <span>{row.label}</span>
+        <Icon name="check" size={14} />
+      </span>
+    );
+  return (
+    <>
+      <button type="button" class="sb-view-item" aria-busy={running} data-view={row.view} onClick={start}>
+        <Icon name={row.icon} size={14} />
+        <span>{row.label}</span>
+        {running && <span class="switcher-note">{t("working")}</span>}
+      </button>
+      <Failed why={failed} />
+    </>
+  );
+}
+
+export function CoreSwitcher(props: { connection: Connection; items: SwitcherItem[]; views?: Views }) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
-  const name = coreName(props.connection);
+  const { views } = props;
+  const shown = views && viewRows(views).find((r) => r.view === views.current);
+  const name = shown ? (shown.view === "home" ? t("homeView") : shown.label) : coreName(props.connection);
   const title = coreTitle(props.connection);
   const close = () => {
     setOpen(false);
@@ -96,17 +144,28 @@ export function CoreSwitcher(props: { connection: Connection; items: SwitcherIte
         type="button"
         class="switcher"
         data-part="core-switcher"
-        aria-label={t("label", { name: title })}
+        data-view={views?.current}
+        aria-label={shown ? t("view", { view: shown.label }) : t("label", { name: title })}
+        title={shown?.label}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
+        {shown && <Icon name={shown.icon} size={14} />}
         <span class="switcher-name">{name}</span>
         <Icon name="updown" size={12} />
       </button>
-      <Popover anchor={anchor} open={open} onClose={close} label={t("menu")}>
+      <Popover anchor={anchor} open={open} onClose={close} label={views ? t("views") : t("menu")}>
         <div class="switcher-menu" data-part="core-switcher-menu">
-          <p class="switcher-title">{title}</p>
+          {views ? (
+            <div class="sb-view-menu" data-part="view-menu">
+              {viewRows(views).map((row) => (
+                <ViewChoice key={row.view} row={row} views={views} />
+              ))}
+            </div>
+          ) : (
+            <p class="switcher-title">{title}</p>
+          )}
           {props.items.map((item) =>
             item.kind === "address" ? (
               <Address key={`a:${item.value}`} value={item.value} />

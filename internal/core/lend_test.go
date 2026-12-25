@@ -38,6 +38,23 @@ func TestTheHomeKeepsAnAccountItCouldNotLeaseYetOnItsDevices(t *testing.T) {
 	}
 }
 
+func TestTheHomeStillKnowsThePublicIDOfAnAccountItNoLongerLends(t *testing.T) {
+	c := &Core{home: link.NewHome(filepath.Join(t.TempDir(), "devices.json"), link.Self{CoreID: "11111111111111111111111111111111"}), state: route.NewState()}
+	t.Cleanup(c.home.Stop)
+	l := newLender(c)
+	public := c.state.PublicID("a")
+	l.loans["a"] = loan{raw: json.RawMessage(`{"id":"a"}`), public: public}
+	l.publish()
+	delete(l.loans, "a")
+	l.publish()
+	if len(l.accounts()) != 0 {
+		t.Fatalf("accounts = %+v, want none lent", l.accounts())
+	}
+	if got := l.lentPublicIDs()[public]; got != "a" {
+		t.Errorf("the account the public ID of a maps to = %q, want a: a device may still send usage of requests it began while a was lent", got)
+	}
+}
+
 func TestTheLenderIsReadyOnceItHasPublishedItsFirstPass(t *testing.T) {
 	c := &Core{home: link.NewHome(filepath.Join(t.TempDir(), "devices.json"), link.Self{CoreID: "11111111111111111111111111111111"}), state: route.NewState()}
 	t.Cleanup(c.home.Stop)

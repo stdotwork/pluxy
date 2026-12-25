@@ -40,6 +40,10 @@ type Device struct {
 	MissingProviders  []string   `json:"missing_providers,omitempty"`
 	MissingReportedAt *time.Time `json:"missing_reported_at,omitempty"`
 
+	// LimitedTo are the only accounts the home lends the device; it is left out for a device that
+	// gets every account.
+	LimitedTo *[]string `json:"limited_to,omitempty"`
+
 	Requests *DeviceRequests `json:"requests,omitempty"`
 
 	// Status is what the device last reported of its own accounts and packages, kept until
@@ -200,6 +204,15 @@ type DeviceRemoved struct {
 	Keys   []LentKey `json:"keys"`
 }
 
+type DeviceLimit struct {
+	LimitedTo *[]string `json:"limited_to"`
+}
+
+type DeviceLimited struct {
+	Device Device    `json:"device"`
+	Keys   []LentKey `json:"keys"`
+}
+
 const (
 	LinkNone    = "none"
 	LinkWaiting = "waiting"
@@ -279,7 +292,33 @@ type LinkStatus struct {
 	Attempt    *LinkAttempt `json:"attempt,omitempty"`
 	Ended      *LinkEnded   `json:"ended,omitempty"`
 
-	Addresses []LinkAddress `json:"addresses,omitempty"`
+	Addresses    []LinkAddress `json:"addresses,omitempty"`
+	AccountsHere []AccountHere `json:"accounts_here,omitempty"`
+	// AccountsMoved are the IDs, on this core, of the accounts the home confirmed it took from it
+	// since this core started. An ID can be another account's since: MoveReceipts tells them apart.
+	AccountsMoved []string      `json:"accounts_moved,omitempty"`
+	MoveReceipts  []MoveReceipt `json:"move_receipts,omitempty"`
+}
+
+// MoveReceipt says that the home with core ID Home confirmed it took the sign-in SignIn, which this
+// core held as account ID, with both as Account gave them here.
+type MoveReceipt struct {
+	ID     string `json:"id"`
+	SignIn string `json:"sign_in"`
+	Home   string `json:"home"`
+}
+
+// AccountHere is an account this core holds itself while it is linked. SignIn is as in Account.
+// Going is true while a move to the home is on its way, so its outcome is not known yet; otherwise
+// NotMoved says why an account that is not OnlyHere is still here. A core that does not say leaves
+// Going out.
+type AccountHere struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	SignIn   string `json:"sign_in,omitempty"`
+	OnlyHere bool   `json:"only_here"`
+	Going    *bool  `json:"going,omitempty"`
+	NotMoved string `json:"not_moved,omitempty"`
 }
 
 // LinkToHomeRequest links this core. Address is the home's address, or a join code made on it.
@@ -298,6 +337,10 @@ type UnlinkReply struct {
 func DevicePath(id string) string { return "/devices/" + url.PathEscape(id) }
 
 func JoinCodePath(id string) string { return "/devices/codes/" + url.PathEscape(id) }
+
+func OwnLinkRequestPath(match string) string {
+	return "/link/requests/" + url.PathEscape(match)
+}
 
 func LinkRequestPath(id, verb string) string {
 	return "/devices/requests/" + url.PathEscape(id) + "/" + verb

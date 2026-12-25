@@ -86,7 +86,7 @@ export function Tabs<V extends string>(props: {
 export function SegmentedControl<V extends string>(props: {
   label: string;
   choices: readonly Choice<V>[];
-  value: V;
+  value?: V;
   onChange: (value: V) => void;
   disabled?: boolean;
 }) {

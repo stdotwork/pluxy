@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/contrib"
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/internal/resources"
 	"github.com/stdotwork/pluxy/sdk/bounded"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -314,35 +315,42 @@ func namedResources(format string, body []byte) []binding {
 	case llm.FormatXAIVideosEdits, llm.FormatXAIVideosExtensions:
 		return continuedVideo(body)
 	}
-	responses := format == llm.FormatOpenAIResponses || format == llm.FormatOpenAIResponsesCompact || format == llm.FormatOpenAIResponsesInputTokens
-	files := bytes.Contains(body, []byte(`"file_id"`))
-	previous := responses && bytes.Contains(body, []byte(`"previous_response_id"`))
-	if !files && !previous {
+	if format != llm.FormatOpenAIChat && !isResponsesFormat(format) {
 		return nil
 	}
 	var refs []binding
-	if previous {
-		var req struct {
-			PreviousResponseID string `json:"previous_response_id"`
-		}
-		if json.Unmarshal(body, &req) == nil && strings.TrimSpace(req.PreviousResponseID) != "" {
-			refs = append(refs, binding{kind: kindResponse, id: req.PreviousResponseID})
-		}
+	if id := previousResponseID(format, body); id != "" {
+		refs = append(refs, binding{kind: kindResponse, id: id})
 	}
-	if !files {
+	if !bytes.Contains(body, []byte(`"file_id"`)) {
 		return refs
 	}
-	var ids []string
-	switch {
-	case format == llm.FormatOpenAIChat:
-		ids = chatFileIDs(body)
-	case responses:
-		ids = responsesFileIDs(body)
+	fileIDs := responsesFileIDs
+	if format == llm.FormatOpenAIChat {
+		fileIDs = chatFileIDs
 	}
-	for _, id := range ids {
+	for _, id := range fileIDs(body) {
 		refs = append(refs, binding{kind: kindFile, id: id})
 	}
 	return refs
+}
+
+func isResponsesFormat(format string) bool {
+	return format == llm.FormatOpenAIResponses || format == llm.FormatOpenAIResponsesCompact || format == llm.FormatOpenAIResponsesInputTokens
+}
+
+func previousResponseID(format string, body []byte) string {
+	const field = "previous_response_id"
+	if !isResponsesFormat(format) || !jsonscan.MayHaveMember(body, field) || !bytes.Contains(body, []byte(`"`+field+`"`)) {
+		return ""
+	}
+	var req struct {
+		PreviousResponseID string `json:"previous_response_id"`
+	}
+	if json.Unmarshal(body, &req) != nil || strings.TrimSpace(req.PreviousResponseID) == "" {
+		return ""
+	}
+	return req.PreviousResponseID
 }
 
 type filePart struct {

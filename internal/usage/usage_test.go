@@ -391,7 +391,7 @@ func TestFilterErrorCodes(t *testing.T) {
 
 	hour := c.now().Truncate(time.Hour)
 	row := summaryRow{summaryKey: summaryKey{Hour: hour.Hour(), Model: "m2", Failed: true}, Requests: 1}
-	if (Filter{ErrorCodes: []string{"auth"}}).matchSummaryRow(row, hour, hour.Add(time.Hour)) {
+	if (Filter{ErrorCodes: []string{"auth"}}).matchSummaryRow(&row, hour, hour.Add(time.Hour)) {
 		t.Fatal("matchSummaryRow matched a filter with ErrorCodes")
 	}
 }

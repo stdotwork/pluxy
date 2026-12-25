@@ -109,6 +109,9 @@ func hasHourTTL(m map[string]json.RawMessage, tools []cacheable) bool {
 			return true
 		}
 	}
+	if !jsonscan.MayHold(m["messages"], "1h") {
+		return false
+	}
 	var messages []struct {
 		Content json.RawMessage `json:"content"`
 	}

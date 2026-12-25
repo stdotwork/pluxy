@@ -28,7 +28,7 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 72
+const Minor = 73
 
 // LoginEndMinor is the minor version that adds the login.end frame: core keeps a login's
 // connection open after login.done until it has decided, and sends it how the login ended.

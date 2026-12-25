@@ -30,8 +30,7 @@ export type FlatPayloadRule =
   | { kind: "filter"; index: number; rule: PayloadFilterRule };
 
 export type BuiltPayloadRule =
-  | { kind: PayloadPlainKind; rule: PayloadRule }
-  | { kind: "filter"; rule: PayloadFilterRule };
+  { kind: PayloadPlainKind; rule: PayloadRule } | { kind: "filter"; rule: PayloadFilterRule };
 
 export type PayloadModelExtra = Omit<PayloadModel, "name" | "protocol">;
 

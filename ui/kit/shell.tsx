@@ -18,7 +18,7 @@ import {
 } from "./commands";
 import { type Mismatch, needsNewerPluxy, type Surface } from "./compat";
 import type { PageDef } from "./destinations";
-import { createEventHub } from "./events";
+import { createEventHub, PAGE_EVENTS } from "./events";
 import { ExtensionPage, type ExtensionPageProps } from "./extensions/page";
 import { Focus, FocusBarContext, FocusedContext, FocusGround } from "./focus";
 import { useHomeLink } from "./homeLink";
@@ -49,8 +49,9 @@ import { SettingRow } from "./parts";
 import { PrivacyContext, type PrivacyState, privacyMasks, usePrivacyOn } from "./privacy";
 import { createRefreshHub } from "./refresh";
 import { SettingsModal } from "./settingsModal";
+import { withSharedReads } from "./sharedReads";
 import { ShortcutsDialog } from "./shortcuts";
-import type { CoreStatus, NavBadge, NavLink } from "./sidebar";
+import type { CoreStatus, NavBadge, NavLink, Switcher } from "./sidebar";
 import { rich, strings } from "./strings";
 import type { ThemeState } from "./theme/state";
 import { type Kit, KitContext, Notice } from "./ui";
@@ -478,7 +479,7 @@ export function Shell(props: {
   extensionPage?: ExtensionPageView;
   safeAddress?: boolean;
   status?: CoreStatus;
-  switcher?: ComponentChildren;
+  switcher?: Switcher;
   surface?: Surface;
   versionActions?: (mismatch: Mismatch) => ComponentChildren;
   signInReason?: string;
@@ -490,16 +491,16 @@ export function Shell(props: {
     document.documentElement.dataset.privacy = privacyOn ? "on" : "off";
   }, [privacyOn]);
   const [signedIn, setSignedIn] = useState(props.host.signedIn());
-  const host = useMemo<Host>(
-    () => ({
-      ...props.host,
+  const host = useMemo<Host>(() => {
+    const shared = withSharedReads(props.host);
+    return {
+      ...shared,
       signOut() {
-        props.host.signOut();
+        shared.signOut();
         setSignedIn(false);
       },
-    }),
-    [props.host],
-  );
+    };
+  }, [props.host]);
   useEffect(() => markCurrentHost(host), [host]);
   useEffect(() => {
     document.documentElement.dataset.panelAnimations =
@@ -508,7 +509,7 @@ export function Shell(props: {
   const [reason, setReason] = useState(props.signInReason);
   const [uiVersion, setUiVersion] = useState(0);
   const [toasts] = useState(() => new Toasts());
-  const events = useMemo(() => createEventHub(host), [host]);
+  const events = useMemo(() => createEventHub(host, PAGE_EVENTS), [host]);
   const homeLink = useHomeLink(host, events, signedIn);
   const management = useMemo(() => api(host), [host]);
 
@@ -647,6 +648,8 @@ export function Shell(props: {
 
   const route = useMemo(() => routeOf(nav, hash), [nav, hash]);
   if (route && route.kind !== "settings" && route.kind !== "flow") outside.current = hash || "#/home";
+  const fromSetup = useRef(false);
+  if (route && route.kind !== "settings") fromSetup.current = route.kind === "flow";
   const behind = useMemo(
     () => (route?.kind === "settings" ? routeOf(nav, outside.current) : route),
     [route, nav],
@@ -869,7 +872,7 @@ export function Shell(props: {
               route={settingsOpen}
               commands={settingsCommands}
               onClose={() => {
-                location.hash = outside.current;
+                location.hash = fromSetup.current ? `#/${SETUP_PAGE}` : outside.current;
               }}
               extra={
                 settingsOpen.section.id === "general" ? (

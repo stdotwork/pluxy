@@ -66,7 +66,7 @@ func (r *Router) Check(ctx context.Context) {
 }
 
 func (s *State) nextCheck(until, now time.Time) time.Time {
-	if until.Sub(now) > s.checkEvery {
+	if TimeLeft(until, now) > s.checkEvery {
 		return now.Add(s.checkEvery)
 	}
 	return time.Time{}
@@ -92,7 +92,7 @@ func (s *State) due(now time.Time, routes map[string]bool) (map[string][]claim, 
 		}
 		for i := range st.blocks {
 			b := &st.blocks[i]
-			if b.check.IsZero() || b.check.After(now) || b.pass || !b.until.After(now) {
+			if b.check.IsZero() || TimeLeft(b.check, now) > 0 || b.pass || !b.running(now) {
 				continue
 			}
 			b.check = s.nextCheck(b.until, now)
@@ -111,7 +111,7 @@ func (s *State) checked(claims []claim, q *protocol.Quota, e *llm.Error, now tim
 			continue
 		}
 		b := &st.blocks[c.i]
-		if b.mark != c.mark || !b.until.Equal(c.until) || !b.until.After(now) {
+		if b.mark != c.mark || !b.until.Equal(c.until) || !b.running(now) {
 			continue
 		}
 		switch {
@@ -132,7 +132,7 @@ func (s *State) applyReading(id string, q *protocol.Quota, asked, now time.Time)
 			continue
 		}
 		b := &st.blocks[i]
-		if !s.checkable(b, k, blockQuota) || b.since.After(asked) || !b.until.After(now) {
+		if !s.checkable(b, k, blockQuota) || b.since.After(asked) || !b.running(now) {
 			continue
 		}
 		s.readInto(b, k, i, q, now)

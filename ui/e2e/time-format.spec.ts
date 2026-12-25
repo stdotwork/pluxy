@@ -117,7 +117,7 @@ for (const l of locales) {
       await signIn(page, core);
       await goTo(page, "Usage");
       await page.getByRole("radio", { name: "24 hours", exact: true }).check();
-      const bars = page.locator('[data-part="usage-chart"] svg g[role="img"]');
+      const bars = page.locator('[data-part="usage-chart"] .chart-bar');
       await expect.poll(async () => bars.count()).toBeGreaterThanOrEqual(24);
       await expect(bars.last()).toHaveAttribute("aria-label", l.hourBar);
     });

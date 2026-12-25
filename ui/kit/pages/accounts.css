@@ -78,24 +78,35 @@
 
   .accounts-tools {
     display: flex;
+    flex: 1 1 auto;
     flex-wrap: wrap;
     align-items: center;
+    justify-content: flex-end;
     gap: calc(var(--b-s) * 2);
-    margin-inline-start: auto;
+    min-width: 0;
   }
 
   .accounts-find {
-    flex: 0 1 13rem;
+    flex: 1 1 13rem;
     width: 13rem;
     min-width: 0;
+  }
+
+  .accounts-find > .b-search,
+  .accounts-find input[type="search"] {
+    width: 100%;
   }
 
   .ac-card[data-group="off"] .b-plan {
     filter: grayscale(1);
   }
 
-  .accounts-page[data-selecting] .al-act {
-    display: none;
+  .accounts-page[data-selecting] :is(.al-fix, .al-section-add) {
+    visibility: hidden;
+  }
+
+  .accounts-page .al-sections {
+    isolation: isolate;
   }
 
   .accounts-page[data-view="cards"] .al-section {
@@ -130,6 +141,7 @@
 
   .ac-card {
     --b-colour: var(--px-quota-fallback);
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: calc(var(--b-s) * 3);
@@ -176,7 +188,7 @@
     text-overflow: ellipsis;
   }
 
-  .ac-card-name:hover {
+  a.ac-card-name:hover {
     text-decoration: underline;
     text-underline-offset: 2px;
   }
@@ -270,19 +282,21 @@
     .accounts-page[data-selecting] .al-row {
       grid-template-columns: [pick] 32px [who] minmax(0, 1fr) [state] auto [body act];
     }
+  }
 
-    .accounts-tools {
-      width: 100%;
-      margin-inline-start: 0;
-    }
-
+  @container (max-width: 479px) {
     .accounts-find {
-      flex: 1 1 100%;
+      flex-basis: 100%;
     }
 
-    .accounts-find > .b-search,
-    .accounts-find input[type="search"] {
-      width: 100%;
+    .accounts-tools > .b-select {
+      flex: 1 1 0;
+    }
+  }
+
+  @container (min-width: 1100px) {
+    .accounts-find {
+      max-width: 22rem;
     }
   }
 }

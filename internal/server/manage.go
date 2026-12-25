@@ -25,6 +25,7 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/buildinfo"
 	"github.com/stdotwork/pluxy/internal/cred"
+	"github.com/stdotwork/pluxy/internal/gzipped"
 	"github.com/stdotwork/pluxy/internal/jsonerr"
 	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/internal/proxyurl"
@@ -106,6 +107,8 @@ type Management struct {
 	ProviderGap       func(extension string, lent bool) (why, action string)
 	Shape             func(extension string) *protocol.CredentialShape
 	AccountChanged    func(r *http.Request, before, after cred.Record)
+	StaysHere         func(r cred.Record) (onlyHere *bool, notMoved string)
+	SendHome          func(id string)
 	state             *route.State
 	throttle          *throttle
 	routes            []string
@@ -192,12 +195,14 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeBlocked(w, left, "management keys")
 		return
 	}
-	right, err := m.isManagementKey(cfg, token)
+	key := sent(token)
+	key.against = cfg.managementKeyDigest()
+	right, err := m.isManagementKey(cfg, token, func() bool { return g.refused(key) })
 	if err != nil {
 		respond.Error(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 		return
 	}
-	if left := g.record(right, "management keys"); left > 0 {
+	if left := g.record(key, right, "management keys"); left > 0 {
 		writeBlocked(w, left, "management keys")
 		return
 	}
@@ -218,7 +223,7 @@ func (m *Management) route(w http.ResponseWriter, r *http.Request) {
 	version, _, _ := buildinfo.Get()
 	w.Header().Set(management.APIHeader, strconv.Itoa(management.APIVersion))
 	w.Header().Set(management.VersionHeader, version)
-	respond.Mux(m.mux, w, r, "management")
+	gzipped.JSON(w, r, func(w http.ResponseWriter) { respond.Mux(m.mux, w, r, "management") })
 }
 
 func (m *Management) CheckToken(w http.ResponseWriter, r *http.Request, what string, valid func(token string) bool) (string, bool) {
@@ -233,7 +238,7 @@ func (m *Management) CheckToken(w http.ResponseWriter, r *http.Request, what str
 		return "", false
 	}
 	if !valid(token) {
-		if left := g.record(false, what); left > 0 {
+		if left := g.record(sent(token), false, what); left > 0 {
 			writeBlocked(w, left, what)
 		} else {
 			respond.Error(w, http.StatusUnauthorized, "unauthorized", "invalid "+strings.TrimSuffix(what, "s"))
@@ -341,7 +346,7 @@ func (m *Management) panelSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	right := m.panelCodes.take(req.Code)
-	if left := g.record(right, "sign-in codes"); left > 0 {
+	if left := g.record(sent(req.Code), right, "sign-in codes"); left > 0 {
 		writeBlocked(w, left, "sign-in codes")
 		return
 	}
@@ -401,9 +406,9 @@ func writeBlocked(w http.ResponseWriter, left time.Duration, what string) {
 		fmt.Sprintf("too many failed %s from this address; try again in %s", what, wait))
 }
 
-func (m *Management) isManagementKey(cfg *Config, token string) (bool, error) {
+func (m *Management) isManagementKey(cfg *Config, token string, refusedBefore func() bool) (bool, error) {
 	if IsKeyHash(cfg.ManagementKey) {
-		return m.Keys.MatchesSoon(cfg.ManagementKey, token)
+		return m.Keys.MatchesSoon(cfg.ManagementKey, token, refusedBefore)
 	}
 	return sameKey(token, cfg.managementKeyDigest()), nil
 }
@@ -432,12 +437,15 @@ func (m *Management) view(r cred.Record) AccountView {
 		source = "home"
 	}
 	v := AccountView{ID: r.ID, Name: r.Name(), Source: source, Extension: r.Extension, Kind: r.Credential.Kind, State: r.State,
-		Disabled: r.Disabled, Reason: r.Reason, Label: r.Label, Version: r.Version, ExpiresAt: r.Credential.ExpiresAt,
+		Disabled: r.Disabled, Reason: r.Reason, Label: r.Label, Version: r.Version, SignIn: r.SignInID(), ExpiresAt: r.Credential.ExpiresAt,
 		Refreshable: m.creds.Refreshable(r), RenewalError: m.creds.LastRenewalError(r)}
 	created, updated := r.CreatedAt, r.UpdatedAt
 	v.CreatedAt, v.UpdatedAt = &created, &updated
 	if r.Moving != nil {
 		v.Moving = &management.AccountMoving{Home: r.Moving.Home, Since: r.Moving.Since}
+	}
+	if m.StaysHere != nil && r.Home == "" && r.Moving == nil {
+		v.OnlyHere, v.NotMoved = m.StaysHere(r)
 	}
 	a := r.Account
 	a.ID, a.Managed, a.Kind, a.Lent = r.ID, true, r.Credential.Kind, r.Home != ""
@@ -672,6 +680,7 @@ type addRequest struct {
 	Method        string            `json:"method"`
 	Input         map[string]string `json:"input,omitempty"`
 	LoginProxyURL string            `json:"login_proxy_url,omitempty"`
+	OnlyHere      bool              `json:"only_here,omitempty"`
 }
 
 func (m *Management) add(w http.ResponseWriter, r *http.Request) {
@@ -720,7 +729,7 @@ func (m *Management) add(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m.startLogin(w, r, cred.LoginRequest{Account: req.Account, Extension: req.Extension, Method: req.Method, Input: req.Input, Label: label,
-		LoginProxyURL: req.LoginProxyURL})
+		LoginProxyURL: req.LoginProxyURL, OnlyHere: req.OnlyHere})
 }
 
 const maxLabel = 64
@@ -918,7 +927,8 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 		m.patchConfigured(w, cfg, id, cfgAcct, req)
 		return
 	}
-	var disabled *bool
+	var disabled, onlyHere *bool
+	var onlyIf *management.AccountCondition
 	var label *string
 	var settings json.RawMessage
 	var apiKey string
@@ -944,6 +954,22 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 		if name == "disabled" {
 			if err := json.Unmarshal(raw, &disabled); err != nil || disabled == nil {
 				respond.Error(w, http.StatusBadRequest, "invalid_request", "disabled must be true or false")
+				return
+			}
+			continue
+		}
+		if name == "only_here" {
+			if err := json.Unmarshal(raw, &onlyHere); err != nil || onlyHere == nil {
+				respond.Error(w, http.StatusBadRequest, "invalid_request", "only_here must be true or false")
+				return
+			}
+			continue
+		}
+		if name == "only_if" {
+			conditions := json.NewDecoder(bytes.NewReader(raw))
+			conditions.DisallowUnknownFields()
+			if _, sent := req["only_here"]; !sent || len(req) != 2 || conditions.Decode(&onlyIf) != nil || onlyIf == nil || onlyIf.SignIn == "" {
+				respond.Error(w, http.StatusBadRequest, "invalid_request", "only_if must be an object with sign_in and, if wanted, home, and goes with only_here alone")
 				return
 			}
 			continue
@@ -974,7 +1000,7 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 			set = m.patchHeaders
 		}
 		if !ok {
-			respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("%q cannot be changed here: send disabled, label, settings, api_key or any of %s",
+			respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("%q cannot be changed here: send disabled, only_here, label, settings, api_key or any of %s",
 				name, strings.Join(slices.Sorted(maps.Keys(patchFields)), ", ")))
 			return
 		}
@@ -986,7 +1012,11 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	if disabled == nil && label == nil && settings == nil && apiKey == "" && len(changes) == 0 {
-		respond.Error(w, http.StatusBadRequest, "invalid_request", "nothing to change: send disabled, label, settings, api_key or a routing field")
+		if onlyHere == nil {
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "nothing to change: send disabled, only_here, label, settings, api_key or a routing field")
+			return
+		}
+		m.setOnlyHere(w, id, *onlyHere, onlyIf)
 		return
 	}
 	var probe route.Account
@@ -1029,6 +1059,12 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 	}
+	if onlyHere != nil && *onlyHere {
+		if _, err := m.creds.SetOnlyHere(id, true); err != nil {
+			writeCredError(w, err)
+			return
+		}
+	}
 	replaced, rec, err := m.creds.UpdateAccount(id, nil, change, disabled, label)
 	if err != nil {
 		writeCredError(w, err)
@@ -1037,6 +1073,28 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 	m.accountChanged(r, replaced, rec)
 	if disabled != nil && !*disabled && m.state != nil {
 		m.state.Unban(id)
+	}
+	if onlyHere != nil && !*onlyHere {
+		m.setOnlyHere(w, id, false, nil)
+		return
+	}
+	respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.view(rec)})
+}
+
+func (m *Management) setOnlyHere(w http.ResponseWriter, id string, only bool, onlyIf *management.AccountCondition) {
+	var rec cred.Record
+	var err error
+	if onlyIf == nil {
+		rec, err = m.creds.SetOnlyHere(id, only)
+	} else {
+		rec, err = m.creds.SetOnlyHereIf(id, only, onlyIf.SignIn, onlyIf.Home)
+	}
+	if err != nil {
+		writeCredError(w, err)
+		return
+	}
+	if !only && m.SendHome != nil {
+		m.SendHome(id)
 	}
 	respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.view(rec)})
 }

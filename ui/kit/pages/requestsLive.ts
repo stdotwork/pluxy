@@ -115,11 +115,11 @@ export function useRunning(active: boolean): ActiveRequest[] {
       });
     return reading.current;
   }, [readRunning]);
-  const answered = useRefreshSource("running", async () => {
-    if (!active) return true;
+  const loadAfter = async () => {
     await reading.current;
     return load();
-  });
+  };
+  const answered = useRefreshSource("running", async () => (active ? loadAfter() : true));
   useEffect(() => {
     live.current = true;
     return () => {
@@ -139,7 +139,7 @@ export function useRunning(active: boolean): ActiveRequest[] {
   };
   const following = useCoreEvents(["request.started", "request.finished"], (signal: EventSignal) => {
     if (!active) return;
-    if (signal.kind === "resync") return void load();
+    if (signal.kind === "resync") return void loadAfter();
     const started = startedRequest(signal.event);
     if (started) {
       during.current.push(started);

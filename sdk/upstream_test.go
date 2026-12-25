@@ -502,10 +502,11 @@ func TestProxyTransportClosesIdleConnections(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			base := &http.Transport{IdleConnTimeout: c.base}
-			rt, err := (&proxyPool{}).get(base, "http://127.0.0.1:3128")
+			got, err := (&proxyPool{}).get(base, "http://127.0.0.1:3128")
 			if err != nil {
 				t.Fatal(err)
 			}
+			rt := got.(*http.Transport)
 			if rt.IdleConnTimeout != c.want {
 				t.Errorf("IdleConnTimeout = %v, want %v", rt.IdleConnTimeout, c.want)
 			}

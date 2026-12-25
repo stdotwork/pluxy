@@ -350,6 +350,7 @@ func (c *Core) addonProgram(ctx context.Context, tool, name, home string, instal
 
 type toolPreview struct {
 	Applied      bool            `json:"applied"`
+	CanUndo      bool            `json:"can_undo"`
 	Targets      []toolTarget    `json:"targets"`
 	Edited       []bool          `json:"edited"`
 	Settings     json.RawMessage `json:"settings"`
@@ -385,6 +386,53 @@ func previewMaking(ctx context.Context, tool *host.AppTool, input map[string]any
 		return toolPreview{}, err
 	}
 	return previewTool(ctx, tool, input)
+}
+
+type changedFiles struct{ settings, agentTools []string }
+
+func filesChangedBy(ctx context.Context, tool *host.AppTool) (changedFiles, error) {
+	raw, err := tool.Call(ctx, "status", map[string]any{}, nil)
+	if err != nil {
+		return changedFiles{}, err
+	}
+	var status struct {
+		Sets map[string]struct {
+			Targets []toolTarget `json:"targets"`
+		} `json:"sets"`
+	}
+	if err := json.Unmarshal(raw, &status); err != nil {
+		return changedFiles{}, fmt.Errorf("%s gave a status pluxy cannot read: %v", tool.ID, err)
+	}
+	var files changedFiles
+	for set, s := range status.Sets {
+		for _, t := range s.Targets {
+			if set == agentToolsSet {
+				files.agentTools = append(files.agentTools, t.Target)
+			} else {
+				files.settings = append(files.settings, t.Target)
+			}
+		}
+	}
+	return files, nil
+}
+
+func anyLeft(files []string) bool {
+	return slices.ContainsFunc(files, func(f string) bool {
+		_, err := os.Lstat(f)
+		return !errors.Is(err, fs.ErrNotExist)
+	})
+}
+
+func settingsGone(ctx context.Context, tool *host.AppTool, p toolPreview, previewErr error) bool {
+	var now toolSettings
+	if previewErr == nil && (json.Unmarshal(p.readBack(), &now) != nil || now.State != stateNotConfigured) {
+		return false
+	}
+	files, err := filesChangedBy(ctx, tool)
+	if err != nil || anyLeft(files.settings) {
+		return false
+	}
+	return len(files.settings) > 0 || foldersMissing(tool, previewErr) || p.CreateFolder != nil
 }
 
 type toolTarget struct {
@@ -506,11 +554,8 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 		chosen, _ := input["model"].(string)
 		return input, chosen, nil, nil
 	case "claude-code":
-		ids := make([]string, len(served))
-		for i, m := range served {
-			ids[i] = m.ID
-		}
-		input, changes, err := claudeCodeConnectInput(p.Settings, p.CreateFolder, ids, ownModels("claude-code", served), model)
+		ids, own := claudeCodeServed(served)
+		input, changes, err := claudeCodeConnectInput(p.Settings, p.CreateFolder, ids, own, model)
 		if err != nil {
 			return nil, "", nil, err
 		}
@@ -527,8 +572,8 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 }
 
 func (c *Core) ClaudeCodeModels(ctx context.Context, settings json.RawMessage) (management.ClaudeCodeModels, error) {
-	served := c.ServedModels(ctx)
-	choice, err := claudeCodeChoice(settings, modelIDs(served), ownModels("claude-code", served), "")
+	ids, own := claudeCodeServed(c.ServedModels(ctx))
+	choice, err := claudeCodeChoice(settings, ids, own, "")
 	if err != nil {
 		return management.ClaudeCodeModels{}, err
 	}
@@ -548,6 +593,10 @@ func (c *Core) ClaudeCodeModels(ctx context.Context, settings json.RawMessage) (
 }
 
 func (c *Core) ConnectClient(ctx context.Context, tool, label, model string, agentTools *bool) (management.ClientConnection, error) {
+	return c.connectClientIf(ctx, tool, label, model, agentTools, func([]toolTarget) error { return nil })
+}
+
+func (c *Core) connectClientIf(ctx context.Context, tool, label, model string, agentTools *bool, mayWrite func([]toolTarget) error) (management.ClientConnection, error) {
 	id, client, err := canonicalTool(tool)
 	if err != nil {
 		return management.ClientConnection{}, err
@@ -597,18 +646,18 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string, age
 	hadTools := rec != nil && rec.AgentTools != nil
 	wantTools := agentToolsSupported(id) && (agentTools == nil && (rec == nil || hadTools) || agentTools != nil && *agentTools)
 	var toolFiles []management.ClientConnectionFile
+	var stuck error
 	if hadTools {
-		if toolFiles, err = c.clearAgentTools(ctx, prog, client.Name); err != nil {
-			return management.ClientConnection{}, err
-		}
-		rec.AgentTools, rec.Format = nil, toolRecordFormat
-		if err := c.setup.saveRecord(id, rec); err != nil {
-			return management.ClientConnection{}, err
+		if toolFiles, stuck = c.clearAgentTools(ctx, prog, client.Name); stuck == nil {
+			rec.AgentTools, rec.Format = nil, toolRecordFormat
+			if err := c.setup.saveRecord(id, rec); err != nil {
+				return management.ClientConnection{}, err
+			}
 		}
 	}
 	connected := false
 	defer func() {
-		if hadTools && !connected {
+		if hadTools && stuck == nil && !connected {
 			c.putBackAgentTools(ctx, prog, id, client.Name)
 		}
 	}()
@@ -633,6 +682,9 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string, age
 		keyID, made = c.keyID(key), true
 	}
 	next := &toolRecord{Format: toolRecordFormat, Tool: id, At: time.Now().UTC(), KeyID: keyID, AddonInstalled: installed}
+	if stuck != nil {
+		next.AgentTools, next.Format = rec.AgentTools, toolRecordAgentFormat
+	}
 	if err := c.setup.saveRecord(id, next); err != nil {
 		return management.ClientConnection{}, err
 	}
@@ -657,6 +709,10 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string, age
 	}
 	input["targets"] = p.Targets
 	input["base_url"] = baseURL
+	if err := mayWrite(p.Targets); err != nil {
+		undo()
+		return management.ClientConnection{}, err
+	}
 	out, err := callTool(ctx, prog, "apply", input, map[string]string{"key": key})
 	keep = err == nil || !knownRefusal(err)
 	if err != nil {
@@ -680,7 +736,10 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string, age
 		entry, files, err := c.applyAgentTools(ctx, prog, client.Name)
 		if err != nil {
 			reply.AgentToolsProblem = err.Error()
-			log.Printf("setup: connected %s, but adding pluxy's agent tools failed: %v", client.Name, err)
+			if stuck != nil {
+				reply.AgentToolsProblem = agentToolsKept(home, next.AgentTools, stuck)
+			}
+			log.Printf("setup: connected %s, but adding pluxy's agent tools failed: %s", client.Name, reply.AgentToolsProblem)
 		} else {
 			next.AgentTools, next.Format = entry, toolRecordAgentFormat
 			if err := c.setup.saveRecord(id, next); err != nil {
@@ -688,6 +747,9 @@ func (c *Core) ConnectClient(ctx context.Context, tool, label, model string, age
 			}
 			toolFiles = files
 		}
+	} else if stuck != nil {
+		reply.AgentToolsProblem = agentToolsLeft(id, home, next.AgentTools, stuck)
+		log.Printf("setup: connected %s, but taking pluxy's agent tools out failed: %s", client.Name, reply.AgentToolsProblem)
 	}
 	reply.Files = mergeFiles(reply.Files, toolFiles)
 	log.Printf("setup: connected %s with %s: %s; its add-on keeps the files as they were, for disconnect", client.Name, prog.ID, joinPaths(reply.Files))
@@ -768,29 +830,41 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 		return management.ClientConnection{}, &editError{http.StatusInternalServerError, "internal", "core's own address is not known: " + err.Error()}
 	}
 	var toolFiles []management.ClientConnectionFile
+	var left *toolRecord
+	reply := management.ClientConnection{Files: []management.ClientConnectionFile{}}
 	if rec.AgentTools != nil {
-		if toolFiles, err = c.clearAgentTools(ctx, prog, client.Name); err != nil {
-			return management.ClientConnection{}, err
-		}
-		rec.AgentTools, rec.Format = nil, toolRecordFormat
-		if err := c.setup.saveRecord(id, rec); err != nil {
-			return management.ClientConnection{}, err
+		var stuck error
+		if toolFiles, stuck = c.clearAgentTools(ctx, prog, client.Name); stuck != nil {
+			left = &toolRecord{Format: toolRecordAgentFormat, Tool: id, At: rec.At, AddonInstalled: rec.AddonInstalled, AgentTools: rec.AgentTools, AgentToolsOnly: true}
+			reply.AgentToolsProblem = agentToolsLeft(id, home, rec.AgentTools, stuck)
+		} else {
+			rec.AgentTools, rec.Format = nil, toolRecordFormat
+			if err := c.setup.saveRecord(id, rec); err != nil {
+				return management.ClientConnection{}, err
+			}
 		}
 	}
-	p, err := previewTool(ctx, prog, map[string]any{"base_url": baseURL})
-	if err != nil {
+	var out toolOutcome
+	input := map[string]any{"base_url": baseURL}
+	p, err := previewTool(ctx, prog, input)
+	gone := (err != nil || !p.Applied) && settingsGone(ctx, prog, p, err)
+	if err != nil && !gone {
+		p, err = previewMaking(ctx, prog, input)
+	}
+	switch {
+	case gone:
+		p = toolPreview{}
+	case err != nil:
 		return management.ClientConnection{}, fileError(err)
-	}
-	if !p.Applied {
-		err := c.forgetConnect(id, client.Name)
+	case !p.Applied && !p.CanUndo:
+		err := c.forgetConnect(id, client.Name, left)
 		c.publishClientChanged(c.clientNow(ctx, id, home, coreAddress(listen, tlsEnable)))
 		return management.ClientConnection{}, err
+	default:
+		if out, err = callTool(ctx, prog, "clear", map[string]any{"targets": p.Targets}, nil); err != nil {
+			return management.ClientConnection{}, fileError(err)
+		}
 	}
-	out, err := callTool(ctx, prog, "clear", map[string]any{"targets": p.Targets}, nil)
-	if err != nil {
-		return management.ClientConnection{}, fileError(err)
-	}
-	reply := management.ClientConnection{}
 	for i, t := range p.Targets {
 		change := management.ClientFileUnchanged
 		if slices.Contains(out.Changed, t.Target) {
@@ -798,7 +872,7 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 			switch {
 			case errors.Is(statErr, fs.ErrNotExist):
 				change = management.ClientFileRemoved
-			case i < len(p.Edited) && p.Edited[i]:
+			case !p.Applied || i < len(p.Edited) && p.Edited[i]:
 				change = management.ClientFileMerged
 			default:
 				change = management.ClientFileRestored
@@ -807,13 +881,15 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 		reply.Files = append(reply.Files, management.ClientConnectionFile{Path: homePath(home, t.Target), Change: change})
 	}
 	reply.Files = mergeFiles(reply.Files, toolFiles)
-	if err := c.setup.saveRecord(id, nil); err != nil {
+	if err := c.setup.saveRecord(id, left); err != nil {
 		return management.ClientConnection{}, fileError(err)
 	}
 	if rec.KeyID != "" && !c.keyInRecords(rec.KeyID) {
 		reply.KeyRemoved = c.removeClientKey(rec.KeyID, false)
 	}
-	if rec.AddonInstalled {
+	if left != nil {
+		log.Printf("setup: disconnecting %s, taking pluxy's agent tools out failed: %s", client.Name, reply.AgentToolsProblem)
+	} else if rec.AddonInstalled {
 		c.removeAddon(id)
 	}
 	log.Printf("setup: disconnected %s with %s: %s", client.Name, prog.ID, joinPaths(reply.Files))
@@ -904,8 +980,8 @@ func (c *Core) toolFilePath(id string) string {
 	return spec.display
 }
 
-func (c *Core) forgetConnect(id, name string) error {
-	if err := c.setup.saveRecord(id, nil); err != nil {
+func (c *Core) forgetConnect(id, name string, left *toolRecord) error {
+	if err := c.setup.saveRecord(id, left); err != nil {
 		return err
 	}
 	why := "its add-on keeps no copy of these files as they were before pluxy connected it"

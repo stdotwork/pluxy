@@ -85,10 +85,14 @@ func suggestFrom(tool string, names []string) string {
 
 func preferredModel(tool string, chat []string) string {
 	for _, word := range clientModelPreferences[tool] {
+		var named []string
 		for _, n := range chat {
 			if strings.Contains(strings.ToLower(n), word) {
-				return n
+				named = append(named, n)
 			}
+		}
+		if best := bestModelName(named); best != "" {
+			return best
 		}
 	}
 	return ""
@@ -168,27 +172,37 @@ func mainProviderModels(chat []route.ServedModel) []route.ServedModel {
 	return slices.DeleteFunc(slices.Clone(chat), func(m route.ServedModel) bool { return m.Extension != main })
 }
 
-func (c *Core) clientModel(ctx context.Context, tool, asked string) (string, []string, []management.ClientModelGroup) {
+type clientChoice struct {
+	model  string
+	names  []string
+	groups []management.ClientModelGroup
+	tiers  map[string]string
+}
+
+func (c *Core) clientModel(ctx context.Context, tool, asked string) clientChoice {
 	s, release := c.acquire()
 	served := s.Router.ServedModels(ctx)
 	release()
-	var names []string
-	var groups []management.ClientModelGroup
+	var choice clientChoice
 	served = usableModels(toolID(tool), served)
 	for _, m := range served {
-		names = append(names, m.ID)
-		i := slices.IndexFunc(groups, func(g management.ClientModelGroup) bool { return g.Extension == m.Extension })
+		choice.names = append(choice.names, m.ID)
+		i := slices.IndexFunc(choice.groups, func(g management.ClientModelGroup) bool { return g.Extension == m.Extension })
 		if i < 0 {
-			groups = append(groups, management.ClientModelGroup{Extension: m.Extension})
-			i = len(groups) - 1
+			choice.groups = append(choice.groups, management.ClientModelGroup{Extension: m.Extension})
+			i = len(choice.groups) - 1
 		}
-		groups[i].Models = append(groups[i].Models, m.ID)
+		choice.groups[i].Models = append(choice.groups[i].Models, m.ID)
 	}
-	slices.SortStableFunc(groups, func(a, b management.ClientModelGroup) int { return strings.Compare(a.Extension, b.Extension) })
-	if asked != "" {
-		return asked, names, groups
+	slices.SortStableFunc(choice.groups, func(a, b management.ClientModelGroup) int { return strings.Compare(a.Extension, b.Extension) })
+	if toolID(tool) == "claude-code" {
+		own := ownModels(tool, served)
+		choice.model = cmp.Or(asked, claudeCodeStart(choice.names, own), suggestServed(tool, served))
+		choice.tiers = claudeCodeAliasTiers(asked, choice.names, own)
+		return choice
 	}
-	return suggestServed(tool, served), names, groups
+	choice.model = cmp.Or(asked, suggestServed(tool, served))
+	return choice
 }
 
 var geminiHelperModels = map[string][]string{

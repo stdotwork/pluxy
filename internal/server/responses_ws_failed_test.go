@@ -136,3 +136,14 @@ func TestWebSocketTurnAfterAShortRateLimitGetsResponseFailedInRetryableMode(t *t
 		t.Errorf("frames %v, want only response.failed", frameTypes(frames))
 	}
 }
+
+func TestWebSocketTurnDuringALongOutageStopsTheClientUnlessTheModeIsRetryable(t *testing.T) {
+	for mode, want := range map[string]string{route.QuotaUsageLimit: "error", route.QuotaRetryable: "response.failed"} {
+		frames, _ := failedTurnFramesIn(t, route.Config{QuotaResponseMode: mode}, []llm.Event{
+			{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUpstream, Status: 503, Retryable: true, Scope: llm.ScopeEndpoint, RetryAfterMS: time.Hour.Milliseconds(), Message: "maintenance"}},
+		})
+		if len(frames) != 1 || frames[0]["type"] != want {
+			t.Errorf("mode %s: frames %v, want only %s", mode, frames, want)
+		}
+	}
+}

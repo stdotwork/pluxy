@@ -81,10 +81,14 @@ type loginReply struct {
 
 func deviceLogin(t *testing.T, base string, srv *oauthtest.Server, id string) {
 	t.Helper()
+	deviceLoginWith(t, base, srv, map[string]any{"id": id})
+}
+
+func deviceLoginWith(t *testing.T, base string, srv *oauthtest.Server, account map[string]any) {
+	t.Helper()
+	account["method"], account["settings"] = "device", map[string]string{"base_url": srv.URL}
 	var l loginReply
-	if code := manage(t, base, "POST", "/accounts", map[string]any{
-		"id": id, "method": "device", "settings": map[string]string{"base_url": srv.URL},
-	}, &l); code != http.StatusAccepted || l.Login.Prompt == nil || l.Login.Prompt.UserCode == "" {
+	if code := manage(t, base, "POST", "/accounts", account, &l); code != http.StatusAccepted || l.Login.Prompt == nil || l.Login.Prompt.UserCode == "" {
 		t.Fatalf("starting the login: status %d, %+v", code, l.Login)
 	}
 	srv.ApproveDevice(l.Login.Prompt.UserCode)

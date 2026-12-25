@@ -402,6 +402,7 @@ test("with Log every request on, Failed requests says why its list is empty and 
   const off = world((c) => (c.path === "/settings" ? settings(false) : undefined));
   const b = await off.mount("failed");
   expect(b.text()).toContain("No failed requests.");
+  expect(b.text()).toContain("A request pluxy turned away itself has only a line in pluxy's log.");
   expect(b.text()).not.toContain(words);
 });
 
@@ -762,7 +763,7 @@ test("a trace that has no log, and one that is too big, say so", async () => {
   );
   const a = await missing.mount("failed");
   expect(notices(a.root)).toEqual([
-    "No log is kept for this request. pluxy keeps logs of its latest failed requests, and of every request only while Log every request is on. Logging settings",
+    "No log is kept for this request. pluxy keeps logs of its latest requests that failed at an account, and of every request only while Log every request is on. Logging settings",
   ]);
   await a.unmount();
   unmounts.pop();

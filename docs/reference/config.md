@@ -126,10 +126,10 @@ On a device linked to a home, the home's `routing` and model names replace the d
 | `max_provider_attempts` | Failed tries at one provider before a request moves on |
 | `request_retry` | Extra rounds over every account when all of them fail |
 | `max_wait_ms` | How long a request waits for an account that is resting |
-| `timeouts` | `header_ms` until the reply starts, `idle_ms` between two pieces of it, `total_ms` for all of it |
+| `timeouts` | `header_ms` without progress while the request uploads, then until the reply starts; `idle_ms` between two pieces of a streamed reply; `total_ms` for a whole request that is not streamed, upload included |
 | `disable_cooling` | `true` gives a failed account no rest |
-| `transient_error_cooldown_ms` | How long an account rests after a server error or timeout |
-| `pause_provider_after` | Failures in a row at one provider before pluxy pauses it |
+| `transient_error_cooldown_ms` | How long an account rests after a server error or timeout. Unset, a connection that fails at once rests it 2 seconds |
+| `pause_provider_after` | Failures in a row at one provider before pluxy pauses it. Requests cut together count like one |
 | `quota_refresh_ms` | How old a quota reading may get before core reads it again |
 | `quota_response_mode` | What a client is told when every account is out: when quota resets, or a plain 429 to retry |
 | `nonstream_keepalive_ms` | How often a reply that is not streamed gets a blank line while the client waits. The status is then already 200, so a later error arrives in the body |
@@ -236,6 +236,7 @@ DeepSeek, Mistral, Moonshot and OpenRouter; a value you give wins.
 | --- | --- |
 | `base_url` | Where requests go |
 | `websockets` | Send turns over a WebSocket. On for OpenAI's own addresses |
+| `send_only_new_input` | `true` sends only a conversation's new messages after its first turn (below). Off by default |
 | `codex_identity` | `false` sends the client's own `Originator` instead of the Codex CLI's |
 | `codex_client_version` | The Codex CLI version to send |
 | `model_level_cooling` | `true` makes a used-up limit block only its model |
@@ -246,6 +247,13 @@ DeepSeek, Mistral, Moonshot and OpenRouter; a value you give wins.
 | `prompt_cache_retention_passthrough` | `true` sends a client's `prompt_cache_retention` upstream |
 | `callback_listen` | `false` stops browser sign-ins listening for the browser, which leaves pasting the address |
 | `signin_with_chatgpt_identifier` | The name the `siwc` sign-in gives OpenAI |
+
+`send_only_new_input` is for coding tools that speak HTTP to pluxy, such as Claude Code and OpenCode,
+which otherwise upload the whole conversation on every turn. It is off because nobody has measured it
+on a real account yet. It keeps a WebSocket open to OpenAI for each active conversation, at most 64,
+until 5 minutes pass without a turn: about 0.5 MB of memory each, and a slower first turn. A turn that
+changed anything earlier is sent whole. It needs `websockets` on, and does nothing for an account with
+a `proxy_url`.
 
 `pluxy/claude` and `pluxy/antigravity` accounts take `callback_listen` too.
 
@@ -332,7 +340,8 @@ started with. If the new config is not valid, core keeps the running one, and `p
 Everything applies at once except:
 
 - `listen` and `tls` edited in the file, which wait for `pluxy restart`. To move core at once, use
-  `pluxy settings set listen=<address>`;
+  `pluxy settings set listen=<address>`. After a change of `tls.enable`, commands on core's computer
+  still reach it over the old scheme until then;
 - `credentials_dir`, `packages.dir` and `extension_pages.listen`, which cannot change while core runs.
   Stop core first.
 

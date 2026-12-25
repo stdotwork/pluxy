@@ -40,6 +40,8 @@ func ClientToolName(tool string) string {
 	return ""
 }
 
+func ClientAddon(tool string) string { return clientPackages[tool] }
+
 func resolveTestTool(tool string) (string, clientProbeSpec, error) {
 	id, ok := clientSnippetID(tool)
 	if !ok {
@@ -157,7 +159,7 @@ func (c *Core) toolTestInputs(ctx context.Context, spec clientProbeSpec, keyID, 
 			model = checkedFileModel(read.fileModel(id))
 		}
 		if model == "" {
-			model, _, _ = c.clientModel(ctx, id, "")
+			model = c.clientModel(ctx, id, "").model
 		}
 		if model == "" {
 			return "", "", &editError{http.StatusUnprocessableEntity, "invalid_request",
@@ -205,7 +207,7 @@ func (c *Core) toolTestInputs(ctx context.Context, spec clientProbeSpec, keyID, 
 		return "", "", mismatch("pluxy does not serve the saved model for this tool")
 	}
 	if read.State != stateConfigured {
-		return "", "", mismatch("the saved settings do not select this pluxy")
+		return "", "", mismatch("the saved settings are incomplete for this pluxy or point somewhere else")
 	}
 	return keys[i], model, nil
 }

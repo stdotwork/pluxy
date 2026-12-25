@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stdotwork/pluxy/sdk/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -49,6 +50,7 @@ func buildRequest(req llm.Request, accountID string, s settings, a account, ws b
 	} else {
 		r := req
 		r.Model = model
+		r.Items = anthropicmessages.WithoutBillingLine(r.Items)
 		host := onOpenAIHost(s, a)
 		var narrowed []llm.Loss
 		if host {
@@ -109,6 +111,15 @@ func onOpenAIHost(s settings, a account) bool {
 func isChatGPTHost(s settings, a account) bool {
 	u, err := url.Parse(baseURL(s, a))
 	return err == nil && strings.EqualFold(u.Hostname(), "chatgpt.com")
+}
+
+func isChatGPTBackend(baseURL string) bool {
+	u, err := url.Parse(baseURL)
+	if err != nil || u.User != nil || !strings.EqualFold(u.Scheme, "https") || !strings.EqualFold(u.Hostname(), "chatgpt.com") {
+		return false
+	}
+	port := u.Port()
+	return port == "" || port == "443"
 }
 
 var removedFields = []string{

@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -115,7 +116,7 @@ func TestManagementLockout(t *testing.T) {
 
 	const attacker, owner = "198.51.100.66", "198.51.100.1"
 	for i := range 5 {
-		if resp := managementFrom(t, base, attacker, "wrong-key"); resp.StatusCode != http.StatusUnauthorized {
+		if resp := managementFrom(t, base, attacker, fmt.Sprintf("wrong-key-%d", i)); resp.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("wrong key %d answered %d, want 401", i+1, resp.StatusCode)
 		}
 	}
@@ -172,8 +173,8 @@ func TestManagementRemoteGate(t *testing.T) {
 		t.Errorf("client API from another machine answered %d, want 200", code)
 	}
 
-	for range 6 {
-		managementFrom(t, base, "198.51.100.10", "wrong-key")
+	for i := range 6 {
+		managementFrom(t, base, "198.51.100.10", fmt.Sprintf("wrong-key-%d", i))
 	}
 	cfg["management_allow_remote"] = true
 	writeConfig(t, path, cfg)

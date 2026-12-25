@@ -13,7 +13,9 @@ import (
 func writeOne(t *testing.T, dir string) []string {
 	t.Helper()
 	entry := func(status int) *requestEntry {
-		return &requestEntry{at: time.Now(), method: "POST", url: &url.URL{Path: "/v1/responses"}, trace: newTrace(),
+		served := newTrace()
+		served.attempts = 1
+		return &requestEntry{at: time.Now(), method: "POST", url: &url.URL{Path: "/v1/responses"}, trace: served,
 			body: []byte("client text"), status: status, replyTitle: "RESPONSE"}
 	}
 	all, failed := &RequestLog{Dir: dir, All: true}, &RequestLog{Dir: dir}

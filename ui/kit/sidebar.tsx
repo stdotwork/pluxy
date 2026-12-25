@@ -104,8 +104,10 @@ export interface CoreStatus {
   where: string;
   address?: string;
   href?: string;
-  home?: { name: string; panel: string };
+  home?: { id: string; name: string; panel: string };
 }
+
+export type Switcher = (link: CoreStatus | undefined) => ComponentChildren;
 
 export interface NavBadge {
   count: number;
@@ -280,7 +282,7 @@ function Brand(props: { brand: string; home?: string }) {
 export function Sidebar(props: {
   brand: string;
   home?: string;
-  switcher?: ComponentChildren;
+  switcher?: Switcher;
   search?: SearchButton;
   places: NavLink[];
   extensions: NavLink[];
@@ -292,11 +294,12 @@ export function Sidebar(props: {
 }) {
   const groupId = useId();
   const choosable = props.places.some((p) => p.href !== undefined);
+  const switcher = props.switcher?.(props.link);
   const content = (
     <>
-      <div class="sb-top" data-switcher={props.switcher || props.link?.home ? "" : undefined}>
+      <div class="sb-top" data-switcher={switcher || props.link?.home ? "" : undefined}>
         <Brand brand={props.brand} home={props.home} />
-        {props.switcher ?? (props.link?.home && <ViewSwitch home={props.link.home} />)}
+        {switcher ?? (props.link?.home && <ViewSwitch home={props.link.home} />)}
       </div>
       {props.search && (
         <button

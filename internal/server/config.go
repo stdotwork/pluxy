@@ -151,7 +151,11 @@ type TLSFiles struct {
 type ExtensionPagesConfig struct {
 	Listen string `json:"listen,omitempty"`
 	URL    string `json:"url,omitempty"`
+
+	listenOmitted bool
 }
+
+func (p ExtensionPagesConfig) ListenOmitted() bool { return p.listenOmitted }
 
 type UsageConfig struct {
 	Enabled   *bool `json:"enabled,omitempty"`
@@ -356,7 +360,8 @@ func (x ExtensionConfig) validate(name string, seen map[string]bool) error {
 }
 
 func (p *ExtensionPagesConfig) prepare(listen string) error {
-	if p.Listen == "" {
+	p.listenOmitted = p.Listen == ""
+	if p.listenOmitted {
 		host, _, err := net.SplitHostPort(listen)
 		if err != nil {
 			return fmt.Errorf("config: listen %q: %w", listen, err)
@@ -430,7 +435,7 @@ func (c *Config) ExampleClientKeys() []string {
 	return found
 }
 
-const minClientKeyRunes = 16
+const MinClientKeyRunes = 16
 
 func (c *Config) clientKeyNotices() []string {
 	var notices []string
@@ -443,8 +448,8 @@ func (c *Config) clientKeyNotices() []string {
 		}
 		positions[k] = append(positions[k], pos)
 		isExample := slices.Contains(legacy.ExampleClientKeys, strings.TrimSpace(k))
-		if !isExample && utf8.RuneCountInString(k) < minClientKeyRunes {
-			notices = append(notices, fmt.Sprintf("client_keys entry %d is shorter than %d characters: a short key is easier to guess; replace it with a random key (pluxy key add generates one)", pos, minClientKeyRunes))
+		if !isExample && utf8.RuneCountInString(k) < MinClientKeyRunes {
+			notices = append(notices, fmt.Sprintf("client_keys entry %d is shorter than %d characters: a short key is easier to guess; replace it with a random key (pluxy key add generates one)", pos, MinClientKeyRunes))
 		}
 		if strings.TrimSpace(k) != k {
 			notices = append(notices, fmt.Sprintf("client_keys entry %d has leading or trailing whitespace: a client can never send it in Authorization, x-api-key or x-goog-api-key because HTTP headers and Bearer auth trim surrounding whitespace; remove the whitespace or replace the key", pos))
@@ -548,8 +553,8 @@ func (c *Config) checkKeyList(l keyList) error {
 				return fmt.Errorf("%s entry %d is also a %s, %s: replace it with a separate key", l.field, pos, o.kind, o.why)
 			}
 		}
-		if utf8.RuneCountInString(k) < minClientKeyRunes {
-			c.Notices = append(c.Notices, fmt.Sprintf("%s entry %d is shorter than %d characters: a short key is easier to guess; replace it with a random key (%s makes one)", l.field, pos, minClientKeyRunes, l.add))
+		if utf8.RuneCountInString(k) < MinClientKeyRunes {
+			c.Notices = append(c.Notices, fmt.Sprintf("%s entry %d is shorter than %d characters: a short key is easier to guess; replace it with a random key (%s makes one)", l.field, pos, MinClientKeyRunes, l.add))
 		}
 		if !IsKeyHash(c.ManagementKey) && k == c.ManagementKey {
 			c.Notices = append(c.Notices, l.sameAsManagementKey(pos))

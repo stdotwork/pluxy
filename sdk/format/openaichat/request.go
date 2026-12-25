@@ -204,6 +204,7 @@ func ParseRequest(body []byte) (llm.Request, error) {
 	if webSearchTool != nil {
 		req.Tools = append(req.Tools, *webSearchTool)
 	}
+	req.Items = make([]llm.Item, 0, len(in.Messages))
 	for i, raw := range in.Messages {
 		items, err := parseMessage(raw, fmt.Sprintf("messages[%d]", i))
 		if err != nil {
@@ -358,7 +359,7 @@ func parseMessage(raw json.RawMessage, path string) ([]llm.Item, error) {
 		}
 		if text == "" {
 			field = llm.ReasoningFieldReasoning
-			if rawjson.Unmarshal(m.Reasoning, &text) != nil {
+			if rawjson.UnmarshalValid(m.Reasoning, &text) != nil {
 				text = ""
 			}
 		}
@@ -381,13 +382,13 @@ func parseMessage(raw json.RawMessage, path string) ([]llm.Item, error) {
 		var head struct {
 			Type string `json:"type"`
 		}
-		if err := rawjson.Unmarshal(rawCall, &head); err != nil {
+		if err := rawjson.UnmarshalValid(rawCall, &head); err != nil {
 			return nil, err
 		}
 		switch head.Type {
 		case "", "function":
 			var tc chatToolCall
-			if err := rawjson.Unmarshal(rawCall, &tc); err != nil {
+			if err := rawjson.UnmarshalValid(rawCall, &tc); err != nil {
 				return nil, err
 			}
 			fn := rawjson.Rest(rawjson.Object(co["function"]), "name", "arguments")
@@ -395,7 +396,7 @@ func parseMessage(raw json.RawMessage, path string) ([]llm.Item, error) {
 				Origin: rawjson.Origin(format, cp, co, []string{"id", "type", "function"}, map[string]json.RawMessage{"function": fn})})
 		case "custom":
 			var tc customToolCall
-			if err := rawjson.Unmarshal(rawCall, &tc); err != nil {
+			if err := rawjson.UnmarshalValid(rawCall, &tc); err != nil {
 				return nil, err
 			}
 			cu := rawjson.Rest(rawjson.Object(co["custom"]), "name", "input")
@@ -414,7 +415,7 @@ func parseContent(raw json.RawMessage, path string) (parts []llm.Part, textConte
 	}
 	if text := jsonscan.Trim(raw); jsonscan.IsString(text) {
 		s, ok := jsonscan.Unquote(text)
-		if ok || rawjson.Unmarshal(raw, &s) == nil {
+		if ok || rawjson.UnmarshalValid(raw, &s) == nil {
 			if s == "" {
 				return nil, true, nil
 			}
@@ -422,7 +423,7 @@ func parseContent(raw json.RawMessage, path string) (parts []llm.Part, textConte
 		}
 	}
 	var rawParts []json.RawMessage
-	if err := rawjson.Unmarshal(raw, &rawParts); err != nil {
+	if err := rawjson.UnmarshalValid(raw, &rawParts); err != nil {
 		return nil, false, fmt.Errorf("content must be a string or a list of parts")
 	}
 	parts = make([]llm.Part, 0, len(rawParts))

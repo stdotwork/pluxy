@@ -1,0 +1,146 @@
+import { afterEach, expect, test } from "bun:test";
+import type { CoreStatus } from "../../ui/kit/sidebar";
+import { quitStops } from "../src/connectionCopy";
+import { CoreSwitcher } from "../src/coreSwitcher";
+import { connectionMenu, viewsOf } from "../src/frameStatus";
+import type { Connection, KeyEntryResult } from "../src/host";
+import { all, type FakeNode, restoreDom } from "./fakeDom";
+import { mount } from "./pageMount";
+
+afterEach(() => {
+  restoreDom();
+  Reflect.deleteProperty(globalThis, "location");
+});
+
+const device: Connection = {
+  mode: "managed",
+  target: "http://127.0.0.1:35247",
+  signed_in: true,
+  remembered: false,
+};
+const linked: CoreStatus = {
+  state: "running",
+  word: "Device of server",
+  where: "Online",
+  address: "http://100.101.102.103:7589",
+  home: { id: "b".repeat(32), name: "server", panel: "http://100.101.102.103:7589/panel/" },
+};
+const home: Connection = {
+  mode: "remote",
+  target: "http://100.101.102.103:7589",
+  url: "http://100.101.102.103:7589",
+  signed_in: true,
+  remembered: true,
+  home: "server",
+};
+
+function switcher(c: Connection, link: CoreStatus | undefined, changed: (c: Connection) => void) {
+  return <CoreSwitcher connection={c} items={connectionMenu(c, changed)} views={viewsOf(c, link, changed)} />;
+}
+
+const nodes = (root: FakeNode): FakeNode[] => [root, ...root.childNodes.flatMap(nodes)];
+
+const marked = (root: FakeNode, name: string, value?: string) =>
+  nodes(root).filter((n) =>
+    n.attributes?.some((a) => a.name === name && (value === undefined || a.value === value)),
+  );
+
+const part = (root: FakeNode, name: string) => marked(root, "data-part", name)[0];
+
+const rows = (root: FakeNode) => {
+  const menu = part(root, "view-menu");
+  return menu ? marked(menu, "data-view") : [];
+};
+
+const shownRows = (root: FakeNode, attr: (n: FakeNode, name: string) => string | undefined) =>
+  rows(root).map((r) => [r.textContent, attr(r, "aria-current") ?? ""]);
+
+test("a device that is not linked keeps its own switcher, with no views", async () => {
+  const m = await mount(switcher(device, undefined, () => {}));
+  const button = part(m.root, "core-switcher") as FakeNode;
+  expect(button.textContent).toBe("This computer");
+  expect(m.attr(button, "aria-label")).toBe("pluxy in use: This computer. Change");
+  await m.fire(button, "click");
+  expect(part(m.root, "view-menu")).toBeUndefined();
+  expect(m.text()).toContain("Where pluxy runs");
+});
+
+test("a linked device offers This device and its home in the switcher, and Home asks the app to show the home", async () => {
+  const shownHome: KeyEntryResult = { status: "signed_in", connection: home };
+  const got: Connection[] = [];
+  const m = await mount(
+    switcher(device, linked, (c) => got.push(c)),
+    { view_home: shownHome },
+  );
+  const button = part(m.root, "core-switcher") as FakeNode;
+  expect(button.textContent).toBe("This device");
+  expect(m.attr(button, "aria-label")).toBe("Showing This device. Change");
+  await m.fire(button, "click");
+  expect(shownRows(m.root, m.attr)).toEqual([
+    ["This device", "true"],
+    ["Home · server", ""],
+  ]);
+  expect(m.text()).toContain("Where pluxy runs");
+  const [, toHome] = rows(m.root);
+  await m.fire(toHome as FakeNode, "click");
+  expect(m.commands("view_home")).toEqual([
+    { address: "http://100.101.102.103:7589", id: "b".repeat(32), name: "server" },
+  ]);
+  expect(got).toEqual([home]);
+});
+
+test("while the home is shown, the switcher names it and This device goes back without a key", async () => {
+  const got: Connection[] = [];
+  const m = await mount(
+    switcher(home, undefined, (c) => got.push(c)),
+    { view_device: device },
+  );
+  const button = part(m.root, "core-switcher") as FakeNode;
+  expect(button.textContent).toBe("Home");
+  expect(m.attr(button, "aria-label")).toBe("Showing Home · server. Change");
+  await m.fire(button, "click");
+  expect(shownRows(m.root, m.attr)).toEqual([
+    ["This device", ""],
+    ["Home · server", "true"],
+  ]);
+  const [toDevice] = rows(m.root);
+  await m.fire(toDevice as FakeNode, "click");
+  expect(m.commands("view_device")).toEqual([{}]);
+  expect(m.commands("key_entry")).toEqual([]);
+  expect(got).toEqual([device]);
+});
+
+test("a cancelled key entry leaves the device shown, and a refused key says so in the menu", async () => {
+  const answers: KeyEntryResult[] = [
+    { status: "cancelled", connection: device },
+    { status: "wrong_key", connection: { ...device, error: "This management key was not accepted." } },
+  ];
+  const got: Connection[] = [];
+  const m = await mount(
+    switcher(device, linked, (c) => got.push(c)),
+    {
+      view_home: () => answers.shift(),
+    },
+  );
+  await m.fire(part(m.root, "core-switcher") as FakeNode, "click");
+  await m.fire(rows(m.root)[1] as FakeNode, "click");
+  expect(all(m.root, "p").filter((p) => m.attr(p, "role") === "alert")).toEqual([]);
+  await m.fire(rows(m.root)[1] as FakeNode, "click");
+  const alerts = all(m.root, "p").filter((p) => m.attr(p, "role") === "alert");
+  expect(alerts.map((p) => p.textContent)).toEqual(["That pluxy refused the key. Check it and try again."]);
+  expect(got).toEqual([]);
+});
+
+test("a link still waiting for the home's approval, or with no address, offers no home", () => {
+  const waiting: CoreStatus = { state: "unknown", word: "Asked server to link", where: "Approve it there" };
+  expect(viewsOf(device, waiting, () => {})).toBeUndefined();
+  expect(viewsOf(device, { ...linked, address: undefined }, () => {})).toBeUndefined();
+  expect(viewsOf(device, linked, () => {})?.current).toBe("device");
+  expect(viewsOf(home, undefined, () => {})?.current).toBe("home");
+});
+
+test("while the home is shown, quitting still says whether it stops the app's own pluxy", () => {
+  expect(quitStops({ ...home, quit_stops: true })).toBe(true);
+  expect(quitStops({ ...home, quit_stops: false })).toBe(false);
+  expect(quitStops({ ...device, quit_stops: false })).toBe(false);
+});

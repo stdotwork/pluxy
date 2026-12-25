@@ -87,8 +87,9 @@ func (p *hookPool) warm() {
 }
 
 func (p *hookPool) dial(deadline time.Time) (*hookConn, error) {
-	d := net.Dialer{Deadline: deadline}
-	conn, err := d.Dial("unix", p.ext.socket)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
+	defer cancel()
+	conn, err := p.ext.connect(ctx)
 	if err != nil {
 		return nil, err
 	}

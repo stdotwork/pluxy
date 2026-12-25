@@ -59,7 +59,7 @@ export const t = strings("logs", {
   opening: "Opening this log…",
   logOf: "Log of {trace}",
   missing:
-    "No log is kept for this request. pluxy keeps logs of its latest failed requests, and of every request only while Log every request is on.",
+    "No log is kept for this request. pluxy keeps logs of its latest requests that failed at an account, and of every request only while Log every request is on.",
   tooBig:
     "This log is over 2 MiB, too big to show or download here. It is in pluxy's logs folder on the computer pluxy runs on.",
   badTrace: "That is not a trace ID. It looks like {example}.",

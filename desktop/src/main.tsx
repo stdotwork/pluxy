@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { api, type SetupClient } from "../../ui/kit/api";
 import type { Reply } from "../../ui/kit/host";
 import { corePages } from "../../ui/kit/pages/core";
+import { forgetWindows } from "../../ui/kit/parts/hooks";
 import { PrivacyState } from "../../ui/kit/privacy";
 import { type PageDef, Shell } from "../../ui/kit/shell";
 import { ThemeState } from "../../ui/kit/theme/state";
@@ -22,7 +23,7 @@ import { CoreSwitcher } from "./coreSwitcher";
 import { type DeviceCatalog, type DeviceRegistry, device, newest } from "./device";
 import { DevicePage, devicePage } from "./devicePage";
 import { FirstLaunch, NotRunning } from "./firstLaunch";
-import { connectionMenu, connectionStatus } from "./frameStatus";
+import { connectionMenu, connectionStatus, viewsOf } from "./frameStatus";
 import {
   appHost,
   backgroundGet,
@@ -89,6 +90,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
   const startup = useMemo(() => createStartupStore(), []);
   const keepRunning = useMemo(() => createKeepRunningStore(), []);
   const changed = useCallback((c: Connection) => {
+    forgetWindows();
     latest.current = c;
     setConn(c);
     setShown(c);
@@ -109,7 +111,10 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     },
     [changed],
   );
-  const host = useMemo(() => appHost(conn, changed, refreshed), [conn, changed, refreshed]);
+  const host = useMemo(
+    () => appHost(conn, changed, refreshed, () => latest.current === conn),
+    [conn, changed, refreshed],
+  );
   const [keepsRunning, setKeepsRunning] = useState(false);
   useEffect(() => {
     if (conn.mode !== "managed") return;
@@ -282,7 +287,13 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
           privacy={privacy}
           pages={pages}
           status={connectionStatus(shown)}
-          switcher={<CoreSwitcher connection={shown} items={connectionMenu(shown, changed)} />}
+          switcher={(link) => (
+            <CoreSwitcher
+              connection={shown}
+              items={connectionMenu(shown, changed)}
+              views={viewsOf(shown, link, changed)}
+            />
+          )}
           surface="app"
           versionActions={(mismatch) => <VersionActions connection={shown} mismatch={mismatch} />}
           extensionPages

@@ -37,10 +37,12 @@ pub mod environments;
 pub mod export;
 pub(crate) mod format_chars;
 pub mod instance;
+mod kept_connection;
 pub mod kept_key;
 mod key_entry;
 #[cfg(native_stack)]
 pub mod launcher;
+mod local_core;
 mod log_lines;
 pub mod managed;
 #[cfg(feature = "native-test")]
@@ -812,6 +814,45 @@ struct KeyEntryResult {
 
 #[tauri::command]
 async fn key_entry(webview: Webview, change: Option<Change>) -> Result<KeyEntryResult, String> {
+    native_key_entry(webview, move |conn, held, route, ask| {
+        conn::enter_key_planned(conn, held, change, route, ask)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn view_home(
+    webview: Webview,
+    address: String,
+    id: String,
+    name: String,
+) -> Result<KeyEntryResult, String> {
+    let app = webview.app_handle().clone();
+    native_key_entry(webview, move |conn, held, _, ask| {
+        let recover = |plan| recovery::schedule(app, plan);
+        conn::show_home_planned(conn, held, &address, &id, &name, recover, ask)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn view_device(webview: Webview) -> Result<View, String> {
+    with_conn(&webview, |c| c.show_device()).await
+}
+
+type KeyAsk<'a> = &'a mut dyn FnMut(String, bool) -> Result<Option<(String, bool)>, String>;
+
+async fn native_key_entry(
+    webview: Webview,
+    enter: impl FnOnce(
+            &conn::Shared,
+            &conn::Held,
+            fn(conn::KeyTarget) -> Result<conn::KeyTarget, String>,
+            KeyAsk<'_>,
+        ) -> (conn::Entry, View, conn::RecoveryPlan)
+        + Send
+        + 'static,
+) -> Result<KeyEntryResult, String> {
     trusted(&webview)?;
     let app = webview.app_handle().clone();
     if app
@@ -833,19 +874,19 @@ async fn key_entry(webview: Webview, change: Option<Change>) -> Result<KeyEntryR
         }
         let _pending = Pending(app.clone());
         let st = app.state::<App>();
-        let route = conn::KeyTarget::route;
+        let mut ask = |summary: String, trust: bool| {
+            if let Some(after) = *st.key_entry_after.lock().unwrap() {
+                std::thread::sleep(after.saturating_duration_since(std::time::Instant::now()));
+            }
+            let input = key_entry::request(&app, summary, trust).map_err(String::from)?;
+            if input.is_none() {
+                *st.key_entry_after.lock().unwrap() =
+                    Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
+            }
+            Ok(input.map(|i| (i.key.as_str().to_owned(), i.remember)))
+        };
         let (entry, mut connection, plan) =
-            conn::enter_key_planned(&st.conn, &st.held_key, change, route, |summary, trust| {
-                if let Some(after) = *st.key_entry_after.lock().unwrap() {
-                    std::thread::sleep(after.saturating_duration_since(std::time::Instant::now()));
-                }
-                let input = key_entry::request(&app, summary, trust).map_err(String::from)?;
-                if input.is_none() {
-                    *st.key_entry_after.lock().unwrap() =
-                        Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
-                }
-                Ok(input.map(|i| (i.key.as_str().to_owned(), i.remember)))
-            });
+            enter(&st.conn, &st.held_key, conn::KeyTarget::route, &mut ask);
         recovery::schedule(app.clone(), plan);
         let status = match entry {
             conn::Entry::SignedIn => "signed_in",
@@ -896,10 +937,13 @@ async fn certificate_choose(webview: Webview) -> Result<Option<String>, String> 
 }
 
 #[tauri::command]
-async fn sign_out(webview: Webview) -> Result<View, String> {
+async fn sign_out(webview: Webview, core: Option<String>) -> Result<View, String> {
     trusted(&webview)?;
     webview.app_handle().state::<App>().held_key.drop_key();
-    with_conn(&webview, |c| c.sign_out()).await
+    with_conn(&webview, move |c| {
+        c.sign_out_of(core.as_deref()).map(|_| ())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -928,6 +972,7 @@ async fn core_call(
         Ok(caller) => caller,
         Err(refused) => return Ok(refused),
     };
+    let from = caller.base().map(str::to_owned);
     let app = webview.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let reply =
@@ -943,13 +988,9 @@ async fn core_call(
                 if !pending {
                     if let Some(listen) = body.get("listen").and_then(Value::as_str) {
                         let st = app.state::<App>();
-                        let moved = {
-                            let mut conn = st.conn.grab();
-                            match conn.follow_listen(listen) {
-                                Ok(true) => Some(conn.view()),
-                                _ => None,
-                            }
-                        };
+                        let moved = from
+                            .as_deref()
+                            .and_then(|from| st.conn.follow_listen_when_idle(from, listen));
                         if let Some(v) = moved {
                             show_status(&app, &v);
                             let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
@@ -3182,6 +3223,8 @@ pub fn run() {
             core_rollback,
             core_adopt,
             key_entry,
+            view_home,
+            view_device,
             certificate_choose,
             management_key_rotate,
             sign_out,

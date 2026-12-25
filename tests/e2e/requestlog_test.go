@@ -58,16 +58,13 @@ func (c *mcore) download(t *testing.T, path string) string {
 	return string(b)
 }
 
-func requestWithSecrets(t *testing.T, base, pin string) (int, string) {
+func requestWithSecrets(t *testing.T, base, model string) (int, string) {
 	t.Helper()
-	body := fmt.Sprintf(`{"model":"gpt-4o","messages":[{"role":"user","content":"my keys are %s and %s"}]}`, secondClientKey, upstreamKey)
+	body := fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"my keys are %s and %s"}]}`, model, secondClientKey, upstreamKey)
 	req, _ := http.NewRequest(http.MethodPost, base+"/v1/chat/completions?key="+secondClientKey, strings.NewReader(body))
 	req.Header.Set("Authorization", "Bearer "+clientKey)
 	req.Header.Set("X-Goog-Api-Key", secondClientKey)
 	req.Header.Set("Cookie", "session="+upstreamKey)
-	if pin != "" {
-		req.Header.Set("X-Pluxy-Account", pin)
-	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -83,15 +80,15 @@ func TestRequestLogs(t *testing.T) {
 	dir := c.logsDir()
 	secrets := []string{clientKey, secondClientKey, upstreamKey, managementKey}
 
-	if code, _ := requestWithSecrets(t, c.base, ""); code != http.StatusOK {
+	if code, _ := requestWithSecrets(t, c.base, "gpt-4o"); code != http.StatusOK {
 		t.Fatalf("plain request: %d", code)
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		entries, _ := os.ReadDir(dir)
 		t.Fatalf("a successful request with request-log off wrote %v", entries)
 	}
-	if code, _ := requestWithSecrets(t, c.base, "nobody"); code != http.StatusNotFound {
-		t.Fatalf("pinned to no account: %d", code)
+	if code, _ := requestWithSecrets(t, c.base, upstreamRejectsModel); code != http.StatusBadRequest {
+		t.Fatalf("a request the upstream rejects: %d", code)
 	}
 	l := c.errorLogs(t)
 	if len(l.Files) != 1 || !strings.HasPrefix(l.Files[0].Name, "error-v1-chat-completions-") || l.Files[0].Size == 0 ||
@@ -101,9 +98,9 @@ func TestRequestLogs(t *testing.T) {
 	text := c.download(t, "/request-error-logs/"+l.Files[0].Name)
 	wantNoSecrets(t, "the error log", text, secrets...)
 	for _, want := range []string{"=== REQUEST INFO ===", "URL: /v1/chat/completions?key=%5Bredacted%5D", "Method: POST",
-		"Client IP: 127.0.0.1",
+		"Client IP: 127.0.0.1", "Account: upstream-1",
 		"=== HEADERS ===", "Authorization: Bearer [redacted]", "X-Goog-Api-Key: [redacted]", "Cookie: [redacted]",
-		"=== REQUEST BODY ===", `"my keys are [redacted] and [redacted]"`, "=== RESPONSE ===", "Status: 404", `does not exist or does not serve model`} {
+		"=== REQUEST BODY ===", `"my keys are [redacted] and [redacted]"`, "=== RESPONSE ===", "Status: 400", "the upstream rejects this model"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the error log lacks %q:\n%s", want, text)
 		}
@@ -113,7 +110,7 @@ func TestRequestLogs(t *testing.T) {
 	}
 
 	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"logs": {"request_log": true}}`)
-	code, trace := requestWithSecrets(t, c.base, "")
+	code, trace := requestWithSecrets(t, c.base, "gpt-4o")
 	if code != http.StatusOK || trace == "" {
 		t.Fatalf("logged request: %d %q", code, trace)
 	}
@@ -142,14 +139,14 @@ func TestRequestLogs(t *testing.T) {
 	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"logs": {"request_log": false, "error_logs_max_files": 2}}`)
 	for i := range 3 {
 		time.Sleep(10 * time.Millisecond)
-		requestWithSecrets(t, c.base, fmt.Sprint("nobody-", i))
+		requestWithSecrets(t, c.base, fmt.Sprint(upstreamRejectsModel, "-", i))
 	}
 	l = c.errorLogs(t)
 	if len(l.Files) != 2 {
 		t.Fatalf("with error-logs-max-files 2: %+v", l)
 	}
 	newest := c.download(t, "/request-error-logs/"+l.Files[0].Name)
-	if !strings.Contains(newest, "X-Pluxy-Account: nobody-2") {
+	if !strings.Contains(newest, `"model":"`+upstreamRejectsModel+`-2"`) {
 		t.Fatalf("newest error log is not the last request's:\n%s", newest)
 	}
 	if code, b := c.call(t, http.MethodPatch, "/settings", `{"logs": {"error_logs_max_files": -1}}`); code != http.StatusBadRequest {
@@ -225,6 +222,79 @@ func TestErrorLogForStreamFailingMidway(t *testing.T) {
 	wantNoSecrets(t, "the error log", text, clientKey, upstreamKey, managementKey)
 }
 
+func TestErrorLogsKeepUpstreamFailuresPastPluxysRefusals(t *testing.T) {
+	t.Parallel()
+	u := newUpstream(t)
+	u.respond = func(w http.ResponseWriter, _ *http.Request, _ []byte) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusInternalServerError)
+		fmt.Fprint(w, `{"error":{"message":"the upstream broke","type":"server_error"}}`)
+	}
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "config.json")
+	b, _ := json.Marshal(map[string]any{
+		"listen":         "127.0.0.1:0",
+		"client_keys":    []string{clientKey},
+		"management_key": managementKeyHash,
+		"logs":           map[string]any{"error_logs_max_files": 2},
+		"routing":        map[string]any{"transient_error_cooldown_ms": 60000},
+		"extension": map[string]any{
+			"manifest": filepath.Join(binDir, "pluxy-extension.json"),
+			"accounts": []any{map[string]any{"id": "a", "settings": map[string]any{"base_url": u.URL + "/v1"},
+				"credential": map[string]any{"kind": "api_key", "api_key": upstreamKey}}},
+		},
+	})
+	os.WriteFile(cfgPath, b, 0o600)
+	base, _ := runCoreFile(t, cfgPath, noWatch...)
+	c := &mcore{base: base, path: cfgPath}
+
+	send := func(body string, header ...string) int {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodPost, base+"/v1/chat/completions", strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+clientKey)
+		req.Header.Set("Content-Type", "application/json")
+		for i := 0; i+1 < len(header); i += 2 {
+			req.Header.Set(header[i], header[i+1])
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	const chat = `{"model":"m","messages":[{"role":"user","content":"hi"}]}`
+	if code := send(chat); code < 500 {
+		t.Fatalf("the failing upstream's request: %d", code)
+	}
+	refusals := []struct {
+		name string
+		want int
+		code func() int
+	}{
+		{"cooling down", http.StatusServiceUnavailable, func() int { return send(chat) }},
+		{"cooling down again", http.StatusServiceUnavailable, func() int { return send(chat) }},
+		{"not JSON", http.StatusBadRequest, func() int { return send(`{"model":`) }},
+		{"pinned to no account", http.StatusNotFound, func() int { return send(chat, "X-Pluxy-Account", "nobody") }},
+	}
+	for _, r := range refusals {
+		if code := r.code(); code != r.want {
+			t.Fatalf("%s: %d, want %d", r.name, code, r.want)
+		}
+	}
+	if bodies, _ := u.received(); len(bodies) != 1 {
+		t.Fatalf("the upstream got %d requests, want 1: the refusals reached it", len(bodies))
+	}
+	l := c.errorLogs(t)
+	if len(l.Files) != 1 {
+		t.Fatalf("error logs: %+v, want only the upstream failure's", l)
+	}
+	if text := c.download(t, "/request-error-logs/"+l.Files[0].Name); !strings.Contains(text, "Account: a\n") || !strings.Contains(text, "the upstream broke") {
+		t.Fatalf("the error log is not the upstream failure's:\n%s", text)
+	}
+}
+
 func TestRequestLogWebSocketTurn(t *testing.T) {
 	t.Parallel()
 	u := newWSUpstream(t)
@@ -286,8 +356,8 @@ func TestRequestLogWebSocketTurn(t *testing.T) {
 func TestRequestLogJSON(t *testing.T) {
 	t.Parallel()
 	c := startManaged(t, false)
-	code, trace := requestWithSecrets(t, c.base, "nobody")
-	if code != http.StatusNotFound {
+	code, trace := requestWithSecrets(t, c.base, upstreamRejectsModel)
+	if code != http.StatusBadRequest {
 		t.Fatalf("failed request: %d %q", code, trace)
 	}
 	files := c.errorLogs(t).Files

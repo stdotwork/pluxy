@@ -1,3 +1,4 @@
+use crate::kept_connection::{Keep, MAX_IDLE, MAX_IDLE_AGE};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -531,7 +532,9 @@ impl Client {
 
     fn connector(tls_done: &Arc<AtomicUsize>) -> impl ureq::unversioned::transport::Connector {
         use ureq::unversioned::transport::{Connector, DefaultConnector};
-        DefaultConnector::default().chain(TlsDone(tls_done.clone()))
+        DefaultConnector::default()
+            .chain(TlsDone(tls_done.clone()))
+            .chain(Keep)
     }
 
     fn kind(&self, error: &ureq::Error, before: usize) -> &'static str {
@@ -559,6 +562,9 @@ impl Client {
             .max_redirects(0)
             .timeout_connect(Some(Duration::from_secs(5)))
             .timeout_global(Some(Duration::from_secs(300)))
+            .max_idle_connections(MAX_IDLE)
+            .max_idle_connections_per_host(MAX_IDLE)
+            .max_idle_age(MAX_IDLE_AGE)
             .user_agent("pluxy-app")
             .tls_config(TlsConfig::builder().root_certs(roots).build())
             .build()
@@ -604,6 +610,32 @@ impl Client {
             .map_err(|e| self.kind(&e, before))
     }
 
+    pub fn core_id(&self) -> Result<String, String> {
+        let mut resp = self
+            .agent
+            .get(&format!("{}/.well-known/pluxy", self.base))
+            .config()
+            .timeout_global(Some(Duration::from_secs(10)))
+            .build()
+            .call()
+            .map_err(|e| transport_message(&e))?;
+        let status = resp.status().as_u16();
+        if status != 200 {
+            return Err(format!("it answered {status}"));
+        }
+        let bytes = resp
+            .body_mut()
+            .with_config()
+            .limit(64 * 1024)
+            .read_to_vec()
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice::<Value>(&bytes)
+            .ok()
+            .and_then(|v| v.get("core_id")?.as_str().map(str::to_owned))
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| "it named no core ID".to_string())
+    }
+
     pub fn call_within(
         &self,
         key: &str,
@@ -638,7 +670,8 @@ impl Client {
             .timeout_per_read(Some(stall))
             .build()
             .header("Authorization", &format!("Bearer {key}"))
-            .header("Accept", "text/event-stream");
+            .header("Accept", "text/event-stream")
+            .header("Accept-Encoding", "identity");
         let mut resp = request
             .call()
             .map_err(|e| Reply::failed(0, self.kind(&e, before), transport_message(&e)))?;
@@ -1304,5 +1337,354 @@ mod tests {
             ..Reply::failed(412, "x", "y")
         };
         assert_eq!(serde_json::to_value(tagged).unwrap()["etag"], "\"v\"");
+    }
+
+    type Answer = Arc<dyn Fn(&str) -> Vec<u8> + Send + Sync>;
+
+    fn bind_once_free(at: &str) -> std::net::TcpListener {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        loop {
+            match std::net::TcpListener::bind(at) {
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::AddrInUse
+                        && std::time::Instant::now() < deadline =>
+                {
+                    std::thread::sleep(Duration::from_millis(5))
+                }
+                bound => return bound.unwrap(),
+            }
+        }
+    }
+
+    struct CountingCore {
+        addr: std::net::SocketAddr,
+        opened: Arc<AtomicUsize>,
+        requests: Arc<AtomicUsize>,
+        open: Arc<Mutex<Vec<std::net::TcpStream>>>,
+        stop: Arc<std::sync::atomic::AtomicBool>,
+        accepting: std::thread::JoinHandle<()>,
+    }
+
+    impl CountingCore {
+        fn start(at: &str, answer: Answer) -> CountingCore {
+            use std::io::{Read, Write};
+            let listener = bind_once_free(at);
+            let addr = listener.local_addr().unwrap();
+            let opened = Arc::<AtomicUsize>::default();
+            let requests = Arc::<AtomicUsize>::default();
+            let open = Arc::<Mutex<Vec<std::net::TcpStream>>>::default();
+            let stop = Arc::<std::sync::atomic::AtomicBool>::default();
+            let accepting = {
+                let (opened, requests) = (opened.clone(), requests.clone());
+                let (open, stop) = (open.clone(), stop.clone());
+                std::thread::spawn(move || {
+                    for stream in listener.incoming() {
+                        if stop.load(Ordering::SeqCst) {
+                            break;
+                        }
+                        let mut stream = stream.unwrap();
+                        opened.fetch_add(1, Ordering::SeqCst);
+                        open.lock().unwrap().push(stream.try_clone().unwrap());
+                        let (requests, answer) = (requests.clone(), answer.clone());
+                        std::thread::spawn(move || {
+                            let mut head = Vec::new();
+                            let mut byte = [0];
+                            while matches!(stream.read(&mut byte), Ok(1)) {
+                                head.push(byte[0]);
+                                if head.ends_with(b"\r\n\r\n") {
+                                    requests.fetch_add(1, Ordering::SeqCst);
+                                    let reply = answer(&String::from_utf8_lossy(&head));
+                                    head.clear();
+                                    if reply.is_empty() || stream.write_all(&reply).is_err() {
+                                        let _ = stream.shutdown(std::net::Shutdown::Both);
+                                        break;
+                                    }
+                                }
+                            }
+                        });
+                    }
+                })
+            };
+            CountingCore {
+                addr,
+                opened,
+                requests,
+                open,
+                stop,
+                accepting,
+            }
+        }
+
+        fn client(&self) -> Client {
+            Client::new(&format!("http://{}", self.addr), None)
+        }
+
+        fn opened(&self) -> usize {
+            self.opened.load(Ordering::SeqCst)
+        }
+
+        fn stop(self) -> std::net::SocketAddr {
+            self.stop.store(true, Ordering::SeqCst);
+            for stream in self.open.lock().unwrap().drain(..) {
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+            }
+            let _ = std::net::TcpStream::connect(self.addr);
+            self.accepting.join().unwrap();
+            self.addr
+        }
+    }
+
+    fn json_reply(headers: &str, body: &[u8]) -> Vec<u8> {
+        let mut reply = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n{headers}Content-Length: {}\r\n\r\n",
+            body.len()
+        )
+        .into_bytes();
+        reply.extend_from_slice(body);
+        reply
+    }
+
+    fn gzip(data: &[u8]) -> Vec<u8> {
+        use std::io::Write;
+        let mut z = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        z.write_all(data).unwrap();
+        z.finish().unwrap()
+    }
+
+    const PAGE: usize = 9;
+
+    fn answer_a_page_at_once() -> Answer {
+        let together = std::sync::Barrier::new(PAGE);
+        Arc::new(move |_| {
+            together.wait();
+            json_reply("", b"{}")
+        })
+    }
+
+    fn load_page(client: &Client) {
+        std::thread::scope(|s| {
+            for _ in 0..PAGE {
+                s.spawn(|| {
+                    let r = client.call("k", "GET", "/status", None);
+                    assert_eq!(r.status, 200, "{r:?}");
+                });
+            }
+        });
+    }
+
+    #[test]
+    fn a_second_page_opens_no_new_connection() {
+        let core = CountingCore::start("127.0.0.1:0", answer_a_page_at_once());
+        let client = core.client();
+        load_page(&client);
+        assert_eq!(core.opened(), PAGE);
+        load_page(&client);
+        assert_eq!(core.opened(), PAGE);
+    }
+
+    #[test]
+    fn a_page_loads_after_core_restarted_on_the_same_address() {
+        let core = CountingCore::start("127.0.0.1:0", answer_a_page_at_once());
+        let client = core.client();
+        load_page(&client);
+        let addr = core.stop().to_string();
+        let restarted = CountingCore::start(&addr, answer_a_page_at_once());
+        load_page(&client);
+        assert_eq!(restarted.opened(), PAGE);
+    }
+
+    #[test]
+    fn a_request_cut_on_a_kept_connection_is_not_sent_again() {
+        let core = CountingCore::start(
+            "127.0.0.1:0",
+            Arc::new(|head| {
+                if head.starts_with("POST") {
+                    Vec::new()
+                } else {
+                    json_reply("", b"{}")
+                }
+            }),
+        );
+        let client = core.client();
+        assert_eq!(client.call("k", "GET", "/status", None).status, 200);
+        assert_eq!(client.call("k", "POST", "/reload", None).status, 0);
+        assert_eq!(core.requests.load(Ordering::SeqCst), 2);
+        assert_eq!(core.opened(), 1);
+    }
+
+    #[test]
+    fn a_gzip_reply_is_asked_for_and_decoded_and_its_connection_kept() {
+        let core = CountingCore::start(
+            "127.0.0.1:0",
+            Arc::new(|head| {
+                assert!(
+                    head.to_ascii_lowercase()
+                        .contains("accept-encoding: gzip\r\n"),
+                    "{head}"
+                );
+                json_reply(
+                    "Content-Encoding: gzip\r\nETag: \"v1\"\r\n",
+                    &gzip(br#"{"ok":true}"#),
+                )
+            }),
+        );
+        let client = core.client();
+        for _ in 0..2 {
+            let r = client.call("k", "GET", "/accounts", None);
+            assert_eq!(r.body, Some(serde_json::json!({"ok": true})), "{r:?}");
+            assert_eq!(r.etag.as_deref(), Some("\"v1\""));
+        }
+        assert_eq!(core.opened(), 1);
+    }
+
+    #[test]
+    fn the_reply_limit_counts_decoded_bytes() {
+        fn quoted(size: u64) -> Vec<u8> {
+            let mut text = vec![b'a'; size as usize];
+            text[0] = b'"';
+            text[size as usize - 1] = b'"';
+            text
+        }
+        fn reply_of(size: u64, limit: Option<u64>) -> Reply {
+            let packed = gzip(&quoted(size));
+            assert!((packed.len() as u64) < size / 100, "{}", packed.len());
+            let core = CountingCore::start(
+                "127.0.0.1:0",
+                Arc::new(move |_| json_reply("Content-Encoding: gzip\r\n", &packed)),
+            );
+            let client = match limit {
+                Some(l) => core.client().reply_limit(l),
+                None => core.client(),
+            };
+            client.call("k", "GET", "/status", None)
+        }
+        for limit in [None, Some(64 << 10)] {
+            let most = limit.unwrap_or(MAX_REPLY);
+            assert_eq!(reply_of(most, limit).status, 200, "{limit:?}");
+            let over = reply_of(most + 1, limit);
+            assert_eq!(over.status, 0, "{limit:?}");
+            assert_eq!(over.error.unwrap().code, "unavailable", "{limit:?}");
+        }
+    }
+
+    #[test]
+    fn events_are_asked_for_uncompressed_and_read_as_they_come() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (read, was_read) = std::sync::mpsc::channel::<()>();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut head = Vec::new();
+            let mut byte = [0];
+            while !head.ends_with(b"\r\n\r\n") {
+                stream.read_exact(&mut byte).unwrap();
+                head.push(byte[0]);
+            }
+            stream
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\
+                      Transfer-Encoding: chunked\r\n\r\n",
+                )
+                .unwrap();
+            for id in 0..3 {
+                let frame = format!("data: {{\"id\":{id}}}\n\n");
+                write!(stream, "{:x}\r\n{frame}\r\n", frame.len()).unwrap();
+                was_read
+                    .recv_timeout(Duration::from_secs(5))
+                    .expect("the event was not read before the next one was sent");
+            }
+            stream.write_all(b"0\r\n\r\n").unwrap();
+            String::from_utf8(head).unwrap().to_ascii_lowercase()
+        });
+        let body = Client::new(&format!("http://{addr}"), None)
+            .open_event_stream("k", "/events")
+            .unwrap();
+        let ended = crate::core_events::pump_event_stream(
+            body.into_reader(),
+            || false,
+            |_| read.send(()).is_ok(),
+        );
+        assert_eq!(ended, None);
+        let head = server.join().unwrap();
+        assert!(head.contains("accept-encoding: identity\r\n"), "{head}");
+        assert!(!head.contains("gzip"), "{head}");
+    }
+
+    #[cfg(target_os = "linux")]
+    fn refuse_silently(listener: &std::net::TcpListener) -> Vec<std::net::TcpStream> {
+        use std::os::fd::AsRawFd;
+        assert_eq!(unsafe { libc::listen(listener.as_raw_fd(), 0) }, 0);
+        let addr = listener.local_addr().unwrap();
+        let mut waiting = Vec::new();
+        while let Ok(s) = std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(300)) {
+            waiting.push(s);
+            assert!(waiting.len() < 10, "the listener still takes connections");
+        }
+        waiting
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_core_gone_silent_since_the_last_page_fails_within_the_connect_limit() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = Client::new(&format!("http://{}", listener.local_addr().unwrap()), None);
+        let answered = std::thread::scope(|s| {
+            let call = s.spawn(|| client.call("k", "GET", "/status", None).status);
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut head = Vec::new();
+            let mut byte = [0];
+            while !head.ends_with(b"\r\n\r\n") {
+                stream.read_exact(&mut byte).unwrap();
+                head.push(byte[0]);
+            }
+            stream.write_all(&json_reply("", b"{}")).unwrap();
+            assert_eq!(call.join().unwrap(), 200);
+            stream
+        });
+        let waiting = refuse_silently(&listener);
+        std::thread::sleep(Duration::from_secs(17));
+        let started = std::time::Instant::now();
+        let r = client.call_within("k", "GET", "/status", None, Duration::from_secs(30));
+        let waited = started.elapsed();
+        drop((answered, waiting));
+        assert_eq!(r.status, 0, "{r:?}");
+        assert_eq!(r.error.unwrap().code, "timeout");
+        assert!(waited < Duration::from_secs(8), "{waited:?}");
+    }
+
+    #[test]
+    fn a_core_whose_name_moved_since_the_last_page_is_followed() {
+        use ureq::unversioned::resolver::{ResolvedSocketAddrs, Resolver};
+        #[derive(Debug)]
+        struct Named(Arc<Mutex<std::net::SocketAddr>>);
+        impl Resolver for Named {
+            fn resolve(
+                &self,
+                _: &ureq::http::Uri,
+                _: &ureq::config::Config,
+                _: ureq::unversioned::transport::NextTimeout,
+            ) -> Result<ResolvedSocketAddrs, ureq::Error> {
+                let mut found = self.empty();
+                found.push(*self.0.lock().unwrap());
+                Ok(found)
+            }
+        }
+        let answer = || CountingCore::start("127.0.0.1:0", Arc::new(|_| json_reply("", b"{}")));
+        let (before, after) = (answer(), answer());
+        let name = Arc::new(Mutex::new(before.addr));
+        let mut client = Client::new("http://core.test:8317", None);
+        client.agent = ureq::Agent::with_parts(
+            Client::config(None, false),
+            Client::connector(&client.tls_done),
+            Named(name.clone()),
+        );
+        assert_eq!(client.call("k", "GET", "/status", None).status, 200);
+        *name.lock().unwrap() = after.addr;
+        std::thread::sleep(Duration::from_secs(17));
+        assert_eq!(client.call("k", "GET", "/status", None).status, 200);
+        assert_eq!(before.requests.load(Ordering::SeqCst), 1);
+        assert_eq!(after.requests.load(Ordering::SeqCst), 1);
     }
 }

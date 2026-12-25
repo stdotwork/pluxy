@@ -1,0 +1,173 @@
+import { expect, type Page, test } from "@playwright/test";
+import type { Account } from "../kit/api/accounts";
+import { goTo, openPanel, signIn, useCore } from "./support";
+
+const core = useCore({ pool: true });
+
+const bar = (page: Page) => page.getByRole("toolbar", { name: "Actions for the selected accounts" });
+const action = (page: Page, name: string) => bar(page).getByRole("button", { name, exact: true });
+const pick = (page: Page, name: string) =>
+  page.getByRole("checkbox", { name: `Select ${name}`, exact: true });
+const notices = (page: Page) => page.getByRole("region", { name: "Notifications" });
+const notice = (page: Page, words: string) => notices(page).getByRole("status").filter({ hasText: words });
+const undo = (page: Page) => notices(page).getByRole("button", { name: "Undo", exact: true });
+const turnedOff = async () =>
+  (await core.mgmt<{ accounts: Account[] }>("GET", "/accounts")).body.accounts
+    .filter((a) => a.disabled)
+    .map((a) => a.id)
+    .sort();
+const setDisabled = (id: string, disabled: boolean) => core.mgmt("PATCH", `/accounts/${id}`, { disabled });
+
+async function picking(page: Page) {
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Accounts");
+  await page.getByRole("button", { name: "Select", exact: true }).click();
+}
+
+test.beforeEach(async () => {
+  for (const id of await turnedOff()) if (id !== "claude-team") await setDisabled(id, false);
+  expect(await turnedOff()).toEqual(["claude-team"]);
+});
+
+test("Undo with the keyboard puts back what Turn off changed, and focus returns to where it came from", async ({
+  page,
+}) => {
+  await picking(page);
+  await action(page, "Select all").click();
+  await action(page, "Turn off").focus();
+  await page.keyboard.press("Enter");
+  await expect(notice(page, "Turned off 13 accounts")).toBeVisible();
+  expect(await turnedOff()).toHaveLength(14);
+  await expect(undo(page)).toHaveAccessibleDescription("Turned off 13 accounts");
+  await expect(action(page, "Turn off")).toBeFocused();
+
+  let presses = 0;
+  while (!(await undo(page).evaluate((el) => el === document.activeElement))) {
+    await page.keyboard.press("Tab");
+    expect(++presses, "Undo is far from the button that did it").toBeLessThan(10);
+  }
+  await page.keyboard.press("Enter");
+  await expect(notice(page, "Turned 13 accounts back on")).toBeVisible();
+  expect(await turnedOff()).toEqual(["claude-team"]);
+  await expect(action(page, "Done")).toBeFocused();
+  await expect(page.locator('[data-part="account-row"][data-status="off"]')).toHaveCount(1);
+  await expect(notices(page).getByRole("status")).toHaveCount(0);
+});
+
+test("Undo after Turn on turns off only what was off", async ({ page }) => {
+  await picking(page);
+  await pick(page, "Team seat").check();
+  await pick(page, "Work").check();
+  await action(page, "Turn on").click();
+  await expect(notice(page, "Turned on 1 account")).toBeVisible();
+  expect(await turnedOff()).toEqual([]);
+  await undo(page).click();
+  await expect(notice(page, "Turned 1 account back off")).toBeVisible();
+  expect(await turnedOff()).toEqual(["claude-team"]);
+});
+
+test("an account someone else turned off before the action stays off after Undo", async ({ page }) => {
+  await picking(page);
+  await pick(page, "Work").check();
+  await pick(page, "Home").check();
+  await setDisabled("work-max", true);
+  await action(page, "Turn off").click();
+  await expect(notice(page, "Turned off 1 account")).toBeVisible();
+  await undo(page).click();
+  await expect(notice(page, "Turned 1 account back on")).toBeVisible();
+  expect(await turnedOff()).toEqual(["claude-team", "work-max"]);
+});
+
+test("Undo after a partial failure covers what was turned off, and still works from another page", async ({
+  page,
+}) => {
+  await page.route("**/v0/management/accounts/work-max", (route) =>
+    route.request().method() === "PATCH"
+      ? route.fulfill({ status: 409, json: { error: { code: "conflict", message: "refused" } } })
+      : route.continue(),
+  );
+  await picking(page);
+  await pick(page, "Work").check();
+  await pick(page, "Home").check();
+  await action(page, "Turn off").click();
+  await expect(page.getByRole("alert")).toHaveText("Work: refused");
+  await expect(notice(page, "Turned off 1 account")).toBeVisible();
+  expect(await turnedOff()).toEqual(["claude-team", "home-max"]);
+  await goTo(page, "Usage");
+  await undo(page).click();
+  await expect(notice(page, "Turned 1 account back on")).toBeVisible();
+  expect(await turnedOff()).toEqual(["claude-team"]);
+});
+
+test("a second action takes the first Undo with it, and Remove and Try again now offer none", async ({
+  page,
+}) => {
+  await page.route("**/v0/management/accounts/home-max", (route) =>
+    route.request().method() === "DELETE" ? route.fulfill({ status: 204 }) : route.continue(),
+  );
+  await picking(page);
+  await pick(page, "Home").check();
+  await action(page, "Turn off").click();
+  await expect(notice(page, "Turned off 1 account")).toBeVisible();
+  await pick(page, "Work").check();
+  await action(page, "Turn on").click();
+  await expect(notice(page, "Turned on 1 account")).toBeVisible();
+  await expect(undo(page)).toHaveCount(1);
+  await action(page, "Try again now").click();
+  await expect(undo(page)).toHaveCount(0);
+  await pick(page, "Work").uncheck();
+  await action(page, "Remove…").click();
+  await page.getByRole("dialog").getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(action(page, "Remove…")).toBeDisabled();
+  await expect(notices(page).getByRole("status")).toHaveCount(0);
+});
+
+test("an action pressed while Undo is failing takes that Undo's second offer with it", async ({ page }) => {
+  let refuse = () => {};
+  const held = new Promise<void>((resolve) => {
+    refuse = resolve;
+  });
+  await page.route("**/v0/management/accounts/work-max", async (route) => {
+    if (route.request().method() !== "PATCH" || route.request().postDataJSON().disabled)
+      return route.continue();
+    await held;
+    await route.fulfill({ status: 409, json: { error: { code: "conflict", message: "refused" } } });
+  });
+  await picking(page);
+  await pick(page, "Work").check();
+  await action(page, "Turn off").click();
+  await undo(page).click();
+  await action(page, "Turn off").click();
+  await expect(action(page, "Turn off")).toHaveAttribute("aria-busy", "true");
+  refuse();
+  await expect(action(page, "Turn off")).not.toHaveAttribute("aria-busy", "true");
+  await expect(notices(page).getByRole("status")).toHaveCount(0);
+  expect(await turnedOff()).toEqual(["claude-team", "work-max"]);
+});
+
+test("Undo stays while the focus is on it, and Dismiss gives the focus back", async ({ page }) => {
+  await page.clock.install();
+  await picking(page);
+  await pick(page, "Home").check();
+  await action(page, "Turn off").focus();
+  await page.keyboard.press("Enter");
+  await expect(undo(page)).toBeVisible();
+  await page.clock.runFor(15_000);
+  await expect(undo(page)).toBeVisible();
+  await action(page, "Done").focus();
+  while (!(await undo(page).evaluate((el) => el === document.activeElement)))
+    await page.keyboard.press("Tab");
+  await page.clock.runFor(60_000);
+  await expect(undo(page)).toBeFocused();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(undo(page)).toHaveCount(0);
+  await expect(action(page, "Done")).toBeFocused();
+
+  await action(page, "Turn on").click();
+  await expect(undo(page)).toBeVisible();
+  await page.mouse.move(0, 0);
+  await page.clock.runFor(21_000);
+  await expect(undo(page)).toHaveCount(0);
+});

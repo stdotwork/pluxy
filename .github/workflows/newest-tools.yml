@@ -1,0 +1,82 @@
+name: Newest coding tools
+
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: newest-tools-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  tool:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: claude-code
+            name: Claude Code
+            package: '@anthropic-ai/claude-code'
+            command: claude
+            program: '@anthropic-ai/claude-code-linux-x64/claude'
+          - id: codex
+            name: Codex
+            package: '@openai/codex'
+            command: codex
+            program: '@openai/codex/bin/codex.js'
+    env:
+      TOOL: ${{ matrix.name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+      - name: Build pluxy
+        run: go test -count=1 -run '^$' ./tests/e2e
+      - name: Download the newest release from npm
+        env:
+          PACKAGE: ${{ matrix.package }}
+          COMMAND: ${{ matrix.command }}
+          PROGRAM: ${{ matrix.program }}
+        run: |
+          tools="$RUNNER_TEMP/tools"
+          mkdir -p "$tools/bin"
+          if ! npm install --prefix "$tools" --ignore-scripts --no-audit --no-fund "$PACKAGE@latest"; then
+            echo "::error title=$TOOL was not downloaded::npm could not install $PACKAGE@latest, so pluxy was not tested"
+            exit 1
+          fi
+          npm ls --prefix "$tools" --depth 0
+          ln -s "$tools/node_modules/$PROGRAM" "$tools/bin/$COMMAND"
+          if ! "$tools/bin/$COMMAND" --version; then
+            echo "::error title=$TOOL does not start::$PACKAGE@latest has no program that runs at $PROGRAM, so pluxy was not tested"
+            exit 1
+          fi
+          echo "PLUXY_REAL_TOOLS=$tools/bin" >> "$GITHUB_ENV"
+      - name: Connect it, use it and disconnect it
+        working-directory: tests/e2e
+        env:
+          ID: ${{ matrix.id }}
+        run: |
+          set -o pipefail
+          log="$RUNNER_TEMP/check"
+          if go test -count=1 -timeout 20m -run "^TestRealToolsThroughPluxy\$/^$ID\$" 2>&1 | tee "$log" && grep -q "^$TOOL .* works with pluxy" "$log"; then
+            exit 0
+          fi
+          echo "::error title=$TOOL and pluxy::$(grep -m1 "^$TOOL .* failed at" "$log" || echo "the check stopped before it could say which step failed; read this step's log")"
+          exit 1

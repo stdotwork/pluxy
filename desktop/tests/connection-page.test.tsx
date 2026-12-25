@@ -136,8 +136,6 @@ test("the first launch screen is one question and three buttons, the recommended
   expect(m.text()).toContain("Where should pluxy run?");
   expect(all(m.root, "li").map((li) => li.textContent)).toEqual([
     "Where it runs",
-    "Found",
-    "Install",
     "Accounts",
     "Tools",
     "Done",
@@ -290,7 +288,7 @@ async function connectStep(handlers: Handlers = {}) {
 
 test("On another computer grows the address under it, warns only about plain http and what is not an address, and folds again when pressed again", async () => {
   const { m } = await connectStep();
-  expect(choices(m).map((b) => m.attr(b, "aria-expanded"))).toEqual([undefined, "true"]);
+  expect(choices(m).map((b) => m.attr(b, "aria-expanded"))).toEqual([undefined, "true", undefined]);
   expect(m.commands("connection_set")).toEqual([]);
   const address = () => all(m.root, "input")[0] as FakeNode;
   const hints = () => all(m.root, "small").filter((s) => m.attr(s, "class") === "hint");
@@ -304,6 +302,10 @@ test("On another computer grows the address under it, warns only about plain htt
   expect((m.button("Connect") as FakeNode).disabled).toBe(true);
   await m.input("Address", "http://127.0.0.1:8317");
   expect(hints()).toEqual([]);
+  expect(m.text()).toContain(
+    "The app signs in by itself when it finds this pluxy's config on this computer.",
+  );
+  expect(m.text()).not.toContain("Next, a window asks for its management key.");
   expect((m.button("Connect") as FakeNode).disabled).toBe(false);
   expect(m.text()).not.toContain("It uses a certificate I made myself");
   await m.input("Address", "https://pluxy.example");
@@ -314,7 +316,7 @@ test("On another computer grows the address under it, warns only about plain htt
   expect(m.text()).toContain("On another computer, over plain http.");
   expect((m.button("Connect") as FakeNode).disabled).toBe(false);
   await pickAnswer(m, "On another computer");
-  expect(choices(m).map((b) => m.attr(b, "aria-expanded"))).toEqual([undefined, "false"]);
+  expect(choices(m).map((b) => m.attr(b, "aria-expanded"))).toEqual([undefined, "false", undefined]);
   expect(all(m.root, "input")).toEqual([]);
   expect(m.text()).not.toContain("Next, a window asks for its management key.");
   expect(m.labels()).not.toContain("Connect");
@@ -1008,6 +1010,23 @@ test("for a pluxy the app only connects to, Starting pluxy is not drawn, and its
   expect(generalRemote.text()).toContain(
     "pluxy keeps running either way; this only decides whether the app stays in the tray.",
   );
+});
+
+test("while the app shows its home, Where pluxy runs describes the home and offers no change of where pluxy runs", async () => {
+  const home = view({
+    mode: "remote",
+    url: "http://100.101.102.103:7589",
+    target: "http://100.101.102.103:7589",
+    signed_in: true,
+    remembered: true,
+    home: "server",
+  });
+  const m = await mount(page(home), settings());
+  expect(m.text()).toContain("Connected to 100.101.102.103:7589");
+  expect(m.labels()).toContain("Enter it again");
+  expect(whereRadios(m)).toEqual([]);
+  expect(all(m.root, "form")).toEqual([]);
+  expect(m.text()).not.toContain("Connect to a pluxy that is already running");
 });
 
 test("a failed action's message sits beside it and the page keeps its fields", async () => {

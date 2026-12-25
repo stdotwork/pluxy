@@ -29,6 +29,8 @@
     "allow-core-rollback",
     "allow-core-adopt",
     "allow-key-entry",
+    "allow-view-home",
+    "allow-view-device",
     "allow-certificate-choose",
     "allow-management-key-rotate",
     "allow-sign-out",

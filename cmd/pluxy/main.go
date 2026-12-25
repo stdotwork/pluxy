@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,6 +32,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/pages"
 	"github.com/stdotwork/pluxy/internal/panel"
 	"github.com/stdotwork/pluxy/internal/server"
+	"github.com/stdotwork/pluxy/internal/service"
 	"github.com/stdotwork/pluxy/internal/thismachine"
 )
 
@@ -242,6 +244,11 @@ func listenAddress(configured string, want listenFlag) string {
 		host, _, _ = net.SplitHostPort(configured)
 	}
 	return net.JoinHostPort(host, strconv.Itoa(want.port))
+}
+
+func portInUse(err error) bool {
+	const wsaeaddrinuse = syscall.Errno(10048)
+	return errors.Is(err, syscall.EADDRINUSE) || runtime.GOOS == "windows" && errors.Is(err, wsaeaddrinuse)
 }
 
 func listen(addr string, fd int) (net.Listener, error) {
@@ -575,6 +582,18 @@ func initConfig(args []string, stdout, stderr io.Writer, getenv func(string) str
 	return exitOK
 }
 
+func alreadyRuns(configPath string, byRule bool, err error) error {
+	t, _, answered := holderStatus(&invocation{ctx: context.Background(), getenv: os.Getenv}, configPath)
+	if !answered {
+		return err
+	}
+	stop := "pluxy stop"
+	if !byRule {
+		stop += " --config " + quoteArg(configPath)
+	}
+	return fmt.Errorf("this pluxy already runs at %s: %s stops it", t.url, stop)
+}
+
 func defaultBundled() string {
 	exe, err := os.Executable()
 	if err != nil {
@@ -597,6 +616,15 @@ func bundledBeside(program string) string {
 	return p
 }
 
+type eachWriter []io.Writer
+
+func (ws eachWriter) Write(p []byte) (int, error) {
+	for _, w := range ws {
+		_, _ = w.Write(p)
+	}
+	return len(p), nil
+}
+
 func run(o serveOptions) error {
 	for {
 		restart, err := runOnce(&o)
@@ -616,7 +644,7 @@ func runOnce(o *serveOptions) (restart bool, err error) {
 		bundled = abs
 	}
 	logs := logfile.New(core.LogsDir(configPath))
-	logOut := io.MultiWriter(os.Stderr, logs)
+	logOut := eachWriter{service.ProcessOutput(os.Stderr, configPath), logs}
 	log.SetOutput(logOut)
 	fmt.Fprintln(logOut, buildinfo.Line())
 	var ln net.Listener
@@ -646,6 +674,10 @@ func runOnce(o *serveOptions) (restart bool, err error) {
 		if ln != nil {
 			ln.Close()
 		}
+		var inUse *cred.InUseError
+		if errors.As(err, &inUse) {
+			return false, alreadyRuns(configPath, byRule, err)
+		}
 		var store *cred.OpenError
 		var config *core.ConfigError
 		if !safeMode && !errors.As(err, &store) && !errors.As(err, &config) {
@@ -669,7 +701,11 @@ func runOnce(o *serveOptions) (restart bool, err error) {
 	}
 
 	if ln == nil {
-		if ln, err = listenAgain(o.kept, listenAddress(cfg.Listen, o.listen)); err != nil {
+		addr := listenAddress(cfg.Listen, o.listen)
+		if ln, err = listenAgain(o.kept, addr); err != nil {
+			if portInUse(err) {
+				err = portTaken(&invocation{ctx: context.Background(), getenv: os.Getenv}, configPath, addr, "start pluxy again", err)
+			}
 			return false, err
 		}
 	}
@@ -699,7 +735,7 @@ func runOnce(o *serveOptions) (restart bool, err error) {
 	mux.Handle(strings.TrimSuffix(panel.Prefix, "/"), ui)
 	mux.Handle(panel.Prefix, ui)
 	mux.Handle("GET /{$}", http.RedirectHandler(panel.Prefix, http.StatusFound))
-	mux.Handle("/", server.NewHandler(c, c.Bindings()))
+	mux.Handle("/", c.ProvesLocalKey(server.NewHandler(c, c.Bindings())))
 	tlsConfig, err := cfg.TLSConfig()
 	if err != nil {
 		ln.Close()
@@ -770,6 +806,9 @@ func runOnce(o *serveOptions) (restart bool, err error) {
 	c.SetListeners(listeners)
 	o.trial.serving(ln.Addr().String(), tlsConfig != nil)
 	c.SetCanRestart(listenFD < 0 || o.ownsListenFD)
+	if listenFD < 0 || o.ownsListenFD {
+		go reportStartsWithComputer(ctx, c, os.Getenv, absPath(configPath))
+	}
 	if len(tries) > 0 {
 		go tryOnStart(ctx, c, tries)
 	}
@@ -785,7 +824,13 @@ func runOnce(o *serveOptions) (restart bool, err error) {
 		return true
 	}
 	var update *restartPlan
-	updateTo := func(r core.Restart) { update = planRestart(r, *o, listeners.listener(c.ListenAddr(), ln)) }
+	updateTo := func(r core.Restart) {
+		kept := listeners.keep(listeners.listener(c.ListenAddr(), ln))
+		update = planRestart(r, *o, kept)
+		if r.Exit {
+			kept.Close()
+		}
+	}
 	select {
 	case err := <-errc:
 		return false, err

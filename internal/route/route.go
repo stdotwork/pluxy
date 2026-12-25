@@ -524,6 +524,7 @@ type call struct {
 	last     bool
 
 	failedUpstream map[string]bool
+	cuts           map[string]cut
 
 	pinnedTo   string
 	pinSession string
@@ -552,7 +553,7 @@ func (c *call) Next() llm.Event {
 		} else {
 			c.upstreamOutcome(c.at.a, c.seq, ev.Error)
 			if !c.at.a.Lent || !credentialRefused(ev.Error) {
-				c.r.failure(c.at.a, c.at.model, c.seq, ev.Error)
+				c.r.failure(c.at.a, c.at.model, c.seq, ev.Error, c.r.cfg.TransientErrorCooldown())
 			}
 			if u := c.usageLimit(ev.Error); u != nil {
 				ev.Error = u
@@ -601,6 +602,11 @@ func (c *call) route() llm.Event {
 			e.Exhausted = x
 			ev.Error = &e
 		}
+		if note := c.limitNote(ev.Error); note != "" {
+			e := *ev.Error
+			e.Message += note
+			ev.Error = &e
+		}
 		if c.pinnedTo != "" {
 			e := *ev.Error
 			e.Message += c.pinNote()
@@ -608,6 +614,30 @@ func (c *call) route() llm.Event {
 		}
 	}
 	return ev
+}
+
+func (c *call) limitNote(e *llm.Error) string {
+	if e.Code != llm.CodeRateLimit {
+		return ""
+	}
+	now := c.r.now()
+	var soonest time.Time
+	for _, t := range c.capable {
+		if c.r.state.IsBanned(t.a.ID) {
+			continue
+		}
+		reset := c.r.state.modelLimitReset(t.a.ID, t.model, now)
+		if reset.IsZero() {
+			return ""
+		}
+		if soonest.IsZero() || reset.Before(soonest) {
+			soonest = reset
+		}
+	}
+	if soonest.IsZero() {
+		return ""
+	}
+	return fmt.Sprintf(" (the provider says the limit on model %q resets in %s)", c.req.LLM.Model, llm.WholeSeconds(soonest.Sub(now)))
 }
 
 func (c *call) pinNote() string {
@@ -809,7 +839,7 @@ func (c *call) attempts() llm.Event {
 			if st.banned || timedOut[key]+failing >= maxTimeoutsPerUpstream || rounded && limit(u.a) < rounds {
 				continue
 			}
-			prefer := c.req.Prefer != "" && c.prefers(u.a) && !used[u.a.ID]
+			prefer := c.req.Prefer != "" && c.prefers(u.a) && !used[u.a.ID] && !r.state.yields(u.a, u.model, now)
 			if st.busy {
 				preferBusy = preferBusy || prefer && st.until.IsZero()
 				continue
@@ -850,7 +880,7 @@ func (c *call) attempts() llm.Event {
 					until = floor
 				}
 			}
-			prefer := c.req.Prefer != "" && c.prefers(a) && !used[a.ID]
+			prefer := c.req.Prefer != "" && c.prefers(a) && !used[a.ID] && !r.state.yields(a, t.model, now)
 			switch {
 			case full:
 				busy = true
@@ -877,6 +907,9 @@ func (c *call) attempts() llm.Event {
 				more = true
 			}
 		}
+		if awake := r.state.awake(cands, now); len(awake) > 0 {
+			cands, preferred = awake, r.state.awake(preferred, now)
+		}
 		narrowed := false
 		switch {
 		case len(preferred) > 0:
@@ -884,6 +917,7 @@ func (c *call) attempts() llm.Event {
 		case preferBusy:
 			cands, next, nextReason = nil, time.Time{}, nil
 		}
+		cands = r.state.yieldingLast(cands, now)
 		if r.cfg.MaxAttempts > 0 && attempts >= r.cfg.MaxAttempts {
 			return errorEvent(last)
 		}
@@ -986,11 +1020,11 @@ func (c *call) attempts() llm.Event {
 		}
 		wait := max(next.Sub(now), 0)
 		if rounded {
-			if !more || last != nil && (last.Code == llm.CodeAuth || last.Code == llm.CodeNotFound) {
+			if !more || last != nil && (last.Code == llm.CodeAuth || last.Code == llm.CodeNotFound || last.Code == llm.CodeUnsupported && !nextRound.After(now)) {
 				if last != nil {
 					return errorEvent(last)
 				}
-				return errorEvent(coolingError(model, wait, nextReason))
+				return errorEvent(cmp.Or(c.modelRefused(next, now), coolingError(model, wait, nextReason)))
 			}
 			wait = max(nextRound.Sub(now), 0)
 			budget = r.cfg.MaxWait()
@@ -1001,7 +1035,7 @@ func (c *call) attempts() llm.Event {
 			if last != nil {
 				return errorEvent(last)
 			}
-			return errorEvent(coolingError(model, wait, nextReason))
+			return errorEvent(cmp.Or(c.modelRefused(next, now), coolingError(model, wait, nextReason)))
 		}
 		jitter := min(time.Duration(r.rand()*float64(wait/4)), 2*time.Second, budget-wait)
 		wait += jitter
@@ -1300,7 +1334,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 		}
 		if e != nil {
 			if !a.Lent {
-				r.failure(a, t.model, seq, e)
+				r.failure(a, t.model, seq, e, r.cfg.TransientErrorCooldown())
 			}
 			r.state.end(a, seq)
 			return errorEvent(e), false
@@ -1331,11 +1365,19 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 		call.Headers = at.Headers
 	}
 	c.sent = true
+	began := r.now()
 	s := attempt(c.ctx, a.Extension, call, req)
 	ev = s.Next()
 	if ev.Type == llm.EventError {
 		s.Close()
-		c.upstreamOutcome(a, seq, ev.Error)
+		transient := r.cfg.TransientErrorCooldown()
+		if neverConnected(ev.Error) && r.now().Sub(began) <= quickDialFailure {
+			if transient == 0 {
+				transient = noConnectionCooldown
+			}
+		} else {
+			c.upstreamOutcome(a, seq, ev.Error)
+		}
 		if a.Managed && c.creds != nil && credentialRefused(ev.Error) && !c.renewed[a.ID] {
 			if c.renewed == nil {
 				c.renewed = map[string]bool{}
@@ -1351,7 +1393,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 			r.state.end(a, seq)
 			return errorEvent(WaitingForHomeError("the provider refused the account's token and your home has not sent a new sign-in; waiting for your home to send one")), false
 		}
-		r.failure(a, t.model, seq, c.memberFailure(t, ev.Error))
+		r.failure(a, t.model, seq, c.memberFailure(t, ev.Error), transient)
 		r.state.end(a, seq)
 		return ev, false
 	}
@@ -1413,11 +1455,11 @@ func (r *Router) cooling(a *Account) bool {
 	return !r.cfg.DisableCooling
 }
 
-func (r *Router) failure(a *Account, model string, seq uint64, e *llm.Error) {
+func (r *Router) failure(a *Account, model string, seq uint64, e *llm.Error, transient time.Duration) {
 	if (e == nil || e.Code != llm.CodeAccountClosed) && !r.cooling(a) {
 		return
 	}
-	r.state.failure(a, model, seq, e, r.now(), r.cfg.TransientErrorCooldown())
+	r.state.failure(a, model, seq, e, r.now(), transient)
 }
 
 func (c *call) searchGoesOn(e *llm.Error) bool {
@@ -1475,8 +1517,17 @@ func coolingError(model string, wait time.Duration, reason *llm.Error) *llm.Erro
 		Message:      fmt.Sprintf("every account for model %q %s; try again in %s", model, what, llm.WholeSeconds(wait)),
 		RetryAfterMS: (wait + time.Millisecond - 1).Milliseconds(),
 	}
-	if reason != nil && reason.Code == llm.CodeQuota {
+	if reason == nil {
+		return e
+	}
+	if !accepted(reason) {
+		e.Message = fmt.Sprintf("%s (last error: %s)", e.Message, pauseCause(reason))
+	}
+	switch reason.Code {
+	case llm.CodeQuota:
 		e.Code = llm.CodeQuota
+	case llm.CodeUpstream, llm.CodeUnavailable, llm.CodeExtensionTimeout:
+		e.Code, e.Status = llm.CodeUnavailable, http.StatusServiceUnavailable
 	}
 	return e
 }
@@ -1598,12 +1649,11 @@ func (c *call) banned() *llm.Error {
 		if e == nil {
 			return nil
 		}
-		if reason == nil {
+		if reason == nil || signedOut && class != outSignIn {
 			reason = e
 		}
-		if class != outSignIn {
-			signedOut = false
-		} else if !check.IsZero() && (retry.IsZero() || check.Before(retry)) {
+		signedOut = signedOut && class == outSignIn
+		if !check.IsZero() && (retry.IsZero() || check.Before(retry)) {
 			retry = check
 		}
 	}
@@ -1613,8 +1663,56 @@ func (c *call) banned() *llm.Error {
 	if signedOut {
 		return signedOutError(c.req.LLM.Model, c.req.Pin, retry, c.r.now())
 	}
-	ban := *reason
-	return &ban
+	return refusedError(c.req.LLM.Model, c.req.Pin, reason, retry, c.r.now())
+}
+
+func refusedError(model, pin string, reason *llm.Error, check, now time.Time) *llm.Error {
+	msg := noAccountServes(model, pin) + ": pluxy took out every account that serves it, because the provider kept refusing them"
+	if pin != "" {
+		msg = noAccountServes(model, pin) + ": pluxy took it out, because its provider kept refusing it"
+	}
+	msg += "; fix it with the provider, then run pluxy account enable"
+	if left := TimeLeft(check, now); left > 0 {
+		msg += fmt.Sprintf(" (pluxy checks again in %s)", llm.WholeSeconds(left))
+	}
+	if reason.Message != "" {
+		msg += ". The provider said: " + reason.Message
+	}
+	e := *reason
+	e.Message, e.Raw = msg, nil
+	return &e
+}
+
+func noAccountServes(model, pin string) string {
+	who, what := "no account can ", "take the request"
+	if pin != "" {
+		who = fmt.Sprintf("account %q cannot ", pin)
+	}
+	if model != "" {
+		what = fmt.Sprintf("serve model %q", model)
+	}
+	return who + what
+}
+
+func (c *call) modelRefused(next, now time.Time) *llm.Error {
+	var refusal *llm.Error
+	for _, t := range c.capable {
+		until, reason, _ := c.r.state.availability(t.a, t.model, now)
+		if c.r.state.IsBanned(t.a.ID) {
+			continue
+		}
+		if until.IsZero() || !lacksModel(reason) {
+			return nil
+		}
+		refusal = cmp.Or(refusal, reason)
+	}
+	if refusal == nil {
+		return nil
+	}
+	e := *refusal
+	e.Raw = nil
+	e.Message += fmt.Sprintf(" (pluxy asks the provider again in %s)", llm.WholeSeconds(next.Sub(now)))
+	return &e
 }
 
 const (
@@ -1628,20 +1726,20 @@ func WaitingForHomeError(msg string) *llm.Error {
 }
 
 func signedOutError(model, pin string, retry, now time.Time) *llm.Error {
-	msg := fmt.Sprintf("no account can serve model %q: its provider refused the sign-in or key of every account that serves it", model)
+	msg := noAccountServes(model, pin) + ": its provider refused the sign-in or key of every account that serves it"
 	if pin != "" {
-		msg = fmt.Sprintf("account %q cannot serve model %q: its provider refused its sign-in or key", pin, model)
+		msg = noAccountServes(model, pin) + ": its provider refused its sign-in or key"
 	}
 	msg += "; sign in again or enter a new key"
-	if retry.After(now) {
-		msg += fmt.Sprintf(" (pluxy tries again in %s)", llm.WholeSeconds(retry.Sub(now)))
+	if left := TimeLeft(retry, now); left > 0 {
+		msg += fmt.Sprintf(" (pluxy tries again in %s)", llm.WholeSeconds(left))
 	}
 	return &llm.Error{Code: llm.CodeUnavailable, Status: http.StatusServiceUnavailable, ProviderCode: "account_signed_out", Message: msg}
 }
 
 func (c *call) noAccountEvent(last *llm.Error) llm.Event {
 	if !c.req.Endpoint || last == nil || last.Code != llm.CodeUnsupported || last.Scope == "" || last.Scope == llm.ScopeRequest ||
-		last.Status == http.StatusBadRequest || missingHere(last) {
+		slices.Contains([]int{http.StatusBadRequest, http.StatusPaymentRequired, http.StatusTooManyRequests}, last.Status) || missingHere(last) {
 		return errorEvent(last)
 	}
 	if c.missing != nil {

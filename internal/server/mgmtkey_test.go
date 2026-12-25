@@ -233,8 +233,9 @@ func TestLocalKeyOnlyFromThisMachine(t *testing.T) {
 	if got := serveManagement(m, r); got != http.StatusUnauthorized {
 		t.Errorf("the local key in a forwarded request: %d, want 401", got)
 	}
-	for range lockoutFailures {
-		managementCall(m, "198.51.100.2", "fake-local-key")
+	for i := range lockoutFailures {
+		m.LocalKey = fmt.Sprintf("fake-local-key-%d", i)
+		managementCall(m, "198.51.100.2", m.LocalKey)
 	}
 	if got := managementCall(m, "198.51.100.2", "fake-right-key"); got != http.StatusForbidden {
 		t.Errorf("after %d tries of the local key from another machine, the right key: %d, want 403", lockoutFailures, got)
@@ -307,7 +308,7 @@ func TestBusyKeyChecksAnswerUnavailable(t *testing.T) {
 		}
 	}
 	for range lockoutFailures {
-		call("198.51.100.10", "fake-wrong-key")
+		call("198.51.100.10", anotherWrongKey())
 	}
 	if w, _ := call("198.51.100.10", "fake-remembered-key"); w.Code != http.StatusNoContent {
 		t.Errorf("busy answers counted as failed keys: %d", w.Code)

@@ -141,12 +141,28 @@ the size of the body. Install times each rule on text made of its fixed start an
   clients follow redirects only to the same origin or not at all, so a credential never reaches
   another host. `TestExtensionUpstreamClients` refuses a client without `sdk.Upstream`, but accepts
   one that wraps it without a redirect policy.
+- `sdk.Upstream` keeps one HTTP/2 connection per origin, because a warm one is faster than several cold
+  ones, and opens more only while uploads are stuck, as they get on a link that loses packets
+  (`sdk/spread.go`). The trigger is how long uploads take, not how many run: a count also opens cold
+  connections on healthy links. It needs the kernel to hold little unsent data, which `sdk.NewClient`
+  sets on Linux only, so other systems may notice stuck uploads later. Measure a change to it with a
+  loss-based congestion control such as cubic: bbr hides the problem.
 - Upstream errors become an `*llm.Error` through `sdk.StatusError`. Its code, scope and
   `Retryable` decide whether routing may try another account, so a provider must not invent its own
-  mapping for a status the SDK already handles.
+  mapping for a status the SDK already handles. `llm.RefusalOf` is the one list of what upstream refusals
+  mean; add a new wording there.
+- On Linux, `sdk.NewClient` closes a warm connection when data sent after a quiet spell is not
+  acknowledged within about 10 seconds (`sdk/unacked_linux.go`), so a request does not wait on a dead
+  one. Do not replace this with `TCP_USER_TIMEOUT`: it closes a quiet connection after one lost
+  keep-alive probe, and cuts uploads that would survive a short gap.
 - `sdk.RelayStream` holds a stream's start and keep-alive events until the first content arrives,
   so an error the upstream sends inside a 200 stream reaches core first and can still move to
   another account.
+- `sdk.WithGzipBody` and `sdk.WithZstdBody` compress large request bodies. Use them only for a host
+  known to accept that encoding (today gzip for Anthropic's API and Google's own hosts, zstd for
+  ChatGPT subscriptions), never for a `base_url` someone set. A 415 proves the host refused the
+  encoding before doing any work, so the request goes again uncompressed. A 400 does not, so it is
+  never resent; until the host has accepted that encoding once, it only stops compressing for it.
 - A secret a handler derives during a call is registered with `sdk.Redact`, which removes it from
   every frame the SDK writes.
 - A `check` never generates, and a quota read never spends from the plan.
@@ -174,6 +190,10 @@ upstream that refuses the access token, still renews.
 
 - A field one format cannot carry is reported as an `llm.Loss`, never dropped silently. The
   `drop_policy` setting decides whether a loss refuses the request.
+- The one exception is the billing line Claude Code puts first in its system prompt. A provider that
+  translates for an upstream other than Anthropic removes it with
+  `anthropicmessages.WithoutBillingLine` and reports no loss, because with `drop_policy` set to
+  `reject` a loss would refuse every Claude Code request.
 - When the parser's output changes for an existing body, raise `ParserVersion` in
   `sdk/format/format.go`; `TestParserVersion` fails until you do. An extension that parses the
   client's body itself declares the version it was built with, and core sends it the raw body only
@@ -194,12 +214,18 @@ panel, the app and the agent tools all go through it. Its types and Go client ar
   `writeEscapedText`, so it cannot send terminal escape sequences
   (`TestForeignTextSitesTerminalEscaping`).
 
-The panel runs in a browser with the management key; core embeds it and serves it at `/panel/`.
-The desktop app's webview never holds the management key: the Rust side (`core_call`) adds it and
-sends only to `<core>/v0/management/...`. For a core the app runs itself it uses core's local key
-instead. Both builds follow core's event stream (`GET /v0/management/events`) through one
-subscription per window (`ui/kit/events.ts`), so pages reload when core reports a change instead of
-polling.
+The panel runs in a browser with the management key; core embeds it and serves it at `/panel/`. The
+desktop app's webview never holds the management key: the Rust side (`core_call`) adds it and sends
+only to `<core>/v0/management/...`. For a core the app runs itself it uses core's local key instead.
+When that core is a linked device, a second connection (`conn.rs`) shows the home's pages, with the
+home's own management key. Both builds follow core's event stream (`GET /v0/management/events`) through
+one subscription per window (`ui/kit/events.ts`), so pages reload when core reports a change instead of
+polling. A hidden panel tab closes its stream, because a browser allows six HTTP/1.1 connections per
+host and six open tabs would leave none for a seventh.
+
+The app also ages its idle connections to core by the wall clock (`kept_connection.rs`), because the
+clock `ureq` ages them by stands still while Linux and macOS sleep: a call after waking would wait
+on a dead connection.
 
 Extension pages run in a sandboxed frame on a separate origin (`internal/pages`) and never receive
 the management key.
@@ -238,6 +264,9 @@ an account. Turning accounts off, settings, keys and extensions stay with the pe
   installs nothing.
 - **State moves forward.** When core starts, state an earlier pluxy wrote is carried forward and
   logged with a `migrate:` prefix, not set aside. A file written by a newer pluxy is left alone.
+- **Today's usage file is append-only.** `internal/usage` keeps today's hourly totals in memory and
+  reads only what was added to the file since. A record rewritten in place can leave those totals
+  wrong until core restarts or the UTC day ends.
 - **Checks of "this computer" go through `internal/thismachine`.** A lint flags hand-written
   loopback checks.
 
@@ -263,6 +292,8 @@ Build and test commands are in [CONTRIBUTING.md](../../CONTRIBUTING.md); what CI
   folders. A port a test must name before the program binds it comes from `testenv.FreePort`, which
   stays outside the system's ephemeral range and never repeats in a run. The panel's e2e tests skip
   when the panel is not built; `PLUXY_REQUIRE_PANEL=1` makes them fail instead.
+- `TestRealToolsThroughPluxy` runs the real Claude Code and Codex against fake upstreams. It needs Linux
+  and `PLUXY_REAL_TOOLS`, a folder that holds `claude` and `codex`, and skips without them.
 - `sdk/conformance` checks an extension against the protocol (`conformance.Run`).
 - `tests/corpus` compares replies with recorded CLIProxyAPI replies ([corpus.md](corpus.md)).
 - `cmd/pluxy/docs_test.go` (`TestDocs`) and `internal/core/management_errors_test.go` check the docs

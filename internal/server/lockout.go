@@ -2,9 +2,11 @@ package server
 
 import (
 	"container/list"
+	"crypto/sha256"
 	"log"
 	"net/http"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 )
@@ -38,14 +40,21 @@ type lockout struct {
 }
 
 type attempts struct {
-	key      netip.Prefix
-	failures int
-	last     time.Time
-	leaked   time.Time
-	until    time.Time
-	in       *list.List
-	at       *list.Element
+	key    netip.Prefix
+	wrong  []sentKey
+	last   time.Time
+	leaked time.Time
+	until  time.Time
+	in     *list.List
+	at     *list.Element
 }
+
+type sentKey struct {
+	digest  [sha256.Size]byte
+	against [sha256.Size]byte
+}
+
+func sent(token string) sentKey { return sentKey{digest: sha256.Sum256([]byte(token))} }
 
 func newLockout(failures int) *lockout {
 	return &lockout{clients: map[netip.Prefix]*attempts{}, failures: failures, hold: lockoutFor, max: lockoutClients, now: time.Now}
@@ -71,7 +80,14 @@ func (l *lockout) blocked(a netip.Addr) time.Duration {
 	return 0
 }
 
-func (l *lockout) attempt(a netip.Addr, right bool) (left time.Duration, blockedNow bool) {
+func (l *lockout) refused(a netip.Addr, k sentKey) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	at := l.clients[lockoutKey(a)]
+	return at != nil && slices.Contains(at.wrong, k)
+}
+
+func (l *lockout) attempt(a netip.Addr, k sentKey, right bool) (left time.Duration, blockedNow bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
@@ -96,24 +112,34 @@ func (l *lockout) attempt(a netip.Addr, right bool) (left time.Duration, blocked
 		at = &attempts{key: key}
 		l.clients[key] = at
 	} else if now.Sub(at.last) > lockoutIdle {
-		at.failures = 0
+		at.wrong = nil
 	} else if l.leak > 0 {
-		n := int(now.Sub(at.leaked) / l.leak)
-		at.failures -= n
+		n := max(int(now.Sub(at.leaked)/l.leak), 0)
+		at.wrong = at.wrong[min(n, len(at.wrong)):]
 		at.leaked = at.leaked.Add(time.Duration(n) * l.leak)
 	}
-	if at.failures <= 0 {
-		at.failures, at.leaked = 0, now
+	if len(at.wrong) == 0 {
+		at.leaked = now
 	}
-	at.failures++
+	at.count(k)
 	at.last = now
-	if at.failures < l.failures {
+	if len(at.wrong) < l.failures {
 		l.place(at, &l.counting)
 		return 0, false
 	}
-	at.failures, at.until = 0, now.Add(l.hold)
+	at.wrong, at.until = nil, now.Add(l.hold)
 	l.place(at, &l.blocking)
 	return 0, true
+}
+
+func (at *attempts) count(k sentKey) {
+	i := slices.IndexFunc(at.wrong, func(w sentKey) bool { return w.digest == k.digest })
+	switch {
+	case i < 0:
+		at.wrong = append(at.wrong, k)
+	case k.against != sentKey{}.against:
+		at.wrong[i].against = k.against
+	}
 }
 
 func (l *lockout) place(at *attempts, in *list.List) {
@@ -208,11 +234,15 @@ func (g gate) blocked() time.Duration {
 	return left
 }
 
-func (g gate) record(right bool, what string) time.Duration {
-	left, blockedNow := g.counts.attempt(g.client, right)
+func (g gate) refused(k sentKey) bool {
+	return g.counts.refused(g.client, k) || g.proxy.IsValid() && g.proxyCounts.refused(g.proxy, k)
+}
+
+func (g gate) record(k sentKey, right bool, what string) time.Duration {
+	left, blockedNow := g.counts.attempt(g.client, k, right)
 	if left == 0 && g.proxy.IsValid() {
 		var proxyBlockedNow bool
-		left, proxyBlockedNow = g.proxyCounts.attempt(g.proxy, right)
+		left, proxyBlockedNow = g.proxyCounts.attempt(g.proxy, k, right)
 		if proxyBlockedNow {
 			log.Printf("%s: %d failed %s through the proxy at %s; refusing every call through it for %s", g.name, lockoutProxyFailures, what, g.proxy, lockoutFor)
 		}

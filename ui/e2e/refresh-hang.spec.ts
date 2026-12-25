@@ -9,12 +9,12 @@ const refresh = (page: Page) => page.getByRole("button", { name: "Refresh", exac
 const state = (page: Page) => page.locator('[data-part="page-refresh"]:not([inert] *)');
 const warnings = (page: Page) => page.locator(":is(.refresh-notice, .stale-notice):not([inert] *)");
 
-for (const { hash, polls } of [
+for (const { hash, polls, follows } of [
   { hash: "home", polls: true },
   { hash: "accounts", polls: true },
   { hash: "accounts/work-max", polls: true },
   { hash: "requests", polls: false },
-  { hash: "logs", polls: false },
+  { hash: "logs", polls: false, follows: true },
   { hash: "settings/config-file", polls: false },
 ]) {
   test(`when pluxy stops answering, ${hash} says so once, and Try again recovers`, async ({ page }) => {
@@ -34,6 +34,7 @@ for (const { hash, polls } of [
     if (polls) await page.waitForTimeout(LATER_MS);
     await expect(warnings(page)).toHaveCount(1);
     await expect(warnings(page)).toContainText("Could not refresh");
+    if (follows) await page.getByRole("switch", { name: "Follow new lines", exact: true }).uncheck();
     hung = false;
     await warnings(page).getByRole("button", { name: "Try again" }).click();
     await expect(state(page)).toHaveAttribute("data-phase", /done|idle/, { timeout: 45_000 });

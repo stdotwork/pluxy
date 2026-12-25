@@ -187,6 +187,35 @@ func TestRouteAccountsThatDoNotOfferTheModel(t *testing.T) {
 	}
 }
 
+func TestRouteNamesTheProviderOfAnAccountWhoseNameIsShared(t *testing.T) {
+	run, _ := routeServer(t, map[string]string{"heavy": `{"model":"heavy","session":"s1","affinity":true,
+"bound":{"id":"c1","name":"sam@example.com","account":"acc_c1","model":"heavy","expires":"2026-11-20T09:00:00Z"},
+"order":[{"id":"c1","name":"sam@example.com","account":"acc_c1","provider":"pluxy/codex","model":"heavy","pick":"only"}],
+"left_out":[
+{"id":"x1","name":"sam@example.com","account":"acc_x1","provider":"pluxy/xai","state":"ok","reason":"not_offered"},
+{"id":"x2","name":"pat@example.com","account":"acc_x2","provider":"pluxy/xai","state":"ok","reason":"not_offered"},
+{"id":"x3","name":"pat@example.com","account":"acc_x3","provider":"pluxy/xai","state":"ok","reason":"not_offered"}]}`,
+		"pinned": `{"model":"pinned","session":"s2","affinity":true,
+"session_pin":{"id":"c1","name":"sam@example.com","account":"acc_c1","expires":"2026-11-20T09:00:00Z","applies":true},
+"order":[{"id":"c1","name":"sam@example.com","account":"acc_c1","provider":"pluxy/codex","model":"pinned","pick":"pinned"}],
+"left_out":[{"id":"x1","name":"sam@example.com","account":"acc_x1","provider":"pluxy/xai","state":"ok","reason":"not_offered"}]}`})
+	out, errOut, code := run("route", "heavy", "--session", "s1")
+	want := "session s1 is bound to sam@example.com (pluxy/codex) (heavy) until " + localTime(t, "2026-11-20T09:00:00Z") + ", so it is tried first\n" +
+		"\n" +
+		"TRY NAME PROVIDER MODEL WHY QUOTA\n" +
+		"1 sam@example.com pluxy/codex heavy only account -\n" +
+		"\n" +
+		"left out:\n" +
+		"sam@example.com (pluxy/xai), pat@example.com (x2) and pat@example.com (x3) do not offer heavy\n"
+	if code != exitOK || errOut != "" || squeeze(out) != want {
+		t.Errorf("route heavy: code=%d err=%q\ngot:\n%s\nwant (spacing squeezed):\n%s", code, errOut, out, want)
+	}
+	pinned := "session s2 is pinned to sam@example.com (pluxy/codex) until " + localTime(t, "2026-11-20T09:00:00Z") + ", so no other account is tried\n"
+	if out, errOut, code := run("route", "pinned", "--session", "s2"); code != exitOK || errOut != "" || !strings.HasPrefix(out, pinned) || !strings.Contains(out, "sam@example.com (pluxy/xai) does not offer pinned\n") {
+		t.Errorf("route pinned: code=%d err=%q out:\n%s", code, errOut, out)
+	}
+}
+
 func TestRouteNamesTheKindOrTheProviderThatServesTheModel(t *testing.T) {
 	run, _ := routeServer(t, map[string]string{"m": `{"model":"m","order":[{"id":"s","name":"Sub","account":"acc_s","provider":"pluxy/claude","model":"m","pick":"only"}],
 "left_out":[

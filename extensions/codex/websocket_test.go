@@ -4,16 +4,22 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
@@ -333,6 +339,55 @@ func TestSilentUpstreamAfterItsFirstFrameIsLost(t *testing.T) {
 	}
 	if s.current() != nil {
 		t.Error("the session kept the silent socket")
+	}
+}
+
+type cuttableConn struct {
+	net.Conn
+	cut *atomic.Bool
+}
+
+func (c cuttableConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if c.cut.Load() {
+		return 0, &net.OpError{Op: "read", Net: "tcp", Err: syscall.ETIMEDOUT}
+	}
+	return n, err
+}
+
+func TestSocketOnADeadPathIsRetrySafeOnlyBeforeItsFirstFrame(t *testing.T) {
+	for _, answered := range []bool{false, true} {
+		t.Run(fmt.Sprintf("answered=%v", answered), func(t *testing.T) {
+			cut := &atomic.Bool{}
+			old := wsClient
+			wsClient = sdk.NewClient(sdk.TuneTransport(func(tr *http.Transport) {
+				dial := tr.DialContext
+				tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+					c, err := dial(ctx, network, addr)
+					return cuttableConn{c, cut}, err
+				}
+			}))
+			t.Cleanup(func() { wsClient = old })
+			f := newFakeWS(t)
+			f.replies = func(c *websocket.Conn, _ []byte) {
+				if answered {
+					_ = c.Write(context.Background(), websocket.MessageText,
+						[]byte(`{"type":"response.created","sequence_number":0,"response":{"id":"resp_1","object":"response","status":"in_progress","model":"gpt-test","output":[]}}`))
+					time.Sleep(200 * time.Millisecond)
+				}
+				cut.Store(true)
+				_ = c.CloseNow()
+			}
+			s, err := silentSocketTurn(t, f)
+			var e *llm.Error
+			lost := errors.As(err, &e) && e.ProviderCode == openairesponses.CodeUpstreamWebsocketLost
+			if sdk.Retryable(err) == answered || lost != answered {
+				t.Fatalf("relay: %v; want it retry-safe before a frame and upstream_websocket_lost after one", err)
+			}
+			if s.current() != nil {
+				t.Error("the session kept the dead socket")
+			}
+		})
 	}
 }
 
@@ -688,5 +743,84 @@ func TestSocketSilentBeforeItsFirstFrameNamesTheIdleLimitWhenHeaderIsOff(t *test
 	_, err := silentSocketTurn(t, newFakeWS(t))
 	if !sdk.Retryable(err) || !strings.Contains(err.Error(), "idle") {
 		t.Fatalf("relay: %v; want a retry-safe idle timeout, since header_ms is off", err)
+	}
+}
+
+func TestSocketTurnLeavesOutReasoningOfAnotherAccount(t *testing.T) {
+	const refusal = `{"type":"error","status":400,"error":{"type":"invalid_request_error","code":"invalid_encrypted_content","message":"The encrypted content could not be verified."}}`
+	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	ext, err := host.Start(manifest, host.Options{Log: io.Discard})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(ext.Stop)
+	const continuing = `{"model":"gpt-6.1-sol","previous_response_id":"resp_0","input":[{"type":"reasoning","id":"rs_other","summary":[],"encrypted_content":"gAAAAAforeign"}]}`
+	for _, tc := range []struct {
+		name, body, policy string
+		opening            string
+		always             bool
+		sent               int
+		answered           bool
+	}{
+		{name: "whole conversation", body: replayBody, sent: 2, answered: true},
+		{name: "refused without it too", body: replayBody, always: true, sent: 2},
+		{name: "no reasoning to leave out", body: `{"model":"gpt-6.1-sol","input":[{"role":"user","content":"hi"}]}`, always: true, sent: 1},
+		{name: "drop policy reject", body: replayBody, policy: llm.DropReject, sent: 1},
+		{name: "refused after the usage frame", body: replayBody, opening: `{"type":"codex.rate_limits","rate_limits":{}}`, sent: 2, answered: true},
+		{name: "continuation", body: continuing, sent: 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFakeWS(t)
+			f.replies = func(c *websocket.Conn, msg []byte) {
+				var body map[string]any
+				_ = json.Unmarshal(msg, &body)
+				frames := []string{`{"type":"response.created","response":{"id":"resp_1","status":"in_progress","output":[]}}`,
+					`{"type":"response.completed","response":{"id":"resp_1","status":"completed","output":[]}}`}
+				if tc.always || hasReasoning(body) {
+					frames = []string{refusal}
+					if tc.opening != "" {
+						frames = []string{tc.opening, refusal}
+					}
+				}
+				for _, frame := range frames {
+					_ = c.Write(context.Background(), websocket.MessageText, []byte(frame))
+				}
+			}
+			acct := protocol.Account{ID: "a", Settings: json.RawMessage(`{"websockets":true,"base_url":"` + f.URL + `"}`), Credential: subscription("tok", "")}
+			s, e := ext.OpenSession(context.Background(), acct, protocol.SessionInfo{Format: protocol.SessionOpenAIResponses})
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer s.Close()
+			turn := func(body string) llm.Event {
+				req := wsRequest(t, body)
+				req.DropPolicy = tc.policy
+				stream := s.Turn(context.Background(), acct, req)
+				defer stream.Close()
+				for {
+					if ev := stream.Next(); ev.Terminal() {
+						return ev
+					}
+				}
+			}
+			if tc.body == continuing {
+				if ev := turn(`{"model":"gpt-6.1-sol","input":[{"role":"user","content":"hi"}]}`); ev.Type != llm.EventFinish {
+					t.Fatalf("the first turn ended with %+v", ev.Error)
+				}
+			}
+			if ev := turn(tc.body); tc.answered != (ev.Type == llm.EventFinish) {
+				t.Errorf("the turn ended with %s %+v, want it answered: %v", ev.Type, ev.Error, tc.answered)
+			}
+			f.mu.Lock()
+			defer f.mu.Unlock()
+			if len(f.received) != tc.sent {
+				t.Fatalf("the upstream got %d messages, want %d", len(f.received), tc.sent)
+			}
+			var last map[string]any
+			_ = json.Unmarshal(f.received[len(f.received)-1], &last)
+			if last["type"] != "response.create" || (tc.answered && (hasReasoning(last) || len(last["input"].([]any)) != 3)) {
+				t.Errorf("the last message is %v; want a response.create with the three items that are not reasoning", last)
+			}
+		})
 	}
 }

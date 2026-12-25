@@ -708,6 +708,10 @@ type Error struct {
 	// QuotaWindowMinutes is, for a quota error, the length in minutes of the usage window that
 	// is used up, when the upstream said (protocol 0.6).
 	QuotaWindowMinutes int64 `json:"quota_window_minutes,omitempty"`
+	// LimitResetsAt is when a used-up limit resets by itself, in Unix seconds, on an error whose
+	// limit may open sooner, such as when the person adds credit (protocol 0.73). Core tells
+	// people the time and keeps trying; RetryAfterMS is the time before which core does not.
+	LimitResetsAt int64 `json:"limit_resets_at,omitempty"`
 	// Dropped is set only on a refusal under the reject drop policy: the paths of the request's
 	// parts the upstream's format cannot carry (protocol 0.16). Core tells such a refusal from an
 	// account that cannot serve the call by it.

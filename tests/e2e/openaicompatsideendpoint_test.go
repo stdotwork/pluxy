@@ -90,7 +90,7 @@ func TestOpenAICompatibleSideEndpointMissing(t *testing.T) {
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			run := func(t *testing.T, sideReply string, genStatus int, estimateOff bool) (string, func(string) int) {
+			run := func(t *testing.T, sideReply, genRefusal string, estimateOff bool) (string, func(string) int) {
 				t.Helper()
 				var mu sync.Mutex
 				hits := map[string]int{}
@@ -110,11 +110,11 @@ func TestOpenAICompatibleSideEndpointMissing(t *testing.T) {
 						w.WriteHeader(http.StatusNotFound)
 						io.WriteString(w, sideReply)
 					case tc.upstreamGen:
-						w.WriteHeader(genStatus)
-						if genStatus == http.StatusOK {
+						if genRefusal == "" {
 							io.WriteString(w, tc.genReply)
 						} else {
-							io.WriteString(w, pathNotFound)
+							w.WriteHeader(http.StatusNotFound)
+							io.WriteString(w, genRefusal)
 						}
 					default:
 						w.WriteHeader(http.StatusNotFound)
@@ -152,7 +152,7 @@ func TestOpenAICompatibleSideEndpointMissing(t *testing.T) {
 			}
 
 			t.Run("no side endpoint", func(t *testing.T) {
-				base, hits := run(t, pathNotFound, http.StatusOK, false)
+				base, hits := run(t, pathNotFound, "", false)
 				code, reply := clientPost(t, base, tc.sidePath, tc.sideBody, nil)
 				if tc.estimateWant != "" {
 					if code != http.StatusOK || !strings.Contains(reply, tc.estimateWant) {
@@ -175,7 +175,7 @@ func TestOpenAICompatibleSideEndpointMissing(t *testing.T) {
 
 			if tc.estimateWant != "" {
 				t.Run("no side endpoint with estimate off", func(t *testing.T) {
-					base, hits := run(t, pathNotFound, http.StatusOK, true)
+					base, hits := run(t, pathNotFound, "", true)
 					code, reply := clientPost(t, base, tc.sidePath, tc.sideBody, nil)
 					if code != http.StatusNotFound || !strings.Contains(reply, tc.want) {
 						t.Errorf("side endpoint: status %d, reply %s; want a 404 saying %q", code, reply, tc.want)
@@ -194,7 +194,7 @@ func TestOpenAICompatibleSideEndpointMissing(t *testing.T) {
 			}
 
 			t.Run("side endpoint says the model does not exist", func(t *testing.T) {
-				base, hits := run(t, modelNotFound, http.StatusOK, false)
+				base, hits := run(t, modelNotFound, "", false)
 				code, reply := clientPost(t, base, tc.sidePath, tc.sideBody, nil)
 				if tc.refusesModel {
 					if code != http.StatusBadRequest || !strings.Contains(reply, `"gpt-test"`) {
@@ -221,8 +221,8 @@ func TestOpenAICompatibleSideEndpointMissing(t *testing.T) {
 				}
 			})
 
-			t.Run("generation 404 blocks the model", func(t *testing.T) {
-				base, hits := run(t, pathNotFound, http.StatusNotFound, false)
+			t.Run("generation 404 for a missing model blocks it", func(t *testing.T) {
+				base, hits := run(t, pathNotFound, modelNotFound, false)
 				code, _ := clientPost(t, base, tc.genPath, tc.genBody, nil)
 				if code != http.StatusNotFound {
 					t.Errorf("first generation: status %d, want 404", code)

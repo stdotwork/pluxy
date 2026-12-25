@@ -169,6 +169,13 @@ func printStatus(x *invocation, s management.Status) {
 		}
 		x.printf("\n")
 	}
+	if s.StartsWithComputer != nil {
+		x.printf("starts with the computer: %s", yesNo(*s.StartsWithComputer))
+		if s.ServiceCommand != "" {
+			x.printf(" (%s changes that)", x.cell(s.ServiceCommand))
+		}
+		x.printf("\n")
+	}
 	for _, n := range s.Notices {
 		x.printf("warning: %s\n", x.cell(strings.TrimPrefix(n, "warning: ")))
 	}
@@ -183,7 +190,7 @@ func printStatus(x *invocation, s management.Status) {
 		rows := [][]string{{"EXTENSION", "VERSION", "STATE", "GENERATION", "CURRENT", "ACTIVE REQUESTS", "PID", "RESTARTS"}}
 		for _, e := range s.Extensions {
 			state := e.State
-			if e.LastError != "" {
+			if e.LastError != "" && e.Failing() {
 				state += ": " + e.LastError
 			}
 			pid := "-"

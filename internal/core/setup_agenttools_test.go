@@ -89,22 +89,30 @@ func readFileOr(path string) string {
 	return string(b)
 }
 
+const twoAddonsReadTwice = 2 * 2 * inspectTimeout
+
+func finishedScan(t *testing.T, read func() management.Setup) management.Setup {
+	t.Helper()
+	for deadline := time.Now().Add(twoAddonsReadTwice); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if s := read(); !s.Scanning && s.ScannedAt != nil {
+			return s
+		}
+	}
+	t.Fatalf("the scan did not end in %s", twoAddonsReadTwice)
+	return management.Setup{}
+}
+
 func setupClientNamed(t *testing.T, h http.Handler, id string) management.SetupClient {
 	t.Helper()
 	if rec := manageCall(t, h, http.MethodPost, "/setup/scan", ""); rec.Code != http.StatusOK && rec.Code != http.StatusAccepted {
 		t.Fatalf("POST /setup/scan = %d %s", rec.Code, rec.Body)
 	}
-	var s management.Setup
-	for i := 0; i < 200; i++ {
-		rec := manageCall(t, h, http.MethodGet, "/setup", "")
-		if err := json.Unmarshal(rec.Body.Bytes(), &s); err != nil {
+	s := finishedScan(t, func() (s management.Setup) {
+		if err := json.Unmarshal(manageCall(t, h, http.MethodGet, "/setup", "").Body.Bytes(), &s); err != nil {
 			t.Fatal(err)
 		}
-		if !s.Scanning && s.ScannedAt != nil {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+		return s
+	})
 	i := slices.IndexFunc(s.Found.Clients, func(c management.SetupClient) bool { return c.ID == id })
 	if i < 0 {
 		t.Fatalf("GET /setup lists no %s: %+v", id, s.Found.Clients)
@@ -419,12 +427,12 @@ func startAgentToolsCoreAt(t *testing.T, path, program string) *Core {
 	return c
 }
 
-func waitForFile(t *testing.T, path, want string) {
+func waitForFile(t *testing.T, logs *logLines, path, want string) {
 	t.Helper()
 	deadline := time.Now().Add(60 * time.Second)
 	for !strings.Contains(readFileOr(path), want) {
 		if time.Now().After(deadline) {
-			t.Fatalf("%s never held %q:\n%s", path, want, readFileOr(path))
+			t.Fatalf("%s never held %q:\n%s\nthe log:\n%s", path, want, readFileOr(path), logs)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
@@ -453,8 +461,8 @@ func TestAgentToolsFollowTheProgramCoreRunsFromAndLeaveAMatchingEntryAlone(t *te
 	logs := captureLog(t)
 
 	second := startAgentToolsCoreAt(t, path, moved)
-	waitForFile(t, user, moved)
-	waitForFile(t, codex, moved)
+	waitForFile(t, logs, user, moved)
+	waitForFile(t, logs, codex, moved)
 	for _, f := range []string{user, codex} {
 		if got := readFileOr(f); strings.Contains(got, old) {
 			t.Errorf("%s still names %s:\n%s", f, old, got)
@@ -553,14 +561,52 @@ func TestAgentToolsOfAPortZeroCoreFollowOnceItsAddressIsKnown(t *testing.T) {
 		t.Fatalf("connect did not name core's address:\n%s", got)
 	}
 
+	logs := captureLog(t)
 	second := startAgentToolsCoreAt(t, path, programAt("/opt/pluxy/versions/1.1.0/pluxy"))
 	time.Sleep(500 * time.Millisecond)
 	if got := readFileOr(user); !strings.Contains(got, "versions/1.0.0") {
 		t.Errorf("the entry moved before core knew its address:\n%s", got)
 	}
 	second.SetListenAddr("127.0.0.1:42000")
-	waitForFile(t, user, "http://127.0.0.1:42000")
+	waitForFile(t, logs, user, "http://127.0.0.1:42000")
 	if got := readFileOr(user); !strings.Contains(got, "versions/1.1.0") || strings.Contains(got, "41999") {
 		t.Errorf("the entry after the address was known:\n%s", got)
+	}
+}
+
+func TestClaudeCodesUserFileMayBeLarge(t *testing.T) {
+	home := connectHome(t)
+	h, _ := startAgentToolsCore(t, servingCore)
+	installClientTools(t, h)
+	user := filepath.Join(home, ".claude", ".claude.json")
+	grow := func(s string) string {
+		return strings.Replace(s, "\"numStartups\": 3", "\"numStartups\": 3,\n  \"more\": \""+strings.Repeat("y", 1<<20)+"\"", 1)
+	}
+	original := "{\n  \"numStartups\": 3,\n  \"history\": \"" + strings.Repeat("x", 2<<20) + "\"\n}\n"
+	writeTestFile(t, user, original)
+	for _, when := range []string{"at first", "again"} {
+		if code, r, body := connectCall(t, h, "connect", "claude-code"); code != http.StatusOK || r.AgentToolsProblem != "" || r.Client.AgentTools != management.AgentToolsOn {
+			t.Fatalf("connect %s = %d %.400s", when, code, body)
+		}
+	}
+	if got := readFileOr(user); !strings.Contains(got, `"pluxy"`) {
+		t.Fatalf("connect did not add the server to a file of %d bytes", len(got))
+	}
+	if code, r, body := connectCall(t, h, "disconnect", "claude-code"); code != http.StatusOK || r.AgentToolsProblem != "" {
+		t.Fatalf("disconnect = %d %.400s", code, body)
+	}
+	if got := readFileOr(user); got != original {
+		t.Fatalf("the file after the disconnect has %d bytes, want the %d it had", len(got), len(original))
+	}
+
+	if code, _, body := connectCall(t, h, "connect", "claude-code"); code != http.StatusOK {
+		t.Fatalf("connect = %d %.400s", code, body)
+	}
+	writeTestFile(t, user, grow(readFileOr(user)))
+	if code, r, body := connectCall(t, h, "disconnect", "claude-code"); code != http.StatusOK || r.AgentToolsProblem != "" {
+		t.Fatalf("disconnect after it grew = %d %.400s", code, body)
+	}
+	if got := readFileOr(user); got != grow(original) {
+		t.Fatalf("the file that grew has %d bytes after the disconnect, want %d", len(got), len(grow(original)))
 	}
 }

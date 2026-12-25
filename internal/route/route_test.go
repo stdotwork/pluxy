@@ -439,7 +439,7 @@ func TestStaleFailureOnlyOnScopesTheSuccessCovers(t *testing.T) {
 	st := NewState()
 	a, b := &Account{ID: "a", Endpoint: "e"}, &Account{ID: "b", Endpoint: "e"}
 	now := time.Unix(1_800_000_000, 0)
-	notFound := &llm.Error{Code: llm.CodeNotFound, Scope: llm.ScopeModel}
+	notFound := &llm.Error{Code: llm.CodeNotFound, Retryable: true, Scope: llm.ScopeModel}
 	down := &llm.Error{Code: llm.CodeUnavailable, Scope: llm.ScopeEndpoint, RetryAfterMS: 60_000}
 
 	older, _ := st.reserve(a, "m1", now)
@@ -557,6 +557,64 @@ func TestBackoffWithoutRetryAfter(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Errorf("block lengths = %v, want %v", got, want)
 	}
+}
+
+func TestBackoffWhileOtherRequestsSucceed(t *testing.T) {
+	limited := &llm.Error{Code: llm.CodeRateLimit, Status: 429, Retryable: true, Message: "too many concurrent requests"}
+	start := func() (*State, *Account, func(now time.Time) uint64) {
+		st, a := NewState(), &Account{ID: "a"}
+		st.rand = func() float64 { return 0 }
+		return st, a, func(now time.Time) uint64 {
+			seq, ok := st.reserve(a, "m", now)
+			if !ok {
+				t.Fatalf("no request could be sent at %v", now)
+			}
+			return seq
+		}
+	}
+
+	t.Run("a request sent after the last refusal succeeds", func(t *testing.T) {
+		st, a, send := start()
+		now := time.Unix(1_800_000_000, 0)
+		for round := range 6 {
+			served := []uint64{send(now), send(now), send(now)}
+			refused := []uint64{send(now), send(now), send(now)}
+			for i := range refused {
+				st.failure(a, "m", refused[i], limited, now, 0)
+				st.success(a, "m", served[i], now)
+			}
+			until, _, _ := st.availability(a, "m", now)
+			if d := until.Sub(now); d != limitBackoffBase/2 {
+				t.Fatalf("round %d: held back %v, want %v: requests keep succeeding", round+1, d, limitBackoffBase/2)
+			}
+			for _, seq := range append(served, refused...) {
+				st.end(a, seq)
+			}
+			now = until
+		}
+	})
+
+	t.Run("only a request sent before the last refusal succeeds", func(t *testing.T) {
+		st, a, send := start()
+		now := time.Unix(1_800_000_000, 0)
+		var old []uint64
+		for range 6 {
+			old = append(old, send(now))
+		}
+		var got []time.Duration
+		for i := range 4 {
+			st.failure(a, "m", send(now), limited, now, 0)
+			until, _, _ := st.availability(a, "m", now)
+			got = append(got, until.Sub(now))
+			if i > 0 {
+				st.success(a, "m", old[i], now)
+			}
+			now = until
+		}
+		if want := []time.Duration{500 * time.Millisecond, time.Second, 2 * time.Second, 4 * time.Second}; !slices.Equal(got, want) {
+			t.Errorf("held back %v, want %v: nothing sent since the refusals began has succeeded", got, want)
+		}
+	})
 }
 
 func TestScopes(t *testing.T) {
@@ -1231,7 +1289,7 @@ func TestAFullModelTableKeepsANewFailure(t *testing.T) {
 	limited := func(msg string) *llm.Error {
 		return &llm.Error{Code: llm.CodeRateLimit, Scope: llm.ScopeModel, RetryAfterMS: time.Hour.Milliseconds(), Message: msg}
 	}
-	missing := &llm.Error{Code: llm.CodeNotFound, Scope: llm.ScopeModel, Message: "no such model"}
+	missing := &llm.Error{Code: llm.CodeNotFound, Retryable: true, Scope: llm.ScopeModel, Message: "no such model"}
 	st.failure(a, "real-1", 0, limited("real-1 limited"), now, 0)
 	st.failure(a, "made-up-1", 0, missing, now, 0)
 	st.failure(a, "made-up-2", 0, missing, now, 0)
@@ -1703,6 +1761,54 @@ func TestCoolingErrorWaitRoundsUp(t *testing.T) {
 	}
 }
 
+func TestAnUpstreamFailureIsNeverReportedAsARateLimit(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		err   llm.Error
+		cause string
+	}{
+		{"a 500", llm.Error{Code: llm.CodeUpstream, Status: 500, Message: "boom"}, "boom"},
+		{"a 503", llm.Error{Code: llm.CodeUpstream, Status: 503, Retryable: true, Message: "overloaded"}, "overloaded"},
+		{"an upstream that cannot be reached", llm.Error{Code: llm.CodeUnavailable, Retryable: true, Message: "upstream unreachable: connection refused"}, "connection refused"},
+		{"a timeout", llm.Error{Code: llm.CodeExtensionTimeout, Status: 504, Retryable: true, Message: "upstream response header timeout"}, "header timeout"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t, Config{}, accts("a")...)
+			h.on("a", fail(c.err), ok())
+			h.run(h.req("m"))
+			e := h.run(h.req("m"))[0].Error
+			if e == nil || e.Code != llm.CodeUnavailable || e.Status != http.StatusServiceUnavailable {
+				t.Fatalf("the next request got %+v, want 503 unavailable", e)
+			}
+			if !strings.Contains(e.Message, c.cause) || !strings.Contains(e.Message, "try again in ") || e.RetryAfterMS <= 0 {
+				t.Errorf("message %q, retry_after_ms %d; want the cause %q and the wait", e.Message, e.RetryAfterMS, c.cause)
+			}
+			h.wantAttempts("a")
+		})
+	}
+}
+
+func TestTheReplyGivesTheReasonThatEndsFirst(t *testing.T) {
+	down := &llm.Error{Code: llm.CodeUpstream, Status: 503, Message: "overloaded"}
+	for _, c := range []struct {
+		name        string
+		down, limit time.Duration
+		status      int
+	}{
+		{"the failed upstream is tried again first", 10 * time.Second, time.Minute, 503},
+		{"the rate limit ends first", time.Minute, 10 * time.Second, 429},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t, Config{}, accts("a", "b")...)
+			h.r.state.failure(h.r.accounts[0], "m", 0, down, h.now, c.down)
+			h.r.state.failure(h.r.accounts[1], "m", 0, &llm.Error{Code: llm.CodeRateLimit, Scope: llm.ScopeModel, RetryAfterMS: c.limit.Milliseconds()}, h.now, 0)
+			if e := h.run(h.req("m"))[0].Error; e == nil || e.Status != c.status || e.RetryAfterMS != 10_000 {
+				t.Errorf("got %+v, want %d and 10 seconds", e, c.status)
+			}
+		})
+	}
+}
+
 func TestCoolingErrorNeverSaysZero(t *testing.T) {
 	h := newHarness(t, Config{RequestRetry: rounds(0), MaxWaitMS: 120000}, accts("a")...)
 	h.on("a", rateLimited(time.Second), ok())
@@ -1868,7 +1974,7 @@ func TestAFullModelTableKeepsTheMarkOfANewerSuccess(t *testing.T) {
 	fresh, _ := st.reserve(a, "m", now)
 	st.success(a, "m", fresh, now)
 	st.end(a, fresh)
-	missing := &llm.Error{Code: llm.CodeNotFound, Scope: llm.ScopeModel, Message: "no such model"}
+	missing := &llm.Error{Code: llm.CodeNotFound, Retryable: true, Scope: llm.ScopeModel, Message: "no such model"}
 	st.failure(a, "x1", 0, missing, now, 0)
 	st.failure(a, "x2", 0, missing, now, 0)
 	st.failure(a, "m", old, &llm.Error{Code: llm.CodeRateLimit, Scope: llm.ScopeModel, RetryAfterMS: time.Hour.Milliseconds()}, now, 0)

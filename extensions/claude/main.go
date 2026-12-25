@@ -173,7 +173,11 @@ type quotaSender interface{ Quota(*protocol.Quota) }
 
 func post(ctx context.Context, call sdk.Call, s settings, path string, body []byte, passthrough, stream bool, out quotaSender) (*http.Response, error) {
 	body, betas := bodyBetas(body, path == "/v1/messages/count_tokens")
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.BaseURL+path+"?beta=true", bytes.NewReader(body))
+	sendCtx := ctx
+	if isAnthropicBase(s.BaseURL) {
+		sendCtx = sdk.WithGzipBody(ctx)
+	}
+	req, err := http.NewRequestWithContext(sendCtx, http.MethodPost, s.BaseURL+path+"?beta=true", bytes.NewReader(body))
 	if err != nil {
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
 	}
@@ -222,6 +226,7 @@ func post(ctx context.Context, call sdk.Call, s settings, path string, body []by
 		if fast && fastRefusal(e) {
 			e.Scope = llm.ScopeRequest
 		}
+		refineClaudeCodeOnly(call.Account.Credential, resp.Header, e)
 		return nil, e
 	}
 	return resp, nil

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -331,9 +332,9 @@ func TestWrongTokensAreRefusedAndLockTheCallerOut(t *testing.T) {
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	var last *http.Response
-	for range 6 {
+	for i := range 6 {
 		req, _ := http.NewRequest(http.MethodGet, p.srv.URL+connectPath, nil)
-		req.Header.Set("Authorization", "Bearer pxd_wrong")
+		req.Header.Set("Authorization", fmt.Sprintf("Bearer pxd_wrong%d", i))
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -464,8 +465,8 @@ func TestARightRequestSecretDoesNotClearWrongTokens(t *testing.T) {
 	}
 	blocked := false
 	for round := 0; round < 3 && !blocked; round++ {
-		for range 4 {
-			resp, _ := linkCall(t, http.MethodGet, p.srv.URL+connectPath, "pxd_wrong", nil)
+		for i := range 4 {
+			resp, _ := linkCall(t, http.MethodGet, p.srv.URL+connectPath, fmt.Sprintf("pxd_wrong%d-%d", round, i), nil)
 			blocked = blocked || resp.StatusCode == http.StatusForbidden
 		}
 		resp, _ := linkCall(t, http.MethodGet, p.srv.URL+requestsPath+"/"+r.ID, r.Secret, nil)
@@ -670,6 +671,76 @@ func TestUnlinkWhileWaitingSaysItWasWithdrawn(t *testing.T) {
 		if e := p.node.Status().Ended; e == nil || e.Why != management.EndedUnlinked {
 			t.Fatalf("iteration %d: after Unlink while waiting, ended is %+v, want %q", i, e, management.EndedUnlinked)
 		}
+	}
+}
+
+func TestWithdrawEndsOnlyTheRequestNamed(t *testing.T) {
+	p := newPair(t)
+	first := p.link(t).Match
+	if _, err := p.node.Unlink(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	second := p.link(t).Match
+	if _, err := p.node.Withdraw(t.Context(), first); !errors.Is(err, ErrNotFound) || p.node.Status().Match != second {
+		t.Fatalf("withdrawing the request that ended: %v, left %+v; want the later one waiting", err, p.node.Status())
+	}
+	if r, err := p.node.Withdraw(t.Context(), second); err != nil || !r.HomeTold || r.State != management.LinkNone {
+		t.Fatalf("withdrawing the one that waits: %+v, %v", r, err)
+	}
+	third := p.link(t).Match
+	p.approve(t, third)
+	if _, err := p.node.Withdraw(t.Context(), third); !errors.Is(err, ErrNotFound) || p.node.Status().State != management.LinkLinked {
+		t.Fatalf("withdrawing an approved request: %v, left %+v; want the link kept", err, p.node.Status())
+	}
+}
+
+func TestUnlinkFromAHomeThatDoesNotAnswerEndsSoonWithTheNameTheHomeLists(t *testing.T) {
+	wait := unlinkTellWait
+	unlinkTellWait = 50 * time.Millisecond
+	t.Cleanup(func() { unlinkTellWait = wait })
+	p := newPairBehind(t, func(home http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodDelete {
+				<-r.Context().Done()
+				return
+			}
+			home.ServeHTTP(w, r)
+		})
+	})
+	p.approve(t, p.link(t).Match)
+
+	start := time.Now()
+	r, err := p.node.Unlink(context.Background())
+	if took := time.Since(start); err != nil || took > 10*time.Second {
+		t.Fatalf("Unlink = %v after %s, want it to give the home up soon", err, took)
+	}
+	if listed := list(t, p.home).Devices[0].Name; r.HomeTold || r.State != management.LinkNone || r.Name != listed {
+		t.Errorf("Unlink = %+v, want it unlinked, the home not told, and the name the home lists, %q", r, listed)
+	}
+}
+
+func TestADeviceIsOfflineSinceItLostItsHomeNotSinceItsLastTry(t *testing.T) {
+	n := newNodeIn(t.TempDir(), Self{CoreID: nodeID, Name: "laptop"})
+	clock := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	n.now = func() time.Time { return clock }
+	l := &homeLink{HomeID: homeID, HomeName: "server-x"}
+	n.link = l
+	since := func(state string) time.Time {
+		clock = clock.Add(time.Minute)
+		n.setConnection(l, state, "")
+		return *n.Status().Since
+	}
+	since(management.ConnectionOnline)
+	lost := since(management.ConnectionOffline)
+	for range 3 {
+		for _, state := range []string{management.ConnectionConnecting, management.ConnectionOffline} {
+			if got := since(state); !got.Equal(lost) {
+				t.Errorf("%s since %s, want since it lost its home at %s", state, got, lost)
+			}
+		}
+	}
+	if got := since(management.ConnectionOnline); !got.Equal(clock) {
+		t.Errorf("online again since %s, want %s", got, clock)
 	}
 }
 

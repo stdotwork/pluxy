@@ -16,6 +16,7 @@ type Health struct {
 	NextCheck *time.Time `json:"next_check,omitempty"`
 	Failures  *Failures  `json:"failures,omitempty"`
 	Action    string     `json:"action,omitempty"`
+	Model     string     `json:"model,omitempty"`
 }
 
 const (
@@ -51,6 +52,8 @@ var (
 )
 
 const waitingForHomeWhy = "its sign-in is on your home, and the home has not sent a new one yet"
+
+const limitWhy = "its limit at the provider is used up; pluxy keeps trying it, in case it opens sooner"
 
 const unverifiedWhy = "the provider named a reset too far off to believe: held until a check"
 
@@ -121,16 +124,31 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 	if h.NeedsLogin {
 		return Health{State: HealthNeedsLogin, Why: cmp.Or(h.Why, "the provider refused the sign-in"), Action: signInAction(a)}
 	}
-	var top *block
-	var topKey scopeKey
+	var top, missing *block
+	var topKey, missingKey scopeKey
+	var limited string
+	var limitReset time.Time
 	topKind := 0
 	for k, st := range s.scopes {
 		if !s.covers(k, &a) {
 			continue
 		}
+		var reset time.Time
+		if k.kind == scopeModel {
+			reset = st.limitReset(now)
+		}
+		if reset.After(limitReset) || !reset.IsZero() && reset.Equal(limitReset) && k.model < limited {
+			limited, limitReset = k.model, reset
+		}
 		for i := range st.blocks {
 			b := &st.blocks[i]
-			if !b.until.After(now) || i == kindIndex(blockCooldown) && b.reason != nil && b.reason.Code == llm.CodeNotFound {
+			if !b.running(now) || i == kindIndex(blockRateLimit) && !reset.IsZero() {
+				continue
+			}
+			if k.kind == scopeModel && lacksModel(b.reason) {
+				if missing == nil || before(b, k, i, missing, missingKey, i) {
+					missing, missingKey = b, k
+				}
 				continue
 			}
 			if top == nil || before(b, k, i, top, topKey, topKind) {
@@ -145,8 +163,20 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 	if held && (top == nil || paid.After(top.until)) {
 		return Health{State: HealthExhausted, Source: SourceProvider, Why: paidUsageWhy, Until: &paid, Action: ActionAllowPaid}
 	}
+	if out, ok := s.restHealth(&a, now); ok && top == nil {
+		return out
+	}
 	if top == nil {
-		return Health{State: HealthOK, Failures: s.streaks[a.ID].failures()}
+		out := Health{State: HealthOK, Failures: s.streaks[a.ID].failures()}
+		if !limitReset.IsZero() && out.Failures == nil {
+			out.Model = limited
+			out.Why, out.Source, out.Until, out.Action = "model "+limited+": "+limitWhy, SourceProvider, &limitReset, ActionWait
+		} else if missing != nil && out.Failures == nil {
+			until := missing.until
+			out.Model = missingKey.model
+			out.Why, out.Source, out.Until, out.Action = blockWhy(missing, missingKey, kindIndex(blockCooldown)), cmp.Or(missing.source, SourceBackoff), &until, ActionWait
+		}
+		return out
 	}
 	out := Health{State: HealthCooling, Source: cmp.Or(top.source, SourceBackoff), Why: blockWhy(top, topKey, topKind), Action: ActionWait}
 	if top.exhausted {
@@ -159,6 +189,10 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 		out.NextCheck = &check
 	}
 	return out
+}
+
+func lacksModel(e *llm.Error) bool {
+	return e != nil && (e.Code == llm.CodeNotFound || e.Code == llm.CodePermission)
 }
 
 func before(b *block, k scopeKey, i int, c *block, l scopeKey, j int) bool {

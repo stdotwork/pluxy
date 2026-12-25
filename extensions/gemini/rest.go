@@ -71,7 +71,7 @@ func geminiREST(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	case len(body) > 0 && string(body) != "null":
 		reader, jsonBody = bytes.NewReader(body), true
 	}
-	req, err := http.NewRequestWithContext(ctx, rc.Method, u, reader)
+	req, err := http.NewRequestWithContext(sendContext(ctx, u), rc.Method, u, reader)
 	if err != nil {
 		return &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
 	}

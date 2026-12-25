@@ -104,6 +104,13 @@ func (s *deviceStore) index(id string) int {
 	return slices.IndexFunc(s.list, func(d storedDevice) bool { return d.ID == id })
 }
 
+func (s *deviceStore) limitOf(id string) *[]string {
+	if i := s.index(id); i >= 0 {
+		return s.list[i].LimitedTo
+	}
+	return nil
+}
+
 func (s *deviceStore) byTokenHash(sum string) (storedDevice, bool) {
 	for _, d := range s.list {
 		if d.TokenSHA256 == sum {

@@ -1,0 +1,140 @@
+import { type Account, type api, problem } from "../api";
+import type { Toasts } from "../base/toasts";
+import { answerWithin } from "../host";
+import { strings } from "../strings";
+import { READ_MS } from "./home.helpers";
+
+const t = strings("accounts.undo", {
+  turnedOff: { one: "Turned off {count} account", other: "Turned off {count} accounts" },
+  turnedOn: { one: "Turned on {count} account", other: "Turned on {count} accounts" },
+  backOn: { one: "Turned {count} account back on", other: "Turned {count} accounts back on" },
+  backOff: { one: "Turned {count} account back off", other: "Turned {count} accounts back off" },
+  notBackOn: {
+    one: "Could not turn {count} account back on",
+    other: "Could not turn {count} accounts back on",
+  },
+  notBackOff: {
+    one: "Could not turn {count} account back off",
+    other: "Could not turn {count} accounts back off",
+  },
+  nothing: "Nothing left to undo",
+  changedSince: {
+    one: "{count} was changed or removed since.",
+    other: "{count} were changed or removed since.",
+  },
+  readLate: "pluxy did not answer in time.",
+});
+
+export const UNDO_TURN_MS = 20_000;
+export const UNDO_ABOUT = "accounts";
+
+type Api = Pick<ReturnType<typeof api>, "accounts" | "setDisabled">;
+
+export type Snapshot =
+  { kind: "read"; accounts: Account[] } | { kind: "unauthorized" } | { kind: "failed"; error: string };
+
+const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+export async function readNow(from: Api): Promise<Snapshot> {
+  try {
+    const reply = await answerWithin(from.accounts(), READ_MS, t("readLate"));
+    if (reply.status === 401) return { kind: "unauthorized" };
+    const error = problem(reply);
+    if (error !== undefined) return { kind: "failed", error };
+    return { kind: "read", accounts: reply.body?.accounts ?? [] };
+  } catch (error) {
+    return { kind: "failed", error: words(error) };
+  }
+}
+
+export interface Turned {
+  off: boolean;
+  accounts: readonly Account[];
+}
+
+export function turnedBy(before: Snapshot, done: Turned): Turned {
+  const other = new Set(
+    before.kind === "read" ? before.accounts.filter((a) => !!a.disabled !== done.off).map((a) => a.id) : [],
+  );
+  return { off: done.off, accounts: done.accounts.filter((a) => other.has(a.id)) };
+}
+
+export type PutBack =
+  | { kind: "unauthorized" }
+  | { kind: "done"; back: number; since: number; left: Turned; error?: { account?: Account; why: string } };
+
+export async function putBack(from: Api, turned: Turned): Promise<PutBack> {
+  const now = await readNow(from);
+  if (now.kind === "unauthorized") return now;
+  if (now.kind === "failed")
+    return { kind: "done", back: 0, since: 0, left: turned, error: { why: now.error } };
+  const still = new Set(now.accounts.filter((a) => !!a.disabled === turned.off).map((a) => a.id));
+  const failed: Account[] = [];
+  let since = 0;
+  let back = 0;
+  let error: { account: Account; why: string } | undefined;
+  for (const account of turned.accounts) {
+    if (!still.has(account.id)) {
+      since++;
+      continue;
+    }
+    let why: string | undefined;
+    try {
+      const reply = await from.setDisabled(account.id, !turned.off);
+      if (reply.status === 401) return { kind: "unauthorized" };
+      if (reply.status === 404) {
+        since++;
+        continue;
+      }
+      why = problem(reply);
+    } catch (thrown) {
+      why = words(thrown);
+    }
+    if (why === undefined) back++;
+    else {
+      failed.push(account);
+      error ??= { account, why };
+    }
+  }
+  return { kind: "done", back, since, left: { off: turned.off, accounts: failed }, error };
+}
+
+export interface UndoDeps {
+  api: Api;
+  toasts: Toasts;
+  unauthorized: () => void;
+  failure: (why: string, account?: Account) => string;
+  running: (undoing: Promise<void>) => void;
+  onDone: () => void;
+}
+
+export function offerUndo(turned: Turned, deps: UndoDeps, again?: { why: string }): void {
+  const count = turned.accounts.length;
+  if (count === 0) return;
+  deps.toasts.show({
+    kind: "undo",
+    about: UNDO_ABOUT,
+    stays: again ? "until dismissed" : UNDO_TURN_MS,
+    title: again
+      ? t(turned.off ? "notBackOn" : "notBackOff", { count })
+      : t(turned.off ? "turnedOff" : "turnedOn", { count }),
+    body: again?.why,
+    undo: () => deps.running(undo(turned, deps)),
+  });
+}
+
+async function undo(turned: Turned, deps: UndoDeps): Promise<void> {
+  const result = await putBack(deps.api, turned);
+  if (result.kind === "unauthorized") return deps.unauthorized();
+  const { back, since, left, error } = result;
+  if (error) offerUndo(left, deps, { why: deps.failure(error.why, error.account) });
+  else {
+    deps.toasts.show({
+      kind: "note",
+      tone: back > 0 ? "good" : "info",
+      title: back > 0 ? t(turned.off ? "backOn" : "backOff", { count: back }) : t("nothing"),
+      body: since > 0 ? t("changedSince", { count: since }) : undefined,
+    });
+  }
+  deps.onDone();
+}

@@ -9,6 +9,7 @@ import (
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/bounded"
 	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func replyError(resp *http.Response, model string, modelLevelCooling bool) *llm.Error {
@@ -33,7 +34,7 @@ func statusOptions(status int, model string, modelLevelCooling bool) sdk.StatusO
 		Refine: func(e *llm.Error, body sdk.StatusBody) {
 			e.ProviderCode = anthropicErrorType(body.Raw)
 			if e.Code == llm.CodeNotFound {
-				e.Retryable = model != "" && strings.Contains(e.Message, model)
+				e.Retryable = sdk.NamesModel(e.Message, model)
 			}
 			switch {
 			case cloudflareChallenge(status, body.Header, body.Raw):
@@ -41,7 +42,7 @@ func statusOptions(status int, model string, modelLevelCooling bool) sdk.StatusO
 				e.Message, e.RetryAfterMS = cloudflareChallengeMessage, 0
 			case e.Code == llm.CodeInvalidRequest && creditBalanceTooLow(status, e.Message):
 				e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeCredential, true
-			case status == http.StatusTooManyRequests && e.Code != llm.CodeAccountClosed:
+			case status == http.StatusTooManyRequests && (e.Code == llm.CodeRateLimit || e.Code == llm.CodeQuota):
 				refineRateLimit(e, body, model, modelLevelCooling)
 			}
 		},
@@ -58,6 +59,33 @@ func refineRateLimit(e *llm.Error, body sdk.StatusBody, model string, modelLevel
 		e.Scope = llm.ScopeRequest
 	}
 	e.RetryAfterMS = int64((wait + time.Millisecond - 1) / time.Millisecond)
+	if e.Scope == llm.ScopeModel {
+		e.LimitResetsAt = modelLimitReset(body.Header, time.Now())
+	}
+}
+
+const claudeCodeOnlyMessage = "Anthropic refused this request: on a Claude subscription it serves only requests from Claude Code. " +
+	"Send it from Claude Code, or use an Anthropic API key account for other tools."
+
+func refineClaudeCodeOnly(cred *protocol.Credential, h http.Header, e *llm.Error) {
+	if !claudeCodeOnlyRefusal(cred, h, e) {
+		return
+	}
+	e.Code, e.Scope, e.Status, e.Retryable = llm.CodeInvalidRequest, llm.ScopeRequest, http.StatusBadRequest, false
+	e.Message, e.RetryAfterMS, e.QuotaWindowMinutes = claudeCodeOnlyMessage, 0, 0
+}
+
+func claudeCodeOnlyRefusal(cred *protocol.Credential, h http.Header, e *llm.Error) bool {
+	if cred == nil || !hasPlan(cred) || e.Status != http.StatusTooManyRequests || e.ProviderCode != "rate_limit_error" ||
+		strings.TrimSpace(e.Message) != "Error" || h.Get("Retry-After") != "" {
+		return false
+	}
+	for name := range h {
+		if strings.HasPrefix(strings.ToLower(name), "anthropic-ratelimit-") {
+			return false
+		}
+	}
+	return true
 }
 
 const cloudflareChallengeMessage = "the provider's site answered with a Cloudflare challenge"

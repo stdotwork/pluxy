@@ -176,8 +176,11 @@ impl Merge for Json {
         };
         let parse = |b: Option<&[u8]>| b.map(Json::parse).transpose();
         let (o, a, c) = (parse(original)?, parse(applied)?, Json::parse(current)?);
-        merge_value(o.as_ref(), a.as_ref(), Some(&c))
-            .map(|v| Json::render_like(&v, Some(current)))
-            .transpose()
+        match merge_value(o.as_ref(), a.as_ref(), Some(&c)) {
+            Some(v) if v == c => Ok(Some(current.to_vec())),
+            merged => merged
+                .map(|v| Json::render_like(&v, Some(current)))
+                .transpose(),
+        }
     }
 }

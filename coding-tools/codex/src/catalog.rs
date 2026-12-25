@@ -1,9 +1,13 @@
 use pluxy_program::Error;
-use pluxy_transactions::{Json as JsonFile, MAX_FILE};
+use pluxy_transactions::Json as JsonFile;
 use serde_json::{json, Map, Value};
 use std::sync::OnceLock;
 
 pub const FILE: &str = "pluxy-model-catalog.json";
+
+pub const NO_MODELS: &[u8] = br#"{"models": []}"#;
+
+const MAX_CATALOG: usize = 256 << 10;
 
 const TEMPLATES: &str = include_str!("../../../extensions/codex/client_models.json");
 
@@ -487,11 +491,11 @@ pub fn apply(before: Option<&[u8]>, models: &[Model], approval: &str) -> Result<
     }
     root.insert("models".into(), Value::Array(out));
     let bytes = JsonFile::render(&Value::Object(root))?;
-    if bytes.len() > MAX_FILE {
+    if bytes.len() > MAX_CATALOG {
         return Err(Error::invalid_request(format!(
-            "the catalog would be {} KiB, more than the {} KiB a file may be: list fewer models",
+            "the catalog would be {} KiB, more than the {} KiB it may be: list fewer models",
             bytes.len() >> 10,
-            MAX_FILE >> 10
+            MAX_CATALOG >> 10
         )));
     }
     Ok(bytes)

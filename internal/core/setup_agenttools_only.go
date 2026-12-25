@@ -54,7 +54,7 @@ func (c *Core) addAgentToolsOnly(ctx context.Context, id, name, home, coreURL st
 	spec, _ := clientSpecByID(id)
 	if _, state := c.setup.inspectClient(ctx, spec, home, coreURL); state != stateConfigured {
 		return nil, &editError{http.StatusConflict, "conflict",
-			fmt.Sprintf("pluxy did not connect %s, and its settings do not point at this pluxy, so it does not add its agent tools to it: connect it first (pluxy tool connect %s)", name, id)}
+			fmt.Sprintf("pluxy did not connect %s, and its settings are incomplete for this pluxy or point somewhere else, so it does not add its agent tools to it: connect it first (pluxy tool connect %s)", name, id)}
 	}
 	entry, files, err := c.applyAgentTools(ctx, prog, name)
 	if err != nil {
@@ -81,6 +81,10 @@ func (c *Core) dropAgentToolsOnly(ctx context.Context, id, name, home string, re
 			return nil, err
 		}
 		if files, err = c.clearAgentTools(ctx, prog, name); err != nil {
+			var refused *editError
+			if errors.As(err, &refused) {
+				return nil, &editError{refused.status, refused.code, agentToolsLeft(id, home, rec.AgentTools, err)}
+			}
 			return nil, err
 		}
 	}

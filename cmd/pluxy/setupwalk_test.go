@@ -34,6 +34,8 @@ type fakeWalk struct {
 	names       []string
 	running     []string
 	gates       map[string]map[string]any
+
+	serviceCommand string
 }
 
 func walkPick(id, kind, title string, suggested, installed bool, because string) map[string]any {
@@ -159,7 +161,11 @@ func (f *fakeWalk) serve(w http.ResponseWriter, r *http.Request) {
 		for _, id := range f.running {
 			exts = append(exts, map[string]any{"id": id, "state": "running"})
 		}
-		write(map[string]any{"extensions": exts})
+		st := map[string]any{"extensions": exts}
+		if f.serviceCommand != "" {
+			st["starts_with_computer"], st["service_command"] = false, f.serviceCommand
+		}
+		write(st)
 	case call == "POST /setup/done":
 		f.firstRun = false
 		write(map[string]any{"first_run": false})

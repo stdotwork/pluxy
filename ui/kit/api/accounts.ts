@@ -73,6 +73,7 @@ export interface AccountHealth {
   next_check?: string;
   failures?: AccountFailures;
   action?: string;
+  model?: string;
 }
 
 const LEFT_OUT = ["banned", "exhausted", "needs_login", "waiting_for_home", "broken", "no_provider"] as const;

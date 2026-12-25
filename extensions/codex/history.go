@@ -2,10 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
@@ -153,11 +155,16 @@ func foreignReasoning(e *llm.Error) bool {
 	if e == nil || e.Status != 400 {
 		return false
 	}
-	if e.ProviderCode == "invalid_encrypted_content" {
+	if e.ProviderCode == openairesponses.CodeInvalidEncryptedContent {
 		return true
 	}
 	msg := strings.ToLower(e.Message)
 	return strings.Contains(msg, "encrypted content") && (strings.Contains(msg, "could not be verified") || strings.Contains(msg, "could not be decrypted"))
+}
+
+func readsForeignReasoning(err error) bool {
+	var e *llm.Error
+	return errors.As(err, &e) && foreignReasoning(e)
 }
 
 func (u *upstreamRequest) dropForeignReasoning() ([]byte, bool) {

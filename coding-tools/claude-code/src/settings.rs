@@ -4,7 +4,10 @@ use pluxy_setup::{check_base_url, check_key};
 use pluxy_transactions::{sha256_of, Json, Merge};
 use serde_json::{json, Map, Value};
 
-pub const SCHEMA: &str = "https://json.schemastore.org/claude-code-settings.json";
+pub const SCHEMAS: [&str; 2] = [
+    "https://json.schemastore.org/claude-code-settings.json",
+    "https://www.schemastore.org/claude-code-settings.json",
+];
 const UTF8_BOM: &[u8] = b"\xEF\xBB\xBF";
 
 pub(crate) fn strip_bom(bytes: &[u8]) -> &[u8] {
@@ -219,19 +222,23 @@ pub fn parse(bytes: Option<&[u8]>) -> Result<Map<String, Value>, Error> {
     };
     match root.get("$schema") {
         None => {}
-        Some(Value::String(s)) if s == SCHEMA => {}
+        Some(Value::String(s)) if SCHEMAS.contains(&s.as_str()) => {}
         Some(other) => {
+            let known = SCHEMAS[0];
             return Err(Error::invalid_request(format!(
-                "these are not Claude Code settings: the file names another schema ({other}), not {SCHEMA}"
-            )))
+                "these are not Claude Code settings: the file names another schema ({other}), not {known}"
+            )));
         }
     }
     match root.get("env") {
         None => {}
-        Some(Value::Object(env)) if env.values().all(Value::is_string) => {}
+        Some(Value::Object(env))
+            if env
+                .values()
+                .all(|v| v.is_string() || v.is_number() || v.is_boolean()) => {}
         Some(_) => {
             return Err(Error::invalid_request(
-                "these are not Claude Code settings: env is not an object of strings",
+                "these are not Claude Code settings: env is not an object of strings, numbers and booleans",
             ))
         }
     }
@@ -367,14 +374,17 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, 
     let root = parse(bytes)?;
     let empty = Map::new();
     let env = root.get("env").and_then(Value::as_object).unwrap_or(&empty);
-    let var = |k: &str| env.get(k).and_then(Value::as_str);
+    let var = |k: &str| {
+        env.get(k)
+            .map(|v| v.as_str().map_or_else(|| v.to_string(), str::to_owned))
+    };
     let key_set = var("ANTHROPIC_AUTH_TOKEN").is_some_and(|k| !k.is_empty());
     let state = match var("ANTHROPIC_BASE_URL") {
         None => "not-configured",
         Some(b)
             if key_set
-                && var("CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY") == Some("1")
-                && var("CLAUDE_CODE_AUTO_MODE_SERVER") == Some("0")
+                && var("CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY").as_deref() == Some("1")
+                && var("CLAUDE_CODE_AUTO_MODE_SERVER").as_deref() == Some("0")
                 && base_url.is_none_or(|want| want == b) =>
         {
             "configured"
@@ -385,19 +395,19 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, 
         "state": state,
         "base_url": var("ANTHROPIC_BASE_URL"),
         "key_set": key_set,
-        "key_sha256": sha256_of(var("ANTHROPIC_AUTH_TOKEN").filter(|k| !k.is_empty()).map(str::as_bytes)),
+        "key_sha256": sha256_of(var("ANTHROPIC_AUTH_TOKEN").filter(|k| !k.is_empty()).as_deref().map(str::as_bytes)),
         "startup_model": root.get("model").and_then(Value::as_str),
         "subagent_model": var("CLAUDE_CODE_SUBAGENT_MODEL").unwrap_or_default(),
         "max_context_tokens": var("CLAUDE_CODE_AUTO_COMPACT_WINDOW")
             .and_then(|w| w.parse::<u64>().ok())
             .or_else(|| root.get("autoCompactWindow").and_then(Value::as_u64)),
         "auto_compact_pct": var("CLAUDE_AUTOCOMPACT_PCT_OVERRIDE").and_then(|p| p.parse::<u64>().ok()),
-        "disable_auto_compact": var("DISABLE_AUTO_COMPACT") == Some("1")
+        "disable_auto_compact": var("DISABLE_AUTO_COMPACT").as_deref() == Some("1")
             || root.get("autoCompactEnabled") == Some(&Value::Bool(false)),
     });
     for (role, upper) in ROLES.iter().zip(["OPUS", "SONNET", "HAIKU", "FABLE"]) {
         let (m, one_m) =
-            split_one_m(var(&format!("ANTHROPIC_DEFAULT_{upper}_MODEL")).unwrap_or_default());
+            split_one_m(&var(&format!("ANTHROPIC_DEFAULT_{upper}_MODEL")).unwrap_or_default());
         out[*role] = json!(m);
         out[format!("{role}_1m")] = json!(one_m);
     }

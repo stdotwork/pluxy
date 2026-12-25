@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/cred"
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/link"
 	"github.com/stdotwork/pluxy/internal/packages"
@@ -199,7 +200,7 @@ func (l *lentProviders) followHome(s *snapshot, home map[string]link.HomePackage
 		if _, still := home[id]; still {
 			continue
 		}
-		if p, installed := s.pkgs[id]; installed && p.Enabled {
+		if p, installed := s.pkgs[id]; installed && p.Enabled && !l.servesOwn(s, id) {
 			if _, err := l.c.setEnabledFromCore(id, false); err != nil {
 				log.Printf("error: link: the home removed the %s extension, and this device could not turn it off: %v", id, err)
 				continue
@@ -224,6 +225,12 @@ func (l *lentProviders) followHome(s *snapshot, home map[string]link.HomePackage
 		log.Printf("link: the home has the %s extension %s, so this device does the same", id, state)
 	}
 	l.homeSeen = maps.Clone(home)
+}
+
+func (l *lentProviders) servesOwn(s *snapshot, ext string) bool {
+	return len(s.Config.Extensions[ext].Accounts) > 0 || slices.ContainsFunc(l.c.creds.Records(), func(r cred.Record) bool {
+		return r.Home == "" && r.Extension == ext
+	})
 }
 
 func (l *lentProviders) backoff(ext string) time.Duration {

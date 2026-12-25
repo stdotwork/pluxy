@@ -15,6 +15,16 @@ pub fn make_folder(folder: &Path) -> io::Result<bool> {
     }
 }
 
+pub fn with_folder<T>(folder: &Path, run: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
+    let made = make_folder(folder)
+        .map_err(|e| Error::unavailable(format!("{}: {e}", folder.display())))?;
+    let out = run();
+    if made {
+        let _ = std::fs::remove_dir(folder);
+    }
+    out
+}
+
 pub fn require_folder(folder: &Path, what: &str) -> Result<(), Error> {
     match std::fs::symlink_metadata(folder) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Err(Error::not_found(format!(

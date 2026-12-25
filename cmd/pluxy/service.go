@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io/fs"
 	"net"
@@ -26,7 +27,10 @@ var serviceCommands = []command{
 		run:     runServiceInstall},
 	{words: "service status", noCore: true, readOnly: true,
 		summary: "whether pluxy's background service is installed, running and answering",
-		run:     runServiceStatus},
+		flags: func(fs *flag.FlagSet, o *opts) {
+			fs.BoolVar(&o.brief, "brief", false, "show only service health, restarts and when it starts, without paths, addresses or logs")
+		},
+		run: runServiceStatus},
 	{words: "service start", noCore: true, summary: "start pluxy's background service", run: serviceControl("start")},
 	{words: "service stop", noCore: true, summary: "stop pluxy's background service until the next start or boot", run: serviceControl("stop")},
 	{words: "service restart", noCore: true, summary: "restart pluxy's background service", run: serviceControl("restart")},
@@ -77,6 +81,7 @@ type serviceStatus struct {
 	Answering    bool       `json:"answering"`
 	Logs         string     `json:"logs,omitempty"`
 	kind         string
+	checked      bool
 }
 
 func readServiceStatus(x *invocation, sd service.Manager) (serviceStatus, error) {
@@ -103,7 +108,8 @@ func readServiceStatus(x *invocation, sd service.Manager) (serviceStatus, error)
 	s.StartsAtBoot = s.Enabled && sd.StartsAtBoot()
 	if t, err := findCore(where{configFlag: u.Config, getenv: configOnly(x)}); err == nil {
 		s.URL = t.url
-		s.Answering = st.Running() && answers(x.ctx, t)
+		s.checked = st.Running()
+		s.Answering = s.checked && answers(x.ctx, t)
 	}
 	return s, nil
 }
@@ -150,8 +156,15 @@ func waitAnswering(x *invocation, sd service.Manager) (serviceStatus, error) {
 	}
 }
 
+func (s serviceStatus) taskDisabled() bool {
+	return s.Installed && s.kind == "task" && !s.Enabled
+}
+
 func notAnswering(x *invocation, sd service.Manager, s serviceStatus) string {
 	if s.State == "inactive" {
+		if s.taskDisabled() {
+			return fmt.Sprintf("pluxy's sign-in task %s is disabled. Enable it in Task Scheduler, then run pluxy service start", s.Unit)
+		}
 		return "pluxy's background service is stopped: pluxy service start starts it"
 	}
 	var b strings.Builder
@@ -170,7 +183,11 @@ func notAnswering(x *invocation, sd service.Manager, s serviceStatus) string {
 	} else {
 		b.WriteString(". ")
 	}
-	fmt.Fprintf(&b, "See %s; after fixing it run pluxy service restart", sd.Logs(s.Config))
+	if s.taskDisabled() {
+		fmt.Fprintf(&b, "See %s. Enable %s in Task Scheduler before running pluxy service restart", sd.Logs(s.Config), s.Unit)
+	} else {
+		fmt.Fprintf(&b, "See %s; after fixing it run pluxy service restart", sd.Logs(s.Config))
+	}
 	return b.String()
 }
 
@@ -178,7 +195,40 @@ func indent(s string) string {
 	return "  " + strings.ReplaceAll(s, "\n", "\n  ")
 }
 
+func printBriefServiceStatus(x *invocation, s serviceStatus) error {
+	if x.json {
+		return json.NewEncoder(x.stdout).Encode(map[string]any{
+			"installed": s.Installed, "state": s.State, "detail": s.Detail,
+			"health_checked": s.checked, "answering": s.Answering,
+			"enabled": s.Enabled, "starts_at_boot": s.StartsAtBoot, "restarts": s.Restarts,
+		})
+	}
+	if !s.Installed {
+		return nil
+	}
+	state := x.cell(s.State)
+	if s.Detail != "" && s.Detail != s.State {
+		state += " (" + x.cell(s.Detail) + ")"
+	}
+	health := "health check failed"
+	if s.Answering {
+		health = "answering"
+	} else if !s.checked {
+		health = "health not checked"
+	}
+	starts := "automatic start off"
+	if s.StartsAtBoot {
+		starts = "starts at boot"
+	} else if s.Enabled {
+		starts = "starts at sign-in"
+	}
+	return x.emit("pluxy service %s | core %s | %s | restarts %d\n", state, health, starts, s.Restarts)
+}
+
 func printServiceStatus(x *invocation, s serviceStatus) error {
+	if x.opts.brief {
+		return printBriefServiceStatus(x, s)
+	}
 	if x.json {
 		b, err := json.Marshal(s)
 		if err != nil {
@@ -212,6 +262,8 @@ func printServiceStatus(x *invocation, s serviceStatus) error {
 	}
 	starts := "only when started by hand (pluxy service start)"
 	switch {
+	case s.taskDisabled():
+		starts = "disabled in Task Scheduler"
 	case s.StartsAtBoot && kept:
 		starts = "at boot, and again if it stops"
 	case s.StartsAtBoot:
@@ -234,11 +286,14 @@ func printServiceStatus(x *invocation, s serviceStatus) error {
 
 func runServiceStatus(x *invocation) error {
 	sd, err := openService(x)
-	if err != nil {
-		return err
+	var s serviceStatus
+	if err == nil {
+		s, err = readServiceStatus(x, sd)
 	}
-	s, err := readServiceStatus(x, sd)
 	if err != nil {
+		if x.opts.brief {
+			return errors.New("could not read the background service state. Run pluxy service status for details")
+		}
 		return err
 	}
 	if err := printServiceStatus(x, s); err != nil {
@@ -247,6 +302,8 @@ func runServiceStatus(x *invocation) error {
 	switch {
 	case !s.Installed:
 		return notFoundError{"pluxy's background service is not installed (pluxy service install sets it up)"}
+	case !s.Answering && x.opts.brief:
+		return serviceDownError{"could not confirm that core is answering. Run pluxy service status for details"}
 	case !s.Answering:
 		return serviceDownError{notAnswering(x, sd, s)}
 	}
@@ -407,40 +464,50 @@ func firstServiceConfig(x *invocation, path string, src configSource) error {
 func portFree(x *invocation, path, listen string) error {
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {
-		return portTaken(x, path, listen, err)
+		return portTaken(x, path, listen, x.runAgain(), err)
 	}
 	return ln.Close()
 }
 
-func portTaken(x *invocation, path, listen string, cause error) error {
-	taken := fmt.Sprintf("%s is in use by another program, so the service could not listen there (%v).", listen, cause)
-	st, answered := holderStatus(x, path)
+func (x *invocation) runAgain() string {
+	switch {
+	case x.settingUp && x.opts.yes:
+		return "run pluxy setup --yes again"
+	case x.settingUp:
+		return "run pluxy setup again"
+	}
+	return "run pluxy service install again"
+}
+
+func portTaken(x *invocation, path, listen, again string, cause error) error {
+	taken := fmt.Sprintf("%s is in use by another program, so pluxy could not listen there (%v).", listen, cause)
+	_, st, answered := holderStatus(x, path)
 	switch {
 	case !answered:
-		return fmt.Errorf("%s Whatever holds it did not answer as the pluxy of %s, so pluxy cannot tell what it is: it may be pluxy serve in a terminal, the desktop app or another program. Stop it, then run pluxy service install again", taken, path)
+		return fmt.Errorf("%s Whatever holds it did not answer as the pluxy of %s, so pluxy cannot tell what it is: it may be pluxy serve in a terminal, the desktop app or another program. Stop it, then %s", taken, path, again)
 	case st.CanRestart:
-		return fmt.Errorf("%s Is pluxy serve running in a terminal? Stop it, then run pluxy service install again", taken)
+		return fmt.Errorf("%s Is pluxy serve running in a terminal? Stop it, then %s", taken, again)
 	}
 	app, err := home.AppCoreConfig(x.getenv)
 	if err == nil && service.SameConfig(path, app) {
 		return fmt.Errorf("%s That is the desktop app's own pluxy, which the app is running now with this config: it keeps the port while the app is open. "+
 			"To keep it running when the app is closed, turn on \"Keep pluxy running when the app is closed\" in the app's Settings, under Where pluxy runs; "+
-			"or quit the app, then run pluxy service install again", taken)
+			"or quit the app, then %s", taken, again)
 	}
-	return fmt.Errorf("%s It is a pluxy that another program started and keeps the port for, as the desktop app does with its own pluxy. Stop that program, then run pluxy service install again", taken)
+	return fmt.Errorf("%s It is a pluxy that another program started and keeps the port for, as the desktop app does with its own pluxy. Stop that program, then %s", taken, again)
 }
 
-func holderStatus(x *invocation, path string) (management.Status, bool) {
+func holderStatus(x *invocation, path string) (target, management.Status, bool) {
 	var s management.Status
 	t, err := findCore(where{configFlag: path, getenv: configOnly(x)})
 	if err != nil {
-		return s, false
+		return t, s, false
 	}
 	ctx, cancel := context.WithTimeout(x.ctx, 2*time.Second)
 	defer cancel()
 	c := &management.Client{URL: t.url, Key: t.key, HTTP: t.http}
 	_, err = c.Call(ctx, http.MethodGet, "/status", nil, nil, &s)
-	return s, err == nil
+	return t, s, err == nil
 }
 
 func serviceControl(verb string) func(x *invocation) error {
@@ -462,7 +529,11 @@ func serviceControl(verb string) func(x *invocation) error {
 			if x.json {
 				return printServiceStatus(x, s)
 			}
-			x.printf("pluxy's background service is stopped. It starts again at the next boot or sign-in, or with pluxy service start.\n")
+			if s.taskDisabled() {
+				x.printf("pluxy's background service is stopped. Its sign-in task is disabled in Task Scheduler.\n")
+			} else {
+				x.printf("pluxy's background service is stopped. It starts again at the next boot or sign-in, or with pluxy service start.\n")
+			}
 			return nil
 		}
 		s, err := waitAnswering(x, sd)

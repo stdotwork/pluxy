@@ -368,6 +368,7 @@ func (h *Home) join(secret string, b askBody, address string) (answer, error) {
 	}
 	token := "pxd_" + randomText(32)
 	d := storedDevice{ID: b.CoreID, Name: b.Name, OS: b.OS, Version: b.Version, TokenSHA256: hashOf(token), Code: code.ID, LinkedAt: h.stamp(), Address: address}
+	d.LimitedTo = h.devices.limitOf(d.ID)
 	codes := slices.Clone(h.devices.codes)
 	codes[slices.IndexFunc(codes, func(c storedCode) bool { return c.ID == code.ID })] = code
 	if err := h.saveDevices(devicesFile{Devices: append(h.devices.without(d.ID), d), OpenUntil: h.devices.openUntil, Codes: codes}); err != nil {

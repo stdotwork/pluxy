@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
@@ -130,28 +131,44 @@ func (s *wsSession) Turn(ctx context.Context, call sdk.Call, out *sdk.Stream) er
 	if err != nil {
 		return err
 	}
-	var m map[string]json.RawMessage
-	_ = json.Unmarshal(ur.body, &m)
-	m["type"] = raw("response.create")
-	body, err := json.Marshal(m)
-	if err != nil {
+	var replied, continues bool
+	send := func(request []byte) error {
+		var m map[string]json.RawMessage
+		_ = json.Unmarshal(request, &m)
+		m["type"] = raw("response.create")
+		body, err := json.Marshal(m)
+		if err != nil {
+			return err
+		}
+		body = sdk.ApplyPayload(ctx, body)
+		var sent struct {
+			Previous string `json:"previous_response_id"`
+		}
+		_ = json.Unmarshal(body, &sent)
+		continues = sent.Previous != ""
+		replied, err = s.exchange(ctx, call, ur, body, continues, set, a, out)
 		return err
 	}
-	body = sdk.ApplyPayload(ctx, body)
-	var sent struct {
-		Previous string `json:"previous_response_id"`
+	err = send(ur.body)
+	if replied || continues || !readsForeignReasoning(err) || call.Request.DropPolicy == llm.DropReject {
+		return err
 	}
-	_ = json.Unmarshal(body, &sent)
-	prev := sent.Previous
+	kept, ok := ur.dropForeignReasoning()
+	if !ok {
+		return err
+	}
+	return send(kept)
+}
 
+func (s *wsSession) exchange(ctx context.Context, call sdk.Call, ur *upstreamRequest, body []byte, continues bool, set settings, a account, out *sdk.Stream) (replied bool, err error) {
 	c := s.current()
 	dialed := c == nil
 	if dialed {
-		if prev != "" {
-			return openairesponses.PreviousResponseNotFound()
+		if continues {
+			return false, openairesponses.PreviousResponseNotFound()
 		}
 		if c, err = s.dial(ctx, call.Request, ur, set, a, out); err != nil {
-			return err
+			return false, err
 		}
 	}
 	turn := make(chan struct{})
@@ -164,24 +181,53 @@ func (s *wsSession) Turn(ctx context.Context, call sdk.Call, out *sdk.Stream) er
 		c.mu.Unlock()
 		close(turn)
 	}()
+	start := time.Now()
 	if err := c.c.Write(ctx, websocket.MessageText, body); err != nil {
 		s.drop(c)
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return false, ctx.Err()
 		}
-		return openairesponses.UpstreamWebsocketLost()
+		if errors.Is(err, syscall.ETIMEDOUT) {
+			return false, sdk.SilentBeforeReply(ctx, "acknowledgement", time.Since(start).Round(time.Millisecond))
+		}
+		return false, c.refusedWrite()
 	}
 	rep := ur.repairs()
 	if dialed && codexClient(call.Request) {
 		rep.turnState = c.turnState
 	}
 	rep.followQuota(out, a)
-	err = s.relay(ctx, c, renamer{&reporting{Stream: out, tr: ur.tr}, ur.names}, rep)
+	to := &tellsSent{eventSender: renamer{&reporting{Stream: out, tr: ur.tr}, ur.names}}
+	err = s.relay(ctx, c, to, rep)
 	var e *llm.Error
 	if errors.As(err, &e) && e.ProviderCode != openairesponses.CodePreviousResponseNotFound {
 		s.drop(c)
 	}
-	return err
+	return to.sent, err
+}
+
+type tellsSent struct {
+	eventSender
+	sent bool
+}
+
+func (t *tellsSent) Send(ev llm.Event) error {
+	t.sent = true
+	return t.eventSender.Send(ev)
+}
+
+func (w *wsConn) refusedWrite() error {
+	for {
+		select {
+		case <-w.msgs:
+		case <-w.ended:
+			var e *llm.Error
+			if err := lostError(w.err); errors.As(err, &e) && e.ProviderCode == openairesponses.CodeMessageTooBig {
+				return err
+			}
+			return openairesponses.UpstreamWebsocketLost()
+		}
+	}
 }
 
 func (s *wsSession) relay(ctx context.Context, c *wsConn, out eventSender, rep *repairs) error {
@@ -207,7 +253,7 @@ func (s *wsSession) relayFrames(ctx context.Context, c *wsConn, out eventSender,
 	if info, ok := sdk.UpstreamInfo(ctx); ok {
 		accountID = info.AccountID
 	}
-	heard := false
+	heard, start := false, time.Now()
 	for {
 		var data []byte
 		select {
@@ -222,6 +268,10 @@ func (s *wsSession) relayFrames(ctx context.Context, c *wsConn, out eventSender,
 			return openairesponses.UpstreamWebsocketLost()
 		case data = <-c.msgs:
 		case <-c.ended:
+			if !heard && errors.Is(c.err, syscall.ETIMEDOUT) {
+				s.drop(c)
+				return sdk.SilentBeforeReply(ctx, "acknowledgement", time.Since(start).Round(time.Millisecond))
+			}
 			return lostError(c.err)
 		}
 		heard = true
@@ -275,6 +325,14 @@ func frameError(data []byte, err error, model string, modelLevelCooling bool) er
 	if !errors.As(err, &e) {
 		return err
 	}
+	status, header, body := frameReply(data)
+	if status == 0 {
+		return e
+	}
+	return statusError(status, header, body, model, modelLevelCooling)
+}
+
+func frameReply(data []byte) (status int, header http.Header, body []byte) {
 	var f struct {
 		Type       string          `json:"type"`
 		Status     int             `json:"status"`
@@ -285,12 +343,12 @@ func frameError(data []byte, err error, model string, modelLevelCooling bool) er
 		} `json:"body"`
 	}
 	_ = json.Unmarshal(data, &f)
-	status := f.Status
+	status = f.Status
 	if status == 0 {
 		status = f.StatusCode
 	}
 	if f.Type != "error" || status < 400 || status > 599 {
-		return e
+		return 0, nil, nil
 	}
 	errObj := f.Body.Error
 	if len(errObj) == 0 {
@@ -299,8 +357,8 @@ func frameError(data []byte, err error, model string, modelLevelCooling bool) er
 	if len(errObj) == 0 {
 		errObj, _ = json.Marshal(map[string]string{"type": "server_error", "message": http.StatusText(status)})
 	}
-	body, _ := json.Marshal(map[string]json.RawMessage{"error": errObj})
-	return statusError(status, frameHeaders(data), body, model, modelLevelCooling)
+	body, _ = json.Marshal(map[string]json.RawMessage{"error": errObj})
+	return status, frameHeaders(data), body
 }
 
 func frameHeaders(data []byte) http.Header {
@@ -324,15 +382,10 @@ func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamReque
 	if err := a.keyAt(u); err != nil {
 		return nil, err
 	}
-	ws, rest, ok := "wss://", "", false
-	if rest, ok = wirecase.CutScheme(u, "https"); !ok {
-		ws = "ws://"
-		rest, ok = wirecase.CutScheme(u, "http")
-	}
+	u, ok := socketURL(u)
 	if !ok {
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Scope: llm.ScopeCredential, Message: "bad base_url: not an http or https URL"}
 	}
-	u = ws + rest
 	h := http.Header{}
 	h.Set("Authorization", "Bearer "+a.token)
 	h.Set("OpenAI-Beta", openAIBeta)
@@ -385,6 +438,14 @@ func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamReque
 	s.conn = c
 	s.mu.Unlock()
 	return c, nil
+}
+
+func socketURL(u string) (string, bool) {
+	if rest, ok := wirecase.CutScheme(u, "https"); ok {
+		return "wss://" + rest, true
+	}
+	rest, ok := wirecase.CutScheme(u, "http")
+	return "ws://" + rest, ok
 }
 
 func websocketsOn(s settings, a account) bool {

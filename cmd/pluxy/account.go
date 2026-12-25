@@ -304,7 +304,7 @@ func runAccountAdd(x *invocation) error {
 	var reply management.LoginReply
 	body, err := x.client.Call(x.ctx, http.MethodPost, "/accounts", nil, management.AddAccountRequest{
 		ID: id, Extension: ext.Extension, Method: method.Method, Label: x.opts.label, Input: input,
-		ProxyURL: keptProxy, LoginProxyURL: x.opts.loginProxy, QuotaOnly: x.opts.quotaOnly,
+		ProxyURL: keptProxy, LoginProxyURL: x.opts.loginProxy, QuotaOnly: x.opts.quotaOnly, OnlyHere: x.opts.onlyHere,
 	}, &reply)
 	if err != nil {
 		return err
@@ -1039,6 +1039,10 @@ func (x *invocation) writeBody(body []byte) error {
 	return nil
 }
 
+func onlyHereFlag(fs *flag.FlagSet, o *opts) {
+	fs.BoolVar(&o.onlyHere, "only-here", false, "on a linked computer: keep the account here, off the home")
+}
+
 func updateExistingFlag(fs *flag.FlagSet, o *opts) {
 	fs.BoolVar(&o.updateExisting, "update-existing", false, "when the sign-in is for an account pluxy already has, put it on that account instead of adding none")
 }
@@ -1078,7 +1082,10 @@ func (x *invocation) loginEnded(l management.Login, body []byte, done string) er
 		if !x.json {
 			x.printf("account %s %s\n", x.cell(accountShown(l.Account, l.Name)), done)
 			if l.MoveCancelled {
-				x.printf("its pending move to your home was cancelled: this pluxy keeps the new sign-in and refreshes it\n")
+				x.printf("%s\n", moveCancelled)
+			}
+			if l.ToHome {
+				x.printf("it goes to your home by itself, which lends it to this computer and your others (--only-here keeps an account on this computer)\n")
 			}
 		}
 		return nil
@@ -1453,8 +1460,45 @@ func accountShown(id, name string) string {
 	return name + " (" + id + ")"
 }
 
+type namedAccount struct{ id, name, provider string }
+
+func distinctNames(accounts []namedAccount) map[string]string {
+	var unique []namedAccount
+	at := map[string]int{}
+	for _, a := range accounts {
+		if i, ok := at[a.id]; ok {
+			unique[i].name = cmpOr(unique[i].name, a.name)
+			unique[i].provider = cmpOr(unique[i].provider, a.provider)
+			continue
+		}
+		at[a.id] = len(unique)
+		unique = append(unique, a)
+	}
+	names := map[string]int{}
+	pairs := map[[2]string]int{}
+	for _, a := range unique {
+		name := cmpOr(a.name, a.id)
+		names[name]++
+		pairs[[2]string{name, a.provider}]++
+	}
+	labels := make(map[string]string, len(unique))
+	for _, a := range unique {
+		name := cmpOr(a.name, a.id)
+		switch {
+		case names[name] == 1:
+			labels[a.id] = name
+		case a.provider != "" && pairs[[2]string{name, a.provider}] == 1:
+			labels[a.id] = name + " (" + a.provider + ")"
+		default:
+			labels[a.id] = accountShown(a.id, name)
+		}
+	}
+	return labels
+}
+
 var accountSetJSON = map[string]bool{
 	"disabled":         true,
+	"only_here":        true,
 	"label":            false,
 	"priority":         true,
 	"weight":           true,
@@ -1606,10 +1650,13 @@ func runAccountImport(x *invocation) error {
 	if err != nil {
 		return err
 	}
+	fields := map[string]string{}
+	if x.opts.onlyHere {
+		fields["only_here"] = "true"
+	}
 	if serviceAccountKey(raw) {
-		var fields map[string]string
 		if x.opts.location != "" {
-			fields = map[string]string{"location": x.opts.location}
+			fields["location"] = x.opts.location
 		}
 		form, err := management.NewMultipartBody("file", "service-account.json", raw, fields)
 		if err != nil {
@@ -1634,13 +1681,14 @@ func runAccountImport(x *invocation) error {
 		return usageError{"--location is only for Google service account keys (Vertex)"}
 	}
 	if codexSignIn(raw) {
-		form, err := management.NewMultipartBody("file", "auth.json", raw, nil)
+		form, err := management.NewMultipartBody("file", "auth.json", raw, fields)
 		if err != nil {
 			return err
 		}
 		var r struct {
-			Account string `json:"account"`
-			Email   string `json:"email"`
+			Account       string `json:"account"`
+			Email         string `json:"email"`
+			MoveCancelled bool   `json:"move_cancelled"`
 		}
 		body, err := x.client.CallForm(x.ctx, http.MethodPost, "/codex/import", nil, form, &r)
 		if err != nil {
@@ -1650,6 +1698,9 @@ func runAccountImport(x *invocation) error {
 			return x.writeBody(body)
 		}
 		x.printf("account %s imported: %s; Codex keeps its own copy, so sign out of Codex or point it at pluxy\n", x.cell(r.Account), x.cell(dash(r.Email)))
+		if r.MoveCancelled {
+			x.printf("%s\n", moveCancelled)
+		}
 		return nil
 	}
 	if path == "-" {
@@ -1659,7 +1710,7 @@ func runAccountImport(x *invocation) error {
 		return usageError{fmt.Sprintf("%s is not a .json credential file: its name gives the account's ID", path)}
 	}
 	var r management.AuthImportReply
-	return x.call(http.MethodPost, "/accounts/import", nil, management.AuthImportRequest{Name: name, Content: string(raw)}, &r, func() {
+	return x.call(http.MethodPost, "/accounts/import", nil, management.AuthImportRequest{Name: name, Content: string(raw), OnlyHere: x.opts.onlyHere}, &r, func() {
 		if len(r.Imported) == 0 && len(r.Skipped) == 0 {
 			x.printf("no account imported\n")
 		}
@@ -1679,6 +1730,8 @@ func runAccountImport(x *invocation) error {
 		}
 	})
 }
+
+const moveCancelled = "its pending move to your home was cancelled: this pluxy keeps the new sign-in and refreshes it"
 
 func codexSignIn(raw []byte) bool {
 	var f struct {
@@ -1922,25 +1975,37 @@ func quotaWindow(l protocol.QuotaLimit) string {
 }
 
 func humanSpan(d time.Duration) string {
-	if d < 0 {
-		d = 0
+	seconds := int64(math.Ceil(max(d, 0).Seconds()))
+	if seconds < 60 {
+		return plural(seconds, "second")
 	}
-	switch {
-	case d >= 24*time.Hour:
-		return plural(math.Ceil(d.Hours()/24), "day")
-	case d >= time.Hour:
-		return plural(math.Ceil(d.Hours()), "hour")
-	case d >= time.Minute:
-		return plural(math.Ceil(d.Minutes()), "minute")
+	minutes := ceilDiv(seconds, 60)
+	if minutes < 60 {
+		return plural(minutes, "minute")
 	}
-	return plural(math.Ceil(d.Seconds()), "second")
+	if minutes < 24*60 {
+		return twoUnits(minutes/60, "hour", minutes%60, "minute")
+	}
+	hours := ceilDiv(seconds, 3600)
+	return twoUnits(hours/24, "day", hours%24, "hour")
 }
 
-func plural(n float64, unit string) string {
+func ceilDiv(n, d int64) int64 {
+	return (n + d - 1) / d
+}
+
+func twoUnits(n int64, unit string, rest int64, restUnit string) string {
+	if rest == 0 {
+		return plural(n, unit)
+	}
+	return plural(n, unit) + " " + plural(rest, restUnit)
+}
+
+func plural(n int64, unit string) string {
 	if n == 1 {
 		return "1 " + unit
 	}
-	return strconv.FormatFloat(n, 'f', -1, 64) + " " + unit + "s"
+	return strconv.FormatInt(n, 10) + " " + unit + "s"
 }
 
 func comma(v float64) string {

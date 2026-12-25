@@ -1,6 +1,7 @@
 package server
 
 import (
+	"crypto/rand"
 	"fmt"
 	"net"
 	"net/http"
@@ -16,8 +17,10 @@ type fakeClock struct{ t time.Time }
 
 func (c *fakeClock) now() time.Time { return c.t }
 
+func anotherWrongKey() string { return "wrong-" + rand.Text() }
+
 func (l *lockout) fail(a netip.Addr) bool {
-	_, blockedNow := l.attempt(a, false)
+	_, blockedNow := l.attempt(a, sent(anotherWrongKey()), false)
 	return blockedNow
 }
 
@@ -44,14 +47,14 @@ func TestLockout(t *testing.T) {
 		t.Fatalf("not blocked for %s after %d failures: %s", lockoutFor, lockoutFailures, l.blockedFor(a))
 	}
 	clock.t = clock.t.Add(time.Minute)
-	if left, _ := l.attempt(a, true); left != lockoutFor-time.Minute || l.blockedFor(a) != left {
+	if left, _ := l.attempt(a, sent("right"), true); left != lockoutFor-time.Minute || l.blockedFor(a) != left {
 		t.Errorf("right key while blocked: left %s, still blocked %s", left, l.blockedFor(a))
 	}
 	if other := netip.MustParseAddr("198.51.100.8"); l.blockedFor(other) != 0 {
 		t.Error("another address is blocked")
 	}
 	clock.t = clock.t.Add(lockoutFor)
-	if left, _ := l.attempt(a, true); left != 0 {
+	if left, _ := l.attempt(a, sent("right"), true); left != 0 {
 		t.Error("still blocked after the block ended")
 	}
 	if l.fail(a) {
@@ -62,7 +65,7 @@ func TestLockout(t *testing.T) {
 	for range lockoutFailures - 1 {
 		l.fail(b)
 	}
-	if left, _ := l.attempt(b, true); left != 0 {
+	if left, _ := l.attempt(b, sent("right"), true); left != 0 {
 		t.Fatal("right key refused")
 	}
 	if l.fail(b) {
@@ -152,7 +155,7 @@ func lockoutManagement() *Management {
 func TestManagementLockout(t *testing.T) {
 	m := lockoutManagement()
 	for i := range lockoutFailures {
-		if w := lockoutCall(m, "198.51.100.7", "wrong"); w.Code != http.StatusUnauthorized {
+		if w := lockoutCall(m, "198.51.100.7", anotherWrongKey()); w.Code != http.StatusUnauthorized {
 			t.Fatalf("failure %d answered %d", i+1, w.Code)
 		}
 	}
@@ -184,7 +187,7 @@ func TestManagementLockoutBacksOffThisMachineBriefly(t *testing.T) {
 	m.throttle.local.now = clock.now
 	for _, from := range []string{"127.0.0.1", "::1"} {
 		for i := range lockoutFailures {
-			if w := lockoutCall(m, from, "wrong"); w.Code != http.StatusUnauthorized {
+			if w := lockoutCall(m, from, anotherWrongKey()); w.Code != http.StatusUnauthorized {
 				t.Fatalf("wrong key %d from %s answered %d, want 401", i+1, from, w.Code)
 			}
 		}
@@ -200,16 +203,16 @@ func TestManagementLockoutBacksOffThisMachineBriefly(t *testing.T) {
 			t.Errorf("%s after the backoff, with the right key: %d %s, want 204", from, w.Code, w.Body)
 		}
 		for range lockoutFailures - 1 {
-			lockoutCall(m, from, "wrong")
+			lockoutCall(m, from, anotherWrongKey())
 		}
 		lockoutCall(m, from, "right-key")
-		if w := lockoutCall(m, from, "wrong"); w.Code != http.StatusUnauthorized {
+		if w := lockoutCall(m, from, anotherWrongKey()); w.Code != http.StatusUnauthorized {
 			t.Errorf("%s: a right key did not clear the count: %d", from, w.Code)
 		}
 		clock.t = clock.t.Add(3 * time.Hour)
 	}
 	for range lockoutFailures {
-		lockoutCall(m, "198.51.100.9", "wrong")
+		lockoutCall(m, "198.51.100.9", anotherWrongKey())
 	}
 	if w := lockoutCall(m, "198.51.100.9", "right-key"); w.Code != http.StatusForbidden || w.Header().Get("Retry-After") != "1800" {
 		t.Errorf("another machine after %d wrong keys, with the right key: %d %s, Retry-After %q, want 403 blocked for 1800", lockoutFailures, w.Code, w.Body, w.Header().Get("Retry-After"))
@@ -230,7 +233,7 @@ func TestManagementLockoutOfThisMachineSkipsTheLocalKey(t *testing.T) {
 		t.Errorf("bcrypt ran %d times for the local key", runs.Load())
 	}
 	for range lockoutFailures {
-		lockoutCall(m, "127.0.0.1", "wrong")
+		lockoutCall(m, "127.0.0.1", anotherWrongKey())
 	}
 	runs.Store(0)
 	lockoutCall(m, "127.0.0.1", "wrong-again")
@@ -251,7 +254,7 @@ func TestManagementLockoutCountsALoopbackCallAProxyForwarded(t *testing.T) {
 		return w
 	}
 	for i := range lockoutFailures {
-		if w := call("wrong"); w.Code != http.StatusUnauthorized {
+		if w := call(anotherWrongKey()); w.Code != http.StatusUnauthorized {
 			t.Fatalf("failure %d answered %d", i+1, w.Code)
 		}
 	}
@@ -286,7 +289,7 @@ func TestManagementLockoutPerCallerBehindARootProxy(t *testing.T) {
 	fakeSocketOwner(t, true)
 	m := lockoutManagement()
 	for i := range lockoutFailures {
-		if w := proxiedCall(m, "100.64.0.2", "wrong"); w.Code != http.StatusUnauthorized {
+		if w := proxiedCall(m, "100.64.0.2", anotherWrongKey()); w.Code != http.StatusUnauthorized {
 			t.Fatalf("failure %d answered %d", i+1, w.Code)
 		}
 	}
@@ -302,7 +305,7 @@ func TestManagementLockoutKeepsARootProxysCallersApartFromDirectCallers(t *testi
 	fakeSocketOwner(t, true)
 	m := lockoutManagement()
 	for i := range lockoutFailures {
-		if w := proxiedCall(m, "100.64.0.5", "wrong"); w.Code != http.StatusUnauthorized {
+		if w := proxiedCall(m, "100.64.0.5", anotherWrongKey()); w.Code != http.StatusUnauthorized {
 			t.Fatalf("failure %d answered %d", i+1, w.Code)
 		}
 	}
@@ -310,7 +313,7 @@ func TestManagementLockoutKeepsARootProxysCallersApartFromDirectCallers(t *testi
 		t.Errorf("the named device connecting straight to core: %d %s, want 204", w.Code, w.Body)
 	}
 	for i := range lockoutFailures {
-		if w := lockoutCall(m, "100.64.0.6", "wrong"); w.Code != http.StatusUnauthorized {
+		if w := lockoutCall(m, "100.64.0.6", anotherWrongKey()); w.Code != http.StatusUnauthorized {
 			t.Fatalf("direct failure %d answered %d", i+1, w.Code)
 		}
 	}
@@ -323,7 +326,7 @@ func TestManagementLockoutIgnoresAForwardedClientFromALocalProgram(t *testing.T)
 	fakeSocketOwner(t, false)
 	m := lockoutManagement()
 	for i := range lockoutFailures {
-		if w := proxiedCall(m, fmt.Sprintf("100.64.0.%d", i+2), "wrong"); w.Code != http.StatusUnauthorized {
+		if w := proxiedCall(m, fmt.Sprintf("100.64.0.%d", i+2), anotherWrongKey()); w.Code != http.StatusUnauthorized {
 			t.Fatalf("failure %d answered %d", i+1, w.Code)
 		}
 	}
@@ -340,7 +343,7 @@ func TestManagementLockoutCapsEveryCallerOfARootProxy(t *testing.T) {
 	fakeSocketOwner(t, true)
 	m := lockoutManagement()
 	for i := range lockoutProxyFailures {
-		if w := proxiedCall(m, fmt.Sprintf("198.51.100.%d", i+1), "wrong"); w.Code != http.StatusUnauthorized {
+		if w := proxiedCall(m, fmt.Sprintf("198.51.100.%d", i+1), anotherWrongKey()); w.Code != http.StatusUnauthorized {
 			t.Fatalf("failure %d answered %d", i+1, w.Code)
 		}
 	}
@@ -359,7 +362,7 @@ func TestManagementLockoutProxyCountKeepsWrongKeysBetweenRightOnes(t *testing.T)
 	blocked := false
 	for round := 0; round < 3 && !blocked; round++ {
 		for i := range lockoutProxyFailures - 1 {
-			proxiedCall(m, fmt.Sprintf("198.51.100.%d", i+1), "wrong")
+			proxiedCall(m, fmt.Sprintf("198.51.100.%d", i+1), anotherWrongKey())
 		}
 		blocked = proxiedCall(m, "100.64.0.2", "right-key").Code == http.StatusForbidden
 	}
@@ -401,11 +404,11 @@ func TestAProxyCountKeepsWhatItForgotBetweenWrongKeysCloserThanThirtySixSeconds(
 func TestManagementLockoutOfThisMachineIsOneBucket(t *testing.T) {
 	m := lockoutManagement()
 	for i := range lockoutFailures {
-		if w := lockoutCall(m, fmt.Sprintf("127.0.0.%d", i+1), "wrong"); w.Code != http.StatusUnauthorized {
+		if w := lockoutCall(m, fmt.Sprintf("127.0.0.%d", i+1), anotherWrongKey()); w.Code != http.StatusUnauthorized {
 			t.Fatalf("wrong key %d answered %d", i+1, w.Code)
 		}
 	}
-	if w := lockoutCall(m, "127.0.0.77", "wrong"); w.Code != http.StatusForbidden {
+	if w := lockoutCall(m, "127.0.0.77", anotherWrongKey()); w.Code != http.StatusForbidden {
 		t.Errorf("a wrong key from another loopback address after %d wrong ones from others: %d, want 403", lockoutFailures, w.Code)
 	}
 }

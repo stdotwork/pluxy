@@ -77,7 +77,7 @@ func TestALentAccountKeepsItsHomesPublicIDOnTheDevice(t *testing.T) {
 		t.Fatalf("the device's own account has public ID %q, want its own", own)
 	}
 
-	c.usage.Add(usage.Event{Timestamp: time.Now().UTC(), Model: "m", Account: "work", AccountName: "Work", KeyID: "k1", Label: "laptop tools",
+	c.usage.Add(usage.Event{Timestamp: time.Now().UTC(), Model: "m", Account: "work", PublicID: ids["work"], AccountName: "Work", KeyID: "k1", Label: "laptop tools",
 		ClientIP: "192.168.1.7", Tried: nil})
 	f, err := os.Open(filepath.Join(StateDir(c.opts.ConfigPath), link.HomeUsageRecords))
 	if err != nil {

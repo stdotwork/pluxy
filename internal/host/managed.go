@@ -153,6 +153,7 @@ type Managed struct {
 	probing   bool
 	leases    int
 	calls     int
+	inUse     *sync.WaitGroup
 	holds     int
 	usedAt    time.Time
 	idleSeq   uint64
@@ -209,7 +210,7 @@ func Ready(c *Contents, known *Checked, generation uint64, policy Policy, opts O
 
 func newManaged(c *Contents, generation uint64, policy Policy, opts Options) *Managed {
 	g := &Managed{path: c.Path, fingerprint: c.Fingerprint, stamps: c.Stamps, uiFiles: c.UIFiles, manifest: c.Manifest, resident: c.Manifest.Resident(),
-		generation: generation, opts: opts, logf: log.Printf, policy: policy, state: StateStarting, stopping: map[*Extension]bool{}, loadSettings: opts.Settings}
+		generation: generation, opts: opts, logf: log.Printf, policy: policy, state: StateStarting, inUse: &sync.WaitGroup{}, stopping: map[*Extension]bool{}, loadSettings: opts.Settings}
 	g.opts.Settings, g.opts.generation = g.programSettings, generation
 	return g
 }
@@ -364,6 +365,8 @@ func (g *Managed) beginCall(ctx context.Context) func() {
 	use := !nostart.In(ctx)
 	g.mu.Lock()
 	g.calls++
+	inUse := g.inUse
+	inUse.Add(1)
 	if use {
 		g.idleSeq++
 		g.usedAt = time.Now()
@@ -375,6 +378,7 @@ func (g *Managed) beginCall(ctx context.Context) func() {
 			g.mu.Lock()
 			defer g.mu.Unlock()
 			g.calls--
+			inUse.Done()
 			if use {
 				g.usedAt = time.Now()
 			}
@@ -715,10 +719,36 @@ func (g *Managed) running(ext *Extension, restart bool) {
 		ext.configure(*g.settings)
 	}
 	go func() {
-		<-ext.Exited()
-		g.exited(ext)
+		select {
+		case <-ext.Exited():
+			g.exited(ext)
+		case <-ext.cutOff:
+			g.replace(ext)
+		}
 	}()
 	g.armIdle()
+}
+
+func (g *Managed) replace(ext *Extension) {
+	g.mu.Lock()
+	if g.ext != ext {
+		g.mu.Unlock()
+		return
+	}
+	ext.detach()
+	if ran := g.now().Sub(g.startedAt); ran < g.policy.StableAfter && !g.draining && !g.retired {
+		g.crashed(fmt.Sprintf("lost its socket %s, so no new request reaches process %d", ext.socket, ext.PID()), ran)
+		g.stopRunning(g.state, "")
+		return
+	}
+	state := StateIdle
+	if g.draining {
+		state = StateDraining
+	} else if g.resident {
+		go g.start(false, false)
+	}
+	g.stopRunning(state, fmt.Sprintf("error: extension %s %s: its socket %s was removed while it ran, so no new request reaches process %d; core stops it once the requests it runs end, and starts a new one",
+		g.manifest.ID, g.manifest.Version, ext.socket, ext.PID()))
 }
 
 func (g *Managed) exited(ext *Extension) {
@@ -822,8 +852,8 @@ func (g *Managed) idleStop(seq uint64) {
 }
 
 func (g *Managed) stopRunning(state, note string) {
-	ext := g.ext
-	g.ext = nil
+	ext, inUse := g.ext, g.inUse
+	g.ext, g.inUse = nil, &sync.WaitGroup{}
 	g.idleSeq++
 	if g.idle != nil {
 		g.idle.Stop()
@@ -835,6 +865,7 @@ func (g *Managed) stopRunning(state, note string) {
 	if note != "" {
 		g.logf("%s", note)
 	}
+	inUse.Wait()
 	ext.Stop()
 	g.mu.Lock()
 	delete(g.stopping, ext)
@@ -946,6 +977,10 @@ type Status struct {
 	LastError      string     `json:"last_error,omitempty"`
 	RetryAt        *time.Time `json:"retry_at,omitempty"`
 	ActiveRequests int        `json:"active_requests"`
+}
+
+func (s Status) Failing() bool {
+	return s.State == StateCrashed || s.State == StateQuarantined || s.State == StateStopped
 }
 
 func (g *Managed) Status() Status {

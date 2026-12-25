@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/stdotwork/pluxy/management"
 )
 
 type seen struct {
@@ -134,7 +137,7 @@ func TestHelpJSONStatesTheGlobalFlagsOnce(t *testing.T) {
 	if serve := names["serve"]; serve.GlobalFlags == nil || *serve.GlobalFlags || !slices.ContainsFunc(serve.Flags, func(f helpFlag) bool { return f.Name == "config" }) {
 		t.Errorf("serve = %+v, want its own flags and global_flags false", serve)
 	}
-	if out.Len() > 85_000 {
+	if out.Len() > 88_000 {
 		t.Errorf("help --json is %d bytes: it repeated something", out.Len())
 	}
 }
@@ -274,11 +277,62 @@ func TestAgentToolsReachCoreOnlyWhenAsked(t *testing.T) {
 	mustContain(t, "tool disconnect of agent tools alone", out, "~/.claude.json: removed", "agent tools are out of Claude Code", "still point at pluxy")
 	reply = `{"client":{"id":"claude-code","name":"Claude Code","state":"not-configured","agent_tools":"off"},"files":[]}`
 	out, _, _, _ = runRecording(t, reply, "tool", "disconnect", "claude-code")
-	mustContain(t, "tool disconnect", out, "Disconnected Claude Code.")
+	mustContain(t, "tool disconnect", out, "Disconnected Claude Code.", "are gone, so there was nothing to put back")
+	problem := `~/.claude.json is larger than 4 MiB, so pluxy's agent tools stay in ~/.claude.json`
+	reply = `{"client":{"id":"claude-code","name":"Claude Code","state":"not-configured","agent_tools":"on"},"files":[{"path":"~/.claude/settings.json","change":"merged"}],"agent_tools_problem":"` + problem + `"}`
+	out, errOut, code, _ = runRecording(t, reply, "tool", "disconnect", "claude-code")
+	if code != exitOK {
+		t.Errorf("tool disconnect with agent tools left: exit %d", code)
+	}
+	mustContain(t, "tool disconnect with agent tools left", out, "~/.claude/settings.json: merged", "Disconnected Claude Code.")
+	mustContain(t, "tool disconnect with agent tools left, on stderr", errOut, "pluxy could not take its agent tools out of Claude Code: "+problem)
+	reply = `{"stale_clients":[{"id":"claude-code","name":"Claude Code","can_connect":true}],"agent_tools_problem":"` + problem + `"}`
+	out, errOut, code, _ = runRecording(t, reply, "tool", "connect", "--all")
+	if code != exitOK {
+		t.Errorf("tool connect --all with agent tools left: exit %d", code)
+	}
+	mustContain(t, "tool connect --all with agent tools left", out, "Updated Claude Code.")
+	mustContain(t, "tool connect --all with agent tools left, on stderr", errOut, "Claude Code is updated, but pluxy could not add its agent tools: "+problem)
 	_, errOut, code, got = runRecording(t, `{}`, "tool", "agent-tools", "codex", "maybe")
 	if code != exitUsage || len(got) != 0 || !strings.Contains(errOut, "on or off") {
 		t.Errorf("tool agent-tools maybe: exit %d, stderr %q, calls %+v", code, errOut, got)
 	}
+}
+
+func TestConnectAndDisconnectSayHowToRestartCodexsServer(t *testing.T) {
+	const command = "codex app-server daemon restart"
+	reply := func(id, name, state string) string {
+		return fmt.Sprintf(`{"client":{"id":%q,"name":%q,"state":%q,"agent_tools":"on"},"files":[],"model":"m"}`, id, name, state)
+	}
+	codex, claude := reply("codex", "Codex", ""), reply("claude-code", "Claude Code", "")
+	for _, c := range []struct {
+		reply string
+		args  []string
+		want  bool
+	}{
+		{codex, []string{"tool", "connect", "codex"}, true},
+		{codex, []string{"tool", "disconnect", "codex"}, true},
+		{`{"stale_clients":[{"id":"codex","name":"Codex","can_connect":true}]}`, []string{"tool", "connect", "--all"}, true},
+		{claude, []string{"tool", "connect", "claude-code"}, false},
+		{claude, []string{"tool", "disconnect", "claude-code"}, false},
+		{codex, []string{"tool", "agent-tools", "codex", "on"}, false},
+		{reply("codex", "Codex", management.ClientStateConfigured), []string{"tool", "disconnect", "codex"}, false},
+	} {
+		out, _, code, _ := runRecording(t, c.reply, c.args...)
+		if code != exitOK || strings.Contains(out, command) != c.want {
+			t.Errorf("%v: exit %d, names %q: want %v\n%s", c.args, code, command, c.want, out)
+		}
+	}
+
+	f := freshWalk(t)
+	f.pick("pluxy/claude")["installed"] = true
+	f.accounts = []map[string]any{{"id": "a1", "name": "Work", "extension": "pluxy/claude", "state": "active", "health": map[string]any{"state": "ok"}}}
+	f.clients = []map[string]any{walkClient("codex", "Codex", "1.0.0", "not-configured", true)}
+	rep, _, _, _ := f.yes()
+	mustContain(t, "setup --yes --json", stepOf(t, rep, "tools").Text, "connected Codex", command)
+	f.firstRun = true
+	out, _, _ := f.walk("\n\n\n")
+	mustContain(t, "setup", out, "Start Codex again", command)
 }
 
 func TestUsageErrorCodeIsAskedOfCore(t *testing.T) {

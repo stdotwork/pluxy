@@ -37,6 +37,14 @@ func TestErrorCodeDecidesTheCodeAndScope(t *testing.T) {
 				t.Fatalf("error event = %+v, want %s on %q from %q", e, tc.wantCode, tc.wantScope, tc.code)
 			}
 		})
+		t.Run("error event with its details nested/"+tc.name, func(t *testing.T) {
+			frame := `{"type":"error","sequence_number":2,"error":{"type":"some_error","code":"` + tc.code + `","message":"` + tc.message + `","param":null}}`
+			_, err := NewStreamDecoder().Decode([]byte(frame))
+			var e *llm.Error
+			if !errors.As(err, &e) || e.Code != tc.wantCode || e.Scope != tc.wantScope || e.Retryable || e.ProviderCode != tc.code || e.Message != tc.message {
+				t.Fatalf("nested error event = %+v, want %s on %q from %q, saying %q", e, tc.wantCode, tc.wantScope, tc.code, tc.message)
+			}
+		})
 	}
 	t.Run("error event without a code stays an endpoint upstream error", func(t *testing.T) {
 		_, err := NewStreamDecoder().Decode([]byte(`{"type":"error","message":"boom"}`))

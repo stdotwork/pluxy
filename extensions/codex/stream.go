@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"sort"
@@ -51,8 +53,11 @@ type eventSender interface{ Send(llm.Event) error }
 func relay(ctx context.Context, resp *http.Response, out eventSender, rep *repairs) error {
 	rep.limit = activeLimit(resp.Header)
 	out = &turnStateSender{eventSender: out, rep: rep}
-	if ct := resp.Header.Get("Content-Type"); ct != "" && !wirecase.IsEventStream(ct) {
-		raw, err := sdk.ReadReply(ctx, resp)
+	body := bufio.NewReader(resp.Body)
+	if completeReply(resp.Header.Get("Content-Type"), body) {
+		whole := *resp
+		whole.Body = io.NopCloser(body)
+		raw, err := sdk.ReadReply(ctx, &whole)
 		if err != nil {
 			return err
 		}
@@ -72,7 +77,33 @@ func relay(ctx context.Context, resp *http.Response, out eventSender, rep *repai
 	}
 	b := holdBootstrap(out)
 	dec := &repairingDecoder{StreamDecoder: openairesponses.NewStreamDecoder(), rep: rep}
-	return b.end(sdk.RelayStream(ctx, resp.Body, b, dec, sdk.ReportLosses(rep.req.BodyReachesClient(llm.FormatOpenAIResponses, true))))
+	return b.end(sdk.RelayStream(ctx, bufferedBody{body, resp.Body}, b, dec, sdk.ReportLosses(rep.req.BodyReachesClient(llm.FormatOpenAIResponses, true))))
+}
+
+type bufferedBody struct {
+	io.Reader
+	io.Closer
+}
+
+func completeReply(contentType string, body *bufio.Reader) bool {
+	if contentType == "" {
+		return startsWithObject(body)
+	}
+	return !wirecase.IsEventStream(contentType)
+}
+
+func startsWithObject(body *bufio.Reader) bool {
+	for n := 1; ; n++ {
+		b, _ := body.Peek(n)
+		if len(b) < n {
+			return false
+		}
+		switch b[n-1] {
+		case ' ', '\t', '\r', '\n':
+		default:
+			return b[n-1] == '{'
+		}
+	}
 }
 
 type repairingDecoder struct {

@@ -7,7 +7,10 @@ import {
   coreFilters,
   csvName,
   csvOf,
+  dayFrom,
   dayHeading,
+  daySpan,
+  dayValue,
   decisionOf,
   detourOf,
   FIND_PAGES,
@@ -297,25 +300,23 @@ test("a request no account could take lists each account left out, and why", () 
       ],
     }),
   );
-  expect(s.lines).toEqual(["No account could take it."]);
-  const text = s.leftOut.map((l) => `${l.account}: ${l.text}`);
-  expect(text[0]).toBe(
-    `aurora: cooling down, back ${backWhen(Date.parse(soon), Date.parse("2026-01-01T12:00:00Z"))}`,
-  );
-  expect(text.slice(1)).toEqual([
+  const back = backWhen(Date.parse(soon), Date.parse("2026-01-01T12:00:00Z"));
+  expect(s.lines).toEqual([`No account could take it. aurora is back first, ${back}.`]);
+  expect(s.leftOut.map((l) => `${l.account}: ${l.text}`)).toEqual([
+    `aurora: cooling down, back ${back}`,
+    `u: its AI service is paused, back ${back}`,
     "borealis: needs sign-in",
     "cirrus: limit used up",
     "u: waiting for home",
-    "x: turned off",
     "y: closed by provider",
     "z: busy with other requests",
     "w: not reached before the request gave up",
     "v: not tried",
-    `u: its AI service is paused, back ${backWhen(Date.parse(soon), Date.parse("2026-01-01T12:00:00Z"))}`,
     "s: its AI service is paused",
-    "o: other kind of access, not used unless a fallback names it",
+    "x: turned off",
+    "o: not used, because pluxy moves between a subscription and an API key only in a fallback",
   ]);
-  expect(s.next).toEqual({ kind: "log" });
+  expect(s.next).toEqual({ kind: "signIn", accounts: ["b"] });
 });
 
 test("a request with no attempt and nothing left out says what went wrong, by its code", () => {
@@ -668,4 +669,20 @@ test("requests are grouped under Today, Yesterday and the day's name", () => {
     ["Today", 2],
     ["Yesterday", 1],
   ]);
+});
+
+test("a day in the address is one that has begun, and its span starts on the hours its bar counts", () => {
+  const now = new Date(2026, 11, 25, 9, 30);
+  expect(dayFrom("2026-12-24", now)).toEqual(new Date(2026, 11, 24));
+  expect(dayValue(new Date(2026, 0, 5))).toBe("2026-01-05");
+  for (const wrong of [null, "", "2026-12-26", "2026-02-30", "2026-1-5", "yesterday", "2026-12-24-1"])
+    expect(dayFrom(wrong, now)).toBeUndefined();
+  const { since, until } = daySpan(new Date(2026, 11, 24));
+  const hours = (Date.parse(until) - Date.parse(since)) / 3_600_000;
+  expect(hours).toBe(24);
+  const bucket = (start: string) => ({ start, requests: 1, failure_count: 0, total_tokens: 0 });
+  const last = new Date(Date.parse(until) - 3_600_000).toISOString();
+  const before = new Date(Date.parse(since) - 3_600_000).toISOString();
+  const bars = localDays([before, since, last, until].map(bucket), 7, now);
+  expect(bars.map((b) => b.requests).slice(-3)).toEqual([1, 2, 1]);
 });

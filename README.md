@@ -48,8 +48,8 @@ only its hash. If you lose it, `./pluxy key rotate-management --show-key` makes 
 
 ### Connect a coding tool
 
-In the panel's **Setup**, install the provider you use, sign in or enter its API key, and choose
-the coding tool to connect. From a terminal, run `./pluxy setup` in `~/pluxy` instead. Already
+In the panel's **Setup**, sign in to an AI account you have or enter its API key, then connect your
+coding tool. From a terminal, run `./pluxy setup` in `~/pluxy` instead. Already
 using CLIProxyAPI? pluxy can [bring your setup across](docs/user/switching-from-cliproxyapi.md).
 
 Providers that come with pluxy: Claude, Codex, Antigravity, xAI, Gemini, Kimi, Meta Muse, Devin and

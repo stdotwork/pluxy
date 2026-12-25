@@ -26,8 +26,7 @@ import {
 import { convertVsCodeTheme, isVsCodeThemeFile, type VsCodeThemeFile } from "./vscode";
 
 export type ThemeResult =
-  | { ok: true; theme: Theme; warnings: string[]; file?: VsCodeThemeFile }
-  | { ok: false; error: string };
+  { ok: true; theme: Theme; warnings: string[]; file?: VsCodeThemeFile } | { ok: false; error: string };
 
 const ID_PART = /^[a-z0-9-]{1,64}$/;
 const PLUXY_KNOWN_FIELDS = new Set([
@@ -397,8 +396,7 @@ function parseT3Theme(raw: Record<string, unknown>): ThemeResult {
 }
 
 type PluxyExtrasRead =
-  | { error: string }
-  | { fields: Record<string, unknown>; id?: string; appearance?: ThemeAppearance };
+  { error: string } | { fields: Record<string, unknown>; id?: string; appearance?: ThemeAppearance };
 
 function readPluxyExtras(raw: unknown, warnings: string[]): PluxyExtrasRead | undefined {
   if (raw === undefined) return undefined;

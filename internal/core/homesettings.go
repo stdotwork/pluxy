@@ -135,6 +135,7 @@ func (c *Core) homeSettingsChanged(s link.HomeSettings) {
 		}
 	}
 	c.lentProviders.poke()
+	c.homeBound.again()
 }
 
 func (c *Core) applyHomeSettings(ctx context.Context) {

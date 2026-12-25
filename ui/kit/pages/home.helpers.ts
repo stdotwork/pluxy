@@ -49,8 +49,6 @@ const t = strings("home.logic", {
   everythingServing: "Everything is serving.",
   statusUnread: "Could not check which providers are running.",
   statusUnreadNote: "Accounts with a provider stay unchecked until pluxy's status is read.",
-  mostFailed: "Accounts are serving, but most requests failed.",
-  mostFailedNote: "Requests lists the failed requests, with the reason for each.",
   noAccounts: "pluxy has no accounts yet.",
   serving: "{count} serving",
   waiting: "{count} waiting",
@@ -374,7 +372,6 @@ export type VerdictKind =
   | "provider-out"
   | "needs-you"
   | "unchecked"
-  | "most-failed"
   | "waiting"
   | "quota-only"
   | "serving";
@@ -393,10 +390,9 @@ export function verdictOf(input: {
   counts: Counts;
   firstBack?: number;
   providers?: Provider[];
-  week?: { total: number; failed: number };
   now?: number;
 }): Verdict {
-  const { status, counts, firstBack, week } = input;
+  const { status, counts, firstBack } = input;
   const now = input.now ?? Date.now();
   if (status?.safe_mode)
     return { kind: "safe-mode", tone: "bad", headline: t("safeMode"), note: t("safeModeNote") };
@@ -440,8 +436,6 @@ export function verdictOf(input: {
   }
   if (counts.needs > 0)
     return { kind: "needs-you", tone: "warn", headline: t("needsYou", { count: counts.needs }) };
-  if (week && week.total > 0 && week.failed * 2 > week.total)
-    return { kind: "most-failed", tone: "warn", headline: t("mostFailed"), note: t("mostFailedNote") };
   if (counts.waiting > 0) return { kind: "waiting", tone: "good", headline: t("nothingNeedsYou") };
   return { kind: "serving", tone: "good", headline: t("everythingServing") };
 }
@@ -476,6 +470,34 @@ export function failureGroups(events: UsageEvent[]): FailureGroup[] {
     });
   }
   return [...out.values()].sort((a, b) => b.count - a.count || b.at - a.at);
+}
+
+export interface FailingTool {
+  newest: UsageEvent;
+  cause: UsageEvent;
+  count: number;
+}
+
+const FAILS_IN_A_ROW = 2;
+export const FAILING_FOR_MS = 60 * 60_000;
+
+export function failingTools(newestFirst: readonly UsageEvent[], now: number): FailingTool[] {
+  const tools = new Map<string, { failed: UsageEvent[]; answered: boolean }>();
+  for (const e of newestFirst) {
+    if (e.package || e.error_code === "cancelled") continue;
+    const key = JSON.stringify([e.key_id, e.device, e.model]);
+    const tool = tools.get(key) ?? { failed: [], answered: false };
+    tools.set(key, tool);
+    if (!e.failed) tool.answered = true;
+    else if (!tool.answered) tool.failed.push(e);
+  }
+  return [...tools.values()].flatMap(({ failed }) => {
+    const [newest] = failed;
+    if (!newest || failed.length < FAILS_IN_A_ROW) return [];
+    if (now - Date.parse(newest.timestamp) > FAILING_FOR_MS) return [];
+    const cause = failed.find((e) => (e.tried?.length ?? 0) > 0) ?? newest;
+    return [{ newest, cause, count: failed.length }];
+  });
 }
 
 export const READ_MS = 15_000;

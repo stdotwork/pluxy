@@ -7,8 +7,9 @@ import { buildNav, routeOf } from "../kit/nav";
 import { corePages } from "../kit/pages/core";
 import { ToolPage, type ToolPageOptions, toolAddress } from "../kit/pages/tool";
 import { PrivacyContext, prefsPrivacy, privacyMasks } from "../kit/privacy";
+import { clockText } from "../kit/time";
 import { type Kit, KitContext } from "../kit/ui";
-import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+import { all, type FakeNode, mountIn, restoreDom, settle, untilTheNextAct } from "./fakeDom";
 
 const originalLocation = globalThis.location;
 
@@ -74,6 +75,7 @@ function world(
     connect?: (call: Call) => Reply<unknown> | undefined;
     test?: (call: Call) => Reply<{ result: ClientTest }> | Reply<unknown> | undefined;
     setup?: (call: Call) => Reply<unknown> | undefined;
+    scan?: (call: Call) => Reply<unknown> | undefined;
     agentTools?: (call: Call) => Reply<unknown> | undefined;
   } = {},
 ) {
@@ -97,7 +99,8 @@ function world(
     calls.push(call);
     const { method, path } = call;
     if (method === "GET" && path === "/setup") return init.setup?.(call) ?? { status: 200, body: setup() };
-    if (method === "POST" && path === "/setup/scan") return { status: 200, body: setup() };
+    if (method === "POST" && path === "/setup/scan")
+      return init.scan?.(call) ?? { status: 200, body: setup() };
     if (method === "POST" && /^\/setup\/clients\/[^/]+\/(connect|disconnect)$/.test(path)) {
       return init.connect?.(call) ?? { status: 404, error: { code: "not_found", message: "no such call" } };
     }
@@ -156,8 +159,11 @@ function world(
     signOut: () => {},
     prefs: { get: () => null, set: () => {} },
     features: new Set<Feature>(),
-    call: async <T,>(method: Method, path: string, body?: unknown) =>
-      answer({ method, path, body }) as Reply<T>,
+    call: async <T,>(method: Method, path: string, body?: unknown) => {
+      const reply = answer({ method, path, body }) as Reply<T>;
+      if (path === "/setup" || path === "/setup/scan") await untilTheNextAct();
+      return reply;
+    },
     events: (_types, on) => {
       stream.on = on;
       return () => {
@@ -183,6 +189,7 @@ function world(
     calls,
     emit,
     kit,
+    setup,
     privacyOn: init.privacy ?? false,
     setClients: (next: SetupClient[]) => {
       clients = next;
@@ -204,7 +211,7 @@ async function open(hash: string, w: ReturnType<typeof world>, options?: ToolPag
     </KitContext.Provider>,
   );
   unmounts.push(mounted.unmount);
-  await settle();
+  for (let i = 0; i < 4; i++) await settle();
   return mounted;
 }
 
@@ -323,6 +330,38 @@ test("hero shows the chip word and tone for every tool state, plus version and l
   const remoteWorld = world({ address: "http://192.168.1.20:8317" });
   const rm = await open("#/tools/claude-code", remoteWorld);
   expect(byPart(rm.root, "tool-hero")[0]?.textContent).toContain("On the computer pluxy runs on");
+});
+
+test("a tool's page says Checking… until pluxy has looked again, never the state a kept scan gave it", async () => {
+  let looked = false;
+  const w: ReturnType<typeof world> = world({
+    clients: [{ ...CLAUDE, state: "configured", connected_by_pluxy: false }],
+    setup: () => ({
+      status: 200,
+      body: { ...w.setup(), scanning: !looked && w.calls.some((c) => c.path === "/setup/scan") },
+    }),
+  });
+  const m = await open("#/tools/claude-code", w);
+  const chip = () => byPart(m.root, "tool-hero")[0]?.textContent;
+  expect(w.calls.filter((c) => c.path === "/setup/scan")).toHaveLength(1);
+  expect(chip()).toContain("Checking…");
+  expect(m.text()).not.toContain("Connected");
+  expect(m.text()).not.toContain("already sends its requests to pluxy");
+  looked = true;
+  w.setClients([{ ...CLAUDE, state: "needs-update" }]);
+  await w.emit({ type: "client.changed" });
+  for (let i = 0; i < 4; i++) await settle();
+  expect(chip()).toContain("Points elsewhere");
+});
+
+test("a tool's page that cannot look again says when the state it shows was read", async () => {
+  const w = world({
+    clients: [{ ...CLAUDE, state: "configured" }],
+    scan: () => ({ status: 500, error: { code: "internal", message: "the scan broke" } }),
+  });
+  const m = await open("#/tools/claude-code", w);
+  const notice = descend(m.root).find((n) => attribute(n, "class") === "stale-notice");
+  expect(notice?.textContent).toContain(clockText(Date.parse(SCANNED), Date.now()));
 });
 
 test("changes list names base_url, path and model from paste, and model select changes what Connect sends", async () => {

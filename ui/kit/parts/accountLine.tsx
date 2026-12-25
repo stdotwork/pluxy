@@ -8,7 +8,7 @@ import { accountIdentities, usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { useKit } from "../ui";
 import { accountHref, type Billing, billingOf, billingWord } from "./account";
-import { keepWindow, type Outcome, type QuotaMiss, useOutcome } from "./hooks";
+import { keepWindow, type Outcome, type QuotaMiss, useOutcome, windowsGeneration } from "./hooks";
 import { providerId } from "./providers";
 import { type AccountStatus, type FixRun, type StatusFix, statusTone } from "./status";
 
@@ -47,7 +47,9 @@ export function useFix(done: () => unknown): RunFix {
         r = await api.resetCooldown(a.id);
         break;
       case "checkQuota": {
+        const from = windowsGeneration();
         const reply = await api.quota(a.id);
+        if (from !== windowsGeneration()) return undefined;
         keepWindow(a.id, reply);
         r = reply;
         break;
@@ -235,10 +237,19 @@ export interface LineSelect {
   onChange: (on: boolean) => void;
 }
 
+export function LineName(props: { account: Account; name: string; class: string; select?: LineSelect }) {
+  if (props.select) return <span class={props.class}>{props.name}</span>;
+  return (
+    <a class={props.class} href={accountHref(props.account.id)} title={props.name}>
+      {props.name}
+    </a>
+  );
+}
+
 export function LinePick(props: { select: LineSelect }) {
   const { select } = props;
   return (
-    <label class="al-pick">
+    <label class="al-pick" title={select.label}>
       <input
         type="checkbox"
         class="b-check"
@@ -320,9 +331,7 @@ export function LineCells(props: LineProps & { note?: string }) {
   return (
     <>
       <span class="al-who">
-        <a class="al-name" href={accountHref(a.id)} title={props.name}>
-          {props.name}
-        </a>
+        <LineName account={a} name={props.name} class="al-name" select={props.select} />
         {props.plan && <PlanPill name={props.plan.name} step={props.plan.step} about={props.plan.about} />}
         {a.source === "home" && <StateChip tone="info">{t("fromHome")}</StateChip>}
       </span>

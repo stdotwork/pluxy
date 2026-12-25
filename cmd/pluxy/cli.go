@@ -70,13 +70,15 @@ type opts struct {
 	tools                                          stringSliceFlag
 	linkFor                                        time.Duration
 	linkName, linkAddress                          string
+	moveAccounts, deviceAccounts                   string
 	computers                                      int
 	requestID                                      string
 	session                                        string
 	ifMatch, label, errorCode, health, fields      string
 	maxAge, bucket, pkg, location, requestTrace    string
 	buckets                                        int
-	quotaOnly, cancel                              bool
+	quotaOnly, onlyHere, cancel                    bool
+	brief                                          bool
 }
 
 func installSourceFlags(fs *flag.FlagSet, o *opts) {
@@ -262,6 +264,7 @@ var commands = []command{
 			fs.StringVar(&o.label, "label", "", "a name for the account (one line, at most 64 characters)")
 			signInFlags(fs, o)
 			fs.BoolVar(&o.quotaOnly, "quota-only", false, "only show this account's quota and route no requests to it")
+			onlyHereFlag(fs, o)
 			fs.BoolVar(&o.keepProxy, "keep-proxy", false, "with --login-proxy: save that proxy as the account's proxy_url, so its requests keep using it")
 			updateExistingFlag(fs, o)
 		},
@@ -287,12 +290,13 @@ var commands = []command{
 		summary: "move a sign-in or an API key this pluxy holds itself to its home: the home takes it (a sign-in with its refresh token) and lends it back to this pluxy; this pluxy's own copy goes only once the home has it, and a sign-in is then refreshed only by the home",
 		run:     runAccountMoveToHome},
 	{words: "account set", args: []string{"id", "name=value"}, more: true, routes: []string{"PATCH /accounts/{id}"},
-		summary: "change an account: disabled (true or false), label (its name), priority, weight, quota_only (true: only show its quota), spend_paid_usage (true: use paid extra usage when the plan runs out), disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts, settings (null sets any but disabled back), or api_key=- (reads a new API key from standard input)",
+		summary: "change an account: disabled (true or false), only_here (true: it stays on this computer; false: it goes to the home), label (its name), priority, weight, quota_only (true: only show its quota), spend_paid_usage (true: use paid extra usage when the plan runs out), disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts, settings (null sets any but disabled and only_here back), or api_key=- (reads a new API key from standard input)",
 		run:     runAccountSet},
 	{words: "account import", args: []string{"file"}, routes: []string{"POST /accounts/import", "POST /vertex/import", "POST /codex/import"},
 		summary: "add an account from a credential file: a Google service account key (a JSON object with a private_key and a project_id) is imported as a Vertex account, a Codex auth.json (with tokens or an auth_mode) as a Codex account, any other file as a CLIProxyAPI credential file (- reads a service account key or an auth.json from standard input); to move Codex's own sign-in into pluxy, use pluxy setup use-sign-in codex",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.location, "location", "", "Vertex region for a Google service account key, such as us-central1 (default: global)")
+			onlyHereFlag(fs, o)
 		},
 		run: runAccountImport},
 	{words: "account list", routes: []string{"GET /accounts"}, summary: "every account and its state",

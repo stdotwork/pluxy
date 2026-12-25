@@ -11,7 +11,7 @@ export const FIRST = {
     about: "Another computer of yours is your home and keeps the sign-ins.",
   },
   steps: "Setup steps",
-  rail: ["Where it runs", "Found", "Install", "Accounts", "Tools", "Done"],
+  rail: ["Where it runs", "Accounts", "Tools", "Done"],
   startingHeading: "Setting up pluxy on this computer…",
   damaged: "The app could not read its saved settings, so it is starting fresh.",
 };
@@ -32,6 +32,8 @@ export const FORM = {
   connected: "Connected",
   waiting: "Waiting for the key…",
   note: "Next, a window asks for its management key.",
+  noteHere:
+    "The app signs in by itself when it finds this pluxy's config on this computer. Otherwise a window asks for its management key.",
   keyAbout: "Where to find the key",
   keyWhere:
     "pluxy shows it once, in the terminal where it first starts. If you no longer have it, run pluxy key rotate-management --show-key on the computer pluxy runs on: it makes a new one and shows it once.",
@@ -402,7 +404,7 @@ export function stateHeading(c: Connection): string {
 
 const inBackground = (c: Connection) => c.mode === "managed" && c.core?.background === true;
 
-export const quitStops = (c: Connection) => c.mode === "managed" && !inBackground(c);
+export const quitStops = (c: Connection) => c.quit_stops ?? (c.mode === "managed" && !inBackground(c));
 
 export function whoRuns(c: Connection): string | undefined {
   if (needsSeparateProgram(c)) return undefined;
