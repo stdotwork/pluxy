@@ -90,19 +90,13 @@
       "want": {"code":"server_error","message":"upstream overloaded","type":"server_error", "pluxy": "(volatile)"}
     },
     {
-      "path": "then[0].status",
-      "kind": "gap",
-      "reason": "When every account is cooling after an upstream failure, today's core answers 503 auth_unavailable; the new core answers 429 model_cooldown, as for any cooldown, with the same Retry-After.",
-      "want": 429
-    },
-    {
       "path": "then[0].body.error",
-      "kind": "gap",
-      "reason": "Follows from the status: the new core's model_cooldown error in place of today's auth_unavailable.",
+      "kind": "intended",
+      "reason": "The new core words the reply itself: its model_cooldown code, when to try again and the upstream's last error, in place of today's auth_unavailable.",
       "want": {
         "code": "model_cooldown",
-        "message": "every account for model \"gpt-test\" is cooling down; try again in 30s",
-        "type": "rate_limit_error",
+        "message": "every account for model \"gpt-test\" is cooling down; try again in 30s (last error: server_error: upstream overloaded)",
+        "type": "server_error",
         "pluxy": "(volatile)"
       }
     }

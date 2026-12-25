@@ -951,7 +951,7 @@ func (s *wsSocket) quotaStops(e *llm.Error) bool {
 	if !e.QuotaResetsAt.IsZero() || e.Exhausted.Until.IsZero() {
 		return true
 	}
-	if e.Status != http.StatusTooManyRequests || s.src == nil {
+	if s.src == nil {
 		return false
 	}
 	g, release := s.src.Acquire()
