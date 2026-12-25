@@ -1026,6 +1026,9 @@ fn run(app: &AppHandle) -> Result<(), String> {
 }
 
 fn install_bundled(app: &AppHandle) -> Result<(), String> {
+    wait_for("the app to have started pluxy", || {
+        (!app.state::<App>().conn.read().starting).then_some(())
+    })?;
     let state = app.state::<App>();
     let (managed, caller) = {
         let mut conn = state.conn.grab();

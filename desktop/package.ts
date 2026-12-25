@@ -1506,6 +1506,7 @@ function snapshots(binary: string): string {
 
 interface CarriedCore {
   overlay: string;
+  config: string;
   env: Record<string, string>;
 }
 
@@ -1531,15 +1532,21 @@ export async function carriedCore(
   );
   const core = cores[version] as BundledCore;
   const overlay = join(work, "tauri.carried-core.conf.json");
-  writeFileSync(overlay, JSON.stringify({ bundle: bundledConfig(core, work, hostTriple(), toolsDir) }));
+  const config = JSON.stringify({ bundle: bundledConfig(core, work, hostTriple(), toolsDir) });
+  writeFileSync(overlay, config);
   return {
     overlay,
+    config,
     env: { PLUXY_BUNDLED_CORE: core.manifest, PLUXY_BUNDLED_APP_TOOLS: join(toolsDir, "index.json") },
   };
 }
 
 function releasePackage(appImages: string[], carried?: CarriedCore): boolean {
-  run("cargo", ["build", "--locked", "--example", "validate-release-config"], tauriDir);
+  const configured = {
+    ...(process.env as Record<string, string>),
+    ...(carried ? { TAURI_CONFIG: carried.config } : {}),
+  };
+  run("cargo", ["build", "--locked", "--example", "validate-release-config"], tauriDir, configured);
   run(
     tauriCommand[0] as string,
     [
@@ -1566,7 +1573,7 @@ function releasePackage(appImages: string[], carried?: CarriedCore): boolean {
       binary,
       ...appImages.map((p) => resolve(p)),
     ],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    { encoding: "utf8", env: configured, stdio: ["ignore", "pipe", "pipe"] },
   );
   const said = `${validator.stdout}${validator.stderr}`.trim();
   const refused = /^release configuration refused: (.*)$/m.exec(said);

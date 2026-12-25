@@ -268,6 +268,7 @@ fn apply_install_choices(app: &AppHandle) {
     show_status(app, &v);
     let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
 }
+
 fn follow_other_core(app: &AppHandle) {
     let st = app.state::<App>();
     let view = st.conn.read();
@@ -331,7 +332,7 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
     let (width, height, place) = window::opening(app, prefs.geometry);
     let mut builder = WindowBuilder::new(app, WINDOW)
         .title(DISPLAY_NAME)
-        .maximized(prefs.maximized)
+        .maximized(prefs.maximized && cfg!(not(target_os = "linux")))
         .inner_size(width, height)
         .min_inner_size(window::MIN_SIZE.0, window::MIN_SIZE.1);
     if let Some((x, y)) = place {
@@ -368,6 +369,9 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
             }
         });
     w.add_child(main, LogicalPosition::new(0.0, 0.0), size)?;
+    if prefs.maximized && cfg!(target_os = "linux") {
+        w.maximize()?;
+    }
     Ok(())
 }
 

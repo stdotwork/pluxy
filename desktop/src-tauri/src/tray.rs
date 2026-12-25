@@ -172,7 +172,7 @@ fn read_live(app: &AppHandle, told: &mut Told) -> Live {
     let glance = body("/glance");
     #[cfg(target_os = "linux")]
     if let Some(glance) = &glance {
-        told.tell(app, glance, &body);
+        told.tell(app, glance, body);
     }
     #[cfg(not(target_os = "linux"))]
     let _ = told;

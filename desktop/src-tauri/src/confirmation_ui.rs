@@ -6,13 +6,20 @@ use tauri::Manager;
 mod look;
 pub(crate) use look::prefers_dark;
 
+fn selectable(label: &gtk::Label) {
+    if let Some(settings) = gtk::Settings::default() {
+        settings.set_gtk_label_select_on_focus(false);
+    }
+    label.set_selectable(true);
+}
+
 fn text_view(text: &str) -> gtk::ScrolledWindow {
     text_view_of(text, 320)
 }
 
 fn text_view_of(text: &str, height: i32) -> gtk::ScrolledWindow {
     let label = gtk::Label::new(Some(text));
-    label.set_selectable(true);
+    selectable(&label);
     label.set_xalign(0.0);
     label.set_yalign(0.0);
     label.set_line_wrap(true);
@@ -31,7 +38,7 @@ fn wrapped(text: &str, width: i32, max_height: i32) -> gtk::ScrolledWindow {
     label.set_max_width_chars(width);
     label.set_xalign(0.0);
     label.set_yalign(0.0);
-    label.set_selectable(true);
+    selectable(&label);
     let scroll = gtk::ScrolledWindow::new(None::<&gtk::Adjustment>, None::<&gtk::Adjustment>);
     scroll.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
     let line = label.create_pango_layout(Some("Xg")).pixel_size().1.max(1);
