@@ -60,6 +60,10 @@ have run it. Extensions mark this through `Retryable` and the scope of the error
 - A 200 stream whose first event is an error is handled as the same HTTP status would be.
   `sdk.RelayStream` and the Codex extension hold a stream's start and keep-alive events until the
   first content, so such an error comes first and the client sees nothing twice.
+- A model request that took a dead idle connection is sent once more by the SDK, inside one attempt
+  ([Dropped connections](../reference/protocol.md#dropped-connections)). When that fails too, it is
+  not safe to retry. A model pool still moves to its next member, so each member can add a second
+  send.
 - Any other 5xx is not retried, because the upstream may have run the request and billed for it.
 - A 401 on a sign-in account first renews the credential and retries once.
 - A prompt over the model's context window fails that request alone and blocks nothing.

@@ -39,7 +39,26 @@ import (
 // passes it to ApplyPayload (protocol minor version 15). A call core asks to capture (protocol
 // minor version 13) records each request and what came back, without its secrets, and the SDK
 // reports them to core before the call's terminal event; a response body is recorded as it is
-// read, its start and end only. Use the handler's context on requests so the transport can
+// read, its start and end only.
+//
+// A model request that took an idle connection which then failed before any reply byte is sent
+// once more, on a connection of its own made as for a tracked request: the server or something on
+// the way had usually dropped the idle connection. A reset or a closed connection counts only
+// within 2 seconds, silence (an HTTP/2 ping that goes unanswered, a TCP timeout) within 45. Having
+// seen no reply byte does not prove that the provider did not run the request, so it may run it,
+// and bill it, twice. This covers a POST with GetBody in a generate, count or session turn call
+// and in an endpoint call that compacts, counts input tokens or embeds. It never covers a request
+// that joined others on a busy HTTP/2 connection, a tracked request, one that one of the call's
+// timeouts ended, one that was cancelled, one whose body could not be read or did not match its
+// ContentLength, or an HTTP/2 request whose stream the server reset or whose connection it closed
+// after a GOAWAY that covers the request. GetBody must return a new reader of the whole body each
+// time. Both sends share the call's timeouts and one entry in its capture. The second one has 5
+// seconds to connect and 10 more for the TLS handshake; when it gets no connection the request
+// fails, naming both failures. Once the first send failed, no error and no timeout of the request
+// is retryable, since the first send may have run. This adds at most one send per attempt on an
+// account.
+//
+// Use the handler's context on requests so the transport can
 // access UpstreamInfo and core's cancellation: a request without it uses no proxy, no headers
 // and no payload rules and is not recorded. A request tracked with TrackSend or TrackSendContext
 // goes through a copy of base made for it alone, through the account's proxy if it has one, with
@@ -97,7 +116,7 @@ func (t upstreamTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	if wantsNewConn(req.Context()) {
 		rt, err = t.oneShot(info.ProxyURL)
 	} else {
-		rt, err = t.transport(info.ProxyURL)
+		rt, err = t.reusing(info)
 	}
 	if err != nil {
 		if req.Body != nil {

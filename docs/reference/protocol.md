@@ -263,6 +263,26 @@ to `total_ms`. A `header_ms` the user set, on the account or for all, is always 
   reported retryable once any of it may have been written, since a second attempt could make it
   twice (`sdk.TrackSend`).
 
+### Dropped connections
+
+The Go SDK sends a model request once more, on a new connection, when the idle upstream connection
+it took turns out to be dead: reset or closed within 2 seconds, or silent (an HTTP/2 ping or TCP
+that times out) within 45, and in both cases before any reply byte.
+
+- **The upstream may run, and bill, the request twice.** Having seen no reply byte does not prove
+  that it did not run the first send. So once that send failed, no connection error or timeout of
+  the request is reported `retryable`. An answer to the second send, such as a 429, is reported as
+  usual.
+- **It covers calls that only ask a model something**: `generate`, `count_tokens`, session turns,
+  and `endpoint` calls that compact, count input tokens or embed. Calls that create something
+  upstream, other operations and requests sent through `sdk.TrackSend` are never sent again.
+- **An answer from the server is not a dropped connection**: a reset HTTP/2 stream or a GOAWAY that
+  covers the request is not sent again. The SDK cannot see one that is followed by silence, or that
+  is lost because the server refused a large body early.
+- The second send has 5 seconds to connect and 10 more for the TLS handshake. It shares the call's
+  `timeouts`, and upstream capture shows the two as one exchange.
+- The request needs a `GetBody` that returns a new reader of the whole body each time.
+
 ## The request
 
 A request is an ordered list of typed items plus options, modelled on Vercel's AI SDK Language Model
