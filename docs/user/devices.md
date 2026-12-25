@@ -238,7 +238,8 @@ The device runs the version of each extension the home runs. If it cannot get th
 example, a bundled extension while the two run different pluxy versions), it keeps its own and retries
 every 10 minutes; update pluxy on one side so both match. `pluxy ext pin` stays the device's own
 choice. When the home removes an extension, the device turns it off but keeps it installed. It stays on
-while an account of the device's own uses it.
+while an account of the device's own uses it, and so does the add-on of a coding tool: disconnecting
+Claude Code on the home leaves it connected on the device.
 
 ### Usage
 

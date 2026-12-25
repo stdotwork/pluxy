@@ -56,6 +56,15 @@ var clientPackages = map[string]string{
 	"kilo":           "pluxy/kilo-setup",
 }
 
+func isToolAddon(pkg string) bool {
+	for _, addon := range clientPackages {
+		if addon == pkg {
+			return true
+		}
+	}
+	return false
+}
+
 func connectToolID(tool string) (string, bool) {
 	id, ok := clientSnippetID(tool)
 	return id, ok && connectable(id)

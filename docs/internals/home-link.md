@@ -248,7 +248,8 @@ home. It installs the home's version (newer or older) from the source it install
 first registry that offers it. When none does, it keeps its version, logs why once, and retries
 every 10 minutes and when the home's version changes. A pin on the device holds its version. A
 version rolled back after crashing is not installed again until the home runs another one. When the
-home removes an extension, the device turns it off and keeps it as its own. The device never removes
+home removes an extension, the device turns it off and keeps it as its own; a coding-tool add-on
+stays on, since the home removes its own when it disconnects that tool. The device never removes
 an extension because of the home.
 
 ## Moves
