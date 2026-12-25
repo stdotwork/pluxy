@@ -270,8 +270,9 @@ it took turns out to be dead: reset or closed within 2 seconds, or silent (an HT
 that times out) within 45, and in both cases before any reply byte.
 
 - **The upstream may run, and bill, the request twice.** Having seen no reply byte does not prove
-  that it did not run the first send. So once that send failed, no error or timeout of the request
-  is reported `retryable`.
+  that it did not run the first send. So once that send failed, no connection error or timeout of
+  the request is reported `retryable`. An answer to the second send, such as a 429, is reported as
+  usual.
 - **It covers calls that only ask a model something**: `generate`, `count_tokens`, session turns,
   and `endpoint` calls that compact, count input tokens or embed. Calls that create something
   upstream, other operations and requests sent through `sdk.TrackSend` are never sent again.
