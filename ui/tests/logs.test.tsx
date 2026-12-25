@@ -762,7 +762,7 @@ test("a trace that has no log, and one that is too big, say so", async () => {
   );
   const a = await missing.mount("failed");
   expect(notices(a.root)).toEqual([
-    "No log is kept for this request. pluxy keeps logs of its latest failed requests, and of every request only while Log every request is on. Logging settings",
+    "No log is kept for this request. pluxy keeps logs of its latest requests that failed at an account, and of every request only while Log every request is on. Logging settings",
   ]);
   await a.unmount();
   unmounts.pop();

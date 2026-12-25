@@ -166,12 +166,13 @@ type requestEntry struct {
 	panicked   bool
 }
 
-func (e *requestEntry) failed() bool {
-	return e.status >= 400 || e.panicked || e.trace != nil && e.trace.failed
+func (e *requestEntry) needsErrorLog() bool {
+	reached := e.trace != nil && e.trace.attempts > 0
+	return e.panicked || reached && (e.status >= 400 || e.trace.failed)
 }
 
 func (l *RequestLog) write(e *requestEntry) {
-	if l == nil || !l.All && !e.failed() {
+	if l == nil || !l.All && !e.needsErrorLog() {
 		return
 	}
 	e.body, e.bodyCut = l.cut(e.body), true
