@@ -51,6 +51,8 @@ import (
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
+const faultWait = 3 * time.Second
+
 type Options struct {
 	ConfigPath string
 	SafeMode   bool
@@ -798,7 +800,9 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 	next.errorSecrets = newErrorSecrets(secrets)
 	next.RequestLog = &server.RequestLog{Dir: c.logs.Dir(), All: cfg.Logs.RequestLog, ErrorMaxFiles: cfg.Logs.ErrorLogs(),
 		Redact: protocol.NewRedactor(secrets...), Trim: c.logs.Trim, Writer: c.logWriter}
-	router, err := route.New(cfg.Routing, c.configured(next), attempt, c.state)
+	routing := cfg.Routing
+	routing.FaultWait = faultWait
+	router, err := route.New(routing, c.configured(next), attempt, c.state)
 	if err != nil {
 		c.discard(next, prev)
 		return nil, fmt.Errorf("config: %w", err)

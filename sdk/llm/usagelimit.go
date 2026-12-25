@@ -18,6 +18,8 @@ type UsageLimit struct {
 	WindowMinutes int64
 	// LastError summarises the last upstream failure, as "code: message".
 	LastError string
+	// Until is what the person can do before the reset, as a sentence; empty when nothing.
+	Until string
 	// At is when the limit was found: the reset's countdown starts there.
 	At time.Time
 }
@@ -45,6 +47,9 @@ func (u *UsageLimit) Message() string {
 	msg := fmt.Sprintf("%s has reached its %s. It resets in %s, at %s", who, limit, u.countdown(), u.ResetsAt.Local().Format(at))
 	if u.WindowMinutes == 0 && u.LastError != "" {
 		msg += fmt.Sprintf(" (last error: %s)", u.LastError)
+	}
+	if u.Until != "" {
+		msg += ". " + u.Until
 	}
 	return msg
 }
