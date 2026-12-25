@@ -365,7 +365,7 @@ func TestAnAnsweredTestEndsASignInRefusalAndLeavesAProviderRefusal(t *testing.T)
 	h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a", "b")...)
 	h.on("a", keyRefused())
 	h.takeOut("m")
-	if !h.r.state.Answered("a") {
+	if !h.r.state.Answered(Account{ID: "a"}, "m") {
 		t.Fatal("Answered = false for an account out for a refused sign-in, want its refusal ended")
 	}
 	if got := h.healthOf("a"); got.State != HealthOK {
@@ -373,7 +373,7 @@ func TestAnAnsweredTestEndsASignInRefusalAndLeavesAProviderRefusal(t *testing.T)
 	}
 	h.on("b", closed())
 	h.takeOut("m")
-	if h.r.state.Answered("b") {
+	if h.r.state.Answered(Account{ID: "b"}, "m") {
 		t.Fatal("Answered = true for an account the provider closed, want its refusal to stay")
 	}
 }

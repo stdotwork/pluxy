@@ -54,11 +54,12 @@ type block struct {
 	exhausted bool
 	check     time.Time
 	pass      bool
+	yields    bool
 	why       string
 	since     time.Time
 }
 
-func (b *block) live(now time.Time) bool { return b.until.After(now) && !b.pass }
+func (b *block) live(now time.Time) bool { return b.until.After(now) && !b.pass && !b.yields }
 
 type scopeState struct {
 	blocks [numBlockKinds]block
@@ -760,8 +761,8 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 	if accepted(e) {
 		s.streakOK(a.ID, seq)
 	}
-	st := s.scopes[key]
-	if st != nil && st.won > seq {
+	st, yields := s.scopes[key], requestsOwn404(e)
+	if st != nil && (st.won > seq || yields && st.blocks[kindIndex(kind)].live(now)) {
 		return
 	}
 	s.maybeSweep(now)
@@ -777,6 +778,9 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 		}
 	}
 	b := &st.blocks[kindIndex(kind)]
+	if b.yields && !yields {
+		*b = block{}
+	}
 	var until time.Time
 	source, why, word := SourceBackoff, "", false
 	switch {
@@ -806,7 +810,7 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 	}
 	if word && seq >= b.mark || until.After(b.until) {
 		s.set(b, key, kind, until, source, why, now)
-		b.window = e.QuotaWindowMinutes
+		b.window, b.yields = e.QuotaWindowMinutes, yields
 	}
 	if seq >= b.mark {
 		b.mark, b.reason = seq, e
@@ -920,6 +924,9 @@ func classify(e *llm.Error) (kind, scope string, fixed, base, ceiling time.Durat
 		}
 	case llm.CodeNotFound:
 		kind, fixed = blockCooldown, notFoundCooldown
+		if !e.Retryable {
+			fixed, base, ceiling = 0, failureBackoffBase, failureBackoffMax
+		}
 		if scope == "" {
 			scope = scopeModel
 		}

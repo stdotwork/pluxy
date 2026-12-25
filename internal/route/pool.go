@@ -193,12 +193,20 @@ func (c *call) inPool(t target) bool {
 }
 
 func (c *call) memberFailure(t target, e *llm.Error) *llm.Error {
+	if e != nil && requestsOwn404(e) && !c.anotherIsFree(t.a) {
+		return nil
+	}
 	if e == nil || !c.inPool(t) || !endpointFailure(e) {
 		return e
 	}
 	scoped := *e
 	scoped.Scope = llm.ScopeModel
 	return &scoped
+}
+
+func (c *call) anotherIsFree(a *Account) bool {
+	now := c.r.now()
+	return slices.ContainsFunc(c.capable, func(t target) bool { return t.a.ID != a.ID && c.r.standing(t, now, false).free() })
 }
 
 func (c *call) memberMovesOn(t target, e *llm.Error, tried map[targetKey]bool) bool {

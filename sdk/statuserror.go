@@ -95,7 +95,7 @@ func RefusesModel(message string) bool {
 //   - 401: auth, credential, retryable; a 403 whose message RefusesModel: permission, model,
 //     retryable; other 403 and 402: permission, credential, retryable;
 //   - 404: not_found, model; retryable when the code is "model_not_found" or the message names
-//     Options.Model;
+//     Options.Model, as NamesModel says;
 //   - 429: rate_limit, model (credential without Options.Model), retryable, and quota for the code
 //     "insufficient_quota" or when limitkind.Of says the error's text names a used-up quota;
 //     RetryAfterMS from RateLimitRetryAfter: Retry-After, and for rate_limit the documented
@@ -145,7 +145,7 @@ func StatusError(status int, header http.Header, raw []byte, opts StatusOptions)
 		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeCredential, true
 	case status == http.StatusNotFound:
 		e.Code, e.Scope = llm.CodeNotFound, llm.ScopeModel
-		e.Retryable = e.ProviderCode == "model_not_found" || (opts.Model != "" && strings.Contains(e.Message, opts.Model))
+		e.Retryable = e.ProviderCode == "model_not_found" || NamesModel(e.Message, opts.Model)
 	case status == http.StatusTooManyRequests:
 		e.Code, e.Scope, e.Retryable = llm.CodeRateLimit, llm.ScopeModel, true
 		if opts.Model == "" {

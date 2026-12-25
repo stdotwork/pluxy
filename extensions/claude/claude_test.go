@@ -80,6 +80,7 @@ func TestUpstreamError(t *testing.T) {
 			"Anthropic-Ratelimit-Unified-Status": "rejected", "Anthropic-Ratelimit-Unified-Reset": itoa(int(reset)),
 		}, `{"type":"error","error":{"type":"rate_limit_error","message":"limit reached"}}`), llm.CodeQuota, llm.ScopeCredential, true, 80 * 60 * 1000},
 		{"bad key", response(401, nil, `{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}`), llm.CodeAuth, llm.ScopeCredential, true, 0},
+		{"another resource whose ID holds the model's name", response(404, nil, `{"type":"error","error":{"type":"not_found_error","message":"file: file_claude-nope"}}`), llm.CodeNotFound, llm.ScopeModel, false, 0},
 		{"unknown model", response(404, nil, `{"type":"error","error":{"type":"not_found_error","message":"model: claude-nope"}}`), llm.CodeNotFound, llm.ScopeModel, true, 0},
 		{"server error", response(500, nil, `{"type":"error","error":{"type":"api_error","message":"boom"}}`), llm.CodeUpstream, llm.ScopeEndpoint, false, 0},
 		{"bad request", response(400, nil, `{"type":"error","error":{"type":"invalid_request_error","message":"bad"}}`), llm.CodeInvalidRequest, llm.ScopeRequest, false, 0},

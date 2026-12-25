@@ -634,16 +634,148 @@ func TestCheckEndingABlockStartsTheBackoffOver(t *testing.T) {
 	}
 }
 
-func TestMissingModelLeavesHealthOK(t *testing.T) {
+func modelMissing(model string) script {
+	return fail(llm.Error{Code: llm.CodeNotFound, Status: 404, Retryable: true, Scope: llm.ScopeModel, Message: "no such model: " + model})
+}
+
+func TestMissingModelLeavesHealthOKAndIsNamed(t *testing.T) {
 	h := newHarness(t, Config{}, accts("a")...)
-	h.on("a", fail(llm.Error{Code: llm.CodeNotFound, Status: 404, Scope: llm.ScopeModel, Message: "no such model"}))
+	h.on("a", modelMissing("m"), ok())
 	h.run(h.req("m"))
-	if got := h.healthOf("a"); got.State != HealthOK || got.Until != nil {
-		t.Errorf("health = %+v, want ok", got)
+	got := h.healthOf("a")
+	if got.State != HealthOK || got.Until == nil || got.Until.Sub(h.now) != 12*time.Hour {
+		t.Errorf("health = %+v, want ok, with when the model is tried again", got)
+	}
+	if got.Why != "model m: no such model: m" || got.Source != SourceBackoff || got.Action != ActionWait {
+		t.Errorf("health = %+v, want it to name the model and what the provider said", got)
 	}
 	rt := h.r.state.Runtime(Account{ID: "a"}, h.now)
 	if len(rt.Cooldowns) != 1 || rt.Cooldowns[0].Scope != llm.ScopeModel || rt.Cooldowns[0].Model != "m" || rt.Cooldowns[0].Until.Sub(h.now) != 12*time.Hour {
 		t.Errorf("cooldowns = %+v, want model m's for 12h", rt.Cooldowns)
+	}
+	h.runOK("other")
+	h.now = h.now.Add(12*time.Hour + time.Second)
+	if got := h.healthOf("a"); got.State != HealthOK || got.Until != nil || got.Why != "" {
+		t.Errorf("health once the block ended = %+v, want ok with nothing to say", got)
+	}
+}
+
+func itemMissing() script {
+	return fail(llm.Error{Code: llm.CodeNotFound, Status: 404, Scope: llm.ScopeModel, Message: "Item with id 'rs_123' not found."})
+}
+
+func TestARequestsOwn404HoldsNothing(t *testing.T) {
+	h := newHarness(t, Config{}, accts("a")...)
+	h.on("a", itemMissing(), ok())
+	if evs := h.run(h.req("m")); evs[0].Error == nil || evs[0].Error.Status != 404 {
+		t.Fatalf("got %+v, want the provider's 404", evs[0])
+	}
+	h.runOK("m")
+	h.wantAttempts("a", "a")
+	if rt := h.r.state.Runtime(Account{ID: "a"}, h.now); len(rt.Cooldowns) != 0 || rt.LastError != nil {
+		t.Errorf("held against the account: %+v, want nothing", rt)
+	}
+}
+
+func TestA404ThatNamesNoModelLetsAnotherAccountGoFirstForAMoment(t *testing.T) {
+	h := newHarness(t, Config{}, accts("a", "b")...)
+	h.on("a", itemMissing())
+	var held []time.Duration
+	for range 8 {
+		h.attempts = nil
+		h.run(h.req("m"))
+		h.wantAttempts("a")
+		until := h.healthOf("a").Until
+		if until == nil {
+			t.Fatalf("after %v nothing says how long a lets b go first", held)
+		}
+		held = append(held, until.Sub(h.now))
+		h.runOK("m")
+		h.wantAttempts("a", "b")
+		h.now = *until
+	}
+	if held[0] != 500*time.Millisecond || held[7] != 30*time.Second {
+		t.Errorf("held back %v, want half a second doubling to half a minute", held)
+	}
+
+	h = newHarness(t, Config{}, accts("a", "b")...)
+	h.on("a", itemMissing(), ok())
+	h.r.state.failure(h.r.accounts[1], "m", 0, &llm.Error{Code: llm.CodeRateLimit, Scope: llm.ScopeModel, RetryAfterMS: time.Hour.Milliseconds()}, h.now, 0)
+	h.run(h.req("m"))
+	h.runOK("m")
+	h.wantAttempts("a", "a")
+}
+
+func TestAnAccountThatLetsOthersGoFirstAfterA404IsUsedWhenNoOtherCan(t *testing.T) {
+	limited := func(h *harness) { h.on("b", rateLimited(time.Hour)); h.runOK("m"); h.wantAttempts("a", "b", "a") }
+	for _, tc := range []struct {
+		name string
+		stop func(h *harness)
+	}{
+		{"the other is rate limited", limited},
+		{"the other is at its concurrency limit", func(h *harness) {
+			s := h.r.Generate(context.Background(), h.req("m"))
+			s.Next()
+			h.t.Cleanup(s.Close)
+			h.wantAttempts("a", "b")
+		}},
+		{"the other got such a 404 too", func(h *harness) {
+			h.on("b", itemMissing(), ok())
+			h.run(h.req("m"))
+			h.wantAttempts("a", "b")
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			accounts := accts("a", "b")
+			accounts[1].MaxConcurrency = 1
+			h := newHarness(t, Config{}, accounts...)
+			h.on("a", itemMissing(), ok())
+			h.run(h.req("m"))
+			if got := planIDs(h.r.Plan(context.Background(), PlanRequest{Model: "m"})); !slices.Equal(got, []string{"b", "a"}) {
+				t.Errorf("plan = %v, want b before a", got)
+			}
+			tc.stop(h)
+			h.attempts = nil
+			h.runOK("m")
+			h.wantAttempts("a")
+		})
+	}
+}
+
+func TestAMissingModelOutweighsARequestsOwn404(t *testing.T) {
+	for name, order := range map[string][]script{
+		"missing model first": {modelMissing("m"), itemMissing()},
+		"missing model last":  {itemMissing(), modelMissing("m")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, Config{}, accts("a", "b")...)
+			for _, s := range order {
+				e := *s[0].Error
+				h.r.state.failure(h.r.accounts[0], "m", 0, &e, h.now, 0)
+			}
+			h.on("b", rateLimited(time.Hour))
+			h.run(h.req("m"))
+			h.wantAttempts("b")
+			if got := h.healthOf("a"); got.Until == nil || got.Until.Sub(h.now) != 12*time.Hour || got.Why != "model m: no such model: m" {
+				t.Errorf("health = %+v, want the missing model for 12 hours", got)
+			}
+		})
+	}
+}
+
+func TestAnAnsweredTestEndsTheBlockOfItsModelOnly(t *testing.T) {
+	h := newHarness(t, Config{}, accts("a")...)
+	h.on("a", modelMissing("m1"), modelMissing("m2"), ok())
+	h.run(h.req("m1"))
+	h.run(h.req("m2"))
+	h.r.state.Answered(Account{ID: "a"}, "m1(high)")
+	h.runOK("m1")
+	if evs := h.run(h.req("m2")); evs[0].Error == nil {
+		t.Error("m2 was served, want it still held: the test asked for m1")
+	}
+	h.wantAttempts("a", "a", "a")
+	if got := h.healthOf("a"); got.Why != "model m2: no such model: m2" {
+		t.Errorf("health = %+v, want m2 named", got)
 	}
 }
 
