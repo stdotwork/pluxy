@@ -102,6 +102,7 @@ const t = strings("routing.picture", {
 
 const RULES = "#/routing-rules";
 const SETTLES_MS = 320;
+const CLICK_LANDS_MS = 200;
 
 export interface PictureProps {
   plan: RoutePlan;
@@ -120,20 +121,33 @@ export interface PictureProps {
   run: RunFix;
 }
 
-function useFocusBack(busy: boolean) {
+function useFocusBack() {
   const root = useRef<HTMLDivElement>(null);
-  const [wanted, want] = useState<string>();
+  const wanted = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!wanted || busy) return;
-    want(undefined);
+    const moved = (e: FocusEvent) => {
+      if (e.target instanceof HTMLElement && e.target.dataset.focusKey !== wanted.current)
+        wanted.current = undefined;
+    };
+    document.addEventListener("focusin", moved);
+    return () => document.removeEventListener("focusin", moved);
+  }, []);
+  useEffect(() => {
+    const lost = document.activeElement === null || document.activeElement === document.body;
+    if (!wanted.current || !lost) return;
     const found = [...(root.current?.querySelectorAll<HTMLButtonElement>("[data-focus-key]") ?? [])].find(
-      (e) => e.dataset.focusKey === wanted,
+      (e) => e.dataset.focusKey === wanted.current,
     );
     const target = found?.disabled
-      ? found.closest(".rp-arrows")?.querySelector<HTMLElement>("button:not(:disabled)")
+      ? found.closest(".rp-arrows")?.querySelector<HTMLButtonElement>("button:not(:disabled)")
       : found;
-    if (target && document.activeElement !== target) target.focus();
-  }, [wanted, busy]);
+    if (!target) return;
+    wanted.current = target.dataset.focusKey;
+    target.focus();
+  });
+  const want = (key: string) => {
+    wanted.current = key;
+  };
   return { root, want };
 }
 
@@ -146,8 +160,10 @@ function Weight(props: { account: Account; name: string; save: (weight: number |
   useEffect(() => {
     if (editing) input.current?.focus();
   }, [editing]);
+  const open = useRef(false);
   const finish = (save: boolean) => {
-    if (text === undefined) return;
+    if (text === undefined || !open.current) return;
+    open.current = false;
     const next = text.trim() === "" ? null : Number(text);
     setText(undefined);
     if (save && (next === null || (Number.isInteger(next) && next >= 0)) && next !== (a.weight ?? null))
@@ -162,7 +178,10 @@ function Weight(props: { account: Account; name: string; save: (weight: number |
       <Button
         label={t("weightOf", { name: props.name })}
         buttonRef={button}
-        onClick={() => setText(a.weight === undefined ? "" : String(a.weight))}
+        onClick={() => {
+          open.current = true;
+          setText(a.weight === undefined ? "" : String(a.weight));
+        }}
       >
         {t("weight", { n: a.weight ?? 1 })}
       </Button>
@@ -180,7 +199,7 @@ function Weight(props: { account: Account; name: string; save: (weight: number |
         aria-label={t("weightOf", { name: props.name })}
         value={text}
         onInput={(e) => setText(e.currentTarget.value)}
-        onBlur={() => finish(true)}
+        onBlur={() => setTimeout(() => finish(true), CLICK_LANDS_MS)}
         onKeyDown={(e) => {
           if (e.key !== "Enter" && e.key !== "Escape") return;
           e.preventDefault();
@@ -537,7 +556,7 @@ export function RoutePicture(props: PictureProps) {
   const { plan, accounts, lines, naming } = props;
   const picture = pictureOf(plan, accounts);
   const { pool } = picture;
-  const { root, want } = useFocusBack(props.busy);
+  const { root, want } = useFocusBack();
   const [settled, setSettled] = useState<string>();
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);

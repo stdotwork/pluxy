@@ -132,13 +132,14 @@ test("an account moves up a group and back, keeps keyboard focus, and its priori
   await expect(arrow(page, "route-middle", "up")).toBeFocused();
   await arrow(page, "route-middle", "down").focus();
   await page.keyboard.press("Enter");
-  await expect.poll(async () => priority("route-middle")).toBe(0);
+  await expect.poll(async () => priority("route-middle")).toBe(-5);
   await settled(page);
-  await expect(group(page, 0)).toContainText("route-middle");
+  await expect(group(page, -5)).toContainText("route-middle");
   await expect(arrow(page, "route-middle", "down")).toBeFocused();
   await page.reload();
-  await expect(group(page, 0)).toContainText("route-middle");
+  await expect(group(page, -5)).toContainText("route-middle");
   await expect(group(page, 10)).not.toContainText("route-middle");
+  await core.mgmt("PATCH", "/accounts/route-middle", { priority: 0 });
 });
 
 test("an account set in the settings file cannot be moved or weighted, and links to its entry", async ({
@@ -652,7 +653,7 @@ test("the picture lists the accounts a request would try in core's order, and a 
   page,
 }) => {
   await openOrder(page);
-  const route = await core.mgmt<RoutePlan>("GET", "/route?model=alpha-model");
+  const route = await core.mgmt<RoutePlan>("GET", "/route?model=server-error");
   const ids = route.body.order.map((s) => s.id);
   expect(ids.length).toBeGreaterThan(1);
   await expect.poll(() => inOrder(page)).toEqual(ids);
@@ -661,10 +662,10 @@ test("the picture lists the accounts a request would try in core's order, and a 
     "href",
     `#/accounts/${encodeURIComponent(ids[0] ?? "")}`,
   );
-  await askAbout(page, "alpha-model");
+  await askAbout(page, "server-error");
   const account = picture(page).getByRole("combobox", { name: "Account", exact: true });
-  await choose(account, "alpha-2");
-  await expect.poll(() => inOrder(page)).toEqual(["alpha-2"]);
+  await choose(account, "route-top");
+  await expect.poll(() => inOrder(page)).toEqual(["route-top"]);
   await expect(routeRows(page).first()).toContainText("The account you picked");
   await choose(account, "Any account");
   await askAbout(page, "no-such-model");
