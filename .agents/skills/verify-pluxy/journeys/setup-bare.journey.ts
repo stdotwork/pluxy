@@ -4,28 +4,23 @@ export default async function (j: Journey) {
   const { page, step, expect, core } = j;
   await setHeight(page, 1000);
   const screen = (s: string) => page.locator(`[data-part="setup-step"][data-step="${s}"]`);
-  const primary = () => page.locator('[data-part="setup-foot"] [data-variant="primary"]');
   const skip = () => page.locator('[data-part="setup-foot"]').getByRole("button", { name: "Skip for now" });
 
-  await step("found", async () => {
+  const kinds = page.locator('[data-part="setup-provider"]');
+
+  await step("accounts", async () => {
     await signIn(j);
-    await expect(screen("found")).toBeVisible();
-    await expect(page.locator(".setup-looking")).toHaveCount(0, { timeout: 20000 });
+    await expect(screen("accounts")).toBeVisible();
+    await expect(kinds.first()).toBeVisible({ timeout: 20000 });
   });
-  j.note(`found: ${(await screen("found").innerText()).replace(/\s+/g, " ")}`);
-  await step("install", async () => {
-    await primary().click();
-    await expect(screen("install")).toBeVisible();
-  });
-  const ticked = await page.locator('[data-part="setup-pick"][data-state="ticked"]').evaluateAll((els) => els.map((e) => e.getAttribute("data-pick")));
-  j.note(`pre-ticked: ${ticked.join(", ") || "none"}`);
-  if (ticked.length === 0) await page.locator('[data-pick="pluxy/openai-compatible"] input').check();
+  j.note(`accounts: ${(await screen("accounts").innerText()).replace(/\s+/g, " ")}`);
   await step("installed", async () => {
-    await primary().click();
-    await expect(screen("accounts")).toBeVisible({ timeout: 60000 });
+    await kinds.first().getByRole("button", { name: "Add", exact: true }).click();
+    await expect(kinds.first().locator('[data-part="method"]').first()).toBeVisible({ timeout: 60000 });
   });
   const pkgs = await core.mgmt("GET", "/packages");
   j.note(`GET /packages: ${pkgs.body.packages.map((p: { id: string; state: string }) => `${p.id} ${p.state}`).join(", ")}`);
+  expect(pkgs.body.packages).toHaveLength(1);
   await step("accounts-skipped", async () => {
     await skip().click();
     await expect(screen("tools")).toBeVisible();

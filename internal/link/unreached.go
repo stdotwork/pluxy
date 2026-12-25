@@ -7,7 +7,6 @@ import (
 	"net/url"
 	"slices"
 	"strings"
-	"syscall"
 
 	"github.com/stdotwork/pluxy/internal/thismachine"
 	"github.com/stdotwork/pluxy/management"
@@ -62,7 +61,7 @@ func unreached(addresses []string, errs map[string]error, ifaces []net.Addr) (co
 			return "", ""
 		}
 		err = errs[address]
-		if errors.Is(err, syscall.ECONNREFUSED) {
+		if refused(err) {
 			return management.HomeNotRunning, "your home's computer answers, but pluxy on it does not. Check that pluxy runs there, and make another join code if its port changed"
 		}
 		ip, perr := netip.ParseAddr(u.Hostname())
@@ -80,7 +79,7 @@ func unreached(addresses []string, errs map[string]error, ifaces []net.Addr) (co
 		switch kind := addressKind(ip); {
 		case kind == management.AddressTailnet && !tailnet, kind == management.AddressHome && !here:
 			elsewhere = true
-		case kind == management.AddressHome && (errors.Is(err, syscall.EHOSTUNREACH) || errors.Is(err, syscall.EHOSTDOWN)):
+		case kind == management.AddressHome && hostAway(err):
 			off = true
 		case kind != management.AddressOther && timedOut(err):
 			silent = true

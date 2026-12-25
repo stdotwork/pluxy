@@ -56,31 +56,14 @@ const AGENTS =
 function catalog(repoDir: string): string {
   const all = JSON.parse(readFileSync(join(repoDir, "extensions", "codex", "client_models.json"), "utf8"));
   const t = all.models.find((m: { slug: string }) => m.slug === "gpt-6-luna");
+  const { auto_compact_token_limit: _none, base_instructions: _same, cpa_capabilities: _proxy, ...kept } = t;
   const entry = {
-    slug: "gpt-6-luna",
-    display_name: EDITS.display_name,
-    description: t.description,
-    default_reasoning_level: t.default_reasoning_level,
-    supported_reasoning_levels: t.supported_reasoning_levels,
-    shell_type: t.shell_type,
-    visibility: "list",
-    supported_in_api: t.supported_in_api,
+    ...kept,
+    ...EDITS,
     priority: 0,
-    support_verbosity: t.support_verbosity,
-    default_verbosity: t.default_verbosity,
-    apply_patch_tool_type: t.apply_patch_tool_type,
-    web_search_tool_type: t.web_search_tool_type,
-    truncation_policy: t.truncation_policy,
-    supports_image_detail_original: t.supports_image_detail_original,
-    context_window: EDITS.context_window,
-    max_context_window: t.max_context_window,
-    experimental_supported_tools: t.experimental_supported_tools,
-    input_modalities: t.input_modalities,
-    supports_search_tool: t.supports_search_tool,
-    tool_mode: t.tool_mode,
-    default_reasoning_summary: t.default_reasoning_summary,
-    model_messages: { instructions_template: t.model_messages.instructions_template },
-    auto_review_model_override: "gpt-6-luna",
+    upgrade: null,
+    auto_review_model_override: SETTINGS.approval_model,
+    pluxy_edited: Object.keys(EDITS),
   };
   return `${JSON.stringify({ models: [entry] }, null, 2)}\n`;
 }
@@ -159,7 +142,19 @@ function configs(home: string, repoDir: string, login: string) {
     keyring,
     badcat,
     served: SERVED,
-    missing: ["claude-fixture"],
+    imported_without_template: {
+      slug: "claude-fixture",
+      display_name: "claude-fixture",
+      upstream: "claude-fixture",
+      description: "",
+      context_window: 200000,
+      input_modalities: ["text"],
+      reasoning: [],
+      default_reasoning: "",
+      visible: true,
+      tool_search: false,
+      non_codex: false,
+    },
     edits: EDITS,
     settings_input: SETTINGS,
     bytes: {

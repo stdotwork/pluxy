@@ -6,19 +6,16 @@ export default async function (j: Journey) {
   const screen = (step: string) => page.locator(`[data-part="setup-step"][data-step="${step}"]`);
   const primary = () => page.locator('[data-part="setup-foot"] [data-variant="primary"]');
 
-  await step("found", async () => {
+  const kind = page.locator('[data-part="setup-provider"][data-provider="claude"]');
+
+  await step("accounts", async () => {
     await signIn(j);
-    await expect(screen("found")).toBeVisible();
-    await expect(screen("found").getByText("Claude Code")).toBeVisible();
-  });
-  await step("install", async () => {
-    await primary().click();
-    await expect(screen("install")).toBeVisible();
-    await expect(page.locator('[data-pick="pluxy/claude"] input')).toBeChecked();
+    await expect(screen("accounts")).toBeVisible();
+    await expect(kind).toContainText("Claude Code is installed on this computer");
   });
   await step("installed", async () => {
-    await page.getByRole("button", { name: "Install Claude" }).click();
-    await expect(screen("accounts")).toBeVisible();
+    await kind.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(kind.locator('[data-part="method"]').first()).toBeVisible({ timeout: 20000 });
   });
   const packages = await core.mgmt("GET", "/packages");
   j.note(`GET /packages: ${packages.body.packages.map((p: { id: string; enabled: boolean }) => `${p.id} enabled=${p.enabled}`).join(", ")}`);
@@ -32,11 +29,6 @@ export default async function (j: Journey) {
     await page.getByLabel("API key", { exact: true }).fill(key);
     await page.getByRole("list", { name: "Ways to add it" }).getByRole("button", { name: "Continue" }).click();
   };
-  await step("sign-in-open", async () => {
-    const signInButton = page.locator('[data-part="setup-provider"]').getByRole("button", { name: "Sign in" });
-    if (await signInButton.count()) await signInButton.click();
-    await expect(page.locator('[data-part="method"]').first()).toBeVisible();
-  });
   await step("one-account", async () => {
     await addKey("test-good-key");
     await expect(page.locator('[data-part="setup-pool"] li')).toHaveCount(1);
@@ -47,7 +39,6 @@ export default async function (j: Journey) {
     await expect(page.locator('[data-part="setup-pool"] li')).toHaveCount(2);
   });
   await step("pooled", async () => {
-    await page.getByRole("button", { name: "Done adding" }).click();
     await expect(page.locator('[data-part="setup-pooled"]')).toBeVisible({ timeout: 15000 });
   });
   const accounts = await core.mgmt("GET", "/accounts");
@@ -60,16 +51,14 @@ export default async function (j: Journey) {
     await expect(screen("tools")).toBeVisible();
   });
   await step("connected", async () => {
-    await page.locator('[data-part="tool-row"]').filter({ hasText: "Claude Code" }).getByRole("button", { name: "Connect" }).click();
-    await expect(page.getByText(/Connected\. Start Claude Code again/)).toBeVisible();
+    const row = screen("tools").locator('[data-part="tool-row"]').filter({ hasText: "Claude Code" });
+    await row.getByRole("button", { name: "Connect", exact: true }).click();
+    await expect(row.getByRole("button", { name: "Disconnect", exact: true })).toBeVisible();
   });
-  await step("done", async () => {
+  await step("proven", async () => {
     await primary().click();
-    await expect(screen("done")).toBeVisible();
-  });
-  await step("tested", async () => {
-    await page.getByRole("button", { name: "Send a test message" }).click();
-    await expect(page.locator('[data-part="setup-test"][data-state="passed"]')).toBeVisible({ timeout: 20000 });
+    await expect(screen("done").locator('[data-part="setup-proof"]')).toHaveAttribute("data-state", "passed", { timeout: 20000 });
+    await expect(page.getByRole("heading", { level: 2, name: "pluxy is working" })).toBeVisible();
   });
   await step("home", async () => {
     await page.getByRole("button", { name: "Go to Home" }).click();

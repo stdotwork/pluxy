@@ -23,9 +23,9 @@ stops at Accounts with exit 7.
 
 | Core | Journey |
 | --- | --- |
-| `pv up -first-run` | `setup`: install Claude, add two test keys, connect Claude Code, send the test message |
+| `pv up -first-run` | `setup`: install Claude, add two test keys, connect Claude Code, and see its test request answered |
 | `pv up -first-run -cpa` | `setup-cpa`: the step that switches from CLIProxyAPI |
-| `pv build --bundled`, `pv up-bare` | `setup-bare`: the real picks and sign-in methods, and skipped steps |
+| `pv build --bundled`, `pv up-bare` | `setup-bare`: the real providers, the first one's sign-in methods, and skipped steps |
 
 `GET /setup` reports skipped steps in `skipped`. Opening Setup again resumes at the first step that is
 neither done nor skipped. Leaving early puts a "Finish setting up pluxy" card on Home.

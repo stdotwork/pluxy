@@ -89,11 +89,11 @@ export default async function (j: Journey) {
     await page.waitForTimeout(1200);
     note(`tools slots: ${await page.locator('[data-part="slot"]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.slot + ": " + (e as HTMLElement).innerText.replace(/\s+/g, " ").slice(0, 200)).join(" | "))}`);
   });
-  await softStep("routing-page", async () => {
-    await page.evaluate(() => {
-      location.hash = "#/routing";
-    });
-    await expect(page.getByRole("heading", { name: "Account order", exact: true })).toBeVisible();
+  await softStep("routing", async () => {
+    await mainNav(page).getByRole("link", { name: "Accounts", exact: true }).click();
+    await page.getByRole("tab", { name: "Order & fallbacks", exact: true }).click();
+    await expect(page.locator('[data-part="route-picture"]')).toBeVisible();
+    await page.getByText("More ways", { exact: true }).click();
     await page.waitForTimeout(1200);
     note(`routing slots: ${await page.locator('[data-part="slot"]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.slot + ": " + (e as HTMLElement).innerText.replace(/\s+/g, " ").slice(0, 200)).join(" | "))}`);
   });

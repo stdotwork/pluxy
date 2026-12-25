@@ -443,6 +443,7 @@ pub fn listen_addr(path: &Path) -> Result<SocketAddr, String> {
 
 pub(crate) const PORT_TAKEN: &str = "in use by another program";
 
+#[cfg(unix)]
 fn bind(addr: SocketAddr) -> Result<TcpListener, String> {
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
