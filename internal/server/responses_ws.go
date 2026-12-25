@@ -149,6 +149,8 @@ type wsSocket struct {
 
 	queued atomic.Int64
 	room   chan struct{}
+
+	lastSent atomic.Int64
 }
 
 type wsMessage struct {
@@ -206,7 +208,33 @@ func (s *wsSocket) send(data []byte) error {
 		_, _ = c.Write(data)
 		_, _ = c.Write([]byte("\n"))
 	}
-	return s.conn.Write(s.ctx, websocket.MessageText, data)
+	err := s.conn.Write(s.ctx, websocket.MessageText, data)
+	s.lastSent.Store(time.Now().UnixNano())
+	return err
+}
+
+func (s *wsSocket) keepAlive(turn context.Context) {
+	began := time.Now()
+	t := time.NewTimer(keepAliveAfter)
+	defer t.Stop()
+	for {
+		select {
+		case <-turn.Done():
+			return
+		case <-t.C:
+		}
+		quiet := time.Since(began)
+		if sent := time.Unix(0, s.lastSent.Load()); sent.After(began) {
+			quiet = time.Since(sent)
+		}
+		if quiet >= keepAliveAfter {
+			if s.send([]byte(keepAliveMessage)) != nil {
+				return
+			}
+			quiet = 0
+		}
+		t.Reset(keepAliveAfter - quiet)
+	}
 }
 
 func (s *wsSocket) sendError(e *llm.Error) error {
@@ -674,6 +702,9 @@ func (s *wsSocket) runTurn(g *Generation, msg map[string]json.RawMessage, model,
 		m.attempt(a, turnTrace.id)
 	}
 	rr.AttemptFailed = m.attemptFailed
+	if s.codexClient {
+		go s.keepAlive(ctx)
+	}
 	stream := meterStream(g.Router.Generate(host.WithPayloadClient(ctx, askedModel(sessReq), r.Header), rr), m)
 	if g.Contributions != nil {
 		stream = g.replyPhase(ctx, r, contrib.EntryWebSocket, sessReq.Model, stream)

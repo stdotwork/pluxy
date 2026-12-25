@@ -93,7 +93,8 @@ gets no byte for 5 minutes, and many proxies end one after 1. The 50 seconds are
 client loses the status and headers of an error that comes later. Codex 0.180 waits for headers
 without a limit, but after them it ends a stream with no event for 5 minutes and does not count
 comments, so it gets events. It also ignores an `error` event, so its streams end with
-`response.failed`.
+`response.failed`. Its WebSocket has the same limit from the start of a turn, so a quiet turn there gets
+`{"type":"keepalive"}` every 15 seconds.
 
 A provider whose upstream keeps failing (5xx, overloads, timeouts, unreachable) is paused after
 `routing.pause_provider_after` failures in a row across the accounts that send to it. After 5 seconds a
