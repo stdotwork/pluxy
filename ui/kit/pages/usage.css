@@ -533,6 +533,8 @@
   }
 
   button.usage-name-text {
+    margin-block: -3px;
+    padding-block: 3px;
     cursor: pointer;
   }
 
