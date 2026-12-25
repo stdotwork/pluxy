@@ -79,6 +79,8 @@ type message struct {
 	Version string `json:"version,omitempty"`
 	OS      string `json:"os,omitempty"`
 	Reason  string `json:"reason,omitempty"`
+
+	Tells []string `json:"tells,omitempty"`
 }
 
 type leasesMessage struct {
@@ -111,6 +113,8 @@ func addressesOut(addresses []management.HomeAddress) any {
 type peer struct {
 	ws      *websocket.Conn
 	writeMu sync.Mutex
+
+	tellsComputers bool
 }
 
 func (p *peer) send(ctx context.Context, m any) error {

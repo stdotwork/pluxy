@@ -291,7 +291,7 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 		return
 	}
 	hello.Name, hello.Version, hello.OS = clean(hello.Name), clean(hello.Version), clean(hello.OS)
-	if err := c.send(ctx, message{Type: msgHello, CoreID: h.self.CoreID, Name: h.self.Name, Version: h.self.Version, OS: h.self.OS}); err != nil {
+	if err := c.send(ctx, message{Type: msgHello, CoreID: h.self.CoreID, Name: h.self.Name, Version: h.self.Version, OS: h.self.OS, Tells: []string{msgComputers}}); err != nil {
 		_ = ws.CloseNow()
 		return
 	}
@@ -331,6 +331,7 @@ func (h *Home) fromDevice(c *homeConn, device string) handlers {
 			h.takeRunning(c, device, m)
 			return nil
 		}),
+		msgComputersAsk: onComputersAsk(h, c, device),
 		msgLeasesAgain: func(context.Context, json.RawMessage) error {
 			select {
 			case c.again <- struct{}{}:

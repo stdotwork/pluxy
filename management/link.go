@@ -165,6 +165,39 @@ type ComputerUse struct {
 	Failed   int64  `json:"failed,omitempty"`
 }
 
+// HomeComputers is what GET /link/computers answers on a device: its home and the home's other
+// devices, as the home last described them. Uses and Running name tools and providers, never an
+// account, a key or a model.
+type HomeComputers struct {
+	Since     time.Time      `json:"since"`
+	Hours     int            `json:"hours"`
+	Computers []HomeComputer `json:"computers"`
+	At        time.Time      `json:"at,omitzero"`
+
+	// Why says why the list is old or empty: HomeComputersAway, HomeComputersLimited or
+	// HomeComputersOlder.
+	Why string `json:"why,omitempty"`
+}
+
+type HomeComputer struct {
+	ID       string          `json:"id"`
+	Name     string          `json:"name"`
+	OS       string          `json:"os,omitempty"`
+	Version  string          `json:"version,omitempty"`
+	Home     bool            `json:"home,omitempty"`
+	Online   bool            `json:"online"`
+	Since    *time.Time      `json:"since,omitempty"`
+	LastSeen *time.Time      `json:"last_seen,omitempty"`
+	LinkedAt time.Time       `json:"linked_at,omitzero"`
+	Traffic  ComputerTraffic `json:"traffic"`
+}
+
+const (
+	HomeComputersAway    = "away"
+	HomeComputersLimited = "limited"
+	HomeComputersOlder   = "older_home"
+)
+
 // LinkRequest is a device asking to link, waiting for a person on the home.
 type LinkRequest struct {
 	ID        string    `json:"id"`

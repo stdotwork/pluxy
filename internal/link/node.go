@@ -138,6 +138,8 @@ type Node struct {
 	statusPackages []management.DevicePackage
 	running        []management.ComputerRequest
 	runningOut     chan struct{}
+	computers      computersAnswer
+	computersCame  chan struct{}
 	onOnline       func()
 	onInstall      func()
 	onChange       func()
@@ -873,7 +875,7 @@ func (n *Node) stay(ctx context.Context, l *homeLink, r *route, ws *websocket.Co
 	n.mu.Unlock()
 	n.setConnection(l, management.ConnectionOnline, "")
 	log.Printf("link: connected to %s (%s)", l.HomeName, r.address)
-	p := &peer{ws: ws}
+	p := &peer{ws: ws, tellsComputers: slices.Contains(hello.Tells, msgComputers)}
 	sctx, scancel := context.WithCancelCause(ctx)
 	defer scancel(nil)
 	n.mu.Lock()
@@ -993,6 +995,10 @@ func (n *Node) fromHome(p *peer, l *homeLink) handlers {
 			n.keep(l, func() { n.settings.set(l.HomeID, m.HomeSettings) })
 			return nil
 		},
+		msgComputers: on(func(_ context.Context, m computersMessage) error {
+			n.tookComputers(l, m)
+			return nil
+		}),
 		msgInstall: func(context.Context, json.RawMessage) error {
 			n.mu.Lock()
 			f := n.onInstall
