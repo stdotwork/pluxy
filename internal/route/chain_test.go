@@ -779,3 +779,30 @@ func TestTimeoutsEndTheRequestAfterFourAcrossUpstreams(t *testing.T) {
 	}
 	h.wantAttempts("u1", "u2", "u3", "u4")
 }
+
+func TestAConversationLeavesAPaidKeyOnceAPlanReopens(t *testing.T) {
+	key := &protocol.Credential{Kind: protocol.CredentialAPIKey}
+	signIn := &protocol.Credential{Kind: "oauth"}
+	for _, c := range []struct {
+		name     string
+		first    *protocol.Credential
+		fallback *protocol.Credential
+		want     []string
+	}{
+		{"a key behind a plan", signIn, key, []string{"first", "fallback", "fallback", "first"}},
+		{"a key behind a key", key, key, []string{"first", "fallback", "fallback", "fallback"}},
+		{"a plan behind a plan", signIn, signIn, []string{"first", "fallback", "fallback", "fallback"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t, Config{Chains: map[string][]Step{"m": {{Model: "m", Accounts: []string{"first"}}, {Model: "m", Accounts: []string{"fallback"}}}}},
+				Account{ID: "first", Credential: c.first}, Account{ID: "fallback", Credential: c.fallback})
+			h.on("first", rateLimited(10*time.Minute), ok())
+			talk := Request{LLM: llm.Request{Model: "m"}, Tenant: "t", Session: "s"}
+			h.run(talk)
+			h.run(talk)
+			h.now = h.now.Add(11 * time.Minute)
+			h.run(talk)
+			h.wantAttempts(c.want...)
+		})
+	}
+}

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { type Api, runningExtensions } from "./api";
 import type { EventHub } from "./events";
-import { groupAccounts } from "./pages/home.helpers";
+import { thingsNeeding } from "./parts/problems";
+import { accountStatus } from "./parts/status";
 import { usePoll } from "./ui";
 
 const POLL_MS = 60_000;
@@ -12,13 +13,25 @@ export function useNeedsYou(api: Api, events: EventHub, active: boolean): number
   const asked = useRef(0);
   const read = useCallback(async () => {
     const n = ++asked.current;
-    const [accounts, status] = await Promise.all([api.accounts(), api.status()]);
+    const [accounts, status, packages] = await Promise.all([api.accounts(), api.status(), api.packages()]);
     if (n !== asked.current) return;
     const list = accounts.status === 200 ? accounts.body?.accounts : undefined;
     if (!list) return setCount(undefined);
     const statusFailed = status.status !== 200 || status.body === undefined;
     const running = statusFailed ? undefined : runningExtensions(status.body);
-    setCount(groupAccounts(list, running, Date.now(), statusFailed).counts.needs);
+    setCount(
+      thingsNeeding(
+        list.map((account) => ({
+          account,
+          status: accountStatus(account, {
+            now: Date.now(),
+            running,
+            unchecked: statusFailed,
+            packages: packages.status === 200 ? packages.body?.packages : undefined,
+          }),
+        })),
+      ),
+    );
   }, [api]);
   const [following, setFollowing] = useState(false);
   useEffect(() => {

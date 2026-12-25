@@ -43,7 +43,7 @@ test("Home's needs list opens Accounts on those that need you; the facts line fi
   await signIn(page, core);
   await goTo(page, "Home");
   const band = page.locator('[data-part="needs-band"]');
-  await band.getByRole("link", { name: "2 more on Accounts", exact: true }).click();
+  await band.getByRole("link", { name: /^See the accounts/ }).click();
   await expect(page).toHaveURL(/#\/accounts\?show=needs$/);
   await expect(rows(page)).toHaveText(["out-1", "out-2", "out-3", "out-4", "out-5"]);
   await expect(fact(page, "needs")).toHaveAttribute("aria-pressed", "true");

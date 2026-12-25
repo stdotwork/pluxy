@@ -103,6 +103,19 @@ func homePackage(id string, enabled bool) link.HomePackage {
 	return link.HomePackage{ID: id, Enabled: enabled}
 }
 
+func TestAPersonOnALinkedDeviceCanInstallAnExtensionTheHomeRunsAndTheDeviceLacks(t *testing.T) {
+	c := restartLinked(t, startBundledDevice(t, "acme/themes", "acme/off"), homePackage("acme/themes", true), homePackage("acme/off", false))
+	if v, err := c.Install(context.Background(), InstallRequest{ID: "acme/themes", Registry: "bundled", Enable: true}); err != nil || !v.Enabled {
+		t.Errorf("installing what the home runs = %+v, %v; want it installed and on", v, err)
+	}
+	for _, id := range []string{"acme/themes", "acme/off"} {
+		var refused *homePackageError
+		if _, err := c.Install(context.Background(), InstallRequest{ID: id, Registry: "bundled", Enable: true}); !errors.As(err, &refused) {
+			t.Errorf("installing %s = %v, want it left to the home", id, err)
+		}
+	}
+}
+
 func TestSetupOnALinkedDeviceLeavesTheHomesExtensionsToTheHome(t *testing.T) {
 	device := startBundledDevice(t, "acme/themes", "acme/other", "acme/running")
 	installBundled(t, device, "acme/running", true)

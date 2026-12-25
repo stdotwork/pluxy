@@ -1,0 +1,85 @@
+@layer kit {
+  .shared-problems {
+    container-type: inline-size;
+  }
+
+  .shared-problems > ul {
+    display: grid;
+    gap: calc(var(--b-s) * 2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .shared-problem {
+    --problem-tone: var(--px-tone-bad);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: calc(var(--b-s) * 2) calc(var(--b-s) * 3);
+    padding: calc(var(--b-s) * 3) calc(var(--b-s) * 4);
+    border: var(--px-shape-border) solid
+      color-mix(in srgb, var(--problem-tone) 35%, var(--px-color-card-border));
+    border-radius: var(--px-shape-radius-card);
+    background: color-mix(in srgb, var(--problem-tone) 5%, var(--px-color-card));
+  }
+
+  .shared-problem[data-tone="warn"] {
+    --problem-tone: var(--px-tone-warn);
+  }
+
+  .shared-problem-marks {
+    display: flex;
+  }
+
+  .shared-problem-marks > .provider-mark + .provider-mark {
+    margin-inline-start: calc(var(--b-s) * -1.5);
+  }
+
+  .shared-problem-text {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
+
+  .shared-problem-text p {
+    margin: 0;
+  }
+
+  .shared-problem-title {
+    font-weight: var(--px-font-weight-strong);
+  }
+
+  .shared-problem-about,
+  .shared-problem-why {
+    color: var(--px-color-text-muted);
+    font-size: 13px;
+  }
+
+  .shared-problem-why > summary {
+    width: fit-content;
+    cursor: pointer;
+  }
+
+  .shared-problem-why > ul {
+    margin: var(--b-s) 0 0;
+    padding-inline-start: calc(var(--b-s) * 4);
+    overflow-wrap: anywhere;
+  }
+
+  .shared-problem-errors {
+    color: var(--px-color-danger);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+
+  @container (max-width: 560px) {
+    .shared-problem {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .shared-problem-fix:empty {
+      display: none;
+    }
+  }
+}

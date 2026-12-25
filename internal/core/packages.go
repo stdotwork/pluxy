@@ -265,13 +265,11 @@ func (c *Core) InstallUpload(ctx context.Context, body io.Reader, req InstallReq
 
 func (c *Core) commit(staged *packages.Staged, req InstallRequest, checkHome bool) (PackageView, error) {
 	id := staged.ID
-	if checkHome {
-		if err := c.refuseHomePackage(id); err != nil {
-			staged.Discard()
-			return PackageView{}, err
-		}
-	}
 	old, had := c.cur.Load().pkgs[id]
+	if home, on := c.homePackageState(id); checkHome && home != "" && (had || !on) {
+		staged.Discard()
+		return PackageView{}, &homePackageError{id: id, home: home}
+	}
 	if had && req.Trial && !old.Trial {
 		staged.Discard()
 		return PackageView{}, fmt.Errorf("%w: %s %s is installed from %s, so it cannot be tried: a trial would stand in for the installed copy until core stops. Remove it first to try another copy, or install that copy with replace to keep it",

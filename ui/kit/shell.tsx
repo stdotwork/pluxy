@@ -8,6 +8,7 @@ import { Button, Tabs, ToastStack, Toasts } from "./base";
 import { CommandMenu } from "./command";
 import { CommandRun } from "./commandRun";
 import {
+  type Command,
   isApple,
   openKeys,
   opensMenu,
@@ -33,6 +34,7 @@ import {
   goHint,
   goStep,
   isTyping,
+  movedAddress,
   type Nav,
   type Route,
   routeKey,
@@ -47,6 +49,7 @@ import { CopyButton } from "./pages/copyButton";
 import { SettingGroup, SettingsColumn } from "./pages/settingGroup";
 import { SettingRow } from "./parts";
 import { PrivacyContext, type PrivacyState, privacyMasks, usePrivacyOn } from "./privacy";
+import type { PulseTarget } from "./pulse";
 import { createRefreshHub } from "./refresh";
 import { SettingsModal } from "./settingsModal";
 import { withSharedReads } from "./sharedReads";
@@ -89,7 +92,7 @@ const t = strings("shell", {
   settingUp: "You are in the middle of setting up pluxy.",
   backToSetup: "Back to setup",
   fromExtension: "From {name}",
-  needsYou: { one: "{count} account needs you", other: "{count} accounts need you" },
+  needsYou: { one: "{count} thing needs you", other: "{count} things need you" },
 });
 
 export type LeaveGuard = (go: () => void) => boolean;
@@ -111,6 +114,12 @@ export function setupGate(
 ): { offered: boolean; open: boolean } {
   if (reply.status === 404) return { offered: false, open: false };
   return { offered: true, open: reply.body?.first_run === true && hash.replace(/^#\/?/, "") === "" };
+}
+
+function followMoved(): string {
+  const to = movedAddress(location.hash);
+  if (to !== undefined) history.replaceState(history.state, "", to);
+  return location.hash;
 }
 
 const isOutside = (hash: string): boolean => {
@@ -309,7 +318,7 @@ export function needsYouBadge(count: number | undefined): Record<string, NavBadg
   return { accounts: { count, tone: "attention", label: t("needsYou", { count }) } };
 }
 
-const READING_PLACES: ReadonlySet<string> = new Set(["tools"]);
+const READING_PAGES: ReadonlySet<string> = new Set(["tools", "models", "routing-rules"]);
 
 export function widthOf(route: Route): PageWidth {
   switch (route.kind) {
@@ -317,7 +326,7 @@ export function widthOf(route: Route): PageWidth {
     case "flow":
       return "reading";
     case "place":
-      return READING_PLACES.has(route.place.place) ? "reading" : "wide";
+      return READING_PAGES.has(routePage(route).id) ? "reading" : "wide";
     case "extension":
     case "settings":
       return "wide";
@@ -537,7 +546,7 @@ export function Shell(props: {
   }, [signedIn, host, events, toasts]);
   const [gate, setGate] = useState<{ answered: boolean; first?: boolean }>({ answered: false });
   const [gateLate, setGateLate] = useState(false);
-  const [hash, setShownHash] = useState(() => location.hash);
+  const [hash, setShownHash] = useState(followMoved);
   const focusedAtMove = useRef<Element | null>(null);
   const setHash = useCallback((next: string) => {
     focusedAtMove.current = document.activeElement;
@@ -636,6 +645,7 @@ export function Shell(props: {
           }
         }
       }
+      followMoved();
       settled.current = location.href;
       const left = e?.oldURL ? new URL(e.oldURL).hash : "";
       if (left !== "" && isOutside(left)) outside.current = left;
@@ -743,6 +753,13 @@ export function Shell(props: {
   }, [signedIn, framed]);
 
   const commands = useMemo(() => pageCommands(nav), [nav]);
+  const [target, setTarget] = useState<PulseTarget>();
+  const targets = useRef(0);
+  const go = useCallback((c: Command) => {
+    targets.current++;
+    setTarget(c.target ? { title: c.target, n: targets.current } : undefined);
+    if (c.href) location.hash = c.href.slice(1);
+  }, []);
   const shortcutList = useMemo(() => shortcutRows(commands), [commands]);
   const settingsCommands = useMemo(() => commands.filter((c) => c.kind === "setting"), [commands]);
 
@@ -862,6 +879,7 @@ export function Shell(props: {
         page={shownPageDef?.id ?? ""}
         width={shown ? widthOf(shown) : undefined}
         refresh={pageRefresh}
+        target={settingsOpen ? undefined : target}
         rootRef={rootRef}
         announced={announced}
         overlay={
@@ -871,6 +889,8 @@ export function Shell(props: {
               nav={nav}
               route={settingsOpen}
               commands={settingsCommands}
+              target={target}
+              onGo={go}
               onClose={() => {
                 location.hash = fromSetup.current ? `#/${SETUP_PAGE}` : outside.current;
               }}
@@ -903,6 +923,7 @@ export function Shell(props: {
           page={pageId}
           address={programOrigin(host.address)}
           onRefresh={shownRefresh.state().offered ? refreshPage : undefined}
+          onGo={go}
           onRunCommand={setRunning}
           onShortcuts={() => setShortcuts(true)}
           onClose={() => setMenu(undefined)}

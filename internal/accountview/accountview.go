@@ -35,8 +35,8 @@ func HealthWhy(h management.Health) string {
 	return fmt.Sprintf("%s (failed %s, since %s)", why, times, f.Since.Local().Format(time.DateTime))
 }
 
-func HealthFix(id, extension, action string) string {
-	switch action {
+func HealthFix(id, extension string, h management.Health) string {
+	switch h.Action {
 	case management.ActionInstallExtension:
 		return "pluxy ext install " + extension
 	case management.ActionEnableExtension:
@@ -54,6 +54,9 @@ func HealthFix(id, extension, action string) string {
 	case management.ActionTurnOn:
 		return "pluxy account enable " + id
 	case management.ActionWait:
+		if h.State == management.HealthNoProvider {
+			return "wait until pluxy has installed " + extension
+		}
 		return "wait, or: pluxy account clear " + id
 	case management.ActionCheckHome:
 		return "check that your home is online: pluxy link status"

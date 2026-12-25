@@ -91,7 +91,7 @@ for (const theme of THEMES) {
           },
         }),
       );
-      await open(page, theme, appearance, "settings/logging/log");
+      await open(page, theme, appearance, "logs");
       expect(
         await unreadable(
           page,

@@ -11,7 +11,7 @@ export default async function (j: Journey) {
   );
 
   await step("rules", async () => {
-    await page.goto(`${core.base}/panel/#/settings/routing/rules`);
+    await page.goto(`${core.base}/panel/#/routing-rules`);
     const wait = page.getByRole("spinbutton", { name: "Longest wait for a free account (seconds)" });
     await expect(wait).toHaveValue("45");
     await expect(page.getByRole("spinbutton", { name: "Read each account's limits again after (minutes)" })).toHaveValue("10");

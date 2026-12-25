@@ -21,7 +21,7 @@ const PLACES = [
   { hash: "accounts", list: ".accounts-page.al-list", shows: "Studio" },
   { hash: "accounts/work-max", list: '.account-page [data-part="limits"]', shows: "Weekly limit" },
   { hash: "accounts/ag-pro", list: '.account-page [data-part="limits"]', shows: "Claude and GPT models" },
-  { hash: "settings/routing", list: ".order", shows: "Studio" },
+  { hash: "routing", list: ".order", shows: "Studio" },
 ];
 
 const MEASURED = ["work-max", "home-max", "codex-pro", "ag-ultra"];
