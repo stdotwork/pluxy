@@ -48,31 +48,29 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err != nil {
 		return err
 	}
-	resp, err := send(ctx, call, ur, ur.body, s, a, out)
-	if err != nil {
-		return err
-	}
-	reportQuota(out, a, resp.Header)
-	if failed(resp) {
+	var resp *http.Response
+	var refused []reasoningKey
+	for {
+		if resp, err = send(ctx, call, ur, ur.body, s, a, out); err != nil {
+			return err
+		}
+		reportQuota(out, a, resp.Header)
+		if !failed(resp) {
+			break
+		}
 		e := replyError(resp, ur.model, s.ModelLevelCooling)
 		resp.Body.Close()
 		if !foreignReasoning(e) || call.Request.DropPolicy == llm.DropReject {
 			return e
 		}
-		body, ok := ur.dropForeignReasoning()
+		dropped, ok := ur.dropRefusedReasoning()
 		if !ok {
 			return e
 		}
-		if resp, err = send(ctx, call, ur, body, s, a, out); err != nil {
-			return err
-		}
-		reportQuota(out, a, resp.Header)
-		if failed(resp) {
-			defer resp.Body.Close()
-			return replyError(resp, ur.model, s.ModelLevelCooling)
-		}
+		refused = append(refused, dropped...)
 	}
 	defer resp.Body.Close()
+	seenReasoning.remember(reasoningRefused, refused...)
 	headers := llm.ExtractRateLimitHeaders(llm.FormatOpenAIResponses, resp.Header)
 	rep := ur.repairs()
 	rep.req = &call.Request
@@ -80,7 +78,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		rep.turnState = resp.Header.Get(turnStateKey)
 	}
 	rep.followQuota(out, a)
-	return relay(ctx, resp, renamer{&reporting{Stream: out, tr: ur.tr, headers: headers}, ur.names}, rep)
+	return relay(ctx, resp, renamer{&reporting{Stream: out, tr: ur.tr, headers: headers, owner: ur.owner}, ur.names}, rep)
 }
 
 func post(ctx context.Context, cr llm.Request, ur *upstreamRequest, body []byte, s settings, a account) (*http.Response, error) {

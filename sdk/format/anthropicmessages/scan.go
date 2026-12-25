@@ -129,10 +129,10 @@ func isKey(key []byte, name string) bool {
 }
 
 func topMembers(body []byte, space []jsonscan.Member) ([]jsonscan.Member, bool) {
-	members, ok := jsonscan.AppendObject(space, body)
-	if !ok {
+	if i := skipSpace(body, 0); i >= len(body) || body[i] != '{' {
 		return nil, false
 	}
+	members := jsonscan.AppendMembers(space, body)
 	for _, m := range members {
 		if escapedKey(m.Key) {
 			return nil, false

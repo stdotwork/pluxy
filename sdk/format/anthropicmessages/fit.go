@@ -86,7 +86,7 @@ func (f *fitter) thinking() (map[string]json.RawMessage, string) {
 	var t struct {
 		Type string `json:"type"`
 	}
-	_ = rawjson.Unmarshal(f.m["thinking"], &t)
+	_ = rawjson.UnmarshalValid(f.m["thinking"], &t)
 	return th, t.Type
 }
 
@@ -100,7 +100,7 @@ func (f *fitter) setThinking(th map[string]json.RawMessage) {
 
 func (f *fitter) effort() string {
 	var e string
-	_ = rawjson.Unmarshal(rawjson.Object(f.m["output_config"])["effort"], &e)
+	_ = rawjson.UnmarshalValid(rawjson.Object(f.m["output_config"])["effort"], &e)
 	return e
 }
 
@@ -147,7 +147,7 @@ func (f *fitter) toBudget(th map[string]json.RawMessage) {
 		budget = b
 	}
 	var maxTokens *int
-	if err := rawjson.Unmarshal(f.m["max_tokens"], &maxTokens); err == nil && maxTokens != nil && budget >= *maxTokens {
+	if err := rawjson.UnmarshalValid(f.m["max_tokens"], &maxTokens); err == nil && maxTokens != nil && budget >= *maxTokens {
 		budget = *maxTokens - 1
 	}
 	if f.r.noEffort && f.effort() != "" {
@@ -175,7 +175,7 @@ func (f *fitter) toAdaptive(th map[string]json.RawMessage, path, detail string) 
 	var b struct {
 		Budget *int `json:"budget_tokens"`
 	}
-	_ = rawjson.Unmarshal(f.m["thinking"], &b)
+	_ = rawjson.UnmarshalValid(f.m["thinking"], &b)
 	delete(th, "budget_tokens")
 	th["type"] = json.RawMessage(`"adaptive"`)
 	f.setThinking(th)
@@ -232,7 +232,7 @@ func (f *fitter) toolChoice() {
 	var c struct {
 		Type string `json:"type"`
 	}
-	if tc == nil || rawjson.Unmarshal(f.m["tool_choice"], &c) != nil || (c.Type != "any" && c.Type != "tool") {
+	if tc == nil || rawjson.UnmarshalValid(f.m["tool_choice"], &c) != nil || (c.Type != "any" && c.Type != "tool") {
 		return
 	}
 	if f.r.noForcedTools {
@@ -286,7 +286,7 @@ func (f *fitter) history(model string) error {
 
 func (f *fitter) fitHistory(model string) error {
 	var raw []json.RawMessage
-	if rawjson.Unmarshal(f.m["messages"], &raw) != nil || len(raw) == 0 {
+	if rawjson.UnmarshalValid(f.m["messages"], &raw) != nil || len(raw) == 0 {
 		return nil
 	}
 	msgs := make([]histMessage, len(raw))
@@ -295,11 +295,11 @@ func (f *fitter) fitHistory(model string) error {
 			Role    string          `json:"role"`
 			Content json.RawMessage `json:"content"`
 		}
-		if rawjson.Unmarshal(r, &m) != nil {
+		if rawjson.UnmarshalValid(r, &m) != nil {
 			return nil
 		}
 		msgs[i].role = m.Role
-		_ = rawjson.Unmarshal(m.Content, &msgs[i].blocks)
+		_ = rawjson.UnmarshalValid(m.Content, &msgs[i].blocks)
 	}
 	n := len(msgs)
 	if th, typ := f.thinking(); typ == "enabled" && n >= 2 {
@@ -361,7 +361,7 @@ func replaysSignedThinking(messages json.RawMessage) bool {
 	var msgs []struct {
 		Content json.RawMessage `json:"content"`
 	}
-	if rawjson.Unmarshal(messages, &msgs) != nil {
+	if rawjson.UnmarshalValid(messages, &msgs) != nil {
 		return false
 	}
 	for _, m := range msgs {
@@ -370,7 +370,7 @@ func replaysSignedThinking(messages json.RawMessage) bool {
 			Signature string `json:"signature"`
 			Data      string `json:"data"`
 		}
-		if rawjson.Unmarshal(m.Content, &blocks) != nil {
+		if rawjson.UnmarshalValid(m.Content, &blocks) != nil {
 			continue
 		}
 		for _, b := range blocks {
@@ -390,7 +390,7 @@ func DropUnboundThinking(body []byte, model string) ([]byte, bool, error) {
 		return body, false, nil
 	}
 	var m map[string]json.RawMessage
-	if err := rawjson.Unmarshal(body, &m); err != nil {
+	if err := rawjson.UnmarshalValid(body, &m); err != nil {
 		return nil, false, err
 	}
 	f := &fitter{m: m, r: r}
@@ -421,7 +421,7 @@ func FitThinking(body []byte, model string) ([]byte, []llm.Loss, error) {
 		return body, nil, nil
 	}
 	var m map[string]json.RawMessage
-	if err := rawjson.Unmarshal(body, &m); err != nil {
+	if err := rawjson.UnmarshalValid(body, &m); err != nil {
 		return nil, nil, err
 	}
 	f := &fitter{m: m, r: r}
@@ -453,7 +453,7 @@ func ApplySummary(body []byte, model string, req llm.Request) ([]byte, []llm.Los
 		return body, nil, false, nil
 	}
 	var summary string
-	_ = rawjson.Unmarshal(raw, &summary)
+	_ = rawjson.UnmarshalValid(raw, &summary)
 	summary = strings.ToLower(strings.TrimSpace(summary))
 	var losses []llm.Loss
 	display := "omitted"
@@ -469,7 +469,7 @@ func ApplySummary(body []byte, model string, req llm.Request) ([]byte, []llm.Los
 		return body, nil, false, nil
 	}
 	var m map[string]json.RawMessage
-	if err := rawjson.Unmarshal(body, &m); err != nil {
+	if err := rawjson.UnmarshalValid(body, &m); err != nil {
 		return nil, nil, false, err
 	}
 	f := &fitter{m: m, r: r}

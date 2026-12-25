@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/management"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -49,6 +50,9 @@ type running struct {
 	provider    string
 	upstream    string
 	attempts    int
+
+	progressed atomic.Int64
+	replying   atomic.Bool
 }
 
 func (q *Requests) begin(r *http.Request, g *Generation, f clientFormat) (*http.Request, *trace, *running) {
@@ -70,7 +74,7 @@ func (q *Requests) begin(r *http.Request, g *Generation, f clientFormat) (*http.
 		cancel: cancel, format: f.format}
 	t.running = e
 	q.add(e)
-	return r.WithContext(ctx), t, e
+	return r.WithContext(host.WithProgress(ctx, e.progress)), t, e
 }
 
 func (q *Requests) beginTurn(r *http.Request, g *Generation, t *trace, start time.Time, model string, cancel context.CancelFunc) *running {
@@ -123,7 +127,19 @@ func (e *running) attempt(a route.Attempt) {
 	e.mu.Lock()
 	e.account, e.accountName, e.provider, e.upstream = a.Account, a.Name, a.Extension, a.Model
 	e.attempts++
+	e.progressed.Store(time.Now().UnixNano())
+	e.replying.Store(false)
 	e.mu.Unlock()
+}
+
+func (e *running) progress(replying bool) {
+	if e == nil {
+		return
+	}
+	e.progressed.Store(time.Now().UnixNano())
+	if replying && !e.replying.Load() {
+		e.replying.Store(true)
+	}
 }
 
 func (e *running) byOperator() bool { return e != nil && e.stopped.Load() }
@@ -137,6 +153,9 @@ func (e *running) view() management.RunningRequest {
 	v.Format, v.Model, v.Stream = e.format, e.model, e.stream
 	v.Account, v.AccountName, v.Provider, v.UpstreamModel, v.Attempts = e.account, e.accountName, e.provider, e.upstream, e.attempts
 	e.mu.Unlock()
+	if at := e.progressed.Load(); at != 0 {
+		v.ProgressAt, v.Replying = new(time.Unix(0, at).UTC()), e.replying.Load()
+	}
 	return v
 }
 

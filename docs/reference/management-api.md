@@ -313,7 +313,7 @@ Served by `manageroute.go`, `managechains.go`, `manageusage.go`, `managelogs.go`
 | `GET /routing/strategies` | Built-in and package strategies |
 | `GET /chains`; `PUT`, `DELETE /chains/{name}` | Fallback chains |
 | `GET /session-pins`; `PUT`, `DELETE /session-pins/{session}` | Session pins |
-| `GET /requests`, `POST /requests/{trace}/cancel` | Requests being served now |
+| `GET /requests`, `POST /requests/{trace}/cancel` | Requests being served now. `progress_at` is when the current attempt last uploaded something or heard from the upstream, to within 10 seconds, and `replying` says whether its reply has started |
 | `GET /usage`, `/usage/events`, `/usage/export`; `POST /usage/import` | Totals, single requests, and moving usage between cores |
 | `GET`, `DELETE /logs`; `GET /request-error-logs`, `/request-error-logs/{name}`, `/request-log-by-id/{id}` | Core's log, and the logs of requests that [failed at an account](../user/usage.md#find-a-request) |
 

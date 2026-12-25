@@ -4,7 +4,6 @@ package sdk
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -209,7 +208,7 @@ func (b *cutBody) Read(p []byte) (int, error) {
 
 func requestsOnDeadPath(t *testing.T) {
 	unackedLimit = 2 * time.Second
-	resendConnectsWithin = 500 * time.Millisecond
+	shortResendLimits(t, 500*time.Millisecond, 500*time.Millisecond)
 	far := newFarSide(t)
 	const block = "blackhole " + nearAddr + "/32"
 	newClient := func() *http.Client {
@@ -314,8 +313,8 @@ func requestsOnDeadPath(t *testing.T) {
 	close(results)
 	for r := range results {
 		t.Logf("%s failed after %v: %v", r.name, r.took, r.err)
-		if !errors.Is(r.err, syscall.ETIMEDOUT) {
-			t.Errorf("%s: error %v, want ETIMEDOUT", r.name, r.err)
+		if !strings.Contains(r.err.Error(), syscall.ETIMEDOUT.Error()) {
+			t.Errorf("%s: error %v, want it to name ETIMEDOUT", r.name, r.err)
 		}
 		if r.took > unackedLimit*2+time.Second {
 			t.Errorf("%s: took %v, want about %v", r.name, r.took, unackedLimit)
@@ -324,8 +323,12 @@ func requestsOnDeadPath(t *testing.T) {
 			continue
 		}
 		e := retrySafeTimeout(sends[r.name].ctx, &llm.Error{Code: llm.CodeUnavailable, Retryable: Retryable(r.err)})
-		if e.Code != llm.CodeExtensionTimeout || !e.Retryable {
-			t.Errorf("%s: core gets code %s, retryable %v; want a retry-safe extension_timeout", r.name, e.Code, e.Retryable)
+		want := llm.CodeUnavailable
+		if strings.HasPrefix(r.name, "HTTP/2 waiting") {
+			want = llm.CodeExtensionTimeout
+		}
+		if e.Code != want || !e.Retryable {
+			t.Errorf("%s: core gets code %s, retryable %v; want a retry-safe %s", r.name, e.Code, e.Retryable, want)
 		}
 	}
 	if n := far.held.Load(); n != waiting {
@@ -361,6 +364,7 @@ type countingServer struct {
 	*httptest.Server
 	started, whole atomic.Int32
 	reset, hold    atomic.Bool
+	silent         atomic.Bool
 }
 
 func (f *farSide) serveCounting(t *testing.T, tls bool) *countingServer {
@@ -380,7 +384,7 @@ func (f *farSide) serveCounting(t *testing.T, tls bool) *countingServer {
 		if _, err := io.Copy(io.Discard, r.Body); err == nil {
 			s.whole.Add(1)
 		}
-		if first && s.hold.Load() {
+		if first && s.hold.Load() || s.silent.Load() {
 			<-r.Context().Done()
 		}
 		if s.reset.Load() {
@@ -401,7 +405,7 @@ func (f *farSide) serveCounting(t *testing.T, tls bool) *countingServer {
 
 func unacknowledgedRequests(t *testing.T) {
 	unackedLimit = time.Second
-	resendConnectsWithin = 500 * time.Millisecond
+	shortResendLimits(t, 500*time.Millisecond, 500*time.Millisecond)
 	far := newFarSide(t)
 	cutRequests := func(change string) {
 		if err := ip("route " + change + " blackhole " + farAddr + "/32"); err != nil {
@@ -416,6 +420,7 @@ func unacknowledgedRequests(t *testing.T) {
 		cut            func(change string)
 		staysDead      bool
 		resendFails    bool
+		resendSilent   bool
 		partlyAcked    bool
 		alreadyWaiting bool
 		answered       bool
@@ -429,6 +434,7 @@ func unacknowledgedRequests(t *testing.T) {
 		{name: "replies lost, large", size: large, cut: cutReplies, answered: true, sends: 2, whole: 1},
 		{name: "no new connection", size: 5, cut: cutRequests, staysDead: true, retryable: true},
 		{name: "resend fails", size: 5, cut: cutRequests, resendFails: true, sends: 1, whole: 1},
+		{name: "resend gets no reply, replies lost", size: 5, cut: cutReplies, resendSilent: true, sends: 2, whole: 2},
 		{name: "partly acknowledged upload", size: large, cut: cutRequests, partlyAcked: true, retryable: true, sends: 1},
 		{name: "already with the server", size: 5, cut: cutRequests, alreadyWaiting: true, retryable: true, sends: 1, whole: 1},
 	} {
@@ -440,6 +446,7 @@ func unacknowledgedRequests(t *testing.T) {
 				s := far.serveCounting(t, http2)
 				s.reset.Store(c.resendFails)
 				s.hold.Store(c.alreadyWaiting)
+				s.silent.Store(c.resendSilent)
 				var dials atomic.Int32
 				var restore sync.Once
 				mend := func() { restore.Do(func() { c.cut("del") }) }
@@ -459,6 +466,10 @@ func unacknowledgedRequests(t *testing.T) {
 				time.Sleep(unackedLimit / 2)
 
 				ctx := generateCtx("")
+				if c.resendSilent {
+					ctx, _ = withUpstreamInfo(context.Background(), protocol.Call{Op: protocol.OpGenerate, Request: &llm.Request{Stream: true},
+						Account: &protocol.Account{ID: "a", Timeouts: &protocol.Timeouts{HeaderMS: msPtr(4 * unackedLimit.Milliseconds())}}})
+				}
 				content := strings.Repeat("x", c.size)
 				req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.URL, strings.NewReader(content))
 				if err != nil {
@@ -495,7 +506,7 @@ func unacknowledgedRequests(t *testing.T) {
 				err = <-result
 				mend()
 				e := retrySafeTimeout(ctx, &llm.Error{Code: llm.CodeUnavailable, Retryable: Retryable(err)})
-				if (err == nil) != c.answered || err != nil && e.Retryable != c.retryable || e.Retryable && e.Code != llm.CodeExtensionTimeout {
+				if (err == nil) != c.answered || err != nil && e.Retryable != c.retryable {
 					t.Errorf("error %v, retryable %v; want answered %v, retryable %v", err, e.Retryable, c.answered, c.retryable)
 				}
 				if started, whole := s.started.Load(), s.whole.Load(); started != c.sends || whole != c.whole {

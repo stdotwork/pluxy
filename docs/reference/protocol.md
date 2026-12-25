@@ -277,18 +277,18 @@ that times out) within 45, and in both cases before any reply byte.
 
 - **The upstream may run, and bill, the request twice.** Having seen no reply byte does not prove
   that it did not run the first send. So once that send failed, no connection error or timeout of
-  the request is reported `retryable`, with the one exception below. An answer to the second send,
-  such as a 429, is reported as usual.
+  the request is reported `retryable`. An answer to the second send, such as a 429, is reported as
+  usual.
 - **It covers calls that only ask a model something**: `generate`, `count_tokens`, session turns,
   and `endpoint` calls that compact, count input tokens or embed. Calls that create something
   upstream, other operations and requests sent through `sdk.TrackSend` are never sent again.
 - **An answer from the server is not a dropped connection**: a reset HTTP/2 stream or a GOAWAY that
   covers the request is not sent again. The SDK cannot see one that is followed by silence, or that
   is lost because the server refused a large body early.
-- **On Linux, a connection that acknowledges nothing is given up on after 10 to 20 seconds.** A
-  request of which no byte was acknowledged is sent again too, and the upstream may also run it
-  twice: the acknowledgements may be what got lost. Until the second send has its connection, that
-  failure stays `retryable`.
+- **On Linux the SDK also sends a request once more when the upstream acknowledged no byte of it**
+  (`sdk.NewClient`), as after a change of network, whether or not the connection was idle. The
+  upstream may have run it all the same, when only its replies were lost. Such a failure is
+  `retryable` only until the second send has a connection.
 - The second send has 5 seconds to connect and 10 more for the TLS handshake. It shares the call's
   `timeouts`, and upstream capture shows the two as one exchange.
 - The request needs a `GetBody` that returns a new reader of the whole body each time.
@@ -532,7 +532,9 @@ The reply is a stream of [events](#events).
 
 The Codex extension is an exception: it resends a turn the upstream refused before its reply. With
 or without `send_only_new_input`, it leaves out encrypted reasoning the account cannot read (a 400),
-unless `drop_policy` is `reject`. With it on, it also sends the whole conversation once more, on a
+unless `drop_policy` is `reject`. It remembers what an account refused for up to 24 hours after its
+last use, as hashes in memory, and leaves that out of the account's later turns before sending them.
+With `send_only_new_input` on, it also sends the whole conversation once more, on a
 new WebSocket, when the state the turn needed is gone: a turn that sent only new input on
 `previous_response_not_found`, and any turn on `websocket_connection_limit_reached`. It goes over HTTP
 when that limit is reached again, or when the upstream closes the WebSocket because the message is too

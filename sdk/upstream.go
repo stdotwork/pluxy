@@ -62,11 +62,12 @@ import (
 // time. Both sends share the call's timeouts and one entry in its capture. The second one has 5
 // seconds to connect and 10 more for the TLS handshake; when it gets no connection the request
 // fails, naming both failures. Once the first send failed, no error and no timeout of the request
-// is retryable, since the first send may have run. This adds at most one send per attempt on an
-// account. The one exception is a connection of NewClient that is given up on because nothing sent
-// on it was acknowledged: a request of which no byte was acknowledged is sent again too, and its
-// error stays retryable until the second send has a connection. A request that was acknowledged in
-// part, or that shared the connection, is not sent again.
+// is retryable, since the first send may have run. The one exception is a connection closed
+// because the peer acknowledged nothing (see NewClient): a request of which no byte was
+// acknowledged since it took the connection is sent once more in the same way, whether or not the
+// connection was idle. The peer may still have received and run it, when only its replies were
+// lost, so its failure stays retryable only until the second send has a connection. This adds at
+// most one send per attempt on an account.
 //
 // Use the handler's context on requests so the transport can
 // access UpstreamInfo and core's cancellation: a request without it uses no proxy, no headers

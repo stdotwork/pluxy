@@ -751,6 +751,59 @@ func TestModelRequestOnADeadConnectionIsSentOnceMore(t *testing.T) {
 	}
 }
 
+type ackCountingConn struct {
+	*dyingConn
+	acked ackedBytes
+}
+
+func (c ackCountingConn) ackedBytes() ackedBytes { return c.acked }
+
+func TestUnacknowledgedRequestIsSentOnceMoreOnlyWhenNoByteWasAcknowledged(t *testing.T) {
+	taken, later, unknown := ackedBytes{count: 7, known: true}, ackedBytes{count: 8, known: true}, ackedBytes{}
+	for _, c := range []struct {
+		name  string
+		http2 bool
+		dead  ackedBytes
+		sends int
+	}{
+		{"HTTP/1.1", false, taken, 1},
+		{"HTTP/2", true, taken, 1},
+		{"HTTP/1.1, received in part before the silence", false, later, 0},
+		{"HTTP/2, received before the silence", true, later, 0},
+		{"HTTP/1.1, count unknown", false, unknown, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newDroppingServer(t)
+			s.EnableHTTP2 = c.http2
+			s.StartTLS()
+			base := s.Client().Transport.(*http.Transport).Clone()
+			base.ForceAttemptHTTP2 = c.http2
+			first := &dyingConn{err: &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", unackedSocketError{syscall.ETIMEDOUT, c.dead})}}
+			var dials atomic.Int32
+			base.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+				if err != nil || dials.Add(1) != 1 {
+					return conn, err
+				}
+				first.Conn = conn
+				return ackCountingConn{first, taken}, nil
+			}
+			t.Cleanup(base.CloseIdleConnections)
+			client := &http.Client{Transport: Upstream(base), Timeout: 10 * time.Second}
+			s.warm(t, client, context.Background(), 1)
+			first.dead.Store(true)
+			ctx, _ := withUpstreamInfo(context.Background(), protocol.Call{Op: protocol.OpGenerate, Account: &protocol.Account{ID: "a"}})
+			got, err := send(ctx, client, s.URL, "the body")
+			if answered := err == nil && got == "answered"; answered != (c.sends == 1) || s.sent() != c.sends || err != nil && !Retryable(err) {
+				t.Errorf("reply %q, error %v, %d sends reached the server; want %d", got, err, s.sent(), c.sends)
+			}
+			if c.sends == 1 && timeoutRecordFrom(ctx).wasCut() {
+				t.Error("the account is reported as silent although it answered")
+			}
+		})
+	}
+}
+
 func TestBothSendsShareOneHeaderLimit(t *testing.T) {
 	logs := captureTimeoutLogs(t)
 	s := newDroppingServer(t)

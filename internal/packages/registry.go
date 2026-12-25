@@ -562,7 +562,7 @@ func ReadIndex(ctx context.Context, client *http.Client, r Registry, v Verifier)
 		return nil, fmt.Errorf("registry %s: %w: %v", r.Name, ErrRefused, err)
 	}
 	ix.trust = Trust{Digest: got.sha256, Bundled: r.Bundled && v.BundledDigest != "" && got.sha256 == v.BundledDigest}
-	ix.base = cmp.Or(got.url, r.URL)
+	ix.base = cmp.Or(got.base, r.URL)
 	if err := ix.checkSignature(ctx, client, r, v, buf.Bytes()); err != nil {
 		return nil, fmt.Errorf("registry %s: %w", r.Name, err)
 	}
