@@ -125,12 +125,13 @@ for (const shape of SHAPES) {
     const log = detail(page).locator('.facts a[href^="#/failed-requests/"]');
     await paneStill(page);
     await log.evaluate((el) => el.scrollIntoView({ block: "center" }));
-    const at = await top(page);
     const logText = page.getByRole("region", { name: /^Log of/ });
     for (const leave of [
       () => detail(page).getByRole("button", { name: "Close" }).click(),
       () => page.goBack(),
     ]) {
+      await log.hover();
+      const at = await top(page);
       await log.click();
       await expect(logText).toBeVisible();
       await leave();
