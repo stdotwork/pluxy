@@ -1193,7 +1193,7 @@ func (c *call) choose(cands []target, now time.Time) (chosen target, why string)
 		why = WhyPinned
 	}
 	if r.affinity != nil && c.req.Session != "" {
-		if t, ok := c.affinityTarget(cands, now); ok {
+		if t, ok := c.affinityTarget(cands, now); ok && !c.planReopened(cands, t) {
 			c.startAt(t)
 			return t, cmp.Or(why, WhySession)
 		}
@@ -1222,6 +1222,12 @@ func (c *call) choose(cands []target, now time.Time) (chosen target, why string)
 		w = decided
 	}
 	return cands[i], cmp.Or(why, w)
+}
+
+func (c *call) planReopened(cands []target, bound target) bool {
+	return c.vm == nil && bound.a.kind() == protocol.CredentialAPIKey && slices.ContainsFunc(cands, func(t target) bool {
+		return t.step < bound.step && t.a.kind() != protocol.CredentialAPIKey
+	})
 }
 
 func topTier(cands []target, step int) (best []*Account, models map[*Account]string, top int) {

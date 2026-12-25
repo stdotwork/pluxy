@@ -254,7 +254,7 @@ func TestPoolIsRankedByTheMemberItWouldSend(t *testing.T) {
 		return func(now time.Time) *protocol.Quota {
 			return &protocol.Quota{Limits: []protocol.QuotaLimit{
 				{ID: "weekly_" + soon, UsedPercent: pct(10), ResetsAt: now.Add(day).Unix(), WindowSeconds: int64(week / time.Second), Models: []string{soon}},
-				{ID: "weekly_" + late, UsedPercent: pct(10), ResetsAt: now.Add(5 * day).Unix(), WindowSeconds: int64(week / time.Second), Models: []string{late}},
+				{ID: "weekly_" + late, UsedPercent: pct(10), ResetsAt: now.Add(6 * day).Unix(), WindowSeconds: int64(week / time.Second), Models: []string{late}},
 			}}
 		}
 	}
