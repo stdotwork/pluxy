@@ -1,6 +1,7 @@
 package link
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
@@ -53,6 +54,7 @@ func (f jsonFile[T]) remove() error {
 type deviceStore struct {
 	file      jsonFile[devicesFile]
 	copy      jsonFile[devicesFile]
+	copied    []byte
 	broken    error
 	list      []storedDevice
 	openUntil time.Time
@@ -136,13 +138,40 @@ func (s *deviceStore) write(f devicesFile) error {
 		return s.broken
 	}
 	if len(f.Devices) == 0 && f.OpenUntil.IsZero() && !slices.ContainsFunc(f.Codes, storedCode.good) {
+		s.copied = nil
 		return errors.Join(s.file.remove(), s.copy.remove())
 	}
-	f.Whole = true
-	if err := s.copy.save(f); err != nil {
+	if err := s.saveCopy(f.unknownToOlderPluxy()); err != nil {
 		return err
 	}
+	f.Whole = true
 	return s.file.save(f)
+}
+
+func (s *deviceStore) saveCopy(f devicesFile) error {
+	b, err := json.Marshal(f)
+	if err != nil || bytes.Equal(b, s.copied) {
+		return err
+	}
+	if len(f.Devices) == 0 && len(f.Codes) == 0 {
+		err = s.copy.remove()
+	} else {
+		err = s.copy.save(f)
+	}
+	if err == nil {
+		s.copied = b
+	}
+	return err
+}
+
+func (f devicesFile) unknownToOlderPluxy() devicesFile {
+	out := devicesFile{Codes: f.Codes}
+	for _, d := range f.Devices {
+		if d.Renamed || d.Code != "" || d.LimitedTo != nil {
+			out.Devices = append(out.Devices, storedDevice{ID: d.ID, Name: d.Name, Renamed: d.Renamed, TokenSHA256: d.TokenSHA256, Code: d.Code, LimitedTo: d.LimitedTo})
+		}
+	}
+	return out
 }
 
 func (s *deviceStore) without(id string) []storedDevice {

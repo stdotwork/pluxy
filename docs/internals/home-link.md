@@ -22,7 +22,7 @@ A link token opens the link routes and nothing else. The management API answers 
 | File | Side | Holds |
 | --- | --- | --- |
 | `state/devices.json` | Home | Each device (core id, name, OS, version, match phrase or join code ID, linked and last-seen times, last address, missing providers, long-lived credentials it was lent, highest usage record stored, the accounts it is limited to), link token hashes, join code hashes, until when linking is open |
-| `state/devices-copy.json` | Home | The same, for the way back from an older pluxy (see Chosen accounts) |
+| `state/devices-copy.json` | Home | The account limits, given names and join codes again, for the way back from an older pluxy (see Chosen accounts) |
 | `credentials/.moves-taken` | Home | Moves taken for accounts later removed on the home, newest 1024 |
 | `state/home-link.json` | Device | Home's core id, name and known addresses; the link token |
 | `state/home-keys.json` | Device | Hashes, IDs, labels and masked forms of the home's client and quota keys |
