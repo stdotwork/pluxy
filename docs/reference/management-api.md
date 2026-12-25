@@ -169,7 +169,8 @@ never kept or restored: they stay as they are now.
 
 `why` is for people, and `action` is the one thing that fixes it: `sign_in`, `new_key`,
 `edit_config`, `check_provider`, `wait`, `turn_on`, `check_home`, `install_extension`,
-`enable_extension`, `check_extension` or `allow_paid_usage`. `source` is `unverified` when the
+`enable_extension`, `check_extension` or `allow_paid_usage`. `wait` on `no_provider` means core is
+installing the extension by itself. `source` is `unverified` when the
 provider gave a reset time too far away to believe; core then looks again sooner.
 
 ### Sign-ins

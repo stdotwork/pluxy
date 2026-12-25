@@ -1,12 +1,16 @@
-import type { Ref, RefObject } from "preact";
+import { Fragment, type Ref, type RefObject } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { type Account, problem, runningExtensions } from "../api";
+import { type Account, type AccountChange, problem, runningExtensions } from "../api";
 import { Button, Empty, LinkButton, PlanPill, Search, Select, StateChip } from "../base";
 import { answerWithin, type Reply } from "../host";
 import { Icon } from "../icons";
 import {
   AccountLine,
+  accountHref,
+  billingOf,
   FixButton,
+  groupedIds,
+  keepWindow,
   LineBodyText,
   LineName,
   LinePick,
@@ -14,12 +18,15 @@ import {
   type LineSelect,
   lineBody,
   lineFix,
+  ProblemList,
   ProviderMark,
   providerColour,
+  providerName,
   type RunFix,
   StatePane,
   StateWord,
   StatusMark,
+  sharedProblems,
   staleWords,
   tryAgainWord,
   useFix,
@@ -52,6 +59,7 @@ import {
   firstNeeding,
   type Line,
   linesOf,
+  type PoolGroup,
   type ProviderPick,
   providerPick,
   type Section,
@@ -59,10 +67,14 @@ import {
   sectionsOf,
 } from "./accounts.helpers";
 import { headsOf, SectionHead } from "./accountsSection";
-import { offerUndo, readNow, turnedBy, UNDO_ABOUT } from "./accountsUndo";
+import { offerUndo, readNow, turnedBy, UNDO_ABOUT, UNDO_TURN_MS } from "./accountsUndo";
+import { canTest, type TestState, useTests } from "./accountTest";
 import { ConfigDialog } from "./configDialog";
 import { failedReads, READ_MS, type Read, staleOf, usageQuery } from "./home.helpers";
 import { NotSignedIn, notSignedIn, SignInLinks } from "./notSignedIn";
+import { RenameDialog } from "./renameDialog";
+import { dropOf } from "./routing.helpers";
+import { type RowActionSet, RowActions, RowTest } from "./rowActions";
 import { useInUse, useLately, useTurns } from "./turns";
 
 const t = strings("accounts", {
@@ -115,7 +127,21 @@ const t = strings("accounts", {
     other: "Skipped {count} accounts set in pluxy's settings file.",
   },
   failure: "{name}: {error}",
-  addTo: "Add an account for {provider}",
+  addTo: "Add another {provider} account",
+  addShort: "Add another",
+  pausedSelecting:
+    "The list holds still while you select accounts. It follows pluxy again when you are done.",
+  testAll: "Test all",
+  testAllTip: "Sends one small request through each account that can serve, and shows the result on its row",
+  usedFirst: "{name} is used first for {provider}",
+  orderBack: "The order is back as it was",
+  renamed: "Renamed to {name}",
+  notRefreshed: "Could not refresh {name}",
+  notDone: "Could not change {name}",
+  included: "Included in your plan",
+  costs: "Costs per use",
+  runsLocally: "Runs on your own computer",
+  otherAccess: "Other accounts",
   fromHome: "From your home",
 });
 
@@ -262,8 +288,8 @@ function AccountCard(props: LineProps) {
   const a = props.account;
   const s = props.status;
   const ids = [...accountIdentities(a), a.id];
-  const body = lineBody(s, props.windows);
-  const fix = lineFix(s, body);
+  const body = lineBody(s, props.windows, props.saidAbove);
+  const fix = lineFix(s, body, props.saidAbove);
   return (
     <li
       class="ac-card"
@@ -279,6 +305,7 @@ function AccountCard(props: LineProps) {
         {props.select && <LinePick select={props.select} />}
         <LineName account={a} name={props.name} class="ac-card-name" select={props.select} />
         {props.plan && <PlanPill name={props.plan.name} step={props.plan.step} about={props.plan.about} />}
+        {props.actions}
       </div>
       <StateWord status={s} turn={props.turn} model={props.model} ids={ids} />
       <LineBodyText {...props} body={body} ids={ids} />
@@ -292,6 +319,13 @@ function AccountCard(props: LineProps) {
       )}
     </li>
   );
+}
+
+function accessWord(group: PoolGroup): string {
+  if (group.access === "subscription") return t("included");
+  if (group.access !== "key") return t("otherAccess");
+  const local = group.lines.every((l) => billingOf(l.account) === "local");
+  return t(local ? "runsLocally" : "costs");
 }
 
 interface Selection {
@@ -317,8 +351,12 @@ function SectionBlock(props: {
   quietFix: (id: string) => boolean;
   run: RunFix;
   select?: Selection;
+  saidAbove: ReadonlySet<string>;
+  tests: ReadonlyMap<string, TestState>;
+  actions: (line: Line) => RowActionSet;
 }) {
   const { section: s, now, select } = props;
+  const p = usePrivacy();
   const id = sectionId(s);
   const heads = props.view === "list" ? headsOf(linesOf([s])) : [];
   const headed = heads.length > 0;
@@ -333,38 +371,53 @@ function SectionBlock(props: {
             aria-label={t("addTo", { provider: s.name })}
             title={t("addTo", { provider: s.name })}
           >
-            <Icon name="plus" size={16} />
+            <Icon name="plus" size={14} />
+            <span class="al-section-add-text">{t("addShort")}</span>
           </a>
         )}
       </SectionHead>
       {s.groups.map((group) => (
-        <ul
-          key={group.key + group.access}
-          class={props.view === "cards" ? "ac-cards" : "al-rows"}
-          data-part="account-pool"
-          data-pool={group.key}
-          data-headed={headed ? "" : undefined}
-        >
-          {group.lines.map((line) => (
-            <Row
-              key={line.account.id}
-              account={line.account}
-              name={line.name}
-              status={line.status}
-              turn={line.turn}
-              model={s.model}
-              plan={line.plan}
-              windows={line.windows}
-              windowsState={line.windowsState}
-              miss={line.miss}
-              requests={props.requests(line.account.id)}
-              now={now}
-              quietFix={props.quietFix(line.account.id)}
-              run={props.run}
-              select={lineSelect(select, line)}
-            />
-          ))}
-        </ul>
+        <Fragment key={group.key + group.access}>
+          {s.groups.length > 1 && <p class="al-group-label">{accessWord(group)}</p>}
+          <ul
+            class={props.view === "cards" ? "ac-cards" : "al-rows"}
+            data-part="account-pool"
+            data-pool={group.key}
+            data-headed={headed ? "" : undefined}
+          >
+            {group.lines.map((line) => (
+              <Row
+                key={line.account.id}
+                account={line.account}
+                name={line.name}
+                status={line.status}
+                turn={line.turn}
+                model={s.model}
+                plan={line.plan}
+                windows={line.windows}
+                windowsState={line.windowsState}
+                miss={line.miss}
+                requests={props.requests(line.account.id)}
+                now={now}
+                quietFix={props.quietFix(line.account.id)}
+                saidAbove={props.saidAbove.has(line.account.id)}
+                run={props.run}
+                select={lineSelect(select, line)}
+                found={
+                  <RowTest
+                    state={props.tests.get(line.account.id)}
+                    mask={(text) => p.text(text, [...accountIdentities(line.account), line.account.id])}
+                  />
+                }
+                actions={
+                  !select && (
+                    <RowActions account={line.account} name={line.name} actions={props.actions(line)} />
+                  )
+                }
+              />
+            ))}
+          </ul>
+        </Fragment>
       ))}
     </section>
   );
@@ -552,10 +605,12 @@ export function AccountsPage() {
   const [query, setQuery] = useState("");
   const [address, setAddress] = useAddress();
   const [checked, setChecked] = useState<Set<string>>(new Set());
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<Account[]>();
+  const [renaming, setRenaming] = useState<Account>();
   const [report, setReport] = useState<Report>();
   const view: View = themes?.resolved?.layout?.list === "cards" ? "cards" : "list";
   const fix = useFix(again);
+  const tests = useTests(again);
 
   useEffect(() => {
     if (!list) return;
@@ -582,7 +637,7 @@ export function AccountsPage() {
   const windows = useWindows(list, running);
   const turns = useTurns(week.data?.models, list);
   const inUse = useInUse(!!list?.length, useLately());
-  usePageRefresh();
+  usePageRefresh({ paused: selecting ? t("pausedSelecting") : undefined });
   const now = Date.now();
   const sections = sectionsOf({
     accounts: list ?? [],
@@ -617,8 +672,8 @@ export function AccountsPage() {
   const failure = (why: string, a?: Account) =>
     a ? p.text(t("failure", { name: naming.of(a), error: why }), accountIdentities(a)) : why;
 
-  const runBatch = async (action: BatchAction) => {
-    setAsking(false);
+  const runBatch = async (action: BatchAction, chosen: Account[] = selected) => {
+    setAsking(undefined);
     setActing(action);
     setReport(undefined);
     await undoing.current;
@@ -626,7 +681,7 @@ export function AccountsPage() {
     const turns = action === "turnOff" || action === "turnOn";
     const before = turns ? await readNow(api) : undefined;
     if (before?.kind === "unauthorized") return unauthorized();
-    const targets = batchTargets(selected, action);
+    const targets = batchTargets(chosen, action);
     const errors: string[] = [];
     const removed = new Set<string>();
     const turned: Account[] = [];
@@ -652,7 +707,7 @@ export function AccountsPage() {
       else if (turns) turned.push(a);
     }
     setChecked((old) => new Set([...old].filter((id) => !removed.has(id))));
-    setReport({ skipped: selected.length - targets.length, errors });
+    setReport({ skipped: chosen.length - targets.length, errors });
     setActing(undefined);
     refocus();
     if (!toasts || !before) return;
@@ -669,6 +724,61 @@ export function AccountsPage() {
         refocus();
       },
     });
+  };
+
+  const failedToast = (title: string, why: string, a: Account) =>
+    toasts?.show({ kind: "note", tone: "bad", title, body: p.text(why, [...accountIdentities(a), a.id]) });
+  const change = async (a: Account, to: AccountChange): Promise<boolean> => {
+    const r = await api.setAccount(a.id, to).catch(unreachable);
+    if (r.status === 401) {
+      unauthorized();
+      return false;
+    }
+    const why = problem(r);
+    if (why !== undefined) failedToast(t("notDone", { name: naming.of(a) }), why, a);
+    await again();
+    return why === undefined;
+  };
+  const refreshOne = async (a: Account) => {
+    if (!a.no_quota) {
+      const r = await api.quota(a.id).catch(unreachable);
+      if (r.status === 401) return unauthorized();
+      const why = r.status === 422 ? undefined : problem(r);
+      if (why === undefined) keepWindow(a.id, r);
+      else failedToast(t("notRefreshed", { name: naming.of(a) }), why, a);
+    }
+    await again();
+  };
+  const useFirst = async (a: Account, priority: number) => {
+    if (!(await change(a, { priority }))) return;
+    toasts?.show({
+      kind: "undo",
+      about: `order:${a.id}`,
+      stays: UNDO_TURN_MS,
+      title: t("usedFirst", { name: naming.of(a), provider: providerName(a.extension) }),
+      undo: () =>
+        void change(a, { priority: a.priority ?? null }).then(
+          (done) => done && toasts.show({ kind: "note", tone: "good", title: t("orderBack") }),
+        ),
+    });
+  };
+  const actionsFor = (line: Line): RowActionSet => {
+    const a = line.account;
+    const own = a.source === "login";
+    const first =
+      own && (line.status.group === "serving" || line.status.group === "waiting")
+        ? dropOf(list ?? [], a.id, { edge: "first" })
+        : undefined;
+    return {
+      open: () => {
+        location.hash = accountHref(a.id);
+      },
+      ...(!line.status.shared && { refresh: refreshOne }),
+      turn: (_, off) => runBatch(off ? "turnOff" : "turnOn", [a]),
+      ...(canTest(a, line.status) && { test: () => tests.run([a]) }),
+      ...(first !== undefined && { first: () => useFirst(a, first) }),
+      ...(own && { rename: () => setRenaming(a), remove: () => setAsking([a]) }),
+    };
   };
 
   const stopSelecting = () => {
@@ -766,6 +876,9 @@ export function AccountsPage() {
     statusFailed ? t("statusUnread") : "",
     week.phase === "failed" && week.data === undefined ? t("weekUnread") : "",
   ].filter(Boolean);
+  const problems = sharedProblems(all);
+  const saidAbove = groupedIds(problems);
+  const testable = all.filter((l) => canTest(l.account, l.status)).map((l) => l.account);
   const facts = factsLine({ lines: all, showing: address.show });
   const select = selecting
     ? { checked, busy, tick, label: (name: string) => t("selectOne", { name }) }
@@ -811,6 +924,17 @@ export function AccountsPage() {
                 ]}
               />
             )}
+            {!selecting && testable.length >= 2 && (
+              <Button
+                size="small"
+                variant="ghost"
+                icon="zap"
+                title={t("testAllTip")}
+                onClick={() => tests.run(testable)}
+              >
+                {t("testAll")}
+              </Button>
+            )}
             {(list.length >= 2 || selecting) && (
               <Button
                 buttonRef={selectButton}
@@ -836,6 +960,8 @@ export function AccountsPage() {
             ))}
           </div>
         )}
+
+        <ProblemList problems={problems} now={now} run={fix} />
 
         {shown.length === 0 ? (
           query.trim() !== "" ? (
@@ -884,6 +1010,9 @@ export function AccountsPage() {
                 quietFix={(id) => firstRepairId !== undefined && id !== firstRepairId}
                 run={fix}
                 select={select}
+                saidAbove={saidAbove}
+                tests={tests.results}
+                actions={actionsFor}
               />
             ))}
           </div>
@@ -925,7 +1054,7 @@ export function AccountsPage() {
                 size="small"
                 variant="danger"
                 {...batchButton("remove")}
-                onClick={() => setAsking(true)}
+                onClick={() => setAsking(selected)}
               >
                 {t("remove")}
               </Button>
@@ -945,21 +1074,37 @@ export function AccountsPage() {
       {asking && (
         <ConfigDialog
           title={
-            selected.length === 1 && selected[0]
-              ? t("removeOne", { name: naming.of(selected[0]) })
-              : t("removeMany", { count: selected.length })
+            asking.length === 1 && asking[0]
+              ? t("removeOne", { name: naming.of(asking[0]) })
+              : t("removeMany", { count: asking.length })
           }
-          close={() => setAsking(false)}
+          close={() => setAsking(undefined)}
         >
           <p>{t("removeText")}</p>
-          {hidden > 0 && <p>{t("hiddenMany", { count: hidden })}</p>}
+          {selecting && hidden > 0 && <p>{t("hiddenMany", { count: hidden })}</p>}
           <div class="actions">
-            <Button variant="danger" onClick={() => runBatch("remove")}>
+            <Button variant="danger" onClick={() => runBatch("remove", asking)}>
               {t("removeNow")}
             </Button>
-            <Button onClick={() => setAsking(false)}>{t("cancel")}</Button>
+            <Button onClick={() => setAsking(undefined)}>{t("cancel")}</Button>
           </div>
         </ConfigDialog>
+      )}
+      {renaming && (
+        <RenameDialog
+          account={renaming}
+          name={naming.of(renaming)}
+          close={() => setRenaming(undefined)}
+          saved={(label) => {
+            void again();
+            toasts?.show({
+              kind: "undo",
+              about: `name:${renaming.id}`,
+              title: t("renamed", { name: p.id(label) }),
+              undo: () => void change(renaming, { label: renaming.label ?? null }),
+            });
+          }}
+        />
       )}
     </>
   );

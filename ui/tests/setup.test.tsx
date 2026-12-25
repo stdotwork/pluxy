@@ -688,7 +688,7 @@ test("a second pool of API keys is shown kept aside from the subscriptions", asy
     "Paid keyKept aside",
   ]);
   expect(claude.textContent).toContain(
-    "Claude requests use your subscriptions. A fallback in Routing can use this when they run out.",
+    "Claude requests use your subscriptions. A fallback in Accounts › Order & fallbacks can use this when they run out.",
   );
   expect(withPart(claude, "setup-pooled")).toHaveLength(0);
 });

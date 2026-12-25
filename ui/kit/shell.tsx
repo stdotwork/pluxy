@@ -92,7 +92,7 @@ const t = strings("shell", {
   settingUp: "You are in the middle of setting up pluxy.",
   backToSetup: "Back to setup",
   fromExtension: "From {name}",
-  needsYou: { one: "{count} account needs you", other: "{count} accounts need you" },
+  needsYou: { one: "{count} thing needs you", other: "{count} things need you" },
 });
 
 export type LeaveGuard = (go: () => void) => boolean;

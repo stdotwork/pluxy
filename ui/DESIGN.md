@@ -4,46 +4,68 @@ The rules every page in the kit follows, in the web panel and the desktop app, s
 as one thing. Each rule has its reason; when a case is not covered, follow the reason. When a page
 breaks a rule, change the page. When a rule is wrong, change it here first, in the same change.
 
-The aim is calm and precise, like T3 Code and Linear, for people who do not know what most of the
-terms mean, with themes controlling as much of the look as possible.
+The aim is calm, dense and polished, like T3 Code and Linear, for people who do not know what most of
+the terms mean, with themes controlling as much of the look as possible.
 
-## Say less
+## Show the system
 
-1. **No taglines, helper sentences or secondary labels.** If a screen needs a sentence to make sense,
-   change the layout, the label or the order until it doesn't. A sentence nobody reads twice is noise
-   on every later visit.
-2. **One short line where words are needed.** Errors, empty states, and a choice whose effect a label
-   cannot say. Put rarely needed explanations behind a `(?)` tooltip or in the docs, not on the page.
-3. **Say a fact once per screen.** No summary line that repeats the list under it, no banner that
-   repeats a row, no count beside a list that shows its own length.
-4. **Labels are nouns or verbs a person uses.** "Sign in again", not "Re-authenticate the
+1. **A page answers what is happening, why, and what comes next.** pluxy decides a lot for people:
+   which account goes first, what it skips, what it tries again and when. Show that where they look for
+   it. Do not leave it for them to work out from the parts.
+2. **Glance, detail, act, in one place.** The list says how things stand, a row opens to why, and what
+   people do every day is on the row itself. Nobody should have to open an account to turn it off.
+3. **Places are for doing, Settings is for settings.** Something you look at, order or fix belongs to
+   its place: account order in Accounts, logs in Requests, model names in Tools. An address that moves
+   keeps working (`MOVED` in `kit/nav.ts`).
+
+## One cause, one message, one button
+
+4. **Group what shares a cause.** Twelve accounts held back by one missing extension are one message
+   with one button; their rows only say their state. The badge in the sidebar counts causes too.
+5. **If pluxy can fix it, it does, and says so.** Ask only for what needs the person: a sign-in, a
+   payment, a choice. While pluxy is at work, say what it is doing and offer no button.
+6. **Every bad state has its own words, a time, and the way out.** Limit used up, slowed by the
+   provider, signed out and closed are four things. Say when it ends, or that nobody knows.
+7. **Undo beats asking.** Turning off, reordering and renaming happen at once and offer Undo. Ask first
+   only for what cannot be put back.
+
+## Plain words
+
+8. **Labels are nouns or verbs a person uses.** "Sign in again", not "Re-authenticate the
    credential". Terms follow `tests/terms.md`.
+9. **A short sentence where a label is not enough.** Say what a choice does and when to pick it, under
+   the choice, in one line. No taglines, and nothing that only repeats the label.
+10. **Say a fact once per screen.** No summary line that repeats the list under it, no row that repeats
+    the message above it.
 
-## Show less
+## Keep it calm
 
-5. **One way to show each kind of thing.** Quota is always the kit `Meter`; an account is always the
-   kit account row; a status is always a dot and a word. A page never draws its own version.
-6. **At most one badge per row.** The plan pill is the badge. Status is a dot and a word in the row,
-   not a chip. "Comes with pluxy", "AI service", "On" and similar chips are cut; group or filter by
-   them instead.
-7. **No alternative layouts or view switches** unless people really use both. A switch moves a
-   decision we should make onto every person.
-8. **One Refresh, always in the same place.** Every page that shows what core holds has it at the right
-   end of the header (left of Close in Settings), and `R` and the command palette do the same thing. It
-   reads everything on the page again where it stands: scroll, search, filters and open details stay,
-   and a read that fails keeps the last data. What could not be read is named under the header, in
-   view however far the page is scrolled, with Try again, until it is read or the page is left. An
-   account whose quota could not be read says so in its row, with the time of the numbers shown.
-   The notice names three of each kind and opens to the rest, the first line and Try again always in
-   reach; it closes again when a new Refresh starts, and keyboard focus stays in it, or goes to
-   Refresh when it goes. It is the only warning about what it names. Accounts that never answer do not
-   keep the others from being read: a provider with several in a row that never answer is left for
-   that Refresh, and all reading stops once pluxy itself does not answer. A page never draws its own
-   Refresh button. Pages still poll and follow core's events, so the age of the data shows only once
-   its oldest part is over two minutes old. Pages that only change settings have no Refresh.
-9. **Colour is for information.** The page is neutral; the one accent marks the main action; green,
-   amber and red appear only on something that needs the person. Provider colour lives in the
-   provider mark only.
+11. **One way to show each kind of thing.** Quota is always the kit `Meter`; an account is always the
+    kit account row; a status is always a dot and a word; a shared problem is always `ProblemList`. A
+    page never draws its own version.
+12. **At most one badge per row.** The plan pill is the badge. Status is a dot and a word in the row,
+    not a chip. Group or filter by the rest.
+13. **No alternative layouts or view switches** unless people really use both. A switch moves a
+    decision we should make onto every person.
+14. **One Refresh, always in the same place.** Every page that shows what core holds has it at the right
+    end of the header (left of Close in Settings), and `R` and the command palette do the same thing. It
+    reads everything on the page again where it stands: scroll, search, filters and open details stay,
+    and a read that fails keeps the last data. What could not be read is named under the header, in
+    view however far the page is scrolled, with Try again, until it is read or the page is left. An
+    account whose quota could not be read says so in its row, with the time of the numbers shown.
+    The notice names three of each kind and opens to the rest, the first line and Try again always in
+    reach; it closes again when a new Refresh starts, and keyboard focus stays in it, or goes to
+    Refresh when it goes. It is the only warning about what it names. Accounts that never answer do not
+    keep the others from being read: a provider with several in a row that never answer is left for
+    that Refresh, and all reading stops once pluxy itself does not answer. A page never draws its own
+    Refresh button. Pages that only change settings have no Refresh.
+15. **Say how fresh a page is.** Beside Refresh stands one of: "Live" while the page follows core's
+    events, "Paused" while it holds still on purpose, or "Updated 2m ago" when it does neither or has
+    lost its connection. Its tooltip says why and when the page was last read. Never show an age on a
+    page that is live.
+16. **Colour is for information.** The page is neutral; the one accent marks the main action; green,
+    amber and red appear only on a state: serving, waiting, needs you. Provider colour lives in the
+    provider mark only.
 
 ## Scales
 
@@ -81,8 +103,10 @@ pages use the names.
   under 20 %, red under 5 % (theme tokens `meter.mid-below`, `meter.low-below`); “Not read” over a hatched bar
   when unread. An empty bar only means none left. No pace ticks, segments or legends.
   Quota shows what the provider reports: never an estimate of when it will run out.
-- **Settings:** grouped rows; the label on the left, the control on the right, no description unless
-  the label cannot say what the control does.
+- **Account row:** Refresh and Turn off stand on the row, the rest is in its "⋯" menu, on phones all of
+  it. The one repair a state calls for is a button with words, before them.
+- **Settings:** grouped rows; the label on the left, the control on the right, and under the label one
+  plain line on what it changes when the label cannot say it.
 - **Empty and error states:** one line and one action.
 
 ## Motion

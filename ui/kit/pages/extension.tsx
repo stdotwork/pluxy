@@ -113,7 +113,7 @@ const t = strings("extension", {
   openAccounts: "Open Accounts",
   addStrategy: "A routing choice: {title}",
   inUse: "In use",
-  useIt: "Choose it in Routing",
+  useIt: "Choose it in Order & fallbacks",
   addModels: {
     one: "Adds 1 model you can ask for by name",
     other: "Adds {count} models you can ask for by name",
@@ -134,7 +134,7 @@ const t = strings("extension", {
   addQuota: "Reads quota for its accounts",
   addClient: "Sets up a coding tool on this computer",
   addKind: "{kind}",
-  kindStrategy: "A new way to choose which account goes first, in Settings › Routing",
+  kindStrategy: "A new way to choose which account goes first, in Accounts › Order & fallbacks",
   kindModels: "Models you can ask for by name",
   kindRules: "Rules that edit your requests before they leave this computer",
   kindHooks: "Checks on each request",

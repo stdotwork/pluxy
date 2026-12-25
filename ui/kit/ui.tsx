@@ -7,7 +7,7 @@ import type { EventHub, EventSignal } from "./events";
 import type { Host, Reply } from "./host";
 import type { PrivacyState } from "./privacy";
 import type { ReadName } from "./reads";
-import { useTurnedSource } from "./refresh";
+import { useFollowing, useTurnedSource } from "./refresh";
 import { strings } from "./strings";
 import type { Layout } from "./theme/contract";
 import type { ThemeState } from "./theme/state";
@@ -92,7 +92,11 @@ export function useLoad<T>(what: ReadName, load: () => Promise<Reply<T>>): Loade
   return { ...state, what, reload };
 }
 
-export function useCoreEvents(types: readonly string[], handler: (signal: EventSignal) => void): boolean {
+export function useCoreEvents(
+  types: readonly string[],
+  handler: (signal: EventSignal) => void,
+  marksLive = true,
+): boolean {
   const { events } = useKit();
   const handlerRef = useRef(handler);
   handlerRef.current = handler;
@@ -106,6 +110,7 @@ export function useCoreEvents(types: readonly string[], handler: (signal: EventS
       setFollowing,
     );
   }, [events, key]);
+  useFollowing(following && marksLive);
   return following;
 }
 

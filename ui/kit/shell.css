@@ -856,6 +856,13 @@
     outline: none;
   }
 
+  @media (max-width: 1099.98px) {
+    .frame-body > .b-header > .b-header-controls {
+      order: 1;
+      flex: 1 0 100%;
+    }
+  }
+
   .b-header-icon {
     display: inline-flex;
     flex: none;
@@ -1839,12 +1846,16 @@
 
   @media (max-width: 639.98px) {
     .frame-body > .b-header {
-      flex-wrap: nowrap;
       gap: calc(var(--s) * 2);
     }
 
+    .frame-body > .b-header:has(> .b-header-controls) {
+      row-gap: 0;
+      padding-block-end: 0;
+    }
+
     .frame-body > .b-header .b-header-left {
-      flex: 1 1 auto;
+      flex: 1 1 0;
       min-width: 0;
     }
 
@@ -1861,7 +1872,7 @@
       gap: calc(var(--s) * 1);
     }
 
-    .b-header-action:not(:has(.frame-actions > :not([data-icon-only]))) .frame-more {
+    .b-header-action:not(:has(.frame-actions > :not([data-icon-only], :only-child))) .frame-more {
       display: none;
     }
 
@@ -1869,7 +1880,7 @@
       flex-wrap: nowrap;
     }
 
-    .frame-actions:not([data-open]) > :not([data-icon-only]) {
+    .frame-actions:not([data-open]) > :not([data-icon-only], :only-child) {
       display: none;
     }
 

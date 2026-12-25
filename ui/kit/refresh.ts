@@ -15,6 +15,7 @@ export type RefreshPhase = "idle" | "running" | "done" | "failed";
 
 export interface RefreshPage {
   disabled: boolean;
+  paused?: string;
   asks?: (go: () => void) => boolean;
 }
 
@@ -26,12 +27,21 @@ export interface RefreshSource {
 
 export type RefreshState =
   | { offered: false }
-  | { offered: true; at?: number; disabled: boolean; phase: RefreshPhase; unread: readonly Unread[] };
+  | {
+      offered: true;
+      at?: number;
+      disabled: boolean;
+      phase: RefreshPhase;
+      unread: readonly Unread[];
+      live: boolean;
+      paused?: string;
+    };
 
 export interface RefreshHub {
   offer(page: RefreshPage | undefined): void;
   setSource(key: object, source: RefreshSource): void;
   dropSource(key: object): void;
+  follow(key: object, following: boolean): void;
   answered(key: object, outcome: RefreshOutcome, asked?: readonly ReadName[]): void;
   refresh(): Promise<void>;
   state(): RefreshState;
@@ -79,6 +89,7 @@ export const oldestOf = (times: readonly (number | undefined)[]): number | undef
 export function createRefreshHub(): RefreshHub {
   const sources = new Map<object, RefreshSource>();
   const listeners = new Set<() => void>();
+  const followers = new Set<object>();
   let page: RefreshPage | undefined;
   let phase: RefreshPhase = "idle";
   let turn = 0;
@@ -135,7 +146,7 @@ export function createRefreshHub(): RefreshHub {
 
   return {
     offer(next) {
-      const changed = page?.disabled !== next?.disabled;
+      const changed = page?.disabled !== next?.disabled || page?.paused !== next?.paused;
       page = next;
       if (!next) {
         turn++;
@@ -157,6 +168,12 @@ export function createRefreshHub(): RefreshHub {
       if (failed.has(key)) answered(key, true);
       if (timed) tell();
     },
+    follow(key, following) {
+      if (followers.has(key) === following) return;
+      if (following) followers.add(key);
+      else followers.delete(key);
+      tell();
+    },
     answered,
     async refresh() {
       if (!page || page.disabled || phase === "running") return;
@@ -171,6 +188,8 @@ export function createRefreshHub(): RefreshHub {
             disabled: page.disabled,
             phase,
             unread,
+            live: followers.size > 0,
+            paused: page.paused,
           }
         : { offered: false },
     subscribe(changed) {
@@ -186,14 +205,24 @@ export const RefreshContext = createContext<RefreshHub | undefined>(undefined);
 
 export function usePageRefresh(page: Partial<RefreshPage> & { offered?: boolean } = {}): void {
   const hub = useContext(RefreshContext);
-  const { disabled = false, offered = true } = page;
+  const { disabled = false, offered = true, paused } = page;
   const asks = useRef(page.asks);
   asks.current = page.asks;
   useLayoutEffect(
-    () => hub?.offer(offered ? { disabled, asks: (go) => asks.current?.(go) ?? false } : undefined),
-    [hub, disabled, offered],
+    () => hub?.offer(offered ? { disabled, paused, asks: (go) => asks.current?.(go) ?? false } : undefined),
+    [hub, disabled, offered, paused],
   );
   useLayoutEffect(() => () => hub?.offer(undefined), [hub]);
+}
+
+export function useFollowing(following: boolean): void {
+  const hub = useContext(RefreshContext);
+  const key = useRef({});
+  useLayoutEffect(() => {
+    const mine = key.current;
+    hub?.follow(mine, following);
+    return () => hub?.follow(mine, false);
+  }, [hub, following]);
 }
 
 export function useRefreshState(): RefreshState {

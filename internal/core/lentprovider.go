@@ -426,13 +426,13 @@ func (l *lentProviders) gap(ext string, lent bool) (why, action string) {
 	f, failed := l.failed[ext]
 	switch {
 	case l.installing == ext:
-		return fmt.Sprintf("this device does not have the %s extension yet: installing it now", ext), route.ActionInstallExtension
+		return fmt.Sprintf("this device does not have the %s extension yet: installing it now", ext), route.ActionWait
 	case failed && time.Now().Before(f.at.Add(lentInstallRetry)):
 		return fmt.Sprintf("%s; it tries again at %s", f.why, f.at.Add(lentInstallRetry).Local().Format("2006-01-02 15:04 MST")), route.ActionInstallExtension
 	case failed:
-		return f.why + "; it tries again now", route.ActionInstallExtension
+		return f.why + "; it tries again now", route.ActionWait
 	}
-	return fmt.Sprintf("this device does not have the %s extension yet: it is queued to be installed", ext), route.ActionInstallExtension
+	return fmt.Sprintf("this device does not have the %s extension yet: it is queued to be installed", ext), route.ActionWait
 }
 
 func (l *lentProviders) waiting() []route.WaitingAccount {
