@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -106,5 +107,47 @@ func TestTheHomeTellsAProviderThatCouldNotStartFromOneTurnedOff(t *testing.T) {
 	}
 	if got := c.providerState("pluxy/off"); got != providerOff {
 		t.Errorf("a provider turned off = %d, want off", got)
+	}
+}
+
+func TestAnAccountsNewRuleReachesDevicesWhileItsProviderDoesNotAnswer(t *testing.T) {
+	r := startLendingCore(t, signIn("work"))
+	l := r.core.lender
+	eventually(t, 10*time.Second, "the home lends the account", func() bool { return l.lends("work") })
+	lent := func() (rule []string, kept bool) {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		for _, raw := range l.sent {
+			var a lentAccount
+			if json.Unmarshal(raw, &a) == nil && a.ID == "work" {
+				return a.Account.OnlyFor, true
+			}
+		}
+		return nil, slices.Contains(l.kept, "work")
+	}
+	s := *r.core.cur.Load()
+	s.exts, s.failed = map[string]*host.Managed{}, map[string]string{echoFakeID: "exited"}
+	r.core.cur.Store(&s)
+	if rec := manageCall(t, r.core.Management(), http.MethodPatch, "/accounts/work", `{"only_for":["codex"]}`); rec.Code != http.StatusOK {
+		t.Fatalf("PATCH = %d %s", rec.Code, rec.Body)
+	}
+	eventually(t, 10*time.Second, "no device keeps using the account under its old rule", func() bool {
+		rule, has := lent()
+		return !has || slices.Equal(rule, []string{"codex"})
+	})
+}
+
+func TestALeaseTheHomeCannotRenewStillGetsTheNewRule(t *testing.T) {
+	raw, err := json.Marshal(lentAccount{ID: "work", Account: route.Account{ID: "work", ProxyURL: "https://one.example.test"}, Credential: signIn("work").Credential})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := loan{raw: raw}.withRule(accessRule{notFor: []string{"codex"}})
+	var a lentAccount
+	if err != nil || json.Unmarshal(got.raw, &a) != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(a.Account.NotFor, []string{"codex"}) || a.Account.ProxyURL != "https://one.example.test" || a.Credential.AccessToken != "access-work" {
+		t.Errorf("the lease became %+v", a)
 	}
 }
