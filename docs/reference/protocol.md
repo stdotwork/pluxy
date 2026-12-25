@@ -1046,9 +1046,10 @@ Core itself reports `extension_crashed` (the connection ended without a terminal
 is not running) and `extension_timeout` (the program went silent).
 
 In Go, `sdk.StatusError` turns an upstream's failed response into an error with the right code,
-scope and `retryable`, and `sdk.RetryAfter` reads its `Retry-After`. `sdk.Retryable` reports a request
-that never got a connection. It does not check whether a failed dial followed an earlier send or a
-redirect.
+scope and `retryable`, and `sdk.RetryAfter` reads its `Retry-After`. `sdk.Retryable` is true for a
+request that never got a connection, and for a timeout before the first response byte, when the
+upstream may have run it. It does not check whether a failed dial followed an earlier send or a
+redirect. For a call that creates something, use `sdk.TrackSend`.
 
 ## Secrets
 
