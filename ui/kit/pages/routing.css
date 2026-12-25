@@ -792,7 +792,7 @@
     display: grid;
     grid-template-columns:
       [grip] 16px [n] 24px [who] minmax(11rem, 1.4fr) [why] minmax(0, 1.2fr)
-      [quota] minmax(12rem, 1fr) [act] var(--rp-act);
+      [quota] minmax(14.5rem, 1fr) [act] var(--rp-act);
     align-items: center;
     column-gap: calc(var(--s) * 2.5);
     row-gap: calc(var(--s) * 1.5);

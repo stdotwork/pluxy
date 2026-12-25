@@ -68,6 +68,7 @@ import {
   toolsAddress,
   withKey,
 } from "./tools.helpers";
+import { useToolUpdate } from "./toolUpdate";
 
 const t = strings("tools", {
   fromExtensions: "From extensions",
@@ -1177,6 +1178,12 @@ function ToolListRow(props: {
     ) : (
       <span class="muted tools-action-note">{props.fallback}</span>
     );
+  const update = useToolUpdate({
+    client,
+    place: "row",
+    onNote: props.onNote,
+    onChanged: props.onChanged,
+  });
   const offers = props.connect && !connected && client.connected_by_pluxy !== true && client.config;
   return (
     <ToolRowItem
@@ -1215,6 +1222,7 @@ function ToolListRow(props: {
         </>
       }
     >
+      {update}
       {props.note && (
         <NoteLine
           note={props.note}

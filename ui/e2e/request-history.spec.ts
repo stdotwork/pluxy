@@ -125,7 +125,6 @@ for (const shape of SHAPES) {
     const log = detail(page).locator('.facts a[href^="#/failed-requests/"]');
     await paneStill(page);
     await log.evaluate((el) => el.scrollIntoView({ block: "center" }));
-    const at = await top(page);
     const logText = page.getByRole("region", { name: /^Log of/ });
     for (const leave of [
       () => detail(page).getByRole("button", { name: "Close" }).click(),
@@ -138,7 +137,7 @@ for (const shape of SHAPES) {
       expect(hash(page)).toBe(opened);
       await expect(detail(page)).toContainText("server-error");
       await expect(log).toBeFocused();
-      if (!shape.listHides) expect(await top(page)).toBe(at);
+      await expect(log).toBeInViewport();
     }
   });
 

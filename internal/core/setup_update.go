@@ -41,15 +41,19 @@ var errPlanChanged = &editError{http.StatusConflict, "conflict", "the tool's set
 
 type toolUpdateRecord struct {
 	At      time.Time                       `json:"at"`
+	Summary []management.ClientUpdateLine   `json:"summary,omitempty"`
 	Changes []management.ClientUpdateChange `json:"changes"`
 	More    int                             `json:"more,omitempty"`
 	Undone  bool                            `json:"undone,omitempty"`
+	Seen    bool                            `json:"seen,omitempty"`
 }
 
 type approvedUpdate struct {
 	plan    string
+	summary []management.ClientUpdateLine
 	changes []management.ClientUpdateChange
 	more    int
+	asked   bool
 }
 
 type updatePlan struct {
@@ -75,22 +79,31 @@ func (p updatePlan) id() string {
 	return hex.EncodeToString(sum[:8])
 }
 
-func (p updatePlan) changes(home string) ([]management.ClientUpdateChange, int) {
+func (p updatePlan) settingChanges(home string) []settingChange {
 	kinds := map[string]string{"adds": management.ClientSettingAdded, "changes": management.ClientSettingChanged, "removes": management.ClientSettingRemoved}
-	out := []management.ClientUpdateChange{}
+	var out []settingChange
 	for _, f := range p.Files {
 		for _, ch := range f.Changes {
-			out = append(out, management.ClientUpdateChange{
-				File: homePath(home, f.Target), Setting: strings.Join(ch.Path, "."), Change: kinds[ch.Kind],
-				From: plainValue(ch.From), To: plainValue(ch.To), Edited: !ch.Ours,
-			})
+			out = append(out, settingChange{file: homePath(home, f.Target), path: ch.Path, kind: kinds[ch.Kind],
+				from: plainValue(ch.From), to: plainValue(ch.To), edited: !ch.Ours})
 		}
+	}
+	return out
+}
+
+func (p updatePlan) update(home string) approvedUpdate {
+	changes := p.settingChanges(home)
+	out := []management.ClientUpdateChange{}
+	for _, ch := range changes {
+		out = append(out, management.ClientUpdateChange{
+			File: ch.file, Setting: strings.Join(ch.path, "."), Change: ch.kind, From: ch.from, To: ch.to, Edited: ch.edited,
+		})
 	}
 	slices.SortStableFunc(out, func(a, b management.ClientUpdateChange) int {
 		return boolOrder(b.Edited) - boolOrder(a.Edited)
 	})
 	more := p.More + max(0, len(out)-shownToolChanges)
-	return out[:min(len(out), shownToolChanges)], more
+	return approvedUpdate{plan: p.id(), summary: updateSummary(changes), changes: out[:min(len(out), shownToolChanges)], more: more}
 }
 
 func boolOrder(b bool) int {
@@ -198,7 +211,7 @@ func (m *setupManager) updateOf(id string, rec *toolRecord) *management.ClientUp
 		return &u
 	}
 	if u := rec.Update; u != nil && !u.Undone {
-		return &management.ClientUpdate{State: management.ClientUpdateApplied, At: &u.At, Changes: u.Changes, More: u.More}
+		return &management.ClientUpdate{State: management.ClientUpdateApplied, At: &u.At, Summary: u.Summary, Changes: u.Changes, More: u.More, Seen: u.Seen}
 	}
 	return nil
 }
@@ -274,8 +287,7 @@ func (c *Core) bringToolUpToDate(ctx context.Context, id string) (settled bool) 
 	if plan == nil {
 		return settled
 	}
-	changes, more := plan.changes(userHomeDir())
-	approved := &approvedUpdate{plan: plan.id(), changes: changes, more: more}
+	approved := plan.update(userHomeDir())
 	switch {
 	case !plan.Due:
 		rec.Build = build
@@ -284,8 +296,8 @@ func (c *Core) bringToolUpToDate(ctx context.Context, id string) (settled bool) 
 		}
 		return true
 	case plan.Safe:
-		if _, err = c.connectClientLocked(ctx, id, client, connectRequest{renew: approved}); err == nil {
-			log.Printf("setup: %s now has the settings this pluxy writes (%s); pluxy tool update %s --undo puts the earlier ones back", client.Name, countedChanges(len(changes)+more), id)
+		if _, err = c.connectClientLocked(ctx, id, client, connectRequest{renew: &approved}); err == nil {
+			log.Printf("setup: %s now has the settings this pluxy writes (%s); pluxy tool update %s --undo puts the earlier ones back", client.Name, countedChanges(len(approved.changes)+approved.more), id)
 			return true
 		}
 		if again, settled, planErr := c.planToolUpdate(ctx, client, rec, writtenJustNow); planErr == nil && again == nil && !settled {
@@ -297,8 +309,8 @@ func (c *Core) bringToolUpToDate(ctx context.Context, id string) (settled bool) 
 	return true
 }
 
-func (c *Core) offerUpdate(ctx context.Context, id string, u *approvedUpdate) {
-	c.setup.offer(id, management.ClientUpdate{State: management.ClientUpdateOffered, Plan: u.plan, Changes: u.changes, More: u.more})
+func (c *Core) offerUpdate(ctx context.Context, id string, u approvedUpdate) {
+	c.setup.offer(id, management.ClientUpdate{State: management.ClientUpdateOffered, Plan: u.plan, Summary: u.summary, Changes: u.changes, More: u.more})
 	listen, tlsEnable := c.setupCoreTarget()
 	c.publishClientChanged(c.clientNow(ctx, id, userHomeDir(), coreAddress(listen, tlsEnable)))
 }
@@ -418,7 +430,7 @@ func (c *Core) UpdateClient(ctx context.Context, tool, plan string) (management.
 	if err := c.waitForTool(ctx, client); err != nil {
 		return management.ClientConnection{}, err
 	}
-	reply, err := c.connectClientLocked(ctx, id, client, connectRequest{renew: &approvedUpdate{plan: offer.Plan, changes: offer.Changes, more: offer.More}})
+	reply, err := c.connectClientLocked(ctx, id, client, connectRequest{renew: &approvedUpdate{plan: offer.Plan, summary: offer.Summary, changes: offer.Changes, more: offer.More, asked: true}})
 	if errors.Is(err, errPlanChanged) {
 		c.planAgain(ctx, client)
 	}
@@ -435,8 +447,7 @@ func (c *Core) planAgain(ctx context.Context, client management.SetupClient) {
 	if err != nil || plan == nil || !plan.Due {
 		return
 	}
-	changes, more := plan.changes(userHomeDir())
-	c.offerUpdate(ctx, client.ID, &approvedUpdate{plan: plan.id(), changes: changes, more: more})
+	c.offerUpdate(ctx, client.ID, plan.update(userHomeDir()))
 }
 
 func (c *Core) KeepClientSettings(ctx context.Context, tool string) (management.ClientConnection, error) {
@@ -458,6 +469,30 @@ func (c *Core) KeepClientSettings(ctx context.Context, tool string) (management.
 	}
 	c.setup.forgetOffer(id)
 	return c.changedClient(ctx, id, nil), nil
+}
+
+func (c *Core) SeenClientUpdate(ctx context.Context, tool string) (management.ClientConnection, error) {
+	id, client, err := canonicalTool(tool)
+	if err != nil {
+		return management.ClientConnection{}, err
+	}
+	c.setup.toolsMu.Lock()
+	defer c.setup.toolsMu.Unlock()
+	rec, err := c.setup.record(id)
+	if err != nil {
+		return management.ClientConnection{}, fileError(err)
+	}
+	if rec == nil || rec.Update == nil || rec.Update.Undone {
+		return management.ClientConnection{}, &editError{http.StatusConflict, "conflict", "pluxy has not updated " + client.Name + "'s settings"}
+	}
+	if !rec.Update.Seen {
+		rec.Update.Seen = true
+		if err := c.setup.saveRecord(id, rec); err != nil {
+			return management.ClientConnection{}, err
+		}
+	}
+	listen, tlsEnable := c.setupCoreTarget()
+	return management.ClientConnection{Client: c.clientNow(ctx, id, userHomeDir(), coreAddress(listen, tlsEnable)), Files: []management.ClientConnectionFile{}}, nil
 }
 
 func (c *Core) changedClient(ctx context.Context, id string, files []management.ClientConnectionFile) management.ClientConnection {
@@ -589,6 +624,9 @@ func (c *Core) handleToolUpdates(m *server.Management) {
 	handle("", c.UpdateClient)
 	handle("/keep", func(ctx context.Context, tool, _ string) (management.ClientConnection, error) {
 		return c.KeepClientSettings(ctx, tool)
+	})
+	handle("/seen", func(ctx context.Context, tool, _ string) (management.ClientConnection, error) {
+		return c.SeenClientUpdate(ctx, tool)
 	})
 	handle("/undo", func(ctx context.Context, tool, _ string) (management.ClientConnection, error) {
 		return c.UndoClientUpdate(ctx, tool)

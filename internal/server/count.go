@@ -212,6 +212,7 @@ func splitAction(action string) (model, method string) {
 }
 
 func geminiAction(w http.ResponseWriter, r *http.Request, g *Generation, bindings *resources.Store) {
+	withServedGeminiCLIModel(r, g)
 	model, method := splitAction(r.PathValue("action"))
 	switch method {
 	case countMethod:
