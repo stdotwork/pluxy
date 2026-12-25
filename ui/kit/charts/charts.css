@@ -326,6 +326,10 @@
     background: var(--px-color-chart-heat);
   }
 
+  .ch-heat-cell[data-href] {
+    cursor: pointer;
+  }
+
   .ch-heat-cell[data-active] {
     outline: 1.5px solid var(--px-color-text);
     outline-offset: 0;

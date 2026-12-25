@@ -1,0 +1,234 @@
+import { afterEach, expect, test } from "bun:test";
+import type { UsageBucket, UsageClockHour, UsageEvent, UsageGroup, UsageSummary } from "../kit/api";
+import { coreFilters, filtersOf, NO_FILTERS, queryOf, windowName } from "../kit/pages/activity";
+import { matchesFilters } from "../kit/pages/requestsLive";
+import {
+  addressOf,
+  chartOf,
+  columnFilters,
+  comparable,
+  movedBy,
+  moversOf,
+  queriesOf,
+  spanOf,
+  viewOf,
+  weekOf,
+  withPick,
+} from "../kit/pages/usageView";
+
+const zone = process.env.TZ;
+afterEach(() => {
+  if (zone === undefined) delete process.env.TZ;
+  else process.env.TZ = zone;
+});
+const inZone = (name: string) => {
+  process.env.TZ = name;
+};
+
+const bucket = (start: string, requests: number, more: Partial<UsageBucket> = {}): UsageBucket => ({
+  start,
+  requests,
+  failure_count: 0,
+  total_tokens: requests * 10,
+  ...more,
+});
+const hourOf = (weekday: number, hour: number, requests: number): UsageClockHour => ({
+  weekday,
+  hour,
+  requests,
+  failure_count: 0,
+  total_tokens: 0,
+  cost_usd: 0,
+  subscription_cost_usd: 0,
+});
+const group = (name: string, requests: number): UsageGroup => ({
+  name,
+  total_requests: requests,
+  success_count: requests,
+  failure_count: 0,
+  success_rate: 1,
+});
+const summary = (fields: Partial<UsageSummary> = {}): UsageSummary => ({
+  enabled: true,
+  total_requests: 0,
+  success_count: 0,
+  failure_count: 0,
+  success_rate: 1,
+  average_latency_ms: 0,
+  tokens: {
+    input_tokens: 0,
+    output_tokens: 0,
+    reasoning_tokens: 0,
+    cached_tokens: 0,
+    cache_creation_tokens: 0,
+    total_tokens: 0,
+  },
+  models: [],
+  providers: [],
+  accounts: [],
+  keys: [],
+  bucket_seconds: 86_400,
+  series: [],
+  ...fields,
+});
+
+const now = new Date(2026, 11, 25, 9, 30);
+const view = (query: string) => viewOf(new URLSearchParams(query), now);
+
+test("what Usage shows is in its address, and only what differs from the usual", () => {
+  expect(addressOf(view(""))).toBe("");
+  for (const query of [
+    "range=30d&by=model&show=tokens&account=acc_a",
+    "day=2026-12-20",
+    "range=day",
+    "range=90d&show=inPlan&key=k1&device=dev",
+  ])
+    expect(addressOf(view(query))).toBe(query);
+  expect(addressOf(view("range=1y&by=mood&show=fun&day=2027-01-01"))).toBe("");
+  expect(addressOf(view("day=2026-12-25"))).toBe("range=day");
+});
+
+test("picking one row filters by it and breaks the rest down by something else", () => {
+  const picked = withPick(view("range=30d"), "key", "k1");
+  expect(picked).toMatchObject({ by: "account", picks: { key: "k1" } });
+  expect(withPick(view("by=model"), "key", "k1").by).toBe("model");
+  expect(withPick(picked, "key").by).toBe("account");
+});
+
+test("a day has 24 hours, 23 or 25 where the clocks change, and today is compared up to this time", () => {
+  inZone("Europe/London");
+  const at = new Date("2026-12-25T09:30:00Z");
+  expect(spanOf({ range: "day", day: "2026-12-20" }, at).starts).toHaveLength(24);
+  expect(spanOf({ range: "day", day: "2026-03-29" }, at).starts).toHaveLength(23);
+  expect(spanOf({ range: "day", day: "2026-10-25" }, at).starts).toHaveLength(25);
+  const today = spanOf({ range: "day" }, at);
+  expect(today.until).toBeUndefined();
+  expect(today.before.since.toISOString()).toBe("2026-12-24T00:00:00.000Z");
+  expect(today.before.until.toISOString()).toBe("2026-12-24T10:00:00.000Z");
+});
+
+test("30 days start at a local midnight, and a zone off the hour asks from its next whole hour", () => {
+  inZone("Australia/Sydney");
+  const sydney = spanOf({ range: "30d" }, new Date("2026-11-25T23:00:00Z"));
+  expect(sydney.starts).toHaveLength(30);
+  expect(sydney.starts[29]?.toISOString()).toBe("2026-11-25T13:00:00.000Z");
+  expect(sydney.starts[0]?.toISOString()).toBe("2026-10-27T13:00:00.000Z");
+  inZone("Asia/Kolkata");
+  const india = spanOf({ range: "7d" }, new Date("2026-12-25T09:30:00Z"));
+  expect(india.starts[0]?.toISOString()).toBe("2026-12-18T18:30:00.000Z");
+  expect(india.since.toISOString()).toBe("2026-12-18T19:00:00.000Z");
+});
+
+test("one read asks for the days, the split and the week; the period before asks for days alone", () => {
+  const v = view("range=30d&by=model&account=acc_a");
+  const { now: main, before } = queriesOf(v, spanOf(v, now));
+  const q = new URLSearchParams(main);
+  expect([q.get("split"), q.get("clock"), q.get("bucket"), q.get("account")]).toEqual([
+    "model",
+    "true",
+    "24h",
+    "acc_a",
+  ]);
+  expect(new URLSearchParams(before).has("split")).toBe(false);
+  expect(new URLSearchParams(before).get("account")).toBe("acc_a");
+  const day = view("day=2026-12-20");
+  expect(new URLSearchParams(queriesOf(day, spanOf(day, now)).now).get("bucket")).toBe("1h");
+});
+
+test("a column opens the requests of its own day", () => {
+  const v = view("show=failed&key=k1");
+  const span = spanOf(v, now);
+  const f = columnFilters(v, span, 5);
+  expect(f).toMatchObject({ key: "k1", failed: true });
+  expect(Date.parse(f.since ?? "")).toBe(new Date(2026, 11, 24).getTime());
+  expect(Date.parse(f.until ?? "")).toBe(new Date(2026, 11, 25).getTime());
+});
+
+test("the chart keeps the seven largest, folds the others and lines the period before up by day", () => {
+  const v = view("range=7d");
+  const span = spanOf(v, now);
+  const day = (i: number, back = 0) => new Date(2026, 11, 19 + i - back).toISOString();
+  const split = Array.from({ length: 10 }, (_, i) => ({
+    name: `m${i}`,
+    series: [bucket(day(3), 10 - i)],
+  }));
+  const chart = chartOf(
+    summary({ series: [bucket(day(3), 60)], split }),
+    summary({ series: [bucket(day(0, 7), 4), bucket(day(6, 7), 9)] }),
+    span,
+    "requests",
+  );
+  expect(chart.series.map((s) => s.id)).toEqual(["m0", "m1", "m2", "m3", "m4", "m5", "m6"]);
+  expect(chart.rest).toEqual({ values: [0, 0, 0, 60 - 49, 0, 0, 0], folded: 3 });
+  expect(chart.before).toEqual([4, 0, 0, 0, 0, 0, 9]);
+  expect(chart.total).toBe(60);
+});
+
+test("a period is compared only when pluxy kept all of the one before it", () => {
+  const span = spanOf(view(""), now);
+  const kept = (days: number) =>
+    summary({ kept_since: new Date(span.before.since.getTime() + days * 86_400_000).toISOString() });
+  expect(comparable(kept(0), summary(), span)).toBe(true);
+  expect(comparable(kept(3), summary(), span)).toBe(false);
+  expect(comparable(kept(0), undefined, span)).toBe(false);
+  expect(comparable(summary(), summary(), span)).toBe(false);
+});
+
+test("what changed most is ranked by movement, counts what stopped, and says each move once", () => {
+  const movers = moversOf(
+    summary({ models: [group("big", 900), group("new", 40)], keys: [group("k1", 940)] }),
+    summary({ models: [group("big", 890), group("gone", 300)], keys: [group("k1", 1190)] }),
+    "requests",
+  );
+  expect(movers.map((m) => [m.by, m.id, m.now - m.before])).toEqual([
+    ["model", "gone", -300],
+    ["key", "k1", -250],
+    ["model", "new", 40],
+    ["model", "big", 10],
+  ]);
+  const one = summary({ providers: [group("p", 5)], accounts: [group("a", 5)] });
+  expect(moversOf(one, summary(), "requests")).toHaveLength(1);
+  expect(moversOf(one, summary(), "requests", { account: "a", provider: "p" })).toEqual([]);
+});
+
+test("a change is a percentage until it triples, and has none from nothing", () => {
+  expect(movedBy(5, 5)).toEqual({ kind: "same" });
+  expect(movedBy(5, 0)).toEqual({ kind: "new" });
+  expect(movedBy(0, 5)).toEqual({ kind: "percent", up: false, percent: 100 });
+  expect(movedBy(15, 10)).toEqual({ kind: "percent", up: true, percent: 50 });
+  expect(movedBy(45, 10)).toEqual({ kind: "times", times: 4.5 });
+});
+
+test("the week starts on Monday", () => {
+  const week = weekOf(
+    summary({
+      clock: [hourOf(0, 23, 2), hourOf(1, 0, 7)],
+    }),
+    "requests",
+  );
+  expect(week[0]?.[0]).toBe(7);
+  expect(week[6]?.[23]).toBe(2);
+});
+
+test("an hour of the week and a span of days travel in the Requests address and reach core", () => {
+  const f = {
+    ...NO_FILTERS,
+    since: "2026-12-19T00:00:00Z",
+    until: "2026-12-20T00:00:00Z",
+    at: { weekday: 1, hour: 14 },
+  };
+  expect(filtersOf(new URLSearchParams(queryOf(f)))).toEqual(f);
+  expect(coreFilters(f)).toMatchObject({ since: f.since, until: f.until, weekday: "1", hour: "14" });
+  expect(windowName({ ...NO_FILTERS, at: { weekday: 1, hour: 14 } })).toMatch(/^Mon, 2.*3/);
+  expect(windowName(NO_FILTERS)).toBeUndefined();
+});
+
+test("a request that arrives while a window is open joins the list only inside it", () => {
+  inZone("UTC");
+  const e = { timestamp: "2026-12-21T14:20:00Z", failed: false } as UsageEvent;
+  expect(matchesFilters(e, { weekday: "1", hour: "14" })).toBe(true);
+  expect(matchesFilters(e, { weekday: "0" })).toBe(false);
+  expect(matchesFilters(e, { hour: "15" })).toBe(false);
+  expect(matchesFilters(e, { until: "2026-12-21T14:20:00Z" })).toBe(false);
+  expect(matchesFilters(e, { since: "2026-12-21T14:20:00Z" })).toBe(true);
+});

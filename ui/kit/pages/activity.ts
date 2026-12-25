@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { type Account, problem } from "../api";
-import type { UsageBucket, UsageGroup, UsageSummary } from "../api/usage";
+import type { UsageGroup, UsageSummary } from "../api/usage";
 import type { UsageEvent, UsageEventsReply, UsageFilters, UsageLeftOut } from "../api/usageEvents";
 import { csvField } from "../csv";
 import type { Reply } from "../host";
@@ -8,9 +8,14 @@ import { splitHash } from "../nav";
 import { backWhen } from "../parts/account";
 import { type FailureGroup, failureGroupCodes, failureWord, isFailureGroup, stateText } from "../states";
 import { strings } from "../strings";
-import { daysFrom, formatTime } from "../time";
+import { dateText, daysFrom, formatRange, formatTime } from "../time";
 
 const t = strings("activity", {
+  windowDay: "{day}, {hours}",
+  windowSpan: "{from} to {to}",
+  windowSince: "since {from}",
+  windowUntil: "before {to}",
+  windowBoth: "{hours}, {days}",
   after: { one: "after {count} other", other: "after {count} others" },
   fallbackNote: "fallback (step {step})",
   succeededAfter: {
@@ -98,6 +103,14 @@ export interface Filters {
   model: string;
   key: string;
   device: string;
+  since?: string;
+  until?: string;
+  at?: WeekHour;
+}
+
+export interface WeekHour {
+  weekday: number;
+  hour: number;
 }
 
 export const NO_FILTERS: Filters = {
@@ -112,6 +125,24 @@ export const NO_FILTERS: Filters = {
 export const PICKED = ["provider", "account", "model", "key", "device"] as const;
 export type Picked = (typeof PICKED)[number];
 
+const HOUR_MS = 3_600_000;
+const WEEK_HOUR = /^([0-6])-(\d|1\d|2[0-3])$/;
+
+const weekHourOf = (value: string | null): WeekHour | undefined => {
+  const found = WEEK_HOUR.exec(value ?? "");
+  return found ? { weekday: Number(found[1]), hour: Number(found[2]) } : undefined;
+};
+
+const momentOf = (value: string | null): string | undefined =>
+  value && !Number.isNaN(Date.parse(value)) ? value : undefined;
+
+const WINDOW = ["since", "until", "at"] as const;
+export const NO_WINDOW: Pick<Filters, (typeof WINDOW)[number]> = {
+  since: undefined,
+  until: undefined,
+  at: undefined,
+};
+
 export function filtersOf(query: URLSearchParams): Filters {
   const failed = query.get("failed");
   const reason = query.get("reason") ?? "";
@@ -124,6 +155,9 @@ export function filtersOf(query: URLSearchParams): Filters {
     model: query.get("model") ?? "",
     key: query.get("key") ?? "",
     device: query.get("device") ?? "",
+    since: momentOf(query.get("since")),
+    until: momentOf(query.get("until")),
+    at: weekHourOf(query.get("at")),
   };
 }
 
@@ -132,10 +166,52 @@ export function queryOf(f: Filters): string {
   if (f.failed) q.set("failed", "1");
   if (f.failed && f.reason) q.set("reason", f.reason);
   for (const key of PICKED) if (f[key]) q.set(key, f[key]);
+  if (f.since) q.set("since", f.since);
+  if (f.until) q.set("until", f.until);
+  if (f.at) q.set("at", `${f.at.weekday}-${f.at.hour}`);
   return q.toString();
 }
 
-export const hasFilters = (f: Filters) => f.failed || PICKED.some((k) => f[k] !== "");
+export const hasWindow = (f: Filters) => WINDOW.some((k) => f[k] !== undefined);
+export const hasFilters = (f: Filters) => f.failed || PICKED.some((k) => f[k] !== "") || hasWindow(f);
+
+export const requestsHref = (by: Partial<Filters>): string => {
+  const query = queryOf({ ...NO_FILTERS, ...by });
+  return query ? `#/requests?${query}` : "#/requests";
+};
+
+const spanWord = (from: string | undefined, to: string | undefined, now: number): string | undefined => {
+  const [since, until] = [from && Date.parse(from), to && Date.parse(to)];
+  if (since && until) {
+    const day = formatTime(since, "day");
+    if (until - since <= HOUR_MS) return t("windowDay", { day, hours: formatRange(since, until) });
+    const nextDay = daysFrom(until, since);
+    if (nextDay <= 1 && until - since > 22 * HOUR_MS) return day;
+    return nextDay === 0
+      ? t("windowDay", { day, hours: formatRange(since, until) })
+      : t("windowSpan", { from: dateText(since, now), to: dateText(until - 1, now) });
+  }
+  if (since) return t("windowSince", { from: dateText(since, now) });
+  return until ? t("windowUntil", { to: dateText(until, now) }) : undefined;
+};
+
+export function weekHourName(weekday: number, hour: number): string {
+  const day = new Date(2026, 1, 1 + weekday);
+  const from = new Date(2026, 1, 1 + weekday, hour);
+  return t("windowDay", {
+    day: formatTime(day, "weekday"),
+    hours: formatRange(from, new Date(2026, 1, 1 + weekday, hour + 1)),
+  });
+}
+
+export function windowName(f: Filters, now = Date.now()): string | undefined {
+  const days = spanWord(f.since, f.until, now);
+  if (!f.at) return days;
+  const hours = weekHourName(f.at.weekday, f.at.hour);
+  return days ? t("windowBoth", { hours, days }) : hours;
+}
+
+export const hereZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
 export interface Wanted {
   trace: string;
@@ -200,9 +276,13 @@ export function accountValue(value: string, accounts: Account[] | undefined): st
   return accounts?.find((x) => x.id === value || x.public_id === value)?.id ?? value;
 }
 
-export function coreFilters(f: Filters, accounts?: Account[], since = ""): UsageFilters {
+export function coreFilters(f: Filters, accounts?: Account[]): UsageFilters {
   return {
-    since,
+    since: f.since,
+    until: f.until,
+    weekday: f.at && String(f.at.weekday),
+    hour: f.at && String(f.at.hour),
+    zone: f.at && hereZone(),
     model: f.model,
     provider: f.provider,
     account: f.account ? accountValue(f.account, accounts) : "",
@@ -520,17 +600,6 @@ export function csvName(now = new Date()): string {
   return `pluxy-requests-${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}.csv`;
 }
 
-export type Range = "24h" | "7d" | "30d";
-
-export const rangeDays = (range: Range) => (range === "7d" ? 7 : range === "30d" ? 30 : 0);
-
-export const usageSince = (range: Range, _now?: Date): string => range;
-
-export function rangeStart(range: Range, now = new Date()): Date {
-  const hours = range === "24h" ? 24 : rangeDays(range) * 24;
-  return new Date(now.getTime() - hours * 3_600_000);
-}
-
 const two = (n: number) => String(n).padStart(2, "0");
 
 export const dayValue = (day: Date): string =>
@@ -541,68 +610,6 @@ export function dayFrom(value: string | null, now = new Date()): Date | undefine
   if (!year || !month || !date) return undefined;
   const day = new Date(year, month - 1, date);
   return dayValue(day) === value && day <= now ? day : undefined;
-}
-
-const HOUR_MS = 3_600_000;
-const wholeHour = (at: Date) => new Date(Math.ceil(at.getTime() / HOUR_MS) * HOUR_MS).toISOString();
-
-export const daySpan = (day: Date): { since: string; until: string } => ({
-  since: wholeHour(day),
-  until: wholeHour(new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1)),
-});
-
-export interface Bar {
-  start: Date;
-  requests: number;
-  failed: number;
-  tokens: number;
-  cost: number;
-  subscription: number;
-}
-
-export function hourBars(series: UsageBucket[]): Bar[] {
-  return series.map((b) => ({
-    start: new Date(b.start),
-    requests: b.requests,
-    failed: b.failure_count,
-    tokens: b.total_tokens,
-    cost: b.cost_usd ?? 0,
-    subscription: b.subscription_cost_usd ?? 0,
-  }));
-}
-
-export function localDays(series: UsageBucket[], days: number, now = new Date()): Bar[] {
-  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const firstAt = new Date(now.getTime() - days * 86_400_000);
-  const start = new Date(firstAt.getFullYear(), firstAt.getMonth(), firstAt.getDate());
-  const bars: Bar[] = [];
-  for (
-    let d = start;
-    d.getTime() <= end.getTime();
-    d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)
-  ) {
-    bars.push({
-      start: d,
-      requests: 0,
-      failed: 0,
-      tokens: 0,
-      cost: 0,
-      subscription: 0,
-    });
-  }
-  const first = bars[0]?.start.getTime() ?? 0;
-  for (const b of series) {
-    const at = new Date(Math.max(Date.parse(b.start), first));
-    const day = new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
-    const bar = bars.find((x) => x.start.getTime() === day);
-    if (!bar) continue;
-    bar.requests += b.requests;
-    bar.failed += b.failure_count;
-    bar.tokens += b.total_tokens;
-    bar.cost += b.cost_usd ?? 0;
-    bar.subscription += b.subscription_cost_usd ?? 0;
-  }
-  return bars;
 }
 
 export const FIND_PAGE = 1000;

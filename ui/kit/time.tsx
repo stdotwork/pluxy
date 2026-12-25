@@ -34,6 +34,7 @@ const SECONDS = { ...CLOCK, second: "numeric" } as const;
 const STYLES = {
   clock: CLOCK,
   clockSeconds: SECONDS,
+  hour: { hour: "numeric" },
   weekday: { weekday: "short" },
   dayOfMonth: { day: "numeric" },
   date: { day: "numeric", month: "short" },

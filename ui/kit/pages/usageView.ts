@@ -1,0 +1,330 @@
+import type { UsageBucket, UsageGroup, UsageSummary } from "../api/usage";
+import { dayFrom, dayValue, type Filters, hereZone, PICKED, type Picked } from "./activity";
+
+export const RANGES = ["day", "7d", "30d", "90d"] as const;
+export type UsageRange = (typeof RANGES)[number];
+
+export const MEASURES = ["requests", "tokens", "perUse", "inPlan", "failed"] as const;
+export type Measure = (typeof MEASURES)[number];
+
+export type Picks = Partial<Record<Picked, string>>;
+
+export interface UsageView {
+  range: UsageRange;
+  day?: string;
+  by: Picked;
+  measure: Measure;
+  picks: Picks;
+}
+
+const DAYS = { "7d": 7, "30d": 30, "90d": 90 } as const;
+const USUAL = { range: "7d", measure: "requests" } as const;
+const BY: readonly Picked[] = ["key", "account", "model", "provider", "device"];
+
+const oneOf = <T extends string>(all: readonly T[], value: string | null): T | undefined =>
+  all.find((x) => x === value);
+
+export const usualBy = (picks: Picks): Picked => BY.find((by) => !picks[by]) ?? "key";
+
+export function viewOf(query: URLSearchParams, now = new Date()): UsageView {
+  const picks: Picks = {};
+  for (const key of PICKED) {
+    const value = query.get(key);
+    if (value) picks[key] = value;
+  }
+  const day = dayFrom(query.get("day"), now);
+  return {
+    range: day ? "day" : (oneOf(RANGES, query.get("range")) ?? USUAL.range),
+    day: day && dayValue(day) !== dayValue(now) ? dayValue(day) : undefined,
+    by: oneOf(BY, query.get("by")) ?? usualBy(picks),
+    measure: oneOf(MEASURES, query.get("show")) ?? USUAL.measure,
+    picks,
+  };
+}
+
+export function addressOf(view: UsageView): string {
+  const q = new URLSearchParams();
+  if (view.range === "day" && view.day) q.set("day", view.day);
+  else if (view.range !== USUAL.range) q.set("range", view.range);
+  if (view.by !== usualBy(view.picks)) q.set("by", view.by);
+  if (view.measure !== USUAL.measure) q.set("show", view.measure);
+  for (const key of PICKED) if (view.picks[key]) q.set(key, view.picks[key]);
+  return q.toString();
+}
+
+export const readKey = (view: UsageView) => addressOf({ ...view, measure: USUAL.measure });
+
+export function withPick(view: UsageView, by: Picked, value?: string): UsageView {
+  const picks = { ...view.picks, [by]: value };
+  return { ...view, picks, by: value && view.by === by ? usualBy(picks) : view.by };
+}
+
+const HOUR_MS = 3_600_000;
+const ceilHour = (at: Date) => new Date(Math.ceil(at.getTime() / HOUR_MS) * HOUR_MS);
+const nearHour = (at: Date) => new Date(Math.round(at.getTime() / HOUR_MS) * HOUR_MS);
+const iso = (at: Date) => at.toISOString().replace(".000Z", "Z");
+const midnight = (at: Date, days = 0) => new Date(at.getFullYear(), at.getMonth(), at.getDate() + days);
+const daysBack = (at: Date, days: number) => {
+  const d = new Date(at);
+  d.setDate(d.getDate() - days);
+  return d;
+};
+
+export interface UsageSpan {
+  unit: "hour" | "day";
+  since: Date;
+  until?: Date;
+  starts: Date[];
+  before: { since: Date; until: Date };
+}
+
+export function spanOf(view: Pick<UsageView, "range" | "day">, now = new Date()): UsageSpan {
+  if (view.range === "day") {
+    const day = (view.day && dayFrom(view.day, now)) || midnight(now);
+    const today = dayValue(day) === dayValue(now);
+    const [since, until] = [ceilHour(day), ceilHour(midnight(day, 1))];
+    const starts: Date[] = [];
+    for (let at = since.getTime(); at < until.getTime(); at += HOUR_MS) starts.push(new Date(at));
+    return {
+      unit: "hour",
+      since,
+      until: today ? undefined : until,
+      starts,
+      before: { since: ceilHour(midnight(day, -1)), until: today ? nearHour(daysBack(now, 1)) : since },
+    };
+  }
+  const days = DAYS[view.range];
+  const first = midnight(now, 1 - days);
+  return {
+    unit: "day",
+    since: ceilHour(first),
+    starts: Array.from({ length: days }, (_, i) => midnight(first, i)),
+    before: { since: ceilHour(midnight(first, -days)), until: nearHour(daysBack(now, days)) },
+  };
+}
+
+export function queriesOf(view: UsageView, span: UsageSpan): { now: string; before: string } {
+  const both = { bucket: span.unit === "hour" ? "1h" : "24h", zone: hereZone(), ...view.picks };
+  return {
+    now: new URLSearchParams({
+      since: iso(span.since),
+      ...(span.until && { until: iso(span.until) }),
+      ...both,
+      split: view.by,
+      ...(span.unit === "day" && { clock: "true" }),
+    }).toString(),
+    before: new URLSearchParams({
+      since: iso(span.before.since),
+      until: iso(span.before.until),
+      ...both,
+    }).toString(),
+  };
+}
+
+export const spanFilters = (view: UsageView, span: UsageSpan): Partial<Filters> => ({
+  ...view.picks,
+  ...(view.measure === "failed" && { failed: true }),
+  since: iso(span.since),
+  until: span.until && iso(span.until),
+});
+
+export function columnFilters(view: UsageView, span: UsageSpan, column: number): Partial<Filters> {
+  const start = span.starts[column] ?? span.since;
+  const end =
+    span.unit === "hour"
+      ? new Date(start.getTime() + HOUR_MS)
+      : (span.starts[column + 1] ?? midnight(start, 1));
+  return { ...spanFilters(view, span), since: iso(start), until: iso(end) };
+}
+
+const OF_BUCKET: Record<Measure, (b: Omit<UsageBucket, "start">) => number> = {
+  requests: (b) => b.requests,
+  tokens: (b) => b.total_tokens,
+  perUse: (b) => b.cost_usd ?? 0,
+  inPlan: (b) => b.subscription_cost_usd ?? 0,
+  failed: (b) => b.failure_count,
+};
+
+export const valueOfHour = (b: Omit<UsageBucket, "start">, measure: Measure) => OF_BUCKET[measure](b);
+
+export type Counted = Pick<
+  UsageGroup,
+  "total_requests" | "failure_count" | "tokens" | "cost_usd" | "subscription_cost_usd"
+>;
+
+const OF_GROUP: Record<Measure, (g: Counted) => number> = {
+  requests: (g) => g.total_requests,
+  tokens: (g) => g.tokens?.total_tokens ?? 0,
+  perUse: (g) => g.cost_usd ?? 0,
+  inPlan: (g) => g.subscription_cost_usd ?? 0,
+  failed: (g) => g.failure_count,
+};
+
+export const amountOf = (g: Counted, measure: Measure) => OF_GROUP[measure](g);
+
+export function placed(series: readonly UsageBucket[], starts: readonly Date[], measure: Measure): number[] {
+  const out = starts.map(() => 0);
+  const last = starts.length - 1;
+  for (const bucket of series) {
+    const at = Date.parse(bucket.start);
+    let i = last;
+    while (i > 0 && (starts[i]?.getTime() ?? 0) > at) i--;
+    if (i >= 0) out[i] = (out[i] ?? 0) + OF_BUCKET[measure](bucket);
+  }
+  return out;
+}
+
+export const SERIES_SHOWN = 7;
+
+export interface ShownSeries {
+  id: string;
+  label?: string;
+  provider?: string;
+  values: number[];
+}
+
+export interface UsageChartData {
+  series: ShownSeries[];
+  rest?: { values: number[]; folded: number };
+  before: number[];
+  total: number;
+}
+
+const total = (values: readonly number[]) => values.reduce((sum, v) => sum + v, 0);
+
+const cents = (v: number) => Math.round(v * 1e9) / 1e9;
+
+export function chartOf(
+  now: UsageSummary,
+  before: UsageSummary | undefined,
+  span: UsageSpan,
+  measure: Measure,
+): UsageChartData {
+  const all = (now.split ?? [])
+    .map((s) => ({
+      id: s.name,
+      label: s.label,
+      provider: s.provider,
+      values: placed(s.series, span.starts, measure),
+    }))
+    .filter((s) => total(s.values) > 0)
+    .sort((a, b) => total(b.values) - total(a.values));
+  const series = all.length <= SERIES_SHOWN + 1 ? all : all.slice(0, SERIES_SHOWN);
+  const every = placed(now.series, span.starts, measure);
+  const left = every.map((v, i) =>
+    Math.max(0, cents(v - series.reduce((sum, s) => sum + (s.values[i] ?? 0), 0))),
+  );
+  const shift = span.starts.map(
+    (at) =>
+      new Date(
+        span.unit === "hour"
+          ? at.getTime() - span.since.getTime() + span.before.since.getTime()
+          : daysBack(at, span.starts.length).getTime(),
+      ),
+  );
+  return {
+    series,
+    rest: total(left) > 0 ? { values: left, folded: all.length - series.length } : undefined,
+    before: before ? placed(before.series, shift, measure) : [],
+    total: total(every),
+  };
+}
+
+const DAY_MS = 24 * HOUR_MS;
+
+export const comparable = (now: UsageSummary, before: UsageSummary | undefined, span: UsageSpan): boolean =>
+  !!before && !!now.kept_since && Date.parse(now.kept_since) <= span.before.since.getTime() + DAY_MS;
+
+export interface Mover {
+  by: Picked;
+  id: string;
+  label?: string;
+  provider?: string;
+  now: number;
+  before: number;
+}
+
+export const groupsOf = (u: UsageSummary, by: Picked): readonly UsageGroup[] =>
+  ({ key: u.keys, account: u.accounts, model: u.models, provider: u.providers, device: u.devices })[by] ?? [];
+
+export const MOVERS_SHOWN = 6;
+
+export function moversOf(
+  now: UsageSummary,
+  before: UsageSummary,
+  measure: Measure,
+  picks: Picks = {},
+): Mover[] {
+  const seen = new Set<string>();
+  return BY.filter((by) => !picks[by])
+    .flatMap((by) => {
+      const then = new Map(groupsOf(before, by).map((g) => [g.name, g]));
+      const names = new Map([...groupsOf(before, by), ...groupsOf(now, by)].map((g) => [g.name, g]));
+      const current = new Map(groupsOf(now, by).map((g) => [g.name, g]));
+      return [...names].map(([id, g]): Mover => {
+        const [a, b] = [current.get(id), then.get(id)];
+        return {
+          by,
+          id,
+          label: g.label,
+          provider: by === "provider" ? id : g.provider,
+          now: a ? amountOf(a, measure) : 0,
+          before: b ? amountOf(b, measure) : 0,
+        };
+      });
+    })
+    .filter((m) => m.now !== m.before)
+    .sort((a, b) => Math.abs(b.now - b.before) - Math.abs(a.now - a.before))
+    .filter((m) => {
+      const same = `${m.now}/${m.before}`;
+      return seen.has(same) ? false : !!seen.add(same);
+    })
+    .slice(0, MOVERS_SHOWN);
+}
+
+export type Moved =
+  | { kind: "same" }
+  | { kind: "new" }
+  | { kind: "percent"; up: boolean; percent: number }
+  | { kind: "times"; times: number };
+
+export function movedBy(now: number, before: number): Moved {
+  if (now === before) return { kind: "same" };
+  if (before <= 0) return { kind: "new" };
+  const change = (now - before) / before;
+  const percent = Math.round(Math.abs(change) * 100);
+  if (percent < 1) return { kind: "same" };
+  if (change >= 2) return { kind: "times", times: Number((now / before).toFixed(now / before < 10 ? 1 : 0)) };
+  return { kind: "percent", up: change > 0, percent };
+}
+
+export const WEEKDAYS = [1, 2, 3, 4, 5, 6, 0] as const;
+
+export function weekOf(u: UsageSummary, measure: Measure): number[][] {
+  const rows = WEEKDAYS.map(() => Array.from({ length: 24 }, () => 0));
+  for (const c of u.clock ?? []) {
+    const row = rows[(c.weekday + 6) % 7];
+    if (row) row[c.hour] = valueOfHour(c, measure);
+  }
+  return rows;
+}
+
+export interface Paid {
+  id: string;
+  label?: string;
+  provider?: string;
+  perUse: number;
+  inPlan: number;
+}
+
+export const paidBy = (u: UsageSummary): Paid[] =>
+  u.accounts
+    .map((g) => ({
+      id: g.name,
+      label: g.label,
+      provider: g.provider,
+      perUse: g.cost_usd ?? 0,
+      inPlan: g.subscription_cost_usd ?? 0,
+    }))
+    .filter((x) => x.perUse + x.inPlan > 0)
+    .sort((a, b) => b.perUse + b.inPlan - (a.perUse + a.inPlan));

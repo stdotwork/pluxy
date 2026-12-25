@@ -1251,40 +1251,71 @@
   }
 
   .request-attempts li {
-    position: relative;
+    display: grid;
+    gap: calc(var(--s) * 1.5);
+    padding: calc(var(--s) * 2) 0;
+  }
+
+  .request-attempts p {
+    margin: 0;
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-label);
+  }
+
+  .attempt-row {
     display: flex;
-    align-items: baseline;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+  }
+
+  .attempt-track {
+    position: relative;
+    height: 10px;
+    border-radius: 3px;
+    background: var(--px-color-meter-track);
+  }
+
+  .attempt-bar {
+    position: absolute;
+    inset-block: 0;
+    display: flex;
+    gap: 1px;
+    min-width: 3px;
+    overflow: hidden;
+    border-radius: 3px;
+  }
+
+  .attempt-bar > i {
+    flex: none;
+    background: var(--px-color-chart-heat);
+  }
+
+  .attempt-bar > i[data-phase="waiting"] {
+    background: color-mix(in srgb, var(--px-color-chart-heat) 40%, var(--px-color-card));
+  }
+
+  .attempt-bar > i[data-phase="replying"] {
+    flex: 1;
+  }
+
+  .attempt-bar[data-result="failed"] > i {
+    background: var(--px-color-chart-failure);
+  }
+
+  .attempt-note {
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-label);
+  }
+
+  .attempt-duration {
+    display: flex;
     justify-content: space-between;
-    gap: calc(var(--s) * 3);
-    padding: calc(var(--s) * 1.5) 0 calc(var(--s) * 1.5) calc(var(--s) * 5);
-  }
-
-  .request-attempts li::before {
-    content: "";
-    position: absolute;
-    inset-inline-start: 0;
-    inset-block-start: calc(var(--s) * 3.5);
-    width: calc(var(--s) * 2);
-    height: calc(var(--s) * 2);
-    border-radius: 50%;
-    background: var(--px-color-error);
-  }
-
-  .request-attempts li[data-result="ok"]::before {
-    background: var(--px-color-success);
-  }
-
-  .request-attempts li:not(:last-child)::after {
-    content: "";
-    position: absolute;
-    inset-inline-start: calc(var(--s) * 0.75);
-    inset-block: calc(var(--s) * 5.5) calc(var(--s) * -1.5);
-    width: 1px;
-    background: var(--px-color-border);
+    font-variant-numeric: tabular-nums;
   }
 
   .attempt-who {
     display: grid;
+    flex: 1;
     min-width: 0;
   }
 

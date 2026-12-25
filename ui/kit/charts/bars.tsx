@@ -64,6 +64,7 @@ export function StackedBars(props: {
   beforeName?: string;
   onPick?: (id: string) => void;
   canPick?: (id: string) => boolean;
+  partHref?: (column: number, id: string) => string | undefined;
 }) {
   const { series, columns, format } = props;
   const H = props.height ?? 220;
@@ -160,7 +161,9 @@ export function StackedBars(props: {
                 }}
                 onBlur={() => setFocused(undefined)}
                 onClick={(e) => {
-                  if (c.href && e.detail > 0) location.hash = c.href;
+                  if (!c.href || e.detail === 0) return;
+                  const id = e.target instanceof Element && e.target.getAttribute("data-series");
+                  location.hash = (id && props.partHref?.(i, id)) || c.href;
                 }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && c.href) location.hash = c.href;
@@ -186,6 +189,7 @@ export function StackedBars(props: {
                       data-dim={lit !== undefined && lit !== s.id ? "" : undefined}
                       style={{ "--ch-colour": s.colour }}
                       d={columnPath(x, width, Math.min(y(base), bottom - 1), bottom, n === topAt ? 4 : 0)}
+                      data-series={s.id}
                     />
                   );
                 })}
