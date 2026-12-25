@@ -521,10 +521,7 @@ func TestRequestsWebSocketTurn(t *testing.T) {
 	listed := func(t *testing.T, c *requestsCore, trace string) {
 		t.Helper()
 		got := c.onlyRequest(t)
-		if got.FirstOutputAt.IsZero() {
-			t.Error("a turn that is answering has no first_output_at")
-		}
-		got.StartedAt, got.FirstOutputAt = time.Time{}, time.Time{}
+		got.StartedAt = time.Time{}
 		want := management.RunningRequest{ID: trace, Endpoint: "/v1/responses", Format: llm.FormatOpenAIResponses, Stream: true, Model: "m1",
 			KeyID: "id-of-k", ClientIP: "127.0.0.1", Account: "work", AccountName: "work", Provider: "test-ext", UpstreamModel: "m1", Attempts: 1}
 		if got != want {
@@ -765,7 +762,7 @@ func TestRequestsKeepNoClientKey(t *testing.T) {
 		case reflect.String, reflect.Bool, reflect.Int, reflect.Uint64:
 		default:
 			switch f.Name {
-			case "start", "firstOutput", "client", "cancel", "stopped", "mu":
+			case "start", "client", "cancel", "stopped", "mu":
 			default:
 				t.Errorf("the entry's field %s is a %s: say here why it cannot hold the client key", f.Name, f.Type)
 			}
