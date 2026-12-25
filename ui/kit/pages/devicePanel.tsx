@@ -224,7 +224,7 @@ function Day(props: { computer: Computer; since?: string; filter?: string }) {
                     <Icon name="key" size={12} />
                   )}
                 </span>
-                <span class="dpane-main">{tool.label ? p.text(tool.label) : t("otherKey")}</span>
+                <span class="dpane-main">{tool.label ? p.id(tool.label) : t("otherKey")}</span>
                 <span class="dpane-marks">
                   {tool.providers.map((id) => (
                     <ProviderMark key={id} extension={id} size="small" named />

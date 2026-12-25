@@ -47,22 +47,32 @@ export const restName = (by: Picked, folded = 0): string => {
   return by === "provider" ? t("noProvider") : t("noAccount");
 };
 
-export const usageKeyName = (id: string, keys?: ClientKey[], label?: string): string =>
-  keyName(id, keys, label) ?? t(keys ? "keyElsewhere" : "keyUnread", { id: id.slice(0, 6) });
+type Mask = (name: string) => string;
 
-export type NameOf = (by: Picked, id: string, label?: string) => string;
+export const usageKeyName = (id: string, keys?: ClientKey[], label?: string, mask?: Mask): string =>
+  keyName(id, keys, label, mask) ?? t(keys ? "keyElsewhere" : "keyUnread", { id: id.slice(0, 6) });
+
+type Naming = (by: Picked, id: string, label?: string) => string;
+
+export interface NameOf extends Naming {
+  unmasked: Naming;
+}
 
 export function namesOf(input: {
   keys?: ClientKey[];
   account: (id: string, stored?: string) => string;
   device: (id: string, stored?: string) => string;
+  mask: Mask;
 }): NameOf {
-  return (by, id, label) => {
-    if (by === "provider") return providerName(id);
-    if (by === "account") return input.account(id, label);
-    if (by === "key") return usageKeyName(id, input.keys, label);
-    return by === "device" ? input.device(id, label) : id;
-  };
+  const naming =
+    (mask?: Mask): Naming =>
+    (by, id, label) => {
+      if (by === "provider") return providerName(id);
+      if (by === "account") return input.account(id, label);
+      if (by === "key") return usageKeyName(id, input.keys, label, mask);
+      return by === "device" ? input.device(id, label) : id;
+    };
+  return Object.assign(naming(input.mask), { unmasked: naming() });
 }
 
 const isMoney = (measure: Measure) => measure === "perUse" || measure === "inPlan";

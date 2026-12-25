@@ -152,7 +152,12 @@ export function UsageBreakdown(props: {
                   <tr key={g.name} data-rest={g.name === "" ? "" : undefined}>
                     <th scope="row">
                       <span class="usage-name">
-                        <KindMark by={by} id={g.name} name={name} provider={g.provider} />
+                        <KindMark
+                          by={by}
+                          id={g.name}
+                          name={nameOf.unmasked(by, g.name, g.label)}
+                          provider={g.provider}
+                        />
                         {g.name === "" || picks[by] === g.name ? (
                           <span class="usage-name-text">{name}</span>
                         ) : (

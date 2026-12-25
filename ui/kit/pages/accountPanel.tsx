@@ -166,7 +166,7 @@ function Used(props: { account: Account; requests?: number; now: number }) {
                       <Icon name="key" size={12} />
                     )}
                   </span>
-                  <span class="dpane-main">{label ? p.text(label, ids) : t("otherKey")}</span>
+                  <span class="dpane-main">{label ? p.id(label) : t("otherKey")}</span>
                   <span class="dpane-end">{count(k.total_requests)}</span>
                 </li>
               );

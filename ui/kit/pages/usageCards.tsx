@@ -62,7 +62,12 @@ export function UsageMovers(props: {
             return (
               <li key={`${m.by} ${m.id}`}>
                 <button type="button" title={t("only", { name })} onClick={() => props.onPick(m.by, m.id)}>
-                  <KindMark by={m.by} id={m.id} name={name} provider={m.provider} />
+                  <KindMark
+                    by={m.by}
+                    id={m.id}
+                    name={nameOf.unmasked(m.by, m.id, m.label)}
+                    provider={m.provider}
+                  />
                   <span class="usage-mover-name">
                     <strong>{name}</strong>
                     <span>{kindName(m.by)}</span>
