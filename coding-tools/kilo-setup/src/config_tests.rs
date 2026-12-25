@@ -65,6 +65,9 @@ const APPLIED: &str = r#"{
             "input": ["text", "image", "pdf"],
             "output": ["text"],
           },
+          "provider": {
+            "npm": "@ai-sdk/openai",
+          },
         },
         "deepseek-v4": {
           "name": "deepseek-v4",
@@ -275,9 +278,9 @@ fn a_model_gets_its_limits_reasoning_and_effort_variants() {
         sol["variants"],
         json!({
             "mine": {"reasoningEffort": "low", "textVerbosity": "low"},
-            "low": {"reasoningEffort": "low"},
-            "high": {"reasoningEffort": "high"},
-            "xhigh": {"reasoningEffort": "xhigh"}
+            "low": {"reasoningEffort": "low", "reasoningSummary": "auto", "include": ["reasoning.encrypted_content"]},
+            "high": {"reasoningEffort": "high", "reasoningSummary": "auto", "include": ["reasoning.encrypted_content"]},
+            "xhigh": {"reasoningEffort": "xhigh", "reasoningSummary": "auto", "include": ["reasoning.encrypted_content"]}
         })
     );
     let ds = &v["provider"]["pluxy"]["models"]["deepseek-v4"];

@@ -517,6 +517,20 @@ func TestClientPasteStartsEachToolOnItsBestMatchNotItsFirstName(t *testing.T) {
 	}
 }
 
+func TestPastedOpenCodeSettingsReachClaudeAndGPTModelsOverTheirOwnAPIs(t *testing.T) {
+	models := openCodeSnippetModels("claude-opus-5-5", []string{"gpt-6.1-sol", "gpt-oss-120b", "gemini-4-pro"})
+	for id, want := range map[string]any{
+		"claude-opus-5-5": map[string]string{"npm": "@ai-sdk/anthropic"},
+		"gpt-6.1-sol":     map[string]string{"npm": "@ai-sdk/openai"},
+		"gpt-oss-120b":    nil,
+		"gemini-4-pro":    nil,
+	} {
+		if got := models[id].(map[string]any)["provider"]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s uses provider %v, want %v", id, got, want)
+		}
+	}
+}
+
 func TestClientPasteGivesClaudeCodesTiersServedModelsForAnAlias(t *testing.T) {
 	setTestHome(t)
 	h, _ := startManagementCore(t, claudeServingCore)

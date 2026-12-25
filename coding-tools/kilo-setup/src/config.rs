@@ -2,7 +2,7 @@ use jsonc_parser::cst::{CstInputValue, CstNode, CstObject, CstRootNode};
 use jsonc_parser::ParseOptions;
 use pluxy_program::Error;
 use pluxy_secret::Secret;
-use pluxy_setup::{check_base_url, check_key};
+use pluxy_setup::{check_base_url, check_key, set_model_sdk};
 use pluxy_transactions::{json_leaves, merge_value, sha256_of, Merge};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
@@ -411,17 +411,7 @@ pub fn applied(now: &Map<String, Value>, s: &Settings) -> Map<String, Value> {
         if let Some(r) = m.reasoning {
             e.insert("reasoning".into(), json!(r));
         }
-        if !m.efforts.is_empty() {
-            let mut variants = e
-                .get("variants")
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default();
-            for effort in &m.efforts {
-                variants.insert(effort.clone(), json!({"reasoningEffort": effort}));
-            }
-            e.insert("variants".into(), Value::Object(variants));
-        }
+        set_model_sdk(&mut e, &m.id, &m.efforts);
         models.insert(m.id.clone(), Value::Object(e));
     }
     p.insert("models".into(), Value::Object(models));
