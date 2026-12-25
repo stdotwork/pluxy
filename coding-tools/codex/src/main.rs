@@ -295,6 +295,7 @@ fn preview_sets(tx: &Transactions, sels: &[Selection; 3]) -> Result<Value, Error
     let mut v = tx.preview(SET, &sels[..AUTH])?;
     let auth = tx.preview(AUTH_SET, &sels[AUTH..])?;
     v["targets"] = joined(v.clone(), auth.clone(), "targets");
+    v["can_undo"] = json!(v["can_undo"] == true || auth["can_undo"] == true);
     v["edited"] = joined(v.clone(), auth, "edited");
     Ok(v)
 }
