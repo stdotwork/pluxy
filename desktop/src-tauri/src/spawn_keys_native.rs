@@ -58,7 +58,7 @@ fn delete(main: &Webview, config: &Path, key: &Key) -> Result<(), String> {
     let d = ok(
         main,
         "core_call",
-        json!({"method": "DELETE", "path": format!("/client-keys/{}", key.id)}),
+        json!({"method": "DELETE", "path": format!("/client-keys/{}", key.id), "core": ok(main, "connection_get", json!({}))?["connection"]}),
     )?;
     require(d["status"] == 204, format!("deleting the key on core: {d}"))?;
     require(

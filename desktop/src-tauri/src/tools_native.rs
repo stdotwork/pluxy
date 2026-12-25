@@ -338,7 +338,7 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
             let served = ok(
                 main,
                 "core_call",
-                json!({"method": "GET", "path": "/models"}),
+                json!({"method": "GET", "path": "/models", "core": ok(main, "connection_get", json!({}))?["connection"]}),
             )?["body"]["models"]
                 .as_array()
                 .map(|m| m.len());

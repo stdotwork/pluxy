@@ -113,7 +113,7 @@ fn menu_rows(main: &Webview) -> Value {
     .unwrap_or(Value::Null)
 }
 
-fn link_state(main: &Webview, core: &str) -> Result<Value, String> {
+fn link_state(main: &Webview, core: Option<&str>) -> Result<Value, String> {
     main.eval(format!(
         "window.__homeView = null; window.__TAURI_INTERNALS__.invoke('core_call', {{method: 'GET', path: '/link', body: null, core: {}}}).then(r => window.__homeView = r, e => window.__homeView = {{error: String(e)}})",
         json!(core)
@@ -138,7 +138,7 @@ pub(super) fn run(app: &AppHandle, main: &Webview, input: &Path) -> Result<(), S
         device.mode == Some(crate::conn::Mode::Local) && device.home.is_none(),
         format!("the app opened on {device:?}"),
     )?;
-    let linked = link_state(main, &lab.device.base)?;
+    let linked = link_state(main, device.connection.as_deref())?;
     check(
         linked["body"]["state"] == "linked",
         format!("the device is not linked: {linked}"),
@@ -189,12 +189,12 @@ pub(super) fn run(app: &AppHandle, main: &Webview, input: &Path) -> Result<(), S
         home.home.as_deref() == Some(name.as_str()),
         format!("the app shows {home:?}"),
     )?;
-    let reached = link_state(main, &lab.home.base)?;
+    let reached = link_state(main, home.connection.as_deref())?;
     check(
         reached["status"] == 200 && reached["body"]["state"] == "none",
         format!("the window's calls did not reach the home: {reached}"),
     )?;
-    let refused = link_state(main, &lab.device.base)?;
+    let refused = link_state(main, device.connection.as_deref())?;
     check(
         refused["status"] == 409 && refused["error"]["code"] == "core_changed",
         format!("a call made for the device was not refused while the home is shown: {refused}"),
@@ -218,7 +218,7 @@ pub(super) fn run(app: &AppHandle, main: &Webview, input: &Path) -> Result<(), S
         shown(app).target.as_deref() == Some(lab.device.base.as_str())
     })?;
     shows(app, main, &lab.device.base, "This device")?;
-    let back = link_state(main, &lab.device.base)?;
+    let back = link_state(main, device.connection.as_deref())?;
     check(
         back["body"]["state"] == "linked",
         format!("the window's calls did not reach the device again: {back}"),

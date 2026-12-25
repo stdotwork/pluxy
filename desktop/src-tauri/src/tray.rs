@@ -164,6 +164,7 @@ fn follow_live(app: AppHandle, wake: mpsc::Receiver<()>) {
             return;
         }
         let live = read_live(&app);
+        crate::follow_other_core(&app);
         let st = app.state::<App>();
         let changed = std::mem::replace(&mut *st.tray.live.lock().unwrap(), live.clone()) != live;
         if changed {

@@ -301,7 +301,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             let listed = ok(
                 main,
                 "core_call",
-                json!({"method": "GET", "path": "/client-keys"}),
+                json!({"method": "GET", "path": "/client-keys", "core": ok(main, "connection_get", json!({}))?["connection"]}),
             )?;
             let in_core = listed["body"]["keys"]
                 .as_array()
@@ -430,7 +430,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             let d = ok(
                 main,
                 "core_call",
-                json!({"method": "DELETE", "path": format!("/client-keys/{key_id}")}),
+                json!({"method": "DELETE", "path": format!("/client-keys/{key_id}"), "core": ok(main, "connection_get", json!({}))?["connection"]}),
             )?;
             require(d["status"] == 204, format!("deleting the key on core: {d}"))?;
             require(

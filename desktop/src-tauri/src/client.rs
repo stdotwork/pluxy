@@ -1,3 +1,4 @@
+use crate::core_identity::{not_this_core, Checked, Identity};
 use crate::kept_connection::{Keep, MAX_IDLE, MAX_IDLE_AGE};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -62,6 +63,7 @@ pub struct Client {
     pin: Option<std::net::SocketAddr>,
     seen: Arc<Mutex<Option<std::net::IpAddr>>>,
     tls_done: Arc<AtomicUsize>,
+    identity: Identity,
     reply_limit: u64,
 }
 
@@ -233,6 +235,9 @@ fn transport_message(error: &ureq::Error) -> String {
     if not_over_tailscale(error) {
         return format!("nothing sent: {NotOverTailscale}");
     }
+    if let Some(why) = not_this_core(error) {
+        return why.into();
+    }
     "core transport failed".into()
 }
 
@@ -271,6 +276,9 @@ fn connection_cut(e: &std::io::Error) -> bool {
 fn transport_kind(error: &ureq::Error, handshaking: bool) -> &'static str {
     if not_over_tailscale(error) {
         return "tailscale";
+    }
+    if not_this_core(error).is_some() {
+        return "other_core";
     }
     match error {
         ureq::Error::Tls(_) | ureq::Error::Rustls(_) | ureq::Error::TlsRequired => "tls",
@@ -480,6 +488,7 @@ impl Client {
             pin: None,
             seen: Arc::default(),
             tls_done: Arc::default(),
+            identity: Identity::default(),
             reply_limit: MAX_REPLY,
         }
     }
@@ -498,43 +507,66 @@ impl Client {
         }
         let seen = Arc::new(Mutex::new(None));
         let tls_done = Arc::<AtomicUsize>::default();
+        let identity = Identity::default();
         Client {
             base: base.trim_end_matches('/').to_string(),
             agent: ureq::Agent::with_parts(
                 Client::config(certs, through_proxy),
-                Client::connector(&tls_done),
+                Client::connector(&tls_done, &identity),
                 Routed(route, seen.clone()),
             ),
             tailscale_only: route.tailscale_only,
             pin: route.pin,
             seen,
             tls_done,
+            identity,
             reply_limit: MAX_REPLY,
         }
     }
 
     fn build(base: &str, certs: Option<Vec<Certificate<'static>>>) -> Client {
         let tls_done = Arc::<AtomicUsize>::default();
+        let identity = Identity::default();
         Client {
             base: base.trim_end_matches('/').to_string(),
             agent: ureq::Agent::with_parts(
                 Client::config(certs, proxied(base)),
-                Client::connector(&tls_done),
+                Client::connector(&tls_done, &identity),
                 ureq::unversioned::resolver::DefaultResolver::default(),
             ),
             tailscale_only: false,
             pin: None,
             seen: Arc::default(),
             tls_done,
+            identity,
             reply_limit: MAX_REPLY,
         }
     }
 
-    fn connector(tls_done: &Arc<AtomicUsize>) -> impl ureq::unversioned::transport::Connector {
+    fn connector(
+        tls_done: &Arc<AtomicUsize>,
+        identity: &Identity,
+    ) -> impl ureq::unversioned::transport::Connector {
         use ureq::unversioned::transport::{Connector, DefaultConnector};
-        DefaultConnector::default()
-            .chain(TlsDone(tls_done.clone()))
-            .chain(Keep)
+        Checked(
+            DefaultConnector::default()
+                .chain(TlsDone(tls_done.clone()))
+                .chain(Keep),
+            identity.clone(),
+        )
+    }
+
+    pub fn checked(self, core_id: Option<String>) -> Client {
+        self.identity.check(core_id.filter(|id| !id.is_empty()));
+        self
+    }
+
+    pub fn known_core(&self) -> Option<String> {
+        self.identity.known()
+    }
+
+    pub fn met_other_core(&self) -> bool {
+        self.identity.refused()
     }
 
     fn kind(&self, error: &ureq::Error, before: usize) -> &'static str {
@@ -676,6 +708,7 @@ impl Client {
             .call()
             .map_err(|e| Reply::failed(0, self.kind(&e, before), transport_message(&e)))?;
         let status = resp.status().as_u16();
+        self.identity.answered(status);
         if (200..300).contains(&status) {
             return Ok(resp.into_body());
         }
@@ -805,6 +838,9 @@ impl Client {
             Err(e) => return Reply::failed(0, self.kind(&e, before), transport_message(&e)),
         };
         let status = resp.status().as_u16();
+        if !key.is_empty() {
+            self.identity.answered(status);
+        }
         let etag = resp
             .headers()
             .get("etag")
@@ -1677,7 +1713,7 @@ mod tests {
         let mut client = Client::new("http://core.test:8317", None);
         client.agent = ureq::Agent::with_parts(
             Client::config(None, false),
-            Client::connector(&client.tls_done),
+            Client::connector(&client.tls_done, &client.identity),
             Named(name.clone()),
         );
         assert_eq!(client.call("k", "GET", "/status", None).status, 200);

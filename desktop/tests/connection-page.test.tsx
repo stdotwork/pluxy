@@ -650,6 +650,33 @@ const cases: Case[] = [
     says: ["https://pluxy.example", "The app needs its management key."],
   },
   {
+    name: "another pluxy at the address",
+    connection: view({
+      mode: "remote",
+      url: "https://pluxy.example",
+      target: "https://pluxy.example",
+      signed_in: true,
+      other_core: true,
+    }),
+    heading: "A different pluxy answers at pluxy.example",
+    buttons: ["Enter management key", "Try again"],
+    says: ["https://pluxy.example", "the app did not send it your management key"],
+  },
+  {
+    name: "another pluxy at the home's address",
+    connection: view({
+      mode: "remote",
+      url: "http://100.64.0.2:7589",
+      target: "http://100.64.0.2:7589",
+      signed_in: true,
+      other_core: true,
+      home: "server",
+    }),
+    heading: "A different pluxy answers at 100.64.0.2:7589",
+    buttons: ["Show this computer", "Try again"],
+    says: ["Check your home's address"],
+  },
+  {
     name: "this computer, not signed in",
     connection: view({ mode: "local", url: "http://127.0.0.1:8317", target: "http://127.0.0.1:8317" }),
     heading: "Not signed in to pluxy on this computer",

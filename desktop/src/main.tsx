@@ -33,6 +33,7 @@ import {
   privacySet,
   refreshKind,
   reply,
+  usable,
 } from "./host";
 import { launcherPage } from "./launcherPage";
 import { NativeExtensionPage } from "./nativePage";
@@ -247,7 +248,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     ];
   }, [conn, shown, catalog, unread, offers, extraTools, loadDevice, onRefresh, agents, keepsRunning]);
 
-  if (!conn.target || !conn.signed_in || conn.keyring_pending) {
+  if (!usable(conn) || conn.keyring_pending) {
     const kit = {
       host,
       api: api(host),

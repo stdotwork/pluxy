@@ -2,6 +2,7 @@ use crate::artifact::PublisherKeys;
 use crate::background::{self, Runner, Verb};
 use crate::bundled_core::Bundled;
 use crate::client::{certificates, Client, Payload, Reply, Route, ROTATE};
+use crate::core_identity::OTHER_CORE;
 use crate::cores::{self, Chooser, ConfigSnapshot, Store};
 use crate::kept_key::{KeyringRefusal, Keys, NoKeyring};
 use crate::managed::{core_program, write_private, Gone, Hold, ManagedCore, ManagementKey, OnExit};
@@ -45,6 +46,8 @@ pub struct Settings {
     pub core_source: Option<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub trust_network: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub core_id: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub keyring_removals: Vec<KeyringRemoval>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -124,6 +127,9 @@ pub(crate) struct HomeTarget {
 
 pub(crate) const NOT_KEPT: &str = "The key was not kept";
 
+pub(crate) const CORE_CHANGED: &str =
+    "the app switched to another pluxy, so nothing was sent; this page was for the one before";
+
 const CHANGED: &str = "The connection changed. Open key entry again.";
 
 const ANOTHER_HOME: &str = "Another pluxy answers at the home's address, so the app sent it no key. Check the home's address on this device's Devices page.";
@@ -132,6 +138,7 @@ fn same_home(client: &Client, id: &str) -> Result<(), String> {
     match client.core_id() {
         Ok(found) if found == id => Ok(()),
         Ok(_) => Err(ANOTHER_HOME.into()),
+        Err(why) if why == OTHER_CORE => Err(ANOTHER_HOME.into()),
         Err(why) => Err(format!(
             "The app could not check that the home answers at its address ({why}), so it sent no key."
         )),
@@ -253,6 +260,10 @@ pub struct View {
     pub mode: Option<Mode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub connection: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub other_core: bool,
     pub signed_in: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub local_key: bool,
@@ -293,6 +304,8 @@ impl PartialEq for View {
         let View {
             mode,
             target,
+            connection,
+            other_core,
             signed_in,
             local_key,
             remembered,
@@ -330,7 +343,7 @@ impl PartialEq for View {
             core_source,
             core,
             error,
-            (link, home, quit_stops),
+            (link, home, quit_stops, connection, other_core),
         ) == (
             &other.mode,
             &other.target,
@@ -349,7 +362,13 @@ impl PartialEq for View {
             &other.core_source,
             &other.core,
             &other.error,
-            (&other.link, &other.home, &other.quit_stops),
+            (
+                &other.link,
+                &other.home,
+                &other.quit_stops,
+                &other.connection,
+                &other.other_core,
+            ),
         )
     }
 }
@@ -595,6 +614,7 @@ impl Dirs {
 pub struct Connection {
     dirs: Dirs,
     revision: u64,
+    epoch: u64,
     settings: Settings,
     client: Option<Client>,
     key: Option<ManagementKey>,
@@ -856,7 +876,8 @@ impl KeyTarget {
                 pin: peer,
                 tailscale_only: tailscale,
             },
-        );
+        )
+        .checked(self.home.as_ref().map(|h| h.id.clone()));
         self.link = Link::of_with(&self.client, reading);
         self
     }
@@ -982,7 +1003,7 @@ fn usable_key(k: &str) -> bool {
 pub struct Caller {
     client: Option<Client>,
     key: Option<ManagementKey>,
-    home: Option<String>,
+    connection: Option<String>,
     gone: Option<Gone>,
     _hold: Option<Hold>,
 }
@@ -1014,15 +1035,15 @@ impl Caller {
         self.client.as_ref().map(Client::base)
     }
 
-    pub fn for_core(self, core: Option<&str>) -> Result<Caller, Reply> {
-        match core {
-            Some(page) if self.base() != Some(page) => Err(Reply::failed(
-                409,
-                "core_changed",
-                "the app switched to another core, so nothing was sent; this page was for the core before",
-            )),
-            _ => Ok(self),
+    pub fn for_page(self, connection: Option<&str>) -> Result<Caller, Reply> {
+        if self.connection.as_deref() == connection {
+            return Ok(self);
         }
+        Err(Reply::failed(409, "core_changed", CORE_CHANGED))
+    }
+
+    fn follows(&self, before: &Caller) -> bool {
+        self.connection == before.connection && self.key.is_some() && self.key != before.key
     }
 
     pub fn signed_in(&self) -> bool {
@@ -1084,14 +1105,14 @@ impl Caller {
         Caller {
             client: Some(Client::new(base, None)),
             key: Some(ManagementKey::given(key.to_string())),
-            home: None,
+            connection: Some(base.to_string()),
             gone: None,
             _hold: None,
         }
     }
 
     pub fn event_identity(&self) -> Option<(String, Option<ManagementKey>)> {
-        Some((self.client.as_ref()?.base().to_string(), self.key.clone()))
+        Some((self.connection.clone()?, self.key.clone()))
     }
 
     pub fn open_event_stream(&self, path: &str) -> Result<ureq::Body, Reply> {
@@ -1138,10 +1159,7 @@ impl Caller {
                 "the app's connection is changing",
             ));
         }
-        let same_core = now.client.as_ref().map(Client::base)
-            == self.client.as_ref().map(Client::base)
-            && now.home == self.home;
-        if !same_core || now.key.is_none() || now.key == self.key {
+        if !now.follows(&self) {
             return Err(r);
         }
         now.open_event_stream(path)
@@ -1159,10 +1177,7 @@ impl Caller {
         }
         self._hold.take();
         let now = current();
-        let same_core = now.client.as_ref().map(Client::base)
-            == self.client.as_ref().map(Client::base)
-            && now.home == self.home;
-        if !same_core || now.key.is_none() || now.key == self.key {
+        if !now.follows(&self) {
             return r;
         }
         now.upload(path, data)
@@ -1192,10 +1207,7 @@ impl Caller {
         }
         self._hold.take();
         let now = current();
-        let same_core = now.client.as_ref().map(Client::base)
-            == self.client.as_ref().map(Client::base)
-            && now.home == self.home;
-        if !same_core || now.key.is_none() || now.key == self.key {
+        if !now.follows(&self) {
             return r;
         }
         now.call_if(method, path, body, if_match)
@@ -1283,6 +1295,7 @@ impl Connection {
         let mut c = Connection {
             dirs,
             revision: 0,
+            epoch: 0,
             settings,
             client: None,
             key: None,
@@ -1612,11 +1625,10 @@ impl Connection {
                 .ok_or_else(|| "no address set".to_string())
                 .and_then(local_origin)
                 .and_then(|base| {
-                    let client = Client::new(&base, None);
-                    self.key = match self.read_kept_key()? {
-                        Some(kept) => Some(kept),
-                        None => self.local_cores().key_for(&client),
-                    };
+                    let kept = self.read_kept_key()?;
+                    let client = Client::new(&base, None)
+                        .checked(s.core_id.clone().filter(|_| kept.is_some()));
+                    self.key = kept.or_else(|| self.local_cores().key_for(&client));
                     self.client = Some(client);
                     Ok(())
                 }),
@@ -1635,7 +1647,8 @@ impl Connection {
                         None => None,
                     };
                     let route = unresolved_route(&base, s.trust_network);
-                    self.client = Some(Client::routed(&base, certs, route));
+                    self.client =
+                        Some(Client::routed(&base, certs, route).checked(s.core_id.clone()));
                     self.key = self.read_kept_key()?;
                     Ok(())
                 }),
@@ -1657,6 +1670,7 @@ impl Connection {
         let placeholder = Connection {
             dirs: self.dirs.clone(),
             revision: self.revision,
+            epoch: self.epoch,
             settings: self.settings.clone(),
             client: None,
             key: None,
@@ -1786,7 +1800,7 @@ impl Connection {
         let core = ManagedCore::start(program, &name, &self.dirs.core, self.on_core_exit.clone())?;
         let key = ready(&core, &self.config_path(), expected.as_deref())?;
         self.gone = Some(core.gone());
-        self.client = Some(Client::for_core(core.base(), &core)?);
+        self.client = Some(Client::for_core(core.base(), &core)?.checked(None));
         self.key = Some(key);
         self.managed = Some(core);
         self.running = Some(id.to_string());
@@ -2493,14 +2507,16 @@ impl Connection {
             return Ok(false);
         }
         if let Some(core) = self.managed.as_mut() {
-            let client = Client::for_core(&next_base, core)?;
+            let known = self.client.as_ref().and_then(Client::known_core);
+            let client = Client::for_core(&next_base, core)?.checked(known);
             core.set_base(next_base);
             self.client = Some(client);
             self.revision += 1;
             return Ok(true);
         }
         if self.background && self.client.is_some() {
-            self.client = Some(Client::new(&next_base, None));
+            let known = self.client.as_ref().and_then(Client::known_core);
+            self.client = Some(Client::new(&next_base, None).checked(known));
             self.revision += 1;
             return Ok(true);
         }
@@ -2539,7 +2555,8 @@ impl Connection {
             (None, Some(Mode::Managed)) => Some("the pluxy this app runs".into()),
             (None, None) => None,
         };
-        let client = Client::routed(&base, certs.clone(), unresolved_route(&base, trust_network));
+        let client = Client::routed(&base, certs.clone(), unresolved_route(&base, trust_network))
+            .checked(None);
         Ok(KeyTarget {
             link: Link::of(&client).filter(|l| *l != Link::TailscaleOff),
             client,
@@ -2567,7 +2584,8 @@ impl Connection {
         let (mode, base) = home_origin(address)?;
         let id = home_id(id)?;
         let trust_network = self.trusts_home(&base);
-        let client = Client::routed(&base, None, unresolved_route(&base, trust_network));
+        let client = Client::routed(&base, None, unresolved_route(&base, trust_network))
+            .checked(Some(id.clone()));
         Ok(KeyTarget {
             link: Link::of(&client).filter(|l| *l != Link::TailscaleOff),
             client,
@@ -2635,6 +2653,13 @@ impl Connection {
             return self.commit_home(target, home, key, remember);
         }
         let same = same_core(&self.settings, &target.settings);
+        target.settings.core_id = target.client.known_core();
+        let known = self
+            .client
+            .as_ref()
+            .and_then(Client::known_core)
+            .or_else(|| self.settings.core_id.clone());
+        let same_core_as_before = same && known.is_some() && known == target.settings.core_id;
         if same {
             target.settings.home = self.settings.home.clone();
         }
@@ -2665,6 +2690,9 @@ impl Connection {
         self.stop_core();
         self.gone = None;
         self.revision += 1;
+        if !same_core_as_before {
+            self.epoch += 1;
+        }
         self.settings = target.settings;
         self.client = Some(target.client);
         self.key = Some(management_key);
@@ -2801,8 +2829,9 @@ impl Connection {
                 let trust = self.trusts_home(&base);
                 KeptHome {
                     mode,
+                    client: Client::routed(&base, None, unresolved_route(&base, trust))
+                        .checked(Some(id.clone())),
                     id,
-                    client: Client::routed(&base, None, unresolved_route(&base, trust)),
                     key,
                     revision,
                 }
@@ -3036,8 +3065,16 @@ impl Connection {
                 let same = self.settings.mode == Some(mode)
                     && self.settings.url == next.url
                     && self.settings.ca_file == next.ca_file;
+                let known = self
+                    .client
+                    .as_ref()
+                    .and_then(Client::known_core)
+                    .or_else(|| self.settings.core_id.clone())
+                    .filter(|_| same);
+                next.core_id = known.clone();
                 let client =
-                    Client::routed(&base, certs, unresolved_route(&base, next.trust_network));
+                    Client::routed(&base, certs, unresolved_route(&base, next.trust_network))
+                        .checked(known);
                 let session = if same { self.key.clone() } else { None };
                 let same_address = same_core(&self.settings, &next);
                 if same_address {
@@ -3070,6 +3107,9 @@ impl Connection {
                 self.stop_core();
                 self.gone = None;
                 self.revision += 1;
+                if !same {
+                    self.epoch += 1;
+                }
                 self.settings = next;
                 self.client = Some(client);
                 self.key = session;
@@ -3092,6 +3132,9 @@ impl Connection {
         let stale = Self::stale_entry(&self.settings, &next);
         let was_home = self.settings.home.clone();
         self.revision += 1;
+        if !same {
+            self.epoch += 1;
+        }
         self.settings = next;
         self.shows_home = false;
         if let Some(account) = stale {
@@ -3300,7 +3343,34 @@ impl Connection {
     }
 
     pub fn shows_core(&self, core: Option<&str>) -> bool {
-        core.is_none_or(|c| self.shown_client().map(Client::base) == Some(c))
+        core.is_none_or(|c| self.connection_id().as_deref() == Some(c))
+    }
+
+    fn connection_id(&self) -> Option<String> {
+        if let Some(home) = self.shown_home() {
+            return Some(format!("home {} {}", home.id, home.client.base()));
+        }
+        let base = self.client.as_ref()?.base();
+        Some(format!("{} {base}", self.epoch))
+    }
+
+    fn note_core(&mut self) {
+        let kept = self.settings.core_id.is_none() && self.settings.keeps_key();
+        let elsewhere = matches!(self.settings.mode, Some(Mode::Local | Mode::Remote));
+        if !kept || !elsewhere || self.holds_own_local_key() {
+            return;
+        }
+        let Some(id) = self.client.as_ref().and_then(Client::known_core) else {
+            return;
+        };
+        self.settings.core_id = Some(id);
+        if let Err(e) = self.settings.save(&self.dirs.settings()) {
+            eprintln!("pluxy-app: {e}");
+        }
+    }
+
+    fn holds_own_local_key(&self) -> bool {
+        self.key.as_ref().is_some_and(ManagementKey::is_local)
     }
 
     pub fn sign_out_of(&mut self, core: Option<&str>) -> Result<bool, String> {
@@ -3364,8 +3434,7 @@ impl Connection {
 
     pub fn serves_events_of(&self, was: &(String, Option<ManagementKey>)) -> bool {
         self.working
-            || (self.shown_client().is_some_and(|c| c.base() == was.0)
-                && self.shown_key() == was.1.as_ref())
+            || (self.connection_id().as_ref() == Some(&was.0) && self.shown_key() == was.1.as_ref())
     }
 
     fn shown_client(&self) -> Option<&Client> {
@@ -3405,7 +3474,7 @@ impl Connection {
             return Caller {
                 client: Some(home.client.clone()),
                 key: Some(home.key.clone()),
-                home: Some(home.id.clone()),
+                connection: self.connection_id(),
                 gone: None,
                 _hold: None,
             };
@@ -3413,7 +3482,7 @@ impl Connection {
         Caller {
             client: self.client.clone(),
             key: self.key.clone(),
-            home: None,
+            connection: self.connection_id(),
             gone: self.gone.clone(),
             _hold: self.managed.as_ref().and_then(ManagedCore::hold),
         }
@@ -3445,6 +3514,7 @@ impl Connection {
     }
 
     pub fn view(&mut self) -> View {
+        self.note_core();
         if let Some(home) = self.shown_home().cloned() {
             return self.home_view(home);
         }
@@ -3547,6 +3617,8 @@ impl Connection {
         View {
             mode: self.settings.mode,
             target: self.client.as_ref().map(|c| c.base().to_string()),
+            connection: self.connection_id(),
+            other_core: self.client.as_ref().is_some_and(Client::met_other_core),
             signed_in: self.key.is_some(),
             local_key: self.holds_local_key(),
             remembered: self.settings.keeps_key(),
@@ -3591,6 +3663,8 @@ impl Connection {
         View {
             mode: Some(home.mode),
             target: Some(target.clone()),
+            connection: self.connection_id(),
+            other_core: home.client.met_other_core(),
             signed_in: true,
             local_key: false,
             remembered: kept.is_some_and(HomeSettings::keeps_key),
@@ -3853,6 +3927,10 @@ fn enter_key_for<K: AsRef<str>>(
         Err(why) => return (Entry::Failed(why), conn.read(), None),
     };
     if let Err(why) = reach(&target.client, home.as_ref().map(|_| HOME_WAIT)) {
+        if home.is_some() && why == ANOTHER_PLUXY {
+            held.drop_key();
+            return (Entry::Failed(ANOTHER_HOME.into()), conn.read(), None);
+        }
         return (Entry::Failed(why), conn.read(), None);
     }
     if let Some(id) = &home {
@@ -4008,7 +4086,7 @@ fn ready_background(
     }
     #[cfg(not(target_os = "linux"))]
     let _ = pid;
-    let client = Client::new(&base, None);
+    let client = Client::new(&base, None).checked(None);
     wait_until_answering(&client)?;
     let key = ManagementKey::of_core(config)?;
     reports(&client, &key, expected, || None)?;
@@ -4162,6 +4240,7 @@ fn answered(r: Reply) -> Result<(), String> {
             Some("io") => "The connection to pluxy failed (I/O).",
             Some("protocol") => "The reply from pluxy was not a valid HTTP response.",
             Some("tailscale") => TAILSCALE_OFF,
+            Some("other_core") => ANOTHER_PLUXY,
             _ => "Could not reach pluxy, or could not read its reply.",
         }
         .into()),
@@ -4178,6 +4257,8 @@ fn answered(r: Reply) -> Result<(), String> {
         }),
     }
 }
+
+const ANOTHER_PLUXY: &str = "Another pluxy answers at this address, so the app sent it no key.";
 
 const TAILSCALE_OFF: &str = "Tailscale does not carry the connection to this address from this computer, so nothing was sent. Turn Tailscale on here, or connect again to say you trust the network.";
 
@@ -4203,6 +4284,38 @@ mod tests {
             stream.write_all(reply.as_bytes()).unwrap();
         });
         base
+    }
+
+    fn accept_unnamed(listener: &std::net::TcpListener) -> std::net::TcpStream {
+        accept_named(listener, None)
+    }
+
+    fn accept_named(listener: &std::net::TcpListener, id: Option<&str>) -> std::net::TcpStream {
+        use std::io::{Read, Write};
+        let (mut stream, _) = listener.accept().unwrap();
+        let mut head = Vec::new();
+        let mut byte = [0];
+        while !head.ends_with(b"\r\n\r\n") {
+            stream.read_exact(&mut byte).unwrap();
+            head.push(byte[0]);
+        }
+        assert!(head.starts_with(b"GET /.well-known/pluxy HTTP/1.1\r\n"));
+        assert!(!head
+            .to_ascii_lowercase()
+            .windows(13)
+            .any(|w| w == b"authorization"));
+        let reply = match id {
+            Some(id) => {
+                let body = format!(r#"{{"core_id":"{id}"}}"#);
+                format!(
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}",
+                    body.len()
+                )
+            }
+            None => "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n".into(),
+        };
+        stream.write_all(reply.as_bytes()).unwrap();
+        stream
     }
 
     #[test]
@@ -4369,6 +4482,95 @@ mod tests {
             }
         });
         (base, seen)
+    }
+
+    fn keyed(seen: &Mutex<Vec<Option<String>>>) -> Vec<String> {
+        seen.lock().unwrap().iter().flatten().cloned().collect()
+    }
+
+    #[test]
+    fn a_kept_key_is_not_sent_to_another_pluxy_at_the_address_now_or_after_a_restart() {
+        let key = crate::managed::random_key();
+        let answers_as = Arc::new(Mutex::new("a".repeat(32)));
+        let (base, seen) =
+            status_pluxy_as(Arc::new(AtomicBool::new(true)), answers_as.clone(), |_| {
+                "ok"
+            });
+        let (dir, dirs, mut c) = confirmed_local(&base, Mode::Local);
+        c.enter_key(None, &key, true).unwrap();
+        assert_eq!(c.caller().call("GET", "/status", None).status, 200);
+        c.view();
+        assert_eq!(
+            Settings::load(&dirs.settings()).unwrap().core_id,
+            Some("a".repeat(32))
+        );
+        let sent = keyed(&seen).len();
+
+        *answers_as.lock().unwrap() = "b".repeat(32);
+        for _ in 0..2 {
+            let r = c.caller().call("GET", "/status", None);
+            assert_eq!(r.error.unwrap().code, "other_core");
+            assert!(c.caller().open_event_stream("/events").is_err());
+            assert_eq!(c.caller().upload("/packages/upload", b"x").status, 0);
+            assert!(c.view().other_core);
+            c = Connection::open(dirs.clone(), None);
+        }
+        assert_eq!(keyed(&seen).len(), sent, "the other pluxy was sent the key");
+
+        c.enter_key(None, &key, true).unwrap();
+        assert!(!c.view().other_core);
+        assert_eq!(c.caller().call("GET", "/status", None).status, 200);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_page_made_for_one_pluxy_is_refused_once_the_app_signs_in_to_another_at_its_address() {
+        let answers_as = Arc::new(Mutex::new("a".repeat(32)));
+        let (base, _) =
+            status_pluxy_as(Arc::new(AtomicBool::new(true)), answers_as.clone(), |_| {
+                "ok"
+            });
+        let (dir, _, mut c) = confirmed_local(&base, Mode::Local);
+        c.enter_key(None, "one", false).unwrap();
+        let page = c.view().connection;
+        c.enter_key(None, "two", false).unwrap();
+        assert_eq!(
+            c.view().connection,
+            page,
+            "the same pluxy got a new connection"
+        );
+        *answers_as.lock().unwrap() = "b".repeat(32);
+        c.enter_key(None, "three", false).unwrap();
+        let now = c.view().connection;
+        assert_ne!(now, page);
+        let refused = c.caller().for_page(page.as_deref()).err().unwrap();
+        assert_eq!(refused.error.unwrap().code, "core_changed");
+        assert!(c.caller().for_page(None).is_err());
+        assert!(c.caller().for_page(now.as_deref()).is_ok());
+        assert_eq!(c.sign_out_of(page.as_deref()), Ok(false));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_key_kept_before_the_app_noted_core_ids_is_tied_to_the_pluxy_that_takes_it() {
+        let answers_as = Arc::new(Mutex::new("a".repeat(32)));
+        let (base, seen) =
+            status_pluxy_as(Arc::new(AtomicBool::new(true)), answers_as.clone(), |_| {
+                "ok"
+            });
+        let (dir, dirs, mut c) = kept_local(&base, "an-older-kept-key");
+        assert_eq!(c.caller().call("GET", "/status", None).status, 200);
+        c.view();
+        assert_eq!(
+            Settings::load(&dirs.settings()).unwrap().core_id,
+            Some("a".repeat(32))
+        );
+        let sent = keyed(&seen).len();
+        *answers_as.lock().unwrap() = "b".repeat(32);
+        let c = Connection::open(dirs, None);
+        assert_eq!(c.caller().call("GET", "/status", None).status, 0);
+        assert_eq!(keyed(&seen).len(), sent);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     fn unchosen() -> (PathBuf, Shared) {
@@ -4832,8 +5034,8 @@ mod tests {
         assert_eq!(entry, Entry::SignedIn);
         assert_eq!(view.target, Some(format!("http://localhost:{port}")));
         assert_eq!(
-            *at_pinned.lock().unwrap(),
-            [None, Some(format!("Bearer {key}"))],
+            keyed(&at_pinned),
+            [format!("Bearer {key}")],
             "the check and the key did not both reach the address resolved"
         );
         assert!(at_elsewhere.lock().unwrap().is_empty());
@@ -4868,10 +5070,7 @@ mod tests {
             Some(addr.ip()),
             "the route did not pin the address its name resolved to"
         );
-        assert_eq!(
-            *at_stand_in.lock().unwrap(),
-            [None, None, Some(format!("Bearer {key}"))]
-        );
+        assert_eq!(keyed(&at_stand_in), [format!("Bearer {key}")]);
         fs::remove_dir_all(dir).ok();
     }
 
@@ -5028,7 +5227,7 @@ mod tests {
         let caller = Caller {
             client: Some(Client::new(core.base(), None)),
             key: Some(ManagementKey::of_core(&dir.join("config.json")).unwrap()),
-            home: None,
+            connection: None,
             gone: Some(core.gone()),
             _hold: core.hold(),
         };
@@ -5057,7 +5256,7 @@ mod tests {
         let caller = Caller {
             client: Some(Client::new("http://127.0.0.1:1", None)),
             key: None,
-            home: None,
+            connection: None,
             gone: None,
             _hold: Some(hold),
         };
@@ -5071,7 +5270,7 @@ mod tests {
             Caller {
                 client: None,
                 key: None,
-                home: None,
+                connection: None,
                 gone: None,
                 _hold: None,
             }
@@ -5106,12 +5305,12 @@ mod tests {
         let current = || Caller {
             client: Some(Client::new(&switched_base, None)),
             key: Some(ManagementKey::given("k".into())),
-            home: None,
+            connection: Some("2 here".into()),
             gone: None,
             _hold: None,
         };
         let body = serde_json::json!({"records": []});
-        let sent = match current().for_core(Some(&page_core)) {
+        let sent = match current().for_page(Some(&page_core)) {
             Ok(caller) => caller.call_or_retry("POST", "/usage/import", Some(&body), current),
             Err(refused) => refused,
         };
@@ -5120,7 +5319,7 @@ mod tests {
             sent.error.as_ref().map(|e| e.code.as_str()),
             Some("core_changed")
         );
-        let uploaded = match current().for_core(Some(&page_core)) {
+        let uploaded = match current().for_page(Some(&page_core)) {
             Ok(caller) => caller.upload_or_retry("/packages/upload", b"pkg", current),
             Err(refused) => refused,
         };
@@ -5130,9 +5329,9 @@ mod tests {
             0,
             "the core the app switched to was sent a call meant for the core the page was made for"
         );
-        let base = current().base().map(str::to_string);
-        assert!(current().for_core(base.as_deref()).is_ok());
-        assert!(current().for_core(None).is_ok());
+        assert!(current().for_page(Some("2 here")).is_ok());
+        assert!(current().for_page(Some("1 here")).is_err());
+        assert!(current().for_page(None).is_err());
     }
 
     #[test]
@@ -5140,14 +5339,14 @@ mod tests {
         let signed_out = || Caller {
             client: Some(Client::new("http://127.0.0.1:1", None)),
             key: None,
-            home: None,
+            connection: None,
             gone: None,
             _hold: None,
         };
         let changing = signed_out().open_event_stream_or_retry("/events", || Caller {
             client: None,
             key: None,
-            home: None,
+            connection: None,
             gone: None,
             _hold: None,
         });
@@ -5162,7 +5361,7 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
+            let mut stream = accept_unnamed(&listener);
             let mut head = Vec::new();
             let mut byte = [0];
             while !head.ends_with(b"\r\n\r\n") {
@@ -5218,7 +5417,7 @@ mod tests {
         let accepted = key.clone();
         let server = std::thread::spawn(move || {
             for status in [401, 200, 200] {
-                let (mut stream, _) = listener.accept().unwrap();
+                let mut stream = accept_unnamed(&listener);
                 stream
                     .set_read_timeout(Some(std::time::Duration::from_secs(5)))
                     .unwrap();
@@ -5304,7 +5503,7 @@ mod tests {
         let base = format!("http://{}", listener.local_addr().unwrap());
         let server = std::thread::spawn(move || {
             for body in bodies {
-                let (mut stream, _) = listener.accept().unwrap();
+                let mut stream = accept_unnamed(&listener);
                 let mut head = Vec::new();
                 let mut byte = [0];
                 while !head.ends_with(b"\r\n\r\n") {
@@ -5364,12 +5563,23 @@ mod tests {
         std::sync::mpsc::Sender<()>,
         std::thread::JoinHandle<()>,
     ) {
+        one_rotation_by(None, body)
+    }
+
+    fn one_rotation_by(
+        id: Option<&'static str>,
+        body: Option<String>,
+    ) -> (
+        String,
+        std::sync::mpsc::Sender<()>,
+        std::thread::JoinHandle<()>,
+    ) {
         use std::io::{Read, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let (done, held) = std::sync::mpsc::channel::<()>();
         let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
+            let mut stream = accept_named(&listener, id);
             let mut head = Vec::new();
             let mut byte = [0];
             while !head.ends_with(b"\r\n\r\n") {
@@ -5794,7 +6004,7 @@ mod tests {
         let (arrived, reached) = std::sync::mpsc::channel::<()>();
         let (release, held) = std::sync::mpsc::channel::<()>();
         let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
+            let mut stream = accept_unnamed(&listener);
             stream
                 .set_read_timeout(Some(Duration::from_secs(5)))
                 .unwrap();
@@ -8098,10 +8308,12 @@ mod tests {
         );
         let before = l.home_seen.lock().unwrap().len();
         let r = made_for_first.call_or_retry("PATCH", "/settings", None, || l.conn.grab().caller());
-        assert_eq!(r.status, 401);
+        assert_eq!(r.error.map(|e| e.code).as_deref(), Some("other_core"));
         assert!(
-            !l.home_seen.lock().unwrap()[before..].contains(&Some(format!("Bearer {second_key}"))),
-            "a call made for the first home was sent again with the second home's key"
+            l.home_seen.lock().unwrap()[before..]
+                .iter()
+                .all(Option::is_none),
+            "a call made for the first home reached the second with a key"
         );
     }
 
@@ -8383,7 +8595,8 @@ mod tests {
     #[test]
     fn a_rotation_while_the_home_is_shown_replaces_the_homes_kept_key() {
         let new = crate::managed::random_key();
-        let (home, _done, server) = one_rotation(Some(format!(r#"{{"value":"{new}"}}"#)));
+        let (home, _done, server) =
+            one_rotation_by(Some(HOME_ID), Some(format!(r#"{{"value":"{new}"}}"#)));
         let (dir, dirs) = keyring_dirs("home-rotate");
         let keyring = crate::kept_key::MemoryKeyring::shared();
         let mut c = open_keyring(&dirs, &keyring);
