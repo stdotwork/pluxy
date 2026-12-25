@@ -293,6 +293,7 @@ export interface Address {
   show?: Show;
   sort: Sort;
   provider?: string;
+  pick?: string;
 }
 
 export function accountsAddress(hash: string): Address {
@@ -305,6 +306,7 @@ export function accountsAddress(hash: string): Address {
     show,
     sort: isSort(sort) ? sort : "order",
     provider: show ? undefined : q.get("provider") || undefined,
+    pick: q.get("pick") || undefined,
   };
 }
 
@@ -313,6 +315,7 @@ export function accountsHash(a: Address): string {
   if (a.show) q.set("show", a.show);
   else if (a.provider) q.set("provider", a.provider);
   if (a.sort !== "order") q.set("sort", a.sort);
+  if (a.pick) q.set("pick", a.pick);
   const s = q.toString();
   return s ? `#/accounts?${s}` : "#/accounts";
 }
