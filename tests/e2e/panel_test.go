@@ -103,7 +103,7 @@ func TestPanelIsServedWithTheManagementAPI(t *testing.T) {
 	}
 
 	assets := regexp.MustCompile(`(?:src|href)="(/panel/[^"]+)"`).FindAllStringSubmatch(page, -1)
-	var js, css, icon bool
+	var js, css, font, icon bool
 	fonts := regexp.MustCompile(`url\("?(/panel/[^")]+)"?\)`)
 	for i := 0; i < len(assets); i++ {
 		m := assets[i]
@@ -123,11 +123,9 @@ func TestPanelIsServedWithTheManagementAPI(t *testing.T) {
 			js = ct == "text/javascript; charset=utf-8"
 		case strings.HasSuffix(m[1], ".css"):
 			css = ct == "text/css; charset=utf-8"
-			found := fonts.FindAllStringSubmatch(body, -1)
-			if len(found) == 0 {
-				t.Errorf("GET %s: loads no font files", m[1])
-			}
-			assets = append(assets, found...)
+			assets = append(assets, fonts.FindAllStringSubmatch(body, -1)...)
+		case strings.HasSuffix(m[1], ".woff2"):
+			font = ct == "font/woff2"
 		case strings.HasSuffix(m[1], ".svg"):
 			icon = ct == "image/svg+xml" && strings.Contains(page, `<link rel="icon" href="`+m[1]+`"`)
 		}
@@ -137,6 +135,9 @@ func TestPanelIsServedWithTheManagementAPI(t *testing.T) {
 	}
 	if !js || !css {
 		t.Errorf("the page loads no script (%v) or no stylesheet (%v) served with its type: %s", js, css, page)
+	}
+	if !font {
+		t.Error("the stylesheet loads no font file served as font/woff2")
 	}
 	if !icon {
 		t.Errorf("the page links no SVG icon served as image/svg+xml: %s", page)
