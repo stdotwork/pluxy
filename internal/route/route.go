@@ -1620,12 +1620,11 @@ func (c *call) banned() *llm.Error {
 		if e == nil {
 			return nil
 		}
-		if reason == nil {
+		if reason == nil || signedOut && class != outSignIn {
 			reason = e
 		}
-		if class != outSignIn {
-			signedOut = false
-		} else if !check.IsZero() && (retry.IsZero() || check.Before(retry)) {
+		signedOut = signedOut && class == outSignIn
+		if !check.IsZero() && (retry.IsZero() || check.Before(retry)) {
 			retry = check
 		}
 	}
@@ -1635,8 +1634,35 @@ func (c *call) banned() *llm.Error {
 	if signedOut {
 		return signedOutError(c.req.LLM.Model, c.req.Pin, retry, c.r.now())
 	}
-	ban := *reason
-	return &ban
+	return refusedError(c.req.LLM.Model, c.req.Pin, reason, retry, c.r.now())
+}
+
+func refusedError(model, pin string, reason *llm.Error, check, now time.Time) *llm.Error {
+	msg := noAccountServes(model, pin) + ": pluxy took out every account that serves it, because the provider kept refusing them"
+	if pin != "" {
+		msg = noAccountServes(model, pin) + ": pluxy took it out, because its provider kept refusing it"
+	}
+	msg += "; fix it with the provider, then run pluxy account enable"
+	if check.After(now) {
+		msg += fmt.Sprintf(" (pluxy checks again in %s)", llm.WholeSeconds(check.Sub(now)))
+	}
+	if reason.Message != "" {
+		msg += ". The provider said: " + reason.Message
+	}
+	e := *reason
+	e.Message, e.Raw = msg, nil
+	return &e
+}
+
+func noAccountServes(model, pin string) string {
+	who, what := "no account can ", "take the request"
+	if pin != "" {
+		who = fmt.Sprintf("account %q cannot ", pin)
+	}
+	if model != "" {
+		what = fmt.Sprintf("serve model %q", model)
+	}
+	return who + what
 }
 
 func (c *call) modelRefused(next, now time.Time) *llm.Error {
@@ -1671,9 +1697,9 @@ func WaitingForHomeError(msg string) *llm.Error {
 }
 
 func signedOutError(model, pin string, retry, now time.Time) *llm.Error {
-	msg := fmt.Sprintf("no account can serve model %q: its provider refused the sign-in or key of every account that serves it", model)
+	msg := noAccountServes(model, pin) + ": its provider refused the sign-in or key of every account that serves it"
 	if pin != "" {
-		msg = fmt.Sprintf("account %q cannot serve model %q: its provider refused its sign-in or key", pin, model)
+		msg = noAccountServes(model, pin) + ": its provider refused its sign-in or key"
 	}
 	msg += "; sign in again or enter a new key"
 	if left := TimeLeft(retry, now); left > 0 {
