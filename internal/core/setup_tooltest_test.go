@@ -126,8 +126,8 @@ func TestToolTestErrors(t *testing.T) {
 	}
 	installClientTools(t, h)
 	rec = manageCall(t, h, http.MethodPost, "/setup/clients/claude-code/test", "")
-	if rec.Code != http.StatusUnprocessableEntity || errorCodeOf(t, rec) != "invalid_request" {
-		t.Errorf("claude-code without settings = %d %s, want 422 invalid_request", rec.Code, rec.Body)
+	if rec.Code != http.StatusUnprocessableEntity || errorCodeOf(t, rec) != "needs_connect" {
+		t.Errorf("claude-code without settings = %d %s, want 422 needs_connect", rec.Code, rec.Body)
 	}
 
 	writeTestFile(t, filepath.Join(home, ".claude", "settings.json"), "{")

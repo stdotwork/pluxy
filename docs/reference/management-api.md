@@ -105,7 +105,8 @@ the extension's [error](protocol.md#errors), such as `retryable` and `retry_afte
 | 422 | `refused` | Core checked the change and will not apply it; nothing changed |
 | 422 | `no_model`, `no_claude_model` | No account serves a model the coding tool can start with; Claude Desktop needs one with a Claude name |
 | 422 | `invalid_request` | An account or coding-tool test finds no key or model to use |
-| 422 | `unserved` | A fallback chain step names a model or account nothing can serve |
+| 422 | `unserved` | A fallback chain step, or the model a coding tool starts with, names something nothing can serve |
+| 422 | `needs_connect` | A coding tool's saved key, model or address is not one this pluxy made; connecting it again fixes that |
 | 422 | `unsupported` | The extension or network method cannot do this |
 | 429 | `rate_limit` | Too many commands or package uploads are running |
 | 500 | `internal` | Core's own error |

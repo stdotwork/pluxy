@@ -12,7 +12,7 @@ import { rich, strings } from "../strings";
 import { Notice, PageHead, useKit, useLoad } from "../ui";
 import { AgentToolsSection, choiceFor, useAgentToolsChoice } from "./agentTools";
 import { onThisMachine } from "./setup.helpers";
-import { testFix } from "./toolFix";
+import { refusedTest, testFix } from "./toolFix";
 import { ToolPageActivity } from "./toolRowParts";
 import {
   ConnectButtons,
@@ -132,7 +132,7 @@ export function toolStateChip(state: string): { word: string; tone: Tone } {
   }
 }
 
-type TestOutcome = { kind: "result"; result: ClientTest } | { kind: "error"; message: string };
+type TestOutcome = { kind: "result"; result: ClientTest } | { kind: "error"; message: string; code?: string };
 
 export function useToolTest(id: string, body?: () => { key_id?: string; model?: string } | undefined) {
   const { api, unauthorized } = useKit();
@@ -148,7 +148,7 @@ export function useToolTest(id: string, body?: () => { key_id?: string; model?: 
     if (reply.status === 401) return unauthorized();
     const why = problem(reply);
     if (why !== undefined) {
-      setOutcome({ kind: "error", message: p.text(why) });
+      setOutcome({ kind: "error", message: p.text(why), code: reply.error?.code });
       return;
     }
     if (!reply.body?.result) {
@@ -201,7 +201,7 @@ export function TestLine(props: { outcome: TestOutcome; tool: string }) {
   if (props.outcome.kind === "error") {
     return (
       <TestCard outcome={props.outcome} tone="bad" title={t("testFailedTitle")}>
-        <p class="tool-test-reason">{props.outcome.message}</p>
+        <p class="tool-test-reason">{refusedTest(props.outcome.code, props.tool) ?? props.outcome.message}</p>
       </TestCard>
     );
   }

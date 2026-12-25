@@ -52,7 +52,7 @@ import { OutsideTools } from "./outsideTools";
 import { sendOnVersion } from "./settingsWrite.rules";
 import { onThisMachine } from "./setup.helpers";
 import { ACTIVITY_QUERY, activityOf, type ToolActivity, useToolRequests } from "./toolActivity";
-import { testFix } from "./toolFix";
+import { RECONNECT_CODES, refusedTest, testFix } from "./toolFix";
 import { LastAnswer, startsWithText, ToolActivityChart } from "./toolRowParts";
 import {
   groupTools,
@@ -674,6 +674,7 @@ export interface RowNote {
   verb?: "connect" | "disconnect";
   model?: string;
   request?: string;
+  reconnect?: boolean;
 }
 
 function connectedText(tool: string, reply?: ClientConnection): string {
@@ -813,7 +814,7 @@ export function useRowNote() {
   };
 }
 
-export function NoteLine(props: { note: RowNote; onUndo?: () => void }) {
+export function NoteLine(props: { note: RowNote; onUndo?: () => void; onReconnect?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => ref.current?.focus(), [props.note]);
   return (
@@ -824,6 +825,14 @@ export function NoteLine(props: { note: RowNote; onUndo?: () => void }) {
           <>
             {" "}
             <a href={requestHref(props.note.request)}>{t("seeRequest")}</a>
+          </>
+        )}
+        {props.onReconnect && props.note.reconnect && (
+          <>
+            {" "}
+            <button type="button" class="setup-link" onClick={props.onReconnect}>
+              {t("connectAgain")}
+            </button>
           </>
         )}
         {props.onUndo && props.note.verb && props.note.tone !== "danger" && (
@@ -1088,7 +1097,7 @@ function ToolListRow(props: {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
   const [testing, setTesting] = useState(false);
-  const [undoing, setUndoing] = useState(false);
+  const [changing, setChanging] = useState(false);
   const tool = client.name;
   const connected = client.state === "configured";
   const testable = connected && !props.own && client.installed;
@@ -1112,6 +1121,11 @@ function ToolListRow(props: {
         request: r.request_id,
       });
     }
+    const refused = refusedTest(reply.error?.code, tool);
+    if (refused) {
+      const reconnect = RECONNECT_CODES.has(reply.error?.code) && props.connect;
+      return props.onNote({ tone: "danger", text: refused, reconnect });
+    }
     const why = p.text(r?.error ?? problem(reply) ?? "").replace(/[.\s]+$/, "");
     const fix = r && testFix(r, tool);
     props.onNote({
@@ -1120,19 +1134,14 @@ function ToolListRow(props: {
       request: r?.request_id,
     });
   };
-  const undo = async () => {
-    const note = props.note;
-    if (!note || undoing) return;
-    setUndoing(true);
+  const change = async (verb: "connect" | "disconnect", model?: string) => {
+    if (changing) return;
+    setChanging(true);
     const reply =
-      note.verb === "connect"
+      verb === "disconnect"
         ? await api.disconnectClient(client.id)
-        : await api.connectClient(client.id, {
-            label: tool,
-            model: note.model,
-            agentTools: props.agentTools,
-          });
-    setUndoing(false);
+        : await api.connectClient(client.id, { label: tool, model, agentTools: props.agentTools });
+    setChanging(false);
     if (reply.status === 401) return unauthorized();
     const why = problem(reply);
     props.onNote(
@@ -1140,11 +1149,13 @@ function ToolListRow(props: {
         ? { tone: "danger", text: p.text(why) }
         : {
             tone: "ok",
-            text: note.verb === "connect" ? disconnectedText(reply.body) : connectedText(tool, reply.body),
+            text: verb === "disconnect" ? disconnectedText(reply.body) : connectedText(tool, reply.body),
           },
     );
     props.onChanged();
   };
+  const undo = () =>
+    props.note?.verb === "connect" ? change("disconnect") : change("connect", props.note?.model);
   const action =
     props.custom !== undefined ? (
       props.custom
@@ -1200,7 +1211,13 @@ function ToolListRow(props: {
         </>
       }
     >
-      {props.note && <NoteLine note={props.note} onUndo={props.own ? undefined : () => void undo()} />}
+      {props.note && (
+        <NoteLine
+          note={props.note}
+          onUndo={props.own ? undefined : () => void undo()}
+          onReconnect={() => void change("connect")}
+        />
+      )}
     </ToolRowItem>
   );
 }

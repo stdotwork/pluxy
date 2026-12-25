@@ -451,7 +451,7 @@
     opacity: 0.45;
   }
 
-  .tool-page-activity {
+  .tool-page .tool-page-activity {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(112px, 220px);
     align-items: center;

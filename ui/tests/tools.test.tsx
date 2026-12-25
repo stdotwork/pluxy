@@ -1748,6 +1748,25 @@ test("Test on a row sends one test and says who answered, or why nothing did", a
   expect(note.textContent).not.toContain("works");
 });
 
+test("a test refused for a model nothing serves says so once and offers to connect again", async () => {
+  const w = world({
+    clients: [CONNECTED],
+    test: () => ({
+      status: 422,
+      error: { code: "unserved", message: "Claude Code: no account can serve opus. Run pluxy tool connect" },
+    }),
+    connect: () => ({ status: 200, body: { client: CONNECTED, files: [] } }),
+  });
+  const m = await w.mount(<ToolsPage />);
+  await press(buttonIn(rowOf(m.root, "Claude Code"), "Test"));
+  const note = withPart(m.root, "tool-note")[0] as FakeNode;
+  expect(note.textContent).toContain("No working account serves the model Claude Code starts with.");
+  expect(note.textContent).not.toContain("pluxy tool connect");
+  await press(buttonIn(note, "Connect again"));
+  expect(w.calls.some((c) => c.path === "/setup/clients/claude-code/connect")).toBe(true);
+  expect(rowOf(m.root, "Claude Code").textContent).toContain("Connected. Start Claude Code again");
+});
+
 test("Undo takes back what the row just did, in both directions", async () => {
   let connected = false;
   const now = () => (connected ? CONNECTED : { ...CAN, state: "not-configured" as const });
