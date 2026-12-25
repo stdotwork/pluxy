@@ -105,6 +105,32 @@ test("R refreshes the page shown, not while typing, and not as part of G then R"
   await status;
 });
 
+test("G then D opens Devices, also when the extensions' pages arrive between the two", async ({ page }) => {
+  let arrive = () => {};
+  const held = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  await page.route(/\/v0\/management\/ui$/, async (route) => {
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
+  const asked = page.waitForRequest(/\/v0\/management\/ui$/);
+  await openPanel(page, core);
+  await signIn(page, core);
+  await asked;
+  const fromExtension = page.getByRole("link", { name: "Alpha usage", exact: true });
+  await expect(fromExtension).toHaveCount(0);
+  await page.keyboard.press("g");
+  arrive();
+  await fromExtension.waitFor();
+  await page.evaluate(
+    () => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(drawn)))),
+  );
+  await page.keyboard.press("d");
+  await expect(page).toHaveURL(/#\/devices$/);
+});
+
 test("a Refresh that fails says so in the header and leaves the page as it was", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
