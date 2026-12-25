@@ -684,7 +684,7 @@ export function ExtensionsPage() {
     };
     return (
       <div class="ext-split" data-open={address.pick !== undefined ? "" : undefined}>
-        <div class="ext-main" ref={list}>
+        <div class="ext-main dsplit-main" ref={list}>
           {status?.safe_mode && <Notice tone="warn">{t("safeMode")}</Notice>}
           <Figures installed={installed} status={status}>
             <CheckUpdates saved={reads.updates.data} onChecked={again} />
@@ -762,9 +762,6 @@ export function ExtensionsPage() {
                   : t("noLists")}{" "}
                 {t("moreLine")}
               </p>
-              <Button size="small" icon="plus" onClick={() => setAdding(true)}>
-                {t("add")}
-              </Button>
             </section>
           )}
         </div>
