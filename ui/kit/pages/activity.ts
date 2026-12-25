@@ -55,13 +55,14 @@ const t = strings("activity", {
   whyFirst: "{account} comes first in its provider's account order.",
   whyBackup:
     "{account} is a backup in its provider's account order: no account above it could take the request then.",
-  whyOnlyFree: "{account} was the only account in the first group that could take it then.",
-  whyRoundRobin: "It was {account}'s turn: the accounts in the first group take turns.",
-  whyWeighted: "{account} was next by weight: the first group splits requests by weight.",
+  whyOnlyFree: "No other account that goes first could take it then, so pluxy used {account}.",
+  whyRoundRobin: "The accounts that go first take turns, and {account} was next.",
+  whyWeighted: "The accounts that go first share requests by weight, and {account} was next.",
   whyFillFirst:
-    "{account} is the first account in the first group that could take it: the group fills one first.",
-  whyLeastActive: "{account} had the fewest requests running in the first group.",
-  whySoonestReset: "{account}'s limit resets soonest in the first group, so pluxy spends it first.",
+    "pluxy uses one account until it runs out, then the next, and {account} was the first that could take it.",
+  whyLeastActive: "Of the accounts that go first, {account} had the fewest requests running.",
+  whySoonestReset:
+    "Of the accounts that go first, pluxy picks the one with the most to spare before its limit resets, and {account} was next.",
   decisionTry: "{account}: {word}",
   decisionNone: "Tried {tried}. No account answered.",
   decisionThen: "Tried {tried}. Then {account} answered in {time}.",
@@ -97,16 +98,23 @@ const t = strings("activity", {
 
 export interface Filters {
   failed: boolean;
+  slow: boolean;
   reason?: FailureGroup;
   provider: string;
   account: string;
   model: string;
   key: string;
   device: string;
+  within?: Within;
   since?: string;
   until?: string;
   at?: WeekHour;
 }
+
+export const WITHIN = ["today", "7d", "30d"] as const;
+export type Within = (typeof WITHIN)[number];
+
+export const SLOW_MS = 20_000;
 
 export interface WeekHour {
   weekday: number;
@@ -115,6 +123,7 @@ export interface WeekHour {
 
 export const NO_FILTERS: Filters = {
   failed: false,
+  slow: false,
   provider: "",
   account: "",
   model: "",
@@ -136,8 +145,9 @@ const weekHourOf = (value: string | null): WeekHour | undefined => {
 const momentOf = (value: string | null): string | undefined =>
   value && !Number.isNaN(Date.parse(value)) ? value : undefined;
 
-const WINDOW = ["since", "until", "at"] as const;
+const WINDOW = ["within", "since", "until", "at"] as const;
 export const NO_WINDOW: Pick<Filters, (typeof WINDOW)[number]> = {
+  within: undefined,
   since: undefined,
   until: undefined,
   at: undefined,
@@ -150,6 +160,8 @@ export function filtersOf(query: URLSearchParams): Filters {
   return {
     failed: known !== undefined || failed === "1" || failed === "true",
     reason: known,
+    slow: query.get("slow") === "1",
+    within: WITHIN.find((w) => w === query.get("when")),
     provider: query.get("provider") ?? "",
     account: query.get("account") ?? "",
     model: query.get("model") ?? "",
@@ -165,6 +177,8 @@ export function queryOf(f: Filters): string {
   const q = new URLSearchParams();
   if (f.failed) q.set("failed", "1");
   if (f.failed && f.reason) q.set("reason", f.reason);
+  if (f.slow) q.set("slow", "1");
+  if (f.within) q.set("when", f.within);
   for (const key of PICKED) if (f[key]) q.set(key, f[key]);
   if (f.since) q.set("since", f.since);
   if (f.until) q.set("until", f.until);
@@ -173,7 +187,8 @@ export function queryOf(f: Filters): string {
 }
 
 export const hasWindow = (f: Filters) => WINDOW.some((k) => f[k] !== undefined);
-export const hasFilters = (f: Filters) => f.failed || PICKED.some((k) => f[k] !== "") || hasWindow(f);
+export const hasFilters = (f: Filters) =>
+  f.failed || f.slow || PICKED.some((k) => f[k] !== "") || hasWindow(f);
 
 export const requestsHref = (by: Partial<Filters>): string => {
   const query = queryOf({ ...NO_FILTERS, ...by });
@@ -275,10 +290,15 @@ export function accountValue(value: string, accounts: Account[] | undefined): st
   return accounts?.find((x) => x.id === value || x.public_id === value)?.id ?? value;
 }
 
+export function withinSince(within: Within, now = new Date()): string {
+  const back = within === "today" ? 0 : within === "7d" ? 6 : 29;
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - back).toISOString();
+}
+
 export function coreFilters(f: Filters, accounts?: Account[]): UsageFilters {
   return {
-    since: f.since,
-    until: f.until,
+    since: f.within ? withinSince(f.within) : f.since,
+    until: f.within ? undefined : f.until,
     weekday: f.at && String(f.at.weekday),
     hour: f.at && String(f.at.hour),
     zone: f.at && hereZone(),
@@ -288,6 +308,7 @@ export function coreFilters(f: Filters, accounts?: Account[]): UsageFilters {
     key_id: f.key,
     device: f.device,
     failed: f.failed ? "true" : "",
+    min_wait_ms: f.slow ? String(SLOW_MS) : "",
     error_code: f.failed && f.reason ? failureGroupCodes(f.reason).join(",") : "",
   };
 }

@@ -548,6 +548,20 @@
     border-top: var(--px-shape-border) solid color-mix(in srgb, var(--px-color-border) 60%, transparent);
   }
 
+  .tool-page > [data-part="tool-agent-section"] > h2 + [data-part="tool-agent"] {
+    margin-top: 0;
+    border-top: 0;
+  }
+
+  .tool-page > [data-part="tool-agent-section"] .tool-agent-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
   .tool-page > [data-part="tool-agent-section"] > .tool-note {
     padding: 0 calc(var(--s) * 4) calc(var(--s) * 3);
   }

@@ -29,7 +29,7 @@
     align-items: center;
     gap: calc(var(--b-s) * 1.5);
     height: 28px;
-    padding: 0 calc(var(--b-s) * 2.5);
+    padding: 0 calc(var(--b-s) * 2);
     border: 0;
     border-radius: var(--px-shape-radius);
     background: none;
@@ -87,8 +87,8 @@
   }
 
   .accounts-find {
-    flex: 1 1 9rem;
-    width: 9rem;
+    flex: 1 1 10.5rem;
+    width: 10.5rem;
     min-width: 0;
   }
 
@@ -297,8 +297,14 @@
     }
   }
 
-  @container (max-width: 479px) {
+  @container (max-width: 1099px) {
     .accounts-find {
+      flex-basis: 100%;
+    }
+  }
+
+  @container (max-width: 829px) {
+    .accounts-tools {
       flex-basis: 100%;
     }
 

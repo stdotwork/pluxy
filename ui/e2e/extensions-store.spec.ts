@@ -27,7 +27,7 @@ async function start(page: Page, address: string) {
   await signIn(page, core);
 }
 
-const state = (page: Page) => page.locator('[data-part="state-chip"]').first();
+const state = (page: Page) => page.locator('[data-part="detail"] [data-part="state-chip"]');
 const idInUrl = (page: Page) => decodeURIComponent(new URL(page.url()).hash.replace(/^#\/extensions\//, ""));
 
 function installRequests(page: Page, path: string) {
@@ -41,25 +41,21 @@ function installRequests(page: Page, path: string) {
   return seen;
 }
 
-test("a search finds a package on offer from either tab, and its page says what it adds and can do", async ({
+test("a search finds a package on offer whatever tab is open, and its details say what it adds and can do", async ({
   page,
 }) => {
   await start(page, "extensions");
-  await expect(page.getByRole("tab", { name: /^Installed/ })).toHaveAttribute("aria-selected", "true");
   await page.getByRole("searchbox", { name: "Find an extension" }).fill("pacing");
-  const offers = page.getByRole("region", { name: /^Add more/ });
-  await expect(offers.getByRole("listitem")).toHaveCount(1);
-  await expect(page.getByRole("region", { name: /^Installed/ })).toHaveCount(0);
+  await expect(page.locator('[data-part="ext-row"]')).toHaveCount(1);
   const row = extensionRow(page, "acme/quota-pacing");
   await expect(row).toContainText("Quota pacing");
   await expect(row).toContainText("Verified by test");
-  await expect(row.getByRole("button", { name: "Try Quota pacing", exact: true })).toBeVisible();
   await expect(row.getByRole("button", { name: "Install Quota pacing", exact: true })).toBeVisible();
   expect(await installed("acme/quota-pacing")).toBeUndefined();
 
   await row.getByRole("link").click();
-  await expect(page).toHaveURL(/#\/extensions\/acme\/quota-pacing$/);
-  await expect(page.getByRole("heading", { level: 1, name: "Quota pacing" })).toBeVisible();
+  await expect(page).toHaveURL(/#\/extensions\/acme\/quota-pacing\?q=pacing$/);
+  await expect(page.getByRole("heading", { level: 2, name: "Quota pacing" })).toBeVisible();
   const adds = page.getByRole("region", { name: "What it adds" });
   await expect(adds).toContainText("A new way to choose which account goes first");
   const can = page.getByRole("region", { name: "What it can see and do" });
@@ -71,14 +67,14 @@ test("Try runs a package for one run, and Keep it makes it stay", async ({ page 
   await start(page, "extensions/acme/quota-pacing");
   await expect(state(page)).toHaveText("Not installed");
   await page.getByRole("button", { name: "Try it", exact: true }).click();
-  await expect(state(page)).toHaveText("On trial");
+  await expect(state(page)).toHaveText(/^On trial/);
   await expect(
     page.getByText("It runs until pluxy restarts, then it is gone. Keep it to make it stay."),
   ).toBeVisible();
   expect(await installed("acme/quota-pacing")).toMatchObject({ enabled: true, trial: true });
 
   await page.getByRole("button", { name: "Keep it", exact: true }).click();
-  await expect(state(page)).toHaveCount(0);
+  await expect(state(page)).toHaveText(/^(On|Running)/);
   await expect(page.getByText("On trial")).toHaveCount(0);
   expect((await installed("acme/quota-pacing"))?.trial).toBeFalsy();
   expect(await installed("acme/quota-pacing")).toMatchObject({ enabled: true });
@@ -113,7 +109,7 @@ test("an unverified package asks first: nothing is installed until Install anywa
   await dialog.getByRole("button", { name: "Install anyway" }).click();
   await expect(dialog).toHaveCount(0);
   await expect.poll(() => installed("jo/low-quota-ping")).toMatchObject({ enabled: true });
-  await expect(state(page)).toHaveCount(0);
+  await expect(state(page)).toHaveText(/^(On|Running)/);
   expect(await installed("jo/low-quota-ping")).toMatchObject({
     enabled: true,
     tier: "unverified",
@@ -151,10 +147,10 @@ test("an update installs the newer version, and Go back returns to the one befor
   await start(page, "extensions/acme/sunset-themes");
   expect(await installed("acme/sunset-themes")).toMatchObject({ version: "1.0.0", update: "1.1.0" });
   await expect(page.getByText("Version 1.1.0 is out")).toBeVisible();
-  await expect(page.getByText("by acme · Themes · version 1.0.0")).toBeVisible();
+  await expect(page.getByText("by acme · version 1.0.0")).toBeVisible();
 
   await page.getByRole("button", { name: "Update to 1.1.0", exact: true }).click();
-  await expect(page.getByText("by acme · Themes · version 1.1.0")).toBeVisible();
+  await expect(page.getByText("by acme · version 1.1.0")).toBeVisible();
   await expect(page.getByText("Version 1.1.0 is out")).toHaveCount(0);
   expect(await installed("acme/sunset-themes")).toMatchObject({
     version: "1.1.0",
@@ -163,14 +159,13 @@ test("an update installs the newer version, and Go back returns to the one befor
 
   await openDetails(page);
   await page.getByRole("button", { name: "Go back to 1.0.0", exact: true }).click();
-  await expect(page.getByText("by acme · Themes · version 1.0.0")).toBeVisible();
+  await expect(page.getByText("by acme · version 1.0.0")).toBeVisible();
   expect((await installed("acme/sunset-themes"))?.version).toBe("1.0.0");
 });
 
 test("Remove asks first, and removing leaves the list without the package", async ({ page }) => {
   await start(page, "extensions/jo/count");
   expect(await installed("jo/count")).toBeDefined();
-  await openDetails(page);
   await page.getByRole("button", { name: "Remove", exact: true }).click();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   expect(await installed("jo/count")).toBeDefined();
@@ -178,9 +173,9 @@ test("Remove asks first, and removing leaves the list without the package", asyn
   await page.getByRole("button", { name: "Remove", exact: true }).click();
   await page.getByRole("button", { name: "Yes, remove", exact: true }).click();
   await expect(page).toHaveURL(/#\/extensions$/);
-  await expect(extensionRow(page, "jo/count")).toHaveCount(0);
+  await expect(extensionRow(page, "jo/count")).toHaveAttribute("data-state", "available");
   expect(await installed("jo/count")).toBeUndefined();
-  await page.getByRole("tab", { name: /^Add more/ }).click();
+  await page.getByRole("tab", { name: /^Not installed/ }).click();
   await expect(
     extensionRow(page, "jo/count").getByRole("button", { name: "Install Count", exact: true }),
   ).toBeVisible();
@@ -242,6 +237,6 @@ for (const from of FROM) {
       expect(sent.at(-1)?.body.allow_unverified).toBe(true);
       expect(sent.at(-1)?.body.expect_sha256).toBe(shown);
     }
-    await expect(page.getByRole("heading", { level: 1 })).not.toHaveText("Extensions");
+    await expect(page.locator('[data-part="ext-detail"]')).toHaveAttribute("data-package", id);
   });
 }

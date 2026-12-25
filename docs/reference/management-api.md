@@ -271,7 +271,7 @@ Served by `internal/manage/manage.go`, `managestop.go`, `manageglance.go` and `s
 
 | Route | What it does |
 | --- | --- |
-| `GET /status` | Core's live state: config revisions, extensions, versions, link requests, and whether it starts with the computer (`starts_with_computer`, left out when core cannot tell; `service_command` turns it on) |
+| `GET /status` | Core's live state: config revisions, extensions, versions, link requests, and whether it starts with the computer (`starts_with_computer`, left out when core cannot tell; `service_command` turns it on). `memory_bytes`, on core and on each running extension, is the memory its process holds |
 | `GET /glance` | What needs the person, and what is left of each provider's quota |
 | `POST /reload`, `/restart`, `/stop` | Reload the config, restart in place, stop. `/stop` only from core's computer |
 | `GET /events`, `GET /notifications` | The [event stream](#events), and the last notifications packages raised |
@@ -322,7 +322,7 @@ Served by `manageroute.go`, `managechains.go`, `manageusage.go`, `managelogs.go`
 | `GET /usage`, `/usage/events`, `/usage/export`; `POST /usage/import` | Totals, single requests, and moving usage between cores |
 | `GET /usage?split=<dimension>&flows=true` | The totals with two details for charts. `split` (`model`, `account`, `key`, `provider` or `device`) adds the series of each of the 24 busiest names, leaving out buckets without requests. `flows` adds the requests of every device, key and provider that worked together; no `device` means this pluxy, no `key` an extension |
 | `GET /usage?zone=<IANA name>&clock=true` | `zone` (such as `Europe/Berlin`) makes the days of `bucket=24h` with `since` or `until` start at that place's midnight. `clock` adds requests, failures, tokens and costs by day of the week (0 is Sunday) and hour, in `zone` or UTC, leaving out hours without requests. `oldest` in the reply is the first request the read counted, `kept_since` the first day core has any record of. Core counts past days by whole UTC hours, so a zone half an hour off can move a request to the next hour |
-| `GET /usage/events?before=<seq>` | Single requests, newest first, from memory and then from the day files, back to `usage.keep_days`. `before=0` starts at the newest; `next` is the `before` of the next page while `more` is true. Requests brought in by an import are counted in `/usage` and left out here. `weekday` (0 is Sunday) and `hour`, in `zone` or UTC, keep the requests of that hour of the week. An attempt in `tried` has `start_ms`, how long after the request arrived it began, and `took_ms` |
+| `GET /usage/events?before=<seq>` | Single requests, newest first, from memory and then from the day files, back to `usage.keep_days`. `before=0` starts at the newest; `next` is the `before` of the next page while `more` is true. Requests brought in by an import are counted in `/usage` and left out here. `weekday` (0 is Sunday) and `hour`, in `zone` or UTC, keep the requests of that hour of the week. `min_wait_ms` keeps the requests that waited at least that long for their first word, or for the whole reply when core does not know when that came. An attempt in `tried` has `start_ms`, how long after the request arrived it began, and `took_ms` |
 | `GET`, `DELETE /logs`; `GET /request-error-logs`, `/request-error-logs/{name}`, `/request-log-by-id/{id}` | Core's log, and the logs of requests that [failed at an account](../user/usage.md#find-a-request) |
 
 ### Packages

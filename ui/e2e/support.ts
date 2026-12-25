@@ -316,8 +316,7 @@ export function accountRow(scope: Page | Locator, id: string) {
 }
 
 export function extensionRow(scope: Page | Locator, id: string) {
-  const page = "frames" in scope ? scope : scope.page();
-  return scope.getByRole("listitem").filter({ has: page.locator(`a[href="#/extensions/${id}"]`) });
+  return scope.locator(`[data-part="ext-row"][data-package="${id}"]`);
 }
 
 export const openDetails = (page: Page) => page.locator('[data-part="ext-more"] summary').click();

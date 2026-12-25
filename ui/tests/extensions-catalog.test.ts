@@ -7,25 +7,23 @@ import {
   entryCan,
   gateCan,
   gateTrust,
-  groupLabel,
-  groupsOf,
   installedTrust,
   isKind,
-  isKindGroup,
   kindLabel,
   matches,
   nameOfSource,
-  presentGroups,
-  presentSlots,
-  primaryKinds,
   publisherOf,
+  purposeGroups,
+  purposeLabel,
+  purposeOf,
   runsProgram,
-  sections,
+  shownOn,
   slotLabel,
   sourceText,
   titleOf,
   trustAbout,
   trustLabel,
+  updatesOf,
 } from "../kit/extensions/catalog";
 import { gate, listed, pkg, registry } from "./extensionsWorld";
 
@@ -394,7 +392,7 @@ describe("what it can see and do", () => {
     });
     expect(lines).toEqual([
       PROGRAM,
-      "Connects pluxy to an AI service. It gets its own accounts' sign-ins and the requests sent to them.",
+      "Connects pluxy to a provider. It gets its own accounts' sign-ins and the requests sent to them.",
       "Reads quota for its own accounts. It gets those accounts' sign-ins.",
       "Chooses which of your accounts goes first. It sees your accounts' plans and quota, not your prompts.",
       "Adds a model that reads your prompts to choose which model answers them.",
@@ -518,22 +516,19 @@ describe("what it can see and do", () => {
 
 describe("words for kinds, places and sources", () => {
   test("kinds and groups have plain labels, and a kind pluxy has not met is spoken from its name", () => {
-    expect(kindLabel("provider")).toBe("AI service");
+    expect(kindLabel("provider")).toBe("Provider");
     expect(kindLabel("virtual_model")).toBe("Model");
     expect(kindLabel("quota_reader")).toBe("Quota reader");
     expect(kindLabel("some_new-kind")).toBe("some new kind");
-    expect(groupLabel("services")).toBe("AI services");
-    expect(groupLabel("tools")).toBe("Coding tools");
+    expect(purposeLabel("tools")).toBe("Set up coding tools");
     expect(isKind("hook")).toBe(true);
     expect(isKind("services")).toBe(false);
-    expect(isKindGroup("services")).toBe(true);
-    expect(isKindGroup("hook")).toBe(false);
   });
 
   test("places have labels, and one pluxy has not met is shown as it is", () => {
     expect(slotLabel("home.card")).toBe("Home");
     expect(slotLabel("slot.palette".slice(5))).toBe("Command palette");
-    expect(slotLabel("extension.detail")).toBe("Its own page");
+    expect(slotLabel("extension.detail")).toBe("Its details");
     expect(slotLabel("mystery.place")).toBe("mystery.place");
   });
 
@@ -612,19 +607,15 @@ describe("finding and grouping", () => {
     expect(ids("acme")).toEqual(["acme/home-clock", "acme/sunset-themes"]);
     expect(ids("acme clock")).toEqual(["acme/home-clock"]);
     expect(ids("google")).toEqual(["pluxy/gemini"]);
-    expect(ids("ai service")).toEqual(["pluxy/gemini"]);
+    expect(ids("provider")).toEqual(["pluxy/gemini"]);
     expect(ids("cards")).toEqual(["acme/home-clock", "acme/sunset-themes"]);
     expect(ids("time")).toEqual(["acme/home-clock"]);
     expect(ids("clock gemini")).toEqual([]);
   });
 
-  test("a kind group and a place narrow it further", () => {
-    expect(entries.filter((e) => matches(e, { query: "", group: "themes" })).map((e) => e.id)).toEqual([
-      "acme/sunset-themes",
-    ]);
-    expect(entries.filter((e) => matches(e, { query: "", group: "cards" })).map((e) => e.id)).toEqual([
-      "acme/home-clock",
-      "acme/sunset-themes",
+  test("a purpose and a place narrow it further", () => {
+    expect(entries.filter((e) => matches(e, { query: "", purpose: "providers" })).map((e) => e.id)).toEqual([
+      "pluxy/gemini",
     ]);
     expect(entries.filter((e) => matches(e, { query: "", slot: "usage.chart" })).map((e) => e.id)).toEqual([
       "acme/sunset-themes",
@@ -632,31 +623,34 @@ describe("finding and grouping", () => {
     expect(entries.filter((e) => matches(e, { query: "clock", slot: "usage.chart" }))).toEqual([]);
   });
 
-  test("groups follow the order of the kinds' groups, and each group is listed once", () => {
-    expect(groupsOf(["theme", "piece", "provider", "quota_reader", "nonsense"])).toEqual([
-      "themes",
-      "cards",
-      "services",
+  test("an extension is grouped by what it does for a person, whatever kinds it is made of", () => {
+    const purpose = (more: Partial<Entry>, id = "acme/x") => purposeOf(entry(id, more));
+    expect(purpose({ kinds: ["provider", "quota_reader"] })).toBe("providers");
+    expect(purpose({ kinds: ["provider"] }, "pluxy/zai-quota")).toBe("quota");
+    expect(purpose({ kinds: ["client"] })).toBe("tools");
+    expect(purpose({ kinds: ["strategy", "piece"] })).toBe("choose");
+    expect(purpose({ kinds: ["rules"] })).toBe("requests");
+    expect(purpose({ kinds: ["listener"], permissions: ["quota.read"] })).toBe("quota");
+    expect(purpose({ kinds: ["listener"], permissions: ["generate"] })).toBe("jobs");
+    expect(purpose({ kinds: ["theme"] })).toBe("look");
+    expect(purpose({ kinds: [] })).toBe("other");
+  });
+
+  test("where an extension shows is said once per place, with a link to it", () => {
+    expect(
+      shownOn(
+        entry("a/b", { kinds: ["quota_reader"], slots: ["account.detail", "account.glance", "home.card"] }),
+      ),
+    ).toEqual([
+      { how: "on", label: "Accounts", href: "#/accounts" },
+      { how: "on", label: "Home", href: "#/" },
     ]);
-    expect(presentGroups(entries)).toEqual(["services", "cards", "themes"]);
-    expect(presentGroups([])).toEqual([]);
+    expect(shownOn(entry("a/b", { kinds: ["listener"], slots: [] }))).toEqual([
+      { how: "works", label: "Works in the background", href: undefined },
+    ]);
   });
 
-  test("places are listed once, by their labels", () => {
-    expect(presentSlots(entries)).toEqual(["home.card", "usage.chart"]);
-    expect(presentSlots([entry("a/b", { slots: ["usage.chart", "extension.detail", "home.card"] })])).toEqual(
-      ["home.card", "extension.detail", "usage.chart"],
-    );
-  });
-
-  test("an entry shows at most the first kinds, known kinds in order, then others", () => {
-    expect(primaryKinds(["theme", "provider", "hook"])).toEqual(["provider", "hook"]);
-    expect(primaryKinds(["theme", "provider", "hook"], 3)).toEqual(["provider", "hook", "theme"]);
-    expect(primaryKinds(["mystery", "theme"])).toEqual(["theme", "mystery"]);
-    expect(primaryKinds([])).toEqual([]);
-  });
-
-  test("sections split the installed from the on offer, with updates first by title, and the offer by trust then title", () => {
+  test("a group splits the installed from the on offer, by title, and the offer by trust then title", () => {
     const installed = (id: string, title: string, update?: string) =>
       entry(id, { title, installed: pkg(id, update ? { update } : {}) });
     const all: Entry[] = [
@@ -668,14 +662,14 @@ describe("finding and grouping", () => {
       entry("b/vouched", { title: "Mole", trust: { tier: "verified", signer: "k" } }),
       entry("b/loose2", { title: "Badger", trust: { tier: "unverified" } }),
     ];
-    const s = sections(all);
-    expect(s.updates.map((e) => e.id)).toEqual(["a/mid", "a/zed"]);
-    expect(s.installed.map((e) => e.id)).toEqual(["a/able", "a/mid", "a/zed"]);
-    expect(s.available.map((e) => e.id)).toEqual(["b/own", "b/vouched", "b/loose", "b/loose2"]);
+    expect(updatesOf(all).map((e) => e.id)).toEqual(["a/mid", "a/zed"]);
+    const [s] = purposeGroups(all);
+    expect(s?.installed.map((e) => e.id)).toEqual(["a/able", "a/mid", "a/zed"]);
+    expect(s?.available.map((e) => e.id)).toEqual(["b/own", "b/vouched", "b/loose", "b/loose2"]);
   });
 
   test("two entries with one title are told apart by ID", () => {
-    const s = sections([entry("b/x", { title: "Same" }), entry("a/x", { title: "Same" })]);
-    expect(s.available.map((e) => e.id)).toEqual(["a/x", "b/x"]);
+    const [s] = purposeGroups([entry("b/x", { title: "Same" }), entry("a/x", { title: "Same" })]);
+    expect(s?.available.map((e) => e.id)).toEqual(["a/x", "b/x"]);
   });
 });

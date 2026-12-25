@@ -23,6 +23,8 @@ export interface ActiveRequestsReply {
 }
 
 export const requestsApi = (host: Host) => ({
+  cancelRequest: (trace: string) =>
+    host.call<{ request: ActiveRequest }>("POST", `/requests/${encodeURIComponent(trace)}/cancel`),
   requestsNow: (signal?: AbortSignal) =>
     host.call<ActiveRequestsReply>("GET", "/requests", undefined, signal && { signal }),
 });

@@ -41,20 +41,15 @@ const rows = (page: Page) => page.locator('[data-page="requests"] [data-part="re
 const row = (page: Page, id: string) => page.locator(`[data-trace="${id}"] [data-part="request-row"]`);
 const pane = (page: Page) => page.locator('[data-part="detail"]');
 const filterMenu = (page: Page) => page.getByRole("dialog", { name: "Filter requests" });
-const openFilter = async (page: Page) => {
-  if ((await filterMenu(page).count()) === 0)
-    await page.getByRole("button", { name: "Filter", exact: true }).click();
-  await expect(filterMenu(page).getByRole("combobox", { name: "Filter by", exact: true })).toBeFocused();
-};
 const kindOption = (page: Page, kind: string) =>
   filterMenu(page).getByRole("option", { name: new RegExp(`^${kind}`) });
 const choose = async (page: Page, kind: string, option: string) => {
-  await openFilter(page);
-  await kindOption(page, kind).click();
+  const button = page.getByRole("button", { name: kind, exact: true });
+  await button.click();
   await expect(filterMenu(page).getByRole("combobox", { name: kind, exact: true })).toBeFocused();
   await filterMenu(page).getByRole("option", { name: option, exact: true }).click();
   await expect(filterMenu(page)).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Filter", exact: true })).toBeFocused();
+  await expect(button).toBeFocused();
 };
 
 test.beforeAll(async () => {
@@ -105,10 +100,7 @@ test("Requests opens newest first; Failed, an account and a key filter it, and t
   await expect(rows(page)).toHaveCount(1);
   await expect(page.getByRole("button", { name: /^Account is usage-second/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Tool or key is Claude Code/ })).toBeVisible();
-  await openFilter(page);
-  await expect(kindOption(page, "Account")).toContainText("usage-second");
-  await expect(kindOption(page, "Tool or key")).toContainText("Claude Code");
-  await kindOption(page, "Account").click();
+  await page.getByRole("button", { name: "Account", exact: true }).click();
   await expect(filterMenu(page).getByRole("option", { name: "usage-second", exact: true })).toHaveAttribute(
     "aria-selected",
     "true",
@@ -129,7 +121,7 @@ for (const width of [320, 375, 640]) {
     await expect(rows(page)).toHaveCount(3);
 
     const filter = page.getByRole("button", { name: "Filter", exact: true });
-    await page.getByRole("radio", { name: "All", exact: true }).press("Tab");
+    await page.getByRole("radio", { name: "Any time", exact: true }).press("Tab");
     await expect(filter).toBeFocused();
     await page.keyboard.press("Enter");
     const menu = filterMenu(page);
@@ -563,7 +555,7 @@ test("the tool and model stay readable beside a failure on a phone", async ({ pa
   await failed.getByRole("button", { expanded: false }).click();
   const detail = pane(page);
   await expect(detail).toBeVisible();
-  const close = detail.getByRole("button", { name: "Close details" });
+  const close = detail.getByRole("button", { name: "Back to the list" });
   for (const width of [390, 360, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(close).toBeInViewport({ ratio: 1 });

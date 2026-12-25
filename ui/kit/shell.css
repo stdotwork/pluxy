@@ -52,7 +52,7 @@
   .shell[data-frame]:not([data-frame="flow"]) {
     height: 100dvh;
     min-height: 0;
-    overflow: hidden;
+    overflow: clip;
     --stick: calc(var(--px-size-header) + var(--s) * 4);
   }
 

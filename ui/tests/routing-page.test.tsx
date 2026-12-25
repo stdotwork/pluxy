@@ -2,10 +2,12 @@ import { afterEach, expect, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { type Account, api, type RouteLeftOut, type RoutePlan, type RouteStep } from "../kit/api";
 import type { CoreSettings } from "../kit/api/settings";
+import { resetWhen } from "../kit/base/meter";
 import type { CallOptions, Host, Method, Reply } from "../kit/host";
 import { RoutingPage } from "../kit/pages/routing";
 import { RoutingRulesPage } from "../kit/pages/routingRulesPage";
 import { forgetWindows } from "../kit/parts";
+import { clockText } from "../kit/time";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
 import { RefreshFrame } from "./refreshFrame";
@@ -1415,6 +1417,7 @@ test("text typed in the picture's fields outlives a redraw, and leaving a field 
 });
 
 test("the picture lists the accounts in core's order with why, then the resting ones with when they are back", async () => {
+  const [next, later, back] = [soon(60), soon(180), soon(30)];
   const page = await mount({
     ...SERVED,
     "GET /settings": ok(settings({ strategy: "soonest-reset", max_wait_ms: 0 })),
@@ -1427,12 +1430,12 @@ test("the picture lists the accounts in core's order with why, then the resting 
       plan({
         strategy: "soonest-reset",
         order: [
-          step("a2", { pick: "soonest-reset", rank: { reset: soon(60) } }),
-          step("a1", { pick: "only-free", rank: { reset: soon(180) } }),
+          step("a2", { pick: "soonest-reset", rank: { reset: next } }),
+          step("a1", { pick: "only-free", rank: { reset: later } }),
         ],
         left_out: [
           left("a4", "disabled"),
-          left("a3", "exhausted", { until: soon(30) }),
+          left("a3", "exhausted", { until: back }),
           left("k1", "other_pool", { rule: "pluxy/claude oauth" }),
         ],
       }),
@@ -1440,9 +1443,9 @@ test("the picture lists the accounts in core's order with why, then the resting 
   });
   expect(answer(page.root)).toBe("Goes to a2 first, then 1 more account.");
   expect(rows(page.root)).toEqual([
-    ["a2", "Most to spare, resets in 1h"],
-    ["a1", "Resets in 3h"],
-    ["a3", "Limit used up, back in 30m"],
+    ["a2", `Most to spare, resets ${resetWhen(Date.parse(next), Date.now())}`],
+    ["a1", `Resets ${resetWhen(Date.parse(later), Date.now())}`],
+    ["a3", `Limit used up, back ${clockText(Date.parse(back), Date.now())}`],
     ["a4", "Turned off"],
   ]);
   const text = picture(page.root).textContent;
@@ -1532,12 +1535,13 @@ test("a fallback's steps follow each other, and a conversation's account goes fi
 });
 
 test("a model whose accounts are all out says who is back first, and one nobody offers says so", async () => {
+  const back = soon(20);
   const out = await mount({
     ...SERVED,
-    "GET /route?model=claude-x": ok(plan({ left_out: [left("a1", "exhausted", { until: soon(20) })] })),
+    "GET /route?model=claude-x": ok(plan({ left_out: [left("a1", "exhausted", { until: back })] })),
   });
   expect(answer(out.root)).toBe(
-    "Every account for this model is out right now. The first back is a1, in 20m.",
+    `Every account for this model is out right now. a1 is back first, ${clockText(Date.parse(back), Date.now())}.`,
   );
   await out.unmount();
   const none = await mount({
