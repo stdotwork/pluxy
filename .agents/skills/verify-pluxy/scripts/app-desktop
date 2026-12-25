@@ -29,6 +29,12 @@ need_session() {
   set +a
 }
 
+need_x_server() {
+  need_session
+  alive "$XVFB_PID" "$XVFB_STARTED" ||
+    die "refusing to use $DISPLAY: this session's X server (pid $XVFB_PID) is gone; app-desktop down, then up"
+}
+
 xdo() { if command -v xdotool >/dev/null; then xdotool "$@"; else "$here/xdotool-xlib" "$@"; fi; }
 
 start_x_server_on_unused_display() {
@@ -86,6 +92,7 @@ XVFB_STARTED=$xvfb_started
 ENV
   need_session
   for ((i = 0; i < 60; i++)); do
+    alive "$xvfb" "$xvfb_started" || { cmd_down >&2; die "the X server exited (log $APP_RUN/xvfb.log)"; }
     [[ -z "$(xdo search --onlyvisible --name . 2>/dev/null)" ]] || break
     alive "$app" "$app_started" || { tail -30 "$APP_RUN/app.log" >&2; cmd_down >&2; die "the app exited (log $APP_RUN/app.log)"; }
     sleep 1
@@ -96,7 +103,7 @@ ENV
 }
 
 cmd_windows() {
-  need_session
+  need_x_server
   local window
   for window in $(xdo search --onlyvisible --name . 2>/dev/null); do
     echo "  $window $(xdo getwindowname "$window") $(xdo getwindowgeometry "$window" | tr '\n' ' ')"
@@ -104,7 +111,7 @@ cmd_windows() {
 }
 
 cmd_shot() {
-  need_session
+  need_x_server
   local taken file
   taken="$(find "$APP_RUN/evidence" -maxdepth 1 -name '*.png' | wc -l)"
   file="$APP_RUN/evidence/$(printf '%02d' $((taken + 1)))-${1:-shot}.png"
@@ -113,7 +120,7 @@ cmd_shot() {
 }
 
 cmd_x() {
-  need_session
+  need_x_server
   echo "$(date -u +%FT%TZ) xdotool $*" >>"$APP_RUN/evidence/actions.log"
   xdo "$@"
 }

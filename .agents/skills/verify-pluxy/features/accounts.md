@@ -39,13 +39,17 @@ export PLUXY_TEST_CHECK_INTERVAL_MS=10000    # retries within seconds instead of
 pv up-bare
 mkdir "$PV_RUN/upstream"
 fake-upstream.py "$PV_RUN/upstream" & echo $! >"$PV_RUN/upstream/pid"
-timeout 10 sh -c 'until [ -s "$PV_RUN/upstream/port" ]; do sleep 0.1; done' || echo "the fake upstream did not start"
-port="$(cat "$PV_RUN/upstream/port")"
-pv cli install -- setup apply --pick pluxy/openai-compatible
-for id in alpha beta; do
-  pv run add-$id -- sh -c "echo made-up-$id | pluxy account add pluxy/openai-compatible --id $id --input base_url=http://127.0.0.1:$port/v1"
-done
-pv cli done -- setup done
+if timeout 10 sh -c 'until [ -s "$PV_RUN/upstream/port" ]; do sleep 0.1; done'; then
+  port="$(cat "$PV_RUN/upstream/port")"
+  pv cli install -- setup apply --pick pluxy/openai-compatible
+  for id in alpha beta; do
+    pv run add-$id -- sh -c "echo made-up-$id | pluxy account add pluxy/openai-compatible --id $id --input base_url=http://127.0.0.1:$port/v1"
+  done
+  pv cli done -- setup done
+else
+  echo "the fake upstream did not start: fix that before going on" >&2
+  false
+fi
 ```
 
 The upstream serves `fake-gpt`. The header `X-Pluxy-Account: alpha` sends a request to that account.

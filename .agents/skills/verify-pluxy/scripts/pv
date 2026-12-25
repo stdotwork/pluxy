@@ -118,6 +118,24 @@ refuse_other_target() {
   done
 }
 
+is_own_config() {
+  [[ -n "$1" && -f "$core_json" ]] || return 1
+  [[ "$(cd "$PV_RUN/cwd" && realpath -m -- "$1")" == "$(realpath -m -- "$(json_get "$core_json" config)")" ]]
+}
+
+refuse_init_of_other_config() {
+  local config
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -config | --config) config="${2:-}"; shift ;;
+      -config=* | --config=*) config="${1#*=}" ;;
+      *) refuse_other_target "$1"; shift; continue ;;
+    esac
+    is_own_config "$config" || die "refusing pluxy init -config '$config': it is not the config of this run's core"
+    shift
+  done
+}
+
 need_core() { [[ -f "$core_json" ]] || die "no ${PV_CORE:-core} in this run: pv up, up-bare or up-linked first"; }
 
 record_checkout() {
@@ -311,7 +329,9 @@ cmd_run() {
   local name="${1:-}" dir="$PV_RUN/evidence/cmd" record out err code=0
   [[ -n "$name" && "${2:-}" == -- && $# -gt 2 ]] || die "usage: pv run <name> -- <command...>"
   shift 2
-  [[ "${1##*/}" != pluxy || "${2:-}" == init ]] || refuse_other_target "${@:2}"
+  if [[ "${1##*/}" == pluxy ]]; then
+    if [[ "${2:-}" == init ]]; then refuse_init_of_other_config "${@:3}"; else refuse_other_target "${@:2}"; fi
+  fi
   mkdir -p "$dir"
   record="$dir/$(printf '%03d' "$(($(find "$dir" -name '*.txt' | wc -l) + 1))")-$name.txt"
   : >"$record"
