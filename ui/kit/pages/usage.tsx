@@ -239,7 +239,10 @@ function UsageBody(props: {
   const compared = comparable(u, read.before, span);
   const chart = chartOf(u, compared ? read.before : undefined, span, measure);
   const named = chart.series.map((s) => ({ ...s, name: nameOf(by, s.id, s.label) }));
-  const colourOf = useSeriesColours(by, named);
+  const colourOf = useSeriesColours(
+    by,
+    chart.series.map((s) => ({ id: s.id, name: nameOf.unmasked(by, s.id, s.label) })),
+  );
   const series: Series[] = [
     ...named.map((s) => ({ id: s.id, name: s.name, colour: colourOf(s.id) })),
     ...(chart.rest ? [{ id: OTHERS, name: restName(by, chart.rest.folded), colour: OTHER_COLOUR }] : []),
@@ -405,7 +408,14 @@ function UsageFilters(props: {
             part="usage-chip"
             kind={kindName(by)}
             name={name}
-            mark={<KindMark by={by} id={id} name={name} provider={group?.provider} />}
+            mark={
+              <KindMark
+                by={by}
+                id={id}
+                name={nameOf.unmasked(by, id, group?.label)}
+                provider={group?.provider}
+              />
+            }
             onRemove={() => onView(withPick(view, by))}
           />
         );
@@ -444,6 +454,7 @@ export function UsagePage() {
   const nameOf = namesOf({
     keys: keys.data?.keys,
     account: naming.byId,
+    mask: p.id,
     device: (id, stored) => computerNames.get(id) ?? (p.id(stored) || id),
   });
   const { read } = usage;
