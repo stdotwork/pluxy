@@ -402,9 +402,9 @@ export function RequestsPage() {
   });
   usePoll(catchUp, FOLLOW_POLL_MS, !following);
   useCoreEvents(["config.changed"], (signal) => {
-    if (signal.kind !== "event") return;
-    settings.reload();
-    keys.reload();
+    for (const read of [settings, keys]) {
+      if (signal.kind === "event" || read.phase !== "loading") read.reload();
+    }
   });
 
   const listHides = () =>
