@@ -188,9 +188,23 @@ type throttle struct {
 	name                   string
 	direct, proxied, proxy *lockout
 	local, codes           *lockout
+	inAddress              *throttle
 }
 
 func newThrottle(name string) *throttle {
+	t := newOneThrottle(name)
+	t.inAddress = newOneThrottle(name)
+	return t
+}
+
+func (t *throttle) forKeyOf(r *http.Request) *throttle {
+	if clientToken(r, false) == "" && r.Header.Get("X-Goog-Api-Key") == "" {
+		return t.inAddress
+	}
+	return t
+}
+
+func newOneThrottle(name string) *throttle {
 	local, codes := newLockout(lockoutFailures), newLockout(lockoutFailures)
 	local.hold, codes.hold = lockoutLocalFor, lockoutLocalFor
 	proxy := newLockout(lockoutProxyFailures)

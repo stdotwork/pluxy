@@ -318,7 +318,7 @@ func (t *throttle) refused(cfg *Config, r *http.Request, googleKeys bool) *llm.E
 }
 
 func (t *throttle) refusedUnless(cfg *Config, r *http.Request, googleKeys bool, right func(token string) bool) *llm.Error {
-	return checkClientKey(cfg, r, googleKeys, t.counted(r), right)
+	return checkClientKey(cfg, r, googleKeys, t.forKeyOf(r).counted(r), right)
 }
 
 func (t *throttle) counted(r *http.Request) *gate {
