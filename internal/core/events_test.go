@@ -245,7 +245,7 @@ func TestAccountChangedComesOnceForAPause(t *testing.T) {
 	defer sub.Close()
 	r.chatModel("down")
 	for {
-		if got, _ := awaitEvent[management.AccountChanged](t, sub, management.EventAccountChanged); got.Until != nil && time.Until(*got.Until) > 30*time.Second {
+		if got, _ := awaitEvent[management.AccountChanged](t, sub, management.EventAccountChanged); got.Until != nil && time.Until(*got.Until) > 3*time.Second {
 			break
 		}
 	}

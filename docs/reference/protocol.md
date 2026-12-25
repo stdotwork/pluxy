@@ -256,11 +256,15 @@ whole answer. So for one, core leaves the default `header_ms` out of every `endp
 `count_tokens` call, and of a `generate` call on the last attempt it has; the request may then take up
 to `total_ms`. A `header_ms` the user set, on the account or for all, is always sent.
 
-- **Before the first response byte**, a timeout is safe to retry elsewhere: report code
-  `extension_timeout`, status 504, scope `endpoint`, `retryable` true. After it, a timeout is not
-  retryable. The SDK does this. It treats an upstream connection that itself times out (TCP's
-  `ETIMEDOUT`) the same way, however long the request had waited and even with no `header_ms`; a
-  connection that was reset or closed is not a timeout.
+- **Before the first response byte**, a timeout is retryable, although the upstream may still have
+  run the request: report code `extension_timeout`, status 504, scope `endpoint`, `retryable` true.
+  After it, a timeout is not retryable. Nor is one, even before the first byte, of a request the SDK
+  sent again ([Dropped connections](#dropped-connections)).
+- **A connection that was made and then times out** (`ETIMEDOUT` on a read or write) counts as such a
+  timeout, however long the request had waited and even with no `header_ms`. One that was reset or
+  closed does not. A failed connect is `unavailable`, and retryable too, since nothing was sent.
+- **The SDK does this for HTTP requests.** For a turn on an open WebSocket, the extension returns
+  `sdk.SilentBeforeReply` itself, as Codex does.
 - **A call that creates something upstream**, such as a file, a batch or a video, MUST NOT be
   reported retryable once any of it may have been written, since a second attempt could make it
   twice (`sdk.TrackSend`).
@@ -281,6 +285,11 @@ that times out) within 45, and in both cases before any reply byte.
 - **An answer from the server is not a dropped connection**: a reset HTTP/2 stream or a GOAWAY that
   covers the request is not sent again. The SDK cannot see one that is followed by silence, or that
   is lost because the server refused a large body early.
+- **A request the upstream never received is different.** On Linux the SDK knows when nothing it wrote
+  after a quiet spell was acknowledged (`sdk.NewClient`), as after a change of network. It sends such
+  a request once more too, and because the first send cannot have run, a failure of the second is
+  reported as it would be for a first send. A request on the same connection that the upstream had
+  already taken is not sent again.
 - The second send has 5 seconds to connect and 10 more for the TLS handshake. It shares the call's
   `timeouts`, and upstream capture shows the two as one exchange.
 - The request needs a `GetBody` that returns a new reader of the whole body each time.
@@ -524,7 +533,9 @@ The reply is a stream of [events](#events).
 
 The Codex extension is an exception: it resends a turn the upstream refused before its reply. With
 or without `send_only_new_input`, it leaves out encrypted reasoning the account cannot read (a 400),
-unless `drop_policy` is `reject`. With it on, it also sends the whole conversation once more, on a
+unless `drop_policy` is `reject`. It remembers what an account refused for up to 24 hours after its
+last use, as hashes in memory, and leaves that out of the account's later turns before sending them.
+With `send_only_new_input` on, it also sends the whole conversation once more, on a
 new WebSocket, when the state the turn needed is gone: a turn that sent only new input on
 `previous_response_not_found`, and any turn on `websocket_connection_limit_reached`. It goes over HTTP
 when that limit is reached again, or when the upstream closes the WebSocket because the message is too
@@ -826,7 +837,7 @@ or `response.failed` ends the turn with an `error`.
 
 | Failure | Error |
 | --- | --- |
-| The upstream connection is lost during a turn | `unavailable`, status 502, `provider_code` `upstream_websocket_lost`, not retryable. Keep the session: a turn that continues nothing connects again |
+| The upstream connection is lost during a turn | `unavailable`, status 502, `provider_code` `upstream_websocket_lost`, not retryable. Keep the session: a turn that continues nothing connects again. A connection that times out before the turn's first message is a [timeout](#timeouts) instead |
 | The upstream refuses the WebSocket | Before any other event: `unsupported`, scope `credential`, `provider_code` `upstream_websocket_refused`. Core goes on without a session |
 | The turn continues a response the session no longer holds | Before any other event: `invalid_request`, status 409, scope `request`, `provider_code` `previous_response_not_found` |
 | The turn is too large for the upstream's WebSocket | Before any other event: `invalid_request`, status 413, scope `request` |

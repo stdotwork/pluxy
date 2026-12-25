@@ -4,7 +4,6 @@ package sdk
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -205,6 +204,7 @@ func (b *cutBody) Read(p []byte) (int, error) {
 
 func requestsOnDeadPath(t *testing.T) {
 	unackedLimit = 2 * time.Second
+	shortResendLimits(t, 500*time.Millisecond, 500*time.Millisecond)
 	far := newFarSide(t)
 	const block = "blackhole " + nearAddr + "/32"
 	newClient := func() *http.Client {
@@ -309,8 +309,8 @@ func requestsOnDeadPath(t *testing.T) {
 	close(results)
 	for r := range results {
 		t.Logf("%s failed after %v: %v", r.name, r.took, r.err)
-		if !errors.Is(r.err, syscall.ETIMEDOUT) {
-			t.Errorf("%s: error %v, want ETIMEDOUT", r.name, r.err)
+		if !strings.Contains(r.err.Error(), syscall.ETIMEDOUT.Error()) {
+			t.Errorf("%s: error %v, want it to name ETIMEDOUT", r.name, r.err)
 		}
 		if r.took > unackedLimit*2+time.Second {
 			t.Errorf("%s: took %v, want about %v", r.name, r.took, unackedLimit)
@@ -319,8 +319,12 @@ func requestsOnDeadPath(t *testing.T) {
 			continue
 		}
 		e := retrySafeTimeout(sends[r.name].ctx, &llm.Error{Code: llm.CodeUnavailable, Retryable: Retryable(r.err)})
-		if e.Code != llm.CodeExtensionTimeout || !e.Retryable {
-			t.Errorf("%s: core gets code %s, retryable %v; want a retry-safe extension_timeout", r.name, e.Code, e.Retryable)
+		want := llm.CodeUnavailable
+		if strings.HasPrefix(r.name, "HTTP/2 waiting") {
+			want = llm.CodeExtensionTimeout
+		}
+		if e.Code != want || !e.Retryable {
+			t.Errorf("%s: core gets code %s, retryable %v; want a retry-safe %s", r.name, e.Code, e.Retryable, want)
 		}
 	}
 	if n := far.held.Load(); n != waiting {

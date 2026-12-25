@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path"
+	"strings"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/private"
@@ -36,7 +38,7 @@ type limits struct {
 type fetched struct {
 	size   int64
 	sha256 string
-	url    string
+	base   string
 }
 
 func fetchTo(ctx context.Context, client *http.Client, loc string, l limits, w io.Writer) (fetched, error) {
@@ -56,7 +58,7 @@ func fetchTo(ctx context.Context, client *http.Client, loc string, l limits, w i
 		}
 		return err
 	}
-	body, final, err := open(ctx, client, loc, l.max)
+	body, base, err := open(ctx, client, loc, l.max)
 	if err != nil {
 		return fetched{}, limited(err)
 	}
@@ -69,7 +71,7 @@ func fetchTo(ctx context.Context, client *http.Client, loc string, l limits, w i
 	if n > l.max {
 		return fetched{}, tooLarge{loc: loc, max: l.max}
 	}
-	return fetched{size: n, sha256: hex.EncodeToString(h.Sum(nil)), url: final}, nil
+	return fetched{size: n, sha256: hex.EncodeToString(h.Sum(nil)), base: base}, nil
 }
 
 type tooLarge struct {
@@ -145,7 +147,18 @@ func open(ctx context.Context, client *http.Client, loc string, limit int64) (io
 		resp.Body.Close()
 		return nil, "", tooLarge{loc: loc, max: limit}
 	}
-	return resp.Body, resp.Request.URL.String(), nil
+	return resp.Body, baseOf(resp), nil
+}
+
+func baseOf(resp *http.Response) string {
+	for r := resp.Request; ; r = r.Response.Request {
+		if strings.EqualFold(path.Ext(r.URL.Path), ".json") {
+			return r.URL.String()
+		}
+		if r.Response == nil || r.Response.Request == nil {
+			return resp.Request.URL.String()
+		}
+	}
 }
 
 func withoutURLAndQuery(err error) error {

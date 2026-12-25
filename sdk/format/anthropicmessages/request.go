@@ -1,3 +1,6 @@
+// Package anthropicmessages converts between the Anthropic Messages format and pluxy's own, and fits
+// a Messages body to what a model takes. The functions that fit a body need it to be valid JSON, as
+// the native body of a request always is, and do not check it again.
 package anthropicmessages
 
 import (
@@ -7,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/sdk/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -591,6 +595,9 @@ func partsResult(raw json.RawMessage, path string) ([]llm.Part, string, bool) {
 func compactJSON(raw json.RawMessage) (string, error) {
 	if len(raw) == 0 {
 		return "{}", nil
+	}
+	if b, ok := jsonscan.AppendCompact(make([]byte, 0, len(raw)), raw, 0); ok {
+		return string(b), nil
 	}
 	var buf bytes.Buffer
 	if err := json.Compact(&buf, raw); err != nil {
