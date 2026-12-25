@@ -401,10 +401,9 @@ export function RequestsPage() {
     });
   });
   usePoll(catchUp, FOLLOW_POLL_MS, !following);
-  useCoreEvents(["config.changed"], (signal) => {
-    for (const read of [settings, keys]) {
-      if (signal.kind === "event" || read.phase !== "loading") read.reload();
-    }
+  useCoreEvents(["config.changed"], () => {
+    settings.reload();
+    keys.reload();
   });
 
   const listHides = () =>

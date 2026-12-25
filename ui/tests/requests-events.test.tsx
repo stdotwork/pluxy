@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import type { ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../kit/api";
 import { type CoreEvent, createEventHub } from "../kit/events";
 import type { Host, Method, Reply } from "../kit/host";
+import { traceLogAddress } from "../kit/nav";
 import { RequestsPage } from "../kit/pages/requests";
+import { useRunning } from "../kit/pages/requestsLive";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
-import { mountIn, restoreDom, settle } from "./fakeDom";
+import { all, mountIn, restoreDom, settle } from "./fakeDom";
 
 const globals = ["location", "history"] as const;
 const originals = globals.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
@@ -26,23 +29,16 @@ afterEach(() => {
 
 const FOLLOWED = ["/client-keys", "/settings"];
 
-async function openRequests(answersAtOnce = true) {
+type Answer = Reply<unknown>;
+const ok = (body: unknown): Answer => ({ status: 200, body });
+
+async function mountWith(tree: ComponentChildren, answers: (path: string) => Answer | Promise<Answer>) {
   const reads: string[] = [];
   let send: (type: string) => void = () => {};
-  const bodies: Record<string, unknown> = {
-    "/client-keys": { keys: [] },
-    "/accounts": { accounts: [] },
-    "/packages": { packages: [] },
-    "/settings": { logs: { request_log: true } },
-  };
   const host = {
-    call: async (_method: Method, path: string): Promise<Reply<unknown>> => {
-      const followed = FOLLOWED.includes(path);
-      if (followed) reads.push(path);
-      if (followed && !answersAtOnce) await new Promise(() => {});
-      if (path.startsWith("/usage/events"))
-        return { status: 200, body: { enabled: true, events: [], next: 0, more: false, lost: false } };
-      return { status: 200, body: bodies[path] ?? {} };
+    call: async (_method: Method, path: string) => {
+      reads.push(path);
+      return answers(path);
     },
     events: (_types: readonly string[], on: (event: CoreEvent) => void) => {
       send = (type) => on({ id: 1, type, at: "2026-12-01T10:00:00Z" });
@@ -60,11 +56,9 @@ async function openRequests(answersAtOnce = true) {
     unauthorized() {},
     toasts: { show() {}, dismiss() {} },
   } as unknown as Kit;
-  await mountIn(
+  const { root } = await mountIn(
     <KitContext.Provider value={kit}>
-      <PrivacyContext.Provider value={privacyMasks(false)}>
-        <RequestsPage />
-      </PrivacyContext.Provider>
+      <PrivacyContext.Provider value={privacyMasks(false)}>{tree}</PrivacyContext.Provider>
     </KitContext.Provider>,
   );
   await settle();
@@ -72,20 +66,69 @@ async function openRequests(answersAtOnce = true) {
     reads.length = 0;
     await act(async () => send(type));
     await settle();
-    return [...reads].sort();
   };
-  return { reads, hear };
+  return { root, reads, hear };
+}
+
+const finished = {
+  seq: 7,
+  id: "trace-7",
+  timestamp: "2026-12-01T10:00:00Z",
+  model: "m",
+  failed: false,
+  latency_ms: 10,
+  tokens: {},
+};
+const logging = (on: boolean) => ok({ logs: { request_log: on } });
+
+function requestsAnswer(path: string): Answer {
+  if (path === "/client-keys") return ok({ keys: [] });
+  if (path === "/accounts") return ok({ accounts: [] });
+  if (path === "/packages") return ok({ packages: [] });
+  if (path === "/settings") return logging(false);
+  if (path.startsWith("/usage/events"))
+    return ok({ enabled: true, events: [finished], next: 0, more: false, lost: false });
+  return ok({});
 }
 
 test("Requests reads the key names and settings again on a change, and when its stream opens again", async () => {
-  const { reads, hear } = await openRequests();
-  expect([...reads].sort()).toEqual(FOLLOWED);
-  expect(await hear("config.changed")).toEqual(FOLLOWED);
-  expect(await hear("ready")).toEqual(FOLLOWED);
+  const page = await mountWith(<RequestsPage />, requestsAnswer);
+  const followed = () => page.reads.filter((path) => FOLLOWED.includes(path)).sort();
+  expect(followed()).toEqual(FOLLOWED);
+  await page.hear("config.changed");
+  expect(followed()).toEqual(FOLLOWED);
+  await page.hear("ready");
+  expect(followed()).toEqual(FOLLOWED);
 });
 
-test("a stream that opens during the first read does not start a second one", async () => {
-  const { reads, hear } = await openRequests(false);
-  expect([...reads].sort()).toEqual(FOLLOWED);
-  expect(await hear("ready")).toEqual([]);
+test("a setting changed during the first read shows once the stream opens, whatever the first read says", async () => {
+  location.hash = "#/requests?seq=7";
+  const old = Promise.withResolvers<Answer>();
+  let settings: Answer | Promise<Answer> = old.promise;
+  const page = await mountWith(<RequestsPage />, (path) =>
+    path === "/settings" ? settings : requestsAnswer(path),
+  );
+  const links = () =>
+    all(page.root, "a").filter((a) =>
+      a.attributes.some((x) => x.name === "href" && x.value === traceLogAddress("trace-7")),
+    );
+  expect(page.root.textContent).toContain("trace-7");
+  expect(links()).toHaveLength(0);
+  settings = logging(true);
+  await page.hear("ready");
+  old.resolve(logging(false));
+  await settle();
+  expect(links()).toHaveLength(1);
+});
+
+test("a request that started during an old read of what is running appears once the stream opens", async () => {
+  const old = Promise.withResolvers<Answer>();
+  let now: Answer | Promise<Answer> = old.promise;
+  const Running = () => <p>{useRunning(true).map((r) => r.id)}</p>;
+  const page = await mountWith(<Running />, () => now);
+  now = ok({ requests: [{ id: "started-meanwhile", started_at: "2026-12-01T10:00:00Z" }] });
+  await page.hear("ready");
+  old.resolve(ok({ requests: [] }));
+  await settle();
+  expect(page.root.textContent).toBe("started-meanwhile");
 });
