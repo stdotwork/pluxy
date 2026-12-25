@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stdotwork/pluxy/sdk/protocol"
@@ -258,38 +259,41 @@ func TestSpreadForgetsAnOldHandshake(t *testing.T) {
 }
 
 func TestSpreadGoesBackToOneConnection(t *testing.T) {
-	s := &spreadTransport{base: &http.Transport{}}
-	var runs []*spreadRun
-	for range stuckUploads + 1 {
-		run := s.start("https://host:443")
-		run.opened(true)
-		runs = append(runs, run)
-		s.passTime(2 * stuckAfter)
-	}
-	for _, run := range runs {
-		run.sent()
-	}
-	used := map[int]bool{}
-	next := func() int {
-		run := s.start("https://host:443")
-		run.opened(true)
-		run.sent()
-		return run.conn
-	}
-	for range 4 {
-		used[next()] = true
-	}
-	if len(used) != 2 {
-		t.Errorf("just after uploads were stuck requests used %d connections, want both open ones", len(used))
-	}
-	load := s.origins["https://host:443"]
-	load.lastBusy = time.Now().Add(-busyMemory - time.Second)
-	for range 4 {
-		if conn := next(); conn != 0 {
-			t.Errorf("%v after uploads were last stuck a request went to connection %d, want 0", busyMemory, conn)
+	synctest.Test(t, func(t *testing.T) {
+		s := &spreadTransport{base: &http.Transport{}}
+		var runs []*spreadRun
+		for range stuckUploads + 1 {
+			run := s.start("https://host:443")
+			run.opened(true)
+			runs = append(runs, run)
+			s.passTime(2 * stuckAfter)
 		}
-	}
+		for _, run := range runs {
+			run.sent()
+		}
+		used := map[int]bool{}
+		next := func() int {
+			run := s.start("https://host:443")
+			run.opened(true)
+			run.sent()
+			return run.conn
+		}
+		for range 4 {
+			used[next()] = true
+		}
+		if len(used) != 2 {
+			t.Errorf("just after uploads were stuck requests used %d connections, want both open ones", len(used))
+		}
+		load := s.origins["https://host:443"]
+		load.lastBusy = time.Now().Add(-busyMemory - time.Second)
+		for range 4 {
+			if conn := next(); conn != 0 {
+				t.Errorf("%v after uploads were last stuck a request went to connection %d, want 0", busyMemory, conn)
+			}
+		}
+	})
 }
+
 func TestSpreadSendsOneRequestToAConnectionBeingOpened(t *testing.T) {
 	s := &spreadTransport{base: &http.Transport{}}
 	startUploads(s, stuckUploads)
