@@ -37,14 +37,17 @@ const TICK_CHAR = 7;
 
 const sum = (values: readonly number[]) => values.reduce((n, v) => n + v, 0);
 
-function shownTicks(columns: readonly BarColumn[], slot: number): Set<number> {
+const tickAt = (i: number, tick: string, slot: number, left: number, width: number) =>
+  Math.min(left + (i + 0.5) * slot, width - (tick.length * TICK_CHAR) / 2);
+
+function shownTicks(columns: readonly BarColumn[], slot: number, left: number, width: number): Set<number> {
   const out = new Set<number>();
   let end = Number.POSITIVE_INFINITY;
   for (let i = columns.length - 1; i >= 0; i--) {
     const tick = columns[i]?.tick;
     if (!tick) continue;
-    const centre = (i + 0.5) * slot;
     const half = (tick.length * TICK_CHAR) / 2;
+    const centre = tickAt(i, tick, slot, left, width);
     if (centre + half + 8 > end) continue;
     out.add(i);
     end = centre - half;
@@ -64,6 +67,7 @@ export function StackedBars(props: {
   beforeName?: string;
   onPick?: (id: string) => void;
   canPick?: (id: string) => boolean;
+  partHref?: (column: number, id: string) => string | undefined;
 }) {
   const { series, columns, format } = props;
   const H = props.height ?? 220;
@@ -89,7 +93,7 @@ export function StackedBars(props: {
   const slot = Math.max(1, (W - left) / Math.max(1, columns.length));
   const width = Math.max(2, Math.min(MAX_BAR, slot * 0.7));
   const y = (v: number) => TOP + (H - TOP - BOTTOM) * (1 - v / top);
-  const marked = shownTicks(columns, slot);
+  const marked = shownTicks(columns, slot, left, W);
   const at = hover ?? focused;
   const active = at === undefined ? undefined : columns[at];
   const rowsOf = (c: BarColumn): TipRow[] => [
@@ -160,7 +164,9 @@ export function StackedBars(props: {
                 }}
                 onBlur={() => setFocused(undefined)}
                 onClick={(e) => {
-                  if (c.href && e.detail > 0) location.hash = c.href;
+                  if (!c.href || e.detail === 0) return;
+                  const id = e.target instanceof Element && e.target.getAttribute("data-series");
+                  location.hash = (id && props.partHref?.(i, id)) || c.href;
                 }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && c.href) location.hash = c.href;
@@ -186,6 +192,7 @@ export function StackedBars(props: {
                       data-dim={lit !== undefined && lit !== s.id ? "" : undefined}
                       style={{ "--ch-colour": s.colour }}
                       d={columnPath(x, width, Math.min(y(base), bottom - 1), bottom, n === topAt ? 4 : 0)}
+                      data-series={s.id}
                     />
                   );
                 })}
@@ -199,7 +206,12 @@ export function StackedBars(props: {
                   />
                 )}
                 {marked.has(i) && (
-                  <text class="ch-tick-value" x={left + (i + 0.5) * slot} y={H - 6} text-anchor="middle">
+                  <text
+                    class="ch-tick-value"
+                    x={tickAt(i, c.tick ?? "", slot, left, W)}
+                    y={H - 6}
+                    text-anchor="middle"
+                  >
                     {c.tick}
                   </text>
                 )}

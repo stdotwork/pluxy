@@ -521,3 +521,8 @@ func TestNativeEntries(t *testing.T) {
 		t.Fatalf("entries = %v, want %v: the extension's accounts only, the format asked for, the first account's entry for a shared model", got, want)
 	}
 }
+
+func (a *Account) resolve(model, thinking string, forcePrefix bool, catalog []string) (Name, bool) {
+	n, _, miss := a.lookup(model, thinking, forcePrefix, catalog, false)
+	return n, miss.Reason == ""
+}

@@ -3,6 +3,7 @@ package usage
 import (
 	"cmp"
 	"slices"
+	"time"
 )
 
 func (d Dimension) Known() bool { return slices.Contains(dimensions[:], d) }
@@ -13,12 +14,17 @@ type detailState struct {
 	by     int
 	series map[string]map[int]*Bucket
 	flows  map[flowKey]*Flow
+	zone   *time.Location
+	clock  *[7][24]Bucket
 }
 
 func newDetailState(d Detail) detailState {
 	state := detailState{by: slices.Index(dimensions[:], d.Split)}
 	if state.by >= 0 {
 		state.series = map[string]map[int]*Bucket{}
+	}
+	if d.Clock {
+		state.zone, state.clock = cmp.Or(d.Zone, time.UTC), &[7][24]Bucket{}
 	}
 	if d.Flows {
 		state.flows = map[flowKey]*Flow{}
@@ -51,6 +57,29 @@ func (d *detailState) addFlow(names [5]string, part Bucket) {
 	d.flows[k].Requests += part.Requests
 	d.flows[k].Failure += part.Failure
 	d.flows[k].Tokens += part.Tokens
+}
+
+func (d *detailState) addClock(at time.Time, part Bucket) {
+	if d.clock != nil {
+		at = at.In(d.zone)
+		d.clock[at.Weekday()][at.Hour()].add(part)
+	}
+}
+
+func (d *detailState) clockList() []ClockHour {
+	if d.clock == nil {
+		return nil
+	}
+	out := []ClockHour{}
+	for day := range d.clock {
+		for hour, b := range d.clock[day] {
+			if b.Requests > 0 {
+				out = append(out, ClockHour{Weekday: day, Hour: hour, Requests: b.Requests, Failure: b.Failure, Tokens: b.Tokens,
+					CostUSD: roundUSD(b.CostUSD), SubscriptionCostUSD: roundUSD(b.SubscriptionCostUSD)})
+			}
+		}
+	}
+	return out
 }
 
 func (d *detailState) split(groups [5][]Group, starts []Bucket) []SplitSeries {

@@ -38,7 +38,7 @@ Run one with `pv panel journeys/<name>.journey.ts`. It drives headless Chromium 
 | `requests` | `pv up` | Requests that worked and failed, by trace ID |
 | `requests-usage` | `pv up -pool` | Filters, costs, breakdowns and history |
 | `root-address` | `pv up` | Core's bare address opens the panel |
-| `routing-preview` | `pv up` | The routing preview sends nothing |
+| `routing-preview` | `pv up` | The picture of the order sends nothing |
 | `settings-cas` | `pv up -demo` | A setting changed elsewhere while the page is open |
 | `settings-vocabulary` | `pv up -demo`, settings below | The words Settings uses |
 | `setup` | `pv up -first-run` | First-run setup |

@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/stdotwork/pluxy/internal/testenv"
 )
 
 type wsUpstream struct {
@@ -420,7 +422,7 @@ func copyDir(t *testing.T, dir string) string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(out, e.Name()), b, 0o755); err != nil {
+		if err := testenv.WriteProgram(filepath.Join(out, e.Name()), b); err != nil {
 			t.Fatal(err)
 		}
 	}

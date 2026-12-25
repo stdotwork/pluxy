@@ -34,7 +34,7 @@ func testPackageID(t *testing.T, id, version string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, testenv.Exe("testext")), prog, 0o755); err != nil {
+	if err := testenv.WriteProgram(filepath.Join(dir, testenv.Exe("testext")), prog); err != nil {
 		t.Fatal(err)
 	}
 	m, _ := json.Marshal(map[string]any{
