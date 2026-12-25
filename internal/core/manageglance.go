@@ -2,6 +2,7 @@ package core
 
 import (
 	"cmp"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/cred"
+	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/management"
@@ -28,9 +30,20 @@ func (c *Core) glance(views []management.Account, now time.Time) management.Glan
 		return c.providerTitle(s, ext)
 	}
 	r := buildGlance(views, installed, title, now)
-	r.Notices = c.cannotSave()
+	r.Notices = append(c.stateTrouble(), c.crashingProviders(title)...)
 	r.LinkRequests = c.home.Waiting()
 	return r
+}
+
+func (c *Core) crashingProviders(title func(ext string) string) []string {
+	var notices []string
+	for _, e := range c.Status().Extensions {
+		if e.Current && (e.State == host.StateQuarantined || e.State == host.StateCrashed && e.Crashes > 1) {
+			notices = append(notices, fmt.Sprintf("%s does not answer: %s keeps stopping (%s). pluxy starts it again by itself; pluxy log show says more",
+				title(e.ID), e.ID, cleanText(e.LastError)))
+		}
+	}
+	return notices
 }
 
 func (c *Core) installedExtensions() map[string]bool {

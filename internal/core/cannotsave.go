@@ -9,6 +9,14 @@ import (
 	"github.com/stdotwork/pluxy/internal/private"
 )
 
+func (c *Core) stateTrouble() []string {
+	notices := c.cannotSave()
+	if c.home != nil && c.home.Broken() != nil {
+		notices = append(notices, "Linked devices cannot connect: "+cleanText(c.home.Broken().Error()))
+	}
+	return notices
+}
+
 func (c *Core) cannotSave() []string {
 	folders := []string{filepath.Dir(c.opts.ConfigPath)}
 	if s := c.cur.Load(); s != nil && s.Config.CredentialsDir != "" {
