@@ -195,12 +195,14 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeBlocked(w, left, "management keys")
 		return
 	}
-	right, err := m.isManagementKey(cfg, token)
+	key := sent(token)
+	key.against = cfg.managementKeyDigest()
+	right, err := m.isManagementKey(cfg, token, func() bool { return g.refused(key) })
 	if err != nil {
 		respond.Error(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 		return
 	}
-	if left := g.record(right, "management keys"); left > 0 {
+	if left := g.record(key, right, "management keys"); left > 0 {
 		writeBlocked(w, left, "management keys")
 		return
 	}
@@ -236,7 +238,7 @@ func (m *Management) CheckToken(w http.ResponseWriter, r *http.Request, what str
 		return "", false
 	}
 	if !valid(token) {
-		if left := g.record(false, what); left > 0 {
+		if left := g.record(sent(token), false, what); left > 0 {
 			writeBlocked(w, left, what)
 		} else {
 			respond.Error(w, http.StatusUnauthorized, "unauthorized", "invalid "+strings.TrimSuffix(what, "s"))
@@ -344,7 +346,7 @@ func (m *Management) panelSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	right := m.panelCodes.take(req.Code)
-	if left := g.record(right, "sign-in codes"); left > 0 {
+	if left := g.record(sent(req.Code), right, "sign-in codes"); left > 0 {
 		writeBlocked(w, left, "sign-in codes")
 		return
 	}
@@ -404,9 +406,9 @@ func writeBlocked(w http.ResponseWriter, left time.Duration, what string) {
 		fmt.Sprintf("too many failed %s from this address; try again in %s", what, wait))
 }
 
-func (m *Management) isManagementKey(cfg *Config, token string) (bool, error) {
+func (m *Management) isManagementKey(cfg *Config, token string, refusedBefore func() bool) (bool, error) {
 	if IsKeyHash(cfg.ManagementKey) {
-		return m.Keys.MatchesSoon(cfg.ManagementKey, token)
+		return m.Keys.MatchesSoon(cfg.ManagementKey, token, refusedBefore)
 	}
 	return sameKey(token, cfg.managementKeyDigest()), nil
 }

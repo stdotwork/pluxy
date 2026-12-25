@@ -37,7 +37,7 @@ func TestManagementLockoutWaitRoundsUp(t *testing.T) {
 	call := func() *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, ManagementPrefix+"/ping", nil)
 		r.RemoteAddr = "198.51.100.7:1234"
-		r.Header.Set("Authorization", "Bearer wrong")
+		r.Header.Set("Authorization", "Bearer "+anotherWrongKey())
 		w := httptest.NewRecorder()
 		m.ServeHTTP(w, r)
 		return w

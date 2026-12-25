@@ -1,6 +1,7 @@
 package core
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -39,8 +40,8 @@ func TestManagementRequestsBehindRemoteGateAndLockout(t *testing.T) {
 			t.Fatalf("%s %s from another machine with remote management on: %d %s", c[0], c[1], rec.Code, rec.Body)
 		}
 	}
-	for range 5 {
-		if rec := from(remote, "192.0.2.20:1", "wrong-key", http.MethodGet, "/requests"); rec.Code != http.StatusUnauthorized {
+	for i := range 5 {
+		if rec := from(remote, "192.0.2.20:1", fmt.Sprintf("wrong-key-%d", i), http.MethodGet, "/requests"); rec.Code != http.StatusUnauthorized {
 			t.Fatalf("a wrong key: %d %s, want 401", rec.Code, rec.Body)
 		}
 	}

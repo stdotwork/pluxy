@@ -338,7 +338,7 @@ func checkClientKey(cfg *Config, r *http.Request, googleKeys bool, counted *gate
 	}
 	right := isKey(token)
 	if counted != nil {
-		if left := counted.record(right, "client keys"); left > 0 {
+		if left := counted.record(sent(token), right, "client keys"); left > 0 {
 			return keysBlocked(left)
 		}
 	}

@@ -60,7 +60,7 @@ func TestManagementKeyMatches(t *testing.T) {
 				}
 			}
 			for range lockoutFailures {
-				managementCall(m, "198.51.100.2", "wrong-key")
+				managementCall(m, "198.51.100.2", anotherWrongKey())
 			}
 			if got := managementCall(m, "198.51.100.2", "right-key"); got != http.StatusForbidden {
 				t.Errorf("a client that failed %d times, with the right key: %d, want 403", lockoutFailures, got)

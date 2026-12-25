@@ -46,7 +46,7 @@ func agentKeyRight(w http.ResponseWriter, cfg *Config, r *http.Request, keys *th
 	}
 	right := cfg.isAgentKey(token)
 	if g := keys.counted(r); g != nil {
-		if left := g.record(right, "agent keys"); left > 0 {
+		if left := g.record(sent(token), right, "agent keys"); left > 0 {
 			wait := llm.WholeSeconds(left)
 			w.Header().Set("Retry-After", strconv.FormatInt(int64(wait.Seconds()), 10))
 			mcpserver.WriteError(w, http.StatusTooManyRequests, mcpserver.CodeInvalidRequest, fmt.Sprintf("too many failed agent keys from this address; try again in %s", wait))

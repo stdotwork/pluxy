@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -165,7 +166,7 @@ func TestQuotaKeysDoNotClearClientKeyLockout(t *testing.T) {
 	const from = "198.51.100.7"
 	for round := range 3 {
 		for range lockoutFailures - 1 {
-			clientCall(h, from, "sk-guess")
+			clientCall(h, from, anotherWrongKey())
 		}
 		if w := quotaCall(h, from, quotaTestQuotaKey); w.Code != http.StatusOK {
 			t.Fatalf("round %d: quota key: %d %s", round, w.Code, w.Body)
@@ -183,8 +184,8 @@ func TestStaleQuotaKeyDoesNotBlockClientKeys(t *testing.T) {
 	cfg := &Config{ClientKeys: []string{quotaTestClientKey}, QuotaKeys: []string{quotaTestQuotaKey}}
 	h := testHandler(t, cfg, hello)
 	const from = "198.51.100.9"
-	for range lockoutFailures {
-		if w := quotaCall(h, from, "pq-removed-key-0000000000"); w.Code != http.StatusUnauthorized {
+	for i := range lockoutFailures {
+		if w := quotaCall(h, from, fmt.Sprintf("pq-removed-key-%010d", i)); w.Code != http.StatusUnauthorized {
 			t.Fatalf("stale quota key: %d", w.Code)
 		}
 	}
@@ -197,11 +198,15 @@ func TestStaleQuotaKeyDoesNotBlockClientKeys(t *testing.T) {
 }
 
 func TestClientKeyGuessesOnQuotaRouteCountThere(t *testing.T) {
-	cfg := &Config{ClientKeys: []string{quotaTestClientKey}, QuotaKeys: []string{quotaTestQuotaKey}}
+	var clientKeys []string
+	for i := range lockoutFailures {
+		clientKeys = append(clientKeys, fmt.Sprintf("%s-%d", quotaTestClientKey, i))
+	}
+	cfg := &Config{ClientKeys: clientKeys, QuotaKeys: []string{quotaTestQuotaKey}}
 	h := testHandler(t, cfg, hello)
 	const from = "198.51.100.11"
-	for range lockoutFailures {
-		if w := quotaCall(h, from, quotaTestClientKey); w.Code != http.StatusUnauthorized {
+	for _, key := range clientKeys {
+		if w := quotaCall(h, from, key); w.Code != http.StatusUnauthorized {
 			t.Fatalf("client key on the quota route: %d, want 401", w.Code)
 		}
 	}

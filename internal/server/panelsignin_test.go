@@ -176,7 +176,7 @@ func TestWrongPanelCodesAreCountedOnTheirOwn(t *testing.T) {
 	m, clock := panelManagement(t)
 	code := issuePanelCode(t, m)
 	for i := range lockoutFailures {
-		if w := servePanel(m, panelSignInRequest("wrong-code")); w.Code != http.StatusUnauthorized {
+		if w := servePanel(m, panelSignInRequest(anotherWrongKey())); w.Code != http.StatusUnauthorized {
 			t.Fatalf("wrong code %d: %d %s, want 401", i+1, w.Code, w.Body)
 		}
 	}
@@ -196,10 +196,10 @@ func TestWrongPanelCodesAreCountedOnTheirOwn(t *testing.T) {
 	clock.t = clock.t.Add(lockoutLocalFor)
 	signedInKey(t, servePanel(m, panelSignInRequest(code)))
 	for range lockoutFailures - 1 {
-		servePanel(m, panelSignInRequest("wrong-code"))
+		servePanel(m, panelSignInRequest(anotherWrongKey()))
 	}
 	signedInKey(t, servePanel(m, panelSignInRequest(issuePanelCode(t, m))))
-	if w := servePanel(m, panelSignInRequest("wrong-code")); w.Code != http.StatusUnauthorized {
+	if w := servePanel(m, panelSignInRequest(anotherWrongKey())); w.Code != http.StatusUnauthorized {
 		t.Errorf("a right code did not clear the count: %d", w.Code)
 	}
 	for range 3 * lockoutFailures {
@@ -214,7 +214,7 @@ func TestWrongManagementKeysDoNotBlockPanelCodes(t *testing.T) {
 	m, _ := panelManagement(t)
 	code := issuePanelCode(t, m)
 	for range lockoutFailures {
-		lockoutCall(m, "127.0.0.1", "wrong")
+		lockoutCall(m, "127.0.0.1", anotherWrongKey())
 	}
 	if w := lockoutCall(m, "127.0.0.1", "right-key"); w.Code != http.StatusForbidden {
 		t.Fatalf("after %d wrong management keys, the right one: %d, want 403 blocked", lockoutFailures, w.Code)
@@ -274,15 +274,19 @@ func TestPanelSignInLogsNoCodeOrKey(t *testing.T) {
 	log.SetOutput(&logs)
 	t.Cleanup(func() { log.SetOutput(prev) })
 	m, _ := panelManagement(t)
-	code := issuePanelCode(t, m)
-	signedInKey(t, servePanel(m, panelSignInRequest(code)))
-	for range lockoutFailures + 1 {
+	var codes []string
+	for range lockoutFailures {
+		code := issuePanelCode(t, m)
+		signedInKey(t, servePanel(m, panelSignInRequest(code)))
+		codes = append(codes, code)
+	}
+	for _, code := range append(codes, codes[0]) {
 		servePanel(m, panelSignInRequest(code))
 	}
 	if !strings.Contains(logs.String(), "failed sign-in codes in a row from 127.0.0.1") {
 		t.Fatalf("the lockout line is missing, so this test saw no logs: %q", logs.String())
 	}
-	for _, secret := range []string{code, "fake-local-key"} {
+	for _, secret := range append(codes, "fake-local-key") {
 		if strings.Contains(logs.String(), secret) {
 			t.Errorf("the log holds %q: %s", secret, logs.String())
 		}

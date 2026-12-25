@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -213,7 +214,7 @@ func TestLinkTwoCoresThroughTheCLI(t *testing.T) {
 		t.Fatalf("the removed device's token: %d, want 401", r.StatusCode)
 	}
 	for i := range 4 {
-		if r := linkGet(t, home.base+"/v0/link/connect", "pxd_wrong"); r.StatusCode != http.StatusUnauthorized {
+		if r := linkGet(t, home.base+"/v0/link/connect", fmt.Sprintf("pxd_wrong%d", i)); r.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("wrong token %d: %d, want 401", i+2, r.StatusCode)
 		}
 	}

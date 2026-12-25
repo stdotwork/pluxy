@@ -3,6 +3,7 @@ package e2e
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -91,8 +92,8 @@ func TestThePanelSignsInWithACodeFromTheApp(t *testing.T) {
 	}
 
 	right := newCode()
-	for range 5 {
-		panelCall(t, base, "/panel/sign-in", "", base, map[string]string{"code": "not-a-code"})
+	for i := range 5 {
+		panelCall(t, base, "/panel/sign-in", "", base, map[string]string{"code": fmt.Sprintf("not-a-code-%d", i)})
 	}
 	if status, reply := panelCall(t, base, "/panel/sign-in", "", base, map[string]string{"code": right}); status != http.StatusForbidden || reply["error"].(map[string]any)["code"] != "blocked" {
 		t.Errorf("after 5 wrong codes, a right one: %d %v, want 403 blocked", status, reply)
