@@ -180,11 +180,12 @@ func (c *Core) toolTestInputs(ctx context.Context, spec clientProbeSpec, keyID, 
 		return "", "", &editError{http.StatusUnprocessableEntity, "refused",
 			fmt.Sprintf("pluxy could not read %s's saved settings", spec.name)}
 	}
-	refused := func(code, why string) error {
-		return &editError{http.StatusUnprocessableEntity, code,
-			fmt.Sprintf("%s: %s. Run pluxy tool connect %s, then restart %s", spec.name, why, id, spec.name)}
+	reconnect := func(why string) string {
+		return fmt.Sprintf("%s: %s. Run pluxy tool connect %s, then restart %s", spec.name, why, id, spec.name)
 	}
-	mismatch := func(why string) error { return refused("needs_connect", why) }
+	mismatch := func(why string) error {
+		return &editError{http.StatusUnprocessableEntity, "needs_connect", reconnect(why)}
+	}
 	if model == "" {
 		if why := c.toolAddressProblem(id, read.BaseURL); why != "" {
 			return "", "", mismatch(why)
@@ -205,7 +206,8 @@ func (c *Core) toolTestInputs(ctx context.Context, spec clientProbeSpec, keyID, 
 		return "", "", mismatch("the saved model is missing or invalid")
 	}
 	if !slices.Contains(modelIDs(usableModels(id, c.ServedModels(ctx))), model) {
-		return "", "", refused("unserved", fmt.Sprintf("no account can serve %s, the model it starts with", model))
+		return "", "", &editError{http.StatusUnprocessableEntity, "unserved",
+			reconnect(fmt.Sprintf("no account can serve %s, the model it starts with", model))}
 	}
 	if read.State != stateConfigured {
 		return "", "", mismatch("the saved settings are incomplete for this pluxy or point somewhere else")
