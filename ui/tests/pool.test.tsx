@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { renderToString } from "preact-render-to-string";
 import type { QuotaLimit } from "../kit/api/quota";
-import { baseUrlFor, ProviderMark, rowWindows, seriesOf, windowName } from "../kit/parts";
+import { baseUrlFor, ProviderMark, rowWindows, windowName } from "../kit/parts";
 
 test("a known provider has its mark, any other its initial in a colour that stays with its ID", () => {
   const claude = renderToString(<ProviderMark extension="pluxy/claude" />);
@@ -10,8 +10,10 @@ test("a known provider has its mark, any other its initial in a colour that stay
   expect(claude).toContain('aria-hidden="true"');
   const other = renderToString(<ProviderMark extension="demo/aurora" />);
   expect(other).toContain(">A</span>");
-  expect(other).toContain(`data-series="${seriesOf("aurora")}"`);
-  expect(seriesOf("aurora")).toBe(seriesOf("aurora"));
+  expect(other).toMatch(/data-series="[1-8]"/);
+  expect(renderToString(<ProviderMark extension="pluxy/aurora" />)).toContain(
+    /data-series="[1-8]"/.exec(other)?.[0] ?? "no colour",
+  );
   expect(renderToString(<ProviderMark extension="pluxy/codex" named />)).toContain(
     'role="img" aria-label="ChatGPT (Codex)"',
   );
