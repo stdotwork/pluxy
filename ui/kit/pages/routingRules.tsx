@@ -1,13 +1,11 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { ConfigDocument } from "../api/config";
 import type { CoreSettings } from "../api/settings";
-import { Select } from "../base";
-import { Slot } from "../extensions/slot";
 import { Icon } from "../icons";
 import { SettingRow, useSetting } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
-import { Switch, useKit, useLoad } from "../ui";
+import { Switch, useKit } from "../ui";
 import { configText } from "./configStrings";
 import {
   fromShown,
@@ -16,22 +14,19 @@ import {
   type RuleDef,
   ruleWords,
   settingAt,
-  strategies,
   switchOn,
   switchValue,
-  withPackageStrategies,
 } from "./routing.rules";
 import { configKeyOf, lockedBecause, useSettingInfo } from "./settingsSchema";
 import { changeSettingGuarded, settingsAfterSave } from "./settingsWrite.rules";
 
 const t = strings("routing.rulesPane", {
-  moreStrategies: "More ways to choose an account",
   saved: "Saved",
 });
 
 const SAVED_MS = 1500;
 
-function useSave(settings: CoreSettings, reload: () => void) {
+export function useSave(settings: CoreSettings, reload: () => void) {
   const { api } = useKit();
   const seen = useRef(settings);
   const given = useRef(settings);
@@ -116,42 +111,6 @@ export function SwitchRule(props: RuleProps) {
   );
 }
 
-export function StrategyRule(props: RuleProps) {
-  const { def } = props;
-  const words = ruleWords(def.key);
-  const p = usePrivacy();
-  const info = useSettingInfo(def.key);
-  const { save, saved } = useSave(props.settings, props.reload);
-  const { api } = useKit();
-  const listed = useLoad("strategies", api.routingStrategies);
-  const selected = String(settingAt(props.settings, def.key));
-  const s = useSetting<string>(selected, (value) => save(def.key, value));
-  const options = withPackageStrategies(strategies(), listed.data, selected);
-  return (
-    <div class="routing-rule-item" data-kind="strategy">
-      <SettingRow
-        name={words.name}
-        description={options.find((o) => o.value === s.value)?.about}
-        configKey={configKeyOf(def.key, info, props.format)}
-        saving={s.saving}
-        error={s.error}
-        disabled={lockedBecause(info, props.format, p)}
-      >
-        <span class="routing-control-wrap">
-          <Select
-            label={words.name}
-            value={s.value}
-            options={options.map((o) => ({ value: o.value, label: o.label }))}
-            onChange={(value) => void s.set(value)}
-          />
-          <SavedTick shown={saved && !s.saving && !s.error} />
-        </span>
-      </SettingRow>
-      <Slot slot="routing.strategy" layout="rows" title={t("moreStrategies")} />
-    </div>
-  );
-}
-
 export function FieldRule(props: RuleProps) {
   const { def } = props;
   const words = ruleWords(def.key);
@@ -226,7 +185,6 @@ export function FieldRule(props: RuleProps) {
 }
 
 export function Rule(props: RuleProps) {
-  const Row =
-    props.def.kind === "strategy" ? StrategyRule : props.def.kind === "switch" ? SwitchRule : FieldRule;
+  const Row = props.def.kind === "switch" ? SwitchRule : FieldRule;
   return <Row {...props} />;
 }

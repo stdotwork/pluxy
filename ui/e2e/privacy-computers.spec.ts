@@ -174,7 +174,6 @@ test("no page of a linked device names its home or itself while names are hidden
     "Tools",
     "Extensions",
     "Order & fallbacks",
-    "Rules",
     "Models",
     "Network",
     "Remote access",
@@ -191,6 +190,9 @@ test("no page of a linked device names its home or itself while names are hidden
 
   await goTo(page, "Order & fallbacks");
   await expect(page.getByText(/Managed on your home Ma\*\*\*er/).first()).toBeVisible();
+  await open(page, "#/routing-rules");
+  await expect(page.getByText(/Managed on your home Ma\*\*\*er/).first()).toBeVisible();
+  await expectHidden(page);
   await open(page, `#/accounts/${owned}`);
   await expect(page.locator('[data-part="account-managed"]')).toContainText("Ma***er");
   await expectHidden(page);
@@ -383,8 +385,12 @@ test("errors and the log do not name a computer while names are hidden", async (
   });
   await start(page);
   await hideNames(page);
-  await goTo(page, "Rules");
+  await open(page, "#/routing-rules");
   await page.getByRole("main").getByRole("switch").first().click();
+  await expect(page.getByText("on your home Ma***er while", { exact: false })).toBeVisible();
+  await expectHidden(page);
+  await goTo(page, "Order & fallbacks");
+  await page.getByRole("switch", { name: "Keep a conversation on one account" }).click();
   await expect(page.getByText("on your home Ma***er while", { exact: false })).toBeVisible();
   await expectHidden(page);
   await open(page, "#/logs");
