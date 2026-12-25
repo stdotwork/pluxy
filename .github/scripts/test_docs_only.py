@@ -14,6 +14,7 @@ DOCS = (
     "ui/themes/README.md",
     "sdk/protocol/testdata/app-manifests/README.md",
     "coding-tools/agent-usage/README.md",
+    "coding-tools/agent-usage/examples/pages/README.md",
     "new-package/README.md",
     ".github/pull_request_template.md",
 )
