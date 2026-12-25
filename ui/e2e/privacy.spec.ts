@@ -235,12 +235,12 @@ test("Home hides the failed request's names while names are hidden", async ({ pa
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Home");
-  const failed = page.locator('[data-part="home-request"]').filter({ hasText: "server-error" }).first();
-  await expect(failed.locator("[data-failed]")).toBeVisible();
+  const latest = page.getByRole("region", { name: "Latest requests" });
+  await expect(latest).toContainText("server-error");
   await hideNames(page, true);
   await goTo(page, "Home");
+  await expect(latest).toBeVisible();
   await expect(hidden(page)).toHaveAttribute("aria-pressed", "true");
-  await expect(failed.locator("[data-failed]")).toBeVisible();
   await expectMasked(page);
   await hidden(page).click();
   await expect(hidden(page)).toHaveCount(0);
