@@ -864,7 +864,7 @@ func (n *Node) greet(ctx context.Context, l *homeLink, r *route) (*websocket.Con
 }
 
 func (n *Node) stay(ctx context.Context, l *homeLink, r *route, ws *websocket.Conn, hello message) error {
-	defer ws.CloseNow()
+	defer waitUntilDone(ctx, func() { _ = ws.CloseNow() })
 	n.arrived(l, r)
 	n.mu.Lock()
 	if n.link == l {
@@ -1010,8 +1010,8 @@ func (n *Node) fromHome(p *peer, l *homeLink) handlers {
 			n.keep(l, func() { n.usage.ack(m.Seq) })
 			return nil
 		}),
-		msgUnlinked: on(func(_ context.Context, m message) error {
-			_ = p.ws.Close(websocket.StatusNormalClosure, "")
+		msgUnlinked: on(func(ctx context.Context, m message) error {
+			waitUntilDone(ctx, func() { _ = p.ws.Close(websocket.StatusNormalClosure, "") })
 			return &goneError{why: cmpOr(clean(m.Reason), EndedByHome)}
 		}),
 	}
