@@ -263,11 +263,24 @@ func (c *Core) InstallUpload(ctx context.Context, body io.Reader, req InstallReq
 	return c.commit(staged, req, true)
 }
 
+func (c *Core) alreadyInstalled(p packages.Installed, staged *packages.Staged) bool {
+	if p.Version != staged.Version || p.Trial != staged.Trial || p.SHA256 != staged.SHA256 || !p.From().Same(staged.Source) {
+		return false
+	}
+	fp, err := host.Fingerprint(p.Manifest(c.pkgDir))
+	return err == nil && fp == p.Fingerprint
+}
+
 func (c *Core) commit(staged *packages.Staged, req InstallRequest, checkHome bool) (PackageView, error) {
 	id := staged.ID
 	old, had := c.cur.Load().pkgs[id]
+	same := had && c.alreadyInstalled(old, staged)
 	if home, on := c.homePackageState(id); checkHome && home != "" && (had || !on) {
 		staged.Discard()
+		if same && on && old.Enabled && !req.Replace {
+			v, _ := c.packageView(id)
+			return v, nil
+		}
 		return PackageView{}, &homePackageError{id: id, home: home}
 	}
 	if had && req.Trial && !old.Trial {
@@ -286,7 +299,7 @@ func (c *Core) commit(staged *packages.Staged, req InstallRequest, checkHome boo
 			return PackageView{}, fmt.Errorf("%w: %s %s is installed with digest %s; %s now gives %s. Remove it first, or ask to replace it",
 				packages.ErrRefused, id, old.Version, old.SHA256, staged.Source.String(), staged.SHA256)
 		}
-		if fp, err := host.Fingerprint(old.Manifest(c.pkgDir)); err == nil && fp == old.Fingerprint && old.SHA256 == staged.SHA256 && old.From().Same(staged.Source) {
+		if same {
 			staged.Discard()
 			if old.Tier != staged.Tier || old.Signer != staged.Signer {
 				old.Tier, old.Signer = staged.Tier, staged.Signer
