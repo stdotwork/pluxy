@@ -24,7 +24,15 @@ import {
   WHERE,
 } from "./connectionCopy";
 import { connectionStatus } from "./frameStatus";
-import { type Connection, connectionSet, coreAdopt, coreRestart, coreStart, keyEntry } from "./host";
+import {
+  type Connection,
+  connectionSet,
+  coreAdopt,
+  coreRepair,
+  coreRestart,
+  coreStart,
+  keyEntry,
+} from "./host";
 
 function Option(props: {
   title: string;
@@ -199,7 +207,11 @@ export function NotRunningPane(props: {
           setProblem(plainReason("This management key was not accepted."));
         else if (result.status === "error") setProblem(plainError(result.connection.error, c.ca_file));
       } else {
-        const next = await (act === "restart" ? coreRestart() : coreStart());
+        const next = await (act === "restart"
+          ? coreRestart()
+          : act.startsWith("repair")
+            ? coreRepair()
+            : coreStart());
         if (next.error) setProblem(plainError(next.error, c.ca_file));
         props.onChange(next);
       }

@@ -930,27 +930,58 @@ pub fn owns_listener(core: &ManagedCore, base: &str) -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 pub fn listens_alone(pid: u32, base: &str) -> Result<bool, String> {
-    let Some(port) = url::Url::parse(base)
-        .ok()
-        .and_then(|u| u.port_or_known_default())
-    else {
+    let Some(at) = socket_of(base) else {
         return Ok(false);
     };
     let listening =
-        listening_inodes(port).map_err(|e| format!("reading this computer's sockets: {e}"))?;
+        listening_inodes(at).map_err(|e| format!("reading this computer's sockets: {e}"))?;
     let own = socket_inodes(pid).map_err(|e| format!("reading the core's open files: {e}"))?;
     Ok(!listening.is_empty() && listening.iter().all(|i| own.contains(i)))
+}
+
+#[cfg(any(target_os = "linux", windows))]
+fn socket_of(base: &str) -> Option<SocketAddr> {
+    let u = url::Url::parse(base).ok()?;
+    let ip: std::net::IpAddr = match u.host()? {
+        url::Host::Ipv4(a) => a.into(),
+        url::Host::Ipv6(a) => a.into(),
+        url::Host::Domain("localhost") => std::net::Ipv4Addr::LOCALHOST.into(),
+        url::Host::Domain(_) => return None,
+    };
+    Some(SocketAddr::new(ip, u.port_or_known_default()?))
+}
+
+#[cfg(target_os = "linux")]
+fn proc_net_socket(local: &str) -> Option<SocketAddr> {
+    let (ip, port) = local.rsplit_once(':')?;
+    let port = u16::from_str_radix(port, 16).ok()?;
+    let mut bytes = Vec::with_capacity(16);
+    for word in 0..ip.len() / 8 {
+        let word = u32::from_str_radix(ip.get(word * 8..word * 8 + 8)?, 16).ok()?;
+        bytes.extend(word.to_ne_bytes());
+    }
+    let ip: std::net::IpAddr = match bytes.len() {
+        4 => <[u8; 4]>::try_from(bytes).ok()?.into(),
+        16 => <[u8; 16]>::try_from(bytes).ok()?.into(),
+        _ => return None,
+    };
+    Some(SocketAddr::new(ip.to_canonical(), port))
+}
+
+#[cfg(any(target_os = "linux", windows))]
+fn answers_at(listener: SocketAddr, at: SocketAddr) -> bool {
+    listener.port() == at.port()
+        && (listener.ip() == at.ip().to_canonical()
+            || listener.ip().is_unspecified()
+            || at.ip().is_unspecified())
 }
 
 #[cfg(windows)]
 pub fn owns_listener(core: &ManagedCore, base: &str) -> Result<(), String> {
     let not = || format!("the started core is not listening on {base} itself");
-    let port = url::Url::parse(base)
-        .ok()
-        .and_then(|u| u.port_or_known_default())
-        .ok_or_else(not)?;
+    let at = socket_of(base).ok_or_else(not)?;
     let owners =
-        listener_owners(port).map_err(|e| format!("reading this computer's listeners: {e}"))?;
+        listener_owners(at).map_err(|e| format!("reading this computer's listeners: {e}"))?;
     if core.exited().is_some() || owners.is_empty() || owners.iter().any(|p| *p != core.pid()) {
         return Err(not());
     }
@@ -958,11 +989,11 @@ pub fn owns_listener(core: &ManagedCore, base: &str) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn listener_owners(port: u16) -> io::Result<Vec<u32>> {
+fn listener_owners(at: SocketAddr) -> io::Result<Vec<u32>> {
     use windows_sys::Win32::NetworkManagement::IpHelper::TCP_TABLE_OWNER_PID_LISTENER;
     Ok(tcp_table(TCP_TABLE_OWNER_PID_LISTENER)?
         .into_iter()
-        .filter(|r| r.local.port() == port)
+        .filter(|r| answers_at(r.local, at))
         .map(|r| r.pid)
         .collect())
 }
@@ -1089,7 +1120,7 @@ pub fn owns_listener(core: &ManagedCore, base: &str) -> Result<(), String> {
 }
 
 #[cfg(target_os = "linux")]
-fn listening_inodes(port: u16) -> io::Result<Vec<u64>> {
+fn listening_inodes(at: SocketAddr) -> io::Result<Vec<u64>> {
     let mut found = Vec::new();
     for table in ["/proc/net/tcp", "/proc/net/tcp6"] {
         let text = match fs::read_to_string(table) {
@@ -1102,10 +1133,7 @@ fn listening_inodes(port: u16) -> io::Result<Vec<u64>> {
             let (Some(local), Some(st), Some(inode)) = (f.get(1), f.get(3), f.get(9)) else {
                 continue;
             };
-            let p = local
-                .rsplit_once(':')
-                .and_then(|(_, p)| u16::from_str_radix(p, 16).ok());
-            if *st == "0A" && p == Some(port) {
+            if *st == "0A" && proc_net_socket(local).is_some_and(|l| answers_at(l, at)) {
                 if let Ok(i) = inode.parse() {
                     found.push(i);
                 }
@@ -1730,6 +1758,28 @@ mod tests {
             .clone()
     }
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_listener_on_the_same_port_of_another_address_is_not_the_cores() {
+        let core = socket_of("http://127.0.0.1:7589").unwrap();
+        let at = |ip: u128, v6: bool| {
+            let bytes = ip.to_be_bytes();
+            let words = if v6 { &bytes[..] } else { &bytes[12..] };
+            let hex: String = words
+                .chunks(4)
+                .map(|w| format!("{:08X}", u32::from_ne_bytes(w.try_into().unwrap())))
+                .collect();
+            answers_at(proc_net_socket(&format!("{hex}:1DA5")).unwrap(), core)
+        };
+        assert!(at(0x7f00_0001, false), "127.0.0.1");
+        assert!(at(0, false), "0.0.0.0");
+        assert!(at(0, true), "::");
+        assert!(at(0xffff_7f00_0001, true), "::ffff:127.0.0.1");
+        assert!(!at(0xc0a8_0114, false), "192.168.1.20");
+        assert!(!at(1, true), "::1");
+        assert!(!answers_at(proc_net_socket("0100007F:1DA6").unwrap(), core));
+    }
+
     #[test]
     fn the_real_core_starts_owns_its_port_and_stops() {
         let program = real_core();
@@ -1743,14 +1793,9 @@ mod tests {
         #[cfg(not(target_os = "macos"))]
         {
             let other = TcpListener::bind(("127.0.0.2", port)).unwrap();
-            let err = owns_listener(&core, &base).unwrap_err();
-            assert!(err.contains("not listening"), "{err}");
-            drop(other);
-            let deadline = Instant::now() + Duration::from_secs(5);
-            while owns_listener(&core, &base).is_err() && Instant::now() < deadline {
-                std::thread::yield_now();
-            }
             owns_listener(&core, &base).unwrap();
+            assert!(owns_listener(&core, &format!("http://127.0.0.2:{port}")).is_err());
+            drop(other);
         }
         #[cfg(target_os = "macos")]
         {

@@ -2372,6 +2372,31 @@ impl Connection {
         Ok(())
     }
 
+    pub fn repair_core(&mut self) -> Result<(), String> {
+        self.ensure_idle()?;
+        self.require_managed()?;
+        let store = self.store()?;
+        let Some(id) = store.state()?.selected else {
+            return self.resume_core();
+        };
+        let name = store.folder(&id).join(cores::PROGRAM);
+        let config = self.config_path();
+        let done = background::repair(&self.service, &store.program(&id)?, &name, &config)
+            .map_err(|e| {
+                self.error = Some(e.clone());
+                e
+            })?;
+        self.resume_core()?;
+        if done.listen_from.is_some() {
+            if let Err(e) =
+                background::point_tools_here(&self.service, &store.program(&id)?, &name, &config)
+            {
+                eprintln!("pluxy-app: pointing the coding tools at the new address: {e}");
+            }
+        }
+        Ok(())
+    }
+
     pub fn core_exited(&mut self) -> Option<(u64, Instant)> {
         if self.working {
             self.exit_during_work = true;
@@ -3385,6 +3410,10 @@ impl Connection {
         self.dirs.settings()
     }
 
+    fn first_start_failed(&self) -> bool {
+        self.bundled.is_some() && self.bundled_refusal.is_none() && self.error.is_some()
+    }
+
     pub fn mode(&self) -> Option<Mode> {
         self.settings.mode
     }
@@ -3460,7 +3489,7 @@ impl Connection {
                         stop_reason: None,
                         background: true,
                     },
-                    None if selected.is_none() => CoreView {
+                    None if selected.is_none() && !self.first_start_failed() => CoreView {
                         state: "missing",
                         pid: None,
                         version: None,

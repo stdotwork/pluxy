@@ -127,6 +127,11 @@ export const PANE = {
   stoppedWithError: "pluxy stopped with an error",
   restarting: "pluxy stopped with an error. The app is starting it again.",
   paused: "pluxy kept stopping, so the app stopped restarting it",
+  settingsDamaged: "pluxy cannot read its settings",
+  settingsDamagedAbout:
+    "Its settings file has a mistake in it. The app can put back the last settings that worked. The damaged file is kept beside them.",
+  addressTaken: "Another program is using pluxy's address",
+  addressTakenAbout: "The app can move pluxy to a free address and point your coding tools there.",
   missing: "No pluxy is installed",
   needsProgram: "The app has no pluxy program to start",
   installProgram:
@@ -151,9 +156,20 @@ export const PANE = {
   details: "Details",
 };
 
-export type Act = "start" | "start-now" | "restart" | "adopt" | "key" | "connect" | "where";
+export type Act =
+  | "repair-settings"
+  | "repair-address"
+  | "start"
+  | "start-now"
+  | "restart"
+  | "adopt"
+  | "key"
+  | "connect"
+  | "where";
 
 export const ACTIONS: Record<Act, { label: string; busy?: string }> = {
+  "repair-settings": { label: "Put back the last settings", busy: "Repairing…" },
+  "repair-address": { label: "Use a free address", busy: "Moving…" },
   start: { label: "Start pluxy", busy: "Starting…" },
   "start-now": { label: "Start now", busy: "Starting…" },
   restart: { label: "Restart pluxy", busy: "Restarting…" },
@@ -169,6 +185,8 @@ export interface Pane {
   key:
     | "stopped"
     | "stopped-with-error"
+    | "settings-damaged"
+    | "address-taken"
     | "restarting"
     | "paused"
     | "missing"
@@ -229,6 +247,25 @@ export function paneOf(c: Connection): Pane | undefined {
   return connectedPane(c);
 }
 
+function repairable(detail?: string): Pane | undefined {
+  if (!detail || !/\bpluxy repair\b/.test(detail)) return undefined;
+  return /last settings that worked/.test(detail)
+    ? {
+        key: "settings-damaged",
+        tone: "danger",
+        heading: PANE.settingsDamaged,
+        lines: [PANE.settingsDamagedAbout],
+        primary: "repair-settings",
+      }
+    : {
+        key: "address-taken",
+        tone: "danger",
+        heading: PANE.addressTaken,
+        lines: [PANE.addressTakenAbout],
+        primary: "repair-address",
+      };
+}
+
 function managedPane(c: Connection): Pane {
   const core = c.core;
   const version = core?.version;
@@ -258,6 +295,8 @@ function managedPane(c: Connection): Pane {
         };
   }
   const about = whereLine(version);
+  const broken = repairable(detail);
+  if (broken) return { ...broken, about, details: detail, secondary: "where" };
   if (core.state === "recovering")
     return {
       key: "restarting",
