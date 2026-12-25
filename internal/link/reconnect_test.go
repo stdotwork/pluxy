@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -13,6 +15,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
 
+	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/management"
 )
 
@@ -37,7 +40,7 @@ func approvedToken(t *testing.T, p *pair) string {
 	return ans.Token
 }
 
-func connectWith(t *testing.T, ctx context.Context, p *pair, token string) *websocket.Conn {
+func dialWith(t *testing.T, ctx context.Context, p *pair, token string) *websocket.Conn {
 	t.Helper()
 	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(p.srv.URL, "http")+connectPath, &websocket.DialOptions{
 		HTTPHeader: http.Header{"Authorization": {"Bearer " + token}}, CompressionMode: websocket.CompressionDisabled})
@@ -45,6 +48,12 @@ func connectWith(t *testing.T, ctx context.Context, p *pair, token string) *webs
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ws.CloseNow() })
+	return ws
+}
+
+func connectWith(t *testing.T, ctx context.Context, p *pair, token string) *websocket.Conn {
+	t.Helper()
+	ws := dialWith(t, ctx, p, token)
 	if err := wsjson.Write(ctx, ws, message{Type: msgHello, CoreID: nodeID, Name: "raw"}); err != nil {
 		t.Fatal(err)
 	}
@@ -240,5 +249,107 @@ func TestStopDoesNotWaitForAnOldConnectionThatIsStillEnding(t *testing.T) {
 	<-ended
 	if c := p.home.connOf(nodeID); c != nil {
 		t.Error("the home still holds a connection after Stop")
+	}
+}
+
+func TestStopDoesNotWaitForADeviceThatNeverAnswersTheClose(t *testing.T) {
+	for name, tc := range map[string]struct {
+		hello message
+		sent  string
+		code  websocket.StatusCode
+	}{
+		"its core id changed":    {message{Type: msgHello, CoreID: homeID, Name: "raw"}, msgUnlinked, websocket.StatusNormalClosure},
+		"it did not start hello": {message{Type: msgPing}, "", websocket.StatusPolicyViolation},
+	} {
+		t.Run(name, func(t *testing.T) {
+			p := newPair(t)
+			token := approvedToken(t, p)
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			ws := dialWith(t, ctx, p, token)
+			if err := wsjson.Write(ctx, ws, tc.hello); err != nil {
+				t.Fatal(err)
+			}
+			if tc.sent != "" {
+				var m message
+				if err := wsjson.Read(ctx, ws, &m); err != nil || m.Type != tc.sent {
+					t.Fatalf("the home sent %+v, %v; want %q", m, err, tc.sent)
+				}
+			}
+			time.Sleep(200 * time.Millisecond)
+			stopsWithin(t, 2*time.Second, p.home.Stop)
+			if _, _, err := ws.Read(ctx); websocket.CloseStatus(err) != tc.code {
+				t.Errorf("the device read %v, want close code %d", err, tc.code)
+			}
+		})
+	}
+}
+
+func TestStopTellsConnectedDevicesThatTheHomeGoesAway(t *testing.T) {
+	for range 30 {
+		p := newPair(t)
+		token := approvedToken(t, p)
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+		ws := connectWith(t, ctx, p, token)
+		readHelloAck(t, ctx, ws)
+		read := make(chan error, 1)
+		go func() {
+			_, _, err := ws.Read(ctx)
+			read <- err
+		}()
+		stopsWithin(t, 2*time.Second, p.home.Stop)
+		if err := <-read; websocket.CloseStatus(err) != websocket.StatusGoingAway {
+			t.Errorf("the device read %v, want close code %d", err, websocket.StatusGoingAway)
+		}
+		cancel()
+	}
+}
+
+func TestDeviceStopDoesNotWaitForAHomeThatNeverAnswersTheClose(t *testing.T) {
+	sent, release := make(chan struct{}), make(chan struct{})
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+WellKnown, func(w http.ResponseWriter, _ *http.Request) {
+		respond.JSON(w, http.StatusOK, management.Descriptor{CoreID: homeID, Name: "server-x", Link: management.LinkClosed})
+	})
+	mux.HandleFunc("GET "+connectPath, func(w http.ResponseWriter, r *http.Request) {
+		ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
+		if err != nil {
+			return
+		}
+		defer ws.CloseNow()
+		var hello message
+		if wsjson.Read(r.Context(), ws, &hello) != nil {
+			return
+		}
+		_ = wsjson.Write(r.Context(), ws, message{Type: msgHello, CoreID: homeID, Name: "server-x"})
+		_ = wsjson.Write(r.Context(), ws, message{Type: msgUnlinked, Reason: EndedByHome})
+		close(sent)
+		<-release
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(release) })
+	dir := t.TempDir()
+	l := homeLink{HomeID: homeID, HomeName: "server-x", Address: srv.URL, Token: "pxd_x", Name: "laptop", CoreID: nodeID}
+	if err := (&jsonFile[homeLink]{path: filepath.Join(dir, "home-link.json")}).save(l); err != nil {
+		t.Fatal(err)
+	}
+	n := newNodeIn(dir, Self{CoreID: nodeID, Name: "laptop"})
+	n.Start()
+	select {
+	case <-sent:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the device did not connect to its home within 10s")
+	}
+	time.Sleep(200 * time.Millisecond)
+	stopsWithin(t, 2*time.Second, n.Stop)
+}
+
+func stopsWithin(t *testing.T, most time.Duration, stop func()) {
+	t.Helper()
+	start := time.Now()
+	stop()
+	if took := time.Since(start); took > most {
+		t.Fatalf("Stop took %s, want under %s", took, most)
 	}
 }
