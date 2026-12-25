@@ -96,6 +96,7 @@ test("Tab goes through the frame in reading order: the places, the extension pag
     "Search",
     "Home",
     "Accounts",
+    "Devices",
     "Usage",
     "Requests",
     "Tools",

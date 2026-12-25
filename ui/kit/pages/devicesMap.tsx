@@ -1,5 +1,4 @@
-import type { ComponentChildren } from "preact";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { Icon } from "../icons";
 import { ProviderMark, providerColour, providerName } from "../parts";
 import { usePrivacy } from "../privacy";
@@ -370,7 +369,7 @@ export function DevicesMap(props: {
     (id) => id !== undefined && spots.some((s) => s.id === id),
   );
   const before = useRef(pick);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (before.current !== undefined && pick === undefined && document.activeElement === document.body)
       box.current
         ?.querySelector<HTMLElement>(`[data-node="${CSS.escape(before.current)}"]`)
@@ -379,6 +378,10 @@ export function DevicesMap(props: {
   }, [pick]);
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "Escape" && pick !== undefined) {
+      e.preventDefault();
+      return props.onPick(undefined);
+    }
     const next = tabStop && nextSpot(spots, tabStop, e.key);
     if (!next) return;
     e.preventDefault();
@@ -498,8 +501,4 @@ export function DevicesMap(props: {
       })}
     </div>
   );
-}
-
-export function Caption(props: { children: ComponentChildren }) {
-  return <p class="dnet-caption">{props.children}</p>;
 }

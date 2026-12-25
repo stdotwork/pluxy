@@ -19,7 +19,7 @@ Run one with `pv panel journeys/<name>.journey.ts`. It drives headless Chromium 
 | `all-pages` | `pv up -pool -store -pieces` | Every route, link, palette entry and shortcut opens without an error. Takes about ten minutes |
 | `cache-keeper` | [First-party packages](../features/first-party.md) | The "Chats kept warm" card, with no prompt text |
 | `commands` | `pv up -commands` | Running and stopping an extension's command |
-| `devices` | `pv up-linked` | A home's devices in each view (`PV_DEVICE` names one), and a device's usage |
+| `devices` | `pv up-linked` | A home's Devices map, a device's details (`PV_DEVICE` names one), and its usage |
 | `extensions-live` | `pv up` | The list follows changes made elsewhere |
 | `extensions-look` | `pv up -store -pieces` | Screenshots of the store; changes nothing |
 | `extensions-store` | `pv up -store -pieces` | Installing, updating, rolling back and removing |

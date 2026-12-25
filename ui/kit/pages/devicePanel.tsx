@@ -26,6 +26,7 @@ const t = strings("devicePanel", {
   rename: "Rename",
   renameOf: "Rename {name}",
   name: "Name",
+  nameTaken: "Another computer already has that name.",
   save: "Save",
   cancel: "Cancel",
   now: "Running now",
@@ -138,6 +139,7 @@ export function Section(props: { title: string; end?: ComponentChildren; childre
 function useAct(reload: () => void) {
   const { unauthorized } = useKit();
   const [error, setError] = useState<string>();
+  const [status, setStatus] = useState(0);
   const [busy, setBusy] = useState(false);
   const act = async <T,>(call: () => Promise<Reply<T>>): Promise<T | undefined> => {
     setError(undefined);
@@ -149,17 +151,18 @@ function useAct(reload: () => void) {
       return undefined;
     }
     const ok = r.status >= 200 && r.status < 300;
+    setStatus(r.status);
     if (!ok) setError(r.error?.message ?? `HTTP ${r.status}`);
     reload();
     return ok ? r.body : undefined;
   };
-  return { error, busy, act, clear: () => setError(undefined) };
+  return { error, status, busy, act, clear: () => setError(undefined) };
 }
 
 function NameHead(props: { computer: Computer; reload: () => void }) {
   const { api } = useKit();
   const c = props.computer;
-  const { error, busy, act, clear } = useAct(props.reload);
+  const { error, status, busy, act, clear } = useAct(props.reload);
   const [typed, setTyped] = useState<string>();
   const field = useRef<HTMLInputElement>(null);
   const pencil = useRef<HTMLButtonElement>(null);
@@ -203,7 +206,7 @@ function NameHead(props: { computer: Computer; reload: () => void }) {
         <Button size="small" onClick={stop}>
           {t("cancel")}
         </Button>
-        {error && <Notice tone="danger">{error}</Notice>}
+        {error && <Notice tone="danger">{status === 409 ? t("nameTaken") : error}</Notice>}
       </form>
     );
   return (

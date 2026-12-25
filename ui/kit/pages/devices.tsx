@@ -99,9 +99,9 @@ export function DevicesPage() {
   const [removed, setRemoved] = useState<DeviceRemoved>();
   const [notTold, setNotTold] = useState<string>();
   const [adding, setAdding] = useState(false);
-  const added = useRef(false);
   const addButton = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const map = useRef<HTMLDivElement>(null);
   const opening = useRun(state.reload);
   useEffect(() => {
     if (/^#\/?settings\/devices/.test(location.hash))
@@ -113,12 +113,22 @@ export function DevicesPage() {
     window.addEventListener("hashchange", read);
     return () => window.removeEventListener("hashchange", read);
   }, [formAsked]);
-  useEffect(() => {
-    if (adding) added.current = true;
-    else if (added.current && document.activeElement === document.body) addButton.current?.focus();
-  }, [adding]);
 
   const view = state.data;
+  const linked = view?.link.state === "linked";
+  const link = view?.link.state;
+  const was = useRef<LinkStatus["state"] | undefined>(undefined);
+  const focused = document.activeElement;
+  useEffect(() => {
+    const before = was.current;
+    was.current = link;
+    if (document.activeElement !== document.body) return;
+    const node = (at: string) => map.current?.querySelector<HTMLElement>(at);
+    if (linked && before !== undefined && before !== link) return node(`[data-node="${HOME}"]`)?.focus();
+    if (!focused || focused.isConnected) return;
+    const button = addButton.current?.getClientRects().length ? addButton.current : undefined;
+    (button ?? node('[data-node="add"]') ?? node('[tabindex="0"]'))?.focus();
+  });
   const network =
     view &&
     networkOf({
@@ -127,7 +137,6 @@ export function DevicesPage() {
       accounts: accounts.data?.accounts,
       version: status.data?.version,
     });
-  const linked = view?.link.state === "linked";
   const waiting = view?.link.state === "waiting";
   const alone = network?.computers.length === 1;
   const linking = view !== undefined && linkingNow(view.link);
@@ -190,7 +199,7 @@ export function DevicesPage() {
             {waiting && <Waiting link={view.link} reload={state.reload} />}
             {linked && <HomeTrouble link={view.link} reload={state.reload} notTold={setNotTold} />}
             <div class="devices-split" data-open={address.pick !== undefined ? "" : undefined}>
-              <div class="devices-overview">
+              <div class="devices-overview" ref={map}>
                 <Overview network={network} linked={linked} />
                 <DevicesMap
                   network={network}
@@ -238,7 +247,13 @@ export function DevicesPage() {
               />
             </div>
             {alone && !waiting && (
-              <Alone link={view.link} formAsked={formAsked} reload={state.reload} notTold={setNotTold} />
+              <Alone
+                link={view.link}
+                formAsked={formAsked}
+                takeLostFocus={was.current === "waiting"}
+                reload={state.reload}
+                notTold={setNotTold}
+              />
             )}
           </>
         )}
@@ -260,12 +275,17 @@ function Overview(props: { network: Network; linked: boolean }) {
   return (
     <div class="devices-figures" data-part="devices-figures">
       {computers.length > 1 && (
-        <span>{rich(t("onlineOf"), { online: <strong>{online}</strong>, count: computers.length })}</span>
+        <span>
+          {rich(t("onlineOf"), {
+            online: <strong class="devices-count">{online}</strong>,
+            count: computers.length,
+          })}
+        </span>
       )}
       <span data-running={running > 0 ? "" : undefined}>
-        {rich(t("runningNow"), { count: <strong>{running}</strong> })}
+        {rich(t("runningNow"), { count: <strong class="devices-count">{running}</strong> })}
       </span>
-      <span>{rich(t("lastDay"), { count: <strong>{count(requests)}</strong> })}</span>
+      <span>{rich(t("lastDay"), { count: <strong class="devices-count">{count(requests)}</strong> })}</span>
       <Info label={t("how")}>{t(props.linked ? "introLinked" : "intro")}</Info>
     </div>
   );
@@ -317,6 +337,7 @@ function Picked(props: {
 function Alone(props: {
   link: LinkStatus;
   formAsked: boolean;
+  takeLostFocus: boolean;
   reload: () => void;
   notTold: (home: string) => void;
 }) {
@@ -325,6 +346,7 @@ function Alone(props: {
       <SettingGroup title={t("other")}>
         <LinkToHome
           startOpen={props.formAsked}
+          takeLostFocus={props.takeLostFocus}
           name={t("becomeDevice")}
           about={t("becomeDeviceAbout")}
           link={props.link}

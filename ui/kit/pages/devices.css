@@ -48,7 +48,7 @@
     color: var(--px-color-text-muted);
   }
 
-  .devices-figures strong {
+  .devices-count {
     color: var(--px-color-text);
     font-weight: var(--px-font-weight-strong);
     font-variant-numeric: tabular-nums;

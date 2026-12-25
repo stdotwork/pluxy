@@ -48,16 +48,33 @@ const labels = (list: Command[]) => list.map((c) => c.label);
 describe("what it lists", () => {
   test("every place opens with its G shortcut, then Settings, its sections and its views", () => {
     const places = pages.filter((c) => c.id.startsWith("place:"));
-    expect(labels(places)).toEqual(["Home", "Accounts", "Usage", "Requests", "Tools", "Extensions"]);
+    expect(labels(places)).toEqual([
+      "Home",
+      "Accounts",
+      "Devices",
+      "Usage",
+      "Requests",
+      "Tools",
+      "Extensions",
+    ]);
     expect(places.map((c) => c.href)).toEqual([
       "#/home",
       "#/accounts",
+      "#/devices",
       "#/usage",
       "#/requests",
       "#/tools",
       "#/extensions",
     ]);
-    expect(places.map((c) => c.shortcut?.join(" "))).toEqual(["G H", "G A", "G U", "G R", "G T", "G E"]);
+    expect(places.map((c) => c.shortcut?.join(" "))).toEqual([
+      "G H",
+      "G A",
+      "G D",
+      "G U",
+      "G R",
+      "G T",
+      "G E",
+    ]);
     expect(pages.find((c) => c.id === "settings")).toMatchObject({
       label: "Settings",
       href: "#/settings/general",
@@ -78,7 +95,6 @@ describe("what it lists", () => {
       "Network",
       "Remote access",
       "Keys & access",
-      "Devices",
       "Config file",
       "About",
     ]);
@@ -198,6 +214,7 @@ describe("what the menu shows", () => {
     expect(labels(groups[0]?.items ?? [])).toEqual([
       "Home",
       "Accounts",
+      "Devices",
       "Usage",
       "Requests",
       "Tools",
@@ -214,6 +231,7 @@ describe("what the menu shows", () => {
     expect(labels(groups[0]?.items ?? [])).toEqual(["Studio Max", "Routing", "Home"]);
     expect(labels(groups[1]?.items ?? [])).toEqual([
       "Accounts",
+      "Devices",
       "Usage",
       "Requests",
       "Tools",
@@ -225,7 +243,7 @@ describe("what the menu shows", () => {
   test("a query shows each group's matches, and the group with the best match comes first", () => {
     const groups = arrange("acc", all, []);
     expect(groups.map((g) => g.id)).toEqual(["pages", "settings", "actions"]);
-    expect(labels(groups[0]?.items ?? [])).toEqual(["Accounts"]);
+    expect(labels(groups[0]?.items ?? [])).toEqual(["Accounts", "Devices"]);
     expect(labels(groups[1]?.items ?? [])[0]).toBe("Account order");
     expect(labels(groups[2]?.items ?? [])).toEqual(["Add an account"]);
     const both = [...all, ...accountCommands([account("accra")], (a) => a.id, NOW)];
@@ -380,9 +398,9 @@ describe("the shortcut list", () => {
   });
 });
 
-test("the palette finds the Devices section by devices, home, link and pair", () => {
-  const devices = pages.find((c) => c.id === "section:devices");
-  if (!devices) throw new Error("no Devices section among the commands");
+test("the palette finds Devices by devices, home, link and pair", () => {
+  const devices = pages.find((c) => c.id === "place:devices");
+  if (!devices) throw new Error("no Devices among the commands");
   for (const query of ["devices", "home", "link", "pair"]) {
     expect(rank(query, devices)).toBeDefined();
   }

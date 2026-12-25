@@ -39,6 +39,7 @@ func init() {
 	}
 	commandExamples["device decline"] = []example{{"pluxy device decline amber-otter-maple", "turn the request with this match phrase down"}}
 	commandExamples["device show"] = []example{{"pluxy device show laptop", "the accounts and packages of the device named laptop, and their state"}}
+	commandExamples["device rename"] = []example{{"pluxy device rename laptop studio", "call the device named laptop studio, here and on the device"}}
 	commandExamples["device remove"] = []example{{"pluxy device remove laptop", "unlink the device named laptop"}}
 	commandExamples["link"] = []example{
 		{"pluxy link", "look for homes on the machines your networks see, such as your tailnet, and offer to link to one"},
@@ -50,7 +51,7 @@ func init() {
 	commandExamples["link status"] = []example{{"pluxy link status", "the home this pluxy is linked to, and whether it is online"}}
 	commandExamples["unlink"] = []example{{"pluxy unlink", "unlink from the home, or withdraw a request still waiting"}}
 	commandExamples["home take-over"] = []example{{"pluxy home take-over ./backup/credentials", "make this pluxy the home: unlink from the old one and take the sign-ins in its credentials folder copy"}}
-	for _, words := range []string{"device approve", "device decline", "device show", "device remove", "device accounts"} {
+	for _, words := range []string{"device approve", "device decline", "device show", "device rename", "device remove", "device accounts"} {
 		listingSteps[words] = listingStep{status: http.StatusNotFound, next: "pluxy device list shows the devices and the link requests"}
 	}
 }
@@ -96,6 +97,9 @@ func deviceCommands() []command {
 		{words: "device accounts", aliases: []string{"devices accounts"}, args: []string{"device", "all|none|ids"}, routes: []string{"GET /devices", "PATCH /devices/{id}"},
 			summary: "choose which accounts a device gets: all (the default), none, or only these account IDs (id,id); one it loses is removed there",
 			run:     runDeviceAccounts},
+		{words: "device rename", aliases: []string{"devices rename"}, args: []string{"device", "name"}, routes: []string{"GET /devices", "PATCH /devices/{id}"},
+			summary: "give a linked device, named by its name or ID, another name; no two computers of a home have the same one",
+			run:     runDeviceRename},
 		{words: "device remove", aliases: []string{"devices remove"}, args: []string{"device"}, routes: []string{"GET /devices", "DELETE /devices/{id}"},
 			summary: "unlink a device, named by its name or ID: its link token stops working, and a device online is told at once",
 			run:     runDevicesRemove},
@@ -431,6 +435,21 @@ func runDeviceAccounts(x *invocation) error {
 			x.printf("it is offline now, so an account it had stays there until it connects again\n")
 		}
 		printKeysLeft(x, d.Keys)
+	})
+}
+
+func runDeviceRename(x *invocation) error {
+	var r management.DevicesReply
+	if _, err := x.client.Call(x.ctx, http.MethodGet, "/devices", nil, nil, &r); err != nil {
+		return err
+	}
+	found, err := findDevice(r, x.args[0])
+	if err != nil {
+		return err
+	}
+	var d management.DeviceReply
+	return x.call(http.MethodPatch, management.DevicePath(found.ID), nil, map[string]string{"name": x.args[1]}, &d, func() {
+		x.printf("%s is now named %s\n", x.cell(found.Name), x.cell(d.Device.Name))
 	})
 }
 

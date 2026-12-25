@@ -452,7 +452,7 @@ export function LinkToHome(props: {
     if (open) field.current?.focus();
     else if (cancelled.current) opener.current?.focus();
   }, [open]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (props.takeLostFocus && document.activeElement === document.body) opener.current?.focus();
   }, []);
   const input = readLinkInput(address);
@@ -725,7 +725,7 @@ function MakeHome(props: { home?: string; reload: () => void; notTold: (home: st
 
 function useTakeLostFocus<T extends HTMLElement>() {
   const at = useRef<T>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (document.activeElement === document.body) at.current?.focus();
   }, []);
   return at;

@@ -761,7 +761,7 @@
   }
 
   .dlist-row[aria-pressed="true"] {
-    background: color-mix(in srgb, var(--px-color-accent) 12%, transparent);
+    background: var(--px-color-selected);
   }
 
   .dlist-row:focus-visible {
