@@ -46,11 +46,11 @@ To make devices link through it, see [Home and devices](devices.md).
 
 ```bash
 pluxy settings set tls.cert=/path/fullchain.pem tls.key=/path/key.pem tls.enable=true
-pluxy restart --url http://127.0.0.1:7589
+pluxy restart
 ```
 
-The restart needs the `http` address, because core still answers there until it has restarted. Core
-picks up a renewed certificate in the same files without a restart.
+Core answers over `http` until it has restarted. It picks up a renewed certificate in the same files
+without a restart.
 
 ## Behind a reverse proxy
 
