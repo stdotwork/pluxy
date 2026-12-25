@@ -1,12 +1,14 @@
 package link
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/private"
@@ -50,6 +52,7 @@ func (f jsonFile[T]) remove() error {
 
 type deviceStore struct {
 	file      jsonFile[devicesFile]
+	copy      jsonFile[devicesFile]
 	broken    error
 	list      []storedDevice
 	openUntil time.Time
@@ -57,15 +60,57 @@ type deviceStore struct {
 }
 
 func openDevices(path string) *deviceStore {
-	s := &deviceStore{file: jsonFile[devicesFile]{path: path}}
-	f, _, err := s.file.load()
+	s := &deviceStore{file: jsonFile[devicesFile]{path: path}, copy: jsonFile[devicesFile]{path: strings.TrimSuffix(path, ".json") + "-copy.json"}}
+	f, found, err := s.file.load()
 	if err != nil {
-		s.broken = fmt.Errorf("%w: %s: %v; fix it, then restart pluxy (removing it unlinks every device)", ErrBroken, path, err)
-		log.Printf("error: link: %v. Until then devices cannot connect, and keep their link", s.broken)
-		return s
+		return s.cannotRead(path, err, "removing it unlinks every device")
+	}
+	fromOlderPluxy := found && !f.Whole
+	if fromOlderPluxy {
+		before, _, err := s.copy.load()
+		if err != nil {
+			return s.cannotRead(s.copy.path, err, "removing it lets every device have every account, also those limited to chosen ones")
+		}
+		f = f.withDroppedFrom(before)
 	}
 	s.list, s.openUntil, s.codes = f.Devices, f.OpenUntil, f.Codes
+	if fromOlderPluxy {
+		if err := s.write(f); err != nil {
+			log.Printf("error: %v", err)
+		}
+	}
 	return s
+}
+
+func (s *deviceStore) cannotRead(path string, err error, removing string) *deviceStore {
+	s.broken = fmt.Errorf("%w: %s: %v; fix it, then restart pluxy (%s)", ErrBroken, path, err, removing)
+	log.Printf("error: link: %v. Until then devices cannot connect, and keep their link", s.broken)
+	return s
+}
+
+func (f devicesFile) withDroppedFrom(before devicesFile) devicesFile {
+	f.Devices = slices.Clone(f.Devices)
+	for i := range f.Devices {
+		d := &f.Devices[i]
+		j := slices.IndexFunc(before.Devices, func(b storedDevice) bool { return b.ID == d.ID })
+		if j < 0 {
+			continue
+		}
+		b := before.Devices[j]
+		if d.LimitedTo == nil {
+			d.LimitedTo = b.LimitedTo
+		}
+		if b.Renamed && !d.Renamed {
+			d.Name, d.Renamed = b.Name, true
+		}
+		if d.TokenSHA256 == b.TokenSHA256 {
+			d.Code = cmp.Or(d.Code, b.Code)
+		}
+	}
+	if f.Codes == nil {
+		f.Codes = before.Codes
+	}
+	return f
 }
 
 func (s *deviceStore) keep(f devicesFile) error {
@@ -91,7 +136,11 @@ func (s *deviceStore) write(f devicesFile) error {
 		return s.broken
 	}
 	if len(f.Devices) == 0 && f.OpenUntil.IsZero() && !slices.ContainsFunc(f.Codes, storedCode.good) {
-		return s.file.remove()
+		return errors.Join(s.file.remove(), s.copy.remove())
+	}
+	f.Whole = true
+	if err := s.copy.save(f); err != nil {
+		return err
 	}
 	return s.file.save(f)
 }

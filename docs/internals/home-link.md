@@ -22,6 +22,7 @@ A link token opens the link routes and nothing else. The management API answers 
 | File | Side | Holds |
 | --- | --- | --- |
 | `state/devices.json` | Home | Each device (core id, name, OS, version, match phrase or join code ID, linked and last-seen times, last address, missing providers, long-lived credentials it was lent, highest usage record stored, the accounts it is limited to), link token hashes, join code hashes, until when linking is open |
+| `state/devices-copy.json` | Home | The same, for the way back from an older pluxy (see Chosen accounts) |
 | `credentials/.moves-taken` | Home | Moves taken for accounts later removed on the home, newest 1024 |
 | `state/home-link.json` | Device | Home's core id, name and known addresses; the link token |
 | `state/home-keys.json` | Device | Hashes, IDs, labels and masked forms of the home's client and quota keys |
@@ -196,7 +197,10 @@ lose their labels (`internal/core/devicelimit.go`). It refuses the device's move
 `lease.ask` for other accounts, since an account from a less trusted computer could pose as one it was
 not given, or send other devices' requests to an address of its choosing. Removing an account from the
 home removes it from every list, so a later account with that ID is not lent by accident. An older
-pluxy ignores the list, so a home that is downgraded lends everything again.
+pluxy ignores the list, so a home that is downgraded lends everything while it runs that version, and
+drops from `state/devices.json` what it does not know: these lists, given names and join codes, and the
+`whole` mark. A home that finds the mark missing takes them back from `state/devices-copy.json`, and
+answers 503 `unavailable` when it cannot read that copy.
 
 **Waiting for the home.** When a provider refuses a lent token, the device sends `lease.ask` and
 waits up to 5 seconds. Without a new token the account is `waiting_for_home`: requests go to other

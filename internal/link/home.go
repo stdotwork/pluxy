@@ -44,6 +44,7 @@ type storedDevice struct {
 }
 
 type devicesFile struct {
+	Whole     bool           `json:"whole,omitempty"`
 	Devices   []storedDevice `json:"devices"`
 	OpenUntil time.Time      `json:"open_until,omitzero"`
 	Codes     []storedCode   `json:"codes,omitempty"`

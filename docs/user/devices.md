@@ -366,6 +366,9 @@ in the backup. The new home keeps its own, and lends every device every account 
 - **The home cannot read `state/devices.json`.** The home answers every link call with 503 and
   refuses device commands, so it never overwrites the file. Its devices keep trying. Fix the file and
   restart the home. Deleting the file instead unlinks every device.
+- **You went back to an older pluxy on the home.** A version that cannot limit a device to chosen
+  accounts lends it every account for as long as it runs. The limits, names and join codes return
+  when you update again.
 - **Devices through the Tailscale share show `127.0.0.1`.** The share is a proxy on the home, and
   the home cannot tell the devices behind it apart. Their wrong keys also share one count, except
   where Tailscale runs as root.
