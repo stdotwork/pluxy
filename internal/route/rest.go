@@ -13,7 +13,7 @@ type rest struct {
 	probe uint64
 }
 
-func (r *rest) holds(now time.Time) bool { return r.until.After(now) || r.probe != 0 }
+func (r *rest) holds(now time.Time) bool { return TimeLeft(r.until, now) > 0 || r.probe != 0 }
 
 func (r *rest) begin(seq uint64, now time.Time) {
 	if seq != 0 && seq == r.probe {
@@ -78,7 +78,8 @@ func (s *State) restHealth(a *Account, now time.Time) (Health, bool) {
 	}
 	out := Health{State: HealthOK, Source: SourceBackoff, Failures: s.streaks[a.ID].failures(), Action: ActionWait,
 		Why: "it did not answer, so other accounts go first: " + blockWhy(b, k, kindIndex(blockCooldown))}
-	if until := b.rest.until; until.After(now) {
+	if TimeLeft(b.rest.until, now) > 0 {
+		until := wallEnd(b.rest.until, now)
 		out.Until = &until
 	}
 	return out, true

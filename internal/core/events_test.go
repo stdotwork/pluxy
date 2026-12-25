@@ -13,8 +13,10 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/events"
+	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/usage"
 	"github.com/stdotwork/pluxy/management"
+	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
@@ -206,6 +208,46 @@ func TestAccountChangedFollowsACooldownThatEndsByItself(t *testing.T) {
 	back, _ := awaitEvent[management.AccountChanged](t, sub, management.EventAccountChanged)
 	if late := time.Since(*cooling.Until); back.ID != "a" || back.OldState != "cooling" || back.State != "ok" || back.Until != nil || late > time.Second {
 		t.Fatalf("event %+v arrived %v after the cooldown ended, want cooling → ok within a second", back, late)
+	}
+	expectNoEvent(t, sub)
+}
+
+func recheckAccountsEvery(t *testing.T, d time.Duration) {
+	was := accountRecheck
+	accountRecheck = d
+	t.Cleanup(func() { accountRecheck = was })
+}
+
+func TestAccountChangedFollowsAWaitThatEndedWhileTheComputerSlept(t *testing.T) {
+	recheckAccountsEvery(t, 20*time.Millisecond)
+	r := startRulesCore(t)
+	sub := r.core.Events().Subscribe([]string{management.EventAccountChanged}, "")
+	defer sub.Close()
+	now := time.Now()
+	r.core.state.Load([]route.SavedBlock{{Account: "a", Scope: llm.ScopeCredential, Kind: "rate_limit", Source: route.SourceProvider, Until: now.Add(time.Hour)}}, now, nil)
+	if got, _ := awaitEvent[management.AccountChanged](t, sub, management.EventAccountChanged); got.State != "cooling" {
+		t.Fatalf("event = %+v, want cooling", got)
+	}
+	r.core.state.OnChange(func() {})
+	r.core.state.Reset(route.Account{ID: "a"}, now)
+	if got, _ := awaitEvent[management.AccountChanged](t, sub, management.EventAccountChanged); got.OldState != "cooling" || got.State != "ok" {
+		t.Fatalf("event = %+v, want cooling → ok though its timer still has an hour to go", got)
+	}
+}
+
+func TestAccountChangedComesOnceForAPause(t *testing.T) {
+	recheckAccountsEvery(t, 5*time.Millisecond)
+	r := startEchoCore(t, func(doc map[string]any) {
+		doc["routing"] = map[string]any{"pause_provider_after": 1}
+		doc["extension"].(map[string]any)["accounts"].([]any)[0].(map[string]any)["models"] = []string{"m", "down"}
+	})
+	sub := r.core.Events().Subscribe([]string{management.EventAccountChanged}, "")
+	defer sub.Close()
+	r.chatModel("down")
+	for {
+		if got, _ := awaitEvent[management.AccountChanged](t, sub, management.EventAccountChanged); got.Until != nil && time.Until(*got.Until) > 30*time.Second {
+			break
+		}
 	}
 	expectNoEvent(t, sub)
 }

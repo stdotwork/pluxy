@@ -130,7 +130,7 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 		}
 		for i := range st.blocks {
 			b := &st.blocks[i]
-			if !b.until.After(now) {
+			if !b.running(now) {
 				continue
 			}
 			if b.reason != nil && b.reason.Code == llm.CodeNotFound {

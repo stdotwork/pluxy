@@ -61,7 +61,9 @@ type block struct {
 	rest      rest
 }
 
-func (b *block) live(now time.Time) bool { return b.until.After(now) && !b.pass && !b.yields }
+func (b *block) running(now time.Time) bool { return TimeLeft(b.until, now) > 0 }
+
+func (b *block) live(now time.Time) bool { return b.running(now) && !b.pass && !b.yields }
 
 type scopeState struct {
 	blocks   [numBlockKinds]block
@@ -293,7 +295,7 @@ func (s *State) reserve(a *Account, model string, now time.Time) (uint64, bool) 
 	for _, k := range keys {
 		if st := s.scopes[k]; st != nil {
 			for i := range st.blocks {
-				if b := &st.blocks[i]; b.pass && b.until.After(now) {
+				if b := &st.blocks[i]; b.pass && b.running(now) {
 					b.pass, b.check = false, s.nextCheck(b.until, now)
 				}
 			}
@@ -659,8 +661,10 @@ func (s *State) hold(a *Account, model string, now time.Time) holdBack {
 			continue
 		}
 		for i := range st.blocks {
-			if b := &st.blocks[i]; b.live(now) && b.until.After(h.until) {
-				h.until, h.block, h.key, h.kind = b.until, b, k, i
+			if b := &st.blocks[i]; b.live(now) {
+				if until := wallEnd(b.until, now); until.After(h.until) {
+					h.until, h.block, h.key, h.kind = until, b, k, i
+				}
 			}
 		}
 	}
@@ -679,7 +683,7 @@ func (s *State) passing(a *Account, model string, now time.Time) bool {
 	for _, k := range keysFor(a, model) {
 		if st := s.scopes[k]; st != nil {
 			for i := range st.blocks {
-				if b := &st.blocks[i]; b.pass && b.until.After(now) {
+				if b := &st.blocks[i]; b.pass && b.running(now) {
 					return true
 				}
 			}
@@ -800,7 +804,7 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 		until = now.Add(fixed)
 	default:
 		step := b.level
-		if b.until.After(now) {
+		if b.running(now) {
 			step = max(step-1, 0)
 		} else {
 			b.prior = b.mark
@@ -818,7 +822,7 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 			b.rest.begin(seq, now)
 		}
 	}
-	if word && seq >= b.mark || until.After(b.until) {
+	if word && seq >= b.mark || TimeLeft(until, now) > TimeLeft(b.until, now) {
 		s.set(b, key, kind, until, source, why, now)
 		b.window, b.yields = e.QuotaWindowMinutes, yields
 	}
@@ -851,6 +855,7 @@ func (s *State) quotaLast(keys []scopeKey, now time.Time) (last block, other tim
 			continue
 		}
 		for i, b := range st.blocks {
+			b.until = wallEnd(b.until, now)
 			switch {
 			case !b.live(now):
 			case i == kindIndex(blockQuota) && b.told:

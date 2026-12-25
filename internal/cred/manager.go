@@ -349,7 +349,7 @@ func (m *Manager) LastRenewalError(r Record) *llm.Error {
 
 func (m *Manager) renewalError(r Record, rn *renewal, noteIsInFlight bool) *llm.Error {
 	var last *llm.Error
-	if rn != nil && rn.err != nil && rn.until.After(m.now()) {
+	if rn != nil && rn.err != nil && route.TimeLeft(rn.until, m.now()) > 0 {
 		last = rn.err
 	}
 	if r.Renewing == nil || noteIsInFlight {
@@ -439,8 +439,8 @@ func (m *Manager) Credential(ctx context.Context, extension, id string) (*protoc
 				out.Code = llm.CodeAuth
 			} else if heldGrant(e) {
 				out.Code, out.Retryable = llm.CodeAccountClosed, false
-			} else if until := m.retryAt(rec); until.After(now) {
-				out.RetryAfterMS = until.Sub(now).Milliseconds()
+			} else if left := route.TimeLeft(m.retryAt(rec), now); left > 0 {
+				out.RetryAfterMS = left.Milliseconds()
 			}
 			return nil, 0, out
 		}
@@ -458,8 +458,8 @@ func (m *Manager) waitingError(rec Record, now time.Time) *llm.Error {
 		msg += ": " + last.Message
 	}
 	out := credentialError(llm.CodeUnavailable, msg)
-	if until := m.retryAt(rec); until.After(now) {
-		out.RetryAfterMS = until.Sub(now).Milliseconds()
+	if left := route.TimeLeft(m.retryAt(rec), now); left > 0 {
+		out.RetryAfterMS = left.Milliseconds()
 	}
 	return out
 }
@@ -477,7 +477,7 @@ func (m *Manager) Rejected(ctx context.Context, id string, version uint64) bool 
 	}
 	m.mu.Lock()
 	rn := m.renewalFor(rec)
-	recent := rn != nil && rn.err == nil && m.now().Sub(rn.at) < renewedRecently
+	recent := rn != nil && rn.err == nil && route.TimeLeft(rn.at.Add(renewedRecently), m.now()) > 0
 	m.mu.Unlock()
 	if recent {
 		return false
@@ -548,7 +548,7 @@ func (m *Manager) due(rec Record) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rn := m.renewalFor(rec)
-	return rn == nil || !rn.until.After(now)
+	return rn == nil || route.TimeLeft(rn.until, now) <= 0
 }
 
 func (m *Manager) retryAt(r Record) time.Time {
@@ -587,7 +587,7 @@ func (m *Manager) renew(ctx context.Context, seen Record, force bool, reason str
 				m.mu.Unlock()
 				return cur, credentialError(llm.CodeUnavailable, "core is stopping, so it starts no credential renewal")
 			}
-			if rn := m.renewalFor(cur); !force && rn != nil && rn.until.After(m.now()) {
+			if rn := m.renewalFor(cur); !force && rn != nil && route.TimeLeft(rn.until, m.now()) > 0 {
 				m.mu.Unlock()
 				return cur, rn.err
 			}
@@ -618,7 +618,7 @@ func (m *Manager) renewLater(seen Record) {
 	if m.stopping || !ok || cur.Registration != seen.Registration || cur.Version != seen.Version || m.flights[seen.ID] != nil {
 		return
 	}
-	if rn := m.renewalFor(cur); rn != nil && rn.until.After(m.now()) {
+	if rn := m.renewalFor(cur); rn != nil && route.TimeLeft(rn.until, m.now()) > 0 {
 		return
 	}
 	m.startFlight(cur, false, m.timedReason(cur.Credential))

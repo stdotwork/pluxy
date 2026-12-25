@@ -199,3 +199,20 @@ func TestARestIsShown(t *testing.T) {
 		t.Errorf("health after a clear = %+v, want no rest", got)
 	}
 }
+
+func TestAnAccountThatDidNotAnswerGoesAfterOneThatAnswered404ForARequest(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("silent", "no-item", "free")...)
+	fails := func(i int, s script) { h.r.state.failure(h.r.accounts[i], "m", 0, s[0].Error, h.now, 0) }
+	fails(0, noAnswer())
+	h.now = h.now.Add(time.Second)
+	fails(1, itemMissing())
+	plan := planIDs(h.r.Plan(context.Background(), PlanRequest{Model: "m"}))
+	for _, a := range h.r.accounts {
+		h.on(a.ID, rateLimited(time.Hour))
+	}
+	h.run(h.req("m"))
+	h.wantAttempts("free", "no-item", "silent")
+	if !slices.Equal(plan, h.attempts) {
+		t.Errorf("plan = %v, the request tried %v", plan, h.attempts)
+	}
+}

@@ -9,7 +9,7 @@ import (
 
 func requestsOwn404(e *llm.Error) bool { return e.Code == llm.CodeNotFound && !e.Retryable }
 
-func (b *block) yielding(now time.Time) bool { return b.yields && b.until.After(now) }
+func (b *block) yielding(now time.Time) bool { return b.yields && b.running(now) }
 
 func (s *State) yields(a *Account, model string, now time.Time) bool {
 	s.mu.Lock()

@@ -54,6 +54,9 @@ func serveEchoFake() {
 			if call.Request.Model == "limited" {
 				return &llm.Error{Code: llm.CodeRateLimit, Message: "slow down", Status: 429, Scope: llm.ScopeCredential, RetryAfterMS: 1500}
 			}
+			if call.Request.Model == "down" {
+				return &llm.Error{Code: llm.CodeUnavailable, Message: "overloaded", Status: 503, Scope: llm.ScopeEndpoint}
+			}
 			seen, _ := json.Marshal(call.Request.Items)
 			if call.Request.Model == "quoting" {
 				raw, _ := json.Marshal(map[string]any{"error": map[string]any{"type": "none", "code": 7351, "message": "model test cannot read " + string(seen)}})

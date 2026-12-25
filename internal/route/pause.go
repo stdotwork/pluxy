@@ -266,8 +266,8 @@ func (s *State) pausedUntil(a *Account, now time.Time) (time.Time, *pause) {
 	switch {
 	case p == nil || p.until.IsZero():
 		return time.Time{}, nil
-	case now.Before(p.until):
-		return p.until, p
+	case TimeLeft(p.until, now) > 0:
+		return wallEnd(p.until, now), p
 	case p.probe != 0:
 		return now.Add(probeWait), p
 	}
@@ -310,7 +310,7 @@ func (s *State) prunePauses(cutoff time.Time) {
 }
 
 func (p *pause) error(now time.Time) *llm.Error {
-	wait := max(p.until.Sub(now), time.Second)
+	wait := max(TimeLeft(p.until, now), time.Second)
 	return &llm.Error{Code: llm.CodeUnavailable, Status: http.StatusServiceUnavailable, ProviderCode: ProviderPaused,
 		Paused: p.provider, RetryAfterMS: (wait + time.Millisecond - 1).Milliseconds(),
 		Message: fmt.Sprintf("%s failed %d times in a row (%s), so pluxy holds back its accounts; it tries again in %s",

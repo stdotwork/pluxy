@@ -12,6 +12,8 @@ import (
 
 const accountTimerSlack = 20 * time.Millisecond
 
+var accountRecheck = time.Minute
+
 type accountSeen struct {
 	publicID, name, label, provider, state, reason, source string
 	until                                                  time.Time
@@ -19,7 +21,7 @@ type accountSeen struct {
 }
 
 func (a accountSeen) shown() accountSeen {
-	return accountSeen{name: a.name, label: a.label, state: a.state, reason: a.reason, until: a.until, disabled: a.disabled}
+	return accountSeen{name: a.name, label: a.label, state: a.state, reason: a.reason, until: a.until.Round(time.Second), disabled: a.disabled}
 }
 
 type accountViews struct {
@@ -48,7 +50,7 @@ func (c *Core) startAccountEvents() {
 			if next := c.publishAccountChanges(m); next.IsZero() {
 				timer.Stop()
 			} else {
-				timer.Reset(max(time.Until(next), 0) + accountTimerSlack)
+				timer.Reset(min(max(time.Until(next), 0)+accountTimerSlack, accountRecheck))
 			}
 		}
 	}()
