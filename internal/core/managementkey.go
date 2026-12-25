@@ -2,10 +2,14 @@ package core
 
 import (
 	"bytes"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,6 +29,34 @@ var hashKey = server.HashKey
 
 func LocalKeyPath(configPath string) string {
 	return filepath.Join(StateDir(configPath), LocalKeyFile)
+}
+
+const (
+	localNonceHeader = "X-Pluxy-Nonce"
+	localProofHeader = "X-Pluxy-Proof"
+)
+
+func (c *Core) ProvesLocalKey(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if nonce := r.Header.Get(localNonceHeader); nonce != "" && len(nonce) <= 64 && r.URL.Path == "/healthz" {
+			w.Header().Set(localProofHeader, localProof(c.localKey, nonce))
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func AskForLocalProof(r *http.Request) (proven func(resp *http.Response, localKey string) bool) {
+	nonce := rand.Text()
+	r.Header.Set(localNonceHeader, nonce)
+	return func(resp *http.Response, localKey string) bool {
+		return localKey != "" && hmac.Equal([]byte(resp.Header.Get(localProofHeader)), []byte(localProof(localKey, nonce)))
+	}
+}
+
+func localProof(localKey, nonce string) string {
+	h := hmac.New(sha256.New, []byte(localKey))
+	h.Write([]byte("pluxy healthz " + nonce))
+	return hex.EncodeToString(h.Sum(nil))
 }
 
 func (c *Core) writeLocalKey() {
