@@ -49,6 +49,7 @@ type running struct {
 	provider    string
 	upstream    string
 	attempts    int
+	firstOutput time.Time
 }
 
 func (q *Requests) begin(r *http.Request, g *Generation, f clientFormat) (*http.Request, *trace, *running) {
@@ -126,6 +127,17 @@ func (e *running) attempt(a route.Attempt) {
 	e.mu.Unlock()
 }
 
+func (e *running) answering() {
+	if e == nil {
+		return
+	}
+	e.mu.Lock()
+	if e.firstOutput.IsZero() {
+		e.firstOutput = time.Now().UTC()
+	}
+	e.mu.Unlock()
+}
+
 func (e *running) byOperator() bool { return e != nil && e.stopped.Load() }
 
 func (e *running) view() management.RunningRequest {
@@ -136,6 +148,7 @@ func (e *running) view() management.RunningRequest {
 	e.mu.Lock()
 	v.Format, v.Model, v.Stream = e.format, e.model, e.stream
 	v.Account, v.AccountName, v.Provider, v.UpstreamModel, v.Attempts = e.account, e.accountName, e.provider, e.upstream, e.attempts
+	v.FirstOutputAt = e.firstOutput
 	e.mu.Unlock()
 	return v
 }

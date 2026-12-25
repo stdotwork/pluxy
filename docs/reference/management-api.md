@@ -300,7 +300,7 @@ Served by `manageroute.go`, `managechains.go`, `manageusage.go`, `managelogs.go`
 | `GET /routing/strategies` | Built-in and package strategies |
 | `GET /chains`; `PUT`, `DELETE /chains/{name}` | Fallback chains |
 | `GET /session-pins`; `PUT`, `DELETE /session-pins/{session}` | Session pins |
-| `GET /requests`, `POST /requests/{trace}/cancel` | Requests being served now |
+| `GET /requests`, `POST /requests/{trace}/cancel` | Requests being served now; `first_output_at` is missing while one still waits for its answer |
 | `GET /usage`, `/usage/events`, `/usage/export`; `POST /usage/import` | Totals, single requests, and moving usage between cores |
 | `GET /usage?split=<dimension>&flows=true` | The totals with two details for charts. `split` (`model`, `account`, `key`, `provider` or `device`) adds the series of each of the 24 busiest names, leaving out buckets without requests. `flows` adds the requests of every device, key and provider that worked together; no `device` means this pluxy, no `key` an extension |
 | `GET`, `DELETE /logs`; `GET /request-error-logs`, `/request-error-logs/{name}`, `/request-log-by-id/{id}` | Core's log and the logs of failed requests |

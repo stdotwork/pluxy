@@ -367,7 +367,9 @@ func TestRequestsEmptyAfterEveryEnding(t *testing.T) {
 			defer resp.Body.Close()
 			readChunk(t, bufio.NewReader(resp.Body), "first")
 			waitEntered(t, h, 1)
-			c.onlyRequest(t)
+			if got := c.onlyRequest(t); got.FirstOutputAt.Before(got.StartedAt) {
+				t.Errorf("a request that is answering has first_output_at %v, want a time after %v", got.FirstOutputAt, got.StartedAt)
+			}
 			cancel()
 			c.waitEmpty(t)
 			if e := c.lastEvent(t); e.ErrorCode != llm.CodeCancelled || e.Status != 200 {
@@ -384,7 +386,9 @@ func TestRequestsEmptyAfterEveryEnding(t *testing.T) {
 				failed <- err
 			}()
 			waitEntered(t, h, 1)
-			c.onlyRequest(t)
+			if got := c.onlyRequest(t); !got.FirstOutputAt.IsZero() {
+				t.Errorf("a request with no output yet has first_output_at %v", got.FirstOutputAt)
+			}
 			cancel()
 			if err := <-failed; err == nil {
 				t.Fatal("the request the client gave up got a reply")
