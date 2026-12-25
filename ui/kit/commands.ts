@@ -60,7 +60,11 @@ function rowHome(
       const view = place.views.find((v) => v.address === row.page);
       if (view) return { path: [place.label, view.label], icon: place.icon, address: view.address };
     }
-    return undefined;
+    const page = nav.pages.find((p) => p.id === row.page);
+    const place = nav.places.find((p) => p.place === page?.under);
+    return page && place
+      ? { path: [place.label, page.title], icon: place.icon, address: page.id }
+      : undefined;
   }
   const section = nav.sections.find((x) => x.id === row.section);
   const view = section?.views.find((x) => x.id === (row.view ?? ""));
@@ -94,6 +98,19 @@ export function pageCommands(nav: Nav): Command[] {
         href: `#/${v.address}`,
       });
     }
+  }
+  for (const page of nav.pages) {
+    const under = nav.places.find((p) => p.place === page.under);
+    if (!under || !VIEW_WORDS[page.id]) continue;
+    out.push({
+      id: `under:${page.id}`,
+      kind: "page",
+      label: page.title,
+      hint: under.label,
+      keywords: VIEW_WORDS[page.id],
+      icon: under.icon,
+      href: `#/${page.id}`,
+    });
   }
   for (const entry of nav.extensions)
     out.push({

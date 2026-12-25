@@ -2,23 +2,24 @@ import type { CoreSettings, RoutingStrategies, SettingsChange } from "../api/set
 import { strings } from "../strings";
 
 const t = strings("routing.rules", {
-  strategy: "How a group shares requests",
-  roundRobin: "Take turns",
-  roundRobinAbout: "Each account in the group takes the next request in turn.",
-  weighted: "Split by weight",
-  weightedAbout: "Accounts take requests in proportion to their weight.",
-  fillFirst: "Fill one first",
-  fillFirstAbout: "Uses the first account until it is busy or out, then the next.",
-  leastActive: "Least busy first",
+  soonestReset: "Use the one with most to spare",
+  soonestResetAbout:
+    "Good for getting the most out of your subscriptions: it compares what each account has left with the time until it resets, and passes over one about to hit its 5-hour limit.",
+  fillFirst: "Use one, then the next",
+  fillFirstAbout:
+    "Good when you have a favourite: it serves until it runs out, then the next in your order takes over.",
+  roundRobin: "Spread evenly",
+  roundRobinAbout: "Good for a lot of work at once: accounts take turns, so they run down together.",
+  weighted: "Spread by weight",
+  weightedAbout: "You say how big each account's share is. Good when one plan is much larger than another.",
+  leastActive: "Use the least busy",
   leastActiveAbout: "Sends each request to the account with the fewest requests running.",
-  soonestReset: "Soonest reset first",
-  soonestResetAbout: "Spends the limit that resets soonest first, so less of it goes unused.",
   fromPackage: "{about} Added by {package}; when it cannot answer in time, pluxy picks the account itself.",
   strategyMissing:
     "The extension that adds this strategy is not installed or is turned off, so pluxy uses {fallback} until it is back.",
   affinity: "Keep a conversation on one account",
   affinityAbout:
-    "Keeps a coding tool's conversation on the account it started on, so the AI service's cache keeps working.",
+    "A coding tool's conversation stays on the account it started on, so the AI service's cache keeps working and it uses less quota.",
   ttl: "Release a quiet conversation after (minutes)",
   ttlAbout: "How long after its last request a conversation keeps its account.",
   rounds: "Extra rounds when every account fails",
@@ -37,7 +38,7 @@ const t = strings("routing.rules", {
   limitResets: "Show tools when a limit resets",
   quotaRefresh: "Read each account's limits again after (minutes)",
   quotaRefreshAbout:
-    "How old an account's usage reading may get before pluxy asks the AI service again, so Home and the soonest-reset choice stay current. 0 never reads it.",
+    "How old an account's usage reading may get before pluxy asks the AI service again, so Home and the choice of account stay current. 0 never reads it.",
   explain: "Say in replies how pluxy routed them",
   explainAbout:
     "Adds the X-Pluxy-* headers (the account, provider and tries) and pluxy's part of error replies. Off, replies look as the AI service sent them.",
@@ -67,7 +68,7 @@ const t = strings("routing.rules", {
   tooFine: "Enter 0, or {least} or more.",
 });
 
-export type RuleKind = "strategy" | "switch" | "text" | "number";
+export type RuleKind = "switch" | "text" | "number";
 
 export interface RuleDef {
   key: string;
@@ -83,7 +84,6 @@ export interface RuleDef {
 const MONTH_SECONDS = 2_592_000;
 
 export const RULES: readonly RuleDef[] = [
-  { key: "routing.strategy", kind: "strategy" },
   { key: "routing.session_affinity.enabled", kind: "switch" },
   { key: "routing.session_affinity.ttl_ms", kind: "number", min: 1, max: 43_200, perShown: 60_000 },
   { key: "routing.request_retry", kind: "number", min: 0, max: 1000, whole: true, nullable: true },
@@ -124,6 +124,14 @@ export const RULES: readonly RuleDef[] = [
   },
 ];
 
+const BY_KEY = new Map<string, RuleDef>(RULES.map((def) => [def.key, def]));
+
+export function ruleDef(key: string): RuleDef {
+  const def = BY_KEY.get(key);
+  if (!def) throw new Error(`unknown routing rule: ${key}`);
+  return def;
+}
+
 export interface RuleWords {
   name: string;
   about: string;
@@ -131,7 +139,6 @@ export interface RuleWords {
 }
 
 const WORDS: Record<string, () => RuleWords> = {
-  "routing.strategy": () => ({ name: t("strategy"), about: "" }),
   "routing.session_affinity.enabled": () => ({ name: t("affinity"), about: t("affinityAbout") }),
   "routing.session_affinity.ttl_ms": () => ({ name: t("ttl"), about: t("ttlAbout") }),
   "routing.request_retry": () => ({
@@ -193,11 +200,11 @@ export function withPackageStrategies(
 }
 
 export const strategies = (): StrategyOption[] => [
+  { value: "soonest-reset", label: t("soonestReset"), about: t("soonestResetAbout") },
+  { value: "fill-first", label: t("fillFirst"), about: t("fillFirstAbout") },
   { value: "round-robin", label: t("roundRobin"), about: t("roundRobinAbout") },
   { value: "weighted", label: t("weighted"), about: t("weightedAbout") },
-  { value: "fill-first", label: t("fillFirst"), about: t("fillFirstAbout") },
   { value: "least-active", label: t("leastActive"), about: t("leastActiveAbout") },
-  { value: "soonest-reset", label: t("soonestReset"), about: t("soonestResetAbout") },
 ];
 
 export const settingAt = (settings: CoreSettings, key: string): unknown =>
