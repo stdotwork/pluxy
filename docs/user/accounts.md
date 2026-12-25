@@ -165,6 +165,50 @@ stays off until you turn it on.
 When routing has taken an account out after failures and you have fixed the cause,
 `pluxy account clear <id>` lets it serve again at once.
 
+## Who may use an account
+
+Every tool that pluxy connects has its own key, so an account can be kept for some tools, or kept out of
+some:
+
+```bash
+pluxy account set <id> only_for=codex          # nothing but Codex uses it
+pluxy account set <id> not_for=claude-code     # everything but Claude Code
+pluxy account set <id> only_for=null           # every tool again
+```
+
+Both take several names (`codex,opencode`), and the ID of any client key (`pluxy key list`). In the
+panel, use **Who may use it** in the account's settings, or **Only for…** beside an account on
+Accounts › Order & fallbacks after you pick a tool.
+
+pluxy never uses an account for a tool or key it is not kept for:
+
+- When only such accounts have room, the request fails with a usage limit, and the message says that
+  accounts kept for others were not used.
+- It does not cross to another kind of account because of it. Keeping a subscription for Codex does not
+  move Claude Code to an API key that costs money. A fallback chain can.
+- A conversation that is on the account moves to another one with its next message.
+- Naming the account in a request or pinning a session to it does not open it.
+- A tool whose key you remove, or a request sent without a key, cannot use an account with `only_for`.
+
+`pluxy route <model> --for codex` shows what pluxy would use now for Codex.
+
+### A key for someone else
+
+Give a friend a key of their own, with an end and only the accounts you choose:
+
+```bash
+pluxy key add --label sam --ends 1d --accounts work,play
+```
+
+`--ends` takes a length (`12h`, `1d`, `1w`), a day (its end) or a time. In the panel, this is
+**Tools › New key**. The key sees only its own accounts and their models. An account you add later is not
+among them. When the key ends, its requests are refused with a message that says when it ended, and it
+stays in the list so you can give it more time with `pluxy key set <id> ends=1d`. A request that is
+already running finishes.
+
+A key's accounts and an account's rule both count: `accounts` does not open an account that is kept for
+something else. Both also apply on [linked computers](devices.md#accounts-and-keys-with-a-limit).
+
 ## Paid usage
 
 Some plans let the provider bill you once the plan's limits are used up: Claude's Extra Usage, Codex
