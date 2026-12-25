@@ -220,32 +220,37 @@ func upstreamBodyFor(req llm.Request, format string, s settings, cacheScope stri
 }
 
 func withStreamUsage(body []byte) []byte {
-	var top map[string]json.RawMessage
-	if jsonscan.Unmarshal(body, &top) != nil || top == nil {
+	if !isObject(body) {
 		return body
 	}
-	var opts map[string]json.RawMessage
-	if raw, ok := top["stream_options"]; ok && string(raw) != "null" {
-		if jsonscan.Unmarshal(raw, &opts) != nil || opts == nil {
-			return body
+	var space [32]jsonscan.Member
+	members := jsonscan.AppendMembers(space[:0], body)
+	var had *jsonscan.Member
+	for i := range members {
+		if names(members[i].Key, "stream_options") {
+			had = &members[i]
 		}
 	}
-	if opts == nil {
-		opts = map[string]json.RawMessage{}
+	const usage = `{"include_usage":true}`
+	switch {
+	case len(members) == 0:
+		return []byte(`{"stream_options":` + usage + `}`)
+	case had == nil:
+		end := members[len(members)-1].End
+		return slices.Concat(body[:end], []byte(`,"stream_options":`+usage), body[end:])
+	case jsonscan.IsNull(had.Value):
+		return slices.Concat(body[:had.Start], []byte(usage), body[had.End:])
 	}
-	if string(opts["include_usage"]) == "true" {
+	var opts map[string]json.RawMessage
+	if jsonscan.Unmarshal(had.Value, &opts) != nil || opts == nil || string(opts["include_usage"]) == "true" {
 		return body
 	}
 	opts["include_usage"] = json.RawMessage("true")
-	var err error
-	if top["stream_options"], err = jsonscan.Marshal(opts); err != nil {
-		return body
-	}
-	out, err := jsonscan.Marshal(top)
+	value, err := jsonscan.Marshal(opts)
 	if err != nil {
 		return body
 	}
-	return out
+	return slices.Concat(body[:had.Start], value, body[had.End:])
 }
 
 func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, error) {

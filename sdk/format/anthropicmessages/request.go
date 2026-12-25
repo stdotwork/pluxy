@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/sdk/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -591,6 +592,9 @@ func partsResult(raw json.RawMessage, path string) ([]llm.Part, string, bool) {
 func compactJSON(raw json.RawMessage) (string, error) {
 	if len(raw) == 0 {
 		return "{}", nil
+	}
+	if b, ok := jsonscan.AppendCompact(make([]byte, 0, len(raw)), raw, 0); ok {
+		return string(b), nil
 	}
 	var buf bytes.Buffer
 	if err := json.Compact(&buf, raw); err != nil {
