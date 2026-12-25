@@ -108,12 +108,87 @@ func TestAPersonOnALinkedDeviceCanInstallAnExtensionTheHomeRunsAndTheDeviceLacks
 	if v, err := c.Install(context.Background(), InstallRequest{ID: "acme/themes", Registry: "bundled", Enable: true}); err != nil || !v.Enabled {
 		t.Errorf("installing what the home runs = %+v, %v; want it installed and on", v, err)
 	}
-	for _, id := range []string{"acme/themes", "acme/off"} {
-		var refused *homePackageError
-		if _, err := c.Install(context.Background(), InstallRequest{ID: id, Registry: "bundled", Enable: true}); !errors.As(err, &refused) {
-			t.Errorf("installing %s = %v, want it left to the home", id, err)
+	var refused *homePackageError
+	if _, err := c.Install(context.Background(), InstallRequest{ID: "acme/off", Registry: "bundled", Enable: true}); !errors.As(err, &refused) {
+		t.Errorf("installing what the home has turned off = %v, want it left to the home", err)
+	}
+}
+
+func linkedDeviceRunningTheHomesThemes(t *testing.T) *Core {
+	t.Helper()
+	c := restartLinked(t, startBundledDevice(t, "acme/themes"), homePackage("acme/themes", true))
+	waitUntil(t, "the device installed the home's extension by itself", func() bool { return c.cur.Load().pkgs["acme/themes"].Enabled })
+	return c
+}
+
+func commitThemes(t *testing.T, c *Core, req InstallRequest, checkHome bool, alter func(*packages.Staged)) (PackageView, error) {
+	t.Helper()
+	staged, err := c.fetch(context.Background(), packages.Request{Source: packages.Source{Kind: packages.SourceRegistry, Registry: "bundled", ID: "acme/themes"}, Trial: req.Trial})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if alter != nil {
+		alter(staged)
+	}
+	return c.commit(staged, req, checkHome)
+}
+
+func TestInstallingWhatTheDeviceJustInstalledForItsHomeSucceedsAndChangesNothing(t *testing.T) {
+	c := linkedDeviceRunningTheHomesThemes(t)
+	before := c.cur.Load()
+	v, err := c.Install(context.Background(), InstallRequest{ID: "acme/themes", Registry: "bundled", Enable: true})
+	if err != nil || !v.Enabled || v.Version != "1.0.0" {
+		t.Errorf("installing what the device just installed = %+v, %v; want it installed and on", v, err)
+	}
+	c.pkgOps.Lock()
+	defer c.pkgOps.Unlock()
+	otherTrust := func(s *packages.Staged) { s.Tier, s.Signer = packages.TierUnverified, "someone" }
+	if _, err := commitThemes(t, c, InstallRequest{Enable: true}, true, otherTrust); err != nil {
+		t.Errorf("installing the same copy with another trust = %v, want it done as it is", err)
+	}
+	if c.cur.Load() != before {
+		t.Error("a person's install of what the device already has changed its state")
+	}
+	if _, err := commitThemes(t, c, InstallRequest{Enable: true}, false, otherTrust); err != nil {
+		t.Errorf("installing the same copy for the home = %v", err)
+	}
+	if p := c.cur.Load().pkgs["acme/themes"]; p.Signer != "someone" {
+		t.Errorf("installing for the home recorded the signer %q, want the new one", p.Signer)
+	}
+}
+
+func TestAPersonsInstallThatWouldChangeTheHomesExtensionIsRefused(t *testing.T) {
+	c := linkedDeviceRunningTheHomesThemes(t)
+	c.pkgOps.Lock()
+	defer c.pkgOps.Unlock()
+	refused := func(t *testing.T, req InstallRequest, alter func(*packages.Staged)) {
+		t.Helper()
+		before := c.cur.Load()
+		var held *homePackageError
+		if _, err := commitThemes(t, c, req, true, alter); !errors.As(err, &held) {
+			t.Errorf("the install = %v, want it left to the home", err)
+		}
+		if c.cur.Load() != before {
+			t.Error("the refused install changed the device's state")
 		}
 	}
+	for name, tc := range map[string]struct {
+		req   InstallRequest
+		alter func(*packages.Staged)
+	}{
+		"another version":                 {alter: func(s *packages.Staged) { s.Version = "2.0.0" }},
+		"the same version, other files":   {alter: func(s *packages.Staged) { s.SHA256 = strings.Repeat("0", 64) }},
+		"another source":                  {alter: func(s *packages.Staged) { s.Source.Registry, s.Registry = "other", "other" }},
+		"a trial":                         {req: InstallRequest{Trial: true}},
+		"the same copy, asked to replace": {req: InstallRequest{Replace: true}},
+	} {
+		tc.req.Enable = true
+		t.Run(name, func(t *testing.T) { refused(t, tc.req, tc.alter) })
+	}
+	if _, err := c.setEnabled("acme/themes", false); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("installed but turned off", func(t *testing.T) { refused(t, InstallRequest{Enable: true}, nil) })
 }
 
 func TestSetupOnALinkedDeviceLeavesTheHomesExtensionsToTheHome(t *testing.T) {
