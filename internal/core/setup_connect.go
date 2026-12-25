@@ -568,6 +568,10 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 		if err != nil {
 			return nil, "", nil, err
 		}
+		var before claudeReadBack
+		if json.Unmarshal(p.Settings, &before) == nil && before.MaxContextTokens == nil {
+			input["max_context_tokens"] = claudeCodeWindow(input, served)
+		}
 		s := c.cur.Load()
 		input["picker"] = claudeCodePicker(served, func(ext string) string { return c.providerTitle(s, ext) })
 		startup, _ := input["startup_model"].(string)

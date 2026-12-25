@@ -57,6 +57,11 @@ Desktop takes only Claude model names; for another model, give it a Claude name 
 [model alias](routing.md#model-names). Connecting Claude Code again replaces any model your accounts
 no longer serve, and any alias set as the model of one of its tiers.
 
+Claude Code compacts a conversation when its context window fills up. The first connect sets that window
+to 1M tokens, or to the shortest window among the other providers' models it uses, and never below 200K.
+Claude Code itself stops at a Claude model's own window. Connecting again keeps the window you have:
+disconnect and connect to get a new one.
+
 ## After changing pluxy's address
 
 pluxy listens on port 7589, or the next free one at its first start, and keeps that port. When you
