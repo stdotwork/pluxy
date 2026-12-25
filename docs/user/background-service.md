@@ -37,6 +37,10 @@ pluxy service restart
 A stopped service starts again at the next boot or sign-in. `pluxy stop` stops pluxy whether it runs
 as a service or not, and `pluxy restart` restarts core in place without the service manager.
 
+Use `pluxy restart` while coding tools are working: running requests finish first, for up to 2½ minutes,
+and new ones wait instead of failing. `pluxy service restart` refuses new requests at once and ends the
+running ones after 10 seconds.
+
 On Windows, a sign-in task disabled in Task Scheduler can be stopped but not started or restarted.
 Enable the task `pluxy service status` names, then try again.
 
