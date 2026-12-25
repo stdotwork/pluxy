@@ -127,7 +127,7 @@ type Node struct {
 	onHome         func(home string)
 	onLeases       func(home string, accounts []json.RawMessage, keep []string)
 	online         *peer
-	missing        []string
+	missing        []management.MissingProvider
 	missingOut     chan struct{}
 	statusOut      chan struct{}
 	statusEvery    time.Duration
@@ -136,6 +136,7 @@ type Node struct {
 	running        []management.ComputerRequest
 	runningOut     chan struct{}
 	onOnline       func()
+	onInstall      func()
 	onChange       func()
 	encrypts       func(ctx context.Context, addr netip.Addr) bool
 	keys           keptCopy[HomeKeys]
@@ -230,50 +231,6 @@ func (n *Node) OnOnline(f func()) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.onOnline = f
-}
-
-func (n *Node) SetMissing(extensions []string) {
-	n.mu.Lock()
-	n.missing = boundMissing(extensions)
-	n.mu.Unlock()
-	select {
-	case n.missingOut <- struct{}{}:
-	default:
-	}
-}
-
-func boundMissing(extensions []string) []string {
-	out := []string{}
-	for _, e := range slices.Sorted(slices.Values(extensions)) {
-		if len(out) == maxMissing {
-			break
-		}
-		if e != "" && (len(out) == 0 || out[len(out)-1] != e) {
-			out = append(out, e)
-		}
-	}
-	return out
-}
-
-func (n *Node) sendMissing(ctx context.Context, p *peer) {
-	var sent []string
-	for {
-		n.mu.Lock()
-		cur := n.missing
-		n.mu.Unlock()
-		if !slices.Equal(cur, sent) {
-			if err := p.send(ctx, missingMessage{Type: msgMissing, Extensions: cur}); err != nil {
-				log.Printf("link: telling the home which providers this device lacks: %v", err)
-				return
-			}
-			sent = cur
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-n.missingOut:
-		}
-	}
 }
 
 func (n *Node) OnChange(f func()) {
@@ -987,6 +944,15 @@ func (n *Node) fromHome(p *peer, l *homeLink) handlers {
 				return nil
 			}
 			n.keep(l, func() { n.settings.set(l.HomeID, m.HomeSettings) })
+			return nil
+		},
+		msgInstall: func(context.Context, json.RawMessage) error {
+			n.mu.Lock()
+			f := n.onInstall
+			n.mu.Unlock()
+			if f != nil {
+				f()
+			}
 			return nil
 		},
 		msgName: on(func(_ context.Context, m message) error {

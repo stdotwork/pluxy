@@ -55,7 +55,7 @@ func (l *lentProviders) gaveUp(ext string) bool {
 func reportedMissing(c *Core) []string {
 	c.lentProviders.mu.Lock()
 	defer c.lentProviders.mu.Unlock()
-	return slices.Clone(c.lentProviders.reported)
+	return slices.Clone(c.lentProviders.missing)
 }
 
 const lentPackage = "acme/themes"

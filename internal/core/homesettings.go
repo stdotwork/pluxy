@@ -106,11 +106,20 @@ func sharedPackages(pkgs packages.State) []link.HomePackage {
 	for _, p := range pkgs.Sorted() {
 		shared := link.HomePackage{ID: p.ID, Enabled: p.Enabled}
 		if !p.Trial {
-			shared.Version = p.Version
+			shared.Version, shared.Source = p.Version, homeSource(p)
 		}
 		out = append(out, shared)
 	}
 	return out
+}
+
+func homeSource(p packages.Installed) packages.Source {
+	src := p.From()
+	src.Commit = ""
+	if src.Kind == packages.SourceFile || src.Kind == packages.SourceFolder || src.Redacted() != src {
+		return packages.Source{}
+	}
+	return src
 }
 
 func (c *Core) takeHomeSettings(s link.HomeSettings) bool {

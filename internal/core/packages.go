@@ -265,8 +265,9 @@ func (c *Core) InstallUpload(ctx context.Context, body io.Reader, req InstallReq
 
 func (c *Core) commit(staged *packages.Staged, req InstallRequest, checkHome bool) (PackageView, error) {
 	id := staged.ID
-	if checkHome {
-		if err := c.refuseHomePackage(id); err != nil {
+	if _, here := c.cur.Load().pkgs[id]; checkHome {
+		if home, on := c.homePackageState(id); home != "" && (here || !on) {
+			err := &homePackageError{id: id, home: home}
 			staged.Discard()
 			return PackageView{}, err
 		}

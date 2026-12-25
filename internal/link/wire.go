@@ -55,6 +55,7 @@ const (
 	msgLeases   = "leases"
 	msgLeaseAsk = "lease.ask"
 	msgMissing  = "providers.missing"
+	msgInstall  = "providers.install"
 	msgStatus   = "status"
 
 	msgAddresses = "addresses"
@@ -88,8 +89,9 @@ type leaseAsk struct {
 }
 
 type missingMessage struct {
-	Type       string   `json:"type"`
-	Extensions []string `json:"extensions"`
+	Type       string                       `json:"type"`
+	Extensions []string                     `json:"extensions"`
+	Providers  []management.MissingProvider `json:"providers"`
 }
 
 type addressesMessage struct {
