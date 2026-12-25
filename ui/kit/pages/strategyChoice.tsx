@@ -8,7 +8,7 @@ import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Notice, Switch, useKit, useLoad } from "../ui";
 import { type StrategyOption, settingAt, strategies, withPackageStrategies } from "./routing.rules";
-import { useSave } from "./routingRules";
+import { useSaveSetting } from "./saveSetting";
 import { lockedBecause, useSettingInfo } from "./settingsSchema";
 
 const t = strings("routing.strategies", {
@@ -34,7 +34,7 @@ interface ChoiceProps {
 export function KeepConversations(props: ChoiceProps) {
   const p = usePrivacy();
   const locked = lockedBecause(useSettingInfo(KEEP), props.format, p);
-  const { save } = useSave(props.settings, props.reload);
+  const save = useSaveSetting(props.settings, props.reload);
   const s = useSetting(settingAt(props.settings, KEEP) === true, (on: boolean) => save(KEEP, on));
   return (
     <section class="rs-keep" aria-label={t("keep")}>
@@ -56,7 +56,7 @@ export function StrategyChoice(props: ChoiceProps) {
   const p = usePrivacy();
   const group = useId();
   const info = useSettingInfo(KEY);
-  const { save } = useSave(props.settings, props.reload);
+  const save = useSaveSetting(props.settings, props.reload);
   const listed = useLoad("strategies", api.routingStrategies);
   const selected = String(settingAt(props.settings, KEY));
   const s = useSetting<string>(selected, (value) => save(KEY, value));

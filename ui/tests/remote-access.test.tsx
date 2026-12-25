@@ -4,12 +4,12 @@ import { api, type NetworkMethod, type NetworkStatus } from "../kit/api";
 import { Toasts } from "../kit/base/toasts";
 import { createEventHub } from "../kit/events";
 import type { Host, Method, Reply } from "../kit/host";
-import { buildNav } from "../kit/nav";
-import { corePages } from "../kit/pages/core";
-import { type RemoteAccessOptions, RemoteAccessPage } from "../kit/pages/remoteAccess";
+import { AccessPage } from "../kit/pages/access";
+import type { AccessOptions } from "../kit/pages/remoteAccess";
 import { PrivacyState } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+import { SETTINGS_SCHEMA } from "./settingsSchema";
 
 const unmounts: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -52,7 +52,7 @@ type Call = { method: Method; path: string };
 function world(
   start: NetworkStatus,
   fail?: { status: number; code: string; message: string; fix?: string },
-  options?: RemoteAccessOptions,
+  options?: AccessOptions,
 ) {
   const calls: Call[] = [];
   const state = { status: start };
@@ -64,6 +64,15 @@ function world(
   const host: Host = {
     call: async <T,>(method: Method, path: string) => {
       calls.push({ method, path });
+      if (path === "/settings/schema") return reply<T>(200, SETTINGS_SCHEMA);
+      if (path === "/settings")
+        return reply<T>(200, {
+          listen: "127.0.0.1:7589",
+          tls: { enable: false, cert: "", key: "" },
+          management_allow_remote: false,
+          from_this_computer: true,
+        });
+      if (path === "/config") return reply<T>(200, { format: "json", hash: "h", content: "{}" });
       if (method === "GET" && path === "/network") return reply<T>(200, state.status);
       if (path === "/network/tailscale/share") {
         if (fail) return { status: fail.status, error: fail } as Reply<T>;
@@ -97,7 +106,7 @@ function world(
   const mount = async () => {
     const m = await mountIn(
       <KitContext.Provider value={kit}>
-        <RemoteAccessPage options={options} />
+        <AccessPage options={options} />
       </KitContext.Provider>,
     );
     unmounts.push(m.unmount);
@@ -106,10 +115,14 @@ function world(
   return { calls, state, mount };
 }
 
-const shareSwitch = (root: FakeNode) =>
-  all(root, "input").find((i) =>
-    i.attributes.some((a) => a.name === "role" && a.value === "switch"),
-  ) as FakeNode;
+const shareSwitch = (root: FakeNode) => {
+  const row = all(root, "div").find(
+    (d) =>
+      d.attributes.some((a) => a.name === "data-part" && a.value === "setting-row") &&
+      d.textContent.startsWith("Share on your tailnet"),
+  );
+  return all(row as FakeNode, "input")[0] as FakeNode;
+};
 
 const flip = async (input: FakeNode, checked: boolean) => {
   await act(async () => {
@@ -131,17 +144,14 @@ const press = async (root: FakeNode, label: string) => {
 test("shows how other computers reach pluxy, and shares it on the tailnet", async () => {
   const w = world({ methods: [local("127.0.0.1:7589"), tailscale({ state: "off" })] });
   const m = await w.mount();
-  expect(m.text()).toContain("pluxy listens on 127.0.0.1:7589 over http.");
   expect(m.text()).not.toContain("firewall");
-  expect(m.text()).toContain("To fix: pluxy serve --listen 0.0.0.0:7589");
+  expect(m.text()).not.toContain("core listens only on this computer");
   expect(m.text()).toContain("On tailnet lab.ts.net as homebox.");
-  expect(m.text()).toContain("Not shared");
   expect(m.text()).toContain("1 of 1 online");
   expect(m.text()).toContain("laptop");
   await flip(shareSwitch(m.root), true);
   expect(w.calls.some((c) => c.method === "POST" && c.path === "/network/tailscale/share")).toBe(true);
   expect(m.text()).toContain(`Shared at ${SHARED}.`);
-  expect(m.text()).toContain("Shared on tailnet");
   expect(shareSwitch(m.root).checked).toBe(true);
 });
 
@@ -169,7 +179,6 @@ test("shows a broken share and keeps the stop control available while Tailscale 
   const method = tailscale({ state: "trouble", url: SHARED }, "not_running");
   const w = world({ methods: [method] });
   const m = await w.mount();
-  expect(m.text()).toContain("Share needs attention");
   expect(m.text()).toContain(`Shared at ${SHARED}, but the share does not work now.`);
   expect(shareSwitch(m.root).checked).toBe(true);
   await flip(shareSwitch(m.root), false);
@@ -188,7 +197,7 @@ test("says what fixes a share Tailscale refuses, and reads the network again", a
     },
   );
   const m = await w.mount();
-  const reads = () => w.calls.filter((c) => c.method === "GET").length;
+  const reads = () => w.calls.filter((c) => c.method === "GET" && c.path === "/network").length;
   const before = reads();
   await flip(shareSwitch(m.root), true);
   expect(m.text()).toContain("MagicDNS is off on this tailnet");
@@ -199,15 +208,9 @@ test("says what fixes a share Tailscale refuses, and reads the network again", a
 test("offers a local address to try even when Tailscale cannot share", async () => {
   const w = world({ methods: [local("0.0.0.0:7589"), tailscale({ state: "off" }, "not_running")] });
   const m = await w.mount();
-  expect(m.text()).not.toContain("Other computers on your network can reach pluxy.");
   expect(m.text()).toContain("http://192.168.1.20:7589");
-  expect(m.text()).toContain("From another computer on your network, try an address from the list.");
-  expect(m.text()).toContain("A firewall or your network settings may block the connection.");
+  expect(m.text()).toContain("If none answers, a firewall may be in the way.");
   expect(m.text()).toContain("Tailscale has to run on this computer first.");
-});
-
-test("Remote access lives under Settings", () => {
-  expect(buildNav(corePages()).sections.find((s) => s.id === "remote")?.address).toBe("settings/remote");
 });
 
 test("the app's own Tailscale setup shows in the Tailscale group, in place of the sign-in link", async () => {
@@ -223,7 +226,7 @@ test("the app's own Tailscale setup shows in the Tailscale group, in place of th
   const m = await w.mount();
   expect(m.text()).toContain("app setup row");
   expect(all(m.root, "a").some((a) => a.textContent === "Sign in to Tailscale")).toBe(false);
-  const reads = () => w.calls.filter((c) => c.method === "GET").length;
+  const reads = () => w.calls.filter((c) => c.method === "GET" && c.path === "/network").length;
   const before = reads();
   await act(async () => refreshes[refreshes.length - 1]?.());
   await settle();

@@ -129,7 +129,6 @@
     text-decoration-color: currentColor;
   }
 
-  .another-tool-foot-link,
   .another-tool-back-link {
     display: inline-flex;
     flex: none;
@@ -144,7 +143,6 @@
     transition: color var(--t);
   }
 
-  .another-tool-foot-link:hover,
   .another-tool-back-link:hover {
     color: var(--px-color-text);
   }

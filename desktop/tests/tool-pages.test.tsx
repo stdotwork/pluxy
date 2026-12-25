@@ -2028,7 +2028,6 @@ describe("OpenCode, Oh My Pi, Grok Build, Hermes Agent and Pi", () => {
     ch.reads[0]?.answer(pi("not-configured", false, plugin(false)));
     await settle();
     expect(page.text()).toContain("Not installed");
-    await page.info("About Pi plugin");
     expect(page.text()).toContain("The plugin lets Pi reach pluxy.");
     expect(page.hasButton("Connect Pi")).toBe(false);
     expect(page.hasButton("Update plugin")).toBe(false);
@@ -2057,7 +2056,6 @@ describe("OpenCode, Oh My Pi, Grok Build, Hermes Agent and Pi", () => {
     await settle();
     expect(ahead.text()).toContain("Version 1.1.0");
     expect(ahead.text()).not.toContain("is ready");
-    await ahead.info("About Pi plugin");
     expect(ahead.text()).toContain("The plugin lets Pi reach pluxy.");
     expect(ahead.hasButton("Update plugin")).toBe(false);
     const ch = channel();

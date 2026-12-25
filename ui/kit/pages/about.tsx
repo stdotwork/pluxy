@@ -4,7 +4,7 @@ import { BrandLockup } from "../brand";
 import { MANAGEMENT_API, mismatchOf } from "../compat";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
-import { Phases, SettingRow } from "../parts";
+import { Phases } from "../parts";
 import { usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
 import type { PageDef } from "../shell";
@@ -12,7 +12,6 @@ import { strings } from "../strings";
 import { Facts, Notice, PageHead, useKit, useLoad, when } from "../ui";
 import { CopyButton } from "./copyButton";
 import { SettingGroup, SettingsColumn } from "./settingGroup";
-import { LinkRow } from "./settingRows";
 
 const t = strings("about", {
   title: "About",
@@ -34,18 +33,9 @@ const t = strings("about", {
   aboutFailed: "Could not read pluxy's version",
   aboutFailedHelp: "Check that pluxy is still running, then try again.",
   copyUrl: "Copy {url}",
-  startWithComputer: "Start with the computer",
-  startWithComputerAbout:
-    "pluxy starts again after this computer restarts only when it runs as a service. On the computer pluxy runs on, run this once:",
-  startWithComputerApp: "Turn on Keep pluxy running when the app is closed, under Where pluxy runs.",
-  openConnection: "Open Where pluxy runs",
-  copyCommand: "Copy {command}",
 });
 
-const SERVICE_INSTALL = "pluxy service install";
-
 export interface AboutOptions {
-  startWithComputer?: "command" | "app" | "hidden";
   appVersion?: () => Promise<string | undefined>;
 }
 
@@ -82,11 +72,10 @@ export function AboutPage(props: { options?: AboutOptions }) {
   const status = useLoad("status", api.status);
   const s = status.data;
   const app = useLoad("version", appVersionLoad(props.options?.appVersion)).data?.version;
-  const startRow = props.options?.startWithComputer ?? "command";
   return (
     <>
       <PageHead title={t("title")} />
-      <SettingsColumn search>
+      <SettingsColumn>
         <div class="about-brand">
           <BrandLockup label="pluxy" />
         </div>
@@ -143,25 +132,6 @@ export function AboutPage(props: { options?: AboutOptions }) {
             )}
           </Phases>
         </SettingGroup>
-        {startRow !== "hidden" && (
-          <SettingGroup>
-            {startRow === "app" ? (
-              <LinkRow
-                name={t("startWithComputer")}
-                about={t("startWithComputerApp")}
-                label={t("openConnection")}
-                href="#/settings/connection"
-              />
-            ) : (
-              <SettingRow name={t("startWithComputer")} description={t("startWithComputerAbout")}>
-                <span class="about-command">
-                  <code class="mono">{SERVICE_INSTALL}</code>
-                  <CopyButton value={SERVICE_INSTALL} name={t("copyCommand", { command: SERVICE_INSTALL })} />
-                </span>
-              </SettingRow>
-            )}
-          </SettingGroup>
-        )}
       </SettingsColumn>
     </>
   );

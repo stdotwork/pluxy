@@ -11,7 +11,7 @@ import { Button, ConfirmButton, Notice, useCopy, useKit } from "../ui";
 const t = strings("configKeys", {
   management: "Management key",
   managementAbout:
-    "Replace it if someone else may have seen it. Every other window and command that uses the old key must sign in again.",
+    "The password of this page. Replace it if someone else may have seen it; every other window and command must then sign in again.",
   replace: "Replace key",
   confirmReplace: "Yes, replace key",
   unavailable: "Replace it with {command} on the computer pluxy runs on.",

@@ -34,6 +34,8 @@ export function usePulse(
       if (!found) return false;
       shown.current = target.n;
       lit = found;
+      for (let fold = found.closest("details"); fold; fold = fold.parentElement?.closest("details") ?? null)
+        fold.open = true;
       found.scrollIntoView?.({ block: "center" });
       found.dataset.pulse = "";
       timer = setTimeout(() => delete found.dataset.pulse, PULSE_MS);

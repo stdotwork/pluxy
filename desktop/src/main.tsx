@@ -214,15 +214,13 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     });
     return [
       ...corePages({
-        remoteAccess:
+        access:
           conn.mode === "remote"
             ? undefined
             : { tailscaleSetup: (refresh) => <TailscaleSetup refresh={refresh} /> },
-        about: {
-          startWithComputer: conn.mode !== "managed" ? "command" : keepsRunning ? "app" : "hidden",
-          appVersion,
-        },
+        about: { appVersion },
         general: {
+          startWithComputer: conn.mode !== "managed" ? "command" : keepsRunning ? "app" : "hidden",
           signOut: false,
           appRows: () => (
             <>

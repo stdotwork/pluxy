@@ -14,6 +14,7 @@ New to pluxy? Start with the [quick start](../README.md#quick-start).
 - [Run core as a background service](user/background-service.md)
 - [Run core in a container](user/containers.md)
 - [Reach pluxy from other computers](user/remote-access.md)
+- [Settings in the panel and the app](user/settings.md)
 - [Link a home and its devices](user/devices.md)
 - [Install and manage extensions](user/extensions.md)
 - [Switch from CLIProxyAPI](user/switching-from-cliproxyapi.md)

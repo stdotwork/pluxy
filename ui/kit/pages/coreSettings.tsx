@@ -11,7 +11,7 @@ import { useRefreshSource } from "../refresh";
 import { Notice, useKit, useLoad } from "../ui";
 import { fileError, configText as t } from "./configStrings";
 import { settingAt } from "./routing.rules";
-import { SettingsColumn, SettingsSearchScope } from "./settingGroup";
+import { SettingsColumn } from "./settingGroup";
 import { SettingsSchemaContext } from "./settingsSchema";
 import { changeSettingGuarded, settingsAfterSave, withSetting } from "./settingsWrite.rules";
 
@@ -224,7 +224,6 @@ export function useCoreSettings(options: { after?: () => Promise<void> } = {}): 
 
 export function CoreSettingsFrame(props: {
   state: CoreSettingsState;
-  search?: boolean;
   class?: string;
   loadingTitle?: string;
   failedTitle?: string;
@@ -267,11 +266,7 @@ export function CoreSettingsFrame(props: {
                 onRetry={reload}
               />
             )}
-            {props.search ? (
-              <SettingsSearchScope>{props.children(settings.data)}</SettingsSearchScope>
-            ) : (
-              props.children(settings.data)
-            )}
+            {props.children(settings.data)}
           </>
         )}
       </SettingsColumn>
