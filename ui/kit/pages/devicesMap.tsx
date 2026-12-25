@@ -192,7 +192,7 @@ function ComputerCard(props: { computer: Computer; top: number }) {
         ) : c.traffic ? (
           <Tools computer={c} />
         ) : (
-          <span class="dnet-muted">{t("keepsSignIns")}</span>
+          c.isHome && <span class="dnet-muted">{t("keepsSignIns")}</span>
         )}
         {running > 0 && !problem && <span class="dnet-running">{t("running", { count: running })}</span>}
         {running === 0 && !problem && c.outdated && <span class="dnet-old">{t("outdated")}</span>}

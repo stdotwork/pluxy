@@ -732,13 +732,23 @@ func (m *Management) add(w http.ResponseWriter, r *http.Request) {
 		LoginProxyURL: req.LoginProxyURL, OnlyHere: req.OnlyHere})
 }
 
-const maxLabel = 64
+const (
+	maxLabel       = 64
+	maxSignInLabel = 256
+)
 
-func CheckLabel(label string) (string, error) {
+func CheckLabel(label string) (string, error) { return oneLineLabel(label, maxLabel) }
+
+func CheckSignInLabel(label string) error {
+	_, err := oneLineLabel(label, maxSignInLabel)
+	return err
+}
+
+func oneLineLabel(label string, most int) (string, error) {
 	label = strings.TrimSpace(label)
 	notOneLine := strings.ContainsFunc(label, func(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' })
-	if notOneLine || utf8.RuneCountInString(label) > maxLabel {
-		return "", fmt.Errorf("label must be one line of at most %d characters", maxLabel)
+	if notOneLine || utf8.RuneCountInString(label) > most {
+		return "", fmt.Errorf("label must be one line of at most %d characters", most)
 	}
 	return label, nil
 }
