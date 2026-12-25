@@ -824,7 +824,7 @@ test("a clean desktop without a bundled program explains how to install pluxy an
   const screen = notRunning(need(changed[0], "no reply"), onChange);
   await m.show(screen);
   expect(m.text()).toContain("install pluxy separately");
-  expect(m.text()).toContain("docs/install.md");
+  expect(m.text()).toContain("docs/user/install.md");
   expect(m.text()).toContain("pluxy serve");
   expect(m.text()).toContain("address and management key");
   expect(choice).not.toContain("Nothing to type");

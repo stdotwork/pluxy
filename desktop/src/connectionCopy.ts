@@ -128,7 +128,7 @@ export const PANE = {
   missing: "No pluxy is installed",
   needsProgram: "The app has no pluxy program to start",
   installProgram:
-    "To run it here, install pluxy separately. Follow docs/install.md in stdotwork/pluxy on GitHub, then run “pluxy serve” in a terminal.",
+    "To run it here, install pluxy separately. Follow docs/user/install.md in stdotwork/pluxy on GitHub, then run “pluxy serve” in a terminal.",
   connectProgram:
     "If pluxy is already running here or on another computer, connect with its address and management key.",
   missingWithProgram: "There is a pluxy program at {path}. The app can copy it in and run it.",
