@@ -41,6 +41,7 @@ pub mod kept_key;
 mod key_entry;
 #[cfg(native_stack)]
 pub mod launcher;
+mod local_core;
 mod log_lines;
 pub mod managed;
 #[cfg(feature = "native-test")]

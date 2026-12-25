@@ -32,6 +32,8 @@ export const FORM = {
   connected: "Connected",
   waiting: "Waiting for the key…",
   note: "Next, a window asks for its management key.",
+  noteHere:
+    "The app signs in by itself when it finds this pluxy's config on this computer. Otherwise a window asks for its management key.",
   keyAbout: "Where to find the key",
   keyWhere:
     "pluxy shows it once, in the terminal where it first starts. If you no longer have it, run pluxy key rotate-management --show-key on the computer pluxy runs on: it makes a new one and shows it once.",

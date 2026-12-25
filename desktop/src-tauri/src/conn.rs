@@ -504,6 +504,7 @@ pub struct Connection {
     notices: Vec<String>,
     file_key_reason: Option<FileKeyReason>,
     keyring_pending: bool,
+    home_config: Option<PathBuf>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -810,6 +811,7 @@ pub enum Kept {
     Device(KeptIn),
     Session,
     Core,
+    LocalCore,
     OlderCore,
     NotSaved(String),
 }
@@ -819,7 +821,7 @@ impl Kept {
         match self {
             Kept::Device(_) => "device",
             Kept::Session => "session",
-            Kept::Core | Kept::OlderCore => "core",
+            Kept::Core | Kept::LocalCore | Kept::OlderCore => "core",
             Kept::NotSaved(_) => "not_saved",
         }
     }
@@ -831,6 +833,7 @@ impl Kept {
             Kept::Device(KeptIn::File(file, refusal)) => format!("The app now uses this management key and keeps it in {}, a file only you can read, {}. Programs and browser panels that used the old key need this one. {shown}", shown_path(&file.display().to_string()), kept_in_file_because(refusal)),
             Kept::Session => format!("The app now uses this management key until it quits. It is not kept on this device: copy it now, because you need it to sign in again. {shown}"),
             Kept::Core => format!("Core keeps only a hash of this management key, and the app goes on managing its core with core's local key. Programs and browser panels that used the old key, on this computer or others, need this one. {shown}"),
+            Kept::LocalCore => format!("Core keeps only a hash of this management key, and the app goes on signing in to this pluxy with core's local key. Programs and browser panels that used the old key, on this computer or others, need this one. {shown}"),
             Kept::OlderCore => format!("The app's core saved this management key in its config file, and the app uses it. Programs and browser panels that used the old key need this one. {shown}"),
             Kept::NotSaved(why) => format!("{why} {shown}"),
         }
@@ -1170,6 +1173,12 @@ impl Connection {
             notices: Vec::new(),
             file_key_reason: None,
             keyring_pending: false,
+            #[cfg(not(test))]
+            home_config: crate::local_core::home_config(std::env::consts::OS, |name| {
+                std::env::var(name).ok()
+            }),
+            #[cfg(test)]
+            home_config: None,
         };
         if let Ok(store) = c.store() {
             store.clear_staging();
@@ -1452,8 +1461,12 @@ impl Connection {
                 .ok_or_else(|| "no address set".to_string())
                 .and_then(local_origin)
                 .and_then(|base| {
-                    self.client = Some(Client::new(&base, None));
-                    self.key = self.read_kept_key()?;
+                    let client = Client::new(&base, None);
+                    self.key = match self.read_kept_key()? {
+                        Some(kept) => Some(kept),
+                        None => self.local_cores().key_for(&client),
+                    };
+                    self.client = Some(client);
                     Ok(())
                 }),
             Some(Mode::Remote) => s
@@ -1515,6 +1528,7 @@ impl Connection {
             notices: Vec::new(),
             file_key_reason: self.file_key_reason.clone(),
             keyring_pending: self.keyring_pending,
+            home_config: self.home_config.clone(),
         };
         Ok(std::mem::replace(self, placeholder))
     }
@@ -1673,6 +1687,15 @@ impl Connection {
 
     pub fn quit_stops_core(&self) -> bool {
         self.settings.mode == Some(Mode::Managed) && !self.background
+    }
+
+    pub(crate) fn local_cores(&self) -> LocalCores {
+        LocalCores {
+            home: self.home_config.clone(),
+            service: self.service.clone(),
+            cores: self.dirs.cores.clone(),
+            config: self.config_path(),
+        }
     }
 
     pub fn background_query(&self) -> BackgroundQuery {
@@ -2369,16 +2392,17 @@ impl Connection {
     ) -> Result<(), String> {
         self.ensure_current(&target)?;
         check_key(&target.client, key)?;
-        self.commit_key(target, key, remember)
+        self.commit_key(target, ManagementKey::given(key.to_owned()), remember)
     }
 
     fn commit_key(
         &mut self,
         mut target: KeyTarget,
-        key: &str,
+        management_key: ManagementKey,
         remember: bool,
     ) -> Result<(), String> {
         self.ensure_current(&target)?;
+        let key = &management_key.current();
         let kept = if remember {
             Some(self.keep_key(&mut target.settings, key)
                 .map_err(|why| format!("The key was not kept: {why}. Sign in again and allow the keyring, or leave \"Keep the key on this device\" unticked to use the key until the app quits."))?)
@@ -2407,7 +2431,7 @@ impl Connection {
         self.revision += 1;
         self.settings = target.settings;
         self.client = Some(target.client);
-        self.key = Some(ManagementKey::given(key.to_owned()));
+        self.key = Some(management_key);
         self.error = None;
         if let Some(KeptIn::File(file, refusal)) = kept {
             self.notices.push(format!(
@@ -2542,6 +2566,7 @@ impl Connection {
         let local = self.key.as_ref().is_some_and(ManagementKey::is_local);
         let kept = match self.settings.mode {
             Some(Mode::Managed) if local => "Core keeps only a hash of the new key, and the app goes on managing its core with core's local key.",
+            _ if local => "Core keeps only a hash of the new key, and the app goes on signing in to this pluxy with core's local key.",
             Some(Mode::Managed) => "The app's core saves the new key in its config file.",
             _ if self.settings.keeps_key() => {
                 "The app keeps the new key on this device, as it kept the old one."
@@ -2574,6 +2599,7 @@ impl Connection {
         let lost = || {
             let recover = match self.settings.mode {
                 Some(Mode::Managed) if local => "The app goes on managing its core with core's local key. To get a key for other programs, run pluxy key rotate-management --show-key on this computer: it makes a new key and shows it once.",
+                _ if local => "The app goes on signing in to this pluxy with core's local key. To get a key for other programs, run pluxy key rotate-management --show-key on this computer: it makes a new key and shows it once.",
                 Some(Mode::Managed) => "Restart the core on the Connection page: the app then reads the current key from its config file.",
                 _ => "Run pluxy key rotate-management --show-key on the computer pluxy runs on: it makes a new key and shows it once. Sign in with that key before rotating again.",
             };
@@ -2615,6 +2641,8 @@ impl Connection {
             } else {
                 Kept::OlderCore
             }
+        } else if local {
+            Kept::LocalCore
         } else if self.settings.keeps_key() {
             let mut next = self.settings.clone();
             let kept = match self.keep_key(&mut next, &key) {
@@ -2880,8 +2908,16 @@ pub(crate) fn finish_key_unlocked(
     settle_key(conn, |c| {
         c.ensure_current(&target)
             .and(checked)
-            .and_then(|()| c.commit_key(target, key, remember))
+            .and_then(|()| c.commit_key(target, ManagementKey::given(key.to_owned()), remember))
     })
+}
+
+fn commit_local_key_unlocked(
+    conn: &Shared,
+    target: KeyTarget,
+    key: ManagementKey,
+) -> (Result<(), String>, View, RecoveryPlan) {
+    settle_key(conn, |c| c.commit_key(target, key, false))
 }
 
 fn settle_key(
@@ -3018,8 +3054,10 @@ pub(crate) fn enter_key_planned<K: AsRef<str>>(
     route: impl FnOnce(KeyTarget) -> Result<KeyTarget, String>,
     ask: impl FnOnce(String, bool) -> Result<Option<(K, bool)>, String>,
 ) -> (Entry, View, RecoveryPlan) {
-    let prepared = conn.when_idle().and_then(|c| c.prepare_key(change));
-    let target = match prepared {
+    let prepared = conn
+        .when_idle()
+        .and_then(|c| Ok((c.prepare_key(change)?, c.local_cores())));
+    let (target, local_cores) = match prepared {
         Ok(t) => t,
         Err(why) => {
             held.drop_key();
@@ -3037,7 +3075,18 @@ pub(crate) fn enter_key_planned<K: AsRef<str>>(
         return (Entry::Failed(why), conn.read(), None);
     }
     let asks_trust = target.asks_trust();
-    let (key, remember, until) = match held.take(&origin, ca_file.as_deref(), asks_trust) {
+    let held_key = held.take(&origin, ca_file.as_deref(), asks_trust);
+    if held_key.is_none() && target.settings.mode == Some(Mode::Local) {
+        if let Some(key) = local_cores.key_for(&target.client) {
+            let (result, view, plan) = commit_local_key_unlocked(conn, target, key);
+            let entry = match result {
+                Ok(()) => Entry::SignedIn,
+                Err(why) => Entry::Failed(why),
+            };
+            return (entry, view, plan);
+        }
+    }
+    let (key, remember, until) = match held_key {
         Some(mut k) => (
             std::mem::replace(&mut k.key, Secret(String::new())),
             k.remember,
@@ -3180,6 +3229,50 @@ fn wait_until_answering(client: &Client) -> Result<(), String> {
         std::thread::sleep(Duration::from_millis(100));
     }
     Ok(())
+}
+
+pub(crate) struct LocalCores {
+    home: Option<PathBuf>,
+    service: Runner,
+    cores: PathBuf,
+    config: PathBuf,
+}
+
+impl LocalCores {
+    fn key_for(&self, client: &Client) -> Option<ManagementKey> {
+        let base = client.base();
+        if let Some(home) = self
+            .home
+            .as_deref()
+            .filter(|h| crate::local_core::serves(h, base))
+        {
+            return core_key(client, home);
+        }
+        let config = self.service_config()?;
+        if !crate::local_core::serves(&config, base) {
+            return None;
+        }
+        core_key(client, &config)
+    }
+
+    fn service_config(&self) -> Option<PathBuf> {
+        if !background::SUPPORTED {
+            return None;
+        }
+        let store = Store::open(&self.cores).ok()?;
+        let (_, status) = service_status(&self.service, &store, &self.config).ok()?;
+        status.config.filter(|_| status.installed)
+    }
+}
+
+fn core_key(client: &Client, config: &Path) -> Option<ManagementKey> {
+    let key = ManagementKey::of_core(config).ok()?;
+    key.send(
+        |k| check_key(client, k),
+        |r| r.as_ref().is_err_and(|why| why == KEY_REFUSED),
+    )
+    .ok()?;
+    Some(key)
 }
 
 fn service_status(
