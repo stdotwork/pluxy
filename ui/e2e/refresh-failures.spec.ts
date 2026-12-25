@@ -52,6 +52,7 @@ for (const { name, size } of [
   test(`one quota read of 150 that fails is named, marked and tried again on ${name}`, async ({ page }) => {
     test.setTimeout(120_000);
     await page.setViewportSize(size);
+    await page.clock.install();
     const quota = await manyAccounts(page);
     await scroller(page).evaluate((e) => {
       e.scrollTop = 3000;
@@ -59,7 +60,6 @@ for (const { name, size } of [
     const at = await scroller(page).evaluate((e) => e.scrollTop);
     quota.broken.add("many-77");
     quota.used = 60;
-    await page.clock.install();
     await page.keyboard.press("r");
     await expect(notice(page)).toContainText("Could not refresh quota for Many 77.", { timeout: 60_000 });
     await expect(said(page)).toHaveText("Could not refresh quota for Many 77.");
