@@ -12,6 +12,7 @@ import { ConfirmButton, Facts, Notice, Time, useKit } from "../ui";
 import { CommandLine } from "./addComputer";
 import { type Computer, flowsOf, isOwnRow, type Network, type ProviderNode, toolsOf } from "./computers";
 import { AccountChoice, AccountName, accessTitle } from "./deviceAccess";
+import { MissingProviders } from "./deviceProviders";
 import type { LentRow } from "./devices.helpers";
 import { count, HereTag, Hours, providerAccounts, StateLine } from "./devicesMap";
 import { runningFor, slug, useSeconds } from "./requestsRunning";
@@ -54,9 +55,6 @@ const t = strings("devicePanel", {
   joinedWords: "The words {match}",
   offline:
     "Its own requests keep working while its sign-ins last. If it should be connected, turn it on, then run this on it to see why it is not:",
-  missing:
-    "It cannot use your {providers} accounts, because it does not have the provider. It keeps trying to add it by itself.",
-  missingNow: "To add it now, run this on {name}:",
   noAccounts: "It gets no accounts from this home. Tick some below, or give it all of them.",
   old: "This computer runs an older pluxy than your home. Update pluxy on it to get the same fixes there.",
   unlink: "Unlink",
@@ -348,20 +346,17 @@ function Access(props: { device: Device; rows: readonly LentRow[]; reload: () =>
   );
 }
 
-function Trouble(props: { computer: Computer }) {
+function Trouble(props: { computer: Computer; reload: () => void }) {
   const c = props.computer;
-  const missing = c.problem?.kind === "missing" ? c.problem.providers : [];
   return (
     <>
-      {missing.length > 0 && (
-        <div class="notice" data-tone="warn" role="status">
-          <p>{t("missing", { providers: missing.map((id) => providerName(id)).join(", ") })}</p>
-          <p>{t("missingNow", { name: c.name })}</p>
-          {missing.map((id) => (
-            <CommandLine key={id} command={`pluxy ext install ${id}`} />
-          ))}
-        </div>
-      )}
+      <MissingProviders
+        name={c.name}
+        problem={c.problem}
+        online={c.state === "online"}
+        device={c.device?.id}
+        reload={props.reload}
+      />
       {c.problem?.kind === "noAccounts" && <Notice tone="warn">{t("noAccounts")}</Notice>}
       {c.state !== "online" && (
         <div class="notice" data-tone="muted" role="status">
@@ -442,7 +437,7 @@ export function ComputerPanel(props: {
         </>
       }
     >
-      <Trouble computer={c} />
+      <Trouble computer={c} reload={props.reload} />
       {props.children}
       {c.here && !linked && <p class="dpane-quiet">{t("alone")}</p>}
       {c.here && c.isHome && linked && (

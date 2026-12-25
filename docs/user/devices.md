@@ -174,13 +174,22 @@ A device can turn a lent account off and on, but cannot sign in to, edit or remo
 home. Account settings travel as the home has them, so a `base_url` or proxy only the home can reach
 does not work on the device.
 
+### Providers
+
 When a lent account's provider is not installed on the device, the device installs it by itself, at
-the home's version, but only a package that comes with pluxy or that the device sees as
-[verified](extensions.md#trust). Until the provider runs, the account shows `no_provider`, and its
-reason says that pluxy is installing it or names the fix (`pluxy ext install <id>`,
-`pluxy ext enable <id>` or `pluxy ext list`). The panel says it once for all accounts it concerns, with
-one button to install what is missing.
-`pluxy device list` on the home shows which providers each device lacks.
+the home's version, when the package comes with pluxy or the device sees it as
+[verified](extensions.md#trust). That is so when it links, and when you later add an account of a new
+provider to the home. A failed install is tried again after 15 seconds, then less and less often, up to every
+10 minutes, and when the device reconnects.
+
+A provider nobody has verified, such as one the home installed from a URL, waits for you at the device,
+because it would run there as you. In **Devices** on the device, select **Look at them and install** to
+see what each may do first, or run `pluxy link providers` there.
+
+**Devices** on both computers shows how each missing provider gets on, and why one cannot be
+installed. On the home, **Try again now** or `pluxy device providers <device>` asks the device to try at
+once. Until its provider runs, the account shows `no_provider` on the device, and
+the panel says it once for all the accounts it concerns.
 
 Some accounts cannot be lent, such as an Antigravity sign-in with no Google Cloud project, or a
 sign-in that needs signing in again. `pluxy device list` on the home lists them with the reason.

@@ -16,6 +16,7 @@ import {
   type DevicesAddress,
   devicesAddress,
   devicesHash,
+  HERE,
   HOME,
   isOwnRow,
   MOST_ON_MAP,
@@ -34,6 +35,7 @@ import {
   Waiting,
 } from "./deviceLink";
 import { ComputerPanel, ProviderPanel, Section } from "./devicePanel";
+import { MissingProviders } from "./deviceProviders";
 import { type LentRow, linkAddress, linkingNow, osName } from "./devices.helpers";
 import { ComputerList } from "./devicesList";
 import { count, DevicesMap } from "./devicesMap";
@@ -200,6 +202,7 @@ export function DevicesPage() {
             <LinkingGroup devices={view.devices} reload={state.reload} />
             {waiting && <Waiting link={view.link} reload={state.reload} />}
             {linked && <HomeTrouble link={view.link} reload={state.reload} notTold={setNotTold} />}
+            {linked && address.pick !== HERE && <LacksHere network={network} reload={state.reload} />}
             <div class="devices-split" data-open={address.pick !== undefined ? "" : undefined}>
               <div class="devices-overview" ref={map}>
                 <Overview network={network} linked={linked} />
@@ -267,6 +270,12 @@ export function DevicesPage() {
       </div>
     </>
   );
+}
+
+function LacksHere(props: { network: Network; reload: () => void }) {
+  const here = props.network.computers.find((c) => c.id === HERE);
+  if (!here) return null;
+  return <MissingProviders name={here.name} problem={here.problem} online reload={props.reload} />;
 }
 
 function Overview(props: { network: Network; linked: boolean }) {
