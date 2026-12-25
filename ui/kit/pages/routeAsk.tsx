@@ -195,6 +195,30 @@ export function RouteAsk(props: {
   );
 }
 
+function AskField(props: { label: string; hint: string; value: string; commit: (value: string) => void }) {
+  const [typed, setTyped] = useState<string>();
+  return (
+    <label class="field" data-part="field">
+      <span class="label">{props.label}</span>
+      <input
+        type="text"
+        class="mono"
+        data-slot="input"
+        placeholder={props.hint}
+        autocomplete="off"
+        spellcheck={false}
+        value={typed ?? props.value}
+        onInput={(e) => setTyped(e.currentTarget.value)}
+        onChange={(e) => {
+          setTyped(undefined);
+          props.commit(e.currentTarget.value.trim());
+        }}
+        onBlur={() => setTyped(undefined)}
+      />
+    </label>
+  );
+}
+
 export function AskMore(props: {
   asked: Asked;
   ask: (next: Asked) => void;
@@ -213,22 +237,12 @@ export function AskMore(props: {
         {t("more")}
       </summary>
       <form class="rp-more-fields" onSubmit={(e) => e.preventDefault()}>
-        <label class="field" data-part="field">
-          <span class="label">{t("name")}</span>
-          <input
-            type="text"
-            class="mono"
-            data-slot="input"
-            placeholder={t("nameHint")}
-            autocomplete="off"
-            spellcheck={false}
-            value={asked.model}
-            onChange={(e) => {
-              const model = e.currentTarget.value.trim();
-              if (model) ask({ ...asked, model });
-            }}
-          />
-        </label>
+        <AskField
+          label={t("name")}
+          hint={t("nameHint")}
+          value={asked.model}
+          commit={(model) => model && ask({ ...asked, model })}
+        />
         <div class="field" data-part="field">
           <span class="label" aria-hidden="true">
             {t("account")}
@@ -240,19 +254,12 @@ export function AskMore(props: {
             onChange={(account) => ask({ ...asked, account })}
           />
         </div>
-        <label class="field" data-part="field">
-          <span class="label">{t("conversation")}</span>
-          <input
-            type="text"
-            class="mono"
-            data-slot="input"
-            placeholder={t("conversationHint")}
-            autocomplete="off"
-            spellcheck={false}
-            value={asked.session}
-            onChange={(e) => ask({ ...asked, session: e.currentTarget.value.trim() })}
-          />
-        </label>
+        <AskField
+          label={t("conversation")}
+          hint={t("conversationHint")}
+          value={asked.session}
+          commit={(session) => ask({ ...asked, session })}
+        />
       </form>
     </details>
   );
