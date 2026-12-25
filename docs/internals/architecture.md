@@ -257,6 +257,9 @@ an account. Turning accounts off, settings, keys and extensions stay with the pe
   installs nothing.
 - **State moves forward.** When core starts, state an earlier pluxy wrote is carried forward and
   logged with a `migrate:` prefix, not set aside. A file written by a newer pluxy is left alone.
+- **Today's usage file is append-only.** `internal/usage` keeps today's hourly totals in memory and
+  reads only what was added to the file since. A record rewritten in place can leave those totals
+  wrong until core restarts or the UTC day ends.
 - **Checks of "this computer" go through `internal/thismachine`.** A lint flags hand-written
   loopback checks.
 
