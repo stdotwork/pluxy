@@ -258,9 +258,11 @@ to `total_ms`. A `header_ms` the user set, on the account or for all, is always 
 
 - **Before the first response byte**, a timeout is safe to retry elsewhere: report code
   `extension_timeout`, status 504, scope `endpoint`, `retryable` true. After it, a timeout is not
-  retryable. The SDK does this. It treats an upstream connection that itself times out (TCP's
-  `ETIMEDOUT`) the same way, however long the request had waited and even with no `header_ms`; a
-  connection that was reset or closed is not a timeout.
+  retryable. [Dropped connections](#dropped-connections) has the exception for a request the SDK
+  sends again. An upstream connection that itself times out (TCP's `ETIMEDOUT`) counts as a
+  timeout, however long the request had waited and even with no `header_ms`; one that was reset or
+  closed does not. The SDK does all this for HTTP requests. For a turn on an open WebSocket, the
+  extension returns `sdk.SilentBeforeReply` itself, as Codex does.
 - **A call that creates something upstream**, such as a file, a batch or a video, MUST NOT be
   reported retryable once any of it may have been written, since a second attempt could make it
   twice (`sdk.TrackSend`).
@@ -826,7 +828,7 @@ or `response.failed` ends the turn with an `error`.
 
 | Failure | Error |
 | --- | --- |
-| The upstream connection is lost during a turn | `unavailable`, status 502, `provider_code` `upstream_websocket_lost`, not retryable. Keep the session: a turn that continues nothing connects again |
+| The upstream connection is lost during a turn | `unavailable`, status 502, `provider_code` `upstream_websocket_lost`, not retryable. Keep the session: a turn that continues nothing connects again. A connection that times out before the turn's first message is a [timeout](#timeouts) instead |
 | The upstream refuses the WebSocket | Before any other event: `unsupported`, scope `credential`, `provider_code` `upstream_websocket_refused`. Core goes on without a session |
 | The turn continues a response the session no longer holds | Before any other event: `invalid_request`, status 409, scope `request`, `provider_code` `previous_response_not_found` |
 | The turn is too large for the upstream's WebSocket | Before any other event: `invalid_request`, status 413, scope `request` |
