@@ -1,0 +1,131 @@
+package core
+
+import (
+	"cmp"
+	"log"
+	"slices"
+	"time"
+
+	"github.com/stdotwork/pluxy/management"
+)
+
+const (
+	trafficHours  = 24
+	runningSettle = 200 * time.Millisecond
+)
+
+func (c *Core) runningHere() []management.ComputerRequest {
+	cfg := c.Config()
+	out := []management.ComputerRequest{}
+	for _, r := range c.requests.List() {
+		out = append(out, management.ComputerRequest{ID: r.ID, StartedAt: r.StartedAt, Model: r.Model, Provider: r.Provider,
+			Account: r.Account, KeyID: r.KeyID, Label: cfg.KeyLabel(r.KeyID)})
+	}
+	return out
+}
+
+func (c *Core) followRunning() {
+	wake := make(chan struct{}, 1)
+	c.requests.OnChange(func() {
+		select {
+		case wake <- struct{}{}:
+		default:
+		}
+	})
+	c.bgWG.Go(func() {
+		last := []management.ComputerRequest{}
+		for {
+			select {
+			case <-c.bgCtx.Done():
+				return
+			case <-wake:
+			}
+			now := c.runningHere()
+			if slices.Equal(now, last) {
+				continue
+			}
+			last = now
+			c.publishRunning("", now)
+			c.node.SetRunning(c.withPublicAccounts(now))
+			select {
+			case <-c.bgCtx.Done():
+				return
+			case <-time.After(runningSettle):
+			}
+		}
+	})
+}
+
+func (c *Core) withPublicAccounts(requests []management.ComputerRequest) []management.ComputerRequest {
+	out := slices.Clone(requests)
+	for i, r := range out {
+		if r.Account != "" {
+			out[i].Account = c.state.PublicID(r.Account)
+		}
+	}
+	return out
+}
+
+func (c *Core) withLentAccounts(requests []management.ComputerRequest) []management.ComputerRequest {
+	lent := c.lender.lentPublicIDs()
+	out := slices.Clone(requests)
+	for i, r := range out {
+		if id, ok := lent[r.Account]; ok {
+			out[i].Account = id
+		}
+	}
+	return out
+}
+
+func (c *Core) deviceRunning(device string, requests []management.ComputerRequest) {
+	c.publishRunning(device, c.withLentAccounts(requests))
+}
+
+func (c *Core) publishRunning(computer string, requests []management.ComputerRequest) {
+	if c.events == nil || !c.events.Listening() {
+		return
+	}
+	if err := c.events.Publish(management.EventComputersRunning, management.ComputersRunning{Computer: computer, Running: requests}); err != nil {
+		log.Printf("events: %v", err)
+	}
+}
+
+func (c *Core) computersTraffic() management.ComputersTraffic {
+	t := c.usage.Traffic(trafficHours)
+	cfg := c.Config()
+	running := c.home.Running()
+	out := management.ComputersTraffic{Since: t.Since, Hours: trafficHours, Computers: []management.ComputerTraffic{}}
+	at := map[string]int{}
+	add := func(id string, requests []management.ComputerRequest) {
+		hourly := t.Hours[id]
+		if hourly == nil {
+			hourly = make([]int64, trafficHours)
+		}
+		computer := management.ComputerTraffic{Computer: id, Hourly: hourly, Uses: []management.ComputerUse{}, Running: requests}
+		for _, n := range hourly {
+			computer.Requests += n
+		}
+		at[id] = len(out.Computers)
+		out.Computers = append(out.Computers, computer)
+	}
+	add("", c.runningHere())
+	names := c.home.Names()
+	for id := range names {
+		add(id, c.withLentAccounts(append([]management.ComputerRequest{}, running[id]...)))
+	}
+	slices.SortFunc(out.Computers[1:], func(a, b management.ComputerTraffic) int {
+		return cmp.Or(cmp.Compare(names[a.Computer], names[b.Computer]), cmp.Compare(a.Computer, b.Computer))
+	})
+	for i, computer := range out.Computers {
+		at[computer.Computer] = i
+	}
+	for _, u := range t.Uses {
+		i, listed := at[u.Device]
+		if !listed {
+			continue
+		}
+		out.Computers[i].Uses = append(out.Computers[i].Uses, management.ComputerUse{Provider: u.Provider, Account: u.Account, KeyID: u.KeyID,
+			Label: cmp.Or(cfg.KeyLabel(u.KeyID), t.Labels[u.KeyID]), Requests: u.Requests, Failed: u.Failed})
+	}
+	return out
+}

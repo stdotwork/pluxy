@@ -20,6 +20,7 @@ export interface Device {
   address?: string;
   missing_providers?: string[];
   missing_reported_at?: string;
+  limited_to?: string[];
   requests?: DeviceRequests;
   status?: DeviceStatus;
 }
@@ -125,6 +126,49 @@ export interface DeviceRemoved {
   keys?: LentKey[];
 }
 
+export interface DeviceLimited {
+  device: Device;
+  keys?: LentKey[];
+}
+
+export interface ComputerRequest {
+  id: string;
+  started_at: string;
+  model?: string;
+  provider?: string;
+  account?: string;
+  key_id?: string;
+  label?: string;
+}
+
+export interface ComputersRunning {
+  computer: string;
+  running: ComputerRequest[];
+}
+
+export interface ComputerUse {
+  provider?: string;
+  account?: string;
+  key_id?: string;
+  label?: string;
+  requests: number;
+  failed?: number;
+}
+
+export interface ComputerTraffic {
+  computer: string;
+  requests: number;
+  hourly: number[];
+  uses: ComputerUse[];
+  running: ComputerRequest[];
+}
+
+export interface ComputersTraffic {
+  since: string;
+  hours: number;
+  computers: ComputerTraffic[];
+}
+
 export type LinkState = "none" | "waiting" | "linked";
 export type Connection = "online" | "connecting" | "offline";
 export type EndedWhy = "unlinked_by_home" | "unlinked" | "declined" | "expired" | "failed";
@@ -221,6 +265,7 @@ export interface HomesNearby {
 export const DEVICES_CHANGED = "devices.changed";
 export const DEVICE_ASKED = "device.asked";
 export const LINK_CHANGED = "link.changed";
+export const COMPUTERS_RUNNING = "computers.running";
 
 export const devicesApi = (host: Host) => ({
   devices: () => host.call<DevicesReply>("GET", "/devices"),
@@ -232,6 +277,11 @@ export const devicesApi = (host: Host) => ({
   approveRequest: (id: string) =>
     host.call<{ device: Device }>("POST", `/devices/requests/${one(id)}/approve`),
   declineRequest: (id: string) => host.call<undefined>("POST", `/devices/requests/${one(id)}/decline`),
+  computersTraffic: () => host.call<ComputersTraffic>("GET", "/devices/traffic"),
+  renameDevice: (id: string, name: string) =>
+    host.call<{ device: Device }>("PATCH", `/devices/${one(id)}`, { name }),
+  limitDevice: (id: string, accounts: string[] | null) =>
+    host.call<DeviceLimited>("PATCH", `/devices/${one(id)}`, { limited_to: accounts }),
   removeDevice: (id: string) => host.call<DeviceRemoved>("DELETE", `/devices/${one(id)}`),
   linkStatus: () => host.call<LinkStatus>("GET", "/link"),
   homesNearby: () => host.call<HomesNearby>("GET", "/link/homes"),

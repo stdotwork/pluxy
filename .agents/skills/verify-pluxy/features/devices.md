@@ -14,7 +14,7 @@ extension against a fake Codex. `PV_CORE=device-1` aims a command at a device.
 | `PV_CORE=device-1 pv cli link -- link status` | `linked to your home` and `connection: online` |
 | `PV_CORE=device-1 pv cli accounts -- account list` | The home's account, source `from home` |
 | `PV_CORE=device-1 pv run chat -- sh -c 'curl ...'` for `gpt-6-luna` on `/v1/responses` | 200, answered by the lent account; the home's `usage events` names the device |
-| `pv panel journeys/devices.journey.ts` | Settings > Devices in each view, a device's details, and its usage |
+| `pv panel journeys/devices.journey.ts` | The Devices map, a device's details, a provider's details, and the device's usage |
 
 To test a lost connection, use the lab's control address, which `pv up-linked` prints:
 `curl -X POST <control>/home/stop`, then `/home/start`. Between the two, the device's `link status`

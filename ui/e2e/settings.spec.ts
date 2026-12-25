@@ -51,7 +51,7 @@ test("Settings opens as a modal on General, with its sections in four groups, an
   expect(groups).toEqual([
     { label: "General", links: ["General", "Appearance"] },
     { label: "Proxy", links: ["Logs & history", "Updates"] },
-    { label: "Connections", links: ["Network", "Remote access", "Keys & access", "Devices"] },
+    { label: "Connections", links: ["Network", "Remote access", "Keys & access"] },
     { label: "Advanced", links: ["Config file", "About"] },
   ]);
   for (const group of ["General", "Proxy", "Connections", "Advanced"])

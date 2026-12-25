@@ -179,7 +179,7 @@ type Where =
   | { flow: true }
   | { extension: string };
 
-const PLACES = ["Home", "Accounts", "Usage", "Requests", "Tools", "Extensions"];
+const PLACES = ["Home", "Accounts", "Devices", "Usage", "Requests", "Tools", "Extensions"];
 
 const WHERE: Record<string, Where> = {
   "Add an account": { link: "Add an account" },
@@ -205,7 +205,6 @@ const SECTIONS = [
   "Network",
   "Remote access",
   "Keys & access",
-  "Devices",
   "Where pluxy runs",
   "Config file",
   "About",

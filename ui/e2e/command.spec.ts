@@ -148,6 +148,7 @@ test("with nothing typed it offers the destinations and the actions", async ({ p
   expect(names).toEqual([
     "Home",
     "Accounts",
+    "Devices",
     "Usage",
     "Requests",
     "Tools",
@@ -183,8 +184,8 @@ test("arrow keys move through the rows and round the ends, and Enter opens the o
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(menu(page)).toHaveCount(0);
-  await expect(pageTitle(page)).toHaveText("Usage");
-  await expect(page).toHaveURL(/#\/usage$/);
+  await expect(pageTitle(page)).toHaveText("Devices");
+  await expect(page).toHaveURL(/#\/devices$/);
 });
 
 test("typing finds places, settings sections and their rows, with what was found marked", async ({
