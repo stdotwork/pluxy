@@ -24,6 +24,7 @@ import {
   networkOf,
   pickedProvider,
 } from "./computers";
+import { Section } from "./detailPane";
 import { AccountChoice, accessTitle } from "./deviceAccess";
 import {
   EndedNotice,
@@ -34,7 +35,7 @@ import {
   NotToldNotice,
   Waiting,
 } from "./deviceLink";
-import { ComputerPanel, ProviderPanel, Section } from "./devicePanel";
+import { ComputerPanel, ProviderPanel } from "./devicePanel";
 import { MissingProviders } from "./deviceProviders";
 import { type LentRow, linkAddress, linkingNow, osName } from "./devices.helpers";
 import { ComputerList } from "./devicesList";
@@ -203,8 +204,8 @@ export function DevicesPage() {
             {waiting && <Waiting link={view.link} reload={state.reload} />}
             {linked && <HomeTrouble link={view.link} reload={state.reload} notTold={setNotTold} />}
             {linked && address.pick !== HERE && <LacksHere network={network} reload={state.reload} />}
-            <div class="devices-split" data-open={address.pick !== undefined ? "" : undefined}>
-              <div class="devices-overview" ref={map}>
+            <div class="devices-split dsplit" data-open={address.pick !== undefined ? "" : undefined}>
+              <div class="devices-overview dsplit-main" ref={map}>
                 <Overview network={network} linked={linked} />
                 <DevicesMap
                   network={network}

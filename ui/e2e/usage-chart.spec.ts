@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { goTo, inHeader, openPanel, signIn, useCore } from "./support";
 
 const core = useCore({ pool: true });
@@ -9,43 +9,78 @@ test.beforeEach(async ({ page }) => {
   await goTo(page, "Usage");
 });
 
-test("API charges and subscription equivalents start at zero side by side", async ({ page }) => {
-  await page.getByRole("radio", { name: /^Paid/ }).check();
-  const chart = page.locator('[data-part="usage-chart"]');
-  const bar = chart
-    .locator('.chart-bar:has([data-outcome="charged"]):has([data-outcome="subscription"])')
-    .first();
-  await expect(bar).toBeVisible();
-  const paid = await bar.locator('[data-outcome="charged"]').boundingBox();
-  const covered = await bar.locator('[data-outcome="subscription"]').boundingBox();
-  if (!paid || !covered) throw new Error("Missing spend bars");
-  expect(paid.x + paid.width).toBeLessThanOrEqual(covered.x);
-  expect(paid.y + paid.height).toBeCloseTo(covered.y + covered.height, 1);
-  await bar.hover();
-  const label = await bar.getAttribute("aria-label");
-  expect(label).toMatch(/paid on API keys, .* covered by subscriptions/);
-  await expect(chart.getByRole("tooltip")).toHaveText(label ?? "");
-  await expect(chart.locator(".usage-readout")).toHaveText(label ?? "");
+const panel = (page: Page) => page.locator('[data-part="usage-panel"]');
+const bars = (page: Page) => panel(page).locator(".ch-column");
+const heading = (page: Page) => page.getByRole("heading", { level: 1, name: "Requests", exact: true });
+
+test("a day opens its requests, and a part of it those of that tool", async ({ page }) => {
+  const day = bars(page).nth(5);
+  const said = Number(
+    /: ([\d,]+)/.exec((await day.getAttribute("aria-label")) ?? "")?.[1]?.replace(/,/g, ""),
+  );
+  expect(said).toBeGreaterThan(0);
+  await day.locator("path[data-series]").first().click();
+  await expect(heading(page)).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Tool or key is / })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^When is / })).toBeVisible();
+  await page.goBack();
+  await expect(bars(page)).toHaveCount(7);
+  await bars(page).last().focus();
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Enter");
+  await expect(heading(page)).toBeVisible();
+  await expect(page.getByRole("button", { name: /^When is / })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^Tool or key is / })).toHaveCount(0);
+  const query = new URLSearchParams(new URL(page.url()).hash.split("?")[1]);
+  const inDay = await core.mgmt<{ total_requests: number }>(
+    "GET",
+    `/usage?since=${query.get("since")}&until=${query.get("until")}`,
+  );
+  expect(inDay.body.total_requests).toBe(said);
 });
 
-test("keyboard and hover share an exact readout and restore the focused day on pointer exit", async ({
-  page,
-}) => {
-  const chart = page.locator('[data-part="usage-chart"]');
-  const bars = chart.locator(".chart-bar");
-  const tip = chart.getByRole("tooltip");
-  const readout = chart.locator(".usage-readout");
-  await bars.last().focus();
+test("an hour of the week opens the requests made in it", async ({ page }) => {
+  const week = page.locator('[data-part="usage-week"]');
+  const cell = week.getByRole("link").first();
+  const said = Number(
+    /: ([\d,]+)$/.exec((await cell.getAttribute("aria-label")) ?? "")?.[1]?.replace(/,/g, ""),
+  );
+  await cell.click();
+  await expect(heading(page)).toBeVisible();
+  const rows = page.locator('[data-part="request-row"]');
+  await expect(rows.first()).toBeVisible();
+  const query = new URLSearchParams(new URL(page.url()).hash.split("?")[1]);
+  expect(query.get("at")).toMatch(/^\d-\d+$/);
+  expect(said).toBeGreaterThan(0);
+});
+
+test("what changed most and the legend filter the page", async ({ page }) => {
+  await panel(page).locator(".ch-legend").getByRole("button").first().click();
+  const chip = page.locator('[data-part="usage-chip"]');
+  await expect(chip).toHaveCount(1);
+  await expect(page.getByRole("heading", { name: "Requests by account" })).toBeVisible();
+  await chip.click();
+  await expect(chip).toHaveCount(0);
+  await page.goto(`${core.base}/panel/#/usage?range=day`);
+  const mover = page.locator('[data-part="usage-movers"]').getByRole("button").first();
+  if ((await mover.count()) === 0) return;
+  await mover.click();
+  await expect(chip).toHaveCount(1);
+});
+
+test("keyboard and pointer share one tooltip, and Escape closes it", async ({ page }) => {
+  const tip = panel(page).locator(".ch-tip");
+  await bars(page).last().focus();
   await page.keyboard.press("ArrowLeft");
-  const focus = bars.nth((await bars.count()) - 2);
+  const focus = bars(page).nth(5);
   await expect(focus).toBeFocused();
-  const text = await focus.getAttribute("aria-label");
-  await expect(tip).toHaveText(text ?? "");
-  await expect(readout).toHaveText(text ?? "");
-  await bars.first().hover();
-  await expect(tip).toHaveText((await bars.first().getAttribute("aria-label")) ?? "");
+  const name = async (i: number) =>
+    ((await bars(page).nth(i).getAttribute("aria-label")) ?? "").split(":")[0] ?? "";
+  await expect(tip.locator(".ch-tip-title")).toHaveText(await name(5));
+  await bars(page).first().hover();
+  await expect(tip.locator(".ch-tip-title")).toHaveText(await name(0));
   await page.getByRole("heading", { level: 1 }).hover();
-  await expect(readout).toHaveText(text ?? "");
+  await expect(tip.locator(".ch-tip-title")).toHaveText(await name(5));
   await page.keyboard.press("Escape");
   await expect(tip).toHaveCount(0);
   await expect(focus).toBeFocused();
@@ -66,16 +101,13 @@ test("a model used without a price is one press from its price form, and Cancel 
   await expect(prices.getByRole("button", { name: "Add a price" })).toBeFocused();
 });
 
-test.describe("touch", () => {
+test.describe("on a narrow phone", () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 844 }, locale: "de-DE" });
-  test("a tap on an hour leaves its time and count above the plot without a floating tooltip", async ({
-    page,
-  }) => {
-    const chart = page.locator('[data-part="usage-chart"]');
-    await expect(chart).toBeVisible();
+  test("nothing wraps, overflows or runs off the page", async ({ page }) => {
+    await expect(panel(page)).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     const values = page.locator(".usage-tile-value");
-    await expect(values).toHaveCount(4);
+    await expect(values).toHaveCount(5);
     expect
       .soft(
         await values.evaluateAll((items) =>
@@ -96,13 +128,9 @@ test.describe("touch", () => {
         ),
       )
       .toEqual([]);
-    const hours = await inHeader(page, page.getByRole("radio", { name: "24 hours" }));
-    await hours.check();
-    await expect.poll(() => chart.locator(".chart-bar").count()).toBeGreaterThanOrEqual(24);
-    const hour = chart.getByRole("img").nth(3);
-    await hour.tap();
-    await expect(chart.locator(".usage-readout")).toHaveText((await hour.getAttribute("aria-label")) ?? "");
-    await expect(chart.getByRole("tooltip")).toHaveCount(0);
+    const day = await inHeader(page, page.getByRole("radio", { name: "Day", exact: true }));
+    await day.check();
+    await expect.poll(() => bars(page).count()).toBeGreaterThanOrEqual(23);
     await expect(await inHeader(page, page.getByRole("radio", { name: "30 days" }))).toBeInViewport({
       ratio: 1,
     });

@@ -88,20 +88,21 @@ export default async function (j: Journey) {
   await step("usage", async () => {
     await go("usage");
     const tiles = page.locator('[data-part="usage-tiles"]');
-    await expect(tiles.getByText("Paid", { exact: true })).toBeVisible();
+    await expect(tiles.getByText("Costs per use", { exact: true })).toBeVisible();
     j.note(`tiles: ${(await tiles.innerText()).replace(/\s+/g, " ")}`);
     const u = await core.mgmt("GET", `/usage?since=${encodeURIComponent(new Date(Date.now() - 6 * 864e5).toISOString())}`);
     j.note(`core totals: requests ${u.body.total_requests}, cost ${u.body.cost_usd}, subscription ${u.body.subscription_cost_usd}, unpriced ${u.body.unpriced_requests}`);
   });
 
   await step("usage-spend-chart", async () => {
-    await page.getByRole("radio", { name: /^Paid/ }).check();
-    await expect(page.locator('[data-part="usage-chart"][data-metric="spend"]')).toBeVisible();
+    await page.getByRole("radio", { name: /^Included in plan/ }).check();
+    await expect(page.getByRole("heading", { name: "Included in plan by tool" })).toBeVisible();
+    await expect(page.locator('[data-part="usage-paid"]')).toBeVisible();
   });
 
   await step("breakdown-adds-up", async () => {
     const table = page.locator('[data-part="usage-breakdown"]');
-    const counts = (await table.locator("tbody tr td:nth-child(2)").allInnerTexts()).map((s) => Number(s.replace(/,/g, "")));
+    const counts = (await table.locator("tbody tr td[data-label='Requests']").allInnerTexts()).map((s) => Number(s.replace(/,/g, "")));
     const total = Number(((await page.locator('[data-metric="requests"] .usage-tile-value').innerText()) || "0").replace(/,/g, ""));
     j.note(`breakdown rows ${counts.join(" + ")} = ${counts.reduce((a, b) => a + b, 0)}, total tile ${total}`);
     expect(counts.reduce((a, b) => a + b, 0)).toBe(total);

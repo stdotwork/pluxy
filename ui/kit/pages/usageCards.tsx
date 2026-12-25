@@ -1,0 +1,200 @@
+import { type HeatAxis, Heatmap } from "../charts";
+import { Icon } from "../icons";
+import { exactMoney, money } from "../parts/cost";
+import { strings } from "../strings";
+import { formatTime, hourRange } from "../time";
+import { type Picked, requestsHref } from "./activity";
+import { changeWord, figure, KindMark, kindName, measureName, type NameOf } from "./usageNames";
+import type { UsageRead } from "./usageRead";
+import { type Measure, moversOf, paidBy, spanFilters, WEEKDAYS, weekOf } from "./usageView";
+
+const t = strings("usage.cards", {
+  changed: "What changed most",
+  changedFrom: "{measure}, against {before}",
+  noChange: "Nothing moved against {before}.",
+  only: "Show only {name}",
+  fromTo: "{before} to {now}",
+  more: "+{amount}",
+  less: "−{amount}",
+  paid: "Paid and included",
+  perUse: "Costs per use",
+  inPlan: "Included in plan",
+  perUseAbout: "Paid with an API key, estimated from the prices pluxy knows.",
+  inPlanAbout: "What your subscriptions covered, at API prices. You do not pay this.",
+  noCost: "No request in this time has a known price.",
+  others: { one: "and 1 other account", other: "and {count} other accounts" },
+  week: "When you work",
+  weekAbout: "{measure} by hour of the week",
+  weekDay: "Day",
+  weekHour: "Hour",
+});
+
+const PAID_SHOWN = 5;
+
+const signed = (value: number, measure: Measure) =>
+  t(value > 0 ? "more" : "less", { amount: figure(Math.abs(value), measure).replace("≈ ", "") });
+
+export function UsageMovers(props: {
+  read: UsageRead;
+  beforeName: string;
+  nameOf: NameOf;
+  onPick: (by: Picked, id: string) => void;
+}) {
+  const { read, nameOf, beforeName } = props;
+  const { measure, picks } = read.view;
+  const movers = read.before ? moversOf(read.now, read.before, measure, picks) : [];
+  const most = Math.max(1e-9, ...movers.map((m) => Math.abs(m.now - m.before)));
+  return (
+    <section class="usage-card" data-part="usage-movers" aria-labelledby="usage-movers-title">
+      <header>
+        <h2 id="usage-movers-title">{t("changed")}</h2>
+        {movers.length > 0 && (
+          <p>{t("changedFrom", { measure: measureName(measure), before: beforeName })}</p>
+        )}
+      </header>
+      {movers.length === 0 ? (
+        <p class="usage-quiet">{t("noChange", { before: beforeName })}</p>
+      ) : (
+        <ul class="usage-movers">
+          {movers.map((m) => {
+            const name = nameOf(m.by, m.id, m.label);
+            const change = m.now - m.before;
+            return (
+              <li key={`${m.by} ${m.id}`}>
+                <button type="button" title={t("only", { name })} onClick={() => props.onPick(m.by, m.id)}>
+                  <KindMark by={m.by} id={m.id} name={name} provider={m.provider} />
+                  <span class="usage-mover-name">
+                    <strong>{name}</strong>
+                    <span>{kindName(m.by)}</span>
+                  </span>
+                  <span
+                    class="usage-swing"
+                    aria-hidden="true"
+                    data-up={change > 0 ? "" : undefined}
+                    data-bad={measure === "failed" && change > 0 ? "" : undefined}
+                  >
+                    <i style={{ width: `${(Math.abs(change) / most) * 50}%` }} />
+                  </span>
+                  <span
+                    class="usage-mover-percent"
+                    title={t("fromTo", { before: figure(m.before, measure), now: figure(m.now, measure) })}
+                  >
+                    <strong>{signed(change, measure)}</strong>
+                    <span>{changeWord(m.now, m.before)}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+export function UsagePaid(props: { read: UsageRead; nameOf: NameOf }) {
+  const { read, nameOf } = props;
+  const rows = paidBy(read.now);
+  const perUse = read.now.cost_usd ?? 0;
+  const inPlan = read.now.subscription_cost_usd ?? 0;
+  const all = perUse + inPlan;
+  const most = Math.max(1e-9, ...rows.map((r) => r.perUse + r.inPlan));
+  const filters = { ...spanFilters(read.view, read.span), failed: false };
+  return (
+    <section class="usage-card" data-part="usage-paid" aria-labelledby="usage-paid-title">
+      <header>
+        <h2 id="usage-paid-title">{t("paid")}</h2>
+      </header>
+      {all === 0 ? (
+        <p class="usage-quiet">{t("noCost")}</p>
+      ) : (
+        <>
+          <dl class="usage-paid-sums">
+            <div data-paid="use" title={t("perUseAbout")}>
+              <dt>
+                <i class="ch-swatch" />
+                {t("perUse")}
+              </dt>
+              <dd title={exactMoney(perUse)}>{figure(perUse, "perUse")}</dd>
+            </div>
+            <div data-paid="plan" title={t("inPlanAbout")}>
+              <dt>
+                <i class="ch-swatch" />
+                {t("inPlan")}
+              </dt>
+              <dd title={exactMoney(inPlan)}>{figure(inPlan, "inPlan")}</dd>
+            </div>
+          </dl>
+          <ul class="usage-paid-rows">
+            {rows.slice(0, PAID_SHOWN).map((r) => {
+              const name = nameOf("account", r.id, r.label);
+              return (
+                <li key={r.id}>
+                  <a href={requestsHref({ ...filters, account: r.id })}>
+                    <KindMark by="account" id={r.id} name={name} provider={r.provider} />
+                    <span class="usage-paid-name">{name}</span>
+                    <span class="usage-paid-bar" aria-hidden="true">
+                      {r.perUse > 0 && <i data-paid="use" style={{ width: `${(r.perUse / most) * 100}%` }} />}
+                      {r.inPlan > 0 && (
+                        <i data-paid="plan" style={{ width: `${(r.inPlan / most) * 100}%` }} />
+                      )}
+                    </span>
+                    <span class="usage-paid-amount">
+                      {money(r.perUse + r.inPlan)}
+                      <span class="sr-only"> {t(r.perUse > r.inPlan ? "perUse" : "inPlan")}</span>
+                    </span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+          {rows.length > PAID_SHOWN && (
+            <p class="usage-quiet">{t("others", { count: rows.length - PAID_SHOWN })}</p>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+const SUNDAY = new Date(2026, 1, 1);
+const dayAt = (weekday: number, hour = 0) =>
+  new Date(SUNDAY.getFullYear(), SUNDAY.getMonth(), SUNDAY.getDate() + weekday, hour);
+
+export function UsageWeek({ read }: { read: UsageRead }) {
+  const { measure } = read.view;
+  const rows: HeatAxis[] = WEEKDAYS.map((day) => ({
+    key: String(day),
+    name: formatTime(dayAt(day), "weekday"),
+  }));
+  const columns: HeatAxis[] = Array.from({ length: 24 }, (_, hour) => ({
+    key: String(hour),
+    name: hourRange(dayAt(0, hour)),
+    tick: hour % 3 === 0 ? formatTime(dayAt(0, hour), "hour") : undefined,
+  }));
+  return (
+    <section class="usage-card" data-part="usage-week" aria-labelledby="usage-week-title">
+      <header>
+        <h2 id="usage-week-title">
+          <Icon name="clock" size={16} />
+          {t("week")}
+        </h2>
+        <p>{t("weekAbout", { measure: measureName(measure) })}</p>
+      </header>
+      <Heatmap
+        label={measureName(measure)}
+        corner={t("weekHour")}
+        rows={rows}
+        columns={columns}
+        values={weekOf(read.now, measure)}
+        format={(value) => figure(value, measure)}
+        hrefOf={(row, column) =>
+          requestsHref({
+            ...spanFilters(read.view, read.span),
+            at: { weekday: WEEKDAYS[row] ?? 0, hour: column },
+          })
+        }
+      />
+    </section>
+  );
+}

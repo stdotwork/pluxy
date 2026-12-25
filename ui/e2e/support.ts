@@ -185,7 +185,6 @@ const WHERE: Record<string, Where> = {
   "Add an account": { link: "Add an account" },
   Settings: { section: "General" },
   "Order & fallbacks": { place: "Accounts", view: "Order & fallbacks" },
-  Rules: { place: "Accounts", view: "Rules" },
   Models: { place: "Tools", view: "Models" },
   Config: { section: "Network" },
   Logging: { section: "Logs & history" },
@@ -283,7 +282,7 @@ const TITLES: Record<string, string> = {
   accounts: "Accounts",
   "add-account": "Add an account",
   routing: "Order & fallbacks",
-  "routing-rules": "Rules",
+  "routing-rules": "Advanced rules",
   requests: "Requests",
   usage: "Usage",
   settings: "General",
@@ -311,7 +310,7 @@ export function accountRow(scope: Page | Locator, id: string) {
   const page = "frames" in scope ? scope : scope.page();
   return scope
     .locator('[data-part="account-row"]')
-    .filter({ has: page.locator(`a.al-name[href="#/accounts/${encodeURIComponent(id)}"]`) });
+    .filter({ has: page.locator(`a.al-name[href$="pick=${encodeURIComponent(id)}"]`) });
 }
 
 export function extensionRow(scope: Page | Locator, id: string) {
@@ -328,9 +327,12 @@ export async function packageById<T extends { id: string }>(core: Core, id: stri
   return r.body.packages.find((p) => p.id === id);
 }
 
+export const accountPanel = (page: Page) => page.locator('aside[data-part="detail"]');
+
 export async function openAccount(page: Page, id: string) {
   await goTo(page, "Accounts");
   await accountRow(page, id).locator("a.al-name").click();
+  await accountPanel(page).getByRole("link", { name: "All settings", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`#/accounts/${encodeURIComponent(id)}$`));
   await expect(page.locator('[data-part="account-page"]')).toBeVisible();
 }

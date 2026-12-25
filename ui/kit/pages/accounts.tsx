@@ -6,7 +6,6 @@ import { answerWithin, type Reply } from "../host";
 import { Icon } from "../icons";
 import {
   AccountLine,
-  accountHref,
   billingOf,
   FixButton,
   groupedIds,
@@ -47,6 +46,7 @@ import {
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useCoreEvents, useKit, usePoll, useThemeState } from "../ui";
+import { AccountPanel } from "./accountPanel";
 import {
   type Address,
   accountsAddress,
@@ -299,11 +299,12 @@ function AccountCard(props: LineProps) {
       data-body={body}
       data-stale={props.miss ? "" : undefined}
       data-selected={props.select?.checked ? "" : undefined}
+      data-picked={props.picked ? "" : undefined}
       style={{ "--b-colour": providerColour(a.extension) }}
     >
       <div class="ac-card-top">
         {props.select && <LinePick select={props.select} />}
-        <LineName account={a} name={props.name} class="ac-card-name" select={props.select} />
+        <LineName {...props} class="ac-card-name" />
         {props.plan && <PlanPill name={props.plan.name} step={props.plan.step} about={props.plan.about} />}
       </div>
       <div class="ac-card-state">
@@ -356,6 +357,8 @@ function SectionBlock(props: {
   saidAbove: ReadonlySet<string>;
   tests: ReadonlyMap<string, TestState>;
   actions: (line: Line) => RowActionSet;
+  pick?: string;
+  hrefOf: (id: string) => string;
 }) {
   const { section: s, now, select } = props;
   const p = usePrivacy();
@@ -392,6 +395,8 @@ function SectionBlock(props: {
                 key={line.account.id}
                 account={line.account}
                 name={line.name}
+                href={props.hrefOf(line.account.id)}
+                picked={props.pick === line.account.id}
                 status={line.status}
                 turn={line.turn}
                 model={s.model}
@@ -627,7 +632,7 @@ export function AccountsPage() {
     target?.focus({ preventScroll: !landing.scroll });
   }, [landing]);
   const showAll = () => {
-    setAddress({ sort: address.sort });
+    setAddress({ sort: address.sort, pick: address.pick });
     setLanding({ on: allButton, scroll: true });
   };
   const focusSearch = () => find.current?.querySelector("input")?.focus();
@@ -760,6 +765,13 @@ export function AccountsPage() {
         ),
     });
   };
+  const openHash = (id: string) => accountsHash({ ...address, pick: id });
+  const opened = selecting ? undefined : all.find((l) => l.account.id === address.pick);
+  const closePanel = () => {
+    const name = document.querySelector<HTMLElement>('.dsplit-main [aria-current="true"]');
+    setAddress({ ...address, pick: undefined });
+    requestAnimationFrame(() => name?.focus({ preventScroll: true }));
+  };
   const actionsFor = (line: Line): RowActionSet => {
     const a = line.account;
     const own = a.source === "login";
@@ -769,7 +781,7 @@ export function AccountsPage() {
         : undefined;
     return {
       open: () => {
-        location.hash = accountHref(a.id);
+        location.hash = openHash(a.id);
       },
       ...(!line.status.shared && { refresh: refreshOne }),
       turn: (_, off) => runBatch(off ? "turnOff" : "turnOn", [a]),
@@ -888,189 +900,212 @@ export function AccountsPage() {
     <>
       {head}
       <RoundNotice reads={snapshots} unread={unread} ids={list.flatMap(accountIdentities)} onRetry={run} />
-      <div
-        class="accounts-page al-list"
-        data-view={view}
-        data-selecting={selecting ? "" : undefined}
-        data-stale={stale ? "" : undefined}
-      >
-        <div class="accounts-top">
-          <Facts
-            facts={facts}
-            total={all.length}
-            showing={address.show}
-            provider={provider}
-            allButton={allButton}
-            onShow={(show) => setAddress({ show, sort: address.sort })}
-            onShowAll={showAll}
-          />
-          <div class="accounts-tools">
-            {(list.length > SEARCH_ABOVE || query !== "") && (
-              <span class="accounts-find" ref={find}>
-                <Search label={t("find")} value={query} onInput={setQuery} />
-              </span>
-            )}
-            {list.length >= 2 && (
-              <Select
-                label={t("sortBy")}
-                prefix={t("sortBy")}
-                size="small"
-                value={address.sort}
-                onChange={(sort) => setAddress({ ...address, sort })}
-                options={[
-                  { value: "order", label: t("sortOrder") },
-                  { value: "name", label: t("sortName") },
-                  { value: "needs", label: t("sortNeeds") },
-                ]}
+      <div class="dsplit-host">
+        <div class="dsplit" data-apart="" data-open={opened ? "" : undefined}>
+          <div
+            class="accounts-page al-list dsplit-main"
+            data-view={view}
+            data-selecting={selecting ? "" : undefined}
+            data-stale={stale ? "" : undefined}
+          >
+            <div class="accounts-top">
+              <Facts
+                facts={facts}
+                total={all.length}
+                showing={address.show}
+                provider={provider}
+                allButton={allButton}
+                onShow={(show) => setAddress({ show, sort: address.sort, pick: address.pick })}
+                onShowAll={showAll}
               />
-            )}
-            {testable.length >= 2 && (
-              <Button
-                size="small"
-                variant="ghost"
-                icon="zap"
-                title={t("testAllTip")}
-                disabled={selecting}
-                onClick={() => tests.run(testable)}
-              >
-                {t("testAll")}
-              </Button>
-            )}
-            {(list.length >= 2 || selecting) && (
-              <Button
-                buttonRef={selectButton}
-                size="small"
-                icon="check"
-                pressed={selecting}
-                disabled={busy}
-                onClick={selecting ? stopSelecting : () => setSelecting(true)}
-              >
-                {t("select")}
-              </Button>
-            )}
-          </div>
-        </div>
-
-        {report && (report.skipped > 0 || report.errors.length > 0) && (
-          <div class="accounts-report">
-            {report.skipped > 0 && <Notice tone="muted">{t("skipped", { count: report.skipped })}</Notice>}
-            {report.errors.map((error) => (
-              <Notice key={error} tone="danger">
-                {error}
-              </Notice>
-            ))}
-          </div>
-        )}
-
-        <ProblemList problems={problems} now={now} run={fix} />
-
-        {shown.length === 0 ? (
-          query.trim() !== "" ? (
-            <Empty
-              question={t("noMatch", { search: query })}
-              sentence=""
-              actions={
-                <>
+              <div class="accounts-tools">
+                {(list.length > SEARCH_ABOVE || query !== "") && (
+                  <span class="accounts-find" ref={find}>
+                    <Search label={t("find")} value={query} onInput={setQuery} />
+                  </span>
+                )}
+                {list.length >= 2 && (
+                  <Select
+                    label={t("sortBy")}
+                    prefix={t("sortBy")}
+                    size="small"
+                    value={address.sort}
+                    onChange={(sort) => setAddress({ ...address, sort })}
+                    options={[
+                      { value: "order", label: t("sortOrder") },
+                      { value: "name", label: t("sortName") },
+                      { value: "needs", label: t("sortNeeds") },
+                    ]}
+                  />
+                )}
+                {testable.length >= 2 && (
                   <Button
-                    onClick={() => {
-                      setQuery("");
-                      focusSearch();
-                    }}
+                    size="small"
+                    variant="ghost"
+                    icon="zap"
+                    title={t("testAllTip")}
+                    disabled={selecting}
+                    onClick={() => tests.run(testable)}
                   >
-                    {t("clearSearch")}
+                    {t("testAll")}
                   </Button>
-                  {(address.show !== undefined || provider) && (
-                    <Button
-                      onClick={() => {
-                        setAddress({ sort: address.sort });
-                        focusSearch();
-                      }}
-                    >
-                      {t("searchAll")}
+                )}
+                {(list.length >= 2 || selecting) && (
+                  <Button
+                    buttonRef={selectButton}
+                    size="small"
+                    icon="check"
+                    pressed={selecting}
+                    disabled={busy}
+                    onClick={selecting ? stopSelecting : () => setSelecting(true)}
+                  >
+                    {t("select")}
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {report && (report.skipped > 0 || report.errors.length > 0) && (
+              <div class="accounts-report">
+                {report.skipped > 0 && (
+                  <Notice tone="muted">{t("skipped", { count: report.skipped })}</Notice>
+                )}
+                {report.errors.map((error) => (
+                  <Notice key={error} tone="danger">
+                    {error}
+                  </Notice>
+                ))}
+              </div>
+            )}
+
+            <ProblemList problems={problems} now={now} run={fix} />
+
+            {shown.length === 0 ? (
+              query.trim() !== "" ? (
+                <Empty
+                  question={t("noMatch", { search: query })}
+                  sentence=""
+                  actions={
+                    <>
+                      <Button
+                        onClick={() => {
+                          setQuery("");
+                          focusSearch();
+                        }}
+                      >
+                        {t("clearSearch")}
+                      </Button>
+                      {(address.show !== undefined || provider) && (
+                        <Button
+                          onClick={() => {
+                            setAddress({ sort: address.sort });
+                            focusSearch();
+                          }}
+                        >
+                          {t("searchAll")}
+                        </Button>
+                      )}
+                    </>
+                  }
+                />
+              ) : (
+                <Empty
+                  question={t("noneShown")}
+                  sentence=""
+                  actions={<Button onClick={showAll}>{t("showAll")}</Button>}
+                />
+              )
+            ) : (
+              <div class="al-sections">
+                {shown.map((section) => (
+                  <SectionBlock
+                    key={section.extension}
+                    section={section}
+                    view={view}
+                    now={now}
+                    requests={weekCount}
+                    quietFix={(id) => firstRepairId !== undefined && id !== firstRepairId}
+                    run={fix}
+                    select={select}
+                    saidAbove={saidAbove}
+                    tests={tests.results}
+                    actions={actionsFor}
+                    pick={opened?.account.id}
+                    hrefOf={openHash}
+                  />
+                ))}
+              </div>
+            )}
+
+            {query.trim() === "" && address.show === undefined && !provider && unsigned.length > 0 && (
+              <div class="al-section">
+                <SignInLinks services={unsigned} />
+              </div>
+            )}
+
+            {selecting && (
+              <div class="accounts-batch" data-part="batch" role="toolbar" aria-label={t("actions")}>
+                <span class="accounts-batch-count num" aria-live="polite">
+                  {hidden > 0
+                    ? t("selectedHidden", { count: selected.length, hidden })
+                    : t("selected", { count: selected.length })}
+                </span>
+                <div class="accounts-batch-actions">
+                  {ordered.length > 0 && (
+                    <Button variant="ghost" size="small" disabled={busy} onClick={toggleVisible}>
+                      {allVisibleSelected ? t("clearSelection") : t("selectAll")}
                     </Button>
                   )}
-                </>
-              }
+                  <Button size="small" {...batchButton("turnOn")} onClick={() => runBatch("turnOn")}>
+                    {t("turnOn")}
+                  </Button>
+                  <Button size="small" {...batchButton("turnOff")} onClick={() => runBatch("turnOff")}>
+                    {t("turnOff")}
+                  </Button>
+                  <Button
+                    size="small"
+                    {...batchButton("clearCooldown")}
+                    onClick={() => runBatch("clearCooldown")}
+                  >
+                    {t("clearCooldown")}
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="danger"
+                    {...batchButton("remove")}
+                    onClick={() => setAsking(selected)}
+                  >
+                    {t("remove")}
+                  </Button>
+                  <Button
+                    buttonRef={doneButton}
+                    size="small"
+                    variant="primary"
+                    disabled={busy}
+                    onClick={stopSelecting}
+                  >
+                    {t("done")}
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+          {opened && (
+            <AccountPanel
+              key={opened.account.id}
+              line={opened}
+              model={sections.find((x) => x.extension === opened.account.extension)?.model}
+              quota={windows.get(opened.account.id)}
+              now={now}
+              requests={weekCount(opened.account.id)}
+              test={tests.results.get(opened.account.id)}
+              actions={actionsFor(opened)}
+              run={fix}
+              reread={() => void again()}
+              close={closePanel}
             />
-          ) : (
-            <Empty
-              question={t("noneShown")}
-              sentence=""
-              actions={<Button onClick={showAll}>{t("showAll")}</Button>}
-            />
-          )
-        ) : (
-          <div class="al-sections">
-            {shown.map((section) => (
-              <SectionBlock
-                key={section.extension}
-                section={section}
-                view={view}
-                now={now}
-                requests={weekCount}
-                quietFix={(id) => firstRepairId !== undefined && id !== firstRepairId}
-                run={fix}
-                select={select}
-                saidAbove={saidAbove}
-                tests={tests.results}
-                actions={actionsFor}
-              />
-            ))}
-          </div>
-        )}
-
-        {query.trim() === "" && address.show === undefined && !provider && unsigned.length > 0 && (
-          <div class="al-section">
-            <SignInLinks services={unsigned} />
-          </div>
-        )}
-
-        {selecting && (
-          <div class="accounts-batch" data-part="batch" role="toolbar" aria-label={t("actions")}>
-            <span class="accounts-batch-count num" aria-live="polite">
-              {hidden > 0
-                ? t("selectedHidden", { count: selected.length, hidden })
-                : t("selected", { count: selected.length })}
-            </span>
-            <div class="accounts-batch-actions">
-              {ordered.length > 0 && (
-                <Button variant="ghost" size="small" disabled={busy} onClick={toggleVisible}>
-                  {allVisibleSelected ? t("clearSelection") : t("selectAll")}
-                </Button>
-              )}
-              <Button size="small" {...batchButton("turnOn")} onClick={() => runBatch("turnOn")}>
-                {t("turnOn")}
-              </Button>
-              <Button size="small" {...batchButton("turnOff")} onClick={() => runBatch("turnOff")}>
-                {t("turnOff")}
-              </Button>
-              <Button
-                size="small"
-                {...batchButton("clearCooldown")}
-                onClick={() => runBatch("clearCooldown")}
-              >
-                {t("clearCooldown")}
-              </Button>
-              <Button
-                size="small"
-                variant="danger"
-                {...batchButton("remove")}
-                onClick={() => setAsking(selected)}
-              >
-                {t("remove")}
-              </Button>
-              <Button
-                buttonRef={doneButton}
-                size="small"
-                variant="primary"
-                disabled={busy}
-                onClick={stopSelecting}
-              >
-                {t("done")}
-              </Button>
-            </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
       {asking && (
         <ConfigDialog
