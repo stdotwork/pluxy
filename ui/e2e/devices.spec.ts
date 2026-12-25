@@ -17,8 +17,7 @@ test("Add a computer on a core that listens only on loopback says no other compu
   await expect(main.getByRole("button", { name: "Link to a home" })).toBeVisible();
   await main.getByRole("button", { name: "Add a computer", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Add a computer" });
-  await expect(dialog.getByText(/only listens on this computer/)).toBeVisible();
-  await expect(dialog.getByRole("link", { name: "Open to other computers" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Use the home network" })).toBeVisible();
   await expect(dialog.getByText(/pluxy link/)).toHaveCount(0);
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).toHaveCount(0);
@@ -27,7 +26,7 @@ test("Add a computer on a core that listens only on loopback says no other compu
 
   await core.mgmt("POST", "/devices/linking", {});
   await expect(main.getByText("Taking link requests")).toBeVisible();
-  await expect(main.getByText(/only listens on this computer/)).toBeVisible();
+  await expect(main.getByRole("button", { name: "Use the home network" })).toBeVisible();
   await expect(main.getByText(/pluxy link http/)).toHaveCount(0);
   await main.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(main.getByRole("button", { name: "Add another computer" })).toBeVisible();
@@ -43,7 +42,9 @@ test("Link to a home says in plain words when nothing answers at the address", a
   await main.getByRole("button", { name: "Link to a home" }).click();
   await main.getByLabel("Join code or address").fill("http://127.0.0.1:1");
   await main.getByRole("button", { name: "Ask to link" }).click();
-  await expect(main.getByText("Nothing answered at that address.", { exact: false })).toBeVisible();
+  await expect(
+    main.getByText("pluxy on it does not. Check that pluxy runs there", { exact: false }),
+  ).toBeVisible();
   const link = await core.mgmt("GET", "/link");
   expect((link.body as { state: string }).state).toBe("none");
 });

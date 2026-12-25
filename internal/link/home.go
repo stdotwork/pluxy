@@ -725,7 +725,6 @@ func (h *Home) dropLocked(id string, c *homeConn) {
 func (h *Home) Stop() {
 	h.mu.Lock()
 	h.stopped = true
-	h.stop()
 	if h.timer != nil {
 		h.timer.Stop()
 	}
@@ -734,9 +733,16 @@ func (h *Home) Stop() {
 		conns = append(conns, c)
 	}
 	h.mu.Unlock()
-	for _, c := range conns {
-		c.end("")
-	}
+	ctx, cancel := context.WithTimeout(h.ctx, stopWithin)
+	defer cancel()
+	waitUntilDone(ctx, func() {
+		var ending sync.WaitGroup
+		for _, c := range conns {
+			ending.Go(func() { c.end("") })
+		}
+		ending.Wait()
+	})
+	h.stop()
 	h.handlers.Wait()
 }
 

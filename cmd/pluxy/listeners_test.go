@@ -5,6 +5,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -106,6 +107,40 @@ func TestListenerSetRefusesToCloseTheLastAddress(t *testing.T) {
 	case err := <-errc:
 		t.Errorf("run was told of an error: %v", err)
 	default:
+	}
+}
+
+func TestListenerSetSwapMovesToAnotherHostOnTheSamePort(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a change of host waits for a restart on Windows")
+	}
+	set, first, errc := newTestListenerSet(t)
+	_, port, _ := net.SplitHostPort(first)
+	kept, err := net.Dial("tcp", first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer kept.Close()
+	now, err := set.Swap(first, "0.0.0.0:"+port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := getBody(t, first); !strings.HasPrefix(got, "served on ") {
+		t.Errorf("after the swap: %q", got)
+	}
+	if addrs := set.Addrs(); len(addrs) != 1 || addrs[0] != now {
+		t.Errorf("Addrs %v, want %s", addrs, now)
+	}
+	if _, err := set.Swap(now, "192.0.2.1:"+port); err == nil {
+		t.Fatal("swapping to an address this computer does not have succeeded")
+	}
+	if got := getBody(t, first); !strings.HasPrefix(got, "served on ") {
+		t.Errorf("after the failed swap: %q", got)
+	}
+	select {
+	case err := <-errc:
+		t.Errorf("a swap reached run: %v", err)
+	case <-time.After(300 * time.Millisecond):
 	}
 }
 

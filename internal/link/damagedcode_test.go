@@ -210,7 +210,7 @@ func TestEveryJoinCodeAHomeMakesIsRead(t *testing.T) {
 				t.Fatalf("the fixture %q is not how a home writes an address: %q, %v", address, normal, err)
 			}
 		}
-		made, err := p.home.NewCode(1, 0, addresses)
+		made, err := p.home.NewCode(1, 0, addresses, nil)
 		if err != nil {
 			t.Errorf("a code for %q: %v", addresses, err)
 			continue
@@ -231,14 +231,14 @@ func TestAHomeThatListensOnALinkLocalAddressMakesACodeForItsOthers(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	made, err := p.home.NewCode(1, 0, []string{zoned, p.srv.URL})
+	made, err := p.home.NewCode(1, 0, []string{zoned, p.srv.URL}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if s, err := p.node.Link(t.Context(), made.Join, ""); err != nil || s.State != management.LinkLinked || len(s.Addresses) != 1 {
 		t.Errorf("Link = %+v, %v; want it linked at the address other computers can use", s, err)
 	}
-	if _, err := p.home.NewCode(1, 0, []string{zoned}); !errors.Is(err, errCodeAddress) {
+	if _, err := p.home.NewCode(1, 0, []string{zoned}, nil); !errors.Is(err, errCodeAddress) {
 		t.Errorf("a code with only a link-local address of the home's own interface: %v", err)
 	}
 }
@@ -246,7 +246,7 @@ func TestAHomeThatListensOnALinkLocalAddressMakesACodeForItsOthers(t *testing.T)
 func TestAHomeMakesNoJoinCodeThatNoComputerCanRead(t *testing.T) {
 	p := newPair(t)
 	for _, unusable := range []string{"http://:7589", "http://na$s:7589", "http://nas:99999", "http://192.168.1:7589"} {
-		if _, err := p.home.NewCode(1, 0, []string{unusable, p.srv.URL}); !errors.Is(err, errCodeAddress) {
+		if _, err := p.home.NewCode(1, 0, []string{unusable, p.srv.URL}, nil); !errors.Is(err, errCodeAddress) {
 			t.Errorf("a code for %q: %v, want what address to give", unusable, err)
 		}
 	}
@@ -306,7 +306,7 @@ func TestAJoinThatReachesNoHomeSaysWhyWithoutItsAddresses(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := nodeOn(t, &watchedNetwork{dials: c.dials}).Link(t.Context(), codeHolding(c.addresses), "")
-			if !errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), c.says) || !strings.Contains(err.Error(), "pluxy device add") {
+			if !errors.Is(err, ErrUnreachable) || !strings.Contains(err.Error(), c.says) || !strings.Contains(err.Error(), "Check that") {
 				t.Fatalf("Link = %v, want %q and what to do", err, c.says)
 			}
 			for _, private := range append(strings.Fields(c.addresses), host, "127.0.0.1", "Synthetic", "no such host") {

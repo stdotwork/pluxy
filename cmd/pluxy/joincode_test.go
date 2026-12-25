@@ -45,6 +45,37 @@ func TestDeviceAddForManyMakesOnlyACode(t *testing.T) {
 	}
 }
 
+func TestDeviceAddForChosenAccounts(t *testing.T) {
+	limited := func(accounts string) string {
+		return strings.Replace(codeFor("1"), `"joined":0`, `"joined":0,"limited_to":`+accounts, 1)
+	}
+	for _, c := range []struct{ accounts, sent, reply, says string }{
+		{"work,play", `["work","play"]`, limited(`["play","work"]`), "a computer it links gets only play and work\n"},
+		{"none", `[]`, limited(`[]`), "a computer it links gets no accounts\n"},
+	} {
+		srv, calls := fakeConfigCore(t, map[string]string{"POST /devices/linking": windowReply, "POST /devices/codes": c.reply})
+		out, errOut, code := runLogs(srv, false, "device", "add", "--accounts", c.accounts)
+		if code != 0 || errOut != "" {
+			t.Fatalf("device add --accounts %s: %d %q %q", c.accounts, code, out, errOut)
+		}
+		mustContain(t, "device add --accounts "+c.accounts, out, c.says, "pluxy device approve <match> --accounts "+c.accounts+"\n")
+		if got := calls(); len(got) != 2 || got[1].body != `{"computers":1,"limited_to":`+c.sent+`}` {
+			t.Errorf("device add --accounts %s sent %+v", c.accounts, got)
+		}
+	}
+}
+
+func TestDeviceAddEndsACodeThatGivesMoreThanItWasAskedFor(t *testing.T) {
+	srv, calls := fakeConfigCore(t, map[string]string{"POST /devices/linking": windowReply, "POST /devices/codes": codeFor("1"), "DELETE /devices/codes/3f9a1c07": ""})
+	out, errOut, code := runLogs(srv, false, "device", "add", "--accounts", "work")
+	if code == 0 || strings.Contains(out, "pxj_") || !strings.Contains(errOut, "older than join codes for chosen accounts") {
+		t.Fatalf("device add --accounts on a pluxy that ignores them: %d %q %q", code, out, errOut)
+	}
+	if got := calls(); len(got) != 3 || got[2].method != http.MethodDelete || got[2].path != "/devices/codes/3f9a1c07" {
+		t.Errorf("device add sent %+v, want the code for every account ended", got)
+	}
+}
+
 func TestDeviceAddJSONHoldsTheCodeAndTheAddresses(t *testing.T) {
 	srv, _ := fakeConfigCore(t, map[string]string{"POST /devices/linking": windowReply, "POST /devices/codes": codeFor("1")})
 	out, errOut, code := runLogs(srv, false, "device", "add", "--json")

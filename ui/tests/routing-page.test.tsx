@@ -1368,6 +1368,52 @@ test("the page opens on the model asked for most, and a tool brings the one it a
   expect(rows(page.root).map(([id]) => id)).toEqual(["a2"]);
 });
 
+const textField = (root: FakeNode, label: string) => {
+  const found = all(root, "label").find((l) => text(l, "span").includes(label));
+  const input = found && all(found, "input")[0];
+  if (!input) throw new Error(`no field ${label}`);
+  return input;
+};
+const send = async (node: FakeNode, type: string) => {
+  await act(async () => {
+    node.dispatchEvent(new Event(type));
+  });
+  await settle();
+};
+
+test("text typed in the picture's fields outlives a redraw, and leaving a field unchanged shows what was asked", async () => {
+  const page = await mount({
+    ...SERVED,
+    "GET /route?model=claude-x": ok(plan({ order: [step("a1")] })),
+    "GET /route?model=typed": ok(plan({ model: "typed", order: [step("a2")] })),
+    "GET /route?model=typed&session=talk": ok(plan({ model: "typed", order: [step("g1")] })),
+  });
+  await settle();
+  const refresh = async () => press(button(page.root, "Refresh"));
+  const model = textField(page.root, "Model name");
+  expect(model.value).toBe("claude-x");
+  model.value = "typed ";
+  await send(model, "input");
+  await refresh();
+  expect(model.value).toBe("typed ");
+  await send(model, "change");
+  expect(model.value).toBe("typed");
+  expect(rows(page.root).map(([id]) => id)).toEqual(["a2"]);
+
+  const session = textField(page.root, "Conversation");
+  session.value = "talk";
+  await send(session, "input");
+  await refresh();
+  expect(session.value).toBe("talk");
+  await send(session, "change");
+  expect(rows(page.root).map(([id]) => id)).toEqual(["g1"]);
+
+  model.value = "";
+  await send(model, "input");
+  await send(model, "blur");
+  expect(model.value).toBe("typed");
+});
+
 test("the picture lists the accounts in core's order with why, then the resting ones with when they are back", async () => {
   const page = await mount({
     ...SERVED,

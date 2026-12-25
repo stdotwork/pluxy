@@ -122,6 +122,7 @@ function ChangedList(props: {
   core: CoreSettingsState;
 }) {
   const { settings, schema, core } = props;
+  const p = usePrivacy();
   const { host, unauthorized } = useKit();
   const { ask, dialog } = useWarningDialog();
   const [undoable, setUndoable] = useState<ReadonlyMap<string, ChangedSetting>>(new Map());
@@ -164,6 +165,7 @@ function ChangedList(props: {
                 lockedBecause(
                   schema.find((s) => s.name === row.key),
                   core.format,
+                  p,
                 )
               }
               send={send}

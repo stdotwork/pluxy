@@ -3,9 +3,7 @@ import { goTo, openPanel, settingsModal, signIn, useCore } from "./support";
 
 const core = useCore();
 
-test("Access opens pluxy to other computers after a warning, and says when only a restart is left", async ({
-  page,
-}) => {
+test("Access opens pluxy to other computers at once, and closes it again", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openPanel(page, core);
   await signIn(page, core);
@@ -15,16 +13,16 @@ test("Access opens pluxy to other computers after a warning, and says when only 
   const open = others.getByRole("switch", { name: "Open to other computers" });
   await expect(open).not.toBeChecked();
   await open.check();
-  await expect(others.getByText(/Until pluxy restarts, it answers at 127\.0\.0\.1:\d+/)).toBeVisible();
-  const waiting = await core.mgmt<{ listen_after_restart?: string }>("GET", "/settings");
-  expect(waiting.body.listen_after_restart).toMatch(/^0\.0\.0\.0:\d+$/);
+  const listen = async () => (await core.mgmt<{ listen: string }>("GET", "/settings")).body.listen;
+  await expect.poll(listen).toMatch(/^0\.0\.0\.0:\d+$/);
   await open.uncheck();
-  await expect
-    .poll(async () => (await core.mgmt<{ listen_after_restart?: string }>("GET", "/settings")).body)
-    .not.toHaveProperty("listen_after_restart");
+  await expect.poll(listen).toMatch(/^127\.0\.0\.1:\d+$/);
 });
 
-test("Access shows Tailscale and the management key, and Add a computer points to it", async ({ page }) => {
+test("Access shows Tailscale and the management key, and Add a computer opens pluxy to the home network", async ({
+  page,
+}) => {
+  const { listen } = (await core.mgmt<{ listen: string }>("GET", "/settings")).body;
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Access");
@@ -36,8 +34,10 @@ test("Access shows Tailscale and the management key, and Add a computer points t
   await goTo(page, "Devices");
   await page.getByRole("button", { name: "Add a computer" }).click();
   const dialog = page.getByRole("dialog", { name: "Add a computer" });
-  await expect(dialog.getByText(/only listens on this computer/)).toBeVisible();
-  await dialog.getByRole("link", { name: "Open to other computers", exact: true }).click();
-  await expect(dialog).toHaveCount(0);
-  await expect(modal.getByRole("heading", { level: 1 })).toHaveText("Access");
+  await dialog.getByRole("button", { name: "Use the home network" }).click();
+  await expect(dialog.getByText(/pluxy link pxj_/)).toBeVisible();
+  const moved = await core.mgmt<{ listen: string; listen_after_restart?: string }>("GET", "/settings");
+  expect(moved.body.listen).toMatch(/^0\.0\.0\.0:\d+$/);
+  expect(moved.body.listen_after_restart).toBeUndefined();
+  await core.mgmt("PATCH", "/settings", { listen });
 });

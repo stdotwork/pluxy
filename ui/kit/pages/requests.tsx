@@ -48,6 +48,7 @@ import {
 } from "./activity";
 import { FilterChip, type FilterChoice, FilterMenu } from "./activityChips";
 import { RecordOff, recordOffReason } from "./activityParts";
+import { groupNames } from "./computers";
 import { RequestPane } from "./requestPane";
 import type { Run } from "./requestRuns";
 import {
@@ -617,8 +618,9 @@ export function RequestsPage() {
       };
     })
     .sort((a, b) => a.label.localeCompare(b.label));
+  const deviceNames = groupNames(summary.data?.devices, p);
   const deviceOptions = (summary.data?.devices ?? [])
-    .map((d) => ({ value: d.name, label: d.label || d.name }))
+    .map((d) => ({ value: d.name, label: deviceNames.get(d.name) ?? d.name }))
     .sort((a, b) => a.label.localeCompare(b.label));
   const selects: Omit<FilterChoice<Picked>, "value">[] = [
     { filter: "provider", kind: t("provider"), icon: "layers", options: providers },

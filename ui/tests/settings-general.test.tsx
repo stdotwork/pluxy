@@ -95,7 +95,9 @@ test("one press of Sign out asks; only Yes, sign out signs out, and Cancel does 
 test("Hide names is a switch that hides names at once, with nothing to save", async () => {
   const w = world();
   const m = await w.mount(<GeneralPage />);
-  expect(m.text()).toContain("Covers account names and e-mail addresses on every page");
+  expect(m.text()).toContain(
+    "Hides e-mail addresses and the names of accounts and computers, for sharing your screen. A name can still show in a computer's address, a command to copy, a field you edit and older lines of pluxy's log.",
+  );
   expect(buttons(m.root)).not.toContain("Save");
   const hide = switchOf(m.root);
   expect(hide.checked).toBe(false);

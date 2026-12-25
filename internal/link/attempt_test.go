@@ -152,7 +152,7 @@ func TestAPluxyThatIsLinkingSaysWhyDevicesCannotLinkToIt(t *testing.T) {
 	refused := func(when, want, not string) {
 		t.Helper()
 		_, open := here.Open(0)
-		_, code := here.NewCode(1, 0, []string{h.srv.URL})
+		_, code := here.NewCode(1, 0, []string{h.srv.URL}, nil)
 		_, approve := here.Approve("a request")
 		for what, err := range map[string]error{"taking requests": open, "making a join code": code, "approving": approve} {
 			if !errors.Is(err, ErrIsNode) || !strings.Contains(err.Error(), want) || not != "" && strings.Contains(err.Error(), not) {
@@ -172,7 +172,7 @@ func TestAPluxyThatIsLinkingSaysWhyDevicesCannotLinkToIt(t *testing.T) {
 	if _, err := h.node.Unlink(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := here.NewCode(1, 0, []string{h.srv.URL}); err != nil {
+	if _, err := here.NewCode(1, 0, []string{h.srv.URL}, nil); err != nil {
 		t.Errorf("after an unlink: %v", err)
 	}
 }

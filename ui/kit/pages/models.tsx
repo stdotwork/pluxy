@@ -416,7 +416,9 @@ export function ModelsPage() {
           };
           const modelNamesDisabled =
             core.disabled ??
-            (modelNamesHome ? configText("managedOnHome", { home: modelNamesHome }) : undefined) ??
+            (modelNamesHome
+              ? configText("managedOnHome", { home: privacy.id(modelNamesHome) })
+              : undefined) ??
             (core.format === "yaml" ? yamlDisabled : undefined);
           const removeOnce = async (entry: FlatPayloadRule) => {
             const key = ruleKey(entry);

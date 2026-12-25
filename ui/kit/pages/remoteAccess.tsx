@@ -6,6 +6,7 @@ import type { LocalDetail, NetworkMethod, NetworkProblem, NetworkShare, NetworkS
 import { Group, GroupRow, LinkButton, SkeletonRows, StateChip, type Tone } from "../base";
 import { Icon } from "../icons";
 import { SettingRow, StatePane } from "../parts";
+import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { type Loaded, Notice, Switch, useKit, useLoad, usePoll } from "../ui";
 import { CopyButton } from "./copyButton";
@@ -154,7 +155,8 @@ function Problems(props: { method: NetworkMethod }) {
   );
 }
 
-function Addresses(props: { addresses: HomeAddress[] | null; about?: string }) {
+function Addresses(props: { addresses: HomeAddress[] | null; about?: string; machine?: string }) {
+  const p = usePrivacy();
   const addresses = props.addresses ?? [];
   return (
     <div class="setting-piece remote-addresses">
@@ -168,10 +170,10 @@ function Addresses(props: { addresses: HomeAddress[] | null; about?: string }) {
             <li key={a.url}>
               <NetworkMark name="globe" />
               <span class="remote-address">
-                <span>{a.url}</span>
+                <span>{p.text(a.url, [props.machine])}</span>
                 <span class="setting-description">{kindName(a.kind)}</span>
               </span>
-              <CopyButton value={a.url} name={t("copy", { url: a.url })} />
+              <CopyButton value={a.url} name={t("copy", { url: p.text(a.url, [props.machine]) })} />
             </li>
           ))}
         </ul>
@@ -181,6 +183,7 @@ function Addresses(props: { addresses: HomeAddress[] | null; about?: string }) {
 }
 
 function Peers(props: { method: NetworkMethod }) {
+  const p = usePrivacy();
   const peers = props.method.peers ?? [];
   if (peers.length === 0) {
     return (
@@ -190,7 +193,7 @@ function Peers(props: { method: NetworkMethod }) {
       </div>
     );
   }
-  const online = peers.filter((p) => p.online).length;
+  const online = peers.filter((peer) => peer.online).length;
   return (
     <details class="setting-piece remote-peers">
       <summary>
@@ -204,7 +207,7 @@ function Peers(props: { method: NetworkMethod }) {
           <GroupRow
             key={`${peer.name}-${peer.addresses?.join(",") ?? ""}`}
             lead={<NetworkMark name="computer" />}
-            title={peer.name}
+            title={p.id(peer.name)}
             sub={peer.os}
             end={
               <StateChip tone={peer.online ? "good" : "muted"}>
@@ -229,20 +232,23 @@ export function LocalReach(props: { method: NetworkMethod }) {
   );
 }
 
-function shareText(share: NetworkShare): string {
-  if (share.state === "on" && share.url) return t("sharedAt", { url: share.url });
-  if (share.state === "trouble" && share.url) return t("shareTrouble", { url: share.url });
+function shareText(share: NetworkShare, url: string | undefined): string {
+  if (share.state === "on" && url) return t("sharedAt", { url });
+  if (share.state === "trouble" && url) return t("shareTrouble", { url });
   return t("shareOff");
 }
 
 function ShareRow(props: {
   method: NetworkMethod;
   share: NetworkShare;
+  machine?: string;
   changed: (m?: NetworkMethod) => void;
 }) {
+  const p = usePrivacy();
   const { api, unauthorized } = useKit();
   const m = props.method;
   const share = props.share;
+  const url = p.text(share.url, [props.machine]);
   const { ask, dialog } = useWarningDialog();
   const [busy, setBusy] = useState<"on" | "off">();
   const [error, setError] = useState<NetworkProblem>();
@@ -253,7 +259,7 @@ function ShareRow(props: {
     if (!on) {
       const yes = await ask({
         title: t("stopTitle"),
-        body: [share.url ? t("stopBody", { url: share.url }) : t("stopBodyNoUrl")],
+        body: [url ? t("stopBody", { url }) : t("stopBodyNoUrl")],
         yes: t("stopYes"),
         no: t("stopNo"),
       });
@@ -277,12 +283,12 @@ function ShareRow(props: {
     <>
       <SettingRow
         name={t("share")}
-        description={busy === "on" ? t("sharing") : busy === "off" ? t("stopping") : shareText(share)}
+        description={busy === "on" ? t("sharing") : busy === "off" ? t("stopping") : shareText(share, url)}
         disabled={blocked ? t("shareNeedsTailscale") : undefined}
         saving={busy !== undefined}
       >
-        {!busy && share.state === "on" && share.url && (
-          <CopyButton value={share.url} name={t("copy", { url: share.url })} />
+        {!busy && share.state === "on" && share.url && url && (
+          <CopyButton value={share.url} name={t("copy", { url })} />
         )}
         <Switch label={t("share")} checked={shared} onChange={send} />
       </SettingRow>
@@ -306,6 +312,7 @@ function TailscaleGroup(props: {
   changed: (m?: NetworkMethod) => void;
   options?: AccessOptions;
 }) {
+  const p = usePrivacy();
   const m = props.method;
   const d = m.detail;
   const detail = d && typeof d === "object" ? d : {};
@@ -317,7 +324,8 @@ function TailscaleGroup(props: {
       : undefined;
   const login = "login_url" in detail && typeof detail.login_url === "string" ? detail.login_url : undefined;
   const running = m.state === "running";
-  const where = tailnet && machine ? t("onTailnet", { tailnet, machine }) : t("running");
+  const where =
+    tailnet && machine ? t("onTailnet", { tailnet: p.text(tailnet), machine: p.id(machine) }) : t("running");
   const others = (m.addresses ?? []).filter((a) => m.share?.state !== "on" || a.url !== m.share.url);
   return (
     <SettingGroup title={m.label} actions={<StatusChip status={tailscaleStatus(m)} />}>
@@ -336,8 +344,10 @@ function TailscaleGroup(props: {
           </LinkButton>
         </div>
       )}
-      {m.share && <ShareRow method={m} share={m.share} changed={props.changed} />}
-      {running && (others.length > 0 || m.share?.state !== "on") && <Addresses addresses={others} />}
+      {m.share && <ShareRow method={m} share={m.share} machine={machine} changed={props.changed} />}
+      {running && (others.length > 0 || m.share?.state !== "on") && (
+        <Addresses addresses={others} machine={machine} />
+      )}
       {running && <Peers method={m} />}
     </SettingGroup>
   );

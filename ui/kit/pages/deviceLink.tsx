@@ -18,7 +18,7 @@ import { usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
 import { ConfirmButton, Facts, Notice, Time, useKit } from "../ui";
 import { kindName } from "./addComputer";
-import type { Computer } from "./computers";
+import { type Computer, shownNames } from "./computers";
 import { ConfigDialog } from "./configDialog";
 import { Panel, Section } from "./detailPane";
 import { StatusLine } from "./devicePanel";
@@ -88,6 +88,14 @@ const t = strings("deviceLink", {
   needsHttps: "That address is not on your home network. Use your home's https:// address or a join code.",
   notAHome: "What answered at that address is not a pluxy home. Check the address.",
   wentWrong: "A problem in this pluxy stopped the link.",
+  homeNotRunning:
+    "Your home's computer answers, but pluxy on it does not. Check that pluxy runs there, then try again.",
+  homeBlocked:
+    "Your home does not answer, though this computer is on its network. Most likely a firewall there blocks pluxy, or it is asleep. On your home, choose Add a computer, then It does not work, to see how to let pluxy through.",
+  homeOff:
+    "Your home's computer is not on this network now. Check that it is on. If it is, this network keeps its computers apart, as guest networks do: use Tailscale on both.",
+  homeElsewhere:
+    "This computer is not on your home's network. Connect both to the same one, or use Tailscale on both and make another join code.",
   codeUnreachable:
     "Your home did not answer at any address in this join code. Check that it runs and that this computer can reach it.",
   details: "Details",
@@ -202,6 +210,14 @@ function explained(error: { code?: string; message: string }, joins: boolean): L
       return { text: t("askerLeft") };
     case "home_unreachable":
       return { text: t(joins ? "codeUnreachable" : "unreachable"), details: message };
+    case "home_not_running":
+      return { text: t("homeNotRunning"), details: message };
+    case "home_blocked":
+      return { text: t("homeBlocked"), details: message };
+    case "home_off":
+      return { text: t("homeOff"), details: message };
+    case "home_elsewhere":
+      return { text: t("homeElsewhere"), details: message };
     case "home_refused":
       if (message.startsWith(HOME_SAYS)) break;
       return { text: t("notAHome"), details: message };
@@ -220,12 +236,12 @@ const linkFailure =
   (r: Reply<unknown>): LinkFailure =>
     r.error ? explained(r.error, joins) : { text: rawError(r) };
 
-function FailureDetails(props: { children: string }) {
+function FailureDetails(props: { children: string; home?: string }) {
   const p = usePrivacy();
   return (
     <details class="devices-report">
       <summary>{t("details")}</summary>
-      {p.text(props.children)}
+      {p.text(props.children, [props.home])}
     </details>
   );
 }
@@ -280,10 +296,10 @@ export function EndedNotice(props: { ended: LinkEnded }) {
   const tone = props.ended.why === "failed" || props.ended.why === "declined" ? "warn" : "muted";
   return (
     <Notice tone={tone}>
-      {rich(t(key, { home, message: p.text(failure?.text ?? "") }), {
+      {rich(t(key, { home: p.id(home), message: p.text(failure?.text ?? "", [home]) }), {
         time: <Time value={props.ended.at} />,
       })}
-      {failure?.details && <FailureDetails>{failure.details}</FailureDetails>}
+      {failure?.details && <FailureDetails home={home}>{failure.details}</FailureDetails>}
     </Notice>
   );
 }
@@ -343,6 +359,8 @@ function lookDetails(look: Look): string | undefined {
   return note.fix ? `${note.message} ${t("noteFix", { fix: note.fix })}` : note.message;
 }
 
+const nearbyKey = (h: HomeNearby) => `${h.core_id} ${h.machine} ${h.address}`;
+
 function NearbyHomeList(props: {
   address: string;
   disabled: boolean;
@@ -373,7 +391,12 @@ function NearbyHomeList(props: {
       asked.current++;
     };
   }, []);
+  const p = usePrivacy();
   const homes = look.phase === "done" ? look.found.homes : [];
+  const names = shownNames(
+    homes.map((h) => ({ id: nearbyKey(h), name: h.name })),
+    p,
+  );
   const details = lookDetails(look);
   return (
     <fieldset
@@ -386,7 +409,7 @@ function NearbyHomeList(props: {
         <div class="devices-nearby-list">
           {homes.map((h) => (
             <button
-              key={`${h.core_id} ${h.machine} ${h.address}`}
+              key={nearbyKey(h)}
               type="button"
               class="devices-home"
               data-part="nearby-home"
@@ -394,9 +417,9 @@ function NearbyHomeList(props: {
               onClick={() => props.pick(h)}
             >
               <span class="devices-home-name">
-                <b>{h.name}</b>
+                <b>{names.get(nearbyKey(h))}</b>
                 {h.machine && h.machine !== h.name && (
-                  <span class="devices-muted">{t("onMachine", { machine: h.machine })}</span>
+                  <span class="devices-muted">{t("onMachine", { machine: p.id(h.machine) })}</span>
                 )}
                 <span class="devices-muted">{t("foundThrough", { method: h.method_label })}</span>
                 {h.duplicate_id && <span class="devices-warn">{t("duplicate")}</span>}
@@ -438,6 +461,7 @@ export function LinkToHome(props: {
   takeLostFocus?: boolean;
 }) {
   const { api } = useKit();
+  const p = usePrivacy();
   const { attempt } = props.link;
   const underWay = attempt !== undefined && !attempt.ended_at;
   const [open, setOpen] = useState(props.startOpen === true && !underWay);
@@ -533,12 +557,12 @@ export function LinkToHome(props: {
             maxLength={64}
             value={name}
             readOnly={busy}
-            placeholder={props.link.name}
+            placeholder={p.id(props.link.name)}
             onInput={(e) => setName(e.currentTarget.value)}
           />
         </label>
         {picked?.link === "closed" && !act.error && (
-          <Notice tone="warn">{t("pickedClosed", { name: picked.name })}</Notice>
+          <Notice tone="warn">{t("pickedClosed", { name: p.id(picked.name) })}</Notice>
         )}
         {missing && <Notice tone="danger">{t("needsCodeOrAddress")}</Notice>}
         {act.error && <LinkError error={act.error} />}
@@ -580,9 +604,10 @@ export function LinkToHome(props: {
 }
 
 export function NotToldNotice(props: { home: string; dismiss: () => void; dismissLabel: string }) {
+  const p = usePrivacy();
   return (
     <div class="notice devices-removed" data-tone="warn" role="alert">
-      <span class="devices-removed-text">{t("notTold", { home: props.home })}</span>
+      <span class="devices-removed-text">{t("notTold", { home: p.id(props.home) })}</span>
       <Button variant="ghost" onClick={props.dismiss}>
         {props.dismissLabel}
       </Button>
@@ -738,7 +763,7 @@ export function Waiting(props: { link: LinkStatus; reload: () => void }) {
   const act = useLinkRun(props.reload);
   const title = useTakeLostFocus<HTMLSpanElement>();
   const l = props.link;
-  const home = homeName(l.home);
+  const home = usePrivacy().id(homeName(l.home));
   return (
     <SettingGroup title={t("waitingTitle")}>
       <div class="setting-piece devices-waiting">
@@ -775,20 +800,22 @@ export function HomeTrouble(props: {
   const away = useRef(false);
   if (l.connection !== "connecting") away.current = l.connection !== "online";
   if (l.connection === "online" || (!away.current && !l.last_error)) return null;
+  const home = homeName(l.home);
+  const title = t("away", { home: p.id(home) });
   return (
-    <section class="devices-away" data-part="home-away" aria-label={t("away", { home: homeName(l.home) })}>
+    <section class="devices-away" data-part="home-away" aria-label={title}>
       <div class="devices-away-text">
         <h2>
           <Icon name="alert" size={16} />
-          {t("away", { home: homeName(l.home) })}
+          {title}
         </h2>
         <p>{t("reconnecting")}</p>
-        {l.last_error && <FailureDetails>{p.text(l.last_error)}</FailureDetails>}
+        {l.last_error && <FailureDetails home={home}>{l.last_error}</FailureDetails>}
       </div>
       <HomeMoved reload={props.reload} />
       <div class="devices-gone">
         <span class="devices-muted">{t("gone")}</span>
-        <MakeHome home={homeName(l.home)} reload={props.reload} notTold={props.notTold} />
+        <MakeHome home={home} reload={props.reload} notTold={props.notTold} />
       </div>
     </section>
   );
@@ -811,17 +838,17 @@ export function HomePanel(props: {
     if (r && r.status < 300 && isUnlinkReply(r.body) && !r.body.home_told) props.notTold(home);
   };
   const facts: [string, ComponentChildren][] = [];
-  if (l.home?.address) facts.push([t("address"), p.text(l.home.address)]);
+  if (l.home?.address) facts.push([t("address"), p.text(l.home.address, [l.home.name])]);
   if (l.home?.version) facts.push([t("version"), l.home.version]);
   if (l.linked_at) facts.push([t("linked"), <Time value={l.linked_at} />]);
   return (
     <Panel
       back={t("backToMap")}
-      name={home}
+      name={props.computer.shown}
       close={props.close}
       head={
         <>
-          <h2>{home}</h2>
+          <h2>{props.computer.shown}</h2>
           <StatusLine computer={props.computer} />
         </>
       }
@@ -837,7 +864,7 @@ export function HomePanel(props: {
       )}
       <Section title={t("about")}>
         <Facts rows={facts} />
-        {(l.addresses?.length ?? 0) > 1 && <HomeAddresses addresses={l.addresses ?? []} />}
+        {(l.addresses?.length ?? 0) > 1 && <HomeAddresses addresses={l.addresses ?? []} home={home} />}
       </Section>
       <Section title={t("recovery")}>
         <p class="dpane-quiet">{t("makeHomeAbout")}</p>
@@ -847,7 +874,7 @@ export function HomePanel(props: {
       </Section>
       {act.error && <LinkError error={act.error} />}
       <footer class="dpane-foot">
-        <ConfirmButton question={t("unlinkQuestion", { home })} onConfirm={unlink}>
+        <ConfirmButton question={t("unlinkQuestion", { home: props.computer.shown })} onConfirm={unlink}>
           {t("unlink")}
         </ConfirmButton>
       </footer>
@@ -889,7 +916,7 @@ function HomeMoved(props: { reload: () => void }) {
   );
 }
 
-function HomeAddresses(props: { addresses: KnownAddress[] }) {
+function HomeAddresses(props: { addresses: KnownAddress[]; home: string }) {
   const p = usePrivacy();
   return (
     <details class="devices-report">
@@ -897,13 +924,13 @@ function HomeAddresses(props: { addresses: KnownAddress[] }) {
       <ul class="devices-report-list">
         {props.addresses.map((a) => (
           <li key={a.url}>
-            <code class="mono">{p.text(a.url)}</code>
+            <code class="mono">{p.text(a.url, [props.home])}</code>
             <span class="devices-muted">
               {[
                 a.in_use && t("inUse"),
                 a.kind && kindName(a.kind),
                 a.given && t("given"),
-                a.error && p.text(a.error),
+                a.error && p.text(a.error, [props.home]),
               ]
                 .filter(Boolean)
                 .join(" · ")}

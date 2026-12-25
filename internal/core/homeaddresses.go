@@ -2,12 +2,12 @@ package core
 
 import (
 	"context"
-	"net"
 	"net/netip"
 	"slices"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/link"
+	"github.com/stdotwork/pluxy/internal/thismachine"
 	"github.com/stdotwork/pluxy/management"
 )
 
@@ -52,7 +52,7 @@ func (c *Core) addressesForDevices(ctx context.Context) []management.HomeAddress
 	if next == "" {
 		next = running
 	}
-	afterRestart := link.HomeAddresses(next, snap.fileTLS.Enable, net.InterfaceAddrs, wildcardDualStack(), func(a netip.Addr) bool {
+	afterRestart := link.HomeAddresses(next, snap.fileTLS.Enable, thismachine.NetworkAddrs, wildcardDualStack(), func(a netip.Addr) bool {
 		return c.network.EncryptsWithin(ctx, a, addressesReused)
 	})
 	for _, a := range afterRestart.Addresses {
