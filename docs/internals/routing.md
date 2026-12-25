@@ -64,6 +64,10 @@ have run it. Extensions mark this through `Retryable` and the scope of the error
   account last for that model for up to a minute (`yield.go`).
 - A timeout before the first reply byte is safe to retry: at most twice per upstream, then the
   request goes to the next chain step, and at most four times in all (`pause.go`).
+- How long that is depends on what giving up would gain (`headerWaitMS` in `internal/host/proxy.go`): a
+  minute when another account can take the request, 3 when the silence may be the model thinking, 5
+  when nothing else can take it. A minute for all cut good requests, sent them twice and, with one
+  account, never let them finish. Gemini, for one, sends no headers until it has thought.
 - A 200 stream whose first event is an error is handled as the same HTTP status would be.
   `sdk.RelayStream` and the Codex extension hold a stream's start and keep-alive events until the
   first content, so such an error comes first and the client sees nothing twice.
@@ -79,6 +83,14 @@ have run it. Extensions mark this through `Retryable` and the scope of the error
 - A prompt over the model's context window fails that request alone and blocks nothing.
 
 Once any byte of the reply has reached the client, nothing moves; the reply ends with the error.
+
+A stream with no reply after 50 seconds is sent its 200 and keep-alives (`keepStreamOpen`). They are
+not part of the reply, so the request can still move. Claude Code 2.1 ends and resends a request that
+gets no byte for 5 minutes, and many proxies end one after 1. The 50 seconds are there because the
+client loses the status and headers of an error that comes later. Codex 0.180 waits for headers
+without a limit, but after them it ends a stream with no event for 5 minutes and does not count
+comments, so it gets events. It also ignores an `error` event, so its streams end with
+`response.failed`.
 
 A provider whose upstream keeps failing (5xx, overloads, timeouts, unreachable) is paused after
 `routing.pause_provider_after` failures in a row across the accounts that send to it. After 5 seconds a

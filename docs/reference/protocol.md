@@ -1,6 +1,6 @@
 # Extension protocol
 
-Version 0.73. This page is the contract between pluxy core and the programs that packages bring:
+Version 0.74. This page is the contract between pluxy core and the programs that packages bring:
 every frame core sends, and what a program must answer. pluxy has no release yet, so the page
 describes the current version only ([Versioning](#versioning)).
 
@@ -175,6 +175,7 @@ A provider also declares what core would otherwise have to know about it by its 
 | `endpoint_formats` | The `native.format` names of the [endpoint](#endpoint) calls the provider serves. A provider that lists none is sent every endpoint call |
 | `model_lists` | The formats of client model lists the provider writes, such as [`codex.models`](#codexmodels) |
 | `keeps_lite_output` | A Codex client in Responses-lite mode gets the output of a turn's final event as the provider sent it. Otherwise core fills an empty `output` from the finished items |
+| `headers_with_reply` | The upstream may send its response headers only with the first part of a streamed reply, after the model has thought. Core then waits longer for them before it tries another account ([Timeouts](#timeouts)) |
 | `credential` | What is not secret about the provider's credentials (below). Without it, every value is secret |
 
 | `credential` field | Meaning |
@@ -250,6 +251,17 @@ provider. The extension MUST send them on every upstream request `proxy_url` cov
 | `header_ms` | 60000 | The wait for response headers once the request is sent, and until then each wait for the upload to make progress; or the wait for the first message of a turn on an open upstream WebSocket |
 | `idle_ms` | 300000 | On a streamed request: the gap between body bytes, or between WebSocket messages |
 | `total_ms` | 600000 | On a request that is not streamed: the whole request, with its upload |
+
+The defaults are what an extension uses when a call names no limit. For a `header_ms` the user has not
+set, core sends one that fits the call:
+
+| Call | `header_ms` |
+| --- | --- |
+| Streamed, and another account could take it | 60 seconds, or 180 from a provider with [`headers_with_reply`](#describe) |
+| Streamed, and no other account can | 300 seconds: giving up sooner helps nobody |
+| `generate` that is not streamed, and another account could take it | 180 seconds |
+
+Each gets a second more for every 32 KiB of the request's body, which the model reads first.
 
 `0` turns a limit off. An upstream request that is not streamed sends its headers only with the
 whole answer. So for one, core leaves the default `header_ms` out of every `endpoint` and
@@ -1422,7 +1434,7 @@ its own:
 
 ## Versioning
 
-The version is `major.minor`, now 0.73. The major version is in the handshake, and core and the
+The version is `major.minor`, now 0.74. The major version is in the handshake, and core and the
 program MUST share it: core refuses a program that speaks none of its own. Changes that keep every
 program working (new optional fields, operations, frames, event types and enum values) raise the
 minor version, so skip what you do not know.
