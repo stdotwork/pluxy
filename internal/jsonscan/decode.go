@@ -10,7 +10,11 @@ import (
 	"sync"
 )
 
-func Unmarshal(data []byte, v any) error {
+func Unmarshal(data []byte, v any) error { return unmarshal(data, v, true) }
+
+func UnmarshalValid(data []byte, v any) error { return unmarshal(data, v, false) }
+
+func unmarshal(data []byte, v any, check bool) error {
 	rv := reflect.ValueOf(v)
 	if rv.Kind() != reflect.Pointer || rv.IsNil() {
 		return json.Unmarshal(data, v)
@@ -20,7 +24,7 @@ func Unmarshal(data []byte, v any) error {
 	if dec == nil || !e.IsZero() {
 		return json.Unmarshal(data, v)
 	}
-	switch dec(e, data, true) {
+	switch dec(e, data, check) {
 	case decoded:
 		return nil
 	case mismatch:
@@ -112,7 +116,7 @@ func build(t reflect.Type, building map[reflect.Type]bool) decodeFunc {
 			case IsNull(data):
 				return decoded
 			case !IsString(data):
-				return mismatchAt(top)
+				return mismatch
 			}
 			s, ok := Unquote(data)
 			if !ok {
@@ -133,7 +137,7 @@ func build(t reflect.Type, building map[reflect.Type]bool) decodeFunc {
 			case string(data) == "false":
 				v.SetBool(false)
 			default:
-				return mismatchAt(top)
+				return mismatch
 			}
 			return decoded
 		}
@@ -146,7 +150,7 @@ func build(t reflect.Type, building map[reflect.Type]bool) decodeFunc {
 			case IsNull(data):
 				return decoded
 			case !isNumber(data):
-				return mismatchAt(top)
+				return mismatch
 			}
 			n, err := strconv.ParseInt(string(data), 10, 64)
 			if err != nil || v.OverflowInt(n) {
@@ -164,7 +168,7 @@ func build(t reflect.Type, building map[reflect.Type]bool) decodeFunc {
 			case IsNull(data):
 				return decoded
 			case !isNumber(data):
-				return mismatchAt(top)
+				return mismatch
 			}
 			f, err := strconv.ParseFloat(string(data), t.Bits())
 			if err != nil || v.OverflowFloat(f) {
@@ -283,19 +287,19 @@ func (fs fieldList) decode(v reflect.Value, members []Member) result {
 	return decoded
 }
 
-func UnmarshalObject(data []byte, v any) (members []Member, isObject bool, err error) {
-	members, isObject = Object(data)
+func UnmarshalObject(space []Member, data []byte, v any) (members []Member, isObject bool, err error) {
+	members, isObject = AppendObject(space, data)
 	if !isObject {
 		return nil, false, Unmarshal(data, v)
 	}
 	return members, true, unmarshalMembers(data, members, v)
 }
 
-func UnmarshalValidObject(data []byte, v any) (members []Member, isObject bool, err error) {
+func UnmarshalValidObject(space []Member, data []byte, v any) (members []Member, isObject bool, err error) {
 	if t := Trim(data); len(t) == 0 || t[0] != '{' {
 		return nil, false, Unmarshal(data, v)
 	}
-	members = AppendMembers(nil, data)
+	members = AppendMembers(space, data)
 	return members, true, unmarshalMembers(data, members, v)
 }
 
@@ -346,13 +350,6 @@ func arrayOf(data []byte, top bool) ([][]byte, bool) {
 	return elements(data), true
 }
 
-func mismatchAt(top bool) result {
-	if top {
-		return mismatch
-	}
-	return other
-}
-
 func notContainer(v reflect.Value, data []byte, top bool) result {
 	if top && !Valid(data) {
 		return other
@@ -363,7 +360,7 @@ func notContainer(v reflect.Value, data []byte, top bool) result {
 		}
 		return decoded
 	}
-	return mismatchAt(top)
+	return mismatch
 }
 
 func isNumber(data []byte) bool {

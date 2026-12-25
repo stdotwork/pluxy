@@ -15,7 +15,7 @@ func Valid(data []byte) bool { return validWithin(data, 0) }
 
 func validWithin(data []byte, enclosing int) bool {
 	i := skipSpace(data, 0)
-	end := valueEnd(data, i, enclosing+1)
+	end := valueEnd(data, i, enclosing+1, nil)
 	return end >= 0 && skipSpace(data, end) == len(data)
 }
 
@@ -52,7 +52,7 @@ func AppendObject(dst []Member, data []byte) ([]Member, bool) {
 			return nil, false
 		}
 		i = skipSpace(data, i+1)
-		vEnd := valueEnd(data, i, 2)
+		vEnd := valueEnd(data, i, 2, nil)
 		if vEnd < 0 {
 			return nil, false
 		}
@@ -101,7 +101,7 @@ func eachElement(data []byte, each func(start, end int)) bool {
 		return skipSpace(data, i+1) == len(data)
 	}
 	for {
-		end := valueEnd(data, i, 2)
+		end := valueEnd(data, i, 2, nil)
 		if end < 0 {
 			return false
 		}
@@ -220,23 +220,34 @@ func skipString(data []byte, i int) int {
 }
 
 func AppendCompact(dst, src []byte, enclosing int) ([]byte, bool) {
-	if !validWithin(src, enclosing) {
+	c := compactor{dst: dst}
+	start := c.space(src, 0)
+	end := valueEnd(src, start, enclosing+1, &c)
+	if end < 0 || c.space(src, end) != len(src) {
 		return dst, false
 	}
-	start := 0
-	for i := 0; i < len(src); {
-		switch c := src[i]; {
-		case c == '"':
-			i = skipString(src, i)
-		case isSpace(c):
-			dst = append(dst, src[start:i]...)
-			i++
-			start = i
-		default:
-			i++
-		}
+	return append(c.dst, src[c.kept:]...), true
+}
+
+type compactor struct {
+	dst  []byte
+	kept int
+}
+
+func (c *compactor) space(data []byte, i int) int {
+	if i >= len(data) || !isSpace(data[i]) {
+		return i
 	}
-	return append(dst, src[start:]...), true
+	return c.drop(data, i)
+}
+
+func (c *compactor) drop(data []byte, i int) int {
+	end := skipSpace(data, i)
+	if c != nil {
+		c.dst = append(c.dst, data[c.kept:i]...)
+		c.kept = end
+	}
+	return end
 }
 
 func Trim(data []byte) []byte {
@@ -338,21 +349,10 @@ func FieldValue(members []Member, name string) (value []byte, known bool) {
 	return value, true
 }
 
-func RepeatedField(members []Member, name string) bool {
-	seen := false
-	for _, m := range members {
-		key := m.Key[1 : len(m.Key)-1]
-		if !plainASCII(key) {
-			return true
-		}
-		if asciiEqualFold(key, name) {
-			if seen {
-				return true
-			}
-			seen = true
-		}
-	}
-	return false
+func MayHaveMember(data []byte, name string) bool {
+	var space [32]Member
+	value, known := FieldValue(AppendMembers(space[:0], data), name)
+	return !known || value != nil
 }
 
 func plainASCII(s []byte) bool {
@@ -394,18 +394,18 @@ func skipSpace(data []byte, i int) int {
 	return i
 }
 
-func valueEnd(data []byte, i, depth int) int {
+func valueEnd(data []byte, i, depth int, c *compactor) int {
 	if i >= len(data) {
 		return -1
 	}
-	switch c := data[i]; {
-	case c == '"':
+	switch b := data[i]; {
+	case b == '"':
 		return stringEnd(data, i)
-	case c == '{':
+	case b == '{':
 		if depth > maxDepth {
 			return -1
 		}
-		i = skipSpace(data, i+1)
+		i = c.space(data, i+1)
 		if i < len(data) && data[i] == '}' {
 			return i + 1
 		}
@@ -416,58 +416,58 @@ func valueEnd(data []byte, i, depth int) int {
 			if i = stringEnd(data, i); i < 0 {
 				return -1
 			}
-			i = skipSpace(data, i)
+			i = c.space(data, i)
 			if i >= len(data) || data[i] != ':' {
 				return -1
 			}
-			if i = valueEnd(data, skipSpace(data, i+1), depth+1); i < 0 {
+			if i = valueEnd(data, c.space(data, i+1), depth+1, c); i < 0 {
 				return -1
 			}
-			i = skipSpace(data, i)
+			i = c.space(data, i)
 			if i >= len(data) {
 				return -1
 			}
 			switch data[i] {
 			case ',':
-				i = skipSpace(data, i+1)
+				i = c.space(data, i+1)
 			case '}':
 				return i + 1
 			default:
 				return -1
 			}
 		}
-	case c == '[':
+	case b == '[':
 		if depth > maxDepth {
 			return -1
 		}
-		i = skipSpace(data, i+1)
+		i = c.space(data, i+1)
 		if i < len(data) && data[i] == ']' {
 			return i + 1
 		}
 		for {
-			if i = valueEnd(data, i, depth+1); i < 0 {
+			if i = valueEnd(data, i, depth+1, c); i < 0 {
 				return -1
 			}
-			i = skipSpace(data, i)
+			i = c.space(data, i)
 			if i >= len(data) {
 				return -1
 			}
 			switch data[i] {
 			case ',':
-				i = skipSpace(data, i+1)
+				i = c.space(data, i+1)
 			case ']':
 				return i + 1
 			default:
 				return -1
 			}
 		}
-	case c == 't':
+	case b == 't':
 		return literalEnd(data, i, "true")
-	case c == 'f':
+	case b == 'f':
 		return literalEnd(data, i, "false")
-	case c == 'n':
+	case b == 'n':
 		return literalEnd(data, i, "null")
-	case c == '-' || '0' <= c && c <= '9':
+	case b == '-' || '0' <= b && b <= '9':
 		return numberEnd(data, i)
 	}
 	return -1
@@ -565,25 +565,35 @@ func stringEnd(data []byte, i int) int {
 const (
 	ones   = 0x0101010101010101
 	highs  = 0x8080808080808080
-	quotes = '"' * ones
 	slashs = '\\' * ones
-	spaces = 0x20 * ones
+
+	swapQuoteAndSpace = ('"' ^ ' ') * ones
+	afterSwappedQuote = (' ' + 1) * ones
 )
 
 func plainEnd(data []byte, i int) int {
 	for ; i+32 <= len(data); i += 32 {
 		w := data[i : i+32 : i+32]
-		x0 := binary.LittleEndian.Uint64(w[0:8])
-		x1 := binary.LittleEndian.Uint64(w[8:16])
-		x2 := binary.LittleEndian.Uint64(w[16:24])
-		x3 := binary.LittleEndian.Uint64(w[24:32])
-		if (special(x0)|special(x1)|special(x2)|special(x3))&highs != 0 {
-			break
+		t0 := special(binary.LittleEndian.Uint64(w[0:8]))
+		if t0 != 0 {
+			return i + bits.TrailingZeros64(t0)/8
 		}
+		t1 := special(binary.LittleEndian.Uint64(w[8:16]))
+		t2 := special(binary.LittleEndian.Uint64(w[16:24]))
+		t3 := special(binary.LittleEndian.Uint64(w[24:32]))
+		if t1|t2|t3 == 0 {
+			continue
+		}
+		switch {
+		case t1 != 0:
+			return i + 8 + bits.TrailingZeros64(t1)/8
+		case t2 != 0:
+			return i + 16 + bits.TrailingZeros64(t2)/8
+		}
+		return i + 24 + bits.TrailingZeros64(t3)/8
 	}
 	for ; i+8 <= len(data); i += 8 {
-		x := binary.LittleEndian.Uint64(data[i:])
-		if t := special(x) & highs; t != 0 {
+		if t := special(binary.LittleEndian.Uint64(data[i:])); t != 0 {
 			return i + bits.TrailingZeros64(t)/8
 		}
 	}
@@ -594,8 +604,7 @@ func plainEnd(data []byte, i int) int {
 }
 
 func special(x uint64) uint64 {
-	q, s := x^quotes, x^slashs
-	return ((q - ones) &^ q) | ((s - ones) &^ s) | ((x - spaces) &^ x)
+	return (((x ^ swapQuoteAndSpace) - afterSwappedQuote) | ((x ^ slashs) - ones)) &^ x & highs
 }
 
 func hex4(s []byte) (rune, bool) {

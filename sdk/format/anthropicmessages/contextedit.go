@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/internal/tokenest"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -61,7 +62,7 @@ type appliedEdit struct {
 }
 
 func contextEditPlan(body []byte) (edited []byte, management json.RawMessage, changed bool) {
-	if !bytes.Contains(body, []byte(`"context_management"`)) {
+	if !jsonscan.MayHaveMember(body, "context_management") || !bytes.Contains(body, []byte(`"context_management"`)) {
 		return body, nil, false
 	}
 	specs := clearToolUseSpecs(body)
