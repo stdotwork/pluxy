@@ -39,7 +39,7 @@ func TestAClientThatSendsTooMuchStillGetsItsAnswer(t *testing.T) {
 		if known {
 			req.ContentLength = size
 		}
-		body := req.Body.(io.ReadCloser)
+		body := req.Body
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatalf("known length %v: %v", known, err)

@@ -148,3 +148,12 @@ func TestClientModelsUpgradeNamesAPublicModel(t *testing.T) {
 		}
 	}
 }
+
+func TestOlderCodexGetsBaseInstructionsForEveryShippedModel(t *testing.T) {
+	for slug := range clientTemplates() {
+		got := catalogForTest(t, "0.140.0", catalogModel{name: slug, upstream: slug})[0]
+		if text, _ := got["base_instructions"].(string); text == "" {
+			t.Errorf("%s has no base_instructions", slug)
+		}
+	}
+}
