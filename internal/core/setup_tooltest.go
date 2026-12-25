@@ -157,7 +157,7 @@ func (c *Core) toolTestInputs(ctx context.Context, spec clientProbeSpec, keyID, 
 			model = checkedFileModel(read.fileModel(id))
 		}
 		if model == "" {
-			model, _, _ = c.clientModel(ctx, id, "")
+			model = c.clientModel(ctx, id, "").model
 		}
 		if model == "" {
 			return "", "", &editError{http.StatusUnprocessableEntity, "invalid_request",

@@ -1219,7 +1219,7 @@
         "fable": "",
         "fable_1m": false,
         "startup_model": "sonnet",
-        "subagent_model": "claude-opus-5-5",
+        "subagent_model": "claude-opus-5-6",
         "max_context_tokens": 1000000,
         "auto_compact_pct": 80,
         "disable_auto_compact": true
@@ -1437,6 +1437,70 @@
         "sonnet": "gpt-6.2",
         "sonnet_1m": false,
         "haiku": "gpt-6.2",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": false,
+        "startup_model": "opus",
+        "subagent_model": "",
+        "max_context_tokens": 200000,
+        "auto_compact_pct": 90,
+        "disable_auto_compact": false
+      }
+    },
+    {
+      "name": "Claude Code, a file pointing at another address whose tiers hold an alias, each tier takes the served model of that tier",
+      "tool": "claude-code",
+      "served": [
+        {
+          "id": "claude-opus-5-5",
+          "upstream": "claude-opus-5-5",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        },
+        {
+          "id": "claude-sonnet-5-5",
+          "upstream": "claude-sonnet-5-5",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        },
+        {
+          "id": "claude-haiku-5-5",
+          "upstream": "claude-haiku-5-5",
+          "extension": "pluxy/claude",
+          "accounts": [
+            "b"
+          ]
+        }
+      ],
+      "settings": {
+        "state": "needs-update",
+        "base_url": "http://127.0.0.1:8318",
+        "key_set": true,
+        "startup_model": "opus",
+        "subagent_model": "",
+        "max_context_tokens": null,
+        "auto_compact_pct": null,
+        "disable_auto_compact": false,
+        "opus": "opus",
+        "opus_1m": false,
+        "sonnet": "opus",
+        "sonnet_1m": false,
+        "haiku": "opus",
+        "haiku_1m": false,
+        "fable": "",
+        "fable_1m": false
+      },
+      "model": "",
+      "input": {
+        "opus": "claude-opus-5-5",
+        "opus_1m": false,
+        "sonnet": "claude-sonnet-5-5",
+        "sonnet_1m": false,
+        "haiku": "claude-haiku-5-5",
         "haiku_1m": false,
         "fable": "",
         "fable_1m": false,
