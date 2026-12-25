@@ -1,6 +1,6 @@
 # Extension protocol
 
-Version 0.72. This page is the contract between pluxy core and the programs that packages bring:
+Version 0.73. This page is the contract between pluxy core and the programs that packages bring:
 every frame core sends, and what a program must answer. pluxy has no release yet, so the page
 describes the current version only ([Versioning](#versioning)).
 
@@ -247,9 +247,9 @@ provider. The extension MUST send them on every upstream request `proxy_url` cov
 
 | Limit | Default | Bounds |
 | --- | --- | --- |
-| `header_ms` | 60000 | The wait for response headers, or for the first message of a turn on an open upstream WebSocket |
+| `header_ms` | 60000 | The wait for response headers once the request is sent, and until then each wait for the upload to make progress; or the wait for the first message of a turn on an open upstream WebSocket |
 | `idle_ms` | 300000 | On a streamed request: the gap between body bytes, or between WebSocket messages |
-| `total_ms` | 600000 | On a request that is not streamed: the whole request |
+| `total_ms` | 600000 | On a request that is not streamed: the whole request, with its upload |
 
 `0` turns a limit off. An upstream request that is not streamed sends its headers only with the
 whole answer. So for one, core leaves the default `header_ms` out of every `endpoint` and
@@ -935,7 +935,7 @@ an extension never refreshes on its own.
 | Failure | Report | What core does |
 | --- | --- | --- |
 | The provider refused the grant (OAuth `invalid_grant`) | `auth`, scope `credential`, not retryable | Asks the person to sign in again |
-| The request never reached the provider | `unavailable`, scope `endpoint`, retryable | Tries again later |
+| The request never reached the provider | `unavailable`, scope `endpoint`, retryable | Tries again after a second, then after twice as long each time, up to a minute |
 | It was sent and then failed (a 5xx, a reset, a timeout, an unreadable reply) | `unavailable` or `upstream`, scope `endpoint`, not retryable | Keeps using the access token and holds off renewing, since the refresh token may be spent |
 | 429 | `rate_limit`, retryable, with `retry_after_ms` when known | Tries again later |
 
@@ -1035,7 +1035,9 @@ A model can think for minutes while its upstream sends only keep-alives. On a ca
 `alive`, the extension sends `{"type": "alive"}`, so core can tell a quiet call from one that
 stopped answering:
 
-- when the first response headers arrive, unless it has already sent a frame;
+- when the upload of a request body first makes progress, and when the first response headers arrive,
+  unless it has already sent a frame;
+- when the upload makes progress and it has sent core nothing for 10 seconds;
 - when upstream bytes arrive and it has sent core nothing for 10 seconds.
 
 It is not an event and may come at any point before the terminal one. Core ends a call with
@@ -1054,10 +1056,11 @@ extension that makes upstream requests another way sends them itself.
 | --- | --- |
 | `code` | Required. One of the codes below |
 | `message` | For people, and safe to show the client. Never include credentials |
-| `status`, `provider_code` | The upstream's HTTP status and error code, when there were any |
+| `status`, `provider_code` | The upstream's HTTP status and error code. Set `status` whenever the upstream answered: core takes a retryable `unavailable` of scope `endpoint` with neither `status` nor `retry_after_ms` as a connection that was never made |
 | `retryable` | True only when the upstream certainly did not run the request, as when it never got a connection, so trying again on another account is safe |
 | `scope` | What the failure is about |
 | `retry_after_ms` | When the upstream said to try again, from now |
+| `limit_resets_at` | When a used-up limit resets, in Unix seconds, if it may open sooner, such as with credit the person adds. Core shows the time and keeps trying; it waits only for `retry_after_ms`, so do not put the reset there |
 | `raw` | The upstream's error body as it came. Core drops one over 64 KiB |
 | `usage` | Usage the upstream reported before the failure |
 | `quota_window_minutes` | For `quota`: the length of the window that is used up, such as 300 |
@@ -1074,7 +1077,7 @@ the code decides:
 | `auth` | The credential was refused | `credential` |
 | `permission` | The credential is valid but not allowed this request | `credential` |
 | `account_closed` | The provider closed, suspended or deactivated the account | `credential` |
-| `not_found` | The model or resource does not exist upstream | `model` |
+| `not_found` | The model or resource does not exist upstream. Retryable means the account does not have the model, and core sends the model elsewhere for 12 hours. Otherwise something the request names is missing, and the account goes last for that model for up to a minute | `model` |
 | `rate_limit` | Too many requests; try again later | `model` |
 | `quota` | A usage allowance is used up. Give scope `credential` when it covers the whole account | `model` |
 | `unsupported` | The extension or the account does not support what was asked | |
@@ -1111,9 +1114,9 @@ authentication headers; the package's secret settings; and what a person enters 
   in error text, and so does a plain `http` or `https` URL except for its password.
 - Keep short values that are not secret out of a credential, or declare them public: core removes
   them whatever their length, and ordinary text with them.
-- In an error's `message` and `raw`, core also removes pieces of the account's secrets and anything
-  shaped like a key. Declare your upstream's `key_prefixes`, so an error that names only the prefix
-  stays readable.
+- In an error's `message` and `raw`, core also removes pieces of the account's secrets, the keys and
+  credentials in its own config that are 16 characters or longer, and anything shaped like a key.
+  Declare your upstream's `key_prefixes`, so an error that names only the prefix stays readable.
 - Register a secret you derive during a call with `sdk.Redact`, and pass upstream text you put into
   a message through `sdk.UpstreamText`.
 
@@ -1240,7 +1243,7 @@ Route calls travel on [hook connections](#hook-connections):
 | `request` | As in a [hook call](#hook-connections) |
 | `strategy.model` | The model the accounts are asked for |
 | `strategy.reason` | `first`, or `retry` with `failed`, the `model`, `account` and `code` of the attempt that failed |
-| `strategy.candidates` | The accounts to choose between. `id` is the public ID, `active` the requests it serves now, and `plan`, `plan_tier` and `limits` its last [quota](#quota) reading, read at `quota_at` |
+| `strategy.candidates` | The accounts to choose between. `id` is the public ID, `active` the requests it serves now, and `plan`, `plan_tier` and `limits` its last [quota](#quota) reading, read at `quota_at`. Accounts that rest after a timeout are left out while another can serve |
 | `model.reason` | `user` for a new conversation, `continuation` when the session's last request finished, `retry` with `failed` when it failed |
 | `model.previous` | The real model that served the session's last request |
 | `model.state` | What the router answered as `state` for this session last time |
@@ -1408,7 +1411,7 @@ its own:
 
 ## Versioning
 
-The version is `major.minor`, now 0.72. The major version is in the handshake, and core and the
+The version is `major.minor`, now 0.73. The major version is in the handshake, and core and the
 program MUST share it: core refuses a program that speaks none of its own. Changes that keep every
 program working (new optional fields, operations, frames, event types and enum values) raise the
 minor version, so skip what you do not know.

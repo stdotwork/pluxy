@@ -15,7 +15,8 @@ import { bodiesOf, failedRequest, fileSize, TRACE_EXAMPLE, TRACE_SHAPE } from ".
 import { t } from "./logsStrings";
 
 const e = strings("logs.failedEmpty", {
-  whenOne: "When a request fails, its full log shows up here, newest first.",
+  whenOne:
+    "When a request fails at an account, its log shows up here, newest first. A request pluxy turned away itself has only a line in pluxy's log.",
   byTrace: "To read any request's log, paste its trace ID above.",
   openRequests: "Open Requests",
 });

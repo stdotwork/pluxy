@@ -105,6 +105,20 @@ home, such as its Tailscale share, all show `127.0.0.1` as their address unless 
 A request from a computer with the same core id as a linked device says so (`replaces` in
 `pluxy device list`). Approving it moves the link to the new computer and unlinks the old one.
 
+### Accounts already on the device
+
+Accounts the device had before it linked stay its own. On a terminal, `pluxy link` lists them and asks
+which to give to the home. Elsewhere, say it with a flag:
+
+```bash
+pluxy link pxj_... --move-accounts all            # or none, or account IDs: work,personal
+```
+
+The command waits up to 30 seconds and says what became of each account. It exits 6 when one stays on
+the device, with the reason, and 7 when the home has not confirmed one yet. The link stays either way.
+To give accounts later, run it again with the home's address, or see
+[Accounts you add on a device](#accounts-you-add-on-a-device).
+
 ## Find your home without an address
 
 `pluxy link` with no address looks for homes on the machines of your tailnet. It lists each home with its name, machine, address and whether it takes
@@ -133,10 +147,10 @@ pluxy and opens Link to a home.
 
 ### Accounts
 
-The home lends each device every sign-in and API key it holds that is turned on and whose provider
-can lend it. Accounts written in the home's config file are not lent. The device gets a credential
-that can make calls but cannot renew itself; only the home renews sign-ins, so a refresh token is
-never used in two places.
+The home lends each device every sign-in and API key it holds that is turned on and whose provider can
+lend it, unless you [choose which](#choose-what-a-device-gets). Accounts written in the home's config
+file are not lent. The device gets a credential that can make calls but cannot renew itself; only the
+home renews sign-ins, so a refresh token is never used in two places.
 
 Lent accounts show as `from home` in `pluxy account list`, with the same public ID as on the home.
 A device can turn a lent account off and on, but cannot sign in to, edit or remove it: do that on the
@@ -153,6 +167,30 @@ one button to install what is missing.
 
 Some accounts cannot be lent, such as an Antigravity sign-in with no Google Cloud project, or a
 sign-in that needs signing in again. `pluxy device list` on the home lists them with the reason.
+
+### Choose what a device gets
+
+For a computer you trust less, or to keep work and personal accounts apart, choose its accounts on the
+home:
+
+```bash
+pluxy device approve amber-otter-maple --accounts work-claude   # from the start
+pluxy device accounts laptop work-claude,work-codex             # later: only these
+pluxy device accounts laptop none
+pluxy device accounts laptop all                                # every account again
+```
+
+An account the device loses is removed there at once, or when it next connects. The command lists the
+keys it had that keep working until you replace them at the provider. An account you add to the home
+later is not among the chosen ones until you name it. The choice stays when the device links again,
+unless you removed the device in between.
+
+Such a device also gets no trace of the other accounts: only the fallback chain steps, model names and
+provider extensions that go with its accounts, and the home's keys without their labels. The home takes
+no accounts from it.
+
+The choice covers what the home sends. A client key of the home still opens the home itself, with every
+account, to anyone who can reach it. Give the tools on that computer a key made there (`pluxy key add`).
 
 ### Keys
 
@@ -180,9 +218,10 @@ you can install an extension the home runs and the device lacks. While the home 
 offline, the device keeps routing with the last settings it got.
 
 The device runs the version of each extension the home runs. If it cannot get that version (for
-example, a bundled extension while the two run different pluxy versions), it keeps its own and
-retries every 10 minutes; update pluxy on one side so both match. `pluxy ext pin` stays the device's
-own choice. When the home removes an extension, the device turns it off but keeps it installed.
+example, a bundled extension while the two run different pluxy versions), it keeps its own and retries
+every 10 minutes; update pluxy on one side so both match. `pluxy ext pin` stays the device's own
+choice. When the home removes an extension, the device turns it off but keeps it installed. It stays on
+while an account of the device's own uses it.
 
 ### Usage
 
@@ -198,8 +237,8 @@ provider refuses it, the device asks the home for a new one. If none comes, the 
 `waiting_for_home` and requests go to other accounts. A request that only such an account could
 serve gets a 503 with `Retry-After: 10` and the code `waiting_for_home`.
 
-`pluxy link status` shows the connection (`online`, `connecting` or `offline`), since when, and the
-last error.
+`pluxy link status` shows the connection (`online`, `connecting` or `offline`), since when, the last
+error, and the accounts that are not at the home.
 
 ## When the home's address changes
 
@@ -214,20 +253,29 @@ pluxy link https://new-address:7589
 On a linked device this keeps the link and only updates the address. If a different pluxy answers
 there, nothing changes.
 
-## Move a sign-in to the home
+## Accounts you add on a device
 
-A sign-in or API key you add on a device stays on that device. To hand it to the home:
+A sign-in or API key you add on a linked device goes to the home by itself. The home then holds the
+account and lends it back, so it works on the device and on every other one. While the home is offline,
+or while a move is not possible, the account works on the device alone; `pluxy account list` says why,
+and the device tries again by itself.
+
+To keep an account on the device, add it with `--only-here`. Change your mind later with:
 
 ```bash
-pluxy account move-to-home <account>
+pluxy account set <account> only_here=false   # send it to the home by itself
+pluxy account set <account> only_here=true    # keep it here, if it has not gone yet
+pluxy account move-to-home <account>          # move it now and say how that went
 ```
 
-Or use **Move to home** on the account's page in the panel. The home then holds the account and
-lends it back, so it keeps working on the device and on every other device.
+**Move to home** on the account's page in the panel moves it now too. These stay on the device until
+you send them: accounts it had before it linked, ones brought over from CLIProxyAPI, and ones that had
+not gone yet when an earlier link ended.
 
 A move needs:
 
-- the home online;
+- the home online, letting this device have [every account](#choose-what-a-device-gets);
+- the account turned on, with a sign-in that works;
 - an `https` address, or plain `http` to a home network or an encrypted tailnet address (as in
   [Before you start](#before-you-start));
 - no setting that points at the device itself, such as a `base_url` of `localhost:11434`. Change it
@@ -237,10 +285,11 @@ If the home already has the same account, it keeps whichever sign-in is newer, s
 renewed.
 
 If the move was sent but the home's answer was lost, the move is **pending**: the account shows
-`moving`, is not renewed on the device, and the move finishes the next time the device connects to
-that home. While a move is pending you cannot replace the account's API key; edits to other
-settings can be lost when the move finishes, so check them on the home afterwards. A new sign-in to
-the account, linking to another home, or taking over as home cancels a pending move.
+`moving`, is not renewed on the device, and the device sends the move again every 5 minutes and when it
+next connects to that home. While a move is pending you cannot replace the account's API key; edits to
+other settings can be lost when the move finishes, so check them on the home afterwards. A new sign-in
+to the account, linking to another home, or taking over as home cancels a pending move. An account that
+goes to the home by itself is then sent again with the new sign-in.
 
 ## Unlink
 
@@ -263,8 +312,8 @@ pluxy unlink
 
 The device tells the home to forget it and goes back to standalone. It drops the home's accounts,
 keys and settings at once, and its own settings apply again. Usage records not yet sent stay in the
-device's own usage. If the home cannot be reached, the device unlinks anyway, and the home lists it
-until you remove it there. `pluxy unlink` also withdraws a request still waiting.
+device's own usage. If the home does not answer within 5 seconds, the device unlinks anyway, and the home
+lists it until you remove it there. `pluxy unlink` also withdraws a request still waiting.
 
 ## Replace a home that is gone
 
@@ -280,7 +329,8 @@ refresh tokens would sign the account out. To make another computer the home:
    Running it again after a partial run continues where it stopped.
 3. On every other device, run `pluxy unlink`, then link to the new home.
 
-Settings, client keys and usage are not in the backup; the new home keeps its own.
+Settings, client keys, usage and [which accounts each device gets](#choose-what-a-device-gets) are not
+in the backup. The new home keeps its own, and lends every device every account until you choose again.
 
 ## Troubleshooting
 

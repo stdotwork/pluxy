@@ -40,9 +40,10 @@ export async function setHeight(page: Page, height: number) {
 }
 
 export async function finishSetupLater(page: Page) {
-  const leave = page.getByRole("button", { name: /^(Finish later|Go to Home)$/ });
-  if (!(await leave.count())) return;
-  await leave.first().click();
+  const done = page.locator('[data-part="setup-rail"] li[data-step="done"] button');
+  if (!(await done.count())) return;
+  await done.click();
+  await page.getByRole("button", { name: "Go to Home", exact: true }).click();
   await mainNav(page).waitFor();
 }
 

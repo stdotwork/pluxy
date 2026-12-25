@@ -45,6 +45,8 @@ adds no `Forwarded` or `X-Forwarded-*` header makes every caller look local, so 
   over: making, revealing and rotating keys, and signing the panel in.
 - **Managed by the home.** On a [linked device](../user/devices.md), a change to a key, setting,
   account or package the home manages is a 409 that names the home.
+- **Compression.** A JSON reply of 1 KiB or more is sent as gzip when `Accept-Encoding` allows it. Its
+  `ETag` is the same either way. Streams and log files are never compressed.
 - **`X-Pluxy-Client`** may say which program calls (`cli`, `panel` or `app`); config history records
   it.
 
@@ -83,7 +85,7 @@ the extension's [error](protocol.md#errors), such as `retryable` and `retry_afte
 | 403 | `remote_disabled` | From another computer while `management_allow_remote` is off |
 | 403 | `local_only` | A call only core's own computer may make |
 | 403 | `local_key_only` | `POST /panel/codes` with a management key instead of core's local key |
-| 403 | `blocked` | Too many wrong keys or sign-in codes from this caller; `Retry-After` says how long |
+| 403 | `blocked` | Too many different wrong keys or sign-in codes from this caller; `Retry-After` says how long |
 | 404 | `not_found` | No such route or thing |
 | 405 | `method_not_allowed` | The route takes other methods; `Allow` lists them |
 | 409 | `conflict` | The thing changed since it was read, or the change is not possible now; `message` says why |
@@ -97,7 +99,7 @@ the extension's [error](protocol.md#errors), such as `retryable` and `retry_afte
 | 409 | `link_closed`, `code_ended` | The home takes no link requests now, or the join code is used up, expired or revoked |
 | 409 | `not_reachable` | No other computer can reach this pluxy, so a join code would be of no use |
 | 409 | `logging_off` | Logging to a file is off |
-| 412 | `conflict` | `If-Match` names no version the file or thing has now |
+| 412 | `conflict` | `If-Match` names no version the file or thing has now, or `only_if` does not hold |
 | 413 | `invalid_request`, `log_too_large` | The body, or a log asked for as JSON, is too large |
 | 422 | `invalid_config` | Settings fail their schema, or the config file does not parse |
 | 422 | `refused` | Core checked the change and will not apply it; nothing changed |
@@ -150,6 +152,13 @@ never kept or restored: they stay as they are now.
 
 ## Accounts
 
+On a [linked device](../user/devices.md#accounts-you-add-on-a-device), an account of its own has
+`only_here`: `false` when it goes to the home by itself, with `not_moved` for why it has not. Set it
+with `"only_here"` in `POST /accounts`, an import, `POST /setup/sign-ins/{from}/use` or
+`PATCH /accounts/{id}`. The patch is a 409 for an account the home has or may have. To send only the
+very sign-in a person chose, add `"only_if": {"sign_in", "home"}`, with the account's `sign_in` and the
+home's core ID.
+
 ### Account health
 
 `health` on an account says whether it can serve. The same words are the `state` in a
@@ -166,6 +175,9 @@ never kept or restored: they stay as they are now.
 | `waiting_for_home` | A lent account whose token ended before the home sent a new one | When the home sends one |
 | `no_provider` | Its extension is not installed, is off or did not start | When the extension runs |
 | `broken` | Its credential file cannot be read | When the file is fixed and core restarts |
+
+An `ok` account has `why` and `until` too, and still serves, when its provider does not have one model,
+when one model's own limit is used up, or when a request to it timed out and other accounts go first.
 
 `why` is for people, and `action` is the one thing that fixes it: `sign_in`, `new_key`,
 `edit_config`, `check_provider`, `wait`, `turn_on`, `check_home`, `install_extension`,
@@ -222,7 +234,8 @@ data: {"id":7,"type":"package.changed","at":"2026-12-01T10:00:02.5Z","data":{"id
 - The first event is `ready`: read the state you show after it, and no change is missed.
 - Core drops events for a reader that falls behind, and `lost` in the next one counts them. On
   `lost`, and after reconnecting, read the state again.
-- Reconnect with a growing pause. The stream ends when core stops.
+- Reconnect with a growing pause. The stream ends when core stops or the management key is replaced, and
+  for another computer also when `management_allow_remote` is turned off.
 
 | `type` | Sent when |
 | --- | --- |
@@ -254,7 +267,7 @@ Served by `internal/manage/manage.go`, `managestop.go`, `manageglance.go` and `s
 
 | Route | What it does |
 | --- | --- |
-| `GET /status` | Core's live state: config revisions, extensions, versions, link requests |
+| `GET /status` | Core's live state: config revisions, extensions, versions, link requests, and whether it starts with the computer (`starts_with_computer`, left out when core cannot tell; `service_command` turns it on) |
 | `GET /glance` | What needs the person, and what is left of each provider's quota |
 | `POST /reload`, `/restart`, `/stop` | Reload the config, restart in place, stop. `/stop` only from core's computer |
 | `GET /events`, `GET /notifications` | The [event stream](#events), and the last notifications packages raised |
@@ -303,7 +316,7 @@ Served by `manageroute.go`, `managechains.go`, `manageusage.go`, `managelogs.go`
 | `GET /session-pins`; `PUT`, `DELETE /session-pins/{session}` | Session pins |
 | `GET /requests`, `POST /requests/{trace}/cancel` | Requests being served now |
 | `GET /usage`, `/usage/events`, `/usage/export`; `POST /usage/import` | Totals, single requests, and moving usage between cores |
-| `GET`, `DELETE /logs`; `GET /request-error-logs`, `/request-error-logs/{name}`, `/request-log-by-id/{id}` | Core's log and the logs of failed requests |
+| `GET`, `DELETE /logs`; `GET /request-error-logs`, `/request-error-logs/{name}`, `/request-log-by-id/{id}` | Core's log, and the logs of requests that [failed at an account](../user/usage.md#find-a-request) |
 
 ### Packages
 
@@ -329,8 +342,8 @@ Served by the files named `setup*.go`. How a tool's files are changed is in
 
 | Route | What it does |
 | --- | --- |
-| `GET /setup`, `POST /setup/scan`, `/setup/apply`, `/setup/skip`, `/setup/done` | What core found on its computer, and first-run setup |
-| `POST /setup/clients/{tool}/connect`, `…/disconnect`, `…/agent-tools`, `…/test`, `…/models`; `GET /setup/clients/{tool}/paste` | Point a coding tool at core and back, or get the text to paste |
+| `GET /setup`, `POST /setup/scan`, `/setup/apply`, `/setup/skip`, `/setup/done` | What core found on its computer, and first-run setup, which linking to a home also ends |
+| `POST /setup/clients/{tool}/connect`, `…/disconnect`, `…/agent-tools`, `…/test`, `…/models`; `GET /setup/clients/{tool}/paste` | Point a coding tool at core and back, or get the text to paste. `agent_tools_problem` in the reply says why the agent tools could not be added or taken out when the rest was done |
 | `POST /setup/sign-ins/{from}/use` | Move a sign-in found on this computer into pluxy |
 | `GET /setup/quota-source`; `POST /setup/quota-source/{tool}/connect`, `…/disconnect`, `…/agent-tools` | Outside tools that show quota |
 | `POST /setup/import`, `/setup/switch`, `/setup/switch/back` | Bring over a CLIProxyAPI setup. With `"dry_run": true` they only report |
@@ -342,7 +355,7 @@ Served by `link.go`, `move.go` and `network.go`. How the link works is in
 
 | Route | What it does |
 | --- | --- |
-| `GET /devices`; `DELETE /devices/{id}`; `POST`, `DELETE /devices/linking`; `POST /devices/codes`; `DELETE /devices/codes/{id}`; `POST /devices/requests/{id}/approve`, `…/decline` | On a home: its devices, join codes and link requests |
-| `GET`, `POST`, `DELETE /link`; `GET /link/homes` | On a device: its link, and homes the network shows |
+| `GET /devices`; `PATCH`, `DELETE /devices/{id}`; `POST`, `DELETE /devices/linking`; `POST /devices/codes`; `DELETE /devices/codes/{id}`; `POST /devices/requests/{id}/approve`, `…/decline` | On a home: its devices, join codes and link requests. `limited_to` in a patch or an approval lists the only [accounts the device gets](../user/devices.md#choose-what-a-device-gets); `null` is all |
+| `GET`, `POST`, `DELETE /link`; `DELETE /link/requests/{match}`; `GET /link/homes` | On a device: its link, one waiting link request by its match phrase, and homes the network shows |
 | `POST /home/take-over` | Make this pluxy the home, with the old home's sign-ins |
 | `GET /network`; `POST`, `DELETE /network/{method}/share` | How other computers reach core, and sharing it over Tailscale |

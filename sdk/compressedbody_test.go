@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/tls"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"math/rand/v2"
@@ -496,6 +497,40 @@ func TestTimeoutsCoverEachCompressedSendOnItsOwn(t *testing.T) {
 		}
 		if first, second, more := <-sends, <-sends, len(sends); first != coding || second != "" || more != 0 {
 			t.Fatalf("sent with Content-Encoding %q, then %q, then %d more times; want %s, then plain", first, second, more, coding)
+		}
+	})
+}
+
+func TestHeaderLimitWaitsForACompressedUpload(t *testing.T) {
+	const (
+		limit = 500 * time.Millisecond
+		chunk = 16 << 10
+		pause = 5 * time.Millisecond
+	)
+	random := make([]byte, 4<<20)
+	_, _ = rand.NewChaCha8([32]byte{}).Read(random)
+	body := `{"text":"` + hex.EncodeToString(random) + `"}`
+	eachCoding(t, func(t *testing.T, coding string, with func(context.Context) context.Context) {
+		for _, p := range uploadProtocols {
+			t.Run(p.name, func(t *testing.T) {
+				srv, tr := p.start(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					start, buf := time.Now(), make([]byte, chunk)
+					for {
+						if _, err := io.ReadFull(r.Body, buf); err != nil {
+							break
+						}
+						time.Sleep(pause)
+					}
+					if took := time.Since(start); took < 2*limit || r.Header.Get("Content-Encoding") != coding {
+						t.Errorf("a %q body arrived in %s, want a %s one that takes over twice the %s limit", r.Header.Get("Content-Encoding"), took, coding, limit)
+					}
+				}))
+				defer srv.Close()
+				ctx := callCtx("acct", true, &protocol.Timeouts{HeaderMS: msPtr(limit.Milliseconds())})
+				if status := sendBody(t, &http.Client{Transport: Upstream(tr)}, with(ctx), srv.URL, body, nil); status != http.StatusOK {
+					t.Fatalf("status %d", status)
+				}
+			})
 		}
 	})
 }
