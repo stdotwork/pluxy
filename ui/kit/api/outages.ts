@@ -4,6 +4,7 @@ import { seg } from "./path";
 export interface StandIn {
   model: string;
   provider: string;
+  costs_per_use?: boolean;
 }
 
 export interface Outage {

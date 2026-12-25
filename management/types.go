@@ -1478,7 +1478,7 @@ type Outage struct {
 	OthersWork bool `json:"others_work"`
 	// StandIn is the model that answers the provider's requests until it recovers.
 	StandIn string `json:"stand_in,omitempty"`
-	// StandIns are models of other providers that can stand in, the most used first.
+	// StandIns are models of other providers that can stand in: the ones that cost per use last, then the most used first.
 	StandIns []StandIn `json:"stand_ins,omitempty"`
 }
 
@@ -1486,6 +1486,8 @@ type Outage struct {
 type StandIn struct {
 	Model    string `json:"model"`
 	Provider string `json:"provider"`
+	// CostsPerUse is true when the accounts that would answer are API keys of a paid service.
+	CostsPerUse bool `json:"costs_per_use,omitempty"`
 }
 
 // OutagesReply is returned by GET /outages.

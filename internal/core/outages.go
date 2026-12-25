@@ -8,15 +8,19 @@ import (
 	"log"
 	"maps"
 	"net/http"
+	"net/netip"
+	"net/url"
 	"slices"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/server"
+	"github.com/stdotwork/pluxy/internal/thismachine"
 	"github.com/stdotwork/pluxy/internal/usage"
 	"github.com/stdotwork/pluxy/management"
 	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const (
@@ -67,22 +71,48 @@ func (c *Core) standInsFor(ctx context.Context, provider string, failing []manag
 			used[e.Model]++
 		}
 	}
-	working := map[string]bool{}
+	working, paid := map[string]bool{}, map[string]bool{}
 	s, release := c.acquire()
 	defer release()
 	now := time.Now()
 	for _, a := range s.Router.Accounts() {
 		working[a.ID] = !slices.ContainsFunc(failing, func(o management.Outage) bool { return o.Provider == a.Extension }) &&
 			c.state.Health(a, now, route.Hold{}).State == route.HealthOK
+		paid[a.ID] = costsPerUse(a)
 	}
 	out := []management.StandIn{}
 	for _, m := range s.Router.ServedModels(ctx) {
 		if m.Chat && !m.Virtual && m.From == "" && m.Extension != provider && slices.ContainsFunc(m.Accounts, func(id string) bool { return working[id] }) {
-			out = append(out, management.StandIn{Model: m.ID, Provider: m.Extension})
+			out = append(out, management.StandIn{Model: m.ID, Provider: m.Extension,
+				CostsPerUse: slices.ContainsFunc(m.Accounts, func(id string) bool { return paid[id] })})
 		}
 	}
-	slices.SortStableFunc(out, func(a, b management.StandIn) int { return cmp.Compare(used[b.Model], used[a.Model]) })
+	slices.SortStableFunc(out, func(a, b management.StandIn) int {
+		if a.CostsPerUse != b.CostsPerUse {
+			if a.CostsPerUse {
+				return 1
+			}
+			return -1
+		}
+		return cmp.Compare(used[b.Model], used[a.Model])
+	})
 	return out[:min(len(out), standInsShown)]
+}
+
+func costsPerUse(a route.Account) bool {
+	kind := a.Kind
+	if a.Credential != nil {
+		kind = a.Credential.Kind
+	}
+	if kind != protocol.CredentialAPIKey {
+		return false
+	}
+	u, err := url.Parse(a.Endpoint)
+	if err != nil || u.Hostname() == "" {
+		return true
+	}
+	addr, _ := netip.ParseAddr(u.Hostname())
+	return !thismachine.IsLoopback(u.Hostname()) && !addr.IsPrivate()
 }
 
 func (c *Core) handleOutages(m *server.Management) {
@@ -105,8 +135,12 @@ func (c *Core) handleOutages(m *server.Management) {
 			return
 		}
 		s, release := c.acquire()
-		err := s.Router.CheckStandIn(r.Context(), provider, req.Model)
+		err := s.Router.StandIn(r.Context(), provider, req.Model)
 		release()
+		if errors.Is(err, route.ErrNotFailing) {
+			respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("%s is not failing, so nothing needs to stand in for it", provider))
+			return
+		}
 		if err != nil {
 			code := "refused"
 			if errors.Is(err, route.ErrUnserved) {
@@ -115,17 +149,13 @@ func (c *Core) handleOutages(m *server.Management) {
 			respond.Error(w, http.StatusUnprocessableEntity, code, err.Error())
 			return
 		}
-		if !c.state.StandIn(provider, req.Model) {
-			respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("%s is not failing, so nothing needs to stand in for it", provider))
-			return
-		}
 		log.Printf("routing: %s answers for %s until it recovers", req.Model, provider)
 		w.WriteHeader(http.StatusNoContent)
 	})
 
 	m.Handle("DELETE /outages/{publisher}/{name}/stand-in", func(w http.ResponseWriter, r *http.Request) {
 		provider := r.PathValue("publisher") + "/" + r.PathValue("name")
-		if !c.state.StandIn(provider, "") {
+		if !c.state.EndStandIn(provider) {
 			respond.Error(w, http.StatusNotFound, "not_found", fmt.Sprintf("no model stands in for %s", provider))
 			return
 		}
