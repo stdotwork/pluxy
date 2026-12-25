@@ -357,7 +357,7 @@ func TestSuggestClientModel(t *testing.T) {
 		{"another service's models", "claude-code", []string{"fake-gpt-1", "fake-gpt-mini"}, nil, "fake-gpt-1"},
 		{"Claude Code takes a Claude model, Opus first", "claude-code", []string{"claude-haiku-5-5", "claude-sonnet-5-5", "claude-opus-5-5", "gpt-6.1-sol"}, nil, "claude-opus-5-5"},
 		{"Claude Code with only Sonnet and Haiku", "claude-code", []string{"claude-haiku-5-5", "gpt-6.1-sol", "claude-sonnet-5-5"}, nil, "claude-sonnet-5-5"},
-		{"Codex takes a Codex model", "codex", []string{"claude-opus-5-5", "gpt-6.1-sol", "gpt-6.1-codex"}, nil, "gpt-6.1-codex"},
+		{"Codex passes over its reviewer for the newest GPT model", "codex", []string{"codex-auto-review", "gpt-5.3-codex", "gpt-6.1-sol"}, []string{"codex-auto-review", "gpt-5.3-codex", "gpt-6.1-sol"}, "gpt-6.1-sol"},
 		{"Codex takes a GPT model", "codex", []string{"claude-opus-5-5", "gpt-6.1-sol"}, nil, "gpt-6.1-sol"},
 		{"claude alias takes a Claude model", "claude", []string{"alpha-chat", "claude-sonnet-5-5", "gpt-6.1-codex"}, nil, "claude-sonnet-5-5"},
 		{"Claude-Code mixed case takes a Claude model", "Claude-Code", []string{"alpha-chat", "claude-sonnet-5-5", "gpt-6.1-codex"}, nil, "claude-sonnet-5-5"},
@@ -514,6 +514,20 @@ func TestClientPasteStartsEachToolOnItsBestMatchNotItsFirstName(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPastedOpenCodeSettingsReachClaudeAndGPTModelsOverTheirOwnAPIs(t *testing.T) {
+	models := openCodeSnippetModels("claude-opus-5-5", []string{"gpt-6.1-sol", "gpt-oss-120b", "gemini-4-pro"})
+	for id, want := range map[string]any{
+		"claude-opus-5-5": map[string]string{"npm": "@ai-sdk/anthropic"},
+		"gpt-6.1-sol":     map[string]string{"npm": "@ai-sdk/openai"},
+		"gpt-oss-120b":    nil,
+		"gemini-4-pro":    nil,
+	} {
+		if got := models[id].(map[string]any)["provider"]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s uses provider %v, want %v", id, got, want)
+		}
 	}
 }
 

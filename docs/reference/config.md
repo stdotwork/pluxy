@@ -125,7 +125,7 @@ On a device linked to a home, the home's `routing` and model names replace the d
 | `max_attempts`, `max_accounts` | Most tries, and most accounts, per request |
 | `max_provider_attempts` | Failed tries at one provider before a request moves on |
 | `request_retry` | Extra rounds over every account when all of them fail |
-| `max_wait_ms` | How long a request waits for an account that is resting |
+| `max_wait_ms` | How long a request waits for an account that is resting. Unset, a new request waits only when every account rests after a server error and one is free within 3 seconds |
 | `timeouts` | `header_ms` without progress while the request uploads, then until the reply starts (unset, it [fits the request](protocol.md#timeouts)); `idle_ms` between two pieces of a streamed reply; `total_ms` for a whole request that is not streamed, upload included |
 | `disable_cooling` | `true` gives a failed account no rest |
 | `transient_error_cooldown_ms` | How long an account rests after a server error or timeout. Unset, a connection that fails at once rests it 2 seconds |
@@ -254,6 +254,15 @@ on a real account yet. It keeps a WebSocket open to OpenAI for each active conve
 until 5 minutes pass without a turn: about 0.5 MB of memory each, and a slower first turn. A turn that
 changed anything earlier is sent whole. It needs `websockets` on, and does nothing for an account with
 a `proxy_url`.
+
+### `pluxy/claude` settings
+
+| Key | What it does |
+| --- | --- |
+| `cache_ttl` | How long Anthropic keeps a prompt cached: `5m` or `1h`. Unset is `1h` for Claude Code's main chat on a subscription, as Claude Code has without pluxy, and `5m` for the rest |
+| `model_level_cooling` | `true` makes a used-up limit block only its model |
+
+A 1-hour cache costs more to write. An account that is on extra usage gets `5m` while `cache_ttl` is unset.
 
 `pluxy/claude` and `pluxy/antigravity` accounts take `callback_listen` too.
 

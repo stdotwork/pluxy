@@ -247,7 +247,8 @@ The device runs the version of each extension the home runs. If it cannot get th
 example, a bundled extension while the two run different pluxy versions), it keeps its own and retries
 every 10 minutes; update pluxy on one side so both match. `pluxy ext pin` stays the device's own
 choice. When the home removes an extension, the device turns it off but keeps it installed. It stays on
-while an account of the device's own uses it.
+while an account of the device's own uses it, and so does the add-on of a coding tool: disconnecting
+Claude Code on the home leaves it connected on the device.
 
 ### Usage
 
@@ -373,8 +374,11 @@ in the backup. The new home keeps its own, and lends every device every account 
   whole code. A host name with capitals that looks like a code (such as `Adams-MacBook-Pro-14-inch`)
   works when typed in lower case.
 - **The home cannot read `state/devices.json`.** The home answers every link call with 503 and
-  refuses device commands, so it never overwrites the file. Its devices keep trying. Fix the file and
-  restart the home. Deleting the file instead unlinks every device.
+  refuses device commands, so it never overwrites the file. `pluxy status` and `pluxy glance` on the
+  home say so. Its devices keep trying. Fix the file and restart the home. Deleting the file instead unlinks every device.
+- **You went back to an older pluxy on the home.** A version that cannot limit a device to chosen
+  accounts lends it every account for as long as it runs. The limits, names and join codes return
+  when you update again.
 - **Devices through the Tailscale share show `127.0.0.1`.** The share is a proxy on the home, and
   the home cannot tell the devices behind it apart. Their wrong keys also share one count, except
   where Tailscale runs as root.

@@ -264,6 +264,21 @@ func hourTTL(cc json.RawMessage) bool {
 	return jsonscan.UnmarshalValid(cc, &c) == nil && c.TTL == cacheTTL1h
 }
 
+func namesTTL(cc json.RawMessage) bool {
+	var m map[string]json.RawMessage
+	return len(cc) > 0 && (jsonscan.UnmarshalValid(cc, &m) != nil || m["ttl"] != nil)
+}
+
+func withHourTTL(cc json.RawMessage) json.RawMessage {
+	var m map[string]json.RawMessage
+	if jsonscan.UnmarshalValid(cc, &m) != nil || m == nil {
+		return cc
+	}
+	m["ttl"] = json.RawMessage(`"1h"`)
+	out, _ := jsonscan.Marshal(m)
+	return out
+}
+
 func withoutTTL(cc json.RawMessage) json.RawMessage {
 	var m map[string]json.RawMessage
 	if jsonscan.UnmarshalValid(cc, &m) != nil {

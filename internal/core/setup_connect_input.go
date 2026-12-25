@@ -162,6 +162,7 @@ var (
 
 const (
 	claudeWindowDefault = 200000
+	claudeWindowMax     = 1000000
 	claudeCompactPct    = 90
 )
 
@@ -527,6 +528,22 @@ func claudeCodeConnectInput(settings json.RawMessage, createFolder any, served, 
 	input["auto_compact_pct"] = choice.pct
 	input["disable_auto_compact"] = choice.disable
 	return input, choice.changes, nil
+}
+
+func claudeCodeWindow(input map[string]any, served []route.ServedModel) int {
+	window := claudeWindowMax
+	for _, r := range claudeRoles {
+		id, _ := input[r].(string)
+		if id = bareModel(id); id == "" || claudeCodeDiscovers(id) {
+			continue
+		}
+		i := slices.IndexFunc(served, func(m route.ServedModel) bool { return m.ID == id })
+		if i < 0 || served[i].ContextLength == 0 {
+			return claudeWindowDefault
+		}
+		window = min(window, served[i].ContextLength)
+	}
+	return max(window, claudeWindowDefault)
 }
 
 func claudeCodeDiscovers(id string) bool {

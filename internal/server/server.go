@@ -37,7 +37,9 @@ import (
 	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
-const MaxRequestBody = 24 << 20
+const MaxRequestBody = 32 << 20
+
+const drainedRequestBody = 256 << 20
 
 const MaxResponseBody = llm.MaxNonStreamedReplyBytes
 
@@ -746,7 +748,9 @@ func readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, *llm.Error
 		}
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "request body is too large", Status: http.StatusRequestEntityTooLarge}, true
+			_, _ = io.CopyN(io.Discard, r.Body, drainedRequestBody)
+			return nil, &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusRequestEntityTooLarge,
+				Message: fmt.Sprintf("request body is too large: the most is %d MiB", MaxRequestBody>>20)}, true
 		}
 		if strings.EqualFold(encoding, "gzip") && r.Context().Err() == nil {
 			return nil, &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest,

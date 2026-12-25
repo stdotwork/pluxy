@@ -3,9 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
 
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -123,7 +123,7 @@ func clientTurnState(body []byte) string {
 	var b struct {
 		Metadata map[string]string `json:"client_metadata"`
 	}
-	_ = json.Unmarshal(body, &b)
+	_ = jsonscan.Unmarshal(body, &b)
 	return b.Metadata[turnStateKey]
 }
 
@@ -152,7 +152,7 @@ func setClientHeaders(h http.Header, req llm.Request, ur *upstreamRequest, s set
 		var body struct {
 			ServiceTier string `json:"service_tier"`
 		}
-		if json.Unmarshal(ur.body, &body) == nil && body.ServiceTier != "" {
+		if jsonscan.Unmarshal(ur.body, &body) == nil && body.ServiceTier != "" {
 			hint += ";tier=" + body.ServiceTier
 		}
 		h.Set("X-Codex-Routing-Hint", hint)

@@ -177,7 +177,7 @@ func TestWebSocketMergedConversationOverTheLimitIsRefused(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	c, _ := core.dial(t, ctx)
-	big := []any{map[string]any{"role": "user", "content": strings.Repeat("x", 13<<20)}}
+	big := []any{map[string]any{"role": "user", "content": strings.Repeat("x", MaxRequestBody/2+1<<20)}}
 	if got := sendTurn(t, ctx, c, map[string]any{"type": "response.create", "model": "gpt-test", "input": big}); isErrorMessage(got) {
 		t.Fatalf("first turn: %s", got)
 	}

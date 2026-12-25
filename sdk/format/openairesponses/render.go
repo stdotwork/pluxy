@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/sdk/format/internal/clienttools"
 	"github.com/stdotwork/pluxy/sdk/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/sdk/format/internal/replysize"
@@ -49,7 +50,7 @@ func frameType(raw json.RawMessage) string {
 	var e struct {
 		Type string `json:"type"`
 	}
-	if json.Unmarshal(raw, &e) != nil {
+	if jsonscan.Unmarshal(raw, &e) != nil {
 		return ""
 	}
 	return e.Type
@@ -485,7 +486,7 @@ func errorFields(e *llm.Error) obj {
 	var b struct {
 		Error obj `json:"error"`
 	}
-	_ = json.Unmarshal(body, &b)
+	_ = jsonscan.Unmarshal(body, &b)
 	return obj{"code": b.Error["code"], "message": b.Error["message"], "param": b.Error["param"], "error": b.Error}
 }
 
@@ -531,7 +532,7 @@ func (s *StreamWriter) emit(typ string, fields obj) error {
 	s.seq++
 	fields["type"] = typ
 	fields["sequence_number"] = s.seq
-	data, err := json.Marshal(fields)
+	data, err := jsonscan.Marshal(fields)
 	if err != nil {
 		return err
 	}
@@ -549,7 +550,7 @@ func (s *StreamWriter) keepDone(raw json.RawMessage) *llm.Error {
 	var item struct {
 		Type string `json:"type"`
 	}
-	if json.Unmarshal(raw, &ev) != nil || json.Unmarshal(ev.Item, &item) != nil || item.Type == "" {
+	if jsonscan.Unmarshal(raw, &ev) != nil || jsonscan.Unmarshal(ev.Item, &item) != nil || item.Type == "" {
 		return nil
 	}
 	if ev.OutputIndex != nil {
@@ -580,12 +581,12 @@ func (s *StreamWriter) repairOutput(typ string, raw json.RawMessage) json.RawMes
 	}
 	var ev map[string]json.RawMessage
 	var resp map[string]json.RawMessage
-	if json.Unmarshal(raw, &ev) != nil || json.Unmarshal(ev["response"], &resp) != nil || resp == nil {
+	if jsonscan.Unmarshal(raw, &ev) != nil || jsonscan.Unmarshal(ev["response"], &resp) != nil || resp == nil {
 		return raw
 	}
 	if out := bytes.TrimSpace(resp["output"]); len(out) > 0 && !bytes.Equal(out, []byte("null")) {
 		var items []json.RawMessage
-		if json.Unmarshal(out, &items) != nil || len(items) > 0 {
+		if jsonscan.Unmarshal(out, &items) != nil || len(items) > 0 {
 			return raw
 		}
 	}
@@ -595,13 +596,13 @@ func (s *StreamWriter) repairOutput(typ string, raw json.RawMessage) json.RawMes
 	}
 	output = append(output, s.unindexed...)
 	var err error
-	if resp["output"], err = json.Marshal(output); err != nil {
+	if resp["output"], err = jsonscan.Marshal(output); err != nil {
 		return raw
 	}
-	if ev["response"], err = json.Marshal(resp); err != nil {
+	if ev["response"], err = jsonscan.Marshal(resp); err != nil {
 		return raw
 	}
-	b, err := json.Marshal(ev)
+	b, err := jsonscan.Marshal(ev)
 	if err != nil {
 		return raw
 	}
@@ -639,7 +640,7 @@ func (s *StreamWriter) passthrough(typ string, raw json.RawMessage) error {
 	var n struct {
 		Seq *int `json:"sequence_number"`
 	}
-	if json.Unmarshal(raw, &n) == nil && n.Seq != nil {
+	if jsonscan.Unmarshal(raw, &n) == nil && n.Seq != nil {
 		s.seq = *n.Seq
 	}
 	return s.out(typ, raw)
@@ -1125,8 +1126,8 @@ func finalResponse(raw json.RawMessage) json.RawMessage {
 		return nil
 	}
 	var typ, object string
-	_ = json.Unmarshal(m["type"], &typ)
-	_ = json.Unmarshal(m["object"], &object)
+	_ = jsonscan.Unmarshal(m["type"], &typ)
+	_ = jsonscan.Unmarshal(m["object"], &object)
 	switch {
 	case typ == "response.completed" || typ == "response.incomplete":
 		return m["response"]
@@ -1143,5 +1144,5 @@ func (a *Aggregator) Response() ([]byte, error) {
 	if e := a.b.undelivered(); e != nil {
 		return nil, e
 	}
-	return json.Marshal(a.b.response(false))
+	return jsonscan.Marshal(a.b.response(false))
 }

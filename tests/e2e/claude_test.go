@@ -74,6 +74,8 @@ const claudeCodeBody = `{"model":"claude-opus-4-6","max_tokens":1024,` +
 	`{"type":"tool_use","id":"toolu_1","name":"Bash","input":{"command":"ls"}}]},` +
 	`{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"a.txt"}]}]}`
 
+var claudeCodeHourBody = strings.Replace(claudeCodeBody, `"cache_control":{"type":"ephemeral"}`, `"cache_control":{"type":"ephemeral","ttl":"1h"}`, 1)
+
 func postClaudeCode(t *testing.T, base string) (int, string) {
 	t.Helper()
 	req, _ := http.NewRequest(http.MethodPost, base+"/v1/messages", strings.NewReader(claudeCodeBody))
@@ -103,12 +105,13 @@ func TestClaudeSubscription(t *testing.T) {
 		t.Fatalf("Claude Code request: status %d: %s", code, body)
 	}
 	got := srv.Requests()[0]
-	if !bytes.Equal(got.Body, []byte(claudeCodeBody)) {
-		t.Errorf("upstream body changed:\n got %s\nwant %s", got.Body, claudeCodeBody)
+	var forwarded any
+	if json.Unmarshal(got.Body, &forwarded) != nil || !sameJSON(forwarded, claudeCodeHourBody) {
+		t.Errorf("upstream body:\n got %s\nwant %s", got.Body, claudeCodeHourBody)
 	}
 	for h, want := range map[string]string{
 		"Anthropic-Version": "2023-06-01",
-		"Anthropic-Beta":    "claude-code-20250219,interleaved-thinking-2025-05-14,oauth-2025-04-20",
+		"Anthropic-Beta":    "claude-code-20250219,interleaved-thinking-2025-05-14,oauth-2025-04-20,extended-cache-ttl-2025-04-11",
 		"User-Agent":        "claude-cli/2.1.0 (external, cli)",
 		"X-App":             "cli",
 		"X-Stainless-Lang":  "js",
@@ -207,13 +210,14 @@ func TestClaudeSetupToken(t *testing.T) {
 		t.Fatalf("Claude Code request: status %d: %s", code, body)
 	}
 	got := srv.Requests()[0]
-	if !bytes.Equal(got.Body, []byte(claudeCodeBody)) {
-		t.Errorf("upstream body changed:\n got %s\nwant %s", got.Body, claudeCodeBody)
+	var forwarded any
+	if json.Unmarshal(got.Body, &forwarded) != nil || !sameJSON(forwarded, claudeCodeHourBody) {
+		t.Errorf("upstream body:\n got %s\nwant %s", got.Body, claudeCodeHourBody)
 	}
 	for h, want := range map[string]string{
 		"Authorization":  "Bearer " + token,
 		"X-Api-Key":      "",
-		"Anthropic-Beta": "claude-code-20250219,interleaved-thinking-2025-05-14,oauth-2025-04-20",
+		"Anthropic-Beta": "claude-code-20250219,interleaved-thinking-2025-05-14,oauth-2025-04-20,extended-cache-ttl-2025-04-11",
 		"User-Agent":     "claude-cli/2.1.0 (external, cli)",
 		"X-App":          "cli",
 	} {

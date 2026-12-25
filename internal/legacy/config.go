@@ -183,7 +183,7 @@ var rules = map[string]rule{
 	"management.panel-github-repository":    {dropped, "the panel is built into core"},
 	"server.github-token":                   {dropped, "the panel is built into core"},
 	"management.base-url":                   {dropped, "no terminal UI"},
-	"server.max-request-body-bytes":         {dropped, "requests are capped at 24 MiB"},
+	"server.max-request-body-bytes":         {dropped, "requests are capped at 32 MiB"},
 	"server.response-compression":           {dropped, "a reverse proxy compresses replies"},
 	"server.trusted-proxies":                {supported, ""},
 	"server.tls":                            {supported, ""},
