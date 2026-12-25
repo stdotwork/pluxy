@@ -67,6 +67,15 @@ test("failure reasons group error codes the way their words do, and count each g
   expect(failureReason(failed("auth"))).toBe("keyRefused");
   expect(failureReason(failed("auth", { account: "a" }))).toBe("auth");
   expect(failureWord(failed("upstream", { status: 529, account: "a" }))).toBe("Overloaded");
+  const out = (...states: string[]) => ({ left_out: states.map((state) => ({ account: state, state })) });
+  expect(failureWord(failed("unavailable", out("needs_login", "disabled", "other_pool")))).toBe(
+    "Needs sign-in",
+  );
+  expect(failureWord(failed("unavailable", out("needs_login", "cooling")))).toBe("Provider unavailable");
+  expect(failureWord(failed("unavailable", out("disabled")))).toBe("Provider unavailable");
+  expect(failureWord(failed("unavailable", { ...out("needs_login"), account: "a" }))).toBe(
+    "Provider unavailable",
+  );
   expect(failureWord(failed("pkg_custom", { status: 418 }))).toBe("Failed 418");
   expect(
     reasonCounts([

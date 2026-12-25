@@ -139,7 +139,7 @@
     outline: none;
   }
 
-  .al-row :is(.al-pick, .al-act, .al-state[title], .al-sentence, .b-plan) {
+  .al-row :is(.al-act, .al-state[title], .al-sentence, .b-plan) {
     position: relative;
     z-index: 1;
   }
@@ -154,6 +154,20 @@
     place-items: center;
     width: 24px;
     height: 24px;
+    margin-block: calc(var(--b-s) * -1);
+  }
+
+  :is(.al-row, .ac-card) .al-pick::after {
+    content: "";
+    position: absolute;
+    z-index: 2;
+    inset: 0;
+    cursor: pointer;
+  }
+
+  .al-pick > input {
+    position: relative;
+    z-index: 3;
   }
 
   .al-who {
@@ -162,6 +176,15 @@
     align-items: center;
     gap: calc(var(--b-s) * 2);
     min-width: 0;
+  }
+
+  .al-who:has(> .b-chip) {
+    flex-wrap: wrap;
+    row-gap: var(--b-s);
+  }
+
+  :is(.al-who, .ac-card-top) > .b-plan {
+    max-width: 50%;
   }
 
   .al-name {
@@ -345,6 +368,19 @@
 
     .al-row .al-state {
       padding-inline-start: calc(var(--b-s) * 3);
+    }
+
+    .al-who:has(> .b-chip) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, max-content));
+    }
+
+    .al-who:has(> .b-chip) > .b-plan {
+      max-width: 100%;
+    }
+
+    .al-who > .b-chip {
+      grid-column: 1 / -1;
     }
 
     .al-head {

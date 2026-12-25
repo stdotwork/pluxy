@@ -78,6 +78,10 @@
     color: var(--px-color-warn);
   }
 
+  .home-need > .req-mark {
+    width: 22px;
+  }
+
   .home-need-text {
     display: flex;
     flex-wrap: wrap;
@@ -87,6 +91,7 @@
   }
 
   .home-need-name {
+    max-width: 100%;
     overflow: hidden;
     color: var(--px-color-text);
     font-weight: var(--px-font-weight-medium);

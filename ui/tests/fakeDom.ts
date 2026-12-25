@@ -115,6 +115,10 @@ export class FakeNode {
     return [];
   }
 
+  matches() {
+    return false;
+  }
+
   showModal() {}
   close() {}
 

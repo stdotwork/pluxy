@@ -16,6 +16,7 @@ import {
 } from "../kit/pages/home";
 import {
   type Counts,
+  failingTools,
   failureGroups,
   glanceOf,
   groupAccounts,
@@ -335,10 +336,55 @@ describe("the status line", () => {
       tone: "good",
     });
   });
+});
 
-  test("most requests failing is said even when every account serves", () => {
-    const v = verdictOf({ counts: counts({ serving: 2 }), week: { total: 3, failed: 2 } });
-    expect(v.kind).toBe("most-failed");
+describe("tools whose requests fail now", () => {
+  const MINUTE = 60_000;
+  const sent = (ago: number, more: Partial<UsageEvent> = {}): UsageEvent => ({
+    seq: 1000 - ago,
+    id: `r${ago}`,
+    timestamp: new Date(NOW - ago * MINUTE).toISOString(),
+    model: "sonnet",
+    key_id: "cc",
+    failed: false,
+    latency_ms: 1,
+    tokens: {},
+    ...more,
+  });
+  const failed = (ago: number, more: Partial<UsageEvent> = {}) =>
+    sent(ago, { failed: true, status: 503, error_code: "unavailable", ...more });
+  const found = (...events: UsageEvent[]) =>
+    failingTools(events, NOW).map((f) => [f.newest.key_id, f.newest.model, f.count]);
+
+  test("two failures in a row name the tool, and its next answer ends it", () => {
+    expect(found(failed(1), failed(2), sent(3))).toEqual([["cc", "sonnet", 2]]);
+    expect(found(failed(1), sent(2))).toEqual([]);
+    expect(found(sent(0), failed(1), failed(2), failed(3))).toEqual([]);
+  });
+
+  test("a week of old failures says nothing once requests are answered", () => {
+    const old = Array.from({ length: 30 }, (_, i) => failed(5 + i));
+    expect(found(sent(1), ...old)).toEqual([]);
+  });
+
+  test("another tool, model or computer that works does not hide the one that fails", () => {
+    const works = [sent(0, { key_id: "codex" }), sent(0, { model: "haiku" }), sent(0, { device: "laptop" })];
+    expect(found(...works, failed(1), failed(2))).toEqual([["cc", "sonnet", 2]]);
+  });
+
+  test("cancelled requests, extensions' own requests and failures over an hour old do not count", () => {
+    expect(found(failed(1, { error_code: "cancelled" }), failed(2))).toEqual([]);
+    expect(found(failed(1, { package: "a/b" }), failed(2, { package: "a/b" }))).toEqual([]);
+    expect(found(failed(61), failed(62))).toEqual([]);
+  });
+
+  test("the reason is the newest failure an account gave, not pluxy's own refusal while it waits", () => {
+    const refused = { error_code: "rate_limit", status: 429, left_out: [{ account: "a", state: "cooling" }] };
+    const down = failed(3, { tried: [{ account: "a", provider: "p", result: "unavailable" }] });
+    const [tool] = failingTools([failed(1, refused), failed(2, refused), down], NOW);
+    expect(tool?.newest.id).toBe("r1");
+    expect(tool?.cause.id).toBe("r3");
+    expect(tool?.count).toBe(3);
   });
 });
 
@@ -1055,7 +1101,7 @@ describe("the page", () => {
     expect(parts(page.root, "connection-card")).toHaveLength(0);
   });
 
-  test("a serious state is one notice above the quota: safe mode, nothing serving, most requests failing", async () => {
+  test("a serious state is one notice above the quota: safe mode, nothing serving", async () => {
     const status = (page: Awaited<ReturnType<typeof mount>>) => {
       const box = parts(page.root, "home-status")[0];
       return box && [attr(box, "data-verdict"), attr(box, "data-tone")];
@@ -1072,11 +1118,11 @@ describe("the page", () => {
     ]);
     expect(status(off)).toEqual(["nothing-serving", "bad"]);
     await off.unmount();
-    const failing = await mount([
+    const badWeek = await mount([
       { ...good, usage: ok(usageBody(10, { success_count: 2, failure_count: 8 })) },
     ]);
-    expect(status(failing)).toEqual(["most-failed", "warn"]);
-    await failing.unmount();
+    expect(status(badWeek)).toBeUndefined();
+    await badWeek.unmount();
     const needs = await mount([
       {
         ...good,
@@ -1243,6 +1289,28 @@ describe("the page", () => {
     expect(requestRows(page.root)).toHaveLength(1);
     await page.emit({ type: "request.finished", data: request(9, { model: "haiku" }) });
     expect(requestRows(page.root).map(([text]) => text?.startsWith("haiku"))).toEqual([true, false]);
+  });
+
+  test("a tool failing now is named above the accounts, and its next answer clears it without a reload", async () => {
+    const now = (seq: number, more: Partial<UsageEvent> = {}) =>
+      request(seq, { timestamp: new Date().toISOString(), ...more });
+    const down = { failed: true, error_code: "unavailable", status: 503 };
+    const page = await mount([{ ...good, events: eventsOf(now(9, down), now(8, down), now(7)) }], {
+      keys: [{ id: "k1", masked: "sk-…a1", label: "Claude Code" }],
+    });
+    const [line] = parts(page.root, "home-failing");
+    if (!line) throw new Error("no line for the failing tool");
+    expect(line.textContent).toContain(
+      "Claude CodeIts last 2 requests for opus failed: provider unavailable",
+    );
+    expect(all(line, "a").map((a) => [a.textContent, attr(a, "href"), attr(a, "aria-label")])).toEqual([
+      ["See why", "#/requests?trace=r9", "See why Claude Code fails"],
+    ]);
+    const text = page.text();
+    expect(text.indexOf("See why")).toBeLessThan(text.indexOf("All accounts"));
+    await page.emit({ type: "request.finished", data: now(10) });
+    expect(parts(page.root, "home-failing")).toHaveLength(0);
+    expect(parts(page.root, "needs-band")).toHaveLength(0);
   });
 
   test("the account that just answered is in use", async () => {

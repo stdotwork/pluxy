@@ -341,10 +341,10 @@ test("an account core says has no quota is not asked for one", async () => {
 
 test("a plan pill explains itself on hover and to screen readers when it has an explanation", () => {
   expect(renderToString(<PlanPill name="Ultra" step="200" about="A big plan" />)).toBe(
-    '<span class="b-pill b-plan" data-part="plan-pill" data-tier="200" title="A big plan"><span aria-hidden="true">Ultra</span><span class="sr-only">A big plan</span></span>',
+    '<span class="b-pill b-plan" data-part="plan-pill" data-tier="200" title="A big plan"><span class="b-plan-name" aria-hidden="true">Ultra</span><span class="sr-only">A big plan</span></span>',
   );
   expect(renderToString(<PlanPill name="Gold" />)).toBe(
-    '<span class="b-pill b-plan" data-part="plan-pill">Gold</span>',
+    '<span class="b-pill b-plan" data-part="plan-pill" title="Gold"><span class="b-plan-name">Gold</span></span>',
   );
 });
 
