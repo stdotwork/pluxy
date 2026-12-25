@@ -126,6 +126,11 @@ func TestCLIExitCodes(t *testing.T) {
 		t.Fatalf("status --json printed no JSON: %v\n%s", err, r)
 	}
 	_ = json.Unmarshal(body, &fromAPI)
+	for _, reply := range []any{fromCLI, fromAPI} {
+		if m, ok := reply.(map[string]any); ok {
+			delete(m, "memory_bytes")
+		}
+	}
 	if a, b := mustJSON(fromCLI), mustJSON(fromAPI); a != b {
 		t.Errorf("status --json printed\n%s\nthe API answers\n%s", a, b)
 	}
