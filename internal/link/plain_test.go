@@ -34,8 +34,8 @@ func TestLinkCallsGoOverPlainHTTPOnlyToTheHomeNetworkOrAnAddressANetworkEncrypts
 		"a tailnet IPv6 peer's address with no network method":           {host: "fd7a:115c:a1e0::5", peers: []string{"fd7a:115c:a1e0::5"}, noMethod: true},
 		"a name that resolves to a tailnet IPv6 address that is no peer": {host: "home.tail.test", peers: []string{"100.100.5.5"}, answers: []string{"fd7a:115c:a1e0::9"}},
 		"a unique local address outside Tailscale's range":               {host: "fd00::5", noMethod: true, dialed: "fd00::5"},
-		"a public address":                                               {host: "203.0.113.9", peers: []string{"100.100.5.5"}},
-		"no host, which means this computer":                             {host: "", noMethod: true, dialed: "127.0.0.1"},
+		"a public address":                   {host: "203.0.113.9", peers: []string{"100.100.5.5"}},
+		"no host, which means this computer": {host: "", noMethod: true, dialed: "127.0.0.1"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := newPair(t)

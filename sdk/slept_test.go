@@ -59,15 +59,18 @@ func TestNoConnectionFromBeforeSleepIsUsed(t *testing.T) {
 }
 
 func TestSleepDropsProxyTransports(t *testing.T) {
-	pool := &proxyPool{}
 	base := &http.Transport{}
+	pool := &proxyPool{direct: &spreadTransport{base: base}}
 	get := func(proxy string) *http.Transport {
 		t.Helper()
 		tr, err := pool.get(base, proxy)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return tr
+		if direct, ok := tr.(*spreadTransport); ok {
+			return direct.base
+		}
+		return tr.(*http.Transport)
 	}
 	const proxy = "http://127.0.0.1:1"
 	before := get(proxy)

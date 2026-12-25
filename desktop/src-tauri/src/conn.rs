@@ -8307,7 +8307,12 @@ mod tests {
         let keyring = crate::kept_key::MemoryKeyring::shared();
         let mut c = open_keyring(&dirs, &keyring);
         let target = c.prepare_home_key(&home, HOME_ID, "server").unwrap();
-        c.commit_key(target, "the-old-home-key", true).unwrap();
+        c.commit_key(
+            target,
+            ManagementKey::given("the-old-home-key".into()),
+            true,
+        )
+        .unwrap();
         let rotation = c.rotate_key().unwrap();
         server.join().unwrap();
         assert_eq!(rotation.key, new);

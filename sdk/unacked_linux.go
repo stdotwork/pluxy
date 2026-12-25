@@ -44,6 +44,8 @@ type unackedConn struct {
 	next        *time.Timer
 }
 
+func (c *unackedConn) SyscallConn() (syscall.RawConn, error) { return c.raw, nil }
+
 func (c *unackedConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
 	c.mu.Lock()
@@ -70,7 +72,7 @@ func (c *unackedConn) orTimedOut(op string, err error) error {
 	if err == nil || !c.dead.Load() {
 		return err
 	}
-	return &net.OpError{Op: op, Net: "tcp", Source: c.LocalAddr(), Addr: c.RemoteAddr(), Err: os.NewSyscallError(op, syscall.ETIMEDOUT)}
+	return &net.OpError{Op: op, Net: "tcp", Source: c.LocalAddr(), Addr: c.RemoteAddr(), Err: os.NewSyscallError(op, unackedSocketError{syscall.ETIMEDOUT})}
 }
 
 func (c *unackedConn) guardIfQuiet() {

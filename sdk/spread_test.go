@@ -129,9 +129,9 @@ func (s *streamServer) usedBy(from int) map[string]int {
 }
 
 func spreadLoad(up upstreamTransport) []int {
-	up.direct.mu.Lock()
-	defer up.direct.mu.Unlock()
-	for _, load := range up.direct.origins {
+	up.proxies.direct.mu.Lock()
+	defer up.proxies.direct.mu.Unlock()
+	for _, load := range up.proxies.direct.origins {
 		return slices.Clone(load.uploading[:])
 	}
 	return nil
@@ -309,7 +309,7 @@ func TestSpreadSendsOneRequestToAConnectionBeingOpened(t *testing.T) {
 func pileUpStuck(t *testing.T, s *streamServer, up upstreamTransport, n int) {
 	t.Helper()
 	pileUp(t, s, up, n)
-	up.direct.passTime(2 * stuckAfter)
+	up.proxies.direct.passTime(2 * stuckAfter)
 }
 
 func pileUp(t *testing.T, s *streamServer, up upstreamTransport, n int) {
@@ -433,7 +433,7 @@ func TestSpreadFallsBackWhenAnotherConnectionIsRefused(t *testing.T) {
 	if got := dials.Load(); got != 2 {
 		t.Errorf("%d connections were tried, want one refusal to stop more for a while", got)
 	}
-	up.direct.origins[originKey(mustParse(t, s.URL))].allowedUntil = time.Now()
+	up.proxies.direct.origins[originKey(mustParse(t, s.URL))].allowedUntil = time.Now()
 	resp := getStream(t, t.Context(), up, s.URL+"/short")
 	resp.Body.Close()
 	if got := dials.Load(); got != 3 {
@@ -537,7 +537,7 @@ func TestSpreadSendsOnceWhenTheConnectionAndTheLimitMeet(t *testing.T) {
 		attempt := func(id string, within time.Duration) (body *closeCounter, took time.Duration, unopened bool) {
 			own := &http.Transport{TLSClientConfig: up.base.TLSClientConfig.Clone(), ForceAttemptHTTP2: true}
 			defer own.CloseIdleConnections()
-			run := up.direct.start("https://host:443")
+			run := up.proxies.direct.start("https://host:443")
 			defer run.sent()
 			run.transport = own
 			body = &closeCounter{Reader: strings.NewReader("turn")}
@@ -627,12 +627,12 @@ func TestSpreadCountsReturnToZeroWhenAConnectionArrivesLate(t *testing.T) {
 				own.TLSClientConfig.NextProtos = []string{"http/1.1"}
 			}
 			defer own.CloseIdleConnections()
-			run := up.direct.start(originKey(mustParse(t, s.URL)))
-			up.direct.mu.Lock()
+			run := up.proxies.direct.start(originKey(mustParse(t, s.URL)))
+			up.proxies.direct.mu.Lock()
 			run.load.uploading[run.conn]--
 			run.load.uploading[1]++
 			run.conn, run.transport = 1, own
-			up.direct.mu.Unlock()
+			up.proxies.direct.mu.Unlock()
 			began := time.Now()
 			ctx := onGotConn(t.Context(), func(httptrace.GotConnInfo) {
 				connections++
@@ -683,7 +683,7 @@ func TestSpreadCountsReturnToZeroWhenAConnectionArrivesLate(t *testing.T) {
 func TestSpreadIgnoresALateReportFromAGivenUpAttempt(t *testing.T) {
 	s := startStreamServer(t, nil)
 	up := s.transport(t)
-	run := up.direct.start(originKey(mustParse(t, s.URL)))
+	run := up.proxies.direct.start(originKey(mustParse(t, s.URL)))
 	run.load.uploading[0]--
 	run.load.uploading[1]++
 	run.conn = 1
@@ -713,7 +713,7 @@ func TestSpreadReleasesTheContextOfAnExtraConnection(t *testing.T) {
 		up := s.transport(t)
 		parent, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		run := up.direct.start(originKey(mustParse(t, s.URL)))
+		run := up.proxies.direct.start(originKey(mustParse(t, s.URL)))
 		defer run.sent()
 		for _, path := range []string{"/short", "/switch"} {
 			if http2 && path == "/switch" {
@@ -840,10 +840,10 @@ func TestSpreadCountsReturnToZeroAfterConnectionsAreLost(t *testing.T) {
 	s.mu.Unlock()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		up.direct.mu.Lock()
-		load := up.direct.origins[originKey(mustParse(t, s.URL))]
+		up.proxies.direct.mu.Lock()
+		load := up.proxies.direct.origins[originKey(mustParse(t, s.URL))]
 		uploading, runs := load.uploading, len(load.runs)
-		up.direct.mu.Unlock()
+		up.proxies.direct.mu.Unlock()
 		if uploading == [maxOriginConns]int{} && runs == 0 {
 			return
 		}
@@ -863,8 +863,8 @@ func TestSpreadLeavesHTTP1Alone(t *testing.T) {
 	if used := s.usedBy(0); len(used) != n {
 		t.Errorf("%d HTTP/1.1 requests used %d connections, want one each", n, len(used))
 	}
-	if len(up.direct.extra) != 0 {
-		t.Errorf("HTTP/1.1 requests made %d extra transports", len(up.direct.extra))
+	if len(up.proxies.direct.extra) != 0 {
+		t.Errorf("HTTP/1.1 requests made %d extra transports", len(up.proxies.direct.extra))
 	}
 }
 
@@ -894,7 +894,7 @@ func TestSpreadOnlyDirectSharedRequests(t *testing.T) {
 			tune(up.base)
 			warmUp(t, up, s.URL)
 			openStreams(t, up, s.URL, stuckUploads+1)
-			if up.direct.extra != nil || up.direct.origins != nil {
+			if up.proxies.direct.extra != nil || up.proxies.direct.origins != nil {
 				t.Error("a transport with its own connection rule was spread")
 			}
 		})
@@ -902,7 +902,7 @@ func TestSpreadOnlyDirectSharedRequests(t *testing.T) {
 	t.Run("proxy and tracked", func(t *testing.T) {
 		s := startStreamServer(t, nil)
 		up := s.transport(t)
-		proxied, err := up.transport("http://127.0.0.1:1")
+		proxied, err := up.transport("http://127.0.0.1:1", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -912,7 +912,7 @@ func TestSpreadOnlyDirectSharedRequests(t *testing.T) {
 		ctx, _ := TrackSendContext(t.Context())
 		resp := getStream(t, ctx, up, s.URL+"/short")
 		resp.Body.Close()
-		if up.direct.origins != nil {
+		if up.proxies.direct.origins != nil {
 			t.Error("a tracked request was counted")
 		}
 	})

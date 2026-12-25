@@ -288,7 +288,7 @@ async function connectStep(handlers: Handlers = {}) {
 
 test("On another computer grows the address under it, warns only about plain http and what is not an address, and folds again when pressed again", async () => {
   const { m } = await connectStep();
-  expect(choices(m).map((b) => m.attr(b, "aria-expanded"))).toEqual([undefined, "true"]);
+  expect(choices(m).map((b) => m.attr(b, "aria-expanded"))).toEqual([undefined, "true", undefined]);
   expect(m.commands("connection_set")).toEqual([]);
   const address = () => all(m.root, "input")[0] as FakeNode;
   const hints = () => all(m.root, "small").filter((s) => m.attr(s, "class") === "hint");
@@ -316,7 +316,7 @@ test("On another computer grows the address under it, warns only about plain htt
   expect(m.text()).toContain("On another computer, over plain http.");
   expect((m.button("Connect") as FakeNode).disabled).toBe(false);
   await pickAnswer(m, "On another computer");
-  expect(choices(m).map((b) => m.attr(b, "aria-expanded"))).toEqual([undefined, "false"]);
+  expect(choices(m).map((b) => m.attr(b, "aria-expanded"))).toEqual([undefined, "false", undefined]);
   expect(all(m.root, "input")).toEqual([]);
   expect(m.text()).not.toContain("Next, a window asks for its management key.");
   expect(m.labels()).not.toContain("Connect");

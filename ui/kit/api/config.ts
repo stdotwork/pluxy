@@ -19,9 +19,7 @@ export interface ConfigValidation {
   error?: string;
 }
 export type HistorySubject =
-  | { kind: "config" }
-  | { kind: "account"; account: string }
-  | { kind: "appearance" };
+  { kind: "config" } | { kind: "account"; account: string } | { kind: "appearance" };
 export type ConfigHistoryEntry = HistorySubject & {
   id: number;
   at: string;

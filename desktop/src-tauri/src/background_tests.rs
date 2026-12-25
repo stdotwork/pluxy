@@ -695,7 +695,8 @@ fn showing_the_home_leaves_the_apps_own_pluxy_and_its_service_running() {
     let target = c
         .prepare_home_key(home, "4f6d2c1a9b8e7d6c5b4a39281706f5e4", "server")
         .unwrap();
-    c.commit_key(target, "the-home-key", false).unwrap();
+    c.commit_key(target, ManagementKey::given("the-home-key".into()), false)
+        .unwrap();
     let s = sd.lock().unwrap();
     assert_ne!(
         s.calls.last().map(|(verb, _)| verb.as_str()),
@@ -762,7 +763,8 @@ fn while_the_home_is_shown_quitting_still_says_it_stops_the_apps_own_pluxy() {
             "server",
         )
         .unwrap();
-    c.commit_key(target, "the-home-key", false).unwrap();
+    c.commit_key(target, ManagementKey::given("the-home-key".into()), false)
+        .unwrap();
     let view = c.view();
     assert_eq!(view.home.as_deref(), Some("server"));
     assert!(view.quit_stops && c.quit_stops_core(), "{view:?}");

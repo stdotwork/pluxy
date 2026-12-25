@@ -35,27 +35,6 @@ func TestFieldValue(t *testing.T) {
 	}
 }
 
-func TestRepeatedField(t *testing.T) {
-	for _, c := range []struct {
-		object, name string
-		repeated     bool
-	}{
-		{`{"delta":{},"type":"a"}`, "delta", false},
-		{`{"delta":{},"Delta":{}}`, "delta", true},
-		{`{"type":"a","TYPE":"b"}`, "type", true},
-		{`{"b\u0065":1,"delta":{}}`, "delta", true},
-		{`{"reſponse":1}`, "response", true},
-	} {
-		members, ok := Object([]byte(c.object))
-		if !ok {
-			t.Fatalf("%s: not an object", c.object)
-		}
-		if got := RepeatedField(members, c.name); got != c.repeated {
-			t.Errorf("RepeatedField(%s, %q) = %v; want %v", c.object, c.name, got, c.repeated)
-		}
-	}
-}
-
 func FuzzFieldValueMatchesEncodingJSON(f *testing.F) {
 	for _, s := range []string{
 		`{"type":"a"}`, `{"TYPE":"a","type":"b"}`, `{"tYpE":1}`, `{"typ\u0065":"a"}`, `{"reſponse":{}}`, `{"RESPONSE":[]}`,

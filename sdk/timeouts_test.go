@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httptrace"
@@ -687,12 +688,31 @@ func TestANewRequestSupersedesAnEarlierCut(t *testing.T) {
 var uploadProtocols = []struct {
 	name  string
 	major int
-	start func(http.Handler) (*httptest.Server, *http.Transport)
+	start func(*testing.T, http.Handler) (*httptest.Server, *http.Transport)
 }{
-	{"HTTP/1.1", 1, func(h http.Handler) (*httptest.Server, *http.Transport) {
-		return httptest.NewServer(h), &http.Transport{}
+	{"HTTP/1.1", 1, func(t *testing.T, h http.Handler) (*httptest.Server, *http.Transport) {
+		s := httptest.NewUnstartedServer(h)
+		s.Config.ConnContext = func(ctx context.Context, conn net.Conn) context.Context {
+			if err := conn.(*net.TCPConn).SetReadBuffer(64 << 10); err != nil {
+				t.Errorf("limit the receive buffer for the slow HTTP/1.1 reader: %v", err)
+			}
+			return ctx
+		}
+		s.Start()
+		tr := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+			if err != nil {
+				return nil, err
+			}
+			if err := conn.(*net.TCPConn).SetWriteBuffer(64 << 10); err != nil {
+				conn.Close()
+				return nil, err
+			}
+			return conn, nil
+		}}
+		return s, tr
 	}},
-	{"HTTP/2", 2, func(h http.Handler) (*httptest.Server, *http.Transport) {
+	{"HTTP/2", 2, func(_ *testing.T, h http.Handler) (*httptest.Server, *http.Transport) {
 		s := httptest.NewUnstartedServer(h)
 		s.EnableHTTP2 = true
 		s.StartTLS()
@@ -722,7 +742,7 @@ func TestHeaderLimitWaitsForTheRequestToBeSent(t *testing.T) {
 		} {
 			t.Run(p.name+"/"+mode.name, func(t *testing.T) {
 				uploads := make(chan upload, 1)
-				srv, tr := p.start(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				srv, tr := p.start(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					start := time.Now()
 					var got int64
 					buf := make([]byte, chunk)
@@ -778,7 +798,7 @@ func TestAStalledUploadStillEnds(t *testing.T) {
 			}
 			t.Run(name, func(t *testing.T) {
 				release := make(chan struct{})
-				srv, tr := p.start(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				srv, tr := p.start(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					if _, err := io.ReadFull(r.Body, make([]byte, 64<<10)); err != nil {
 						return
 					}

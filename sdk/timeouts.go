@@ -138,6 +138,15 @@ func (r *timeoutRecord) markSendFailed() {
 	r.mu.Unlock()
 }
 
+func (r *timeoutRecord) didSendFail() bool {
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.sendFailed
+}
+
 func (r *timeoutRecord) reset() {
 	if r == nil {
 		return
@@ -329,7 +338,7 @@ func (w *headerWait) sent() { w.restart(false) }
 
 func (w *headerWait) restart(uploading bool) {
 	w.mu.Lock()
-	if !w.done && w.fired == nil {
+	if !w.done && w.fired == nil && !timeoutRecordFrom(w.parentCtx).didSendFail() {
 		w.deadline = time.Now().Add(w.limit)
 		w.uploading = uploading
 	}

@@ -31,9 +31,7 @@ export const UNDO_ABOUT = "accounts";
 type Api = Pick<ReturnType<typeof api>, "accounts" | "setDisabled">;
 
 export type Snapshot =
-  | { kind: "read"; accounts: Account[] }
-  | { kind: "unauthorized" }
-  | { kind: "failed"; error: string };
+  { kind: "read"; accounts: Account[] } | { kind: "unauthorized" } | { kind: "failed"; error: string };
 
 const words = (error: unknown) => (error instanceof Error ? error.message : String(error));
 

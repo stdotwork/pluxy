@@ -13,6 +13,10 @@ import (
 
 const timeoutAcknowledgement = "acknowledgement"
 
+type unackedSocketError struct{ syscall.Errno }
+
+func (e unackedSocketError) Unwrap() error { return e.Errno }
+
 type unackedError struct{ cause error }
 
 func (e *unackedError) Error() string {

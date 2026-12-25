@@ -85,7 +85,8 @@ func (t replayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err == nil || !tookIdle.Load() || replied.Load() || req.Context().Err() != nil {
 		return resp, err
 	}
-	if bodyFailed.Load() || !connectionFailed(err, wroteHeaders.Load()) {
+	var unacked unackedSocketError
+	if bodyFailed.Load() || errors.As(err, &unacked) || !connectionFailed(err, wroteHeaders.Load()) {
 		return nil, err
 	}
 	showsWithin := staleShowsWithin

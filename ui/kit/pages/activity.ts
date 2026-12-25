@@ -609,9 +609,7 @@ export const FIND_PAGE = 1000;
 export const FIND_PAGES = 10;
 
 export type Found =
-  | { rows: UsageEvent[]; more: boolean; found: boolean }
-  | { error: string }
-  | { unauthorized: true };
+  { rows: UsageEvent[]; more: boolean; found: boolean } | { error: string } | { unauthorized: true };
 
 export async function readDownTo(
   wanted: Wanted,
