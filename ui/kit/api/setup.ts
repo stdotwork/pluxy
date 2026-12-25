@@ -19,7 +19,32 @@ export interface SetupClient {
   key_id?: string;
   model?: string;
   agent_tools?: AgentToolsState;
+  update?: ClientUpdate;
 }
+
+export interface ClientUpdateLine {
+  text: string;
+  edited?: boolean;
+}
+
+export interface ClientUpdateChange {
+  file: string;
+  setting: string;
+  change: "added" | "changed" | "removed";
+  from?: string;
+  to?: string;
+  edited?: boolean;
+}
+
+interface ClientUpdateContent {
+  summary?: ClientUpdateLine[];
+  changes: ClientUpdateChange[];
+  more?: number;
+}
+
+export type ClientUpdate =
+  | (ClientUpdateContent & { state: "offered"; plan: string })
+  | (ClientUpdateContent & { state: "applied"; at: string; seen?: boolean });
 
 export interface ClientConnectionFile {
   path: string;
@@ -275,6 +300,14 @@ export const setupApi = (host: Host) => ({
   useSignIn: (from: string) => host.call<SignInMoved>("POST", `/setup/sign-ins/${one(from)}/use`),
   disconnectClient: (id: string) =>
     host.call<ClientConnection>("POST", `/setup/clients/${one(id)}/disconnect`),
+  updateClient: (id: string, plan: string) =>
+    host.call<ClientConnection>("POST", `/setup/clients/${one(id)}/update`, { plan }),
+  keepClientSettings: (id: string) =>
+    host.call<ClientConnection>("POST", `/setup/clients/${one(id)}/update/keep`),
+  undoClientUpdate: (id: string) =>
+    host.call<ClientConnection>("POST", `/setup/clients/${one(id)}/update/undo`),
+  seenClientUpdate: (id: string) =>
+    host.call<ClientConnection>("POST", `/setup/clients/${one(id)}/update/seen`),
   testClient: (id: string, body?: { key_id?: string; model?: string }) => {
     const payload: { key_id?: string; model?: string } = {};
     if (body?.key_id) payload.key_id = body.key_id;

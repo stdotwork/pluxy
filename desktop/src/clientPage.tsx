@@ -18,6 +18,7 @@ import {
   useToolTest,
 } from "../../ui/kit/pages/tool";
 import { NoteLine, type RowNote, removeSettingsWord, ToolMark } from "../../ui/kit/pages/tools";
+import { ToolUpdateCard } from "../../ui/kit/pages/toolUpdate";
 import { providerName } from "../../ui/kit/parts";
 import { SettingRow } from "../../ui/kit/parts/settingRow";
 import { toolState } from "../../ui/kit/parts/toolRow";
@@ -697,15 +698,18 @@ export function ToolAgentTools(props: { s: ToolSetup }) {
   const agent = props.s.agent;
   if (!agent) return null;
   return (
-    <AgentToolsSection
-      client={agent.client}
-      connected={agent.connected}
-      choice={agent.connected ? undefined : agent.choice}
-      onDone={agent.setNote}
-      onChanged={agent.changed}
-    >
-      {agent.note && <NoteLine note={agent.note} />}
-    </AgentToolsSection>
+    <>
+      <ToolUpdateCard client={agent.client} onNote={agent.setNote} onChanged={agent.changed} />
+      <AgentToolsSection
+        client={agent.client}
+        connected={agent.connected}
+        choice={agent.connected ? undefined : agent.choice}
+        onDone={agent.setNote}
+        onChanged={agent.changed}
+      >
+        {agent.note && <NoteLine note={agent.note} />}
+      </AgentToolsSection>
+    </>
   );
 }
 

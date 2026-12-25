@@ -26,6 +26,7 @@ import {
   useToolsState,
 } from "./tools";
 import { hasPasteText, isUnchecked, settingsLeft } from "./tools.helpers";
+import { ToolUpdateCard } from "./toolUpdate";
 
 const t = strings("tool", {
   title: "Tool",
@@ -644,6 +645,9 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
         connectActions={connectInCallout ? connectButtons : undefined}
       />
       {note && <NoteLine note={note} />}
+      {client.update && (
+        <ToolUpdateCard key={client.id} client={client} onNote={setNote} onChanged={onConnectChanged} />
+      )}
       {test.outcome && <TestLine outcome={test.outcome} tool={name} />}
       {status === "configured" && client.key_id && <ToolPageActivity key={client.key_id} client={client} />}
       {canCoreConnect && (

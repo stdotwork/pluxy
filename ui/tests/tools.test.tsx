@@ -63,6 +63,7 @@ function world(
     remove?: (call: Call) => Reply<unknown> | undefined;
     connect?: (call: Call) => Reply<unknown> | undefined;
     agentTools?: (call: Call) => Reply<unknown> | undefined;
+    update?: (call: Call) => Reply<unknown> | undefined;
     test?: (call: Call) => Reply<unknown> | undefined;
     events?: unknown[];
     used?: Record<string, number>;
@@ -109,6 +110,9 @@ function world(
       return (
         init.agentTools?.(call) ?? { status: 404, error: { code: "not_found", message: "no such call" } }
       );
+    }
+    if (method === "POST" && /^\/setup\/clients\/[^/]+\/update(\/\w+)?$/.test(path)) {
+      return init.update?.(call) ?? { status: 404, error: { code: "not_found", message: "no such call" } };
     }
     if (method === "POST" && /^\/setup\/clients\/[^/]+\/test$/.test(path)) {
       return init.test?.(call) ?? { status: 404, error: { code: "not_found", message: "no such call" } };
@@ -910,6 +914,98 @@ function StepsHost(props: { client: SetupClient; model?: string; onModel?: (m: s
     <Steps client={props.client} made={made} model={props.model} onModel={props.onModel ?? (() => {})} />
   );
 }
+
+const CHANGES = {
+  summary: [{ text: "Starting model: a → b", edited: true }, { text: "New models: c" }],
+  changes: [
+    {
+      file: "~/.pi/settings.json",
+      setting: "model",
+      change: "changed" as const,
+      from: "a",
+      to: "b",
+      edited: true,
+    },
+    { file: "~/.pi/settings.json", setting: "apiKey", change: "added" as const },
+  ],
+};
+const PI = client("pi", "Pi", { state: "configured", connected_by_pluxy: true });
+const OFFERED = { ...PI, update: { ...CHANGES, state: "offered" as const, plan: "p1" } };
+const APPLIED = { ...PI, update: { ...CHANGES, state: "applied" as const, at: "2026-12-15T10:00:00Z" } };
+const updateCalls = (calls: Call[]) =>
+  calls.filter((c) => c.path.includes("/update")).map((c) => [c.path.split("/update")[1], c.body]);
+
+test("an offered update says what changes and what the person changed; Update sends its plan and leaves Undo", async () => {
+  const clients: SetupClient[] = [OFFERED];
+  const w = world({
+    clients,
+    update: (call) => {
+      clients[0] = call.path.endsWith("/undo")
+        ? PI
+        : { ...APPLIED, update: { ...APPLIED.update, seen: true } };
+      return { status: 200, body: { client: clients[0], files: [] } };
+    },
+  });
+  const m = await w.mount(<ToolsPage />);
+  const row = () => rowOf(m.root, "Pi");
+  expect(row().textContent).toContain("It asks first, because you changed some of them.");
+  expect(row().textContent).toContain("Starting model: a → b · you changed this");
+  expect(row().textContent).toContain("New models: c");
+  expect(row().textContent).toContain("Show all 2 settings");
+  await press(buttonIn(row(), "Update"));
+  expect(updateCalls(w.calls)).toEqual([["", { plan: "p1" }]]);
+  expect(row().textContent).toContain("Start Pi again so it reads them.");
+  await press(buttonIn(row(), "Undo"));
+  expect(updateCalls(w.calls)[1]).toEqual(["/undo", undefined]);
+  expect(row().textContent).toContain("Pi has the settings it had before the update.");
+  expect(withPart(m.root, "tool-update")).toHaveLength(0);
+});
+
+test("Keep mine keeps the settings, and an update refused as changed says why and shows the new offer", async () => {
+  const clients: SetupClient[] = [OFFERED];
+  const w = world({
+    clients,
+    update: (call) => {
+      if (call.path.endsWith("/keep")) {
+        clients[0] = PI;
+        return { status: 200, body: { client: PI, files: [] } };
+      }
+      clients[0] = {
+        ...OFFERED,
+        update: { ...OFFERED.update, plan: "p2", summary: [{ text: "Starting model: z → b" }] },
+      };
+      return { status: 409, error: { code: "conflict", message: "look at them again" } };
+    },
+  });
+  const m = await w.mount(<ToolsPage />);
+  await press(buttonIn(rowOf(m.root, "Pi"), "Update"));
+  expect(rowOf(m.root, "Pi").textContent).toContain("Could not update Pi. look at them again");
+  expect(rowOf(m.root, "Pi").textContent).toContain("Starting model: z → b");
+  await press(buttonIn(rowOf(m.root, "Pi"), "Keep mine"));
+  expect(updateCalls(w.calls).at(-1)).toEqual(["/keep", undefined]);
+  expect(rowOf(m.root, "Pi").textContent).toContain("Pi keeps your settings.");
+  expect(withPart(m.root, "tool-update")).toHaveLength(0);
+});
+
+test("an update pluxy made by itself shows for one visit, and tells core it was shown", async () => {
+  const clients: SetupClient[] = [APPLIED];
+  const w = world({
+    clients,
+    update: () => {
+      clients[0] = { ...APPLIED, update: { ...APPLIED.update, seen: true } };
+      return { status: 200, body: { client: clients[0], files: [] } };
+    },
+  });
+  const first = await w.mount(<ToolsPage />);
+  await w.emit({ type: "client.changed", data: {} });
+  expect(updateCalls(w.calls)).toEqual([["/seen", undefined]]);
+  expect(rowOf(first.root, "Pi").textContent).toContain("pluxy updated Pi's settings");
+  await first.unmount();
+  unmounts.pop();
+  const second = await w.mount(<ToolsPage />);
+  expect(withPart(second.root, "tool-update")).toHaveLength(0);
+  expect(updateCalls(w.calls)).toHaveLength(1);
+});
 
 test("Steps renders the three setup steps with file text and model placeholder", async () => {
   const w = world();

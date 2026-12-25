@@ -231,6 +231,75 @@
     margin-block: calc(var(--s) * -1);
   }
 
+  .tool-update {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: calc(var(--s) * 3);
+    min-width: 0;
+  }
+
+  .tool-update[data-place="page"] {
+    padding: calc(var(--s) * 3.5) calc(var(--s) * 4);
+    border: var(--px-shape-border) solid var(--px-color-card-border);
+    border-radius: var(--px-shape-radius-card);
+    background: var(--px-color-card);
+    box-shadow: var(--px-shadow-card);
+  }
+
+  .tool-update + .tool-note {
+    margin-top: calc(var(--s) * 3);
+  }
+
+  .tool-update-text {
+    display: grid;
+    flex: 1 1 22em;
+    gap: calc(var(--s) * 2);
+    min-width: 0;
+    max-width: 65ch;
+  }
+
+  .tool-update-says {
+    margin: 0;
+    font-weight: var(--px-font-weight-medium);
+  }
+
+  .tool-update ul {
+    display: grid;
+    gap: calc(var(--s) * 1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--px-font-size-small);
+    overflow-wrap: anywhere;
+  }
+
+  .tool-update-edited {
+    color: var(--px-tone-warn-text);
+  }
+
+  .tool-update summary {
+    width: fit-content;
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+    cursor: pointer;
+  }
+
+  .tool-update details[open] > summary {
+    margin-bottom: calc(var(--s) * 2);
+  }
+
+  .tool-update-every li {
+    display: grid;
+  }
+
+  .tool-update-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--s) * 2);
+  }
+
   .tool-app-only {
     color: var(--px-color-text);
   }

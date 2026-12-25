@@ -87,7 +87,9 @@ change and you have not changed any of them since. It waits while a tool is writ
 every account has said which models it has. The tool reads the new settings the next time it starts.
 
 If you did change one of those settings, or a model you chose is no longer served, pluxy leaves the
-file alone and offers the update: `pluxy tool list` says `yes, update waiting`.
+file alone and offers the update: `pluxy tool list` says `yes, update waiting`. The Tools page says in
+plain words what would change, with **Update** and **Keep mine**. It says once when pluxy updated a tool
+by itself, and the tool's own page keeps **Undo**.
 
 ```bash
 pluxy tool update claude-code

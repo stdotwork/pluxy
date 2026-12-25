@@ -147,6 +147,12 @@ func TestClaudeCodeIsBroughtUpToDateByItselfAndUndoPutsItBack(t *testing.T) {
 	}) {
 		t.Errorf("the update shown = %+v", u)
 	}
+	if u == nil || u.Seen || !slices.Contains(u.Summary, management.ClientUpdateLine{Text: "Conversation length before it is compacted: 200,000 tokens → 1,000,000 tokens"}) {
+		t.Errorf("an update made by itself starts as %+v", u)
+	}
+	if code, reply, body := updateCall(t, h, "claude-code", "/seen", ""); code != http.StatusOK || reply.Client.Update == nil || !reply.Client.Update.Seen {
+		t.Errorf("seen = %d %s", code, body)
+	}
 
 	code, reply, body := updateCall(t, h, "claude-code", "/undo", "")
 	if code != http.StatusOK || reply.Client.Update != nil || reply.Client.AgentTools != management.AgentToolsOn {
@@ -161,6 +167,9 @@ func TestClaudeCodeIsBroughtUpToDateByItselfAndUndoPutsItBack(t *testing.T) {
 	}
 	if code, _, body := updateCall(t, h, "claude-code", "/undo", ""); code != http.StatusConflict {
 		t.Errorf("a second undo = %d %s", code, body)
+	}
+	if code, _, body := updateCall(t, h, "claude-code", "/seen", ""); code != http.StatusConflict {
+		t.Errorf("seen after undo = %d %s", code, body)
 	}
 	if code, _, body := connectCall(t, h, "disconnect", "claude-code"); code != http.StatusOK || readFileOr(settings) != original {
 		t.Errorf("disconnect = %d %s, file:\n%s", code, body, readFileOr(settings))
@@ -222,7 +231,7 @@ func TestAToolThePersonEditedGetsAnOfferThatSaysWhatChanges(t *testing.T) {
 		t.Fatalf("the offer after another edit = %+v", u)
 	}
 	edited = readFileOr(settings)
-	if code, reply, body := updateCall(t, h, "claude-code", "", `{"plan":"`+u.Plan+`"}`); code != http.StatusOK || reply.Client.Update == nil || reply.Client.Update.State != management.ClientUpdateApplied {
+	if code, reply, body := updateCall(t, h, "claude-code", "", `{"plan":"`+u.Plan+`"}`); code != http.StatusOK || reply.Client.Update == nil || reply.Client.Update.State != management.ClientUpdateApplied || !reply.Client.Update.Seen {
 		t.Fatalf("update = %d %s", code, body)
 	}
 	if got := readFileOr(settings); !strings.Contains(got, `"CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1"`) || !strings.Contains(got, `"1000000"`) {
