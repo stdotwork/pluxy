@@ -36,6 +36,15 @@ func PortInUse(err error) bool {
 	return errors.Is(err, syscall.EADDRINUSE) || runtime.GOOS == "windows" && errors.Is(err, wsaeaddrinuse)
 }
 
+func ListenOnceFree(limit time.Duration, listen func() (string, error)) (string, error) {
+	for deadline := time.Now().Add(limit); ; time.Sleep(5 * time.Millisecond) {
+		bound, err := listen()
+		if err == nil || !PortInUse(err) || time.Now().After(deadline) {
+			return bound, err
+		}
+	}
+}
+
 func lastGoodPath(configPath string) string {
 	return filepath.Join(StateDir(configPath), lastGoodFile+filepath.Ext(configPath))
 }

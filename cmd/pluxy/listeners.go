@@ -12,9 +12,15 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/stdotwork/pluxy/internal/core"
 )
 
-const firstRequestWait = time.Second
+const (
+	firstRequestWait = time.Second
+	swapWait         = 500 * time.Millisecond
+	swapBackWait     = 5 * time.Second
+)
 
 type listenerSet struct {
 	srv  *http.Server
@@ -178,11 +184,11 @@ func (s *listenerSet) Swap(bound, addr string) (string, error) {
 	if err := s.endLocked(bound, old); err != nil {
 		log.Printf("closing the listener on %s: %v", bound, err)
 	}
-	now, err := s.Listen(addr)
+	now, err := core.ListenOnceFree(swapWait, func() (string, error) { return s.Listen(addr) })
 	if err == nil {
 		return now, nil
 	}
-	if _, back := s.Listen(bound); back != nil {
+	if _, back := core.ListenOnceFree(swapBackWait, func() (string, error) { return s.Listen(bound) }); back != nil {
 		s.errc <- fmt.Errorf("no longer listening on %s: %w", bound, back)
 	}
 	return "", err
