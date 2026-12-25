@@ -700,7 +700,7 @@
 
   .account-more h3 {
     margin: 0;
-    font-size: var(--px-font-size);
+    font-size: var(--px-font-size-heading);
     font-weight: var(--px-font-weight-strong);
   }
 

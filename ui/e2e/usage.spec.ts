@@ -555,7 +555,7 @@ test("the tool and model stay readable beside a failure on a phone", async ({ pa
   await failed.getByRole("button", { expanded: false }).click();
   const detail = pane(page);
   await expect(detail).toBeVisible();
-  const close = detail.getByRole("button", { name: "Close details" });
+  const close = detail.getByRole("button", { name: "Back to the list" });
   for (const width of [390, 360, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await expect(close).toBeInViewport({ ratio: 1 });

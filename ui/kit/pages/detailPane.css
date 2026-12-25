@@ -354,21 +354,11 @@
   }
 
   .dpane .account-limit .b-meter {
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: auto minmax(0, 1fr);
     grid-template-areas:
-      "label value"
+      "label label"
       "bar bar"
-      "reset reset";
-  }
-
-  .dpane .account-limit .b-meter-reset {
-    display: block;
-    margin-inline-start: 0;
-    text-align: start;
-  }
-
-  .dpane .account-limit .b-meter-reset::first-letter {
-    text-transform: uppercase;
+      "value reset";
   }
 
   .dpane .account-limit-note {

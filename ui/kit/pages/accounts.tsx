@@ -909,6 +909,11 @@ export function AccountsPage() {
             data-stale={stale ? "" : undefined}
           >
             <div class="accounts-top">
+              {(list.length > SEARCH_ABOVE || query !== "") && (
+                <span class="accounts-find" ref={find}>
+                  <Search label={t("find")} value={query} onInput={setQuery} />
+                </span>
+              )}
               <Facts
                 facts={facts}
                 total={all.length}
@@ -919,11 +924,6 @@ export function AccountsPage() {
                 onShowAll={showAll}
               />
               <div class="accounts-tools">
-                {(list.length > SEARCH_ABOVE || query !== "") && (
-                  <span class="accounts-find" ref={find}>
-                    <Search label={t("find")} value={query} onInput={setQuery} />
-                  </span>
-                )}
                 {list.length >= 2 && (
                   <Select
                     label={t("sortBy")}

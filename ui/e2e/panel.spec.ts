@@ -86,7 +86,7 @@ test("panel shows core, switches layout and theme live, and recovers from custom
 
   await goTo(page, "Extensions");
   await expect(extensionRow(page, "test/alpha")).toBeVisible();
-  await expect(extensionState(extensionRow(page, "test/alpha"))).toHaveCount(0);
+  await expect(extensionState(extensionRow(page, "test/alpha"))).toHaveText(/^(Running|On)$/);
   await expect(extensionState(extensionRow(page, "test/beta"))).toHaveText("Turned off");
 
   await goTo(page, "Appearance");

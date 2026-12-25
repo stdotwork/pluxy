@@ -1,9 +1,10 @@
 import type { ComponentChildren } from "preact";
 import type { ProviderOff, RouteLeftOut, RoutePlan, RouteStep } from "../api";
+import { resetWhen } from "../base/meter";
 import type { IconName } from "../icons";
 import { providerName } from "../parts";
 import { rich, strings } from "../strings";
-import { Time } from "../time";
+import { clockText, fullTime, parseTime } from "../time";
 import { stepKindWord } from "./routing.helpers";
 import { type answerOf, isOutReason } from "./routingPreview.helpers";
 
@@ -20,7 +21,7 @@ const t = strings("routing.route", {
   },
   pinnedOut: "{name} can't take this request right now.",
   out: "Every account for this model is out right now.",
-  outBack: "The first back is {name}, {when}.",
+  outBack: "{name} is back first, {when}.",
   outNever: "None comes back on its own: see why below.",
   unoffered: "No account offers {model}.",
   unofferedRuled: {
@@ -129,7 +130,19 @@ export interface Names {
 }
 
 const code = (text: string | undefined) => <code class="route-model">{text}</code>;
-const time = (value: string | undefined) => <Time value={value ?? ""} />;
+function timeAt(value: string | undefined, write: (at: number, now: number) => string) {
+  const at = parseTime(value);
+  return (
+    at && (
+      <time dateTime={value} title={fullTime(at)}>
+        {write(at.getTime(), Date.now())}
+      </time>
+    )
+  );
+}
+
+const time = (value: string | undefined) => timeAt(value, clockText);
+const resetTime = (value: string | undefined) => timeAt(value, resetWhen);
 
 export interface Standing {
   plan: RoutePlan;
@@ -157,7 +170,7 @@ export function whyText(s: Standing): ComponentChildren {
     case "soonest-reset": {
       const { rank } = entry;
       if (rank?.full_until) return rich(t("fullUntil"), { when: time(rank.full_until) });
-      if (rank?.reset) return rich(t(lead ? "mostReset" : "resetsThen"), { when: time(rank.reset) });
+      if (rank?.reset) return rich(t(lead ? "mostReset" : "resetsThen"), { when: resetTime(rank.reset) });
       if (rank?.window_seconds) return t(lead ? "mostUnstarted" : "unstarted");
       return t(lead ? "shares" : "resetUnknown");
     }

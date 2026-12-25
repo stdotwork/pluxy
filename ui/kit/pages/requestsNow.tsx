@@ -10,7 +10,7 @@ import { SourceMark, useSeconds } from "./requestsRunning";
 
 const t = strings("requests.now", {
   title: "Running now",
-  none: "Nothing is running.",
+  none: "Nothing is running",
   cancel: "Cancel",
   cancelName: "Cancel the request for {model}",
   failed: "Could not cancel it: {reason}",

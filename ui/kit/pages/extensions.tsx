@@ -691,6 +691,11 @@ export function ExtensionsPage() {
           </Figures>
           <UpdatesBand entries={updatesOf(entries)} reload={changed} />
           <div class="ext-tools">
+            <Search
+              label={t("find")}
+              value={address.query}
+              onInput={(q) => setAddress({ ...address, query: q })}
+            />
             <Tabs
               label={t("views")}
               choices={[
@@ -714,11 +719,6 @@ export function ExtensionsPage() {
                   : t("slotFilter", { place: slotLabel(address.slot ?? "") })}
               </Button>
             )}
-            <Search
-              label={t("find")}
-              value={address.query}
-              onInput={(q) => setAddress({ ...address, query: q })}
-            />
           </div>
           {unreadLists && (
             <Notice tone="warn">
