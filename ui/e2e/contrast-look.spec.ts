@@ -7,7 +7,7 @@ import { closeSettings, goTo, openPanel, signIn, useCore } from "./support";
 const core = useCore();
 const appCss = readFileSync(join(import.meta.dirname, "..", "..", "desktop", "src", "app.css"), "utf8");
 
-const THEMES = ["", "pluxy/terminal", "pluxy/paper"] as const;
+const THEMES = ["", "pluxy/terminal", "pluxy/paper", "pluxy/atelier", "pluxy/midnight"] as const;
 const APPEARANCES = ["light", "dark"] as const;
 const AA = 4.5;
 const GRAPHIC = 3;
@@ -51,17 +51,6 @@ async function addSamples(page: Page) {
       mark.textContent = "M";
       surface.append(mark, " ");
     }
-    for (const tone of ["ok", "warn", "danger"]) {
-      const meter = document.createElement("div");
-      meter.className = "meter";
-      meter.dataset.part = "meter";
-      meter.dataset.mode = "left";
-      meter.dataset.tone = tone;
-      const fill = document.createElement("span");
-      fill.style.width = "50%";
-      meter.append(fill);
-      surface.append(meter);
-    }
     const table = document.createElement("table");
     table.className = "table";
     table.innerHTML = "<thead><tr><th>Heading</th></tr></thead><tbody><tr><td>Cell</td></tr></tbody>";
@@ -78,12 +67,11 @@ async function addSamples(page: Page) {
     stale.className = "home";
     stale.dataset.stale = "";
     stale.innerHTML =
-      '<section class="hq-card"><span class="hq-card-name">Serving</span><span class="hq-mini-left">58%</span><span class="hq-provider-count">2 of 3 serving</span></section>';
+      '<a class="hq-row"><span class="hq-name">Serving</span><span class="serving-words">2 of 3 serving</span><span class="hq-turn" data-turn="now">In use</span></a>';
     host.append(stale);
     const off = document.createElement("div");
     off.className = "home";
-    off.innerHTML =
-      '<section class="hq-card" data-group="off"><a class="hq-card-head"><span class="hq-card-name">Turned off</span></a></section>';
+    off.innerHTML = '<a class="hq-row" data-state="off"><span class="hq-name">Turned off</span></a>';
     host.append(off);
     document.querySelector("main")?.prepend(host);
   }, PLAN_STEPS);
@@ -157,10 +145,10 @@ for (const theme of THEMES) {
           '#look-samples .b-plan[data-tier="20"]',
           '#look-samples .b-plan[data-tier="free"]',
           "#look-samples .provider-mark[data-initial]",
-          "#look-samples .home[data-stale] .hq-card-name",
-          "#look-samples .home[data-stale] .hq-mini-left",
-          "#look-samples .home[data-stale] .hq-provider-count",
-          '#look-samples .hq-card[data-group="off"] .hq-card-name',
+          "#look-samples .home[data-stale] .hq-name",
+          "#look-samples .home[data-stale] .serving-words",
+          "#look-samples .home[data-stale] .hq-turn",
+          '#look-samples .hq-row[data-state="off"] .hq-name',
         ].join(", "),
       );
       const measured = await measureContrast(parts);
@@ -208,7 +196,9 @@ for (const theme of THEMES) {
       expect(low).toEqual([]);
     });
 
-    test(`a gauge's fill and a badge's dot stand out from what they sit on: ${name}`, async ({ page }) => {
+    test(`a badge's dot and a turned-off account's dot stand out from what they sit on: ${name}`, async ({
+      page,
+    }) => {
       await open(page, theme, appearance);
       await addSamples(page);
       await page.evaluate(() => {
@@ -233,10 +223,10 @@ for (const theme of THEMES) {
         method.append(flow);
         box?.append(method);
         const offRow = document.createElement("div");
-        offRow.className = "account-row";
+        offRow.className = "al-row";
         offRow.dataset.group = "off";
         offRow.innerHTML =
-          '<span class="account-mark"><span class="provider-mark">A</span><span class="group-mark" data-group="off" data-dot=""></span></span>';
+          '<span class="al-state" data-group="off"><span class="b-chip" data-tone="muted"><span class="b-chip-dot"></span>Turned off</span></span>';
         box?.append(offRow);
       });
       const results = await page.evaluate(`(() => {
@@ -244,11 +234,6 @@ for (const theme of THEMES) {
         const out = [];
         const card = document.querySelector("#look-samples .card");
         const ground = bgOf(card);
-        for (const meter of document.querySelectorAll("#look-samples .meter")) {
-          const track = over(rgb(getComputedStyle(meter).backgroundColor), ground);
-          const fill = over(rgb(getComputedStyle(meter.firstElementChild).backgroundColor), track);
-          out.push({ what: "gauge " + meter.dataset.tone + " on its track", ratio: ratio(fill, track) });
-        }
         for (const badge of document.querySelectorAll("#look-samples .badge")) {
           const dot = over(rgb(getComputedStyle(badge, "::before").backgroundColor), ground);
           out.push({ what: "dot " + badge.dataset.tone + " on the card", ratio: ratio(dot, ground) });
@@ -272,87 +257,61 @@ for (const theme of THEMES) {
           }
           anim.play();
         }
-        const offDot = document.querySelector('#look-samples .account-row[data-group="off"] .group-mark[data-dot]');
-        const offDotColor = over(withOpacity(rgb(getComputedStyle(offDot).color), effOpacity(offDot)), ground);
+        const offDot = document.querySelector('#look-samples .al-row[data-group="off"] .b-chip-dot');
+        const ring = getComputedStyle(offDot).boxShadow.match(/rgba?\\([^)]*\\)/)[0];
+        const offDotColor = over(withOpacity(rgb(ring), effOpacity(offDot)), ground);
         out.push({ what: "turned-off dot on the row", ratio: ratio(offDotColor, ground) });
         return out;
       })()`);
       const list = results as { what: string; ratio: number }[];
-      expect(list).toHaveLength(theme === "pluxy/terminal" ? 10 : 13);
+      expect(list).toHaveLength(theme === "pluxy/terminal" ? 7 : 10);
       const low = list.filter((r) => r.ratio < GRAPHIC).map((r) => `${r.what}: ${r.ratio.toFixed(2)}:1`);
       expect(low).toEqual([]);
     });
 
-    test(`Home's quota fills, activity bars and status dots stand out from what they sit on: ${name}`, async ({
-      page,
-    }) => {
+    test(`the quota fills stand out from their tracks: ${name}`, async ({ page }) => {
       await open(page, theme, appearance);
       await addSamples(page);
       await page.evaluate(() => {
         const box = document.querySelector("#look-samples .card");
         const host = document.querySelector("#look-samples");
-        const track = (parent: Element | null | undefined, kind: string, colour: string) => {
+        const meter = (parent: Element | null | undefined, kind: string, tone: string) => {
+          const root = document.createElement("span");
+          root.className = "b-meter";
+          root.dataset.part = "meter";
+          root.dataset.tone = tone;
+          root.dataset.sample = kind;
+          root.style.width = "200px";
           const bar = document.createElement("span");
-          bar.className = "hq-mini-track";
-          bar.dataset.sample = kind;
-          bar.style.display = "block";
-          bar.style.width = "100px";
-          bar.style.setProperty("--b-colour", colour);
-          const fill = document.createElement("span");
-          fill.className = "hq-mini-fill";
+          bar.className = "b-meter-bar";
+          const fill = document.createElement("i");
           fill.style.width = "50%";
           bar.append(fill);
-          parent?.append(bar);
+          root.append(bar);
+          parent?.append(root);
         };
-        for (const provider of ["claude", "codex", "gemini", "kimi"])
-          track(box, provider, `var(--px-color-provider-${provider}, var(--px-quota-fallback))`);
-        track(box, "other", "var(--px-quota-fallback)");
+        for (const tone of ["ok", "warn", "danger"]) meter(box, `quota ${tone}`, tone);
         const stale = document.createElement("div");
         stale.className = "home";
         stale.dataset.stale = "";
         host?.append(stale);
-        track(stale, "stale", "var(--px-quota-fallback)");
-        const share = document.createElement("span");
-        share.className = "ha-share-track";
-        share.style.display = "block";
-        share.style.width = "100px";
-        const shareFill = document.createElement("span");
-        shareFill.className = "ha-share-fill";
-        shareFill.style.width = "50%";
-        share.append(shareFill);
-        box?.append(share);
-        for (const tone of ["good", "warn", "bad"]) {
-          const status = document.createElement("header");
-          status.className = "home-status";
-          status.dataset.tone = tone;
-          const dot = document.createElement("span");
-          dot.className = "home-status-dot";
-          status.append(dot);
-          host?.append(status);
-        }
+        meter(stale, "stale", "ok");
       });
       const results = await page.evaluate(`(() => {
         ${rgbScript()}
         const out = [];
         const shown = (el, under) => over(withOpacity(rgb(getComputedStyle(el).backgroundColor), effOpacity(el)), under);
-        for (const track of document.querySelectorAll("#look-samples [data-sample]")) {
-          const under = bgOf(track.parentElement);
-          const trackColour = shown(track, under);
-          const fill = shown(track.firstElementChild, trackColour);
-          out.push({ what: "quota fill (" + track.dataset.sample + ") on its track", ratio: ratio(fill, trackColour) });
-        }
-        const card = document.querySelector("#look-samples .card");
-        const shareTrack = document.querySelector("#look-samples .ha-share-track");
-        const shareColour = shown(shareTrack, bgOf(card));
-        out.push({ what: "activity share fill on its track", ratio: ratio(shown(shareTrack.firstElementChild, shareColour), shareColour) });
-        for (const status of document.querySelectorAll("#look-samples .home-status")) {
-          const ground = bgOf(status);
-          out.push({ what: "status dot " + status.dataset.tone + " on the page", ratio: ratio(shown(status.firstElementChild, ground), ground) });
+        for (const sample of document.querySelectorAll("#look-samples [data-sample]")) {
+          const bar = sample.querySelector(".b-meter-bar");
+          const under = bgOf(bar.parentElement);
+          const trackColour = shown(bar, under);
+          const fill = shown(bar.firstElementChild, trackColour);
+          out.push({ what: "quota fill (" + sample.dataset.sample + ") on its track", ratio: ratio(fill, trackColour) });
         }
         return out;
       })()`);
       const list = results as { what: string; ratio: number }[];
-      expect(list).toHaveLength(10);
+      expect(list).toHaveLength(4);
       const low = list.filter((r) => r.ratio < GRAPHIC).map((r) => `${r.what}: ${r.ratio.toFixed(2)}:1`);
       expect(low).toEqual([]);
     });
@@ -478,9 +437,9 @@ for (const theme of THEMES) {
         out.push({ what: "off switch knob on its track", ratio: ratio(knob, track), min: 3 });
         const input = card.querySelector("input");
         const fill = over(rgb(getComputedStyle(input).backgroundColor), ground);
-        const edge = over(rgb(getComputedStyle(input).borderTopColor), ground);
-        out.push({ what: "input border on the card", ratio: ratio(edge, ground), min: 3, inputs: true });
-        out.push({ what: "input border on its fill", ratio: ratio(edge, fill), min: 3, inputs: true });
+        const edge = over(rgb(getComputedStyle(input).borderBottomColor), ground);
+        out.push({ what: "input bottom edge on the card", ratio: ratio(edge, ground), min: 3, inputs: true });
+        out.push({ what: "input bottom edge on its fill", ratio: ratio(edge, fill), min: 3, inputs: true });
         for (const bar of document.querySelectorAll('#look-samples [data-probe="series"]')) {
           const under = bgOf(bar.parentElement);
           const colour = over(rgb(getComputedStyle(bar).backgroundColor), under);

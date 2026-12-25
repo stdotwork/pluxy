@@ -1,11 +1,20 @@
 import { useState } from "preact/hooks";
 import { problem } from "../api";
 import type { Gate, Installed, Package } from "../api/packages";
-import { Button, Dialog } from "../base";
+import { Button, Dialog, Group, GroupLabel, GroupRow, StateChip } from "../base";
 import { Icon } from "../icons";
 import { strings } from "../strings";
 import { useKit } from "../ui";
-import { gateCan, gateTrust, nameOfSource, publisherOf, sourceText, titleOf, trustAbout } from "./catalog";
+import {
+  gateCan,
+  gateTrust,
+  nameOfSource,
+  publisherOf,
+  sourceText,
+  titleOf,
+  trustAbout,
+  trustLabel,
+} from "./catalog";
 
 const t = strings("extensions.consent", {
   installTitle: "Install {name}?",
@@ -69,10 +78,13 @@ export function ConsentDialog(props: {
     t("from", { source: sourceText(g.source) }),
   ].filter(Boolean);
   const can = gateCan(g);
+  const trust = gateTrust(g);
   return (
     <Dialog
       open
-      onClose={props.onCancel}
+      onClose={() => {
+        if (!props.busy) props.onCancel();
+      }}
       title={title}
       actions={
         <>
@@ -93,30 +105,50 @@ export function ConsentDialog(props: {
     >
       <div class="ext-consent" data-part="consent">
         {props.notice && (
-          <p class="ext-consent-error" role="alert">
+          <p class="ext-dialog-note" data-tone="warn" role="alert">
+            <Icon name="alert" size={16} />
             {props.notice}
           </p>
         )}
-        <p class="ext-consent-facts">{facts.join(" · ")}</p>
-        {g.summary && <p class="ext-consent-summary">{g.summary}</p>}
-        <p class="ext-consent-tier" data-tier="unverified">
-          <Icon name="info" size={14} />
-          <span>{trustAbout(gateTrust(g))}</span>
-        </p>
-        {props.mode === "try" && <p class="ext-consent-try">{t("tryLead")}</p>}
-        <p class="ext-consent-head">{t("canHead")}</p>
-        <ul class="ext-can" aria-label={t("canHead")}>
-          {can.map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ul>
+        <div class="ext-consent-package">
+          <span class="ext-consent-mark">
+            <Icon name="extensions" size={20} />
+          </span>
+          <div class="ext-consent-copy">
+            {g.summary && <p class="ext-consent-summary">{g.summary}</p>}
+            <p class="ext-consent-facts">{facts.join(" · ")}</p>
+          </div>
+        </div>
+        <div class="ext-consent-trust">
+          <Icon name="shield" size={18} />
+          <div class="ext-consent-copy">
+            <StateChip tone="warn">{trustLabel(trust)}</StateChip>
+            <p>{trustAbout(trust)}</p>
+          </div>
+        </div>
+        {props.mode === "try" && (
+          <p class="ext-dialog-note" data-tone="info">
+            <Icon name="clock" size={16} />
+            {t("tryLead")}
+          </p>
+        )}
+        <div class="ext-consent-permissions">
+          <GroupLabel>{t("canHead")}</GroupLabel>
+          <Group label={t("canHead")}>
+            {can.map((line) => (
+              <GroupRow key={line} title={line} lead={<Icon name="chevron" size={14} />} />
+            ))}
+          </Group>
+        </div>
         {props.cannotBind && (
-          <p class="ext-consent-error" role="alert">
+          <p class="ext-dialog-note" data-tone="bad" role="alert">
+            <Icon name="alertCircle" size={16} />
             {t("cannotBind")}
           </p>
         )}
         {props.error && (
-          <p class="ext-consent-error" role="alert">
+          <p class="ext-dialog-note" data-tone="bad" role="alert">
+            <Icon name="alertCircle" size={16} />
             {t("failed", { reason: props.error })}
           </p>
         )}

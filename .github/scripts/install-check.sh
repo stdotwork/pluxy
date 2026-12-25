@@ -63,8 +63,8 @@ check_recipe() {
     }
     reading { block = block $0 ORS }
     END { printf "%s", (label == "Latest" || !pinned ? latest : pinned) }
-  ' "$repo/docs/install.md")
-  [ -n "$recipe" ] || fail "no install recipe in docs/install.md"
+  ' "$repo/docs/user/install.md")
+  [ -n "$recipe" ] || fail "no install recipe in docs/user/install.md"
   recipe=${recipe/version=1.2.3-beta.1/version=$expected}
   mkdir "$home"
   (cd "$home" && env -i HOME="$home" TMPDIR="$home" PATH="$work/bin:$PATH" RELEASES="$work/releases" LATEST="$latest" \

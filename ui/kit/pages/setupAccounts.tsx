@@ -1,5 +1,6 @@
 import { useState } from "preact/hooks";
 import type { Account } from "../api";
+import { Button } from "../base";
 import {
   accountCondition,
   conditionWord,
@@ -12,7 +13,7 @@ import {
   useNaming,
 } from "../parts";
 import { strings } from "../strings";
-import { Button, Notice, useKit } from "../ui";
+import { Notice, useKit } from "../ui";
 import { AddAccountPage } from "./addAccount";
 import { servingKind } from "./routing.helpers";
 import { canServe, joinNames, onComputer, runningKinds, type SetupFacts } from "./setup.helpers";
@@ -20,7 +21,6 @@ import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
 
 const t = strings("setupAccounts", {
   title: "Sign in to your accounts",
-  lead: "Add each account you pay for. Two or more of one kind make a pool: pluxy shares the work between them and moves on when one runs out.",
   nothing: "There is nothing to sign in with yet. Install at least one kind of AI account first.",
   toInstall: "Go to Install",
   signIn: "Sign in",
@@ -93,7 +93,10 @@ function PoolBar(props: { accounts: Account[]; running?: ReadonlySet<string> }) 
         return (
           <li key={a.id} class="setup-pool-seg" data-group={condition.group} data-kind={condition.kind}>
             <span class="setup-pool-name">{naming.of(a)}</span>
-            <span class="setup-pool-state">{conditionWord(condition)}</span>
+            <span class="setup-pool-state">
+              <span class="setup-pool-dot" aria-hidden="true" />
+              {conditionWord(condition)}
+            </span>
           </li>
         );
       })}
@@ -146,7 +149,9 @@ function Provider(props: {
       data-open={props.open ? "" : undefined}
     >
       <div class="setup-provider-head">
-        <ProviderMark extension={id} size="medium" />
+        <span class="setup-mark-tile" aria-hidden="true">
+          <ProviderMark extension={id} size="medium" />
+        </span>
         <h3>{provider}</h3>
         <span class="setup-provider-count">
           {count === 0
@@ -159,11 +164,15 @@ function Provider(props: {
                 .join(" · ")}
         </span>
         {props.open ? (
-          <Button variant="ghost" onClick={() => props.onOpen(false)}>
+          <Button size="small" variant="ghost" onClick={() => props.onOpen(false)}>
             {count === 0 ? t("cancel") : t("close")}
           </Button>
         ) : (
-          <Button variant={count === 0 ? "primary" : "quiet"} onClick={() => props.onOpen(true)}>
+          <Button
+            size="small"
+            variant={count === 0 ? "primary" : "secondary"}
+            onClick={() => props.onOpen(true)}
+          >
             {count === 0 ? t(knownProvider(id)?.keyOnly ? "addKey" : "signIn") : t("addAnother")}
           </Button>
         )}
@@ -174,7 +183,7 @@ function Provider(props: {
       {signIn?.movable && (
         <div class="setup-provider-note" data-part="setup-found-sign-in">
           <p>{t("movable", { label: onComputer(signIn.label, s.remote) })}</p>
-          <Button variant="primary" disabled={using} onClick={() => take(signIn.from)}>
+          <Button size="small" variant="primary" disabled={using} onClick={() => take(signIn.from)}>
             {using ? t("using") : t("use")}
           </Button>
         </div>
@@ -225,23 +234,18 @@ export function AccountsStep(props: { nav: SetupNav }) {
   const done = s.accounts.some((a) => canServe(a, s.running));
   const addedHere = open !== undefined && s.accounts.some((a) => a.id === s.added && a.extension === open);
   const primary = !done ? null : open === undefined ? undefined : addedHere ? (
-    <Button variant="primary" onClick={props.nav.next}>
+    <Button size="small" variant="primary" onClick={props.nav.next}>
       {t("next")}
     </Button>
   ) : null;
   return (
-    <StepScreen
-      step="accounts"
-      title={t("title")}
-      lead={t("lead")}
-      nav={props.nav}
-      skip={!done}
-      primary={primary}
-    >
+    <StepScreen step="accounts" title={t("title")} nav={props.nav} skip={!done} primary={primary}>
       {kinds.length === 0 ? (
         <div class="setup-empty">
           <p>{t("nothing")}</p>
-          <Button onClick={() => props.nav.go("install")}>{t("toInstall")}</Button>
+          <Button size="small" onClick={() => props.nav.go("install")}>
+            {t("toInstall")}
+          </Button>
         </div>
       ) : (
         <ul class="setup-providers">

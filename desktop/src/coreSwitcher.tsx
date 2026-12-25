@@ -102,7 +102,7 @@ export function CoreSwitcher(props: { connection: Connection; items: SwitcherIte
         onClick={() => setOpen(!open)}
       >
         <span class="switcher-name">{name}</span>
-        <Icon name="updown" size={14} />
+        <Icon name="updown" size={12} />
       </button>
       <Popover anchor={anchor} open={open} onClose={close} label={t("menu")}>
         <div class="switcher-menu" data-part="core-switcher-menu">

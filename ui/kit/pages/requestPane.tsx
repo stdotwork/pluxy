@@ -1,29 +1,36 @@
+import { useLayoutEffect, useRef } from "preact/hooks";
 import type { ClientKey } from "../api/config";
 import type { Package } from "../api/packages";
 import type { UsageEvent } from "../api/usageEvents";
+import { Button, LinkButton, TraceId } from "../base";
 import { Slot } from "../extensions/slot";
-import { accountHref, ProviderMark, providerName, requestSource, timeTaken } from "../parts";
+import { traceLogAddress } from "../nav";
+import { accountHref, ProviderMark, providerName, ResultMark, requestSource, timeTaken } from "../parts";
 import { exactMoney, money, priceLine, requestCost } from "../parts/cost";
 import { usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
-import { fullTime, parseTime } from "../time";
-import { Detail, Facts, TraceId } from "../ui";
+import { formatTime, fullTime, parseTime } from "../time";
+import { Facts } from "../ui";
 import { decisionOf, shortCount, whyOf } from "./activity";
-import { WordChip } from "./activityChips";
 import { entryHref } from "./extensions";
 import { NoServeHelp } from "./requestNoServe";
 
 const t = strings("requests.pane", {
   fromExtensions: "From extensions",
+  details: "Details: {title}",
+  closeDetails: "Close details",
   succeeded: "Succeeded",
   tiles: "The request in figures",
   time: "Took",
   firstTokenAfter: "first words after {time}",
+  firstShort: "first\u00a0token {time}",
   tokens: "Tokens",
   tokensTo: "{input} → {output}",
   tokensCached: "sent → received · {cached} from cache",
   tokensInOut: "sent → received",
+  tokensCachedShort: "{cached} cached",
+  tokensInOutShort: "in → out",
   cost: "Cost",
   costCharged: "charged to the API key",
   costSubscription: "at API prices, covered by your subscription",
@@ -32,6 +39,11 @@ const t = strings("requests.pane", {
   noCost: "—",
   noCostWhy: "no tokens were used",
   costNotRecorded: "pluxy did not record a cost for this request",
+  costChargedShort: "API key",
+  costSubscriptionShort: "subscription",
+  noPriceShort: "price unknown",
+  noCostShort: "no tokens",
+  notRecordedShort: "not recorded",
   when: "Time",
   from: "From",
   fromPackage: "{name}, an extension",
@@ -39,7 +51,7 @@ const t = strings("requests.pane", {
   provider: "Provider",
   modelUsed: "Model used",
   path: "API route",
-  tokenDetail: "Tokens in detail",
+  tokenDetail: "Tokens",
   tokenParts: "{input} sent, {output} received",
   tokenCache: "{cached} of the sent read from cache",
   tokenWrite: "{written} written to cache",
@@ -49,30 +61,37 @@ const t = strings("requests.pane", {
   attempts: "Attempts",
   notTried: "pluxy did not try:",
   order: "Order & fallbacks",
-  openAccount: "Open {account}",
+  openAccount: "Open account",
+  openAccountTitle: "Open {account}",
   openLog: "Open its log",
 });
 
 const n = (v: number | undefined) => (v ?? 0).toLocaleString();
 
-export function costTile(e: UsageEvent): { value: string; sub: string; kind: string } {
+export function costTile(e: UsageEvent): { value: string; sub: string; short: string; kind: string } {
   const cost = requestCost(e);
   switch (cost.kind) {
     case "charged":
-      return { value: money(cost.usd), sub: t("costCharged"), kind: cost.kind };
+      return { value: money(cost.usd), sub: t("costCharged"), short: t("costChargedShort"), kind: cost.kind };
     case "subscription":
-      return { value: money(cost.usd), sub: t("costSubscription"), kind: cost.kind };
-    case "unpriced":
-      return { value: t("noPrice"), sub: t("noPriceWhy"), kind: cost.kind };
-    case "none":
       return {
-        value: t("noCost"),
-        sub:
-          e.cost_missing !== "no_tokens" && (e.tokens?.input_tokens || e.tokens?.output_tokens)
-            ? t("costNotRecorded")
-            : t("noCostWhy"),
+        value: money(cost.usd),
+        sub: t("costSubscription"),
+        short: t("costSubscriptionShort"),
         kind: cost.kind,
       };
+    case "unpriced":
+      return { value: t("noPrice"), sub: t("noPriceWhy"), short: t("noPriceShort"), kind: cost.kind };
+    case "none": {
+      const unrecorded =
+        e.cost_missing !== "no_tokens" && !!(e.tokens?.input_tokens || e.tokens?.output_tokens);
+      return {
+        value: t("noCost"),
+        sub: unrecorded ? t("costNotRecorded") : t("noCostWhy"),
+        short: unrecorded ? t("notRecordedShort") : t("noCostShort"),
+        kind: cost.kind,
+      };
+    }
     default: {
       const _exhaustive: never = cost;
       return _exhaustive;
@@ -99,9 +118,13 @@ export function RequestPane(props: {
   keys?: ClientKey[];
   packages?: Package[];
   trace: "link" | "text";
+  grab?: boolean;
+  leaving?: boolean;
   onClose: () => void;
+  onStep?: (by: -1 | 1) => void;
 }) {
   const p = usePrivacy();
+  const ref = useRef<HTMLElement>(null);
   const e = props.event;
   const name = props.name;
   const story = whyOf(e, name);
@@ -118,8 +141,51 @@ export function RequestPane(props: {
   const lines = decision ? story.rest : story.lines;
   const cost = costTile(e);
   const path = shownPath(e);
+  useLayoutEffect(() => {
+    const pane = ref.current;
+    if (!pane) return;
+    if (props.grab) pane.focus({ preventScroll: true });
+    const top = pane.getBoundingClientRect().top;
+    if (top < 0 || top > window.innerHeight) pane.scrollIntoView?.({ block: "start" });
+  }, [e.seq]);
   return (
-    <Detail title={model} onClose={props.onClose}>
+    <aside
+      class="detail req-pane"
+      data-part="detail"
+      data-failed={e.failed ? "" : undefined}
+      data-leaving={props.leaving ? "" : undefined}
+      aria-label={t("details", { title: model })}
+      tabIndex={-1}
+      ref={ref}
+      onKeyDown={(ev) => {
+        if (ev.defaultPrevented) return;
+        if (ev.target instanceof Element && ev.target.closest("dialog")) return;
+        const typing =
+          ev.target instanceof Element && !!ev.target.closest("input, textarea, select, [contenteditable]");
+        const plain = !ev.ctrlKey && !ev.metaKey && !ev.altKey;
+        if ((ev.key === "j" || ev.key === "k") && plain && !typing && props.onStep) {
+          ev.preventDefault();
+          props.onStep(ev.key === "j" ? 1 : -1);
+          return;
+        }
+        if (ev.key !== "Escape") return;
+        ev.preventDefault();
+        props.onClose();
+      }}
+    >
+      <header class="req-pane-head">
+        <p class="req-pane-status">
+          <ResultMark failed={e.failed} />
+          <strong>{e.failed ? failureWord(e) : t("succeeded")}</strong>
+          <time dateTime={e.timestamp} title={full}>
+            {when ? formatTime(when, "clockSeconds") : e.timestamp}
+          </time>
+        </p>
+        <Button variant="ghost" size="small" icon="close" label={t("closeDetails")} onClick={props.onClose} />
+      </header>
+      <h2 class="req-pane-title mono" title={model}>
+        {model}
+      </h2>
       <div class="request-chips">
         {e.provider && (
           <span class="request-provider">
@@ -131,11 +197,6 @@ export function RequestPane(props: {
           <a class="request-account-name" href={accountHref(props.idOf(e.account))}>
             {account}
           </a>
-        )}
-        {e.failed ? (
-          <WordChip tone="danger">{failureWord(e)}</WordChip>
-        ) : (
-          <WordChip>{t("succeeded")}</WordChip>
         )}
       </div>
       <div class="request-story" data-part="request-story">
@@ -170,28 +231,21 @@ export function RequestPane(props: {
       </div>
       {story.next?.kind === "account" && (
         <p class="request-next">
-          <a
-            class="btn"
-            data-part="button"
-            data-slot="button"
-            data-variant="primary"
+          <LinkButton
+            size="small"
+            variant="primary"
             href={accountHref(props.idOf(story.next.account))}
+            title={t("openAccountTitle", { account: name(story.next.account) })}
           >
-            <span class="btn-label">{t("openAccount", { account: name(story.next.account) })}</span>
-          </a>
+            {t("openAccount")}
+          </LinkButton>
         </p>
       )}
       {story.next?.kind === "log" && e.id && (
         <p class="request-next">
-          <a
-            class="btn"
-            data-part="button"
-            data-slot="button"
-            data-variant="primary"
-            href={`#/settings/logging/log/${encodeURIComponent(e.id)}`}
-          >
-            <span class="btn-label">{t("openLog")}</span>
-          </a>
+          <LinkButton size="small" variant="primary" href={traceLogAddress(e.id)}>
+            {t("openLog")}
+          </LinkButton>
         </p>
       )}
       {(e.account || reported) && (
@@ -200,7 +254,9 @@ export function RequestPane(props: {
             <dt>{t("time")}</dt>
             <dd>{took}</dd>
             {e.ttft_ms !== undefined && (
-              <dd class="request-tile-sub">{t("firstTokenAfter", { time: timeTaken(e.ttft_ms) })}</dd>
+              <dd class="request-tile-sub" title={t("firstTokenAfter", { time: timeTaken(e.ttft_ms) })}>
+                {t("firstShort", { time: timeTaken(e.ttft_ms) })}
+              </dd>
             )}
           </div>
           <div>
@@ -214,17 +270,26 @@ export function RequestPane(props: {
                 : "—"}
             </dd>
             {reported && (
-              <dd class="request-tile-sub">
+              <dd
+                class="request-tile-sub"
+                title={
+                  tokens.cached_tokens
+                    ? t("tokensCached", { cached: shortCount(tokens.cached_tokens) })
+                    : t("tokensInOut")
+                }
+              >
                 {tokens.cached_tokens
-                  ? t("tokensCached", { cached: shortCount(tokens.cached_tokens) })
-                  : t("tokensInOut")}
+                  ? t("tokensCachedShort", { cached: shortCount(tokens.cached_tokens) })
+                  : t("tokensInOutShort")}
               </dd>
             )}
           </div>
           <div data-cost={cost.kind}>
             <dt>{t("cost")}</dt>
             <dd title={e.cost_usd !== undefined ? exactMoney(e.cost_usd) : undefined}>{cost.value}</dd>
-            <dd class="request-tile-sub">{cost.sub}</dd>
+            <dd class="request-tile-sub" title={cost.sub}>
+              {cost.short}
+            </dd>
           </div>
         </dl>
       )}
@@ -279,12 +344,7 @@ export function RequestPane(props: {
           [
             t("trace"),
             e.id && (
-              <TraceId
-                id={e.id}
-                href={
-                  props.trace === "text" ? undefined : `#/settings/logging/log/${encodeURIComponent(e.id)}`
-                }
-              />
+              <TraceId id={e.id} href={props.trace === "text" ? undefined : traceLogAddress(e.id)} compact />
             ),
           ],
         ]}
@@ -292,6 +352,6 @@ export function RequestPane(props: {
       {e.id && (
         <Slot slot="request.detail" context={{ request: e.id }} title={t("fromExtensions")} layout="stack" />
       )}
-    </Detail>
+    </aside>
   );
 }

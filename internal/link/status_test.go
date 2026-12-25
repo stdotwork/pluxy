@@ -92,12 +92,12 @@ func TestTheHomeBoundsTheStatusADeviceSends(t *testing.T) {
 	for i := range 500 {
 		accounts = append(accounts, management.DeviceAccount{ID: fmt.Sprintf("acct-%03d", i), Name: "x", State: "ok"})
 	}
-	p.home.takeStatus(nodeID, statusMessage{Accounts: accounts, MoreAccounts: -7, MorePackages: -1})
+	p.home.takeStatus(p.home.connOf(nodeID), nodeID, statusMessage{Accounts: accounts, MoreAccounts: -7, MorePackages: -1})
 	s := list(t, p.home).Devices[0].Status
 	if s == nil || len(s.Accounts) != maxStatusAccounts || s.MoreAccounts != 500-maxStatusAccounts || s.MorePackages != 0 {
 		t.Fatalf("status %d accounts, %d more, %d more packages; want %d, %d, 0", len(s.Accounts), s.MoreAccounts, s.MorePackages, maxStatusAccounts, 500-maxStatusAccounts)
 	}
-	p.home.takeStatus("unknown-device", statusMessage{Accounts: accounts[:1]})
+	p.home.takeStatus(nil, "unknown-device", statusMessage{Accounts: accounts[:1]})
 	p.home.mu.Lock()
 	_, kept := p.home.statuses["unknown-device"]
 	p.home.mu.Unlock()

@@ -148,14 +148,14 @@ describe("Settings", () => {
     ]);
   });
 
-  test("each section hosts its own page, and multi-view sections name their views", () => {
+  test("each section hosts its own page, and multi-view sections name their views, Logs in one row of three", () => {
     const hosts = Object.fromEntries(panel.sections.map((s) => [s.id, s.views.map((v) => v.page.id)]));
     expect(hosts).toEqual({
       general: ["settings"],
       themes: ["themes"],
       routing: ["routing", "routing-rules"],
       models: ["models"],
-      logging: ["logging", "logs"],
+      logging: ["logging", "logs", "failed-requests"],
       updates: ["updates"],
       network: ["network"],
       remote: ["remote-access"],
@@ -171,6 +171,7 @@ describe("Settings", () => {
     expect(panel.sections.find((s) => s.id === "logging")?.views.map((v) => [v.id, v.label])).toEqual([
       ["", "Settings"],
       ["log", "Log"],
+      ["failed", "Failed requests"],
     ]);
     expect(panel.sections.find((s) => s.id === "updates")?.views.map((v) => [v.id, v.label])).toEqual([
       ["", "Checks"],
@@ -237,6 +238,8 @@ describe("addresses", () => {
     expect(at("#/settings/routing/rules")).toBe("settings routing/rules");
     expect(at("#/settings/logging/log")).toBe("settings logging/log");
     expect(at("#/settings/logging/log/trace-1")).toBe("settings logging/log +trace-1");
+    expect(at("#/settings/logging/failed")).toBe("settings logging/failed");
+    expect(at("#/settings/logging/failed/trace-1")).toBe("settings logging/failed +trace-1");
     expect(at("#/settings/updates")).toBe("settings updates");
     expect(at("#/settings/updates/app")).toBe("settings updates/app");
     expect(at("#/settings/nowhere")).toBe("settings general");

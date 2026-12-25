@@ -4,7 +4,9 @@ import { corePages } from "../kit/pages/core";
 import { prefsPrivacy } from "../kit/privacy";
 import { Shell } from "../kit/shell";
 import { ThemeState } from "../kit/theme/state";
+import atelier from "../themes/atelier.json";
 import defaultTheme from "../themes/default.json";
+import midnight from "../themes/midnight.json";
 import paper from "../themes/paper.json";
 import terminal from "../themes/terminal.json";
 import { browserHost, watchPref } from "./browserHost";
@@ -13,7 +15,7 @@ import { panelStatus, type Reach, ReachWatch } from "./status";
 
 const reached = new ReachWatch();
 const host = browserHost({ heard: reached.heard });
-const themes = new ThemeState(host, document, [defaultTheme, terminal, paper]);
+const themes = new ThemeState(host, document, [defaultTheme, atelier, midnight, terminal, paper]);
 const privacy = prefsPrivacy(host);
 watchPref("privacy", (value) => privacy.adopt(value === "on"));
 

@@ -61,9 +61,9 @@ export function Dialog(props: {
             </p>
           )}
           {props.children}
-          {props.actions && <div class="b-dialog-actions">{props.actions}</div>}
         </div>
       )}
+      {props.open && props.actions && <div class="b-dialog-actions">{props.actions}</div>}
     </dialog>
   );
 }
