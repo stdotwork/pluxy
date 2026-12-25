@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -155,4 +156,38 @@ func TestAHomeStoresADevicesUsageThatArrivesBeforeItsLenderKnowsWhatItLends(t *t
 	time.Sleep(time.Second)
 	touch(t, filepath.Join(home.pkg, "release-lease"))
 	requireUsageUnderTheLentAccount(t, home, name)
+}
+
+func TestARequestRunningWhenTheHomeTurnsItsAccountOffIsFiledUnderThatAccount(t *testing.T) {
+	t.Parallel()
+	upstream := newGate(t)
+	home, dev := startLendingHome(t), startLendingDevice(t)
+	addTestKeyAccount(t, home.base, "work")
+	change := func(fields map[string]any) {
+		t.Helper()
+		if code := manage(t, home.base, http.MethodPatch, "/accounts/work", fields, nil); code != http.StatusOK {
+			t.Fatalf("changing work on the home to %v: status %d", fields, code)
+		}
+	}
+	change(map[string]any{"models": []string{"gated"}, "settings": map[string]any{"gate": upstream.URL}})
+	linkDevice(t, home.linkCore, dev)
+	within(t, 15*time.Second, "the device lists the home's account", func() bool { return dev.sources(t)["work"] == "home" })
+
+	running := streamUntil(t, context.Background(), dev.base, "gated", "v=0.1.0")
+	change(map[string]any{"disabled": true})
+	within(t, 15*time.Second, "the device drops the account", func() bool { return len(dev.sources(t)) == 0 })
+	upstream.open()
+	if reply := rest(running); !strings.Contains(reply, "done") {
+		t.Fatalf("the running request ended with %q, want its whole reply", reply)
+	}
+
+	name := home.devices(t).Devices[0].Name
+	var events mgmt.UsageEventsReply
+	within(t, 15*time.Second, "the home has the device's request", func() bool {
+		events = home.usageEvents(t, "--device", name)
+		return len(events.Events) == 1
+	})
+	if got := events.Events[0].Account; got != "work" {
+		t.Errorf("the home filed the request under %q, want work", got)
+	}
 }

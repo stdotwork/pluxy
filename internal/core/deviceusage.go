@@ -61,13 +61,10 @@ func (c *Core) shareUsage(e usage.Event) {
 	}
 	c.node.SendUsage(func() json.RawMessage {
 		s := sharedUsage{ID: e.ID, Timestamp: e.Timestamp, Endpoint: e.Endpoint, Stream: e.Stream, Model: e.Model, UpstreamModel: e.UpstreamModel,
-			ServedModel: e.ServedModel, Provider: e.Provider, AccountName: e.AccountName, AccountKind: e.AccountKind, ChainStep: e.ChainStep,
+			ServedModel: e.ServedModel, Provider: e.Provider, Account: e.PublicID, AccountName: e.AccountName, AccountKind: e.AccountKind, ChainStep: e.ChainStep,
 			Why: e.Why, Attempts: e.Attempts, KeyID: e.KeyID, Label: e.Label, Package: e.Package, Failed: e.Failed, Status: e.Status,
 			ErrorCode: e.ErrorCode, Error: e.Error, RetryAt: e.RetryAt, LatencyMS: e.LatencyMS, TTFTMS: e.TTFTMS, Tokens: e.Tokens, CostUSD: e.CostUSD, CostMissing: e.CostMissing,
 			CostSource: e.CostSource}
-		if e.Account != "" {
-			s.Account = c.state.PublicID(e.Account)
-		}
 		raw, err := json.Marshal(s)
 		if err != nil {
 			log.Printf("error: link: a usage record for the home: %v", err)

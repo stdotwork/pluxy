@@ -112,6 +112,7 @@ type Event struct {
 	Price         *AppliedPrice `json:"price,omitempty"`
 
 	Reported *float64 `json:"-"`
+	PublicID string   `json:"-"`
 
 	recorded time.Time
 }
