@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 )
 
 const (
@@ -27,12 +29,12 @@ var itemIDPrefixes = map[string]string{
 
 func (h *shaper) limits() {
 	var raws []json.RawMessage
-	if json.Unmarshal(h.m["input"], &raws) != nil {
+	if jsonscan.Unmarshal(h.m["input"], &raws) != nil {
 		return
 	}
 	objs := make([]map[string]json.RawMessage, len(raws))
 	for i, r := range raws {
-		_ = json.Unmarshal(r, &objs[i])
+		_ = jsonscan.Unmarshal(r, &objs[i])
 	}
 	changed := make([]bool, len(raws))
 	if !h.passthrough() {
@@ -65,7 +67,7 @@ func (h *shaper) limits() {
 
 func str(v json.RawMessage) (string, bool) {
 	var s string
-	if len(v) == 0 || json.Unmarshal(v, &s) != nil {
+	if len(v) == 0 || jsonscan.Unmarshal(v, &s) != nil {
 		return "", false
 	}
 	return s, true
@@ -78,7 +80,7 @@ type nameHolder struct {
 
 func (h *shaper) limitNames(objs []map[string]json.RawMessage, changed []bool) {
 	var tools []json.RawMessage
-	_ = json.Unmarshal(h.m["tools"], &tools)
+	_ = jsonscan.Unmarshal(h.m["tools"], &tools)
 	toolObjs := make([]map[string]json.RawMessage, len(tools))
 	toolsChanged := false
 	var holders []nameHolder
@@ -87,13 +89,13 @@ func (h *shaper) limitNames(objs []map[string]json.RawMessage, changed []bool) {
 		return t == "function" || t == "custom"
 	}
 	for i, t := range tools {
-		if json.Unmarshal(t, &toolObjs[i]) == nil && named(toolObjs[i]) {
+		if jsonscan.Unmarshal(t, &toolObjs[i]) == nil && named(toolObjs[i]) {
 			holders = append(holders, nameHolder{toolObjs[i], func() { toolsChanged = true }})
 		}
 	}
 	var choice map[string]json.RawMessage
 	choiceChanged := false
-	if json.Unmarshal(h.m["tool_choice"], &choice) == nil && choice != nil && named(choice) {
+	if jsonscan.Unmarshal(h.m["tool_choice"], &choice) == nil && choice != nil && named(choice) {
 		holders = append(holders, nameHolder{choice, func() { choiceChanged = true }})
 	}
 	for i, o := range objs {

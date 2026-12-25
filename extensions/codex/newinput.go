@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -63,7 +64,7 @@ func newTurn(ctx context.Context, call sdk.Call, ur *upstreamRequest, body []byt
 	}
 	body = sdk.ApplyPayload(ctx, body)
 	t := &turn{address: call.Account.ID + "\x00" + baseURL(s, a), url: url, size: len(body)}
-	if json.Unmarshal(body, &t.body) != nil || json.Unmarshal(t.body["input"], &t.input) != nil || len(t.input) == 0 ||
+	if jsonscan.Unmarshal(body, &t.body) != nil || jsonscan.Unmarshal(t.body["input"], &t.input) != nil || len(t.input) == 0 ||
 		bytes.Contains(t.body["input"], []byte(`"item_reference"`)) {
 		return nil, false
 	}
@@ -73,7 +74,7 @@ func newTurn(ctx context.Context, call sdk.Call, ur *upstreamRequest, body []byt
 		}
 	}
 	var cacheKey string
-	if json.Unmarshal(t.body["prompt_cache_key"], &cacheKey) != nil || cacheKey == "" {
+	if jsonscan.Unmarshal(t.body["prompt_cache_key"], &cacheKey) != nil || cacheKey == "" {
 		return nil, false
 	}
 	t.conversation = digestOf(call.Request.Caller, t.address, string(t.body["model"]), cacheKey)
@@ -120,7 +121,7 @@ func fromModel(item json.RawMessage) bool {
 		Type string `json:"type"`
 		Role string `json:"role"`
 	}
-	return json.Unmarshal(item, &o) != nil || o.Role == "assistant" || o.Type == "reasoning" || strings.HasSuffix(o.Type, "_call")
+	return jsonscan.Unmarshal(item, &o) != nil || o.Role == "assistant" || o.Type == "reasoning" || strings.HasSuffix(o.Type, "_call")
 }
 
 func (t *turn) message(last *answered) ([]byte, error) {
@@ -130,7 +131,7 @@ func (t *turn) message(last *answered) ([]byte, error) {
 		m["previous_response_id"] = raw(last.response)
 		m["input"] = raw(t.input[last.sent+len(last.output):])
 	}
-	return json.Marshal(m)
+	return jsonscan.Marshal(m)
 }
 
 func (t *turn) answeredBy(response string, output []json.RawMessage) *answered {
@@ -157,7 +158,7 @@ func outputDigest(item json.RawMessage) (digest, bool) {
 		Arguments        string          `json:"arguments"`
 		Input            string          `json:"input"`
 	}
-	if json.Unmarshal(item, &o) != nil {
+	if jsonscan.Unmarshal(item, &o) != nil {
 		return digest{}, false
 	}
 	switch o.Type {
@@ -176,14 +177,14 @@ func outputDigest(item json.RawMessage) (digest, bool) {
 
 func outputTexts(content json.RawMessage) ([]string, bool) {
 	var text string
-	if json.Unmarshal(content, &text) == nil {
+	if jsonscan.Unmarshal(content, &text) == nil {
 		return []string{text}, true
 	}
 	var parts []struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
 	}
-	if json.Unmarshal(content, &parts) != nil {
+	if jsonscan.Unmarshal(content, &parts) != nil {
 		return nil, false
 	}
 	var texts []string

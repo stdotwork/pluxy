@@ -8,6 +8,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -27,13 +28,13 @@ var altOutputTypes = map[string]string{
 
 func (h *shaper) history() {
 	var raws []json.RawMessage
-	if json.Unmarshal(h.m["input"], &raws) != nil {
+	if jsonscan.Unmarshal(h.m["input"], &raws) != nil {
 		return
 	}
 	objs := make([]map[string]json.RawMessage, len(raws))
 	answered := map[string]bool{}
 	for i, r := range raws {
-		_ = json.Unmarshal(r, &objs[i])
+		_ = jsonscan.Unmarshal(r, &objs[i])
 		typ, _ := str(objs[i]["type"])
 		if id, _ := str(objs[i]["call_id"]); id != "" {
 			answered[typ+"\x00"+id] = true
@@ -137,12 +138,12 @@ func (h *shaper) agentMessage(o map[string]json.RawMessage, path string) (json.R
 		parts = append(parts, raw(map[string]string{"type": "input_text", "text": text}))
 	} else {
 		var list []json.RawMessage
-		_ = json.Unmarshal(o["content"], &list)
+		_ = jsonscan.Unmarshal(o["content"], &list)
 		for j, p := range list {
 			var part struct {
 				Type string `json:"type"`
 			}
-			_ = json.Unmarshal(p, &part)
+			_ = jsonscan.Unmarshal(p, &part)
 			if part.Type == "encrypted_content" {
 				h.lose(llm.LossDropped, fmt.Sprintf("%s.content[%d]", path, j), "encrypted agent message content, which only the upstream that made it can read")
 				continue
@@ -190,7 +191,7 @@ func (u *upstreamRequest) dropRefusedReasoning() ([]reasoningKey, bool) {
 func (u *upstreamRequest) dropReasoning(drop func(reasoningKey) bool) ([]reasoningKey, bool) {
 	var m map[string]json.RawMessage
 	var items []json.RawMessage
-	if json.Unmarshal(u.body, &m) != nil || json.Unmarshal(m["input"], &items) != nil {
+	if jsonscan.Unmarshal(u.body, &m) != nil || jsonscan.Unmarshal(m["input"], &items) != nil {
 		return nil, false
 	}
 	kept := make([]json.RawMessage, 0, len(items))
@@ -200,7 +201,7 @@ func (u *upstreamRequest) dropReasoning(drop func(reasoningKey) bool) ([]reasoni
 			Type             string `json:"type"`
 			EncryptedContent string `json:"encrypted_content"`
 		}
-		if json.Unmarshal(it, &o) == nil && o.Type == "reasoning" && o.EncryptedContent != "" {
+		if jsonscan.Unmarshal(it, &o) == nil && o.Type == "reasoning" && o.EncryptedContent != "" {
 			if key := u.owner.key(o.EncryptedContent); drop(key) {
 				dropped = append(dropped, key)
 				continue
@@ -212,7 +213,7 @@ func (u *upstreamRequest) dropReasoning(drop func(reasoningKey) bool) ([]reasoni
 		return nil, false
 	}
 	m["input"] = raw(kept)
-	body, err := json.Marshal(m)
+	body, err := jsonscan.Marshal(m)
 	if err != nil {
 		return nil, false
 	}

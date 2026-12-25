@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -194,9 +195,9 @@ func (s *wsSession) Turn(ctx context.Context, call sdk.Call, out *sdk.Stream) er
 	var replied, continues bool
 	send := func(request []byte) error {
 		var m map[string]json.RawMessage
-		_ = json.Unmarshal(request, &m)
+		_ = jsonscan.Unmarshal(request, &m)
 		m["type"] = raw("response.create")
-		body, err := json.Marshal(m)
+		body, err := jsonscan.Marshal(m)
 		if err != nil {
 			return err
 		}
@@ -204,7 +205,7 @@ func (s *wsSession) Turn(ctx context.Context, call sdk.Call, out *sdk.Stream) er
 		var sent struct {
 			Previous string `json:"previous_response_id"`
 		}
-		_ = json.Unmarshal(body, &sent)
+		_ = jsonscan.Unmarshal(body, &sent)
 		continues = sent.Previous != ""
 		replied, err = s.exchange(ctx, call, ur, body, continues, set, a, out)
 		return err
@@ -418,7 +419,7 @@ func frameReply(data []byte) (status int, header http.Header, body []byte) {
 			Error json.RawMessage `json:"error"`
 		} `json:"body"`
 	}
-	_ = json.Unmarshal(data, &f)
+	_ = jsonscan.Unmarshal(data, &f)
 	status = f.Status
 	if status == 0 {
 		status = f.StatusCode
@@ -431,9 +432,9 @@ func frameReply(data []byte) (status int, header http.Header, body []byte) {
 		errObj = f.Error
 	}
 	if len(errObj) == 0 {
-		errObj, _ = json.Marshal(map[string]string{"type": "server_error", "message": http.StatusText(status)})
+		errObj, _ = jsonscan.Marshal(map[string]string{"type": "server_error", "message": http.StatusText(status)})
 	}
-	body, _ = json.Marshal(map[string]json.RawMessage{"error": errObj})
+	body, _ = jsonscan.Marshal(map[string]json.RawMessage{"error": errObj})
 	return status, frameHeaders(data), body
 }
 
@@ -441,11 +442,11 @@ func frameHeaders(data []byte) http.Header {
 	var f struct {
 		Headers map[string]json.RawMessage `json:"headers"`
 	}
-	_ = json.Unmarshal(data, &f)
+	_ = jsonscan.Unmarshal(data, &f)
 	h := http.Header{}
 	for k, v := range f.Headers {
 		var s string
-		if json.Unmarshal(v, &s) != nil {
+		if jsonscan.Unmarshal(v, &s) != nil {
 			s = string(v)
 		}
 		h.Set(k, s)
