@@ -10,11 +10,9 @@ import { SettingGroup, SettingsColumn } from "./settingGroup";
 const t = strings("general", {
   title: "General",
   thisApp: "This app",
-  privacy: "Privacy",
   thisBrowser: "This browser",
   hideNames: "Hide names",
   hideNamesAbout: "Hides account e-mail addresses and names on every page, for sharing your screen.",
-  pages: "Pages",
   suggest: "Suggest extensions",
   suggestAbout:
     "Shows greyed cards on pages for extensions that could add to them, each with an Install button.",
@@ -31,15 +29,15 @@ export function GeneralPage(props: { options?: GeneralOptions }) {
   const { host, privacy } = useKit();
   const hidden = usePrivacyOn(privacy);
   const saved = useSavedTick();
+  const suggestSaved = useSavedTick();
   const [suggest, setSuggest] = useSuggestionsShown();
+  const signOut = props.options?.signOut !== false && host.features.has("signOut");
   return (
     <>
       <PageHead title={t("title")} />
       <SettingsColumn search>
-        {props.options?.appRows && (
-          <SettingGroup title={t("thisApp")}>{props.options.appRows()}</SettingGroup>
-        )}
-        <SettingGroup title={t("privacy")}>
+        <SettingGroup title={props.options?.appRows ? t("thisApp") : t("thisBrowser")}>
+          {props.options?.appRows?.()}
           <SettingRow name={t("hideNames")} description={t("hideNamesAbout")} saved={saved.saved}>
             <Switch
               label={t("hideNames")}
@@ -50,28 +48,24 @@ export function GeneralPage(props: { options?: GeneralOptions }) {
               }}
             />
           </SettingRow>
-        </SettingGroup>
-        <SettingGroup title={t("pages")}>
-          <SettingRow name={t("suggest")} description={t("suggestAbout")} saved={saved.saved}>
+          <SettingRow name={t("suggest")} description={t("suggestAbout")} saved={suggestSaved.saved}>
             <Switch
               label={t("suggest")}
               checked={suggest}
               onChange={(on) => {
                 setSuggest(on);
-                saved.flash();
+                suggestSaved.flash();
               }}
             />
           </SettingRow>
-        </SettingGroup>
-        {props.options?.signOut !== false && host.features.has("signOut") && (
-          <SettingGroup title={t("thisBrowser")}>
+          {signOut && (
             <SettingRow name={t("signOut")} description={t("signOutAbout")}>
               <ConfirmButton variant="quiet" onConfirm={() => host.signOut()}>
                 {t("signOut")}
               </ConfirmButton>
             </SettingRow>
-          </SettingGroup>
-        )}
+          )}
+        </SettingGroup>
       </SettingsColumn>
     </>
   );

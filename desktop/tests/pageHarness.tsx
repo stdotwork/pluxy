@@ -112,6 +112,15 @@ export class FakeNode {
   }
 
   focus() {}
+
+  contains(node: FakeNode | null): boolean {
+    for (let at = node; at; at = at.parentNode) if (at === this) return true;
+    return false;
+  }
+
+  getBoundingClientRect() {
+    return { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 };
+  }
 }
 
 class FakeText extends FakeNode {
@@ -573,6 +582,17 @@ export async function mount(
       await act(async () => {
         details.dispatchEvent(new Event("toggle"));
       });
+      await settle();
+    },
+    info: async (label: string) => {
+      const found = all(root, "button").filter(
+        (b) => b.getAttribute("data-part") === "info" && b.getAttribute("aria-label") === label,
+      );
+      if (found.length === 0) throw new Error(`no info button labelled ${label}`);
+      for (const b of found)
+        await act(async () => {
+          b.dispatchEvent(new Event("click"));
+        });
       await settle();
     },
     hasButton: (label: string) => buttons(label).length > 0,
