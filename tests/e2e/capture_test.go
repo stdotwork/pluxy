@@ -109,7 +109,7 @@ func tapPackage(t *testing.T, id, inner string) (string, func() []string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, name), b, 0o755); err != nil {
+		if err := testenv.WriteProgram(filepath.Join(dir, name), b); err != nil {
 			t.Fatal(err)
 		}
 	}
