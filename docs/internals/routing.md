@@ -71,6 +71,13 @@ A provider whose upstream keeps failing (5xx, overloads, timeouts, unreachable) 
 single trial request goes through; each trial that fails doubles the pause, up to 5 minutes. One
 request makes at most `routing.max_provider_attempts` attempts that fail at a provider's upstream.
 
+Requests cut by one dropped connection count toward the pause like one request, not one each, or a
+single network blip would pause a healthy provider under many agents. The window for this is 3
+seconds (`incidentWindow`): a longer one delays the pause of a provider that never answers, whose
+requests time out one after another, and a shorter one splits a drop that connections notice over
+several seconds. The cost is that a provider that fails most requests, but not all, is paused late or
+never, because any answer resets the count.
+
 A connection that fails within 300 ms (`neverConnected` in `pause.go`) is usually the user's own
 network being down, not the provider failing. It blocks the account for 2 seconds each time and is
 left out of the pause count, so requests work again within about 2 seconds of the network returning. A
