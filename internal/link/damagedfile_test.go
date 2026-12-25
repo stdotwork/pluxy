@@ -54,7 +54,7 @@ func TestADamagedDevicesFileIsPutBackFromItsCopyAndTheDeviceReconnects(t *testin
 func TestADeviceRemovedBeforeTheDamageStaysRemoved(t *testing.T) {
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
-	if _, err := p.home.NewCode(1, time.Hour, []string{"http://127.0.0.1:1"}); err != nil {
+	if _, err := p.home.NewCode(1, time.Hour, []string{"http://127.0.0.1:1"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.home.Remove(nodeID); err != nil {
@@ -113,6 +113,61 @@ func TestADeviceKeepsItsLinkWhenItsFileIsDamaged(t *testing.T) {
 	for _, f := range []string{path, filepath.Join(p.nodeDir, "home-link-copy.json")} {
 		if _, err := os.Stat(f); !os.IsNotExist(err) {
 			t.Errorf("%s stays after unlinking: %v", f, err)
+		}
+	}
+}
+
+func TestAHomeThatLostItsListLetsDevicesLinkAgain(t *testing.T) {
+	p := newPair(t)
+	p.approve(t, p.link(t).Match)
+	path := filepath.Join(p.homeDir, "devices.json")
+	p.home.Stop()
+	damage(t, path)
+	damage(t, copyPath(path))
+	for range 2 {
+		p.restartHome(t, &usageLog{})
+		if err := p.home.Broken(); err != nil {
+			t.Fatalf("the home is locked: %v", err)
+		}
+		if s := p.home.Restored(); !strings.Contains(s, "link them again") || !strings.Contains(s, "devices-damaged.json") {
+			t.Errorf("the home says %q", s)
+		}
+		eventually(t, "the device hears that the home lost its list", func() bool {
+			return strings.Contains(p.node.Status().LastError, "lost its list of linked devices")
+		})
+		if s := p.node.Status(); s.State != management.LinkLinked {
+			t.Fatalf("the device dropped its link: %+v", s)
+		}
+	}
+	if b, err := os.ReadFile(damagedPath(path)); err != nil || len(b) == 0 {
+		t.Errorf("the damaged file is not kept: %v", err)
+	}
+	if _, err := p.node.Unlink(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.home.Open(0); err != nil {
+		t.Fatal(err)
+	}
+	p.approve(t, p.link(t).Match)
+	eventually(t, "the device is linked again", func() bool { return p.node.Status().Connection == management.ConnectionOnline })
+	p.home.now = func() time.Time { return time.Now().Add(lostFor + time.Hour) }
+	if s := p.home.Restored(); s != "" {
+		t.Errorf("two weeks later the home still says %q", s)
+	}
+}
+
+func TestAListThatHoldsNothingIsDamaged(t *testing.T) {
+	for _, content := range []string{"{}", "null", "", `{"devices":[{"id":"x"}]}`, `{"whole":true,"devices":[{"id":"` + nodeID + `"}]}`} {
+		p := newPair(t)
+		p.approve(t, p.link(t).Match)
+		path := filepath.Join(p.homeDir, "devices.json")
+		p.home.Stop()
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		p.restartHome(t, &usageLog{})
+		if l, err := p.home.List(); err != nil || len(l.Devices) != 1 || p.home.Restored() == "" {
+			t.Errorf("%s: %+v, %v, %q", content, l, err, p.home.Restored())
 		}
 	}
 }

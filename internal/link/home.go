@@ -48,6 +48,7 @@ type devicesFile struct {
 	Devices   []storedDevice `json:"devices"`
 	OpenUntil time.Time      `json:"open_until,omitzero"`
 	Codes     []storedCode   `json:"codes,omitempty"`
+	LostAt    time.Time      `json:"lost_at,omitzero"`
 }
 
 type request struct {
@@ -123,7 +124,14 @@ func (h *Home) resumeLinking() {
 
 func (h *Home) Broken() error { return h.devices.broken }
 
-func (h *Home) Restored() string { return h.devices.restored }
+func (h *Home) Restored() string {
+	if h.devices.restored != "" {
+		return h.devices.restored
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.devices.lostNotice(h.now())
+}
 
 func (h *Home) LinkBlocker() error {
 	if h.devices.broken != nil {
@@ -152,7 +160,7 @@ func (h *Home) OnLinkedChange(f func(linked bool)) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.onLinked = f
-	f(len(h.devices.list) > 0 || h.devices.broken != nil)
+	f(len(h.devices.list) > 0 || h.mayHoldMore())
 }
 
 func (h *Home) putDevices(list []storedDevice) error {
@@ -294,8 +302,10 @@ func (h *Home) Active() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.sweep()
-	return h.devices.broken != nil || len(h.devices.list) > 0 || h.open() || len(h.requests) > 0 || len(h.goodCodes()) > 0
+	return h.mayHoldMore() || len(h.devices.list) > 0 || h.open() || len(h.requests) > 0 || len(h.goodCodes()) > 0
 }
+
+func (h *Home) mayHoldMore() bool { return h.devices.broken != nil || h.devices.lost(h.now()) }
 
 func (h *Home) open() bool { return h.now().Before(h.devices.openUntil) }
 
@@ -306,7 +316,7 @@ func (h *Home) Descriptor() management.Descriptor {
 	switch {
 	case h.open():
 		d.Name, d.Link = h.self.Name, management.LinkOpen
-	case len(h.devices.list) > 0 || h.devices.broken != nil || len(h.goodCodes()) > 0:
+	case len(h.devices.list) > 0 || h.mayHoldMore() || len(h.goodCodes()) > 0:
 		d.Name, d.Link = h.self.Name, management.LinkClosed
 	}
 	return d
@@ -627,6 +637,13 @@ func (h *Home) deviceFor(token string) (storedDevice, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.devices.byTokenHash(sum)
+}
+
+func (h *Home) lostDevice(token string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	_, known := h.devices.byTokenHash(hashOf(token))
+	return !known && h.devices.lost(h.now())
 }
 
 func (h *Home) sweep() {

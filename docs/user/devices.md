@@ -397,9 +397,14 @@ in the backup. The new home keeps its own, and lends every device every account 
   list of devices (`state/devices-copy.json`), and a device keeps a copy of its link
   (`state/home-link-copy.json`). Each puts a damaged file back from its copy when it starts, so every
   device stays linked with the accounts it may use. `pluxy status` and `pluxy glance` on the home say
-  that it happened. If both files are damaged, the home answers every link call with 503 and refuses
-  device commands, its devices keep trying, and `pluxy status` names the file to fix. Deleting
-  `state/devices.json` unlinks every device.
+  that it happened. If the home's list and its copy are both damaged, the home keeps the damaged file as
+  `state/devices-damaged.json` and starts a new list. For two weeks it tells each device linked before
+  that it lost its list, so the device keeps its link and says so in `pluxy link status`. Run
+  `pluxy unlink` on that device, then link it again. Deleting `state/devices.json` unlinks every
+  device.
+- **The home may not read `state/devices.json`,** for example because another user owns it. The home
+  answers every link call with 503 and refuses device commands, its devices keep trying, and
+  `pluxy status` names the file to fix.
 - **You went back to an older pluxy on the home.** A version that cannot limit a device to chosen
   accounts lends it every account for as long as it runs. The limits, names and join codes return
   when you update again.

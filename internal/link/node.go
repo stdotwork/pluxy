@@ -891,6 +891,16 @@ func (n *Node) greet(ctx context.Context, l *homeLink, r *route) (*websocket.Con
 		if resp != nil && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusNotFound) {
 			return nil, message{}, forgotten(ctx, l, r, err)
 		}
+		if resp != nil && resp.StatusCode == http.StatusServiceUnavailable {
+			var refusal struct {
+				Error struct {
+					Message string `json:"message"`
+				} `json:"error"`
+			}
+			if json.NewDecoder(resp.Body).Decode(&refusal) == nil && refusal.Error.Message != "" {
+				return nil, message{}, homeUnreachable(errors.New("the home says: " + refusal.Error.Message))
+			}
+		}
 		return nil, message{}, connectError(err)
 	}
 	ws.SetReadLimit(maxLeases)
