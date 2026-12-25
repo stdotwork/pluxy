@@ -134,7 +134,11 @@ function ProblemRow(props: { problem: Problem; now: number; run: RunFix }) {
             {errors.map((error) => (
               <p key={error}>{p.text(error, ids)}</p>
             ))}
-            <a href="#/extensions">{t("openExtensions")}</a>
+            {first.account.source === "home" ? (
+              <a href={DEVICES_ADDRESS}>{t("openDevices")}</a>
+            ) : (
+              <a href="#/extensions">{t("openExtensions")}</a>
+            )}
           </div>
         )}
       </div>

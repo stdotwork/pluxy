@@ -29,6 +29,7 @@ const t = strings("parts.accountLine", {
   missed: "Not refreshed, read {time}",
   unread: "Could not read quota",
   needsCheck: "pluxy can't vouch for it, so check it in Extensions before you install it.",
+  needsCheckHere: "pluxy can't vouch for it, so look at it in Devices before you install it.",
 });
 
 export const providerColour = (extension?: string) =>
@@ -62,7 +63,7 @@ export function useFix(done: () => unknown): RunFix {
       case "installService": {
         if (!a.extension) return undefined;
         const installed = await api.installFrom({ kind: "registry", id: a.extension });
-        if (installed.kind === "gate") return t("needsCheck");
+        if (installed.kind === "gate") return t(a.source === "home" ? "needsCheckHere" : "needsCheck");
         r = installed.kind === "failed" ? installed.reply : undefined;
         break;
       }
