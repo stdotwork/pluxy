@@ -296,10 +296,12 @@ fn joined(first: Value, second: Value, field: &str) -> Value {
 }
 
 fn preview_sets(tx: &Transactions, sels: &[Selection; 3]) -> Result<Value, Error> {
-    let mut v = tx.preview(SET, &sels[..AUTH])?;
-    let auth = tx.preview(AUTH_SET, &sels[AUTH..])?;
+    let mut v = tx.preview(SET, &sels[..AUTH], &Checked)?;
+    let auth = tx.preview(AUTH_SET, &sels[AUTH..], &auth::Checked)?;
     v["targets"] = joined(v.clone(), auth.clone(), "targets");
-    v["can_undo"] = json!(v["can_undo"] == true || auth["can_undo"] == true);
+    for either in ["can_undo", "settings_left"] {
+        v[either] = json!(v[either] == true || auth[either] == true);
+    }
     v["edited"] = joined(v.clone(), auth, "edited");
     Ok(v)
 }

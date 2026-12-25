@@ -191,7 +191,7 @@ impl Handler for Grok {
                 let sel = selection(input)?;
                 let tx = Transactions::new(call, data_dir()?);
                 let (mut v, bytes) = pinned_read(CHANGED, || {
-                    let v = tx.preview(SET, std::slice::from_ref(&sel))?;
+                    let v = tx.preview(SET, std::slice::from_ref(&sel), &Checked)?;
                     let (_, bytes) = Target::resolve(&sel)?.read_now()?;
                     Ok((v, bytes))
                 })?;

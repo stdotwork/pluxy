@@ -46,6 +46,17 @@ nothing when it cannot tell, such as under a service manager of your own.
 For scripts, `pluxy service status` exits 0 when core answers, 3 when it does not and 5 when no service
 is installed. `--brief` prints one line without paths, addresses or logs, which is safe to share.
 
+## When pluxy does not start
+
+```bash
+pluxy repair
+```
+
+When pluxy cannot read its config file, this puts back the last one that worked and keeps the damaged
+one beside it. When another program took pluxy's port, it moves pluxy to the next free port. Then start
+pluxy again. The desktop app offers the same repair as a button, and points your connected tools at the
+new port.
+
 ## Things that stop an install
 
 `pluxy service install` refuses, and changes nothing, when:

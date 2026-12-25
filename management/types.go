@@ -822,6 +822,9 @@ type SetupClient struct {
 	State            string `json:"state"`
 	CanConnect       bool   `json:"can_connect,omitempty"`
 	ConnectedByPluxy bool   `json:"connected_by_pluxy,omitempty"`
+	SettingsLeft     bool   `json:"settings_left,omitempty"`
+	KeyID            string `json:"key_id,omitempty"`
+	Model            string `json:"model,omitempty"`
 	AgentTools       string `json:"agent_tools,omitempty"`
 
 	Update *ClientUpdate `json:"update,omitempty"`

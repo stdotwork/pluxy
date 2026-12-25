@@ -137,6 +137,12 @@
     padding: 0 calc(var(--s) * 4.5) calc(var(--s) * 4.5);
   }
 
+  .first-have {
+    display: grid;
+    gap: calc(var(--s) * 2);
+    padding: 0 calc(var(--s) * 3) calc(var(--s) * 3);
+  }
+
   .first-there .field input {
     width: 100%;
   }

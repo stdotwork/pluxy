@@ -208,6 +208,9 @@ func TestConnectDisconnectClaudeCode(t *testing.T) {
 	if len(reply.Files) != 1 || reply.Files[0] != (management.ClientConnectionFile{Path: displayPath("~/.claude/settings.json"), Change: management.ClientFileChanged}) {
 		t.Errorf("connect files = %+v", reply.Files)
 	}
+	if reply.Client.KeyID == "" || reply.Client.KeyID != reply.Key.ID || reply.Client.Model != reply.Model {
+		t.Errorf("connect client = %+v, want key %s and model %s", reply.Client, reply.Key.ID, reply.Model)
+	}
 	if reply.Model != "claude-sonnet-5-5" {
 		t.Errorf("connect model = %q, want the served Sonnet, which Opus takes as the nearest served tier", reply.Model)
 	}
@@ -717,7 +720,7 @@ func TestConnectedAtEveryInterface(t *testing.T) {
 			writeTestFile(t, filepath.Join(home, ".pi", "agent", piAdapterFolder, ".pluxy-adapter.json"), `{"package": "pluxy/pi-setup"}`)
 		}
 		spec, _ := clientSpecByID(tool)
-		if _, state := c.inspectAddon(context.Background(), spec, home, core); state != stateConfigured {
+		if state := c.inspectAddon(context.Background(), spec, home, core).state; state != stateConfigured {
 			t.Errorf("%s at %s reads %q against %s", tool, reached, state, core)
 		}
 	}
@@ -815,7 +818,7 @@ func TestDetectionReadsThroughTheAddOns(t *testing.T) {
 	c, h := startConnectCore(t, servingCore)
 	state := func(tool string) string {
 		spec, _ := clientSpecByID(tool)
-		_, got := c.inspectAddon(context.Background(), spec, home, connectURL)
+		got := c.inspectAddon(context.Background(), spec, home, connectURL).state
 		return got
 	}
 	claudeEnv := func(base string) string {
@@ -930,7 +933,7 @@ func TestClientSnippetsReadThroughTheAddOns(t *testing.T) {
 				writeTestFile(t, filepath.Join(home, ".pi", "agent", piAdapterFolder, ".pluxy-adapter.json"), `{"package": "pluxy/pi-setup"}`)
 			}
 			spec, _ := clientSpecByID(tc.tool)
-			if _, got := c.inspectAddon(context.Background(), spec, home, connectURL); got != stateConfigured {
+			if got := c.inspectAddon(context.Background(), spec, home, connectURL).state; got != stateConfigured {
 				t.Errorf("%s's paste text reads %q, want %q:\n%+v", tc.tool, got, stateConfigured, snip.Files)
 			}
 		})

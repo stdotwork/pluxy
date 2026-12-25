@@ -42,9 +42,16 @@ cd ~/pluxy
 Leave this terminal open. pluxy listens on `127.0.0.1:7589`, or the next free port. To choose the
 port, start it the first time with `./pluxy serve -port <n>`.
 
-Open the panel address printed in the terminal and sign in with the **management key** shown
-there. It is shown only once: the [config file](docs/reference/config.md#a-first-config) keeps
-only its hash. If you lose it, `./pluxy key rotate-management --show-key` makes a new one.
+In a second terminal, open the panel in your browser, signed in:
+
+```bash
+cd ~/pluxy
+./pluxy panel
+```
+
+To sign in from another computer you need the **management key** that `pluxy serve` printed. It is
+shown only once: the [config file](docs/reference/config.md#a-first-config) keeps only its hash. If you
+lose it, `./pluxy key rotate-management --show-key` makes a new one.
 
 ### Connect a coding tool
 
@@ -57,7 +64,7 @@ any OpenAI-compatible API. Setup installs only the ones you pick.
 
 ### Check the connection
 
-In a second terminal, send a small test request with the tool's own settings. This uses your
+In the second terminal, send a small test request with the tool's own settings. This uses your
 account's quota. For Codex, replace `claude-code` with `codex`.
 
 ```bash

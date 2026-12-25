@@ -166,7 +166,7 @@ impl Handler for Hermes {
                 let sel = selection(input)?;
                 let tx = Transactions::new(call, data_dir()?);
                 let (mut v, bytes) = pinned_read(CHANGED, || {
-                    let v = tx.preview(SET, &sel)?;
+                    let v = tx.preview(SET, &sel, &YAML.merge())?;
                     let (_, b) = Target::resolve(&sel[0])?.read_now()?;
                     Ok((v, b))
                 })?;

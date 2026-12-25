@@ -138,8 +138,18 @@ export const billingOf = (a: Pick<Account, "kind" | "endpoint">): Billing | unde
 
 export const billingWord = (billing: Billing) => t(billing === "local" ? "runsLocally" : "paidPerUse");
 
-export const accountName = (a: Pick<Account, "id" | "name" | "label">) =>
-  a.label?.trim() || a.name?.trim() || a.id;
+const serviceHost = (endpoint?: string) => {
+  try {
+    return endpoint ? new URL(endpoint).host : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+export const accountName = (a: Pick<Account, "id" | "name" | "label" | "endpoint">) => {
+  const name = a.name?.trim();
+  return a.label?.trim() || (name !== a.id && name) || serviceHost(a.endpoint) || a.id;
+};
 
 export function keyName(
   keyId: string | undefined,

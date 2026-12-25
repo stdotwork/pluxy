@@ -1,10 +1,10 @@
 import type { ComponentChildren } from "preact";
-import { useId, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Info } from "../../ui/kit/base";
 import { Button as Control } from "../../ui/kit/base/button";
 import { strings } from "../../ui/kit/strings";
 import { Button, Notice } from "../../ui/kit/ui";
-import { addressKind, FORM, fill, HINT, plainError, plainReason, WHERE } from "./connectionCopy";
+import { addressKind, FORM, fill, fullAddress, HINT, plainError, plainReason, WHERE } from "./connectionCopy";
 import {
   type Connection,
   canChooseFiles,
@@ -24,9 +24,14 @@ function Field(props: {
   bad?: boolean;
   value: string;
   disabled?: boolean;
+  focused?: boolean;
   onInput: (v: string) => void;
 }) {
   const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (props.focused) input.current?.focus();
+  }, []);
   return (
     <div class="field" data-part="field">
       <label class="label" for={id}>
@@ -35,6 +40,7 @@ function Field(props: {
       </label>
       <input
         id={id}
+        ref={input}
         type="text"
         value={props.value}
         disabled={props.disabled}
@@ -112,18 +118,18 @@ export interface Connect {
 
 function originOf(address?: string): string | undefined {
   try {
-    return address ? new URL(address.trim()).origin : undefined;
+    return address ? new URL(fullAddress(address)).origin : undefined;
   } catch {
     return undefined;
   }
 }
 
-export function useConnect(c: Connection, onChange: (c: Connection) => void): Connect {
+export function useConnect(c: Connection, onChange: (c: Connection) => void, focused = false): Connect {
   const [address, setAddress] = useState(c.mode === "managed" ? "" : (c.url ?? ""));
   const [certificate, setCertificate] = useState(c.mode === "remote" ? (c.ca_file ?? "") : "");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
-  const secure = /^https:/i.test(address.trim());
+  const secure = /^https:/i.test(fullAddress(address));
   const file = secure ? certificate.trim() : "";
   const kind = addressKind(address, file);
   const current =
@@ -149,7 +155,7 @@ export function useConnect(c: Connection, onChange: (c: Connection) => void): Co
     try {
       const result = await keyEntry({
         mode: kind.mode,
-        url: address.trim(),
+        url: fullAddress(address),
         ca_file: kind.mode === "remote" && file ? file : undefined,
       });
       if (result.status === "signed_in") onChange(result.connection);
@@ -172,6 +178,7 @@ export function useConnect(c: Connection, onChange: (c: Connection) => void): Co
         label={FORM.address}
         value={address}
         disabled={busy}
+        focused={focused}
         placeholder={HINT.example}
         hint={kind.hint}
         bad={!!address.trim() && !kind.ok}

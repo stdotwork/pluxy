@@ -159,7 +159,8 @@ func (m *setupManager) refreshClient(ctx context.Context, tool, home, coreURL st
 		return
 	}
 	m.found.Clients = slices.Clone(m.found.Clients)
-	m.found.Clients[i].Config, m.found.Clients[i].State = m.inspectClient(ctx, spec, home, coreURL)
+	found := &m.found.Clients[i]
+	m.inspectClient(ctx, spec, home, coreURL).writeTo(found)
 	if err := m.saveLocked(); err != nil {
 		log.Printf("error: setup: saving %s: %v", m.statePath, err)
 	}
@@ -241,10 +242,17 @@ func (c *Core) clientNow(ctx context.Context, tool, home, coreURL string) manage
 	if i := slices.IndexFunc(found.Clients, func(x management.SetupClient) bool { return x.ID == tool }); i >= 0 {
 		client = found.Clients[i]
 	}
-	client.Config, client.State = c.setup.inspectClient(ctx, spec, home, coreURL)
+	c.setup.inspectClient(ctx, spec, home, coreURL).writeTo(&client)
 	list := []management.SetupClient{client}
 	c.setup.markConnect(list)
 	return list[0]
+}
+
+func (c *Core) showClientNow(ctx context.Context, tool, home, coreURL string) management.SetupClient {
+	c.setup.refreshClient(ctx, tool, home, coreURL)
+	client := c.clientNow(ctx, tool, home, coreURL)
+	c.publishClientChanged(client)
+	return client
 }
 
 type addonUse int
@@ -364,6 +372,7 @@ func (c *Core) addonProgram(ctx context.Context, tool, name, home string, instal
 type toolPreview struct {
 	Applied      bool            `json:"applied"`
 	CanUndo      bool            `json:"can_undo"`
+	SettingsLeft bool            `json:"settings_left"`
 	Targets      []toolTarget    `json:"targets"`
 	Edited       []bool          `json:"edited"`
 	Settings     json.RawMessage `json:"settings"`
@@ -761,6 +770,7 @@ func (c *Core) connectClientLocked(ctx context.Context, id string, client manage
 			undo()
 			return management.ClientConnection{}, fileError(err)
 		}
+		c.showClientNow(context.WithoutCancel(ctx), id, home, coreAddress(listen, tlsEnable))
 		var te *host.AppToolError
 		if errors.As(err, &te) {
 			return management.ClientConnection{}, fileError(err)
@@ -798,12 +808,9 @@ func (c *Core) connectClientLocked(ctx context.Context, id string, client manage
 	}
 	reply.Files = mergeFiles(reply.Files, toolFiles)
 	log.Printf("setup: connected %s with %s: %s; its add-on keeps the files as they were, for disconnect", client.Name, prog.ID, joinPaths(reply.Files))
-	coreURL := coreAddress(listen, tlsEnable)
-	c.setup.refreshClient(ctx, id, home, coreURL)
 	v := c.keyView(key)
 	reply.Key = &v
-	reply.Client = c.clientNow(ctx, id, home, coreURL)
-	c.publishClientChanged(reply.Client)
+	reply.Client = c.showClientNow(ctx, id, home, coreAddress(listen, tlsEnable))
 	return reply, nil
 }
 
@@ -969,10 +976,7 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 		c.removeAddon(id)
 	}
 	log.Printf("setup: disconnected %s with %s: %s", client.Name, prog.ID, joinPaths(reply.Files))
-	coreURL := coreAddress(listen, tlsEnable)
-	c.setup.refreshClient(ctx, id, home, coreURL)
-	reply.Client = c.clientNow(ctx, id, home, coreURL)
-	c.publishClientChanged(reply.Client)
+	reply.Client = c.showClientNow(ctx, id, home, coreAddress(listen, tlsEnable))
 	return reply, nil
 }
 
@@ -980,7 +984,7 @@ func (c *Core) nothingToUndo(ctx context.Context, id, name string) error {
 	why := fmt.Sprintf("pluxy has nothing to undo for %s: it never connected it, so %s stays as it is", name, c.toolFilePath(id))
 	listen, tlsEnable := c.setupCoreTarget()
 	if spec, ok := clientSpecByID(id); ok {
-		if _, state := c.setup.inspectClient(ctx, spec, userHomeDir(), coreAddress(listen, tlsEnable)); state == stateConfigured {
+		if c.setup.inspectClient(ctx, spec, userHomeDir(), coreAddress(listen, tlsEnable)).state == stateConfigured {
 			why = fmt.Sprintf("pluxy has nothing to undo for %s: it never connected it. %s points at pluxy through settings made outside pluxy; to stop that, change %s by hand",
 				name, name, c.toolFilePath(id))
 		}

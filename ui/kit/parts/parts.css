@@ -458,7 +458,6 @@
 
   .tool-row {
     container-type: inline-size;
-    border-bottom: var(--px-shape-border) solid var(--px-color-border);
   }
 
   .tool-line {

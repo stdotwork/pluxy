@@ -160,7 +160,7 @@ impl Handler for ClaudeDesktop {
                 let sels = selections(input)?;
                 let tx = Transactions::new(call, data_dir()?);
                 let (mut v, bytes) = pinned_read(CHANGED, || {
-                    let v = tx.preview(SET, &sels)?;
+                    let v = tx.preview(SET, &sels, &Checked)?;
                     let mut bytes: [Option<Vec<u8>>; 3] = Default::default();
                     for (b, sel) in bytes.iter_mut().zip(&sels) {
                         *b = Target::resolve(sel)?.read_now()?.1;

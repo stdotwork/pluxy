@@ -11,6 +11,7 @@ fn managed(state: &'static str, version: u64) -> View {
             version: None,
             adopt: None,
             detail: None,
+            repair: None,
             stop_reason: None,
             background: false,
         }),
