@@ -33,7 +33,7 @@ func TestTheHomeCountsEachComputersRequestsUnderTheNameItGaveIt(t *testing.T) {
 
 	var sum management.UsageReply
 	r := manageCall(t, h, http.MethodGet, "/usage", "")
-	if json.Unmarshal(r.Body.Bytes(), &sum) != nil || len(sum.Devices) != 1 || sum.Devices[0].Name != "Attic" {
+	if json.Unmarshal(r.Body.Bytes(), &sum) != nil || len(sum.Devices) != 1 || sum.Devices[0].Label != "Attic" {
 		t.Errorf("GET /usage lists %+v, want the one device, Attic", sum.Devices)
 	}
 

@@ -5,6 +5,7 @@ import { strings } from "./strings";
 const t = strings("nav", {
   "place.home": "Home",
   "place.accounts": "Accounts",
+  "place.devices": "Devices",
   "place.usage": "Usage",
   "place.requests": "Requests",
   "place.tools": "Tools",
@@ -23,7 +24,6 @@ const t = strings("nav", {
   "section.network": "Network",
   "section.remote": "Remote access",
   "section.access": "Keys & access",
-  "section.devices": "Devices",
   "section.config-file": "Config file",
   "section.about": "About",
   "view.tools": "Coding tools",
@@ -41,13 +41,14 @@ const t = strings("nav", {
   goHint: "G then {key}",
 });
 
-export const PLACES = ["home", "accounts", "usage", "requests", "tools", "extensions"] as const;
+export const PLACES = ["home", "accounts", "devices", "usage", "requests", "tools", "extensions"] as const;
 export type Place = (typeof PLACES)[number];
 export type GoTarget = Place | "settings";
 
 export const PLACE_ICONS: Record<Place, IconName> = {
   home: "home",
   accounts: "accounts",
+  devices: "devices",
   usage: "usage",
   requests: "activity",
   tools: "tools",
@@ -78,7 +79,6 @@ const SECTION_IDS = [
   "network",
   "remote",
   "access",
-  "devices",
   "connection",
   "config-file",
   "about",
@@ -132,7 +132,6 @@ const SECTIONS: SectionDef[] = [
   },
   { id: "remote", group: "connections", icon: "share", views: [{ id: "", page: "remote-access" }] },
   { id: "access", group: "connections", icon: "key", views: [{ id: "", page: "access" }] },
-  { id: "devices", group: "connections", icon: "devices", views: [{ id: "", page: "devices" }] },
   { id: "connection", group: "connections", icon: "computer", views: [{ id: "", page: "connection" }] },
   { id: "config-file", group: "bottom", icon: "file", views: [{ id: "", page: "config" }] },
   { id: "about", group: "bottom", icon: "info", views: [{ id: "", page: "about" }] },
@@ -301,9 +300,13 @@ function settingsRoute(nav: Nav, path: string, query: string): Route | undefined
   return { kind: "settings", section, view, rest: section.id === id ? left.join("/") : "", query };
 }
 
+const MOVED_DEVICES = "settings/devices";
+
 export function routeOf(nav: Nav, hash: string): Route | undefined {
   const { path, query } = splitHash(hash);
   if (path === "") return homeRoute(nav);
+  if (path === MOVED_DEVICES || path.startsWith(`${MOVED_DEVICES}/`))
+    return routeOf(nav, `#/devices${query}`);
   if (path === "settings" || path.startsWith("settings/")) return settingsRoute(nav, path, query);
   let best: PageDef | undefined;
   let length = 0;
@@ -378,6 +381,7 @@ export function routeKey(route: Route): string {
 export const GO_KEYS: Readonly<Record<string, GoTarget>> = {
   h: "home",
   a: "accounts",
+  d: "devices",
   u: "usage",
   r: "requests",
   t: "tools",
@@ -388,6 +392,7 @@ export const GO_KEYS: Readonly<Record<string, GoTarget>> = {
 export const GO_KEY_OF: Record<GoTarget, string> = {
   home: "H",
   accounts: "A",
+  devices: "D",
   usage: "U",
   requests: "R",
   tools: "T",
