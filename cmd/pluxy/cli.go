@@ -440,6 +440,10 @@ func flagSetFor(cmd *command, o *opts) (fs *flag.FlagSet, jsonOut, verbose *bool
 		jsonOut = fs.Bool("json", false, "print what was removed, kept and could not be removed as one JSON object on standard output; nothing is asked, so it needs --yes")
 		configPath = fs.String("config", "", "the config file of the pluxy to take out (default: the config in pluxy's home)")
 		verbose, addr, key = new(bool), new(string), new(string)
+	case cmd.noCore && cmd.words == "repair":
+		jsonOut = fs.Bool("json", false, "print what was wrong and what changed as one JSON object on standard output")
+		configPath = fs.String("config", "", "the config file to put right (default: the config in pluxy's home)")
+		verbose, addr, key = new(bool), new(string), new(string)
 	case cmd.noCore:
 		jsonOut = fs.Bool("json", false, "print the service's state as JSON")
 		configPath = fs.String("config", "", "the config file of the pluxy the service runs (default: the config in pluxy's home)")

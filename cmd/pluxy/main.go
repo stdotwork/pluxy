@@ -14,7 +14,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -244,11 +243,6 @@ func listenAddress(configured string, want listenFlag) string {
 		host, _, _ = net.SplitHostPort(configured)
 	}
 	return net.JoinHostPort(host, strconv.Itoa(want.port))
-}
-
-func portInUse(err error) bool {
-	const wsaeaddrinuse = syscall.Errno(10048)
-	return errors.Is(err, syscall.EADDRINUSE) || runtime.GOOS == "windows" && errors.Is(err, wsaeaddrinuse)
 }
 
 func listen(addr string, fd int) (net.Listener, error) {
@@ -683,6 +677,13 @@ func runOnce(o *serveOptions) (restart bool, err error) {
 		if !safeMode && !errors.As(err, &store) && !errors.As(err, &config) {
 			err = fmt.Errorf("%w (start with -safe-mode to run without extensions)", err)
 		}
+		if errors.As(err, &config) && core.HasLastGood(configPath) {
+			repair := "pluxy repair"
+			if !byRule {
+				repair += " --config " + quoteArg(configPath)
+			}
+			err = fmt.Errorf("%w. To put back the last settings that worked: %s", err, repair)
+		}
 		return false, err
 	}
 	stopCore := sync.OnceFunc(c.Stop)
@@ -703,7 +704,7 @@ func runOnce(o *serveOptions) (restart bool, err error) {
 	if ln == nil {
 		addr := listenAddress(cfg.Listen, o.listen)
 		if ln, err = listenAgain(o.kept, addr); err != nil {
-			if portInUse(err) {
+			if core.PortInUse(err) {
 				err = portTaken(&invocation{ctx: context.Background(), getenv: os.Getenv}, configPath, addr, "start pluxy again", err)
 			}
 			return false, err

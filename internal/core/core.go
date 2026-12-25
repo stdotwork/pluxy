@@ -585,6 +585,7 @@ func (c *Core) transactAs(who string, force bool, why string, change func(packag
 	}
 	c.publish(next, prev, hash, why)
 	c.recordConfig(b, next, prev, hash, who, why)
+	c.keepLastGood(b)
 	c.catchUpSettings(next)
 	c.pokeMovedSettings()
 	log.Printf("config revision %d active (%s)", rev, why)
