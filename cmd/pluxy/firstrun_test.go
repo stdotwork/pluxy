@@ -105,7 +105,7 @@ func TestFirstKeyLines(t *testing.T) {
 	with := strings.Join(firstKeyLines(true, "http://127.0.0.1:7589", "", "KEY123"), "\n")
 	for _, want := range []string{
 		"run pluxy panel to finish it in your browser",
-		"signs you in at http://127.0.0.1:7589/panel/ without the command: KEY123",
+		"to open http://127.0.0.1:7589/panel/ yourself, sign in with this management key: KEY123",
 		"shown only now",
 		"pluxy key rotate-management --show-key makes a new one",
 		"pluxy setup",

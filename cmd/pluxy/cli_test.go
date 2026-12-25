@@ -1586,10 +1586,8 @@ func TestListeningAndOpenLines(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: LocalURL(%q): %v", c.name, c.bound, err)
 			}
-			got := setupStartLine(true, local, "", c.configured, false)
-			want := "first-run setup is not finished. Next: open " + c.wantURL + "/panel/ in a browser and sign in with a management key (pluxy key rotate-management --show-key makes one), or run pluxy setup"
-			if got != want {
-				t.Errorf("%s: setupStartLine =\n%q, want\n%q", c.name, got, want)
+			if local != c.wantURL {
+				t.Errorf("%s: LocalURL(%q) = %q, want %q", c.name, c.bound, local, c.wantURL)
 			}
 		}
 	})

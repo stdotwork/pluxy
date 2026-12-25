@@ -390,7 +390,7 @@ func firstKeyLines(panelBuilt bool, local, target, key string) []string {
 	rotate := "pluxy key rotate-management --show-key" + target
 	lines := []string{setupNextLine(panelBuilt, target)}
 	if panelBuilt {
-		lines = append(lines, fmt.Sprintf("the management key signs you in at %s%s without the command: %s", local, panel.Prefix, key))
+		lines = append(lines, fmt.Sprintf("to open %s%s yourself, sign in with this management key: %s", local, panel.Prefix, key))
 	} else {
 		lines = append(lines, "the management key is: "+key)
 	}
