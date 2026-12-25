@@ -186,7 +186,8 @@ sign-in that needs signing in again. `pluxy device list` on the home lists them 
 ### Choose what a device gets
 
 For a computer you trust less, or to keep work and personal accounts apart, choose its accounts on the
-home:
+home. On the Devices page, pick **Only chosen** before you approve the computer, so it never holds the
+others, or later in its details. Or run:
 
 ```bash
 pluxy device approve amber-otter-maple --accounts work-claude   # from the start

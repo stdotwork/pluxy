@@ -471,6 +471,15 @@
     min-width: 0;
   }
 
+  .devices-request {
+    align-items: flex-end;
+  }
+
+  .devices-request .dpane-section {
+    justify-items: start;
+    margin-top: calc(var(--s) * 2);
+  }
+
   .devices-match {
     color: var(--px-tone-info-text);
     width: fit-content;

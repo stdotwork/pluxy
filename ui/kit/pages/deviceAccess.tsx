@@ -1,0 +1,70 @@
+import { SegmentedControl } from "../base";
+import { ProviderMark } from "../parts";
+import { accountIdentities, usePrivacy } from "../privacy";
+import { strings } from "../strings";
+import type { LentRow } from "./devices.helpers";
+
+const t = strings("deviceAccess", {
+  accounts: "Accounts it may use",
+  all: "All accounts",
+  chosen: "Only chosen",
+  allAbout: "Uses every account this home lends, and each one you add later.",
+  chosenAbout: "Uses only the ones you tick. An account you add later stays off here until you tick it.",
+});
+
+export const accessTitle = (): string => t("accounts");
+
+export function AccountName(props: { row: LentRow }) {
+  const p = usePrivacy();
+  const ids = props.row.account ? accountIdentities(props.row.account) : [];
+  return <>{p.text(props.row.name, ids)}</>;
+}
+
+export function AccountChoice(props: {
+  rows: readonly LentRow[];
+  limit: readonly string[] | undefined;
+  busy: boolean;
+  onChange: (accounts: string[] | null) => void;
+}) {
+  const { rows, limit, busy, onChange } = props;
+  const groups = new Map<string, LentRow[]>();
+  for (const row of rows) groups.set(row.extension ?? "", [...(groups.get(row.extension ?? "") ?? []), row]);
+  return (
+    <>
+      <SegmentedControl
+        label={t("accounts")}
+        choices={[
+          { value: "all", label: t("all") },
+          { value: "chosen", label: t("chosen") },
+        ]}
+        value={limit ? "chosen" : "all"}
+        onChange={(v) => onChange(v === "all" ? null : rows.map((r) => r.id))}
+      />
+      <p class="dpane-quiet">{t(limit ? "chosenAbout" : "allAbout")}</p>
+      {limit && (
+        <ul class="dpane-checks">
+          {[...groups.values()].flat().map((row) => (
+            <li key={row.id}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={limit.includes(row.id)}
+                  disabled={busy}
+                  onChange={(e) =>
+                    onChange(
+                      e.currentTarget.checked ? [...limit, row.id] : limit.filter((id) => id !== row.id),
+                    )
+                  }
+                />
+                <ProviderMark extension={row.extension} size="small" named />
+                <span class="dpane-main">
+                  <AccountName row={row} />
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}

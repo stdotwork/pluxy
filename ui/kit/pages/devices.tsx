@@ -23,6 +23,7 @@ import {
   networkOf,
   pickedProvider,
 } from "./computers";
+import { AccountChoice, accessTitle } from "./deviceAccess";
 import {
   EndedNotice,
   HomePanel,
@@ -32,8 +33,8 @@ import {
   NotToldNotice,
   Waiting,
 } from "./deviceLink";
-import { ComputerPanel, ProviderPanel } from "./devicePanel";
-import { linkAddress, linkingNow, osName } from "./devices.helpers";
+import { ComputerPanel, ProviderPanel, Section } from "./devicePanel";
+import { type LentRow, linkAddress, linkingNow, osName } from "./devices.helpers";
 import { ComputerList } from "./devicesList";
 import { count, DevicesMap } from "./devicesMap";
 import { SettingGroup } from "./settingGroup";
@@ -137,6 +138,7 @@ export function DevicesPage() {
       accounts: accounts.data?.accounts,
       version: status.data?.version,
     });
+  const accountRows = network ? ownAccounts(network).filter((r) => r.account?.source === "login") : [];
   const waiting = view?.link.state === "waiting";
   const alone = network?.computers.length === 1;
   const linking = view !== undefined && linkingNow(view.link);
@@ -194,7 +196,7 @@ export function DevicesPage() {
         ) : (
           <>
             {view.link.ended && view.link.state === "none" && <EndedNotice ended={view.link.ended} />}
-            {!adding && <RequestList requests={view.devices.requests} reload={state.reload} />}
+            {!adding && <RequestList devices={view.devices} rows={accountRows} reload={state.reload} />}
             <LinkingGroup devices={view.devices} reload={state.reload} />
             {waiting && <Waiting link={view.link} reload={state.reload} />}
             {linked && <HomeTrouble link={view.link} reload={state.reload} notTold={setNotTold} />}
@@ -259,7 +261,7 @@ export function DevicesPage() {
         )}
         {view && adding && (
           <AddComputer devices={view.devices} reload={state.reload} close={() => setAdding(false)}>
-            <RequestList requests={view.devices.requests} reload={state.reload} />
+            <RequestList devices={view.devices} rows={accountRows} reload={state.reload} />
           </AddComputer>
         )}
       </div>
@@ -290,6 +292,9 @@ function Overview(props: { network: Network; linked: boolean }) {
     </div>
   );
 }
+
+const ownAccounts = (network: Network): LentRow[] =>
+  network.providers.flatMap((n) => n.accounts).filter(isOwnRow);
 
 function Picked(props: {
   pick?: string;
@@ -323,7 +328,7 @@ function Picked(props: {
     <ComputerPanel
       computer={computer}
       network={network}
-      rows={network.providers.flatMap((n) => n.accounts).filter((r) => isOwnRow(r) && r.lent)}
+      rows={ownAccounts(network).filter((r) => r.lent)}
       homeVersion={view.link.state === "linked" ? view.link.home?.version : props.version}
       since={props.since}
       hereFilter={view.link.core_id}
@@ -446,21 +451,36 @@ function Meta(props: { parts: MetaPart[] }) {
   );
 }
 
-function RequestList(props: { requests: LinkRequest[]; reload: () => void }) {
-  if (props.requests.length === 0) return null;
+function RequestList(props: { devices: DevicesReply; rows: readonly LentRow[]; reload: () => void }) {
+  const { devices, requests } = props.devices;
+  if (requests.length === 0) return null;
   return (
     <SettingGroup title={t("waiting")}>
-      {props.requests.map((r) => (
-        <RequestRow key={r.id} request={r} reload={props.reload} />
+      {requests.map((r) => (
+        <RequestRow
+          key={r.id}
+          request={r}
+          limit={devices.find((d) => d.id === r.core_id)?.limited_to}
+          rows={props.rows}
+          reload={props.reload}
+        />
       ))}
     </SettingGroup>
   );
 }
 
-function RequestRow(props: { request: LinkRequest; reload: () => void }) {
+function RequestRow(props: {
+  request: LinkRequest;
+  limit?: string[];
+  rows: readonly LentRow[];
+  reload: () => void;
+}) {
   const { api } = useKit();
   const p = usePrivacy();
-  const r = props.request;
+  const { request: r, rows } = props;
+  const [picked, setPicked] = useState<string[] | null>();
+  const known = new Set([...rows.map((row) => row.id), ...(props.limit ?? [])]);
+  const chosen = picked?.filter((id) => known.has(id)) ?? picked;
   const { error, run } = useRun(props.reload);
   return (
     <article class="setting-piece devices-request" aria-label={t("request", { name: r.name })}>
@@ -477,10 +497,20 @@ function RequestRow(props: { request: LinkRequest; reload: () => void }) {
         <span>{t("sameWords", { name: r.name })}</span>
         <span class="devices-match">{r.match}</span>
         {r.replaces && <Notice tone="warn">{t("replaces", { name: r.replaces })}</Notice>}
+        {rows.length > 0 && (
+          <Section title={accessTitle()}>
+            <AccountChoice
+              rows={rows}
+              limit={chosen === undefined ? props.limit : (chosen ?? undefined)}
+              busy={false}
+              onChange={setPicked}
+            />
+          </Section>
+        )}
         {error && <Notice tone="danger">{error}</Notice>}
       </div>
       <div class="devices-actions">
-        <Button variant="primary" onClick={() => run(() => api.approveRequest(r.id))}>
+        <Button variant="primary" onClick={() => run(() => api.approveRequest(r.id, chosen))}>
           {t("approve")}
         </Button>
         <Button onClick={() => run(() => api.declineRequest(r.id))}>{t("decline")}</Button>
