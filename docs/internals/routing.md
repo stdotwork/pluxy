@@ -27,10 +27,17 @@ An account marked `quota_only`, and every account of a quota reader, is never a 
 reads and account checks still reach it.
 
 Within the pool, only the free accounts of the highest priority are candidates, and the strategy picks
-among them. `soonest-reset`, the default, ranks accounts by when the longest window that applies to
-the model resets; a model's own window counts before a shared one of the same length. Resets in the
+among them. `soonest-reset`, the default, looks at the longest window that applies to the model (a
+model's own counts before a shared one of the same length) and picks the account with the most left
+for the time until it resets. It multiplies that by what is left of the windows of a day or less, so
+a new conversation does not start on an account about to hit its 5-hour limit and move, losing its
+prompt cache. A window that has not started counts as full, with its whole length to go. Resets in the
 same hour count as equal, equal accounts take turns, and accounts with no reading come after those
 with one.
+
+The reset alone is not enough: `TestAWeekSpendsPlansBeforePaidKeys` plays a week of coding tools on two
+computers against plans with 5-hour and weekly limits, and there it paid for more key use than taking
+turns, because it filled one account's 5-hour window while the others idled.
 
 ## Paid usage is held back
 
@@ -50,8 +57,8 @@ about a minute until its balance is read again.
 ## When a request moves to another account
 
 A request moves to another account, or to the next step of its chain, only when the upstream cannot
-have run it. Extensions mark this through `Retryable` and the scope of the error they return
-(`sdk/statuserror.go`):
+have run it, or timed out before its first reply byte. Extensions mark this through `Retryable` and
+the scope of the error they return (`sdk/statuserror.go`):
 
 - A 503 or 529 (an overloaded upstream) is safe to retry on every provider.
 - A rate limit or used-up quota moves on, and blocks the account or model until its reset.
@@ -64,6 +71,10 @@ have run it. Extensions mark this through `Retryable` and the scope of the error
   account last for that model for up to a minute (`yield.go`).
 - A timeout before the first reply byte is safe to retry: at most twice per upstream, then the
   request goes to the next chain step, and at most four times in all (`pause.go`).
+- How long that is depends on what giving up would gain (`headerWaitMS` in `internal/host/proxy.go`): a
+  minute when another account can take the request, 3 when the silence may be the model thinking, 5
+  when nothing else can take it. A minute for all cut good requests, sent them twice and, with one
+  account, never let them finish. Gemini, for one, sends no headers until it has thought.
 - A 200 stream whose first event is an error is handled as the same HTTP status would be.
   `sdk.RelayStream` and the Codex extension hold a stream's start and keep-alive events until the
   first content, so such an error comes first and the client sees nothing twice.
@@ -71,14 +82,26 @@ have run it. Extensions mark this through `Retryable` and the scope of the error
   ([Dropped connections](../reference/protocol.md#dropped-connections)). When that fails too, it is
   not safe to retry. A model pool still moves to its next member, so each member can add a second
   send.
-- A model request the upstream never received, because the path under a warm connection had died, is
-  also sent once more on the same account, so the conversation keeps its prompt cache and the account
-  is not rested. When that send cannot connect either, the request may move on.
+- A model request of which the upstream acknowledged nothing, because the path under a warm
+  connection had died, is also sent once more on the same account, so the conversation keeps its
+  prompt cache and the account is not rested. When that send cannot connect either, the request may
+  move on. Once it has connected, a failure without an answer does not move the request to another
+  account, since the upstream may have run the first send when only its replies were lost. An answer
+  such as a 429 or 503 still does, and a model pool still goes to its next member.
 - Any other 5xx is not retried, because the upstream may have run the request and billed for it.
 - A 401 on a sign-in account first renews the credential and retries once.
 - A prompt over the model's context window fails that request alone and blocks nothing.
 
 Once any byte of the reply has reached the client, nothing moves; the reply ends with the error.
+
+A stream with no reply after 50 seconds is sent its 200 and keep-alives (`keepStreamOpen`). They are
+not part of the reply, so the request can still move. Claude Code 2.1 ends and resends a request that
+gets no byte for 5 minutes, and many proxies end one after 1. The 50 seconds are there because the
+client loses the status and headers of an error that comes later. Codex 0.180 waits for headers
+without a limit, but after them it ends a stream with no event for 5 minutes and does not count
+comments, so it gets events. It also ignores an `error` event, so its streams end with
+`response.failed`. Its WebSocket has the same limit from the start of a turn, so a quiet turn there gets
+`{"type":"keepalive"}` every 15 seconds.
 
 A provider whose upstream keeps failing (5xx, overloads, timeouts, unreachable) is paused after
 `routing.pause_provider_after` failures in a row across the accounts that send to it. After 5 seconds a
@@ -139,6 +162,10 @@ a key derived from the start of the conversation (`conversation.go`). A conversa
 of its own, or whose bound account cannot serve, tries the account of its parent session, then of
 a conversation it continues; the first that can serve wins. The bound account is used while it can
 serve; otherwise the conversation moves and is bound where it was served.
+
+A conversation that a chain moved to an API key goes back as soon as an account that is not billed per
+token, in an earlier step, can serve. Staying would keep its cache and keep paying for up to an hour
+after its last request. Other fallbacks stay where they are.
 
 ## Session pins
 

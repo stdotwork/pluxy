@@ -2,16 +2,7 @@ import { chmod, stat } from "node:fs/promises";
 import { connect, createServer, type Socket } from "node:net";
 import { dirname, join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import {
-  type Core,
-  closeSettings,
-  freePort,
-  goTo,
-  openPanel,
-  settingsModal,
-  signIn,
-  useCore,
-} from "./support";
+import { type Core, freePort, goTo, openPanel, signIn, useCore } from "./support";
 
 const home = useCore();
 const other = useCore();
@@ -20,8 +11,13 @@ async function openDevices(page: Page, core: Core) {
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Devices");
-  return settingsModal(page);
+  return page.locator("body");
 }
+
+const addIn = (page: Page) =>
+  (page.viewportSize()?.width ?? 1280) < 700
+    ? page.locator('[data-node="add"]')
+    : page.getByRole("button", { name: "Add a computer" });
 
 const dialogOf = (page: Page) => page.getByRole("dialog", { name: "Add a computer" });
 
@@ -46,7 +42,7 @@ test("a join code made in one panel links another pluxy from its own panel, once
   context,
 }) => {
   const atHome = await openDevices(page, home);
-  await atHome.getByRole("button", { name: "Add a computer" }).click();
+  await addIn(page).click();
   const dialog = dialogOf(page);
   await expect(dialog.getByText(/only listens on this computer/)).toBeVisible();
   await dialog.getByLabel(/an address that leads to this pluxy/).fill(home.base);
@@ -62,7 +58,7 @@ test("a join code made in one panel links another pluxy from its own panel, once
   await atOther.getByLabel("Join code or address").fill(command);
   await atOther.getByLabel("Name for this computer").fill("second");
   await atOther.getByRole("button", { name: "Link", exact: true }).click();
-  await expect(atOther.getByRole("region", { name: "Your home" }).getByText("Online").first()).toBeVisible();
+  await expect(atOther.locator('[data-node="home"]')).toBeVisible();
 
   await expect(dialog.getByText("second is linked.")).toBeVisible();
   await dialog.getByRole("button", { name: "Done" }).click();
@@ -73,6 +69,7 @@ test("a join code made in one panel links another pluxy from its own panel, once
   const linked = await home.mgmt<{ devices: { name: string; code?: string }[] }>("GET", "/devices");
   expect(linked.body.devices.map((d) => [d.name, typeof d.code])).toEqual([["second", "string"]]);
 
+  await atOther.locator('[data-node="home"]').click();
   await atOther.getByRole("button", { name: "Unlink" }).click();
   await atOther.getByRole("button", { name: "Yes, unlink" }).click();
   await atOther.getByRole("button", { name: "Link to a home" }).click();
@@ -80,7 +77,7 @@ test("a join code made in one panel links another pluxy from its own panel, once
   await atOther.getByRole("button", { name: "Link", exact: true }).click();
   await expect(atOther.getByText("This join code is used up.", { exact: false })).toBeVisible();
 
-  await atHome.getByRole("button", { name: "Add a computer" }).click();
+  await addIn(page).click();
   await dialog.getByLabel(/an address that leads to this pluxy/).fill(home.base);
   await dialog.getByRole("button", { name: "Make the command" }).click();
   const revoked = await shownCommand(page);
@@ -108,7 +105,7 @@ const linkState = async () => (await other.mgmt<{ state: string }>("GET", "/link
 
 async function makeCommand(page: Page) {
   const modal = await openDevices(page, home);
-  await modal.getByRole("button", { name: "Add a computer" }).click();
+  await addIn(page).click();
   const dialog = dialogOf(page);
   await dialog.getByLabel(/an address that leads to this pluxy/).fill(home.base);
   await dialog.getByRole("button", { name: "Make the command" }).click();
@@ -157,6 +154,14 @@ async function slowWay(target: string) {
   };
 }
 
+async function tabToAdd(page: Page, key: "Tab" | "Shift+Tab" = "Tab") {
+  const add = addIn(page);
+  if ((await add.getAttribute("tabindex")) !== "-1") return tabTo(page, add, key);
+  await tabTo(page, page.locator('[data-part="devices-map"] [tabindex="0"]'), key);
+  await page.keyboard.press("End");
+  await expect(add).toBeFocused();
+}
+
 async function tabTo(page: Page, target: ReturnType<typeof dialogOf>, key: "Tab" | "Shift+Tab" = "Tab") {
   const reached = () => target.evaluate((el) => el === document.activeElement);
   for (let i = 0; i < 80 && !(await reached()); i++) await page.keyboard.press(key);
@@ -184,7 +189,7 @@ for (const size of SIZES) {
       const address = dialog.getByLabel(/an address that leads to this pluxy/);
       await askAs("desk");
       await expect(modal.getByRole("article", { name: "Link request from desk" })).toBeVisible();
-      await tabTo(page, modal.getByRole("button", { name: "Add a computer" }));
+      await tabToAdd(page);
       await page.keyboard.press("Enter");
       await expect(dialog.getByRole("button", { name: "Approve" })).toBeFocused();
       await tabTo(page, dialog.getByRole("button", { name: "Decline" }));
@@ -207,14 +212,14 @@ for (const size of SIZES) {
       await expect(dialog.getByText("laptop is linked.")).toHaveCount(0);
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
-      await expect(modal.getByRole("button", { name: "Add a computer" })).toBeFocused();
+      await expect(addIn(page)).toBeFocused();
     });
 
     test("by keyboard, a control on the page that goes away with its row hands the focus to Add a computer", async ({
       page,
     }) => {
       const modal = await openDevices(page, home);
-      const add = modal.getByRole("button", { name: "Add a computer" });
+      const add = addIn(page);
       const answer = async (name: string, press: "Approve" | "Decline") => {
         await home.mgmt("POST", "/devices/linking", {});
         expect((await other.mgmt("POST", "/link", { address: home.base, name })).status).toBe(202);
@@ -225,7 +230,7 @@ for (const size of SIZES) {
         await expect(row).toHaveCount(0);
         await expect(add).toBeFocused();
       };
-      await tabTo(page, add);
+      await tabToAdd(page);
       await answer("desk", "Decline");
       expect(await linkState()).toBe("none");
       const stop = async () => {
@@ -235,7 +240,6 @@ for (const size of SIZES) {
         await expect(add).toBeFocused();
       };
       await stop();
-      await expect(modal.getByText("Not linked")).toBeVisible();
       await answer("laptop", "Approve");
       await expect(modal.getByRole("button", { name: /^laptop/ })).toBeVisible();
       expect(await linkState()).toBe("linked");
@@ -267,12 +271,12 @@ for (const size of SIZES) {
         await expect(modal.getByText(/^Linking…/)).toBeInViewport({ ratio: 1 });
 
         way.answer();
-        const pair = modal.locator(".devices-pair");
+        const pair = modal.locator('[data-node="home"]');
         await expect(pair).toBeFocused();
         const ring = await pair.evaluate((el) => {
           const style = getComputedStyle(el);
-          const card = el.closest(".setting-group-card")?.getBoundingClientRect();
-          if (!card) throw new Error("no card");
+          const card = el.closest("main")?.getBoundingClientRect();
+          if (!card) throw new Error("no page");
           const box = el.getBoundingClientRect();
           const reach = Number.parseFloat(style.outlineWidth) + Number.parseFloat(style.outlineOffset);
           return {
@@ -332,7 +336,7 @@ for (const size of SIZES) {
       await field.press("ControlOrMeta+a");
       await page.keyboard.type(`pluxy link ${await joinCode(1)}`);
       await page.keyboard.press("Enter");
-      await expect(modal.locator(".devices-pair")).toBeFocused();
+      await expect(modal.locator('[data-node="home"]')).toBeFocused();
       expect(await linkState()).toBe("linked");
     });
 
@@ -383,7 +387,7 @@ for (const size of SIZES) {
       await expect(opener).toBeFocused();
 
       await home.mgmt("POST", `/devices/requests/${await ask()}/approve`);
-      await expect(modal.locator(".devices-pair")).toBeFocused();
+      await expect(modal.locator('[data-node="home"]')).toBeFocused();
       expect(await linkState()).toBe("linked");
     });
 
@@ -473,8 +477,8 @@ for (const size of SIZES) {
         await page.evaluate(() => new Promise((painted) => setTimeout(painted, 200)));
         await expect(cancel).toBeDisabled();
         readAgain();
-        await expect(modal.getByRole("region", { name: "Your home" })).toBeVisible();
-        await expect(modal.locator(".devices-pair")).toBeFocused();
+        await expect(modal.locator('[data-node="home"]')).toBeVisible();
+        await expect(modal.locator('[data-node="home"]')).toBeFocused();
         expect(await linkState()).toBe("linked");
       } finally {
         way.close();
@@ -516,7 +520,7 @@ for (const size of SIZES) {
       }
     });
 
-    test("Settings closed and opened again while a slow home is asked says it is linking, then that it linked", async ({
+    test("Devices left and opened again while a slow home is asked says it is linking, then that it linked", async ({
       page,
     }) => {
       const way = await slowWay(home.base);
@@ -527,21 +531,19 @@ for (const size of SIZES) {
         await modal.getByLabel("Join code or address").fill(code);
         await modal.getByRole("button", { name: "Link", exact: true }).click();
         await expect.poll(way.asked).toBeGreaterThan(0);
-        await closeSettings(page);
+        await goTo(page, "Home");
         await goTo(page, "Devices");
 
         const underWay = modal.getByText(/^Linking with a join code, started .* has not answered yet\.$/);
         await expect(underWay).toBeVisible();
-        await expect(modal.getByText("Not linked")).toHaveCount(0);
         await expect(modal.getByRole("button", { name: "Link to a home" })).toHaveCount(0);
         await expect(page.locator("body")).not.toContainText(code);
         expect((await other.mgmt("DELETE", "/link")).status).toBe(409);
-        await expect(modal.getByText(/^Not while this pluxy is linking to a home/)).toBeVisible();
-        await expect(modal.getByRole("button", { name: "Add a computer" })).toHaveCount(0);
+        await expect(addIn(page)).toHaveCount(0);
         await expect(underWay).toBeVisible();
 
         way.answer();
-        await expect(modal.getByRole("region", { name: "Your home" })).toBeVisible();
+        await expect(modal.locator('[data-node="home"]')).toBeVisible();
         expect(await linkState()).toBe("linked");
       } finally {
         way.close();
@@ -571,7 +573,7 @@ for (const size of SIZES) {
       await expect(notice).toHaveCount(0);
       await page.keyboard.type(await joinCode(1));
       await page.keyboard.press("Enter");
-      await expect(modal.locator(".devices-pair")).toBeFocused();
+      await expect(modal.locator('[data-node="home"]')).toBeFocused();
       expect(await linkState()).toBe("linked");
     });
 
@@ -620,7 +622,7 @@ for (const size of SIZES) {
       await tabTo(page, opener);
       await ask();
       await approve();
-      await expect(modal.locator(".devices-pair")).toBeFocused();
+      await expect(modal.locator('[data-node="home"]')).toBeFocused();
       expect(await linkState()).toBe("linked");
     });
 
@@ -629,8 +631,8 @@ for (const size of SIZES) {
     }) => {
       const way = await slowWay(home.base);
       try {
-        const modal = await openDevices(page, other);
-        await modal.getByRole("button", { name: "Add a computer" }).click();
+        await openDevices(page, other);
+        await addIn(page).click();
         const dialog = dialogOf(page);
         await dialog.getByLabel(/an address that leads to this pluxy/).fill(other.base);
         const linking = other.mgmt("POST", "/link", { address: await joinCode(1, way.address) });
@@ -681,7 +683,7 @@ for (const size of SIZES) {
         await modal.getByLabel("Join code or address").fill(way.address.replace("127.0.0.1", "localhost"));
         await modal.getByRole("button", { name: "Ask to link" }).click();
         await expect.poll(way.asked).toBeGreaterThan(0);
-        await closeSettings(page);
+        await goTo(page, "Home");
         await goTo(page, "Devices");
         await expect(
           modal.getByText(/^Linking to the address you gave, started .* has not answered yet/),
@@ -711,13 +713,12 @@ for (const size of SIZES) {
         const stopped = modal.getByText(/^Linking failed .* closed before your home answered\. Link again/);
         await expect(stopped).toBeInViewport({ ratio: 1 });
         await expect(stopped.getByText("Details")).toHaveCount(0);
-        await expect(modal.getByText("Not linked")).toBeVisible();
 
         way.answer();
         await modal.getByRole("button", { name: "Link to a home" }).click();
         await field.fill(code);
         await modal.getByRole("button", { name: "Link", exact: true }).click();
-        await expect(modal.getByRole("region", { name: "Your home" })).toBeVisible();
+        await expect(modal.locator('[data-node="home"]')).toBeVisible();
       } finally {
         way.close();
       }
@@ -744,7 +745,7 @@ for (const scheme of ["light", "dark"] as const) {
         route.continue({ postData: { ...route.request().postDataJSON(), address: home.base } }),
       );
       const modal = await openDevices(page, home);
-      await modal.getByRole("button", { name: "Add a computer" }).focus();
+      await addIn(page).focus();
       await page.keyboard.press("Enter");
       const dialog = dialogOf(page);
       await shownCommand(page);
@@ -772,11 +773,11 @@ for (const scheme of ["light", "dark"] as const) {
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
       await expect(modal).toBeVisible();
-      await expect(modal.getByRole("button", { name: "Add a computer" })).toBeFocused();
+      await expect(addIn(page)).toBeFocused();
       await expect(modal.getByText("Join code for one computer")).toBeVisible();
       await page.unrouteAll({ behavior: "wait" });
       await modal.getByRole("button", { name: "Stop and end the join code" }).click();
-      await expect(modal.getByText("Let your other computers link to this pluxy")).toBeVisible();
+      await expect(addIn(page)).toBeVisible();
     });
   }
 }

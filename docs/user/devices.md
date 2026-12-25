@@ -133,15 +133,32 @@ nothing there. Run Tailscale with its own network interface, or give the home's 
 
 ## In the panel and the desktop app
 
-Settings, Devices does the same as the commands:
+**Devices** shows your home and its computers as one live map: which are online, which providers each
+one uses, and the requests running now. The thicker a line, the more requests in the last 24 hours.
 
 - On the home, **Add a computer** makes a join code and shows the command to run on the device. The
-  page lists valid join codes and waiting requests with their match phrases, to approve or decline,
-  and each device with its state, the providers it lacks, and its requests in the last hour and today.
-- On a device, **Link to a home** takes a join code or an address, and lists the homes pluxy finds.
+  page lists valid join codes and waiting requests with their match phrases, to approve or decline.
+- Select a computer to rename it, choose the accounts it may use, see its requests by tool, see what is
+  wrong and how to fix it, or unlink it. Select a provider to see which computers use it, and which of
+  its accounts cannot be lent.
+- With more than eight computers, the map keeps the busiest and those with a problem, and a list below
+  it holds them all, to filter by state or name.
+- On a device, **Link to a home** takes a join code or an address, and lists the homes pluxy finds. Once
+  linked, the map shows the home and this computer. While the home cannot be reached, the page says
+  what still works here and takes a new address.
 
 On first launch, the desktop app offers **On this computer, as a device of my home**, which starts
 pluxy and opens Link to a home.
+
+## Name a device
+
+A device takes the name of its computer, or the one given with `pluxy link --name`. No two computers
+of a home share a name: the second `macbook-air` becomes `macbook-air-2`. To give one another name,
+rename it in Devices, or on the home:
+
+```bash
+pluxy device rename macbook-air-2 studio
+```
 
 ## What a device gets from its home
 
@@ -157,11 +174,22 @@ A device can turn a lent account off and on, but cannot sign in to, edit or remo
 home. Account settings travel as the home has them, so a `base_url` or proxy only the home can reach
 does not work on the device.
 
+### Providers
+
 When a lent account's provider is not installed on the device, the device installs it by itself, at
-the home's version, but only a package that comes with pluxy or that the device sees as
-[verified](extensions.md#trust). Until the provider runs, the account shows `no_provider`, and its
-reason names the fix (`pluxy ext install <id>`, `pluxy ext enable <id>` or `pluxy ext list`).
-`pluxy device list` on the home shows which providers each device lacks.
+the home's version, when the package comes with pluxy or the device sees it as
+[verified](extensions.md#trust). That is so when it links, and when you later add an account of a new
+provider to the home. A failed install is tried again after 15 seconds, then less and less often, up to every
+10 minutes, and when the device reconnects.
+
+A provider nobody has verified, such as one the home installed from a URL, waits for you at the device,
+because it would run there as you. In **Devices** on the device, select **Look at them and install** to
+see what each may do first, or run `pluxy link providers` there.
+
+**Devices** on both computers shows how each missing provider gets on, and why one cannot be
+installed. On the home, **Try again now** or `pluxy device providers <device>` asks the device to try at
+once. Until its provider runs, the account shows `no_provider` on the device, and
+the panel says it once for all the accounts it concerns.
 
 Some accounts cannot be lent, such as an Antigravity sign-in with no Google Cloud project, or a
 sign-in that needs signing in again. `pluxy device list` on the home lists them with the reason.
@@ -211,7 +239,8 @@ Agent keys are not shared.
 The device applies the home's settings on top of its own config file and never writes them into
 it. Changing a managed setting on the device (`pluxy settings set routing.strategy=fill-first`,
 `pluxy chain set`, `pluxy ext enable`, and the same in the panel, where such rows say "Managed on your home") is refused
-with a message that names the home. Change it on the home and the device follows. While the home is
+with a message that names the home. Change it on the home and the device follows. The one exception:
+you can install an extension the home runs and the device lacks. While the home is
 offline, the device keeps routing with the last settings it got.
 
 The device runs the version of each extension the home runs. If it cannot get that version (for
@@ -232,7 +261,11 @@ offline and are sent when it reconnects. On the home, `pluxy usage --by device` 
 A device keeps serving with the credentials it already has. When a lent token expires, or the
 provider refuses it, the device asks the home for a new one. If none comes, the account shows
 `waiting_for_home` and requests go to other accounts. A request that only such an account could
-serve gets a 503 with `Retry-After: 10` and the code `waiting_for_home`.
+serve waits up to 9 seconds while the home may still answer, then gets a 503 with `Retry-After: 10` and
+the code `waiting_for_home`.
+
+After either computer slept, the device finds its home again within seconds of waking. A device whose
+clock is wrong still uses the accounts it is lent; its log says by how much the two clocks differ.
 
 `pluxy link status` shows the connection (`online`, `connecting` or `offline`), since when, the last
 error, and the accounts that are not at the home.
@@ -321,7 +354,7 @@ refresh tokens would sign the account out. To make another computer the home:
    `credentials_dir` says otherwise). A sign-in the old home renewed after the backup asks for a new
    sign-in on the new home.
 2. On the computer that becomes the home, run `pluxy home take-over <backup folder>`, or use the
-   same action in Settings, Devices. It checks every record first and changes nothing if one is
+   same action in Devices in the panel. It checks every record first and changes nothing if one is
    refused. It then unlinks from the old home and takes each sign-in as its own, under the same ID.
    Running it again after a partial run continues where it stopped.
 3. On every other device, run `pluxy unlink`, then link to the new home.

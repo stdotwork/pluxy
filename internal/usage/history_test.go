@@ -1,0 +1,100 @@
+package usage
+
+import (
+	"fmt"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+)
+
+func TestOlderPagesContinueFromTheDayFiles(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	var seq uint64
+	for back := 9; back >= 1; back-- {
+		day := now.AddDate(0, 0, -back)
+		var events []Event
+		for i := range 4 {
+			seq++
+			e := Event{Seq: seq, Timestamp: day.Add(time.Duration(i) * time.Minute), Model: fmt.Sprintf("m%d", i), Provider: "p/a"}
+			if back == 7 && i == 0 {
+				e.Failed, e.ErrorCode, e.Provider = true, "rate_limit", "p/b"
+			}
+			events = append(events, e)
+		}
+		if back == 5 {
+			events = append(events, Event{Timestamp: day, Model: "imported"})
+		}
+		appendEvents(t, filepath.Join(dir, day.Format(dayLayout)+daySuffix), events...)
+	}
+	s, err := openStore(Options{Dir: dir}, func() time.Time { return now }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for i := range 3 {
+		s.Add(Event{Timestamp: now.Add(-time.Duration(i) * time.Minute), Model: "today", Provider: "p/a"})
+	}
+
+	if at := s.KeptSince(); at == nil || !at.Equal(time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("kept since %v, want the first day on disk", at)
+	}
+
+	all := func(f Filter, limit int) (seqs []uint64) {
+		t.Helper()
+		var before uint64
+		for {
+			p := s.EventsBefore(f, before, limit)
+			for _, e := range p.Events {
+				seqs = append(seqs, e.Seq)
+			}
+			if !p.More {
+				return seqs
+			}
+			if len(p.Events) != limit || p.Next != seqs[len(seqs)-1] {
+				t.Fatalf("a page of %d before %d ends at %d with more to come: %v", len(p.Events), before, p.Next, seqs)
+			}
+			before = p.Next
+		}
+	}
+	for _, limit := range []int{1, 5, 7, 39, 100} {
+		seqs := all(Filter{}, limit)
+		if len(seqs) != 39 || seqs[0] != 39 || seqs[38] != 1 || !slices.IsSortedFunc(seqs, func(a, b uint64) int { return int(b) - int(a) }) {
+			t.Fatalf("pages of %d list %v, want 39 down to 1", limit, seqs)
+		}
+	}
+	for name, f := range map[string]Filter{
+		"provider":     {Provider: "p/b"},
+		"error code":   {ErrorCodes: []string{"rate_limit"}},
+		"between days": {Since: now.AddDate(0, 0, -7), Until: now.AddDate(0, 0, -7).Add(time.Minute)},
+	} {
+		if seqs := all(f, 2); !slices.Equal(seqs, []uint64{9}) {
+			t.Errorf("by %s: %v, want only 9", name, seqs)
+		}
+	}
+	if seqs := all(Filter{ErrorCodes: []string{"quota"}}, 2); seqs != nil {
+		t.Errorf("an error nobody met lists %v", seqs)
+	}
+}
+
+func TestARequestThatRanPastMidnightKeepsItsPlaceInTheList(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC)
+	late := time.Date(2026, 12, 20, 23, 59, 0, 0, time.UTC)
+	appendEvents(t, filepath.Join(dir, "2026-12-20.jsonl"), Event{Seq: 1, Timestamp: late.Add(-time.Hour)}, Event{Seq: 4, Timestamp: late, LatencyMS: 300_000})
+	appendEvents(t, filepath.Join(dir, "2026-12-21.jsonl"), Event{Seq: 2, Timestamp: late.Add(2 * time.Minute)}, Event{Seq: 3, Timestamp: late.Add(3 * time.Minute)},
+		Event{Seq: 5, Timestamp: late.Add(10 * time.Minute)})
+	s, err := openStore(Options{Dir: dir}, func() time.Time { return now }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	p := s.EventsBefore(Filter{}, 0, 2)
+	if len(p.Events) != 2 || p.Events[0].Seq != 5 || p.Events[1].Seq != 4 || !p.More {
+		t.Fatalf("first page %+v, want requests 5 and 4", p)
+	}
+	if p = s.EventsBefore(Filter{}, p.Next, 5); len(p.Events) != 3 || p.Events[0].Seq != 3 || p.More {
+		t.Fatalf("second page %+v, want requests 3, 2 and 1", p)
+	}
+}

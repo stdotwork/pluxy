@@ -32,6 +32,7 @@ type meter struct {
 
 	attempts int
 	open     bool
+	begun    time.Time
 	cur      llm.Tried
 	tried    []llm.Tried
 	done     bool
@@ -117,7 +118,7 @@ func (m *meter) attempt(a route.Attempt, trace string) {
 		m.ev.UpstreamModel = a.Model
 	}
 	m.attempts++
-	m.open, m.cur = true, llm.Tried{Account: a.Public, Provider: a.Extension, Model: a.Model}
+	m.open, m.begun, m.cur = true, time.Now(), llm.Tried{Account: a.Public, Provider: a.Extension, Model: a.Model}
 }
 
 const maxTried = 16
@@ -127,7 +128,7 @@ func (m *meter) attemptFailed(t llm.Tried) {
 		return
 	}
 	m.open = false
-	m.addTried(t)
+	m.addTried(usage.TimedAttempt(t, m.start, m.begun))
 }
 
 func (m *meter) addTried(t llm.Tried) {
@@ -234,7 +235,7 @@ func (m *meter) event(status int, result string) usage.Event {
 	if m.open {
 		m.cur.Result = result
 		if result != "ok" || m.attempts > 1 {
-			m.addTried(m.cur)
+			m.addTried(usage.TimedAttempt(m.cur, m.start, m.begun))
 		}
 	}
 	e.Tried = m.tried

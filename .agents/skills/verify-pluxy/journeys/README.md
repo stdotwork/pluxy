@@ -19,7 +19,7 @@ Run one with `pv panel journeys/<name>.journey.ts`. It drives headless Chromium 
 | `all-pages` | `pv up -pool -store -pieces` | Every route, link, palette entry and shortcut opens without an error. Takes about ten minutes |
 | `cache-keeper` | [First-party packages](../features/first-party.md) | The "Chats kept warm" card, with no prompt text |
 | `commands` | `pv up -commands` | Running and stopping an extension's command |
-| `devices` | `pv up-linked` | A home's devices in each view (`PV_DEVICE` names one), and a device's usage |
+| `devices` | `pv up-linked` | A home's Devices map, a device's details (`PV_DEVICE` names one), and its usage |
 | `extensions-live` | `pv up` | The list follows changes made elsewhere |
 | `extensions-look` | `pv up -store -pieces` | Screenshots of the store; changes nothing |
 | `extensions-store` | `pv up -store -pieces` | Installing, updating, rolling back and removing |
@@ -38,7 +38,7 @@ Run one with `pv panel journeys/<name>.journey.ts`. It drives headless Chromium 
 | `requests` | `pv up` | Requests that worked and failed, by trace ID |
 | `requests-usage` | `pv up -pool` | Filters, costs, breakdowns and history |
 | `root-address` | `pv up` | Core's bare address opens the panel |
-| `routing-preview` | `pv up` | The routing preview sends nothing |
+| `routing-preview` | `pv up` | The picture of the order sends nothing |
 | `settings-cas` | `pv up -demo` | A setting changed elsewhere while the page is open |
 | `settings-vocabulary` | `pv up -demo`, settings below | The words Settings uses |
 | `setup` | `pv up -first-run` | First-run setup |

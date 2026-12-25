@@ -35,7 +35,7 @@ const (
 func main() {
 	if err := sdk.Serve(sdk.Extension{ID: id, Version: version, Login: login, LoginMethods: loginMethods, Lease: lease, Generate: maskGoogle(generate), CountTokens: maskGoogle(countTokens), Models: listModels, Check: check, Quota: quota, Endpoint: maskGoogle(endpointCall), StoredResponses: onResponsesWire, EndpointFormats: []string{llm.FormatOpenAIResponsesCompact, llm.FormatOpenAIResponsesInputTokens, llm.FormatOpenAIEmbeddings, llm.FormatGeminiEmbedContent, llm.FormatGeminiBatchEmbedContents, llm.FormatOpenAIImagesGenerations, llm.FormatOpenAIImagesEdits, llm.FormatOpenAIAudioSpeech, llm.FormatOpenAIAudioTranscriptions, llm.FormatOpenAIAudioTranslations, llm.FormatOpenAIREST, llm.FormatXAIVideosRetrieve, llm.FormatXAIVideosEdits, llm.FormatXAIVideosExtensions},
 		SendsNative: nativeonly.Formats(),
-		Catalogue:   &protocol.Catalogue{Any: true}, PayloadChannel: "openai",
+		Catalogue:   &protocol.Catalogue{Any: true}, PayloadChannel: "openai", HeadersWithReply: true,
 		Credential: &protocol.CredentialShape{KeyPrefixes: []string{"sk-svcacct-", "sk-admin-", "sk-proj-", "sk-or-v1-", "sk-kimi-", "sk-", "xai-", "gsk_"}}}); err != nil {
 		fmt.Fprintln(os.Stderr, "openai-compatible:", err)
 		os.Exit(1)
@@ -527,10 +527,6 @@ var formatNames = map[string]string{
 	llm.FormatOpenAIResponses:   "OpenAI Responses",
 	llm.FormatAnthropicMessages: "Anthropic Messages",
 	llm.FormatGeminiGenerate:    "Gemini GenerateContent",
-}
-
-func buildBody(req llm.Request, target string, s settings) ([]byte, *llm.Translation, error) {
-	return buildBodyFor(req, target, s, "")
 }
 
 func buildBodyFor(req llm.Request, target string, s settings, cacheScope string) ([]byte, *llm.Translation, error) {

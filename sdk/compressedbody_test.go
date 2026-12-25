@@ -519,7 +519,9 @@ func TestHeaderLimitWaitsForACompressedUpload(t *testing.T) {
 						if _, err := io.ReadFull(r.Body, buf); err != nil {
 							break
 						}
-						time.Sleep(pause)
+						if time.Since(start) < 2*limit {
+							time.Sleep(pause)
+						}
 					}
 					if took := time.Since(start); took < 2*limit || r.Header.Get("Content-Encoding") != coding {
 						t.Errorf("a %q body arrived in %s, want a %s one that takes over twice the %s limit", r.Header.Get("Content-Encoding"), took, coding, limit)

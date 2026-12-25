@@ -44,12 +44,51 @@ type Device struct {
 	// gets every account.
 	LimitedTo *[]string `json:"limited_to,omitempty"`
 
+	// Providers says how the device gets on with each of MissingProviders. It is left out until the
+	// device reports it, which one with an older pluxy never does.
+	Providers []MissingProvider `json:"providers,omitempty"`
+
 	Requests *DeviceRequests `json:"requests,omitempty"`
 
 	// Status is what the device last reported of its own accounts and packages, kept until
 	// this home stops or the device is removed.
 	Status *DeviceStatus `json:"status,omitempty"`
 }
+
+// MissingProvider is an extension that accounts lent by the home need and the device does not run.
+type MissingProvider struct {
+	ID      string     `json:"id"`
+	Title   string     `json:"title,omitempty"`
+	State   string     `json:"state"`
+	Why     string     `json:"why,omitempty"`
+	RetryAt *time.Time `json:"retry_at,omitempty"`
+
+	// Gate is what a person on the device must have seen before it installs a package no key it
+	// trusts has verified. It is set only in LinkStatus, once the device has read the package.
+	Gate *Gate `json:"gate,omitempty"`
+}
+
+// InstallProvidersRequest is the body of POST /link/providers. Allow names the unverified packages a
+// person was shown and accepts.
+type InstallProvidersRequest struct {
+	Allow []ProviderConsent `json:"allow,omitempty"`
+}
+
+type ProviderConsent struct {
+	ID     string `json:"id"`
+	SHA256 string `json:"sha256"`
+}
+
+const (
+	ProviderQueued      = "queued"
+	ProviderInstalling  = "installing"
+	ProviderFailed      = "failed"
+	ProviderNeedsOK     = "needs_ok"
+	ProviderNeedsUpdate = "needs_update"
+	ProviderUnavailable = "unavailable"
+	ProviderOff         = "off"
+	ProviderNotRunning  = "not_running"
+)
 
 type DeviceStatus struct {
 	ReportedAt   time.Time       `json:"reported_at"`
@@ -80,6 +119,50 @@ type DevicePackage struct {
 type DeviceRequests struct {
 	LastHour int64 `json:"last_hour"`
 	Today    int64 `json:"today"`
+}
+
+// ComputerRequest is a request a computer is serving now.
+type ComputerRequest struct {
+	ID        string    `json:"id"`
+	StartedAt time.Time `json:"started_at"`
+	Model     string    `json:"model,omitempty"`
+	Provider  string    `json:"provider,omitempty"`
+	Account   string    `json:"account,omitempty"`
+	KeyID     string    `json:"key_id,omitempty"`
+	Label     string    `json:"label,omitempty"`
+}
+
+// ComputersRunning is the data of an EventComputersRunning event: every request Computer serves
+// now. Computer is empty for the pluxy that sends the event.
+type ComputersRunning struct {
+	Computer string            `json:"computer"`
+	Running  []ComputerRequest `json:"running"`
+}
+
+// ComputersTraffic is what GET /devices/traffic answers: the requests of the last Hours hours, in
+// whole hours from Since, of this pluxy and of each device linked to it.
+type ComputersTraffic struct {
+	Since     time.Time         `json:"since"`
+	Hours     int               `json:"hours"`
+	Computers []ComputerTraffic `json:"computers"`
+}
+
+type ComputerTraffic struct {
+	Computer string            `json:"computer"`
+	Requests int64             `json:"requests"`
+	Hourly   []int64           `json:"hourly"`
+	Uses     []ComputerUse     `json:"uses"`
+	Running  []ComputerRequest `json:"running"`
+}
+
+// ComputerUse counts the requests one client key sent to one account from a computer.
+type ComputerUse struct {
+	Provider string `json:"provider,omitempty"`
+	Account  string `json:"account,omitempty"`
+	KeyID    string `json:"key_id,omitempty"`
+	Label    string `json:"label,omitempty"`
+	Requests int64  `json:"requests"`
+	Failed   int64  `json:"failed,omitempty"`
 }
 
 // LinkRequest is a device asking to link, waiting for a person on the home.
@@ -204,6 +287,11 @@ type DeviceRemoved struct {
 	Keys   []LentKey `json:"keys"`
 }
 
+// RenameDevice is the body of PATCH /devices/{id} that gives a device another name.
+type RenameDevice struct {
+	Name string `json:"name"`
+}
+
 type DeviceLimit struct {
 	LimitedTo *[]string `json:"limited_to"`
 }
@@ -291,6 +379,9 @@ type LinkStatus struct {
 	LastError  string       `json:"last_error,omitempty"`
 	Attempt    *LinkAttempt `json:"attempt,omitempty"`
 	Ended      *LinkEnded   `json:"ended,omitempty"`
+
+	// Providers are the extensions the home's accounts need and this device does not run.
+	Providers []MissingProvider `json:"providers,omitempty"`
 
 	Addresses    []LinkAddress `json:"addresses,omitempty"`
 	AccountsHere []AccountHere `json:"accounts_here,omitempty"`

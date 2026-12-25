@@ -45,12 +45,12 @@ for (const theme of THEMES) {
       expect(await unreadable(page, ".activity-day-heading, .activity-end")).toEqual([]);
     });
 
-    test(`the Usage chart's labels, readout and legend are readable: ${name}`, async ({ page }) => {
+    test(`the Usage chart's labels, legend and facts are readable: ${name}`, async ({ page }) => {
       await open(page, theme, appearance, "usage");
       expect(
         await unreadable(
           page,
-          ".usage-chart .chart-label, .usage-readout, .usage-chart .chart-legend, .usage-step",
+          ".usage-panel .ch-tick-value, .usage-panel .ch-legend-item, .usage-facts span",
         ),
       ).toEqual([]);
     });
@@ -60,7 +60,7 @@ for (const theme of THEMES) {
       expect(
         await unreadable(
           page,
-          ".usage-tile-label, .usage-tile-value, .usage-tile-sub, .usage-percent, .usage-breakdown td[data-failed]",
+          ".usage-tile-label, .usage-tile-value, .usage-tile-sub, .usage-percent, .usage-breakdown td[data-failed], .usage-soft, .usage-card header p, .usage-mover-percent span",
         ),
       ).toEqual([]);
     });
@@ -91,7 +91,7 @@ for (const theme of THEMES) {
           },
         }),
       );
-      await open(page, theme, appearance, "settings/logging/log");
+      await open(page, theme, appearance, "logs");
       expect(
         await unreadable(
           page,

@@ -39,6 +39,7 @@ func init() {
 	}
 	commandExamples["device decline"] = []example{{"pluxy device decline amber-otter-maple", "turn the request with this match phrase down"}}
 	commandExamples["device show"] = []example{{"pluxy device show laptop", "the accounts and packages of the device named laptop, and their state"}}
+	commandExamples["device rename"] = []example{{"pluxy device rename laptop studio", "call the device named laptop studio, here and on the device"}}
 	commandExamples["device remove"] = []example{{"pluxy device remove laptop", "unlink the device named laptop"}}
 	commandExamples["link"] = []example{
 		{"pluxy link", "look for homes on the machines your networks see, such as your tailnet, and offer to link to one"},
@@ -48,9 +49,11 @@ func init() {
 	}
 	commandExamples["device accounts"] = []example{{"pluxy device accounts laptop work-claude,work-codex", "lend the laptop only these two accounts"}}
 	commandExamples["link status"] = []example{{"pluxy link status", "the home this pluxy is linked to, and whether it is online"}}
+	commandExamples["link providers"] = []example{{"pluxy link providers", "install the providers the home's accounts need and this device lacks"}}
+	commandExamples["device providers"] = []example{{"pluxy device providers nas", "ask the device named nas to install the providers it lacks"}}
 	commandExamples["unlink"] = []example{{"pluxy unlink", "unlink from the home, or withdraw a request still waiting"}}
 	commandExamples["home take-over"] = []example{{"pluxy home take-over ./backup/credentials", "make this pluxy the home: unlink from the old one and take the sign-ins in its credentials folder copy"}}
-	for _, words := range []string{"device approve", "device decline", "device show", "device remove", "device accounts"} {
+	for _, words := range []string{"device approve", "device decline", "device show", "device rename", "device remove", "device accounts", "device providers"} {
 		listingSteps[words] = listingStep{status: http.StatusNotFound, next: "pluxy device list shows the devices and the link requests"}
 	}
 }
@@ -96,6 +99,12 @@ func deviceCommands() []command {
 		{words: "device accounts", aliases: []string{"devices accounts"}, args: []string{"device", "all|none|ids"}, routes: []string{"GET /devices", "PATCH /devices/{id}"},
 			summary: "choose which accounts a device gets: all (the default), none, or only these account IDs (id,id); one it loses is removed there",
 			run:     runDeviceAccounts},
+		{words: "device rename", aliases: []string{"devices rename"}, args: []string{"device", "name"}, routes: []string{"GET /devices", "PATCH /devices/{id}"},
+			summary: "give a linked device, named by its name or ID, another name; no two computers of a home have the same one",
+			run:     runDeviceRename},
+		{words: "device providers", aliases: []string{"devices providers"}, args: []string{"device"}, routes: []string{"GET /devices", "POST /devices/{id}/providers"},
+			summary: "ask a linked device, named by its name or ID, to install the providers it lacks now rather than when it next tries by itself",
+			run:     runDeviceProviders},
 		{words: "device remove", aliases: []string{"devices remove"}, args: []string{"device"}, routes: []string{"GET /devices", "DELETE /devices/{id}"},
 			summary: "unlink a device, named by its name or ID: its link token stops working, and a device online is told at once",
 			run:     runDevicesRemove},
@@ -112,6 +121,12 @@ func deviceCommands() []command {
 				var s management.LinkStatus
 				return x.call(http.MethodGet, "/link", nil, nil, &s, func() { printLinkStatus(x, s) })
 			}},
+		{words: "link providers", routes: []string{"POST /link/providers", "GET /link"},
+			summary: "install the providers this device lacks and its home's accounts need; one that no key pluxy trusts has verified is shown first and needs your OK",
+			flags: func(fs *flag.FlagSet, o *opts) {
+				consentFlags(fs, o, "allow unverified providers after showing what each asks for")
+			},
+			run: runLinkProviders},
 		{words: "home take-over", args: []string{"backup"}, routes: []string{"POST /home/take-over"},
 			summary: "make this pluxy the home after its old home is gone for good: unlink from the old home, and take the sign-ins in the backup folder (a copy of the old home's credentials folder) as this pluxy's own; then other devices run pluxy unlink and pluxy link to this pluxy",
 			run:     runHomeTakeOver},
@@ -434,6 +449,21 @@ func runDeviceAccounts(x *invocation) error {
 	})
 }
 
+func runDeviceRename(x *invocation) error {
+	var r management.DevicesReply
+	if _, err := x.client.Call(x.ctx, http.MethodGet, "/devices", nil, nil, &r); err != nil {
+		return err
+	}
+	found, err := findDevice(r, x.args[0])
+	if err != nil {
+		return err
+	}
+	var d management.DeviceReply
+	return x.call(http.MethodPatch, management.DevicePath(found.ID), nil, map[string]string{"name": x.args[1]}, &d, func() {
+		x.printf("%s is now named %s\n", x.cell(found.Name), x.cell(d.Device.Name))
+	})
+}
+
 func deviceGets(x *invocation, d management.Device) string {
 	switch {
 	case d.LimitedTo == nil:
@@ -490,6 +520,11 @@ func runDeviceShow(x *invocation) error {
 	}
 	if d.Code != "" {
 		x.printf("it joined with join code %s at %s\n", d.Code, d.LinkedAt.Local().Format(time.DateTime))
+	}
+	if len(d.Providers) > 0 {
+		x.printf("\n")
+		printProviders(x, d.Providers)
+		x.printf("\n")
 	}
 	s := d.Status
 	if s == nil {
@@ -860,6 +895,9 @@ func printLinkStatus(x *invocation, s management.LinkStatus) {
 		}
 		if s.Connection == management.ConnectionOffline {
 			x.printf("if your home has a new address, run: pluxy link <address>\n")
+		}
+		if len(s.Providers) > 0 {
+			printProviders(x, s.Providers)
 		}
 		if len(s.Addresses) > 1 {
 			x.printf("addresses of your home:\n")

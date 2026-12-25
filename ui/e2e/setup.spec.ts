@@ -92,7 +92,7 @@ test("the browser's Back goes to the step before, a reload stays, and a computer
   await expect(page).toHaveURL(/#\/setup$/);
   await page.getByRole("link", { name: "Use its accounts here", exact: true }).click();
   await expect(page.getByLabel("Join code or address")).toBeFocused();
-  await page.getByRole("button", { name: "Close settings", exact: true }).click();
+  await page.goBack();
   await at("accounts");
 });
 

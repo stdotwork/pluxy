@@ -45,7 +45,7 @@ func runAccountList(x *invocation) error {
 				until = "tries again " + a.Health.NextCheck.Local().Format(time.DateTime)
 			}
 			rows = append(rows, []string{a.ID, cmp.Or(a.Name, a.Label, a.ID), a.PublicID, dash(a.Extension), accountview.Access(a.Kind), accountSource(a), health, quotaCell(a.Quota), until,
-				accountWhy(a), accountview.HealthFix(a.ID, a.Extension, a.Health.Action)})
+				accountWhy(a), accountview.HealthFix(a.ID, a.Extension, a.Health)})
 		}
 		x.table(rows)
 	})

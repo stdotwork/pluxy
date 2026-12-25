@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -388,6 +389,208 @@ func TestSocketOnADeadPathIsRetrySafeOnlyBeforeItsFirstFrame(t *testing.T) {
 				t.Error("the session kept the dead socket")
 			}
 		})
+	}
+}
+
+type deadUploads struct {
+	dead    atomic.Bool
+	write   func(*deadUploadConn) error
+	readErr error
+}
+
+type deadUploadConn struct {
+	net.Conn
+	*deadUploads
+	got    chan struct{}
+	close  sync.Once
+	closed chan struct{}
+}
+
+func (c *deadUploadConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	switch {
+	case !c.dead.Load() || errors.Is(err, net.ErrClosed):
+	case err != nil:
+		return 0, c.readErr
+	default:
+		c.got <- struct{}{}
+	}
+	return n, err
+}
+
+func (c *deadUploadConn) Write(p []byte) (int, error) {
+	if !c.dead.Load() {
+		return c.Conn.Write(p)
+	}
+	return 0, c.write(c)
+}
+
+func (c *deadUploadConn) Close() error {
+	c.close.Do(func() { close(c.closed) })
+	return c.Conn.Close()
+}
+
+func timedOutIn(op string) error {
+	return &net.OpError{Op: op, Net: "tcp", Err: syscall.ETIMEDOUT}
+}
+
+type uploadDeath struct {
+	name     string
+	readErr  error
+	write    func(*deadUploadConn) error
+	answered bool
+}
+
+var uploadDeaths = []uploadDeath{
+	{name: "the reader is told", readErr: timedOutIn("read"), write: func(c *deadUploadConn) error {
+		_ = c.SetReadDeadline(time.Now())
+		<-c.closed
+		return net.ErrClosed
+	}},
+	{name: "the reader is told after the write failed", readErr: timedOutIn("read"), write: func(c *deadUploadConn) error {
+		_ = c.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+		return &net.OpError{Op: "write", Net: "tcp", Err: syscall.EPIPE}
+	}},
+	{name: "the writer is told after the read ended", readErr: io.EOF, write: func(c *deadUploadConn) error {
+		_ = c.SetReadDeadline(time.Now())
+		<-c.closed
+		return timedOutIn("write")
+	}},
+	{name: "the upstream had answered", readErr: timedOutIn("read"), answered: true, write: func(c *deadUploadConn) error {
+		<-c.got
+		time.Sleep(100 * time.Millisecond)
+		return timedOutIn("write")
+	}},
+}
+
+func (d uploadDeath) begin(uploads *deadUploads, upstream *websocket.Conn) {
+	uploads.readErr = d.readErr
+	uploads.write = func(c *deadUploadConn) error {
+		if d.answered {
+			_ = upstream.Write(context.Background(), websocket.MessageText, []byte(rateLimitsFrame))
+		}
+		return d.write(c)
+	}
+	uploads.dead.Store(true)
+}
+
+func dieDuringUploads(t *testing.T) *deadUploads {
+	t.Helper()
+	uploads := &deadUploads{}
+	old := wsClient
+	wsClient = newWSClient(func(tr *http.Transport) {
+		dial := tr.DialContext
+		tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			c, err := dial(ctx, network, addr)
+			if err != nil {
+				return nil, err
+			}
+			return &deadUploadConn{Conn: c, deadUploads: uploads, got: make(chan struct{}, 1), closed: make(chan struct{})}, nil
+		}
+	})
+	t.Cleanup(func() { wsClient = old })
+	return uploads
+}
+
+func TestSocketThatDiesDuringTheUploadIsRetrySafeOnlyWithoutAnAnswer(t *testing.T) {
+	for _, death := range uploadDeaths {
+		t.Run(death.name, func(t *testing.T) {
+			uploads := dieDuringUploads(t)
+			upstream := make(chan *websocket.Conn, 1)
+			f := newFakeWS(t)
+			f.replies = func(c *websocket.Conn, _ []byte) { upstream <- c }
+			s, acct := wsSessionFor(t, f, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"})
+			a, _ := accountOf(acct.Credential)
+			call := sdk.Call{Account: acct, Request: wsRequest(t, `{"model":"gpt-test","input":[]}`)}
+			ur, err := buildRequest(call.Request, acct.ID, settingsOf(t, acct), a, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			socket, err := s.dial(context.Background(), call.Request, ur, settingsOf(t, acct), a, &sdk.Stream{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := socket.c.Write(context.Background(), websocket.MessageText, []byte(`{}`)); err != nil {
+				t.Fatal(err)
+			}
+			death.begin(uploads, <-upstream)
+			err = s.Turn(context.Background(), call, &sdk.Stream{})
+			var e *llm.Error
+			lost := errors.As(err, &e) && e.ProviderCode == openairesponses.CodeUpstreamWebsocketLost
+			if sdk.Retryable(err) == death.answered || lost != death.answered {
+				t.Errorf("the turn ended with %v; want it retry-safe without an answer and upstream_websocket_lost after one", err)
+			}
+			if s.current() != nil {
+				t.Error("the session kept the dead socket")
+			}
+		})
+	}
+}
+
+func TestFailedWriteWaitsNoLongerThanItsTurn(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	c := &wsConn{msgs: make(chan []byte), ended: make(chan struct{})}
+	if err := c.refusedWrite(ctx, net.ErrClosed, time.Now()); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a failed write whose reader never ends gave %v, want the turn's own end", err)
+	}
+}
+
+func TestSocketOverTLSKeepsItsTimeout(t *testing.T) {
+	srv := httptest.NewTLSServer(newFakeWS(t).Config.Handler)
+	t.Cleanup(srv.Close)
+	old := wsClient
+	wsClient = newWSClient(func(tr *http.Transport) {
+		tr.TLSClientConfig = srv.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+	})
+	t.Cleanup(func() { wsClient = old })
+	s, acct := wsSessionFor(t, &fakeWS{Server: srv}, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"})
+	a, _ := accountOf(acct.Credential)
+	req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
+	ur, err := buildRequest(req, acct.ID, settingsOf(t, acct), a, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.dial(context.Background(), req, ur, settingsOf(t, acct), a, &sdk.Stream{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.keeper == nil {
+		t.Fatal("the socket cannot see its connection's timeout")
+	}
+	_ = c.keeper.keep(timedOutIn("write"))
+	if err := c.timeoutOr(net.ErrClosed); !errors.Is(err, syscall.ETIMEDOUT) {
+		t.Errorf("a timeout of the connection was reported as %v", err)
+	}
+}
+
+func TestTimeoutIsKeptUnderEveryLayerOfTLS(t *testing.T) {
+	keeper := &timeoutKeeper{}
+	c := net.Conn(keeper)
+	for layers := range 3 {
+		if got := keeperOf(c); got != keeper {
+			t.Errorf("under %d layers of TLS the keeper was not found; an https:// proxy adds one", layers)
+		}
+		c = tls.Client(c, nil)
+	}
+	if got := keeperOf(tls.Client(&net.TCPConn{}, nil)); got != nil {
+		t.Errorf("a connection without a keeper gave %v", got)
+	}
+}
+
+func TestSocketThatNeverOpensIsRetrySafe(t *testing.T) {
+	old := wsDialTimeout
+	wsDialTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { wsDialTimeout = old })
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(release) })
+	s, acct := wsSessionFor(t, &fakeWS{Server: srv}, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"})
+	err := s.Turn(context.Background(), sdk.Call{Account: acct, Request: wsRequest(t, `{"model":"gpt-test","input":[]}`)}, &sdk.Stream{})
+	var e *llm.Error
+	if !errors.As(err, &e) || e.Code != llm.CodeUnavailable || !e.Retryable {
+		t.Errorf("the turn ended with %v; want a retryable unavailable, as the turn was never sent", err)
 	}
 }
 

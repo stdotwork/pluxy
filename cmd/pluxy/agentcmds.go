@@ -36,7 +36,7 @@ func runAccountShow(x *invocation) error {
 			{"DISABLED", yesNo(a.Disabled)},
 			{"HEALTH", health},
 			{"WHY", accountview.HealthWhy(a.Health)},
-			{"FIX", accountview.HealthFix(a.ID, a.Extension, a.Health.Action)},
+			{"FIX", accountview.HealthFix(a.ID, a.Extension, a.Health)},
 			{"QUOTA", quotaCell(a.Quota)},
 			{"PRIORITY", strconv.Itoa(a.Priority)},
 			{"ACTIVE REQUESTS", strconv.Itoa(a.ActiveRequests)},

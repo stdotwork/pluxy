@@ -20,9 +20,26 @@ type Requests struct {
 	mu    sync.Mutex
 	open  map[string]*running
 	added uint64
+
+	onChange func()
 }
 
 func NewRequests() *Requests { return &Requests{open: map[string]*running{}} }
+
+func (q *Requests) OnChange(f func()) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.onChange = f
+}
+
+func (q *Requests) changed() {
+	q.mu.Lock()
+	f := q.onChange
+	q.mu.Unlock()
+	if f != nil {
+		f()
+	}
+}
 
 func (q *Requests) Len() int {
 	q.mu.Lock()
@@ -38,6 +55,7 @@ type running struct {
 	client   netip.Addr
 	keyID    string
 	cancel   context.CancelFunc
+	changed  func()
 
 	stopped atomic.Bool
 
@@ -93,7 +111,9 @@ func (q *Requests) add(e *running) {
 	q.added++
 	e.seq = q.added
 	q.open[e.id] = e
+	e.changed = q.changed
 	q.mu.Unlock()
+	q.changed()
 }
 
 func (q *Requests) end(e *running) {
@@ -106,6 +126,7 @@ func (q *Requests) end(e *running) {
 	}
 	q.mu.Unlock()
 	e.cancel()
+	q.changed()
 }
 
 func (e *running) describe(req llm.Request) {
@@ -118,6 +139,9 @@ func (e *running) describe(req llm.Request) {
 		e.format = req.Native.Format
 	}
 	e.mu.Unlock()
+	if e.changed != nil {
+		e.changed()
+	}
 }
 
 func (e *running) attempt(a route.Attempt) {
@@ -130,6 +154,9 @@ func (e *running) attempt(a route.Attempt) {
 	e.progressed.Store(time.Now().UnixNano())
 	e.replying.Store(false)
 	e.mu.Unlock()
+	if e.changed != nil {
+		e.changed()
+	}
 }
 
 func (e *running) progress(replying bool) {

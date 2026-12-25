@@ -5,13 +5,37 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 var keepAliveAfter = 15 * time.Second
 
-const keepAliveComment = ": keep-alive\n\n"
+var streamOpensAfter = 50 * time.Second
+
+const (
+	keepAliveComment = ": keep-alive\n\n"
+	// Once a reply has headers, Codex 0.180 ends it when no event comes for its idle limit, and does
+	// not count comments.
+	keepAliveCodex   = "event: keepalive\ndata: " + keepAliveMessage + "\n\n"
+	keepAliveMessage = `{"type":"keepalive"}`
+)
+
+func keepAliveFor(r *http.Request, format string) string {
+	if format == llm.FormatOpenAIResponses && isCodexClient(r) {
+		return keepAliveCodex
+	}
+	return keepAliveComment
+}
+
+func eventStreamHeaders(h http.Header, contentType string) {
+	h.Set("Content-Type", contentType)
+	h.Set("Cache-Control", "no-cache")
+	h.Set("X-Accel-Buffering", "no")
+}
 
 type keepAlive struct {
+	filler    string
 	mu        sync.Mutex
 	w         io.Writer
 	rc        *http.ResponseController
@@ -22,8 +46,8 @@ type keepAlive struct {
 	stopped   bool
 }
 
-func startKeepAlive(w io.Writer, rc *http.ResponseController) *keepAlive {
-	k := &keepAlive{w: w, rc: rc, lastWrite: time.Now()}
+func startKeepAlive(w io.Writer, rc *http.ResponseController, filler string) *keepAlive {
+	k := &keepAlive{filler: filler, w: w, rc: rc, lastWrite: time.Now()}
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.timer = time.AfterFunc(keepAliveAfter, k.fire)
@@ -61,7 +85,7 @@ func (k *keepAlive) fire() {
 		return
 	}
 	if k.framing.atBoundary() {
-		if _, err := io.WriteString(k.w, keepAliveComment); err != nil {
+		if _, err := io.WriteString(k.w, k.filler); err != nil {
 			return
 		}
 		k.lastWrite = time.Now()

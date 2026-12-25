@@ -46,8 +46,6 @@ type Stream interface {
 	Close()
 }
 
-type GenerateFunc func(ctx context.Context, account protocol.Account, req llm.Request) Stream
-
 type clientFormat struct {
 	format       string
 	parse        func(r *http.Request, body []byte) (llm.Request, error)
@@ -527,17 +525,31 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		rr.Attempt = keepContinuationOnItsExtension(g.Attempt)
 	}
 	var open *openReply
-	if every := g.Config.Routing.NonstreamKeepalive(); !req.Stream && every > 0 {
+	streamType, filler := cmp.Or(f.streamType, "text/event-stream"), keepAliveFor(r, f.format)
+	switch every := g.Config.Routing.NonstreamKeepalive(); {
+	case req.Stream && !f.noKeepAlive:
+		open = keepStreamOpen(w, filler, func(h http.Header) {
+			eventStreamHeaders(h, streamType)
+			if t != nil {
+				h.Set(TraceHeader, t.id)
+			}
+		})
+	case !req.Stream && every > 0:
 		open = keepOpen(w, every)
+	}
+	if open != nil {
 		defer open.stop()
 		w = open
 	}
 	var served atomic.Pointer[route.Attempt]
+	streamed := req.Stream
 	rr.Attempting = func(a route.Attempt) {
 		served.Store(&a)
 		t.attempt(a)
 		m.attempt(a, t.id)
-		open.keepAlive(a.LastChance)
+		if !streamed {
+			open.keepAlive(a.LastChance)
+		}
 	}
 	rr.Waiting = func() { open.keepAlive(true) }
 	rr.AttemptFailed = m.attemptFailed
@@ -571,11 +583,14 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 
 	ev := stream.Next()
 	t.setHeaders(w, g.Config.Routing.ExplainOn())
-	if ev.Type == llm.EventError {
+	streaming := req.Stream && open.claim()
+	if ev.Type == llm.EventError && !streaming {
 		fail(ev.Error)
 		return
 	}
-	open.keepAlive(true)
+	if !req.Stream {
+		open.keepAlive(true)
+	}
 	if a := served.Load(); a != nil {
 		bindAll(bindings, used, resources.Owner{Account: a.Public})
 	}
@@ -636,10 +651,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	}
 
 	f.writeRateLimitHeaders(w, replyHeaders)
-	h := w.Header()
-	h.Set("Content-Type", cmp.Or(f.streamType, "text/event-stream"))
-	h.Set("Cache-Control", "no-cache")
-	h.Set("X-Accel-Buffering", "no")
+	eventStreamHeaders(w.Header(), streamType)
 	w.WriteHeader(http.StatusOK)
 	if m != nil {
 		m.sent = http.StatusOK
@@ -649,11 +661,14 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	flush := rc.Flush
 	var ka *keepAlive
 	if !f.noKeepAlive {
-		ka = startKeepAlive(w, rc)
+		ka = startKeepAlive(w, rc, filler)
 		defer ka.stop()
 		out, flush = ka, ka.Flush
 	}
 	sw := f.stream(out, req)
+	if responses, ok := sw.(*openairesponses.StreamWriter); ok {
+		responses.FailedEvents = isCodexClient(r)
+	}
 	defer func() { logTranslation(r, request, sw) }()
 	for {
 		if ev.Terminal() && ka != nil {

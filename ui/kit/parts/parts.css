@@ -109,6 +109,27 @@
     white-space: nowrap;
   }
 
+  .refresh-state {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--b-s) * 1.5);
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+    white-space: nowrap;
+  }
+
+  .refresh-state::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--px-tone-good);
+  }
+
+  .refresh-state[data-state="paused"]::before {
+    background: var(--px-tone-warn);
+  }
+
   @media (max-width: 639.98px) {
     .b-header .page-refresh .b-button {
       --b-button-h: 44px;

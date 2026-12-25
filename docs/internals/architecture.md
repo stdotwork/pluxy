@@ -36,7 +36,7 @@ Core keeps its state beside `config.json`: `credentials/`, `packages/`, `usage/`
 | To change | Start in |
 | --- | --- |
 | A client API endpoint | `internal/server/server.go`, then the file named after the endpoint in `internal/server` |
-| How a request picks an account, retries or falls back | `internal/route/route.go` and `pick.go` ([routing.md](routing.md)) |
+| How a request picks an account, retries or falls back | `internal/route/route.go`, `attempts.go` and `pick.go` ([routing.md](routing.md)) |
 | Parsing a client request or translating it for an upstream | The format's package in `sdk/format/` |
 | One provider's upstream behaviour | Its folder in `extensions/` and the test fake beside it |
 | Starting and talking to extension programs | `internal/host/managed.go` |
@@ -152,8 +152,8 @@ the size of the body. Install times each rule on text made of its fixed start an
   mapping for a status the SDK already handles. `llm.RefusalOf` is the one list of what upstream refusals
   mean; add a new wording there.
 - On Linux, `sdk.NewClient` closes a warm connection when data sent after a quiet spell is not
-  acknowledged within about 10 seconds, or about 20 on a slow path (`sdk/unacked_linux.go`), so a
-  request does not wait on a dead one. Do not replace this with `TCP_USER_TIMEOUT`: it closes a quiet
+  acknowledged within about 10 seconds, or up to about 20 on a slow path (`sdk/unacked_linux.go`),
+  so a request does not wait on a dead one. Do not replace this with `TCP_USER_TIMEOUT`: it closes a quiet
   connection after one lost keep-alive probe, and cuts uploads that would survive a short gap.
 - `sdk.RelayStream` holds a stream's start and keep-alive events until the first content arrives,
   so an error the upstream sends inside a 200 stream reaches core first and can still move to

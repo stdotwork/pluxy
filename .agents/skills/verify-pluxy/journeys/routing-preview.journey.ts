@@ -12,18 +12,15 @@ export default async function (j: Journey) {
   const eventCount = () => (Array.isArray(before.body?.events) ? before.body.events.length : -1);
   note(`usage events before: ${eventCount()} (status ${before.status})`);
 
-  await page.goto(`${core.base}/panel/#/settings/routing`);
-  const preview = page.locator('[data-part="route-preview"]');
-  await expect(page.getByRole("heading", { name: "Where would a request go?" })).toBeVisible();
-  await preview.getByRole("combobox", { name: "Model" }).fill(MODEL);
-  await preview.getByRole("combobox", { name: "Model" }).press("Enter");
+  await page.goto(`${core.base}/panel/#/routing?model=${encodeURIComponent(MODEL)}`);
+  const preview = page.locator('[data-part="route-picture"]');
   await expect(preview.locator('[data-part="route-result"]')).toBeVisible();
 
   const shoot = async (label: string, width: number, scheme: "light" | "dark") => {
     await page.setViewportSize({ width, height: 2600 });
     await page.emulateMedia({ colorScheme: scheme });
     await page.waitForTimeout(400);
-    await page.locator(".routing-preview").screenshot({ path: join(out, `${label}-${width}-${scheme}.png`) });
+    await preview.screenshot({ path: join(out, `${label}-${width}-${scheme}.png`) });
     note(`shot ${label}-${width}-${scheme}`);
   };
 
@@ -36,6 +33,7 @@ export default async function (j: Journey) {
       const listed = await core.mgmt("GET", "/accounts");
       const accounts: { id: string; name?: string; label?: string }[] = listed.body?.accounts ?? [];
       const pinned = accounts.find((a) => a.id === PIN);
+      await preview.getByText("Ask about another name, account or conversation").click();
       await preview.getByRole("combobox", { name: "Account" }).click();
       await page.getByRole("option", { name: pinned?.label || pinned?.name || PIN, exact: true }).click();
       await expect(preview.locator('[data-part="route-result"]')).toBeVisible();

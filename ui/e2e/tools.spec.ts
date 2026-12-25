@@ -211,7 +211,7 @@ test("clicking a tool row opens its page with by-hand steps", async ({ page }) =
   await expect(page.locator('[data-part="tool-steps"] pre')).toContainText("<model-id>");
   await expect(
     page.locator('[data-part="tool-steps"]').getByRole("link", { name: "Models your tools can ask for" }),
-  ).toHaveAttribute("href", "#/settings/models");
+  ).toHaveAttribute("href", "#/models");
 });
 
 test("Make key on the tool page puts a real key in the text and names it in Keys", async ({ page }) => {

@@ -19,7 +19,7 @@ const t = strings("homeLink", {
   offline: "Offline",
 });
 
-export const DEVICES_ADDRESS = "#/settings/devices";
+export const DEVICES_ADDRESS = "#/devices";
 export const LINK_FORM_QUERY = "link";
 export const LINK_FORM_ADDRESS = `${DEVICES_ADDRESS}?${LINK_FORM_QUERY}`;
 

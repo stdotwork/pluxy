@@ -37,7 +37,7 @@ for (const { name, size, least } of VIEWS) {
     await openPanel(page, core);
     await signIn(page, core);
     const places = new Set<string>();
-    for (const where of ["Home", "Accounts", "Usage", "Requests", "Tools", "Extensions"]) {
+    for (const where of ["Home", "Accounts", "Devices", "Usage", "Requests", "Tools", "Extensions"]) {
       await goTo(page, where);
       await expect(refresh(page)).toHaveCount(1);
       await expect(refresh(page)).toBeInViewport({ ratio: 1 });
@@ -46,7 +46,7 @@ for (const { name, size, least } of VIEWS) {
       places.add(`${box?.x},${box?.y}`);
     }
     expect([...places]).toHaveLength(1);
-    for (const where of ["Order & fallbacks", "Models", "Log", "Devices", "About", "Config file"]) {
+    for (const where of ["Order & fallbacks", "Models", "Logs", "About", "Config file"]) {
       await goTo(page, where);
       await expect(refresh(page)).toHaveCount(1);
       await expect(refresh(page)).toBeInViewport({ ratio: 1 });
@@ -129,19 +129,17 @@ test("a Refresh that fails says so in the header and leaves the page as it was",
   await expect(refresh(page)).toBeFocused();
 });
 
-test("the age of the requests shows once it is over two minutes, and Refresh clears it", async ({ page }) => {
+test("Requests says it is live, also when nothing happens for a while", async ({ page }) => {
   await chat();
   await page.clock.install();
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Requests");
   await expect(requestRows(page).first()).toBeVisible();
-  const age = page.locator('[data-part="refreshed-at"]');
-  await expect(age).toHaveCount(0);
+  const state = page.locator('[data-part="refresh-state"]');
+  await expect(state).toHaveText("Live");
   await page.clock.runFor(5 * 60_000);
-  await expect(age).toHaveText(/^Updated [45]m ago$/);
-  await refresh(page).click();
-  await expect(age).toHaveCount(0);
+  await expect(state).toHaveText("Live");
 });
 
 test("Refresh reads every account, also those the search hides, in a list longer than a page reads by itself", async ({

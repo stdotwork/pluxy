@@ -173,40 +173,37 @@ export const viewTabs = (page: Page) =>
   page.getByRole("tablist").filter({ has: page.locator('[data-part="view-tab"]') });
 
 type Where =
-  | { place: string }
+  | { place: string; view?: string }
   | { link: string }
   | { section: string; view?: string }
   | { flow: true }
   | { extension: string };
 
-const PLACES = ["Home", "Accounts", "Usage", "Requests", "Tools", "Extensions"];
+const PLACES = ["Home", "Accounts", "Devices", "Usage", "Requests", "Tools", "Extensions"];
 
 const WHERE: Record<string, Where> = {
   "Add an account": { link: "Add an account" },
   Settings: { section: "General" },
-  "Order & fallbacks": { section: "Routing" },
-  Rules: { section: "Routing", view: "Rules" },
+  "Order & fallbacks": { place: "Accounts", view: "Order & fallbacks" },
+  Models: { place: "Tools", view: "Models" },
   Config: { section: "Network" },
   Logging: { section: "Logs & history" },
   Keys: { section: "Keys & access" },
   "Settings file": { section: "Config file" },
   System: { section: "About" },
-  Logs: { section: "Logs & history", view: "Log" },
-  Log: { section: "Logs & history", view: "Log" },
+  Logs: { place: "Requests", view: "pluxy's log" },
+  "Failed requests": { place: "Requests", view: "Failed requests" },
   Setup: { flow: true },
 };
 
 const SECTIONS = [
   "General",
   "Appearance",
-  "Routing",
-  "Models",
   "Logs & history",
   "Updates",
   "Network",
   "Remote access",
   "Keys & access",
-  "Devices",
   "Where pluxy runs",
   "Config file",
   "About",
@@ -258,6 +255,10 @@ export async function goTo(page: Page, name: string) {
   if ("place" in where) {
     await (await mainLink(page, where.place)).click();
     await expect(page.getByRole("heading", { level: 1, name: where.place })).toBeVisible();
+    if (!where.view) return;
+    const tab = viewTabs(page).getByRole("tab", { name: where.view, exact: true });
+    await tab.click();
+    await expect(tab).toHaveAttribute("aria-selected", "true");
   } else if ("link" in where) {
     await (await mainLink(page, "Accounts")).click();
     await page.locator('[data-part="header-actions"]').getByRole("link", { name: where.link }).click();
@@ -280,8 +281,8 @@ const TITLES: Record<string, string> = {
   home: "Home",
   accounts: "Accounts",
   "add-account": "Add an account",
-  routing: "Routing",
-  "routing-rules": "Rules",
+  routing: "Order & fallbacks",
+  "routing-rules": "Advanced rules",
   requests: "Requests",
   usage: "Usage",
   settings: "General",

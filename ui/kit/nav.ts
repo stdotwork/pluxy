@@ -5,6 +5,7 @@ import { strings } from "./strings";
 const t = strings("nav", {
   "place.home": "Home",
   "place.accounts": "Accounts",
+  "place.devices": "Devices",
   "place.usage": "Usage",
   "place.requests": "Requests",
   "place.tools": "Tools",
@@ -16,24 +17,22 @@ const t = strings("nav", {
   "group.bottom": "Advanced",
   "section.general": "General",
   "section.themes": "Appearance",
-  "section.routing": "Routing",
-  "section.models": "Models",
   "section.logging": "Logs & history",
   "section.updates": "Updates",
   "section.network": "Network",
   "section.remote": "Remote access",
   "section.access": "Keys & access",
-  "section.devices": "Devices",
   "section.config-file": "Config file",
   "section.about": "About",
+  "view.accounts": "All accounts",
+  "view.requests": "All requests",
   "view.tools": "Coding tools",
+  "view.models": "Models",
   "view.launcher": "Launcher",
   "view.extensions": "On pluxy",
   "view.device": "On this computer",
   "view.routing": "Order & fallbacks",
-  "view.routing-rules": "Rules",
-  "view.logging": "Settings",
-  "view.logs": "Log",
+  "view.logs": "pluxy's log",
   "view.failed-requests": "Failed requests",
   "view.updates": "Checks",
   "view.versions": "Versions",
@@ -41,13 +40,14 @@ const t = strings("nav", {
   goHint: "G then {key}",
 });
 
-export const PLACES = ["home", "accounts", "usage", "requests", "tools", "extensions"] as const;
+export const PLACES = ["home", "accounts", "devices", "usage", "requests", "tools", "extensions"] as const;
 export type Place = (typeof PLACES)[number];
 export type GoTarget = Place | "settings";
 
 export const PLACE_ICONS: Record<Place, IconName> = {
   home: "home",
   accounts: "accounts",
+  devices: "devices",
   usage: "usage",
   requests: "activity",
   tools: "tools",
@@ -55,7 +55,9 @@ export const PLACE_ICONS: Record<Place, IconName> = {
 };
 
 const PLACE_VIEWS: Partial<Record<Place, string[]>> = {
-  tools: ["launcher"],
+  accounts: ["routing"],
+  requests: ["failed-requests", "logs"],
+  tools: ["models", "launcher"],
   extensions: ["device"],
 };
 
@@ -71,14 +73,11 @@ export const groupLabel = (group: SettingsGroup): string => t(`group.${group}`);
 const SECTION_IDS = [
   "general",
   "themes",
-  "routing",
-  "models",
   "logging",
   "updates",
   "network",
   "remote",
   "access",
-  "devices",
   "connection",
   "config-file",
   "about",
@@ -95,26 +94,7 @@ interface SectionDef {
 const SECTIONS: SectionDef[] = [
   { id: "general", group: "top", icon: "settings", views: [{ id: "", page: "settings" }] },
   { id: "themes", group: "top", icon: "appearance", views: [{ id: "", page: "themes" }] },
-  {
-    id: "routing",
-    group: "core",
-    icon: "routing",
-    views: [
-      { id: "", page: "routing" },
-      { id: "rules", page: "routing-rules" },
-    ],
-  },
-  { id: "models", group: "core", icon: "extensions", views: [{ id: "", page: "models" }] },
-  {
-    id: "logging",
-    group: "core",
-    icon: "log",
-    views: [
-      { id: "", page: "logging" },
-      { id: "log", page: "logs" },
-      { id: "failed", page: "failed-requests" },
-    ],
-  },
+  { id: "logging", group: "core", icon: "log", views: [{ id: "", page: "logging" }] },
   {
     id: "updates",
     group: "core",
@@ -132,7 +112,6 @@ const SECTIONS: SectionDef[] = [
   },
   { id: "remote", group: "connections", icon: "share", views: [{ id: "", page: "remote-access" }] },
   { id: "access", group: "connections", icon: "key", views: [{ id: "", page: "access" }] },
-  { id: "devices", group: "connections", icon: "devices", views: [{ id: "", page: "devices" }] },
   { id: "connection", group: "connections", icon: "computer", views: [{ id: "", page: "connection" }] },
   { id: "config-file", group: "bottom", icon: "file", views: [{ id: "", page: "config" }] },
   { id: "about", group: "bottom", icon: "info", views: [{ id: "", page: "about" }] },
@@ -181,13 +160,14 @@ export interface Nav {
 }
 
 const VIEW_PAGES = [
+  "accounts",
+  "requests",
   "tools",
+  "models",
   "launcher",
   "extensions",
   "device",
   "routing",
-  "routing-rules",
-  "logging",
   "logs",
   "failed-requests",
   "updates",
@@ -205,8 +185,30 @@ const sectionLabel = (id: SectionId, page: PageDef): string =>
 export const sectionAddress = (section: string, view = ""): string =>
   view ? `settings/${section}/${view}` : `settings/${section}`;
 
-export const traceLogAddress = (trace: string): string =>
-  `#/${sectionAddress("logging", "failed")}/${encodeURIComponent(trace)}`;
+export const TRACE_LOG_ADDRESS = "#/failed-requests/";
+
+export const traceLogAddress = (trace: string): string => `${TRACE_LOG_ADDRESS}${encodeURIComponent(trace)}`;
+
+const MOVED: readonly [from: string, to: string][] = [
+  ["settings/routing/rules", "routing-rules"],
+  ["settings/routing", "routing"],
+  ["settings/models", "models"],
+  ["settings/devices", "devices"],
+  ["settings/logging/log/", "failed-requests/"],
+  ["logs/", "failed-requests/"],
+  ["settings/logging/log", "logs"],
+  ["settings/logging/failed", "failed-requests"],
+];
+
+export function movedAddress(hash: string): string | undefined {
+  const { path, query } = splitHash(hash);
+  for (const [from, to] of MOVED) {
+    if (path === from) return `#/${to}${query}`;
+    const under = from.endsWith("/") ? from : `${from}/`;
+    if (path.startsWith(under)) return `#/${to}${path.slice(from.length)}${query}`;
+  }
+  return undefined;
+}
 
 export function packageName(id: string): string {
   const own = id
@@ -378,6 +380,7 @@ export function routeKey(route: Route): string {
 export const GO_KEYS: Readonly<Record<string, GoTarget>> = {
   h: "home",
   a: "accounts",
+  d: "devices",
   u: "usage",
   r: "requests",
   t: "tools",
@@ -388,6 +391,7 @@ export const GO_KEYS: Readonly<Record<string, GoTarget>> = {
 export const GO_KEY_OF: Record<GoTarget, string> = {
   home: "H",
   accounts: "A",
+  devices: "D",
   usage: "U",
   requests: "R",
   tools: "T",

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/stdotwork/pluxy/internal/jsonerr"
 	"github.com/stdotwork/pluxy/internal/manage/respond"
@@ -70,7 +72,19 @@ func (c *Core) handleUsage(m *server.Management) {
 				return
 			}
 		}
-		sum := c.usage.SummarizeDetail(f, bucket, buckets, usage.Detail{Split: split, Flows: flows})
+		var clock bool
+		if v := q.Get("clock"); v != "" {
+			if clock, err = strconv.ParseBool(v); err != nil {
+				writeUsageError(w, fmt.Errorf("clock %q must be true or false", v))
+				return
+			}
+		}
+		zone, err := usageZone(q)
+		if err != nil {
+			writeUsageError(w, err)
+			return
+		}
+		sum := c.usage.SummarizeDetail(f, bucket, buckets, usage.Detail{Split: split, Flows: flows, Clock: clock, Zone: zone})
 		names := c.accountNames()
 		for i, g := range sum.Accounts {
 			sum.Accounts[i].Label = names[g.Name]
@@ -79,12 +93,18 @@ func (c *Core) handleUsage(m *server.Management) {
 		for i, g := range sum.Keys {
 			sum.Keys[i].Label = keyLabels[g.Name]
 		}
+		computers := c.home.Names()
+		for i, g := range sum.Devices {
+			sum.Devices[i].Label = cmp.Or(computers[g.Name], g.Label)
+		}
 		for i, g := range sum.Split {
 			switch split {
 			case usage.ByAccount:
 				sum.Split[i].Label = names[g.Name]
 			case usage.ByKey:
 				sum.Split[i].Label = keyLabels[g.Name]
+			case usage.ByDevice:
+				sum.Split[i].Label = cmp.Or(computers[g.Name], g.Label)
 			}
 		}
 		switch by {
@@ -99,7 +119,7 @@ func (c *Core) handleUsage(m *server.Management) {
 		case "device":
 			sum.By, sum.Breakdown = by, sum.Devices
 		}
-		respond.JSON(w, http.StatusOK, management.UsageReply{Enabled: c.Config().Usage.On(), Summary: sum})
+		respond.JSON(w, http.StatusOK, management.UsageReply{Enabled: c.Config().Usage.On(), Summary: sum, KeptSince: c.usage.KeptSince()})
 	})
 	m.Handle("GET /usage/events", func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -140,8 +160,9 @@ func (c *Core) handleUsage(m *server.Management) {
 		} else {
 			page = c.usage.Events(f, after, limit)
 		}
-		names := c.accountNames()
+		names, computers := c.accountNames(), c.home.Names()
 		for i, e := range page.Events {
+			page.Events[i].DeviceName = cmp.Or(computers[e.Device], e.DeviceName)
 			if e.AccountName == "" {
 				page.Events[i].AccountName = names[e.Account]
 			}
@@ -208,6 +229,32 @@ func (c *Core) handleUsage(m *server.Management) {
 	})
 }
 
+func usageZone(q url.Values) (*time.Location, error) {
+	v := q.Get("zone")
+	if v == "" {
+		return nil, nil
+	}
+	zone, err := time.LoadLocation(v)
+	if err != nil || v == "Local" {
+		return nil, fmt.Errorf("zone %q must be a time zone such as Europe/Berlin", v)
+	}
+	return zone, nil
+}
+
+func usageWeekHour(q url.Values) (*usage.WeekHour, error) {
+	day, hour := q.Get("weekday"), q.Get("hour")
+	if day == "" && hour == "" {
+		return nil, nil
+	}
+	d, dayErr := strconv.Atoi(day)
+	h, hourErr := strconv.Atoi(hour)
+	if dayErr != nil || hourErr != nil || d < 0 || d > 6 || h < 0 || h > 23 {
+		return nil, fmt.Errorf("weekday %q and hour %q go together: a day from 0 (Sunday) to 6 and an hour from 0 to 23", day, hour)
+	}
+	zone, err := usageZone(q)
+	return &usage.WeekHour{Weekday: time.Weekday(d), Hour: h, Zone: cmp.Or(zone, time.UTC)}, err
+}
+
 func usageFilter(q url.Values) (usage.Filter, error) {
 	keyID := q.Get("key_id")
 	if k := q.Get("key"); k != "" {
@@ -252,7 +299,9 @@ func usageFilter(q url.Values) (usage.Filter, error) {
 			f.ErrorCodes = append(f.ErrorCodes, code)
 		}
 	}
-	return f, nil
+	var err error
+	f.WeekHour, err = usageWeekHour(q)
+	return f, err
 }
 
 func (c *Core) usageFilter(q url.Values) (usage.Filter, error) {
@@ -262,22 +311,11 @@ func (c *Core) usageFilter(q url.Values) (usage.Filter, error) {
 		return f, err
 	}
 	if l, err := c.home.List(); err == nil {
-		var named []string
 		for _, d := range l.Devices {
-			if d.ID == v {
+			if d.ID == v || strings.EqualFold(d.Name, v) {
 				f.Device = d.ID
 				return f, nil
 			}
-			if strings.EqualFold(d.Name, v) {
-				named = append(named, d.ID)
-			}
-		}
-		if len(named) > 1 {
-			return f, fmt.Errorf("%d devices are named %q: pass one of their core IDs with device: %s", len(named), v, strings.Join(named, ", "))
-		}
-		if len(named) == 1 {
-			f.Device = named[0]
-			return f, nil
 		}
 	}
 	if v == c.coreID || strings.EqualFold(v, c.node.Status().Name) {

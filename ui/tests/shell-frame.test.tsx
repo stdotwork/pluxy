@@ -105,8 +105,8 @@ test("a nav badge past 99 reads 99+, and a count of 0 draws none", async () => {
 test("the accounts badge counts the accounts that need the person, and shows nothing at 0", () => {
   expect(needsYouBadge(undefined)).toEqual({});
   expect(needsYouBadge(0)).toEqual({});
-  expect(needsYouBadge(1).accounts).toEqual({ count: 1, tone: "attention", label: "1 account needs you" });
-  expect(needsYouBadge(3).accounts?.label).toBe("3 accounts need you");
+  expect(needsYouBadge(1).accounts).toEqual({ count: 1, tone: "attention", label: "1 thing needs you" });
+  expect(needsYouBadge(3).accounts?.label).toBe("3 things need you");
 });
 
 const themes = {
@@ -170,7 +170,7 @@ const linked: CoreStatus = {
   state: "running",
   word: "Device of server",
   where: "Online",
-  href: "#/settings/devices",
+  href: "#/devices",
   home: { id: "b".repeat(32), name: "server", panel: "http://192.168.1.20:7589/panel/" },
 };
 

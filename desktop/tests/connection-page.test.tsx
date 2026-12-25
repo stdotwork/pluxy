@@ -203,7 +203,7 @@ test("As a device of my home starts pluxy here like On this computer, then opens
   expect(location.hash).toBe("");
   await act(async () => answer(reply));
   await settle();
-  expect(changed).toEqual([{ c: reply, hash: "#/settings/devices?link" }]);
+  expect(changed).toEqual([{ c: reply, hash: "#/devices?link" }]);
 });
 
 test("a refused start as a device leaves the address alone and says why", async () => {

@@ -196,11 +196,6 @@ func named(names []Name, model, thinking string) []Name {
 	return nil
 }
 
-func (a *Account) resolve(model, thinking string, forcePrefix bool, catalog []string) (Name, bool) {
-	n, _, miss := a.lookup(model, thinking, forcePrefix, catalog, false)
-	return n, miss.Reason == ""
-}
-
 func (n Name) reply() string {
 	return replyModel(n.Public, n.forceMapped)
 }

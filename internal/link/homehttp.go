@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -17,7 +16,6 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/internal/server"
-	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const (
@@ -179,6 +177,8 @@ type homeConn struct {
 	cancel  context.CancelFunc
 	wake    chan struct{}
 	again   chan struct{}
+
+	installs bool
 }
 
 func (c *homeConn) poke() {
@@ -188,7 +188,7 @@ func (c *homeConn) poke() {
 	}
 }
 
-func (h *Home) sendShared(ctx context.Context, c *homeConn, device string) {
+func (h *Home) sendShared(ctx context.Context, c *homeConn, device, sentName string) {
 	var sentLeases, sentKeys, sentSettings, sentAddresses uint64
 	var sentLimit *[]string
 	for {
@@ -213,6 +213,10 @@ func (h *Home) sendShared(ctx context.Context, c *homeConn, device string) {
 		if err == nil {
 			err = sendCopy(ctx, h, c, &h.sharedAddresses, &sentAddresses, addressesOut)
 		}
+		if name := h.nameOf(device); err == nil && name != sentName {
+			sentName = name
+			err = c.send(ctx, message{Type: msgName, Name: name})
+		}
 		if err != nil {
 			c.end("")
 			return
@@ -222,7 +226,7 @@ func (h *Home) sendShared(ctx context.Context, c *homeConn, device string) {
 			continue
 		}
 		h.recordKeys(device, keys)
-		if err := c.send(ctx, leasesMessage{Type: msgLeases, Accounts: accounts, Keep: keep}); err != nil {
+		if err := c.send(ctx, leasesMessage{Type: msgLeases, Accounts: accounts, Keep: keep, Now: h.now().Unix()}); err != nil {
 			c.end("")
 			return
 		}
@@ -307,7 +311,7 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 		return
 	}
 	c.poke()
-	go h.sendShared(ctx, c, d.ID)
+	go h.sendShared(ctx, c, d.ID, hello.Name)
 	_ = c.serve(ctx, h.fromDevice(c, d.ID), func() { c.touch(h.stamp()) })
 }
 
@@ -315,19 +319,16 @@ func (h *Home) fromDevice(c *homeConn, device string) handlers {
 	return handlers{
 		msgPing: func(ctx context.Context, _ json.RawMessage) error { return c.send(ctx, message{Type: msgPong}) },
 		msgMissing: on(func(_ context.Context, m missingMessage) error {
-			var kept []string
-			for _, e := range m.Extensions {
-				if protocol.ValidPackageID(e) && len(kept) < maxMissing && !slices.Contains(kept, e) {
-					kept = append(kept, e)
-				}
-			}
-			slices.Sort(kept)
-			h.setMissing(c, device, kept)
+			h.takeMissing(c, device, m)
 			return nil
 		}),
 		msgUsage: on(func(ctx context.Context, m usageMessage) error { return h.takeUsage(ctx, c, device, m) }),
 		msgStatus: on(func(_ context.Context, m statusMessage) error {
 			h.takeStatus(c, device, m)
+			return nil
+		}),
+		msgRunning: on(func(_ context.Context, m runningMessage) error {
+			h.takeRunning(c, device, m)
 			return nil
 		}),
 		msgLeasesAgain: func(context.Context, json.RawMessage) error {

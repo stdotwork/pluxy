@@ -42,7 +42,6 @@ const (
 	setupFileName      = "setup.json"
 	setupProbeTimeout  = 4 * time.Second
 	maxSetupProbeBytes = 64 << 10
-	maxClientConfig    = 2 << 20
 )
 
 type setupStateFile struct {

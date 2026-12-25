@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+	"unique"
 
 	"github.com/stdotwork/pluxy/internal/scrub"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -117,6 +118,14 @@ type Event struct {
 	recorded time.Time
 }
 
+func TimedAttempt(t llm.Tried, start, begun time.Time) llm.Tried {
+	if start.IsZero() || begun.IsZero() {
+		return t
+	}
+	t.StartMS, t.TookMS = begun.Sub(start).Milliseconds(), max(1, time.Since(begun).Milliseconds())
+	return t
+}
+
 type Filter struct {
 	Since, Until time.Time
 	Model        string
@@ -127,13 +136,28 @@ type Filter struct {
 	ThisPluxy    bool
 	Failed       *bool
 	ErrorCodes   []string
+	WeekHour     *WeekHour
+}
+
+type WeekHour struct {
+	Weekday time.Weekday
+	Hour    int
+	Zone    *time.Location
+}
+
+func (w *WeekHour) holds(t time.Time) bool {
+	if w == nil {
+		return true
+	}
+	t = t.In(w.Zone)
+	return t.Weekday() == w.Weekday && t.Hour() == w.Hour
 }
 
 func (f Filter) match(e *Event) bool {
 	return (f.Since.IsZero() || !e.Timestamp.Before(f.Since)) && (f.Until.IsZero() || e.Timestamp.Before(f.Until)) &&
 		(f.Model == "" || f.Model == e.Model) && (f.Provider == "" || f.Provider == e.Provider) &&
 		(f.Account == "" || f.Account == e.Account) && (f.KeyID == "" || f.KeyID == e.KeyID) &&
-		f.matchDevice(e.Device, e.DeviceName) &&
+		f.matchDevice(e.Device, e.DeviceName) && f.WeekHour.holds(e.Timestamp) &&
 		(f.Failed == nil || *f.Failed == e.Failed) &&
 		(len(f.ErrorCodes) == 0 || (e.ErrorCode != "" && slices.Contains(f.ErrorCodes, e.ErrorCode)))
 }
@@ -160,7 +184,7 @@ type Store struct {
 	keepDays        atomic.Int64
 	dropped         atomic.Uint64
 	writeErrs       atomic.Uint64
-	writeCh         chan Event
+	writeCh         chan *Event
 	flushCh         chan chan struct{}
 	importCh        chan importJob
 	importMu        sync.Mutex
@@ -172,6 +196,7 @@ type Store struct {
 	writeLine       func(day string, line []byte) error
 	saveSeq         func(data []byte) error
 	onReadRaw       func(day string)
+	rawReadMu       sync.Mutex
 	openSeq         uint64
 	queuedSeq       atomic.Uint64
 	writtenSeq      atomic.Uint64
@@ -269,10 +294,11 @@ func (s *Store) add(e Event, keep bool) (uint64, Event, func(Event), bool) {
 			e.recorded = last
 		}
 	}
+	e.share()
 	s.appendRing(e, true)
 	if s.writeCh != nil && !s.closed {
 		select {
-		case s.writeCh <- e:
+		case s.writeCh <- &e:
 			s.queuedSeq.Store(e.Seq)
 			todayDay := e.recorded.UTC().Format(dayLayout)
 			t := e.Timestamp
@@ -287,6 +313,16 @@ func (s *Store) add(e Event, keep bool) (uint64, Event, func(Event), bool) {
 		}
 	}
 	return e.Seq, e, s.onAdd, true
+}
+
+func (e *Event) share() {
+	for _, s := range []*string{&e.Endpoint, &e.Model, &e.UpstreamModel, &e.ServedModel, &e.Provider, &e.Account, &e.AccountName,
+		&e.Why, &e.KeyID, &e.Label, &e.Package, &e.Device, &e.DeviceName, &e.ClientIP, &e.ErrorCode, &e.Error, &e.AccountKind,
+		&e.CostMissing, &e.CostSource} {
+		if *s != "" {
+			*s = unique.Make(*s).Value()
+		}
+	}
 }
 
 func (s *Store) appendRing(e Event, countEviction bool) {
@@ -357,26 +393,6 @@ func (s *Store) Events(f Filter, after uint64, limit int) Page {
 	for i := range s.n {
 		e := &s.ring[(s.head+i)%len(s.ring)]
 		if e.Seq <= after || !f.match(e) {
-			continue
-		}
-		if len(p.Events) == limit {
-			p.More = true
-			break
-		}
-		p.Events = append(p.Events, *e)
-		p.Next = e.Seq
-	}
-	return p
-}
-
-func (s *Store) EventsBefore(f Filter, before uint64, limit int) Page {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.expire()
-	p := Page{Events: []Event{}, Next: before}
-	for i := s.n - 1; i >= 0; i-- {
-		e := &s.ring[(s.head+i)%len(s.ring)]
-		if (before > 0 && e.Seq >= before) || !f.match(e) {
 			continue
 		}
 		if len(p.Events) == limit {
@@ -521,6 +537,8 @@ var dimensions = [5]Dimension{ByModel, ByProvider, ByAccount, ByKey, ByDevice}
 type Detail struct {
 	Split Dimension
 	Flows bool
+	Clock bool
+	Zone  *time.Location
 }
 
 const maxSplit = 24
@@ -541,6 +559,16 @@ type Flow struct {
 	Tokens   int64  `json:"total_tokens"`
 }
 
+type ClockHour struct {
+	Weekday             int     `json:"weekday"`
+	Hour                int     `json:"hour"`
+	Requests            int64   `json:"requests"`
+	Failure             int64   `json:"failure_count"`
+	Tokens              int64   `json:"total_tokens"`
+	CostUSD             float64 `json:"cost_usd"`
+	SubscriptionCostUSD float64 `json:"subscription_cost_usd"`
+}
+
 type Summary struct {
 	Totals
 	By            string        `json:"by,omitempty"`
@@ -554,6 +582,7 @@ type Summary struct {
 	Series        []Bucket      `json:"series"`
 	Split         []SplitSeries `json:"split,omitzero"`
 	Flows         []Flow        `json:"flows,omitzero"`
+	Clock         []ClockHour   `json:"clock,omitzero"`
 	Oldest        *time.Time    `json:"oldest,omitempty"`
 	Evicted       uint64        `json:"evicted"`
 	Dropped       uint64        `json:"dropped"`
@@ -634,10 +663,11 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 		updateOldest(todayEvents[i].Timestamp)
 	}
 
-	bucket, buckets, first := resolveSeriesWindow(f, nowUTC, oldest, bucket, buckets)
-	state := summaryState{Series: make([]Bucket, buckets), groups: [5]map[string]*Group{{}, {}, {}, {}, {}}, detail: newDetailState(detail)}
-	for i := range state.Series {
-		state.Series[i].Start = first.Add(time.Duration(i) * bucket).UTC()
+	window := resolveWindow(f, nowUTC, oldest, bucket, buckets, detail.Zone)
+	state := summaryState{Series: make([]Bucket, len(window.starts)), window: window,
+		groups: [5]map[string]*Group{{}, {}, {}, {}, {}}, detail: newDetailState(detail)}
+	for i, start := range window.starts {
+		state.Series[i].Start = start.UTC()
 	}
 
 	for _, ds := range daySummaries {
@@ -662,14 +692,12 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 			}
 			part := r.bucket()
 			state.detail.addFlow(names, part)
-			b := -1
-			switch {
-			case !hourStart.Before(first):
-				b = int(hourStart.Sub(first) / bucket)
-			case hourEnd.After(first):
+			state.detail.addClock(hourStart, part)
+			b := window.at(hourStart)
+			if b < 0 && hourEnd.After(window.starts[0]) {
 				b = 0
 			}
-			if b >= 0 && b < buckets {
+			if b >= 0 && b < len(state.Series) {
 				state.Series[b].add(part)
 				state.detail.addSplit(names, b, part)
 			}
@@ -681,12 +709,12 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 	}
 	for i := range todayEvents {
 		if e := &todayEvents[i]; f.match(e) {
-			state.addEvent(e, first, bucket)
+			state.addEvent(e)
 		}
 	}
 
 	sum := Summary{
-		BucketSeconds: int64(bucket / time.Second),
+		BucketSeconds: int64(window.bucket / time.Second),
 		Totals:        state.Totals,
 		Series:        state.Series,
 		Oldest:        oldest,
@@ -712,13 +740,14 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 		})
 	}
 	sum.Models, sum.Providers, sum.Accounts, sum.Keys, sum.Devices = out[0], out[1], out[2], out[3], out[4]
-	sum.Split, sum.Flows = state.detail.split(out, sum.Series), state.detail.flowList()
+	sum.Split, sum.Flows, sum.Clock = state.detail.split(out, sum.Series), state.detail.flowList(), state.detail.clockList()
 	return sum, true
 }
 
 type summaryState struct {
 	Totals
 	Series []Bucket
+	window seriesWindow
 	groups [5]map[string]*Group
 	detail detailState
 }
@@ -738,7 +767,7 @@ func (state *summaryState) groupFor(g int, name, provider, device string) *Group
 	return grp
 }
 
-func (state *summaryState) addEvent(e *Event, first time.Time, bucket time.Duration) {
+func (state *summaryState) addEvent(e *Event) {
 	state.Totals.add(e)
 	names := [5]string{e.Model, e.Provider, e.Account, e.KeyID, e.Device}
 	for g, name := range names {
@@ -749,11 +778,10 @@ func (state *summaryState) addEvent(e *Event, first time.Time, bucket time.Durat
 	}
 	part := e.bucket()
 	state.detail.addFlow(names, part)
-	if !e.Timestamp.Before(first) {
-		if b := int(e.Timestamp.Sub(first) / bucket); b >= 0 && b < len(state.Series) {
-			state.Series[b].add(part)
-			state.detail.addSplit(names, b, part)
-		}
+	state.detail.addClock(e.Timestamp, part)
+	if b := state.window.at(e.Timestamp); b >= 0 && b < len(state.Series) {
+		state.Series[b].add(part)
+		state.detail.addSplit(names, b, part)
 	}
 }
 
@@ -765,60 +793,6 @@ func (f Filter) matchSummaryRow(r *summaryRow, hourStart, hourEnd time.Time) boo
 		(f.Provider == "" || f.Provider == r.Provider) &&
 		(f.Account == "" || f.Account == r.Account) &&
 		(f.KeyID == "" || f.KeyID == r.KeyID) &&
-		f.matchDevice(r.Device, r.DeviceName) &&
+		f.matchDevice(r.Device, r.DeviceName) && f.WeekHour.holds(hourStart) &&
 		(f.Failed == nil || *f.Failed == r.Failed)
-}
-
-func resolveSeriesWindow(f Filter, nowUTC time.Time, oldest *time.Time, bucket time.Duration, buckets int) (time.Duration, int, time.Time) {
-	if f.Since.IsZero() && f.Until.IsZero() {
-		if bucket <= 0 {
-			bucket = time.Minute
-		}
-		if buckets <= 0 {
-			buckets = 60
-		}
-		last := nowUTC.Truncate(bucket)
-		return bucket, buckets, last.Add(-time.Duration(buckets-1) * bucket)
-	}
-	end := f.Until.UTC()
-	if end.IsZero() {
-		end = nowUTC
-	}
-	start := f.Since.UTC()
-	if start.IsZero() && oldest != nil {
-		start = oldest.UTC()
-	}
-	if start.IsZero() || start.After(end) {
-		start = end
-	}
-	if bucket <= 0 {
-		maxHourly := 48 * time.Hour
-		if f.Until.IsZero() {
-			maxHourly += 500 * time.Millisecond
-		}
-		if end.Sub(start) <= maxHourly {
-			bucket = time.Hour
-		} else {
-			bucket = 24 * time.Hour
-		}
-	}
-	if buckets <= 0 {
-		lastTime := end
-		if !f.Until.IsZero() && end.After(start) {
-			lastTime = end.Add(-time.Nanosecond)
-		}
-		first := start.Truncate(bucket)
-		last := lastTime.Truncate(bucket)
-		if last.Before(first) {
-			last = first
-		}
-		n := int(last.Sub(first)/bucket) + 1
-		if n > maxSeriesBuckets {
-			n = maxSeriesBuckets
-			first = last.Add(-time.Duration(n-1) * bucket)
-		}
-		return bucket, n, first
-	}
-	last := end.Truncate(bucket)
-	return bucket, buckets, last.Add(-time.Duration(buckets-1) * bucket)
 }

@@ -315,7 +315,7 @@ test("each Settings page shows its own rows and each setting's place in the file
   );
   expect(all(log.root, "a").map((a) => [a.textContent, attribute(a, "href")])).toContainEqual([
     "Open the log",
-    "#/settings/logging/log",
+    "#/logs",
   ]);
 });
 

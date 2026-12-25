@@ -26,6 +26,10 @@ const (
 	pingEvery       = 30 * time.Second
 	downAfter       = 90 * time.Second
 	pongWithin      = 3 * time.Second
+	pingAnswered    = 15 * time.Second
+	reconnectWithin = 30 * time.Second
+	homeMissedFor   = time.Minute
+	clocksAgree     = time.Minute
 	nudgeEvery      = 5 * time.Second
 	settleFor       = 10 * time.Second
 	requestFor      = 10 * time.Minute
@@ -55,6 +59,7 @@ const (
 	msgLeases   = "leases"
 	msgLeaseAsk = "lease.ask"
 	msgMissing  = "providers.missing"
+	msgInstall  = "providers.install"
 	msgStatus   = "status"
 
 	msgAddresses = "addresses"
@@ -80,6 +85,7 @@ type leasesMessage struct {
 	Type     string            `json:"type"`
 	Accounts []json.RawMessage `json:"accounts"`
 	Keep     []string          `json:"keep,omitempty"`
+	Now      int64             `json:"now,omitempty"`
 }
 
 type leaseAsk struct {
@@ -88,8 +94,9 @@ type leaseAsk struct {
 }
 
 type missingMessage struct {
-	Type       string   `json:"type"`
-	Extensions []string `json:"extensions"`
+	Type       string                       `json:"type"`
+	Extensions []string                     `json:"extensions"`
+	Providers  []management.MissingProvider `json:"providers"`
 }
 
 type addressesMessage struct {

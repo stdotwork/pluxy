@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -17,15 +18,18 @@ import (
 var clientModelsJSON []byte
 
 var clientTemplates = sync.OnceValue(func() map[string]map[string]json.RawMessage {
-	var payload struct{ Models []map[string]json.RawMessage }
-	if err := json.Unmarshal(clientModelsJSON, &payload); err != nil {
-		panic(err)
-	}
-	out := make(map[string]map[string]json.RawMessage, len(payload.Models))
-	for _, m := range payload.Models {
-		var slug string
-		_ = json.Unmarshal(m["slug"], &slug)
-		out[slug] = m
+	list, _ := jsonscan.FieldValue(jsonscan.AppendMembers(nil, clientModelsJSON), "models")
+	models, _ := jsonscan.Array(list)
+	out := make(map[string]map[string]json.RawMessage, len(models))
+	for _, model := range models {
+		fields := jsonscan.AppendMembers(nil, model)
+		template := make(map[string]json.RawMessage, len(fields))
+		for _, field := range fields {
+			name, _ := jsonscan.Unquote(field.Key)
+			template[name] = field.Value
+		}
+		slug, _ := jsonscan.Unquote(template["slug"])
+		out[slug] = template
 	}
 	return out
 })

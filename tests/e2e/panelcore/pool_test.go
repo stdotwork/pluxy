@@ -89,10 +89,14 @@ func TestPanelcorePoolUsage(t *testing.T) {
 				continue
 			}
 
+			var lost int64
+			if len(e.Tried) == 2 {
+				lost = e.Tried[1].StartMS
+			}
 			if e.TTFTMS == nil {
 				t.Errorf("successful event on %s/%s has nil TTFTMS", e.Provider, e.Model)
-			} else if *e.TTFTMS < 150 || *e.TTFTMS > e.LatencyMS*40/100 {
-				t.Errorf("TTFTMS %d outside [150, %d] for LatencyMS %d", *e.TTFTMS, e.LatencyMS*40/100, e.LatencyMS)
+			} else if first, took := *e.TTFTMS-lost, e.LatencyMS-lost; first < 150 || first > took*40/100 {
+				t.Errorf("TTFTMS %d outside [150, %d] for an attempt of %d ms", first, took*40/100, took)
 			}
 
 			if e.CostUSD != nil {

@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/stdotwork/pluxy/internal/host"
+	"github.com/stdotwork/pluxy/internal/packages"
 )
 
 const (
@@ -23,6 +24,8 @@ type HomePackage struct {
 	ID      string `json:"id"`
 	Enabled bool   `json:"enabled"`
 	Version string `json:"version,omitempty"`
+
+	Source packages.Source `json:"source,omitzero"`
 }
 
 type HomeSettings struct {
@@ -72,6 +75,9 @@ func (s HomeSettings) checked() HomeSettings {
 		}
 		if !host.ValidVersion(p.Version) {
 			p.Version = ""
+		}
+		if p.Source.Check() != nil || p.Source.ID != "" && p.Source.ID != p.ID {
+			p.Source = packages.Source{}
 		}
 		out.Packages = append(out.Packages, p)
 	}

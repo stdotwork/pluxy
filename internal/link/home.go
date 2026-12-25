@@ -27,6 +27,7 @@ var (
 type storedDevice struct {
 	ID          string     `json:"id"`
 	Name        string     `json:"name"`
+	Renamed     bool       `json:"renamed,omitempty"`
 	OS          string     `json:"os,omitempty"`
 	Version     string     `json:"version,omitempty"`
 	TokenSHA256 string     `json:"token_sha256"`
@@ -56,16 +57,17 @@ type request struct {
 }
 
 type Home struct {
-	self     Self
-	now      func() time.Time
-	isNode   func() error
-	onLinked func(bool)
-	onAsk    func(device, account string)
-	onChange func()
-	onUsage  func(device, name string, records []json.RawMessage) (int, error)
-	onMove   func(device, move string, account json.RawMessage) (string, error)
-	onOnline func()
-	onAsked  func(management.LinkRequest)
+	self      Self
+	now       func() time.Time
+	isNode    func() error
+	onLinked  func(bool)
+	onAsk     func(device, account string)
+	onChange  func()
+	onUsage   func(device, name string, records []json.RawMessage) (int, error)
+	onMove    func(device, move string, account json.RawMessage) (string, error)
+	onOnline  func()
+	onAsked   func(management.LinkRequest)
+	onRunning func(device string, requests []management.ComputerRequest)
 
 	onLimited func(s HomeSettings, accounts []string) HomeSettings
 
@@ -79,6 +81,8 @@ type Home struct {
 	requests       map[string]*request
 	conns          map[string]*homeConn
 	statuses       map[string]management.DeviceStatus
+	running        map[string][]management.ComputerRequest
+	missing        map[string][]management.MissingProvider
 	storing        map[string]*sync.Mutex
 	lent           []json.RawMessage
 	lentRev        uint64
@@ -93,9 +97,10 @@ type Home struct {
 }
 
 func NewHome(path string, self Self) *Home {
-	h := &Home{self: self, now: time.Now, devices: openDevices(path), requests: map[string]*request{}, conns: map[string]*homeConn{}, statuses: map[string]management.DeviceStatus{}, storing: map[string]*sync.Mutex{},
+	h := &Home{self: self, now: time.Now, devices: openDevices(path), requests: map[string]*request{}, conns: map[string]*homeConn{}, statuses: map[string]management.DeviceStatus{}, running: map[string][]management.ComputerRequest{}, missing: map[string][]management.MissingProvider{}, storing: map[string]*sync.Mutex{},
 		sharedKeys: sharedCopy[HomeKeys]{equal: HomeKeys.equal}, sharedSettings: sharedCopy[HomeSettings]{equal: HomeSettings.equal}, sharedAddresses: sharedCopy[[]management.HomeAddress]{equal: slices.Equal[[]management.HomeAddress]}}
 	h.ctx, h.stop = context.WithCancel(context.Background())
+	h.separateNames()
 	h.resumeLinking()
 	return h
 }
@@ -277,28 +282,6 @@ func (h *Home) recordKeys(id string, keys []LentKey) {
 	}
 }
 
-func (h *Home) setMissing(c *homeConn, id string, extensions []string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.replacedLocked(id, c) {
-		return
-	}
-	i := h.devices.index(id)
-	if i < 0 || slices.Equal(extensions, h.devices.list[i].Missing) || (len(extensions) == 0 && len(h.devices.list[i].Missing) == 0) {
-		return
-	}
-	devices := slices.Clone(h.devices.list)
-	devices[i].Missing, devices[i].MissingAt = extensions, nil
-	if len(extensions) > 0 {
-		at := h.stamp()
-		devices[i].MissingAt = &at
-	}
-	if err := h.putDevices(devices); err != nil {
-		log.Printf("error: %v", err)
-	}
-	h.changed()
-}
-
 func (h *Home) Active() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -412,6 +395,9 @@ func (h *Home) view(d storedDevice) management.Device {
 		v.Online, v.Since, v.LastSeen = true, &since, &seen
 	}
 	v.MissingProviders, v.MissingReportedAt = slices.Clone(d.Missing), d.MissingAt
+	if p := h.missing[d.ID]; len(p) > 0 && p[0].State != "" {
+		v.Providers = slices.Clone(p)
+	}
 	if s, ok := h.statuses[d.ID]; ok {
 		s.Accounts, s.Packages = slices.Clone(s.Accounts), slices.Clone(s.Packages)
 		v.Status = &s
@@ -557,6 +543,7 @@ func (h *Home) approve(id string, limit func(before *[]string) *[]string) (manag
 	token := "pxd_" + randomText(32)
 	d := storedDevice{ID: r.view.CoreID, Name: r.view.Name, OS: r.view.OS, Version: r.view.Version, TokenSHA256: hashOf(token),
 		Match: r.view.Match, LinkedAt: h.stamp(), Address: r.view.Address}
+	d.Name, d.Renamed = h.nameFor(d.ID, d.Name)
 	d.LimitedTo = limit(h.devices.limitOf(d.ID))
 	if err := h.putDevices(append(h.devices.without(d.ID), d)); err != nil {
 		return management.Device{}, err
@@ -611,6 +598,7 @@ func (h *Home) Remove(id string) (management.DeviceRemoved, error) {
 	v := h.view(gone)
 	lent := slices.Clone(h.keys)
 	delete(h.statuses, id)
+	delete(h.missing, id)
 	c := h.conns[id]
 	for rid, r := range h.requests {
 		if r.answer.State == answerApproved && r.view.CoreID == id {
@@ -661,6 +649,7 @@ func (h *Home) connected(d storedDevice, c *homeConn, hello message) bool {
 	seen := c.since
 	devices[i].LastSeen = &seen
 	devices[i].Missing, devices[i].MissingAt = nil, nil
+	delete(h.missing, d.ID)
 	if err := h.putDevices(devices); err != nil {
 		log.Printf("error: %v", err)
 	}
@@ -713,6 +702,7 @@ func (h *Home) dropLocked(id string, c *homeConn) {
 		return
 	}
 	delete(h.conns, id)
+	delete(h.running, id)
 	i := h.devices.index(id)
 	if i < 0 {
 		return

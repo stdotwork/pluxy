@@ -9,9 +9,13 @@ import { Empty, LinkButton } from "../base";
 import { Slot } from "../extensions/slot";
 import { answerWithin, type Reply } from "../host";
 import {
+  accountStatus,
   billingOf,
+  groupedIds,
+  ProblemList,
   StaleNotice,
   StatePane,
+  sharedProblems,
   tryAgainWord,
   useFix,
   useNaming,
@@ -40,7 +44,7 @@ import {
 import { HomeAccountGrid } from "./homeAccountGrid";
 import { accountTiles } from "./homeAccounts";
 import { HomeFigures } from "./homeFigures";
-import { homeMap } from "./homeMap";
+import { homeMap, lentServices } from "./homeMap";
 import { HomeMapCard, HomeStartMap, useJustFinished } from "./homeMapCard";
 import { accountProblems, outProblems, toolProblems } from "./homeProblems";
 import { HomeProblemsBand } from "./homeProblemsBand";
@@ -424,11 +428,19 @@ export function HomePage() {
     now,
   });
   const context = { now, running, unchecked: statusFailed, packages };
-  const needs = accountProblems(grouped.groups.needs, context);
+  const shared = sharedProblems(
+    grouped.groups.needs.map((a) => ({ account: a, name: a.id, status: accountStatus(a, context) })),
+  );
+  const saidOnce = groupedIds(shared);
+  const needs = accountProblems(
+    grouped.groups.needs.filter((a) => !saidOnce.has(a.id)),
+    context,
+  );
   const out = verdict.tone === "bad" ? [] : outProblems(providers, now);
   const explained = new Set([
     ...out.map((x) => x.extension),
-    ...needs.flatMap((x) => (x.status.kind === "service_stopped" && x.extension ? [x.extension] : [])),
+    ...shared.flatMap((x) => x.extensions),
+    ...needs.flatMap((x) => (x.status.shared && x.extension ? [x.extension] : [])),
   ]);
   const failing = verdict.tone === "bad" ? [] : toolProblems(latest.data ?? [], explained, now);
   const map = homeMap({
@@ -438,6 +450,7 @@ export function HomePage() {
     keys,
     clients: setup?.found.clients ?? [],
     devices: devices.data?.devices ?? [],
+    lent: lentServices(devices.data?.accounts ?? [], list),
     glances: providers.map(glanceOf),
     running: [...using.running, ...justFinished],
   });
@@ -469,6 +482,7 @@ export function HomePage() {
         )}
         {staleTools}
         <Alert verdict={verdict} />
+        <ProblemList problems={shared} now={now} run={fix} />
         <HomeProblemsBand
           accounts={needs}
           out={out}

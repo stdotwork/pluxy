@@ -72,16 +72,16 @@ const t = strings("addAccount", {
     other: "It joins your {count} {provider} API keys in one pool.",
   },
   keyAside:
-    "{provider} requests keep using your subscriptions, so pluxy keeps a key aside. It is used only if you add it to a fallback in Routing: a list of what to try once your subscriptions are out.",
+    "{provider} requests keep using your subscriptions, so pluxy keeps a key aside. It is used only if you add it to a fallback in Accounts › Order & fallbacks: a list of what to try once your subscriptions are out.",
   keyAsideShort: "Kept aside: your subscriptions serve first.",
   subAside:
-    "{provider} requests use your API keys first, so pluxy keeps a subscription aside. Change the order in Routing.",
+    "{provider} requests use your API keys first, so pluxy keeps a subscription aside. Change the order in Accounts › Order & fallbacks.",
   subAsideShort: "Kept aside: your API keys serve first.",
   whyAside: "Why it is kept aside",
   haveCount: { one: "{count} account", other: "{count} accounts" },
   pooledWith: "pluxy pools it with {names}.",
   keptAsideAdded:
-    "pluxy keeps it aside: {provider} requests use your subscriptions. It is used only if you add it to a fallback in Routing: a list of what to try once your subscriptions are out.",
+    "pluxy keeps it aside: {provider} requests use your subscriptions. It is used only if you add it to a fallback in Accounts › Order & fallbacks: a list of what to try once your subscriptions are out.",
   methods: "Ways to add it",
   recommended: "Recommended",
   otherWays: { one: "{count} other way", other: "{count} other ways" },

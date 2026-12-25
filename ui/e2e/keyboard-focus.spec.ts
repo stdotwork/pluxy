@@ -96,6 +96,7 @@ test("Tab goes through the frame in reading order: the places, the extension pag
     "Search",
     "Home",
     "Accounts",
+    "Devices",
     "Usage",
     "Requests",
     "Tools",
@@ -105,6 +106,7 @@ test("Tab goes through the frame in reading order: the places, the extension pag
     `Running, ${host}`,
     "Settings",
     "Sidebar width",
+    "All accounts",
     "Add an account",
     "Refresh",
   ]);

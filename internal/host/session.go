@@ -57,7 +57,7 @@ func (e *Extension) OpenSession(ctx context.Context, account protocol.Account, i
 	if perr != nil {
 		return nil, perr
 	}
-	e.resolveTimeouts(&account, true)
+	e.resolveTimeouts(&account, defaultHeaderTimeoutMS, true)
 	held, rev := e.holdAccount(account)
 	creds := append(held, proxy)
 	redact := e.live(e.redactorFor("account "+account.ID, creds...), rev)
@@ -178,7 +178,7 @@ func (s *Session) Turn(ctx context.Context, account protocol.Account, req llm.Re
 	if perr != nil {
 		return refuse(perr)
 	}
-	watch := s.ext.resolveTimeouts(&account, true)
+	watch := s.ext.resolveTimeouts(&account, defaultHeaderTimeoutMS+promptWaitMS(req), true)
 	alive := s.ext.info.ProtocolMinor >= AliveMinor
 	if alive {
 		t.watch = watchdog(watch, true)

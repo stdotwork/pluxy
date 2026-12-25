@@ -113,7 +113,7 @@ const t = strings("extension", {
   openAccounts: "Open Accounts",
   addStrategy: "A routing choice: {title}",
   inUse: "In use",
-  useIt: "Choose it in Routing",
+  useIt: "Choose it in Order & fallbacks",
   addModels: {
     one: "Adds 1 model you can ask for by name",
     other: "Adds {count} models you can ask for by name",
@@ -134,7 +134,7 @@ const t = strings("extension", {
   addQuota: "Reads quota for its accounts",
   addClient: "Sets up a coding tool on this computer",
   addKind: "{kind}",
-  kindStrategy: "A new way to choose which account goes first, in Settings › Routing",
+  kindStrategy: "A new way to choose which account goes first, in Accounts › Order & fallbacks",
   kindModels: "Models you can ask for by name",
   kindRules: "Rules that edit your requests before they leave this computer",
   kindHooks: "Checks on each request",
@@ -398,14 +398,14 @@ function useAdded(e: Entry): Added[] {
           line: t("addStrategy", { title: s.title }),
           detail: s.summary,
           tag: reply?.in_use === s.id ? t("inUse") : undefined,
-          link: { label: t("useIt"), href: "#/settings/routing/rules" },
+          link: { label: t("useIt"), href: "#/routing" },
         });
       }
     } else
       out.push({
         icon: "routing",
         line: t("kindStrategy"),
-        link: p ? { label: t("useIt"), href: "#/settings/routing/rules" } : undefined,
+        link: p ? { label: t("useIt"), href: "#/routing" } : undefined,
       });
   }
   if (has("virtual_model"))

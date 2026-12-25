@@ -224,6 +224,8 @@ type Extension struct {
 	PayloadChannel  string
 	ModelLists      []string
 	KeepsLiteOutput bool
+	// HeadersWithReply is reported in describe (protocol.Info).
+	HeadersWithReply bool
 	// Credential, reported in describe (protocol minor version 54), names the members of the
 	// extension's credential data that are not secret and the public prefixes of its upstream's
 	// keys. The SDK's own redaction of a call's credential, UpstreamText, LoginText and NewRedactor
@@ -483,7 +485,7 @@ func (s *server) handle(conn net.Conn) {
 				ID: s.ext.ID, Version: s.ext.Version, Protocol: protocol.Version, ProtocolMinor: protocol.Minor,
 				Operations: s.ext.operations(), LoginMethods: s.ext.LoginMethods, NativeParser: format.ParserVersion,
 				Commands: s.ext.commandNames(), Catalogue: s.ext.Catalogue, PayloadChannel: s.ext.PayloadChannel,
-				ModelLists: s.ext.ModelLists, KeepsLiteOutput: s.ext.KeepsLiteOutput, Credential: s.ext.Credential,
+				ModelLists: s.ext.ModelLists, KeepsLiteOutput: s.ext.KeepsLiteOutput, HeadersWithReply: s.ext.HeadersWithReply, Credential: s.ext.Credential,
 				EndpointFormats: s.ext.EndpointFormats,
 			},
 		})
