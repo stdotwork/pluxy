@@ -492,6 +492,8 @@ func writeDemoUsage(dir string, setup *demoSetup) error {
 	})
 }
 
+const quietBeforeStart = 65 * time.Minute
+
 func writeUsage(dir string, setup *demoSetup, rng *rand.Rand, recent int, event func(day time.Time, keyIDs []string) usage.Event) error {
 	keyIDs, err := setup.keyIDs(dir)
 	if err != nil {
@@ -522,9 +524,14 @@ func writeUsage(dir string, setup *demoSetup, rng *rand.Rand, recent int, event 
 			count = max(100, setup.history/90) * int(end.Sub(today)/time.Minute) / (24 * 60)
 		}
 		events := make([]usage.Event, 0, count+recent)
+		add := func(e usage.Event) {
+			if !e.Failed || setup.now.Sub(e.Timestamp) > quietBeforeStart {
+				events = append(events, e)
+			}
+		}
 		for range count {
 			if e := event(day, keyIDs); e.Timestamp.Before(end) {
-				events = append(events, e)
+				add(e)
 			}
 		}
 		for i := 0; back == 0 && i < recent; i++ {
@@ -534,7 +541,7 @@ func writeUsage(dir string, setup *demoSetup, rng *rand.Rand, recent int, event 
 				e.Timestamp = end.UTC().Add(-time.Duration(1+rng.IntN(40*60)) * time.Second)
 			}
 			if !e.Timestamp.Before(day) {
-				events = append(events, e)
+				add(e)
 			}
 		}
 		slices.SortFunc(events, func(a, b usage.Event) int { return a.Timestamp.Compare(b.Timestamp) })
