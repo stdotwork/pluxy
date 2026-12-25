@@ -18,6 +18,7 @@ import {
   type LinkStatus,
   type NoAddressWhy,
 } from "../kit/api";
+import type { Gate } from "../kit/api/packages";
 import { Toasts } from "../kit/base/toasts";
 import { type CoreEvent, createEventHub } from "../kit/events";
 import { homeLinkStatus } from "../kit/homeLink";
@@ -125,6 +126,15 @@ const request = {
 };
 
 const JOIN = "pxj_AbCdEf0123456789";
+
+const gateOf = (id: string): Gate => ({
+  id,
+  version: "1.0.0",
+  source: { kind: "url", url: "https://acme.example/index.json" },
+  tier: "unverified",
+  notice: "",
+  sha256: `sum-${id}`,
+});
 
 const codeOf = (more: Partial<JoinCode> = {}): JoinCode => ({
   id: "9f1c22aa",
@@ -242,6 +252,16 @@ function world(opts: {
           home: server,
           match: "amber-otter-maple",
           expires_at: LATER,
+        };
+        return reply<T>(202, state.link);
+      }
+      if (method === "POST" && path.endsWith("/providers")) {
+        if (path !== "/link/providers") return reply<T>(202, { device: state.devices.devices[0] });
+        const allow = (body as { allow?: { id: string }[] }).allow;
+        const providers = (state.link.providers ?? []).filter((p) => !allow?.some((a) => a.id === p.id));
+        state.link = {
+          ...state.link,
+          providers: providers.map((p) => (p.state === "needs_ok" ? { ...p, gate: gateOf(p.id) } : p)),
         };
         return reply<T>(202, state.link);
       }
@@ -1695,6 +1715,63 @@ test("a computer without a provider says so on the map, and its details say what
   expect(nodeOf(m.root, lackingBox.id).textContent).toContain("Cannot use ChatGPT (Codex)");
   await w.click(nodeOf(m.root, lackingBox.id));
   expect(pane(m.root).textContent).toContain("pluxy ext install pluxy/codex");
+});
+
+test("a computer adding its providers says which, and one that needs a person says where to act", async () => {
+  const adding = { ...lackingBox, providers: [{ id: "pluxy/codex", state: "installing" }] };
+  const w = world({ devices: home(adding), accounts: [codexAccount] });
+  const m = await w.mount();
+  expect(nodeOf(m.root, lackingBox.id).textContent).toContain("Adding ChatGPT (Codex)");
+  await w.click(nodeOf(m.root, lackingBox.id));
+  expect(pane(m.root).textContent).toContain("studio is adding the provider its accounts need.");
+  expect(all(m.root, "button").some((b) => b.textContent === "Try again now")).toBe(false);
+
+  w.state.devices = home({
+    ...adding,
+    missing_providers: ["pluxy/codex", "acme/chat"],
+    providers: [
+      { id: "pluxy/codex", state: "failed", why: "the disk is full" },
+      { id: "acme/chat", state: "needs_ok", title: "Acme" },
+    ],
+  });
+  await w.emit("devices.changed");
+  const text = pane(m.root).textContent;
+  expect(text).toContain("the disk is full");
+  expect(text).toContain("Needs an OK on that computer");
+  expect(text).toContain("pluxy link providers");
+  await w.click(button(pane(m.root), "Try again now"));
+  expect(w.calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([
+    `/devices/${lackingBox.id}/providers`,
+  ]);
+  expect(pane(m.root).textContent).toContain("studio is trying again.");
+});
+
+test("on a linked computer one button shows each provider nobody vouches for, and installs those a person accepts", async () => {
+  const w = world({
+    devices: standalone(),
+    link: {
+      ...linked,
+      providers: [
+        { id: "acme/chat", state: "needs_ok" },
+        { id: "beta/chat", state: "needs_ok" },
+      ],
+    },
+  });
+  const m = await w.mount();
+  expect(m.text()).toContain("laptop cannot use the accounts of 2 providers yet");
+  await w.click(button(m.root, "Look at them and install"));
+  await w.click(button(m.root, "Cancel"));
+  await w.click(button(m.root, "Install anyway"));
+  expect(w.calls.filter((c) => c.method === "POST")).toEqual([
+    { method: "POST", path: "/link/providers", body: {} },
+    {
+      method: "POST",
+      path: "/link/providers",
+      body: { allow: [{ id: "beta/chat", sha256: "sum-beta/chat" }] },
+    },
+  ]);
+  expect(m.text()).toContain("laptop cannot use these accounts yet");
+  expect(all(m.root, "button").some((b) => b.textContent === "Install anyway")).toBe(false);
 });
 
 test("a provider's details list who used it, and which accounts stay on the home and why", async () => {
