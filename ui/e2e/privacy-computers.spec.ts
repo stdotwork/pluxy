@@ -389,7 +389,18 @@ test("errors and the log do not name a computer while names are hidden", async (
   await page.getByRole("main").getByRole("switch").first().click();
   await expect(page.getByText("on your home Ma***er while", { exact: false })).toBeVisible();
   await expectHidden(page);
+  await answer(page, "/usage?*", (body) => ({
+    ...body,
+    keys: [{ name: "k1", label: "Marions-Work-Key", total_requests: 3, failure_count: 0 }],
+  }));
   await goTo(page, "Order & fallbacks");
+  const tool = page
+    .locator('[data-part="route-picture"]')
+    .getByRole("combobox", { name: "Tool", exact: true });
+  await tool.click();
+  await expect(page.getByRole("option", { name: "Ma***ey" })).toBeVisible();
+  await expectHidden(page);
+  await page.keyboard.press("Escape");
   await page.getByRole("switch", { name: "Keep a conversation on one account" }).click();
   await expect(page.getByText("on your home Ma***er while", { exact: false })).toBeVisible();
   await expectHidden(page);
