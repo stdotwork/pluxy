@@ -6,7 +6,7 @@ import { SetupPage } from "../kit/pages/setup";
 import { onThisMachine, resumeStep, type SetupFacts, stepDone, stepsFor } from "../kit/pages/setup.helpers";
 import { afterRequest, needsOwnRequest } from "../kit/pages/setupProof";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
-import { all, fakeHistory, fakeWindow, openInfo, restoreDom } from "./fakeDom";
+import { all, fakeHistory, fakeWindow, restoreDom } from "./fakeDom";
 import {
   account,
   atStep,
@@ -32,7 +32,6 @@ import {
   rail,
   railSteps,
   screen,
-  tick,
   withPart,
   world,
 } from "./setupWorld";

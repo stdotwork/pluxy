@@ -322,6 +322,7 @@ type setupWalk struct {
 	in        *walkInput
 	device    bool
 	elsewhere bool
+	answered  bool
 	steps     []string
 }
 
@@ -1115,19 +1116,39 @@ func (w *setupWalk) finish(f walkFacts) error {
 		w.x.sayStartsWithComputer(f.serviceCommand)
 		return nil
 	}
-	a, err := w.choose("Finish setup? [Y/n]: ", "y", "yn")
-	if err != nil {
+	if err := w.tryTool(f); err != nil {
 		return err
 	}
-	if a == "n" {
-		w.say("Setup is not finished: pluxy setup carries on from here, and pluxy setup done ends it.\n")
-		return nil
+	if !w.answered {
+		a, err := w.choose("Finish setup? [Y/n]: ", "y", "yn")
+		if err != nil {
+			return err
+		}
+		if a == "n" {
+			w.say("Setup is not finished: pluxy setup carries on from here, and pluxy setup done ends it.\n")
+			return nil
+		}
 	}
 	var r management.SetupDoneReply
 	return w.attempt(w.x.call(http.MethodPost, "/setup/done", nil, nil, &r, func() {
 		w.say("Setup is finished.\n")
 		w.nextSteps(f, used)
 	}))
+}
+
+func (w *setupWalk) tryTool(f walkFacts) error {
+	tools := connectedTools(f.setup)
+	if len(tools) == 0 || !f.done("accounts") {
+		return nil
+	}
+	name := cmpOr(tools[0].Name, tools[0].ID)
+	a, err := w.choose(fmt.Sprintf("Send one short message through pluxy now, as %s would, to see that it works? [Y/n]: ", w.x.errCell(name)), "y", "yn")
+	if err != nil || a == "n" {
+		return err
+	}
+	err = w.sub([]string{tools[0].ID}, nil, runClientTest)
+	w.answered = err == nil
+	return w.attempt(err)
 }
 
 func (w *setupWalk) noAccountYet() string {
@@ -1152,7 +1173,7 @@ func (w *setupWalk) nextSteps(f walkFacts, used []string) {
 	if includesCodex(tools...) {
 		w.say("%s\n", codexServerNote)
 	}
-	if len(tools) > 0 && f.done("accounts") {
+	if len(tools) > 0 && f.done("accounts") && !w.answered {
 		w.say("pluxy tool test %s sends one short message through pluxy, as %s would.\n", w.x.cell(tools[0].ID), w.x.cell(cmpOr(tools[0].Name, tools[0].ID)))
 	}
 	w.say("pluxy usage events lists the requests your tools send through pluxy.\n")

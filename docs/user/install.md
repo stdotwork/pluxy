@@ -99,9 +99,19 @@ through these steps, asking at each:
 
 Answer `s` to skip a step for good. Running `pluxy setup` again continues where it stopped.
 
-The first time core starts on a terminal, it prints the web panel's address and the management key,
-once. Keep the key: it signs you in to the panel. If you missed it, run
-`pluxy key rotate-management --show-key` to make a new one.
+### Open the web panel
+
+```bash
+pluxy panel
+```
+
+This opens the panel in your browser, already signed in, and setup there has the same steps. Without a
+desktop, or with `--print`, it prints the sign-in link instead. The link works once, for a minute, in a
+browser on the same computer.
+
+To [open the panel from another computer](remote-access.md), you need the management key. pluxy prints
+it once, the first time core starts on a terminal. `pluxy key rotate-management --show-key` makes a new
+one.
 
 For scripts and coding agents, `pluxy setup --yes` takes every step that needs no person and lists
 the commands for the rest, such as the `pluxy account add` command for each sign-in. Run them, then
