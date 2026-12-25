@@ -933,22 +933,18 @@ func (n *Node) stay(ctx context.Context, l *homeLink, r *route, ws *websocket.Co
 	defer sending.Wait()
 	defer waitUntilDone(ctx, func() { _ = ws.CloseNow() })
 	n.arrived(l, r)
-	n.mu.Lock()
-	if n.link == l {
-		n.homeVer, n.homeLimits = clean(hello.Version), slices.Contains(hello.Tells, tellsLimits)
-	}
-	n.mu.Unlock()
-	n.setConnection(l, management.ConnectionOnline, "")
-	log.Printf("link: connected to %s (%s)", l.HomeName, r.address)
 	p := &peer{ws: ws, tellsComputers: slices.Contains(hello.Tells, msgComputers)}
 	sctx, scancel := context.WithCancelCause(ctx)
 	defer scancel(nil)
 	n.mu.Lock()
 	var online func()
 	if n.link == l {
+		n.homeVer, n.homeLimits = clean(hello.Version), slices.Contains(hello.Tells, tellsLimits)
 		n.online, online = p, n.onOnline
 	}
 	n.mu.Unlock()
+	n.setConnection(l, management.ConnectionOnline, "")
+	log.Printf("link: connected to %s (%s)", l.HomeName, r.address)
 	go n.sendMissing(sctx, p)
 	go n.sendStatus(sctx, p)
 	go n.sendRunning(sctx, p)

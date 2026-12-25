@@ -179,7 +179,8 @@ itself, and `pluxy status` says why.
 
 pluxy updates itself only when it was installed by `install.sh` or unpacked from a release archive.
 A source build, a package manager's install, the desktop app's core and a container are updated the
-way they were installed.
+way they were installed. For a source build, put the new `pluxy` and `bundled` where the old ones were,
+then run `pluxy restart`: core restarts into the new program once running requests have finished.
 
 On Windows, a core run by the background service restarts into the new version. A core started any
 other way keeps running the old version until you stop it and start it again.

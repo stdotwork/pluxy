@@ -318,6 +318,7 @@ test("Settings keeps the current section visible and keyboard focus inside when 
   const modal = settingsModal(page);
   const picker = modal.getByRole("button", { name: "Settings section, Access" });
   const link = modal.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Access" });
+  await expect(modal.getByRole("heading", { level: 1 })).toBeFocused();
   await picker.press("Enter");
   await expect(link).toBeInViewport({ ratio: 1 });
   await expect(link).toHaveAttribute("aria-current", "page");

@@ -106,7 +106,7 @@ var commands = []command{
 		run: runStatus},
 	{words: "reload", routes: []string{"POST /reload"}, summary: "reload the config file now",
 		run: runReload},
-	{words: "restart", routes: []string{"POST /restart"}, summary: "restart core in place to apply a pending address or TLS change",
+	{words: "restart", routes: []string{"POST /restart"}, summary: "restart core in place, to run a pluxy program put in its place or apply a pending address or TLS change",
 		run: runRestart},
 	{words: "request list", aliases: []string{"requests"}, routes: []string{"GET /requests"}, summary: "the requests core is serving now, oldest first",
 		run: runRequests},

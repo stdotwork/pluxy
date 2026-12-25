@@ -587,12 +587,25 @@ func alreadyRuns(configPath string, byRule bool, err error) error {
 	return fmt.Errorf("this pluxy already runs at %s: %s stops it", t.url, stop)
 }
 
-func defaultBundled() string {
-	exe, err := os.Executable()
+var startedProgram, startedProgramFile = programAtStart()
+
+func programAtStart() (string, os.FileInfo) {
+	path, err := os.Executable()
 	if err != nil {
+		return "", nil
+	}
+	file, err := os.Stat(path)
+	if err != nil {
+		return path, nil
+	}
+	return path, file
+}
+
+func defaultBundled() string {
+	if startedProgram == "" {
 		return ""
 	}
-	return bundledBeside(exe)
+	return bundledBeside(startedProgram)
 }
 
 // os.Executable on macOS names the link the program was started through, such as the
@@ -664,8 +677,7 @@ func runOnce(o *serveOptions) (restart bool, err error) {
 	if wroteConfig {
 		o.listen = listenFlag{}
 	}
-	program, _ := os.Executable()
-	c, err := core.Start(core.Options{ConfigPath: configPath, SafeMode: safeMode, Bundled: bundled, BundledDigest: buildinfo.BundledIndex, Logs: logs, Program: program})
+	c, err := core.Start(core.Options{ConfigPath: configPath, SafeMode: safeMode, Bundled: bundled, BundledDigest: buildinfo.BundledIndex, Logs: logs, Program: startedProgram, ProgramFile: startedProgramFile})
 	if err != nil {
 		if ln != nil {
 			ln.Close()
@@ -857,7 +869,13 @@ func runOnce(o *serveOptions) (restart bool, err error) {
 			restart = false
 			updateTo(r)
 		default:
-			o.kept = listeners.keep(listeners.listener(c.ListenAddr(), ln))
+			if r, ok := c.RestartIntoReplaced(); !ok {
+				o.kept = listeners.keep(listeners.listener(c.ListenAddr(), ln))
+			} else if restart = false; c.RestartMoves() {
+				update = planRestart(r, *o, nil)
+			} else {
+				updateTo(r)
+			}
 		}
 	}
 	if !restart {

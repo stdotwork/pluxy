@@ -81,6 +81,10 @@ func planRestart(r core.Restart, o serveOptions, ln net.Listener) *restartPlan {
 	for _, t := range o.tries {
 		args = append(args, "-ext", t)
 	}
+	if ln == nil {
+		p.args = args
+		return p
+	}
 	f, fd, err := keepListener(ln)
 	if err != nil {
 		log.Printf("restart: the listening socket cannot be handed over (%v): the new core opens %s itself", err, ln.Addr())
