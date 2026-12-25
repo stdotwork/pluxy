@@ -74,6 +74,8 @@ async function answer(page: Page, path: string, change: (body: Record<string, un
   });
 }
 
+test.afterEach(({ page }) => page.unrouteAll({ behavior: "wait" }));
+
 const asDevice = (page: Page, link: LinkStatus) => answer(page, "/link", () => link);
 const asHome = async (page: Page) => {
   await answer(page, "/link", () => none);
