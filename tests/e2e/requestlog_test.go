@@ -273,8 +273,8 @@ func TestErrorLogsKeepUpstreamFailuresPastPluxysRefusals(t *testing.T) {
 		want int
 		code func() int
 	}{
-		{"cooling down", http.StatusTooManyRequests, func() int { return send(chat) }},
-		{"cooling down again", http.StatusTooManyRequests, func() int { return send(chat) }},
+		{"cooling down", http.StatusServiceUnavailable, func() int { return send(chat) }},
+		{"cooling down again", http.StatusServiceUnavailable, func() int { return send(chat) }},
 		{"not JSON", http.StatusBadRequest, func() int { return send(`{"model":`) }},
 		{"pinned to no account", http.StatusNotFound, func() int { return send(chat, "X-Pluxy-Account", "nobody") }},
 	}
