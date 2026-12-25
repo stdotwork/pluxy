@@ -3,13 +3,15 @@ import { api } from "./api";
 import { LINK_CHANGED, type LinkStatus } from "./api/devices";
 import type { EventHub } from "./events";
 import type { Host } from "./host";
-import { homeName } from "./pages/devices.helpers";
+import { homeName, linkingNow } from "./pages/devices.helpers";
 import type { CoreState, CoreStatus } from "./sidebar";
 import { strings } from "./strings";
 import { usePoll } from "./ui";
 
 const t = strings("homeLink", {
   deviceOf: "Device of {home}",
+  linking: "Linking to a home",
+  noAnswerYet: "Waiting",
   waitingFor: "Asked {home} to link",
   approveThere: "Approve it there",
   online: "Online",
@@ -33,7 +35,14 @@ export function forgetLinkForm() {
   history.replaceState(null, "", `${location.hash.slice(0, at)}${rest ? `?${rest}` : ""}`);
 }
 
+export function homePanel(address: string): string {
+  const base = /^https?:\/\//i.test(address) ? address : `http://${address}`;
+  return `${base.replace(/\/+$/, "")}/panel/`;
+}
+
 export function homeLinkStatus(link: LinkStatus | undefined): CoreStatus | undefined {
+  if (link && linkingNow(link))
+    return { state: "unknown", word: t("linking"), where: t("noAnswerYet"), href: DEVICES_ADDRESS };
   if (!link || link.state === "none") return undefined;
   const home = homeName(link.home);
   if (link.state === "waiting")
@@ -52,6 +61,7 @@ export function homeLinkStatus(link: LinkStatus | undefined): CoreStatus | undef
     where: t(connection),
     address: link.home?.address,
     href: DEVICES_ADDRESS,
+    home: link.home?.address ? { name: home, panel: homePanel(link.home.address) } : undefined,
   };
 }
 

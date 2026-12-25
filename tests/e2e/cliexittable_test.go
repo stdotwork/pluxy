@@ -19,13 +19,13 @@ import (
 
 func documentedExitCodes(t *testing.T) []int {
 	t.Helper()
-	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "cli.md"))
+	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "reference", "cli.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, table, ok := strings.Cut(string(doc), "\n## Exit codes\n")
 	if !ok {
-		t.Fatal("docs/cli.md has no Exit codes section")
+		t.Fatal("docs/reference/cli.md has no Exit codes section")
 	}
 	table, _, _ = strings.Cut(strings.TrimLeft(table, "\n"), "\n\n")
 	var codes []int
@@ -34,7 +34,7 @@ func documentedExitCodes(t *testing.T) []int {
 		codes = append(codes, n)
 	}
 	if len(codes) == 0 {
-		t.Fatal("found no rows in docs/cli.md's exit code table")
+		t.Fatal("found no rows in docs/reference/cli.md's exit code table")
 	}
 	return codes
 }
@@ -93,12 +93,12 @@ func TestCLIExitTableOfTheDocs(t *testing.T) {
 	documented := documentedExitCodes(t)
 	for code := range cases {
 		if !slices.Contains(documented, code) {
-			t.Errorf("exit %d has a case here but no row in docs/cli.md's exit code table", code)
+			t.Errorf("exit %d has a case here but no row in docs/reference/cli.md's exit code table", code)
 		}
 	}
 	for _, code := range documented {
 		if len(cases[code]) == 0 {
-			t.Errorf("docs/cli.md's exit code table lists %d, and nothing here runs a command that exits with it", code)
+			t.Errorf("docs/reference/cli.md's exit code table lists %d, and nothing here runs a command that exits with it", code)
 		}
 		for _, c := range cases[code] {
 			t.Run(strconv.Itoa(code)+" "+c.name, func(t *testing.T) {

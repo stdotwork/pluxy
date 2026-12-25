@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
+import { Button as BaseButton } from "../base";
 import type { Host } from "../host";
+import { Icon } from "../icons";
 import { SettingRow } from "../parts";
 import { usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
@@ -128,18 +130,29 @@ export function KeyNotice(props: {
     <section
       ref={ref}
       tabIndex={-1}
-      class="stack config-key-notice"
+      class="config-key-notice"
       data-part="key-notice"
       aria-label={props.title}
     >
-      <strong>{props.title}</strong>
-      <span>{props.note ?? t("once")}</span>
-      <code data-part="key-value">{props.value}</code>
-      <div class="actions">
-        <Button onClick={copy}>{t("copy")}</Button>
-        <Button onClick={props.close}>{t("close")}</Button>
-        {state === "copied" && <span role="status">{t("copied")}</span>}
+      <div class="config-key-head">
+        <span class="config-key-icon" aria-hidden="true">
+          <Icon name="key" size={16} />
+        </span>
+        <span class="config-key-text">
+          <strong>{props.title}</strong>
+          <span>{props.note ?? t("once")}</span>
+        </span>
+        <BaseButton size="small" variant="ghost" icon="close" label={t("close")} onClick={props.close} />
       </div>
+      <div class="config-key-well">
+        <code data-part="key-value">{props.value}</code>
+        <BaseButton size="small" icon={state === "copied" ? "check" : "copy"} onClick={copy}>
+          {t("copy")}
+        </BaseButton>
+      </div>
+      <span role="status" class="config-key-copied">
+        {state === "copied" ? t("copied") : ""}
+      </span>
       {state === "failed" && <Notice tone="danger">{t("copyFailed")}</Notice>}
     </section>
   );
@@ -192,16 +205,18 @@ export function ManagementKey(props: { state: ReplaceKey; configKey?: string; di
           seen={props.state.seen}
         />
       )}
-      <div ref={said} class="config-key-said">
-        {o?.kind === "apart" && <Notice tone="ok">{t("replacedApart")}</Notice>}
-        {o?.kind === "apart" && o.warning && <Notice tone="warn">{p.text(o.warning)}</Notice>}
-        {o?.kind === "noAnswer" && (
-          <Notice tone="warn">
-            {rich(t("noAnswer", { command: "{command}" }), { command: command(ROTATE_KEY) })}
-          </Notice>
-        )}
-        {o?.kind === "failed" && <Notice tone="danger">{p.text(o.error)}</Notice>}
-      </div>
+      {o && o.kind !== "key" && (
+        <div ref={said} class="config-key-said">
+          {o.kind === "apart" && <Notice tone="ok">{t("replacedApart")}</Notice>}
+          {o.kind === "apart" && o.warning && <Notice tone="warn">{p.text(o.warning)}</Notice>}
+          {o.kind === "noAnswer" && (
+            <Notice tone="warn">
+              {rich(t("noAnswer", { command: "{command}" }), { command: command(ROTATE_KEY) })}
+            </Notice>
+          )}
+          {o.kind === "failed" && <Notice tone="danger">{p.text(o.error)}</Notice>}
+        </div>
+      )}
     </>
   );
 }

@@ -1,10 +1,11 @@
 import { useRef, useState } from "preact/hooks";
 import { type Package, problem, type SetupPick } from "../api";
+import { Button } from "../base";
 import { useInstaller } from "../extensions/consent";
 import { Icon } from "../icons";
 import { ProviderMark } from "../parts";
 import { strings } from "../strings";
-import { Button, Notice, useKit } from "../ui";
+import { Notice, useKit } from "../ui";
 import {
   installAttempt,
   installOrder,
@@ -22,7 +23,6 @@ import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
 
 const t = strings("setupInstall", {
   title: "What should pluxy install?",
-  lead: "Tick the AI accounts you pay for. pluxy installs only what you tick, and you can add or remove any of them later.",
   accounts: "AI accounts",
   extras: "Extras",
   more: "More ({count})",
@@ -40,7 +40,6 @@ const t = strings("setupInstall", {
   installAnyway: "Install anyway",
   none: "This copy of pluxy has nothing to install. The Extensions page lists where pluxy looks for extensions.",
   openExtensions: "Open Extensions",
-  promise: "Nothing else is added, and no coding tool is changed in this step.",
   needed: {
     one: "An account pluxy already has uses it.",
     other: "{count} accounts pluxy already has use it.",
@@ -87,11 +86,11 @@ function Pick(props: {
           disabled={installed || props.busy}
           onChange={(e) => props.onTick((e.currentTarget as HTMLInputElement).checked)}
         />
-        <span class="setup-pick-mark" aria-hidden="true">
+        <span class="setup-pick-mark setup-mark-tile" aria-hidden="true">
           {pick.kind === "provider" ? (
             <ProviderMark extension={pick.id} size="medium" />
           ) : (
-            <Icon name="extensions" size={16} />
+            <Icon name="extensions" size={18} />
           )}
         </span>
         <span class="setup-pick-text">
@@ -104,14 +103,19 @@ function Pick(props: {
             )}
           </span>
           <span class="setup-pick-summary">{pick.summary}</span>
-          {because && !installed && <span class="setup-pick-because">{because}</span>}
+          {because && !installed && (
+            <span class="setup-pick-because">
+              <Icon name="sparkles" size={12} />
+              {because}
+            </span>
+          )}
         </span>
       </label>
       {result?.status === "unverified" && !installed && (
         <div class="setup-pick-error" role="alert">
           <p>{t("unverified", { title: kindTitle(pick) })}</p>
           {result.gate ? (
-            <Button busy={props.busy} onClick={props.onAnyway}>
+            <Button size="small" busy={props.busy} onClick={props.onAnyway}>
               {t("installAnyway")}
             </Button>
           ) : (
@@ -195,12 +199,17 @@ export function InstallStep(props: { nav: SetupNav }) {
     <StepScreen
       step="install"
       title={t("title")}
-      lead={t("lead")}
       nav={props.nav}
       skip={!providerInstalled}
       primary={
         done ? undefined : (
-          <Button variant="primary" busy={busy} disabled={ticked.length === 0} onClick={() => install()}>
+          <Button
+            size="small"
+            variant="primary"
+            busy={busy}
+            disabled={ticked.length === 0}
+            onClick={() => install()}
+          >
             {busy ? t("installing") : label}
           </Button>
         )
@@ -232,7 +241,7 @@ export function InstallStep(props: { nav: SetupNav }) {
         </ul>
         {rest.length > 0 && !restInUse && (
           <button type="button" class="setup-more" aria-expanded={more} onClick={() => setMore(!more)}>
-            <Icon name="chevron" size={12} />
+            <Icon name={more ? "chevronDown" : "plus"} size={14} />
             {more ? t("hideMore") : t("more", { count: rest.length })}
           </button>
         )}
@@ -256,7 +265,12 @@ export function InstallStep(props: { nav: SetupNav }) {
       )}
       {installer.dialog}
       {failure && <Notice tone="danger">{t("failedShort", { error: failure.replace(/\.$/, "") })}</Notice>}
-      <p class="setup-quiet">{ticked.length === 0 && !installedAny ? t("tickOne") : t("promise")}</p>
+      {ticked.length === 0 && !installedAny && (
+        <p class="setup-quiet setup-promise">
+          <Icon name="info" size={14} />
+          {t("tickOne")}
+        </p>
+      )}
     </StepScreen>
   );
 }

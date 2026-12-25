@@ -1,0 +1,165 @@
+# Add and manage accounts
+
+An account is one subscription sign-in or one API key at a provider. Each provider is a package that
+comes with pluxy and runs as its own program; install the ones you use, then add accounts to them.
+Several accounts of one provider form a pool, and pluxy shares requests between them and moves on
+when one runs out. [Routing](routing.md) explains how.
+
+## Providers
+
+| Package | What it serves |
+| --- | --- |
+| `pluxy/claude` | Claude models, with a Claude subscription, a setup token or an Anthropic API key. |
+| `pluxy/codex` | OpenAI's Codex models, with a ChatGPT subscription or an OpenAI API key. |
+| `pluxy/gemini` | Gemini models, with a Gemini API key or Vertex AI. |
+| `pluxy/antigravity` | Gemini and Claude models through a Google account signed in to Antigravity. |
+| `pluxy/xai` | Grok models, with an xAI API key or a Grok account. |
+| `pluxy/kimi` | Moonshot AI's Kimi Code subscription. |
+| `pluxy/meta` | Meta's Muse models, with a Muse Code subscription or a Meta API key. |
+| `pluxy/devin` | The models a Devin account gets. |
+| `pluxy/openai-compatible` | Any service with an OpenAI-style API: OpenAI, OpenRouter, DeepSeek, and local servers such as Ollama, LM Studio, vLLM and llama.cpp. |
+| `pluxy/ollama-quota`, `pluxy/zai-quota` | Read the quota of an Ollama Cloud or Z.ai GLM Coding Plan account, without serving requests. |
+
+`pluxy ext available` lists what your pluxy offers. Install one with `pluxy ext install`:
+
+```bash
+pluxy ext install pluxy/claude
+```
+
+## Add an account
+
+```bash
+pluxy account methods
+pluxy account add pluxy/claude --method subscription
+```
+
+`pluxy account methods` lists each provider's sign-in methods and what each asks for. When a
+provider has several, name one with `--method`:
+
+- **Browser**: the command prints an address to open. Sign in there, and pluxy catches the page the
+  browser is sent back to.
+- **Device code**: the command prints a code to enter on the provider's page.
+- **API key or token**: the command asks for the key, with typing hidden. To script it, pipe the key
+  on standard input:
+
+  ```bash
+  printf '%s\n' "$ANTHROPIC_API_KEY" | pluxy account add pluxy/claude --method api_key
+  ```
+
+Other values go in `--input name=value`, such as a service's address:
+
+```bash
+pluxy account add pluxy/openai-compatible --input base_url=https://openrouter.ai/api/v1
+```
+
+For a local server that needs no key, leave the API key blank. `--label` gives the account a name,
+and `--quota-only` adds an account only to show its quota, never to serve requests.
+
+If the sign-in is for an account pluxy already has, pluxy adds nothing and prints the command that
+puts the new sign-in on the existing account (`--update-existing`).
+
+### When core is on another computer
+
+A browser sign-in sends the browser back to `127.0.0.1` on core's computer, which a browser
+elsewhere cannot reach. The page it ends on will not load: copy its address from the address bar
+and paste it into the waiting command.
+
+To finish a sign-in later, or from a script, start it with `--no-wait`. The command prints the
+address or code and a sign-in ID, then exits. Finish or cancel it with `pluxy account finish`:
+
+```bash
+pluxy account add pluxy/codex --method browser --no-wait
+pluxy account finish login-1 --input redirect_url='<the address your browser ends on>'
+pluxy account finish login-1 --cancel
+```
+
+A browser sign-in listens on port 1455 or 1457 for Codex, 54545 for Claude and 51121 for Antigravity.
+For Claude and Antigravity it takes another free port when that one is in use, or the one
+`--input callback_port=<port>` names.
+
+### Sign in through a proxy
+
+`--login-proxy` sends one sign-in through a proxy (`http`, `https`, `socks5` or `socks5h`, or
+`direct` for none) instead of the global `proxy_url`. Add `--keep-proxy` to keep using it for that
+account's requests.
+
+```bash
+pluxy account add pluxy/claude --login-proxy socks5://127.0.0.1:1080 --keep-proxy
+```
+
+The proxy's address, and any password in it, is visible to other programs on the computer and may
+end up in your shell history.
+
+## Import an account from a file
+
+```bash
+pluxy account import service-account.json
+pluxy account import ~/.codex/auth.json
+```
+
+`pluxy account import` takes a Google service account key (a Vertex AI account; `--location` sets
+the region), a Codex `auth.json`, or a CLIProxyAPI credential file. An imported `auth.json` is a
+copy, and Codex and pluxy will each sign the other out when they renew it. To move Codex's sign-in
+into pluxy instead, run `pluxy setup use-sign-in codex`.
+
+To bring a whole CLIProxyAPI setup across, see
+[Switching from CLIProxyAPI](switching-from-cliproxyapi.md).
+
+## Check your accounts
+
+```bash
+pluxy account list
+pluxy account show <id>
+```
+
+`HEALTH` says whether an account can serve. When it cannot, `WHY` says what the provider said,
+`UNTIL` when pluxy tries it again, and `FIX` the command that brings it back, such as
+`pluxy account login <id>` for an expired sign-in. `pluxy glance` sums up what needs you.
+
+```bash
+pluxy account quota <id>
+pluxy account quota-history <id> --since 7d
+pluxy account test <id>
+```
+
+`pluxy account quota` reads the account's usage windows from the provider now. pluxy shows quota as
+the share left ("63% left") everywhere. `quota-history`
+shows the readings of the last 30 days. `pluxy account test` sends one small request; for a Claude
+subscription it only reads usage limits, unless you add `--model`.
+
+## Change an account
+
+```bash
+pluxy account set <id> label=work priority=10
+pluxy account disable <id>
+pluxy account enable <id>
+pluxy account remove <id>
+```
+
+`pluxy account set` changes the account's name, priority, weight, models, proxy, headers, timeouts
+and provider settings; [config.md](../reference/config.md#accounts) describes each key.
+`pluxy account set <id> api_key=-` reads a new API key from standard input. An account you turn off
+stays off until you turn it on.
+
+When routing has taken an account out after failures and you have fixed the cause,
+`pluxy account clear <id>` lets it serve again at once.
+
+## Paid usage
+
+Some plans let the provider bill you once the plan's limits are used up: Claude's Extra Usage, Codex
+credits and spend limits, xAI's pay-as-you-go and prepaid balance. pluxy never turns these on, and by
+default it stops sending an account requests once its plan limits are used up, until they reset.
+`pluxy account list` shows such an account as `exhausted`. To let pluxy spend it:
+
+```bash
+pluxy account set <id> spend_paid_usage=true
+```
+
+Some accounts hold banked resets that reset their limits early. `pluxy account quota <id>` lists
+them under `resets:`, and `pluxy account use-reset <id> <reset>` spends one. It cannot be undone.
+
+## Accounts in the config file
+
+Accounts added with `pluxy account add` are kept in the `credentials` folder beside the config. An
+API-key account can also be written into the config file itself, under its provider in
+`extensions`; see [config.md](../reference/config.md#accounts).

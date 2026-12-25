@@ -1,4 +1,4 @@
-import { isLoopbackHost } from "../loopback";
+import { isEveryHost, isLoopbackHost } from "../loopback";
 
 export interface Listen {
   host: string;
@@ -26,10 +26,6 @@ export function movedOrigin(address: string | undefined, listen: string | undefi
   } catch {
     return undefined;
   }
-}
-
-function isEverything(host: string): boolean {
-  return host === "" || host === "0.0.0.0" || host === "::";
 }
 
 const isIp = (host: string) => /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":");
@@ -118,7 +114,7 @@ export function listenWarning(listen: string, reach: Reach): Warning | undefined
     now &&
     isIp(now.host) &&
     isIp(next.host) &&
-    !isEverything(next.host) &&
+    !isEveryHost(next.host) &&
     next.host.toLowerCase() !== now.host
   ) {
     body.push(fill(text.otherAddress, { reached: `${now.host}:${now.port}`, host: next.host }));
