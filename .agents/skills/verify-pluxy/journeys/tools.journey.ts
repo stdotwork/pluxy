@@ -28,7 +28,7 @@ export default async function (j: Journey) {
   j.note(`after connect: claude-code ${await clientState("claude-code")}`);
 
   await step("tool-page", async () => {
-    await row("Claude Code").getByRole("link", { name: /Claude Code/ }).click();
+    await row("Claude Code").getByRole("link", { name: "Claude Code", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Claude Code", level: 2 })).toBeVisible();
     await expect(page.getByRole("heading", { name: "What pluxy changed" })).toBeVisible();
   });

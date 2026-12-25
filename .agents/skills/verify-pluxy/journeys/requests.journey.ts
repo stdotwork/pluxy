@@ -9,6 +9,7 @@ export default async function (j: Journey) {
   await step("sign-in", () => signIn(j));
   await step("requests", async () => {
     await openDestination(j, "Requests");
+    await expect(page.locator('[data-part="request-row"]').first()).toBeVisible();
     for (const run of await page.locator('[data-part="request-run"] button').all()) await run.click();
     await expect(page.locator(`[data-trace="${ok.trace}"]`)).toBeVisible();
     await expect(page.locator(`[data-trace="${bad.trace}"]`)).toBeVisible();
