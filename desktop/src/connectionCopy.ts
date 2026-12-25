@@ -284,9 +284,9 @@ export function paneOf(c: Connection): Pane | undefined {
   return connectedPane(c);
 }
 
-function repairable(detail?: string): Pane | undefined {
-  if (!detail || !/\bpluxy repair\b/.test(detail)) return undefined;
-  return /last settings that worked/.test(detail)
+function repairPane(repair?: "settings" | "address"): Pane | undefined {
+  if (!repair) return undefined;
+  return repair === "settings"
     ? {
         key: "settings-damaged",
         tone: "danger",
@@ -332,7 +332,7 @@ function managedPane(c: Connection): Pane {
         };
   }
   const about = whereLine(version);
-  const broken = repairable(detail);
+  const broken = repairPane(core.repair);
   if (broken) return { ...broken, about, details: detail, secondary: "where" };
   if (core.state === "recovering")
     return {

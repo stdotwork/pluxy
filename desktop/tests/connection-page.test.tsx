@@ -1742,14 +1742,13 @@ test("when the Tailscale network has no pluxy to manage, or cannot be read, the 
 });
 
 test("a start stopped by a damaged settings file or a taken address says so plainly and offers the one repair", async () => {
-  const stopped = (detail: string) =>
-    view({ mode: "managed", core: { state: "stopped", version: "0.1.0", detail, background: false } });
-  const damaged = stopped(
-    "config.json: invalid character. To put back the last settings that worked: pluxy repair --config /x/config.json",
-  );
-  const taken = stopped(
-    "127.0.0.1:7589 is in use. Stop it, then start pluxy again; or move pluxy to a free port with pluxy repair",
-  );
+  const stopped = (repair?: "settings" | "address") =>
+    view({
+      mode: "managed",
+      core: { state: "stopped", version: "0.1.0", detail: "exit status 1", repair, background: false },
+    });
+  const damaged = stopped("settings");
+  const taken = stopped("address");
   expect([paneOf(damaged)?.heading, paneOf(damaged)?.primary]).toEqual([
     "pluxy cannot read its settings",
     "repair-settings",
@@ -1758,7 +1757,7 @@ test("a start stopped by a damaged settings file or a taken address says so plai
     "Another program is using pluxy's address",
     "repair-address",
   ]);
-  expect(paneOf(stopped("no space left"))?.primary).toBe("start");
+  expect(paneOf(stopped())?.primary).toBe("start");
   const changed: Connection[] = [];
   const m = await mount(<NotRunningPane connection={taken} onChange={(c) => changed.push(c)} />, {
     core_repair: () => running,

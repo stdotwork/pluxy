@@ -367,7 +367,22 @@ pub struct CoreView {
     pub detail: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub stop_reason: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub repair: Option<&'static str>,
     pub background: bool,
+}
+
+fn repair_for(config: &Path, detail: &str) -> Option<&'static str> {
+    let kept = config.with_file_name("state").join("config-last-good.json");
+    let damaged = std::fs::read(config)
+        .is_ok_and(|b| serde_json::from_slice::<serde_json::Value>(&b).is_err());
+    if kept.is_file() && (damaged || detail.contains("the last settings that worked")) {
+        Some("settings")
+    } else if detail.contains("to a free port with pluxy repair") {
+        Some("address")
+    } else {
+        None
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
@@ -3433,13 +3448,14 @@ impl Connection {
         if let Some(home) = self.shown_home().cloned() {
             return self.home_view(home);
         }
-        let core = if self.settings.mode == Some(Mode::Managed) && self.working {
+        let mut core = if self.settings.mode == Some(Mode::Managed) && self.working {
             Some(CoreView {
                 state: "recovering",
                 pid: None,
                 version: self.running.clone(),
                 adopt: self.settings.core_path.clone(),
                 detail: Some(BUSY.into()),
+                repair: None,
                 stop_reason: None,
                 background: self.background,
             })
@@ -3455,6 +3471,7 @@ impl Connection {
                     version: self.running.clone().or(selected),
                     adopt,
                     detail: Some(detail),
+                    repair: None,
                     stop_reason: None,
                     background: self.background,
                 }
@@ -3467,6 +3484,7 @@ impl Connection {
                             version: self.running.clone(),
                             adopt,
                             detail: None,
+                            repair: None,
                             stop_reason: None,
                             background: false,
                         },
@@ -3476,6 +3494,7 @@ impl Connection {
                             version: self.running.clone(),
                             adopt,
                             detail: Some(why),
+                            repair: None,
                             stop_reason: None,
                             background: false,
                         },
@@ -3486,6 +3505,7 @@ impl Connection {
                         version: self.running.clone(),
                         adopt,
                         detail: None,
+                        repair: None,
                         stop_reason: None,
                         background: true,
                     },
@@ -3495,6 +3515,7 @@ impl Connection {
                         version: None,
                         adopt,
                         detail: Some(self.error.clone().unwrap_or_else(|| MISSING.into())),
+                        repair: None,
                         stop_reason: None,
                         background: self.background,
                     },
@@ -3504,6 +3525,7 @@ impl Connection {
                         version: selected,
                         adopt,
                         detail: self.error.clone(),
+                        repair: None,
                         stop_reason: self.error.is_none().then_some(if self.stopped_by_user {
                             "stopped_by_user"
                         } else {
@@ -3516,6 +3538,12 @@ impl Connection {
         } else {
             None
         };
+        if let Some(core) = core
+            .as_mut()
+            .filter(|c| c.state != "running" && !self.working)
+        {
+            core.repair = repair_for(&self.config_path(), core.detail.as_deref().unwrap_or(""));
+        }
         View {
             mode: self.settings.mode,
             target: self.client.as_ref().map(|c| c.base().to_string()),
@@ -4175,6 +4203,30 @@ mod tests {
             stream.write_all(reply.as_bytes()).unwrap();
         });
         base
+    }
+
+    #[test]
+    fn a_stopped_core_offers_the_repair_its_reason_calls_for() {
+        let dir = std::env::temp_dir().join(format!("pluxy-repair-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("state")).unwrap();
+        let config = dir.join("config.json");
+        let taken = "127.0.0.1:7589 is in use. Stop it, then start pluxy again; or move pluxy to a free port with pluxy repair";
+        std::fs::write(&config, "{}").unwrap();
+        assert_eq!(repair_for(&config, "exit status 1"), None);
+        assert_eq!(repair_for(&config, taken), Some("address"));
+        std::fs::write(&config, "{ \"listen\": \"127").unwrap();
+        assert_eq!(repair_for(&config, "is not JSON"), None);
+        std::fs::write(dir.join("state/config-last-good.json"), "{}").unwrap();
+        assert_eq!(repair_for(&config, "is not JSON"), Some("settings"));
+        std::fs::write(&config, "{}").unwrap();
+        assert_eq!(
+            repair_for(
+                &config,
+                "bad timeout. To put back the last settings that worked: pluxy repair"
+            ),
+            Some("settings")
+        );
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

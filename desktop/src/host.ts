@@ -27,6 +27,7 @@ export interface Connection {
     adopt?: string;
     detail?: string;
     stop_reason?: "stopped_by_user" | "not_started";
+    repair?: "settings" | "address";
     background: boolean;
   };
   error?: string;
