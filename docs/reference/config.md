@@ -129,7 +129,7 @@ On a device linked to a home, the home's `routing` and model names replace the d
 | `timeouts` | `header_ms` until the reply starts, `idle_ms` between two pieces of it, `total_ms` for all of it |
 | `disable_cooling` | `true` gives a failed account no rest |
 | `transient_error_cooldown_ms` | How long an account rests after a server error or timeout |
-| `pause_provider_after` | Failures in a row at one provider before pluxy pauses it |
+| `pause_provider_after` | Failures in a row at one provider before pluxy pauses it. Requests cut together count like one |
 | `quota_refresh_ms` | How old a quota reading may get before core reads it again |
 | `quota_response_mode` | What a client is told when every account is out: when quota resets, or a plain 429 to retry |
 | `nonstream_keepalive_ms` | How often a reply that is not streamed gets a blank line while the client waits. The status is then already 200, so a later error arrives in the body |
