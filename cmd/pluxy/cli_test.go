@@ -881,11 +881,11 @@ func TestSetupStartLine(t *testing.T) {
 		want       string
 	}{
 		{true, "http://127.0.0.1:8317", "", "127.0.0.1:8317",
-			"first-run setup is not finished. Next: open http://127.0.0.1:8317/panel/ in a browser and sign in with a management key (pluxy key rotate-management --show-key makes one), or run pluxy setup"},
+			"first-run setup is not finished. Next, in another terminal: run pluxy panel to finish it in your browser, or pluxy setup to finish it in the terminal"},
 		{false, "http://127.0.0.1:8317", "", "127.0.0.1:8317",
 			"first-run setup is not finished. Next: run pluxy setup"},
 		{true, "https://127.0.0.1:9000", "/etc/pluxy/config.json", "0.0.0.0:9000",
-			"first-run setup is not finished. Next: open https://127.0.0.1:9000/panel/ in a browser and sign in with a management key (pluxy key rotate-management --show-key --config /etc/pluxy/config.json makes one), or run pluxy setup --config /etc/pluxy/config.json"},
+			"first-run setup is not finished. Next, in another terminal: run pluxy panel --config /etc/pluxy/config.json to finish it in your browser, or pluxy setup --config /etc/pluxy/config.json to finish it in the terminal"},
 		{false, "http://127.0.0.1:40123", "/tmp/x/config.json", "127.0.0.1:0",
 			"first-run setup is not finished. Next: run pluxy setup --config /tmp/x/config.json --url http://127.0.0.1:40123"},
 		{false, "http://127.0.0.1:8317", "/tmp/my files/config.json", "127.0.0.1:8317",

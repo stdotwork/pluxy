@@ -4,7 +4,7 @@ const PREFIX = "#sign-in=";
 const CODE = /^[A-Za-z0-9]{16,64}$/;
 
 export const DAMAGED_LINK =
-  "This sign-in link is not whole. Open the panel from the pluxy app again, or sign in with the management key.";
+  "This sign-in link is not whole. Open the panel from the pluxy app or with pluxy panel again, or sign in with the management key.";
 
 export function readSignInLink(hash: string): SignInLink {
   if (!hash.startsWith(PREFIX)) return { kind: "none" };
@@ -13,7 +13,7 @@ export function readSignInLink(hash: string): SignInLink {
 }
 
 export const UNUSABLE_LINK =
-  "This sign-in link could not be used. Open the panel from the pluxy app again, or sign in with the management key.";
+  "This sign-in link could not be used. Open the panel from the pluxy app or with pluxy panel again, or sign in with the management key.";
 
 export async function signInReason(
   link: SignInLink,

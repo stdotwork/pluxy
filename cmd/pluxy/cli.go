@@ -79,6 +79,7 @@ type opts struct {
 	buckets                                        int
 	quotaOnly, onlyHere, cancel                    bool
 	brief                                          bool
+	print                                          bool
 }
 
 func installSourceFlags(fs *flag.FlagSet, o *opts) {

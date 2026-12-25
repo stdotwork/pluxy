@@ -388,25 +388,24 @@ func setupTarget(local, configArg, listen string, moved bool) string {
 
 func firstKeyLines(panelBuilt bool, local, target, key string) []string {
 	rotate := "pluxy key rotate-management --show-key" + target
-	lines := []string{}
+	lines := []string{setupNextLine(panelBuilt, target)}
 	if panelBuilt {
-		lines = append(lines, fmt.Sprintf("first-run setup is not finished. Next: open %s%s in a browser and sign in with this management key: %s", local, panel.Prefix, key))
+		lines = append(lines, fmt.Sprintf("the management key signs you in at %s%s without the command: %s", local, panel.Prefix, key))
 	} else {
-		lines = append(lines, fmt.Sprintf("first-run setup is not finished. Next: run pluxy setup%s. The management key is: %s", target, key))
+		lines = append(lines, "the management key is: "+key)
 	}
-	lines = append(lines, fmt.Sprintf("the management key is shown only now and pluxy keeps only its hash; if it is lost, %s makes a new one", rotate))
-	if panelBuilt {
-		lines = append(lines, fmt.Sprintf("or set pluxy up from a terminal instead: run pluxy setup%s", target))
-	}
-	return lines
+	return append(lines, fmt.Sprintf("the management key is shown only now and pluxy keeps only its hash; if it is lost, %s makes a new one", rotate))
 }
 
 func setupStartLine(panelBuilt bool, local, configArg, listen string, moved bool) string {
-	target := setupTarget(local, configArg, listen, moved)
+	return setupNextLine(panelBuilt, setupTarget(local, configArg, listen, moved))
+}
+
+func setupNextLine(panelBuilt bool, target string) string {
 	if !panelBuilt {
 		return "first-run setup is not finished. Next: run pluxy setup" + target
 	}
-	return fmt.Sprintf("first-run setup is not finished. Next: open %s%s in a browser and sign in with a management key (pluxy key rotate-management --show-key%s makes one), or run pluxy setup%s", local, panel.Prefix, target, target)
+	return fmt.Sprintf("first-run setup is not finished. Next, in another terminal: run pluxy panel%s to finish it in your browser, or pluxy setup%s to finish it in the terminal", target, target)
 }
 
 func otherComputerLine(listen string, allowRemote bool, file string, secure bool) string {

@@ -92,7 +92,7 @@ func TestFirstStartWritesConfigAndInstallsNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	all := logs.waitFor(t, "first start: wrote a new config, "+path)
-	next := "pluxy: first-run setup is not finished. Next: open " + base + "/panel/ in a browser and sign in with a management key (pluxy key rotate-management --show-key --config " + path + " makes one), or run pluxy setup --config " + path
+	next := "pluxy: first-run setup is not finished. Next, in another terminal: run pluxy panel --config " + path + " to finish it in your browser, or pluxy setup --config " + path + " to finish it in the terminal"
 	if _, err := os.Stat(filepath.Join("..", "..", "internal", "panel", "dist", "index.html")); err != nil {
 		next = "pluxy: first-run setup is not finished. Next: run pluxy setup --config " + path
 	}
@@ -268,7 +268,8 @@ func TestFirstStartUnspecifiedListenSaysPlainAddress(t *testing.T) {
 		if !slices.Contains(lines, wantNote) {
 			t.Errorf("log has no plain-words line %q:\n%s", wantNote, all)
 		}
-		wantNext := "pluxy: first-run setup is not finished. Next: open http://127.0.0.1:" + port + "/panel/ in a browser and sign in with a management key (pluxy key rotate-management --show-key --config " + path + " --url http://127.0.0.1:" + port + " makes one), or run pluxy setup --config " + path + " --url http://127.0.0.1:" + port
+		target := " --config " + path + " --url http://127.0.0.1:" + port
+		wantNext := "pluxy: first-run setup is not finished. Next, in another terminal: run pluxy panel" + target + " to finish it in your browser, or pluxy setup" + target + " to finish it in the terminal"
 		if _, err := os.Stat(filepath.Join("..", "..", "internal", "panel", "dist", "index.html")); err != nil {
 			wantNext = "pluxy: first-run setup is not finished. Next: run pluxy setup --config " + path + " --url http://127.0.0.1:" + port
 		}

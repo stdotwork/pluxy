@@ -462,6 +462,10 @@ var commandExamples = map[string][]example{
 	"ext unpin": {
 		{"pluxy ext unpin acme/themes", "let a pinned package be offered updates again"},
 	},
+	"panel": {
+		{"pluxy panel", "open the web panel in your browser, already signed in"},
+		{"pluxy panel --print", "print the sign-in link in place of opening it; it works once, for a minute, on this computer"},
+	},
 	"repair": {
 		{"pluxy repair", "put back the last settings that worked, or leave a port another program took, so pluxy can start"},
 		{"pluxy repair --json", "the same, with what changed as JSON"},

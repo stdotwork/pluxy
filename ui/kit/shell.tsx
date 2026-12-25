@@ -63,7 +63,7 @@ export type { CoreStatus } from "./sidebar";
 
 const t = strings("shell", {
   signInTitle: "Sign in to pluxy",
-  signInWhere: "Lost it? Run {command} on the computer pluxy runs on.",
+  signInWhere: "On the computer pluxy runs on, {open} opens this page signed in. From another computer, {command} there makes a new key.",
   key: "Management key",
   remember: "Remember on this device",
   signIn: "Sign in",
@@ -177,6 +177,7 @@ export function SignIn(props: { host: Host; onDone: () => void; reason?: string;
   const where = (
     <p data-part="signin-where">
       {rich(t("signInWhere"), {
+        open: <code class="mono">pluxy panel</code>,
         command: <code class="mono">pluxy key rotate-management --show-key</code>,
       })}
     </p>
