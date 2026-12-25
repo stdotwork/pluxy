@@ -61,7 +61,7 @@ impl Handler for Aider {
         let input = &call.input;
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
-            if let Some(r) = backup_call(call, &tx, SET, &|_, b| YAML.leaves(b)) {
+            if let Some(r) = backup_call(call, &tx, SET, &YAML.merge()) {
                 return r;
             }
         }

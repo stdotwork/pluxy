@@ -66,7 +66,7 @@ impl Handler for Kilo {
         let input = &call.input;
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
-            if let Some(r) = backup_call(call, &tx, SET, &|_, b| config::leaves(b)) {
+            if let Some(r) = backup_call(call, &tx, SET, &Checked) {
                 return r;
             }
         }

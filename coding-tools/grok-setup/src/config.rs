@@ -189,6 +189,10 @@ pub fn merge(
 pub struct Checked;
 
 impl pluxy_transactions::Merge for Checked {
+    fn leaves(&self, _target: usize, bytes: &[u8]) -> Option<Vec<(Vec<String>, Json)>> {
+        leaves(bytes)
+    }
+
     fn merge(
         &self,
         _target: usize,

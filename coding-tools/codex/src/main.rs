@@ -133,6 +133,10 @@ fn present(image: Option<&[u8]>) -> Option<&[u8]> {
 pub(crate) struct Checked;
 
 impl Merge for Checked {
+    fn leaves(&self, target: usize, bytes: &[u8]) -> Option<Vec<(Vec<String>, Value)>> {
+        leaves(target, bytes)
+    }
+
     fn merge(
         &self,
         target: usize,
@@ -510,7 +514,7 @@ impl Handler for Codex {
         }
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
-            if let Some(r) = backup_call(call, &tx, SET, &leaves) {
+            if let Some(r) = backup_call(call, &tx, SET, &Checked) {
                 return r;
             }
         }

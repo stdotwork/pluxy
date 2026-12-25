@@ -6,9 +6,7 @@ use pluxy_secret::Secret;
 use pluxy_setup::{
     check_base_url, check_key, make_folder, one_target, pinned_read, require_folder, Base,
 };
-use pluxy_transactions::{
-    backup_call, data_dir, json_leaves, Pin, Selection, Target, Transactions,
-};
+use pluxy_transactions::{backup_call, data_dir, Pin, Selection, Target, Transactions};
 use serde_json::{json, Value};
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -85,7 +83,7 @@ impl Handler for Crush {
         let input = &call.input;
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
-            if let Some(r) = backup_call(call, &tx, SET, &|_, b| json_leaves(b)) {
+            if let Some(r) = backup_call(call, &tx, SET, &Checked) {
                 return r;
             }
         }

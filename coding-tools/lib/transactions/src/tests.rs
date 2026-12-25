@@ -10,12 +10,12 @@ use std::os::unix::fs::MetadataExt as _;
 use std::os::unix::fs::PermissionsExt as _;
 
 #[derive(Default)]
-struct Mem {
-    backups: RefCell<BTreeMap<String, (String, String)>>,
+pub(crate) struct Mem {
+    pub(crate) backups: RefCell<BTreeMap<String, (String, String)>>,
     journals: RefCell<BTreeMap<String, (Value, Option<String>)>>,
     next: Cell<u64>,
     no_data: Cell<bool>,
-    puts_left: Cell<Option<usize>>,
+    pub(crate) puts_left: Cell<Option<usize>>,
     fail_end: Cell<bool>,
 }
 
@@ -107,20 +107,20 @@ impl Vault for Mem {
     }
 }
 
-struct Tmp(PathBuf);
+pub(crate) struct Tmp(PathBuf);
 
 impl Tmp {
-    fn new() -> Tmp {
+    pub(crate) fn new() -> Tmp {
         let p = std::env::temp_dir().join(format!("pluxy-tx-{}", target::random_hex().unwrap()));
         std::fs::create_dir_all(&p).unwrap();
         Tmp(pluxy_files::canonicalize(p).unwrap())
     }
-    fn at(&self, rel: &str) -> PathBuf {
+    pub(crate) fn at(&self, rel: &str) -> PathBuf {
         let mut p = self.0.clone();
         p.extend(rel.split('/'));
         p
     }
-    fn put(&self, rel: &str, bytes: &str) -> PathBuf {
+    pub(crate) fn put(&self, rel: &str, bytes: &str) -> PathBuf {
         let p = self.at(rel);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(&p, bytes).unwrap();
@@ -294,7 +294,7 @@ fn stow(t: &Tmp) -> (PathBuf, PathBuf) {
     (link, target)
 }
 
-fn pins(tx: &Transactions, set: &str, sel: &[Selection]) -> Vec<Pin> {
+pub(crate) fn pins(tx: &Transactions, set: &str, sel: &[Selection]) -> Vec<Pin> {
     let p = tx.preview(set, sel).unwrap();
     p["targets"]
         .as_array()
