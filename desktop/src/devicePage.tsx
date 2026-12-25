@@ -1,12 +1,13 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import { Info, StateChip } from "../../ui/kit/base";
 import { canDo, type Trust, trustAbout } from "../../ui/kit/extensions/catalog";
 import { TrustBadge } from "../../ui/kit/extensions/look";
-import { Phases, RefreshButton } from "../../ui/kit/parts";
+import { Phases } from "../../ui/kit/parts";
+import { usePageRefresh } from "../../ui/kit/refresh";
 import type { PageDef } from "../../ui/kit/shell";
 import { strings } from "../../ui/kit/strings";
 import {
-  Badge,
   Button,
   ConfirmButton,
   Empty,
@@ -30,13 +31,13 @@ import {
   type DeviceTrust,
   device,
 } from "./device";
-import { askFirst, Intro } from "./pageBits";
+import { askFirst } from "./pageBits";
 
 const t = strings("addons", {
   title: "Add-ons",
   reading: "Reading add-ons…",
   readFailed: "Could not read the add-ons on this computer",
-  intro:
+  about:
     "Add-ons add pages and coding-tool connections to this app. They run on this computer, apart from pluxy's own extensions.",
   installFile: "Install from file…",
   safeMode:
@@ -46,10 +47,8 @@ const t = strings("addons", {
   version: "Version",
   trust: "Trust",
   state: "State",
-  on: "On",
   off: "Turned off",
   none: "No add-ons installed on this computer.",
-  choose: "Choose an add-on to see its details and what you can do with it.",
   close: "Close",
   toolKind: "Coding-tool add-on",
   toolKindAbout: "Runs as its own program on this computer, as you.",
@@ -104,8 +103,7 @@ const t = strings("addons", {
   available: "Available to install",
   checking: "Checking add-on sources…",
   couldNotRead: "Could not read {source}: {reason}",
-  noSources:
-    "No add-on sources are set up in this copy of the app. You can still install an add-on file with Install from file….",
+  noSources: "No add-on sources are set up.",
   allInstalled: "Everything these sources offer is installed.",
   install: "Install",
   update: "Update to {version}",
@@ -130,8 +128,9 @@ const unverifiedProgramAbout = () =>
 
 const isOn = (p: DevicePackage) => p.enabled && (p.tier !== "native" || p.authorized);
 
-const stateBadge = (p: DevicePackage) =>
-  isOn(p) ? <Badge tone="ok">{t("on")}</Badge> : <Badge tone="muted">{t("off")}</Badge>;
+const stateChip = (p: DevicePackage) => (isOn(p) ? "" : <StateChip tone="muted">{t("off")}</StateChip>);
+
+const trustCell = (trust: Trust) => (trust.tier === "bundled" ? "" : <TrustBadge trust={trust} />);
 
 function technicalFacts(r: DeviceRelease, p: DevicePackage): [string, ComponentChildren][] {
   return [
@@ -184,7 +183,7 @@ function technicalFacts(r: DeviceRelease, p: DevicePackage): [string, ComponentC
 
 function Files(props: { p: DevicePackage }) {
   const { p } = props;
-  const grants = useLoad(access.list);
+  const grants = useLoad("appAccess", access.list);
   const act = useAction(grants.reload);
   const signer = p.active.signer?.access ? p.active.signer : null;
   if (p.active.declared.length === 0) return null;
@@ -197,9 +196,9 @@ function Files(props: { p: DevicePackage }) {
       <h4>{t("files")}</h4>
       {signer ? (
         <p class="addon-line">
-          <Badge tone={signer.approved ? "ok" : "warn"}>
+          <StateChip tone={signer.approved ? "good" : "warn"}>
             {signer.approved ? t("approved") : t("notApproved")}
-          </Badge>
+          </StateChip>
           <span class="muted">{t("signerValue", { publisher: signer.publisher, key: signer.key_id })}</span>
           {!signer.approved && (
             <Button disabled={act.busy} onClick={() => act.run(askFirst(() => access.approveSigner(p.id)))}>
@@ -220,9 +219,13 @@ function Files(props: { p: DevicePackage }) {
                   {g.selected === g.target ? g.selected : `${g.selected} → ${g.target}`}
                 </span>
               )}
-              {g?.session_only && <Badge tone="warn">{t("untilQuit")}</Badge>}
-              {g?.changed && <Badge tone="danger">{t("changed")}</Badge>}
-              {g && g.sha256 !== p.active.sha256 && <Badge tone="warn">{t("otherVersion")}</Badge>}
+              {g?.changed ? (
+                <StateChip tone="bad">{t("changed")}</StateChip>
+              ) : g && g.sha256 !== p.active.sha256 ? (
+                <StateChip tone="warn">{t("otherVersion")}</StateChip>
+              ) : (
+                g?.session_only && <StateChip tone="muted">{t("untilQuit")}</StateChip>
+              )}
               <span class="actions">
                 {signer?.approved && (
                   <Button
@@ -259,6 +262,8 @@ function AddonDetail(props: { p: DevicePackage; onClose: () => void; onChanged: 
   const ref = useRef<HTMLElement>(null);
   useLayoutEffect(() => ref.current?.focus(), [p.id]);
   const tool = p.tier === "native";
+  const trust = kitTrust(p.trust, p.active.signer);
+  const unchecked = tool && p.trust === "unverified";
   const usesTools = p.tier === "web" && p.active.imports.length > 0;
   const act = useAction(props.onChanged);
   const remove = useAction(() => {
@@ -282,19 +287,19 @@ function AddonDetail(props: { p: DevicePackage; onClose: () => void; onChanged: 
         </Button>
       </header>
       <div class="addon-block">
-        <p>
-          <strong>{t(tool ? "toolKind" : "pageKind")}</strong>
-        </p>
-        <p class="muted">
-          {tool && p.trust === "unverified"
-            ? unverifiedProgramAbout()
-            : t(tool ? "toolKindAbout" : "pageKindAbout")}
-        </p>
-        {tool && p.trust !== "bundled" && !isOn(p) && <p class="muted">{t("toolConfirmAbout")}</p>}
         <p class="addon-line">
-          <TrustBadge trust={kitTrust(p.trust, p.active.signer)} />
-          <span class="muted">{trustAbout(kitTrust(p.trust, p.active.signer), "add-on")}</span>
+          <strong>{t(tool ? "toolKind" : "pageKind")}</strong>
+          {tool && p.trust !== "bundled" && !isOn(p) && (
+            <Info label={t(tool ? "toolKind" : "pageKind")}>{t("toolConfirmAbout")}</Info>
+          )}
         </p>
+        {!unchecked && <p class="addon-about">{t(tool ? "toolKindAbout" : "pageKindAbout")}</p>}
+        {unchecked && <p>{unverifiedProgramAbout()}</p>}
+        <p class="addon-line">
+          <TrustBadge trust={trust} />
+          {p.trust === "unverified" ? null : <Info label={t("trust")}>{trustAbout(trust, "add-on")}</Info>}
+        </p>
+        {p.trust === "unverified" && <p>{trustAbout(trust, "add-on")}</p>}
         <p class="muted">{sourceText(p)}</p>
         {usesTools && (
           <p class="muted">
@@ -404,7 +409,7 @@ function Available(props: {
               columns={[
                 { label: t("name"), value: (o) => o.id, mono: true },
                 { label: t("version"), value: (o) => o.version, mono: true },
-                { label: t("trust"), value: (o) => <TrustBadge trust={kitTrust(o.trust)} /> },
+                { label: t("trust"), value: (o) => trustCell(kitTrust(o.trust)) },
                 { label: t("source"), value: (o) => o.registry },
                 {
                   label: "",
@@ -433,8 +438,9 @@ function Available(props: {
 }
 
 export function DevicePage(props: { onChanged: () => void }) {
-  const catalog = useLoad(device.list);
-  const registries = useLoad(device.registries);
+  usePageRefresh();
+  const catalog = useLoad("appExtensions", device.list);
+  const registries = useLoad("registries", device.registries);
   const [selected, setSelected] = useState<string>();
   const changed = () => {
     catalog.reload();
@@ -449,25 +455,15 @@ export function DevicePage(props: { onChanged: () => void }) {
       <PageHead
         title={t("title")}
         actions={
-          <>
-            <RefreshButton
-              onClick={() => {
-                catalog.reload();
-                registries.reload();
-              }}
-              disabled={catalog.loading || registries.loading}
-            />
-            <Button
-              variant="primary"
-              disabled={file.busy}
-              onClick={() => file.run(askFirst(device.installFile))}
-            >
-              {t("installFile")}
-            </Button>
-          </>
+          <Button
+            variant="primary"
+            disabled={file.busy}
+            onClick={() => file.run(askFirst(device.installFile))}
+          >
+            {t("installFile")}
+          </Button>
         }
       />
-      <Intro>{t("intro")}</Intro>
       <Phases
         load={catalog}
         loading={t("reading")}
@@ -480,27 +476,24 @@ export function DevicePage(props: { onChanged: () => void }) {
             {c.safe_mode && <Notice tone="warn">{t("safeMode")}</Notice>}
             {c.warning && <Notice tone="warn">{c.warning}</Notice>}
             {file.error && <Notice tone="danger">{file.error}</Notice>}
-            <Section title={t("installed")}>
+            <Section title={t("installed")} about={t("about")}>
               <div class="addon-section-body">
                 {list.length === 0 ? (
                   <Empty>{t("none")}</Empty>
                 ) : (
-                  <>
-                    <p class="muted">{t("choose")}</p>
-                    <List<DevicePackage>
-                      label={t("installed")}
-                      items={list}
-                      id={(p) => p.id}
-                      selected={selected}
-                      onSelect={setSelected}
-                      columns={[
-                        { label: t("name"), value: (p) => p.id, mono: true },
-                        { label: t("version"), value: (p) => p.active.version, mono: true },
-                        { label: t("trust"), value: (p) => <TrustBadge trust={kitTrust(p.trust)} /> },
-                        { label: t("state"), value: stateBadge },
-                      ]}
-                    />
-                  </>
+                  <List<DevicePackage>
+                    label={t("installed")}
+                    items={list}
+                    id={(p) => p.id}
+                    selected={selected}
+                    onSelect={setSelected}
+                    columns={[
+                      { label: t("name"), value: (p) => p.id, mono: true },
+                      { label: t("version"), value: (p) => p.active.version, mono: true },
+                      { label: t("trust"), value: (p) => trustCell(kitTrust(p.trust)) },
+                      { label: t("state"), value: stateChip },
+                    ]}
+                  />
                 )}
                 {chosen && (
                   <AddonDetail

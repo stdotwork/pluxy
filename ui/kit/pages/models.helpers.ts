@@ -115,6 +115,24 @@ export function hidesAll(patterns: readonly string[]): boolean {
   return patterns.some((p) => p.trim() === HIDE_ALL);
 }
 
+export interface ModelNamesCounts {
+  renamed: number;
+  inReplies: number;
+  hidden: number;
+  hidesAll: boolean;
+}
+
+export function modelNamesCounts(entry: ModelNamesEntry | undefined): ModelNamesCounts {
+  const aliases = entry?.model_alias ?? [];
+  const patterns = entry?.excluded_models ?? [];
+  return {
+    renamed: aliases.length,
+    inReplies: aliases.filter((a) => a.force_mapping).length,
+    hidden: patterns.length,
+    hidesAll: hidesAll(patterns),
+  };
+}
+
 export function modelNamesSummary(
   entry: ModelNamesEntry | undefined,
   labels: {
@@ -125,14 +143,12 @@ export function modelNamesSummary(
     none: string;
   },
 ): string {
-  const aliases = entry?.model_alias ?? [];
-  const patterns = entry?.excluded_models ?? [];
-  const inReplies = aliases.filter((a) => a.force_mapping).length;
-  if (aliases.length === 0 && patterns.length === 0) return labels.none;
+  const c = modelNamesCounts(entry);
+  if (c.renamed === 0 && c.hidden === 0) return labels.none;
   return [
-    aliases.length > 0 ? labels.renamed(aliases.length) : "",
-    inReplies > 0 ? labels.inReplies(inReplies) : "",
-    hidesAll(patterns) ? labels.hiddenAll : patterns.length > 0 ? labels.hidden(patterns.length) : "",
+    c.renamed > 0 ? labels.renamed(c.renamed) : "",
+    c.inReplies > 0 ? labels.inReplies(c.inReplies) : "",
+    c.hidesAll ? labels.hiddenAll : c.hidden > 0 ? labels.hidden(c.hidden) : "",
   ]
     .filter(Boolean)
     .join(" · ");

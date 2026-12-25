@@ -1,7 +1,8 @@
-import { useContext, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useContext, useEffect, useRef, useState } from "preact/hooks";
 import { type Account, problem, type QuotaLimit, type QuotaReply, type QuotaReset } from "../api";
 import type { Reply } from "../host";
 import { usePrivacy } from "../privacy";
+import { oldestOf, type Unread, useRefreshSource } from "../refresh";
 import { KitContext, useKit } from "../ui";
 import { accountCondition, accountName, resetPassed } from "./account";
 
@@ -42,6 +43,17 @@ export interface Windows {
   error?: string;
   at?: number;
   unsupported?: boolean;
+  missed?: { at: number; error?: string };
+}
+
+export interface QuotaMiss {
+  readAt?: number;
+  error?: string;
+}
+
+export function quotaMiss(w: Windows | undefined): QuotaMiss | undefined {
+  if (w?.state === "failed") return { error: w.error };
+  return w?.missed && { readAt: w.at, error: w.missed.error };
 }
 
 export const WINDOWS_KEEP_MS = 30 * 60_000;
@@ -49,24 +61,32 @@ export const WINDOWS_MIN_READ_S = 120;
 export const WINDOWS_AT_ONCE = 3;
 export const WINDOWS_PER_VIEW = 24;
 export const WINDOWS_PAST_RESET_MS = 3 * 60_000;
+export const WINDOWS_WAIT_MS = 12_000;
+export const PROVIDER_LATE_IN_A_ROW = 6;
+const PLUXY_WAIT_MS = 4_000;
 const LOOK_EVERY_MS = 30_000;
 
 const kept = new Map<string, Windows>();
-const reading = new Set<string>();
+type WindowRead = "read" | "failed" | "unreached" | "refused" | "late";
+
+interface Reading {
+  answer: Promise<WindowRead>;
+  stop: AbortController;
+}
+
+const reading = new Map<string, Reading>();
+const slow = new Set<string>();
 const asked = new Set<string>();
 const READING: Windows = { state: "reading", limits: [] };
 
 export function expireWindows() {
-  for (const [id, w] of kept) {
-    if (w.unsupported) continue;
-    kept.set(id, { ...w, at: 0 });
-    asked.add(id);
-  }
+  for (const [id, w] of kept) if (!w.unsupported) asked.add(id);
 }
 
 export function forgetWindows() {
   kept.clear();
   reading.clear();
+  slow.clear();
   asked.clear();
 }
 
@@ -79,6 +99,69 @@ export function keepWindow(id: string, r: Reply<QuotaReply>) {
   kept.set(id, windowsOf(r, Date.now()));
   asked.delete(id);
 }
+
+type AskQuota = (signal: AbortSignal) => Promise<Reply<QuotaReply>>;
+
+function readWindow(id: string, ask: AskQuota): Reading {
+  const already = reading.get(id);
+  if (already) return already;
+  const stop = new AbortController();
+  const began = Date.now();
+  const answer = ask(stop.signal)
+    .catch((): Reply<QuotaReply> => ({ status: 0 }))
+    .then((r): WindowRead => {
+      const replaced = reading.get(id) !== mine;
+      if (!replaced) reading.delete(id);
+      if (stop.signal.aborted && r.status === 0) return "late";
+      if (r.status === 401) return "refused";
+      const next = windowsOf(r, Date.now());
+      const failed = next.state === "failed";
+      const read = !failed ? "read" : r.status === 0 ? "unreached" : "failed";
+      if (replaced && (failed || (kept.get(id)?.at ?? 0) > began)) return read;
+      if (failed) missWindow(id, next.error);
+      else kept.set(id, next);
+      asked.delete(id);
+      if (!failed) slow.delete(id);
+      return read;
+    });
+  const mine: Reading = { answer, stop };
+  reading.set(id, mine);
+  return mine;
+}
+
+function missWindow(id: string, error?: string) {
+  const now = Date.now();
+  const have = kept.get(id);
+  asked.delete(id);
+  if (have?.state === "read" && !pastReset(have, now)) kept.set(id, { ...have, missed: { at: now, error } });
+  else kept.set(id, { state: "failed", limits: [], error, at: now });
+}
+
+async function readWindowWithin(id: string, ask: AskQuota): Promise<WindowRead> {
+  const { answer, stop } = readWindow(id, ask);
+  const read = await within<WindowRead>(answer, WINDOWS_WAIT_MS, "late");
+  if (read === "late") {
+    stop.abort();
+    slow.add(id);
+    missWindow(id);
+  }
+  return read;
+}
+
+async function within<T>(answer: Promise<T>, ms: number, late: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const over = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(late), ms);
+  });
+  const first = await Promise.race([answer, over]);
+  clearTimeout(timer);
+  return first;
+}
+
+const slowLast = (ids: readonly string[]) => [
+  ...ids.filter((id) => !slow.has(id)),
+  ...ids.filter((id) => slow.has(id)),
+];
 
 export function windowsOf(r: Reply<QuotaReply>, at: number): Windows {
   if (r.status === 422) return { state: "none", limits: [], at, unsupported: true };
@@ -94,9 +177,12 @@ export function windowsOf(r: Reply<QuotaReply>, at: number): Windows {
 }
 
 export function windowsFresh(w: Windows, now: number): boolean {
+  return now - Math.max(w.at ?? 0, w.missed?.at ?? 0) < WINDOWS_KEEP_MS && !pastReset(w, now);
+}
+
+function pastReset(w: Windows, now: number): boolean {
   const at = w.at ?? 0;
-  if (now - at >= WINDOWS_KEEP_MS) return false;
-  return !w.limits.some(
+  return w.limits.some(
     (l) => !!l.resets_at && l.resets_at * 1000 > at && resetPassed(l, now - WINDOWS_PAST_RESET_MS),
   );
 }
@@ -118,12 +204,10 @@ export function useWindows(
       clearInterval(timer);
     };
   }, []);
-  const wanted = (accounts ?? [])
-    .filter((a) => {
-      const group = accountCondition(a, running, now).group;
-      return group === "serving" || group === "waiting";
-    })
-    .slice(0, WINDOWS_PER_VIEW);
+  const wanted = (accounts ?? []).filter((a) => {
+    const group = accountCondition(a, running, now).group;
+    return group === "serving" || group === "waiting";
+  });
   for (const a of wanted) {
     if (a.no_quota && !asked.has(a.id) && !reading.has(a.id)) {
       const have = kept.get(a.id);
@@ -139,45 +223,115 @@ export function useWindows(
   }
   const ids = wanted.map((a) => a.id);
   const key = ids.join("\n");
+  const providers = useRef(new Map<string, string | undefined>());
+  providers.current = new Map(wanted.map((a) => [a.id, a.extension]));
+  const readEach = useCallback(
+    async (due: string[], wanting: () => boolean, progress?: () => void): Promise<string[]> => {
+      const left = slowLast(due);
+      const unread: string[] = [];
+      let answeredAt = 0;
+      let unreached = 0;
+      const late = new Map<string | undefined, number>();
+      let given = false;
+      let refused = false;
+      let looking: Promise<boolean> | undefined;
+      const pluxyAnswers = () => {
+        looking ??= within(
+          api.status().then(
+            (r) => r.status !== 0,
+            () => false,
+          ),
+          PLUXY_WAIT_MS,
+          false,
+        ).finally(() => {
+          looking = undefined;
+        });
+        return looking;
+      };
+      const leaveProvider = (provider: string | undefined) => {
+        const rest = left.filter((id) => providers.current.get(id) === provider);
+        for (const id of rest) {
+          left.splice(left.indexOf(id), 1);
+          missWindow(id);
+        }
+        unread.push(...rest);
+      };
+      const work = async () => {
+        while (!refused && !given && wanting()) {
+          const id = left.shift();
+          if (id === undefined) return;
+          const began = Date.now();
+          const ask: AskQuota = (signal) => api.quota(id, WINDOWS_MIN_READ_S, signal);
+          const read = await (progress ? readWindowWithin(id, ask) : readWindow(id, ask).answer);
+          if (read !== "read") unread.push(id);
+          if (read === "refused") {
+            refused = true;
+            return unauthorized();
+          }
+          const provider = providers.current.get(id);
+          late.set(provider, read === "late" ? (late.get(provider) ?? 0) + 1 : 0);
+          if ((late.get(provider) ?? 0) >= PROVIDER_LATE_IN_A_ROW) leaveProvider(provider);
+          if (mounted.current) bump((n) => n + 1);
+          progress?.();
+          unreached = read === "unreached" ? unreached + 1 : 0;
+          if (read === "read" || read === "failed") answeredAt = Date.now();
+          if (unreached >= WINDOWS_AT_ONCE) given = true;
+          else if (read === "late" && left.length > 0 && answeredAt < began && !(await pluxyAnswers()))
+            given = true;
+        }
+      };
+      await Promise.all(Array.from({ length: WINDOWS_AT_ONCE }, work));
+      if (given) for (const id of left) missWindow(id);
+      if (given && mounted.current) bump((n) => n + 1);
+      return [...unread, ...left];
+    },
+    [api, unauthorized],
+  );
   const retried = useRef(refreshed);
   useEffect(() => {
     let live = true;
     const again = !Object.is(retried.current, refreshed);
     retried.current = refreshed;
-    const due = (key ? key.split("\n") : []).filter((id) => {
+    const due = (key ? key.split("\n") : []).filter((id, place) => {
       const have = kept.get(id);
-      if (reading.has(id)) return false;
       if (asked.has(id)) return true;
-      if (again && have?.state === "failed") return true;
+      if (place >= WINDOWS_PER_VIEW) return false;
+      if (again && quotaMiss(have)) return true;
       return !(have && windowsFresh(have, Date.now()));
     });
-    let next = 0;
-    const work = async () => {
-      while (live && next < due.length) {
-        const id = due[next++] as string;
-        reading.add(id);
-        let r: Reply<QuotaReply>;
-        try {
-          r = await api.quota(id, WINDOWS_MIN_READ_S);
-        } finally {
-          reading.delete(id);
-        }
-        if (r.status === 401) {
-          live = false;
-          unauthorized();
-          return;
-        }
-        kept.set(id, windowsOf(r, Date.now()));
-        asked.delete(id);
-        if (mounted.current) bump((n) => n + 1);
-      }
-    };
-    for (let i = 0; i < WINDOWS_AT_ONCE; i++) void work();
+    void readEach(due, () => live);
     return () => {
       live = false;
     };
-  }, [key, now, refreshed, api, unauthorized]);
+  }, [key, now, refreshed, readEach]);
   const out = new Map<string, Windows>();
   for (const id of ids) out.set(id, kept.get(id) ?? READING);
+  const unreadOf = (missed: readonly string[]): Unread[] =>
+    wanted
+      .filter((a) => missed.includes(a.id))
+      .map((a) => ({ what: "quota", account: { id: a.id, name: accountName(a) } }));
+  const answered = useRefreshSource(
+    "quota",
+    async (progress) =>
+      unreadOf(
+        await readEach(
+          ids.filter((id) => !kept.get(id)?.unsupported),
+          () => mounted.current,
+          progress,
+        ),
+      ),
+    oldestOf([...out.values()].map((w) => (w.state === "read" ? w.at : undefined))),
+  );
+  const missed = ids.filter((id) => quotaMiss(out.get(id)));
+  useEffect(() => answered(unreadOf(missed)), [missed.join("\n"), answered]);
   return out;
+}
+
+export function useNow(every = 30_000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), every);
+    return () => clearInterval(timer);
+  }, [every]);
+  return now;
 }

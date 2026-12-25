@@ -3,20 +3,21 @@ import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import { renderToString } from "preact-render-to-string";
-import type { Account, QuotaLimit, UsageEvent } from "../kit/api";
+import type { Account } from "../kit/api";
+import { Meter } from "../kit/base";
 import { PlanPill } from "../kit/base/pill";
 import type { Reply } from "../kit/host";
-import { Meter, meterTone } from "../kit/meter";
+import { meterTone } from "../kit/meter";
 import { planOf } from "../kit/pages/home.helpers";
 import {
-  AccountRow,
-  accountCondition,
-  accountReason,
+  AccountLine,
+  accountStatus,
   forgetWindow,
   forgetWindows,
-  Limits,
+  type LineProps,
+  type LineWindow,
   Phases,
-  RequestRow,
+  type RunFix,
   SettingRow,
   SettingsSearchContext,
   StatePane,
@@ -25,9 +26,10 @@ import {
   useWindows,
   type Windows,
 } from "../kit/parts";
-import { backWhen, providerName } from "../kit/parts/account";
+import { providerName } from "../kit/parts/account";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { failureWord, stateText } from "../kit/states";
+import { formatTime } from "../kit/time";
 import { ConfirmButton, type Kit, KitContext, type Loaded, Switch } from "../kit/ui";
 import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
 
@@ -48,17 +50,33 @@ const account = (fields: Partial<Account> = {}): Account => ({
 });
 
 const noop = () => undefined;
-const row = (a: Account, extra: { windows?: Windows; running?: ReadonlySet<string>; wide?: boolean } = {}) =>
-  renderToString(<AccountRow account={a} onTurnOn={noop} onClearCooldown={noop} {...extra} />);
+const NONE: RunFix = async () => undefined;
+
+type LineExtra = Partial<Pick<LineProps, "plan" | "windows" | "run">> & { running?: ReadonlySet<string> };
+
+function Line({ a, running, ...extra }: LineExtra & { a: Account }) {
+  return (
+    <AccountLine
+      account={a}
+      name={useNaming([a]).of(a)}
+      status={accountStatus(a, { now: NOW, running })}
+      windows={[]}
+      windowsState="none"
+      now={NOW}
+      run={NONE}
+      {...extra}
+    />
+  );
+}
+
+const line = (a: Account, extra: LineExtra = {}) => renderToString(<Line a={a} {...extra} />);
 
 function buttons(html: string) {
-  return [...html.matchAll(/<(a|button)\b([^>]*)>([^<]*)</g)]
-    .filter((m) => (m[2] ?? "").includes('data-part="button"'))
-    .map((m) => ({
-      label: m[3],
-      variant: /data-variant="(\w+)"/.exec(m[2] ?? "")?.[1],
-      href: /href="([^"]*)"/.exec(m[2] ?? "")?.[1],
-    }));
+  return [...html.matchAll(/<(a|button)\b([^>]*data-part="button"[^>]*)>(.*?)<\/\1>/g)].map((m) => ({
+    label: plain(m[3] ?? ""),
+    variant: /data-variant="(\w+)"/.exec(m[2] ?? "")?.[1],
+    href: /href="([^"]*)"/.exec(m[2] ?? "")?.[1],
+  }));
 }
 
 const hidden = (tree: ComponentChildren) =>
@@ -69,20 +87,6 @@ const shown = (html: string) =>
 
 const attr = (html: string, name: string) => new RegExp(`${name}="([^"]*)"`).exec(html)?.[1];
 const plain = (html: string) => html.replace(/<[^>]+>/g, "").replaceAll("&amp;", "&");
-
-test("AccountRow shows an API-key account's address under its provider, and nothing for one with none", () => {
-  const keyed = account({
-    extension: "pluxy/openai-compatible",
-    settings: { base_url: "http://127.0.0.1:18500/v1", api_key: "pluxy-redacted-1" },
-  });
-  const html = row(keyed);
-  expect(plain(html)).toContain("Other service");
-  expect(plain(html)).toContain("127.0.0.1:18500");
-  expect(plain(html)).not.toContain("/v1");
-  expect(html).not.toContain("pluxy-redacted");
-  expect(plain(row(account()))).not.toContain("127.0.0.1");
-  expect(plain(row(account({ settings: { base_url: "not an address" } })))).not.toContain("not an address");
-});
 
 const later = iso(NOW + 2 * HOUR);
 const CASES: {
@@ -104,7 +108,7 @@ const CASES: {
     name: "needs sign-in, from the settings file",
     a: account({ source: "config", health: { state: "needs_login" } }),
     group: "needs",
-    word: "Needs sign-in",
+    word: "Key refused",
     fix: { label: "See what to do", variant: "primary", href: "#/accounts/acc_1234abcd" },
   },
   {
@@ -125,7 +129,7 @@ const CASES: {
     a: account({ health: { state: "banned" } }),
     group: "needs",
     word: "Closed by provider",
-    fix: { label: "Turn on", variant: "quiet" },
+    fix: { label: "Turn back on", variant: "secondary" },
   },
   {
     name: "cannot be read",
@@ -147,20 +151,21 @@ const CASES: {
     a: account({ cooldowns: [{ scope: "account", kind: "rate_limit", until: later }] }),
     group: "waiting",
     word: "Cooling down",
-    fix: { label: "Clear cooldown", variant: "ghost" },
+    fix: { label: "Try again now", variant: "secondary" },
   },
   {
     name: "limit used up",
     a: account({ health: { state: "exhausted", until: later } }),
     group: "waiting",
     word: "Limit used up",
+    fix: { label: "Check now", variant: "secondary" },
   },
   {
     name: "a model cooling down",
     a: account({ cooldowns: [{ scope: "model", model: "opus-5", kind: "rate_limit", until: later }] }),
     group: "serving",
     word: "Serving",
-    fix: { label: "Clear cooldown", variant: "ghost" },
+    fix: { label: "Try again now", variant: "secondary" },
   },
   { name: "serving", a: account(), group: "serving", word: "Serving" },
   {
@@ -168,32 +173,28 @@ const CASES: {
     a: account({ disabled: true, health: { state: "banned" } }),
     group: "off",
     word: "Turned off",
-    fix: { label: "Turn on", variant: "quiet" },
+    fix: { label: "Turn on", variant: "secondary" },
   },
 ];
 
 for (const c of CASES) {
-  test(`AccountRow, ${c.name}: group ${c.group}, mark "${c.word}", ${c.fix ? c.fix.label : "no button"}`, () => {
-    const html = row(c.a, { running: c.running });
+  test(`an account line, ${c.name}: group ${c.group}, "${c.word}", ${c.fix ? c.fix.label : "no button"}`, () => {
+    const html = line(c.a, { running: c.running });
     expect(attr(html, "data-group")).toBe(c.group);
-    expect(html).toContain(`class="group-mark" data-group="${c.group}"`);
-    expect(html).toContain(`role="img" aria-label="${c.word}"`);
-    const found = buttons(html);
-    expect(found).toEqual(c.fix ? [{ ...c.fix, href: c.fix.href }] : []);
+    expect(html).toContain(`>${c.word}</span>`);
+    expect(buttons(html)).toEqual(c.fix ? [{ ...c.fix, href: c.fix.href }] : []);
   });
 }
 
-test("AccountRow's run fixes call the page once a press, and Clear cooldown asks nothing", async () => {
+test("a line's button asks the page for its fix once a press, and asks nothing first", async () => {
   const pressed: string[] = [];
   const press = async (a: Account, label: string) => {
     const m = await mountIn(
-      <AccountRow
-        account={a}
-        onTurnOn={(id) => {
-          pressed.push(`on ${id}`);
-        }}
-        onClearCooldown={(id) => {
-          pressed.push(`clear ${id}`);
+      <Line
+        a={a}
+        run={async (of, run) => {
+          pressed.push(`${run} ${of.id}`);
+          return undefined;
         }}
       />,
     );
@@ -208,30 +209,26 @@ test("AccountRow's run fixes call the page once a press, and Clear cooldown asks
   };
   await press(
     account({ id: "cool", cooldowns: [{ scope: "account", kind: "rate_limit", until: later }] }),
-    "Clear cooldown",
+    "Try again now",
   );
   await press(
     account({ id: "model", cooldowns: [{ scope: "model", model: "m", kind: "rate_limit", until: later }] }),
-    "Clear cooldown",
+    "Try again now",
   );
-  await press(account({ id: "closed", health: { state: "banned" } }), "Turn on");
+  await press(account({ id: "closed", health: { state: "banned" } }), "Turn back on");
   await press(account({ id: "off", disabled: true }), "Turn on");
-  expect(pressed).toEqual(["clear cool", "clear model", "on closed", "on off"]);
+  expect(pressed).toEqual(["clearCooldown cool", "clearCooldown model", "turnOn closed", "turnOn off"]);
 });
 
 test("a fix that fails says why under its button, and can be pressed again", async () => {
   let calls = 0;
   const m = await mountIn(
-    <AccountRow
-      account={account({ disabled: true })}
-      onTurnOn={async () => {
+    <Line
+      a={account({ disabled: true })}
+      run={async () => {
         calls++;
-        return {
-          status: 500,
-          error: { code: "internal", message: "could not write alice@example.com" },
-        } as Reply<unknown>;
+        return "could not write alice@example.com";
       }}
-      onClearCooldown={noop}
     />,
   );
   const b = all(m.root, "button").find((n) => n.textContent === "Turn on");
@@ -248,103 +245,39 @@ test("a fix that fails says why under its button, and can be pressed again", asy
   await m.unmount();
 });
 
-test("the reasons say what happened and when it is back", () => {
-  const now = NOW;
-  const r = (a: Account) => accountReason(a, accountCondition(a, undefined, now), now);
-  expect(r(account({ health: { state: "needs_login" } }))).toBe("Claude no longer accepts its sign-in.");
-  expect(r(account({ source: "config", health: { state: "needs_login" } }))).toBe(
-    "Claude refused its key. Change it in pluxy's settings file.",
-  );
-  expect(r(account({ source: "home", health: { state: "waiting_for_home" } }))).toBe(
-    "Claude is waiting for your home to send a new sign-in.",
-  );
-  expect(r(account({ health: { state: "banned" } }))).toBe(
-    "Claude closed this account. Check it with Claude, then turn it back on.",
-  );
-  expect(r(account({ state: "on_hold", health: { state: "banned" } }))).toBe(
-    "Claude put this account on hold. Appeal it with Claude, then sign in again.",
-  );
-  expect(r(account({ health: { state: "broken" } }))).toBe("pluxy cannot read this account's saved sign-in.");
-  const two = iso(now + 2 * HOUR);
-  const when = backWhen(Date.parse(two), now);
-  expect(r(account({ cooldowns: [{ scope: "account", kind: "rate_limit", until: two }] }))).toBe(
-    `Claude rate-limited it. Back ${when}, in 2h.`,
-  );
-  expect(
-    r(
-      account({
-        cooldowns: [{ scope: "account", kind: "cooldown", until: two, error: { code: "auth", message: "" } }],
-      }),
-    ),
-  ).toBe(`Claude refused its sign-in. Trying again ${when}.`);
-  expect(r(account({ cooldowns: [{ scope: "account", kind: "cooldown", until: two }] }))).toMatch(
-    /^Claude kept failing\. Trying again /,
-  );
-  expect(r(account({ cooldowns: [{ scope: "provider", kind: "cooldown", until: two }] }))).toBe(
-    `Claude kept failing, so pluxy stopped sending to it. Trying again ${when}.`,
-  );
-  expect(r(account({ health: { state: "exhausted", until: two } }))).toMatch(
-    /^Its limit is used up\. Back .+, in 2h\.$/,
-  );
-  expect(
-    r(account({ cooldowns: [{ scope: "model", model: "opus-5", kind: "rate_limit", until: two }] })),
-  ).toBe("Cooling down on opus-5, back in 2h.");
-  expect(
-    r(
-      account({
-        cooldowns: [
-          { scope: "model", model: "a", kind: "rate_limit", until: two },
-          { scope: "model", model: "b", kind: "rate_limit", until: iso(now + HOUR) },
-        ],
-      }),
-    ),
-  ).toBe("Cooling down on 2 models, back in 2h.");
-  expect(r(account({ disabled: true }))).toBe("You turned it off.");
-  expect(r(account())).toBeUndefined();
-});
-
 test("an account's name is its label, else its ID, never shown twice, and masked in privacy mode", () => {
   const labelled = account({ label: "alice@example.com" });
-  const open = row(labelled);
+  const open = line(labelled);
   expect(plain(open).split("alice@example.com").length - 1).toBe(1);
   expect(attr(open, "title")).toBe("alice@example.com");
-  expect(plain(row(account()))).toContain("acc_1234abcd");
+  expect(plain(line(account()))).toContain("acc_1234abcd");
 
-  const hidden = (a: Account) =>
-    renderToString(
-      <PrivacyContext.Provider value={privacyMasks(true)}>
-        <AccountRow account={a} onTurnOn={noop} onClearCooldown={noop} />
-      </PrivacyContext.Provider>,
-    );
-  const masked = hidden(labelled);
+  const masked = hidden(<Line a={labelled} />);
   expect(masked).not.toContain("alice@example.com");
   expect(plain(masked)).toContain("al***@e***.com");
-  const old = hidden(account({ id: "claude-alice@example.com.json" }));
+  const old = hidden(<Line a={account({ id: "claude-alice@example.com.json" })} />);
   expect(old).not.toContain("alice@example.com");
 });
 
-test("an account that needs the person or is turned off shows no limits, even when some were read, but keeps its plan pill", () => {
-  const windows: Windows = {
-    state: "read",
-    plan: "Ultra",
-    limits: [{ id: "five", window_seconds: 18000, used_percent: 10 }],
-  };
-  const banned = row(account({ health: { state: "banned" } }), { windows });
-  expect(banned).not.toContain('data-part="limits"');
-  expect(banned).toContain('data-part="plan-pill"');
-  expect(banned).toContain("Ultra");
-  expect(banned).toContain('data-tier="200"');
-  const stored = row(
-    account({
-      health: { state: "needs_login" },
-      quota: { fetched_at: iso(NOW), quota: { plan: "Pro", limits: [] } },
-    }),
-  );
-  expect(stored).not.toContain('data-part="limits"');
-  expect(stored).toContain('data-tier="20"');
-  expect(stored).toContain("Pro");
-  expect(row(account({ disabled: true }), { windows })).not.toContain('data-part="limits"');
-  expect(row(account(), { windows })).toContain('data-part="limits"');
+const windowOf = (used: number, resetsAt?: number): LineWindow => ({
+  seconds: 18000,
+  label: "5-hour",
+  member: { id: "acc_1234abcd", name: "acc_1234abcd", usedPercent: used, resetsAt },
+});
+
+test("a line that needs the person or is turned off shows no quota, even when some was read, but keeps its plan", () => {
+  const extra = { windows: [windowOf(10)], plan: { name: "Ultra", step: "200" } } as const;
+  const quota = (a: Account) => line(a, { ...extra, windows: [...extra.windows] });
+  for (const a of [
+    account({ health: { state: "banned" } }),
+    account({ health: { state: "needs_login" } }),
+    account({ disabled: true }),
+  ]) {
+    expect(quota(a)).not.toContain('data-part="meter"');
+    expect(quota(a)).toContain('data-tier="200"');
+    expect(quota(a)).toContain("Ultra");
+  }
+  expect(quota(account())).toContain('data-part="meter"');
 });
 
 async function mountWindows(accounts: Account[], running?: ReadonlySet<string>) {
@@ -406,21 +339,6 @@ test("an account core says has no quota is not asked for one", async () => {
   await w.m.unmount();
 });
 
-test("a routing row's plan uses the one plan ladder, core's tier first, and there is no pill without a plan", () => {
-  const serving = account();
-  const limits: QuotaLimit[] = [{ id: "five", window_seconds: 18000, used_percent: 10 }];
-  const team = row(serving, { windows: { state: "read", limits, plan: "Team" } });
-  expect(team).toContain('data-part="plan-pill"');
-  expect(team).toContain('data-tier="30"');
-  expect(team).toContain("Claude Team: a subscription of about US$30 a month");
-  expect(row(serving, { windows: { state: "read", limits, plan: "Team", tier: "200" } })).toContain(
-    'data-tier="200"',
-  );
-  expect(row(serving, { windows: { state: "read", limits } })).not.toContain("plan-pill");
-  const kept = account({ quota: { fetched_at: iso(NOW), quota: { plan: "Pro", plan_tier: "80", limits } } });
-  expect(row(kept)).toContain('data-tier="80"');
-});
-
 test("a plan pill explains itself on hover and to screen readers when it has an explanation", () => {
   expect(renderToString(<PlanPill name="Ultra" step="200" about="A big plan" />)).toBe(
     '<span class="b-pill b-plan" data-part="plan-pill" data-tier="200" title="A big plan"><span aria-hidden="true">Ultra</span><span class="sr-only">A big plan</span></span>',
@@ -444,78 +362,59 @@ test("an account's plan takes core's tier, and an API key without a plan is expl
   });
 });
 
-const limitsOf = (limits: QuotaLimit[], now = NOW) =>
-  renderToString(<Limits windows={{ state: "read", limits }} account="alpha" now={now} />);
+const meterOf = (used: number, resetsAt?: number) =>
+  renderToString(<Meter label="5-hour" left={100 - used} resetsAt={resetsAt} now={NOW} />);
 
-test("the gauge shows what is left: ok from 70%, warn under 70%, danger under 30% and used up", () => {
-  const seven = limitsOf([
-    { id: "five", window_seconds: 18000, used_percent: 93, resets_at: (NOW + 85 * 60_000) / 1000 },
-  ]);
-  expect(seven).toContain('data-tone="danger"');
-  expect(seven).toContain('data-mode="left"');
+test("the shared meter says what is left, neutral from 20%, amber under 20% and red under 5%", () => {
+  const seven = meterOf(93, NOW + 85 * 60_000);
+  expect(seven).toContain('class="b-meter"');
+  expect(seven).toContain('data-tone="warn"');
   expect(seven).toContain("width:7%");
-  expect(plain(seven)).toContain("7% left");
-  expect(attr(seven, "title")).toBe("5-hour limit: 7% left, resets in 1h 25m");
-  const half = limitsOf([{ id: "wk", window_seconds: 7 * 86400, used_percent: 42 }]);
-  expect(half).toContain('data-tone="warn"');
+  expect(attr(seven, "aria-label")).toBe("5-hour: 7% left");
+  expect(attr(seven, "aria-valuetext")).toMatch(/^7% left, Resets in 1h 25m, /);
+  expect(plain(seven)).toBe(`5-hour7% leftresets ${formatTime(NOW + 85 * 60_000, "clock")}`);
+  const half = meterOf(42);
+  expect(half).toContain('data-tone="ok"');
   expect(half).toContain("width:58%");
-  expect(plain(half)).toBe("wk58% left");
-  expect(limitsOf([{ id: "wk", window_seconds: 7 * 86400, used_percent: 30 }])).toContain('data-tone="ok"');
-  expect(limitsOf([{ id: "wk", window_seconds: 7 * 86400, used_percent: 31 }])).toContain('data-tone="warn"');
-  expect(limitsOf([{ id: "wk", window_seconds: 7 * 86400, used_percent: 70 }])).toContain('data-tone="warn"');
-  expect(limitsOf([{ id: "wk", window_seconds: 7 * 86400, used_percent: 71 }])).toContain(
-    'data-tone="danger"',
-  );
-  const out = limitsOf([{ id: "five", window_seconds: 18000, used_percent: 100 }]);
+  expect(plain(half)).toBe("5-hour58% left");
+  expect(meterOf(80)).toContain('data-tone="ok"');
+  expect(meterOf(81)).toContain('data-tone="warn"');
+  expect(meterOf(95)).toContain('data-tone="warn"');
+  expect(meterOf(96)).toContain('data-tone="danger"');
+  const out = meterOf(100);
   expect(out).toContain('data-tone="danger"');
-  expect(plain(out)).toContain("Used up");
-  const two = limitsOf([
-    { id: "month", window_seconds: 30 * 86400, used_percent: 1 },
-    { id: "review", window_seconds: 3600, used_percent: 1, feature: true },
-    { id: "opus", window_seconds: 3600, used_percent: 1, models: ["opus"] },
-    { id: "week", window_seconds: 7 * 86400, used_percent: 1 },
-    { id: "five", window_seconds: 18000, used_percent: 1 },
-  ]);
-  expect([...two.matchAll(/class="limit-name">([^<]+)</g)].map((m) => m[1])).toEqual(["5h", "wk"]);
+  expect(attr(out, "aria-label")).toBe("5-hour: 0% left");
 });
 
-test("a theme moves where the gauge changes colour with meter.mid-below and meter.low-below", () => {
+test("a theme moves where the meter changes colour with meter.mid-below and meter.low-below", () => {
   expect(meterTone(55, { mid: 50, low: 15 })).toBe("ok");
+  expect(meterTone(49, { mid: 50, low: 15 })).toBe("warn");
   expect(meterTone(14, { mid: 50, low: 15 })).toBe("danger");
+  expect(meterTone(19)).toBe("warn");
+  expect(meterTone(20)).toBe("ok");
+  expect(meterTone(4)).toBe("danger");
   const themes = {
     resolved: { tokens: { "meter.mid-below": "50", "meter.low-below": "15" } },
     subscribe: () => () => {},
   };
   const kit = { themes } as unknown as Kit;
-  const gauge = (percent: number) =>
+  const themed = (used: number) =>
     renderToString(
       <KitContext.Provider value={kit}>
-        <Meter label="g" percent={percent} />
+        <Meter left={100 - used} now={NOW} />
       </KitContext.Provider>,
     );
-  expect(gauge(55)).toContain('data-tone="ok"');
-  expect(gauge(30)).toContain('data-tone="warn"');
-  expect(gauge(14)).toContain('data-tone="danger"');
-  expect(renderToString(<Meter label="g" percent={55} />)).toContain('data-tone="warn"');
-});
-
-test("the limits' other states are said in words", () => {
-  const say = (w: Windows) => plain(renderToString(<Limits windows={w} account="a" />));
-  expect(say({ state: "reading", limits: [] })).toBe("Reading limits…");
-  expect(say({ state: "none", limits: [] })).toBe("No limits reported");
-  const failed = renderToString(
-    <Limits windows={{ state: "failed", limits: [], error: "core said no" }} account="a" />,
-  );
-  expect(plain(failed)).toBe("Limits unavailable");
-  expect(attr(failed, "title")).toBe("core said no");
+  expect(themed(45)).toContain('data-tone="ok"');
+  expect(themed(70)).toContain('data-tone="warn"');
+  expect(themed(86)).toContain('data-tone="danger"');
+  expect(meterOf(70)).toContain('data-tone="ok"');
 });
 
 test("a reset that has passed shows no countdown, and the limits are asked for again once core had time to read them", async () => {
-  const past = limitsOf([
-    { id: "five", window_seconds: 18000, used_percent: 50, resets_at: (NOW - 60_000) / 1000 },
-  ]);
-  expect(past).not.toContain("limit-reset");
-  expect(attr(past, "title")).toBe("5-hour limit: 50% left");
+  const past = line(account(), { windows: [windowOf(50, NOW - 60_000)] });
+  expect(past).toContain("5-hour");
+  expect(past).not.toContain("resets ");
+  expect(attr(past, "aria-valuetext")).toBe("50% left");
 
   const reply = (resetsAt: number) => ({
     quota: { limits: [{ id: "five", window_seconds: 18000, used_percent: 50, resets_at: resetsAt / 1000 }] },
@@ -648,75 +547,6 @@ test("stateText gives an account's condition words, and an extension that is off
   expect(stateText("active")).toBe("Running");
 });
 
-const event = (fields: Partial<UsageEvent> = {}): UsageEvent => ({
-  seq: 1,
-  id: "trace-abc",
-  timestamp: iso(NOW),
-  model: "opus-5",
-  provider: "pluxy/claude",
-  account: "acc_1234abcd",
-  failed: false,
-  status: 200,
-  latency_ms: 2200,
-  tokens: { input_tokens: 1200, output_tokens: 300, cached_tokens: 1000, total_tokens: 1500 },
-  ...fields,
-});
-
-test("the compact request row links to the request on Requests", () => {
-  const html = renderToString(<RequestRow event={event()} compact />);
-  expect(attr(html, "href")).toBe("#/requests?trace=trace-abc");
-  expect(html).toContain('aria-label="Succeeded"');
-  expect(html).not.toContain("<button");
-  const failed = renderToString(
-    <RequestRow event={event({ failed: true, error_code: "rate_limit", status: 429 })} compact />,
-  );
-  expect(plain(failed)).toContain("Rate limited");
-});
-
-test("privacy mode masks an address in a request's model names, on the compact row and in the open one", () => {
-  const model = "ft:alice.smith@example.com:custom";
-  const e = event({
-    model,
-    served_model: `${model}-2026`,
-    tried: [
-      { account: "acc_1", provider: "pluxy/claude", model, result: "upstream" },
-      { account: "acc_1234abcd", provider: "pluxy/claude", model, result: "ok" },
-    ],
-  });
-  for (const html of [hidden(<RequestRow event={e} compact />), hidden(<RequestRow event={e} open />)]) {
-    expect(shown(html)).not.toContain("alice.smith");
-    expect(shown(html)).toContain("ft:al***@e***.com:custom");
-  }
-  expect(plain(renderToString(<RequestRow event={e} compact />))).toContain(model);
-});
-
-test("a request row says its result, and opens to its facts", async () => {
-  const ok = renderToString(<RequestRow event={event()} />);
-  expect(ok).toContain('aria-label="Succeeded"');
-  expect(plain(ok)).toContain("2.2 s");
-  const failed = renderToString(
-    <RequestRow event={event({ failed: true, error_code: "upstream", status: 529 })} />,
-  );
-  expect(plain(failed)).toContain("Overloaded");
-
-  const m = await mountIn(
-    <RequestRow event={event({ served_model: "opus-5-20261101", endpoint: "/v1/messages" })} />,
-  );
-  expect(m.text()).not.toContain("Model used");
-  const line = all(m.root, "button")[0] as FakeNode;
-  await act(async () => {
-    line.dispatchEvent(new Event("click"));
-  });
-  await settle();
-  expect(m.text()).toContain("Model usedopus-5-20261101");
-  expect(m.text()).toContain("Path/v1/messages");
-  expect(m.text()).toContain("Tokensin 1,200, out 300, cached 1,000");
-  await m.unmount();
-  const same = await mountIn(<RequestRow event={event({ served_model: "opus-5" })} open />);
-  expect(same.text()).not.toContain("Model used");
-  await same.unmount();
-});
-
 test("ConfirmButton shows its question while it asks, and is unchanged without one", async () => {
   const before = renderToString(<ConfirmButton onConfirm={noop}>Delete</ConfirmButton>);
   expect(
@@ -787,7 +617,10 @@ test("a pane never says it is empty while it loads or failed", () => {
 
 test("a loading pane shows its placeholder only after 150 ms", async () => {
   const m = await mountIn(<StatePane kind="loading" title="Loading accounts…" />);
-  const bars = () => all(m.root, "i").length;
+  const bars = () =>
+    all(m.root, "span").filter((n) =>
+      n.attributes.some((a) => a.name === "class" && a.value === "b-skeleton-row"),
+    ).length;
   expect(m.text()).toBe("Loading accounts…");
   expect(bars()).toBe(0);
   await Bun.sleep(100);
@@ -1033,15 +866,10 @@ test("in privacy mode an unlabelled account's ID is masked wherever the row show
     id: "work-laptop",
     cooldowns: [{ scope: "account", kind: "rate_limit", until: later }],
   });
-  const windows: Windows = {
-    state: "read",
-    limits: [{ id: "five", window_seconds: 18000, used_percent: 10 }],
-  };
-  const html = hidden(<AccountRow account={a} windows={windows} onTurnOn={noop} onClearCooldown={noop} />);
+  const html = hidden(<Line a={a} windows={[windowOf(10)]} />);
   expect(shown(html)).not.toContain("work-laptop");
   expect(plain(html)).toContain("wo***op");
-  expect(attr(html, "aria-label")).not.toContain("work-laptop");
-  expect(html).toContain('aria-label="Clear cooldown: wo***op"');
+  expect(html).toContain('aria-label="Try again now: wo***op"');
 });
 
 function Named(props: { accounts?: Account[]; id: string }) {
@@ -1055,48 +883,12 @@ test("in privacy mode an account a list does not hold is named by its ID, masked
   expect(plain(hidden(<Named accounts={listed} id="acc_1" />))).toBe("al***@e***.com");
 });
 
-test("in privacy mode a request row masks its accounts and its key's label, never the key's masked value", () => {
-  const e = event({
-    account: "work-laptop",
-    key_id: "k1",
-    label: "Alice laptop key",
-    tried: [
-      { account: "home-desktop", provider: "pluxy/claude", model: "opus-5", result: "rate_limit" },
-      { account: "work-laptop", provider: "pluxy/claude", model: "opus-5", result: "ok" },
-    ],
-  });
-  const html = hidden(<RequestRow event={e} open />);
-  for (const real of ["work-laptop", "home-desktop", "Alice laptop key"])
-    expect(shown(html)).not.toContain(real);
-  expect(plain(html)).toContain("Al***ey");
-  const unnamed = hidden(
-    <RequestRow event={event({ key_id: "k1" })} keys={[{ id: "k1", masked: "sk-****48" }]} open />,
-  );
-  expect(plain(unnamed)).toContain("Key sk-…48");
-});
-
-test("in privacy mode a failed limits read keeps the account's name out of its title", () => {
-  const html = hidden(
-    <AccountRow
-      account={account({ label: "Work laptop" })}
-      windows={{ state: "failed", limits: [], error: "Work laptop: the provider did not answer" }}
-      onTurnOn={noop}
-      onClearCooldown={noop}
-    />,
-  );
-  expect(shown(html)).not.toContain("Work laptop");
-  expect(attr(html.slice(html.indexOf('data-part="limits"')), "title")).toBe(
-    "Wo***op: the provider did not answer",
-  );
-});
-
 test("in privacy mode a fix that fails names the account masked", async () => {
   const m = await mountIn(
     <PrivacyContext.Provider value={privacyMasks(true)}>
-      <AccountRow
-        account={account({ label: "Work laptop", disabled: true })}
-        onTurnOn={() => "could not turn on Work laptop"}
-        onClearCooldown={noop}
+      <Line
+        a={account({ label: "Work laptop", disabled: true })}
+        run={async () => "could not turn on Work laptop"}
       />
     </PrivacyContext.Provider>,
   );
@@ -1118,46 +910,6 @@ test("in privacy mode a setting's disabled reason is masked", () => {
   );
   expect(shown(html)).not.toContain("bob@example.com");
   expect(plain(html)).toContain("Set by the service file of b***@e***.com.");
-});
-
-test("an opened request lists each attempt's account, provider, model and result", () => {
-  const html = renderToString(
-    <RequestRow
-      event={event({
-        account: "acc_b",
-        tried: [
-          { account: "acc_a", provider: "pluxy/codex", model: "gpt-5", result: "rate_limit" },
-          { account: "acc_b", provider: "pluxy/claude", model: "opus-5", result: "ok" },
-        ],
-      })}
-      name={(id) => (id === "acc_a" ? "Alpha" : "Beta")}
-      open
-    />,
-  );
-  const attempts = html.slice(html.indexOf('class="request-attempts"'), html.indexOf("</ol>"));
-  const items = attempts.split("<li").slice(1);
-  expect(items).toHaveLength(2);
-  expect(items[0]).toContain('href="#/accounts/acc_a"');
-  expect(plain(`<li${items[0]}`)).toMatch(/^Alpha\W*ChatGPT \(Codex\)\W*gpt-5\W*Rate limited$/);
-  expect(items[1]).toContain('href="#/accounts/acc_b"');
-  expect(plain(`<li${items[1]}`)).toMatch(/^Beta\W*Claude\W*opus-5\W*Succeeded$/);
-});
-
-test("a request's trace is a link to its log, or copyable text only when the page says so", () => {
-  const linked = renderToString(<RequestRow event={event()} open />);
-  expect(linked).toContain('href="#/settings/logging/log/trace-abc"');
-  const text = renderToString(<RequestRow event={event()} open trace="text" />);
-  expect(text).not.toContain('href="#/settings/logging/log/');
-  expect(plain(text)).toContain("trace-abc");
-  expect(text).toContain('data-part="trace-id"');
-});
-
-test("a compact failed row says its failure once to a screen reader", () => {
-  const html = renderToString(
-    <RequestRow event={event({ failed: true, error_code: "rate_limit", status: 429 })} compact />,
-  );
-  expect(shown(html).split("Rate limited").length - 1).toBe(1);
-  expect(renderToString(<RequestRow event={event()} compact />)).toContain('aria-label="Succeeded"');
 });
 
 test("a setting changed again while it saves sends the newer value only after the first save ends", async () => {
@@ -1230,11 +982,6 @@ test("ConfirmButton's answers are described by its question, and focus comes bac
   expect(m.document.activeElement.textContent).toBe("Delete");
   expect(m.document.activeElement.localName).toBe("button");
   await m.unmount();
-});
-
-test("a row whose limits were not read says so, rather than nothing", () => {
-  const html = row(account());
-  expect(plain(html.slice(html.indexOf('data-part="limits"')))).toContain("Limits not read");
 });
 
 test("a failed limits read is read again when the page refreshes, and not before", async () => {

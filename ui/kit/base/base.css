@@ -26,20 +26,16 @@
     }
   }
 
-  :is(
-    .b-button,
-    .b-tab,
-    .b-segment-bar,
-    .b-reveal,
-    .b-toast-undo,
-    .b-toast-dismiss,
-    .b-dialog-close
-  ):focus-visible {
+  :is(.b-button, .b-tab, .b-toast-undo, .b-toast-dismiss, .b-dialog-close):focus-visible {
     outline: 2px solid var(--px-color-focus);
     outline-offset: -2px;
   }
 
-  :is(.b-meter, .b-pool, .b-member, .b-header-freshness, .b-tab-count, .b-chip, .b-pill) {
+  .b-button:focus-visible {
+    outline-offset: 1px;
+  }
+
+  :is(.b-meter-value, .b-meter-time, .b-tab-count, .b-num) {
     font-variant-numeric: tabular-nums;
   }
 }
