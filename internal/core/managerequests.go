@@ -11,7 +11,7 @@ import (
 
 func (c *Core) handleRequests(m *server.Management) {
 	m.Handle("GET /requests", func(w http.ResponseWriter, r *http.Request) {
-		respond.JSON(w, http.StatusOK, management.RequestsReply{Requests: c.requests.List()})
+		respond.JSON(w, http.StatusOK, management.RequestsReply{Requests: c.requests.List(), UploadLink: c.requests.UploadLink()})
 	})
 	m.Handle("POST /requests/{trace}/cancel", func(w http.ResponseWriter, r *http.Request) {
 		v, ok := c.requests.Cancel(r.PathValue("trace"))

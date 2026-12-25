@@ -373,12 +373,12 @@ func (c *Core) handleAgentTools(m *server.Management) {
 func (c *Core) putBackAgentTools(ctx context.Context, prog *host.AppTool, id, name string) {
 	entry, _, err := c.applyAgentTools(ctx, prog, name)
 	if err != nil {
-		log.Printf("error: setup: the connect of %s failed, and putting back pluxy's agent tools, which it had taken out, failed too: %v", name, err)
+		log.Printf("error: setup: putting pluxy's agent tools back in %s, after they were taken out to change its settings, failed: %v", name, err)
 		return
 	}
 	rec, err := c.setup.record(id)
 	if err != nil || rec == nil {
-		log.Printf("error: setup: the connect of %s failed; pluxy's agent tools are back in its files, but pluxy has no record to note it in: %v", name, err)
+		log.Printf("error: setup: pluxy's agent tools are back in %s's files, but pluxy has no record to note it in: %v", name, err)
 		return
 	}
 	rec.AgentTools, rec.Format = entry, toolRecordAgentFormat

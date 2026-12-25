@@ -89,3 +89,13 @@ func TestConnectingCodexAgainRenewsItsModelsAndKeepsEdits(t *testing.T) {
 		{"slug":"unmarked","context_window":500000,"max_context_window":872000,"visible":false},
 		{"slug":"gone","context_window":5}]}`))
 }
+
+func TestANameThePersonGaveACodexModelIsNotTakenForItsOwn(t *testing.T) {
+	asked := []map[string]any{{"slug": "gpt-6.1-sol", "entry": map[string]any{"display_name": "GPT-6.1 Sol"}}}
+	models := []map[string]any{{"slug": "gpt-6.1-sol", "display_name": "My Sol"}, {"slug": "claude-opus-5-5"}}
+	withEntriesOf(models, asked)
+	entry, _ := models[0]["entry"].(map[string]any)
+	if entry["display_name"] != "GPT-6.1 Sol" || models[0]["display_name"] != "My Sol" || models[1]["entry"] != nil {
+		t.Errorf("models = %v", models)
+	}
+}

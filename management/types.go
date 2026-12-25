@@ -826,7 +826,43 @@ type SetupClient struct {
 	KeyID            string `json:"key_id,omitempty"`
 	Model            string `json:"model,omitempty"`
 	AgentTools       string `json:"agent_tools,omitempty"`
+
+	Update *ClientUpdate `json:"update,omitempty"`
 }
+
+const (
+	ClientUpdateOffered = "offered"
+	ClientUpdateApplied = "applied"
+)
+
+type ClientUpdate struct {
+	State   string               `json:"state"`
+	Plan    string               `json:"plan,omitempty"`
+	At      *time.Time           `json:"at,omitempty"`
+	Changes []ClientUpdateChange `json:"changes"`
+	More    int                  `json:"more,omitempty"`
+}
+
+type ClientUpdateReply struct {
+	ID     string        `json:"id"`
+	Name   string        `json:"name"`
+	Update *ClientUpdate `json:"update"`
+}
+
+type ClientUpdateChange struct {
+	File    string `json:"file"`
+	Setting string `json:"setting"`
+	Change  string `json:"change"`
+	From    string `json:"from,omitempty"`
+	To      string `json:"to,omitempty"`
+	Edited  bool   `json:"edited,omitempty"`
+}
+
+const (
+	ClientSettingAdded   = "added"
+	ClientSettingChanged = "changed"
+	ClientSettingRemoved = "removed"
+)
 
 const (
 	AgentToolsOn          = "on"
@@ -851,6 +887,12 @@ type ClaudeCodeModels struct {
 	SubagentModel string              `json:"subagent_model"`
 	Replaced      []ClientModelChange `json:"replaced,omitempty"`
 	Preselected   string              `json:"preselected,omitempty"`
+
+	MaxContextTokens int `json:"max_context_tokens"`
+}
+
+type CodexModels struct {
+	Models []map[string]any `json:"models"`
 }
 
 type ClientModelChange struct {
@@ -1225,10 +1267,37 @@ type RunningRequest struct {
 	// within 10 seconds. Replying is true once the upstream's reply has started.
 	ProgressAt *time.Time `json:"progress_at,omitempty"`
 	Replying   bool       `json:"replying,omitempty"`
+	// State is what the current attempt is doing: RequestUploading, RequestWaiting or
+	// RequestReplying. Upload is set while it is uploading, from an extension of protocol minor
+	// version 75 or later.
+	State  string         `json:"state"`
+	Upload *RequestUpload `json:"upload,omitempty"`
+}
+
+const (
+	RequestUploading = "uploading"
+	RequestWaiting   = "waiting"
+	RequestReplying  = "replying"
+)
+
+// RequestUpload counts the bytes of a request as they go to the provider, so compressed when the
+// provider takes that.
+type RequestUpload struct {
+	Sent int64 `json:"sent"`
+	Size int64 `json:"size"`
+}
+
+// UploadLink says how the computer's upload link holds up the running requests. It is there only
+// while the link is full.
+type UploadLink struct {
+	Requests       int    `json:"requests"`
+	BytesPerSecond int64  `json:"bytes_per_second"`
+	Notice         string `json:"notice"`
 }
 
 type RequestsReply struct {
-	Requests []RunningRequest `json:"requests"`
+	Requests   []RunningRequest `json:"requests"`
+	UploadLink *UploadLink      `json:"upload_link,omitempty"`
 }
 
 type RequestReply struct {

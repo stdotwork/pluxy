@@ -11,7 +11,10 @@ import (
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
-const aliveAfter = 10 * time.Second
+const (
+	aliveAfter  = 10 * time.Second
+	uploadEvery = time.Second
+)
 
 var aliveClock = time.Now
 
@@ -22,22 +25,38 @@ func (s *Stream) startAlive() {
 	s.last = aliveClock()
 }
 
-func (s *Stream) keepAlive(firstAtOnce bool) {
+func (s *Stream) keepAlive(firstAtOnce bool, upload *protocol.Upload) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !s.alive || s.broken || s.seq.Done() {
 		return
 	}
 	now := aliveClock()
-	if !(firstAtOnce && !s.heard) && now.Sub(s.last) < aliveAfter {
+	if s.began {
+		upload = nil
+	}
+	if !(firstAtOnce && !s.heard) && now.Sub(s.last) < aliveAfter && !s.uploadDue(upload, now) {
 		return
 	}
-	if err := protocol.WriteFrame(s.w, protocol.Reply{Event: llm.Event{Type: protocol.TypeAlive}}); err != nil {
+	if err := protocol.WriteFrame(s.w, protocol.Reply{Event: llm.Event{Type: protocol.TypeAlive}, Upload: upload}); err != nil {
 		s.broken = true
 		return
 	}
 	s.last = now
 	s.heard = true
+	if upload != nil {
+		s.uploadAt, s.uploading = now, upload.Sent < upload.Size
+	}
+}
+
+func (s *Stream) uploadDue(upload *protocol.Upload, now time.Time) bool {
+	if upload == nil {
+		return false
+	}
+	if upload.Sent >= upload.Size {
+		return s.uploading
+	}
+	return now.Sub(s.uploadAt) >= uploadEvery
 }
 
 type aliveSink struct {
@@ -51,18 +70,28 @@ func (k *aliveSink) set(out *Stream) {
 	k.mu.Unlock()
 }
 
-func (k *aliveSink) arrived() { k.notify(false) }
+func (k *aliveSink) arrived() { k.notify(false, nil) }
 
-func (k *aliveSink) sending() { k.notify(true) }
+func (k *aliveSink) sending(size int64) func(n int) {
+	var sent int64
+	return func(n int) {
+		sent += int64(n)
+		if size <= 0 {
+			k.notify(true, nil)
+			return
+		}
+		k.notify(true, &protocol.Upload{Sent: sent, Size: size})
+	}
+}
 
-func (k *aliveSink) headersArrived() { k.notify(true) }
+func (k *aliveSink) headersArrived() { k.notify(true, nil) }
 
-func (k *aliveSink) notify(firstAtOnce bool) {
+func (k *aliveSink) notify(firstAtOnce bool, upload *protocol.Upload) {
 	k.mu.Lock()
 	out := k.out
 	k.mu.Unlock()
 	if out != nil {
-		out.keepAlive(firstAtOnce)
+		out.keepAlive(firstAtOnce, upload)
 	}
 }
 
@@ -83,7 +112,7 @@ type aliveTransport struct {
 }
 
 func (t aliveTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	resp, err := t.next.RoundTrip(withBodyProgress(req, t.sink.sending))
+	resp, err := t.next.RoundTrip(withBodyProgress(req, func() func(int) { return t.sink.sending(req.ContentLength) }))
 	if err != nil {
 		return resp, err
 	}

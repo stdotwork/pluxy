@@ -84,7 +84,7 @@
       },
       {
         "id": "apply",
-        "description": "Point Grok Build at pluxy: write a model entry for each listed model pluxy serves (its address, the client key, the Chat Completions API and its context window) and make one of them the default model in the previewed config, keeping everything else in it. Saving replaces the file; an edit made in the same instant by another program may be lost.",
+        "description": "Point Grok Build at pluxy: write a model entry for each listed model pluxy serves (its address, the client key, the Responses API and its context window) and make one of them the default model, one the model of Grok Build's web search and one that of its session titles where the file names no other, in the previewed config, keeping everything else in it. Saving replaces the file; an edit made in the same instant by another program may be lost.",
         "effect": "write",
         "secrets": {
           "key": "value"
@@ -199,6 +199,14 @@
               "minLength": 1,
               "maxLength": 240
             },
+            "web_search": {
+              "type": "string",
+              "maxLength": 240
+            },
+            "session_summary": {
+              "type": "string",
+              "maxLength": 240
+            },
             "models": {
               "type": "array",
               "minItems": 1,
@@ -248,6 +256,13 @@
                 ],
                 "additionalProperties": false
               }
+            },
+            "renewal": {
+              "type": "string",
+              "enum": [
+                "plan",
+                "renew"
+              ]
             }
           },
           "required": [
@@ -361,6 +376,12 @@
                 ],
                 "additionalProperties": false
               }
+            },
+            "renewal": {
+              "type": "string",
+              "enum": [
+                "undo"
+              ]
             }
           },
           "required": [

@@ -12,6 +12,9 @@ func (c *Core) publishClientChanged(client management.SetupClient) {
 	}
 	changed := management.ClientChanged{ID: client.ID, Name: client.Name, State: client.State,
 		ConnectedByPluxy: client.ConnectedByPluxy, AgentTools: client.AgentTools}
+	if client.Update != nil {
+		changed.Update = client.Update.State
+	}
 	if err := c.events.Publish(management.EventClientChanged, changed); err != nil {
 		log.Printf("events: %v", err)
 	}

@@ -49,6 +49,14 @@ export interface ClaudeCodeModels {
   subagent_model: string;
   replaced?: ClientModelChange[];
   preselected?: string;
+  max_context_tokens?: number;
+}
+
+export interface CodexModel {
+  slug: string;
+  non_codex: boolean;
+  entry?: Record<string, unknown>;
+  [k: string]: unknown;
 }
 
 export interface SetupSignIn {
@@ -261,6 +269,7 @@ export const setupApi = (host: Host) => ({
   },
   claudeCodeModels: (settings: unknown) =>
     host.call<ClaudeCodeModels>("POST", "/setup/clients/claude-code/models", { settings }),
+  codexModels: () => host.call<{ models: CodexModel[] }>("GET", "/setup/clients/codex/models"),
   setAgentTools: (id: string, on: boolean) =>
     host.call<ClientConnection>("POST", `/setup/clients/${one(id)}/agent-tools`, { on }),
   useSignIn: (from: string) => host.call<SignInMoved>("POST", `/setup/sign-ins/${one(from)}/use`),

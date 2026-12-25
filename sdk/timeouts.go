@@ -303,7 +303,7 @@ func (t timeoutTransport) roundTripWithHeaderLimit(req *http.Request, headerLimi
 				}
 			},
 		})
-		req = withBodyProgress(req, wait.sending)
+		req = withBodyProgress(req, func() func(int) { return func(int) { wait.sending() } })
 	}
 	resp, err := t.next.RoundTrip(req.WithContext(sendCtx))
 	te := wait.stop()
@@ -391,19 +391,21 @@ func (w *headerWait) stop() *timeoutError {
 	return te
 }
 
-func withBodyProgress(req *http.Request, progress func()) *http.Request {
+const uploadPiece = 16 << 10
+
+func withBodyProgress(req *http.Request, start func() func(n int)) *http.Request {
 	if req.Body == nil || req.Body == http.NoBody {
 		return req
 	}
 	r := *req
-	r.Body = progressBody{ReadCloser: req.Body, progress: progress}
+	r.Body = progressBody{ReadCloser: req.Body, progress: start()}
 	if get := req.GetBody; get != nil {
 		r.GetBody = func() (io.ReadCloser, error) {
 			b, err := get()
 			if err != nil || b == nil || b == http.NoBody {
 				return b, err
 			}
-			return progressBody{ReadCloser: b, progress: progress}, nil
+			return progressBody{ReadCloser: b, progress: start()}, nil
 		}
 	}
 	return &r
@@ -411,13 +413,13 @@ func withBodyProgress(req *http.Request, progress func()) *http.Request {
 
 type progressBody struct {
 	io.ReadCloser
-	progress func()
+	progress func(n int)
 }
 
 func (b progressBody) Read(p []byte) (int, error) {
-	n, err := b.ReadCloser.Read(p)
+	n, err := b.ReadCloser.Read(p[:min(len(p), uploadPiece)])
 	if n > 0 {
-		b.progress()
+		b.progress(n)
 	}
 	return n, err
 }
@@ -487,8 +489,16 @@ func (t timeoutTransport) roundTripTotal(req *http.Request, headerLimit, totalLi
 		limit:     totalLimit,
 		accountID: t.info.AccountID,
 	}
-	state.timer = time.AfterFunc(totalLimit, state.fire)
-	resp, _, rtCancel, err := t.roundTripWithHeaderLimit(req.WithContext(totalCtx), headerLimit)
+	state.start()
+	sending := withBodyProgress(req, func() func(int) { return func(int) { state.uploaded() } })
+	sendCtx := httptrace.WithClientTrace(totalCtx, &httptrace.ClientTrace{
+		WroteRequest: func(i httptrace.WroteRequestInfo) {
+			if i.Err == nil {
+				state.uploaded()
+			}
+		},
+	})
+	resp, _, rtCancel, err := t.roundTripWithHeaderLimit(sending.WithContext(sendCtx), headerLimit)
 	state.mu.Lock()
 	te := state.fired
 	if te != nil && parentCtx.Err() == nil {
@@ -655,14 +665,35 @@ type totalTimeoutState struct {
 
 	mu          sync.Mutex
 	timer       *time.Timer
+	deadline    time.Time
 	headersDone bool
 	closed      bool
 	fired       *timeoutError
 }
 
+func (s *totalTimeoutState) start() {
+	s.mu.Lock()
+	s.deadline = time.Now().Add(s.limit)
+	s.timer = time.AfterFunc(s.limit, s.fire)
+	s.mu.Unlock()
+}
+
+func (s *totalTimeoutState) uploaded() {
+	s.mu.Lock()
+	if !s.closed && !s.headersDone && s.fired == nil && !timeoutRecordFrom(s.parentCtx).didSendFail() {
+		s.deadline = time.Now().Add(s.limit)
+	}
+	s.mu.Unlock()
+}
+
 func (s *totalTimeoutState) fire() {
 	s.mu.Lock()
 	if s.closed || s.fired != nil || s.parentCtx.Err() != nil {
+		s.mu.Unlock()
+		return
+	}
+	if left := time.Until(s.deadline); left > 0 {
+		s.timer.Reset(left)
 		s.mu.Unlock()
 		return
 	}

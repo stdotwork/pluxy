@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/stdotwork/pluxy/sdk/format/internal/errstatus"
 	"github.com/stdotwork/pluxy/sdk/format/internal/rawjson"
@@ -1048,9 +1049,15 @@ func status(e *llm.Error) int {
 	return errstatus.HTTP(e)
 }
 
+func retryInfo(wait time.Duration) []any {
+	return []any{obj{"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": fmt.Sprintf("%ds", llm.WholeSeconds(wait)/time.Second)}}
+}
+
 func ErrorResponse(e *llm.Error) (int, []byte) {
 	if u := e.UsageLimit; u != nil {
 		o := u.ErrorObject()
+		o["code"], o["status"] = http.StatusTooManyRequests, googleStatusOf(http.StatusTooManyRequests)
+		o["details"] = retryInfo(u.ResetAfter())
 		e.Pluxy(o)
 		b, _ := json.Marshal(obj{"error": o})
 		return http.StatusTooManyRequests, b
@@ -1083,6 +1090,9 @@ func ErrorResponse(e *llm.Error) (int, []byte) {
 				body["status"] = g.Error.Status
 			}
 		}
+	}
+	if _, ok := body["details"]; !ok && st == http.StatusTooManyRequests && e.RetryAfterMS > 0 {
+		body["details"] = retryInfo(time.Duration(e.RetryAfterMS) * time.Millisecond)
 	}
 	e.QuotaReset(body)
 	e.Pluxy(body)

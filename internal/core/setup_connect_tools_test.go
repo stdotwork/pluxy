@@ -925,6 +925,37 @@ func TestGeminiCLIHelperModelsGoToASmallServedModel(t *testing.T) {
 	}
 }
 
+func TestGrokBuildSearchesAndNamesSessionsWithModelsThePoolServes(t *testing.T) {
+	served := []route.ServedModel{
+		{Model: protocol.Model{ID: "gpt-6.2", ContextLength: 400000}, Extension: "pluxy/codex"},
+		{Model: protocol.Model{ID: "gpt-6.2-mini"}, Extension: "pluxy/codex"},
+		{Model: protocol.Model{ID: "local-coder", ContextLength: 64000}, Extension: "pluxy/openai-compatible"},
+	}
+	entries := `{"state":"configured","models":[{"model":"gpt-6.2","context_window":200000},{"model":"local-coder","context_window":32000}]}`
+	preview := toolPreview{Config: json.RawMessage(entries), Settings: json.RawMessage(entries)}
+	for _, tc := range []struct {
+		name, model, search, titles string
+		served                      []route.ServedModel
+	}{
+		{"a provider that searches", "gpt-6.2", "gpt-6.2", "gpt-6.2-mini", served},
+		{"a provider that does not", "local-coder", "gpt-6.2", "local-coder", served},
+		{"no provider that searches", "local-coder", "", "local-coder", served[2:]},
+	} {
+		input, _, err := (&Core{}).toolConnectInput("grok-build", tc.model, preview, tc.served)
+		if err != nil || input["web_search"] != tc.search || input["session_summary"] != tc.titles {
+			t.Errorf("%s: search with %q, titles from %q (%v), want %q and %q", tc.name, input["web_search"], input["session_summary"], err, tc.search, tc.titles)
+		}
+	}
+	input, _, _ := (&Core{}).toolConnectInput("grok-build", "gpt-6.2", preview, served)
+	windows := map[any]any{}
+	for _, m := range input["models"].([]map[string]any) {
+		windows[m["model"]] = m["context_window"]
+	}
+	if want := map[any]any{"gpt-6.2": 400000, "gpt-6.2-mini": 200000, "local-coder": 32000}; !reflect.DeepEqual(windows, want) {
+		t.Errorf("windows = %v, want %v", windows, want)
+	}
+}
+
 func TestGeminiCLIPasteMapsTheHelperModels(t *testing.T) {
 	snip, _ := ClientSnippetForPool("gemini-cli", connectURL, connectKey, "gpt-6.2", []string{"gpt-6.2", "gpt-6.2-mini"})
 	if len(snip.Files) != 2 || !strings.Contains(snip.Files[1].Content, `"customOverrides"`) ||

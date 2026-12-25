@@ -407,7 +407,7 @@ func (t *SessionStream) Next() llm.Event {
 			return *t.final
 		}
 		if f.reply.Type != protocol.TypeDiagnostic {
-			reportProgress(t.ctx, f.reply.Type)
+			reportProgress(t.ctx, &f.reply)
 		}
 		if f.reply.Type == protocol.TypeAlive {
 			t.alives.Add(1)

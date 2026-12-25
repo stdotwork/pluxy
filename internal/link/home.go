@@ -123,6 +123,8 @@ func (h *Home) resumeLinking() {
 
 func (h *Home) Broken() error { return h.devices.broken }
 
+func (h *Home) Restored() string { return h.devices.restored }
+
 func (h *Home) LinkBlocker() error {
 	if h.devices.broken != nil {
 		return h.devices.broken

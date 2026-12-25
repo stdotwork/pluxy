@@ -3,9 +3,7 @@ mod settings;
 
 use pluxy_program::{run, Call, Error, Handler};
 use pluxy_setup::{one_target, pinned_read, Base};
-use pluxy_transactions::{
-    backup_call, data_dir, json_leaves, Pin, Selection, Target, Transactions, Vault,
-};
+use pluxy_transactions::{backup_call, data_dir, Pin, Selection, Target, Transactions, Vault};
 use serde_json::{json, Map, Value};
 use settings::{Checked, Settings};
 use std::io::ErrorKind;
@@ -188,9 +186,7 @@ impl Handler for ClaudeCode {
         }
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
-            if let Some(r) =
-                backup_call(call, &tx, SET, &|_, b| json_leaves(settings::strip_bom(b)))
-            {
+            if let Some(r) = backup_call(call, &tx, SET, &Checked) {
                 return r;
             }
         }

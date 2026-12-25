@@ -22,6 +22,8 @@ type Requests struct {
 	added uint64
 
 	onChange func()
+
+	link uploadLink
 }
 
 func NewRequests() *Requests { return &Requests{open: map[string]*running{}} }
@@ -71,6 +73,9 @@ type running struct {
 
 	progressed atomic.Int64
 	replying   atomic.Bool
+	link       *uploadLink
+	uploadSlow func(time.Time)
+	upload     requestUpload
 }
 
 func (q *Requests) begin(r *http.Request, g *Generation, f clientFormat) (*http.Request, *trace, *running) {
@@ -112,6 +117,7 @@ func (q *Requests) add(e *running) {
 	e.seq = q.added
 	q.open[e.id] = e
 	e.changed = q.changed
+	e.link, e.uploadSlow = &q.link, q.uploadSlow
 	q.mu.Unlock()
 	q.changed()
 }
@@ -153,19 +159,24 @@ func (e *running) attempt(a route.Attempt) {
 	e.attempts++
 	e.progressed.Store(time.Now().UnixNano())
 	e.replying.Store(false)
+	e.upload = requestUpload{}
 	e.mu.Unlock()
 	if e.changed != nil {
 		e.changed()
 	}
 }
 
-func (e *running) progress(replying bool) {
+func (e *running) progress(p host.Progress) {
 	if e == nil {
 		return
 	}
-	e.progressed.Store(time.Now().UnixNano())
-	if replying && !e.replying.Load() {
+	now := time.Now()
+	e.progressed.Store(now.UnixNano())
+	if p.Replying && !e.replying.Load() {
 		e.replying.Store(true)
+	}
+	if p.Upload != nil {
+		e.uploaded(*p.Upload, now)
 	}
 }
 
@@ -179,9 +190,17 @@ func (e *running) view() management.RunningRequest {
 	e.mu.Lock()
 	v.Format, v.Model, v.Stream = e.format, e.model, e.stream
 	v.Account, v.AccountName, v.Provider, v.UpstreamModel, v.Attempts = e.account, e.accountName, e.provider, e.upstream, e.attempts
+	upload := e.upload
 	e.mu.Unlock()
 	if at := e.progressed.Load(); at != 0 {
 		v.ProgressAt, v.Replying = new(time.Unix(0, at).UTC()), e.replying.Load()
+	}
+	v.State = management.RequestWaiting
+	switch {
+	case v.Replying:
+		v.State = management.RequestReplying
+	case upload.running():
+		v.State, v.Upload = management.RequestUploading, &management.RequestUpload{Sent: upload.sent, Size: upload.size}
 	}
 	return v
 }

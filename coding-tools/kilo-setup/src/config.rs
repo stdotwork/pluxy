@@ -485,6 +485,10 @@ pub fn leaves(bytes: &[u8]) -> Option<Vec<(Vec<String>, Value)>> {
 pub struct Checked;
 
 impl Merge for Checked {
+    fn leaves(&self, _target: usize, bytes: &[u8]) -> Option<Vec<(Vec<String>, Value)>> {
+        leaves(bytes)
+    }
+
     fn merge(
         &self,
         _target: usize,
