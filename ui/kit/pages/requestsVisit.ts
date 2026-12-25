@@ -38,6 +38,7 @@ export interface KeptView {
   failed?: { key: string; events: UsageEvent[] };
   listTop?: number;
   pane?: { seq: number; scroll: number };
+  leftBy?: string;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
@@ -86,3 +87,11 @@ export function keptView(host: Host, view: string): KeptView {
   }
   return found;
 }
+
+let logOpened: string | undefined;
+
+export const leaveForLog = (href: string) => {
+  logOpened = href;
+};
+
+export const cameFromRequest = (href: string): boolean => logOpened === href;

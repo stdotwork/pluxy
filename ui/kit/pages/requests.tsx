@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { problem, type UsageEvent } from "../api";
 import { usePageFrame } from "../appFrame";
 import { Button, Empty, Search, SegmentedControl, SkeletonRows } from "../base";
+import { TRACE_LOG_ADDRESS } from "../nav";
 import {
   accountStatus,
   keyName,
@@ -64,6 +65,7 @@ import {
   type KeptView,
   keptView,
   type List,
+  leaveForLog,
   newView,
   recordVisit,
   type Visit,
@@ -413,6 +415,11 @@ export function RequestsPage() {
   const focusPane = () => root.current?.querySelector<HTMLElement>('[data-part="detail"]')?.focus();
   const rowOf = (seq: number) =>
     root.current?.querySelector<HTMLElement>(`[data-seq="${seq}"] .req-open`) ?? undefined;
+  const logLink = (href: string | undefined) => {
+    if (href === undefined) return undefined;
+    const links = root.current?.querySelectorAll<HTMLElement>('[data-part="detail"] a') ?? [];
+    return [...links].reverse().find((a) => a.getAttribute("href") === href);
+  };
   const frame = () => root.current?.closest<HTMLElement>("[data-pane]") ?? undefined;
   const scrollToListTop = (at: number | undefined) => {
     const scroller = frame();
@@ -449,7 +456,10 @@ export function RequestsPage() {
     const scroller = frame();
     if (open === undefined || !listHides()) scrollToListTop(memory.listTop);
     else if (scroller && memory.pane?.seq === open) scroller.scrollTop = memory.pane.scroll;
-    if (open !== undefined && !listHides()) rowOf(open)?.focus({ preventScroll: true });
+    const leftBy = open === undefined ? undefined : logLink(memory.leftBy);
+    memory.leftBy = undefined;
+    if (leftBy) leftBy.focus({ preventScroll: true });
+    else if (open !== undefined && !listHides()) rowOf(open)?.focus({ preventScroll: true });
     restoring.current = false;
   }, [visit.view, listTop]);
 
@@ -464,6 +474,13 @@ export function RequestsPage() {
     const { target, relatedTarget: to } = e;
     if (target instanceof HTMLElement && to instanceof Element && to.closest('[data-part="settings"]'))
       leftForSettings.current = target;
+  };
+
+  const noteLogOpened = (e: MouseEvent) => {
+    const link = e.target instanceof Element ? e.target.closest("a") : null;
+    const href = link?.getAttribute("href") ?? "";
+    memory.leftBy = href.startsWith(TRACE_LOG_ADDRESS) ? href : undefined;
+    if (memory.leftBy) leaveForLog(memory.leftBy);
   };
 
   const readScroll = () => {
@@ -902,7 +919,13 @@ export function RequestsPage() {
   };
 
   return (
-    <div ref={root} class="activity" data-part="activity" onFocusOut={noteSettingsOpened}>
+    <div
+      ref={root}
+      class="activity"
+      data-part="activity"
+      onFocusOut={noteSettingsOpened}
+      onClickCapture={noteLogOpened}
+    >
       <PageHead
         title={t("title")}
         actions={

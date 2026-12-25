@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { closeSettings, goTo, openPanel, openSettings, settingsModal, signIn, useCore } from "./support";
+import { closeSettings, goTo, openPanel, openSettings, signIn, useCore } from "./support";
 
 const core = useCore({ pool: true });
 const WRONG_NAMES = 60;
@@ -122,16 +122,21 @@ for (const shape of SHAPES) {
     await inRun(page).nth(1).getByRole("button").click();
     const opened = hash(page);
     const log = detail(page).locator('.facts a[href^="#/failed-requests/"]');
-    for (const leave of [() => closeSettings(page), () => page.goBack()]) {
+    await log.scrollIntoViewIfNeeded();
+    const at = await top(page);
+    const logText = page.getByRole("region", { name: /^Log of/ });
+    for (const leave of [
+      () => detail(page).getByRole("button", { name: "Close" }).click(),
+      () => page.goBack(),
+    ]) {
       await log.click();
-      await expect(settingsModal(page)).toBeVisible();
-      await expect(providerError(page)).toHaveAttribute("aria-pressed", "true");
+      await expect(logText).toBeVisible();
       await leave();
-      await expect(settingsModal(page)).toHaveCount(0);
-      expect(hash(page)).toBe(opened);
       await expect(providerError(page)).toHaveAttribute("aria-pressed", "true");
+      expect(hash(page)).toBe(opened);
       await expect(detail(page)).toContainText("server-error");
       await expect(log).toBeFocused();
+      if (!shape.listHides) expect(await top(page)).toBe(at);
     }
   });
 

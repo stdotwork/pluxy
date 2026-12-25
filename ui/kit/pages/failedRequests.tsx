@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type ErrorLogFile, type LogContent, problem } from "../api";
 import { Button, Empty as EmptyState, LinkButton } from "../base";
-import { TRACE_LOG_ADDRESS } from "../nav";
+import { TRACE_LOG_ADDRESS, traceLogAddress } from "../nav";
 import { Phases } from "../parts";
 import { useAccountLabels, usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
@@ -13,6 +13,7 @@ import { CopyButton } from "./copyButton";
 import { requestLogSetting } from "./logging";
 import { bodiesOf, failedRequest, fileSize, TRACE_EXAMPLE, TRACE_SHAPE } from "./logs.helpers";
 import { t } from "./logsStrings";
+import { cameFromRequest } from "./requestsVisit";
 
 const e = strings("logs.failedEmpty", {
   whenOne:
@@ -104,6 +105,11 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
     void openTrace(props.open.trace);
   }, [props.open?.n]);
 
+  const close = () => {
+    if (view?.trace && location.hash === traceLogAddress(view.trace) && cameFromRequest(location.hash))
+      return history.back();
+    setView(undefined);
+  };
   const selected = view?.trace
     ? files.data?.files.find((f) => failedRequest(f.name).trace === view.trace)?.name
     : undefined;
@@ -206,7 +212,7 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
         }
         detail={
           view && (
-            <Detail title={view.title} onClose={() => setView(undefined)}>
+            <Detail title={view.title} onClose={close}>
               {view.state === "loading" && <Notice tone="muted">{t("opening")}</Notice>}
               {view.state === "failed" && (
                 <Notice tone="danger">{t("openFailed", { error: mask(view.error ?? "") })}</Notice>
