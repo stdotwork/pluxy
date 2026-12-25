@@ -27,12 +27,13 @@ devices, join codes or waiting requests cannot link to another home.
 
 ## Before you start
 
-The home must be reachable from the device. A new pluxy listens only on its own computer, so
-`pluxy device add` warns you and makes no join code until you do one of these on the home:
+The home must be [reachable from the device](remote-access.md). A new pluxy listens only on its own
+computer, so `pluxy device add` makes no join code until you do one of these on the home:
 
-- listen on the network: `pluxy settings set listen=0.0.0.0:7589`;
-- share it on your tailnet: `pluxy network share tailscale`, which keeps pluxy listening only on its
-  own computer ([cli.md](../reference/cli.md)).
+```bash
+pluxy settings set listen=0.0.0.0:7589   # listen on your network
+pluxy network share tailscale            # or share it on your tailnet
+```
 
 A device sends its link token over `https` to any address. It uses plain `http` only to this
 computer, to a home network address (`10.x`, `172.16.x` to `172.31.x`, `192.168.x`, IPv6 ULA and
@@ -106,8 +107,7 @@ A request from a computer with the same core id as a linked device says so (`rep
 
 ## Find your home without an address
 
-`pluxy link` with no address looks for homes on the machines your network methods can see (today,
-your tailnet's machines). It lists each home with its name, machine, address and whether it takes
+`pluxy link` with no address looks for homes on the machines of your tailnet. It lists each home with its name, machine, address and whether it takes
 link requests, and asks which one to link to. It can take up to about 25 seconds.
 
 It finds a home that serves on port 7589, or through `pluxy network share tailscale` (ports 80, 443,

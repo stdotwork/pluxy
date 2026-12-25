@@ -24,7 +24,7 @@ func main() {
 func run(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("pluxy-commentcheck", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	base := fs.String("base", "", "revision the change is measured against (required), for example origin/main")
+	base := fs.String("base", "", "revision the change is measured against (required), for example origin/dev")
 	head := fs.String("head", "", "revision to check; empty checks the working tree, untracked files included")
 	if err := fs.Parse(args); err != nil {
 		return 2

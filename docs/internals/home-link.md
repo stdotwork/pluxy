@@ -63,8 +63,8 @@ request ID, does not count. A join code that ended is refused with `code_ended` 
 so late machines behind one address do not lock out others.
 
 Calls Tailscale passes on to `127.0.0.1` count at the tailnet device's address when `tailscaled`
-names it, and otherwise on the shared `127.0.0.1` count; see
-[Where a call comes from](../reference/management-api.md#where-a-call-comes-from).
+names it, and otherwise on the shared `127.0.0.1` count
+([security.md](security.md#connections-tailscaled-passes-on)).
 
 ## Linking
 
@@ -279,15 +279,10 @@ batch at most once more. When its write queue is full, the home acknowledges onl
 After a start, the home stores nothing until its first pass over its accounts is done; earlier
 records are sent again within a minute.
 
-A record holds the usage fields the numbers need: `id`, `timestamp`, `latency_ms`, `ttft_ms`,
-`endpoint`, `stream`, `package`, `model`, `upstream_model`, `served_model`, `provider`, `account`
-(public ID), `account_name`, `account_kind`, `chain_step`, `why`, `attempts`, `key_id`, `label`,
-`failed`, `status`, `error_code`, `error`, `retry_at`, `tokens`, `cost_usd`, `cost_missing` and
-`cost_source`. The home tags each with `device` and `device_name`, and records a lent account under
-its own account ID; any other account stays under the public ID the device sent, so a device cannot
-write under an account it was never lent. The home cleans `error` again, and rejects a record with
-no time, a time over 5 minutes ahead, neither model nor endpoint, a negative number, latency or time
-to first token over 24 hours, a cost over $10,000, or a token count over 1,000,000,000.
+A record holds the usage fields the numbers need, never a prompt, header or key. The home tags each
+with the device, and records a lent account under its own account ID; any other account stays under
+the public ID the device sent, so a device cannot write under an account it was never lent. The home
+cleans `error` again, and rejects a record whose time or numbers cannot be right.
 
 At most 20,000 records wait for the home; older ones are dropped from what is sent (they stay in the
 device's own usage), and both sides log it. The file is rewritten when it passes about twice that,

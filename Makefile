@@ -4,7 +4,7 @@
 STATICCHECK_VERSION := v0.8.2
 
 PORT ?= 8330
-BASE ?= origin/main
+BASE ?= origin/dev
 OUT ?= dist
 LOCAL ?= desktop/local-build
 
@@ -20,7 +20,7 @@ build: panel ## Build core with the panel, bundled extensions and coding-tool ad
 dev: ## Watch ui, rebuild the panel and serve it from a demo core (PORT=8330)
 	@cd ui && bun install --frozen-lockfile --silent && exec bun dev.ts --port $(PORT)
 
-check: go-check ui app-check rust-fmt comment-check ## The light checks CI's gate runs (clippy and the heavy runs: make tools, make test, the devbox)
+check: go-check ui app-check rust-fmt comment-check ## The light checks CI's gate runs (clippy and the heavy runs: make tools, make test)
 
 go-check: staticcheck lint ## Go build, vet (for this system, Windows and macOS), gofmt, staticcheck and the source lints (fails if gofmt lists a file)
 	go build ./...
@@ -48,7 +48,7 @@ rust-fmt: ## cargo fmt --check in the desktop app and in coding-tools
 	cd desktop/src-tauri && cargo fmt --check
 	cd coding-tools && cargo fmt --check
 
-comment-check: ## Fail on a comment this branch adds that CONTRIBUTING.md does not allow (BASE=origin/main; HEAD=rev, else the working tree)
+comment-check: ## Fail on a comment this branch adds that CONTRIBUTING.md does not allow (BASE=origin/dev; HEAD=rev, else the working tree)
 	go run ./cmd/pluxy-commentcheck -base $(BASE) $(if $(HEAD),-head $(HEAD))
 
 test: ## Whole Go suite with -race, including e2e, corpus and conformance

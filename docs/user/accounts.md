@@ -120,7 +120,8 @@ pluxy account quota-history <id> --since 7d
 pluxy account test <id>
 ```
 
-`pluxy account quota` reads the account's usage windows from the provider now. `quota-history`
+`pluxy account quota` reads the account's usage windows from the provider now. pluxy shows quota as
+the share left ("63% left") everywhere. `quota-history`
 shows the readings of the last 30 days. `pluxy account test` sends one small request; for a Claude
 subscription it only reads usage limits, unless you add `--model`.
 

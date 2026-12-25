@@ -3,7 +3,7 @@
 The desktop app is the UI kit's second build ([`../ui`](../ui/README.md)) in a Tauri 2 window, with a
 tray icon. It shows core's pages as the web panel does and adds its own: the first launch, the
 connection page and the coding-tool pages. It either runs a core of its own or connects to one on
-this computer or another.
+this computer or another. The user guide is [desktop-app.md](../docs/user/desktop-app.md).
 
 | Folder or file | What it holds |
 | --- | --- |
@@ -209,3 +209,8 @@ for an install made by setup, `uninstall.exe`; the update archive holds those pa
 the app refuses one that lacks a part its install has. The setup build copies its uninstaller to the
 path in the NSIS define `PLUXY_UNINSTALLER_COPY`, which is how the archive gets the new
 `uninstall.exe`.
+
+An update or rollback on Windows moves each earlier part aside, in the install folder, as
+`.pluxy-old-<id>-<part>`. When one stops part way and the app cannot undo it by itself, quit the app,
+delete the newer `<part>` where there is one, and rename each `.pluxy-old-<id>-<part>` back to
+`<part>`.

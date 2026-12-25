@@ -73,6 +73,9 @@ usual. A pin ends when you unpin it, when the account is removed, when core rest
 session has been quiet for `routing.session_affinity.ttl_ms`. An agent can pin its own session with
 the `pin_session` [agent tool](coding-tools.md#give-an-agent-pluxys-tools).
 
+After `/clear`, Claude Code has a new session ID, and the agent tools it started earlier still hold the
+old one. Tell the agent to pass its current `$CLAUDE_CODE_SESSION_ID` to `pin_session`.
+
 ## Fallback chains
 
 A fallback chain lists what to try, in order, for a model name. Each step names a model and,
@@ -139,5 +142,5 @@ A request with the `X-Pluxy-Account` header (an account ID or public ID) goes on
 ## Response headers
 
 Replies carry `X-Pluxy-*` headers that name the account and model that served them, and errors
-carry a `pluxy` member explaining what routing tried. `pluxy settings set routing.explain=false`
-leaves them out. The [management API](../reference/management-api.md) describes them.
+carry a `pluxy` member explaining what routing tried ([client-api.md](../reference/client-api.md#reply-headers-and-errors)).
+`pluxy settings set routing.explain=false` leaves them out.

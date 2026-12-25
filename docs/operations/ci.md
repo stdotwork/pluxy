@@ -6,7 +6,8 @@ jobs.
 
 ## How a change is checked
 
-Pull requests and merge-queue groups run `ci.yml`. Its `changes` job works out which folders the
+Pull requests go to `dev`, which needs a passing `gate` check and has no merge queue. `main` takes its
+changes from `dev` through a merge queue. Pull requests and merge-queue groups run `ci.yml`. Its `changes` job works out which folders the
 change touches (for a pull request, the diff against its base; for a merge-queue group, what the
 group adds to the one ahead of it) and runs the matching workflows as reusable workflows. Its `gate`
 job is the one required check: it passes only when every workflow `changes` chose passed. A change
@@ -17,16 +18,16 @@ A pull request runs the fast checks: build, vet (also cross-compiled for Windows
 conformance (`make test-quick`), the UI's and the app's type check, lint and unit tests, the app's
 Rust checks, the comment check, the workflow lint and the PR checks.
 
-A merge-queue group also runs the heavy jobs whose paths the change reaches: the `-race` suite with
+A merge-queue group, and a pull request with the `full-ci` label, also runs the heavy jobs whose paths
+the change reaches: the `-race` suite with
 e2e, corpus and conformance; the browser tests; the benchmark check; the Windows core job; the Linux
 native test; and the platform and pack workflows.
 
 ### The `full-ci` label
 
-Label a pull request `full-ci` to run the heavy jobs on the pull request too. Adding the label runs
-`ci.yml` again. Use it when a change is mainly native or platform code, or touches files,
-permissions, processes or paths, so Windows failures show before the change is queued. Docs, core-only
-and CI changes go without it.
+Adding the label runs `ci.yml` again with the heavy jobs. Without it, a change merged into `dev` first
+meets them in the merge queue to `main`. It is worth the wait for a change that is mainly native or
+platform code, or touches files, permissions, processes or paths, where Windows and macOS differ.
 
 ### Docs-only changes
 
@@ -34,13 +35,14 @@ A change is docs-only when every file it touches is one of these:
 
 - a Markdown file under `docs/`;
 - a Markdown file at the top of the repository, such as `README.md` or `AGENTS.md`;
-- a component README that `TestDocs` reads (`docFiles` in `cmd/pluxy/docs_test.go`);
+- a `README.md` in any folder whose path does not start with a dot;
 - `.github/pull_request_template.md`.
 
 `ci.yml` then runs only `docs-check.yml`, besides the PR checks and `gate`. Any other file in the
 change, including an image in `docs/` or Markdown that a test reads as data (`ui/tests/terms.md`),
-runs the full selection. The docs check is the only check a docs edit can fail: the comment check
-skips Markdown, Biome leaves `*.md` out, and no build packs these files.
+runs the full selection. No other check reads these files: the comment check skips Markdown, Biome
+leaves `*.md` out, and no build packs them. The rule is in `ci.yml` (`is_doc`) and in
+`.github/scripts/pr_checks.py` (`docs_only`), which also counts images in `docs/`.
 
 ## Workflows
 
@@ -51,12 +53,12 @@ job for it in `ci.yml`, and add the job to `gate`'s `needs`.
 | Workflow | Runs on | What it does |
 | --- | --- | --- |
 | `ci.yml` | Every pull request and merge-queue group | Chooses the workflows below and runs `gate`, the required check. Also runs `release-check` when the change touches release, installer, self-update or version files. |
-| `core.yml` | Through `ci.yml` for product files, `README.md`, `AGENTS.md` and Markdown under `docs/` (unless docs-only); daily on `main`; manual | UI checks and panel build; `gofmt`, build, vet for Linux, Windows and macOS, staticcheck, the source lints and govulncheck; the Go tests; the browser tests; the Windows core job; the `bench` job (`go run ./cmd/pluxy-bench -check`); the macOS jobs while macOS CI is on. |
+| `core.yml` | Through `ci.yml` for product files, the top-level guides and Markdown under `docs/` (unless docs-only); daily on `main`; manual | UI checks and panel build; `gofmt`, build, vet for Linux, Windows and macOS, staticcheck, the source lints and govulncheck; the Go tests; the browser tests; the Windows core job; the `bench` job (`go run ./cmd/pluxy-bench -check`); the macOS jobs while macOS CI is on. |
 | `desktop.yml` | Through `ci.yml` for product files (unless docs-only); daily on `main`; manual | The app's type check, lint, unit tests and build; `cargo fmt`, clippy and tests for the app and `coding-tools`; the native test on Xvfb, built once and run in shards (`desktop/native/shards.ts`). |
 | `desktop-platforms.yml` | Through `ci.yml` when what it builds changes (a pull request only with `full-ci`); daily; manual | The app on Windows, and on macOS while macOS CI is on: clippy, tests and the native sessions. A manual run with `windows_local` keeps a runnable Windows app folder as an artifact for 7 days. |
 | `coding-tools-platforms.yml` | Through `ci.yml` for `coding-tools/` and the app files its WSL tests run (a pull request only with `full-ci`); daily; manual | The coding-tool add-ons on Windows (and macOS while macOS CI is on), and the WSL 2 and WSL 1 jobs. |
 | `coding-tools-pack.yml` | Through `ci.yml` for the add-ons' manifests and workspace or `cmd/pluxy-pack/` (a pull request only with `full-ci`); release tags; manual | Builds the add-ons on each platform and packs them with `pluxy-pack -app-tools`. Publishes nothing. |
-| `comment-check.yml` | Through `ci.yml` for every change that is not docs-only | `make comment-check`: fails when a line the change adds or edits carries a comment the rule in [AGENTS.md](../../AGENTS.md) does not allow. `cmd/pluxy-commentcheck/rules.go` lists the allowed forms. |
+| `comment-check.yml` | Through `ci.yml` for every change that is not docs-only | `make comment-check`: fails when a line the change adds or edits carries a comment the rule in [CONTRIBUTING.md](../../CONTRIBUTING.md#code-style) does not allow. `cmd/pluxy-commentcheck/rules.go` lists the allowed forms. |
 | `docs-check.yml` | Through `ci.yml` for docs-only changes and changes to itself | Runs `TestDocs` and `TestManagementErrorTable`, the tests that read the docs, and fails if either did not run. |
 | `pr-checks.yml` | Through `ci.yml` on pull requests only | The unit tests of `.github/scripts`, then the PR body and review checks below. |
 | `workflow-lint.yml` | Through `ci.yml` for changes under `.github/` | `actionlint` and `zizmor`, each pinned. `zizmor`'s settings are in `.github/zizmor.yml`. |
@@ -72,7 +74,6 @@ groups can only restore caches saved on `main`. The daily runs refresh the apt c
 failures that depend on the date or on something outside the repository.
 
 A commit that reaches `main` without the merge queue gets no heavy run until the next daily run.
-Merge through the queue.
 
 ## PR checks
 
@@ -97,8 +98,8 @@ fixed or answered, and then the label is added. Each pattern in the list must ma
 `full-ci`, runs `ci.yml` again without choosing any workflow. `pr-checks` runs with the new body and
 labels, and `last-full-run` waits for the earlier runs of the same commit and passes only if the
 latest full one passed (`.github/scripts/last_full_run.py`). Only the newest `ci.yml` run of a commit
-decides the pull request's `gate`, so after rerunning a failed full run, also rerun the newest light
-run of that commit, not an older one: an older light run rerun now cancels the newer one.
+decides the pull request's `gate`. So after rerunning a failed full run, rerun the newest light run of
+that commit too.
 
 ## Running the checks locally
 
@@ -106,12 +107,12 @@ From the repository root, `make` lists the targets.
 
 | Target | Runs |
 | --- | --- |
-| `make check` | The light checks: Go build, vet for this system, Windows and macOS, `gofmt`, staticcheck, the source lints, the UI kit's and the app's type check, Biome and unit tests, `cargo fmt --check`, and the comment check against `origin/main` |
+| `make check` | The light checks: Go build, vet for this system, Windows and macOS, `gofmt`, staticcheck, the source lints, the UI kit's and the app's type check, Biome and unit tests, `cargo fmt --check`, and the comment check against `origin/dev` |
 | `make test-quick` | The Go tests a pull request runs |
 | `make test` | The whole Go suite with `-race`, including e2e, corpus and conformance |
 | `make ui-browser` | The UI's browser tests in headless Chromium |
 | `make tools`, `make app-rust` | Clippy and the Rust tests of `coding-tools` and the app |
-| `make comment-check` | The comment check (`BASE=origin/main`; includes uncommitted and untracked files) |
+| `make comment-check` | The comment check (`BASE=origin/dev`; includes uncommitted and untracked files) |
 | `go test ./cmd/pluxy -run TestDocs -count=1` | The docs check |
 
 `make hooks` turns on `.githooks/pre-commit`, which checks the formatting of staged files. When a

@@ -22,10 +22,7 @@ func TestDocs(t *testing.T) {
 	t.Run("quick start", docsQuickStart)
 }
 
-var docFiles = []string{
-	"README.md", "AGENTS.md", "CONTRIBUTING.md", "management/README.md", "ui/README.md", "desktop/README.md",
-	"sdk/README.md", "sdk/protocol/README.md", "tests/corpus/README.md", "coding-tools/README.md",
-}
+var docFiles = []string{"README.md", "AGENTS.md", "CONTRIBUTING.md"}
 
 type docLine struct {
 	doc   string
@@ -53,13 +50,26 @@ func repoRoot(t *testing.T) string {
 func readDocs(t *testing.T, root string) []docLine {
 	t.Helper()
 	docs := slices.Clone(docFiles)
-	err := filepath.WalkDir(filepath.Join(root, "docs"), func(path string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || filepath.Ext(path) != ".md" {
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
 			return err
 		}
+		if d.IsDir() {
+			if path != root && (strings.HasPrefix(d.Name(), ".") || slices.Contains(envScanSkip, d.Name())) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
 		rel, err := filepath.Rel(root, path)
-		docs = append(docs, filepath.ToSlash(rel))
-		return err
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		inDocs := strings.HasPrefix(rel, "docs/") && filepath.Ext(rel) == ".md"
+		if inDocs || strings.HasSuffix(rel, "/README.md") {
+			docs = append(docs, rel)
+		}
+		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -313,7 +323,7 @@ func docsEnvVars(t *testing.T) {
 		_, allowed := undocumentedEnv[n]
 		switch {
 		case !documented[n] && !allowed:
-			t.Errorf("shipped code reads %s and no doc names it: add it to the doc that lists the variables it belongs with (docs/config.md for core's), or to undocumentedEnv in cmd/pluxy/docs_test.go, a list that may only shrink", n)
+			t.Errorf("shipped code reads %s and no doc names it: add it to the doc that lists the variables it belongs with (docs/reference/config.md for core's), or to undocumentedEnv in cmd/pluxy/docs_test.go, a list that may only shrink", n)
 		case documented[n] && allowed:
 			t.Errorf("%s is named in a doc now: take it out of undocumentedEnv in cmd/pluxy/docs_test.go", n)
 		}

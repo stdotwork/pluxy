@@ -39,7 +39,9 @@ above, so it uses pluxy through them; pluxy can also [show it your quota](#show-
 
 ## Choose the model
 
-pluxy picks the model a tool starts with from the models your accounts serve. To choose:
+pluxy picks the model a tool starts with: one from the tool's own provider when you have an account
+there (Claude for Claude Code, Codex for Codex), otherwise the most capable model your accounts serve.
+To choose:
 
 ```bash
 pluxy model list
@@ -53,9 +55,11 @@ no longer serve.
 
 ## After changing pluxy's address
 
-When pluxy's port or address changes, update every connected tool at once:
+pluxy listens on port 7589, or the next free one at its first start, and keeps that port. When you
+change it, update every connected tool at once:
 
 ```bash
+pluxy settings set listen=127.0.0.1:8000
 pluxy tool connect --all
 ```
 
@@ -78,9 +82,9 @@ For a tool on another computer, or one pluxy does not connect, print the setting
 pluxy tool show opencode
 ```
 
-For any other client, use core's address and a client key from `pluxy key add`. Core serves the
-OpenAI (`/v1/chat/completions`, `/v1/responses`), Anthropic (`/v1/messages`) and Gemini APIs; see
-[Send a first request](first-request.md).
+For any other client, use core's address and a client key from `pluxy key add`. pluxy serves the
+OpenAI, Anthropic and Gemini APIs; [client-api.md](../reference/client-api.md) lists the endpoints. For
+a tool on another computer, core must be [reachable from there](remote-access.md).
 
 ## When core runs as a service
 
@@ -124,8 +128,7 @@ codex mcp add pluxy -- pluxy mcp
 
 An agent on another computer, or in a sandbox that cannot run `pluxy`, reaches the read-only tools
 over HTTP at core's `/mcp`, with an agent key. An agent key opens nothing else. Core must be
-reachable from that computer: `pluxy network` says what to change, and
-`pluxy network share tailscale` shares it on your tailnet.
+[reachable from that computer](remote-access.md).
 
 ```bash
 pluxy key agent add --label laptop

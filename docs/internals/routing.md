@@ -2,7 +2,8 @@
 
 How core chooses an account for a request, when it tries another, and what keeps a conversation on
 one account. The code is in `internal/route`; `Router.Generate` in `route.go` is the entry point.
-The settings named here are in the [config reference](../reference/config.md).
+[How pluxy routes requests](../user/routing.md) is the user's view, and the
+[config reference](../reference/config.md#routing) has the settings.
 
 ## Pools
 
@@ -25,6 +26,12 @@ one kind of each.
 An account marked `quota_only`, and every account of a quota reader, is never a candidate. Quota
 reads and account checks still reach it.
 
+Within the pool, only the free accounts of the highest priority are candidates, and the strategy picks
+among them. `soonest-reset`, the default, ranks accounts by when the longest window that applies to
+the model resets; a model's own window counts before a shared one of the same length. Resets in the
+same hour count as equal, equal accounts take turns, and accounts with no reading come after those
+with one.
+
 ## Paid usage is held back
 
 Once an account's plan limits for a model are used up, routing leaves the account out until they
@@ -33,7 +40,9 @@ reset, unless the account's `spend_paid_usage` is on (`paidusage.go`). It is off
 The paid overflow this holds back is Codex credits and spend limits, xAI's pay-as-you-go and prepaid
 balance, and Claude's Extra Usage. These providers bill automatically once the plan runs out, so a
 provider that keeps serving is one that keeps charging. When every account for a model is held, the
-client gets a usage-limit reply with the reset time.
+client gets a usage-limit reply with the reset time. The hold rests on what each provider reports
+(usage readings, and for Claude and Codex the headers of every reply), so an account with no reading
+yet is not held.
 
 The request that first shows the plan is used up may already have been billed. xAI may also bill for
 about a minute until its balance is read again.
@@ -57,18 +66,22 @@ have run it. Extensions mark this through `Retryable` and the scope of the error
 
 Once any byte of the reply has reached the client, nothing moves; the reply ends with the error.
 
-A provider whose upstream keeps failing is paused after `routing.pause_provider_after` failures in a
-row across the accounts that send to it, until a single trial request gets through. One request
-makes at most `routing.max_provider_attempts` attempts that fail at a provider's upstream.
+A provider whose upstream keeps failing (5xx, overloads, timeouts, unreachable) is paused after
+`routing.pause_provider_after` failures in a row across the accounts that send to it. After a minute a
+single trial request goes through; each trial that fails doubles the pause, up to 5 minutes. One
+request makes at most `routing.max_provider_attempts` attempts that fail at a provider's upstream.
 
 ## Blocks and bans
 
 Cooldowns and blocks are per account, per model or per endpoint. Blocks with more than 30 seconds
 left are saved in `state/routing.json` and read back at start; endpoint blocks are not saved.
 
-After three refusals in a row, routing takes an account out (`takeout.go`) and records why. It
-comes back with a new sign-in, `pluxy account enable`, a renewed credential, or when a scheduled
-try finds it works (`bancheck.go`). A usage reading that shows room ends a quota block early.
+After three refusals in a row (401, 402, 403, or a provider saying it closed the account), routing
+takes an account out (`takeout.go`) and records why. It comes back with a new sign-in or key, `pluxy
+account enable`, or when a scheduled try finds it works (`bancheck.go`): after 30 minutes for a refused
+sign-in or key, then 1, 2, 4 and every 8 hours; after an hour for a closed account, then less and less
+often, up to daily. Core brings back only what it took out. A usage reading that shows room ends a
+quota block early.
 
 ## Session affinity
 
@@ -114,16 +127,28 @@ free member before choosing another account.
 ## Resources bound to an account
 
 An upstream keeps some things for one account: files, uploads, batches, stored responses, videos and
-Gemini's cached contents. `internal/resources` remembers which account holds each, so later calls on
-it go there, and core saves the bindings in `state/bindings.json` so they survive a restart. A call
-that creates a resource sets `route.Request.Once`: after an error that does not show the upstream
-left it undone, routing sends it nowhere else and not again, so a resource is never made twice.
+Gemini's resources. `internal/resources` remembers which account holds each, learned from the replies
+that name them, and saves the bindings in `state/bindings.json` (at most 10 000; the least recently
+used go first).
+
+- A call on a known resource goes to its account alone. When that account is off or signed out, the
+  call fails and the binding stays. When the account is gone, or routing sends it nothing, core
+  forgets the binding.
+- A call on an unknown resource asks each account in turn, of every credential kind, among the
+  providers that serve the endpoint format. An account without it answers a retryable, credential-scoped
+  `unsupported`, which is not held against the account.
+- A model request that names a known file, cache or previous response goes to its account too. A Gemini
+  request that names a cache or file goes only to providers that serve the Gemini API itself, known or
+  not: another provider might answer without it.
+- A call that creates something sets `route.Request.Once`: core tries again, on any account, only after
+  an error that shows the upstream did not run it, so nothing is made twice. None of these providers
+  takes an idempotency key, so core also answers a repeated video create itself, by the client's own
+  key (`internal/server/createonce.go`).
 
 A Responses request that names `previous_response_id` goes only to an account that can continue a
-stored response: an OpenAI-compatible account on the Responses wire, an OpenAI API key under Codex,
-an xAI API key, or a Kimi or Meta account (`sdk.Extension.StoredResponses`). Any other account refuses
-it before calling its upstream, and when none can serve it the client is told to send the whole
-conversation. Answering only the new turn would look like success while losing the conversation.
+stored response (`sdk.Extension.StoredResponses`). Any other account refuses it before calling its
+upstream, and when none can serve it the client is told to send the whole conversation. Answering only
+the new turn would look like success while losing the conversation.
 
 ## Explaining a route
 

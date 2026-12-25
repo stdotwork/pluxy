@@ -187,10 +187,6 @@ nobody's exits 2.
 command that does not take the global flags has `"global_flags": false`. It does not ask core:
 `pluxy ext commands --json` lists extension commands.
 
-These older names still work and are not listed: `pluxy logs` (`log show`), `pluxy requests`
-(`request list`), `pluxy devices` (`device list`), `pluxy client` (`tool`) and `pluxy quota-source`
-(`outside-tool`).
-
 ### `pluxy status`
 
 Core's state: the config revision and any config warnings, the address it answers at (and an
@@ -455,15 +451,14 @@ Print what to paste into a tool's config to point it at core. A `--model` core d
 
 ### `pluxy tool connect [tool]`
 
-Point a coding tool on core's computer at core. Core installs the tool's add-on from the bundled
-packages when needed, writes the tool's settings with a client key made for it, keeps a copy of
-the file to put back, and prints the paths it changed and the model the tool starts with. It also
-adds [`pluxy mcp`](#pluxy-mcp) to Claude Code, Codex, OpenCode, Pi, Gemini CLI and Kilo CLI.
+Point a coding tool on core's computer at core. Core installs the tool's add-on when needed, writes the
+tool's settings with a client key made for it, keeps a copy of the file to put back, and prints the
+paths it changed and the model the tool starts with. It also adds [`pluxy mcp`](#pluxy-mcp) to the
+tools that can use it.
 
 With no account yet (no models served), a first connect exits 6 and writes nothing. A `--model` core
-does not serve exits 6. Claude Code also takes its own aliases (`opus`, `sonnet`, `haiku`, `fable`,
-`best`, `opusplan`) and the `[1m]` suffix. Connecting Claude Code again replaces each model core no
-longer serves.
+does not serve exits 6; Claude Code also takes its own aliases (`opus`, `sonnet`, `haiku`, `fable`,
+`best`, `opusplan`) and the `[1m]` suffix.
 
 | Flag | What it does |
 | --- | --- |
@@ -500,7 +495,7 @@ can reach pluxy: send a message from the tool for that.
 ## Outside tools
 
 An outside tool reads pluxy's quota with a quota key from
-[`GET /v0/quota`](management-api.md#quota-for-outside-tools). The only tool pluxy sets up itself is
+[`GET /v0/quota`](client-api.md#quota-for-outside-tools). The only tool pluxy sets up itself is
 `t3code`.
 
 ### `pluxy outside-tool`
@@ -536,7 +531,7 @@ pluxy did not add stay. Exits 6 when nothing of pluxy's is there.
 Serves pluxy's tools to a coding agent over MCP on standard input and output. A coding tool starts
 it as an MCP server. It finds core as every client command does, so on core's computer it needs no
 key. Over HTTP, an agent on another computer reaches the read-only tools at core's `/mcp` with an
-[agent key](#pluxy-key-agent-add); see [Agent tools](../user/coding-tools.md#give-an-agent-pluxys-tools).
+[agent key](#keys); see [Agent tools](../user/coding-tools.md#give-an-agent-pluxys-tools).
 
 | Tool | What it answers |
 | --- | --- |
@@ -597,10 +592,9 @@ Add an account by signing in, following the sign-in to its end.
 | `--login-proxy <url>` | Sign in through this proxy (`http`, `https`, `socks5`, `socks5h`, or `direct` for none), for this sign-in only. |
 | `--keep-proxy` | With `--login-proxy`: save that proxy as the account's `proxy_url`. Without it, exits 2. |
 
-A sign-in for an account pluxy already has (the same upstream account, or the same key, `base_url`
-and `proxy_url`) adds nothing: the command exits 6 with `same_account` and prints the
-`pluxy account finish <sign-in> --update-existing` command, which works for 10 minutes. On a device,
-a sign-in for an account the home already lends exits 6 too.
+A sign-in for an account pluxy already has adds nothing: the command exits 6 with `same_account` and
+prints the `pluxy account finish <sign-in> --update-existing` command, which works for 10 minutes. On a
+device, a sign-in for an account the home already lends exits 6 too.
 
 ### `pluxy account login <id>`
 
@@ -921,7 +915,7 @@ key must sign in again.
 ## Extensions
 
 Packages add providers, coding-tool add-ons, themes, rules, hooks, routing strategies and commands.
-Writing one is covered in [extensions.md](../develop/extensions.md).
+See [Extensions](../user/extensions.md); [writing one](../develop/extensions.md) has a guide of its own.
 
 ### `pluxy ext list`
 
@@ -1138,10 +1132,10 @@ lent to it), `LAST HOUR`, `TODAY` and `OS`.
 ### `pluxy device add`
 
 Print `pluxy link pxj_...` to run on another computer. The join code links one computer within 10
-minutes, with nothing to approve. Treat it like a password; it is printed once. For one computer, the
-home also takes link requests for that time and prints `pluxy link <address>` lines to approve by
-match phrase instead. When no other computer can reach this pluxy, it prints the fixes on standard
-error and makes no code (with `--computers`, it exits 6).
+minutes, with nothing to approve, and is printed once. For one computer, the home also takes link
+requests for that time and prints `pluxy link <address>` lines to approve by match phrase instead.
+When no other computer can reach this pluxy, it prints the fixes on standard error and makes no code
+(with `--computers`, it exits 6).
 
 | Flag | What it does |
 | --- | --- |
@@ -1205,10 +1199,9 @@ the first request.
 
 ### `pluxy home take-over <backup>`
 
-Make this pluxy the home after the old home is gone for good. `<backup>` is a copy of the old home's
-`credentials` folder. Core checks every record first and changes nothing when one fails. It then
-unlinks from the old home and takes each account as its own under the same ID. Running it again
-skips accounts already taken. Other devices then run `pluxy unlink` and `pluxy link` to this pluxy.
+Make this pluxy the home after the old home is gone for good, from a copy of the old home's
+`credentials` folder ([steps](../user/devices.md#replace-a-home-that-is-gone)). Core checks every
+record first and changes nothing when one fails. Running it again skips accounts already taken.
 
 ## Network
 
@@ -1226,21 +1219,20 @@ Share core through a network method while core keeps listening only on this comp
 tailnet has HTTPS certificates, else `http` on port 80, moving to 8443 or 8080 when something else
 holds the port. It prints the share's address and the `pluxy link` line for devices.
 
-The share lasts until `pluxy network unshare tailscale`, across core and computer restarts. Core
-records it in `state/tailscale-share.json`, checks it every 30 seconds and puts it back if it goes
-missing. While core is stopped, whatever listens on core's port gets the share's traffic.
+The share lasts until `pluxy network unshare tailscale`, across core and computer restarts. While core
+is stopped, whatever listens on core's port gets the share's traffic.
 
-It exits 6 and changes nothing when Tailscale is not installed, running or signed in, MagicDNS is
-off, both ports are taken, Funnel is on for the port, core listens on an address Tailscale cannot
-forward to, or core's user may not change what Tailscale serves (on Linux, `sudo tailscale set
---operator=<user>`). It exits 1 when Tailscale fails (`tailscale_failed`) or does not answer within
-20 seconds (`no_answer`); the share is then kept and finished once Tailscale answers.
+It exits 6 and changes nothing when something must be fixed first, and says what: Tailscale not
+installed, running or signed in, MagicDNS off, both ports taken, Funnel on for the port, a listen
+address Tailscale cannot forward to, or a user who may not change what Tailscale serves (on Linux,
+`sudo tailscale set --operator=<user>`). It exits 1 when Tailscale fails (`tailscale_failed`) or does
+not answer within 20 seconds (`no_answer`); the share is then finished once Tailscale answers.
 
 ### `pluxy network unshare <method>`
 
 Stop sharing core. `tailscale` removes only the route pluxy set up, and ends the connections of
-devices that came through it, naming those that went offline. When Tailscale cannot be reached, it
-exits 6 (1 for `tailscale_failed` and `no_answer`) and core removes the route once Tailscale is back.
+devices that came through it. When Tailscale cannot be reached, it exits 6 (1 for `tailscale_failed`
+and `no_answer`) and core removes the route once Tailscale is back.
 
 ## Background service
 
@@ -1285,9 +1277,8 @@ What the service runs on macOS and Windows: `pluxy serve -config <file>`, with o
 
 ### `pluxy service remove`
 
-Stop and remove the service, and turn lingering off when `pluxy service install` turned it on. The
-config, accounts, usage and logs stay. With no service installed, it exits 0; with `--config` naming
-another config than the service's, it exits 6.
+Stop and remove the service. The config, accounts, usage and logs stay. With no service installed, it
+exits 0; with `--config` naming another config than the service's, it exits 6.
 
 ## Update and uninstall
 
@@ -1316,26 +1307,15 @@ running, `{"action", "from", "to", "at"}`.
 ### `pluxy uninstall`
 
 Take the pluxy of one config off this computer. It takes no `--url` or `--key`. It lists what it will
-do, asks `Uninstall pluxy? [y/N]`, then:
-
-1. stops sharing core through network methods, and puts back every coding tool it connected (starting
-   core in the background for that if needed);
-2. removes the extensions;
-3. stops pluxy, removing the background service when it runs this config;
-4. deletes the config and the `credentials`, `packages`, `state`, `usage` and `logs` folders beside
-   it, then the folder when empty;
-5. removes the program and link `install.sh` placed, as `install.json` lists them. In a folder
-   unpacked from a release archive, it removes `previous/` and leaves the folder.
-
-Before step 4, a terminal is asked again whether to delete the config and sign-ins. When a step
-fails, nothing after it is removed and the command exits 1; run it again after fixing the cause.
-Without a terminal it exits 2 unless `--yes` is given. It never removes a program `install.sh` did
-not place, the desktop app, or the app's core.
+do, asks `Uninstall pluxy? [y/N]`, then follows the [steps](../user/install.md#uninstall-pluxy) in
+order, asking again before it deletes the config and sign-ins. When a step fails, nothing after it is
+removed and the command exits 1; run it again after fixing the cause. Without a terminal it exits 2
+unless `--yes` is given.
 
 | Flag | What it does |
 | --- | --- |
 | `--yes` | Ask nothing and do every step. |
-| `--keep-data` | Skip step 4, so a later install finds the config and sign-ins. |
+| `--keep-data` | Keep the config, sign-ins, usage and logs, so a later install finds them. |
 | `--json` | Print `config`, `done`, `kept`, `failed` and `program` as one object. Needs `--yes`. |
 
 ## Themes and appearance

@@ -6,7 +6,7 @@ variable, what a reload applies, and how a CLIProxyAPI `config.yaml` is read.
 Keys ending in `_ms` are milliseconds. A key with no default is unset. `a.b` is key `b` of object
 `a`. Most keys you would change while pluxy runs are also settings of the same name:
 `pluxy settings list` shows each with its value and default, and `pluxy settings set` changes it
-([management-api.md](management-api.md#settings) lists which need a restart).
+(`pluxy settings list` says which need a restart).
 
 ## Where the config is
 
@@ -101,19 +101,14 @@ When core starts on files an earlier pluxy wrote in an older form, it rewrites t
 
 ### Secrets on disk
 
-Only the management key is kept as a hash. These are in clear, readable only by your user:
+Only the management key is kept as a hash. Sign-ins and API keys, client keys, package settings that
+hold a secret and core's local key are in clear, readable only by your user. In `config-history`, the
+API keys of accounts once set in the config stay too; delete the folder to forget them. Logs and the
+usage record hold no key or token.
 
-- sign-ins and API keys of accounts added by sign-in, in `credentials`;
-- client keys and the API keys of accounts set in the config, in the config file;
-- package settings that hold a secret, in `packages/.settings`;
-- in `state/config-history/`, the API keys of accounts once set in the config (delete the folder to
-  forget them);
-- core's local key, while core runs.
-
-Core removes the keys and tokens it holds from its logs before writing them, and the usage record
-holds none. The files are not encrypted, because core must read them with nobody there to unlock
-them. Use full-disk encryption against a stolen disk, and keep pluxy's folder out of backups, synced
-folders and folders other tools or agents can read.
+The files are not encrypted, because core must read them with nobody there to unlock them. Use
+full-disk encryption against a stolen disk, and keep pluxy's folder out of backups, synced folders
+and folders other tools or agents can read.
 
 ## Format
 
@@ -157,7 +152,7 @@ A minimal config with one API-key account:
 | `listen` | string | required | `host:port` of the client API, the management API and the panel (at `/panel/`). Changed with `pluxy settings set` or the panel, it applies at once, unless another program handed core its socket; changed in the file, it waits for a restart (`pluxy restart`). |
 | `client_keys` | list of strings | at least one | Keys clients send as `Authorization: Bearer`, in `x-api-key`, or for Gemini clients in `x-goog-api-key` or `?key=`. A wrong key gets a 401 with `X-Should-Retry: false`. A reload that would leave the list empty is refused. |
 | `client_key_labels` | object | none | A label per client, quota or agent key, by key ID. One line, at most 64 characters. |
-| `quota_keys` | list of strings | none | Keys that only read quota, at `GET /v0/quota` ([management-api.md](management-api.md#quota-for-outside-tools)). |
+| `quota_keys` | list of strings | none | Keys that only read quota, at `GET /v0/quota` ([client-api.md](client-api.md#quota-for-outside-tools)). |
 | `agent_keys` | list of strings | none | Keys that only reach the read-only agent tools at `POST /mcp`, as `Authorization: Bearer` or `x-api-key`. A home does not share them. |
 | `management_key` | string | required | A bcrypt hash of the management key. A key in clear works too: core replaces it with its hash on load (one over 72 bytes stays in clear). |
 | `management_allow_remote` | bool | `false` | Serve the management API and the panel to other computers. Off, they get a 403 `remote_disabled`. |
@@ -183,30 +178,25 @@ A minimal config with one API-key account:
 
 Rules for keys:
 
-- A quota or agent key that is empty, has surrounding whitespace, or equals a client key (or, for an
-  agent key, a quota key) makes core refuse the file.
-- Core logs a notice, without refusing the file, for a client, quota or agent key shorter than 16
-  characters, listed twice, or equal to the management key, and for a client key with surrounding
-  whitespace. Notices name keys by position, never by value.
+- Core refuses a file with a quota or agent key that is empty, has surrounding whitespace, or equals a
+  key of another kind.
+- Core logs a notice for a key shorter than 16 characters, listed twice, or equal to the management
+  key. Notices name keys by position, never by value.
 - The example config's keys `your-api-key-1`, `your-api-key-2` and `your-api-key-3` are public:
   while one is in `client_keys`, every client request gets a 403 `unsafe_example_api_key`.
-- Wrong client keys from another computer are counted per address and blocked as wrong management
-  keys are; a blocked address gets 429 with `Retry-After`. Calls through Tailscale count per tailnet
-  device ([management-api.md](management-api.md#where-a-call-comes-from)).
 - On a device linked to a home, the home's client keys work too; `client_keys` holds only the
   device's own.
 
 `trusted_proxies`: for a connection from a trusted proxy, core reads `X-Forwarded-For` from the
 right and takes the first address that is not a trusted proxy, else the first `X-Real-IP`.
-`X-Forwarded-Proto: https`, from any caller, makes core name `https://` addresses in setup snippets,
-Gemini upload URLs and video URLs; from a trusted proxy, `X-Forwarded-Host` sets their host.
-`X-Forwarded-Prefix` is not read. A proxy on this computer that runs as root, such as Tailscale
-Serve, needs no entry.
+`X-Forwarded-Proto: https`, from any caller, makes core name `https://` addresses in setup snippets
+and in the URLs it gives clients; from a trusted proxy, `X-Forwarded-Host` sets their host.
+`X-Forwarded-Prefix` is not read. The [remote access guide](../user/remote-access.md) shows a setup.
 
 ## `routing`
 
-On a device linked to a home, the home's `routing` takes the place of this one while the link lasts.
-[How pluxy routes requests](../user/routing.md) explains the ideas.
+[How pluxy routes requests](../user/routing.md) explains what these change. On a device linked to a
+home, the home's `routing` takes the place of this one while the link lasts.
 
 | Key | Type | Default | What it does |
 | --- | --- | --- | --- |
@@ -217,17 +207,17 @@ On a device linked to a home, the home's `routing` takes the place of this one w
 | `request_retry` | whole number | unset | Extra rounds over every eligible account. Unset: bounded by `max_attempts` and the wait. |
 | `disable_cooling` | bool | `false` | Record no blocks after failures. An account's own value wins. |
 | `transient_error_cooldown_ms` | whole number | `0` | Block time after a 5xx or timeout with no `Retry-After`. `0`: back off from 1 second to 1 minute, doubling. Below `0`: no block. |
-| `pause_provider_after` | whole number | `5` | Failures in a row at one provider's upstream after which pluxy pauses it (below). `0`: never. |
+| `pause_provider_after` | whole number | `5` | Failures in a row at one provider's upstream after which pluxy sends it nothing for a minute, then lets one request through to test it. `0`: never. |
 | `max_provider_attempts` | whole number | `3` | Most failed attempts (overloads, timeouts, unreachable) at one provider's upstream in a round before the request moves to the next chain step or fails. An account's own refusal does not count. `0`: no limit. |
 | `nonstream_keepalive_ms` | whole number | `15000` | Keep-alive for a request that is not streamed (below). `0`: off. |
-| `session_affinity` | object | on | Keep each conversation on one account (below). `{"enabled": false}` turns it off; `ttl_ms` (default `3600000`) is how long a quiet conversation keeps its account. |
+| `session_affinity` | object | on | Keep each [conversation on one account](../user/routing.md#conversations-stay-on-one-account). `{"enabled": false}` turns it off; `ttl_ms` (default `3600000`) is how long a quiet conversation keeps its account, and a pin its session. |
 | `force_model_prefix` | bool | `false` | An account with a `prefix` serves its models only as `<prefix>/<model>`. |
 | `quota_response_mode` | string | `usage-limit` | When every account is out of quota until a reset: `usage-limit` tells the client when (`resets_at`, `reset_seconds`), and with the reset over 5 minutes away tells it to stop until then; `retryable` sends a plain 429 with `Retry-After` and `X-Should-Retry: true`. A wait only a person can end says `X-Should-Retry: false` in both. |
 | `explain` | bool | `true` | `false` leaves the `X-Pluxy-*` headers and the `pluxy` member of errors out of replies. The trace ID header stays. |
 | `timeouts` | object | `{"header_ms": 60000, "idle_ms": 300000, "total_ms": 600000}` | Upstream timeouts (below). An account's own `timeouts` win per field. |
 | `chains` | object | none | Fallback chains by requested model name (below). |
 | `quota_refresh_ms` | whole number | `1800000` | How old an account's usage reading may get before core reads it again. Replies keep it fresh for accounts that serve. `0`: no readings. |
-| `ignition` | object | none | Read only to move it into the package `pluxy/cache-keeper` (below). |
+| `ignition` | object | none | CLIProxyAPI's `plugins.configs.lamplighter`. Core moves it into the settings of [`pluxy/cache-keeper`](../user/extensions.md#keep-the-prompt-cache-warm) when it loads the config, installing the package if `enabled` is `true`, and leaves settings the package already has. |
 
 Times in `routing` are at most 30 days.
 
@@ -247,35 +237,6 @@ chain through the management API is refused for a `kind` no account serves.
   {"model": "claude-sonnet-4-6", "kind": "api_key"}
 ]}
 ```
-
-### Which accounts serve a model
-
-Without a chain, a model is served by one provider's accounts of one kind: `oauth`, `api_key` or an
-extension's own. The kind is that of the highest-`priority` account serving the model (under
-`weighted`, an account of `weight` 0 does not count, and a `quota_only` account never does). At
-equal priority a sign-in or an extension's own kind comes before `api_key`, and an account with no
-credential comes last. When every account of that kind is out, the request fails with the time quota
-comes back, and lists the other kind's accounts in `left_out` as `other_pool`.
-
-`soonest-reset` ranks accounts by when the longest window that applies to the model resets. A
-model's own window (such as a weekly limit for one model family) counts before a shared one of the
-same length. Resets in the same hour count as equal; accounts with no reading come after those with
-one; equal accounts take turns. An account whose window is used up goes last.
-
-### Session affinity
-
-A conversation is known by the session ID its tool sends: Claude Code, Codex, OpenCode and Kilo
-Code send one, Pi and Roo Code on their Responses routes, and xAI clients that send
-`x-grok-conv-id`. For a tool that sends none, pluxy uses the start of its system prompt, its
-messages up to the first reply, and that reply. Subagents of Claude Code, Codex and OpenCode send
-their parent's ID; a Kilo Code subagent names its parent in `X-Parent-Session-Id` and starts on the
-parent's account. When the account goes out, the conversation moves once and stays where it moved.
-
-A pin (`pluxy session pin`, or the agent tool `pin_session`) sends a session's requests for the
-models its account serves to that account alone, and they fail rather than move while it cannot
-serve. A sub-session that names a pinned parent follows the pin. A pin ends when unpinned, when its
-account is removed, when core restarts, or after `ttl_ms` without a request, and works while
-affinity is off. Bindings and pins are kept in memory only.
 
 ### Timeouts
 
@@ -302,62 +263,6 @@ decided after that point (`X-Pluxy-Account` and other routing headers, rate-limi
 `Retry-After`, `X-Should-Retry`) are not sent. A client that drops idle connections sooner than an
 account's `header_ms` may give up before pluxy moves on: shorten that account's `header_ms`, or give
 the client a longer timeout. Streamed requests are not affected.
-
-### Failures and blocks
-
-- **Provider pause.** After `pause_provider_after` failures in a row at one provider's upstream (a
-  5xx, an overload, a timeout or an unreachable upstream, counting each account once per request),
-  pluxy sends it nothing for a minute: requests fail with a 503 `provider_paused` and `Retry-After`,
-  or move to the next chain step. Then one request is let through; if it fails, the pause doubles,
-  up to 5 minutes. Any other answer resets the count. Accounts with the same `endpoint`, or with the
-  same provider, `proxy_url` and address settings, share an upstream. `pluxy account clear` ends the
-  pause.
-- **Refusals.** One refused sign-in or key (401), or refused account (402, 403, or a provider saying
-  it closed the account), moves the request on. Three in a row, with no success or limit reply in
-  between, take the account out. An error the request caused counts nothing, except a closed
-  account; a refusal of one model rests only that model.
-- **Coming back.** An account taken out for its sign-in or key is tried again after 30 minutes,
-  then 1, 2 and 4 hours, then every 8 hours; a new sign-in, a new or changed key, a changed setting
-  or a working test brings it back at once. One taken out because the provider closed or refused it
-  is checked after 1 hour, then 2, 4, 8 and 16, then every 24 hours. A try is a usage reading or,
-  without readings, the next request. A person can turn it on at any time with
-  `pluxy account enable`. Core brings back only what it took out.
-- **Quota blocks.** A usage reading ends a quota block when the windows that apply have room, and
-  moves its end to the reset when one is used up.
-
-### Paid usage
-
-pluxy never turns on paid credits or extra usage, and by default does not spend them: Claude's Extra
-Usage, Codex credits and workspace spend limits, and xAI's pay-as-you-go and prepaid balance. An
-account whose plan limits for the model are used up while such paid usage has room is left out until
-they reset, unless its `spend_paid_usage` is on. The hold rests on what each provider reports, and an
-account with no reading yet is not held:
-
-- Claude: its usage reading and the `anthropic-ratelimit-unified-*` headers of every reply. A window
-  of one model family holds only that model.
-- Codex: its usage reading, and the `x-codex-*` headers and rate-limit frames of every reply.
-- xAI: its billing reading only. While an xAI account with paid usage left serves, core reads its
-  billing a minute after the last reading.
-
-### `routing.ignition`
-
-`routing.ignition` (CLIProxyAPI's `plugins.configs.lamplighter`) started an account's next usage
-window as soon as the last one reset. That is now part of the package Keep the prompt cache warm
-(`pluxy/cache-keeper`). When core loads a config with the key, it installs and turns on the package
-if `enabled` is `true`, writes the values into the package's settings, and removes the key from a
-JSON config. It does not overwrite window settings the package already has. A `config.yaml` is never
-edited. `PATCH /settings` refuses the key.
-
-| `routing.ignition` key | Package setting |
-| --- | --- |
-| `enabled` | `start_windows` |
-| `start_hour`, `end_hour` | `start_hour`, `end_hour` |
-| `end_grace_ms` | `end_grace_minutes` |
-| `grace_ms` | `grace_seconds` |
-| `retry_ms` | `retry_minutes` |
-| `backoff_multiplier`, `max_failures` | `backoff_multiplier`, `max_failures` |
-| `hold_ms` | `hold_seconds` |
-| `extensions`, `accounts` | `window_choices`, as `{"extensions": ..., "accounts": ...}` (at most 4096 characters) |
 
 ## Extensions
 
@@ -399,7 +304,7 @@ except `id`, `credential` and `endpoint`.
 | `priority` | whole number | `0` | Only eligible accounts of the highest priority are used; lower ones take over while every higher one is blocked. |
 | `weight` | whole number | `1` | Share under `weighted`. `0` leaves the account out of weighted routing. |
 | `quota_only` | bool | `false` | Read and show the account's quota, but send it no requests. A quota reader's accounts always are. |
-| `spend_paid_usage` | bool | `false` | Let routing use the account after its plan limits are used up, when the provider would bill [paid usage](#paid-usage). |
+| `spend_paid_usage` | bool | `false` | Let routing use the account after its plan limits are used up, when the provider would bill [paid usage](../user/accounts.md#paid-usage). |
 | `disable_cooling` | bool | `routing`'s | Overrides `routing.disable_cooling`. |
 | `max_concurrency` | whole number | `0` | Most requests on the account at once. `0`: no limit. |
 | `request_retry` | whole number | `routing`'s | Overrides `routing.request_retry`. |
@@ -705,7 +610,7 @@ Rules that differ from JSON:
 - `oauth.model-alias` and `oauth.excluded-models` become the extension's `model_alias` and
   `excluded_models`, which pluxy also applies to API keys. Where one channel repeats an alias for
   another model, the first entry counts.
-- `plugins.configs.lamplighter` is read as [`routing.ignition`](#routingignition).
+- `plugins.configs.lamplighter` is read as [`routing.ignition`](#routing).
 - `disable-codex-cloaking` sets `codex_identity: false`. Claude cloaking (`cloak`,
   `fingerprint-profile`, `disable-claude-cloak-mode`, `upstream.claude.header-defaults`) and
   `oauth.providers.devin` are ignored.

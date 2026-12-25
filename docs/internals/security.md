@@ -1,20 +1,22 @@
 # Security
 
-The trust boundaries in pluxy and the reasons behind them. Exact behaviour of each check is in the
-[management API reference](../reference/management-api.md) and the
-[config reference](../reference/config.md).
+The trust boundaries in pluxy and the reasons behind them.
 
 ## Keys and what each reaches
 
-| Key | Config | Reaches |
+| Key | Kept in | Reaches |
 | --- | --- | --- |
-| Client key | `client_keys` | The client API: model requests, model lists, files and the like |
-| Management key | `management_key` (a bcrypt hash) | The management API; from another computer only with `management_allow_remote` |
+| Client key | `client_keys` | The [client API](../reference/client-api.md): model requests, model lists, files and the like |
+| Management key | `management_key`, as a bcrypt hash | The [management API](../reference/management-api.md); from another computer only with `management_allow_remote` |
 | Core's local key | `state/local-management-key`, written at each start | The management API, from this computer only. The CLI and the desktop app use it, so a person on core's computer needs no key |
 | Quota key | `quota_keys` | `GET /v0/quota` and nothing else |
 | Agent key | `agent_keys` | `POST /mcp` and nothing else |
 
 Every route answers any other key with 401.
+
+**No lasting management key in clear.** The config holds only a hash and the local key goes at a clean
+stop, so a copied or synced config lets no one in. This does not stop a program that runs as the
+user, such as an unverified extension: it can read the local key.
 
 **Quota keys** exist so outside tools, such as T3 Code, can read quota without holding a key that
 can spend. The route is on the client API, not the management API, so a tool on another computer
@@ -81,14 +83,19 @@ redirect can leave the origin.
 
 ## Redaction
 
-Two layers keep secrets out of what core writes and serves:
+Three layers keep secrets out of what core writes and serves:
 
-- The redactor in `sdk/protocol/redact.go`, which core and the SDK share, removes known secrets (the
-  call's credential and the secrets a handler registered with `sdk.Redact`) from every frame an
-  extension writes, from request logs and from every error path that can carry upstream text.
-- `internal/scrub` removes secret-shaped text (tokens and keys by shape, labelled values) from
-  provider error text, where it enters core (`host.normalizeEvent`) and wherever core keeps or serves
-  it.
+- **Known secrets.** The redactor in `sdk/protocol/redact.go`, which core and the SDK share, removes
+  the call's credential, its secret settings and the secrets a handler registered with `sdk.Redact`
+  from every frame an extension writes and from request logs, in JSON, URL and base64 forms and with
+  nested escapes. In a body that arrives in pieces it holds back the end of a piece that could be the
+  start of a secret, so a secret cut between two pieces is found.
+- **Pieces of known secrets, in error text only** (`sdk/protocol/pieces.go`). Upstreams echo the first
+  characters of a key they refuse. The rule also hits ordinary words that share 4 characters with a
+  secret, so it never runs on a reply that succeeded.
+- **Shapes of secrets** (`internal/scrub`): tokens and keys by shape, and labelled values. It runs on
+  provider error text where it enters core (`host.normalizeEvent`) and wherever core keeps or serves
+  it, since that text can hold a secret core never knew.
 
 A new path that can carry upstream text needs a redaction test against the shapes in
 `internal/secretshapes/shapes.go` and its `NeverLeaks` property
@@ -109,51 +116,67 @@ plain `http://` through Tailscale. Plain `http://` counts as Tailscale only to a
 (`desktop/src-tauri/src/tailnet.rs`). Any other address in Tailscale's ranges is treated as a plain
 network's.
 
-## Wrong keys
+## Who counts as this computer
 
-Core counts wrong keys per caller address: five in a row block that caller for 30 minutes
-(`internal/server/lockout.go`).
-
-Behind a proxy on the same machine that runs as root, such as Tailscale Serve, each caller is counted
-by the address the proxy names, and all of them are also counted together, 50 to a block. A right key
-does not clear the shared count, since that would give a guesser 49 more tries after every legitimate
-call. Instead the count forgets one wrong key every 36 seconds, the rate the 30-minute block allows
-anyway. The cost: one device retrying a stale key faster than that can keep every device behind the
-proxy blocked.
+Some calls, and core's local key, work only from core's own computer. A call counts as local when it
+arrives from a loopback address or the address it arrived at, and carries no forwarding header
+(`FromThisMachine` in `internal/server`). A proxy on the same computer that adds one therefore keeps
+its callers from counting as local, and a raw TCP forward does not. Whether a host is this computer
+is decided in one place, `internal/thismachine`; a lint flags hand-written checks.
 
 ### Connections tailscaled passes on
 
 With Tailscale in userspace networking, or behind `tailscale serve --tcp`, `tailscaled` hands a
-tailnet device's connection to core from `127.0.0.1` with the bytes the device sent. Three rules
-follow from that.
+tailnet device's connection to core from `127.0.0.1` with the bytes the device sent, and no header.
+Such a call must not count as local.
 
+- **Core looks up who holds the connection (Linux).** A loopback connection held by `tailscaled`
+  counts as passed on by a proxy. When core cannot see `tailscaled`'s connections (it runs as another
+  user), connections from that user count as passed on; if that is core's own user, the `pluxy` command
+  and the desktop app are refused where only this computer may call, so run `tailscaled` as another
+  user.
 - **Core asks tailscaled who it is (Linux).** `tailscaled`'s LocalAPI `whois` names the device behind
-  such a connection, and core counts a named call at the device's tailnet address
+  a userspace connection, and core counts a named call at the device's tailnet address
   (`internal/server/tailnetpeer_linux.go`). Core trusts the answer only from a `tailscaled` that runs
   as root or as core's own user: any program can take the socket's name, and one run by another user
   could name a new address per connection and guess without limit. A `whois` that finds no device
   holds `tailscaled`'s main lock for about 180 ms, so core asks one question at a time, waits at
-  most a second, and asks nothing for 5 seconds after a failure. A call core cannot name stays on the
-  shared count. Running `tailscale whois` per connection was rejected: it starts a program per
-  connection.
-- **A connection tailscaled holds is never a trusted proxy's.** `trusted_proxies` trusts a proxy by
-  its address, and a proxy on the same machine is at `127.0.0.1`. A device's connection passed on by
-  `tailscaled` arrives from there with the device's own `X-Forwarded-For`, which could claim this
-  machine and pass the remote-management switch. Core cannot tell it from Tailscale Serve's HTTP
-  proxy, which writes a true header, since `tailscaled` holds both. So core never trusts the header
-  on a connection `tailscaled` holds. The cost: behind Serve, core shows `127.0.0.1` rather than the
-  device.
-- **A home shows where a device connects from, not what its header says.** A device that writes its
-  own forwarding header could make its link request show any address, including the person's own
-  laptop, next to the match phrase they check. A home therefore shows the address core uses
-  everywhere else: the connection's, the device `tailscaled` names, or what a proxy in
-  `trusted_proxies` names. Devices that come through the home's Tailscale share are listed at
-  `127.0.0.1`, and since at most 4 link requests wait at once, one device that reaches the share can
-  hold all 4 while linking is open. Keeping the tailnet address soundly needs a share target only
-  Tailscale Serve's HTTP proxy reaches, which would change how the share is set up.
+  most a second, and asks nothing for 5 seconds after a failure.
+- **A connection tailscaled holds is never a trusted proxy's.** It arrives from `127.0.0.1` with the
+  device's own `X-Forwarded-For`, which could claim any address. Core cannot tell it from Tailscale
+  Serve's HTTP proxy, which writes a true header, since `tailscaled` holds both. So core never
+  trusts the header on such a connection, whatever `trusted_proxies` lists. The cost: behind Serve,
+  core shows `127.0.0.1` rather than the device.
+- **A home shows where a device connects from, not what its header says.** Otherwise a device could
+  make its link request show any address, including the person's own laptop, next to the match phrase
+  they check. Devices that come through the home's Tailscale share are listed at `127.0.0.1`, and
+  since at most 4 link requests wait from one address, one device that reaches the share can hold all
+  4 while linking is open.
 
-## This computer
+Core cannot see a `tailscaled` in another process namespace, behind `/proc`'s `hidepid`, or on macOS
+and Windows. A Tailscale sidecar container that shares core's network namespace is such a case:
+tailnet calls then count as local, and only the management key guards the API. Keep
+`management_allow_remote` off there, and limit access with Tailscale's rules.
 
-Whether a host is this computer is decided in one place, `internal/thismachine`: `IsLoopback` for
-loopback names and addresses, `Has` for those and this computer's interface addresses. Names are not
-looked up. A lint flags hand-written checks.
+## Wrong keys
+
+Core counts wrong keys per caller address (`internal/server/lockout.go`). A blocked caller is refused
+before its key is checked. A call with no key is never counted.
+
+| Caller | Blocked after | For | Cleared by |
+| --- | --- | --- | --- |
+| Another computer (IPv6 by /64) | 5 wrong keys in a row | 30 minutes | A right key; forgotten after 2 hours without a failure |
+| This computer, with a wrong management key | 5 in a row | 10 seconds | A right management key |
+| Everyone through a root proxy on this computer, and Tailscale calls with no device named, together | 50 not yet forgotten | 30 minutes | Time only |
+
+- Management keys, client keys, quota keys, agent keys and the panel's sign-in codes are each counted
+  apart, so a client blocked for a wrong client key can still manage core. Wrong
+  [link secrets](home-link.md#wrong-secrets) share the management keys' count.
+- Behind a proxy on this computer that runs as root, such as Tailscale Serve, each caller is counted
+  by the address the proxy names, and all of them are also counted together. A right key does not
+  clear the shared count, since that would give a guesser 49 more tries after every legitimate call.
+  Instead the count forgets one wrong key every 36 seconds, the rate the 30-minute block allows
+  anyway. The cost: one device retrying a stale key faster than that can keep every device behind the
+  proxy blocked.
+- Behind a proxy on another computer that is not in `trusted_proxies`, every client shares the
+  proxy's address, so one client's wrong keys block all of them.

@@ -6,8 +6,8 @@ The web panel and the desktop app are two builds of one UI kit, and both manage 
 its management API. This page is the map: what each part does, the path of one request, the
 constraints that span components, and where the tests and fakes are.
 
-Topic pages: [routing](routing.md), [security](security.md), [home link](home-link.md) and
-[the differential corpus](corpus.md).
+Topic pages: [routing](routing.md), [security](security.md), [coding-tool setup](coding-tools.md),
+[home link](home-link.md) and [the differential corpus](corpus.md).
 
 ## Components
 
@@ -24,7 +24,7 @@ Topic pages: [routing](routing.md), [security](security.md), [home link](home-li
 | `examples/` | Example extensions. |
 | `cmd/pluxy-pack` | Packs extensions, the bundled registry, release archives and the app's add-ons, and signs release files. |
 | `cmd/pluxy-bench` | The latency and memory benchmark, with the CI budget check. |
-| `cmd/pluxy-commentcheck` | The CI check for the comment rule in [AGENTS.md](../../AGENTS.md). |
+| `cmd/pluxy-commentcheck` | The CI check for the comment rule in [CONTRIBUTING.md](../../CONTRIBUTING.md#code-style). |
 | `tests/e2e` | End-to-end tests that build and run core and extensions. |
 | `tests/corpus` | The differential corpus ([corpus.md](corpus.md)). |
 
@@ -47,7 +47,7 @@ Core keeps its state beside `config.json`: `credentials/`, `packages/`, `usage/`
 | Usage records and costs | `internal/usage` and `internal/server/usage.go` |
 | A home and its devices | `internal/link` ([home-link.md](home-link.md)) |
 | Sharing core on a network, such as a tailnet | `internal/network` and `internal/tailscale` |
-| Connecting a coding tool | `internal/core/setup_connect.go`, and the tool's add-on in `coding-tools/` |
+| Connecting a coding tool | `internal/core/setup_connect.go`, and the tool's add-on in `coding-tools/` ([coding-tools.md](coding-tools.md)) |
 | Agent tools (MCP) | `internal/mcpserver` and `internal/agenttools` |
 | A panel or app page | `ui/kit/pages/` ([ui/README.md](../../ui/README.md)) |
 | The app's native side | `desktop/src-tauri/src` ([desktop/README.md](../../desktop/README.md)) |
@@ -139,6 +139,19 @@ contributions and starts nothing.
 - A sign-in's identity must tell upstream accounts apart: core refuses a later sign-in to an
   account someone else already signed in.
 
+### Renewing sign-ins
+
+Core alone renews credentials (`internal/cred`), one renewal at a time per credential. Many providers
+issue single-use refresh tokens, and some revoke the whole sign-in when a used one comes back, so a
+renewal is never cut short because a client left, and a renewed credential that cannot be saved is
+used anyway and saved later.
+
+Before it sends a renewal, core notes in the account's record that one is out. A clear answer removes
+the note: a new credential, a refusal, or a request that never reached the provider. Any other failure
+may have spent the refresh token, so while the note is there core keeps using the access token it has
+and does not renew on its own until 2 minutes before that expires. A person asking for a renewal, or an
+upstream that refuses the access token, still renews.
+
 ## Translation
 
 `sdk/llm/llm.go` defines the shared model (`Request`, `Item`, `Part`, `Event`). Each package in
@@ -194,31 +207,6 @@ config never holds a secret. And an agent gains nothing it could not already do 
 The tool set is small on purpose, because each tool's description costs the agent context. Agents
 may read, read quota again, change the model a coding tool starts with, and pin their own session to
 an account. Turning accounts off, settings, keys and extensions stay with the person.
-`internal/agenttools` lists the tools and which only read; connecting a coding tool pre-approves
-the read-only ones in that tool's own permission settings, and the others still ask.
-
-The MCP server speaks the current protocol revision and the earlier ones that start with
-`initialize`, because coding tools move to new revisions at different times.
-
-## Coding-tool setup
-
-pluxy edits another program's files only when asked. Connecting a coding tool runs the tool's
-add-on from `coding-tools/`, which writes the tool's settings and can put them back on disconnect.
-Nothing rewrites a tool's files later by itself: when core's port changes, the tools still set up
-for the old address are listed, and the person updates them.
-
-- `internal/toolenv` resolves where each tool keeps its settings (the variables the tool reads, from
-  the `tools.env` setting first and core's environment second). Each add-on repeats the same rule for
-  its own tool, so a change to one must be made in both.
-- A tool's default model comes from its own provider first (Claude Code from `pluxy/claude`, Codex
-  from `pluxy/codex`, and so on), because every tool sees the whole pool and the first matching
-  name could be another provider's. A tool with no provider of its own starts on the most capable
-  model of the provider most accounts serve.
-- Connect refuses a model pluxy does not serve, since a tool started on one fails every request. The
-  aliases a tool resolves itself, such as Claude Code's `opus`, are allowed.
-- The agent tools' entry names the absolute path of the `pluxy` program. The desktop app's core
-  moves that path with each update, so core checks the entries at start and moves any that point at
-  an old path.
 
 ## Rules that span components
 

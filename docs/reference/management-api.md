@@ -1,8 +1,8 @@
 # Management API
 
-The management API is the HTTP API that controls a running core. The `pluxy` command
-([cli.md](cli.md)), the web panel and the desktop app all use it, and can do nothing it cannot. The
-client API that coding tools call (`/v1/...`) is separate; this page covers it only where noted.
+The HTTP API that controls a running core. The `pluxy` command ([cli.md](cli.md)), the web panel and
+the desktop app all use it, and can do nothing it cannot. Coding tools call the
+[client API](client-api.md) instead.
 
 The Go types of every request and reply, and a Go client, are in
 [`management/`](../../management/README.md).
@@ -11,119 +11,28 @@ The Go types of every request and reply, and a Go client, are in
 
 | | |
 | --- | --- |
-| Address | Core's `listen` address with the prefix `/v0/management`, such as `http://127.0.0.1:7589/v0/management/status`. Use `https` when `tls.enable` is on |
-| Key | `Authorization: Bearer <key>` (scheme in any case): the management key, or core's local key from this machine |
-| Other machines | Refused with 403 `remote_disabled` before the key is read, unless `management_allow_remote` is `true`. This applies to the management API only: the client API and the panel's page (`/panel/`) answer every machine |
+| Address | Core's `listen` address with the prefix `/v0/management`, such as `http://127.0.0.1:7589/v0/management/status` |
+| Key | `Authorization: Bearer <key>`: the management key, or from this computer core's local key, which core writes to `state/local-management-key` at each start |
+| Other computers | Refused with 403 `remote_disabled` before the key is read, unless `management_allow_remote` is `true` |
 
 ```bash
 curl -H "Authorization: Bearer $MANAGEMENT_KEY" http://127.0.0.1:7589/v0/management/status
 ```
 
-### Get a key
-
-Every core has a management key; a config without one is refused at start. The first start, and
-`pluxy init`, write a config that listens on `127.0.0.1` with one client key and one management
-key, and show the management key once on a terminal. `pluxy key rotate-management --show-key` makes
-a new key and shows it once. It needs no old key, since it uses the local key.
-
-### Where the key is kept
-
-- **The config holds only a hash.** `management_key` (`management.secret-key` in a `config.yaml`)
-  is a bcrypt hash (cost 10). A key in clear in the file still works: at start or reload core
-  replaces it with its hash and leaves the rest of the file as it was. If core cannot write the
-  file, it logs a warning and runs on the clear key. A key longer than 72 bytes stays in clear, with
-  a warning. A value starting with `$2` is always a hash; one core cannot check (wrong length, a cost
-  outside 04 to 31) is refused at load. `PUT /config` hashes a clear key the same way.
-- **Checking a key.** Core checks a key with bcrypt once, then remembers a SHA-256 digest of up to 64
-  matching keys until the hash changes. At most two bcrypt checks run at a time; a call that waits 2
-  seconds for its turn is 503 `unavailable` and does not count as a wrong key.
-- **Core's local key.** At each start core writes a new random key to `state/local-management-key`
-  beside its config, readable by your user only, and removes it at a clean stop. It works only in a
-  call from this machine; from another machine it is a wrong key. It is never written to the config
-  or logged, and rotating the management key does not change it. The `pluxy` command uses it when
-  given no key and the config holds only a hash; the desktop app uses it for the core it runs.
-- **What this protects.** No lasting key sits in clear in the config or `state` folder (except the
-  two cases above), so a copied, synced or shared config lets no one in. It does not stop a program
-  that runs as your user, such as an unverified extension: that program can read the local key.
+`pluxy key rotate-management --show-key` makes a new management key and shows it once; core keeps only
+its hash ([config.md](config.md#top-level-keys)).
 
 ### Where a call comes from
 
-A call is **from this machine** when both hold:
+A few calls, and core's local key, work only **from this computer**. A call counts as from this
+computer when it arrives from a loopback address or from the address it arrived at, and carries no
+header a proxy adds (`Forwarded`, `Via`, any `X-Forwarded-*`, `X-Real-IP`, `CF-Connecting-IP` and the
+like). For a proxy listed in `trusted_proxies`, core uses the client address the proxy names.
 
-- It arrives from a loopback address, or from the address it arrived at (a program on this machine
-  calling one of core's network addresses, including through this machine's own NAT, such as a
-  Docker bridge).
-- It carries no header a proxy adds, unless core took the client address from that header. Those
-  are `Forwarded`, `Via`, `CDN-Loop`, any `X-Forwarded-*` or `X-Original-*`, `X-Real-IP`,
-  `X-Client-IP`, `X-Cluster-Client-IP`, `True-Client-IP`, `CF-Connecting-IP`, `CF-Connecting-IPv6`,
-  `Fastly-Client-IP`, `X-Azure-ClientIP`, `X-Azure-SocketIP`, `X-Envoy-External-Address` and
-  `Tailscale-Funnel-Request`, in any case, with a non-empty value.
-
-The client address is the connection's, or, for a connection from a proxy listed in
-`trusted_proxies`, the client the proxy names in `X-Forwarded-For` or `X-Real-IP` (which counts as
-this machine only when it is loopback).
-
-**Proxies on this machine.** A proxy that adds a forwarding header keeps its callers from counting as
-this machine. Apache, Caddy, Traefik, ngrok, Tailscale Serve and Cloudflare add one by default.
-nginx, HAProxy and raw TCP forwards (`tailscale serve --tcp`, `--tls-terminated-tcp`, `ssh -L`) add
-none, so every call they pass on counts as from this machine. Make such a proxy send
-`X-Forwarded-For` (in nginx, `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`).
-
-**Tailscale.** Tailscale can pass tailnet calls to `127.0.0.1` without any header: in userspace
-networking (Tailscale's container image, ChromeOS, Synology without a TUN device) it forwards every
-connection to this machine's tailnet addresses, and `tailscale serve --tcp` does the same in any
-mode. On Linux, core looks up which program holds the other end of each loopback connection:
-
-- A connection held by `tailscaled` counts as passed on by a proxy, not from this machine. Core then
-  takes no client address from its forwarding headers, whatever `trusted_proxies` lists.
-- For a `tailscaled` in userspace networking, core asks its LocalAPI `whois` which tailnet device
-  the connection came from. It trusts the answer only from a `tailscaled` that runs as root or as
-  core's user and listens on its socket. A named device is treated like any other machine at its
-  tailnet address. Core asks one question at a time, waits at most a second, and after a failure
-  asks nothing for 5 seconds; unanswered calls stay at `127.0.0.1`.
-- While such a `tailscaled` runs, a loopback connection core cannot find, or any call while core
-  cannot list `tailscaled`'s files, also counts as passed on.
-- When core cannot see `tailscaled`'s connections (it runs as another user, or with a capability
-  core lacks), it goes by user for a `tailscaled` that may use userspace networking: connections
-  from that user count as passed on. If that is core's own user, the `pluxy` command and the desktop
-  app are refused where only this machine may call. Run `tailscaled` as another user.
-
-Core cannot see a `tailscaled` in another process namespace, behind `/proc`'s `hidepid`, or on macOS
-and Windows. A Tailscale sidecar container that shares core's network namespace is such a case:
-tailnet calls then count as from this machine, and only the management key guards the API. Keep a
-long random key, keep `management_allow_remote` off, and limit access with Tailscale's rules.
-Wherever core cannot tell which calls Tailscale passes on, do not list `127.0.0.1` in
-`trusted_proxies`: a tailnet device could then claim any address.
-
-**Root proxies.** A proxy on this machine running as root (Tailscale Serve and Funnel where Tailscale
-runs as root: `tailscaled` on Linux, the macOS Standalone app and open-source `tailscaled`, the
-Windows `Tailscale` service as LocalSystem) gets one more trust without `trusted_proxies`: core
-counts its callers' wrong keys by the last address in `X-Forwarded-For`. Such calls still do not
-count as from this machine, and are shown at `127.0.0.1`. `X-Forwarded-Proto: https` from any caller
-makes setup snippets use `https://`.
-
-### Wrong keys
-
-A call with no key is 401 `unauthorized` and is never counted. A blocked caller is refused with 403
-`blocked` and `Retry-After` before its key is checked, and core logs a line naming it.
-
-| Caller | Blocked after | For | Cleared by |
-| --- | --- | --- | --- |
-| Another machine (IPv6 by /64; Tailscale `fd7a:115c:a1e0::/48` addresses one by one) | 5 wrong keys in a row | 30 minutes | A right key; forgotten after 2 hours without a failure |
-| This machine, with core's local key | Never counted | | |
-| This machine, any other key (all loopback addresses share one count) | 5 wrong keys in a row | 10 seconds | A right management key |
-| All callers through a root proxy at one loopback address, and Tailscale calls with no device named, together (besides their own counts) | 50 wrong keys not yet forgotten (one forgotten every 36 seconds) | 30 minutes | Time only |
-
-Behind a proxy on another machine that is not in `trusted_proxies`, every client shares the proxy's
-address, so one client's wrong keys block all of them.
-
-Wrong client keys on the client API are counted the same way, on separate counts: a client blocked
-for wrong client keys can still manage core, and the other way round. A blocked client's requests
-are 429 in the client's own error format, with `Retry-After`. Wrong client keys through a proxy on
-this machine that core cannot tell callers apart behind are not counted, except calls Tailscale
-passes on, which are counted as in the table. Wrong link tokens and panel
-sign-in codes have counts of their own ([home-link.md](../internals/home-link.md),
-[Opening the panel signed in](#opening-the-panel-signed-in)).
+So a proxy on core's computer that adds no such header makes every caller look local; the
+[remote access guide](../user/remote-access.md#behind-a-reverse-proxy) says how to set one up. How core
+tells apart the calls Tailscale passes on, and how it counts [wrong keys](../internals/security.md#wrong-keys),
+is in [security.md](../internals/security.md). A blocked caller gets 403 `blocked` with `Retry-After`.
 
 ## Conventions
 
@@ -132,13 +41,8 @@ sign-in codes have counts of their own ([home-link.md](../internals/home-link.md
   is 413. A call that takes no body ignores one.
 - **Times** are RFC 3339 in UTC, except `desired.at` and `active.at` in `GET /status`, which carry
   the server's offset. Durations are whole milliseconds in fields ending `_ms`.
-- **Unknown fields.** These calls refuse an unknown field, or anything after the JSON object, with
-  400: `POST /models/refresh`, `POST /config/validate`, `PUT /config`, `PATCH /settings`,
-  `POST /setup/apply`, `POST /setup/skip`, `POST /setup/import`, `POST /setup/switch`,
-  `POST /setup/switch/back`, `PUT /chains/{name}`, `PUT /theme`, `POST` and `PATCH` on
-  `/client-keys`, `/quota-keys` and `/agent-keys`, the `POST /setup/quota-source/{tool}/...` calls,
-  `POST /management-key/rotate/commit` and `PATCH /accounts/{id}`. Other calls ignore unknown
-  fields. `PUT /themes/{publisher}/{name}` stores any JSON object.
+- **Unknown fields.** Most calls that change something refuse an unknown field, or anything after the
+  JSON object, with 400. Send only the fields a call documents.
 - **Secrets.** No reply holds a credential, client key, management key or local key, except
   `POST /client-keys` and the other key-making calls, the `reveal` calls, the management key
   rotation calls and `POST /panel/sign-in`.
@@ -229,21 +133,19 @@ OpenAPI document.
 | Field | Meaning |
 | --- | --- |
 | `desired`, `active` | The newest config version seen (with `error` when refused) and the one serving, each `{"revision", "hash", "at"}` |
-| `notices` | The active config's notices, and a notice while core runs a version it rolled back to after an update; left out when none |
+| `notices` | The active config's notices, and a notice while core runs a version it rolled back to after an update |
 | `extensions` | One entry per running generation: `id`, `version`, `generation`, `state` (`starting`, `active`, `idle`, `crashed`, `quarantined`, `draining`, `stopped`), `current`, `pid`, `restarts`, `crashes_in_a_row`, `last_error`, `retry_at`, `active_requests` |
-| `rules` | Per package with [rules](protocol.md): `package`, `budget_ms`, `breaker` (`open` or `closed`), `breaker_opened`, and per rule `rule`, `phase`, `on_error`, `runs`, `matches`, `refused`, `overruns`, `time_ms`. Left out when none |
-| `hooks` | Per package with hooks: `package`, `connections`, `idle`, `waiting`, and per hook `hook`, `phase`, `mode`, `on_error`, `budget_ms`, `calls`, `passed`, `replaced`, `refused`, `timeouts`, `overloads`, `errors`, `skipped`, `dropped`, `p50_ms`, `p99_ms` (last 512 calls), `breaker`, `breaker_opened`. Left out when none |
-| `routers` | Per package with routing strategies or virtual models: `package`, `connections`, `idle`, `waiting`, and per router `router`, `kind` (`strategy` or `model`), `title`, `budget_ms`, `fallback`, `reads_prompt`, `in_use`, `shadowed`, `calls`, `decided`, `fallbacks`, `timeouts`, `overloads`, `errors`, `skipped`, `p50_ms`, `p99_ms`, `breaker`, `breaker_opened`, `last_error`. Left out when none |
+| `rules`, `hooks`, `routers` | Counters per package with rules, hooks, or routing strategies and virtual models, since the package was loaded: calls and their outcomes, `p50_ms` and `p99_ms` (last 512 calls), and `breaker` (`open` or `closed`). The fields are in `management/types.go` |
 | `strategy` | When `routing.strategy` names a package's strategy: `name`, `installed`, `default` (the built-in that routes while it is missing) |
 | `safe_mode`, `first_run` | Booleans |
 | `version`, `commit`, `built` | The build |
 | `management_api` | The API version |
 | `core_id` | This pluxy's ID among a home and its devices |
-| `listen`, `listen_after_restart` | The address core answers on, and the one waiting for a restart (left out when none) |
+| `listen`, `listen_after_restart` | The address core answers on, and the one waiting for a restart |
 | `started_at`, `can_restart` | When core last started, and whether `POST /restart` can restart it in place |
-| `link_requests` | Devices asking to link, as `GET /devices` lists them in `requests`; left out when none |
+| `link_requests` | Devices asking to link, as `GET /devices` lists them in `requests` |
 
-Counters in `rules`, `hooks` and `routers` count from when the package was loaded.
+A field with nothing to report is left out.
 
 #### GET /glance
 
@@ -295,14 +197,8 @@ Core updates itself from pluxy's GitHub releases when it runs from an install it
 | `task` | The update or rollback under way or last ended since start: `action`, `from`, `to`, `state` (`installing`, `restarting`, `installed`, `failed`), `error`, `started_at` |
 | `last` | The last update or rollback installed, kept across restarts: `action`, `from`, `to`, `at`, and `reason` when core rolled back by itself |
 
-An update downloads only the archive `SHA256SUMS` names for this computer, after checking the file's
-signature against the release key built into pluxy, and changes no file before both checks pass. A
-swap cut off part way is finished or undone at the next start. An update stays pending until the new
-core has answered `/healthz` for a minute; if it stops before that (not by request), the next start
-restores the earlier version, logs why, records it in `last` with a `reason`, and shows a notice in
-`GET /status`. With `update.check` on (the default), core also checks once a day, starting a minute
-after start, when `install.updatable` is true and not in safe mode, keeping the result in
-`state/self-update.json`. It never installs on its own.
+The [install guide](../user/install.md#update-pluxy) says when pluxy can update itself, and
+[architecture.md](../internals/architecture.md#self-update) how an update is checked and undone.
 
 ## Config
 
@@ -325,16 +221,9 @@ These calls read and change the config file core runs on: pluxy's JSON config
 ### Changing the config
 
 A change goes through the same steps as a reload: core prepares the new contents and only when they
-are ready to serve writes the file and switches. The file is replaced in one step (through a symbolic
-link if the path is one) and keeps its mode, and on Windows its access list. A refused change leaves
-the file and the running config as they were. When another program writes the file while a change is
-being prepared, the change is dropped with 409.
-
-Structured changes (keys, settings, chains) write the file out again. A `config.yaml` keeps its
-comments and key order and is written with two-space indents and no blank lines; a JSON config keeps
-its key order and indent. New client keys go to `access.api-keys` in a `config.yaml` (or the root
-`api-keys` list when only that exists); a new management key goes to `management.secret-key` (or
-`remote-management.secret-key` when only that exists).
+are ready to serve writes the file and switches. A refused change leaves the file and the running
+config as they were. A structured change (keys, settings, chains) keeps the file's key order, and a
+`config.yaml`'s comments.
 
 **Concurrent writers.** `GET /config`, `GET /settings`, `GET /client-keys`, `GET /quota-keys`,
 `GET /agent-keys`, `GET /chains` and `GET /trusted-keys` send an `ETag`, `"sha256:<hex>"` (the file
@@ -394,118 +283,50 @@ An account entry keeps `extension`, `added`, `label`, `disabled`, `priority`, `w
 
 ### Placeholders
 
-`GET /config` replaces each secret with a placeholder such as `pluxy-redacted-4f1c...`. The same
-rules apply in a JSON config, a `config.yaml` and an account's `settings`:
+`GET /config` replaces each secret with a placeholder such as `pluxy-redacted-4f1c...`, and so does an
+account's `settings`. Secret are: everything in a `credential` except `kind`; every value below a key
+named like a secret (`api_key`, `client_keys`, `*_token`, `password`, `secret` and the like; under
+`settings`, also names such as `auth`, `cookie`, `session` and `signature`); authentication headers;
+and URLs with a user name, password or query.
 
-- **Secret names.** Names are compared in lower case with separators removed (`accessToken`,
-  `access_token` and `accesstoken` are one name), after dropping a trailing number or one of `value`,
-  `pem`, `der`, `data`, `raw`, `b64`, `base64`, `hex`, `str`, `string`, `text`, `bytes`. A name is a
-  secret when it is `apikeys`, `managementkey`, `clientkeys`, `quotakeys` or `agentkeys`, or ends in
-  `token`, `secret`, `secrets`, `password`, `passwords`, `apikey`, `secretkey`, `privatekey`,
-  `secretaccesskey` or `passphrase`. Under any key named `settings`, these are secret too:
-  `authorization`, `auth`, `bearer`, `cookie`, `cookies`, `key`, `credentials`, `session`,
-  `signature`, `jwt`, `sig`, `sas`, `pwd`, `passcode`, `code`, `codeverifier`, `pass`,
-  `clientassertion`, and names ending in `passwd`, `authorization`, `cookie`, `cookies`, `signature`
-  or `jwt`. `max_tokens`, `key_id` and `secret_name` are never secret.
-- **Below a secret name**, every value is a secret, however deep, including through a YAML alias.
-- **Credentials**: everything in an account's `credential` except `kind`.
-- **Headers**: in a mapping whose name contains `header`, values of authentication headers
-  (`Authorization`, `X-Api-Key`, cookies) or headers named like a secret.
-- **URLs** with a user name, password or query, or a secret-named parameter in the fragment.
-- **Copies**: a string secret of 8 bytes or more repeated as a whole value elsewhere.
-- **`config.yaml` provider sections** follow these rules; any other key of the v8 `api-keys`
-  mapping is a secret name.
-- **Never secret**: `true`, `false`, `null`, the empty string, and comments.
-
-A non-string secret has its type in its placeholder, so `1234` and `"1234"` differ. Messages never
-show a secret.
-
-When a document comes back through `PUT /config`, core puts each placeholder's secret back from the
-file as it is now, and refuses (422, naming the line) a placeholder that would land anywhere its own
-secret is not:
+When a document comes back through `PUT /config`, core puts each secret back from the file as it is
+now:
 
 - A placeholder goes back at the same key. In a list it goes back in the same item, matched by `id`,
-  else `name`, else the secrets it holds, so items can be reordered; a plain value may move within
-  its own list only.
-- A copy goes back only where the file holds that copy now, while the document still holds the
-  secret it copies.
-- An alias, a merge key (`<<`) or a mapping key that reads a placeholder where its secret is not is
-  refused.
-- A secret written with an explicit YAML tag goes back with its tag. A placeholder with an anchor
-  makes core write the document out again, so quoting and spacing may change.
-- **A changed address drops secrets.** When an item's address (scheme, host and port of `base_url`,
-  any key ending in `base_url`, or `proxy_url`; `base-url` and `proxy-url` in a `config.yaml`)
-  differs from the file's, or a placeholder moves into an item with another address, every
-  placeholder in that item is refused. Write the secret itself with the new address. Another path,
-  host case, or an explicit default port is not a change.
-
-A placeholder is valid only while the file still holds that secret and core has not restarted
-(placeholders are keyed hashes); otherwise the call is 409.
+  else `name`, so items can be reordered. Core refuses it anywhere else (422, naming the line).
+- **A changed address drops secrets.** When the scheme, host or port of an item's `base_url` or
+  `proxy_url` changes, core refuses its placeholders: write the secret itself with the new address.
+  [security.md](../internals/security.md#secrets-stay-with-their-address) says why.
+- A placeholder is valid only while the file still holds that secret and core has not restarted;
+  otherwise the call is 409.
 
 ### Settings
 
 A setting's name is its key in `config.json`, in the same unit. `PATCH` takes them nested as in the
 file; a setting left out stays, and `null` restores its default (`null` for a group restores every
-setting in it). What each one does is in [config.md](config.md).
+setting in it). [config.md](config.md) says what each one does, and `GET /settings/schema` gives every
+setting's type, range and default, and whether it needs a restart. These do more than set a value:
 
-| Setting | Values |
+| Setting | Note |
 | --- | --- |
-| `routing.strategy` | `round-robin`, `weighted`, `fill-first`, `least-active`, `soonest-reset` (default), or `<package>/<strategy>` while a package turned on offers it. A `config.yaml` stores `weighted` as `weighted-round-robin` |
-| `routing.session_affinity.enabled` | `true` (default) or `false` |
-| `routing.session_affinity.ttl_ms` | 1000 to 30 days (default `3600000`). In a JSON config, refused while affinity is off |
-| `routing.force_model_prefix` | `true`: an account with a `prefix` serves its models only under it |
-| `routing.max_attempts` | Upstream tries per request, counting the first; `0` (default) is no fixed limit |
-| `routing.max_accounts` | Accounts per round; `0` (default) is no limit |
-| `routing.max_wait_ms` | 0 to 30 days (default `0`) |
-| `routing.request_retry` | 0 to 1000 extra rounds. `GET` shows `null` while core's own rules apply |
-| `routing.disable_cooling` | `true`: failures leave no cooldown |
-| `routing.transient_error_cooldown_ms` | `0` (default, core's backoff), `-1` (none), up to 30 days |
-| `routing.quota_response_mode` | `usage-limit` (default) or `retryable` |
-| `routing.nonstream_keepalive_ms` | `0` (off) up to 30 days (default `15000`) |
-| `routing.pause_provider_after` | Failures in a row before pausing a provider; `0` never (default `5`) |
-| `routing.max_provider_attempts` | Failed attempts at one provider per round; `0` is no limit (default `3`) |
-| `routing.quota_refresh_ms` | Maximum age of a usage reading; `0` never reads, up to 30 days (default `1800000`) |
-| `routing.explain` | `true` (default): replies carry `X-Pluxy-*` headers and the `pluxy` error member |
-| `routing.timeouts.header_ms`, `.idle_ms`, `.total_ms` | Default upstream timeouts, up to 30 days; `0` turns one off. `GET` shows only those set (core's own are `60000`, `300000` and `600000`) |
-| `logs.to_file` | `true` or `false` (default) |
-| `logs.max_total_size_mb` | `0` (default, no cap) to `1048576` |
-| `logs.request_log` | `true` or `false` (default) |
-| `logs.error_logs_max_files` | `0` keeps all, up to `1000000` (default `10`) |
-| `usage.enabled` | `true` (default) or `false` |
-| `usage.max_events` | 1 to `200000` (default `10000`) |
-| `usage.max_age_ms` | Up to 30 days (default `86400000`) |
-| `usage.keep_days` | `0` keeps all, up to `1000000` (default `90`) |
-| `models.catalogue_refresh` | `true` (default) or `false` |
-| `models.prices` | Object keyed by model, each `{"input", "output"}` with optional `cache_read`, `cache_write`, `reasoning`, in US dollars per million tokens. Replaced whole; `{}` or `null` removes it. Rates 0 to 1000000, at most 1000 models, no name twice |
-| `update.check` | `true` (default) or `false` |
-| `packages.update_check` | `true` or `false` (default) |
-| `packages.auto_update` | `true` or `false` (default) |
-| `tools.env` | Folder variables for coding tools ([below](#tool-folders)): an object of `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `XDG_CONFIG_HOME`, `PI_CODING_AGENT_DIR`, `PI_CONFIG_DIR`, `OMP_PROFILE`, `PI_PROFILE`, `HERMES_HOME`, `GROK_HOME`, `GEMINI_CLI_HOME`, `CRUSH_GLOBAL_CONFIG`, `T3CODE_HOME`. Values are absolute paths (`~/` allowed for `PI_CODING_AGENT_DIR` and `T3CODE_HOME`), except `PI_CONFIG_DIR` (a folder name in the home folder) and the profile names. Replaced whole. JSON config only |
-| `drop_policy` | `report` (default) or `reject` |
-| `token_count_estimate` | `true` (default) or `false` |
-| `proxy_url` | Outbound proxy for accounts without their own, shown with `redacted` for a login; sending it back as shown keeps the password; `""` removes it. Refused (422) while an account without its own proxy holds a secret and uses a plain `http://` address |
-| `trusted_proxies` | IPs and CIDR ranges of proxies in front of core ([Where a call comes from](#where-a-call-comes-from)); list only proxies you run. `[]` removes it |
-| `cors.allowed_origins` | `scheme://host[:port]` or `"*"`; `[]` removes it |
-| `extensions.<id>.model_alias`, `extensions.<id>.excluded_models` | Per extension: alias entries (`name`, `alias`, optional `fork`, `display_name`, `force_mapping`) and model name patterns. `GET` lists only extensions with either set. `[]` removes one list, `null` for an ID removes both |
-| `payload` | The payload rules, all five lists at once; `null` or `{}` removes them |
-| `management_allow_remote` | `true` or `false` (default); applies at once |
-| `listen` | `host:port` on an address this computer has. When core opened its own listener and the port is free, core moves at once and lists coding tools still set up for the old address in `stale_clients` (409 when the address cannot be opened). Otherwise it is written for the next restart (`listen_after_restart`). No default, so `null` is refused |
-| `tls.enable`, `tls.cert`, `tls.key` | HTTPS; enabling needs a loadable certificate and key (relative to the config's folder). Used from the next start (`tls_after_restart`) |
+| `listen` | On an address this computer has. When core opened its own listener and the port is free, core moves at once and lists coding tools still set up for the old address in `stale_clients` (409 when the address cannot be opened). Otherwise it waits for the next restart (`listen_after_restart`). `null` is refused |
+| `tls.enable`, `tls.cert`, `tls.key` | Enabling needs a loadable certificate and key. Used from the next start (`tls_after_restart`) |
+| `proxy_url` | Shown with `redacted` for a login; sending it back as shown keeps the password; `""` removes it. Refused (422) while an account without its own proxy holds a secret and uses a plain `http://` address |
+| `models.prices`, `tools.env`, `payload` | Replaced whole; `{}` or `null` removes them |
+| `trusted_proxies`, `cors.allowed_origins` | `[]` removes them |
+| `extensions.<id>.model_alias`, `extensions.<id>.excluded_models` | `GET` lists only extensions with either set. `[]` removes one list, `null` for an ID removes both |
+| `routing.request_retry`, `routing.timeouts` | `GET` shows `null`, or only the fields set, while core's own rules apply |
 
 `GET` also shows `from_this_computer`, `hash`, `listen_after_restart`, `tls_after_restart`,
 `can_restart` and `stale_clients` (each `id`, `name`, `config`, `can_connect`,
 `connected_by_pluxy`); `PATCH` refuses them.
 
 A name that is not a setting is 400 with the close names (`did you mean routing.max_wait_ms?`), or
-with the name that replaced a renamed one and its new unit. `routing.ignition` is refused with the
-name of the package that holds it now (`pluxy/cache-keeper`; change it through
-`PATCH /extensions/{id}/config`).
+with the name that replaced a renamed one.
 
-In a `config.yaml`, each setting is written to its CLIProxyAPI key (`yaml` in the schema); where the
-file has only an older top-level spelling, that is changed. `routing.max_wait_ms` and
-`routing.transient_error_cooldown_ms` are written in whole seconds (a value that is not is 409) and
-`routing.session_affinity.ttl_ms` as a duration such as `2h`. A setting with no `yaml` key cannot be
-written there: 409, and `null` for it changes nothing.
+In a `config.yaml`, each setting is written to its CLIProxyAPI key (`yaml` in the schema). A setting
+with no `yaml` key cannot be written there: 409. `routing.max_wait_ms` and
+`routing.transient_error_cooldown_ms` must be whole seconds.
 
 On a device, a `routing.` or `extensions.<id>.` setting is managed by the home: `PATCH` is 409 with a
 message naming the home ([devices.md](../user/devices.md#settings-the-home-manages)).
@@ -533,7 +354,7 @@ naming the home.
 
 ### Quota keys
 
-A quota key reads account quota and nothing else, at [`GET /v0/quota`](#quota-for-outside-tools).
+A quota key reads account quota and nothing else, at [`GET /v0/quota`](client-api.md#quota-for-outside-tools).
 Every other client route answers it as a wrong client key, and the management API as a wrong
 management key. Quota keys are kept in `quota_keys`, with labels in `client_key_labels`.
 
@@ -547,7 +368,7 @@ management key. Quota keys are kept in `quota_keys`, with labels in `client_key_
 
 ### Agent keys
 
-An agent key reaches pluxy's agent tools at [`POST /mcp`](#agent-tools-over-http) and nothing else,
+An agent key reaches pluxy's agent tools at [`POST /mcp`](client-api.md#agent-tools-over-http) and nothing else,
 for an agent that cannot run `pluxy mcp` on core's computer. Agent keys are kept in `agent_keys`,
 are never shared with devices, and are left out of config history.
 
@@ -696,9 +517,9 @@ Replies `{"results": [{"id", "status", "package", "error", "gate"}], "update_che
 ### Client paste text
 
 `GET /setup/clients/{tool}/paste` returns what a first `connect` would write, for a tool with no
-settings yet; merge it into existing settings. `{tool}` is a tool ID or alias (`claude`, `oh-my-pi`,
-`codex-cli`, `grok`, `hermes-agent`, `gemini`, `kilo-cli`, `kilocode`, or a setup package ID with `/`
-as `%2F`), in any case.
+settings yet. `{tool}` is a tool ID or alias (`claude`, `oh-my-pi`, `codex-cli`, `grok`,
+`hermes-agent`, `gemini`, `kilo-cli`, `kilocode`, or a setup package ID with `/` as `%2F`), in any
+case.
 
 | Field | Meaning |
 | --- | --- |
@@ -710,21 +531,10 @@ as `%2F`), in any case.
 | `model` | The model the files start with; left out when core serves none (the files then hold `<model-id>`) |
 | `models`, `model_groups` | Chat models the tool can use, and the same grouped by extension |
 
-Query parameters: `key_id`, a client key ID; `model`, trimmed, at most 240 characters, no control
-characters (400 otherwise), and a chat model core serves (422 otherwise). For `claude-code`, `model`
-may also be one of Claude Code's own aliases (`opus`, `sonnet`, `haiku`, `fable`, `best`,
-`opusplan`), with or without `[1m]`. For `claude-desktop`, it must be a Claude name.
-
-**Choosing a model.** Without `model`, core picks the best match among served chat models:
-
-1. A model made for the tool (Claude Code: a name with `claude-opus`, `claude-sonnet` or `claude`;
-   Codex: `codex` or `gpt-`), from the tool's own provider first (Claude Code and Claude Desktop
-   `pluxy/claude`, Codex `pluxy/codex`, Grok Build `pluxy/xai`, Gemini CLI `pluxy/gemini`).
-2. Otherwise the most capable chat model: a top-tier word (`fable`, `opus`, `pro`, `max`, `ultra`,
-   `large`) before none, before a small-tier word (`mini`, `nano`, `lite`, `flash`, `fast`, `haiku`,
-   `small`, `tiny`, `micro`, `air`), then the highest version.
-3. Tools without their own provider prefer the provider whose chat models the most accounts serve
-   (on a tie: Claude, Codex, xAI, Antigravity, then by extension ID).
+Query parameters: `key_id`, a client key ID; and `model`, a chat model core serves (422 otherwise).
+For `claude-code`, `model` may also be one of Claude Code's own aliases (`opus`, `sonnet`, `haiku`,
+`fable`, `best`, `opusplan`), with or without `[1m]`. For `claude-desktop`, it must be a Claude name.
+Without `model`, core [picks one](../internals/coding-tools.md#the-starting-model).
 
 400 for a caller on another machine whose `Host` core cannot use; 404 for an unknown tool or
 `key_id`.
@@ -732,189 +542,83 @@ may also be one of Claude Code's own aliases (`opus`, `sonnet`, `haiku`, `fable`
 ### Connect and disconnect a coding tool
 
 `POST /setup/clients/{tool}/connect` points a tool on core's machine at core, with core's address, a
-client key made for the tool, and its starting models. `pluxy tool connect` and the Connect buttons
-make this call. Core runs the tool's add-on, as core's user, which writes the files and keeps a copy
-to put back:
+client key made for the tool, and its starting models. Core runs the tool's add-on, which writes the
+files and keeps a copy to put back. What it writes for each tool is in
+[coding-tools.md](../internals/coding-tools.md).
 
-| Tool | Add-on | Files |
-| --- | --- | --- |
-| `claude-code` | `pluxy/claude-code` | `~/.claude/settings.json` |
-| `codex` | `pluxy/codex-setup` | `~/.codex/config.toml`, `~/.codex/auth.json` |
-| `opencode` | `pluxy/opencode` | `~/.config/opencode/opencode.jsonc` (or `.json`) |
-| `pi` | `pluxy/pi-setup` | `~/.pi/agent/`: `pluxy.json`, `settings.json`, `pluxy-models.json`, `pluxy-provider/` |
-| `omp` | `pluxy/omp-setup` | `~/.omp/agent/`: `models.yml`, `config.yml` |
-| `claude-desktop` | `pluxy/claude-desktop` | `claude_desktop_config.json` and a gateway profile (`~/.config/Claude-3p` on Linux) |
-| `grok-build` | `pluxy/grok-setup` | `~/.grok/config.toml` |
-| `hermes` | `pluxy/hermes-setup` | `~/.hermes/config.yaml`, or the active profile's |
-| `gemini-cli` | `pluxy/gemini-setup` | `~/.gemini/.env` (`GOOGLE_GEMINI_BASE_URL`, `GEMINI_API_KEY`, `GEMINI_MODEL`), `~/.gemini/settings.json` |
-| `aider` | `pluxy/aider-setup` | `~/.aider.conf.yml` (`openai-api-base`, `openai-api-key`, `model: openai/<model>`) |
-| `crush` | `pluxy/crush-setup` | `~/.config/crush/crush.json` |
-| `kilo` | `pluxy/kilo-setup` | `~/.config/kilo/kilo.jsonc` (or `.json`) |
+The optional body is `{"label", "model", "agent_tools"}`:
 
-The optional body is `{"label", "model", "agent_tools"}`. `label` names the key (default: the tool's
-name). `model` is checked as for paste, and refused (422) before anything is written when core does
-not serve it. `agent_tools` says whether to add [agent tools](#agent-tools); by default a first
-connect of a tool that supports them adds them and a reconnect keeps them as they are; `true` for
-another tool is 422 `unsupported`.
+- `label` names the key (default: the tool's name).
+- `model` is the starting model, checked as for paste and refused (422) before anything is written.
+  Without it, a tool keeps the models it has while core serves them, else takes the best match.
+- `agent_tools` says whether to add [agent tools](#agent-tools). By default a first connect of a tool
+  that supports them adds them and a reconnect keeps them as they are. `true` for another tool is 422
+  `unsupported`.
 
-**What connect writes:**
+A reconnect keeps the client key the last connect made, while it exists. When the add-on is not
+installed, core installs it from the bundled packages; disconnect removes it again.
 
-- Every other setting stays as written; settings that would send another credential are removed.
-  Files it writes are readable by their owner only, and disconnect restores the earlier mode. A
-  missing tool folder is created, private to the user. A file or folder that is a symbolic link is
-  followed and kept as a link (refused on Windows).
-- **Models.** `model` sets the starting model. Without it, a tool keeps the models it has while core
-  serves them, else takes the best match. First connects with no model served are 422 ("add an
-  account first"), except for Codex.
-- **Claude Code.** `model` sets only its `model` setting. A file not yet pointed at pluxy gets Claude
-  Code's own models, each replaced by the nearest served tier (Fable, Opus, Sonnet, Haiku) or the
-  best match. On a reconnect, a role's unserved model takes a served one by tier, and an unserved
-  start or subagent model becomes its tier's alias; each change is in `replaced`. Every connect lists
-  served models whose names hold neither `claude` nor `anthropic` in the `/model` picker
-  (`modelPicker`, Claude Code 2.1.242 and later), replacing rows an earlier connect wrote and keeping
-  the person's own.
-- **Codex** keeps its built-in provider, so earlier conversations stay listed: connect sets
-  `openai_base_url` and the model in `config.toml`, and switches `auth.json` to API-key mode with the
-  client key, keeping the ChatGPT sign-in in it. It refuses a `config.toml` with
-  `cli_auth_credentials_store = "keyring"` (422). The model catalog file lists every served chat
-  model, with display name, context window, reasoning levels up to `xhigh` and image input where
-  known.
-- **OpenCode, Kilo and Grok Build** also list every served model (at most 256) with what core knows:
-  window and reasoning levels, attachments, `limit`, `reasoning`, and `variants` per reasoning level.
-- **Claude Desktop** keeps its rows, or with none lists up to 16 served Claude models, best first; it
-  takes only Claude names (422 when none is served: give a model a Claude name with an alias).
-- **Pi, Oh My Pi, Hermes, Gemini CLI, Aider and Crush** start with one model. Crush finds the others
-  from core's `/v1/models`. Gemini CLI prefers a Gemini model, takes only names its `.env` can hold,
-  and gets `modelConfigs.customOverrides` that send its helpers' fixed models (classifier, web search,
-  compression) to a served model, keeping the person's own overrides.
-- A reconnect keeps the client key the last connect made, while it exists.
+| Status | When |
+| --- | --- |
+| 404 | The tool has no add-on |
+| 409 | The add-on cannot be installed, is turned off, revoked or changed on disk, or cannot run with this core |
+| 422 | The add-on refuses a file (`refused`), or no model is served yet ("add an account first"). Nothing is written |
+| 503 `unavailable` | The add-on cannot run, or stopped after the call was sent, so whether it wrote is unknown |
 
-**The add-on.** When it is not installed, core installs it from the bundled packages and turns it on.
-409 when it cannot, when the add-on is turned off (connect only), revoked, changed on disk since
-install, or cannot run with this core. On a device whose home manages the add-on, the message says
-what to do on the home. An add-on that connect installed is removed again by disconnect.
-
-**Errors.** 404 for a tool with no add-on. 422 `refused` for a file the add-on refuses; nothing is
-written and the key made for the connect is removed. 503 `unavailable` when the add-on cannot run
-(the key is removed), or stops or answers unreadably after the call was sent (whether it wrote is
-unknown, and the key stays).
-
-**Disconnect** runs the add-on to put back what connect changed: the file as it was when nobody has
-changed it since (`restored`), else each changed setting while keeping later changes (`merged`); a
-file connect created is removed. The client key goes too, unless another connected tool uses it or it
-is the last one. For a tool pluxy only added agent tools to, disconnect removes those and leaves the
-rest. 409 when core did not connect the tool (the message says which file to edit for a tool set up
-by hand), or when the add-on kept no copy of the files: core then stops counting the tool as
-connected and changes nothing.
+**`POST /setup/clients/{tool}/disconnect`** puts back what connect changed: the file as it was when
+nobody has changed it since (`restored`), else each changed setting while keeping later changes
+(`merged`); a file connect created is removed. The client key goes too, unless another connected tool
+uses it or it is the last one. For a tool pluxy only added agent tools to, it removes those and leaves
+the rest. 409 when core did not connect the tool, or the add-on kept no copy of the files: core then
+stops counting the tool as connected and changes nothing.
 
 The reply to both:
 
 | Member | Meaning |
 | --- | --- |
 | `client` | The tool as `found.clients` lists it, read again |
-| `files` | Each `path` and `change`: `created`, `changed`, `unchanged` (connect; `removed` or `restored` for Pi's old file names); `restored`, `merged`, `removed`, `unchanged` (disconnect) |
+| `files` | Each `path` and `change`: `created`, `changed`, `unchanged` (connect); `restored`, `merged`, `removed`, `unchanged` (disconnect) |
 | `key` | Connect: the client key the tool sends, `id`, `masked`, `label` |
 | `key_made`, `key_removed` | Whether a client key was made or removed |
 | `model` | Connect: the starting model |
 | `replaced` | Claude Code: each kept model core does not serve and its replacement, as `what` (`opus`, `sonnet`, `haiku`, `fable`, `startup`, `subagent`), `from`, `to` |
 | `agent_tools_problem` | Connect: why agent tools could not be added |
 
-Core keeps a record of each connect in `state/tools/<id>.json`, readable by core's user only; the
-add-on keeps the original files in `state/tool-data/<add-on ID>/`. Core logs which files changed,
-never a key. A Pi connected under older file names (`cliproxyapi.json`) is moved to the current names
-at start or at its next connect.
-
 **`POST /setup/clients/claude-code/models`** takes `{"settings": {...}}`, the file as the
 `pluxy/claude-code` add-on's `preview` reads it, and replies `{"models": {"opus", "sonnet", "haiku",
 "fable"}, "startup_model", "subagent_model", "replaced", "preselected"}`: what a connect would write.
 It changes nothing. 422 when the add-on's state is `refused`.
 
-#### Tool folders
-
-Each tool's folder is where the tool itself looks, so a moved folder is found:
-
-| Tool | Variable | Folder |
-| --- | --- | --- |
-| `claude-code` | `CLAUDE_CONFIG_DIR` | That folder, else `~/.claude` |
-| `codex` | `CODEX_HOME` | That folder, else `~/.codex` |
-| `opencode` | `XDG_CONFIG_HOME` | `opencode` inside it, else `~/.config/opencode` (Windows too) |
-| `pi` | `PI_CODING_AGENT_DIR` | That folder, else `~/.pi/agent` |
-| `omp` | `OMP_PROFILE` (else `PI_PROFILE`), `PI_CODING_AGENT_DIR`, `PI_CONFIG_DIR` | `<home>/<PI_CONFIG_DIR or .omp>/profiles/<profile>/agent` with a profile, else `PI_CODING_AGENT_DIR`, else `<home>/<PI_CONFIG_DIR or .omp>/agent` |
-| `hermes` | `HERMES_HOME` | That folder, else `~/.hermes` (`%LOCALAPPDATA%\hermes` on Windows) and its active profile |
-| `grok-build` | `GROK_HOME` | That folder, else `~/.grok` |
-| `gemini-cli` | `GEMINI_CLI_HOME` | `.gemini` inside it, else `~/.gemini` |
-| `crush` | `CRUSH_GLOBAL_CONFIG`, `XDG_CONFIG_HOME` | The first, else `crush` inside the second, else `~/.config/crush` |
-| `kilo` | `XDG_CONFIG_HOME` | `kilo` inside it, else `~/.config/kilo` |
-
-Core reads these from its own environment, which a service often lacks; the setting `tools.env`
-gives the values and wins. A value must be an absolute path (422 otherwise). Core passes only these
-variables to add-ons. Claude Desktop and Aider have fixed locations.
-
-Gemini CLI reads `~/.gemini/.env` only in folders it trusts, and asks for a sign-in elsewhere.
-
 ### Agent tools
 
 A connect of `claude-code`, `codex`, `opencode`, `pi`, `gemini-cli` or `kilo` also adds
-[`pluxy mcp`](cli.md) as the tool's MCP server `pluxy`, so its agent can ask pluxy about quota,
-models, routes and failed requests. The entry is a command only, never a secret: the absolute path
-of core's program with `mcp --config <core's config file>` (plus `--url` when the config's port is
-`0`), and it reaches core with the local key. Read-only tools are allowed to run without asking;
-`set_client_model`, `pin_session` and `unpin_session` are not.
+[`pluxy mcp`](cli.md#pluxy-mcp) as the tool's MCP server `pluxy`.
 
-| Tool | Where the server goes | Allowed without asking |
-| --- | --- | --- |
-| Claude Code | `mcpServers` in `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json`), as `{"type": "stdio", ...}`. The add-on takes Claude Code's `<file>.lock` and waits up to 10 seconds (503 after) | `permissions.allow` entries `mcp__pluxy__<tool>` |
-| Codex | `[mcp_servers.pluxy]` in `config.toml`, with `default_tools_approval_mode = "prompt"` | `approval_mode = "approve"` per tool |
-| OpenCode | `mcp.pluxy` as `{"type": "local", "command", "enabled": true, "codemode": false}`, or in OpenCode 2's `mcp.servers` | `permission`: `pluxy_*` `ask`, then `pluxy_<tool>` `allow` (or OpenCode 2's `permissions` list). A one-word `permission` is left alone |
-| Kilo CLI | `mcp.pluxy` in `kilo.jsonc`, as OpenCode 1 | As OpenCode |
-| Pi | `mcpServers.pluxy` in `mcp.json`, with `"exposure": "direct"` | Pi cannot ask, so every tool runs |
-| Gemini CLI | `mcpServers.pluxy` in `settings.json` | Rules in `policies/pluxy-agent-tools.toml` |
-
-An existing `pluxy` entry is replaced and comes back when the agent tools are removed. Removing them
-takes out only what was added. When core starts from another path (the desktop app's core moves with
-each update), it runs each tool's add-on again to point the entry at the new program, logged as
-`migrate:`.
-
-`POST /setup/clients/{tool}/agent-tools` with `{"on": true}` or `{"on": false}` adds or removes them,
+`POST /setup/clients/{tool}/agent-tools` with `{"on": true}` or `{"on": false}` adds or removes it,
 leaving the connection as it is, and replies as connect. `on` also works for a tool core did not
-connect whose settings point at this core: core installs the add-on if needed and keeps a record of
-the agent tools alone (`agent_tools_only`). `off` runs the add-on even while it is turned off. 400
-without `on`; 404 for a tool with no add-on; 409 when the tool neither was connected by core nor
-points at it, or its add-on is gone; 422 `unsupported` for other tools or an add-on too old; 422
-`refused` for a file the add-on refuses. When a connect cannot add them (old add-on, refused file, a
-pluxy program in Go's build cache), the tool is still connected and `agent_tools_problem` says why.
+connect whose settings point at this core. 400 without `on`; 404 for a tool with no add-on; 409 when
+the tool neither was connected by core nor points at it; 422 `unsupported` for other tools or an
+add-on too old; 422 `refused` for a file the add-on refuses.
 
 ### Test a coding tool
 
 `POST /setup/clients/{tool}/test` sends one small, non-streamed request through core's own client
-API as the tool would, with its client key, model and API shape, and reports the result. It is a
-real request: routed, counted in usage and listed in `GET /requests`. Core never sends it to the
-address in the tool's file. Success shows core accepts the tool's settings; only a request from the
-tool itself proves the tool can reach core.
+API as the tool would, with its client key, model and API format. It is a real request: routed,
+counted in usage and listed in `GET /requests`. Success shows core accepts the tool's settings; only
+a request from the tool itself proves the tool can reach core.
 
-- Optional body `{"key_id", "model"}`.
-- With neither, the add-on must report a configured tool with an address, a current client key and
-  a served starting model. While core has a record of connecting the tool, a saved local address that
-  is not core's listener is 422 before anything is sent.
-- **Key.** `key_id` picks a client key (404 for an unknown one). Otherwise the saved key must match a
-  current client key (422 when missing or unknown).
-- **Model.** `model` is checked for form only; an unserved model is sent and its 404 reported.
-  Otherwise core reads the tool's model through its add-on (Claude Code's aliases resolve through
-  `ANTHROPIC_DEFAULT_*_MODEL`; `[1m]` is dropped). Only a call with `key_id` falls back to the best
-  match. No usable model is 422.
-- **Request.** `claude-code` and `claude-desktop` call `POST /v1/messages` (`api` `messages`);
-  `codex`, `pi`, `omp` and `grok-build` call `POST /v1/responses` (`responses`); `gemini-cli` calls
-  `POST /v1beta/models/{model}:generateContent` (`gemini`); the others call
-  `POST /v1/chat/completions` (`chat`). The limit is 60 seconds.
+The optional body is `{"key_id", "model"}`. With neither, core reads the tool's saved key, model and
+address through its add-on: 422 when the key is unknown, the model unusable, or the saved address is
+not core's. The limit is 60 seconds.
 
 Replies 200 `{"result": {...}}` whether the request worked or not:
 
 | Member | Meaning |
 | --- | --- |
 | `ok` | True for a 2xx answer |
-| `tool`, `api`, `model` | The tool, API shape and model asked for |
+| `tool`, `api`, `model` | The tool, API format (`messages`, `responses`, `gemini` or `chat`) and model asked for |
 | `served_model`, `provider`, `account`, `account_name` | What answered, when known |
-| `request_id` | The trace ID (`X-CPA-TRACE-ID`) |
+| `request_id` | The trace ID |
 | `key_id`, `key` | The client key's ID and masked form |
 | `status`, `latency_ms` | HTTP status and round-trip time |
 | `reply` | The answer's text when `ok`, at most 200 characters |
@@ -923,31 +627,22 @@ Replies 200 `{"result": {...}}` whether the request worked or not:
 ### Use a sign-in found on this computer
 
 `POST /setup/sign-ins/{from}/use` (`from` is `codex`) moves a tool's sign-in into pluxy, so only one
-program renews it: two programs renewing one single-use refresh token sign each other out. Core:
-
-1. reads `~/.codex/auth.json` (a regular file of at most 1 MiB; 409 otherwise, 404 when gone or
-   already converted by a connect);
-2. adds the account as `POST /codex/import` does. When pluxy already has it, the newer sign-in wins;
-3. reads the file again and takes a renewal made meanwhile;
-4. [connects](#connect-and-disconnect-a-coding-tool) Codex, which leaves the ChatGPT sign-in in the
-   file unused.
+program renews it. Core reads `~/.codex/auth.json`, adds the account as `POST /codex/import` does
+(when pluxy already has it, the newer sign-in wins), and
+[connects](#connect-and-disconnect-a-coding-tool) Codex.
 
 Replies 200 `{"account", "connected", "problem"}` once the account is in pluxy; `problem` says which
-later step failed. 404 for an unknown `from`; 409 `unsupported` for `claude-code` (sign in with
-`pluxy account add pluxy/claude` instead); 500 when the home folder is unknown.
+later step failed. 404 for an unknown `from` or a file that is gone; 409 for one core cannot use, and
+`unsupported` for `claude-code` (sign in with `pluxy account add pluxy/claude` instead).
 
 ### CLIProxyAPI import and switch
 
 How to use these is in [switching-from-cliproxyapi.md](../user/switching-from-cliproxyapi.md).
 
 **`POST /setup/import`** takes `{"config", "auth_dir", "dry_run"}`. `config` is absolute or starts
-with `~`; `auth_dir` defaults to the config's `oauth.auth-dir`. Settings, client keys, API-key
-accounts, aliases and chains go into core's config in one change, and auth files into its credential
-store. `listen` and the management key stay as they are; `server.tls` comes across only when its
-files load; `management.allow-remote: true` becomes `management_allow_remote`. Accounts and chains
-core already has stay. 400 for a path that is not absolute or cannot be read; 422 for a file core
-refuses or a credential store inside the auth folder; 409 for a real import into a core running on a
-`config.yaml`.
+with `~`; `auth_dir` defaults to the config's `oauth.auth-dir`. 400 for a path that is not absolute or
+cannot be read; 422 for a file core refuses or a credential store inside the auth folder; 409 for a
+real import into a core running on a `config.yaml`.
 
 ```json
 {
@@ -963,18 +658,11 @@ refuses or a credential store inside the auth folder; 409 for a real import into
 ```
 
 Every config key and auth file is in exactly one of `brought`, `changed` and `not_brought`; an import
-that cannot account for an item fails. A key is named by its path (`server.port`); a list is one
-key; a provider section entry is one key (`api-keys.codex[0]`). Auth files in subfolders are read
-too, named by path (`team/work.json`); links to files are followed. An auth file becomes an account
-named after the file; files at the top are named first, and a clash gets a suffix from the file's
-path. A file whose sign-in pluxy already holds, or whose account a switch back turned off under
-another name, is not brought. `needs` lists provider packages to install; import installs nothing.
+that cannot account for an item fails. A key is named by its path (`server.port`, or
+`api-keys.codex[0]` for a provider section's entry), an auth file by its path in the folder. `needs`
+lists provider packages to install; import installs nothing.
 
-**`POST /setup/switch`** takes the same body. The config must be inside core's user's home folder.
-Core checks the setup, installs the needed providers, stops CLIProxyAPI (a user service is stopped
-and disabled; another process gets `SIGTERM`, then `SIGKILL` after 10 seconds, after checking its PID
-is still the program found), imports, answers at its address at once and writes it to `listen`, then
-turns on accounts a switch back turned off.
+**`POST /setup/switch`** takes the same body, and the config must be inside core's user's home folder.
 
 ```json
 {
@@ -990,133 +678,37 @@ turns on accounts a switch back turned off.
 ```
 
 A step's `status` is `done`, `would` (dry run), `skipped`, `failed` or `undone`. When a step fails,
-core undoes the switch (restarts CLIProxyAPI, leaves its address, turns off imported accounts that
-share a sign-in with it), and replies 200 with `done` false. A dry run reports the same plan. An
-account shares a sign-in with CLIProxyAPI when it holds the same tokens as an auth file, or a switch
-back turned it off. 409 when CLIProxyAPI runs as a system service, several programs run the config,
-another program holds the address, the schemes differ (HTTPS against plain HTTP), or pluxy already
-took over a setup; 400 for a path that is not absolute, not a file, or outside the home folder.
-Stopping and starting CLIProxyAPI works on Linux only; elsewhere that step fails with how to stop it.
+core undoes the switch and replies 200 with `done` false. 409 when CLIProxyAPI runs as a system
+service, several programs run the config, another program holds the address, the schemes differ, or
+pluxy already took over a setup. Stopping and starting CLIProxyAPI works on Linux only; elsewhere that
+step fails with how to stop it.
 
-**`POST /setup/switch/back`** takes `{"dry_run"}` and replies the same way. Core reads the auth files
-it will write (and stops if one cannot be read), answers on its old address (or a free port on the
-same host) and leaves CLIProxyAPI's, turns off accounts that share a sign-in with CLIProxyAPI and
-waits for renewals under way, writes the sign-ins it renewed since the switch into the auth files
-(backing each up to `state/cpa-switch-backup/`, skipping files changed since the switch), and starts
-CLIProxyAPI as it ran, waiting up to 15 seconds. A user service starts through systemd; a process
-starts with its old environment in its own systemd scope when a user manager runs. When writing an
-auth file fails, core takes the address back and turns the accounts on again. 409 when pluxy has not
-taken over a setup. The switch is kept in `state/cpa-switch.json`, accounts turned off by a switch
-back in `state/cpa-switch-back.json`.
+**`POST /setup/switch/back`** takes `{"dry_run"}` and replies the same way. 409 when pluxy has not
+taken over a setup.
 
 ### Outside tools
 
-`GET /setup/quota-source` replies `{"url", "tools"}`: the address of [`GET /v0/quota`](#quota-for-outside-tools)
-(as paste text gives addresses), and the outside tools core can set up. Today that is T3 Code:
+`GET /setup/quota-source` replies `{"url", "tools"}`: the address of
+[`GET /v0/quota`](client-api.md#quota-for-outside-tools) (as paste text gives addresses), and the
+outside tools core can set up. The only one is T3 Code:
 `{"id": "t3code", "name", "installed", "connected", "settings", "key", "problem", "agent_tools"}`.
 
 | Field | Meaning |
 | --- | --- |
 | `installed` | T3 Code's state folder exists: `$T3CODE_HOME/userdata`, else `~/.t3/userdata` |
-| `connected` | Its `settings.json` has `usageLimitSources.pluxy` of kind `http` at core's `/v0/quota`, not turned off |
+| `connected` | Its `settings.json` reads quota from this core |
 | `settings` | The file's path from the home folder |
 | `key` | The quota key core made for it, while it exists |
 | `problem` | Why core could not read the file (T3 Code accepts comments and trailing commas; core does not) or its record |
-| `agent_tools` | `on` when `mcpServers.pluxy` is pluxy's entry and not switched off, else `off` |
+| `agent_tools` | `on` when T3 Code runs pluxy's agent tools, else `off` |
 
-**`POST /setup/quota-source/t3code/connect`** (also `t3-code`) makes a quota key labelled `T3 Code`
-and writes `usageLimitSources.pluxy` as `{"kind": "http", "label": "pluxy", "url", "managementKey",
-"enabled": true}`, keeping every other setting. T3 Code moves the key into its secret store and
-starts reading quota. A reconnect keeps the key and turns a disabled source back on. Optional
-`{"agent_tools"}`; by default a first connect adds them. Replies `{"tool", "change", "key_made",
-"agent_tools_problem"}`. 422 when T3 Code is not installed or its file is not plain JSON; 409 when
-`usageLimitSources.pluxy` is a source pluxy did not set up or takes its key from a secret provider.
-No key is left behind on a refusal. The record is `state/quota-sources/t3code.json`.
+| Call | What it does |
+| --- | --- |
+| `POST /setup/quota-source/t3code/connect` | Makes a quota key and writes it with core's address into T3 Code's settings as `usageLimitSources.pluxy`. Optional `{"agent_tools"}`; by default a first connect adds them. `{"tool", "change", "key_made", "agent_tools_problem"}`. 422 when T3 Code is not installed or its file is not plain JSON; 409 when `usageLimitSources.pluxy` is a source pluxy did not set up |
+| `POST /setup/quota-source/t3code/disconnect` | Removes pluxy's source, its quota key and its agent tools: `{"tool", "change", "key_removed", "agent_tools_removed"}`. 409 when nothing of pluxy's is there |
+| `POST /setup/quota-source/t3code/agent-tools` | `{"on"}`: adds or removes `mcpServers.pluxy`. `{"tool", "change"}`. 409 for an entry pluxy did not add; 422 as for connect |
 
-**`POST /setup/quota-source/t3code/disconnect`** removes pluxy's source and its quota key, and
-pluxy's agent tools entry: `{"tool", "change", "key_removed", "agent_tools_removed"}`. 409 when
-nothing of pluxy's is there.
-
-**`POST /setup/quota-source/t3code/agent-tools`** with `{"on"}` adds or removes `mcpServers.pluxy`,
-written as T3 Code writes its servers: `{"enabled": true, "transport": {"type": "stdio", "command",
-"args": ["mcp", "--config", ...], "env": []}}`. T3 Code passes it to every agent it runs and its
-permission mode decides what runs. An entry in the flat form, or rewritten by T3 Code, still counts
-as pluxy's when it starts the same program with the same arguments (or those in
-`state/agent-tools/t3code.json`). Replies `{"tool", "change"}`. 409 for an entry pluxy did not add,
-or a pluxy program in Go's build cache; 422 as for connect. When core moves to another program path,
-it updates the entry, leaving one switched off or removed as the person left it.
-
-Files are written in the folder a link leads to, keep their permissions (new files are private), and
-are re-read and retried once when they change meanwhile. Any other tool is 404 on these calls.
-
-## Client API routes for outside tools
-
-These are on the client API, beside `/v1/...`, so they answer other machines whatever
-`management_allow_remote` says. Each takes its own kind of key, sent as a client key is
-(`Authorization: Bearer <key>` or `x-api-key`). Wrong keys are counted as wrong client keys, on
-counts of their own.
-
-### Quota for outside tools
-
-`GET /v0/quota` takes only a quota key; a client key is told to make one with
-`pluxy key quota add`. Other methods are 405 with `Allow: GET, HEAD`. It answers from readings core
-already holds, never asking a provider, with `Cache-Control: no-store`, in T3 Code's
-[HTTP quota source format](https://github.com/pingdotgg/t3code/blob/main/docs/user/usage.md#connect-an-http-quota-source):
-
-```json
-{
-  "version": 1,
-  "accounts": [
-    {
-      "id": "acc_4e26e0c2",
-      "label": "Codex · work@example.com (Plus)",
-      "windows": [
-        {"id": "primary", "kind": "session", "label": "5 hours", "usedPercent": 41.3, "resetsAt": "2026-12-13T13:00:00Z"},
-        {"id": "secondary", "kind": "weekly", "label": "Week", "usedPercent": 12, "resetsAt": "2026-12-18T09:00:00Z"}
-      ]
-    }
-  ]
-}
-```
-
-- `accounts`: each account turned on whose last reading has a limit with a share used, sorted by
-  `label` (provider title, account label or name, and plan in brackets).
-- `windows`: at most 32 per account. `usedPercent` 0 to 100 to one decimal; `kind` `session` (a
-  day or less), `weekly` (6 to 8 days), `monthly` (28 to 31 days) or `other`; `resetsAt` when in the
-  future. A limit whose reset has passed shows 0 and no `resetsAt`. Unlimited limits and limits with
-  no share are left out.
-- The reply stays under 1 MiB; accounts past that are left out.
-
-### Agent tools over HTTP
-
-`POST /mcp` serves the tools of [`pluxy mcp`](cli.md) over MCP's Streamable HTTP transport. It takes
-only an [agent key](#agent-keys); a missing or wrong key is 401 with `WWW-Authenticate: Bearer
-realm="pluxy"` and a JSON-RPC error, and a blocked address gets 429 with `Retry-After`. There is no
-OAuth server; the person gives the agent the key.
-
-An agent key reaches only the read-only tools: `status`, `quota`, `refresh_quota`, `models`,
-`route`, `recent_requests` and `request_detail`. `set_client_model`, `clients`, `pin_session` and
-`unpin_session` are left out of `tools/list` and answer as unknown (`-32602`).
-
-- `request_detail` shows sections and status lines but replaces each body with its size, and leaves
-  out `Client IP:` and the headers. It has no `include_bodies`.
-- `refresh_quota` asks the provider only when the reading is over a minute old.
-- Core answers each tool with `GET` calls to its own management routes in-process, as a `pluxy`
-  command run where the agent is would.
-
-Transport rules:
-
-- Each message is its own `POST` of one JSON-RPC request or notification, at most 1 MiB. A
-  notification or response gets 202; a request gets 200 JSON, never a stream. No session: core sends
-  no `Mcp-Session-Id` and ignores one. Other methods are 405 with `Allow: POST`.
-- A request with an `Origin` header is 403, and there is no CORS preflight: browser pages always send
-  `Origin`, MCP clients do not. The agent key is still what guards the tools.
-- Invalid JSON is 400 `-32700`; a batch or non-object is 400 `-32600`.
-- The version is `MCP-Protocol-Version`, default `2025-03-26`; an unsupported one is 400 `-32022`
-  with `data.supported`.
-- Under `2026-07-28`, `MCP-Protocol-Version`, `Mcp-Method` and (for `tools/call`) `Mcp-Name` must
-  match the body (`=?base64?...?=` allowed); a mismatch is 400 `-32020`. An unknown method is 404
-  `-32601` there, and that error with 200 under older versions.
+Any other tool is 404 on these calls.
 
 ## Packages and registries
 
@@ -1144,14 +736,8 @@ nothing.
 | `POST /packages/{id}/unpin` | Removes the pin |
 | `DELETE /packages/{id}` | Disables it and, once its requests finish, removes its files, its `previous` files, its settings and its `state/tool-data` data. Accounts stay. 204. `?trial=true` removes only a trial (409 once kept) |
 
-A package's settings stay when the config runs an extension with the same ID from
-`extension.manifest` (and for the prompt-cache keeper under a `config.yaml`). When the files are
-removed but its settings or tool data cannot be (a coding-tool add-on keeps its data while its tool
-is connected), the call fails saying so, and a second `DELETE` removes the rest.
-
 On a device, a package its home has installed shows `home` and refuses enable, disable, remove,
-install, update, try, keep and rollback; pin and unpin stay the device's, except pinning a version
-other than the one it runs.
+install, update, try, keep and rollback; pin and unpin stay the device's.
 
 ### Package fields
 
@@ -1203,29 +789,19 @@ client sets after showing the person what the package is. Without it the call is
 `{"error": {"code": "unverified"}, "gate": {...}}` and nothing is installed. The gate has `id`,
 `version`, `source`, `title`, `summary`, `kinds`, `permissions`, `reads_prompt`, `sha256`, `size`,
 `tier`, `key_id` (a signing key core does not trust), `signed_by` (a trusted key that did not mark it
-verified) and `notice`, the text to show: the program runs as the person, can read every account's
-sign-in and pluxy's local key. To install exactly what was shown, send the gate's `version` and its
-`sha256` as `expect_sha256`; different files are 409 `changed`.
-
-- `git`, `folder` and uploaded packages are always unverified. For a folder, core reads its manifest
-  and digests its files (path, mode and bytes, `.git` left out); for git, it clones to a temporary
-  folder and sets `gate.source.commit`; for an upload, it unpacks to its working folder. None
-  installs anything before consent.
-- A folder or file core cannot install (no manifest at its top, over 10000 entries or 512 MiB, a link
-  that leaves it, special entries, a broken archive) gets no gate: 422 `refused`.
-- Core refuses a package whose manifest adds kinds or permissions its version 1 registry entry does
-  not list, or reads prompts when the entry does not say `reads_prompt`.
+verified) and `notice`, the text to show. To install exactly what was shown, send the gate's
+`version` and its `sha256` as `expect_sha256`; different files are 409 `changed`. `git`, `folder` and
+uploaded packages are always unverified.
 
 **Every source goes through the same steps.** Core resolves, fetches, checks the digest the index
 pins, unpacks or copies, checks the manifest, stages the files and switches as a config change does.
 A failed check installs nothing.
 
 - **Limits.** An index arrives within 30 seconds and is at most 8 MiB. An archive arrives within 10
-  minutes with exactly the listed size, at most 512 MiB. A download idle for 30 seconds stops. A
-  clone finishes within 5 minutes, under 1 GiB and 40000 entries.
-- **Archives** refuse absolute paths, `..`, backslashes, links, special entries, folder entries with
-  data, over 10000 entries or 512 MiB unpacked (plus 40 MiB of headers).
-- **Folders and clones** follow a link only when it points at a file inside; `.git` is skipped.
+  minutes with exactly the listed size, at most 512 MiB and 10000 entries. A clone finishes within 5
+  minutes, under 1 GiB.
+- **Files.** Archives, folders and clones hold only regular files and folders inside the package;
+  `.git` is skipped.
 - `enable` enables it; installing another version of an enabled package keeps it enabled. A new
   package that fails to start stays installed and disabled, with 422 `refused`.
 - Another version replaces the installed one: the new one starts before the old drains, and the old
@@ -1233,14 +809,9 @@ A failed check installs nothing.
 - Another source for an installed package is 409 unless `replace`. Other files under the same
   version are 422 unless `replace`. The same version with intact files changes nothing.
 
-200 `{"package"}`, with `notice` when a virtual model clashes with another enabled package's (the
-package whose ID sorts first wins); upload, enable and update give the same `notice`. 400 for a bad
-`source`; 404 when no registry has it; 409 for another source; 422 for a bad ID or version, no
+200 `{"package"}`, with `notice` when a virtual model clashes with another enabled package's. 400 for
+a bad `source`; 404 when no registry has it; 409 for another source; 422 for a bad ID or version, no
 release for this platform, no `git` program, or a failed check; 502 `fetch_failed`.
-
-One package change runs at a time, through the same steps as a config change, so a config that does
-not load refuses it too. Replaced files are set aside with a journal in the packages folder's
-`.staging` folder; a change cut off part way is repaired at the next start.
 
 ### Upload a package file
 
@@ -1261,40 +832,20 @@ A trial's log lines are sent as `package.log` [events](#events).
 
 ### Updates, pins and rollback
 
-**Checking.** `POST /packages/updates/check` reads every registry and the index of each package
-installed from a URL or GitHub release (the latest release's), applies revocations, and records the
-result in `state/updates.json`. The update offered is the first release the index lists, newest
-first, that runs here, is listed before the installed version, and is higher by Semantic Versioning
-(`2.0.0-rc.1` is lower than `2.0.0`). When the installed version is not listed or either version is
-not `MAJOR.MINOR.PATCH`, nothing is offered. Packages from git, folders or files, and pinned
-packages, are not checked. An offer is listed (and is the package's `update`) only while the package
-is still at `installed`, not pinned, and not offering the version it was rolled back from.
+What each does for a person is in the [extensions guide](../user/extensions.md#updates).
 
-**Daily check.** With `packages.update_check` on, core checks at start when the last check is a day
-old, then every 24 hours. With `packages.auto_update` also on, after a daily check it installs
-updates only for `verified` packages whose new release is `verified` by the same signer and not
-pinned, and only the archive digest that check offered. Core reads both switches before each install.
-Neither runs in safe mode. Without the switch, core reads only its bundled registry, once per new
-build. A check a person asks for never installs.
-
-**Installing an update** goes through `POST /packages` for the offered version, consent gate
-included.
-
-**Previous version.** After installing another version, `previous` holds the one replaced:
-`version`, `source`, `registry`, `url`, `sha256`, `fingerprint`, `tier`, `signer`, `revoked`,
-`installed_at`.
-
-**Rollback** switches to `previous` through the same steps, after reading its index for revocations
-(if the index cannot be read, it goes ahead on known revocations and says so in `notice`) and
-checking its files against the recorded fingerprint. The package keeps its enabled and pinned
-state, gets `rolled_back` (`{"from", "reason", "at"}`) and has no `previous` afterwards.
-
-**Automatic rollback.** When an enabled package is quarantined after repeated crashes within 10
-minutes of `installed_at`, and has a `previous` no known revocation covers, core rolls back by itself
-and records the reason. It never rolls back twice.
-
-**Pins.** A pinned package is offered no update and none installs. `POST /packages/{id}/pin` with
-another `version` installs it first (422 for git, folder or file packages, which hold one version).
+- **Checking** (`POST /packages/updates/check`, or once a day with `packages.update_check`) reads
+  every registry and the index of each package installed from a URL or GitHub release, applies
+  revocations, and offers the first release the index lists that runs here, is listed before the
+  installed version, and is higher by Semantic Versioning. Packages from git, folders or files, and
+  pinned packages, are not checked.
+- **`previous`** holds the version an install replaced: `version`, `source`, `registry`, `url`,
+  `sha256`, `fingerprint`, `tier`, `signer`, `revoked`, `installed_at`.
+- **Rollback** switches to `previous` after reading its index for revocations (if the index cannot be
+  read, `notice` says so) and checking its files. The package keeps its enabled and pinned state, gets
+  `rolled_back` (`{"from", "reason", "at"}`) and has no `previous` afterwards. Core rolls back by itself,
+  once, when an enabled package is quarantined within 10 minutes of its install.
+- **Pinning** to another `version` installs it first (422 for git, folder or file packages).
 
 ## Accounts
 
@@ -1446,18 +997,8 @@ a refusal.
 #### Quota readings
 
 Core holds one reading per account: the last one read from the provider (`source` `check`), updated
-by each reply that shows quota (`reply`; Claude and Codex read rate-limit headers and stream events).
-A reply replaces only the limits it showed. Core reads quota itself only when it has no reading, a
-window has reset, the reading is older than `routing.quota_refresh_ms`, or now and then for what
-replies do not show.
-
-Readings are kept in `state/quota.json`, and history in `state/quota-history.jsonl` for 30 days and
-64 MiB: at most one per account every 5 minutes, plus each one where the plan, the set of limits, a
-reset or whether a limit is used up changed. Past 64 MiB, the oldest go down to 56 MiB. History has
-no `raw`. Removing an account removes its readings.
-
-Every UI shows the share left: 100 minus the share used, whole percent, `0%` only when used up and
-at least `1%` while any remains. Pooled views count only the provider's serving pool.
+by each reply that shows quota (`reply`). It keeps the readings of the last 30 days, at most one per
+account every 5 minutes, without `raw`. Removing an account removes its readings.
 
 #### Banked resets
 
@@ -1598,17 +1139,9 @@ With `account`, the reply is for a request pinned to it: that account alone in `
 
 ### Session pins
 
-A pin sends every request of a session (the key [session affinity](config.md) reads) for a model the
-account serves to that account alone, as `X-Pluxy-Account` would. A request whose session is not
-pinned follows its parent's (`X-Parent-Session-Id`, or Claude Code's `parent_session_id`). Requests
-for other models route as usual. While the account cannot take the request, it fails with the
-error a pinned request gets and a message naming the pin and how to remove it (`unpin_session`, or
-`pluxy session unpin <session>`). While its provider is off, the pin does not apply.
-
-Pins are keyed by the session value alone, across client keys and models. Each request extends the
-pin by `routing.session_affinity.ttl_ms`. A pin ends when removed, when the account goes, when core
-restarts (pins live in memory), or after that long without requests. At most 10000 are kept. Pins
-work with affinity on or off.
+A pin sends every request of a session for a model the account serves to that account alone, as
+`X-Pluxy-Account` would. When it applies and when it ends is in
+[routing.md](../internals/routing.md#session-pins). At most 10000 are kept.
 
 ## Usage
 
@@ -1665,14 +1198,10 @@ to 2 days, a day beyond, and 60 one-minute steps with no range.
 **Cost.** `cost_usd` is the cost at the provider's list price when the request was recorded; later
 price changes do not alter it. `price` holds what was used: `model`, `source` (`models.dev` or
 `config`), rates per million tokens (`input`, `output`, `cache_read`, `cache_write`,
-`cache_write_1h`, `reasoning`) and `above_tokens` when a long-context price applied. Cache reads are
-priced at `cache_read`, cache writes at `cache_write` (one-hour writes at `cache_write_1h`; core adds
-Anthropic's, twice the input price), reasoning at `reasoning` when listed. An upstream-reported cost
-(OpenRouter's `usage.cost`) wins over every price, with `cost_source` `upstream`. A price under
-`models.prices` comes before the catalogue and prices any account. Core looks a model up by the name
-asked, then the name answered, also without a date suffix, `[1m]`, a trailing effort or `-thinking`;
-it never guesses from a similar name. OpenAI-compatible accounts have no price without a configured
-one or an upstream cost. `cost_missing` is `no_price` or `no_tokens`.
+`cache_write_1h`, `reasoning`) and `above_tokens` when a long-context price applied. A cost the
+upstream reported (OpenRouter's `usage.cost`) wins over every price, with `cost_source` `upstream`; a
+price under `models.prices` comes next, then the catalogue. An OpenAI-compatible account has no price
+without one of the first two. `cost_missing` is `no_price` or `no_tokens`.
 
 ## Logs
 
@@ -1765,15 +1294,10 @@ found, and plain `http` was not tried). 409 on a home or a pluxy linked or waiti
 
 ### POST /home/take-over
 
-Checks every record first: each must be one of a home's own sign-ins with a valid ID, extension,
-labels, identity, routing fields and secret, with no ID twice and no ID another account uses here
-(lent accounts excepted). Only then does it unlink from the old home and add the sign-ins as its own.
-
-A record that shows the home took an account this pluxy is still moving to it (it names the move,
-or holds the same refresh token) replaces the paused copy, unless it needs a new sign-in or is on
-hold while the paused copy has another refresh token. Every other pending move is cancelled. A record
-this pluxy already holds (same extension and credential, or same identity while its copy works) is
-skipped.
+Checks every record first: each must be one of a home's own sign-ins, with no ID twice and no ID
+another account uses here (lent accounts excepted). Only then does it unlink from the old home and
+add the sign-ins as its own. A record this pluxy already holds is skipped, and a move still pending
+to the old home is cancelled.
 
 Replies `{"accounts", "moves_cancelled", "unlinked", "home_told"}`. 409 when this pluxy is a home,
 an ID is in use, or its own copy of a record's account is off, `reauth_required` or on hold; 400 for
@@ -1783,11 +1307,8 @@ fails after the unlink, the added sign-ins are removed and the error says the li
 ## Network
 
 How other computers reach core. Each method is one way: `local`, the network this computer is on, and
-`tailscale`, through the Tailscale on this computer. Core reads Tailscale with
-`tailscale status --json` and `tailscale serve status --json` (never Funnel), one read at a time,
-waiting at most 10 seconds (`no_answer` after). Sharing runs `tailscale serve --bg` and
-`tailscale serve ... off`, waiting at most 20 seconds. Which `tailscale` program core runs is in
-[config.md](config.md).
+`tailscale`, through the Tailscale on this computer, which core reads and changes with the
+`tailscale` command (`serve`, never Funnel).
 
 | Call | What it does |
 | --- | --- |
@@ -1804,11 +1325,8 @@ body that is not a JSON object or has unknown options. For `tailscale`, 409 with
 504, or a 502 after Tailscale took the change, may leave core shared, which `GET /network` shows as
 `trouble` until core finishes it, and `DELETE` removes. The port and scheme are in [cli.md](cli.md).
 
-The share is recorded in `state/tailscale-share.json` and lasts until `DELETE`, including while core
-is stopped and after a reboot. `DELETE` removes only core's own route (path `/` of its port, while it
-forwards to core). With no `tailscale` program at all it removes only the record; a `PLUXY_TAILSCALE`
-naming a missing program is 409 `not_installed`. Unsharing ends the link connections of devices that
-came through the share.
+The share lasts until `DELETE`, including while core is stopped and after a reboot. `DELETE` removes
+only core's own route, and ends the link connections of devices that came through the share.
 
 ### Network methods
 
@@ -1831,18 +1349,19 @@ and nothing encrypts it) or `no_address`. `peers` is empty. `detail` is `{"liste
 **`tailscale`.** `state` is `running`, `not_installed`, `not_running` (on a Mac, also a disabled
 network extension), `no_access`, `logged_out`, `needs_approval`, `stopped`, `starting`, `other_user`
 (Windows) or `unknown`. `problem.code` is the state's name, `magic_dns_off`, `no_answer` or
-`tailscale_failed`. `notes` may hold `https_off`, a failed `tailscale serve status` code,
-`userspace_networking` (this computer's own connections to tailnet addresses do not go through
-Tailscale, so pluxy sends no plain `http` to them; tailnet machines still reach a core listening on
-`127.0.0.1` or every address) and `devices_at_loopback` (core is shared where it cannot tell
-devices behind the share apart: on Windows when the service is not LocalSystem, on macOS unless it
-can tell Tailscale runs as root, which the Standalone app and open-source `tailscaled` do and the Mac
-App Store app does not). `addresses` are the share's address first, then the MagicDNS name and
-tailnet IPs with core's port when core listens where the tailnet reaches. `peers` are tailnet
-machines, online first, without Mullvad exit nodes. `detail` is `{"program", "version", "tailnet",
-"magic_dns", "https", "login_url", "self", "serve"}`; `serve` lists what Tailscale serves, one entry
-per port and path: `port`, `scheme` (`http`, `https`, `tcp`, `tls-terminated-tcp`), `host`, `path`,
-`target`, `funnel` and `foreground`.
+`tailscale_failed`. `notes` may hold:
+
+- `https_off`: the tailnet has no HTTPS certificates;
+- `userspace_networking`: this computer's own connections to tailnet addresses do not go through
+  Tailscale, so pluxy sends no plain `http` to them;
+- `devices_at_loopback`: core is shared where it cannot tell the devices behind the share apart;
+- the code of a failed `tailscale serve status`.
+
+`addresses` are the share's address first, then the MagicDNS name and tailnet IPs when core listens
+where the tailnet reaches. `peers` are tailnet machines, online first. `detail` is `{"program",
+"version", "tailnet", "magic_dns", "https", "login_url", "self", "serve"}`; `serve` lists what
+Tailscale serves, one entry per port and path: `port`, `scheme` (`http`, `https`, `tcp`,
+`tls-terminated-tcp`), `host`, `path`, `target`, `funnel` and `foreground`.
 
 ## Events
 
@@ -1987,61 +1506,3 @@ or `ink`; `density` 0.5 to 2; `layout` options `frame` (`inset`, `flat`), `nav` 
 `top`), `list` (`table`, `cards`), `detail` (`side`, `below`), `width` (`wide`, `full`, `narrow`) and
 `tabs` (`top`, `side`). Empty values mean the theme's own. Windows read it again when they come to
 the front.
-
-## What client replies carry
-
-The client API's replies use the same names as `GET /route` and usage events (except that
-`GET /route` reports a paused provider's account as `cooling` with reason `paused`).
-
-- **Trace ID.** Every reply that passed the client key check has `X-CPA-TRACE-ID`: UTC time
-  (`YYYYMMDDhhmmss`), a hyphen and 16 hex digits, such as `20261109061500-3f9a0c2e5b7d4e18`. A reply
-  refused for its key (401, 403) has none. A Responses WebSocket's handshake has one, shared by all
-  its turns.
-- **Size.** A request body is at most 24 MiB (413). On a Responses WebSocket a larger message closes
-  the socket (1009); a turn whose merged conversation is larger gets an `error` message with 413.
-- **Routing headers.** Once a request reached an account, its reply (or error) has `X-Pluxy-Account`
-  (public ID), `X-Pluxy-Provider`, `X-Pluxy-Model` and `X-Pluxy-Attempts`, for the last account
-  tried. `routing.explain: false` removes these and the `pluxy` member (the trace ID stays).
-- **The `pluxy` error member.** A request that fails before a reply starts gets its usual error with
-  a `pluxy` member:
-
-```json
-{"error": {"code": "model_cooldown", "message": "...", "type": "rate_limit_error",
-  "pluxy": {"trace": "20261119120000-9f2c0a5b7d4e1830",
-    "tried": [{"account": "acc_4e26e0c2", "provider": "pluxy/codex", "model": "gpt-6.1-sol", "result": "quota"}],
-    "left_out": [{"account": "acc_306dcbdb", "state": "exhausted", "until": "2026-11-19T17:00:00Z"},
-                 {"account": "acc_0702c008", "state": "needs_login"}]}}}
-```
-
-`result` is one of core's error codes, or `error`. `state` is the account's health state, or
-`paused`, `busy`, `skipped` (cut off by `max_attempts` or `max_accounts`), `quota_only`,
-`paid_usage` or `other_pool`. It holds codes and times, never an upstream's words. A turned-off or
-signed-out account appears only when it serves the model at the model's provider. Core logs the same
-lists. A request pinned to a quota-only account fails with 404 `account_quota_only`; to an unknown
-account, 404 `account_not_found`.
-
-- **Stop or retry.** When no account can take the request for more than 5 minutes, or until a person
-  acts, the error has `X-Should-Retry: false` and no `Retry-After`. A shorter wait keeps
-  `Retry-After`. With `routing.quota_response_mode: retryable`, a quota out until a known reset keeps
-  `Retry-After` (at most 366 days) and `X-Should-Retry: true`.
-- **Paused provider.** When the only accounts left wait because their provider was paused
-  (`routing.pause_provider_after`), the error is 503 `provider_paused` with `Retry-After` at the next
-  try.
-- **Quota resets.** When every account is out of quota until a reset the upstream named (and the mode
-  is not `retryable`), the error carries `resets_at` (Unix seconds) and `reset_seconds`. A reset is
-  told only when no rate limit or cooldown ends at the same time or later. More than 5 minutes away,
-  it is the usage-limit reply: 429, `X-Should-Retry: false`, code `model_cooldown`, type
-  `usage_limit_reached`, `reset_time` (`2h0m0s`); Anthropic clients get `rate_limit_error` with
-  `(reset after 2h0m0s)` in the message. With the window known, Codex clients also get
-  `X-Codex-Primary-*` (under a day) or `X-Codex-Secondary-*` headers.
-- **Anthropic rate-limit headers.** Anthropic clients (Messages and `count_tokens`) get
-  `anthropic-ratelimit-unified-*` headers on that reply: `status` and `overage-status` `rejected`,
-  `reset`, and with a known window `representative-claim` (`five_hour` or `seven_day`) with its
-  `5h-` or `7d-` `status` and `reset`. A success carries the serving account's own headers, and so
-  does a refusal when only one account could take the request. Claude Code shows them when it treats
-  pluxy as a Claude gateway (its `ANTHROPIC_AUTH_TOKEN` is a JWT with `aud` `claude-gateway`).
-- **Responses WebSocket.** A turn that fails without an `error` message gets a `response.failed`
-  event (`status` `failed`, `error` with `code`, `message` and `pluxy`), then the socket closes with
-  1011. `code` is `rate_limit_exceeded` or `server_error`, which Codex retries. The usage-limit reply
-  and other stopping 429s come as an `error` message with `Retry-After` or `X-Should-Retry` in its
-  `headers`.

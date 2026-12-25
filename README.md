@@ -21,12 +21,13 @@ a command-line tool, a web panel and a desktop app.
 
 ## Quick start
 
-These steps build core with its web panel, providers and coding-tool add-ons. To build the desktop
-app with its own core instead, follow the [local build guide](desktop/README.md#the-local-build).
+These steps build core with its web panel, providers and coding-tool add-ons on Linux or macOS. To
+build the desktop app with its own core instead, on Windows too, follow the
+[local build guide](desktop/README.md#the-local-build).
 
 ### Build and start core
 
-On Linux or macOS, install [Git](https://git-scm.com/downloads), [Go](https://go.dev/dl/) 1.26.12
+Install [Git](https://git-scm.com/downloads), [Go](https://go.dev/dl/) 1.26.12
 or newer, [Bun](https://bun.sh) 1.4.3 and [Rust](https://rustup.rs) 1.90 or newer.
 
 ```bash
@@ -76,10 +77,12 @@ Press Ctrl-C in the first terminal to stop core. To keep it running in the backg
 - [Connect coding tools](docs/user/coding-tools.md), [add accounts](docs/user/accounts.md) and
   [choose how requests are routed](docs/user/routing.md)
 - [Check usage and failed requests](docs/user/usage.md)
-- [Link several computers](docs/user/devices.md), or connect the [desktop app](desktop/README.md)
-  to a core on another computer
-- Use the OpenAI, Anthropic, Gemini and Codex APIs: pluxy translates between them
-- [Write an extension](docs/develop/extensions.md)
+- [Reach pluxy from other computers](docs/user/remote-access.md), or
+  [link devices](docs/user/devices.md) that share your accounts
+- [Use the desktop app](docs/user/desktop-app.md)
+- [Install extensions](docs/user/extensions.md), or [write one](docs/develop/extensions.md)
+- [Call the API](docs/reference/client-api.md) in OpenAI's, Anthropic's or Gemini's format, for any
+  model
 
 All documentation is indexed in [docs/README.md](docs/README.md). To work on pluxy, read
 [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -1,8 +1,8 @@
 # Install pluxy
 
 pluxy has two parts you install separately: core, the `pluxy` program that runs the proxy and
-serves the web panel, and an optional Linux desktop app that manages a core on this computer or
-another one. To run pluxy before the first release, [build it from source](../../README.md#quick-start).
+serves the web panel, and an optional Linux [desktop app](desktop-app.md) that manages a core on this
+computer or another one. To run pluxy before the first release, [build it from source](../../README.md#quick-start).
 
 ## Downloads
 
@@ -86,7 +86,8 @@ pluxy setup
 
 When core is not running, setup asks where pluxy should run (this computer, another computer, or
 this computer as a [device](devices.md) of your home) and starts it in the background, as a
-[background service](background-service.md) where the system has a service manager. Then it walks through these steps, asking at each:
+[background service](background-service.md) where the system has a service manager. Then it walks
+through these steps, asking at each:
 
 1. **Found**: what it found on this computer: coding tools, their sign-ins, a CLIProxyAPI setup.
 2. **Switch**: only when it found CLIProxyAPI. See
