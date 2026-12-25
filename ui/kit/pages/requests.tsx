@@ -402,8 +402,7 @@ export function RequestsPage() {
     });
   });
   usePoll(catchUp, FOLLOW_POLL_MS, !following);
-  useCoreEvents(["config.changed"], (signal) => {
-    if (signal.kind !== "event") return;
+  useCoreEvents(["config.changed"], () => {
     settings.reload();
     keys.reload();
   });

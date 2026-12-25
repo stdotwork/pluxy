@@ -119,6 +119,10 @@ export class FakeNode {
     return false;
   }
 
+  closest() {
+    return null;
+  }
+
   showModal() {}
   close() {}
 

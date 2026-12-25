@@ -214,7 +214,8 @@ The desktop app's webview never holds the management key: the Rust side (`core_c
 sends only to `<core>/v0/management/...`. For a core the app runs itself it uses core's local key
 instead. Both builds follow core's event stream (`GET /v0/management/events`) through one
 subscription per window (`ui/kit/events.ts`), so pages reload when core reports a change instead of
-polling.
+polling. A hidden panel tab closes its stream, because a browser allows six HTTP/1.1 connections per
+host and six open tabs would leave none for a seventh.
 
 The app also ages its idle connections to core by the wall clock (`kept_connection.rs`), because the
 clock `ureq` ages them by stands still while Linux and macOS sleep: a call after waking would wait
