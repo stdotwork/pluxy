@@ -9,13 +9,17 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/stdotwork/pluxy/internal/configdoc"
 	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/internal/server"
 )
 
-const LocalKeyFile = "local-management-key"
+const (
+	LocalKeyFile  = "local-management-key"
+	localKeyRetry = time.Second
+)
 
 var hashKey = server.HashKey
 
@@ -25,9 +29,27 @@ func LocalKeyPath(configPath string) string {
 
 func (c *Core) writeLocalKey() {
 	path := LocalKeyPath(c.opts.ConfigPath)
-	if err := private.WritePath(path, []byte(c.localKey+"\n"), private.WriteOptions{}); err != nil {
-		log.Printf("warning: core's local key could not be written to %s, so pluxy commands on this computer need --key or PLUXY_MANAGEMENT_KEY: %v", path, err)
+	write := func() error { return private.WritePath(path, []byte(c.localKey+"\n"), private.WriteOptions{}) }
+	err := write()
+	if err == nil {
+		return
 	}
+	log.Printf("warning: core's local key could not be written to %s, so until it is, pluxy commands on this computer need --key or PLUXY_MANAGEMENT_KEY: %v", path, err)
+	c.bgWG.Go(func() {
+		retry := time.NewTicker(localKeyRetry)
+		defer retry.Stop()
+		for {
+			select {
+			case <-c.bgCtx.Done():
+				return
+			case <-retry.C:
+			}
+			if write() == nil {
+				log.Printf("core's local key is now written to %s", path)
+				return
+			}
+		}
+	})
 }
 
 func (c *Core) removeLocalKey() {
