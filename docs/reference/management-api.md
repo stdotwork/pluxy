@@ -261,10 +261,8 @@ Each entry is `{"id", "kind", "account", "at", "by", "why", "hash", "sections", 
 | `sections` | Top-level keys that changed (for accounts and the appearance, the settings) |
 | `current` | Marks the version in use now |
 
-An account entry keeps `extension`, `added`, `label`, `disabled`, `priority`, `weight`,
-`quota_only`, `spend_paid_usage`, `disable_cooling`, `max_concurrency`, `request_retry`, `prefix`,
-`models`, `excluded_models`, `model_alias`, `proxy_url`, `proxy_login`, `headers`, `timeouts` and
-`settings`. The first change to an account or the appearance also keeps how it was before, by `core`.
+An account entry keeps its label, whether it is turned off, its routing fields and its `settings`. The
+first change to an account or the appearance also keeps how it was before, by `core`.
 
 **Restore** puts a version back as a new change:
 
@@ -649,9 +647,9 @@ real import into a core running on a `config.yaml`.
   "dry_run": true,
   "brought": [{"what": "auth file", "name": "codex-work@example.com.json", "as": "pluxy/codex account codex-work-example.com"},
               {"what": "routing.strategy"}],
-  "changed": [{"what": "server.host", "from": "(not set: every interface)", "to": "127.0.0.1:8317",
-               "why": "core keeps listening on 127.0.0.1:8317: listen cannot change while core runs",
-               "keep_with": "\"listen\": \"0.0.0.0:8317\" in pluxy's config file, then restart core"}],
+  "changed": [{"what": "server.host", "from": "(not set: every interface)", "to": "127.0.0.1:7589",
+               "why": "core keeps listening on 127.0.0.1:7589: listen cannot change while core runs",
+               "keep_with": "\"listen\": \"0.0.0.0:7589\" in pluxy's config file, then restart core"}],
   "not_brought": [{"what": "auth file", "name": "gemini-user.json", "why": "..."}],
   "needs": [{"pick": "pluxy/codex", "why": "3 accounts need it"}]
 }

@@ -80,7 +80,7 @@ A package is a folder with a manifest named `pluxy-extension.json` at its top:
 | `summary` | Required. One sentence saying what the package adds, for someone who does not know the provider. One line, at most 300 characters. |
 | `requires` | What the package needs of core. `core` is the oldest core version it runs on, as `1.2.3`; an older core refuses to install it. A build with no release version, such as a source build, does not check. |
 | `permissions` | What the program may read and do through [host calls](#host-calls) and [events](#events-and-host-calls): any of `accounts.read`, `quota.read`, `usage.read`, `notify`, `generate` and `routing.write`. Core shows them before an install, and refuses a call or event whose permission the package did not list. |
-| `contributes` | What the package adds, by kind ([Contributions](#manifest-version-2)). |
+| `contributes` | What the package adds, by kind ([Contributions](#contributions)). |
 | `ui` | Pages the panel shows for the package, with their own `version`. Core serves them on a separate origin (`internal/pages/pages.go`); `ui/kit/extensions/channel.ts` defines the page channel. Needs a program. |
 | `config` | The schema of the package's settings, with its own `version`; the panel draws a form from it, and `internal/extconfig/schema.go` defines what it may hold. A program that lists `attach` gets the values over its [attach connection](#the-attach-connection). Needs a program. |
 
@@ -92,7 +92,7 @@ coding-tool add-on. Only pluxy's own add-ons use version 1's `app` section, whic
 [desktop/app-host](../../desktop/app-host/README.md) describes; core refuses every other app-only
 package.
 
-### Manifest version 2
+### Contributions
 
 A version 2 package declares what it adds under `contributes`, so core can check and show it before
 anything runs. A package may contribute and have a program, or contribute alone with neither
@@ -446,6 +446,7 @@ retryable once any of it may have been written, since a second attempt could mak
 
 Core also ends a `refresh`, `lease`, `use_reset`, `models` or `quota` call after 1 minute, a `check`
 after 30 seconds and a `login` after 15 minutes, whatever the account's `timeouts` say.
+
 ## The request
 
 A request is an ordered list of typed items plus options, modelled on the prompt types of Vercel's
@@ -1221,6 +1222,7 @@ base64 group. The body is otherwise text: send it as it should reach the client.
 An `error` before `response.start` is routed as for `generate`: core tries another account when it is
 retryable, and otherwise answers the client with it. An `error` after `response.start` ends the body
 where it is; a `text/event-stream` body then gets a last `error` event.
+
 ### Sessions
 
 (0.1) A session is a run of requests that needs the same upstream connection, on the same account,
@@ -1593,6 +1595,7 @@ HTTP request through `sdk.Upstream`.
 upstream HTTP request and WebSocket handshake the call makes, in one `diagnostic` frame before the
 terminal event. A call without `capture` records nothing. In Go, `sdk.Upstream` does all of this; a
 request made with `sdk.Uncaptured(ctx)` is sent the same way but not recorded.
+
 ```json
 {"type": "diagnostic", "diagnostic": {"upstream": [
   {"request": {"time_ms": 1794268800123, "method": "POST", "url": "https://api.openai.com/v1/chat/completions",
@@ -2131,6 +2134,7 @@ core restarts the program. The SDK also lists `attach` when `Events`, `Attached`
 
 (0.42) The attach connection carries the events core publishes to the programs that listen to them,
 and the calls programs make into core.
+
 ### Listening to events
 
 A package lists the event types its program wants in `contributes.events`, with the permission each

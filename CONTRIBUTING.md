@@ -18,7 +18,7 @@ up, building, testing and opening a pull request. For how the code fits together
 
 ## Set up
 
-You need Go at the version in `go.mod`. For the UI kit and the panel, [Bun](https://bun.sh) 1.4.3. For
+You need Go at the version in `go.mod` (a newer `gofmt` formats some files differently). For the UI kit and the panel, [Bun](https://bun.sh) 1.4.3. For
 the desktop app and `coding-tools`, Rust 1.90 or newer; on Linux the app also needs the WebKitGTK 4.1
 and libayatana-appindicator development packages.
 

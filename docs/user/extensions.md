@@ -92,15 +92,14 @@ The panel shows a form for the same settings on the extension's page.
 
 ## Keep the prompt cache warm
 
-Anthropic drops a prompt cache an hour after it was last read, and the next message then pays for the
-whole context again. `pluxy/cache-keeper` prevents that: while a chat's last message is less than
-`keep_hours` old, it sends the chat's last request again every `interval_minutes`, asking for one
-token of output, so the cache is read and its hour starts again.
+Anthropic drops a 1-hour prompt cache when nothing has read it for an hour, and the next message then
+pays for the whole context again. `pluxy/cache-keeper` prevents that: while a chat's last message is
+less than `keep_hours` old, it sends the chat's last request again every `interval_minutes`, asking for
+one token of output, so the cache is read and its hour starts again.
 
-It keeps only Claude chats that ask for the 1-hour cache. It leaves
-out subagents and chats with a fixed thinking budget. Its Home card lists the chats it keeps, without
-their prompts. The requests it sends count toward your quota, and show in Usage under the package's
-name.
+It keeps only Claude chats that ask for the 1-hour cache, and leaves out subagents and chats with a
+fixed thinking budget. Its Home card lists the chats it keeps, without their prompts. The requests it
+sends count toward your quota, and show in Usage under the package's name.
 
 It can also start an account's next 5-hour usage window as soon as the last one resets, so the window
 is running, and resets sooner, by the time you start work. Turn that on with `start_windows=true`.
