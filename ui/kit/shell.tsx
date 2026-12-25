@@ -44,14 +44,27 @@ import {
   settingsLabel,
   splitHash,
 } from "./nav";
-import { createNotificationFeed, NOTIFICATION_EVENT, notificationToast } from "./notifications";
+import {
+  type CoreNotification,
+  createNotificationFeed,
+  hiddenNotificationToast,
+  NOTIFICATION_EVENT,
+  notificationToast,
+} from "./notifications";
 import { CopyButton } from "./pages/copyButton";
 import { SettingGroup, SettingsColumn } from "./pages/settingGroup";
 import { SetupReturn } from "./pages/setupReturn";
 import { SettingRow } from "./parts";
 import { answeredAgain, answeringToast } from "./parts/outages";
 import { backOnToast, turnedBackOn } from "./parts/turnOff";
-import { maskIdentifier, PrivacyContext, type PrivacyState, privacyMasks, usePrivacyOn } from "./privacy";
+import {
+  knownNames,
+  maskIdentifier,
+  PrivacyContext,
+  type PrivacyState,
+  privacyMasks,
+  usePrivacyOn,
+} from "./privacy";
 import type { PulseTarget } from "./pulse";
 import { createRefreshHub } from "./refresh";
 import { SettingsModal } from "./settingsModal";
@@ -555,13 +568,18 @@ export function Shell(props: {
   }, [signedIn, events, toasts]);
   useEffect(() => {
     if (!signedIn) return;
-    const feed = createNotificationFeed({ host, show: (n) => toasts.show(notificationToast(n)) });
+    const show = async (n: CoreNotification) => {
+      if (!privacy.on) return toasts.show(notificationToast(n));
+      const names = await knownNames(management).catch(() => undefined);
+      toasts.show(hiddenNotificationToast(n, names));
+    };
+    const feed = createNotificationFeed({ host, show: (n) => void show(n) });
     const unsubscribe = events.subscribe([NOTIFICATION_EVENT], feed.handle);
     return () => {
       unsubscribe();
       feed.stop();
     };
-  }, [signedIn, host, events, toasts]);
+  }, [signedIn, host, events, toasts, privacy, management]);
   const [gate, setGate] = useState<{ answered: boolean; first?: boolean }>({ answered: false });
   const [gateLate, setGateLate] = useState(false);
   const [hash, setShownHash] = useState(followMoved);

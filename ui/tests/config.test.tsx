@@ -646,6 +646,7 @@ test("the review hides a newly typed key or password, also in privacy mode, and 
   for (const privacy of [false, true]) {
     const w = world(undefined, ["rotateManagementKey"], privacy);
     const { root } = await w.config();
+    if (privacy) await press(buttonIn(root, "Show the file"));
     const typed =
       '{\n  "management_key": "brand-new-key-0123456789",\n  "proxy_url": "http://bob:hunter2pass@proxy.example:3128",\n' +
       '  "client_keys": ["sk-client-abcdef123456"],\n  "logs": {}\n}\n';

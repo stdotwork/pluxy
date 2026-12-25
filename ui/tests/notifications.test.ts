@@ -4,6 +4,7 @@ import type { Host, Reply } from "../kit/host";
 import {
   type CoreNotification,
   createNotificationFeed,
+  hiddenNotificationToast,
   notificationToast,
   parseNotification,
   REMEMBERED_NOTIFICATIONS,
@@ -176,4 +177,22 @@ test("a toast body keeps its line breaks, and the toast stack scrolls instead of
   expect(rule(".b-toast-body")).toContain("white-space: pre-line");
   expect(rule(".b-toast-stack")).toMatch(/max-height: 40dvh/);
   expect(rule(".b-toast-stack")).toContain("overflow-y: auto");
+});
+
+test("with names hidden, a notice names no account or computer, even when pluxy cannot read the names", () => {
+  const n = {
+    id: "n-4",
+    package: "acme/quota-alerts",
+    title: "Zorbax GmbH is running low",
+    body: "Zorbax GmbH (zorbax-id): 10% left on Marions-Laptop, owner@zorbax.example",
+    tone: "warn" as const,
+    account: "zorbax-id",
+    at: "2026-12-01T10:00:00Z",
+  };
+  const masked = hiddenNotificationToast(n, ["Zorbax GmbH", "Marions-Laptop"]);
+  expect(`${masked.title} ${masked.body}`).not.toMatch(/zorbax|marion|owner/i);
+  expect(masked.body).toContain("10% left");
+  const unread = hiddenNotificationToast(n, undefined);
+  expect(`${unread.title} ${unread.body}`).not.toMatch(/zorbax|marion|owner/i);
+  expect(unread).toMatchObject({ source: "acme/quota-alerts" });
 });

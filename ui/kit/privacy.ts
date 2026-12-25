@@ -1,5 +1,6 @@
 import { createContext } from "preact";
 import { useContext, useEffect, useState } from "preact/hooks";
+import type { Api } from "./api";
 import type { DevicesReply, LinkStatus } from "./api/devices";
 import type { Host } from "./host";
 import { useKit } from "./ui";
@@ -193,6 +194,14 @@ function computerNames(devices: DevicesReply, link: LinkStatus): string[] {
   ]);
 }
 
+export async function knownNames(
+  api: Pick<Api, "accounts" | "devices" | "linkStatus">,
+): Promise<string[] | undefined> {
+  const [accounts, devices, link] = await Promise.all([api.accounts(), api.devices(), api.linkStatus()]);
+  if (!accounts.body || !devices.body || !link.body) return undefined;
+  return [...accounts.body.accounts.flatMap(accountIdentities), ...computerNames(devices.body, link.body)];
+}
+
 export function useKnownNames(version?: unknown): string[] | undefined {
   const { api } = useKit();
   const { on } = usePrivacy();
@@ -203,13 +212,9 @@ export function useKnownNames(version?: unknown): string[] | undefined {
       return;
     }
     let live = true;
-    Promise.all([api.accounts(), api.devices(), api.linkStatus()]).then(
-      ([accounts, devices, link]) => {
-        if (!live || !accounts.body || !devices.body || !link.body) return;
-        const next = [
-          ...accounts.body.accounts.flatMap(accountIdentities),
-          ...computerNames(devices.body, link.body),
-        ];
+    knownNames(api).then(
+      (next) => {
+        if (!live || !next) return;
         setLabels((old) => (old && old.join("\n") === next.join("\n") ? old : next));
       },
       () => {},
