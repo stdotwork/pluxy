@@ -54,7 +54,7 @@ func Upstream(base *http.Transport) http.RoundTripper {
 	if base.MaxIdleConnsPerHost == 0 && base.MaxIdleConns > 0 {
 		base.MaxIdleConnsPerHost = base.MaxIdleConns
 	}
-	return upstreamTransport{base: base, proxies: &proxyPool{}}
+	return upstreamTransport{base: base, proxies: &proxyPool{}, gzipRefused: &sync.Map{}}
 }
 
 var upstreamUsed atomic.Bool
@@ -85,8 +85,9 @@ func refuseUpstream(call protocol.Call) *llm.Error {
 }
 
 type upstreamTransport struct {
-	base    *http.Transport
-	proxies *proxyPool
+	base        *http.Transport
+	proxies     *proxyPool
+	gzipRefused *sync.Map
 }
 
 func (t upstreamTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -117,6 +118,9 @@ func (t upstreamTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	}
 	if hasTimeouts(info) {
 		rt = timeoutTransport{next: rt, info: info}
+	}
+	if wantsGzipBody(req) {
+		rt = gzipTransport{next: rt, refused: t.gzipRefused}
 	}
 	if info.capture != nil {
 		return info.capture.roundTrip(rt, req)

@@ -147,6 +147,9 @@ the size of the body. Install times each rule on text made of its fixed start an
 - `sdk.RelayStream` holds a stream's start and keep-alive events until the first content arrives,
   so an error the upstream sends inside a 200 stream reaches core first and can still move to
   another account.
+- `sdk.WithGzipBody` compresses large request bodies. Use it only for a host known to accept them
+  (today Anthropic's API and Google's own hosts), never for a `base_url` someone set. A host that
+  answers 415 gets the request again uncompressed.
 - A secret a handler derives during a call is registered with `sdk.Redact`, which removes it from
   every frame the SDK writes.
 - A `check` never generates, and a quota read never spends from the plan.
