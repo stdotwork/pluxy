@@ -1,0 +1,44 @@
+# Devices
+
+One pluxy is the home and keeps the sign-ins. Pluxy on other computers links to it and serves requests
+with the home's accounts. Guide: [devices](../../../../docs/user/devices.md).
+
+## On one machine
+
+`pv up-linked 2` starts a home and two linked devices on loopback, with the real `pluxy/codex`
+extension against a fake Codex. `PV_CORE=device-1` aims a command at a device.
+
+| Do | Expect |
+| --- | --- |
+| `pv cli devices -- device list` | Both devices `online`, and which accounts are lent |
+| `PV_CORE=device-1 pv cli link -- link status` | `linked to your home` and `connection: online` |
+| `PV_CORE=device-1 pv cli accounts -- account list` | The home's account, source `from home` |
+| `PV_CORE=device-1 pv run chat -- sh -c 'curl ...'` for `gpt-6-luna` on `/v1/responses` | 200, answered by the lent account; the home's `usage events` names the device |
+| `pv panel journeys/devices.journey.ts` | Settings > Devices in each view, a device's details, and its usage |
+
+To test a lost connection, use the lab's control address, which `pv up-linked` prints:
+`curl -X POST <control>/home/stop`, then `/home/start`. Between the two, the device's `link status`
+says `offline` and what to check. Its requests count once after it reconnects.
+
+To link by hand, run `pluxy device add` on the home, then `pluxy link` on an unlinked core, and
+approve or decline its match phrase with `pluxy device approve` or `device decline`. Check the exit
+codes against the [CLI reference](../../../../docs/reference/cli.md), including a wrong phrase and a
+home that takes no link requests.
+
+## On a tailnet
+
+Finding a home, sharing it and the state of the network need Tailscale. Run them only in the
+repository's lab, a private network in Docker containers that never joins the machine's own tailnet:
+
+```bash
+go run ./tests/e2e/tailnetlab -devices 2          # the scripted scenario
+go run ./tests/e2e/tailnetlab -devices 2 -keep    # leaves the lab up until standard input closes
+```
+
+It needs Docker and `/dev/net/tun`, and says why when it skips. In the kept lab, use `docker exec` to
+drive `pluxy network status`, `network share tailscale`, `pluxy link` without an address, and Tailscale
+stopped on a device. The lab has no HTTPS certificates, so sharing over HTTPS needs a real tailnet:
+report it as not driven.
+
+`pv` gives its cores no `tailscale` program, so they never see the machine's own. `PV_TAILSCALE` names
+one to use instead.

@@ -30,7 +30,7 @@ function heights(page: Page) {
   return page.evaluate(() =>
     [
       ...document.querySelectorAll<HTMLElement>(
-        '.btn:not([data-size]), .b-button[data-size="small"], .b-button[data-variant="primary"], input[type="search"], input[type="text"], select',
+        '.btn:not([data-size]), .b-button[data-size="small"], .b-button[data-variant="primary"], .b-select[data-size="small"], input[type="search"], input[type="text"], select',
       ),
     ]
       .filter((el) => el.getBoundingClientRect().height > 0)

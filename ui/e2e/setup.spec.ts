@@ -144,7 +144,7 @@ test("a first run opens Setup, and its steps lead from Found to Home", async ({ 
   await expect(screen("done")).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "pluxy is ready" })).toBeFocused();
   await expect(screen("done")).toContainText("Claude Code uses pluxy.");
-  await expect(screen("done")).toContainText("Sends one short message through");
+  await expect(screen("done")).toContainText("Send one short message through pluxy.");
   await screen("done").getByRole("button", { name: "Send a test message", exact: true }).click();
   await expect(page.locator('[data-part="setup-test"][data-state="passed"]')).toContainText("It works:", {
     timeout: 20_000,

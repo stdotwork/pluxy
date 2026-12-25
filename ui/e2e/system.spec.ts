@@ -41,7 +41,7 @@ test("About shows the build and service command, Models the served models, and N
   const models = page.getByRole("region", { name: "Models your tools can ask for" });
   const alpha = models.locator('[data-part="model-group"]').filter({ hasText: "test/alpha" });
   await expect(alpha.getByText("alpha-model", { exact: true })).toBeVisible();
-  await expect(alpha).toContainText("alpha-1, alpha-2");
+  await expect(alpha.locator('[data-part="model-accounts"] li')).toHaveText(["alpha-1", "alpha-2"]);
   await expect(alpha).toContainText("1 model");
   const local = models.locator('[data-part="model-group"]').filter({ hasText: "test/local" });
   await expect(local.getByText("fake-model", { exact: true })).toBeVisible();
@@ -63,7 +63,11 @@ test("About shows the build and service command, Models the served models, and N
     new RegExp(`^Codex signed in with ChatGPT${core.base}/backend-api/codex`),
   ]);
   await expect(page.getByText("chatgpt_base_url")).toHaveCount(0);
-  await addresses(page).getByRole("link", { name: "Tools", exact: true }).click();
+  await page.getByRole("button", { name: "Addresses for other programs", exact: true }).click();
+  await page
+    .locator('[data-part="popover"][role="dialog"]')
+    .getByRole("link", { name: "Tools", exact: true })
+    .click();
   await expect(pageTitle(page)).toHaveText("Tools");
 });
 
@@ -131,7 +135,11 @@ for (const theme of THEMES) {
           );
           const main =
             document.querySelector('[data-part="settings"] .sm-body') ?? document.querySelector("main");
-          const small = [...document.querySelectorAll<HTMLElement>(".sm-body .btn, main .btn, header .btn")]
+          const small = [
+            ...document.querySelectorAll<HTMLElement>(
+              ".sm-body .btn, main .btn, header .btn, .sm-body .b-button, main .b-button",
+            ),
+          ]
             .filter((b) => b.getBoundingClientRect().height > 0)
             .filter((b) => b.getBoundingClientRect().height < control - 0.5)
             .map((b) => `${b.textContent}: ${b.getBoundingClientRect().height} < ${control}`);

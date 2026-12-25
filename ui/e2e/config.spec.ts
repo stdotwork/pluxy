@@ -2,7 +2,9 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, type Route, test } from "@playwright/test";
 import type { ConfigHistoryEntry } from "../kit/api/config";
+import type { LocalDetail, NetworkStatus } from "../kit/api/network";
 import type { CoreSettings } from "../kit/api/settings";
+import { measureContrast } from "./contrast";
 import {
   chooseSettingsSection,
   freePort,
@@ -107,8 +109,8 @@ test("config history requires a fresh review after another save", async ({ page 
   await openPanel(page, core, "/panel/#/settings/config-file");
   await signIn(page, core);
   const review = page
-    .locator('[data-part="setting-row"]')
-    .filter({ hasText: `Revision ${id} ·` })
+    .locator('[data-part="history-row"]')
+    .filter({ has: page.locator(".config-history-title", { hasText: new RegExp(`^Revision ${id} `) }) })
     .getByRole("button", { name: "Review" });
   const preview = page.getByRole("dialog", { name: `Restore revision ${id},` });
   const restore = preview.getByRole("button", { name: "Restore" });
@@ -584,7 +586,7 @@ test.describe("Replace key", () => {
     const hint = page.locator('[data-part="signin-where"]');
     await expect(hint).toBeVisible();
     await expect(hint).toHaveText(
-      "If you no longer have it, run pluxy key rotate-management --show-key on the computer pluxy runs on: it makes a new key and shows it once, and the old one stops working.",
+      "Lost it? Run pluxy key rotate-management --show-key on the computer pluxy runs on.",
     );
     await expect(page.getByRole("button", { name: "Replace key", exact: true })).toHaveCount(0);
     expect(attempts).toEqual(["POST"]);
@@ -919,6 +921,45 @@ test("a new port applies at once: the page says where pluxy answers now, and con
   expect((await settings()).listen).toBe(active);
 });
 
+test("opened to other computers, pluxy offers them the address core reports, never 0.0.0.0", async ({
+  page,
+}) => {
+  const active = (await settings()).listen;
+  const everywhere = active.replace(/^127\.0\.0\.1:/, "0.0.0.0:");
+  const home = active.replace(/^127\.0\.0\.1:/, "http://192.168.1.20:");
+  await page.route("**/v0/management/network", async (route) => {
+    const response = await route.fetch().catch(() => undefined);
+    if (!response) return route.abort();
+    const json = (await response.json()) as NetworkStatus;
+    for (const m of json.methods)
+      if (m.id === "local" && (m.detail as LocalDetail).listen === everywhere)
+        m.addresses = [{ url: home, kind: "home" }];
+    await route.fulfill({ response, json });
+  });
+  await openPanel(page, core, "/panel/#/settings/network");
+  await signIn(page, core);
+  await page.getByRole("switch", { name: "Open to other computers", exact: true }).check();
+  await expect.poll(async () => (await settings()).listen_after_restart).toBe(everywhere);
+  await expect(page.getByText(/need the new address\.$/)).toBeVisible();
+  await expect(page.getByRole("button", { name: `Copy ${everywhere}`, exact: true })).toHaveCount(0);
+
+  await row(page, "Address and port").getByRole("button", { name: "Restart pluxy now", exact: true }).click();
+  const listening = () =>
+    settings().then(
+      (s) => s.listen,
+      () => "restarting",
+    );
+  await expect.poll(listening).toBe(everywhere);
+  await expect(page.locator(".network-listen-main strong")).toHaveText(everywhere);
+  await expect(page.getByRole("button", { name: `Copy ${everywhere}`, exact: true })).toHaveCount(0);
+  await expect(page.getByText(`need the new address: ${home}`)).toBeVisible();
+  await expect(page.getByRole("button", { name: `Copy ${home}`, exact: true })).toBeVisible();
+
+  await core.mgmt("PATCH", "/settings", { listen: active });
+  await core.mgmt("POST", "/restart");
+  await expect.poll(listening).toBe(active);
+});
+
 test("turning remote management off while using pluxy from another computer says it would lock the person out, before saving", async ({
   page,
 }) => {
@@ -962,6 +1003,42 @@ test("a listen address only this computer can use, saved from another computer, 
   expect((await settings()).listen_after_restart).toBeUndefined();
 });
 
+test("a settings file on one line is shown indented and saved indented with only the edit changed", async ({
+  page,
+}) => {
+  await core.mgmt("PATCH", "/settings", { logs: { error_logs_max_files: 10 } });
+  const current = await core.mgmt<{ hash: string; content: string }>("GET", "/config");
+  const oneLine = JSON.stringify(JSON.parse(current.body.content));
+  expect((await core.mgmt("PUT", "/config", { base_hash: current.body.hash, content: oneLine })).status).toBe(
+    200,
+  );
+  const stored = (await core.mgmt<{ content: string }>("GET", "/config")).body.content;
+  expect(stored.trim()).not.toContain("\n");
+
+  await openPanel(page, core, "/panel/#/settings/config-file");
+  await signIn(page, core);
+  await expect(editor(page)).not.toHaveValue("");
+  const shown = await editor(page).inputValue();
+  expect(shown).toMatch(/^\{\n {2}"/);
+  expect(shown.split("\n").length).toBeGreaterThan(3);
+  expect(JSON.parse(shown)).toEqual(JSON.parse(stored));
+  await expect(page.getByRole("button", { name: "Review and save", exact: true })).toHaveCount(0);
+  await expect(page.locator('[data-part="code-editor"] [data-code="secret"]').first()).toBeVisible();
+
+  await editor(page).fill(shown.replace('"error_logs_max_files": 10', '"error_logs_max_files": 14'));
+  await page.getByRole("button", { name: "Review and save", exact: true }).click();
+  const review = page.getByRole("dialog", { name: "Review changes" });
+  await expect(review).toContainText("The file on disk is all on one line.");
+  await review.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
+  const saved = (await core.mgmt<{ content: string }>("GET", "/config")).body.content;
+  expect(saved.split("\n").length).toBeGreaterThan(3);
+  const before = JSON.parse(stored);
+  expect(JSON.parse(saved)).toEqual({ ...before, logs: { ...before.logs, error_logs_max_files: 14 } });
+  expect((await settings()).logs.error_logs_max_files).toBe(14);
+  await expect(page.getByRole("button", { name: "Review and save", exact: true })).toHaveCount(0);
+});
+
 test("Check for mistakes names the line and column of a mistake in the file", async ({ page }) => {
   await openPanel(page, core, "/panel/#/settings/config-file");
   await signIn(page, core);
@@ -980,5 +1057,60 @@ test("Check for mistakes names the line and column of a mistake in the file", as
 test("the log size row says that 0 means no limit", async ({ page }) => {
   await openPanel(page, core, "/panel/#/settings/logging");
   await signIn(page, core);
-  await expect(row(page, "Largest log size (MB)")).toContainText("0 means no limit");
+  const size = row(page, "Largest log size (MB)");
+  await size.getByRole("button", { name: "About Largest log size (MB)", exact: true }).click();
+  await expect(page.locator('[data-part="popover"][role="dialog"]')).toContainText("0 means no limit");
 });
+
+for (const theme of THEMES) {
+  for (const appearance of APPEARANCES) {
+    test(`the settings file's colours, line numbers and history are readable: ${theme || "pluxy/default"} in ${appearance}`, async ({
+      page,
+    }) => {
+      await prettyFile();
+      await core.mgmt("PUT", "/theme", { id: theme });
+      await page.emulateMedia({ colorScheme: appearance });
+      await openPanel(page, core, "/panel/#/settings/config-file");
+      await signIn(page, core);
+      await expect(editor(page)).not.toHaveValue("");
+      const text = await editor(page).inputValue();
+      await editor(page).fill(
+        text.replace(
+          /^\{/,
+          '{\n  "sample_number": 12,\n  "sample_flag": true,\n  "sample_key": "pluxy-redacted-0123456789abcdef01234567",',
+        ),
+      );
+      await page.getByRole("searchbox", { name: "Find in file" }).fill("sample");
+      await page.getByRole("button", { name: "Next", exact: true }).click();
+      await expect(page.locator('[data-code][data-mark="current"]').first()).toBeVisible();
+      await expect(page.locator('[data-part="history-row"]').first()).toBeVisible();
+      for (const kind of ["key", "string", "number", "literal", "punctuation", "secret"])
+        await expect(page.locator(`[data-code="${kind}"]`).first()).toBeAttached();
+      const parts = page.locator(
+        [
+          ".config-code-layer [data-code]",
+          ".config-gutter-lines",
+          ".config-find-count",
+          ".config-status > *",
+          ".config-history-what",
+          ".config-history-rev",
+          ".config-history-reason",
+          ".config-history-section",
+          ".config-history-when",
+          ".config-history-who",
+        ].join(", "),
+      );
+      const measured = await measureContrast(parts);
+      const texts = await parts.evaluateAll((all) =>
+        all.map(
+          (el) => `${el.getAttribute("data-code") ?? el.className}: ${el.textContent?.trim().slice(0, 24)}`,
+        ),
+      );
+      const low = measured
+        .map((m, i) => ({ text: texts[i], ...m }))
+        .filter((m) => m.ratio < 4.5)
+        .map((m) => `${m.text}: ${m.ratio.toFixed(2)}:1 (${m.fg} on ${m.bg})`);
+      expect([...new Set(low)]).toEqual([]);
+    });
+  }
+}

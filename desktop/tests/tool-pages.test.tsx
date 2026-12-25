@@ -263,7 +263,7 @@ describe("Connect and its key", () => {
       { id: "codex", label: "Codex", client_key: { client: "pluxy/codex-setup", core: { origin: CORE } } },
     ];
     const { ch, page } = await opened(TOOLS[0] as Tool, "not-configured", { secrets });
-    expect(page.text()).toContain("None yet. Connect makes one.");
+    expect(page.text()).toContain("None yet");
     await page.click("Connect Claude Code");
     expect(captures(ch).length).toBe(1);
     expect(applies(ch).map((w) => w.input.key)).not.toContain("elsewhere");
@@ -315,22 +315,10 @@ describe("the head, by state", () => {
       state: "not-configured",
     },
   ];
-  for (const [what, found, mode, word, line] of [
-    ["installed", scanned(true), "local", "Not connected", undefined],
-    [
-      "not installed",
-      scanned(false),
-      "local",
-      "Not installed",
-      "Claude Code is not installed on this computer. You can connect it now: it uses pluxy once installed.",
-    ],
-    [
-      "with pluxy on another computer",
-      scanned(true),
-      "remote",
-      "Not checked",
-      "pluxy cannot see whether Claude Code is installed on this computer. You can connect it now: it uses pluxy once installed.",
-    ],
+  for (const [what, found, mode, word] of [
+    ["installed", scanned(true), "local", "Not connected"],
+    ["not installed", scanned(false), "local", "Not installed"],
+    ["with pluxy on another computer", scanned(true), "remote", "Not checked"],
   ] as const) {
     test(`not connected, ${what}: ${word}, Connect, nothing to undo`, async () => {
       const ch = channel({ mode });
@@ -338,7 +326,6 @@ describe("the head, by state", () => {
       ch.reads[0]?.answer(claudeCode("not-configured"));
       await settle();
       expect(page.text()).toContain(word);
-      if (line) expect(page.text()).toContain(line);
       if (mode === "local") expect(page.text()).toContain("2.1.0");
       expect(page.canPress("Connect Claude Code")).toBe(true);
       expect(page.hasButton("Disconnect")).toBe(false);
@@ -447,12 +434,16 @@ describe("the head, by state", () => {
     identity: { link: null, parent: null, file: null },
     sha256: null,
   });
-  for (const [name, read, button, line] of [
+  for (const [name, read, button, line, about] of [
     [
       "Claude Code",
       { ...claudeCode("not-configured"), targets: [unmade(SETTINGS)], create_folder: "/home/me/.claude" },
       "Connect Claude Code",
-      "Claude Code has not run here yet. You can connect it now: Connect makes Claude Code's folder and puts pluxy's settings in it. When Claude Code first starts, it asks you to pick a text style and whether you trust your project folder, but not to sign in.",
+      "Claude Code has not run here yet. Connect makes its folder.",
+      [
+        "Before you start it",
+        "When Claude Code first starts, it asks you to pick a text style and whether you trust your project folder, but not to sign in.",
+      ],
     ],
     [
       "Codex",
@@ -464,7 +455,8 @@ describe("the head, by state", () => {
         create_folder: "/home/me/.codex",
       },
       "Connect Codex",
-      "Codex has not run here yet. You can connect it now: Connect makes Codex's folder and puts pluxy's settings in it.",
+      "Codex has not run here yet. Connect makes its folder.",
+      null,
     ],
     [
       "Pi",
@@ -476,7 +468,8 @@ describe("the head, by state", () => {
         create_folder: "/home/me/.pi/agent",
       },
       "Install plugin",
-      "Pi has not run on this computer yet. You can set it up now: Install plugin makes Pi's folder, installs the plugin there and connects Pi to pluxy.",
+      "Pi has not run here yet. Install plugin makes its folder and connects Pi.",
+      null,
     ],
   ] as const) {
     test(`${name} that has never run here: not connected, and Connect makes its folder in the same write`, async () => {
@@ -485,6 +478,10 @@ describe("the head, by state", () => {
       ch.reads[0]?.answer(read);
       await settle();
       expect(page.text()).toContain(line);
+      if (about) {
+        await page.info(about[0]);
+        expect(page.text()).toContain(about[1]);
+      }
       expect(page.text()).not.toContain("Could not read");
       expect(page.text()).not.toContain("run Claude Code once");
       await page.click(button);
@@ -655,6 +652,7 @@ describe("models", () => {
     ch.reads[0]?.answer(read);
     await settle();
     expect(asked).toEqual([read.settings]);
+    await page.info("Model mappings");
     expect(page.text()).toContain("start as the nearest model they do serve.");
     expect(page.text()).not.toContain("Your accounts do not offer");
     expect([page.shown("Opus"), page.shown("Sonnet"), page.shown("Haiku")]).toEqual([
@@ -676,6 +674,7 @@ describe("models", () => {
     const page = await mount(() => <ClaudeCodePage />, ch.invoke, []);
     ch.reads[0]?.answer(claudeCode("not-configured", { opus: "", sonnet: "", haiku: "" }));
     await settle();
+    await page.info("Model mappings");
     expect(page.text()).not.toContain("start as the nearest model they do serve.");
     expect(page.shown("Opus")).toBe("claude-opus-5-5");
     await page.click("Connect Claude Code");
@@ -705,6 +704,7 @@ describe("models", () => {
       claudeCode("configured", { opus: "my-opus", sonnet: "my-sonnet", haiku: "my-haiku" }),
     );
     await settle();
+    await page.info("Model mappings");
     expect(page.text()).not.toContain("start as the nearest model they do serve.");
     expect(page.text()).toContain(
       "Opus was my-opus, which pluxy does not serve, so it now shows my-sonnet. Haiku was my-haiku, which pluxy does not serve, so it now shows my-sonnet. Save puts these in Claude Code's settings.",
@@ -800,7 +800,6 @@ describe("models", () => {
     expect(selectOf("Sonnet")?.value).toBe("walk-model-2");
 
     const text = page.text();
-    expect(text).toContain("Choose which model each Claude Code tier uses.");
     expect(text.indexOf("Starts with")).toBeLessThan(text.indexOf("Model mappings"));
     expect(text.indexOf("Subagents")).toBeLessThan(text.indexOf("Model mappings"));
     expect(text.indexOf("Model mappings")).toBeLessThan(text.indexOf("Opus"));
@@ -820,6 +819,7 @@ describe("models", () => {
     ch.reads[0]?.answer(claudeCode("not-configured", { opus: "", sonnet: "", haiku: "" }));
     await settle();
     expect(page.text()).toContain("1M context");
+    await page.info("Model mappings");
     expect(page.text()).toContain("[1m]");
     expect(page.text()).toContain("1,000,000");
     expect(page.text()).toContain("200,000");
@@ -841,6 +841,7 @@ describe("models", () => {
     const pageTyped = await mount(() => <ClaudeCodePage />, chTyped.invoke, ["walk-model-1"]);
     chTyped.reads[0]?.answer(claudeCode("configured", { max_context_tokens: 272000 }));
     await settle();
+    await pageTyped.info("Model mappings");
     expect(pageTyped.text()).toContain(
       "Your auto-compact window stays at 272,000 tokens until you change it below.",
     );
@@ -1898,7 +1899,12 @@ describe("OpenCode, Oh My Pi, Grok Build, Hermes Agent and Pi", () => {
   test("Grok Build: Import models from pluxy adds the models it serves, and a model turned off is not written", async () => {
     const { ch, page } = await opened(rest[2] as Tool, "not-configured");
     await page.click("Import models from pluxy");
-    expect(page.text()).toContain("4 of 4 models listed");
+    const listed = () =>
+      all(page.root, "label")
+        .filter((l) => l.textContent.includes("List in Grok Build"))
+        .flatMap((l) => all(l, "input"))
+        .map((i) => i.checked);
+    expect(listed()).toEqual([true, true, true, true]);
     const off = all(page.root, "input").filter((i) => i.getAttribute("type") === "checkbox")[1];
     if (!off) throw new Error("no second switch");
     off.checked = false;
@@ -1906,7 +1912,7 @@ describe("OpenCode, Oh My Pi, Grok Build, Hermes Agent and Pi", () => {
       off.dispatchEvent(new Event("change"));
     });
     await settle();
-    expect(page.text()).toContain("3 of 4 models listed");
+    expect(listed()).toEqual([true, false, true, true]);
     await page.click("Connect Grok Build");
     const written = ((applies(ch)[0]?.input.models ?? []) as { model: string }[]).map((m) => m.model);
     expect(written.length).toBe(3);
@@ -1943,7 +1949,9 @@ describe("OpenCode, Oh My Pi, Grok Build, Hermes Agent and Pi", () => {
     const page = await mount(() => <PiPage />, ch.invoke);
     ch.reads[0]?.answer(pi("not-configured", false, plugin(false)));
     await settle();
-    expect(page.text()).toContain("Not installed. Install plugin installs it and connects Pi.");
+    expect(page.text()).toContain("Not installed");
+    await page.info("About Pi plugin");
+    expect(page.text()).toContain("The plugin lets Pi reach pluxy.");
     expect(page.hasButton("Connect Pi")).toBe(false);
     expect(page.hasButton("Update plugin")).toBe(false);
     expect(page.hasButton("Uninstall plugin")).toBe(false);
@@ -1969,7 +1977,10 @@ describe("OpenCode, Oh My Pi, Grok Build, Hermes Agent and Pi", () => {
     const ahead = await mount(() => <PiPage />, newer.invoke);
     newer.reads[0]?.answer(pi("configured", true, { ...plugin(), version: "1.1.0", update: true }));
     await settle();
-    expect(ahead.text()).toContain("Version 1.1.0 is installed. It lets Pi reach pluxy.");
+    expect(ahead.text()).toContain("Version 1.1.0");
+    expect(ahead.text()).not.toContain("is ready");
+    await ahead.info("About Pi plugin");
+    expect(ahead.text()).toContain("The plugin lets Pi reach pluxy.");
     expect(ahead.hasButton("Update plugin")).toBe(false);
     const ch = channel();
     const page = await mount(() => <PiPage />, ch.invoke);
@@ -1982,7 +1993,7 @@ describe("OpenCode, Oh My Pi, Grok Build, Hermes Agent and Pi", () => {
     );
     ch.reads[0]?.answer(read);
     await settle();
-    expect(page.text()).toContain("Version 0.9.0 is installed. Update plugin installs version 1.0.0.");
+    expect(page.text()).toContain("Version 0.9.0; 1.0.0 is ready");
     await page.click("Update plugin");
     expect(op(ch, "update")?.args.input).toEqual({ targets: read.targets, plugin: pluginPin(agent) });
     expect(typeof op(ch, "update")?.args.ticket).toBe("string");
@@ -2014,7 +2025,7 @@ describe("OpenCode, Oh My Pi, Grok Build, Hermes Agent and Pi", () => {
     expect(op(ch, "update")?.args.input).toEqual({ targets: pi("configured").targets, plugin: pluginPin() });
     expect(page.text().toLowerCase()).toContain(changed.toLowerCase());
     expect(page.text()).not.toContain("The Pi plugin is updated.");
-    expect(page.text()).toContain("Version 0.9.0 is installed. Update plugin installs version 1.0.0.");
+    expect(page.text()).toContain("Version 0.9.0; 1.0.0 is ready");
     expect(ch.reads.length).toBe(reads);
     await page.click("Uninstall plugin");
     await page.click("Yes, uninstall plugin");
@@ -2331,7 +2342,9 @@ describe("agent tools, through core", () => {
       const box = control(page);
       expect(box.getAttribute("type")).toBe("checkbox");
       expect(box.checked).toBe(true);
-      expect(section(page)?.textContent).toContain(`pluxy adds itself to ${tool.name} as an MCP server`);
+      expect(section(page)?.textContent).toContain(
+        `${tool.name}'s agent can ask pluxy about quota, models, routes and failed requests.`,
+      );
       await page.click(`Connect ${tool.name}`);
       expect(order()).toEqual(["apply", "agent-tools on"]);
       expect(page.agentTools()).toEqual([{ id, on: true }]);

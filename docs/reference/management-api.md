@@ -1,0 +1,347 @@
+# Management API
+
+The HTTP API that controls a running core. The [`pluxy` command](cli.md), the web panel and the
+desktop app are all clients of it and can do nothing it cannot. Coding tools call the
+[client API](client-api.md) instead.
+
+This page has what every call shares and an index of the routes. The fields of each request and
+reply are the Go types in [`management/`](../../management/README.md), which core's handlers write
+and the package's client reads.
+
+## Reach it
+
+| | |
+| --- | --- |
+| Address | Core's `listen` address with the prefix `/v0/management`, such as `http://127.0.0.1:7589/v0/management/status` |
+| Key | `Authorization: Bearer <key>`, with the management key, or from core's own computer the local key core writes to `state/local-management-key` at each start |
+| Other computers | Refused with 403 `remote_disabled` before the key is read, unless `management_allow_remote` is `true` |
+
+```bash
+curl -H "Authorization: Bearer $MANAGEMENT_KEY" http://127.0.0.1:7589/v0/management/status
+```
+
+`pluxy key rotate-management --show-key` makes a new management key and shows it once.
+
+Core's local key and a few calls work only from core's own computer. A proxy on that computer that
+adds no `Forwarded` or `X-Forwarded-*` header makes every caller look local, so set one up as the
+[remote access guide](../user/remote-access.md#behind-a-reverse-proxy) says.
+[Security](../internals/security.md#who-counts-as-this-computer) has the rule, and how
+[wrong keys](../internals/security.md#wrong-keys) block a caller.
+
+## Conventions
+
+- **JSON** in and out, in UTF-8. A body is at most 1 MiB, more only for uploads and imports.
+- **Unknown fields.** Most calls that change something refuse a field they do not know, so a typo is
+  a 400 and not a silent no-op.
+- **`PATCH`** changes only the fields the body names. `null` puts a field back to its default.
+- **Times** are RFC 3339 strings, or Unix seconds where the field is a number. Durations are whole
+  milliseconds in fields that end in `_ms`.
+- **Time ranges** (`since`, `until`) take an RFC 3339 time or a duration back from now, such as
+  `24h` or `7d`.
+- **Package IDs** are `publisher/name`, two segments in a path.
+- **Accounts** have an `id` and a `public_id` (`acc_` and 8 hex digits). Replies to clients name an
+  account only by its public ID.
+- **Secrets.** No reply holds a credential or a key, except the calls whose purpose is to hand one
+  over: making, revealing and rotating keys, and signing the panel in.
+- **Managed by the home.** On a [linked device](../user/devices.md), a change to a key, setting,
+  account or package the home manages is a 409 that names the home.
+- **`X-Pluxy-Client`** may say which program calls (`cli`, `panel` or `app`); config history records
+  it.
+
+### Versions
+
+`GET /status` has `management_api`, a number that goes up when a call changes in a way an older
+client would misread. Between such changes fields, routes and event types are only added, so ignore
+those you do not know. Every reply that passed the key check carries the number in
+`X-Pluxy-Management-API` and core's version in `X-Pluxy-Version`.
+
+`GET /v0/management/` lists every route this core serves. There is no OpenAPI document.
+
+### Work that outlasts the call
+
+These calls answer as soon as the work has started:
+
+| Call | How to follow it |
+| --- | --- |
+| `POST /accounts`, `POST /accounts/{id}/login` | 202 with a `login`. Read `GET /logins/{id}` until its `state` is no longer `pending` ([Sign-ins](#sign-ins)) |
+| `POST /link` with a home's address | 202 `waiting`. The `link.changed` event says when `GET /link` changed |
+| `POST /setup/scan` | `GET /setup` has `scanning: true` until the scan is done |
+| `POST /update`, `POST /update/rollback` | 202. `GET /update` has the `task` and how it ended |
+| `POST /restart`, `POST /stop` | 202. Core first lets running requests finish |
+
+## Errors
+
+Every failure is `{"error": {"code": "...", "message": "..."}}` with a fitting status. `code` is
+stable and `message` is for people. An account call that failed at the provider may add members of
+the extension's [error](protocol.md#errors), such as `retryable` and `retry_after_ms`.
+
+| Status | Codes | Meaning |
+| --- | --- | --- |
+| 400 | `invalid_request` | The request does not parse, lacks a member, or has a field or value the call does not take |
+| 400 | `file_required` | `POST /vertex/import` got no file. A file the provider refuses has the provider's own code |
+| 401 | `unauthorized` | No key, or a wrong one |
+| 403 | `remote_disabled` | From another computer while `management_allow_remote` is off |
+| 403 | `local_only` | A call only core's own computer may make |
+| 403 | `local_key_only` | `POST /panel/codes` with a management key instead of core's local key |
+| 403 | `blocked` | Too many wrong keys or sign-in codes from this caller; `Retry-After` says how long |
+| 404 | `not_found` | No such route or thing |
+| 405 | `method_not_allowed` | The route takes other methods; `Allow` lists them |
+| 409 | `conflict` | The thing changed since it was read, or the change is not possible now; `message` says why |
+| 409 | `changed` | An install whose files are no longer those the person agreed to |
+| 409 | `busy` | The account is already spending a reset, or pluxy is already updating itself |
+| 409 | `source_build`, `package_manager`, `desktop_app`, `container`, `supervised`, `layout` | This pluxy does not update itself; `message` says what updates it |
+| 409 | `release_refused`, `no_build`, `no_previous` | The release's checksums are not signed by pluxy's key, it has nothing for this system, or there is no earlier version to go back to |
+| 409 | `in_config` | The account is set in the config file, so it changes only there |
+| 409 | `login_running` | A sign-in for the account is already running; `error.login` is its ID |
+| 409 | `same_account` | The import is for an account core already has under another ID |
+| 409 | `link_closed`, `code_ended` | The home takes no link requests now, or the join code is used up, expired or revoked |
+| 409 | `not_reachable` | No other computer can reach this pluxy, so a join code would be of no use |
+| 409 | `logging_off` | Logging to a file is off |
+| 412 | `conflict` | `If-Match` names no version the file or thing has now |
+| 413 | `invalid_request`, `log_too_large` | The body, or a log asked for as JSON, is too large |
+| 422 | `invalid_config` | Settings fail their schema, or the config file does not parse |
+| 422 | `refused` | Core checked the change and will not apply it; nothing changed |
+| 422 | `invalid_request` | An account or coding-tool test finds no key or model to use |
+| 422 | `unserved` | A fallback chain step names a model or account nothing can serve |
+| 422 | `unsupported` | The extension or network method cannot do this |
+| 429 | `rate_limit` | Too many commands or package uploads are running |
+| 500 | `internal` | Core's own error |
+| 502 | `fetch_failed`, `check_failed` | A registry, an archive or pluxy's release site could not be read |
+| 502 | `home_unreachable`, `home_refused` | Nothing answered at the home's address, or the home refused |
+| 502 | `move_pending` | A sign-in was sent to the home, which did not confirm; the move finishes on the next connect |
+| 502 | `account_closed`, `auth`, `cancelled`, `extension_crashed`, `extension_protocol`, `extension_timeout`, `extension_unavailable`, `permission`, `quota`, `upstream` | An account call ended with this error from the extension or the provider. `invalid_request`, `not_found`, `rate_limit`, `unavailable` and `unsupported` come this way too |
+| 503, 504 | `unavailable`, `extension_unavailable` | Try again: core or the extension that would answer is not ready, or did not answer in time |
+
+`POST` and `DELETE /network/{method}/share` answer with the network method's own problem code, and
+`error.fix` says what fixes it.
+
+## Change the config
+
+`PUT /config`, `PATCH /settings` and every call that writes the config file work the same way: core
+prepares the new contents, and only when they are ready to serve does it write the file and switch.
+A refused change leaves the file and the running config as they were, and requests already running
+finish on the config they started with.
+
+**Two writers at once.** The calls that read the config, settings, keys, chains and trusted keys
+send an `ETag`. Send it back in `If-Match` on the change: when someone else changed the file
+meanwhile, the call is a 412 and writes nothing. Without the header the change goes onto whatever
+the file holds. `PUT /config` and `PATCH /settings` also take the hash as `base_hash` in the body,
+with 409 in place of 412.
+
+**Secrets stay out of `GET /config`.** Each is replaced by a placeholder, `pluxy-redacted-...`, and
+so are the secrets in an account's `settings`. When the document comes back, core puts each secret
+back:
+
+- A placeholder is valid only at the key it was read from. List items are matched by `id`, else
+  `name`, so they can be reordered.
+- When an item's `base_url` or `proxy_url` changes scheme, host or port, core refuses its
+  placeholders: write the secrets out again for the new address. `PATCH /accounts/{id}` has the same
+  rule. [Security](../internals/security.md#secrets-stay-with-their-address) says why.
+- After a restart, or once the file no longer holds the secret, a placeholder is a 409: read the
+  config again.
+
+**Settings** are named by their key in `config.json` and nested the same way. `GET /settings/schema`
+gives every setting's type, range, default and meaning, and whether it needs a restart, so a client
+can build its form from it. [config.md](config.md) describes them for people.
+
+**History.** Core keeps the last versions of the config, and the last changes to accounts' settings
+and the appearance. Restoring one is a new change through the same steps. Keys and credentials are
+never kept or restored: they stay as they are now.
+
+## Accounts
+
+### Account health
+
+`health` on an account says whether it can serve. The same words are the `state` in a
+[client's error](client-api.md#reply-headers-and-errors) and in the `account.changed` event.
+
+| `state` | Meaning | Comes back |
+| --- | --- | --- |
+| `ok` | Serving | |
+| `cooling` | A short block after a rate limit or a failing endpoint | At `until`, or when a request succeeds |
+| `exhausted` | A usage window is used up, or only paid usage is left and `spend_paid_usage` is off | At the reset, or when a quota reading finds room |
+| `needs_login` | The provider refuses the sign-in or key | After a new sign-in or key, or when a retry at `next_check` works |
+| `banned` | The provider closed, suspended or refused the account | When a check at `next_check` works, or a person turns it on again |
+| `disabled` | Turned off by a person | When turned on |
+| `waiting_for_home` | A lent account whose token ended before the home sent a new one | When the home sends one |
+| `no_provider` | Its extension is not installed, is off or did not start | When the extension runs |
+| `broken` | Its credential file cannot be read | When the file is fixed and core restarts |
+
+`why` is for people, and `action` is the one thing that fixes it: `sign_in`, `new_key`,
+`edit_config`, `check_provider`, `wait`, `turn_on`, `check_home`, `install_extension`,
+`enable_extension`, `check_extension` or `allow_paid_usage`. `source` is `unverified` when the
+provider gave a reset time too far away to believe; core then looks again sooner.
+
+### Sign-ins
+
+`GET /login-methods` lists each provider's methods and the inputs they take. `POST /accounts` starts
+one, and `prompt` in the `login` it returns says what the person does next: open an address, enter a
+code, or fill in fields. Send what they enter to `POST /logins/{id}/input`, and read
+`GET /logins/{id}` until `state` is `done`, `failed` or `cancelled`.
+
+- When `from_this_computer` is false, the browser's redirect to core's computer will not arrive: ask
+  the person to paste the address their browser ended on.
+- A sign-in for an account core already has ends `failed` with `same_account` and names it in
+  `same_as`. `POST /logins/{id}/update-account` puts the new sign-in on that account.
+- Signing in again (`POST /accounts/{id}/login`) must reach the same upstream account, or it ends
+  `failed` with `different_account` and the old credential stays.
+
+### Quota and resets
+
+`GET /accounts/{id}/quota` asks the provider each time. `max_age=120s` takes the reading core holds
+when it is no older than that; use it for anything that polls.
+
+`POST /accounts/{id}/resets/use` spends a banked reset and cannot be undone. Send a `request_id` of
+your own: it is the provider's idempotency key. A 502 means nobody knows whether the reset was
+spent, and the same `request_id` can be sent again safely.
+
+## Unverified packages
+
+An install of an [unverified](packages.md#trust-tiers) package without consent is a 409 `unverified`
+that installs nothing and has a `gate` beside `error`: what the package is, what it asks for, and
+its `sha256`. Show the person the gate, then send the same call with `"allow_unverified": true`, the
+gate's `version`, and its `sha256` as `expect_sha256`, so exactly what they saw is installed. This
+holds for `POST /packages`, `POST /packages/upload`, an update and a pin. `POST /setup/apply`
+installs several packages in one call, so it takes the consent for each in `consents` and answers
+`unverified` for each.
+
+## Events
+
+`GET /events` is a stream of
+[server-sent events](https://html.spec.whatwg.org/multipage/server-sent-events.html) that says what
+changed, so a client need not poll. `types` (comma-separated) and `package` narrow it.
+
+```
+id: 7
+event: package.changed
+data: {"id":7,"type":"package.changed","at":"2026-12-01T10:00:02.5Z","data":{"id":"acme/sunset","version":"1.0.0","old_state":"not_installed","state":"active"}}
+
+```
+
+- The first event is `ready`: read the state you show after it, and no change is missed.
+- Core drops events for a reader that falls behind, and `lost` in the next one counts them. On
+  `lost`, and after reconnecting, read the state again.
+- Reconnect with a growing pause. The stream ends when core stops.
+
+| `type` | Sent when |
+| --- | --- |
+| `package.changed` | A package's state, version or error changed |
+| `package.log` | A package on trial wrote a log line |
+| `request.started`, `request.finished` | A client request was accepted, or ended with its usage record |
+| `account.changed` | An account's health, label or turned-off state changed, or it was added or removed |
+| `quota.updated` | Core read an account's quota, or a reply showed it |
+| `config.changed` | A new config revision changed the listed `sections` |
+| `core.started` | Core started or reloaded |
+| `notification` | A package raised a notification |
+| `ext.<package>.<event>` | A package sent [an event of its own](protocol.md#host-calls) |
+| `pieces.changed` | The pieces in the listed `slots` changed |
+| `client.changed` | A coding tool was connected or disconnected, or its agent tools changed |
+| `device.asked`, `devices.changed` | On a home: a device asked to link, or what `GET /devices` shows changed |
+| `link.changed` | On a device: what `GET /link` shows changed |
+
+The data of each is a type in `management/events.go`. For the `.changed` types, read the thing again
+rather than patching what you hold.
+
+## Routes
+
+All paths are under `/v0/management`. The files that serve them are in `internal/core` unless a path
+says otherwise.
+
+### Core
+
+Served by `internal/manage/manage.go`, `managestop.go`, `manageglance.go` and `selfupdate.go`.
+
+| Route | What it does |
+| --- | --- |
+| `GET /status` | Core's live state: config revisions, extensions, versions, link requests |
+| `GET /glance` | What needs the person, and what is left of each provider's quota |
+| `POST /reload`, `/restart`, `/stop` | Reload the config, restart in place, stop. `/stop` only from core's computer |
+| `GET /events`, `GET /notifications` | The [event stream](#events), and the last notifications packages raised |
+| `GET /update`, `POST /update/check`, `POST /update`, `POST /update/rollback` | [Update pluxy](../user/install.md#update-pluxy) itself |
+
+### Config and keys
+
+Served by `manageconfig.go`, `confighistory.go`, `managelistedkeys.go` and `trust.go`, and by
+`internal/server/manage.go` for the panel's sign-in.
+
+| Route | What it does |
+| --- | --- |
+| `GET`, `PUT /config`; `POST /config/validate` | The whole config file; check one without writing it |
+| `GET /config/history`, `/config/history/{id}`; `POST /config/history/{id}/restore` | Earlier versions |
+| `GET`, `PATCH /settings`; `GET /settings/schema` | Single settings |
+| `GET`, `POST /client-keys`; `PATCH`, `DELETE /client-keys/{id}`; `POST /client-keys/{id}/reveal` | Client keys. `/quota-keys` and `/agent-keys` work the same way |
+| `POST /management-key/rotate/stage`, then `…/commit` | A new management key. The old one works until the commit, so a lost reply locks nobody out; `POST /management-key/rotate` does both at once |
+| `POST /panel/codes`, `/panel/sign-in` | [Open the panel signed in](../internals/security.md#opening-the-panel-signed-in) |
+| `GET`, `POST /trusted-keys`; `DELETE /trusted-keys/{name}` | Keys trusted to vouch for packages |
+
+### Accounts and sign-ins
+
+Served by `internal/server/manage.go`, `manageaccounts.go` and `move.go`.
+
+| Route | What it does |
+| --- | --- |
+| `GET`, `POST /accounts`; `GET`, `PATCH`, `DELETE /accounts/{id}` | List, add, change and remove |
+| `GET /login-methods`; `POST /accounts/{id}/login`; `GET`, `DELETE /logins/{id}`; `POST /logins/{id}/input`, `…/update-account` | [Sign-ins](#sign-ins) |
+| `POST /accounts/{id}/refresh`, `…/test`, `…/cooldown/reset` | Renew the credential, send one small request, let it serve again now |
+| `GET /accounts/{id}/quota`, `…/quota/history`; `POST /accounts/{id}/resets/use` | [Quota and resets](#quota-and-resets) |
+| `GET /accounts/{id}/models` | The account's models, with the names clients use |
+| `POST /accounts/import`, `/codex/import`, `/vertex/import` | Add an account from a CLIProxyAPI, Codex or Google service account file |
+| `POST /accounts/{id}/move-to-home` | Move a device's own sign-in to its home |
+
+### Models, routing and usage
+
+Served by `manageroute.go`, `managechains.go`, `manageusage.go`, `managelogs.go`,
+`managerequests.go` and `internal/manage/manage.go`.
+
+| Route | What it does |
+| --- | --- |
+| `GET /models`, `POST /models/refresh` | The models clients can ask for |
+| `GET /route?model=<name>` | The accounts a request would try now, in order, and why each other one is left out. Sends nothing |
+| `GET /routing/strategies` | Built-in and package strategies |
+| `GET /chains`; `PUT`, `DELETE /chains/{name}` | Fallback chains |
+| `GET /session-pins`; `PUT`, `DELETE /session-pins/{session}` | Session pins |
+| `GET /requests`, `POST /requests/{trace}/cancel` | Requests being served now |
+| `GET /usage`, `/usage/events`, `/usage/export`; `POST /usage/import` | Totals, single requests, and moving usage between cores |
+| `GET`, `DELETE /logs`; `GET /request-error-logs`, `/request-error-logs/{name}`, `/request-log-by-id/{id}` | Core's log and the logs of failed requests |
+
+### Packages
+
+Served by `internal/manage/manage.go`, `updates.go`, `ui.go`, `managepieces.go`, `managethemes.go`
+and `appearance.go`.
+
+| Route | What it does |
+| --- | --- |
+| `GET /packages`, `/registries` | What is installed, and what the registries offer |
+| `POST /packages`, `/packages/upload` | Install from a registry, URL, GitHub release, git repository or folder, or a file in the body. Folders and git repositories only from core's computer |
+| `POST /packages/{id}/enable`, `…/disable`, `…/keep`, `…/update`, `…/rollback`, `…/pin`, `…/unpin`; `DELETE /packages/{id}` | Manage one package |
+| `GET /packages/updates`, `POST /packages/updates/check` | Updates offered |
+| `GET`, `PATCH /extensions/{id}/config` | A package's settings |
+| `GET /extensions/commands`, `POST /extensions/commands/run` | [Commands](protocol.md#commands). With `"stream": true` the reply is one JSON object a line; one that ends without `exit` or `error` was cut off |
+| `GET /ui`, `/pieces?slot=<slot>`, `/extensions/{id}/pieces/{piece}` | Extension pages and [UI pieces](packages.md#ui-pieces) |
+| `GET /themes`; `GET`, `PUT`, `DELETE /themes/{publisher}/{name}`; `GET /themes/{publisher}/{name}/{theme}`; `PUT /theme` | Themes: stored ones, a package's (read only), and which is in use |
+| `GET`, `PATCH /appearance` | The look every panel and app window of this core follows |
+
+### Setup
+
+Served by the files named `setup*.go`. How a tool's files are changed is in
+[coding-tools.md](../internals/coding-tools.md).
+
+| Route | What it does |
+| --- | --- |
+| `GET /setup`, `POST /setup/scan`, `/setup/apply`, `/setup/skip`, `/setup/done` | What core found on its computer, and first-run setup |
+| `POST /setup/clients/{tool}/connect`, `…/disconnect`, `…/agent-tools`, `…/test`, `…/models`; `GET /setup/clients/{tool}/paste` | Point a coding tool at core and back, or get the text to paste |
+| `POST /setup/sign-ins/{from}/use` | Move a sign-in found on this computer into pluxy |
+| `GET /setup/quota-source`; `POST /setup/quota-source/{tool}/connect`, `…/disconnect`, `…/agent-tools` | Outside tools that show quota |
+| `POST /setup/import`, `/setup/switch`, `/setup/switch/back` | Bring over a CLIProxyAPI setup. With `"dry_run": true` they only report |
+
+### Devices and network
+
+Served by `link.go`, `move.go` and `network.go`. How the link works is in
+[home-link.md](../internals/home-link.md).
+
+| Route | What it does |
+| --- | --- |
+| `GET /devices`; `DELETE /devices/{id}`; `POST`, `DELETE /devices/linking`; `POST /devices/codes`; `DELETE /devices/codes/{id}`; `POST /devices/requests/{id}/approve`, `…/decline` | On a home: its devices, join codes and link requests |
+| `GET`, `POST`, `DELETE /link`; `GET /link/homes` | On a device: its link, and homes the network shows |
+| `POST /home/take-over` | Make this pluxy the home, with the old home's sign-ins |
+| `GET /network`; `POST`, `DELETE /network/{method}/share` | How other computers reach core, and sharing it over Tailscale |

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "preact/hooks";
+import { Info } from "../../ui/kit/base";
 import { SettingRow } from "../../ui/kit/parts/settingRow";
 import { strings } from "../../ui/kit/strings";
 import { Notice, PageHead, Switch, useKit } from "../../ui/kit/ui";
@@ -56,15 +57,12 @@ const t = strings("claudeCode", {
   rootHint: "A full path; the folder may be a link (as chezmoi can make).",
   inRoot: "File in the folder",
   models: "Models",
-  modelsNote: "Choose which model each Claude Code tier uses.",
   modelMappings: "Model mappings",
   preselected:
     "Claude Code's own model names that your accounts do not serve start as the nearest model they do serve.",
   replaced: "{what} was {from}, which pluxy does not serve, so it now shows {to}.",
   replacedSave: "Save puts these in Claude Code's settings.",
   replacedConnect: "Connect again puts these in Claude Code's settings.",
-  roleNote: "The model Claude Code uses for {role}.",
-  fableNote: "Empty: the same as Sonnet.",
   fableOneM: "Follows Sonnet's 1M context switch.",
   sameAsSonnet: "Same as Sonnet",
   oneM: "1M context",
@@ -90,8 +88,10 @@ const t = strings("claudeCode", {
   ranges:
     "Opus, Sonnet and Haiku each need a model, the auto-compact window a whole number from 100000 to 1000000, and the percentage a whole number from 1 to 100.",
   folderWsl: "A folder in the distribution, such as {example}.",
-  firstRun:
-    "Claude Code has not run here yet. You can connect it now: Connect makes Claude Code's folder and puts pluxy's settings in it. When Claude Code first starts, it asks you to pick a text style and whether you trust your project folder, but not to sign in.",
+  firstRun: "Claude Code has not run here yet. Connect makes its folder.",
+  firstRunAbout: "Before you start it",
+  firstRunNote:
+    "When Claude Code first starts, it asks you to pick a text style and whether you trust your project folder, but not to sign in.",
 });
 
 const LABELS: Record<Role, string> = { opus: "Opus", sonnet: "Sonnet", haiku: "Haiku", fable: "Fable" };
@@ -226,18 +226,18 @@ export function ClaudeCodePage() {
         form={input}
         lines={
           <>
-            {unmade && !s.stale && <p>{t("firstRun")}</p>}
+            {unmade && !s.stale && (
+              <p>
+                {t("firstRun")} <Info label={t("firstRunAbout")}>{t("firstRunNote")}</Info>
+              </p>
+            )}
             <LinuxBuildOffer error={s.failed} pkg={PACKAGE} record={env.record} onInstalled={s.load} />
           </>
         }
       />
       <EnvironmentBlock env={env} tool={t("title")} disabled={s.locked} />
       {s.addon === "on" && s.settings && !refused && (
-        <Section
-          title={t("models")}
-          subtitle={t("modelsNote")}
-          aside={<SaveButton s={s} dirty={dirty} form={input} held={held} />}
-        >
+        <Section title={t("models")} aside={<SaveButton s={s} dirty={dirty} form={input} held={held} />}>
           {stillReplaced.length > 0 && (
             <Notice tone="warn">
               {[
@@ -268,21 +268,17 @@ export function ClaudeCodePage() {
               onInput={(v) => edit({ subagent: v })}
             />
           </SettingRow>
-          <div class="tool-subgroup">{t("modelMappings")}</div>
-          <div class="tool-say">
-            {preselected !== undefined && form.models.opus === preselected && (
-              <p class="muted">{t("preselected")}</p>
-            )}
-            <p class="muted">{oneMNote}</p>
+          <div class="tool-subgroup">
+            {t("modelMappings")}
+            <Info label={t("modelMappings")}>
+              {preselected !== undefined && form.models.opus === preselected && <p>{t("preselected")}</p>}
+              <p>{oneMNote}</p>
+            </Info>
           </div>
           {(["opus", "sonnet", "haiku", "fable"] as const).map((role) => {
             const fableEmpty = role === "fable" && form.models.fable.trim() === "";
             return (
-              <SettingRow
-                key={role}
-                name={LABELS[role]}
-                description={role === "fable" ? t("fableNote") : t("roleNote", { role: LABELS[role] })}
-              >
+              <SettingRow key={role} name={LABELS[role]}>
                 <span class="tool-inline">
                   <ModelInput
                     label={LABELS[role]}

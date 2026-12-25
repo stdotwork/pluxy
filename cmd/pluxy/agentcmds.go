@@ -57,14 +57,15 @@ func runAccountShow(x *invocation) error {
 func runGlance(x *invocation) error {
 	var r management.GlanceReply
 	return x.call(http.MethodGet, "/glance", nil, nil, &r, func() {
-		switch r.NeedsYou {
-		case 0:
-			x.printf("Nothing needs you\n")
-		case 1:
+		switch {
+		case r.NeedsYou == 1:
 			x.printf("1 account needs you\n")
-		default:
+		case r.NeedsYou > 0:
 			x.printf("%d accounts need you\n", r.NeedsYou)
+		case len(r.LinkRequests) == 0:
+			x.printf("Nothing needs you\n")
 		}
+		printLinkRequests(x, r.LinkRequests)
 		if len(r.Pools) == 0 {
 			return
 		}

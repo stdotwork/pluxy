@@ -1,5 +1,7 @@
 import type { ComponentChildren } from "preact";
 import type { SetupClient } from "../api";
+import { LinkButton } from "../base";
+import { Icon } from "../icons";
 import { strings } from "../strings";
 import { Notice } from "../ui";
 import { AgentToolsLine, choiceFor, showsAgentTools, useAgentToolsChoice } from "./agentTools";
@@ -11,9 +13,6 @@ import { isUnchecked } from "./tools.helpers";
 
 const t = strings("setupTools", {
   title: "Connect your coding tools",
-  lead: "A connected tool sends its requests through pluxy, so it uses your accounts. pluxy keeps a copy of every file it changes, so you can undo it.",
-  leadThere:
-    "These tools are on the computer pluxy runs on. A connected tool sends its requests through pluxy, so it uses your accounts.",
   none: "No coding tools found on this computer.",
   noneThere: "No coding tools found on the computer pluxy runs on.",
   other: "Using a tool not listed here?",
@@ -66,9 +65,9 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
     if (client.state === "configured") return { node: null, connects: false };
     return {
       node: (
-        <a class="btn" data-part="button" data-variant="quiet" href={toolHref(client.id)}>
+        <LinkButton size="small" href={toolHref(client.id)}>
           {t("byHand")}
-        </a>
+        </LinkButton>
       ),
       connects: false,
     };
@@ -77,7 +76,6 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
     <StepScreen
       step="tools"
       title={t("title")}
-      lead={s.remote ? t("leadThere") : t("lead")}
       nav={props.nav}
       skip={!done}
       primary={done ? undefined : null}
@@ -92,7 +90,12 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
       )}
       {hostNotes?.above && <div class="tools-card-note">{hostNotes.above}</div>}
       {clients.length === 0 ? (
-        <p class="setup-empty">{s.remote ? t("noneThere") : t("none")}</p>
+        <div class="setup-empty">
+          <span class="setup-empty-icon" aria-hidden="true">
+            <Icon name="terminal" size={20} />
+          </span>
+          <p>{s.remote ? t("noneThere") : t("none")}</p>
+        </div>
       ) : (
         <div class="tool-rows setup-tools">
           {clients.map((client) => {
@@ -134,8 +137,11 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
         </p>
       )}
       {hostNotes?.below}
-      <p class="setup-quiet">
-        {t("other")} <a href="#/tools/other">{t("openTools")}</a>
+      <p class="setup-quiet setup-promise">
+        <Icon name="info" size={14} />
+        <span>
+          {t("other")} <a href="#/tools/other">{t("openTools")}</a>
+        </span>
       </p>
     </StepScreen>
   );

@@ -11,12 +11,13 @@ import {
   type SetupSwitched,
   type SwitchReport,
 } from "../api";
+import { Button } from "../base";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
 import { providerName } from "../parts";
 import { type Masker, usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
-import { Badge, Button, Notice, useCopy, useKit } from "../ui";
+import { Badge, Notice, useCopy, useKit } from "../ui";
 import { cpaFound, joinNames, kindTitle, onComputer, providerPicks } from "./setup.helpers";
 import {
   type Across,
@@ -585,7 +586,9 @@ function Code(props: { value: string }) {
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a long line scrolls sideways, and keys must reach it */}
       <pre tabIndex={0}>{props.value}</pre>
       <div class="actions">
-        <Button onClick={copy}>{state === "copied" ? t("copied") : t("copy")}</Button>
+        <Button size="small" onClick={copy}>
+          {state === "copied" ? t("copied") : t("copy")}
+        </Button>
       </div>
       {state === "failed" && <Notice tone="danger">{t("copyFailed")}</Notice>}
     </div>
@@ -672,7 +675,9 @@ function Advice(props: { lines: string[]; remote: boolean; mask: Masker }) {
 function SwitchBack(props: { onAsk: () => unknown }) {
   return (
     <div class="setup-switch-back">
-      <Button onClick={props.onAsk}>{t("switchBack")}</Button>
+      <Button size="small" onClick={props.onAsk}>
+        {t("switchBack")}
+      </Button>
       <p class="muted">{t("switchBackAbout")}</p>
     </div>
   );
@@ -818,7 +823,11 @@ export function SwitchStep(props: { nav: SetupNav }) {
       }}
     />
   );
-  const cancel = <Button onClick={() => setScreen(undefined)}>{t("cancel")}</Button>;
+  const cancel = (
+    <Button size="small" onClick={() => setScreen(undefined)}>
+      {t("cancel")}
+    </Button>
+  );
   const root = (state: string, mode: Mode | undefined, body: ComponentChildren) => (
     <div class="setup-switch" data-part="setup-switch" data-state={state} data-mode={mode}>
       {body}
@@ -905,7 +914,7 @@ export function SwitchStep(props: { nav: SetupNav }) {
           skip={!running}
           extra={back && !running ? cancel : undefined}
           primary={
-            <Button variant="primary" busy={running} disabled={running} onClick={commit}>
+            <Button size="small" variant="primary" busy={running} disabled={running} onClick={commit}>
               {t(`button.${mode}`)}
             </Button>
           }
@@ -949,7 +958,7 @@ export function SwitchStep(props: { nav: SetupNav }) {
             skip
             extra={cancel}
             primary={
-              <Button variant="primary" onClick={() => ask(mode)}>
+              <Button size="small" variant="primary" onClick={() => ask(mode)}>
                 {t("tryAgain")}
               </Button>
             }
@@ -1067,6 +1076,7 @@ export function SwitchStep(props: { nav: SetupNav }) {
           primary={
             retry ? (
               <Button
+                size="small"
                 variant="primary"
                 busy={rescanning}
                 disabled={rescanning}
@@ -1103,6 +1113,7 @@ export function SwitchStep(props: { nav: SetupNav }) {
           primary={
             moved ? null : (
               <Button
+                size="small"
                 variant="primary"
                 busy={rescanning}
                 disabled={rescanning}
@@ -1134,7 +1145,7 @@ export function SwitchStep(props: { nav: SetupNav }) {
           skip
           extra={back ? cancel : undefined}
           primary={
-            <Button variant="primary" onClick={() => ask(mode)}>
+            <Button size="small" variant="primary" onClick={() => ask(mode)}>
               {t("previewAgain")}
             </Button>
           }
