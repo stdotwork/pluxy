@@ -104,7 +104,9 @@ func TestPanelIsServedWithTheManagementAPI(t *testing.T) {
 
 	assets := regexp.MustCompile(`(?:src|href)="(/panel/[^"]+)"`).FindAllStringSubmatch(page, -1)
 	var js, css, icon bool
-	for _, m := range assets {
+	fonts := regexp.MustCompile(`url\("?(/panel/[^")]+)"?\)`)
+	for i := 0; i < len(assets); i++ {
+		m := assets[i]
 		resp, body := get(t, "GET", base+m[1])
 		if resp.StatusCode != http.StatusOK {
 			t.Errorf("GET %s: status %d", m[1], resp.StatusCode)
@@ -121,6 +123,11 @@ func TestPanelIsServedWithTheManagementAPI(t *testing.T) {
 			js = ct == "text/javascript; charset=utf-8"
 		case strings.HasSuffix(m[1], ".css"):
 			css = ct == "text/css; charset=utf-8"
+			found := fonts.FindAllStringSubmatch(body, -1)
+			if len(found) == 0 {
+				t.Errorf("GET %s: loads no font files", m[1])
+			}
+			assets = append(assets, found...)
 		case strings.HasSuffix(m[1], ".svg"):
 			icon = ct == "image/svg+xml" && strings.Contains(page, `<link rel="icon" href="`+m[1]+`"`)
 		}
