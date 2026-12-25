@@ -70,9 +70,9 @@ async function open(page: Page) {
   await expect(picture(page)).toBeVisible();
 }
 
-async function openOrder(page: Page) {
+async function openOrder(page: Page, model = "server-error") {
   await open(page);
-  await choose(picture(page).getByRole("combobox", { name: "Model", exact: true }), "alpha-model");
+  await choose(picture(page).getByRole("combobox", { name: "Model", exact: true }), model);
   await expect(result(page)).toBeVisible();
   await settled(page);
 }
@@ -145,7 +145,7 @@ test("an account set in the settings file cannot be moved or weighted, and links
   page,
 }) => {
   await core.mgmt("PATCH", "/settings", { routing: { strategy: "weighted" } });
-  await openOrder(page);
+  await openOrder(page, "alpha-model");
   const file = row(page, "alpha-1");
   await expect(file).toBeVisible();
   await expect(file.getByRole("button")).toHaveCount(0);

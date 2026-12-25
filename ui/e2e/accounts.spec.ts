@@ -263,7 +263,9 @@ test("Accounts and Routing list accounts of one priority in the order core tries
 
   await openPanel(page, core);
   await signIn(page, core);
-  await page.goto(`${new URL(page.url()).pathname}#/routing?model=server-error`);
+  await page.evaluate(() => {
+    location.hash = "#/routing?model=server-error";
+  });
   const ordered = page.locator('[data-part="route-step"][data-account^="fill-"]');
   await expect(ordered).toHaveText(tried.map((name) => new RegExp(name ?? "")));
   await goTo(page, "Accounts");

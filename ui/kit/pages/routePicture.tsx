@@ -331,9 +331,11 @@ function Row(
           : outText(row.left, props.now)}
         {via && <span class="rp-via">{via}</span>}
       </span>
-      <span class="rp-quota">
-        {limit && <MiniWindow label={limit.label} member={limit.member} now={props.now} />}
-      </span>
+      {!(fix && !limit) && (
+        <span class="rp-quota">
+          {limit && <MiniWindow label={limit.label} member={limit.member} now={props.now} />}
+        </span>
+      )}
       <span class="rp-act" data-wide={fix && !limit ? "" : undefined}>
         {a && fix && <FixButton account={a} fix={fix} name={name} quiet run={props.run} />}
         {yours && plan.strategy === "weighted" && (
@@ -341,8 +343,13 @@ function Row(
         )}
         {yours && <Arrows account={a} name={name} moves={moves} place={props.place} />}
         {moves && a?.source === "config" && (
-          <a class="rp-file" href={`#/settings/config-file?account=${encodeURIComponent(a.id)}`}>
-            {t("fixed")}
+          <a
+            class="rp-file"
+            href={`#/settings/config-file?account=${encodeURIComponent(a.id)}`}
+            aria-label={t("fixed")}
+            title={t("fixed")}
+          >
+            <Icon name="file" size={14} />
           </a>
         )}
       </span>
