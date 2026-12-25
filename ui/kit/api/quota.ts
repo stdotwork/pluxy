@@ -41,6 +41,11 @@ export interface QuotaReply {
   fetched_at: string;
 }
 
+export interface QuotaHistory {
+  account: string;
+  readings: QuotaReply[];
+}
+
 export const quotaApi = (host: Host) => ({
   quota: (id: string, maxAgeSeconds?: number, signal?: AbortSignal) =>
     host.call<QuotaReply>(
@@ -49,4 +54,6 @@ export const quotaApi = (host: Host) => ({
       undefined,
       signal && { signal },
     ),
+  quotaHistory: (id: string, since: string) =>
+    host.call<QuotaHistory>("GET", `/accounts/${one(id)}/quota/history?since=${since}`),
 });

@@ -1033,8 +1033,7 @@
   }
 
   .rp-name {
-    margin-block: -3px;
-    padding-block: 3px;
+    line-height: 24px;
     overflow: hidden;
     color: var(--px-color-text);
     text-decoration: none;

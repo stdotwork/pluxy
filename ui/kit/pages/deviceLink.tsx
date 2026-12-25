@@ -20,11 +20,13 @@ import { ConfirmButton, Facts, Notice, Time, useKit } from "../ui";
 import { kindName } from "./addComputer";
 import type { Computer } from "./computers";
 import { ConfigDialog } from "./configDialog";
-import { Panel, Section, StatusLine } from "./devicePanel";
+import { Panel, Section } from "./detailPane";
+import { StatusLine } from "./devicePanel";
 import { codeEnd, homeName, readLinkInput } from "./devices.helpers";
 import { SettingGroup } from "./settingGroup";
 
 const t = strings("deviceLink", {
+  backToMap: "Back to the map",
   linkTo: "Link to a home",
   makeHome: "Make this pluxy the home",
   recovery: "Replace a lost home",
@@ -814,6 +816,7 @@ export function HomePanel(props: {
   if (l.linked_at) facts.push([t("linked"), <Time value={l.linked_at} />]);
   return (
     <Panel
+      back={t("backToMap")}
       name={home}
       close={props.close}
       head={
