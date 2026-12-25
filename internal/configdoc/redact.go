@@ -77,6 +77,13 @@ func LoadKeyID(path string) (*Redactor, error) {
 	case !errors.Is(err, fs.ErrNotExist):
 		return nil, err
 	}
+	if kept, err := readKeyID(dir, second); err == nil {
+		if werr := private.WritePath(path, kept, private.WriteOptions{}); werr != nil {
+			log.Printf("error: %v", werr)
+		}
+		log.Printf("%s is missing; it is taken from its copy, %s", path, filepath.Join(dir, second))
+		return &Redactor{key: kept}, nil
+	}
 
 	root, err := openKeyRoot(dir, true)
 	if err != nil {
@@ -223,7 +230,7 @@ func (r *Redactor) placeholderOf(n *yaml.Node, texts map[*yaml.Node]string) stri
 }
 
 var secretNames = map[string]bool{
-	"apikeys": true, "managementkey": true, "clientkeys": true, "quotakeys": true, "agentkeys": true,
+	"apikeys": true, "managementkey": true, "clientkeys": true, "quotakeys": true, "agentkeys": true, "hashedkey": true,
 }
 
 var secretSuffixes = []string{"token", "secret", "secrets", "password", "passwords", "apikey", "secretkey",

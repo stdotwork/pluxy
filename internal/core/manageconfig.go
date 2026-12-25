@@ -624,7 +624,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			if err := d.AddClientKey(key); err != nil {
 				return err
 			}
-			if err := setKeyLimit(d, c.keyID(key), limit); err != nil {
+			if err := c.limitKey(d, key, limit); err != nil {
 				return err
 			}
 			if label == "" {
@@ -699,7 +699,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			}
 			key = keys[i]
 			if req.sent() {
-				if err := setKeyLimit(d, id, limit); err != nil {
+				if err := c.limitKey(d, key, limit); err != nil {
 					return err
 				}
 			}
@@ -724,9 +724,12 @@ func (c *Core) handleConfig(m *server.Management) {
 			return
 		}
 		err := c.writeConfigFor(r, "removed a client key", c.edit(func(d *configdoc.Doc) error {
-			found := false
+			found, gone := false, ""
 			left, err := d.RemoveClientKeys(func(k string) bool {
 				drop := c.keyID(k) == id
+				if drop {
+					gone = k
+				}
 				found = found || drop
 				return drop
 			})
@@ -739,7 +742,7 @@ func (c *Core) handleConfig(m *server.Management) {
 				return &editError{http.StatusConflict, "conflict", "this is the last client key, and without one anyone who reaches core can use it; add another key first"}
 			}
 			d.ForgetClientKey(id)
-			return nil
+			return d.RemoveClientKeyLimitsOf(server.KeyDigest(gone))
 		}))
 		if err != nil {
 			c.writeChangeError(w, err)

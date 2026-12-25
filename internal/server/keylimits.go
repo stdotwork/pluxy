@@ -1,6 +1,10 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"log"
+	"maps"
 	"net/http"
 	"slices"
 	"time"
@@ -14,6 +18,8 @@ const KeyEndedCode = "key_ended"
 type KeyLimit struct {
 	EndsAt   *time.Time `json:"ends_at,omitempty"`
 	Accounts *[]string  `json:"accounts,omitempty"`
+
+	HashedKey string `json:"hashed_key,omitempty"`
 }
 
 func (l KeyLimit) Empty() bool { return l.EndsAt == nil && l.Accounts == nil }
@@ -23,7 +29,41 @@ type KeyFacts struct {
 	Tools func(id string) []string
 }
 
-func (c *Config) UseKeyFacts(f KeyFacts) { c.facts = f }
+func (c *Config) UseKeyFacts(f KeyFacts) {
+	c.facts = f
+	c.followKeys()
+}
+
+func KeyDigest(key string) string {
+	sum := sha256.Sum256([]byte(key))
+	return hex.EncodeToString(sum[:])
+}
+
+func (c *Config) followKeys() {
+	if c.facts.ID == nil || len(c.ClientKeyLimits) == 0 {
+		return
+	}
+	limits, found := maps.Clone(c.ClientKeyLimits), map[string]bool{}
+	for _, key := range c.ClientKeys {
+		id, digest := c.facts.ID(key), KeyDigest(key)
+		found[id] = true
+		if _, ok := limits[id]; ok {
+			continue
+		}
+		for was, l := range c.ClientKeyLimits {
+			if l.HashedKey == digest {
+				delete(limits, was)
+				limits[id] = l
+			}
+		}
+	}
+	c.ClientKeyLimits = limits
+	for _, id := range slices.Sorted(maps.Keys(limits)) {
+		if !found[id] {
+			log.Printf("error: config: client_key_limits.%s limits no key of this pluxy: if it was meant for one, set that key's end and accounts again (pluxy key list, pluxy key set)", id)
+		}
+	}
+}
 
 type heldKey struct {
 	ids        []string

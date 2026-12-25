@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/management"
 )
 
@@ -151,5 +152,40 @@ func TestRouteAnswersForAToolOrAKey(t *testing.T) {
 	}
 	if rec := manageCall(t, c.Management(), http.MethodGet, "/route?model=m-work&key=nobody", ""); rec.Code != http.StatusNotFound {
 		t.Errorf("an unknown key = %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestAKeyKeepsItsLimitsInAConfigCopiedToAnotherPluxy(t *testing.T) {
+	c, path := startCoreWith(t, twoAccountsConfig)
+	k := sendKey(t, c, http.MethodPost, "/client-keys", `{"accounts":["play"]}`, http.StatusCreated)
+	i := slices.IndexFunc(c.Config().ClientKeys, func(key string) bool { return c.keyID(key) == k.ID })
+	key := c.Config().ClientKeys[i]
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := manageCall(t, c.Management(), http.MethodGet, "/config", ""); strings.Contains(rec.Body.String(), server.KeyDigest(key)) {
+		t.Error("the config shown holds the hash of a key")
+	}
+
+	other, _ := startCoreWith(t, string(b))
+	allowed := func(want ...string) {
+		t.Helper()
+		if got := other.Config().CallerOf(key).Accounts; got == nil || !slices.Equal(*got, want) {
+			t.Fatalf("the key may use %v, want only %q", got, want)
+		}
+	}
+	id := other.keyID(key)
+	if id == k.ID {
+		t.Fatal("the copy gives the key the same ID, so this test proves nothing")
+	}
+	allowed("play")
+	other.forgetKeyAccount("play")
+	allowed()
+	sendKey(t, other, http.MethodPatch, "/client-keys/"+id, `{"accounts":["work"]}`, http.StatusOK)
+	allowed("work")
+	sendKey(t, other, http.MethodPatch, "/client-keys/"+id, `{"accounts":null}`, http.StatusOK)
+	if got := other.Config().ClientKeyLimits; len(got) != 0 {
+		t.Errorf("a key whose limits were taken off still has %v", got)
 	}
 }
