@@ -78,6 +78,7 @@ type opts struct {
 	maxAge, bucket, pkg, location, requestTrace    string
 	buckets                                        int
 	quotaOnly, onlyHere, cancel                    bool
+	brief                                          bool
 }
 
 func installSourceFlags(fs *flag.FlagSet, o *opts) {
