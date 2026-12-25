@@ -57,6 +57,7 @@ const t = strings("routing.picture", {
   joinFirst: "Drop here to always use it first",
   joinLast: "Drop here to use it only when the others are out",
   auto: "pluxy orders these by itself. Drag an account up to always use it first, or down to keep it for last.",
+  partly: "You placed some of these yourself. pluxy orders the rest within each part.",
   hand: "Drag to set the order. It is the same for every {provider} model.",
   alone: "This is your only {provider} account. With a second one, work goes on when it runs out.",
   addAnother: "Add another",
@@ -638,7 +639,9 @@ export function RoutePicture(props: PictureProps) {
           )}
           {i === 0 && moves && (
             <p class="rp-note rp-how">
-              {mode === "hand" ? t("hand", { provider: providerName(provider) }) : t("auto")}
+              {mode === "hand"
+                ? t("hand", { provider: providerName(provider) })
+                : t(block.groups.length > 1 ? "partly" : "auto")}
             </p>
           )}
         </div>

@@ -182,7 +182,11 @@ function ComputerCard(props: { computer: Computer; top: number }) {
         )}
       </span>
       <span class="dnet-line">
-        {problem ? (
+        {c.state === "offline" ? (
+          <span class="dnet-muted">
+            <StateLine computer={c} />
+          </span>
+        ) : problem ? (
           <Problem computer={c} />
         ) : c.state !== "online" ? (
           <span class="dnet-muted">
@@ -214,7 +218,7 @@ function aboutComputer(c: Computer, here: string): string {
   const text = c.traffic
     ? t("about", {
         name: c.shown,
-        state: problemText(c) ?? t(c.state),
+        state: (c.state === "offline" ? undefined : problemText(c)) ?? t(c.state),
         requests: t("aboutRequests", { count: c.traffic.requests }),
         running: t("aboutRunning", { count: c.traffic.running.length }),
       })

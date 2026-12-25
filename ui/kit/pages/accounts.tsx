@@ -719,6 +719,7 @@ export function AccountsPage() {
       toasts,
       unauthorized,
       failure,
+      nameOf: naming.of,
       running: (undone) => {
         undoing.current = undone;
       },
