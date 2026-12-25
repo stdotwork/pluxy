@@ -353,3 +353,34 @@ func TestConnectingPiAgainBringsItsPluginUpToDate(t *testing.T) {
 		t.Errorf("connect again = %d %s, plugin:\n%s", code, body, readFileOr(marker))
 	}
 }
+
+func TestAnApprovedUpdateWaitsForTheToolToFinishWriting(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "settings.json")
+	targets := []toolTarget{{Target: path}}
+	writeTestFile(t, path, "{")
+	var finished time.Time
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 4 {
+			time.Sleep(toolPause / 2)
+			if err := os.WriteFile(path, []byte("{}"), 0o600); err != nil {
+				t.Error(err)
+			}
+			finished = time.Now()
+		}
+	}()
+	if err := waitForPause(context.Background(), "Claude Code", targets); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if quiet := time.Since(finished); quiet < toolPause-50*time.Millisecond {
+		t.Errorf("went on %s after the tool's last write, want %s", quiet, toolPause)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	writeTestFile(t, path, "{")
+	if err := waitForPause(ctx, "Claude Code", targets); err == nil || !strings.Contains(err.Error(), "Claude Code is writing its settings right now") {
+		t.Errorf("a file that keeps changing: %v", err)
+	}
+}
