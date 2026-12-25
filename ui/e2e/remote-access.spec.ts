@@ -37,7 +37,7 @@ test("Access shows Tailscale and the management key, and Add a computer points t
   await page.getByRole("button", { name: "Add a computer" }).click();
   const dialog = page.getByRole("dialog", { name: "Add a computer" });
   await expect(dialog.getByText(/only listens on this computer/)).toBeVisible();
-  await dialog.getByRole("link", { name: "Access", exact: true }).click();
+  await dialog.getByRole("link", { name: "Open to other computers", exact: true }).click();
   await expect(dialog).toHaveCount(0);
   await expect(modal.getByRole("heading", { level: 1 })).toHaveText("Access");
 });

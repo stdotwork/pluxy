@@ -31,7 +31,7 @@ const scrollToHeading = (page: Page, heading: string) =>
 
 const name = (theme: string) => (theme || "pluxy/default").replace("pluxy/", "");
 
-test("Settings opens as a modal on General, with its sections in four groups, and closes back where it was", async ({
+test("Settings opens as a modal on General, with its sections in three groups, and closes back where it was", async ({
   page,
 }) => {
   await openPanel(page, core);
@@ -353,11 +353,7 @@ test("Settings search jumps to an Appearance row and the page keeps the gallery,
   await expect(settingsModal(page).getByRole("heading", { level: 1 })).toHaveText("Appearance");
   await expect(page.getByRole("region", { name: "Layout", exact: true })).toBeVisible();
   await expect(page.getByRole("radiogroup", { name: "Appearance" }).getByRole("radio")).toHaveCount(3);
-  await page.getByRole("button", { name: "About Appearance", exact: true }).click();
-  await expect(page.locator('[data-part="popover"][role="dialog"]')).toContainText(
-    "Light, dark, or whatever your system uses.",
-  );
-  await page.keyboard.press("Escape");
+  await expect(page.getByText("Light, dark, or whatever your system uses.")).toBeVisible();
   await expect(page.locator(".setting-name", { hasText: /^Width$/ })).toBeVisible();
   await expect(page.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
   await expect(page.getByLabel("Choose files", { exact: true })).toBeVisible();

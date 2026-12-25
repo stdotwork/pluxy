@@ -10,6 +10,7 @@ import {
   freePort,
   goTo,
   goToId,
+  openAdvanced,
   openPanel,
   pageTitle,
   signIn,
@@ -83,6 +84,7 @@ test("a Logging switch saves the moment it changes and is still on after a reloa
   await openPanel(page, core, "/panel/#/settings/logging");
   await signIn(page, core);
   const logEvery = page.getByRole("switch", { name: "Log every request", exact: true });
+  await openAdvanced(page, "Logs");
   await expect(logEvery).not.toBeChecked();
   await logEvery.check();
   await expect.poll(async () => (await settings()).logs.request_log).toBe(true);
@@ -90,6 +92,7 @@ test("a Logging switch saves the moment it changes and is still on after a reloa
   expect(versions).toEqual([expect.stringMatching(/^sha256:[0-9a-f]{64}$/)]);
   await expect(row(page, "Log every request")).not.toContainText("Saving…");
   await page.reload();
+  await openAdvanced(page, "Logs");
   await expect(logEvery).toBeChecked();
   await logEvery.uncheck();
   await expect.poll(async () => (await settings()).logs.request_log).toBe(false);
@@ -163,6 +166,7 @@ test("the settings file: edit, check, review and save; a save over a newer file 
     revision + 1,
   );
   await goTo(page, "Logging");
+  await openAdvanced(page, "Logs");
   await expect(page.getByRole("spinbutton", { name: "Failed requests to keep", exact: true })).toHaveValue(
     "12",
   );
@@ -355,8 +359,9 @@ test("a settings file that does not parse turns every setting off, says so in ev
     "pluxy's settings file has a mistake, so it cannot be shown or changed here: line 3: unexpected }. pluxy keeps working with the settings it read before.",
   );
   await expect(message).toBeVisible();
-  await expect(page.getByText("Fix the settings file first.", { exact: true })).toHaveCount(8);
+  await expect(page.getByText("Fix the settings file first.", { exact: true })).toHaveCount(7);
   await goTo(page, "Logging");
+  await openAdvanced(page, "Logs");
   await expect(page.getByRole("switch", { name: "Log every request", exact: true })).toBeDisabled();
   await goTo(page, "Access");
   await expect(page.getByRole("button", { name: "Replace key", exact: true })).toBeDisabled();
@@ -368,6 +373,7 @@ test("a settings file that does not parse turns every setting off, says so in ev
   await expect(editor(page)).not.toHaveValue("");
   await expect(message).toHaveCount(0);
   await goTo(page, "Logging");
+  await openAdvanced(page, "Logs");
   await expect(page.getByRole("switch", { name: "Log every request", exact: true })).toBeEnabled();
 });
 
@@ -680,6 +686,7 @@ for (const theme of THEMES) {
         await fits(page);
         await shot(page, "config-remote-access");
         await goTo(page, "Logging");
+        await openAdvanced(page, "Logs");
         await expect(page.getByRole("switch", { name: "Log every request", exact: true })).toBeVisible();
         await fits(page);
         await shot(page, "config-settings");

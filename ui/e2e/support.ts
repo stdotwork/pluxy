@@ -248,6 +248,9 @@ export async function closeSettings(page: Page) {
   await expect(modal).toHaveCount(0);
 }
 
+export const openAdvanced = (page: Page, group: string) =>
+  settingsModal(page).getByRole("region", { name: group, exact: true }).locator("summary").click();
+
 export async function goTo(page: Page, name: string) {
   const where = whereOf(name);
   if ("section" in where) return openSettings(page, where.section, where.view);
