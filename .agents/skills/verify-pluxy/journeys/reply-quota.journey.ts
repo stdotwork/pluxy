@@ -31,7 +31,8 @@ export default async function (j: Journey) {
     await expect(page.getByText(`${100 - after}%`).first()).toBeVisible({ timeout: 20_000 });
   });
   await step("account-page", async () => {
-    await page.locator(`a[href="#/accounts/${ID}"]`).first().click();
+    await page.locator(`a[href$="pick=${ID}"]`).first().click();
+    await page.getByRole("link", { name: "All settings", exact: true }).click();
     await expect(page.getByText(`${100 - after}%`).first()).toBeVisible();
   });
   j.note(`panel quota reads (GET /accounts/{id}/quota): ${quotaCalls.length}`);

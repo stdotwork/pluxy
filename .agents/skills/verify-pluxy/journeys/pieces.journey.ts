@@ -71,6 +71,7 @@ export default async function (j: Journey) {
   await softStep("account", async () => {
     await mainNav(page).getByRole("link", { name: "Accounts", exact: true }).click();
     await page.locator('[data-part="account-row"] a.al-name').first().click();
+    await page.getByRole("link", { name: "All settings", exact: true }).click();
     await expect(page.locator('[data-part="account-page"]')).toBeVisible();
     await page.waitForTimeout(1200);
     note(`account url ${page.url()}; slots: ${await page.locator('[data-part="slot"]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.slot + ": " + (e as HTMLElement).innerText.replace(/\s+/g, " ").slice(0, 160)).join(" | "))}`);
