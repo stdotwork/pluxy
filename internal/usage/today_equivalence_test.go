@@ -104,7 +104,7 @@ func replaySummary(s *Store, f Filter, bucket time.Duration, buckets int) Summar
 	}
 
 	sum := Summary{Totals: state.Totals, BucketSeconds: int64(bucket / time.Second), Series: state.Series, Oldest: oldest,
-		Evicted: evicted, Dropped: s.dropped.Load(), WriteErrors: s.writeErrs.Load()}
+		Evicted: evicted, Dropped: s.dropped.Load(), WriteErrors: s.writeErrs.Load() + s.unwritten.Load()}
 	sum.Totals.finish()
 	for i := range sum.Series {
 		sum.Series[i].CostUSD = roundUSD(sum.Series[i].CostUSD)

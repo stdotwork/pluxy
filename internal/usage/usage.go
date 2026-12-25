@@ -161,6 +161,7 @@ type Store struct {
 	keepDays        atomic.Int64
 	dropped         atomic.Uint64
 	writeErrs       atomic.Uint64
+	unwritten       atomic.Uint64
 	writeCh         chan *Event
 	flushCh         chan chan struct{}
 	importCh        chan importJob
@@ -704,7 +705,7 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 		Oldest:        oldest,
 		Evicted:       evicted,
 		Dropped:       s.dropped.Load(),
-		WriteErrors:   s.writeErrs.Load(),
+		WriteErrors:   s.writeErrs.Load() + s.unwritten.Load(),
 	}
 
 	sum.Totals.finish()
