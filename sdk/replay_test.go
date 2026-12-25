@@ -751,6 +751,50 @@ func TestModelRequestOnADeadConnectionIsSentOnceMore(t *testing.T) {
 	}
 }
 
+func TestRequestTheUpstreamNeverReceivedIsSentOnceMore(t *testing.T) {
+	quietSince := time.Now().Add(time.Hour)
+	for _, c := range []struct {
+		name  string
+		http2 bool
+		since time.Time
+		sends int
+	}{
+		{"HTTP/1.1", false, time.Time{}, 1},
+		{"HTTP/2", true, time.Time{}, 1},
+		{"HTTP/2, received before the silence", true, quietSince, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := newDroppingServer(t)
+			s.EnableHTTP2 = c.http2
+			s.StartTLS()
+			base := s.Client().Transport.(*http.Transport).Clone()
+			base.ForceAttemptHTTP2 = c.http2
+			first := &dyingConn{err: &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", unackedSocketError{syscall.ETIMEDOUT, c.since})}}
+			var dials atomic.Int32
+			base.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+				conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+				if err != nil || dials.Add(1) != 1 {
+					return conn, err
+				}
+				first.Conn = conn
+				return first, nil
+			}
+			t.Cleanup(base.CloseIdleConnections)
+			client := &http.Client{Transport: Upstream(base), Timeout: 10 * time.Second}
+			s.warm(t, client, context.Background(), 1)
+			first.dead.Store(true)
+			ctx, _ := withUpstreamInfo(context.Background(), protocol.Call{Op: protocol.OpGenerate, Account: &protocol.Account{ID: "a"}})
+			got, err := send(ctx, client, s.URL, "the body")
+			if answered := err == nil && got == "answered"; answered != (c.sends == 1) || s.sent() != c.sends || err != nil && !Retryable(err) {
+				t.Errorf("reply %q, error %v, %d sends reached the server; want %d", got, err, s.sent(), c.sends)
+			}
+			if c.sends == 1 && timeoutRecordFrom(ctx).wasCut() {
+				t.Error("the account is reported as silent although it answered")
+			}
+		})
+	}
+}
+
 func TestBothSendsShareOneHeaderLimit(t *testing.T) {
 	logs := captureTimeoutLogs(t)
 	s := newDroppingServer(t)

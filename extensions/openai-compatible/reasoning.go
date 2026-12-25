@@ -41,6 +41,9 @@ func applyReasoning(body []byte, req llm.Request, target string, levels []string
 		effort = llm.ThinkingEffort(suffix)
 	}
 	clamped := clampEffort(effort, levels)
+	if clamped == effort && clamped == have || !jsonscan.Valid(body) {
+		return body, nil, nil
+	}
 	path := "reasoning.effort"
 	if target == llm.FormatOpenAIChat {
 		path = "reasoning_effort"
@@ -58,10 +61,11 @@ func applyReasoning(body []byte, req llm.Request, target string, levels []string
 }
 
 func bodyEffort(body []byte, target string) (effort string, ok bool) {
-	members, ok := jsonscan.Object(body)
-	if !ok {
+	if !isObject(body) {
 		return "", false
 	}
+	var space [32]jsonscan.Member
+	members := jsonscan.AppendMembers(space[:0], body)
 	name := "reasoning_effort"
 	if target != llm.FormatOpenAIChat {
 		name = "reasoning"
@@ -85,6 +89,11 @@ func bodyEffort(body []byte, target string) (effort string, ok bool) {
 	}
 	_ = jsonscan.Unmarshal(value, &r)
 	return r.Effort, true
+}
+
+func isObject(body []byte) bool {
+	body = jsonscan.Trim(body)
+	return len(body) > 0 && body[0] == '{'
 }
 
 func names(key []byte, name string) bool {

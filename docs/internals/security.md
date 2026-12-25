@@ -88,7 +88,7 @@ never reaches another host. `sdk.Upstream` alone sets no redirect policy.
 
 ## Redaction
 
-Three layers keep secrets out of what core writes and serves:
+Four layers keep secrets out of what core writes and serves:
 
 - **Known secrets.** The redactor in `sdk/protocol/redact.go`, which core and the SDK share, removes
   the call's credential, its secret settings and the secrets a handler registered with `sdk.Redact`
@@ -98,6 +98,9 @@ Three layers keep secrets out of what core writes and serves:
 - **Pieces of known secrets, in error text only** (`sdk/protocol/pieces.go`). Upstreams echo the first
   characters of a key they refuse. The rule also hits ordinary words that share 4 characters with a
   secret, so it never runs on a reply that succeeded.
+- **Core's own keys, in error text only** (`internal/core/errorsecrets.go`). The keys and credentials
+  in the config are removed from every provider's errors, also when the upstream cut them short with
+  `…`. Those under 16 characters are left, since they could match ordinary words.
 - **Shapes of secrets** (`internal/scrub`): tokens and keys by shape, and labelled values. It runs on
   provider error text where it enters core (`host.normalizeEvent`) and wherever core keeps or serves
   it, since that text can hold a secret core never knew.
@@ -109,11 +112,12 @@ A new path that can carry upstream text needs a redaction test against the shape
 
 ## The desktop app and the management key
 
-The app's webview never holds the management key. The Rust side adds it to each call and sends only
-to `<core>/v0/management/...`. For a core the app runs itself, it uses core's local key and keeps no
-management key at all. A key the person asks the app to keep for another core goes to the system
-keyring; where there is none the app can use, it stays in the app's `connection.json`, readable by the
-user only, and the app says so.
+The app's webview never holds the management key. The Rust side adds it to each call and sends only to
+`<core>/v0/management/...`. For a core the app runs itself, or one on this computer whose config it
+finds, it uses core's local key and keeps no management key at all. It sends that key only to the
+address the config names. A key the person asks the app to keep for another core, or for the home of a
+linked device, goes to the system keyring; where there is none the app can use, it stays in the app's
+`connection.json`, readable by the user only, and the app says so.
 
 The app connects to a remote core over `https://`, over a network the person marked trusted, or over
 plain `http://` through Tailscale. Plain `http://` counts as Tailscale only to a peer listed in
@@ -178,23 +182,26 @@ tailnet calls then count as local, and only the management key guards the API. K
 
 ## Wrong keys
 
-Core counts wrong keys per caller address (`internal/server/lockout.go`). A blocked caller is refused
-before its key is checked. A call with no key is never counted.
+Core counts different wrong keys per caller address (`internal/server/lockout.go`). A blocked caller is
+refused before its key is checked. A call with no key is never counted. A wrong key the count still holds
+gets its 401 without counting again: a program that repeats one old key guesses nothing, and blocking its
+address would stop everything else there. Core knows such a key by its digest, so it also skips the slow
+bcrypt check.
 
 | Caller | Blocked after | For | Cleared by |
 | --- | --- | --- | --- |
-| Another computer (IPv6 by /64) | 5 wrong keys in a row | 30 minutes | A right key; forgotten after 2 hours without a failure |
-| This computer, with a wrong management key | 5 in a row | 10 seconds | A right management key |
-| Everyone through a root proxy on this computer, and Tailscale calls with no device named, together | 50 not yet forgotten | 30 minutes | Time only |
+| Another computer (IPv6 by /64) | 5 different wrong keys in a row | 30 minutes | A right key; forgotten after 2 hours without a failure |
+| This computer, with a wrong management key | 5 different ones in a row | 10 seconds | A right management key |
+| Everyone through a root proxy on this computer, and Tailscale calls with no device named, together | 50 different ones not yet forgotten | 30 minutes | Time only |
 
 - Management keys, client keys, quota keys, agent keys and the panel's sign-in codes are each counted
   apart, so a client blocked for a wrong client key can still manage core. Wrong
   [link secrets](home-link.md#wrong-secrets) share the management keys' count.
-- Behind a proxy on this computer that runs as root, such as Tailscale Serve, each caller is counted
-  by the address the proxy names, and all of them are also counted together. A right key does not
-  clear the shared count, since that would give a guesser 49 more tries after every legitimate call.
-  Instead the count forgets one wrong key every 36 seconds, the rate the 30-minute block allows
-  anyway. The cost: one device retrying a stale key faster than that can keep every device behind the
-  proxy blocked.
+- Behind a proxy on this computer that runs as root, such as Tailscale Serve, each caller is counted by
+  the address the proxy names, and all of them are also counted together. A right key does not clear
+  the shared count, since that would give a guesser 49 more tries after every legitimate call. Instead
+  the count forgets one wrong key every 36 seconds, the rate the 30-minute block allows anyway. The
+  cost: one device that sends new wrong keys faster than that can keep every device behind the proxy
+  blocked.
 - Behind a proxy on another computer that is not in `trusted_proxies`, every client shares the
   proxy's address, so one client's wrong keys block all of them.

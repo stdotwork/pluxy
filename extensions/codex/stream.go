@@ -22,6 +22,7 @@ type reporting struct {
 	*sdk.Stream
 	tr      *llm.Translation
 	headers map[string]string
+	owner   reasoningOwner
 }
 
 func (r *reporting) Send(ev llm.Event) error {
@@ -30,6 +31,9 @@ func (r *reporting) Send(ev llm.Event) error {
 		info.Translation = r.tr
 		info.Headers = r.headers
 		ev.Response = &info
+	}
+	if ev.Type == llm.EventItemEnd && ev.Opaque != nil {
+		seenReasoning.remember(reasoningMade, r.owner.key(ev.Opaque.Data))
 	}
 	return r.Stream.Send(ev)
 }
@@ -77,7 +81,12 @@ func relay(ctx context.Context, resp *http.Response, out eventSender, rep *repai
 	}
 	b := holdBootstrap(out)
 	dec := &repairingDecoder{StreamDecoder: openairesponses.NewStreamDecoder(), rep: rep}
-	return b.end(sdk.RelayStream(ctx, body, b, dec, sdk.ReportLosses(rep.req.BodyReachesClient(llm.FormatOpenAIResponses, true))))
+	return b.end(sdk.RelayStream(ctx, bufferedBody{body, resp.Body}, b, dec, sdk.ReportLosses(rep.req.BodyReachesClient(llm.FormatOpenAIResponses, true))))
+}
+
+type bufferedBody struct {
+	io.Reader
+	io.Closer
 }
 
 func completeReply(contentType string, body *bufio.Reader) bool {

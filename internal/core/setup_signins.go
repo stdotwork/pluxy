@@ -198,6 +198,25 @@ func readSignInFile(path string) (signInFile, error) {
 	return signInFile{data: data, written: info.ModTime()}, nil
 }
 
+const signInReads = 20
+
+var betweenSignInReads = func(ctx context.Context) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(50 * time.Millisecond):
+	}
+}
+
+func readWholeSignInFile(ctx context.Context, path string) (signInFile, error) {
+	for reads := 1; ; reads++ {
+		f, err := readSignInFile(path)
+		if err == nil && json.Valid(f.data) || isNotFound(err) || reads == signInReads || ctx.Err() != nil {
+			return f, err
+		}
+		betweenSignInReads(ctx)
+	}
+}
+
 func (c *Core) UseSignIn(ctx context.Context, m *server.Management, from string, onlyHere bool) (management.SignInMoved, error) {
 	var found *foundSignIn
 	for i := range foundSignIns {
@@ -221,7 +240,7 @@ func (c *Core) UseSignIn(ctx context.Context, m *server.Management, from string,
 	}
 	defer c.homeBound.release()
 	defer c.creds.DropHolds()
-	file, err := readSignInFile(path)
+	file, err := readWholeSignInFile(ctx, path)
 	if err != nil {
 		return management.SignInMoved{}, err
 	}
@@ -251,7 +270,7 @@ func (c *Core) UseSignIn(ctx context.Context, m *server.Management, from string,
 	}
 	isClientKey := func(key string) bool { return slices.Contains(c.Config().ClientKeys, key) }
 	for try := 0; ; try++ {
-		seen, err := readSignInFile(path)
+		seen, err := readWholeSignInFile(ctx, path)
 		switch {
 		case isNotFound(err):
 			return stopped(left.signedOut())

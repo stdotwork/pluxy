@@ -132,6 +132,16 @@ func TestStreamContentThatArrivesWhole(t *testing.T) {
 		{"items in the completed response only", []string{
 			streamCompleted(thoughtFinished, messageFinished, callFinished),
 		}, []string{"reasoning Thinking", "message Hello", wholeCall, llm.FinishToolCalls}},
+		{"streamed reasoning, the answer in the completed response only", []string{
+			itemAdded(0, thoughtStarted), itemDone(0, thoughtFinished), streamCompleted(thoughtFinished, messageFinished, callFinished),
+		}, []string{"reasoning Thinking", "message Hello", wholeCall, llm.FinishToolCalls}},
+		{"one of two calls in the completed response only", []string{
+			itemAdded(0, callStarted), itemDone(0, callFinished), streamCompleted(callFinished, secondCall),
+		}, []string{wholeCall, `tool_call Read {"command":"ls"}`, llm.FinishToolCalls}},
+		{"streamed items under other IDs in the completed response", []string{
+			itemDone(0, thoughtFinished), itemDone(1, messageFinished), itemDone(2, callFinished),
+			streamCompleted(strings.Replace(thoughtFinished, "rs_1", "rs_9", 1), strings.Replace(messageFinished, "msg_1", "msg_9", 1), strings.Replace(callFinished, "fc_1", "fc_9", 1)),
+		}, []string{"reasoning Thinking", "message Hello", wholeCall, llm.FinishToolCalls}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if got := decodedReply(t, append([]string{streamCreated}, c.stream...)...); !reflect.DeepEqual(got, c.want) {

@@ -18,7 +18,7 @@ const (
 
 func RepairTurns(body []byte, model string) ([]byte, []llm.Loss, error) {
 	var m map[string]json.RawMessage
-	if err := rawjson.Unmarshal(body, &m); err != nil {
+	if err := rawjson.UnmarshalValid(body, &m); err != nil {
 		return nil, nil, err
 	}
 	if turnsNeedNoRepair(m["messages"], model) {
@@ -29,7 +29,7 @@ func RepairTurns(body []byte, model string) ([]byte, []llm.Loss, error) {
 
 func repairMessages(body []byte, m map[string]json.RawMessage, model string) ([]byte, []llm.Loss, error) {
 	var raw []json.RawMessage
-	if rawjson.Unmarshal(m["messages"], &raw) != nil {
+	if rawjson.UnmarshalValid(m["messages"], &raw) != nil {
 		return body, nil, nil
 	}
 	msgs := make([]*outMessage, 0, len(raw))
@@ -38,17 +38,17 @@ func repairMessages(body []byte, m map[string]json.RawMessage, model string) ([]
 			Role    string          `json:"role"`
 			Content json.RawMessage `json:"content"`
 		}
-		if rawjson.Unmarshal(r, &msg) != nil {
+		if rawjson.UnmarshalValid(r, &msg) != nil {
 			return body, nil, nil
 		}
 		om := &outMessage{role: msg.Role, raw: r, path: fmt.Sprintf("messages[%d]", i)}
 		var s string
-		if rawjson.Unmarshal(msg.Content, &s) == nil {
+		if rawjson.UnmarshalValid(msg.Content, &s) == nil {
 			if s != "" {
 				om.content = []json.RawMessage{textBlock(s)}
 				om.paths = []string{om.path + ".content"}
 			}
-		} else if rawjson.Unmarshal(msg.Content, &om.content) == nil {
+		} else if rawjson.UnmarshalValid(msg.Content, &om.content) == nil {
 			for j := range om.content {
 				om.paths = append(om.paths, fmt.Sprintf("%s.content[%d]", om.path, j))
 			}
@@ -70,7 +70,7 @@ func repairMessages(body []byte, m map[string]json.RawMessage, model string) ([]
 			continue
 		}
 		fields := map[string]json.RawMessage{}
-		_ = rawjson.Unmarshal(om.raw, &fields)
+		_ = rawjson.UnmarshalValid(om.raw, &fields)
 		fields["role"], _ = rawjson.Marshal(om.role)
 		fields["content"], _ = rawjson.Marshal(om.content)
 		list[i], _ = rawjson.Marshal(fields)
@@ -158,7 +158,7 @@ type blockFields struct {
 
 func readBlock(b json.RawMessage) blockFields {
 	var f blockFields
-	_ = rawjson.Unmarshal(b, &f)
+	_ = rawjson.UnmarshalValid(b, &f)
 	return f
 }
 
@@ -287,14 +287,14 @@ func (e *encoder) pairRun(prev *outMessage, run []*outMessage) []*outMessage {
 
 func resultText(content json.RawMessage) []json.RawMessage {
 	var s string
-	if rawjson.Unmarshal(content, &s) == nil {
+	if rawjson.UnmarshalValid(content, &s) == nil {
 		if strings.TrimSpace(s) == "" {
 			return nil
 		}
 		return []json.RawMessage{textBlock(s)}
 	}
 	var list []map[string]json.RawMessage
-	if rawjson.Unmarshal(content, &list) != nil {
+	if rawjson.UnmarshalValid(content, &list) != nil {
 		return nil
 	}
 	var out []json.RawMessage
@@ -316,7 +316,7 @@ func blank(b json.RawMessage) bool {
 		Type string  `json:"type"`
 		Text *string `json:"text"`
 	}
-	_ = rawjson.Unmarshal(b, &f)
+	_ = rawjson.UnmarshalValid(b, &f)
 	return f.Type == "text" && (f.Text == nil || strings.TrimSpace(*f.Text) == "")
 }
 

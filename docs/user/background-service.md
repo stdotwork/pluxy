@@ -22,9 +22,9 @@ On Linux, pluxy turns on lingering for your user (`loginctl enable-linger`) so t
 boot. If the system refuses, the service starts when you sign in instead, and the command prints the
 `sudo` command that turns lingering on.
 
-The service records the `PATH` you installed it from, so it finds the same coding tools. If a tool
-keeps its settings somewhere an environment variable points to, tell core with
-[`tools.env`](coding-tools.md#when-core-runs-as-a-service).
+The service records the `PATH` you installed it from, less temporary folders such as `/tmp`, so it
+finds the same coding tools. If a tool keeps its settings somewhere an environment variable points to,
+tell core with [`tools.env`](coding-tools.md#when-core-runs-as-a-service).
 
 ## Start, stop and restart
 
@@ -37,8 +37,14 @@ pluxy service restart
 A stopped service starts again at the next boot or sign-in. `pluxy stop` stops pluxy whether it runs
 as a service or not, and `pluxy restart` restarts core in place without the service manager.
 
+On Windows, a sign-in task disabled in Task Scheduler can be stopped but not started or restarted.
+Enable the task `pluxy service status` names, then try again.
+
+`pluxy status` says whether pluxy starts with the computer, and the command that turns that on. It says
+nothing when it cannot tell, such as under a service manager of your own.
+
 For scripts, `pluxy service status` exits 0 when core answers, 3 when it does not and 5 when no service
-is installed.
+is installed. `--brief` prints one line without paths, addresses or logs, which is safe to share.
 
 ## Things that stop an install
 
@@ -63,6 +69,7 @@ This stops the service and removes it. The config, accounts, usage and logs stay
 
 ## Without a service manager
 
-Where pluxy cannot install a service, such as in a container, `pluxy setup` starts core as a
-background process that logs to `logs/background.log` beside the config. It runs until the computer
-restarts or `pluxy stop`. For containers, see [Run pluxy in a container](containers.md).
+Where pluxy cannot install a service, such as in a container, `pluxy setup` starts core as a background
+process that logs to `logs/background.log` beside the config, cut to its last 1 MB when it passes 8 MB.
+It runs until the computer restarts or `pluxy stop`. For containers, see
+[Run pluxy in a container](containers.md).

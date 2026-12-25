@@ -27,7 +27,8 @@ const (
 )
 
 var (
-	pauseFor    = time.Minute
+	pauseFor    = 5 * time.Second
+	restFor     = time.Minute
 	pauseForMax = 5 * time.Minute
 	probeWait   = time.Second
 )
@@ -66,11 +67,13 @@ func (c *Config) ProviderAttempts() int {
 	return *c.MaxProviderAttempts
 }
 
-func pauseLength(level int) time.Duration {
+func pauseLength(level int) time.Duration { return doubled(pauseFor, level) }
+
+func doubled(first time.Duration, level int) time.Duration {
 	if level >= 8 {
 		return pauseForMax
 	}
-	return min(pauseFor<<level, pauseForMax)
+	return min(first<<level, pauseForMax)
 }
 
 func (a *Account) upstreamKey() string {

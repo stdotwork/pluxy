@@ -43,7 +43,7 @@ func TestAWaitEndsWhenItsTimeIsUpOnEitherClock(t *testing.T) {
 	}{
 		{"rate limit", Config{}, refused(1, llm.Error{Code: llm.CodeRateLimit, Status: 429, Retryable: true, Scope: llm.ScopeCredential, RetryAfterMS: time.Minute.Milliseconds()}), time.Minute},
 		{"usage limit", Config{}, refused(1, llm.Error{Code: llm.CodeQuota, Status: 429, Retryable: true, Scope: llm.ScopeCredential, RetryAfterMS: (5 * time.Hour).Milliseconds()}), 5 * time.Hour},
-		{"provider pause", Config{PauseProviderAfter: pausedAfter(1), DisableCooling: true}, refused(1, llm.Error{Code: llm.CodeUnavailable, Status: 503, Scope: llm.ScopeEndpoint}), time.Minute},
+		{"provider pause", Config{PauseProviderAfter: pausedAfter(1), DisableCooling: true}, refused(1, llm.Error{Code: llm.CodeUnavailable, Status: 503, Scope: llm.ScopeEndpoint}), pauseFor},
 		{"account taken out", Config{}, refused(3, llm.Error{Code: llm.CodeAccountClosed, Status: 403, Scope: llm.ScopeCredential, Retryable: true}), banFirstCheck * defaultCheckEvery},
 	} {
 		for _, tc := range []struct {
@@ -109,6 +109,17 @@ func TestAfterSleepAClientOfASignedOutAccountIsToldTheTimeLeft(t *testing.T) {
 	}
 }
 
+func TestAfterSleepAClientOfARefusedAccountIsToldTheTimeLeft(t *testing.T) {
+	h := newHarness(t, Config{}, accts("a")...)
+	h.now = time.Now()
+	h.on("a", fail(llm.Error{Code: llm.CodeAccountClosed, Status: 403, Scope: llm.ScopeCredential, Retryable: true}))
+	h.takeOut("m")
+	h.sleepComputer(40 * time.Minute)
+	if e := lastEvent(h.run(h.req("m"))).Error; e == nil || !strings.Contains(e.Message, "(pluxy checks again in 20m0s)") {
+		t.Errorf("client told %+v, want pluxy to check again in 20m0s", e)
+	}
+}
+
 func TestAfterTheClockIsSetBackAClientIsToldTheWaitThatIsLeft(t *testing.T) {
 	for name, tc := range map[string]struct {
 		cfg    Config
@@ -117,7 +128,7 @@ func TestAfterTheClockIsSetBackAClientIsToldTheWaitThatIsLeft(t *testing.T) {
 	}{
 		"rate limit":     {Config{}, rateLimited(time.Minute), time.Minute},
 		"usage limit":    {Config{}, usageLimited(5 * time.Hour), 5 * time.Hour},
-		"provider pause": {Config{PauseProviderAfter: pausedAfter(1), DisableCooling: true}, fail(llm.Error{Code: llm.CodeUnavailable, Status: 503, Scope: llm.ScopeEndpoint}), time.Minute},
+		"provider pause": {Config{PauseProviderAfter: pausedAfter(1), DisableCooling: true}, fail(llm.Error{Code: llm.CodeUnavailable, Status: 503, Scope: llm.ScopeEndpoint}), pauseFor},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t, tc.cfg, accts("a")...)

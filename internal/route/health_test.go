@@ -646,7 +646,7 @@ func TestMissingModelLeavesHealthOKAndIsNamed(t *testing.T) {
 	if got.State != HealthOK || got.Until == nil || got.Until.Sub(h.now) != 12*time.Hour {
 		t.Errorf("health = %+v, want ok, with when the model is tried again", got)
 	}
-	if got.Why != "model m: no such model: m" || got.Source != SourceBackoff || got.Action != ActionWait {
+	if got.Why != "model m: no such model: m" || got.Model != "m" || got.Source != SourceBackoff || got.Action != ActionWait {
 		t.Errorf("health = %+v, want it to name the model and what the provider said", got)
 	}
 	rt := h.r.state.Runtime(Account{ID: "a"}, h.now)

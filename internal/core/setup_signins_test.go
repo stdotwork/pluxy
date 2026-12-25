@@ -226,12 +226,41 @@ func codexAuthPath() string { return filepath.Join(userHomeDir(), ".codex", "aut
 
 func useSignInChangingTheFile(t *testing.T, c *Core, h http.Handler, at, body, changed string) management.SignInMoved {
 	t.Helper()
-	return useSignInWhile(t, c, h, at, body, func(auth string) { writeTestFile(t, auth, changed) })
+	return useSignInWhile(t, c, h, at, body, func(auth string) { replaceAuth(t, auth, changed) })
+}
+
+func replaceAuth(t *testing.T, auth, content string) {
+	t.Helper()
+	if err := writeFileAtomic(auth, []byte(content)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func authWithKey(t *testing.T, auth, key string) string {
+	t.Helper()
+	data, err := os.ReadFile(auth)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatal(err)
+	}
+	fields["auth_mode"], fields["OPENAI_API_KEY"] = "apikey", key
+	changed, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(changed)
 }
 
 func useSignInWhile(t *testing.T, c *Core, h http.Handler, at, body string, change func(auth string)) management.SignInMoved {
 	t.Helper()
 	auth := codexAuthPath()
+	logged, ok := log.Writer().(*syncBuffer)
+	if !ok {
+		logged = captureCoreLog(t)
+	}
 	c.setup.toolsMu.Lock()
 	release := c.setup.toolsMu.Unlock
 	defer func() { release() }()
@@ -249,7 +278,7 @@ func useSignInWhile(t *testing.T, c *Core, h http.Handler, at, body string, chan
 		waitUntil(t, "the add-on to have read Codex's files", func() bool { r, err := c.setup.record("codex"); return err == nil && r != nil })
 	case atRefresh:
 		next(&c.setup.mu)
-		waitUntil(t, "Codex to be connected", func() bool { b, err := os.ReadFile(auth); return err == nil && signInParked(b) })
+		waitUntil(t, "Codex to be connected", func() bool { return strings.Contains(logged.String(), "setup: connected Codex with ") })
 	}
 	change(auth)
 	release()
@@ -399,26 +428,9 @@ func TestANewerSignInToTheSameAccountIsTakenWhileCodexIsConnected(t *testing.T) 
 func TestCodexChangedToSomethingPluxyCannotTakeWhileItsSignInIsBeingTaken(t *testing.T) {
 	const userKey = "made-up-replacement-key"
 	onlyKey := `{"auth_mode":"apikey","OPENAI_API_KEY":"` + userKey + `"}`
-	replaceKey := func(t *testing.T, auth string) {
-		t.Helper()
-		data, err := os.ReadFile(auth)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var current map[string]json.RawMessage
-		if err := json.Unmarshal(data, &current); err != nil {
-			t.Fatal(err)
-		}
-		current["auth_mode"] = json.RawMessage(`"apikey"`)
-		current["OPENAI_API_KEY"] = json.RawMessage(`"` + userKey + `"`)
-		changed, err := json.Marshal(current)
-		if err != nil {
-			t.Fatal(err)
-		}
-		writeTestFile(t, auth, string(changed))
-	}
+	replaceKey := func(t *testing.T, auth string) { replaceAuth(t, auth, authWithKey(t, auth, userKey)) }
 	write := func(s string) func(*testing.T, string) {
-		return func(t *testing.T, auth string) { writeTestFile(t, auth, s) }
+		return func(t *testing.T, auth string) { replaceAuth(t, auth, s) }
 	}
 	for _, change := range []struct {
 		name          string
@@ -433,14 +445,7 @@ func TestCodexChangedToSomethingPluxyCannotTakeWhileItsSignInIsBeingTaken(t *tes
 				t.Fatal(err)
 			}
 		}, "was signed out", "sign in to codex again to use it without pluxy", nil},
-		{"unreadable", func(t *testing.T, auth string) {
-			if err := os.Remove(auth); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.Mkdir(auth, 0o700); err != nil {
-				t.Fatal(err)
-			}
-		}, "is not a regular file", "", func(t *testing.T, auth string) {
+		{"too large to read", write(strings.Repeat(" ", signInFileMax+1)), "is larger than 1 MiB", "", func(t *testing.T, auth string) {
 			if err := os.Remove(auth); err != nil {
 				t.Fatal(err)
 			}
@@ -454,9 +459,7 @@ func TestCodexChangedToSomethingPluxyCannotTakeWhileItsSignInIsBeingTaken(t *tes
 		for _, at := range []string{atToolLock, atConfigWrite, atRefresh} {
 			t.Run(change.name+" "+at, func(t *testing.T) {
 				c, h := startCodexSignInCore(t)
-				var logged syncBuffer
-				log.SetOutput(&logged)
-				defer log.SetOutput(os.Stderr)
+				logged := captureCoreLog(t)
 				var left []byte
 
 				moved := useSignInWhile(t, c, h, at, "", func(auth string) {
@@ -633,7 +636,7 @@ func TestCodexConnectedByAnotherCallWhileItsSignInIsBeingTakenIsFine(t *testing.
 		if err := c.WriteConfig("a client key", c.edit(func(d *configdoc.Doc) error { return d.AddClientKey("sk-made-up-for-codex") })); err != nil {
 			t.Fatal(err)
 		}
-		writeTestFile(t, auth, strings.Replace(strings.Replace(codexSignIn(), `"chatgpt"`, `"apikey"`, 1), `"OPENAI_API_KEY":null`, `"OPENAI_API_KEY":"sk-made-up-for-codex"`, 1))
+		replaceAuth(t, auth, authWithKey(t, auth, "sk-made-up-for-codex"))
 	})
 	if r, _ := c.creds.Record(codexSignInAccount); moved.Connected == nil || moved.Problem != "" || r.ToHome != atticID {
 		t.Errorf("connected %v, problem %q, going to home %q; want Codex connected and the account going to %q", moved.Connected != nil, moved.Problem, r.ToHome, atticID)
@@ -659,5 +662,83 @@ func TestUsingTheSignInOfTheDefaultFolderWhileCodexKeepsItsSettingsElsewhere(t *
 	}
 	if b, err := os.ReadFile(filepath.Join(elsewhere, "auth.json")); err != nil || !usesAPIKey(b) {
 		t.Errorf("Codex's own auth.json does not have pluxy's key (%v)", err)
+	}
+}
+
+func finishBetweenReads(t *testing.T, after int, finish func()) {
+	t.Helper()
+	was := betweenSignInReads
+	t.Cleanup(func() { betweenSignInReads = was })
+	betweenSignInReads = func(context.Context) {
+		if after--; after == 0 {
+			finish()
+		}
+	}
+}
+
+func TestASignInIsReadOnceCodexHasWrittenAllOfIt(t *testing.T) {
+	newer := codexSignInOf("person@example.invalid", "acct-1234567890", "newer")
+	for _, at := range []string{atToolLock, atConfigWrite, atRefresh} {
+		for name, part := range map[string]string{"empty": "", "half": newer[:len(newer)/2]} {
+			t.Run(name+" "+at, func(t *testing.T) {
+				c, h := startCodexSignInCore(t)
+				finishBetweenReads(t, 3, func() { replaceAuth(t, codexAuthPath(), newer) })
+
+				moved := useSignInChangingTheFile(t, c, h, at, "", part)
+
+				if moved.Connected == nil || moved.Problem != "" {
+					t.Fatalf("connected %v, problem %q; want the finished sign-in taken and Codex connected", moved.Connected != nil, moved.Problem)
+				}
+				if r, _ := c.creds.Record(codexSignInAccount); r.Credential.RefreshToken != "rt-newer" || r.ToHome != atticID {
+					t.Errorf("the account goes to home %q, want the newer sign-in, going to %q", r.ToHome, atticID)
+				}
+			})
+		}
+	}
+	t.Run("from the start", func(t *testing.T) {
+		c, h := startCodexSignInCore(t)
+		writeTestFile(t, codexAuthPath(), newer[:len(newer)/2])
+		finishBetweenReads(t, 3, func() { replaceAuth(t, codexAuthPath(), newer) })
+		rec := manageCall(t, h, http.MethodPost, "/setup/sign-ins/codex/use", "")
+		if r, ok := c.creds.Record(codexSignInAccount); rec.Code != http.StatusOK || !ok || r.ToHome != atticID {
+			t.Errorf("use-sign-in = %d, account stored %v, going to home %q; want it taken", rec.Code, ok, r.ToHome)
+		}
+	})
+}
+
+func TestTheAccountFoundOnceCodexHasWrittenItsSignInIsStillChecked(t *testing.T) {
+	c, h := startCodexSignInCore(t)
+	other := codexSignInOf("other@example.invalid", "acct-other", "second-token")
+	finishBetweenReads(t, 3, func() { replaceAuth(t, codexAuthPath(), other) })
+
+	moved := useSignInChangingTheFile(t, c, h, atToolLock, "", other[:len(other)/2])
+
+	if moved.Connected != nil || !strings.Contains(moved.Problem, "signed in to another account") {
+		t.Errorf("connected %v, problem %q; want the switch reported", moved.Connected != nil, moved.Problem)
+	}
+	if records := c.creds.Records(); len(records) != 1 || records[0].ID != codexSignInAccount || records[0].ToHome != "" {
+		t.Errorf("pluxy has %d accounts, the first %q going to home %q; want only %q, staying", len(records), records[0].ID, records[0].ToHome, codexSignInAccount)
+	}
+}
+
+func TestWaitingForAWholeSignInFileEnds(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "auth.json")
+	reads := 1
+	was := betweenSignInReads
+	t.Cleanup(func() { betweenSignInReads = was })
+	betweenSignInReads = func(context.Context) { reads++ }
+
+	if _, err := readWholeSignInFile(context.Background(), path); !isNotFound(err) || reads != 1 {
+		t.Errorf("a missing file: %v after %d reads, want not found at once", err, reads)
+	}
+	writeTestFile(t, path, `{"auth_mode":`)
+	if f, err := readWholeSignInFile(context.Background(), path); err != nil || string(f.data) != `{"auth_mode":` || reads != signInReads {
+		t.Errorf("a file never finished: %q, %v after %d reads, want it as it is after %d", f.data, err, reads, signInReads)
+	}
+	reads = 1
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := readWholeSignInFile(ctx, path); err != nil || reads != 1 {
+		t.Errorf("a cancelled call: %v after %d reads, want one read", err, reads)
 	}
 }
