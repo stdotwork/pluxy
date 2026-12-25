@@ -29,7 +29,7 @@ import { SettingsColumn } from "./settingGroup";
 import { SettingsSchemaContext } from "./settingsSchema";
 import { KeepConversations, StrategyChoice } from "./strategyChoice";
 import { ruleSentence } from "./whoMayUse";
-import { callerOfKey, callersOf, changeOf, ruleOf, type UseRule } from "./whoMayUse.helpers";
+import { callerOfKey, callersOf, changeOf, livingRule, type UseRule } from "./whoMayUse.helpers";
 
 const t = strings("routing", {
   title: "Order & fallbacks",
@@ -259,7 +259,7 @@ export function RoutingPage() {
   const rule = async (id: string, next: UseRule) => {
     const account = list.find((a) => a.id === id);
     if (!account) return;
-    const before = ruleOf(account);
+    const before = livingRule(account);
     if (!(await setRule(id, next))) return;
     toasts?.show({
       kind: "undo",
