@@ -6,6 +6,7 @@ import {
   DEVICE_ASKED,
   DEVICES_CHANGED,
   type DevicesReply,
+  type HomeComputers,
   LINK_CHANGED,
   type LinkStatus,
 } from "../api/devices";
@@ -18,6 +19,7 @@ const REFRESH_MS = 60_000;
 const TRAFFIC_MS = 30_000;
 const TRAFFIC_POLL_MS = 3_000;
 const COUNT_AFTER_MS = 1_500;
+const SIBLINGS_MS = 3_000;
 
 const DEVICE_EVENTS = [DEVICE_ASKED, DEVICES_CHANGED, LINK_CHANGED];
 
@@ -76,4 +78,23 @@ export function useTraffic(): ComputersTraffic | undefined {
   return [...changes.values()]
     .filter((c) => c.at >= countedAt.current)
     .reduce((traffic, c) => withRunning(traffic, c.change), state.data);
+}
+
+const NO_SIBLINGS: HomeComputers = { since: "", hours: 0, computers: [] };
+
+export function useSiblings(
+  linked: boolean,
+  connection: LinkStatus["connection"],
+): HomeComputers | undefined {
+  const { api } = useKit();
+  const state = useLoad(
+    "homeComputers",
+    async (): Promise<Reply<HomeComputers>> =>
+      linked ? api.homeComputers() : { status: 200, body: NO_SIBLINGS },
+  );
+  useEffect(() => {
+    if (linked) state.reload();
+  }, [linked, connection]);
+  usePoll(state.reload, SIBLINGS_MS, linked && connection === "online" && !state.loading);
+  return linked ? state.data : undefined;
 }

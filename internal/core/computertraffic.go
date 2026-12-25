@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/buildinfo"
 	"github.com/stdotwork/pluxy/management"
 )
 
@@ -128,4 +129,26 @@ func (c *Core) computersTraffic() management.ComputersTraffic {
 			Label: cmp.Or(cfg.KeyLabel(u.KeyID), t.Labels[u.KeyID]), Requests: u.Requests, Failed: u.Failed})
 	}
 	return out
+}
+
+func (c *Core) computersForDevices() management.HomeComputers {
+	self := c.node.Status()
+	version, _, _ := buildinfo.Get()
+	all := []management.HomeComputer{{ID: self.CoreID, Name: self.Name, OS: self.OS, Version: version, Home: true, Online: true}}
+	traffic := c.computersTraffic()
+	byID := map[string]management.ComputerTraffic{self.CoreID: traffic.Computers[0]}
+	for _, t := range traffic.Computers[1:] {
+		byID[t.Computer] = t
+	}
+	l, err := c.home.List()
+	if err != nil {
+		log.Printf("link: this home cannot tell a device about its other computers: %v", err)
+	}
+	for _, d := range l.Devices {
+		all = append(all, management.HomeComputer{ID: d.ID, Name: d.Name, OS: d.OS, Version: d.Version, Online: d.Online, Since: d.Since, LastSeen: d.LastSeen, LinkedAt: d.LinkedAt})
+	}
+	for i := range all {
+		all[i].Traffic = byID[all[i].ID]
+	}
+	return management.HomeComputers{Since: traffic.Since, Hours: traffic.Hours, Computers: all}
 }

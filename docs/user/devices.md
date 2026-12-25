@@ -161,7 +161,9 @@ one uses, and the requests running now. The thicker a line, the more requests in
 - With more than eight computers, the map keeps the busiest and those with a problem, and a list below
   it holds them all, to filter by state or name.
 - On a device, **Link to a home** takes a join code or an address, and lists the homes pluxy finds. Once
-  linked, the map shows the home and this computer. While the home cannot be reached, the page says
+  linked, the map shows the same computers as on the home, to look at but not change, without their
+  accounts, keys or models. A home that gives a computer only chosen accounts does not show it the
+  others, and an older pluxy at the home cannot. While the home cannot be reached, the page says
   what still works here and takes a new address.
 
 On first launch, the desktop app offers **On this computer, as a device of my home**, which starts
@@ -327,8 +329,8 @@ A move needs:
 
 - the home online, letting this device have [every account](#choose-what-a-device-gets);
 - the account turned on, with a sign-in that works;
-- an `https` address, or plain `http` to a home network or an encrypted tailnet address (as in
-  [Before you start](#before-you-start));
+- an `https` address, or plain `http` to this computer or an encrypted tailnet address, not to a home
+  network;
 - no setting that points at the device itself, such as a `base_url` of `localhost:11434`. Change it
   to an address the home can reach, or clear it.
 
@@ -366,22 +368,57 @@ keys and settings at once, and its own settings apply again. Usage records not y
 device's own usage. If the home does not answer within 5 seconds, the device unlinks anyway, and the home
 lists it until you remove it there. `pluxy unlink` also withdraws a request still waiting.
 
+## Move the home to another computer
+
+Both computers must be on, and reach each other over `https` or an encrypted tailnet address: pluxy
+does not send sign-ins over plain `http` on a home network. In **Devices**:
+
+1. On the computer that is to be the home, select the old home on the map, then **Make this pluxy the
+   home** and **It still works**. It unlinks and shows a join code for all your computers. If it was
+   not linked, choose **Add a computer** instead.
+2. On the old home, choose **Move the home** and paste the code. pluxy first checks that the new home
+   answers, and says what will change. Then the old home links to the new one and hands over its
+   sign-ins. If linking fails, nothing changes.
+3. On every other computer, paste the same code.
+
+In a terminal, run `pluxy device add --computers <n>` on the new home, `pluxy home move <code>` on the
+old one, and `pluxy link <code>` on the others.
+
+Without an encrypted way between the two, you can still move the home, and sign in again on the new one.
+
 ## Replace a home that is gone
 
 Devices never renew lent sign-ins by themselves, even when the home is gone: providers that rotate
-refresh tokens would sign the account out. To make another computer the home:
+refresh tokens would sign the account out. So another computer has to become the home. In **Devices**
+on that computer, choose **Make this pluxy the home**, then:
 
-1. Keep a backup of the home's credentials folder (`credentials` beside its config, unless
-   `credentials_dir` says otherwise). A sign-in the old home renewed after the backup asks for a new
-   sign-in on the new home.
-2. On the computer that becomes the home, run `pluxy home take-over <backup folder>`, or use the
-   same action in Devices in the panel. It checks every record first and changes nothing if one is
-   refused. It then unlinks from the old home and takes each sign-in as its own, under the same ID.
-   Running it again after a partial run continues where it stopped.
-3. On every other device, run `pluxy unlink`, then link to the new home.
+- **It is gone, and I have a copy of its sign-ins:** pick the copied folder. pluxy checks every record
+  first and changes nothing if one is refused. It then unlinks from the old home and takes each sign-in
+  as its own, under the same ID. If it stops partway, run it again. A sign-in the old home renewed
+  after the copy was made asks for a new sign-in. The command is
+  `pluxy home take-over <backup folder>`.
+- **It is gone, and I have no copy:** pluxy unlinks, and **Devices** lists the accounts to sign in to
+  again.
 
-Settings, client keys, usage and [which accounts each device gets](#choose-what-a-device-gets) are not
-in the backup. The new home keeps its own, and lends every device every account until you choose again.
+Both then show a join code for your other computers.
+
+To have a copy ready, open **Devices** on the home: **Keep a copy of the sign-ins** shows the folder to
+copy (`credentials` beside its config, unless `credentials_dir` says otherwise). Whoever has the copy
+can use your accounts.
+
+## What the other computers show meanwhile
+
+| What happened | A linked computer shows | Do this on it |
+| --- | --- | --- |
+| The home is away | **Cannot reach** your home. Its tools keep working until a sign-in runs out | Nothing: it reconnects by itself |
+| The home moved | **Your home moved**, with the name of the new one. Its tools have no lent accounts until it links | Paste the new home's join code |
+| It was off while the home moved | That the old home unlinked it, once it is back on | Paste the new home's join code |
+| The home is gone and another took its place | **Cannot reach** the old home | Paste the new home's join code there, then **Switch to the new home** |
+
+Settings, client keys, usage and [which accounts each device gets](#choose-what-a-device-gets) do not
+move with the home. The new home keeps its own, and lends every device every account until you choose
+again. A tool that used a key made on the old home needs one from the new home, unless it runs on the
+old home itself.
 
 ## Troubleshooting
 

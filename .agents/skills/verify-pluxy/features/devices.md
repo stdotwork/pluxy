@@ -20,6 +20,11 @@ To test a lost connection, use the lab's control address, which `pv up-linked` p
 `curl -X POST <control>/home/stop`, then `/home/start`. Between the two, the device's `link status`
 says `offline` and what to check. Its requests count once after it reconnects.
 
+To prove a move or a lost home, use **Make this pluxy the home** on a device and **Move the home** on the
+home, then paste the join code on the rest. On one computer, make the code with
+`{"address": "http://127.0.0.1:<port>"}` on `POST /devices/codes`: sign-ins do not travel over plain
+`http` to any other address.
+
 To link by hand, run `pluxy device add` on the home, then `pluxy link` on an unlinked core, and
 approve or decline its match phrase with `pluxy device approve` or `device decline`. Check the exit
 codes against the [CLI reference](../../../../docs/reference/cli.md), including a wrong phrase and a

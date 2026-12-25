@@ -39,11 +39,13 @@ test("Devices makes this pluxy the home from a backup folder, after a confirmati
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Devices");
-  await page.getByRole("button", { name: "Make this pluxy the home" }).click();
-  await expect(page.getByText("This pluxy unlinks from its old home")).toBeVisible();
+  await page.getByRole("button", { name: "Restore the sign-ins" }).click();
+  await expect(
+    page.getByText("Choose your copy of the folder the old home kept its sign-ins in"),
+  ).toBeVisible();
 
   await page.locator('input[type="file"]').setInputFiles(folder);
-  await expect(page.getByText("1 sign-ins")).toBeVisible();
+  await expect(page.getByText(": 1 sign-in")).toBeVisible();
   if (shots) {
     await page.emulateMedia({ colorScheme: "light" });
     await page.screenshot({ path: join(shots, "devices-make-home-light.png") });
@@ -57,10 +59,10 @@ test("Devices makes this pluxy the home from a backup folder, after a confirmati
     if (response.status() === 200) body.moves_cancelled = ["laptop"];
     await route.fulfill({ response, json: body });
   });
-  await page.getByRole("button", { name: "Take these sign-ins" }).click();
-  await expect(page.getByText("This pluxy is the home now, with 1 sign-ins.")).toBeVisible();
+  await page.getByRole("button", { name: "Make this pluxy the home" }).click();
+  await expect(page.getByText("This pluxy is the home now, with 1 sign-in.")).toBeVisible();
   await expect(
-    page.getByText("Moves to the old home cancelled, as the backup has no working copy from them: laptop."),
+    page.getByText("Moves to the old home cancelled, as the copy has no working sign-in from them: laptop."),
   ).toBeVisible();
   const accounts = await core.mgmt<{ accounts: { id: string; source: string }[] }>("GET", "/accounts");
   expect(accounts.body.accounts.find((a) => a.id === "work")?.source).toBe("login");

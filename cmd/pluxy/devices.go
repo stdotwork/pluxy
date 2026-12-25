@@ -53,6 +53,7 @@ func init() {
 	commandExamples["link providers"] = []example{{"pluxy link providers", "install the providers the home's accounts need and this device lacks"}}
 	commandExamples["device providers"] = []example{{"pluxy device providers nas", "ask the device named nas to install the providers it lacks"}}
 	commandExamples["unlink"] = []example{{"pluxy unlink", "unlink from the home, or withdraw a request still waiting"}}
+	commandExamples["home move"] = []example{{"pluxy home move pxj_...", "hand the home over to the computer that made the join code"}}
 	commandExamples["home take-over"] = []example{{"pluxy home take-over ./backup/credentials", "make this pluxy the home: unlink from the old one and take the sign-ins in its credentials folder copy"}}
 	for _, words := range []string{"device approve", "device decline", "device show", "device rename", "device remove", "device accounts", "device providers"} {
 		listingSteps[words] = listingStep{status: http.StatusNotFound, next: "pluxy device list shows the devices and the link requests"}
@@ -129,6 +130,9 @@ func deviceCommands() []command {
 				consentFlags(fs, o, "allow unverified providers after showing what each asks for")
 			},
 			run: runLinkProviders},
+		{words: "home move", args: []string{"code"}, routes: []string{"POST /home/move"},
+			summary: "move the home to the computer whose join code this is: it takes the sign-ins, and this home's devices link there with the same code",
+			run:     runHomeMove},
 		{words: "home take-over", args: []string{"backup"}, routes: []string{"POST /home/take-over"},
 			summary: "make this pluxy the home after its old home is gone for good: unlink from the old home, and take the sign-ins in the backup folder (a copy of the old home's credentials folder) as this pluxy's own; then other devices run pluxy unlink and pluxy link to this pluxy",
 			run:     runHomeTakeOver},
@@ -998,6 +1002,21 @@ func homeAddressLine(x *invocation, a management.LinkAddress) string {
 		return line + ": " + x.cell(a.Error)
 	}
 	return line
+}
+
+func runHomeMove(x *invocation) error {
+	var r management.MoveHomeReply
+	return x.call(http.MethodPost, "/home/move", nil, management.MoveHomeRequest{Join: x.args[0]}, &r, func() {
+		x.printf("the home is %s now, and this pluxy is linked to it\n", x.cell(r.Home.Name))
+		if !r.SignInsTravel {
+			x.printf("this pluxy reaches it only without encryption, so its sign-ins stay here: sign in on the new home, or link through Tailscale and run pluxy link --move-accounts all\n")
+		} else if len(r.SignIns) > 0 {
+			x.printf("sign-ins on their way to it: %s; pluxy link status shows any that stay\n", strings.Join(r.SignIns, ", "))
+		}
+		if len(r.Unlinked) > 0 {
+			x.printf("unlinked: %s; on each, run pluxy link with the same join code\n", x.cell(strings.Join(r.Unlinked, ", ")))
+		}
+	})
 }
 
 func runHomeTakeOver(x *invocation) error {

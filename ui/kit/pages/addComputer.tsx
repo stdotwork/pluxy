@@ -151,6 +151,9 @@ export function AddComputer(props: {
   os?: string;
   reload: () => void;
   close: () => void;
+  start?: JoinCodeAsk;
+  how?: ComponentChildren;
+  title?: string;
   children?: ComponentChildren;
 }) {
   const { api, host, unauthorized } = useKit();
@@ -168,7 +171,7 @@ export function AddComputer(props: {
   const madeHere = useRef(new Set<string>());
   const box = useRef<HTMLDivElement>(null);
 
-  const make = async (ask: JoinCodeAsk = {}) => {
+  const make = async (ask: JoinCodeAsk = props.start ?? {}) => {
     setBusy(true);
     setError(undefined);
     const reached = own.trim() || pageAddress(host.address);
@@ -271,6 +274,7 @@ export function AddComputer(props: {
         return (
           <Command
             made={step.made}
+            how={props.how}
             joined={step.joined}
             address={address}
             asking={devices.linking.open}
@@ -322,7 +326,7 @@ export function AddComputer(props: {
   };
 
   return (
-    <ConfigDialog title={t("title")} close={close}>
+    <ConfigDialog title={props.title ?? t("title")} close={close}>
       <div class="devices-add" ref={box}>
         {props.children}
         {body()}
@@ -365,6 +369,7 @@ const whereToBe = (address: LinkAddress) => {
 
 function Command(props: {
   made: Made;
+  how?: ComponentChildren;
   joined: number;
   address: LinkAddress;
   asking: boolean;
@@ -384,7 +389,7 @@ function Command(props: {
   const where = whereToBe(address);
   return (
     <>
-      <p>{t("run")}</p>
+      {props.how ?? <p>{t("run")}</p>}
       <CommandLine command={command} />
       {where && <p>{t(where)}</p>}
       <p class="devices-muted">
