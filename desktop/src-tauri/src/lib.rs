@@ -37,6 +37,7 @@ pub mod environments;
 pub mod export;
 pub(crate) mod format_chars;
 pub mod instance;
+mod kept_connection;
 pub mod kept_key;
 mod key_entry;
 #[cfg(native_stack)]

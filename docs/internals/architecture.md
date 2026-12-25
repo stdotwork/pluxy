@@ -208,6 +208,10 @@ instead. Both builds follow core's event stream (`GET /v0/management/events`) th
 subscription per window (`ui/kit/events.ts`), so pages reload when core reports a change instead of
 polling.
 
+The app also ages its idle connections to core by the wall clock (`kept_connection.rs`), because the
+clock `ureq` ages them by stands still while Linux and macOS sleep: a call after waking would wait
+on a dead connection.
+
 Extension pages run in a sandboxed frame on a separate origin (`internal/pages`) and never receive
 the management key.
 
