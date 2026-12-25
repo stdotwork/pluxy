@@ -2,8 +2,7 @@ import { strings } from "../strings";
 
 export const t = strings("logs", {
   title: "Logs",
-  tabs: "Logs",
-  tabLog: "pluxy's log",
+  readLate: "pluxy did not answer in time.",
   tabFailed: "Failed requests",
   hidden: "Names are hidden on screen only. A download has the log as pluxy wrote it.",
 
@@ -11,9 +10,15 @@ export const t = strings("logs", {
   wrap: "Wrap lines",
   find: "Find in log",
   show: "Show",
-  allLines: "All lines",
+  all: "All",
   warnings: "Warnings",
   errors: "Errors",
+  levelWarn: "Warn",
+  levelError: "Error",
+  lineCount: { one: "{n} line", other: "{n} lines" },
+  shownCount: { one: "{shown} of {n} line", other: "{shown} of {n} lines" },
+  warnCount: { one: "{n} warning", other: "{n} warnings" },
+  errorCount: { one: "{n} error", other: "{n} errors" },
   download: "Download",
   clear: "Clear log",
   clearQuestion: "Deletes pluxy's log. Failed requests stay.",
@@ -21,7 +26,10 @@ export const t = strings("logs", {
   log: "pluxy's log",
   loading: "Loading pluxy's log…",
   empty: "Nothing logged yet.",
+  emptyLine: "New lines show here as pluxy writes them.",
   noMatch: "No lines match.",
+  noMatchLine: "Try other words, or show every level.",
+  clearFilters: "Clear filters",
   offTitle: "pluxy is not writing its log to a file",
   offText: "Turn it on to read the log here. It starts with the next thing pluxy logs.",
   turnOn: "Turn on file logging",
@@ -33,7 +41,6 @@ export const t = strings("logs", {
   clearFailed: "Could not clear the log: {error}",
   turnOnFailed: "Could not turn on file logging: {error}",
 
-  intro: "pluxy keeps the full log of its latest failed requests.",
   everyRequest:
     "Log every request is on, so failed requests are not listed here. Open a request's log by its trace ID.",
   traceId: "Trace ID",

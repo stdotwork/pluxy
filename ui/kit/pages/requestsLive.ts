@@ -1,0 +1,169 @@
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { type ActiveRequest, problem, type UsageEvent, type UsageFilters } from "../api";
+import type { CoreEvent, EventSignal } from "../events";
+import { answerWithin } from "../host";
+import { isUnanswered, useRefreshSource } from "../refresh";
+import { isInView } from "../scroll";
+import { strings } from "../strings";
+import { useCoreEvents, useKit, usePoll } from "../ui";
+
+const t = strings("requests.live", {
+  readLate: "Core did not list the requests in time",
+});
+
+export const RUNNING_SETTLE_MS = 500;
+export const FOLLOW_POLL_MS = 15_000;
+export const LIVE_ROWS = 200;
+const READ_MS = 15_000;
+const FINISHED_MEMORY_MS = 10_000;
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
+const isText = (v: unknown): v is string => typeof v === "string" && v !== "";
+
+export function finishedEvent(event: CoreEvent): UsageEvent | undefined {
+  const { type, data } = event;
+  if (type !== "request.finished" || !isRecord(data)) return undefined;
+  if (typeof data.seq !== "number" || data.seq <= 0) return undefined;
+  if (!isText(data.timestamp) || typeof data.model !== "string" || typeof data.failed !== "boolean")
+    return undefined;
+  return data as unknown as UsageEvent;
+}
+
+export function startedRequest(event: CoreEvent): ActiveRequest | undefined {
+  const { type, data } = event;
+  if (type !== "request.started" || !isRecord(data)) return undefined;
+  return isText(data.id) && isText(data.started_at) ? (data as unknown as ActiveRequest) : undefined;
+}
+
+export function matchesFilters(e: UsageEvent, f: UsageFilters): boolean {
+  return (
+    (!f.model || e.model === f.model) &&
+    (!f.provider || e.provider === f.provider) &&
+    (!f.account || e.account === f.account) &&
+    (!f.key_id || e.key_id === f.key_id) &&
+    (!f.device || (!!e.device && (e.device === f.device || e.device_name === f.device))) &&
+    (!f.failed || String(e.failed) === f.failed) &&
+    (!f.error_code || (!!e.error_code && f.error_code.split(",").includes(e.error_code)))
+  );
+}
+
+export function withNewer(rows: UsageEvent[], arrived: readonly UsageEvent[]): UsageEvent[] {
+  const top = rows[0]?.seq ?? 0;
+  const newer = new Map(arrived.filter((e) => e.seq > top).map((e) => [e.seq, e]));
+  return newer.size === 0 ? rows : [...[...newer.values()].sort((a, b) => b.seq - a.seq), ...rows];
+}
+
+export function trimmed<T extends { rows: UsageEvent[]; more: boolean }>(list: T): T {
+  return list.rows.length <= LIVE_ROWS
+    ? list
+    : { ...list, rows: list.rows.slice(0, LIVE_ROWS / 2), more: true };
+}
+
+export function caughtUp(
+  have: { rows: UsageEvent[]; more: boolean },
+  newest: { events: UsageEvent[]; more: boolean },
+): { rows: UsageEvent[]; more: boolean } {
+  const top = have.rows[0]?.seq ?? 0;
+  const oldest = newest.events[newest.events.length - 1]?.seq ?? 0;
+  if (newest.more && oldest > top) return { rows: newest.events, more: true };
+  return { rows: withNewer(have.rows, newest.events), more: have.more };
+}
+
+export function useRunning(active: boolean): ActiveRequest[] {
+  const { api, unauthorized } = useKit();
+  const [running, setRunning] = useState<ActiveRequest[]>([]);
+  const finished = useRef(new Map<string, number>());
+  const during = useRef<ActiveRequest[]>([]);
+  const reading = useRef<Promise<boolean>>(undefined);
+  const soon = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const live = useRef(true);
+  const readRunning = useCallback(async (): Promise<boolean> => {
+    during.current = [];
+    const control = new AbortController();
+    try {
+      const r = await answerWithin(api.requestsNow(control.signal), READ_MS, t("readLate"));
+      if (!live.current) return false;
+      if (r.status === 401) {
+        unauthorized();
+        return false;
+      }
+      const list = r.body?.requests;
+      if (problem(r) !== undefined || !Array.isArray(list)) return !isUnanswered(r);
+      const since = Date.now() - FINISHED_MEMORY_MS;
+      for (const [id, at] of finished.current) if (at < since) finished.current.delete(id);
+      const known = new Set(list.map((x) => x.id));
+      setRunning(
+        [...list, ...during.current.filter((x) => !known.has(x.id))].filter(
+          (x) => !finished.current.has(x.id),
+        ),
+      );
+      return true;
+    } catch {
+      return false;
+    } finally {
+      control.abort();
+    }
+  }, [api, unauthorized]);
+  const load = useCallback((): Promise<boolean> => {
+    reading.current ??= readRunning()
+      .then((ok) => {
+        answered(ok);
+        return ok;
+      })
+      .finally(() => {
+        reading.current = undefined;
+      });
+    return reading.current;
+  }, [readRunning]);
+  const answered = useRefreshSource("running", async () => {
+    if (!active) return true;
+    await reading.current;
+    return load();
+  });
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+      clearTimeout(soon.current);
+    };
+  }, []);
+  useEffect(() => {
+    if (active) void load();
+  }, [active, load]);
+  const readSoon = () => {
+    if (soon.current !== undefined) return;
+    soon.current = setTimeout(() => {
+      soon.current = undefined;
+      void load();
+    }, RUNNING_SETTLE_MS);
+  };
+  const following = useCoreEvents(["request.started", "request.finished"], (signal: EventSignal) => {
+    if (!active) return;
+    if (signal.kind === "resync") return void load();
+    const started = startedRequest(signal.event);
+    if (started) {
+      during.current.push(started);
+      setRunning((now) => (now.some((x) => x.id === started.id) ? now : [...now, started]));
+      readSoon();
+      return;
+    }
+    const { data } = signal.event;
+    const id = isRecord(data) ? data.id : undefined;
+    if (!isText(id)) return;
+    finished.current.set(id, Date.now());
+    setRunning((now) => (now.some((x) => x.id === id) ? now.filter((x) => x.id !== id) : now));
+  });
+  usePoll(load, FOLLOW_POLL_MS, active && (!following || running.length > 0));
+  return active ? running : [];
+}
+
+export function useInView(el: HTMLElement | null): boolean {
+  const [, setSeen] = useState(true);
+  useEffect(() => {
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const watch = new IntersectionObserver((entries) => setSeen(entries.at(-1)?.isIntersecting ?? true));
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [el]);
+  return isInView(el);
+}

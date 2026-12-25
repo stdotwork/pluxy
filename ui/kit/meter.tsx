@@ -26,25 +26,3 @@ export function useThresholds(): MeterThresholds {
   if (!tokens) return DEFAULT_THRESHOLDS;
   return { mid: Number(tokens["meter.mid-below"]), low: Number(tokens["meter.low-below"]) };
 }
-
-export function Meter(props: { label: string; percent: number; mode?: "left"; valueText?: string }) {
-  const percent = Math.max(0, Math.min(100, props.percent));
-  const thresholds = useThresholds();
-  return (
-    // biome-ignore lint/a11y/useSemanticElements: custom fill keeps theme styling consistent in browser and native webviews
-    <div
-      class="meter"
-      data-part="meter"
-      data-tone={meterTone(percent, thresholds)}
-      data-mode="left"
-      role="meter"
-      aria-label={props.label}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={percent}
-      aria-valuetext={props.valueText}
-    >
-      <span aria-hidden="true" style={{ width: `${percent}%` }} />
-    </div>
-  );
-}

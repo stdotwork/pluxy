@@ -3,11 +3,10 @@ import { act } from "preact/test-utils";
 import { type Account, api } from "../kit/api";
 import { type CoreEvent, createEventHub } from "../kit/events";
 import type { Host, Method, Reply } from "../kit/host";
-import { ACCOUNTS_VIEW_KEY, AccountsPage } from "../kit/pages/accounts";
+import { AccountsPage } from "../kit/pages/accounts";
 import { AuthImport } from "../kit/pages/authImport";
 import { forgetWindows } from "../kit/parts";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
-import { clockText } from "../kit/time";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
 
@@ -78,6 +77,7 @@ async function mount(
     status?: Reply<unknown>[];
     usage?: Reply<unknown>[];
     packages?: unknown[];
+    get?: Record<string, unknown>;
     listLayout?: "table" | "cards";
     onSetLayout?: (option: string, value: string | undefined) => void;
   } = {},
@@ -107,6 +107,7 @@ async function mount(
       if (method === "GET" && path === "/packages")
         return { status: 200, body: { packages: more.packages ?? [] } };
       if (method === "DELETE") return { status: 204 };
+      if (more.get?.[path]) return { status: 200, body: more.get[path] };
       return { status: 200, body: {} };
     },
     signedIn: () => true,
@@ -145,7 +146,11 @@ async function mount(
     </KitContext.Provider>,
   );
   const changes = () => calls.filter((c) => c.method !== "GET").map((c) => `${c.method} ${c.path}`);
-  return { ...page, calls, changes, reads: () => reads };
+  const themeList = async (value: "table" | "cards") => {
+    await act(async () => themes.setLayout("list", value));
+    await settle();
+  };
+  return { ...page, calls, changes, reads: () => reads, themeList };
 }
 
 async function click(node: FakeNode) {
@@ -183,9 +188,10 @@ const rowNames = (root: FakeNode) =>
     .filter((n) => n.attributes.some((a) => a.name === "class" && a.value === "al-name"))
     .map((n) => n.textContent);
 const headings = (root: FakeNode) => all(root, "h2").map((n) => n.textContent);
-const groupTitles = (root: FakeNode) => all(root, "h3").map((n) => n.textContent);
 const attr = (node: FakeNode, name: string) => node.attributes.find((a) => a.name === name)?.value;
 const rows = (root: FakeNode) => all(root, "li").filter((n) => attr(n, "data-part") === "account-row");
+const state = (row: FakeNode) => all(row, "span").find((n) => attr(n, "data-part") === "account-status");
+const rowStates = (root: FakeNode) => rows(root).map((r) => [rowNames(r)[0], state(r)?.textContent]);
 const shown = (node: FakeNode): string =>
   attr(node, "class") === "sr-only"
     ? ""
@@ -198,23 +204,23 @@ const heard = (node: FakeNode): string =>
     : node.childNodes.length === 0
       ? (node.textContent ?? "")
       : node.childNodes.map(heard).join("");
-const facts = (root: FakeNode) => all(root, "p").find((n) => attr(n, "data-part") === "account-facts");
+const facts = (root: FakeNode) => all(root, "fieldset").find((n) => attr(n, "data-part") === "account-facts");
+const isCount = (n: FakeNode) => attr(n, "class") === "accounts-fact-n";
+const factWords = (b: FakeNode) =>
+  b.childNodes
+    .filter((n) => !isCount(n))
+    .map(shown)
+    .join("");
+const factCount = (b: FakeNode) => b.childNodes.find(isCount)?.textContent;
 const factsText = (root: FakeNode) => {
-  const p = facts(root);
-  return p && shown(p);
+  const f = facts(root);
+  return (
+    f &&
+    all(f, "button")
+      .map((b) => `${factWords(b)} ${factCount(b)}`)
+      .join(" · ")
+  );
 };
-const choose = async (root: FakeNode, label: string) => {
-  const input = all(root, "label")
-    .find((l) => l.textContent === label)
-    ?.childNodes.find((n) => n.localName === "input");
-  if (!input) throw new Error(`no choice labelled ${label}`);
-  input.checked = true;
-  await act(async () => {
-    input.dispatchEvent(new Event("change"));
-  });
-  await settle();
-};
-const clock = (ms: number) => clockText(ms, Date.now());
 
 test("while the first read is still running, the page says it is loading and counts nothing", async () => {
   const page = await mount(["pending"]);
@@ -255,7 +261,7 @@ test("when core has no accounts, the page says what an account is and offers to 
   ).toBe(true);
 });
 
-test("an installed AI service with no account is listed under Not signed in yet, with a Sign in button", async () => {
+test("installed AI services with no account are links to sign in, and buttons while there is no account at all", async () => {
   const pkg = (id: string, more: Record<string, unknown> = {}) => ({
     id,
     enabled: true,
@@ -269,10 +275,9 @@ test("an installed AI service with no account is listed under Not signed in yet,
     pkg("pluxy/gemini", { enabled: false }),
   ];
   const page = await mount([reply(account("work"))], { packages });
-  const box = all(page.root, "section").find((n) => attr(n, "data-part") === "not-signed-in");
-  expect(box).toBeDefined();
-  if (!box) return;
-  expect(box.textContent).toContain("Not signed in yet");
+  const box = all(page.root, "div").find((n) => attr(n, "data-part") === "not-signed-in");
+  if (!box) throw new Error("no sign-in links");
+  expect(box.textContent).toBe("Not signed inChatGPT (Codex)Antigravity");
   expect(all(box, "a").map((a) => [attr(a, "aria-label"), attr(a, "href")])).toEqual([
     ["Sign in to ChatGPT (Codex)", "#/add-account?provider=pluxy%2Fcodex"],
     ["Sign in to Antigravity", "#/add-account?provider=pluxy%2Fantigravity"],
@@ -287,7 +292,7 @@ test("an installed AI service with no account is listed under Not signed in yet,
   ]);
 });
 
-test("one section per AI service, rows by name, and the facts line leaves out zeros", async () => {
+test("one section per AI service, the serving rows first, and the facts line leaves out zeros", async () => {
   const soon = new Date(Date.now() + 5 * 60_000).toISOString();
   const page = await mount([
     reply(
@@ -298,10 +303,8 @@ test("one section per AI service, rows by name, and the facts line leaves out ze
     ),
   ]);
   expect(headings(page.root)).toEqual(["Claude"]);
-  expect(rowNames(page.root)).toEqual(["alpha", "cooling", "signed-out", "zeta"]);
-  expect(factsText(page.root)).toBe(
-    `4 accounts across 1 AI service · 1 needs you · 2 serving · 1 waiting until ${clock(Date.parse(soon))}`,
-  );
+  expect(rowNames(page.root)).toEqual(["zeta", "alpha", "cooling", "signed-out"]);
+  expect(factsText(page.root)).toBe("All 4 · Needs you 1 · Serving 2 · Waiting 1");
   expect(page.text()).not.toContain("turned off");
   expect(button(page.root, "Select")).toBeDefined();
   expect(search(page.root)).toBeUndefined();
@@ -316,11 +319,11 @@ test("each AI service gets its own section, with its own way to add an account, 
     ),
   ]);
   expect(headings(page.root)).toEqual(["Claude", "Gemini"]);
-  expect(factsText(page.root)).toBe("3 accounts across 2 AI services · 1 needs you · 2 serving");
-  const p = facts(page.root);
-  expect(p && heard(p)).toBe("3 accounts across 2 AI services, 1 needs you, 2 serving");
+  expect(factsText(page.root)).toBe("All 3 · Needs you 1 · Serving 2");
+  const f = facts(page.root);
+  expect(f && all(f, "button").map(heard)).toEqual(["All3", "Needs you1", "Serving2"]);
   const sections = all(page.root, "section").filter((n) => attr(n, "data-part") === "account-provider");
-  expect(sections.map((n) => rowNames(n))).toEqual([["claude-bad", "claude-ok"], ["gemini-ok"]]);
+  expect(sections.map((n) => rowNames(n))).toEqual([["claude-ok", "claude-bad"], ["gemini-ok"]]);
   const adds = all(page.root, "a")
     .filter((n) => attr(n, "aria-label")?.startsWith("Add an account for"))
     .map((n) => [attr(n, "aria-label"), attr(n, "href")]);
@@ -330,24 +333,82 @@ test("each AI service gets its own section, with its own way to add an account, 
   ]);
 });
 
-test("accounts of one AI service sit in a group per way they are paid: pooled, kept aside, quota only", async () => {
+test("the accounts that share the work come first, then the ones kept aside, then those that only show quota, each saying so", async () => {
   const page = await mount([
     reply(
+      account("watch", { kind: "oauth", quota_only: true }),
+      account("key-1", { kind: "api_key" }),
       account("sub-1", { kind: "oauth" }),
       account("sub-2", { kind: "oauth" }),
-      account("key-1", { kind: "api_key" }),
-      account("watch", { kind: "oauth", quota_only: true }),
     ),
   ]);
-  expect(groupTitles(page.root)).toEqual(["Subscriptions · pooled", "API key · kept aside", "Quota only"]);
-  expect(page.text()).toContain("pluxy shares Claude requests between them and moves on when one runs out.");
-  expect(page.text()).toContain(
+  expect(rowStates(page.root)).toEqual([
+    ["sub-1", "Serving"],
+    ["sub-2", "Serving"],
+    ["key-1", "Kept aside"],
+    ["watch", "Quota only"],
+  ]);
+  const aside = rows(page.root).find((r) => attr(r, "data-status") === "kept_aside");
+  expect(aside && attr(state(aside) as FakeNode, "title")).toBe(
     "Claude requests use your subscriptions. It is used only if you add it to a fallback in Routing: a list of what to try once your subscriptions are out.",
   );
-  expect(page.text()).toContain("pluxy shows its quota and sends it no requests.");
-  expect(factsText(page.root)).toBe(
-    "4 accounts across 1 AI service · 2 serving · 1 kept aside · 1 quota only",
-  );
+  expect(page.text()).not.toContain("Claude requests use your subscriptions");
+  expect(factsText(page.root)).toBe("All 4 · Serving 2 · Kept aside 1 · Quota only 1");
+});
+
+test("the row of the account that just answered says In use, the one core would pick after it Next, in core's order", async () => {
+  const step = (id: string, reset: string) => ({
+    id,
+    account: id,
+    provider: "pluxy/claude",
+    model: "opus",
+    priority: 0,
+    pick: "soonest-reset",
+    rank: { reset },
+  });
+  const page = await mount([reply(account("a"), account("b"), account("c"))], {
+    usage: [
+      {
+        status: 200,
+        body: {
+          total_requests: 1,
+          accounts: [],
+          models: [{ name: "opus", total_requests: 1, success_count: 1, failure_count: 0, success_rate: 1 }],
+        },
+      },
+    ],
+    get: {
+      "/route?model=opus": {
+        model: "opus",
+        strategy: "soonest-reset",
+        affinity: false,
+        order: [step("c", "10:00"), step("b", "11:00"), step("a", "12:00")],
+        left_out: [],
+      },
+      "/usage/events?before=0&limit=50&since=60s": {
+        events: [
+          {
+            seq: 1,
+            timestamp: new Date().toISOString(),
+            account: "c",
+            failed: false,
+            latency_ms: 1,
+            tokens: {},
+          },
+        ],
+        next: 0,
+        more: false,
+        lost: false,
+      },
+    },
+  });
+  expect(rowStates(page.root)).toEqual([
+    ["c", "In use"],
+    ["b", "Next"],
+    ["a", "Serving"],
+  ]);
+  const next = rows(page.root)[1];
+  expect(next && attr(state(next) as FakeNode, "title")).toBe("Next for opus");
 });
 
 test("Find an account matches a public ID and a provider's name, and says when nothing matches", async () => {
@@ -446,6 +507,7 @@ async function followingAccounts(first?: Promise<Reply<unknown>>) {
     page.calls
       .splice(0)
       .map((c) => c.path)
+      .filter((path) => path !== "/requests")
       .sort();
   paths();
   return { ...page, emit, paths, disconnect: () => disconnect?.() };
@@ -456,9 +518,9 @@ const fullList = ["/accounts", "/chains", "/packages", "/status", weekPath];
 
 test("a quiet stream leaves the list alone, but silent changes still get a fresh snapshot", async () => {
   const page = await followingAccounts();
-  await advance(30_000);
+  for (let poll = 0; poll < 3; poll++) await advance(10_000);
   expect(page.paths()).toEqual([]);
-  await advance(30_000);
+  for (let poll = 0; poll < 3; poll++) await advance(10_000);
   expect(page.paths()).toEqual(fullList);
 });
 
@@ -540,7 +602,7 @@ test("when the status cannot be read, no account reads Serving: they are Not che
   expect(rows(page.root).map((n) => attr(n, "data-status"))).toEqual(["unchecked", "off"]);
   expect(page.text()).not.toContain("Serving");
   expect(page.text()).toContain("Not checked");
-  expect(factsText(page.root)).toBe("2 accounts across 1 AI service · 1 not checked · 1 turned off");
+  expect(factsText(page.root)).toBe("All 2 · Not checked 1 · Turned off 1");
   expect(page.text()).toContain("Could not check which AI services are running.");
   expect(all(page.root, "button").filter((b) => b.textContent === "Try again")).toHaveLength(1);
 });
@@ -550,11 +612,11 @@ test("a status read that fails over one read before keeps the groups, under the 
   const ok = { status: 200, body: { extensions: [{ id: "pluxy/claude" }] } };
   const page = await mount([reply(account("a"))], { status: [ok, hiccup] });
   expect(rowNames(page.root)).toEqual(["a"]);
-  expect(factsText(page.root)).toContain("1 serving");
+  expect(rows(page.root).map((n) => attr(n, "data-status"))).toEqual(["serving"]);
   expect(page.text()).not.toContain("Could not refresh");
   await advance(10_000);
   expect(rowNames(page.root)).toEqual(["a"]);
-  expect(factsText(page.root)).toContain("1 serving");
+  expect(rows(page.root).map((n) => attr(n, "data-status"))).toEqual(["serving"]);
   expect(page.text()).toContain("Could not refresh. Showing what pluxy said at");
 });
 
@@ -577,7 +639,7 @@ test("an account pluxy cannot read sits in a section with no add link, says it c
   expect(rowNames(page.root)).toEqual(["x"]);
   expect(rows(page.root).map((n) => attr(n, "data-status"))).toEqual(["unreadable"]);
   expect(page.text()).toContain("Cannot be read");
-  expect(factsText(page.root)).toBe("1 account · 1 needs you");
+  expect(facts(page.root)).toBeUndefined();
   expect(all(page.root, "a").some((n) => attr(n, "aria-label")?.startsWith("Add an account for"))).toBe(
     false,
   );
@@ -606,75 +668,24 @@ test("selected accounts the search hides are counted in the bar and the question
   expect(page.changes().sort()).toEqual(["DELETE /accounts/alpha", "DELETE /accounts/beta"]);
 });
 
-test("List | Cards starts from the theme's list layout, stores an Accounts-only choice, and never calls setLayout", async () => {
-  const store = new Map<string, string>();
-  const fakeStorage = {
-    getItem: (key: string) => store.get(key) ?? null,
-    setItem: (key: string, value: string) => {
-      store.set(key, value);
-    },
-    removeItem: (key: string) => {
-      store.delete(key);
-    },
-  };
-  const originalStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
-  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: fakeStorage });
-  try {
-    const calls: [string, string | undefined][] = [];
-    const page = await mount([reply(account("a"), account("b"))], {
-      listLayout: "cards",
-      onSetLayout: (opt, val) => calls.push([opt, val]),
-    });
-    const container = () =>
-      all(page.root, "div").find((d) => d.attributes.some((a) => a.name === "data-view"));
-    expect(container()?.attributes.find((a) => a.name === "data-view")?.value).toBe("cards");
+test("the theme's list layout picks list or cards, and the page offers no List | Cards switch", async () => {
+  const calls: [string, string | undefined][] = [];
+  const view = (root: FakeNode) =>
+    all(root, "div")
+      .find((d) => d.attributes.some((a) => a.name === "data-view"))
+      ?.attributes.find((a) => a.name === "data-view")?.value;
+  const cards = await mount([reply(account("a"), account("b"))], {
+    listLayout: "cards",
+    onSetLayout: (opt, val) => calls.push([opt, val]),
+  });
+  expect(view(cards.root)).toBe("cards");
+  expect(all(cards.root, "label").map((l) => l.textContent)).not.toContain("Cards");
+  expect(all(cards.root, "label").map((l) => l.textContent)).not.toContain("List");
+  expect(calls).toEqual([]);
+  await cards.unmount();
 
-    await choose(page.root, "Cards");
-    expect(store.has(ACCOUNTS_VIEW_KEY)).toBe(false);
-    expect(calls).toEqual([]);
-
-    await choose(page.root, "List");
-    expect(calls).toEqual([]);
-    expect(store.get(ACCOUNTS_VIEW_KEY)).toBe("list");
-    expect(container()?.attributes.find((a) => a.name === "data-view")?.value).toBe("list");
-    await page.unmount();
-
-    const reloaded = await mount([reply(account("a"), account("b"))], {
-      listLayout: "cards",
-      onSetLayout: (opt, val) => calls.push([opt, val]),
-    });
-    const reloadedContainer = all(reloaded.root, "div").find((d) =>
-      d.attributes.some((a) => a.name === "data-view"),
-    );
-    expect(reloadedContainer?.attributes.find((a) => a.name === "data-view")?.value).toBe("list");
-    await choose(reloaded.root, "Cards");
-    expect(store.get(ACCOUNTS_VIEW_KEY)).toBe("cards");
-    expect(calls).toEqual([]);
-    await reloaded.unmount();
-
-    const throwingStorage = {
-      getItem: () => {
-        throw new Error("storage blocked");
-      },
-      setItem: () => {
-        throw new Error("storage blocked");
-      },
-    };
-    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: throwingStorage });
-    const blocked = await mount([reply(account("a"), account("b"))], {
-      listLayout: "cards",
-      onSetLayout: (opt, val) => calls.push([opt, val]),
-    });
-    const blockedContainer = () =>
-      all(blocked.root, "div").find((d) => d.attributes.some((a) => a.name === "data-view"));
-    expect(blockedContainer()?.attributes.find((a) => a.name === "data-view")?.value).toBe("cards");
-    await choose(blocked.root, "List");
-    expect(blockedContainer()?.attributes.find((a) => a.name === "data-view")?.value).toBe("list");
-    expect(calls).toEqual([]);
-  } finally {
-    if (originalStorage) Object.defineProperty(globalThis, "localStorage", originalStorage);
-    else Reflect.deleteProperty(globalThis, "localStorage");
-  }
+  const list = await mount([reply(account("a"), account("b"))]);
+  expect(view(list.root)).toBe("list");
 });
 
 test("the view keeps at most one filled primary button: the first repair when one exists, else Add an account", async () => {
@@ -696,6 +707,42 @@ test("the view keeps at most one filled primary button: the first repair when on
   const healthy = await mount([reply(account("ok-1"), account("ok-2"))]);
   expect(primaries(healthy.root).map((el) => el.textContent.trim())).toEqual(["Add an account"]);
 });
+
+for (const [listLayout, part] of [
+  ["table", "account-row"],
+  ["cards", "account-card"],
+] as const)
+  test(`${listLayout}: a serving account says which model is paused, and one with nothing paused says nothing`, async () => {
+    const page = await mount(
+      [
+        reply(
+          account("half", {
+            cooldowns: [
+              {
+                scope: "model",
+                model: "acme-large",
+                kind: "quota",
+                until: new Date(Date.now() + 3_600_000).toISOString(),
+              },
+            ],
+          }),
+          account("whole"),
+        ),
+      ],
+      { listLayout },
+    );
+    const entries = all(page.root, "li").filter((n) => attr(n, "data-part") === part);
+    const said = entries.map((entry) =>
+      all(entry, "span")
+        .filter((n) => attr(n, "class") === "al-sentence")
+        .map(shown),
+    );
+    expect(entries.map((entry) => attr(entry, "data-status"))).toEqual(["serving", "serving"]);
+    expect(said).toEqual([
+      [expect.stringMatching(/^acme-large is paused until .+\. Its other models still work\.$/)],
+      [],
+    ]);
+  });
 
 test("a failed reload marks the page stale while keeping the rows", async () => {
   jest.useFakeTimers();
@@ -767,7 +814,7 @@ test("Check now on an account out of quota reads its quota again and says it che
   expect(page.text()).toContain("Checked just now");
 });
 
-test("Select works in Cards: each card has its box, and the choice survives switching between List and Cards", async () => {
+test("Select works in Cards: each card has its box, and the choice survives the theme switching to List", async () => {
   const page = await mount([reply(account("a"), account("b"), account("c"))], { listLayout: "cards" });
   expect(all(page.root, "li").filter((n) => attr(n, "data-part") === "account-card")).toHaveLength(3);
   await click(button(page.root, "Select"));
@@ -784,15 +831,19 @@ test("Select works in Cards: each card has its box, and the choice survives swit
   expect(picked.map((n) => attr(n, "data-part"))).toEqual(["account-card", "account-card"]);
   await click(button(page.root, "Turn off"));
   expect(page.changes()).toEqual(["PATCH /accounts/a", "PATCH /accounts/c"]);
-  await choose(page.root, "List");
+  await page.themeList("table");
+  expect(all(page.root, "li").filter((n) => attr(n, "data-part") === "account-card")).toHaveLength(0);
   expect(page.text()).toContain("2 selected");
   expect(box(page.root, "a").checked).toBe(true);
   expect(box(page.root, "b").checked).toBe(false);
 });
 
-const fact = (root: FakeNode, text: string) => {
-  const found = all(root, "button").find((n) => attr(n, "data-part") === "account-fact" && shown(n) === text);
-  if (!found) throw new Error(`no fact button ${text}`);
+const fact = (root: FakeNode, words: string, count: number) => {
+  const found = all(root, "button").find(
+    (n) =>
+      attr(n, "data-part") === "account-fact" && factWords(n) === words && factCount(n) === String(count),
+  );
+  if (!found) throw new Error(`no fact button ${words} ${count}`);
   return found;
 };
 
@@ -806,16 +857,16 @@ test("a count in the facts line shows only those accounts, keeps it in the addre
     ),
   ]);
   expect(rowNames(page.root)).toHaveLength(4);
-  const needs = fact(page.root, "2 need you");
+  const needs = fact(page.root, "Needs you", 2);
   expect(attr(needs, "aria-pressed")).toBe("false");
   await click(needs);
   expect(rowNames(page.root)).toEqual(["signed-out", "gem-closed"]);
   expect(headings(page.root)).toEqual(["Claude", "Gemini"]);
-  expect(attr(fact(page.root, "2 need you"), "aria-pressed")).toBe("true");
+  expect(attr(fact(page.root, "Needs you", 2), "aria-pressed")).toBe("true");
   expect(place.replaced.at(-1)).toBe("#/accounts?show=needs");
-  await click(fact(page.root, "2 serving"));
+  await click(fact(page.root, "Serving", 2));
   expect(rowNames(page.root)).toEqual(["fine", "gem"]);
-  await click(fact(page.root, "2 serving"));
+  await click(fact(page.root, "Serving", 2));
   expect(rowNames(page.root)).toHaveLength(4);
   expect(place.replaced.at(-1)).toBe("#/accounts");
 });
@@ -830,7 +881,7 @@ test("opened from Home's needs list, the page shows those that need you, and say
   expect(rowNames(page.root)).toEqual(["signed-out"]);
   await advance(10_000);
   expect(rowNames(page.root)).toEqual([]);
-  expect(factsText(page.root)).toBe("2 accounts across 1 AI service · 0 need you · 2 serving");
+  expect(factsText(page.root)).toBe("All 2 · Needs you 0 · Serving 2");
   expect(page.text()).toContain("No account is in this list now.");
   await click(button(page.root, "Show all accounts"));
   expect(rowNames(page.root)).toEqual(["fine", "signed-out"]);
@@ -844,23 +895,28 @@ test("Sort orders each group by name or puts what needs you first, and the addre
       account("c-out", { state: "reauth_required" }),
     ),
   ]);
-  const sort = all(page.root, "select")[0];
+  const attr = (node: FakeNode, name: string) => node.attributes.find((a) => a.name === name)?.value;
+  const sort = all(page.root, "button").find((b) => attr(b, "role") === "combobox");
   if (!sort) throw new Error("no Sort");
-  const pick = async (value: string) => {
-    sort.value = value;
-    await act(async () => {
-      sort.dispatchEvent(new Event("change"));
-    });
-    await settle();
+  expect(attr(sort, "aria-label")).toBe("Sort");
+  const pick = async (label: string) => {
+    await click(sort);
+    expect(attr(sort, "aria-expanded")).toBe("true");
+    const option = all(page.root, "div").find((d) => attr(d, "role") === "option" && d.textContent === label);
+    if (!option) throw new Error(`no option ${label}`);
+    await click(option);
+    expect(attr(sort, "aria-expanded")).toBe("false");
+    expect(sort.textContent).toContain(label);
   };
-  expect(rowNames(page.root)).toEqual(["b-first", "a-off", "c-out"]);
-  await pick("name");
+  expect(sort.textContent).toContain("Order pluxy uses");
+  expect(rowNames(page.root)).toEqual(["b-first", "c-out", "a-off"]);
+  await pick("Name");
   expect(rowNames(page.root)).toEqual(["a-off", "b-first", "c-out"]);
   expect(place.replaced.at(-1)).toBe("#/accounts?sort=name");
-  await pick("needs");
+  await pick("Needs you first");
   expect(rowNames(page.root)).toEqual(["c-out", "b-first", "a-off"]);
-  await pick("order");
-  expect(rowNames(page.root)).toEqual(["b-first", "a-off", "c-out"]);
+  await pick("Order pluxy uses");
+  expect(rowNames(page.root)).toEqual(["b-first", "c-out", "a-off"]);
   expect(place.replaced.at(-1)).toBe("#/accounts");
 });
 

@@ -277,6 +277,18 @@ func (l *coreLog) contains(s string) bool {
 	return false
 }
 
+func (l *coreLog) count(prefix string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := 0
+	for _, line := range l.lines {
+		if strings.HasPrefix(line, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
 func (l *coreLog) addressInUse() bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()

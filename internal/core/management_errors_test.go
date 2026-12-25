@@ -15,7 +15,7 @@ import (
 )
 
 const (
-	managementReadme = "../../docs/management-api.md"
+	managementReadme = "../../docs/reference/management-api.md"
 	llmPackageDir    = "../../sdk/llm"
 )
 
@@ -38,10 +38,10 @@ func TestManagementErrorTable(t *testing.T) {
 		}
 	}
 	for _, c := range missingCodes(given.codes, documented) {
-		t.Errorf("core answers %q, and the table in docs/management-api.md does not list it", c)
+		t.Errorf("core answers %q, and the table in docs/reference/management-api.md does not list it", c)
 	}
 	for _, c := range missingCodes(documented, given.codes) {
-		t.Errorf("the table in docs/management-api.md lists %q, and no handler answers it", c)
+		t.Errorf("the table in docs/reference/management-api.md lists %q, and no handler answers it", c)
 	}
 }
 

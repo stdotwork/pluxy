@@ -1,90 +1,81 @@
 import { useMemo } from "preact/hooks";
-import { type Layout, type Theme, tokenProperty } from "../theme/contract";
-import { type Resolved, resolve } from "../theme/engine";
+import { PlanPill } from "../base";
+import { ProviderMark } from "../parts";
+import { strings } from "../strings";
+import { type Layout, type Theme, type TierLook, tokenProperty } from "../theme/contract";
+import { type Appearance, resolve } from "../theme/engine";
 
-interface Half {
-  appearance: "light" | "dark";
+const t = strings("themes.sample", {
+  account: "Work",
+  plan: "Ultra",
+  left: "62%",
+  resets: "resets in 2h",
+  use: "Use",
+  edit: "Edit",
+});
+
+export const SAMPLE_LEFT = 62;
+
+export interface Sample {
+  appearance: Appearance;
   layout: Layout;
   style: string;
 }
 
-function halfOf(theme: Theme, appearance: "light" | "dark"): Half {
-  const r: Resolved = resolve(
+export function sampleOf(theme: Theme, shown: Appearance, plans?: TierLook): Sample {
+  const appearance = theme.appearance === "both" ? shown : theme.appearance;
+  const r = resolve(
     theme,
-    { appearance, layout: {}, css: "", safe: true },
+    { appearance, layout: {}, css: "", safe: true, plans },
     { systemDark: appearance === "dark", reducedMotion: false },
   );
   const style = Object.entries(r.tokens)
-    .filter(([name]) => name.startsWith("color."))
     .map(([name, value]) => `${tokenProperty(name)}:${value};`)
     .join("");
-  return {
-    appearance: r.appearance,
-    layout: r.layout,
-    style,
-  };
+  return { appearance: r.appearance, layout: r.layout, style };
 }
 
-export function halves(theme: Theme): Half[] {
-  return theme.appearance === "both"
-    ? [halfOf(theme, "light"), halfOf(theme, "dark")]
-    : [halfOf(theme, theme.appearance)];
-}
-
-function Frame(props: { half: Half }) {
-  const { half } = props;
-  return (
-    <span class="mini" style={half.style} data-nav={half.layout.nav} data-frame={half.layout.frame}>
-      <span class="mini-nav">
-        <i class="mini-brand" />
-        <i class="mini-entry" data-current="" />
-        <i class="mini-entry" />
-        <i class="mini-entry" />
-      </span>
-      <span class="mini-page">
-        <i class="mini-title" />
-        <span class="mini-row">
-          <i class="mini-dot" data-tone="ok" />
-          <i class="mini-name" />
-          <i class="mini-bar" data-tone="ok">
-            <b />
-          </i>
-        </span>
-        <span class="mini-row">
-          <i class="mini-dot" data-tone="warn" />
-          <i class="mini-name" />
-          <i class="mini-bar" data-tone="warn">
-            <b />
-          </i>
-        </span>
-        <i class="mini-action" />
-      </span>
-    </span>
+export function ThemeSample(props: { theme: Theme; shown: Appearance; plans?: TierLook }) {
+  const sample = useMemo(
+    () => sampleOf(props.theme, props.shown, props.plans),
+    [props.theme, props.shown, props.plans],
   );
-}
-
-export function ThemePreview(props: { theme: Theme }) {
-  const parts = useMemo(() => halves(props.theme), [props.theme]);
   return (
-    <span class="mini-pair" aria-hidden="true" data-halves={parts.length}>
-      {parts.map((half) => (
-        <span key={half.appearance} class="mini-half" data-half={half.appearance}>
-          <Frame half={half} />
+    <span
+      class="theme-sample"
+      aria-hidden="true"
+      style={sample.style}
+      data-appearance={sample.appearance}
+      data-nav={sample.layout.nav}
+      data-frame={sample.layout.frame}
+    >
+      <span class="ts-nav">
+        <i data-current="" />
+        <i />
+        <i />
+      </span>
+      <span class="ts-page">
+        <span class="ts-card">
+          <span class="ts-row">
+            <ProviderMark extension="claude" size="small" />
+            <span class="ts-name">{t("account")}</span>
+            <PlanPill name={t("plan")} step="200" />
+            <span class="ts-left">{t("left")}</span>
+          </span>
+          <span class="ts-meter">
+            <span class="ts-fill" style={{ width: `${SAMPLE_LEFT}%` }} />
+          </span>
+          <span class="ts-foot">
+            <span class="ts-reset">{t("resets")}</span>
+            <span class="b-button" data-variant="secondary" data-size="small" data-focus="">
+              {t("edit")}
+            </span>
+            <span class="b-button" data-variant="primary" data-size="small">
+              {t("use")}
+            </span>
+          </span>
         </span>
-      ))}
-    </span>
-  );
-}
-
-export function PaletteDots(props: { theme: Theme }) {
-  const first = useMemo(() => halves(props.theme)[0], [props.theme]);
-  return (
-    <span class="theme-dots" aria-hidden="true" style={first?.style}>
-      <i />
-      <i />
-      <i />
-      <i />
-      <i />
+      </span>
     </span>
   );
 }
