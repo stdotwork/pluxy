@@ -284,14 +284,20 @@ describe("toolHooks", () => {
     expect(tools.localPages).toHaveLength(8);
     expect(tools.localPages?.map((p) => p.page).sort()).toEqual(agents.map((a) => a.id).sort());
     expect(tools.localPages?.every((p) => p.name.length > 0)).toBe(true);
-    for (const a of agents) expect(tool.localPage?.(a.id)).toBeUndefined();
+    for (const a of agents) expect(tool.localPage?.(client(a.id))).toBeUndefined();
   });
 
-  test("a pluxy on this computer gets no local links, and localPage serves all eight tools", () => {
-    const hooks = toolHooks(input("managed"));
+  test("on this computer a tool opens pluxy's own page, unless the app's add-on is what connected it", () => {
+    const hooks = toolHooks({ ...input("managed"), view: { catalog: catalog(["pluxy/claude-code", true]) } });
     expect(hooks.tools.localPages).toBeUndefined();
-    for (const a of agents) expect(hooks.tool.localPage?.(a.id)).toBeDefined();
-    expect(hooks.tool.localPage?.("unknown-tool")).toBeUndefined();
+    const page = (more: Partial<SetupClient>) =>
+      hooks.tool.localPage?.({ ...client("claude-code"), installed: true, can_connect: true, ...more });
+    expect(page({ state: "configured" })).toBeDefined();
+    expect(page({ state: "configured", connected_by_pluxy: true })).toBeUndefined();
+    expect(page({ state: "not-configured" })).toBeUndefined();
+    expect(page({ state: "needs-update" })).toBeUndefined();
+    const off = toolHooks({ ...input("managed"), view: { catalog: catalog(["pluxy/claude-code", false]) } });
+    expect(off.tool.localPage?.({ ...client("claude-code"), state: "configured" })).toBeUndefined();
   });
 });
 
@@ -318,11 +324,6 @@ describe("the lines around the list", () => {
 
   test("no note under the list when Launcher is on, even if a tool has no add-on", () => {
     expect(notes({ catalog: on, offers: [] })?.below).toBeUndefined();
-  });
-
-  test("the Launcher add-on missing gets its own line", async () => {
-    const text = await render(notes({ catalog: catalog(["pluxy/claude-code", true]), offers: [] })?.below);
-    expect(text).toContain("Starting tools from the app needs the Launcher add-on. Open Add-ons");
   });
 
   test("nothing is said while the add-ons are still read, or when they cannot be", () => {

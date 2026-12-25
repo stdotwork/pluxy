@@ -378,7 +378,7 @@ fn repair_for(config: &Path, detail: &str) -> Option<&'static str> {
         .is_ok_and(|b| serde_json::from_slice::<serde_json::Value>(&b).is_err());
     if kept.is_file() && (damaged || detail.contains("the last settings that worked")) {
         Some("settings")
-    } else if detail.contains("to a free port with pluxy repair") {
+    } else if detail.contains(crate::managed::PORT_TAKEN) {
         Some("address")
     } else {
         None
@@ -4210,7 +4210,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pluxy-repair-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("state")).unwrap();
         let config = dir.join("config.json");
-        let taken = "127.0.0.1:7589 is in use. Stop it, then start pluxy again; or move pluxy to a free port with pluxy repair";
+        let taken = "127.0.0.1:7589 is in use by another program, so pluxy could not listen there";
         std::fs::write(&config, "{}").unwrap();
         assert_eq!(repair_for(&config, "exit status 1"), None);
         assert_eq!(repair_for(&config, taken), Some("address"));

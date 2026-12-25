@@ -300,7 +300,7 @@ describe("a provider's accounts side by side", () => {
       [undefined, undefined, undefined],
     ]);
     const key = (id: string, endpoint?: string) =>
-      account(id, { extension: claude, kind: "api_key", endpoint });
+      account(id, { label: id, extension: claude, kind: "api_key", endpoint });
     const keys = seated([key("a"), key("b", "http://127.0.0.1:11434/v1"), key("c", "http://192.168.1.9/v1")]);
     expect(keys.shown.map((s) => s.access)).toEqual(["paid", "local", "local"]);
   });

@@ -3,7 +3,7 @@ import type { SetupClient } from "../../ui/kit/api";
 import type { ToolNotes } from "../../ui/kit/pages/tools";
 import { strings } from "../../ui/kit/strings";
 import { Button, Notice } from "../../ui/kit/ui";
-import { type AgentPage, items, LAUNCHER } from "./addonItems";
+import { type AgentPage, items } from "./addonItems";
 import { claudeCodePage } from "./claudeCode";
 import { claudeDesktopPage } from "./claudeDesktop";
 import { codexPage } from "./codex";
@@ -19,7 +19,6 @@ import { AddonAction, Checking } from "./toolRows";
 const t = strings("toolActions", {
   connect: "Connect",
   disconnect: "Disconnect",
-  noLauncher: "Starting tools from the app needs the Launcher add-on.",
   openAddons: "Open Add-ons",
   safe1: "Safe mode is on, so tool add-ons are paused. ",
   safe2: " to review them, or start the app again without safe mode.",
@@ -47,9 +46,10 @@ export const SETUP_CLIENT_PAGES: Readonly<Record<string, string>> = {
   hermes: "hermes",
 };
 
-export function localToolPage(id: string, agents: AgentPage[]) {
-  const pageId = Object.hasOwn(SETUP_CLIENT_PAGES, id) ? SETUP_CLIENT_PAGES[id] : undefined;
-  return pageId ? agents.find((a) => a.id === pageId)?.render() : undefined;
+export function localToolPage(client: SetupClient, agents: AgentPage[], view: AddonView) {
+  return rowAction(client, agents, view).kind === "disconnect"
+    ? agents.find((a) => a.id === toolPage(client, agents))?.render()
+    : undefined;
 }
 
 export interface AddonView {
@@ -93,7 +93,8 @@ export function rowAction(
   if (!view.catalog) return { kind: "checking" };
   const [item] = items([agent.package], view.catalog, view.offers);
   if (!item) return view.offers ? { kind: "none" } : { kind: "checking" };
-  if (client.state === "configured") return { kind: "disconnect", page };
+  if (client.state === "configured")
+    return item.state === "enabled" ? { kind: "disconnect", page } : { kind: "none" };
   if (client.state === "refused") return { kind: "none" };
   if (item.state === "enabled") return { kind: "connect", page };
   if (item.state === "installed")
@@ -170,14 +171,6 @@ export function toolNotes(view: AddonView): ToolNotes {
       return {
         above: h(Notice, { tone: "warn", children: [t("safe1"), addons, t("safe2")] }),
       };
-    if (!view.offers) return {};
-    if (items([LAUNCHER], view.catalog, view.offers)[0]?.state !== "enabled") {
-      return {
-        below: h("div", null, [
-          h("p", { class: "muted tools-more", "data-part": "addon-line" }, [t("noLauncher"), " ", addons]),
-        ]),
-      };
-    }
     return {};
   };
 }

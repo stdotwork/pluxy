@@ -148,7 +148,7 @@ export function createKeepRunningStore(clock: () => number = Date.now): KeepRunn
 
 export const KeepRunningStoreContext = createContext<KeepRunningStore | undefined>(undefined);
 
-function KeepRunningRow() {
+export function KeepRunningRow() {
   const shared = useContext(KeepRunningStoreContext);
   const local = useMemo(() => createKeepRunningStore(), []);
   const store = shared ?? local;

@@ -87,7 +87,7 @@ const t = strings("tool", {
 });
 
 export interface ToolPageOptions {
-  localPage?: (id: string) => ComponentChildren | undefined;
+  localPage?: (client: SetupClient) => ComponentChildren | undefined;
 }
 
 export function toolAddress(hash: string): string | undefined {
@@ -136,7 +136,10 @@ export function toolStateChip(state: string): { word: string; tone: Tone } {
 
 type TestOutcome = { kind: "result"; result: ClientTest } | { kind: "error"; message: string };
 
-function fixSentence(result: ClientTest, tool: string): string | undefined {
+export function testFix(
+  result: Pick<ClientTest, "status" | "model" | "error">,
+  tool: string,
+): string | undefined {
   if (result.status === 401 || result.status === 403) return t("testFixAuth", { tool });
   if (result.status === 404) {
     return result.error?.includes(result.model)
@@ -259,7 +262,7 @@ export function TestLine(props: { outcome: TestOutcome; tool: string }) {
     );
   }
   const reason = r.error ? p.text(r.error).replace(/[.\s]+$/, "") : t("testAnswered", { status: r.status });
-  const fix = fixSentence(r, props.tool);
+  const fix = testFix(r, props.tool);
   return (
     <TestCard
       outcome={props.outcome}
@@ -472,7 +475,7 @@ function ToolCallout(props: {
   );
 }
 
-function ToolView(props: { id: string }) {
+function ToolView(props: { id: string; options?: ToolPageOptions }) {
   const { host } = useKit();
   const p = usePrivacy();
   const state = useToolsState();
@@ -533,6 +536,9 @@ function ToolView(props: { id: string }) {
       </>
     );
   }
+
+  const local = props.options?.localPage?.(client);
+  if (local !== undefined && local !== null) return <Fragment>{local}</Fragment>;
 
   const name = client.name;
   const status = state.checking ? "checking" : toolState(client, isUnchecked(client) && client.installed);
@@ -718,9 +724,7 @@ function ToolView(props: { id: string }) {
 
 export function ToolPage(props: { options?: ToolPageOptions }) {
   const id = useAddress();
-  const local = id ? props.options?.localPage?.(id) : undefined;
-  if (local !== undefined) return <Fragment key={id}>{local}</Fragment>;
-  return <ToolView key={id} id={id} />;
+  return <ToolView key={id} id={id} options={props.options} />;
 }
 
 export const toolPage = (options?: ToolPageOptions): PageDef => ({

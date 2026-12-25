@@ -1,9 +1,11 @@
 import type { ComponentChildren } from "preact";
-import type { SetupClient } from "../api";
+import { useState } from "preact/hooks";
+import { problem, type SetupClient } from "../api";
 import { Button, LinkButton } from "../base";
 import { Icon } from "../icons";
+import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
-import { Notice } from "../ui";
+import { Notice, useKit } from "../ui";
 import { AgentToolsLine, choiceFor, showsAgentTools, useAgentToolsChoice } from "./agentTools";
 import type { SetupOptions } from "./setup";
 import { workingAccounts } from "./setup.helpers";
@@ -13,7 +15,10 @@ import { isUnchecked } from "./tools.helpers";
 
 const t = strings("setupTools", {
   title: "Connect your coding tools",
-  lead: "Connecting changes a tool's settings so it uses pluxy, and Disconnect puts them back.",
+  lead: "pluxy changes each tool's settings file so its requests go through pluxy. Disconnect puts the file back as it was.",
+  connectAll: "Connect all {count}",
+  connecting: "Connecting {tool}…",
+  connectFailed: "Could not connect {tool}. {reason}",
   none: "No coding tools found on this computer. Install one, such as Claude Code or Codex, then look again.",
   noneThere:
     "No coding tools found on the computer pluxy runs on. Install one there, such as Claude Code or Codex, then look again.",
@@ -29,9 +34,16 @@ const t = strings("setupTools", {
   localPages: "Set up a tool on this computer:",
 });
 
+const given = (node: ComponentChildren) =>
+  node !== undefined && node !== null && node !== false && node !== "";
+
 export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
   const s = useSetupState();
+  const { api, unauthorized } = useKit();
+  const p = usePrivacy();
   const { noteOf, setRowNote } = useRowNote();
+  const [connectingNow, setConnectingNow] = useState<string>();
+  const [failures, setFailures] = useState<Record<string, string>>({});
   const choice = useAgentToolsChoice();
   const clients = [...s.setup.found.clients, ...(props.options?.extraTools ?? [])].filter(
     (c, i, all) => c.installed && all.findIndex((x) => x.id === c.id) === i,
@@ -53,21 +65,47 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
       ? props.options.toolConnectable(c)
       : c.can_connect && c.installed && c.state !== "configured";
   const firstConnectId = clients.find(connectable)?.id;
+  const coreConnects = (c: SetupClient) =>
+    c.can_connect === true &&
+    c.installed &&
+    c.state !== "configured" &&
+    !given(props.options?.toolAction?.(c));
+  const together = clients.filter(coreConnects);
+  const showAll = working && together.length > 1;
+  const connectAll = async () => {
+    setFailures({});
+    setRowNote("");
+    for (const client of together) {
+      setConnectingNow(client.id);
+      const r = await api.connectClient(client.id, {
+        label: client.name,
+        agentTools: choiceFor(client, choice),
+      });
+      if (r.status === 401) return unauthorized();
+      const why = problem(r);
+      if (why !== undefined) setFailures((now) => ({ ...now, [client.id]: p.text(why) }));
+      s.reload();
+    }
+    setConnectingNow(undefined);
+    changed();
+  };
   const changed = () => {
     s.reload();
     void s.tools.scan();
   };
   const action = (client: SetupClient): { node: ComponentChildren; connects: boolean } => {
     const custom = props.options?.toolAction?.(client, working && client.id === firstConnectId);
-    if (custom !== undefined && custom !== null && custom !== false && custom !== "")
-      return { node: custom, connects: false };
+    if (given(custom)) return { node: custom, connects: false };
     if (client.can_connect && client.installed) {
-      const node = (
+      const node = connectingNow ? null : (
         <ConnectButtons
           client={client}
-          primary={working && client.state !== "configured"}
+          primary={working && !showAll && !connectingNow && client.state !== "configured"}
           agentTools={choiceFor(client, choice)}
-          onDone={(note) => setRowNote(client.id, note)}
+          onDone={(note) => {
+            setFailures({});
+            setRowNote(client.id, note.tone === "ok" && note.verb === "connect" ? undefined : note);
+          }}
           onChanged={changed}
         />
       );
@@ -123,6 +161,15 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
           </Button>
         </div>
       )}
+      {(showAll || connectingNow) && (
+        <div class="setup-all" data-part="setup-connect-all">
+          <Button size="small" variant="primary" busy={!!connectingNow} onClick={connectAll}>
+            {connectingNow
+              ? t("connecting", { tool: clients.find((c) => c.id === connectingNow)?.name ?? "" })
+              : t("connectAll", { count: together.length })}
+          </Button>
+        </div>
+      )}
       {clients.length > 0 && (
         <div class="tool-rows setup-tools">
           {clients.map((client) => {
@@ -147,6 +194,11 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
                 link={false}
               >
                 {note && <NoteLine note={note} />}
+                {failures[client.id] && (
+                  <Notice tone="danger">
+                    {t("connectFailed", { tool: client.name, reason: failures[client.id] ?? "" })}
+                  </Notice>
+                )}
               </ToolRowItem>
             );
           })}
