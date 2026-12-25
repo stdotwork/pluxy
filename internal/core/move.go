@@ -365,7 +365,53 @@ func (c *Core) takeOver(ctx context.Context, raws []json.RawMessage) (management
 	return reply, nil
 }
 
+func (c *Core) moveHome(ctx context.Context, req management.MoveHomeRequest) (management.MoveHomeReply, error) {
+	reply := management.MoveHomeReply{SignIns: []string{}, Unlinked: []string{}}
+	home, safe, err := c.node.LookAtCode(ctx, req.Join)
+	if err != nil {
+		return reply, err
+	}
+	reply.Home, reply.SignInsTravel = home, safe
+	if req.Check {
+		return reply, nil
+	}
+	s, err := c.node.JoinAsOldHome(ctx, req.Join)
+	if err != nil {
+		return reply, err
+	}
+	if s.Home != nil {
+		reply.Home = *s.Home
+	}
+	reply.Moved = true
+	if reply.Unlinked, err = c.home.MovedTo(reply.Home.Name); err != nil {
+		return reply, fmt.Errorf("this pluxy is linked to %s now, but could not let go of its own devices: %w; try again with the same join code", reply.Home.Name, err)
+	}
+	for _, r := range c.creds.Records() {
+		if r.Home != "" {
+			continue
+		}
+		if _, err := c.creds.SetOnlyHere(r.ID, false); err != nil {
+			log.Printf("error: link: account %s stays here after the home moved: %v", route.LogName(r.ID, r.Name()), err)
+			continue
+		}
+		reply.SignIns = append(reply.SignIns, r.ID)
+	}
+	c.homeBound.again()
+	return reply, nil
+}
+
 func (c *Core) handleMoves(m *server.Management) {
+	m.Handle("POST /home/move", func(w http.ResponseWriter, r *http.Request) {
+		var req management.MoveHomeRequest
+		if !respond.ReadJSON(w, r, &req) {
+			return
+		}
+		reply, err := c.moveHome(r.Context(), req)
+		if writeLinkError(w, err, "home") {
+			return
+		}
+		respond.JSON(w, http.StatusOK, reply)
+	})
 	m.Handle("POST /accounts/{id}/move-to-home", func(w http.ResponseWriter, r *http.Request) {
 		reply, err := c.homeBound.moveNow(r.Context(), r.PathValue("id"))
 		if writeMoveError(w, err) {

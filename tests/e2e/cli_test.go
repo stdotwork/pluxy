@@ -126,9 +126,12 @@ func TestCLIExitCodes(t *testing.T) {
 		t.Fatalf("status --json printed no JSON: %v\n%s", err, r)
 	}
 	_ = json.Unmarshal(body, &fromAPI)
-	memory := regexp.MustCompile(`"memory_bytes":\d+`)
-	withoutMemory := func(v any) string { return memory.ReplaceAllString(mustJSON(v), `"memory_bytes":0`) }
-	if a, b := withoutMemory(fromCLI), withoutMemory(fromAPI); a != b {
+	for _, reply := range []any{fromCLI, fromAPI} {
+		if m, ok := reply.(map[string]any); ok {
+			delete(m, "memory_bytes")
+		}
+	}
+	if a, b := mustJSON(fromCLI), mustJSON(fromAPI); a != b {
 		t.Errorf("status --json printed\n%s\nthe API answers\n%s", a, b)
 	}
 	env := []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}

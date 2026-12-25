@@ -25,8 +25,8 @@
     {
       "path": "client.body.error.details",
       "kind": "intended",
-      "reason": "A client that speaks Gemini's format reads how long to wait only from Google's own error details, so the new core adds the RetryInfo the upstream's Retry-After gives; today's core sends none.",
-      "want": [{"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "7s"}]
+      "reason": "Gemini CLI reads how long to wait only from Google's own RetryInfo, so the new core adds it to every rate limit that names a wait; the old core sends the upstream's error body as it came.",
+      "want": [{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"7s"}]
     },
     {
       "path": "client.headers.Retry-After",

@@ -9,6 +9,8 @@ import {
   type Device,
   type DeviceRemoved,
   type DevicesReply,
+  type HomeComputer,
+  type HomeComputers,
   type HomesNearby,
   type JoinCode,
   type JoinCodeAsk,
@@ -24,7 +26,7 @@ import { Toasts } from "../kit/base/toasts";
 import { type CoreEvent, createEventHub } from "../kit/events";
 import { homeLinkStatus } from "../kit/homeLink";
 import type { Feature, Host, Method, Reply } from "../kit/host";
-import { endedText, MAX_BACKUP_BYTES, readBackup } from "../kit/pages/deviceLink";
+import { endedText } from "../kit/pages/deviceLink";
 import { DevicesPage } from "../kit/pages/devices";
 import {
   codeEnd,
@@ -37,6 +39,7 @@ import {
   pageAddress,
   readLinkInput,
 } from "../kit/pages/devices.helpers";
+import { MAX_BACKUP_BYTES, readBackup } from "../kit/pages/homeFlow";
 import { PrivacyContext, PrivacyState, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
@@ -171,6 +174,8 @@ function world(opts: {
   tailscale?: NetworkMethod;
   shareError?: { code: string; message: string; fix?: string };
   listensLater?: boolean;
+  siblings?: HomeComputers;
+  unsafeMove?: boolean;
 }) {
   Object.defineProperty(globalThis, "location", { configurable: true, value: { hash: opts.hash ?? "" } });
   Object.defineProperty(globalThis, "history", {
@@ -194,6 +199,23 @@ function world(opts: {
       if (method === "GET" && path === "/devices") return reply<T>(200, state.devices);
       if (method === "GET" && path === "/link") return reply<T>(200, state.link);
       if (method === "GET" && path === "/devices/traffic" && opts.traffic) return reply<T>(200, opts.traffic);
+      if (method === "GET" && path === "/link/computers" && opts.siblings)
+        return reply<T>(200, opts.siblings);
+      if (method === "POST" && path === "/home/move") {
+        const moved = !(body as { check: boolean }).check;
+        const unlinked = moved ? state.devices.devices.map((d) => d.name) : [];
+        if (moved) {
+          state.devices = { ...state.devices, devices: [] };
+          state.link = linked;
+        }
+        return reply<T>(200, {
+          home: server,
+          sign_ins_travel: !opts.unsafeMove,
+          moved,
+          sign_ins: ["a"],
+          unlinked,
+        });
+      }
       if (method === "PATCH" && path.startsWith("/devices/")) {
         const change = body as { name?: string; limited_to?: string[] | null };
         if (change.name !== undefined && change.name === opts.taken)
@@ -1257,17 +1279,17 @@ test("a join code whose addresses do not answer says so, with what core tried fo
 test("while the home cannot be reached, its new address can be given, also between two tries", async () => {
   const w = world({ devices: standalone(), link: { ...linked, connection: "offline" } });
   const m = await w.mount();
-  expect(m.text()).toContain("Did your home move? Give its new address");
+  expect(m.text()).toContain("New home or new address");
   w.state.link = { ...w.state.link, connection: "connecting" };
   await w.emit("link.changed");
-  expect(m.text()).toContain("Did your home move? Give its new address");
-  const form = () => all(m.root, "form").find((f) => f.textContent.includes("Use this address")) as FakeNode;
+  expect(m.text()).toContain("New home or new address");
+  const form = () => all(m.root, "form").find((f) => f.textContent.includes("Connect")) as FakeNode;
   await w.submit(form());
-  expect(m.text()).toContain("Give your home's new address.");
+  expect(m.text()).toContain("Paste the join code or the address first.");
   await w.type(all(form(), "input")[0] as FakeNode, "http://192.168.1.99:7589");
   await w.submit(form());
   expect(posts(w, "/link")).toEqual([{ address: "http://192.168.1.99:7589", name: undefined }]);
-  expect(m.text()).not.toContain("Did your home move?");
+  expect(m.text()).not.toContain("Paste the join code or the address first.");
 });
 
 test("a home that takes no requests, or that nothing answers at, is said in plain words", async () => {
@@ -1931,6 +1953,19 @@ test("a computer uses every account until only some are chosen, one tick at a ti
   ]);
 });
 
+test("an offline computer says it is offline before what it lacks", async () => {
+  const away = { ...lackingBox, online: false };
+  const w = world({ devices: home(away), accounts: [codexAccount] });
+  const m = await w.mount();
+  const node = nodeOf(m.root, away.id);
+  expect(node.textContent).toContain("Offline");
+  expect(node.textContent).not.toContain("Cannot use");
+  await w.click(node);
+  const said = pane(m.root).textContent;
+  expect(said).toContain("pluxy link status");
+  expect(said.indexOf("pluxy link status")).toBeLessThan(said.indexOf("when it is online again"));
+});
+
 test("a computer without a provider says so on the map, and its details say what to run there", async () => {
   const w = world({ devices: home(lackingBox), accounts: [codexAccount] });
   const m = await w.mount();
@@ -2153,4 +2188,154 @@ test("a backup folder reads only its own .json files, and says when it has none"
   expect(read).toEqual({ kind: "read", folder: "backup", accounts: [{ id: "work" }] });
   expect(notes.wasRead()).toBe(false);
   expect(await readBackup([notes.file])).toEqual({ kind: "none", folder: "backup" });
+});
+
+const dialog = (root: FakeNode) => parts(root, "dialog")[0] as FakeNode;
+const buttonWith = (root: FakeNode, text: string) =>
+  all(root, "button").find((b) => b.textContent.includes(text)) as FakeNode;
+const first = (root: FakeNode, tag: string) => all(root, tag)[0] as FakeNode;
+
+const attic: HomeComputer = {
+  id: "a".repeat(32),
+  name: "attic",
+  os: "linux",
+  version: "1.4.0",
+  online: true,
+  since: EARLIER,
+  traffic: {
+    ...trafficOf({ requests: 7, uses: [{ provider: "pluxy/codex", label: "Codex", requests: 7 }] }),
+    computer: "a".repeat(32),
+  },
+};
+const told = (more: Partial<HomeComputers> = {}): HomeComputers => ({
+  since: EARLIER,
+  hours: 24,
+  computers: [{ ...attic, id: server.core_id, name: "server", home: true, traffic: trafficOf() }, attic],
+  ...more,
+});
+
+test("a linked computer sees its siblings with their traffic, and can change nothing on them", async () => {
+  const w = world({ devices: standalone(), link: linked, siblings: told() });
+  const m = await w.mount();
+  expect(nodeOf(m.root, attic.id).textContent).toContain("attic");
+  expect(m.text()).toContain("3 of 3 computers online");
+  await w.click(nodeOf(m.root, attic.id));
+  expect(pane(m.root).textContent).toContain("7 requests");
+  expect(pane(m.root).textContent).toContain("Only your home can change this computer");
+  expect(all(pane(m.root), "button").map((b) => b.textContent)).not.toContain("Unlink");
+  expect(all(pane(m.root), "a")).toEqual([]);
+});
+
+test("siblings read as not known while the home is away, and an older or limiting home says why there are none", async () => {
+  const away = world({
+    devices: standalone(),
+    link: { ...linked, connection: "offline" },
+    siblings: told({ why: "away" }),
+  });
+  expect(nodeOf((await away.mount()).root, attic.id).textContent).toContain(
+    "Not known while your home is away",
+  );
+  for (const [why, says] of [
+    ["limited", "gives this computer only chosen accounts"],
+    ["older_home", "Update pluxy on your home"],
+  ] as const) {
+    const w = world({ devices: standalone(), link: linked, siblings: told({ why, computers: [] }) });
+    const m = await w.mount();
+    expect(m.text()).toContain(says);
+    expect(nodes(m.root).length).toBe(2);
+  }
+  const older = world({ devices: standalone(), link: linked });
+  expect(nodes((await older.mount()).root).length).toBe(2);
+});
+
+test("a home moves with the new home's join code: it is checked first, then says what is left to do", async () => {
+  const w = world({ devices: { ...standalone(), devices: [laptop] }, accounts: [codexAccount] });
+  const m = await w.mount();
+  await w.click(button(m.root, "Move the home"));
+  await w.type(first(dialog(m.root), "input"), `pluxy link ${JOIN}`);
+  await w.submit(first(dialog(m.root), "form"));
+  expect(w.calls.filter((c) => c.path === "/home/move").map((c) => c.body)).toEqual([
+    { join: JOIN, check: true },
+  ]);
+  expect(dialog(m.root).textContent).toContain("server answers and can be the home");
+  expect(dialog(m.root).textContent).toContain("work laptop loses its link");
+  await w.click(button(dialog(m.root), "Move the home to server"));
+  expect(w.calls.filter((c) => c.path === "/home/move").at(-1)?.body).toEqual({ join: JOIN, check: false });
+  expect(dialog(m.root).textContent).toContain("server is the home now");
+  expect(dialog(m.root).textContent).toContain(`pluxy link ${JOIN}`);
+});
+
+test("a home that would send its sign-ins without encryption says so before anything moves", async () => {
+  const w = world({ devices: standalone(), accounts: [codexAccount], unsafeMove: true });
+  const m = await w.mount();
+  await w.click(button(m.root, "Move the home"));
+  await w.type(first(dialog(m.root), "input"), JOIN);
+  await w.submit(first(dialog(m.root), "form"));
+  expect(dialog(m.root).textContent).toContain("without encryption");
+  expect(button(dialog(m.root), "Move without the sign-ins")).toBeDefined();
+  expect(w.calls.filter((c) => c.path === "/home/move").length).toBe(1);
+});
+
+test("a linked computer becomes the home while the old one works: it lets go, then shows one code for all", async () => {
+  const w = world({ devices: standalone(), link: linked, siblings: told(), hash: "#/devices/home" });
+  const m = await w.mount();
+  await w.click(button(m.root, "Make this pluxy the home"));
+  await w.click(buttonWith(dialog(m.root), "It still works"));
+  expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
+  await w.click(button(dialog(m.root), "Let go of server and make the code"));
+  expect(w.calls.some((c) => c.method === "DELETE" && c.path === "/link")).toBe(true);
+  expect(w.calls.find((c) => c.path === "/devices/codes")?.body).toMatchObject({
+    computers: 2,
+    seconds: 43_200,
+  });
+  expect(dialog(m.root).textContent).toContain(
+    "On server, open pluxy and choose Devices, then Move the home",
+  );
+});
+
+test("without a copy of a lost home, the accounts to sign in again to stay listed", async () => {
+  const w = world({
+    devices: standalone(),
+    link: { ...linked, connection: "offline" },
+    accounts: [{ ...codexAccount, source: "home" }],
+    siblings: told({ why: "away" }),
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Make this pluxy the home"));
+  await w.click(buttonWith(dialog(m.root), "I have no copy"));
+  await w.click(button(dialog(m.root), "Make this pluxy the home"));
+  await w.click(button(dialog(m.root), "Close"));
+  expect(m.text()).toContain("Sign in again to finish");
+  await w.click(button(m.root, "Dismiss"));
+  expect(m.text()).not.toContain("Sign in again to finish");
+});
+
+test("a device whose home moved is told where, with the field for the new code open", async () => {
+  const w = world({
+    devices: standalone(),
+    link: { ...none, ended: { why: "unlinked_by_home", at: EARLIER, home: server, moved_to: "attic" } },
+  });
+  const m = await w.mount();
+  expect(m.text()).toContain("Your home moved from server to attic");
+  expect(m.text()).toContain("Join code or address");
+});
+
+test("a device of a lost home switches to the new one with its join code, after a question", async () => {
+  const w = world({
+    devices: standalone(),
+    link: { ...linked, connection: "offline" },
+    linkError: { status: 409, code: "conflict", message: "already linked" },
+  });
+  const m = await w.mount();
+  const form = all(m.root, "form").find((f) => f.textContent.includes("New home")) as FakeNode;
+  await w.type(first(form, "input"), JOIN);
+  await w.submit(form);
+  expect(m.text()).toContain("That code is from another home than server");
+  expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
+  await w.click(button(m.root, "Switch to the new home"));
+  expect(w.calls.filter((c) => c.path === "/link" && c.method !== "GET").map((c) => c.method)).toEqual([
+    "POST",
+    "DELETE",
+    "POST",
+  ]);
 });

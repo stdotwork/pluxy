@@ -53,6 +53,8 @@ const t = strings("command", {
   copied: "Copied",
   copyFailed: "Couldn't copy: this window may not reach the clipboard.",
   addAccount: "Add an account",
+  hideNames: "Hide names",
+  showNames: "Show names",
   toDark: "Switch to dark appearance",
   toLight: "Switch to light appearance",
 });
@@ -75,7 +77,7 @@ export interface CommandMenuProps {
 }
 
 export function CommandMenu(props: CommandMenuProps) {
-  const { host, themes, api } = useKit();
+  const { host, themes, api, privacy } = useKit();
   const id = useId();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -171,6 +173,17 @@ export function CommandMenu(props: CommandMenuProps) {
       shortcut: [SHORTCUTS_KEY],
       run: () => {
         props.onShortcuts();
+        return undefined;
+      },
+    });
+    actions.push({
+      id: "action:names",
+      kind: "action",
+      label: privacy.on ? t("showNames") : t("hideNames"),
+      keywords: ["privacy", "screen share", "mask", "names"],
+      icon: "eye",
+      run: () => {
+        privacy.set(!privacy.on);
         return undefined;
       },
     });

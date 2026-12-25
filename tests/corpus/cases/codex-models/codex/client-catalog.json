@@ -15,7 +15,7 @@
     {
       "path": "client.body.models[0].max_output_tokens",
       "kind": "intended",
-      "reason": "The new core says how long each model's answer may be, so a client such as Pi does not assume a short limit and cut long answers; today's core leaves it out.",
+      "reason": "The new core says how long a model's answer may be, because Pi otherwise asks for 16K at most and cuts long answers short; the old core's list does not say.",
       "want": 128000
     },
     {

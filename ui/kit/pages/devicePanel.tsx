@@ -33,6 +33,8 @@ const t = strings("devicePanel", {
   now: "Running now",
   nothing: "Nothing is running",
   someModel: "choosing a model",
+  someRequest: "A request",
+  sibling: "Only your home can change this computer, or say which accounts it uses.",
   day: "Last 24 hours",
   requests: { one: "{count} request", other: "{count} requests" },
   noRequests: "No requests in the last 24 hours.",
@@ -164,7 +166,7 @@ function NameHead(props: { computer: Computer; reload: () => void }) {
   );
 }
 
-function Running(props: { computer: Pick<Computer, "traffic"> }) {
+export function Running(props: { computer: Pick<Computer, "traffic">; told: boolean }) {
   const now = useSeconds();
   const p = usePrivacy();
   const running = props.computer.traffic?.running ?? [];
@@ -182,7 +184,15 @@ function Running(props: { computer: Pick<Computer, "traffic"> }) {
               <Icon name="key" size={12} />
             </span>
           )}
-          <span class="dpane-main mono">{r.model ? p.text(r.model) : t("someModel")}</span>
+          <span class="dpane-main mono">
+            {r.model
+              ? p.text(r.model)
+              : props.told
+                ? r.label
+                  ? p.text(r.label)
+                  : t("someRequest")
+                : t("someModel")}
+          </span>
           {r.provider && <ProviderMark extension={r.provider} size="small" named />}
           <span class="dpane-end">{runningFor(Date.parse(r.started_at), now)}</span>
         </li>
@@ -191,7 +201,7 @@ function Running(props: { computer: Pick<Computer, "traffic"> }) {
   );
 }
 
-function Day(props: { computer: Computer; since?: string; filter?: string }) {
+export function Day(props: { computer: Computer; since?: string; filter?: string }) {
   const p = usePrivacy();
   const traffic = props.computer.traffic;
   if (!traffic) return null;
@@ -295,6 +305,12 @@ function Trouble(props: { computer: Computer; reload: () => void }) {
   const c = props.computer;
   return (
     <>
+      {c.state !== "online" && (
+        <div class="notice" data-tone="muted" role="status">
+          <p>{t("offline")}</p>
+          <CommandLine command="pluxy link status" />
+        </div>
+      )}
       <MissingProviders
         name={c.shown}
         problem={c.problem}
@@ -303,12 +319,6 @@ function Trouble(props: { computer: Computer; reload: () => void }) {
         reload={props.reload}
       />
       {c.problem?.kind === "noAccounts" && <Notice tone="warn">{t("noAccounts")}</Notice>}
-      {c.state !== "online" && (
-        <div class="notice" data-tone="muted" role="status">
-          <p>{t("offline")}</p>
-          <CommandLine command="pluxy link status" />
-        </div>
-      )}
       {c.outdated && <Notice tone="muted">{t("old")}</Notice>}
     </>
   );
@@ -349,6 +359,7 @@ export function ComputerPanel(props: {
   const c = props.computer;
   const d = c.device;
   const linked = props.network.computers.length > 1;
+  const sibling = !c.here && !d;
   const { error, act } = useAct(props.reload);
   const unlink = async () => {
     const gone = await act(() => api.removeDevice(c.id));
@@ -383,7 +394,7 @@ export function ComputerPanel(props: {
         </>
       }
     >
-      <Trouble computer={c} reload={props.reload} />
+      {sibling ? <p class="dpane-quiet">{t("sibling")}</p> : <Trouble computer={c} reload={props.reload} />}
       {props.children}
       {c.here && !linked && <p class="dpane-quiet">{t("alone")}</p>}
       {c.here && c.isHome && linked && (
@@ -394,10 +405,10 @@ export function ComputerPanel(props: {
       )}
       {c.traffic && (
         <Section title={t("now")}>
-          <Running computer={c} />
+          <Running computer={c} told={sibling} />
         </Section>
       )}
-      <Day computer={c} since={props.since} filter={c.here ? props.hereFilter : c.id} />
+      <Day computer={c} since={props.since} filter={c.here ? props.hereFilter : d?.id} />
       {d && <Access device={d} name={c.shown} rows={props.rows} reload={props.reload} />}
       {facts.length > 0 && (
         <Section title={t("about")}>

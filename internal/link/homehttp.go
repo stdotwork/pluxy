@@ -185,6 +185,9 @@ type homeConn struct {
 	again   chan struct{}
 
 	installs bool
+
+	toldComputers time.Time
+	movedTo       string
 }
 
 func (c *homeConn) poke() {
@@ -256,7 +259,7 @@ func (c *homeConn) end(why string) {
 	c.once.Do(func() {
 		waitUntilDone(c.home, func() {
 			if why == EndedByHome || why == idChanged {
-				_ = c.send(context.Background(), message{Type: msgUnlinked, Reason: why})
+				_ = c.send(c.home, message{Type: msgUnlinked, Reason: why, MovedTo: c.movedTo})
 				_ = c.ws.Close(websocket.StatusNormalClosure, "unlinked")
 			} else {
 				_ = c.ws.Close(websocket.StatusGoingAway, why)
@@ -299,7 +302,7 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 		return
 	}
 	hello.Name, hello.Version, hello.OS = clean(hello.Name), clean(hello.Version), clean(hello.OS)
-	if err := c.send(ctx, message{Type: msgHello, CoreID: h.self.CoreID, Name: h.self.Name, Version: h.self.Version, OS: h.self.OS}); err != nil {
+	if err := c.send(ctx, message{Type: msgHello, CoreID: h.self.CoreID, Name: h.self.Name, Version: h.self.Version, OS: h.self.OS, Tells: []string{msgComputers}}); err != nil {
 		_ = ws.CloseNow()
 		return
 	}
@@ -307,9 +310,11 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 		c.end(EndedByHome)
 		return
 	}
+	var sharing sync.WaitGroup
 	defer func() {
 		replaced := h.disconnected(d.ID, c)
 		c.end("")
+		sharing.Wait()
 		if !replaced {
 			log.Printf("link: %s (%s) disconnected", d.Name, d.ID)
 		}
@@ -319,7 +324,7 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 		return
 	}
 	c.poke()
-	go h.sendShared(ctx, c, d.ID, hello.Name)
+	sharing.Go(func() { h.sendShared(ctx, c, d.ID, hello.Name) })
 	_ = c.serve(ctx, h.fromDevice(c, d.ID), func() { c.touch(h.stamp()) })
 }
 
@@ -339,6 +344,7 @@ func (h *Home) fromDevice(c *homeConn, device string) handlers {
 			h.takeRunning(c, device, m)
 			return nil
 		}),
+		msgComputersAsk: onComputersAsk(h, c, device),
 		msgLeasesAgain: func(context.Context, json.RawMessage) error {
 			select {
 			case c.again <- struct{}{}:

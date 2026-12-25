@@ -7,7 +7,6 @@ import type {
   LinkAttempt,
   LinkEnded,
   LinkStatus,
-  TakeOverReply,
   UnlinkReply,
 } from "../api/devices";
 import { Button, StateChip } from "../base";
@@ -19,7 +18,6 @@ import { rich, strings } from "../strings";
 import { ConfirmButton, Facts, Notice, Time, useKit } from "../ui";
 import { kindName } from "./addComputer";
 import { type Computer, shownNames } from "./computers";
-import { ConfigDialog } from "./configDialog";
 import { Panel, Section } from "./detailPane";
 import { StatusLine } from "./devicePanel";
 import { codeEnd, homeName, readLinkInput } from "./devices.helpers";
@@ -29,26 +27,11 @@ const t = strings("deviceLink", {
   backToMap: "Back to the map",
   linkTo: "Link to a home",
   makeHome: "Make this pluxy the home",
-  recovery: "Replace a lost home",
-  restore: "Restore sign-ins from a backup",
-  makeHomeAbout: "Only if your old home is gone for good. Your other devices will need to link here.",
-  makeHomeTitle: "Make this pluxy the home?",
-  makeHomeText:
-    "This pluxy unlinks from its old home and takes the sign-ins in the backup folder as its own. Other devices then unlink and link to this pluxy. The backup is a copy of the old home's account files.",
-  makeHomeFolder: "Backup folder",
-  makeHomePicked: "{folder}: {count} sign-ins",
-  makeHomeNone: "That folder holds no account records.",
-  makeHomeBad: "A file in that folder is not an account record.",
-  makeHomeTooLarge:
-    "The account records in that folder total more than 1 MiB, the most pluxy takes at once. Pick a folder that holds a copy of the old home's account files.",
-  makeHomeNow: "Take these sign-ins",
-  madeHome: "This pluxy is the home now, with {count} sign-ins.",
-  madeHomeMovesCancelled:
-    "Moves to the old home cancelled, as the backup has no working copy from them: {accounts}. This pluxy keeps and refreshes them.",
+  recovery: "Move or replace the home",
+  makeHomeAbout: "For a new computer that is always on, or when the old home is gone.",
   codeOrAddress: "Join code or address",
   codeOrAddressFrom: "On your home, choose Add a computer to get a join code.",
   codeOrAddressPlaceholder: "pxj_… or 192.168.1.20",
-  addressPlaceholder: "http://192.168.1.20:7589",
   name: "Name for this computer",
   ask: "Ask to link",
   join: "Link",
@@ -125,14 +108,17 @@ const t = strings("deviceLink", {
   away: "Cannot reach {home}",
   reconnecting:
     "Your tools here keep working with the sign-ins this computer already has. One that runs out waits until the home is back. pluxy keeps trying to reconnect.",
-  gone: "Is it gone for good? Another computer can take its place.",
+  gone: "Is it gone for good? This computer can take its place.",
   about: "About",
   address: "Address",
   version: "pluxy",
   linked: "Linked",
-  moved: "Did your home move? Give its new address",
-  useAddress: "Use this address",
-  needsNewAddress: "Give your home's new address.",
+  moved: "New home or new address? Paste its join code or address",
+  switchHome:
+    "That code is from another home than {home}. Switch to it? This computer stops using the accounts of {home}.",
+  switchNow: "Switch to the new home",
+  useAddress: "Connect",
+  needsNewAddress: "Paste the join code or the address first.",
   addresses: "Addresses of your home",
   inUse: "in use",
   given: "given by you",
@@ -142,7 +128,10 @@ const t = strings("deviceLink", {
   unlinkQuestion: "Unlink from {home}? This pluxy stops using its accounts at once.",
   notTold:
     "{home} could not be reached, so it still lists this pluxy as a device. Remove it there in Devices.",
-  endedUnlinkedByHome: "{home} unlinked this pluxy {time}.",
+  endedUnlinkedByHome:
+    "{home} unlinked this pluxy {time}. To use a home again, paste a join code from it below.",
+  endedMoved:
+    "Your home moved from {home} to {to} {time}. Paste the join code that {to} shows below, and your tools here work again.",
   endedUnlinked: "This pluxy was unlinked from {home} {time}.",
   endedWithdrawn: "The link request to {home} was withdrawn {time}.",
   endedDeclined: "{home} declined the link request {time}.",
@@ -157,12 +146,12 @@ const t = strings("deviceLink", {
 
 type Run = (call: () => Promise<Reply<unknown>>) => Promise<Reply<unknown> | undefined>;
 
-interface LinkFailure {
+export interface LinkFailure {
   text: string;
   details?: string;
 }
 
-function useLinkRun(
+export function useLinkRun(
   reload: () => void,
   failure: (r: Reply<unknown>) => LinkFailure = (r) => ({ text: rawError(r) }),
 ): { error?: LinkFailure; busy: boolean; run: Run; clear(): void } {
@@ -195,7 +184,7 @@ const CODE_ENDED = {
   other: "codeEnded",
 } as const;
 
-const rawError = (r: Reply<unknown>): string => r.error?.message ?? `HTTP ${r.status}`;
+export const rawError = (r: Reply<unknown>): string => r.error?.message ?? `HTTP ${r.status}`;
 
 const HOME_SAYS = "the home says: ";
 
@@ -246,7 +235,7 @@ function FailureDetails(props: { children: string; home?: string }) {
   );
 }
 
-function LinkError(props: { error: LinkFailure }) {
+export function LinkError(props: { error: LinkFailure }) {
   const p = usePrivacy();
   const { text, details } = props.error;
   return (
@@ -274,7 +263,7 @@ export function endedText(e: LinkEnded): {
   const home = homeName(e.home);
   switch (e.why) {
     case "unlinked_by_home":
-      return { home, key: "endedUnlinkedByHome" };
+      return { home, key: e.moved_to ? "endedMoved" : "endedUnlinkedByHome" };
     case "unlinked":
       return { home, key: e.message?.includes("withdrawn") ? "endedWithdrawn" : "endedUnlinked" };
     case "declined":
@@ -293,12 +282,19 @@ export function endedText(e: LinkEnded): {
 export function EndedNotice(props: { ended: LinkEnded }) {
   const p = usePrivacy();
   const { home, key, failure } = endedText(props.ended);
-  const tone = props.ended.why === "failed" || props.ended.why === "declined" ? "warn" : "muted";
+  const tone = key === "endedMoved" || key === "endedFailed" || key === "endedDeclined" ? "warn" : "muted";
   return (
     <Notice tone={tone}>
-      {rich(t(key, { home: p.id(home), message: p.text(failure?.text ?? "", [home]) }), {
-        time: <Time value={props.ended.at} />,
-      })}
+      {rich(
+        t(key, {
+          home: p.id(home),
+          to: p.id(props.ended.moved_to ?? ""),
+          message: p.text(failure?.text ?? "", [home]),
+        }),
+        {
+          time: <Time value={props.ended.at} />,
+        },
+      )}
       {failure?.details && <FailureDetails home={home}>{failure.details}</FailureDetails>}
     </Notice>
   );
@@ -615,141 +611,6 @@ export function NotToldNotice(props: { home: string; dismiss: () => void; dismis
   );
 }
 
-export const MAX_BACKUP_BYTES = 1 << 20;
-
-export type BackupRead =
-  | { kind: "read"; folder: string; accounts: unknown[] }
-  | { kind: "none"; folder: string }
-  | { kind: "refused"; problem: string };
-
-type BackupFile = Pick<File, "name" | "size" | "webkitRelativePath" | "text">;
-
-export async function readBackup(files: readonly BackupFile[]): Promise<BackupRead | undefined> {
-  const first = files[0];
-  if (!first) return undefined;
-  const folder = first.webkitRelativePath.split("/")[0] ?? "";
-  const list = files.filter(
-    (f) => f.name.toLowerCase().endsWith(".json") && f.webkitRelativePath.split("/").length === 2,
-  );
-  if (list.reduce((total, f) => total + f.size, 0) > MAX_BACKUP_BYTES) {
-    return { kind: "refused", problem: t("makeHomeTooLarge") };
-  }
-  try {
-    const accounts: unknown[] = await Promise.all(
-      list.map(async (f): Promise<unknown> => JSON.parse(await f.text())),
-    );
-    if (new TextEncoder().encode(JSON.stringify({ accounts })).length > MAX_BACKUP_BYTES) {
-      return { kind: "refused", problem: t("makeHomeTooLarge") };
-    }
-    return accounts.length === 0 ? { kind: "none", folder } : { kind: "read", folder, accounts };
-  } catch {
-    return { kind: "refused", problem: t("makeHomeBad") };
-  }
-}
-
-const isTakeOverReply = (body: unknown): body is TakeOverReply =>
-  typeof body === "object" && body !== null && "accounts" in body && "unlinked" in body;
-
-export function MakeHomeRow(props: { home?: string; reload: () => void; notTold: (home: string) => void }) {
-  return (
-    <SettingGroup title={t("recovery")}>
-      <div class="setting-piece devices-choice-head">
-        <span class="devices-icon devices-recovery">
-          <Icon name="history" size={18} />
-        </span>
-        <div class="devices-choice-text">
-          <span class="setting-name">{t("restore")}</span>
-          <span class="setting-description">{t("makeHomeAbout")}</span>
-        </div>
-        <MakeHome home={props.home} reload={props.reload} notTold={props.notTold} />
-      </div>
-    </SettingGroup>
-  );
-}
-
-function MakeHome(props: { home?: string; reload: () => void; notTold: (home: string) => void }) {
-  const { api, toasts } = useKit();
-  const [asking, setAsking] = useState(false);
-  const [accounts, setAccounts] = useState<unknown[]>();
-  const [picked, setPicked] = useState<string>();
-  const [readError, setReadError] = useState<string>();
-  const act = useLinkRun(props.reload);
-  const readFolder = async (files: FileList | null) => {
-    setReadError(undefined);
-    setAccounts(undefined);
-    setPicked(undefined);
-    const read = await readBackup(files ? Array.from(files) : []);
-    switch (read?.kind) {
-      case undefined:
-        return;
-      case "refused":
-        setReadError(read.problem);
-        return;
-      case "none":
-        setPicked(read.folder);
-        setAccounts([]);
-        setReadError(t("makeHomeNone"));
-        return;
-      case "read":
-        setPicked(read.folder);
-        setAccounts(read.accounts);
-        return;
-      default: {
-        const _exhaustive: never = read;
-        return _exhaustive;
-      }
-    }
-  };
-  const confirm = async () => {
-    if (!accounts || accounts.length === 0) return;
-    const r = await act.run(() => api.takeOver(accounts));
-    if (!r || r.status >= 300 || r.status === 0) return;
-    setAsking(false);
-    const body = isTakeOverReply(r.body) ? r.body : undefined;
-    if (body?.unlinked && !body.home_told && props.home) props.notTold(props.home);
-    const moved: unknown = body?.moves_cancelled;
-    const cancelled = Array.isArray(moved) ? moved.filter((id) => typeof id === "string") : [];
-    toasts?.show({
-      kind: "note",
-      tone: "good",
-      title: t("madeHome", { count: body?.accounts.length ?? 0 }),
-      ...(cancelled.length > 0
-        ? { body: t("madeHomeMovesCancelled", { accounts: cancelled.join(", ") }) }
-        : {}),
-    });
-  };
-  return (
-    <>
-      <Button onClick={() => setAsking(true)}>{t("makeHome")}</Button>
-      {asking && (
-        <ConfigDialog title={t("makeHomeTitle")} close={() => setAsking(false)}>
-          <p>{t("makeHomeText")}</p>
-          <label class="devices-backup">
-            <span>{t("makeHomeFolder")}</span>
-            <input
-              type="file"
-              multiple
-              ref={(el) => el?.setAttribute("webkitdirectory", "")}
-              onChange={(e) => readFolder(e.currentTarget.files)}
-            />
-          </label>
-          {picked && accounts && (
-            <p class="devices-muted">{t("makeHomePicked", { folder: picked, count: accounts.length })}</p>
-          )}
-          {readError && <Notice tone="danger">{readError}</Notice>}
-          {act.error && <LinkError error={act.error} />}
-          <div class="actions">
-            <Button variant="primary" disabled={act.busy || !accounts?.length} onClick={confirm}>
-              {t("makeHomeNow")}
-            </Button>
-            <Button onClick={() => setAsking(false)}>{t("cancel")}</Button>
-          </div>
-        </ConfigDialog>
-      )}
-    </>
-  );
-}
-
 function useTakeLostFocus<T extends HTMLElement>() {
   const at = useRef<T>(null);
   useLayoutEffect(() => {
@@ -790,11 +651,7 @@ export function Waiting(props: { link: LinkStatus; reload: () => void }) {
   );
 }
 
-export function HomeTrouble(props: {
-  link: LinkStatus;
-  reload: () => void;
-  notTold: (home: string) => void;
-}) {
+export function HomeTrouble(props: { link: LinkStatus; reload: () => void; makeHome: () => void }) {
   const p = usePrivacy();
   const l = props.link;
   const away = useRef(false);
@@ -812,10 +669,10 @@ export function HomeTrouble(props: {
         <p>{t("reconnecting")}</p>
         {l.last_error && <FailureDetails home={home}>{l.last_error}</FailureDetails>}
       </div>
-      <HomeMoved reload={props.reload} />
+      <HomeMoved home={p.id(home)} reload={props.reload} />
       <div class="devices-gone">
         <span class="devices-muted">{t("gone")}</span>
-        <MakeHome home={home} reload={props.reload} notTold={props.notTold} />
+        <Button onClick={props.makeHome}>{t("makeHome")}</Button>
       </div>
     </section>
   );
@@ -826,7 +683,9 @@ export function HomePanel(props: {
   link: LinkStatus;
   reload: () => void;
   notTold: (home: string) => void;
+  makeHome: () => void;
   close: () => void;
+  children?: ComponentChildren;
 }) {
   const { api } = useKit();
   const p = usePrivacy();
@@ -854,6 +713,7 @@ export function HomePanel(props: {
       }
     >
       <p class="dpane-quiet">{t("usesAccounts")}</p>
+      {props.children}
       {l.connection === "online" && l.home?.address && (
         <p class="dpane-links">
           <a href={homePanel(l.home.address)}>
@@ -869,7 +729,7 @@ export function HomePanel(props: {
       <Section title={t("recovery")}>
         <p class="dpane-quiet">{t("makeHomeAbout")}</p>
         <p>
-          <MakeHome home={home} reload={props.reload} notTold={props.notTold} />
+          <Button onClick={props.makeHome}>{t("makeHome")}</Button>
         </p>
       </Section>
       {act.error && <LinkError error={act.error} />}
@@ -882,16 +742,27 @@ export function HomePanel(props: {
   );
 }
 
-function HomeMoved(props: { reload: () => void }) {
+function HomeMoved(props: { home: string; reload: () => void }) {
   const { api } = useKit();
   const [address, setAddress] = useState("");
   const [missing, setMissing] = useState(false);
+  const [other, setOther] = useState(false);
   const input = readLinkInput(address);
   const act = useLinkRun(props.reload, linkFailure(input.joins));
   const submit = async (e: Event) => {
     e.preventDefault();
     setMissing(!input.address);
-    if (input.address) await act.run(() => api.linkToHome(input.address));
+    setOther(false);
+    if (!input.address) return;
+    const r = await act.run(() => api.linkToHome(input.address));
+    if (r && input.joins && r.error?.code === "conflict") {
+      act.clear();
+      setOther(true);
+    }
+  };
+  const switchHome = async () => {
+    const left = await act.run(() => api.unlink());
+    if (left && left.status < 300) await act.run(() => api.linkToHome(input.address));
   };
   return (
     <form class="devices-moved" onSubmit={submit}>
@@ -902,7 +773,7 @@ function HomeMoved(props: { reload: () => void }) {
           spellcheck={false}
           autocomplete="off"
           value={address}
-          placeholder={t("addressPlaceholder")}
+          placeholder={t("codeOrAddressPlaceholder")}
           aria-invalid={missing ? "true" : undefined}
           onInput={(e) => setAddress(e.currentTarget.value)}
         />
@@ -911,6 +782,14 @@ function HomeMoved(props: { reload: () => void }) {
         {t("useAddress")}
       </Button>
       {missing && <Notice tone="danger">{t("needsNewAddress")}</Notice>}
+      {other && (
+        <div class="notice" data-tone="warn" role="alert">
+          <p>{t("switchHome", { home: props.home })}</p>
+          <Button variant="primary" busy={act.busy} onClick={switchHome}>
+            {t("switchNow")}
+          </Button>
+        </div>
+      )}
       {act.error && <LinkError error={act.error} />}
     </form>
   );

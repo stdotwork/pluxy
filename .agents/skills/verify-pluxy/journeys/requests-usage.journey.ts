@@ -9,6 +9,7 @@ export default async function (j: Journey) {
     await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
   };
   const rows = page.locator('[data-part="request-row"]');
+  const reasons = page.getByRole("region", { name: "Why they failed" });
   await step("sign-in", () => signIn(j));
 
   await step("requests", async () => {
@@ -20,14 +21,13 @@ export default async function (j: Journey) {
 
   await step("failed-reasons", async () => {
     await go("requests?failed=1");
-    const reasons = page.getByRole("group", { name: "Why they failed" });
     await expect(reasons).toBeVisible();
     j.note(`reasons: ${(await reasons.innerText()).replace(/\s+/g, " ")}`);
   });
 
   await step("one-reason", async () => {
-    const chip = page.getByRole("group", { name: "Why they failed" }).getByRole("button").nth(1);
-    const label = (await chip.innerText()).replace(/\s+\d[\d,]*$/, "").trim();
+    const chip = reasons.locator("[data-reason]:not([data-reason=auth])").first();
+    const label = (await chip.locator(".cause-name").innerText()).trim();
     await chip.click();
     await expect(chip).toHaveAttribute("aria-pressed", "true");
     const reason = new URL(page.url().replace("#/", "")).searchParams.get("reason");
@@ -42,7 +42,7 @@ export default async function (j: Journey) {
     expect(shown).toBeGreaterThan(0);
     expect([...new Set(words)]).toEqual([label]);
     const pressed = await chip.evaluate((el) => getComputedStyle(el).backgroundColor);
-    const every = await page.getByRole("group", { name: "Why they failed" }).getByRole("button").first().evaluate((el) => getComputedStyle(el).backgroundColor);
+    const every = await reasons.locator("[data-reason][aria-pressed=false]").first().evaluate((el) => getComputedStyle(el).backgroundColor);
     j.note(`pressed chip background ${pressed}, unpressed ${every}`);
     expect(pressed).not.toBe(every);
     for (let i = 0; i < 6 && (await page.getByRole("button", { name: "Show older" }).count()) > 0; i++)

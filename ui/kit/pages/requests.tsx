@@ -1020,7 +1020,7 @@ export function RequestsPage() {
       {!recordOff && filters.slow && (
         <p class="req-cost-note">{t("slowNote", { seconds: SLOW_MS / 1_000 })}</p>
       )}
-      {!recordOff && (
+      {!recordOff && !filters.slow && (
         <RequestsChart
           filters={filters}
           account={accountValue(filters.account, accounts.data?.accounts)}

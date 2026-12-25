@@ -382,6 +382,9 @@ test("every state shows its short status sentence and tone dot", async () => {
   check("Claude Code", "Not connected", "muted");
   check("Codex", "Points at another address", "warn");
   check("Oh My Pi", "pluxy can't change its settings", "danger");
+  expect(rowOf(m.root, "Oh My Pi").textContent).toContain(
+    "pluxy could not read or change ~/.omp/settings.json.",
+  );
   check("OpenCode", "Not installed", "muted");
   check("Claude Desktop", "pluxy can't see how it's set up", "muted");
 });

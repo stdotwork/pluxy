@@ -178,7 +178,8 @@
       gap: calc(var(--s) * 2) calc(var(--s) * 3);
     }
 
-    .devices-choice-head > button {
+    .devices-choice-head > button,
+    .devices-choice-head > .home-flow-folder {
       grid-column: 2;
       justify-self: start;
       max-width: 100%;
@@ -672,6 +673,50 @@
     gap: calc(var(--s) * 0.5) calc(var(--s) * 3);
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
+  }
+
+  .home-flow-form,
+  .home-flow-choices {
+    display: grid;
+    gap: calc(var(--s) * 3);
+  }
+
+  .home-flow-choices {
+    gap: calc(var(--s) * 2);
+    margin-block: calc(var(--s) * 3);
+  }
+
+  .home-flow-list {
+    display: grid;
+    gap: calc(var(--s) * 1.5);
+    margin: calc(var(--s) * 2) 0;
+    padding-left: calc(var(--s) * 5);
+  }
+
+  .home-flow-accounts {
+    display: grid;
+    gap: calc(var(--s) * 1.5);
+    margin: calc(var(--s) * 2) 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .home-flow-accounts li {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+  }
+
+  .home-flow-folder {
+    display: flex;
+    align-items: center;
+    gap: var(--s);
+    min-width: 0;
+    max-width: 22rem;
+  }
+
+  .home-flow-folder code {
+    overflow-wrap: anywhere;
   }
 
   .devices-backup {

@@ -139,6 +139,8 @@ type Node struct {
 	statusPackages []management.DevicePackage
 	running        []management.ComputerRequest
 	runningOut     chan struct{}
+	computers      computersAnswer
+	computersCame  chan struct{}
 	onOnline       func()
 	onInstall      func()
 	onChange       func()
@@ -703,7 +705,7 @@ func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
 		err := n.leave(tell, l)
 		var he *HomeError
 		told := err == nil || errors.As(err, &he) && he.Code == "unauthorized"
-		if err := n.drop(l, management.EndedUnlinked, "unlinked here"); err != nil {
+		if err := n.drop(l, management.LinkEnded{Why: management.EndedUnlinked, Message: "unlinked here"}); err != nil {
 			return management.UnlinkReply{}, err
 		}
 		s := n.Status()
@@ -724,7 +726,7 @@ func (n *Node) leave(ctx context.Context, l *homeLink) error {
 	return callWith(ctx, r.client, http.MethodDelete, r.address+devicePath, l.Token, nil, nil)
 }
 
-func (n *Node) drop(l *homeLink, why, msg string) error {
+func (n *Node) drop(l *homeLink, ended management.LinkEnded) error {
 	n.mu.Lock()
 	if n.link != l {
 		n.mu.Unlock()
@@ -743,12 +745,13 @@ func (n *Node) drop(l *homeLink, why, msg string) error {
 	n.settings.drop()
 	n.usage.drop()
 	home := management.LinkHome{CoreID: l.HomeID, Name: l.HomeName, Address: l.Address}
-	n.setEnded(&management.LinkEnded{Why: why, At: second(n.now()), Home: &home, Message: msg})
+	ended.At, ended.Home = second(n.now()), &home
+	n.setEnded(&ended)
 	if n.onHome != nil {
 		n.onHome("")
 	}
 	n.changed()
-	log.Printf("link: unlinked from %s: %s", l.HomeName, msg)
+	log.Printf("link: unlinked from %s: %s", l.HomeName, ended.Message)
 	n.mu.Unlock()
 	return nil
 }
@@ -816,7 +819,7 @@ func (n *Node) run(ctx context.Context, l *homeLink) {
 		}
 		var gone *goneError
 		if errors.As(err, &gone) {
-			_ = n.drop(l, management.EndedUnlinkedByHome, gone.why)
+			_ = n.drop(l, management.LinkEnded{Why: management.EndedUnlinkedByHome, Message: gone.why, MovedTo: gone.movedTo})
 			return
 		}
 		if online {
@@ -854,7 +857,7 @@ func (n *Node) run(ctx context.Context, l *homeLink) {
 
 var errHomeSilent = errors.New("the home did not answer when this pluxy checked the connection")
 
-type goneError struct{ why string }
+type goneError struct{ why, movedTo string }
 
 func (e *goneError) Error() string { return e.why }
 
@@ -913,7 +916,7 @@ func (n *Node) greet(ctx context.Context, l *homeLink, r *route) (*websocket.Con
 	case err != nil:
 		err = homeUnreachable(err)
 	case hello.Type == msgUnlinked:
-		err = &goneError{why: cmpOr(clean(hello.Reason), EndedByHome)}
+		err = &goneError{why: cmpOr(clean(hello.Reason), EndedByHome), movedTo: clean(hello.MovedTo)}
 	case hello.Type != msgHello || hello.CoreID != l.HomeID:
 		err = errors.New("the address answers as another pluxy than the home this one linked to")
 	}
@@ -925,6 +928,8 @@ func (n *Node) greet(ctx context.Context, l *homeLink, r *route) (*websocket.Con
 }
 
 func (n *Node) stay(ctx context.Context, l *homeLink, r *route, ws *websocket.Conn, hello message) error {
+	var sending sync.WaitGroup
+	defer sending.Wait()
 	defer waitUntilDone(ctx, func() { _ = ws.CloseNow() })
 	n.arrived(l, r)
 	n.mu.Lock()
@@ -934,7 +939,7 @@ func (n *Node) stay(ctx context.Context, l *homeLink, r *route, ws *websocket.Co
 	n.mu.Unlock()
 	n.setConnection(l, management.ConnectionOnline, "")
 	log.Printf("link: connected to %s (%s)", l.HomeName, r.address)
-	p := &peer{ws: ws}
+	p := &peer{ws: ws, tellsComputers: slices.Contains(hello.Tells, msgComputers)}
 	sctx, scancel := context.WithCancelCause(ctx)
 	defer scancel(nil)
 	n.mu.Lock()
@@ -950,7 +955,7 @@ func (n *Node) stay(ctx context.Context, l *homeLink, r *route, ws *websocket.Co
 		online()
 	}
 	n.usage.online()
-	go n.sendUsage(sctx, p)
+	sending.Go(func() { n.sendUsage(sctx, p) })
 	defer func() {
 		n.mu.Lock()
 		if n.online == p {
@@ -1054,6 +1059,10 @@ func (n *Node) fromHome(p *peer, l *homeLink) handlers {
 			n.keep(l, func() { n.settings.set(l.HomeID, m.HomeSettings) })
 			return nil
 		},
+		msgComputers: on(func(_ context.Context, m computersMessage) error {
+			n.tookComputers(l, m)
+			return nil
+		}),
 		msgInstall: func(context.Context, json.RawMessage) error {
 			n.mu.Lock()
 			f := n.onInstall
@@ -1073,7 +1082,7 @@ func (n *Node) fromHome(p *peer, l *homeLink) handlers {
 		}),
 		msgUnlinked: on(func(ctx context.Context, m message) error {
 			waitUntilDone(ctx, func() { _ = p.ws.Close(websocket.StatusNormalClosure, "") })
-			return &goneError{why: cmpOr(clean(m.Reason), EndedByHome)}
+			return &goneError{why: cmpOr(clean(m.Reason), EndedByHome), movedTo: clean(m.MovedTo)}
 		}),
 	}
 }

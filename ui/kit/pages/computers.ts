@@ -6,6 +6,8 @@ import type {
   ComputerTraffic,
   Device,
   DevicesReply,
+  HomeComputer,
+  HomeComputers,
   LinkStatus,
   MissingProvider,
 } from "../api/devices";
@@ -18,7 +20,7 @@ export const HERE = "here";
 export const HOME = "home";
 export const MOST_ON_MAP = 8;
 
-export type ComputerState = "online" | "offline" | "never" | "connecting";
+export type ComputerState = "online" | "offline" | "never" | "connecting" | "unknown";
 
 export type ComputerProblem =
   | { kind: "missing"; providers: string[]; details?: MissingProvider[] }
@@ -122,6 +124,22 @@ function deviceComputer(
   };
 }
 
+function siblingComputer(c: HomeComputer, homeVersion: string | undefined, away: boolean): Unshown {
+  const state = away ? "unknown" : deviceState(c);
+  return {
+    id: c.id,
+    name: c.name,
+    isHome: false,
+    here: false,
+    state,
+    since: state === "online" ? c.since : state === "offline" ? c.last_seen : undefined,
+    version: c.version,
+    os: osName(c.os),
+    outdated: olderThan(c.version, homeVersion),
+    traffic: away ? undefined : c.traffic,
+  };
+}
+
 const onlineThenName = (a: Unshown, b: Unshown) =>
   Number(b.state === "online") - Number(a.state === "online") ||
   a.name.localeCompare(b.name, undefined, { numeric: true }) ||
@@ -131,6 +149,7 @@ export interface NetworkInput {
   link: LinkStatus;
   devices: DevicesReply;
   traffic?: ComputersTraffic;
+  siblings?: HomeComputers;
   accounts?: readonly Account[];
   version?: string;
 }
@@ -151,9 +170,13 @@ export function networkOf(input: NetworkInput, p: Privacy = privacyMasks(false))
     outdated: linked && olderThan(version, link.home?.version),
     traffic: traffic.get(""),
   };
-  const others = devices.devices
-    .map((d) => deviceComputer(d, version, traffic.get(d.id)))
-    .sort(onlineThenName);
+  const told = linked ? (input.siblings?.computers ?? []) : [];
+  const away = link.connection !== "online" || input.siblings?.why === "away";
+  const toldHome = told.find((c) => c.home);
+  const others = [
+    ...devices.devices.map((d) => deviceComputer(d, version, traffic.get(d.id))),
+    ...told.filter((c) => !c.home).map((c) => siblingComputer(c, link.home?.version, away)),
+  ].sort(onlineThenName);
   const home: Unshown | undefined = linked
     ? {
         id: HOME,
@@ -163,7 +186,9 @@ export function networkOf(input: NetworkInput, p: Privacy = privacyMasks(false))
         state: link.connection ?? "offline",
         since: link.since,
         version: link.home?.version,
+        os: osName(toldHome?.os),
         outdated: false,
+        traffic: toldHome && !away ? toldHome.traffic : undefined,
       }
     : undefined;
   const all = home ? [home, here, ...others] : [here, ...others];

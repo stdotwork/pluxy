@@ -35,6 +35,7 @@ const t = strings("devicesMap", {
   offlineSince: "Offline, seen {time}",
   never: "Not connected yet",
   connecting: "Connecting…",
+  unknown: "Not known while your home is away",
   noRequests: "No requests in 24 h",
   requests: "requests in the last 24 hours",
   day: "in 24 h",
@@ -181,7 +182,11 @@ function ComputerCard(props: { computer: Computer; top: number }) {
         )}
       </span>
       <span class="dnet-line">
-        {problem ? (
+        {c.state === "offline" ? (
+          <span class="dnet-muted">
+            <StateLine computer={c} />
+          </span>
+        ) : problem ? (
           <Problem computer={c} />
         ) : c.state !== "online" ? (
           <span class="dnet-muted">
@@ -191,9 +196,9 @@ function ComputerCard(props: { computer: Computer; top: number }) {
           <span class="dnet-muted">{t("noRequests")}</span>
         ) : c.traffic ? (
           <Tools computer={c} />
-        ) : (
+        ) : c.isHome ? (
           <span class="dnet-muted">{t("keepsSignIns")}</span>
-        )}
+        ) : null}
         {running > 0 && !problem && <span class="dnet-running">{t("running", { count: running })}</span>}
         {running === 0 && !problem && c.outdated && <span class="dnet-old">{t("outdated")}</span>}
       </span>
@@ -213,7 +218,7 @@ function aboutComputer(c: Computer, here: string): string {
   const text = c.traffic
     ? t("about", {
         name: c.shown,
-        state: problemText(c) ?? t(c.state),
+        state: (c.state === "offline" ? undefined : problemText(c)) ?? t(c.state),
         requests: t("aboutRequests", { count: c.traffic.requests }),
         running: t("aboutRunning", { count: c.traffic.running.length }),
       })
