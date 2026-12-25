@@ -235,6 +235,19 @@ func setupCommands() []command {
 			run: func(x *invocation) error { return runClientConnect(x, "connect") },
 		},
 		{
+			words:   "tool update",
+			aliases: []string{"client update"},
+			args:    []string{"tool"},
+			routes:  []string{"GET /setup/clients/{id}/update", "POST /setup/clients/{id}/update", "POST /setup/clients/{id}/update/keep", "POST /setup/clients/{id}/update/undo"},
+			summary: "show what bringing a connected tool's settings up to date with this pluxy would change, and change it with --yes; pluxy does this by itself unless you changed those settings",
+			flags: func(fs *flag.FlagSet, o *opts) {
+				fs.BoolVar(&o.yes, "yes", false, "make the changes shown")
+				fs.BoolVar(&o.keep, "keep", false, "keep the settings as they are and stop offering this update")
+				fs.BoolVar(&o.undo, "undo", false, "put the settings back as they were before the last update, keeping edits made since")
+			},
+			run: runClientUpdate,
+		},
+		{
 			words:   "tool agent-tools",
 			aliases: []string{"client agent-tools"},
 			args:    []string{"tool", "on|off"},
@@ -273,6 +286,7 @@ type clientListRow struct {
 	Connected        bool   `json:"connected"`
 	ConnectedByPluxy bool   `json:"connected_by_pluxy"`
 	State            string `json:"state"`
+	Update           string `json:"update,omitempty"`
 	Model            string `json:"model,omitempty"`
 	AgentTools       string `json:"agent_tools"`
 	Config           string `json:"config"`
@@ -300,6 +314,9 @@ func runClientList(x *invocation) error {
 	for _, c := range s.Found.Clients {
 		row := clientListRow{ID: c.ID, Name: cmpOr(c.Name, c.ID), Found: c.Installed, Connected: c.State == management.ClientStateConfigured,
 			ConnectedByPluxy: c.ConnectedByPluxy, State: c.State, AgentTools: cmpOr(c.AgentTools, management.AgentToolsUnsupported), Config: c.Config}
+		if c.Update != nil {
+			row.Update = c.Update.State
+		}
 		if c.ConnectedByPluxy {
 			var p management.ClientPaste
 			if _, err := x.client.Call(x.ctx, http.MethodGet, "/setup/clients/"+url.PathEscape(c.ID)+"/paste", nil, nil, &p); err != nil {
@@ -334,6 +351,8 @@ func agentToolsWord(state string) string {
 
 func connectedWord(r clientListRow) string {
 	switch {
+	case r.Update == management.ClientUpdateOffered:
+		return "yes, update waiting"
 	case r.Connected && r.ConnectedByPluxy:
 		return "yes"
 	case r.Connected:

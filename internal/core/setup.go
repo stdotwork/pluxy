@@ -66,6 +66,9 @@ type setupManager struct {
 
 	toolsMu sync.Mutex
 
+	offersMu sync.Mutex
+	offers   map[string]management.ClientUpdate
+
 	mu        sync.Mutex
 	stopped   bool
 	firstRun  bool

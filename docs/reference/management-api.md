@@ -249,7 +249,7 @@ data: {"id":7,"type":"package.changed","at":"2026-12-01T10:00:02.5Z","data":{"id
 | `notification` | A package raised a notification |
 | `ext.<package>.<event>` | A package sent [an event of its own](protocol.md#host-calls) |
 | `pieces.changed` | The pieces in the listed `slots` changed |
-| `client.changed` | A coding tool was connected or disconnected, or its agent tools changed |
+| `client.changed` | A coding tool was connected or disconnected, its agent tools changed, or an update of its settings was made or offered |
 | `device.asked`, `devices.changed` | On a home: a device asked to link, or what `GET /devices` shows changed |
 | `computers.running` | The requests running on this core, or on one of its devices, changed. Holds them whole |
 | `link.changed` | On a device: what `GET /link` shows changed |
@@ -348,6 +348,7 @@ Served by the files named `setup*.go`. How a tool's files are changed is in
 | --- | --- |
 | `GET /setup`, `POST /setup/scan`, `/setup/apply`, `/setup/skip`, `/setup/done` | What core found on its computer, and first-run setup, which linking to a home also ends |
 | `POST /setup/clients/{tool}/connect`, `…/disconnect`, `…/agent-tools`, `…/test`, `…/models`; `GET /setup/clients/{tool}/paste` | Point a coding tool at core and back, or get the text to paste. `agent_tools_problem` in the reply says why the agent tools could not be added or taken out when the rest was done |
+| `GET /setup/clients/{tool}/update`; `POST …/update`, `…/update/keep`, `…/update/undo` | What a newer pluxy would change in a connected tool's settings (`offered`, with a `plan`), or changed by itself (`applied`). `POST` takes that `plan` and answers 409 when the settings changed since. A tool in `GET /setup` carries the same `update` |
 | `POST /setup/sign-ins/{from}/use` | Move a sign-in found on this computer into pluxy |
 | `GET /setup/quota-source`; `POST /setup/quota-source/{tool}/connect`, `…/disconnect`, `…/agent-tools` | Outside tools that show quota |
 | `POST /setup/import`, `/setup/switch`, `/setup/switch/back` | Bring over a CLIProxyAPI setup. With `"dry_run": true` they only report |

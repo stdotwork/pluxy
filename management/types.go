@@ -823,7 +823,43 @@ type SetupClient struct {
 	CanConnect       bool   `json:"can_connect,omitempty"`
 	ConnectedByPluxy bool   `json:"connected_by_pluxy,omitempty"`
 	AgentTools       string `json:"agent_tools,omitempty"`
+
+	Update *ClientUpdate `json:"update,omitempty"`
 }
+
+const (
+	ClientUpdateOffered = "offered"
+	ClientUpdateApplied = "applied"
+)
+
+type ClientUpdate struct {
+	State   string               `json:"state"`
+	Plan    string               `json:"plan,omitempty"`
+	At      *time.Time           `json:"at,omitempty"`
+	Changes []ClientUpdateChange `json:"changes"`
+	More    int                  `json:"more,omitempty"`
+}
+
+type ClientUpdateReply struct {
+	ID     string        `json:"id"`
+	Name   string        `json:"name"`
+	Update *ClientUpdate `json:"update"`
+}
+
+type ClientUpdateChange struct {
+	File    string `json:"file"`
+	Setting string `json:"setting"`
+	Change  string `json:"change"`
+	From    string `json:"from,omitempty"`
+	To      string `json:"to,omitempty"`
+	Edited  bool   `json:"edited,omitempty"`
+}
+
+const (
+	ClientSettingAdded   = "added"
+	ClientSettingChanged = "changed"
+	ClientSettingRemoved = "removed"
+)
 
 const (
 	AgentToolsOn          = "on"

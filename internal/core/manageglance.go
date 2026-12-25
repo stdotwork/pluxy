@@ -31,6 +31,7 @@ func (c *Core) glance(views []management.Account, now time.Time) management.Glan
 	}
 	r := buildGlance(views, installed, title, now)
 	r.Notices = append(c.stateTrouble(), c.crashingProviders(title)...)
+	r.Notices = append(r.Notices, c.offeredUpdates()...)
 	r.LinkRequests = c.home.Waiting()
 	return r
 }

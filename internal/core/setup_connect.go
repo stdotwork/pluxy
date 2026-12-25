@@ -81,6 +81,9 @@ type toolRecord struct {
 	AgentTools     *agentToolsRecord `json:"agent_tools,omitempty"`
 	AgentToolsOnly bool              `json:"agent_tools_only,omitempty"`
 
+	Build  string            `json:"build,omitempty"`
+	Update *toolUpdateRecord `json:"update,omitempty"`
+
 	Files []legacyToolFile `json:"files,omitempty"`
 }
 
@@ -173,6 +176,7 @@ func (m *setupManager) markConnect(clients []management.SetupClient) {
 		}
 		c.ConnectedByPluxy = recorded && (rec == nil || !rec.AgentToolsOnly)
 		c.AgentTools = agentToolsState(c.ID, rec)
+		c.Update = m.updateOf(c.ID, rec)
 	}
 }
 
@@ -534,7 +538,7 @@ func evalOr(p string) string {
 	return p
 }
 
-func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model string, p toolPreview) (map[string]any, string, []management.ClientModelChange, error) {
+func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model string, p toolPreview, rec *toolRecord) (map[string]any, string, []management.ClientModelChange, error) {
 	served := c.ServedModels(ctx)
 	switch id {
 	case "codex":
@@ -573,7 +577,7 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 			return nil, "", nil, err
 		}
 		var before claudeReadBack
-		if json.Unmarshal(p.Settings, &before) == nil && before.MaxContextTokens == nil {
+		if json.Unmarshal(p.Settings, &before) == nil && windowWasDefault(before.MaxContextTokens, rec) {
 			input["max_context_tokens"] = claudeCodeWindow(input, served)
 		}
 		s := c.cur.Load()
@@ -609,21 +613,33 @@ func (c *Core) ClaudeCodeModels(ctx context.Context, settings json.RawMessage) (
 	return reply, nil
 }
 
-func (c *Core) ConnectClient(ctx context.Context, tool, label, model string, agentTools *bool) (management.ClientConnection, error) {
-	return c.connectClientIf(ctx, tool, label, model, agentTools, func([]toolTarget) error { return nil })
+type connectRequest struct {
+	label      string
+	model      string
+	agentTools *bool
+	mayWrite   func([]toolTarget) error
+	renew      *approvedUpdate
 }
 
-func (c *Core) connectClientIf(ctx context.Context, tool, label, model string, agentTools *bool, mayWrite func([]toolTarget) error) (management.ClientConnection, error) {
+func (c *Core) ConnectClient(ctx context.Context, tool, label, model string, agentTools *bool) (management.ClientConnection, error) {
+	return c.connectClient(ctx, tool, connectRequest{label: label, model: model, agentTools: agentTools})
+}
+
+func (c *Core) connectClient(ctx context.Context, tool string, req connectRequest) (management.ClientConnection, error) {
 	id, client, err := canonicalTool(tool)
 	if err != nil {
 		return management.ClientConnection{}, err
 	}
-	if agentTools != nil && *agentTools && !agentToolsSupported(id) {
+	if req.agentTools != nil && *req.agentTools && !agentToolsSupported(id) {
 		return management.ClientConnection{}, unsupportedAgentTools(client.Name)
 	}
 	c.setup.toolsMu.Lock()
 	defer c.setup.toolsMu.Unlock()
+	return c.connectClientLocked(ctx, id, client, req)
+}
 
+func (c *Core) connectClientLocked(ctx context.Context, id string, client management.SetupClient, req connectRequest) (management.ClientConnection, error) {
+	model, agentTools := req.model, req.agentTools
 	listen, tlsEnable := c.setupCoreTarget()
 	baseURL, err := server.LocalURL(listen, tlsEnable)
 	if err != nil {
@@ -682,23 +698,19 @@ func (c *Core) connectClientIf(ctx context.Context, tool, label, model string, a
 	if err != nil {
 		return management.ClientConnection{}, fileError(err)
 	}
-	input, model, replaced, err := c.connectInput(ctx, prog, id, model, p)
+	input, model, replaced, err := c.connectInput(ctx, prog, id, model, p, rec)
 	if err != nil {
 		return management.ClientConnection{}, fileError(err)
 	}
 
-	key, keyID, made := "", "", false
-	if rec != nil && rec.KeyID != "" {
-		keys := c.Config().ClientKeys
-		if i := slices.IndexFunc(keys, func(k string) bool { return c.keyID(k) == rec.KeyID }); i >= 0 {
-			key, keyID = keys[i], rec.KeyID
-		}
-	}
-	if key == "" {
+	key, keyID, made := c.recordedKey(rec), "", false
+	if key != "" {
+		keyID = rec.KeyID
+	} else {
 		key = "sk-" + newKey()
 		keyID, made = c.keyID(key), true
 	}
-	next := &toolRecord{Format: toolRecordFormat, Tool: id, At: time.Now().UTC(), KeyID: keyID, AddonInstalled: installed}
+	next := &toolRecord{Format: toolRecordFormat, Tool: id, At: time.Now().UTC(), KeyID: keyID, AddonInstalled: installed, Build: c.toolBuild(id)}
 	if stuck != nil {
 		next.AgentTools, next.Format = rec.AgentTools, toolRecordAgentFormat
 	}
@@ -706,13 +718,13 @@ func (c *Core) connectClientIf(ctx context.Context, tool, label, model string, a
 		return management.ClientConnection{}, err
 	}
 	undo := func() {
+		_ = c.setup.saveRecord(id, rec)
 		if made {
-			_ = c.setup.saveRecord(id, rec)
 			c.removeClientKey(keyID, true)
 		}
 	}
 	if made {
-		label := cmp.Or(label, client.Name)
+		label := cmp.Or(req.label, client.Name)
 		err := c.WriteConfig("added a client key for "+client.Name, c.edit(func(d *configdoc.Doc) error {
 			if err := d.AddClientKey(key); err != nil {
 				return err
@@ -726,9 +738,17 @@ func (c *Core) connectClientIf(ctx context.Context, tool, label, model string, a
 	}
 	input["targets"] = p.Targets
 	input["base_url"] = baseURL
-	if err := mayWrite(p.Targets); err != nil {
+	if err := c.mayConnect(ctx, prog, req, p.Targets, input, key); err != nil {
 		undo()
 		return management.ClientConnection{}, err
+	}
+	if req.renew != nil {
+		input["renewal"] = renewalRenew
+		next.At = rec.At
+		next.Update = &toolUpdateRecord{At: time.Now().UTC(), Changes: req.renew.changes, More: req.renew.more}
+		if err := c.setup.saveRecord(id, next); err != nil {
+			return management.ClientConnection{}, err
+		}
 	}
 	out, err := callTool(ctx, prog, "apply", input, map[string]string{"key": key})
 	keep = err == nil || !knownRefusal(err)
@@ -745,6 +765,10 @@ func (c *Core) connectClientIf(ctx context.Context, tool, label, model string, a
 			err.Error() + "; whether it wrote the files is unknown, so the client key it was given stays"}
 	}
 	connected = true
+	c.setup.forgetOffer(id)
+	if id == "pi" {
+		c.followPiPlugin(ctx, prog, baseURL)
+	}
 	reply := management.ClientConnection{KeyMade: made, Model: model, Files: connectedFiles(home, p.Targets, out), Replaced: replaced}
 	if rec != nil && rec.KeyID != "" && rec.KeyID != keyID && !c.keyInRecords(rec.KeyID) {
 		c.removeClientKey(rec.KeyID, false)
@@ -777,6 +801,36 @@ func (c *Core) connectClientIf(ctx context.Context, tool, label, model string, a
 	reply.Client = c.clientNow(ctx, id, home, coreURL)
 	c.publishClientChanged(reply.Client)
 	return reply, nil
+}
+
+func (c *Core) recordedKey(rec *toolRecord) string {
+	if rec == nil || rec.KeyID == "" {
+		return ""
+	}
+	keys := c.Config().ClientKeys
+	if i := slices.IndexFunc(keys, func(k string) bool { return c.keyID(k) == rec.KeyID }); i >= 0 {
+		return keys[i]
+	}
+	return ""
+}
+
+func (c *Core) mayConnect(ctx context.Context, prog *host.AppTool, req connectRequest, targets []toolTarget, input map[string]any, key string) error {
+	if req.mayWrite != nil {
+		if err := req.mayWrite(targets); err != nil {
+			return err
+		}
+	}
+	if req.renew == nil {
+		return nil
+	}
+	plan, err := planUpdate(ctx, prog, input, key)
+	if err != nil {
+		return fileError(err)
+	}
+	if plan.id() != req.renew.plan {
+		return errPlanChanged
+	}
+	return nil
 }
 
 func connectedFiles(home string, previewed []toolTarget, out toolOutcome) []management.ClientConnectionFile {
@@ -901,6 +955,7 @@ func (c *Core) DisconnectClient(ctx context.Context, tool string) (management.Cl
 	if err := c.setup.saveRecord(id, left); err != nil {
 		return management.ClientConnection{}, fileError(err)
 	}
+	c.setup.forgetOffer(id)
 	if rec.KeyID != "" && !c.keyInRecords(rec.KeyID) {
 		reply.KeyRemoved = c.removeClientKey(rec.KeyID, false)
 	}
@@ -1119,5 +1174,6 @@ func (c *Core) handleConnect(m *server.Management) {
 		reply(w, v, err)
 	})
 	c.handleAgentTools(m)
+	c.handleToolUpdates(m)
 	c.handleToolTest(m)
 }

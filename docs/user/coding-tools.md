@@ -59,18 +59,39 @@ no longer serve, and any alias set as the model of one of its tiers.
 
 Codex reads its models from `pluxy-model-catalog.json` in its folder, which pluxy fills with what
 ChatGPT says about each model your account has. When OpenAI adds a model, run
-`pluxy tool connect codex` again to list it. That renews the other models too and keeps what you
+`pluxy tool connect codex` again to list it at once. That renews the other models too and keeps what you
 changed in the desktop app. Codex offers image generation in its newest models only when it is signed
 in to ChatGPT itself.
 
 OpenCode and Kilo CLI reach Claude models over Anthropic's API and GPT models over OpenAI's Responses
-API, so thinking and its effort levels work as they do without pluxy. If you connected them with an
-older pluxy, run `pluxy tool connect opencode` or `pluxy tool connect kilo` once more to get this.
+API, so thinking and its effort levels work as they do without pluxy.
 
 Claude Code compacts a conversation when its context window fills up. The first connect sets that window
 to 1M tokens, or to the shortest window among the other providers' models it uses, and never below 200K.
-Claude Code itself stops at a Claude model's own window. Connecting again keeps the window you have:
-disconnect and connect to get a new one.
+Claude Code itself stops at a Claude model's own window. Connecting again keeps the window you have. A
+tool connected by a pluxy that always wrote 200K gets the right window with its next update.
+
+## When pluxy itself is updated
+
+A new pluxy may write better settings than the one that connected a tool. After an update it compares
+the two and brings each connected tool up to date by itself, as long as it wrote every value it would
+change and you have not changed any of them since. It waits while a tool is writing its file and until
+every account has said which models it has. The tool reads the new settings the next time it starts.
+
+If you did change one of those settings, or a model you chose is no longer served, pluxy leaves the
+file alone and offers the update: `pluxy tool list` says `yes, update waiting`.
+
+```bash
+pluxy tool update claude-code
+pluxy tool update claude-code --yes
+pluxy tool update claude-code --keep
+pluxy tool update claude-code --undo
+```
+
+The first shows what would change, or what the last update changed. `--yes` makes the changes,
+`--keep` leaves your settings and stops the offer until the next pluxy, and `--undo` puts the settings
+back as they were before the last update, with your later edits kept. Pi's plugin from pluxy follows
+pluxy and is not put back. `--undo` works until you connect the tool again or the next update.
 
 ## After changing pluxy's address
 

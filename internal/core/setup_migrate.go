@@ -70,14 +70,7 @@ func (c *Core) startMigrations() {
 				log.Printf("migrate: Pi keeps the file names an earlier pluxy gave it until it is connected again: %v", err)
 			}
 		}
-		for {
-			select {
-			case <-c.bgCtx.Done():
-				return
-			case <-c.agentToolsPoke:
-				c.followAgentTools(c.bgCtx)
-			}
-		}
+		c.keepToolsUpToDate(c.bgCtx)
 	})
 }
 

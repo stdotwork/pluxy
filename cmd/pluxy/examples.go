@@ -427,6 +427,11 @@ var commandExamples = map[string][]example{
 		{"pluxy tool connect --all", "point every connected tool that still has pluxy's old address at the current one"},
 		{"pluxy tool connect codex --agent-tools=false", "connect Codex without adding pluxy mcp as its MCP server"},
 	},
+	"tool update": {
+		{"pluxy tool update claude-code", "show what the update pluxy offers would change in Claude Code's settings"},
+		{"pluxy tool update claude-code --yes", "make those changes"},
+		{"pluxy tool update claude-code --undo", "put the settings back as they were before the last update"},
+	},
 	"tool agent-tools": {
 		{"pluxy tool agent-tools claude-code off", "take pluxy mcp out of Claude Code's MCP servers and permissions; it stays connected"},
 		{"pluxy tool agent-tools codex on", "add pluxy mcp to Codex again, its read-only tools approved"},
