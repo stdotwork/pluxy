@@ -34,6 +34,10 @@ type invocation struct {
 	notRunning  error
 	settingUp   bool
 	ownVersion  string
+	ask         func(string) (string, error)
+	typed       *lineReader
+
+	namedAccounts []management.Account
 }
 
 func (x *invocation) call(method, path string, q url.Values, in, out any, show func()) error {
@@ -113,6 +117,20 @@ func (x *invocation) table(rows [][]string) {
 func (x *invocation) printf(format string, a ...any) { fmt.Fprintf(x.stdout, format, a...) }
 
 func (x *invocation) eprintf(format string, a ...any) { fmt.Fprintf(x.stderr, format, a...) }
+
+func (x *invocation) asker() func(string) (string, error) {
+	if x.ask == nil {
+		x.ask = lineAsker(x)
+	}
+	return x.ask
+}
+
+func (x *invocation) lines() *lineReader {
+	if x.typed == nil {
+		x.typed = newLineReader(x.stdin, x.terminal(), x.stderr)
+	}
+	return x.typed
+}
 
 func (x *invocation) prompts() bool { return x.tty && !x.json }
 

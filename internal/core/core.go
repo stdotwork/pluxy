@@ -111,6 +111,7 @@ type Core struct {
 	overlay        atomic.Pointer[json.RawMessage]
 	homeApply      chan struct{}
 	lentProviders  *lentProviders
+	homeBound      *homeBound
 	leaseWakeMu    sync.Mutex
 	leaseWake      *time.Timer
 	usageNoticeMu  sync.Mutex
@@ -237,6 +238,7 @@ func Start(opts Options) (*Core, error) {
 		keys: server.NewKeyCheck(), shared: &server.SharedKeys{}, homeApply: make(chan struct{}, 1), localKey: newKey(), stopAsked: make(chan struct{}), restartAsked: make(chan struct{})}
 	c.lender = newLender(c)
 	c.lentProviders = newLentProviders(c)
+	c.homeBound = newHomeBound(c)
 	c.loadPublicKey()
 	c.opts.Host.ProxyURL = func() string {
 		if s := c.cur.Load(); s != nil {
@@ -1284,6 +1286,7 @@ func (c *Core) accountsChanged() {
 	defer c.pokeAccountEvents()
 	defer c.lender.poke()
 	defer c.lentProviders.poke()
+	defer c.homeBound.poke()
 	c.accounts.Lock()
 	defer c.accounts.Unlock()
 	s := c.cur.Load()

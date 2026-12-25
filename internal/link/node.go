@@ -597,6 +597,39 @@ func (n *Node) approved(a *attempt, ans answer, others []string) error {
 	return nil
 }
 
+func (n *Node) Withdraw(ctx context.Context, match string) (management.UnlinkReply, error) {
+	n.mu.Lock()
+	a := n.attempt
+	if a == nil || a.cancel == nil || a.match != match {
+		n.mu.Unlock()
+		return management.UnlinkReply{}, ErrNotFound
+	}
+	n.mu.Unlock()
+	r, ok := n.withdraw(ctx, a)
+	if !ok {
+		return management.UnlinkReply{}, ErrNotFound
+	}
+	return r, nil
+}
+
+func (n *Node) withdraw(ctx context.Context, a *attempt) (r management.UnlinkReply, ok bool) {
+	n.mu.Lock()
+	if n.attempt != a {
+		n.mu.Unlock()
+		return r, false
+	}
+	n.attempt = nil
+	home := a.home
+	n.setEnded(&management.LinkEnded{Why: management.EndedUnlinked, At: second(n.now()), Home: &home,
+		Message: "the link request was withdrawn here"})
+	n.changed()
+	n.mu.Unlock()
+	a.cancel()
+	path := a.home.Address + requestsPath + "/" + url.PathEscape(a.id)
+	err := n.call(ctx, http.MethodDelete, path, a.secret, nil, nil)
+	return management.UnlinkReply{LinkStatus: n.Status(), HomeTold: err == nil}, true
+}
+
 func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
 	n.mu.Lock()
 	a, l := n.attempt, n.link
@@ -606,21 +639,11 @@ func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
 	case asking:
 		return management.UnlinkReply{}, ErrAsking
 	case a != nil:
-		n.mu.Lock()
-		if n.attempt != a {
-			n.mu.Unlock()
+		r, ok := n.withdraw(ctx, a)
+		if !ok {
 			return n.Unlink(ctx)
 		}
-		n.attempt = nil
-		home := a.home
-		n.setEnded(&management.LinkEnded{Why: management.EndedUnlinked, At: second(n.now()), Home: &home,
-			Message: "the link request was withdrawn here"})
-		n.changed()
-		n.mu.Unlock()
-		a.cancel()
-		path := a.home.Address + requestsPath + "/" + url.PathEscape(a.id)
-		err := n.call(ctx, http.MethodDelete, path, a.secret, nil, nil)
-		return management.UnlinkReply{LinkStatus: n.Status(), HomeTold: err == nil}, nil
+		return r, nil
 	case l != nil:
 		n.mu.Lock()
 		if n.link == l && n.cancelConn != nil {

@@ -72,7 +72,7 @@ func (c *Core) startLink() {
 	c.creds.OnLeaseRanOut(c.node.Nudge)
 	c.node.OnOnline(func() {
 		c.creds.AskAgain()
-		go c.resumeMoves()
+		c.homeBound.again()
 	})
 	c.home.OnMove(c.homeAcceptsMove)
 	c.home.OnOnline(c.pokeAddresses)
@@ -89,6 +89,11 @@ func (c *Core) startLink() {
 		c.linkEndsFirstRun()
 	}
 	c.node.Start()
+	c.bgWG.Add(1)
+	go func() {
+		defer c.bgWG.Done()
+		c.homeBound.run(c.bgCtx)
+	}()
 	c.bgWG.Add(1)
 	go func() {
 		defer c.bgWG.Done()
@@ -223,7 +228,9 @@ func (c *Core) handleLink(m *server.Management) {
 		respond.JSON(w, http.StatusOK, d)
 	})
 	m.Handle("GET /link", func(w http.ResponseWriter, r *http.Request) {
-		respond.JSON(w, http.StatusOK, c.node.Status())
+		s := c.node.Status()
+		c.homeBound.addAccounts(&s)
+		respond.JSON(w, http.StatusOK, s)
 	})
 	m.Handle("POST /link", func(w http.ResponseWriter, r *http.Request) {
 		var req management.LinkToHomeRequest
@@ -234,11 +241,19 @@ func (c *Core) handleLink(m *server.Management) {
 		if writeLinkError(w, err, "home") {
 			return
 		}
+		c.homeBound.addAccounts(&s)
 		code := http.StatusAccepted
 		if s.State == management.LinkLinked {
 			code = http.StatusOK
 		}
 		respond.JSON(w, code, s)
+	})
+	m.Handle("DELETE /link/requests/{match}", func(w http.ResponseWriter, r *http.Request) {
+		s, err := c.node.Withdraw(r.Context(), r.PathValue("match"))
+		if writeLinkError(w, err, "link request") {
+			return
+		}
+		respond.JSON(w, http.StatusOK, s)
 	})
 	m.Handle("DELETE /link", func(w http.ResponseWriter, r *http.Request) {
 		s, err := c.node.Unlink(r.Context())

@@ -327,6 +327,7 @@ type setupWalk struct {
 
 func walkSetup(x *invocation) error {
 	w := &setupWalk{x: x, in: newWalkInput(x.ctx, x.stdin, x.terminal())}
+	x.ask = w.ask
 	return w.run()
 }
 
@@ -541,6 +542,10 @@ func (w *setupWalk) linkStep() error {
 		}
 		if err == nil || w.stops(err) {
 			return err
+		}
+		if errors.As(err, new(afterLinkError)) {
+			printCLIError(w.x.stderr, false, nil, nil, w.x.target, err)
+			return nil
 		}
 		printError(w.x.stderr, false, err)
 	}

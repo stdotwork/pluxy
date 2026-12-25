@@ -27,6 +27,8 @@ func (c *Core) newManagement() *server.Management {
 	m.ReadsOnlyQuota = c.readsOnlyQuota
 	m.ProviderGap = c.lentProviders.gap
 	m.Shape = c.shapeOf
+	m.StaysHere = c.homeBound.staysHere
+	m.SendHome = c.homeBound.retry
 	m.Redactor = accountRedactor{c.redactor}
 	m.Keys, m.LocalKey = c.keys, c.localKey
 	return m

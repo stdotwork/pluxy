@@ -1,8 +1,6 @@
 package main
 
 import (
-	"bufio"
-	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -91,11 +89,12 @@ func deviceCommands() []command {
 		{words: "device remove", aliases: []string{"devices remove"}, args: []string{"device"}, routes: []string{"GET /devices", "DELETE /devices/{id}"},
 			summary: "unlink a device, named by its name or ID: its link token stops working, and a device online is told at once",
 			run:     runDevicesRemove},
-		{words: "link", args: []string{"home"}, optional: true, routes: []string{"GET /link/homes", "POST /link", "GET /link", "DELETE /link"},
+		{words: "link", args: []string{"home"}, optional: true, routes: []string{"GET /link/homes", "POST /link", "GET /link", "DELETE /link/requests/{match}", "DELETE /link"},
 			summary: "link this pluxy to your home, the pluxy at the address given (http://host:port, https://host, or host[:port] for http on port 7589), or with no address one found on the machines your networks see: prints a match phrase to approve on the home, then waits until it is answered. A join code made on the home, or - to read one from standard input, links at once. On a pluxy linked already, the new address of its home: the link stays",
 			flags: func(fs *flag.FlagSet, o *opts) {
 				fs.StringVar(&o.linkName, "name", "", "the name the home shows for this computer (default: its host name)")
 				fs.BoolVar(&o.noWait, "no-wait", false, "print the match phrase and stop (exit 7), leaving the request to be answered on the home; pluxy link status shows the result")
+				fs.StringVar(&o.moveAccounts, "move-accounts", "", "which accounts already here go to the home: all, none or IDs (id,id), also on a pluxy linked already; without it you are asked on a terminal as you link, and elsewhere they stay here")
 			},
 			run: runLink},
 		{words: "link status", routes: []string{"GET /link"}, summary: "whether this pluxy is linked to a home, and its connection to it",
@@ -462,6 +461,9 @@ func runDeviceShow(x *invocation) error {
 }
 
 func runLink(x *invocation) error {
+	if err := checkMoveAccounts(x); err != nil {
+		return err
+	}
 	if len(x.args) > 0 && x.args[0] == "-" {
 		home, err := readHome(x)
 		if err != nil {
@@ -473,9 +475,12 @@ func runLink(x *invocation) error {
 		return linkTo(x, x.args[0])
 	}
 	if !x.prompts() {
+		if x.opts.moveAccounts != "" {
+			return usageError{"--move-accounts needs your home's address or a join code: without a terminal to ask on, pluxy link alone only lists the homes it finds"}
+		}
 		return listHomes(x)
 	}
-	address, err := chooseHome(x, lineAsker(x))
+	address, err := chooseHome(x, x.asker())
 	if err != nil || address == "" {
 		return err
 	}
@@ -483,15 +488,20 @@ func runLink(x *invocation) error {
 }
 
 func lineAsker(x *invocation) func(string) (string, error) {
-	r := bufio.NewReader(x.stdin)
 	return func(prompt string) (string, error) {
 		x.eprintf("%s", prompt)
-		line, err := r.ReadString('\n')
-		if err != nil && line == "" {
+		r, err := x.lines().next(x.ctx)
+		switch {
+		case err != nil:
+			x.eprintf("\n")
+			return "", errors.New("stopped, so nothing was linked")
+		case r.tooLong:
+			return "", errors.New("the answer is too long, so nothing was linked")
+		case !r.ok:
 			x.eprintf("\n")
 			return "", errors.New("standard input ended, so nothing was linked")
 		}
-		return strings.TrimSpace(line), nil
+		return strings.TrimSpace(r.text), nil
 	}
 }
 
@@ -668,12 +678,10 @@ func chooseHome(x *invocation, ask func(string) (string, error)) (string, error)
 }
 
 func readHome(x *invocation) (string, error) {
-	lines := newLineReader(x.stdin, x.terminal(), x.stderr)
-	defer lines.close()
 	if x.prompts() {
 		x.eprintf("join code: ")
 	}
-	r, err := lines.next(x.ctx)
+	r, err := x.lines().next(x.ctx)
 	switch {
 	case err != nil:
 		return "", err
@@ -687,14 +695,16 @@ func linkTo(x *invocation, address string) error {
 	var s management.LinkStatus
 	body, err := x.client.Call(x.ctx, http.MethodPost, "/link", nil, management.LinkToHomeRequest{Address: address, Name: x.opts.linkName}, &s)
 	if err != nil {
-		return err
+		return x.olderCoreLinked(err)
 	}
 	if s.State == management.LinkLinked && !strings.HasPrefix(strings.TrimSpace(address), management.JoinCodePrefix) {
-		if x.json {
-			return x.writeBody(body)
+		if !x.json {
+			x.printf("still linked to your home, %s, which this pluxy now knows at %s\n", x.cell(s.Home.Name), address)
 		}
-		x.printf("still linked to your home, %s, which this pluxy now knows at %s\n", x.cell(s.Home.Name), address)
-		return nil
+		if x.opts.moveAccounts == "" {
+			return x.showLink(body)
+		}
+		return x.settleAccounts(s, body)
 	}
 	if s.State == management.LinkWaiting {
 		home := "the home"
@@ -713,16 +723,8 @@ func linkTo(x *invocation, address string) error {
 			return waitingError{"waiting for the home to answer the link request: pluxy link status shows the result"}
 		}
 	}
-	for s.State == management.LinkWaiting {
-		select {
-		case <-x.ctx.Done():
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			_, _ = x.client.Call(ctx, http.MethodDelete, "/link", nil, nil, nil)
-			return errors.New("stopped waiting: the link request was withdrawn")
-		case <-time.After(linkWait):
-		}
-		if body, err = x.client.Call(x.ctx, http.MethodGet, "/link", nil, nil, &s); err != nil && x.ctx.Err() == nil {
+	if s.State == management.LinkWaiting {
+		if s, body, err = x.untilAnswered(s); err != nil {
 			return err
 		}
 	}
@@ -736,11 +738,25 @@ func linkTo(x *invocation, address string) error {
 		}
 		return errors.New(msg)
 	}
-	if x.json {
-		return x.writeBody(body)
+	if !x.json {
+		x.printf("linked to your home, %s\n", x.cell(s.Home.Name))
 	}
-	x.printf("linked to your home, %s\n", x.cell(s.Home.Name))
-	return nil
+	return x.settleAccounts(s, body)
+}
+
+func printAccountsHere(x *invocation, here []management.AccountHere) {
+	var only []management.AccountHere
+	for _, a := range here {
+		if a.OnlyHere {
+			only = append(only, a)
+		}
+		if a.NotMoved != "" {
+			x.printf("account %s: %s\n", x.cell(accountShown(a.ID, a.Name)), x.cell(a.NotMoved))
+		}
+	}
+	if len(only) > 0 {
+		x.printf("only on this computer: %s (pluxy account set <id> only_here=false gives one to your home)\n", joinNames(accountsNamed(x.cell, only)))
+	}
 }
 
 func printLinkRequests(x *invocation, requests []management.LinkRequest) {
@@ -784,6 +800,7 @@ func printLinkStatus(x *invocation, s management.LinkStatus) {
 			}
 			x.printf("\n")
 		}
+		printAccountsHere(x, s.AccountsHere)
 	case management.LinkWaiting:
 		x.printf("waiting for %s (%s) to approve: match phrase %s\n", x.cell(s.Home.Name), s.Home.Address, s.Match)
 		if s.ExpiresAt != nil {

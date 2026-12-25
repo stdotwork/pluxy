@@ -104,11 +104,11 @@ func linkDevice(t *testing.T, home, dev linkCore) {
 	linkDeviceAt(t, home, dev, home.base)
 }
 
-func linkDeviceAt(t *testing.T, home, dev linkCore, address string) {
+func linkDeviceAt(t *testing.T, home, dev linkCore, address string, flags ...string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, filepath.Join(binDir, "pluxy"), "link", address)
+	cmd := exec.CommandContext(ctx, filepath.Join(binDir, "pluxy"), append([]string{"link", address}, flags...)...)
 	cmd.Env = append([]string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH")}, dev.env...)
 	stderr, _ := cmd.StderrPipe()
 	var stdout strings.Builder

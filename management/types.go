@@ -267,9 +267,12 @@ type Account struct {
 	Name            string             `json:"name"`
 	Label           string             `json:"label,omitempty"`
 	Version         uint64             `json:"version,omitempty"`
+	SignIn          string             `json:"sign_in,omitempty"`
 	ExpiresAt       int64              `json:"expires_at,omitempty"`
 	ServesUntil     *time.Time         `json:"serves_until,omitempty"`
 	Moving          *AccountMoving     `json:"moving,omitempty"`
+	OnlyHere        *bool              `json:"only_here,omitempty"`
+	NotMoved        string             `json:"not_moved,omitempty"`
 	Refreshable     bool               `json:"refreshable"`
 	RenewalError    *llm.Error         `json:"renewal_error,omitempty"`
 	CreatedAt       *time.Time         `json:"created_at,omitempty"`
@@ -361,6 +364,17 @@ type AccountReply struct {
 
 type AccountPatch struct {
 	Disabled *bool `json:"disabled,omitempty"`
+	OnlyHere *bool `json:"only_here,omitempty"`
+	// OnlyIf makes a change of OnlyHere apply only while it holds; a core that does not know it
+	// refuses the whole patch.
+	OnlyIf *AccountCondition `json:"only_if,omitempty"`
+}
+
+// AccountCondition names the sign-in an account must hold still, as Account.SignIn gave it, and,
+// when set, the core ID of the home this core must be linked to.
+type AccountCondition struct {
+	SignIn string `json:"sign_in"`
+	Home   string `json:"home,omitempty"`
 }
 
 type LoginMethods struct {
@@ -394,6 +408,7 @@ type AddAccountRequest struct {
 	QuotaOnly     bool              `json:"quota_only,omitempty"`
 	ProxyURL      string            `json:"proxy_url,omitempty"`
 	LoginProxyURL string            `json:"login_proxy_url,omitempty"`
+	OnlyHere      bool              `json:"only_here,omitempty"`
 }
 
 type LoginAgainRequest struct {
@@ -407,8 +422,9 @@ type LoginInputRequest struct {
 }
 
 type AuthImportRequest struct {
-	Name    string `json:"name"`
-	Content string `json:"content"`
+	Name     string `json:"name"`
+	Content  string `json:"content"`
+	OnlyHere bool   `json:"only_here,omitempty"`
 }
 
 type AuthImported struct {
@@ -885,10 +901,15 @@ type SetupSignIn struct {
 	Movable  bool   `json:"movable,omitempty"`
 }
 
+type UseSignInRequest struct {
+	OnlyHere bool `json:"only_here,omitempty"`
+}
+
 type SignInMoved struct {
 	Account   string            `json:"account"`
 	Connected *ClientConnection `json:"connected,omitempty"`
 	Problem   string            `json:"problem,omitempty"`
+	Note      string            `json:"note,omitempty"`
 }
 
 type SetupImport struct {

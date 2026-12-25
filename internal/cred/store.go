@@ -2,6 +2,7 @@ package cred
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -33,8 +34,11 @@ type Record struct {
 	Extension     string              `json:"extension"`
 	Home          string              `json:"home,omitempty"`
 	HomeID        string              `json:"home_id,omitempty"`
+	ToHome        string              `json:"to_home,omitempty"`
+	ToHomeChosen  bool                `json:"to_home_chosen,omitempty"`
 	PublicID      string              `json:"public_id,omitempty"`
 	Registration  string              `json:"registration"`
+	SignIn        string              `json:"sign_in,omitempty"`
 	Version       uint64              `json:"version"`
 	State         string              `json:"state"`
 	Disabled      bool                `json:"disabled,omitempty"`
@@ -117,6 +121,18 @@ func (r Record) cleanReason() string {
 	cr := r.Credential
 	secrets := protocol.AccountSecrets(protocol.Account{Settings: r.Account.Settings, Credential: &cr, ProxyURL: r.Account.ProxyURL, Headers: r.Account.Headers})
 	return protocol.RemovePieces(scrub.Text(r.Reason), secrets...)
+}
+
+func (r Record) SignInID() string {
+	sum := sha256.Sum256([]byte(r.Registration + "\x00" + r.SignIn))
+	return hex.EncodeToString(sum[:16])
+}
+
+func (r *Record) newSignIn(sameUpstream bool) {
+	r.SignIn = newRegistration()
+	if r.ToHomeChosen && !sameUpstream {
+		r.ToHome, r.ToHomeChosen = "", false
+	}
 }
 
 func (r Record) identityLabel() string {

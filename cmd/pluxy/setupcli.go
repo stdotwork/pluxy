@@ -160,15 +160,19 @@ func setupCommands() []command {
 			args:    []string{"from"},
 			routes:  []string{"POST /setup/sign-ins/{from}/use"},
 			summary: "move a sign-in found on core's computer into pluxy and point its tool at pluxy, so only pluxy renews it and the tool keeps its earlier conversations (codex)",
+			flags:   onlyHereFlag,
 			run: func(x *invocation) error {
 				var r management.SignInMoved
-				return x.call(http.MethodPost, "/setup/sign-ins/"+url.PathEscape(x.args[0])+"/use", nil, nil, &r, func() {
+				return x.call(http.MethodPost, "/setup/sign-ins/"+url.PathEscape(x.args[0])+"/use", nil, management.UseSignInRequest{OnlyHere: x.opts.onlyHere}, &r, func() {
 					x.printf("account %s now holds the sign-in\n", x.cell(r.Account))
 					if r.Connected != nil {
 						x.printf("%s now goes through pluxy\n", x.cell(r.Connected.Client.Name))
 					}
 					if r.Problem != "" {
 						x.printf("problem: %s\n", x.cell(r.Problem))
+					}
+					if r.Note != "" {
+						x.printf("%s\n", x.cell(r.Note))
 					}
 				})
 			},
