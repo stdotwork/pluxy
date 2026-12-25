@@ -105,7 +105,7 @@ test("Settings search finds a row by a word a CLIProxyAPI user knows, opens its 
   const results = settingsModal(page).getByRole("listbox", { name: "Settings found" });
   await expect(results.getByRole("option").first()).toContainText("Keep a conversation on one account");
   await search.press("Enter");
-  await expect(page).toHaveURL(/#\/routing-rules$/);
+  await expect(page).toHaveURL(/#\/routing$/);
   await expect(settingsModal(page)).toHaveCount(0);
   await expect(page.locator("[data-pulse]")).toContainText("Keep a conversation on one account");
 
@@ -301,9 +301,12 @@ test("in a small window Settings keeps the section, search and close together ab
   await expect(search).toBeFocused();
   await search.fill("session affinity");
   await search.press("Enter");
-  await expect(page).toHaveURL(/#\/routing-rules$/);
+  await expect(page).toHaveURL(/#\/routing$/);
   await expect(modal).toHaveCount(0);
-  await expect(viewTabs(page).getByRole("tab", { name: "Rules" })).toHaveAttribute("aria-selected", "true");
+  await expect(viewTabs(page).getByRole("tab", { name: "Order & fallbacks" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
 });
 
