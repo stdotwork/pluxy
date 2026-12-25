@@ -15,6 +15,8 @@ import (
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
+const catchUp = 100 * time.Millisecond
+
 type slowLink struct {
 	mu    sync.Mutex
 	free  time.Time
@@ -24,7 +26,7 @@ type slowLink struct {
 func (l *slowLink) carry(n int) {
 	l.mu.Lock()
 	now := time.Now()
-	if l.free.Before(now) {
+	if now.Sub(l.free) > catchUp {
 		l.free = now
 	}
 	l.free = l.free.Add(time.Duration(n) * time.Second / time.Duration(l.speed))
