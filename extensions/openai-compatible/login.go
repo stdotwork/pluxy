@@ -7,16 +7,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"mime"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/thismachine"
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
+	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
 var loginMethods = []protocol.LoginMethod{
@@ -153,8 +154,7 @@ func listsModels(resp *http.Response) bool {
 	case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented:
 		return false
 	}
-	kind, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	return kind != "text/html"
+	return !wirecase.IsMediaType(resp.Header.Get("Content-Type"), "text/html")
 }
 
 var serviceNames = map[string]string{
@@ -175,7 +175,7 @@ func serviceName(u *url.URL) string {
 	if name := serviceNames[strings.ToLower(u.Hostname())]; name != "" {
 		return name
 	}
-	if ip := net.ParseIP(u.Hostname()); u.Hostname() == "localhost" || ip != nil && ip.IsLoopback() {
+	if thismachine.IsLoopback(u.Hostname()) {
 		switch u.Port() {
 		case "11434":
 			return "Ollama"
