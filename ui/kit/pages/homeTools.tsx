@@ -63,7 +63,7 @@ export function BrokenToolLine(props: { client: SetupClient; reload: () => Promi
   };
   return (
     <NeedLine
-      part="home-tool"
+      part="home-broken-tool"
       mark={<ToolMark id={client.id} name={tool} />}
       name={
         <a class="home-need-name" href={toolHref(client.id)}>

@@ -275,7 +275,10 @@ function useOnce() {
   useRefreshSource("packages", readPackages);
   useRefreshSource("setup", readSetup);
   useRefreshSource("keys", readKeys);
-  useCoreEvents(["client.changed", "config.changed"], () => void readSetup());
+  useCoreEvents(["client.changed", "config.changed"], () => {
+    void readSetup();
+    void readSettings();
+  });
   useEffect(() => {
     const back = () => document.visibilityState === "visible" && void readSetup();
     document.addEventListener("visibilitychange", back);

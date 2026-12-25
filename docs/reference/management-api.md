@@ -253,7 +253,7 @@ data: {"id":7,"type":"package.changed","at":"2026-12-01T10:00:02.5Z","data":{"id
 | `notification` | A package raised a notification |
 | `ext.<package>.<event>` | A package sent [an event of its own](protocol.md#host-calls) |
 | `pieces.changed` | The pieces in the listed `slots` changed |
-| `client.changed` | A coding tool was connected or disconnected, its agent tools changed, or an update of its settings was made or offered |
+| `client.changed` | A coding tool was connected or disconnected, its agent tools changed, an update of its settings was made or offered, or an edit of its settings file changed whether it uses pluxy |
 | `device.asked`, `devices.changed` | On a home: a device asked to link, or what `GET /devices` shows changed |
 | `computers.running` | The requests running on this core, or on one of its devices, changed. Holds them whole |
 | `link.changed` | On a device: what `GET /link` shows changed |

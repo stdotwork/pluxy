@@ -52,8 +52,6 @@ export function MenuButton(props: {
       setAt({ ...spot, left });
     };
     measure();
-    const found = items();
-    (target.current === "last" ? found[found.length - 1] : found[0])?.focus();
     window.addEventListener("resize", measure);
     window.addEventListener("scroll", measure, true);
     return () => {
@@ -61,6 +59,13 @@ export function MenuButton(props: {
       window.removeEventListener("scroll", measure, true);
     };
   }, [open]);
+
+  const placed = at !== undefined;
+  useLayoutEffect(() => {
+    if (!placed) return;
+    const found = items();
+    (target.current === "last" ? found[found.length - 1] : found[0])?.focus();
+  }, [placed]);
 
   useEffect(() => {
     if (!open) return;
@@ -110,20 +115,24 @@ export function MenuButton(props: {
         data-icon-only={props.text ? undefined : ""}
         title={props.title}
         aria-busy={props.busy ? "true" : undefined}
-        disabled={props.busy}
         aria-haspopup="menu"
         aria-expanded={open ? "true" : "false"}
         aria-controls={open ? id : undefined}
         aria-label={props.text === props.label ? undefined : props.label}
-        onClick={() => (open ? close(false) : openAt("first"))}
+        onClick={() => {
+          if (props.busy) return;
+          if (open) close(false);
+          else openAt("first");
+        }}
         onKeyDown={(e) => {
-          if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+          if (props.busy || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
           e.preventDefault();
           openAt(e.key === "ArrowUp" ? "last" : "first");
         }}
       >
         <Icon name={props.icon ?? "more"} size={props.text ? 14 : 16} />
-        {props.text}
+        {props.text && <span class="b-button-text">{props.text}</span>}
+        {props.busy && <span class="b-button-spinner" aria-hidden="true" />}
       </button>
       {open && (
         <div

@@ -354,6 +354,7 @@ func Start(opts Options) (*Core, error) {
 	c.startPackageEvents()
 	c.startPieceEvents()
 	c.startAccountEvents()
+	c.watchClientFiles()
 	c.startUpkeep()
 	c.startSelfUpdate()
 	c.startFollowingBuild()

@@ -113,6 +113,13 @@ pluxy tool connect --all
 
 This includes T3 Code's quota source. Programs on other computers need the new address by hand.
 
+## When an edit breaks a tool
+
+pluxy looks at the settings file of each tool it connected. If an edit left the file unreadable, or took
+pluxy out of it, Home shows the tool under "Needs you". For a file it cannot read, find the missing comma
+or quote in the file it names, then choose **Check again**. For a tool that no longer uses pluxy, choose
+**Connect again**, or disconnect the tool if you meant it.
+
 ## Disconnect a tool
 
 ```bash

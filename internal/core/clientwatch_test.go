@@ -1,0 +1,42 @@
+package core
+
+import (
+	"net/http"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stdotwork/pluxy/management"
+)
+
+func TestAConnectedToolWhoseSettingsAreEditedIsReportedAndPutRight(t *testing.T) {
+	home := connectHome(t)
+	c, h, _ := startAgentToolsEventsCore(t)
+	installClientTools(t, h)
+	settings := filepath.Join(home, ".claude", "settings.json")
+	writeTestFile(t, settings, "{}\n")
+	if code, _, body := connectCall(t, h, "connect", "claude-code"); code != http.StatusOK {
+		t.Fatalf("connect = %d %s", code, body)
+	}
+	good, err := os.ReadFile(settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setupClientNamed(t, h, "claude-code")
+	sub := c.Events().Subscribe([]string{management.EventClientChanged}, "")
+	defer sub.Close()
+	c.checkClientFiles(t.Context())
+	noClientChanged(t, sub, "an unchanged file")
+
+	for _, edit := range []struct{ text, state string }{
+		{`{"env": {,}}`, stateRefused},
+		{string(good), stateConfigured},
+		{"{}\n", stateNotConfigured},
+	} {
+		writeTestFile(t, settings, edit.text)
+		c.checkClientFiles(t.Context())
+		if got := nextClientChanged(t, sub, edit.state); got.ID != "claude-code" || got.State != edit.state || !got.ConnectedByPluxy {
+			t.Errorf("after an edit: %+v, want %s and still connected by pluxy", got, edit.state)
+		}
+	}
+}
