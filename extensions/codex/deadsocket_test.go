@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -201,28 +202,103 @@ func TestPongAfterATurnDoesNotProveThatPingsAreAnsweredDuringOne(t *testing.T) {
 	}
 }
 
+type pausedReads struct {
+	net.Listener
+	paused *sync.RWMutex
+}
+
+func (l pausedReads) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	return pausedConn{c, l.paused}, err
+}
+
+type pausedConn struct {
+	net.Conn
+	paused *sync.RWMutex
+}
+
+func (c pausedConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	c.paused.RLock()
+	defer c.paused.RUnlock()
+	return n, err
+}
+
+func newReadingUpstream(t *testing.T, answer func(c *websocket.Conn, turn int, paused *sync.RWMutex)) *fakeWS {
+	t.Helper()
+	paused := &sync.RWMutex{}
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer c.CloseNow()
+		requests := make(chan struct{}, 10)
+		go func() {
+			defer close(requests)
+			for {
+				if _, _, err := c.Read(context.Background()); err != nil {
+					return
+				}
+				requests <- struct{}{}
+			}
+		}()
+		turn := 0
+		for range requests {
+			turn++
+			answer(c, turn, paused)
+		}
+	}))
+	srv.Listener = pausedReads{srv.Listener, paused}
+	srv.Start()
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { answersPings.Delete(srv.Listener.Addr().String()) })
+	return &fakeWS{Server: srv}
+}
+
 func TestPongDuringATurnProvesThatPingsAreAnswered(t *testing.T) {
 	quickPings(t)
-	f := newFakeWS(t)
-	host := f.Listener.Addr().String()
-	t.Cleanup(func() { answersPings.Delete(host) })
-	f.replies = func(c *websocket.Conn, _ []byte) {
-		go func() { _, _, _ = c.Read(context.Background()) }()
-		for range 500 {
-			sendFrames(c, rateLimitsFrame)
-			if _, ok := answersPings.Load(host); ok {
-				break
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-		sendFrames(c, turnFrames(1)...)
-	}
+	quiet := 20 * wsQuietBeforePing
+	f := newReadingUpstream(t, func(c *websocket.Conn, _ int, _ *sync.RWMutex) {
+		frames := turnFrames(1)
+		sendFrames(c, frames[0])
+		time.Sleep(quiet)
+		sendFrames(c, frames[1:]...)
+	})
 	s, c := dialFake(t, f)
 	if err := relayTurn(t, s, c, &collected{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := answersPings.Load(host); !ok {
-		t.Error("the upstream answered pings during the turn, but pluxy did not learn it")
+	if _, ok := answersPings.Load(f.Listener.Addr().String()); !ok {
+		t.Error("the upstream answered pings while it was quiet, but pluxy did not learn it")
+	}
+}
+
+func TestPongBetweenFramesDoesNotProveThatPingsAreAnsweredInTheQuiet(t *testing.T) {
+	quickPings(t)
+	thinking, breath := 5*(wsQuietBeforePing+wsPongTimeout), wsQuietBeforePing/5
+	f := newReadingUpstream(t, func(c *websocket.Conn, turn int, paused *sync.RWMutex) {
+		frames := turnFrames(turn)
+		if turn == 1 {
+			for range 30 {
+				sendFrames(c, rateLimitsFrame)
+				time.Sleep(breath)
+			}
+		} else {
+			sendFrames(c, frames[0])
+			paused.Lock()
+			time.Sleep(thinking)
+			paused.Unlock()
+			time.Sleep(breath)
+			frames = frames[1:]
+		}
+		sendFrames(c, frames...)
+	})
+	s, c := dialFake(t, f)
+	for turn := range 3 {
+		if err := relayTurn(t, s, c, &collected{}); err != nil {
+			t.Fatalf("turn %d was cut although the upstream answers pings only between frames: %v", turn+1, err)
+		}
 	}
 }
 

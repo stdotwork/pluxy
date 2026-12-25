@@ -132,15 +132,14 @@ type wsConn struct {
 	quiet     time.Duration
 	pong      time.Duration
 
-	mu   sync.Mutex
-	turn chan struct{}
+	mu       sync.Mutex
+	turn     chan struct{}
+	answered chan struct{}
 }
 
 func (w *wsConn) read(ctx context.Context) {
 	defer w.c.CloseNow()
 	defer close(w.ended)
-	var asked chan struct{}
-	var ponged *atomic.Bool
 	for {
 		_, data, err := w.c.Read(ctx)
 		if err != nil {
@@ -152,17 +151,10 @@ func (w *wsConn) read(ctx context.Context) {
 		}
 		w.mu.Lock()
 		turn := w.turn
+		w.answered = turn
 		w.mu.Unlock()
 		if turn == nil {
 			continue
-		}
-		if _, known := answersPings.Load(w.host); !known {
-			if asked != turn {
-				asked, ponged = turn, new(atomic.Bool)
-				go w.ask(ponged)
-			} else if ponged.Load() {
-				answersPings.Store(w.host, true)
-			}
 		}
 		w.handing.Add(1)
 		select {
@@ -178,12 +170,6 @@ func (w *wsConn) read(ctx context.Context) {
 
 var errNoPong = &net.OpError{Op: "read", Net: "tcp", Err: syscall.ETIMEDOUT}
 
-func (w *wsConn) ask(ponged *atomic.Bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), w.pong)
-	defer cancel()
-	ponged.Store(w.c.Ping(ctx) == nil)
-}
-
 type progress struct{ heard, handing uint64 }
 
 func (w *wsConn) progress() progress {
@@ -192,11 +178,20 @@ func (w *wsConn) progress() progress {
 
 func (p progress) reading() bool { return p.handing%2 == 0 }
 
+func running(turn <-chan struct{}) bool {
+	select {
+	case <-turn:
+		return false
+	default:
+		return true
+	}
+}
+
 func (w *wsConn) watch(turn <-chan struct{}, sent int) {
 	if w.keeper == nil {
 		return
 	}
-	seen := w.progress()
+	seen, ponged := w.progress(), false
 	timer := time.NewTimer(w.quiet + time.Duration(sent)*time.Second/wsSlowestUpload)
 	defer timer.Stop()
 	for {
@@ -207,28 +202,44 @@ func (w *wsConn) watch(turn <-chan struct{}, sent int) {
 			return
 		case <-timer.C:
 		}
+		now := w.progress()
 		_, answers := answersPings.Load(w.host)
-		if answers && seen.reading() && w.progress() == seen && w.unanswered(turn, seen) {
-			return
+		switch {
+		case !seen.reading() || now != seen:
+			ponged = false
+		case answers:
+			if w.unanswered(turn, seen) {
+				return
+			}
+			now = w.progress()
+		case ponged && running(turn):
+			answersPings.Store(w.host, true)
+		case w.answeredIn(turn):
+			ponged = w.pongs() && running(turn)
+			now.heard = w.keeper.heard.Load()
 		}
-		seen = w.progress()
+		seen = now
 		timer.Reset(w.quiet)
 	}
 }
 
-func (w *wsConn) unanswered(turn <-chan struct{}, seen progress) bool {
+func (w *wsConn) answeredIn(turn <-chan struct{}) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.answered == turn
+}
+
+func (w *wsConn) pongs() bool {
 	ctx, cancel := context.WithTimeout(context.Background(), w.pong)
 	defer cancel()
+	return w.c.Ping(ctx) == nil
+}
+
+func (w *wsConn) unanswered(turn <-chan struct{}, seen progress) bool {
 	w.silent.Store(true)
-	if w.c.Ping(ctx) == nil || w.progress() != seen {
+	if w.pongs() || w.progress() != seen || !running(turn) {
 		w.silent.Store(false)
 		return false
-	}
-	select {
-	case <-turn:
-		w.silent.Store(false)
-		return false
-	default:
 	}
 	_ = w.c.CloseNow()
 	return true

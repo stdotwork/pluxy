@@ -107,10 +107,11 @@ A WebSocket to OpenAI has no sign of its own that the network under it is gone, 
 `codex` extension pings after 10 to 20 seconds without a byte and ends the turn when no answer comes for
 another 20. Otherwise a turn cut in the middle would wait 5 minutes for the idle limit, where an
 HTTP/2 stream is ended after 30 seconds by its own pings. An unanswered ping counts only once the same
-host has answered one during a turn, with more of that turn after the pong: a server that leaves pings
-alone while a model thinks, and answers them when the turn is over, would lose every long turn. No ping
-goes out while the request may still be uploading (allowed for at 32 KiB a second) or while the client
-has not taken the last event.
+host has answered one in the quiet of a turn: the pong came, and the turn stayed quiet for another 10
+seconds. A server that leaves pings alone while a model thinks, and answers them between frames or
+between turns, would otherwise lose every long turn. No ping goes out while the request may still be
+uploading (allowed for at 32 KiB a second), while the client has not taken the last event or, to a host
+that has not proven itself, before the first frame of the answer.
 
 A provider whose upstream keeps failing (5xx, overloads, timeouts, unreachable) is paused after
 `routing.pause_provider_after` failures in a row across the accounts that send to it. After 5 seconds a
