@@ -353,7 +353,7 @@ test("a home's pages name no computer while names are hidden, and tell two alike
   await expectHidden(page);
 
   await goTo(page, "Usage");
-  await page.getByRole("radio", { name: "Device" }).check();
+  await page.getByRole("radio", { name: "Computer", exact: true }).check();
   await expect(page.locator('[data-part="usage-breakdown"]')).toContainText("Ma***ne · 1abcde");
   await expectHidden(page);
   await open(page, `#/usage?device=${id("1abcde")}`);

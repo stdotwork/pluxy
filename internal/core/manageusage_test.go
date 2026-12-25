@@ -147,7 +147,13 @@ func TestManageUsageRangesByKeyAndBefore(t *testing.T) {
 		t.Fatalf("GET /usage?split=key&flows=true: code=%d body=%s", code, raw)
 	}
 
-	for _, bad := range []string{"/usage?by=bogus", "/usage?split=bogus", "/usage?flows=maybe", "/usage?since=0d", "/usage?key=a&key_id=b", "/usage/events?after=1&before=5", "/usage/events?before=bad"} {
+	var local management.UsageReply
+	code, raw = callUsageMgmt(t, c, "/usage?since=30d&bucket=24h&zone=Asia/Tokyo&clock=true", &local)
+	if code != http.StatusOK || len(local.Clock) == 0 || local.Series[0].Start.Hour() != 15 {
+		t.Fatalf("GET /usage?zone=Asia/Tokyo&clock=true: code=%d body=%s", code, raw)
+	}
+
+	for _, bad := range []string{"/usage?by=bogus", "/usage?split=bogus", "/usage?flows=maybe", "/usage?clock=maybe", "/usage?zone=Nowhere/Land", "/usage?zone=Local", "/usage?weekday=1", "/usage/events?weekday=7&hour=1", "/usage?since=0d", "/usage?key=a&key_id=b", "/usage/events?after=1&before=5", "/usage/events?before=bad"} {
 		code, _ := callUsageMgmt(t, c, bad, nil)
 		if code != http.StatusBadRequest {
 			t.Errorf("%s: status %d, want 400", bad, code)
@@ -162,7 +168,7 @@ func TestManageUsageRangesByKeyAndBefore(t *testing.T) {
 	}
 	var page2 management.UsageEventsReply
 	code, raw = callUsageMgmt(t, c, fmt.Sprintf("/usage/events?before=%d&limit=2", page1.Next), &page2)
-	if code != http.StatusOK || len(page2.Events) != 1 || page2.More || page2.Events[0].Model != "today-0" {
+	if code != http.StatusOK || len(page2.Events) != 2 || !page2.More || page2.Events[0].Model != "today-0" || page2.Events[1].Model != "m-beta" {
 		t.Fatalf("GET /usage/events?before=%d&limit=2: code=%d page=%+v body=%s", page1.Next, code, page2, raw)
 	}
 }
