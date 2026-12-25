@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { type Account, type ClientKey, type Package, problem, runningExtensions, type Status } from "../api";
 import { DEVICE_ASKED, DEVICES_CHANGED, LINK_CHANGED } from "../api/devices";
+import type { Outage } from "../api/outages";
 import type { CoreSettings } from "../api/settings";
 import type { Setup } from "../api/setup";
 import type { UsageSummary } from "../api/usage";
@@ -47,10 +48,12 @@ import { accountTiles } from "./homeAccounts";
 import { HomeFigures } from "./homeFigures";
 import { homeMap, lentServices } from "./homeMap";
 import { HomeMapCard, HomeStartMap, useJustFinished } from "./homeMapCard";
+import { OutageLines } from "./homeOutages";
 import { accountProblems, outProblems, toolProblems } from "./homeProblems";
 import { HomeProblemsBand } from "./homeProblemsBand";
 import { HomeRequests } from "./homeRequests";
 import { flowsQuery, trendQuery } from "./homeToday";
+import { BrokenToolLine, brokenTools } from "./homeTools";
 import { LinkRequests } from "./linkRequests";
 import { StaleToolsNotice } from "./listenNotices";
 import { notSignedIn } from "./notSignedIn";
@@ -272,7 +275,28 @@ function useOnce() {
   useRefreshSource("packages", readPackages);
   useRefreshSource("setup", readSetup);
   useRefreshSource("keys", readKeys);
-  return { setup, keys, packages, settings, readSettings, readPackages };
+  useCoreEvents(["client.changed", "config.changed"], () => void readSetup());
+  useEffect(() => {
+    const back = () => document.visibilityState === "visible" && void readSetup();
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, [readSetup]);
+  return { setup, keys, packages, settings, readSettings, readPackages, readSetup };
+}
+
+function useOutages(): { list: Outage[]; reload: () => void } {
+  const { api } = useKit();
+  const read = useLoad("outages", api.outages);
+  const list = read.data?.outages ?? [];
+  const settling = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(settling.current), []);
+  useCoreEvents(["outage.changed", "request.finished"], (signal) => {
+    const counts = signal.kind === "event" && signal.event.type === "request.finished";
+    if (counts && list.length === 0) return;
+    clearTimeout(settling.current);
+    settling.current = setTimeout(read.reload, counts ? QUOTA_AFTER_MS : 0);
+  });
+  return { list, reload: read.reload };
 }
 
 function Skeleton() {
@@ -330,7 +354,8 @@ export function HomePage() {
   const { api } = useKit();
   const { round, again } = useRound();
   const naming = useNaming(round.accounts.data);
-  const { setup, keys, packages, settings, readSettings, readPackages } = useOnce();
+  const { setup, keys, packages, settings, readSettings, readPackages, readSetup } = useOnce();
+  const outages = useOutages();
   const devices = useLoad("devices", api.devices);
   const link = useLoad("link", api.linkStatus);
   useCoreEvents([DEVICES_CHANGED, DEVICE_ASKED, LINK_CHANGED], (signal) => {
@@ -447,13 +472,25 @@ export function HomePage() {
     grouped.groups.needs.filter((a) => !saidOnce.has(a.id)),
     context,
   );
-  const out = verdict.tone === "bad" ? [] : outProblems(providers, now);
+  const down = new Set(outages.list.map((o) => o.provider));
+  const out =
+    verdict.tone === "bad"
+      ? []
+      : outProblems(
+          providers.filter((x) => !down.has(x.extension)),
+          now,
+        );
   const explained = new Set([
+    ...down,
     ...out.map((x) => x.extension),
     ...shared.flatMap((x) => x.extensions),
     ...needs.flatMap((x) => (x.status.shared && x.extension ? [x.extension] : [])),
   ]);
   const failing = verdict.tone === "bad" ? [] : toolProblems(latest.data ?? [], explained, now);
+  const broken = brokenTools(
+    setup?.found.clients ?? [],
+    new Set((settings?.stale_clients ?? []).map((c) => c.id)),
+  );
   const map = homeMap({
     flows: today.data?.flows ?? [],
     keyGroups: today.data?.keys ?? [],
@@ -499,6 +536,15 @@ export function HomePage() {
           accounts={needs}
           out={out}
           tools={failing}
+          outages={
+            outages.list.length > 0 && (
+              <OutageLines outages={outages.list} reload={outages.reload} now={now} />
+            )
+          }
+          broken={
+            broken.length > 0 &&
+            broken.map((c) => <BrokenToolLine key={c.id} client={c} reload={readSetup} />)
+          }
           keys={keys}
           packages={packages}
           run={fix}

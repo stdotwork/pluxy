@@ -160,7 +160,14 @@ pluxy tries when they run out, are under Accounts › Order & fallbacks.
 `pluxy account set` changes the account's name, priority, weight, models, proxy, headers, timeouts
 and provider settings; [config.md](../reference/config.md#accounts) describes each key.
 `pluxy account set <id> api_key=-` reads a new API key from standard input. An account you turn off
-stays off until you turn it on.
+stays off until you turn it on, or until the time you choose: tomorrow, or when its limit resets.
+pluxy turns it on again by itself, also after a restart, and says so:
+
+```bash
+pluxy account disable <id> --until tomorrow
+pluxy account disable <id> --until reset
+pluxy account disable <id> --until 3h
+```
 
 When routing has taken an account out after failures and you have fixed the cause,
 `pluxy account clear <id>` lets it serve again at once.

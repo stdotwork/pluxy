@@ -49,6 +49,7 @@ import { CopyButton } from "./pages/copyButton";
 import { SettingGroup, SettingsColumn } from "./pages/settingGroup";
 import { SetupReturn } from "./pages/setupReturn";
 import { SettingRow } from "./parts";
+import { answeredAgain, answeringToast } from "./parts/outages";
 import { backOnToast, turnedBackOn } from "./parts/turnOff";
 import { maskIdentifier, PrivacyContext, type PrivacyState, privacyMasks, usePrivacyOn } from "./privacy";
 import type { PulseTarget } from "./pulse";
@@ -545,6 +546,13 @@ export function Shell(props: {
       if (name !== undefined) toasts.show(backOnToast(privacy.on ? maskIdentifier(name) : name));
     });
   }, [signedIn, events, toasts, privacy]);
+  useEffect(() => {
+    if (!signedIn) return;
+    return events.subscribe(["outage.changed"], (signal) => {
+      const provider = signal.kind === "event" ? answeredAgain(signal.event.data) : undefined;
+      if (provider !== undefined) toasts.show(answeringToast(provider));
+    });
+  }, [signedIn, events, toasts]);
   useEffect(() => {
     if (!signedIn) return;
     const feed = createNotificationFeed({ host, show: (n) => toasts.show(notificationToast(n)) });

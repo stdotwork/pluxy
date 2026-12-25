@@ -1,7 +1,6 @@
 import type { ComponentChildren } from "preact";
 import type { ClientKey, Package } from "../api";
 import { LinkButton } from "../base";
-import { Icon } from "../icons";
 import { FixButton, ProviderMark, type RunFix, requestHref, requestSource, useNaming } from "../parts";
 import { usePrivacy } from "../privacy";
 import { failureWord } from "../states";
@@ -9,6 +8,7 @@ import { strings } from "../strings";
 import { clockText, parseTime } from "../time";
 import { providerAccountsHash } from "./accounts.helpers";
 import { lower } from "./activity";
+import { NeedLine } from "./homeNeedLine";
 import type { AccountsProblem, OutProblem, ToolsProblem } from "./homeProblems";
 import { SourceMark } from "./requestsRunning";
 
@@ -33,32 +33,12 @@ function listed(names: readonly string[]): string {
   return count > 0 ? t("others", { names: shown, count }) : shown;
 }
 
-function Line(props: {
-  part?: string;
-  mark: ComponentChildren;
-  name: ComponentChildren;
-  why?: ComponentChildren;
-  under?: string;
-  fix?: ComponentChildren;
-}) {
-  return (
-    <li class="home-need" data-part={props.part}>
-      <Icon name="needsYou" size={14} />
-      {props.mark}
-      <span class="home-need-text">
-        {props.name}
-        <span class="home-need-why">{props.why}</span>
-        {props.under && <span class="home-need-under">{props.under}</span>}
-      </span>
-      {props.fix && <span class="home-need-fix">{props.fix}</span>}
-    </li>
-  );
-}
-
 export function HomeProblemsBand(props: {
   accounts: AccountsProblem[];
   out: OutProblem[];
   tools: ToolsProblem[];
+  outages?: ComponentChildren;
+  broken?: ComponentChildren;
   keys?: ClientKey[];
   packages?: Package[];
   run: RunFix;
@@ -67,12 +47,14 @@ export function HomeProblemsBand(props: {
   const p = usePrivacy();
   const naming = useNaming();
   const { accounts, out, tools } = props;
-  if (accounts.length + out.length + tools.length === 0) return null;
+  if (accounts.length + out.length + tools.length === 0 && !props.outages && !props.broken) return null;
   const more = accounts.slice(SHOWN).reduce((sum, x) => sum + x.accounts.length, 0);
   return (
     <section class="home-needs" data-part="needs-band" aria-label={t("title")}>
       <h2 class="sr-only">{t("title")}</h2>
       <ul class="home-needs-list">
+        {props.outages}
+        {props.broken}
         {tools.slice(0, SHOWN).map(({ key, tools: failing }) => {
           const [first] = failing;
           if (!first) return null;
@@ -89,7 +71,7 @@ export function HomeProblemsBand(props: {
           const at = parseTime(newest.timestamp);
           const said = { model: p.text(newest.model), reason: lower(failureWord(cause)) };
           return (
-            <Line
+            <NeedLine
               key={key}
               part="home-failing"
               mark={<SourceMark event={newest} keys={props.keys} name={names[0] ?? ""} kind="key" />}
@@ -113,7 +95,7 @@ export function HomeProblemsBand(props: {
           );
         })}
         {out.map((x) => (
-          <Line
+          <NeedLine
             key={x.extension}
             part="home-out"
             mark={<ProviderMark extension={x.extension} />}
@@ -131,7 +113,7 @@ export function HomeProblemsBand(props: {
           if (!first) return null;
           const names = x.accounts.map(naming.of);
           return (
-            <Line
+            <NeedLine
               key={x.key}
               part="home-need"
               mark={<ProviderMark extension={x.extension} />}

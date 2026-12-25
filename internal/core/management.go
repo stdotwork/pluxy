@@ -50,6 +50,7 @@ func (c *Core) Management() *server.Management {
 	c.handleAccounts(m)
 	c.handleRoute(m)
 	c.handleChains(m)
+	c.handleOutages(m)
 	c.handleConfig(m)
 	c.handleConfigHistory(m)
 	c.handleUsage(m)

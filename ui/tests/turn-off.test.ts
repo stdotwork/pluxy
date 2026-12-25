@@ -38,7 +38,7 @@ test("an account that is off says when it comes back", () => {
   const off = { ...work, disabled: true, disabled_until: new Date(NOW + 3_600_000).toISOString() };
   const said = accountStatus(off, { now: NOW });
   expect(said.word).toStartWith("Off until ");
-  expect(said.why).toContain("turns it on again by itself");
+  expect(said.sentence).toContain("turns it on again by itself");
   expect(accountStatus({ ...work, disabled: true }, { now: NOW }).word).toBe("Turned off");
 });
 

@@ -294,6 +294,15 @@ var commandExamples = map[string][]example{
 	"route": {
 		{"pluxy route claude-sonnet-5-5", "the accounts a request for this model would try now, in order"},
 	},
+	"outage list": {
+		{"pluxy outage list", "the providers that are failing now"},
+	},
+	"outage stand-in": {
+		{"pluxy outage stand-in pluxy/claude gpt-6.1", "let a Codex model answer until Claude recovers"},
+	},
+	"outage end": {
+		{"pluxy outage end pluxy/claude", "send Claude's requests to Claude again"},
+	},
 	"chain list": {
 		{"pluxy chain list", "the fallback chains"},
 	},

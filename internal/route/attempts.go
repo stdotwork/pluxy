@@ -82,6 +82,11 @@ func (c *call) findTargets(accounts []*Account) *llm.Event {
 	if c.pinAcct != nil && !c.pinServes(c.steps, eligible, served) {
 		return missed()
 	}
+	if c.pinAcct == nil {
+		if steps, added := r.withStandIn(c.steps, eligible, served); added {
+			c.steps, c.chain, c.standIn = steps, true, true
+		}
+	}
 	c.setTargets(eligible, served)
 	if len(c.capable) == 0 && len(c.held) == 0 {
 		if served = r.servedAfter(c.ctx, useWake, eligible, c.creds, r.catalogFunc()); c.ctx.Err() != nil {
@@ -435,7 +440,7 @@ func (s *search) attempt(t target) *llm.Event {
 	if endpointFailure(last) {
 		s.perProvider[a.upstreamKey()]++
 	}
-	if !retrySafe(last) && !c.searchGoesOn(last) {
+	if !retrySafe(last) && !c.searchGoesOn(last) && !(c.standIn && endpointFailure(last)) {
 		if !c.memberMovesOn(t, last, s.tried) {
 			return &ev
 		}

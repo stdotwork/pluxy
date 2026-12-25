@@ -27,8 +27,9 @@ func (a accountSeen) shown() accountSeen {
 }
 
 type accountViews struct {
-	poke chan struct{}
-	last map[string]accountSeen
+	poke    chan struct{}
+	last    map[string]accountSeen
+	outages map[string]management.Outage
 }
 
 func (c *Core) startAccountEvents() {
@@ -52,6 +53,7 @@ func (c *Core) startAccountEvents() {
 			}
 			back, failed := c.turnOnDue(m, time.Now())
 			next := c.publishAccountChanges(m, back)
+			c.publishOutages()
 			if failed && next.IsZero() {
 				next = time.Now().Add(accountRecheck)
 			}

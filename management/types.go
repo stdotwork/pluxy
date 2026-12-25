@@ -1444,3 +1444,40 @@ type GlanceLimit struct {
 	LeftPercent int    `json:"left_percent"`
 	ResetsAt    int64  `json:"resets_at,omitempty"`
 }
+
+// Outage is a provider that failed several requests in a row, whichever account sent them, for
+// a reason other than a limit or a sign-in. Core holds back its accounts and tries it again at NextTry.
+type Outage struct {
+	Provider       string    `json:"provider"`
+	Since          time.Time `json:"since"`
+	LastFailed     time.Time `json:"last_failed"`
+	NextTry        time.Time `json:"next_try"`
+	Accounts       []string  `json:"accounts"`
+	FailedRequests int       `json:"failed_requests"`
+	Status         int       `json:"status,omitempty"`
+	Code           string    `json:"code,omitempty"`
+	// Unreached is true when no connection to the provider could be made.
+	Unreached bool `json:"unreached,omitempty"`
+	// OthersWork is true when another provider answered a request since the outage began.
+	OthersWork bool `json:"others_work"`
+	// StandIn is the model that answers the provider's requests until it recovers.
+	StandIn string `json:"stand_in,omitempty"`
+	// StandIns are models of other providers that can stand in, the most used first.
+	StandIns []StandIn `json:"stand_ins,omitempty"`
+}
+
+// StandIn is a model that can answer for a failing provider.
+type StandIn struct {
+	Model    string `json:"model"`
+	Provider string `json:"provider"`
+}
+
+// OutagesReply is returned by GET /outages.
+type OutagesReply struct {
+	Outages []Outage `json:"outages"`
+}
+
+// StandInRequest is the body of PUT /outages/{publisher}/{name}/stand-in.
+type StandInRequest struct {
+	Model string `json:"model"`
+}
