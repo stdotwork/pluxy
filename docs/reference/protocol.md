@@ -281,6 +281,11 @@ that times out) within 45, and in both cases before any reply byte.
 - **An answer from the server is not a dropped connection**: a reset HTTP/2 stream or a GOAWAY that
   covers the request is not sent again. The SDK cannot see one that is followed by silence, or that
   is lost because the server refused a large body early.
+- **A request the upstream never received is different.** On Linux the SDK knows when nothing it wrote
+  after a quiet spell was acknowledged (`sdk.NewClient`), as after a change of network. It sends such
+  a request once more too, and because the first send cannot have run, a failure of the second is
+  reported as it would be for a first send. A request on the same connection that the upstream had
+  already taken is not sent again.
 - The second send has 5 seconds to connect and 10 more for the TLS handshake. It shares the call's
   `timeouts`, and upstream capture shows the two as one exchange.
 - The request needs a `GetBody` that returns a new reader of the whole body each time.

@@ -64,6 +64,9 @@ have run it. Extensions mark this through `Retryable` and the scope of the error
   ([Dropped connections](../reference/protocol.md#dropped-connections)). When that fails too, it is
   not safe to retry. A model pool still moves to its next member, so each member can add a second
   send.
+- A model request the upstream never received, because the path under a warm connection had died, is
+  also sent once more on the same account, so the conversation keeps its prompt cache and the account
+  is not rested. When that send cannot connect either, the request may move on.
 - Any other 5xx is not retried, because the upstream may have run the request and billed for it.
 - A 401 on a sign-in account first renews the credential and retries once.
 - A prompt over the model's context window fails that request alone and blocks nothing.
