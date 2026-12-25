@@ -111,9 +111,10 @@ until asked. The exceptions are a package from the bundled registry taking the f
 comes with, the daily update check when it is on, and the models.dev catalogue refresh.
 
 - A registry index pins each archive's size and SHA-256, and core checks both before unpacking.
-- A signed index (`index.json.sig`, Ed25519) gives each package a trust tier
-  (`internal/packages/sign.go`). Core installs an unverified package only when the request says a
-  person agreed, and disables installed packages an index revokes.
+- A package's trust tier comes from its index's signature (`index.json.sig`, Ed25519) and its own entry
+  there (`TierOf` in `internal/packages/registry.go`). Core installs an unverified package only when
+  the request says a person agreed, and disables installed packages an index revokes
+  ([when](../reference/packages.md#revocation)).
 - Core hashes a package's files at install and refuses to start one whose files changed.
 - A new release must start and answer its handshake before core switches to it. Core keeps one
   previous version for rollback.
@@ -136,9 +137,10 @@ the size of the body. Install times each rule on text made of its fixed start an
 ### Rules every provider follows
 
 - Every upstream HTTP client, including login, token renewal and WebSocket handshakes, is built
-  with `sdk.NewClient` or wrapped with `sdk.Upstream` before `sdk.Serve` runs.
-  `TestExtensionUpstreamClients` enforces it. These clients follow redirects only to the same
-  origin, so a credential never reaches another host.
+  with `sdk.NewClient` before `sdk.Serve` runs, and token requests with `sdk.NoRedirects()`. These
+  clients follow redirects only to the same origin or not at all, so a credential never reaches
+  another host. `TestExtensionUpstreamClients` refuses a client without `sdk.Upstream`, but accepts
+  one that wraps it without a redirect policy.
 - Upstream errors become an `*llm.Error` through `sdk.StatusError`. Its code, scope and
   `Retryable` decide whether routing may try another account, so a provider must not invent its own
   mapping for a status the SDK already handles.

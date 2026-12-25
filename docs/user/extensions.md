@@ -52,9 +52,11 @@ install it again.
 
 `pluxy ext list` shows how far each package is vouched for:
 
-- **Verified by \<name\>**: a key you trust signed its registry.
+- **Verified by \<name\>**: a key you trust signed its registry, and the registry marks the package as
+  verified.
 - **Comes with pluxy**: it is part of this build of pluxy.
-- **Unverified**: anything else, including every git repository, folder and package file.
+- **Unverified**: anything else, including a registry signed by a key you do not trust, and every git
+  repository, folder and package file.
 
 An extension is not sandboxed. Its program runs as you and can read your files, including every
 account's sign-in and the key that manages pluxy. So before installing an unverified package, pluxy
@@ -70,7 +72,9 @@ pluxy ext install --sha256 <digest> ./my-package
 
 If the package changed in between, its digest no longer matches and nothing is installed.
 
-`pluxy ext keys add <name> <key>` trusts a publisher's key, so the packages it signs show as verified.
+`pluxy ext keys add <name> <key>` trusts a publisher's key. The packages that a registry signed with it
+marks as verified then show as verified; its others stay unverified.
+
 pluxy never starts a package whose files changed after you installed it.
 
 ## Updates
@@ -86,6 +90,8 @@ pluxy ext pin acme/themes      # stay on this version
 - pluxy checks for updates only when you ask. `pluxy settings set packages.update_check=true` checks
   once a day, and also turns off packages their registry has revoked. With `packages.auto_update` on
   too, it installs updates of verified packages by itself.
+- A revoked package cannot be turned on again until you install a release that is not revoked, and
+  pluxy does not go back to a revoked version.
 - pluxy keeps one earlier version of each package. When a new version keeps crashing within 10 minutes
   of its install, pluxy goes back to the earlier one by itself, and `pluxy ext list` says why.
 - Packages from git, a folder or a file are not checked. Install them again to update them.

@@ -24,7 +24,7 @@ working package to start from.
 
 | Package | What it is |
 | --- | --- |
-| `sdk` | `Serve` and `Extension`; streams, logins, hooks, routers, host calls, pieces and commands; `Upstream`, the HTTP transport that applies an account's proxy, headers and payload rules, captures upstream traffic and sends alive frames. |
+| `sdk` | `Serve` and `Extension`; streams, logins, hooks, routers, host calls, pieces and commands; `NewClient`, the HTTP client that applies an account's proxy, headers and payload rules, captures upstream traffic, sends alive frames and follows redirects only to the same origin. |
 | `sdk/protocol` | The wire types and framing ([README](protocol/README.md)). |
 | `sdk/llm` | pluxy's model of a request and its streamed reply: items, events, usage and errors. |
 | `sdk/format` | Parsers and encoders for the client formats (`openaichat`, `openairesponses`, `anthropicmessages`, `geminigenerate`) and server-sent events (`sse`). `format.ParserVersion` is what `describe`'s `native_parser` names. |

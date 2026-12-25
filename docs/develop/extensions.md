@@ -653,11 +653,14 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 - `call.Request` is core's model of the request: items, tools and options, plus the client's original
   body in `call.Request.Native`. When the body is already in your upstream's format, send it as it is
   ([protocol.md](../reference/protocol.md#native-passthrough)).
-- `call.Account` holds the account's settings and credential. Send upstream requests through a
-  transport wrapped in `sdk.Upstream` (`&http.Client{Transport: sdk.Upstream(base)}`), with the
-  handler's context: it applies the account's proxy, headers and payload rules, records upstream
-  capture and sends alive frames. Calls that carry a proxy, headers or payload rules are refused when
-  the program has no `sdk.Upstream` transport.
+- `call.Account` holds the account's settings and credential. Send upstream requests with a client from
+  `sdk.NewClient()`, made before `sdk.Serve` runs, and the handler's context: it applies the account's
+  proxy, headers and payload rules, records upstream capture and sends alive frames. A program without
+  such a client is refused the calls that carry a proxy, headers or payload rules.
+- `sdk.NewClient()` follows redirects only to the same origin. For a login, token or refresh request,
+  whose body is a secret, use `sdk.NewClient(sdk.NoRedirects())`. A plain `http.Client`, even one
+  around `sdk.Upstream`, follows a redirect to any host and sends it `X-Api-Key`, and on a 307 or 308
+  the body too.
 - Report failures as an `*llm.Error` with a code, scope and `Retryable`; never retry on your own.
   Retryable means the upstream certainly did not run the request
   ([protocol.md](../reference/protocol.md#errors)).
@@ -680,7 +683,9 @@ stops, and `pluxy serve -ext <source>` starts core with one on trial.
 ### The conformance kit
 
 `github.com/stdotwork/pluxy/sdk/conformance` starts your program the way core does and checks it
-against the protocol. Every package `pluxy ext new` writes has a test that runs it:
+against the protocol. A provider, hook or router that `pluxy ext new` writes has a test that runs it,
+as below. A new command package tests its handler directly, and a theme or rules package, which has no
+program, has no test.
 
 ```go
 func TestConformance(t *testing.T) {
@@ -761,26 +766,39 @@ pluxy ext install acme/themes
 replies `acme/themes 1.0.0 installed from registry mine: active, Verified by mine`. `pluxy ext list`
 shows the package with its kinds, such as `theme (1)`.
 
-To publish on GitHub, attach what `pluxy-pack` writes into its `bundled` folder (`index.json` and the
-archives it lists) to a release; people install it with `pluxy ext install github:owner/repo@tag`.
+To publish on GitHub, attach to a release what `pluxy-pack` writes into its `bundled` folder:
+`index.json`, `index.json.sig` if you signed the index, and the archives it lists. Core refuses a
+signed index whose `index.json.sig` is missing. People install it with
+`pluxy ext install github:owner/repo@tag`.
 
 ### Ship an update
 
-Raise `version` in the manifest and pack again: core refuses an archive that changed under a version
-it already installed. In the index, add the new release at the top of the package's `releases`, keep
-the older releases below it, and sign the index again (`pluxy-pack -sign <index.json> -sign-key
-<key>`, or pack again with `-sign-key`).
+Raise `version` in the manifest, as [semver](https://semver.org), and pack again into another folder.
+Core refuses an archive that changed under a version it already installed.
 
-Core offers the first release that runs on the user's machine and is listed above the version they
-have installed. A release listed below it is never offered, an index that no longer lists the
-installed version offers nothing, and core never offers an older version. Only packages installed
-from a registry, a registry URL or a GitHub release are checked for updates.
+`pluxy-pack` always writes a new index that holds only the release it packed, without your older
+releases or your `revoked` list. Publishing it in place of the index you maintain would offer nobody
+the update and drop your revocations. Merge it instead:
+
+1. Copy the new archives beside the index you maintain.
+2. Copy the new release to the top of the package's `releases` there and keep the older ones below it.
+   Copy the package's other fields that changed too, such as `permissions`.
+3. Sign that index: `pluxy-pack -sign <index.json> -sign-key <key>`.
+
+Core offers the first release that runs on the user's machine, is listed above the version they have
+installed and is a newer semver version than it. It offers nothing when the index no longer lists the
+installed version, or when the two cannot be compared, such as `build-8` and `build-9`. Only packages
+installed from a registry, a registry URL or a GitHub release are checked for updates. For a GitHub
+release, core reads the index of the repository's latest release, so attach the merged index and its
+signature there, and give the archives of older releases an absolute `https://` `url` or attach them
+again.
 
 ### Revoke a release
 
-List the release under `revoked` in the index, with a reason, and sign it again. Core disables an
-installed copy of a revoked release the next time it reads that index, and `pluxy ext list` says why
-([packages.md](../reference/packages.md#revocation)).
+List the release under `revoked` in the index, with a reason, and sign it again. Core no longer
+installs it. It turns off an installed copy the next time it reads the index to list registries,
+install, update or roll back ([packages.md](../reference/packages.md#revocation)), and
+`pluxy ext list` says why.
 
 ## What people see when they install it
 
@@ -788,10 +806,11 @@ installed copy of a revoked release the next time it reads that index, and `plux
 folder or a package file; the [extensions guide](../user/extensions.md#install-from-elsewhere) lists
 the forms.
 
-A package is **verified** when its registry's index is signed by a key the person trusts, and
-unverified otherwise. For an unverified one, pluxy shows its title, permissions and digest and asks
-the person to agree, so write a `summary` that says what it does and list only the permissions the
-program uses.
+A package is **verified** when core verified its registry's index with a key the person trusts and the
+index gives the package the [tier](../reference/packages.md#trust-tiers) `verified`, as `pluxy-pack
+-sign-key` does. Otherwise it is unverified, also when the index is signed by a key the person does not
+trust. For an unverified one, pluxy shows its title, permissions and digest and asks the person to
+agree, so write a `summary` that says what it does and list only the permissions the program uses.
 
 [`extensions/`](../../extensions) holds the packages that come with pluxy, one of nearly every kind,
 and [`examples/`](../../examples) smaller ones.

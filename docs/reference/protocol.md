@@ -179,9 +179,12 @@ A provider also declares what core would otherwise have to know about it by its 
 
 | `credential` field | Meaning |
 | --- | --- |
-| `public` | Top-level members of a credential's `data` whose values are not secret, such as an account ID or a base URL. Never name one that holds a token, a key or a JWT. Only a string, number, boolean or `null` becomes public, and never one whose name says it is a secret, unless it is a URL |
-| `key_prefixes` | Public prefixes of the keys the upstream issues, such as `sk-proj-`, so an error that quotes only the prefix stays readable |
-| `token_prefixes` | Public prefixes of sign-in tokens a person may have stored as an API key, such as Claude's `sk-ant-oat`. Core treats such a key as the `oauth` credential a login would have stored |
+| `public` | Top-level members of a credential's `data` whose values are not secret, such as an account ID or a base URL. Never name one that holds a token, a key or a JWT. Only a string, number, boolean or `null` becomes public, and never one whose name says it is a secret, unless it is an absolute URL. Of a public URL, the user name, the password and the values of parameters named like a secret stay secret when they are 8 bytes or longer; shorter ones become public with it. A name that is over 64 bytes, or is `api_key`, `access_token` or `refresh_token`, declares nothing |
+| `key_prefixes` | Public prefixes of the keys the upstream issues, such as `sk-proj-`, so an error that quotes only the prefix stays readable. A prefix counts only for a key with 16 or more bytes after it |
+| `token_prefixes` | Public prefixes of sign-in tokens a person may have stored as an API key, such as Claude's `sk-ant-oat`. Core treats such a key as the `oauth` credential a login would have stored, unless the credential has `data`: a key bound to an address stays an API key |
+
+A prefix in either list is 1 to 32 characters from `A-Z`, `a-z`, `0-9`, `-`, `_` and `.`. Core ignores
+any other.
 
 ## Accounts
 
@@ -220,9 +223,11 @@ request and connection of the call through it: model requests, WebSocket handsha
 and everything a `login` sends. An extension that cannot use the proxy fails the call rather than
 send without it.
 
-In Go, `sdk.Upstream` wraps an HTTP transport and applies the call's proxy, headers, timeouts and
-payload rules. A client not wrapped in it, such as `http.DefaultClient`, sends direct, so wrap them
-all.
+In Go, `sdk.NewClient` returns an HTTP client that applies the call's proxy, headers, timeouts and
+payload rules (through `sdk.Upstream`, which wraps its transport) and follows redirects only to the
+same origin. A client not wrapped in `sdk.Upstream`, such as `http.DefaultClient`, sends direct. One
+that wraps its transport itself follows redirects to any host, with headers such as `X-Api-Key`, unless
+it sets a `CheckRedirect` of its own.
 
 ### Headers
 
@@ -664,11 +669,18 @@ endpoint.
 | `response.raw` field | Meaning |
 | --- | --- |
 | `content_type` | Required. The reply's `Content-Type`. Core sends the pieces of a `text/event-stream` as they arrive |
-| `status` | The upstream's status, 2xx only. Default 200 |
+| `status` | The upstream's status. Core sends 200, 201, 202 and 204 (without the body) as they are, any other 2xx as 200, and refuses a status outside 2xx. Default 200 |
 | `headers` | Reply headers by lower-case name. Core passes on only `content-disposition` |
 
-A body that is neither JSON nor `text/*` goes as base64 pieces. An `error` before `response.start`
-is routed as for `generate`; one after it ends the body where it is.
+The pieces are the body's text, except in two cases, where they are the base64 of its bytes:
+
+- an `openai.audio.speech` reply that is not `text/event-stream`;
+- an `openai.rest` or `gemini.rest` reply whose `Content-Type` is neither JSON nor `text/*`.
+
+`llm.EndpointBodyIsBase64` applies this rule.
+
+An `error` before `response.start` is routed as for `generate`; one after it ends the body where it
+is.
 
 #### An account that does not have it
 
@@ -900,16 +912,22 @@ core on another device can use the account while only the core that holds the si
 ```
 
 - It has the stored credential's `kind`, and every operation works with it in place of the stored
-  one.
+  one, except `refresh`, which MUST fail.
+- It has an `api_key` or an `access_token`. A credential that keeps its secret only in `data` cannot
+  be leased as it is.
 - It never holds a `refresh_token`, a `refresh_at` or anything else that renews or re-creates the
   sign-in, such as a client secret, a service-account key, or an ID token the provider trades for an
   API key. Build it from the fields calls read, never by removing fields from the stored credential,
   so a field added later stays out (`sdk.CallOnly`).
+- A lease of an API key bound to an address keeps that address, so the key is sent nowhere else. In
+  Go, lease an API key with `sdk.LeaseKey`: `sdk.CallOnly(c, nil)` drops the address.
 - It has `expires_at` when that is known.
 - Answer from the stored credential, without reaching the provider, unless the provider can mint a
   token for calls only, which SHOULD live more than 20 minutes. Never spend a refresh token for a
   lease.
 
+Core refuses a lease of another kind, with neither an API key nor an access token, or with a
+`refresh_token`, a `refresh_at` or the stored refresh token anywhere in it (`protocol.LeaseProblem`).
 A credential that cannot be leased is `unsupported`, scope `credential`. A minting that failed is
 reported as for `refresh`.
 
@@ -1036,9 +1054,9 @@ output, so a provider's echo of a key never reaches a client or a log. Text the 
 passes as it is. A program still MUST NOT write secrets into its replies or output.
 
 These count as secret: every string in the credential but `kind` and the `data` members declared
-[public](#describe); values in the account's settings under a key named like a secret; the user name
-and password in a URL; the values of authentication headers; the package's secret settings; and what
-a person enters in a login.
+[public](#describe); in the account's settings, values under a key named like a secret, and the user
+name, password and secret parameters of a URL, when they are 8 bytes or longer; the values of
+authentication headers; the package's secret settings; and what a person enters in a login.
 
 - Keep short values that are not secret out of a credential, or declare them public: core removes
   them whatever their length, and ordinary text with them.

@@ -183,11 +183,12 @@ accounts, it never counts toward being taken out, and it is tried again when a t
 a refusal, also after 5 minutes). A request no other account can take is 503 `waiting_for_home` with
 `Retry-After: 10`, whenever at least one held account is waiting for the home.
 
-**Installing providers.** For each lent account whose extension the device lacks, the device installs
-it at the home's version, one install at a time, and only from bundled packages or a verified
-registry it trusts. It reads its leases again before each install and stops an install whose
-extension the home no longer lends or has turned on. A failed install is tried again after 10
-minutes. A provider the person turned off on the device stays off.
+**Installing providers.** For each lent account whose extension the device lacks, the device
+installs it at the home's version, one install at a time, and only when its [trust
+tier](../reference/packages.md#trust-tiers) on the device is `bundled` or `verified`. It reads its
+leases again before each install and stops an install whose extension the home no longer lends or
+has turned on. A failed install is tried again after 10 minutes. A provider the person turned off on
+the device stays off.
 
 **Credentials that outlive the link.** The home records, per device, each lent credential that keeps
 working without the home: an `api_key` kind (an API key or a Claude setup-token), a credential with

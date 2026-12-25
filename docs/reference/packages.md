@@ -29,7 +29,7 @@ A package is a folder with `pluxy-extension.json` at its top:
 | --- | --- |
 | `manifest_version` | Required. Write `2`. Core also reads 0 and 1, which cannot declare `requires`, `permissions` or `contributes` |
 | `id` | Required. `publisher/name`: lower-case letters, digits, `-` and `.` |
-| `version` | Required. 1 to 64 letters, digits, `.`, `+`, `_` and `-`, starting with a letter or digit |
+| `version` | Required. 1 to 64 letters, digits, `.`, `+`, `_` and `-`, starting with a letter or digit. Use [semver](https://semver.org), such as `1.2.3` or `1.2.3-rc.1`: core offers no update from or to any other form |
 | `title` | Required. The package's name for people: one line, at most 80 characters |
 | `summary` | Required. One sentence saying what the package adds: one line, at most 300 characters |
 | `protocol` | Required with a program. The protocol major versions the program speaks |
@@ -215,7 +215,7 @@ A registry is one JSON file, the index, at a local path or an `https://` URL, at
 | `suggest` | `["setup"]` offers the package when a new install is set up |
 | `slots` | The UI [slots](#ui-pieces) whose pages suggest the package |
 | `categories` | Tags. A package tagged `cloaking` or `filter-rewrite` is never verified |
-| `releases` | Newest first. Core offers as an update the first one that runs here and is listed before the installed version, and nothing when the index no longer lists the installed one |
+| `releases` | Newest first. Core offers as an update the first one that runs here, is listed before the installed version and is a newer semver version than it. It offers nothing when the index no longer lists the installed one, or when the two cannot be compared (`build-8` and `build-9`) |
 
 | Release field | Meaning |
 | --- | --- |
@@ -235,11 +235,17 @@ layout of [minisign](https://jedisct1.github.io/minisign/)'s original `Ed` algor
 the pre-hashed `ED`. `pluxy-pack -keygen` makes a key pair, and `pluxy-pack -sign` signs an index.
 The signature's trusted comment MUST have minisign's `timestamp:`.
 
-- An index without `key_id` is unsigned. One that has it but no valid signature by that key cannot
-  be read. One signed by a key core does not trust reads as unsigned.
+- An index without `key_id` is unsigned. One that has it but no signature naming that key beside it
+  cannot be read.
+- Core verifies a signature only with a key it trusts, and refuses an index that does not match. It
+  cannot verify one by an unknown key, so that index reads as unsigned.
 - **No going back.** Once core has read an index signed by a key it trusts, it refuses a copy that
   is older, unsigned or signed by another key, since that could hide a revocation. To move a
-  registry to a new key, people remove the old one (`pluxy ext keys remove`).
+  registry to a new key, people remove the old one (`pluxy ext keys remove`). Two cases are exempt:
+  - A signing time more than 24 hours ahead of core's clock is accepted but not recorded, so a wrong
+    clock cannot lock out the copies after it.
+  - The index this build of pluxy comes with is trusted by its digest, so its signing time is not
+    checked.
 - Give each registry its own key. The signature does not name the registry, so with one key a beta
   index could be served in place of a stable one.
 
@@ -247,8 +253,8 @@ The signature's trusted comment MUST have minisign's `timestamp:`.
 
 | Tier | When |
 | --- | --- |
-| `verified` | The index is signed by a key core trusts, and the entry says `"tier": "verified"` |
-| `bundled` | The package comes with this build of pluxy |
+| `verified` | Core verified the index's signature with a key it trusts, the entry says `"tier": "verified"`, and its `categories` hold neither `cloaking` nor `filter-rewrite` |
+| `bundled` | The package comes with pluxy, and the SHA-256 of the bundled index is the one stamped into this build. Without the stamp, or after a change to that index, its packages are `unverified` |
 | `unverified` | Everything else, and every package from a git repository, a folder or a package file |
 
 Core installs an unverified package only after a person has seen what it is and agreed
@@ -256,6 +262,19 @@ Core installs an unverified package only after a person has seen what it is and 
 
 ## Revocation
 
-Whenever core reads an index, it turns off each installed package whose version `revoked` lists, and
-says why. When the index is signed by a trusted key, that holds for every installed copy; otherwise
-only for copies installed from that registry.
+Core never installs a release that `revoked` lists. It turns off an installed one, and says why, when
+it reads the index to:
+
+- list the registries (`pluxy ext available`, `pluxy ext search`, the panel's Extensions page);
+- install or update a package, or pin it to another version;
+- check for updates, on request or daily;
+- roll a package back;
+- take the packages a new build of pluxy comes with.
+
+Reading an index only to suggest packages on a page, or to plan a switch from CLIProxyAPI, turns
+nothing off. When core verified the index with a trusted key, a revocation holds for every installed
+copy; otherwise only for copies installed from that registry.
+
+A revoked package cannot be turned on again until a release that is not revoked is installed, and
+core does not roll back to a revoked version. When a rollback cannot read the index, it goes by the
+revocations core already knows.

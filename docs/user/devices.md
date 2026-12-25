@@ -144,10 +144,10 @@ home. Account settings travel as the home has them, so a `base_url` or proxy onl
 does not work on the device.
 
 When a lent account's provider is not installed on the device, the device installs it by itself, at
-the home's version, but only a package that comes with pluxy or one from a verified registry the
-device trusts. Until the provider runs, the account shows `no_provider`, and its reason names the
-fix (`pluxy ext install <id>`, `pluxy ext enable <id>` or `pluxy ext list`). `pluxy device list` on
-the home shows which providers each device lacks.
+the home's version, but only a package that comes with pluxy or that the device sees as
+[verified](extensions.md#trust). Until the provider runs, the account shows `no_provider`, and its
+reason names the fix (`pluxy ext install <id>`, `pluxy ext enable <id>` or `pluxy ext list`).
+`pluxy device list` on the home shows which providers each device lacks.
 
 Some accounts cannot be lent, such as an Antigravity sign-in with no Google Cloud project, or a
 sign-in that needs signing in again. `pluxy device list` on the home lists them with the reason.

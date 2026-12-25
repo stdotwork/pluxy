@@ -15,8 +15,10 @@ The trust boundaries in pluxy and the reasons behind them.
 Every route answers any other key with 401.
 
 **No lasting management key in clear.** The config holds only a hash and the local key goes at a clean
-stop, so a copied or synced config lets no one in. This does not stop a program that runs as the
-user, such as an unverified extension: it can read the local key.
+stop, so a copied or synced config does not open the management API. It still gives away everything
+else in it: client, quota and agent keys are in clear and work for anyone who has a copy and can reach
+core, so [protect the config](../reference/config.md#folders-beside-the-config). The hash does not stop a
+program that runs as the user either, such as an unverified extension: it can read the local key.
 
 **Quota keys** exist so outside tools, such as T3 Code, can read quota without holding a key that
 can spend. The route is on the client API, not the management API, so a tool on another computer
@@ -68,18 +70,18 @@ Core starts each extension with a cleared environment and hands it only its own 
 credentials. This is not a sandbox: an extension runs as the user and can read the user's files.
 That is why package trust matters:
 
-- A registry index may be signed; core gives each package a trust tier from the signature and the
-  keys it trusts, installs an unverified package only when a person agreed, and disables packages an
-  index revokes.
+- A registry index may be signed; core gives each package a trust tier from the signature, the keys it
+  trusts and the package's entry, installs an unverified package only when a person agreed, and
+  disables packages an index revokes.
 - Core hashes a package's files at install and refuses to start one whose files changed.
 - The desktop app gives its add-ons the same three tiers (`desktop/src-tauri/src/device_admission.rs`):
   verified, "Comes with pluxy" when the add-on list whose SHA-256 the build stamps into the app lists
   it, and unverified. A verified or unverified add-on needs a native confirmation bound to its
   archive's digest. Every start checks the add-on's files against the digests taken at install.
 
-Upstream HTTP clients built with the SDK follow redirects only to the same origin, so a credential
-never reaches another host. `sdktest.CrossOriginRedirects` tests a client against the ways a
-redirect can leave the origin.
+Upstream HTTP clients from `sdk.NewClient` follow redirects only to the same origin, so a credential
+never reaches another host. `sdk.Upstream` alone sets no redirect policy.
+`sdktest.CrossOriginRedirects` tests a client against the ways a redirect can leave the origin.
 
 ## Redaction
 
