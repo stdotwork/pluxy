@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stdotwork/pluxy/sdk/protocol"
@@ -290,6 +291,35 @@ func TestSpreadGoesBackToOneConnection(t *testing.T) {
 		}
 	}
 }
+
+func TestSpreadTakesTurnsWhileTheClockStandsStill(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &spreadTransport{base: &http.Transport{}}
+		start := func() *spreadRun {
+			run := s.start("https://host:443")
+			run.opened(true)
+			return run
+		}
+		var stuck []*spreadRun
+		for range stuckUploads + 1 {
+			stuck = append(stuck, start())
+			s.passTime(2 * stuckAfter)
+		}
+		for _, run := range stuck {
+			run.sent()
+		}
+		var used []int
+		for range 4 {
+			run := start()
+			run.sent()
+			used = append(used, run.conn)
+		}
+		if want := []int{0, 1, 0, 1}; !slices.Equal(used, want) {
+			t.Errorf("requests sent at the same instant used connections %v, want %v", used, want)
+		}
+	})
+}
+
 func TestSpreadSendsOneRequestToAConnectionBeingOpened(t *testing.T) {
 	s := &spreadTransport{base: &http.Transport{}}
 	startUploads(s, stuckUploads)
