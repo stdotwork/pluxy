@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { privacyMasks } from "../../ui/kit/privacy";
+import { paneOf } from "../src/connectionCopy";
 import { connectionMenu, connectionStatus, coreName, coreTitle } from "../src/frameStatus";
 import type { Connection } from "../src/host";
 
@@ -34,6 +35,18 @@ test("while the app waits for this computer's keyring, the status says so", () =
     keyring_pending: true,
   });
   expect([s.state, s.word]).toEqual(["unknown", "Waiting for the keyring"]);
+});
+
+test("while the app starts pluxy, the status says so and no old error is shown", () => {
+  const c: Connection = { ...base, mode: "managed", starting: true };
+  expect([connectionStatus(c).state, connectionStatus(c).word]).toEqual(["unknown", "Starting"]);
+  expect(paneOf(c)).toEqual({
+    key: "starting",
+    tone: "neutral",
+    heading: "Starting pluxy…",
+    lines: [],
+    working: true,
+  });
 });
 
 test("Restart in the switcher restarts the app's own pluxy and hands the new connection over", async () => {

@@ -4,8 +4,8 @@ The app shows the same pages as the web panel, plus a page for each coding tool,
 click away in the system tray. It is optional: core, the `pluxy` program, does the work.
 
 [Install the app](install.md#install-the-desktop-app) from a release, or
-[build it with a core inside](../../desktop/README.md#the-local-build). The release packages carry no
-core, so [install core](install.md) too.
+[build it yourself](../../desktop/README.md#the-local-build). It comes with a core inside, so there is
+nothing else to install.
 
 ## Where pluxy runs
 
@@ -42,6 +42,23 @@ Settings has these switches:
 - **Start pluxy with the app** starts the core when the app opens.
 - **Open at sign-in** opens the app when you sign in, and **Start in the tray** keeps its window
   closed then.
+
+The tray icon's menu says whether pluxy runs, what needs you and how much is left of your limits.
+
+## Notifications
+
+On Linux, while the app runs, also from the tray, it tells you when:
+
+- a limit has 10% or less left, and when it is used up;
+- an account is signed out;
+- a computer asks to [link](devices.md) to this pluxy;
+- a provider stops answering.
+
+Things with the same cause are one message, and what was already so when the app started is not
+repeated. Selecting a message opens the page it is about. Turn them off in Settings with
+**Notifications**.
+
+## Where the config is
 
 The app's core has its own config, `dev.pluxy.desktop/core/config.json` in your user data folder. When
 there is no other pluxy, `pluxy` commands use it.

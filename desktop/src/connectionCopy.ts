@@ -158,6 +158,7 @@ export function hostOf(address?: string): string | undefined {
 }
 
 export const PANE = {
+  starting: "Starting pluxy…",
   stopped: "pluxy is stopped",
   stoppedFromTray: "It was stopped from the tray.",
   notStarted: "The app is set not to start it when it opens.",
@@ -241,7 +242,8 @@ export interface Pane {
     | "not-answering"
     | "cannot-connect"
     | "other-core"
-    | "keyring";
+    | "keyring"
+    | "starting";
   tone: Tone;
   heading: string;
   about?: string;
@@ -289,6 +291,8 @@ export function paneOf(c: Connection): Pane | undefined {
       lines: [PANE.keyringAbout],
       working: true,
     };
+  if (c.starting)
+    return { key: "starting", tone: "neutral", heading: PANE.starting, lines: [], working: true };
   if (usable(c)) return undefined;
   if (c.other_core) return otherPane(c);
   if (c.mode === "managed") return managedPane(c);

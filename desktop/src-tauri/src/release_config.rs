@@ -73,7 +73,13 @@ pub fn validate_with_trust(inputs: &ReleaseInputs, compiled_trust: &[u8]) -> Res
                 .map(|v| v.as_str().ok_or("resource path must be a string"))
                 .collect::<Result<_, _>>()?
         } else if let Some(o) = resources.as_object() {
-            o.keys().map(String::as_str).collect()
+            let (carried, trust): (Vec<_>, Vec<_>) = o
+                .iter()
+                .partition(|(_, to)| to.as_str().is_some_and(|to| CARRIED.contains(&to)));
+            for (from, _) in carried {
+                scan_carried(&Path::new(env!("CARGO_MANIFEST_DIR")).join(from))?;
+            }
+            trust.into_iter().map(|(from, _)| from.as_str()).collect()
         } else {
             return Err("invalid bundle resources".into());
         };
@@ -201,6 +207,26 @@ fn check_release_trust(bytes: &[u8], expected_updater: Option<&[u8]>) -> Result<
         return Err("release trust updater key differs from compiled trust".into());
     }
     Ok(())
+}
+
+const CARRIED: [&str; 2] = ["core/bundled", "app-tools"];
+
+fn scan_carried(path: &Path) -> Result<(), String> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    if name.contains("-test") || name.contains(".test") {
+        return Err("a test package in what the app carries".into());
+    }
+    let meta = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    if meta.is_dir() {
+        for entry in fs::read_dir(path).map_err(|e| e.to_string())? {
+            scan_carried(&entry.map_err(|e| e.to_string())?.path())?;
+        }
+        Ok(())
+    } else if meta.is_file() {
+        Ok(())
+    } else {
+        Err("the packages an app carries may be only files and folders".into())
+    }
 }
 
 fn scan_trust(path: &Path, expected_updater: Option<&[u8]>) -> Result<(), String> {
@@ -1285,5 +1311,17 @@ mod tests {
                 assert!(err.contains("test build marker/identity"), "{err}");
             }
         }
+    }
+
+    #[test]
+    fn the_packages_an_app_carries_are_plain_files_and_no_test_ones() {
+        let dir = std::env::temp_dir().join(format!("carried-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("packs")).unwrap();
+        fs::write(dir.join("packs/pluxy-secret-guard-0.1.0.tar.gz"), "x").unwrap();
+        assert_eq!(scan_carried(&dir), Ok(()));
+        fs::write(dir.join("packs/thing-test.tar.gz"), "x").unwrap();
+        assert!(scan_carried(&dir).is_err());
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

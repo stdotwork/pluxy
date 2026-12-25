@@ -4,6 +4,7 @@ use tauri::Manager;
 
 #[path = "confirmation_look.rs"]
 mod look;
+pub(crate) use look::prefers_dark;
 
 fn text_view(text: &str) -> gtk::ScrolledWindow {
     text_view_of(text, 320)

@@ -58,7 +58,8 @@ bun run package:linux <out-dir>         # the release AppImage, .deb and .rpm fo
 `package:linux` runs on x86_64 or arm64 Linux. It builds offline except for the AppImage bundler's
 tools, which it takes only at the SHA-256 it pins (in `package.ts` and `native/appimage.ts`). It
 checks that the `.deb` holds the build the release gate checked and runs the gate on the AppImage.
-The release packages carry no core: a release app connects to one installed separately.
+The packages carry a core, the provider extensions and the coding-tool add-ons, so building them
+needs Go too. The app copies that core into its own data folder and runs it from there.
 
 Before packaging a release, run `cargo run --locked --example validate-release-config` from
 `src-tauri/`. Keep `tauri.linux.conf.json`, `tauri.macos.conf.json` and `tauri.windows.conf.json` in
