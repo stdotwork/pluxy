@@ -252,6 +252,7 @@ func TestRelayStreamFailures(t *testing.T) {
 		{"a repeated type key whose last value is error", []string{`{"type":"content_block_delta","type":"error","error":{"type":"overloaded_error","message":"busy"}}`}, llm.CodeUnavailable, 529, true},
 		{"an escaped response.failed", []string{`{"type":"response.f\u0061iled","response":{"error":{"code":429,"message":"Subscription quota exhausted"}}}`}, llm.CodeQuota, 429, true},
 		{"an escaped Google error key", []string{`{"\u0065rror":{"code":429,"message":"Resource has been exhausted","status":"RESOURCE_EXHAUSTED"}}`}, llm.CodeRateLimit, 429, true},
+		{"a repeated Google error key", []string{`{"error":{"code":500,"message":"first"},"Error":{"code":429,"message":"Resource has been exhausted","status":"RESOURCE_EXHAUSTED"}}`}, llm.CodeRateLimit, 429, true},
 		{"a Google error key in capitals", []string{`{"Error":{"code":429,"message":"Resource has been exhausted","status":"RESOURCE_EXHAUSTED"}}`}, llm.CodeRateLimit, 429, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -395,7 +396,7 @@ func TestRelayStreamReleasesTheHeldStartInTime(t *testing.T) {
 func FuzzStreamFailureSkipsOnlyFramesThatAreNotFailures(f *testing.F) {
 	for _, s := range []string{
 		quotaFailure, failedResponse, responseCreated, anthropicFailure("overloaded_error"), `[DONE]`, `{"error":null}`, `{"error":{"code":1}}`,
-		`{"type":"\u0065rror"}`, `{"typ\u0065":"error"}`, `{"TYPE":"error"}`, `{"type":"ping","type":"error"}`, `{"\u0065rror":{}}`, `{"type":null,"error":{}}`,
+		`{"type":"\u0065rror"}`, `{"typ\u0065":"error"}`, `{"TYPE":"error"}`, `{"type":"ping","type":"error"}`, `{"\u0065rror":{}}`, `{"type":null,"error":{}}`, `{"error":1,"error":{}}`,
 		`{"type":"response.failed","response":{"error":{"code":429}}}`, `{"type":"","error":{}}`, `{"type":1}`, `{"t":"error"}`,
 		`{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}}`,
 	} {

@@ -320,8 +320,8 @@ func mayBeFailure(data []byte) bool {
 		return true
 	}
 	if typ == nil {
-		errValue, _ := jsonscan.FieldValue(members, "error")
-		return errValue != nil
+		errValue, known := jsonscan.FieldValue(members, "error")
+		return !known || errValue != nil
 	}
 	switch string(typ) {
 	case `""`, `"error"`, `"response.failed"`:

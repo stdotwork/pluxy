@@ -124,11 +124,8 @@ func mayCarrySearchResults(raw []byte) bool {
 	case typ == nil:
 		return false
 	case string(typ) == `"content_block_delta"`:
-		if jsonscan.RepeatedField(members, "delta") {
-			return true
-		}
-		delta, _ := jsonscan.FieldValue(members, "delta")
-		return delta != nil && mayCite(delta)
+		delta, known := jsonscan.FieldValue(members, "delta")
+		return !known || delta != nil && mayCite(delta)
 	}
 	return string(typ) == `"content_block_start"` || !jsonscan.IsPlainString(typ)
 }

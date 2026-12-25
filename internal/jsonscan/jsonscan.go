@@ -329,6 +329,9 @@ func FieldValue(members []Member, name string) (value []byte, known bool) {
 			return nil, false
 		}
 		if asciiEqualFold(key, name) {
+			if value != nil {
+				return nil, false
+			}
 			value = m.Value
 		}
 	}
