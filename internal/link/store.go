@@ -66,15 +66,19 @@ type deviceStore struct {
 	list      []storedDevice
 	openUntil time.Time
 	codes     []storedCode
+	lostAt    time.Time
 }
+
+const lostFor = 14 * 24 * time.Hour
 
 func openDevices(path string) *deviceStore {
 	s := &deviceStore{file: jsonFile[devicesFile]{path: path}, copy: jsonFile[devicesFile]{path: copyPath(path)}}
-	f, found, err := s.file.load()
+	f, found, err := loadDevices(s.file)
 	if errors.Is(err, errDamaged) {
-		if before, ok, copyErr := s.copy.load(); copyErr == nil && ok && before.Whole {
+		if before, ok, copyErr := loadDevices(s.copy); copyErr == nil && ok && before.Whole {
 			return s.startFromCopy(before, err)
 		}
+		return s.startAnew(err)
 	}
 	if err != nil {
 		return s.cannotRead(path, err, "removing it unlinks every device")
@@ -87,7 +91,7 @@ func openDevices(path string) *deviceStore {
 		}
 		f = f.withDroppedFrom(before)
 	}
-	s.list, s.openUntil, s.codes = f.Devices, f.OpenUntil, f.Codes
+	s.list, s.openUntil, s.codes, s.lostAt = f.Devices, f.OpenUntil, f.Codes, f.LostAt
 	if fromOlderPluxy {
 		if err := s.write(f); err != nil {
 			log.Printf("error: %v", err)
@@ -103,7 +107,7 @@ func openDevices(path string) *deviceStore {
 }
 
 func (s *deviceStore) startFromCopy(f devicesFile, damage error) *deviceStore {
-	s.list, s.openUntil, s.codes = f.Devices, f.OpenUntil, f.Codes
+	s.list, s.openUntil, s.codes, s.lostAt = f.Devices, f.OpenUntil, f.Codes, f.LostAt
 	if err := s.write(f); err != nil {
 		log.Printf("error: %v", err)
 	}
@@ -113,6 +117,53 @@ func (s *deviceStore) startFromCopy(f devicesFile, damage error) *deviceStore {
 	}
 	log.Printf("link: %s: %v. %s", s.file.path, damage, s.restored)
 	return s
+}
+
+func (s *deviceStore) startAnew(damage error) *deviceStore {
+	aside := damagedPath(s.file.path)
+	b, err := private.ReadFile(s.file.path)
+	if err == nil {
+		err = private.WritePath(aside, b, private.WriteOptions{})
+	}
+	if err != nil {
+		return s.cannotRead(s.file.path, fmt.Errorf("%w, and it cannot be kept aside: %v", damage, err), "removing it unlinks every device")
+	}
+	s.lostAt = time.Now().UTC().Truncate(time.Second)
+	if err := s.write(devicesFile{}); err != nil {
+		log.Printf("error: %v", err)
+	}
+	log.Printf("link: %s: %v. %s", s.file.path, damage, s.lostNotice(s.lostAt))
+	return s
+}
+
+func (s *deviceStore) lost(now time.Time) bool {
+	return !s.lostAt.IsZero() && now.Sub(s.lostAt) < lostFor
+}
+
+func (s *deviceStore) lostNotice(now time.Time) string {
+	if !s.lost(now) {
+		return ""
+	}
+	return fmt.Sprintf("The list of linked devices was damaged on or before %s and had no good copy, so pluxy started a new one and kept the old file as %s. Devices linked before that cannot connect until you link them again: on each, run pluxy unlink, then link it as you would a new one",
+		s.lostAt.Local().Format(time.DateOnly), damagedPath(s.file.path))
+}
+
+func damagedPath(path string) string { return strings.TrimSuffix(path, ".json") + "-damaged.json" }
+
+func loadDevices(file jsonFile[devicesFile]) (devicesFile, bool, error) {
+	f, found, err := file.load()
+	if err != nil || !found {
+		return f, found, err
+	}
+	if f.Devices == nil && !f.Whole && f.OpenUntil.IsZero() && f.Codes == nil {
+		return devicesFile{}, false, fmt.Errorf("%w: it holds no list of devices", errDamaged)
+	}
+	for _, d := range f.Devices {
+		if d.ID == "" || d.TokenSHA256 == "" {
+			return devicesFile{}, false, fmt.Errorf("%w: a device in it has no ID or token", errDamaged)
+		}
+	}
+	return f, true, nil
 }
 
 func (s *deviceStore) cannotRead(path string, err error, removing string) *deviceStore {
@@ -168,7 +219,10 @@ func (s *deviceStore) write(f devicesFile) error {
 	if s.broken != nil {
 		return s.broken
 	}
-	if len(f.Devices) == 0 && f.OpenUntil.IsZero() && !slices.ContainsFunc(f.Codes, storedCode.good) {
+	if s.lost(time.Now()) {
+		f.LostAt = s.lostAt
+	}
+	if len(f.Devices) == 0 && f.LostAt.IsZero() && f.OpenUntil.IsZero() && !slices.ContainsFunc(f.Codes, storedCode.good) {
 		s.copied = nil
 		return errors.Join(s.file.remove(), s.copy.remove())
 	}
@@ -184,7 +238,7 @@ func (s *deviceStore) saveCopy(f devicesFile) error {
 	if err != nil || bytes.Equal(b, s.copied) {
 		return err
 	}
-	if len(f.Devices) == 0 && len(f.Codes) == 0 {
+	if len(f.Devices) == 0 && len(f.Codes) == 0 && f.LostAt.IsZero() {
 		err = s.copy.remove()
 	} else {
 		err = s.copy.save(f)
@@ -196,7 +250,7 @@ func (s *deviceStore) saveCopy(f devicesFile) error {
 }
 
 func (f devicesFile) essentials() devicesFile {
-	out := devicesFile{Whole: true, Codes: f.Codes}
+	out := devicesFile{Whole: true, Codes: f.Codes, LostAt: f.LostAt}
 	for _, d := range f.Devices {
 		d.LastSeen, d.Address, d.Version, d.UsageSeq, d.Missing, d.MissingAt = nil, "", "", 0, nil, nil
 		out.Devices = append(out.Devices, d)

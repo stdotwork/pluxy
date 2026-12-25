@@ -306,7 +306,7 @@ func TestCompactClampsEffortAndMinOutputTokens(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(ext.Stop)
-	noUltra := modelWithout(t, "ultra")
+	noUltra := modelWithout(t, "ultra", "max")
 
 	compactBody := func(t *testing.T, cred *protocol.Credential, model, suffix, body string) map[string]any {
 		t.Helper()

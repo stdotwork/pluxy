@@ -317,14 +317,12 @@ func TestARestartNeverOpensLinkingAgain(t *testing.T) {
 
 func TestClosingLinkingLeavesADevicesFileThatCannotBeRead(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "devices.json")
-	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	cannotBeRead(t, path)
 	h := NewHome(path, Self{CoreID: homeID, Name: "server-x"})
 	t.Cleanup(h.Stop)
 	h.Close()
-	if b, err := os.ReadFile(path); err != nil || string(b) != "{" {
-		t.Fatalf("the file is %q, %v; want it left for a person to fix", b, err)
+	if fi, err := os.Stat(path); err != nil || !fi.IsDir() {
+		t.Fatalf("the file is %v, %v; want it left for a person to fix", fi, err)
 	}
 }
 
@@ -477,18 +475,23 @@ func TestARightRequestSecretDoesNotClearWrongTokens(t *testing.T) {
 	}
 }
 
+func cannotBeRead(t *testing.T, path string) {
+	t.Helper()
+	if err := os.RemoveAll(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(path, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAnUnreadableDevicesFileKeepsDevicesLinked(t *testing.T) {
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	path := filepath.Join(p.homeDir, "devices.json")
-	good, _ := os.ReadFile(path)
 	p.node.Stop()
 	p.home.Stop()
-	for _, name := range []string{"devices.json", "devices-copy.json"} {
-		if err := os.WriteFile(filepath.Join(p.homeDir, name), good[:len(good)/2], 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
+	cannotBeRead(t, path)
 	p.home = NewHome(path, Self{CoreID: homeID, Name: "server-x", Version: "1.0.0"})
 	p.serveHome()
 	if resp, _ := linkCall(t, http.MethodGet, p.srv.URL+connectPath, "pxd_x", nil); resp.StatusCode != http.StatusServiceUnavailable {
@@ -505,8 +508,8 @@ func TestAnUnreadableDevicesFileKeepsDevicesLinked(t *testing.T) {
 	if s := p.node.Status(); s.State != management.LinkLinked {
 		t.Fatalf("the device dropped its link while its home could not read its devices file: %+v", s)
 	}
-	if b, _ := os.ReadFile(path); !bytes.Equal(b, good[:len(good)/2]) {
-		t.Error("the unreadable devices file was overwritten")
+	if fi, err := os.Stat(path); err != nil || !fi.IsDir() {
+		t.Error("the unreadable devices file was replaced")
 	}
 }
 
@@ -905,10 +908,7 @@ func TestRemovingADeviceThatDoesNotReadReturnsAtOnce(t *testing.T) {
 
 func TestABrokenHomeRefusesToApprove(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "devices.json")
-	damaged := []byte("{not valid json")
-	if err := os.WriteFile(path, damaged, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	cannotBeRead(t, path)
 	h := NewHome(path, Self{CoreID: homeID, Name: "server-x", Version: "1.0.0", OS: "linux"})
 	defer h.Stop()
 
@@ -928,9 +928,6 @@ func TestABrokenHomeRefusesToApprove(t *testing.T) {
 
 	if _, err := h.Approve("req1"); !errors.Is(err, ErrBroken) {
 		t.Fatalf("Approve on a broken home: %v, want ErrBroken", err)
-	}
-	if b, err := os.ReadFile(path); err != nil || !bytes.Equal(b, damaged) {
-		t.Fatalf("damaged devices file changed: %q, %v", b, err)
 	}
 }
 
@@ -1111,9 +1108,7 @@ func TestTheHomeSaysWhetherAnyDeviceIsLinked(t *testing.T) {
 
 func TestAHomeWhoseDevicesFileCannotBeReadStillSharesItsSignIns(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "devices.json")
-	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	cannotBeRead(t, path)
 	h := NewHome(path, Self{CoreID: homeID, Name: "server-x", Version: "1.0.0"})
 	t.Cleanup(h.Stop)
 	var linked bool

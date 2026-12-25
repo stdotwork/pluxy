@@ -29,6 +29,8 @@ const (
 	renewalUndo  = "undo"
 
 	toolQuiet         = 10 * time.Second
+	toolPause         = time.Second
+	toolPauseWithin   = 10 * time.Second
 	toolUpdateFirst   = 3 * time.Second
 	toolUpdateLongest = 10 * time.Minute
 
@@ -286,6 +288,9 @@ func (c *Core) bringToolUpToDate(ctx context.Context, id string) (settled bool) 
 			log.Printf("setup: %s now has the settings this pluxy writes (%s); pluxy tool update %s --undo puts the earlier ones back", client.Name, countedChanges(len(changes)+more), id)
 			return true
 		}
+		if again, settled, planErr := c.planToolUpdate(ctx, client, rec, writtenJustNow); planErr == nil && again == nil && !settled {
+			return false
+		}
 		log.Printf("setup: %s could not be brought up to date by itself, so pluxy offers it instead: %v", client.Name, err)
 	}
 	c.offerUpdate(ctx, id, approved)
@@ -362,6 +367,40 @@ func writtenJustNow(targets []toolTarget) bool {
 	})
 }
 
+func waitForPause(ctx context.Context, name string, targets []toolTarget) error {
+	ctx, cancel := context.WithTimeout(ctx, toolPauseWithin)
+	defer cancel()
+	for {
+		var newest time.Time
+		for _, t := range targets {
+			if fi, err := os.Stat(t.Target); err == nil && fi.ModTime().After(newest) {
+				newest = fi.ModTime()
+			}
+		}
+		since := time.Since(newest)
+		if since < 0 || since >= toolPause {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return &editError{http.StatusConflict, "conflict", name + " is writing its settings right now: try again in a moment"}
+		case <-time.After(toolPause - since):
+		}
+	}
+}
+
+func (c *Core) waitForTool(ctx context.Context, client management.SetupClient) error {
+	prog, err := c.clientTool(ctx, client.ID, client.Name, userHomeDir(), false)
+	if err != nil {
+		return fileError(err)
+	}
+	p, err := previewTool(ctx, prog, map[string]any{})
+	if err != nil {
+		return fileError(err)
+	}
+	return waitForPause(ctx, client.Name, p.Targets)
+}
+
 func (c *Core) UpdateClient(ctx context.Context, tool, plan string) (management.ClientConnection, error) {
 	id, client, err := canonicalTool(tool)
 	if err != nil {
@@ -375,6 +414,9 @@ func (c *Core) UpdateClient(ctx context.Context, tool, plan string) (management.
 		return management.ClientConnection{}, &editError{http.StatusConflict, "conflict", client.Name + " has no update waiting"}
 	case offer.Plan != plan:
 		return management.ClientConnection{}, errPlanChanged
+	}
+	if err := c.waitForTool(ctx, client); err != nil {
+		return management.ClientConnection{}, err
 	}
 	reply, err := c.connectClientLocked(ctx, id, client, connectRequest{renew: &approvedUpdate{plan: offer.Plan, changes: offer.Changes, more: offer.More}})
 	if errors.Is(err, errPlanChanged) {
@@ -447,6 +489,9 @@ func (c *Core) UndoClientUpdate(ctx context.Context, tool string) (management.Cl
 	prog, err := c.addonProgram(ctx, id, client.Name, userHomeDir(), false, disconnecting)
 	if err != nil {
 		return management.ClientConnection{}, fileError(err)
+	}
+	if err := c.waitForTool(ctx, client); err != nil {
+		return management.ClientConnection{}, err
 	}
 	hadTools := rec.AgentTools != nil
 	if hadTools {

@@ -241,7 +241,11 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 }
 
 func postResponses(ctx context.Context, tg target, body []byte, stream bool, clientVersion string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, tg.base+"/responses", bytes.NewReader(body))
+	sendCtx := ctx
+	if proxy, _ := floors.known(tg.base); tg.cli && proxy.zstd {
+		sendCtx = sdk.WithZstdBody(ctx)
+	}
+	req, err := http.NewRequestWithContext(sendCtx, http.MethodPost, tg.base+"/responses", bytes.NewReader(body))
 	if err != nil {
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
 	}
