@@ -109,6 +109,17 @@ func TestAfterSleepAClientOfASignedOutAccountIsToldTheTimeLeft(t *testing.T) {
 	}
 }
 
+func TestAfterSleepAClientOfARefusedAccountIsToldTheTimeLeft(t *testing.T) {
+	h := newHarness(t, Config{}, accts("a")...)
+	h.now = time.Now()
+	h.on("a", fail(llm.Error{Code: llm.CodeAccountClosed, Status: 403, Scope: llm.ScopeCredential, Retryable: true}))
+	h.takeOut("m")
+	h.sleepComputer(40 * time.Minute)
+	if e := lastEvent(h.run(h.req("m"))).Error; e == nil || !strings.Contains(e.Message, "(pluxy checks again in 20m0s)") {
+		t.Errorf("client told %+v, want pluxy to check again in 20m0s", e)
+	}
+}
+
 func TestAfterTheClockIsSetBackAClientIsToldTheWaitThatIsLeft(t *testing.T) {
 	for name, tc := range map[string]struct {
 		cfg    Config

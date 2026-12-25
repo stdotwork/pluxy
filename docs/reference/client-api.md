@@ -11,8 +11,8 @@ To try it, [send a first request](../user/first-request.md). To control a runnin
 
 Send a client key (`pluxy key add`) as `Authorization: Bearer <key>` or `x-api-key`. The Gemini routes
 also take it as `x-goog-api-key` or `?key=`. A wrong key is a 401 with `X-Should-Retry: false`.
-Wrong keys from another computer are [counted](../internals/security.md#wrong-keys), and a blocked
-address gets a 429 with `Retry-After`.
+Different wrong keys from another computer are [counted](../internals/security.md#wrong-keys), and a
+blocked address gets a 429 with `Retry-After`.
 
 Two routes take a key of their own: [`GET /v0/quota`](#quota-for-outside-tools) and
 [`POST /mcp`](#agent-tools-over-http).
@@ -112,6 +112,7 @@ A request that fails before a reply starts gets the error its own format uses, w
 | Every account waits longer, or for a person | `X-Should-Retry: false`, no `Retry-After` |
 | Every account is out of quota until a known reset | `resets_at` (Unix seconds) and `reset_seconds` in the error. When the reset is over 5 minutes away: 429, `X-Should-Retry: false`, code `model_cooldown`, type `usage_limit_reached` (`rate_limit_error` for Anthropic clients) |
 | The same, with `routing.quota_response_mode=retryable` | A plain 429 with `Retry-After` and `X-Should-Retry: true` |
+| Every account waits, and the first to come back waits because the provider failed (a 5xx, a timeout, no connection) | 503 `model_cooldown` with `Retry-After`; the message ends with the last error |
 | The provider is paused after repeated failures | 503 `provider_paused` with `Retry-After` |
 
 With a usage-limit reply, Codex clients also get `X-Codex-*` limit headers and Anthropic clients

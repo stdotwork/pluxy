@@ -55,6 +55,13 @@ have run it. Extensions mark this through `Retryable` and the scope of the error
 
 - A 503 or 529 (an overloaded upstream) is safe to retry on every provider.
 - A rate limit or used-up quota moves on, and blocks the account or model until its reset.
+- A refusal is sorted by its error code and words, since one status covers many cases (`llm.RefusalOf` in
+  `sdk/llm/refusals.go`). A refusal of what this request needs, such as a 402 that asks for fewer
+  `max_tokens` or a 429 for a long context, tries another account and blocks nothing. A policy refusal
+  ends the request.
+- A 404 for a model the account does not have moves on, and that model stays off the account for 12
+  hours. Any other 404 is about something the request names. It may move too, but it only puts the
+  account last for that model for up to a minute (`yield.go`).
 - A timeout before the first reply byte is safe to retry: at most twice per upstream, then the
   request goes to the next chain step, and at most four times in all (`pause.go`).
 - A 200 stream whose first event is an error is handled as the same HTTP status would be.
@@ -93,6 +100,14 @@ left out of the pause count, so requests work again within about 2 seconds of th
 connection that takes longer to fail counts like any other failure: trying it every 2 seconds would
 keep delaying requests that another account can answer.
 
+### Accounts that do not answer
+
+After a timeout with no reply, the account rests for a minute, and for up to 5 when the request that
+tries it next times out too (`rest.go`). A resting account is used only when no other can take the
+request, ahead of priority and the order of a chain. Without this, every new request would first wait out
+`header_ms` on the same silent account. Any answer ends the rest. A `transient_error_cooldown_ms` above 0
+replaces it.
+
 ## Blocks and bans
 
 Cooldowns and blocks are per account, per model or per endpoint. Blocks with more than 30 seconds
@@ -104,6 +119,13 @@ account enable`, or when a scheduled try finds it works (`bancheck.go`): after 3
 sign-in or key, then 1, 2, 4 and every 8 hours; after an hour for a closed account, then less and less
 often, up to daily. Core brings back only what it took out. A usage reading that shows room ends a
 quota block early.
+
+A used-up limit that may open early, such as Claude's weekly limit of one model, is not blocked until its
+reset (`limit_resets_at`). Core shows the reset and tries again after short waits, because credit the
+person buys would otherwise go unused for days.
+
+Measure what is left of a block with `route.TimeLeft`, not `time.Until`: Go's monotonic clock can stand
+still while the computer sleeps, and a block would then last that much longer.
 
 ## Session affinity
 

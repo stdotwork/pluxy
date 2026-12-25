@@ -78,7 +78,7 @@ fn shows(app: &AppHandle, main: &Webview, base: &str, label: &str) -> Result<Vie
     })?;
     wait_for(&format!("the switcher to say {label}"), || {
         let _ = main.eval(
-            "location.hash.startsWith('#/setup') && [...document.querySelectorAll('a, button')].find(b => b.classList.contains('flow-close') || b.textContent === 'Finish later')?.click()",
+            "location.hash.startsWith('#/setup') && ([...document.querySelectorAll('.flow-close, [data-part=setup-step][data-step=done] button')].find(b => b.classList.contains('flow-close') || b.textContent === 'Go to Home') ?? document.querySelector('[data-part=setup-rail] li[data-step=done] button'))?.click()",
         );
         (switcher_says(main)?.as_str() == label).then_some(())
     })?;

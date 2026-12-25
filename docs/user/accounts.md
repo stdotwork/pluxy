@@ -55,8 +55,17 @@ pluxy account add pluxy/openai-compatible --input base_url=https://openrouter.ai
 For a local server that needs no key, leave the API key blank. `--label` gives the account a name,
 and `--quota-only` adds an account only to show its quota, never to serve requests.
 
+On a computer linked to a home, a new account
+[goes to the home](devices.md#accounts-you-add-on-a-device); `--only-here` keeps it on this computer.
+
 If the sign-in is for an account pluxy already has, pluxy adds nothing and prints the command that
 puts the new sign-in on the existing account (`--update-existing`).
+
+### Claude subscriptions serve only Claude Code
+
+On a Claude subscription, Anthropic refuses most requests that do not come from Claude Code. pluxy does
+not disguise other tools as Claude Code. Such a request gets a 400 that says so, and the account goes on
+serving Claude Code. For other tools, add an Anthropic API key account.
 
 ### When core is on another computer
 
@@ -112,9 +121,11 @@ pluxy account list
 pluxy account show <id>
 ```
 
-`HEALTH` says whether an account can serve. When it cannot, `WHY` says what the provider said,
-`UNTIL` when pluxy tries it again, and `FIX` the command that brings it back, such as
-`pluxy account login <id>` for an expired sign-in. `pluxy glance` sums up what needs you.
+`HEALTH` says whether an account can serve. When it cannot, `WHY` says what the provider said, `UNTIL`
+when pluxy tries it again, and `FIX` the command that brings it back, such as
+`pluxy account login <id>` for an expired sign-in. An account that is `ok` can have a `WHY` and an
+`UNTIL` too, when only [one model waits or other accounts go first](routing.md#when-an-account-fails).
+`pluxy glance` sums up what needs you.
 
 ```bash
 pluxy account quota <id>
@@ -122,10 +133,11 @@ pluxy account quota-history <id> --since 7d
 pluxy account test <id>
 ```
 
-`pluxy account quota` reads the account's usage windows from the provider now. pluxy shows quota as
-the share left ("63% left") everywhere. `quota-history`
-shows the readings of the last 30 days. `pluxy account test` sends one small request; for a Claude
-subscription it only reads usage limits, unless you add `--model`.
+`pluxy account quota` reads the account's usage windows from the provider now. pluxy shows quota as the
+share left ("63% left") everywhere. `quota-history` shows the readings of the last 30 days.
+`pluxy account test` sends one small request; for a Claude subscription it only reads usage limits,
+unless you add `--model`. A model that answers can be used again at once, if the account was resting
+for it.
 
 ## Change an account
 

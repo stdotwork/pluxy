@@ -91,6 +91,6 @@ The panel shows extension pages from a second port. When you open the panel by a
 
 ## Wrong keys
 
-Five wrong keys in a row from one address block it for 30 minutes. A tool that keeps sending an old
-key can cause this; the log names the address. [security.md](../internals/security.md#wrong-keys) has
-the exact rules.
+Five different wrong keys in a row from one address block it for 30 minutes, and the log names the
+address. A tool that keeps sending one old key gets a 401 each time but blocks nobody.
+[security.md](../internals/security.md#wrong-keys) has the exact rules.

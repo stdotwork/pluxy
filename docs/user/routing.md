@@ -122,18 +122,27 @@ models, whose router picks a real model for each request; `pluxy model list` mar
   doubling. After 5 failures in a row at one provider's server (`routing.pause_provider_after`),
   pluxy pauses that provider for 5 seconds, then lets one request through to test it. Each test that
   fails doubles the pause, up to 5 minutes.
+- **No answer**: after a request that times out without a reply, the account goes last for a minute, and
+  for up to 5 minutes if it happens again. Until it answers, pluxy uses it only for requests no other
+  account can take. This comes before priority and the order of a fallback chain, so requests may go to
+  a chain's next model meanwhile. It does not apply when you set `routing.transient_error_cooldown_ms`.
 - **No connection**, such as when your network drops: when a connection fails at once, the account
   rests for 2 seconds at a time and the provider is not paused, so requests work again soon after
   your network is back.
+- **A model the account does not have**: pluxy sends that model to other accounts for 12 hours, and the
+  account goes on serving its other models. `pluxy account test <id> --model <model>` asks again sooner.
+- **One model's own limit**, such as Claude's weekly limit of one model: the account list shows when it
+  resets. pluxy keeps trying the model until then, since credit you add can open it sooner.
 - **A refused sign-in or key**: after three refusals in a row, the account is taken out and tried
   again after 30 minutes, then less and less often. A new sign-in or key brings it back at once.
 
 `pluxy account list` shows each account's state and the fix. `pluxy account clear <id>` ends its
-rest at once.
+rest at once. Time your computer sleeps counts toward every wait.
 
 When every account for a model is out of quota, the request fails with the time quota comes back.
 With `routing.quota_response_mode=retryable`, the client gets a plain 429 with `Retry-After`
-instead, which tells it to retry.
+instead, which tells it to retry. When the accounts wait because the provider failed, the client gets a
+503 with the provider's last error.
 
 pluxy does not spend paid extra usage once a plan's limits are used up, unless you allow it per
 account; see [Paid usage](accounts.md#paid-usage).

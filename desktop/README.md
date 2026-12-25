@@ -66,14 +66,14 @@ Before packaging a release, run `cargo run --locked --example validate-release-c
 
 ## The local build
 
-The local build is the app built to open and use on this computer (Linux x86_64, Windows x64, or
+The local build is the app built to open and use on this computer (Linux x86_64 or arm64, Windows x64, or
 macOS on Apple silicon or Intel), with a core, the provider extensions and the coding-tool add-ons
 inside. It builds only into a new or empty folder or an earlier local build, `local-build` by
 default. It stamps the SHA-256 of its add-on list into the app, so the add-ons it carries show as
 "Comes with pluxy" and turn on without a confirmation. It never updates itself, and the release
 validator refuses it.
 
-### Linux x86_64
+### Linux x86_64 and arm64
 
 Needs Go, Bun `1.4.3`, Rust, and the WebKitGTK 4.1 and libayatana-appindicator development packages.
 From the repository root:
@@ -124,7 +124,8 @@ The bundle is signed ad hoc, not with a Developer ID, and not notarised. The cor
 it is built, before the app records its size and SHA-256; the build then seals the bundle with
 `codesign --force --sign -` without `--deep`, so the core stays byte for byte the one recorded. The
 build stops if the core in the bundle or on the disk image differs from that record, since the app
-would refuse it as damaged.
+would refuse it as damaged. It also checks with `lipo`, in the bundle and on the disk image, that the app
+and the core are for this Mac's processor. A build that fails keeps the previous one.
 
 A copy built on the same Mac opens as it is. A copy downloaded from elsewhere, such as the disk image
 a macOS CI run keeps, is stopped the first time it opens: choose Open Anyway in System Settings >
@@ -139,11 +140,13 @@ an earlier one kept in the Keychain.
 
 ## Where the app keeps a management key
 
-For a core it runs itself, the app keeps no management key: it uses the local key core writes for
-this computer. For a core it connects to, a key the person asks it to keep goes to the system keyring
-(Secret Service, Keychain or Credential Manager) under a service named after the app's identifier, so
-the local build and an installed app never share a key. `connection.json`, in the app's config
-folder, then records only that the key is in the keyring.
+For a core it runs itself, the app keeps no management key: it uses the local key core writes for this
+computer. The same goes for a core it connects to on this computer when it finds that core's config
+(`src-tauri/src/local_core.rs`). For another core it connects to, a key the person asks it to keep goes
+to the system keyring (Secret Service, Keychain or Credential Manager) under a service named after the
+app's identifier, so the local build and an installed app never share a key. `connection.json`, in the
+app's config folder, then records only that the key is in the keyring. The key of a linked device's
+home is kept the same way, under `home:<address>`.
 
 Where there is no keyring the app can use, the key goes into `connection.json` itself, readable by the
 user only, and the app says so. A keyring that refuses the key (locked, prompt closed, access denied)
