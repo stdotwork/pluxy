@@ -38,7 +38,7 @@ The strategy decides which free account goes first:
 
 | Strategy | In the panel | What it does |
 | --- | --- | --- |
-| `soonest-reset` | Use the one with most to spare | Default. Uses the account whose usage window resets soonest, so quota that would reset unused is spent first. Accounts with no usage reading (most API keys) take turns after those with one. |
+| `soonest-reset` | Use the one with most to spare | Default. Uses the account with the most quota left for the time until it resets, so less goes unused, and avoids one about to hit its 5-hour limit. Accounts with no usage reading (most API keys) take turns after those with one. |
 | `round-robin` | Spread evenly | Each request goes to the next account in turn. |
 | `fill-first` | Use one, then the next | Uses the first account until it runs out, then the next. |
 | `least-active` | Use the least busy | Sends each request to the account serving the fewest requests now. |
@@ -58,7 +58,8 @@ pluxy keeps each conversation on the account it started on, so the provider's pr
 working. It recognises a conversation by the session ID the tool sends (Claude Code, Codex, OpenCode,
 Kilo Code and others do), or, for a tool that sends none, by the start of the conversation.
 Subagents that send their parent's session ID share its account. When the account runs out, the
-conversation moves once and stays where it moved.
+conversation moves once and stays where it moved, except that one a fallback chain moved from a
+subscription to an API key goes back once the subscription has quota again.
 
 A conversation keeps its account for an hour after its last request
 (`routing.session_affinity.ttl_ms`). Turn this off with

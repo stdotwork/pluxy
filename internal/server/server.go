@@ -46,8 +46,6 @@ type Stream interface {
 	Close()
 }
 
-type GenerateFunc func(ctx context.Context, account protocol.Account, req llm.Request) Stream
-
 type clientFormat struct {
 	format       string
 	parse        func(r *http.Request, body []byte) (llm.Request, error)
