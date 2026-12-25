@@ -313,6 +313,11 @@ func (c *Client) Accounts(ctx context.Context) ([]Account, error) {
 
 func ChainPath(name string) string { return "/chains/" + url.PathEscape(name) }
 
+func StandInPath(provider string) string {
+	publisher, name, _ := strings.Cut(provider, "/")
+	return "/outages/" + url.PathEscape(publisher) + "/" + url.PathEscape(name) + "/stand-in"
+}
+
 func SessionPinPath(session string) string { return "/session-pins/" + url.PathEscape(session) }
 
 func (c *Client) Packages(ctx context.Context) ([]Package, error) {

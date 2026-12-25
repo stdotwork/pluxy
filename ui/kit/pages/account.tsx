@@ -55,6 +55,7 @@ import { planOf } from "./home.helpers";
 import { RenameDialog } from "./renameDialog";
 import { RequestLines } from "./requestLines";
 import { servingKind } from "./routing.helpers";
+import { TurnOffButton } from "./rowActions";
 import { useInUse, useTurns } from "./turns";
 import { WhoMayUse, whoTitle } from "./whoMayUse";
 import { canRule, ruleOf } from "./whoMayUse.helpers";
@@ -396,25 +397,23 @@ function Loaded(props: {
                 {t("rename")}
               </BaseButton>
               {on ? (
-                <BaseButton
-                  size="small"
-                  icon="circlePause"
+                <TurnOffButton
+                  account={a}
+                  label={t("turnOff")}
+                  text={t("turnOff")}
                   busy={act.busy}
-                  onClick={() => act.run(() => api.setDisabled(a.id, true))}
-                >
-                  {t("turnOff")}
-                </BaseButton>
+                  turnOff={(until) => act.run(() => api.setDisabled(a.id, true, until))}
+                />
               ) : null}
             </>
           ) : (a.source === "config" || a.source === "home") && on ? (
-            <BaseButton
-              size="small"
-              icon="circlePause"
+            <TurnOffButton
+              account={a}
+              label={t("turnOff")}
+              text={t("turnOff")}
               busy={act.busy}
-              onClick={() => act.run(() => api.setDisabled(a.id, true))}
-            >
-              {t("turnOff")}
-            </BaseButton>
+              turnOff={(until) => act.run(() => api.setDisabled(a.id, true, until))}
+            />
           ) : undefined
         }
       />

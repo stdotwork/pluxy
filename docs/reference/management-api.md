@@ -187,7 +187,7 @@ of account IDs. `null` takes either off. A new key's end cannot be in the past; 
 | `exhausted` | A usage window is used up, or only paid usage is left and `spend_paid_usage` is off | At the reset, or when a quota reading finds room |
 | `needs_login` | The provider refuses the sign-in or key | After a new sign-in or key, or when a retry at `next_check` works |
 | `banned` | The provider closed, suspended or refused the account | When a check at `next_check` works, or a person turns it on again |
-| `disabled` | Turned off by a person | When turned on |
+| `disabled` | Turned off by a person | When turned on, or at `disabled_until` if it was turned off until a time |
 | `waiting_for_home` | A lent account whose token ended before the home sent a new one | When the home sends one |
 | `no_provider` | Its extension is not installed, is off or did not start | When the extension runs |
 | `broken` | Its credential file cannot be read | When the file is fixed and core restarts |
@@ -258,14 +258,15 @@ data: {"id":7,"type":"package.changed","at":"2026-12-01T10:00:02.5Z","data":{"id
 | `package.changed` | A package's state, version or error changed |
 | `package.log` | A package on trial wrote a log line |
 | `request.started`, `request.finished` | A client request was accepted, or ended with its usage record |
-| `account.changed` | An account's health, label or turned-off state changed, or it was added or removed |
+| `account.changed` | An account's health, label or turned-off state changed, or it was added or removed. `turned_back_on` is `true` when core turned it on at its `disabled_until` |
+| `outage.changed` | A provider started failing, a model started or stopped standing in for it, or the outage is over (`over`), with `answered` when the provider replied again |
 | `quota.updated` | Core read an account's quota, or a reply showed it |
 | `config.changed` | A new config revision changed the listed `sections` |
 | `core.started` | Core started or reloaded |
 | `notification` | A package raised a notification |
 | `ext.<package>.<event>` | A package sent [an event of its own](protocol.md#host-calls) |
 | `pieces.changed` | The pieces in the listed `slots` changed |
-| `client.changed` | A coding tool was connected or disconnected, its agent tools changed, or an update of its settings was made or offered |
+| `client.changed` | A coding tool was connected or disconnected, its agent tools changed, an update of its settings was made or offered, or an edit of its settings file changed whether it uses pluxy |
 | `device.asked`, `devices.changed` | On a home: a device asked to link, or what `GET /devices` shows changed |
 | `computers.running` | The requests running on this core, or on one of its devices, changed. Holds them whole |
 | `link.changed` | On a device: what `GET /link` shows changed |
@@ -330,6 +331,7 @@ Served by `manageroute.go`, `managechains.go`, `manageusage.go`, `managelogs.go`
 | `GET /route?model=<name>` | The accounts a request would try now, in order, and why each other one is left out. `key=<tool or key ID>` answers for that tool or client key, and `key` in the reply says which it was and whether it ended. Without it no account is left out for [who may use it](../user/accounts.md#who-may-use-an-account). Sends nothing |
 | `GET /routing/strategies` | Built-in and package strategies |
 | `GET /chains`; `PUT`, `DELETE /chains/{name}` | Fallback chains |
+| `GET /outages`; `PUT`, `DELETE /outages/{publisher}/{name}/stand-in` | The providers pluxy holds back because they failed several requests in a row, for a reason other than a limit or a sign-in: since when, how many requests failed, whether other providers answered since, and models that can stand in. `PUT` with a `model` sends the provider's requests to it until the provider recovers; `DELETE` ends that sooner. A stand-in is not kept over a restart |
 | `GET /session-pins`; `PUT`, `DELETE /session-pins/{session}` | Session pins |
 | `GET /requests`, `POST /requests/{trace}/cancel` | Requests being served now. `progress_at` is when the current attempt last uploaded something or heard from the upstream, to within 10 seconds, and `replying` says whether its reply has started. `state` is `uploading`, `waiting` or `replying`; while uploading, `upload` has the bytes `sent` and the `size`. `upload_link` is there while the upload link is full, with the `requests` that wait on it, its `bytes_per_second` and a `notice` to show |
 | `GET /usage`, `/usage/events`, `/usage/export`; `POST /usage/import` | Totals, single requests, and moving usage between cores |

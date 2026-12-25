@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/stdotwork/pluxy/internal/private"
 )
@@ -22,17 +23,22 @@ const (
 type turnedOffFile struct {
 	Format   *int     `json:"format"`
 	Accounts []string `json:"accounts"`
+	Until    offTimes `json:"until,omitempty"`
 }
+
+type offTimes map[string]time.Time
+
+type offAccounts map[string]*time.Time
 
 type turnedOff struct {
 	path string
 
 	mu  sync.Mutex
-	ids map[string]bool
+	ids offAccounts
 }
 
 func newTurnedOff(stateDir string) *turnedOff {
-	t := &turnedOff{path: filepath.Join(stateDir, turnedOffFileName), ids: map[string]bool{}}
+	t := &turnedOff{path: filepath.Join(stateDir, turnedOffFileName), ids: offAccounts{}}
 	ids, err := readTurnedOff(t.path)
 	if err != nil {
 		log.Printf("error: accounts turned off: %v, so every account set in the config is on", err)
@@ -42,8 +48,8 @@ func newTurnedOff(stateDir string) *turnedOff {
 	return t
 }
 
-func readTurnedOff(path string) (map[string]bool, error) {
-	ids := map[string]bool{}
+func readTurnedOff(path string) (offAccounts, error) {
+	ids := offAccounts{}
 	b, err := private.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return ids, nil
@@ -61,31 +67,52 @@ func readTurnedOff(path string) (map[string]bool, error) {
 		return nil, fmt.Errorf("%s has format %d, and this core reads format %d", path, *f.Format, turnedOffFileFormat)
 	}
 	for _, id := range f.Accounts {
-		ids[id] = true
+		ids[id] = nil
+		if until, timed := f.Until[id]; timed {
+			ids[id] = &until
+		}
 	}
 	return ids, nil
 }
 
 func (t *turnedOff) has(id string) bool {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	return t.ids[id]
+	off, _ := t.when(id)
+	return off
 }
 
-func (t *turnedOff) set(id string, off bool, exists func(id string) bool) error {
+func (t *turnedOff) when(id string) (off bool, until *time.Time) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	until, off = t.ids[id]
+	return off, until
+}
+
+func (t *turnedOff) due(now time.Time) []string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var ids []string
+	for id, until := range t.ids {
+		if until != nil && !until.After(now) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+func (t *turnedOff) set(id string, off bool, until *time.Time, exists func(id string) bool) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if off && !exists(id) {
 		return fmt.Errorf("the config has no account %q", id)
 	}
-	next := map[string]bool{}
-	for k := range t.ids {
+	next := offAccounts{}
+	for k, v := range t.ids {
 		if exists(k) {
-			next[k] = true
+			next[k] = v
 		}
 	}
 	if off {
-		next[id] = true
+		next[id] = until
 	} else {
 		delete(next, id)
 	}
@@ -96,7 +123,7 @@ func (t *turnedOff) forget(exists func(id string) bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	next := maps.Clone(t.ids)
-	maps.DeleteFunc(next, func(id string, _ bool) bool { return !exists(id) })
+	maps.DeleteFunc(next, func(id string, _ *time.Time) bool { return !exists(id) })
 	if len(next) == len(t.ids) {
 		return
 	}
@@ -105,10 +132,16 @@ func (t *turnedOff) forget(exists func(id string) bool) {
 	}
 }
 
-func (t *turnedOff) save(next map[string]bool) error {
+func (t *turnedOff) save(next offAccounts) error {
 	format := turnedOffFileFormat
 	ids := append([]string{}, slices.Sorted(maps.Keys(next))...)
-	b, err := json.MarshalIndent(turnedOffFile{Format: &format, Accounts: ids}, "", "  ")
+	times := offTimes{}
+	for id, until := range next {
+		if until != nil {
+			times[id] = *until
+		}
+	}
+	b, err := json.MarshalIndent(turnedOffFile{Format: &format, Accounts: ids, Until: times}, "", "  ")
 	if err != nil {
 		return err
 	}

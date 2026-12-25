@@ -100,8 +100,8 @@ type Management struct {
 	cfg               func() *Config
 	creds             *cred.Manager
 	Check             func(id string) *AccountCheck
-	TurnedOff         func(id string) bool
-	TurnOff           func(id string, off bool) error
+	TurnedOff         func(id string) (off bool, until *time.Time)
+	TurnOff           func(id string, off bool, until *time.Time) error
 	ConfigFileOnly    func() string
 	EditConfigAccount func(w http.ResponseWriter, read *Config, id string, fields map[string]json.RawMessage) bool
 	ReadsOnlyQuota    func(extension string) bool
@@ -439,7 +439,7 @@ func (m *Management) view(r cred.Record) AccountView {
 		source = "home"
 	}
 	v := AccountView{ID: r.ID, Name: r.Name(), Source: source, Extension: r.Extension, Kind: r.Credential.Kind, State: r.State,
-		Disabled: r.Disabled, Reason: r.Reason, Label: r.Label, Version: r.Version, SignIn: r.SignInID(), ExpiresAt: r.Credential.ExpiresAt,
+		Disabled: r.Disabled, DisabledUntil: r.OffUntil, Reason: r.Reason, Label: r.Label, Version: r.Version, SignIn: r.SignInID(), ExpiresAt: r.Credential.ExpiresAt,
 		Refreshable: m.creds.Refreshable(r), RenewalError: m.creds.LastRenewalError(r)}
 	created, updated := r.CreatedAt, r.UpdatedAt
 	v.CreatedAt, v.UpdatedAt = &created, &updated
@@ -459,7 +459,7 @@ func (m *Management) view(r cred.Record) AccountView {
 	if lasts {
 		why = fmt.Sprintf("%s; its current sign-in still works until %s", cmp.Or(why, "the provider refused to renew the sign-in"), until.Format(time.RFC3339))
 	}
-	hold := route.Hold{Disabled: r.Disabled, NeedsLogin: r.State == cred.StateReauth, OnHold: r.State == cred.StateHeld, WaitingForHome: waiting, Why: why}
+	hold := route.Hold{Disabled: r.Disabled, OffUntil: r.OffUntil, NeedsLogin: r.State == cred.StateReauth, OnHold: r.State == cred.StateHeld, WaitingForHome: waiting, Why: why}
 	if gapWhy, action := m.providerGap(r.Extension, r.Home != ""); action != "" {
 		hold.NoProvider, hold.Why, hold.Action = true, gapWhy, action
 	}
@@ -572,8 +572,9 @@ func (m *Management) configView(a route.Account) AccountView {
 		}
 	}
 	var hold route.Hold
-	if m.TurnedOff != nil && m.TurnedOff(a.ID) {
-		v.Disabled, hold.Disabled = true, true
+	if m.TurnedOff != nil {
+		off, until := m.TurnedOff(a.ID)
+		v.Disabled, v.DisabledUntil, hold.Disabled, hold.OffUntil = off, until, off, until
 	}
 	if why, action := m.providerGap(a.Extension, false); action != "" {
 		hold.NoProvider, hold.Why, hold.Action = true, why, action
@@ -963,7 +964,12 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 		m.patchConfigured(w, cfg, id, cfgAcct, req)
 		return
 	}
-	var disabled, onlyHere *bool
+	turn, err := readSwitch(req)
+	if err != nil {
+		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	var onlyHere *bool
 	var onlyIf *management.AccountCondition
 	var label *string
 	var settings json.RawMessage
@@ -987,11 +993,7 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 			label = &l
 			continue
 		}
-		if name == "disabled" {
-			if err := json.Unmarshal(raw, &disabled); err != nil || disabled == nil {
-				respond.Error(w, http.StatusBadRequest, "invalid_request", "disabled must be true or false")
-				return
-			}
+		if name == "disabled" || name == "disabled_until" {
 			continue
 		}
 		if name == "only_here" {
@@ -1050,7 +1052,7 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 			return nil
 		})
 	}
-	if disabled == nil && label == nil && settings == nil && apiKey == "" && len(changes) == 0 {
+	if turn == nil && label == nil && settings == nil && apiKey == "" && len(changes) == 0 {
 		if onlyHere == nil {
 			respond.Error(w, http.StatusBadRequest, "invalid_request", "nothing to change: send disabled, only_here, label, settings, api_key or a routing field")
 			return
@@ -1104,13 +1106,13 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	replaced, rec, err := m.creds.UpdateAccount(id, nil, change, disabled, label)
+	replaced, rec, err := m.creds.UpdateAccount(id, nil, change, turn, label)
 	if err != nil {
 		writeCredError(w, err)
 		return
 	}
 	m.accountChanged(r, replaced, rec)
-	if disabled != nil && !*disabled && m.state != nil {
+	if turn != nil && !turn.Off && m.state != nil {
 		m.state.Unban(id)
 	}
 	if onlyHere != nil && !*onlyHere {
@@ -1118,6 +1120,36 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.view(rec)})
+}
+
+func readSwitch(req map[string]json.RawMessage) (*cred.Switch, error) {
+	raw, sent := req["disabled"]
+	rawUntil, timed := req["disabled_until"]
+	if !sent && !timed {
+		return nil, nil
+	}
+	var off *bool
+	if sent && (json.Unmarshal(raw, &off) != nil || off == nil) {
+		return nil, errors.New("disabled must be true or false")
+	}
+	var until *time.Time
+	if timed && json.Unmarshal(rawUntil, &until) != nil {
+		return nil, errors.New("disabled_until must be a time such as 2026-12-27T09:00:00+11:00, or null")
+	}
+	if until != nil && (off == nil || !*off) {
+		return nil, errors.New("disabled_until goes with disabled set to true")
+	}
+	if until != nil && !until.After(time.Now()) {
+		return nil, errors.New("disabled_until must be in the future")
+	}
+	if off == nil {
+		return nil, errors.New("disabled_until goes with disabled")
+	}
+	if until != nil {
+		utc := until.UTC()
+		until = &utc
+	}
+	return &cred.Switch{Off: *off, Until: until}, nil
 }
 
 func (m *Management) setOnlyHere(w http.ResponseWriter, id string, only bool, onlyIf *management.AccountCondition) {
@@ -1139,20 +1171,19 @@ func (m *Management) setOnlyHere(w http.ResponseWriter, id string, only bool, on
 }
 
 func (m *Management) patchConfigured(w http.ResponseWriter, cfg *Config, id string, a route.Account, req map[string]json.RawMessage) {
-	var disabled *bool
-	if raw, has := req["disabled"]; has {
-		if json.Unmarshal(raw, &disabled) != nil || disabled == nil {
-			respond.Error(w, http.StatusBadRequest, "invalid_request", "disabled must be true or false")
-			return
-		}
+	turn, err := readSwitch(req)
+	if err != nil {
+		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
 	}
 	fields := maps.Clone(req)
 	delete(fields, "disabled")
-	if disabled == nil && len(fields) == 0 {
+	delete(fields, "disabled_until")
+	if turn == nil && len(fields) == 0 {
 		respond.Error(w, http.StatusBadRequest, "invalid_request", "nothing to change: send disabled, settings or a routing field")
 		return
 	}
-	if disabled != nil && *disabled && m.TurnOff == nil {
+	if turn != nil && turn.Off && m.TurnOff == nil {
 		m.stored(w, id)
 		return
 	}
@@ -1162,17 +1193,17 @@ func (m *Management) patchConfigured(w http.ResponseWriter, cfg *Config, id stri
 			return
 		}
 	}
-	if disabled == nil {
+	if turn == nil {
 		respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.configView(a)})
 		return
 	}
 	if m.TurnOff != nil {
-		if err := m.TurnOff(id, *disabled); err != nil {
+		if err := m.TurnOff(id, turn.Off, turn.Until); err != nil {
 			respond.Error(w, http.StatusInternalServerError, "internal", fmt.Sprintf("account %q could not be changed: %v", id, err))
 			return
 		}
 	}
-	if !*disabled && m.state != nil {
+	if !turn.Off && m.state != nil {
 		m.state.Unban(id)
 	}
 	respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.configView(a)})

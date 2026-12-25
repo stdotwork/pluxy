@@ -185,7 +185,7 @@ func TestTheTurnedOffFileDropsAnAccountTheConfigNoLongerHas(t *testing.T) {
 
 func TestTurningOffAnAccountTheConfigDoesNotHaveIsRefused(t *testing.T) {
 	off := newTurnedOff(t.TempDir())
-	if err := off.set("gone", true, func(string) bool { return false }); err == nil || off.has("gone") {
+	if err := off.set("gone", true, nil, func(string) bool { return false }); err == nil || off.has("gone") {
 		t.Fatalf("set(gone) = %v, has = %v, want an error and nothing turned off", err, off.has("gone"))
 	}
 }

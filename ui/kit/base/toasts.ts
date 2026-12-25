@@ -7,7 +7,15 @@ export const MAX_TOASTS = 5;
 export type ToastTone = "good" | "warn" | "bad" | "info";
 
 export type ToastInput =
-  | { kind: "note"; tone: ToastTone; title: string; body?: string; source?: string; select?: string }
+  | {
+      kind: "note";
+      tone: ToastTone;
+      title: string;
+      body?: string;
+      source?: string;
+      select?: string;
+      stays?: "until dismissed";
+    }
   | {
       kind: "undo";
       title: string;
@@ -28,6 +36,7 @@ interface Clock {
 export function staysFor(input: ToastInput): number | undefined {
   if (input.kind === "undo")
     return input.stays === "until dismissed" ? undefined : (input.stays ?? UNDO_STAYS_MS);
+  if (input.stays) return undefined;
   return input.tone === "bad" || input.tone === "warn" ? undefined : SUCCESS_STAYS_MS;
 }
 

@@ -139,6 +139,8 @@ var listingSteps = map[string]listingStep{
 	"ext try":             {status: http.StatusNotFound, next: installSourceNext},
 	"theme show":          {status: http.StatusNotFound, next: "pluxy theme list shows the stored themes"},
 	"theme remove":        {status: http.StatusNotFound, next: "pluxy theme list shows the stored themes"},
+	"outage stand-in":     {status: http.StatusConflict, next: "pluxy outage list shows the providers that are failing"},
+	"outage end":          {status: http.StatusNotFound, next: "pluxy outage list shows the providers that are failing"},
 	"chain remove":        {status: http.StatusNotFound, next: "pluxy chain list shows the chains"},
 }
 

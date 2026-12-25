@@ -1024,6 +1024,21 @@ func (m *Manager) SetDisabled(id string, disabled bool) (Record, error) {
 	return m.SetAccount(id, nil, &disabled, nil)
 }
 
+type Switch struct {
+	Off   bool
+	Until *time.Time
+}
+
+func (m *Manager) TurnOnDue(id string, now time.Time) (before, after Record, err error) {
+	due := func(r Record) error {
+		if !r.Disabled || r.OffUntil == nil || r.OffUntil.After(now) {
+			return fmt.Errorf("%w: account %q is not due to turn on", ErrConflict, id)
+		}
+		return nil
+	}
+	return m.UpdateAccount(id, due, nil, &Switch{}, nil)
+}
+
 func (m *Manager) SetAccount(id string, change func(*route.Account) error, disabled *bool, label *string) (Record, error) {
 	var with func(*route.Account, Record) error
 	if change != nil {
@@ -1033,17 +1048,21 @@ func (m *Manager) SetAccount(id string, change func(*route.Account) error, disab
 }
 
 func (m *Manager) SetAccountWith(id string, change func(*route.Account, Record) error, disabled *bool, label *string) (Record, error) {
-	_, next, err := m.UpdateAccount(id, nil, change, disabled, label)
+	var turn *Switch
+	if disabled != nil {
+		turn = &Switch{Off: *disabled}
+	}
+	_, next, err := m.UpdateAccount(id, nil, change, turn, label)
 	return next, err
 }
 
-func (m *Manager) UpdateAccount(id string, check func(Record) error, change func(*route.Account, Record) error, disabled *bool, label *string) (replaced, next Record, err error) {
+func (m *Manager) UpdateAccount(id string, check func(Record) error, change func(*route.Account, Record) error, turn *Switch, label *string) (replaced, next Record, err error) {
 	for {
 		cur, ok := m.store.Get(id)
 		if !ok {
 			return Record{}, Record{}, noAccount(id)
 		}
-		if cur.Home != "" && (change != nil || label != nil || disabled == nil) {
+		if cur.Home != "" && (change != nil || label != nil || turn == nil) {
 			return Record{}, cur, leasedError(id)
 		}
 		if check != nil {
@@ -1077,8 +1096,11 @@ func (m *Manager) UpdateAccount(id string, check func(Record) error, change func
 				r.newSignIn(false)
 				r.Credential.APIKey = newKey
 			}
-			if disabled != nil {
-				r.Disabled = *disabled
+			if turn != nil {
+				r.Disabled, r.OffUntil = turn.Off, nil
+				if turn.Off {
+					r.OffUntil = turn.Until
+				}
 			}
 			if label != nil {
 				r.setLabel(*label)
@@ -1193,7 +1215,7 @@ func (m *Manager) movedCopies(home string) map[string][]Record {
 func (m *Manager) borrow(home string, r Record, copies []Record) (Record, error) {
 	id, keeps := "", len(copies) > 0
 	if keeps {
-		id, r.Disabled, r.MovedFrom, r.EarlierMoves = copies[0].ID, copies[0].Disabled, copies[0].MovedFrom, copies[0].EarlierMoves
+		id, r.Disabled, r.OffUntil, r.MovedFrom, r.EarlierMoves = copies[0].ID, copies[0].Disabled, copies[0].OffUntil, copies[0].MovedFrom, copies[0].EarlierMoves
 	} else {
 		id, keeps = m.store.KeptID(home, r)
 	}

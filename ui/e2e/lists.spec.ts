@@ -136,6 +136,9 @@ async function openOwnAccount(page: Page, id: string) {
 const turnOff = (page: Page) =>
   page.locator('[data-part="header-actions"]').getByRole("button", { name: "Turn off", exact: true });
 
+const untilITurnItOn = (page: Page) =>
+  page.getByRole("menuitem", { name: "Until I turn it on", exact: true }).click();
+
 const watchBusyMarks = (page: Page) =>
   page.evaluate(() => {
     const w = window as unknown as { busyMarks: number };
@@ -182,6 +185,7 @@ test("a working button keeps its label and width, shows a mark after a moment an
     return initial;
   });
   await button.click();
+  await untilITurnItOn(page);
   await expect(button).toHaveAttribute("aria-busy", "true");
   await expect(button).toHaveText("Turn off");
   const mark = button.locator(".b-button-spinner");
@@ -217,6 +221,7 @@ test("a button whose action answers at once never shows the mark", async ({ page
   await watchBusyMarks(page);
   const changed = page.waitForResponse((r) => r.request().method() === "PATCH");
   await turnOff(page).click();
+  await untilITurnItOn(page);
   await changed;
   await expect(turnOff(page)).not.toHaveAttribute("aria-busy", "true");
   await page.waitForTimeout(400);
@@ -237,6 +242,7 @@ test("with reduced motion the busy mark stands still", async ({ page }) => {
   });
   const button = turnOff(page);
   await button.click();
+  await untilITurnItOn(page);
   const mark = button.locator(".b-button-spinner");
   await expect
     .poll(() => mark.evaluate((m) => Number.parseFloat(getComputedStyle(m).opacity)))

@@ -5,6 +5,8 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"os"
+	"path"
+	"path/filepath"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/usage"
@@ -125,6 +127,7 @@ func poolAccounts(now time.Time) []poolAccount {
 }
 
 func poolConfig(cfg map[string]any, setup *demoSetup, dir string) error {
+	setup.dir = dir
 	ids, err := setup.keyIDs(dir)
 	if err != nil {
 		return err
@@ -142,7 +145,7 @@ func poolConfig(cfg map[string]any, setup *demoSetup, dir string) error {
 }
 
 func seedPool(base, key string, setup *demoSetup) error {
-	d := &demo{base: base, key: key, http: &http.Client{Timeout: startTimeout}, rng: rand.New(rand.NewPCG(20261201, 11)), now: setup.now}
+	d := &demo{dir: setup.dir, base: base, key: key, http: &http.Client{Timeout: startTimeout}, rng: rand.New(rand.NewPCG(20261201, 11)), now: setup.now}
 	if err := d.loginPool(); err != nil {
 		return err
 	}
@@ -154,7 +157,7 @@ func seedPool(base, key string, setup *demoSetup) error {
 
 func (d *demo) loginPool() error {
 	for _, a := range poolAccounts(d.now) {
-		settings := map[string]any{"plan": a.plan}
+		settings := map[string]any{"plan": a.plan, "down_file": filepath.Join(d.dir, "down-"+path.Base(a.extension))}
 		if log := os.Getenv("PANELCORE_QUOTA_LOG"); log != "" {
 			settings["quota_log"] = log
 		}

@@ -174,6 +174,6 @@ test("a toast body keeps its line breaks, and the toast stack scrolls instead of
     return css.slice(at, css.indexOf("}", at));
   };
   expect(rule(".b-toast-body")).toContain("white-space: pre-line");
-  expect(rule(".b-toast-stack")).toMatch(/max-height: calc\(100dvh/);
+  expect(rule(".b-toast-stack")).toMatch(/max-height: 40dvh/);
   expect(rule(".b-toast-stack")).toContain("overflow-y: auto");
 });

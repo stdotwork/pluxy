@@ -46,6 +46,7 @@ type pause struct {
 	probe     uint64
 	reason    *llm.Error
 	seen      time.Time
+	failing   failing
 }
 
 type cut struct {
@@ -196,7 +197,7 @@ func (s *State) upstreamOutcome(a *Account, seq uint64, e *llm.Error, now time.T
 		s.endRest(a, seq, now)
 		if p == nil {
 			if after > 0 {
-				s.pauses[key] = &pause{provider: a.Extension, answered: seq, seen: now}
+				s.pauses[key] = &pause{provider: a.Extension, answered: seq, seen: now, failing: failing{answeredAt: now}}
 			}
 			return false, false
 		}
@@ -207,7 +208,8 @@ func (s *State) upstreamOutcome(a *Account, seq uint64, e *llm.Error, now time.T
 			log.Printf("routing: %s is answering again: pluxy no longer holds back its accounts", p.provider)
 			s.notify()
 		}
-		*p = pause{provider: p.provider, answered: max(p.answered, seq), seen: now}
+		*p = pause{provider: p.provider, answered: max(p.answered, seq), seen: now, failing: failing{answeredAt: now}}
+		s.dropStandInLocked(p.provider)
 		return false, false
 	}
 	if p == nil {
@@ -221,6 +223,7 @@ func (s *State) upstreamOutcome(a *Account, seq uint64, e *llm.Error, now time.T
 		return false, false
 	}
 	p.reason = Brief(e)
+	p.failing.add(a.ID, e, now)
 	if seq != 0 && seq == p.probe {
 		p.probe, p.level, p.fails = 0, p.level+1, p.fails+1
 		p.until = now.Add(pauseLength(p.level))
@@ -299,6 +302,7 @@ func (s *State) clearPause(a *Account) bool {
 		return false
 	}
 	*p = pause{provider: p.provider, answered: s.seq, seen: p.seen}
+	s.dropStandInLocked(p.provider)
 	s.notify()
 	return true
 }

@@ -20,7 +20,7 @@ const ManagementPrefix = server.ManagementPrefix + "/"
 func (c *Core) newManagement() *server.Management {
 	m := server.NewManagement(c.Config, c.creds, c.state)
 	m.Check = c.checks.result
-	m.TurnedOff = c.off.has
+	m.TurnedOff = c.off.when
 	m.TurnOff = c.setConfigAccountOff
 	m.ConfigFileOnly = c.configAccountsFileOnly
 	m.EditConfigAccount = c.editConfigAccount
@@ -51,6 +51,7 @@ func (c *Core) Management() *server.Management {
 	c.handleAccounts(m)
 	c.handleRoute(m)
 	c.handleChains(m)
+	c.handleOutages(m)
 	c.handleConfig(m)
 	c.handleConfigHistory(m)
 	c.handleUsage(m)
