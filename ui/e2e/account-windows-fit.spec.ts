@@ -194,8 +194,13 @@ for (const view of WIDTHS) {
           }
 
           await goTo(page, "Home");
-          await expect(page.locator('[data-part="home-provider"] .b-meter-reset').first()).toBeVisible();
-          await expectWhole(page, "Home");
+          await expect(page.locator('[data-part="home-account"] .ha-when').first()).toBeVisible();
+          const cut = await page
+            .locator('[data-part="home-account"] :is(.ha-left, .ha-when, .ha-end)')
+            .evaluateAll((ends) =>
+              ends.filter((end) => end.scrollWidth > end.clientWidth).map((end) => end.textContent),
+            );
+          expect(cut, "Home").toEqual([]);
         } finally {
           await context.close();
         }

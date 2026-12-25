@@ -55,6 +55,31 @@ func localKey(t *testing.T, configPath string) string {
 	return strings.TrimSpace(string(b))
 }
 
+func TestFirstStartOnAFreePortWritesThePortItListensOn(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "config.json")
+	base, logs, err := startCoreArgv(t, filepath.Join(binDir, "pluxy"), "serve", "-config", path, "-port", "0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Listen string `json:"listen"`
+	}
+	if err := json.Unmarshal(b, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if base != "http://"+cfg.Listen {
+		t.Errorf("core listens on %s, the config it wrote says %s", base, cfg.Listen)
+	}
+	if said := logs.waitFor(t, "first-run setup"); strings.Contains(said, "--url") {
+		t.Errorf("the start names an address the config already has: %s", said)
+	}
+}
+
 func TestFirstStartWritesConfigAndInstallsNothing(t *testing.T) {
 	t.Setenv("PLUXY_INIT_PORT", "0")
 	out := t.TempDir()

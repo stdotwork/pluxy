@@ -14,6 +14,8 @@ export interface ActiveRequest {
   provider?: string;
   upstream_model?: string;
   attempts?: number;
+  progress_at?: string;
+  replying?: boolean;
 }
 
 export interface ActiveRequestsReply {

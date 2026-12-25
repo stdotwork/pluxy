@@ -161,7 +161,7 @@ func refuseDrops(req llm.Request, tr *llm.Translation) error {
 
 func setField(body []byte, key string, v any) ([]byte, error) {
 	var m map[string]json.RawMessage
-	if err := jsonscan.Unmarshal(body, &m); err != nil {
+	if err := jsonscan.UnmarshalValid(body, &m); err != nil {
 		return nil, err
 	}
 	raw, err := jsonscan.Marshal(v)

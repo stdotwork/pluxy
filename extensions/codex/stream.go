@@ -22,6 +22,7 @@ type reporting struct {
 	*sdk.Stream
 	tr      *llm.Translation
 	headers map[string]string
+	owner   reasoningOwner
 }
 
 func (r *reporting) Send(ev llm.Event) error {
@@ -30,6 +31,9 @@ func (r *reporting) Send(ev llm.Event) error {
 		info.Translation = r.tr
 		info.Headers = r.headers
 		ev.Response = &info
+	}
+	if ev.Type == llm.EventItemEnd && ev.Opaque != nil {
+		seenReasoning.remember(reasoningMade, r.owner.key(ev.Opaque.Data))
 	}
 	return r.Stream.Send(ev)
 }

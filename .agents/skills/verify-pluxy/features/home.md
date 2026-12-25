@@ -1,7 +1,8 @@
 # Home
 
-The first page of the panel and the app: whether everything is serving, the accounts that need the
-person, the quota left, recent requests and why some failed, and cards from extensions.
+The first page of the panel and the app: what needs the person, a live map of tools, computers and AI
+services, today's figures against yesterday, every account with its quota, the latest requests, and
+cards from extensions.
 
 | Core | Journey |
 | --- | --- |
@@ -9,8 +10,8 @@ person, the quota left, recent requests and why some failed, and cards from exte
 | `pv up -first-run` | `home`: the empty page and where its account tiles lead |
 | `pv up -pieces` | `pieces`: cards from extensions, on Home and elsewhere ([extensions](extensions.md)) |
 
-Compare the page with `GET /accounts`, `GET /accounts/<id>/quota`, `GET /usage?since=...` and
-`GET /usage/events?failed=true`.
+Compare the page with `GET /accounts`, `GET /accounts/<id>/quota`, `GET /requests` and `GET /usage`:
+the map uses `flows=true` since midnight, the figures `bucket=1h&split=key` since yesterday.
 
 Look at the page at 390 px too: `PV_WIDTH=390`.
 
@@ -19,5 +20,5 @@ Look at the page at 390 px too: `PV_WIDTH=390`.
 - A tooltip can cover a card when the pointer rests on the page. Move it away first:
   `page.mouse.move(2, 2)`.
 - The fake accounts' quota resets are years away, so a plain `pv up` core shows no reset times.
-- A `-pool` core's week is written as usage totals, so the failure reasons cover fewer requests than
-  the totals count.
+- A `-pool` core's week is written as usage totals, so the latest requests are fewer than the
+  totals count.

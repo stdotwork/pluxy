@@ -64,6 +64,10 @@ the keys and tokens it knows of before writing it.
 
 ## Watch live
 
+Home in the panel shows your tools, computers and AI services as a map, with a dot for each running
+request. The list at the bottom says what each one is doing: waiting on a provider and for how long,
+being answered by an account, or gone quiet.
+
 ```bash
 pluxy events --type request.finished
 pluxy request list
@@ -71,7 +75,10 @@ pluxy request list
 
 `pluxy events` prints each event as it happens (requests starting and finishing, accounts changing
 state, quota readings, config changes) until Ctrl-C. `pluxy request list` shows the requests core is
-serving now, and `pluxy request cancel <trace>` stops one.
+serving now, and `pluxy request cancel <trace>` stops one. `waiting` means the provider has not started
+its reply, and `quiet 40s` that nothing has come from it for that long. A provider that stays quiet for
+a minute before its reply (`routing.timeouts.header_ms`) is given up, and the request goes to another
+account.
 
 ## Core's log
 

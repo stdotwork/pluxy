@@ -772,9 +772,9 @@ the archives it lists. Core looks for the others beside the index and refuses a 
 `index.json.sig` is missing. People install it with
 `pluxy ext install https://example.com/pluxy/index.json acme/themes`.
 
-Do not publish a registry as a GitHub release until
-[#218](https://github.com/stdotwork/pluxy/issues/218) is fixed. GitHub redirects each release asset to
-an address with another name, so core finds neither `index.json.sig` nor archives with relative names.
+A GitHub release works too: attach the same files to it, and people install it with
+`pluxy ext install github:owner/repo`. Core looks for the other files in the release `index.json` came
+from, not at the storage address GitHub redirects each asset to.
 
 ### Ship an update
 

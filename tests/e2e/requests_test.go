@@ -12,6 +12,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 type runningRequest struct {
@@ -27,6 +29,8 @@ type runningRequest struct {
 	Provider      string    `json:"provider"`
 	UpstreamModel string    `json:"upstream_model"`
 	Attempts      int       `json:"attempts"`
+	ProgressAt    time.Time `json:"progress_at"`
+	Replying      bool      `json:"replying"`
 }
 
 type watchedGate struct {
@@ -169,6 +173,52 @@ func TestRunningRequests(t *testing.T) {
 		}
 	})
 
+	t.Run("a request the upstream has not answered is waiting", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			if resp, err := streamRequest(ctx, c.base, "/v1/chat/completions", `{"model":"silent","stream":true,"messages":[{"role":"user","content":"hi"}]}`); err == nil {
+				resp.Body.Close()
+			}
+		}()
+		first := c.waitListed(t, 1)[0]
+		for deadline := time.Now().Add(10 * time.Second); first.Attempts == 0 && time.Now().Before(deadline); {
+			time.Sleep(10 * time.Millisecond)
+			first = c.waitListed(t, 1)[0]
+		}
+		time.Sleep(50 * time.Millisecond)
+		second := c.waitListed(t, 1)[0]
+		if first.Replying || second.Replying || first.ProgressAt.IsZero() || !second.ProgressAt.Equal(first.ProgressAt) {
+			t.Errorf("listed as\n %+v\nthen\n %+v\nwant it waiting with progress_at standing still", first, second)
+		}
+		cancel()
+		<-done
+		c.waitListed(t, 0)
+	})
+
+	t.Run("a WebSocket turn whose reply has started is replying", func(t *testing.T) {
+		conn, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(c.base, "http")+"/v1/responses",
+			&websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + clientKey}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.CloseNow()
+		if err := conn.Write(t.Context(), websocket.MessageText, []byte(`{"type":"response.create","model":"gated","input":[{"role":"user","content":"hi"}]}`)); err != nil {
+			t.Fatal(err)
+		}
+		got := c.waitListed(t, 1)[0]
+		for deadline := time.Now().Add(10 * time.Second); !got.Replying && time.Now().Before(deadline); {
+			time.Sleep(10 * time.Millisecond)
+			got = c.waitListed(t, 1)[0]
+		}
+		if !got.Replying || got.ProgressAt.IsZero() {
+			t.Errorf("listed as %+v, want it replying", got)
+		}
+		_ = conn.CloseNow()
+		c.waitListed(t, 0)
+	})
+
 	t.Run("cancelling a trace nobody is serving is not found", func(t *testing.T) {
 		b := c.expect(t, http.StatusNotFound, http.MethodPost, "/requests/20260101000000-0000000000000000/cancel", nil)
 		var e struct {
@@ -186,7 +236,10 @@ func TestRunningRequests(t *testing.T) {
 		if got.StartedAt.IsZero() || time.Since(got.StartedAt) > time.Minute || time.Since(got.StartedAt) < 0 {
 			t.Errorf("started_at = %v, want a moment ago", got.StartedAt)
 		}
-		got.StartedAt = time.Time{}
+		if got.ProgressAt.Before(got.StartedAt) || time.Since(got.ProgressAt) < 0 {
+			t.Errorf("progress_at = %v, want between the start, %v, and now", got.ProgressAt, got.StartedAt)
+		}
+		got.StartedAt, got.ProgressAt = time.Time{}, time.Time{}
 
 		var keys struct {
 			Keys []struct{ ID, Masked string } `json:"keys"`
@@ -204,7 +257,7 @@ func TestRunningRequests(t *testing.T) {
 			t.Fatalf("GET /accounts: %+v (error %v)", accounts, err)
 		}
 		want := runningRequest{ID: s.trace, Endpoint: "/v1/chat/completions", Format: "openai.chat", Stream: true, Model: "gated",
-			KeyID: keys.Keys[0].ID, ClientIP: "127.0.0.1", Account: accounts.Accounts[0].ID, Provider: "test/lifecycle", UpstreamModel: "gated", Attempts: 1}
+			KeyID: keys.Keys[0].ID, ClientIP: "127.0.0.1", Account: accounts.Accounts[0].ID, Provider: "test/lifecycle", UpstreamModel: "gated", Attempts: 1, Replying: true}
 		if got != want || s.trace == "" || want.KeyID == "" || want.Account != "acct" {
 			t.Errorf("listed as\n %+v\nwant\n %+v", got, want)
 		}
@@ -275,10 +328,10 @@ func TestRunningRequests(t *testing.T) {
 		target := []string{"--url", c.base, "--key", managementKey}
 		r := runCLI(t, nil, append([]string{"requests"}, target...)...)
 		lines := strings.Split(strings.TrimSpace(r.stdout), "\n")
-		if r.code != 0 || len(lines) != 2 || strings.Join(strings.Fields(lines[0]), " ") != "AGE MODEL ACCOUNT KEY ENDPOINT TRACE" {
+		if r.code != 0 || len(lines) != 2 || strings.Join(strings.Fields(lines[0]), " ") != "AGE STATE MODEL ACCOUNT KEY ENDPOINT TRACE" {
 			t.Fatalf("pluxy requests: exit %d, stdout %q, stderr %q", r.code, r.stdout, r.stderr)
 		}
-		if f := strings.Fields(lines[1]); len(f) != 6 || f[1] != "gated" || f[2] != "acct" || f[4] != "/v1/chat/completions" || f[5] != s.trace {
+		if f := strings.Fields(lines[1]); len(f) != 7 || f[1] != "replying" || f[2] != "gated" || f[3] != "acct" || f[5] != "/v1/chat/completions" || f[6] != s.trace {
 			t.Errorf("pluxy requests row = %q, want the held request %s", lines[1], s.trace)
 		}
 		var listed struct {

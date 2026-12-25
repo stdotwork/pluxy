@@ -197,6 +197,16 @@
     background-color: var(--px-color-chart-6);
   }
 
+  [data-series="7"] {
+    fill: var(--px-color-chart-7);
+    background-color: var(--px-color-chart-7);
+  }
+
+  [data-series="8"] {
+    fill: var(--px-color-chart-8);
+    background-color: var(--px-color-chart-8);
+  }
+
   :focus-visible {
     outline: 2px solid var(--px-color-focus);
     outline-offset: 2px;

@@ -24,6 +24,8 @@ const PLACES = [
   { hash: "routing", list: ".order", shows: "Studio" },
 ];
 
+const MEASURED = ["work-max", "home-max", "codex-pro", "ag-ultra"];
+
 const metersOn = (list: Locator): Promise<Shown[]> =>
   list.locator('[data-part="meter"]').evaluateAll((found) =>
     found
@@ -101,6 +103,14 @@ test.describe("at every size", () => {
         settings: { ...(await settingsOf("work-max")), five_hour_percent: 0, weekly_percent: 0 },
       });
       await core.mgmt("GET", "/accounts/work-max/quota");
+      await page.route("**/v0/management/accounts", async (route) => {
+        const reply = await route.fetch();
+        const body: { accounts: { id: string }[] } = await reply.json();
+        const { pathname, hash } = new URL(page.url());
+        const few = pathname.startsWith("/panel") && hash === "#/home";
+        const accounts = few ? body.accounts.filter((a) => MEASURED.includes(a.id)) : body.accounts;
+        await route.fulfill({ response: reply, json: { ...body, accounts } });
+      });
       await openPanel(page, core, "/panel/#/home");
       await signIn(page, core);
       for (const { hash, list, shows } of PLACES) {
@@ -122,7 +132,7 @@ async function settingsOf(id: string): Promise<Record<string, unknown>> {
   return reply.body.account.settings;
 }
 
-test("only an account that is out has an empty bar on Home", async ({ page }) => {
+test("an account that is out says when it is back on Home, and the others what is left", async ({ page }) => {
   await page.route("**/v0/management/accounts", async (route) => {
     const reply = await route.fetch();
     const body: { accounts: { id: string }[] } = await reply.json();
@@ -140,12 +150,9 @@ test("only an account that is out has an empty bar on Home", async ({ page }) =>
   });
   await openPanel(page, core, "/panel/#/home");
   await signIn(page, core);
-  const track = (name: string) =>
-    page
-      .locator('[data-part="home-account"]')
-      .filter({ hasText: name })
-      .locator(".hq-word")
-      .evaluate((el) => getComputedStyle(el, "::before").content);
-  await expect.poll(() => track("Side project")).toBe('""');
-  await expect.poll(() => track("Home")).toBe("none");
+  const tile = (name: string) =>
+    page.locator('[data-part="home-account"]').filter({ has: page.locator(`[title="${name}"]`) });
+  await expect(tile("Home")).toContainText(/back \S/);
+  await expect(tile("Home").getByRole("meter")).toHaveAttribute("aria-valuenow", "0");
+  await expect(tile("Main")).toContainText(/\d+% *\S/);
 });

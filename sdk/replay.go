@@ -62,17 +62,21 @@ func (t replayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Method != http.MethodPost || req.GetBody == nil {
 		return t.next.RoundTrip(req)
 	}
-	var tookIdle, http2, wroteHeaders, replied, bodyFailed atomic.Bool
-	var took atomic.Pointer[time.Time]
+	var tookIdle, http2, replied, bodyFailed atomic.Bool
+	var took, wroteHeaders atomic.Pointer[time.Time]
 	trace := &httptrace.ClientTrace{
 		GetConn: func(string) { tookIdle.Store(false) },
 		GotConn: func(c httptrace.GotConnInfo) {
 			now := time.Now()
 			took.Store(&now)
+			wroteHeaders.Store(nil)
 			http2.Store(speaksHTTP2(c.Conn))
 			tookIdle.Store(c.Reused && c.WasIdle)
 		},
-		WroteHeaders:         func() { wroteHeaders.Store(true) },
+		WroteHeaders: func() {
+			now := time.Now()
+			wroteHeaders.Store(&now)
+		},
 		GotFirstResponseByte: func() { replied.Store(true) },
 	}
 	first := req.WithContext(httptrace.WithClientTrace(req.Context(), trace))
@@ -82,11 +86,18 @@ func (t replayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return checkBody(body, req.ContentLength, &bodyFailed), err
 	}
 	resp, err := t.next.RoundTrip(first)
-	if err == nil || !tookIdle.Load() || replied.Load() || req.Context().Err() != nil {
+	if err == nil || replied.Load() || bodyFailed.Load() || req.Context().Err() != nil {
 		return resp, err
 	}
 	var unacked unackedSocketError
-	if bodyFailed.Load() || errors.As(err, &unacked) || !connectionFailed(err, wroteHeaders.Load()) {
+	wrote := wroteHeaders.Load()
+	if errors.As(err, &unacked) {
+		if receivedEarlier := http2.Load() && wrote != nil && wrote.Before(unacked.since); receivedEarlier {
+			return nil, err
+		}
+		return t.sendUnreceived(req, err)
+	}
+	if !tookIdle.Load() || !connectionFailed(err, wrote != nil) {
 		return nil, err
 	}
 	showsWithin := staleShowsWithin
@@ -100,18 +111,46 @@ func (t replayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func (t replayTransport) sendAgain(req *http.Request, firstErr error) (*http.Response, error) {
+	resp, connected, err := t.sendOnNewConn(req, timeoutRecordFrom(req.Context()).markSendFailed)
+	switch {
+	case err == nil:
+		return resp, nil
+	case errors.Is(err, errNotSentAgain):
+		return nil, firstErr
+	case !connected:
+		return nil, fmt.Errorf("%v; no new connection to send the request again: %v", firstErr, err)
+	}
+	return nil, fmt.Errorf("%v; sent again on a new connection: %v", firstErr, err)
+}
+
+func (t replayTransport) sendUnreceived(req *http.Request, firstErr error) (*http.Response, error) {
+	resp, connected, err := t.sendOnNewConn(req, func() {})
+	switch {
+	case err == nil:
+		return resp, nil
+	case errors.Is(err, errNotSentAgain):
+		return nil, firstErr
+	case !connected:
+		return nil, neverSentError{fmt.Errorf("%v; no new connection to send the request again: %w", firstErr, err)}
+	}
+	return nil, fmt.Errorf("%v; sent again on a new connection: %w", firstErr, err)
+}
+
+var errNotSentAgain = errors.New("the request could not be prepared for a second send")
+
+func (t replayTransport) sendOnNewConn(req *http.Request, sending func()) (resp *http.Response, connected bool, err error) {
 	rt, err := t.newConn()
 	if err != nil {
-		return nil, firstErr
+		return nil, false, errNotSentAgain
 	}
 	body, err := req.GetBody()
 	if err != nil {
-		return nil, firstErr
+		return nil, false, errNotSentAgain
 	}
-	timeoutRecordFrom(req.Context()).markSendFailed()
+	sending()
 	ctx, cancel := context.WithCancel(req.Context())
 	noConnection := time.AfterFunc(resendConnectsWithin, cancel)
-	var connected atomic.Bool
+	var got atomic.Bool
 	again := req.WithContext(httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
 		TLSHandshakeStart: func() {
 			if noConnection.Stop() {
@@ -120,24 +159,21 @@ func (t replayTransport) sendAgain(req *http.Request, firstErr error) (*http.Res
 		},
 		GotConn: func(httptrace.GotConnInfo) {
 			noConnection.Stop()
-			connected.Store(true)
+			got.Store(true)
 		},
 	}))
 	again.Body = body
-	resp, err := rt.RoundTrip(again)
+	resp, err = rt.RoundTrip(again)
 	if err != nil {
 		noConnection.Stop()
 		cancel()
-		if !connected.Load() {
-			if errors.Is(err, context.Canceled) && req.Context().Err() == nil {
-				err = errResendTimedOut
-			}
-			return nil, fmt.Errorf("%v; no new connection to send the request again: %v", firstErr, err)
+		if !got.Load() && errors.Is(err, context.Canceled) && req.Context().Err() == nil {
+			err = errResendTimedOut
 		}
-		return nil, fmt.Errorf("%v; sent again on a new connection: %v", firstErr, err)
+		return nil, got.Load(), err
 	}
 	resp.Body = &closingBody{ReadCloser: resp.Body, done: cancel}
-	return resp, nil
+	return resp, true, nil
 }
 
 func speaksHTTP2(c net.Conn) bool {

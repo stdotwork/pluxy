@@ -811,6 +811,12 @@ func TestSocketTurnLeavesOutReasoningOfAnotherAccount(t *testing.T) {
 			if ev := turn(tc.body); tc.answered != (ev.Type == llm.EventFinish) {
 				t.Errorf("the turn ended with %s %+v, want it answered: %v", ev.Type, ev.Error, tc.answered)
 			}
+			if tc.answered {
+				if ev := turn(tc.body); ev.Type != llm.EventFinish {
+					t.Errorf("the next turn ended with %+v", ev.Error)
+				}
+				tc.sent++
+			}
 			f.mu.Lock()
 			defer f.mu.Unlock()
 			if len(f.received) != tc.sent {

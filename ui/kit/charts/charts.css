@@ -1,0 +1,450 @@
+@layer kit {
+  .ch-bars,
+  .ch-heat {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    font-size: 12px;
+  }
+
+  .ch-box {
+    position: relative;
+    min-width: 0;
+  }
+
+  .ch-box > svg,
+  .ch-spark {
+    display: block;
+    max-width: 100%;
+  }
+
+  .ch-grid,
+  .ch-axis {
+    stroke: var(--px-color-border);
+    stroke-width: 1;
+  }
+
+  .ch-axis {
+    stroke: var(--px-color-control-border);
+  }
+
+  .ch-tick-value {
+    fill: var(--px-color-text-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ch-hit {
+    fill: transparent;
+  }
+
+  .ch-column {
+    outline: none;
+  }
+
+  .ch-column[role="link"] {
+    cursor: pointer;
+  }
+
+  .ch-column[data-active] .ch-hit {
+    fill: var(--px-color-row-hover);
+  }
+
+  .ch-column:focus-visible .ch-hit {
+    stroke: var(--px-color-focus);
+    stroke-width: 2;
+  }
+
+  .ch-mark {
+    fill: var(--ch-colour);
+    transition: opacity var(--px-motion-duration) var(--px-motion-easing);
+  }
+
+  .ch-mark[data-dim] {
+    opacity: 0.2;
+  }
+
+  .ch-before {
+    stroke: var(--px-color-text-muted);
+    stroke-width: 1.5;
+    stroke-dasharray: 4 3;
+  }
+
+  .ch-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+  }
+
+  .ch-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 4px;
+    min-width: 0;
+    margin: 0 0 0 -8px;
+    padding: 0;
+    list-style: none;
+  }
+
+  .ch-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 16rem;
+    min-height: 24px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--px-shape-radius);
+    background: none;
+    color: var(--px-color-text-muted);
+    font: inherit;
+  }
+
+  .ch-legend-item > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  button.ch-legend-item {
+    cursor: pointer;
+  }
+
+  button.ch-legend-item:hover {
+    background: var(--px-color-row-hover);
+    color: var(--px-color-text);
+  }
+
+  .ch-swatch {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    background: var(--ch-colour);
+  }
+
+  .ch-key {
+    flex: none;
+    width: 10px;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--ch-colour);
+  }
+
+  .ch-key[data-before] {
+    width: 14px;
+    height: 0;
+    border-top: 2px dashed var(--px-color-text-muted);
+    border-radius: 0;
+    background: none;
+  }
+
+  .ch-tip {
+    position: absolute;
+    z-index: 3;
+    display: grid;
+    gap: 6px;
+    min-width: 11rem;
+    max-width: 18rem;
+    padding: 8px 12px;
+    border: var(--px-shape-border) solid var(--px-color-card-border);
+    border-radius: var(--px-shape-radius);
+    background: var(--px-color-overlay);
+    box-shadow: var(--px-shadow-overlay);
+    color: var(--px-color-text);
+    font-size: 12px;
+    line-height: 18px;
+    pointer-events: none;
+  }
+
+  .ch-tip-title,
+  .ch-tip-rows,
+  .ch-tip-rows dd {
+    margin: 0;
+  }
+
+  .ch-tip-title {
+    color: var(--px-color-text-muted);
+  }
+
+  .ch-tip-rows > div {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .ch-tip-rows dt {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    color: var(--px-color-text-muted);
+  }
+
+  .ch-tip-rows dd {
+    font-weight: var(--px-font-weight-medium);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .ch-tip-rows [data-strong] dt {
+    color: var(--px-color-text);
+  }
+
+  .ch-spark {
+    width: 100%;
+    overflow: visible;
+  }
+
+  .ch-spark path {
+    vector-effect: non-scaling-stroke;
+    stroke-linejoin: round;
+    stroke-linecap: round;
+    fill: none;
+  }
+
+  .ch-spark .ch-spark-line {
+    stroke: var(--ch-colour, var(--px-color-chart-heat));
+    stroke-width: 2;
+  }
+
+  .ch-spark .ch-spark-area {
+    fill: color-mix(in srgb, var(--ch-colour, var(--px-color-chart-heat)) 12%, transparent);
+  }
+
+  .ch-spark .ch-spark-before {
+    stroke: var(--px-color-chart-other);
+    stroke-width: 1.5;
+    stroke-dasharray: 3 4;
+  }
+
+  .ch-ring {
+    position: relative;
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+  }
+
+  .ch-ring svg {
+    grid-area: 1 / 1;
+    width: 100%;
+    height: 100%;
+  }
+
+  .ch-ring circle {
+    fill: none;
+    stroke-width: 4;
+  }
+
+  .ch-ring-track {
+    stroke: var(--px-color-meter-track);
+  }
+
+  .ch-ring-fill {
+    stroke: var(--px-color-chart-success);
+    stroke-linecap: round;
+  }
+
+  .ch-ring[data-tone="warn"] .ch-ring-fill {
+    stroke: var(--px-color-meter-mid);
+  }
+
+  .ch-ring[data-tone="danger"] .ch-ring-fill {
+    stroke: var(--px-color-meter-low);
+  }
+
+  .ch-ring[data-tone="danger"] .ch-ring-track {
+    stroke: color-mix(in srgb, var(--px-color-meter-low) 30%, transparent);
+  }
+
+  .ch-ring[data-tone="unread"] .ch-ring-track {
+    stroke-dasharray: 3 3;
+  }
+
+  .ch-ring-value {
+    grid-area: 1 / 1;
+    font-size: 12px;
+    font-weight: var(--px-font-weight-strong);
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+
+  .ch-heat-grid {
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .ch-heat-row {
+    display: grid;
+    grid-template-columns: 2.5rem repeat(var(--ch-columns), minmax(0, 1fr));
+    align-items: center;
+    gap: 3px;
+  }
+
+  .ch-heat-name,
+  .ch-heat-tick {
+    color: var(--px-color-text-muted);
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  .ch-heat-tick {
+    width: 0;
+    overflow: visible;
+    white-space: nowrap;
+  }
+
+  .ch-heat-cell {
+    height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: 3px;
+    background: var(--px-color-meter-track);
+  }
+
+  .ch-heat-cell[data-level="1"] {
+    background: color-mix(in srgb, var(--px-color-chart-heat) 25%, var(--px-color-surface));
+  }
+
+  .ch-heat-cell[data-level="2"] {
+    background: color-mix(in srgb, var(--px-color-chart-heat) 48%, var(--px-color-surface));
+  }
+
+  .ch-heat-cell[data-level="3"] {
+    background: color-mix(in srgb, var(--px-color-chart-heat) 72%, var(--px-color-surface));
+  }
+
+  .ch-heat-cell[data-level="4"] {
+    background: var(--px-color-chart-heat);
+  }
+
+  .ch-heat-cell[data-active] {
+    outline: 1.5px solid var(--px-color-text);
+    outline-offset: 0;
+  }
+
+  .ch-heat-cell:focus-visible {
+    outline: 2px solid var(--px-color-focus);
+    outline-offset: 1px;
+  }
+
+  .ch-heat-scale {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    color: var(--px-color-text-muted);
+  }
+
+  .ch-heat-scale .ch-heat-cell {
+    width: 12px;
+    height: 12px;
+  }
+
+  .ch-heat-scale .ch-heat-cell:first-of-type {
+    margin-inline-start: 4px;
+  }
+
+  .ch-heat-scale .ch-heat-cell:last-of-type {
+    margin-inline-end: 4px;
+  }
+
+  .ch-flow-box {
+    position: relative;
+  }
+
+  .ch-flow-box > svg {
+    position: absolute;
+    inset: 0;
+    overflow: visible;
+  }
+
+  .ch-flow-box > ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .ch-flow-node {
+    position: absolute;
+  }
+
+  .ch-flow-node > * {
+    display: block;
+    height: 100%;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .ch-flow-link {
+    fill: none;
+    stroke: var(--ch-colour);
+    stroke-linecap: butt;
+    opacity: 0.42;
+    transition: opacity var(--px-motion-duration) var(--px-motion-easing);
+  }
+
+  .ch-flow-link[data-idle] {
+    stroke: var(--px-color-control-border);
+    opacity: 1;
+  }
+
+  .ch-flow-link[data-live] {
+    opacity: 0.6;
+  }
+
+  .ch-flow-link[data-dim] {
+    opacity: 0.1;
+  }
+
+  .ch-flow-dot {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 10px;
+    height: 10px;
+    border: 2px solid var(--px-color-card);
+    border-radius: 999px;
+    background: var(--ch-colour);
+    offset-rotate: 0deg;
+    animation: ch-flow-run linear infinite;
+    pointer-events: none;
+  }
+
+  @keyframes ch-flow-run {
+    from {
+      offset-distance: 0%;
+    }
+    to {
+      offset-distance: 100%;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ch-flow-dot {
+      offset-distance: 50%;
+      animation: none;
+    }
+
+    .ch-flow-dot ~ .ch-flow-dot {
+      offset-distance: 62%;
+    }
+  }
+
+  @media (forced-colors: active) {
+    .ch-mark,
+    .ch-swatch,
+    .ch-key,
+    .ch-heat-cell,
+    .ch-flow-dot {
+      forced-color-adjust: none;
+    }
+  }
+}

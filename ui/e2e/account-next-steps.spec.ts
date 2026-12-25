@@ -23,7 +23,7 @@ test("Home with no account links to Add an account", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
   await expect(page.getByText("Which AI account should pluxy use?")).toBeVisible();
-  await page.getByRole("link", { name: "More", exact: true }).click();
+  await page.getByRole("link", { name: /^More/ }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Add an account" })).toBeVisible();
 });
 
@@ -48,7 +48,7 @@ test("Home with every account out says so and leads to each fix", async ({ page 
   await expect(band.getByRole("listitem")).toHaveCount(2);
   const entry = (id: string) =>
     band.getByRole("listitem").filter({ has: page.getByRole("link", { name: id, exact: true }) });
-  await expect(page.locator('[data-part="home-quota"]')).toContainText("None serving");
+  await expect(page.locator('[data-part="home-map"]')).toContainText("None serving");
   await expect(entry("a").getByRole("button", { name: "Turn back on: a", exact: true })).toBeVisible();
   const signInAgain = entry("b").getByRole("link", { name: "Sign in again: b", exact: true });
   await expect(signInAgain).toHaveAttribute("href", "#/accounts/b/sign-in");

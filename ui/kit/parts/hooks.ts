@@ -306,12 +306,12 @@ export function useWindows(
     let live = true;
     const again = !Object.is(retried.current, refreshed);
     retried.current = refreshed;
-    const due = (key ? key.split("\n") : []).filter((id, place) => {
+    let room = WINDOWS_PER_VIEW;
+    const due = (key ? key.split("\n") : []).filter((id) => {
       const have = kept.get(id);
       if (asked.has(id)) return true;
-      if (place >= WINDOWS_PER_VIEW) return false;
-      if (again && quotaMiss(have)) return true;
-      return !(have && windowsFresh(have, Date.now()));
+      const old = (again && quotaMiss(have)) || !(have && windowsFresh(have, Date.now()));
+      return old && room-- > 0;
     });
     void readEach(due, () => live);
     return () => {

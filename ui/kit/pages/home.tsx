@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { type Account, type ClientKey, type Package, problem, runningExtensions, type Status } from "../api";
+import { DEVICE_ASKED, DEVICES_CHANGED, LINK_CHANGED } from "../api/devices";
 import type { CoreSettings } from "../api/settings";
 import type { Setup } from "../api/setup";
 import type { UsageSummary } from "../api/usage";
@@ -7,17 +8,14 @@ import type { UsageEvent } from "../api/usageEvents";
 import { Empty, LinkButton } from "../base";
 import { Slot } from "../extensions/slot";
 import { answerWithin, type Reply } from "../host";
-import { Icon } from "../icons";
 import {
   accountStatus,
-  FixButton,
-  ProviderMark,
-  type RunFix,
-  requestHref,
-  requestSource,
+  billingOf,
+  groupedIds,
+  ProblemList,
   StaleNotice,
   StatePane,
-  type StatusContext,
+  sharedProblems,
   tryAgainWord,
   useFix,
   useNaming,
@@ -28,36 +26,36 @@ import {
 import { accountIdentities, usePrivacy } from "../privacy";
 import { type RefreshOutcome, unreadParts, usePageRefresh, useRefreshSource } from "../refresh";
 import type { PageDef } from "../shell";
-import { failureWord } from "../states";
 import { strings } from "../strings";
-import { clockText, formatTime, parseTime } from "../time";
-import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useCoreEvents, useKit, usePoll } from "../ui";
-import { lower } from "./activity";
+import { formatTime } from "../time";
+import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
 import {
-  type FailingTool,
   failedReads,
-  failingTools,
+  glanceOf,
   groupAccounts,
-  noAccountsTitle,
   providersOf,
   READ_MS,
   type Read,
   staleOf,
-  usageQuery,
   type Verdict,
   verdictOf,
   weekStart,
 } from "./home.helpers";
-import { QuotaList } from "./homeQuota";
+import { HomeAccountGrid } from "./homeAccountGrid";
+import { accountTiles } from "./homeAccounts";
+import { HomeFigures } from "./homeFigures";
+import { homeMap } from "./homeMap";
+import { HomeMapCard, HomeStartMap, useJustFinished } from "./homeMapCard";
+import { accountProblems, outProblems, toolProblems } from "./homeProblems";
+import { HomeProblemsBand } from "./homeProblemsBand";
 import { HomeRequests } from "./homeRequests";
+import { flowsQuery, trendQuery } from "./homeToday";
 import { StaleToolsNotice } from "./network";
 import { notSignedIn } from "./notSignedIn";
-import type { RequestNames } from "./requestLines";
 import { finishedEvent, withNewer } from "./requestsLive";
-import { SourceMark } from "./requestsRunning";
 import { installOrder, kindTitle } from "./setup.helpers";
 import { laterPending, SetupLaterCard } from "./setupLater";
-import { useInUse, useTurns } from "./turns";
+import { useInUse } from "./turns";
 
 const HOME_KINDS = 4;
 
@@ -73,18 +71,8 @@ const t = strings("home", {
   emptySentence:
     "Add the account you pay for, such as Claude, ChatGPT or Gemini. Your coding tools then use it through pluxy, and Home shows what is left.",
   guidedSetup: "Guided setup",
-  found: {
-    one: "Found on this computer: {tools}. Setup can connect it to pluxy.",
-    other: "Found on this computer: {tools}. Setup can connect them to pluxy.",
-  },
   moreKinds: "More",
-  needsTitle: "Needs you",
-  failing: "Its last {count} requests for {model} failed: {reason}",
-  seeWhy: "See why",
-  seeWhyOf: "See why {tool} fails",
-  needsMore: { one: "1 more on Accounts", other: "{count} more on Accounts" },
   refused: "pluxy refused the last change to its settings: {error}. The settings from {time} still serve.",
-  aTool: "A coding tool",
   noReason: "no reason given",
   openConfig: "Open the settings file",
   addTitle: "Add to Home",
@@ -96,23 +84,21 @@ export const HOME_EVENTS = ["account.changed", "core.started", "quota.updated", 
 export const EVENT_SETTLE_MS = 250;
 export const QUOTA_AFTER_MS = 1_000;
 export const COUNTS_AFTER_MS = 10_000;
-export const FAILED_READ = 200;
 export const LATEST_READ = 40;
-const NEEDS_SHOWN = 3;
 
 interface Round {
   accounts: Read<Account[]>;
   status: Read<Status>;
-  week: Read<UsageSummary>;
-  failed: Read<UsageEvent[]>;
+  usage: Read<UsageSummary>;
+  today: Read<UsageSummary>;
   latest: Read<UsageEvent[]>;
 }
 
 const LOADING: Round = {
   accounts: { phase: "loading" },
   status: { phase: "loading" },
-  week: { phase: "loading" },
-  failed: { phase: "loading" },
+  usage: { phase: "loading" },
+  today: { phase: "loading" },
   latest: { phase: "loading" },
 };
 
@@ -125,7 +111,7 @@ function settle<T, B>(prev: Read<T>, r: Reply<B>, pick: (body: B) => T): Read<T>
 const unreachable = (): Reply<never> => ({ status: 0, error: { code: "unreachable", message: "" } });
 
 type Part = keyof Round;
-const PARTS: readonly Part[] = ["accounts", "status", "week", "failed", "latest"];
+const PARTS: readonly Part[] = ["accounts", "status", "usage", "today", "latest"];
 
 function useRound() {
   const { api, unauthorized } = useKit();
@@ -164,20 +150,20 @@ function useRound() {
         asked.current[part] = mine;
         return mine;
       };
-      const [accounts, status, week, failed, latest] = await Promise.all([
+      const [accounts, status, usage, today, latest] = await Promise.all([
         read("accounts", api.accounts, (prev, r) => ({
           accounts: settle(prev.accounts, r, (b) => b.accounts ?? []),
         })),
         read("status", api.status, (prev, r) => ({ status: settle(prev.status, r, (b) => b) })),
         read(
-          "week",
-          () => api.usage(usageQuery()),
-          (prev, r) => ({ week: settle(prev.week, r, (b) => b) }),
+          "usage",
+          () => api.usage(trendQuery(Date.now())),
+          (prev, r) => ({ usage: settle(prev.usage, r, (b) => b) }),
         ),
         read(
-          "failed",
-          () => api.usageEventsBefore({ failed: "true", since: weekStart() }, 0, FAILED_READ),
-          (prev, r) => ({ failed: settle(prev.failed, r, (b) => b.events ?? []) }),
+          "today",
+          () => api.usage(flowsQuery(Date.now())),
+          (prev, r) => ({ today: settle(prev.today, r, (b) => b) }),
         ),
         read(
           "latest",
@@ -187,7 +173,7 @@ function useRound() {
           }),
         ),
       ]);
-      const unread = unreadParts({ accounts, status, week, failed, latest });
+      const unread = unreadParts({ accounts, status, usage, today, latest });
       answered(unread, parts);
       return unread;
     },
@@ -195,11 +181,6 @@ function useRound() {
   );
   const run = useCallback((): Promise<RefreshOutcome> => {
     if (inflight.current) return inflight.current;
-    setRound((prev) => ({
-      ...prev,
-      week: { ...prev.week, phase: "loading" },
-      failed: { ...prev.failed, phase: "loading" },
-    }));
     const p = readParts(PARTS).finally(() => {
       inflight.current = undefined;
     });
@@ -250,7 +231,7 @@ function useRound() {
             data: withNewer(prev.latest.data ?? [], [finished]).slice(0, LATEST_READ),
           },
         }));
-      return readAfter(type, COUNTS_AFTER_MS, ["week", "failed"]);
+      return readAfter(type, COUNTS_AFTER_MS, ["usage", "today"]);
     }
     clearTimeout(settling.current);
     settling.current = setTimeout(() => void again(), EVENT_SETTLE_MS);
@@ -317,87 +298,6 @@ function Alert(props: { verdict: Verdict }) {
   );
 }
 
-function FailingLine(props: {
-  tool: FailingTool;
-  names: Pick<RequestNames, "keys" | "packages">;
-  now: number;
-}) {
-  const p = usePrivacy();
-  const { newest, cause, count } = props.tool;
-  const { keys, packages } = props.names;
-  const source = requestSource({ event: newest, keys, packages, mask: p.id });
-  const name = source?.name ?? t("aTool");
-  const at = parseTime(newest.timestamp);
-  return (
-    <li class="home-need" data-part="home-failing">
-      <Icon name="needsYou" size={14} />
-      <SourceMark event={newest} keys={keys} name={name} kind="key" />
-      <span class="home-need-text">
-        <span class="home-need-name">{name}</span>
-        <span class="home-need-why">
-          {t("failing", { count, model: p.text(newest.model), reason: lower(failureWord(cause)) })}
-          {at && ` · ${clockText(at, props.now)}`}
-        </span>
-      </span>
-      <span class="home-need-fix">
-        <LinkButton size="small" href={requestHref(cause.id)} label={t("seeWhyOf", { tool: name })}>
-          {t("seeWhy")}
-        </LinkButton>
-      </span>
-    </li>
-  );
-}
-
-function NeedsYou(props: {
-  accounts: Account[];
-  failing: FailingTool[];
-  names: Pick<RequestNames, "keys" | "packages">;
-  now: number;
-  context: StatusContext;
-  run: RunFix;
-}) {
-  const p = usePrivacy();
-  const naming = useNaming();
-  if (props.accounts.length === 0 && props.failing.length === 0) return null;
-  const shown = props.accounts.slice(0, NEEDS_SHOWN);
-  const more = props.accounts.length - shown.length;
-  return (
-    <section class="home-needs" data-part="needs-band" aria-label={t("needsTitle")}>
-      <h2 class="sr-only">{t("needsTitle")}</h2>
-      <ul class="home-needs-list">
-        {props.failing.slice(0, NEEDS_SHOWN).map((tool) => (
-          <FailingLine key={tool.newest.seq} tool={tool} names={props.names} now={props.now} />
-        ))}
-        {shown.map((a) => {
-          const { sentence, fix } = accountStatus(a, props.context);
-          return (
-            <li key={a.id} class="home-need">
-              <Icon name="needsYou" size={14} />
-              <ProviderMark extension={a.extension} />
-              <span class="home-need-text">
-                <a class="home-need-name" href={`#/accounts/${encodeURIComponent(a.id)}`}>
-                  {naming.of(a)}
-                </a>
-                <span class="home-need-why">{p.text(sentence)}</span>
-              </span>
-              {fix && (
-                <span class="home-need-fix">
-                  <FixButton account={a} fix={fix} name={naming.of(a)} run={props.run} />
-                </span>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-      {more > 0 && (
-        <a class="home-more" href="#/accounts?show=needs">
-          {t("needsMore", { count: more })}
-        </a>
-      )}
-    </section>
-  );
-}
-
 function NoAccounts(props: { setup?: Setup }) {
   const { host } = useKit();
   const reminded = laterPending(host);
@@ -412,43 +312,35 @@ function NoAccounts(props: { setup?: Setup }) {
         sentence={t("emptySentence")}
         actions={reminded ? undefined : <LinkButton href="#/setup">{t("guidedSetup")}</LinkButton>}
       />
-      <ul class="home-kinds" aria-label={noAccountsTitle()}>
-        {kinds.map((k) => (
-          <li key={k.id}>
-            <a class="home-kind" href={where(k.id)}>
-              <ProviderMark extension={k.id} />
-              <span>{kindTitle(k)}</span>
-            </a>
-          </li>
-        ))}
-        <li>
-          <a class="home-kind" data-more="" href="#/add-account">
-            <span class="home-kind-more" aria-hidden="true">
-              <Icon name="plus" />
-            </span>
-            <span>{t("moreKinds")}</span>
-          </a>
-        </li>
-      </ul>
-      {tools.length > 0 && (
-        <p class="home-found">
-          {t("found", { count: tools.length, tools: tools.map((c) => c.name).join(", ") })}
-        </p>
-      )}
+      <HomeStartMap
+        tools={tools}
+        starts={[
+          ...kinds.map((k) => ({ extension: k.id, name: kindTitle(k), href: where(k.id) })),
+          { name: t("moreKinds"), href: "#/add-account" },
+        ]}
+      />
     </div>
   );
 }
 
 export function HomePage() {
   const p = usePrivacy();
+  const { api } = useKit();
   const { round, again } = useRound();
   const naming = useNaming(round.accounts.data);
   const { setup, keys, packages, settings, readSettings, readPackages } = useOnce();
+  const devices = useLoad("devices", api.devices);
+  const link = useLoad("link", api.linkStatus);
+  useCoreEvents([DEVICES_CHANGED, DEVICE_ASKED, LINK_CHANGED], (signal) => {
+    const type = signal.kind === "event" ? signal.event.type : undefined;
+    if (type !== LINK_CHANGED) devices.reload();
+    if (type === LINK_CHANGED || type === undefined) link.reload();
+  });
   const now = useNow(30_000);
-  const { accounts, status, week, failed, latest } = round;
+  const { accounts, status, usage, today, latest } = round;
   const list = accounts.data;
   const using = useInUse(!!list?.length, latest.data);
-  const turns = useTurns(week.data?.models, list);
+  const justFinished = useJustFinished();
   const running = runningExtensions(status.data);
   const statusFailed = status.phase === "failed" && status.data === undefined;
   const grouped =
@@ -500,17 +392,20 @@ export function HomePage() {
       </>
     );
   }
+  const staleTools = (
+    <StaleToolsNotice
+      stale={settings?.stale_clients ?? []}
+      address={settings?.listen ?? ""}
+      onUpdated={readSettings}
+    />
+  );
   if (!list || !grouped || list.length === 0) {
     return (
       <>
         {head}
         <SetupLaterCard />
         <div class="home" data-empty="">
-          <StaleToolsNotice
-            stale={settings?.stale_clients ?? []}
-            address={settings?.listen ?? ""}
-            onUpdated={readSettings}
-          />
+          {staleTools}
           <NoAccounts setup={setup} />
         </div>
       </>
@@ -532,7 +427,33 @@ export function HomePage() {
     providers,
     now,
   });
-  const reads = { accounts, status, week, failed, latest };
+  const context = { now, running, unchecked: statusFailed, packages };
+  const shared = sharedProblems(
+    grouped.groups.needs.map((a) => ({ account: a, name: a.id, status: accountStatus(a, context) })),
+  );
+  const saidOnce = groupedIds(shared);
+  const needs = accountProblems(
+    grouped.groups.needs.filter((a) => !saidOnce.has(a.id)),
+    context,
+  );
+  const out = verdict.tone === "bad" ? [] : outProblems(providers, now);
+  const explained = new Set([
+    ...out.map((x) => x.extension),
+    ...shared.flatMap((x) => x.extensions),
+    ...needs.flatMap((x) => (x.status.shared && x.extension ? [x.extension] : [])),
+  ]);
+  const failing = verdict.tone === "bad" ? [] : toolProblems(latest.data ?? [], explained, now);
+  const map = homeMap({
+    flows: today.data?.flows ?? [],
+    keyGroups: today.data?.keys ?? [],
+    deviceGroups: today.data?.devices ?? [],
+    keys,
+    clients: setup?.found.clients ?? [],
+    devices: devices.data?.devices ?? [],
+    glances: providers.map(glanceOf),
+    running: [...using.running, ...justFinished],
+  });
+  const reads = { accounts, status, usage, today, latest };
   const stale = staleOf(Object.values(reads));
   const config = status.data;
   const refusedConfig =
@@ -558,38 +479,54 @@ export function HomePage() {
             </Notice>
           )
         )}
-        <StaleToolsNotice
-          stale={settings?.stale_clients ?? []}
-          address={settings?.listen ?? ""}
-          onUpdated={readSettings}
-        />
+        {staleTools}
         <Alert verdict={verdict} />
-        <NeedsYou
-          accounts={grouped.groups.needs}
-          failing={verdict.tone === "bad" ? [] : failingTools(latest.data ?? [], now)}
-          names={{ keys, packages }}
-          now={now}
-          context={{ now, running, packages }}
+        <ProblemList problems={shared} now={now} run={fix} />
+        <HomeProblemsBand
+          accounts={needs}
+          out={out}
+          tools={failing}
+          asking={devices.data?.requests ?? []}
+          keys={keys}
+          packages={packages}
           run={fix}
-        />
-        <QuotaList
-          providers={providers}
-          unsigned={notSignedIn(packages, list)}
-          turns={turns}
-          inUse={using.has}
           now={now}
         />
-        <Slot slot="home.card" title={t("extensionsTitle")} offerTitle={t("addTitle")} />
+        <HomeMapCard
+          map={map}
+          running={using.running}
+          verdict={verdict}
+          counts={grouped.counts}
+          link={link.data}
+          now={now}
+        />
+        <HomeFigures
+          usage={usage}
+          today={today.data}
+          keys={keys}
+          subscriptions={list.some((a) => a.kind === "oauth")}
+          perUse={list.some((a) => billingOf(a) === "paid")}
+          onRetry={again}
+          now={now}
+        />
+        <HomeAccountGrid
+          tiles={accountTiles({ accounts: list, windows, context, name: naming.of })}
+          windows={windows}
+          name={naming.of}
+          inUse={using.has}
+          unsigned={notSignedIn(packages, list)}
+          now={now}
+        />
         <HomeRequests
-          week={week}
+          usage={usage}
           latest={latest}
-          failed={failed}
           running={using.running}
           names={{ account: naming.byId, keys, packages }}
           clients={setup?.found.clients}
           onRetry={again}
           now={now}
         />
+        <Slot slot="home.card" title={t("extensionsTitle")} offerTitle={t("addTitle")} />
       </div>
     </>
   );

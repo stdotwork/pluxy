@@ -254,7 +254,7 @@
   }
 
   .al-list:not([data-stale]) :is(.al-row, .ac-card)[data-stale] .b-meter-bar,
-  .home:not([data-stale]) .hq-seat[data-stale] .b-meter-bar {
+  .home:not([data-stale]) .ha-tile[data-stale] :is(.b-meter-bar, .ch-ring-fill) {
     opacity: 0.6;
   }
 

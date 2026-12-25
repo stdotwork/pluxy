@@ -2,6 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { goTo, nav, openPanel, signIn, useCore } from "./support";
 
 const quota = (page: Page) => page.locator('[data-part="home-quota"]');
+const map = (page: Page) => page.locator('[data-part="home-map"]');
 const requests = (page: Page) => page.locator('[data-part="home-requests"]');
 
 test.afterEach(async ({ page }) => {
@@ -25,16 +26,10 @@ test.describe("a new install", () => {
       "href",
       "#/setup",
     );
-    const kinds = page.getByRole("list", { name: "pluxy has no accounts yet." });
-    await expect(kinds.getByRole("link", { name: "More", exact: true })).toHaveAttribute(
-      "href",
-      "#/add-account",
-    );
-    await expect(kinds.getByRole("link")).toHaveText(["Claude", "More"]);
-    await expect(kinds.getByRole("link", { name: "Claude", exact: true })).toHaveAttribute(
-      "href",
-      "#/add-account?provider=pluxy%2Fclaude",
-    );
+    const services = page.getByRole("list", { name: "Your AI services" }).getByRole("link");
+    await expect(services).toHaveText([/^Claude/, /^More/]);
+    await expect(services.first()).toHaveAttribute("href", "#/add-account?provider=pluxy%2Fclaude");
+    await expect(services.last()).toHaveAttribute("href", "#/add-account");
     await expect(quota(page)).toHaveCount(0);
     await expect(requests(page)).toHaveCount(0);
     await expect(page.getByText("Address for tools")).toHaveCount(0);
@@ -46,8 +41,7 @@ test.describe("a new install", () => {
   }) => {
     await openPanel(page, core, "/panel/#/home");
     await signIn(page, core);
-    const kinds = page.getByRole("list", { name: "pluxy has no accounts yet." });
-    await kinds.getByRole("link", { name: "Claude", exact: true }).click();
+    await page.locator('[data-part="home-start"][data-extension="pluxy/claude"]').click();
     await expect(page).toHaveURL(/#\/add-account\?provider=pluxy%2Fclaude$/);
     await expect(page.getByRole("heading", { level: 1, name: "Add an account" })).toBeVisible();
     await expect(page.getByRole("heading", { level: 2, name: "Install Claude?" })).toBeVisible();
@@ -72,11 +66,9 @@ test.describe("a new install", () => {
     });
     await openPanel(page, core, "/panel/#/home");
     await signIn(page, core);
-    await expect(
-      page.getByText("Found on this computer: Claude Code, Codex. Setup can connect them to pluxy.", {
-        exact: true,
-      }),
-    ).toBeVisible();
+    const tools = page.getByRole("list", { name: "Your tools" }).getByRole("link");
+    await expect(tools).toHaveText([/^Claude Code/, /^Codex/]);
+    await expect(tools.last()).toHaveAttribute("href", "#/tools/codex");
   });
 
   test("the new-install screen fits a small window", async ({ page }) => {
@@ -156,17 +148,22 @@ test.describe("a core with accounts and requests", () => {
     });
   }
 
-  test("shows each provider's accounts with their tightest limit and when it resets", async ({ page }) => {
+  test("shows what serves on the map, and every account with its limits", async ({ page }) => {
     await withLimits(page);
     await openPanel(page, core, "/panel/#/home");
     await signIn(page, core);
     await expect(page.getByRole("heading", { level: 1, name: "Home", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Reload config" })).toHaveCount(0);
 
-    const alpha = quota(page).locator('[data-part="home-provider"]').filter({ hasText: "Alpha" }).first();
+    const alpha = map(page).locator('[data-part="home-provider"]').filter({ hasText: "Alpha" });
     await expect(alpha).toContainText("3 serving");
-    await expect(alpha.locator('[data-part="home-account"]')).toHaveCount(3);
-    await expect(alpha.getByRole("meter", { name: "5-hour: 58% left", exact: true })).toHaveCount(3);
+    const accounts = quota(page).locator('[data-part="home-account"]').filter({ hasNotText: "local-1" });
+    await expect(accounts).toHaveCount(3);
+    await expect(accounts.getByRole("meter", { name: "5-hour: 58% left", exact: true })).toHaveCount(3);
+    await expect(quota(page).getByRole("link", { name: "Add another account", exact: true })).toHaveAttribute(
+      "href",
+      "#/add-account",
+    );
     await expect(quota(page).getByRole("link", { name: "All accounts", exact: true })).toHaveAttribute(
       "href",
       "#/accounts",
@@ -175,9 +172,7 @@ test.describe("a core with accounts and requests", () => {
     await expect(page.getByText("Point a tool at pluxy")).toHaveCount(0);
   });
 
-  test("the latest requests and why requests failed stand side by side and open on Requests", async ({
-    page,
-  }) => {
+  test("the latest requests and today's failures open on Requests", async ({ page }) => {
     await openPanel(page, core, "/panel/#/home");
     await signIn(page, core);
     await expect(requests(page).getByRole("link", { name: "All requests", exact: true })).toHaveAttribute(
@@ -189,20 +184,14 @@ test.describe("a core with accounts and requests", () => {
       /^#\/requests\?trace=/,
     );
 
-    const failed = page.locator('[data-part="home-failed"]');
-    await expect(failed.getByRole("heading", { name: "Failed in the last 7 days" })).toBeVisible();
-    await expect(failed.getByRole("link", { name: /^All 3/ })).toHaveAttribute("href", "#/requests?failed=1");
-    const failure = failed.getByRole("link", { name: /server-error/ });
-    await expect(failure).toHaveAttribute("href", "#/requests?failed=1&reason=upstream&model=server-error");
-    await expect(failure).toContainText(/^Provider error.*3$/);
-    await failure.click();
+    const failed = page.locator('[data-part="home-figure"][data-measure="failed"]');
+    await expect(failed.locator("strong")).toHaveText("3");
+    await failed.click();
     await expect(nav(page).getByRole("link", { name: "Requests", exact: true })).toHaveAttribute(
       "aria-current",
       "page",
     );
-    expect(await page.evaluate(() => location.hash)).toMatch(
-      /^#\/requests\?(?=.*failed=1)(?=.*model=server-error)/,
-    );
+    expect(await page.evaluate(() => location.hash)).toMatch(/^#\/requests\?failed=1/);
   });
 
   test("an account that needs you shows in the band with its fix", async ({ page }) => {
@@ -268,9 +257,7 @@ test.describe("a core with accounts and requests", () => {
     await page.clock.fastForward(61_000);
     await expect(page.getByText("Could not refresh.")).toHaveCount(1);
     await expect(page.getByRole("button", { name: "Try again", exact: true })).toBeVisible();
-    await expect(
-      quota(page).locator('[data-part="home-provider"]').filter({ hasText: "Alpha" }).first(),
-    ).toBeVisible();
+    await expect(map(page).locator('[data-part="home-provider"]').filter({ hasText: "Alpha" })).toBeVisible();
     await expect(quota(page)).toBeVisible();
   });
 
@@ -306,16 +293,15 @@ test.describe("a core with accounts and requests", () => {
     });
     await openPanel(page, core);
     await signIn(page, core);
-    await expect(
-      requests(page).locator("p").filter({ hasText: "pluxy is not keeping a record of requests." }).first(),
-    ).toBeVisible();
-    await expect(requests(page).getByRole("link", { name: "Turn it on", exact: true })).toHaveAttribute(
+    const today = page.locator('[data-part="home-today"]');
+    await expect(today).toContainText("pluxy is not keeping a record of requests.");
+    await expect(today.getByRole("link", { name: "Turn it on", exact: true })).toHaveAttribute(
       "href",
       "#/settings/logging",
     );
     await expect(page.locator('[data-part="home-request"]')).toHaveCount(0);
-    await expect(page.locator('[data-part="home-failed"]')).toHaveCount(0);
-    await requests(page).getByRole("link", { name: "Turn it on", exact: true }).click();
+    await expect(page.locator('[data-part="home-figure"]')).toHaveCount(0);
+    await today.getByRole("link", { name: "Turn it on", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Logs & history" })).toBeVisible();
     await expect(
       page.getByRole("switch", { name: "Keep a record of requests", exact: true }),
@@ -412,7 +398,8 @@ test.describe("a core with accounts and requests", () => {
   test("it reads again every minute, and only while the document is visible", async ({ page }) => {
     const reads: string[] = [];
     page.on("request", (r) => {
-      if (new URL(r.url()).pathname.endsWith("/v0/management/usage")) reads.push(r.url());
+      const { pathname, searchParams } = new URL(r.url());
+      if (pathname.endsWith("/v0/management/usage") && !searchParams.has("flows")) reads.push(r.url());
     });
     await page.clock.install();
     await openPanel(page, core);

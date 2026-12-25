@@ -6,24 +6,14 @@ import type { SetupClient } from "../kit/api/setup";
 import type { UsageEvent } from "../kit/api/usageEvents";
 import { type CoreEvent, createEventHub } from "../kit/events";
 import type { Host, Method, Reply } from "../kit/host";
-import {
-  COUNTS_AFTER_MS,
-  EVENT_SETTLE_MS,
-  FAILED_READ,
-  HOME_POLL_MS,
-  HomePage,
-  QUOTA_AFTER_MS,
-} from "../kit/pages/home";
+import { COUNTS_AFTER_MS, EVENT_SETTLE_MS, HOME_POLL_MS, HomePage, QUOTA_AFTER_MS } from "../kit/pages/home";
 import {
   type Counts,
   failingTools,
-  failureGroups,
   glanceOf,
   groupAccounts,
   providersOf,
   READ_MS,
-  SEATS_SHOWN,
-  seatsOf,
   toolToConnect,
   usageQuery,
   verdictOf,
@@ -251,73 +241,6 @@ describe("a provider at a glance", () => {
   });
 });
 
-describe("a provider's accounts side by side", () => {
-  const seated = (
-    accounts: Account[],
-    turns: Partial<Parameters<typeof seatsOf>[1]> = {},
-    windows: Map<string, Windows> = new Map(),
-  ) => {
-    const [provider] = providersOf({ accounts, windows, running, now: NOW });
-    if (!provider) throw new Error("no provider");
-    return seatsOf(glanceOf(provider), { places: new Map(), inUse: () => false, ...turns });
-  };
-  const sub = (id: string, more: Partial<Account> = {}) =>
-    account(id, { extension: claude, kind: "oauth", ...more });
-  const out = (id: string, hours: number) =>
-    sub(id, { health: { state: "exhausted", until: new Date(NOW + hours * HOUR).toISOString() } });
-  const ids = (seats: ReturnType<typeof seated>) => seats.shown.map((s) => s.member.account.id);
-
-  test("they stand in the order pluxy uses them, then the ones that are out, the first back first", () => {
-    const seats = seated([out("late", 4), sub("b"), out("soon", 1), sub("a")], {
-      places: new Map([
-        ["b", 0],
-        ["a", 1],
-      ]),
-    });
-    expect(ids(seats)).toEqual(["b", "a", "soon", "late"]);
-    expect(seats.shown.map((s) => [s.word, s.back])).toEqual([
-      [undefined, undefined],
-      [undefined, undefined],
-      ["Limit used up", NOW + HOUR],
-      ["Limit used up", NOW + 4 * HOUR],
-    ]);
-  });
-
-  test("the one working is in use and the first one after it is next; a lone account says neither", () => {
-    const turns = { next: "b", inUse: (a: Account) => a.id === "a" };
-    expect(seated([sub("a"), sub("b"), sub("c")], turns).shown.map((s) => s.turn)).toEqual([
-      "now",
-      "next",
-      undefined,
-    ]);
-    expect(seated([sub("a")], turns).shown.map((s) => s.turn)).toEqual([undefined]);
-  });
-
-  test("each shows its tightest window, and says what it is when it has none", () => {
-    const seats = seated([sub("a"), sub("b")], {}, new Map([["a", read("Pro", 12, 40)]]));
-    expect(seats.shown.map((s) => [s.left, s.label, s.resetsAt])).toEqual([
-      [60, "Weekly", NOW + 72 * HOUR],
-      [undefined, undefined, undefined],
-    ]);
-    const key = (id: string, endpoint?: string) =>
-      account(id, { extension: claude, kind: "api_key", endpoint });
-    const keys = seated([key("a"), key("b", "http://127.0.0.1:11434/v1"), key("c", "http://192.168.1.9/v1")]);
-    expect(keys.shown.map((s) => s.access)).toEqual(["paid", "local", "local"]);
-  });
-
-  test("an account that needs the person is not repeated, as the list above names it", () => {
-    expect(ids(seated([sub("a"), sub("gone", { state: "reauth_required" })]))).toEqual(["a"]);
-  });
-
-  test("past six, the rest are counted, and one in use is always among those shown", () => {
-    const many = Array.from({ length: 8 }, (_, i) => sub(`a${i}`));
-    const seats = seated([...many, out("z", 1)], { inUse: (a) => a.id === "a7" });
-    expect(seats.shown).toHaveLength(SEATS_SHOWN);
-    expect(ids(seats)).toContain("a7");
-    expect(seats.rest).toEqual({ count: 3, serving: 2, waiting: 1, unchecked: 0 });
-  });
-});
-
 describe("the status line", () => {
   test("nothing serving comes first, then a provider that is out, then accounts that need the person", () => {
     const { accounts, windows } = pool();
@@ -443,30 +366,6 @@ describe("the last seven days", () => {
     const query = new URLSearchParams(usageQuery(new Date("2026-11-25T03:30:00Z")));
     expect(query.get("since")).toBe("7d");
     expect(query.get("bucket")).toBe("1h");
-  });
-
-  test("failures are grouped by reason and model, the largest group first", () => {
-    const event = (model: string, status: number, code: string, at: string): UsageEvent => ({
-      seq: 0,
-      timestamp: at,
-      model,
-      failed: true,
-      status,
-      error_code: code,
-      account: "work",
-      latency_ms: 1,
-      tokens: {},
-    });
-    const groups = failureGroups([
-      event("a", 429, "rate_limit", "2026-12-01T01:00:00Z"),
-      event("b", 404, "not_found", "2026-12-01T02:00:00Z"),
-      event("a", 429, "rate_limit", "2026-12-01T00:00:00Z"),
-      { ...event("a", 200, "", "2026-12-01T00:00:00Z"), failed: false },
-    ]);
-    expect(groups.map((g) => [g.model, g.count, g.href])).toEqual([
-      ["a", 2, "#/requests?failed=1&reason=rate_limit&model=a"],
-      ["b", 1, "#/requests?failed=1&reason=not_found&model=b"],
-    ]);
   });
 });
 
@@ -701,11 +600,11 @@ const requestsOf = (root: FakeNode) => parts(root, "home-requests")[0]?.textCont
 const failedOf = (root: FakeNode) => parts(root, "home-failed")[0];
 const modelOf = (link: FakeNode) =>
   all(link, "span").find((span) => attr(span, "class") === "hr-model")?.textContent;
-const reasons = (root: FakeNode) => {
+const _reasons = (root: FakeNode) => {
   const failed = failedOf(root);
   return failed ? all(failed, "a").flatMap((a) => modelOf(a) ?? []) : [];
 };
-const allFailed = (root: FakeNode) => {
+const _allFailed = (root: FakeNode) => {
   const failed = failedOf(root);
   const link = failed && all(failed, "a")[0];
   return link && [link.textContent, attr(link, "href")];
@@ -742,7 +641,7 @@ describe("the page", () => {
       ["ChatGPT (Codex)", "Sign in to ChatGPT (Codex)", "#/add-account?provider=pluxy%2Fcodex"],
       ["Grok (xAI)", "Sign in to Grok (xAI)", "#/add-account?provider=pluxy%2Fxai"],
     ]);
-    expect(parts(quota, "home-provider").map((n) => attr(n, "data-provider"))).toEqual([claude]);
+    expect(parts(page.root, "home-provider").map((n) => attr(n, "data-provider"))).toEqual([claude]);
   });
 
   test("coding tools set up for another address than pluxy's are named on Home, with Update tools", async () => {
@@ -797,168 +696,38 @@ describe("the page", () => {
     expect(page.text()).not.toContain("no accounts");
   });
 
+  const summary = (requests: number, failed = 0) =>
+    ok(
+      usageBody(requests, {
+        success_count: requests - failed,
+        failure_count: failed,
+        series: [
+          {
+            start: new Date(Math.floor(Date.now() / HOUR) * HOUR).toISOString(),
+            requests,
+            failure_count: failed,
+            total_tokens: requests * 1000,
+          },
+        ],
+      }),
+    );
+  const figure = (root: FakeNode, measure: string) => {
+    const link = parts(root, "home-figure").find((n) => attr(n, "data-measure") === measure);
+    return link && [parts(link, "ht-value", "class")[0]?.textContent, attr(link, "href")];
+  };
+
   test("a slow usage summary holds back neither the accounts nor the requests", async () => {
     const usage = Promise.withResolvers<Reply<unknown>>();
-    const page = await mount([{ ...good, usage: usage.promise, events: failureDetails() }]);
+    const page = await mount([{ ...good, usage: usage.promise, events: eventsOf(request(9)) }]);
     expect(parts(page.root, "home-provider")[0]?.textContent).toContain("2 serving");
-    expect(requestsOf(page.root)).toContain("server-error");
-    expect(failedOf(page.root)).toBeUndefined();
+    expect(requestsOf(page.root)).toContain("opus");
+    expect(figure(page.root, "requests")).toBeUndefined();
     await act(async () => {
-      usage.resolve(ok(usageBody(5, { success_count: 1, failure_count: 4 })));
+      usage.resolve(summary(5, 4));
     });
     await settle();
-    expect(allFailed(page.root)).toEqual(["All 4", "#/requests?failed=1"]);
-  });
-
-  test("when the failed requests cannot be read, they are still counted and linked, and the next read gives their reasons", async () => {
-    const usage = ok(usageBody(5, { success_count: 3, failure_count: 2 }));
-    const page = await mount([
-      { ...good, usage, events: hiccup },
-      { ...good, usage, events: failureDetails() },
-    ]);
-    expect(reasons(page.root)).toEqual([]);
-    expect(allFailed(page.root)).toEqual(["All 2", "#/requests?failed=1"]);
-    expect(page.text()).not.toContain("No requests yet.");
-    await page.refresh();
-    expect(reasons(page.root)).toEqual(["server-error"]);
-    expect(allFailed(page.root)).toEqual(["All 2", "#/requests?failed=1"]);
-  });
-
-  function failureDetails(model = "server-error", ...more: string[]) {
-    const failure = {
-      seq: 1,
-      timestamp: new Date().toISOString(),
-      model,
-      failed: true,
-      status: 502,
-      error_code: "upstream",
-      latency_ms: 1,
-      tokens: {},
-    };
-    const events = [failure, ...more.map((name, i) => ({ ...failure, model: name, seq: i + 2 }))];
-    return ok({ enabled: true, events, next: 0, more: false, lost: false });
-  }
-
-  const oneFailure = ok(usageBody(5, { success_count: 4, failure_count: 1 }));
-
-  test("new failure reasons wait for a successful weekly summary after a failed refresh", async () => {
-    const events = failureDetails("first-new-model", "second-new-model");
-    const usage = ok(usageBody(5, { success_count: 3, failure_count: 2 }));
-    const page = await mount([
-      { ...good, usage: oneFailure, events: failureDetails() },
-      { ...good, usage: hiccup, events },
-      { ...good, usage, events },
-    ]);
-    expect(reasons(page.root)).toEqual(["server-error"]);
-    await page.refresh();
-    expect(allFailed(page.root)).toEqual(["All 1", "#/requests?failed=1"]);
-    expect(reasons(page.root)).not.toContain("first-new-model");
-    expect(reasons(page.root)).not.toContain("second-new-model");
-    expect(count(page.text(), "Could not refresh.")).toBe(1);
-    await page.click(button(page.root, "Try again"));
-    expect(reasons(page.root)).toEqual(["first-new-model", "second-new-model"]);
-    expect(allFailed(page.root)).toEqual(["All 2", "#/requests?failed=1"]);
-  });
-
-  test("a new week with no failures drops old reasons while details are still pending", async () => {
-    const events = Promise.withResolvers<Reply<unknown>>();
-    const page = await mount([
-      { ...good, usage: oneFailure, events: failureDetails() },
-      { ...good, events: events.promise },
-    ]);
-    expect(reasons(page.root)).toEqual(["server-error"]);
-    await page.refresh();
-    expect(reasons(page.root)).toEqual([]);
-    expect(allFailed(page.root)).toBeUndefined();
-    expect(failedOf(page.root)).toBeUndefined();
-    await act(async () => {
-      events.resolve(noEvents);
-    });
-    await settle();
-    expect(failedOf(page.root)).toBeUndefined();
-  });
-
-  test("a failed detail refresh cannot restore old reasons when no request failed", async () => {
-    const page = await mount([
-      { ...good, usage: oneFailure, events: failureDetails() },
-      { ...good, events: hiccup },
-      { ...good, usage: oneFailure, events: failureDetails("retry-model") },
-    ]);
-    expect(reasons(page.root)).toEqual(["server-error"]);
-    await page.refresh();
-    expect(reasons(page.root)).toEqual([]);
-    expect(failedOf(page.root)).toBeUndefined();
-    expect(count(page.text(), "Try again")).toBe(1);
-    await page.click(button(page.root, "Try again"));
-    expect(reasons(page.root)).toEqual(["retry-model"]);
-    expect(page.text()).not.toContain("Could not refresh.");
-  });
-
-  test("new failure totals do not present old reasons as the latest ones", async () => {
-    const events = Promise.withResolvers<Reply<unknown>>();
-    const usage = ok(usageBody(5, { success_count: 3, failure_count: 2 }));
-    const page = await mount([
-      { ...good, usage: oneFailure, events: failureDetails() },
-      { ...good, usage, events: events.promise },
-    ]);
-    await page.refresh();
-    expect(reasons(page.root)).toEqual([]);
-    expect(allFailed(page.root)).toEqual(["All 2", "#/requests?failed=1"]);
-    await act(async () => {
-      events.resolve(failureDetails("latest-model"));
-    });
-    await settle();
-    expect(reasons(page.root)).toEqual(["latest-model"]);
-  });
-
-  test("empty details arriving before the summary do not drop the failures the week still counts", async () => {
-    const usage = Promise.withResolvers<Reply<unknown>>();
-    const page = await mount([
-      { ...good, usage: oneFailure, events: failureDetails() },
-      { ...good, usage: usage.promise },
-    ]);
-    await page.refresh();
-    expect(allFailed(page.root)).toEqual(["All 1", "#/requests?failed=1"]);
-    await act(async () => {
-      usage.resolve(ok(usageBody(5)));
-    });
-    await settle();
-    expect(failedOf(page.root)).toBeUndefined();
-  });
-
-  test("failures are counted while their details load, and keep their reasons on a failed refresh", async () => {
-    const events = Promise.withResolvers<Reply<unknown>>();
-    const page = await mount([
-      { ...good, usage: oneFailure, events: events.promise },
-      { ...good, usage: oneFailure, events: hiccup },
-    ]);
-    expect(reasons(page.root)).toEqual([]);
-    expect(allFailed(page.root)).toEqual(["All 1", "#/requests?failed=1"]);
-    await act(async () => {
-      events.resolve(failureDetails());
-    });
-    await settle();
-    expect(reasons(page.root)).toEqual(["server-error"]);
-    await page.refresh();
-    expect(reasons(page.root)).toEqual(["server-error"]);
-    expect(count(page.text(), "Could not refresh.")).toBe(1);
-    expect(count(page.text(), "Try again")).toBe(1);
-  });
-
-  test("a previous empty read gives no reasons for a new failure, and a failed read of them is one notice", async () => {
-    const events = Promise.withResolvers<Reply<unknown>>();
-    const usage = ok(usageBody(6, { success_count: 5, failure_count: 1 }));
-    const page = await mount([good, { ...good, usage, events: events.promise }]);
-    await page.refresh();
-    expect(reasons(page.root)).toEqual([]);
-    expect(allFailed(page.root)).toEqual(["All 1", "#/requests?failed=1"]);
-    await act(async () => {
-      events.resolve(hiccup);
-    });
-    await settle();
-    expect(reasons(page.root)).toEqual([]);
-    expect(count(page.text(), "Could not refresh.")).toBe(1);
-    expect(count(page.text(), "Try again")).toBe(1);
+    expect(figure(page.root, "requests")).toEqual(["5", "#/requests"]);
+    expect(figure(page.root, "failed")).toEqual(["4", "#/requests?failed=1"]);
   });
 
   test("a hung summary times out, the next read recovers and a late reply cannot replace it", async () => {
@@ -967,33 +736,27 @@ describe("the page", () => {
       const usage = Promise.withResolvers<Reply<unknown>>();
       const page = await mount([
         { ...good, usage: usage.promise },
-        { ...good, usage: ok(usageBody(9, { failure_count: 5 })) },
-        { ...good, usage: ok(usageBody(9, { failure_count: 9 })) },
+        { ...good, usage: summary(5) },
+        { ...good, usage: summary(9) },
       ]);
-      const reads = () => page.calls.filter((c) => c.startsWith("GET /usage?"));
-      expect(reads()).toHaveLength(1);
+      const requests = () => figure(page.root, "requests")?.[0];
+      const pass = async (ms: number) => {
+        await act(async () => {
+          jest.advanceTimersByTime(ms);
+        });
+        await settle();
+      };
+      await pass(READ_MS);
+      expect(requests()).toBeUndefined();
+      await pass(HOME_POLL_MS - READ_MS);
+      expect(requests()).toBe("5");
       await act(async () => {
-        jest.advanceTimersByTime(READ_MS);
+        usage.resolve(summary(1));
       });
       await settle();
-      expect(allFailed(page.root)).toBeUndefined();
-      await act(async () => {
-        jest.advanceTimersByTime(HOME_POLL_MS - READ_MS);
-      });
-      await settle();
-      expect(reads()).toHaveLength(2);
-      expect(allFailed(page.root)).toEqual(["All 5", "#/requests?failed=1"]);
-      await act(async () => {
-        usage.resolve(ok(usageBody(1, { failure_count: 1 })));
-      });
-      await settle();
-      expect(allFailed(page.root)).toEqual(["All 5", "#/requests?failed=1"]);
-      await act(async () => {
-        jest.advanceTimersByTime(HOME_POLL_MS);
-      });
-      await settle();
-      expect(reads()).toHaveLength(3);
-      expect(allFailed(page.root)).toEqual(["All 9", "#/requests?failed=1"]);
+      expect(requests()).toBe("5");
+      await pass(HOME_POLL_MS);
+      expect(requests()).toBe("9");
     } finally {
       jest.useRealTimers();
     }
@@ -1071,8 +834,8 @@ describe("the page", () => {
     const text = page.text();
     expect(text).toContain("Which AI account should pluxy use?");
     expect(text).toContain("Guided setup");
-    expect(text).toContain("Found on this computer: Claude Code. Setup can connect it to pluxy.");
-    const kinds = parts(page.root, "home-kind", "class");
+    expect(text).toContain("Claude CodeFound here");
+    const kinds = parts(page.root, "home-start");
     expect(kinds.map((k) => attr(k, "href"))).toEqual([
       "#/add-account?provider=pluxy%2Fclaude",
       "#/add-account?provider=pluxy%2Fcodex",
@@ -1086,14 +849,15 @@ describe("the page", () => {
     expect(text).not.toContain("Last 7 days");
   });
 
-  test("with accounts it shows them, then extension cards, then requests, with no status line or view switch when all is well", async () => {
+  test("with accounts it shows the map, today, the accounts, the requests, then extension cards", async () => {
     const page = await mount([good]);
     const text = page.text();
     expect(parts(page.root, "home-status")).toHaveLength(0);
-    expect(text).not.toContain("Everything is serving.");
-    const order = ["home-quota", "slot", "home-requests"].map((p) =>
+    expect(text).toContain("Everything is serving.");
+    const order = ["home-map", "home-today", "home-quota", "home-requests", "slot"].map((p) =>
       text.indexOf(parts(page.root, p)[0]?.textContent ?? "missing"),
     );
+    expect(order).not.toContain(-1);
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(parts(page.root, "segmented")).toHaveLength(0);
     expect(all(page.root, "input")).toHaveLength(0);
@@ -1228,18 +992,51 @@ describe("the page", () => {
     expect(parts(page.root, "needs-band")).toHaveLength(0);
   });
 
-  test("past three accounts that need the person, Home links to Accounts showing only those", async () => {
-    const accounts = list(
-      account("ok", { extension: claude, kind: "oauth" }),
-      ...["n1", "n2", "n3", "n4", "n5"].map((id) =>
-        account(id, { extension: claude, kind: "oauth", state: "reauth_required" }),
-      ),
+  test("accounts with one cause are one line with a count and one way to all of them", async () => {
+    const gone = ["n1", "n2", "n3", "n4", "n5"].map((id) =>
+      account(id, { extension: claude, kind: "oauth", state: "reauth_required" }),
     );
-    const page = await mount([{ ...good, accounts }]);
+    const page = await mount([
+      { ...good, accounts: list(account("ok", { extension: claude, kind: "oauth" }), ...gone) },
+    ]);
     const band = parts(page.root, "needs-band")[0];
     if (!band) throw new Error("no needs list");
-    const more = all(band, "a").find((n) => n.textContent === "2 more on Accounts");
-    expect(more && attr(more, "href")).toBe("#/accounts?show=needs");
+    expect(all(band, "li")).toHaveLength(1);
+    expect(band.textContent).toContain(
+      "5 Claude accountsClaude ended these sign-ins. Sign in to each one again.n1, n2, n3, n4 and 1 more",
+    );
+    const see = all(band, "a").find((n) => n.textContent === "See the accounts");
+    expect(see && attr(see, "href")).toBe("#/accounts?show=needs");
+  });
+
+  test("an AI service that does not run is one line, whatever number of accounts and tools it stops", async () => {
+    const page = await mount(
+      [
+        {
+          ...good,
+          accounts: list(
+            account("a", { extension: claude, kind: "oauth" }),
+            account("b", { extension: claude, kind: "oauth" }),
+            account("c", { extension: codex, kind: "oauth" }),
+          ),
+          status: ok({ ...statusBody, extensions: [{ id: codex }] }),
+          events: eventsOf(
+            ...[9, 8].map((seq) =>
+              request(seq, { timestamp: new Date().toISOString(), failed: true, error_code: "unavailable" }),
+            ),
+          ),
+        },
+      ],
+      { packages: [{ id: claude, enabled: false }] },
+    );
+    const shown = parts(page.root, "shared-problem");
+    expect(shown).toHaveLength(1);
+    expect(parts(page.root, "needs-band")).toHaveLength(0);
+    const [problem] = shown;
+    if (!problem) throw new Error("no shared problem");
+    expect(problem.textContent).toContain("Claude turned off2 accounts can't be used while it is off.");
+    await page.click(button(problem, "Turn on Claude"));
+    expect(page.calls).toContain(`POST /packages/${claude}/enable`);
   });
 
   const request = (seq: number, more: Partial<UsageEvent> = {}): UsageEvent => ({
@@ -1315,33 +1112,42 @@ describe("the page", () => {
 
   test("the account that just answered is in use", async () => {
     const page = await mount([{ ...good, events: eventsOf(request(99)) }]);
-    expect(parts(page.root, "home-account").map((n) => attr(n, "data-turn"))).toEqual(["now", undefined]);
-    expect(page.text()).toContain("work-1In use");
+    expect(parts(page.root, "home-account").map((n) => n.textContent)).toEqual([
+      "work-1In useQuota not known",
+      "work-2Quota not known",
+    ]);
   });
 
-  test("when Home read only its limit of failures, it gives their reasons and links all of them", async () => {
-    const failure = (seq: number) => ({
-      seq,
-      timestamp: new Date().toISOString(),
-      model: "m",
-      failed: true,
-      status: 429,
-      error_code: "rate_limit",
+  test("a running request says what it waits on, then who answers it", async () => {
+    const page = await mount([good], { keys: [{ id: "k1", masked: "sk-…a1", label: "Claude Code" }] });
+    const started = (id: string, more: Record<string, unknown>) =>
+      page.emit({
+        type: "request.started",
+        data: {
+          id,
+          started_at: new Date(Date.now() - 40_000).toISOString(),
+          model: "opus",
+          key_id: "k1",
+          ...more,
+        },
+      });
+    await started("t1", {});
+    await started("t2", { provider: codex, account: "c", attempts: 2 });
+    await started("t3", { provider: claude, account: "work-1", replying: true });
+    await started("t4", {
+      provider: claude,
       account: "work-1",
-      latency_ms: 1,
-      tokens: {},
+      replying: true,
+      progress_at: new Date().toISOString(),
     });
-    const usage = ok(usageBody(600, { success_count: 100, failure_count: 500 }));
-    const events = ok({
-      events: Array.from({ length: FAILED_READ }, (_, i) => failure(i + 1)),
-      next: 0,
-      more: true,
-      lost: false,
-    });
-    const page = await mount([{ ...good, usage, events }]);
-    const reason = all(failedOf(page.root) as FakeNode, "a").find((a) => modelOf(a) === "m");
-    expect(reason?.textContent).toMatch(new RegExp(`${FAILED_READ}$`));
-    expect(allFailed(page.root)).toEqual(["All 500", "#/requests?failed=1"]);
+    expect(parts(page.root, "home-request").map((r) => r.textContent)).toEqual([
+      "Claude CodeopusChoosing an account40 s",
+      "Claude CodeopusWaiting on ChatGPT (Codex), try 240 s",
+      "Claude Codeopuswork-1 went quiet 40 s ago40 s",
+      "Claude Codeopuswork-1 is replying40 s",
+    ]);
+    expect(page.text()).toContain("4 requests running");
+    expect(parts(page.root, "home-tool").map((n) => n.textContent)).toEqual(["Claude Code4 running"]);
   });
 
   test("keys kept aside are left out of a provider's row: it counts and measures the accounts that serve", async () => {
@@ -1355,7 +1161,8 @@ describe("the page", () => {
     const rows = parts(page.root, "home-provider");
     expect(rows.map((r) => attr(r, "data-provider"))).toEqual([claude]);
     expect(rows[0]?.textContent).toContain("ClaudeServing");
-    expect(page.text()).not.toContain("Kept aside");
+    const kept = parts(page.root, "home-account").map((n) => attr(n, "data-group"));
+    expect(kept).toEqual(["serving", "aside", "aside"]);
   });
 
   test("with the record off it says so, with a link to the setting", async () => {
@@ -1416,7 +1223,7 @@ describe("an account that is out", () => {
     expect(page.calls.filter((c) => c === "GET /accounts")).toHaveLength(2);
   });
 
-  test("an account shows its tightest window and when that resets", async () => {
+  test("with few accounts, each shows every window and when it resets", async () => {
     forgetWindows();
     const quota = ok({
       account: "work-1",
@@ -1441,7 +1248,8 @@ describe("an account that is out", () => {
     const accounts = list(account("work-1", { extension: claude, kind: "oauth" }));
     const page = await mount([{ ...good, accounts }], { quota });
     const seat = parts(page.root, "home-account")[0]?.textContent;
-    expect(seat).toBe(`work-120% left5-hour resets ${formatTime(Date.now() + 2.5 * HOUR, "clock")}`);
+    expect(seat).toContain(`20% left5-hour resets ${formatTime(Date.now() + 2.5 * HOUR, "clock")}`);
+    expect(seat).toContain("80% leftWeekly resets ");
   });
 
   test("a provider's row opens that provider's accounts", async () => {
@@ -1473,7 +1281,7 @@ describe("an account that is out", () => {
       await act(async () => {
         jest.advanceTimersByTime(COUNTS_AFTER_MS - QUOTA_AFTER_MS);
       });
-      expect(calls("GET /usage?")).toBe(before.week + 1);
+      expect(calls("GET /usage?")).toBe(before.week + 2);
       expect(calls("GET /accounts")).toBe(before.accounts + 1);
       expect(calls("GET /status")).toBe(before.status);
     } finally {
