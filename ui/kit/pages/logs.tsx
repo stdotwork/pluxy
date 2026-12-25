@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/ho
 import { problem } from "../api";
 import { Button, Empty, Search, SegmentedControl, SkeletonRows } from "../base";
 import { answerWithin } from "../host";
-import { traceLogAddress } from "../nav";
 import { StatePane, tryAgainWord } from "../parts";
 import { useAccountLabels, usePrivacy } from "../privacy";
 import { usePageRefresh, useRefreshSource } from "../refresh";
@@ -319,30 +318,11 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
   );
 }
 
-const MOVED_TRACE_ADDRESS = "#/settings/logging/log/";
-
-function movedTrace(): string | undefined {
-  const raw = location.hash.startsWith(MOVED_TRACE_ADDRESS)
-    ? location.hash.slice(MOVED_TRACE_ADDRESS.length)
-    : "";
-  if (!raw) return undefined;
-  try {
-    return decodeURIComponent(raw);
-  } catch {
-    return raw;
-  }
-}
-
 export function LogsPage() {
   usePageRefresh();
   const privacy = usePrivacy();
   const saved = useSave();
   const save = (name: string, content: string) => saved.save(name, content, "text/plain;charset=utf-8");
-  const moved = movedTrace();
-  useLayoutEffect(() => {
-    if (moved !== undefined) location.replace(traceLogAddress(moved));
-  }, [moved]);
-  if (moved !== undefined) return <PageHead title={t("title")} />;
   return (
     <>
       <PageHead title={t("title")} />

@@ -729,13 +729,13 @@ function HowUsed(props: {
       <div class="account-card account-use-card">
         {aside && s.sentence && (
           <p class="account-use-line account-use-aside">
-            {p.text(s.sentence, ids)} <a href="#/settings/routing">{t("routing")}</a>
+            {p.text(s.sentence, ids)} <a href="#/routing">{t("routing")}</a>
           </p>
         )}
         <dl class="account-facts">
           {a.extension && (
             <Fact label={t("order")}>
-              <a href="#/settings/routing">{orderWord(a, props.all)}</a>
+              <a href="#/routing">{orderWord(a, props.all)}</a>
             </Fact>
           )}
           {pooling &&

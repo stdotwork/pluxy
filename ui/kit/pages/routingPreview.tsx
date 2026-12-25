@@ -207,8 +207,8 @@ const t = strings("routing.preview", {
 export const ROUTE_POLL_MS = 15_000;
 const OPEN_UP_TO = 3;
 const SEP = "\u00a0· ";
-const MODELS_HREF = "#/settings/models";
-const RULES_HREF = "#/settings/routing/rules";
+const MODELS_HREF = "#/models";
+const RULES_HREF = "#/routing-rules";
 
 type RouteState =
   | { kind: "idle" }

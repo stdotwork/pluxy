@@ -207,7 +207,7 @@ test("failed requests: the list, a request's log, and the log of a trace ID", as
 
 test("a trace ID in the address opens that request's log, with file logging off", async ({ page }) => {
   expect((await core.mgmt("PATCH", "/settings", { logs: { to_file: false } })).status).toBe(200);
-  await openPanel(page, core, `/panel/#/settings/logging/failed/${trace}`);
+  await openPanel(page, core, `/panel/#/failed-requests/${trace}`);
   await signIn(page, core);
   await expect(tab(page, "Failed requests")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByLabel("Trace ID", { exact: true })).toHaveValue(trace);
@@ -216,9 +216,9 @@ test("a trace ID in the address opens that request's log, with file logging off"
   );
   await goTo(page, "Home");
   await page.evaluate((id) => {
-    location.hash = `#/settings/logging/log/${id}`;
+    location.hash = `#/logs/${id}`;
   }, trace);
-  await expect(page).toHaveURL(new RegExp(`#/settings/logging/failed/${trace}$`));
+  await expect(page).toHaveURL(new RegExp(`#/failed-requests/${trace}$`));
   await expect(page.getByRole("complementary", { name: `Details: ${trace}` })).toContainText(
     `Trace ID: ${trace}`,
   );
@@ -229,7 +229,7 @@ test("a trace ID in the address opens that request's log, with file logging off"
 });
 
 test("a trace with no log says what pluxy keeps and where to switch more on", async ({ page }) => {
-  await openPanel(page, core, `/panel/#/settings/logging/failed/${UNKNOWN_TRACE}`);
+  await openPanel(page, core, `/panel/#/failed-requests/${UNKNOWN_TRACE}`);
   await signIn(page, core);
   const detail = page.getByRole("complementary", { name: `Details: ${UNKNOWN_TRACE}` });
   await expect(detail).toContainText(
@@ -252,7 +252,7 @@ test("a request log with long lines scrolls inside its frame", async ({ page }) 
   expect(answered.status).toBe(200);
   const id = answered.headers.get("X-CPA-TRACE-ID") as string;
   await answered.text();
-  await openPanel(page, core, `/panel/#/settings/logging/failed/${id}`);
+  await openPanel(page, core, `/panel/#/failed-requests/${id}`);
   await signIn(page, core);
   await expect(page.getByRole("complementary", { name: `Details: ${id}` })).toContainText(
     "=== REQUEST INFO ===",

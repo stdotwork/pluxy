@@ -68,12 +68,7 @@ describe("what it lists", () => {
     expect(labels(sections)).toEqual([
       "General",
       "Appearance",
-      "Routing",
-      "Rules",
-      "Models",
       "Logs & history",
-      "Log",
-      "Failed requests",
       "Updates",
       "Network",
       "Remote access",
@@ -82,27 +77,23 @@ describe("what it lists", () => {
       "Config file",
       "About",
     ]);
-    expect(sections.find((c) => c.label === "Rules")).toMatchObject({
-      hint: "Routing",
-      href: "#/settings/routing/rules",
-    });
-    expect(sections.find((c) => c.label === "Log")).toMatchObject({
-      hint: "Logs & history",
-      href: "#/settings/logging/log",
-    });
-    expect(sections.find((c) => c.label === "Failed requests")).toMatchObject({
-      hint: "Logs & history",
-      href: "#/settings/logging/failed",
-    });
+    const views = pages.filter((c) => c.id.startsWith("view:"));
+    expect(views.map((c) => [c.label, c.hint, c.href, c.kind])).toEqual([
+      ["Order & fallbacks", "Accounts", "#/routing", "page"],
+      ["Rules", "Accounts", "#/routing-rules", "page"],
+      ["Failed requests", "Requests", "#/failed-requests", "page"],
+      ["pluxy's log", "Requests", "#/logs", "page"],
+      ["Models", "Tools", "#/models", "page"],
+    ]);
     expect(sections.every((c) => c.kind === "setting")).toBe(true);
   });
 
-  test("a setting's row is listed under its section, and opens the section pointed at the row", () => {
+  test("a setting's row is listed under the page it is on, and opens that page pointed at the row", () => {
     const row = pages.find((c) => c.label === "Keep a conversation on one account");
     expect(row).toMatchObject({
       kind: "setting",
-      hint: "Settings › Routing",
-      href: "#/settings/routing/rules",
+      hint: "Accounts › Rules",
+      href: "#/routing-rules",
       target: "Keep a conversation on one account",
     });
   });
@@ -209,9 +200,9 @@ describe("what the menu shows", () => {
   });
 
   test("with nothing typed, the recents come first, once, in the order they were last used", () => {
-    const groups = arrange("", all, ["account:studio-max", "section:routing", "page:gone", "place:home"]);
+    const groups = arrange("", all, ["account:studio-max", "view:routing", "page:gone", "place:home"]);
     expect(groups.map((g) => g.id)).toEqual(["recent", "pages", "actions"]);
-    expect(labels(groups[0]?.items ?? [])).toEqual(["Studio Max", "Routing", "Home"]);
+    expect(labels(groups[0]?.items ?? [])).toEqual(["Studio Max", "Order & fallbacks", "Home"]);
     expect(labels(groups[1]?.items ?? [])).toEqual([
       "Accounts",
       "Usage",
@@ -225,7 +216,7 @@ describe("what the menu shows", () => {
   test("a query shows each group's matches, and the group with the best match comes first", () => {
     const groups = arrange("acc", all, []);
     expect(groups.map((g) => g.id)).toEqual(["pages", "settings", "actions"]);
-    expect(labels(groups[0]?.items ?? [])).toEqual(["Accounts"]);
+    expect(labels(groups[0]?.items ?? [])[0]).toBe("Accounts");
     expect(labels(groups[1]?.items ?? [])[0]).toBe("Account order");
     expect(labels(groups[2]?.items ?? [])).toEqual(["Add an account"]);
     const both = [...all, ...accountCommands([account("accra")], (a) => a.id, NOW)];
@@ -245,10 +236,12 @@ describe("what the menu shows", () => {
     expect(firstLabel("plugin store")).toBe("Extensions");
     expect(firstLabel("agent configuration")).toBe("Tools");
     expect(firstLabel("client api keys")).toBe("Keys & access");
-    expect(firstLabel("logs viewer")).toBe("Logs & history");
-    expect(first("routing strategy")?.href).toBe("#/settings/routing");
-    for (const query of ["round-robin", "fill first", "session affinity", "disable cooling", "retry"])
-      expect(first(query)?.href).toBe("#/settings/routing");
+    expect(firstLabel("logs viewer")).toBe("pluxy's log");
+    expect(first("routing strategy")?.href).toBe("#/routing-rules");
+    for (const query of ["fallback chain", "which account is used first"])
+      expect(first(query)?.href).toBe("#/routing");
+    for (const query of ["fill first", "session affinity", "disable cooling", "retry"])
+      expect(first(query)?.href).toBe("#/routing-rules");
     const quota = arrange("quota management", all, []).flatMap((g) => g.items);
     expect(labels(quota).slice(0, 2)).toEqual(["Home", "Accounts"]);
   });

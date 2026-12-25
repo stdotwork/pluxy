@@ -917,7 +917,7 @@ test("what it adds is told for each kind: routing choices, commands, models, car
   ]) {
     expect(text, line).toContain(line);
   }
-  expect(attribute(linkNamed(adds, "Choose it in Routing"), "href")).toBe("#/settings/routing/rules");
+  expect(attribute(linkNamed(adds, "Choose it in Routing"), "href")).toBe("#/routing-rules");
   expect(attribute(linkNamed(adds, "Pick it in Appearance"), "href")).toBe("#/settings/themes");
 });
 

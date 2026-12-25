@@ -386,7 +386,7 @@ test("More is closed at first; a rule saves at once, and a refused one goes back
   await expect(page.getByRole("spinbutton", { name: "Accounts to try per round", exact: true })).toBeHidden();
   await expect(page.getByRole("link", { name: "Open Order & fallbacks", exact: true })).toHaveAttribute(
     "href",
-    "#/settings/routing",
+    "#/routing",
   );
   await choose(
     page.getByRole("combobox", { name: "How a group shares requests", exact: true }),
@@ -699,7 +699,7 @@ test("the preview lists the accounts a request would try in core's order, and a 
   await expect(routeRows(page)).toHaveCount(0);
   await expect(routePreview(page).getByRole("link", { name: "Models", exact: true })).toHaveAttribute(
     "href",
-    "#/settings/models",
+    "#/models",
   );
 });
 

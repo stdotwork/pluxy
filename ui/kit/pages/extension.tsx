@@ -398,14 +398,14 @@ function useAdded(e: Entry): Added[] {
           line: t("addStrategy", { title: s.title }),
           detail: s.summary,
           tag: reply?.in_use === s.id ? t("inUse") : undefined,
-          link: { label: t("useIt"), href: "#/settings/routing/rules" },
+          link: { label: t("useIt"), href: "#/routing-rules" },
         });
       }
     } else
       out.push({
         icon: "routing",
         line: t("kindStrategy"),
-        link: p ? { label: t("useIt"), href: "#/settings/routing/rules" } : undefined,
+        link: p ? { label: t("useIt"), href: "#/routing-rules" } : undefined,
       });
   }
   if (has("virtual_model"))

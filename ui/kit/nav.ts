@@ -16,8 +16,6 @@ const t = strings("nav", {
   "group.bottom": "Advanced",
   "section.general": "General",
   "section.themes": "Appearance",
-  "section.routing": "Routing",
-  "section.models": "Models",
   "section.logging": "Logs & history",
   "section.updates": "Updates",
   "section.network": "Network",
@@ -26,14 +24,16 @@ const t = strings("nav", {
   "section.devices": "Devices",
   "section.config-file": "Config file",
   "section.about": "About",
+  "view.accounts": "All accounts",
+  "view.requests": "All requests",
   "view.tools": "Coding tools",
+  "view.models": "Models",
   "view.launcher": "Launcher",
   "view.extensions": "On pluxy",
   "view.device": "On this computer",
   "view.routing": "Order & fallbacks",
   "view.routing-rules": "Rules",
-  "view.logging": "Settings",
-  "view.logs": "Log",
+  "view.logs": "pluxy's log",
   "view.failed-requests": "Failed requests",
   "view.updates": "Checks",
   "view.versions": "Versions",
@@ -55,7 +55,9 @@ export const PLACE_ICONS: Record<Place, IconName> = {
 };
 
 const PLACE_VIEWS: Partial<Record<Place, string[]>> = {
-  tools: ["launcher"],
+  accounts: ["routing", "routing-rules"],
+  requests: ["failed-requests", "logs"],
+  tools: ["models", "launcher"],
   extensions: ["device"],
 };
 
@@ -71,8 +73,6 @@ export const groupLabel = (group: SettingsGroup): string => t(`group.${group}`);
 const SECTION_IDS = [
   "general",
   "themes",
-  "routing",
-  "models",
   "logging",
   "updates",
   "network",
@@ -95,26 +95,7 @@ interface SectionDef {
 const SECTIONS: SectionDef[] = [
   { id: "general", group: "top", icon: "settings", views: [{ id: "", page: "settings" }] },
   { id: "themes", group: "top", icon: "appearance", views: [{ id: "", page: "themes" }] },
-  {
-    id: "routing",
-    group: "core",
-    icon: "routing",
-    views: [
-      { id: "", page: "routing" },
-      { id: "rules", page: "routing-rules" },
-    ],
-  },
-  { id: "models", group: "core", icon: "extensions", views: [{ id: "", page: "models" }] },
-  {
-    id: "logging",
-    group: "core",
-    icon: "log",
-    views: [
-      { id: "", page: "logging" },
-      { id: "log", page: "logs" },
-      { id: "failed", page: "failed-requests" },
-    ],
-  },
+  { id: "logging", group: "core", icon: "log", views: [{ id: "", page: "logging" }] },
   {
     id: "updates",
     group: "core",
@@ -181,13 +162,15 @@ export interface Nav {
 }
 
 const VIEW_PAGES = [
+  "accounts",
+  "requests",
   "tools",
+  "models",
   "launcher",
   "extensions",
   "device",
   "routing",
   "routing-rules",
-  "logging",
   "logs",
   "failed-requests",
   "updates",
@@ -205,8 +188,28 @@ const sectionLabel = (id: SectionId, page: PageDef): string =>
 export const sectionAddress = (section: string, view = ""): string =>
   view ? `settings/${section}/${view}` : `settings/${section}`;
 
-export const traceLogAddress = (trace: string): string =>
-  `#/${sectionAddress("logging", "failed")}/${encodeURIComponent(trace)}`;
+export const TRACE_LOG_ADDRESS = "#/failed-requests/";
+
+export const traceLogAddress = (trace: string): string => `${TRACE_LOG_ADDRESS}${encodeURIComponent(trace)}`;
+
+const MOVED: readonly [from: string, to: string][] = [
+  ["settings/routing/rules", "routing-rules"],
+  ["settings/routing", "routing"],
+  ["settings/models", "models"],
+  ["settings/logging/log/", "failed-requests/"],
+  ["settings/logging/log", "logs"],
+  ["settings/logging/failed", "failed-requests"],
+];
+
+export function movedAddress(hash: string): string | undefined {
+  const { path, query } = splitHash(hash);
+  for (const [from, to] of MOVED) {
+    if (path === from) return `#/${to}${query}`;
+    const under = from.endsWith("/") ? from : `${from}/`;
+    if (path.startsWith(under)) return `#/${to}${path.slice(from.length)}${query}`;
+  }
+  return undefined;
+}
 
 export function packageName(id: string): string {
   const own = id

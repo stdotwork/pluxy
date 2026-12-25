@@ -152,7 +152,7 @@ const GROUP: Record<StatusKind, StatusGroup> = {
 export const statusTone = (group: StatusGroup) =>
   group === "needs" ? "bad" : group === "waiting" ? "warn" : group === "serving" ? "good" : "muted";
 
-export const ROUTING_HREF = "#/settings/routing";
+export const ROUTING_HREF = "#/routing";
 
 const configHref = (id: string) => `#/settings/config-file?account=${encodeURIComponent(id)}`;
 

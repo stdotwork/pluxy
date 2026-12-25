@@ -1439,7 +1439,7 @@
     margin-top: calc(var(--s) * 6);
   }
 
-  .sm-body [data-pulse] {
+  [data-pane] [data-pulse] {
     border-radius: var(--px-shape-radius-card);
     animation: sm-pulse 650ms var(--px-motion-easing) 2;
   }
@@ -1451,7 +1451,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .sm-body [data-pulse] {
+    [data-pane] [data-pulse] {
       animation: none;
       box-shadow: inset 0 0 0 2px var(--px-color-focus);
     }
