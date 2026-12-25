@@ -92,6 +92,13 @@ func (w *wsConn) read(ctx context.Context) {
 	}
 }
 
+func (w *wsConn) readTimeoutOr(writeErr error) error {
+	if errors.Is(w.err, syscall.ETIMEDOUT) {
+		return w.err
+	}
+	return writeErr
+}
+
 func (w *wsConn) alive() bool {
 	select {
 	case <-w.ended:
@@ -187,10 +194,7 @@ func (s *wsSession) exchange(ctx context.Context, call sdk.Call, ur *upstreamReq
 		if ctx.Err() != nil {
 			return false, ctx.Err()
 		}
-		if errors.Is(err, syscall.ETIMEDOUT) {
-			return false, sdk.SilentBeforeReply(ctx, "acknowledgement", time.Since(start).Round(time.Millisecond))
-		}
-		return false, c.refusedWrite()
+		return false, c.refusedWrite(ctx, err, start)
 	}
 	rep := ur.repairs()
 	if dialed && codexClient(call.Request) {
@@ -216,11 +220,16 @@ func (t *tellsSent) Send(ev llm.Event) error {
 	return t.eventSender.Send(ev)
 }
 
-func (w *wsConn) refusedWrite() error {
+func (w *wsConn) refusedWrite(ctx context.Context, writeErr error, start time.Time) error {
+	heard := false
 	for {
 		select {
 		case <-w.msgs:
+			heard = true
 		case <-w.ended:
+			if !heard && errors.Is(w.readTimeoutOr(writeErr), syscall.ETIMEDOUT) {
+				return sdk.SilentBeforeReply(ctx, "acknowledgement", time.Since(start).Round(time.Millisecond))
+			}
 			var e *llm.Error
 			if err := lostError(w.err); errors.As(err, &e) && e.ProviderCode == openairesponses.CodeMessageTooBig {
 				return err

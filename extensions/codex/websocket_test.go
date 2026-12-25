@@ -391,6 +391,74 @@ func TestSocketOnADeadPathIsRetrySafeOnlyBeforeItsFirstFrame(t *testing.T) {
 	}
 }
 
+type deadUploadConn struct {
+	net.Conn
+	dead   *atomic.Bool
+	close  sync.Once
+	closed chan struct{}
+}
+
+func (c *deadUploadConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if c.dead.Load() {
+		return 0, &net.OpError{Op: "read", Net: "tcp", Err: syscall.ETIMEDOUT}
+	}
+	return n, err
+}
+
+func (c *deadUploadConn) Write(p []byte) (int, error) {
+	if !c.dead.Load() {
+		return c.Conn.Write(p)
+	}
+	_ = c.Conn.SetReadDeadline(time.Now())
+	<-c.closed
+	return 0, net.ErrClosed
+}
+
+func (c *deadUploadConn) Close() error {
+	c.close.Do(func() { close(c.closed) })
+	return c.Conn.Close()
+}
+
+func dieDuringUploads(t *testing.T) *atomic.Bool {
+	t.Helper()
+	dead := &atomic.Bool{}
+	old := wsClient
+	wsClient = sdk.NewClient(sdk.TuneTransport(func(tr *http.Transport) {
+		dial := tr.DialContext
+		tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			c, err := dial(ctx, network, addr)
+			if err != nil {
+				return nil, err
+			}
+			return &deadUploadConn{Conn: c, dead: dead, closed: make(chan struct{})}, nil
+		}
+	}))
+	t.Cleanup(func() { wsClient = old })
+	return dead
+}
+
+func TestSocketThatDiesDuringTheUploadIsRetrySafe(t *testing.T) {
+	dead := dieDuringUploads(t)
+	s, acct := wsSessionFor(t, newFakeWS(t), &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "sk-test"})
+	a, _ := accountOf(acct.Credential)
+	req := wsRequest(t, `{"model":"gpt-test","input":[]}`)
+	ur, err := buildRequest(req, acct.ID, settingsOf(t, acct), a, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.dial(context.Background(), req, ur, settingsOf(t, acct), a, &sdk.Stream{}); err != nil {
+		t.Fatal(err)
+	}
+	dead.Store(true)
+	if err := s.Turn(context.Background(), sdk.Call{Account: acct, Request: req}, &sdk.Stream{}); !sdk.Retryable(err) {
+		t.Fatalf("the turn ended with %v; want a retry-safe timeout, as the upstream had answered nothing", err)
+	}
+	if s.current() != nil {
+		t.Error("the session kept the dead socket")
+	}
+}
+
 func TestRelayEvents(t *testing.T) {
 	f := newFakeWS(t)
 	f.replies = func(c *websocket.Conn, _ []byte) {

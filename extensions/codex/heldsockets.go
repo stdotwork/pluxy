@@ -296,6 +296,7 @@ func (x *exchange) write(message []byte) error {
 		if websocket.CloseStatus(x.socket.err) == websocket.StatusMessageTooBig {
 			return errTooBig
 		}
+		err = x.socket.readTimeoutOr(err)
 	case <-x.ctx.Done():
 		return x.ctx.Err()
 	case <-time.After(closeFrameWait):
