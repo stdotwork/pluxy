@@ -28,6 +28,7 @@ const READS = {
   packages: "extensions",
   pools: "model groups",
   quota: "quota",
+  quotaHistory: "this account's quota history",
   quotaKeys: "quota keys",
   quotaSource: "the quota source",
   registries: "extension lists",
