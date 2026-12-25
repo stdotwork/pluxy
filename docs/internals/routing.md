@@ -50,8 +50,8 @@ about a minute until its balance is read again.
 ## When a request moves to another account
 
 A request moves to another account, or to the next step of its chain, only when the upstream cannot
-have run it. Extensions mark this through `Retryable` and the scope of the error they return
-(`sdk/statuserror.go`):
+have run it, or timed out before its first reply byte. Extensions mark this through `Retryable` and
+the scope of the error they return (`sdk/statuserror.go`):
 
 - A 503 or 529 (an overloaded upstream) is safe to retry on every provider.
 - A rate limit or used-up quota moves on, and blocks the account or model until its reset.

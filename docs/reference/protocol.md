@@ -1065,7 +1065,7 @@ extension that makes upstream requests another way sends them itself.
 | `code` | Required. One of the codes below |
 | `message` | For people, and safe to show the client. Never include credentials |
 | `status`, `provider_code` | The upstream's HTTP status and error code. Set `status` whenever the upstream answered: core takes a retryable `unavailable` of scope `endpoint` with neither `status` nor `retry_after_ms` as a connection that was never made |
-| `retryable` | True only when the upstream certainly did not run the request, as when it never got a connection, so trying again on another account is safe |
+| `retryable` | True only when the upstream certainly did not run the request, as when it never got a connection, so trying again on another account is safe. One exception: a timeout before the first response byte ([Timeouts](#timeouts)) |
 | `scope` | What the failure is about |
 | `retry_after_ms` | When the upstream said to try again, from now |
 | `limit_resets_at` | When a used-up limit resets, in Unix seconds, if it may open sooner, such as with credit the person adds. Core shows the time and keeps trying; it waits only for `retry_after_ms`, so do not put the reset there |
