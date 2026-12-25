@@ -482,7 +482,7 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 		out = io.Discard
 	}
 	if comments {
-		ka = startKeepAlive(w, rc)
+		ka = startKeepAlive(w, rc, keepAliveComment)
 		defer ka.stop()
 		out, flush = ka, ka.Flush
 	}

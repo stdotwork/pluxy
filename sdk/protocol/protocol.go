@@ -28,7 +28,10 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 73
+const Minor = 74
+
+// HeadersWithReplyMinor is the minor version that adds Info.HeadersWithReply.
+const HeadersWithReplyMinor = 74
 
 // LoginEndMinor is the minor version that adds the login.end frame: core keeps a login's
 // connection open after login.done until it has decided, and sends it how the login ended.
@@ -417,6 +420,10 @@ type Info struct {
 	// final event as the extension sent it (minor version 47); otherwise core fills an empty
 	// output from the turn's finished items.
 	KeepsLiteOutput bool `json:"keeps_lite_output,omitempty"`
+	// HeadersWithReply says the upstream may send its response headers only with the first part of a
+	// streamed reply, after the model has thought (minor version 74): core then waits longer for
+	// them before it tries another account.
+	HeadersWithReply bool `json:"headers_with_reply,omitempty"`
 	// Credential says which values of the extension's credentials are not secret and what its
 	// upstream's keys start with (minor version 54); nil: every value is secret and no key has a
 	// public prefix.

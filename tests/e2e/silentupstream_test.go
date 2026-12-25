@@ -2,10 +2,12 @@ package e2e
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -146,7 +148,7 @@ func TestSilentExtensionKeepsTheRealStatusWhileAnotherAccountCanBeTried(t *testi
 	}
 }
 
-func TestNonStreamedAttemptHasTheDefaultHeaderLimitOnlyWhileAnotherAccountCanTakeOver(t *testing.T) {
+func TestTheDefaultHeaderLimitFollowsWhatCouldTakeTheRequestOver(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name     string
@@ -156,10 +158,10 @@ func TestNonStreamedAttemptHasTheDefaultHeaderLimitOnlyWhileAnotherAccountCanTak
 		accounts []string
 		want     []string
 	}{
-		{"two accounts", nil, false, nil, []string{"a", "b"}, []string{"a:60000", "b:none"}},
-		{"two accounts, no keepalive", map[string]any{"nonstream_keepalive_ms": 0}, false, nil, []string{"a", "b"}, []string{"a:60000", "b:none"}},
+		{"two accounts", nil, false, nil, []string{"a", "b"}, []string{"a:180000", "b:none"}},
+		{"two accounts, no keepalive", map[string]any{"nonstream_keepalive_ms": 0}, false, nil, []string{"a", "b"}, []string{"a:180000", "b:none"}},
 		{"one account", nil, false, nil, []string{"b"}, []string{"b:none"}},
-		{"streamed", nil, true, nil, []string{"a", "b"}, []string{"a:60000", "b:60000"}},
+		{"streamed", nil, true, nil, []string{"a", "b"}, []string{"a:60000", "b:300000"}},
 		{"header_ms set", map[string]any{"timeouts": map[string]any{"header_ms": 4000}}, false, nil, []string{"a", "b"}, []string{"a:4000", "b:4000"}},
 		{"header_ms set on the first account", nil, false, map[string]any{"header_ms": 5000}, []string{"a", "b"}, []string{"a:5000", "b:none"}},
 	} {
@@ -190,9 +192,22 @@ func TestNonStreamedAttemptHasTheDefaultHeaderLimitOnlyWhileAnotherAccountCanTak
 			resp := post(t, ctx, base, clientKey, `{"model":"pick","stream":`+stream+`,"messages":[{"role":"user","content":"hi"}]}`)
 			b, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
-			if got := servedBy(t, logged); resp.StatusCode != http.StatusOK || !slices.Equal(got, tc.want) {
-				t.Errorf("header_ms per attempt %v, status %d, body %.300s; want %v and 200: an attempt that is not streamed gets the default header limit only while another account could take the request over", got, resp.StatusCode, b, tc.want)
+			if got := withoutBodyTime(t, servedBy(t, logged)); resp.StatusCode != http.StatusOK || !slices.Equal(got, tc.want) {
+				t.Errorf("header_ms per attempt %v, status %d, body %.300s; want %v and 200", got, resp.StatusCode, b, tc.want)
 			}
 		})
 	}
+}
+
+func withoutBodyTime(t *testing.T, limits []string) []string {
+	t.Helper()
+	out := make([]string, len(limits))
+	for i, limit := range limits {
+		account, ms, _ := strings.Cut(limit, ":")
+		out[i] = limit
+		if n, err := strconv.Atoi(ms); err == nil {
+			out[i] = fmt.Sprintf("%s:%d", account, n/100*100)
+		}
+	}
+	return out
 }

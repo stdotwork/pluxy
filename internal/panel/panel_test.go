@@ -5,10 +5,12 @@ import (
 	"compress/gzip"
 	"crypto/rand"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 )
@@ -209,5 +211,29 @@ func TestEachFormRevalidatesWithItsOwnETag(t *testing.T) {
 			t.Errorf("HEAD with Accept-Encoding %q: status %d, %d body bytes, Content-Encoding %q, Content-Length %q; want 200, 0, %q, %q",
 				c.accept, w.Code, w.Body.Len(), w.Header().Get("Content-Encoding"), w.Header().Get("Content-Length"), c.encoding, c.size)
 		}
+	}
+}
+
+type countedFS struct {
+	fs.FS
+	opened atomic.Int64
+}
+
+func (c *countedFS) Open(name string) (fs.File, error) {
+	f, err := c.FS.Open(name)
+	if info, statErr := fs.Stat(c.FS, name); statErr == nil && !info.IsDir() {
+		c.opened.Add(1)
+	}
+	return f, err
+}
+
+func TestReadsNoFileUntilOneIsAskedFor(t *testing.T) {
+	assets := &countedFS{FS: built}
+	h := Handler(assets, nil)
+	if n := assets.opened.Load(); n != 0 {
+		t.Errorf("making the handler opened %d files, want none", n)
+	}
+	if w := serve(t, h, "GET", "/panel/"); w.Code != http.StatusOK || assets.opened.Load() == 0 {
+		t.Errorf("GET /panel/: status %d with %d files opened, want 200 from the file", w.Code, assets.opened.Load())
 	}
 }

@@ -662,7 +662,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
   around `sdk.Upstream`, follows a redirect to any host and sends it `X-Api-Key`, and on a 307 or 308
   the body too.
 - Report failures as an `*llm.Error` with a code, scope and `Retryable`; never retry on your own.
-  Retryable means the upstream certainly did not run the request
+  Retryable means the upstream certainly did not run the request, with one exception
   ([protocol.md](../reference/protocol.md#errors)).
 - Set `Models` to list each account's models, `Check` to check an account, `Quota` to read its plan
   and usage, and `CountTokens`, `Endpoint` or `Session` for the matching operations.

@@ -59,13 +59,16 @@ import (
 // timeouts ended, one that was cancelled, one whose body could not be read or did not match its
 // ContentLength, or an HTTP/2 request whose stream the server reset or whose connection it closed
 // after a GOAWAY that covers the request. GetBody must return a new reader of the whole body each
-// time. Both sends share the call's timeouts and one entry in its capture. The second one has 5
-// seconds to connect and 10 more for the TLS handshake; when it gets no connection the request
-// fails, naming both failures. Once the first send failed, no error and no timeout of the request
-// is retryable, since the first send may have run. A request written after the last byte the peer
-// acknowledged, on a connection closed for that silence (see NewClient), was never received: it is
-// sent once more in the same way, whether or not the connection was idle, and a failure of that send
-// is retryable as a first send's would be. This adds at most one send per attempt on an account.
+// time. Both sends share one entry in the call's capture and its timeouts, except that the header
+// timeout starts anew once a request sent again for missing acknowledgements has its second
+// connection. The second one has 5 seconds to connect and 10 more for the TLS handshake; when it
+// gets no connection the request fails, naming both failures. Once the first send failed, no error
+// and no timeout of the request is retryable, since the first send may have run. The one exception
+// is a connection closed because the peer acknowledged nothing sent after a quiet spell (see
+// NewClient): a request of which no byte was acknowledged since it took the connection is sent
+// once more in the same way, whether or not the connection was idle. The peer may still have
+// received and run it, when only its replies were lost, so its failure stays retryable only until
+// the second send has a connection. This adds at most one send per attempt on an account.
 //
 // Use the handler's context on requests so the transport can
 // access UpstreamInfo and core's cancellation: a request without it uses no proxy, no headers

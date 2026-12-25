@@ -339,7 +339,7 @@ func TestSpreadSendsOneRequestToAConnectionBeingOpened(t *testing.T) {
 func pileUpStuck(t *testing.T, s *streamServer, up upstreamTransport, n int) {
 	t.Helper()
 	pileUp(t, s, up, n)
-	up.proxies.direct.passTime(2 * stuckAfter)
+	up.proxies.direct.passTime(mostPatience + stuckAfter)
 }
 
 func pileUp(t *testing.T, s *streamServer, up upstreamTransport, n int) {
@@ -505,7 +505,7 @@ func TestSpreadGivesUpOnAConnectionThatHangs(t *testing.T) {
 			}
 			warmUp(t, up, s.URL)
 			pileUpStuck(t, s, up, stuckUploads)
-			for i, most := range []time.Duration{openAtLeast + 2*time.Second, time.Second} {
+			for i, most := range []time.Duration{mostPatience + 2*time.Second, time.Second} {
 				s.mu.Lock()
 				before := len(s.order)
 				s.mu.Unlock()
@@ -551,7 +551,7 @@ func TestSpreadKeepsARequestWhoseConnectionArrived(t *testing.T) {
 	select {
 	case err := <-ended:
 		t.Errorf("a reply on an extra connection ended: %v", err)
-	case <-time.After(openAtLeast + 500*time.Millisecond):
+	case <-time.After(mostPatience + 500*time.Millisecond):
 	}
 	if used := s.usedBy(0); len(used) != 2 {
 		t.Errorf("requests used %d connections, want 2", len(used))

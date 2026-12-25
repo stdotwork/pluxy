@@ -76,9 +76,10 @@ pluxy request list
 `pluxy events` prints each event as it happens (requests starting and finishing, accounts changing
 state, quota readings, config changes) until Ctrl-C. `pluxy request list` shows the requests core is
 serving now, and `pluxy request cancel <trace>` stops one. `waiting` means the provider has not started
-its reply, and `quiet 40s` that nothing has come from it for that long. A provider that stays quiet for
-a minute before its reply (`routing.timeouts.header_ms`) is given up, and the request goes to another
-account.
+its reply, and `quiet 40s` that nothing has come from it for that long. A provider that stays quiet before
+its reply is given up after a minute when another account can take the request, or after 3 when it is
+one that answers only once it has thought, such as Gemini. When no other account can, pluxy waits 5
+minutes. Large requests get up to a few minutes more. `routing.timeouts.header_ms` sets one limit for all.
 
 ## Core's log
 

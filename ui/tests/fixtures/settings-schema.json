@@ -3,7 +3,13 @@
     {
       "name": "routing.strategy",
       "type": "string",
-      "values": ["round-robin", "weighted", "fill-first", "least-active", "soonest-reset"],
+      "values": [
+        "round-robin",
+        "weighted",
+        "fill-first",
+        "least-active",
+        "soonest-reset"
+      ],
       "default": "soonest-reset",
       "about": "How the accounts of a model share requests; a package's strategy is named \u003cpackage\u003e/\u003cstrategy\u003e (pluxy strategy list).",
       "yaml": "routing.strategy"
@@ -86,7 +92,10 @@
     {
       "name": "routing.quota_response_mode",
       "type": "string",
-      "values": ["usage-limit", "retryable"],
+      "values": [
+        "usage-limit",
+        "retryable"
+      ],
       "default": "usage-limit",
       "about": "When every account is out until a reset: usage-limit tells the tool when it resets, retryable sends a plain 429.",
       "yaml": "routing.cooldown.quota-response-mode"
@@ -136,7 +145,7 @@
       "min": 0,
       "max": 2592000000,
       "default": 60000,
-      "about": "Default wait for a provider to start answering; 0 is no limit. A request that is not streamed has none on its last attempt until it is set."
+      "about": "Wait for a provider to start answering; 0 is no limit. Unset, a request waits longer when it is large, its provider answers only after thinking, or no other account can take it."
     },
     {
       "name": "routing.timeouts.idle_ms",
@@ -258,7 +267,10 @@
     {
       "name": "drop_policy",
       "type": "string",
-      "values": ["report", "reject"],
+      "values": [
+        "report",
+        "reject"
+      ],
       "default": "report",
       "about": "When translating a request would drop part of it: report sends it and logs the loss, reject refuses it.",
       "yaml": "drop_policy"
