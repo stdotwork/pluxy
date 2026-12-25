@@ -513,7 +513,7 @@ func TestHeaderLimitWaitsForACompressedUpload(t *testing.T) {
 	eachCoding(t, func(t *testing.T, coding string, with func(context.Context) context.Context) {
 		for _, p := range uploadProtocols {
 			t.Run(p.name, func(t *testing.T) {
-				srv, tr := p.start(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				srv, tr := p.start(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					start, buf := time.Now(), make([]byte, chunk)
 					for {
 						if _, err := io.ReadFull(r.Body, buf); err != nil {
