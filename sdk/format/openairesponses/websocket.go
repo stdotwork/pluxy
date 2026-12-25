@@ -14,6 +14,7 @@ const (
 	CodeUpstreamWebsocketLost    = "upstream_websocket_lost"
 	CodeUpstreamWebsocketRefused = "upstream_websocket_refused"
 	CodeMessageTooBig            = "message_too_big"
+	CodeInvalidEncryptedContent  = "invalid_encrypted_content"
 )
 
 func PreviousResponseNotFound() *llm.Error {

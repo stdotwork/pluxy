@@ -796,6 +796,16 @@ or `response.failed` ends the turn with an `error`.
 | The upstream connection is lost during a turn | `unavailable`, status 502, `provider_code` `upstream_websocket_lost`, not retryable. Keep the session: a turn that continues nothing connects again |
 | The upstream refuses the WebSocket | Before any other event: `unsupported`, scope `credential`, `provider_code` `upstream_websocket_refused`. Core goes on without a session |
 | The turn continues a response the session no longer holds | Before any other event: `invalid_request`, status 409, scope `request`, `provider_code` `previous_response_not_found` |
+| The turn is too large for the upstream's WebSocket | Before any other event: `invalid_request`, status 413, scope `request` |
+| The upstream refuses reasoning encrypted for another account, on a turn that continues nothing | Send the turn once more without it, before any event and unless `drop_policy` is `reject`. Otherwise `invalid_request`, status 400, `provider_code` `invalid_encrypted_content` |
+
+A conversation that moves to an account that takes sessions, or whose last turn was a `generate`
+call, starts there with one turn that carries the whole conversation, including reasoning encrypted
+for the account it left. When that turn fails before any other event with one of the last two
+errors, core sends it again as a `generate` call: after a 413 also the later turns, while the
+conversation is at least that large, and after `invalid_encrypted_content` that turn only, unless
+`drop_policy` is `reject`. That call still carries the reasoning, so `generate` has to
+resend without it in the same way.
 
 ## Login and refresh
 

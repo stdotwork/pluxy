@@ -130,28 +130,44 @@ func (s *wsSession) Turn(ctx context.Context, call sdk.Call, out *sdk.Stream) er
 	if err != nil {
 		return err
 	}
-	var m map[string]json.RawMessage
-	_ = json.Unmarshal(ur.body, &m)
-	m["type"] = raw("response.create")
-	body, err := json.Marshal(m)
-	if err != nil {
+	var replied, continues bool
+	send := func(request []byte) error {
+		var m map[string]json.RawMessage
+		_ = json.Unmarshal(request, &m)
+		m["type"] = raw("response.create")
+		body, err := json.Marshal(m)
+		if err != nil {
+			return err
+		}
+		body = sdk.ApplyPayload(ctx, body)
+		var sent struct {
+			Previous string `json:"previous_response_id"`
+		}
+		_ = json.Unmarshal(body, &sent)
+		continues = sent.Previous != ""
+		replied, err = s.exchange(ctx, call, ur, body, continues, set, a, out)
 		return err
 	}
-	body = sdk.ApplyPayload(ctx, body)
-	var sent struct {
-		Previous string `json:"previous_response_id"`
+	err = send(ur.body)
+	if replied || continues || !readsForeignReasoning(err) || call.Request.DropPolicy == llm.DropReject {
+		return err
 	}
-	_ = json.Unmarshal(body, &sent)
-	prev := sent.Previous
+	kept, ok := ur.dropForeignReasoning()
+	if !ok {
+		return err
+	}
+	return send(kept)
+}
 
+func (s *wsSession) exchange(ctx context.Context, call sdk.Call, ur *upstreamRequest, body []byte, continues bool, set settings, a account, out *sdk.Stream) (replied bool, err error) {
 	c := s.current()
 	dialed := c == nil
 	if dialed {
-		if prev != "" {
-			return openairesponses.PreviousResponseNotFound()
+		if continues {
+			return false, openairesponses.PreviousResponseNotFound()
 		}
 		if c, err = s.dial(ctx, call.Request, ur, set, a, out); err != nil {
-			return err
+			return false, err
 		}
 	}
 	turn := make(chan struct{})
@@ -167,21 +183,46 @@ func (s *wsSession) Turn(ctx context.Context, call sdk.Call, out *sdk.Stream) er
 	if err := c.c.Write(ctx, websocket.MessageText, body); err != nil {
 		s.drop(c)
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return false, ctx.Err()
 		}
-		return openairesponses.UpstreamWebsocketLost()
+		return false, c.refusedWrite()
 	}
 	rep := ur.repairs()
 	if dialed && codexClient(call.Request) {
 		rep.turnState = c.turnState
 	}
 	rep.followQuota(out, a)
-	err = s.relay(ctx, c, renamer{&reporting{Stream: out, tr: ur.tr}, ur.names}, rep)
+	to := &tellsSent{eventSender: renamer{&reporting{Stream: out, tr: ur.tr}, ur.names}}
+	err = s.relay(ctx, c, to, rep)
 	var e *llm.Error
 	if errors.As(err, &e) && e.ProviderCode != openairesponses.CodePreviousResponseNotFound {
 		s.drop(c)
 	}
-	return err
+	return to.sent, err
+}
+
+type tellsSent struct {
+	eventSender
+	sent bool
+}
+
+func (t *tellsSent) Send(ev llm.Event) error {
+	t.sent = true
+	return t.eventSender.Send(ev)
+}
+
+func (w *wsConn) refusedWrite() error {
+	for {
+		select {
+		case <-w.msgs:
+		case <-w.ended:
+			var e *llm.Error
+			if err := lostError(w.err); errors.As(err, &e) && e.ProviderCode == openairesponses.CodeMessageTooBig {
+				return err
+			}
+			return openairesponses.UpstreamWebsocketLost()
+		}
+	}
 }
 
 func (s *wsSession) relay(ctx context.Context, c *wsConn, out eventSender, rep *repairs) error {
