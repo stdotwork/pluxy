@@ -252,8 +252,9 @@ provider. The extension MUST send them on every upstream request `proxy_url` cov
 | `total_ms` | 600000 | On a request that is not streamed: the whole request |
 
 `0` turns a limit off. An upstream request that is not streamed sends its headers only with the
-whole answer, so core leaves `header_ms` out on the last attempt it has for one; the request may
-then take up to `total_ms`.
+whole answer. So for one, core leaves the default `header_ms` out of every `endpoint` and
+`count_tokens` call, and of a `generate` call on the last attempt it has; the request may then take up
+to `total_ms`. A `header_ms` the user set, on the account or for all, is always sent.
 
 - **Before the first response byte**, a timeout is safe to retry elsewhere: report code
   `extension_timeout`, status 504, scope `endpoint`, `retryable` true. After it, a timeout is not
@@ -1058,6 +1059,10 @@ These count as secret: every string in the credential but `kind` and the `data` 
 name, password and secret parameters of a URL, when they are 8 bytes or longer; the values of
 authentication headers; the package's secret settings; and what a person enters in a login.
 
+- An authentication header's value under 8 bytes goes only where it stands next to its name, such as
+  `X-Api-Key: value`. An upstream that repeats it alone gets it through.
+- Mark every sensitive login input `secret: true`. Without it, a number of up to 5 digits stays readable
+  in error text, and so does a plain `http` or `https` URL except for its password.
 - Keep short values that are not secret out of a credential, or declare them public: core removes
   them whatever their length, and ordinary text with them.
 - In an error's `message` and `raw`, core also removes pieces of the account's secrets and anything

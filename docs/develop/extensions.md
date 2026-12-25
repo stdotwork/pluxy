@@ -766,10 +766,15 @@ pluxy ext install acme/themes
 replies `acme/themes 1.0.0 installed from registry mine: active, Verified by mine`. `pluxy ext list`
 shows the package with its kinds, such as `theme (1)`.
 
-To publish on GitHub, attach to a release what `pluxy-pack` writes into its `bundled` folder:
-`index.json`, `index.json.sig` if you signed the index, and the archives it lists. Core refuses a
-signed index whose `index.json.sig` is missing. People install it with
-`pluxy ext install github:owner/repo@tag`.
+To publish, serve what `pluxy-pack` writes into its `bundled` folder side by side at a stable
+`https://` address, such as GitHub Pages: `index.json`, `index.json.sig` if you signed the index, and
+the archives it lists. Core looks for the others beside the index and refuses a signed index whose
+`index.json.sig` is missing. People install it with
+`pluxy ext install https://example.com/pluxy/index.json acme/themes`.
+
+Do not publish a registry as a GitHub release until
+[#218](https://github.com/stdotwork/pluxy/issues/218) is fixed. GitHub redirects each release asset to
+an address with another name, so core finds neither `index.json.sig` nor archives with relative names.
 
 ### Ship an update
 
@@ -788,10 +793,8 @@ the update and drop your revocations. Merge it instead:
 Core offers the first release that runs on the user's machine, is listed above the version they have
 installed and is a newer semver version than it. It offers nothing when the index no longer lists the
 installed version, or when the two cannot be compared, such as `build-8` and `build-9`. Only packages
-installed from a registry, a registry URL or a GitHub release are checked for updates. For a GitHub
-release, core reads the index of the repository's latest release, so attach the merged index and its
-signature there, and give the archives of older releases an absolute `https://` `url` or attach them
-again.
+installed from a registry, a registry URL or a GitHub release are checked for updates, so publish the
+merged index and its signature at the same address and keep the archives of older releases there.
 
 ### Revoke a release
 
@@ -806,11 +809,12 @@ install, update or roll back ([packages.md](../reference/packages.md#revocation)
 folder or a package file; the [extensions guide](../user/extensions.md#install-from-elsewhere) lists
 the forms.
 
-A package is **verified** when core verified its registry's index with a key the person trusts and the
-index gives the package the [tier](../reference/packages.md#trust-tiers) `verified`, as `pluxy-pack
--sign-key` does. Otherwise it is unverified, also when the index is signed by a key the person does not
-trust. For an unverified one, pluxy shows its title, permissions and digest and asks the person to
-agree, so write a `summary` that says what it does and list only the permissions the program uses.
+A package is **verified** when core verified its registry's index with a key the person trusts, the
+index gives the package the [tier](../reference/packages.md#trust-tiers) `verified` (as `pluxy-pack
+-sign-key` does) or `pick`, and its `categories` hold neither `cloaking` nor `filter-rewrite`. Any other
+package that does not come with pluxy is unverified, also when the index is signed by a key the person
+does not trust. For an unverified one, pluxy shows its title, permissions and digest and asks the person
+to agree, so write a `summary` that says what it does and list only the permissions the program uses.
 
 [`extensions/`](../../extensions) holds the packages that come with pluxy, one of nearly every kind,
 and [`examples/`](../../examples) smaller ones.

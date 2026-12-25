@@ -41,6 +41,9 @@ pluxy ext install ./acme-themes                                      # a folder
 pluxy ext install ./acme-themes-1.0.0.tar.gz                         # a package file
 ```
 
+A GitHub release with a signed index, or with archives beside the index, cannot be installed yet
+([#218](https://github.com/stdotwork/pluxy/issues/218)). Use the registry's own URL.
+
 To add a registry for good, list it under [`packages.registries`](../reference/config.md#packages).
 `pluxy ext try <source>` installs a package only until pluxy stops, and `pluxy ext keep <id>` keeps it.
 
@@ -73,7 +76,8 @@ pluxy ext install --sha256 <digest> ./my-package
 If the package changed in between, its digest no longer matches and nothing is installed.
 
 `pluxy ext keys add <name> <key>` trusts a publisher's key. The packages that a registry signed with it
-marks as verified then show as verified; its others stay unverified.
+marks as verified then show as verified, except those tagged `cloaking` or `filter-rewrite`. The key
+changes nothing for the registry's other packages.
 
 pluxy never starts a package whose files changed after you installed it.
 

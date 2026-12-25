@@ -209,7 +209,7 @@ A registry is one JSON file, the index, at a local path or an `https://` URL, at
 | --- | --- |
 | `title`, `summary` | As the manifest says |
 | `kind`, `kinds` | The package's [kinds](#contributions). `kind` is the first |
-| `tier` | `verified` when the registry's maintainers reviewed the package ([Trust tiers](#trust-tiers)) |
+| `tier` | `verified` when the registry's maintainers reviewed the package, or `pick` to also offer it when a new install is set up ([Trust tiers](#trust-tiers)) |
 | `permissions` | What the manifest asks for, its `ui.permissions` included, shown before a download. Core refuses an install that asks for more |
 | `reads_prompt` | `true` when a virtual model `needs` the prompt. Core refuses an install that reads it without saying so here |
 | `suggest` | `["setup"]` offers the package when a new install is set up |
@@ -253,9 +253,9 @@ The signature's trusted comment MUST have minisign's `timestamp:`.
 
 | Tier | When |
 | --- | --- |
-| `verified` | Core verified the index's signature with a key it trusts, the entry says `"tier": "verified"`, and its `categories` hold neither `cloaking` nor `filter-rewrite` |
-| `bundled` | The package comes with pluxy, and the SHA-256 of the bundled index is the one stamped into this build. Without the stamp, or after a change to that index, its packages are `unverified` |
-| `unverified` | Everything else, and every package from a git repository, a folder or a package file |
+| `verified` | Core verified the index's signature with a key it trusts, the entry's `tier` is `verified` or `pick`, and its `categories` hold neither `cloaking` nor `filter-rewrite` |
+| `bundled` | Not `verified`, the package comes with pluxy, and the SHA-256 of the bundled index is the one stamped into this build. Its `categories` do not matter |
+| `unverified` | Everything else, such as a package of a bundled index that has no stamp or changed since, and every package from a git repository, a folder or a package file |
 
 Core installs an unverified package only after a person has seen what it is and agreed
 ([extensions guide](../user/extensions.md#trust)).

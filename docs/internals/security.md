@@ -12,12 +12,14 @@ The trust boundaries in pluxy and the reasons behind them.
 | Quota key | `quota_keys` | `GET /v0/quota` and nothing else |
 | Agent key | `agent_keys` | `POST /mcp` and nothing else |
 
-Every route answers any other key with 401.
+Every route answers any other key with 401. The table assumes distinct keys: a client, quota or agent
+key equal to the management key also opens the management API. Core accepts it with a warning.
 
 **No lasting management key in clear.** The config holds only a hash and the local key goes at a clean
-stop, so a copied or synced config does not open the management API. It still gives away everything
-else in it: client, quota and agent keys are in clear and work for anyone who has a copy and can reach
-core, so [protect the config](../reference/config.md#folders-beside-the-config). The hash does not stop a
+stop, so a copied or synced config does not open the management API, unless one of its client, quota or
+agent keys is also the management key. It still gives away everything else in it: client, quota and
+agent keys are in clear and work for anyone who has a copy and can reach core, so
+[protect the config](../reference/config.md#folders-beside-the-config). The hash does not stop a
 program that runs as the user either, such as an unverified extension: it can read the local key.
 
 **Quota keys** exist so outside tools, such as T3 Code, can read quota without holding a key that
@@ -35,8 +37,9 @@ OAuth, which MCP describes for HTTP servers, is left out: it would need an autho
 core for a key a person can give by hand. A home does not share its agent keys with its devices.
 
 Quota keys and agent keys are lists of their own, not flags on client keys, so no client-key code
-path (routing, usage, lockout, redaction) can reach one by mistake. The config refuses a key that is
-also the management key or a key of another kind (`checkKeyLists` in `internal/server/config.go`).
+path (routing, usage, lockout, redaction) can reach one by mistake. The config refuses a key that is in
+two of the three lists (`checkKeyLists` in `internal/server/config.go`). One equal to the management key,
+in clear or hashed, gets only a warning.
 
 ## Secrets stay with their address
 

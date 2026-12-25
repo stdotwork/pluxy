@@ -6,7 +6,7 @@ protocol only together with it, and raise `Minor` for every addition.
 
 | File | What it holds |
 | --- | --- |
-| `protocol.go` | Manifests, the handshake, calls, events, errors, and the minor version constants. |
+| `protocol.go` | The handshake, calls, events, errors, and the minor version constants. |
 | `hook.go`, `route.go`, `command.go`, `ui.go` | The frames and checks of hooks, routing strategies and virtual models, commands, and UI pieces. |
 | `host.go` | Host calls, the permissions events and host calls need, and package IDs. |
 | `frame.go`, `finish.go`, `rawpart.go` | Length-prefixed framing, decoding a streamed reply, and joining `raw.part` events. |
