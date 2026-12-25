@@ -1026,9 +1026,6 @@ fn run(app: &AppHandle) -> Result<(), String> {
 }
 
 fn install_bundled(app: &AppHandle) -> Result<(), String> {
-    wait_for("the app to have started pluxy", || {
-        (!app.state::<App>().conn.read().starting).then_some(())
-    })?;
     let state = app.state::<App>();
     let (managed, caller) = {
         let mut conn = state.conn.grab();
@@ -1274,6 +1271,14 @@ fn early_exit(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+fn started(app: &AppHandle) -> Result<(), String> {
+    wait_for("the app to have started pluxy", || {
+        let v = app.state::<App>().conn.read();
+        let busy = v.core.is_some_and(|c| c.state == "recovering");
+        (!v.starting && !busy).then_some(())
+    })
+}
+
 pub fn start(app: AppHandle) {
     beat("start");
     #[cfg(not(target_os = "linux"))]
@@ -1281,6 +1286,8 @@ pub fn start(app: AppHandle) {
     std::thread::spawn(move || {
         let result = if std::env::var_os("PLUXY_APP_TEST_EARLY_EXIT").is_some() {
             early_exit(&app)
+        } else if let Err(e) = started(&app) {
+            Err(e)
         } else if let Ok(what) = std::env::var("PLUXY_APP_TEST_BUNDLED") {
             bundled::run(&app, &what)
         } else if std::env::var_os("PLUXY_APP_TEST_INSTANCES").is_some() {
