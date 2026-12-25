@@ -230,6 +230,7 @@ func TestRunningRequests(t *testing.T) {
 	})
 
 	t.Run("a held stream is listed, then cancelled", func(t *testing.T) {
+		before := c.gate.abandoned.Load()
 		s := c.hold(t)
 		l := c.waitListed(t, 1)
 		got := l[0]
@@ -281,10 +282,10 @@ func TestRunningRequests(t *testing.T) {
 			t.Errorf("after the cancel the client's stream held %q, want the cancelled error and nothing of the reply", end)
 		}
 		deadline := time.Now().Add(10 * time.Second)
-		for c.gate.abandoned.Load() != 1 || status(t, c.base).current().ActiveRequests != 0 {
+		for c.gate.abandoned.Load() != before+1 || status(t, c.base).current().ActiveRequests != 0 {
 			if time.Now().After(deadline) {
 				t.Fatalf("the extension's call did not stop: %d calls left the gate, the extension counts %d requests",
-					c.gate.abandoned.Load(), status(t, c.base).current().ActiveRequests)
+					c.gate.abandoned.Load()-before, status(t, c.base).current().ActiveRequests)
 			}
 			time.Sleep(10 * time.Millisecond)
 		}

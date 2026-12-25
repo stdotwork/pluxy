@@ -47,11 +47,11 @@ test("Accounts and Home give the same accounts the same numbers", async ({ page 
   for (const id of ["banned-1", "ghost-1"])
     await expect(band.getByRole("link", { name: id, exact: true })).toBeVisible();
   await expect(band.getByRole("listitem").filter({ hasText: "ghost-1" })).toContainText("Open Extensions");
-  const quota = page.locator('[data-part="home-quota"]');
-  await expect(quota.locator('[data-part="home-provider"]').filter({ hasText: "Alpha" })).toContainText(
+  const map = page.locator('[data-part="home-map"]');
+  await expect(map.locator('[data-part="home-provider"]').filter({ hasText: "Alpha" })).toContainText(
     "2 of 4 serving",
   );
-  await expect(quota.locator('[data-part="home-provider"]').filter({ hasText: "Gone" })).toContainText(
+  await expect(map.locator('[data-part="home-provider"]').filter({ hasText: "Gone" })).toContainText(
     "None serving",
   );
 });

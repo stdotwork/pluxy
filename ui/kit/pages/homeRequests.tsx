@@ -5,20 +5,14 @@ import type { UsageSummary } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
 import { Icon } from "../icons";
 import { tryAgainWord } from "../parts";
-import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Button } from "../ui";
-import { failureGroups, type Read, toolToConnect } from "./home.helpers";
+import { type Read, toolToConnect } from "./home.helpers";
 import { RequestLines, type RequestNames } from "./requestLines";
 
 const t = strings("home.requests", {
-  title: "Requests",
+  title: "Latest requests",
   all: "All requests",
-  failed: "Failed in the last 7 days",
-  allFailed: "All {n}",
-  allFailedLabel: "All {n} failed requests",
-  recordOff: "pluxy is not keeping a record of requests.",
-  recordOn: "Turn it on",
   none: "No requests yet.",
   noneKept: "No recent requests are kept.",
   connect: "Connect {tool}",
@@ -27,53 +21,11 @@ const t = strings("home.requests", {
   readFailed: "Could not read the requests.",
 });
 
-const FAILURES_SHOWN = 5;
-
-function Head(props: { title: string; href: string; link: string; label?: string }) {
-  return (
-    <header class="home-section-head">
-      <h2 class="home-section-title">{props.title}</h2>
-      <a class="home-section-link" href={props.href} aria-label={props.label}>
-        {props.link}
-        <Icon name="chevron" size={12} />
-      </a>
-    </header>
-  );
-}
-
-function Failed(props: { events: UsageEvent[]; total: number }) {
-  const p = usePrivacy();
-  const groups = failureGroups(props.events).slice(0, FAILURES_SHOWN);
-  const n = props.total.toLocaleString();
-  return (
-    <section class="home-failed" data-part="home-failed" aria-label={t("failed")}>
-      <Head
-        title={t("failed")}
-        href="#/requests?failed=1"
-        link={t("allFailed", { n })}
-        label={t("allFailedLabel", { n })}
-      />
-      {groups.length > 0 && (
-        <ol class="hr-list">
-          {groups.map((f) => (
-            <li key={`${f.word}${f.model}`}>
-              <a class="hr-row" data-kind="failure" href={f.href}>
-                <span class="hr-name">{f.word}</span>
-                <span class="hr-model">{p.text(f.model)}</span>
-                <span class="hr-time">{f.count.toLocaleString()}</span>
-              </a>
-            </li>
-          ))}
-        </ol>
-      )}
-    </section>
-  );
-}
+const ROWS = 8;
 
 interface RequestsProps {
-  week: Read<UsageSummary>;
+  usage: Read<UsageSummary>;
   latest: Read<UsageEvent[]>;
-  failed: Read<UsageEvent[]>;
   running: ActiveRequest[];
   names: RequestNames;
   clients?: SetupClient[];
@@ -90,16 +42,17 @@ function Quiet(props: { children: ComponentChildren; alert?: boolean }) {
 }
 
 function LatestOrWhy(props: RequestsProps) {
-  const week = props.week.data;
   const events = props.latest.data;
-  if (week && !week.enabled)
-    return (
-      <Quiet>
-        {t("recordOff")} <a href="#/settings/logging">{t("recordOn")}</a>
-      </Quiet>
-    );
   if (props.running.length > 0 || (events && events.length > 0))
-    return <RequestLines running={props.running} events={events ?? []} names={props.names} now={props.now} />;
+    return (
+      <RequestLines
+        running={props.running}
+        events={events ?? []}
+        names={props.names}
+        now={props.now}
+        rows={ROWS}
+      />
+    );
   if (!events)
     return props.latest.phase === "failed" ? (
       <Quiet alert>
@@ -108,7 +61,7 @@ function LatestOrWhy(props: RequestsProps) {
     ) : (
       <Quiet>{t("loading")}</Quiet>
     );
-  if (week && week.total_requests > 0) return <Quiet>{t("noneKept")}</Quiet>;
+  if (props.usage.data && props.usage.data.total_requests > 0) return <Quiet>{t("noneKept")}</Quiet>;
   const tool = props.clients && toolToConnect(props.clients);
   return (
     <Quiet>
@@ -119,17 +72,17 @@ function LatestOrWhy(props: RequestsProps) {
 }
 
 export function HomeRequests(props: RequestsProps) {
-  const week = props.week.data;
-  const reasons = props.week.phase === "ready" && props.failed.phase !== "loading" ? props.failed.data : [];
+  if (props.usage.data && !props.usage.data.enabled && props.running.length === 0) return null;
   return (
-    <div class="home-pair">
-      <section class="home-latest" data-part="home-requests" aria-label={t("title")}>
-        <Head title={t("title")} href="#/requests" link={t("all")} />
-        <LatestOrWhy {...props} />
-      </section>
-      {week?.enabled && week.failure_count > 0 && (
-        <Failed events={reasons ?? []} total={week.failure_count} />
-      )}
-    </div>
+    <section class="home-latest" data-part="home-requests" aria-label={t("title")}>
+      <header class="home-section-head">
+        <h2 class="home-section-title">{t("title")}</h2>
+        <a class="home-section-link" href="#/requests">
+          {t("all")}
+          <Icon name="chevron" size={12} />
+        </a>
+      </header>
+      <LatestOrWhy {...props} />
+    </section>
   );
 }

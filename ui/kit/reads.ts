@@ -41,6 +41,7 @@ const READS = {
   status: "pluxy's status",
   strategies: "routing strategies",
   terminals: "terminals",
+  today: "today's requests",
   turns: "which account is next",
   updates: "updates",
   usage: "usage",

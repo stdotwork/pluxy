@@ -141,7 +141,13 @@ func TestManageUsageRangesByKeyAndBefore(t *testing.T) {
 		t.Fatalf("GET /usage?since=2d: code=%d bucket_seconds=%d body=%s", code, twoDay.BucketSeconds, raw)
 	}
 
-	for _, bad := range []string{"/usage?by=bogus", "/usage?since=0d", "/usage?key=a&key_id=b", "/usage/events?after=1&before=5", "/usage/events?before=bad"} {
+	var detailed management.UsageReply
+	code, raw = callUsageMgmt(t, c, "/usage?since=30d&split=key&flows=true", &detailed)
+	if code != http.StatusOK || len(detailed.Split) != len(detailed.Keys) || len(detailed.Flows) == 0 {
+		t.Fatalf("GET /usage?split=key&flows=true: code=%d body=%s", code, raw)
+	}
+
+	for _, bad := range []string{"/usage?by=bogus", "/usage?split=bogus", "/usage?flows=maybe", "/usage?since=0d", "/usage?key=a&key_id=b", "/usage/events?after=1&before=5", "/usage/events?before=bad"} {
 		code, _ := callUsageMgmt(t, c, bad, nil)
 		if code != http.StatusBadRequest {
 			t.Errorf("%s: status %d, want 400", bad, code)

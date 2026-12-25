@@ -7,9 +7,7 @@ import { type PlanLook, planAbout, planLook } from "../base/tiers";
 import {
   accountCondition,
   accountName,
-  type Billing,
   backWhen,
-  billingOf,
   type Condition,
   conditionUnchecked,
   type Group,
@@ -22,7 +20,6 @@ import type { Windows } from "../parts/hooks";
 import { isQuotaOnly } from "../parts/quotaOnly";
 import { keptAside, statusWord } from "../parts/status";
 import { isReadName, type ReadName } from "../reads";
-import { failureGroupOf, failureWord } from "../states";
 import { strings } from "../strings";
 import { servingKind } from "./routing.helpers";
 
@@ -72,8 +69,6 @@ export interface Counts {
   allQuotaOnly?: boolean;
   total: number;
 }
-
-export const noAccountsTitle = () => t("noAccounts");
 
 export interface Grouped {
   groups: Record<Group, Account[]>;
@@ -440,38 +435,6 @@ export function verdictOf(input: {
   return { kind: "serving", tone: "good", headline: t("everythingServing") };
 }
 
-export interface FailureGroup {
-  word: string;
-  model?: string;
-  count: number;
-  at: number;
-  href: string;
-}
-
-export function failureGroups(events: UsageEvent[]): FailureGroup[] {
-  const out = new Map<string, FailureGroup>();
-  for (const e of events) {
-    if (!e.failed) continue;
-    const word = failureWord(e);
-    const model = e.model || undefined;
-    const key = `${word}\n${model ?? ""}`;
-    const at = Date.parse(e.timestamp);
-    const had = out.get(key);
-    const q = new URLSearchParams({ failed: "1" });
-    const reason = failureGroupOf(e.error_code);
-    if (reason) q.set("reason", reason);
-    if (model) q.set("model", model);
-    out.set(key, {
-      word,
-      model,
-      count: (had?.count ?? 0) + 1,
-      at: Math.max(had?.at ?? 0, Number.isNaN(at) ? 0 : at),
-      href: `#/requests?${q}`,
-    });
-  }
-  return [...out.values()].sort((a, b) => b.count - a.count || b.at - a.at);
-}
-
 export interface FailingTool {
   newest: UsageEvent;
   cause: UsageEvent;
@@ -569,85 +532,4 @@ export function glanceOf(provider: Provider): ProviderGlance {
     counted: live.length,
     state,
   };
-}
-
-export interface Seat {
-  member: Member;
-  turn?: "now" | "next";
-  left?: number;
-  label?: string;
-  resetsAt?: number;
-  word?: string;
-  back?: number;
-  access?: Billing;
-}
-
-export const SEATS_SHOWN = 6;
-
-export interface Seats {
-  shown: Seat[];
-  rest?: { count: number; serving: number; waiting: number; unchecked: number };
-}
-
-function tightest(member: Member, pools: readonly Pool[]): Pick<Seat, "left" | "label" | "resetsAt"> {
-  let best: Pick<Seat, "left" | "label" | "resetsAt"> = {};
-  for (const w of pools.flatMap((x) => x.windows)) {
-    const read = w.members.find((m) => m.id === member.account.id);
-    if (read?.usedPercent === undefined) continue;
-    const left = 100 - read.usedPercent;
-    if (best.left === undefined || left < best.left) best = { left, label: w.label, resetsAt: read.resetsAt };
-  }
-  return best;
-}
-
-export function seatsOf(
-  glance: ProviderGlance,
-  turns: { places: ReadonlyMap<string, number>; next?: string; inUse: (a: Account) => boolean },
-): Seats {
-  const last = Number.MAX_SAFE_INTEGER;
-  const place = (m: Member) =>
-    m.condition.group === "serving" ? (turns.places.get(m.account.id) ?? last) : last;
-  const until = (m: Member) => m.condition.until ?? last;
-  const members = [...glance.members].sort(
-    (a, b) =>
-      Number(a.unchecked) - Number(b.unchecked) ||
-      Number(a.condition.group === "waiting") - Number(b.condition.group === "waiting") ||
-      place(a) - place(b) ||
-      until(a) - until(b) ||
-      (b.account.priority ?? 0) - (a.account.priority ?? 0) ||
-      a.name.localeCompare(b.name),
-  );
-  const alone = glance.counted <= 1;
-  const seat = (member: Member): Seat => {
-    const { account, condition } = member;
-    if (member.unchecked) return { member, word: t("notChecked") };
-    if (condition.group !== "serving")
-      return {
-        member,
-        word: statusWord(account, condition),
-        ...(condition.group === "waiting" ? { back: condition.until } : {}),
-      };
-    const using = !alone && turns.inUse(account);
-    const turn = using ? "now" : !alone && turns.next === account.id ? "next" : undefined;
-    const read = tightest(member, glance.pools);
-    return {
-      member,
-      ...(turn && { turn }),
-      ...read,
-      ...(read.left === undefined ? { access: billingOf(account) } : {}),
-    };
-  };
-  const seats = members.map(seat);
-  if (seats.length <= SEATS_SHOWN) return { shown: seats };
-  const picked = new Set(
-    [...seats].sort((a, b) => Number(b.turn === "now") - Number(a.turn === "now")).slice(0, SEATS_SHOWN),
-  );
-  const rest = { count: 0, serving: 0, waiting: 0, unchecked: 0 };
-  for (const { member } of seats.filter((s) => !picked.has(s))) {
-    rest.count++;
-    if (member.unchecked) rest.unchecked++;
-    else if (member.condition.group === "serving") rest.serving++;
-    else rest.waiting++;
-  }
-  return { shown: seats.filter((s) => picked.has(s)), rest };
 }

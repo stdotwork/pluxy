@@ -99,7 +99,7 @@ test("a quota-only account's row has Use for requests, which puts it back in the
   await expect(chip(accountRow(page, "watch-3"))).toHaveCount(0);
 });
 
-test("Home's provider row stays serving with a quota-only account beside its pool, and shows its meters", async ({
+test("Home's provider stays serving with a quota-only account beside its pool, and the accounts show their meters", async ({
   page,
 }) => {
   await addAlpha("watch-2", true);
@@ -108,9 +108,11 @@ test("Home's provider row stays serving with a quota-only account beside its poo
   await goTo(page, "Home");
   const alpha = page
     .locator('[data-part="home-provider"]')
-    .filter({ has: page.locator(".hq-name", { hasText: "Alpha" }) });
+    .filter({ has: page.locator(".hm-name", { hasText: "Alpha" }) });
   await expect(alpha).toHaveAttribute("data-state", "ok");
-  await expect(alpha.locator('[data-part="meter"]').first()).toBeVisible();
+  await expect(
+    page.locator('[data-part="home-account"]').first().locator('[data-part="meter"]').first(),
+  ).toBeVisible();
 });
 
 test("Add an account offers Only show its quota, unticked, and a ticked box adds the account as quota only", async ({

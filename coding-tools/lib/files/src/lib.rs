@@ -864,7 +864,7 @@ mod imp {
                     FILE_RENAME_REPLACE_IF_EXISTS | FILE_RENAME_POSIX_SEMANTICS;
             } else {
                 (*info).Anonymous.Flags = 0;
-                (*info).Anonymous.ReplaceIfExists = true;
+                (*info).Anonymous.ReplaceIfExists = 1;
             }
             (*info).RootDirectory = handle(folder);
             (*info).FileNameLength = (name.len() * 2) as u32;

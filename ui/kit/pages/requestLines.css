@@ -117,6 +117,10 @@
     animation: hr-pulse 1.6s ease-in-out infinite;
   }
 
+  .hr-dot[data-slow] {
+    background: var(--px-color-warn);
+  }
+
   @keyframes hr-pulse {
     50% {
       opacity: 0.35;

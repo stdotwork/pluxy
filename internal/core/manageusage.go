@@ -59,7 +59,19 @@ func (c *Core) handleUsage(m *server.Management) {
 				return
 			}
 		}
-		sum := c.usage.Summarize(f, bucket, buckets)
+		split := usage.Dimension(q.Get("split"))
+		if split != "" && !split.Known() {
+			writeUsageError(w, fmt.Errorf("split %q must be model, account, key, provider or device", split))
+			return
+		}
+		var flows bool
+		if v := q.Get("flows"); v != "" {
+			if flows, err = strconv.ParseBool(v); err != nil {
+				writeUsageError(w, fmt.Errorf("flows %q must be true or false", v))
+				return
+			}
+		}
+		sum := c.usage.SummarizeDetail(f, bucket, buckets, usage.Detail{Split: split, Flows: flows})
 		names := c.accountNames()
 		for i, g := range sum.Accounts {
 			sum.Accounts[i].Label = names[g.Name]
@@ -71,6 +83,16 @@ func (c *Core) handleUsage(m *server.Management) {
 		computers := c.home.Names()
 		for i, g := range sum.Devices {
 			sum.Devices[i].Label = cmp.Or(computers[g.Name], g.Label)
+		}
+		for i, g := range sum.Split {
+			switch split {
+			case usage.ByAccount:
+				sum.Split[i].Label = names[g.Name]
+			case usage.ByKey:
+				sum.Split[i].Label = keyLabels[g.Name]
+			case usage.ByDevice:
+				sum.Split[i].Label = cmp.Or(computers[g.Name], g.Label)
+			}
 		}
 		switch by {
 		case "model":
