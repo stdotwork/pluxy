@@ -2,13 +2,24 @@ import { isLoopbackHost } from "../../ui/kit/loopback";
 import type { Connection, Mode } from "./host";
 
 export const FIRST = {
-  heading: "Where should pluxy run?",
+  heading: "Welcome to pluxy",
+  lead: "pluxy keeps your AI subscriptions and API keys in one place. Claude Code, Codex and your other coding tools send their requests through it, and it picks an account that can answer.",
   recommended: "Most people pick this",
-  here: { title: "On this computer" },
-  there: { title: "On another computer" },
+  here: {
+    title: "Set up pluxy on this computer",
+    about: "Next, add an AI account and connect your coding tools.",
+  },
+  have: {
+    title: "I already have pluxy on another computer",
+    about: "A server, or your other laptop.",
+  },
   device: {
-    title: "On this computer, as a device of my home",
-    about: "Another computer of yours is your home and keeps the sign-ins.",
+    title: "Use its accounts on this computer",
+    about: "Coding tools here share the accounts you already added there.",
+  },
+  there: {
+    title: "Only manage it from here",
+    about: "This app shows that pluxy. Nothing is set up for the tools on this computer.",
   },
   steps: "Setup steps",
   rail: ["Where it runs", "Accounts", "Tools", "Done"],
@@ -40,11 +51,35 @@ export const FORM = {
 };
 
 export const HINT = {
-  example: "https://pluxy.example",
+  example: "my-server",
   plainHttp:
     "On another computer, over plain http. Unless Tailscale carries it, the key window warns that others on the network could read what is sent, and asks whether you trust this network.",
-  notAnAddress: "Start with https:// or http://, then the computer's name or number.",
+  notAnAddress: "Type the computer's name or number, such as my-server or 192.168.1.20.",
+  goesTo: "Connects to {address}.",
 };
+
+const DEFAULT_PORT = "7589";
+
+const isPrivateName = (host: string) =>
+  !host.includes(".") ||
+  /^[\d.]+$/.test(host) ||
+  host.startsWith("[") ||
+  /\.(local|lan|home|internal|ts\.net)$/i.test(host);
+
+export function fullAddress(text: string): string {
+  const value = text.trim();
+  if (!value || /^[a-z][a-z\d+.-]*:\/\//i.test(value)) return value;
+  let url: URL;
+  try {
+    url = new URL(`http://${value}`);
+  } catch {
+    return value;
+  }
+  if (url.port) return `http://${value}`;
+  if (!isPrivateName(url.hostname)) return `https://${value}`;
+  url.port = DEFAULT_PORT;
+  return url.origin;
+}
 
 export interface AddressKind {
   ok: boolean;
@@ -53,8 +88,10 @@ export interface AddressKind {
 }
 
 export function addressKind(text: string, certificateFile?: string): AddressKind {
-  const value = text.trim();
+  const value = fullAddress(text);
   if (!value) return { ok: false };
+  const guessed = value === text.trim() ? undefined : fill(HINT.goesTo, { address: value });
+  const say = (hint?: string) => [guessed, hint].filter(Boolean).join(" ") || undefined;
   let url: URL;
   try {
     url = new URL(value);
@@ -63,10 +100,10 @@ export function addressKind(text: string, certificateFile?: string): AddressKind
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return { ok: false, hint: HINT.notAnAddress };
   const onThisComputer = isLoopbackHost(url.hostname);
-  if (url.protocol === "https:" && certificateFile?.trim()) return { ok: true, mode: "remote" };
-  if (onThisComputer) return { ok: true, mode: "local" };
-  if (url.protocol === "https:") return { ok: true, mode: "remote" };
-  return { ok: true, mode: "remote", hint: HINT.plainHttp };
+  if (url.protocol === "https:" && certificateFile?.trim()) return { ok: true, mode: "remote", hint: say() };
+  if (onThisComputer) return { ok: true, mode: "local", hint: say() };
+  if (url.protocol === "https:") return { ok: true, mode: "remote", hint: say() };
+  return { ok: true, mode: "remote", hint: say(HINT.plainHttp) };
 }
 
 const TLS = "TLS verification or handshake failed; check the certificate authority";
@@ -405,6 +442,7 @@ export const WHERE = {
   title: "Where pluxy runs",
   now: "Now",
   where: "Where",
+  hereTitle: "On this computer",
   thereTitle: "Connect to a pluxy that is already running",
   thisApp: "Starting pluxy",
   app: "This app",
