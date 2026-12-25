@@ -6,6 +6,7 @@ import { OTHER_COLOUR, type Series, StackedBars } from "../charts";
 import { Slot } from "../extensions/slot";
 import { Icon } from "../icons";
 import { Phases, timeTaken, useNaming } from "../parts";
+import { usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
@@ -23,6 +24,7 @@ import {
 } from "./activity";
 import { FilterChip } from "./activityChips";
 import { RecordOff } from "./activityParts";
+import { shownNames } from "./computers";
 import { UsageBreakdown } from "./usageBreakdown";
 import { UsageMovers, UsagePaid, UsageWeek } from "./usageCards";
 import { UsageHistory } from "./usageHistory";
@@ -432,10 +434,17 @@ export function UsagePage() {
   const keys = useLoad("keys", api.clientKeys);
   const devices = useLoad("devices", api.devices);
   const naming = useNaming(accounts.data?.accounts);
+  const p = usePrivacy();
+  const computers = new Map(devices.data?.devices.map((d) => [d.id, d.name]));
+  for (const g of usage.read?.now.devices ?? []) if (g.label) computers.set(g.name, g.label);
+  const computerNames = shownNames(
+    [...computers].map(([id, name]) => ({ id, name })),
+    p,
+  );
   const nameOf = namesOf({
     keys: keys.data?.keys,
     account: naming.byId,
-    device: (id) => devices.data?.devices.find((d) => d.id === id)?.name,
+    device: (id, stored) => computerNames.get(id) ?? (p.id(stored) || id),
   });
   const { read } = usage;
   const shown = useRef(false);

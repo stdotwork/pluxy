@@ -484,7 +484,6 @@ export function Shell(props: {
 }) {
   const { themes, privacy } = props;
   const privacyOn = usePrivacyOn(privacy);
-  const masks = useMemo(() => privacyMasks(privacyOn), [privacyOn]);
   useEffect(() => {
     document.documentElement.dataset.privacy = privacyOn ? "on" : "off";
   }, [privacyOn]);
@@ -508,7 +507,9 @@ export function Shell(props: {
   const [uiVersion, setUiVersion] = useState(0);
   const [toasts] = useState(() => new Toasts());
   const events = useMemo(() => createEventHub(host, PAGE_EVENTS), [host]);
-  const homeLink = useHomeLink(host, events, signedIn);
+  const homeLink = useHomeLink(host, events, signedIn, privacyOn);
+  const home = homeLink?.home?.name;
+  const masks = useMemo(() => privacyMasks(privacyOn, home), [privacyOn, home]);
   const management = useMemo(() => api(host), [host]);
 
   const unauthorized = useCallback(() => {

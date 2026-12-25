@@ -13,6 +13,7 @@ import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { useCoreEvents } from "../ui";
 import { providerAccountsHash } from "./accounts.helpers";
+import { shownNames } from "./computers";
 import type { Counts, ProviderGlance, Verdict, VerdictKind } from "./home.helpers";
 import {
   type Carried,
@@ -293,7 +294,12 @@ export function HomeMapCard(props: {
 
   const alone = map.computers.shown.length === 1;
   const home = props.link?.state === "linked" ? props.link.home?.name : undefined;
-  const computerName = (c: MapComputer) => (c.id === HERE ? t("here") : p.id(c.name ?? c.id));
+  const computerNames = shownNames(
+    map.computers.shown.map((c) => ({ id: c.id, name: c.name ?? c.id })),
+    p,
+  );
+  const computerName = (c: MapComputer) =>
+    c.id === HERE ? t("here") : (computerNames.get(c.id) ?? p.id(c.name ?? c.id));
   const computers: FlowNode[] = map.computers.shown.map((c) => ({
     id: computerNode(c.id),
     height: alone ? NODE * 2 : NODE,
