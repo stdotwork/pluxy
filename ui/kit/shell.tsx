@@ -438,11 +438,14 @@ function titleOf(route: Route): string {
 
 function usePageKeys(on: boolean, nav: Nav, refresh: () => boolean) {
   const goWaitEnds = useRef(0);
-  useEffect(() => {
-    if (!on) {
+  useEffect(
+    () => () => {
       goWaitEnds.current = 0;
-      return;
-    }
+    },
+    [on, refresh],
+  );
+  useEffect(() => {
+    if (!on) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.repeat || e.isComposing || isTyping(e.target)) {
         goWaitEnds.current = 0;
