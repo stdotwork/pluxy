@@ -126,7 +126,7 @@ On a device linked to a home, the home's `routing` and model names replace the d
 | `max_provider_attempts` | Failed tries at one provider before a request moves on |
 | `request_retry` | Extra rounds over every account when all of them fail |
 | `max_wait_ms` | How long a request waits for an account that is resting |
-| `timeouts` | `header_ms` until the reply starts, `idle_ms` between two pieces of it, `total_ms` for all of it |
+| `timeouts` | `header_ms` without progress while the request uploads, then until the reply starts; `idle_ms` between two pieces of a streamed reply; `total_ms` for a whole request that is not streamed, upload included |
 | `disable_cooling` | `true` gives a failed account no rest |
 | `transient_error_cooldown_ms` | How long an account rests after a server error or timeout. Unset, a connection that fails at once rests it 2 seconds |
 | `pause_provider_after` | Failures in a row at one provider before pluxy pauses it. Requests cut together count like one |
@@ -340,7 +340,8 @@ started with. If the new config is not valid, core keeps the running one, and `p
 Everything applies at once except:
 
 - `listen` and `tls` edited in the file, which wait for `pluxy restart`. To move core at once, use
-  `pluxy settings set listen=<address>`;
+  `pluxy settings set listen=<address>`. After a change of `tls.enable`, commands on core's computer
+  still reach it over the old scheme until then;
 - `credentials_dir`, `packages.dir` and `extension_pages.listen`, which cannot change while core runs.
   Stop core first.
 

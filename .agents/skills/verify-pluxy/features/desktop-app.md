@@ -36,7 +36,7 @@ pluxy's usual one. `app.log` names the port.
 Run A, `pv up`, is the upstream.
 
 1. **First launch.** "Where should pluxy run?" "On this computer" starts a core and opens Setup at
-   Found.
+   Accounts.
 2. **Leave setup.** "Finish later" opens Home. The sidebar's foot says `Running` and the port.
 3. **Add an account.** Accounts, Add an account, Other service, Install and continue. Enter
    `<run A's base>/v1` and its `client_key`. The app says it checked the account and it works.
