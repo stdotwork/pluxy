@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { meterTone, useThresholds } from "../meter";
 import { strings } from "../strings";
 
@@ -9,7 +10,7 @@ const t = strings("charts.ring", {
 const R = 15.5;
 const ROUND = 2 * Math.PI * R;
 
-export function Ring(props: { name: string; left?: number; size?: number; text?: boolean }) {
+export function Ring(props: { name: string; left?: number; size?: number; children?: ComponentChildren }) {
   const thresholds = useThresholds();
   const left = props.left === undefined ? undefined : Math.max(0, Math.min(100, Math.round(props.left)));
   const tone = left === undefined ? "unread" : (meterTone(left, thresholds) ?? "ok");
@@ -44,11 +45,9 @@ export function Ring(props: { name: string; left?: number; size?: number; text?:
           />
         )}
       </svg>
-      {props.text !== false && (
-        <span class="ch-ring-value" aria-hidden="true">
-          {left ?? "?"}
-        </span>
-      )}
+      <span class="ch-ring-value" aria-hidden="true">
+        {props.children ?? left ?? "?"}
+      </span>
     </span>
   );
 }

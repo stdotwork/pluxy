@@ -11,12 +11,14 @@ export interface FlowNode {
   href?: string;
   title?: string;
   quiet?: boolean;
+  attrs?: Readonly<Record<`data-${string}`, string | undefined>>;
   onOpen?: (el: HTMLElement) => void;
 }
 
 export interface FlowColumn {
   name: string;
   share: number;
+  narrow?: number;
   nodes: readonly FlowNode[];
 }
 
@@ -28,8 +30,10 @@ export interface FlowLink {
   colour: string;
   live?: number;
   note?: string;
+  lights?: readonly string[];
 }
 
+const NARROW = 560;
 const NODE_GAP = 8;
 const DOTS = 3;
 const RUN_MS = 1800;
@@ -47,15 +51,16 @@ export function flowBoxes(
     ),
   );
   const boxes = new Map<string, Box>();
-  const free = 1 - columns.reduce((sum, c) => sum + c.share, 0);
+  const shareOf = (c: FlowColumn) => (width < NARROW ? (c.narrow ?? c.share) : c.share);
+  const free = 1 - columns.reduce((sum, c) => sum + shareOf(c), 0);
   const between = columns.length > 1 ? (free * width) / (columns.length - 1) : 0;
   let x = 0;
   for (const column of columns) {
     const heights = column.nodes.map((n) => n.height);
     const tops = stackedY(heights, NODE_GAP, height);
     for (const [i, node] of column.nodes.entries())
-      boxes.set(node.id, { x, y: tops[i] ?? 0, width: column.share * width, height: node.height });
-    x += column.share * width + between;
+      boxes.set(node.id, { x, y: tops[i] ?? 0, width: shareOf(column) * width, height: node.height });
+    x += shareOf(column) * width + between;
   }
   return { boxes, height };
 }
@@ -102,7 +107,8 @@ export function Flow(props: { label: string; columns: readonly FlowColumn[]; lin
   const [near, setNear] = useState<string>();
   const { boxes, height } = flowBoxes(props.columns, width);
   const paths = flowPaths(props.links, boxes);
-  const lit = (l: FlowLink) => near === undefined || l.from === near || l.to === near;
+  const lit = (l: FlowLink) =>
+    near === undefined || l.from === near || l.to === near || (l.lights?.includes(near) ?? false);
   const notes = props.links.filter((l) => l.note);
   return (
     <div class="ch-flow" data-part="chart-flow">
@@ -171,13 +177,14 @@ export function Flow(props: { label: string; columns: readonly FlowColumn[]; lin
                       aria-label={node.label}
                       title={node.title}
                       data-flow={node.id}
+                      {...node.attrs}
                       onClick={(e) => node.onOpen?.(e.currentTarget)}
                       {...near}
                     >
                       {node.body}
                     </a>
                   ) : (
-                    <div title={node.title} data-flow={node.id} {...near}>
+                    <div title={node.title} data-flow={node.id} {...node.attrs} {...near}>
                       {node.body}
                     </div>
                   )}

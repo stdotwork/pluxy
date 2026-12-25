@@ -13,6 +13,7 @@ const t = strings("requests.live", {
 
 export const RUNNING_SETTLE_MS = 500;
 export const FOLLOW_POLL_MS = 15_000;
+export const WAITING_POLL_MS = 3_000;
 export const LIVE_ROWS = 200;
 const READ_MS = 15_000;
 const FINISHED_MEMORY_MS = 10_000;
@@ -153,7 +154,8 @@ export function useRunning(active: boolean): ActiveRequest[] {
     finished.current.set(id, Date.now());
     setRunning((now) => (now.some((x) => x.id === id) ? now.filter((x) => x.id !== id) : now));
   });
-  usePoll(load, FOLLOW_POLL_MS, active && (!following || running.length > 0));
+  const waiting = running.some((x) => !x.first_output_at);
+  usePoll(load, waiting ? WAITING_POLL_MS : FOLLOW_POLL_MS, active && (!following || running.length > 0));
   return active ? running : [];
 }
 

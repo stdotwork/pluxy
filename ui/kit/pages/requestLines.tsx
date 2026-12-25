@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import type { ActiveRequest, ClientKey, Package } from "../api";
 import type { UsageEvent } from "../api/usageEvents";
-import { ProviderMark, requestHref, requestSource } from "../parts";
+import { ProviderMark, providerName, requestHref, requestSource } from "../parts";
 import { usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
@@ -13,6 +13,10 @@ const t = strings("requestLines", {
   count: "{n} requests",
   times: "×{n}",
   running: "Running",
+  waitingOn: "Waiting on {provider}",
+  waitingTry: "Waiting on {provider}, try {n}",
+  choosing: "Choosing an account",
+  answering: "{account} is answering",
 });
 
 const ROWS = 5;
@@ -29,7 +33,7 @@ function Row(props: {
   href: string;
   count?: number;
   failed?: string;
-  running?: boolean;
+  running?: string;
   ofAccount?: boolean;
   time: ComponentChildren;
 }) {
@@ -43,7 +47,7 @@ function Row(props: {
         class="hr-row"
         href={props.href}
         data-part={props.ofAccount ? "request-row" : "home-request"}
-        data-running={props.running ? "" : undefined}
+        data-running={props.running === undefined ? undefined : ""}
       >
         <span class="hr-tool">
           {source && (
@@ -65,6 +69,11 @@ function Row(props: {
         <span class="hr-account" data-failed={props.failed ? "" : undefined}>
           {props.failed ? (
             props.failed
+          ) : props.running !== undefined ? (
+            <>
+              {e.provider && <ProviderMark extension={e.provider} size="small" />}
+              <span class="hr-name">{props.running}</span>
+            </>
           ) : account ? (
             <>
               <ProviderMark extension={e.provider} size="small" />
@@ -78,15 +87,29 @@ function Row(props: {
   );
 }
 
-function RunningTime(props: { startedAt: string }) {
+const SLOW_MS = 30_000;
+
+function RunningTime(props: { startedAt: string; waiting: boolean }) {
   const now = useSeconds();
   const started = parseTime(props.startedAt);
+  const slow = props.waiting && !!started && now - started.getTime() >= SLOW_MS;
   return (
     <>
-      <span class="hr-dot" role="img" aria-label={t("running")} />
+      <span class="hr-dot" role="img" aria-label={t("running")} data-slow={slow ? "" : undefined} />
       {started && runningFor(started.getTime(), now)}
     </>
   );
+}
+
+function waitWords(r: ActiveRequest, account: RequestNames["account"]): string {
+  if (!r.provider) return t("choosing");
+  if (r.first_output_at)
+    return t("answering", {
+      account: r.account ? account(r.account, r.account_name) : providerName(r.provider),
+    });
+  const provider = providerName(r.provider);
+  const n = r.attempts ?? 1;
+  return n > 1 ? t("waitingTry", { provider, n }) : t("waitingOn", { provider });
 }
 
 export function RequestLines(props: {
@@ -98,7 +121,12 @@ export function RequestLines(props: {
   ofAccount?: boolean;
 }) {
   const rows = props.rows ?? ROWS;
-  const running = [...props.running].sort((a, b) => b.started_at.localeCompare(a.started_at)).slice(0, rows);
+  const running = [...props.running]
+    .sort(
+      (a, b) =>
+        Number(!!a.first_output_at) - Number(!!b.first_output_at) || a.started_at.localeCompare(b.started_at),
+    )
+    .slice(0, rows);
   const runs = runsOf(props.events).slice(0, rows - running.length);
   return (
     <ol class="hr-list" data-of-account={props.ofAccount ? "" : undefined}>
@@ -109,8 +137,8 @@ export function RequestLines(props: {
           names={props.names}
           ofAccount={props.ofAccount}
           href="#/requests"
-          running
-          time={<RunningTime startedAt={r.started_at} />}
+          running={waitWords(r, props.names.account)}
+          time={<RunningTime startedAt={r.started_at} waiting={!r.first_output_at} />}
         />
       ))}
       {runs.map((run) => {

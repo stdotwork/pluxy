@@ -257,6 +257,10 @@
     stroke: var(--px-color-meter-low);
   }
 
+  .ch-ring[data-tone="danger"] .ch-ring-track {
+    stroke: color-mix(in srgb, var(--px-color-meter-low) 30%, transparent);
+  }
+
   .ch-ring[data-tone="unread"] .ch-ring-track {
     stroke-dasharray: 3 3;
   }
