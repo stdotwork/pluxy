@@ -68,6 +68,7 @@
     stroke: var(--px-color-text-muted);
     stroke-width: 1.5;
     stroke-dasharray: 4 3;
+    pointer-events: none;
   }
 
   .ch-foot {
@@ -373,6 +374,10 @@
 
   .ch-heat-cell[data-level="4"] {
     background: var(--px-color-chart-heat);
+  }
+
+  .ch-heat-cell[data-href] {
+    cursor: pointer;
   }
 
   .ch-heat-cell[data-active] {

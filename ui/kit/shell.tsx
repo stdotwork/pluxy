@@ -47,6 +47,7 @@ import {
 import { createNotificationFeed, NOTIFICATION_EVENT, notificationToast } from "./notifications";
 import { CopyButton } from "./pages/copyButton";
 import { SettingGroup, SettingsColumn } from "./pages/settingGroup";
+import { SetupReturn } from "./pages/setupReturn";
 import { SettingRow } from "./parts";
 import { PrivacyContext, type PrivacyState, privacyMasks, usePrivacyOn } from "./privacy";
 import type { PulseTarget } from "./pulse";
@@ -89,8 +90,6 @@ const t = strings("shell", {
   setupAgain: "Run setup again",
   setupAgainAbout: "Walks through adding accounts and connecting coding tools, one step at a time.",
   setupOpen: "Run setup",
-  settingUp: "You are in the middle of setting up pluxy.",
-  backToSetup: "Back to setup",
   fromExtension: "From {name}",
   needsYou: { one: "{count} thing needs you", other: "{count} things need you" },
 });
@@ -349,16 +348,6 @@ function extensionLinks(nav: Nav, current?: string): NavLink[] {
   }));
 }
 
-function SetupReturn() {
-  return (
-    <div class="back-to-setup" data-part="back-to-setup">
-      <Notice tone="muted">
-        {t("settingUp")} <a href={`#/${SETUP_PAGE}`}>{t("backToSetup")}</a>
-      </Notice>
-    </div>
-  );
-}
-
 function SetupAgain(props: { unavailable?: string }) {
   return (
     <SettingsColumn>
@@ -562,6 +551,12 @@ export function Shell(props: {
     setupDone.current = true;
     setSetupLeft(false);
   }, []);
+  const setupWorks = useCallback(() => {
+    setupFinished();
+    if (gate.first !== true) return;
+    setGate({ answered: true, first: false });
+    void api(host).finishSetup();
+  }, [gate.first, host, setupFinished]);
   useEffect(() => (signedIn ? themes.connect(unauthorized) : undefined), [signedIn, themes, unauthorized]);
   const mismatch = useMismatch(host, signedIn);
   const kit = useMemo(
@@ -860,7 +855,13 @@ export function Shell(props: {
                 actions={props.versionActions?.(mismatch)}
               />
             )}
-            {setupReturn && <SetupReturn />}
+            {setupReturn && (
+              <SetupReturn
+                href={`#/${SETUP_PAGE}`}
+                left={setupLeft && pageId !== "home"}
+                onWorking={setupWorks}
+              />
+            )}
           </>
         }
         settings={

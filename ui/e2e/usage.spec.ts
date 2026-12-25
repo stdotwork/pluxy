@@ -265,44 +265,49 @@ test("a request that fell back says how many accounts failed, and its row what e
   await expect(attempts.nth(1)).toContainText("Succeeded");
 });
 
-test("Usage adds the requests up, by range and by name; a name filters, and its requests are one link away", async ({
+const bars = (page: Page) => page.locator('[data-part="usage-panel"] .ch-column');
+const usageTotal = (page: Page) => page.locator('.usage-tile[data-metric="requests"] .usage-tile-value');
+
+test("Usage adds the requests up by range; a name filters, and its requests are one link away", async ({
   page,
 }) => {
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Usage");
   await expect(page.locator(".usage-figures")).toContainText(/\d+ requests · \d+(\.\d)?% succeeded/);
-  const bars = page.locator('[data-part="usage-chart"] .chart-bar');
-  await expect(bars).toHaveCount(8);
+  await expect(bars(page)).toHaveCount(7);
   await page.getByRole("radio", { name: "30 days", exact: true }).check();
-  await expect(bars).toHaveCount(31);
-  await page.getByRole("radio", { name: "24 hours", exact: true }).check();
-  await expect.poll(async () => bars.count()).toBeGreaterThanOrEqual(24);
+  await expect(bars(page)).toHaveCount(30);
+  await page.getByRole("radio", { name: "90 days", exact: true }).check();
+  await expect(bars(page)).toHaveCount(90);
+  await page.getByRole("radio", { name: "Day", exact: true }).check();
+  await expect.poll(() => bars(page).count()).toBeGreaterThanOrEqual(23);
   await page.getByRole("radio", { name: "7 days", exact: true }).check();
-  await expect(bars).toHaveCount(8);
-  await expect(bars.last()).toHaveAttribute(
-    "aria-label",
-    /^\w{3},? (\w{3} \d+|\d+ \w{3}): \d+ requests?, \d+ failed$/,
-  );
+  await expect(bars(page)).toHaveCount(7);
 
-  await page.getByRole("button", { name: "Show the numbers" }).click();
-  const numbers = page.locator('[data-part="usage-numbers"]');
+  const panel = page.locator('[data-part="usage-panel"]');
+  await panel.getByRole("button", { name: "Show the numbers" }).click();
+  const numbers = panel.locator('[data-part="chart-numbers"]');
   await expect(numbers.getByRole("columnheader", { name: "Day" })).toBeVisible();
-  await expect(numbers.getByRole("columnheader", { name: "Tokens" })).toBeVisible();
-  await page.getByRole("button", { name: "Hide the numbers" }).click();
+  await panel.getByRole("button", { name: "Hide the numbers" }).click();
   await expect(numbers).toHaveCount(0);
 
   await page.getByRole("radio", { name: "Account", exact: true }).check();
-  await page.getByRole("button", { name: "usage-second", exact: true }).click();
-  const chip = page.getByRole("button", { name: /^Account is usage-second/ });
-  await expect(chip).toBeVisible();
-  await expect(page.locator(".usage-figures")).toContainText("1 request");
+  await expect(page.getByRole("heading", { name: "Requests by account" })).toBeVisible();
+  await page
+    .locator('[data-part="usage-breakdown"]')
+    .getByRole("button", { name: "usage-second", exact: true })
+    .click();
+  await expect(page.getByRole("button", { name: /^Account is usage-second/ })).toBeVisible();
+  await expect(usageTotal(page)).toHaveText("1");
+  await expect(page.getByRole("radio", { name: "Tool", exact: true })).toBeChecked();
   await page.getByRole("link", { name: "See these requests" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Requests", exact: true })).toBeVisible();
   await expect(rows(page)).toHaveCount(1);
   await expect(page.getByRole("button", { name: /^Account is usage-second/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^When is / })).toBeVisible();
   await page.goto(`${core.base}/panel/#/usage?account=nobody`);
-  await expect(page.getByText("No requests in the last 7 days.")).toBeVisible();
+  await expect(page.locator('[data-part="usage-panel"]')).toHaveCount(0);
   await page.getByRole("button", { name: /^Account is nobody/ }).click();
   await expect(page.locator(".usage-figures")).toContainText("requests");
 });
@@ -324,54 +329,45 @@ test("Usage keeps price fields together on desktop and chart dates apart on a ph
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(prices.getByRole("button", { name: "Save price" })).toBeVisible();
   expect(await prices.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
-  const chart = page.locator('[data-part="usage-chart"]');
-  const bars = chart.locator(".chart-bar");
-  await expect(bars).toHaveCount(8);
-  await expect(bars.last()).toContainText("Today");
+  await expect(bars(page)).toHaveCount(7);
+  await expect(bars(page).last()).toContainText("Today");
   await expect
     .poll(() =>
-      bars.locator("text").evaluateAll((labels) => {
-        let prev = -Infinity;
-        let gap = Infinity;
-        for (const label of labels) {
-          const { left, right } = label.getBoundingClientRect();
-          gap = Math.min(gap, left - prev);
-          prev = right;
-        }
-        return labels.length < 2 ? 0 : gap;
-      }),
+      bars(page)
+        .locator("text")
+        .evaluateAll((labels) => {
+          let prev = -Infinity;
+          let gap = Infinity;
+          for (const label of labels) {
+            const { left, right } = label.getBoundingClientRect();
+            gap = Math.min(gap, left - prev);
+            prev = right;
+          }
+          return labels.length < 2 ? 0 : gap;
+        }),
     )
     .toBeGreaterThanOrEqual(5);
 });
 
-test("the Usage tiles are the chart's tabs: the chart shows the figure that is chosen", async ({ page }) => {
+test("the Usage tiles choose what the chart shows, and the address keeps it", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
   await page.goto(`${core.base}/panel/#/usage`);
   const tiles = page.locator('[data-part="usage-tiles"]');
-  const bars = page.locator('[data-part="usage-chart"] .chart-bar');
-  await expect(bars).toHaveCount(8);
+  await expect(tiles.getByRole("radio")).toHaveCount(5);
   await expect(tiles.getByRole("radio", { name: /^Requests/ })).toBeChecked();
-  await expect(bars.last()).toHaveAttribute("aria-label", /: \d+ requests?, \d+ failed$/);
-  await tiles.getByRole("radio", { name: /^Went through/ }).check();
-  await expect(page.locator('[data-part="usage-chart"]')).toHaveAttribute("data-metric", "through");
-  await expect(bars.last()).toHaveAttribute(
-    "aria-label",
-    /: \d+(\.\d)?% went through, of \d+ requests?$|: no requests$/,
-  );
+  await expect(bars(page).last()).toHaveAttribute("aria-label", /^Today: \d+\. /);
+  await tiles.getByRole("radio", { name: /^Included in plan/ }).check();
+  await expect(page.getByRole("heading", { name: "Included in plan by tool" })).toBeVisible();
   await tiles.getByRole("radio", { name: /^Tokens/ }).check();
-  await expect(bars.last()).toHaveAttribute("aria-label", /: [\d,]+ tokens$/);
-  await tiles.getByRole("radio", { name: /^Paid/ }).check();
-  await expect(page.locator('[data-part="usage-chart"]')).toHaveAttribute("data-metric", "spend");
-  await expect(bars.last()).toHaveAttribute(
-    "aria-label",
-    /: <?\$[\d.,]+ paid on API keys, <?\$[\d.,]+ covered by subscriptions$/,
-  );
-  await expect(tiles.getByRole("radio")).toHaveCount(4);
-  await tiles.getByRole("radio", { name: /^Tokens/ }).check();
+  await expect(page.getByRole("heading", { name: "Tokens by tool" })).toBeVisible();
   await tiles.getByRole("radio", { name: /^Tokens/ }).focus();
   await page.keyboard.press("ArrowUp");
-  await expect(tiles.getByRole("radio", { name: /^Went through/ })).toBeChecked();
+  await expect(tiles.getByRole("radio", { name: /^Requests/ })).toBeChecked();
+  await tiles.getByRole("radio", { name: /^Failed/ }).check();
+  expect(new URL(page.url()).hash).toBe("#/usage?show=failed");
+  await page.reload();
+  await expect(tiles.getByRole("radio", { name: /^Failed/ })).toBeChecked();
 });
 
 test("with the record turned off, both tabs say so and link to the switch", async ({ page }) => {
@@ -516,30 +512,34 @@ test("the Usage chart keeps one bar in the tab order after switching to a shorte
   await openPanel(page, core);
   await signIn(page, core);
   await page.goto(`${core.base}/panel/#/usage`);
-  const bars = page.locator('[data-part="usage-chart"] .chart-bar');
-  const tabbable = page.locator('[data-part="usage-chart"] .chart-bar[tabindex="0"]');
+  const tabbable = page.locator('[data-part="usage-panel"] .ch-column[tabindex="0"]');
   await page.getByRole("radio", { name: "30 days", exact: true }).check();
-  await expect(bars).toHaveCount(31);
+  await expect(bars(page)).toHaveCount(30);
   await expect(tabbable).toHaveCount(1);
   await tabbable.focus();
   await page.keyboard.press("End");
-  await expect(bars.last()).toBeFocused();
-  await expect(bars.last()).toHaveAttribute("tabindex", "0");
-  expect(await bars.last().evaluate((el) => (el as SVGElement).tabIndex)).toBe(0);
+  await expect(bars(page).last()).toBeFocused();
+  await expect(bars(page).last()).toHaveAttribute("tabindex", "0");
+  expect(
+    await bars(page)
+      .last()
+      .evaluate((el) => (el as SVGElement).tabIndex),
+  ).toBe(0);
 
   await page.getByRole("radio", { name: "7 days", exact: true }).check();
-  await expect(bars).toHaveCount(8);
+  await expect(bars(page)).toHaveCount(7);
   await expect(tabbable).toHaveCount(1);
-  await expect(bars.last()).toHaveAttribute("tabindex", "0");
-  expect(await bars.last().evaluate((el) => (el as SVGElement).tabIndex)).toBe(0);
-  await page
-    .locator('[data-part="usage-tiles"]')
-    .getByRole("radio", { name: /^Requests/ })
-    .focus();
+  await expect(bars(page).last()).toHaveAttribute("tabindex", "0");
+  expect(
+    await bars(page)
+      .last()
+      .evaluate((el) => (el as SVGElement).tabIndex),
+  ).toBe(0);
+  await page.getByRole("radio", { name: "Tool", exact: true }).focus();
   await page.keyboard.press("Tab");
-  await expect(bars.last()).toBeFocused();
+  await expect(bars(page).last()).toBeFocused();
   await page.keyboard.press("ArrowLeft");
-  await expect(bars.nth(6)).toBeFocused();
+  await expect(bars(page).nth(5)).toBeFocused();
 });
 
 test("the tool and model stay readable beside a failure on a phone", async ({ page }) => {

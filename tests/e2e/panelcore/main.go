@@ -52,6 +52,7 @@ func main() {
 	firstRun := flag.Bool("first-run", false, "start core as a new install: nothing installed, no accounts, a PATH of its own")
 	cpa := flag.Bool("cpa", false, "with -first-run: put a CLIProxyAPI setup (a config.yaml and three auth files, all made up) in the home folder")
 	pool := flag.Bool("pool", false, "fill core with a realistic pool: three providers, plan tiers, subscriptions and API keys, a week of usage from three coding tools, 30 days of quota readings for the accounts with quota, and pluxy/quota-history to install from the bundled registry (not with -demo, -first-run or -prepare)")
+	history := flag.Int("history", 0, "with -pool: about this many requests over the last 90 days instead of a week of them")
 	store := flag.Bool("store", false, "fill the Extensions page: a signed registry (test, whose key core trusts), an unsigned one (community) and the bundled one with packages to find, try and install, three install sources on disk (folder, package file, git repository; printed under \"store\"), sunset-themes installed with an update offered, jo/count installed unverified and pluxy/quota-alerts installed (not with -first-run or -prepare)")
 	commands := flag.Bool("commands", false, "also install pluxy/example-count, whose command example-count the panel's command palette lists and runs (not with -first-run or -prepare)")
 	demoMode := flag.Bool("demo", false, "fill core with accounts in every state, usage and request logs (not with -first-run or -prepare)")
@@ -112,9 +113,9 @@ func main() {
 		err = prepareOnly(*prepare)
 	case *firstRun:
 		testPackages = []pkg{firstRunPackage}
-		err = serve(*withTLS, true, *cpa, false, false, false, false, false, *listen, *keyFile)
+		err = serve(*withTLS, true, *cpa, false, false, false, false, false, 0, *listen, *keyFile)
 	default:
-		err = serve(*withTLS, false, false, *demoMode, *pool, *pieces, *store, *commands, *listen, *keyFile)
+		err = serve(*withTLS, false, false, *demoMode, *pool, *pieces, *store, *commands, *history, *listen, *keyFile)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "panelcore:", err)
@@ -157,7 +158,7 @@ func prepareOnly(dir string) error {
 	return err
 }
 
-func serve(withTLS, firstRun, cpa, demo, pool, pieces, store, commands bool, listen, keyFile string) error {
+func serve(withTLS, firstRun, cpa, demo, pool, pieces, store, commands bool, history int, listen, keyFile string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -243,7 +244,7 @@ func serve(withTLS, firstRun, cpa, demo, pool, pieces, store, commands bool, lis
 			}
 			keys = append(keys, k)
 		}
-		setup = &demoSetup{now: time.Now(), keys: keys, pool: pool}
+		setup = &demoSetup{now: time.Now(), keys: keys, pool: pool, history: history}
 	}
 	cfgPath, err := writeConfig(dir, clientKey, mgmtKey, listen, withTLS, firstRun, setup, storeCfg)
 	if err != nil {

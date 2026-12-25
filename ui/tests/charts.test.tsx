@@ -113,3 +113,23 @@ test("a heatmap names every hour and lets one of them take focus", async () => {
   expect(read("aria-label")).toEqual(["Monday, 12 AM: 0 requests", "Monday, 1 AM: 7 requests"]);
   expect(read("tabindex")).toEqual(["0", "-1"]);
 });
+
+test("an hour with requests links to them, and an empty one does not", async () => {
+  const { root } = await mountIn(
+    <Heatmap
+      label="Requests"
+      corner="Hour"
+      rows={[{ key: "mon", name: "Monday" }]}
+      columns={[
+        { key: "0", name: "12 AM" },
+        { key: "1", name: "1 AM" },
+      ]}
+      values={[[0, 7]]}
+      format={String}
+      hrefOf={(row, column) => `#/requests?at=${row}-${column}`}
+    />,
+  );
+  const cells = all(root, "button").filter((n) => n.attributes.some((a) => a.name === "data-level"));
+  const hrefs = cells.map((c) => c.attributes.find((a) => a.name === "data-href")?.value);
+  expect(hrefs).toEqual([undefined, "#/requests?at=0-1"]);
+});

@@ -15,6 +15,7 @@ import { Facts } from "../ui";
 import { decisionOf, shortCount, whyOf } from "./activity";
 import { entryHref } from "./extensions";
 import { NoServeHelp } from "./requestNoServe";
+import { RequestTimeline } from "./requestTimeline";
 
 const t = strings("requests.pane", {
   fromExtensions: "From extensions",
@@ -58,7 +59,6 @@ const t = strings("requests.pane", {
   tokenReasoning: "{reasoning} of the received spent thinking",
   price: "Price",
   trace: "Trace",
-  attempts: "Attempts",
   notTried: "pluxy did not try:",
   order: "Order & fallbacks",
   openAccount: "Open account",
@@ -233,17 +233,6 @@ export function RequestPane(props: {
             ))}
           </ul>
         )}
-        {story.reason && (
-          <p class="request-reason">
-            {story.reason.text}
-            {story.reason.order && (
-              <>
-                {" "}
-                <a href="#/routing">{t("order")}</a>
-              </>
-            )}
-          </p>
-        )}
       </div>
       {story.next?.kind === "account" && (
         <p class="request-next">
@@ -316,32 +305,25 @@ export function RequestPane(props: {
           </div>
         </dl>
       )}
-      {tried.length > 1 && (
-        <div class="request-attempts">
-          <h3>{t("attempts")}</h3>
-          <ol>
-            {tried.map((x, i) => (
-              <li key={i} data-result={x.result === "ok" ? "ok" : "failed"}>
-                <span class="attempt-who">
-                  <a href={accountHref(x.account)}>{name(x.account)}</a>
-                  <span class="request-attempt-provider">
-                    {providerName(x.provider)}
-                    {x.model && (
-                      <>
-                        {" · "}
-                        <span class="request-attempt-model mono">{p.text(x.model)}</span>
-                      </>
-                    )}
-                  </span>
-                </span>
-                <span class="request-attempt-result" data-result={x.result === "ok" ? "ok" : "failed"}>
-                  {x.result === "ok" ? t("succeeded") : failureWord(x.result, e.status)}
-                </span>
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
+      <RequestTimeline
+        event={e}
+        name={name}
+        idOf={props.idOf}
+        shownModel={(shownModel) => p.text(shownModel)}
+        why={
+          story.reason && (
+            <>
+              {story.reason.text}
+              {story.reason.order && (
+                <>
+                  {" "}
+                  <a href="#/routing">{t("order")}</a>
+                </>
+              )}
+            </>
+          )
+        }
+      />
       <Facts
         rows={[
           [t("when"), full],
