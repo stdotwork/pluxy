@@ -371,10 +371,10 @@ type LinkAttempt struct {
 // HomeUnreachable is when this core cannot tell why.
 const (
 	HomeUnreachable = "home_unreachable"
-	HomeNotRunning  = "home_not_running" // its computer answers, pluxy does not
-	HomeBlocked     = "home_blocked"     // silent on a shared network: a firewall, or asleep
-	HomeOff         = "home_off"         // nothing has that address on the shared network
-	HomeElsewhere   = "home_elsewhere"   // this computer is not on its network
+	HomeNotRunning  = "home_not_running"
+	HomeBlocked     = "home_blocked"
+	HomeOff         = "home_off"
+	HomeElsewhere   = "home_elsewhere"
 )
 
 // LinkAskerLeft is the Code of a LinkAttempt whose POST /link closed before the home answered.

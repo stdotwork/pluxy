@@ -75,7 +75,7 @@ func unreached(addresses []string, errs map[string]error, ifaces []net.Addr) (co
 		}
 		here := false
 		for _, p := range networks {
-			here = here || p.Contains(ip.Unmap()) && !p.Addr().IsLoopback()
+			here = here || p.Contains(ip.Unmap())
 		}
 		switch kind := addressKind(ip); {
 		case kind == management.AddressTailnet && !tailnet, kind == management.AddressHome && !here:
