@@ -21,6 +21,7 @@ import {
   SettingRow,
   SettingsSearchContext,
   StatePane,
+  useFix,
   useNaming,
   useSetting,
   useWindows,
@@ -309,6 +310,77 @@ async function mountWindows(accounts: Account[], running?: ReadonlySet<string>) 
   );
   return { calls, seen: () => seen, m };
 }
+
+test("a quota read still on its way when the app forgets the cache, as it does on switching cores, neither fills it nor signs out", async () => {
+  const pending: ((r: Reply<unknown>) => void)[] = [];
+  let signedOut = 0;
+  const kit = {
+    api: { quota: () => new Promise((resolve) => pending.push(resolve)) },
+    unauthorized: () => {
+      signedOut++;
+    },
+  } as unknown as Kit;
+  function Probe() {
+    useWindows([account({ id: "a" }), account({ id: "b" })]);
+    return <p />;
+  }
+  const before = await mountIn(
+    <KitContext.Provider value={kit}>
+      <Probe />
+    </KitContext.Provider>,
+  );
+  expect(pending).toHaveLength(2);
+  await before.unmount();
+  forgetWindows();
+  await act(async () => {
+    pending[0]?.({ status: 401, error: { code: "unauthorized", message: "invalid management key" } });
+    pending[1]?.({
+      status: 200,
+      body: { quota: { plan: "Pro", limits: [] }, fetched_at: iso(Date.now()) },
+    });
+  });
+  await settle();
+  expect(signedOut).toBe(0);
+  const after = await mountWindows([account({ id: "b" })]);
+  expect(after.calls).toEqual(["b"]);
+  await after.m.unmount();
+});
+
+test("a quota check still on its way when the app forgets the cache neither fills it nor signs out", async () => {
+  const pending: ((r: Reply<unknown>) => void)[] = [];
+  let signedOut = 0;
+  const kit = {
+    api: { quota: () => new Promise((resolve) => pending.push(resolve)) },
+    unauthorized: () => {
+      signedOut++;
+    },
+  } as unknown as Kit;
+  let run: RunFix | undefined;
+  function Probe() {
+    run = useFix(() => undefined);
+    return <p />;
+  }
+  const m = await mountIn(
+    <KitContext.Provider value={kit}>
+      <Probe />
+    </KitContext.Provider>,
+  );
+  const checks = [run?.(account({ id: "a" }), "checkQuota"), run?.(account({ id: "b" }), "checkQuota")];
+  forgetWindows();
+  await act(async () => {
+    pending[0]?.({ status: 401, error: { code: "unauthorized", message: "invalid management key" } });
+    pending[1]?.({
+      status: 200,
+      body: { quota: { plan: "Pro", limits: [] }, fetched_at: iso(Date.now()) },
+    });
+    await Promise.all(checks);
+  });
+  expect(signedOut).toBe(0);
+  await m.unmount();
+  const after = await mountWindows([account({ id: "b" })]);
+  expect(after.calls).toEqual(["b"]);
+  await after.m.unmount();
+});
 
 test("limits are read only for accounts that serve or wait", async () => {
   const w = await mountWindows(

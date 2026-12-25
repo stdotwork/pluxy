@@ -604,6 +604,32 @@ impl Client {
             .map_err(|e| self.kind(&e, before))
     }
 
+    pub fn core_id(&self) -> Result<String, String> {
+        let mut resp = self
+            .agent
+            .get(&format!("{}/.well-known/pluxy", self.base))
+            .config()
+            .timeout_global(Some(Duration::from_secs(10)))
+            .build()
+            .call()
+            .map_err(|e| transport_message(&e))?;
+        let status = resp.status().as_u16();
+        if status != 200 {
+            return Err(format!("it answered {status}"));
+        }
+        let bytes = resp
+            .body_mut()
+            .with_config()
+            .limit(64 * 1024)
+            .read_to_vec()
+            .map_err(|e| e.to_string())?;
+        serde_json::from_slice::<Value>(&bytes)
+            .ok()
+            .and_then(|v| v.get("core_id")?.as_str().map(str::to_owned))
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| "it named no core ID".to_string())
+    }
+
     pub fn call_within(
         &self,
         key: &str,

@@ -605,7 +605,7 @@ export function ConnectionPage(props: {
       <PageHead title={WHERE.title} />
       <div class="where" data-mode={c.mode}>
         <Now connection={c} onChange={props.onChange} />
-        <Where connection={c} onChange={props.onChange} />
+        {c.home === undefined && <Where connection={c} onChange={props.onChange} />}
         {c.mode === "managed" && <StartingPluxy />}
         {props.appRows && <ThisApp connection={c} />}
         <Advanced connection={c} onChange={props.onChange} />

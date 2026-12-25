@@ -78,6 +78,9 @@ mod program;
 #[path = "routing_native.rs"]
 mod routing;
 
+#[cfg(target_os = "linux")]
+#[path = "home_view_native.rs"]
+mod home_view;
 #[cfg(native_stack)]
 #[path = "proc_native.rs"]
 mod procs;
@@ -312,6 +315,8 @@ const ACTING: &[&str] = &[
     "core_restart",
     "core_adopt",
     "key_entry",
+    "view_home",
+    "view_device",
     "certificate_choose",
     "confirmation_settings",
     "management_key_rotate",
@@ -820,6 +825,13 @@ fn run(app: &AppHandle) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     if let Ok(dir) = std::env::var("PLUXY_APP_TEST_USAGE") {
         usage::run(app, &main, dir.into())?;
+        log("quit", json!({}));
+        crate::quit(app);
+        return Ok(());
+    }
+    #[cfg(target_os = "linux")]
+    if let Ok(file) = std::env::var("PLUXY_APP_TEST_HOME_VIEW") {
+        home_view::run(app, &main, std::path::Path::new(&file))?;
         log("quit", json!({}));
         crate::quit(app);
         return Ok(());

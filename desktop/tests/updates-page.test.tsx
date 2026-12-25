@@ -107,6 +107,10 @@ test("an update on offer shows Update now with the restart line of how pluxy run
     [managed, "The app restarts, and the pluxy it runs stops for a moment."],
     [local, "The app restarts. pluxy keeps running."],
     [remote, "The app restarts. pluxy keeps running."],
+    [
+      { ...remote, home: "server", quit_stops: true },
+      "The app restarts, and the pluxy it runs stops for a moment.",
+    ],
   ] as const) {
     const m = await page(c, { release_get: checked(), app_update_get: offer });
     expect(m.text()).toContain("App update");

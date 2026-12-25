@@ -44,6 +44,7 @@ import {
   useShownAfter,
   useWindows,
   type Windows,
+  windowsGeneration,
 } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
@@ -370,6 +371,7 @@ function Loaded(props: {
   const a = props.account;
   const ids = [...accountIdentities(a), a.id];
   const now = Date.now();
+  const cached = windowsGeneration();
   const { accounts, status, week, latest, chains, packages } = props.reads;
   const running = useMemo(() => runningExtensions(status.data), [status.data]);
   const statusFailed = status.phase === "failed" && status.data === undefined;
@@ -548,6 +550,7 @@ function Loaded(props: {
                   ids={ids}
                   now={now}
                   resetDone={(quota) => {
+                    if (cached !== windowsGeneration()) return;
                     if (quota) keepWindow(a.id, { status: 200, body: quota });
                     else forgetWindow(a.id);
                     setRefreshed((n) => n + 1);

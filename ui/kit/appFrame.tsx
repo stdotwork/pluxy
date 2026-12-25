@@ -7,7 +7,7 @@ import { Icon, type IconName } from "./icons";
 import { RefreshContext, type RefreshHub } from "./refresh";
 import { RefreshControl } from "./refreshControl";
 import { RefreshNotice } from "./refreshNotice";
-import { type CoreStatus, type NavLink, type SearchButton, Sidebar, TabBar } from "./sidebar";
+import { type CoreStatus, type NavLink, type SearchButton, Sidebar, type Switcher, TabBar } from "./sidebar";
 import { strings } from "./strings";
 import type { ThemeState } from "./theme/state";
 import { HeadContext, type HeadSlot } from "./ui";
@@ -342,7 +342,7 @@ export function AppFrame(props: {
   themes: ThemeState;
   brand: string;
   home?: string;
-  switcher?: ComponentChildren;
+  switcher?: Switcher;
   search?: SearchButton;
   places: NavLink[];
   extensions: NavLink[];

@@ -51,7 +51,7 @@ import { createRefreshHub } from "./refresh";
 import { SettingsModal } from "./settingsModal";
 import { withSharedReads } from "./sharedReads";
 import { ShortcutsDialog } from "./shortcuts";
-import type { CoreStatus, NavBadge, NavLink } from "./sidebar";
+import type { CoreStatus, NavBadge, NavLink, Switcher } from "./sidebar";
 import { rich, strings } from "./strings";
 import type { ThemeState } from "./theme/state";
 import { type Kit, KitContext, Notice } from "./ui";
@@ -479,7 +479,7 @@ export function Shell(props: {
   extensionPage?: ExtensionPageView;
   safeAddress?: boolean;
   status?: CoreStatus;
-  switcher?: ComponentChildren;
+  switcher?: Switcher;
   surface?: Surface;
   versionActions?: (mismatch: Mismatch) => ComponentChildren;
   signInReason?: string;

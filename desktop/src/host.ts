@@ -31,6 +31,8 @@ export interface Connection {
   };
   error?: string;
   link?: "https" | "here" | "tailscale" | "tailscale_off" | "plain";
+  home?: string;
+  quit_stops?: boolean;
 }
 
 export interface ConnectionChange {
@@ -87,6 +89,9 @@ export interface KeyEntryResult {
 }
 export const keyEntry = (change?: ConnectionChange) =>
   afterSignOut<KeyEntryResult>("key_entry", { change: change ?? null });
+export const viewHome = (home: { address: string; id: string; name: string }) =>
+  afterSignOut<KeyEntryResult>("view_home", home);
+export const viewDevice = () => afterSignOut<Connection>("view_device", {});
 export const certificateChoose = () => invoke<string | null>("certificate_choose");
 export const canChooseFiles = () =>
   typeof navigator !== "undefined" &&
@@ -187,6 +192,7 @@ export function appHost(
   conn: Connection,
   changed: (c: Connection) => void,
   refreshed: (c: Connection) => void = () => {},
+  current: () => boolean = () => true,
 ): Host {
   let signed = conn.signed_in;
   const core = conn.target ?? null;
@@ -241,9 +247,10 @@ export function appHost(
       return result.status === "signed_in" ? undefined : (result.connection.error ?? "Sign-in cancelled");
     },
     signOut() {
+      if (!current()) return;
       signed = false;
       flushSync(() => changed({ ...conn, signed_in: false }));
-      signingOut = invoke<Connection>("sign_out").then(changed, (e) =>
+      signingOut = invoke<Connection>("sign_out", { core }).then(changed, (e) =>
         changed({ ...conn, signed_in: false, error: `signing out: ${e}` }),
       );
     },
