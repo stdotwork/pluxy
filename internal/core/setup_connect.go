@@ -758,7 +758,7 @@ func (c *Core) connectClientLocked(ctx context.Context, id string, client manage
 	if req.renew != nil {
 		input["renewal"] = renewalRenew
 		next.At = rec.At
-		next.Update = &toolUpdateRecord{At: time.Now().UTC(), Changes: req.renew.changes, More: req.renew.more}
+		next.Update = &toolUpdateRecord{At: time.Now().UTC(), Summary: req.renew.summary, Changes: req.renew.changes, More: req.renew.more, Seen: req.renew.asked}
 		if err := c.setup.saveRecord(id, next); err != nil {
 			return management.ClientConnection{}, err
 		}

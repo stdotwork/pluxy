@@ -30,6 +30,7 @@ var noCommand = []string{
 	"GET /link/computers",
 	"POST /management-key/rotate",
 	"POST /setup/clients/{id}/models",
+	"POST /setup/clients/{id}/update/seen",
 	"GET /setup/clients/codex/models",
 	"PUT /themes/{publisher}/{name}/{theme}",
 	"GET /extensions/{publisher}/{name}/pieces/{piece}",

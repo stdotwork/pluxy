@@ -841,8 +841,15 @@ type ClientUpdate struct {
 	State   string               `json:"state"`
 	Plan    string               `json:"plan,omitempty"`
 	At      *time.Time           `json:"at,omitempty"`
+	Summary []ClientUpdateLine   `json:"summary,omitempty"`
 	Changes []ClientUpdateChange `json:"changes"`
 	More    int                  `json:"more,omitempty"`
+	Seen    bool                 `json:"seen,omitempty"`
+}
+
+type ClientUpdateLine struct {
+	Text   string `json:"text"`
+	Edited bool   `json:"edited,omitempty"`
 }
 
 type ClientUpdateReply struct {
