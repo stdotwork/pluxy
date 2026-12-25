@@ -318,6 +318,26 @@ func TestFixSchemaAddsMissingArrayItems(t *testing.T) {
 	}
 }
 
+func TestFixSchemaGivesAParameterlessToolProperties(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"type":"object"}`:                                          `{"type":"object","properties":{}}`,
+		`{"type":"object","properties":null}`:                        `{"type":"object","properties":{}}`,
+		`{"type":"object","additionalProperties":{"type":"string"}}`: `{"type":"object","properties":{},"additionalProperties":{"type":"string"}}`,
+	} {
+		got, _ := fixed(t, in)
+		sameJSON(t, got, want)
+	}
+	for _, accepted := range []string{
+		`{}`,
+		`{"type":"object","properties":{}}`,
+		`{"type":"object","properties":{"meta":{"type":"object"}}}`,
+	} {
+		if out, changed := fixSchema(json.RawMessage(accepted)); changed {
+			t.Errorf("fixSchema(%s) = %s; want it left alone", accepted, out)
+		}
+	}
+}
+
 func TestFixSchemaRootUnion(t *testing.T) {
 	t.Run("discriminated anyOf merges properties and intersects required", func(t *testing.T) {
 		got, changed := fixed(t, `{
