@@ -55,6 +55,7 @@ test("a change made after a page was read but before its stream opened still sho
   await page.waitForTimeout(1_000);
   await expect(state).toHaveText("Turned off");
   release();
-  await expect(state).toHaveCount(0);
+  await expect(state).not.toHaveText("Turned off");
+  await expect(state).toHaveText("On");
   await expect(row).toBeVisible();
 });
