@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { type ConsoleMessage, expect, type Page, test } from "@playwright/test";
 import {
+  accountPanel,
   accountRow,
   extensionRow,
   extensionState,
@@ -445,6 +446,7 @@ test("the header names the place, shows its one action, and the way back from a 
   await expect(page).toHaveURL(/#\/accounts$/);
 
   await page.getByRole("link", { name: "alpha-1", exact: true }).click();
+  await accountPanel(page).getByRole("link", { name: "All settings", exact: true }).click();
   await expect(page).toHaveURL(/#\/accounts\/alpha-1$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveAccessibleName("alpha-1");
   await expect(nav(page).getByRole("link", { name: "Accounts", exact: true })).toHaveAttribute(
