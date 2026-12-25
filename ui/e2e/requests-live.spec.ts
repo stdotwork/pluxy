@@ -112,19 +112,44 @@ test("a search that hides the list and brings it back leaves new requests showin
   await expect(newer(page)).toHaveCount(0);
 });
 
-test("a running request is listed until it finishes", async ({ page }) => {
+test("a running request says what it waits on whatever the filters, and Cancel ends it", async ({ page }) => {
   let running: unknown[] = [
-    { id: "run-1", started_at: new Date(Date.now() - 5_000).toISOString(), model: "claude-demo-sonnet" },
+    {
+      id: "run-1",
+      started_at: new Date(Date.now() - 45_000).toISOString(),
+      progress_at: new Date(Date.now() - 40_000).toISOString(),
+      provider: "pluxy/claude",
+      model: "claude-demo-sonnet",
+    },
   ];
+  const cancelled: string[] = [];
   await page.route("**/v0/management/requests", (route) => route.fulfill({ json: { requests: running } }));
+  await page.route("**/v0/management/requests/*/cancel", (route) => {
+    cancelled.push(route.request().url());
+    running = [];
+    return route.fulfill({ json: { request: { id: "run-1" } } });
+  });
   await open(page);
   const row = page.locator('[data-part="request-running"]');
   await expect(row).toContainText("claude-demo-sonnet");
-  await expect(row).toContainText(/\d+ s/);
+  await expect(row).toContainText(/Nothing from Claude for \d+ s/);
+  await expect(row).toHaveAttribute("data-slow", "");
   await page.getByRole("radio", { name: "Failed", exact: true }).check({ force: true });
+  await expect(row).toHaveCount(1);
+  await row.getByRole("button", { name: "Cancel the request for claude-demo-sonnet" }).click();
   await expect(row).toHaveCount(0);
-  running = [];
-  await page.getByRole("radio", { name: "All", exact: true }).check({ force: true });
+  await expect(page.getByText("Nothing is running.")).toBeVisible();
+  expect(cancelled).toHaveLength(1);
+});
+
+test("a day picked on the chart opens into its hours, and Any time leads back", async ({ page }) => {
+  await open(page);
+  const chart = page.locator('[data-part="requests-chart"]');
+  await chart.getByRole("link", { name: /^Today/ }).focus();
+  await page.keyboard.press("Enter");
+  await expect(chart.locator(".ch-column")).toHaveCount(24);
+  await expect(page).toHaveURL(/since=/);
   await expect(rows(page).first()).toBeVisible();
-  await expect(row).toHaveCount(0);
+  await page.getByRole("radio", { name: "Any time", exact: true }).check({ force: true });
+  await expect(chart.locator(".ch-column")).toHaveCount(30);
 });

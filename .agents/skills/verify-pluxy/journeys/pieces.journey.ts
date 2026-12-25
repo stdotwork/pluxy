@@ -54,8 +54,8 @@ export default async function (j: Journey) {
 
   await softStep("extension-detail", async () => {
     await mainNav(page).getByRole("link", { name: "Extensions", exact: true }).click();
-    await page.getByRole("link", { name: /^Secret guard pluxy/ }).first().click();
-    await expect(page.getByRole("heading", { level: 1, name: "Secret guard" })).toBeVisible();
+    await page.locator('[data-package="pluxy/secret-guard"] .ext-row-main').first().click();
+    await expect(page.getByRole("heading", { level: 2, name: "Secret guard" })).toBeVisible();
     note(`extension detail pieces: ${(await page.locator('[data-part="slot"][data-slot="extension.detail"]').innerText()).replace(/\s+/g, " ")}`);
   });
   await softStep("extension-detail-testpieces", async () => {

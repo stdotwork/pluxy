@@ -13,12 +13,11 @@ export default async function (j: Journey) {
 
   await step("find-quota-pacing", async () => {
     await page.goto(`${core.base}/panel/#/extensions`);
-    await page.getByRole("tab", { name: /Add more/ }).click();
     await page.getByPlaceholder("Find an extension").fill("pacing");
     await expect(page.locator('[data-part="ext-row"][data-package="acme/quota-pacing"]')).toBeVisible();
   });
   await step("open-quota-pacing", async () => {
-    await page.locator('[data-part="ext-row"][data-package="acme/quota-pacing"] a').click();
+    await page.locator('[data-part="ext-row"][data-package="acme/quota-pacing"] .ext-row-main').click();
     await expect(page.locator('[data-part="ext-detail"]')).toBeVisible();
   });
   await step("try-quota-pacing", async () => {
@@ -63,7 +62,7 @@ export default async function (j: Journey) {
   await step("update-sunset", async () => {
     await page.goto(`${core.base}/panel/#/extensions/acme/sunset-themes`);
     await page.getByRole("button", { name: "Update to 1.1.0" }).click();
-    await expect(page.locator(".ext-hero-line")).toContainText("1.1.0", { timeout: 20000 });
+    await expect(page.locator('[data-part="ext-detail"]')).toContainText("1.1.0", { timeout: 20000 });
   });
   note(`after update: ${JSON.stringify(await pkg("acme/sunset-themes"))}`);
   await step("details-open", async () => {
@@ -71,12 +70,11 @@ export default async function (j: Journey) {
   });
   await step("rollback", async () => {
     await page.getByRole("button", { name: "Go back to 1.0.0" }).click();
-    await expect(page.locator(".ext-hero-line")).toContainText("1.0.0", { timeout: 20000 });
+    await expect(page.locator('[data-part="ext-detail"]')).toContainText("1.0.0", { timeout: 20000 });
   });
   await step("remove-count", async () => {
     await page.goto(`${core.base}/panel/#/extensions/jo/count`);
-    await page.locator('[data-part="ext-more"] summary').click();
-    await page.getByRole("button", { name: "Remove" }).click();
+    await page.getByRole("button", { name: "Remove", exact: true }).click();
     await page.getByRole("button", { name: /Yes, remove/ }).click();
     await expect(page).toHaveURL(/#\/extensions$/, { timeout: 20000 });
   });

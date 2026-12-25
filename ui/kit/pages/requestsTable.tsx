@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import type { ActiveRequest, ClientKey, Package, UsageEvent } from "../api";
+import type { ClientKey, Package, UsageEvent } from "../api";
 import { Icon } from "../icons";
 import { ProviderMark, ResultMark, requestSource, timeTaken } from "../parts";
 import { exactMoney, money, type RequestCost, requestCost } from "../parts/cost";
@@ -9,7 +9,7 @@ import { strings } from "../strings";
 import { formatRange, formatTime, fullTime, parseTime } from "../time";
 import { byDay, detourOf, shortCount, whyOf } from "./activity";
 import { figuresFor, type Run, runsOf } from "./requestRuns";
-import { runningFor, SourceMark, useSeconds } from "./requestsRunning";
+import { SourceMark } from "./requestsRunning";
 
 const t = strings("requests.table", {
   list: "Requests",
@@ -34,7 +34,6 @@ const t = strings("requests.table", {
   requests: { one: "{count} request", other: "{count} requests" },
   dayFailed: "{count} failed",
   failed: "Failed",
-  running: "Running",
 });
 
 export const stepKey = (key: string): -1 | 1 | undefined =>
@@ -87,12 +86,8 @@ export function RequestHeads(props: { as: "th" | "span"; priced: boolean }) {
   );
 }
 
-type Asked = Pick<UsageEvent, "key_id" | "label" | "package" | "provider" | "account" | "account_name"> & {
-  model?: string;
-};
-
 function AskedCells(props: {
-  event: Asked;
+  event: UsageEvent;
   names: RequestNames;
   count?: number;
   detour?: string;
@@ -102,7 +97,7 @@ function AskedCells(props: {
   const { event: e, names } = props;
   const source = requestSource({ event: e, keys: names.keys, packages: names.packages, mask: p.id });
   const account = e.account ? names.account(e.account, e.account_name) : undefined;
-  const model = p.text(e.model ?? "");
+  const model = p.text(e.model);
   return (
     <>
       <td class="req-tool" title={source?.name}>
@@ -394,40 +389,8 @@ function DayLine(props: { title: string; columns: number; children?: ComponentCh
   );
 }
 
-function RunningLines(props: { requests: ActiveRequest[]; names: RequestNames; priced: boolean }) {
-  const now = useSeconds();
-  const newest = [...props.requests].sort((a, b) => b.started_at.localeCompare(a.started_at));
-  return (
-    <>
-      <DayLine title={t("running")} columns={props.priced ? 7 : 6} />
-      {newest.map((r) => {
-        const started = parseTime(r.started_at);
-        return (
-          <tbody class="activity-request" key={r.id} data-part="request-running">
-            <tr class="req-row" data-running="">
-              <td class="req-time">
-                <time dateTime={r.started_at} title={started ? fullTime(started) : r.started_at}>
-                  {started ? formatTime(started, "clockSeconds") : r.started_at}
-                </time>
-              </td>
-              <AskedCells event={r} names={props.names} />
-              <td class="num req-took">
-                <span class="req-dot" aria-hidden="true" />
-                {started && runningFor(started.getTime(), now)}
-              </td>
-              <td class="num req-tokens" />
-              {props.priced && <td class="num req-cost" />}
-            </tr>
-          </tbody>
-        );
-      })}
-    </>
-  );
-}
-
 export function RequestsTable(props: {
   days: DayRuns[];
-  running: ActiveRequest[];
   names: RequestNames;
   priced: boolean;
   open?: number;
@@ -449,7 +412,6 @@ export function RequestsTable(props: {
           <RequestHeads as="th" priced={priced} />
         </tr>
       </thead>
-      {props.running.length > 0 && <RunningLines requests={props.running} names={names} priced={priced} />}
       {props.days.flatMap((d) => [
         <DayLine key={`day-${d.day}`} title={d.day} columns={priced ? 7 : 6}>
           <span class="activity-day-meta">

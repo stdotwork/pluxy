@@ -339,7 +339,7 @@ test("Appearance has its groups in order, with a way to more themes in Extension
   ]);
   expect(links(section(m.root, "Theme"))).toContainEqual([
     "More themes in Extensions",
-    "#/extensions?view=add&kind=themes",
+    "#/extensions?for=look",
   ]);
 });
 

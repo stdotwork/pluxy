@@ -365,6 +365,18 @@ func TestEventJSONLeavesOutWhatWasNotMeasured(t *testing.T) {
 	}
 }
 
+func TestFilterMinWaitCountsTheFirstWordAndOtherwiseTheWholeReply(t *testing.T) {
+	s, c := newTestStore(t, 100, time.Hour)
+	ms := func(n int64) *int64 { return &n }
+	s.Add(Event{Timestamp: c.now(), LatencyMS: 90_000, TTFTMS: ms(1_000)})
+	s.Add(Event{Timestamp: c.now(), LatencyMS: 90_000, TTFTMS: ms(20_000)})
+	s.Add(Event{Timestamp: c.now(), LatencyMS: 25_000})
+	s.Add(Event{Timestamp: c.now(), LatencyMS: 19_999})
+	if got := fmt.Sprint(seqs(s.Events(Filter{MinWait: 20 * time.Second}, 0, 10))); got != "[2 3]" {
+		t.Fatalf("got %s, want [2 3]", got)
+	}
+}
+
 func TestFilterErrorCodes(t *testing.T) {
 	s, c := newTestStore(t, 100, time.Hour)
 	s.Add(Event{Timestamp: c.now(), Model: "m1"})

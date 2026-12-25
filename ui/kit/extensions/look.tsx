@@ -1,5 +1,6 @@
 import type { Package } from "../api/packages";
-import { StateChip, type Tone } from "../base";
+import type { ExtensionStatus } from "../api/status";
+import type { Tone } from "../base";
 import { Icon, type IconName } from "../icons";
 import { ToolMark } from "../pages/tools";
 import { hasMark, ProviderMark, seriesOf } from "../parts";
@@ -8,10 +9,10 @@ import {
   type Entry,
   isKind,
   type Kind,
-  kindLabel,
-  primaryKinds,
-  type ShelfId,
-  shelfLabel,
+  type Purpose,
+  purposeAbout,
+  purposeLabel,
+  runsProgram,
   type Trust,
   trustAbout,
   trustLabel,
@@ -29,6 +30,10 @@ const t = strings("extensions.look", {
   draining: "Finishing requests",
   withdrawn: "Withdrawn",
   notInstalled: "Not installed",
+  running: "Running",
+  readyWhy: "It starts by itself when it is needed.",
+  noProgram: "It runs no program, so it uses no memory.",
+  memory: "Memory its program uses now",
 });
 
 const KIND_ICON: Record<Kind, IconName> = {
@@ -45,27 +50,26 @@ const KIND_ICON: Record<Kind, IconName> = {
   client: "tools",
 };
 
-const SHELF_ICON: Record<ShelfId, IconName> = {
-  services: "plug",
-  routing: "routing",
-  checks: "shield",
-  cards: "grid",
-  background: "bell",
-  commands: "terminal",
-  themes: "appearance",
+const PURPOSE_ICON: Record<Purpose, IconName> = {
+  providers: "plug",
+  quota: "gauge",
+  choose: "routing",
+  requests: "shield",
+  jobs: "bell",
+  look: "appearance",
   tools: "tools",
   other: "extensions",
 };
 
-export function ShelfHead(props: { id: ShelfId; count: number; headingId: string }) {
+export function PurposeHead(props: { purpose: Purpose; headingId: string }) {
   return (
-    <h3 class="ext-shelf-title" id={props.headingId} data-part="ext-shelf-title">
-      <span class="ext-shelf-icon" aria-hidden="true">
-        <Icon name={SHELF_ICON[props.id]} size={14} />
+    <header class="ext-purpose-head" data-part="ext-purpose-head">
+      <span class="ext-purpose-icon" aria-hidden="true">
+        <Icon name={PURPOSE_ICON[props.purpose]} size={14} />
       </span>
-      {shelfLabel(props.id)}
-      <span class="ext-shelf-count">{props.count}</span>
-    </h3>
+      <h2 id={props.headingId}>{purposeLabel(props.purpose)}</h2>
+      <p>{purposeAbout(props.purpose)}</p>
+    </header>
   );
 }
 
@@ -114,20 +118,6 @@ export function TrustBadge(props: { trust: Trust }) {
   );
 }
 
-export function KindChips(props: { kinds: readonly string[]; most?: number }) {
-  const shown = primaryKinds(props.kinds, props.most);
-  if (shown.length === 0) return null;
-  return (
-    <span class="ext-kinds">
-      {shown.map((k) => (
-        <span key={k} class="ext-kind" data-part="ext-kind">
-          {kindLabel(k)}
-        </span>
-      ))}
-    </span>
-  );
-}
-
 export interface StateWord {
   word: string;
   tone: Tone;
@@ -157,9 +147,30 @@ export function stateOf(p: Package): StateWord {
 
 export const troubled = (p: Package): boolean => stateOf(p).tone === "bad";
 
-export function PackageState(props: { pkg: Package }) {
-  const s = stateOf(props.pkg);
-  return <StateChip tone={s.tone}>{s.word}</StateChip>;
+export interface Run extends StateWord {
+  memory?: number;
+  why?: string;
+}
+
+export function runOf(e: Entry, copy: ExtensionStatus | undefined): Run | undefined {
+  const p = e.installed;
+  if (!p) return undefined;
+  const state = stateOf(p);
+  if (state.tone !== "good" && state.tone !== "info") return state;
+  if (!runsProgram(e.kinds)) return { ...state, why: t("noProgram") };
+  if (!copy?.pid) return p.trial ? state : { word: t("on"), tone: "muted", why: t("readyWhy") };
+  return {
+    word: p.trial ? state.word : t("running"),
+    tone: state.tone,
+    memory: copy.memory_bytes,
+    why: t("memory"),
+  };
+}
+
+export function memoryText(bytes: number): string {
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
+  return `${mb < 1 ? "<1" : Math.round(mb)} MB`;
 }
 
 export const notInstalledWord = () => t("notInstalled");
