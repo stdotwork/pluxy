@@ -187,6 +187,7 @@ func TestAHomeThatDisconnectsItsToolLeavesTheDevicesAddOnOn(t *testing.T) {
 	device := startBundledDevice(t, addon, "acme/themes")
 	installBundled(t, device, addon, true)
 	installBundled(t, device, "acme/themes", true)
+	device.Stop()
 	device.opts.SafeMode = true
 	c := restartLinked(t, device, homePackage(addon, true), homePackage("acme/themes", true))
 	follow := func(home map[string]link.HomePackage) (addonOn, themesOn bool) {
