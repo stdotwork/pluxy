@@ -694,6 +694,56 @@ func TestWithdrawEndsOnlyTheRequestNamed(t *testing.T) {
 	}
 }
 
+func TestUnlinkFromAHomeThatDoesNotAnswerEndsSoonWithTheNameTheHomeLists(t *testing.T) {
+	wait := unlinkTellWait
+	unlinkTellWait = 50 * time.Millisecond
+	t.Cleanup(func() { unlinkTellWait = wait })
+	p := newPairBehind(t, func(home http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodDelete {
+				<-r.Context().Done()
+				return
+			}
+			home.ServeHTTP(w, r)
+		})
+	})
+	p.approve(t, p.link(t).Match)
+
+	start := time.Now()
+	r, err := p.node.Unlink(context.Background())
+	if took := time.Since(start); err != nil || took > 10*time.Second {
+		t.Fatalf("Unlink = %v after %s, want it to give the home up soon", err, took)
+	}
+	if listed := list(t, p.home).Devices[0].Name; r.HomeTold || r.State != management.LinkNone || r.Name != listed {
+		t.Errorf("Unlink = %+v, want it unlinked, the home not told, and the name the home lists, %q", r, listed)
+	}
+}
+
+func TestADeviceIsOfflineSinceItLostItsHomeNotSinceItsLastTry(t *testing.T) {
+	n := newNodeIn(t.TempDir(), Self{CoreID: nodeID, Name: "laptop"})
+	clock := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	n.now = func() time.Time { return clock }
+	l := &homeLink{HomeID: homeID, HomeName: "server-x"}
+	n.link = l
+	since := func(state string) time.Time {
+		clock = clock.Add(time.Minute)
+		n.setConnection(l, state, "")
+		return *n.Status().Since
+	}
+	since(management.ConnectionOnline)
+	lost := since(management.ConnectionOffline)
+	for range 3 {
+		for _, state := range []string{management.ConnectionConnecting, management.ConnectionOffline} {
+			if got := since(state); !got.Equal(lost) {
+				t.Errorf("%s since %s, want since it lost its home at %s", state, got, lost)
+			}
+		}
+	}
+	if got := since(management.ConnectionOnline); !got.Equal(clock) {
+		t.Errorf("online again since %s, want %s", got, clock)
+	}
+}
+
 func TestDeviceKeepsTheHomesReasonThroughARefusedRetry(t *testing.T) {
 	p := newPair(t)
 	var refused atomic.Bool
