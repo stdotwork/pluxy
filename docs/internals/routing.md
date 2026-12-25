@@ -74,8 +74,9 @@ the scope of the error they return (`sdk/statuserror.go`):
 - A model request of which the upstream acknowledged nothing, because the path under a warm
   connection had died, is also sent once more on the same account, so the conversation keeps its
   prompt cache and the account is not rested. When that send cannot connect either, the request may
-  move on. Once it has connected, it may not: the upstream may have run the first one, when only its
-  replies were lost.
+  move on. Once it has connected, a failure without an answer does not move the request to another
+  account, since the upstream may have run the first send when only its replies were lost. An answer
+  such as a 429 or 503 still does, and a model pool still goes to its next member.
 - Any other 5xx is not retried, because the upstream may have run the request and billed for it.
 - A 401 on a sign-in account first renews the credential and retries once.
 - A prompt over the model's context window fails that request alone and blocks nothing.
