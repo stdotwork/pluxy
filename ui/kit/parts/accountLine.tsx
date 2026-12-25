@@ -29,6 +29,7 @@ const t = strings("parts.accountLine", {
   missed: "Not refreshed, read {time}",
   unread: "Could not read quota",
   needsCheck: "pluxy can't vouch for it, so check it in Extensions before you install it.",
+  needsCheckHere: "pluxy can't vouch for it, so look at it in Devices before you install it.",
 });
 
 export const providerColour = (extension?: string) =>
@@ -62,7 +63,7 @@ export function useFix(done: () => unknown): RunFix {
       case "installService": {
         if (!a.extension) return undefined;
         const installed = await api.installFrom({ kind: "registry", id: a.extension });
-        if (installed.kind === "gate") return t("needsCheck");
+        if (installed.kind === "gate") return t(a.source === "home" ? "needsCheckHere" : "needsCheck");
         r = installed.kind === "failed" ? installed.reply : undefined;
         break;
       }
@@ -247,10 +248,17 @@ export interface LineSelect {
   onChange: (on: boolean) => void;
 }
 
-export function LineName(props: { account: Account; name: string; class: string; select?: LineSelect }) {
+export function LineName(
+  props: Pick<LineProps, "account" | "name" | "select" | "href" | "picked"> & { class: string },
+) {
   if (props.select) return <span class={props.class}>{props.name}</span>;
   return (
-    <a class={props.class} href={accountHref(props.account.id)} title={props.name}>
+    <a
+      class={props.class}
+      href={props.href ?? accountHref(props.account.id)}
+      title={props.name}
+      aria-current={props.picked ? "true" : undefined}
+    >
       {props.name}
     </a>
   );
@@ -279,6 +287,8 @@ export interface LineProps {
   status: AccountStatus;
   turn?: Turn;
   model?: string;
+  href?: string;
+  picked?: boolean;
   plan?: PlanLook;
   windows: LineWindow[];
   windowsState: WindowsState;
@@ -345,7 +355,7 @@ export function LineCells(props: LineProps & { note?: string }) {
   return (
     <>
       <span class="al-who">
-        <LineName account={a} name={props.name} class="al-name" select={props.select} />
+        <LineName {...props} class="al-name" />
         {props.plan && <PlanPill name={props.plan.name} step={props.plan.step} about={props.plan.about} />}
         {a.source === "home" && <StateChip tone="info">{t("fromHome")}</StateChip>}
       </span>
@@ -367,6 +377,7 @@ export function AccountLine(props: LineProps) {
       class="al-row"
       data-part="account-row"
       data-selected={props.select?.checked ? "" : undefined}
+      data-picked={props.picked ? "" : undefined}
       {...lineLook(props)}
     >
       {props.select && <LinePick select={props.select} />}

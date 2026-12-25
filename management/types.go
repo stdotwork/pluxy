@@ -760,6 +760,7 @@ type LogsCleared struct {
 type UsageReply struct {
 	Enabled bool `json:"enabled"`
 	usage.Summary
+	KeptSince *time.Time `json:"kept_since,omitempty"`
 }
 
 type UsageImport struct {

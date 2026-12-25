@@ -83,6 +83,7 @@ type Home struct {
 	conns          map[string]*homeConn
 	statuses       map[string]management.DeviceStatus
 	running        map[string][]management.ComputerRequest
+	missing        map[string][]management.MissingProvider
 	storing        map[string]*sync.Mutex
 	usageStored    map[string]uint64
 	lent           []json.RawMessage
@@ -98,7 +99,7 @@ type Home struct {
 }
 
 func NewHome(path string, self Self) *Home {
-	h := &Home{self: self, now: time.Now, devices: openDevices(path), requests: map[string]*request{}, conns: map[string]*homeConn{}, statuses: map[string]management.DeviceStatus{}, running: map[string][]management.ComputerRequest{}, storing: map[string]*sync.Mutex{}, usageStored: map[string]uint64{},
+	h := &Home{self: self, now: time.Now, devices: openDevices(path), requests: map[string]*request{}, conns: map[string]*homeConn{}, statuses: map[string]management.DeviceStatus{}, running: map[string][]management.ComputerRequest{}, missing: map[string][]management.MissingProvider{}, storing: map[string]*sync.Mutex{}, usageStored: map[string]uint64{},
 		sharedKeys: sharedCopy[HomeKeys]{equal: HomeKeys.equal}, sharedSettings: sharedCopy[HomeSettings]{equal: HomeSettings.equal}, sharedAddresses: sharedCopy[[]management.HomeAddress]{equal: slices.Equal[[]management.HomeAddress]}}
 	h.ctx, h.stop = context.WithCancel(context.Background())
 	h.separateNames()
@@ -287,28 +288,6 @@ func (h *Home) recordKeys(id string, keys []LentKey) {
 	}
 }
 
-func (h *Home) setMissing(c *homeConn, id string, extensions []string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.replacedLocked(id, c) {
-		return
-	}
-	i := h.devices.index(id)
-	if i < 0 || slices.Equal(extensions, h.devices.list[i].Missing) || (len(extensions) == 0 && len(h.devices.list[i].Missing) == 0) {
-		return
-	}
-	devices := slices.Clone(h.devices.list)
-	devices[i].Missing, devices[i].MissingAt = extensions, nil
-	if len(extensions) > 0 {
-		at := h.stamp()
-		devices[i].MissingAt = &at
-	}
-	if err := h.putDevices(devices); err != nil {
-		log.Printf("error: %v", err)
-	}
-	h.changed()
-}
-
 func (h *Home) Active() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -422,6 +401,9 @@ func (h *Home) view(d storedDevice) management.Device {
 		v.Online, v.Since, v.LastSeen = true, &since, &seen
 	}
 	v.MissingProviders, v.MissingReportedAt = slices.Clone(d.Missing), d.MissingAt
+	if p := h.missing[d.ID]; len(p) > 0 && p[0].State != "" {
+		v.Providers = slices.Clone(p)
+	}
 	if s, ok := h.statuses[d.ID]; ok {
 		s.Accounts, s.Packages = slices.Clone(s.Accounts), slices.Clone(s.Packages)
 		v.Status = &s
@@ -622,6 +604,7 @@ func (h *Home) Remove(id string) (management.DeviceRemoved, error) {
 	v := h.view(gone)
 	lent := slices.Clone(h.keys)
 	delete(h.statuses, id)
+	delete(h.missing, id)
 	c := h.conns[id]
 	for rid, r := range h.requests {
 		if r.answer.State == answerApproved && r.view.CoreID == id {
@@ -672,6 +655,7 @@ func (h *Home) connected(d storedDevice, c *homeConn, hello message) bool {
 	seen := c.since
 	devices[i].LastSeen = &seen
 	devices[i].Missing, devices[i].MissingAt = nil, nil
+	delete(h.missing, d.ID)
 	if err := h.putDevices(devices); err != nil {
 		log.Printf("error: %v", err)
 	}

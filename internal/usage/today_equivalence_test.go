@@ -60,8 +60,10 @@ func replaySummary(s *Store, f Filter, bucket time.Duration, buckets int) Summar
 		seen(e.Timestamp)
 	}
 
-	bucket, buckets, first := resolveSeriesWindow(f, nowUTC, oldest, bucket, buckets)
-	state := summaryState{Series: make([]Bucket, buckets), groups: [5]map[string]*Group{{}, {}, {}, {}, {}}}
+	window := resolveWindow(f, nowUTC, oldest, bucket, buckets, nil)
+	first := window.starts[0]
+	bucket, buckets = window.bucket, len(window.starts)
+	state := summaryState{Series: make([]Bucket, buckets), window: window, groups: [5]map[string]*Group{{}, {}, {}, {}, {}}}
 	for i := range state.Series {
 		state.Series[i].Start = first.Add(time.Duration(i) * bucket).UTC()
 	}
@@ -99,7 +101,7 @@ func replaySummary(s *Store, f Filter, bucket time.Duration, buckets int) Summar
 	}
 	for i := range events {
 		if f.match(&events[i]) {
-			state.addEvent(&events[i], first, bucket)
+			state.addEvent(&events[i])
 		}
 	}
 

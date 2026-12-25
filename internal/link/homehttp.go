@@ -6,7 +6,6 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -17,7 +16,6 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/internal/server"
-	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const (
@@ -179,6 +177,8 @@ type homeConn struct {
 	cancel  context.CancelFunc
 	wake    chan struct{}
 	again   chan struct{}
+
+	installs bool
 }
 
 func (c *homeConn) poke() {
@@ -319,14 +319,7 @@ func (h *Home) fromDevice(c *homeConn, device string) handlers {
 	return handlers{
 		msgPing: func(ctx context.Context, _ json.RawMessage) error { return c.send(ctx, message{Type: msgPong}) },
 		msgMissing: on(func(_ context.Context, m missingMessage) error {
-			var kept []string
-			for _, e := range m.Extensions {
-				if protocol.ValidPackageID(e) && len(kept) < maxMissing && !slices.Contains(kept, e) {
-					kept = append(kept, e)
-				}
-			}
-			slices.Sort(kept)
-			h.setMissing(c, device, kept)
+			h.takeMissing(c, device, m)
 			return nil
 		}),
 		msgUsage: on(func(ctx context.Context, m usageMessage) error { return h.takeUsage(ctx, c, device, m) }),

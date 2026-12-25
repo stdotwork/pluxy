@@ -372,9 +372,14 @@ func poolRetry(rng *rand.Rand, e *usage.Event) {
 		e.Why = "backup"
 	}
 	e.Attempts = 2
+	lost := int64(120 + rng.IntN(900))
+	e.LatencyMS += lost
+	if e.TTFTMS != nil {
+		*e.TTFTMS += lost
+	}
 	e.Tried = []llm.Tried{
-		{Account: firstAcc, Provider: e.Provider, Model: e.Model, Result: firstCode},
-		{Account: e.Account, Provider: e.Provider, Model: e.Model, Result: "ok"},
+		{Account: firstAcc, Provider: e.Provider, Model: e.Model, Result: firstCode, StartMS: 4, TookMS: lost - 4},
+		{Account: e.Account, Provider: e.Provider, Model: e.Model, Result: "ok", StartMS: lost, TookMS: e.LatencyMS - lost},
 	}
 }
 

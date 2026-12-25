@@ -86,15 +86,23 @@ func TestTheHomeSendsWhatItLendsOnConnectAndOnEachChange(t *testing.T) {
 	})
 }
 
+func lacks(ids ...string) []management.MissingProvider {
+	var out []management.MissingProvider
+	for _, id := range ids {
+		out = append(out, management.MissingProvider{ID: id, State: management.ProviderQueued})
+	}
+	return out
+}
+
 func TestTheHomeListsTheProvidersADeviceSaysItLacks(t *testing.T) {
 	p := newPair(t)
-	p.node.SetMissing([]string{"pluxy/kimi", "pluxy/codex", "pluxy/codex", "bad\x07", ""})
+	p.node.SetMissing(lacks("pluxy/kimi", "pluxy/codex", "pluxy/codex", "bad\x07", ""))
 	p.approve(t, p.link(t).Match)
 	missing := func() []string { return list(t, p.home).Devices[0].MissingProviders }
 	eventually(t, "the home lists what the device lacked when it connected, without the IDs it cannot take", func() bool {
 		return slices.Equal(missing(), []string{"pluxy/codex", "pluxy/kimi"})
 	})
-	p.node.SetMissing([]string{"pluxy/kimi"})
+	p.node.SetMissing(lacks("pluxy/kimi"))
 	eventually(t, "the home lists the change", func() bool { return slices.Equal(missing(), []string{"pluxy/kimi"}) })
 	p.node.SetMissing(nil)
 	eventually(t, "the home lists nothing once the device lacks nothing", func() bool { return len(missing()) == 0 })
@@ -104,7 +112,7 @@ func TestTheHomeEndsWithTheLatestListWhenTheDeviceChangesItQuickly(t *testing.T)
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	for i := range 200 {
-		p.node.SetMissing([]string{fmt.Sprintf("pluxy/p%03d", i)})
+		p.node.SetMissing(lacks(fmt.Sprintf("pluxy/p%03d", i)))
 	}
 	want := []string{"pluxy/p199"}
 	missing := func() []string { return list(t, p.home).Devices[0].MissingProviders }
@@ -121,7 +129,7 @@ func TestTheDeviceSendsAtMostSixtyFourProvidersInOrder(t *testing.T) {
 	for i := range 70 {
 		ids = append(ids, fmt.Sprintf("pluxy/p%02d", 69-i))
 	}
-	p.node.SetMissing(ids)
+	p.node.SetMissing(lacks(ids...))
 	p.approve(t, p.link(t).Match)
 	var want []string
 	for i := range maxMissing {
@@ -143,10 +151,10 @@ func TestTheHomeAnnouncesAChangeInWhatADeviceLacks(t *testing.T) {
 		return changes.Load()
 	}
 	before := settled()
-	p.node.SetMissing([]string{"pluxy/kimi"})
+	p.node.SetMissing(lacks("pluxy/kimi"))
 	eventually(t, "the home says the list changed", func() bool { return changes.Load() > before })
 	before = settled()
-	p.node.SetMissing([]string{"pluxy/kimi"})
+	p.node.SetMissing(lacks("pluxy/kimi"))
 	if got := settled(); got != before {
 		t.Errorf("the same list again announced %d more changes", got-before)
 	}
@@ -156,7 +164,7 @@ func TestTheHomeAnnouncesAChangeInWhatADeviceLacks(t *testing.T) {
 
 func TestTheHomeKeepsWhatADeviceLackedWhileItIsOffline(t *testing.T) {
 	p := newPair(t)
-	p.node.SetMissing([]string{"pluxy/kimi"})
+	p.node.SetMissing(lacks("pluxy/kimi"))
 	p.approve(t, p.link(t).Match)
 	device := func() management.Device { return list(t, p.home).Devices[0] }
 	eventually(t, "the home lists what the device lacks", func() bool { return slices.Equal(device().MissingProviders, []string{"pluxy/kimi"}) })

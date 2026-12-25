@@ -5,6 +5,7 @@ import { Icon } from "../icons";
 import { meterTone, useThresholds } from "../meter";
 import { accountHref, billingOf, billingWord, ProviderMark, QuotaMissed, quotaMiss } from "../parts";
 import type { Windows } from "../parts/hooks";
+import { accountIdentities } from "../privacy";
 import { strings } from "../strings";
 import { clockText, shortDuration } from "../time";
 import { type AccountTile, ROOMY_UP_TO, unusedSoon } from "./homeAccounts";
@@ -90,7 +91,7 @@ function Roomy(props: TileProps) {
           {tile.back !== undefined && <span>{backText(tile.back, now)}</span>}
         </span>
       )}
-      <QuotaMissed miss={quotaMiss(props.windows)} now={now} ids={[props.name]} />
+      <QuotaMissed miss={quotaMiss(props.windows)} now={now} ids={accountIdentities(tile.account)} />
     </a>
   );
 }

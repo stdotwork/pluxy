@@ -34,6 +34,7 @@ const SECONDS = { ...CLOCK, second: "numeric" } as const;
 const STYLES = {
   clock: CLOCK,
   clockSeconds: SECONDS,
+  hour: { hour: "numeric" },
   weekday: { weekday: "short" },
   dayOfMonth: { day: "numeric" },
   date: { day: "numeric", month: "short" },
@@ -54,6 +55,14 @@ export function formatTime(at: Date | number, style: TimeStyle, locale?: string)
 
 export const formatRange = (from: Date | number, to: Date | number, locale?: string): string =>
   new Intl.DateTimeFormat(locale, STYLES.clock).formatRange(new Date(from), new Date(to));
+
+export const hourRange = (from: Date | number, locale?: string): string => {
+  const start = new Date(from);
+  const end = new Date(start.getTime() + HOUR * 1000);
+  return start.getDate() === end.getDate()
+    ? formatRange(start, end, locale)
+    : `${formatTime(start, "clock", locale)} – ${formatTime(end, "clock", locale)}`;
+};
 
 export function fullTime(d: Date, locale?: string): string {
   return formatTime(d, "full", locale);

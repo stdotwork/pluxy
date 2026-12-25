@@ -96,7 +96,6 @@ describe("what it lists", () => {
     const views = pages.filter((c) => c.id.startsWith("view:"));
     expect(views.map((c) => [c.label, c.hint, c.href, c.kind])).toEqual([
       ["Order & fallbacks", "Accounts", "#/routing", "page"],
-      ["Rules", "Accounts", "#/routing-rules", "page"],
       ["Failed requests", "Requests", "#/failed-requests", "page"],
       ["pluxy's log", "Requests", "#/logs", "page"],
       ["Models", "Tools", "#/models", "page"],
@@ -108,8 +107,8 @@ describe("what it lists", () => {
     const row = pages.find((c) => c.label === "Keep a conversation on one account");
     expect(row).toMatchObject({
       kind: "setting",
-      hint: "Accounts › Rules",
-      href: "#/routing-rules",
+      hint: "Accounts › Order & fallbacks",
+      href: "#/routing",
       target: "Keep a conversation on one account",
     });
   });
@@ -255,10 +254,15 @@ describe("what the menu shows", () => {
     expect(firstLabel("agent configuration")).toBe("Tools");
     expect(firstLabel("client api keys")).toBe("Keys & access");
     expect(firstLabel("logs viewer")).toBe("pluxy's log");
-    expect(first("routing strategy")?.href).toBe("#/routing-rules");
-    for (const query of ["fallback chain", "which account is used first"])
+    for (const query of [
+      "fallback chain",
+      "which account is used first",
+      "routing strategy",
+      "fill first",
+      "session affinity",
+    ])
       expect(first(query)?.href).toBe("#/routing");
-    for (const query of ["fill first", "session affinity", "disable cooling", "retry"])
+    for (const query of ["disable cooling", "retry", "advanced rules"])
       expect(first(query)?.href).toBe("#/routing-rules");
     const quota = arrange("quota management", all, []).flatMap((g) => g.items);
     expect(labels(quota).slice(0, 2)).toEqual(["Home", "Accounts"]);

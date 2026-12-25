@@ -48,9 +48,10 @@ type demoAccount struct {
 }
 
 type demoSetup struct {
-	now  time.Time
-	keys []string
-	pool bool
+	now     time.Time
+	keys    []string
+	pool    bool
+	history int
 }
 
 func demoSettings(now time.Time, extra map[string]any) map[string]any {
@@ -502,14 +503,21 @@ func writeUsage(dir string, setup *demoSetup, rng *rand.Rand, recent int, event 
 	utc := setup.now.UTC()
 	today := time.Date(utc.Year(), utc.Month(), utc.Day(), 0, 0, 0, 0, time.UTC)
 	var seq uint64
-	for back := 7; back >= 0; back-- {
+	days := 7
+	if setup.history > 0 {
+		days = 89
+	}
+	for back := days; back >= 0; back-- {
 		day := today.AddDate(0, 0, -back)
 		count := 50 + (7-back)*6
+		if setup.history > 0 {
+			count = setup.history * (300 - 2*back) / 17000
+		}
 		if wd := day.Weekday(); wd == time.Saturday || wd == time.Sunday {
 			count /= 3
 		}
 		if back == 0 {
-			count = 100 * int(end.Sub(today)/time.Minute) / (24 * 60)
+			count = max(100, setup.history/90) * int(end.Sub(today)/time.Minute) / (24 * 60)
 		}
 		events := make([]usage.Event, 0, count+recent)
 		for range count {

@@ -7,6 +7,7 @@ import (
 	"log"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -16,11 +17,14 @@ import (
 	"github.com/stdotwork/pluxy/internal/link"
 	"github.com/stdotwork/pluxy/internal/packages"
 	"github.com/stdotwork/pluxy/internal/route"
+	"github.com/stdotwork/pluxy/internal/server"
+	"github.com/stdotwork/pluxy/management"
 )
 
 var (
 	lentInstallRetry   = 10 * time.Minute
 	lentInstallTimeout = 2 * time.Minute
+	lentFirstRetry     = 15 * time.Second
 )
 
 type lentProviders struct {
@@ -33,17 +37,32 @@ type lentProviders struct {
 	mu         sync.Mutex
 	failed     map[string]lentFailure
 	installing string
-	reported   []string
+	reported   []management.MissingProvider
+	missing    []string
+	pressed    map[string]bool
+	allowed    map[string]string
 }
 
 type lentFailure struct {
+	state   string
 	why     string
 	version string
 	at      time.Time
+	tries   int
+	gate    *packages.Gate
+	from    *packages.Source
+}
+
+func (f lentFailure) again() time.Time {
+	wait := lentInstallRetry
+	if f.state == management.ProviderFailed {
+		wait = min(wait, lentFirstRetry<<min(2*(f.tries-1), 10))
+	}
+	return f.at.Add(wait)
 }
 
 func newLentProviders(c *Core) *lentProviders {
-	return &lentProviders{c: c, wake: make(chan struct{}, 1), recheck: make(chan struct{}, 1), failed: map[string]lentFailure{}}
+	return &lentProviders{c: c, wake: make(chan struct{}, 1), recheck: make(chan struct{}, 1), failed: map[string]lentFailure{}, pressed: map[string]bool{}, allowed: map[string]string{}}
 }
 
 func (l *lentProviders) poke() {
@@ -115,7 +134,10 @@ func (l *lentProviders) pass(ctx context.Context) time.Duration {
 	moves := l.versionMoves(s, home)
 	work := append(toInstall, moves...)
 	l.forget(work, home)
-	l.report(missing)
+	l.mu.Lock()
+	l.missing = missing
+	l.mu.Unlock()
+	l.report()
 	wait := time.Hour
 	for i, ext := range work {
 		if ctx.Err() != nil {
@@ -237,10 +259,13 @@ func (l *lentProviders) backoff(ext string) time.Duration {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	f, ok := l.failed[ext]
-	if !ok {
+	if !ok || l.allowed[ext] != "" {
 		return 0
 	}
-	return max(time.Until(f.at.Add(lentInstallRetry)), 0)
+	if f.gate != nil && f.from != nil {
+		return time.Hour
+	}
+	return max(time.Until(f.again()), 0)
 }
 
 func (l *lentProviders) forget(work []string, home map[string]link.HomePackage) {
@@ -251,16 +276,93 @@ func (l *lentProviders) forget(work []string, home map[string]link.HomePackage) 
 			delete(l.failed, ext)
 		}
 	}
+	maps.DeleteFunc(l.pressed, func(ext string, _ bool) bool { return !slices.Contains(work, ext) })
+	maps.DeleteFunc(l.allowed, func(ext, _ string) bool { return !slices.Contains(work, ext) })
 }
 
-func (l *lentProviders) report(missing []string) {
+func (l *lentProviders) report() {
 	l.mu.Lock()
-	same := slices.Equal(missing, l.reported)
-	l.reported = slices.Clone(missing)
+	now := []management.MissingProvider{}
+	for _, ext := range l.missing {
+		now = append(now, l.stateOf(ext))
+	}
+	same := slices.EqualFunc(now, l.reported, func(a, b management.MissingProvider) bool {
+		return a.State == b.State && a.Why == b.Why && a.ID == b.ID
+	})
+	l.reported = now
 	l.mu.Unlock()
 	if !same && l.c.node != nil {
-		l.c.node.SetMissing(missing)
+		l.c.node.SetMissing(now)
+		l.c.publishLinkChange(management.EventLinkChanged)
 	}
+}
+
+func (l *lentProviders) stateOf(ext string) management.MissingProvider {
+	s := l.c.cur.Load()
+	m := management.MissingProvider{ID: ext, State: management.ProviderQueued}
+	f, failed := l.failed[ext]
+	p, installed := s.pkgs[ext]
+	switch {
+	case installed && !p.Enabled:
+		m.State = management.ProviderOff
+	case installed:
+		m.State, m.Why = management.ProviderNotRunning, cleanText(s.failed[ext])
+	case l.installing == ext:
+		m.State = management.ProviderInstalling
+	case failed && !f.at.IsZero():
+		m.State, m.Why = f.state, strings.TrimPrefix(f.why, installFailed(ext))
+		if f.gate != nil {
+			gate := *f.gate
+			m.Gate, m.Title = &gate, gate.Title
+		}
+		if at := f.again().UTC().Truncate(time.Second); f.state == management.ProviderFailed {
+			m.RetryAt = &at
+		}
+	}
+	return m
+}
+
+func (l *lentProviders) lacking() []management.MissingProvider {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.reported)
+}
+
+func (l *lentProviders) installNow(consents []management.ProviderConsent, look bool) error {
+	l.mu.Lock()
+	for _, c := range consents {
+		if f := l.failed[c.ID]; f.gate == nil || f.gate.SHA256 == "" || f.gate.SHA256 != c.SHA256 {
+			l.mu.Unlock()
+			return fmt.Errorf("%w: %s is not what this device last showed: read it again before you allow it", packages.ErrConflict, c.ID)
+		}
+	}
+	for _, c := range consents {
+		l.allowed[c.ID] = c.SHA256
+	}
+	for ext, f := range l.failed {
+		l.pressed[ext] = look
+		if f.gate != nil && l.allowed[ext] == "" {
+			continue
+		}
+		f.at = time.Time{}
+		l.failed[ext] = f
+	}
+	l.mu.Unlock()
+	l.report()
+	l.poke()
+	return nil
+}
+
+func (l *lentProviders) online() {
+	l.mu.Lock()
+	for ext, f := range l.failed {
+		if f.state == management.ProviderFailed && time.Since(f.at) > lentFirstRetry {
+			f.at, f.tries = time.Time{}, 0
+			l.failed[ext] = f
+		}
+	}
+	l.mu.Unlock()
+	l.poke()
 }
 
 func (l *lentProviders) install(ctx context.Context, ext string, lent bool, version string) (installed bool) {
@@ -271,25 +373,42 @@ func (l *lentProviders) install(ctx context.Context, ext string, lent bool, vers
 	log.Printf("link: %s the %s extension, which this device does not have; installing it from the packages pluxy vouches for", why, ext)
 	l.mu.Lock()
 	l.installing = ext
+	before, pressed, sum := l.failed[ext], l.pressed[ext], l.allowed[ext]
+	delete(l.pressed, ext)
+	delete(l.allowed, ext)
 	l.mu.Unlock()
+	l.report()
 	ictx, cancel := context.WithTimeout(ctx, lentInstallTimeout)
 	defer cancel()
 	gone := l.cancelWhenUnwanted(ictx, cancel, func() bool { return l.stillWanted(ext) })
 	defer gone()
 	var missed error
-	if version != "" {
+	if version != "" && sum == "" {
 		_, missed = l.c.installHomeVersion(ictx, ext, version)
 	}
 	err := missed
-	if (version == "" || missed != nil) && ictx.Err() == nil {
+	req := InstallRequest{ID: ext, Enable: true}
+	if (version == "" || sum != "" || missed != nil) && ictx.Err() == nil {
+		if sum != "" {
+			req.AllowUnverified, req.ExpectSHA256, req.Version = true, sum, before.gate.Version
+			if before.from != nil {
+				req.ID, req.Source = "", before.from
+			}
+		}
 		var v PackageView
-		v, err = l.c.installPackage(ictx, InstallRequest{ID: ext, Enable: true}, false)
+		v, err = l.c.installPackage(ictx, req, false)
 		if err == nil && missed != nil {
 			why := l.homeVersionMissed(ext, version, missed)
 			log.Printf("link: installed the %s extension %s, not %s as the home runs, because %s; it tries %s again in %s", ext, v.Version, version, why, version, lentInstallRetry)
-			l.done(ext, &lentFailure{why: why, version: version, at: time.Now()})
+			l.done(ext, &lentFailure{state: management.ProviderNeedsUpdate, why: why, version: version, at: time.Now()})
 			return true
 		}
+	}
+	_, entry := l.c.homeEntry(ext)
+	from := entry.Source
+	elsewhere := from.FromIndex() && from.Kind != packages.SourceRegistry || from.Kind == packages.SourceGit
+	if err != nil && sum == "" && pressed && elsewhere && errors.Is(err, packages.ErrNotFound) && ictx.Err() == nil {
+		_, err = l.c.installPackage(ictx, InstallRequest{Source: &from, Version: version, Enable: true}, false)
 	}
 	if err == nil {
 		log.Printf("link: installed the %s extension %s", ext, done)
@@ -301,9 +420,30 @@ func (l *lentProviders) install(ctx context.Context, ext string, lent bool, vers
 		l.done(ext, nil)
 		return false
 	}
-	failure := installFailure(ext, err)
-	log.Printf("error: link: %s the %s extension, which is not installed here: %s; pluxy ext install %s installs it by hand, and this device tries again in %s", why, ext, failure, ext, lentInstallRetry)
-	l.done(ext, &lentFailure{why: failure, version: version, at: time.Now()})
+	f := &lentFailure{state: management.ProviderFailed, why: installFailure(ext, err), version: version, at: time.Now(), tries: before.tries + 1}
+	var unverified *packages.UnverifiedError
+	comesWith := from.Kind == packages.SourceRegistry && from.Registry == server.BundledRegistry
+	switch {
+	case sum != "":
+		f.gate, f.from = before.gate, before.from
+	case errors.As(err, &unverified):
+		f.state = management.ProviderNeedsOK
+		if unverified.Gate.SHA256 != "" {
+			f.gate = &unverified.Gate
+		}
+		if unverified.Gate.Source.Kind != packages.SourceRegistry {
+			f.from = &from
+		}
+	case !errors.Is(err, packages.ErrNotFound):
+	case elsewhere:
+		f.state, f.why = management.ProviderNeedsOK, fmt.Sprintf("the home installed the %s extension from %s, which this device does not use", ext, from.String())
+	case comesWith && l.c.opts.Bundled != "":
+		f.state = management.ProviderNeedsUpdate
+	default:
+		f.state = management.ProviderUnavailable
+	}
+	log.Printf("error: link: %s the %s extension, which is not installed here: %s; pluxy ext install %s installs it by hand, and this device tries again in %s", why, ext, f.why, ext, time.Until(f.again()).Round(time.Second))
+	l.done(ext, f)
 	return false
 }
 
@@ -342,7 +482,7 @@ func (l *lentProviders) move(ctx context.Context, ext, from, version string) {
 		if !retry || before.why != why {
 			log.Printf("error: link: the home runs the %s extension %s, and this device keeps %s: %s; it tries again every %s and says so again only if the reason changes", ext, version, from, why, lentInstallRetry)
 		}
-		l.done(ext, &lentFailure{why: why, version: version, at: time.Now()})
+		l.done(ext, &lentFailure{state: management.ProviderNeedsUpdate, why: why, version: version, at: time.Now()})
 	}
 }
 
@@ -378,6 +518,7 @@ func (l *lentProviders) cancelWhenUnwanted(ctx context.Context, cancel context.C
 }
 
 func (l *lentProviders) done(ext string, f *lentFailure) {
+	defer l.report()
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.installing = ""
@@ -395,7 +536,11 @@ func installFailure(ext string, err error) string {
 	case errors.Is(err, packages.ErrNotFound):
 		return fmt.Sprintf("this device does not have the %s extension, and no registry it uses offers it", ext)
 	}
-	return fmt.Sprintf("this device does not have the %s extension, and installing it failed: %s", ext, cleanText(err.Error()))
+	return installFailed(ext) + cleanText(err.Error())
+}
+
+func installFailed(ext string) string {
+	return fmt.Sprintf("this device does not have the %s extension, and installing it failed: ", ext)
 }
 
 func (l *lentProviders) gap(ext string, lent bool) (why, action string) {
@@ -427,8 +572,8 @@ func (l *lentProviders) gap(ext string, lent bool) (why, action string) {
 	switch {
 	case l.installing == ext:
 		return fmt.Sprintf("this device does not have the %s extension yet: installing it now", ext), route.ActionWait
-	case failed && time.Now().Before(f.at.Add(lentInstallRetry)):
-		return fmt.Sprintf("%s; it tries again at %s", f.why, f.at.Add(lentInstallRetry).Local().Format("2006-01-02 15:04 MST")), route.ActionInstallExtension
+	case failed && time.Now().Before(f.again()):
+		return fmt.Sprintf("%s; it tries again at %s", f.why, f.again().Local().Format("2006-01-02 15:04 MST")), route.ActionInstallExtension
 	case failed:
 		return f.why + "; it tries again now", route.ActionWait
 	}

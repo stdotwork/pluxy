@@ -534,7 +534,9 @@
   }
 
   .sb-status-row {
-    height: 28px;
+    height: auto;
+    min-height: 28px;
+    padding-block: calc(var(--s) * 1);
     gap: calc(var(--s) * 2.5);
     font-size: var(--px-font-size-small);
   }
@@ -573,8 +575,9 @@
   .sb-status-text {
     display: flex;
     flex: 1 1 auto;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: calc(var(--s) * 1.5);
+    gap: 0 calc(var(--s) * 1.5);
     min-width: 0;
     overflow: hidden;
     line-height: 16px;
@@ -589,6 +592,7 @@
 
   .sb-status-text b {
     flex: none;
+    max-width: 100%;
     color: var(--px-color-nav-text);
     font-weight: var(--px-font-weight-medium);
   }

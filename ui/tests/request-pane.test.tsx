@@ -4,6 +4,7 @@ import { renderToString } from "preact-render-to-string";
 import type { ActiveRequest, UsageEvent } from "../kit/api";
 import { RequestLines } from "../kit/pages/requestLines";
 import { RequestPane, type SignIn } from "../kit/pages/requestPane";
+import { attemptsOf } from "../kit/pages/requestTimeline";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 
@@ -153,12 +154,60 @@ test("an opened request lists each attempt's account, provider, model and result
       })}
     />,
   );
-  const items = html.slice(html.indexOf('class="request-attempts"')).split("</ol>")[0]?.split("<li").slice(1);
+  const items = html
+    .slice(html.indexOf('data-part="request-timeline"'))
+    .split("</ol>")[0]
+    ?.split("<li")
+    .slice(1);
   expect(items).toHaveLength(2);
   expect(items?.[0]).toContain('href="#/accounts/acc_a"');
   expect(plain(`<li${items?.[0]}`)).toMatch(/^Alpha\W*ChatGPT \(Codex\)\W*gpt-5\W*Rate limited$/);
   expect(items?.[1]).toContain('href="#/accounts/acc_b"');
   expect(plain(`<li${items?.[1]}`)).toMatch(/^Beta\W*Claude\W*opus-5\W*Succeeded$/);
+});
+
+const widths = (html: string) =>
+  [...html.matchAll(/class="attempt-bar"[^>]*style="([^"]+)"/g)].map((m) => m[1]);
+
+test("a timed request draws each account at the time it was tried, and says when the first word came", () => {
+  const html = renderToString(
+    <Pane
+      e={event({
+        account: "acc_b",
+        failed: false,
+        status: 200,
+        latency_ms: 10_000,
+        ttft_ms: 4_000,
+        why: "order",
+        tried: [
+          { account: "acc_a", provider: "pluxy/codex", result: "rate_limit", start_ms: 0, took_ms: 2_000 },
+          { account: "acc_b", provider: "pluxy/claude", result: "ok", start_ms: 2_000, took_ms: 8_000 },
+        ],
+      })}
+    />,
+  );
+  expect(widths(html)).toEqual(["left:0.00%;width:20.00%;", "left:20.00%;width:80.00%;"]);
+  expect(plain(html)).toMatch(/Rate limited · 2\.0 s/);
+  expect(plain(html)).toMatch(/First word after 4\.0 s/);
+  expect(html).toContain('data-phase="waiting" style="width:25.00%;"');
+});
+
+test("an attempt pluxy did not time is listed with no bar, and a request no account took has no timeline", () => {
+  const old = attemptsOf(
+    event({
+      latency_ms: 900,
+      tried: [
+        { account: "acc_a", provider: "pluxy/codex", result: "rate_limit" },
+        { account: "acc_b", provider: "pluxy/claude", result: "ok" },
+      ],
+    }),
+  );
+  expect(old.map((x) => x.took)).toEqual([undefined, undefined]);
+  const [single] = attemptsOf(
+    event({ failed: false, account: "acc_a", provider: "pluxy/codex", latency_ms: 900, tried: undefined }),
+  );
+  expect(single).toMatchObject({ account: "acc_a", result: "ok", start: 0, took: 900 });
+  expect(attemptsOf(event({ failed: true, account: undefined, tried: undefined }))).toEqual([]);
 });
 
 test("an opened request's trace is a link to its log, or copyable text only when the page says so", () => {
