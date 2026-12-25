@@ -45,6 +45,7 @@ const NUMBER_ALLOWLIST: string[] = [
   ".pc-meter-reset :: meter reset time",
   ".activity-day-meta :: day count of activity",
   ".dpane-end :: request count, or how long a request has run",
+  ".ch-history-read :: share left and the time it was read",
   ".logs-counts :: line, warning and error counts in the Logs footer",
   ".network-url :: URL with its port",
   ".remote-address :: remote address with its port",
