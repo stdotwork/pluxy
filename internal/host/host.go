@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -71,6 +72,9 @@ type Extension struct {
 	dir      string
 	exited   chan struct{}
 	waitErr  error
+	ended    atomic.Bool
+	cutOff   chan struct{}
+	cutOnce  sync.Once
 	calls    atomic.Uint64
 	stopOnce sync.Once
 	held     held
@@ -318,7 +322,7 @@ func Start(manifestPath string, opts Options) (*Extension, error) {
 	if err != nil {
 		return nil, err
 	}
-	e := &Extension{manifest: m, opts: opts, dir: dir, socket: dir + string(os.PathSeparator) + extSocket, exited: make(chan struct{})}
+	e := &Extension{manifest: m, opts: opts, dir: dir, socket: dir + string(os.PathSeparator) + extSocket, exited: make(chan struct{}), cutOff: make(chan struct{})}
 	deadline, err := e.start(prog)
 	if err != nil {
 		os.RemoveAll(dir)
@@ -447,6 +451,7 @@ func (e *Extension) start(prog string) (time.Time, error) {
 	}()
 	go func() {
 		e.waitErr = proc.wait()
+		e.ended.Store(true)
 		os.RemoveAll(e.dir)
 		close(e.exited)
 	}()
@@ -609,6 +614,20 @@ func (e *Extension) PID() int {
 	return e.proc.pid()
 }
 
+func (e *Extension) connect(ctx context.Context) (net.Conn, error) {
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "unix", e.socket)
+	if err != nil && e.socketGone() {
+		e.cutOnce.Do(func() { close(e.cutOff) })
+	}
+	return conn, err
+}
+
+func (e *Extension) socketGone() bool {
+	_, err := os.Lstat(e.socket)
+	return errors.Is(err, fs.ErrNotExist) && !e.ended.Load()
+}
+
 func (e *Extension) Kill() {
 	e.proc.kill()
 }
@@ -741,8 +760,7 @@ func (e *Extension) call(ctx context.Context, op string, account protocol.Accoun
 	req = downgradeWebSearch(e.info.ProtocolMinor, req)
 	req = downgradeCodeExecution(e.info.ProtocolMinor, req)
 	redact := e.accountRedactor(account, proxy)
-	var d net.Dialer
-	conn, err := d.DialContext(ctx, "unix", e.socket)
+	conn, err := e.connect(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
 			return failed(llm.CodeCancelled, "the request was cancelled")
