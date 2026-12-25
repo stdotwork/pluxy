@@ -1,8 +1,12 @@
 package link
 
 import (
+	"bytes"
 	"context"
+	"io"
+	"log"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/management"
 )
@@ -29,6 +33,27 @@ func siblings(t *testing.T, n *Node) management.HomeComputers {
 		t.Fatal(err)
 	}
 	return got
+}
+
+type slowLog struct{ io.Writer }
+
+func (l slowLog) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte("link: connected to")) {
+		time.Sleep(100 * time.Millisecond)
+	}
+	return l.Writer.Write(p)
+}
+
+func TestADeviceThatSaysItIsOnlineCanAskItsHome(t *testing.T) {
+	old := log.Writer()
+	log.SetOutput(slowLog{old})
+	defer log.SetOutput(old)
+	p := newPair(t)
+	p.home.OnComputersAsk(everyComputer)
+	p.approve(t, p.link(t).Match)
+	if got := siblings(t, p.node); got.Why != "" || len(got.Computers) != 2 {
+		t.Errorf("a device that is online sees %+v, want the home and attic", got)
+	}
 }
 
 func TestADeviceSeesItsSiblingsWithoutTheirAccountsKeysOrModels(t *testing.T) {
