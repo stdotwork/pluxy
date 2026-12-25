@@ -6,6 +6,12 @@
   "upstream": [],
   "exceptions": [
     {
+      "path": "client.body.models[0].max_output_tokens",
+      "kind": "intended",
+      "reason": "The new core says how long each model's answer may be, so a client such as Pi does not assume a short limit and cut long answers; today's core leaves it out.",
+      "want": 128000
+    },
+    {
       "path": "client.body.models[0].allow_only_chatgpt_workspace_executor",
       "kind": "intended",
       "reason": "The model details pluxy ships are the ones Codex 0.180.0 ships, newer than the recording's.",

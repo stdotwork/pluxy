@@ -8,7 +8,6 @@ import (
 	"github.com/stdotwork/pluxy/internal/route"
 )
 
-// Gemini CLI asks for the newer model of each pair when it is set to an older one, and has no setting that stops it.
 var geminiCLIAsksInsteadOf = map[string][]string{
 	"gemini-3.1-pro-preview-customtools": {"gemini-3.1-pro-preview", "gemini-3-pro-preview"},
 	"gemini-3.8-flash":                   {"gemini-3.5-flash", "gemini-3-flash", "gemini-3-flash-preview"},
