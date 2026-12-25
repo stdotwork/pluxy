@@ -634,7 +634,9 @@ const LOCAL_NAME = "pluxy (local build)";
 export const LOCAL_RECORD = "local-build.json";
 
 export type LocalTarget =
-  { os: "linux"; arch: "arm64" | "x64" } | { os: "windows" } | { os: "macos"; arch: "arm64" | "x64" };
+  | { os: "linux"; arch: "arm64" | "x64" }
+  | { os: "windows" }
+  | { os: "macos"; arch: "arm64" | "x64" };
 
 export function localTarget(platform: string = process.platform, cpu: string = process.arch): LocalTarget {
   if (platform === "linux" && (cpu === "arm64" || cpu === "x64")) return { os: "linux", arch: cpu };
