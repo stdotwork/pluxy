@@ -89,12 +89,14 @@ export interface JoinCode {
   expires_at: string;
   computers: number;
   joined: number;
+  limited_to?: string[];
 }
 
 export interface JoinCodeAsk {
   computers?: number;
   seconds?: number;
   address?: string;
+  limited_to?: string[];
 }
 
 export interface JoinCodeMade {

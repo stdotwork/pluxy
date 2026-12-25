@@ -10,9 +10,14 @@ const t = strings("deviceAccess", {
   chosen: "Only chosen",
   allAbout: "Uses every account this home lends, and each one you add later.",
   chosenAbout: "Uses only the ones you tick. An account you add later stays off here until you tick it.",
+  only: { one: "Only one account", other: "Only {count} accounts" },
+  none: "No accounts",
 });
 
 export const accessTitle = (): string => t("accounts");
+
+export const accessSummary = (limit: readonly string[] | undefined): string | undefined =>
+  limit && (limit.length === 0 ? t("none") : t("only", { count: limit.length }));
 
 export function AccountName(props: { row: LentRow }) {
   const p = usePrivacy();

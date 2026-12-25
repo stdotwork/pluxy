@@ -34,7 +34,7 @@ func TestComputersWithOneHostNameGetNamesOfTheirOwn(t *testing.T) {
 	h := NewHome(file, Self{CoreID: homeID, Name: "box"})
 	t.Cleanup(h.Stop)
 	for _, id := range []string{nodeID, "33333333333333333333333333333333"} {
-		made, err := h.NewCode(1, 0, []string{"http://192.168.1.20:7589"})
+		made, err := h.NewCode(1, 0, []string{"http://192.168.1.20:7589"}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

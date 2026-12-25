@@ -14,10 +14,12 @@ import { rich, strings } from "../strings";
 import { ConfirmButton, Notice, Time, useKit } from "../ui";
 import { ConfigDialog } from "./configDialog";
 import { CopyButton } from "./copyButton";
+import { AccountChoice, accessTitle } from "./deviceAccess";
 import {
   approvedSince,
   codeProgress,
   joinCommand,
+  type LentRow,
   type LinkAddress,
   linkAddress,
   linkCommand,
@@ -54,6 +56,11 @@ const t = strings("addComputer", {
   done: "Done",
   close: "Close",
   tryAgain: "Try again",
+  gives: { one: "It gives one account only.", other: "It gives {count} accounts only." },
+  givesNone: "It gives no accounts.",
+  someAccounts: "Only some accounts",
+  olderHome:
+    "This pluxy is too old to make a join code for chosen accounts. Update it, or let the computer ask without a code and choose its accounts then.",
   several: "Several computers",
   computers: "Computers",
   badComputers: "Give a number from 1 to 1000.",
@@ -101,6 +108,7 @@ type Lasts = (typeof LASTS)[number][0];
 const FIRST_CONTROL = {
   making: "input, .actions button",
   several: "input",
+  accounts: '[data-part="accounts"] input:checked',
   command: '[data-part="copy-button"]',
   linked: ".actions button",
   ended: ".actions button",
@@ -114,7 +122,7 @@ interface Made {
 
 type Step =
   | { kind: "making" }
-  | { kind: "several" }
+  | { kind: "several" | "accounts" }
   | { kind: "command"; made: Made; joined: number }
   | { kind: "linked"; devices: Device[] }
   | { kind: "ended"; computers: number; joined: number };
@@ -137,16 +145,17 @@ function stepOf(
 
 export function AddComputer(props: {
   devices: DevicesReply;
+  rows: readonly LentRow[];
   reload: () => void;
   close: () => void;
   children?: ComponentChildren;
 }) {
   const { api, host, unauthorized } = useKit();
-  const { devices, reload, close } = props;
+  const { devices, rows, reload, close } = props;
   const address = linkAddress(host.address, devices);
   const [made, setMade] = useState<Made>();
   const [before, setBefore] = useState(devices.devices);
-  const [several, setSeveral] = useState(false);
+  const [options, setOptions] = useState<"several" | "accounts">();
   const [own, setOwn] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -167,10 +176,14 @@ export function AddComputer(props: {
     setBusy(false);
     if (r.status === 401) return unauthorized();
     if (!r.body || r.status >= 300) return setError(r.error?.message ?? `HTTP ${r.status}`);
+    if (ask.limited_to && !r.body.code.limited_to) {
+      void api.revokeJoinCode(r.body.code.id);
+      return setError(t("olderHome"));
+    }
     listed.current = false;
     madeHere.current.add(r.body.code.id);
     setMade({ code: r.body.code, command: joinCommand(r.body.join), before: devices.devices });
-    setSeveral(false);
+    setOptions(undefined);
     if (r.body.code.computers === 1 && !devices.linking.open) await api.openLinking();
     reload();
   };
@@ -187,11 +200,9 @@ export function AddComputer(props: {
   );
 
   if (devices.codes?.some((c) => c.id === made?.code.id)) listed.current = true;
-  const step: Step = several ? { kind: "several" } : stepOf(made, devices, listed.current, before);
+  const step: Step = options ? { kind: options } : stepOf(made, devices, listed.current, before);
   const spare = (devices.codes ?? []).filter(
-    (c) =>
-      madeHere.current.has(c.id) &&
-      (c.id !== made?.code.id || (step.kind !== "command" && step.kind !== "several")),
+    (c) => madeHere.current.has(c.id) && (c.id !== made?.code.id || (step.kind !== "command" && !options)),
   );
   const addAnother = () => {
     if (made && spare.some((c) => c.id === made.code.id))
@@ -217,14 +228,25 @@ export function AddComputer(props: {
           <Making error={error} busy={busy} make={make} close={close} />
         );
       case "several":
-        return <Several busy={busy} error={error} make={make} back={() => setSeveral(false)} />;
+      case "accounts":
+        return (
+          <Options
+            choose={step.kind}
+            rows={rows}
+            busy={busy}
+            error={error}
+            make={make}
+            back={() => setOptions(undefined)}
+          />
+        );
       case "command":
         return (
           <Command
             made={step.made}
             joined={step.joined}
             address={devices.linking.open ? address : undefined}
-            several={() => setSeveral(true)}
+            choose={setOptions}
+            anyAccounts={rows.length > 0}
             close={close}
           />
         );
@@ -307,10 +329,12 @@ function Command(props: {
   made: Made;
   joined: number;
   address?: LinkAddress;
-  several: () => void;
+  choose: (options: "several" | "accounts") => void;
+  anyAccounts: boolean;
   close: () => void;
 }) {
   const { code, command } = props.made;
+  const gives = code.limited_to?.length;
   const one = code.computers === 1;
   return (
     <>
@@ -320,7 +344,7 @@ function Command(props: {
         {rich(t("code", { count: code.computers, joined: props.joined }), {
           time: <Time value={code.expires_at} />,
         })}{" "}
-        {t("once")}
+        {gives !== undefined && (gives === 0 ? t("givesNone") : t("gives", { count: gives }))} {t("once")}
       </p>
       <p class="devices-muted">{t("needsPluxy")}</p>
       {one && props.address && props.address.kind !== "closed" && <WithoutCode address={props.address} />}
@@ -329,8 +353,13 @@ function Command(props: {
           {t("done")}
         </Button>
         {one && (
-          <Button variant="ghost" onClick={props.several}>
+          <Button variant="ghost" onClick={() => props.choose("several")}>
             {t("several")}
+          </Button>
+        )}
+        {one && props.anyAccounts && (
+          <Button variant="ghost" onClick={() => props.choose("accounts")}>
+            {t("someAccounts")}
           </Button>
         )}
       </div>
@@ -363,21 +392,29 @@ function SpareCode(props: { code: JoinCode; reload: () => void }) {
   );
 }
 
-function Several(props: {
+function Options(props: {
+  choose: "several" | "accounts";
+  rows: readonly LentRow[];
   busy: boolean;
   error?: string;
   make: (ask: JoinCodeAsk) => Promise<void>;
   back: () => void;
 }) {
-  const [computers, setComputers] = useState("2");
+  const { rows } = props;
+  const [computers, setComputers] = useState(props.choose === "several" ? "2" : "1");
   const [lasts, setLasts] = useState<Lasts>("3600");
+  const [accounts, setAccounts] = useState<string[] | null>(
+    props.choose === "accounts" ? rows.map((r) => r.id) : null,
+  );
   const [bad, setBad] = useState(false);
   const submit = async (e: Event) => {
     e.preventDefault();
     const count = Number(computers);
     const wrong = !Number.isInteger(count) || count < 1 || count > MOST_COMPUTERS;
     setBad(wrong);
-    if (!wrong) await props.make({ computers: count, seconds: Number(lasts) });
+    if (wrong) return;
+    const known = accounts?.filter((id) => rows.some((r) => r.id === id));
+    await props.make({ computers: count, seconds: Number(lasts), ...(known && { limited_to: known }) });
   };
   return (
     <form class="devices-add-form" noValidate onSubmit={submit}>
@@ -404,6 +441,14 @@ function Several(props: {
           onChange={setLasts}
         />
       </div>
+      {rows.length > 0 && (
+        <div class="field" data-part="accounts">
+          <span class="label" aria-hidden="true">
+            {accessTitle()}
+          </span>
+          <AccountChoice rows={rows} limit={accounts ?? undefined} busy={false} onChange={setAccounts} />
+        </div>
+      )}
       {bad && <Notice tone="danger">{t("badComputers")}</Notice>}
       {props.error && <Notice tone="danger">{props.error}</Notice>}
       <div class="actions">

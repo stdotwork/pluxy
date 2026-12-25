@@ -357,7 +357,7 @@ Served by `link.go`, `move.go` and `network.go`. How the link works is in
 
 | Route | What it does |
 | --- | --- |
-| `GET /devices`; `PATCH`, `DELETE /devices/{id}`; `POST`, `DELETE /devices/linking`; `POST /devices/codes`; `DELETE /devices/codes/{id}`; `POST /devices/requests/{id}/approve`, `…/decline` | On a home: its devices, join codes and link requests. `name` in a patch renames the device, `limited_to` in a patch or an approval lists the only [accounts the device gets](../user/devices.md#choose-what-a-device-gets); `null` is all |
+| `GET /devices`; `PATCH`, `DELETE /devices/{id}`; `POST`, `DELETE /devices/linking`; `POST /devices/codes`; `DELETE /devices/codes/{id}`; `POST /devices/requests/{id}/approve`, `…/decline` | On a home: its devices, join codes and link requests. `name` in a patch renames the device, `limited_to` in a patch or an approval lists the only [accounts the device gets](../user/devices.md#choose-what-a-device-gets); `null` is all. In a new join code it applies to each computer that joins, and leaving it out keeps the choice made for a computer that was linked before |
 | `GET /devices/traffic` | What this core and each device sent in the last 24 hours, by tool, account and provider, hour by hour, and the requests running on each now |
 | `GET`, `POST`, `DELETE /link`; `DELETE /link/requests/{match}`; `GET /link/homes` | On a device: its link, one waiting link request by its match phrase, and homes the network shows |
 | `POST /home/take-over` | Make this pluxy the home, with the old home's sign-ins |

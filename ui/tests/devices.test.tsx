@@ -149,6 +149,7 @@ function world(opts: {
   accounts?: Account[];
   linkError?: { status: number; code: string; message: string };
   homeAnswers?: Promise<void>;
+  olderCodes?: boolean;
   codeError?: { status: number; code: string; message: string };
   homeTold?: boolean;
   nearby?: HomesNearby | (() => Promise<Reply<HomesNearby>>);
@@ -209,7 +210,8 @@ function world(opts: {
           return { status: e.status, error: { code: e.code, message: e.message } } as Reply<T>;
         }
         const id = `made${++made}`;
-        const code = codeOf({ id, computers: (body as JoinCodeAsk).computers ?? 1 });
+        const { computers = 1, limited_to } = body as JoinCodeAsk;
+        const code = codeOf({ id, computers, ...(limited_to && !opts.olderCodes && { limited_to }) });
         state.devices = { ...state.devices, codes: [...(state.devices.codes ?? []), code] };
         return reply<T>(200, { code, join: `${JOIN}${made}` });
       }
@@ -504,6 +506,32 @@ test("a code for several computers takes how many and how long, and counts who j
   await w.emit("devices.changed");
   expect(inDialog(m.root)).toContain("This join code has ended.");
   expect(m.text()).not.toContain(JOIN);
+});
+
+test("a join code for chosen accounts says how many it gives, and lists it", async () => {
+  const w = world({ devices: standalone(), accounts: [codexAccount, { ...codexAccount, id: "acc-2" }] });
+  const m = await w.mount();
+  await w.click(add(m.root));
+  await w.click(button(m.root, "Only some accounts"));
+  const dialog = () => parts(m.root, "dialog")[0] as FakeNode;
+  expect(ticks(dialog()).length).toBe(2);
+  await change(ticks(dialog())[1] as FakeNode, false);
+  await w.submit(all(dialog(), "form")[0] as FakeNode);
+  expect(posts(w, "/devices/codes")[1]).toMatchObject({ computers: 1, limited_to: ["acc-1"] });
+  expect(inDialog(m.root)).toContain("It gives one account only.");
+  await w.click(button(dialog(), "Done"));
+  expect(m.text()).toContain("Only one account");
+});
+
+test("a pluxy that ignores the chosen accounts has its join code ended, and it is never shown", async () => {
+  const w = world({ devices: standalone(), accounts: [codexAccount], olderCodes: true });
+  const m = await w.mount();
+  await w.click(add(m.root));
+  await w.click(button(m.root, "Only some accounts"));
+  await w.submit(all(parts(m.root, "dialog")[0] as FakeNode, "form")[0] as FakeNode);
+  expect(inDialog(m.root)).toContain("This pluxy is too old to make a join code for chosen accounts.");
+  expect(m.text()).not.toContain(`${JOIN}2`);
+  expect(w.calls.filter((c) => c.method === "DELETE").map((c) => c.path)).toEqual(["/devices/codes/made2"]);
 });
 
 test("a code that ends unused while the dialog is open is said so, with a way to make another", async () => {

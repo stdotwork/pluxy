@@ -46,3 +46,29 @@ for (const width of [390, 1280]) {
     await core.mgmt("DELETE", "/devices/linking");
   });
 }
+
+for (const width of [390, 1280]) {
+  test(`a join code is made for only the chosen accounts at ${width}px wide`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await openPanel(page, core);
+    await signIn(page, core);
+    await goTo(page, "Devices");
+    await page.locator('[data-node="add"]').click();
+    const dialog = page.getByRole("dialog", { name: "Add a computer" });
+    await dialog.getByLabel(/address that leads to this pluxy/).fill(core.base);
+    await dialog.getByRole("button", { name: "Make the command" }).click();
+    await expect(dialog.getByText(/^This join code links one computer/)).toBeVisible();
+    await dialog.getByRole("button", { name: "Only some accounts" }).click();
+    await expect(dialog.getByRole("radio", { name: "Only chosen" })).toBeFocused();
+    const boxes = dialog.getByRole("checkbox");
+    for (let i = (await boxes.count()) - 1; i > 0; i--) await boxes.nth(i).uncheck();
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await dialog.getByRole("button", { name: "Make the command" }).click();
+    await expect(dialog.getByText("It gives one account only.")).toBeVisible();
+    const { body } = await core.mgmt<{ codes: { limited_to?: string[] }[] }>("GET", "/devices");
+    expect(body.codes.map((c) => c.limited_to?.length)).toEqual([undefined, 1]);
+    await dialog.getByRole("button", { name: "Done" }).click();
+    await expect(page.getByText("Only one account")).toBeVisible();
+    await core.mgmt("DELETE", "/devices/linking");
+  });
+}

@@ -205,10 +205,15 @@ func (c *Core) handleLink(m *server.Management) {
 		if writeLinkError(w, c.home.NodeBlocker(), "") {
 			return
 		}
+		accounts, err := c.ownAccounts(req.LimitedTo)
+		if err != nil {
+			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
+			return
+		}
 		addresses, err := c.codeAddresses(r.Context(), req.Address)
 		var made management.JoinCodeReply
 		if err == nil {
-			made, err = c.home.NewCode(req.Computers, time.Duration(req.Seconds)*time.Second, addresses)
+			made, err = c.home.NewCode(req.Computers, time.Duration(req.Seconds)*time.Second, addresses, accounts)
 		}
 		if writeLinkError(w, err, "") {
 			return

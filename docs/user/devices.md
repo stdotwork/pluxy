@@ -188,11 +188,13 @@ sign-in that needs signing in again. `pluxy device list` on the home lists them 
 ### Choose what a device gets
 
 For a computer you trust less, or to keep work and personal accounts apart, choose its accounts on the
-home. On the Devices page, pick **Only chosen** before you approve the computer, so it never holds the
-others, or later in its details. Or run:
+home before it links, so it never holds the others. On the Devices page, pick **Only some accounts**
+as you add a computer, or **Only chosen** before you approve one. A linked computer's details have the
+same choice. Or run:
 
 ```bash
-pluxy device approve amber-otter-maple --accounts work-claude   # from the start
+pluxy device add --accounts work-claude                         # for each computer that joins with the code
+pluxy device approve amber-otter-maple --accounts work-claude   # for a computer that asks
 pluxy device accounts laptop work-claude,work-codex             # later: only these
 pluxy device accounts laptop none
 pluxy device accounts laptop all                                # every account again
@@ -201,7 +203,7 @@ pluxy device accounts laptop all                                # every account 
 An account the device loses is removed there at once, or when it next connects. The command lists the
 keys it had that keep working until you replace them at the provider. An account you add to the home
 later is not among the chosen ones until you name it. The choice stays when the device links again,
-unless you removed the device in between.
+unless you removed the device in between or it joins with another code that has its own list.
 
 Such a device also gets no trace of the other accounts: only the fallback chain steps, model names and
 provider extensions that go with its accounts, and the home's keys without their labels. The home takes

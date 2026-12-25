@@ -167,15 +167,21 @@ type JoinCode struct {
 	ExpiresAt time.Time `json:"expires_at"`
 	Computers int       `json:"computers"`
 	Joined    int       `json:"joined"`
+	// LimitedTo are the only accounts a computer that joins with the code gets; it is left out for a
+	// code that gives every account.
+	LimitedTo *[]string `json:"limited_to,omitempty"`
 }
 
 // MakeJoinCodeRequest asks for a join code. Computers defaults to 1, and Seconds to 10 minutes, or
 // an hour for several computers. Address is one more address computers reach this home at, tried
-// before those it works out itself.
+// before those it works out itself. LimitedTo are the only accounts a computer that joins gets.
+// Without it, a computer gets every account, or what it got before. An older pluxy ignores it, and
+// its reply then has no limited_to.
 type MakeJoinCodeRequest struct {
-	Computers int    `json:"computers,omitempty"`
-	Seconds   int    `json:"seconds,omitempty"`
-	Address   string `json:"address,omitempty"`
+	Computers int       `json:"computers,omitempty"`
+	Seconds   int       `json:"seconds,omitempty"`
+	Address   string    `json:"address,omitempty"`
+	LimitedTo *[]string `json:"limited_to,omitempty"`
 }
 
 // JoinCodeReply holds the code itself in Join. It is a password: whoever has it can link a computer.

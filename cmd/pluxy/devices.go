@@ -30,6 +30,7 @@ func init() {
 	commandExamples["device add"] = []example{
 		{"pluxy device add", "link one computer in the next 10 minutes"},
 		{"pluxy device add --computers 30 --for 12h", "link 30 computers in the next 12 hours"},
+		{"pluxy device add --accounts work-claude", "link one computer with only this account"},
 	}
 	commandExamples["device code revoke"] = []example{{"pluxy device code revoke 3f9a1c07", "end the join code with this ID"}}
 	commandExamples["device close"] = []example{{"pluxy device close", "stop taking link requests and end every join code before the time is up"}}
@@ -66,6 +67,7 @@ func deviceCommands() []command {
 				fs.DurationVar(&o.linkFor, "for", 0, "how long, such as 30m (default 10m, or 1h for several computers; at most 720h, and past 1h only the code links)")
 				fs.IntVar(&o.computers, "computers", 1, "how many computers the join code links, at most 1000")
 				fs.StringVar(&o.linkAddress, "address", "", "one more address of this pluxy for the join code, such as https://pluxy.example.com")
+				fs.StringVar(&o.deviceAccounts, "accounts", "", "the accounts a computer that joins with the code gets: all, none or IDs (id,id); with all (the default), one linked before keeps the choice made for it")
 			},
 			run: runDevicesAdd},
 		{words: "device code revoke", args: []string{"code"}, routes: []string{"DELETE /devices/codes/{id}"}, summary: "end a join code, named by its ID; the computers it linked stay linked",
@@ -144,6 +146,9 @@ func runDevices(x *invocation) error {
 		}
 		for _, c := range r.Codes {
 			x.printf("join code %s links computers until %s, %d of %d joined: pluxy device code revoke %s ends it\n", c.ID, c.ExpiresAt.Local().Format(time.DateTime), c.Joined, c.Computers, c.ID)
+			if c.LimitedTo != nil {
+				x.printf("%s\n", x.gets("a computer it links", c.LimitedTo))
+			}
 		}
 		if len(r.Devices) == 0 && len(r.Requests) == 0 {
 			x.printf("no devices are linked to this pluxy; pluxy device add links one\n")
@@ -226,8 +231,15 @@ func runDevicesAdd(x *invocation) error {
 			return err
 		}
 	}
+	ask := management.MakeJoinCodeRequest{Computers: o.computers, Seconds: seconds, Address: o.linkAddress}
+	if o.deviceAccounts != "" {
+		ask.LimitedTo = chosenLimit(o.deviceAccounts).LimitedTo
+	}
 	var made management.JoinCodeReply
-	_, err := x.client.Call(x.ctx, http.MethodPost, "/devices/codes", nil, management.MakeJoinCodeRequest{Computers: o.computers, Seconds: seconds, Address: o.linkAddress}, &made)
+	_, err := x.client.Call(x.ctx, http.MethodPost, "/devices/codes", nil, ask, &made)
+	if err == nil && ask.LimitedTo != nil && made.Code.LimitedTo == nil {
+		return x.dropUnlimitedCode(made.Code.ID)
+	}
 	var refused *management.APIError
 	errors.As(err, &refused)
 	older := refused != nil && (refused.Status == http.StatusNotFound || refused.Status == http.StatusMethodNotAllowed)
@@ -237,7 +249,7 @@ func runDevicesAdd(x *invocation) error {
 	switch {
 	case err == nil:
 		added.JoinCodeReply = &made
-	case added.LinkingReply == nil || o.linkAddress != "" || refused == nil:
+	case added.LinkingReply == nil || o.linkAddress != "" || ask.LimitedTo != nil || refused == nil:
 		return err
 	case !older && refused.Code != "not_reachable":
 		x.eprintf("warning: no join code was made: %s\n", x.errCell(refused.Message))
@@ -253,6 +265,9 @@ func runDevicesAdd(x *invocation) error {
 		x.printf("on the device, run: pluxy link %s\n", c.Join)
 		x.printf("this join code links %s until %s and needs no approval, so treat it like a password; to end it sooner: pluxy device code revoke %s\n",
 			countOf(c.Code.Computers, "computer", "computers"), c.Code.ExpiresAt.Local().Format(time.DateTime), c.Code.ID)
+		if c.Code.LimitedTo != nil {
+			x.printf("%s\n", x.gets("a computer it links", c.Code.LimitedTo))
+		}
 	}
 	if added.LinkingReply != nil {
 		if added.JoinCodeReply != nil {
@@ -261,6 +276,11 @@ func runDevicesAdd(x *invocation) error {
 		printLinking(x, *added.LinkingReply)
 	}
 	return nil
+}
+
+func (x *invocation) dropUnlimitedCode(id string) error {
+	_, _ = x.client.Call(x.ctx, http.MethodDelete, management.JoinCodePath(id), nil, nil, nil)
+	return fmt.Errorf("the pluxy at %s is older than join codes for chosen accounts. Update it, or link without a code: pluxy device approve <match> --accounts %s", x.target.url, x.opts.deviceAccounts)
 }
 
 func printLinking(x *invocation, l management.LinkingReply) {
@@ -282,7 +302,11 @@ func printLinking(x *invocation, l management.LinkingReply) {
 	default:
 		x.printf("on the device, run: pluxy link %s\n", homeAddressHint(x.target.url))
 	}
-	x.printf("then approve the match phrase it shows: pluxy device approve <match>\n")
+	approve := "pluxy device approve <match>"
+	if x.opts.deviceAccounts != "" {
+		approve += " --accounts " + x.opts.deviceAccounts
+	}
+	x.printf("then approve the match phrase it shows: %s\n", approve)
 }
 
 func addressKindName(kind string) string {
@@ -454,13 +478,17 @@ func runDeviceRename(x *invocation) error {
 }
 
 func deviceGets(x *invocation, d management.Device) string {
+	return x.gets(x.cell(d.Name), d.LimitedTo)
+}
+
+func (x *invocation) gets(who string, accounts *[]string) string {
 	switch {
-	case d.LimitedTo == nil:
-		return x.cell(d.Name) + " gets every account this pluxy lends"
-	case len(*d.LimitedTo) == 0:
-		return x.cell(d.Name) + " gets no accounts"
+	case accounts == nil:
+		return who + " gets every account this pluxy lends"
+	case len(*accounts) == 0:
+		return who + " gets no accounts"
 	}
-	return x.cell(d.Name) + " gets only " + x.cell(joinNames(*d.LimitedTo))
+	return who + " gets only " + x.cell(joinNames(*accounts))
 }
 
 func findDevice(r management.DevicesReply, key string) (management.Device, error) {

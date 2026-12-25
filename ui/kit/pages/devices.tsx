@@ -23,7 +23,7 @@ import {
   networkOf,
   pickedProvider,
 } from "./computers";
-import { AccountChoice, accessTitle } from "./deviceAccess";
+import { AccountChoice, accessSummary, accessTitle } from "./deviceAccess";
 import {
   EndedNotice,
   HomePanel,
@@ -260,7 +260,12 @@ export function DevicesPage() {
           </>
         )}
         {view && adding && (
-          <AddComputer devices={view.devices} reload={state.reload} close={() => setAdding(false)}>
+          <AddComputer
+            devices={view.devices}
+            rows={accountRows}
+            reload={state.reload}
+            close={() => setAdding(false)}
+          >
             <RequestList devices={view.devices} rows={accountRows} reload={state.reload} />
           </AddComputer>
         )}
@@ -421,6 +426,7 @@ function JoinCodeRow(props: { code: JoinCode; reload: () => void }) {
           parts={[
             ["joined", code.joined === 0 ? t("notUsed") : t("joined", { joined: code.joined })],
             ["ends", rich(t("ends"), { time: <Time value={code.expires_at} /> })],
+            ["accounts", accessSummary(code.limited_to)],
             ["id", <code class="mono">{code.id}</code>],
           ]}
         />
