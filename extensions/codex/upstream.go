@@ -83,7 +83,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 
 func post(ctx context.Context, cr llm.Request, ur *upstreamRequest, body []byte, s settings, a account) (*http.Response, error) {
 	sendCtx := ctx
-	if a.subscription && isChatGPTBackend(baseURL(s, a)) {
+	if a.subscription && isChatGPTBackend(baseURL(s, a)) || isOpenAIAPI(baseURL(s, a)) {
 		sendCtx = sdk.WithZstdBody(ctx)
 	}
 	req, err := http.NewRequestWithContext(sendCtx, http.MethodPost, baseURL(s, a)+"/responses", bytes.NewReader(body))

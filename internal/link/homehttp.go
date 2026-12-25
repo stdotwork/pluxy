@@ -16,6 +16,7 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/internal/server"
+	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
 const (
@@ -145,6 +146,10 @@ func (h *Home) serveWithdraw(w http.ResponseWriter, r *http.Request, gate Gate) 
 
 func (h *Home) deviceOf(w http.ResponseWriter, r *http.Request, gate Gate) (storedDevice, bool) {
 	var d storedDevice
+	if token, _ := wirecase.Bearer(r.Header.Get("Authorization")); token != "" && h.lostDevice(token) {
+		respond.Error(w, http.StatusServiceUnavailable, "unavailable", "this home lost its list of linked devices; unlink this one and link it again")
+		return d, false
+	}
 	_, ok := gate.CheckToken(w, r, tokenWhat, func(token string) bool {
 		var ok bool
 		d, ok = h.deviceFor(token)

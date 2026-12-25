@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -241,19 +240,20 @@ func catalogLevels(t *testing.T, slug string) []string {
 	return out
 }
 
-func modelToppingOutAt(t *testing.T, level, above string) string {
+func modelWithout(t *testing.T, level string, having ...string) string {
 	t.Helper()
-	for _, slug := range slices.Sorted(maps.Keys(clientTemplates())) {
-		if levels := catalogLevels(t, slug); slices.Contains(levels, level) && !slices.Contains(levels, above) {
+	for slug := range clientTemplates() {
+		if levels := catalogLevels(t, slug); len(levels) > 0 && !slices.Contains(levels, level) &&
+			!slices.ContainsFunc(having, func(h string) bool { return !slices.Contains(levels, h) }) {
 			return slug
 		}
 	}
-	t.Fatalf("no catalog model has %q and lacks %q", level, above)
+	t.Fatalf("no catalog model lacks %q", level)
 	return ""
 }
 
 func TestEffortClampedToModelLevels(t *testing.T) {
-	noUltra := modelToppingOutAt(t, "max", "ultra")
+	noUltra := modelWithout(t, "ultra", "max")
 	body := func(model, effort string) string {
 		return `{"model":"` + model + `","input":"hi","reasoning":{"effort":"` + effort + `"}}`
 	}

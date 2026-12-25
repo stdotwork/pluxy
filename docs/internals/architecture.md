@@ -161,8 +161,11 @@ the size of the body. Install times each rule on text made of its fixed start an
   so an error the upstream sends inside a 200 stream reaches core first and can still move to
   another account.
 - `sdk.WithGzipBody` and `sdk.WithZstdBody` compress large request bodies. Use them only for a host
-  known to accept that encoding (today gzip for Anthropic's API and Google's own hosts, zstd for
-  ChatGPT subscriptions), never for a `base_url` someone set. A 415 proves the host refused the
+  known to accept that encoding, never for a `base_url` someone set: today gzip for Anthropic's API
+  and Google's own hosts, and zstd for ChatGPT subscriptions, for OpenAI's `/v1/responses`
+  ([its docs](https://developers.openai.com/api/docs/guides/production-best-practices#compress-request-bodies)
+  name no other endpoint) and for Grok sign-ins while xAI's `/settings` lists it in
+  `accept_request_encodings`. OpenRouter and xAI's API-key host document no such support. A 415 proves the host refused the
   encoding before doing any work, so the request goes again uncompressed. A 400 does not, so it is
   never resent; until the host has accepted that encoding once, it only stops compressing for it.
 - A secret a handler derives during a call is registered with `sdk.Redact`, which removes it from
