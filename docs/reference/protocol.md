@@ -511,6 +511,9 @@ The reply is a stream of [events](#events).
 - While it streams, the extension MUST keep reading the connection. When the read ends, core has
   cancelled the call: stop the upstream request and stop sending. Core may cancel before the first
   event too.
+- Core also closes the connection after the terminal event. That is not a cancel: you may finish
+  reading the upstream body so its connection can be reused. If the connection closes once the Go SDK
+  has begun to write that event, the SDK cancels the handler's context 150 ms later, not at once.
 - Write each event as soon as it is ready, and do not queue events without limit. When a client
   reads slowly, core stops reading the connection; the blocked write SHOULD reach the upstream read,
   so a slow client slows the upstream instead of filling memory.

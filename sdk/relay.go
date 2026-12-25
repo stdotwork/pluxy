@@ -87,6 +87,11 @@ func StreamFailuresAs(build func(status int, body []byte) *llm.Error) RelayOptio
 //     upstream refusing a prompt too long for the model, or the error dec returns at the end of
 //     the body;
 //   - an error from send, as it is.
+//
+// After it sent a terminal event it reads a body that is an io.Closer on to its end, so an
+// HTTP/1.1 connection can serve the next request: at most 64 KiB and 100 milliseconds, after which
+// it closes the body. Such a body's Close must be safe to call during a Read and make that Read
+// return, as an http.Response's body does: RelayStream waits for the Read.
 func RelayStream(ctx context.Context, body io.Reader, send EventSender, dec StreamDecoder, opts ...RelayOption) error {
 	var cfg relayConfig
 	for _, opt := range opts {
@@ -140,6 +145,9 @@ func relayFrames(ctx context.Context, body io.Reader, send EventSender, dec Stre
 				return err
 			}
 			if ev.Terminal() {
+				if !eof {
+					readToEnd(body)
+				}
 				return nil
 			}
 		}
@@ -147,6 +155,21 @@ func relayFrames(ctx context.Context, body io.Reader, send EventSender, dec Stre
 			return nil
 		}
 	}
+}
+
+const (
+	afterEndBytes = 64 << 10
+	afterEndWait  = 100 * time.Millisecond
+)
+
+func readToEnd(body io.Reader) {
+	c, ok := body.(io.Closer)
+	if !ok {
+		return
+	}
+	late := time.AfterFunc(afterEndWait, func() { _ = c.Close() })
+	defer late.Stop()
+	_, _ = io.CopyN(io.Discard, body, afterEndBytes)
 }
 
 type streamFailed struct{ e *llm.Error }
