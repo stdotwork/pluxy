@@ -10,7 +10,10 @@ pluxy ext install pluxy/quota-alerts
 pluxy ext list                      # what is installed, and its state
 ```
 
-The panel shows the same under Extensions. Providers are covered in [Accounts](accounts.md) and
+**Extensions** in the panel groups them by what they do for you. Each one you have shows where it
+appears, whether it runs, how much memory it uses and its version, with a switch to turn it off. The
+ones you can add are below them with **Install** and who vouches for them. Press one for what it adds,
+what it can see and do, its settings, updates and **Remove**. Providers are covered in [Accounts](accounts.md) and
 coding-tool add-ons in [Connect a coding tool](coding-tools.md). To make a package of your own, see
 [Write an extension](../develop/extensions.md).
 
@@ -104,7 +107,7 @@ pluxy ext settings pluxy/quota-alerts
 pluxy ext settings pluxy/quota-alerts low_percent=10
 ```
 
-The panel shows a form for the same settings on the extension's page.
+The panel shows a form for the same settings when you open the extension.
 
 ## Commands packages add
 
@@ -130,8 +133,8 @@ pays for the whole context again. `pluxy/cache-keeper` prevents that: while a ch
 less than `keep_hours` old, it sends the chat's last request again every `interval_minutes`, asking for
 one token of output, so the cache is read and its hour starts again.
 
-It keeps only Claude chats that ask for the 1-hour cache, and leaves out subagents and chats with a
-fixed thinking budget. Its Home card lists the chats it keeps, without their prompts. The requests it
+It keeps only Claude chats that use the 1-hour cache, as Claude Code does on a subscription, and leaves
+out subagents and chats with a fixed thinking budget. Its Home card lists the chats it keeps, without their prompts. The requests it
 sends count toward your quota, and show in Usage under the package's name.
 
 It can also start an account's next 5-hour usage window as soon as the last one resets, so the window

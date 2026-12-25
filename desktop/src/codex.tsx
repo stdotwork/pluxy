@@ -26,11 +26,10 @@ import {
   type Form,
   fresh,
   fromFile,
-  importInput,
   type Model,
   PACKAGE,
   type ReadBack,
-  withImported,
+  withAccountModels,
 } from "./codexForm";
 import { PathText } from "./environmentBlock";
 import { plainReply, useShown } from "./toolWords";
@@ -300,14 +299,12 @@ export function CodexPage() {
   const imports = useAction(() => {});
   const doImport = () =>
     imports.run(async () => {
-      const served = plainReply(await api.servedModels());
-      if (!served.body) return served;
-      const r = await s.call<{ models: Model[]; missing: string[] }>(
-        "import",
-        importInput(served.body.models),
-      );
+      const account = plainReply(await api.codexModels());
+      if (!account.body) return account;
+      const { models } = account.body;
+      const r = await s.call<{ models: Model[]; missing: string[] }>("import", { models });
       if (r.body) {
-        edit({ models: withImported(form, r.body.models).models });
+        edit({ models: withAccountModels(form, r.body.models, models).models });
         setMissing(r.body.missing);
       }
       return r;

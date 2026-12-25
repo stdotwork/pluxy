@@ -135,6 +135,13 @@ func (c *call) noTarget(accounts []*Account) *llm.Error {
 	return &llm.Error{Code: llm.CodeNotFound, Message: msg, ProviderCode: "model_not_found"}
 }
 
+func serverFault(e *llm.Error) bool {
+	if e == nil || e.ProviderCode == ProviderPaused {
+		return false
+	}
+	return e.Code == llm.CodeUpstream || e.Code == llm.CodeUnavailable
+}
+
 type search struct {
 	c           *call
 	rounded     bool
@@ -247,7 +254,7 @@ func (s *search) movesOnFrom(t target) bool {
 
 func (s *search) run() llm.Event {
 	c, r := s.c, s.c.r
-	budget := r.cfg.MaxWait()
+	budget, waitedOut := r.cfg.MaxWait(), r.cfg.MaxWaitMS > 0 || s.rounded
 	for {
 		now := r.now()
 		var cands, preferred []target
@@ -331,6 +338,9 @@ func (s *search) run() llm.Event {
 			wait, budget = max(nextRound.Sub(now), 0), r.cfg.MaxWait()
 		case wait <= 0 && last != nil:
 			return c.noAccountEvent(last)
+		}
+		if !waitedOut && s.last == nil && serverFault(nextReason) && wait <= r.cfg.FaultWait {
+			waitedOut, budget = true, wait+wait/4
 		}
 		if over || wait > budget {
 			if s.last != nil {

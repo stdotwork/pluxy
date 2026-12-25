@@ -267,7 +267,8 @@ The device runs the version of each extension the home runs. If it cannot get th
 example, a bundled extension while the two run different pluxy versions), it keeps its own and retries
 every 10 minutes; update pluxy on one side so both match. `pluxy ext pin` stays the device's own
 choice. When the home removes an extension, the device turns it off but keeps it installed. It stays on
-while an account of the device's own uses it.
+while an account of the device's own uses it, and so does the add-on of a coding tool: disconnecting
+Claude Code on the home leaves it connected on the device.
 
 ### Usage
 
@@ -392,9 +393,21 @@ in the backup. The new home keeps its own, and lends every device every account 
   where an address is expected, so a broken paste never leaks the code to a name server. Paste the
   whole code. A host name with capitals that looks like a code (such as `Adams-MacBook-Pro-14-inch`)
   works when typed in lower case.
-- **The home cannot read `state/devices.json`.** The home answers every link call with 503 and
-  refuses device commands, so it never overwrites the file. Its devices keep trying. Fix the file and
-  restart the home. Deleting the file instead unlinks every device.
+- **A link file was damaged, for example by a full disk or a power cut.** The home keeps a copy of its
+  list of devices (`state/devices-copy.json`), and a device keeps a copy of its link
+  (`state/home-link-copy.json`). Each puts a damaged file back from its copy when it starts, so every
+  device stays linked with the accounts it may use. `pluxy status` and `pluxy glance` on the home say
+  that it happened. If the home's list and its copy are both damaged, the home keeps the damaged file as
+  `state/devices-damaged.json` and starts a new list. For two weeks it tells each device linked before
+  that it lost its list, so the device keeps its link and says so in `pluxy link status`. Run
+  `pluxy unlink` on that device, then link it again. Deleting `state/devices.json` unlinks every
+  device.
+- **The home may not read `state/devices.json`,** for example because another user owns it. The home
+  answers every link call with 503 and refuses device commands, its devices keep trying, and
+  `pluxy status` names the file to fix.
+- **You went back to an older pluxy on the home.** A version that cannot limit a device to chosen
+  accounts lends it every account for as long as it runs. The limits, names and join codes return
+  when you update again.
 - **Devices through the Tailscale share show `127.0.0.1`.** The share is a proxy on the home, and
   the home cannot tell the devices behind it apart. Their wrong keys also share one count, except
   where Tailscale runs as root.

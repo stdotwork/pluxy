@@ -30,7 +30,7 @@ import {
   useLoad,
   useThemeState,
 } from "../ui";
-import { entryHref, listHash } from "./extensions";
+import { entryHref, extensionsHash } from "./extensions";
 import { SettingGroup, SettingsColumn } from "./settingGroup";
 import { ThemeSample } from "./themePreview";
 
@@ -786,7 +786,7 @@ export function ThemesPage() {
   return (
     <>
       <PageHead title={t("title")} />
-      <SettingsColumn class="theme-sections" search>
+      <SettingsColumn class="theme-sections">
         <SettingGroup title={t("lightDark")}>
           <LightDark />
         </SettingGroup>
@@ -822,7 +822,7 @@ export function ThemesPage() {
           )}
           <ThemePicker {...acts} packages={packages} />
           <p class="theme-more">
-            <a href={listHash({ view: "add", query: "", group: "themes" })}>{t("moreThemes")}</a>
+            <a href={extensionsHash({ show: "all", query: "", purpose: "look" })}>{t("moreThemes")}</a>
           </p>
           {saved.notice}
         </SettingGroup>

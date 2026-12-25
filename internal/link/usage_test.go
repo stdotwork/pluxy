@@ -3,6 +3,7 @@ package link
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -512,5 +513,57 @@ func TestTheHomeAcknowledgesOnlyWhatItStored(t *testing.T) {
 	}
 	if !slices.Equal(got.got(), records(1, 3)) {
 		t.Fatalf("the home stored %q, want each record once", got.got())
+	}
+}
+
+func TestAHomeThatCannotSaveStoresAResentRecordOnce(t *testing.T) {
+	p := newPair(t)
+	p.approve(t, p.link(t).Match)
+	p.node.Stop()
+	stored := 0
+	store := func(_, _ string, records []json.RawMessage) (int, error) {
+		stored += len(records)
+		return len(records), nil
+	}
+	p.home.OnUsage(store)
+	path := filepath.Join(p.homeDir, "devices.json")
+	kept, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	inTheWay := filepath.Join(path, "in-the-way")
+	if err := errors.Join(os.Remove(path), os.MkdirAll(inTheWay, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	send := func(first, last uint64) (uint64, bool) {
+		m := usageMessage{Type: msgUsage, Seq: first}
+		for range last - first + 1 {
+			m.Records = append(m.Records, json.RawMessage(`{}`))
+		}
+		return p.home.storeUsage(nodeID, m)
+	}
+	for range 3 {
+		if seq, ok := send(1, 2); ok {
+			t.Fatalf("a home that cannot save how far it got acknowledged %d", seq)
+		}
+	}
+	if _, ok := send(1, 3); ok || stored != 3 {
+		t.Fatalf("records 1 to 3, sent again and again, were stored %d times (acknowledged: %v)", stored, ok)
+	}
+	if err := errors.Join(os.RemoveAll(path), os.WriteFile(path, kept, 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.home.Rename(nodeID, "desk"); err != nil {
+		t.Fatal(err)
+	}
+	p.home.Stop()
+	p.home = NewHome(path, Self{CoreID: homeID, Name: "server-x", Version: "1.0.0", OS: "linux"})
+	t.Cleanup(p.home.Stop)
+	p.home.OnUsage(store)
+	if seq, ok := send(1, 3); !ok || seq != 3 || stored != 3 {
+		t.Fatalf("once it can save, the home acknowledges %d (%v) with %d records stored, want 3 and 3", seq, ok, stored)
+	}
+	if seq, ok := send(4, 4); !ok || seq != 4 || stored != 4 {
+		t.Fatalf("the next record: acknowledged %d (%v), %d stored", seq, ok, stored)
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/sdk/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -79,7 +80,7 @@ func buildRequest(req llm.Request, accountID string, s settings, a account, ws b
 		body = enc
 	}
 	var m map[string]json.RawMessage
-	if err := json.Unmarshal(body, &m); err != nil || m == nil {
+	if err := jsonscan.Unmarshal(body, &m); err != nil || m == nil {
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "the request body is not a JSON object", Scope: llm.ScopeRequest}
 	}
 	sh := shaper{m: m, req: req, tr: tr, model: model, effort: effort, s: s, a: a, accountID: accountID, ws: ws, owner: ownerOf(accountID, s, a)}
@@ -92,7 +93,7 @@ func buildRequest(req llm.Request, accountID string, s settings, a account, ws b
 		return nil, &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Dropped: paths,
 			Message: "the Codex endpoint cannot take parts of this request: " + strings.Join(paths, ", ")}
 	}
-	out, err := json.Marshal(m)
+	out, err := jsonscan.Marshal(m)
 	if err != nil {
 		return nil, err
 	}
@@ -114,9 +115,15 @@ func isChatGPTHost(s settings, a account) bool {
 	return err == nil && strings.EqualFold(u.Hostname(), "chatgpt.com")
 }
 
-func isChatGPTBackend(baseURL string) bool {
+func isChatGPTBackend(baseURL string) bool { return isHTTPSHost(baseURL, "chatgpt.com") }
+
+func isOpenAIAPI(baseURL string) bool {
+	return isHTTPSHost(baseURL, "api.openai.com") && strings.HasSuffix(strings.TrimRight(baseURL, "/"), "/v1")
+}
+
+func isHTTPSHost(baseURL, host string) bool {
 	u, err := url.Parse(baseURL)
-	if err != nil || u.User != nil || !strings.EqualFold(u.Scheme, "https") || !strings.EqualFold(u.Hostname(), "chatgpt.com") {
+	if err != nil || u.User != nil || !strings.EqualFold(u.Scheme, "https") || !strings.EqualFold(u.Hostname(), host) {
 		return false
 	}
 	port := u.Port()
@@ -151,13 +158,13 @@ type shaper struct {
 var wsFields = []string{"previous_response_id", "generate"}
 
 func raw(v any) json.RawMessage {
-	b, _ := json.Marshal(v)
+	b, _ := jsonscan.Marshal(v)
 	return b
 }
 
 func (h *shaper) str(key string) string {
 	var s string
-	_ = json.Unmarshal(h.m[key], &s)
+	_ = jsonscan.Unmarshal(h.m[key], &s)
 	return s
 }
 
@@ -273,7 +280,7 @@ func modelEffortLevels(accountID, model string) []string {
 	var levels []struct {
 		Effort string `json:"effort"`
 	}
-	if json.Unmarshal(v, &levels) != nil {
+	if jsonscan.Unmarshal(v, &levels) != nil {
 		return nil
 	}
 	out := make([]string, 0, len(levels))
@@ -285,11 +292,11 @@ func modelEffortLevels(accountID, model string) []string {
 
 func (h *shaper) clampEffort() {
 	var r map[string]json.RawMessage
-	if json.Unmarshal(h.m["reasoning"], &r) != nil || r == nil {
+	if jsonscan.Unmarshal(h.m["reasoning"], &r) != nil || r == nil {
 		return
 	}
 	var effort string
-	if json.Unmarshal(r["effort"], &effort) != nil || effort == "" {
+	if jsonscan.Unmarshal(r["effort"], &effort) != nil || effort == "" {
 		return
 	}
 	levels := modelEffortLevels(h.accountID, h.model)
@@ -327,11 +334,11 @@ func webSearchForHistory(m map[string]json.RawMessage, lite bool) {
 		var o struct {
 			Type string `json:"type"`
 		}
-		_ = json.Unmarshal(raw, &o)
+		_ = jsonscan.Unmarshal(raw, &o)
 		return strings.TrimSpace(o.Type)
 	}
 	var items []json.RawMessage
-	if json.Unmarshal(m["input"], &items) != nil {
+	if jsonscan.Unmarshal(m["input"], &items) != nil {
 		return
 	}
 	replayed := false
@@ -345,7 +352,7 @@ func webSearchForHistory(m map[string]json.RawMessage, lite bool) {
 		return
 	}
 	var tools []json.RawMessage
-	_ = json.Unmarshal(m["tools"], &tools)
+	_ = jsonscan.Unmarshal(m["tools"], &tools)
 	for _, t := range tools {
 		if slices.Contains(webSearchTools, itemType(t)) {
 			return
@@ -371,30 +378,30 @@ func (h *shaper) input() error {
 		return nil
 	}
 	var text string
-	if json.Unmarshal(v, &text) == nil {
+	if jsonscan.Unmarshal(v, &text) == nil {
 		h.m["input"] = raw([]any{map[string]any{"type": "message", "role": "user",
 			"content": []any{map[string]string{"type": "input_text", "text": text}}}})
 		return nil
 	}
 	var items []json.RawMessage
-	if err := json.Unmarshal(v, &items); err != nil {
+	if err := jsonscan.Unmarshal(v, &items); err != nil {
 		return &llm.Error{Code: llm.CodeInvalidRequest, Message: "input must be a string or a list of items", Scope: llm.ScopeRequest}
 	}
 	for i, it := range items {
 		var o map[string]json.RawMessage
-		if json.Unmarshal(it, &o) != nil || o == nil {
+		if jsonscan.Unmarshal(it, &o) != nil || o == nil {
 			continue
 		}
 		var typ, role, args string
-		_ = json.Unmarshal(o["type"], &typ)
-		_ = json.Unmarshal(o["role"], &role)
+		_ = jsonscan.Unmarshal(o["type"], &typ)
+		_ = jsonscan.Unmarshal(o["role"], &role)
 		changed := false
 		if role == "system" && (typ == "" || typ == "message") {
 			o["role"] = raw("developer")
 			changed = true
 		}
 		if typ == "function_call" {
-			if a, ok := o["arguments"]; !ok || string(a) == "null" || (json.Unmarshal(a, &args) == nil && strings.TrimSpace(args) == "") {
+			if a, ok := o["arguments"]; !ok || string(a) == "null" || (jsonscan.Unmarshal(a, &args) == nil && strings.TrimSpace(args) == "") {
 				o["arguments"] = raw("{}")
 				changed = true
 			}
@@ -423,7 +430,7 @@ func (h *shaper) include() {
 			return
 		}
 		var asked []string
-		_ = json.Unmarshal(h.m["include"], &asked)
+		_ = jsonscan.Unmarshal(h.m["include"], &asked)
 		if !slices.Contains(asked, "reasoning.encrypted_content") {
 			asked = append(asked, "reasoning.encrypted_content")
 		}
@@ -432,7 +439,7 @@ func (h *shaper) include() {
 	}
 	inc := []string{"reasoning.encrypted_content"}
 	var asked []string
-	_ = json.Unmarshal(h.m["include"], &asked)
+	_ = jsonscan.Unmarshal(h.m["include"], &asked)
 	if slices.Contains(asked, "web_search_call.action.sources") {
 		inc = append(inc, "web_search_call.action.sources")
 	}
@@ -444,7 +451,7 @@ func (h *shaper) include() {
 
 func (h *shaper) streamOptions() {
 	var so map[string]json.RawMessage
-	if json.Unmarshal(h.m["stream_options"], &so) == nil {
+	if jsonscan.Unmarshal(h.m["stream_options"], &so) == nil {
 		if v, ok := so["reasoning_summary_delivery"]; ok {
 			h.m["stream_options"] = raw(map[string]json.RawMessage{"reasoning_summary_delivery": v})
 			return
@@ -467,7 +474,7 @@ func (h *shaper) serviceTier() {
 
 func (h *shaper) reasoning() {
 	var r map[string]json.RawMessage
-	_ = json.Unmarshal(h.m["reasoning"], &r)
+	_ = jsonscan.Unmarshal(h.m["reasoning"], &r)
 	_, named := r["effort"]
 	from := ""
 	if h.req.Native != nil {
@@ -492,7 +499,7 @@ func (h *shaper) reasoning() {
 					Effort string `json:"effort"`
 				} `json:"output_config"`
 			}
-			_ = json.Unmarshal(h.req.Native.Body, &body)
+			_ = jsonscan.Unmarshal(h.req.Native.Body, &body)
 			if e := strings.ToLower(strings.TrimSpace(body.OutputConfig.Effort)); e != "" {
 				effort = e
 			}
@@ -509,7 +516,7 @@ func (h *shaper) reasoning() {
 
 func (h *shaper) tools() {
 	var tools []json.RawMessage
-	_ = json.Unmarshal(h.m["tools"], &tools)
+	_ = jsonscan.Unmarshal(h.m["tools"], &tools)
 	from := ""
 	if h.req.Native != nil {
 		from = h.req.Native.Format
@@ -530,11 +537,11 @@ func (h *shaper) tools() {
 	}
 	for i, t := range tools {
 		var o map[string]json.RawMessage
-		if json.Unmarshal(t, &o) != nil {
+		if jsonscan.Unmarshal(t, &o) != nil {
 			continue
 		}
 		var typ string
-		_ = json.Unmarshal(o["type"], &typ)
+		_ = jsonscan.Unmarshal(o["type"], &typ)
 		if typ != "function" || h.passthrough() {
 			continue
 		}
@@ -560,7 +567,7 @@ func (h *shaper) tools() {
 
 func closedSchema(params json.RawMessage) json.RawMessage {
 	var m map[string]json.RawMessage
-	if json.Unmarshal(params, &m) != nil || m == nil {
+	if jsonscan.Unmarshal(params, &m) != nil || m == nil {
 		return params
 	}
 	delete(m, "$schema")
@@ -573,7 +580,7 @@ func hasTool(tools []json.RawMessage, typ string) bool {
 		var o struct {
 			Type string `json:"type"`
 		}
-		if json.Unmarshal(t, &o) == nil && o.Type == typ {
+		if jsonscan.Unmarshal(t, &o) == nil && o.Type == typ {
 			return true
 		}
 	}
@@ -631,7 +638,7 @@ func (h *shaper) claudeCodeSession() string {
 			UserID string `json:"user_id"`
 		} `json:"metadata"`
 	}
-	if json.Unmarshal(h.req.Native.Body, &b) != nil {
+	if jsonscan.Unmarshal(h.req.Native.Body, &b) != nil {
 		return ""
 	}
 	id := b.Metadata.UserID
@@ -642,7 +649,7 @@ func (h *shaper) claudeCodeSession() string {
 		var u struct {
 			SessionID string `json:"session_id"`
 		}
-		if json.Unmarshal([]byte(id), &u) == nil {
+		if jsonscan.Unmarshal([]byte(id), &u) == nil {
 			return strings.TrimSpace(u.SessionID)
 		}
 	}
@@ -651,14 +658,14 @@ func (h *shaper) claudeCodeSession() string {
 
 func conversationRoot(input json.RawMessage) string {
 	var text string
-	if json.Unmarshal(input, &text) == nil {
+	if jsonscan.Unmarshal(input, &text) == nil {
 		return "user\x00" + text + "\x00"
 	}
 	var items []struct {
 		Role    string          `json:"role"`
 		Content json.RawMessage `json:"content"`
 	}
-	if json.Unmarshal(input, &items) != nil {
+	if jsonscan.Unmarshal(input, &items) != nil {
 		return ""
 	}
 	var b strings.Builder
@@ -679,13 +686,13 @@ func conversationRoot(input json.RawMessage) string {
 
 func contentText(c json.RawMessage) string {
 	var s string
-	if json.Unmarshal(c, &s) == nil {
+	if jsonscan.Unmarshal(c, &s) == nil {
 		return s
 	}
 	var parts []struct {
 		Text string `json:"text"`
 	}
-	_ = json.Unmarshal(c, &parts)
+	_ = jsonscan.Unmarshal(c, &parts)
 	var b strings.Builder
 	for _, p := range parts {
 		b.WriteString(p.Text)

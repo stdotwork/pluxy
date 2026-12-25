@@ -2,7 +2,8 @@ import { type AssistantMessage, isRetryableAssistantError } from "@earendil-work
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const TRANSIENT_STREAM_ERROR_PATTERN =
-	/\bclosed network connection\b|\bstream disconnected before completion: stream closed before response\.completed\b|\binvalid SSE data JSON\b/i;
+	/\bclosed network connection\b|\bstream disconnected before completion: stream closed before response\.completed\b|\bupstream websocket disconnected\b|\bupstream stream ended before the reply finished\b|\binvalid SSE data JSON\b/i;
+const CHATGPT_USAGE_LIMIT_PATTERN = /\bYou have hit your ChatGPT usage limit(?: \([^)]*\))?\./;
 const NETWORK_ERROR_PREFIX = "network error:";
 
 export function normalizeTransientNetworkError(message: AssistantMessage): AssistantMessage {
@@ -19,6 +20,19 @@ export function normalizeTransientNetworkError(message: AssistantMessage): Assis
 	};
 }
 
+export function namePluxyUsageLimit(message: AssistantMessage): AssistantMessage {
+	if (message.stopReason !== "error" || !message.errorMessage || !CHATGPT_USAGE_LIMIT_PATTERN.test(message.errorMessage)) {
+		return message;
+	}
+	return {
+		...message,
+		errorMessage: message.errorMessage.replace(
+			CHATGPT_USAGE_LIMIT_PATTERN,
+			"Every account pluxy has for this model has hit its usage limit.",
+		),
+	};
+}
+
 export function registerTransientNetworkErrorRetry(pi: ExtensionAPI, providerId: string): void {
 	pi.on("message_end", (event) => {
 		const message = event.message;
@@ -26,7 +40,7 @@ export function registerTransientNetworkErrorRetry(pi: ExtensionAPI, providerId:
 			return;
 		}
 
-		const normalized = normalizeTransientNetworkError(message);
+		const normalized = normalizeTransientNetworkError(namePluxyUsageLimit(message));
 		if (normalized === message) {
 			return;
 		}

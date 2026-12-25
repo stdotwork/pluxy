@@ -42,9 +42,9 @@ SOFTWARE.
 The proxy core formerly in `core/`, from <https://github.com/router-for-me/CLIProxyAPI>. It was
 removed when the new core in pluxy replaced it. pluxy keeps from it:
 
-- copied: `internal/legacy/testdata/config.example.yaml` (from `config.example.yaml`) and
-  `extensions/codex/client_models.json` (from `internal/registry/models/codex_client_models.json`),
-  both byte for byte;
+- copied: `internal/legacy/testdata/config.example.yaml` (from `config.example.yaml`), byte for
+  byte, and two hidden models of `extensions/codex/client_models.json` (from
+  `internal/registry/models/codex_client_models.json`);
 - adapted: the model lists of the antigravity, claude, codex, devin, gemini, kimi, meta and xai
   extensions, made from its model catalog in `internal/registry/` (`models.json` and
   `devin_models.json`);
@@ -263,7 +263,9 @@ The Codex CLI, from <https://github.com/openai/codex> (commit
 - copied: `codexSummarizationPrompt` and `codexSummaryPrefix` in
   `extensions/gemini/compact.go` and `extensions/openai-compatible/compact.go`, from
   `codex-rs/prompts/templates/compact/prompt.md` and
-  `codex-rs/prompts/templates/compact/summary_prefix.md`.
+  `codex-rs/prompts/templates/compact/summary_prefix.md`;
+- copied: the other models of `extensions/codex/client_models.json`, from the model list inside
+  Codex 0.180.0.
 
 Attribution from `NOTICE`:
 

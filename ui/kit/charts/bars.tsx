@@ -26,6 +26,7 @@ export interface BarColumn {
   values: readonly number[];
   before?: number;
   href?: string;
+  picked?: boolean;
 }
 
 const DEFAULT_W = 720;
@@ -157,6 +158,8 @@ export function StackedBars(props: {
                 aria-label={nameOf(c)}
                 tabindex={i === Math.min(stop, last) ? 0 : -1}
                 data-active={at === i ? "" : undefined}
+                data-picked={c.picked ? "" : undefined}
+                aria-current={c.picked ? "true" : undefined}
                 onPointerMove={() => setHover(i)}
                 onFocus={() => {
                   setStop(i);

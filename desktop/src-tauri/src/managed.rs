@@ -441,7 +441,8 @@ pub fn listen_addr(path: &Path) -> Result<SocketAddr, String> {
     }
 }
 
-#[cfg(unix)]
+pub(crate) const PORT_TAKEN: &str = "in use by another program";
+
 fn bind(addr: SocketAddr) -> Result<TcpListener, String> {
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
@@ -449,6 +450,11 @@ fn bind(addr: SocketAddr) -> Result<TcpListener, String> {
             Ok(l) => return Ok(l),
             Err(e) if e.kind() == io::ErrorKind::AddrInUse && Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(50))
+            }
+            Err(e) if e.kind() == io::ErrorKind::AddrInUse => {
+                return Err(format!(
+                    "{addr} is {PORT_TAKEN}, so the app's core cannot listen there"
+                ))
             }
             Err(e) => return Err(format!("listening on {addr} for the app's core: {e}")),
         }

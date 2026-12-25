@@ -33,6 +33,7 @@ type attempt struct {
 	model   string
 	body    json.RawMessage
 	headers map[string]string
+	hour    bool
 }
 
 type chatBody struct {
@@ -56,7 +57,7 @@ func captured(req protocol.HookRequest, raw json.RawMessage) (attempt, bool) {
 		return attempt{}, false
 	}
 	var b chatBody
-	if err := json.Unmarshal(n.Body, &b); err != nil || !present(b.MaxTokens) || present(b.Thinking.BudgetTokens) || !asksHourCache(n.Body) || subagent(req.Headers, b) {
+	if err := json.Unmarshal(n.Body, &b); err != nil || !present(b.MaxTokens) || present(b.Thinking.BudgetTokens) || subagent(req.Headers, b) {
 		return attempt{}, false
 	}
 	replay, err := replayBody(n.Body)
@@ -64,7 +65,7 @@ func captured(req protocol.HookRequest, raw json.RawMessage) (attempt, bool) {
 		return attempt{}, false
 	}
 	model := cmp.Or(req.Model, b.Model)
-	return attempt{key: sessionKey(req.Headers, b, model), model: model, body: replay, headers: n.Headers}, true
+	return attempt{key: sessionKey(req.Headers, b, model), model: model, body: replay, headers: n.Headers, hour: asksHourCache(n.Body)}, true
 }
 
 func present(v json.RawMessage) bool {

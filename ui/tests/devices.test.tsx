@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import type { ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import {
@@ -1840,6 +1840,21 @@ test("a request a computer starts shows on the map at once, and is gone when it 
   await w.emit("computers.running", { computer: laptop.id, running: [] });
   expect(nodeOf(m.root, laptop.id).textContent).not.toContain("running");
   expect(pane(m.root).textContent).toContain("Nothing is running");
+});
+
+test("a request that starts in the same millisecond as the last count still shows on the map", async () => {
+  const clock = spyOn(Date, "now").mockReturnValue(Date.now());
+  try {
+    const w = world({ devices: home(laptop), traffic: dayOf(trafficOf()), accounts: [codexAccount] });
+    const m = await w.mount();
+    await w.emit("computers.running", {
+      computer: laptop.id,
+      running: [{ id: "r1", started_at: EARLIER, model: "gpt-5", provider: "pluxy/codex", label: "Codex" }],
+    });
+    expect(nodeOf(m.root, laptop.id).textContent).toContain("1 running");
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 test("opening a computer keeps it in the address, and its details hold the everyday actions", async () => {

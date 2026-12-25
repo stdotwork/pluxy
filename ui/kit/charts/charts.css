@@ -50,6 +50,11 @@
     fill: var(--px-color-row-hover);
   }
 
+  .ch-column[data-picked] .ch-hit {
+    fill: var(--px-color-row-hover);
+    stroke: var(--px-color-border);
+  }
+
   .ch-column:focus-visible .ch-hit {
     stroke: var(--px-color-focus);
     stroke-width: 2;
@@ -353,7 +358,7 @@
   }
 
   .ch-heat-cell {
-    height: 20px;
+    height: 24px;
     padding: 0;
     border: 0;
     border-radius: 3px;

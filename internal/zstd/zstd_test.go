@@ -4,19 +4,38 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/binary"
+	"errors"
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/stdotwork/pluxy/internal/zstd/zstdtest"
 )
+
+func decompress(frame []byte) ([]byte, error) {
+	r, err := NewReader(frame)
+	if err != nil {
+		return nil, err
+	}
+	content, err := io.ReadAll(r)
+	if err != nil {
+		return nil, err
+	}
+	sizeAt := 6
+	if frame[4]&singleSegment != 0 {
+		sizeAt = 5
+	}
+	if uint64(len(content)) != binary.LittleEndian.Uint64(frame[sizeAt:]) {
+		return nil, errors.New("the content has another size than the frame says")
+	}
+	return content, nil
+}
 
 func check(t testing.TB, src []byte) []byte {
 	t.Helper()
 	frame := Compress(src)
-	got, err := zstdtest.Decompress(frame)
+	got, err := decompress(frame)
 	if err != nil {
 		t.Fatalf("%d bytes do not decode: %v", len(src), err)
 	}
@@ -146,7 +165,7 @@ func TestMostSequencesInOneBlock(t *testing.T) {
 	frame = binary.LittleEndian.AppendUint64(frame, uint64(len(src)))
 	header := len(e.block.out)<<3 | blockCompress<<1 | 1
 	frame = append(frame, byte(header), byte(header>>8), byte(header>>16))
-	got, err := zstdtest.Decompress(append(frame, e.block.out...))
+	got, err := decompress(append(frame, e.block.out...))
 	if err != nil || !bytes.Equal(got, src) {
 		t.Fatalf("a block of %d sequences decodes to %d bytes: %v", count, len(got), err)
 	}
@@ -178,7 +197,7 @@ func TestConcurrentCallsKeepTheirOwnBytes(t *testing.T) {
 		wg.Go(func() {
 			src := []byte(strings.Repeat(fmt.Sprintf("words of %d ", i), 20000))
 			for range 5 {
-				if got, err := zstdtest.Decompress(Compress(src)); err != nil || !bytes.Equal(got, src) {
+				if got, err := decompress(Compress(src)); err != nil || !bytes.Equal(got, src) {
 					t.Errorf("call %d decodes to other bytes: %v", i, err)
 				}
 			}
@@ -260,7 +279,7 @@ func TestDamagedFramesAreCaught(t *testing.T) {
 	for i := range 200 {
 		damaged := bytes.Clone(frame)
 		damaged[13+i*(len(frame)-13)/200] ^= 1 << (i % 8)
-		if got, err := zstdtest.Decompress(damaged); err != nil || !bytes.Equal(got, src) {
+		if got, err := decompress(damaged); err != nil || !bytes.Equal(got, src) {
 			caught++
 		}
 	}

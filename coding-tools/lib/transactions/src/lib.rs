@@ -2,12 +2,15 @@ mod b64;
 mod backups;
 mod folder;
 mod merge;
+mod renew;
 mod target;
 #[cfg(feature = "toml")]
 pub mod toml;
 #[cfg(feature = "yaml")]
 pub mod yaml;
 
+#[cfg(test)]
+mod renew_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(all(test, feature = "toml"))]
@@ -20,6 +23,7 @@ pub use folder::Folder;
 #[cfg(any(test, feature = "test-hooks"))]
 pub use folder::{hook, Step};
 pub use merge::{merge_lists, merge_value, Json, Merge};
+pub use renew::Renewal;
 pub use target::{pin_schema, sha256_of, Id, Pin, Selection, Target, MAX_FILE};
 use target::{Mode, WriteMode};
 
@@ -56,11 +60,19 @@ pub type Image<'a> = dyn Fn(usize, &Pin, Option<&[u8]>) -> Result<Option<Vec<u8>
 
 pub trait Vault {
     fn vault(&self, op: &str, fields: Map<String, Value>) -> Result<Value, Error>;
+
+    fn renewal(&self) -> Option<Renewal> {
+        None
+    }
 }
 
 impl Vault for Call {
     fn vault(&self, op: &str, fields: Map<String, Value>) -> Result<Value, Error> {
         Call::vault(self, op, fields)
+    }
+
+    fn renewal(&self) -> Option<Renewal> {
+        Renewal::asked(&self.input)
     }
 }
 
@@ -388,6 +400,7 @@ impl<'a> Transactions<'a> {
             for t in rec["targets"].as_array().into_iter().flatten() {
                 keep.extend([t["original"].clone(), t["applied"].clone()]);
             }
+            keep.extend(renew::prior_backups(rec));
         }
         for k in state["kept"].as_array().into_iter().flatten() {
             keep.extend([k["original"].clone(), k["written"].clone()]);
@@ -420,7 +433,12 @@ impl<'a> Transactions<'a> {
         }
     }
 
-    pub fn preview(&self, set: &str, selections: &[Selection]) -> Result<Value, Error> {
+    pub fn preview(
+        &self,
+        set: &str,
+        selections: &[Selection],
+        merge: &dyn Merge,
+    ) -> Result<Value, Error> {
         check_set(set)?;
         if selections.is_empty() || selections.len() > MAX_TARGETS {
             return Err(Error::invalid_request(format!(
@@ -445,8 +463,30 @@ impl<'a> Transactions<'a> {
             "targets": pins.iter().map(Pin::to_json).collect::<Vec<_>>(),
             "applied": applied,
             "can_undo": leaves_writes(&state, set, &pins),
+            "settings_left": !applied && self.settings_left(&state, set, &pins, merge)?,
             "edited": edited,
         }))
+    }
+
+    fn settings_left(
+        &self,
+        state: &Value,
+        set: &str,
+        pins: &[Pin],
+        merge: &dyn Merge,
+    ) -> Result<bool, Error> {
+        for (i, pin) in pins.iter().enumerate() {
+            if writes_left_at(state, set, pin).next().is_none() {
+                continue;
+            }
+            for c in self.open(set, std::slice::from_ref(pin))? {
+                let without = self.without_kept_writes(state, merge, i, &c);
+                if without.map_or(true, |(now, _)| now != c.before) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     }
 
     pub fn apply(
@@ -478,6 +518,10 @@ impl<'a> Transactions<'a> {
             .iter()
             .map(|p| self.open(p.set, p.pins))
             .collect::<Result<Vec<_>, _>>()?;
+        if self.vault.renewal() == Some(Renewal::Plan) {
+            return self.plan(&state, parts, opened);
+        }
+        let renewing = self.vault.renewal() == Some(Renewal::Renew);
         let mut images = Vec::new();
         for (part, changes) in parts.iter().zip(opened) {
             images.push((part.set, self.images(&mut state, part, changes)?));
@@ -488,10 +532,25 @@ impl<'a> Transactions<'a> {
             let owed = images
                 .iter()
                 .any(|(_, _, c)| kept_at(&state, set, &c.target.pin).next().is_some());
+            let rec = &state["sets"][set];
             if !changed && !owed {
+                if renewing && !rec["prior"].is_null() {
+                    records.push((set, Some(renew::without_prior(rec))));
+                }
                 settled.extend(images.into_iter().map(|(_, _, c)| c));
                 continue;
             }
+            let prior = if renewing {
+                match self.prior(rec, &images) {
+                    Ok(p) => p,
+                    Err(e) => {
+                        self.sweep(&state);
+                        return Err(e);
+                    }
+                }
+            } else {
+                Value::Null
+            };
             let mut targets = Vec::new();
             for (original, mode, c) in images {
                 let put = self
@@ -517,7 +576,11 @@ impl<'a> Transactions<'a> {
                     settled.push(c);
                 }
             }
-            records.push((set, Some(json!({"targets": targets}))));
+            let mut rec = json!({"targets": targets});
+            if !prior.is_null() {
+                rec["prior"] = prior;
+            }
+            records.push((set, Some(rec)));
         }
         let changed = match records.first() {
             Some((set, _)) => self
@@ -748,6 +811,12 @@ impl<'a> Transactions<'a> {
         let state = self.load()?;
         let rec = state["sets"][set].clone();
         let mut changes = self.open(set, pins)?;
+        if self.vault.renewal() == Some(Renewal::Undo) {
+            return match merge {
+                Some(m) if matches(&rec, pins) => self.undo_renewal(set, &rec, changes, m, written),
+                _ => Ok(Vec::new()),
+            };
+        }
         if !rec.is_null() && matches(&rec, pins) {
             for (i, c) in changes.iter_mut().enumerate() {
                 let t = &rec["targets"][i];

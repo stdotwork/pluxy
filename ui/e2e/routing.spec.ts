@@ -426,7 +426,7 @@ test("More is closed at first; a rule saves at once, and a refused one goes back
   page,
 }) => {
   await openRules(page);
-  const more = page.locator("details.routing-more");
+  const more = page.locator("details.setting-more");
   await expect(more).not.toHaveAttribute("open", "");
   await expect(page.getByRole("spinbutton", { name: "Accounts to try per round", exact: true })).toBeHidden();
   const rest = page.getByRole("switch", { name: "Rest an account after it fails" });
@@ -456,8 +456,8 @@ test("a rule's switch shows the rule's name once, so its sentence keeps the row'
   page,
 }) => {
   await openRules(page);
-  await page.locator("details.routing-more summary").click();
-  const rules = page.locator('.routing-rule-item[data-kind="switch"]');
+  await page.locator("details.setting-more summary").click();
+  const rules = page.locator('[data-part="setting-row"]:has(.switch)');
   await expect(rules).not.toHaveCount(0);
   const sizes = await rules.evaluateAll((items) =>
     items.map((item) => ({
@@ -476,7 +476,7 @@ test("a rule's switch shows the rule's name once, so its sentence keeps the row'
 
 test("a number rule checks itself and saves on Enter", async ({ page }) => {
   await openRules(page);
-  await page.locator("details.routing-more summary").click();
+  await page.locator("details.setting-more summary").click();
   const perRound = page.getByRole("spinbutton", { name: "Accounts to try per round", exact: true });
   await perRound.fill("-3");
   await perRound.press("Enter");

@@ -20,6 +20,7 @@ export default async function (j: Journey) {
 
   await step("logs-and-history", async () => {
     await page.goto(`${core.base}/panel/#/settings/logging`);
+    await page.getByRole("region", { name: "History", exact: true }).locator("summary").click();
     await expect(page.getByRole("spinbutton", { name: "Recent requests kept in memory" })).toHaveValue("500");
   });
 }

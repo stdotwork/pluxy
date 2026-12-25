@@ -7,10 +7,12 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 
 	"github.com/stdotwork/pluxy/internal/events"
 	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/internal/packages"
+	"github.com/stdotwork/pluxy/internal/procmem"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/management"
@@ -36,9 +38,24 @@ type Core interface {
 	RunCommand(ctx context.Context, req management.CommandRunRequest) (CommandRun, *CommandError)
 }
 
+func withMemory(s management.Status) management.Status {
+	pids := []int{os.Getpid()}
+	for _, x := range s.Extensions {
+		if x.PID != 0 {
+			pids = append(pids, x.PID)
+		}
+	}
+	held := procmem.Resident(pids)
+	s.MemoryBytes = held[os.Getpid()]
+	for i := range s.Extensions {
+		s.Extensions[i].MemoryBytes = held[s.Extensions[i].PID]
+	}
+	return s
+}
+
 func Register(m *server.Management, c Core) {
 	m.Handle("GET /status", func(w http.ResponseWriter, r *http.Request) {
-		respond.JSON(w, http.StatusOK, c.Status())
+		respond.JSON(w, http.StatusOK, withMemory(c.Status()))
 	})
 	m.Handle("POST /reload", func(w http.ResponseWriter, r *http.Request) {
 		code := http.StatusOK

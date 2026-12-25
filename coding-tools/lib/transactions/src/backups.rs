@@ -1,4 +1,4 @@
-use crate::{check_set, fields, remember_all, Change, Transactions, MAX_TARGETS};
+use crate::{check_set, fields, remember_all, Change, Merge, Transactions, MAX_TARGETS};
 use crate::{Mode, Pin, Selection, Target};
 use pluxy_program::{Call, Error};
 use serde_json::{json, Value};
@@ -319,7 +319,7 @@ pub fn backup_call(
     call: &Call,
     t: &Transactions<'_>,
     set: &str,
-    leaves: &Leaves<'_>,
+    merge: &dyn Merge,
 ) -> Option<Result<Value, Error>> {
     let input = &call.input;
     let id = || {
@@ -337,7 +337,7 @@ pub fn backup_call(
     };
     Some(match call.op.as_str() {
         "backup-list" => t.backup_list(set),
-        "backup-diff" => id().and_then(|id| t.backup_diff(set, id, leaves)),
+        "backup-diff" => id().and_then(|id| t.backup_diff(set, id, &|i, b| merge.leaves(i, b))),
         "backup-create" => pins().and_then(|p| t.backup_create(set, &p)),
         "backup-restore" => {
             id().and_then(|id| pins().and_then(|p| t.backup_restore(set, &p, id, &mut |_| {})))

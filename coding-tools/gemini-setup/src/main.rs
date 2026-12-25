@@ -54,6 +54,10 @@ fn selections(input: &Value) -> Result<[Selection; 2], Error> {
 struct Checked;
 
 impl Merge for Checked {
+    fn leaves(&self, target: usize, bytes: &[u8]) -> Option<Vec<(Vec<String>, Value)>> {
+        leaves(target, bytes)
+    }
+
     fn merge(
         &self,
         target: usize,
@@ -198,7 +202,7 @@ impl Handler for Gemini {
         let input = &call.input;
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
-            if let Some(r) = backup_call(call, &tx, SET, &leaves) {
+            if let Some(r) = backup_call(call, &tx, SET, &Checked) {
                 return r;
             }
         }
@@ -207,7 +211,7 @@ impl Handler for Gemini {
                 let sels = selections(input)?;
                 let tx = Transactions::new(call, data_dir()?);
                 let (mut v, [env_file, settings_file]) = pinned_read(CHANGED, || {
-                    let v = tx.preview(SET, &sels)?;
+                    let v = tx.preview(SET, &sels, &Checked)?;
                     let mut images = [None, None];
                     for (image, sel) in images.iter_mut().zip(&sels) {
                         *image = Target::resolve(sel)?.read_now()?.1;

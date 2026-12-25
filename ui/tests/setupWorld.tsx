@@ -153,6 +153,23 @@ export function world(init: WorldInit = {}) {
       }
       return ok({ client: structuredClone(found), files: [{ path: found.config, change: "changed" }] });
     }
+    const tried = /^\/setup\/clients\/([^/]+)\/test$/.exec(path);
+    if (method === "POST" && tried) {
+      const by = state.accounts[0];
+      return ok({
+        result: {
+          ok: true,
+          tool: tried[1],
+          api: "messages",
+          model: "model-a",
+          provider: by?.extension,
+          account: by?.id,
+          request_id: "req-test",
+          status: 200,
+          latency_ms: 420,
+        },
+      });
+    }
     if (method === "POST" && path === "/setup/done") {
       state.setup.first_run = false;
       return ok({ first_run: false });
@@ -210,10 +227,10 @@ export function world(init: WorldInit = {}) {
   const changed = { times: 0 };
   const firstRun: boolean[] = [];
   const followers = new Set<{ types: readonly string[]; tell: (signal: EventSignal) => void }>();
-  const emit = async (type: string) => {
+  const emit = async (type: string, data?: unknown) => {
     await act(async () => {
       for (const { types, tell } of [...followers])
-        if (types.includes(type)) tell({ kind: "event", event: { id: 1, type, at: SCANNED } });
+        if (types.includes(type)) tell({ kind: "event", event: { id: 1, type, at: SCANNED, data } });
     });
     await flush();
   };

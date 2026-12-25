@@ -137,6 +137,14 @@ type Filter struct {
 	Failed       *bool
 	ErrorCodes   []string
 	WeekHour     *WeekHour
+	MinWait      time.Duration
+}
+
+func (e *Event) wait() time.Duration {
+	if e.TTFTMS != nil {
+		return time.Duration(*e.TTFTMS) * time.Millisecond
+	}
+	return time.Duration(e.LatencyMS) * time.Millisecond
 }
 
 type WeekHour struct {
@@ -159,6 +167,7 @@ func (f Filter) match(e *Event) bool {
 		(f.Account == "" || f.Account == e.Account) && (f.KeyID == "" || f.KeyID == e.KeyID) &&
 		f.matchDevice(e.Device, e.DeviceName) && f.WeekHour.holds(e.Timestamp) &&
 		(f.Failed == nil || *f.Failed == e.Failed) &&
+		(f.MinWait == 0 || e.wait() >= f.MinWait) &&
 		(len(f.ErrorCodes) == 0 || (e.ErrorCode != "" && slices.Contains(f.ErrorCodes, e.ErrorCode)))
 }
 
@@ -184,6 +193,7 @@ type Store struct {
 	keepDays        atomic.Int64
 	dropped         atomic.Uint64
 	writeErrs       atomic.Uint64
+	unwritten       atomic.Uint64
 	writeCh         chan *Event
 	flushCh         chan chan struct{}
 	importCh        chan importJob
@@ -720,7 +730,7 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 		Oldest:        oldest,
 		Evicted:       evicted,
 		Dropped:       s.dropped.Load(),
-		WriteErrors:   s.writeErrs.Load(),
+		WriteErrors:   s.writeErrs.Load() + s.unwritten.Load(),
 	}
 
 	sum.Totals.finish()

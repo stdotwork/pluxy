@@ -101,6 +101,7 @@ export function connectionStatus(c: Connection, p: Privacy = privacyMasks(false)
   if (!c.mode) return { state: "unknown", word: "Not connected", where: at };
   if (c.mode === "managed") {
     const core = c.core?.state;
+    if (c.core?.repair) return { state: "down", word: "Needs repair", where: at, href: OPEN };
     if (core === "missing") return { state: "stopped", word: "Not installed", where: at, href: OPEN };
     if (core === "recovering") return { state: "down", word: "Restarting", where: at, href: OPEN };
     if (core === "running") return { state: "down", word: "Not answering", where: at, href: OPEN };

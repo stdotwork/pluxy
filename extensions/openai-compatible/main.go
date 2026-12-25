@@ -423,8 +423,19 @@ func setUserAgent(req *http.Request, native *llm.Native) {
 	req.Header.Set("User-Agent", "pluxy-openai-compatible/"+version)
 }
 
+func isOpenAIResponses(target string) bool {
+	u, err := url.Parse(target)
+	return err == nil && u.User == nil && strings.EqualFold(u.Scheme, "https") && strings.EqualFold(u.Hostname(), "api.openai.com") &&
+		(u.Port() == "" || u.Port() == "443") && u.Path == "/v1/responses"
+}
+
 func postBody(ctx context.Context, call sdk.Call, s settings, wire wireInfo, key, path string, body []byte) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(s.BaseURL, "/")+path, bytes.NewReader(body))
+	target := strings.TrimRight(s.BaseURL, "/") + path
+	sendCtx := ctx
+	if isOpenAIResponses(target) {
+		sendCtx = sdk.WithZstdBody(ctx)
+	}
+	req, err := http.NewRequestWithContext(sendCtx, http.MethodPost, target, bytes.NewReader(body))
 	if err != nil {
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
 	}

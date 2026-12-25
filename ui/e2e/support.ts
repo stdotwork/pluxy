@@ -187,8 +187,8 @@ const WHERE: Record<string, Where> = {
   "Order & fallbacks": { place: "Accounts", view: "Order & fallbacks" },
   Models: { place: "Tools", view: "Models" },
   Config: { section: "Network" },
-  Logging: { section: "Logs & history" },
-  Keys: { section: "Keys & access" },
+  Logging: { section: "History & logs" },
+  Keys: { section: "Access" },
   "Settings file": { section: "Config file" },
   System: { section: "About" },
   Logs: { place: "Requests", view: "pluxy's log" },
@@ -199,14 +199,14 @@ const WHERE: Record<string, Where> = {
 const SECTIONS = [
   "General",
   "Appearance",
-  "Logs & history",
   "Updates",
-  "Network",
-  "Remote access",
-  "Keys & access",
-  "Where pluxy runs",
-  "Config file",
   "About",
+  "Where pluxy runs",
+  "Access",
+  "History & logs",
+  "What you changed",
+  "Network",
+  "Config file",
 ];
 
 function whereOf(name: string): Where {
@@ -248,6 +248,9 @@ export async function closeSettings(page: Page) {
   await expect(modal).toHaveCount(0);
 }
 
+export const openAdvanced = (page: Page, group: string) =>
+  settingsModal(page).getByRole("region", { name: group, exact: true }).locator("summary").click();
+
 export async function goTo(page: Page, name: string) {
   const where = whereOf(name);
   if ("section" in where) return openSettings(page, where.section, where.view);
@@ -288,10 +291,9 @@ const TITLES: Record<string, string> = {
   settings: "General",
   setup: "Setup",
   network: "Network",
-  "remote-access": "Remote access",
-  access: "Keys & access",
+  access: "Access",
   devices: "Devices",
-  logging: "Logs & history",
+  logging: "History & logs",
   models: "Models",
   about: "About",
   extensions: "Extensions",
@@ -314,8 +316,7 @@ export function accountRow(scope: Page | Locator, id: string) {
 }
 
 export function extensionRow(scope: Page | Locator, id: string) {
-  const page = "frames" in scope ? scope : scope.page();
-  return scope.getByRole("listitem").filter({ has: page.locator(`a[href="#/extensions/${id}"]`) });
+  return scope.locator(`[data-part="ext-row"][data-package="${id}"]`);
 }
 
 export const openDetails = (page: Page) => page.locator('[data-part="ext-more"] summary').click();

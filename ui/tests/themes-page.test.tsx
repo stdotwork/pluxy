@@ -188,8 +188,6 @@ test("Layout has a row and a sentence for each choice, and Reset layout puts the
     "Lists",
     "Custom CSS",
   ]);
-  expect(m.text()).not.toContain("The page on a panel inset from the window, or flush with it.");
-  await openInfo(m.root);
   for (const sentence of [
     "The page on a panel inset from the window, or flush with it.",
     "Where the main pages are listed.",
@@ -341,7 +339,7 @@ test("Appearance has its groups in order, with a way to more themes in Extension
   ]);
   expect(links(section(m.root, "Theme"))).toContainEqual([
     "More themes in Extensions",
-    "#/extensions?view=add&kind=themes",
+    "#/extensions?for=look",
   ]);
 });
 

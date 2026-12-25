@@ -21,8 +21,9 @@ import {
   usedAccounts,
 } from "./setup.helpers";
 import { AccountsStep } from "./setupAccounts";
-import { DoneStep } from "./setupDone";
+import { type AccountProof, DoneStep } from "./setupDone";
 import { forgetLater, rememberLater } from "./setupLater";
+import type { Proofs } from "./setupProof";
 import { type SetupNav, type SetupState, SetupStateContext } from "./setupStep";
 import { SwitchStep } from "./setupSwitch";
 import { ToolsStep } from "./setupTools";
@@ -54,6 +55,7 @@ export interface SetupOptions {
   onRefresh?: () => void;
   notes?: ToolsOptions["notes"];
   onFinish?: () => void;
+  keepRunning?: () => ComponentChildren;
   before?: string[];
 }
 
@@ -180,6 +182,8 @@ export function SetupPage(props: { options?: SetupOptions }) {
   const [finishing, setFinishing] = useState(false);
   const [switchBusy, setSwitchBusy] = useState(false);
   const [problemText, setProblemText] = useState<string>();
+  const [proofs, setProofs] = useState<Proofs>({});
+  const [accountProof, setAccountProof] = useState<AccountProof>();
   const remote = options?.isRemote ?? !onThisMachine(host.address);
 
   const readAccounts = () => {
@@ -333,6 +337,15 @@ export function SetupPage(props: { options?: SetupOptions }) {
     finishing,
     switchBusy,
     setSwitchBusy,
+    models: models.data?.models,
+    proofs,
+    setProof: (tool, next) =>
+      setProofs((now) => {
+        const proof = next(now[tool]);
+        return proof ? { ...now, [tool]: proof } : now;
+      }),
+    accountProof,
+    setAccountProof,
   };
 
   const View = STEP_VIEWS[current];

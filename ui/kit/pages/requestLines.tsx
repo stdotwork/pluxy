@@ -6,6 +6,7 @@ import { usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
 import { clockText, parseTime } from "../time";
+import { SLOW_MS } from "./activity";
 import { runsOf } from "./requestRuns";
 import { FOLLOW_POLL_MS } from "./requestsLive";
 import { runningFor, SourceMark, useSeconds } from "./requestsRunning";
@@ -18,6 +19,7 @@ const t = strings("requestLines", {
   waitingTry: "Waiting on {provider}, try {n}",
   choosing: "Choosing an account",
   replying: "{account} is replying",
+  silent: "Nothing from {provider} for {time}",
   quiet: "{account} went quiet {time} ago",
 });
 
@@ -91,34 +93,47 @@ function Row(props: {
 
 const QUIET_MS = 2 * FOLLOW_POLL_MS;
 
-function runningWords(r: ActiveRequest, account: RequestNames["account"], quiet?: string): string {
-  if (!r.provider) return t("choosing");
-  if (r.replying) {
-    const name = r.account ? account(r.account, r.account_name) : providerName(r.provider);
-    return quiet ? t("quiet", { account: name, time: quiet }) : t("replying", { account: name });
-  }
-  const provider = providerName(r.provider);
-  const n = r.attempts ?? 1;
-  return n > 1 ? t("waitingTry", { provider, n }) : t("waitingOn", { provider });
+export interface RunningState {
+  words: string;
+  slow: boolean;
+  time?: string;
+}
+
+export function runningState(r: ActiveRequest, account: RequestNames["account"], now: number): RunningState {
+  const started = parseTime(r.started_at)?.getTime();
+  const heard = parseTime(r.progress_at)?.getTime() ?? started;
+  const time = started === undefined ? undefined : runningFor(started, now);
+  const quiet = heard !== undefined && now - heard >= QUIET_MS ? runningFor(heard, now) : undefined;
+  const words = (): string => {
+    if (!r.provider) return t("choosing");
+    if (r.replying) {
+      const name = r.account ? account(r.account, r.account_name) : providerName(r.provider);
+      return quiet ? t("quiet", { account: name, time: quiet }) : t("replying", { account: name });
+    }
+    const provider = providerName(r.provider);
+    if (quiet && r.progress_at) return t("silent", { provider, time: quiet });
+    const n = r.attempts ?? 1;
+    return n > 1 ? t("waitingTry", { provider, n }) : t("waitingOn", { provider });
+  };
+  const waitsLong = !r.replying && started !== undefined && now - started >= SLOW_MS;
+  return { words: words(), slow: quiet !== undefined || waitsLong, time };
 }
 
 function RunningRow(props: { request: ActiveRequest; names: RequestNames; ofAccount?: boolean }) {
   const { request: r, names } = props;
   const now = useSeconds();
-  const started = parseTime(r.started_at)?.getTime();
-  const heard = parseTime(r.progress_at)?.getTime() ?? started;
-  const quiet = heard !== undefined && now - heard >= QUIET_MS ? runningFor(heard, now) : undefined;
+  const state = runningState(r, names.account, now);
   return (
     <Row
       event={{ ...r, model: r.model ?? "" }}
       names={names}
       ofAccount={props.ofAccount}
       href="#/requests"
-      running={runningWords(r, names.account, quiet)}
+      running={state.words}
       time={
         <>
-          <span class="hr-dot" role="img" aria-label={t("running")} data-slow={quiet ? "" : undefined} />
-          {started !== undefined && runningFor(started, now)}
+          <span class="hr-dot" role="img" aria-label={t("running")} data-slow={state.slow ? "" : undefined} />
+          {state.time}
         </>
       }
     />

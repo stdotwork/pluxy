@@ -67,7 +67,8 @@ export type { CoreStatus } from "./sidebar";
 
 const t = strings("shell", {
   signInTitle: "Sign in to pluxy",
-  signInWhere: "Lost it? Run {command} on the computer pluxy runs on.",
+  signInWhere:
+    "On the computer pluxy runs on, {open} opens this page signed in. From another computer, {command} there makes a new key.",
   key: "Management key",
   remember: "Remember on this device",
   signIn: "Sign in",
@@ -186,6 +187,7 @@ export function SignIn(props: { host: Host; onDone: () => void; reason?: string;
   const where = (
     <p data-part="signin-where">
       {rich(t("signInWhere"), {
+        open: <code class="mono">pluxy panel</code>,
         command: <code class="mono">pluxy key rotate-management --show-key</code>,
       })}
     </p>
@@ -443,20 +445,27 @@ function titleOf(route: Route): string {
 }
 
 function usePageKeys(on: boolean, nav: Nav, refresh: () => boolean) {
+  const goWaitEnds = useRef(0);
+  useEffect(
+    () => () => {
+      goWaitEnds.current = 0;
+    },
+    [on, refresh],
+  );
   useEffect(() => {
     if (!on) return;
-    let waiting = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.repeat || e.isComposing || isTyping(e.target)) {
-        waiting = false;
+        goWaitEnds.current = 0;
         return;
       }
-      if (document.querySelector('dialog[open], [data-part="command"]')) return;
-      const step = goStep(waiting, e);
-      clearTimeout(timer);
-      waiting = step.kind === "wait";
-      if (waiting) timer = setTimeout(() => (waiting = false), GO_WAIT_MS);
+      if (document.querySelector('dialog[open], [data-part="command"]')) {
+        goWaitEnds.current = 0;
+        return;
+      }
+      const now = performance.now();
+      const step = goStep(now < goWaitEnds.current, e);
+      goWaitEnds.current = step.kind === "wait" ? now + GO_WAIT_MS : 0;
       if (step.kind === "ignore" && refreshesPage(e) && refresh()) e.preventDefault();
       if (step.kind === "go") {
         const to = goAddress(nav, step.to);
@@ -466,10 +475,7 @@ function usePageKeys(on: boolean, nav: Nav, refresh: () => boolean) {
       }
     };
     document.addEventListener("keydown", onKey);
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener("keydown", onKey);
-    };
+    return () => document.removeEventListener("keydown", onKey);
   }, [on, nav, refresh]);
 }
 

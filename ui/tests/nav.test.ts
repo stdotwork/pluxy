@@ -128,34 +128,32 @@ describe("the extension group", () => {
 });
 
 describe("Settings", () => {
-  test("its sections in the panel, grouped: top, pluxy, Connections, bottom", () => {
+  test("its sections in the panel, grouped as a person thinks of them", () => {
     expect(panel.sections.map((s) => [s.group, s.label])).toEqual([
       ["top", "General"],
       ["top", "Appearance"],
-      ["core", "Logs & history"],
-      ["core", "Updates"],
-      ["connections", "Network"],
-      ["connections", "Remote access"],
-      ["connections", "Keys & access"],
+      ["top", "Updates"],
+      ["top", "About"],
+      ["core", "Access"],
+      ["core", "History & logs"],
+      ["core", "What you changed"],
+      ["bottom", "Network"],
       ["bottom", "Config file"],
-      ["bottom", "About"],
     ]);
-    expect(SETTINGS_GROUPS).toEqual(["top", "core", "connections", "bottom"]);
+    expect(SETTINGS_GROUPS).toEqual(["top", "core", "bottom"]);
   });
 
-  test("the app adds Updates to pluxy, and where pluxy runs to Connections", () => {
-    expect(app.sections.map((s) => s.label)).toEqual([
-      "General",
-      "Appearance",
-      "Logs & history",
-      "Updates",
-      "Network",
-      "Remote access",
-      "Keys & access",
+  test("the app adds where pluxy runs, first under This pluxy", () => {
+    expect(app.sections.filter((s) => s.group === "core").map((s) => s.label)).toEqual([
       "Where pluxy runs",
-      "Config file",
-      "About",
+      "Access",
+      "History & logs",
+      "What you changed",
     ]);
+  });
+
+  test("the old Remote access address opens Access", () => {
+    expect(movedAddress("#/settings/remote")).toBe("#/settings/access");
   });
 
   test("each section hosts its own page, and multi-view sections name their views", () => {
@@ -166,8 +164,8 @@ describe("Settings", () => {
       logging: ["logging"],
       updates: ["updates"],
       network: ["network"],
-      remote: ["remote-access"],
       access: ["access"],
+      changed: ["changed-settings"],
       "config-file": ["config"],
       about: ["about"],
     });
@@ -197,12 +195,9 @@ describe("a page under a place", () => {
     expect(where(routeOf(nav, "#/stray"))).toBe("under home: stray");
   });
 
-  test("the extension's own page is under Extensions", () => {
+  test("an extension's address opens the Extensions page", () => {
     const route = routeOf(panel, "#/extensions/acme/sunset-themes");
-    expect(route?.kind === "under" && [route.place.place, route.page.id]).toEqual([
-      "extensions",
-      "extension",
-    ]);
+    expect(route?.kind === "place" && route.place.place).toBe("extensions");
   });
 
   test("is kept out of the Settings sections, and out of the group of extension pages", () => {
@@ -230,7 +225,7 @@ describe("addresses", () => {
     expect(at("#/claude-code")).toBe("under tools: claude-code");
     expect(at("#/extensions")).toBe("place extensions");
     expect(at("#/extensions?view=add&q=clock")).toBe("place extensions");
-    expect(at("#/extensions/acme/sunset-themes")).toBe("under extensions: extension");
+    expect(at("#/extensions/acme/sunset-themes")).toBe("place extensions");
     expect(at("#/settings")).toBe("settings general");
     expect(at("#/routing")).toBe("place accounts view routing");
     expect(at("#/routing-rules")).toBe("under accounts: routing-rules");
@@ -322,12 +317,23 @@ describe("settings search", () => {
       expect(firstHref(query)).toBe("#/routing-rules");
     for (const query of ["fill first", "session affinity", "paid credits", "routing strategy", "round-robin"])
       expect(firstHref(query)).toBe("#/routing");
-    expect(firstHref("client api keys")).toBe("#/settings/access");
+    expect(firstHref("client api keys")).toBe("#/tools");
     expect(firstHref("config panel")).toBe("#/settings/config-file");
     expect(firstHref("remote management")).toBe("#/settings/access");
-    expect(firstHref("allow lan")).toBe("#/settings/network");
+    expect(firstHref("allow lan")).toBe("#/settings/access");
     expect(firstHref("model list")).toBe("#/models");
-    expect(firstHref("start at boot")).toBe("#/settings/about");
+    expect(firstHref("start at boot")).toBe("#/settings/general");
+  });
+
+  test("a config file key finds its row only when it is typed as one", () => {
+    expect(findSettings("usage.max_events", settings).map((c) => c.label)).toEqual([
+      "Recent requests kept in memory",
+    ]);
+    expect(findSettings("max_events", settings)).toHaveLength(1);
+    expect(findSettings("catalogue_refresh", settings)[0]?.label).toBe(
+      "Keep model prices and limits up to date",
+    );
+    expect(findSettings("refresh", settings)).toEqual([]);
   });
 
   test("a row that matches as well as its section comes first", () => {

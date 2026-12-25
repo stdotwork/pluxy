@@ -158,6 +158,63 @@ pub fn service_reply(verb: Verb, ran: Ran) -> Result<Status, Failure> {
     }
 }
 
+const REPAIR_LIMIT: Duration = Duration::from_secs(30);
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct Repaired {
+    #[serde(default)]
+    pub listen_from: Option<String>,
+}
+
+pub fn repair(
+    run: &Runner,
+    program: &File,
+    name: &Path,
+    config: &Path,
+) -> Result<Repaired, String> {
+    let args = ["repair", "--json", "--config"].map(OsStr::new);
+    let ran = run_told(
+        run,
+        program,
+        name,
+        &[&args[..], &[config.as_os_str()]].concat(),
+    )?;
+    serde_json::from_slice(&ran.stdout).map_err(|e| format!("reading what the repair did: {e}"))
+}
+
+pub fn point_tools_here(
+    run: &Runner,
+    program: &File,
+    name: &Path,
+    config: &Path,
+) -> Result<(), String> {
+    let args = ["tool", "connect", "--all", "--config"].map(OsStr::new);
+    run_told(
+        run,
+        program,
+        name,
+        &[&args[..], &[config.as_os_str()]].concat(),
+    )
+    .map(drop)
+}
+
+fn run_told(run: &Runner, program: &File, name: &Path, args: &[&OsStr]) -> Result<Ran, String> {
+    let ran = run(program, name, args, REPAIR_LIMIT).map_err(|s| match s {
+        Stopped::TimedOut => format!("it took longer than {}s", REPAIR_LIMIT.as_secs()),
+        Stopped::Failed(why) => why,
+    })?;
+    if ran.code == Some(0) {
+        return Ok(ran);
+    }
+    let said = String::from_utf8_lossy(&ran.stderr);
+    let said = said.trim().trim_start_matches("pluxy: ");
+    Err(if said.is_empty() {
+        format!("it ended with {:?}", ran.code)
+    } else {
+        said.to_string()
+    })
+}
+
 const UNINSTALL_LIMIT: Duration = Duration::from_secs(300);
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]

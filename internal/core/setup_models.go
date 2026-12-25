@@ -35,7 +35,7 @@ func checkClientModel(model string) (string, error) {
 
 var clientModelPreferences = map[string][]string{
 	"claude-code":    {"claude-opus", "claude-sonnet", "claude"},
-	"codex":          {"codex", "gpt-"},
+	"codex":          {"gpt-", "codex"},
 	"claude-desktop": {"claude-opus", "claude-sonnet", "claude"},
 	"grok-build":     {"grok-code", "grok"},
 	"gemini-cli":     {"gemini"},
@@ -221,17 +221,16 @@ func geminiHelperBases() []string {
 	return bases
 }
 
+func smallModel(chosen string, candidates []string) string {
+	small := slices.DeleteFunc(chatNames(candidates), func(n string) bool { return modelTier(n) != 0 })
+	return cmp.Or(bestModelName(small), chosen)
+}
+
 func geminiHelpers(chosen string, candidates, served []string) []map[string]string {
 	if chosen == "" || chosen == ModelPlaceholder {
 		return []map[string]string{}
 	}
-	var small []string
-	for _, n := range chatNames(candidates) {
-		if modelTier(n) == 0 {
-			small = append(small, n)
-		}
-	}
-	target := cmp.Or(bestModelName(small), chosen)
+	target := smallModel(chosen, candidates)
 	rows := []map[string]string{}
 	for _, base := range geminiHelperBases() {
 		if slices.Contains(served, base) && !slices.ContainsFunc(geminiHelperModels[base], func(m string) bool { return !slices.Contains(served, m) }) {

@@ -1,16 +1,16 @@
 import type { ComponentChildren } from "preact";
-import { useCallback, useContext, useEffect, useState } from "preact/hooks";
+import { useCallback, useEffect, useState } from "preact/hooks";
 import { type CoreUpdate, problem } from "../api";
 import { BrandMark } from "../brand";
 import type { Reply } from "../host";
-import { matchesSearch, SettingsSearchContext } from "../parts";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { when } from "../time";
 import { Badge, Button, Notice, PageHead, useKit } from "../ui";
 import { CoreSettingsFrame, useCoreSettings } from "./coreSettings";
+import { settingField } from "./settingFields";
 import { SettingGroup } from "./settingGroup";
-import { type Field, FieldRows } from "./settingRows";
+import { FieldRows } from "./settingRows";
 
 const t = strings("updates.checks", {
   title: "Updates",
@@ -36,63 +36,17 @@ const t = strings("updates.checks", {
   updated: "Updated from {from} to {to} {when}.",
   rolledBack: "Went back from {from} to {to} {when}.",
   undone: "pluxy went back from {from} to {to} by itself {when}: {reason}.",
-  coreCheck: "Check for new pluxy versions every day",
-  coreCheckAbout:
-    "Once a day pluxy asks GitHub which release is the newest, and shows it here. It installs nothing until you press Update.",
   extensions: "Extensions",
-  updateCheck: "Check for updates every day",
-  updateCheckAbout:
-    "Once a day pluxy asks where each extension came from whether there is a newer version, or one that was withdrawn. It installs nothing by itself unless the next switch is on.",
-  autoUpdate: "Install verified updates by themselves",
-  autoUpdateAbout:
-    "Installs a newer version of a verified extension after the daily check. Others still wait for you on the Extensions page.",
-  checkOff: "Turn on Check for updates every day first.",
+  checkOff: "Turn on Check for extension updates every day first.",
   models: "Models",
-  catalogueRefresh: "Keep model prices and limits up to date",
-  catalogueRefreshAbout:
-    "Once a day pluxy reads models.dev for each model's price and limits, used for spend on Usage. Off: it uses the copy that came with this version.",
 });
-
-const extensionFields = (checkOn: boolean): Field[] => [
-  {
-    key: "packages.update_check",
-    kind: "switch",
-    name: t("updateCheck"),
-    about: t("updateCheckAbout"),
-  },
-  {
-    key: "packages.auto_update",
-    kind: "switch",
-    name: t("autoUpdate"),
-    about: t("autoUpdateAbout"),
-    disabled: checkOn ? undefined : t("checkOff"),
-  },
-];
-
-const coreFields = (): Field[] => [
-  {
-    key: "update.check",
-    kind: "switch",
-    name: t("coreCheck"),
-    about: t("coreCheckAbout"),
-  },
-];
-
-const modelFields = (): Field[] => [
-  {
-    key: "models.catalogue_refresh",
-    kind: "switch",
-    name: t("catalogueRefresh"),
-    about: t("catalogueRefreshAbout"),
-  },
-];
 
 export function UpdatesPage() {
   const core = useCoreSettings();
   return (
     <>
       <PageHead title={t("title")} />
-      <CoreSettingsFrame state={core} search>
+      <CoreSettingsFrame state={core}>
         {(settings) => {
           const rows = {
             settings,
@@ -104,13 +58,21 @@ export function UpdatesPage() {
           return (
             <>
               <PluxyVersion>
-                <FieldRows {...rows} fields={coreFields()} />
+                <FieldRows {...rows} fields={[settingField("update.check")]} />
               </PluxyVersion>
               <SettingGroup title={t("extensions")}>
-                <FieldRows {...rows} fields={extensionFields(settings.packages.update_check === true)} />
+                <FieldRows
+                  {...rows}
+                  fields={[
+                    settingField("packages.update_check"),
+                    settingField("packages.auto_update", {
+                      disabled: settings.packages.update_check === true ? undefined : t("checkOff"),
+                    }),
+                  ]}
+                />
               </SettingGroup>
               <SettingGroup title={t("models")}>
-                <FieldRows {...rows} fields={modelFields()} />
+                <FieldRows {...rows} fields={[settingField("models.catalogue_refresh")]} />
               </SettingGroup>
             </>
           );
@@ -124,7 +86,6 @@ const UNDER_WAY = ["installing", "restarting"];
 
 function PluxyVersion(props: { children: ComponentChildren }) {
   const { api, unauthorized } = useKit();
-  const search = useContext(SettingsSearchContext);
   const [view, setView] = useState<CoreUpdate>();
   const [error, setError] = useState<string>();
   const take = useCallback(
@@ -226,32 +187,29 @@ function PluxyVersion(props: { children: ComponentChildren }) {
     lastNotice,
   ].filter((n) => n !== null);
   const why = !view.install.updatable && view.install.why ? sentence(view.install.why) : undefined;
-  const shown = !search || matchesSearch(search, t("running"), view.version);
   return (
     <SettingGroup title={t("pluxy")}>
-      {shown && (
-        <div class="setting-row setting-piece update-hero" data-part="setting-row">
-          <span class="update-mark" aria-hidden="true">
-            <BrandMark />
-          </span>
-          <div class="update-what">
-            <div class="update-line">
-              <span class="setting-name">{t("running")}</span>
-              <span class="update-version">{view.version}</span>
-              {status}
-            </div>
-            {(why || view.checked_at) && (
-              <p class="update-meta">
-                {view.checked_at && (
-                  <span>{rich(t("checked", { when: "{when}" }), { when: when(view.checked_at) })}</span>
-                )}
-                {why && <span>{why}</span>}
-              </p>
-            )}
+      <div class="setting-row setting-piece update-hero" data-part="setting-row">
+        <span class="update-mark" aria-hidden="true">
+          <BrandMark />
+        </span>
+        <div class="update-what">
+          <div class="update-line">
+            <span class="setting-name">{t("running")}</span>
+            <span class="update-version">{view.version}</span>
+            {status}
           </div>
-          <div class="update-actions">{actions}</div>
+          {(why || view.checked_at) && (
+            <p class="update-meta">
+              {view.checked_at && (
+                <span>{rich(t("checked", { when: "{when}" }), { when: when(view.checked_at) })}</span>
+              )}
+              {why && <span>{why}</span>}
+            </p>
+          )}
         </div>
-      )}
+        <div class="update-actions">{actions}</div>
+      </div>
       {notices.length > 0 && <div class="setting-piece update-notices">{notices}</div>}
       {props.children}
     </SettingGroup>

@@ -19,9 +19,8 @@ const t = strings("anotherTool", {
   noAddress: "pluxy's address is not known yet.",
   thisComputer: "Only programs on this computer can reach it.",
   network:
-    "Check {remoteAccess} for an address to try from another computer. A firewall or your network settings may block the connection.",
-  remoteAccess: "Remote access",
-  otherProgramsLink: "Addresses for other programs",
+    "Check {access} for an address to try from another computer. A firewall or your network settings may block the connection.",
+  access: "Access",
   keyHeading: "Key",
   newKey: "New key",
   newKeySub: "Name it after the program that uses it",
@@ -332,21 +331,11 @@ export function AnotherToolPage() {
         <Icon name={network ? "wifi" : "computer"} size={14} />
         <span>
           {network
-            ? rich(t("network"), { remoteAccess: <a href="#/settings/remote">{t("remoteAccess")}</a> })
+            ? rich(t("network"), { access: <a href="#/settings/access">{t("access")}</a> })
             : t("thisComputer")}
         </span>
       </p>
     ) : null;
-  const foot = (
-    <>
-      {reach}
-      <a class="another-tool-foot-link" href="#/settings/network">
-        {t("otherProgramsLink")}
-        <Icon name="chevron" size={12} />
-      </a>
-    </>
-  );
-
   return (
     <article class="another-tool-page" data-part="another-tool-page">
       <PageHead title={t("title")} />
@@ -370,7 +359,7 @@ export function AnotherToolPage() {
               setSpeaks(s);
               setExample(s);
             }}
-            foot={foot}
+            foot={reach ?? undefined}
           />
         ) : (
           <div class="connection-card" data-part="connection-card">
@@ -378,7 +367,7 @@ export function AnotherToolPage() {
               <RowIcon name="globe" />
               <p class="connection-note">{t("noAddress")}</p>
             </div>
-            <div class="connection-foot">{foot}</div>
+            {reach && <div class="connection-foot">{reach}</div>}
           </div>
         )}
       </section>

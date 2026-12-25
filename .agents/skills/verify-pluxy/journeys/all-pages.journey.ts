@@ -108,13 +108,14 @@ export default async function (j: Journey) {
   }
 
   await visit("detail-accounts-list", () => mainNav(page).getByRole("link", { name: "Accounts", exact: true }).click());
-  const accountHrefs = await page.locator('[data-part="main"] a[href^="#/accounts/"]').evaluateAll((as) =>
+  const accountHrefs = await page.locator('[data-part="main"] a.al-name').evaluateAll((as) =>
     [...new Set(as.map((a) => a.getAttribute("href") ?? ""))],
   );
   note(`account links on Accounts: ${accountHrefs.join(", ")}`);
-  const accountHref = accountHrefs.find((h) => !/^#\/accounts\/(add|new)/.test(h) && !/sign-in/.test(h));
+  const accountHref = accountHrefs[0];
   if (accountHref) {
-    await visit("detail-account-page", () => page.locator(`[data-part="main"] a[href="${accountHref}"]`).first().click(), /#\/accounts\//);
+    await visit("detail-account-panel", () => page.locator(`[data-part="main"] a[href="${accountHref}"]`).first().click(), /pick=/);
+    await visit("detail-account-page", () => page.getByRole("link", { name: "All settings", exact: true }).click(), /#\/accounts\//);
   } else {
     results.push({ n: results.length + 1, label: "detail-account-page", hash: await hashNow(), ok: false, why: "no account link found" });
     note("FAIL detail-account-page: no account link found");

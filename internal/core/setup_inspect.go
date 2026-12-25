@@ -8,8 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/stdotwork/pluxy/management"
 )
 
 const inspectTimeout = 30 * time.Second
@@ -26,6 +29,8 @@ type toolSettings struct {
 	Fable        string `json:"fable"`
 
 	Models []json.RawMessage `json:"models"`
+
+	settingsLeft bool
 }
 
 func (c *Core) readTool(ctx context.Context, id, name, home string) (string, toolSettings, error) {
@@ -44,10 +49,24 @@ func (c *Core) readTool(ctx context.Context, id, name, home string) (string, too
 	if err := json.Unmarshal(p.readBack(), &s); err != nil {
 		return "", toolSettings{}, err
 	}
+	s.settingsLeft = p.SettingsLeft
 	return homePath(home, p.Targets[0].Target), s, nil
 }
 
-func (c *Core) inspectAddon(ctx context.Context, spec clientProbeSpec, home, coreURL string) (string, string) {
+type toolReading struct {
+	config       string
+	state        string
+	settingsLeft bool
+	keyID        string
+	model        string
+}
+
+func (r toolReading) writeTo(client *management.SetupClient) {
+	client.Config, client.State, client.SettingsLeft = r.config, r.state, r.settingsLeft
+	client.KeyID, client.Model = r.keyID, r.model
+}
+
+func (c *Core) inspectAddon(ctx context.Context, spec clientProbeSpec, home, coreURL string) toolReading {
 	ctx, cancel := context.WithTimeout(ctx, inspectTimeout)
 	defer cancel()
 	cfg, s, err := c.readTool(ctx, spec.id, spec.name, home)
@@ -55,23 +74,32 @@ func (c *Core) inspectAddon(ctx context.Context, spec clientProbeSpec, home, cor
 	cfg = cmp.Or(cfg, shown)
 	switch {
 	case errors.Is(err, errAddonNotInstalled):
-		return shown, stateNotConfigured
+		return toolReading{config: shown, state: stateNotConfigured}
 	case refusesTheFile(err):
-		return shown, stateRefused
+		return toolReading{config: shown, state: stateRefused}
 	case err != nil:
 		log.Printf("setup: reading %s through its add-on: %v", spec.name, err)
-		return shown, stateUnchecked
+		return toolReading{config: shown, state: stateUnchecked}
 	}
-	switch s.State {
-	case stateConfigured:
-		if !pointsAtCore(spec.id, s.BaseURL, coreURL) {
-			return cfg, stateNeedsUpdate
+	state := s.State
+	switch {
+	case state == stateConfigured && !pointsAtCore(spec.id, s.BaseURL, coreURL):
+		state = stateNeedsUpdate
+	case state != stateConfigured && state != stateNotConfigured && state != stateNeedsUpdate:
+		return toolReading{config: cfg, state: stateRefused}
+	}
+	if s.settingsLeft && state == stateNeedsUpdate {
+		state = stateNotConfigured
+	}
+	r := toolReading{config: cfg, state: state, settingsLeft: s.settingsLeft}
+	if state == stateConfigured {
+		r.model = checkedFileModel(s.fileModel(spec.id))
+		keys := c.Config().ClientKeys
+		if i := slices.IndexFunc(keys, func(k string) bool { return keySHA256(k) == s.KeySHA256 }); i >= 0 {
+			r.keyID = c.keyID(keys[i])
 		}
-		return cfg, stateConfigured
-	case stateNotConfigured, stateNeedsUpdate:
-		return cfg, s.State
 	}
-	return cfg, stateRefused
+	return r
 }
 
 func pointsAtCore(tool, address, coreURL string) bool {

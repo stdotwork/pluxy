@@ -21,7 +21,6 @@ import {
   ready,
   settingsNote,
   WINDOW_1M,
-  WINDOW_DEFAULT,
   withCoreModels,
   withRoleModel,
   withRoleOneM,
@@ -67,7 +66,7 @@ const t = strings("claudeCode", {
   sameAsSonnet: "Same as Sonnet",
   oneM: "1M context",
   oneMNoteDefault:
-    "Turning on 1M context writes [1m] after that model's name. While the auto-compact window is at its default, turning any switch on sets it to 1,000,000 tokens and turning every switch off returns it to 200,000; another number you enter below stays. Leave it off unless that model supports a 1M window.",
+    "Turning on 1M context writes [1m] after that model's name. While the auto-compact window is at its default, turning any switch on sets it to 1,000,000 tokens and turning every switch off returns it to {window}; another number you enter below stays. Leave it off unless that model supports a 1M window.",
   oneMNoteCustom:
     "Turning on 1M context writes [1m] after that model's name. Your auto-compact window stays at {window} tokens until you change it below. Leave it off unless that model supports a 1M window.",
   oneMNoteEntered:
@@ -80,7 +79,8 @@ const t = strings("claudeCode", {
   sameAsMain: "Same as the main model",
   context: "Context and auto-compaction",
   window: "Auto-compact window",
-  windowNote: "Tokens. 200000, or 1000000 with 1M context on; another number you enter is kept.",
+  windowNote:
+    "Tokens. Starts at the shortest window among the models above, from 200000 to 1000000; another number you enter is kept.",
   pct: "Compacts at (%)",
   pctNote: "90 unless you change it. A lower number compacts earlier.",
   disable: "Turn off auto-compaction",
@@ -151,11 +151,18 @@ export function ClaudeCodePage() {
         setAnswered(settings);
         if (!r.body) return;
         const core = r.body;
-        const next = withCoreModels(form, core);
+        const next = withCoreModels(
+          form,
+          core,
+          "max_context_tokens" in settings && !!settings.max_context_tokens,
+        );
         if (next === form) return;
         setForm((now) => (now === form ? next : now));
         setReplaced(core.replaced ?? []);
-        if (settings.state === "configured") return;
+        if (settings.state === "configured") {
+          setRead((now) => (now === form ? { ...now, windowDefault: next.windowDefault } : now));
+          return;
+        }
         setRead((now) => (now === form ? next : now));
         if (core.preselected !== undefined) setPreselected(core.preselected);
       },
@@ -197,8 +204,8 @@ export function ClaudeCodePage() {
     setForm((f) => withRoleOneM(f, role, on));
   };
   const oneMNote =
-    form.window === WINDOW_DEFAULT || form.window === WINDOW_1M
-      ? t("oneMNoteDefault")
+    form.window === form.windowDefault || form.window === WINDOW_1M
+      ? t("oneMNoteDefault", { window: form.windowDefault.toLocaleString("en-US") })
       : Number.isInteger(form.window) && form.window >= 100000 && form.window <= 1000000
         ? t("oneMNoteCustom", { window: form.window.toLocaleString("en-US") })
         : t("oneMNoteEntered");

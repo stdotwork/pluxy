@@ -239,7 +239,7 @@ test("sign-in says why core refused it, and keeps the words for the cases it alr
   };
   const off = await asked(403, error("remote_disabled", "remote management is off: ..."));
   expect(off).toBe(
-    "This pluxy answers only the computer it runs on. On that computer, open pluxy's panel and turn on Settings › Keys & access › Let other computers manage pluxy, or set \"management_allow_remote\": true in pluxy's config.json (run pluxy help there to see where the file is). pluxy picks the change up by itself, so then just sign in again.",
+    "This pluxy answers only the computer it runs on. On that computer, open pluxy's panel and turn on Settings › Access › Let other computers manage pluxy, or set \"management_allow_remote\": true in pluxy's config.json (run pluxy help there to see where the file is). pluxy picks the change up by itself, so then just sign in again.",
   );
   expect(
     await asked(
@@ -298,7 +298,7 @@ test("a sign-in code core refuses leaves the tab signed out and says what to do"
     return why;
   };
   expect(await asked(401, { error: { code: "unauthorized", message: "used" } })).toBe(
-    "This sign-in link was already used or is more than a minute old. Open the panel from the pluxy app again, or sign in with the management key.",
+    "This sign-in link was already used or is more than a minute old. Open the panel from the pluxy app or with pluxy panel again, or sign in with the management key.",
   );
   expect(await asked(403, { error: { code: "local_only", message: "taken only by pluxy's panel" } })).toBe(
     "The reply from pluxy was 403: taken only by pluxy's panel",

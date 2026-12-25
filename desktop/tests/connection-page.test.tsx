@@ -4,7 +4,7 @@ import { act } from "preact/test-utils";
 import type { ThemeState } from "../../ui/kit/theme/state";
 import { type Kit, KitContext } from "../../ui/kit/ui";
 import { ConnectionPage } from "../src/connection";
-import { addressKind, paneOf } from "../src/connectionCopy";
+import { addressKind, fullAddress, paneOf } from "../src/connectionCopy";
 import { FirstLaunch, NotRunning, NotRunningPane } from "../src/firstLaunch";
 import type {
   Background,
@@ -118,22 +118,33 @@ const never = () => new Promise<never>(() => {});
 const choices = (m: Awaited<ReturnType<typeof mount>>) =>
   all(m.root, "button").filter((b) => m.attr(b, "data-part") === "first-choice");
 
-const pickAnswer = (m: Awaited<ReturnType<typeof mount>>, title: string) => m.click(title);
+const HERE = "Set up pluxy on this computer";
+const HAVE = "I already have pluxy on another computer";
+const THERE = "Only manage it from here";
 
-test("the first launch screen is one question and three buttons, the recommended one first, with no fields", async () => {
+async function openThere(m: Awaited<ReturnType<typeof mount>>) {
+  await m.click(HAVE);
+  await m.click(THERE);
+}
+
+async function openDevice(m: Awaited<ReturnType<typeof mount>>) {
+  await m.click(HAVE);
+  await m.click("Use its accounts on this computer");
+}
+
+test("the first launch screen says what pluxy is and offers two ways on, the recommended one first, with no fields", async () => {
   const m = await mount(<FirstLaunch connection={view()} onChange={noop} />);
   expect(choices(m).map((b) => b.textContent)).toEqual([
-    "On this computerMost people pick this",
-    "On another computer",
-    "On this computer, as a device of my homeAnother computer of yours is your home and keeps the sign-ins.",
+    `${HERE}Most people pick thisNext, add an AI account and connect your coding tools.`,
+    `${HAVE}A server, or your other laptop.`,
   ]);
   expect(m.labels()).toEqual(choices(m).map((b) => b.textContent));
-  expect(choices(m).map((b) => m.attr(b, "aria-expanded"))).toEqual([undefined, "false", undefined]);
+  expect(choices(m).map((b) => m.attr(b, "aria-expanded"))).toEqual([undefined, "false"]);
   expect(all(m.root, "input")).toEqual([]);
   expect(all(m.root, "form")).toEqual([]);
   for (const tag of ["select", "textarea", "details", "summary", "a"])
     expect(all(m.root, tag).length).toBe(0);
-  expect(m.text()).toContain("Where should pluxy run?");
+  expect(m.text()).toContain("pluxy keeps your AI subscriptions and API keys in one place.");
   expect(all(m.root, "li").map((li) => li.textContent)).toEqual([
     "Where it runs",
     "Accounts",
@@ -144,13 +155,13 @@ test("the first launch screen is one question and three buttons, the recommended
   expect(m.commands("connection_set")).toEqual([]);
 });
 
-test("a damaged settings file shows as one quiet line above the three buttons", async () => {
+test("a damaged settings file shows as one quiet line above the buttons", async () => {
   const m = await mount(
     <FirstLaunch connection={view({ error: "expected value at line 1" })} onChange={noop} />,
   );
   expect(m.text()).toContain("The app could not read its saved settings, so it is starting fresh.");
   expect(m.text()).not.toContain("expected value at line 1");
-  expect(choices(m)).toHaveLength(3);
+  expect(choices(m)).toHaveLength(2);
 });
 
 test("On this computer acts at once with only the mode, shows the starting card until pluxy answers, and hands over the reply", async () => {
@@ -161,7 +172,7 @@ test("On this computer acts at once with only the mode, shows the starting card 
     ...settings({ core_versions: versions({ bundled: { version: "0.1.0" }, selected: "0.1.0" }) }),
     connection_set: () => new Promise<Connection>((resolve) => (answer = resolve)),
   });
-  await m.click("On this computer");
+  await m.click(HERE);
   expect(m.commands("connection_set")).toEqual([{ change: { mode: "managed" } }]);
   expect(m.text()).toContain("Setting up pluxy on this computer…");
   expect(m.labels()).toEqual([]);
@@ -186,7 +197,7 @@ test("As a device of my home starts pluxy here like On this computer, then opens
     <FirstLaunch connection={view()} onChange={(c) => changed.push({ c, hash: location.hash })} />,
     { connection_set: () => new Promise<Connection>((resolve) => (answer = resolve)) },
   );
-  await m.click("On this computer, as a device of my home");
+  await openDevice(m);
   expect(m.commands("connection_set")).toEqual([{ change: { mode: "managed" } }]);
   expect(m.text()).toContain("Setting up pluxy on this computer…");
   expect(location.hash).toBe("");
@@ -199,20 +210,20 @@ test("a refused start as a device leaves the address alone and says why", async 
   const m = await mount(<FirstLaunch connection={view()} onChange={noop} />, {
     connection_set: () => Promise.reject("the app is quitting"),
   });
-  await m.click("On this computer, as a device of my home");
+  await openDevice(m);
   expect(m.text()).toContain("The app is quitting.");
   expect(location.hash).toBe("");
-  expect(choices(m)).toHaveLength(3);
+  expect(choices(m)).toHaveLength(4);
 });
 
-test("a start the native side refuses goes back to the three buttons with the reason in plain words", async () => {
+test("a start the native side refuses goes back to the buttons with the reason in plain words", async () => {
   const m = await mount(<FirstLaunch connection={view()} onChange={noop} />, {
     connection_set: () => Promise.reject("the app is quitting"),
   });
-  await m.click("On this computer");
+  await m.click(HERE);
   expect(m.text()).toContain("The app is quitting.");
-  expect(choices(m)).toHaveLength(3);
-  expect(m.text()).toContain("Where should pluxy run?");
+  expect(choices(m)).toHaveLength(2);
+  expect(m.text()).toContain("Welcome to pluxy");
 });
 
 test("On this computer starts again after a refusal, and clears the reason while it starts", async () => {
@@ -220,30 +231,28 @@ test("On this computer starts again after a refusal, and clears the reason while
   const m = await mount(<FirstLaunch connection={view()} onChange={noop} />, {
     connection_set: () => (refuse ? Promise.reject("the app is quitting") : never()),
   });
-  await m.click("On this computer");
+  await m.click(HERE);
   expect(m.text()).toContain("The app is quitting.");
   refuse = false;
-  await m.click("On this computer");
+  await m.click(HERE);
   expect(m.commands("connection_set")).toHaveLength(2);
   expect(m.text()).not.toContain("The app is quitting.");
   expect(m.text()).toContain("Setting up pluxy on this computer…");
 });
 
-test("opening On another computer after a refused start shows that form's own message, not the start's", async () => {
+test("the address form shows its own message inside it, apart from a refused start's", async () => {
   const m = await mount(<FirstLaunch connection={view()} onChange={noop} />, {
     connection_set: () => Promise.reject("the app is quitting"),
     key_entry: (): KeyEntryResult => ({ status: "wrong_key", connection: view() }),
   });
-  await m.click("On this computer");
+  await m.click(HERE);
   expect(m.text()).toContain("The app is quitting.");
-  await m.click("On another computer");
-  expect(m.text()).not.toContain("The app is quitting.");
+  await openThere(m);
   await m.input("Address", "https://pluxy.example");
   await m.submit();
-  expect(m.text()).toContain("That pluxy refused the key. Check it and try again.");
-  expect(m.text()).not.toContain("The app is quitting.");
-  await m.click("On another computer");
-  expect(m.text()).not.toContain("The app is quitting.");
+  const form = all(m.root, "form")[0] as FakeNode;
+  expect(form.textContent).toContain("That pluxy refused the key. Check it and try again.");
+  expect(form.textContent).not.toContain("The app is quitting.");
 });
 
 test("the address decides the mode the native side holds it to, and anything it would refuse is refused first", () => {
@@ -275,29 +284,47 @@ test("the address decides the mode the native side holds it to, and anything it 
   expect(kind("http://localhost.:8317")).toEqual([true, "local"]);
   expect(kind("http://LOCALHOST..:8317")).toEqual([true, "remote"]);
   expect(kind("ftp://pluxy.example")).toEqual([false, undefined]);
-  expect(kind("pluxy.example")).toEqual([false, undefined]);
+  expect(kind("pluxy.example")).toEqual([true, "remote"]);
+  expect(kind("not an address")).toEqual([false, undefined]);
   expect(kind("")).toEqual([false, undefined]);
+});
+
+test("an address typed without http:// gets the one pluxy most likely answers at, and the form says which", () => {
+  for (const [typed, full] of [
+    ["my-server", "http://my-server:7589"],
+    ["my-server:8317", "http://my-server:8317"],
+    ["192.168.1.20", "http://192.168.1.20:7589"],
+    ["localhost", "http://localhost:7589"],
+    ["home-server.tail1234.ts.net", "http://home-server.tail1234.ts.net:7589"],
+    ["pluxy.example", "https://pluxy.example"],
+    ["https://pluxy.example", "https://pluxy.example"],
+    ["http://my-server", "http://my-server"],
+  ] as const)
+    expect(fullAddress(typed)).toBe(full);
+  expect(addressKind("my-server").hint).toStartWith("Connects to http://my-server:7589.");
+  expect(addressKind("pluxy.example").hint).toBe("Connects to https://pluxy.example.");
+  expect(addressKind("https://pluxy.example").hint).toBeUndefined();
 });
 
 async function connectStep(handlers: Handlers = {}) {
   const changed: Connection[] = [];
   const m = await mount(<FirstLaunch connection={view()} onChange={(c) => changed.push(c)} />, handlers);
-  await pickAnswer(m, "On another computer");
+  await openThere(m);
   return { m, changed };
 }
 
 test("On another computer grows the address under it, warns only about plain http and what is not an address, and folds again when pressed again", async () => {
   const { m } = await connectStep();
-  expect(choices(m).map((b) => m.attr(b, "aria-expanded"))).toEqual([undefined, "true", undefined]);
+  expect(choices(m).map((b) => m.attr(b, "aria-expanded"))).toEqual([undefined, "true", undefined, "true"]);
   expect(m.commands("connection_set")).toEqual([]);
   const address = () => all(m.root, "input")[0] as FakeNode;
   const hints = () => all(m.root, "small").filter((s) => m.attr(s, "class") === "hint");
-  expect(m.attr(address(), "placeholder")).toBe("https://pluxy.example");
+  expect(m.attr(address(), "placeholder")).toBe("my-server");
   expect(hints()).toEqual([]);
   expect((m.button("Connect") as FakeNode).disabled).toBe(true);
-  await m.input("Address", "pluxy.example");
+  await m.input("Address", "my server");
   expect(hints().map((h) => h.textContent)).toEqual([
-    "Start with https:// or http://, then the computer's name or number.",
+    "Type the computer's name or number, such as my-server or 192.168.1.20.",
   ]);
   expect((m.button("Connect") as FakeNode).disabled).toBe(true);
   await m.input("Address", "http://127.0.0.1:8317");
@@ -315,8 +342,8 @@ test("On another computer grows the address under it, warns only about plain htt
   await m.input("Address", "http://pluxy.example");
   expect(m.text()).toContain("On another computer, over plain http.");
   expect((m.button("Connect") as FakeNode).disabled).toBe(false);
-  await pickAnswer(m, "On another computer");
-  expect(choices(m).map((b) => m.attr(b, "aria-expanded"))).toEqual([undefined, "false", undefined]);
+  await m.click(THERE);
+  expect(choices(m).map((b) => m.attr(b, "aria-expanded"))).toEqual([undefined, "true", undefined, "false"]);
   expect(all(m.root, "input")).toEqual([]);
   expect(m.text()).not.toContain("Next, a window asks for its management key.");
   expect(m.labels()).not.toContain("Connect");
@@ -819,8 +846,8 @@ test("a clean desktop without a bundled program explains how to install pluxy an
       key_entry: { status: "signed_in", connection: local } satisfies KeyEntryResult,
     }),
   );
-  const choice = m.button("On this computer").textContent;
-  await m.click("On this computer");
+  const choice = m.button(HERE).textContent;
+  await m.click(HERE);
   expect(m.commands("connection_set")).toEqual([{ change: { mode: "managed" } }]);
   expect(changed).toEqual([missing]);
   const screen = notRunning(need(changed[0], "no reply"), onChange);
@@ -1006,7 +1033,6 @@ test("for a pluxy the app only connects to, Starting pluxy is not drawn, and its
   expect(local.text()).not.toContain("Starting pluxy");
   const generalRemote = await mount(appRows(remote), settings());
   expect(rows(generalRemote).map((r) => r.name)).toEqual(["Open at sign-in", "When you close the window"]);
-  await openInfo(row(generalRemote, "When you close the window").node);
   expect(generalRemote.text()).toContain(
     "pluxy keeps running either way; this only decides whether the app stays in the tray.",
   );
@@ -1126,7 +1152,6 @@ test("Start in the tray is off until Open at sign-in is on, and the row says why
   const m = await mount(appRows(running), settings());
   const tray = row(m, "Start in the tray");
   expect(tray.node.textContent).toContain("Turn on Open at sign-in first.");
-  await openInfo(tray.node, "About Start in the tray");
   expect(tray.node.textContent).toContain("At sign-in, starts in the tray instead of opening this window.");
   expect(all(tray.node, "fieldset").some((f) => f.disabled)).toBe(true);
   const on = await mount(appRows(running), settings({ startup_get: startup({ autostart_enabled: true }) }));
@@ -1283,7 +1308,6 @@ test("Keep pluxy running asks the native side to turn the service on or off, and
     }),
   );
   const keep = () => row(m, "Keep pluxy running when the app is closed");
-  await openInfo(keep().node);
   expect(keep().node.textContent).toContain(
     "Runs pluxy as a background service of your user, so your coding tools keep working with the app closed. It starts when the computer starts and comes back if it stops.",
   );
@@ -1323,7 +1347,6 @@ test("Keep pluxy running names another pluxy's background service and offers a b
   await m.click("Remove it");
   expect(m.commands("background_remove_taken").length).toBe(1);
   expect(keep().node.textContent).not.toContain("Another pluxy already runs in the background");
-  await openInfo(keep().node);
   expect(keep().node.textContent).toContain("Runs pluxy as a background service of your user");
   expect(all(keep().node, "input").length).toBe(1);
 });
@@ -1493,7 +1516,6 @@ test("while pluxy runs in the background, the page says quitting leaves it runni
   );
   expect(m.text()).toContain("pluxy runs in the background and keeps running when you quit the app.");
   expect(m.text()).not.toContain("This app runs pluxy and stops it when you quit the app.");
-  await openInfo(row(m, "When you close the window").node);
   expect(row(m, "When you close the window").node.textContent).toContain(
     "pluxy keeps running either way; this only decides whether the app stays in the tray.",
   );
@@ -1676,12 +1698,12 @@ test("On another computer looks on the Tailscale network only when asked, and a 
   const m = await mount(<FirstLaunch connection={view()} onChange={noop} />, {
     tailscale_pluxy_machines: () => found(),
   });
-  await m.click("On another computer");
+  await openThere(m);
   expect(m.commands("tailscale_pluxy_machines")).toEqual([]);
   await m.click("Look on my Tailscale network");
   expect(m.commands("tailscale_pluxy_machines")).toHaveLength(1);
   expect(m.labels()).toContain("studio, https://studio.tail1234.ts.net");
-  expect(m.labels().some((l) => l.includes("laptop") || l.includes("100.64.0.7"))).toBe(false);
+  expect(m.labels().some((l) => l.startsWith("laptop") || l.includes("100.64.0.7"))).toBe(false);
   await m.click("studio, https://studio.tail1234.ts.net");
   const address = all(m.root, "input")[0];
   expect(address?.value).toBe("https://studio.tail1234.ts.net");
@@ -1691,7 +1713,7 @@ test("when the Tailscale network has no pluxy to manage, or cannot be read, the 
   const none = await mount(<FirstLaunch connection={view()} onChange={noop} />, {
     tailscale_pluxy_machines: () => found({ machines: [] }),
   });
-  await none.click("On another computer");
+  await openThere(none);
   await none.click("Look on my Tailscale network");
   expect(none.text()).toContain("No pluxy you can manage was found on your Tailscale network.");
   expect(all(none.root, "input")).toHaveLength(1);
@@ -1701,7 +1723,7 @@ test("when the Tailscale network has no pluxy to manage, or cannot be read, the 
     tailscale_pluxy_machines: () =>
       found({ state: "not_installed", message: "Tailscale is not installed here.", machines: [] }),
   });
-  await off.click("On another computer");
+  await openThere(off);
   await off.click("Look on my Tailscale network");
   expect(off.text()).toContain("Tailscale is not installed here.");
   restoreDom();
@@ -1709,7 +1731,34 @@ test("when the Tailscale network has no pluxy to manage, or cannot be read, the 
   const broken = await mount(<FirstLaunch connection={view()} onChange={noop} />, {
     tailscale_pluxy_machines: () => Promise.reject("refused"),
   });
-  await broken.click("On another computer");
+  await openThere(broken);
   await broken.click("Look on my Tailscale network");
   expect(broken.text()).toContain("Could not look on the Tailscale network.");
+});
+
+test("a start stopped by a damaged settings file or a taken address says so plainly and offers the one repair", async () => {
+  const stopped = (repair?: "settings" | "address") =>
+    view({
+      mode: "managed",
+      core: { state: "stopped", version: "0.1.0", detail: "exit status 1", repair, background: false },
+    });
+  const damaged = stopped("settings");
+  const taken = stopped("address");
+  expect([paneOf(damaged)?.heading, paneOf(damaged)?.primary]).toEqual([
+    "pluxy cannot read its settings",
+    "repair-settings",
+  ]);
+  expect([paneOf(taken)?.heading, paneOf(taken)?.primary]).toEqual([
+    "Another program is using pluxy's address",
+    "repair-address",
+  ]);
+  expect(paneOf(stopped())?.primary).toBe("start");
+  const changed: Connection[] = [];
+  const m = await mount(<NotRunningPane connection={taken} onChange={(c) => changed.push(c)} />, {
+    core_repair: () => running,
+  });
+  await m.click("Use a free address");
+  expect(m.commands("core_repair")).toEqual([{}]);
+  expect(m.commands("core_start")).toEqual([]);
+  expect(changed).toEqual([running]);
 });

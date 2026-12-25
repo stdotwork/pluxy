@@ -39,6 +39,7 @@ const (
 	pollAtLeast     = time.Second
 	helloWithin     = 10 * time.Second
 	sendWithin      = 10 * time.Second
+	stopWithin      = 500 * time.Millisecond
 	maxPending      = 16
 	maxPendingPer   = 4
 	maxName         = 64
@@ -123,6 +124,18 @@ func (p *peer) send(ctx context.Context, m any) error {
 	ctx, cancel := context.WithTimeout(ctx, sendWithin)
 	defer cancel()
 	return wsjson.Write(ctx, p.ws, m)
+}
+
+func waitUntilDone(ctx context.Context, f func()) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f()
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
 }
 
 type handler func(ctx context.Context, body json.RawMessage) error

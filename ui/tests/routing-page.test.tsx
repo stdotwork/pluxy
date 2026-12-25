@@ -7,7 +7,7 @@ import { RoutingPage } from "../kit/pages/routing";
 import { RoutingRulesPage } from "../kit/pages/routingRulesPage";
 import { forgetWindows } from "../kit/parts";
 import { type Kit, KitContext } from "../kit/ui";
-import { all, button, type FakeNode, mountIn, openInfo, restoreDom, settle } from "./fakeDom";
+import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
 import { RefreshFrame } from "./refreshFrame";
 import { SETTINGS_SCHEMA } from "./settingsSchema";
 
@@ -246,21 +246,21 @@ test("with no accounts the order says to add one first, and links to the page th
   expect(add && attr(add, "href")).toBe("#/add-account");
 });
 
-test("Rules rows show JSON or YAML config keys matching the file format", async () => {
-  const json = await mountRules();
-  expect(json.text()).not.toContain("routing.disable_cooling");
-  await openInfo(json.root);
-  expect(json.text()).toContain("routing.disable_cooling");
-  expect(json.text()).toContain("routing.request_retry");
-  expect(json.text()).toContain("routing.max_wait_ms");
-  expect(json.text()).toContain("routing.max_accounts");
-  expect(json.text()).toContain("routing.transient_error_cooldown_ms");
-  expect(json.text()).toContain("routing.quota_response_mode");
+const configKeys = (root: FakeNode) =>
+  all(root, "span").flatMap((n) => (attr(n, "class") === "setting-name" ? [attr(n, "title")] : []));
 
+test("Rules rows carry JSON or YAML config keys matching the file format", async () => {
+  const json = await mountRules();
+  for (const key of [
+    "routing.disable_cooling",
+    "routing.pause_provider_after",
+    "routing.nonstream_keepalive_ms",
+    "routing.timeouts.total_ms",
+  ])
+    expect(configKeys(json.root)).toContain(key);
   const yaml = await mountRules({ "GET /config": ok({ format: "yaml", hash: "x", content: "" }) });
-  await openInfo(yaml.root);
-  expect(yaml.text()).toContain("routing.cooldown.disable-cooling");
-  expect(yaml.text()).toContain("routing.retry.request-retry");
+  expect(configKeys(yaml.root)).toContain("routing.cooldown.disable-cooling");
+  expect(configKeys(yaml.root)).toContain("routing.retry.request-retry");
 });
 
 test("the provider pause, tries per AI service and waiting-answer rules show core's values and send theirs", async () => {
@@ -269,13 +269,6 @@ test("the provider pause, tries per AI service and waiting-answer rules show cor
   const tries = byLabel(page.root, "input", "Tries at one AI service per round");
   const keepalive = byLabel(page.root, "input", "Keep a waiting answer open (seconds)");
   expect([pause.value, tries.value, keepalive.value]).toEqual(["5", "3", "15"]);
-  await openInfo(page.root);
-  for (const key of [
-    "routing.pause_provider_after",
-    "routing.max_provider_attempts",
-    "routing.nonstream_keepalive_ms",
-  ])
-    expect(page.text()).toContain(key);
 
   await enter(pause, "0");
   await enter(tries, "1.5");
@@ -318,9 +311,6 @@ test("upstream time limits show defaults when absent and saved values when set",
   const idle = byLabel(defaults.root, "input", "Longest pause while an answer is coming in (seconds)");
   const total = byLabel(defaults.root, "input", "Longest total time for an answer (seconds)");
   expect([header.value, idle.value, total.value]).toEqual(["60", "300", "600"]);
-  await openInfo(defaults.root);
-  for (const key of ["routing.timeouts.header_ms", "routing.timeouts.idle_ms", "routing.timeouts.total_ms"])
-    expect(defaults.text()).toContain(key);
   await defaults.unmount();
 
   const saved = await mountRules({
@@ -1376,6 +1366,52 @@ test("the page opens on the model asked for most, and a tool brings the one it a
   await settle();
   expect(combobox(page.root, "Model").textContent).toBe("claude-x");
   expect(rows(page.root).map(([id]) => id)).toEqual(["a2"]);
+});
+
+const textField = (root: FakeNode, label: string) => {
+  const found = all(root, "label").find((l) => text(l, "span").includes(label));
+  const input = found && all(found, "input")[0];
+  if (!input) throw new Error(`no field ${label}`);
+  return input;
+};
+const send = async (node: FakeNode, type: string) => {
+  await act(async () => {
+    node.dispatchEvent(new Event(type));
+  });
+  await settle();
+};
+
+test("text typed in the picture's fields outlives a redraw, and leaving a field unchanged shows what was asked", async () => {
+  const page = await mount({
+    ...SERVED,
+    "GET /route?model=claude-x": ok(plan({ order: [step("a1")] })),
+    "GET /route?model=typed": ok(plan({ model: "typed", order: [step("a2")] })),
+    "GET /route?model=typed&session=talk": ok(plan({ model: "typed", order: [step("g1")] })),
+  });
+  await settle();
+  const refresh = async () => press(button(page.root, "Refresh"));
+  const model = textField(page.root, "Model name");
+  expect(model.value).toBe("claude-x");
+  model.value = "typed ";
+  await send(model, "input");
+  await refresh();
+  expect(model.value).toBe("typed ");
+  await send(model, "change");
+  expect(model.value).toBe("typed");
+  expect(rows(page.root).map(([id]) => id)).toEqual(["a2"]);
+
+  const session = textField(page.root, "Conversation");
+  session.value = "talk";
+  await send(session, "input");
+  await refresh();
+  expect(session.value).toBe("talk");
+  await send(session, "change");
+  expect(rows(page.root).map(([id]) => id)).toEqual(["g1"]);
+
+  model.value = "";
+  await send(model, "input");
+  await send(model, "blur");
+  expect(model.value).toBe("typed");
 });
 
 test("the picture lists the accounts in core's order with why, then the resting ones with when they are back", async () => {

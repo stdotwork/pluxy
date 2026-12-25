@@ -1,10 +1,12 @@
 package packages
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"os"
 	"path/filepath"
@@ -17,7 +19,10 @@ import (
 	"github.com/stdotwork/pluxy/internal/private"
 )
 
-const StateFile = "packages.json"
+const (
+	StateFile = "packages.json"
+	stateCopy = "packages-copy.json"
+)
 
 const StateFormat = 0
 
@@ -96,28 +101,60 @@ type stateFile struct {
 }
 
 func LoadState(dir string) (s State, ok bool, err error) {
-	b, err := private.ReadFile(filepath.Join(dir, StateFile))
+	path, second := filepath.Join(dir, StateFile), filepath.Join(dir, stateCopy)
+	b, err := private.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return State{}, false, nil
 	}
 	if err != nil {
 		return nil, false, err
 	}
+	s, err = parseState(path, b)
+	kept, copyErr := private.ReadFile(second)
+	if err == nil {
+		if !bytes.Equal(b, kept) {
+			writeCopy(dir, b)
+		}
+		return s, true, nil
+	}
+	if errors.Is(err, errOtherFormat) || copyErr != nil {
+		return nil, false, err
+	}
+	s, copyErr = parseState(second, kept)
+	if copyErr != nil {
+		return nil, false, err
+	}
+	if werr := private.WritePath(path, kept, private.WriteOptions{}); werr != nil {
+		log.Printf("error: %v", werr)
+	}
+	log.Printf("%v; the installed extensions are taken from its copy, %s", err, second)
+	return s, true, nil
+}
+
+var errOtherFormat = errors.New("written by another version of pluxy")
+
+func parseState(path string, b []byte) (State, error) {
 	var f stateFile
 	if err := json.Unmarshal(b, &f); err != nil {
-		return nil, false, fmt.Errorf("%s: %w", filepath.Join(dir, StateFile), err)
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	if f.Format != StateFormat {
-		return nil, false, fmt.Errorf("%s has format %d; this core reads %d", filepath.Join(dir, StateFile), f.Format, StateFormat)
+		return nil, fmt.Errorf("%s has format %d; this core reads %d: %w", path, f.Format, StateFormat, errOtherFormat)
 	}
-	s = State{}
+	s := State{}
 	for _, in := range f.Packages {
 		if !host.ValidID(in.ID) || !host.ValidVersion(in.Version) || !validFolder(in.Version, in.Folder) || s[in.ID].ID != "" || !in.Previous.valid(in.Version) {
-			return nil, false, fmt.Errorf("%s: package %q %q is not valid or is listed twice", filepath.Join(dir, StateFile), in.ID, in.Version)
+			return nil, fmt.Errorf("%s: package %q %q is not valid or is listed twice", path, in.ID, in.Version)
 		}
 		s[in.ID] = in
 	}
-	return s, true, nil
+	return s, nil
+}
+
+func writeCopy(dir string, b []byte) {
+	if err := private.WritePath(filepath.Join(dir, stateCopy), b, private.WriteOptions{}); err != nil {
+		log.Printf("error: the copy of %s is not written: %v", filepath.Join(dir, StateFile), err)
+	}
 }
 
 func SaveState(dir string, s State) error {
@@ -134,5 +171,10 @@ func SaveState(dir string, s State) error {
 		return err
 	}
 	defer root.Close()
-	return private.Write(root, dir, "."+StateFile+".tmp-", StateFile, append(b, '\n'), private.WriteOptions{})
+	b = append(b, '\n')
+	if err := private.Write(root, dir, "."+StateFile+".tmp-", StateFile, b, private.WriteOptions{}); err != nil {
+		return err
+	}
+	writeCopy(dir, b)
+	return nil
 }

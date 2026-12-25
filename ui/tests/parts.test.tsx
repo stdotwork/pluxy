@@ -19,7 +19,6 @@ import {
   Phases,
   type RunFix,
   SettingRow,
-  SettingsSearchContext,
   StatePane,
   useFix,
   useNaming,
@@ -862,40 +861,6 @@ test("a 401 reply or empty error string never says Saved, and 401 asks to sign i
   expect(m.text()).toContain("Saved");
   expect(input.checked).toBe(true);
   await m.unmount();
-});
-
-test("a Settings page's search keeps the rows that hold every word, in the name, sentence, note or key", async () => {
-  const rows = () => (
-    <>
-      <SettingRow
-        name="Log every request"
-        description="Keeps each request's log."
-        configKey="logs.request_log"
-      >
-        <input />
-      </SettingRow>
-      <SettingRow name="Outbound proxy" description="Send requests through this proxy.">
-        <input />
-      </SettingRow>
-      <SettingRow name="Address" note="Takes effect the next time pluxy starts.">
-        <input />
-      </SettingRow>
-    </>
-  );
-  const names = (query: string) =>
-    plain(
-      renderToString(<SettingsSearchContext.Provider value={query}>{rows()}</SettingsSearchContext.Provider>),
-    );
-  expect(names("")).toContain("Log every request");
-  expect(names("")).toContain("Outbound proxy");
-  expect(names("PROXY through")).toContain("Outbound proxy");
-  expect(names("PROXY through")).not.toContain("Log every request");
-  expect(names("proxy log")).not.toContain("Outbound proxy");
-  expect(names("proxy log")).not.toContain("Log every request");
-  expect(names("request_log")).toContain("Log every request");
-  expect(names("request_log")).not.toContain("Address");
-  expect(names("starts")).toContain("Address");
-  expect(names("starts")).not.toContain("Outbound proxy");
 });
 
 test("a setting that worked keeps its value; a disabled one says why", async () => {

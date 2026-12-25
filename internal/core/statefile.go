@@ -52,24 +52,28 @@ func (f *stateFile) load(v any) bool {
 }
 
 func (f *stateFile) save(v any) {
+	if err := f.write(v); err != nil {
+		log.Printf("error: %s: %v", f.what, err)
+	}
+}
+
+func (f *stateFile) write(v any) error {
 	data, err := json.Marshal(v)
 	if err != nil {
-		log.Printf("error: %s: %v", f.what, err)
-		return
+		return err
 	}
 	b, err := json.MarshalIndent(stateDoc{V: f.version, Data: data}, "", "  ")
 	if err != nil {
-		log.Printf("error: %s: %v", f.what, err)
-		return
+		return err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if bytes.Equal(b, f.saved) {
-		return
+		return nil
 	}
 	if err := private.WritePath(f.path, b, private.WriteOptions{}); err != nil {
-		log.Printf("error: %s: saving %s: %v", f.what, f.path, err)
-		return
+		return fmt.Errorf("saving %s: %w", f.path, err)
 	}
 	f.saved = b
+	return nil
 }

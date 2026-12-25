@@ -417,7 +417,6 @@
 
   .setting-why {
     flex-basis: 100%;
-    text-align: end;
   }
 
   .setting-error {
@@ -450,15 +449,10 @@
     .setting-control {
       justify-content: flex-start;
     }
-
-    .setting-why {
-      text-align: start;
-    }
   }
 
   .tool-row {
     container-type: inline-size;
-    border-bottom: var(--px-shape-border) solid var(--px-color-border);
   }
 
   .tool-line {

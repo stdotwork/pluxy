@@ -35,6 +35,7 @@ export interface Form {
   startup: string;
   subagent: string;
   window: number;
+  windowDefault: number;
   pct: number;
   disable: boolean;
 }
@@ -45,6 +46,7 @@ export const fresh = (): Form => ({
   startup: "opus",
   subagent: "",
   window: WINDOW_DEFAULT,
+  windowDefault: WINDOW_DEFAULT,
   pct: 90,
   disable: false,
 });
@@ -65,18 +67,18 @@ export function fromFile(r: ReadBack): Form {
   return f;
 }
 
-const windowForOneM = (window: number, models: Record<Role, string>, oneM: Record<Role, boolean>): number => {
+const windowForOneM = (f: Form, models: Record<Role, string>, oneM: Record<Role, boolean>): number => {
   const any = ROLES.some((r) => (r !== "fable" || models[r].trim() !== "") && oneM[r]);
-  if (window === WINDOW_DEFAULT && any) return WINDOW_1M;
-  if (window === WINDOW_1M && !any) return WINDOW_DEFAULT;
-  return window;
+  if (f.window === f.windowDefault && any) return WINDOW_1M;
+  if (f.window === WINDOW_1M && !any) return f.windowDefault;
+  return f.window;
 };
 
 export function withRoleModel(f: Form, role: Role, model: string): Form {
   const models = { ...f.models, [role]: model };
   if (role === "fable" && model.trim() === "" && f.oneM.fable) {
     const oneM = { ...f.oneM, fable: false };
-    return { ...f, models, oneM, window: windowForOneM(f.window, models, oneM) };
+    return { ...f, models, oneM, window: windowForOneM(f, models, oneM) };
   }
   return { ...f, models };
 }
@@ -84,7 +86,7 @@ export function withRoleModel(f: Form, role: Role, model: string): Form {
 export function withRoleOneM(f: Form, role: Role, on: boolean): Form {
   if (role === "fable" && f.models.fable.trim() === "") return f;
   const oneM = { ...f.oneM, [role]: on };
-  return { ...f, oneM, window: windowForOneM(f.window, f.models, oneM) };
+  return { ...f, oneM, window: windowForOneM(f, f.models, oneM) };
 }
 
 const bare = (model: string) => model.trim().replace(/(\s*\[1m\])+$/i, "");
@@ -107,7 +109,7 @@ export type Replaced = ClientModelChange;
 
 export const isRole = (name: string): name is Role => ROLES.some((r) => r === name);
 
-export function withCoreModels(f: Form, core: ClaudeCodeModels): Form {
+export function withCoreModels(f: Form, core: ClaudeCodeModels, windowInFile = false): Form {
   const models = { ...f.models };
   let changed = false;
   for (const role of ROLES) {
@@ -118,8 +120,17 @@ export function withCoreModels(f: Form, core: ClaudeCodeModels): Form {
   }
   const startup = core.startup_model === f.startup.trim() ? f.startup : core.startup_model;
   const subagent = core.subagent_model === f.subagent.trim() ? f.subagent : core.subagent_model;
-  if (!changed && startup === f.startup && subagent === f.subagent) return f;
-  return { ...f, models, startup, subagent };
+  const windowDefault = core.max_context_tokens ?? f.windowDefault;
+  const window = windowInFile ? f.window : windowDefault;
+  if (
+    !changed &&
+    startup === f.startup &&
+    subagent === f.subagent &&
+    windowDefault === f.windowDefault &&
+    window === f.window
+  )
+    return f;
+  return { ...f, models, startup, subagent, window, windowDefault };
 }
 
 export interface PickerRow {

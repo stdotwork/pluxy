@@ -14,7 +14,6 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -246,11 +245,6 @@ func listenAddress(configured string, want listenFlag) string {
 	return net.JoinHostPort(host, strconv.Itoa(want.port))
 }
 
-func portInUse(err error) bool {
-	const wsaeaddrinuse = syscall.Errno(10048)
-	return errors.Is(err, syscall.EADDRINUSE) || runtime.GOOS == "windows" && errors.Is(err, wsaeaddrinuse)
-}
-
 func listen(addr string, fd int) (net.Listener, error) {
 	if fd < 0 {
 		return net.Listen("tcp", addr)
@@ -394,25 +388,24 @@ func setupTarget(local, configArg, listen string, moved bool) string {
 
 func firstKeyLines(panelBuilt bool, local, target, key string) []string {
 	rotate := "pluxy key rotate-management --show-key" + target
-	lines := []string{}
+	lines := []string{setupNextLine(panelBuilt, target)}
 	if panelBuilt {
-		lines = append(lines, fmt.Sprintf("first-run setup is not finished. Next: open %s%s in a browser and sign in with this management key: %s", local, panel.Prefix, key))
+		lines = append(lines, fmt.Sprintf("to open %s%s yourself, sign in with this management key: %s", local, panel.Prefix, key))
 	} else {
-		lines = append(lines, fmt.Sprintf("first-run setup is not finished. Next: run pluxy setup%s. The management key is: %s", target, key))
+		lines = append(lines, "the management key is: "+key)
 	}
-	lines = append(lines, fmt.Sprintf("the management key is shown only now and pluxy keeps only its hash; if it is lost, %s makes a new one", rotate))
-	if panelBuilt {
-		lines = append(lines, fmt.Sprintf("or set pluxy up from a terminal instead: run pluxy setup%s", target))
-	}
-	return lines
+	return append(lines, fmt.Sprintf("the management key is shown only now and pluxy keeps only its hash; if it is lost, %s makes a new one", rotate))
 }
 
 func setupStartLine(panelBuilt bool, local, configArg, listen string, moved bool) string {
-	target := setupTarget(local, configArg, listen, moved)
+	return setupNextLine(panelBuilt, setupTarget(local, configArg, listen, moved))
+}
+
+func setupNextLine(panelBuilt bool, target string) string {
 	if !panelBuilt {
 		return "first-run setup is not finished. Next: run pluxy setup" + target
 	}
-	return fmt.Sprintf("first-run setup is not finished. Next: open %s%s in a browser and sign in with a management key (pluxy key rotate-management --show-key%s makes one), or run pluxy setup%s", local, panel.Prefix, target, target)
+	return fmt.Sprintf("first-run setup is not finished. Next, in another terminal: run pluxy panel%s to finish it in your browser, or pluxy setup%s to finish it in the terminal", target, target)
 }
 
 func otherComputerLine(listen string, allowRemote bool, file string, secure bool) string {
@@ -686,6 +679,13 @@ func runOnce(o *serveOptions) (restart bool, err error) {
 		if !safeMode && !errors.As(err, &store) && !errors.As(err, &config) {
 			err = fmt.Errorf("%w (start with -safe-mode to run without extensions)", err)
 		}
+		if errors.As(err, &config) && core.HasLastGood(configPath) {
+			repair := "pluxy repair"
+			if !byRule {
+				repair += " --config " + quoteArg(configPath)
+			}
+			err = fmt.Errorf("%w. To put back the last settings that worked: %s", err, repair)
+		}
 		return false, err
 	}
 	stopCore := sync.OnceFunc(c.Stop)
@@ -706,7 +706,7 @@ func runOnce(o *serveOptions) (restart bool, err error) {
 	if ln == nil {
 		addr := listenAddress(cfg.Listen, o.listen)
 		if ln, err = listenAgain(o.kept, addr); err != nil {
-			if portInUse(err) {
+			if core.PortInUse(err) {
 				err = portTaken(&invocation{ctx: context.Background(), getenv: os.Getenv}, configPath, addr, "start pluxy again", err)
 			}
 			return false, err

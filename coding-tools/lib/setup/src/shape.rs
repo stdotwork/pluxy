@@ -39,6 +39,11 @@ pub fn check(manifest_json: &str, shape: &Shape) {
             assert!(secrets.is_null(), "{} takes a secret", o["id"]);
         }
     }
+    let renewals = |id: &str| {
+        operation(&manifest, id)["input_schema"]["properties"]["renewal"]["enum"].clone()
+    };
+    assert_eq!(renewals("apply"), json!(["plan", "renew"]));
+    assert_eq!(renewals("clear"), json!(["undo"]));
     for id in shape.writes {
         let o = operation(&manifest, id);
         assert_eq!(o["effect"], "write", "{id}");

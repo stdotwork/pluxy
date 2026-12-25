@@ -57,7 +57,17 @@ Each row has the request's trace ID (`TRACE`), the same ID that replies carry in
 the panel shows. A failed request shows the error the client was sent and, when the client was told
 to wait, when to try again.
 
-In the panel, open a request on **Requests** to see what happened to it: each account pluxy tried, how
+**Requests** in the panel starts with what runs now: the tool, the model, what the request waits on and
+for how long, with **Cancel** beside it. The dot turns amber when a request has waited 20 seconds for its
+first word, or when nothing has come from the provider for 30.
+
+Below that, narrow the list to **Failed** or **Slow** requests (20 seconds or longer until the first word),
+to today, 7 or 30 days, or to one tool, computer, account, model or provider. The chart shows the same
+requests over time: press a day to see its hours, and an hour to see only its requests. **Failed** groups
+the failures by cause, and says what to do about each. The arrow keys or `J` and `K` move through the
+list, and `Enter` opens a request beside it.
+
+Open a request to see what happened to it: each account pluxy tried, how
 long it took and what it came to, when the first word arrived, and why pluxy chose the account that
 answered.
 
@@ -91,7 +101,10 @@ pluxy request list
 
 `pluxy events` prints each event as it happens (requests starting and finishing, accounts changing
 state, quota readings, config changes) until Ctrl-C. `pluxy request list` shows the requests core is
-serving now, and `pluxy request cancel <trace>` stops one. `waiting` means the provider has not started
+serving now, and `pluxy request cancel <trace>` stops one. `uploading 45%` means the request is still
+going out over your internet connection. When that takes more than 10 seconds, pluxy says that your
+upload link is full, in the list, in `pluxy status` and as a notification: such requests are slow,
+but pluxy does not give them up while they move. `waiting` means the provider has not started
 its reply, and `quiet 40s` that nothing has come from it for that long. A provider that stays quiet before
 its reply is given up after a minute when another account can take the request, or after 3 when it is
 one that answers only once it has thought, such as Gemini. When no other account can, pluxy waits 5
@@ -120,6 +133,13 @@ core's output also goes to the service's log.
 | `logs.max_total_size_mb` | `0` | Most space all log files may take; `0` is no cap. |
 
 `usage.enabled=false` stops recording usage.
+
+### When the disk is full
+
+pluxy keeps serving requests when it cannot write its files. `pluxy status` and `pluxy glance` then name
+the folder and the reason. Changes to settings and accounts are refused, a sign-in that still works is not
+renewed until the new one can be saved, and up to 20,000 usage records wait in memory. Once there is room
+again, pluxy saves them by itself. Records still waiting when pluxy stops are lost.
 
 ## Export and move usage
 

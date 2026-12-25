@@ -1,4 +1,4 @@
-import type { ActiveRequest, UsageEvent } from "../api";
+import type { UsageEvent } from "../api";
 import type { Host } from "../host";
 import { splitHash } from "../nav";
 
@@ -28,7 +28,6 @@ export interface List {
 export interface Held {
   key: string;
   top: number;
-  running: ActiveRequest[];
 }
 
 export interface KeptView {
@@ -38,6 +37,7 @@ export interface KeptView {
   failed?: { key: string; events: UsageEvent[] };
   listTop?: number;
   pane?: { seq: number; scroll: number };
+  leftBy?: string;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
@@ -86,3 +86,11 @@ export function keptView(host: Host, view: string): KeptView {
   }
   return found;
 }
+
+let logOpened: string | undefined;
+
+export const leaveForLog = (href: string) => {
+  logOpened = href;
+};
+
+export const cameFromRequest = (href: string): boolean => logOpened === href;

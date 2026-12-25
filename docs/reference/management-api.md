@@ -103,8 +103,10 @@ the extension's [error](protocol.md#errors), such as `retryable` and `retry_afte
 | 413 | `invalid_request`, `log_too_large` | The body, or a log asked for as JSON, is too large |
 | 422 | `invalid_config` | Settings fail their schema, or the config file does not parse |
 | 422 | `refused` | Core checked the change and will not apply it; nothing changed |
+| 422 | `no_model`, `no_claude_model` | No account serves a model the coding tool can start with; Claude Desktop needs one with a Claude name |
 | 422 | `invalid_request` | An account or coding-tool test finds no key or model to use |
-| 422 | `unserved` | A fallback chain step names a model or account nothing can serve |
+| 422 | `unserved` | A fallback chain step, or the model a coding tool starts with, names something nothing can serve |
+| 422 | `needs_connect` | A coding tool's saved key, model or address is not one this pluxy made; connecting it again fixes that |
 | 422 | `unsupported` | The extension or network method cannot do this |
 | 429 | `rate_limit` | Too many commands or package uploads are running |
 | 500 | `internal` | Core's own error |
@@ -250,7 +252,7 @@ data: {"id":7,"type":"package.changed","at":"2026-12-01T10:00:02.5Z","data":{"id
 | `notification` | A package raised a notification |
 | `ext.<package>.<event>` | A package sent [an event of its own](protocol.md#host-calls) |
 | `pieces.changed` | The pieces in the listed `slots` changed |
-| `client.changed` | A coding tool was connected or disconnected, or its agent tools changed |
+| `client.changed` | A coding tool was connected or disconnected, its agent tools changed, or an update of its settings was made or offered |
 | `device.asked`, `devices.changed` | On a home: a device asked to link, or what `GET /devices` shows changed |
 | `computers.running` | The requests running on this core, or on one of its devices, changed. Holds them whole |
 | `link.changed` | On a device: what `GET /link` shows changed |
@@ -269,7 +271,7 @@ Served by `internal/manage/manage.go`, `managestop.go`, `manageglance.go` and `s
 
 | Route | What it does |
 | --- | --- |
-| `GET /status` | Core's live state: config revisions, extensions, versions, link requests, and whether it starts with the computer (`starts_with_computer`, left out when core cannot tell; `service_command` turns it on) |
+| `GET /status` | Core's live state: config revisions, extensions, versions, link requests, and whether it starts with the computer (`starts_with_computer`, left out when core cannot tell; `service_command` turns it on). `memory_bytes`, on core and on each running extension, is the memory its process holds |
 | `GET /glance` | What needs the person, and what is left of each provider's quota |
 | `POST /reload`, `/restart`, `/stop` | Reload the config, restart in place, stop. `/stop` only from core's computer |
 | `GET /events`, `GET /notifications` | The [event stream](#events), and the last notifications packages raised |
@@ -316,11 +318,11 @@ Served by `manageroute.go`, `managechains.go`, `manageusage.go`, `managelogs.go`
 | `GET /routing/strategies` | Built-in and package strategies |
 | `GET /chains`; `PUT`, `DELETE /chains/{name}` | Fallback chains |
 | `GET /session-pins`; `PUT`, `DELETE /session-pins/{session}` | Session pins |
-| `GET /requests`, `POST /requests/{trace}/cancel` | Requests being served now. `progress_at` is when the current attempt last uploaded something or heard from the upstream, to within 10 seconds, and `replying` says whether its reply has started |
+| `GET /requests`, `POST /requests/{trace}/cancel` | Requests being served now. `progress_at` is when the current attempt last uploaded something or heard from the upstream, to within 10 seconds, and `replying` says whether its reply has started. `state` is `uploading`, `waiting` or `replying`; while uploading, `upload` has the bytes `sent` and the `size`. `upload_link` is there while the upload link is full, with the `requests` that wait on it, its `bytes_per_second` and a `notice` to show |
 | `GET /usage`, `/usage/events`, `/usage/export`; `POST /usage/import` | Totals, single requests, and moving usage between cores |
 | `GET /usage?split=<dimension>&flows=true` | The totals with two details for charts. `split` (`model`, `account`, `key`, `provider` or `device`) adds the series of each of the 24 busiest names, leaving out buckets without requests. `flows` adds the requests of every device, key and provider that worked together; no `device` means this pluxy, no `key` an extension |
 | `GET /usage?zone=<IANA name>&clock=true` | `zone` (such as `Europe/Berlin`) makes the days of `bucket=24h` with `since` or `until` start at that place's midnight. `clock` adds requests, failures, tokens and costs by day of the week (0 is Sunday) and hour, in `zone` or UTC, leaving out hours without requests. `oldest` in the reply is the first request the read counted, `kept_since` the first day core has any record of. Core counts past days by whole UTC hours, so a zone half an hour off can move a request to the next hour |
-| `GET /usage/events?before=<seq>` | Single requests, newest first, from memory and then from the day files, back to `usage.keep_days`. `before=0` starts at the newest; `next` is the `before` of the next page while `more` is true. Requests brought in by an import are counted in `/usage` and left out here. `weekday` (0 is Sunday) and `hour`, in `zone` or UTC, keep the requests of that hour of the week. An attempt in `tried` has `start_ms`, how long after the request arrived it began, and `took_ms` |
+| `GET /usage/events?before=<seq>` | Single requests, newest first, from memory and then from the day files, back to `usage.keep_days`. `before=0` starts at the newest; `next` is the `before` of the next page while `more` is true. Requests brought in by an import are counted in `/usage` and left out here. `weekday` (0 is Sunday) and `hour`, in `zone` or UTC, keep the requests of that hour of the week. `min_wait_ms` keeps the requests that waited at least that long for their first word, or for the whole reply when core does not know when that came. An attempt in `tried` has `start_ms`, how long after the request arrived it began, and `took_ms` |
 | `GET`, `DELETE /logs`; `GET /request-error-logs`, `/request-error-logs/{name}`, `/request-log-by-id/{id}` | Core's log, and the logs of requests that [failed at an account](../user/usage.md#find-a-request) |
 
 ### Packages
@@ -348,7 +350,8 @@ Served by the files named `setup*.go`. How a tool's files are changed is in
 | Route | What it does |
 | --- | --- |
 | `GET /setup`, `POST /setup/scan`, `/setup/apply`, `/setup/skip`, `/setup/done` | What core found on its computer, and first-run setup, which linking to a home also ends |
-| `POST /setup/clients/{tool}/connect`, `…/disconnect`, `…/agent-tools`, `…/test`, `…/models`; `GET /setup/clients/{tool}/paste` | Point a coding tool at core and back, or get the text to paste. `agent_tools_problem` in the reply says why the agent tools could not be added or taken out when the rest was done |
+| `POST /setup/clients/{tool}/connect`, `…/disconnect`, `…/agent-tools`, `…/test`, `…/models`; `GET /setup/clients/{tool}/paste`, `GET /setup/clients/codex/models` | Point a coding tool at core and back, or get the text to paste. `agent_tools_problem` in the reply says why the agent tools could not be added or taken out when the rest was done. Codex's models are those core connects Codex with, each with the entry the ChatGPT account gives it. In `found.clients` of `GET /setup`, a connected tool has the `key_id` it uses and the `model` it starts with. `settings_left` marks a tool that still holds settings from a connect that stopped partway: it reads `not-configured`, and disconnecting takes them out |
+| `GET /setup/clients/{tool}/update`; `POST …/update`, `…/update/keep`, `…/update/undo` | What a newer pluxy would change in a connected tool's settings (`offered`, with a `plan`), or changed by itself (`applied`). `POST` takes that `plan` and answers 409 when the settings changed since. A tool in `GET /setup` carries the same `update` |
 | `POST /setup/sign-ins/{from}/use` | Move a sign-in found on this computer into pluxy |
 | `GET /setup/quota-source`; `POST /setup/quota-source/{tool}/connect`, `…/disconnect`, `…/agent-tools` | Outside tools that show quota |
 | `POST /setup/import`, `/setup/switch`, `/setup/switch/back` | Bring over a CLIProxyAPI setup. With `"dry_run": true` they only report |

@@ -54,8 +54,8 @@ export default async function (j: Journey) {
 
   await softStep("extension-detail", async () => {
     await mainNav(page).getByRole("link", { name: "Extensions", exact: true }).click();
-    await page.getByRole("link", { name: /^Secret guard pluxy/ }).first().click();
-    await expect(page.getByRole("heading", { level: 1, name: "Secret guard" })).toBeVisible();
+    await page.locator('[data-package="pluxy/secret-guard"] .ext-row-main').first().click();
+    await expect(page.getByRole("heading", { level: 2, name: "Secret guard" })).toBeVisible();
     note(`extension detail pieces: ${(await page.locator('[data-part="slot"][data-slot="extension.detail"]').innerText()).replace(/\s+/g, " ")}`);
   });
   await softStep("extension-detail-testpieces", async () => {
@@ -71,6 +71,7 @@ export default async function (j: Journey) {
   await softStep("account", async () => {
     await mainNav(page).getByRole("link", { name: "Accounts", exact: true }).click();
     await page.locator('[data-part="account-row"] a.al-name').first().click();
+    await page.getByRole("link", { name: "All settings", exact: true }).click();
     await expect(page.locator('[data-part="account-page"]')).toBeVisible();
     await page.waitForTimeout(1200);
     note(`account url ${page.url()}; slots: ${await page.locator('[data-part="slot"]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.slot + ": " + (e as HTMLElement).innerText.replace(/\s+/g, " ").slice(0, 160)).join(" | "))}`);
@@ -88,16 +89,15 @@ export default async function (j: Journey) {
     await page.waitForTimeout(1200);
     note(`tools slots: ${await page.locator('[data-part="slot"]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.slot + ": " + (e as HTMLElement).innerText.replace(/\s+/g, " ").slice(0, 200)).join(" | "))}`);
   });
-  await softStep("settings-routing", async () => {
-    await mainNav(page).getByRole("link", { name: "Settings", exact: true }).click();
-    const modal = page.locator('[data-part="settings"]');
-    await expect(modal).toBeVisible();
-    await modal.locator('[data-part="settings-link"]').filter({ hasText: /^Routing$/ }).click();
+  await softStep("routing-page", async () => {
+    await page.evaluate(() => {
+      location.hash = "#/routing";
+    });
+    await expect(page.getByRole("heading", { name: "Account order", exact: true })).toBeVisible();
     await page.waitForTimeout(1200);
-    note(`routing slots: ${await modal.locator('[data-part="slot"]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.slot + ": " + (e as HTMLElement).innerText.replace(/\s+/g, " ").slice(0, 200)).join(" | "))}`);
+    note(`routing slots: ${await page.locator('[data-part="slot"]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.slot + ": " + (e as HTMLElement).innerText.replace(/\s+/g, " ").slice(0, 200)).join(" | "))}`);
   });
-  await softStep("close-settings", async () => {
-    await page.locator('[data-part="settings"]').getByRole("button", { name: "Close settings", exact: true }).click();
+  await softStep("back-home", async () => {
     await mainNav(page).getByRole("link", { name: "Home", exact: true }).click();
     await expect(guardCard).toBeVisible();
   });

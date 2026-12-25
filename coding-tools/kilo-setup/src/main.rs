@@ -66,7 +66,7 @@ impl Handler for Kilo {
         let input = &call.input;
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
-            if let Some(r) = backup_call(call, &tx, SET, &|_, b| config::leaves(b)) {
+            if let Some(r) = backup_call(call, &tx, SET, &Checked) {
                 return r;
             }
         }
@@ -75,7 +75,7 @@ impl Handler for Kilo {
                 let sel = selection(input)?;
                 let tx = Transactions::new(call, data_dir()?);
                 let (mut v, bytes) = pinned_read(CHANGED, || {
-                    let v = tx.preview(SET, std::slice::from_ref(&sel))?;
+                    let v = tx.preview(SET, std::slice::from_ref(&sel), &Checked)?;
                     let (_, bytes) = Target::resolve(&sel)?.read_now()?;
                     Ok((v, bytes))
                 })?;
