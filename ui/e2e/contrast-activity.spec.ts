@@ -4,7 +4,7 @@ import { openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
-const THEMES = ["", "pluxy/terminal", "pluxy/paper"] as const;
+const THEMES = ["", "pluxy/terminal", "pluxy/paper", "pluxy/atelier", "pluxy/midnight"] as const;
 const APPEARANCES = ["light", "dark"] as const;
 const AA = 4.5;
 
@@ -65,9 +65,16 @@ for (const theme of THEMES) {
       ).toEqual([]);
     });
 
-    test(`the Requests list's chips and headings are readable: ${name}`, async ({ page }) => {
+    test(`the Requests list's headings, counts and failures are readable: ${name}`, async ({ page }) => {
       await open(page, theme, appearance, "requests");
-      expect(await unreadable(page, ".word-chip, .requests-table thead th, .req-time")).toEqual([]);
+      expect(
+        await unreadable(
+          page,
+          ["thead th", "td", ".req-count", ".req-reason", ".activity-day-meta"]
+            .map((part) => `[data-part="requests-table"] ${part}`)
+            .join(", "),
+        ),
+      ).toEqual([]);
     });
 
     test(`the Logs warning and error lines are readable: ${name}`, async ({ page }) => {

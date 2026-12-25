@@ -1,11 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type ErrorLogFile, type LogContent, problem } from "../api";
+import { Button, Empty as EmptyState, LinkButton } from "../base";
+import { sectionAddress } from "../nav";
 import { Phases } from "../parts";
 import { useAccountLabels, usePrivacy } from "../privacy";
-import { Button, Detail, Empty, List, MasterDetail, Notice, Time, useKit, useLoad } from "../ui";
+import { usePageRefresh } from "../refresh";
+import { useSave } from "../save";
+import type { PageDef } from "../shell";
+import { strings } from "../strings";
+import { Detail, List, MasterDetail, Notice, PageHead, Time, useKit, useLoad } from "../ui";
 import { CopyButton } from "./copyButton";
+import { requestLogSetting } from "./logging";
 import { bodiesOf, failedRequest, fileSize, TRACE_EXAMPLE, TRACE_SHAPE } from "./logs.helpers";
 import { t } from "./logsStrings";
+
+const e = strings("logs.failedEmpty", {
+  whenOne: "When a request fails, its full log shows up here, newest first.",
+  byTrace: "To read any request's log, paste its trace ID above.",
+  openRequests: "Open Requests",
+});
 
 export interface OpenTrace {
   trace: string;
@@ -38,8 +51,8 @@ function LogText(props: { content: string; label: string }) {
 export function FailedRequests(props: { save: (name: string, content: string) => void; open?: OpenTrace }) {
   const { api, unauthorized } = useKit();
   const privacy = usePrivacy();
-  const files = useLoad(api.errorLogs);
-  const settings = useLoad(api.coreSettings);
+  const files = useLoad("failedFiles", api.errorLogs);
+  const settings = useLoad("settings", api.coreSettings);
   const everyRequest = settings.data?.logs.request_log === true;
   const [field, setField] = useState(props.open?.trace ?? "");
   const [refused, setRefused] = useState(false);
@@ -98,10 +111,7 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
   return (
     <>
       <div class="logs-failed-head">
-        <div class="logs-failed-intro">
-          <p class="muted">{t("intro")}</p>
-          {everyRequest && <p class="muted">{t("everyRequest")}</p>}
-        </div>
+        <div class="logs-failed-intro">{everyRequest && <p class="muted">{t("everyRequest")}</p>}</div>
         <form
           class="logs-trace-form"
           onSubmit={(e) => {
@@ -123,7 +133,7 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
               }}
             />
           </label>
-          <Button type="submit" disabled={field.trim() === ""}>
+          <Button size="small" type="submit" disabled={field.trim() === ""}>
             {t("open")}
           </Button>
         </form>
@@ -136,7 +146,24 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
             loading={t("loadingFailed")}
             failed={{ title: t("listFailed") }}
             isEmpty={(d) => d.files.length === 0}
-            empty={<Empty>{t("none")}</Empty>}
+            empty={
+              <EmptyState
+                icon="checkCircle"
+                question={t("none")}
+                sentence={e(everyRequest ? "byTrace" : "whenOne")}
+                actions={
+                  everyRequest ? (
+                    <LinkButton size="small" href={requestLogSetting}>
+                      {t("settings")}
+                    </LinkButton>
+                  ) : (
+                    <LinkButton size="small" href="#/requests">
+                      {e("openRequests")}
+                    </LinkButton>
+                  )
+                }
+              />
+            }
           >
             {(d) => (
               <List<ErrorLogFile>
@@ -185,7 +212,7 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
               )}
               {view.state === "missing" && (
                 <Notice tone="warn">
-                  {t("missing")} <a href="#/settings/logging">{t("settings")}</a>
+                  {t("missing")} <a href={requestLogSetting}>{t("settings")}</a>
                 </Notice>
               )}
               {view.state === "tooBig" && <Notice tone="warn">{t("tooBig")}</Notice>}
@@ -193,6 +220,7 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
                 <>
                   <div class="actions">
                     <Button
+                      size="small"
                       onClick={() => view.content && props.save(view.content.name, view.content.content)}
                     >
                       {t("download")}
@@ -215,3 +243,48 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
     </>
   );
 }
+
+const TRACE_ADDRESS = `#/${sectionAddress("logging", "failed")}/`;
+
+function traceInAddress(): string | undefined {
+  const raw = location.hash.startsWith(TRACE_ADDRESS) ? location.hash.slice(TRACE_ADDRESS.length) : "";
+  if (!raw) return undefined;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+export function FailedRequestsPage() {
+  usePageRefresh();
+  const privacy = usePrivacy();
+  const saved = useSave();
+  const save = (name: string, content: string) => saved.save(name, content, "text/plain;charset=utf-8");
+  const [open, setOpen] = useState<OpenTrace | undefined>(() => {
+    const trace = traceInAddress();
+    return trace === undefined ? undefined : { trace, n: 0 };
+  });
+  useEffect(() => {
+    const fromAddress = () => {
+      const trace = traceInAddress();
+      if (trace !== undefined) setOpen((old) => ({ trace, n: (old?.n ?? 0) + 1 }));
+    };
+    window.addEventListener("hashchange", fromAddress);
+    return () => window.removeEventListener("hashchange", fromAddress);
+  }, []);
+  return (
+    <>
+      <PageHead title={t("tabFailed")} />
+      {saved.notice}
+      {privacy.on && <Notice tone="muted">{t("hidden")}</Notice>}
+      <FailedRequests save={save} open={open} />
+    </>
+  );
+}
+
+export const failedRequestsPage = (): PageDef => ({
+  id: "failed-requests",
+  title: t("tabFailed"),
+  render: () => <FailedRequestsPage />,
+});

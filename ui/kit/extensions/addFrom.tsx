@@ -2,13 +2,14 @@ import type { ComponentChildren } from "preact";
 import { useId, useState } from "preact/hooks";
 import type { Source } from "../api/packages";
 import { Button, Dialog, SegmentedControl } from "../base";
+import { Icon, type IconName } from "../icons";
 import { strings } from "../strings";
 import { useKit } from "../ui";
 import { type Mode, useInstaller } from "./consent";
 
 const t = strings("extensions.addFrom", {
   title: "Add an extension",
-  lead: "Extensions from a link, a folder or a file are unverified: pluxy shows what each one can do before it installs it.",
+  lead: "Extensions from a link, a folder or a file are unverified. Review what they can do on the computer running pluxy.",
   from: "Add from",
   link: "Link",
   folder: "Folder",
@@ -22,6 +23,7 @@ const t = strings("extensions.addFrom", {
   folderPlaceholder: "/home/you/my-extension",
   fileLabel: "Package file",
   fileHint: "An extension's package file, ending in .tar.gz.",
+  chooseFile: "Choose a package file",
   noUpload: "This window can't send files to pluxy. Use the web panel, or a folder.",
   badLink: "Paste a link that starts with https:// or github:owner/repo.",
   badFolder: "Give the folder's full path, starting with / (or a drive letter on Windows).",
@@ -55,6 +57,7 @@ export const isAbsolutePath = (p: string): boolean => /^(\/|[A-Za-z]:[\\/]|\\\\)
 function Field(props: {
   label: string;
   hint: string;
+  icon?: IconName;
   children: (id: string, hint: string) => ComponentChildren;
 }) {
   const id = useId();
@@ -63,7 +66,10 @@ function Field(props: {
       <label class="label" for={id}>
         {props.label}
       </label>
-      {props.children(id, `${id}-hint`)}
+      <div class="ext-source-input">
+        {props.icon && <Icon name={props.icon} size={16} />}
+        {props.children(id, `${id}-hint`)}
+      </div>
       <small class="hint" id={`${id}-hint`}>
         {props.hint}
       </small>
@@ -82,6 +88,7 @@ export function AddFromDialog(props: { onClose: () => void; onAdded: (id: string
   const canUpload = api.canUpload();
 
   const go = (mode: Mode) => {
+    if (installer.busy || (from === "file" && !canUpload)) return;
     setProblem(undefined);
     installer.clear();
     const trial = mode === "try";
@@ -112,7 +119,9 @@ export function AddFromDialog(props: { onClose: () => void; onAdded: (id: string
     <>
       <Dialog
         open={installer.dialog === null}
-        onClose={props.onClose}
+        onClose={() => {
+          if (!busy) props.onClose();
+        }}
         title={t("title")}
         description={t("lead")}
         actions={
@@ -122,6 +131,7 @@ export function AddFromDialog(props: { onClose: () => void; onAdded: (id: string
             </Button>
             <Button
               variant="secondary"
+              icon="clock"
               busy={installer.busyMode === "try"}
               disabled={busy || (from === "file" && !canUpload)}
               onClick={() => go("try")}
@@ -130,6 +140,7 @@ export function AddFromDialog(props: { onClose: () => void; onAdded: (id: string
             </Button>
             <Button
               variant="primary"
+              icon="download"
               busy={installer.busyMode === "install"}
               disabled={busy || (from === "file" && !canUpload)}
               onClick={() => go("install")}
@@ -142,6 +153,7 @@ export function AddFromDialog(props: { onClose: () => void; onAdded: (id: string
         <form
           class="ext-add"
           data-part="ext-add"
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
             go("install");
@@ -155,6 +167,7 @@ export function AddFromDialog(props: { onClose: () => void; onAdded: (id: string
               { value: "file", label: t("file") },
             ]}
             value={from}
+            disabled={busy}
             onChange={(v) => {
               setFrom(v);
               setProblem(undefined);
@@ -162,7 +175,7 @@ export function AddFromDialog(props: { onClose: () => void; onAdded: (id: string
             }}
           />
           {from === "link" && (
-            <Field label={t("linkLabel")} hint={t("linkHint")}>
+            <Field label={t("linkLabel")} hint={t("linkHint")} icon="link">
               {(id, hint) => (
                 <input
                   id={id}
@@ -170,28 +183,38 @@ export function AddFromDialog(props: { onClose: () => void; onAdded: (id: string
                   data-slot="input"
                   type="url"
                   inputMode="url"
+                  aria-invalid={problem ? "true" : undefined}
+                  disabled={busy}
                   autocomplete="off"
                   spellcheck={false}
                   placeholder={t("linkPlaceholder")}
                   value={link}
-                  onInput={(e) => setLink(e.currentTarget.value)}
+                  onInput={(e) => {
+                    setLink(e.currentTarget.value);
+                    setProblem(undefined);
+                  }}
                 />
               )}
             </Field>
           )}
           {from === "folder" && (
-            <Field label={t("folderLabel")} hint={t("folderHint")}>
+            <Field label={t("folderLabel")} hint={t("folderHint")} icon="computer">
               {(id, hint) => (
                 <input
                   id={id}
                   aria-describedby={hint}
                   data-slot="input"
                   type="text"
+                  aria-invalid={problem ? "true" : undefined}
+                  disabled={busy}
                   autocomplete="off"
                   spellcheck={false}
                   placeholder={t("folderPlaceholder")}
                   value={folder}
-                  onInput={(e) => setFolder(e.currentTarget.value)}
+                  onInput={(e) => {
+                    setFolder(e.currentTarget.value);
+                    setProblem(undefined);
+                  }}
                 />
               )}
             </Field>
@@ -200,21 +223,36 @@ export function AddFromDialog(props: { onClose: () => void; onAdded: (id: string
             (canUpload ? (
               <Field label={t("fileLabel")} hint={t("fileHint")}>
                 {(id, hint) => (
-                  <input
-                    id={id}
-                    aria-describedby={hint}
-                    data-slot="input"
-                    type="file"
-                    accept=".tar.gz,.tgz,application/gzip"
-                    onChange={(e) => setFile(e.currentTarget.files?.[0])}
-                  />
+                  <div class="ext-file-picker" title={file?.name}>
+                    <Icon name="upload" size={16} />
+                    <span id={`${id}-file`} aria-hidden={file ? undefined : "true"}>
+                      {file?.name ?? t("chooseFile")}
+                    </span>
+                    <input
+                      id={id}
+                      aria-describedby={file ? `${hint} ${id}-file` : hint}
+                      aria-invalid={problem ? "true" : undefined}
+                      data-slot="input"
+                      type="file"
+                      accept=".tar.gz,.tgz,application/gzip"
+                      disabled={busy}
+                      onChange={(e) => {
+                        setFile(e.currentTarget.files?.[0]);
+                        setProblem(undefined);
+                      }}
+                    />
+                  </div>
                 )}
               </Field>
             ) : (
-              <p class="muted">{t("noUpload")}</p>
+              <p class="ext-dialog-note" data-tone="info">
+                <Icon name="info" size={16} />
+                {t("noUpload")}
+              </p>
             ))}
           {error && (
-            <p class="ext-add-error" role="alert">
+            <p class="ext-dialog-note" data-tone="bad" role="alert">
+              <Icon name="alertCircle" size={16} />
               {error}
             </p>
           )}

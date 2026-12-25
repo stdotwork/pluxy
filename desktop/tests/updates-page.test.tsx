@@ -192,7 +192,6 @@ test("a copy to go back to is offered with the words of the page, and sends its 
     app_update_get: updater({ reason: null, rollback: [{ version: "0.0.9", sha256: "ab".repeat(32) }] }),
     app_update_rollback: null,
   });
-  expect(m.text()).toContain("Versions this app had before. Going back asks you to confirm.");
   await m.click("Go back to 0.0.9…");
   expect(m.commands("app_update_rollback")).toEqual([{ version: "0.0.9", sha256: "ab".repeat(32) }]);
 });

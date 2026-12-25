@@ -39,7 +39,6 @@ test("lists the tools pluxy found, with their state, and warns that there is no 
     "href",
     "#/tools/claude-code",
   );
-  await expect(page.getByText("1 installed · 0 connected", { exact: false })).toBeVisible();
   await expect(
     page.getByText("pluxy has no accounts yet, so a coding tool you set up here will get errors."),
   ).toBeVisible();
@@ -98,7 +97,6 @@ test("Connect writes Claude Code's settings on pluxy's computer, and Disconnect 
     );
     await expect(claude.locator(".tools-row-status")).toHaveText("Connected");
     await expect(claude.locator('[data-part="tool-note"]')).toBeFocused();
-    await expect(page.getByText("1 installed · 1 connected", { exact: false })).toBeVisible();
     await expect(claude.getByRole("button", { name: "Connect", exact: true })).toHaveCount(0);
     const written = readFileSync(join(dirname(core.config), "home", ".claude", "settings.json"), "utf8");
     expect(written).not.toContain("<model-id>");
@@ -121,7 +119,6 @@ test("Connect writes Claude Code's settings on pluxy's computer, and Disconnect 
     );
     await expect(claude.getByRole("link", { name: "Test it", exact: true })).toHaveCount(0);
     await expect(claude).toContainText("Not connected");
-    await expect(page.getByText("1 installed · 0 connected", { exact: false })).toBeVisible();
     await expect(claude.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
     await expect(keys(page)).toContainText("Keys (1)");
     const after = await core.mgmt<{

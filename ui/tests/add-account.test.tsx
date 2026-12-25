@@ -170,6 +170,13 @@ const withAttr = (root: FakeNode, name: string, value: string): FakeNode[] => {
   walk(root);
   return found;
 };
+const choosingService = (root: FakeNode) => withAttr(root, "data-part", "provider-tile").length > 0;
+
+const choosingWay = (root: FakeNode) => {
+  const rows = withAttr(root, "data-part", "method");
+  return rows.length > 0 && rows.every((row) => attr(row, "data-open") === undefined);
+};
+
 const tile = (root: FakeNode, title: string) =>
   buttons(root).find((b) => attr(b, "data-part") === "provider-tile" && b.textContent.includes(title));
 const PROVIDER_OF: Record<string, string> = {
@@ -246,21 +253,14 @@ test("Add an account asks for no ID: the providers are tiles, and a provider's w
   const page = await w.mount(<AddAccountPage />);
   const text = page.text();
   expect(text).toContain("Add an account");
-  expect(text).toContain("Which AI service is this account for?");
-  expect(text).not.toContain("Choose how to add it.");
-  for (const word of [
-    "Claude",
-    "ChatGPT (Codex)",
-    "Gemini",
-    "Claude Pro or Max, or an Anthropic API key",
-    "A Google AI key, or Vertex AI",
-  ])
-    expect(text).toContain(word);
+  expect(choosingWay(page.root)).toBe(false);
+  for (const word of ["Claude", "ChatGPT (Codex)", "Gemini"]) expect(text).toContain(word);
   expect(withAttr(page.root, "data-part", "provider-tile")).toHaveLength(3);
   expect(buttons(page.root).filter((b) => b.textContent === "Start")).toHaveLength(0);
   await click(must(tile(page.root, "Claude"), "Claude tile"));
   const ways = page.text();
-  expect(ways).toContain("Choose how to add it.");
+  expect(choosingService(page.root)).toBe(false);
+  expect(choosingWay(page.root)).toBe(true);
   for (const word of [
     "Claude subscription",
     "Sign in with your account in your browser.",
@@ -284,11 +284,11 @@ test("Add an account asks for no ID: the providers are tiles, and a provider's w
   ).toEqual([]);
   expect(buttons(page.root).filter((b) => b.textContent === "Start")).toHaveLength(2);
   await click(must(labelled(page.root, "All AI services"), "All AI services"));
-  expect(page.text()).toContain("Which AI service is this account for?");
+  expect(choosingWay(page.root)).toBe(false);
   expect(withAttr(page.root, "data-part", "provider-tile")).toHaveLength(3);
 });
 
-test("the four main kinds are tiles and the other providers sit under More", async () => {
+test("every AI service is one tile, the four main kinds first, with no More", async () => {
   const ext = (extension: string) => ({ extension, methods: [apiKey] });
   const names = [
     "pluxy/xai",
@@ -303,14 +303,7 @@ test("the four main kinds are tiles and the other providers sit under More", asy
   const page = await w.mount(<AddAccountPage />);
   const titles = () =>
     withAttr(page.root, "data-part", "provider-tile").map((n) => attr(n, "data-extension"));
-  expect(titles()).toEqual(["pluxy/claude", "pluxy/codex", "pluxy/xai", "pluxy/gemini"]);
-  const more = must(
-    buttons(page.root).find((b) => b.textContent.includes("More AI services")),
-    "More AI services",
-  );
-  expect(more.textContent).toContain("3 more");
-  expect(attr(more, "aria-expanded")).toBe("false");
-  await click(more);
+  expect(buttons(page.root).some((b) => b.textContent.includes("More"))).toBe(false);
   expect(titles()).toEqual([
     "pluxy/claude",
     "pluxy/codex",
@@ -321,7 +314,7 @@ test("the four main kinds are tiles and the other providers sit under More", asy
     "pluxy/devin",
   ]);
   await click(must(tile(page.root, "Kimi Code"), "Kimi Code tile"));
-  expect(page.text()).not.toContain("Choose how to add it.");
+  expect(choosingWay(page.root)).toBe(false);
   expect(labelled(page.root, "Start")).toBeUndefined();
   expect(
     withAttr(page.root, "data-part", "method-group").flatMap((g) => all(g, "h2").map((h) => h.textContent)),
@@ -340,8 +333,8 @@ test("one provider with ways has no tile step, and a provider with none is not o
     ],
   });
   const page = await w.mount(<AddAccountPage />);
-  expect(page.text()).toContain("Choose how to add it.");
-  expect(page.text()).not.toContain("Which AI service is this account for?");
+  expect(choosingWay(page.root)).toBe(true);
+  expect(choosingService(page.root)).toBe(false);
   expect(labelled(page.root, "All AI services")).toBeUndefined();
   expect(page.text()).not.toContain("Recommended");
   expect(attr(start(page.root, "Claude subscription"), "data-variant")).toBe("primary");
@@ -620,7 +613,7 @@ test("sign-in methods: loading, failed with Try again, and no provider with Open
   const failed = await broken.mount(<AddAccountPage />);
   expect(failed.text()).toContain("Could not read the sign-in methods.");
   await click(must(labelled(failed.root, "Try again"), "Try again"));
-  expect(failed.text()).toContain("Which AI service is this account for?");
+  expect(choosingService(failed.root)).toBe(true);
 
   const none = world({ methods: [ok({ extensions: [{ extension: "pluxy/devin", methods: [] }] })] });
   const empty = await none.mount(<AddAccountPage />);
@@ -762,7 +755,7 @@ test("Cancel stops a browser sign-in and goes back to the methods at once", asyn
   expect(labelled(page.root, "Continue")).toBeDefined();
   await click(must(labelled(page.root, "Cancel"), "Cancel"));
   expect(w.changes()).toContain("DELETE /logins/login-1");
-  expect(page.text()).toContain("Choose how to add it.");
+  expect(choosingWay(page.root)).toBe(true);
   expect(page.text()).not.toContain("Sign-in cancelled");
   expect(buttons(page.root).filter((b) => b.textContent === "Start")).toHaveLength(2);
   expect(w.posts()).toHaveLength(1);
@@ -805,7 +798,7 @@ test("a refused Cancel says why and stays", async () => {
   await begin(page.root, "Claude subscription");
   await click(must(labelled(page.root, "Cancel"), "Cancel"));
   expect(page.text()).toContain("Action refused");
-  expect(page.text()).not.toContain("Choose how to add it.");
+  expect(choosingWay(page.root)).toBe(false);
 });
 
 test("a device sign-in shows its code large, with Copy code and Open sign-in page, and the time left", async () => {
@@ -863,7 +856,7 @@ test("when the sign-in is done: Added, the name pluxy has, Save name, Open accou
   expect(labelled(page.root, "Save name")?.disabled).toBe(true);
 
   await click(must(labelled(page.root, "Add another"), "Add another"));
-  expect(page.text()).toContain("Choose how to add it.");
+  expect(choosingWay(page.root)).toBe(true);
   expect(w.posts()).toHaveLength(1);
 });
 
@@ -926,9 +919,7 @@ test("embedded: no page title, no Open account and no CLIProxyAPI import; provid
   });
   const page = await w.mount(<AddAccountPage embedded providers={[{ id: "pluxy/gemini" }]} />);
   expect(page.text()).not.toContain("Add an account");
-  expect(page.text()).not.toContain(
-    "Used CLIProxyAPI? Choose the sign-in files (.json) in its auth folder, and pluxy adds those accounts.",
-  );
+  expect(page.text()).not.toContain("Import from CLIProxyAPI");
   expect(page.text()).toContain("Gemini");
   expect(page.text()).not.toContain("Claude");
   expect(page.text()).not.toContain("Codex");
@@ -945,9 +936,7 @@ test("embedded: no page title, no Open account and no CLIProxyAPI import; provid
 test("the page without embedded ends with the CLIProxyAPI import, quiet", async () => {
   const w = world();
   const page = await w.mount(<AddAccountPage />);
-  expect(page.text()).toContain(
-    "Used CLIProxyAPI? Choose the sign-in files (.json) in its auth folder, and pluxy adds those accounts.",
-  );
+  expect(page.text()).toContain("Import from CLIProxyAPIIts sign-in files (.json), from its auth folder");
   expect(attr(must(labelled(page.root, "Choose files…"), "Choose files…"), "data-variant")).toBe("quiet");
 });
 
@@ -1000,12 +989,12 @@ test("Cancel is there while the sign-in starts, leaves at once, and cancels the 
   await begin(page.root, "Claude subscription");
   expect(page.text()).toContain("Generating sign-in link…");
   await click(must(labelled(page.root, "Cancel"), "Cancel while starting"));
-  expect(page.text()).toContain("Choose how to add it.");
+  expect(choosingWay(page.root)).toBe(true);
   expect(w.changes()).toEqual(["POST /accounts"]);
   start1.resolve(ok({ login: login("pending", { prompt: BROWSER_PROMPT }) }));
   await settle();
   expect(w.changes()).toEqual(["POST /accounts", "DELETE /logins/login-1"]);
-  expect(page.text()).toContain("Choose how to add it.");
+  expect(choosingWay(page.root)).toBe(true);
 });
 
 test("Cancel says Cancelling… and cannot be pressed again while the request to cancel is out", async () => {
@@ -1026,10 +1015,10 @@ test("Cancel says Cancelling… and cannot be pressed again while the request to
   const waiting = must(labelled(page.root, "Cancelling…"), "Cancelling…");
   expect(waiting.disabled).toBe(true);
   expect(labelled(page.root, "Cancel")).toBeUndefined();
-  expect(page.text()).not.toContain("Choose how to add it.");
+  expect(choosingWay(page.root)).toBe(false);
   gone.resolve({ status: 204 });
   await settle();
-  expect(page.text()).toContain("Choose how to add it.");
+  expect(choosingWay(page.root)).toBe(true);
   expect(w.changes().filter((c) => c.startsWith("DELETE"))).toHaveLength(1);
 });
 
@@ -1050,7 +1039,7 @@ test("a sign-in that finished before Cancel reached core goes to the done screen
   expect(w.changes()).toContain("DELETE /logins/login-1");
   expect(added).toBe("acc_1a2b3c4d");
   expect(page.text()).toContain("Added alice@example.com.");
-  expect(page.text()).not.toContain("Choose how to add it.");
+  expect(choosingWay(page.root)).toBe(false);
   expect(labelled(page.root, "Add another")).toBeDefined();
 });
 
@@ -1426,7 +1415,7 @@ test("a provider with one way and a form opens it at once: no list, no Start, on
   });
   const page = await w.mount(<AddAccountPage />);
   await click(must(tile(page.root, "Gemini"), "Gemini tile"));
-  expect(page.text()).not.toContain("Choose how to add it.");
+  expect(choosingWay(page.root)).toBe(false);
   expect(buttons(page.root).some((b) => b.textContent === "Start")).toBe(false);
   expect(field(page.root, "API key")).toBeDefined();
   expect(buttons(page.root).filter((b) => b.textContent === "Cancel")).toHaveLength(0);

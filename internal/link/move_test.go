@@ -1,6 +1,7 @@
 package link
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -79,7 +80,7 @@ func linkedAt(t *testing.T, host string, f *fakeNetwork, encrypts bool) (*Node, 
 	}
 	n.mu.Lock()
 	moved := *n.link
-	moved.Address = "http://" + net.JoinHostPort(host, port)
+	moved.Address, moved.Addresses = "http://"+net.JoinHostPort(host, port), nil
 	n.link = &moved
 	n.mu.Unlock()
 	return n, &moves
@@ -109,7 +110,7 @@ func TestAMoveGoesOverPlainHTTPOnlyToThisComputerOrAnAddressANetworkEncrypts(t *
 		t.Run(name, func(t *testing.T) {
 			f := &fakeNetwork{peers: c.peers, answers: map[string][][]string{"home.tail.test": c.answers}}
 			n, moves := linkedAt(t, c.host, f, !c.noMethod)
-			id, err := n.MoveAccount(context.Background(), "acct", "m1", json.RawMessage(`{}`))
+			id, err := n.MoveAccount(context.Background(), "m1", json.RawMessage(`{}`))
 			dialed := f.dials()
 			if c.dialed == "" {
 				if !errors.Is(err, ErrMoveUnsafe) || len(dialed) != 0 || moves.Load() != 0 {
@@ -129,7 +130,7 @@ func TestEachMoveChecksTheAddressAgainOnANewConnection(t *testing.T) {
 	f := &fakeNetwork{peers: []string{"100.100.5.5"}, answers: map[string][][]string{"home.tail.test": {{"100.100.5.5"}}}}
 	n, moves := linkedAt(t, "home.tail.test", f, true)
 	for _, move := range []string{"m1", "m2"} {
-		if _, err := n.MoveAccount(context.Background(), "acct", move, json.RawMessage(`{}`)); err != nil {
+		if _, err := n.MoveAccount(context.Background(), move, json.RawMessage(`{}`)); err != nil {
 			t.Fatalf("move %s: %v", move, err)
 		}
 	}
@@ -231,9 +232,21 @@ func TestOnlyTheHomesOwnRefusalEndsAMoveSentAgain(t *testing.T) {
 	}
 }
 
-func closedConnection(context.Context, string, string) (net.Conn, error) {
-	client, server := net.Pipe()
-	server.Close()
+func answersOnlyWhoItIs(ctx context.Context, network, _ string) (net.Conn, error) {
+	client, home := net.Pipe()
+	go func() {
+		defer home.Close()
+		from := bufio.NewReader(home)
+		if r, err := http.ReadRequest(from); err != nil || r.URL.Path != WellKnown {
+			return
+		}
+		w := httptest.NewRecorder()
+		describeHome(w, nil)
+		reply := w.Result()
+		reply.ContentLength = int64(w.Body.Len())
+		_ = reply.Write(home)
+		_, _ = http.ReadRequest(from)
+	}()
 	return client, nil
 }
 
@@ -249,7 +262,7 @@ func TestAMoveThatSentNothingIsRefusedAndOneThatReachedTheHomeIsNot(t *testing.T
 		"a name that does not resolve":                {host: "nowhere.test", notSent: true},
 		"a name that stops resolving after the check": {host: "home.tail.test", answers: [][]string{{"127.0.0.1"}}, resolve: stopsResolving(), notSent: true},
 		"a dial that never connects":                  {host: "home.tail.test", answers: [][]string{{"127.0.0.1"}}, dial: func(context.Context, string, string) (net.Conn, error) { return nil, refused }, notSent: true},
-		"a connection that is lost before the reply":  {host: "home.tail.test", answers: [][]string{{"127.0.0.1"}}, dial: closedConnection},
+		"a connection that is lost before the reply":  {host: "home.tail.test", answers: [][]string{{"127.0.0.1"}}, dial: answersOnlyWhoItIs},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := &fakeNetwork{answers: map[string][][]string{"home.tail.test": c.answers}}
@@ -260,7 +273,7 @@ func TestAMoveThatSentNothingIsRefusedAndOneThatReachedTheHomeIsNot(t *testing.T
 			if c.dial != nil {
 				n.dialIP = c.dial
 			}
-			_, err := n.MoveAccount(context.Background(), "acct", "m1", json.RawMessage(`{}`))
+			_, err := n.MoveAccount(context.Background(), "m1", json.RawMessage(`{}`))
 			if err == nil || moves.Load() != 0 {
 				t.Fatalf("move: %v, the home took %d; want a failure and nothing taken", err, moves.Load())
 			}
@@ -300,10 +313,10 @@ func TestAMoveToAnHTTPSHomeThatNeverConnectsSentNothing(t *testing.T) {
 	n := p.node
 	n.mu.Lock()
 	moved := *n.link
-	moved.Address = "https://" + address
+	moved.Address, moved.Addresses = "https://"+address, nil
 	n.link = &moved
 	n.mu.Unlock()
-	_, err := n.MoveAccount(context.Background(), "acct", "m1", json.RawMessage(`{}`))
+	_, err := n.MoveAccount(context.Background(), "m1", json.RawMessage(`{}`))
 	if err == nil || !NotSent(err) || !MoveRefused(err) || HomeDeclinedMove(err) || !errors.Is(err, ErrUnreachable) {
 		t.Fatalf("move to an https home nothing listens at: %v; want it refused as not sent", err)
 	}

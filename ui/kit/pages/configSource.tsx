@@ -1,23 +1,31 @@
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
 import type { ConfigDocument } from "../api/config";
+import { Button as BaseButton, Search } from "../base";
 import { lineDiff } from "../diff";
-import { RefreshButton } from "../parts";
+import { Icon } from "../icons";
 import { usePrivacy } from "../privacy";
 import { Button, Notice, useKit } from "../ui";
 import { ConfigDialog } from "./configDialog";
-import { findAccount, hideSecrets } from "./configSource.helpers";
+import {
+  type CodeMark,
+  type CodePiece,
+  codeLines,
+  codeSpans,
+  findAccount,
+  hideSecrets,
+} from "./configSource.helpers";
 import { fileError, configText as t } from "./configStrings";
 
 export interface ConfigSourceProps {
   busy: boolean;
   setBusy: (busy: boolean) => void;
   base: ConfigDocument;
+  reformatted?: boolean;
   account?: string;
   text: string;
   setText: (text: string) => void;
   saved: (doc: ConfigDocument) => void;
-  reload: () => void;
   refused: () => void;
 }
 
@@ -54,6 +62,81 @@ function refusal(status: number, why: string) {
     : why;
 }
 
+function CodeLine(props: { pieces: CodePiece[] }) {
+  return (
+    <>
+      {props.pieces.map((piece, i) => (
+        <span key={i} data-code={piece.kind} data-mark={piece.mark}>
+          {piece.text}
+        </span>
+      ))}
+      {"\n"}
+    </>
+  );
+}
+
+function CodeEditor(props: {
+  editor: { current: HTMLTextAreaElement | null };
+  text: string;
+  format: ConfigDocument["format"];
+  marks: CodeMark[];
+  disabled: boolean;
+  onInput: (text: string) => void;
+}) {
+  const layer = useRef<HTMLElement>(null);
+  const gutter = useRef<HTMLDivElement>(null);
+  const spans = useMemo(() => codeSpans(props.text, props.format), [props.text, props.format]);
+  const lines = useMemo(() => codeLines(props.text, spans, props.marks), [props.text, spans, props.marks]);
+  const sync = () => {
+    const field = props.editor.current;
+    if (!field) return;
+    if (layer.current)
+      layer.current.style.transform = `translate(${-field.scrollLeft}px, ${-field.scrollTop}px)`;
+    if (gutter.current) gutter.current.style.transform = `translateY(${-field.scrollTop}px)`;
+  };
+  useLayoutEffect(sync);
+  return (
+    <div
+      class="config-code"
+      data-part="code-editor"
+      data-disabled={props.disabled ? "" : undefined}
+      style={{ "--config-gutter": `${String(lines.length).length}ch` }}
+    >
+      <div class="config-gutter" aria-hidden="true">
+        <div ref={gutter} class="config-gutter-lines">
+          {lines.map((_, i) => `${i + 1}\n`).join("")}
+        </div>
+      </div>
+      <div class="config-code-body">
+        <pre class="config-code-layer" aria-hidden="true">
+          <code ref={layer}>
+            {lines.map((pieces, i) => (
+              <CodeLine key={i} pieces={pieces} />
+            ))}
+          </code>
+        </pre>
+        <textarea
+          ref={props.editor}
+          data-part="code"
+          class="config-editor"
+          aria-label={t("editor")}
+          spellcheck={false}
+          autocapitalize="off"
+          autocomplete="off"
+          wrap="off"
+          disabled={props.disabled}
+          value={props.text}
+          onScroll={sync}
+          onInput={(e) => {
+            props.onInput(e.currentTarget.value);
+            sync();
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
 export function ConfigSource(props: ConfigSourceProps) {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
@@ -61,7 +144,6 @@ export function ConfigSource(props: ConfigSourceProps) {
   const [error, setError] = useState<string>();
   const [message, setMessage] = useState<string>();
   const [review, setReview] = useState(false);
-  const [refreshAsk, setRefreshAsk] = useState(false);
   const [query, setQuery] = useState("");
   const [match, setMatch] = useState({ query: "", text: "", index: -1 });
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -141,38 +223,34 @@ export function ConfigSource(props: ConfigSourceProps) {
       setMessage(t("saved"));
     }
   };
+  const marks = useMemo<CodeMark[]>(
+    () =>
+      matches.map((at, n) => ({
+        start: at,
+        end: at + query.length,
+        kind: n === index ? "current" : "match",
+      })),
+    [matches, index, query.length],
+  );
+  const lineCount = props.text.split("\n").length;
   return (
     <div class="stack config-source">
-      <p class="muted config-hint">{t("hint")}</p>
       {missing && <Notice tone="muted">{t("accountNotFound")}</Notice>}
-      <div class="setting-group-card config-editor-card">
-        <div class="config-find actions">
-          <input
-            data-slot="input"
-            type="search"
-            aria-label={t("find")}
-            placeholder={t("find")}
+      <div class="setting-group-card config-editor-card" data-part="setting-card">
+        <div class="config-find">
+          <Search
+            label={t("find")}
             value={query}
-            onInput={(e) => {
-              setQuery(e.currentTarget.value);
+            onInput={(value) => {
+              setQuery(value);
               setMatch({ query: "", text: "", index: -1 });
             }}
             onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                selectMatch(e.shiftKey ? (index < 0 ? matches.length - 1 : index - 1) : index + 1);
-              }
+              if (e.key !== "Enter") return;
+              e.preventDefault();
+              selectMatch(e.shiftKey ? (index < 0 ? matches.length - 1 : index - 1) : index + 1);
             }}
           />
-          <Button
-            disabled={!matches.length}
-            onClick={() => selectMatch(index < 0 ? matches.length - 1 : index - 1)}
-          >
-            {t("previous")}
-          </Button>
-          <Button disabled={!matches.length} onClick={() => selectMatch(index + 1)}>
-            {t("next")}
-          </Button>
           <span role="status" class="config-find-count">
             {query &&
               (!matches.length
@@ -181,58 +259,79 @@ export function ConfigSource(props: ConfigSourceProps) {
                   ? t("found", { count: matches.length })
                   : t("matches", { current: index + 1, count: matches.length }))}
           </span>
+          <span class="config-find-step">
+            <BaseButton
+              size="small"
+              variant="ghost"
+              icon="chevronDown"
+              label={t("previous")}
+              disabled={!matches.length}
+              onClick={() => selectMatch(index < 0 ? matches.length - 1 : index - 1)}
+            />
+            <BaseButton
+              size="small"
+              variant="ghost"
+              icon="chevronDown"
+              label={t("next")}
+              disabled={!matches.length}
+              onClick={() => selectMatch(index + 1)}
+            />
+          </span>
         </div>
-        <textarea
-          ref={editor}
-          data-part="code"
-          class="config-editor"
-          aria-label={t("editor")}
-          spellcheck={false}
+        <CodeEditor
+          editor={editor}
+          text={props.text}
+          format={props.base.format}
+          marks={marks}
           disabled={busy}
-          value={props.text}
-          onInput={(e) => {
-            props.setText(e.currentTarget.value);
+          onInput={(text) => {
+            props.setText(text);
             clear();
           }}
         />
+        <div class="config-status">
+          <span class="config-status-format">{props.base.format === "json" ? t("json") : t("yaml")}</span>
+          <span class="config-status-lines">{t("lines", { count: lineCount })}</span>
+          {dirty && <span class="config-status-edited">{t("edited")}</span>}
+          <span class="config-hint">
+            <span class="config-secret-sample" aria-hidden="true">
+              <Icon name="lock" size={12} />
+            </span>
+            {t("hint")}
+          </span>
+        </div>
       </div>
       {error && <Notice tone="danger">{p.text(error)}</Notice>}
       {message && <Notice tone="ok">{p.text(message)}</Notice>}
-      <div class="actions">
+      <div class="actions config-actions">
         <Button disabled={busy} onClick={check}>
           {t("check")}
         </Button>
-        {dirty && (
-          <Button
-            variant="primary"
-            disabled={busy}
-            onClick={() => {
-              clear();
-              setReview(true);
-            }}
-          >
-            {t("reviewSave")}
-          </Button>
-        )}
-        <RefreshButton
-          disabled={busy}
-          onClick={() => {
-            if (dirty) return setRefreshAsk(true);
-            clear();
-            props.reload();
-          }}
-        />
-        {dirty && (
-          <Button
-            disabled={busy}
-            onClick={() => {
-              props.setText(props.base.content);
-              clear();
-            }}
-          >
-            {t("discardEdits")}
-          </Button>
-        )}
+        <span class="config-actions-end">
+          {dirty && (
+            <Button
+              disabled={busy}
+              onClick={() => {
+                props.setText(props.base.content);
+                clear();
+              }}
+            >
+              {t("discardEdits")}
+            </Button>
+          )}
+          {dirty && (
+            <Button
+              variant="primary"
+              disabled={busy}
+              onClick={() => {
+                clear();
+                setReview(true);
+              }}
+            >
+              {t("reviewSave")}
+            </Button>
+          )}
+        </span>
       </div>
       {review && (
         <ConfigDialog
@@ -241,6 +340,7 @@ export function ConfigSource(props: ConfigSourceProps) {
             if (!busy) setReview(false);
           }}
         >
+          {props.reformatted && <p class="config-dialog-note">{t("reformatted")}</p>}
           <div class="config-diff-legend">
             <span data-change="remove">− {t("removed")}</span>
             <span data-change="add">+ {t("added")}</span>
@@ -265,23 +365,6 @@ export function ConfigSource(props: ConfigSourceProps) {
             <Button disabled={busy} onClick={() => setReview(false)}>
               {t("cancel")}
             </Button>
-          </div>
-        </ConfigDialog>
-      )}
-      {refreshAsk && (
-        <ConfigDialog title={t("refreshQuestion")} close={() => setRefreshAsk(false)}>
-          <div class="actions">
-            <Button
-              variant="danger"
-              onClick={() => {
-                setRefreshAsk(false);
-                clear();
-                props.reload();
-              }}
-            >
-              {t("refresh")}
-            </Button>
-            <Button onClick={() => setRefreshAsk(false)}>{t("cancel")}</Button>
           </div>
         </ConfigDialog>
       )}

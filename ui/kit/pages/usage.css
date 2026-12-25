@@ -1,0 +1,855 @@
+@layer kit {
+  .activity.usage {
+    --usage-line: var(--px-shape-border) solid color-mix(in srgb, var(--px-color-border) 75%, transparent);
+    --usage-pad: calc(var(--s) * 5);
+    --usage-covered: var(--px-color-text-muted);
+    container: usage / inline-size;
+    gap: calc(var(--s) * 6);
+  }
+
+  .usage-range,
+  .usage-range .b-segmented {
+    display: flex;
+  }
+
+  .usage :is(p, h2, dl, dd) {
+    margin: 0;
+  }
+
+  .usage h2 {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+    font-size: var(--px-font-size-heading);
+    font-weight: var(--px-font-weight-strong);
+    letter-spacing: -0.01em;
+  }
+
+  .usage h2 .icon {
+    color: var(--px-color-icon-muted);
+  }
+
+  .usage-filter,
+  .usage-hotspot,
+  .usage-history-actions,
+  .usage-facts,
+  .usage-chart-head,
+  .usage-chart-foot,
+  .usage-by-head,
+  .usage-section-head,
+  .usage-history {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: calc(var(--s) * 2) calc(var(--s) * 3);
+  }
+
+  .usage-facts,
+  .usage-unpriced,
+  .usage-history-note,
+  .usage-history-progress,
+  .usage-price-optional,
+  .usage-section-head > span,
+  .usage-price-empty,
+  .usage-rates dt {
+    font-size: var(--px-font-size-small);
+    color: var(--px-color-text-muted);
+  }
+
+  .usage-facts > span,
+  .usage-tile-label {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--s) * 1.5);
+  }
+
+  .usage :is(.usage-facts, .usage-hotspot) .icon {
+    flex: none;
+  }
+
+  .usage-hotspot {
+    flex-wrap: nowrap;
+    padding: calc(var(--s) * 2) calc(var(--s) * 2) calc(var(--s) * 2) calc(var(--usage-pad) - var(--s));
+    font-size: var(--px-font-size-mono);
+    border: var(--px-shape-border) solid color-mix(in srgb, var(--px-tone-bad-text) 22%, transparent);
+    border-radius: var(--r-card);
+    background: var(--px-tone-bad-surface);
+    overflow-wrap: anywhere;
+  }
+
+  .usage-hotspot > p {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .usage-hotspot > .b-button {
+    flex: none;
+  }
+
+  .usage-hotspot > .icon,
+  .usage [data-failed] {
+    color: var(--px-tone-bad-text);
+  }
+
+  .usage-loading {
+    display: grid;
+    gap: calc(var(--s) * 2);
+  }
+
+  .usage-panel,
+  .usage-by,
+  .usage-prices,
+  .usage-history {
+    min-width: 0;
+    border: var(--px-shape-border) solid var(--px-color-card-border);
+    border-radius: var(--r-card);
+    background: var(--px-color-card);
+    box-shadow: var(--px-shadow-card);
+  }
+
+  .usage-panel {
+    overflow: hidden;
+  }
+
+  .usage-tiles {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-bottom: var(--usage-line);
+    min-width: 0;
+  }
+
+  .usage-tile {
+    position: relative;
+    display: grid;
+    align-content: start;
+    gap: var(--s);
+    min-width: 0;
+    padding: calc(var(--s) * 4) var(--usage-pad);
+    transition: background var(--t);
+    cursor: pointer;
+  }
+
+  .usage-tile + .usage-tile {
+    border-inline-start: var(--usage-line);
+  }
+
+  .usage-tile input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .usage-tile:hover {
+    background: color-mix(in srgb, var(--px-color-surface-raised) 70%, transparent);
+  }
+
+  .usage-tile:has(input:checked) {
+    background: color-mix(in srgb, var(--px-color-accent) 6%, transparent);
+  }
+
+  .usage-tile:has(input:focus-visible) {
+    outline: 2px solid var(--px-color-focus);
+    outline-offset: -3px;
+    border-radius: var(--px-shape-radius);
+  }
+
+  .usage-tile-label {
+    color: var(--px-tone-muted-text);
+    font-size: var(--px-font-size-mono);
+    font-weight: var(--px-font-weight-medium);
+  }
+
+  .usage-tile:has(:checked) .usage-tile-label {
+    color: var(--px-color-text);
+  }
+
+  .usage-tile-label .icon {
+    color: var(--px-color-info-foreground);
+  }
+
+  .usage-value-line {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s);
+    min-width: 0;
+  }
+
+  .usage-tile-value {
+    flex: none;
+    max-width: 100%;
+    font-size: var(--px-font-size-display);
+    font-weight: var(--px-font-weight-strong);
+    line-height: 1.2;
+    letter-spacing: -0.025em;
+    overflow-wrap: anywhere;
+  }
+
+  .usage-tile-sub {
+    font-size: var(--px-font-size-small);
+    color: var(--px-tone-muted-text);
+  }
+
+  .usage [data-covered],
+  .usage .usage-covered-col .usage-cost-sub,
+  .usage .usage-panel td.usage-covered-col {
+    color: var(--usage-covered);
+  }
+
+  .usage-chart {
+    display: grid;
+    gap: calc(var(--s) * 2);
+    min-width: 0;
+    padding: calc(var(--s) * 4) var(--usage-pad) calc(var(--s) * 3);
+    font-size: var(--px-font-size-small);
+  }
+
+  .usage-chart-box,
+  .pc-time-box {
+    min-width: 0;
+    position: relative;
+  }
+
+  .pc-time-head .b-segmented {
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .usage-chart svg {
+    display: block;
+    max-width: 100%;
+    height: auto;
+  }
+
+  .usage-chart .chart-grid,
+  .usage-chart .chart-axis {
+    stroke: var(--px-color-border);
+    stroke-width: 1;
+  }
+
+  .usage-chart .chart-grid {
+    stroke-dasharray: 3 4;
+    opacity: 0.8;
+  }
+
+  .usage-chart .chart-label {
+    color: var(--px-color-secondary-label);
+    fill: currentColor;
+    font-size: var(--px-font-size-small);
+  }
+
+  .usage-chart .chart-hit {
+    fill: transparent;
+  }
+
+  .usage-chart .chart-bar[data-active] .chart-hit {
+    fill: color-mix(in srgb, var(--px-color-meter-track) 70%, transparent);
+  }
+
+  .usage-chart .chart-bar:focus {
+    outline: none;
+  }
+
+  .usage-chart .chart-bar:focus-visible .chart-hit {
+    stroke: var(--px-color-focus);
+    stroke-width: 2;
+  }
+
+  .usage [data-outcome="success"] {
+    --series: var(--usage-provider, var(--px-color-chart-success));
+  }
+
+  .usage [data-outcome="failure"] {
+    --series: var(--px-color-chart-failure);
+  }
+
+  .usage [data-outcome="charged"] {
+    --series: var(--px-color-chart-success);
+  }
+
+  .usage [data-outcome="subscription"] {
+    --series: color-mix(in srgb, var(--px-color-chart-success) 22%, transparent);
+    --series-edge: color-mix(in srgb, var(--px-color-chart-success) 70%, transparent);
+  }
+
+  .usage-chart path[data-outcome] {
+    fill: var(--series);
+  }
+
+  .usage-chart .chart-edge {
+    fill: color-mix(in srgb, var(--px-color-chart-success) 70%, transparent);
+  }
+
+  .usage-chart-head,
+  .usage-chart-foot,
+  .usage-by-head,
+  .usage-section-head,
+  .usage-history {
+    justify-content: space-between;
+  }
+
+  .usage-readout {
+    font-weight: var(--px-font-weight-medium);
+    overflow-wrap: anywhere;
+  }
+
+  .usage-chart .chart-legend {
+    color: var(--px-color-text-muted);
+  }
+
+  .usage-chart .chart-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s) calc(var(--s) * 4);
+  }
+
+  .usage .chart-swatch {
+    display: inline-block;
+    flex: none;
+    width: 8px;
+    height: 8px;
+    margin-inline-end: calc(var(--s) * 1.5);
+    border-radius: 2px;
+    background: var(--series);
+  }
+
+  .usage .chart-swatch[data-outcome="subscription"] {
+    box-shadow: inset 0 0 0 1px var(--series-edge);
+  }
+
+  .chart-tooltip {
+    position: absolute;
+    z-index: 1;
+    top: 0;
+    left: calc(var(--chart-cursor) + var(--chart-offset, 12px));
+    width: max-content;
+    max-width: min(19rem, calc(100% - var(--chart-cursor) - var(--chart-offset, 12px)));
+    pointer-events: none;
+    background: var(--px-color-surface);
+    color: var(--px-color-text);
+    padding: calc(var(--s) * 2) calc(var(--s) * 3);
+    border: var(--px-shape-border) solid var(--px-color-border);
+    border-radius: var(--px-shape-radius);
+    box-shadow: var(--px-shadow-overlay);
+    font-size: var(--px-font-size-small);
+    overflow-wrap: anywhere;
+  }
+
+  .chart-tooltip[data-left] {
+    left: auto;
+    right: calc(100% - var(--chart-cursor) + var(--chart-offset, 12px));
+    max-width: min(19rem, calc(var(--chart-cursor) - var(--chart-offset, 12px)));
+  }
+
+  .chart-tip-day {
+    display: block;
+    margin-bottom: var(--s);
+    font-weight: var(--px-font-weight-medium);
+  }
+
+  .chart-tip-row {
+    display: flex;
+    align-items: center;
+    color: var(--px-color-text-muted);
+  }
+
+  .chart-tip-sep,
+  .chart-tip-row .chart-swatch:not([data-outcome]) {
+    visibility: hidden;
+  }
+
+  .chart-tip-sep {
+    position: absolute;
+  }
+
+  .usage-facts {
+    border-top: var(--usage-line);
+    padding: calc(var(--s) * 3) var(--usage-pad);
+    column-gap: calc(var(--s) * 5);
+  }
+
+  .usage-facts strong {
+    font-weight: var(--px-font-weight-medium);
+    color: var(--px-color-text);
+  }
+
+  .usage-facts [data-part="usage-unpriced"] {
+    margin-inline-start: auto;
+  }
+
+  .usage-by {
+    padding: 0 calc(var(--s) * 2) calc(var(--s) * 2);
+  }
+
+  .usage-by-head {
+    padding: calc(var(--s) * 3) calc(var(--usage-pad) - var(--s) * 2);
+  }
+
+  .usage .table {
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: var(--px-font-size-mono);
+  }
+
+  .usage .table :is(th, td) {
+    padding: calc(var(--s) * 2) calc(var(--s) * 3);
+    border-bottom: var(--usage-line);
+  }
+
+  .usage .table thead th {
+    color: var(--px-color-secondary-label);
+    font-size: var(--px-font-size-small);
+    box-shadow: none;
+    background: var(--px-color-card);
+  }
+
+  .usage .table tbody tr:is(:hover, :focus-within) > * {
+    background: color-mix(in srgb, var(--px-color-surface-raised) 75%, transparent);
+  }
+
+  .usage .table tbody tr:last-child > * {
+    border-bottom: 0;
+  }
+
+  .usage .table tbody tr:is(:hover, :focus-within) > :first-child {
+    border-radius: var(--px-shape-radius) 0 0 var(--px-shape-radius);
+  }
+
+  .usage .table tbody tr:is(:hover, :focus-within) > :last-child {
+    border-radius: 0 var(--px-shape-radius) var(--px-shape-radius) 0;
+  }
+
+  .usage .table .num {
+    white-space: nowrap;
+  }
+
+  .usage-name {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+    min-height: var(--px-size-control);
+    max-width: 18em;
+    border: 0;
+    background: none;
+    padding: 0;
+    font: inherit;
+    color: inherit;
+    text-align: start;
+    font-weight: var(--px-font-weight-medium);
+    cursor: pointer;
+  }
+
+  .usage-name > span:last-of-type {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .usage-rest {
+    color: var(--px-color-text-muted);
+    cursor: default;
+  }
+
+  .usage-name > .icon {
+    flex: none;
+    color: var(--px-color-icon-muted);
+  }
+
+  .usage-name > .icon:last-child {
+    opacity: 0;
+  }
+
+  .usage-name:is(:hover, :focus-visible) > .icon:last-child {
+    opacity: 1;
+  }
+
+  .usage-bar-col {
+    width: 23%;
+    min-width: 8em;
+  }
+
+  .usage .table thead th {
+    white-space: nowrap;
+  }
+
+  .usage-share {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+  }
+
+  .usage-bar {
+    display: flex;
+    flex: 1;
+    height: 6px;
+    border-radius: 99px;
+    background: var(--px-color-meter-track);
+    overflow: hidden;
+  }
+
+  .usage-bar i {
+    background: var(--series);
+  }
+
+  .usage-percent {
+    color: var(--px-color-secondary-label);
+    min-width: 3.5em;
+    text-align: end;
+    font-size: var(--px-font-size-small);
+  }
+
+  .usage-prices,
+  .usage-history {
+    padding: var(--usage-pad);
+  }
+
+  .usage-prices {
+    display: grid;
+    gap: calc(var(--s) * 3);
+  }
+
+  .usage-section-head {
+    align-items: start;
+  }
+
+  .usage-section-title {
+    display: grid;
+    gap: var(--s);
+    flex: 1 1 20em;
+    min-width: 0;
+  }
+
+  .usage-section-actions {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--s) * 3);
+    font-size: var(--px-font-size-small);
+    color: var(--px-color-text-muted);
+  }
+
+  .usage-price-list {
+    list-style: none;
+    padding: 0;
+    margin: 0 calc(var(--s) * -2);
+    min-width: 0;
+  }
+
+  .usage-price-list li {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: calc(var(--s) * 1) calc(var(--s) * 4);
+    min-height: 44px;
+    padding: calc(var(--s) * 1.5) calc(var(--s) * 2);
+    border-radius: var(--px-shape-radius);
+    font-size: var(--px-font-size-mono);
+  }
+
+  .usage-price-list li + li {
+    box-shadow: 0 -1px 0 color-mix(in srgb, var(--px-color-border) 60%, transparent);
+  }
+
+  .usage-price-list li:is(:hover, :focus-within) {
+    background: color-mix(in srgb, var(--px-color-surface-raised) 75%, transparent);
+  }
+
+  .usage-price-model {
+    flex: 0 1 22em;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  [data-unpriced] > .usage-price-model {
+    flex: 1 1 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .usage-price-list li.usage-price-group {
+    min-height: 32px;
+    gap: calc(var(--s) * 2);
+    font-size: var(--px-font-size-small);
+    font-weight: var(--px-font-weight-medium);
+    color: var(--px-color-text-muted);
+    background: none;
+  }
+
+  .usage-price-count {
+    padding: 0 calc(var(--s) * 1.5);
+    border-radius: var(--r-chip);
+    background: var(--px-color-surface-raised);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .usage-price-group + li {
+    box-shadow: none;
+  }
+
+  .usage-rates {
+    display: flex;
+    flex-wrap: wrap;
+    flex: 1 1 auto;
+    gap: calc(var(--s) * 1) calc(var(--s) * 5);
+  }
+
+  .usage-rates > div {
+    display: flex;
+    align-items: baseline;
+    gap: calc(var(--s) * 1.5);
+  }
+
+  .usage-rates dd {
+    font-weight: var(--px-font-weight-medium);
+  }
+
+  .usage-price-actions {
+    display: flex;
+    gap: var(--s);
+    margin-inline-start: auto;
+  }
+
+  .usage-price-form {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: calc(var(--s) * 3);
+    padding: calc(var(--s) * 4);
+    border: var(--usage-line);
+    border-radius: var(--r-card);
+    background: color-mix(in srgb, var(--px-color-surface-raised) 45%, transparent);
+  }
+
+  .usage-price-field {
+    display: grid;
+    align-content: end;
+    min-width: 0;
+    gap: var(--s);
+    font-size: var(--px-font-size-mono);
+  }
+
+  .usage-price-field input {
+    width: 100%;
+    min-width: 0;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .usage-price-buttons {
+    grid-column: 1 / -1;
+    display: flex;
+    justify-content: end;
+    gap: calc(var(--s) * 2);
+  }
+
+  .usage-history-copy {
+    display: grid;
+    gap: calc(var(--s) * 1.5);
+    flex: 1 1 22em;
+  }
+
+  .usage-history-actions {
+    gap: calc(var(--s) * 2);
+  }
+
+  .usage-history > :is(p, .notice) {
+    flex-basis: 100%;
+  }
+
+  @container usage (max-width: 880px) {
+    .usage-tile-value {
+      font-size: 24px;
+    }
+
+    .usage-name {
+      max-width: 13em;
+    }
+
+    .usage .table :is(th, td) {
+      padding-inline: calc(var(--s) * 1.5);
+    }
+  }
+
+  @container usage (max-width: 735px) {
+    .usage > * {
+      --usage-pad: calc(var(--s) * 3);
+    }
+
+    .usage-tiles {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .usage-tile:nth-of-type(3) {
+      border-inline-start: 0;
+    }
+
+    .usage-tile:nth-of-type(n + 3) {
+      border-top: var(--usage-line);
+    }
+
+    .usage-tile {
+      padding-block: calc(var(--s) * 3);
+    }
+
+    .usage-by-head .b-segmented {
+      min-width: 0;
+      flex: 0 1 auto;
+      flex-wrap: wrap;
+    }
+
+    .usage-by-head .b-segment {
+      flex: 1;
+      justify-content: center;
+      padding-inline: calc(var(--s) * 1.5);
+    }
+
+    .usage-facts [data-part="usage-unpriced"] {
+      margin-inline-start: 0;
+    }
+
+    .usage-breakdown .table thead {
+      position: absolute;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+    }
+
+    .usage-breakdown .table,
+    .usage-breakdown .table tbody {
+      display: block;
+    }
+
+    .usage-breakdown .table tbody tr {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      align-items: center;
+      gap: calc(var(--s) * 2);
+      border-top: var(--usage-line);
+      padding: calc(var(--s) * 3) var(--s);
+    }
+
+    .usage-breakdown .table tbody tr:is(:hover, :focus-within) > * {
+      background: none;
+    }
+
+    .usage-breakdown .table tbody tr:is(:hover, :focus-within) {
+      background: var(--px-color-surface-raised);
+    }
+
+    .usage-breakdown .table tbody tr > :is(td, th) {
+      height: auto;
+      min-width: 0;
+      text-align: start;
+      border: 0;
+      padding: 0;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      background: none;
+    }
+
+    .usage-breakdown .table .usage-time-col {
+      grid-column: 3;
+      grid-row: 3;
+    }
+
+    .usage-breakdown .table .usage-covered-col {
+      grid-column: 2 / -1;
+      align-self: start;
+    }
+
+    .usage-breakdown .table tbody tr th {
+      grid-column: 1 / 3;
+    }
+
+    .usage-breakdown .table tbody tr .usage-count {
+      text-align: end;
+    }
+
+    .usage-name {
+      max-width: 100%;
+    }
+
+    .usage-name > .icon:last-child {
+      display: none;
+    }
+
+    .usage-name > span:last-of-type {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    .usage-breakdown .usage-bar-col {
+      grid-column: 1 / -1;
+      width: 100%;
+    }
+
+    .usage-breakdown td[data-label]::before {
+      display: block;
+      content: attr(data-label);
+      font-size: var(--px-font-size-label);
+      color: var(--px-tone-muted-text);
+    }
+
+    .usage-price-form {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .usage-rates {
+      flex-basis: 100%;
+    }
+  }
+
+  @container usage (max-width: 270px) {
+    .usage-value-line {
+      align-items: start;
+      flex-direction: column;
+    }
+  }
+
+  @media (max-width: 550px) {
+    .frame-body > .b-header:has(.usage-range) .b-header-right {
+      display: contents;
+    }
+
+    .b-header-view:has(.usage-range),
+    .usage-range,
+    .usage-range .b-segmented {
+      width: 100%;
+    }
+
+    .usage-range .b-segment {
+      flex: 1;
+      justify-content: center;
+      padding-inline: var(--s);
+    }
+  }
+
+  @container usage (max-width: 330px) {
+    .usage-tile {
+      padding-inline: calc(var(--s) * 2);
+    }
+
+    .usage-tile-label,
+    .usage-by-head .b-segment,
+    .usage-price-field {
+      font-size: var(--px-font-size-small);
+    }
+
+    .usage-tile-value {
+      font-size: 21px;
+    }
+
+    .usage-by-head .b-segmented {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      width: 100%;
+    }
+  }
+}
