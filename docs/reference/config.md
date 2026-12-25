@@ -255,6 +255,15 @@ until 5 minutes pass without a turn: about 0.5 MB of memory each, and a slower f
 changed anything earlier is sent whole. It needs `websockets` on, and does nothing for an account with
 a `proxy_url`.
 
+### `pluxy/claude` settings
+
+| Key | What it does |
+| --- | --- |
+| `cache_ttl` | How long Anthropic keeps a prompt cached: `5m` or `1h`. Unset is `1h` for Claude Code's main chat on a subscription, as Claude Code has without pluxy, and `5m` for the rest |
+| `model_level_cooling` | `true` makes a used-up limit block only its model |
+
+A 1-hour cache costs more to write. An account that is on extra usage gets `5m` while `cache_ttl` is unset.
+
 `pluxy/claude` and `pluxy/antigravity` accounts take `callback_listen` too.
 
 ## `packages`
