@@ -14,8 +14,11 @@ const EXECUTION: &str = "pluxy/execution";
 const LABEL: &str = "fixture Claude Code key";
 const CONNECT: &str = "Connect Claude Code";
 const RUNS_AS_PROGRAM: &str = crate::confirmation::text::RUNS_AS_PROGRAM;
-const TURN_ON: &str = "Turn it on";
-const PAGE: &str = ".tool-page[data-tool=claude-code]";
+const TURN_ON: &str = "Turn on";
+const TURN_OFF: &str = "Turn off";
+const OWN_PAGE: &str = "[data-part=tool-page][data-tool=claude-code]";
+const PAGE: &str = ".tool-page[data-tool=claude-code]:not([data-part])";
+const ADD_ON: &str = ".addon-detail[aria-label='pluxy/claude-code']";
 const SETTLE: Duration = Duration::from_millis(1300);
 
 pub(super) struct Ctx<'a> {
@@ -133,6 +136,27 @@ fn package(main: &Webview, id: &str) -> Result<Value, String> {
         .unwrap_or(Value::Null))
 }
 
+fn own_page(main: &Webview) -> Result<(), String> {
+    main.eval("location.hash = '#/tools'")
+        .map_err(|e| e.to_string())?;
+    until(
+        main,
+        "Tools to open",
+        &format!("return {} === null;", within(OWN_PAGE)),
+    )?;
+    main.eval("location.hash = '#/tools/claude-code'")
+        .map_err(|e| e.to_string())?;
+    until(
+        main,
+        "pluxy's own page for a Claude Code that is not connected",
+        &format!(
+            "return {} === null && [...({}?.querySelectorAll('button') ?? [])].some((b) => b.textContent.trim() === 'Connect' && !b.disabled);",
+            within(PAGE),
+            within(OWN_PAGE)
+        ),
+    )
+}
+
 fn stand_in(records: &Path, name: &str) -> Result<(Vec<String>, String), String> {
     wait_for(&format!("{name} to run"), || {
         records.join(format!("{name}.done")).exists().then_some(())
@@ -164,6 +188,7 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
     let p = |v: &Value| PathBuf::from(s(v));
     let settings = p(&c.x["tools"]["settings"]);
     let original = s(&c.x["bytes"]["tools"]);
+    let own_settings = p(&c.x["settings"]);
     let records = p(&c.x["records"]);
     let work = std::fs::canonicalize(p(&c.x["work"])).map_err(|e| e.to_string())?;
     let terminal = std::fs::canonicalize(p(&c.x["terminal"])).map_err(|e| e.to_string())?;
@@ -204,31 +229,33 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
     step(
         "clients",
         (|| {
-            main.eval("location.hash = '#/tools/claude-code'")
+            own_page(main)?;
+            install(main, "curated", PACKAGE, &s(&c.x["versions"][PACKAGE]))?;
+            own_page(main)?;
+            main.eval("location.hash = '#/device'")
                 .map_err(|e| e.to_string())?;
             until(
                 main,
-                "Claude Code's page to ask for its add-on",
+                "Claude Code's add-on on the Add-ons page",
                 &format!(
-                    "const p = {}; return p !== null && [...p.querySelectorAll('a')].some((a) => a.getAttribute('href') === '#/device');",
-                    within(PAGE)
+                    "const b = [...document.querySelectorAll('button.item-name')].find((b) => b.textContent === {}); b?.click(); return b !== undefined;",
+                    json!(PACKAGE)
                 ),
             )?;
-            install(main, "curated", PACKAGE, &s(&c.x["versions"][PACKAGE]))?;
             let p = package(main, PACKAGE)?;
             require(
                 p["enabled"] == false && p["source"]["name"] == "curated",
-                format!("installed for the page: {p}"),
+                format!("installed from the registry: {p}"),
             )?;
-            click(main, PAGE, TURN_ON)?;
+            click(main, ADD_ON, TURN_ON)?;
             let t = confirmation(c, &[PACKAGE, RUNS_AS_PROGRAM])?;
             require(
                 t.starts_with("Turn on the "),
-                format!("the confirmation Turn it on opened: {t}"),
+                format!("the confirmation Turn on opened: {t}"),
             )?;
             require(
-                offers(main, PAGE, TURN_ON) == Some(false),
-                "Turn it on is enabled while the confirmation shows",
+                offers(main, ADD_ON, TURN_ON) == Some(false),
+                "Turn on is enabled while the confirmation shows",
             )?;
             std::thread::sleep(Duration::from_millis(1500));
             require(
@@ -238,20 +265,20 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
             let still = dialog_with(c.app, &[PACKAGE, RUNS_AS_PROGRAM])?;
             require(!still.is_empty(), "the confirmation closed by itself")?;
             press("alt+c")?;
-            wait_for("the page to offer Turn it on again", || {
-                (offers(main, PAGE, TURN_ON) == Some(true)).then_some(())
+            wait_for("the page to offer Turn on again", || {
+                (offers(main, ADD_ON, TURN_ON) == Some(true)).then_some(())
             })?;
             let said = js(
                 main,
                 &format!(
                     "return {}?.textContent.includes('Could not') ?? null;",
-                    within(PAGE)
+                    within(ADD_ON)
                 ),
             );
             require(
                 said == Some(json!(false))
                     && package(main, PACKAGE)?["enabled"] == false
-                    && js(main, "return location.hash;") == Some(json!("#/tools/claude-code")),
+                    && js(main, "return location.hash;") == Some(json!("#/device")),
                 format!("a cancelled turn-on turned the add-on on, said it failed or left the page ({said:?})"),
             )
         })(),
@@ -260,7 +287,7 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
     step(
         "native",
         (|| {
-            click(main, PAGE, TURN_ON)?;
+            click(main, ADD_ON, TURN_ON)?;
             let t = confirmation(c, &[PACKAGE, RUNS_AS_PROGRAM])?;
             require(
                 t.starts_with("Turn on the "),
@@ -268,13 +295,30 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
             )?;
             std::thread::sleep(SETTLE);
             press("alt+o")?;
+            wait_for("the page to offer Turn off", || {
+                (offers(main, ADD_ON, TURN_OFF) == Some(true)).then_some(())
+            })?;
+            own_page(main)?;
+            let target = s(&ok(main, "connection_get", json!({}))?["target"]);
+            let by_hand = json!({"env": {
+                "ANTHROPIC_BASE_URL": target.trim_end_matches('/'),
+                "ANTHROPIC_AUTH_TOKEN": c.key,
+                "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": "1",
+                "CLAUDE_CODE_AUTO_MODE_SERVER": "0"
+            }});
+            std::fs::write(&own_settings, by_hand.to_string()).map_err(|e| e.to_string())?;
+            main.eval("location.hash = '#/tools'")
+                .map_err(|e| e.to_string())?;
+            wait_row(main, &["Test", "Disconnect"], &[])?;
+            main.eval("location.hash = '#/tools/claude-code'")
+                .map_err(|e| e.to_string())?;
             until(
                 main,
-                "Claude Code's page to offer Connect",
+                "the add-on's page for a Claude Code set up outside pluxy",
                 &format!(
-                    "return location.hash === '#/tools/claude-code' && document.querySelector('[data-part=page-title]')?.textContent === 'Claude Code' && [...({}?.querySelectorAll('button') ?? [])].some((b) => b.textContent.trim() === {} && !b.disabled);",
-                    within(PAGE),
-                    json!(CONNECT)
+                    "return location.hash === '#/tools/claude-code' && document.querySelector('[data-part=page-title]')?.textContent === 'Claude Code' && document.querySelector({}) === null && {}?.textContent === 'Connected';",
+                    json!(OWN_PAGE),
+                    within(&format!("{PAGE} [data-part=state-chip]"))
                 ),
             )?;
             let back = js(
