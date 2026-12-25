@@ -107,4 +107,11 @@ func TestLocalDaysAndHoursFollowTheAskedZone(t *testing.T) {
 	if !slices.Equal(sum.Clock, want) {
 		t.Errorf("hours of the week %+v, want %+v", sum.Clock, want)
 	}
+	lateSunday := Filter{Since: since, WeekHour: &WeekHour{Weekday: time.Sunday, Hour: 23, Zone: zone}}
+	if p := s.EventsBefore(lateSunday, 0, 10); len(p.Events) != 1 || p.Events[0].Seq != 2 {
+		t.Errorf("requests of Sundays from 23:00: %+v, want only the second", p.Events)
+	}
+	if sum := s.Summarize(lateSunday, 24*time.Hour, 0); sum.Requests != 1 {
+		t.Errorf("%d requests on Sundays from 23:00, want 1", sum.Requests)
+	}
 }

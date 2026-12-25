@@ -153,7 +153,7 @@ func TestManageUsageRangesByKeyAndBefore(t *testing.T) {
 		t.Fatalf("GET /usage?zone=Asia/Tokyo&clock=true: code=%d body=%s", code, raw)
 	}
 
-	for _, bad := range []string{"/usage?by=bogus", "/usage?split=bogus", "/usage?flows=maybe", "/usage?clock=maybe", "/usage?zone=Nowhere/Land", "/usage?zone=Local", "/usage?since=0d", "/usage?key=a&key_id=b", "/usage/events?after=1&before=5", "/usage/events?before=bad"} {
+	for _, bad := range []string{"/usage?by=bogus", "/usage?split=bogus", "/usage?flows=maybe", "/usage?clock=maybe", "/usage?zone=Nowhere/Land", "/usage?zone=Local", "/usage?weekday=1", "/usage/events?weekday=7&hour=1", "/usage?since=0d", "/usage?key=a&key_id=b", "/usage/events?after=1&before=5", "/usage/events?before=bad"} {
 		code, _ := callUsageMgmt(t, c, bad, nil)
 		if code != http.StatusBadRequest {
 			t.Errorf("%s: status %d, want 400", bad, code)

@@ -135,13 +135,28 @@ type Filter struct {
 	ThisPluxy    bool
 	Failed       *bool
 	ErrorCodes   []string
+	WeekHour     *WeekHour
+}
+
+type WeekHour struct {
+	Weekday time.Weekday
+	Hour    int
+	Zone    *time.Location
+}
+
+func (w *WeekHour) holds(t time.Time) bool {
+	if w == nil {
+		return true
+	}
+	t = t.In(w.Zone)
+	return t.Weekday() == w.Weekday && t.Hour() == w.Hour
 }
 
 func (f Filter) match(e *Event) bool {
 	return (f.Since.IsZero() || !e.Timestamp.Before(f.Since)) && (f.Until.IsZero() || e.Timestamp.Before(f.Until)) &&
 		(f.Model == "" || f.Model == e.Model) && (f.Provider == "" || f.Provider == e.Provider) &&
 		(f.Account == "" || f.Account == e.Account) && (f.KeyID == "" || f.KeyID == e.KeyID) &&
-		f.matchDevice(e.Device, e.DeviceName) &&
+		f.matchDevice(e.Device, e.DeviceName) && f.WeekHour.holds(e.Timestamp) &&
 		(f.Failed == nil || *f.Failed == e.Failed) &&
 		(len(f.ErrorCodes) == 0 || (e.ErrorCode != "" && slices.Contains(f.ErrorCodes, e.ErrorCode)))
 }
@@ -766,6 +781,6 @@ func (f Filter) matchSummaryRow(r *summaryRow, hourStart, hourEnd time.Time) boo
 		(f.Provider == "" || f.Provider == r.Provider) &&
 		(f.Account == "" || f.Account == r.Account) &&
 		(f.KeyID == "" || f.KeyID == r.KeyID) &&
-		f.matchDevice(r.Device, r.DeviceName) &&
+		f.matchDevice(r.Device, r.DeviceName) && f.WeekHour.holds(hourStart) &&
 		(f.Failed == nil || *f.Failed == r.Failed)
 }
