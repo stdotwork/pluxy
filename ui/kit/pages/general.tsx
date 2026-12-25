@@ -13,7 +13,7 @@ const t = strings("general", {
   thisBrowser: "This browser",
   hideNames: "Hide names",
   hideNamesAbout:
-    "Hides e-mail addresses and the names of accounts and computers, for sharing your screen. The address of a computer and older lines in pluxy's log can still show a name.",
+    "Hides e-mail addresses and the names of accounts and computers, for sharing your screen. A name can still show in a computer's address, a command to copy, a field you edit and older lines of pluxy's log.",
   suggest: "Suggest extensions",
   suggestAbout:
     "Shows greyed cards on pages for extensions that could add to them, each with an Install button.",
