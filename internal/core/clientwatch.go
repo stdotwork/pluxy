@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/server"
@@ -18,8 +19,17 @@ type fileStamp struct {
 	size  int64
 }
 
+func shownFile(shown string) (string, error) {
+	for _, name := range []string{"USERPROFILE", "LOCALAPPDATA"} {
+		if rest, ok := strings.CutPrefix(shown, "%"+name+"%"); ok {
+			return os.Getenv(name) + rest, nil
+		}
+	}
+	return server.ExpandHome(shown)
+}
+
 func stampOf(path string) fileStamp {
-	full, err := server.ExpandHome(path)
+	full, err := shownFile(path)
 	if err != nil {
 		return fileStamp{known: true}
 	}

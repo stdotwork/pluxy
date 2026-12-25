@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,6 +41,22 @@ func TestAConnectedToolWhoseSettingsAreEditedIsReportedAndPutRight(t *testing.T)
 		}
 		if got := nextClientChanged(t, sub, edit.state); got.ID != "claude-code" || got.State != edit.state || !got.ConnectedByPluxy {
 			t.Errorf("after an edit: %+v, want %s and still connected by pluxy", got, edit.state)
+		}
+	}
+}
+
+func TestAShownSettingsPathLeadsToItsFile(t *testing.T) {
+	home := connectHome(t)
+	local := filepath.Join(home, "AppData", "Local")
+	for _, c := range []struct{ goos, file string }{
+		{"linux", filepath.Join(home, ".claude", "settings.json")},
+		{"windows", filepath.Join(home, ".claude")},
+		{"windows", filepath.Join(local, "tool")},
+	} {
+		shown := homePathOn(c.goos, home, local, c.file)
+		got, err := shownFile(shown)
+		if err != nil || filepath.Clean(strings.ReplaceAll(got, `\`, string(filepath.Separator))) != c.file {
+			t.Errorf("%s leads to %s, %v; want %s", shown, got, err, c.file)
 		}
 	}
 }
