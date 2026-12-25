@@ -54,10 +54,11 @@ const where = (route: Route | undefined): string => {
 };
 
 describe("the places", () => {
-  test("six places, in the order a person meets them, each on today's page for it", () => {
+  test("seven places, in the order a person meets them, each on today's page for it", () => {
     expect(panel.places.map((p) => [p.label, p.address, p.page.id])).toEqual([
       ["Home", "home", "home"],
       ["Accounts", "accounts", "accounts"],
+      ["Devices", "devices", "devices"],
       ["Usage", "usage", "usage"],
       ["Requests", "requests", "requests"],
       ["Tools", "tools", "tools"],
@@ -102,7 +103,7 @@ describe("the extension group", () => {
       ["Probe page", "Probe", "ext/test/probe/probe"],
       ["Usage chart", "Aurora tools", "ext/demo/aurora-tools/usage"],
     ]);
-    expect(nav.places).toHaveLength(6);
+    expect(nav.places).toHaveLength(7);
     expect(where(routeOf(nav, "#/ext/test/probe/probe"))).toBe("extension ext/test/probe/probe");
   });
 
@@ -123,7 +124,6 @@ describe("Settings", () => {
       ["connections", "Network"],
       ["connections", "Remote access"],
       ["connections", "Keys & access"],
-      ["connections", "Devices"],
       ["bottom", "Config file"],
       ["bottom", "About"],
     ]);
@@ -141,7 +141,6 @@ describe("Settings", () => {
       "Network",
       "Remote access",
       "Keys & access",
-      "Devices",
       "Where pluxy runs",
       "Config file",
       "About",
@@ -160,7 +159,6 @@ describe("Settings", () => {
       network: ["network"],
       remote: ["remote-access"],
       access: ["access"],
-      devices: ["devices"],
       "config-file": ["config"],
       about: ["about"],
     });

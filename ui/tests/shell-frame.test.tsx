@@ -170,7 +170,7 @@ const linked: CoreStatus = {
   state: "running",
   word: "Device of server",
   where: "Online",
-  href: "#/settings/devices",
+  href: "#/devices",
   home: { id: "b".repeat(32), name: "server", panel: "http://192.168.1.20:7589/panel/" },
 };
 

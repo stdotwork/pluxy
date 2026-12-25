@@ -86,6 +86,7 @@ func (c *Core) startLink() {
 	c.node.OnSettings(c.homeSettingsChanged)
 	c.home.OnAsk(c.lender.ask)
 	c.home.OnUsage(c.takeDeviceUsage)
+	c.home.OnRunning(c.deviceRunning)
 	c.usage.OnAdd(c.shareUsage)
 	c.home.OnChange(func() { c.publishLinkChange(management.EventDevicesChanged) })
 	c.home.OnAsked(func(r management.LinkRequest) { c.publishLinkEvent(management.EventDeviceAsked, r) })
@@ -113,6 +114,7 @@ func (c *Core) startLink() {
 	})
 	c.reloadWG.Go(func() { c.lentProviders.run(c.bgCtx) })
 	c.reloadWG.Go(func() { c.applyHomeSettings(c.bgCtx) })
+	c.followRunning()
 	c.bgWG.Add(1)
 	go func() {
 		defer c.bgWG.Done()
@@ -233,7 +235,8 @@ func (c *Core) handleLink(m *server.Management) {
 		}
 		respond.JSON(w, http.StatusOK, d)
 	})
-	m.Handle("PATCH /devices/{id}", c.limitDevice)
+	m.Handle("PATCH /devices/{id}", c.changeDevice)
+	m.Handle("GET /devices/traffic", func(w http.ResponseWriter, _ *http.Request) { respond.JSON(w, http.StatusOK, c.computersTraffic()) })
 	m.Handle("GET /link", func(w http.ResponseWriter, r *http.Request) {
 		s := c.node.Status()
 		c.homeBound.addAccounts(&s)
@@ -280,7 +283,9 @@ func writeLinkError(w http.ResponseWriter, err error, what string) bool {
 		respond.Error(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 	case errors.Is(err, link.ErrNotFound):
 		respond.Error(w, http.StatusNotFound, "not_found", "no such "+what)
-	case errors.Is(err, link.ErrNotPending), errors.Is(err, link.ErrIsHome), errors.Is(err, link.ErrIsNode),
+	case errors.Is(err, link.ErrNoName):
+		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
+	case errors.Is(err, link.ErrNameTaken), errors.Is(err, link.ErrNotPending), errors.Is(err, link.ErrIsHome), errors.Is(err, link.ErrIsNode),
 		errors.Is(err, link.ErrLinked), errors.Is(err, link.ErrWaiting), errors.Is(err, link.ErrAsking), errors.Is(err, link.ErrNotLinked), errors.Is(err, link.ErrTooManyCodes):
 		respond.Error(w, http.StatusConflict, "conflict", err.Error())
 	case errors.As(err, &he):

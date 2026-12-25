@@ -26,7 +26,7 @@ import {
 
 const t = strings("addComputer", {
   title: "Add a computer",
-  run: "On the other computer, run this. Or paste it into its pluxy, in Settings, Devices, Link to a home.",
+  run: "On the other computer, run this. Or paste it into its pluxy, in Devices, Link to a home.",
   copyCommand: "Copy the command",
   code: {
     one: "This join code links one computer and ends {time}.",

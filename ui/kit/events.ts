@@ -27,6 +27,7 @@ export const MAX_STREAM_TYPES = 16;
 export const PAGE_EVENTS = [
   "account.changed",
   "client.changed",
+  "computers.running",
   "config.changed",
   "core.started",
   "device.asked",

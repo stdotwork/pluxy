@@ -107,6 +107,14 @@ export class FakeNode {
     return false;
   }
 
+  get isConnected(): boolean {
+    return this.ownerDocument.body.contains(this);
+  }
+
+  getClientRects() {
+    return [];
+  }
+
   querySelector() {
     return null;
   }

@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { goTo, openAccount, openPanel, settingsModal, signIn, useCore } from "./support";
+import { goTo, openAccount, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -39,8 +39,7 @@ test("Devices makes this pluxy the home from a backup folder, after a confirmati
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Devices");
-  const modal = settingsModal(page);
-  await modal.getByRole("button", { name: "Make this pluxy the home" }).click();
+  await page.getByRole("button", { name: "Make this pluxy the home" }).click();
   await expect(page.getByText("This pluxy unlinks from its old home")).toBeVisible();
 
   await page.locator('input[type="file"]').setInputFiles(folder);

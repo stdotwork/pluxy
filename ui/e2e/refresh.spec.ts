@@ -37,7 +37,7 @@ for (const { name, size, least } of VIEWS) {
     await openPanel(page, core);
     await signIn(page, core);
     const places = new Set<string>();
-    for (const where of ["Home", "Accounts", "Usage", "Requests", "Tools", "Extensions"]) {
+    for (const where of ["Home", "Accounts", "Devices", "Usage", "Requests", "Tools", "Extensions"]) {
       await goTo(page, where);
       await expect(refresh(page)).toHaveCount(1);
       await expect(refresh(page)).toBeInViewport({ ratio: 1 });
@@ -46,7 +46,7 @@ for (const { name, size, least } of VIEWS) {
       places.add(`${box?.x},${box?.y}`);
     }
     expect([...places]).toHaveLength(1);
-    for (const where of ["Order & fallbacks", "Models", "Log", "Devices", "About", "Config file"]) {
+    for (const where of ["Order & fallbacks", "Models", "Log", "About", "Config file"]) {
       await goTo(page, where);
       await expect(refresh(page)).toHaveCount(1);
       await expect(refresh(page)).toBeInViewport({ ratio: 1 });

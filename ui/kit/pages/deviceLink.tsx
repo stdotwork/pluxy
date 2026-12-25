@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type {
   HomeNearby,
@@ -15,10 +16,12 @@ import type { Reply } from "../host";
 import { Icon } from "../icons";
 import { usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
-import { ConfirmButton, Notice, Time, useCoreEvents, useKit, useLoad } from "../ui";
+import { ConfirmButton, Facts, Notice, Time, useKit } from "../ui";
 import { kindName } from "./addComputer";
+import type { Computer } from "./computers";
 import { ConfigDialog } from "./configDialog";
-import { codeEnd, connectionTone, homeName, onThisComputer, readLinkInput } from "./devices.helpers";
+import { Panel, Section, StatusLine } from "./devicePanel";
+import { codeEnd, homeName, readLinkInput } from "./devices.helpers";
 import { SettingGroup } from "./settingGroup";
 
 const t = strings("deviceLink", {
@@ -26,8 +29,6 @@ const t = strings("deviceLink", {
   makeHome: "Make this pluxy the home",
   recovery: "Replace a lost home",
   restore: "Restore sign-ins from a backup",
-  thisComputer: "This computer",
-  thisPluxy: "This pluxy",
   makeHomeAbout: "Only if your old home is gone for good. Your other devices will need to link here.",
   makeHomeTitle: "Make this pluxy the home?",
   makeHomeText:
@@ -76,10 +77,10 @@ const t = strings("deviceLink", {
   notTaking: "Not taking link requests now",
   duplicate: "Another machine claims to be this same home: check which one is yours.",
   pickedClosed:
-    "{name} is not taking link requests now. On it, open Settings, Devices and choose Add a computer, then ask here.",
+    "{name} is not taking link requests now. On it, open Devices and choose Add a computer, then ask here.",
   needsCodeOrAddress: "Paste a join code or address.",
   closed:
-    "That pluxy is not taking link requests now. On it, open Settings, Devices, choose Add a computer, then ask again.",
+    "That pluxy is not taking link requests now. On it, open Devices, choose Add a computer, then ask again.",
   unreachable:
     "Nothing answered at that address. Check it, and that your home runs and this computer can reach it.",
   needsHttps: "That address is not on your home network. Use your home's https:// address or a join code.",
@@ -108,32 +109,29 @@ const t = strings("deviceLink", {
   waitingTitle: "Waiting for your home",
   waitingFor: "Waiting for {home} to approve",
   waitingHow:
-    "On {home}, open Settings, Devices and check that it shows the same three words, then approve it. Or run {command} there.",
+    "On {home}, open Devices and check that it shows the same three words, then approve it. Or run {command} there.",
   expires: "Expires {time}",
   cancelRequest: "Cancel request",
-  yourHome: "Your home",
-  homeAt: "At {address}",
-  online: "Online",
-  connecting: "Connecting",
-  offline: "Offline",
-  reconnecting: "pluxy keeps trying to reconnect. Your home needs to be online to renew shared sign-ins.",
-  since: "{state} since {time}",
-  linkedSince: "Linked {time}",
-  lastError: "Last error: {error}",
+  away: "Cannot reach {home}",
+  reconnecting:
+    "Your tools here keep working with the sign-ins this computer already has. One that runs out waits until the home is back. pluxy keeps trying to reconnect.",
+  gone: "Is it gone for good? Another computer can take its place.",
+  about: "About",
+  address: "Address",
+  version: "pluxy",
+  linked: "Linked",
   moved: "Did your home move? Give its new address",
   useAddress: "Use this address",
   needsNewAddress: "Give your home's new address.",
   addresses: "Addresses of your home",
   inUse: "in use",
   given: "given by you",
-  homeVersion: "pluxy {version}",
-  usesAccounts: "This pluxy uses your home's accounts and sends its requests straight to the providers.",
-  shared: { one: "Uses {count} account from your home", other: "Uses {count} accounts from your home" },
+  usesAccounts: "This computer uses your home's accounts and sends its requests straight to the providers.",
   openHome: "Open your home",
   unlink: "Unlink",
   unlinkQuestion: "Unlink from {home}? This pluxy stops using its accounts at once.",
   notTold:
-    "{home} could not be reached, so it still lists this pluxy as a device. Remove it there in Settings, Devices.",
+    "{home} could not be reached, so it still lists this pluxy as a device. Remove it there in Devices.",
   endedUnlinkedByHome: "{home} unlinked this pluxy {time}.",
   endedUnlinked: "This pluxy was unlinked from {home} {time}.",
   endedWithdrawn: "The link request to {home} was withdrawn {time}.",
@@ -454,7 +452,7 @@ export function LinkToHome(props: {
     if (open) field.current?.focus();
     else if (cancelled.current) opener.current?.focus();
   }, [open]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (props.takeLostFocus && document.activeElement === document.body) opener.current?.focus();
   }, []);
   const input = readLinkInput(address);
@@ -725,23 +723,15 @@ function MakeHome(props: { home?: string; reload: () => void; notTold: (home: st
   );
 }
 
-export function DeviceView(props: { link: LinkStatus; reload: () => void; notTold: (home: string) => void }) {
-  return props.link.state === "waiting" ? (
-    <Waiting link={props.link} reload={props.reload} />
-  ) : (
-    <Linked link={props.link} reload={props.reload} notTold={props.notTold} />
-  );
-}
-
 function useTakeLostFocus<T extends HTMLElement>() {
   const at = useRef<T>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (document.activeElement === document.body) at.current?.focus();
   }, []);
   return at;
 }
 
-function Waiting(props: { link: LinkStatus; reload: () => void }) {
+export function Waiting(props: { link: LinkStatus; reload: () => void }) {
   const { api } = useKit();
   const act = useLinkRun(props.reload);
   const title = useTakeLostFocus<HTMLSpanElement>();
@@ -773,97 +763,92 @@ function Waiting(props: { link: LinkStatus; reload: () => void }) {
   );
 }
 
-const ACCOUNT_EVENTS = ["account.changed"];
+export function HomeTrouble(props: {
+  link: LinkStatus;
+  reload: () => void;
+  notTold: (home: string) => void;
+}) {
+  const p = usePrivacy();
+  const l = props.link;
+  const away = useRef(false);
+  if (l.connection !== "connecting") away.current = l.connection !== "online";
+  if (l.connection === "online" || (!away.current && !l.last_error)) return null;
+  return (
+    <section class="devices-away" data-part="home-away" aria-label={t("away", { home: homeName(l.home) })}>
+      <div class="devices-away-text">
+        <h2>
+          <Icon name="alert" size={16} />
+          {t("away", { home: homeName(l.home) })}
+        </h2>
+        <p>{t("reconnecting")}</p>
+        {l.last_error && <FailureDetails>{p.text(l.last_error)}</FailureDetails>}
+      </div>
+      <HomeMoved reload={props.reload} />
+      <div class="devices-gone">
+        <span class="devices-muted">{t("gone")}</span>
+        <MakeHome home={homeName(l.home)} reload={props.reload} notTold={props.notTold} />
+      </div>
+    </section>
+  );
+}
 
-function Linked(props: { link: LinkStatus; reload: () => void; notTold: (home: string) => void }) {
-  const { api, host } = useKit();
+export function HomePanel(props: {
+  computer: Computer;
+  link: LinkStatus;
+  reload: () => void;
+  notTold: (home: string) => void;
+  close: () => void;
+}) {
+  const { api } = useKit();
   const p = usePrivacy();
   const act = useLinkRun(props.reload);
   const l = props.link;
   const home = homeName(l.home);
-  const accounts = useLoad("accounts", api.accounts);
-  useCoreEvents(ACCOUNT_EVENTS, () => accounts.reload());
-  const shared = accounts.data?.accounts.filter((a) => a.source === "home").length ?? 0;
-  const connection = l.connection ?? "offline";
-  const away = useRef(false);
-  if (connection !== "connecting") away.current = connection === "offline";
   const unlink = async () => {
     const r = await act.run(() => api.unlink());
     if (r && r.status < 300 && isUnlinkReply(r.body) && !r.body.home_told) props.notTold(home);
   };
-  const pair = useTakeLostFocus<HTMLDivElement>();
+  const facts: [string, ComponentChildren][] = [];
+  if (l.home?.address) facts.push([t("address"), p.text(l.home.address)]);
+  if (l.home?.version) facts.push([t("version"), l.home.version]);
+  if (l.linked_at) facts.push([t("linked"), <Time value={l.linked_at} />]);
   return (
-    <>
-      <SettingGroup title={t("yourHome")} about={t("usesAccounts")}>
-        <div
-          class="setting-piece devices-pair"
-          ref={pair}
-          tabIndex={-1}
-          data-connected={connection === "online" ? "" : undefined}
-        >
-          <div>
-            <Icon name="computer" size={20} />
-            <span class="devices-muted">
-              {t(onThisComputer(host.address) ? "thisComputer" : "thisPluxy")}
-            </span>
-            <strong>{l.name}</strong>
-          </div>
-          <div class="devices-pair-wire">
-            <StateChip tone={connectionTone(l.connection)}>{t(connection)}</StateChip>
-          </div>
-          <div>
-            <Icon name="home" size={20} />
-            <span class="devices-muted">{t("yourHome")}</span>
-            <strong>{home}</strong>
-          </div>
-        </div>
-        <div class="setting-piece devices-device">
-          <div class="devices-device-main">
-            {connection !== "online" &&
-              (away.current || l.last_error ? (
-                <Notice tone="warn">
-                  {l.last_error && <p>{t("lastError", { error: p.text(l.last_error) })}</p>}
-                  <p>{t("reconnecting")}</p>
-                </Notice>
-              ) : (
-                <span class="devices-muted">{t("reconnecting")}</span>
-              ))}
-            {shared > 0 && (
-              <a class="devices-shared" href="#/accounts">
-                {t("shared", { count: shared })}
-              </a>
-            )}
-            <div class="devices-device-head">
-              {l.since && (
-                <span class="devices-muted">
-                  {rich(t("since", { state: t(connection) }), { time: <Time value={l.since} /> })}
-                </span>
-              )}
-            </div>
-            <span class="devices-meta">
-              {l.home?.address && <span>{t("homeAt", { address: p.text(l.home.address) })}</span>}
-              {l.home?.version && <span>{t("homeVersion", { version: l.home.version })}</span>}
-              {l.linked_at && <span>{rich(t("linkedSince"), { time: <Time value={l.linked_at} /> })}</span>}
-            </span>
-            {away.current && <HomeMoved reload={props.reload} />}
-            {(l.addresses?.length ?? 0) > 1 && <HomeAddresses addresses={l.addresses ?? []} />}
-            {act.error && <LinkError error={act.error} />}
-          </div>
-          <div class="devices-actions">
-            {connection === "online" && l.home?.address && (
-              <a class="devices-open-home" href={homePanel(l.home.address)}>
-                {t("openHome")}
-                <Icon name="arrowUpRight" size={14} />
-              </a>
-            )}
-            <ConfirmButton question={t("unlinkQuestion", { home })} onConfirm={unlink}>
-              {t("unlink")}
-            </ConfirmButton>
-          </div>
-        </div>
-      </SettingGroup>
-      <MakeHomeRow home={home} reload={props.reload} notTold={props.notTold} />
-    </>
+    <Panel
+      name={home}
+      close={props.close}
+      head={
+        <>
+          <h2>{home}</h2>
+          <StatusLine computer={props.computer} />
+        </>
+      }
+    >
+      <p class="dpane-quiet">{t("usesAccounts")}</p>
+      {l.connection === "online" && l.home?.address && (
+        <p class="dpane-links">
+          <a href={homePanel(l.home.address)}>
+            {t("openHome")}
+            <Icon name="arrowUpRight" size={13} />
+          </a>
+        </p>
+      )}
+      <Section title={t("about")}>
+        <Facts rows={facts} />
+        {(l.addresses?.length ?? 0) > 1 && <HomeAddresses addresses={l.addresses ?? []} />}
+      </Section>
+      <Section title={t("recovery")}>
+        <p class="dpane-quiet">{t("makeHomeAbout")}</p>
+        <p>
+          <MakeHome home={home} reload={props.reload} notTold={props.notTold} />
+        </p>
+      </Section>
+      {act.error && <LinkError error={act.error} />}
+      <footer class="dpane-foot">
+        <ConfirmButton question={t("unlinkQuestion", { home })} onConfirm={unlink}>
+          {t("unlink")}
+        </ConfirmButton>
+      </footer>
+    </Panel>
   );
 }
 

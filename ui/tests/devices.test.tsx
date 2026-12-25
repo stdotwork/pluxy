@@ -4,12 +4,15 @@ import { act } from "preact/test-utils";
 import {
   type Account,
   api,
+  type ComputersTraffic,
+  type ComputerTraffic,
   type Device,
   type DeviceRemoved,
   type DevicesReply,
   type HomesNearby,
   type JoinCode,
   type JoinCodeAsk,
+  type LentKey,
   type LinkAttempt,
   type LinkEnded,
   type LinkStatus,
@@ -24,27 +27,17 @@ import { DevicesPage } from "../kit/pages/devices";
 import {
   codeEnd,
   codeProgress,
-  coreMap,
-  deviceState,
-  devicesMode,
-  laneOf,
   lentRows,
   linkAddress,
   linkCommand,
-  mapCounts,
   onThisComputer,
   osName,
   pageAddress,
-  pickStillThere,
   readLinkInput,
-  sortedDevices,
-  TIMELINE_SPANS_MS,
-  timelineSpan,
 } from "../kit/pages/devices.helpers";
-import { DevicesMap, ports, rove, summaryText } from "../kit/pages/devicesMap";
 import { PrivacyContext, PrivacyState, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
-import { all, button, type FakeNode, mountIn, openInfo, restoreDom, settle } from "./fakeDom";
+import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
 
 function parts(root: FakeNode, name: string): FakeNode[] {
   return [
@@ -159,8 +152,10 @@ function world(opts: {
   codeError?: { status: number; code: string; message: string };
   homeTold?: boolean;
   nearby?: HomesNearby | (() => Promise<Reply<HomesNearby>>);
-  view?: string | null;
   hash?: string;
+  traffic?: ComputersTraffic;
+  taken?: string;
+  limitKeys?: LentKey[];
 }) {
   Object.defineProperty(globalThis, "location", { configurable: true, value: { hash: opts.hash ?? "" } });
   Object.defineProperty(globalThis, "history", {
@@ -174,8 +169,6 @@ function world(opts: {
   const calls: Call[] = [];
   let made = 0;
   const prefs = new Map<string, string>();
-  const view = opts.view === undefined ? "list" : opts.view;
-  if (view !== null) prefs.set("devices-view", view);
   const state = { devices: opts.devices, link: opts.link ?? none };
   const stream: { on?: (e: CoreEvent) => void } = {};
   const reply = <T,>(status: number, body?: unknown) => ({ status, body }) as Reply<T>;
@@ -184,6 +177,18 @@ function world(opts: {
       calls.push({ method, path, body });
       if (method === "GET" && path === "/devices") return reply<T>(200, state.devices);
       if (method === "GET" && path === "/link") return reply<T>(200, state.link);
+      if (method === "GET" && path === "/devices/traffic" && opts.traffic) return reply<T>(200, opts.traffic);
+      if (method === "PATCH" && path.startsWith("/devices/")) {
+        const change = body as { name?: string; limited_to?: string[] | null };
+        if (change.name !== undefined && change.name === opts.taken)
+          return { status: 409, error: { code: "conflict", message: "taken" } } as Reply<T>;
+        const next = (d: Device): Device =>
+          change.name !== undefined
+            ? { ...d, name: change.name }
+            : { ...d, limited_to: change.limited_to ?? undefined };
+        state.devices = { ...state.devices, devices: state.devices.devices.map(next) };
+        return reply<T>(200, { device: state.devices.devices[0], keys: opts.limitKeys });
+      }
       if (method === "GET" && path === "/link/homes") {
         if (typeof opts.nearby === "function") return (await opts.nearby()) as Reply<T>;
         return reply<T>(200, opts.nearby ?? noHomes);
@@ -291,9 +296,9 @@ function world(opts: {
     return m;
   };
   const mount = () => mountTree(<DevicesPage />);
-  const emit = async (type: string) => {
+  const emit = async (type: string, data?: unknown) => {
     await act(async () => {
-      stream.on?.({ id: 1, at: new Date().toISOString(), type });
+      stream.on?.({ id: 1, at: new Date().toISOString(), type, data });
     });
     await settle();
   };
@@ -336,15 +341,6 @@ function world(opts: {
   };
 }
 
-test("a pluxy is a device once it asked a home, a home once it takes requests or has devices, else standalone", () => {
-  expect(devicesMode(standalone(), none).kind).toBe("standalone");
-  expect(devicesMode({ ...standalone(), linking: { open: true, until: LATER } }, none).kind).toBe("home");
-  expect(devicesMode({ ...standalone(), devices: [laptop] }, none).kind).toBe("home");
-  expect(devicesMode({ ...standalone(), requests: [request] }, none).kind).toBe("home");
-  expect(devicesMode(standalone(), { ...none, state: "waiting" }).kind).toBe("device");
-  expect(devicesMode(standalone(), { ...none, state: "linked" }).kind).toBe("device");
-});
-
 test("the command takes the best address core lists, and the browser's address only when core lists none", () => {
   const listed = standalone();
   expect(linkAddress("http://127.0.0.1:7589", listed)).toEqual({
@@ -371,13 +367,11 @@ test("the command takes the best address core lists, and the browser's address o
   expect(linkCommand("http://192.168.1.20:7589")).toBe("pluxy link http://192.168.1.20:7589");
 });
 
-test("operating systems read as people name them, devices online first", () => {
+test("operating systems read as people name them", () => {
   expect(osName("darwin")).toBe("macOS");
   expect(osName("linux")).toBe("Linux");
   expect(osName("plan9")).toBe("plan9");
   expect(osName(undefined)).toBeUndefined();
-  const off = { ...laptop, id: "a".repeat(32), name: "attic", online: false };
-  expect(sortedDevices([off, laptop]).map((d) => d.name)).toEqual(["work laptop", "attic"]);
 });
 
 test("lent accounts are named from the account list, and fall back to their ID", () => {
@@ -425,7 +419,7 @@ const inDialog = (root: FakeNode) => parts(root, "dialog")[0]?.textContent ?? ""
 test("standalone offers both choices; adding a computer shows one command with a join code", async () => {
   const w = world({ devices: standalone() });
   const m = await w.mount();
-  expect(m.text()).toContain("Let your other computers link to this pluxy");
+  expect(m.text()).toContain("Add another computer");
   expect(m.text()).toContain("Link this pluxy to your home");
   await w.click(add(m.root));
   expect(posts(w, "/devices/codes")).toEqual([{ address: "http://192.168.1.20:7589" }]);
@@ -618,17 +612,16 @@ test("the page opened while core links says so, offers no second try, and then s
   const w = world({
     devices: standalone(),
     link: underWay({ join_code: true }),
-    hash: "#/settings/devices?link",
+    hash: "#/devices?link",
   });
   const m = await w.mount();
   expect(m.text()).toContain("Linking with a join code, started 5m ago. Your home has not answered yet.");
   expect(m.text()).toContain("This cannot be cancelled until your home answers");
-  expect(m.text()).not.toContain("Not linked");
   expect(all(m.root, "form")).toHaveLength(0);
   const offers = () => all(m.root, "button").map((b) => b.textContent);
   expect(offers()).not.toContain("Link to a home");
   expect(offers()).not.toContain("Add a computer");
-  expect(m.text()).toContain("Not while this pluxy is linking to a home.");
+  expect(m.text()).not.toContain("Add another computer");
   w.state.link = underWay({ address: "http://192.168.1.20:7589" });
   await w.emit("link.changed");
   expect(m.text()).toContain("Linking to http://192.168.1.20:7589, started 5m ago.");
@@ -643,14 +636,13 @@ test("the page opened while core links says so, offers no second try, and then s
   await w.emit("link.changed");
   expect(m.text()).toContain("Linking failed 5m ago: That pluxy is not taking link requests now.");
   expect(m.text()).not.toContain(refused);
-  expect(m.text()).toContain("Not linked");
   expect(offers()).toContain("Add a computer");
   await w.click(button(m.root, "Link to a home"));
   expect(all(m.root, "form")).toHaveLength(1);
 
   w.state.link = linked;
   await w.emit("link.changed");
-  expect(m.text()).toContain("Online since 5m ago");
+  expect(m.text()).toContain("2 of 2 computers online");
 });
 
 test("a failed try is explained plainly, with only a technical reason kept in Details and masked", async () => {
@@ -797,7 +789,7 @@ test("join codes still good are listed with a way to revoke, and closing linking
   expect(m.text()).not.toContain("Join code for one computer");
   await w.click(button(m.root, "Stop and end the join code"));
   expect(w.calls.some((c) => c.method === "DELETE" && c.path === "/devices/linking")).toBe(true);
-  expect(m.text()).toContain("Let your other computers link to this pluxy");
+  expect(m.text()).toContain("Add another computer");
 });
 
 test("a home whose core makes no join codes takes link requests instead", async () => {
@@ -810,22 +802,7 @@ test("a home whose core makes no join codes takes link requests instead", async 
   expect(m.text()).toContain("pluxy link http://100.100.7.7:7589");
   expect(m.text()).toContain("Closes in 9m");
   await w.click(button(m.root, "Stop"));
-  expect(m.text()).toContain("Let your other computers link to this pluxy");
-});
-
-test("a home with only a join code out is a home, not a pluxy that is not linked", () => {
-  expect(devicesMode({ ...standalone(), codes: [codeOf()] }, none).kind).toBe("home");
-});
-
-test("the join code a device used is in its details, not in its row", async () => {
-  const joined = { ...laptop, match: "", code: "9f1c22aa" };
-  const list = world({ devices: { ...standalone(), devices: [joined] } });
-  expect((await list.mount()).text()).not.toContain("9f1c22aa");
-  const w = world({ devices: { ...standalone(), devices: [joined] }, view: "cards" });
-  const m = await w.mount();
-  expect(m.text()).not.toContain("9f1c22aa");
-  await w.click(nodeOf(m.root, `device:${joined.id}`));
-  expect(m.text()).toContain("Join code 9f1c22aa");
+  expect(m.text()).toContain("Add another computer");
 });
 
 test("a pasted command, address or join code is read the same way", () => {
@@ -956,7 +933,7 @@ test("a waiting request shows its phrase and where it comes from, and Approve li
   await w.click(button(m.root, "Approve"));
   expect(w.calls.some((c) => c.method === "POST" && c.path === "/devices/requests/req1/approve")).toBe(true);
   expect(m.text()).not.toContain("prairie-dune-quill");
-  expect(m.text()).toContain("Online");
+  expect(m.text()).toContain("2 of 2 computers online");
 });
 
 test("Decline turns a request down", async () => {
@@ -982,149 +959,6 @@ test("devices.changed and link.changed read the page again", async () => {
   expect(w.reads("/devices")).toBe(before + 2);
   await w.emit("account.changed");
   expect(w.reads("/devices")).toBe(before + 2);
-});
-
-test("a device row says whether it is online, and Remove asks first", async () => {
-  const offline = { ...laptop, id: "f".repeat(32), name: "attic", online: false, since: undefined };
-  const w = world({ devices: { ...standalone(), devices: [laptop, offline] } });
-  const m = await w.mount();
-  expect(m.text()).toContain("work laptop");
-  expect(m.text()).toContain("Online");
-  expect(m.text()).toContain("Connected 5m ago");
-  expect(m.text()).toContain("macOS");
-  expect(m.text()).toContain("pluxy 1.4.0");
-  expect(m.text()).toContain("Offline");
-  expect(m.text()).toContain("Last seen 5m ago");
-  expect(m.text()).toContain("If it should be online, run pluxy link status on attic to see why it is not.");
-  const removes = all(m.root, "button").filter((b) => b.textContent === "Remove");
-  expect(removes.length).toBe(2);
-  await w.click(removes[0] as FakeNode);
-  expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
-  expect(m.text()).toContain("Unlink work laptop?");
-  await w.click(button(m.root, "Yes, remove"));
-  expect(w.calls.some((c) => c.method === "DELETE" && c.path === `/devices/${laptop.id}`)).toBe(true);
-  expect(w.toasts.list.map((n) => ("title" in n ? n.title : ""))).toEqual(["work laptop is unlinked."]);
-});
-
-test("a device row lists the providers it lacks and what to do", async () => {
-  const lacking = { ...laptop, missing_providers: ["pluxy/codex", "acme/other"] };
-  const fine = { ...laptop, id: "f".repeat(32), name: "attic" };
-  const w = world({ devices: { ...standalone(), devices: [lacking, fine] } });
-  const m = await w.mount();
-  const text = m.text();
-  expect(text).toContain("work laptop cannot use your ChatGPT (Codex), Other accounts yet");
-  expect(text).toContain("run this on work laptop:");
-  const commands = all(m.root, "code").map((c) => c.textContent);
-  expect(commands).toEqual(["pluxy ext install pluxy/codex", "pluxy ext install acme/other"]);
-  expect(text.split("cannot use your").length).toBe(2);
-});
-
-test("a device row lists the providers it lacks, an offline one as last reported", async () => {
-  const lacking = { ...laptop, missing_providers: ["pluxy/codex"], missing_reported_at: EARLIER };
-  const attic = {
-    ...laptop,
-    id: "f".repeat(32),
-    name: "attic",
-    online: false,
-    since: undefined,
-    missing_providers: ["acme/other"],
-    missing_reported_at: EARLIER,
-  };
-  const fine = { ...laptop, id: "a".repeat(32), name: "den" };
-  const w = world({ devices: { ...standalone(), devices: [lacking, attic, fine] } });
-  const m = await w.mount();
-  const text = m.text();
-  expect(text).toContain("work laptop cannot use your ChatGPT (Codex) accounts yet");
-  expect(text).toContain("attic could not use your Other accounts 5m ago");
-  expect(text).toContain("run this on work laptop:pluxy ext install pluxy/codex");
-  expect(text).toContain("run this on attic:pluxy ext install acme/other");
-  expect(text.split("run this on").length).toBe(3);
-});
-
-test("a device row shows what the device last reported: its accounts, where each came from, and its packages", async () => {
-  const reporting = {
-    ...laptop,
-    status: {
-      reported_at: EARLIER,
-      accounts: [
-        { id: "own", name: "own", label: "Personal", extension: "pluxy/codex", source: "login", state: "ok" },
-        {
-          id: "work",
-          name: "work",
-          extension: "pluxy/claude",
-          source: "home",
-          state: "cooldown",
-          reason: "rate limited",
-        },
-        { id: "old", name: "old", source: "config", state: "ok", disabled: true },
-      ],
-      more_accounts: 2,
-      packages: [{ id: "pluxy/codex", version: "1.2.0", state: "running" }],
-    },
-  };
-  const quiet = { ...laptop, id: "f".repeat(32), name: "attic" };
-  const w = world({ devices: { ...standalone(), devices: [reporting, quiet] } });
-  const m = await w.mount();
-  const text = m.text();
-  expect(text).toContain("Reported 5m ago: 5 accounts and 1 package");
-  expect(text.split("Reported").length).toBe(2);
-  const accounts = parts(m.root, "device-report-account").map((n) => n.textContent);
-  expect(accounts).toHaveLength(3);
-  expect(accounts[0]).toContain("Personal");
-  expect(accounts[0]).toContain("its own");
-  expect(accounts[1]).toContain("lent by this pluxy");
-  expect(accounts[1]).toContain("cooldown: rate limited");
-  expect(accounts[2]).toContain("turned off");
-  expect(text).toContain("and 2 more");
-  expect(parts(m.root, "device-report-package").map((n) => n.textContent)).toEqual([
-    "pluxy/codex1.2.0 · running",
-  ]);
-});
-
-test("keys the removed device was lent are listed to replace", async () => {
-  const w = world({
-    devices: { ...standalone(), devices: [laptop] },
-    removed: {
-      device: laptop,
-      keys: [
-        { id: "acc-9", extension: "pluxy/claude", name: "Claude key", why: "an API key does not expire" },
-      ],
-    },
-  });
-  const m = await w.mount();
-  await w.click(button(m.root, "Remove"));
-  await w.click(button(m.root, "Yes, remove"));
-  expect(m.text()).toContain("was lent keys that keep working");
-  expect(m.text()).toContain("Claude key");
-  expect(m.text()).toContain("an API key does not expire");
-  await w.click(button(m.root, "Dismiss"));
-  expect(m.text()).not.toContain("Claude key");
-});
-
-test("the accounts a home lends show lent or the reason they are not", async () => {
-  const w = world({
-    devices: {
-      ...standalone(),
-      devices: [laptop],
-      accounts: [
-        { id: "acc-1", lent: true },
-        { id: "acc-2", lent: false, why: "its provider cannot lend accounts" },
-      ],
-    },
-    accounts: [{ id: "acc-1", source: "login", state: "ok", refreshable: true, label: "Work Claude" }],
-  });
-  const m = await w.mount();
-  expect(m.text()).toContain("Accounts your devices use");
-  expect(m.text()).toContain("Work Claude");
-  expect(m.text()).toContain("Lent");
-  expect(m.text()).toContain("Not lent");
-  expect(m.text()).toContain("its provider cannot lend accounts");
-});
-
-test("a home with devices and no accounts says there is nothing to lend yet", async () => {
-  const w = world({ devices: { ...standalone(), devices: [laptop] } });
-  const m = await w.mount();
-  expect(m.text()).toContain("This pluxy has no accounts to lend yet.");
 });
 
 test("linking to a home asks with the address and name, then shows the phrase while it waits", async () => {
@@ -1158,7 +992,7 @@ test("a join code links at once, also when the whole command is pasted", async (
   await w.type(all(m.root, "input")[0] as FakeNode, `pluxy link ${JOIN}`);
   await w.submit(all(m.root, "form")[0] as FakeNode);
   expect(posts(w, "/link")).toEqual([{ address: JOIN, name: undefined }]);
-  expect(m.text()).toContain("Your home");
+  expect(nodeOf(m.root, "home").textContent).toContain("Home");
   expect(m.text()).not.toContain(JOIN);
 });
 
@@ -1211,28 +1045,6 @@ test("while the home cannot be reached, its new address can be given, also betwe
   expect(m.text()).not.toContain("Did your home move?");
 });
 
-test("a device online with its home shows no address field, and lists the addresses it knows in its details", async () => {
-  const w = world({
-    devices: standalone(),
-    link: {
-      ...linked,
-      addresses: [
-        { url: "http://192.168.1.20:7589", kind: "home", in_use: true },
-        { url: "http://100.100.7.7:7589", kind: "tailnet", error: "connection refused" },
-        { url: "https://pluxy.example.com", given: true },
-      ],
-    },
-  });
-  const m = await w.mount();
-  expect(m.text()).not.toContain("Did your home move?");
-  const details = all(m.root, "details").find((d) => d.textContent.includes("Addresses of your home"));
-  expect(all(details as FakeNode, "li").map((n) => n.textContent)).toEqual([
-    "http://192.168.1.20:7589in use · Home network",
-    "http://100.100.7.7:7589Tailnet · connection refused",
-    "https://pluxy.example.comgiven by you",
-  ]);
-});
-
 test("a home that takes no requests, or that nothing answers at, is said in plain words", async () => {
   for (const [code, says] of [
     ["link_closed", "That pluxy is not taking link requests now."],
@@ -1257,7 +1069,9 @@ test("a home that takes no requests, or that nothing answers at, is said in plai
 });
 
 const homeButton = (root: FakeNode, name: string) => {
-  const found = all(root, "button").find((b) => b.textContent.startsWith(name) && b.textContent !== name);
+  const found = all(root, "button").find(
+    (b) => b.textContent.startsWith(name) && /Tailscale|NetBird/.test(b.textContent),
+  );
   if (!found) throw new Error(`no found home ${name}`);
   return found;
 };
@@ -1323,7 +1137,7 @@ test("picking a home that takes no link requests says what to do on it", async (
   await w.click(homeButton(m.root, "Attic home"));
   expect(all(m.root, "input")[0]?.value).toBe("http://100.90.1.9:7589");
   expect(m.text()).toContain(
-    "Attic home is not taking link requests now. On it, open Settings, Devices and choose Add a computer, then ask here.",
+    "Attic home is not taking link requests now. On it, open Devices and choose Add a computer, then ask here.",
   );
 });
 
@@ -1398,7 +1212,7 @@ test("the code or address comes first, and a look that never ends holds up neith
   await w.type(all(form, "input")[0] as FakeNode, `pluxy link ${JOIN}`);
   await w.submit(form);
   expect(w.calls.find((c) => c.method === "POST" && c.path === "/link")?.body).toEqual({ address: JOIN });
-  expect(m.text()).toContain("Your home");
+  expect(nodeOf(m.root, "home").textContent).toContain("Home");
 });
 
 test("picking another home drops what the last try said", async () => {
@@ -1516,11 +1330,11 @@ test("a home whose addresses need https says Tailscale's userspace networking is
 });
 
 test("the Devices page opens the link form at once when its address asks for it, then drops the ask so a reload does not open it again", async () => {
-  const w = world({ devices: standalone(), nearby: homesFound, hash: "#/settings/devices?link" });
+  const w = world({ devices: standalone(), nearby: homesFound, hash: "#/devices?link" });
   const m = await w.mount();
   expect(m.text()).toContain("Nearby homes");
   expect(m.text()).toContain("Ask to link");
-  expect(location.hash).toBe("#/settings/devices");
+  expect(location.hash).toBe("#/devices");
   await m.unmount();
 
   const reloaded = world({ devices: standalone(), nearby: homesFound, hash: location.hash });
@@ -1578,57 +1392,6 @@ test("two machines that claim to be the same home are both listed, each saying t
   expect(all(m.root, "input")[0]?.value).toBe("http://100.90.1.66:7589");
 });
 
-test("a linked device shows its home, the connection and when it linked, and Unlink asks first", async () => {
-  const w = world({ devices: standalone(), link: linked });
-  const m = await w.mount();
-  expect(m.text()).toContain("Your home");
-  expect(m.text()).toContain("server");
-  expect(m.text()).toContain("Online");
-  expect(m.text()).toContain("At http://192.168.1.20:7589");
-  expect(m.text()).toContain("Linked 5m ago");
-  expect(m.text()).not.toContain("pluxy keeps trying to reconnect");
-  expect(m.text()).not.toContain("Let your other computers link");
-  await w.click(button(m.root, "Unlink"));
-  expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
-  await w.click(button(m.root, "Yes, unlink"));
-  expect(w.calls.some((c) => c.method === "DELETE" && c.path === "/link")).toBe(true);
-  expect(m.text()).toContain("Let your other computers link");
-  expect(m.text()).not.toContain("could not be reached");
-});
-
-test("a linked device counts the accounts it uses from its home, and opens the home while it answers", async () => {
-  const lent: Account = { ...codexAccount, source: "home" };
-  const w = world({ devices: standalone(), link: linked, accounts: [lent, { ...codexAccount, id: "own" }] });
-  const m = await w.mount();
-  const links = () => all(m.root, "a").map((a) => [a.textContent, attr(a, "href")]);
-  expect(links()).toEqual([
-    ["Uses 1 account from your home", "#/accounts"],
-    ["Open your home", "http://192.168.1.20:7589/panel/"],
-  ]);
-  w.state.link = { ...linked, connection: "offline" };
-  await w.emit("link.changed");
-  expect(links()).toEqual([["Uses 1 account from your home", "#/accounts"]]);
-});
-
-test("the page says this computer only when it was reached on this computer", async () => {
-  expect(onThisComputer("http://127.0.0.1:7589")).toBe(true);
-  expect(onThisComputer("http://localhost:7589")).toBe(true);
-  expect(onThisComputer(undefined)).toBe(true);
-  expect(onThisComputer("http://192.168.1.20:7589")).toBe(false);
-  expect(onThisComputer("https://pluxy.example.com")).toBe(false);
-  for (const [address, word] of [
-    ["http://127.0.0.1:7589", "This computer"],
-    ["http://192.168.1.20:7589", "This pluxy"],
-  ] as const) {
-    const home = world({ devices: { ...standalone(), devices: [laptop] }, view: null, address });
-    expect(nodeOf((await home.mount()).root, "home").textContent).toContain(`Home · ${word}`);
-    const device = world({ devices: standalone(), link: linked, address });
-    expect((await device.mount()).text()).toContain(`${word}laptop`);
-    const alone = world({ devices: standalone(), address });
-    expect((await alone.mount()).text()).toContain(`${word}server`);
-  }
-});
-
 test("a home shows Linking only while it takes requests or a join code is out", async () => {
   const w = world({ devices: { ...standalone(), devices: [laptop] } });
   const m = await w.mount();
@@ -1642,37 +1405,14 @@ test("a home shows Linking only while it takes requests or a join code is out", 
   expect(m.text()).toContain("LinkingJoin code for one computer");
 });
 
-test("a device that never connected says so the same way in the list and on the map", async () => {
-  const w = world({ devices: { ...standalone(), devices: [neverBox] } });
-  const m = await w.mount();
-  expect(m.text()).toContain("Not connected yet");
-  expect(m.text()).not.toContain("Offline");
-});
-
 test("reconnect guidance clears when a device gets back online", async () => {
-  const w = world({ devices: standalone(), link: { ...linked, connection: "connecting" } });
+  const w = world({ devices: standalone(), link: { ...linked, connection: "offline" } });
   const m = await w.mount();
   expect(m.text()).toContain("pluxy keeps trying to reconnect");
   w.state.link = linked;
   await w.emit("link.changed");
-  expect(m.text()).toContain("Online");
+  expect(nodeOf(m.root, "home").textContent).not.toContain("Offline");
   expect(m.text()).not.toContain("pluxy keeps trying to reconnect");
-});
-
-test("an offline device says the last error, and an unlink the home did not hear says so", async () => {
-  const w = world({
-    devices: standalone(),
-    link: { ...linked, connection: "offline", last_error: "the home cannot be reached: connection refused" },
-    homeTold: false,
-  });
-  const m = await w.mount();
-  expect(m.text()).toContain("Offline");
-  expect(m.text()).toContain("Last error: the home cannot be reached: connection refused");
-  expect(m.text()).toContain("pluxy keeps trying to reconnect");
-  expect(m.text()).toContain("Your home needs to be online to renew shared sign-ins.");
-  await w.click(button(m.root, "Unlink"));
-  await w.click(button(m.root, "Yes, unlink"));
-  expect(m.text()).toContain("server could not be reached, so it still lists this pluxy");
 });
 
 test("why the last link ended is said on a standalone pluxy", () => {
@@ -1759,7 +1499,7 @@ test("the sidebar says this pluxy is a device of its home, with the connection",
     word: "Device of server",
     where: "Online",
     address: "http://192.168.1.20:7589",
-    href: "#/settings/devices",
+    href: "#/devices",
     home: { id: "b".repeat(32), name: "server", panel: "http://192.168.1.20:7589/panel/" },
   });
   expect(homeLinkStatus({ ...linked, connection: "connecting" })?.state).toBe("unknown");
@@ -1780,16 +1520,6 @@ const nodeOf = (root: FakeNode, key: string) => {
   if (!found) throw new Error(`no map node ${key}`);
   return found;
 };
-const region = (root: FakeNode) => all(root, "section").find((s) => attr(s, "class") === "dmap-details");
-const chooseView = async (root: FakeNode, value: string) => {
-  const input = all(root, "input").find((i) => i.value === value);
-  if (!input) throw new Error(`no view ${value}`);
-  await act(async () => {
-    input.dispatchEvent(new Event("change"));
-  });
-  await settle();
-};
-
 const deviceN = (i: number, over: Partial<Device> = {}): Device => ({
   ...laptop,
   id: i.toString(16).padStart(32, "0"),
@@ -1802,9 +1532,6 @@ const neverBox = {
   last_seen: undefined,
 };
 const lackingBox = deviceN(92, { name: "studio", missing_providers: ["pluxy/codex"] });
-const lentCodex = {
-  accounts: [{ id: "acc-1", lent: true }],
-};
 const codexAccount: Account = {
   id: "acc-1",
   source: "login",
@@ -1814,305 +1541,277 @@ const codexAccount: Account = {
   extension: "pluxy/codex",
 };
 
-const MAP_VIEWS = ["graph", "timeline", "cards"] as const;
+const trafficOf = (more: Partial<ComputerTraffic> = {}): ComputerTraffic => ({
+  computer: laptop.id,
+  requests: 30,
+  hourly: [...new Array(23).fill(0), 30],
+  uses: [
+    { provider: "pluxy/codex", account: "acc-1", key_id: "k1", label: "Codex", requests: 20 },
+    { provider: "pluxy/claude", account: "acc-2", key_id: "k2", label: "Claude Code", requests: 10 },
+  ],
+  running: [],
+  ...more,
+});
+const dayOf = (...computers: ComputerTraffic[]): ComputersTraffic => ({
+  since: EARLIER,
+  hours: 24,
+  computers: [
+    trafficOf({ computer: "", requests: 0, uses: [], hourly: new Array(24).fill(0) }),
+    ...computers,
+  ],
+});
+const home = (...devices: Device[]): DevicesReply => ({
+  ...standalone(),
+  devices,
+  accounts: [{ id: "acc-1", lent: true }],
+});
+const pane = (root: FakeNode) => {
+  const found = parts(root, "detail")[0];
+  if (!found) throw new Error("no details are open");
+  return found;
+};
 
-test("deviceState and coreMap say what each device is, what it can use, and keep requests oldest first", () => {
-  expect(deviceState({ online: true, last_seen: EARLIER })).toBe("online");
-  expect(deviceState({ online: false, last_seen: EARLIER })).toBe("offline");
-  expect(deviceState({ online: false })).toBe("never");
-  const later = { ...request, id: "req2", name: "late", asked_at: new Date().toISOString() };
-  const map = coreMap(
-    "server",
-    {
-      devices: [offlineBox, lackingBox, laptop],
-      requests: [later, request],
-      accounts: [
-        { id: "acc-1", lent: true },
-        { id: "acc-2", lent: false, why: "no" },
+test("the map shows the home, each computer under it with its state, and what it sent to each provider", async () => {
+  const w = world({
+    devices: home(laptop, offlineBox, neverBox),
+    traffic: dayOf(trafficOf()),
+    accounts: [codexAccount],
+  });
+  const m = await w.mount();
+  expect(nodes(m.root).map((n) => attr(n, "aria-label"))).toEqual([
+    "server, Online. 0 requests in the last 24 hours, 0 running now. Home, This pluxy.",
+    "work laptop, Online. 30 requests in the last 24 hours, 0 running now.",
+    "attic, Offline",
+    "garage, Not connected yet",
+    "ChatGPT (Codex): 1 account. 20 requests in the last 24 hours",
+    "Claude: No account here. 10 requests in the last 24 hours",
+  ]);
+  expect(nodeOf(m.root, offlineBox.id).textContent).toContain("Offline, seen 5m ago");
+  expect(m.text()).toContain("2 of 4 computers online");
+  expect(m.text()).toContain("30 requests in the last 24 hours");
+});
+
+test("a request a computer starts shows on the map at once, and is gone when it ends", async () => {
+  const w = world({ devices: home(laptop), traffic: dayOf(trafficOf()), accounts: [codexAccount] });
+  const m = await w.mount();
+  const running = [
+    { id: "r1", started_at: EARLIER, model: "gpt-5", provider: "pluxy/codex", label: "Codex" },
+  ];
+  const dots = () => all(m.root, "span").filter((s) => attr(s, "class") === "dnet-dot").length;
+  expect(dots()).toBe(0);
+  await w.emit("computers.running", { computer: laptop.id, running });
+  expect(nodeOf(m.root, laptop.id).textContent).toContain("1 running");
+  expect(dots()).toBe(1);
+  await w.click(nodeOf(m.root, laptop.id));
+  expect(pane(m.root).textContent).toContain("gpt-5");
+  await w.emit("computers.running", { computer: laptop.id, running: [] });
+  expect(nodeOf(m.root, laptop.id).textContent).not.toContain("running");
+  expect(pane(m.root).textContent).toContain("Nothing is running");
+});
+
+test("opening a computer keeps it in the address, and its details hold the everyday actions", async () => {
+  const w = world({ devices: home(laptop), traffic: dayOf(trafficOf()), accounts: [codexAccount] });
+  const m = await w.mount();
+  await w.click(nodeOf(m.root, laptop.id));
+  expect(location.hash).toBe(`#/devices/${laptop.id}`);
+  const text = pane(m.root).textContent;
+  for (const part of [
+    "Online, connected 5m ago",
+    "30 requests",
+    "macOS",
+    "1.4.0",
+    "192.168.1.30",
+    "amber-otter-maple",
+  ])
+    expect(text).toContain(part);
+  expect(all(pane(m.root), "a").map((a) => attr(a, "href"))).toEqual([
+    `#/requests?device=${laptop.id}`,
+    `#/usage?device=${laptop.id}`,
+  ]);
+  await w.click(button(pane(m.root), "Unlink"));
+  expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
+  await w.click(button(pane(m.root), "Yes, unlink"));
+  expect(w.calls.some((c) => c.method === "DELETE" && c.path === `/devices/${laptop.id}`)).toBe(true);
+  expect(location.hash).toBe("#/devices");
+  expect(parts(m.root, "detail")).toEqual([]);
+});
+
+test("a computer is renamed in its details, and a name another one has is said so", async () => {
+  const w = world({
+    devices: home(laptop),
+    hash: `#/devices/${laptop.id}`,
+    taken: "attic",
+  });
+  const m = await w.mount();
+  const rename = async (name: string) => {
+    const form = all(pane(m.root), "form")[0] as FakeNode;
+    await w.type(all(form, "input")[0] as FakeNode, name);
+    await w.submit(form);
+  };
+  const pencil = all(pane(m.root), "button").find((b) => attr(b, "aria-label") === "Rename work laptop");
+  await w.click(pencil as FakeNode);
+  await rename("attic");
+  expect(pane(m.root).textContent).toContain("Another computer already has that name.");
+  await rename(" Desk ");
+  expect(w.calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([
+    { name: "attic" },
+    { name: "Desk" },
+  ]);
+  expect(all(pane(m.root), "h2")[0]?.textContent).toBe("Desk");
+});
+
+test("a computer uses every account until only some are chosen, one tick at a time", async () => {
+  const other: Account = { ...codexAccount, id: "acc-2", label: "Spare" };
+  const w = world({
+    devices: { ...home(laptop), accounts: ["acc-1", "acc-2"].map((id) => ({ id, lent: true })) },
+    accounts: [codexAccount, other],
+    hash: `#/devices/${laptop.id}`,
+    limitKeys: [{ id: "acc-2", name: "Spare" }],
+  });
+  const m = await w.mount();
+  const boxes = () => all(pane(m.root), "input").filter((i) => attr(i, "type") === "checkbox");
+  const change = async (input: FakeNode | undefined, checked = true) => {
+    if (!input) throw new Error("nothing to change");
+    Object.assign(input, { checked });
+    await act(async () => void input.dispatchEvent(new Event("change")));
+    await settle();
+  };
+  expect(boxes()).toEqual([]);
+  await change(all(pane(m.root), "input").find((i) => i.value === "chosen"));
+  expect(boxes().length).toBe(2);
+  await change(boxes()[1], false);
+  expect(pane(m.root).textContent).toContain("had keys that keep working there");
+  await change(all(pane(m.root), "input").find((i) => i.value === "all"));
+  expect(w.calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([
+    { limited_to: ["acc-1", "acc-2"] },
+    { limited_to: ["acc-1"] },
+    { limited_to: null },
+  ]);
+});
+
+test("a computer without a provider says so on the map, and its details say what to run there", async () => {
+  const w = world({ devices: home(lackingBox), accounts: [codexAccount] });
+  const m = await w.mount();
+  expect(nodeOf(m.root, lackingBox.id).textContent).toContain("Cannot use ChatGPT (Codex)");
+  await w.click(nodeOf(m.root, lackingBox.id));
+  expect(pane(m.root).textContent).toContain("pluxy ext install pluxy/codex");
+});
+
+test("a provider's details list who used it, and which accounts stay on the home and why", async () => {
+  const w = world({
+    devices: {
+      ...home(laptop),
+      accounts: [{ id: "acc-1", lent: false, why: "it needs a new sign-in here" }],
+    },
+    traffic: dayOf(trafficOf()),
+    accounts: [codexAccount],
+  });
+  const m = await w.mount();
+  await w.click(nodeOf(m.root, "provider:pluxy/codex"));
+  expect(location.hash).toBe("#/devices/provider%3Apluxy%2Fcodex");
+  expect(pane(m.root).textContent).toContain("work laptop20");
+  expect(pane(m.root).textContent).toContain("Work CodexStays here: it needs a new sign-in here");
+});
+
+test("keys the removed computer was lent are listed to replace", async () => {
+  const w = world({
+    devices: home(laptop),
+    hash: `#/devices/${laptop.id}`,
+    removed: {
+      device: laptop,
+      keys: [
+        { id: "acc-9", extension: "pluxy/claude", name: "Claude key", why: "an API key does not expire" },
       ],
     },
-    [codexAccount],
-  );
-  expect(map.home.name).toBe("server");
-  expect(map.home.lent.map((r) => r.id)).toEqual(["acc-1"]);
-  expect(map.home.notLent.map((r) => r.id)).toEqual(["acc-2"]);
-  expect(map.devices.map((d) => [d.device.name, d.state])).toEqual([
-    ["studio", "online"],
-    ["work laptop", "online"],
-    ["attic", "offline"],
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Unlink"));
+  await w.click(button(m.root, "Yes, unlink"));
+  expect(m.text()).toContain("was lent keys that keep working");
+  expect(m.text()).toContain("Claude key");
+  expect(m.text()).toContain("an API key does not expire");
+  await w.click(button(m.root, "Dismiss"));
+  expect(m.text()).not.toContain("Claude key");
+});
+
+test("past eight computers the map groups the quiet ones, and a list with filters in the address holds all", async () => {
+  const boxes = Array.from({ length: 12 }, (_, i) => deviceN(i + 1, i === 4 ? { online: false } : {}));
+  const w = world({ devices: home(...boxes, lackingBox) });
+  const m = await w.mount();
+  const rows = () => all(m.root, "button").filter((b) => attr(b, "class") === "dlist-row");
+  expect(nodes(m.root).length).toBe(8);
+  expect(nodeOf(m.root, "more").textContent).toContain("7 more computers");
+  expect(nodeOf(m.root, lackingBox.id)).toBeDefined();
+  expect(rows().length).toBe(14);
+  const offline = all(m.root, "input").find((i) => i.value === "offline") as FakeNode;
+  await act(async () => void offline.dispatchEvent(new Event("change")));
+  await settle();
+  expect(location.hash).toBe("#/devices?show=offline");
+  expect(rows().map((r) => r.textContent)).toEqual([expect.stringContaining("box-05")]);
+});
+
+test("a linked computer sees its home and itself, and its home's details open and unlink it", async () => {
+  const lent: Account = { ...codexAccount, source: "home" };
+  const w = world({
+    devices: standalone(),
+    accounts: [lent],
+    link: {
+      ...linked,
+      addresses: [
+        { url: "http://192.168.1.20:7589", kind: "home", in_use: true },
+        { url: "http://100.100.7.7:7589", kind: "tailnet", error: "connection refused" },
+        { url: "https://pluxy.example.com", given: true },
+      ],
+    },
+  });
+  const m = await w.mount();
+  expect(nodeOf(m.root, "home").textContent).toContain("serverHome");
+  expect(nodeOf(m.root, "here").textContent).toContain("laptopThis pluxy");
+  expect(all(m.root, "button").some((b) => b.textContent === "Add a computer")).toBe(false);
+  await w.click(nodeOf(m.root, "home"));
+  expect(all(pane(m.root), "a").map((a) => attr(a, "href"))).toEqual(["http://192.168.1.20:7589/panel/"]);
+  expect(all(pane(m.root), "li").map((n) => n.textContent)).toEqual([
+    "http://192.168.1.20:7589in use · Home network",
+    "http://100.100.7.7:7589Tailnet · connection refused",
+    "https://pluxy.example.comgiven by you",
   ]);
-  const studio = map.devices[0];
-  expect(studio?.blocked.map((r) => r.id)).toEqual(["acc-1"]);
-  expect(studio?.usable).toEqual([]);
-  expect(map.devices[1]?.usable.map((r) => r.id)).toEqual(["acc-1"]);
-  expect(map.devices.every((d) => d.requests === undefined)).toBe(true);
-  expect(map.asking.map((r) => r.id)).toEqual(["req1", "req2"]);
-  expect(mapCounts(map)).toEqual({ online: 2, offline: 1, never: 0, lacking: 1 });
-  expect(summaryText(map)).toBe(
-    "server is the home. 3 devices: 2 online, 1 offline, 1 lacks a provider. 2 ask to link.",
-  );
-  expect(summaryText(coreMap("", { devices: [], requests: [], accounts: [] }, []))).toBe(
-    "This pluxy is the home. No device is linked yet.",
-  );
+  await w.click(button(pane(m.root), "Unlink"));
+  expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
+  await w.click(button(pane(m.root), "Yes, unlink"));
+  expect(w.calls.some((c) => c.method === "DELETE" && c.path === "/link")).toBe(true);
+  expect(m.text()).toContain("Link this pluxy to your home");
+  expect(m.text()).not.toContain("could not be reached");
 });
 
-test("the timeline picks the shortest span that holds every device, and places each lane on it", () => {
-  const now = Date.parse("2026-12-15T12:00:00Z");
-  const at = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
-  const one = (d: Device) => coreMap("h", { devices: [d], requests: [], accounts: [] }, []);
-  const online = { ...laptop, since: at(15) };
-  expect(timelineSpan(one(online), now)).toBe(TIMELINE_SPANS_MS[0]);
-  expect(timelineSpan(one({ ...offlineBox, last_seen: at(120) }), now)).toBe(TIMELINE_SPANS_MS[1]);
-  expect(timelineSpan(one({ ...offlineBox, last_seen: at(60 * 30) }), now)).toBe(TIMELINE_SPANS_MS[3]);
-  expect(timelineSpan(one({ ...offlineBox, last_seen: at(60 * 24 * 30) }), now)).toBe(TIMELINE_SPANS_MS[3]);
-  const hour = TIMELINE_SPANS_MS[0];
-  const [d] = one(online).devices;
-  expect(d && laneOf(d, now, hour)).toEqual({ kind: "online", from: 0.75, clipped: false });
-  const [old] = one({ ...laptop, since: at(90) }).devices;
-  expect(old && laneOf(old, now, hour)).toEqual({ kind: "online", from: 0, clipped: true });
-  const [gone] = one({ ...offlineBox, last_seen: at(30) }).devices;
-  expect(gone && laneOf(gone, now, hour)).toEqual({ kind: "offline", seen: 0.5, clipped: false });
-  const [fresh] = one({ ...neverBox, linked_at: at(6) }).devices;
-  expect(fresh && laneOf(fresh, now, hour)).toEqual({ kind: "never", from: 0.9, clipped: false });
-});
-
-test("a choice still on the map stays picked, and arrow keys move along the nodes", () => {
-  const map = coreMap("h", { devices: [laptop], requests: [request], accounts: [] }, []);
-  expect(pickStillThere(map, { kind: "home" })).toEqual({ kind: "home" });
-  expect(pickStillThere(map, { kind: "device", id: laptop.id })).toEqual({ kind: "device", id: laptop.id });
-  expect(pickStillThere(map, { kind: "device", id: "gone" })).toBeUndefined();
-  expect(pickStillThere(map, { kind: "request", id: "req1" })).toEqual({ kind: "request", id: "req1" });
-  expect(pickStillThere(map, { kind: "request", id: "gone" })).toBeUndefined();
-  const keys = ["home", "device:a", "request:b"];
-  expect(rove(keys, "home", "ArrowDown")).toBe("device:a");
-  expect(rove(keys, "device:a", "ArrowRight")).toBe("request:b");
-  expect(rove(keys, "request:b", "ArrowDown")).toBe("request:b");
-  expect(rove(keys, "device:a", "ArrowUp")).toBe("home");
-  expect(rove(keys, "home", "ArrowLeft")).toBe("home");
-  expect(rove(keys, "device:a", "End")).toBe("request:b");
-  expect(rove(keys, "request:b", "Home")).toBe("home");
-  expect(rove(keys, "home", "a")).toBeUndefined();
-  expect(rove([], "home", "ArrowDown")).toBeUndefined();
-});
-
-test("a home with no saved choice shows the map, and the choice is kept for the next visit", async () => {
-  const w = world({ devices: { ...standalone(), devices: [laptop] }, view: null });
+test("a computer whose home is away says what still works, and an unlink the home did not hear", async () => {
+  const w = world({
+    devices: standalone(),
+    link: { ...linked, connection: "offline", last_error: "the home cannot be reached: connection refused" },
+    homeTold: false,
+    hash: "#/devices/home",
+  });
   const m = await w.mount();
-  expect(all(m.root, "div").some((d) => attr(d, "data-view") === "graph")).toBe(true);
-  expect(all(m.root, "input").find((i) => i.value === "graph")?.checked).toBe(true);
-  await chooseView(m.root, "timeline");
-  expect(w.prefs.get("devices-view")).toBe("timeline");
-  expect(all(m.root, "div").some((d) => attr(d, "data-view") === "timeline")).toBe(true);
-  await chooseView(m.root, "list");
-  expect(w.prefs.get("devices-view")).toBe("list");
-  expect(all(m.root, "div").some((d) => attr(d, "data-part") === "devices-map")).toBe(false);
-  expect(button(m.root, "Remove")).toBeDefined();
-  await chooseView(m.root, "graph");
-  expect(w.prefs.has("devices-view")).toBe(false);
-  const again = world({ devices: { ...standalone(), devices: [laptop] }, view: "cards" });
-  const n = await again.mount();
-  expect(all(n.root, "div").some((d) => attr(d, "data-view") === "cards")).toBe(true);
-  const bad = world({ devices: { ...standalone(), devices: [laptop] }, view: "sideways" });
-  const b = await bad.mount();
-  expect(all(b.root, "div").some((d) => attr(d, "data-view") === "graph")).toBe(true);
+  expect(m.text()).toContain("Cannot reach server");
+  expect(m.text()).toContain("keep working with the sign-ins this computer already has");
+  expect(m.text()).toContain("the home cannot be reached: connection refused");
+  await w.click(button(m.root, "Unlink"));
+  await w.click(button(m.root, "Yes, unlink"));
+  expect(m.text()).toContain("server could not be reached, so it still lists this pluxy");
 });
 
-for (const view of MAP_VIEWS) {
-  test(`${view}: a home with no device yet shows itself and where the next device goes`, async () => {
-    const w = world({ devices: { ...standalone(), linking: { open: true, until: LATER } }, view });
-    const m = await w.mount();
-    expect(nodes(m.root).map((b) => attr(b, "data-node"))).toEqual(["home"]);
-    expect(m.text()).toContain("server");
-    expect(m.text()).toContain("Lends no account yet");
-    expect(m.text()).toContain(view === "timeline" ? "No device is linked yet" : "Your next device");
-    expect(m.text()).toContain("server is the home. No device is linked yet.");
-  });
-
-  test(`${view}: a waiting request shows its phrase, and opening it offers Approve`, async () => {
-    const w = world({
-      devices: { ...standalone(), linking: { open: true, until: LATER }, requests: [request] },
-      view,
-    });
-    const m = await w.mount();
-    const node = nodeOf(m.root, "request:req1");
-    expect(node.textContent).toContain("desk");
-    expect(node.textContent).toContain("Asks to link");
-    expect(node.textContent).toContain("prairie-dune-quill");
-    expect(attr(node, "aria-expanded")).toBe("false");
-    await w.click(node);
-    expect(attr(node, "aria-expanded")).toBe("true");
-    const details = region(m.root);
-    expect(attr(details as FakeNode, "aria-label")).toBe("Details: desk");
-    const approves = all(details as FakeNode, "button").filter((b) => b.textContent === "Approve");
-    expect(approves.length).toBe(1);
-    await w.click(approves[0] as FakeNode);
-    expect(w.calls.some((c) => c.method === "POST" && c.path === "/devices/requests/req1/approve")).toBe(
-      true,
-    );
-  });
-
-  test(`${view}: online, offline and never connected devices each say so`, async () => {
-    const w = world({ devices: { ...standalone(), devices: [offlineBox, laptop, neverBox] }, view });
-    const m = await w.mount();
-    expect(nodes(m.root).map((b) => attr(b, "data-node"))).toEqual([
-      "home",
-      `device:${laptop.id}`,
-      `device:${offlineBox.id}`,
-      `device:${neverBox.id}`,
-    ]);
-    const online = nodeOf(m.root, `device:${laptop.id}`).textContent;
-    expect(online).toContain("Online");
-    expect(online).toContain("Connected 5m ago");
-    const offline = nodeOf(m.root, `device:${offlineBox.id}`).textContent;
-    expect(offline).toContain("Offline");
-    expect(offline).toContain("Last seen 5m ago");
-    expect(nodeOf(m.root, `device:${neverBox.id}`).textContent).toContain("Not connected yet");
-    expect(m.text()).toContain("3 devices: 1 online, 1 offline, 1 not connected yet.");
-  });
-
-  test(`${view}: a device that lacks a provider says which, and its details keep the list's actions`, async () => {
-    const w = world({
-      devices: { ...standalone(), devices: [lackingBox, laptop], ...lentCodex },
-      accounts: [codexAccount],
-      view,
-    });
-    const m = await w.mount();
-    const node = nodeOf(m.root, `device:${lackingBox.id}`);
-    expect(node.textContent).toContain("ChatGPT (Codex)");
-    expect(nodeOf(m.root, `device:${laptop.id}`).textContent).not.toContain("ChatGPT (Codex)");
-    await w.click(node);
-    const details = region(m.root) as FakeNode;
-    expect(details.textContent).toContain("studio cannot use your ChatGPT (Codex) accounts yet");
-    expect(details.textContent).toContain("run this on studio:pluxy ext install pluxy/codex");
-    expect(details.textContent).toContain("Accounts it cannot use yet");
-    expect(details.textContent).toContain("Work Codex");
-    expect(details.textContent).toContain("Request counts unavailable");
-    await w.click(button(details, "Remove"));
-    await w.click(button(m.root, "Yes, remove"));
-    expect(w.calls.some((c) => c.method === "DELETE" && c.path === `/devices/${lackingBox.id}`)).toBe(true);
-  });
-
-  for (const count of [1, 3, 12]) {
-    test(`${view}: ${count} devices each get a node, and the home one more`, async () => {
-      const list = Array.from({ length: count }, (_, i) => deviceN(i + 1, { online: i % 3 !== 2 }));
-      const w = world({ devices: { ...standalone(), devices: list }, view });
-      const m = await w.mount();
-      expect(nodes(m.root).length).toBe(count + 1);
-      expect(nodes(m.root).filter((b) => attr(b, "tabIndex") === "0").length).toBe(1);
-      for (const d of list) expect(m.text()).toContain(d.name);
-    });
+test("the page says this computer only when it was reached on this computer", async () => {
+  expect(onThisComputer("http://127.0.0.1:7589")).toBe(true);
+  expect(onThisComputer("http://localhost:7589")).toBe(true);
+  expect(onThisComputer(undefined)).toBe(true);
+  expect(onThisComputer("http://192.168.1.20:7589")).toBe(false);
+  expect(onThisComputer("https://pluxy.example.com")).toBe(false);
+  for (const [address, word] of [
+    ["http://127.0.0.1:7589", "This computer"],
+    ["http://192.168.1.20:7589", "This pluxy"],
+  ] as const) {
+    const alone = world({ devices: standalone(), address });
+    expect(nodeOf((await alone.mount()).root, "here").textContent).toContain(`server${word}`);
   }
-
-  test(`${view}: the home's node opens the accounts it lends, and a second click closes it`, async () => {
-    const w = world({
-      devices: {
-        ...standalone(),
-        devices: [laptop],
-        accounts: [
-          { id: "acc-1", lent: true },
-          { id: "acc-2", lent: false, why: "its provider cannot lend accounts" },
-        ],
-      },
-      accounts: [codexAccount],
-      view,
-    });
-    const m = await w.mount();
-    const home = nodeOf(m.root, "home");
-    expect(home.textContent).toContain("Lends 1 account");
-    await w.click(home);
-    const details = region(m.root) as FakeNode;
-    expect(attr(details, "aria-label")).toBe("Details: server");
-    expect(details.textContent).toContain("Accounts it lends");
-    expect(details.textContent).toContain("Work Codex");
-    expect(details.textContent).toContain("Not lent");
-    expect(details.textContent).toContain("acc-2");
-    await w.click(home);
-    expect(region(m.root)).toBeUndefined();
-  });
-
-  test(`${view}: devices.changed redraws the map`, async () => {
-    const w = world({ devices: { ...standalone(), devices: [laptop] }, view });
-    const m = await w.mount();
-    expect(nodeOf(m.root, `device:${laptop.id}`).textContent).toContain("Online");
-    w.state.devices = {
-      ...w.state.devices,
-      devices: [{ ...laptop, online: false, since: undefined }, neverBox],
-    };
-    await w.emit("devices.changed");
-    expect(nodeOf(m.root, `device:${laptop.id}`).textContent).toContain("Offline");
-    expect(nodeOf(m.root, `device:${neverBox.id}`).textContent).toContain("Not connected yet");
-  });
-}
-
-test("a device's request count shows where the map keeps room for it, and never a made-up number", async () => {
-  const w = world({ devices: standalone() });
-  const map = coreMap("server", { devices: [laptop, offlineBox], requests: [], accounts: [] }, []);
-  const counted = { ...map, devices: map.devices.map((d, i) => (i === 0 ? { ...d, requests: 42 } : d)) };
-  for (const view of ["timeline", "cards"] as const) {
-    const m = await w.mountTree(<DevicesMap map={counted} view={view} details={() => null} />);
-    const slots = all(m.root, "span").filter((s) => attr(s, "data-part") === "device-usage");
-    expect(slots.map((s) => s.textContent)).toEqual(["42 requests", "–Request counts unavailable"]);
-  }
-});
-
-test("the timeline keeps a device's full name in a tooltip, beside the chip naming the providers it lacks", async () => {
-  const w = world({ devices: standalone() });
-  const long = deviceN(93, {
-    name: "studio-workstation-in-the-basement-office-rack-04",
-    missing_providers: ["pluxy/codex"],
-  });
-  const map = coreMap("server", { devices: [long], requests: [], accounts: [] }, []);
-  const m = await w.mountTree(<DevicesMap map={map} view="timeline" details={() => null} />);
-  const name = all(m.root, "span").find(
-    (s) => attr(s, "class") === "dtl-name-text" && s.textContent === long.name,
-  );
-  expect(attr(name as FakeNode, "title")).toBe(long.name);
-  const chip = all(m.root, "span").find((s) => attr(s, "class") === "dtl-lacks");
-  expect(chip?.textContent).toContain("Lacks ChatGPT (Codex)");
-});
-
-for (const view of [...MAP_VIEWS, "list"]) {
-  test(`${view}: device details show both request counts and open usage for that device`, async () => {
-    const reported = { ...laptop, requests: { last_hour: 3, today: 12 } };
-    const w = world({ devices: { ...standalone(), devices: [reported] }, view });
-    const m = await w.mount();
-    if (view !== "list") {
-      const node = nodeOf(m.root, `device:${laptop.id}`);
-      if (view === "cards") expect(node.textContent).toContain("3 requests");
-      await w.click(node);
-    }
-    const row = view === "list" ? m.root : region(m.root);
-    if (!row) throw new Error("missing device details");
-    expect(row.textContent).toContain("3 requests in the last hour");
-    expect(row.textContent).toContain("12 requests today");
-    expect(m.text()).not.toContain("Today starts at midnight");
-    await openInfo(m.root, "How requests are counted");
-    expect(m.text()).toContain("Today starts at midnight on your home computer.");
-    const links = all(row, "a").filter((a) => a.textContent === "View usage");
-    expect(links.map((a) => attr(a, "href"))).toEqual([`#/usage?device=${laptop.id}`]);
-  });
-}
-
-test("the list distinguishes zero requests from missing counts and follows updates", async () => {
-  const w = world({ devices: { ...standalone(), devices: [laptop] } });
-  const m = await w.mount();
-  expect(m.text()).not.toContain("0 requests");
-  expect(m.text()).not.toContain("View usage");
-  w.state.devices.devices = [{ ...laptop, requests: { last_hour: 1, today: 0 } }];
-  await w.emit("devices.changed");
-  expect(m.text()).toContain("1 request in the last hour");
-  expect(m.text()).toContain("0 requests today");
-  expect(m.text()).toContain("View usage");
-});
-
-test("the home's wires leave from ports spread along its edge, centred, and never wider than the node", () => {
-  expect(ports(0, 50)).toEqual([]);
-  expect(ports(1, 50)).toEqual([50]);
-  expect(ports(3, 50)).toEqual([45, 50, 55]);
-  const many = ports(13, 100);
-  expect(many[0]).toBe(72);
-  expect(many[12]).toBe(128);
-  expect(many[6]).toBe(100);
 });
 
 const backupFile = (name: string, body: string, size = body.length) => {

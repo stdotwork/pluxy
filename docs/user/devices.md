@@ -133,15 +133,32 @@ nothing there. Run Tailscale with its own network interface, or give the home's 
 
 ## In the panel and the desktop app
 
-Settings, Devices does the same as the commands:
+**Devices** shows your home and its computers as one live map: which are online, which providers each
+one uses, and the requests running now. The thicker a line, the more requests in the last 24 hours.
 
 - On the home, **Add a computer** makes a join code and shows the command to run on the device. The
-  page lists valid join codes and waiting requests with their match phrases, to approve or decline,
-  and each device with its state, the providers it lacks, and its requests in the last hour and today.
-- On a device, **Link to a home** takes a join code or an address, and lists the homes pluxy finds.
+  page lists valid join codes and waiting requests with their match phrases, to approve or decline.
+- Select a computer to rename it, choose the accounts it may use, see its requests by tool, see what is
+  wrong and how to fix it, or unlink it. Select a provider to see which computers use it, and which of
+  its accounts cannot be lent.
+- With more than eight computers, the map keeps the busiest and those with a problem, and a list below
+  it holds them all, to filter by state or name.
+- On a device, **Link to a home** takes a join code or an address, and lists the homes pluxy finds. Once
+  linked, the map shows the home and this computer. While the home cannot be reached, the page says
+  what still works here and takes a new address.
 
 On first launch, the desktop app offers **On this computer, as a device of my home**, which starts
 pluxy and opens Link to a home.
+
+## Name a device
+
+A device takes the name of its computer, or the one given with `pluxy link --name`. No two computers
+of a home share a name: the second `macbook-air` becomes `macbook-air-2`. To give one another name,
+rename it in Devices, or on the home:
+
+```bash
+pluxy device rename macbook-air-2 studio
+```
 
 ## What a device gets from its home
 
@@ -325,7 +342,7 @@ refresh tokens would sign the account out. To make another computer the home:
    `credentials_dir` says otherwise). A sign-in the old home renewed after the backup asks for a new
    sign-in on the new home.
 2. On the computer that becomes the home, run `pluxy home take-over <backup folder>`, or use the
-   same action in Settings, Devices. It checks every record first and changes nothing if one is
+   same action in Devices in the panel. It checks every record first and changes nothing if one is
    refused. It then unlinks from the old home and takes each sign-in as its own, under the same ID.
    Running it again after a partial run continues where it stopped.
 3. On every other device, run `pluxy unlink`, then link to the new home.

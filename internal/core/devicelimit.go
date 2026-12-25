@@ -41,9 +41,26 @@ func (c *Core) approveDevice(w http.ResponseWriter, r *http.Request) {
 	respond.JSON(w, http.StatusOK, management.DeviceReply{Device: d})
 }
 
-func (c *Core) limitDevice(w http.ResponseWriter, r *http.Request) {
-	var req deviceLimit
+type deviceChange struct {
+	deviceLimit
+	Name *string `json:"name"`
+}
+
+func (c *Core) changeDevice(w http.ResponseWriter, r *http.Request) {
+	var req deviceChange
 	if !respond.ReadStrict(w, r, &req) {
+		return
+	}
+	if req.Name != nil {
+		if len(req.LimitedTo) > 0 {
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "change name and limited_to in two requests")
+			return
+		}
+		d, err := c.home.Rename(r.PathValue("id"), *req.Name)
+		if writeLinkError(w, err, "device") {
+			return
+		}
+		respond.JSON(w, http.StatusOK, management.DeviceReply{Device: d})
 		return
 	}
 	accounts, err := c.chosenAccounts(req.LimitedTo)

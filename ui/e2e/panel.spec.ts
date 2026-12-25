@@ -52,6 +52,7 @@ test("panel shows core, switches layout and theme live, and recovers from custom
   await expect(nav(page).locator('[data-part="nav-item"]')).toHaveText([
     "Home",
     "Accounts",
+    "Devices",
     "Usage",
     "Requests",
     "Tools",
@@ -368,6 +369,7 @@ test("a narrow window shows the sidebar as a rail of icons and a phone a tab bar
   const entries = [
     ["Home", "H"],
     ["Accounts", "A"],
+    ["Devices", "D"],
     ["Usage", "U"],
     ["Requests", "R"],
     ["Tools", "T"],
@@ -421,7 +423,7 @@ test("the header names the place, shows its one action, and the way back from a 
   await open(page);
   await signIn(page, core);
   const header = page.locator('[data-part="page-header"]');
-  for (const name of ["Home", "Accounts", "Usage", "Requests", "Tools", "Extensions"]) {
+  for (const name of ["Home", "Accounts", "Devices", "Usage", "Requests", "Tools", "Extensions"]) {
     await goTo(page, name);
     await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
     await expect(header.getByRole("heading", { level: 1 })).toHaveText(name);
