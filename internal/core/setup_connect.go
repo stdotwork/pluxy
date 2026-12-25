@@ -567,7 +567,7 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 		if err != nil {
 			return nil, "", nil, err
 		}
-		withCodexEntries(input["models"], entries)
+		withEntriesOf(input["models"], asked["models"])
 		chosen, _ := input["model"].(string)
 		return input, chosen, nil, nil
 	case "claude-code":
@@ -593,11 +593,13 @@ func (c *Core) connectInput(ctx context.Context, tool *host.AppTool, id, model s
 }
 
 func (c *Core) ClaudeCodeModels(ctx context.Context, settings json.RawMessage) (management.ClaudeCodeModels, error) {
-	ids, own := claudeCodeServed(c.ServedModels(ctx))
+	served := c.ServedModels(ctx)
+	ids, own := claudeCodeServed(served)
 	choice, err := claudeCodeChoice(settings, ids, own, "")
 	if err != nil {
 		return management.ClaudeCodeModels{}, err
 	}
+	roles := map[string]any{}
 	reply := management.ClaudeCodeModels{
 		Models:        map[string]string{},
 		StartupModel:  strings.TrimSpace(choice.startup),
@@ -606,7 +608,9 @@ func (c *Core) ClaudeCodeModels(ctx context.Context, settings json.RawMessage) (
 	}
 	for _, r := range claudeRoles {
 		reply.Models[r] = strings.TrimSpace(choice.models[r])
+		roles[r] = reply.Models[r]
 	}
+	reply.MaxContextTokens = claudeCodeWindow(roles, served)
 	if choice.preselecting {
 		reply.Preselected = strings.TrimSpace(choice.preselected)
 	}
@@ -1164,6 +1168,9 @@ func (c *Core) handleConnect(m *server.Management) {
 			return
 		}
 		respond.JSON(w, http.StatusOK, v)
+	})
+	m.Handle("GET /setup/clients/codex/models", func(w http.ResponseWriter, r *http.Request) {
+		respond.JSON(w, http.StatusOK, c.CodexModels(r.Context()))
 	})
 	m.Handle("POST /setup/clients/{id}/disconnect", func(w http.ResponseWriter, r *http.Request) {
 		var req struct{}

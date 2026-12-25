@@ -884,6 +884,12 @@ type ClaudeCodeModels struct {
 	SubagentModel string              `json:"subagent_model"`
 	Replaced      []ClientModelChange `json:"replaced,omitempty"`
 	Preselected   string              `json:"preselected,omitempty"`
+
+	MaxContextTokens int `json:"max_context_tokens"`
+}
+
+type CodexModels struct {
+	Models []map[string]any `json:"models"`
 }
 
 type ClientModelChange struct {

@@ -347,7 +347,7 @@ Served by the files named `setup*.go`. How a tool's files are changed is in
 | Route | What it does |
 | --- | --- |
 | `GET /setup`, `POST /setup/scan`, `/setup/apply`, `/setup/skip`, `/setup/done` | What core found on its computer, and first-run setup, which linking to a home also ends |
-| `POST /setup/clients/{tool}/connect`, `…/disconnect`, `…/agent-tools`, `…/test`, `…/models`; `GET /setup/clients/{tool}/paste` | Point a coding tool at core and back, or get the text to paste. `agent_tools_problem` in the reply says why the agent tools could not be added or taken out when the rest was done |
+| `POST /setup/clients/{tool}/connect`, `…/disconnect`, `…/agent-tools`, `…/test`, `…/models`; `GET /setup/clients/{tool}/paste`, `GET /setup/clients/codex/models` | Point a coding tool at core and back, or get the text to paste. `agent_tools_problem` in the reply says why the agent tools could not be added or taken out when the rest was done. Codex's models are those core connects Codex with, each with the entry the ChatGPT account gives it |
 | `GET /setup/clients/{tool}/update`; `POST …/update`, `…/update/keep`, `…/update/undo` | What a newer pluxy would change in a connected tool's settings (`offered`, with a `plan`), or changed by itself (`applied`). `POST` takes that `plan` and answers 409 when the settings changed since. A tool in `GET /setup` carries the same `update` |
 | `POST /setup/sign-ins/{from}/use` | Move a sign-in found on this computer into pluxy |
 | `GET /setup/quota-source`; `POST /setup/quota-source/{tool}/connect`, `…/disconnect`, `…/agent-tools` | Outside tools that show quota |
