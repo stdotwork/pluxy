@@ -144,11 +144,26 @@ fn settings(input: &Value, key: &str) -> Result<Settings, Error> {
             "the model {default} is not among the listed models"
         )));
     }
+    let role = |field: &str| -> Result<Option<String>, Error> {
+        let model = text(input, field, true, true)?;
+        if model.is_empty() {
+            return Ok(None);
+        }
+        if !models.iter().any(|m| m.model == model) {
+            return Err(Error::invalid_request(format!(
+                "{field} names {model}, which is not among the listed models"
+            )));
+        }
+        Ok(Some(model))
+    };
+    let (web_search, session_summary) = (role("web_search")?, role("session_summary")?);
     Ok(Settings {
         base_url: config::base_url_of(base),
         key: Secret::new(key),
         default,
         models,
+        web_search,
+        session_summary,
     })
 }
 

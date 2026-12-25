@@ -63,6 +63,9 @@ ChatGPT says about each model your account has. When OpenAI adds a model, run
 changed in the desktop app. Codex offers image generation in its newest models only when it is signed
 in to ChatGPT itself.
 
+Connecting Grok Build also picks the model its web search uses, when an account can search the web, and
+a small model of the same provider for its session titles. It keeps your own choice of either.
+
 OpenCode and Kilo CLI reach Claude models over Anthropic's API and GPT models over OpenAI's Responses
 API, so thinking and its effort levels work as they do without pluxy.
 

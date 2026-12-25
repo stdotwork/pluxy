@@ -67,8 +67,8 @@ func claudeDesktopSnippet(goos, base, key, model string) ([]ClientSnippetFile, s
 
 func grokSnippet(base, key, model string) ([]ClientSnippetFile, string) {
 	id := "pluxy/" + model
-	text := fmt.Sprintf("[models]\ndefault = %s\n\n[model.%s]\nmodel = %s\nbase_url = %s\nname = %s\napi_key = %s\napi_backend = \"responses\"\ncontext_window = %d",
-		strconv.Quote(id), strconv.Quote(id), strconv.Quote(model), strconv.Quote(codexBaseURL(base)), strconv.Quote(model), strconv.Quote(key), defaultWindow)
+	text := fmt.Sprintf("[models]\ndefault = %s\nsession_summary = %s\n\n[model.%s]\nmodel = %s\nbase_url = %s\nname = %s\napi_key = %s\napi_backend = \"responses\"\ncontext_window = %d",
+		strconv.Quote(id), strconv.Quote(id), strconv.Quote(id), strconv.Quote(model), strconv.Quote(codexBaseURL(base)), strconv.Quote(model), strconv.Quote(key), defaultWindow)
 	return []ClientSnippetFile{{displayPath("~/.grok/config.toml"), text}},
 		`Add a [model."pluxy/<model-id>"] table like this one for each other model you want to switch to.`
 }
