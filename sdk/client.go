@@ -58,6 +58,9 @@ func TuneTransport(tune func(*http.Transport)) ClientOption {
 // systems, where the state of the socket cannot be read, and in a client whose TuneTransport
 // replaces DialContext, connections go without this.
 //
+// On Linux the dialer sets TCP_NOTSENT_LOWAT to 16 KiB: the kernel asks for more data only once less
+// than that is unsent. It is a threshold, not a strict cap.
+//
 // It follows a redirect only to the same origin as the first request: same scheme, host (compared
 // without regard to case) and port (80 for http and 443 for https when the URL has none), at most
 // 5 times, and for a request whose context carries a key's address (WithKeyAddress) only to a URL
@@ -87,7 +90,7 @@ func NewClient(opts ...ClientOption) *http.Client {
 }
 
 func dialUpstream(ctx context.Context, network, addr string) (net.Conn, error) {
-	d := net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+	d := net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second, Control: limitUnsent}
 	c, err := d.DialContext(ctx, network, addr)
 	if err != nil {
 		return nil, err

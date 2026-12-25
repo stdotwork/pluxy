@@ -141,6 +141,12 @@ the size of the body. Install times each rule on text made of its fixed start an
   clients follow redirects only to the same origin or not at all, so a credential never reaches
   another host. `TestExtensionUpstreamClients` refuses a client without `sdk.Upstream`, but accepts
   one that wraps it without a redirect policy.
+- `sdk.Upstream` keeps one HTTP/2 connection per origin, because a warm one is faster than several cold
+  ones, and opens more only while uploads are stuck, as they get on a link that loses packets
+  (`sdk/spread.go`). The trigger is how long uploads take, not how many run: a count also opens cold
+  connections on healthy links. It needs the kernel to hold little unsent data, which `sdk.NewClient`
+  sets on Linux only, so other systems may notice stuck uploads later. Measure a change to it with a
+  loss-based congestion control such as cubic: bbr hides the problem.
 - Upstream errors become an `*llm.Error` through `sdk.StatusError`. Its code, scope and
   `Retryable` decide whether routing may try another account, so a provider must not invent its own
   mapping for a status the SDK already handles.

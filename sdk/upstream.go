@@ -24,7 +24,11 @@ import (
 
 // Upstream wraps an extension's upstream transport. Without a proxy it delegates to base,
 // preserving its connection pool, HTTP versions and timeout settings, except for a tracked
-// request (see below). Before first use, Upstream defaults unset HTTP/2 SendPingTimeout and
+// request (see below) and an HTTP/2 origin on which uploads are stuck: when 2 of them have each taken
+// over 500 ms, longer on a high-latency link, new requests may go through one of up to 5 copies of
+// base, so that they do not all share one connection. A copy that cannot connect is left for base,
+// and copies close idle connections after 90 seconds, or base's IdleConnTimeout when that is
+// shorter. A base with DisableKeepAlives or MaxConnsPerHost is not copied for this. Before first use, Upstream defaults unset HTTP/2 SendPingTimeout and
 // PingTimeout to 20 and 10 seconds respectively. When base sets
 // MaxIdleConns above 0 and leaves MaxIdleConnsPerHost at 0, Upstream sets MaxIdleConnsPerHost to
 // MaxIdleConns. A base that sets MaxIdleConnsPerHost keeps its value, and a base with MaxIdleConns
@@ -76,7 +80,7 @@ func Upstream(base *http.Transport) http.RoundTripper {
 	if base.MaxIdleConnsPerHost == 0 && base.MaxIdleConns > 0 {
 		base.MaxIdleConnsPerHost = base.MaxIdleConns
 	}
-	return upstreamTransport{base: base, proxies: &proxyPool{}, codingAnswers: &sync.Map{}}
+	return upstreamTransport{base: base, proxies: &proxyPool{direct: &spreadTransport{base: base}}, codingAnswers: &sync.Map{}}
 }
 
 var upstreamUsed atomic.Bool
@@ -240,7 +244,7 @@ func payloadRoot(ctx context.Context) string {
 	return root
 }
 
-func (t upstreamTransport) transport(proxy string, to *url.URL) (*http.Transport, error) {
+func (t upstreamTransport) transport(proxy string, to *url.URL) (http.RoundTripper, error) {
 	if proxy == "" && to != nil && to.Scheme != "http" && to.Scheme != "https" {
 		return t.base, nil
 	}
@@ -355,21 +359,18 @@ const maxProxies = 32
 type proxyPool struct {
 	mu     sync.Mutex
 	by     map[string]*http.Transport
-	direct *http.Transport
+	direct *spreadTransport
 	sleep  sleepWatch
 }
 
-func (p *proxyPool) get(base *http.Transport, proxy string) (*http.Transport, error) {
+func (p *proxyPool) get(base *http.Transport, proxy string) (http.RoundTripper, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.sleep.slept() {
 		p.startAfresh(base)
 	}
 	if proxy == "" {
-		if p.direct != nil {
-			return p.direct, nil
-		}
-		return base, nil
+		return p.direct, nil
 	}
 	if t := p.by[proxy]; t != nil {
 		return t, nil
@@ -398,11 +399,11 @@ func (p *proxyPool) get(base *http.Transport, proxy string) (*http.Transport, er
 }
 
 func (p *proxyPool) startAfresh(base *http.Transport) {
-	base.CloseIdleConnections()
 	p.closeIdleLocked()
 	p.by = nil
-	p.direct = base.Clone()
-	keepHTTP2(p.direct, base)
+	fresh := base.Clone()
+	keepHTTP2(fresh, base)
+	p.direct = &spreadTransport{base: fresh}
 }
 
 func keepHTTP2(c, base *http.Transport) {
@@ -426,9 +427,7 @@ func (p *proxyPool) closeIdle() {
 }
 
 func (p *proxyPool) closeIdleLocked() {
-	if p.direct != nil {
-		p.direct.CloseIdleConnections()
-	}
+	p.direct.CloseIdleConnections()
 	for _, t := range p.by {
 		t.CloseIdleConnections()
 	}
