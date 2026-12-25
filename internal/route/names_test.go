@@ -411,7 +411,7 @@ func TestModelNames(t *testing.T) {
 	})
 	want := []Name{{Public: "team/coding", Upstream: "up", Base: "up", DisplayName: "Coding"}}
 	for range 2 {
-		if got := h.r.ModelNames(t.Context(), "codex"); !reflect.DeepEqual(got, want) {
+		if got := h.r.ModelNames(t.Context(), Everyone, "codex"); !reflect.DeepEqual(got, want) {
 			t.Fatalf("names = %+v, want %+v", got, want)
 		}
 	}
@@ -469,7 +469,7 @@ func TestModelNamesMatchInAnyCase(t *testing.T) {
 
 	named := newHarness(t, Config{Chains: map[string][]Step{"big": {{Model: "Opus-X"}}}},
 		Account{ID: "c", Extension: claudeExt, Models: []ModelEntry{{Name: "Opus-X", DisplayName: "Opus X"}}})
-	for _, n := range named.r.ModelNames(context.Background(), claudeExt) {
+	for _, n := range named.r.ModelNames(context.Background(), Everyone, claudeExt) {
 		if n.Public == "big" && n.DisplayName != "Opus X" {
 			t.Errorf("chain big's display name = %q, want its step's Opus X", n.DisplayName)
 		}
@@ -479,7 +479,7 @@ func TestModelNamesMatchInAnyCase(t *testing.T) {
 		Account{ID: "a", Extension: claudeExt, Models: []ModelEntry{{Name: "Sonnet"}}},
 		Account{ID: "b", Extension: claudeExt, Models: []ModelEntry{{Name: "sonnet"}}})
 	var ids []string
-	for _, m := range h.r.servedModels(context.Background(), useView, false) {
+	for _, m := range h.r.servedModels(context.Background(), Everyone, useView, false) {
 		ids = append(ids, m.ID)
 	}
 	if len(ids) != 1 {

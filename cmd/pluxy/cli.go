@@ -71,6 +71,7 @@ type opts struct {
 	linkFor                                        time.Duration
 	linkName, linkAddress                          string
 	moveAccounts, deviceAccounts                   string
+	keyEnds, keyAccounts, forKey                   string
 	computers                                      int
 	requestID                                      string
 	session                                        string
@@ -139,10 +140,12 @@ var commands = []command{
 	{words: "key add", ifMatch: true, routes: []string{"POST /client-keys"}, summary: "add a new client key and print it",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.label, "label", "", "a name for the key, such as the tool that uses it (one line, at most 64 characters)")
+			fs.StringVar(&o.keyEnds, "ends", "", "when the key stops working: a length such as 12h, 1d or 1w, a day such as 2027-01-31 (the end of it), or a time such as 2027-01-31T18:00:00Z (default: never)")
+			fs.StringVar(&o.keyAccounts, "accounts", "", "the only accounts the key may use: IDs (id,id) from pluxy account list (default: every account)")
 		},
 		run: runKeyAdd},
-	{words: "key set", ifMatch: true, args: []string{"id", "label=name"}, routes: []string{"PATCH /client-keys/{id}"},
-		summary: "name a client key: label=work, or label=null for none",
+	{words: "key set", ifMatch: true, args: []string{"id", "name=value"}, more: true, routes: []string{"PATCH /client-keys/{id}"},
+		summary: "change a client key: label (its name), ends (when it stops working: a length from now such as 1d or 1w, a day or a time) or accounts (the only accounts it may use: id,id); null takes any of them off",
 		run:     runKeySet},
 	{words: "key show", args: []string{"id"}, routes: []string{"POST /client-keys/{id}/reveal"},
 		summary: "print a client key, to point a tool at core with it",
@@ -291,7 +294,7 @@ var commands = []command{
 		summary: "move a sign-in or an API key this pluxy holds itself to its home: the home takes it (a sign-in with its refresh token) and lends it back to this pluxy; this pluxy's own copy goes only once the home has it, and a sign-in is then refreshed only by the home",
 		run:     runAccountMoveToHome},
 	{words: "account set", args: []string{"id", "name=value"}, more: true, routes: []string{"PATCH /accounts/{id}"},
-		summary: "change an account: disabled (true or false), only_here (true: it stays on this computer; false: it goes to the home), label (its name), priority, weight, quota_only (true: only show its quota), spend_paid_usage (true: use paid extra usage when the plan runs out), disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts, settings (null sets any but disabled and only_here back), or api_key=- (reads a new API key from standard input)",
+		summary: "change an account: disabled (true or false), only_here (true: it stays on this computer; false: it goes to the home), label (its name), priority, weight, quota_only (true: only show its quota), spend_paid_usage (true: use paid extra usage when the plan runs out), only_for (the only tools or client keys that may use it: codex,claude-code), not_for (tools or client keys kept out of it), disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts, settings (null sets any but disabled and only_here back), or api_key=- (reads a new API key from standard input)",
 		run:     runAccountSet},
 	{words: "account import", args: []string{"file"}, routes: []string{"POST /accounts/import", "POST /vertex/import", "POST /codex/import"},
 		summary: "add an account from a credential file: a Google service account key (a JSON object with a private_key and a project_id) is imported as a Vertex account, a Codex auth.json (with tokens or an auth_mode) as a Codex account, any other file as a CLIProxyAPI credential file (- reads a service account key or an auth.json from standard input); to move Codex's own sign-in into pluxy, use pluxy setup use-sign-in codex",

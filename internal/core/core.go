@@ -348,6 +348,7 @@ func Start(opts Options) (*Core, error) {
 	start := c.cur.Load()
 	inUse := len(start.pkgs) > 0 || len(start.Config.Accounts()) > 0 || len(c.creds.Records()) > 0 || len(c.creds.Broken()) > 0
 	c.setup = newSetupManager(filepath.Join(StateDir(opts.ConfigPath), setupFileName), c.setupCoreTarget, inUse)
+	c.setup.onRecord = c.lender.poke
 	c.setup.inspectAddon = c.inspectAddon
 	c.setup.toolEnv = c.toolEnv
 	c.cpaCtl = systemCPA{}
@@ -663,6 +664,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 		return nil, err
 	}
 	cfg.UseSharedKeys(c.shared)
+	cfg.UseKeyFacts(server.KeyFacts{ID: c.keyID, Tools: c.toolsOfKey})
 	c.overlayHome(cfg)
 	if prev != nil {
 		cfg.NoteClientKeysMatchingHashedManagementKey()
@@ -831,6 +833,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 				c.state.Unban(id)
 				c.state.ForgetQuota(id)
 				c.quotas.Forget(id)
+				c.bgWG.Go(func() { c.forgetKeyAccount(id) })
 				if c.home != nil {
 					c.home.ForgetAccount(id)
 				}
@@ -1272,6 +1275,7 @@ func (c *Core) routed(s *snapshot, now time.Time) []route.Account {
 		}
 		a := r.Account
 		a.ID, a.Credential, a.Managed, a.Kind, a.Extension, a.Held, a.Name, a.Lent = r.ID, nil, true, r.Credential.Kind, r.Extension, held, r.Name(), r.Home != ""
+		a.HomeID = r.HomeID
 		a.QuotaOnly = a.QuotaOnly || c.quotaReader(s, r.Extension)
 		accounts = append(accounts, c.extensionConfig(s, r.Extension).AccountDefaults(a))
 	}

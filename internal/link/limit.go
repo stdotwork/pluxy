@@ -100,39 +100,43 @@ func (h *Home) settingsFor(limit *[]string) func(HomeSettings) any {
 	}
 }
 
-func keysFor(limit *[]string) func(HomeKeys) any {
+func keysFor(limit *[]string, limits bool) func(HomeKeys) any {
 	return func(k HomeKeys) any {
+		if !limits {
+			k.Client = slices.DeleteFunc(slices.Clone(k.Client), func(k HomeKey) bool { return k.Limit != nil })
+		}
 		if limit != nil {
-			k = HomeKeys{Client: unlabelled(k.Client), Quota: unlabelled(k.Quota)}
+			k = HomeKeys{Client: forDevice(k.Client, limit), Quota: forDevice(k.Quota, limit)}
 		}
 		return keysOut(k)
 	}
 }
 
-func unlabelled(keys []HomeKey) []HomeKey {
+func forDevice(keys []HomeKey, limit *[]string) []HomeKey {
 	out := slices.Clone(keys)
 	for i := range out {
-		out[i].Label = ""
+		out[i].Label, out[i].Limit = "", out[i].Limit.forDevice(limit)
 	}
 	return out
 }
 
-func (h *Home) lending(limit *[]string) ([]json.RawMessage, []string, []LentKey, uint64) {
+func (h *Home) lending(limit *[]string, limits bool) ([]json.RawMessage, []string, []LentKey, uint64) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if limit == nil || h.lent == nil {
+	if h.lent == nil || limit == nil && (limits || len(h.ruled) == 0) {
 		return h.lent, h.keep, h.keys, h.lentRev
 	}
+	may := h.lendable(limit, limits)
 	lent := []json.RawMessage{}
 	for _, raw := range h.lent {
 		var a struct {
 			ID string `json:"id"`
 		}
-		if json.Unmarshal(raw, &a) == nil && gets(limit, a.ID) {
+		if json.Unmarshal(raw, &a) == nil && may(a.ID) {
 			lent = append(lent, raw)
 		}
 	}
-	keep := slices.DeleteFunc(slices.Clone(h.keep), func(id string) bool { return !gets(limit, id) })
-	keys := slices.DeleteFunc(slices.Clone(h.keys), func(k LentKey) bool { return !gets(limit, k.ID) })
+	keep := slices.DeleteFunc(slices.Clone(h.keep), func(id string) bool { return !may(id) })
+	keys := slices.DeleteFunc(slices.Clone(h.keys), func(k LentKey) bool { return !may(k.ID) })
 	return lent, keep, keys, h.lentRev
 }

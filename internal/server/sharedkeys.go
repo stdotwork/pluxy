@@ -11,6 +11,8 @@ type SharedKey struct {
 	ID     string
 	SHA256 [sha256.Size]byte
 	Label  string
+	Limit  KeyLimit
+	Tools  []string
 }
 
 type SharedKeys struct {

@@ -231,7 +231,7 @@ type clientKeyView = management.ClientKey
 
 func (c *Core) keyView(k string) clientKeyView {
 	id := c.keyID(k)
-	return clientKeyView{ID: id, Masked: maskKey(k), Label: c.Config().ClientKeyLabels[id]}
+	return withLimit(clientKeyView{ID: id, Masked: maskKey(k), Label: c.Config().ClientKeyLabels[id]}, c.Config().ClientKeyLimits[id], c.toolsOfKey(id))
 }
 
 func (c *Core) checkKeyLabel(w http.ResponseWriter, sent string) (string, bool) {
@@ -602,6 +602,7 @@ func (c *Core) handleConfig(m *server.Management) {
 	m.Handle("POST /client-keys", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Label string `json:"label"`
+			keyLimitRequest
 		}
 		if !respond.ReadOptional(w, r, &req) {
 			return
@@ -610,9 +611,20 @@ func (c *Core) handleConfig(m *server.Management) {
 		if !ok {
 			return
 		}
+		limit, err := c.changedLimit(server.KeyLimit{}, req.keyLimitRequest)
+		if err == nil && limit.EndsAt != nil && !time.Now().Before(*limit.EndsAt) {
+			err = errors.New("ends_at is in the past, so the key would never work")
+		}
+		if err != nil {
+			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
+			return
+		}
 		key := "sk-" + newKey()
-		err := c.writeConfigFor(r, "added a client key", c.edit(func(d *configdoc.Doc) error {
+		err = c.writeConfigFor(r, "added a client key", c.edit(func(d *configdoc.Doc) error {
 			if err := d.AddClientKey(key); err != nil {
+				return err
+			}
+			if err := setKeyLimit(d, c.keyID(key), limit); err != nil {
 				return err
 			}
 			if label == "" {
@@ -649,14 +661,24 @@ func (c *Core) handleConfig(m *server.Management) {
 		}
 		var req struct {
 			Label json.RawMessage `json:"label"`
+			keyLimitRequest
 		}
 		if !respond.ReadStrict(w, r, &req) {
 			return
 		}
 		var sent *string
-		if req.Label == nil || json.Unmarshal(req.Label, &sent) != nil {
-			respond.Error(w, http.StatusBadRequest, "invalid_request", "send label as a string, or null for none")
+		if req.Label == nil && !req.sent() || req.Label != nil && json.Unmarshal(req.Label, &sent) != nil {
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "send label as a string, or null for none; ends_at; or accounts")
 			return
+		}
+		limit, err := c.changedLimit(c.Config().ClientKeyLimits[id], req.keyLimitRequest)
+		if err != nil {
+			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
+			return
+		}
+		what := "changed what a client key may use"
+		if !req.sent() {
+			what = "renamed a client key"
 		}
 		label := ""
 		if sent != nil {
@@ -665,8 +687,8 @@ func (c *Core) handleConfig(m *server.Management) {
 				return
 			}
 		}
-		var masked string
-		err := c.writeConfigFor(r, "renamed a client key", c.edit(func(d *configdoc.Doc) error {
+		var key string
+		err = c.writeConfigFor(r, what, c.edit(func(d *configdoc.Doc) error {
 			keys, err := d.ClientKeys()
 			if err != nil {
 				return err
@@ -675,14 +697,22 @@ func (c *Core) handleConfig(m *server.Management) {
 			if i < 0 {
 				return &editError{http.StatusNotFound, "not_found", fmt.Sprintf("no client key %q", id)}
 			}
-			masked = maskKey(keys[i])
+			key = keys[i]
+			if req.sent() {
+				if err := setKeyLimit(d, id, limit); err != nil {
+					return err
+				}
+			}
+			if req.Label == nil {
+				return nil
+			}
 			return d.SetClientKeyLabel(id, label)
 		}))
 		if err != nil {
 			c.writeChangeError(w, err)
 			return
 		}
-		respond.JSON(w, http.StatusOK, clientKeyView{ID: id, Masked: masked, Label: c.Config().ClientKeyLabels[id]})
+		respond.JSON(w, http.StatusOK, c.keyView(key))
 	})
 
 	m.Handle("DELETE /client-keys/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -708,7 +738,7 @@ func (c *Core) handleConfig(m *server.Management) {
 			case left == 0:
 				return &editError{http.StatusConflict, "conflict", "this is the last client key, and without one anyone who reaches core can use it; add another key first"}
 			}
-			d.RemoveClientKeyLabel(id)
+			d.ForgetClientKey(id)
 			return nil
 		}))
 		if err != nil {

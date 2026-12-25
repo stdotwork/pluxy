@@ -410,10 +410,10 @@ func TestWeightZeroIsLeftOutEverywhere(t *testing.T) {
 	if len(models) != 1 || models[0].Extension != "Y" || !slices.Equal(models[0].Accounts, []string{"y1"}) {
 		t.Errorf("models = %+v, want m on Y with y1", models)
 	}
-	if names := h.r.ModelNames(context.Background(), "X"); len(names) != 0 {
+	if names := h.r.ModelNames(context.Background(), Everyone, "X"); len(names) != 0 {
 		t.Errorf("X's names = %+v, want none", names)
 	}
-	if names := h.r.ModelNames(context.Background(), "Y"); len(names) != 1 || names[0].Public != "m" {
+	if names := h.r.ModelNames(context.Background(), Everyone, "Y"); len(names) != 1 || names[0].Public != "m" {
 		t.Errorf("Y's names = %+v, want m", names)
 	}
 	if p := h.r.Plan(context.Background(), PlanRequest{Model: "m"}); len(p.Order) != 1 || p.Order[0].ID != "y1" {
@@ -720,7 +720,7 @@ func TestCodexNamesKnowChains(t *testing.T) {
 	names := func(chains map[string][]Step) map[string]Name {
 		h := newChainHarness(t, Config{Chains: chains}, chainAccounts()...)
 		got := map[string]Name{}
-		for _, n := range h.r.ModelNames(context.Background(), codexExt) {
+		for _, n := range h.r.ModelNames(context.Background(), Everyone, codexExt) {
 			got[n.Public] = n
 		}
 		return got
@@ -745,7 +745,7 @@ func TestCodexNamesFollowRoutingProvider(t *testing.T) {
 	h := newChainHarness(t, Config{},
 		Account{ID: "c1", Extension: claudeExt, Models: m, Priority: 1, Held: HealthNeedsLogin},
 		Account{ID: "x1", Extension: codexExt, Models: m})
-	if got := h.r.ModelNames(context.Background(), codexExt); len(got) != 0 {
+	if got := h.r.ModelNames(context.Background(), Everyone, codexExt); len(got) != 0 {
 		t.Errorf("Codex names = %+v, want none: routing keeps m on Claude", got)
 	}
 }

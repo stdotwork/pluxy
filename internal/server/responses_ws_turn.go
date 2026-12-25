@@ -165,7 +165,7 @@ func (t *socketTurn) run(arrived time.Time) bool {
 	if !t.history.Warmup {
 		m.announce()
 	}
-	rr := t.routed()
+	rr := t.routed(g)
 	rr.Attempting = func(a route.Attempt) {
 		t.answered = a
 		t.trace.attempt(a)
@@ -213,10 +213,10 @@ func (s *wsSocket) setTurn(t *wsTurn) {
 	s.mu.Unlock()
 }
 
-func (t *socketTurn) routed() route.Request {
+func (t *socketTurn) routed(g *Generation) route.Request {
 	s := t.s
 	session, parent := sessionKey(t.r, t.body)
-	rr := route.Request{LLM: t.asSent, Tenant: tenant(t.r), Session: session, Parent: parent, Pin: strings.TrimSpace(t.r.Header.Get(PinHeader))}
+	rr := route.Request{LLM: t.asSent, Tenant: tenant(t.r), Caller: g.callerOf(t.r), Session: session, Parent: parent, Pin: strings.TrimSpace(t.r.Header.Get(PinHeader))}
 	switch {
 	case rr.Pin != "":
 	case t.whole:

@@ -48,6 +48,7 @@ var leftOutWords = map[string]string{
 	route.DropNotInStep:        "not in step",
 	route.LeftWeightZero:       "weight 0",
 	route.LeftNotPinned:        "not the named account",
+	route.HeldForOthers:        "kept for others",
 }
 
 var providerOffWords = map[string]string{
@@ -70,6 +71,7 @@ func routeCommand() command {
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.account, "account", "", "answer for a request that names this account, as the X-Pluxy-Account header does: its ID or public ID")
 			fs.StringVar(&o.session, "session", "", "answer for a request of this session, as its session header or body field names it: show the account the session is pinned or bound to and try it first")
+			fs.StringVar(&o.forKey, "for", "", "answer for the requests of this tool or client key: a tool such as codex, or a key's ID")
 		},
 		run: runRoute}
 }
@@ -81,6 +83,9 @@ func runRoute(x *invocation) error {
 	}
 	if x.opts.session != "" {
 		q.Set("session", x.opts.session)
+	}
+	if x.opts.forKey != "" {
+		q.Set("key", x.opts.forKey)
 	}
 	var r management.RouteReply
 	noAccount := func() bool {
@@ -104,6 +109,9 @@ func runRoute(x *invocation) error {
 }
 
 func printRoute(x *invocation, r management.RouteReply) {
+	if k := r.Key; k != nil && k.Ended {
+		x.printf("the key %s ended on %s, so pluxy refuses its requests\n\n", x.cell(cmp.Or(k.Label, k.ID)), k.EndsAt.Local().Format(time.DateTime))
+	}
 	if r.Virtual != "" && len(r.Chain) == 0 {
 		x.printf("%s is a virtual model: %s chooses the real model for each request when it arrives\n", x.cell(r.Model), x.cell(r.Virtual))
 		printSession(x, r, routeNames(r))

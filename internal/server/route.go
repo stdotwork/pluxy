@@ -29,7 +29,7 @@ var sessionHeaders = []string{
 
 const parentSessionHeader = "X-Parent-Session-Id"
 
-func routeRequest(r *http.Request, req llm.Request, body []byte) route.Request {
+func (g *Generation) routeRequest(r *http.Request, req llm.Request, body []byte) route.Request {
 	if t := traceOf(r); t != nil {
 		t.running.describe(req)
 	}
@@ -37,6 +37,7 @@ func routeRequest(r *http.Request, req llm.Request, body []byte) route.Request {
 	return route.Request{
 		LLM:     req,
 		Tenant:  tenant(r),
+		Caller:  g.callerOf(r),
 		Session: session,
 		Parent:  parent,
 		Pin:     strings.TrimSpace(r.Header.Get(PinHeader)),

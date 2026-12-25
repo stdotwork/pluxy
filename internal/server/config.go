@@ -39,6 +39,7 @@ type Config struct {
 	Listen                string                     `json:"listen"`
 	ClientKeys            []string                   `json:"client_keys"`
 	ClientKeyLabels       map[string]string          `json:"client_key_labels,omitempty"`
+	ClientKeyLimits       map[string]KeyLimit        `json:"client_key_limits,omitempty"`
 	QuotaKeys             []string                   `json:"quota_keys,omitempty"`
 	AgentKeys             []string                   `json:"agent_keys,omitempty"`
 	Extension             ExtensionConfig            `json:"extension"`
@@ -63,6 +64,7 @@ type Config struct {
 	quotaDigests          [][sha256.Size]byte
 	agentDigests          [][sha256.Size]byte
 	shared                *SharedKeys
+	facts                 KeyFacts
 	keyHash               func([]byte) [sha256.Size]byte
 	managementDigest      *[sha256.Size]byte
 	Usage                 UsageConfig `json:"usage"`

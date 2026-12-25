@@ -600,7 +600,11 @@ func (h *hostCalls) generate(ctx context.Context, pkg string, params json.RawMes
 	req.Caller = ""
 	start := time.Now()
 	g := generation{rec: usage.Event{Timestamp: start.UTC(), Endpoint: PackageEndpoint, Stream: req.Stream, Model: req.Model, Package: pkg}, start: start}
-	rr := route.Request{LLM: req, Pin: p.Account, Attempting: g.attempt, AttemptFailed: g.failed}
+	var caller route.Caller
+	if p.Account != "" {
+		caller = route.Everyone
+	}
+	rr := route.Request{LLM: req, Caller: caller, Pin: p.Account, Attempting: g.attempt, AttemptFailed: g.failed}
 	stream := s.Router.Generate(hooks.MadeBy(ctx, pkg), rr)
 	defer stream.Close()
 	out, e := g.collect(stream)
