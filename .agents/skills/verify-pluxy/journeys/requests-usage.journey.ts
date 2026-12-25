@@ -28,9 +28,14 @@ export default async function (j: Journey) {
   await step("one-reason", async () => {
     const chip = reasons.locator("[data-reason]:not([data-reason=auth])").first();
     const label = (await chip.locator(".cause-name").innerText()).trim();
+    await expect(chip).toHaveAttribute("aria-pressed", "false");
+    await expect
+      .poll(async () => new Set(await rows.locator('[data-result="failed"]').allInnerTexts()).size)
+      .toBeGreaterThan(1);
     await chip.click();
     await expect(chip).toHaveAttribute("aria-pressed", "true");
     const reason = new URL(page.url().replace("#/", "")).searchParams.get("reason");
+    expect(reason).toBe(await chip.getAttribute("data-reason"));
     await expect(rows.first()).toBeVisible();
     await expect
       .poll(async () => [...new Set(await rows.locator('[data-result="failed"]').allInnerTexts())])
