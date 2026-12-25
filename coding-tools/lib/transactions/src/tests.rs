@@ -830,7 +830,7 @@ fn a_file_larger_than_one_backup_is_cleared_restored_and_reconciled_byte_for_byt
 
     let over = text(MAX_FILE / 10);
     std::fs::write(&a, &over).unwrap();
-    let e = tx.preview("s", &sel).unwrap_err();
+    let e = tx.preview("s", &sel, &Json).unwrap_err();
     assert!(e.message.ends_with("a.json is larger than 4 MiB"), "{e}");
     assert_eq!(read(&a).unwrap(), over);
 }

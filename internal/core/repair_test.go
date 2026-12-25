@@ -13,7 +13,12 @@ import (
 func stopped() bool { return false }
 
 func TestRepairPutsBackTheLastSettingsThatWorked(t *testing.T) {
-	h, path := startManagementCore(t, servingCore)
+	free, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	free.Close()
+	h, path := startManagementCore(t, strings.Replace(servingCore, "127.0.0.1:8317", free.Addr().String(), 1))
 	atStart, _ := os.ReadFile(path)
 	if kept, _ := os.ReadFile(lastGoodPath(path)); string(kept) != string(atStart) {
 		t.Errorf("kept at the start:\n%s\nwant the config as pluxy keeps it, with no key in clear:\n%s", kept, atStart)
