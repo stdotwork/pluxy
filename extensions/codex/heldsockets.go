@@ -264,6 +264,7 @@ func (socketTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if err := x.write(message); err != nil {
 		return nil, err
 	}
+	go x.socket.watch(x.running, len(message))
 	return x.reply()
 }
 
