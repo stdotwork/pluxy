@@ -288,7 +288,8 @@ export function HomeMapCard(props: {
         />
       ),
     });
-  if (map.tools.shown.length === 0) tools.push(connectNode());
+  const start = map.tools.shown.length === 0 ? connectNode() : undefined;
+  if (start) tools.push(start);
 
   const alone = map.computers.shown.length === 1;
   const home = props.link?.state === "linked" ? props.link.home?.name : undefined;
@@ -412,6 +413,17 @@ export function HomeMapCard(props: {
     });
   }
 
+  const quiet = { value: 0, colour: OTHER_COLOUR };
+  const kin: FlowLink[] = map.computers.shown
+    .filter((c) => c.id !== HERE)
+    .map((c) => ({
+      id: `kin ${c.id}`,
+      from: computerNode(HERE),
+      to: computerNode(c.id),
+      ...quiet,
+    }));
+  if (start) kin.push({ id: start.id, from: start.id, to: computerNode(HERE), ...quiet });
+
   const { serving, waiting, needs } = props.counts;
   const headline = COUNTED.includes(props.verdict.kind)
     ? t("ready", { ready: serving, count: serving + waiting + needs })
@@ -436,8 +448,8 @@ export function HomeMapCard(props: {
           <Icon name="chevron" size={12} />
         </a>
       </header>
-      <Flow label={t("title")} columns={columns} links={[...intake.values(), ...outlet]} />
-      <p class="hm-hint">{t("hint")}</p>
+      <Flow label={t("title")} columns={columns} links={[...kin, ...intake.values(), ...outlet]} />
+      {map.strands.some((s) => s.requests > 0 || s.running > 0) && <p class="hm-hint">{t("hint")}</p>}
     </section>
   );
 }

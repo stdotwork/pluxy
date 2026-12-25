@@ -24,6 +24,7 @@ export function Heatmap(props: {
   columns: readonly HeatAxis[];
   values: readonly (readonly number[])[];
   format: (value: number) => string;
+  hrefOf?: (row: number, column: number) => string | undefined;
 }) {
   const { rows, columns, values, format } = props;
   const [box, width] = useWidth(720);
@@ -62,9 +63,12 @@ export function Heatmap(props: {
               </span>
               {columns.map((column, c) => {
                 const value = values[r]?.[c] ?? 0;
+                const href = value > 0 ? props.hrefOf?.(r, c) : undefined;
                 return (
                   <button
                     type="button"
+                    role={href ? "link" : undefined}
+                    data-href={href}
                     key={column.key}
                     ref={(el) => {
                       if (el) cells.current.set(`${r}:${c}`, el);
@@ -74,6 +78,9 @@ export function Heatmap(props: {
                     data-active={at?.row === r && at.column === c ? "" : undefined}
                     tabindex={stop[0] === r && stop[1] === c ? 0 : -1}
                     aria-label={t("cell", { row: row.name, column: column.name, value: format(value) })}
+                    onClick={() => {
+                      if (href) location.hash = href;
+                    }}
                     onPointerMove={() => show(r, c)}
                     onFocus={() => {
                       setStop([r, c]);

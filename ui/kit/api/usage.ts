@@ -54,6 +54,16 @@ export interface UsageFlow {
   total_tokens: number;
 }
 
+export interface UsageClockHour {
+  weekday: number;
+  hour: number;
+  requests: number;
+  failure_count: number;
+  total_tokens: number;
+  cost_usd: number;
+  subscription_cost_usd: number;
+}
+
 export interface UsageSummary extends Omit<UsageGroup, "name" | "provider"> {
   enabled: boolean;
   models: UsageGroup[];
@@ -65,9 +75,11 @@ export interface UsageSummary extends Omit<UsageGroup, "name" | "provider"> {
   series: UsageBucket[];
   split?: UsageSplit[];
   flows?: UsageFlow[];
+  clock?: UsageClockHour[];
   write_errors?: number;
   dropped?: number;
   oldest?: string;
+  kept_since?: string;
 }
 
 export const usageApi = (host: Host) => ({

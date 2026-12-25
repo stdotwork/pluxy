@@ -76,13 +76,17 @@ function Figure(props: FigureProps) {
     >
       <span class="ht-name">{props.name}</span>
       <strong class="ht-value">{props.value}</strong>
-      <Spark
-        values={props.trend.today}
-        before={props.trend.before}
-        label={t("trend", { name: props.name })}
-        colour={props.colour}
-        height={28}
-      />
+      {props.trend.sum > 0 || props.trend.beforeSum > 0 ? (
+        <Spark
+          values={props.trend.today}
+          before={props.trend.before}
+          label={t("trend", { name: props.name })}
+          colour={props.colour}
+          height={28}
+        />
+      ) : (
+        <span class="ht-flat" aria-hidden="true" />
+      )}
       <span class="ht-note" title={props.note}>
         {props.note ?? "\u00a0"}
       </span>

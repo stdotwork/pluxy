@@ -1,5 +1,5 @@
-import { afterEach, expect, test } from "bun:test";
-import type { Account, ClientKey, UsageBucket, UsageEvent, UsageEventsReply, UsageSummary } from "../kit/api";
+import { expect, test } from "bun:test";
+import type { Account, ClientKey, UsageEvent, UsageEventsReply, UsageSummary } from "../kit/api";
 import type { Reply } from "../kit/host";
 import {
   accountValue,
@@ -9,7 +9,6 @@ import {
   csvOf,
   dayFrom,
   dayHeading,
-  daySpan,
   dayValue,
   decisionOf,
   detourOf,
@@ -17,17 +16,15 @@ import {
   figuresOf,
   filtersOf,
   hotspotOf,
-  localDays,
   NO_FILTERS,
   queryOf,
   readDownTo,
   readNewest,
   SAVE_LIMIT,
   traceMode,
-  usageSince,
   whyOf,
 } from "../kit/pages/activity";
-import { breakdowns, usageKeyName } from "../kit/pages/usage";
+import { usageKeyName } from "../kit/pages/usageNames";
 import { keyName, timeTaken } from "../kit/parts";
 import { backWhen } from "../kit/parts/account";
 import { currentId, type PageDef } from "../kit/shell";
@@ -388,7 +385,6 @@ test("an account in the address is asked of core by its ID, whichever ID the add
   expect(accountValue("gone", accounts)).toBe("gone");
   const asked = coreFilters({ ...NO_FILTERS, failed: true, key: "k1", account: "acc_aaaa1111" }, accounts);
   expect(asked).toEqual({
-    since: "",
     model: "",
     provider: "",
     account: "work",
@@ -398,19 +394,6 @@ test("an account in the address is asked of core by its ID, whichever ID the add
     error_code: "",
   });
   expect(coreFilters({ ...NO_FILTERS, device: "d".repeat(32) }).device).toBe("d".repeat(32));
-});
-
-test("usage breaks down by device only when devices sent requests", () => {
-  const laptop = {
-    name: "d".repeat(32),
-    label: "laptop",
-    total_requests: 2,
-    success_count: 2,
-    failure_count: 0,
-    success_rate: 1,
-  };
-  expect(breakdowns([]).map((b) => b.value)).toEqual(["keys", "accounts", "models", "providers"]);
-  expect(breakdowns([laptop]).map((b) => [b.value, b.label])).toContainEqual(["devices", "Device"]);
 });
 
 test("a failure reason in the address asks core for every error code of that reason, and implies Failed", () => {
@@ -553,44 +536,6 @@ test("the file keeps its columns, newest first, and is named by the local date",
   expect(csvName(new Date(2026, 10, 5))).toBe("pluxy-requests-2026-11-05.csv");
 });
 
-const hourly = (start: string, requests: number, failure_count: number): UsageBucket => ({
-  start,
-  requests,
-  failure_count,
-  total_tokens: requests * 10,
-});
-
-const zone = process.env.TZ;
-afterEach(() => {
-  if (zone === undefined) delete process.env.TZ;
-  else process.env.TZ = zone;
-});
-
-test("30 days in Sydney add hourly steps into local days, not UTC days", () => {
-  process.env.TZ = "Australia/Sydney";
-  const now = new Date("2026-11-25T23:00:00Z");
-  const series = [
-    hourly("2026-11-24T13:00:00Z", 4, 1),
-    hourly("2026-11-25T12:00:00Z", 3, 0),
-    hourly("2026-11-25T13:00:00Z", 5, 2),
-    hourly("2026-10-27T13:00:00Z", 7, 0),
-  ];
-  const days = localDays(series, 30, now);
-  expect(days).toHaveLength(31);
-  const day = (i: number) => days[i];
-  expect(day(30)?.start.getDate()).toBe(26);
-  expect(day(30)).toMatchObject({ requests: 5, failed: 2, tokens: 50 });
-  expect(day(29)?.start.getDate()).toBe(25);
-  expect(day(29)).toMatchObject({ requests: 7, failed: 1 });
-  expect(day(28)?.requests).toBe(0);
-  expect(day(1)?.start.getDate()).toBe(28);
-  expect(day(1)?.requests).toBe(7);
-  expect(days.reduce((n, d) => n + d.requests, 0)).toBe(19);
-  expect(usageSince("30d", now)).toBe("30d");
-  expect(usageSince("7d", now)).toBe("7d");
-  expect(usageSince("24h", now)).toBe("24h");
-});
-
 const summary = (fields: Partial<UsageSummary> = {}): UsageSummary => ({
   enabled: true,
   total_requests: 1234,
@@ -671,18 +616,10 @@ test("requests are grouped under Today, Yesterday and the day's name", () => {
   ]);
 });
 
-test("a day in the address is one that has begun, and its span starts on the hours its bar counts", () => {
+test("a day in the address is one that has begun", () => {
   const now = new Date(2026, 11, 25, 9, 30);
   expect(dayFrom("2026-12-24", now)).toEqual(new Date(2026, 11, 24));
   expect(dayValue(new Date(2026, 0, 5))).toBe("2026-01-05");
   for (const wrong of [null, "", "2026-12-26", "2026-02-30", "2026-1-5", "yesterday", "2026-12-24-1"])
     expect(dayFrom(wrong, now)).toBeUndefined();
-  const { since, until } = daySpan(new Date(2026, 11, 24));
-  const hours = (Date.parse(until) - Date.parse(since)) / 3_600_000;
-  expect(hours).toBe(24);
-  const bucket = (start: string) => ({ start, requests: 1, failure_count: 0, total_tokens: 0 });
-  const last = new Date(Date.parse(until) - 3_600_000).toISOString();
-  const before = new Date(Date.parse(since) - 3_600_000).toISOString();
-  const bars = localDays([before, since, last, until].map(bucket), 7, now);
-  expect(bars.map((b) => b.requests).slice(-3)).toEqual([1, 2, 1]);
 });

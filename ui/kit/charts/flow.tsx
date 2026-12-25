@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { useWidth } from "./frame";
-import { type Box, curve, portsOn, stackedY } from "./scale";
+import { type Box, bracket, curve, portsOn, stackedY } from "./scale";
 
 export interface FlowNode {
   id: string;
@@ -72,7 +72,9 @@ export interface FlowPath {
 }
 
 export function flowPaths(links: readonly FlowLink[], boxes: ReadonlyMap<string, Box>): FlowPath[] {
-  const known = links.filter((l) => boxes.has(l.from) && boxes.has(l.to));
+  const all = links.filter((l) => boxes.has(l.from) && boxes.has(l.to));
+  const beside = (l: FlowLink) => boxes.get(l.from)?.x === boxes.get(l.to)?.x;
+  const known = all.filter((l) => !beside(l));
   const top = Math.max(1, ...known.map((l) => l.value));
   const portsAt = new Map<string, number>();
   const end = (side: "from" | "to") => {
@@ -89,10 +91,11 @@ export function flowPaths(links: readonly FlowLink[], boxes: ReadonlyMap<string,
   };
   end("from");
   end("to");
-  return known.flatMap((link) => {
+  return all.flatMap((link) => {
     const from = boxes.get(link.from);
     const to = boxes.get(link.to);
     if (!from || !to) return [];
+    if (beside(link)) return [{ link, width: THIN, d: bracket(from, to) }];
     const width = link.value > 0 ? THIN + (THICK - THIN) * Math.sqrt(link.value / top) : THIN;
     const d = curve(
       { x: from.x + from.width, y: portsAt.get(`from:${link.id}`) ?? from.y },
