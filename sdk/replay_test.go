@@ -804,6 +804,60 @@ func TestUnacknowledgedRequestIsSentOnceMoreOnlyWhenNoByteWasAcknowledged(t *tes
 	}
 }
 
+type heldLog struct {
+	fired, release chan struct{}
+	once           sync.Once
+}
+
+func (l *heldLog) Write(p []byte) (int, error) {
+	l.once.Do(func() { close(l.fired) })
+	<-l.release
+	return len(p), nil
+}
+
+func TestTimeoutThatMeetsTheSecondConnectionIsNotRetryable(t *testing.T) {
+	log := &heldLog{fired: make(chan struct{}), release: make(chan struct{})}
+	timeoutLogMu.Lock()
+	before := timeoutLog
+	timeoutLog = log
+	timeoutLogMu.Unlock()
+	t.Cleanup(func() {
+		timeoutLogMu.Lock()
+		timeoutLog = before
+		timeoutLogMu.Unlock()
+	})
+	s := newDroppingServer(t)
+	s.dropNew = true
+	s.drop = func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		close(log.release)
+		<-r.Context().Done()
+	}
+	s.Start()
+	acked := ackedBytes{known: true}
+	first := &dyingConn{err: &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", unackedSocketError{syscall.ETIMEDOUT, acked})}}
+	base := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if first.Conn != nil {
+			<-log.fired
+			return (&net.Dialer{}).DialContext(context.WithoutCancel(ctx), network, addr)
+		}
+		conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+		first.Conn = conn
+		return ackCountingConn{first, acked}, err
+	}}
+	t.Cleanup(base.CloseIdleConnections)
+	client := &http.Client{Transport: Upstream(base)}
+	s.warm(t, client, context.Background(), 1)
+	first.dead.Store(true)
+	ctx, _ := withUpstreamInfo(context.Background(), protocol.Call{Op: protocol.OpGenerate, Request: &llm.Request{Stream: true},
+		Account: &protocol.Account{ID: "a", Timeouts: &protocol.Timeouts{HeaderMS: msPtr(200)}}})
+	_, err := send(ctx, client, s.URL, "{}")
+	e := retrySafeTimeout(ctx, &llm.Error{Code: llm.CodeUnavailable, Retryable: Retryable(err)})
+	if err == nil || e.Retryable || s.sent() != 1 {
+		t.Errorf("error %v, retryable %v after the second send reached the server %d times", err, e.Retryable, s.sent())
+	}
+}
+
 func TestBothSendsShareOneHeaderLimit(t *testing.T) {
 	logs := captureTimeoutLogs(t)
 	s := newDroppingServer(t)
