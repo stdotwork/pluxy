@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { DevicesReply, LinkStatus } from "../kit/api/devices";
-import { closeSettings, goTo, openPanel, signIn, useCore } from "./support";
+import { closeSettings, goTo, openPanel, settingsModal, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -365,7 +365,7 @@ test("a home's pages name no computer while names are hidden, and tell two alike
   await goTo(page, "Access");
   await page.locator(".remote-peers summary").click();
   await expect(page.locator(".remote-peers")).toContainText("Ma***er");
-  await expect(page.locator(".remote-access")).toContainText("https://Ma***op.tail.lab");
+  await expect(settingsModal(page)).toContainText("https://Ma***op.tail.lab");
   await expectHidden(page);
 });
 

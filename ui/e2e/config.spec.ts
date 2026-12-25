@@ -835,9 +835,7 @@ async function asAnotherComputer(page: Page) {
   });
 }
 
-test("remote management saves from Access and the listen address saves from Network, waiting for a restart", async ({
-  page,
-}) => {
+test("remote management saves from Access, and the listen address from Network at once", async ({ page }) => {
   const active = (await settings()).listen;
   expect(active).toMatch(/^127\.0\.0\.1:\d+$/);
   const sent = patches(page);
@@ -869,23 +867,20 @@ test("remote management saves from Access and the listen address saves from Netw
   const next = `0.0.0.0:${port}`;
   await listen.fill(next);
   await listen.press("Enter");
-  await expect.poll(async () => (await settings()).listen_after_restart).toBe(next);
-  expect((await settings()).listen).toBe(active);
+  await expect.poll(async () => (await settings()).listen).toBe(next);
+  expect((await settings()).listen_after_restart).toBeUndefined();
   await expect(listen).toHaveValue(next);
-  await expect(row(page, "Address and port")).toContainText(
-    `Saved. Until pluxy restarts, it answers at ${active}.`,
-  );
   expect((await core.mgmt<{ content: string }>("GET", "/config")).body.content).toContain(next);
 
   await goTo(page, "Access");
   await remote.uncheck();
   await expect.poll(async () => (await settings()).management_allow_remote).toBe(false);
-  expect((await settings()).listen_after_restart).toBe(next);
+  expect((await settings()).listen).toBe(next);
 
   await goTo(page, "Network");
   await listen.fill(active);
   await listen.press("Enter");
-  await expect.poll(async () => (await settings()).listen_after_restart).toBeUndefined();
+  await expect.poll(async () => (await settings()).listen).toBe(active);
   await expect(listen).toHaveValue(active);
   expect(sent).toEqual([
     { management_allow_remote: true },
@@ -943,28 +938,16 @@ test("opened to other computers, pluxy offers them the address core reports, nev
         m.addresses = [{ url: home, kind: "home" }];
     await route.fulfill({ response, json });
   });
-  await openPanel(page, core, "/panel/#/settings/network");
+  await openPanel(page, core, "/panel/#/settings/access");
   await signIn(page, core);
   await page.getByRole("switch", { name: "Open to other computers", exact: true }).check();
-  await expect.poll(async () => (await settings()).listen_after_restart).toBe(everywhere);
-  await expect(page.getByText(/need the new address\.$/)).toBeVisible();
-  await expect(page.getByRole("button", { name: `Copy ${everywhere}`, exact: true })).toHaveCount(0);
-
-  await row(page, "Address and port").getByRole("button", { name: "Restart pluxy now", exact: true }).click();
-  const listening = () =>
-    settings().then(
-      (s) => s.listen,
-      () => "restarting",
-    );
-  await expect.poll(listening).toBe(everywhere);
-  await expect(page.locator(".network-listen-main strong")).toHaveText(everywhere);
-  await expect(page.getByRole("button", { name: `Copy ${everywhere}`, exact: true })).toHaveCount(0);
+  await expect.poll(async () => (await settings()).listen).toBe(everywhere);
   await expect(page.getByText(`need the new address: ${home}`)).toBeVisible();
-  await expect(page.getByRole("button", { name: `Copy ${home}`, exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: `Copy ${home}`, exact: true }).first()).toBeVisible();
+  await expect(page.getByRole("button", { name: `Copy ${everywhere}`, exact: true })).toHaveCount(0);
 
   await core.mgmt("PATCH", "/settings", { listen: active });
-  await core.mgmt("POST", "/restart");
-  await expect.poll(listening).toBe(active);
+  await expect.poll(async () => (await settings()).listen).toBe(active);
 });
 
 test("turning remote management off while using pluxy from another computer says it would lock the person out, before saving", async ({
@@ -1065,8 +1048,8 @@ test("the log size row says that 0 means no limit", async ({ page }) => {
   await openPanel(page, core, "/panel/#/settings/logging");
   await signIn(page, core);
   const size = row(page, "Largest log size (MB)");
-  await size.getByRole("button", { name: "About Largest log size (MB)", exact: true }).click();
-  await expect(page.locator('[data-part="popover"][role="dialog"]')).toContainText("0 means no limit");
+  await openAdvanced(page, "Logs");
+  await expect(size.getByText("0 means no limit")).toBeVisible();
 });
 
 for (const theme of THEMES) {

@@ -397,7 +397,7 @@
   }
 
   .setting-more-changed {
-    color: var(--px-color-accent-text);
+    color: color-mix(in srgb, var(--px-color-accent) 70%, var(--px-color-text));
     font-weight: var(--px-font-weight);
   }
 

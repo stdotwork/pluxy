@@ -41,7 +41,7 @@ const t = strings("settingFields", {
     "Reads them from models.dev once a day, to show what your usage would cost. Off: the list that came with this version.",
   management_allow_remote: "Let other computers manage pluxy",
   "management_allow_remote.about":
-    "Lets you open this page from another computer or your phone, with the management key. Off: only on the computer pluxy runs on.",
+    "Lets you open this page from any other device, with the management key. Off: only on the computer pluxy runs on.",
   listen: "Address and port",
   "listen.about":
     "Where pluxy waits for your tools. 127.0.0.1 answers only this computer, 0.0.0.0 answers others too. The number after the colon is the port.",
