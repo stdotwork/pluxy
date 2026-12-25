@@ -61,6 +61,15 @@ async function prettyFile() {
   expect(put.status).toBe(200);
 }
 
+async function listenInFile(listen: string) {
+  const current = await core.mgmt<{ hash: string; content: string }>("GET", "/config");
+  const put = await core.mgmt("PUT", "/config", {
+    base_hash: current.body.hash,
+    content: `${JSON.stringify({ ...JSON.parse(current.body.content), listen }, null, 2)}\n`,
+  });
+  expect(put.status).toBe(200);
+}
+
 const unparsed = (route: Route) =>
   route.request().method() === "GET"
     ? route.fulfill({
@@ -828,7 +837,7 @@ async function asAnotherComputer(page: Page) {
   });
 }
 
-test("remote management saves from Keys & access and the listen address saves from Network, waiting for a restart", async ({
+test("remote management saves from Keys & access and the listen address saves from Network, at once", async ({
   page,
 }) => {
   const active = (await settings()).listen;
@@ -862,23 +871,22 @@ test("remote management saves from Keys & access and the listen address saves fr
   const next = `0.0.0.0:${port}`;
   await listen.fill(next);
   await listen.press("Enter");
-  await expect.poll(async () => (await settings()).listen_after_restart).toBe(next);
-  expect((await settings()).listen).toBe(active);
+  await expect.poll(async () => (await settings()).listen).toBe(next);
+  expect((await settings()).listen_after_restart).toBeUndefined();
   await expect(listen).toHaveValue(next);
-  await expect(row(page, "Address and port")).toContainText(
-    `Saved. Until pluxy restarts, it answers at ${active}.`,
-  );
+  await expect(page.locator(".network-listen-main strong")).toHaveText(next);
+  await expect(row(page, "Address and port")).not.toContainText("Until pluxy restarts");
   expect((await core.mgmt<{ content: string }>("GET", "/config")).body.content).toContain(next);
 
   await goTo(page, "Keys & access");
   await remote.uncheck();
   await expect.poll(async () => (await settings()).management_allow_remote).toBe(false);
-  expect((await settings()).listen_after_restart).toBe(next);
+  expect((await settings()).listen).toBe(next);
 
   await goTo(page, "Network");
   await listen.fill(active);
   await listen.press("Enter");
-  await expect.poll(async () => (await settings()).listen_after_restart).toBeUndefined();
+  await expect.poll(async () => (await settings()).listen).toBe(active);
   await expect(listen).toHaveValue(active);
   expect(sent).toEqual([
     { management_allow_remote: true },
@@ -939,24 +947,48 @@ test("opened to other computers, pluxy offers them the address core reports, nev
   await openPanel(page, core, "/panel/#/settings/network");
   await signIn(page, core);
   await page.getByRole("switch", { name: "Open to other computers", exact: true }).check();
-  await expect.poll(async () => (await settings()).listen_after_restart).toBe(everywhere);
-  await expect(page.getByText(/need the new address\.$/)).toBeVisible();
-  await expect(page.getByRole("button", { name: `Copy ${everywhere}`, exact: true })).toHaveCount(0);
-
-  await row(page, "Address and port").getByRole("button", { name: "Restart pluxy now", exact: true }).click();
-  const listening = () =>
-    settings().then(
-      (s) => s.listen,
-      () => "restarting",
-    );
-  await expect.poll(listening).toBe(everywhere);
+  await expect.poll(async () => (await settings()).listen).toBe(everywhere);
+  expect((await settings()).listen_after_restart).toBeUndefined();
   await expect(page.locator(".network-listen-main strong")).toHaveText(everywhere);
   await expect(page.getByRole("button", { name: `Copy ${everywhere}`, exact: true })).toHaveCount(0);
   await expect(page.getByText(`need the new address: ${home}`)).toBeVisible();
   await expect(page.getByRole("button", { name: `Copy ${home}`, exact: true })).toBeVisible();
 
   await core.mgmt("PATCH", "/settings", { listen: active });
-  await core.mgmt("POST", "/restart");
+  await expect.poll(async () => (await settings()).listen).toBe(active);
+});
+
+test("a listen address written in the settings file waits for a restart, says so, and Restart pluxy now applies it", async ({
+  page,
+}) => {
+  const active = (await settings()).listen;
+  const everywhere = active.replace(/^127\.0\.0\.1:/, "0.0.0.0:");
+  await listenInFile(everywhere);
+  await expect.poll(async () => (await settings()).listen_after_restart).toBe(everywhere);
+  expect((await settings()).listen).toBe(active);
+  await openPanel(page, core, "/panel/#/settings/network");
+  await signIn(page, core);
+  const address = row(page, "Address and port");
+  await expect(page.getByRole("textbox", { name: "Address and port", exact: true })).toHaveValue(everywhere);
+  await expect(address).toContainText(`Saved. Until pluxy restarts, it answers at ${active}.`);
+  await expect(page.getByRole("button", { name: `Copy ${everywhere}`, exact: true })).toHaveCount(0);
+
+  await core.mgmt("PATCH", "/settings", { management_allow_remote: true });
+  await core.mgmt("PATCH", "/settings", { management_allow_remote: false });
+  expect((await settings()).listen_after_restart).toBe(everywhere);
+
+  await address.getByRole("button", { name: "Restart pluxy now", exact: true }).click();
+  const listening = () =>
+    settings().then(
+      (s) => s.listen,
+      () => "restarting",
+    );
+  await expect.poll(listening).toBe(everywhere);
+  expect((await settings()).listen_after_restart).toBeUndefined();
+  await expect(page.locator(".network-listen-main strong")).toHaveText(everywhere);
+  await expect(address).not.toContainText("Until pluxy restarts");
+
+  await core.mgmt("PATCH", "/settings", { listen: active });
   await expect.poll(listening).toBe(active);
 });
 
