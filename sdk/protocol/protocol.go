@@ -28,7 +28,10 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 74
+const Minor = 75
+
+// UploadMinor is the minor version that adds Reply.Upload to alive frames.
+const UploadMinor = 75
 
 // HeadersWithReplyMinor is the minor version that adds Info.HeadersWithReply.
 const HeadersWithReplyMinor = 74
@@ -864,6 +867,15 @@ type Reply struct {
 	Diagnostic *Diagnostic  `json:"diagnostic,omitempty"`
 	// ResetResult is a reset.result's answer (minor version 57).
 	ResetResult *ResetResult `json:"reset_result,omitempty"`
+	// Upload is how far the request's body has gone upstream, on an alive frame (minor version 75).
+	Upload *Upload `json:"upload,omitempty"`
+}
+
+// Upload counts the bytes of one upstream request body as they are sent, so compressed when the
+// body is. Sent equals Size once all of it has gone out.
+type Upload struct {
+	Sent int64 `json:"sent"`
+	Size int64 `json:"size"`
 }
 
 // ErrFrameTooLarge is returned for a frame longer than MaxFrame.

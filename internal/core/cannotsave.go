@@ -17,6 +17,9 @@ func (c *Core) stateTrouble() []string {
 	if c.home != nil && c.home.Restored() != "" {
 		notices = append(notices, c.home.Restored())
 	}
+	if link := c.requests.UploadLink(); link != nil {
+		notices = append(notices, link.Notice)
+	}
 	return notices
 }
 

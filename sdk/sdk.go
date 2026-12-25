@@ -1471,23 +1471,25 @@ func runHandler(ctx context.Context, h Handler, c Call, out *Stream) (err error)
 // the protocol's ordering rules or the connection to core is gone; the handler should then
 // return.
 type Stream struct {
-	mu       sync.Mutex
-	w        io.Writer
-	seq      llm.Sequence
-	broken   bool
-	alive    bool
-	began    bool
-	heard    bool
-	last     time.Time
-	capture  *captureLog
-	red      *redaction
-	body     *protocol.BodyRedactor
-	bodyGen  int
-	turn     *sessionTurn
-	rawParts bool
-	quota    *protocol.Quota
-	quotaAt  time.Time
-	ending   atomic.Bool
+	mu        sync.Mutex
+	w         io.Writer
+	seq       llm.Sequence
+	broken    bool
+	alive     bool
+	began     bool
+	heard     bool
+	last      time.Time
+	uploadAt  time.Time
+	uploading bool
+	capture   *captureLog
+	red       *redaction
+	body      *protocol.BodyRedactor
+	bodyGen   int
+	turn      *sessionTurn
+	rawParts  bool
+	quota     *protocol.Quota
+	quotaAt   time.Time
+	ending    atomic.Bool
 }
 
 // Quota reports the serving account's quota as this reply showed it, such as from the upstream's

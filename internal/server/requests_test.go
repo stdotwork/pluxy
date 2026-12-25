@@ -764,7 +764,7 @@ func TestRequestsKeepNoClientKey(t *testing.T) {
 		case reflect.String, reflect.Bool, reflect.Int, reflect.Uint64:
 		default:
 			switch f.Name {
-			case "start", "client", "cancel", "stopped", "changed", "mu", "progressed", "replying":
+			case "start", "client", "cancel", "stopped", "changed", "mu", "progressed", "replying", "link", "upload", "uploadSlow":
 			default:
 				t.Errorf("the entry's field %s is a %s: say here why it cannot hold the client key", f.Name, f.Type)
 			}

@@ -323,6 +323,7 @@ func Start(opts Options) (*Core, error) {
 	c.pkgDir = cfg.Packages.Dir
 	c.settings = extconfig.NewStore(filepath.Join(c.pkgDir, ".settings"))
 	c.calls = newHostCalls(c)
+	c.requests.OnUploadLinkFull(c.uploadLinkFull)
 	c.opts.Host.Host = c.calls
 	c.opts.Host.ReplyQuota = c.replyQuota
 	c.openQuotaReadings()
