@@ -17,6 +17,7 @@ const t = strings("setupTools", {
   title: "Connect your coding tools",
   lead: "pluxy changes each tool's settings file so its requests go through pluxy. Disconnect puts the file back as it was.",
   connectAll: "Connect all {count}",
+  connectedAll: "{count} connected. Continue to send a test message through pluxy.",
   connecting: "Connecting {tool}…",
   connectFailed: "Could not connect {tool}. {reason}",
   none: "No coding tools found on this computer. Install one, such as Claude Code or Codex, then look again.",
@@ -44,6 +45,7 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
   const p = usePrivacy();
   const { noteOf, setRowNote } = useRowNote();
   const [connectingNow, setConnectingNow] = useState<string>();
+  const [pressedAll, setPressedAll] = useState(false);
   const [failures, setFailures] = useState<Record<string, { text: string; later: boolean }>>({});
   const choice = useAgentToolsChoice();
   const clients = [...s.setup.found.clients, ...(props.options?.extraTools ?? [])].filter(
@@ -77,6 +79,7 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
   const together = clients.filter(coreConnects);
   const showAll = working && together.length > 1;
   const connectAll = async () => {
+    setPressedAll(true);
     setFailures({});
     setRowNote("");
     for (const client of together) {
@@ -108,7 +111,9 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
       return connectingNow ? null : (
         <ConnectButtons
           client={client}
-          primary={working && !showAll && !connectingNow && client.state !== "configured"}
+          primary={
+            working && !showAll && !connectingNow && !failures[client.id] && client.state !== "configured"
+          }
           agentTools={choiceFor(client, choice)}
           onDone={(note) => {
             setFailures({});
@@ -167,13 +172,17 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
           </Button>
         </div>
       )}
-      {(showAll || connectingNow) && (
-        <div class="setup-all" data-part="setup-connect-all">
-          <Button size="small" variant="primary" busy={!!connectingNow} onClick={connectAll}>
-            {connectingNow
-              ? t("connecting", { tool: clients.find((c) => c.id === connectingNow)?.name ?? "" })
-              : t("connectAll", { count: together.length })}
-          </Button>
+      {(showAll || connectingNow || pressedAll) && (
+        <div class="setup-all" data-part="setup-connect-all" role="status">
+          {showAll || connectingNow ? (
+            <Button size="small" variant="primary" busy={!!connectingNow} onClick={connectAll}>
+              {connectingNow
+                ? t("connecting", { tool: clients.find((c) => c.id === connectingNow)?.name ?? "" })
+                : t("connectAll", { count: together.length })}
+            </Button>
+          ) : (
+            done && t("connectedAll", { count: s.connected.length })
+          )}
         </div>
       )}
       {clients.length > 0 && (

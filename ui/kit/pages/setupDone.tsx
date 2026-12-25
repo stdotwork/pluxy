@@ -76,6 +76,8 @@ export type AccountProof =
 
 const SHOWN = 4;
 
+const spread = (n: number) => (n > 1 ? "" : undefined);
+
 function Line(props: {
   state: "waiting" | "sending" | "passed" | "failed";
   part: string;
@@ -327,7 +329,7 @@ function SetupMap(props: {
   const more = (n: number) => n > SHOWN && <li class="proof-more">{t("more", { count: n - SHOWN })}</li>;
   return (
     <section class="proof-map" data-part="setup-map" data-state={props.sum} aria-label={t("map")}>
-      <ul class="proof-side" aria-label={t("tools")}>
+      <ul class="proof-side" data-spread={spread(props.tools.length)} aria-label={t("tools")}>
         {props.tools.slice(0, SHOWN).map((c) => (
           <li key={c.id} class="proof-node" data-state={s.proofs[c.id]?.phase}>
             <ToolMark id={c.id} name={c.name} />
@@ -349,7 +351,7 @@ function SetupMap(props: {
         <BrandMark />
       </span>
       <span class="proof-wire" data-end="" aria-hidden="true" />
-      <ul class="proof-side" aria-label={t("accounts")}>
+      <ul class="proof-side" data-spread={spread(props.accounts.length)} aria-label={t("accounts")}>
         {props.accounts.slice(0, SHOWN).map((a) => (
           <li key={a.id} class="proof-node" data-state={props.answeredBy.has(a.id) ? "passed" : undefined}>
             <span class="setup-mark-tile" data-size="small" aria-hidden="true">

@@ -934,7 +934,8 @@ test("Tools with several to connect connects them all with one button, and says 
   const [claude, codex] = rows(m.root, "tool-row");
   expect(must(claude).textContent).toContain("Connected");
   expect(must(codex).textContent).toContain("Could not connect Codex. its file is a link");
-  expect(rows(m.root, "setup-connect-all")).toHaveLength(0);
+  expect(must(rows(m.root, "setup-connect-all")[0]).textContent).toContain("1 connected.");
+  expect(hasButton(screen(m.root), "Connect all 1")).toBe(false);
   expect(footLabels(m.root)).toEqual(["Back", "Continue"]);
 });
 

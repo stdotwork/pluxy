@@ -973,7 +973,11 @@
 
   .setup-all {
     display: flex;
+    align-items: center;
     justify-content: flex-end;
+    min-height: 32px;
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
   }
 
   .setup-tools {
@@ -985,7 +989,7 @@
   .proof-map {
     --wire: var(--px-color-border);
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 28px auto 28px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) 32px auto 32px minmax(0, 1fr);
     align-items: center;
   }
 
@@ -1009,6 +1013,29 @@
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+
+  .proof-side[data-spread] {
+    position: relative;
+  }
+
+  .proof-side[data-spread]::after {
+    content: "";
+    position: absolute;
+    inset-block: 22px;
+    inset-inline-start: 100%;
+    width: 13px;
+    box-sizing: border-box;
+    border: 2px solid var(--wire);
+    border-inline-start: 0;
+    border-radius: 0 8px 8px 0;
+  }
+
+  .proof-wire ~ .proof-side[data-spread]::after {
+    inset-inline: auto 100%;
+    border: 2px solid var(--wire);
+    border-inline-end: 0;
+    border-radius: 8px 0 0 8px;
   }
 
   .proof-node {
