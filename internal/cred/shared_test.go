@@ -98,7 +98,7 @@ func TestSharedRenewsWithoutRequests(t *testing.T) {
 func TestSharedRenewalBacksOffAfterAFailure(t *testing.T) {
 	c := signIn(time.Hour)
 	c.RefreshAt = time.Now().Unix()
-	p := &fakeProvider{lends: true, fail: &llm.Error{Code: llm.CodeUnavailable, Scope: llm.ScopeEndpoint, Retryable: true, Message: "down"}}
+	p := &fakeProvider{lends: true, fail: &llm.Error{Code: llm.CodeRateLimit, Status: 429, Scope: llm.ScopeCredential, Retryable: true, Message: "slow down"}}
 	m := sharingManager(t, p, c)
 	m.SetSharing(true)
 	waitForARefresh(p)
@@ -106,6 +106,22 @@ func TestSharedRenewalBacksOffAfterAFailure(t *testing.T) {
 	if n := p.refreshCalls(); n != 1 {
 		t.Errorf("refresh calls = %d, want 1: a failed renewal waits before the next", n)
 	}
+}
+
+func TestSharedRenewalRecoversFromAShortOutageWithNoRequest(t *testing.T) {
+	c := signIn(time.Hour)
+	c.RefreshAt = time.Now().Unix()
+	p := &fakeProvider{lends: true, fail: &llm.Error{Code: llm.CodeUnavailable, Scope: llm.ScopeEndpoint, Retryable: true, Message: "connection refused"}}
+	m := sharingManager(t, p, c)
+	m.SetSharing(true)
+	waitForARefresh(p)
+	p.mu.Lock()
+	p.fail = nil
+	p.mu.Unlock()
+	eventually(t, "the sign-in is renewed", func() bool {
+		rec, _ := m.Record("acct")
+		return rec.Credential.AccessToken != c.AccessToken
+	})
 }
 
 func TestSharedStopsWhenNoLongerShared(t *testing.T) {
