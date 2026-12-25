@@ -791,6 +791,7 @@ test("Tools asks about agent tools once for every tool, and sends the choice wit
     skipped: ["tools"],
   });
   await goRail(m.root, "tools");
+  expect(rows(m.root, "tool-row").map((r) => attribute(r, "data-open"))).toEqual([undefined, undefined]);
   const lines = withPart(screen(m.root), "tool-agent");
   expect(lines).toHaveLength(1);
   const ticked = must(all(must(lines[0]), "input")[0]);

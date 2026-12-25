@@ -1,4 +1,4 @@
-import type { ComponentChildren } from "preact";
+import { type ComponentChildren, toChildArray } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import {
   type Account,
@@ -599,6 +599,7 @@ export function ToolRowItem(props: {
   const statusId = useId();
   const c = props.client;
   const state = props.checking ? "checking" : toolState(c, props.unchecked);
+  const more = toChildArray(props.children).length > 0;
   const content = (
     <>
       <ToolMark id={c.id} name={c.name} />
@@ -620,7 +621,7 @@ export function ToolRowItem(props: {
       class="tool-row"
       data-part="tool-row"
       data-state={state}
-      data-open={props.children ? "" : undefined}
+      data-open={more ? "" : undefined}
       data-extra={props.extra ? (inline ? "inline" : "below") : undefined}
     >
       <div class="tools-row-line">
@@ -637,7 +638,7 @@ export function ToolRowItem(props: {
         <span class="tool-action">{props.action}</span>
       </div>
       {props.extra && !inline && <div class="tools-row-extra">{props.extra}</div>}
-      {props.children && <div class="tool-more">{props.children}</div>}
+      {more && <div class="tool-more">{props.children}</div>}
     </div>
   );
 }
