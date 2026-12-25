@@ -210,10 +210,15 @@ func (c *Core) handleLink(m *server.Management) {
 		if writeLinkError(w, c.home.NodeBlocker(), "") {
 			return
 		}
+		accounts, err := c.ownAccounts(req.LimitedTo)
+		if err != nil {
+			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
+			return
+		}
 		addresses, err := c.codeAddresses(r.Context(), req.Address)
 		var made management.JoinCodeReply
 		if err == nil {
-			made, err = c.home.NewCode(req.Computers, time.Duration(req.Seconds)*time.Second, addresses)
+			made, err = c.home.NewCode(req.Computers, time.Duration(req.Seconds)*time.Second, addresses, accounts)
 		}
 		if writeLinkError(w, err, "") {
 			return
@@ -337,7 +342,7 @@ func writeLinkError(w http.ResponseWriter, err error, what string) bool {
 			respond.Error(w, http.StatusBadGateway, "home_refused", he.Message)
 		}
 	case errors.Is(err, link.ErrUnreachable):
-		respond.Error(w, http.StatusBadGateway, "home_unreachable", err.Error())
+		respond.Error(w, http.StatusBadGateway, link.CodeUnreached(err), err.Error())
 	default:
 		respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
 	}

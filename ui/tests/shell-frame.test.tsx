@@ -3,7 +3,7 @@ import { act } from "preact/test-utils";
 import { AppFrame, type PageFrame, type PageWidth, usePageFrame } from "../kit/appFrame";
 import { homePanel } from "../kit/homeLink";
 import { Icon, type IconName } from "../kit/icons";
-import { needsYouBadge } from "../kit/shell";
+import { askingBadge, needsYouBadge } from "../kit/shell";
 import { type CoreStatus, type NavLink, Sidebar, type Switcher } from "../kit/sidebar";
 import type { ThemeState } from "../kit/theme/state";
 import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
@@ -107,6 +107,8 @@ test("the accounts badge counts the accounts that need the person, and shows not
   expect(needsYouBadge(0)).toEqual({});
   expect(needsYouBadge(1).accounts).toEqual({ count: 1, tone: "attention", label: "1 thing needs you" });
   expect(needsYouBadge(3).accounts?.label).toBe("3 things need you");
+  expect(askingBadge(0)).toEqual({});
+  expect(askingBadge(1).devices?.label).toBe("1 computer wants to link");
 });
 
 const themes = {

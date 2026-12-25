@@ -50,6 +50,7 @@ import { type AccountRound, useAccountRound } from "./accountUpdates";
 import { succeededPercent } from "./activity";
 import { methodWords, payKind } from "./addAccount";
 import { ConfigDialog } from "./configDialog";
+import { homeName } from "./devices.helpers";
 import { planOf } from "./home.helpers";
 import { RenameDialog } from "./renameDialog";
 import { RequestLines } from "./requestLines";
@@ -647,8 +648,9 @@ function MoveToHome(props: { account: Account; name: string; reload: () => void;
   const { api } = useKit();
   const link = useLoad("link", api.linkStatus);
   const act = useRun(props.reload);
+  const p = usePrivacy();
   const [asking, setAsking] = useState(false);
-  const home = link.data?.home?.name || link.data?.home?.address;
+  const home = p.id(homeName(link.data?.home));
   const words = moveWords(props.account);
   if (props.account.moving) {
     return (
@@ -668,11 +670,11 @@ function MoveToHome(props: { account: Account; name: string; reload: () => void;
           {t("moveToHome")}
         </Button>
       </div>
-      {act.error && <Notice tone="danger">{act.error}</Notice>}
+      {act.error && <Notice tone="danger">{p.text(act.error)}</Notice>}
       {asking && (
         <ConfigDialog title={t("moveTitle", { name: props.name })} close={() => setAsking(false)}>
           <p>{t(words.text, { home })}</p>
-          {act.error && <Notice tone="danger">{act.error}</Notice>}
+          {act.error && <Notice tone="danger">{p.text(act.error)}</Notice>}
           <div class="actions">
             <Button
               variant="primary"
@@ -700,7 +702,7 @@ function MoveToHome(props: { account: Account; name: string; reload: () => void;
 function ManagedOnHome() {
   const { api } = useKit();
   const link = useLoad("link", api.linkStatus);
-  const home = link.data?.home?.name || link.data?.home?.address;
+  const home = usePrivacy().id(homeName(link.data?.home));
   return (
     <p class="muted account-managed" data-part="account-managed">
       {home ? t("managedOnHome", { home }) : t("managedOnYourHome")}

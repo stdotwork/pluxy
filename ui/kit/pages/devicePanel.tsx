@@ -1,17 +1,18 @@
 import type { ComponentChildren } from "preact";
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Device, DeviceLimited, DeviceRemoved, LentKey } from "../api/devices";
-import { Button, SegmentedControl } from "../base";
+import { Button } from "../base";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
 import { accountHref, ProviderMark, providerColour, providerName } from "../parts";
-import { accountIdentities, usePrivacy } from "../privacy";
+import { usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
 import { clockText } from "../time";
 import { ConfirmButton, Facts, Notice, Time, useKit } from "../ui";
-import { CommandLine } from "./addComputer";
+import { CommandLine } from "./commandLine";
 import { type Computer, flowsOf, isOwnRow, type Network, type ProviderNode, toolsOf } from "./computers";
 import { Panel, Section } from "./detailPane";
+import { AccountChoice, AccountName, accessTitle } from "./deviceAccess";
 import { MissingProviders } from "./deviceProviders";
 import type { LentRow } from "./devices.helpers";
 import { count, HereTag, Hours, providerAccounts, StateLine } from "./devicesMap";
@@ -41,11 +42,6 @@ const t = strings("devicePanel", {
   otherKey: "Another key",
   seeRequests: "See its requests",
   seeUsage: "See its usage",
-  accounts: "Accounts it may use",
-  all: "All accounts",
-  chosen: "Only chosen",
-  allAbout: "Uses every account this home lends, and each one you add later.",
-  chosenAbout: "Uses only the ones you tick. An account you add later stays off here until you tick it.",
   keysLeft: "{name} had keys that keep working there until you replace them where they were made:",
   about: "About",
   system: "System",
@@ -153,13 +149,13 @@ function NameHead(props: { computer: Computer; reload: () => void }) {
     );
   return (
     <h2>
-      <span>{c.name}</span>
+      <span>{c.shown}</span>
       {c.device && (
         <Button
           variant="ghost"
           size="small"
           icon="pencil"
-          label={t("renameOf", { name: c.name })}
+          label={t("renameOf", { name: c.shown })}
           buttonRef={pencil}
           onClick={() => setTyped(c.name)}
         />
@@ -257,13 +253,14 @@ function Day(props: { computer: Computer; since?: string; filter?: string }) {
 }
 
 function KeysLeft(props: { name: string; keys: readonly LentKey[] }) {
+  const p = usePrivacy();
   return (
     <div class="notice" data-tone="warn" role="status">
       <p>{t("keysLeft", { name: props.name })}</p>
       <ul class="devices-keys">
         {props.keys.map((k) => (
           <li key={k.id}>
-            <a href={accountHref(k.id)}>{k.name || k.id}</a>
+            <a href={accountHref(k.id)}>{p.id(k.name || k.id)}</a>
           </li>
         ))}
       </ul>
@@ -271,62 +268,24 @@ function KeysLeft(props: { name: string; keys: readonly LentKey[] }) {
   );
 }
 
-function AccountName(props: { row: LentRow }) {
-  const p = usePrivacy();
-  const ids = props.row.account ? accountIdentities(props.row.account) : [];
-  return <>{p.text(props.row.name, ids)}</>;
-}
-
-function Access(props: { device: Device; rows: readonly LentRow[]; reload: () => void }) {
+function Access(props: { device: Device; name: string; rows: readonly LentRow[]; reload: () => void }) {
   const { api } = useKit();
   const { device: d } = props;
   const { error, busy, act } = useAct(props.reload);
   const [keys, setKeys] = useState<LentKey[]>([]);
-  const limit = d.limited_to;
   const set = async (accounts: string[] | null) => {
     const done = await act<DeviceLimited>(() => api.limitDevice(d.id, accounts));
     if (done) setKeys(done.keys ?? []);
   };
-  const groups = new Map<string, LentRow[]>();
-  for (const row of props.rows)
-    groups.set(row.extension ?? "", [...(groups.get(row.extension ?? "") ?? []), row]);
   return (
-    <Section title={t("accounts")}>
-      <SegmentedControl
-        label={t("accounts")}
-        choices={[
-          { value: "all", label: t("all") },
-          { value: "chosen", label: t("chosen") },
-        ]}
-        value={limit ? "chosen" : "all"}
-        onChange={(v) => void set(v === "all" ? null : props.rows.map((r) => r.id))}
+    <Section title={accessTitle()}>
+      <AccountChoice
+        rows={props.rows}
+        limit={d.limited_to}
+        busy={busy}
+        onChange={(accounts) => void set(accounts)}
       />
-      <p class="dpane-quiet">{t(limit ? "chosenAbout" : "allAbout")}</p>
-      {limit && (
-        <ul class="dpane-checks">
-          {[...groups.values()].flat().map((row) => (
-            <li key={row.id}>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={limit.includes(row.id)}
-                  disabled={busy}
-                  onChange={(e) =>
-                    void set(
-                      e.currentTarget.checked ? [...limit, row.id] : limit.filter((id) => id !== row.id),
-                    )
-                  }
-                />
-                <ProviderMark extension={row.extension} size="small" named />
-                <span class="dpane-main">
-                  <AccountName row={row} />
-                </span>
-              </label>
-            </li>
-          ))}
-        </ul>
-      )}
-      {keys.length > 0 && <KeysLeft name={d.name} keys={keys} />}
+      {keys.length > 0 && <KeysLeft name={props.name} keys={keys} />}
       {error && <Notice tone="danger">{error}</Notice>}
     </Section>
   );
@@ -337,7 +296,7 @@ function Trouble(props: { computer: Computer; reload: () => void }) {
   return (
     <>
       <MissingProviders
-        name={c.name}
+        name={c.shown}
         problem={c.problem}
         online={c.state === "online"}
         device={c.device?.id}
@@ -404,7 +363,7 @@ export function ComputerPanel(props: {
         ? t("versionOld", { version: c.version, home: props.homeVersion })
         : c.version,
     ]);
-  if (d?.address) facts.push([t("address"), p.text(d.address)]);
+  if (d?.address) facts.push([t("address"), p.text(d.address, [d.name])]);
   if (d) {
     facts.push([t("linked"), <Time value={d.linked_at} />]);
     facts.push([
@@ -415,7 +374,7 @@ export function ComputerPanel(props: {
   return (
     <Panel
       back={t("back")}
-      name={c.name}
+      name={c.shown}
       close={props.close}
       head={
         <>
@@ -439,16 +398,16 @@ export function ComputerPanel(props: {
         </Section>
       )}
       <Day computer={c} since={props.since} filter={c.here ? props.hereFilter : c.id} />
-      {d && <Access device={d} rows={props.rows} reload={props.reload} />}
+      {d && <Access device={d} name={c.shown} rows={props.rows} reload={props.reload} />}
       {facts.length > 0 && (
         <Section title={t("about")}>
           <Facts rows={facts} />
         </Section>
       )}
-      {error && <Notice tone="danger">{error}</Notice>}
+      {error && <Notice tone="danger">{p.text(error, [c.name])}</Notice>}
       {d && (
         <footer class="dpane-foot">
-          <ConfirmButton question={t("unlinkQuestion", { name: c.name })} onConfirm={unlink}>
+          <ConfirmButton question={t("unlinkQuestion", { name: c.shown })} onConfirm={unlink}>
             {t("unlink")}
           </ConfirmButton>
         </footer>
@@ -495,7 +454,7 @@ export function ProviderPanel(props: {
             {users.map(({ c, flow }) => (
               <li key={c.id}>
                 <button type="button" class="dpane-user" onClick={() => props.pick(c.id)}>
-                  <span class="dpane-main">{c.name}</span>
+                  <span class="dpane-main">{c.shown}</span>
                   <span class="dpane-end">{count(flow.requests)}</span>
                   <span class="dpane-bar" aria-hidden="true">
                     <span style={{ width: `${(flow.requests / most) * 100}%` }} />

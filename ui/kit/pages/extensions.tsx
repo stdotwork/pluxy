@@ -248,7 +248,7 @@ function Row(props: { entry: Entry; onChanged: () => void; update?: boolean; chi
       </span>
       {installer.error && (
         <p class="ext-row-error" role="alert">
-          {t("failed", { name: e.title, reason: installer.error })}
+          {t("failed", { name: e.title, reason: priv.text(installer.error) })}
         </p>
       )}
       {installer.dialog}

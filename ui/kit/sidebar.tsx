@@ -3,6 +3,7 @@ import { useId, useRef, useState } from "preact/hooks";
 import { Popover } from "./base/popover";
 import { BrandMark } from "./brand";
 import { Icon, type IconName } from "./icons";
+import { usePrivacy } from "./privacy";
 import { strings } from "./strings";
 
 const t = strings("sidebar", {
@@ -188,9 +189,11 @@ function Entry(props: { link: NavLink; icons: boolean }) {
 
 function StatusRow(props: { status: CoreStatus }) {
   const { status } = props;
+  const p = usePrivacy();
+  const address = p.text(status.address, [status.home?.name]);
   const says = `${status.word}, ${status.where}`;
-  const tip = status.address
-    ? t("statusTip", { word: status.word, where: status.where, address: status.address })
+  const tip = address
+    ? t("statusTip", { word: status.word, where: status.where, address })
     : t("statusTipNoAddress", { word: status.word, where: status.where });
   const body = (
     <>
@@ -219,6 +222,7 @@ function StatusRow(props: { status: CoreStatus }) {
 }
 
 function ViewSwitch(props: { home: { name: string; panel: string } }) {
+  const p = usePrivacy();
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const close = () => {
@@ -250,7 +254,7 @@ function ViewSwitch(props: { home: { name: string; panel: string } }) {
           </span>
           <a class="sb-view-item" href={props.home.panel} data-part="view-home">
             <Icon name="server" size={14} />
-            <span>{t("homeOf", { name: props.home.name })}</span>
+            <span>{t("homeOf", { name: p.id(props.home.name) })}</span>
             <Icon name="arrowUpRight" size={14} />
           </a>
         </div>

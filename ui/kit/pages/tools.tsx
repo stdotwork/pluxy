@@ -1795,7 +1795,7 @@ function KeyRow(props: {
         </p>
       )}
       {renameError && <Notice tone="danger">{renameError}</Notice>}
-      {deleteError && <Notice tone="danger">{deleteError}</Notice>}
+      {deleteError && <Notice tone="danger">{p.text(deleteError)}</Notice>}
       {showError && <Notice tone="danger">{showError}</Notice>}
     </li>
   );

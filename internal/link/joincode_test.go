@@ -27,7 +27,7 @@ func madeCode(t *testing.T, p *pair, computers int, addresses ...string) managem
 	if len(addresses) == 0 {
 		addresses = []string{p.srv.URL}
 	}
-	r, err := p.home.NewCode(computers, 0, addresses)
+	r, err := p.home.NewCode(computers, 0, addresses, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -327,14 +327,14 @@ func TestThereAreLimitsOnJoinCodes(t *testing.T) {
 		computers int
 		lasts     time.Duration
 	}{{-1, 0}, {management.JoinCodeMostComputers + 1, 0}, {1, -time.Second}, {1, management.JoinCodeLongest + time.Second}} {
-		if _, err := p.home.NewCode(c.computers, c.lasts, []string{p.srv.URL}); err == nil {
+		if _, err := p.home.NewCode(c.computers, c.lasts, []string{p.srv.URL}, nil); err == nil {
 			t.Errorf("a code for %d computers and %s was made", c.computers, c.lasts)
 		}
 	}
 	for range maxCodes {
 		madeCode(t, p, 1)
 	}
-	if _, err := p.home.NewCode(1, 0, []string{p.srv.URL}); !errors.Is(err, ErrTooManyCodes) {
+	if _, err := p.home.NewCode(1, 0, []string{p.srv.URL}, nil); !errors.Is(err, ErrTooManyCodes) {
 		t.Errorf("one code more than the most: %v", err)
 	}
 	if err := p.home.RevokeCode(list(t, p.home).Codes[0].ID); err != nil {
@@ -344,7 +344,7 @@ func TestThereAreLimitsOnJoinCodes(t *testing.T) {
 	node := NewHome(filepath.Join(t.TempDir(), "devices.json"), Self{CoreID: nodeID})
 	node.SetIsNode(func() error { return ErrIsNode })
 	t.Cleanup(node.Stop)
-	if _, err := node.NewCode(1, 0, []string{p.srv.URL}); !errors.Is(err, ErrIsNode) {
+	if _, err := node.NewCode(1, 0, []string{p.srv.URL}, nil); !errors.Is(err, ErrIsNode) {
 		t.Errorf("a pluxy that is a device made a join code: %v", err)
 	}
 }

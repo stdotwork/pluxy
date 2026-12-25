@@ -1,7 +1,7 @@
 import { chmod, stat } from "node:fs/promises";
 import { connect, createServer, type Socket } from "node:net";
 import { dirname, join } from "node:path";
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { type Core, freePort, goTo, openPanel, signIn, useCore } from "./support";
 
 const home = useCore();
@@ -27,6 +27,12 @@ async function shownCommand(page: Page): Promise<string> {
   return (await command.textContent()) ?? "";
 }
 
+async function commandAt(dialog: Locator, address: string) {
+  await dialog.getByText("Another way, such as a reverse proxy").click();
+  await dialog.getByLabel(/an address that leads to this pluxy/i).fill(address);
+  await dialog.getByRole("button", { name: "Make the command" }).click();
+}
+
 const kept = (page: Page) =>
   page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href]));
 
@@ -44,9 +50,8 @@ test("a join code made in one panel links another pluxy from its own panel, once
   const atHome = await openDevices(page, home);
   await addIn(page).click();
   const dialog = dialogOf(page);
-  await expect(dialog.getByText(/only listens on this computer/)).toBeVisible();
-  await dialog.getByLabel(/an address that leads to this pluxy/).fill(home.base);
-  await dialog.getByRole("button", { name: "Make the command" }).click();
+  await expect(dialog.getByRole("button", { name: "Use the home network" })).toBeVisible();
+  await commandAt(dialog, home.base);
   const command = await shownCommand(page);
   const code = command.replace("pluxy link ", "");
   await expect(dialog.getByText(/This join code links one computer and ends in/)).toBeVisible();
@@ -75,14 +80,13 @@ test("a join code made in one panel links another pluxy from its own panel, once
   await atOther.getByRole("button", { name: "Link to a home" }).click();
   await atOther.getByLabel("Join code or address").fill(code);
   await atOther.getByRole("button", { name: "Link", exact: true }).click();
-  await expect(atOther.getByText("This join code is used up.", { exact: false })).toBeVisible();
+  await expect(atOther.getByText("This join code no longer works.", { exact: false })).toBeVisible();
 
   await addIn(page).click();
-  await dialog.getByLabel(/an address that leads to this pluxy/).fill(home.base);
-  await dialog.getByRole("button", { name: "Make the command" }).click();
+  await commandAt(dialog, home.base);
   const revoked = await shownCommand(page);
   expect(revoked).not.toBe(command);
-  await dialog.getByRole("button", { name: "Done" }).click();
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await atHome.getByRole("button", { name: "Revoke" }).click();
   await atHome.getByRole("button", { name: "Yes, revoke" }).click();
   await expect(atHome.getByText("Join code for one computer")).toHaveCount(0);
@@ -107,8 +111,7 @@ async function makeCommand(page: Page) {
   const modal = await openDevices(page, home);
   await addIn(page).click();
   const dialog = dialogOf(page);
-  await dialog.getByLabel(/an address that leads to this pluxy/).fill(home.base);
-  await dialog.getByRole("button", { name: "Make the command" }).click();
+  await commandAt(dialog, home.base);
   return { modal, dialog, command: await shownCommand(page) };
 }
 
@@ -186,7 +189,7 @@ for (const size of SIZES) {
         expect((await other.mgmt("POST", "/link", { address: home.base, name })).status).toBe(202);
       };
       const dialog = dialogOf(page);
-      const address = dialog.getByLabel(/an address that leads to this pluxy/);
+      const address = dialog.getByRole("button", { name: "Use the home network" });
       await askAs("desk");
       await expect(modal.getByRole("article", { name: "Link request from desk" })).toBeVisible();
       await tabToAdd(page);
@@ -556,11 +559,11 @@ for (const size of SIZES) {
       const nobody = `http://127.0.0.1:${freePort()}`;
       expect((await other.mgmt("POST", "/link", { address: nobody })).status).toBe(502);
       const modal = await openDevices(page, other);
-      const notice = modal.getByText(/^Linking to .* failed .*Nothing answered at that address\./);
+      const notice = modal.getByText(/^Linking to .* failed .*pluxy on it does not\./);
       await expect(notice).toBeInViewport({ ratio: 1 });
       const details = notice.locator("details");
       await expect(details).toHaveJSProperty("open", false);
-      await expect(details).toContainText("the home cannot be reached");
+      await expect(details).toContainText("a connection was refused");
       await tabTo(page, notice.getByText("Details", { exact: true }));
       await page.keyboard.press("Enter");
       await expect(details).toHaveJSProperty("open", true);
@@ -634,7 +637,8 @@ for (const size of SIZES) {
         await openDevices(page, other);
         await addIn(page).click();
         const dialog = dialogOf(page);
-        await dialog.getByLabel(/an address that leads to this pluxy/).fill(other.base);
+        await dialog.getByText("Another way, such as a reverse proxy").click();
+        await dialog.getByLabel(/an address that leads to this pluxy/i).fill(other.base);
         const linking = other.mgmt("POST", "/link", { address: await joinCode(1, way.address) });
         await expect.poll(way.asked).toBeGreaterThan(0);
         await dialog.getByRole("button", { name: "Make the command" }).click();

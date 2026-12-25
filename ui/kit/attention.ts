@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { type Api, runningExtensions } from "./api";
+import { DEVICE_ASKED, DEVICES_CHANGED } from "./api/devices";
 import type { EventHub } from "./events";
 import { thingsNeeding } from "./parts/problems";
 import { accountStatus } from "./parts/status";
@@ -42,6 +43,22 @@ export function useNeedsYou(api: Api, events: EventHub, active: boolean): number
     }
     void read();
     return events.subscribe(EVENTS, () => void read(), setFollowing);
+  }, [active, events, read]);
+  usePoll(read, POLL_MS, active && !following);
+  return count;
+}
+
+export function useAsking(api: Api, events: EventHub, active: boolean): number {
+  const [count, setCount] = useState(0);
+  const [following, setFollowing] = useState(false);
+  const read = useCallback(async () => {
+    const r = await api.devices();
+    if (r.body) setCount(r.body.requests?.length ?? 0);
+  }, [api]);
+  useEffect(() => {
+    if (!active) return setCount(0);
+    void read();
+    return events.subscribe([DEVICE_ASKED, DEVICES_CHANGED], () => void read(), setFollowing);
   }, [active, events, read]);
   usePoll(read, POLL_MS, active && !following);
   return count;
