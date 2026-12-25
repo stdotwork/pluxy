@@ -3,9 +3,12 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -159,6 +162,33 @@ func (s *listenerSet) Close(addr string) error {
 		s.mu.Unlock()
 		return fmt.Errorf("%s is the only address core answers on", addr)
 	}
+	return s.endLocked(addr, ln)
+}
+
+func (s *listenerSet) Swap(bound, addr string) (string, error) {
+	if runtime.GOOS == "windows" {
+		return "", errors.ErrUnsupported
+	}
+	s.mu.Lock()
+	old, ok := s.open[bound]
+	if !ok {
+		s.mu.Unlock()
+		return "", fmt.Errorf("core does not answer on %s", bound)
+	}
+	if err := s.endLocked(bound, old); err != nil {
+		log.Printf("closing the listener on %s: %v", bound, err)
+	}
+	now, err := s.Listen(addr)
+	if err == nil {
+		return now, nil
+	}
+	if _, back := s.Listen(bound); back != nil {
+		s.errc <- fmt.Errorf("no longer listening on %s: %w", bound, back)
+	}
+	return "", err
+}
+
+func (s *listenerSet) endLocked(addr string, ln net.Listener) error {
 	delete(s.open, addr)
 	s.shut[ln] = true
 	var idle []net.Conn

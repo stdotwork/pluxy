@@ -9,6 +9,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/stdotwork/pluxy/internal/thismachine"
 	"github.com/stdotwork/pluxy/management"
 )
 
@@ -25,7 +26,7 @@ func (n *Node) diagnosed(addresses []string, errs map[string]error, err error) e
 	if !errors.As(err, &u) {
 		return err
 	}
-	ifaces, ierr := net.InterfaceAddrs()
+	ifaces, ierr := thismachine.NetworkAddrs()
 	if ierr != nil {
 		return err
 	}

@@ -44,6 +44,7 @@ const t = strings("addComputer", {
   firewallMac: "Open System Settings, Network, Firewall, and allow pluxy to take incoming connections.",
   firewallWindows:
     "Open Windows Security, Firewall & network protection, Allow an app through firewall, and allow pluxy on private networks.",
+  apart: "The computers are on different networks",
   otherNetworkHow: "Connect both computers to the same Wi-Fi or router, and not to its guest network.",
   otherNetworkTailnet: "Or connect them through Tailscale, which works from anywhere:",
   codeOver: "It says the code ran out or is used up",
@@ -155,6 +156,7 @@ export function AddComputer(props: {
   const [error, setError] = useState<string>();
   const shown = useRef(true);
   const listed = useRef(false);
+  const opened = useRef(false);
   const madeHere = useRef(new Set<string>());
   const box = useRef<HTMLDivElement>(null);
 
@@ -174,7 +176,10 @@ export function AddComputer(props: {
     madeHere.current.add(r.body.code.id);
     setMade({ code: r.body.code, command: joinCommand(r.body.join), before: devices.devices });
     setSeveral(false);
-    if (r.body.code.computers === 1 && !devices.linking.open) await api.openLinking();
+    if (r.body.code.computers === 1 && !devices.linking.open) {
+      opened.current = true;
+      await api.openLinking();
+    }
     reload();
   };
 
@@ -207,6 +212,13 @@ export function AddComputer(props: {
     if (!made && address.kind === "closed") return setBefore(devices.devices);
     return make();
   };
+
+  const inUse = devices.requests.length + (devices.codes?.length ?? 0) > 0;
+  useEffect(() => {
+    if (step.kind !== "linked" || !opened.current || inUse) return;
+    opened.current = false;
+    void api.closeLinking().then(reload);
+  }, [step.kind, inUse]);
 
   useEffect(() => {
     const at = box.current;
@@ -415,7 +427,7 @@ function Trouble(props: { address: LinkAddress; os?: string; renew: () => Promis
       )}
       {listed.length > 0 && (
         <section>
-          <h3>{t("otherNetwork")}</h3>
+          <h3>{t("apart")}</h3>
           {local && <p>{t("otherNetworkHow")}</p>}
           {listed.some((a) => a.kind === "tailnet") ? (
             <p>{t("onTailnet")}</p>
