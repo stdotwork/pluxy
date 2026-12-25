@@ -152,8 +152,8 @@ the size of the body. Install times each rule on text made of its fixed start an
   mapping for a status the SDK already handles. `llm.RefusalOf` is the one list of what upstream refusals
   mean; add a new wording there.
 - On Linux, `sdk.NewClient` closes a warm connection when data sent after a quiet spell is not
-  acknowledged within about 10 seconds, or about 20 on a slow path (`sdk/unacked_linux.go`), so a
-  request does not wait on a dead one. Do not replace this with `TCP_USER_TIMEOUT`: it closes a quiet
+  acknowledged within about 10 seconds, or up to about 20 on a slow path (`sdk/unacked_linux.go`),
+  so a request does not wait on a dead one. Do not replace this with `TCP_USER_TIMEOUT`: it closes a quiet
   connection after one lost keep-alive probe, and cuts uploads that would survive a short gap.
 - `sdk.RelayStream` holds a stream's start and keep-alive events until the first content arrives,
   so an error the upstream sends inside a 200 stream reaches core first and can still move to

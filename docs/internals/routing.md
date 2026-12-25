@@ -50,8 +50,8 @@ about a minute until its balance is read again.
 ## When a request moves to another account
 
 A request moves to another account, or to the next step of its chain, only when the upstream cannot
-have run it. Extensions mark this through `Retryable` and the scope of the error they return
-(`sdk/statuserror.go`):
+have run it, or timed out before its first reply byte. Extensions mark this through `Retryable` and
+the scope of the error they return (`sdk/statuserror.go`):
 
 - A 503 or 529 (an overloaded upstream) is safe to retry on every provider.
 - A rate limit or used-up quota moves on, and blocks the account or model until its reset.
@@ -75,9 +75,12 @@ have run it. Extensions mark this through `Retryable` and the scope of the error
   ([Dropped connections](../reference/protocol.md#dropped-connections)). When that fails too, it is
   not safe to retry. A model pool still moves to its next member, so each member can add a second
   send.
-- A model request the upstream never received, because the path under a warm connection had died, is
-  also sent once more on the same account, so the conversation keeps its prompt cache and the account
-  is not rested. When that send cannot connect either, the request may move on.
+- A model request of which the upstream acknowledged nothing, because the path under a warm
+  connection had died, is also sent once more on the same account, so the conversation keeps its
+  prompt cache and the account is not rested. When that send cannot connect either, the request may
+  move on. Once it has connected, a failure without an answer does not move the request to another
+  account, since the upstream may have run the first send when only its replies were lost. An answer
+  such as a 429 or 503 still does, and a model pool still goes to its next member.
 - Any other 5xx is not retried, because the upstream may have run the request and billed for it.
 - A 401 on a sign-in account first renews the credential and retries once.
 - A prompt over the model's context window fails that request alone and blocks nothing.

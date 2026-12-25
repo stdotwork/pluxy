@@ -36,6 +36,8 @@ type unackedConn struct {
 	limit time.Duration
 	dead  atomic.Bool
 
+	ackedAtDeath ackedBytes
+
 	mu          sync.Mutex
 	active      time.Time
 	guarding    bool
@@ -72,10 +74,7 @@ func (c *unackedConn) orTimedOut(op string, err error) error {
 	if err == nil || !c.dead.Load() {
 		return err
 	}
-	c.mu.Lock()
-	since := c.since
-	c.mu.Unlock()
-	return &net.OpError{Op: op, Net: "tcp", Source: c.LocalAddr(), Addr: c.RemoteAddr(), Err: os.NewSyscallError(op, unackedSocketError{syscall.ETIMEDOUT, since})}
+	return &net.OpError{Op: op, Net: "tcp", Source: c.LocalAddr(), Addr: c.RemoteAddr(), Err: os.NewSyscallError(op, unackedSocketError{syscall.ETIMEDOUT, c.ackedAtDeath})}
 }
 
 func (c *unackedConn) guardIfQuiet() {
@@ -118,6 +117,7 @@ func (c *unackedConn) check() {
 		return
 	}
 	if waited := time.Since(c.since); waited >= 2*c.limit || waited >= c.limit && resentEnough(c.raw) {
+		c.ackedAtDeath = c.ackedBytes()
 		c.dead.Store(true)
 		c.Conn.Close()
 		return
@@ -137,13 +137,31 @@ func unackedBytes(raw syscall.RawConn) (int, error) {
 	return int(n), err
 }
 
-func resentEnough(raw syscall.RawConn) bool {
-	var info syscall.TCPInfo
-	size := uint32(syscall.SizeofTCPInfo)
+type tcpInfo struct {
+	syscall.TCPInfo
+	pacingRate, maxPacingRate, bytesAcked uint64
+}
+
+func readTCPInfo(raw syscall.RawConn) (tcpInfo, uintptr) {
+	var info tcpInfo
+	size := uint32(unsafe.Sizeof(info))
 	var errno syscall.Errno
 	err := raw.Control(func(fd uintptr) {
 		_, _, errno = syscall.Syscall6(syscall.SYS_GETSOCKOPT, fd, syscall.IPPROTO_TCP, syscall.TCP_INFO,
 			uintptr(unsafe.Pointer(&info)), uintptr(unsafe.Pointer(&size)), 0)
 	})
-	return err == nil && errno == 0 && info.Retransmits >= minResends
+	if err != nil || errno != 0 {
+		return tcpInfo{}, 0
+	}
+	return info, uintptr(size)
+}
+
+func resentEnough(raw syscall.RawConn) bool {
+	info, size := readTCPInfo(raw)
+	return size > 0 && info.Retransmits >= minResends
+}
+
+func (c *unackedConn) ackedBytes() ackedBytes {
+	info, size := readTCPInfo(c.raw)
+	return ackedBytes{count: info.bytesAcked, known: size >= unsafe.Sizeof(info)}
 }

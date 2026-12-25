@@ -297,13 +297,14 @@ that times out) within 45, and in both cases before any reply byte.
 - **An answer from the server is not a dropped connection**: a reset HTTP/2 stream or a GOAWAY that
   covers the request is not sent again. The SDK cannot see one that is followed by silence, or that
   is lost because the server refused a large body early.
-- **A request the upstream never received is different.** On Linux the SDK knows when nothing it wrote
-  after a quiet spell was acknowledged (`sdk.NewClient`), as after a change of network. It sends such
-  a request once more too, and because the first send cannot have run, a failure of the second is
-  reported as it would be for a first send. A request on the same connection that the upstream had
-  already taken is not sent again.
+- **On Linux the SDK also sends a request once more when the upstream acknowledged no byte of it**
+  (`sdk.NewClient`), as after a change of network, whether or not the connection was idle. It can
+  tell only for data sent after about 2 quiet seconds on the connection; otherwise only the rule at
+  the top of this section applies. The upstream may have run it all the same, when only its replies
+  were lost. Such a failure is `retryable` only until the second send has a connection.
 - The second send has 5 seconds to connect and 10 more for the TLS handshake. It shares the call's
-  `timeouts`, and upstream capture shows the two as one exchange.
+  `timeouts`, except that after missing acknowledgements `header_ms` starts anew once the second
+  send has a connection. Upstream capture shows the two as one exchange.
 - The request needs a `GetBody` that returns a new reader of the whole body each time.
 
 ## The request
@@ -1080,7 +1081,7 @@ extension that makes upstream requests another way sends them itself.
 | `code` | Required. One of the codes below |
 | `message` | For people, and safe to show the client. Never include credentials |
 | `status`, `provider_code` | The upstream's HTTP status and error code. Set `status` whenever the upstream answered: core takes a retryable `unavailable` of scope `endpoint` with neither `status` nor `retry_after_ms` as a connection that was never made |
-| `retryable` | True only when the upstream certainly did not run the request, as when it never got a connection, so trying again on another account is safe |
+| `retryable` | True only when the upstream certainly did not run the request, as when it never got a connection, so trying again on another account is safe. One exception: a timeout before the first response byte ([Timeouts](#timeouts)) |
 | `scope` | What the failure is about |
 | `retry_after_ms` | When the upstream said to try again, from now |
 | `limit_resets_at` | When a used-up limit resets, in Unix seconds, if it may open sooner, such as with credit the person adds. Core shows the time and keeps trying; it waits only for `retry_after_ms`, so do not put the reset there |

@@ -15,7 +15,30 @@ const timeoutAcknowledgement = "acknowledgement"
 
 type unackedSocketError struct {
 	syscall.Errno
-	since time.Time
+	acked ackedBytes
+}
+
+type ackedBytes struct {
+	count uint64
+	known bool
+}
+
+func (a ackedBytes) unchangedSince(before ackedBytes) bool {
+	return a.known && before.known && a.count == before.count
+}
+
+func ackedOn(c net.Conn) ackedBytes {
+	for c != nil {
+		if a, ok := c.(interface{ ackedBytes() ackedBytes }); ok {
+			return a.ackedBytes()
+		}
+		wrapped, ok := c.(interface{ NetConn() net.Conn })
+		if !ok {
+			break
+		}
+		c = wrapped.NetConn()
+	}
+	return ackedBytes{}
 }
 
 func (e unackedSocketError) Unwrap() error { return e.Errno }
