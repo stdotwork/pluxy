@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	_ "time/tzdata"
 
 	"github.com/stdotwork/pluxy/internal/jsonerr"
 	"github.com/stdotwork/pluxy/internal/manage/respond"
@@ -70,7 +71,21 @@ func (c *Core) handleUsage(m *server.Management) {
 				return
 			}
 		}
-		sum := c.usage.SummarizeDetail(f, bucket, buckets, usage.Detail{Split: split, Flows: flows})
+		var clock bool
+		if v := q.Get("clock"); v != "" {
+			if clock, err = strconv.ParseBool(v); err != nil {
+				writeUsageError(w, fmt.Errorf("clock %q must be true or false", v))
+				return
+			}
+		}
+		var zone *time.Location
+		if v := q.Get("zone"); v != "" {
+			if zone, err = time.LoadLocation(v); err != nil || v == "Local" {
+				writeUsageError(w, fmt.Errorf("zone %q must be a time zone such as Europe/Berlin", v))
+				return
+			}
+		}
+		sum := c.usage.SummarizeDetail(f, bucket, buckets, usage.Detail{Split: split, Flows: flows, Clock: clock, Zone: zone})
 		names := c.accountNames()
 		for i, g := range sum.Accounts {
 			sum.Accounts[i].Label = names[g.Name]

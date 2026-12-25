@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"slices"
 	"testing"
 	"time"
 )
@@ -63,5 +64,47 @@ func TestSplitAndFlowsAddUpToTheTotals(t *testing.T) {
 				t.Fatal("a plain summary carries details nobody asked for")
 			}
 		})
+	}
+}
+
+func TestLocalDaysAndHoursFollowTheAskedZone(t *testing.T) {
+	zone, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 10, 26, 11, 30, 0, 0, time.UTC)
+	dir := t.TempDir()
+	s, err := openStore(Options{Dir: dir}, func() time.Time { return now }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	total := int64(7)
+	for _, at := range []time.Time{
+		time.Date(2026, 10, 24, 22, 30, 0, 0, time.UTC),
+		time.Date(2026, 10, 25, 22, 30, 0, 0, time.UTC),
+		time.Date(2026, 10, 25, 23, 30, 0, 0, time.UTC),
+		time.Date(2026, 10, 26, 11, 0, 0, 0, time.UTC),
+	} {
+		s.Add(Event{Timestamp: at, Model: "m", KeyID: "k", Tokens: Tokens{Total: &total}})
+	}
+	s.Flush()
+	since := time.Date(2026, 10, 24, 0, 0, 0, 0, zone)
+	sum := s.SummarizeDetail(Filter{Since: since}, 24*time.Hour, 0, Detail{Split: ByKey, Clock: true, Zone: zone})
+	if len(sum.Series) != 3 {
+		t.Fatalf("%d days, want 3: %+v", len(sum.Series), sum.Series)
+	}
+	for i, want := range []int64{0, 2, 2} {
+		start := time.Date(2026, 10, 24+i, 0, 0, 0, 0, zone)
+		if b := sum.Series[i]; b.Requests != want || !b.Start.Equal(start) {
+			t.Errorf("day %d is %+v, want %d requests from %s", i, b, want, start)
+		}
+	}
+	want := []ClockHour{
+		{Weekday: 0, Hour: 0, Requests: 1, Tokens: 7}, {Weekday: 0, Hour: 23, Requests: 1, Tokens: 7},
+		{Weekday: 1, Hour: 0, Requests: 1, Tokens: 7}, {Weekday: 1, Hour: 12, Requests: 1, Tokens: 7},
+	}
+	if !slices.Equal(sum.Clock, want) {
+		t.Errorf("hours of the week %+v, want %+v", sum.Clock, want)
 	}
 }

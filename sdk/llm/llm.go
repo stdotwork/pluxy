@@ -785,6 +785,10 @@ type Tried struct {
 	Provider string `json:"provider"`
 	Model    string `json:"model,omitempty"`
 	Result   string `json:"result"`
+	// StartMS and TookMS time the attempt in usage records: how long after the request arrived
+	// it began and how long it ran. TookMS is at least 1 when the attempt was timed.
+	StartMS int64 `json:"start_ms,omitempty"`
+	TookMS  int64 `json:"took_ms,omitempty"`
 }
 
 // LeftOut is an account that serves the request's model and was not tried. State is the

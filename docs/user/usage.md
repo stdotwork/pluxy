@@ -97,7 +97,7 @@ core's output also goes to the service's log.
 | Setting | Default | What it keeps |
 | --- | --- | --- |
 | `usage.keep_days` | `90` | Days of usage history on disk; `0` keeps everything. |
-| `usage.max_events` | `10000` | Requests kept in memory. |
+| `usage.max_events` | `10000` | Requests kept in memory, where the newest are read fastest. Older ones are read from disk. |
 | `usage.max_age_ms` | 24 hours | How long a request stays in memory. |
 | `logs.error_logs_max_files` | `10` | Error logs kept. |
 | `logs.max_total_size_mb` | `0` | Most space all log files may take; `0` is no cap. |
