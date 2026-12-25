@@ -39,7 +39,7 @@
       "path": "client.body.error",
       "kind": "intended",
       "reason": "The new core answers upstream errors with an error body it builds itself (message, type and code), not the upstream's JSON passed through; recorded as a deliberate difference when the core skeleton was built.",
-      "want": {"code":429,"message":"Rate limit reached for requests","status":"RESOURCE_EXHAUSTED", "pluxy": "(volatile)"}
+      "want": {"code":429,"message":"Rate limit reached for requests","status":"RESOURCE_EXHAUSTED", "details": [{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"20s"}], "pluxy": "(volatile)"}
     },
     {
       "path": "client.body.code",
