@@ -1042,7 +1042,7 @@ extension that makes upstream requests another way sends them itself.
 | `code` | Required. One of the codes below |
 | `message` | For people, and safe to show the client. Never include credentials |
 | `status`, `provider_code` | The upstream's HTTP status and error code, when there were any |
-| `retryable` | True only when the upstream certainly did not run the request, so trying again on another account is safe |
+| `retryable` | True only when the upstream certainly did not run the request, as when it never got a connection, so trying again on another account is safe |
 | `scope` | What the failure is about |
 | `retry_after_ms` | When the upstream said to try again, from now |
 | `raw` | The upstream's error body as it came. Core drops one over 64 KiB |
@@ -1076,7 +1076,10 @@ Core itself reports `extension_crashed` (the connection ended without a terminal
 is not running) and `extension_timeout` (the program went silent).
 
 In Go, `sdk.StatusError` turns an upstream's failed response into an error with the right code,
-scope and `retryable`, and `sdk.RetryAfter` reads its `Retry-After`.
+scope and `retryable`, and `sdk.RetryAfter` reads its `Retry-After`. `sdk.Retryable` is true for a
+request that never got a connection, and for a timeout before the first response byte, when the
+upstream may have run it. It does not check whether a failed dial followed an earlier send or a
+redirect. For a call that creates something, use `sdk.TrackSend`.
 
 ## Secrets
 
