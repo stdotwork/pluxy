@@ -23,6 +23,8 @@ type Account struct {
 	Weight         *int                 `json:"weight,omitempty"`
 	QuotaOnly      bool                 `json:"quota_only,omitempty"`
 	SpendPaidUsage bool                 `json:"spend_paid_usage,omitempty"`
+	OnlyFor        []string             `json:"only_for,omitempty"`
+	NotFor         []string             `json:"not_for,omitempty"`
 	DisableCooling *bool                `json:"disable_cooling,omitempty"`
 	MaxConcurrency int                  `json:"max_concurrency,omitempty"`
 	RequestRetry   *int                 `json:"request_retry,omitempty"`
@@ -38,6 +40,7 @@ type Account struct {
 	Extension      string               `json:"-"`
 	Held           string               `json:"-"`
 	Lent           bool                 `json:"-"`
+	HomeID         string               `json:"-"`
 
 	gen      uint64
 	rev      uint64
@@ -59,6 +62,9 @@ func (a *Account) Check() error {
 		return err
 	}
 	if err := ValidateTimeouts("timeouts", a.Timeouts); err != nil {
+		return err
+	}
+	if err := a.checkAccess(); err != nil {
 		return err
 	}
 	return a.CheckNames()

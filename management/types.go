@@ -283,6 +283,8 @@ type Account struct {
 	Weight          *int               `json:"weight,omitempty"`
 	QuotaOnly       bool               `json:"quota_only,omitempty"`
 	SpendPaidUsage  bool               `json:"spend_paid_usage,omitempty"`
+	OnlyFor         []string           `json:"only_for,omitempty"`
+	NotFor          []string           `json:"not_for,omitempty"`
 	DisableCooling  *bool              `json:"disable_cooling,omitempty"`
 	MaxConcurrency  int                `json:"max_concurrency,omitempty"`
 	RequestRetry    *int               `json:"request_retry,omitempty"`
@@ -562,6 +564,11 @@ type ClientKey struct {
 	Masked string `json:"masked"`
 	Label  string `json:"label,omitempty"`
 	Source string `json:"source,omitempty"`
+
+	Tools    []string   `json:"tools,omitempty"`
+	EndsAt   *time.Time `json:"ends_at,omitempty"`
+	Ended    bool       `json:"ended,omitempty"`
+	Accounts *[]string  `json:"accounts,omitempty"`
 }
 
 const KeySourceHome = "home"

@@ -205,7 +205,7 @@ func (c *Core) toolTestInputs(ctx context.Context, spec clientProbeSpec, keyID, 
 	if model == "" {
 		return "", "", mismatch("the saved model is missing or invalid")
 	}
-	if !slices.Contains(modelIDs(usableModels(id, c.ServedModels(ctx))), model) {
+	if !slices.Contains(modelIDs(usableModels(id, c.modelsForTool(ctx, id))), model) {
 		return "", "", &editError{http.StatusUnprocessableEntity, "unserved",
 			reconnect(fmt.Sprintf("no account can serve %s, the model it starts with", model))}
 	}

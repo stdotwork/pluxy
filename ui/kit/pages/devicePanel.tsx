@@ -74,6 +74,10 @@ const t = strings("devicePanel", {
   lent: "Shared with your computers",
   notLent: "Stays here",
   notLentWhy: "Stays here: {why}",
+  heldBack:
+    "Its pluxy is too old to follow limits on accounts and keys, so it doesn't get the ones that have any. Update pluxy there.",
+  heldAccounts: { one: "Held back: 1 account.", other: "Held back: {count} accounts." },
+  heldKeys: { one: "Held back: 1 key.", other: "Held back: {count} keys." },
 });
 
 function useAct(reload: () => void) {
@@ -303,6 +307,7 @@ function Access(props: { device: Device; name: string; rows: readonly LentRow[];
 
 function Trouble(props: { computer: Computer; reload: () => void }) {
   const c = props.computer;
+  const held = c.device?.held_back;
   return (
     <>
       {c.state !== "online" && (
@@ -320,6 +325,17 @@ function Trouble(props: { computer: Computer; reload: () => void }) {
       />
       {c.problem?.kind === "noAccounts" && <Notice tone="warn">{t("noAccounts")}</Notice>}
       {c.outdated && <Notice tone="muted">{t("old")}</Notice>}
+      {held && (
+        <Notice tone="warn">
+          {[
+            t("heldBack"),
+            held.accounts ? t("heldAccounts", { count: held.accounts }) : "",
+            held.keys ? t("heldKeys", { count: held.keys }) : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        </Notice>
+      )}
     </>
   );
 }

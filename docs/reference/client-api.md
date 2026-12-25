@@ -11,6 +11,7 @@ To try it, [send a first request](../user/first-request.md). To control a runnin
 
 Send a client key (`pluxy key add`) as `Authorization: Bearer <key>` or `x-api-key`. The Gemini routes
 also take it as `x-goog-api-key` or `?key=`. A wrong key is a 401 with `X-Should-Retry: false`.
+So is a key past [its end](../user/accounts.md#a-key-for-someone-else), with the code `key_ended`.
 Different wrong keys from another computer are [counted](../internals/security.md#wrong-keys), and a
 blocked address gets a 429 with `Retry-After`.
 
@@ -103,7 +104,8 @@ A request that fails before a reply starts gets the error its own format uses, w
 
 `result` is one of core's error codes, or `error`. `state` is the account's
 [health](management-api.md#account-health), or `paused`, `busy`, `skipped` (cut off by `max_attempts` or
-`max_accounts`), `quota_only`, `paid_usage` or `other_pool`. It never holds an upstream's words.
+`max_accounts`), `quota_only`, `paid_usage`, `other_pool` or `kept_for_others` ([who may use an
+account](../user/accounts.md#who-may-use-an-account)). It never holds an upstream's words.
 
 `routing.explain=false` leaves out the `X-Pluxy-*` headers and the `pluxy` member.
 

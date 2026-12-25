@@ -172,7 +172,7 @@ func TestModelEntryDisplayName(t *testing.T) {
 	for _, m := range h.r.ServedModels(context.Background()) {
 		got[m.ID] = m.DisplayName
 	}
-	for _, n := range h.r.ModelNames(context.Background(), "") {
+	for _, n := range h.r.ModelNames(context.Background(), Everyone, "") {
 		names[n.Public] = n.DisplayName
 	}
 	for id, want := range map[string]string{"named": "Named A", "team/named": "Named A", "again": "Named A", "other": "Other A", "up-b": "Plain B", "up-c": "up-c",

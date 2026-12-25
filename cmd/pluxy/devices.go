@@ -197,6 +197,9 @@ func runDevices(x *invocation) error {
 				if d.LimitedTo != nil {
 					x.printf("%s\n", deviceGets(x, d))
 				}
+				if d.HeldBack != nil {
+					x.printf("%s runs a pluxy too old for accounts and keys with limits, so it does not get %s. Update pluxy on it.\n", x.cell(d.Name), heldBackText(*d.HeldBack))
+				}
 			}
 		}
 		if len(r.Requests) > 0 {
@@ -413,6 +416,23 @@ func runAnswer(x *invocation, verb string) error {
 			x.printf("%s\n", deviceGets(x, d.Device))
 		}
 	})
+}
+
+func heldBackText(h management.DeviceHeldBack) string {
+	counted := func(n int, one, many string) string {
+		if n == 1 {
+			return "1 " + one
+		}
+		return strconv.Itoa(n) + " " + many
+	}
+	var held []string
+	if h.Accounts > 0 {
+		held = append(held, counted(h.Accounts, "account", "accounts"))
+	}
+	if h.Keys > 0 {
+		held = append(held, counted(h.Keys, "key", "keys"))
+	}
+	return strings.Join(held, " and ")
 }
 
 func runDevicesRemove(x *invocation) error {

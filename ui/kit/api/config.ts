@@ -6,6 +6,15 @@ export interface ClientKey {
   masked: string;
   label?: string;
   source?: "home";
+  tools?: string[];
+  ends_at?: string;
+  ended?: boolean;
+  accounts?: string[];
+}
+
+export interface KeyLimits {
+  ends_at?: string | null;
+  accounts?: string[] | null;
 }
 
 export interface ConfigDocument {
@@ -75,8 +84,14 @@ export const configApi = (host: Host) => ({
   saveConfig: (content: string, base_hash: string) =>
     host.call<ConfigDocument>("PUT", "/config", { content, base_hash }),
   clientKeys: () => withEtag(host.call<{ keys: ClientKey[] }>("GET", "/client-keys")),
-  addClientKey: (label?: string) =>
-    host.call<{ key: ClientKey; value: string }>("POST", "/client-keys", label ? { label } : undefined),
+  addClientKey: (label?: string, limits?: KeyLimits) =>
+    host.call<{ key: ClientKey; value: string }>(
+      "POST",
+      "/client-keys",
+      label || limits ? { ...(label && { label }), ...limits } : undefined,
+    ),
+  limitClientKey: (id: string, limits: KeyLimits, ifMatch?: string) =>
+    host.call<ClientKey>("PATCH", `/client-keys/${one(id)}`, limits, { ifMatch }),
   renameClientKey: (id: string, label: string, ifMatch?: string) =>
     host.call<ClientKey>("PATCH", `/client-keys/${one(id)}`, { label: label.trim() || null }, { ifMatch }),
   deleteClientKey: (id: string, ifMatch?: string) =>

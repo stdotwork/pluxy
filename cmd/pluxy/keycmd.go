@@ -8,7 +8,10 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/stdotwork/pluxy/internal/core"
 	"github.com/stdotwork/pluxy/internal/thismachine"
@@ -205,8 +208,53 @@ func absPath(path string) string {
 func runKeyList(x *invocation) error {
 	var r management.ClientKeysReply
 	return x.call(http.MethodGet, "/client-keys", nil, nil, &r, func() {
-		x.table(keyRows(r.Keys))
+		rows := keyRows(r.Keys)
+		if slices.ContainsFunc(r.Keys, func(k management.ClientKey) bool { return k.EndsAt != nil || k.Accounts != nil }) {
+			rows[0] = append(rows[0], "ENDS", "ACCOUNTS")
+			for i, k := range r.Keys {
+				rows[i+1] = append(rows[i+1], keyEnds(k), x.cell(keyAccounts(k)))
+			}
+		}
+		x.table(rows)
 	})
+}
+
+func keyEnds(k management.ClientKey) string {
+	switch {
+	case k.EndsAt == nil:
+		return "never"
+	case k.Ended:
+		return "ended " + k.EndsAt.Local().Format(time.DateTime)
+	}
+	return k.EndsAt.Local().Format(time.DateTime)
+}
+
+func keyAccounts(k management.ClientKey) string {
+	switch {
+	case k.Accounts == nil:
+		return "all"
+	case len(*k.Accounts) == 0:
+		return "none"
+	}
+	return strings.Join(*k.Accounts, ", ")
+}
+
+func endOf(value string, now time.Time) (time.Time, error) {
+	units := map[byte]time.Duration{'h': time.Hour, 'd': 24 * time.Hour, 'w': 7 * 24 * time.Hour}
+	if value != "" {
+		if unit := units[value[len(value)-1]]; unit != 0 {
+			if n, err := strconv.Atoi(value[:len(value)-1]); err == nil && n > 0 && n <= int(100*365*24*time.Hour/unit) {
+				return now.Add(time.Duration(n) * unit), nil
+			}
+		}
+	}
+	if day, err := time.ParseInLocation(time.DateOnly, value, now.Location()); err == nil {
+		return day.AddDate(0, 0, 1), nil
+	}
+	if at, err := time.Parse(time.RFC3339, value); err == nil {
+		return at, nil
+	}
+	return time.Time{}, usageError{fmt.Sprintf("%q is not an end: write a length such as 12h, 1d or 1w, a day such as 2027-01-31, or a time such as 2027-01-31T18:00:00Z", value)}
 }
 
 func keyRows(keys []management.ClientKey) [][]string {
@@ -223,12 +271,29 @@ func keyRows(keys []management.ClientKey) [][]string {
 
 func runKeyAdd(x *invocation) error {
 	var r management.NewClientKeyReply
-	var body any
+	body := map[string]any{}
 	if x.opts.label != "" {
-		body = map[string]string{"label": x.opts.label}
+		body["label"] = x.opts.label
 	}
-	return x.call(http.MethodPost, "/client-keys", nil, body, &r, func() {
+	if x.opts.keyEnds != "" {
+		at, err := endOf(x.opts.keyEnds, time.Now())
+		if err != nil {
+			return err
+		}
+		body["ends_at"] = at.UTC()
+	}
+	if x.opts.keyAccounts != "" {
+		body["accounts"] = namesOrNull(x.opts.keyAccounts)
+	}
+	var sent any
+	if len(body) > 0 {
+		sent = body
+	}
+	return x.call(http.MethodPost, "/client-keys", nil, sent, &r, func() {
 		x.printf("%s\n", r.Value)
+		if r.Key.EndsAt != nil {
+			x.eprintf("It works until %s.\n", keyEnds(r.Key))
+		}
 		x.eprintf("pluxy key show %s prints it again.\n", r.Key.ID)
 	})
 }
@@ -247,7 +312,34 @@ func runKeyRemove(x *invocation) error {
 }
 
 func runKeySet(x *invocation) error {
-	return setKeyLabel(x, "client key", "/client-keys/"+url.PathEscape(x.args[0]))
+	body := map[string]json.RawMessage{}
+	for _, pair := range x.args[1:] {
+		name, value, _ := strings.Cut(pair, "=")
+		switch {
+		case !strings.Contains(pair, "="), name != "label" && name != "ends" && name != "accounts":
+			return usageError{fmt.Sprintf("%q cannot be changed here: write label=<name>, ends=<length, day or time> or accounts=<id,id>, or null for any of them to take it off", pair)}
+		case name == "accounts":
+			body["accounts"] = namesOrNull(value)
+		case name == "ends" && value == "null":
+			body["ends_at"] = json.RawMessage("null")
+		case name == "ends":
+			at, err := endOf(value, time.Now())
+			if err != nil {
+				return err
+			}
+			body["ends_at"], _ = json.Marshal(at.UTC())
+		default:
+			raw, err := setValue(name, value, false)
+			if err != nil {
+				return err
+			}
+			body["label"] = raw
+		}
+	}
+	var r management.ClientKey
+	return x.call(http.MethodPatch, "/client-keys/"+url.PathEscape(x.args[0]), nil, body, &r, func() {
+		x.printf("client key %s changed: label %s, ends %s, accounts %s\n", x.cell(r.ID), x.cell(dash(r.Label)), keyEnds(r), x.cell(keyAccounts(r)))
+	})
 }
 
 func runQuotaKeySet(x *invocation) error {

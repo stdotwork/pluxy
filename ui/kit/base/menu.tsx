@@ -13,7 +13,12 @@ export interface MenuItem {
 
 type Focus = "first" | "last";
 
-export function MenuButton(props: { label: string; items: readonly MenuItem[]; icon?: IconName }) {
+export function MenuButton(props: {
+  label: string;
+  items: readonly MenuItem[];
+  icon?: IconName;
+  text?: string;
+}) {
   const [open, setOpen] = useState(false);
   const [at, setAt] = useState<Placement | undefined>(undefined);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -100,7 +105,7 @@ export function MenuButton(props: { label: string; items: readonly MenuItem[]; i
         data-slot="button"
         data-variant="ghost"
         data-size="small"
-        data-icon-only=""
+        data-icon-only={props.text ? undefined : ""}
         aria-haspopup="menu"
         aria-expanded={open ? "true" : "false"}
         aria-controls={open ? id : undefined}
@@ -112,7 +117,14 @@ export function MenuButton(props: { label: string; items: readonly MenuItem[]; i
           openAt(e.key === "ArrowUp" ? "last" : "first");
         }}
       >
-        <Icon name={props.icon ?? "more"} size={16} />
+        {props.text ? (
+          <>
+            {props.text}
+            <Icon name="chevronDown" size={12} />
+          </>
+        ) : (
+          <Icon name={props.icon ?? "more"} size={16} />
+        )}
       </button>
       {open && (
         <div

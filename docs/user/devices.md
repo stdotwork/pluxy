@@ -248,6 +248,21 @@ home's keys as `from home`. Rename or remove them on the home; the device refuse
 
 Agent keys are not shared.
 
+### Accounts and keys with a limit
+
+[Who may use an account](accounts.md#who-may-use-an-account) is set on the home and followed on every
+device. A tool's name means that tool on any computer, so an account kept for Codex serves Codex on each
+of them. A key's end and accounts count on the devices too, for the accounts the home lends: the key opens
+none of the device's own accounts when it has a list.
+
+A device whose pluxy is too old to follow a limit does not get what has one: the home does not send it
+accounts with a rule or keys with an end or a list, and `pluxy devices` and Computers say how many it is
+missing. Update pluxy there to get them. An account with a rule moves to a home only when the home can
+follow it.
+
+Do not go back to an older pluxy on a computer that holds such accounts or keys: it does not know the
+limits and ignores them.
+
 ### Settings the home manages
 
 | Setting | Owner on a device |

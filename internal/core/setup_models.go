@@ -180,11 +180,8 @@ type clientChoice struct {
 }
 
 func (c *Core) clientModel(ctx context.Context, tool, asked string) clientChoice {
-	s, release := c.acquire()
-	served := s.Router.ServedModels(ctx)
-	release()
 	var choice clientChoice
-	served = usableModels(toolID(tool), served)
+	served := usableModels(toolID(tool), c.modelsForTool(ctx, toolID(tool)))
 	for _, m := range served {
 		choice.names = append(choice.names, m.ID)
 		i := slices.IndexFunc(choice.groups, func(g management.ClientModelGroup) bool { return g.Extension == m.Extension })

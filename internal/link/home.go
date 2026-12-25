@@ -94,6 +94,7 @@ type Home struct {
 	keep           []string
 	keys           []LentKey
 	sharedKeys     sharedCopy[HomeKeys]
+	ruled          []string
 	sharedSettings sharedCopy[HomeSettings]
 
 	sharedAddresses sharedCopy[[]management.HomeAddress]
@@ -412,7 +413,7 @@ func (h *Home) view(d storedDevice) management.Device {
 		LastSeen: d.LastSeen, Address: d.Address, LimitedTo: d.LimitedTo}
 	if c := h.conns[d.ID]; c != nil {
 		since, seen := c.since, c.seen()
-		v.Online, v.Since, v.LastSeen = true, &since, &seen
+		v.Online, v.Since, v.LastSeen, v.HeldBack = true, &since, &seen, h.heldBack(c, d.LimitedTo)
 	}
 	v.MissingProviders, v.MissingReportedAt = slices.Clone(d.Missing), d.MissingAt
 	if p := h.missing[d.ID]; len(p) > 0 && p[0].State != "" {

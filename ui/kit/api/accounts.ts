@@ -31,6 +31,8 @@ export interface Account {
   priority?: number;
   weight?: number;
   quota_only?: boolean;
+  only_for?: string[];
+  not_for?: string[];
   disable_cooling?: boolean;
   spend_paid_usage?: boolean;
   max_concurrency?: number;
@@ -118,6 +120,8 @@ export interface AccountChange {
   priority?: number | null;
   weight?: number | null;
   quota_only?: boolean | null;
+  only_for?: string[] | null;
+  not_for?: string[] | null;
   disable_cooling?: boolean | null;
   spend_paid_usage?: boolean | null;
   max_concurrency?: number | null;

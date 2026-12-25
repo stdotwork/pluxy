@@ -1,0 +1,155 @@
+package core
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stdotwork/pluxy/management"
+)
+
+const twoAccountsConfig = `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key",
+	"extensions":{"pluxy/fake":{"accounts":[
+		{"id":"work","models":["m-work"],"credential":{"kind":"api_key","api_key":"fake-upstream-1"}},
+		{"id":"play","models":["m-play"],"credential":{"kind":"api_key","api_key":"fake-upstream-2"}}]}}}`
+
+func sendKey(t *testing.T, c *Core, method, path, body string, want int) management.ClientKey {
+	t.Helper()
+	rec := manageCall(t, c.Management(), method, path, body)
+	if rec.Code != want {
+		t.Fatalf("%s %s %s = %d %s, want %d", method, path, body, rec.Code, rec.Body, want)
+	}
+	var made management.NewClientKeyReply
+	if method == http.MethodPost {
+		json.Unmarshal(rec.Body.Bytes(), &made)
+		return made.Key
+	}
+	json.Unmarshal(rec.Body.Bytes(), &made.Key)
+	return made.Key
+}
+
+func TestAClientKeyTakesAnEndAndAListOfAccounts(t *testing.T) {
+	c, _ := startCoreWith(t, twoAccountsConfig)
+	ends := time.Now().Add(24 * time.Hour).UTC().Truncate(time.Second)
+	at := ends.Format(time.RFC3339)
+
+	k := sendKey(t, c, http.MethodPost, "/client-keys", `{"label":"sam","ends_at":"`+at+`","accounts":["play","play"]}`, http.StatusCreated)
+	if k.EndsAt == nil || !k.EndsAt.Equal(ends) || k.Ended || k.Accounts == nil || !slices.Equal(*k.Accounts, []string{"play"}) {
+		t.Fatalf("the new key = %+v", k)
+	}
+	path := "/client-keys/" + k.ID
+	if k = sendKey(t, c, http.MethodPatch, path, `{"label":"samira"}`, http.StatusOK); k.Label != "samira" || k.EndsAt == nil || k.Accounts == nil {
+		t.Errorf("a new name changed the limits: %+v", k)
+	}
+	past := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
+	if k = sendKey(t, c, http.MethodPatch, path, `{"ends_at":"`+past+`"}`, http.StatusOK); !k.Ended || k.Label != "samira" || k.Accounts == nil {
+		t.Errorf("ended now = %+v", k)
+	}
+	if k = sendKey(t, c, http.MethodPatch, path, `{"ends_at":null,"accounts":null}`, http.StatusOK); k.EndsAt != nil || k.Accounts != nil || k.Ended {
+		t.Errorf("with both taken off = %+v", k)
+	}
+	if n := len(c.Config().ClientKeyLimits); n != 0 {
+		t.Errorf("the config keeps %d limits of a key that has none", n)
+	}
+
+	for _, body := range []string{`{"ends_at":"` + past + `"}`, `{"ends_at":"tomorrow"}`, `{"accounts":[]}`, `{"accounts":"play"}`, `{"accounts":["nobody"]}`} {
+		sendKey(t, c, http.MethodPost, "/client-keys", body, http.StatusBadRequest)
+	}
+	sendKey(t, c, http.MethodPatch, path, `{}`, http.StatusBadRequest)
+}
+
+func TestAKeysLimitsGoWithTheKeyAndSurviveAConfigRestore(t *testing.T) {
+	h := newHistoryHarness(t)
+	h.mark(t, "cli", "before")
+	past := h.entries(t)[0].ID
+	ends := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	k := sendKey(t, h.core, http.MethodPost, "/client-keys", `{"ends_at":"`+ends+`"}`, http.StatusCreated)
+	if rec := h.do(http.MethodPost, fmt.Sprintf("/config/history/%d/restore", past), "", "cli"); rec.Code != http.StatusOK {
+		t.Fatalf("restore = %d %s", rec.Code, rec.Body)
+	}
+	if l := h.core.Config().ClientKeyLimits[k.ID]; l.EndsAt == nil {
+		t.Fatal("restoring an older config opened a key that has an end")
+	}
+	sendKey(t, h.core, http.MethodDelete, "/client-keys/"+k.ID, "", http.StatusNoContent)
+	b, err := os.ReadFile(h.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), k.ID) {
+		t.Errorf("the config still names the removed key:\n%s", b)
+	}
+}
+
+func TestAnAccountIsKeptOnlyForToolsAndKeysThatExist(t *testing.T) {
+	c, _ := startCoreWith(t, twoAccountsConfig)
+	k := sendKey(t, c, http.MethodPost, "/client-keys", `{"label":"sam"}`, http.StatusCreated)
+	patch := func(body string) *httptest.ResponseRecorder {
+		return manageCall(t, c.Management(), http.MethodPatch, "/accounts/work", body)
+	}
+	for body, why := range map[string]string{
+		`{"only_for":["codx"]}`:                            "codx",
+		`{"only_for":[]}`:                                  "only_for",
+		`{"not_for":"codex"}`:                              "not_for",
+		`{"only_for":["codex"],"not_for":["claude-code"]}`: "not_for",
+	} {
+		if rec := patch(body); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), why) {
+			t.Errorf("PATCH %s = %d %s, want 400 naming %s", body, rec.Code, rec.Body, why)
+		}
+	}
+	rec := patch(`{"only_for":["codex","` + k.ID + `"]}`)
+	var r management.AccountReply
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &r) != nil || !slices.Equal(r.Account.OnlyFor, []string{"codex", k.ID}) {
+		t.Fatalf("PATCH only_for = %d %s", rec.Code, rec.Body)
+	}
+	if rec := patch(`{"not_for":["claude-code"]}`); rec.Code != http.StatusBadRequest {
+		t.Errorf("not_for on an account with only_for = %d %s, want 400", rec.Code, rec.Body)
+	}
+	if rec := patch(`{"only_for":null,"not_for":["claude-code"]}`); rec.Code != http.StatusOK {
+		t.Errorf("changing one for the other = %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestRouteAnswersForAToolOrAKey(t *testing.T) {
+	c, _ := startCoreWith(t, twoAccountsConfig)
+	k := sendKey(t, c, http.MethodPost, "/client-keys", `{"label":"sam","accounts":["play"]}`, http.StatusCreated)
+	if rec := manageCall(t, c.Management(), http.MethodPatch, "/accounts/work", `{"only_for":["codex"]}`); rec.Code != http.StatusOK {
+		t.Fatalf("PATCH = %d %s", rec.Code, rec.Body)
+	}
+	ask := func(query string) management.RouteReply {
+		t.Helper()
+		rec := manageCall(t, c.Management(), http.MethodGet, "/route?model=m-work"+query, "")
+		var r management.RouteReply
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &r) != nil {
+			t.Fatalf("GET /route%s = %d %s", query, rec.Code, rec.Body)
+		}
+		return r
+	}
+	reason := func(r management.RouteReply) string {
+		for _, l := range r.LeftOut {
+			if l.ID == "work" {
+				return l.Reason
+			}
+		}
+		return ""
+	}
+	if r := ask("&key=claude-code"); reason(r) != "kept_for_others" || r.Key == nil || r.Key.Tool != "claude-code" {
+		t.Errorf("for Claude Code = %+v, key %+v", r.LeftOut, r.Key)
+	}
+	for _, q := range []string{"", "&key=codex"} {
+		if r := ask(q); reason(r) == "kept_for_others" {
+			t.Errorf("GET /route%s leaves the account out: %+v", q, r.LeftOut)
+		}
+	}
+	if r := ask("&key=" + k.ID); reason(r) != "" || r.Key == nil || r.Key.Label != "sam" {
+		t.Errorf("for a key limited to the other account = %+v, key %+v, want no word of work", r.LeftOut, r.Key)
+	}
+	if rec := manageCall(t, c.Management(), http.MethodGet, "/route?model=m-work&key=nobody", ""); rec.Code != http.StatusNotFound {
+		t.Errorf("an unknown key = %d %s", rec.Code, rec.Body)
+	}
+}

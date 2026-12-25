@@ -56,6 +56,8 @@ import { RenameDialog } from "./renameDialog";
 import { RequestLines } from "./requestLines";
 import { servingKind } from "./routing.helpers";
 import { useInUse, useTurns } from "./turns";
+import { WhoMayUse, whoTitle } from "./whoMayUse";
+import { canRule, ruleOf } from "./whoMayUse.helpers";
 
 const LATEST_ROWS = 6;
 const WEEK_MODELS = 5;
@@ -514,6 +516,14 @@ function Loaded(props: {
               </section>
             </div>
           </>
+        )}
+        {!broken && !a.quota_only && (canRule(a) || ruleOf(a).kind !== "every") && (
+          <section class="account-section" aria-labelledby="account-who">
+            <div class="account-section-head">
+              <h2 id="account-who">{whoTitle()}</h2>
+            </div>
+            <WhoMayUse account={a} onChanged={reload} />
+          </section>
         )}
         <Slot
           slot="account.detail"

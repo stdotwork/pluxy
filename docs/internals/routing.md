@@ -23,6 +23,14 @@ accounts is the only way to cross kinds. A chain has at most 8 steps (`MaxChainS
 `chain.go`). A request that names no model, such as Codex's search, may go to any provider, but to
 one kind of each.
 
+A request also carries who sent it: its client key and the tools that key belongs to (`Caller` in
+`access.go`). An account is a candidate only when the account's `only_for` or `not_for` and the key's own
+list both allow it. An account kept for others stays in its pool like one that is turned off, so a rule
+never moves a request from a subscription to an API key; the plan and the error name it as
+`kept_for_others`. An account outside the key's own list is not there at all for that key, so nothing it
+gets names it. A request without a key may not use an account with `only_for`; an extension's own call may
+when it names the account.
+
 An account marked `quota_only`, and every account of a quota reader, is never a candidate. Quota
 reads and account checks still reach it.
 

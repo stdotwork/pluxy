@@ -53,6 +53,13 @@ type Device struct {
 	// Status is what the device last reported of its own accounts and packages, kept until
 	// this home stops or the device is removed.
 	Status *DeviceStatus `json:"status,omitempty"`
+
+	HeldBack *DeviceHeldBack `json:"held_back,omitempty"`
+}
+
+type DeviceHeldBack struct {
+	Accounts int `json:"accounts,omitempty"`
+	Keys     int `json:"keys,omitempty"`
 }
 
 // MissingProvider is an extension that accounts lent by the home need and the device does not run.

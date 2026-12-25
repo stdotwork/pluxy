@@ -158,6 +158,7 @@ type AttemptFunc func(ctx context.Context, extension string, account protocol.Ac
 type Request struct {
 	LLM           llm.Request
 	Tenant        string
+	Caller        Caller
 	Session       string
 	Parent        func() string
 	Pin           string
@@ -768,6 +769,9 @@ func (c *call) usageLimit(e *llm.Error) *llm.Error {
 	if e.ProviderCode == providerPaidUsage {
 		u.Until = "To go on with paid extra usage until then, turn on spend_paid_usage for the account"
 	}
+	if u.Until == "" && keptForOthers(c.held) {
+		u.Until = "Accounts kept for other tools or keys were not used"
+	}
 	return &llm.Error{Code: llm.CodeQuota, Status: http.StatusTooManyRequests, ProviderCode: "usage_limit_reached",
 		Message: u.Message(), Scope: llm.ScopeCredential, RetryAfterMS: wait, QuotaResetsAt: reset, UsageLimit: u}
 }
@@ -1241,8 +1245,11 @@ func waitingWhy(w WaitingAccount) string {
 	return fmt.Sprintf("it waits for its provider: %s; %s", w.Why, w.Fix)
 }
 
-func (r *Router) notServed(ctx context.Context, model string, leftOut []PlanLeftOut, waiting []WaitingAccount) string {
+func (r *Router) notServed(ctx context.Context, caller Caller, model string, leftOut []PlanLeftOut, waiting []WaitingAccount) string {
 	msg := fmt.Sprintf("no account serves model %q", model)
+	if caller.limited() {
+		msg = fmt.Sprintf("no account this key may use serves model %q", model)
+	}
 	var why []string
 	for _, w := range waiting[:min(len(waiting), maxLeftOutNamed)] {
 		why = append(why, fmt.Sprintf("account %s waits for its provider: %s; %s", w.ID, w.Why, w.Fix))
@@ -1260,7 +1267,7 @@ func (r *Router) notServed(ctx context.Context, model string, leftOut []PlanLeft
 		msg += " (" + strings.Join(why, "; ") + ")"
 	}
 	var names []string
-	for _, m := range r.servedModels(ctx, useNoWait, false) {
+	for _, m := range r.servedModels(ctx, caller, useNoWait, false) {
 		names = append(names, m.ID)
 	}
 	switch {
@@ -1300,6 +1307,8 @@ func heldMessage(held []target, model, pin string) string {
 		verb = "is waiting for your home to send a new sign-in"
 	case HealthBanned:
 		verb = "was closed or put on hold by its provider"
+	case HeldForOthers:
+		verb = "is kept for other tools or keys (only_for and not_for, on the account)"
 	}
 	switch {
 	case pin != "" && model == "":

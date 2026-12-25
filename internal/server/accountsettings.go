@@ -29,6 +29,8 @@ type AccountSettings struct {
 	Weight         *int               `json:"weight,omitempty"`
 	QuotaOnly      bool               `json:"quota_only,omitempty"`
 	SpendPaidUsage bool               `json:"spend_paid_usage,omitempty"`
+	OnlyFor        []string           `json:"only_for,omitempty"`
+	NotFor         []string           `json:"not_for,omitempty"`
 	DisableCooling *bool              `json:"disable_cooling,omitempty"`
 	MaxConcurrency int                `json:"max_concurrency,omitempty"`
 	RequestRetry   *int               `json:"request_retry,omitempty"`
@@ -46,7 +48,7 @@ type AccountSettings struct {
 func (m *Management) AccountSettings(r cred.Record) (AccountSettings, error) {
 	a := r.Account
 	s := AccountSettings{Account: r.ID, Extension: r.Extension, Added: r.CreatedAt.UTC(), Disabled: r.Disabled,
-		Priority: a.Priority, Weight: a.Weight, QuotaOnly: a.QuotaOnly, SpendPaidUsage: a.SpendPaidUsage,
+		Priority: a.Priority, Weight: a.Weight, QuotaOnly: a.QuotaOnly, SpendPaidUsage: a.SpendPaidUsage, OnlyFor: a.OnlyFor, NotFor: a.NotFor,
 		DisableCooling: a.DisableCooling, MaxConcurrency: a.MaxConcurrency, RequestRetry: a.RequestRetry, Prefix: a.Prefix,
 		Models: a.Models, ExcludedModels: a.ExcludedModels, ModelAlias: a.ModelAlias, Timeouts: a.Timeouts,
 		ProxyURL: proxyurl.Redact(a.ProxyURL), ProxyLogin: len(proxyurl.Password(a.ProxyURL)) > 0}
@@ -181,6 +183,7 @@ func (m *Management) checkSettings(rec cred.Record, check func(AccountSettings) 
 
 func (m *Management) restoreAccount(a *route.Account, kept AccountSettings) []string {
 	a.Priority, a.Weight, a.QuotaOnly, a.SpendPaidUsage = kept.Priority, kept.Weight, kept.QuotaOnly, kept.SpendPaidUsage
+	a.OnlyFor, a.NotFor = kept.OnlyFor, kept.NotFor
 	a.DisableCooling, a.MaxConcurrency, a.RequestRetry, a.Prefix = kept.DisableCooling, kept.MaxConcurrency, kept.RequestRetry, kept.Prefix
 	a.Models, a.ExcludedModels, a.ModelAlias, a.Timeouts = kept.Models, kept.ExcludedModels, kept.ModelAlias, kept.Timeouts
 	var notes []string

@@ -132,12 +132,12 @@ home's address now belongs to another computer never sends that computer its tok
 
 | Message | From | Meaning |
 | --- | --- | --- |
-| `{"type": "hello", "core_id", "name", "version", "os"}` | Device first, then home | Who is at each end. The home keeps the name the device linked with |
+| `{"type": "hello", "core_id", "name", "version", "os", "tells"}` | Device first, then home | Who is at each end. `limits` in `tells` says that this side follows [limits on accounts and keys](#limits-on-accounts-and-keys). The home keeps the name the device linked with |
 | `{"type": "ping"}`, `{"type": "pong"}` | Either | Every 30 seconds. The device ends a connection whose ping has no answer within 15 seconds; the home ends one after 90 seconds of silence |
 | `{"type": "unlinked", "reason", "moved_to"}` | Home | The device was removed, the home moved (`moved_to` names the new one), or its core id is not the one it linked with. It deletes its link files |
 | `{"type": "name", "name"}` | Home | The name this device has on its home, sent when it is not the one the device said in `hello` |
 | `{"type": "leases", "accounts", "keep", "now"}` | Home | Every account lent to the device, whole. The device keeps exactly these and the ones `keep` names |
-| `{"type": "keys", "client", "quota"}` | Home | The home's client and quota keys, whole, each `{"id", "sha256", "masked", "label"}`. The example config's public keys are left out |
+| `{"type": "keys", "client", "quota"}` | Home | The home's client and quota keys, whole, each `{"id", "sha256", "masked", "label", "tools", "limit"}`. `tools` are the home's tools that send the key, and `limit` is `{"ends_at", "accounts"}`. The example config's public keys are left out |
 | `{"type": "settings", "format", "config", "packages"}` | Home | The managed settings, whole. `format` is `1`; an unknown format is ignored. `config` (at most 1 MiB) holds `routing` and each extension's `model_alias` and `excluded_models`. `packages` (at most 256) lists `{"id", "enabled", "version", "source"}`; `version` is left out for a trial, and `source` for a package from a folder or file of the home or an address with a sign-in in it |
 | `{"type": "addresses", "addresses"}` | Home | The home's addresses, whole, each `{"url", "kind"}` |
 | `{"type": "usage.ack", "seq"}` | Home | The home stored every record up to `seq`. Sent after each `usage` message and right after `hello` |
@@ -246,6 +246,21 @@ no expiry, or a token valid for more than a day after it was lent. Only a finger
 `DELETE /devices/{id}` returns them as `keys`, including for a device removed while offline. A key
 replaced in pluxy while the device was offline is not listed, since replacing it at the provider
 ended the old one.
+
+## Limits on accounts and keys
+
+`only_for` and `not_for` travel in a lease like `priority`, and a client key's end and accounts in
+`limit` of the `keys` message. Both sides name `limits` in the `tells` of their `hello`. To a device that
+does not, the home sends neither an account with a rule nor a key with a limit, and names neither in
+`keep`, so a device that had one drops it (`internal/link/keptback.go`). `held_back` on the device in
+`GET /devices` counts them. A device moves an account with a rule only to a home that tells `limits`,
+and only when the home has each client key the rule names.
+
+The home's list for a key names accounts by their ID on the home. On a device it opens only lent
+accounts, matched by that ID, since one of the device's own can have the same name. A device with chosen
+accounts gets the list without the others.
+
+A core that goes back to a version without `limits` ignores both.
 
 ## Keys and settings
 

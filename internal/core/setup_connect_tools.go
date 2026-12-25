@@ -82,7 +82,7 @@ func (c *Core) checkAskedModel(ctx context.Context, tool, model string) error {
 			return nil
 		}
 	}
-	served := chatModels(c.ServedModels(ctx))
+	served := chatModels(c.modelsForTool(ctx, tool))
 	i := slices.IndexFunc(served, func(m route.ServedModel) bool { return m.ID == name })
 	if i < 0 {
 		return notServed(model)
@@ -152,7 +152,7 @@ func (c *Core) requireModel(ctx context.Context, id, name, asked string, connect
 	if named || connected || id == "codex" {
 		return nil
 	}
-	if len(usableModels(id, c.ServedModels(ctx))) > 0 {
+	if len(usableModels(id, c.modelsForTool(ctx, id))) > 0 {
 		return nil
 	}
 	code, why := "no_model", "pluxy serves no model yet, and %s needs one to start with: add an account first"

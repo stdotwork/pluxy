@@ -1122,6 +1122,62 @@ test("New key asks for a name, sends it, and shows the key", async () => {
   expect(all(m.root, "form")).toHaveLength(0);
 });
 
+const pick = async (root: FakeNode, label: string, option: string) => {
+  const box = all(root, "button").find(
+    (b) => attribute(b, "role") === "combobox" && attribute(b, "aria-label") === label,
+  );
+  if (!box) throw new Error(`no ${label}`);
+  await press(box);
+  const found = all(root, "div").find(
+    (d) => attribute(d, "role") === "option" && d.textContent.startsWith(option),
+  );
+  if (!found) throw new Error(`no ${option} in ${label}`);
+  await press(found);
+};
+
+test("a New key can stop working in a day", async () => {
+  const w = world();
+  const m = await w.mount(<ToolsPage />);
+  await press(buttonIn(buttonScope(m.root), "New key"));
+  await type(all(m.root, "input")[0] as FakeNode, "sam");
+  await pick(m.root, "Stops working", "In 1 day");
+  const before = Date.now();
+  await submit(all(m.root, "form")[0] as FakeNode);
+  const body = posts(w.calls)[0]?.body as { label: string; ends_at: string; accounts?: string[] };
+  expect(body.label).toBe("sam");
+  expect(body.accounts).toBeUndefined();
+  expect(Math.abs(Date.parse(body.ends_at) - before - 86_400_000)).toBeLessThan(5_000);
+});
+
+test("a key past its end says so and can be given more time", async () => {
+  const w = world({
+    keys: [
+      {
+        id: "k1",
+        masked: "sk-***11",
+        label: "sam",
+        ends_at: "2026-01-01T00:00:00Z",
+        ended: true,
+        accounts: ["a"],
+      },
+      { id: "k2", masked: "sk-***22" },
+    ],
+  });
+  const m = await w.mount(<ToolsPage />);
+  const row = keyRows(m.root)[0] as FakeNode;
+  expect(row.textContent).toContain("Ended");
+  expect(row.textContent).toContain("1 account");
+  await openKeyMenu(row);
+  await press(buttonIn(row, "Give it more time…"));
+  await pick(m.root, "Stops working", "In 1 week");
+  await submit(all(row, "form")[0] as FakeNode);
+  const sent = w.calls.find((c) => c.method === "PATCH");
+  const body = sent?.body as { ends_at: string; accounts: string[] };
+  expect(sent?.path).toBe("/client-keys/k1");
+  expect(body.accounts).toEqual(["a"]);
+  expect(Date.parse(body.ends_at)).toBeGreaterThan(Date.now() + 6 * 86_400_000);
+});
+
 test("a New key that fails keeps the name in the form and says why", async () => {
   const w = world({
     make: () => ({ status: 400, error: { code: "invalid_request", message: "label must be one line" } }),
@@ -1503,9 +1559,11 @@ test("opening the key menu focuses the first item, Arrow keys move in it, and Ca
   await keyDown(menu, "ArrowDown");
   expect(m.document.activeElement).toBe(buttonIn(first, "Rename"));
   await keyDown(menu, "ArrowDown");
+  expect(m.document.activeElement).toBe(buttonIn(first, "End and accounts…"));
+  await keyDown(menu, "ArrowDown");
   expect(m.document.activeElement).toBe(buttonIn(first, "Delete"));
   await keyDown(menu, "ArrowUp");
-  expect(m.document.activeElement).toBe(buttonIn(first, "Rename"));
+  expect(m.document.activeElement).toBe(buttonIn(first, "End and accounts…"));
   await keyDown(menu, "Escape");
   expect(descend(first).filter((n) => attribute(n, "role") === "menu")).toHaveLength(0);
   expect(m.document.activeElement).toBe(keyMenuButton(first));

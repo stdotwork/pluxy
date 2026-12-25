@@ -23,7 +23,8 @@ pluxy route claude-sonnet-4-6
 ```
 
 It lists the accounts in the order they would be tried, with why, and each account left out with its
-reason and when it comes back.
+reason and when it comes back. Some accounts may be [kept for some tools](accounts.md#who-may-use-an-account):
+`--for codex` answers for Codex.
 
 In the panel, **Accounts › Order & fallbacks** draws the same answer. Pick a tool or a model, and it
 shows each account in turn, why it is there, which ones are resting and until when, and what happens

@@ -29,6 +29,8 @@ export function AccountChoice(props: {
   rows: readonly LentRow[];
   limit: readonly string[] | undefined;
   busy: boolean;
+  about?: { all: string; chosen: string };
+  start?: string[];
   onChange: (accounts: string[] | null) => void;
 }) {
   const { rows, limit, busy, onChange } = props;
@@ -43,9 +45,11 @@ export function AccountChoice(props: {
           { value: "chosen", label: t("chosen") },
         ]}
         value={limit ? "chosen" : "all"}
-        onChange={(v) => onChange(v === "all" ? null : rows.map((r) => r.id))}
+        onChange={(v) => onChange(v === "all" ? null : (props.start ?? rows.map((r) => r.id)))}
       />
-      <p class="dpane-quiet">{t(limit ? "chosenAbout" : "allAbout")}</p>
+      <p class="dpane-quiet">
+        {limit ? (props.about?.chosen ?? t("chosenAbout")) : (props.about?.all ?? t("allAbout"))}
+      </p>
       {limit && (
         <ul class="dpane-checks">
           {[...groups.values()].flat().map((row) => (

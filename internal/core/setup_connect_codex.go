@@ -39,7 +39,7 @@ func codexConnectModels(served []route.ServedModel, entries map[string]json.RawM
 
 func (c *Core) CodexModels(ctx context.Context) management.CodexModels {
 	entries := c.codexEntries(ctx)
-	models, _ := codexImportInput(codexConnectModels(c.ServedModels(ctx), entries))["models"].([]map[string]any)
+	models, _ := codexImportInput(codexConnectModels(c.modelsForTool(ctx, "codex"), entries))["models"].([]map[string]any)
 	withCodexEntries(models, entries)
 	return management.CodexModels{Models: models}
 }
