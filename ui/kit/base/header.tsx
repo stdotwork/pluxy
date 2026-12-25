@@ -17,6 +17,7 @@ export function PageHeader(props: {
   view?: ComponentChildren;
   action?: ComponentChildren;
   end?: ComponentChildren;
+  refresh?: ComponentChildren;
   focusable?: boolean;
   titleLabel?: string;
 }) {
@@ -63,6 +64,7 @@ export function PageHeader(props: {
           </span>
         )}
         {props.end && <span class="b-header-end">{props.end}</span>}
+        {props.refresh}
       </div>
     </header>
   );

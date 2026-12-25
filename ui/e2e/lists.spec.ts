@@ -309,7 +309,7 @@ test("Requests: no request leads to a tool, filters with no match can be cleared
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.route("**/v0/management/usage/events?*", (route) => {
     const filtered = new URL(route.request().url()).searchParams.get("model");
-    const events = filtered === null ? [event(2), event(1)] : [];
+    const events = filtered === null ? [event(2), { ...event(1), model: "other-model" }] : [];
     return route.fulfill({ json: { events, next: 1, more: false, lost: false } });
   });
   await openPanel(page, core);
@@ -352,7 +352,8 @@ test("Requests: no request leads to a tool, filters with no match can be cleared
       },
     }),
   );
-  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await goTo(page, "Home");
+  await goTo(page, "Requests");
   const none = page.locator('[data-part="state-pane"]');
   await expect(none).toContainText("No recent requests.");
   await none.getByRole("link", { name: "Connect a tool", exact: true }).click();

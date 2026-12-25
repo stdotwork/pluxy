@@ -3,9 +3,9 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { type ClientTest, problem, type SetupClient } from "../api";
 import { Button, Select, SkeletonRows, StateChip, type Tone } from "../base";
 import { Icon, type IconName } from "../icons";
-import { StaleNotice, StatePane, toolState, tryAgainWord } from "../parts";
-import { requestHref } from "../parts/requestRow";
+import { requestHref, StaleNotice, StatePane, toolState, tryAgainWord } from "../parts";
 import { usePrivacy } from "../privacy";
+import { usePageRefresh, useRefreshSource } from "../refresh";
 import { shownPath } from "../save";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
@@ -18,6 +18,7 @@ import {
   NoteLine,
   type RowNote,
   Steps,
+  scannedAt,
   ToolMark,
   useMadeKeys,
   useToolsState,
@@ -302,7 +303,7 @@ function ChangesSection(props: {
   const { api } = useKit();
   const p = usePrivacy();
   const byPluxy = props.client.connected_by_pluxy === true;
-  const paste = useLoad(() => api.clientPaste(props.client.id, undefined, props.model));
+  const paste = useLoad("clientPaste", () => api.clientPaste(props.client.id, undefined, props.model));
   const askedFor = useRef(props.model);
   useEffect(() => {
     if (askedFor.current === props.model) return;
@@ -477,6 +478,15 @@ function ToolView(props: { id: string }) {
   const agentChoice = useAgentToolsChoice();
   const stepsRef = useRef<HTMLElement>(null);
   const seen = useSeenAt(state.setup.data);
+  usePageRefresh();
+  const answered = useRefreshSource(
+    "setup",
+    async () => (await state.rescan()) !== undefined,
+    scannedAt(state.setup.data),
+  );
+  useEffect(() => {
+    if (!state.scanBusy) answered(state.scanError === undefined && state.setup.phase === "ready");
+  }, [state.scanBusy, state.scanError, state.setup.phase, answered]);
 
   const setup = state.setup;
   const data = setup.data;
@@ -589,7 +599,14 @@ function ToolView(props: { id: string }) {
           {t("noAccount")} <a href="#/add-account">{t("addAccount")}</a>
         </Notice>
       )}
-      {stale && <StaleNotice at={seen} error={p.text(state.scanError ?? setup.error)} onRetry={state.scan} />}
+      {stale && (
+        <StaleNotice
+          of={[{ what: "setup" }]}
+          at={seen}
+          error={p.text(state.scanError ?? setup.error)}
+          onRetry={state.scan}
+        />
+      )}
       <header class="tool-hero" data-part="tool-hero">
         <ToolMark id={client.id} name={name} size="large" />
         <div class="tool-hero-text">

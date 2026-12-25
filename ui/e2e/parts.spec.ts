@@ -80,10 +80,10 @@ for (const theme of THEMES) {
         const s = specimen(page);
 
         await s
-          .getByRole("button", { name: /^Turn on: old/ })
+          .getByRole("button", { name: /^Turn back on: old/ })
           .first()
           .click();
-        await expect(s.locator(".fix-error").first()).toBeVisible();
+        await expect(s.locator(".al-fix-error").first()).toBeVisible();
         await s.getByRole("button", { name: "Replace key", exact: true }).click();
         await expect(s.getByText("Replace the key? Every other window signs out.")).toBeVisible();
 
@@ -111,11 +111,7 @@ for (const theme of THEMES) {
         expect(await s.locator(":scope > *").count()).toBe(1);
 
         const squeezed = await page.evaluate(() =>
-          [
-            ...document.querySelectorAll(
-              "#specimen .account-name, #specimen .setting-about, #specimen .request-model",
-            ),
-          ]
+          [...document.querySelectorAll("#specimen .al-name, #specimen .setting-about, #specimen .hr-model")]
             .filter((el) => {
               const em = Number.parseFloat(getComputedStyle(el).fontSize);
               return el.getBoundingClientRect().width + 1 < Math.min(4 * em, el.scrollWidth);
@@ -127,20 +123,6 @@ for (const theme of THEMES) {
         );
         expect(squeezed).toEqual([]);
 
-        const strayDots = await page.evaluate(() => {
-          const out: string[] = [];
-          for (const row of document.querySelectorAll('#specimen [data-part="account-row"]')) {
-            const em = Number.parseFloat(getComputedStyle(row).fontSize);
-            if (row.getBoundingClientRect().width > 52 * em) continue;
-            const word = row.querySelector(".account-word");
-            if (!word) continue;
-            const content = getComputedStyle(word, "::after").content;
-            if (content !== "none") out.push(`${word.textContent}: ${content}`);
-          }
-          return out;
-        });
-        expect(strayDots).toEqual([]);
-
         const small = await page.evaluate(() => {
           const probe = document.createElement("div");
           probe.style.height = "var(--px-size-control)";
@@ -149,7 +131,7 @@ for (const theme of THEMES) {
           probe.remove();
           return [
             ...document.querySelectorAll(
-              '#specimen button, #specimen a[data-part="button"], #specimen a.request-row',
+              '#specimen button, #specimen a[data-part="button"], #specimen a.hr-row',
             ),
           ]
             .map((el) => ({ el, box: el.getBoundingClientRect() }))
@@ -163,24 +145,21 @@ for (const theme of THEMES) {
 
         const texts = s.locator(
           [
-            ".account-name",
-            ".account-word",
-            ".account-provider",
-            ".account-reason",
+            ".al-name",
+            ".al-section-name",
+            ".serving-words",
+            ".al-head",
+            '[data-part="state-chip"]',
+            ".al-sentence",
+            ".al-plain",
             '[data-part="plan-pill"]',
-            ".limit-name",
-            ".limit-left",
-            ".limit-reset",
-            '.limits:not([data-state="read"])',
-            ".account-week",
-            ".fix-error",
-            ".request-time",
-            ".request-model",
-            ".request-account",
-            ".request-key",
-            ".request-tokens",
-            ".request-taken",
-            ".request-result > span",
+            ".b-meter-value",
+            ".b-meter-reset",
+            ".al-fix-error",
+            ".hr-name",
+            ".hr-model",
+            ".hr-account",
+            ".hr-time",
             '[data-part="badge"]',
             ".setting-name",
             ".setting-description",
@@ -192,7 +171,6 @@ for (const theme of THEMES) {
             ".connection-note",
             ".connection-value code",
             ".tool-chip",
-            ".request-chip",
             ".state-pane-title",
             ".b-empty-question",
             ".b-empty-sentence",

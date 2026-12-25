@@ -4,6 +4,7 @@ import type { UsageBucket, UsageGroup, UsageSummary } from "../api/usage";
 import type { UsageEvent, UsageEventsReply, UsageFilters, UsageLeftOut } from "../api/usageEvents";
 import { csvField } from "../csv";
 import type { Reply } from "../host";
+import { splitHash } from "../nav";
 import { backWhen } from "../parts/account";
 import { type FailureGroup, failureGroupCodes, failureWord, isFailureGroup, stateText } from "../states";
 import { strings } from "../strings";
@@ -59,7 +60,7 @@ const t = strings("activity", {
   decisionNone: "Tried {tried}. No account answered.",
   decisionThen: "Tried {tried}. Then {account} answered in {time}.",
   decisionAnswered: "{account} answered in {time}.",
-  detourLater: "5th or later",
+  detourLater: "5th try or later",
   detourFallback: "fallback {step}",
   detourBackup: "via backup",
   hotspotSome: "{count} of the {total} failed requests asked for {model}.",
@@ -125,22 +126,46 @@ export function filtersOf(query: URLSearchParams): Filters {
   };
 }
 
-export function queryOf(f: Filters, trace?: string): string {
+export function queryOf(f: Filters): string {
   const q = new URLSearchParams();
   if (f.failed) q.set("failed", "1");
   if (f.failed && f.reason) q.set("reason", f.reason);
   for (const key of PICKED) if (f[key]) q.set(key, f[key]);
-  if (trace) q.set("trace", trace);
   return q.toString();
 }
 
 export const hasFilters = (f: Filters) => f.failed || PICKED.some((k) => f[k] !== "");
+
+export interface Wanted {
+  trace: string;
+  seq?: number;
+}
+
+export function wantedOf(query: URLSearchParams): Wanted | undefined {
+  const trace = query.get("trace") ?? "";
+  const seq = Number(query.get("seq"));
+  if (Number.isSafeInteger(seq) && seq > 0) return { trace, seq };
+  return trace ? { trace } : undefined;
+}
+
+export function withRequest(query: string, event?: Pick<UsageEvent, "id" | "seq">): string {
+  const q = new URLSearchParams(query);
+  q.delete("trace");
+  q.delete("seq");
+  if (event?.id) q.set("trace", event.id);
+  if (event) q.set("seq", String(event.seq));
+  return q.toString();
+}
+
+export const isWanted = (e: UsageEvent, wanted: Wanted): boolean =>
+  (wanted.seq === undefined || e.seq === wanted.seq) && (!wanted.trace || e.id === wanted.trace);
 
 export const searchOf = (query: URLSearchParams): string => query.get("q") ?? "";
 
 export function withSearch(query: string, search: string): string {
   const q = new URLSearchParams(query);
   if (search.trim() !== "") q.set("q", search);
+  else q.delete("q");
   return q.toString();
 }
 
@@ -187,23 +212,24 @@ export function coreFilters(f: Filters, accounts?: Account[], since = ""): Usage
   };
 }
 
-export function useAddressQuery(): [URLSearchParams, (query: string) => void] {
+export function useAddressQuery(address: string): [URLSearchParams, (query: string) => void] {
   const read = () => {
-    const at = location.hash.indexOf("?");
-    return new URLSearchParams(at < 0 ? "" : location.hash.slice(at + 1));
+    const { path, query } = splitHash(location.hash);
+    return path === address ? new URLSearchParams(query) : undefined;
   };
-  const [query, setQuery] = useState(read);
+  const [query, setQuery] = useState(() => read() ?? new URLSearchParams());
   useEffect(() => {
-    const onHash = () => setQuery(read());
+    const onHash = () => setQuery((shown) => read() ?? shown);
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
-  }, []);
-  const write = useCallback((next: string) => {
-    const at = location.hash.indexOf("?");
-    const path = at < 0 ? location.hash : location.hash.slice(0, at);
-    history.replaceState(null, "", `${path || "#/requests"}${next ? `?${next}` : ""}`);
-    setQuery(new URLSearchParams(next));
-  }, []);
+  }, [address]);
+  const write = useCallback(
+    (next: string) => {
+      history.replaceState(null, "", `#/${address}${next ? `?${next}` : ""}`);
+      setQuery(new URLSearchParams(next));
+    },
+    [address],
+  );
   return [query, write];
 }
 
@@ -366,7 +392,7 @@ export function decisionOf(
     : t("decisionAnswered", { account: name(winner), time: took });
 }
 
-const ORDINALS = ["2nd", "3rd", "4th"];
+const ORDINALS = ["2nd try", "3rd try", "4th try"];
 
 export function detourOf(e: UsageEvent): string | undefined {
   if (e.failed) return undefined;
@@ -542,13 +568,18 @@ export type Found =
   | { unauthorized: true };
 
 export async function readDownTo(
-  trace: string,
+  wanted: Wanted,
   show: number,
   read: (before: number, limit: number) => Promise<Reply<UsageEventsReply>>,
 ): Promise<Found> {
   const all: UsageEvent[] = [];
   let before = 0;
   let more = false;
+  const downTo = (at: number): Found => ({
+    rows: all.slice(0, at + 1),
+    more: more || at < all.length - 1,
+    found: true,
+  });
   for (let page = 0; page < FIND_PAGES; page++) {
     const r = await read(before, FIND_PAGE);
     if (r.status === 401) return { unauthorized: true };
@@ -556,11 +587,13 @@ export async function readDownTo(
     if (why !== undefined || !r.body) return { error: why ?? "" };
     all.push(...r.body.events);
     more = r.body.more;
-    const at = all.findIndex((e) => e.id === trace);
-    if (at >= 0) return { rows: all.slice(0, at + 1), more: more || at < all.length - 1, found: true };
+    const at = all.findIndex((e) => isWanted(e, wanted));
+    if (at >= 0) return downTo(at);
     if (!more || r.body.events.length === 0) break;
     before = r.body.next;
   }
+  const traced = wanted.trace ? all.findIndex((e) => e.id === wanted.trace) : -1;
+  if (traced >= 0) return downTo(traced);
   return { rows: all.slice(0, show), more: more || all.length > show, found: false };
 }
 

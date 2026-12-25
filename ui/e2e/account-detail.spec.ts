@@ -132,13 +132,14 @@ test("limits show on an account's row and on its page", async ({ page }) => {
   await openAccount(page, "limits-oauth");
   const oauth = page.getByRole("region", { name: "Quota" });
   await expect(oauth.locator('[data-part="limits"]')).toHaveAttribute("data-state", "read");
-  await expect(oauth.locator(".account-read")).toHaveAttribute("title", /Read at \d{1,2}:\d\d/);
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  await expect(refresh).toHaveAttribute("title", /last updated .*\d{1,2}:\d\d/);
   const read = page.waitForRequest(
     (r) => r.method() === "GET" && new URL(r.url()).pathname.endsWith("/accounts/limits-oauth/quota"),
   );
-  await oauth.getByRole("button", { name: "Refresh", exact: true }).click();
+  await refresh.click();
   await read;
-  await expect(oauth.locator(".account-read")).toHaveAttribute("title", /Read at \d{1,2}:\d\d/);
+  await expect(oauth.locator('[data-part="limits"]')).toHaveAttribute("data-state", "read");
 });
 
 test("an account from the settings file leads to it; a signed-in one renews and signs in again", async ({
@@ -267,7 +268,7 @@ test("an address of an account pluxy does not have says so and leads back", asyn
 test.describe("with the clock fixed at midday", () => {
   test.use({ timezoneId: "UTC" });
 
-  test("the account page shows mark, plan pill, full-width limits with reset times and pace, and fits narrow windows", async ({
+  test("the account page shows mark, plan pill, full-width limits with reset times, and fits narrow windows", async ({
     page,
   }) => {
     await page.clock.setFixedTime(midday);
@@ -322,9 +323,7 @@ test.describe("with the clock fixed at midday", () => {
       "aria-valuetext",
       /Resets in 2h, \d{1,2}:\d\d(?:\s?[AP]M)?/,
     );
-    await expect(limits).toContainText(/At this pace it runs out .* before it resets\./);
-    await expect(limits).not.toContainText("At this pace it lasts until reset.");
-    await expect(limits.locator(".account-limit-pace")).toHaveCount(1);
+    await expect(limits).not.toContainText(/at this pace|runs out (at|in|within) /i);
     await expect(limits).toContainText("$42.10 left");
 
     for (const width of [1440, 820, 560]) {

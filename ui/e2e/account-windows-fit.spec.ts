@@ -70,7 +70,9 @@ function measure(page: Page): Promise<Fit[]> {
       .map((el) => {
         const box = el.getBoundingClientRect();
         const shown = [...el.childNodes].filter((n) =>
-          n instanceof Element ? !n.classList.contains("sr-only") : (n.textContent ?? "").trim() !== "",
+          n instanceof Element
+            ? !n.classList.contains("sr-only") && n.getClientRects().length > 0
+            : (n.textContent ?? "").trim() !== "",
         );
         const rects = shown.map((n) => {
           const range = document.createRange();
@@ -120,7 +122,7 @@ async function expectWhole(page: Page, where: string, shows?: RegExp) {
 }
 
 async function expectAligned(page: Page) {
-  const positions = await page.locator(".accounts-pool:has(> .al-rows[data-headed])").evaluateAll((groups) =>
+  const positions = await page.locator(".al-section:has(> .al-rows[data-headed])").evaluateAll((groups) =>
     groups.map((group) => {
       const edges = (selector: string) =>
         [...group.querySelectorAll(selector)].slice(0, 2).map((el) => {
@@ -200,4 +202,48 @@ for (const view of WIDTHS) {
       });
     }
   }
+}
+
+for (const width of [390, 1280]) {
+  test(`sign-in choices and a subscription's end sit inside their cards at ${width}px wide`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await openPanel(page, core, "/panel/#/accounts/codex-old/sign-in");
+    await signIn(page, core);
+    const choices = page.getByRole("list", { name: "How to sign in" }).getByRole("listitem");
+    await expect(choices).toHaveCount(3);
+    const look = await choices.evaluateAll((items) =>
+      items.map((item) => {
+        const row = item.querySelector(".method-row");
+        if (!row) throw new Error("no sign-in choice row");
+        const outer = item.getBoundingClientRect();
+        const inner = row.getBoundingClientRect();
+        return {
+          inset: inner.left - outer.left >= 12 && outer.right - inner.right >= 12,
+          divider: getComputedStyle(item).borderTopWidth,
+        };
+      }),
+    );
+    expect(look).toEqual([
+      { inset: true, divider: "0px" },
+      { inset: true, divider: "1px" },
+      { inset: true, divider: "1px" },
+    ]);
+
+    await page.goto(`${core.base}/panel/#/accounts/home-max`);
+    const limits = page.locator('[data-part="limits"]');
+    const ends = limits.getByText("Subscription ends");
+    await expect(ends).toBeVisible();
+    const foot = limits.locator(".account-limits-foot");
+    await expect(foot).toHaveCSS("border-top-width", "1px");
+    const [card, line, label] = await Promise.all([
+      limits.boundingBox(),
+      ends.boundingBox(),
+      limits.getByText("Weekly limit").first().boundingBox(),
+    ]);
+    if (!card || !line || !label) throw new Error("the quota card is not drawn");
+    expect(line.x).toBeCloseTo(label.x, 0);
+    expect(card.y + card.height - (line.y + line.height)).toBeGreaterThanOrEqual(12);
+  });
 }

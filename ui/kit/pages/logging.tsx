@@ -127,7 +127,7 @@ function ShowSetting(props: { name: string; n: number }) {
 }
 
 function useShownSetting(): { key: string; n: number } {
-  const [query, setQuery] = useAddressQuery();
+  const [query, setQuery] = useAddressQuery("settings/logging");
   const asked = query.get(SHOW) ?? "";
   const [shown, setShown] = useState({ key: "", n: 0 });
   useEffect(() => {

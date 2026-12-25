@@ -1,20 +1,9 @@
 @layer kit {
   .accounts-page {
-    --acc-rule: color-mix(in srgb, var(--px-color-card-border) 70%, transparent);
-    --al-cols: [pick] 0 [who] minmax(0, 17rem) [body] minmax(0, 1fr) [act] auto;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: calc(var(--b-s) * 5);
     min-width: 0;
-    container-type: inline-size;
-  }
-
-  .accounts-page[data-selecting] {
-    --al-cols: [pick] 24px [who] minmax(0, 17rem) [body] minmax(0, 1fr) [act] auto;
-  }
-
-  .accounts-page[data-stale] :is(.al-window, .al-mark, .accounts-section-head .provider-mark) {
-    opacity: 0.6;
   }
 
   .accounts-top {
@@ -66,6 +55,21 @@
     outline-offset: 1px;
   }
 
+  .accounts-fact[data-part="account-provider-pick"] {
+    max-width: 100%;
+  }
+
+  .accounts-fact-name {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .accounts-fact > .icon {
+    flex: none;
+    color: var(--px-color-text-muted);
+  }
+
   .accounts-fact-n {
     color: var(--px-color-text-muted);
     font-weight: 400;
@@ -81,369 +85,47 @@
   }
 
   .accounts-find {
-    width: min(13rem, 100%);
-  }
-
-  .accounts-sections {
-    display: grid;
-    gap: calc(var(--b-s) * 5);
-  }
-
-  .accounts-section {
-    min-width: 0;
-    overflow: hidden;
-    border: var(--px-shape-border) solid var(--px-color-card-border);
-    border-radius: var(--px-shape-radius-card);
-    background: var(--px-color-card);
-  }
-
-  .accounts-section-head {
-    display: flex;
-    align-items: center;
-    gap: calc(var(--b-s) * 2.5);
-    min-height: 48px;
-    padding: calc(var(--b-s) * 2) calc(var(--b-s) * 4);
-    border-bottom: var(--px-shape-border) solid var(--acc-rule);
-  }
-
-  .accounts-section-name {
-    margin: 0;
-    font-size: 14px;
-    font-weight: var(--px-font-weight-strong);
-    line-height: 20px;
-  }
-
-  .accounts-section-meta {
-    color: var(--px-color-text-muted);
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .accounts-section-add {
-    display: inline-grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    margin-inline-start: auto;
-    border-radius: var(--px-shape-radius);
-    color: var(--px-color-text-muted);
-  }
-
-  .accounts-section-add:hover {
-    background: var(--px-color-row-hover);
-    color: var(--px-color-text);
-  }
-
-  .accounts-pool + .accounts-pool {
-    border-top: var(--px-shape-border) solid var(--acc-rule);
-  }
-
-  .accounts-pool-head {
-    display: grid;
-    grid-template-columns: var(--al-cols);
-    column-gap: calc(var(--b-s) * 3);
-    align-items: end;
-    padding: calc(var(--b-s) * 2.5) calc(var(--b-s) * 4) 0;
-  }
-
-  .accounts-pool-title {
-    grid-column: pick / body;
-    margin: 0;
-    color: var(--px-color-text-muted);
-    font-size: 12px;
-    font-weight: var(--px-font-weight-medium);
-    line-height: 16px;
-  }
-
-  .al-head,
-  .al-windows {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: calc(var(--b-s) * 6);
+    flex: 0 1 13rem;
+    width: 13rem;
     min-width: 0;
   }
 
-  .al-head {
-    grid-column: body;
-    color: var(--px-color-text-muted);
-    font-size: 12px;
-    line-height: 16px;
-  }
-
-  .al-rows[data-headed] .b-meter-label {
-    display: none;
-  }
-
-  .al-rows {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .al-row {
-    position: relative;
-    display: grid;
-    grid-template-columns: var(--al-cols);
-    column-gap: calc(var(--b-s) * 3);
-    row-gap: var(--b-s);
-    align-items: center;
-    min-height: 48px;
-    padding: calc(var(--b-s) * 2) calc(var(--b-s) * 4);
-  }
-
-  .al-row + .al-row {
-    border-top: var(--px-shape-border) solid var(--acc-rule);
-  }
-
-  .al-row:hover {
-    background: var(--px-color-row-hover);
-  }
-
-  .al-row:has(.al-name:focus-visible) {
-    outline: 2px solid var(--px-color-focus);
-    outline-offset: -2px;
-  }
-
-  .al-row[data-selected] {
-    background: color-mix(in srgb, var(--px-color-accent) 8%, transparent);
-  }
-
-  .al-row .al-name::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-  }
-
-  .al-row .al-name:focus-visible {
-    outline: none;
-  }
-
-  .al-row :is(.al-pick, .al-act, .al-body a, .al-note a, .b-plan, .b-chip) {
-    position: relative;
-    z-index: 1;
-  }
-
-  .al-row[data-group="off"] :is(.al-name, .b-plan) {
-    color: var(--px-color-text-muted);
-  }
-
-  .al-row[data-group="off"] .b-plan,
   .ac-card[data-group="off"] .b-plan {
     filter: grayscale(1);
   }
 
-  .al-pick {
-    grid-column: pick;
-    display: inline-grid;
-    place-items: center;
-    width: 24px;
-    height: 24px;
-  }
-
-  .al-who {
-    grid-column: who;
-    display: flex;
-    align-items: center;
-    gap: calc(var(--b-s) * 2);
-    min-width: 0;
-  }
-
-  .al-mark {
-    display: inline-grid;
-    flex: none;
-    place-items: center;
-    width: 14px;
-    height: 14px;
-    color: var(--px-color-text-muted);
-  }
-
-  .al-mark[data-tone="good"] {
-    color: var(--px-color-ok);
-  }
-
-  .al-mark[data-tone="warn"] {
-    color: var(--px-color-warn);
-  }
-
-  .al-mark[data-tone="bad"] {
-    color: var(--px-color-danger);
-  }
-
-  .al-mark-dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: currentColor;
-  }
-
-  .al-mark:is([data-group="off"], [data-group="unchecked"], [data-group="aside"]) .al-mark-dot {
-    background: transparent;
-    box-shadow: inset 0 0 0 1.5px currentColor;
-  }
-
-  .al-name {
-    min-width: 0;
-    overflow: hidden;
-    color: var(--px-color-text);
-    font-weight: var(--px-font-weight-medium);
-    text-decoration: none;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .al-body {
-    grid-column: body;
-    min-width: 0;
-  }
-
-  .al-plain {
-    color: var(--px-color-text-muted);
-    font-size: 13px;
-  }
-
-  .al-note {
-    grid-column: body / span 2;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: calc(var(--b-s) * 3);
-    min-width: 0;
-  }
-
-  .al-body ~ .al-note {
-    grid-row: 2;
-    grid-column: body / -1;
-    justify-content: flex-start;
-  }
-
-  .al-body ~ .al-note .al-status {
+  .accounts-page[data-selecting] .al-act {
     display: none;
   }
 
-  .al-row[data-group="waiting"] .al-body ~ .al-note:not(:has(.al-moving)) {
-    display: none;
-  }
-
-  .accounts-page[data-selecting] .al-note .al-act {
-    display: none;
-  }
-
-  .al-status {
-    display: flex;
-    align-items: center;
-    gap: calc(var(--b-s) * 2);
-    min-width: 0;
-  }
-
-  .al-sentence {
-    min-width: 0;
-    overflow: hidden;
-    color: var(--px-color-text-muted);
-    font-size: 13px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .al-act {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: calc(var(--b-s) * 2);
-  }
-
-  .al-act:empty {
-    display: none;
-  }
-
-  .al-moving {
-    color: var(--px-color-text-muted);
-    font-size: 12px;
-  }
-
-  .al-fix {
-    display: grid;
-    justify-items: end;
-    gap: 2px;
-  }
-
-  .al-fix-error {
-    max-width: 18rem;
-    color: var(--px-color-danger);
-    font-size: 12px;
-  }
-
-  @container (max-width: 620px) {
-    .accounts-page,
-    .accounts-page[data-selecting] {
-      --al-cols: [pick] 0 [who] minmax(0, 1fr) [body] 0 [act] auto;
-    }
-
-    .accounts-page[data-selecting] {
-      --al-cols: [pick] 24px [who] minmax(0, 1fr) [body] 0 [act] auto;
-    }
-
-    .al-head {
-      display: none;
-    }
-
-    .al-rows[data-headed] .b-meter-label {
-      display: block;
-    }
-
-    .al-body,
-    .al-note,
-    .al-body ~ .al-note {
-      grid-row: auto;
-      grid-column: who / -1;
-    }
-
-    .al-windows {
-      grid-template-columns: minmax(0, 1fr);
-      row-gap: calc(var(--b-s) * 1.5);
-    }
-
-    .accounts-tools {
-      margin-inline-start: 0;
-    }
-  }
-
-  .accounts-page[data-view="cards"] .accounts-section {
+  .accounts-page[data-view="cards"] .al-section {
     overflow: visible;
     border: 0;
     background: none;
     box-shadow: none;
   }
 
-  .accounts-page[data-view="cards"] .accounts-sections {
+  .accounts-page[data-view="cards"] .al-sections {
     gap: calc(var(--b-s) * 7);
   }
 
-  .accounts-page[data-view="cards"] .accounts-section-head {
+  .accounts-page[data-view="cards"] .al-section-head {
     padding: 0 0 calc(var(--b-s) * 2);
+    border: 0;
     background: none;
-  }
-
-  .accounts-page[data-view="cards"] .accounts-pool {
-    grid-template-columns: minmax(0, 1fr);
-    padding: 0 0 calc(var(--b-s) * 2);
-  }
-
-  .accounts-page[data-view="cards"] .accounts-pool + .accounts-pool {
-    border-top: 0;
-  }
-
-  .accounts-page[data-view="cards"] .accounts-pool-head {
-    padding-inline: calc(var(--b-s) * 0.5);
   }
 
   .ac-cards {
     display: grid;
-    grid-column: 1 / -1;
-    grid-template-columns: repeat(auto-fill, minmax(16.5rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 16.5rem), 1fr));
     gap: calc(var(--b-s) * 3);
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+
+  .ac-cards + .ac-cards {
+    margin-top: calc(var(--b-s) * 3);
   }
 
   .ac-card {
@@ -484,56 +166,32 @@
     min-width: 0;
   }
 
-  .ac-card-top .b-pill,
-  .ac-card-top .b-chip {
-    flex: none;
-  }
-
-  .ac-card-head {
-    display: flex;
-    flex: 1;
-    align-items: center;
-    gap: calc(var(--b-s) * 2);
-    min-width: 0;
-    color: var(--px-color-text);
-    text-decoration: none;
-  }
-
   .ac-card-name {
     min-width: 0;
     overflow: hidden;
+    color: var(--px-color-text);
+    text-decoration: none;
     font-weight: var(--px-font-weight-medium);
     white-space: nowrap;
     text-overflow: ellipsis;
   }
 
-  .ac-card-head:hover .ac-card-name {
+  .ac-card-name:hover {
     text-decoration: underline;
     text-underline-offset: 2px;
   }
 
-  .ac-card-windows {
-    display: grid;
-    gap: calc(var(--b-s) * 3);
+  .ac-card .al-windows {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: calc(var(--b-s) * 3);
   }
 
-  .ac-card .al-window {
-    grid-template-columns: auto minmax(0, 1fr);
-    grid-template-areas:
-      "label reset"
-      "left track";
-    column-gap: calc(var(--b-s) * 3);
-    row-gap: calc(var(--b-s) * 1);
+  .ac-card .al-body:not(:has(*)) {
+    display: none;
   }
 
-  .ac-card .al-status {
-    flex-wrap: wrap;
-  }
-
-  .ac-card-quiet {
-    margin: 0;
-    color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-small);
+  .ac-card .al-sentence {
+    white-space: normal;
   }
 
   .ac-card-fix {
@@ -606,5 +264,25 @@
 
   .accounts-skeleton-row {
     height: 48px;
+  }
+
+  @container (max-width: 620px) {
+    .accounts-page[data-selecting] .al-row {
+      grid-template-columns: [pick] 32px [who] minmax(0, 1fr) [state] auto [body act];
+    }
+
+    .accounts-tools {
+      width: 100%;
+      margin-inline-start: 0;
+    }
+
+    .accounts-find {
+      flex: 1 1 100%;
+    }
+
+    .accounts-find > .b-search,
+    .accounts-find input[type="search"] {
+      width: 100%;
+    }
   }
 }

@@ -200,7 +200,6 @@ test("a row opens in the side pane to why it went where it did, and its trace li
   await expect(ok.getByRole("button", { expanded: false })).toBeFocused();
   try {
     await core.mgmt("PATCH", "/settings", { logs: { request_log: true } });
-    await page.getByRole("button", { name: "Refresh", exact: true }).click();
     await row(page, trace.ok ?? "")
       .getByRole("button", { expanded: false })
       .click();
@@ -252,8 +251,8 @@ test("a request that fell back says how many accounts failed, and its row what e
   await page.goto(`${core.base}/panel/#/requests`);
   const request = row(page, answered.trace);
   await expect(request).toContainText("tries-second");
-  await expect(request.locator(".word-chip")).toHaveText("2nd");
-  await expect(request.locator(".word-chip")).toHaveAttribute("title", "after 1 other");
+  await expect(request.locator(".req-detour")).toHaveText("2nd try");
+  await expect(request.locator(".req-detour")).toHaveAttribute("title", "after 1 other");
   await request.getByRole("button", { expanded: false }).click();
   await expect(pane(page)).toContainText(/Tried tries-first: .+\. Then tries-second answered in /);
   await expect(pane(page)).toContainText(
@@ -556,7 +555,7 @@ test("the tool and model stay readable beside a failure on a phone", async ({ pa
   await expect
     .poll(() =>
       request
-        .locator(".req-source, .req-model")
+        .locator(".req-source, .req-model-name")
         .evaluateAll((els) => els.map((el) => el.scrollWidth <= el.clientWidth + 1)),
     )
     .toEqual([true, true]);
@@ -576,9 +575,7 @@ test("the tool and model stay readable beside a failure on a phone", async ({ pa
   await expect(detail).toHaveCount(0);
 });
 
-test("a narrow Requests list keeps the detour chip visible and shrinks the account name", async ({
-  page,
-}) => {
+test("a narrow Requests list keeps the detour visible and shrinks the account name", async ({ page }) => {
   const long = "alpha-shared-research-workspace-account-with-a-deliberately-very-long-name-0123456789";
   await page.route("**/v0/management/usage/events?*", (route) =>
     route.fulfill({
@@ -611,14 +608,14 @@ test("a narrow Requests list keeps the detour chip visible and shrinks the accou
   await page.goto(`${core.base}/panel/#/requests`);
   const listWidth = await page.locator(".activity-list").evaluate((el) => el.getBoundingClientRect().width);
   expect(listWidth).toBeLessThanOrEqual(520);
-  const chip = rows(page).first().locator(".req-sub .word-chip");
+  const chip = rows(page).first().locator(".req-detour");
   await expect(chip).toBeVisible();
   await expect(chip).toHaveText("via backup");
   const layout = await rows(page)
     .first()
     .evaluate((tr) => {
       const name = tr.querySelector<HTMLElement>(".req-account-name");
-      const chipEl = tr.querySelector<HTMLElement>(".req-sub .word-chip");
+      const chipEl = tr.querySelector<HTMLElement>(".req-detour");
       return {
         nameShrunk: name ? name.scrollWidth > name.clientWidth : false,
         chipFits: chipEl ? chipEl.scrollWidth <= chipEl.clientWidth + 1 : false,

@@ -1,0 +1,442 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+here="$(cd -P "$(dirname "$(readlink -f "$0")")" && pwd)"
+skill="$(dirname "$here")"
+
+usage() {
+  cat <<'EOF'
+pv new [<checkout>]          make a run folder and print the export PV_RUN=... line to run
+pv build [options]           build the panel, pluxy and the test harnesses into the run
+    --bundled[=<ext>,...]    also pack provider extensions, all or the named ones, for up-bare
+    --unstamped              leave the bundled index's digest out of pluxy: its packages read Unverified
+    --clients                also build (cargo) and pack the coding-tool add-ons
+pv up [panelcore flags]      start a core with fake providers and seeded accounts
+pv up-bare [serve flags]     pluxy init, then pluxy serve on a free port; refuses -config
+pv up-linked [<devices>]     start a home with linked devices (1 by default)
+pv doctor                    check that this run's core is up, healthy and its own
+pv cli <name> -- <args>      run pluxy <args> against the core and record it; refuses --url, --config and --key
+pv run <name> -- <cmd...>    run a command with PV_BASE, PV_KEY and PV_CLIENT_KEY set, and record it
+pv panel <journey.ts>...     drive the web panel in headless Chromium (PV_SCHEME=dark, PV_WIDTH=<px>)
+pv collect                   copy the core's logs, usage, state and redacted config into the evidence
+pv down                      stop what this run started and keep the evidence
+
+PV_CORE=device-1 aims doctor, cli, run, panel and collect at a linked device.
+EOF
+}
+
+die() { echo "pv: $*" >&2; exit 1; }
+
+need_run() {
+  [[ -n "${PV_RUN:-}" && -f "$PV_RUN/checkout" ]] || die "PV_RUN is not a run folder: run pv new and export the line it prints"
+  checkout="$(cat "$PV_RUN/checkout")"
+  core_json="$PV_RUN/${PV_CORE:-core}.json"
+  export GOTOOLCHAIN="${GOTOOLCHAIN:-go$(awk '/^go /{print $2; exit}' "$checkout/go.mod")}"
+}
+
+json_get() { python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get(sys.argv[2],""))' "$1" "$2"; }
+
+port_of() { local b="${1#*://}"; b="${b%%/*}"; echo "${b##*:}"; }
+
+process_field() { sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f"$2"; }
+parent_of() { process_field "$1" 2; }
+start_time() { process_field "$1" 20; }
+
+record_process() { echo "$2 $(start_time "$2")" >"$PV_RUN/$1.pid"; }
+
+recorded_pid() {
+  local pid started
+  [[ -f "$PV_RUN/$1.pid" ]] || return 0
+  read -r pid started <"$PV_RUN/$1.pid"
+  [[ -z "$started" || "$(start_time "$pid")" != "$started" ]] || echo "$pid"
+}
+
+started_by_run() {
+  local pid="$1" ours
+  ours=" $(recorded_pid harness) $(recorded_pid bare) "
+  while [[ -n "$pid" && "$pid" -gt 1 ]]; do
+    [[ "$ours" != *" $pid "* ]] || return 0
+    pid="$(parent_of "$pid")"
+  done
+  return 1
+}
+
+listeners_on() { ss -Hltnp "sport = :$1" 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u || true; }
+
+port_problem() {
+  local pids pid
+  pids="$(listeners_on "$1")"
+  [[ -n "$pids" ]] || { echo "no process of yours listens on port $1"; return; }
+  for pid in $pids; do
+    started_by_run "$pid" || { echo "port $1 belongs to pid $pid, which this run did not start"; return; }
+  done
+}
+
+scrub_env() {
+  local name go_caches
+  go_caches="$(cd "$checkout" && go env GOCACHE GOMODCACHE)"
+  { read -r GOCACHE; read -r GOMODCACHE; } <<<"$go_caches"
+  export GOCACHE GOMODCACHE
+  for name in $(compgen -e); do
+    case "$name" in
+      HOME | PATH | USER | LOGNAME | SHELL | TERM | TMPDIR | TZ | LANG | LC_* | GOROOT | GOPATH | GOFLAGS | GOPROXY | GOTOOLCHAIN | GOTMPDIR | GOCACHE | GOMODCACHE | PV_* | PLUXY_TEST_* | PLAYWRIGHT_*) ;;
+      *) unset "$name" ;;
+    esac
+  done
+}
+
+isolate_home() {
+  scrub_env
+  export HOME="$PV_RUN/home" XDG_CONFIG_HOME="$PV_RUN/home/.config" XDG_DATA_HOME="$PV_RUN/home/.local/share" \
+    XDG_STATE_HOME="$PV_RUN/home/.local/state" XDG_CACHE_HOME="$PV_RUN/home/.cache" PLUXY_HOME="$PV_RUN/home/pluxy" \
+    CODEX_HOME="${PV_CODEX_HOME:-$PV_RUN/home/.codex}" CLAUDE_CONFIG_DIR="${PV_CLAUDE_CONFIG_DIR:-$PV_RUN/home/.claude}" \
+    PLUXY_TAILSCALE="${PV_TAILSCALE:-$PV_RUN/no-tailscale}" PATH="$PV_RUN/bin:$PATH"
+}
+
+aim_at_core() {
+  local base key problem
+  isolate_home
+  [[ -f "$core_json" ]] || return 0
+  base="$(json_get "$core_json" base)"
+  problem="$(port_problem "$(port_of "$base")")"
+  [[ -z "$problem" ]] || die "refusing to drive $base: $problem"
+  key="$(json_get "$core_json" key)"
+  export PLUXY_URL="$base" PLUXY_MANAGEMENT_KEY="$key" PV_BASE="$base" PV_KEY="$key" \
+    PV_CLIENT_KEY="$(json_get "$core_json" client_key)" PV_CONFIG="$(json_get "$core_json" config)"
+}
+
+refuse_other_target() {
+  local arg name
+  for arg in "$@"; do
+    [[ "$arg" == -* ]] || continue
+    name="${arg#-}"
+    name="${name#-}"
+    name="${name%%=*}"
+    case "$name" in
+      url | config | key) die "refusing --$name: it would aim pluxy at something other than this run's core" ;;
+    esac
+  done
+}
+
+is_own_config() {
+  [[ -n "$1" && -f "$core_json" ]] || return 1
+  [[ "$(cd "$PV_RUN/cwd" && realpath -m -s -- "$1")" == "$(realpath -m -s -- "$(json_get "$core_json" config)")" ]]
+}
+
+refuse_init_of_other_config() {
+  local config
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      -config | --config) config="${2:-}"; shift ;;
+      -config=* | --config=*) config="${1#*=}" ;;
+      *) refuse_other_target "$1"; shift; continue ;;
+    esac
+    is_own_config "$config" || die "refusing pluxy init -config '$config': it is not the config of this run's core"
+    shift
+  done
+}
+
+need_core() { [[ -f "$core_json" ]] || die "no ${PV_CORE:-core} in this run: pv up, up-bare or up-linked first"; }
+
+record_checkout() {
+  git -C "$checkout" rev-parse HEAD >"$PV_RUN/commit"
+  git -C "$checkout" status --porcelain >"$PV_RUN/dirty"
+}
+
+cmd_new() {
+  checkout="${1:-$(git rev-parse --show-toplevel)}"
+  [[ -f "$checkout/go.mod" && -d "$checkout/tests/e2e/panelcore" ]] || die "$checkout is not a pluxy checkout"
+  checkout="$(cd -P "$checkout" && pwd)"
+  PV_RUN="$(mktemp -d "${TMPDIR:-/tmp}/pluxy-verify.XXXXXX")"
+  mkdir -p "$PV_RUN/bin" "$PV_RUN/home" "$PV_RUN/cwd" "$PV_RUN/evidence"
+  echo "$checkout" >"$PV_RUN/checkout"
+  record_checkout
+  echo "export PV_RUN=$PV_RUN"
+}
+
+build_clients() {
+  local platform="$1" manifest program programs=() target="${PV_CARGO_TARGET:-$checkout/coding-tools/target}"
+  for manifest in "$checkout"/coding-tools/*/pluxy-extension.json; do
+    program="$(python3 -I - "$manifest" "$platform" <<'EOF'
+import json, os, sys
+manifest = json.load(open(sys.argv[1]))
+if manifest.get("kind") == "client":
+    print(os.path.basename(manifest.get("app", {}).get("programs", {}).get(sys.argv[2], "")))
+EOF
+)"
+    [[ -z "$program" ]] || programs+=("$program")
+  done
+  (cd "$checkout/coding-tools" && CARGO_TARGET_DIR="$target" cargo build --locked "${programs[@]/#/--bin=}")
+  mkdir -p "$PV_RUN/clients/${platform/\//-}"
+  for program in "${programs[@]}"; do cp "$target/debug/$program" "$PV_RUN/clients/${platform/\//-}/"; done
+  echo "pv: built the coding-tool add-ons: ${programs[*]}"
+}
+
+cmd_build() {
+  need_run
+  local bundled="" stamped=1 clients=0 platform digest pack=() ldflags=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --bundled) bundled=all ;;
+      --bundled=*) bundled="${1#--bundled=}" ;;
+      --unstamped) stamped=0 ;;
+      --clients) clients=1 ;;
+      *) die "unknown build option $1 (pv help)" ;;
+    esac
+    shift
+  done
+  [[ -n "$bundled" || ($stamped == 1 && $clients == 0) ]] || die "--unstamped and --clients need --bundled"
+  record_checkout
+  cd "$checkout"
+  go generate ./internal/panel
+  if [[ -n "$bundled" ]]; then
+    platform="$(go env GOOS)/$(go env GOARCH)"
+    pack=(-out "$PV_RUN/bin" -platforms "$platform")
+    [[ "$bundled" == all ]] || pack+=(-extensions "$bundled")
+    if [[ $clients == 1 ]]; then
+      build_clients "$platform"
+      pack+=(-clients "$PV_RUN/clients")
+    fi
+    go run ./cmd/pluxy-pack "${pack[@]}"
+    if [[ $stamped == 1 ]]; then
+      digest="$(sha256sum "$PV_RUN/bin/bundled/index.json")"
+      ldflags=(-ldflags "-X $(go list -m)/internal/buildinfo.BundledIndex=${digest%% *}")
+    fi
+  fi
+  go build "${ldflags[@]}" -o "$PV_RUN/bin/pluxy" ./cmd/pluxy
+  go build -o "$PV_RUN/bin/" ./tests/e2e/panelcore ./tests/e2e/linklab
+  echo "pv: built $checkout at $(cat "$PV_RUN/commit") into $PV_RUN/bin"
+}
+
+need_no_core() {
+  [[ -z "$(recorded_pid harness)$(recorded_pid bare)" ]] || die "this run already has a core: pv down first"
+}
+
+start_harness() {
+  local program="$1" limit="${PV_READY_SECONDS:-240}" stdin_holder harness
+  [[ -x "$PV_RUN/bin/$program" ]] || die "run pv build first"
+  need_no_core
+  rm -f "${PV_RUN:?}/stdin" "${PV_RUN:?}/ready.json"
+  mkfifo "$PV_RUN/stdin"
+  setsid sleep infinity >"$PV_RUN/stdin" </dev/null 2>/dev/null &
+  stdin_holder=$!
+  (scrub_env && cd "$checkout" && exec setsid "$PV_RUN/bin/$program" "${@:2}" <"$PV_RUN/stdin" >"$PV_RUN/ready.json" 2>"$PV_RUN/core.log") &
+  harness=$!
+  record_process stdin-holder "$stdin_holder"
+  record_process harness "$harness"
+  echo "$*" >"$PV_RUN/mode"
+  for ((i = 0; i < limit; i++)); do
+    if grep -qs '"base"' "$PV_RUN/ready.json"; then return 0; fi
+    [[ -n "$(recorded_pid harness)" ]] || break
+    sleep 1
+  done
+  tail -20 "$PV_RUN/core.log" >&2
+  cmd_down >&2
+  die "$program exited or was not ready within ${limit}s (log: $PV_RUN/core.log)"
+}
+
+cmd_up() {
+  need_run
+  start_harness panelcore "$@"
+  head -1 "$PV_RUN/ready.json" >"$PV_RUN/core.json"
+  echo "pv: core ready at $(json_get "$PV_RUN/core.json" base); log $PV_RUN/core.log"
+}
+
+cmd_up_linked() {
+  need_run
+  start_harness linklab -devices "${1:-1}"
+  python3 -I - "$PV_RUN" <<'EOF'
+import json, os, sys
+run = sys.argv[1]
+lab = json.load(open(os.path.join(run, "ready.json")))
+for name, core in [("core", lab["home"])] + [(d["name"], d) for d in lab["devices"]]:
+    aim = {"base": core["base"], "key": core["management_key"], "client_key": core["client_key"], "config": core["config"]}
+    with open(os.path.join(run, name + ".json"), "w") as f:
+        json.dump(aim, f)
+    print(f"pv: {'home' if name == 'core' else name} ready at {core['base']}")
+print(f"pv: lab control at {lab['control']}")
+EOF
+}
+
+cmd_up_bare() {
+  need_run
+  refuse_other_target "$@"
+  local config="$PV_RUN/bare/config.json" log="$PV_RUN/bare/core.log" address=""
+  [[ -x "$PV_RUN/bin/pluxy" ]] || die "run pv build first"
+  need_no_core
+  mkdir -p "$PV_RUN/bare"
+  : >"$log"
+  (
+    isolate_home
+    cd "$PV_RUN/cwd"
+    [[ -f "$config" ]] || "$PV_RUN/bin/pluxy" init -config "$config" -port 0 >"$PV_RUN/bare/init.txt" 2>&1
+    exec setsid "$PV_RUN/bin/pluxy" serve -config "$config" "$@" </dev/null >"$PV_RUN/bare/stdout.log" 2>"$log"
+  ) &
+  record_process bare $!
+  echo "pluxy serve $*" >"$PV_RUN/mode"
+  for ((i = 0; i < 60; i++)); do
+    address="$(sed -n 's/^pluxy: listening on //p' "$log" | head -1)"
+    [[ -z "$address" && -n "$(recorded_pid bare)" ]] || break
+    sleep 1
+  done
+  if [[ -z "$address" ]]; then
+    cat "$PV_RUN/bare/init.txt" "$log" >&2
+    cmd_down >&2
+    die "the core exited or did not listen within 60s"
+  fi
+  python3 -I - "$config" "$address" "$PV_RUN/core.json" <<'EOF'
+import json, os, sys, time
+config_path, address, out = sys.argv[1:]
+config = json.load(open(config_path))
+key = config["management_key"]
+if key.startswith("$2"):
+    local_key = os.path.join(os.path.dirname(config_path), "state", "local-management-key")
+    for _ in range(50):
+        if os.path.exists(local_key):
+            break
+        time.sleep(0.1)
+    key = open(local_key).read().strip()
+with open(out, "w") as f:
+    json.dump({"base": address, "key": key, "client_key": config["client_keys"][0], "config": config_path}, f)
+EOF
+  echo "pv: core ready at $address; config $config; log $log"
+}
+
+cmd_doctor() {
+  need_run
+  need_core
+  local ok=1 base port problem health status
+  fail() { echo "FAIL      $*"; ok=0; }
+  base="$(json_get "$core_json" base)"
+  port="$(port_of "$base")"
+  echo "run:      $PV_RUN ($(cat "$PV_RUN/mode"))"
+  echo "checkout: $checkout at $(cat "$PV_RUN/commit")$([[ ! -s "$PV_RUN/dirty" ]] || echo ' with uncommitted changes')"
+  problem="$(port_problem "$port")"
+  if [[ -n "$problem" ]]; then
+    fail "$problem"
+  else
+    echo "core:     $base, pid $(listeners_on "$port"), started by this run"
+    health="$(curl -s -o /dev/null -w '%{http_code}' "$base/healthz" || true)"
+    if [[ "$health" == 200 ]]; then echo "healthz:  200"; else fail "/healthz answered $health"; fi
+    if status="$(aim_at_core && cd "$PV_RUN/cwd" && pluxy status 2>&1)"; then echo "status:   $(head -1 <<<"$status")"
+    else fail "pluxy status: $status"; fi
+  fi
+  if ((ok)); then echo "doctor: OK"; else echo "doctor: FAIL"; return 1; fi
+}
+
+cmd_run() {
+  need_run
+  local name="${1:-}" dir="$PV_RUN/evidence/cmd" record out err code=0
+  [[ -n "$name" && "${2:-}" == -- && $# -gt 2 ]] || die "usage: pv run <name> -- <command...>"
+  shift 2
+  if [[ "${1##*/}" == pluxy ]]; then
+    if [[ "${2:-}" == init ]]; then refuse_init_of_other_config "${@:3}"; else refuse_other_target "${@:2}"; fi
+  fi
+  mkdir -p "$dir"
+  record="$dir/$(printf '%03d' "$(($(find "$dir" -name '*.txt' | wc -l) + 1))")-$name.txt"
+  : >"$record"
+  out="$(mktemp)"; err="$(mktemp)"
+  (aim_at_core && cd "$PV_RUN/cwd" && "$@") >"$out" 2>"$err" || code=$?
+  {
+    printf '$'; printf ' %q' "$@"; echo
+    echo "exit: $code"
+    echo "--- stdout"; cat "$out"
+    echo "--- stderr"; cat "$err"
+  } >"$record"
+  cat "$out"; cat "$err" >&2
+  rm -f "$out" "$err"
+  echo "pv: exit $code, recorded in $record" >&2
+  return "$code"
+}
+
+cmd_cli() {
+  [[ -n "${1:-}" && "${2:-}" == -- ]] || die "usage: pv cli <name> -- <pluxy args...>"
+  need_run
+  need_core
+  refuse_other_target "${@:3}"
+  cmd_run "$1" -- pluxy "${@:3}"
+}
+
+cmd_panel() {
+  need_run
+  need_core
+  [[ $# -gt 0 ]] || die "usage: pv panel <journey.ts>..."
+  local journey
+  export PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright}"
+  [[ -d "$PLAYWRIGHT_BROWSERS_PATH" ]] || die "no Playwright browsers in $PLAYWRIGHT_BROWSERS_PATH: run bunx playwright install chromium in $checkout/ui"
+  for journey in "$@"; do
+    [[ -f "$journey" ]] || journey="$skill/$journey"
+    [[ -f "$journey" ]] || die "no journey file $journey"
+    journey="$(readlink -f "$journey")"
+    (
+      aim_at_core
+      export PV_UI="$checkout/ui" PV_EVIDENCE="$PV_RUN/evidence/panel"
+      cd "$PV_UI" && bun "$here/panel.ts" "$journey"
+    )
+  done
+}
+
+cmd_collect() {
+  need_run
+  need_core
+  local data kept="$PV_RUN/evidence/${PV_CORE:-core}" folder
+  data="$(dirname "$(json_get "$core_json" config)")"
+  mkdir -p "$kept/state"
+  (aim_at_core && cd "$PV_RUN/cwd" && pluxy config show) >"$kept/config-redacted.txt"
+  for folder in logs usage; do
+    [[ ! -d "$data/$folder" ]] || cp -r "$data/$folder" "$kept/"
+  done
+  [[ ! -d "$data/state" ]] || find "$data/state" -maxdepth 1 -name '*.json' -exec cp {} "$kept/state/" \;
+  [[ ! -f "$PV_RUN/core.log" ]] || cp "$PV_RUN/core.log" "$kept/harness-stderr.log"
+  [[ ! -f "$PV_RUN/bare/core.log" ]] || cp "$PV_RUN/bare/core.log" "$kept/bare-stderr.log"
+  cp "$PV_RUN/commit" "$PV_RUN/mode" "$kept/"
+  echo "pv: collected into $kept"
+}
+
+wait_for_exit() {
+  for ((i = 0; i < $2; i++)); do
+    [[ -n "$(recorded_pid "$1")" ]] || return 0
+    sleep 1
+  done
+  return 1
+}
+
+stop_process() {
+  local name="$1" pid
+  pid="$(recorded_pid "$name")"
+  [[ -n "$pid" ]] || return 0
+  kill -TERM "$pid" 2>/dev/null || true
+  if wait_for_exit "$name" 20; then echo "pv: stopped $name (pid $pid)"; return 0; fi
+  [[ "$(recorded_pid "$name")" != "$pid" ]] || kill -KILL "$pid" 2>/dev/null || true
+  echo "pv: $name (pid $pid) did not stop in 20s: killed it"
+}
+
+cmd_down() {
+  need_run
+  local harness
+  harness="$(recorded_pid harness)"
+  stop_process stdin-holder
+  if [[ -n "$harness" ]] && wait_for_exit harness 30; then echo "pv: the harness (pid $harness) and its cores have exited"; fi
+  stop_process harness
+  stop_process bare
+  rm -f "${PV_RUN:?}/stdin" "${PV_RUN:?}"/*.pid "${PV_RUN:?}"/*.json
+  echo "pv: evidence kept in $PV_RUN/evidence"
+}
+
+command="${1:-help}"
+shift || true
+case "$command" in
+  new) cmd_new "$@" ;;
+  build) cmd_build "$@" ;;
+  up) cmd_up "$@" ;;
+  up-bare) cmd_up_bare "$@" ;;
+  up-linked) cmd_up_linked "$@" ;;
+  doctor) cmd_doctor ;;
+  run) cmd_run "$@" ;;
+  cli) cmd_cli "$@" ;;
+  panel) cmd_panel "$@" ;;
+  collect) cmd_collect ;;
+  down) cmd_down ;;
+  help | -h | --help) usage ;;
+  *) usage >&2; exit 2 ;;
+esac

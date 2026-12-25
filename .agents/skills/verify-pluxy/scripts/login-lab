@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+here="$(cd -P "$(dirname "$(readlink -f "$0")")" && pwd)"
+pv="$here/pv"
+
+usage() {
+  cat <<'USAGE'
+usage: login-lab <command> [args]...
+
+Runs the command inside a network namespace that has only loopback, beside a bare core with the
+Claude and Codex providers installed, their fake sign-in servers and a logging HTTP proxy. Needs
+PV_RUN with "pv build --bundled" done and no core running. The command sees:
+
+  pv                  scripts/pv; it drives the core as this computer does (127.0.0.1)
+  PV_CORE=remote pv   the same core as another computer reaches it (10.9.9.1)
+  PV_LOGIN_LAB        a JSON file with the fakes' settings and addresses
+  PV_LOGIN_PROXY      the proxy's address; PV_LOGIN_PROXY_LOG lists what went through it
+
+The core and the fakes stop when the command ends.
+USAGE
+}
+
+die() { echo "login-lab: $*" >&2; exit 1; }
+[[ $# -gt 0 && "$1" != -h && "$1" != --help ]] || { usage; exit 2; }
+[[ -f "${PV_RUN:-}/checkout" ]] || die "PV_RUN is not a run folder: pv new first"
+[[ -d "$PV_RUN/bin/bundled" ]] || die "run pv build --bundled first"
+
+if [[ "${PV_INSIDE_LOGIN_LAB:-}" != 1 ]]; then
+  checkout="$(cat "$PV_RUN/checkout")"
+  (cd "$checkout" && go test -c -o "$PV_RUN/bin/login-fakes" "$here/login-fakes")
+  exec env PV_INSIDE_LOGIN_LAB=1 PLAYWRIGHT_BROWSERS_PATH="${PLAYWRIGHT_BROWSERS_PATH:-${XDG_CACHE_HOME:-$HOME/.cache}/ms-playwright}" \
+    unshare -rn "$here/login-lab" "$@"
+fi
+
+ip link set lo up
+ip addr add 10.9.9.1/32 dev lo
+ip addr add 10.9.9.2/32 dev lo
+ip route replace local 10.9.9.1 dev lo proto kernel scope host src 10.9.9.2 table local
+
+export PV_LOGIN_LAB="$PV_RUN/login-lab.fakes" PV_LOGIN_PROXY_LOG="$PV_RUN/evidence/login-proxy.log" PLUXY_TEST_LOGIN_HOSTS=1
+export PATH="$here:$PATH"
+rm -f "${PV_LOGIN_LAB:?}"
+"$PV_RUN/bin/login-fakes" -test.run TestServeFakes -test.timeout 0 </dev/null >"$PV_RUN/login-fakes.log" 2>&1 &
+fakes=$!
+stop() {
+  "$pv" down >&2 || true
+  kill -TERM "$fakes" 2>/dev/null || true
+  wait "$fakes" 2>/dev/null || true
+}
+trap stop EXIT
+for ((i = 0; i < 100; i++)); do [[ -s "$PV_LOGIN_LAB" ]] && break; sleep 0.1; done
+[[ -s "$PV_LOGIN_LAB" ]] || die "the fakes did not start (log $PV_RUN/login-fakes.log)"
+PV_LOGIN_PROXY="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["proxy"])' "$PV_LOGIN_LAB")"
+export PV_LOGIN_PROXY
+
+"$pv" up-bare -listen 0.0.0.0:0 >&2
+"$pv" cli lab-remote -- settings set management_allow_remote=true >&2
+"$pv" cli lab-providers -- setup apply --pick pluxy/claude --pick pluxy/codex >&2
+"$pv" cli lab-setup-done -- setup done >&2
+"$pv" run lab-remote-key -- sh -c 'umask 077; pluxy key rotate-management --show-key --yes >"$PV_RUN/remote.key"' >&2
+python3 -I - "$PV_RUN" <<'PY'
+import json, sys
+run = sys.argv[1]
+core = json.load(open(f"{run}/core.json"))
+port = core["base"].rsplit(":", 1)[1]
+local = {**core, "base": f"http://127.0.0.1:{port}"}
+remote = {**core, "base": f"http://10.9.9.1:{port}", "key": open(f"{run}/remote.key").read().split()[-1]}
+for name, aim in [("core", local), ("remote", remote)]:
+    with open(f"{run}/{name}.json", "w") as f:
+        json.dump(aim, f)
+PY
+rm -f "${PV_RUN:?}/remote.key"
+
+"$@"

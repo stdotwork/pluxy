@@ -29,6 +29,7 @@ import { Slot } from "../extensions/slot";
 import { Icon, type IconName } from "../icons";
 import { StatePane, seriesOf } from "../parts";
 import { usePrivacy } from "../privacy";
+import { usePageRefresh } from "../refresh";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { ConfirmButton, Notice, PageHead, useCoreEvents, useKit, useLoad, usePoll, when } from "../ui";
@@ -190,13 +191,14 @@ type Round = {
 const POLL_MS = 5_000;
 
 function ExtensionView(props: { id: string }) {
+  usePageRefresh();
   const { api } = useKit();
   const { reads, run, again } = useRound<Round>(
     { packages: api.packages, status: api.status },
     POLL_MS,
     false,
   );
-  const registries = useLoad(api.registries);
+  const registries = useLoad("registries", api.registries);
   const installed = reads.packages.data?.packages;
   const lists: Registry[] = registries.data?.registries ?? [];
   const listErrors = lists.flatMap((r) =>
@@ -244,7 +246,7 @@ function ExtensionView(props: { id: string }) {
     reads.status.phase === "ready" && reads.packages.phase === "ready" ? reads.status.data : undefined;
   return (
     <>
-      <RoundNotice reads={[reads.packages, reads.status]} unread={[]} ids={[]} onRetry={run} />
+      <RoundNotice reads={reads} unread={[]} ids={[]} onRetry={run} />
       <Loaded
         entry={entry}
         status={status}
@@ -329,16 +331,16 @@ function useAdded(e: Entry): Added[] {
   const p = e.installed;
   const live = p?.enabled === true;
   const has = (k: string) => e.kinds.includes(k);
-  const accounts = useLoad<{ accounts: Account[] }>(() =>
+  const accounts = useLoad<{ accounts: Account[] }>("accounts", () =>
     has("provider") || has("quota_reader") ? api.accounts() : Promise.resolve({ status: 204 }),
   );
-  const strategies = useLoad<RoutingStrategies>(() =>
+  const strategies = useLoad<RoutingStrategies>("strategies", () =>
     has("strategy") && live ? api.routingStrategies() : Promise.resolve({ status: 204 }),
   );
-  const commands = useLoad<CommandsReply>(() =>
+  const commands = useLoad<CommandsReply>("commands", () =>
     has("command") && live ? api.commands() : Promise.resolve({ status: 204 }),
   );
-  const ui = useLoad<UI>(() => (live ? api.ui() : Promise.resolve({ status: 204 })));
+  const ui = useLoad<UI>("extensionViews", () => (live ? api.ui() : Promise.resolve({ status: 204 })));
   useReloadWhen(has("provider") || has("quota_reader"), accounts.reload);
   useReloadWhen(has("strategy") && live, strategies.reload);
   useReloadWhen(has("command") && live, commands.reload);
