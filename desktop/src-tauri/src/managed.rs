@@ -930,27 +930,38 @@ pub fn owns_listener(core: &ManagedCore, base: &str) -> Result<(), String> {
 
 #[cfg(target_os = "linux")]
 pub fn listens_alone(pid: u32, base: &str) -> Result<bool, String> {
-    let Some(port) = url::Url::parse(base)
-        .ok()
-        .and_then(|u| u.port_or_known_default())
-    else {
+    let Some((ip, port)) = dialed(base) else {
         return Ok(false);
     };
     let listening =
-        listening_inodes(port).map_err(|e| format!("reading this computer's sockets: {e}"))?;
+        listening_inodes(ip, port).map_err(|e| format!("reading this computer's sockets: {e}"))?;
     let own = socket_inodes(pid).map_err(|e| format!("reading the core's open files: {e}"))?;
     Ok(!listening.is_empty() && listening.iter().all(|i| own.contains(i)))
+}
+
+#[cfg(any(target_os = "linux", windows))]
+fn dialed(base: &str) -> Option<(Option<std::net::IpAddr>, u16)> {
+    let u = url::Url::parse(base).ok()?;
+    let ip = match u.host()? {
+        url::Host::Ipv4(a) => Some(a.into()),
+        url::Host::Ipv6(a) => Some(a.into()),
+        url::Host::Domain(_) => None,
+    };
+    Some((ip, u.port_or_known_default()?))
+}
+
+#[cfg(any(target_os = "linux", windows))]
+fn may_answer(listener: std::net::IpAddr, dialed: Option<std::net::IpAddr>) -> bool {
+    let listener = listener.to_canonical();
+    listener.is_unspecified() || dialed.is_none_or(|ip| ip.to_canonical() == listener)
 }
 
 #[cfg(windows)]
 pub fn owns_listener(core: &ManagedCore, base: &str) -> Result<(), String> {
     let not = || format!("the started core is not listening on {base} itself");
-    let port = url::Url::parse(base)
-        .ok()
-        .and_then(|u| u.port_or_known_default())
-        .ok_or_else(not)?;
+    let (ip, port) = dialed(base).ok_or_else(not)?;
     let owners =
-        listener_owners(port).map_err(|e| format!("reading this computer's listeners: {e}"))?;
+        listener_owners(ip, port).map_err(|e| format!("reading this computer's listeners: {e}"))?;
     if core.exited().is_some() || owners.is_empty() || owners.iter().any(|p| *p != core.pid()) {
         return Err(not());
     }
@@ -958,11 +969,11 @@ pub fn owns_listener(core: &ManagedCore, base: &str) -> Result<(), String> {
 }
 
 #[cfg(windows)]
-fn listener_owners(port: u16) -> io::Result<Vec<u32>> {
+fn listener_owners(dialed: Option<std::net::IpAddr>, port: u16) -> io::Result<Vec<u32>> {
     use windows_sys::Win32::NetworkManagement::IpHelper::TCP_TABLE_OWNER_PID_LISTENER;
     Ok(tcp_table(TCP_TABLE_OWNER_PID_LISTENER)?
         .into_iter()
-        .filter(|r| r.local.port() == port)
+        .filter(|r| r.local.port() == port && may_answer(r.local.ip(), dialed))
         .map(|r| r.pid)
         .collect())
 }
@@ -1089,7 +1100,7 @@ pub fn owns_listener(core: &ManagedCore, base: &str) -> Result<(), String> {
 }
 
 #[cfg(target_os = "linux")]
-fn listening_inodes(port: u16) -> io::Result<Vec<u64>> {
+fn listening_inodes(dialed: Option<std::net::IpAddr>, port: u16) -> io::Result<Vec<u64>> {
     let mut found = Vec::new();
     for table in ["/proc/net/tcp", "/proc/net/tcp6"] {
         let text = match fs::read_to_string(table) {
@@ -1102,10 +1113,8 @@ fn listening_inodes(port: u16) -> io::Result<Vec<u64>> {
             let (Some(local), Some(st), Some(inode)) = (f.get(1), f.get(3), f.get(9)) else {
                 continue;
             };
-            let p = local
-                .rsplit_once(':')
-                .and_then(|(_, p)| u16::from_str_radix(p, 16).ok());
-            if *st == "0A" && p == Some(port) {
+            let at = socket_address(local);
+            if *st == "0A" && at.is_some_and(|(ip, p)| p == port && may_answer(ip, dialed)) {
                 if let Ok(i) = inode.parse() {
                     found.push(i);
                 }
@@ -1113,6 +1122,23 @@ fn listening_inodes(port: u16) -> io::Result<Vec<u64>> {
         }
     }
     Ok(found)
+}
+
+#[cfg(target_os = "linux")]
+fn socket_address(shown: &str) -> Option<(std::net::IpAddr, u16)> {
+    let (ip, port) = shown.rsplit_once(':')?;
+    let port = u16::from_str_radix(port, 16).ok()?;
+    let words = (0..ip.len())
+        .step_by(8)
+        .map(|i| u32::from_str_radix(ip.get(i..i + 8)?, 16).ok())
+        .collect::<Option<Vec<u32>>>()?;
+    let bytes: Vec<u8> = words.iter().flat_map(|w| w.to_ne_bytes()).collect();
+    let ip = match bytes.len() {
+        4 => <[u8; 4]>::try_from(bytes).ok()?.into(),
+        16 => <[u8; 16]>::try_from(bytes).ok()?.into(),
+        _ => return None,
+    };
+    Some((ip, port))
 }
 
 #[cfg(target_os = "linux")]
@@ -1742,15 +1768,11 @@ mod tests {
         let port = url::Url::parse(&base).unwrap().port().unwrap();
         #[cfg(not(target_os = "macos"))]
         {
-            let other = TcpListener::bind(("127.0.0.2", port)).unwrap();
-            let err = owns_listener(&core, &base).unwrap_err();
-            assert!(err.contains("not listening"), "{err}");
-            drop(other);
-            let deadline = Instant::now() + Duration::from_secs(5);
-            while owns_listener(&core, &base).is_err() && Instant::now() < deadline {
-                std::thread::yield_now();
-            }
+            let _other = TcpListener::bind(("127.0.0.2", port)).unwrap();
             owns_listener(&core, &base).unwrap();
+            let elsewhere = format!("http://127.0.0.2:{port}");
+            let err = owns_listener(&core, &elsewhere).unwrap_err();
+            assert!(err.contains("not listening"), "{err}");
         }
         #[cfg(target_os = "macos")]
         {
