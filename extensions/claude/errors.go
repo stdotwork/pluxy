@@ -9,6 +9,7 @@ import (
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/bounded"
 	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func replyError(resp *http.Response, model string, modelLevelCooling bool) *llm.Error {
@@ -58,6 +59,30 @@ func refineRateLimit(e *llm.Error, body sdk.StatusBody, model string, modelLevel
 		e.Scope = llm.ScopeRequest
 	}
 	e.RetryAfterMS = int64((wait + time.Millisecond - 1) / time.Millisecond)
+}
+
+const claudeCodeOnlyMessage = "Anthropic refused this request: on a Claude subscription it serves only requests from Claude Code. " +
+	"Send it from Claude Code, or use an Anthropic API key account for other tools."
+
+func refineClaudeCodeOnly(cred *protocol.Credential, h http.Header, e *llm.Error) {
+	if !claudeCodeOnlyRefusal(cred, h, e) {
+		return
+	}
+	e.Code, e.Scope, e.Status, e.Retryable = llm.CodeInvalidRequest, llm.ScopeRequest, http.StatusBadRequest, false
+	e.Message, e.RetryAfterMS, e.QuotaWindowMinutes = claudeCodeOnlyMessage, 0, 0
+}
+
+func claudeCodeOnlyRefusal(cred *protocol.Credential, h http.Header, e *llm.Error) bool {
+	if cred == nil || !hasPlan(cred) || e.Status != http.StatusTooManyRequests || e.ProviderCode != "rate_limit_error" ||
+		strings.TrimSpace(e.Message) != "Error" || h.Get("Retry-After") != "" {
+		return false
+	}
+	for name := range h {
+		if strings.HasPrefix(strings.ToLower(name), "anthropic-ratelimit-") {
+			return false
+		}
+	}
+	return true
 }
 
 const cloudflareChallengeMessage = "the provider's site answered with a Cloudflare challenge"

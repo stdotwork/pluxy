@@ -222,6 +222,7 @@ func post(ctx context.Context, call sdk.Call, s settings, path string, body []by
 		if fast && fastRefusal(e) {
 			e.Scope = llm.ScopeRequest
 		}
+		refineClaudeCodeOnly(call.Account.Credential, resp.Header, e)
 		return nil, e
 	}
 	return resp, nil
