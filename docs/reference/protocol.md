@@ -258,7 +258,9 @@ to `total_ms`. A `header_ms` the user set, on the account or for all, is always 
 
 - **Before the first response byte**, a timeout is safe to retry elsewhere: report code
   `extension_timeout`, status 504, scope `endpoint`, `retryable` true. After it, a timeout is not
-  retryable. The SDK does this.
+  retryable. The SDK does this. It treats an upstream connection that itself times out (TCP's
+  `ETIMEDOUT`) the same way, however long the request had waited and even with no `header_ms`; a
+  connection that was reset or closed is not a timeout.
 - **A call that creates something upstream**, such as a file, a batch or a video, MUST NOT be
   reported retryable once any of it may have been written, since a second attempt could make it
   twice (`sdk.TrackSend`).

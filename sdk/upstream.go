@@ -29,7 +29,10 @@ import (
 // MaxIdleConns above 0 and leaves MaxIdleConnsPerHost at 0, Upstream sets MaxIdleConnsPerHost to
 // MaxIdleConns. A base that sets MaxIdleConnsPerHost keeps its value, and a base with MaxIdleConns
 // 0 keeps net/http's default per-host limit. The per-proxy and tracked copies below inherit the
-// setting. A call whose account has a proxy (Info.ProxyURL) goes through a copy of base that sends
+// setting. When the machine slept since the last request, which Upstream can tell on Linux and
+// macOS, new requests go through a fresh copy of base from then on, so none uses a connection from
+// before the sleep; protocols registered on base for http and https do not reach that copy.
+// A call whose account has a proxy (Info.ProxyURL) goes through a copy of base that sends
 // every request through that proxy, one copy per proxy, kept for reuse. A call whose account has
 // headers (Info.Headers) sends each of them on every request, in place of any value the extension
 // set for the same name, and sends none for a header whose value is empty (protocol minor version
@@ -116,7 +119,7 @@ func (t upstreamTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	if wantsNewConn(req.Context()) {
 		rt, err = t.oneShot(info.ProxyURL)
 	} else {
-		rt, err = t.reusing(info)
+		rt, err = t.reusing(info, req.URL)
 	}
 	if err != nil {
 		if req.Body != nil {
@@ -139,7 +142,7 @@ func (t upstreamTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 		}
 	}
 	if hasTimeouts(info) {
-		rt = timeoutTransport{next: rt, info: info}
+		rt = unackedTransport{next: timeoutTransport{next: rt, info: info}, account: info.AccountID}
 	}
 	if coding := codingFor(req); coding != nil {
 		rt = compressingTransport{next: rt, coding: coding, answers: t.codingAnswers}
@@ -237,8 +240,8 @@ func payloadRoot(ctx context.Context) string {
 	return root
 }
 
-func (t upstreamTransport) transport(proxy string) (*http.Transport, error) {
-	if proxy == "" {
+func (t upstreamTransport) transport(proxy string, to *url.URL) (*http.Transport, error) {
+	if proxy == "" && to != nil && to.Scheme != "http" && to.Scheme != "https" {
 		return t.base, nil
 	}
 	return t.proxies.get(t.base, proxy)
@@ -350,13 +353,24 @@ func (t upstreamTransport) CloseIdleConnections() {
 const maxProxies = 32
 
 type proxyPool struct {
-	mu sync.Mutex
-	by map[string]*http.Transport
+	mu     sync.Mutex
+	by     map[string]*http.Transport
+	direct *http.Transport
+	sleep  sleepWatch
 }
 
 func (p *proxyPool) get(base *http.Transport, proxy string) (*http.Transport, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.sleep.slept() {
+		p.startAfresh(base)
+	}
+	if proxy == "" {
+		if p.direct != nil {
+			return p.direct, nil
+		}
+		return base, nil
+	}
 	if t := p.by[proxy]; t != nil {
 		return t, nil
 	}
@@ -383,6 +397,14 @@ func (p *proxyPool) get(base *http.Transport, proxy string) (*http.Transport, er
 	return t, nil
 }
 
+func (p *proxyPool) startAfresh(base *http.Transport) {
+	base.CloseIdleConnections()
+	p.closeIdleLocked()
+	p.by = nil
+	p.direct = base.Clone()
+	keepHTTP2(p.direct, base)
+}
+
 func keepHTTP2(c, base *http.Transport) {
 	if c.Protocols == nil && c.TLSNextProto == nil && !c.ForceAttemptHTTP2 && base.TLSNextProto["h2"] != nil {
 		c.ForceAttemptHTTP2 = true
@@ -400,6 +422,13 @@ func parseProxy(proxy string) (*url.URL, error) {
 func (p *proxyPool) closeIdle() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.closeIdleLocked()
+}
+
+func (p *proxyPool) closeIdleLocked() {
+	if p.direct != nil {
+		p.direct.CloseIdleConnections()
+	}
 	for _, t := range p.by {
 		t.CloseIdleConnections()
 	}

@@ -1,6 +1,7 @@
 package sdk
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/http"
@@ -10,6 +11,8 @@ import (
 )
 
 const maxRedirects = 5
+
+var unackedLimit = 10 * time.Second
 
 // ClientOption changes the client NewClient builds.
 type ClientOption func(*clientConfig)
@@ -47,6 +50,14 @@ func TuneTransport(tune func(*http.Transport)) ClientOption {
 // minutes, no proxy from the environment) wrapped by Upstream, so the account's proxy, headers,
 // payload rules and capture apply.
 //
+// On Linux a connection that was quiet for 2 seconds or more, and then gets no acknowledgement for
+// the first data sent on it, is closed: after 10 seconds, or up to 20 when the path is so slow that
+// the kernel has not yet sent the data again four times. So a request on a connection whose network
+// path died does not wait for the HTTP/2 ping or a response timeout, while an upload or a stream
+// that is under way, and an upstream that is only slow to answer, are not affected. On other
+// systems, where the state of the socket cannot be read, and in a client whose TuneTransport
+// replaces DialContext, connections go without this.
+//
 // It follows a redirect only to the same origin as the first request: same scheme, host (compared
 // without regard to case) and port (80 for http and 443 for https when the URL has none), at most
 // 5 times, and for a request whose context carries a key's address (WithKeyAddress) only to a URL
@@ -59,7 +70,7 @@ func NewClient(opts ...ClientOption) *http.Client {
 		opt(&cfg)
 	}
 	t := &http.Transport{
-		DialContext:         (&net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		DialContext:         dialUpstream,
 		TLSHandshakeTimeout: 30 * time.Second,
 		ForceAttemptHTTP2:   true,
 		MaxIdleConns:        100,
@@ -73,6 +84,15 @@ func NewClient(opts ...ClientOption) *http.Client {
 		c.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	}
 	return c
+}
+
+func dialUpstream(ctx context.Context, network, addr string) (net.Conn, error) {
+	d := net.Dialer{Timeout: 30 * time.Second, KeepAlive: 30 * time.Second}
+	c, err := d.DialContext(ctx, network, addr)
+	if err != nil {
+		return nil, err
+	}
+	return limitUnacked(c, unackedLimit), nil
 }
 
 func sameOriginRedirects(req *http.Request, via []*http.Request) error {

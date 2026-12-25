@@ -31,8 +31,8 @@ func asksModelOnly(info Info) bool {
 	return false
 }
 
-func (t upstreamTransport) reusing(info Info) (http.RoundTripper, error) {
-	rt, err := t.transport(info.ProxyURL)
+func (t upstreamTransport) reusing(info Info, to *url.URL) (http.RoundTripper, error) {
+	rt, err := t.transport(info.ProxyURL, to)
 	if err != nil {
 		return nil, err
 	}

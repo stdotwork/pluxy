@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/coder/websocket"
@@ -180,10 +181,14 @@ func (s *wsSession) exchange(ctx context.Context, call sdk.Call, ur *upstreamReq
 		c.mu.Unlock()
 		close(turn)
 	}()
+	start := time.Now()
 	if err := c.c.Write(ctx, websocket.MessageText, body); err != nil {
 		s.drop(c)
 		if ctx.Err() != nil {
 			return false, ctx.Err()
+		}
+		if errors.Is(err, syscall.ETIMEDOUT) {
+			return false, sdk.SilentBeforeReply(ctx, "acknowledgement", time.Since(start).Round(time.Millisecond))
 		}
 		return false, c.refusedWrite()
 	}
@@ -248,7 +253,7 @@ func (s *wsSession) relayFrames(ctx context.Context, c *wsConn, out eventSender,
 	if info, ok := sdk.UpstreamInfo(ctx); ok {
 		accountID = info.AccountID
 	}
-	heard := false
+	heard, start := false, time.Now()
 	for {
 		var data []byte
 		select {
@@ -263,6 +268,10 @@ func (s *wsSession) relayFrames(ctx context.Context, c *wsConn, out eventSender,
 			return openairesponses.UpstreamWebsocketLost()
 		case data = <-c.msgs:
 		case <-c.ended:
+			if !heard && errors.Is(c.err, syscall.ETIMEDOUT) {
+				s.drop(c)
+				return sdk.SilentBeforeReply(ctx, "acknowledgement", time.Since(start).Round(time.Millisecond))
+			}
 			return lostError(c.err)
 		}
 		heard = true
