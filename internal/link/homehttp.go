@@ -190,6 +190,7 @@ func (c *homeConn) poke() {
 
 func (h *Home) sendShared(ctx context.Context, c *homeConn, device string) {
 	var sentLeases, sentKeys, sentSettings, sentAddresses uint64
+	var sentLimit *[]string
 	for {
 		select {
 		case <-ctx.Done():
@@ -198,9 +199,16 @@ func (h *Home) sendShared(ctx context.Context, c *homeConn, device string) {
 		case <-c.again:
 			sentLeases = 0
 		}
-		err := sendCopy(ctx, h, c, &h.sharedKeys, &sentKeys, keysOut)
+		limit, linked := h.LimitOf(device)
+		if !linked {
+			return
+		}
+		if limit != sentLimit {
+			sentLimit, sentLeases, sentKeys, sentSettings = limit, 0, 0, 0
+		}
+		err := sendCopy(ctx, h, c, &h.sharedKeys, &sentKeys, keysFor(limit))
 		if err == nil {
-			err = sendCopy(ctx, h, c, &h.sharedSettings, &sentSettings, settingsOut)
+			err = sendCopy(ctx, h, c, &h.sharedSettings, &sentSettings, h.settingsFor(limit))
 		}
 		if err == nil {
 			err = sendCopy(ctx, h, c, &h.sharedAddresses, &sentAddresses, addressesOut)
@@ -209,7 +217,7 @@ func (h *Home) sendShared(ctx context.Context, c *homeConn, device string) {
 			c.end("")
 			return
 		}
-		accounts, keep, keys, rev := h.lending()
+		accounts, keep, keys, rev := h.lending(limit)
 		if accounts == nil || rev == sentLeases {
 			continue
 		}
@@ -333,7 +341,8 @@ func (h *Home) fromDevice(c *homeConn, device string) handlers {
 			h.mu.Lock()
 			f := h.onAsk
 			h.mu.Unlock()
-			if f != nil && wordy(strings.ReplaceAll(m.ID, ".", "_"), 128) {
+			limit, linked := h.LimitOf(device)
+			if f != nil && linked && gets(limit, m.ID) && wordy(strings.ReplaceAll(m.ID, ".", "_"), 128) {
 				f(device, m.ID)
 			}
 			return nil

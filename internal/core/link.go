@@ -75,6 +75,7 @@ func (c *Core) startLink() {
 		c.homeBound.again()
 	})
 	c.home.OnMove(c.homeAcceptsMove)
+	c.home.OnLimited(c.settingsForAccounts)
 	c.home.OnOnline(c.pokeAddresses)
 	c.useHomeKeys(c.node.HomeKeys())
 	c.node.OnKeys(c.useHomeKeys)
@@ -207,13 +208,7 @@ func (c *Core) handleLink(m *server.Management) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
-	m.Handle("POST /devices/requests/{id}/approve", func(w http.ResponseWriter, r *http.Request) {
-		d, err := c.home.Approve(r.PathValue("id"))
-		if writeLinkError(w, err, "link request") {
-			return
-		}
-		respond.JSON(w, http.StatusOK, management.DeviceReply{Device: d})
-	})
+	m.Handle("POST /devices/requests/{id}/approve", c.approveDevice)
 	m.Handle("POST /devices/requests/{id}/decline", func(w http.ResponseWriter, r *http.Request) {
 		if writeLinkError(w, c.home.Decline(r.PathValue("id")), "link request") {
 			return
@@ -227,6 +222,7 @@ func (c *Core) handleLink(m *server.Management) {
 		}
 		respond.JSON(w, http.StatusOK, d)
 	})
+	m.Handle("PATCH /devices/{id}", c.limitDevice)
 	m.Handle("GET /link", func(w http.ResponseWriter, r *http.Request) {
 		s := c.node.Status()
 		c.homeBound.addAccounts(&s)

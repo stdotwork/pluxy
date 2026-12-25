@@ -39,6 +39,7 @@ type storedDevice struct {
 	Missing     []string   `json:"missing,omitempty"`
 	MissingAt   *time.Time `json:"missing_at,omitempty"`
 	UsageSeq    uint64     `json:"usage_seq,omitempty"`
+	LimitedTo   *[]string  `json:"limited_to,omitempty"`
 }
 
 type devicesFile struct {
@@ -65,6 +66,8 @@ type Home struct {
 	onMove   func(device, move string, account json.RawMessage) (string, error)
 	onOnline func()
 	onAsked  func(management.LinkRequest)
+
+	onLimited func(s HomeSettings, accounts []string) HomeSettings
 
 	ctx      context.Context
 	stop     context.CancelFunc
@@ -246,12 +249,6 @@ func (h *Home) Lend(accounts []json.RawMessage, keep []string, keys []LentKey) {
 	}
 }
 
-func (h *Home) lending() ([]json.RawMessage, []string, []LentKey, uint64) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.lent, h.keep, h.keys, h.lentRev
-}
-
 func (h *Home) recordKeys(id string, keys []LentKey) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -409,7 +406,7 @@ func (h *Home) requestView(r *request) management.LinkRequest {
 
 func (h *Home) view(d storedDevice) management.Device {
 	v := management.Device{ID: d.ID, Name: d.Name, OS: d.OS, Version: d.Version, Match: d.Match, Code: d.Code, LinkedAt: d.LinkedAt,
-		LastSeen: d.LastSeen, Address: d.Address}
+		LastSeen: d.LastSeen, Address: d.Address, LimitedTo: d.LimitedTo}
 	if c := h.conns[d.ID]; c != nil {
 		since, seen := c.since, c.seen()
 		v.Online, v.Since, v.LastSeen = true, &since, &seen
@@ -533,6 +530,14 @@ func (h *Home) Find(key string) (management.LinkRequest, bool) {
 }
 
 func (h *Home) Approve(id string) (management.Device, error) {
+	return h.approve(id, func(before *[]string) *[]string { return before })
+}
+
+func (h *Home) ApproveFor(id string, accounts *[]string) (management.Device, error) {
+	return h.approve(id, func(*[]string) *[]string { return accounts })
+}
+
+func (h *Home) approve(id string, limit func(before *[]string) *[]string) (management.Device, error) {
 	if h.devices.broken != nil {
 		return management.Device{}, h.devices.broken
 	}
@@ -552,6 +557,7 @@ func (h *Home) Approve(id string) (management.Device, error) {
 	token := "pxd_" + randomText(32)
 	d := storedDevice{ID: r.view.CoreID, Name: r.view.Name, OS: r.view.OS, Version: r.view.Version, TokenSHA256: hashOf(token),
 		Match: r.view.Match, LinkedAt: h.stamp(), Address: r.view.Address}
+	d.LimitedTo = limit(h.devices.limitOf(d.ID))
 	if err := h.putDevices(append(h.devices.without(d.ID), d)); err != nil {
 		return management.Device{}, err
 	}

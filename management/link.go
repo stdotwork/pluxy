@@ -40,6 +40,10 @@ type Device struct {
 	MissingProviders  []string   `json:"missing_providers,omitempty"`
 	MissingReportedAt *time.Time `json:"missing_reported_at,omitempty"`
 
+	// LimitedTo are the only accounts the home lends the device; it is left out for a device that
+	// gets every account.
+	LimitedTo *[]string `json:"limited_to,omitempty"`
+
 	Requests *DeviceRequests `json:"requests,omitempty"`
 
 	// Status is what the device last reported of its own accounts and packages, kept until
@@ -196,6 +200,15 @@ type LentKey struct {
 }
 
 type DeviceRemoved struct {
+	Device Device    `json:"device"`
+	Keys   []LentKey `json:"keys"`
+}
+
+type DeviceLimit struct {
+	LimitedTo *[]string `json:"limited_to"`
+}
+
+type DeviceLimited struct {
 	Device Device    `json:"device"`
 	Keys   []LentKey `json:"keys"`
 }
