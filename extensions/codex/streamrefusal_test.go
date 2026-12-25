@@ -53,6 +53,7 @@ var refusals = []refusal{
 	{"server error", failedFrame(`{"code":"server_error","message":"boom"}`), llm.CodeUpstream, llm.ScopeEndpoint, 0, false},
 	{"invalid request", failedFrame(`{"type":"invalid_request_error","message":"bad input"}`), llm.CodeInvalidRequest, llm.ScopeRequest, 400, false},
 	{"context length", failedFrame(`{"type":"rate_limit_error","code":"context_length_exceeded","message":"too long"}`), llm.CodeInvalidRequest, llm.ScopeRequest, 400, false},
+	{"policy", failedFrame(`{"code":"cyber_policy","message":"This request was flagged for possible cybersecurity risk."}`), llm.CodeInvalidRequest, llm.ScopeRequest, 403, false},
 	{"unknown", failedFrame(`{"code":"something_new","message":"?"}`), llm.CodeUpstream, "", 0, false},
 }
 

@@ -46,39 +46,6 @@ type StatusOptions struct {
 	Refine func(e *llm.Error, body StatusBody)
 }
 
-var accountClosedPhrases = []string{
-	"organization has been disabled",
-	"account has been disabled",
-	"account has been deactivated",
-	"this account is deactivated",
-	"your account has been suspended",
-	"credential has been disabled",
-	"user has been disabled",
-	"account_deactivated",
-}
-
-var modelRefusedPhrases = []string{
-	"access to this model",
-	"access to the model",
-	"access to model ",
-	"access to the requested model",
-	"not allowed to sample from this model",
-	"not allowed to use this model",
-}
-
-// RefusesModel reports whether a 403's message says the account may not use the requested model,
-// as against the account itself being refused. Such a refusal is scoped to the model: the account
-// keeps serving its other models.
-func RefusesModel(message string) bool {
-	m := strings.ToLower(message)
-	for _, p := range modelRefusedPhrases {
-		if strings.Contains(m, p) {
-			return true
-		}
-	}
-	return false
-}
-
 // StatusError builds the error for a non-2xx reply of an upstream, from its status, headers and
 // body (already read, at most 1 MiB is meant). Each provider extension calls it instead of
 // classifying statuses itself.
@@ -90,10 +57,8 @@ func RefusesModel(message string) bool {
 //
 // The status gives the code, scope and Retryable:
 //   - 3xx: upstream, endpoint, status 502 (a redirect is never followed);
-//   - an account closed, by one list of messages on a 400, 401 or 403, or by the code
-//     "account_deactivated" on any status: account_closed, credential, retryable;
-//   - 401: auth, credential, retryable; a 403 whose message RefusesModel: permission, model,
-//     retryable; other 403 and 402: permission, credential, retryable;
+//   - a refusal llm.RefusalOf knows, such as of a closed account or of one model: what that says;
+//   - 401: auth, credential, retryable; other 403 and 402: permission, credential, retryable;
 //   - 404: not_found, model; retryable when the code is "model_not_found" or the message names
 //     Options.Model, as NamesModel says;
 //   - 429: rate_limit, model (credential without Options.Model), retryable, and quota for the code
@@ -131,16 +96,15 @@ func StatusError(status int, header http.Header, raw []byte, opts StatusOptions)
 	if json.Valid(raw) {
 		e.Raw = raw
 	}
+	refusal, refused := llm.RefusalOf(status, body.Message, body.Type, body.Code, body.Status)
 	switch {
 	case status >= 300 && status < 400:
 		e.Code, e.Scope, e.Status = llm.CodeUpstream, llm.ScopeEndpoint, http.StatusBadGateway
 		e.Message = fmt.Sprintf("upstream redirected (%s) to another host; not followed", text)
-	case accountClosed(status, body):
-		e.Code, e.Scope, e.Retryable = llm.CodeAccountClosed, llm.ScopeCredential, true
+	case refused:
+		e.Code, e.Scope, e.Retryable = refusal.Code, refusal.Scope, refusal.Retryable
 	case status == http.StatusUnauthorized:
 		e.Code, e.Scope, e.Retryable = llm.CodeAuth, llm.ScopeCredential, true
-	case status == http.StatusForbidden && RefusesModel(e.Message):
-		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeModel, true
 	case status == http.StatusForbidden || status == http.StatusPaymentRequired:
 		e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeCredential, true
 	case status == http.StatusNotFound:
@@ -174,24 +138,6 @@ func StatusError(status int, header http.Header, raw []byte, opts StatusOptions)
 	markContextOverflow(e)
 	e.Message = UpstreamText(e.Message, opts.Secrets...)
 	return e
-}
-
-func accountClosed(status int, b StatusBody) bool {
-	for _, v := range []string{b.Type, b.Code, b.Status} {
-		if strings.EqualFold(strings.TrimSpace(v), "account_deactivated") {
-			return true
-		}
-	}
-	if status != http.StatusBadRequest && status != http.StatusUnauthorized && status != http.StatusForbidden {
-		return false
-	}
-	m := strings.ToLower(b.Message)
-	for _, p := range accountClosedPhrases {
-		if strings.Contains(m, p) {
-			return true
-		}
-	}
-	return false
 }
 
 func markContextOverflow(e *llm.Error) {

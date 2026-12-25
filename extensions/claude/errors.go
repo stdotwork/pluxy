@@ -42,7 +42,7 @@ func statusOptions(status int, model string, modelLevelCooling bool) sdk.StatusO
 				e.Message, e.RetryAfterMS = cloudflareChallengeMessage, 0
 			case e.Code == llm.CodeInvalidRequest && creditBalanceTooLow(status, e.Message):
 				e.Code, e.Scope, e.Retryable = llm.CodePermission, llm.ScopeCredential, true
-			case status == http.StatusTooManyRequests && e.Code != llm.CodeAccountClosed:
+			case status == http.StatusTooManyRequests && (e.Code == llm.CodeRateLimit || e.Code == llm.CodeQuota):
 				refineRateLimit(e, body, model, modelLevelCooling)
 			}
 		},

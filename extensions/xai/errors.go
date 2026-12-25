@@ -13,15 +13,6 @@ const freeUsageCooldownMS = 24 * 60 * 60 * 1000
 
 const spendingLimitCode = "personal-team-blocked:spending-limit"
 
-var policyCodes = map[string]bool{
-	"content_policy_violation":       true,
-	"image_content_policy_violation": true,
-	"cyber_policy":                   true,
-	"cyber_policy_violation":         true,
-	"bio_policy":                     true,
-	"misalignment_policy_violation":  true,
-}
-
 func replyError(resp *http.Response, model string) *llm.Error {
 	raw, _ := bounded.ReadAll(resp.Body, 1<<20)
 	return statusError(resp.StatusCode, resp.Header, raw, model)
@@ -91,14 +82,11 @@ func outOfCredits(e *llm.Error) bool {
 }
 
 func classifyingCode(code string) bool {
-	c := strings.ToLower(strings.TrimSpace(code))
-	return c == spendingLimitCode || policyCodes[c]
+	_, known := llm.RefusalOf(0, "", code)
+	return known || strings.EqualFold(strings.TrimSpace(code), spendingLimitCode)
 }
 
 func refusesContent(e *llm.Error) bool {
-	if policyCodes[strings.ToLower(strings.TrimSpace(e.ProviderCode))] {
-		return true
-	}
 	msg := strings.ToLower(e.Message)
 	for _, w := range []string{"suspend", "banned", "deactivat", "blocked", "credentials", "spending"} {
 		if strings.Contains(msg, w) {

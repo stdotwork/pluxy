@@ -991,11 +991,11 @@ func (c *call) attempts() llm.Event {
 		}
 		wait := max(next.Sub(now), 0)
 		if rounded {
-			if !more || last != nil && (last.Code == llm.CodeAuth || last.Code == llm.CodeNotFound) {
+			if !more || last != nil && (last.Code == llm.CodeAuth || last.Code == llm.CodeNotFound || last.Code == llm.CodeUnsupported && !nextRound.After(now)) {
 				if last != nil {
 					return errorEvent(last)
 				}
-				return errorEvent(coolingError(model, wait, nextReason))
+				return errorEvent(cmp.Or(c.modelRefused(next, now), coolingError(model, wait, nextReason)))
 			}
 			wait = max(nextRound.Sub(now), 0)
 			budget = r.cfg.MaxWait()
@@ -1006,7 +1006,7 @@ func (c *call) attempts() llm.Event {
 			if last != nil {
 				return errorEvent(last)
 			}
-			return errorEvent(coolingError(model, wait, nextReason))
+			return errorEvent(cmp.Or(c.modelRefused(next, now), coolingError(model, wait, nextReason)))
 		}
 		jitter := min(time.Duration(r.rand()*float64(wait/4)), 2*time.Second, budget-wait)
 		wait += jitter
@@ -1639,6 +1639,27 @@ func (c *call) banned() *llm.Error {
 	return &ban
 }
 
+func (c *call) modelRefused(next, now time.Time) *llm.Error {
+	var refusal *llm.Error
+	for _, t := range c.capable {
+		until, reason, _ := c.r.state.availability(t.a, t.model, now)
+		if c.r.state.IsBanned(t.a.ID) {
+			continue
+		}
+		if until.IsZero() || reason == nil || reason.Code != llm.CodePermission {
+			return nil
+		}
+		refusal = cmp.Or(refusal, reason)
+	}
+	if refusal == nil {
+		return nil
+	}
+	e := *refusal
+	e.Raw = nil
+	e.Message += fmt.Sprintf(" (pluxy asks the provider again in %s)", llm.WholeSeconds(next.Sub(now)))
+	return &e
+}
+
 const (
 	providerWaitingForHome = "waiting_for_home"
 	waitingForHomeRetry    = 10 * time.Second
@@ -1663,7 +1684,7 @@ func signedOutError(model, pin string, retry, now time.Time) *llm.Error {
 
 func (c *call) noAccountEvent(last *llm.Error) llm.Event {
 	if !c.req.Endpoint || last == nil || last.Code != llm.CodeUnsupported || last.Scope == "" || last.Scope == llm.ScopeRequest ||
-		last.Status == http.StatusBadRequest || missingHere(last) {
+		slices.Contains([]int{http.StatusBadRequest, http.StatusPaymentRequired, http.StatusTooManyRequests}, last.Status) || missingHere(last) {
 		return errorEvent(last)
 	}
 	if c.missing != nil {
