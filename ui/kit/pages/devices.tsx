@@ -504,8 +504,8 @@ function RemovedNotice(props: { removed: DeviceRemoved; dismiss: () => void }) {
         <ul class="devices-keys">
           {keys.map((k) => (
             <li key={k.id}>
-              <a href={accountHref(k.id)}>{k.name || k.id}</a>
-              {k.why && <span class="devices-muted"> · {k.why}</span>}
+              <a href={accountHref(k.id)}>{p.id(k.name || k.id)}</a>
+              {k.why && <span class="devices-muted"> · {p.text(k.why, [k.name, k.id])}</span>}
             </li>
           ))}
         </ul>

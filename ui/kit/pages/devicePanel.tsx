@@ -315,13 +315,14 @@ function Day(props: { computer: Computer; since?: string; filter?: string }) {
 }
 
 function KeysLeft(props: { name: string; keys: readonly LentKey[] }) {
+  const p = usePrivacy();
   return (
     <div class="notice" data-tone="warn" role="status">
       <p>{t("keysLeft", { name: props.name })}</p>
       <ul class="devices-keys">
         {props.keys.map((k) => (
           <li key={k.id}>
-            <a href={accountHref(k.id)}>{k.name || k.id}</a>
+            <a href={accountHref(k.id)}>{p.id(k.name || k.id)}</a>
           </li>
         ))}
       </ul>

@@ -13,6 +13,10 @@ const NEARBY = "Marions-Kitchen";
 const PEER = "Marions-Printer";
 const RAW = /marion|homeserver|laptop|phone|studio|attic|kitchen|printer/i;
 const HOME_AT = "http://marions-homeserver.tail.lab:7589";
+const LENT = [
+  { id: "marions-lent-key", name: "Marions-Work-Key", why: "Marions-Work-Key is an API key" },
+  { id: "marions-old-key" },
+];
 const REFUSED = `routing is managed on your home ${HOME} while this pluxy is linked to it: change it there`;
 
 const id = (start: string) => start.padEnd(32, "0");
@@ -317,11 +321,16 @@ test("a home's pages name no computer while names are hidden, and tell two alike
   await page.keyboard.press("Escape");
   await page.route(`**/v0/management/devices/${id("1abcde")}`, (route) =>
     route.fulfill({
-      json: { device: devices.devices?.[0], keys: [{ id: "key", why: "made there" }] },
+      json: { device: devices.devices?.[0], keys: LENT },
     }),
   );
+  await details.getByRole("radio", { name: "All accounts" }).click();
+  await expect(details.getByText("Ma***ne · 1abcde had keys", { exact: false })).toBeVisible();
+  await expect(details.locator(".devices-keys a")).toHaveText(["Ma***ey", "ma***ey"]);
+  await expectHidden(page);
   await details.getByRole("button", { name: "Yes, unlink" }).click();
   await expect(page.getByText("Ma***ne was lent keys", { exact: false })).toBeVisible();
+  await expect(page.locator(".devices-removed .devices-keys a")).toHaveText(["Ma***ey", "ma***ey"]);
   await expectHidden(page);
 
   await goTo(page, "Home");
