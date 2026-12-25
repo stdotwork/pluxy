@@ -6,9 +6,9 @@ export default async function (j: Journey) {
   await step("sign-in", () => signIn(j));
   await finishSetupLater(page);
   await core.chat("fake-model", "hello");
-  const slots = async (where: string, scope = page.locator("body")) => {
+  const slots = async (where: string) => {
     await page.waitForTimeout(1500);
-    note(`${where}: ${await scope.locator('[data-part="slot"]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.slot + " => " + (e as HTMLElement).innerText.replace(/\s+/g, " ").slice(0, 300)).join(" || ") || "(no slot drawn)")}`);
+    note(`${where}: ${await page.locator('[data-part="slot"]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.slot + " => " + (e as HTMLElement).innerText.replace(/\s+/g, " ").slice(0, 300)).join(" || ") || "(no slot drawn)")}`);
   };
   await step("home", async () => {
     await mainNav(page).getByRole("link", { name: "Home", exact: true }).click();
@@ -36,9 +36,10 @@ export default async function (j: Journey) {
     await slots("tools");
   });
   await step("routing", async () => {
-    await mainNav(page).getByRole("link", { name: "Settings", exact: true }).click();
-    const modal = page.locator('[data-part="settings"]');
-    await modal.locator('[data-part="settings-link"]').filter({ hasText: /^Routing$/ }).click();
-    await slots("routing", modal);
+    await mainNav(page).getByRole("link", { name: "Accounts", exact: true }).click();
+    await page.getByRole("tab", { name: "Order & fallbacks", exact: true }).click();
+    await expect(page.locator('[data-part="route-picture"]')).toBeVisible();
+    await page.getByText("More ways", { exact: true }).click();
+    await slots("routing");
   });
 }
