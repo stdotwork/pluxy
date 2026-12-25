@@ -18,6 +18,7 @@ export interface UsageView {
 }
 
 const DAYS = { "7d": 7, "30d": 30, "90d": 90 } as const;
+const COMPARED_BACK = { "7d": 7, "30d": 35, "90d": 91 } as const;
 const USUAL = { range: "7d", measure: "requests" } as const;
 const BY: readonly Picked[] = ["key", "account", "model", "provider", "device"];
 
@@ -75,6 +76,7 @@ export interface UsageSpan {
   since: Date;
   until?: Date;
   starts: Date[];
+  back: number;
   before: { since: Date; until: Date };
 }
 
@@ -90,16 +92,19 @@ export function spanOf(view: Pick<UsageView, "range" | "day">, now = new Date())
       since,
       until: today ? undefined : until,
       starts,
+      back: 1,
       before: { since: ceilHour(midnight(day, -1)), until: today ? nearHour(daysBack(now, 1)) : since },
     };
   }
   const days = DAYS[view.range];
+  const back = COMPARED_BACK[view.range];
   const first = midnight(now, 1 - days);
   return {
     unit: "day",
     since: ceilHour(first),
     starts: Array.from({ length: days }, (_, i) => midnight(first, i)),
-    before: { since: ceilHour(midnight(first, -days)), until: nearHour(daysBack(now, days)) },
+    back,
+    before: { since: ceilHour(midnight(first, -back)), until: nearHour(daysBack(now, back)) },
   };
 }
 
@@ -219,7 +224,7 @@ export function chartOf(
       new Date(
         span.unit === "hour"
           ? at.getTime() - span.since.getTime() + span.before.since.getTime()
-          : daysBack(at, span.starts.length).getTime(),
+          : daysBack(at, span.back).getTime(),
       ),
   );
   return {

@@ -8,7 +8,7 @@ import { splitHash } from "../nav";
 import { backWhen } from "../parts/account";
 import { type FailureGroup, failureGroupCodes, failureWord, isFailureGroup, stateText } from "../states";
 import { strings } from "../strings";
-import { dateText, daysFrom, formatRange, formatTime } from "../time";
+import { dateText, daysFrom, formatRange, formatTime, hourRange } from "../time";
 
 const t = strings("activity", {
   windowDay: "{day}, {hours}",
@@ -184,7 +184,7 @@ const spanWord = (from: string | undefined, to: string | undefined, now: number)
   const [since, until] = [from && Date.parse(from), to && Date.parse(to)];
   if (since && until) {
     const day = formatTime(since, "day");
-    if (until - since <= HOUR_MS) return t("windowDay", { day, hours: formatRange(since, until) });
+    if (until - since === HOUR_MS) return t("windowDay", { day, hours: hourRange(since) });
     const nextDay = daysFrom(until, since);
     if (nextDay <= 1 && until - since > 22 * HOUR_MS) return day;
     return nextDay === 0
@@ -197,10 +197,9 @@ const spanWord = (from: string | undefined, to: string | undefined, now: number)
 
 export function weekHourName(weekday: number, hour: number): string {
   const day = new Date(2026, 1, 1 + weekday);
-  const from = new Date(2026, 1, 1 + weekday, hour);
   return t("windowDay", {
     day: formatTime(day, "weekday"),
-    hours: formatRange(from, new Date(2026, 1, 1 + weekday, hour + 1)),
+    hours: hourRange(new Date(2026, 1, 1 + weekday, hour)),
   });
 }
 

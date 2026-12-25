@@ -187,9 +187,9 @@ test("a timed request draws each account at the time it was tried, and says when
     />,
   );
   expect(widths(html)).toEqual(["left:0.00%;width:20.00%;", "left:20.00%;width:80.00%;"]);
-  expect(plain(html)).toMatch(/Rate limited, after 2\.0 s/);
+  expect(plain(html)).toMatch(/Rate limited · 2\.0 s/);
   expect(plain(html)).toMatch(/First word after 4\.0 s/);
-  expect(html).toContain('data-phase="waiting" title="Waiting" style="width:25.00%;"');
+  expect(html).toContain('data-phase="waiting" style="width:25.00%;"');
 });
 
 test("an attempt pluxy did not time is listed with no bar, and a request no account took has no timeline", () => {

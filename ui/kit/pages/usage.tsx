@@ -9,7 +9,7 @@ import { Phases, timeTaken, useNaming } from "../parts";
 import { usePageRefresh } from "../refresh";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
-import { dateText, daysFrom, formatRange, formatTime } from "../time";
+import { dateText, daysFrom, formatTime, hourRange } from "../time";
 import { type Loaded, PageHead, useKit, useLoad } from "../ui";
 import {
   dayFrom,
@@ -76,9 +76,9 @@ const t = strings("usage", {
   nextDay: "The day after",
   onDay: "on {day}",
   inLast: "in the last {range}",
-  before7d: "the 7 days before",
-  before30d: "the 30 days before",
-  before90d: "the 90 days before",
+  before7d: "the week before",
+  before30d: "5 weeks earlier",
+  before90d: "13 weeks earlier",
   beforeDay: "the day before",
   none: "No requests {when}.",
   noneText: "Send a request through pluxy to see token counts and costs here.",
@@ -102,9 +102,10 @@ const t = strings("usage", {
   noPrice: "No known price",
   perUseHelp: "Requests paid with an API key, estimated from the prices pluxy knows.",
   inPlanHelp: "What your subscriptions covered, estimated at API prices. You do not pay this.",
+  noRecord: "No full record from {before} to compare with",
   unpriced: {
     one: "1 request without a known price",
-    other: "{count} requests without a known price",
+    other: "{shown} requests without a known price",
   },
 });
 
@@ -186,9 +187,9 @@ function UsageTiles(props: {
   );
 }
 
-function UsageFacts({ u }: { u: UsageSummary }) {
+function UsageFacts({ u, missing: before }: { u: UsageSummary; missing?: string }) {
   const missing = u.unpriced_requests ?? 0;
-  if (!u.average_latency_ms && !u.average_ttft_ms && !missing) return null;
+  if (!u.average_latency_ms && !u.average_ttft_ms && !missing && !before) return null;
   return (
     <div class="usage-facts">
       {!!u.average_latency_ms && (
@@ -203,10 +204,16 @@ function UsageFacts({ u }: { u: UsageSummary }) {
           {t("first")} <strong>{timeTaken(u.average_ttft_ms)}</strong>
         </span>
       )}
+      {before && (
+        <span>
+          <Icon name="history" size={14} />
+          {t("noRecord", { before })}
+        </span>
+      )}
       {missing > 0 && (
         <span data-part="usage-unpriced">
           <Icon name="info" size={14} />
-          {t("unpriced", { count: missing })}
+          {t("unpriced", { count: missing, shown: missing.toLocaleString() })}
         </span>
       )}
     </div>
@@ -245,11 +252,7 @@ function UsageBody(props: {
     ];
     const ahead = at.getTime() > now;
     const word =
-      span.unit === "hour"
-        ? formatRange(at, at.getTime() + 3_600_000)
-        : daysFrom(at, now) === 0
-          ? t("today")
-          : formatTime(at, "day");
+      span.unit === "hour" ? hourRange(at) : daysFrom(at, now) === 0 ? t("today") : formatTime(at, "day");
     const tick =
       span.unit === "hour"
         ? formatTime(at, "hour")
@@ -309,7 +312,7 @@ function UsageBody(props: {
             partHref={(column, id) => hrefOf(column, id)}
           />
         </div>
-        <UsageFacts u={u} />
+        <UsageFacts u={u} missing={compared ? undefined : beforeName} />
       </section>
       <UsageBreakdown
         key={by}
@@ -335,14 +338,8 @@ function UsageBody(props: {
           </LinkButton>
         </div>
       )}
-      <div class="usage-pair">
-        <UsageMovers
-          read={same}
-          compared={compared}
-          beforeName={beforeName}
-          nameOf={nameOf}
-          onPick={onPick}
-        />
+      <div class="usage-pair" data-alone={compared ? undefined : ""}>
+        {compared && <UsageMovers read={same} beforeName={beforeName} nameOf={nameOf} onPick={onPick} />}
         <UsagePaid read={same} nameOf={nameOf} />
       </div>
       {u.clock && <UsageWeek read={same} />}

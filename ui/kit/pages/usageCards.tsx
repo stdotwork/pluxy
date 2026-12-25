@@ -2,7 +2,7 @@ import { type HeatAxis, Heatmap } from "../charts";
 import { Icon } from "../icons";
 import { exactMoney, money } from "../parts/cost";
 import { strings } from "../strings";
-import { formatRange, formatTime } from "../time";
+import { formatTime, hourRange } from "../time";
 import { type Picked, requestsHref } from "./activity";
 import { changeWord, figure, KindMark, kindName, measureName, type NameOf } from "./usageNames";
 import type { UsageRead } from "./usageRead";
@@ -12,7 +12,6 @@ const t = strings("usage.cards", {
   changed: "What changed most",
   changedFrom: "{measure}, against {before}",
   noChange: "Nothing moved against {before}.",
-  noRecord: "pluxy has no full record of {before} to compare with yet.",
   only: "Show only {name}",
   fromTo: "{before} to {now}",
   more: "+{amount}",
@@ -37,14 +36,13 @@ const signed = (value: number, measure: Measure) =>
 
 export function UsageMovers(props: {
   read: UsageRead;
-  compared: boolean;
   beforeName: string;
   nameOf: NameOf;
   onPick: (by: Picked, id: string) => void;
 }) {
   const { read, nameOf, beforeName } = props;
   const { measure, picks } = read.view;
-  const movers = props.compared && read.before ? moversOf(read.now, read.before, measure, picks) : [];
+  const movers = read.before ? moversOf(read.now, read.before, measure, picks) : [];
   const most = Math.max(1e-9, ...movers.map((m) => Math.abs(m.now - m.before)));
   return (
     <section class="usage-card" data-part="usage-movers" aria-labelledby="usage-movers-title">
@@ -55,7 +53,7 @@ export function UsageMovers(props: {
         )}
       </header>
       {movers.length === 0 ? (
-        <p class="usage-quiet">{t(props.compared ? "noChange" : "noRecord", { before: beforeName })}</p>
+        <p class="usage-quiet">{t("noChange", { before: beforeName })}</p>
       ) : (
         <ul class="usage-movers">
           {movers.map((m) => {
@@ -136,8 +134,10 @@ export function UsagePaid(props: { read: UsageRead; nameOf: NameOf }) {
                     <KindMark by="account" id={r.id} name={name} provider={r.provider} />
                     <span class="usage-paid-name">{name}</span>
                     <span class="usage-paid-bar" aria-hidden="true">
-                      <i data-paid="use" style={{ width: `${(r.perUse / most) * 100}%` }} />
-                      <i data-paid="plan" style={{ width: `${(r.inPlan / most) * 100}%` }} />
+                      {r.perUse > 0 && <i data-paid="use" style={{ width: `${(r.perUse / most) * 100}%` }} />}
+                      {r.inPlan > 0 && (
+                        <i data-paid="plan" style={{ width: `${(r.inPlan / most) * 100}%` }} />
+                      )}
                     </span>
                     <span class="usage-paid-amount">
                       {money(r.perUse + r.inPlan)}
@@ -169,7 +169,7 @@ export function UsageWeek({ read }: { read: UsageRead }) {
   }));
   const columns: HeatAxis[] = Array.from({ length: 24 }, (_, hour) => ({
     key: String(hour),
-    name: formatRange(dayAt(0, hour), dayAt(0, hour + 1)),
+    name: hourRange(dayAt(0, hour)),
     tick: hour % 3 === 0 ? formatTime(dayAt(0, hour), "hour") : undefined,
   }));
   return (

@@ -8,10 +8,9 @@ const t = strings("requests.timeline", {
   title: "What happened",
   succeeded: "Succeeded",
   first: "First word after {time}",
-  waiting: "Waiting",
-  replying: "Replying",
+  replied: "Replied for {time}",
   before: "{time} before the first account",
-  between: "{result}, after {time}",
+  between: "{result} · {time}",
   untimed: "pluxy did not time each account for this request.",
 });
 
@@ -63,8 +62,8 @@ function Track({ of, total }: { of: Attempt; total: number }) {
         data-result={of.result === "ok" ? "ok" : "failed"}
         style={{ left: share(start, total), width: share(took, total) }}
       >
-        <i data-phase="waiting" title={t("waiting")} style={{ width: share(waited, took) }} />
-        {first !== undefined && <i data-phase="replying" title={t("replying")} />}
+        <i data-phase="waiting" style={{ width: share(waited, took) }} />
+        {first !== undefined && <i data-phase="replying" />}
       </span>
     </span>
   );
@@ -82,6 +81,7 @@ export function RequestTimeline(props: {
   if (attempts.length === 0) return null;
   const timed = attempts.every((x) => x.took !== undefined);
   const total = Math.max(1, e.latency_ms, ...attempts.map((x) => (x.start ?? 0) + (x.took ?? 0)));
+  const otherModel = attempts.some((x) => x.model && x.model !== e.model);
   const lead = attempts[0]?.start ?? 0;
   return (
     <section class="request-attempts" data-part="request-timeline" data-timed={timed ? "" : undefined}>
@@ -99,7 +99,7 @@ export function RequestTimeline(props: {
                   <a href={accountHref(props.idOf(x.account))}>{name(x.account)}</a>
                   <span class="request-attempt-provider">
                     {providerName(x.provider)}
-                    {x.model && (
+                    {otherModel && x.model && (
                       <>
                         {" · "}
                         <span class="request-attempt-model mono">{props.shownModel(x.model)}</span>
@@ -112,22 +112,18 @@ export function RequestTimeline(props: {
                 </span>
               </span>
               {timed && <Track of={x} total={total} />}
-              {x.first !== undefined && (
-                <span class="attempt-note">{t("first", { time: timeTaken(x.first) })}</span>
+              {timed && x.first !== undefined && (
+                <span class="attempt-notes">
+                  <span data-phase="waiting">{t("first", { time: timeTaken(x.first) })}</span>
+                  <span>{t("replied", { time: timeTaken((x.start ?? 0) + (x.took ?? 0) - x.first) })}</span>
+                </span>
               )}
-              {ok && props.why && <p class="attempt-why">{props.why}</p>}
             </li>
           );
         })}
       </ol>
-      {timed ? (
-        <p class="attempt-duration" aria-hidden="true">
-          <span>0</span>
-          <span>{timeTaken(total)}</span>
-        </p>
-      ) : (
-        <p>{t("untimed")}</p>
-      )}
+      {!timed && <p>{t("untimed")}</p>}
+      {props.why && <p class="attempt-why">{props.why}</p>}
     </section>
   );
 }

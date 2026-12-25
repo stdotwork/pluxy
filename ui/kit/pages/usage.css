@@ -130,6 +130,10 @@
     gap: calc(var(--s) * 6);
   }
 
+  .usage-pair[data-alone] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .usage-card {
     display: grid;
     align-content: start;
@@ -883,6 +887,10 @@
     .usage-name > span:last-of-type {
       white-space: normal;
       overflow-wrap: anywhere;
+    }
+
+    .usage-breakdown .usage-time {
+      display: none;
     }
 
     .usage-breakdown .usage-bar-col {

@@ -959,7 +959,7 @@
     align-self: start;
     align-content: start;
     gap: calc(var(--s) * 4);
-    height: max(calc(100dvh - var(--px-size-header) - var(--s) * 4), calc(var(--s) * 60));
+    height: max(calc(100dvh - var(--px-size-header) - var(--s) * 16), calc(var(--s) * 60));
     padding: calc(var(--s) * 3) calc(var(--s) * 4) calc(var(--s) * 5);
     overflow: auto;
     overscroll-behavior: contain;
@@ -1302,15 +1302,32 @@
     background: var(--px-color-chart-failure);
   }
 
-  .attempt-note {
+  .attempt-notes {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 calc(var(--s) * 4);
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-label);
   }
 
-  .attempt-duration {
-    display: flex;
-    justify-content: space-between;
-    font-variant-numeric: tabular-nums;
+  .attempt-notes > span::before {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-inline-end: calc(var(--s) * 1.5);
+    border-radius: 2px;
+    background: var(--px-color-chart-heat);
+  }
+
+  .attempt-notes > span[data-phase="waiting"]::before {
+    background: color-mix(in srgb, var(--px-color-chart-heat) 40%, var(--px-color-card));
+  }
+
+  .request-attempts .attempt-why {
+    margin-top: calc(var(--s) * 2);
+    color: var(--px-color-text);
+    font-size: inherit;
   }
 
   .attempt-who {
@@ -1320,6 +1337,8 @@
   }
 
   .attempt-who a {
+    color: var(--px-color-text);
+    font-weight: var(--px-font-weight-medium);
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

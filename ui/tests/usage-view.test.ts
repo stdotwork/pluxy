@@ -119,6 +119,15 @@ test("30 days start at a local midnight, and a zone off the hour asks from its n
   expect(india.since.toISOString()).toBe("2026-12-18T19:00:00.000Z");
 });
 
+test("a period is compared with the same weekdays before it", () => {
+  for (const range of ["7d", "30d", "90d"] as const) {
+    const span = spanOf({ range }, now);
+    expect(span.back % 7).toBe(0);
+    expect(span.back).toBeGreaterThanOrEqual(span.starts.length);
+    expect(span.before.since.getDay()).toBe(span.starts[0]?.getDay() ?? -1);
+  }
+});
+
 test("one read asks for the days, the split and the week; the period before asks for days alone", () => {
   const v = view("range=30d&by=model&account=acc_a");
   const { now: main, before } = queriesOf(v, spanOf(v, now));
@@ -220,6 +229,7 @@ test("an hour of the week and a span of days travel in the Requests address and 
   expect(filtersOf(new URLSearchParams(queryOf(f)))).toEqual(f);
   expect(coreFilters(f)).toMatchObject({ since: f.since, until: f.until, weekday: "1", hour: "14" });
   expect(windowName({ ...NO_FILTERS, at: { weekday: 1, hour: 14 } })).toMatch(/^Mon, 2.*3/);
+  expect(windowName({ ...NO_FILTERS, at: { weekday: 0, hour: 23 } })).toBe("Sun, 11:00 PM – 12:00 AM");
   expect(windowName(NO_FILTERS)).toBeUndefined();
 });
 

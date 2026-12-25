@@ -62,7 +62,7 @@ const locales = [
     line: "2:05 PM",
     end: "back to 2:05 PM today.",
     settings: "The settings from 2:05 PM still serve.",
-    hourBar: /^\w{3}, \w{3} \d{1,2}, \d{1,2}:00 [AP]M: /,
+    hourBar: /^11:00 PM – 12:00 AM: /,
   },
   {
     locale: "en-GB",
@@ -70,7 +70,7 @@ const locales = [
     line: "14:05",
     end: "back to 14:05 today.",
     settings: "The settings from 14:05 still serve.",
-    hourBar: /^\w{3} \d{1,2} \w{3}, \d\d:00: /,
+    hourBar: /^23:00 – 00:00: /,
   },
 ];
 
@@ -116,8 +116,8 @@ for (const l of locales) {
       await openPanel(page, core);
       await signIn(page, core);
       await goTo(page, "Usage");
-      await page.getByRole("radio", { name: "24 hours", exact: true }).check();
-      const bars = page.locator('[data-part="usage-chart"] .chart-bar');
+      await page.getByRole("radio", { name: "Day", exact: true }).check();
+      const bars = page.locator('[data-part="usage-panel"] .ch-column');
       await expect.poll(async () => bars.count()).toBeGreaterThanOrEqual(24);
       await expect(bars.last()).toHaveAttribute("aria-label", l.hourBar);
     });

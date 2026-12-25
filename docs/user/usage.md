@@ -15,6 +15,18 @@ pluxy usage --by key --model claude-sonnet-4-6
 `--by` breaks the totals down by `model` (the default), `account`, `key`, `provider` or `device`.
 `--since` takes an RFC 3339 time or a duration such as `24h` or `7d`.
 
+In the panel, **Usage** answers who used what, when and what it cost:
+
+- Pick a day, 7, 30 or 90 days, and what to count: requests, tokens, costs per use, what your plans
+  include, or failures. The chart breaks it down by tool, account, model, provider or computer.
+- The dashed line is the time before, on the same weekdays: the week before for 7 days, 5 weeks
+  earlier for 30 and 13 weeks earlier for 90. **What changed most** ranks the largest moves against it.
+  Both appear once pluxy has kept usage for that long; `usage.keep_days` below sets how long it keeps.
+- Click a name to show only that tool, account, model, provider or computer.
+- Click a day, a part of its column or an hour in **When you work** to see the requests behind it.
+
+Amounts marked `≈` are worked out from token prices, not read from a bill.
+
 ## What requests cost
 
 pluxy prices each request with the models.dev catalogue, refreshed once a day:
@@ -44,6 +56,10 @@ pluxy usage events --error-code rate_limit --since 1h
 Each row has the request's trace ID (`TRACE`), the same ID that replies carry in a header and that
 the panel shows. A failed request shows the error the client was sent and, when the client was told
 to wait, when to try again.
+
+In the panel, open a request on **Requests** to see what happened to it: each account pluxy tried, how
+long it took and what it came to, when the first word arrived, and why pluxy chose the account that
+answered.
 
 To see a logged request in full, by its trace ID:
 

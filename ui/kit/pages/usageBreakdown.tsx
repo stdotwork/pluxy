@@ -218,7 +218,7 @@ export function UsageBreakdown(props: {
                     <td class="num" data-label={measureName("inPlan")}>
                       <InPlan group={g} />
                     </td>
-                    <td class="num" data-label={t("time")}>
+                    <td class="num usage-time" data-label={t("time")}>
                       {g.average_latency_ms ? timeTaken(g.average_latency_ms) : "—"}
                     </td>
                   </tr>
