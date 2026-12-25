@@ -100,11 +100,7 @@ func (m *meter) response(ev llm.Event) {
 		m.ev.ServedModel = ev.Response.Model
 		return
 	}
-	if !usage.FirstOutput(ev.Type) {
-		return
-	}
-	m.running.answering()
-	if m.ev.TTFTMS == nil && !m.untimed {
+	if m.ev.TTFTMS == nil && !m.untimed && usage.FirstOutput(ev.Type) {
 		ms := time.Since(m.start).Milliseconds()
 		m.ev.TTFTMS = &ms
 	}

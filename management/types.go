@@ -1217,7 +1217,6 @@ type RunningRequest struct {
 	Provider      string    `json:"provider,omitempty"`
 	UpstreamModel string    `json:"upstream_model,omitempty"`
 	Attempts      int       `json:"attempts,omitempty"`
-	FirstOutputAt time.Time `json:"first_output_at,omitzero"`
 }
 
 type RequestsReply struct {
