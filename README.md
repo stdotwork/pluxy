@@ -4,27 +4,30 @@
   <img alt="pluxy" src="docs/assets/banner-dark.svg" width="100%">
 </picture>
 
-pluxy (plug + proxy) connects your coding tools to your AI subscriptions and API keys. Point Claude Code,
-Codex, OpenCode, Pi or another tool at pluxy once. It picks an account for each request,
-keeps a conversation on the same account when it can, and shows which account handled each
-request and how much quota is left.
+pluxy (plug + proxy) connects your coding tools to your AI subscriptions and API keys. Point Claude
+Code, Codex, OpenCode, Pi or another tool at pluxy once. It picks an account for each request,
+keeps a conversation on the same account so its prompt cache is reused, moves on when an account
+runs out, and shows the quota and usage of every account in one place.
 
-If a subscription runs out, pluxy can try another subscription for the same provider and model.
-It only switches to a paid API key if you [set up that fallback](docs/cli.md#routing-and-models).
+When a subscription runs out, pluxy tries another subscription for the same provider and model. It
+never switches to a paid API key or turns on paid credits unless you
+[set up that fallback](docs/user/routing.md).
+
+pluxy is a small core plus extensions. Providers, extra routing strategies, request hooks, quota
+readers and themes are packages you install when you want them, without a restart. It comes with
+a command-line tool, a web panel and a desktop app.
 
 **There is no published release yet.** [Build from source](#quick-start) to try pluxy now.
-The [installation guide](docs/install.md) covers release downloads, updates and removal.
 
 ## Quick start
 
-These steps build the proxy (core) with its web panel, providers and coding-tool add-ons.
-For the desktop app with its own core, follow the [local build guide](desktop/README.md#the-local-build).
+These steps build core with its web panel, providers and coding-tool add-ons. To build the desktop
+app with its own core instead, follow the [local build guide](desktop/README.md#the-local-build).
 
 ### Build and start core
 
-In a Linux or macOS terminal, use [Git](https://git-scm.com/downloads),
-[Go](https://go.dev/dl/) 1.26.12 or newer, [Bun](https://bun.sh) 1.4.3
-and [Rust](https://rustup.rs) 1.90 or newer.
+On Linux or macOS, install [Git](https://git-scm.com/downloads), [Go](https://go.dev/dl/) 1.26.12
+or newer, [Bun](https://bun.sh) 1.4.3 and [Rust](https://rustup.rs) 1.90 or newer.
 
 ```bash
 git clone https://github.com/stdotwork/pluxy.git pluxy-src
@@ -35,26 +38,26 @@ cd ~/pluxy
 ./pluxy serve
 ```
 
-Leave this terminal open. On first start, pluxy listens on `127.0.0.1:7589` or the next
-free port. To choose the port yourself, use `./pluxy serve -port <n>` on first start.
+Leave this terminal open. pluxy listens on `127.0.0.1:7589`, or the next free port. To choose the
+port, start it the first time with `./pluxy serve -port <n>`.
 
-Open the panel address printed in the terminal and sign in with the **management key**
-shown there once. The [config file](docs/config.md#a-first-config) keeps only its hash.
-If you lost the key or redirected the output, [make a new key](docs/cli.md#pluxy-key-rotate-management).
+Open the panel address printed in the terminal and sign in with the **management key** shown
+there. It is shown only once: the [config file](docs/reference/config.md#a-first-config) keeps
+only its hash. If you lose it, [make a new one](docs/reference/cli.md#pluxy-key-rotate-management).
 
 ### Connect a coding tool
 
-In **Setup**, install the provider you use, sign in or enter its API key, then choose the
-coding tool to connect. pluxy can also [bring over a CLIProxyAPI setup](docs/management-api.md#switch-from-cliproxyapi).
-If you prefer the terminal, run `cd ~/pluxy` and `./pluxy setup` in a second terminal.
+In the panel's **Setup**, install the provider you use, sign in or enter its API key, and choose
+the coding tool to connect. From a terminal, run `./pluxy setup` in `~/pluxy` instead. Already
+using CLIProxyAPI? pluxy can [bring your setup across](docs/user/switching-from-cliproxyapi.md).
 
-Providers come with the build. Setup installs only the ones you choose. You can use Claude,
-Codex, Antigravity, xAI, Gemini, Kimi, Meta Muse, Devin and OpenAI-compatible APIs.
+Providers that come with pluxy: Claude, Codex, Antigravity, xAI, Gemini, Kimi, Meta Muse, Devin and
+any OpenAI-compatible API. Setup installs only the ones you pick.
 
 ### Check the connection
 
-In a second terminal, have pluxy send a small request using the tool's settings. This example
-uses Claude Code. For Codex, replace `claude-code` with `codex`. The request uses your account's quota.
+In a second terminal, send a small test request with the tool's own settings. This uses your
+account's quota. For Codex, replace `claude-code` with `codex`.
 
 ```bash
 cd ~/pluxy
@@ -62,31 +65,30 @@ cd ~/pluxy
 ./pluxy usage
 ```
 
-The test prints the model, account and reply. You can also
-[send a request with curl](docs/first-request.md) without changing a coding tool's settings.
+The test prints the model, account and reply. To try a request without touching a tool's
+settings, [send one with curl](docs/user/first-request.md).
 
-Press Ctrl-C in the first terminal to stop core. To run it in the background instead,
-stop it first, then run `./pluxy service install` and `./pluxy service status` from
-`~/pluxy`. See [background services](docs/cli.md#background-service) for when it starts
-on each system.
+Press Ctrl-C in the first terminal to stop core. To keep it running in the background, see
+[background service](docs/user/background-service.md).
 
-## What else can I do?
+## Learn more
 
-- [Connect or disconnect a tool](docs/cli.md#setup-and-coding-tools), [add another account](docs/cli.md#accounts) or [check usage](docs/cli.md#usage).
-- [Link several computers](docs/link.md) or connect the [desktop app](desktop/README.md) to a remote core.
-- Use the OpenAI, Anthropic, Gemini and Codex APIs. pluxy translates requests between them.
-- [Use Codex Cloud](docs/cli.md#use-codex-cloud-beside-pluxy) with your ChatGPT sign-in while Codex on your computer stays on pluxy.
-- [Build an extension](docs/extensions.md) to add a provider, routing strategy, request hook, command or theme.
+- [Connect coding tools](docs/user/coding-tools.md), [add accounts](docs/user/accounts.md) and
+  [choose how requests are routed](docs/user/routing.md)
+- [Check usage and failed requests](docs/user/usage.md)
+- [Link several computers](docs/user/devices.md), or connect the [desktop app](desktop/README.md)
+  to a core on another computer
+- Use the OpenAI, Anthropic, Gemini and Codex APIs: pluxy translates between them
+- [Write an extension](docs/develop/extensions.md)
 
-See [all documentation](docs/README.md), [how pluxy works](docs/architecture.md) and
-[how to build, test and contribute](AGENTS.md).
+All documentation is indexed in [docs/README.md](docs/README.md). To work on pluxy, read
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Credits and license
+## Credits and licence
 
 pluxy began as forks of router-for-me's [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI)
 core, [EasyCLIProxyAPI](https://github.com/router-for-me/EasyCLIProxyAPI) desktop app and
 [Cli-Proxy-API-Management-Center](https://github.com/router-for-me/Cli-Proxy-API-Management-Center)
-web panel, which pluxy has since replaced and which are no longer in this repository. Their MIT
-notices, the Pi adapter's in `coding-tools/pi-setup/adapter/`, and the files pluxy keeps or
-adapts from them are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The root license is not
-decided yet.
+web panel, which pluxy has since replaced. Their MIT notices, and those of the other code pluxy
+keeps or adapts, are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). pluxy's own licence is
+not decided yet.

@@ -62,7 +62,7 @@ jobs:
           is_doc() {
             case $1 in
               docs/*.md | .github/pull_request_template.md | management/README.md | \
-                ui/README.md | desktop/README.md | sdk/protocol/README.md | tests/corpus/README.md | \
+                ui/README.md | desktop/README.md | sdk/README.md | sdk/protocol/README.md | tests/corpus/README.md | \
                 coding-tools/README.md)
                 return 0 ;;
               */*) return 1 ;;
@@ -72,7 +72,7 @@ jobs:
           }
           is_product() {
             case $1 in
-              .dockerignore | .gitignore | docs/source.md) return 0 ;;
+              .dockerignore | .gitignore) return 0 ;;
               .* | docs/* | install.sh) return 1 ;;
               */*) return 0 ;;
               *.md) return 1 ;;
@@ -100,7 +100,7 @@ jobs:
               run[core]=true
               run[desktop]=true
             fi
-            case $path in .github/workflows/core.yml | README.md | AGENTS.md | docs/*.md) run[core]=true ;; esac
+            case $path in .github/workflows/core.yml | README.md | AGENTS.md | CONTRIBUTING.md | docs/*.md) run[core]=true ;; esac
             case $path in .github/workflows/desktop.yml | .github/actions/apt-install/*) run[desktop]=true ;; esac
             case $path in .github/*) run[workflow-lint]=true ;; esac
             case $path in .github/workflows/docs-check.yml) run[docs-check]=true ;; esac

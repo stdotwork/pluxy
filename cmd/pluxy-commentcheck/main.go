@@ -46,7 +46,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "%s:%d: %s: added comment %q is not an allowed form%s\n", f.path, f.line, rule, f.text, more)
 	}
 	if len(res.findings) > 0 {
-		fmt.Fprintf(stderr, "\n%s: %d added comment(s) outside AGENTS.md's keep list. Delete each one, change the code (names, types, tests) so it needs none, or, when something outside pluxy forces the behaviour, keep the comment and add a link to the issue, RFC or vendor doc. Existing comments are not checked: only lines this change adds or edits. Run `make comment-check` from the repository root before pushing.\n", rule, len(res.findings))
+		fmt.Fprintf(stderr, "\n%s: %d added comment(s) outside CONTRIBUTING.md's keep list. Delete each one, change the code (names, types, tests) so it needs none, or, when something outside pluxy forces the behaviour, keep the comment and add a link to the issue, RFC or vendor doc. Existing comments are not checked: only lines this change adds or edits. Run `make comment-check` from the repository root before pushing.\n", rule, len(res.findings))
 		return 1
 	}
 	fmt.Fprintf(stdout, "%s: ok, %d added comments in %d files checked\n", rule, res.examined, res.files)

@@ -1,13 +1,11 @@
 # Designing pluxy's UI
 
-The rules every page in the kit follows, in the web panel and the desktop app. They exist so the
-product reads as one thing however many people or agents work on it. Each rule has its reason; when a
-case is not covered, follow the reason. When a page breaks a rule, change the page, not the rule. When
-a rule is wrong, change it here first, in the same change.
+The rules every page in the kit follows, in the web panel and the desktop app, so the product reads
+as one thing. Each rule has its reason; when a case is not covered, follow the reason. When a page
+breaks a rule, change the page. When a rule is wrong, change it here first, in the same change.
 
-The direction behind them is [`docs/design/product.md`](../docs/design/product.md): calm and precise
-like T3 Code and Linear, for people who do not know what most of the terms mean, with themes
-controlling as much of the look as possible.
+The aim is calm and precise, like T3 Code and Linear, for people who do not know what most of the
+terms mean, with themes controlling as much of the look as possible.
 
 ## Say less
 

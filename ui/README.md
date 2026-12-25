@@ -2,15 +2,16 @@
 
 The UI kit (`kit/`) is the Preact interface that core's web panel and the desktop app share, built
 with Bun's bundler. It has two builds: the panel (`panel/`, embedded in core and served at
-`/panel/`) and the desktop app ([`../desktop`](../desktop/README.md)).
+`/panel/`) and the desktop app ([`../desktop`](../desktop/README.md)). The rules every page's design
+follows are in [DESIGN.md](DESIGN.md).
 
 | Folder | What it holds |
 | --- | --- |
-| `kit/` | What both builds share: `host.ts` (the `Host` interface a build implements), `api/` (management API calls by area), `strings.ts`, `privacy.ts`, `ui.tsx`, `parts/`, `shell.tsx`, `compat.ts` and `versionNotice.tsx` (what the kit compares with core's `management_api`, and the notice when they differ), `nav.ts` (places, settings sections and old addresses), `appFrame.tsx`, `sidebar.tsx`, `settingsModal.tsx`, `command.tsx` (the Ctrl K palette), `shortcuts.tsx` (the list `?` opens), `refresh.ts`, `reads.ts`, `refreshControl.tsx` and `refreshNotice.tsx` (the header's Refresh and what it could not read), `destinations.ts` (`PageDef`), `kit.css`, `theme/`, `extensions/`, `pages/` (core's pages, listed in `pages/core.ts`) |
-| `kit/base/` | The base components new pages are built from (buttons, pills and plan pills, rows, settings groups, meters and pooled bars, popover, dialog, toasts, tabs, switches, empty and loading states, raw panes), their styles in `@layer kit`, and the maths behind them (`tiers.ts`, `pool.ts`, `when.ts`, `loading.ts`, `toasts.ts`). `e2e/specimen/base.tsx` shows each one in every state |
+| `kit/` | What both builds share: `host.ts` (the `Host` interface each build implements), `api/` (management API calls by area), `strings.ts`, the shell and navigation, `theme/`, `extensions/` and `pages/` (core's pages, listed in `pages/core.ts`) |
+| `kit/base/` | The base components pages are built from, with their styles in `@layer kit`. `e2e/specimen/base.tsx` shows each one in every state |
 | `panel/` | The browser build: `main.tsx`, `browserHost.ts` (the kit's host in a browser), `status.ts` |
 | `themes/` | The built-in theme files ([README](themes/README.md)) |
-| `brand/` | The brand kit's art as it was locked, unedited, so Biome leaves it alone: the panel's favicon (`favicon.svg`, with `icon-16.png` for browsers without SVG icons) |
+| `brand/` | The brand art, kept unedited (Biome leaves it alone), including the panel's favicon |
 | `extension-pages/` | `pluxy-page.js`, the module an extension's page loads ([README](extension-pages/README.md)) |
 | `tests/` | Unit tests (`bun test`) |
 | `e2e/` | Browser tests (Playwright) against a real core |
@@ -32,8 +33,9 @@ with Bun's bundler. It has two builds: the panel (`panel/`, embedded in core and
 - A new `data-part` hook, token or layout value goes into `kit/theme/contract.ts` in the same change.
 - The kit imports nothing from `panel/`, `e2e/`, `tests/` or `../desktop`, and the app imports only `kit`
   and `themes` from `ui` (Biome `noRestrictedImports`, in `biome.json` here and in `../desktop/biome.json`).
-- No raw colour value outside the theme tokens (`tests/colours.test.ts`), and no banned term in a
-  `strings(...)` text (`tests/terms.test.ts`); the baselines in those tests may only shrink.
+- No raw colour value outside the theme tokens (`tests/colours.test.ts`), and no term the glossary in
+  `tests/terms.md` bans in a `strings(...)` text (`tests/terms.test.ts`). The baselines in those
+  tests may only shrink.
 - A page gets a browser test in `e2e/<page>.spec.ts` and unit tests in `tests/`; `tests/fakeDom.ts`
   mounts a page without a browser.
 

@@ -48,7 +48,7 @@ rust-fmt: ## cargo fmt --check in the desktop app and in coding-tools
 	cd desktop/src-tauri && cargo fmt --check
 	cd coding-tools && cargo fmt --check
 
-comment-check: ## Fail on a comment this branch adds that AGENTS.md does not allow (BASE=origin/main; HEAD=rev, else the working tree)
+comment-check: ## Fail on a comment this branch adds that CONTRIBUTING.md does not allow (BASE=origin/main; HEAD=rev, else the working tree)
 	go run ./cmd/pluxy-commentcheck -base $(BASE) $(if $(HEAD),-head $(HEAD))
 
 test: ## Whole Go suite with -race, including e2e, corpus and conformance

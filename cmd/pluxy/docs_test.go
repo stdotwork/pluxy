@@ -23,8 +23,8 @@ func TestDocs(t *testing.T) {
 }
 
 var docFiles = []string{
-	"README.md", "AGENTS.md", "management/README.md", "ui/README.md", "desktop/README.md",
-	"sdk/protocol/README.md", "tests/corpus/README.md", "coding-tools/README.md",
+	"README.md", "AGENTS.md", "CONTRIBUTING.md", "management/README.md", "ui/README.md", "desktop/README.md",
+	"sdk/README.md", "sdk/protocol/README.md", "tests/corpus/README.md", "coding-tools/README.md",
 }
 
 type docLine struct {
@@ -53,19 +53,16 @@ func repoRoot(t *testing.T) string {
 func readDocs(t *testing.T, root string) []docLine {
 	t.Helper()
 	docs := slices.Clone(docFiles)
-	more, err := filepath.Glob(filepath.Join(root, "docs", "*.md"))
+	err := filepath.WalkDir(filepath.Join(root, "docs"), func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || filepath.Ext(path) != ".md" {
+			return err
+		}
+		rel, err := filepath.Rel(root, path)
+		docs = append(docs, filepath.ToSlash(rel))
+		return err
+	})
 	if err != nil {
 		t.Fatal(err)
-	}
-	for _, m := range more {
-		docs = append(docs, "docs/"+filepath.Base(m))
-	}
-	design, err := filepath.Glob(filepath.Join(root, "docs", "design", "*.md"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, m := range design {
-		docs = append(docs, "docs/design/"+filepath.Base(m))
 	}
 	var lines []docLine
 	for _, d := range docs {

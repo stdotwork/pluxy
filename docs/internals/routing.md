@@ -1,0 +1,134 @@
+# Routing
+
+How core chooses an account for a request, when it tries another, and what keeps a conversation on
+one account. The code is in `internal/route`; `Router.Generate` in `route.go` is the entry point.
+The settings named here are in the [config reference](../reference/config.md).
+
+## Pools
+
+A model name is served by one pool: one provider, and one kind of credential within it.
+
+- The provider is that of the model's highest-`priority` account.
+- The kind is the account's `credential.kind` (`oauth` for a sign-in, `api_key`, or an extension's
+  own, such as Gemini's `service_account`): the kind of the provider's highest-priority account. At
+  equal priority a sign-in or an extension's own kind comes before an API key.
+
+Without a fallback chain, a request falls back only to another account in the same pool. This is
+the point of pools: a subscription that runs out of quota never moves a request to an API key that
+bills per token.
+
+Fallback chains are the only way to cross providers, and a chain step that names a `kind` or
+accounts is the only way to cross kinds. A chain has at most 8 steps (`MaxChainSteps` in
+`chain.go`). A request that names no model, such as Codex's search, may go to any provider, but to
+one kind of each.
+
+An account marked `quota_only`, and every account of a quota reader, is never a candidate. Quota
+reads and account checks still reach it.
+
+## Paid usage is held back
+
+Once an account's plan limits for a model are used up, routing leaves the account out until they
+reset, unless the account's `spend_paid_usage` is on (`paidusage.go`). It is off by default.
+
+The paid overflow this holds back is Codex credits and spend limits, xAI's pay-as-you-go and prepaid
+balance, and Claude's Extra Usage. These providers bill automatically once the plan runs out, so a
+provider that keeps serving is one that keeps charging. When every account for a model is held, the
+client gets a usage-limit reply with the reset time.
+
+The request that first shows the plan is used up may already have been billed. xAI may also bill for
+about a minute until its balance is read again.
+
+## When a request moves to another account
+
+A request moves to another account, or to the next step of its chain, only when the upstream cannot
+have run it. Extensions mark this through `Retryable` and the scope of the error they return
+(`sdk/statuserror.go`):
+
+- A 503 or 529 (an overloaded upstream) is safe to retry on every provider.
+- A rate limit or used-up quota moves on, and blocks the account or model until its reset.
+- A timeout before the first reply byte is safe to retry: at most twice per upstream, then the
+  request goes to the next chain step, and at most four times in all (`pause.go`).
+- A 200 stream whose first event is an error is handled as the same HTTP status would be.
+  `sdk.RelayStream` and the Codex extension hold a stream's start and keep-alive events until the
+  first content, so such an error comes first and the client sees nothing twice.
+- Any other 5xx is not retried, because the upstream may have run the request and billed for it.
+- A 401 on a sign-in account first renews the credential and retries once.
+- A prompt over the model's context window fails that request alone and blocks nothing.
+
+Once any byte of the reply has reached the client, nothing moves; the reply ends with the error.
+
+A provider whose upstream keeps failing is paused after `routing.pause_provider_after` failures in a
+row across the accounts that send to it, until a single trial request gets through. One request
+makes at most `routing.max_provider_attempts` attempts that fail at a provider's upstream.
+
+## Blocks and bans
+
+Cooldowns and blocks are per account, per model or per endpoint. Blocks with more than 30 seconds
+left are saved in `state/routing.json` and read back at start; endpoint blocks are not saved.
+
+After three refusals in a row, routing takes an account out (`takeout.go`) and records why. It
+comes back with a new sign-in, `pluxy account enable`, a renewed credential, or when a scheduled
+try finds it works (`bancheck.go`). A usage reading that shows room ends a quota block early.
+
+## Session affinity
+
+Session affinity keeps a conversation on one account, per client key and model, for an hour after
+its last request. Providers cache prompts per account, so a conversation that moves pays for its
+whole context again.
+
+The session key comes from the first session header or body field the request carries (`sessionKey`
+in `internal/server/route.go` lists them). A request with none, which already carries a reply, gets
+a key derived from the start of the conversation (`conversation.go`). A conversation with no binding
+of its own, or whose bound account cannot serve, tries the account of its parent session, then of
+a conversation it continues; the first that can serve wins. The bound account is used while it can
+serve; otherwise the conversation moves and is bound where it was served.
+
+## Session pins
+
+Affinity keeps a conversation where routing first put it; nobody chooses the account. A pin lets the
+person, or an agent for them, choose it (`pins.go`).
+
+- While a session is pinned, each of its requests for a model the account serves goes to that account
+  alone, as a request naming it in `X-Pluxy-Account` would. An agent gets what that header gives
+  without setting headers on its own tool's requests.
+- A request for a model the account does not serve, such as a subagent on another provider, routes as
+  usual, so a pin never breaks a session. So does every request while routing cannot see the account
+  at all.
+- While the account cannot serve a model it does serve, the request fails rather than moves, and the
+  error names the pin. A pin that quietly moved would not be a pin.
+- A sub-session that names a pinned parent follows the parent's pin unless it has its own.
+
+A pin is routing state, not config. It is kept in memory beside the affinity bindings, at most
+10 000, and it ends with an unpin, when its account is removed, when core restarts, or when the
+session has been idle for `routing.session_affinity.ttl_ms`, so it never outlasts what affinity would
+keep. The agent tools `pin_session` and `unpin_session` find the calling session from what the coding
+tool gives its MCP server.
+
+## Model pools
+
+An account's `models` may give one name several upstream models (`pool.go`). Each routing target is
+one account and upstream model, so blocks, cooldowns and session bindings are per member. Requests
+rotate through the members, and after a retry-safe failure the request tries the same account's next
+free member before choosing another account.
+
+## Resources bound to an account
+
+An upstream keeps some things for one account: files, uploads, batches, stored responses, videos and
+Gemini's cached contents. `internal/resources` remembers which account holds each, so later calls on
+it go there, and core saves the bindings in `state/bindings.json` so they survive a restart. A call
+that creates a resource sets `route.Request.Once`: after an error that does not show the upstream
+left it undone, routing sends it nowhere else and not again, so a resource is never made twice.
+
+A Responses request that names `previous_response_id` goes only to an account that can continue a
+stored response: an OpenAI-compatible account on the Responses wire, an OpenAI API key under Codex,
+an xAI API key, or a Kimi or Meta account (`sdk.Extension.StoredResponses`). Any other account refuses
+it before calling its upstream, and when none can serve it the client is told to send the whole
+conversation. Answering only the new turn would look like success while losing the conversation.
+
+## Explaining a route
+
+`GET /route` (`Router.Plan` in `explain.go`) answers what a request would do without sending one. It
+calls the request path's own functions for name matching, targets, the free-now check and the pick,
+so a rule changed for requests changes the plan with it. `TestPlanIsTheOrderARequestTries` runs both
+side by side. A package's strategy or virtual model is asked only with a preview call, which counts
+nothing and keeps no state.

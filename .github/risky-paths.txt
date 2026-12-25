@@ -1,5 +1,5 @@
 sdk/protocol/**
-docs/protocol.md
+docs/reference/protocol.md
 internal/cred/**
 internal/private/**
 internal/secretshapes/**

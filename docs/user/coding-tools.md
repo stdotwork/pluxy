@@ -1,0 +1,214 @@
+# Connect a coding tool
+
+pluxy points a coding tool at core by writing the tool's own settings file: the address, a client
+key made for that tool, and the models it starts with. pluxy keeps a copy of the file and puts it
+back when you disconnect. You need at least one working [account](accounts.md) first.
+
+[`pluxy setup`](install.md#set-up-pluxy) connects every tool it finds. To connect one yourself:
+
+```bash
+pluxy tool list
+pluxy tool connect claude-code
+pluxy tool test claude-code
+```
+
+Restart the tool so it reads its new settings. `pluxy tool test` sends one short request through
+pluxy with the tool's saved key and model; send a message from the tool itself to check the whole
+path.
+
+## Supported tools
+
+| ID | Tool | Agent tools |
+| --- | --- | --- |
+| `claude-code` | Claude Code | yes |
+| `codex` | Codex CLI | yes |
+| `opencode` | OpenCode | yes |
+| `pi` | Pi | yes |
+| `omp` | Oh My Pi | no |
+| `claude-desktop` | Claude Desktop | no |
+| `grok-build` | Grok Build | no |
+| `hermes` | Hermes Agent | no |
+| `gemini-cli` | Gemini CLI | yes |
+| `aider` | Aider | no |
+| `crush` | Crush | no |
+| `kilo` | Kilo CLI | yes |
+
+Each tool is connected by an add-on package that comes with pluxy; `pluxy tool connect` installs it
+when needed. `pluxy tool list` shows where each tool's settings file is. T3 Code runs the tools
+above, so it uses pluxy through them; pluxy can also [show it your quota](#show-quota-in-t3-code).
+
+## Choose the model
+
+pluxy picks the model a tool starts with from the models your accounts serve. To choose:
+
+```bash
+pluxy model list
+pluxy tool connect codex --model <model>
+```
+
+Claude Code also takes its own aliases (`opus`, `sonnet`, `haiku`) and the `[1m]` suffix. Claude
+Desktop takes only Claude model names; for another model, give it a Claude name with a
+[model alias](routing.md#model-names). Connecting Claude Code again replaces any model your accounts
+no longer serve.
+
+## After changing pluxy's address
+
+When pluxy's port or address changes, update every connected tool at once:
+
+```bash
+pluxy tool connect --all
+```
+
+This includes T3 Code's quota source. Programs on other computers need the new address by hand.
+
+## Disconnect a tool
+
+```bash
+pluxy tool disconnect codex
+```
+
+This puts the settings file back as it was, removes the client key and the add-on, and takes out
+the agent tools.
+
+## Set up a tool by hand
+
+For a tool on another computer, or one pluxy does not connect, print the settings to paste:
+
+```bash
+pluxy tool show opencode
+```
+
+For any other client, use core's address and a client key from `pluxy key add`. Core serves the
+OpenAI (`/v1/chat/completions`, `/v1/responses`), Anthropic (`/v1/messages`) and Gemini APIs; see
+[Send a first request](first-request.md).
+
+## When core runs as a service
+
+A tool's settings folder can be moved by an environment variable, such as `CODEX_HOME` or
+`CLAUDE_CONFIG_DIR`. A core started by a service manager does not see your shell's variables, so
+tell it where they point:
+
+```bash
+pluxy settings set tools.env='{"CODEX_HOME":"/home/you/.codex-work"}'
+```
+
+[config.md](../reference/config.md#tools) lists the variables pluxy reads.
+
+If you run OpenCode or Kilo CLI from a VS Code terminal, check that the `CONFIG` column of
+`pluxy tool list` is the global config for your user. A project's own settings can override it.
+
+## Give an agent pluxy's tools
+
+`pluxy mcp` is an MCP server that lets a coding agent ask pluxy how much quota is left, why a
+request failed, which model to use and which account a request would go to. It can also change the
+tool's starting model and pin the conversation to one account. The
+[reference](../reference/cli.md#pluxy-mcp) lists its tools.
+
+`pluxy tool connect` adds it to Claude Code, Codex, OpenCode, Pi, Gemini CLI and Kilo CLI, with the
+read-only tools allowed to run without asking (Pi has no such setting, so it runs every tool). The
+tool's files hold only the command, no key. To turn it off or on again:
+
+```bash
+pluxy tool agent-tools claude-code off
+pluxy tool agent-tools claude-code on
+```
+
+To add it to another tool, give it `pluxy mcp` as a stdio MCP server:
+
+```bash
+claude mcp add pluxy -- pluxy mcp
+codex mcp add pluxy -- pluxy mcp
+```
+
+### An agent on another computer
+
+An agent on another computer, or in a sandbox that cannot run `pluxy`, reaches the read-only tools
+over HTTP at core's `/mcp`, with an agent key. An agent key opens nothing else. Core must be
+reachable from that computer: `pluxy network` says what to change, and
+`pluxy network share tailscale` shares it on your tailnet.
+
+```bash
+pluxy key agent add --label laptop
+```
+
+Then, on the agent's computer, with core's address as that computer reaches it:
+
+```bash
+claude mcp add --transport http pluxy http://192.168.1.20:7589/mcp --header "Authorization: Bearer <agent key>"
+codex mcp add pluxy --url http://192.168.1.20:7589/mcp --bearer-token-env-var MCP_AGENT_KEY
+```
+
+Codex reads the key from `MCP_AGENT_KEY` in the environment it starts in. For T3 Code, add the
+server to `~/.t3/userdata/settings.json`:
+
+```json
+{
+  "mcpServers": {
+    "pluxy": {
+      "url": "http://192.168.1.20:7589/mcp",
+      "headers": { "Authorization": "Bearer ${MCP_AGENT_KEY}" }
+    }
+  }
+}
+```
+
+Other tools take the address as a streamable HTTP server with the header
+`Authorization: Bearer <agent key>`.
+
+## Show quota in T3 Code
+
+T3 Code can show pluxy's quota. On core's computer:
+
+```bash
+pluxy outside-tool connect t3code
+```
+
+This writes a quota source with a quota key into T3 Code's settings and adds `pluxy mcp` as its MCP
+server, so the agents T3 Code runs can use pluxy's tools. A session that is already open picks it up
+when it starts again. `pluxy outside-tool disconnect t3code` takes both out.
+
+For T3 Code on another computer, run `pluxy outside-tool` for the address and
+`pluxy key quota add` for a key, then in T3 Code open Settings, Providers, Usage providers, Add HTTP
+source.
+
+## Use Codex's existing sign-in
+
+If Codex is signed in to ChatGPT on core's computer, pluxy can take over that sign-in, so only pluxy
+renews it and Codex keeps its earlier conversations:
+
+```bash
+pluxy setup use-sign-in codex
+```
+
+Do not run `codex login` on a Codex that pluxy connected: it replaces pluxy's key with your ChatGPT
+token, which pluxy refuses. `pluxy tool connect codex` puts the key back.
+
+## Use Codex Cloud beside pluxy
+
+Codex Cloud runs on OpenAI's servers and takes only a ChatGPT sign-in, so a Codex connected to pluxy
+stops with `This account is not supported by the cloud conversation preview`. Give Cloud a second
+Codex folder, `~/.codex-cloud`, with its own sign-in. Cloud tasks then use your ChatGPT plan
+directly, outside pluxy's accounts and usage.
+
+You need Bash on Linux, macOS or WSL, and a Codex CLI with `--cloud`. Save
+[the launcher](../../examples/codex-cloud) as `~/codex-cloud` and sign in once (on a computer
+without a browser, add `--device-auth`):
+
+```bash
+chmod +x ~/codex-cloud
+~/codex-cloud login
+```
+
+Then, from a checkout of your project:
+
+```bash
+~/codex-cloud
+~/codex-cloud exec "<task>"
+~/codex-cloud exec resume <thread-id> "<message>"
+```
+
+These open a Cloud session, run one task, and send a follow-up to it (`exec --json` prints the
+thread ID). `codex` still goes through pluxy, and both can run at once.
+
+If you see `--cloud cannot enforce the local config override`, the `codex` that ran is a wrapper
+that adds its own `-c` setting. Set `CODEX_CLOUD_CLI` to the path of the real program.

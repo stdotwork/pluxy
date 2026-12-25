@@ -1,0 +1,194 @@
+# Install pluxy
+
+pluxy has two parts you install separately: core, the `pluxy` program that runs the proxy and
+serves the web panel, and an optional Linux desktop app that manages a core on this computer or
+another one. To run pluxy before the first release, [build it from source](../../README.md#quick-start).
+
+## Downloads
+
+Each [GitHub release](https://github.com/stdotwork/pluxy/releases) has a tag like `vX.Y.Z` or
+`vX.Y.Z-suffix` and holds these files, for x86_64 (`amd64`) and aarch64 (`arm64`):
+
+| File | What it is |
+| --- | --- |
+| `pluxy-<version>-linux-<arch>.tar.gz` | Core for Linux: the `pluxy` program, its bundled packages (every provider and coding-tool add-on) and the licence notices. |
+| `pluxy-<version>-darwin-<arch>.tar.gz` | Core for macOS. Some releases have no macOS build. |
+| `pluxy-<version>-windows-amd64.tar.gz` | Core for Windows on x86_64, with `pluxy.exe`. |
+| `pluxy-app-<version>-linux-<arch>.AppImage`, `.deb`, `.rpm` | The desktop app. |
+| `SHA256SUMS`, `SHA256SUMS.sig` | The SHA-256 of each archive and package, and the signature on that list. |
+| `install.sh` | The installer for Linux and macOS. |
+
+## Install core on Linux or macOS
+
+You need `curl`, `tar`, `sha256sum` or `shasum`, and either `minisign` or OpenSSL 3 to check the
+signature. macOS's own `openssl` cannot check it, so install minisign first
+(`brew install minisign`).
+
+Install the release GitHub marks as **Latest**:
+
+```bash
+curl -fsSL https://github.com/stdotwork/pluxy/releases/latest/download/install.sh -o install.sh &&
+  sh install.sh
+```
+
+To install a prerelease or another version, set `version` to its tag without the leading `v`
+(`v1.2.3` is `version=1.2.3`):
+
+```bash
+version=1.2.3-beta.1
+curl -fsSL "https://github.com/stdotwork/pluxy/releases/download/v${version}/install.sh" -o install.sh &&
+  sh install.sh --version "$version"
+```
+
+The installer needs no administrator rights and refuses to run as root unless you name both
+folders. It downloads the archive and `SHA256SUMS`, and stops unless the list is signed by the
+release key built into the script and the archive matches it. It checks that the program runs and
+reports the version asked for, then places:
+
+| Where | What |
+| --- | --- |
+| `~/.local/share/pluxy-core/` (`$XDG_DATA_HOME/pluxy-core`) | The program, `bundled/`, the notices and `install.json`, the list of what it placed. |
+| `~/.local/bin/pluxy` (`$XDG_BIN_HOME/pluxy`) | A link to the program. |
+
+It changes no shell startup file. When `~/.local/bin` is not on your `PATH`, it prints the line to
+add. It never replaces a `pluxy` it did not place. At the end it offers to run pluxy as a
+[background service](background-service.md).
+
+| Option | What it does |
+| --- | --- |
+| `--version <version>` | Install this version (`X.Y.Z` or `X.Y.Z-suffix`). Default: the release marked Latest. |
+| `--bin-dir <folder>`, `--data-dir <folder>` | Put the link and the program elsewhere. |
+| `--service`, `--no-service` | Install the background service at the end, or don't. With neither, it asks on a terminal unless the service is installed already. |
+| `--yes` | Ask nothing. |
+| `--base-url <url>` | Download `<url>/<file>` instead of from the release, for a mirror. |
+| `--public-key <key>` | Check against this release key (a `.pub` file, or its second line). |
+
+## Install core on Windows
+
+Download the Windows archive and [verify it](#verify-a-download-by-hand). In PowerShell, with the
+version from the file name:
+
+```powershell
+tar -xf "pluxy-<version>-windows-amd64.tar.gz"
+cd "pluxy-<version>-windows-amd64"
+.\pluxy.exe setup
+```
+
+Keep `pluxy.exe`, `bundled` and the notices together in that folder.
+
+## Set up pluxy
+
+Run guided setup:
+
+```bash
+pluxy setup
+```
+
+When core is not running, setup asks where pluxy should run (this computer, another computer, or
+this computer as a [device](devices.md) of your home) and starts it in the background, as a
+[background service](background-service.md) where the system has a service manager. Then it walks through these steps, asking at each:
+
+1. **Found**: what it found on this computer: coding tools, their sign-ins, a CLIProxyAPI setup.
+2. **Switch**: only when it found CLIProxyAPI. See
+   [Switching from CLIProxyAPI](switching-from-cliproxyapi.md).
+3. **Install**: the providers to install, with the suggested ones ticked.
+4. **Accounts**: a sign-in for each installed provider. See [Accounts](accounts.md).
+5. **Tools**: connecting each coding tool it found. See [Coding tools](coding-tools.md).
+6. **Done**: a summary and what to do next.
+
+Answer `s` to skip a step for good. Running `pluxy setup` again continues where it stopped.
+
+The first time core starts on a terminal, it prints the web panel's address and the management key,
+once. Keep the key: it signs you in to the panel. If you missed it, run
+`pluxy key rotate-management --show-key` to make a new one.
+
+For scripts and coding agents, `pluxy setup --yes` takes every step that needs no person and lists
+the commands for the rest, such as the `pluxy account add` command for each sign-in. Run them, then
+`pluxy setup --yes` again. The [CLI reference](../reference/cli.md#pluxy-setup) lists its flags and
+JSON report.
+
+To try one request without setting up a coding tool, see
+[Send a first request](first-request.md).
+
+## Install the desktop app
+
+Download the Linux package for your architecture, [verify it](#verify-a-download-by-hand), and
+install it:
+
+| System | Command |
+| --- | --- |
+| Debian, Ubuntu | `sudo apt install ./pluxy-app-<version>-linux-amd64.deb` |
+| Fedora | `sudo dnf install ./pluxy-app-<version>-linux-amd64.rpm` |
+| openSUSE | `sudo zypper install ./pluxy-app-<version>-linux-amd64.rpm` |
+| Other | `chmod +x` the AppImage, then run it. |
+
+The app needs WebKitGTK 4.1, GTK 3 and the Ayatana AppIndicator library; the `.deb` and `.rpm`
+packages pull them in. Open the app and connect it to your core. To update it, install the new
+package the same way.
+
+## Verify a download by hand
+
+You need minisign and the release public key. Save this as `pluxy-release.pub`, replacing the second
+line with the value of `release_public_key` from a trusted copy of `install.sh`, without quotes:
+
+```text
+untrusted comment: pluxy release key
+<release public key>
+```
+
+Put `SHA256SUMS` and `SHA256SUMS.sig` from the same release in the folder with the file, and check
+the signature on the list:
+
+```bash
+minisign -V -p pluxy-release.pub -m SHA256SUMS -x SHA256SUMS.sig
+```
+
+Stop if it fails. Otherwise, check the file:
+
+- **Linux**: `sha256sum --check --ignore-missing SHA256SUMS`, and look for `OK` beside your file.
+- **macOS**: `shasum -a 256 <file>`, and compare with the file's line in `SHA256SUMS`.
+- **Windows**: `Get-FileHash -Algorithm SHA256 <file>` in PowerShell, and compare.
+
+## Update pluxy
+
+```bash
+pluxy update --check
+pluxy update
+```
+
+`pluxy update` downloads the latest release, checks it against the release key as `install.sh`
+does, replaces the program and its bundled packages, and restarts core into the new version once
+the requests it is serving have finished (it waits up to 2 minutes). Your config, sign-ins, usage
+and installed extensions stay. The files it replaced are kept in `previous/`, and
+`pluxy update --rollback` puts them back.
+
+If the new version stops within its first minute, the next start goes back to the earlier version by
+itself, and `pluxy status` says why.
+
+pluxy updates itself only when it was installed by `install.sh` or unpacked from a release archive.
+A source build, a package manager's install, the desktop app's core and a container are updated the
+way they were installed.
+
+On Windows, a core run by the background service restarts into the new version. A core started any
+other way keeps running the old version until you stop it and start it again.
+
+Core checks once a day whether a new release is out and logs it. It installs nothing by itself. Turn
+the check off with `pluxy settings set update.check=false`.
+
+Running `install.sh` again also updates: it swaps in the new version in one step and keeps no earlier
+version. If pluxy runs as a service, restart it afterwards with `pluxy service restart`.
+
+## Uninstall pluxy
+
+```bash
+pluxy uninstall
+```
+
+It lists what it will do and asks first. In order, it stops sharing core on your tailnet, puts each
+coding tool's settings back as they were, removes the extensions, stops pluxy and removes its
+background service, deletes the config, sign-ins, usage and logs, and removes the program and link
+`install.sh` placed. Before deleting your data it asks again; `--keep-data` keeps it for a later
+install. If a step fails, it stops there and says what to do; run it again afterwards.
+
+On Windows it removes `previous` and leaves the unpacked folder for you to delete. It never removes
+the desktop app or the core the app runs.
