@@ -124,8 +124,6 @@ From the repository root, `make` lists the targets.
 
 `make hooks` turns on `.githooks/pre-commit`, which checks the formatting of staged files. When a
 tool it needs is missing, it lets the commit through and names each check that did not run.
-`CHECK_AGENT_SIZE=1 git commit` also refuses a staged file over 20,000 bytes that `.gitattributes` marks
-`pluxy-agent`, apart from lockfiles and generated files.
 
 ## macOS CI
 
