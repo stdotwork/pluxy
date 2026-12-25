@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -666,6 +667,43 @@ func TestSelfUpdateWhileARestartWaitsRestartsIntoTheNewVersion(t *testing.T) {
 	}
 	if v := core.version(t); v != "1.1.0" {
 		t.Errorf("core answers as %s, want 1.1.0", v)
+	}
+}
+
+func TestSelfUpdateServesTheConnectionsAlreadyAccepted(t *testing.T) {
+	t.Parallel()
+	s := fakeReleases(t)
+	s.publish(t, "1.1.0", s.archive(t, "1.1.0"), s.key)
+	in := installRelease(t, s, "1.0.0")
+	config := filepath.Join(t.TempDir(), "config.json")
+	writeConfig(t, config, map[string]any{"listen": "127.0.0.1:0", "client_keys": []string{clientKey}, "management_key": managementKeyHash})
+	env := append(outsideContainer(), testHomeEnv(t.TempDir())...)
+	core := startInstalledCore(t, env, in.link, config)
+	conns := make([]net.Conn, 20)
+	for i := range conns {
+		conn, err := net.Dial("tcp", strings.TrimPrefix(core.base, "http://"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		conns[i] = conn
+	}
+	updated := startInstalledCLI(t, append(slices.Clone(env), "PLUXY_URL="+core.base, "PLUXY_MANAGEMENT_KEY="+managementKey), in.link, "update")
+	core.logs.waitFor(t, "pluxy 1.1.0 is installed")
+	time.Sleep(50 * time.Millisecond)
+	replies := map[string]int{}
+	for _, conn := range conns {
+		_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
+		_, _ = io.WriteString(conn, "GET /healthz HTTP/1.0\r\n\r\n")
+		b, _ := io.ReadAll(conn)
+		reply, _, _ := strings.Cut(string(b), "\r\n")
+		replies[reply]++
+	}
+	if replies["HTTP/1.0 200 OK"] != len(conns) {
+		t.Errorf("replies on the connections opened before the update: %v", replies)
+	}
+	if r := <-updated; r.code != 0 {
+		t.Errorf("pluxy update: exit %d\n%s%s", r.code, r.stdout, r.stderr)
 	}
 }
 

@@ -824,7 +824,13 @@ func runOnce(o *serveOptions) (restart bool, err error) {
 		return true
 	}
 	var update *restartPlan
-	updateTo := func(r core.Restart) { update = planRestart(r, *o, listeners.listener(c.ListenAddr(), ln)) }
+	updateTo := func(r core.Restart) {
+		kept := listeners.keep(listeners.listener(c.ListenAddr(), ln))
+		update = planRestart(r, *o, kept)
+		if r.Exit {
+			kept.Close()
+		}
+	}
 	select {
 	case err := <-errc:
 		return false, err
