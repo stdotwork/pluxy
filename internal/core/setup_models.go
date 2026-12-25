@@ -233,7 +233,7 @@ func geminiHelpers(chosen string, candidates, served []string) []map[string]stri
 	target := smallModel(chosen, candidates)
 	rows := []map[string]string{}
 	for _, base := range geminiHelperBases() {
-		if slices.Contains(served, base) && !slices.ContainsFunc(geminiHelperModels[base], func(m string) bool { return !slices.Contains(served, m) }) {
+		if base == chosen || slices.Contains(served, base) && !slices.ContainsFunc(geminiHelperModels[base], func(m string) bool { return !slices.Contains(served, m) }) {
 			continue
 		}
 		rows = append(rows, map[string]string{"model": base, "use": target})

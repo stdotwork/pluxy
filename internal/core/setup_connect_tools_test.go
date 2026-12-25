@@ -925,6 +925,15 @@ func TestGeminiCLIHelperModelsGoToASmallServedModel(t *testing.T) {
 	}
 }
 
+func TestGeminiCLIKeepsTheChosenModelForTheChat(t *testing.T) {
+	served := []string{"gemini-3-flash-preview", "gemini-3.5-flash"}
+	for _, row := range geminiHelpers("gemini-3-flash-preview", served, served) {
+		if row["model"] == "gemini-3-flash-preview" {
+			t.Errorf("the chosen model is sent elsewhere: %v", row)
+		}
+	}
+}
+
 func TestGrokBuildSearchesAndNamesSessionsWithModelsThePoolServes(t *testing.T) {
 	served := []route.ServedModel{
 		{Model: protocol.Model{ID: "gpt-6.2", ContextLength: 400000}, Extension: "pluxy/codex"},

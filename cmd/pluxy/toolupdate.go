@@ -76,6 +76,13 @@ func printClientUpdate(x *invocation, r management.ClientUpdateReply) {
 }
 
 func printChanges(x *invocation, u *management.ClientUpdate) {
+	for _, l := range u.Summary {
+		edited := ""
+		if l.Edited {
+			edited = " (you changed this)"
+		}
+		x.printf("  %s%s\n", x.cell(l.Text), edited)
+	}
 	table := [][]string{{"FILE", "SETTING", "CHANGE", "FROM", "TO", "YOU CHANGED IT"}}
 	for _, c := range u.Changes {
 		edited := ""

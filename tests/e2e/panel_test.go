@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -103,6 +104,12 @@ func TestPanelIsServedWithTheManagementAPI(t *testing.T) {
 	}
 
 	assets := regexp.MustCompile(`(?:src|href)="(/panel/[^"]+)"`).FindAllStringSubmatch(page, -1)
+	for _, m := range slices.Clone(assets) {
+		if strings.HasSuffix(m[1], ".css") {
+			_, sheet := get(t, "GET", base+m[1])
+			assets = append(assets, regexp.MustCompile(`url\("(/panel/[^"]+)"\)`).FindAllStringSubmatch(sheet, -1)...)
+		}
+	}
 	var js, css, icon bool
 	for _, m := range assets {
 		resp, body := get(t, "GET", base+m[1])
