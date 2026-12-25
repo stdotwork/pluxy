@@ -122,6 +122,7 @@ for (const shape of SHAPES) {
     await inRun(page).nth(1).getByRole("button").click();
     const opened = hash(page);
     const log = detail(page).locator('.facts a[href^="#/failed-requests/"]');
+    await paneStill(page);
     await log.scrollIntoViewIfNeeded();
     const at = await top(page);
     const logText = page.getByRole("region", { name: /^Log of/ });
