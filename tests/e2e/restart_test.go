@@ -9,9 +9,12 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/internal/testenv"
 )
 
 type restartable struct {
@@ -43,11 +46,16 @@ func restartableConfig(t *testing.T, u *upstream, listen string) []byte {
 
 func startRestartable(t *testing.T) *restartable {
 	t.Helper()
+	return startRestartableProgram(t, filepath.Join(binDir, "pluxy"))
+}
+
+func startRestartableProgram(t *testing.T, program string) *restartable {
+	t.Helper()
 	u := newUpstream(t)
 	u.respond = u.streamReply
 	config := filepath.Join(t.TempDir(), "config.json")
 	content := func(port int) []byte { return restartableConfig(t, u, fmt.Sprintf("127.0.0.1:%d", port)) }
-	base, _, logs := startOnFreePort(t, filepath.Join(binDir, "pluxy"), config, content)
+	base, _, logs := startOnFreePort(t, program, config, content)
 	return &restartable{u, base, config, logs}
 }
 
@@ -243,4 +251,96 @@ func TestCommandsReachCoreWhileATLSChangeWaitsForARestart(t *testing.T) {
 	}
 	run("status")
 	run("stop")
+}
+
+func copyProgram(t *testing.T, to string) {
+	t.Helper()
+	body, err := os.ReadFile(filepath.Join(binDir, testenv.Exe("pluxy")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(to+".new", body, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(to+".new", to); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestRestartRunsTheProgramPutInPlaceOfTheRunningOne(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows cannot start another program in place of the running one")
+	}
+	for name, replace := range map[string]func(t *testing.T, program string){
+		"the file replaced": copyProgram,
+		"the folder replaced": func(t *testing.T, program string) {
+			if err := os.Rename(filepath.Dir(program), filepath.Dir(program)+".old"); err != nil {
+				t.Fatal(err)
+			}
+			copyProgram(t, program)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			program := filepath.Join(t.TempDir(), "installed", "pluxy")
+			copyProgram(t, program)
+			c := startRestartableProgram(t, program)
+			starting := "pluxy: restart: starting " + program
+			stream := c.startStream(t)
+			stopAsking := c.askForNewConnections()
+
+			replace(t, program)
+			done := c.cli(t, "restart")
+			c.logs.waitFor(t, "restart asked for")
+			time.Sleep(time.Second)
+			if len(done) > 0 || c.logs.count(starting) > 0 {
+				t.Error("core restarted while it still served a stream")
+			}
+			close(c.release)
+			if got := <-stream; !strings.Contains(got, "data: [DONE]") || strings.Contains(got, "stream cut") {
+				t.Errorf("the stream that ran when the program was replaced:\n%s", got)
+			}
+			if r := <-done; r.code != 0 {
+				t.Errorf("pluxy restart: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+			}
+			if n := c.logs.count(starting); n != 1 {
+				t.Errorf("core started the new program %d times, want 1", n)
+			}
+			if r := <-c.cli(t, "restart"); r.code != 0 {
+				t.Errorf("a second pluxy restart: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+			}
+			if n := c.logs.count(starting); n != 1 {
+				t.Errorf("a restart with no new program started a program again (%d times)", n)
+			}
+			if answered, failed := stopAsking(); answered == 0 || len(failed) > 0 {
+				t.Errorf("around the restarts %d new connections were answered and %d failed: %.300q", answered, len(failed), failed)
+			}
+		})
+	}
+}
+
+func TestRestartRefusesAReplacedProgramThatDoesNotRun(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows cannot start another program in place of the running one")
+	}
+	program := filepath.Join(t.TempDir(), "pluxy")
+	copyProgram(t, program)
+	c := startRestartableProgram(t, program)
+	if err := os.Remove(program); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(program, []byte("half a download"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if r := <-c.cli(t, "restart"); r.code == 0 || !strings.Contains(r.stderr, "the new one does not run") {
+		t.Errorf("pluxy restart: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
+	if r := <-c.cli(t, "status"); r.code != 0 {
+		t.Errorf("pluxy status after the refusal: exit %d\n%s%s", r.code, r.stdout, r.stderr)
+	}
 }

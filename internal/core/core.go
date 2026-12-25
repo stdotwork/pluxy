@@ -64,7 +64,8 @@ type Options struct {
 
 	Events *events.Bus
 
-	Program string
+	Program     string
+	ProgramFile os.FileInfo
 }
 
 type Revision = management.Revision
