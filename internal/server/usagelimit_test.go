@@ -60,7 +60,7 @@ func TestUsageLimitReplies(t *testing.T) {
 		if name == "messages" {
 			msg, _ := b.Error["message"].(string)
 			if b.Type != "error" || b.Error["type"] != "rate_limit_error" || b.Error["retryable"] != false || b.Error["resets_at"] == nil ||
-				!strings.HasPrefix(msg, "All credentials for model gpt-5 are cooling down via provider codex (last error: usage_limit_reached: limit) (reset after ") {
+				!strings.HasPrefix(msg, "Every codex account for gpt-5 has reached its 5-hour limit. It resets in 2h, at ") {
 				t.Errorf("messages body = %s", w.Body)
 			}
 			continue
