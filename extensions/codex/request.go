@@ -115,9 +115,15 @@ func isChatGPTHost(s settings, a account) bool {
 	return err == nil && strings.EqualFold(u.Hostname(), "chatgpt.com")
 }
 
-func isChatGPTBackend(baseURL string) bool {
+func isChatGPTBackend(baseURL string) bool { return isHTTPSHost(baseURL, "chatgpt.com") }
+
+func isOpenAIAPI(baseURL string) bool {
+	return isHTTPSHost(baseURL, "api.openai.com") && strings.HasSuffix(strings.TrimRight(baseURL, "/"), "/v1")
+}
+
+func isHTTPSHost(baseURL, host string) bool {
 	u, err := url.Parse(baseURL)
-	if err != nil || u.User != nil || !strings.EqualFold(u.Scheme, "https") || !strings.EqualFold(u.Hostname(), "chatgpt.com") {
+	if err != nil || u.User != nil || !strings.EqualFold(u.Scheme, "https") || !strings.EqualFold(u.Hostname(), host) {
 		return false
 	}
 	port := u.Port()

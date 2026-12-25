@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ type floorReading struct {
 	version string
 	read    time.Time
 	failed  bool
+	zstd    bool
 }
 
 type floorCache struct {
@@ -89,9 +91,16 @@ func (f *floorCache) markFailed(base string) floorReading {
 }
 
 func (f *floorCache) learn(base string, settingsBody []byte) floorReading {
-	r := floorReading{version: minClientVersion(settingsBody), read: f.now()}
+	r := floorReading{version: minClientVersion(settingsBody), read: f.now(), zstd: takesZstd(settingsBody)}
 	f.store(base, r)
 	return r
+}
+
+func takesZstd(settingsBody []byte) bool {
+	var s struct {
+		Encodings []string `json:"accept_request_encodings"`
+	}
+	return json.Unmarshal(settingsBody, &s) == nil && slices.Contains(s.Encodings, "zstd")
 }
 
 func minClientVersion(body []byte) string {

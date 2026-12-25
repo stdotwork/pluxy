@@ -26,7 +26,7 @@ func largeTurn() []byte {
 	return []byte(`{"model":"gpt-5.5","stream":true,"input":"` + strings.Repeat("the same words ", 4000) + `"}`)
 }
 
-func TestLargeTurnsGoToChatGPTCompressed(t *testing.T) {
+func TestLargeTurnsGoToOpenAICompressed(t *testing.T) {
 	subscription := account{token: "t", subscription: true}
 	body := largeTurn()
 	for name, tc := range map[string]struct {
@@ -39,10 +39,13 @@ func TestLargeTurnsGoToChatGPTCompressed(t *testing.T) {
 		"subscription, other base_url":    {subscription, "https://gateway.example/backend-api/codex", ""},
 		"subscription, other port":        {subscription, "https://chatgpt.com:8443/backend-api/codex", ""},
 		"subscription, look-alike host":   {subscription, "https://chatgpt.com.evil.x/backend-api/codex", ""},
-		"subscription, OpenAI's API host": {subscription, "https://api.openai.com/v1", ""},
-		"API key":                         {account{token: "sk"}, "", ""},
+		"subscription, OpenAI's API host": {subscription, "https://api.openai.com/v1", "zstd"},
+		"API key":                         {account{token: "sk"}, "", "zstd"},
+		"API key, address spelled":        {account{token: "sk"}, "https://API.openai.com:443/v1/", "zstd"},
+		"API key, other base_url":         {account{token: "sk"}, "https://gateway.example/v1", ""},
+		"API key, look-alike host":        {account{token: "sk"}, "https://api.openai.com.evil.x/v1", ""},
 		"API key at ChatGPT":              {account{token: "sk"}, defaultSubscriptionBaseURL, ""},
-		"Sign in with ChatGPT":            {account{token: "t", siwc: true}, "", ""},
+		"Sign in with ChatGPT":            {account{token: "t", siwc: true}, "", "zstd"},
 		"Sign in with ChatGPT at ChatGPT": {account{token: "t", siwc: true}, defaultSubscriptionBaseURL, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
