@@ -1,0 +1,199 @@
+@layer kit {
+  .ext-add,
+  .ext-consent {
+    display: grid;
+    gap: calc(var(--s) * 4);
+    min-width: 0;
+  }
+
+  .ext-add p,
+  .ext-consent p {
+    margin: 0;
+  }
+
+  .ext-add .b-segmented {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .ext-add .b-segment {
+    justify-content: center;
+  }
+
+  .ext-add .field {
+    min-width: 0;
+  }
+
+  .ext-add .label {
+    color: var(--px-color-text);
+  }
+
+  .ext-source-input {
+    position: relative;
+    min-width: 0;
+  }
+
+  .ext-source-input > .icon {
+    position: absolute;
+    inset-block-start: 50%;
+    inset-inline-start: calc(var(--s) * 3);
+    translate: 0 -50%;
+    color: var(--px-color-icon-muted);
+    pointer-events: none;
+  }
+
+  .ext-source-input > input {
+    padding-inline-start: calc(var(--s) * 9);
+  }
+
+  .ext-file-picker {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: calc(var(--s) * 2);
+    min-height: calc(var(--px-size-control) + var(--s) * 2);
+    padding: calc(var(--s) * 2) calc(var(--s) * 3);
+    border: var(--px-shape-border) dashed var(--px-color-input-border);
+    border-radius: var(--px-shape-radius);
+    background: var(--px-color-input-fill);
+    font-size: var(--px-font-size-small);
+    font-weight: var(--px-font-weight-medium);
+  }
+
+  .ext-file-picker:hover:not(:has(:disabled)) {
+    background: var(--px-color-row-hover);
+  }
+
+  .ext-file-picker:has(:focus-visible) {
+    outline: 2px solid var(--px-color-focus);
+    outline-offset: 1px;
+  }
+
+  .ext-file-picker:has([aria-invalid="true"]) {
+    border-color: var(--px-tone-bad);
+  }
+
+  .ext-file-picker > .icon {
+    color: var(--px-color-icon-muted);
+  }
+
+  .ext-file-picker > span {
+    overflow-wrap: anywhere;
+  }
+
+  .ext-file-picker > input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0;
+    cursor: pointer;
+  }
+
+  .ext-file-picker > input:disabled {
+    cursor: not-allowed;
+  }
+
+  .b-dialog:has(.ext-consent) .b-dialog-title {
+    overflow-wrap: anywhere;
+  }
+
+  .ext-consent-package,
+  .ext-consent-trust {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: calc(var(--s) * 3);
+  }
+
+  .ext-consent-mark {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border: var(--px-shape-border) solid var(--px-color-card-border);
+    border-radius: var(--px-shape-radius);
+    background: var(--px-color-card);
+    color: var(--px-color-icon-muted);
+    box-shadow: var(--px-shadow-card);
+  }
+
+  .ext-consent-copy {
+    display: grid;
+    align-self: center;
+    justify-items: start;
+    gap: var(--s);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .ext-consent-facts {
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+  }
+
+  .ext-consent-summary {
+    font-weight: var(--px-font-weight-medium);
+  }
+
+  .ext-consent-trust,
+  .ext-dialog-note {
+    padding: calc(var(--s) * 2.5) calc(var(--s) * 3);
+    border: var(--px-shape-border) solid color-mix(in srgb, var(--ext-note-tone) 28%, transparent);
+    border-radius: var(--px-shape-radius);
+    font-size: var(--px-font-size-small);
+    overflow-wrap: anywhere;
+  }
+
+  .ext-consent-trust,
+  .ext-dialog-note[data-tone="warn"] {
+    --ext-note-tone: var(--px-tone-warn);
+    background: var(--px-tone-warn-surface);
+    color: var(--px-tone-warn-text);
+  }
+
+  .ext-dialog-note {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    gap: calc(var(--s) * 2);
+  }
+
+  .ext-dialog-note[data-tone="info"] {
+    --ext-note-tone: var(--px-tone-info);
+    background: var(--px-tone-info-surface);
+    color: var(--px-tone-info-text);
+  }
+
+  .ext-dialog-note[data-tone="bad"] {
+    --ext-note-tone: var(--px-tone-bad);
+    background: var(--px-tone-bad-surface);
+    color: var(--px-tone-bad-text);
+  }
+
+  .ext-consent-trust > .icon,
+  .ext-dialog-note > .icon {
+    margin-block-start: 2px;
+  }
+
+  .ext-consent-permissions .b-group-row {
+    align-items: start;
+    min-height: 0;
+    gap: calc(var(--s) * 2.5);
+    padding: calc(var(--s) * 2) calc(var(--s) * 3);
+    font-size: var(--px-font-size-small);
+  }
+
+  .ext-consent-permissions .b-group-row > .icon {
+    flex: none;
+    margin-block-start: 2px;
+    color: var(--px-color-icon-muted);
+  }
+
+  .ext-consent-permissions .b-group-title {
+    overflow-wrap: anywhere;
+    white-space: normal;
+    font-weight: normal;
+  }
+}

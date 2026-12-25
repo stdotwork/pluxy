@@ -1,14 +1,16 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
 import type { UsageSummary } from "../api/usage";
+import { Button } from "../base";
 import { type Host, isCurrentHost } from "../host";
+import { Icon } from "../icons";
 import { useSave } from "../save";
 import { strings } from "../strings";
-import { Button, Notice, type Tone, useKit } from "../ui";
+import { Notice, type Tone, useKit } from "../ui";
 
 const t = strings("usage.history", {
   title: "Your history",
-  lead: "Moving to another computer? Save every request pluxy keeps to a file, then add that file to pluxy there. Usage counts the added requests.",
+  lead: "Save all recorded requests or add a history file from another computer to your usage.",
   savedTo: {
     one: "Saved {count} request to {name}.",
     other: "Saved {count} requests to {name}.",
@@ -300,13 +302,24 @@ export function UsageHistory(props: { onImported: () => void }) {
 
   return (
     <section class="usage-history" data-part="usage-history" aria-labelledby={headingId}>
-      <h2 id={headingId}>{t("title")}</h2>
-      <p class="usage-history-note">{t("lead")}</p>
+      <div class="usage-history-copy">
+        <h2 id={headingId}>
+          <Icon name="history" />
+          {t("title")}
+        </h2>
+        <p class="usage-history-note">{t("lead")}</p>
+      </div>
       <div class="usage-history-actions">
-        <Button onClick={save} busy={saving} disabled={busy}>
+        <Button size="small" icon="download" onClick={save} busy={saving} disabled={busy}>
           {t("save")}
         </Button>
-        <Button onClick={() => input.current?.click()} busy={importView.busy} disabled={busy}>
+        <Button
+          size="small"
+          icon="upload"
+          onClick={() => input.current?.click()}
+          busy={importView.busy}
+          disabled={busy}
+        >
           {t("add")}
         </Button>
         <input

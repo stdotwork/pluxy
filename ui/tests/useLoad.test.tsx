@@ -17,7 +17,7 @@ function mountHook(replies: (Reply<Items> | "pending")[]) {
     },
   } as Kit;
   function Probe() {
-    const loaded = useLoad<Items>(() => {
+    const loaded = useLoad<Items>("accounts", () => {
       const next = replies.shift();
       if (!next) throw new Error("no reply left for this read");
       return next === "pending" ? new Promise<Reply<Items>>(() => {}) : Promise.resolve(next);

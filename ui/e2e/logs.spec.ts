@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { goTo, openPanel, signIn, useCore } from "./support";
+import { goTo, openPanel, settingsModal, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -58,7 +58,8 @@ test("pluxy's log follows new lines, filters, downloads and clears", async ({ pa
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Logs");
-  await expect(tab(page, "pluxy's log")).toHaveAttribute("aria-selected", "true");
+  await expect(tab(page, "Log")).toHaveAttribute("aria-selected", "true");
+  await expect(settingsModal(page).getByRole("tab")).toHaveText(["Settings", "Log", "Failed requests"]);
   const log = pluxyLog(page);
   await expect(log.locator('[data-part="log-line"]').first()).toBeVisible();
   await expect(log).toHaveAttribute("tabindex", "0");
@@ -93,23 +94,36 @@ test("pluxy's log follows new lines, filters, downloads and clears", async ({ pa
   await page.clock.fastForward(6000);
   expect(reads.length).toBe(paused);
 
-  await expect(page.getByLabel("Show", { exact: true }).locator("option")).toHaveText([
-    "All lines",
-    "Warnings",
-    "Errors",
-  ]);
+  const show = page.getByRole("group", { name: "Show", exact: true });
+  const all = show.getByRole("radio", { name: "All", exact: true });
+  const warnings = show.getByRole("radio", { name: "Warnings", exact: true });
+  await expect(show.getByRole("radio")).toHaveCount(3);
+  for (const [i, name] of ["All", "Warnings", "Errors"].entries()) {
+    await expect(show.getByRole("radio").nth(i)).toHaveAccessibleName(name);
+  }
+  await expect(all).toBeChecked();
+  await all.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(warnings).toBeChecked();
+  await expect(warnings).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(all).toBeChecked();
   await page.getByLabel("Find in log").fill("config revision");
   await expect(log.locator('[data-part="log-line"]').first()).toContainText("config revision");
-  await page.getByLabel("Show", { exact: true }).selectOption("warn");
+  await warnings.check();
+  await expect(warnings).toBeChecked();
   await expect(log.locator('[data-part="log-line"]')).toHaveCount(0);
   await expect(log).toContainText("No lines match.");
-  await page.getByLabel("Show", { exact: true }).selectOption("");
+  await all.check();
+  await expect(all).toBeChecked();
   const expected = (
     await log.locator('[data-part="log-line"]').evaluateAll((lines) =>
       lines.map((line) => {
-        const text = line.textContent ?? "";
         const stamp = line.querySelector("time");
-        return stamp ? `[${stamp.title}${text.slice(text.indexOf("]"))}` : text;
+        const message = line.querySelector(".log-msg")?.textContent ?? "";
+        const level = line.getAttribute("data-level") ?? "";
+        const tag = level ? `[${level.padEnd(5)}] ` : "";
+        return stamp ? `[${stamp.title}] ${tag}${message}` : (line.textContent ?? "");
       }),
     )
   ).join("\n");
@@ -193,7 +207,7 @@ test("failed requests: the list, a request's log, and the log of a trace ID", as
 
 test("a trace ID in the address opens that request's log, with file logging off", async ({ page }) => {
   expect((await core.mgmt("PATCH", "/settings", { logs: { to_file: false } })).status).toBe(200);
-  await openPanel(page, core, `/panel/#/settings/logging/log/${trace}`);
+  await openPanel(page, core, `/panel/#/settings/logging/failed/${trace}`);
   await signIn(page, core);
   await expect(tab(page, "Failed requests")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByLabel("Trace ID", { exact: true })).toHaveValue(trace);
@@ -204,6 +218,7 @@ test("a trace ID in the address opens that request's log, with file logging off"
   await page.evaluate((id) => {
     location.hash = `#/settings/logging/log/${id}`;
   }, trace);
+  await expect(page).toHaveURL(new RegExp(`#/settings/logging/failed/${trace}$`));
   await expect(page.getByRole("complementary", { name: `Details: ${trace}` })).toContainText(
     `Trace ID: ${trace}`,
   );
@@ -214,7 +229,7 @@ test("a trace ID in the address opens that request's log, with file logging off"
 });
 
 test("a trace with no log says what pluxy keeps and where to switch more on", async ({ page }) => {
-  await openPanel(page, core, `/panel/#/settings/logging/log/${UNKNOWN_TRACE}`);
+  await openPanel(page, core, `/panel/#/settings/logging/failed/${UNKNOWN_TRACE}`);
   await signIn(page, core);
   const detail = page.getByRole("complementary", { name: `Details: ${UNKNOWN_TRACE}` });
   await expect(detail).toContainText(
@@ -222,7 +237,9 @@ test("a trace with no log says what pluxy keeps and where to switch more on", as
   );
   await detail.getByRole("link", { name: "Logging settings", exact: true }).click();
   await expect(page).toHaveURL(/#\/settings\/logging$/);
-  await expect(page.getByRole("switch", { name: "Log every request", exact: true })).toBeInViewport();
+  const requestLog = page.getByRole("switch", { name: "Log every request", exact: true });
+  await expect(requestLog).toBeInViewport();
+  await expect(requestLog).toBeFocused();
 });
 
 test("a request log with long lines scrolls inside its frame", async ({ page }) => {
@@ -235,7 +252,7 @@ test("a request log with long lines scrolls inside its frame", async ({ page }) 
   expect(answered.status).toBe(200);
   const id = answered.headers.get("X-CPA-TRACE-ID") as string;
   await answered.text();
-  await openPanel(page, core, `/panel/#/settings/logging/log/${id}`);
+  await openPanel(page, core, `/panel/#/settings/logging/failed/${id}`);
   await signIn(page, core);
   await expect(page.getByRole("complementary", { name: `Details: ${id}` })).toContainText(
     "=== REQUEST INFO ===",
@@ -276,7 +293,9 @@ for (const theme of THEMES) {
           );
           const main = document.querySelector("main");
           return [
-            ...document.querySelectorAll<HTMLElement>("main .btn, header .btn, main select, main input"),
+            ...document.querySelectorAll<HTMLElement>(
+              "main .btn, header .btn, main .b-button, main .b-select, main select, main input",
+            ),
           ]
             .filter((b) => b.getBoundingClientRect().height > 0)
             .filter((b) => b.getBoundingClientRect().height < control - 0.5)

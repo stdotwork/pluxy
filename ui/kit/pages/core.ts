@@ -9,6 +9,7 @@ import { configPage } from "./config";
 import { devicesPage } from "./devices";
 import { extensionPage } from "./extension";
 import { extensionsPage } from "./extensions";
+import { failedRequestsPage } from "./failedRequests";
 import { type GeneralOptions, generalPage } from "./general";
 import { homePage } from "./home";
 import { loggingPage } from "./logging";
@@ -61,5 +62,6 @@ export const corePages = (options?: CorePageOptions): PageDef[] => [
   extensionsPage(),
   extensionPage(),
   logsPage(),
+  failedRequestsPage(),
   setupPage(options?.setup),
 ];

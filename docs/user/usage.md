@@ -1,0 +1,108 @@
+# Usage, costs and logs
+
+pluxy records every request it serves: the model, the account, the client key, tokens, time to first
+token, cost and, for a failed request, the error the client got. The web panel shows the same
+records on its Usage and Requests pages.
+
+## See totals
+
+```bash
+pluxy usage
+pluxy usage --by account --since 7d
+pluxy usage --by key --model claude-sonnet-4-6
+```
+
+`--by` breaks the totals down by `model` (the default), `account`, `key`, `provider` or `device`.
+`--since` takes an RFC 3339 time or a duration such as `24h` or `7d`.
+
+## What requests cost
+
+pluxy prices each request with the models.dev catalogue, refreshed once a day:
+
+- `COST` is what requests on API keys cost.
+- `SUB AT API PRICES` is what requests on subscriptions would have cost at the provider's API prices.
+  Your subscription did not charge it.
+- `no price` means pluxy has no price for the model.
+
+To price a model the catalogue does not know, such as one on an OpenAI-compatible service, set your
+own price in US dollars per million tokens. It applies to requests recorded from then on.
+
+```bash
+pluxy settings set models.prices='{"my-model": {"input": 2, "output": 8}}'
+```
+
+[config.md](../reference/config.md#models) lists the price fields.
+
+## Find a request
+
+```bash
+pluxy usage events --last 20
+pluxy usage events --failed true --last 1
+pluxy usage events --error-code rate_limit --since 1h
+```
+
+Each row has the request's trace ID (`TRACE`), the same ID that replies carry in a header and that
+the panel shows. A failed request shows the error the client was sent and, when the client was told
+to wait, when to try again.
+
+To see a logged request in full, by its trace ID:
+
+```bash
+pluxy log request <trace>
+```
+
+pluxy writes a log file for every failed request. For successful ones too, turn on request logs:
+
+```bash
+pluxy settings set logs.request_log=true
+```
+
+A request log holds the prompt and the reply, so it can contain anything you sent. pluxy removes
+the keys and tokens it knows of before writing it.
+
+## Watch live
+
+```bash
+pluxy events --type request.finished
+pluxy request list
+```
+
+`pluxy events` prints each event as it happens (requests starting and finishing, accounts changing
+state, quota readings, config changes) until Ctrl-C. `pluxy request list` shows the requests core is
+serving now, and `pluxy request cancel <trace>` stops one.
+
+## Core's log
+
+Core logs to standard error. To also keep it in a file, `logs/main.log` beside the config:
+
+```bash
+pluxy settings set logs.to_file=true
+pluxy log show --limit 100
+```
+
+`pluxy log errors` lists the error logs. Under the [background service](background-service.md),
+core's output also goes to the service's log.
+
+## How long records are kept
+
+| Setting | Default | What it keeps |
+| --- | --- | --- |
+| `usage.keep_days` | `90` | Days of usage history on disk; `0` keeps everything. |
+| `usage.max_events` | `10000` | Requests kept in memory. |
+| `usage.max_age_ms` | 24 hours | How long a request stays in memory. |
+| `logs.error_logs_max_files` | `10` | Error logs kept. |
+| `logs.max_total_size_mb` | `0` | Most space all log files may take; `0` is no cap. |
+
+`usage.enabled=false` stops recording usage.
+
+## Export and move usage
+
+```bash
+pluxy usage export > usage.csv
+pluxy usage export --format jsonl > usage.jsonl
+pluxy usage import usage.jsonl
+```
+
+The CSV is what the panel's Export writes. The JSON lines file holds every kept record with every
+field, for moving usage history to another core; importing it again skips the records core already
+has.
