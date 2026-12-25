@@ -13,6 +13,7 @@ import { Notice, PageHead, useKit, useLoad } from "../ui";
 import { AgentToolsSection, choiceFor, useAgentToolsChoice } from "./agentTools";
 import { onThisMachine } from "./setup.helpers";
 import { testFix } from "./toolFix";
+import { ToolPageActivity } from "./toolRowParts";
 import {
   ConnectButtons,
   modelOptions,
@@ -644,6 +645,7 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
       />
       {note && <NoteLine note={note} />}
       {test.outcome && <TestLine outcome={test.outcome} tool={name} />}
+      {status === "configured" && client.key_id && <ToolPageActivity key={client.key_id} client={client} />}
       {canCoreConnect && (
         <ChangesSection
           client={client}

@@ -1,10 +1,17 @@
-import type { UsageEvent } from "../api";
+import type { SetupClient, UsageEvent } from "../api";
 import { Spark, slotColour, toolSlug, useColourBook } from "../charts";
 import { ProviderMark, providerName, ResultMark, requestHref } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Time } from "../time";
-import { answeringAccounts, type ToolActivity } from "./toolActivity";
+import { useKit, useLoad } from "../ui";
+import {
+  ACTIVITY_QUERY,
+  activityOf,
+  answeringAccounts,
+  type ToolActivity,
+  useToolRequests,
+} from "./toolActivity";
 
 const t = strings("toolRow", {
   startsWith: "starts with {model}",
@@ -87,5 +94,22 @@ export function ToolActivityChart(props: { tool: string; keyId?: string; activit
         )}
       </span>
     </a>
+  );
+}
+
+export function ToolPageActivity(props: { client: SetupClient }) {
+  const { api } = useKit();
+  const { client } = props;
+  const usage = useLoad("usage", () => api.usage(ACTIVITY_QUERY));
+  const requests = useToolRequests([client], usage.reload);
+  return (
+    <div class="tool-card tool-page-activity" data-part="tool-page-activity">
+      <LastAnswer tool={client.name} events={client.key_id ? requests.get(client.key_id) : undefined} />
+      <ToolActivityChart
+        tool={client.name}
+        keyId={client.key_id}
+        activity={activityOf(usage.data, client.key_id, Date.now())}
+      />
+    </div>
   );
 }
