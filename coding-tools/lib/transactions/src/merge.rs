@@ -1,3 +1,4 @@
+use crate::json_leaves;
 use pluxy_program::Error;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -10,6 +11,10 @@ pub trait Merge {
         applied: Option<&[u8]>,
         current: Option<&[u8]>,
     ) -> Result<Option<Vec<u8>>, Error>;
+
+    fn leaves(&self, _target: usize, bytes: &[u8]) -> Option<Vec<(Vec<String>, Value)>> {
+        json_leaves(bytes)
+    }
 }
 
 pub fn merge_value(

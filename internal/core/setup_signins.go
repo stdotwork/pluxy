@@ -298,14 +298,14 @@ func (c *Core) UseSignIn(ctx context.Context, m *server.Management, from string,
 			return unfinished(left.renewing(found.client + " keeps changing " + path))
 		}
 		elsewhere, asked := false, false
-		conn, err := c.connectClientIf(ctx, found.client, "", "", nil, func(targets []toolTarget) error {
+		conn, err := c.connectClient(ctx, found.client, connectRequest{mayWrite: func(targets []toolTarget) error {
 			if now, err := readSignInFile(path); err != nil || !bytes.Equal(now.data, seen.data) {
 				return &editError{http.StatusConflict, "conflict", path + " changed while pluxy connected " + found.client}
 			}
 			elsewhere = !slices.ContainsFunc(targets, func(t toolTarget) bool { return sameFile(t.Target, path) })
 			asked = true
 			return nil
-		})
+		}})
 		after, unread := readSignInFile(path)
 		same := unread == nil && bytes.Equal(after.data, seen.data)
 		if err != nil {

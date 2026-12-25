@@ -31,7 +31,7 @@ const scrollToHeading = (page: Page, heading: string) =>
 
 const name = (theme: string) => (theme || "pluxy/default").replace("pluxy/", "");
 
-test("Settings opens as a modal on General, with its sections in four groups, and closes back where it was", async ({
+test("Settings opens as a modal on General, with its sections in three groups, and closes back where it was", async ({
   page,
 }) => {
   await openPanel(page, core);
@@ -49,12 +49,11 @@ test("Settings opens as a modal on General, with its sections in four groups, an
     })),
   );
   expect(groups).toEqual([
-    { label: "General", links: ["General", "Appearance"] },
-    { label: "Proxy", links: ["Logs & history", "Updates"] },
-    { label: "Connections", links: ["Network", "Remote access", "Keys & access"] },
-    { label: "Advanced", links: ["Config file", "About"] },
+    { label: "Basics", links: ["General", "Appearance", "Updates", "About"] },
+    { label: "This pluxy", links: ["Access", "History & logs", "What you changed"] },
+    { label: "Advanced", links: ["Network", "Config file"] },
   ]);
-  for (const group of ["General", "Proxy", "Connections", "Advanced"])
+  for (const group of ["Basics", "This pluxy", "Advanced"])
     await expect(modal.getByRole("list", { name: group, exact: true })).toBeVisible();
   await expect(modal.getByRole("link", { name: "General", exact: true })).toHaveAttribute(
     "aria-current",
@@ -315,12 +314,10 @@ test("Settings keeps the current section visible and keyboard focus inside when 
 }) => {
   const phone = { width: 320, height: 480 };
   await open(page, "pluxy/paper", "light", phone);
-  await goTo(page, "Remote access");
+  await goTo(page, "Access");
   const modal = settingsModal(page);
-  const picker = modal.getByRole("button", { name: "Settings section, Remote access" });
-  const link = modal
-    .getByRole("navigation", { name: "Settings" })
-    .getByRole("link", { name: "Remote access" });
+  const picker = modal.getByRole("button", { name: "Settings section, Access" });
+  const link = modal.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Access" });
   await picker.press("Enter");
   await expect(link).toBeInViewport({ ratio: 1 });
   await expect(link).toHaveAttribute("aria-current", "page");
@@ -356,11 +353,7 @@ test("Settings search jumps to an Appearance row and the page keeps the gallery,
   await expect(settingsModal(page).getByRole("heading", { level: 1 })).toHaveText("Appearance");
   await expect(page.getByRole("region", { name: "Layout", exact: true })).toBeVisible();
   await expect(page.getByRole("radiogroup", { name: "Appearance" }).getByRole("radio")).toHaveCount(3);
-  await page.getByRole("button", { name: "About Appearance", exact: true }).click();
-  await expect(page.locator('[data-part="popover"][role="dialog"]')).toContainText(
-    "Light, dark, or whatever your system uses.",
-  );
-  await page.keyboard.press("Escape");
+  await expect(page.getByText("Light, dark, or whatever your system uses.")).toBeVisible();
   await expect(page.locator(".setting-name", { hasText: /^Width$/ })).toBeVisible();
   await expect(page.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
   await expect(page.getByLabel("Choose files", { exact: true })).toBeVisible();

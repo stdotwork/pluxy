@@ -1,19 +1,16 @@
 import type { ComponentChildren } from "preact";
-import { useState } from "preact/hooks";
 import { Info } from "../base/info";
 import { Icon } from "../icons";
-import { SettingsSearchContext } from "../parts";
 import { strings } from "../strings";
 
 const t = strings("settingGroup", {
-  search: "Search settings",
-  none: "No setting matches that.",
+  more: "Advanced",
+  changed: "{count} changed",
 });
 
 export function SettingsColumn(props: {
   children: ComponentChildren;
   class?: string;
-  search?: boolean;
   width?: "reading" | "full";
 }) {
   return (
@@ -22,32 +19,23 @@ export function SettingsColumn(props: {
       data-part="settings-column"
       data-width={props.width ?? "reading"}
     >
-      {props.search ? <SettingsSearchScope>{props.children}</SettingsSearchScope> : props.children}
+      {props.children}
     </div>
   );
 }
 
-export function SettingsSearchScope(props: { children: ComponentChildren }) {
-  const [query, setQuery] = useState("");
-  const asked = query.trim();
+export function MoreSettings(props: { changed?: number; children: ComponentChildren }) {
   return (
-    <div class="settings-groups" data-searching={asked ? "" : undefined}>
-      <label class="settings-search">
-        <Icon name="search" size={14} />
-        <input
-          data-slot="input"
-          type="search"
-          aria-label={t("search")}
-          placeholder={t("search")}
-          value={query}
-          onInput={(e) => setQuery(e.currentTarget.value)}
-        />
-      </label>
-      <p class="settings-none" role="status">
-        {asked ? t("none") : ""}
-      </p>
-      <SettingsSearchContext.Provider value={asked}>{props.children}</SettingsSearchContext.Provider>
-    </div>
+    <details class="setting-more">
+      <summary>
+        <Icon name="chevron" size={14} />
+        {t("more")}
+        {props.changed ? (
+          <span class="setting-more-changed">{t("changed", { count: String(props.changed) })}</span>
+        ) : null}
+      </summary>
+      <div class="setting-more-list">{props.children}</div>
+    </details>
   );
 }
 

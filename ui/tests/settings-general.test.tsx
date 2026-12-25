@@ -8,7 +8,7 @@ import { SettingRow } from "../kit/parts";
 import { PrivacyState } from "../kit/privacy";
 import { NamesHiddenButton } from "../kit/shell";
 import { type Kit, KitContext } from "../kit/ui";
-import { all, type FakeNode, infoButtons, mountIn, openInfo, restoreDom, settle } from "./fakeDom";
+import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
 import { setup, stubStyleSheets } from "./themeHarness";
 
 let restoreSheets = () => {};
@@ -66,8 +66,6 @@ test("Sign out is a row only where the host can sign out and the build keeps it"
     const w = world(features);
     const m = await w.mount(<GeneralPage options={options} />);
     expect(buttons(m.root).includes("Sign out")).toBe(shown);
-    expect(infoButtons(m.root).some((b) => attribute(b, "aria-label") === "About Sign out")).toBe(shown);
-    if (shown) await openInfo(m.root, "About Sign out");
     expect(m.text().includes("This browser forgets the management key")).toBe(shown);
     await m.unmount();
     restoreDom();
@@ -97,7 +95,6 @@ test("one press of Sign out asks; only Yes, sign out signs out, and Cancel does 
 test("Hide names is a switch that hides names at once, with nothing to save", async () => {
   const w = world();
   const m = await w.mount(<GeneralPage />);
-  await openInfo(m.root, "About Hide names");
   expect(m.text()).toContain(
     "Hides e-mail addresses and the names of accounts and computers, for sharing your screen. A name can still show in a computer's address, a command to copy, a field you edit and older lines of pluxy's log.",
   );
@@ -137,41 +134,9 @@ test("a change to Hide names says Saved beside it", async () => {
   expect(m.text()).toContain("Saved");
 });
 
-test("the search field narrows the rows to what matches, and says when nothing does", async () => {
-  const w = world();
-  const m = await w.mount(<GeneralPage />);
-  const search = all(m.root, "input").find((i) => attribute(i, "type") === "search");
-  if (!search) throw new Error("no search field");
-  expect(attribute(search, "aria-label")).toBe("Search settings");
-  const names = () =>
-    all(m.root, "span")
-      .filter((s) => attribute(s, "class") === "setting-name")
-      .map((s) => s.textContent);
-  expect(names()).toEqual(["Hide names", "Suggest extensions", "Sign out"]);
-  const type = async (text: string) => {
-    search.value = text;
-    await act(async () => {
-      search.dispatchEvent(new Event("input"));
-    });
-    await settle();
-  };
-  await type("names");
-  expect(names()).toEqual(["Hide names"]);
-  await type("browser forgets");
-  expect(names()).toEqual(["Sign out"]);
-  await type("install button");
-  expect(names()).toEqual(["Suggest extensions"]);
-  await type("zzzz");
-  expect(names()).toEqual([]);
-  expect(m.text()).toContain("No setting matches that.");
-  await type("");
-  expect(names()).toEqual(["Hide names", "Suggest extensions", "Sign out"]);
-  expect(m.text()).not.toContain("No setting matches that.");
-});
-
 test("appRows lead one This app group, and the panel calls the same group This browser", async () => {
   const without = await world().mount(<GeneralPage />);
-  expect(all(without.root, "h2").map((h) => h.textContent)).toEqual(["This browser"]);
+  expect(all(without.root, "h2").map((h) => h.textContent)).toEqual(["This pluxy", "This browser"]);
   await without.unmount();
   restoreDom();
 
@@ -179,6 +144,7 @@ test("appRows lead one This app group, and the panel calls the same group This b
     <GeneralPage
       options={{
         signOut: false,
+        startWithComputer: "hidden",
         appRows: () => (
           <SettingRow name="Open at sign-in" description="Opens this app when you sign in.">
             {null}
@@ -202,4 +168,20 @@ test("General has no Look group and no Appearance row", async () => {
   expect(m.text()).not.toContain("Appearance");
   expect(m.text()).not.toContain("Follow the system");
   expect(all(m.root, "input").filter((i) => attribute(i, "type") === "radio")).toHaveLength(0);
+});
+
+test("Start with the computer gives the command, leads the app to its own switch, or is left out", async () => {
+  const panel = await world().mount(<GeneralPage />);
+  expect(panel.text()).toContain("Start with the computer");
+  expect(all(panel.root, "code").map((c) => c.textContent)).toEqual(["pluxy service install"]);
+  await panel.unmount();
+  restoreDom();
+  const app = await world().mount(<GeneralPage options={{ startWithComputer: "app" }} />);
+  expect(app.text()).not.toContain("pluxy service install");
+  const link = all(app.root, "a").find((a) => a.textContent === "Open Where pluxy runs");
+  expect(link && attribute(link, "href")).toBe("#/settings/connection");
+  await app.unmount();
+  restoreDom();
+  const hidden = await world().mount(<GeneralPage options={{ startWithComputer: "hidden" }} />);
+  expect(hidden.text()).not.toContain("Start with the computer");
 });

@@ -45,6 +45,7 @@ type ClientChanged struct {
 	State            string `json:"state"`
 	ConnectedByPluxy bool   `json:"connected_by_pluxy"`
 	AgentTools       string `json:"agent_tools"`
+	Update           string `json:"update,omitempty"`
 }
 
 type PackageLog struct {

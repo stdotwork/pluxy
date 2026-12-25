@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/stdotwork/pluxy/internal/route"
+	"github.com/stdotwork/pluxy/management"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
@@ -36,6 +37,13 @@ func codexConnectModels(served []route.ServedModel, entries map[string]json.RawM
 	return models[:min(len(models), maxToolModels)]
 }
 
+func (c *Core) CodexModels(ctx context.Context) management.CodexModels {
+	entries := c.codexEntries(ctx)
+	models, _ := codexImportInput(codexConnectModels(c.ServedModels(ctx), entries))["models"].([]map[string]any)
+	withCodexEntries(models, entries)
+	return management.CodexModels{Models: models}
+}
+
 func codexPriority(entries map[string]json.RawMessage, m connectModel) int {
 	entry := struct {
 		Priority int `json:"priority"`
@@ -60,6 +68,22 @@ func withCodexEntries(models any, entries map[string]json.RawMessage) {
 			entry["display_name"] = strings.TrimSpace(name)
 		}
 		m["entry"] = entry
+	}
+}
+
+func withEntriesOf(models, asked any) {
+	list, _ := models.([]map[string]any)
+	from, _ := asked.([]map[string]any)
+	entries := map[any]any{}
+	for _, m := range from {
+		if entry, ok := m["entry"]; ok {
+			entries[m["slug"]] = entry
+		}
+	}
+	for _, m := range list {
+		if entry, ok := entries[m["slug"]]; ok {
+			m["entry"] = entry
+		}
 	}
 }
 

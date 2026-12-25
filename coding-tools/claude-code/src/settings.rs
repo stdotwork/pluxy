@@ -1,7 +1,7 @@
 use pluxy_program::Error;
 use pluxy_secret::Secret;
 use pluxy_setup::{check_base_url, check_key};
-use pluxy_transactions::{sha256_of, Json, Merge};
+use pluxy_transactions::{json_leaves, sha256_of, Json, Merge};
 use serde_json::{json, Map, Value};
 
 pub const SCHEMAS: [&str; 2] = [
@@ -439,6 +439,10 @@ fn without_claude_codes_1m_rewrite(
 pub struct Checked;
 
 impl Merge for Checked {
+    fn leaves(&self, _target: usize, bytes: &[u8]) -> Option<Vec<(Vec<String>, Value)>> {
+        json_leaves(strip_bom(bytes))
+    }
+
     fn merge(
         &self,
         target: usize,

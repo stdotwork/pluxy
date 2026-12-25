@@ -137,6 +137,7 @@ type Core struct {
 	listenAddr      atomic.Value
 	listenWanted    atomic.Value
 	agentToolsPoke  chan struct{}
+	toolUpdatePoke  chan struct{}
 	setup           *setupManager
 	stopAsked       chan struct{}
 	stopOnce        sync.Once
@@ -236,7 +237,7 @@ func Start(opts Options) (*Core, error) {
 	opts.Host.SettingsSecrets = configdoc.SettingsSecrets
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	c := &Core{opts: opts, started: time.Now(), state: route.NewState(), redactor: configdoc.NewRedactor(), requests: server.NewRequests(), logWriter: &server.LogWriter{}, checks: newChecks(StateDir(opts.ConfigPath)),
-		bgCtx: bgCtx, bgCancel: bgCancel, agentToolsPoke: make(chan struct{}, 1), catalogueNow: time.Now, catalogueDue: make(chan struct{}, 1), addressesDue: make(chan struct{}, 1), keyNow: time.Now, events: cmp.Or(opts.Events, events.New()), views: packageViews{poke: make(chan struct{}, 1)},
+		bgCtx: bgCtx, bgCancel: bgCancel, agentToolsPoke: make(chan struct{}, 1), toolUpdatePoke: make(chan struct{}, 1), catalogueNow: time.Now, catalogueDue: make(chan struct{}, 1), addressesDue: make(chan struct{}, 1), keyNow: time.Now, events: cmp.Or(opts.Events, events.New()), views: packageViews{poke: make(chan struct{}, 1)},
 		accountViews: accountViews{poke: make(chan struct{}, 1)}, moved: movedState{poke: make(chan struct{}, 1)}, pieces: newPieceCache(), pieceData: hostPieceData, pieceViews: newPieceViews(),
 		keys: server.NewKeyCheck(), shared: &server.SharedKeys{}, homeApply: make(chan struct{}, 1), localKey: newKey(), stopAsked: make(chan struct{}), restartAsked: make(chan struct{})}
 	c.lender = newLender(c)
@@ -322,6 +323,7 @@ func Start(opts Options) (*Core, error) {
 	c.pkgDir = cfg.Packages.Dir
 	c.settings = extconfig.NewStore(filepath.Join(c.pkgDir, ".settings"))
 	c.calls = newHostCalls(c)
+	c.requests.OnUploadLinkFull(c.uploadLinkFull)
 	c.opts.Host.Host = c.calls
 	c.opts.Host.ReplyQuota = c.replyQuota
 	c.openQuotaReadings()
@@ -1113,6 +1115,9 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	c.settingsMu.Lock()
 	c.mu.Lock()
 	c.themes.swap(func() { c.cur.Store(next) }, next.themes)
+	if prev != nil && toolAddonsDiffer(prev.pkgs, next.pkgs) {
+		c.toolAddonsChanged()
+	}
 	c.off.forget(func(id string) bool {
 		return slices.ContainsFunc(next.Config.Accounts(), func(a route.Account) bool { return a.ID == id })
 	})

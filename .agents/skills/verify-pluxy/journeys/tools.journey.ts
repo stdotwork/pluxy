@@ -57,8 +57,8 @@ export default async function (j: Journey) {
     await expect(page.getByRole("heading", { name: "Another tool", level: 1 })).toBeVisible();
     const setup = await core.mgmt("GET", "/setup");
     if (setup.body.found.core.reachable_from_network) {
-      await expect(page.getByRole("link", { name: "Remote access", exact: true })).toHaveAttribute(
-        "href", "#/settings/remote",
+      await expect(page.getByRole("link", { name: "Access", exact: true })).toHaveAttribute(
+        "href", "#/settings/access",
       );
     } else {
       await expect(page.getByText("Only programs on this computer can reach it.")).toBeVisible();

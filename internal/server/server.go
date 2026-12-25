@@ -25,6 +25,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/resources"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/usage"
+	"github.com/stdotwork/pluxy/internal/zstd"
 	"github.com/stdotwork/pluxy/management"
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/bounded"
@@ -724,43 +725,61 @@ func readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, *llm.Error
 			Message: fmt.Sprintf("unsupported Content-Encoding %q", encoding)}, true
 	}
 
-	var reader io.Reader = r.Body
-	size := r.ContentLength
-	if strings.EqualFold(encoding, "gzip") {
-		zr, err := gzip.NewReader(r.Body)
-		if stalled(r, err) {
-			return nil, errBodyStalled, true
-		}
-		if err != nil && r.Context().Err() != nil {
-			return nil, nil, false
-		}
-		if err != nil {
-			return nil, &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest,
-				Message: "request body is not valid gzip"}, true
-		}
-		defer zr.Close()
-		reader, size = zr, -1
-	}
-	body, err := bounded.ReadAllSized(http.MaxBytesReader(w, io.NopCloser(reader), MaxRequestBody), size, MaxRequestBody)
-	if err != nil {
-		if stalled(r, err) {
-			return nil, errBodyStalled, true
-		}
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			_, _ = io.CopyN(io.Discard, r.Body, drainedRequestBody)
-			return nil, &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusRequestEntityTooLarge,
-				Message: fmt.Sprintf("request body is too large: the most is %d MiB", MaxRequestBody>>20)}, true
-		}
-		if strings.EqualFold(encoding, "gzip") && r.Context().Err() == nil {
-			return nil, &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest,
-				Message: "request body is not valid gzip"}, true
-		}
-		return nil, nil, false
+	body, e, connected := readPlainBody(w, r, encoding)
+	if e != nil || !connected {
+		return nil, e, connected
 	}
 	r.Header.Del("Content-Encoding")
 	r.ContentLength = int64(len(body))
 	return body, nil, true
+}
+
+func readPlainBody(w http.ResponseWriter, r *http.Request, encoding string) ([]byte, *llm.Error, bool) {
+	switch encoding {
+	case "gzip":
+		zr, err := gzip.NewReader(r.Body)
+		if err != nil {
+			return bodyReadFailure(r, err, encoding)
+		}
+		defer zr.Close()
+		return readLimited(w, r, zr, -1, encoding)
+	case "zstd":
+		frame, e, connected := readLimited(w, r, r.Body, r.ContentLength, "")
+		if e != nil || !connected {
+			return nil, e, connected
+		}
+		zr, err := zstd.NewReader(frame)
+		if err != nil {
+			return bodyReadFailure(r, err, encoding)
+		}
+		return readLimited(w, r, zr, -1, encoding)
+	}
+	return readLimited(w, r, r.Body, r.ContentLength, "")
+}
+
+func readLimited(w http.ResponseWriter, r *http.Request, from io.Reader, size int64, encoding string) ([]byte, *llm.Error, bool) {
+	body, err := bounded.ReadAllSized(http.MaxBytesReader(w, io.NopCloser(from), MaxRequestBody), size, MaxRequestBody)
+	if err != nil {
+		return bodyReadFailure(r, err, encoding)
+	}
+	return body, nil, true
+}
+
+func bodyReadFailure(r *http.Request, err error, encoding string) ([]byte, *llm.Error, bool) {
+	if stalled(r, err) {
+		return nil, errBodyStalled, true
+	}
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		_, _ = io.CopyN(io.Discard, r.Body, drainedRequestBody)
+		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusRequestEntityTooLarge,
+			Message: fmt.Sprintf("request body is too large: the most is %d MiB", MaxRequestBody>>20)}, true
+	}
+	if encoding == "" || r.Context().Err() != nil {
+		return nil, nil, false
+	}
+	return nil, &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest,
+		Message: "request body is not valid " + encoding}, true
 }
 
 func requestContentEncoding(h http.Header) (string, bool) {
@@ -776,8 +795,8 @@ func requestContentEncoding(h http.Header) (string, bool) {
 	if len(codings) == 0 {
 		return "", true
 	}
-	if len(codings) == 1 && strings.EqualFold(codings[0], "gzip") {
-		return "gzip", true
+	if coding := strings.ToLower(codings[0]); len(codings) == 1 && (coding == "gzip" || coding == "zstd") {
+		return coding, true
 	}
 	return strings.Join(codings, ", "), false
 }

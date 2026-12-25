@@ -11,9 +11,7 @@ describe("the input Connect sends Codex's add-on, as core builds it too", () => 
   test("the shared cases are there", () => expect(cases.length).toBeGreaterThan(0));
   for (const c of cases) {
     test(c.name, () => {
-      const got = connectInputFor(c);
-      expect(got.input).toEqual(c.input);
-      if (c.import_input) expect(got.import_input).toEqual(c.import_input);
+      expect(connectInputFor(c)).toEqual(c.input);
     });
   }
 });

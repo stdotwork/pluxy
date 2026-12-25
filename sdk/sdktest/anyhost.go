@@ -12,7 +12,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/stdotwork/pluxy/internal/zstd/zstdtest"
+	"github.com/stdotwork/pluxy/internal/zstd"
 )
 
 // HostRequest is one request an AnyHostServer answered: its Content-Encoding and its body, decoded
@@ -46,7 +46,10 @@ func AnyHost(t testing.TB) *AnyHostServer {
 				body, err = io.ReadAll(zr)
 			}
 		case got.Encoding == "zstd":
-			body, err = zstdtest.Decompress(body)
+			var zr io.Reader
+			if zr, err = zstd.NewReader(body); err == nil {
+				body, err = io.ReadAll(zr)
+			}
 		}
 		if err != nil {
 			t.Errorf("reading the request body: %v", err)

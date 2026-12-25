@@ -124,8 +124,12 @@ func TestEveryAccountOutTellsTheClientWhenQuotaReturns(t *testing.T) {
 					}
 					continue
 				}
-				if r.error["type"] != "usage_limit_reached" || r.error["code"] != "model_cooldown" {
-					t.Errorf("request %d: error %v, want type usage_limit_reached and code model_cooldown", i+1, r.error)
+				code := any("model_cooldown")
+				if c.name == "gemini generate" {
+					code = float64(http.StatusTooManyRequests)
+				}
+				if r.error["type"] != "usage_limit_reached" || r.error["code"] != code {
+					t.Errorf("request %d: error %v, want type usage_limit_reached and code %v", i+1, r.error, code)
 				}
 			}
 		})

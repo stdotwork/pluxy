@@ -70,7 +70,7 @@ func TestUnsupportedRequestContentEncoding(t *testing.T) {
 	base := startCore(t, u)
 	body := `{"model":"gpt-test","messages":[{"role":"user","content":"hello"}]}`
 
-	for _, encoding := range []string{"zstd", "br", "compress"} {
+	for _, encoding := range []string{"br", "compress"} {
 		t.Run(encoding, func(t *testing.T) {
 			resp := postEncoded(t, context.Background(), base, clientKey, []byte(body), encoding)
 			raw, _ := io.ReadAll(resp.Body)

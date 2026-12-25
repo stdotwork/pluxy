@@ -85,13 +85,13 @@ describe("what it lists", () => {
     expect(labels(sections)).toEqual([
       "General",
       "Appearance",
-      "Logs & history",
       "Updates",
-      "Network",
-      "Remote access",
-      "Keys & access",
-      "Config file",
       "About",
+      "Access",
+      "History & logs",
+      "What you changed",
+      "Network",
+      "Config file",
     ]);
     const views = pages.filter((c) => c.id.startsWith("view:"));
     expect(views.map((c) => [c.label, c.hint, c.href, c.kind])).toEqual([
@@ -234,7 +234,7 @@ describe("what the menu shows", () => {
     const groups = arrange("acc", all, []);
     expect(groups.map((g) => g.id)).toEqual(["pages", "settings", "actions"]);
     expect(labels(groups[0]?.items ?? [])[0]).toBe("Accounts");
-    expect(labels(groups[1]?.items ?? [])[0]).toBe("Account order");
+    expect(labels(groups[1]?.items ?? [])[0]).toBe("Access");
     expect(labels(groups[2]?.items ?? [])).toEqual(["Add an account"]);
     const both = [...all, ...accountCommands([account("accra")], (a) => a.id, NOW)];
     expect(arrange("acc", both, []).map((g) => g.id)).toEqual(["pages", "accounts", "settings", "actions"]);
@@ -252,7 +252,7 @@ describe("what the menu shows", () => {
     expect(firstLabel("oauth login")).toBe("Add an account");
     expect(firstLabel("plugin store")).toBe("Extensions");
     expect(firstLabel("agent configuration")).toBe("Tools");
-    expect(firstLabel("client api keys")).toBe("Keys & access");
+    expect(firstLabel("client api keys")).toBe("Keys for coding tools");
     expect(firstLabel("logs viewer")).toBe("pluxy's log");
     for (const query of [
       "fallback chain",

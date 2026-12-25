@@ -16,6 +16,7 @@ import (
 	"testing/iotest"
 
 	"github.com/stdotwork/pluxy/internal/jsonscan"
+	"github.com/stdotwork/pluxy/internal/zstd"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
@@ -185,6 +186,19 @@ func TestReadRequestBodyDoesNotRelyOnTheContentLength(t *testing.T) {
 	}
 	if _, e, ok := readBodyOf(bytes.NewReader(zipped.Bytes()[:zipped.Len()-9]), int64(zipped.Len()), "gzip"); !ok || e == nil || e.Status != http.StatusBadRequest {
 		t.Errorf("a cut gzip body: %v, %v; want 400", e, ok)
+	}
+	frame := zstd.Compress([]byte(big[:3<<20]))
+	if got, e, ok := readBodyOf(bytes.NewReader(frame), int64(len(frame)), "zstd"); !ok || e != nil || string(got) != big[:3<<20] {
+		t.Errorf("a zstd body: %d bytes, %v, %v", len(got), e, ok)
+	}
+	for name, body := range map[string][]byte{"cut": frame[:len(frame)-9], "empty": nil, "other": []byte("{}")} {
+		if _, e, ok := readBodyOf(bytes.NewReader(body), int64(len(body)), "zstd"); !ok || e == nil || e.Status != http.StatusBadRequest {
+			t.Errorf("a zstd body that is %s: %v, %v; want 400", name, e, ok)
+		}
+	}
+	bomb := zstd.Compress(make([]byte, MaxRequestBody+1))
+	if _, e, ok := readBodyOf(bytes.NewReader(bomb), int64(len(bomb)), "zstd"); !ok || e == nil || e.Status != http.StatusRequestEntityTooLarge {
+		t.Errorf("a small zstd body that is too large once decoded: %v, %v; want 413", e, ok)
 	}
 }
 

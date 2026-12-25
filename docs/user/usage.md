@@ -91,7 +91,10 @@ pluxy request list
 
 `pluxy events` prints each event as it happens (requests starting and finishing, accounts changing
 state, quota readings, config changes) until Ctrl-C. `pluxy request list` shows the requests core is
-serving now, and `pluxy request cancel <trace>` stops one. `waiting` means the provider has not started
+serving now, and `pluxy request cancel <trace>` stops one. `uploading 45%` means the request is still
+going out over your internet connection. When that takes more than 10 seconds, pluxy says that your
+upload link is full, in the list, in `pluxy status` and as a notification: such requests are slow,
+but pluxy does not give them up while they move. `waiting` means the provider has not started
 its reply, and `quiet 40s` that nothing has come from it for that long. A provider that stays quiet before
 its reply is given up after a minute when another account can take the request, or after 3 when it is
 one that answers only once it has thought, such as Gemini. When no other account can, pluxy waits 5

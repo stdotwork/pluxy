@@ -181,8 +181,13 @@ test("Accounts shows its list by default, and other lists keep their table", asy
   await expect(page.locator('[data-part="account-card"]')).toHaveCount(0);
   await expect(page.locator(".accounts-page")).toHaveAttribute("data-view", "list");
 
-  await page.goto(`${core.base}/panel/#/settings/network`);
-  await expect(page.locator("table.table").first()).toBeVisible();
+  await fetch(`${core.base}/v1/chat/completions`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${core.clientKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model: "fake-model", messages: [{ role: "user", content: "hi" }] }),
+  }).then((r) => r.text());
+  await page.goto(`${core.base}/panel/#/requests`);
+  await expect(page.getByRole("table").first()).toBeVisible();
 
   await page.goto(`${core.base}/panel/#/accounts`);
   await expect(page.locator(".accounts-page")).toHaveAttribute("data-view", "list");

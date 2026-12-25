@@ -44,7 +44,7 @@ type opts struct {
 	after, before, failed                          string
 	limit                                          int
 	last                                           optionalInt
-	yes, keepData, all                             bool
+	yes, keepData, all, keep, undo                 bool
 	picks                                          stringSliceFlag
 	keyID                                          string
 	id                                             string

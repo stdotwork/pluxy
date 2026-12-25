@@ -4,7 +4,7 @@ A person asks which accounts a model would reach, in what order, and why the oth
 without sending a request. Guide: [routing](../../../../docs/user/routing.md).
 
 Entry points: `pluxy route <model> [--account <id>] [--json]`, `GET /v0/management/route?model=<m>`,
-and "Where would a request go?" at the top of Settings > Routing.
+and "Where would a request go?" at the top of Accounts > Order & fallbacks.
 
 ## Set up accounts that differ
 

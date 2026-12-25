@@ -18,7 +18,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stdotwork/pluxy/internal/zstd/zstdtest"
+	"github.com/stdotwork/pluxy/internal/zstd"
 	"github.com/stdotwork/pluxy/sdk/payload"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
@@ -51,7 +51,12 @@ func compressedUpstream(t *testing.T, refuse bool) (string, func() []receivedBod
 				t.Errorf("the gzip body does not decode: %v", err)
 			}
 		case "zstd":
-			if plain, err = zstdtest.Decompress(raw); err != nil {
+			zr, err := zstd.NewReader(raw)
+			if err != nil {
+				t.Errorf("the body is not zstd: %v", err)
+				return
+			}
+			if plain, err = io.ReadAll(zr); err != nil {
 				t.Errorf("the zstd body does not decode: %v", err)
 			}
 		}
