@@ -5,8 +5,11 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
+	"net/http/httptrace"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -26,11 +29,56 @@ var (
 	wsDialTimeout       = 30 * time.Second
 )
 
-var wsClient = sdk.NewClient(sdk.TuneTransport(func(t *http.Transport) {
-	t.ForceAttemptHTTP2 = false
-	t.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
-	t.DisableCompression = true
-}))
+var wsClient = newWSClient(nil)
+
+func newWSClient(tune func(*http.Transport)) *http.Client {
+	return sdk.NewClient(sdk.TuneTransport(func(t *http.Transport) {
+		t.ForceAttemptHTTP2 = false
+		t.TLSNextProto = map[string]func(string, *tls.Conn) http.RoundTripper{}
+		t.DisableCompression = true
+		if tune != nil {
+			tune(t)
+		}
+		dial := t.DialContext
+		t.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+			c, err := dial(ctx, network, addr)
+			if err != nil {
+				return nil, err
+			}
+			return &timeoutKeeper{Conn: c}, nil
+		}
+	}))
+}
+
+type timeoutKeeper struct {
+	net.Conn
+	timeout atomic.Pointer[error]
+}
+
+func (k *timeoutKeeper) Read(p []byte) (int, error) {
+	n, err := k.Conn.Read(p)
+	return n, k.keep(err)
+}
+
+func (k *timeoutKeeper) Write(p []byte) (int, error) {
+	n, err := k.Conn.Write(p)
+	return n, k.keep(err)
+}
+
+func (k *timeoutKeeper) keep(err error) error {
+	if errors.Is(err, syscall.ETIMEDOUT) {
+		k.timeout.Store(&err)
+	}
+	return err
+}
+
+func keeperOf(c net.Conn) *timeoutKeeper {
+	if t, ok := c.(*tls.Conn); ok {
+		c = t.NetConn()
+	}
+	k, _ := c.(*timeoutKeeper)
+	return k
+}
 
 func openSession(ctx context.Context, call sdk.SessionCall) (sdk.Session, error) {
 	if call.Format != protocol.SessionOpenAIResponses {
@@ -57,6 +105,7 @@ type wsSession struct {
 
 type wsConn struct {
 	c         *websocket.Conn
+	keeper    *timeoutKeeper
 	msgs      chan []byte
 	ended     chan struct{}
 	err       error
@@ -91,11 +140,13 @@ func (w *wsConn) read(ctx context.Context) {
 	}
 }
 
-func (w *wsConn) readTimeoutOr(writeErr error) error {
-	if errors.Is(w.err, syscall.ETIMEDOUT) {
-		return w.err
+func (w *wsConn) timeoutOr(err error) error {
+	if w.keeper != nil {
+		if timeout := w.keeper.timeout.Load(); timeout != nil {
+			return *timeout
+		}
 	}
-	return writeErr
+	return err
 }
 
 func (w *wsConn) alive() bool {
@@ -196,7 +247,7 @@ func (s *wsSession) exchange(ctx context.Context, call sdk.Call, ur *upstreamReq
 	}()
 	start := time.Now()
 	if err := c.c.Write(ctx, websocket.MessageText, body); err != nil {
-		s.drop(c)
+		defer s.drop(c)
 		if ctx.Err() != nil {
 			return false, ctx.Err()
 		}
@@ -227,24 +278,29 @@ func (t *tellsSent) Send(ev llm.Event) error {
 }
 
 func (w *wsConn) refusedWrite(ctx context.Context, writeErr error, start time.Time) error {
-	heard := false
-	for {
+	heard, ended := false, false
+	var readErr error
+	patience := time.After(closeFrameWait)
+	for !ended {
 		select {
 		case <-w.msgs:
 			heard = true
+		case <-w.ended:
+			ended, readErr = true, w.err
+		case <-patience:
+			ended = true
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-w.ended:
-			if !heard && errors.Is(w.readTimeoutOr(writeErr), syscall.ETIMEDOUT) {
-				return sdk.SilentBeforeReply(ctx, "acknowledgement", time.Since(start).Round(time.Millisecond))
-			}
-			var e *llm.Error
-			if err := lostError(w.err); errors.As(err, &e) && e.ProviderCode == openairesponses.CodeMessageTooBig {
-				return err
-			}
-			return openairesponses.UpstreamWebsocketLost()
 		}
 	}
+	if !heard && errors.Is(w.timeoutOr(writeErr), syscall.ETIMEDOUT) {
+		return sdk.SilentBeforeReply(ctx, "acknowledgement", time.Since(start).Round(time.Millisecond))
+	}
+	var e *llm.Error
+	if err := lostError(readErr); errors.As(err, &e) && e.ProviderCode == openairesponses.CodeMessageTooBig {
+		return err
+	}
+	return openairesponses.UpstreamWebsocketLost()
 }
 
 func (s *wsSession) relay(ctx context.Context, c *wsConn, out eventSender, rep *repairs) error {
@@ -429,6 +485,10 @@ func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamReque
 	}
 	dctx, cancel := context.WithTimeout(ctx, wsDialTimeout)
 	defer cancel()
+	var keeper *timeoutKeeper
+	dctx = httptrace.WithClientTrace(dctx, &httptrace.ClientTrace{
+		GotConn: func(got httptrace.GotConnInfo) { keeper = keeperOf(got.Conn) },
+	})
 	conn, resp, err := websocket.Dial(dctx, u, &websocket.DialOptions{HTTPClient: wsClient, HTTPHeader: h,
 		CompressionMode: websocket.CompressionNoContextTakeover})
 	if err != nil {
@@ -446,7 +506,7 @@ func (s *wsSession) dial(ctx context.Context, req llm.Request, ur *upstreamReque
 		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream WebSocket unreachable: " + err.Error(), Scope: llm.ScopeEndpoint, Retryable: true}
 	}
 	conn.SetReadLimit(llm.MaxNonStreamedReplyBytes)
-	c := &wsConn{c: conn, msgs: make(chan []byte), ended: make(chan struct{})}
+	c := &wsConn{c: conn, keeper: keeper, msgs: make(chan []byte), ended: make(chan struct{})}
 	if resp != nil {
 		c.turnState = resp.Header.Get(turnStateKey)
 	}

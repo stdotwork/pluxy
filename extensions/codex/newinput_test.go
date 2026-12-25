@@ -942,8 +942,8 @@ func TestTimedOutSocketSaysWhetherTheUpstreamHadAnswered(t *testing.T) {
 }
 
 func TestSocketThatTimesOutDuringTheUploadSaysWhetherTheUpstreamHadAnswered(t *testing.T) {
-	for _, frame := range []bool{false, true} {
-		t.Run(fmt.Sprintf("frame=%v", frame), func(t *testing.T) {
+	for _, death := range uploadDeaths {
+		t.Run(death.name, func(t *testing.T) {
 			uploads := dieDuringUploads(t)
 			u := newStatefulUpstream(t)
 			p := testSockets(t, nil)
@@ -965,12 +965,7 @@ func TestSocketThatTimesOutDuringTheUploadSaysWhetherTheUpstreamHadAnswered(t *t
 			if !ok || held == nil {
 				t.Fatal("the second turn does not continue the first")
 			}
-			if frame {
-				uploads.answer = func() {
-					_ = u.connections[0].Write(context.Background(), websocket.MessageText, []byte(rateLimitsFrame))
-				}
-			}
-			uploads.dead.Store(true)
+			death.begin(uploads, u.connections[0])
 			var answered atomic.Bool
 			ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotFirstResponseByte: func() { answered.Store(true) }})
 			_, _, err = p.exchange(ctx, turn, held, held.last, a, &sdk.Stream{})
@@ -978,7 +973,7 @@ func TestSocketThatTimesOutDuringTheUploadSaysWhetherTheUpstreamHadAnswered(t *t
 			if !errors.As(err, &op) || !errors.Is(op, syscall.ETIMEDOUT) {
 				t.Errorf("the turn ended with %v, which hides the connection's timeout", err)
 			}
-			if answered.Load() != frame {
+			if answered.Load() != death.answered {
 				t.Errorf("the trace says answered: %v", answered.Load())
 			}
 		})
