@@ -148,7 +148,7 @@ func (m *setupManager) refreshClient(ctx context.Context, tool, home, coreURL st
 	}
 	m.found.Clients = slices.Clone(m.found.Clients)
 	found := &m.found.Clients[i]
-	found.Config, found.State, found.SettingsLeft = m.inspectClient(ctx, spec, home, coreURL)
+	m.inspectClient(ctx, spec, home, coreURL).writeTo(found)
 	if err := m.saveLocked(); err != nil {
 		log.Printf("error: setup: saving %s: %v", m.statePath, err)
 	}
@@ -229,7 +229,7 @@ func (c *Core) clientNow(ctx context.Context, tool, home, coreURL string) manage
 	if i := slices.IndexFunc(found.Clients, func(x management.SetupClient) bool { return x.ID == tool }); i >= 0 {
 		client = found.Clients[i]
 	}
-	client.Config, client.State, client.SettingsLeft = c.setup.inspectClient(ctx, spec, home, coreURL)
+	c.setup.inspectClient(ctx, spec, home, coreURL).writeTo(&client)
 	list := []management.SetupClient{client}
 	c.setup.markConnect(list)
 	return list[0]
@@ -908,7 +908,7 @@ func (c *Core) nothingToUndo(ctx context.Context, id, name string) error {
 	why := fmt.Sprintf("pluxy has nothing to undo for %s: it never connected it, so %s stays as it is", name, c.toolFilePath(id))
 	listen, tlsEnable := c.setupCoreTarget()
 	if spec, ok := clientSpecByID(id); ok {
-		if _, state, _ := c.setup.inspectClient(ctx, spec, userHomeDir(), coreAddress(listen, tlsEnable)); state == stateConfigured {
+		if c.setup.inspectClient(ctx, spec, userHomeDir(), coreAddress(listen, tlsEnable)).state == stateConfigured {
 			why = fmt.Sprintf("pluxy has nothing to undo for %s: it never connected it. %s points at pluxy through settings made outside pluxy; to stop that, change %s by hand",
 				name, name, c.toolFilePath(id))
 		}

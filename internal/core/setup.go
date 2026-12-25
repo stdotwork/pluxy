@@ -889,7 +889,7 @@ func coreAddress(listen string, tlsEnable bool) string {
 	return scheme + "://" + net.JoinHostPort(host, port)
 }
 
-type clientInspector func(ctx context.Context, spec clientProbeSpec, home, coreURL string) (cfg, state string, settingsLeft bool)
+type clientInspector func(ctx context.Context, spec clientProbeSpec, home, coreURL string) toolReading
 
 func (m *setupManager) env() toolenv.Env {
 	if m.toolEnv == nil {
@@ -898,13 +898,13 @@ func (m *setupManager) env() toolenv.Env {
 	return m.toolEnv()
 }
 
-func (m *setupManager) inspectClient(ctx context.Context, spec clientProbeSpec, home, coreURL string) (string, string, bool) {
+func (m *setupManager) inspectClient(ctx context.Context, spec clientProbeSpec, home, coreURL string) toolReading {
 	env := m.env()
 	switch {
 	case spec.badFolder(env, home):
-		return spec.display, stateRefused, false
+		return toolReading{config: spec.display, state: stateRefused}
 	case m.inspectAddon == nil:
-		return spec.shown(env, home), stateNotConfigured, false
+		return toolReading{config: spec.shown(env, home), state: stateNotConfigured}
 	}
 	return m.inspectAddon(ctx, spec, home, coreURL)
 }
@@ -917,7 +917,7 @@ func refreshCoreState(ctx context.Context, found management.SetupFound, listen s
 	for i := range found.Clients {
 		c := &found.Clients[i]
 		if spec, ok := clientSpecByID(c.ID); ok {
-			c.Config, c.State, c.SettingsLeft = inspect(ctx, spec, home, coreURL)
+			inspect(ctx, spec, home, coreURL).writeTo(c)
 		}
 	}
 	return found
@@ -1188,16 +1188,8 @@ func scanMachine(ctx context.Context, scratch, listen string, tlsEnable bool, ti
 			} else if spec.apps != nil {
 				installed = slices.ContainsFunc(spec.apps(home), isDir)
 			}
-			cfg, state, left := inspect(ctx, spec, home, coreURL)
-			clients[i] = management.SetupClient{
-				ID:           spec.id,
-				Name:         spec.name,
-				Installed:    installed,
-				Version:      version,
-				Config:       cfg,
-				State:        state,
-				SettingsLeft: left,
-			}
+			clients[i] = management.SetupClient{ID: spec.id, Name: spec.name, Installed: installed, Version: version}
+			inspect(ctx, spec, home, coreURL).writeTo(&clients[i])
 		})
 	}
 	wg.Wait()

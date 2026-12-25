@@ -342,7 +342,7 @@ Served by the files named `setup*.go`. How a tool's files are changed is in
 | Route | What it does |
 | --- | --- |
 | `GET /setup`, `POST /setup/scan`, `/setup/apply`, `/setup/skip`, `/setup/done` | What core found on its computer, and first-run setup, which linking to a home also ends |
-| `POST /setup/clients/{tool}/connect`, `…/disconnect`, `…/agent-tools`, `…/test`, `…/models`; `GET /setup/clients/{tool}/paste` | Point a coding tool at core and back, or get the text to paste. `agent_tools_problem` in the reply says why the agent tools could not be added or taken out when the rest was done |
+| `POST /setup/clients/{tool}/connect`, `…/disconnect`, `…/agent-tools`, `…/test`, `…/models`; `GET /setup/clients/{tool}/paste` | Point a coding tool at core and back, or get the text to paste. `agent_tools_problem` in the reply says why the agent tools could not be added or taken out when the rest was done. In `found.clients` of `GET /setup`, a connected tool has the `key_id` it uses and the `model` it starts with. `settings_left` marks a tool that still holds settings from a connect that stopped partway: it reads `not-configured`, and disconnecting takes them out |
 | `POST /setup/sign-ins/{from}/use` | Move a sign-in found on this computer into pluxy |
 | `GET /setup/quota-source`; `POST /setup/quota-source/{tool}/connect`, `…/disconnect`, `…/agent-tools` | Outside tools that show quota |
 | `POST /setup/import`, `/setup/switch`, `/setup/switch/back` | Bring over a CLIProxyAPI setup. With `"dry_run": true` they only report |
