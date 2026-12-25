@@ -415,6 +415,7 @@ func frameReply(data []byte) (status int, header http.Header, body []byte) {
 		Status     int             `json:"status"`
 		StatusCode int             `json:"status_code"`
 		Error      json.RawMessage `json:"error"`
+		Detail     json.RawMessage `json:"detail"`
 		Body       struct {
 			Error json.RawMessage `json:"error"`
 		} `json:"body"`
@@ -430,6 +431,10 @@ func frameReply(data []byte) (status int, header http.Header, body []byte) {
 	errObj := f.Body.Error
 	if len(errObj) == 0 {
 		errObj = f.Error
+	}
+	if len(errObj) == 0 && len(f.Detail) > 0 {
+		body, _ = jsonscan.Marshal(map[string]json.RawMessage{"detail": f.Detail})
+		return status, frameHeaders(data), body
 	}
 	if len(errObj) == 0 {
 		errObj, _ = jsonscan.Marshal(map[string]string{"type": "server_error", "message": http.StatusText(status)})
