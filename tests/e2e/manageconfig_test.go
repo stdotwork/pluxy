@@ -1250,27 +1250,36 @@ func TestManageSettingsRemoteAccess(t *testing.T) {
 			port := strings.TrimPrefix(c.base, "http://127.0.0.1:")
 			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"listen": "0.0.0.0:`+port+`"}`)
 			after := c.settings(t)
-			if after.Listen != s.Listen || after.ListenAfterRestart != "0.0.0.0:"+port || !after.CanRestart {
-				t.Errorf("after saving the same port on every address: listen %q (was %q), after restart %q, can restart %v", after.Listen, s.Listen, after.ListenAfterRestart, after.CanRestart)
+			if after.Listen != "0.0.0.0:"+port || after.ListenAfterRestart != "" || !after.CanRestart {
+				t.Errorf("after saving the same port on every address: listen %q, after restart %q, can restart %v", after.Listen, after.ListenAfterRestart, after.CanRestart)
 			}
+			started := c.startedAt(t)
 			c.expect(t, http.StatusAccepted, http.MethodPost, "/restart", nil)
-			var restarted settingsReply
 			for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
-				code, b := tryCall(c.base, managementKey, http.MethodGet, "/settings")
-				var got settingsReply
-				if code == http.StatusOK && json.Unmarshal(b, &got) == nil && got.Listen == "0.0.0.0:"+port {
-					restarted = got
+				if at := c.startedAt(t); at.After(started) {
 					break
 				}
 				if time.Now().After(deadline) {
-					t.Fatalf("core did not answer on 0.0.0.0:%s after a restart: %d %s", port, code, b)
+					t.Fatalf("core did not answer on port %s after a restart", port)
 				}
 			}
-			if restarted.ListenAfterRestart != "" {
-				t.Errorf("after the restart %q still waits for one", restarted.ListenAfterRestart)
+			if restarted := c.settings(t); restarted.Listen != "0.0.0.0:"+port || restarted.ListenAfterRestart != "" {
+				t.Errorf("after the restart: listen %q, after restart %q", restarted.Listen, restarted.ListenAfterRestart)
 			}
 		})
 	}
+}
+
+func (c *mcore) startedAt(t *testing.T) time.Time {
+	t.Helper()
+	code, b := tryCall(c.base, managementKey, http.MethodGet, "/status")
+	var status struct {
+		StartedAt time.Time `json:"started_at"`
+	}
+	if code == http.StatusOK && json.Unmarshal(b, &status) != nil {
+		t.Fatalf("GET /status = %s", b)
+	}
+	return status.StartedAt
 }
 
 func tryCall(base, key, method, path string) (int, []byte) {
