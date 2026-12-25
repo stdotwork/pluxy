@@ -72,6 +72,28 @@ type scopeState struct {
 	born     *list.Element
 }
 
+func (st *scopeState) limitReset(now time.Time) time.Time {
+	b := &st.blocks[kindIndex(blockRateLimit)]
+	if b.reason == nil || b.reason.LimitResetsAt <= 0 {
+		return time.Time{}
+	}
+	reset := time.Unix(b.reason.LimitResetsAt, 0).UTC()
+	if !reset.After(now) || reset.Sub(now) > maxWindow {
+		return time.Time{}
+	}
+	return reset
+}
+
+func (s *State) modelLimitReset(id, model string, now time.Time) time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	st := s.scopes[scopeKey{kind: scopeModel, id: id, model: model}]
+	if st == nil {
+		return time.Time{}
+	}
+	return st.limitReset(now)
+}
+
 var (
 	limitBackoffBase   = time.Second
 	limitBackoffMax    = 30 * time.Minute
@@ -166,7 +188,7 @@ func (s *State) oldest() uint64 {
 }
 
 func (s *State) needed(st *scopeState, cutoff time.Time) bool {
-	if st.lastEnd().After(cutoff) {
+	if st.lastEnd().After(cutoff) || !st.limitReset(cutoff).IsZero() {
 		return true
 	}
 	return st.guards(s.oldest())

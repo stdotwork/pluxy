@@ -602,6 +602,11 @@ func (c *call) route() llm.Event {
 			e.Exhausted = x
 			ev.Error = &e
 		}
+		if note := c.limitNote(ev.Error); note != "" {
+			e := *ev.Error
+			e.Message += note
+			ev.Error = &e
+		}
 		if c.pinnedTo != "" {
 			e := *ev.Error
 			e.Message += c.pinNote()
@@ -609,6 +614,30 @@ func (c *call) route() llm.Event {
 		}
 	}
 	return ev
+}
+
+func (c *call) limitNote(e *llm.Error) string {
+	if e.Code != llm.CodeRateLimit {
+		return ""
+	}
+	now := c.r.now()
+	var soonest time.Time
+	for _, t := range c.capable {
+		if c.r.state.IsBanned(t.a.ID) {
+			continue
+		}
+		reset := c.r.state.modelLimitReset(t.a.ID, t.model, now)
+		if reset.IsZero() {
+			return ""
+		}
+		if soonest.IsZero() || reset.Before(soonest) {
+			soonest = reset
+		}
+	}
+	if soonest.IsZero() {
+		return ""
+	}
+	return fmt.Sprintf(" (the provider says the limit on model %q resets in %s)", c.req.LLM.Model, llm.WholeSeconds(soonest.Sub(now)))
 }
 
 func (c *call) pinNote() string {

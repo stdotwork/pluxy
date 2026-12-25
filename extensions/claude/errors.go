@@ -59,6 +59,9 @@ func refineRateLimit(e *llm.Error, body sdk.StatusBody, model string, modelLevel
 		e.Scope = llm.ScopeRequest
 	}
 	e.RetryAfterMS = int64((wait + time.Millisecond - 1) / time.Millisecond)
+	if e.Scope == llm.ScopeModel {
+		e.LimitResetsAt = modelLimitReset(body.Header, time.Now())
+	}
 }
 
 const claudeCodeOnlyMessage = "Anthropic refused this request: on a Claude subscription it serves only requests from Claude Code. " +

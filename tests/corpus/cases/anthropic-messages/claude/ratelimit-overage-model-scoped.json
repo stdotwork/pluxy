@@ -110,6 +110,11 @@
   ],
   "exceptions": [
     {
+      "path": "client.body.error.message",
+      "kind": "intended",
+      "reason": "The new core says when the model's own limit resets, from the 7d_oi reset or Retry-After; today's core passes the provider's words alone. The time left changes with every run, so it is not pinned here: TestAModelsOwnLimitIsToldAndStillTried pins the words."
+    },
+    {
       "path": "client.headers.Anthropic-Ratelimit-Unified-5h-Utilization",
       "kind": "intended",
       "reason": "The new core forwards the plan-limit headers (anthropic-ratelimit-unified-*) the Claude upstream sends, on a reply and on a refusal; today's core drops them, so Claude Code cannot read its plan state from a reply.",
