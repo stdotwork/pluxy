@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import type { ConfigDocument } from "../api/config";
 import type { CoreSettings } from "../api/settings";
 import type { Reply } from "../host";
@@ -12,7 +12,8 @@ import { configText as t } from "./configStrings";
 import type { ChangeSetting } from "./coreSettings";
 import { fromShown, numberText, parseNumber, settingAt } from "./routing.rules";
 import { defaultOf, type Field, isDefault, sameValue, valueText } from "./settingFields";
-import { configKeyOf, lockedBecause, useSettingInfo } from "./settingsSchema";
+import { MoreSettings } from "./settingGroup";
+import { configKeyOf, lockedBecause, SettingsSchemaContext, useSettingInfo } from "./settingsSchema";
 
 export interface RowProps {
   field: Field;
@@ -443,6 +444,19 @@ export function FieldRows(props: Omit<RowProps, "field"> & { fields: Field[] }) 
         ),
       )}
     </>
+  );
+}
+
+export function MoreFieldRows(props: Omit<RowProps, "field"> & { fields: Field[] }) {
+  const schema = useContext(SettingsSchemaContext);
+  const changed = props.fields.filter(({ key }) => {
+    const info = schema?.find((s) => s.name === key);
+    return info && !isDefault(key, savedValue(props.settings, key), info.default);
+  });
+  return (
+    <MoreSettings changed={changed.length}>
+      <FieldRows {...props} />
+    </MoreSettings>
   );
 }
 

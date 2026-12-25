@@ -214,7 +214,7 @@ test("leaving with edits in the file asks on a link, Back, a typed address and a
   await expect(page).toHaveURL(/#\/settings\/config-file$/);
   await page.getByRole("button", { name: "Stay", exact: true }).click();
 
-  await chooseSettingsSection(page, "Logs & history");
+  await chooseSettingsSection(page, "History & logs");
   await expect(leaveQuestion(page)).toBeVisible();
   await page.getByRole("button", { name: "Stay", exact: true }).click();
   await expect(pageTitle(page)).toHaveText("Config file");
@@ -358,7 +358,7 @@ test("a settings file that does not parse turns every setting off, says so in ev
   await expect(page.getByText("Fix the settings file first.", { exact: true })).toHaveCount(8);
   await goTo(page, "Logging");
   await expect(page.getByRole("switch", { name: "Log every request", exact: true })).toBeDisabled();
-  await goTo(page, "Keys & access");
+  await goTo(page, "Access");
   await expect(page.getByRole("button", { name: "Replace key", exact: true })).toBeDisabled();
   await goTo(page, "Config file");
   await expect(message).toBeVisible();
@@ -419,12 +419,12 @@ test.describe("Replace key", () => {
       await openPanel(page, core);
       if (remember) await page.getByLabel("Remember on this device").check();
       await signIn(page, core);
-      await goTo(page, "Keys & access");
+      await goTo(page, "Access");
       let calls = 0;
       page.on("request", (r) => {
         if (r.url().endsWith("/management-key/rotate")) calls++;
       });
-      const keys = page.getByRole("region", { name: "Managing pluxy", exact: true });
+      const keys = page.getByRole("region", { name: "Signing in", exact: true });
       await keys.getByRole("button", { name: "Replace key", exact: true }).click();
       await expect(keys.getByRole("button", { name: "Yes, replace key", exact: true })).toBeVisible();
       await keys.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -458,7 +458,7 @@ test.describe("Replace key", () => {
       await notice.getByRole("button", { name: "Copy", exact: true }).click();
       expect((await page.evaluate(() => navigator.clipboard.readText())) === newKey).toBe(true);
       await goTo(page, "Config file");
-      await goTo(page, "Keys & access");
+      await goTo(page, "Access");
       await expect(page.locator('[data-part="key-value"]')).toHaveCount(0);
       await goToId(page, "home");
       await page.reload();
@@ -469,7 +469,7 @@ test.describe("Replace key", () => {
   test("a reply that comes after leaving the section is shown on coming back", async ({ page }) => {
     await openPanel(page, core);
     await signIn(page, core);
-    await goTo(page, "Keys & access");
+    await goTo(page, "Access");
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -490,7 +490,7 @@ test.describe("Replace key", () => {
     await responseReady;
     await goTo(page, "Config file");
     release();
-    await goTo(page, "Keys & access");
+    await goTo(page, "Access");
     const notice = page.locator('[data-part="key-notice"]');
     await expect(notice).toBeVisible();
     expect((await notice.locator('[data-part="key-value"]').textContent()) === core.key).toBe(true);
@@ -499,7 +499,7 @@ test.describe("Replace key", () => {
   test("a reply that comes after leaving Settings is shown on coming back", async ({ page }) => {
     await openPanel(page, core);
     await signIn(page, core);
-    await goTo(page, "Keys & access");
+    await goTo(page, "Access");
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {
       release = resolve;
@@ -529,12 +529,12 @@ test.describe("Replace key", () => {
     release();
     await fulfilled;
     await reply;
-    await goTo(page, "Keys & access");
+    await goTo(page, "Access");
     const notice = page.locator('[data-part="key-notice"]');
     await expect(notice).toBeVisible();
     expect((await notice.locator('[data-part="key-value"]').textContent()) === core.key).toBe(true);
     await goToId(page, "home");
-    await goTo(page, "Keys & access");
+    await goTo(page, "Access");
     await expect(page.locator('[data-part="key-value"]')).toHaveCount(0);
   });
 
@@ -555,7 +555,7 @@ test.describe("Replace key", () => {
 
   test("a lost reply says how to find the key, and Replace key stays off", async ({ page }) => {
     const attempts = await replaceWithoutReply(page);
-    const keys = page.getByRole("region", { name: "Managing pluxy", exact: true });
+    const keys = page.getByRole("region", { name: "Signing in", exact: true });
     const notice = keys.getByRole("status");
     await expect(notice).toBeVisible();
     await expect(notice).toHaveText(
@@ -707,9 +707,9 @@ for (const theme of THEMES) {
         await expect(logToFile).toBeChecked({ checked: was });
         await fits(page);
         await shot(page, "config-refused");
-        await goTo(page, "Keys & access");
+        await goTo(page, "Access");
         await shot(page, "config-settings-keys");
-        const keys = page.getByRole("region", { name: "Managing pluxy", exact: true });
+        const keys = page.getByRole("region", { name: "Signing in", exact: true });
         await keys.getByRole("button", { name: "Replace key", exact: true }).click();
         await fits(page);
         await shot(page, "config-replace-ask");
@@ -759,7 +759,7 @@ for (const theme of THEMES) {
         await fits(page);
         await shot(page, "config-refresh-ask");
         await page.getByRole("button", { name: "Cancel", exact: true }).click();
-        await chooseSettingsSection(page, "Logs & history");
+        await chooseSettingsSection(page, "History & logs");
         await expect(leaveQuestion(page)).toBeVisible();
         await shot(page, "config-leave-ask");
         await page.getByRole("button", { name: "Stay", exact: true }).click();
@@ -784,7 +784,7 @@ for (const theme of THEMES) {
           };
           await route.fulfill({ response, json: status });
         });
-        await open(page, "/panel/#/settings/logging", "Logs & history");
+        await open(page, "/panel/#/settings/logging", "History & logs");
         await expect(
           page.getByText("Fix the settings file first.").filter({ visible: true }).first(),
         ).toBeVisible();
@@ -828,7 +828,7 @@ async function asAnotherComputer(page: Page) {
   });
 }
 
-test("remote management saves from Keys & access and the listen address saves from Network, waiting for a restart", async ({
+test("remote management saves from Access and the listen address saves from Network, waiting for a restart", async ({
   page,
 }) => {
   const active = (await settings()).listen;
@@ -870,7 +870,7 @@ test("remote management saves from Keys & access and the listen address saves fr
   );
   expect((await core.mgmt<{ content: string }>("GET", "/config")).body.content).toContain(next);
 
-  await goTo(page, "Keys & access");
+  await goTo(page, "Access");
   await remote.uncheck();
   await expect.poll(async () => (await settings()).management_allow_remote).toBe(false);
   expect((await settings()).listen_after_restart).toBe(next);

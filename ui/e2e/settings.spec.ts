@@ -49,12 +49,11 @@ test("Settings opens as a modal on General, with its sections in four groups, an
     })),
   );
   expect(groups).toEqual([
-    { label: "General", links: ["General", "Appearance"] },
-    { label: "Proxy", links: ["Logs & history", "Updates"] },
-    { label: "Connections", links: ["Network", "Remote access", "Keys & access"] },
-    { label: "Advanced", links: ["Config file", "About"] },
+    { label: "Basics", links: ["General", "Appearance", "Updates", "About"] },
+    { label: "This pluxy", links: ["Access", "History & logs", "What you changed"] },
+    { label: "Advanced", links: ["Network", "Config file"] },
   ]);
-  for (const group of ["General", "Proxy", "Connections", "Advanced"])
+  for (const group of ["Basics", "This pluxy", "Advanced"])
     await expect(modal.getByRole("list", { name: group, exact: true })).toBeVisible();
   await expect(modal.getByRole("link", { name: "General", exact: true })).toHaveAttribute(
     "aria-current",
@@ -315,12 +314,10 @@ test("Settings keeps the current section visible and keyboard focus inside when 
 }) => {
   const phone = { width: 320, height: 480 };
   await open(page, "pluxy/paper", "light", phone);
-  await goTo(page, "Remote access");
+  await goTo(page, "Access");
   const modal = settingsModal(page);
-  const picker = modal.getByRole("button", { name: "Settings section, Remote access" });
-  const link = modal
-    .getByRole("navigation", { name: "Settings" })
-    .getByRole("link", { name: "Remote access" });
+  const picker = modal.getByRole("button", { name: "Settings section, Access" });
+  const link = modal.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Access" });
   await picker.press("Enter");
   await expect(link).toBeInViewport({ ratio: 1 });
   await expect(link).toHaveAttribute("aria-current", "page");

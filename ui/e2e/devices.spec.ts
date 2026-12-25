@@ -223,7 +223,7 @@ test("a computer's details lead to its usage, by name also with no requests", as
     const details = page.getByLabel("Details: studio");
     await details.getByRole("link", { name: /usage/i }).click();
     await expect(page).toHaveURL(`${core.base}/panel/#/usage?device=${id}`);
-    await expect(page.locator('[data-part="usage-chip"]')).toContainText("Device is studio");
+    await expect(page.locator('[data-part="usage-chip"]')).toContainText("Computer is studio");
   } finally {
     await core.mgmt("DELETE", `/devices/${id}`);
   }

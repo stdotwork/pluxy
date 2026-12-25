@@ -396,6 +396,11 @@
     color: var(--px-color-text);
   }
 
+  .setting-more-changed {
+    color: var(--px-color-accent-text);
+    font-weight: var(--px-font-weight);
+  }
+
   .setting-more > summary .icon {
     transition: transform var(--t);
   }

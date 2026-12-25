@@ -5,6 +5,7 @@ import { strings } from "../strings";
 
 const t = strings("settingGroup", {
   more: "Advanced",
+  changed: "{count} changed",
 });
 
 export function SettingsColumn(props: {
@@ -23,12 +24,15 @@ export function SettingsColumn(props: {
   );
 }
 
-export function MoreSettings(props: { title?: string; children: ComponentChildren }) {
+export function MoreSettings(props: { changed?: number; children: ComponentChildren }) {
   return (
     <details class="setting-more">
       <summary>
         <Icon name="chevron" size={14} />
-        {props.title ?? t("more")}
+        {t("more")}
+        {props.changed ? (
+          <span class="setting-more-changed">{t("changed", { count: String(props.changed) })}</span>
+        ) : null}
       </summary>
       <div class="setting-more-list">{props.children}</div>
     </details>

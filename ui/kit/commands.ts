@@ -24,6 +24,7 @@ export interface Command {
   label: string;
   hint?: string;
   keywords?: string[];
+  configKey?: string;
   icon: IconName;
   suggested?: boolean;
   shortcut?: string[];
@@ -172,7 +173,8 @@ export function pageCommands(nav: Nav): Command[] {
       kind: "setting",
       label: row.title,
       hint: home.path.join(" › "),
-      keywords: words.key === undefined ? words.keywords : [...words.keywords, words.key],
+      keywords: words.keywords,
+      configKey: words.key,
       icon: home.icon,
       href: `#/${home.address}`,
       target: row.title,
@@ -215,6 +217,8 @@ export function fold(text: string): string {
 
 const FILLER = new Set(["a", "an", "the", "my", "to", "of", "for", "how", "do", "i", "is", "can", "with"]);
 
+const typesConfigKey = (word: string) => /[._]/.test(word);
+
 function words(text: string): string[] {
   const all = fold(text).split(/\s+/).filter(Boolean);
   const kept = all.filter((w) => !FILLER.has(w));
@@ -232,6 +236,7 @@ export function rank(query: string, c: Command): number | undefined {
     else if (labelWords.some((w) => w.startsWith(word))) best = 1;
     else if (label.includes(word)) best = 2;
     else if (other.some((o) => o.includes(word))) best = 3;
+    else if (typesConfigKey(word) && c.configKey?.includes(word)) best = 3;
     if (best === undefined) return undefined;
     worst = Math.max(worst, best);
   }
@@ -243,7 +248,8 @@ export function aliasOf(query: string, c: Command): string | undefined {
   if (asked.length === 0 || c.kind === "account") return undefined;
   const label = fold(c.label);
   if (asked.every((w) => label.includes(w))) return undefined;
-  return c.keywords?.find((k) => {
+  const names = asked.some(typesConfigKey) && c.configKey ? [c.configKey] : [];
+  return [...(c.keywords ?? []), ...names].find((k) => {
     const folded = fold(k);
     return asked.every((w) => folded.includes(w) || label.includes(w));
   });

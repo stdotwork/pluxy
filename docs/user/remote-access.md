@@ -26,6 +26,9 @@ pluxy settings set management_allow_remote=true
 Plain `http` can be read by anyone on the network. On a network you do not trust, use one of the ways
 below.
 
+In the panel, both are switches under **Settings, Access**: **Open to other computers** and **Let other
+computers manage pluxy**.
+
 ## Through Tailscale
 
 ```bash

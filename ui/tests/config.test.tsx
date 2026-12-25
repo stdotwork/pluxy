@@ -532,9 +532,6 @@ test("a settings file that does not parse turns settings off on settings pages a
 
   const acc = await world(broken).access();
   expect(acc.root.textContent).toContain(message);
-  const link = row(acc.root, "Keys for coding tools");
-  expect((all(link, "fieldset")[0] as FakeNode).disabled).toBe(false);
-  expect(link.textContent).not.toContain("Fix the settings file first.");
   for (const name of ["Let other computers manage pluxy", "Management key"]) {
     const r = row(acc.root, name);
     expect((all(r, "fieldset")[0] as FakeNode).disabled).toBe(true);

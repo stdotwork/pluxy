@@ -5,8 +5,8 @@ import { PageHead } from "../ui";
 import { useAddressQuery } from "./activity";
 import { CoreSettingsFrame, useCoreSettings } from "./coreSettings";
 import { settingField, settingName } from "./settingFields";
-import { MoreSettings, SettingGroup } from "./settingGroup";
-import { FieldRows } from "./settingRows";
+import { SettingGroup } from "./settingGroup";
+import { FieldRows, MoreFieldRows } from "./settingRows";
 
 const t = strings("logging", {
   title: "History & logs",
@@ -76,28 +76,24 @@ export function LoggingPage() {
                   {...rows}
                   fields={[settingField("usage.enabled"), settingField("usage.keep_days", { disabled: off })]}
                 />
-                <MoreSettings>
-                  <FieldRows
-                    {...rows}
-                    fields={[
-                      settingField("usage.max_events", { disabled: off }),
-                      settingField("usage.max_age_ms", { disabled: off }),
-                    ]}
-                  />
-                </MoreSettings>
+                <MoreFieldRows
+                  {...rows}
+                  fields={[
+                    settingField("usage.max_events", { disabled: off }),
+                    settingField("usage.max_age_ms", { disabled: off }),
+                  ]}
+                />
               </SettingGroup>
               <SettingGroup title={t("logs")}>
                 <FieldRows {...rows} fields={[settingField("logs.to_file")]} />
-                <MoreSettings>
-                  <FieldRows
-                    {...rows}
-                    fields={[
-                      settingField("logs.request_log"),
-                      settingField("logs.error_logs_max_files"),
-                      settingField("logs.max_total_size_mb"),
-                    ]}
-                  />
-                </MoreSettings>
+                <MoreFieldRows
+                  {...rows}
+                  fields={[
+                    settingField("logs.request_log"),
+                    settingField("logs.error_logs_max_files"),
+                    settingField("logs.max_total_size_mb"),
+                  ]}
+                />
               </SettingGroup>
               {shown.key && <ShowSetting name={settingName(shown.key)} n={shown.n} />}
             </>

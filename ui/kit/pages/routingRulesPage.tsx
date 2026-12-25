@@ -4,8 +4,8 @@ import { PageHead } from "../ui";
 import { CoreSettingsFrame, useCoreSettings } from "./coreSettings";
 import { ruleDef, settingAt } from "./routing.rules";
 import { ruleField } from "./settingFields";
-import { MoreSettings, SettingGroup } from "./settingGroup";
-import { FieldRows } from "./settingRows";
+import { SettingGroup } from "./settingGroup";
+import { FieldRows, MoreFieldRows } from "./settingRows";
 
 const t = strings("routing.rulesPage", {
   title: "Advanced rules",
@@ -27,16 +27,15 @@ export function RoutingRulesPage() {
       <PageHead title={t("title")} />
       <CoreSettingsFrame state={core} loadingTitle={t("loading")} failedTitle={t("failed")}>
         {(data) => {
-          const rules = (...keys: string[]) => (
-            <FieldRows
-              fields={keys.map((key) => ruleField(ruleDef(key)))}
-              settings={data}
-              format={core.format}
-              disabled={core.disabled}
-              change={core.change}
-              reload={core.reload}
-            />
-          );
+          const rows = {
+            settings: data,
+            format: core.format,
+            disabled: core.disabled,
+            change: core.change,
+            reload: core.reload,
+          };
+          const fields = (...keys: string[]) => keys.map((key) => ruleField(ruleDef(key)));
+          const rules = (...keys: string[]) => <FieldRows {...rows} fields={fields(...keys)} />;
           return (
             <>
               <p class="rp-note">{rich(t("about"), { order: <a href="#/routing">{t("order")}</a> })}</p>
@@ -45,15 +44,16 @@ export function RoutingRulesPage() {
               )}
               <SettingGroup title={t("failing")}>
                 {rules("routing.disable_cooling", "routing.request_retry", "routing.max_wait_ms")}
-                <MoreSettings>
-                  {rules(
+                <MoreFieldRows
+                  {...rows}
+                  fields={fields(
                     "routing.max_accounts",
                     "routing.transient_error_cooldown_ms",
                     "routing.pause_provider_after",
                     "routing.max_provider_attempts",
                     "routing.max_attempts",
                   )}
-                </MoreSettings>
+                />
               </SettingGroup>
               <SettingGroup title={t("out")}>
                 {rules("routing.quota_response_mode", "routing.quota_refresh_ms")}

@@ -11,7 +11,7 @@ const t = strings("nav", {
   "place.tools": "Tools",
   "place.extensions": "Extensions",
   settings: "Settings",
-  "group.top": "General",
+  "group.top": "Basics",
   "group.core": "This pluxy",
   "group.bottom": "Advanced",
   "section.general": "General",
@@ -77,8 +77,8 @@ const SECTION_IDS = [
   "connection",
   "access",
   "logging",
-  "network",
   "changed",
+  "network",
   "config-file",
 ] as const;
 export type SectionId = (typeof SECTION_IDS)[number];
@@ -106,8 +106,8 @@ const SECTIONS: SectionDef[] = [
   { id: "connection", group: "core", icon: "computer", views: [{ id: "", page: "connection" }] },
   { id: "access", group: "core", icon: "key", views: [{ id: "", page: "access" }] },
   { id: "logging", group: "core", icon: "log", views: [{ id: "", page: "logging" }] },
+  { id: "changed", group: "core", icon: "pencil", views: [{ id: "", page: "changed-settings" }] },
   { id: "network", group: "bottom", icon: "globe", views: [{ id: "", page: "network" }] },
-  { id: "changed", group: "bottom", icon: "pencil", views: [{ id: "", page: "changed-settings" }] },
   { id: "config-file", group: "bottom", icon: "file", views: [{ id: "", page: "config" }] },
 ];
 

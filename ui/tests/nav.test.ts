@@ -136,8 +136,8 @@ describe("Settings", () => {
       ["top", "About"],
       ["core", "Access"],
       ["core", "History & logs"],
+      ["core", "What you changed"],
       ["bottom", "Network"],
-      ["bottom", "What you changed"],
       ["bottom", "Config file"],
     ]);
     expect(SETTINGS_GROUPS).toEqual(["top", "core", "bottom"]);
@@ -148,6 +148,7 @@ describe("Settings", () => {
       "Where pluxy runs",
       "Access",
       "History & logs",
+      "What you changed",
     ]);
   });
 
@@ -319,12 +320,23 @@ describe("settings search", () => {
       expect(firstHref(query)).toBe("#/routing-rules");
     for (const query of ["fill first", "session affinity", "paid credits", "routing strategy", "round-robin"])
       expect(firstHref(query)).toBe("#/routing");
-    expect(firstHref("client api keys")).toBe("#/settings/access");
+    expect(firstHref("client api keys")).toBe("#/tools");
     expect(firstHref("config panel")).toBe("#/settings/config-file");
     expect(firstHref("remote management")).toBe("#/settings/access");
-    expect(firstHref("allow lan")).toBe("#/settings/network");
+    expect(firstHref("allow lan")).toBe("#/settings/access");
     expect(firstHref("model list")).toBe("#/models");
-    expect(firstHref("start at boot")).toBe("#/settings/about");
+    expect(firstHref("start at boot")).toBe("#/settings/general");
+  });
+
+  test("a config file key finds its row only when it is typed as one", () => {
+    expect(findSettings("usage.max_events", settings).map((c) => c.label)).toEqual([
+      "Recent requests kept in memory",
+    ]);
+    expect(findSettings("max_events", settings)).toHaveLength(1);
+    expect(findSettings("catalogue_refresh", settings)[0]?.label).toBe(
+      "Keep model prices and limits up to date",
+    );
+    expect(findSettings("refresh", settings)).toEqual([]);
   });
 
   test("a row that matches as well as its section comes first", () => {
