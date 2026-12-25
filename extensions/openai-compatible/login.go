@@ -13,14 +13,16 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/thismachine"
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
+	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
 var loginMethods = []protocol.LoginMethod{
 	{Method: "api_key", Kind: protocol.LoginAPIKey, Label: "OpenAI-compatible API key", Inputs: []protocol.LoginInput{
-		{Name: "base_url", Label: "Service address (the API URL, including /v1 for most services, or /v1beta for gemini)"},
+		{Name: "base_url", Label: "Service address, such as https://openrouter.ai/api/v1 or http://localhost:11434"},
 		{Name: "api_key", Label: "API key. Leave blank for a local server that needs no key (Ollama, LM Studio, vLLM, llama.cpp).", Secret: true, Optional: true},
 		{Name: "wire_api", Label: "How pluxy talks to it. Leave blank for most services (uses chat). Other values: responses, messages, gemini.", Optional: true},
 		{Name: "quota", Label: "How pluxy checks your remaining balance. Leave blank for most services (detected from the address). Values: openrouter, deepseek, moonshot, siliconflow, none.", Optional: true},
@@ -91,14 +93,29 @@ func login(ctx context.Context, call sdk.LoginCall, _ *sdk.LoginSession) (*proto
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, set.BaseURL+"/models", nil)
-	if err != nil {
-		return nil, bad("bad base_url")
+	list := func(base string) (*http.Response, func() bool, error) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/models", nil)
+		if err != nil {
+			return nil, func() bool { return false }, err
+		}
+		setKey(req, wire, key, nil)
+		req.Header.Set("Accept", "application/json")
+		req, sent := sdk.TrackSend(req)
+		resp, err := client.Do(req)
+		return resp, sent, err
 	}
-	setKey(req, wire, key, nil)
-	req.Header.Set("Accept", "application/json")
-	req, sent := sdk.TrackSend(req)
-	resp, err := client.Do(req)
+	resp, sent, err := list(set.BaseURL)
+	if err == nil && u.Path == "" && !listsModels(resp) {
+		versioned := set.BaseURL + "/" + defaultVersion(set.WireAPI)
+		if other, _, err := list(versioned); err == nil {
+			if listsModels(other) {
+				resp.Body.Close()
+				resp, set.BaseURL = other, versioned
+			} else {
+				other.Body.Close()
+			}
+		}
+	}
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -122,7 +139,51 @@ func login(ctx context.Context, call sdk.LoginCall, _ *sdk.LoginSession) (*proto
 		grantSettings["quota"] = set.Quota
 	}
 	defaults, _ := json.Marshal(grantSettings)
-	return &protocol.Grant{Credential: credential, Settings: defaults}, nil
+	return &protocol.Grant{Credential: credential, Settings: defaults, Label: serviceName(u)}, nil
+}
+
+func defaultVersion(wire string) string {
+	if wire == wireGemini {
+		return "v1beta"
+	}
+	return "v1"
+}
+
+func listsModels(resp *http.Response) bool {
+	switch resp.StatusCode {
+	case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented:
+		return false
+	}
+	return !wirecase.IsMediaType(resp.Header.Get("Content-Type"), "text/html")
+}
+
+var serviceNames = map[string]string{
+	"api.deepseek.com":                  "DeepSeek",
+	"api.groq.com":                      "Groq",
+	"api.mistral.ai":                    "Mistral",
+	"api.moonshot.ai":                   "Moonshot",
+	"api.moonshot.cn":                   "Moonshot",
+	"api.openai.com":                    "OpenAI",
+	"api.siliconflow.cn":                "SiliconFlow",
+	"api.siliconflow.com":               "SiliconFlow",
+	"api.together.xyz":                  "Together AI",
+	"generativelanguage.googleapis.com": "Gemini API",
+	"openrouter.ai":                     "OpenRouter",
+}
+
+func serviceName(u *url.URL) string {
+	if name := serviceNames[strings.ToLower(u.Hostname())]; name != "" {
+		return name
+	}
+	if thismachine.IsLoopback(u.Hostname()) {
+		switch u.Port() {
+		case "11434":
+			return "Ollama"
+		case "1234":
+			return "LM Studio"
+		}
+	}
+	return u.Host
 }
 
 func lease(_ context.Context, call sdk.LeaseCall) (*protocol.Credential, error) {

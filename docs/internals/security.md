@@ -127,9 +127,9 @@ network's.
 
 ### Opening the panel signed in
 
-The app opens the panel of the core it runs without asking for a key. It gets a code from
-`POST /panel/codes`, opens `/panel/#sign-in=<code>`, and the panel trades the code for core's local key,
-which it keeps for that tab only. The code is after `#`, so the browser never sends it in a request, and
+The app and `pluxy panel` open the panel of the core on this computer without asking for a key. They get
+a code from `POST /panel/codes` and open `/panel/#sign-in=<code>`, and the panel trades the code for
+core's local key, which it keeps for that tab only. The code is after `#`, so the browser never sends it in a request, and
 it works once, within a minute.
 
 - Core gives a code only to a call that uses its local key. The local key outlives a rotation of the

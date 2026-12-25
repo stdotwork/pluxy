@@ -27,6 +27,7 @@ export interface Connection {
     adopt?: string;
     detail?: string;
     stop_reason?: "stopped_by_user" | "not_started";
+    repair?: "settings" | "address";
     background: boolean;
   };
   error?: string;
@@ -104,6 +105,7 @@ export const coreRollback = (version: string) => invoke<void>("core_rollback", {
 export const coreAdopt = () => invoke<void>("core_adopt");
 export const panelOpen = () => invoke<void>("panel_open");
 export const coreStart = () => invoke<Connection>("core_start");
+export const coreRepair = () => invoke<Connection>("core_repair");
 export const coreAction = (c: Connection) => (c.core?.state === "running" ? coreRestart : coreStart);
 
 export function sameCore(a: Connection, b: Connection): boolean {

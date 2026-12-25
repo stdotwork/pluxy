@@ -664,6 +664,26 @@ test("needs-update callout offers Set it up again for by-hand tools and Connect 
   expect(buttons(c2).map((b) => b.textContent.trim())).toContain("Connect");
 });
 
+test("a connect that did not finish says its settings are still in the file and offers to take them out", async () => {
+  const w = world({
+    clients: [{ ...CLAUDE, state: "not-configured", connected_by_pluxy: true, settings_left: true }],
+  });
+  const m = await open("#/tools/claude-code", w);
+  expect(byPart(m.root, "state-chip")[0]?.textContent).toBe("Not connected");
+  const callout = byPart(m.root, "tool-callout")[0] as FakeNode;
+  expect(callout.textContent).toContain(
+    "Connecting did not finish, and pluxy's settings are still in Claude Code's file.",
+  );
+  const labels = buttons(m.root).map((b) => b.textContent.trim());
+  expect(labels.filter((l) => l === "Remove pluxy's settings").length).toBe(1);
+  expect(labels).not.toContain("Disconnect");
+  await m.unmount();
+
+  const by = world({ clients: [{ ...CLAUDE, state: "not-configured", settings_left: true }] });
+  const other = await open("#/tools/claude-code", by);
+  expect(buttons(other.root).map((b) => b.textContent.trim())).not.toContain("Remove pluxy's settings");
+});
+
 test("app-only tool shows the desktop app line and no actions", async () => {
   const w = world({ clients: [DESKTOP] });
   const m = await open("#/tools/claude-desktop", w);
@@ -685,8 +705,8 @@ test("shows the no-accounts warning at the top when there are no accounts", asyn
 test("localPage option replaces the kit view for that tool and falls back when undefined", async () => {
   const w = world();
   const m = await open("#/tools/claude-code", w, {
-    localPage: (id) =>
-      id === "claude-code" ? <div data-part="local-custom">{`Local view for ${id}`}</div> : undefined,
+    localPage: (c) =>
+      c.id === "claude-code" ? <div data-part="local-custom">{`Local view for ${c.id}`}</div> : undefined,
   });
   expect(byPart(m.root, "tool-hero")).toHaveLength(0);
   expect(byPart(m.root, "local-custom")[0]?.textContent).toBe("Local view for claude-code");
@@ -694,8 +714,8 @@ test("localPage option replaces the kit view for that tool and falls back when u
   expect(m.root.textContent).not.toContain("What Connect changes");
 
   const other = await open("#/tools/opencode", w, {
-    localPage: (id) =>
-      id === "claude-code" ? <div data-part="local-custom">{`Local view for ${id}`}</div> : undefined,
+    localPage: (c) =>
+      c.id === "claude-code" ? <div data-part="local-custom">{`Local view for ${c.id}`}</div> : undefined,
   });
   expect(byPart(other.root, "tool-hero")).toHaveLength(1);
   expect(byPart(other.root, "local-custom")).toHaveLength(0);

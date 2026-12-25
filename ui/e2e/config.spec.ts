@@ -586,7 +586,7 @@ test.describe("Replace key", () => {
     const hint = page.locator('[data-part="signin-where"]');
     await expect(hint).toBeVisible();
     await expect(hint).toHaveText(
-      "Lost it? Run pluxy key rotate-management --show-key on the computer pluxy runs on.",
+      "On the computer pluxy runs on, pluxy panel opens this page signed in. From another computer, pluxy key rotate-management --show-key there makes a new key.",
     );
     await expect(page.getByRole("button", { name: "Replace key", exact: true })).toHaveCount(0);
     expect(attempts).toEqual(["POST"]);

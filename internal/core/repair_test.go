@@ -1,0 +1,83 @@
+package core
+
+import (
+	"errors"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func stopped() bool { return false }
+
+func TestRepairPutsBackTheLastSettingsThatWorked(t *testing.T) {
+	h, path := startManagementCore(t, servingCore)
+	atStart, _ := os.ReadFile(path)
+	if kept, _ := os.ReadFile(lastGoodPath(path)); string(kept) != string(atStart) {
+		t.Errorf("kept at the start:\n%s\nwant the config as pluxy keeps it, with no key in clear:\n%s", kept, atStart)
+	}
+	if rec := manageCall(t, h, http.MethodPost, "/client-keys", `{"label":"kept"}`); rec.Code >= 300 {
+		t.Fatalf("adding a key = %d %s", rec.Code, rec.Body)
+	}
+	good, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const damaged = `{"listen": "127.0.0.1:0", "client_ke`
+	writeTestFile(t, path, damaged)
+
+	r, err := RepairConfig(path, stopped)
+	if err != nil || !r.Restored || !strings.Contains(r.Problem, "not valid JSON") {
+		t.Fatalf("repair = %+v, %v", r, err)
+	}
+	if now, _ := os.ReadFile(path); string(now) != string(good) {
+		t.Errorf("config after the repair:\n%s\nwant the last one that worked, keys included:\n%s", now, good)
+	}
+	if kept, _ := os.ReadFile(r.Damaged); string(kept) != damaged {
+		t.Errorf("the damaged file was kept as %q", kept)
+	}
+	if again, err := RepairConfig(path, stopped); err != nil || again.Restored || again.Problem != "" {
+		t.Errorf("repair of a good config = %+v, %v, want nothing done", again, err)
+	}
+}
+
+func TestRepairWithoutAnEarlierConfigChangesNothing(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	writeTestFile(t, path, "{")
+	if _, err := RepairConfig(path, stopped); !errors.Is(err, ErrNoLastGood) {
+		t.Fatalf("repair = %v, want ErrNoLastGood", err)
+	}
+	if now, _ := os.ReadFile(path); string(now) != "{" {
+		t.Errorf("config = %q, want it left alone", now)
+	}
+}
+
+func TestRepairLeavesAPortAnotherProgramTook(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	taken := ln.Addr().String()
+	path := filepath.Join(t.TempDir(), "config.json")
+	writeTestFile(t, path, `{"listen": "`+taken+`", "client_keys": ["a-client-key-of-this-test"], "management_key": "a-management-key-of-this-test"}`)
+
+	if r, err := RepairConfig(path, func() bool { return true }); err != nil || r.Listen != taken || r.ListenFrom != "" {
+		t.Fatalf("repair while this pluxy holds the port = %+v, %v, want it kept", r, err)
+	}
+	r, err := RepairConfig(path, stopped)
+	if err != nil || r.ListenFrom != taken || r.Listen == taken {
+		t.Fatalf("repair = %+v, %v", r, err)
+	}
+	now, _ := os.ReadFile(path)
+	if !strings.Contains(string(now), r.Listen) || !strings.Contains(string(now), "a-client-key-of-this-test") {
+		t.Errorf("config after the repair:\n%s", now)
+	}
+	free, err := net.Listen("tcp", r.Listen)
+	if err != nil {
+		t.Fatalf("the new address is not free: %v", err)
+	}
+	free.Close()
+}

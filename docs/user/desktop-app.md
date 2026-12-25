@@ -11,12 +11,16 @@ core, so [install core](install.md) too.
 
 On first launch, the app asks where pluxy should run:
 
-- **On this computer.** The app starts and stops a core of its own.
-- **On another computer.** Connect with that core's address and its management key. That core must
-  allow [management from other computers](remote-access.md). The app can look for one on your Tailscale
-  network, and takes the certificate authority file of a certificate you made yourself.
-- **On this computer, as a device of my home.** This computer uses the accounts of
-  [your home](devices.md).
+- **Set up pluxy on this computer.** The app starts and stops a core of its own, then asks for an AI
+  account, connects your coding tools and sends a test message through each. It does not send test
+  messages on a Claude subscription by itself: for those, setup waits for your first message from the
+  tool, or for you to press **Send a test for me**.
+- **I already have pluxy on another computer.** Then choose one:
+  - **Use its accounts on this computer** links this computer to [that home](devices.md), so your tools
+    here use its accounts.
+  - **Only manage it from here** connects with that core's address and its management key. That core must
+    allow [management from other computers](remote-access.md). The app can look for one on your Tailscale
+    network, and takes the certificate authority file of a certificate you made yourself.
 
 Change it later in Settings. Over plain `http` that Tailscale does not carry, the app warns that
 others on the network could read the key, and asks whether you trust the network.
@@ -41,6 +45,11 @@ Settings has these switches:
 
 The app's core has its own config, `dev.pluxy.desktop/core/config.json` in your user data folder. When
 there is no other pluxy, `pluxy` commands use it.
+
+## When pluxy does not start
+
+If the app's pluxy cannot read its settings or another program took its port, the app says which, with
+one button that [repairs it](background-service.md#when-pluxy-does-not-start).
 
 ## Your management key
 

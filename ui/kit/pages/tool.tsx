@@ -12,6 +12,8 @@ import { rich, strings } from "../strings";
 import { Notice, PageHead, useKit, useLoad } from "../ui";
 import { AgentToolsSection, choiceFor, useAgentToolsChoice } from "./agentTools";
 import { onThisMachine } from "./setup.helpers";
+import { refusedTest, testFix } from "./toolFix";
+import { ToolPageActivity } from "./toolRowParts";
 import {
   ConnectButtons,
   modelOptions,
@@ -23,7 +25,7 @@ import {
   useMadeKeys,
   useToolsState,
 } from "./tools";
-import { hasPasteText, isUnchecked } from "./tools.helpers";
+import { hasPasteText, isUnchecked, settingsLeft } from "./tools.helpers";
 
 const t = strings("tool", {
   title: "Tool",
@@ -48,6 +50,7 @@ const t = strings("tool", {
   configuredOutside:
     "{tool} already sends its requests to pluxy. It was set up outside this page, so pluxy has no copy to put back; Disconnect is not offered.",
   needsUpdate: "{tool}'s settings point at another address, not at this pluxy.",
+  settingsLeft: "Connecting did not finish, and pluxy's settings are still in {tool}'s file.",
   setUpAgain: "Set it up again",
   refused: "pluxy won't change {path}.",
   refusedDefault:
@@ -74,10 +77,6 @@ const t = strings("tool", {
   testFailedTitle: "The test request failed",
   testAnswered: "pluxy answered {status}",
   testStatus: "HTTP {status}",
-  testFixAuth: "{tool}'s key is not one pluxy accepts. Connect it again to give it a new one.",
-  testFixModel: "No account serves {model}. Pick another model and connect again.",
-  testFixModelShort: "Pick another model and connect again.",
-  testFixBusy: "Every account that serves {model} is busy or out of quota right now. Try again later.",
   testMissing: "pluxy sent back no result. Try again.",
   byHandHeading: "Set it up by hand",
   byHandInstead: "Set it up by hand instead",
@@ -86,7 +85,7 @@ const t = strings("tool", {
 });
 
 export interface ToolPageOptions {
-  localPage?: (id: string) => ComponentChildren | undefined;
+  localPage?: (client: SetupClient) => ComponentChildren | undefined;
 }
 
 export function toolAddress(hash: string): string | undefined {
@@ -133,18 +132,7 @@ export function toolStateChip(state: string): { word: string; tone: Tone } {
   }
 }
 
-type TestOutcome = { kind: "result"; result: ClientTest } | { kind: "error"; message: string };
-
-function fixSentence(result: ClientTest, tool: string): string | undefined {
-  if (result.status === 401 || result.status === 403) return t("testFixAuth", { tool });
-  if (result.status === 404) {
-    return result.error?.includes(result.model)
-      ? t("testFixModelShort")
-      : t("testFixModel", { model: result.model });
-  }
-  if (result.status === 429 || result.status === 503) return t("testFixBusy", { model: result.model });
-  return undefined;
-}
+type TestOutcome = { kind: "result"; result: ClientTest } | { kind: "error"; message: string; code?: string };
 
 export function useToolTest(id: string, body?: () => { key_id?: string; model?: string } | undefined) {
   const { api, unauthorized } = useKit();
@@ -160,7 +148,7 @@ export function useToolTest(id: string, body?: () => { key_id?: string; model?: 
     if (reply.status === 401) return unauthorized();
     const why = problem(reply);
     if (why !== undefined) {
-      setOutcome({ kind: "error", message: p.text(why) });
+      setOutcome({ kind: "error", message: p.text(why), code: reply.error?.code });
       return;
     }
     if (!reply.body?.result) {
@@ -173,6 +161,8 @@ export function useToolTest(id: string, body?: () => { key_id?: string; model?: 
 }
 
 export const sendTestWord = () => t("sendTest");
+
+export const settingsLeftLine = (tool: string) => t("settingsLeft", { tool });
 
 function TestCard(props: {
   outcome: TestOutcome;
@@ -211,7 +201,7 @@ export function TestLine(props: { outcome: TestOutcome; tool: string }) {
   if (props.outcome.kind === "error") {
     return (
       <TestCard outcome={props.outcome} tone="bad" title={t("testFailedTitle")}>
-        <p class="tool-test-reason">{props.outcome.message}</p>
+        <p class="tool-test-reason">{refusedTest(props.outcome.code, props.tool) ?? props.outcome.message}</p>
       </TestCard>
     );
   }
@@ -256,7 +246,7 @@ export function TestLine(props: { outcome: TestOutcome; tool: string }) {
     );
   }
   const reason = r.error ? p.text(r.error).replace(/[.\s]+$/, "") : t("testAnswered", { status: r.status });
-  const fix = fixSentence(r, props.tool);
+  const fix = testFix(r, props.tool);
   return (
     <TestCard
       outcome={props.outcome}
@@ -404,7 +394,15 @@ function ToolCallout(props: {
   connectActions?: ComponentChildren;
 }) {
   const { client, tool, state, tone, path, where } = props;
-  if (state === "checking" || state === "not-configured") return null;
+  if (state === "checking") return null;
+  if (settingsLeft(client)) {
+    return (
+      <Callout tone="warn" actions={props.canConnect && props.connectActions}>
+        <p class="tool-callout-sentence">{settingsLeftLine(tool)}</p>
+      </Callout>
+    );
+  }
+  if (state === "not-configured") return null;
   if (state === "configured" && client.connected_by_pluxy) return null;
   if (state === "configured") {
     return (
@@ -461,7 +459,7 @@ function ToolCallout(props: {
   );
 }
 
-function ToolView(props: { id: string }) {
+function ToolView(props: { id: string; options?: ToolPageOptions }) {
   const { host } = useKit();
   const p = usePrivacy();
   const state = useToolsState();
@@ -523,6 +521,9 @@ function ToolView(props: { id: string }) {
     );
   }
 
+  const local = props.options?.localPage?.(client);
+  if (local !== undefined && local !== null) return <Fragment>{local}</Fragment>;
+
   const name = client.name;
   const status = state.checking ? "checking" : toolState(client, isUnchecked(client) && client.installed);
   const chip = toolStateChip(status);
@@ -540,7 +541,7 @@ function ToolView(props: { id: string }) {
   const hasSteps = hasPasteText(client);
   const appOnly = !hasSteps && !canCoreConnect;
   const chosenModel = pickedModel ?? pasteModel;
-  const connectInCallout = status === "needs-update" && canConnect;
+  const connectInCallout = (status === "needs-update" || settingsLeft(client)) && canConnect;
 
   const onConnectDone = (next: RowNote) => {
     setNote(next);
@@ -644,6 +645,7 @@ function ToolView(props: { id: string }) {
       />
       {note && <NoteLine note={note} />}
       {test.outcome && <TestLine outcome={test.outcome} tool={name} />}
+      {status === "configured" && client.key_id && <ToolPageActivity key={client.key_id} client={client} />}
       {canCoreConnect && (
         <ChangesSection
           client={client}
@@ -707,9 +709,7 @@ function ToolView(props: { id: string }) {
 
 export function ToolPage(props: { options?: ToolPageOptions }) {
   const id = useAddress();
-  const local = id ? props.options?.localPage?.(id) : undefined;
-  if (local !== undefined) return <Fragment key={id}>{local}</Fragment>;
-  return <ToolView key={id} id={id} />;
+  return <ToolView key={id} id={id} options={props.options} />;
 }
 
 export const toolPage = (options?: ToolPageOptions): PageDef => ({
