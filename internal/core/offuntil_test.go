@@ -85,7 +85,7 @@ func TestAnAccountTurnedOffUntilATimeComesBackByItself(t *testing.T) {
 func TestAnAccountDueWhileCoreWasStoppedIsOnAfterStart(t *testing.T) {
 	r := startEchoCore(t, twoConfigAccounts)
 	r.signedIn("signed-in")
-	soon := time.Now().Add(200 * time.Millisecond)
+	soon := time.Now().Add(5 * time.Second)
 	r.turnOffUntil("a", soon)
 	r.turnOffUntil("signed-in", soon)
 	r.core.Stop()

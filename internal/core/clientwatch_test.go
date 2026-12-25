@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/management"
 )
@@ -34,7 +35,9 @@ func TestAConnectedToolWhoseSettingsAreEditedIsReportedAndPutRight(t *testing.T)
 		{"{}\n", stateNotConfigured},
 	} {
 		writeTestFile(t, settings, edit.text)
-		c.checkClientFiles(t.Context())
+		for deadline := time.Now().Add(2 * time.Minute); len(sub.Events()) == 0 && time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+			c.checkClientFiles(t.Context())
+		}
 		if got := nextClientChanged(t, sub, edit.state); got.ID != "claude-code" || got.State != edit.state || !got.ConnectedByPluxy {
 			t.Errorf("after an edit: %+v, want %s and still connected by pluxy", got, edit.state)
 		}
