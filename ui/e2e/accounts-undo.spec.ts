@@ -171,3 +171,49 @@ test("Undo stays while the focus is on it, and Dismiss gives the focus back", as
   await page.clock.runFor(21_000);
   await expect(undo(page)).toHaveCount(0);
 });
+
+for (const width of [1440, 390])
+  test(`a row is turned off, put first and renamed from the list at ${width} px, and each can be undone`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await openPanel(page, core);
+    await signIn(page, core);
+    await goTo(page, "Accounts");
+    const work = async () =>
+      (await core.mgmt<{ account: Account }>("GET", "/accounts/work-max")).body.account;
+    const before = await work();
+    const choose = async (item: string) => {
+      await page.getByRole("button", { name: "More for Work", exact: true }).click();
+      await page.getByRole("menuitem", { name: item, exact: true }).click();
+    };
+
+    await choose("Turn off");
+    await expect(notice(page, "Turned off 1 account")).toBeVisible();
+    expect(await turnedOff()).toEqual(["claude-team", "work-max"]);
+    await undo(page).click();
+    await expect.poll(turnedOff).toEqual(["claude-team"]);
+
+    await choose("Use first");
+    await expect(notice(page, "Work is used first for Claude")).toBeVisible();
+    expect((await work()).priority ?? 0).toBeGreaterThan(before.priority ?? 0);
+    await page
+      .getByRole("status")
+      .filter({ hasText: "Work is used first" })
+      .getByRole("button", { name: "Undo" })
+      .click();
+    await expect.poll(async () => (await work()).priority).toBe(before.priority);
+
+    await choose("Rename…");
+    const dialog = page.getByRole("dialog", { name: "Rename Work", exact: true });
+    await dialog.getByRole("textbox").fill("Office");
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(notice(page, "Renamed to Office")).toBeVisible();
+    expect((await work()).label).toBe("Office");
+    await page
+      .getByRole("status")
+      .filter({ hasText: "Renamed to Office" })
+      .getByRole("button", { name: "Undo" })
+      .click();
+    await expect.poll(async () => (await work()).label).toBe(before.label);
+  });

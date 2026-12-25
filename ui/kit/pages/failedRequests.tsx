@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type ErrorLogFile, type LogContent, problem } from "../api";
 import { Button, Empty as EmptyState, LinkButton } from "../base";
-import { sectionAddress } from "../nav";
+import { TRACE_LOG_ADDRESS } from "../nav";
 import { Phases } from "../parts";
 import { useAccountLabels, usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
@@ -245,10 +245,10 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
   );
 }
 
-const TRACE_ADDRESS = `#/${sectionAddress("logging", "failed")}/`;
-
 function traceInAddress(): string | undefined {
-  const raw = location.hash.startsWith(TRACE_ADDRESS) ? location.hash.slice(TRACE_ADDRESS.length) : "";
+  const raw = location.hash.startsWith(TRACE_LOG_ADDRESS)
+    ? location.hash.slice(TRACE_LOG_ADDRESS.length)
+    : "";
   if (!raw) return undefined;
   try {
     return decodeURIComponent(raw);

@@ -9,9 +9,13 @@ import { Empty, LinkButton } from "../base";
 import { Slot } from "../extensions/slot";
 import { answerWithin, type Reply } from "../host";
 import {
+  accountStatus,
   billingOf,
+  groupedIds,
+  ProblemList,
   StaleNotice,
   StatePane,
+  sharedProblems,
   tryAgainWord,
   useFix,
   useNaming,
@@ -424,16 +428,19 @@ export function HomePage() {
     now,
   });
   const context = { now, running, unchecked: statusFailed, packages };
-  const needs = accountProblems(grouped.groups.needs, context);
-  const lacksAll = needs.length === 1 && needs[0]?.status.kind === "provider_missing";
+  const shared = sharedProblems(
+    grouped.groups.needs.map((a) => ({ account: a, name: a.id, status: accountStatus(a, context) })),
+  );
+  const saidOnce = groupedIds(shared);
+  const needs = accountProblems(
+    grouped.groups.needs.filter((a) => !saidOnce.has(a.id)),
+    context,
+  );
   const out = verdict.tone === "bad" ? [] : outProblems(providers, now);
   const explained = new Set([
     ...out.map((x) => x.extension),
-    ...needs.flatMap((x) =>
-      x.status.kind === "service_stopped" || x.status.kind === "provider_missing"
-        ? x.accounts.map((a) => a.extension ?? "")
-        : [],
-    ),
+    ...shared.flatMap((x) => x.extensions),
+    ...needs.flatMap((x) => (x.status.shared && x.extension ? [x.extension] : [])),
   ]);
   const failing = verdict.tone === "bad" ? [] : toolProblems(latest.data ?? [], explained, now);
   const map = homeMap({
@@ -473,7 +480,8 @@ export function HomePage() {
           )
         )}
         {staleTools}
-        {!(lacksAll && verdict.kind === "nothing-serving") && <Alert verdict={verdict} />}
+        <Alert verdict={verdict} />
+        <ProblemList problems={shared} now={now} run={fix} />
         <HomeProblemsBand
           accounts={needs}
           out={out}

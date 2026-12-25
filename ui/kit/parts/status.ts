@@ -27,6 +27,8 @@ const t = strings("parts.status", {
   refused: "Refused",
   unreadable: "Cannot be read",
   serviceStopped: "Provider stopped",
+  serviceMissing: "Not installed",
+  serviceInstalling: "Being installed",
   turnedOff: "Turned off",
   keptAside: "Kept aside",
   quotaOnly: "Quota only",
@@ -68,13 +70,15 @@ const t = strings("parts.status", {
   checksAgainOnUse: "pluxy checks again when a request needs it.",
   unreadableWhy: "pluxy can't read its saved sign-in. Remove it and add it again.",
   stoppedWhy: "The {provider} AI service isn't running, so nothing reaches it.",
-  missingHere: "Provider not here yet",
-  missingHereWhy: "{provider} is not on this computer yet. pluxy adds it by itself.",
-  seeMissing: "See how it goes",
   stoppedOff: "You turned off the {provider} AI service, so nothing reaches it.",
+  stoppedOffHome: "Your home has the {provider} AI service turned off, so nothing reaches it.",
+  missingWhy: "This computer does not have the {provider} AI service, so nothing reaches it.",
+  installingWhy:
+    "pluxy is installing the {provider} AI service on this computer. It serves when that is done.",
+  didNotStartWhy: "The {provider} AI service did not start, so nothing reaches it.",
   offWhy: "You turned it off. pluxy sends it no requests.",
   asideWhy:
-    "{provider} requests use your {serving}. It is used only if you add it to a fallback in Routing: a list of what to try once your {serving} are out.",
+    "{provider} requests use your {serving}. It is used only if you add it to a fallback in Order & fallbacks: a list of what to try once your {serving} are out.",
   asideChained: "{provider} requests use your {serving}. Your fallback for {model} uses it.",
   subscriptions: "subscriptions",
   apiKeys: "API keys",
@@ -90,8 +94,10 @@ const t = strings("parts.status", {
   turnOn: "Turn on",
   turnBackOn: "Turn back on",
   turnOnService: "Turn on {provider}",
+  installService: "Install {provider}",
+  seeWhy: "See why",
   openExtensions: "Open Extensions",
-  routing: "Change in Routing",
+  routing: "Change the order",
   useForRequests: "Use for requests",
   changeInFile: "Change in the settings file",
 });
@@ -107,7 +113,8 @@ export type StatusKind =
   | "closed"
   | "unreadable"
   | "service_stopped"
-  | "provider_missing"
+  | "service_missing"
+  | "service_installing"
   | "off"
   | "kept_aside"
   | "quota_only"
@@ -115,7 +122,11 @@ export type StatusKind =
 
 export type StatusGroup = "needs" | "waiting" | "serving" | "aside" | "off" | "unchecked";
 
-export type FixRun = "turnOn" | "clearCooldown" | "checkQuota" | "enableService" | "useForRequests";
+export type FixRun =
+  "turnOn" | "clearCooldown" | "checkQuota" | "enableService" | "installService" | "useForRequests";
+
+export type SharedCause =
+  "missing" | "installing" | "off" | "off_at_home" | "stopped" | "paused" | "home_away";
 
 export type StatusFix =
   | { kind: "link"; label: string; href: string; primary: boolean }
@@ -129,6 +140,7 @@ export interface AccountStatus {
   fix?: StatusFix;
   until?: number;
   chain?: string;
+  shared?: SharedCause;
   condition: Condition;
 }
 
@@ -138,7 +150,7 @@ export interface StatusContext {
   unchecked?: boolean;
   servingKind?: string | null;
   chains?: readonly Chain[];
-  packages?: readonly Pick<Package, "id" | "enabled" | "kinds">[];
+  packages?: readonly Pick<Package, "id" | "enabled" | "kinds" | "home">[];
 }
 
 const GROUP: Record<StatusKind, StatusGroup> = {
@@ -152,7 +164,8 @@ const GROUP: Record<StatusKind, StatusGroup> = {
   closed: "needs",
   unreadable: "needs",
   service_stopped: "needs",
-  provider_missing: "needs",
+  service_missing: "needs",
+  service_installing: "waiting",
   off: "off",
   kept_aside: "aside",
   quota_only: "aside",
@@ -162,7 +175,9 @@ const GROUP: Record<StatusKind, StatusGroup> = {
 export const statusTone = (group: StatusGroup) =>
   group === "needs" ? "bad" : group === "waiting" ? "warn" : group === "serving" ? "good" : "muted";
 
-export const ROUTING_HREF = "#/settings/routing";
+const extensionHref = (id: string) => `#/extensions/${id.split("/").map(encodeURIComponent).join("/")}`;
+
+export const ROUTING_HREF = "#/routing";
 
 const configHref = (id: string) => `#/settings/config-file?account=${encodeURIComponent(id)}`;
 
@@ -226,6 +241,60 @@ export function keptAside(a: Account, servingKind: string | null | undefined): b
 
 function packageOf(a: Account, packages: StatusContext["packages"]) {
   return a.extension ? packages?.find((p) => p.id === a.extension) : undefined;
+}
+
+function serviceStatus(a: Account, ctx: StatusContext): Omit<AccountStatus, "group" | "condition"> {
+  const provider = providerName(a.extension);
+  const pkg = packageOf(a, ctx.packages);
+  const action = a.health?.state === "no_provider" ? a.health.action : undefined;
+  const extensions: StatusFix = {
+    kind: "link",
+    label: t("openExtensions"),
+    href: "#/extensions",
+    primary: true,
+  };
+  if (action === "wait")
+    return {
+      kind: "service_installing",
+      word: t("serviceInstalling"),
+      sentence: t("installingWhy", { provider }),
+      shared: "installing",
+    };
+  if (pkg ? !pkg.enabled : action === "enable_extension") {
+    const atHome = !!pkg?.home;
+    return {
+      kind: "service_stopped",
+      word: t("serviceStopped"),
+      sentence: t(atHome ? "stoppedOffHome" : "stoppedOff", { provider }),
+      shared: atHome ? "off_at_home" : "off",
+      fix: atHome
+        ? undefined
+        : { kind: "run", label: t("turnOnService", { provider }), run: "enableService", primary: true },
+    };
+  }
+  if (a.extension && (action === "install_extension" || (ctx.packages && !pkg)))
+    return {
+      kind: "service_missing",
+      word: t("serviceMissing"),
+      sentence: t("missingWhy", { provider }),
+      shared: "missing",
+      fix: { kind: "run", label: t("installService", { provider }), run: "installService", primary: true },
+    };
+  if (a.extension && pkg)
+    return {
+      kind: "service_stopped",
+      word: t("serviceStopped"),
+      sentence: t("didNotStartWhy", { provider }),
+      shared: "stopped",
+      fix: { kind: "link", label: t("seeWhy"), href: extensionHref(a.extension), primary: true },
+    };
+  return {
+    kind: "service_stopped",
+    word: t("serviceStopped"),
+    sentence: t("stoppedWhy", { provider }),
+    shared: "stopped",
+    fix: extensions,
+  };
 }
 
 export function statusWord(a: Account, c: Condition): string {
@@ -384,27 +453,8 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
       );
     }
     case "no_provider": {
-      const pkg = packageOf(a, ctx.packages);
-      if (a.source === "home" && ctx.packages && !pkg)
-        return make("provider_missing", t("missingHere"), t("missingHereWhy", { provider }), {
-          kind: "link",
-          label: t("seeMissing"),
-          href: "#/devices",
-          primary: true,
-        });
-      return pkg && !pkg.enabled
-        ? make("service_stopped", t("serviceStopped"), t("stoppedOff", { provider }), {
-            kind: "run",
-            label: t("turnOnService", { provider }),
-            run: "enableService",
-            primary: true,
-          })
-        : make("service_stopped", t("serviceStopped"), t("stoppedWhy", { provider }), {
-            kind: "link",
-            label: t("openExtensions"),
-            href: "#/extensions",
-            primary: true,
-          });
+      const service = serviceStatus(a, ctx);
+      return { ...service, group: GROUP[service.kind], condition: c };
     }
     default:
       break;
@@ -453,11 +503,14 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
   }
 
   if (c.kind === "waiting_for_home")
-    return make(
-      "waiting_for_home",
-      t("waitingForHome"),
-      join(t("waitingForHomeWhy", { provider }), t("backItself")),
-    );
+    return {
+      ...make(
+        "waiting_for_home",
+        t("waitingForHome"),
+        join(t("waitingForHomeWhy", { provider }), t("backItself")),
+      ),
+      shared: "home_away",
+    };
 
   if (c.kind === "cooling") {
     const why =
@@ -468,13 +521,14 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
           : c.block?.code === "auth" || c.block?.code === "permission"
             ? t("refusedNow", { provider })
             : t("failing", { provider });
-    return make(
+    const cooling = make(
       "cooling",
       t("coolingDown"),
       join(why, backLine(c.until, now)),
       { kind: "run", label: t("tryNow"), run: "clearCooldown", primary: false },
       c.until,
     );
+    return c.block?.scope === "provider" ? { ...cooling, shared: "paused" } : cooling;
   }
 
   if (keptAside(a, ctx.servingKind)) {

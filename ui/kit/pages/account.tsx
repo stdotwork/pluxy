@@ -62,7 +62,7 @@ import {
 } from "./account.helpers";
 import { AccountEdit, AccountSettings } from "./accountSettings";
 import { type Reads, RoundNotice } from "./accounts";
-import { linesOf, nameProblem, orderWord, sectionsOf, signsInWith } from "./accounts.helpers";
+import { linesOf, orderWord, sectionsOf, signsInWith } from "./accounts.helpers";
 import { AccountTools } from "./accountTools";
 import { type AccountRound, useAccountRound } from "./accountUpdates";
 import { succeededPercent } from "./activity";
@@ -70,6 +70,7 @@ import { methodWords, payKind } from "./addAccount";
 import { BankedResets } from "./bankedResets";
 import { ConfigDialog } from "./configDialog";
 import { believableReset, planOf } from "./home.helpers";
+import { RenameDialog } from "./renameDialog";
 import { RequestLines } from "./requestLines";
 import { servingKind } from "./routing.helpers";
 import { useInUse, useTurns } from "./turns";
@@ -129,7 +130,7 @@ const t = strings("account", {
   useLabel: "Use",
   pool: "Pool",
   poolAlone: "Only this account",
-  routing: "Change in Routing",
+  routing: "Change the order",
   limits: "Quota",
   noLimit: "No limit",
   gauge: "{account}, {name}",
@@ -160,9 +161,6 @@ const t = strings("account", {
   latestFailed: "Could not read the latest requests.",
   statusUnread: "Could not check which AI services are running.",
   rename: "Rename",
-  renameTitle: "Rename {name}",
-  name: "Name",
-  save: "Save",
   cancel: "Cancel",
   saved: "Saved.",
   turnOff: "Turn off",
@@ -615,7 +613,6 @@ function Loaded(props: {
           name={props.name}
           close={() => setRenaming(false)}
           saved={() => {
-            setRenaming(false);
             setNotice(t("saved"));
             reload();
           }}
@@ -729,13 +726,13 @@ function HowUsed(props: {
       <div class="account-card account-use-card">
         {aside && s.sentence && (
           <p class="account-use-line account-use-aside">
-            {p.text(s.sentence, ids)} <a href="#/settings/routing">{t("routing")}</a>
+            {p.text(s.sentence, ids)} <a href="#/routing">{t("routing")}</a>
           </p>
         )}
         <dl class="account-facts">
           {a.extension && (
             <Fact label={t("order")}>
-              <a href="#/settings/routing">{orderWord(a, props.all)}</a>
+              <a href="#/routing">{orderWord(a, props.all)}</a>
             </Fact>
           )}
           {pooling &&
@@ -1305,59 +1302,6 @@ function UseFor(props: {
         }}
       />
     </div>
-  );
-}
-
-function RenameDialog(props: { account: Account; name: string; close: () => void; saved: () => void }) {
-  const { api, unauthorized } = useKit();
-  const p = usePrivacy();
-  const [value, setValue] = useState(props.account.label ?? "");
-  const [error, setError] = useState<string>();
-  const [busy, setBusy] = useState(false);
-  const save = async () => {
-    const why = nameProblem(value);
-    if (why) return setError(why);
-    setBusy(true);
-    setError(undefined);
-    const r = await api.setAccount(props.account.id, { label: value.trim() });
-    setBusy(false);
-    if (r.status === 401) return unauthorized();
-    const failed = problem(r);
-    if (failed !== undefined) return setError(p.text(failed, accountIdentities(props.account)));
-    props.saved();
-  };
-  return (
-    <ConfigDialog title={t("renameTitle", { name: props.name })} close={props.close}>
-      <form
-        class="stack"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void save();
-        }}
-      >
-        <label class="field" data-part="field">
-          <span class="label">{t("name")}</span>
-          <input
-            data-slot="input"
-            type="text"
-            autocomplete="off"
-            value={value}
-            aria-invalid={error ? "true" : undefined}
-            onInput={(e) => {
-              setValue(e.currentTarget.value);
-              setError(undefined);
-            }}
-          />
-        </label>
-        {error && <Notice tone="danger">{error}</Notice>}
-        <div class="actions">
-          <Button type="submit" variant="primary" disabled={busy}>
-            {t("save")}
-          </Button>
-          <Button onClick={props.close}>{t("cancel")}</Button>
-        </div>
-      </form>
-    </ConfigDialog>
   );
 }
 

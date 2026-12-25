@@ -188,7 +188,8 @@ see what each may do first, or run `pluxy link providers` there.
 
 **Devices** on both computers shows how each missing provider gets on, and why one cannot be
 installed. On the home, **Try again now** or `pluxy device providers <device>` asks the device to try at
-once. Until its provider runs, the account shows `no_provider` on the device.
+once. Until its provider runs, the account shows `no_provider` on the device, and
+the panel says it once for all the accounts it concerns.
 
 Some accounts cannot be lent, such as an Antigravity sign-in with no Google Cloud project, or a
 sign-in that needs signing in again. `pluxy device list` on the home lists them with the reason.
@@ -238,7 +239,8 @@ Agent keys are not shared.
 The device applies the home's settings on top of its own config file and never writes them into
 it. Changing a managed setting on the device (`pluxy settings set routing.strategy=fill-first`,
 `pluxy chain set`, `pluxy ext enable`, and the same in the panel, where such rows say "Managed on your home") is refused
-with a message that names the home. Change it on the home and the device follows. While the home is
+with a message that names the home. Change it on the home and the device follows. The one exception:
+you can install an extension the home runs and the device lacks. While the home is
 offline, the device keeps routing with the last settings it got.
 
 The device runs the version of each extension the home runs. If it cannot get that version (for

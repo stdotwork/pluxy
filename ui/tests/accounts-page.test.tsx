@@ -325,11 +325,11 @@ test("each AI service gets its own section, with its own way to add an account, 
   const sections = all(page.root, "section").filter((n) => attr(n, "data-part") === "account-provider");
   expect(sections.map((n) => rowNames(n))).toEqual([["claude-ok", "claude-bad"], ["gemini-ok"]]);
   const adds = all(page.root, "a")
-    .filter((n) => attr(n, "aria-label")?.startsWith("Add an account for"))
+    .filter((n) => attr(n, "aria-label")?.startsWith("Add another "))
     .map((n) => [attr(n, "aria-label"), attr(n, "href")]);
   expect(adds).toEqual([
-    ["Add an account for Claude", "#/add-account?provider=pluxy%2Fclaude"],
-    ["Add an account for Gemini", "#/add-account?provider=pluxy%2Fgemini"],
+    ["Add another Claude account", "#/add-account?provider=pluxy%2Fclaude"],
+    ["Add another Gemini account", "#/add-account?provider=pluxy%2Fgemini"],
   ]);
 });
 
@@ -350,7 +350,7 @@ test("the accounts that share the work come first, then the ones kept aside, the
   ]);
   const aside = rows(page.root).find((r) => attr(r, "data-status") === "kept_aside");
   expect(aside && attr(state(aside) as FakeNode, "title")).toBe(
-    "Claude requests use your subscriptions. It is used only if you add it to a fallback in Routing: a list of what to try once your subscriptions are out.",
+    "Claude requests use your subscriptions. It is used only if you add it to a fallback in Order & fallbacks: a list of what to try once your subscriptions are out.",
   );
   expect(page.text()).not.toContain("Claude requests use your subscriptions");
   expect(factsText(page.root)).toBe("All 4 · Serving 2 · Kept aside 1 · Quota only 1");
@@ -640,9 +640,7 @@ test("an account pluxy cannot read sits in a section with no add link, says it c
   expect(rows(page.root).map((n) => attr(n, "data-status"))).toEqual(["unreadable"]);
   expect(page.text()).toContain("Cannot be read");
   expect(facts(page.root)).toBeUndefined();
-  expect(all(page.root, "a").some((n) => attr(n, "aria-label")?.startsWith("Add an account for"))).toBe(
-    false,
-  );
+  expect(all(page.root, "a").some((n) => attr(n, "aria-label")?.startsWith("Add another "))).toBe(false);
   expect(all(page.root, "a").some((n) => attr(n, "aria-label") === "See what to do: x")).toBe(true);
 });
 
@@ -945,4 +943,66 @@ test("an API key with a move pending says it waits for the home, not that it is 
   const text = rows(page.root)[0]?.textContent ?? "";
   expect(text).toContain("Moving to your home: waiting for it to confirm");
   expect(text).not.toMatch(/refresh/i);
+});
+
+const pickFrom = async (root: FakeNode, name: string, item: string) => {
+  const more = all(root, "button").find((b) => attr(b, "aria-label") === `More for ${name}`);
+  if (!more) throw new Error(`no menu for ${name}`);
+  await click(more);
+  const found = all(root, "button").find((b) => attr(b, "role") === "menuitem" && b.textContent === item);
+  if (!found) throw new Error(`no ${item} for ${name}`);
+  await click(found);
+};
+
+test("accounts whose service is not installed share one message and one button, and their rows repeat neither", async () => {
+  const health = { state: "no_provider", action: "install_extension" } as Account["health"];
+  const page = await mount([
+    reply(account("a", { health }), account("b", { health }), account("c", { health })),
+  ]);
+  const text = page.text();
+  expect(text.split("This computer does not have Claude")).toHaveLength(2);
+  expect(all(page.root, "button").filter((b) => b.textContent === "Install Claude")).toHaveLength(1);
+  expect(rows(page.root).map((r) => state(r)?.textContent)).toEqual([
+    "Not installed",
+    "Not installed",
+    "Not installed",
+  ]);
+  await click(button(page.root, "Install Claude"));
+  expect(page.changes()).toHaveLength(1);
+});
+
+test("a row's menu puts the account first without opening it", async () => {
+  const page = await mount([
+    reply(account("a", { priority: 5 }), account("b", { priority: 5 }), account("c", { priority: 1 })),
+  ]);
+  await pickFrom(page.root, "c", "Use first");
+  const patch = page.calls.find((c) => c.method === "PATCH");
+  expect(patch?.path).toBe("/accounts/c");
+  expect(patch?.body).toEqual({ priority: 6 });
+});
+
+test("a row turns its account off, and Remove asks about that account alone", async () => {
+  const page = await mount([reply(account("a"), account("b"))]);
+  const off = all(page.root, "button").find((b) => attr(b, "aria-label") === "Turn off b");
+  if (!off) throw new Error("no Turn off b");
+  await click(off);
+  expect(page.changes()).toEqual(["PATCH /accounts/b"]);
+  await pickFrom(page.root, "a", "Remove…");
+  expect(page.text()).toContain("Remove a?");
+  await click(button(page.root, "Remove"));
+  expect(page.changes()).toEqual(["PATCH /accounts/b", "DELETE /accounts/a"]);
+});
+
+test("Test all shows a plain result on every row it asked, and leaves out those that are off", async () => {
+  const page = await mount([
+    reply(
+      account("a", { extension: "pluxy/gemini", kind: "api_key" }),
+      account("b", { extension: "pluxy/gemini", kind: "api_key" }),
+      account("c", { extension: "pluxy/gemini", kind: "api_key", disabled: true }),
+    ),
+  ]);
+  await click(button(page.root, "Test all"));
+  await settle();
+  expect(page.changes().sort()).toEqual(["POST /accounts/a/test", "POST /accounts/b/test"]);
+  expect(page.text().split("pluxy sent back no result. Test it again.")).toHaveLength(3);
 });

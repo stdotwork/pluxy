@@ -1,8 +1,9 @@
 import type { Place } from "./nav";
 
 export interface SettingWords {
-  section: string;
+  section?: string;
   view?: string;
+  page?: string;
   title: string;
   keywords: string[];
 }
@@ -69,6 +70,36 @@ export const ADD_ACCOUNT_WORDS = [
   "connect",
 ];
 
+export const VIEW_WORDS: Record<string, string[]> = {
+  routing: [
+    "routing",
+    "account order",
+    "order and fallback",
+    "which account is used first",
+    "priority",
+    "failover",
+    "fallback",
+    "fallbacks",
+    "fallback chain",
+  ],
+  "routing-rules": [
+    "routing rules",
+    "routing strategy",
+    "gateway policy",
+    "round-robin",
+    "round robin",
+    "fill first",
+    "session affinity",
+    "disable cooling",
+    "cooldown",
+    "retry",
+    "retries",
+  ],
+  models: ["model list", "available models", "model names", "aliases"],
+  "failed-requests": ["error request logs", "error logs", "errors", "trace"],
+  logs: ["logs viewer", "log", "logs", "log file", "diagnostics", "troubleshoot"],
+};
+
 export const SECTION_WORDS: Record<string, string[]> = {
   general: ["preferences", "app preferences", "privacy"],
   themes: [
@@ -83,22 +114,6 @@ export const SECTION_WORDS: Record<string, string[]> = {
     "vs code",
     "t3 code",
   ],
-  routing: [
-    "routing strategy",
-    "gateway policy",
-    "order and fallback",
-    "round-robin",
-    "round robin",
-    "fill first",
-    "session affinity",
-    "disable cooling",
-    "cooldown",
-    "retry",
-    "retries",
-    "failover",
-    "fallback",
-  ],
-  models: ["model list", "available models", "model names", "aliases"],
   access: [
     "client api keys",
     "api keys",
@@ -108,14 +123,7 @@ export const SECTION_WORDS: Record<string, string[]> = {
     "management key",
     "remote management",
   ],
-  logging: [
-    "logging to file",
-    "enable logging to file",
-    "log file",
-    "logging & diagnostics",
-    "logs viewer",
-    "logs",
-  ],
+  logging: ["logging to file", "enable logging to file", "log file", "logging & diagnostics", "logs"],
   "config-file": ["config panel", "source", "config.yaml", "config.json", "yaml", "settings file"],
   network: ["remote management", "external access", "other computers", "network", "listen", "port"],
   connection: [
@@ -159,55 +167,42 @@ export const SETTING_ROWS: SettingWords[] = [
   { section: "themes", title: "Density", keywords: ["compact", "roomy", "spacing"] },
   { section: "themes", title: "Custom CSS", keywords: ["css", "style", "stylesheet"] },
   {
-    section: "routing",
+    page: "routing",
     title: "Account order",
-    keywords: [
-      "priority",
-      "order",
-      "routing strategy",
-      "weight",
-      "weighted round-robin",
-      "scheduling weight",
-    ],
+    keywords: ["priority", "order", "weight", "scheduling weight"],
   },
   {
-    section: "routing",
-    view: "rules",
+    page: "routing-rules",
     title: "How a group shares requests",
     keywords: ["routing strategy", "round-robin", "round robin", "fill first", "take turns", "least busy"],
   },
   {
-    section: "routing",
-    view: "rules",
+    page: "routing-rules",
     title: "Keep a conversation on one account",
     keywords: ["session affinity", "sticky", "affinity"],
   },
   {
-    section: "routing",
-    view: "rules",
+    page: "routing-rules",
     title: "Subscriptions and API keys",
     keywords: ["mix", "api key fallback", "subscription only", "paid credits"],
   },
   {
-    section: "routing",
-    view: "rules",
+    page: "routing-rules",
     title: "Rest an account after it fails",
     keywords: ["cooldown", "cooling", "disable cooling", "pause an account when limited", "rest"],
   },
   {
-    section: "routing",
-    view: "rules",
+    page: "routing-rules",
     title: "Extra rounds when every account fails",
     keywords: ["retry", "retries", "retry rounds", "request retry count", "failover"],
   },
   {
-    section: "routing",
-    view: "rules",
+    page: "routing-rules",
     title: "Show tools when a limit resets",
     keywords: ["report usage limit on quota exhaustion", "quota reset", "limit resets"],
   },
   {
-    section: "routing",
+    page: "routing",
     title: "Fallbacks",
     keywords: ["fallback chains", "model fallback", "another model"],
   },
@@ -279,7 +274,7 @@ export const SETTING_ROWS: SettingWords[] = [
     keywords: ["trusted proxies", "x-forwarded-for", "nginx", "caddy", "reverse proxy"],
   },
   {
-    section: "models",
+    page: "models",
     title: "Model names",
     keywords: [
       "model alias",
@@ -293,7 +288,7 @@ export const SETTING_ROWS: SettingWords[] = [
     ],
   },
   {
-    section: "models",
+    page: "models",
     title: "Changes to requests",
     keywords: [
       "payload",
@@ -306,17 +301,17 @@ export const SETTING_ROWS: SettingWords[] = [
     ],
   },
   {
-    section: "models",
+    page: "models",
     title: "Prefixed accounts answer only prefixed names",
     keywords: ["force model prefix", "prefix"],
   },
   {
-    section: "models",
+    page: "models",
     title: "Estimate token counts",
     keywords: ["count tokens", "token count"],
   },
   {
-    section: "models",
+    page: "models",
     title: "Models your tools can ask for",
     keywords: ["models", "model list", "available models", "model names", "aliases"],
   },
@@ -349,11 +344,5 @@ export const SETTING_ROWS: SettingWords[] = [
     section: "about",
     title: "Start with the computer",
     keywords: ["start at boot", "reboot", "on boot", "service", "systemd", "autostart"],
-  },
-  {
-    section: "logging",
-    view: "log",
-    title: "Failed requests",
-    keywords: ["error request logs", "errors", "failed"],
   },
 ];

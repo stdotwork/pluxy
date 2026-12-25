@@ -1,11 +1,12 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { FrameContext, useFrameSlot, useHeadSlot, useMedia, useTabTrap } from "./appFrame";
 import { Tabs } from "./base";
 import { type Command, rank } from "./commands";
 import { HostedContext } from "./hosted";
 import { Icon } from "./icons";
 import { groupLabel, type Nav, type Route, SETTINGS_GROUPS, settingsLabel } from "./nav";
+import { type PulseTarget, usePulse } from "./pulse";
 import { RefreshContext, type RefreshHub } from "./refresh";
 import { RefreshControl } from "./refreshControl";
 import { RefreshNotice } from "./refreshNotice";
@@ -25,8 +26,6 @@ const t = strings("settingsModal", {
 });
 
 export const MAX_RESULTS = 12;
-const PULSE_MS = 1300;
-const FIND_FOR_MS = 3000;
 
 const rowFirst = (c: Command) => (c.id.startsWith("row:") ? 0 : 1);
 
@@ -40,48 +39,12 @@ export function findSettings(query: string, commands: Command[]): Command[] {
     .map((x) => x.c);
 }
 
-const TARGETS = ".setting-name, h2, h3, summary, legend";
-
-function findTarget(root: HTMLElement, title: string): HTMLElement | undefined {
-  const want = title.trim().toLowerCase();
-  for (const el of root.querySelectorAll<HTMLElement>(TARGETS)) {
-    if ((el.textContent ?? "").trim().toLowerCase() !== want) continue;
-    return el.closest<HTMLElement>('[data-part="setting-row"], .setting-group, section') ?? el;
-  }
-  return undefined;
-}
-
-function usePulse(body: { current: HTMLElement | null }, target: string | undefined, key: string) {
-  useEffect(() => {
-    const root = body.current;
-    if (!root || !target) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const show = (): boolean => {
-      const el = findTarget(root, target);
-      if (!el) return false;
-      el.scrollIntoView?.({ block: "center" });
-      el.dataset.pulse = "";
-      timer = setTimeout(() => delete el.dataset.pulse, PULSE_MS);
-      return true;
-    };
-    if (show()) return () => clearTimeout(timer);
-    const watch = new MutationObserver(() => {
-      if (show()) watch.disconnect();
-    });
-    watch.observe(root, { childList: true, subtree: true });
-    const stop = setTimeout(() => watch.disconnect(), FIND_FOR_MS);
-    return () => {
-      watch.disconnect();
-      clearTimeout(stop);
-      clearTimeout(timer);
-    };
-  }, [body, target, key]);
-}
-
 export function SettingsModal(props: {
   nav: Nav;
   route: Extract<Route, { kind: "settings" }>;
   commands: Command[];
+  target?: PulseTarget;
+  onGo: (command: Command) => void;
   onClose: () => void;
   extra?: ComponentChildren;
   end?: ComponentChildren;
@@ -95,7 +58,6 @@ export function SettingsModal(props: {
   const picker = useRef<HTMLButtonElement>(null);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const [target, setTarget] = useState<{ title: string; n: number }>();
   const box = useRef<HTMLDivElement>(null);
   useTabTrap(box);
   const body = useRef<HTMLDivElement>(null);
@@ -105,7 +67,7 @@ export function SettingsModal(props: {
 
   const results = findSettings(query, props.commands);
   const at = Math.min(active, Math.max(0, results.length - 1));
-  usePulse(body, target?.title, `${route.section.id}/${route.view.id}/${target?.n ?? 0}`);
+  usePulse(body, props.target, `${route.section.id}/${route.view.id}`);
 
   const focusTitle = () => box.current?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
   useLayoutEffect(focusTitle, []);
@@ -128,8 +90,7 @@ export function SettingsModal(props: {
   const go = (c: Command) => {
     setQuery("");
     setActive(0);
-    if (c.target) setTarget((old) => ({ title: c.target ?? "", n: (old?.n ?? 0) + 1 }));
-    if (c.href) location.hash = c.href.slice(1);
+    props.onGo(c);
   };
 
   const onFieldKey = (e: KeyboardEvent) => {

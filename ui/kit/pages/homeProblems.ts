@@ -7,13 +7,6 @@ import { strings } from "../strings";
 import { type FailingTool, failingTools, type Provider } from "./home.helpers";
 
 const t = strings("home.problems", {
-  notRunning: "{provider} is not running",
-  lacks: {
-    one: "This computer does not have {provider} yet",
-    other: "This computer lacks {count} of its home's providers",
-  },
-  lacksWhy: "pluxy adds what it can by itself. Until then, requests for them fail here.",
-  notRunningWhy: "{count} accounts cannot serve until it does.",
   many: "{count} {provider} accounts",
   signedOut: "{provider} ended these sign-ins. Sign in to each one again.",
   keysRefused: "{provider} does not accept these API keys. Enter new ones.",
@@ -66,7 +59,7 @@ export function accountProblems(needs: readonly Account[], context: StatusContex
   for (const a of needs) {
     const status = accountStatus(a, context);
     const cause = status.kind === "closed" ? `${status.kind} ${status.word}` : status.kind;
-    const key = status.kind === "provider_missing" ? status.kind : `${a.extension ?? ""} ${cause}`;
+    const key = `${a.extension ?? ""} ${cause}`;
     const had = groups.get(key);
     if (had) had.accounts.push(a);
     else groups.set(key, { key, extension: a.extension, accounts: [a], status, fix: status.fix });
@@ -74,21 +67,7 @@ export function accountProblems(needs: readonly Account[], context: StatusContex
   return [...groups.values()].map((group) => {
     const count = group.accounts.length;
     const provider = providerName(group.extension);
-    if (group.status.kind === "provider_missing") {
-      const providers = new Set(group.accounts.map((a) => a.extension)).size;
-      return {
-        ...group,
-        title: t("lacks", { count: providers, provider }),
-        why: t("lacksWhy"),
-      };
-    }
     if (count === 1) return group;
-    if (group.status.kind === "service_stopped")
-      return {
-        ...group,
-        title: t("notRunning", { provider }),
-        why: t("notRunningWhy", { count }),
-      };
     return {
       ...group,
       title: t("many", { count, provider }),
