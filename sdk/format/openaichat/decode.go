@@ -2,10 +2,11 @@ package openaichat
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -299,9 +300,7 @@ type StreamDecoder struct {
 	choices          map[int]bool
 	finish           *llm.Finish
 	usage            *llm.Usage
-	calls            int
 	opened           int
-	used             map[string]bool
 	think            thinkFilter
 	refused          bool
 	textRunes        int
@@ -328,9 +327,7 @@ type otherCand struct {
 	tools    map[int]*toolCall
 	last     *toolCall
 	nextItem int
-	calls    int
 	opened   int
-	used     map[string]bool
 	refused  bool
 	finish   *llm.Finish
 	finished bool
@@ -342,7 +339,7 @@ func NewStreamDecoder() *StreamDecoder {
 }
 
 func NewStreamDecoderWith(opts DecodeOptions) *StreamDecoder {
-	return &StreamDecoder{text: -1, reasoning: -1, tools: map[int]*toolCall{}, extra: map[int]json.RawMessage{}, choices: map[int]bool{}, used: map[string]bool{},
+	return &StreamDecoder{text: -1, reasoning: -1, tools: map[int]*toolCall{}, extra: map[int]json.RawMessage{}, choices: map[int]bool{},
 		reasoningTag: opts.ReasoningTag}
 }
 
@@ -585,19 +582,10 @@ func (d *StreamDecoder) dropNameless(c *toolCall) {
 		Detail: "a streamed tool call that never named its function"})
 }
 
-func (d *StreamDecoder) callID(index int) string {
-	if index >= 0 {
-		if id := "call_" + strconv.Itoa(index); !d.used[id] {
-			return id
-		}
-	}
-	for {
-		id := "call_" + strconv.Itoa(d.calls)
-		d.calls++
-		if !d.used[id] {
-			return id
-		}
-	}
+func newCallID() string {
+	var x [12]byte
+	_, _ = rand.Read(x[:])
+	return "call_" + hex.EncodeToString(x[:])
 }
 
 func (d *StreamDecoder) Losses() []llm.Loss { return d.cites.WithLoss(d.losses) }
@@ -746,9 +734,8 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 				d.closeItem(&d.text, &out)
 				call = &toolCall{index: index, id: tc.ID, item: -1}
 				if call.id == "" {
-					call.id = d.callID(index)
+					call.id = newCallID()
 				}
-				d.used[call.id] = true
 				if index >= 0 {
 					d.tools[index] = call
 				}
@@ -852,25 +839,10 @@ func (d *StreamDecoder) otherCand(idx int) *otherCand {
 	}
 	oc := d.otherCands[idx]
 	if oc == nil {
-		oc = &otherCand{tools: map[int]*toolCall{}, used: map[string]bool{}}
+		oc = &otherCand{tools: map[int]*toolCall{}}
 		d.otherCands[idx] = oc
 	}
 	return oc
-}
-
-func (oc *otherCand) callID(candIdx, index int) string {
-	if index >= 0 {
-		if id := fmt.Sprintf("call_c%d_%d", candIdx, index); !oc.used[id] {
-			return id
-		}
-	}
-	for {
-		id := fmt.Sprintf("call_c%d_%d", candIdx, oc.calls)
-		oc.calls++
-		if !oc.used[id] {
-			return id
-		}
-	}
 }
 
 func (oc *otherCand) openCall(candIdx int, c *toolCall, ev *[]llm.Event) {
@@ -1042,9 +1014,8 @@ func (d *StreamDecoder) decodeOtherChoice(ch streamChoice, out *[]llm.Event) {
 			}
 			call = &toolCall{index: index, id: tc.ID, item: -1}
 			if call.id == "" {
-				call.id = oc.callID(ch.Index, index)
+				call.id = newCallID()
 			}
-			oc.used[call.id] = true
 			if index >= 0 {
 				oc.tools[index] = call
 			}
@@ -1318,8 +1289,6 @@ func DecodeResponseLossesWith(body []byte, opts DecodeOptions) ([]llm.Event, []l
 	var finishAudio json.RawMessage
 	refused := false
 	finish := llm.Finish{Reason: llm.FinishOther}
-	used := map[string]bool{}
-	made := 0
 	calls := 0
 	for _, ch := range choices {
 		if ch.Index != 0 || ch.Message == nil {
@@ -1416,13 +1385,8 @@ func DecodeResponseLossesWith(body []byte, opts DecodeOptions) ([]llm.Event, []l
 			}
 			id := tc.ID
 			if id == "" {
-				id = "call_" + strconv.Itoa(i)
-				for used[id] {
-					id = "call_" + strconv.Itoa(made)
-					made++
-				}
+				id = newCallID()
 			}
-			used[id] = true
 			calls++
 			item(llm.ItemStart{Kind: llm.ItemToolCall, CallID: id, Name: tc.Function.Name}, tc.Function.Arguments, llm.EventToolInputDelta, extraContent(tc.ExtraContent), nil)
 		}
@@ -1443,8 +1407,6 @@ func DecodeResponseLossesWith(body []byte, opts DecodeOptions) ([]llm.Event, []l
 		}
 		candRefused := false
 		candCalls := 0
-		candUsed := map[string]bool{}
-		candMade := 0
 		candItem := 0
 		if m := ch.Message; m != nil {
 			content := m.Content.plainText()
@@ -1486,13 +1448,8 @@ func DecodeResponseLossesWith(body []byte, opts DecodeOptions) ([]llm.Event, []l
 				}
 				id := tc.ID
 				if id == "" {
-					id = fmt.Sprintf("call_c%d_%d", ch.Index, i)
-					for candUsed[id] {
-						id = fmt.Sprintf("call_c%d_%d", ch.Index, candMade)
-						candMade++
-					}
+					id = newCallID()
 				}
-				candUsed[id] = true
 				candCalls++
 				idx := candItem
 				candItem++
