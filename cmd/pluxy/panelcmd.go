@@ -14,7 +14,7 @@ import (
 )
 
 func init() {
-	commands = append(commands, command{words: "panel", routes: []string{"POST /panel/codes"},
+	commands = append(commands, command{words: "panel", aliases: []string{"open"}, routes: []string{"POST /panel/codes"},
 		summary: "open the web panel in your browser, signed in; no management key to type",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.BoolVar(&o.print, "print", false, "only print the sign-in link, which works once, for a minute, in a browser on this computer")

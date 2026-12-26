@@ -927,7 +927,9 @@ func TestUsageCLI(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		seenQueries = append(seenQueries, r.URL.Path+"?"+r.URL.RawQuery)
+		if r.URL.Path != "/v0/management/client-keys" {
+			seenQueries = append(seenQueries, r.URL.Path+"?"+r.URL.RawQuery)
+		}
 		switch r.URL.Path {
 		case "/v0/management/usage":
 			w.Write([]byte(`{"enabled":true,"total_requests":42,"success_count":40,"failure_count":2,"success_rate":0.95,"average_latency_ms":120,"tokens":{"input_tokens":1000,"output_tokens":500,"total_tokens":1500},"by":"account","breakdown":[{"name":"acct-1","provider":"p/openai","total_requests":30,"success_count":29,"failure_count":1,"tokens":{"input_tokens":700,"output_tokens":300,"total_tokens":1000}}],"models":[{"name":"gpt-4o","total_requests":42,"success_count":40,"failure_count":2,"tokens":{"input_tokens":1000,"output_tokens":500,"total_tokens":1500}}],"providers":[],"accounts":[],"keys":[],"bucket_seconds":86400,"series":[]}` + "\n"))
@@ -1305,7 +1307,7 @@ func TestCLIMessages(t *testing.T) {
 	}
 
 	out, errOut, code = run(nil, "status", "-h")
-	if code != exitOK || errOut != "" || !strings.HasPrefix(out, "usage: pluxy status [flags]\n  core's state:") || strings.Contains(out, "Usage of") {
+	if code != exitOK || errOut != "" || !strings.HasPrefix(out, "usage: pluxy status [flags]\n  what needs you,") || strings.Contains(out, "Usage of") {
 		t.Errorf("status -h: code=%d out=%q err=%q", code, out, errOut)
 	}
 	out, errOut, code = run(nil, "account", "import", "-h")

@@ -38,6 +38,7 @@ type invocation struct {
 	typed       *lineReader
 
 	namedAccounts []management.Account
+	calledAs      string
 }
 
 func (x *invocation) call(method, path string, q url.Values, in, out any, show func()) error {
@@ -99,6 +100,10 @@ func stderrShows(stderr io.Writer) func(string) string {
 }
 
 func (x *invocation) table(rows [][]string) {
+	if s := x.screen(); s.drawn() {
+		x.fittedTable(s, rows)
+		return
+	}
 	terminal := stdoutIsTerminal(x.stdout)
 	tw := tabwriter.NewWriter(x.stdout, 0, 0, 2, ' ', 0)
 	for _, r := range rows {

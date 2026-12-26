@@ -37,8 +37,28 @@ var commandExamples = map[string][]example{
 		{"pluxy serve -ext ./my-package", "run core and try a package folder for this run only"},
 	},
 	"status": {
-		{"pluxy status", "core's version, config revision and the extensions that run"},
-		{"pluxy status --json", "the same as JSON, for a script"},
+		{"pluxy status", "what needs you, what is left on every account and what runs now"},
+		{"pluxy status --details", "versions, the providers' processes, rules, hooks and routers"},
+		{"pluxy status --json", "core's state as JSON, for a script"},
+	},
+	"on": {
+		{"pluxy on work", "requests can use the account named Work again"},
+	},
+	"off": {
+		{"pluxy off work", "no request uses the account named Work until pluxy on work"},
+		{"pluxy off work --until reset", "leave it alone until its limit starts again"},
+	},
+	"use": {
+		{"pluxy use work", "Work goes first; its provider's other accounts take over when it is used up"},
+		{"pluxy use", "the order the accounts are used in"},
+	},
+	"refresh": {
+		{"pluxy refresh", "read what is left on every account from the providers now"},
+		{"pluxy refresh work", "only on the account named Work"},
+	},
+	"start": {
+		{"pluxy start", "run pluxy in the background, and again after a restart of the computer where that works"},
+		{"pluxy start --as process", "run it only until the computer restarts"},
 	},
 	"reload": {
 		{"pluxy reload", "read the config file again after you edited it"},

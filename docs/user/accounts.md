@@ -116,6 +116,26 @@ To bring a whole CLIProxyAPI setup across, see
 
 ## Check your accounts
 
+Run `pluxy` on a terminal for a live view: each account with what is left and when it resets, the
+requests running now, and what needs you with the command that fixes it. The arrow keys choose an
+account, Enter opens it, Space turns it on or off, `r` reads the limits again and `f` runs the fix; `?`
+lists every key. `pluxy status` prints the same once. `pluxy status --details` prints core's own state:
+its version, config and extensions.
+
+### Everyday changes
+
+```bash
+pluxy use work               # this account goes before its provider's others
+pluxy use                    # the order accounts are used in
+pluxy off work --until reset # no request uses it until its limit resets
+pluxy on work
+pluxy refresh                # ask every provider what is left now
+```
+
+`pluxy use` raises the account's [priority](routing.md) and prints the command that undoes it.
+
+### Every detail
+
 ```bash
 pluxy account list
 pluxy account show <id>

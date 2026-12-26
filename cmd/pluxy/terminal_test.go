@@ -1,0 +1,250 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stdotwork/pluxy/management"
+)
+
+func onTerminal(t *testing.T, width int) {
+	t.Helper()
+	before := screenOf
+	screenOf = func(io.Writer, func(string) string) screen { return screen{width: width, height: 40} }
+	t.Cleanup(func() { screenOf = before })
+}
+
+type peopleCore struct {
+	srv      *httptest.Server
+	mu       sync.Mutex
+	accounts []management.Account
+	patched  []string
+}
+
+func newPeopleCore(t *testing.T, accounts ...management.Account) *peopleCore {
+	t.Helper()
+	f := &peopleCore{accounts: accounts}
+	f.srv = httptest.NewServer(http.HandlerFunc(f.serve))
+	t.Cleanup(f.srv.Close)
+	return f
+}
+
+func (f *peopleCore) serve(w http.ResponseWriter, r *http.Request) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	reply := func(v any) { _ = json.NewEncoder(w).Encode(v) }
+	path := strings.TrimPrefix(r.URL.Path, management.Prefix)
+	id, one := strings.CutPrefix(path, "/accounts/")
+	switch {
+	case path == "/accounts":
+		reply(management.AccountsReply{Accounts: f.accounts})
+	case path == "/status":
+		reply(management.Status{Version: "v9"})
+	case one:
+		at := slices.IndexFunc(f.accounts, func(a management.Account) bool { return a.ID == id })
+		if at < 0 {
+			w.WriteHeader(http.StatusNotFound)
+			reply(map[string]any{"error": map[string]string{"code": "not_found", "message": "no account " + id}})
+			return
+		}
+		if r.Method == http.MethodPatch {
+			var in struct {
+				Disabled *bool `json:"disabled"`
+				Priority *int  `json:"priority"`
+			}
+			body, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(body, &in)
+			f.patched = append(f.patched, id+" "+strings.TrimSpace(string(body)))
+			if in.Disabled != nil {
+				f.accounts[at].Disabled = *in.Disabled
+			}
+			if in.Priority != nil {
+				f.accounts[at].Priority = *in.Priority
+			}
+		}
+		reply(management.AccountReply{Account: f.accounts[at]})
+	default:
+		w.WriteHeader(http.StatusNotFound)
+		reply(map[string]any{"error": map[string]string{"code": "unknown", "message": "nothing here"}})
+	}
+}
+
+func (f *peopleCore) run(args ...string) (string, string, int) {
+	var out, errOut bytes.Buffer
+	env := func(k string) string {
+		return map[string]string{"PLUXY_URL": f.srv.URL, "PLUXY_MANAGEMENT_KEY": "k"}[k]
+	}
+	code := runCLIWithInput(args, strings.NewReader(""), &out, &errOut, env, false)
+	return out.String(), errOut.String(), code
+}
+
+func person(id, name, provider string, more ...func(*management.Account)) management.Account {
+	a := management.Account{ID: id, Name: name, Extension: "pluxy/" + provider, Kind: "oauth", Health: management.Health{State: management.HealthOK}}
+	for _, m := range more {
+		m(&a)
+	}
+	return a
+}
+
+func in(state, action string) func(*management.Account) {
+	return func(a *management.Account) { a.Health = management.Health{State: state, Action: action} }
+}
+
+func TestAccountsAnswerToTheirNames(t *testing.T) {
+	f := newPeopleCore(t, person("claude-9f", "Side project", "claude"), person("codex-1", "Spare", "codex"), person("claude-2", "Spare", "claude"))
+	for _, said := range []string{"claude-9f", "Side project", "side-project", "SIDE PROJECT"} {
+		out, errOut, code := f.run("off", said)
+		if code != exitOK || !strings.Contains(out, "Side project is off") || !strings.Contains(out, "pluxy on "+quoteArg(said)) {
+			t.Errorf("off %q = %d, %q, %q", said, code, out, errOut)
+		}
+	}
+	if want := `claude-9f {"disabled":true}`; !slices.Contains(f.patched, want) {
+		t.Errorf("patched %q, want %s", f.patched, want)
+	}
+	sent := len(f.patched)
+	if _, errOut, code := f.run("off", "spare"); code != exitUsage || !strings.Contains(errOut, "2 accounts are named") || !strings.Contains(errOut, "Claude: claude-2") {
+		t.Errorf("an ambiguous name = %d, %q", code, errOut)
+	}
+	if _, errOut, code := f.run("off", "side-projct"); code != exitNotFound || !strings.Contains(errOut, "did you mean side-project?") {
+		t.Errorf("a mistyped name = %d, %q", code, errOut)
+	}
+	if len(f.patched) != sent {
+		t.Errorf("a name pluxy could not place changed an account: %q", f.patched[sent:])
+	}
+}
+
+func TestUsePutsAnAccountFirst(t *testing.T) {
+	f := newPeopleCore(t,
+		person("a", "Work", "claude", func(a *management.Account) { a.Priority = 20 }),
+		person("b", "Home", "claude"), person("c", "Off", "claude", func(a *management.Account) { a.Disabled = true }), person("d", "Other", "codex", func(a *management.Account) { a.Priority = 90 }))
+	out, errOut, code := f.run("use", "home")
+	if code != exitOK || !strings.Contains(out, "Home now goes first for Claude") || !strings.Contains(out, "Work take over") || !strings.Contains(out, "pluxy account set home priority=0") {
+		t.Fatalf("use home = %d, %q, %q", code, out, errOut)
+	}
+	if want := []string{`b {"priority":30}`}; !slices.Equal(f.patched, want) {
+		t.Errorf("patched %q, want %q", f.patched, want)
+	}
+	if _, errOut, code := f.run("use", "off"); code != exitChange || !strings.Contains(errOut, "pluxy on off") {
+		t.Errorf("use of an account that is off = %d, %q", code, errOut)
+	}
+}
+
+func TestStatusIsForPeopleOnlyOnATerminal(t *testing.T) {
+	f := newPeopleCore(t, person("claude-9f", "Work", "claude"), person("x", "Old laptop", "codex", in(management.HealthNeedsLogin, management.ActionSignIn)))
+	piped, _, _ := f.run("status")
+	onTerminal(t, 80)
+	shown, errOut, code := f.run("status")
+	for _, want := range []string{"ChatGPT (Codex) account Old laptop needs you to sign in again", "→ pluxy account login old-laptop", "● Claude\n  Work "} {
+		if !strings.Contains(shown, want) {
+			t.Errorf("status on a terminal lacks %q (exit %d, %q):\n%s", want, code, errOut, shown)
+		}
+		if strings.Contains(piped, want) {
+			t.Errorf("status in a pipe has %q:\n%s", want, piped)
+		}
+	}
+	if detailed, _, _ := f.run("status", "--details"); detailed != piped {
+		t.Errorf("status --details differs from status in a pipe:\n%s\n%s", detailed, piped)
+	}
+}
+
+func TestLinesFitTheTerminal(t *testing.T) {
+	now := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	long := strings.Repeat("家のアカウント🚀", 9)
+	o := &overview{at: now, status: management.Status{SafeMode: true, Notices: []string{strings.Repeat("unbroken", 40)}}, accounts: []management.Account{
+		person("a", long, "claude", in(management.HealthNeedsLogin, management.ActionSignIn)), person("b", strings.Repeat("x", 200), "codex"), person("c", "Esc\x1b[2Jape", "xai"),
+	}}
+	o.handles = namedAccounts(o.accounts)
+	for width := 30; width <= 140; width++ {
+		for _, l := range o.lines(width, "http://127.0.0.1:8330") {
+			if l.width() > width {
+				t.Fatalf("at %d columns a line takes %d: %q", width, l.width(), l.plain())
+			}
+			if s := (screen{width: width}).render(l); strings.ContainsRune(s, '\x1b') {
+				t.Fatalf("a name reached the terminal unescaped: %q", s)
+			}
+		}
+	}
+}
+
+func TestWrapKeepsEveryWord(t *testing.T) {
+	said := "pluxy keeps using the settings from before, because /a/very/long/path/that/does/not/fit/on/one/line.json has a mistake"
+	for width := 5; width < 130; width++ {
+		var got strings.Builder
+		for _, l := range text(said).wrap(width) {
+			if l.width() > width {
+				t.Fatalf("at %d: %q takes %d", width, l.plain(), l.width())
+			}
+			got.WriteString(l.plain())
+		}
+		if unspaced(got.String()) != unspaced(said) {
+			t.Fatalf("at %d the words changed: %q", width, got.String())
+		}
+	}
+}
+
+func unspaced(s string) string { return strings.ReplaceAll(s, " ", "") }
+
+func TestOneCauseIsOneProblem(t *testing.T) {
+	now := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	signIn := in(management.HealthNeedsLogin, management.ActionSignIn)
+	back := now.Add(90 * time.Minute)
+	usedUp := func(a *management.Account) {
+		a.Health = management.Health{State: management.HealthExhausted, Until: &back}
+	}
+	o := &overview{at: now, accounts: []management.Account{person("a", "One", "claude", signIn), person("b", "Two", "claude", signIn),
+		person("c", "Three", "claude", func(a *management.Account) { signIn(a); a.Disabled = true }), person("d", "Grok", "xai", usedUp), person("e", "Main", "codex", usedUp), person("f", "Spare", "codex")}}
+	o.handles = namedAccounts(o.accounts)
+	var got []string
+	for _, p := range o.problems() {
+		got = append(got, p.title+" | "+p.command())
+	}
+	want := []string{"2 Claude accounts: needs sign-in | pluxy account login one", "Grok (xAI) is used up | pluxy account add pluxy/xai"}
+	if !slices.Equal(got, want) {
+		t.Errorf("problems:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestEveryFixIsACommand(t *testing.T) {
+	var out []problem
+	for _, action := range []string{management.ActionSignIn, management.ActionNewKey, management.ActionEditConfig, management.ActionCheckProvider, management.ActionInstallExtension,
+		management.ActionEnableExtension, management.ActionCheckExtension, management.ActionCheckHome, ""} {
+		out = append(out, accountProblem(person("a", "One", "claude", in(management.HealthBroken, action)), "one"))
+	}
+	o := &overview{status: management.Status{SafeMode: true, FirstRun: true, ListenAfterRestart: "x", Desired: management.Revision{Error: "x"}, LinkRequests: []management.LinkRequest{{Name: "n", Match: "a b"}}}}
+	for _, p := range append(out, o.problems()...) {
+		if len(p.fix) == 0 {
+			continue
+		}
+		if cmd, _ := find(p.fix); cmd == nil {
+			t.Errorf("%q: no command %q", p.title, p.command())
+		}
+	}
+}
+
+func TestErrorsOnATerminalSayWhatToRun(t *testing.T) {
+	for _, c := range []struct {
+		t    target
+		err  error
+		want string
+	}{
+		{target{}, noConfigError{"p", "long words"}, "✗ pluxy is not set up on this computer yet\n"},
+		{target{urlFrom: fromConfig, configFrom: fromHome}, &management.UnreachableError{URL: "http://h"}, "✗ pluxy is not running\n  Nothing answers at http://h.\n  → pluxy start  starts it in the background\n"},
+		{target{}, withNextStep{notFoundError{"no account x"}, "did you mean y?"}, "✗ no account x\n  did you mean y?\n"},
+	} {
+		var got strings.Builder
+		for _, l := range errorLines(nil, nil, c.t, c.err, 80) {
+			got.WriteString(strings.TrimRight(l.plain(), " ") + "\n")
+		}
+		if !strings.HasPrefix(got.String(), c.want) {
+			t.Errorf("%v shows\n%swant\n%s", c.err, got.String(), c.want)
+		}
+	}
+}

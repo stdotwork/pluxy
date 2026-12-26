@@ -2,7 +2,8 @@
 
 `pluxy serve` runs core in the foreground until you stop it. To keep pluxy running, install it as a
 background service for your own user. This needs no administrator rights. `pluxy setup` and
-`install.sh` offer to do it for you.
+`install.sh` offer to do it for you, and `pluxy start` does it when pluxy is not running (or runs it
+until the computer restarts, where no service can run).
 
 ```bash
 pluxy service install
