@@ -893,12 +893,12 @@ describe("the page", () => {
     expect(text).not.toContain("Last 7 days");
   });
 
-  test("with accounts it shows the map, today, the accounts, the requests, then extension cards", async () => {
+  test("with accounts it says how things stand, then what is left, today, the requests and extension cards", async () => {
     const page = await mount([good]);
     const text = page.text();
     expect(parts(page.root, "home-status")).toHaveLength(0);
     expect(text).toContain("Everything is serving.");
-    const order = ["home-map", "home-today", "home-quota", "home-requests", "slot"].map((p) =>
+    const order = ["home-now", "home-quota", "home-today", "home-requests", "slot"].map((p) =>
       text.indexOf(parts(page.root, p)[0]?.textContent ?? "missing"),
     );
     expect(order).not.toContain(-1);
@@ -1191,7 +1191,10 @@ describe("the page", () => {
       "Claude Codeopuswork-1 is replying40 s",
     ]);
     expect(page.text()).toContain("4 requests running");
-    expect(parts(page.root, "home-tool").map((n) => n.textContent)).toEqual(["Claude Code4 running"]);
+    expect(parts(page.root, "home-account").map((n) => attr(n, "data-running") === "")).toEqual([
+      true,
+      false,
+    ]);
   });
 
   test("keys kept aside are left out of a provider's row: it counts and measures the accounts that serve", async () => {

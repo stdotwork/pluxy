@@ -102,6 +102,7 @@ export function useTurns(
 export interface InUse {
   running: ActiveRequest[];
   has: (a: Pick<Account, "id" | "public_id">) => boolean;
+  runs: (a: Pick<Account, "id" | "public_id">) => boolean;
 }
 
 const endedAt = (e: UsageEvent) => Date.parse(e.timestamp) + (e.latency_ms || 0);
@@ -126,10 +127,10 @@ export function useInUse(active: boolean, recent: readonly UsageEvent[] = []): I
     ...[...ended].filter(([, at]) => now - at < IN_USE_MS).map(([id]) => id),
     ...recent.filter((e) => !e.failed && now - endedAt(e) < IN_USE_MS).map((e) => e.account),
   ]);
-  return {
-    running,
-    has: (a) => using.has(a.id) || (a.public_id !== undefined && using.has(a.public_id)),
-  };
+  const answering = new Set(running.map((r) => r.account));
+  const among = (ids: ReadonlySet<string | undefined>) => (a: Pick<Account, "id" | "public_id">) =>
+    ids.has(a.id) || (a.public_id !== undefined && ids.has(a.public_id));
+  return { running, has: among(using), runs: among(answering) };
 }
 
 const LATELY_READ = 50;

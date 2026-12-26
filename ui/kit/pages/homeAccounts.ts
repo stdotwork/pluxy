@@ -106,3 +106,15 @@ export function unusedSoon(
     )
     .sort((a, b) => a.resetsAt - b.resetsAt)[0];
 }
+
+const SHOWN = 4;
+
+export function shownOf(
+  tiles: readonly AccountTile[],
+  inUse: (a: Account) => boolean,
+): { shown: AccountTile[]; more: number } {
+  if (tiles.length <= SHOWN + 1) return { shown: [...tiles], more: 0 };
+  const first = [...tiles].sort((a, b) => Number(inUse(b.account)) - Number(inUse(a.account)));
+  const kept = new Set(first.slice(0, SHOWN));
+  return { shown: tiles.filter((x) => kept.has(x)), more: tiles.length - SHOWN };
+}

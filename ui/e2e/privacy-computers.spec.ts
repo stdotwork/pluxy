@@ -348,7 +348,7 @@ test("a home's pages name no computer while names are hidden, and tell two alike
   await expectHidden(page);
 
   await goTo(page, "Home");
-  await expect(page.locator('[data-part="home-computer"]').nth(1)).toContainText(/Ma\*\*\*ne · [12]abcde/);
+  await expect(page.locator('[data-part="home-quota"]')).toBeVisible();
   await expectHidden(page);
 
   await goTo(page, "Usage");

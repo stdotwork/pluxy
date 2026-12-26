@@ -412,7 +412,7 @@ for (const { size, busy } of [
     const parts = {
       band: page.locator('[data-part="needs-band"]'),
       asks: page.locator('[data-part="link-requests"]'),
-      map: page.locator('[data-part="home-map"]'),
+      now: page.locator('[data-part="home-now"]'),
       surge: page.locator('[data-part="home-surge"]'),
       unused: page.locator('[data-part="home-unused"]'),
       accounts: page.locator('[data-part="home-quota"]'),
@@ -421,7 +421,7 @@ for (const { size, busy } of [
     const missed = parts.accounts.locator('[data-part="quota-missed"]');
     const allShown = async () => {
       for (const part of Object.values(parts)) await expect(part).toBeVisible();
-      await expect(page.locator(`.ha-grid[data-size="${size}"]`)).toBeVisible();
+      await expect(page.locator(`.hs-board[data-size="${size}"]`)).toBeVisible();
       if (!busy) await expect(missed).toHaveCount(1);
     };
     await allShown();
@@ -429,14 +429,12 @@ for (const { size, busy } of [
     await expect(parts.band).toContainText(ON_HOME.key);
     await expect(parts.band).toContainText(ON_HOME.lapsed);
     await expect(parts.band).toContainText(`${ON_HOME.pairOne}, ${ON_HOME.pairTwo}`);
-    await expect(parts.map).toContainText(ON_HOME.key);
-    await expect(parts.map).toContainText(ON_HOME.computer);
     await expect(parts.surge).toContainText(ON_HOME.key);
     await expect(parts.unused).toContainText(ON_HOME.unused);
     await expect(parts.requests).toContainText(ON_HOME.removed);
     if (busy) await expect(parts.requests).toContainText(`${RUNNING} 1 is replying`);
     else {
-      await expect(parts.map).toContainText(LINKED_HOME);
+      await expect(parts.now).toContainText(LINKED_HOME);
       await expect(missed).toHaveAttribute("title", `no quota for ${ON_HOME.unread}`);
     }
     const open = await shown(page, HOME);

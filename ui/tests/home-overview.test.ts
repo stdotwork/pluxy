@@ -1,11 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Account } from "../kit/api/accounts";
-import type { SetupClient } from "../kit/api/setup";
 import type { UsageBucket } from "../kit/api/usage";
 import type { UsageEvent } from "../kit/api/usageEvents";
-import { glanceOf, providersOf } from "../kit/pages/home.helpers";
-import { accountTiles, unusedSoon } from "../kit/pages/homeAccounts";
-import { HERE, homeMap, type MapInput, MORE, OTHER_TOOLS, TOOLS_SHOWN } from "../kit/pages/homeMap";
+import { providersOf } from "../kit/pages/home.helpers";
+import { accountTiles, shownOf, unusedSoon } from "../kit/pages/homeAccounts";
 import { outProblems, toolProblems } from "../kit/pages/homeProblems";
 import { daysAt, flowsQuery, surgeOf, trendOf, trendQuery } from "../kit/pages/homeToday";
 import type { Windows } from "../kit/parts/hooks";
@@ -38,134 +36,18 @@ const windows = (fiveHourUsed: number, weeklyUsed: number, weeklyIn = 72): Windo
   ],
 });
 
-describe("the map", () => {
-  const glances = providersOf({
-    accounts: [account("a"), account("b", { extension: codex })],
-    windows: new Map(),
-    running: new Set([claude, codex]),
-    now: NOW,
-  }).map(glanceOf);
-  const flow = (
-    key: string | undefined,
-    provider: string | undefined,
-    requests: number,
-    device?: string,
-  ) => ({
-    key,
-    provider,
-    requests,
-    device,
-    failure_count: 0,
-    total_tokens: 0,
+test("a service with many accounts shows four, the ones in use among them, and counts the rest", () => {
+  const accounts = Array.from({ length: 9 }, (_, i) => account(`a${i}`));
+  const tiles = accountTiles({
+    accounts,
+    windows: new Map(accounts.map((a, i) => [a.id, windows(90 - i * 10, 0)])),
+    context: { now: NOW, running: new Set([claude]), unchecked: false, packages: [] },
+    name: (a) => a.id,
   });
-  const group = (name: string, label?: string) => ({
-    name,
-    label,
-    total_requests: 1,
-    success_count: 1,
-    failure_count: 0,
-    success_rate: 1,
-  });
-  const map = (more: Partial<MapInput>) =>
-    homeMap({
-      flows: [],
-      keyGroups: [],
-      deviceGroups: [],
-      clients: [],
-      devices: [],
-      glances,
-      running: [],
-      ...more,
-    });
-  const client = (name: string, state: SetupClient["state"]): SetupClient => ({
-    id: name.toLowerCase().replace(" ", "-"),
-    name,
-    installed: true,
-    config: "",
-    state,
-  });
-
-  test("one tool on two computers is one tool, and every request is on one strand", () => {
-    const { tools, computers, providers, strands } = map({
-      flows: [flow("k1", claude, 5), flow("k2", claude, 3, "lap"), flow("k2", codex, 2, "lap")],
-      keyGroups: [group("k1", "Claude Code"), group("k2", "Claude Code")],
-      devices: [{ id: "lap", name: "laptop", online: true }],
-    });
-    expect(tools.shown.map((x) => [x.id, x.keys, x.requests])).toEqual([["claude-code", ["k1", "k2"], 10]]);
-    expect(computers.shown.map((x) => [x.id, x.requests])).toEqual([
-      [HERE, 5],
-      ["lap", 5],
-    ]);
-    expect(providers.shown.map((x) => [x.extension, x.requests])).toEqual([
-      [claude, 8],
-      [codex, 2],
-    ]);
-    expect(strands.map((s) => [s.tool, s.computer, s.provider, s.requests])).toEqual([
-      ["claude-code", HERE, claude, 5],
-      ["claude-code", "lap", claude, 3],
-      ["claude-code", "lap", codex, 2],
-    ]);
-  });
-
-  test("a connected tool and an unused AI service are there before their first request", () => {
-    const { tools, providers, strands } = map({
-      clients: [client("Codex", "configured"), client("Pi", "not-configured")],
-    });
-    expect(tools.shown.map((x) => [x.name, x.requests])).toEqual([["Codex", 0]]);
-    expect(providers.shown).toHaveLength(2);
-    expect(strands.map((s) => [s.tool, s.provider])).toEqual([
-      ["codex", undefined],
-      [undefined, codex],
-      [undefined, claude],
-    ]);
-  });
-
-  test("a computer that is online reaches every service lent to it, quietly until it sends something", () => {
-    const { strands } = map({
-      flows: [flow("k1", claude, 5, "lap")],
-      devices: [
-        { id: "lap", name: "laptop", online: true },
-        { id: "box", name: "server", online: true },
-        { id: "off", name: "old", online: false },
-      ],
-      lent: [claude, codex],
-    });
-    const of = (id: string) => strands.filter((s) => s.computer === id).map((s) => [s.provider, s.requests]);
-    expect(of("lap")).toEqual([
-      [claude, 5],
-      [codex, 0],
-    ]);
-    expect(of("box")).toEqual([
-      [claude, 0],
-      [codex, 0],
-    ]);
-    expect(of("off")).toEqual([]);
-  });
-
-  test("requests with no known key stand together, and a running one counts before its account is chosen", () => {
-    const { tools, strands } = map({
-      flows: [flow(undefined, claude, 1), flow("gone", claude, 2)],
-      running: [{ key_id: undefined, provider: undefined }],
-    });
-    expect(tools.shown.map((x) => [x.id, x.requests, x.running])).toEqual([[OTHER_TOOLS, 3, 1]]);
-    expect(strands.map((s) => [s.provider, s.requests, s.running])).toEqual([
-      [claude, 3, 0],
-      [undefined, 0, 1],
-      [codex, 0, 0],
-    ]);
-  });
-
-  test("past the limit, the quietest tools share one node and no request is lost", () => {
-    const keys = Array.from({ length: TOOLS_SHOWN + 3 }, (_, i) => `k${i}`);
-    const { tools, strands } = map({
-      flows: keys.map((k, i) => flow(k, claude, i + 1)),
-      keyGroups: keys.map((k) => group(k, `Tool ${k}`)),
-    });
-    expect(tools.shown).toHaveLength(TOOLS_SHOWN - 1);
-    expect(tools.rest).toHaveLength(4);
-    expect(strands.find((s) => s.tool === MORE)?.requests).toBe(1 + 2 + 3 + 4);
-    expect(strands.reduce((sum, s) => sum + s.requests, 0)).toBe(45);
-  });
+  const { shown, more } = shownOf(tiles, (a) => a.id === "a8");
+  expect(shown.map((x) => x.account.id)).toEqual(["a0", "a1", "a2", "a8"]);
+  expect(more).toBe(5);
+  expect(shownOf(tiles.slice(0, 5), () => false)).toEqual({ shown: tiles.slice(0, 5), more: 0 });
 });
 
 describe("today against yesterday", () => {

@@ -34,7 +34,6 @@ import { lentRows } from "./devices.helpers";
 import { GoneKeysNotice } from "./goneKeysNotice";
 import {
   failedReads,
-  glanceOf,
   groupAccounts,
   providersOf,
   READ_MS,
@@ -44,15 +43,15 @@ import {
   verdictOf,
   weekStart,
 } from "./home.helpers";
-import { HomeAccountGrid } from "./homeAccountGrid";
 import { accountTiles } from "./homeAccounts";
 import { HomeFigures } from "./homeFigures";
-import { homeMap, lentServices } from "./homeMap";
-import { HomeMapCard, HomeStartMap, useJustFinished } from "./homeMapCard";
+import { HomeNow } from "./homeNow";
 import { OutageLines } from "./homeOutages";
 import { accountProblems, outProblems, toolProblems } from "./homeProblems";
 import { HomeProblemsBand } from "./homeProblemsBand";
 import { HomeRequests } from "./homeRequests";
+import { HomeServices } from "./homeServices";
+import { HomeStartMap } from "./homeStartMap";
 import { flowsQuery, trendQuery } from "./homeToday";
 import { BrokenToolLine, brokenTools } from "./homeTools";
 import { LinkRequests } from "./linkRequests";
@@ -371,7 +370,6 @@ export function HomePage() {
   const { accounts, status, usage, today, latest } = round;
   const list = accounts.data;
   const using = useInUse(!!list?.length, latest.data);
-  const justFinished = useJustFinished();
   const running = runningExtensions(status.data);
   const statusFailed = status.phase === "failed" && status.data === undefined;
   const grouped =
@@ -495,17 +493,7 @@ export function HomePage() {
     setup?.found.clients ?? [],
     new Set((settings?.stale_clients ?? []).map((c) => c.id)),
   );
-  const map = homeMap({
-    flows: today.data?.flows ?? [],
-    keyGroups: today.data?.keys ?? [],
-    deviceGroups: today.data?.devices ?? [],
-    keys,
-    clients: setup?.found.clients ?? [],
-    devices: devices.data?.devices ?? [],
-    lent: lentServices(devices.data?.accounts ?? [], list),
-    glances: providers.map(glanceOf),
-    running: [...using.running, ...justFinished],
-  });
+  const linkedHome = link.data?.state === "linked" ? link.data.home?.name : undefined;
   const reads = { accounts, status, usage, today, latest };
   const stale = staleOf(Object.values(reads));
   const config = status.data;
@@ -532,6 +520,16 @@ export function HomePage() {
             </Notice>
           )
         )}
+        <HomeNow
+          verdict={verdict}
+          counts={grouped.counts}
+          firstBack={grouped.firstBack}
+          home={linkedHome === undefined ? undefined : p.id(linkedHome)}
+          running={using.running.length}
+          quiet={using.running.length === 0 && latest.data?.length === 0}
+          clients={setup?.found.clients}
+          now={now}
+        />
         {linkRequests}
         {staleTools}
         <GoneKeysNotice accounts={list} name={naming.of} />
@@ -555,12 +553,14 @@ export function HomePage() {
           run={fix}
           now={now}
         />
-        <HomeMapCard
-          map={map}
-          running={using.running}
-          verdict={verdict}
-          counts={grouped.counts}
-          link={link.data}
+        <HomeServices
+          providers={providers}
+          tiles={accountTiles({ accounts: list, windows, context, name: naming.of })}
+          windows={windows}
+          name={naming.of}
+          inUse={using.has}
+          running={using.runs}
+          unsigned={notSignedIn(packages, list)}
           now={now}
         />
         <HomeFigures
@@ -570,14 +570,6 @@ export function HomePage() {
           subscriptions={list.some((a) => a.kind === "oauth")}
           perUse={list.some((a) => billingOf(a) === "paid")}
           onRetry={again}
-          now={now}
-        />
-        <HomeAccountGrid
-          tiles={accountTiles({ accounts: list, windows, context, name: naming.of })}
-          windows={windows}
-          name={naming.of}
-          inUse={using.has}
-          unsigned={notSignedIn(packages, list)}
           now={now}
         />
         <HomeRequests

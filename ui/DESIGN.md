@@ -18,6 +18,9 @@ the terms mean, with themes controlling as much of the look as possible.
    its place: account order in Accounts, logs in Requests, model names in Tools. An address that moves
    keeps working (`MOVED` in `kit/nav.ts`).
 
+   A picture answers its own page's question: Home says whether all is well, what is left and until when, and what
+   needs the person; Devices says which computer does what. Two pages never draw the same picture.
+
 ## One cause, one message, one button
 
 4. **Group what shares a cause.** Twelve accounts held back by one missing extension are one message

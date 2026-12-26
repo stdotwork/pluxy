@@ -21,7 +21,7 @@ export default async function (j: Journey) {
     await expect(page.locator('[data-part="home-quota"]')).toBeVisible();
     await expect(page.locator('[data-part="home-account"]').first()).toBeVisible();
   });
-  j.note(`map: ${(await page.locator('[data-part="home-map"]').innerText()).replace(/\s+/g, " ")}`);
+  j.note(`now: ${(await page.locator('[data-part="home-now"]').innerText()).replace(/\s+/g, " ")}`);
   j.note(`today: ${(await page.locator('[data-part="home-today"]').innerText()).replace(/\s+/g, " ")}`);
   j.note(`quota: ${(await page.locator('[data-part="home-quota"]').innerText()).replace(/\s+/g, " ")}`);
   const status = page.locator('[data-part="home-status"]');

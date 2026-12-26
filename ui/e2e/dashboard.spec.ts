@@ -2,7 +2,6 @@ import { expect, type Page, test } from "@playwright/test";
 import { goTo, nav, openPanel, signIn, useCore } from "./support";
 
 const quota = (page: Page) => page.locator('[data-part="home-quota"]');
-const map = (page: Page) => page.locator('[data-part="home-map"]');
 const requests = (page: Page) => page.locator('[data-part="home-requests"]');
 
 test.afterEach(async ({ page }) => {
@@ -148,19 +147,19 @@ test.describe("a core with accounts and requests", () => {
     });
   }
 
-  test("shows what serves on the map, and every account with its limits", async ({ page }) => {
+  test("shows what each service has, and every account with its limits", async ({ page }) => {
     await withLimits(page);
     await openPanel(page, core, "/panel/#/home");
     await signIn(page, core);
     await expect(page.getByRole("heading", { level: 1, name: "Home", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Reload config" })).toHaveCount(0);
 
-    const alpha = map(page).locator('[data-part="home-provider"]').filter({ hasText: "Alpha" });
+    const alpha = quota(page).locator('[data-part="home-provider"]').filter({ hasText: "Alpha" });
     await expect(alpha).toContainText("3 serving");
     const accounts = quota(page).locator('[data-part="home-account"]').filter({ hasNotText: "local-1" });
     await expect(accounts).toHaveCount(3);
     await expect(accounts.getByRole("meter", { name: "5-hour: 58% left", exact: true })).toHaveCount(3);
-    await expect(quota(page).getByRole("link", { name: "Add another account", exact: true })).toHaveAttribute(
+    await expect(quota(page).getByRole("link", { name: "Add an account", exact: true })).toHaveAttribute(
       "href",
       "#/add-account",
     );
@@ -257,7 +256,9 @@ test.describe("a core with accounts and requests", () => {
     await page.clock.fastForward(61_000);
     await expect(page.getByText("Could not refresh.")).toHaveCount(1);
     await expect(page.getByRole("button", { name: "Try again", exact: true })).toBeVisible();
-    await expect(map(page).locator('[data-part="home-provider"]').filter({ hasText: "Alpha" })).toBeVisible();
+    await expect(
+      quota(page).locator('[data-part="home-provider"]').filter({ hasText: "Alpha" }),
+    ).toBeVisible();
     await expect(quota(page)).toBeVisible();
   });
 

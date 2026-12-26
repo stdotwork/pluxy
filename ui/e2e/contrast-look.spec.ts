@@ -67,7 +67,7 @@ async function addSamples(page: Page) {
     stale.className = "home";
     stale.dataset.stale = "";
     stale.innerHTML =
-      '<span class="hm-node"><span class="hm-text"><span class="hm-name">Claude</span><span class="hm-note"><span class="serving-words">2 of 3 serving</span></span></span></span>';
+      '<span class="hs-card"><span class="hs-head"><span class="hs-name">Claude</span><span class="serving-words">2 of 3 serving</span></span></span>';
     host.append(stale);
     const off = document.createElement("div");
     off.className = "home";
@@ -145,7 +145,7 @@ for (const theme of THEMES) {
           '#look-samples .b-plan[data-tier="20"]',
           '#look-samples .b-plan[data-tier="free"]',
           "#look-samples .provider-mark[data-initial]",
-          "#look-samples .home[data-stale] .hm-name",
+          "#look-samples .home[data-stale] .hs-name",
           "#look-samples .home[data-stale] .serving-words",
           '#look-samples .ha-tile[data-group="off"] .ha-name',
         ].join(", "),

@@ -108,7 +108,7 @@ test("Home's provider stays serving with a quota-only account beside its pool, a
   await goTo(page, "Home");
   const alpha = page
     .locator('[data-part="home-provider"]')
-    .filter({ has: page.locator(".hm-name", { hasText: "Alpha" }) });
+    .filter({ has: page.locator(".hs-name", { hasText: "Alpha" }) });
   await expect(alpha).toHaveAttribute("data-state", "ok");
   await expect(
     page.locator('[data-part="home-account"]').first().locator('[data-part="meter"]').first(),
