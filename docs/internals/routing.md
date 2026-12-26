@@ -80,12 +80,14 @@ the scope of the error they return (`sdk/statuserror.go`):
 - A timeout before the first reply byte is safe to retry: at most twice per upstream, then the
   request goes to the next chain step, and at most four times in all (`pause.go`).
 - A provider may still run and charge for a request that timed out, so it is never paid for twice
-  (`paytwice.go`). Once it has timed out on a paid account, only accounts covered by a plan may take it,
-  for the rest of the request: no other paid account, no other pool member, and no second try on the
-  same one. A timeout on a plan may still move to a paid account. When nothing allowed answers, it ends
-  as `paid_timeout`, which tells the client not to retry. Only an `oauth` credential counts as covered
-  by a plan. With `spend_paid_usage` on it counts only while a usage reading shows room in its plan.
-  Token counts and lookups cost nothing and still move on.
+  (`paytwice.go`). Once it has timed out on a paid account, only accounts covered by a plan and servers
+  without a key may take it, for the rest of the request: no other paid account, no other pool member,
+  and no second try on the same one. A timeout on a plan or a server without a key may still move to a
+  paid account. When nothing allowed answers, it ends as `paid_timeout`, which tells the client not to
+  retry. Only an `oauth` credential counts as covered by a plan. With `spend_paid_usage` on it counts only while a usage reading shows room in its plan.
+  A server without a key has the credential kind `none` and no key in its headers. It counts as paid when
+  `models.prices` gives its model a price above zero. Token counts and lookups cost nothing and still
+  move on.
 - How long that is depends on what giving up would gain (`headerWaitMS` in `internal/host/proxy.go`): a
   minute when another account can take the request, 3 when the silence may be the model thinking, 5
   when nothing else can take it. A minute for all cut good requests, sent them twice and, with one

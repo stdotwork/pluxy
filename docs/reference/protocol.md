@@ -207,7 +207,7 @@ extension.
 
 | Credential field | Meaning |
 | --- | --- |
-| `kind` | Required. `api_key`, `oauth`, or a kind of the provider's own. Core routes by it: without a fallback chain, a request moves only between accounts of one provider and one kind. Give a subscription's credential `oauth` (or a kind of your own) and a pay-per-use key `api_key`, however the person signed in. After a [timeout](#timeouts), core counts only `oauth` as covered by a plan |
+| `kind` | Required. `api_key`, `oauth`, or a kind of the provider's own. Core routes by it: without a fallback chain, a request moves only between accounts of one provider and one kind. Give a subscription's credential `oauth` (or a kind of your own) and a pay-per-use key `api_key`, however the person signed in. After a [timeout](#timeouts), core counts only `oauth` as covered by a plan, and `none` (a server that takes no key) as free |
 | `api_key` | For `api_key`: the key |
 | `access_token`, `refresh_token` | For `oauth`: the tokens |
 | `expires_at` | When the access token stops working, when known |

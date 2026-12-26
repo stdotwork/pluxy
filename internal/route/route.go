@@ -15,6 +15,7 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/contrib"
 	"github.com/stdotwork/pluxy/internal/span"
+	"github.com/stdotwork/pluxy/internal/usage"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
@@ -224,6 +225,7 @@ type Router struct {
 	catalogue CatalogueFunc
 	lists     catalogs
 	contrib   *contrib.Registry
+	prices    map[string]usage.Rates
 	routers   *Routers
 	orders    orders
 	hold      HoldFunc
@@ -344,6 +346,8 @@ func (r *Router) Accounts() []Account {
 	}
 	return out
 }
+
+func (r *Router) UsePrices(entered map[string]usage.Rates) { r.prices = entered }
 
 func (r *Router) UseContributions(c *contrib.Registry) { r.contrib = c }
 

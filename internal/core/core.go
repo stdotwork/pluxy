@@ -907,6 +907,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 	})
 	router.UseWaiting(c.lentProviders.waiting)
 	router.UseContributions(next.Contributions)
+	router.UsePrices(cfg.Models.Prices)
 	router.UseCredentials(c.creds)
 	router.UseReadings(readings{c})
 	pp, err := openPprof(cfg, prev)
