@@ -89,6 +89,7 @@
     "allow-window-get",
     "allow-window-set",
     "allow-window-close",
+    "allow-notifications-set",
     "allow-privacy-get",
     "allow-privacy-set",
     "allow-file-save",

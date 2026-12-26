@@ -76,11 +76,13 @@ afterEach(async () => {
   restoreSheets = undefined;
 });
 
+const page: [number, number, number] = [1, 2, 3];
+const colour = () => page;
 let renders = 0;
 
 function Probe(props: { themes: ThemeState }) {
   renders++;
-  useReportAppearance(props.themes);
+  useReportAppearance(props.themes, colour);
   return null;
 }
 
@@ -100,15 +102,15 @@ test("reports the shown appearance, and whether it follows the system, at start 
   await settle();
   const sent = () => calls.map((c) => c.args);
   expect(calls.map((c) => c.cmd)).toEqual(["appearance_set"]);
-  expect(sent()).toEqual([{ dark: true, followsSystem: false }]);
+  expect(sent()).toEqual([{ dark: true, followsSystem: false, page }]);
 
   await act(async () => {
     themes.set({ appearance: "light" });
   });
   await settle();
   expect(sent()).toEqual([
-    { dark: true, followsSystem: false },
-    { dark: false, followsSystem: false },
+    { dark: true, followsSystem: false, page },
+    { dark: false, followsSystem: false, page },
   ]);
 
   await act(async () => {
@@ -116,9 +118,9 @@ test("reports the shown appearance, and whether it follows the system, at start 
   });
   await settle();
   expect(sent()).toEqual([
-    { dark: true, followsSystem: false },
-    { dark: false, followsSystem: false },
-    { dark: false, followsSystem: true },
+    { dark: true, followsSystem: false, page },
+    { dark: false, followsSystem: false, page },
+    { dark: false, followsSystem: true, page },
   ]);
 
   await act(async () => {
@@ -126,10 +128,10 @@ test("reports the shown appearance, and whether it follows the system, at start 
   });
   await settle();
   expect(sent()).toEqual([
-    { dark: true, followsSystem: false },
-    { dark: false, followsSystem: false },
-    { dark: false, followsSystem: true },
-    { dark: true, followsSystem: true },
+    { dark: true, followsSystem: false, page },
+    { dark: false, followsSystem: false, page },
+    { dark: false, followsSystem: true, page },
+    { dark: true, followsSystem: true, page },
   ]);
 
   const before = renders;

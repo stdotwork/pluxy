@@ -79,6 +79,7 @@ pub const COMMANDS: &[&str] = &[
     "window_get",
     "window_set",
     "window_close",
+    "notifications_set",
     "privacy_get",
     "privacy_set",
     "file_save",

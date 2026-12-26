@@ -1,6 +1,6 @@
 use crate::{App, COMMANDS, MAIN, WINDOW};
 use serde_json::{json, Value};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Mutex};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager, Url, Webview};
@@ -1238,6 +1238,7 @@ pub(crate) fn tray_hold(action: &str) {
 }
 
 static CORE_EXITS: AtomicUsize = AtomicUsize::new(0);
+static EARLY_EXIT_HELD: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn core_exit_seen() {
     CORE_EXITS.fetch_add(1, Ordering::SeqCst);
@@ -1251,6 +1252,7 @@ pub(crate) fn hold_for_early_exit() {
         (CORE_EXITS.load(Ordering::SeqCst) > 0).then_some(())
     });
     log("early_exit_held", json!({"callback_ran": seen.is_ok()}));
+    EARLY_EXIT_HELD.store(true, Ordering::SeqCst);
 }
 
 fn early_exit(app: &AppHandle) -> Result<(), String> {
@@ -1261,7 +1263,8 @@ fn early_exit(app: &AppHandle) -> Result<(), String> {
             .core
             .as_ref()
             .is_some_and(|c| c.state == "running" && c.pid.is_some());
-        if running || Instant::now() > deadline {
+        let held = EARLY_EXIT_HELD.load(Ordering::SeqCst);
+        if (held && running) || Instant::now() > deadline {
             break v;
         }
         std::thread::sleep(Duration::from_millis(200));
@@ -1271,6 +1274,14 @@ fn early_exit(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+fn started(app: &AppHandle) -> Result<(), String> {
+    wait_for("the app to have started pluxy", || {
+        let v = app.state::<App>().conn.read();
+        let busy = v.core.is_some_and(|c| c.state == "recovering");
+        (!v.starting && !busy).then_some(())
+    })
+}
+
 pub fn start(app: AppHandle) {
     beat("start");
     #[cfg(not(target_os = "linux"))]
@@ -1278,6 +1289,8 @@ pub fn start(app: AppHandle) {
     std::thread::spawn(move || {
         let result = if std::env::var_os("PLUXY_APP_TEST_EARLY_EXIT").is_some() {
             early_exit(&app)
+        } else if let Err(e) = started(&app) {
+            Err(e)
         } else if let Ok(what) = std::env::var("PLUXY_APP_TEST_BUNDLED") {
             bundled::run(&app, &what)
         } else if std::env::var_os("PLUXY_APP_TEST_INSTANCES").is_some() {

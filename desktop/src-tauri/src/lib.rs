@@ -9,6 +9,8 @@ include!(concat!(env!("OUT_DIR"), "/build_receipt.rs"));
 pub static PLUXY_TEST_BUILD: [u8; 31] = *b"PLUXY_TEST_BUILD_DO_NOT_RELEASE";
 
 pub mod access;
+#[cfg(target_os = "linux")]
+mod alerts;
 mod archive;
 pub mod artifact;
 pub mod background;
@@ -49,6 +51,8 @@ pub mod managed;
 #[cfg(feature = "native-test")]
 mod native_test;
 pub mod notes;
+#[cfg(target_os = "linux")]
+mod notify;
 #[cfg_attr(not(native_stack), allow(dead_code))]
 mod owned;
 #[cfg(windows)]
@@ -154,6 +158,7 @@ struct App {
     tray: tray::Tray,
     window: Mutex<window::Store>,
     appearance: Mutex<Option<Appearance>>,
+    wanted_page: Mutex<Option<&'static str>>,
     quitting: AtomicBool,
     key_entry_open: AtomicBool,
     key_entry_after: Mutex<Option<std::time::Instant>>,
@@ -208,28 +213,62 @@ fn show_status(app: &AppHandle, v: &View) {
     tray::show(app, v.clone());
 }
 
-fn settle_kept_key_after_window(app: &AppHandle) {
-    if !app.state::<App>().conn.grab().keyring_pending() {
-        return;
-    }
+fn settle_after_window(app: &AppHandle) {
+    let unsettled = app.state::<App>().conn.grab().unsettled();
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let st = app.state::<App>();
-        let (v, plan) = loop {
-            match st.conn.long_viewed_waiting(
-                std::time::Duration::from_secs(60),
-                Connection::settle_keyring_at_start,
-            ) {
-                Ok(((), v, plan)) => break (v, plan),
-                Err(_) if st.conn.stopping() => return,
-                Err(e) => eprintln!("pluxy-app: the kept management key waits: {e}"),
-            }
-        };
-        recovery::schedule(app.clone(), plan);
-        show_status(&app, &v);
-        show_keyring_notices(&app);
-        let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
+        if unsettled && !settle(&app) {
+            return;
+        }
+        apply_install_choices(&app);
     });
+}
+
+fn settle(app: &AppHandle) -> bool {
+    let st = app.state::<App>();
+    let (v, plan) = loop {
+        match st.conn.long_viewed_waiting(
+            std::time::Duration::from_secs(60),
+            Connection::settle_at_start,
+        ) {
+            Ok(((), v, plan)) => break (v, plan),
+            Err(_) if st.conn.stopping() => return false,
+            Err(e) => eprintln!("pluxy-app: connecting to pluxy waits: {e}"),
+        }
+    };
+    #[cfg(feature = "native-test")]
+    native_test::hold_for_early_exit();
+    recovery::schedule(app.clone(), plan);
+    if let Some(pid) = st.conn.grab().core_pid() {
+        eprintln!("pluxy-app: core started, pid {pid}");
+    }
+    show_status(app, &v);
+    show_keyring_notices(app);
+    let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
+    true
+}
+
+fn apply_install_choices(app: &AppHandle) {
+    let Ok((applied, v)) = long_conn_viewed(app, |c| c.apply_install_choices()) else {
+        return;
+    };
+    match applied {
+        Ok(conn::InstallChoicesApplied::Nothing) => return,
+        Ok(conn::InstallChoicesApplied::KeptRunning) => {}
+        Ok(conn::InstallChoicesApplied::Waiting { config, tell }) => {
+            let text = background_waits(config.as_deref());
+            eprintln!("pluxy-app: {text}");
+            if tell {
+                #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
+                confirmation::ui_notice(app, confirmation::escape_format_characters(&text));
+            }
+        }
+        Err(e) => {
+            eprintln!("pluxy-app: keeping pluxy running as the setup asked: {e}")
+        }
+    }
+    show_status(app, &v);
+    let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
 }
 
 fn follow_other_core(app: &AppHandle) {
@@ -291,19 +330,24 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
         w.show()?;
         return w.set_focus();
     }
-    let saved = app.state::<App>().window.lock().unwrap().prefs.geometry;
-    let (width, height, place) = window::opening(app, saved);
+    let prefs = app.state::<App>().window.lock().unwrap().prefs;
+    let (width, height, place) = window::opening(app, prefs.geometry);
     let mut builder = WindowBuilder::new(app, WINDOW)
         .title(DISPLAY_NAME)
+        .maximized(prefs.maximized && cfg!(not(target_os = "linux")))
         .inner_size(width, height)
         .min_inner_size(window::MIN_SIZE.0, window::MIN_SIZE.1);
     if let Some((x, y)) = place {
         builder = builder.position(x, y);
     }
     let w = builder.build()?;
+    let [red, green, blue] = window::first_colour(prefs.backdrop, system_is_dark(&w));
+    let page = tauri::window::Color(red, green, blue, 255);
+    let _ = w.set_background_color(Some(page));
     let size = w.inner_size()?.to_logical::<f64>(w.scale_factor()?);
     let handle = app.clone();
     let main = WebviewBuilder::new(MAIN, WebviewUrl::App("index.html".into()))
+        .background_color(page)
         .auto_resize()
         .on_navigation(is_app_url)
         .on_new_window(move |url, _| {
@@ -313,10 +357,47 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
         .on_page_load(|wv, p| {
             if p.event() == PageLoadEvent::Started {
                 close_pages(wv.app_handle());
+            } else {
+                let wanted = wv
+                    .app_handle()
+                    .state::<App>()
+                    .wanted_page
+                    .lock()
+                    .unwrap()
+                    .take();
+                if let Some(page) = wanted {
+                    go_to(&wv, page);
+                }
             }
         });
     w.add_child(main, LogicalPosition::new(0.0, 0.0), size)?;
+    if prefs.maximized && cfg!(target_os = "linux") {
+        w.maximize()?;
+    }
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn system_is_dark(_: &Window) -> bool {
+    confirmation::prefers_dark()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn system_is_dark(w: &Window) -> bool {
+    w.theme().is_ok_and(|t| t == tauri::Theme::Dark)
+}
+
+fn go_to(main: &Webview, page: &str) {
+    let _ = main.eval(format!("location.hash = {}", serde_json::Value::from(page)));
+}
+
+pub(crate) fn open_window_at(app: &AppHandle, page: &'static str) -> tauri::Result<()> {
+    if let Some(main) = app.get_webview(MAIN) {
+        go_to(&main, page);
+    } else {
+        *app.state::<App>().wanted_page.lock().unwrap() = Some(page);
+    }
+    open_window(app)
 }
 
 fn close_pages(app: &AppHandle) {
@@ -416,12 +497,13 @@ fn stop_owned(st: &App) {
 }
 
 fn remember_window(app: &AppHandle) {
-    let now = app.get_window(WINDOW).and_then(|w| window::current(&w));
     let st = app.state::<App>();
-    let mut store = st.window.lock().unwrap();
-    if now.is_some() {
-        store.prefs.geometry = now;
+    let mut prefs = st.window.lock().unwrap().prefs;
+    if let Some(w) = app.get_window(WINDOW) {
+        window::note(&w, &mut prefs);
     }
+    let mut store = st.window.lock().unwrap();
+    store.prefs = prefs;
     if let Err(e) = store.save() {
         eprintln!("pluxy-app: {e}");
     }
@@ -487,6 +569,7 @@ fn window_view(app: &AppHandle) -> window::View {
     let prefs = app.state::<App>().window.lock().unwrap().prefs;
     window::View {
         close_behavior: prefs.close_behavior,
+        notifications: cfg!(target_os = "linux").then_some(prefs.notifications),
         tray: tray::usable(app).is_ok(),
         ask_without_tray: prefs.ask_without_tray,
     }
@@ -601,6 +684,22 @@ async fn window_set(
         store.prefs.close_behavior = close_behavior;
         if let Err(e) = store.save() {
             store.prefs.close_behavior = before;
+            return Err(e);
+        }
+    }
+    Ok(window_view(app))
+}
+
+#[tauri::command]
+async fn notifications_set(webview: Webview, on: bool) -> Result<window::View, String> {
+    trusted(&webview)?;
+    let app = webview.app_handle();
+    {
+        let st = app.state::<App>();
+        let mut store = st.window.lock().unwrap();
+        let before = std::mem::replace(&mut store.prefs.notifications, on);
+        if let Err(e) = store.save() {
+            store.prefs.notifications = before;
             return Err(e);
         }
     }
@@ -1593,8 +1692,14 @@ fn appearance_set(
     state: tauri::State<App>,
     dark: bool,
     follows_system: bool,
+    page: window::Rgb,
 ) -> Result<(), String> {
     trusted(&webview)?;
+    state.window.lock().unwrap().prefs.backdrop = Some(window::Backdrop {
+        dark,
+        follows_system,
+        page,
+    });
     *state.appearance.lock().unwrap() = Some(Appearance {
         dark,
         follows_system,
@@ -3309,6 +3414,7 @@ pub fn run() {
             window_get,
             window_set,
             window_close,
+            notifications_set,
             privacy_get,
             privacy_set,
             file_save,
@@ -3456,7 +3562,7 @@ pub fn run() {
                     app_version: app.package_info().version.to_string(),
                 })
             });
-            let conn = Connection::open_waiting_for_keyring(
+            let conn = Connection::open_unsettled(
                 Dirs {
                     config: secrets,
                     core,
@@ -3468,8 +3574,6 @@ pub fn run() {
                 background::runner(),
                 kept_key::system_keyring(&app.config().identifier),
             );
-            #[cfg(feature = "native-test")]
-            native_test::hold_for_early_exit();
             #[cfg(native_stack)]
             let vault = std::sync::Arc::new(vault::Vault::open(vault::folder(app)?));
             #[cfg(native_stack)]
@@ -3524,6 +3628,7 @@ pub fn run() {
                 tray: tray::Tray::default(),
                 window: Mutex::new(window_prefs),
                 appearance: Mutex::new(None),
+                wanted_page: Mutex::new(None),
                 quitting: AtomicBool::new(false),
                 key_entry_open: AtomicBool::new(false),
                 key_entry_after: Mutex::new(None),
@@ -3587,33 +3692,6 @@ pub fn run() {
                 removal::run_headless(handle, keep_sign_ins, data_only);
                 return Ok(());
             }
-            let choices = handle.clone();
-            std::thread::spawn(move || {
-                let Ok((applied, v)) = long_conn_viewed(&choices, |c| c.apply_install_choices())
-                else {
-                    return;
-                };
-                match applied {
-                    Ok(conn::InstallChoicesApplied::Nothing) => return,
-                    Ok(conn::InstallChoicesApplied::KeptRunning) => {}
-                    Ok(conn::InstallChoicesApplied::Waiting { config, tell }) => {
-                        let text = background_waits(config.as_deref());
-                        eprintln!("pluxy-app: {text}");
-                        if tell {
-                            #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
-                            confirmation::ui_notice(
-                                &choices,
-                                confirmation::escape_format_characters(&text),
-                            );
-                        }
-                    }
-                    Err(e) => {
-                        eprintln!("pluxy-app: keeping pluxy running as the setup asked: {e}")
-                    }
-                }
-                show_status(&choices, &v);
-                let _ = choices.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
-            });
             tray::build(&handle);
             let (plan, v) = {
                 let st = handle.state::<App>();
@@ -3622,9 +3700,6 @@ pub fn run() {
             };
             show_status(&handle, &v);
             recovery::schedule(handle.clone(), plan);
-            if let Some(pid) = handle.state::<App>().conn.grab().core_pid() {
-                eprintln!("pluxy-app: core started, pid {pid}");
-            }
             let managed = handle.state::<App>().conn.grab().mode() == Some(Mode::Managed);
             let silent = startup::wants_silent(
                 preferences,
@@ -3645,7 +3720,7 @@ pub fn run() {
             } else {
                 show_in_dock(&handle, false);
             }
-            settle_kept_key_after_window(&handle);
+            settle_after_window(&handle);
             updater::accepted(&handle, accepting);
             updater::record_started_from(&handle);
             #[cfg(feature = "native-test")]
@@ -3665,9 +3740,10 @@ pub fn run() {
                     close_requested(app);
                 }
                 WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
-                    if let Some(g) = window::current(window) {
-                        app.state::<App>().window.lock().unwrap().prefs.geometry = Some(g);
-                    }
+                    let st = app.state::<App>();
+                    let mut prefs = st.window.lock().unwrap().prefs;
+                    window::note(window, &mut prefs);
+                    st.window.lock().unwrap().prefs = prefs;
                 }
                 WindowEvent::Destroyed => {
                     #[cfg(any(target_os = "linux", windows, target_os = "macos"))]

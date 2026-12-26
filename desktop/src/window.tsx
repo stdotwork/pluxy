@@ -7,6 +7,7 @@ import {
   type ClosePromptKind,
   type Connection,
   connectionGet,
+  notificationsSet,
   type WindowPreferences,
   windowClose,
   windowGet,
@@ -35,6 +36,12 @@ export const CLOSING = {
   dontAsk: "Don't ask again",
   keepOpen: "Keep open",
   closeAndStop: "Close and stop pluxy",
+};
+
+export const NOTIFICATIONS = {
+  setting: "Notifications",
+  about:
+    "When a limit is nearly used up, an account is signed out, a computer asks to link, or a provider stops answering.",
 };
 
 const choicesFor = (quitStops: boolean) => [
@@ -99,12 +106,37 @@ export function CloseRow(props: { quitStops: boolean; window: ReturnType<typeof 
   return prefs ? <div data-part="window-preferences">{row}</div> : row;
 }
 
+export function NotificationsRow(props: { window: ReturnType<typeof useWindowPrefs> }) {
+  const { prefs, setPrefs } = props.window;
+  const setting = useSetting(prefs?.notifications, async (on) => {
+    if (on === undefined) return undefined;
+    setPrefs(await notificationsSet(on));
+    return undefined;
+  });
+  if (prefs?.notifications === undefined) return null;
+  return (
+    <SettingRow
+      name={NOTIFICATIONS.setting}
+      description={NOTIFICATIONS.about}
+      saving={setting.saving}
+      error={setting.error}
+    >
+      <Switch
+        label={NOTIFICATIONS.setting}
+        checked={setting.saving ? setting.value === true : prefs.notifications}
+        onChange={(on) => void setting.set(on)}
+      />
+    </SettingRow>
+  );
+}
+
 export function AppRows(props: { connection: Connection }) {
   const window = useWindowPrefs();
   return (
     <>
       <AppStartRows managed={props.connection.mode === "managed"} tray={window.prefs?.tray} />
       <CloseRow quitStops={quitStops(props.connection)} window={window} />
+      <NotificationsRow window={window} />
     </>
   );
 }

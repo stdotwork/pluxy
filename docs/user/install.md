@@ -1,8 +1,8 @@
 # Install pluxy
 
-pluxy has two parts you install separately: core, the `pluxy` program that runs the proxy and
-serves the web panel, and an optional Linux [desktop app](desktop-app.md) that manages a core on this
-computer or another one. To run pluxy before the first release, [build it from source](../../README.md#quick-start).
+pluxy has two parts: core, the `pluxy` program that runs the proxy and serves the web panel, and an
+optional Linux [desktop app](desktop-app.md), which brings a core of its own and can also manage one
+elsewhere. Install one or the other on a computer. To run pluxy before the first release, [build it from source](../../README.md#quick-start).
 
 ## Downloads
 
@@ -135,7 +135,7 @@ install it:
 | Other | `chmod +x` the AppImage, then run it. |
 
 The app needs WebKitGTK 4.1, GTK 3 and the Ayatana AppIndicator library; the `.deb` and `.rpm`
-packages pull them in. Open the app and connect it to your core. To update it, install the new
+packages pull them in. Open the app: it has a core inside and sets it up, or connects to one you have. To update it, install the new
 package the same way.
 
 ## Verify a download by hand
