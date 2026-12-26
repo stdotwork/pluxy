@@ -49,12 +49,16 @@ func (c *Core) failedOn(provider string, since time.Time) int {
 	failed := true
 	n := 0
 	for _, e := range c.usage.Events(usage.Filter{Failed: &failed}, 0, -1).Events {
-		ended := e.Timestamp.Add(time.Duration(e.LatencyMS) * time.Millisecond)
-		if !ended.Before(since.Truncate(time.Millisecond)) && failedBy(e, provider) {
+		if endedAfter(e, since) && failedBy(e, provider) {
 			n++
 		}
 	}
 	return n
+}
+
+func endedAfter(e usage.Event, since time.Time) bool {
+	latestEnd := e.Timestamp.Add(time.Duration(e.LatencyMS+1) * time.Millisecond)
+	return latestEnd.After(since)
 }
 
 func failedBy(e usage.Event, provider string) bool {
