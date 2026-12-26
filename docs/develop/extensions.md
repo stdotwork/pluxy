@@ -558,6 +558,11 @@ the piece handler. Declare `usage.read`, set `Since` and `Until` in the
 The SDK follows pages in sequence. Check the returned error before showing any totals.
 Core can only return requests still in its recent usage record.
 
+Copy [Top models today](../../extensions/daily-summary) for a ranked list or
+[Reply speed](../../extensions/reply-speed) for a time chart. Both run on demand. For a
+card with no process at all, [Quota by provider](../../extensions/quota-pool) needs only
+a manifest with `source` set to `quota.pool`.
+
 A piece is a small part of a page, such as a card on Home, that the panel and the app draw for your
 package with their own components and theme. You declare it in the manifest and say where its data
 comes from: core, for numbers core already has (your rules' and hooks' counts, quota), or your

@@ -24,10 +24,18 @@ Besides the providers:
 | Package | What it does |
 | --- | --- |
 | Secret guard (`pluxy/secret-guard`) | Removes API keys and access tokens from requests before they leave your computer |
+| Top models today (`pluxy/daily-summary`) | Home ranks your five most requested models since midnight. Pick one to see its failed requests, or all its requests if none failed |
+| Quota by provider (`pluxy/quota-pool`) | Home shows the average quota used by accounts with readings for each provider and limit, plus the next reset. Open Accounts to refresh readings |
+| Reply speed (`pluxy/reply-speed`) | Usage charts how long successful replies took to start over the last 24 hours. The median is the middle wait and 95% of waits were at or below the 95th percentile each hour |
 | Quota alerts (`pluxy/quota-alerts`) | Tells you when an account's limit is running low, used up and back |
 | Quota history (`pluxy/quota-history`) | Charts on each account's page how its limits filled and reset over the last 30 days |
 | Keep the prompt cache warm (`pluxy/cache-keeper`) | Keeps Claude chats' prompt cache from running out while you are away ([below](#keep-the-prompt-cache-warm)) |
 | Ollama Cloud (`pluxy/ollama-quota`), Z.ai (`pluxy/zai-quota`) | Show the quota of an Ollama Cloud or Z.ai GLM Coding Plan account. They serve no requests |
+
+Install these cards from **Extensions**. Top models today and Reply speed use only the recent
+requests pluxy still holds in memory. An early request may have dropped out even when it still
+counts in Usage totals. The day starts at midnight on the computer running pluxy. Missing token
+counts and missing start times are left out. Quota by provider runs no program.
 
 Setup suggests Secret guard and Keep the prompt cache warm. Packages that come with pluxy are updated
 together with it.
