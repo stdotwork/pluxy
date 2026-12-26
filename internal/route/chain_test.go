@@ -23,9 +23,9 @@ const (
 func chainAccounts() []Account {
 	claude := []ModelEntry{{Name: "opus"}, {Name: "sonnet"}}
 	return []Account{
-		{ID: "c1", Extension: claudeExt, Models: claude},
-		{ID: "c2", Extension: claudeExt, Models: claude},
-		{ID: "x1", Extension: codexExt, Models: []ModelEntry{{Name: "sol"}}},
+		{ID: "c1", Extension: claudeExt, Kind: protocol.CredentialOAuth, Models: claude},
+		{ID: "c2", Extension: claudeExt, Kind: protocol.CredentialOAuth, Models: claude},
+		{ID: "x1", Extension: codexExt, Kind: protocol.CredentialOAuth, Models: []ModelEntry{{Name: "sol"}}},
 	}
 }
 
@@ -752,7 +752,7 @@ func TestCodexNamesFollowRoutingProvider(t *testing.T) {
 
 func TestChainMovesOnAfterTimeoutsOnOneProvider(t *testing.T) {
 	timedOut := fail(llm.Error{Code: llm.CodeExtensionTimeout, Status: 504, Retryable: true, Scope: llm.ScopeEndpoint, Message: "upstream response header timeout"})
-	accounts := append(chainAccounts(), Account{ID: "c3", Extension: claudeExt, Models: []ModelEntry{{Name: "opus"}}})
+	accounts := append(chainAccounts(), Account{ID: "c3", Extension: claudeExt, Kind: protocol.CredentialOAuth, Models: []ModelEntry{{Name: "opus"}}})
 	h := newChainHarness(t, noBlocks(Config{Chains: opusChain(), Strategy: StrategyFillFirst}), accounts...)
 	for _, id := range []string{"c1", "c2", "c3"} {
 		h.on(id, timedOut)
@@ -768,7 +768,7 @@ func TestTimeoutsEndTheRequestAfterFourAcrossUpstreams(t *testing.T) {
 	ids := []string{"u1", "u2", "u3", "u4", "u5", "u6"}
 	var accounts []Account
 	for _, id := range ids {
-		accounts = append(accounts, Account{ID: id, ProxyURL: "http://proxy-" + id})
+		accounts = append(accounts, Account{ID: id, Kind: protocol.CredentialOAuth, ProxyURL: "http://proxy-" + id})
 	}
 	h := newHarness(t, noBlocks(Config{Strategy: StrategyFillFirst}), accounts...)
 	for _, id := range ids {

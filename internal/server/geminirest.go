@@ -145,7 +145,7 @@ func sendGeminiREST(w http.ResponseWriter, r *http.Request, g *Generation, held 
 	}
 	rr := g.routeRequest(r, req, raw)
 	rr.Endpoint = true
-	rr.Once = notIdempotent(call.Method)
+	rr.Once, rr.Free = notIdempotent(call.Method), costsNothing(call.Method)
 	g.keepToGemini(&rr, "")
 	if model == "" {
 		rr.AnyModel, rr.EveryKind = true, true

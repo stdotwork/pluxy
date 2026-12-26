@@ -31,6 +31,8 @@ func (s *sliceStream) Next() llm.Event {
 func (s *sliceStream) Close() {}
 
 func replyLimitOf(t *testing.T, limit int) {
+	t.Helper()
+	t.Setenv("PLUXY_TEST_NOT_PARALLEL", "1")
 	was := replyLimit
 	replyLimit = limit
 	t.Cleanup(func() { replyLimit = was })
@@ -38,7 +40,6 @@ func replyLimitOf(t *testing.T, limit int) {
 
 func TestGeminiNonStreamedReplySizeLimit(t *testing.T) {
 	replyLimitOf(t, 1<<20)
-	t.Parallel()
 	const (
 		path = "/v1beta/models/m1:generateContent"
 		req  = `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`

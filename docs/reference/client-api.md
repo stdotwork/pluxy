@@ -132,6 +132,17 @@ account](../user/accounts.md#who-may-use-an-account)). It never holds an upstrea
 | The provider refused the account's own key or sign-in | 503 `account_signed_out` with `X-Should-Retry: false`. The message names the account and says the tool's own key is fine |
 | Every account has run out of credit | 429 `model_cooldown`; the message holds what the provider said |
 | The provider is paused after repeated failures | 503 `provider_paused` with `Retry-After` |
+| The connection to the provider was lost before it answered, and it may have run the request | 503 `connection_lost` with `X-Should-Retry: false`: trying again may be paid for twice. A server without a key charges nothing, so there the request moves on, or ends as a plain 503 |
+| The provider did not answer a paid account's request in time, and no account covered by a plan or server without a key could answer it | 504 `paid_timeout` with `X-Should-Retry: false`: the provider may still run and charge for the first one, so sending it again may be charged again. Whether to is up to you |
+| The connection was lost and the provider did not run the request | pluxy sends it again itself. When that cannot connect either, 503 without `X-Should-Retry: false`: trying again is safe |
+
+On Linux pluxy can tell these two apart. On macOS and Windows it can only for a long request that was
+cut off while it was being sent, so there the first request after sleep or a change of network may end
+as `connection_lost`. Send it again yourself when paying twice does not matter.
+
+Codex 0.180 ignores `X-Should-Retry` and sends a 503 or 504 again up to 30 times. So Codex gets
+`connection_lost` and `paid_timeout` as a 400 with code `invalid_prompt`, which it shows and does not
+send again. The message is the same.
 
 With a usage-limit reply, Codex clients also get `X-Codex-*` limit headers and Anthropic clients
 `anthropic-ratelimit-unified-*` headers, so the tool can show its own usage-limit message. A successful

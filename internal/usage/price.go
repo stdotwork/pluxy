@@ -36,6 +36,15 @@ type Rates struct {
 	Reasoning    *float64 `json:"reasoning,omitempty"`
 }
 
+func (r Rates) Charges() bool {
+	for _, v := range []*float64{&r.Input, &r.Output, r.CacheRead, r.CacheWrite, r.CacheWrite1h, r.Reasoning} {
+		if v != nil && *v > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func (r Rates) Check() error {
 	for _, f := range []struct {
 		name string

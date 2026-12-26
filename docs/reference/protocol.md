@@ -208,7 +208,7 @@ extension.
 
 | Credential field | Meaning |
 | --- | --- |
-| `kind` | Required. `api_key`, `oauth`, or a kind of the provider's own. Core routes by it: without a fallback chain, a request moves only between accounts of one provider and one kind. Give a subscription's credential `oauth` (or a kind of your own) and a pay-per-use key `api_key`, however the person signed in |
+| `kind` | Required. `api_key`, `oauth`, or a kind of the provider's own. Core routes by it: without a fallback chain, a request moves only between accounts of one provider and one kind. Give a subscription's credential `oauth` (or a kind of your own) and a pay-per-use key `api_key`, however the person signed in. After a [timeout](#timeouts), core counts only `oauth` as covered by a plan, and `none` (a server that takes no key) as free |
 | `api_key` | For `api_key`: the key |
 | `access_token`, `refresh_token` | For `oauth`: the tokens |
 | `expires_at` | When the access token stops working, when known |
@@ -271,6 +271,7 @@ to `total_ms`. A `header_ms` the user set, on the account or for all, is always 
 
 - **Before the first response byte**, a timeout is retryable, although the upstream may still have
   run the request: report code `extension_timeout`, status 504, scope `endpoint`, `retryable` true.
+  Core sees to it that no request is [paid for twice](../internals/routing.md#when-a-request-moves-to-another-account).
   After it, a timeout is not retryable. Nor is one, even before the first byte, of a request the SDK
   sent again ([Dropped connections](#dropped-connections)).
 - **A connection that was made and then times out** (`ETIMEDOUT` on a read or write) counts as such a
@@ -291,9 +292,13 @@ any reply byte and the upstream cannot have run the first send.
   request took the connection (`sdk.NewClient`), as after a change of network, or when the server had
   closed an idle connection. On every system, an idle connection failed before the whole body had
   been handed over to send.
-- **Without that evidence it is not sent again.** The request fails and is not `retryable`: the
-  upstream may have run it, and billed it. macOS and Windows do not say what was acknowledged, so a
-  short request on a connection that died while idle fails there.
+- **Without that evidence it is not sent again**, since the upstream may have run it, and billed it.
+  The request fails as `unavailable`, not `retryable`, with `provider_code` `connection_lost`. Core
+  then tries no other account or pool member, and tells the client not to retry, unless the account is
+  a server without a key and its model has no price. The SDK sets the code itself, on an error the
+  handler returns without one.
+- **macOS and Windows do not say what was acknowledged.** So a short request on a connection that
+  died while idle, as after sleep or a change of network, is sent again on Linux and fails there.
 - **One doubt is left**: an upstream that received the request while every acknowledgement of it was
   lost. So once the second send has a connection, no connection error or timeout of the request is
   reported `retryable`. An answer to it, such as a 429, is reported as usual.

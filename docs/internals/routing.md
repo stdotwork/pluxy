@@ -84,6 +84,15 @@ the scope of the error they return (`sdk/statuserror.go`):
   account last for that model for up to a minute (`yield.go`).
 - A timeout before the first reply byte is safe to retry: at most twice per upstream, then the
   request goes to the next chain step, and at most four times in all (`pause.go`).
+- A provider may still run and charge for a request that timed out, so it is never paid for twice
+  (`paytwice.go`). Once it has timed out on a paid account, only accounts covered by a plan and servers
+  without a key may take it, for the rest of the request: no other paid account, no other pool member,
+  and no second try on the same one. A timeout on a plan or a server without a key may still move to a
+  paid account. When nothing allowed answers, it ends as `paid_timeout`, which tells the client not to
+  retry. Only an `oauth` credential counts as covered by a plan. With `spend_paid_usage` on it counts only while a usage reading shows room in its plan.
+  A server without a key has the credential kind `none` and no key in its headers. It counts as paid when
+  `models.prices` gives its model a price above zero. Token counts and lookups cost nothing and still
+  move on.
 - How long that is depends on what giving up would gain (`headerWaitMS` in `internal/host/proxy.go`): a
   minute when another account can take the request, 3 when the silence may be the model thinking, 5
   when nothing else can take it. A minute for all cut good requests, sent them twice and, with one
@@ -96,8 +105,11 @@ the scope of the error they return (`sdk/statuserror.go`):
   ([Dropped connections](../reference/protocol.md#dropped-connections)). So after a change of network
   the conversation keeps its prompt cache and the account is not rested. When that send cannot
   connect either, the request may move on. Once it has connected, a failure without an answer does
-  not move the request to another account. An answer such as a 429 or 503 still does, and a model
-  pool still goes to its next member.
+  not move the request to another account. An answer such as a 429 or 503 still does.
+- A model request whose connection was lost when the upstream may have run it (`connection_lost`)
+  ends there: no other account, stand-in or pool member gets it, so it is never paid for twice. A
+  token count, which costs nothing, still moves on. So does a request to a server without a key, unless
+  its model has a price, and its error then says nothing about paying twice.
 - Any other 5xx is not retried, because the upstream may have run the request and billed for it.
 - A 401 on a sign-in account first renews the credential and retries once.
 - A prompt over the model's context window fails that request alone and blocks nothing.

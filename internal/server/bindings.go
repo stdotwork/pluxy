@@ -152,6 +152,10 @@ func notIdempotent(method string) bool {
 	return method == http.MethodPost || method == http.MethodPatch
 }
 
+func costsNothing(method string) bool {
+	return method == http.MethodGet || method == http.MethodHead || method == http.MethodDelete
+}
+
 func notHereError(e *llm.Error) bool {
 	return e != nil && e.Code == llm.CodeUnsupported && (e.Status == http.StatusNotFound || e.Status == http.StatusMethodNotAllowed)
 }

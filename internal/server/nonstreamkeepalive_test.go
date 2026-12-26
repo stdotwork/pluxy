@@ -398,7 +398,7 @@ func newRoutedKeepOpenCore(t *testing.T, everyMS int64, cfg route.Config, replie
 	}
 	var accounts []route.Account
 	for _, id := range ids {
-		accounts = append(accounts, route.Account{ID: id, Extension: "test-ext"})
+		accounts = append(accounts, route.Account{ID: id, Extension: "test-ext", Kind: protocol.CredentialOAuth})
 	}
 	cfg.Strategy = route.StrategyFillFirst
 	router, err := route.New(cfg, accounts, attempt, c.state)

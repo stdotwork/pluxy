@@ -15,6 +15,7 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func TestRetryAfterOnUnavailable(t *testing.T) {
@@ -195,6 +196,25 @@ func TestAnAccountWaitingForItsHomeAnswers503WithRetryAfterInEachFormat(t *testi
 			if body.Error.Code != "waiting_for_home" || body.Error.Type != "server_error" {
 				t.Errorf("%s: body %s, want code waiting_for_home and type server_error", name, w.Body)
 			}
+		}
+	}
+}
+
+func TestATimedOutPaidRequestTellsTheClientNotToRetry(t *testing.T) {
+	for _, kind := range []string{protocol.CredentialAPIKey, protocol.CredentialOAuth} {
+		silent := func(context.Context) route.Stream {
+			return &sliceStream{evs: []llm.Event{{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeExtensionTimeout,
+				Status: http.StatusGatewayTimeout, Scope: llm.ScopeEndpoint, Retryable: true, Message: "nothing came"}}}}
+		}
+		c := newRoutedKeepOpenCore(t, 0, route.Config{}, map[string]func(context.Context) route.Stream{"a": silent}, "a")
+		if err := c.g.Router.SetAccounts([]route.Account{{ID: "a", Extension: "test-ext", Kind: kind}}, func(a, b *route.Account) bool { return false }); err != nil {
+			t.Fatal(err)
+		}
+		resp, body, _ := c.whole(t)
+		paid := kind == protocol.CredentialAPIKey
+		if resp.StatusCode != http.StatusGatewayTimeout || (resp.Header.Get("X-Should-Retry") == "false") != paid ||
+			strings.Contains(body, `"code":"paid_timeout"`) != paid || !strings.Contains(body, "nothing came") {
+			t.Errorf("%s: status %d, headers %v, body %s", kind, resp.StatusCode, resp.Header, body)
 		}
 	}
 }

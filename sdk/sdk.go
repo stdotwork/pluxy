@@ -1588,7 +1588,17 @@ func (s *Stream) ended() bool {
 }
 
 func retrySafeTimeout(ctx context.Context, e *llm.Error) *llm.Error {
-	if e == nil || e.Code == llm.CodeCancelled || !timeoutRecordFrom(ctx).wasCut() {
+	record := timeoutRecordFrom(ctx)
+	if e == nil || e.Code == llm.CodeCancelled {
+		return e
+	}
+	if record.lostAnswer() && e.Code == llm.CodeUnavailable && !e.Retryable && e.ProviderCode == "" {
+		lost := *e
+		lost.ProviderCode = llm.ProviderConnectionLost
+		lost.Message = llm.ConnectionLostWhy + strings.TrimPrefix(e.Message, "upstream unreachable: ")
+		return &lost
+	}
+	if !record.wasCut() {
 		return e
 	}
 	marked := *e
