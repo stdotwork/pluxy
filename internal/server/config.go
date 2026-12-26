@@ -41,6 +41,7 @@ type Config struct {
 	ClientKeyLabels       map[string]string          `json:"client_key_labels,omitempty"`
 	ClientKeyLimits       map[string]KeyLimit        `json:"client_key_limits,omitempty"`
 	QuotaKeys             []string                   `json:"quota_keys,omitempty"`
+	AgentPause            map[string]bool            `json:"agent_pause,omitempty"`
 	AgentKeys             []string                   `json:"agent_keys,omitempty"`
 	Extension             ExtensionConfig            `json:"extension"`
 	Extensions            map[string]ExtensionConfig `json:"extensions,omitempty"`

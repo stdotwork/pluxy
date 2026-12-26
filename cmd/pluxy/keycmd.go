@@ -376,7 +376,7 @@ func runQuotaKeyAdd(x *invocation) error {
 	var r management.NewClientKeyReply
 	return x.call(http.MethodPost, "/quota-keys", nil, body, &r, func() {
 		x.printf("%s\n", r.Value)
-		x.eprintf("It reads pluxy's quota and nothing else. pluxy key quota show %s prints it again; pluxy outside-tool shows the address to give with it.\n", r.Key.ID)
+		x.eprintf("It reads quota and today's usage totals. pluxy key quota show %s prints it again; pluxy outside-tool shows the address to give with it.\n", r.Key.ID)
 	})
 }
 
@@ -400,17 +400,37 @@ func runAgentKeySet(x *invocation) error {
 func runAgentKeyList(x *invocation) error {
 	var r management.ClientKeysReply
 	return x.call(http.MethodGet, "/agent-keys", nil, nil, &r, func() {
-		x.table(keyRows(r.Keys))
+		rows := keyRows(r.Keys)
+		rows[0] = append(rows[0], "ACCESS")
+		for i, k := range r.Keys {
+			access := "read"
+			if k.AllowPause {
+				access = "read + pause"
+			}
+			rows[i+1] = append(rows[i+1], access)
+		}
+		x.table(rows)
 	})
 }
 
 func runAgentKeyAdd(x *invocation) error {
 	var body any
-	if x.opts.label != "" {
+	if x.opts.allowPause {
+		body = map[string]any{"label": x.opts.label, "allow_pause": true}
+	} else if x.opts.label != "" {
 		body = map[string]string{"label": x.opts.label}
 	}
 	var r management.NewClientKeyReply
 	return x.call(http.MethodPost, "/agent-keys", nil, body, &r, func() {
+		if x.opts.allowPause {
+			if !r.Key.AllowPause {
+				x.eprintf("This core did not grant pause access. The new key is read-only.\n")
+			} else {
+				x.printf("%s\n", r.Value)
+				x.eprintf("This agent can read and pause accounts at %s/mcp. Paused accounts stay off until you enable them.\n", x.target.url)
+				return
+			}
+		}
 		x.printf("%s\n", r.Value)
 		x.eprintf("It reaches pluxy's read-only agent tools over HTTP and nothing else: give an agent the address %s/mcp (or the one its computer reaches pluxy at) and the header Authorization: Bearer <key>. pluxy key agent show %s prints it again.\n", x.target.url, r.Key.ID)
 	})

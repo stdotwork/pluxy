@@ -46,7 +46,7 @@ func main() {
 	case len(args) > 0 && isHelpFlag(args[0]):
 		os.Exit(runHelp(args[1:], os.Stdout, os.Stderr, os.Getenv))
 	case len(args) == 0 && isInteractive(os.Stdin) && stdoutIsTerminal(os.Stdout):
-		welcome(os.Stdout)
+		os.Exit(runHere(os.Stdout, os.Stderr, os.Getenv))
 	case len(args) == 0 || strings.HasPrefix(args[0], "-"):
 		serve(args)
 	case args[0] == "serve":

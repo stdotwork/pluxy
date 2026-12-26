@@ -26,7 +26,11 @@ if (url.searchParams.has("safe")) {
   history.replaceState(null, "", url);
 }
 const link = readSignInLink(location.hash);
-if (link.kind !== "none") history.replaceState(null, "", location.pathname + location.search);
+if (url.searchParams.has("access")) {
+  url.searchParams.delete("access");
+  url.hash = "/settings/access";
+  history.replaceState(null, "", url);
+} else if (link.kind !== "none") history.replaceState(null, "", location.pathname + location.search);
 
 function Panel(props: { signInReason?: string }) {
   const [reach, setReach] = useState<Reach>("unknown");

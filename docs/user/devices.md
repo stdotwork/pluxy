@@ -271,7 +271,7 @@ limits and ignores them.
 | Model names: `extensions.<id>.model_alias` and `extensions.<id>.excluded_models` | Home |
 | Installed extensions, their versions, and which are turned on | Home (extensions only the device has stay its own) |
 | `client_keys`, `quota_keys` | Both: the home's work beside the device's |
-| Everything else: `listen`, `tls`, `management_key`, `proxy_url`, `logs`, `usage`, `update`, `packages`, `tools`, `agent_keys`, prices, appearance | Device |
+| Everything else: `listen`, `tls`, `management_key`, `proxy_url`, `logs`, `usage`, `update`, `packages`, `tools`, `agent_keys`, `agent_pause`, prices, appearance | Device |
 
 The device applies the home's settings on top of its own config file and never writes them into
 it. Changing a managed setting on the device (`pluxy settings set routing.strategy=fill-first`,
