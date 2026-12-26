@@ -208,7 +208,10 @@ test("a tag spans providers, keeps pool status and limits actions to visible mat
   await expect(rows(page)).toHaveCount(14);
   await select(page).press("Enter");
   await pick(page, "Home").press("Space");
+  await page.setViewportSize({ width: 320, height: 800 });
+  const filterWidth = await filter.evaluate((el) => el.clientWidth);
   await filter.press("Enter");
+  expect(await filter.evaluate((el) => el.clientWidth)).toBe(filterWidth);
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(rows(page)).toHaveCount(3);

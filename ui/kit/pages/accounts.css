@@ -342,7 +342,7 @@
   }
 
   @container (max-width: 620px) {
-    .accounts-tools:has(.b-select + .b-select) > .b-select {
+    .accounts-tools:has(.b-select ~ .b-select) > .b-select {
       flex-basis: 45%;
     }
   }
