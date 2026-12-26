@@ -24,7 +24,7 @@ import { DAY_MS, historySpan, limitHistory, WEEK_MS, weekBars } from "./accountP
 import { Callout, kindIcon, kindLine, LimitList } from "./accountParts";
 import type { Line } from "./accounts.helpers";
 import type { TestState } from "./accountTest";
-import { clientNames } from "./accountTools";
+import { clientNames, ModelRate } from "./accountTools";
 import { Panel, Section } from "./detailPane";
 import { count, Hours } from "./devicesMap";
 import { slug } from "./requestsRunning";
@@ -220,7 +220,8 @@ function Models(props: { account: Account }) {
   useAgain(models.reload, `${a.version ?? ""}/${a.updated_at ?? ""}`);
   const [all, setAll] = useState(false);
   const ids = accountIdentities(a);
-  const names = clientNames((models.data?.models ?? []).filter((m) => !m.excluded)).map((n) => n.name);
+  const served = (models.data?.models ?? []).filter((m) => !m.excluded);
+  const names = clientNames(served);
   const shown = all ? names : names.slice(0, MODELS_SHOWN);
   return (
     <Section title={t("models")} end={names.length > 0 && <span class="dpane-total">{names.length}</span>}>
@@ -237,9 +238,10 @@ function Models(props: { account: Account }) {
       ) : (
         <>
           <ul class="ap-models">
-            {shown.map((name) => (
-              <li key={name} class="mono">
-                {p.text(name, ids)}
+            {shown.map(({ name, members }) => (
+              <li key={name}>
+                <span class="mono">{p.text(name, ids)}</span>
+                <ModelRate models={served} members={members} />
               </li>
             ))}
           </ul>

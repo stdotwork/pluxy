@@ -65,12 +65,28 @@ Run `pluxy spending` to check what each limit has left and when it resets. For s
 
 ## What requests cost
 
-pluxy prices each request with the models.dev catalogue, refreshed once a day:
+In **Accounts**, open an account and look under **Models it serves**. Each model lists the
+input and output prices per million tokens, any separate rates and the source, or why there’s no
+price. For a local model you know is free, set both prices to zero.
 
-- `COST` is what requests on API keys cost.
+A cost reported by the provider takes precedence. Otherwise pluxy uses a price you set, then the
+models.dev catalogue, refreshed once a day. A new model can pick up prices on the next refresh.
+An OpenAI-compatible endpoint may charge a different price from OpenAI for the same name, so it
+needs a reported cost or your own rates.
+
+- `COST` includes API keys, Vertex service accounts and paid extra usage when the provider’s quota reading shows the plan has run out.
 - `SUB AT API PRICES` is what requests on subscriptions would have cost at the provider's API prices.
   Your subscription did not charge it.
 - `no price` means pluxy has no price for the model.
+
+Open a request for the applied rates. For example, a Claude Sonnet 4.6 request with 4,000
+ordinary input tokens, 10,000 cache reads, 4,000 five-minute writes, 2,000 one-hour writes,
+1,000 output tokens and two web searches costs an estimated $0.077. The [provider
+rates](https://platform.claude.com/docs/en/about-claude/pricing) give $0.012 + $0.003 +
+$0.015 + $0.012 + $0.015 + $0.020. The 2,000 long writes are part of the 6,000 writes.
+
+The [pricing checks](../internals/pricing.md) list the other examples and where an estimate
+can be incomplete.
 
 To price a model the catalogue does not know, such as one on an OpenAI-compatible service, set your
 own price in US dollars per million tokens. It applies to requests recorded from then on.

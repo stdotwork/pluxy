@@ -38,6 +38,9 @@ export interface UsageEvent {
   latency_ms: number;
   ttft_ms?: number;
   account_kind?: string;
+  paid_extra?: boolean;
+  service_tier?: string;
+  cost_reason?: string;
   tokens: UsageTokens;
   cost_usd?: number;
   cost_missing?: "no_price" | "no_tokens";
@@ -50,6 +53,7 @@ export interface PriceRates {
   output: number;
   cache_read?: number;
   cache_write?: number;
+  cache_write_1h?: number;
   reasoning?: number;
 }
 
@@ -57,6 +61,9 @@ export interface AppliedPrice extends PriceRates {
   model: string;
   source: string;
   above_tokens?: number;
+  multiplier?: number;
+  tools_usd?: number;
+  media_usd?: number;
 }
 
 export interface UsageTried {

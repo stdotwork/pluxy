@@ -19,7 +19,7 @@ const t = strings("usage.cards", {
   paid: "Paid and included",
   perUse: "Costs per use",
   inPlan: "Included in plan",
-  perUseAbout: "Paid with an API key, estimated from the prices pluxy knows.",
+  perUseAbout: "Estimated charges for API accounts and paid extra usage.",
   inPlanAbout: "What your subscriptions covered, at API prices. You do not pay this.",
   noCost: "No request in this time has a known price.",
   others: { one: "and 1 other account", other: "and {count} other accounts" },

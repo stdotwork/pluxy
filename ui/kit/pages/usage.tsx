@@ -107,7 +107,7 @@ const t = strings("usage", {
   against: "Against {before}",
   cached: "{percent}% read from cache",
   noPrice: "No known price",
-  perUseHelp: "Requests paid with an API key, estimated from the prices pluxy knows.",
+  perUseHelp: "Estimated charges for API accounts and paid extra usage.",
   inPlanHelp: "What your subscriptions covered, estimated at API prices. You do not pay this.",
   noRecord: "No full record from {before} to compare with",
   unpriced: {

@@ -8,6 +8,10 @@ const t = strings("parts.cost", {
   rateOut: "{rate} out",
   rateCached: "{rate} cached",
   rateCacheWrite: "{rate} cache writes",
+  rateHour: "{rate} one-hour cache writes",
+  tools: "{amount} for tools",
+  media: "{amount} for media above the text rate",
+  multiplier: "{factor}× service rate",
   rateReasoning: "{rate} thinking",
   above: "the rate for prompts over {tokens} tokens",
   from: "from {source}",
@@ -41,9 +45,14 @@ export type RequestCost =
   | { kind: "unpriced" }
   | { kind: "none" };
 
-export function requestCost(e: Pick<UsageEvent, "cost_usd" | "cost_missing" | "account_kind">): RequestCost {
+export const coveredByPlan = (e: Pick<UsageEvent, "account_kind" | "paid_extra">) =>
+  e.account_kind === "oauth" && !e.paid_extra;
+
+export function requestCost(
+  e: Pick<UsageEvent, "cost_usd" | "cost_missing" | "account_kind" | "paid_extra">,
+): RequestCost {
   if (e.cost_usd !== undefined)
-    return e.account_kind === "oauth"
+    return coveredByPlan(e)
       ? { kind: "subscription", usd: e.cost_usd }
       : { kind: "charged", usd: e.cost_usd };
   return e.cost_missing === "no_price" ? { kind: "unpriced" } : { kind: "none" };
@@ -58,8 +67,16 @@ export function priceText(p: AppliedPrice): string {
   const rates = [t("rateIn", { rate: rate.format(p.input) }), t("rateOut", { rate: rate.format(p.output) })];
   if (p.cache_read !== undefined) rates.push(t("rateCached", { rate: rate.format(p.cache_read) }));
   if (p.cache_write !== undefined) rates.push(t("rateCacheWrite", { rate: rate.format(p.cache_write) }));
+  if (p.cache_write_1h !== undefined) rates.push(t("rateHour", { rate: rate.format(p.cache_write_1h) }));
   if (p.reasoning !== undefined) rates.push(t("rateReasoning", { rate: rate.format(p.reasoning) }));
   const base = t("perMillion", { rates: rates.join(" · ") });
   const tier = p.above_tokens ? `, ${t("above", { tokens: p.above_tokens.toLocaleString() })}` : "";
-  return `${base}${tier}, ${t("from", { source: p.source })}`;
+  return [
+    `${base}${tier}, ${t("from", { source: p.source })}`,
+    p.multiplier && t("multiplier", { factor: p.multiplier }),
+    p.media_usd && t("media", { amount: exactMoney(p.media_usd) }),
+    p.tools_usd && t("tools", { amount: exactMoney(p.tools_usd) }),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }

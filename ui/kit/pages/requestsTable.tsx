@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import type { ClientKey, Package, UsageEvent } from "../api";
 import { Icon } from "../icons";
 import { ProviderMark, ResultMark, requestSource, timeTaken } from "../parts";
-import { exactMoney, money, type RequestCost, requestCost } from "../parts/cost";
+import { exactMoney, type RequestCost, requestCost } from "../parts/cost";
 import { usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
@@ -27,7 +27,7 @@ const t = strings("requests.table", {
   noPrice: "No price: pluxy knows no price for this model",
   noTokens: "No tokens reported",
   covered: "{amount} at API prices, covered by your subscription",
-  charged: "{amount}, charged to an API key",
+  charged: "{amount}, paid per use",
   firstToken: "First token after {time}",
   average: "avg {time}",
   times: "×{count}",
@@ -147,7 +147,7 @@ function CostText(props: { cost: RequestCost }) {
   const { cost } = props;
   switch (cost.kind) {
     case "charged":
-      return <span title={t("charged", { amount: exactMoney(cost.usd) })}>{money(cost.usd)}</span>;
+      return <span title={t("charged", { amount: exactMoney(cost.usd) })}>{exactMoney(cost.usd)}</span>;
     case "subscription":
       return (
         <span
@@ -155,7 +155,7 @@ function CostText(props: { cost: RequestCost }) {
           data-cost="subscription"
           title={t("covered", { amount: exactMoney(cost.usd) })}
         >
-          {money(cost.usd)}
+          {exactMoney(cost.usd)}
         </span>
       );
     case "unpriced":

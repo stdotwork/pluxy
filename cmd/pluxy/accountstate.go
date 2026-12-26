@@ -206,7 +206,7 @@ func runAccountModels(x *invocation) error {
 		if r.From != "" {
 			x.printf("from: %s\n", x.cell(r.From))
 		}
-		rows := [][]string{{"ID", "NAMES", "OWNED BY", "CONTEXT", "MAX OUTPUT", "EXCLUDED"}}
+		rows := [][]string{{"ID", "NAMES", "OWNED BY", "CONTEXT", "MAX OUTPUT", "EXCLUDED", "USD / 1M IN, OUT"}}
 		for _, m := range r.Models {
 			names := strings.Join(m.Names, ",")
 			if names == "" {
@@ -227,7 +227,11 @@ func runAccountModels(x *invocation) error {
 			if maxOut > 0 {
 				outStr = strconv.Itoa(maxOut)
 			}
-			rows = append(rows, []string{m.ID, names, dash(m.OwnedBy), ctxStr, outStr, yesNo(m.Excluded)})
+			rate := m.PriceMissing
+			if m.Price != nil {
+				rate = usd(m.Price.Input) + ", " + usd(m.Price.Output)
+			}
+			rows = append(rows, []string{m.ID, names, dash(m.OwnedBy), ctxStr, outStr, yesNo(m.Excluded), dash(rate)})
 		}
 		x.table(rows)
 	})

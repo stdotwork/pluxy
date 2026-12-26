@@ -23,7 +23,7 @@ const t = strings("home.today", {
   inPlan: "Included in plan",
   failed: "Failed",
   about: "≈ {amount}",
-  perUseHelp: "Requests paid with an API key, estimated from the prices pluxy knows.",
+  perUseHelp: "Estimated charges for API accounts and paid extra usage.",
   inPlanHelp: "What your subscriptions covered, estimated at API prices. You do not pay this.",
   more: "{percent}% up on yesterday",
   less: "{percent}% down on yesterday",

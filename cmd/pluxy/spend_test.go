@@ -13,7 +13,7 @@ func TestCostShownSaysSubscriptionAndMissingPrice(t *testing.T) {
 		e    usage.Event
 		want string
 	}{
-		{usage.Event{CostUSD: &small}, "<$0.0001"},
+		{usage.Event{CostUSD: &small}, "$0.0000123"},
 		{usage.Event{CostUSD: &big, AccountKind: "oauth"}, "$1.50 sub"},
 		{usage.Event{CostMissing: usage.MissingPrice}, "no price"},
 		{usage.Event{CostMissing: usage.MissingTokens}, "-"},
@@ -27,11 +27,11 @@ func TestCostShownSaysSubscriptionAndMissingPrice(t *testing.T) {
 
 func TestCostLineNamesBothSumsUnpricedAndFirstToken(t *testing.T) {
 	got := costLine(usage.Totals{CostUSD: 0.42, SubscriptionCostUSD: 3.1, Unpriced: 2, AverageTTFTMS: 840, TTFTRequests: 5})
-	want := "cost $0.42 on API keys, $3.10 at API prices, covered by your subscriptions; 2 requests have no known price, so no cost; first token after 840 ms on average"
+	want := "cost $0.42 paid per use, $3.10 at API prices, covered by your subscriptions; 2 requests have no known price, so no cost; first token after 840 ms on average"
 	if got != want {
 		t.Errorf("costLine = %q, want %q", got, want)
 	}
-	if got := costLine(usage.Totals{Unpriced: 1}); got != "cost $0.00 on API keys, $0.00 at API prices, covered by your subscriptions; 1 request has no known price, so no cost" {
+	if got := costLine(usage.Totals{Unpriced: 1}); got != "cost $0.00 paid per use, $0.00 at API prices, covered by your subscriptions; 1 request has no known price, so no cost" {
 		t.Errorf("costLine = %q", got)
 	}
 }
@@ -57,10 +57,10 @@ func TestSpendCellsSayNoPriceInsteadOfZero(t *testing.T) {
 	}
 }
 
-func TestUSDShowsCentsAndMoreOnlyBelowACent(t *testing.T) {
+func TestUSDKeepsAllRecordedDigits(t *testing.T) {
 	for v, want := range map[float64]string{
-		0: "$0.00", 25: "$25.00", 0.5: "$0.50", 0.015022: "$0.02", 0.01: "$0.01", 1234.5: "$1,234.50",
-		0.0042: "$0.0042", 0.005: "$0.0050", 0.0000123: "<$0.0001", -3: "-$3.00",
+		0: "$0.00", 25: "$25.00", 0.5: "$0.50", 0.015022: "$0.015022", 0.01: "$0.01", 1234.5: "$1,234.50",
+		0.0042: "$0.0042", 0.005: "$0.005", 0.0000123: "$0.0000123", -3: "-$3.00",
 	} {
 		if got := usd(v); got != want {
 			t.Errorf("usd(%v) = %q, want %q", v, got, want)

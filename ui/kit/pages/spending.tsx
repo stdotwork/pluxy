@@ -76,7 +76,7 @@ export function Spending(props: { accounts?: Account[]; keys?: ClientKey[]; name
     ) : null;
   const targets: Pick<Limit, "by" | "id">[] = [
     ...(props.accounts ?? [])
-      .filter((a) => billingOf(a) === "paid")
+      .filter((a) => billingOf(a) === "paid" || a.spend_paid_usage)
       .map((a) => ({ by: "account" as const, id: a.id })),
     ...(props.keys ?? []).map((k) => ({ by: "key" as const, id: k.id })),
   ];
