@@ -375,7 +375,7 @@ export function RequestsPage() {
   useEffect(() => () => clearTimeout(leave.current), []);
 
   const inView = useInView(listTop);
-  const atTop = inView();
+  const atTop = inView.known();
   const catchUp = async () => {
     if (arrived.current || list?.key !== key) return;
     const mine = run.current;
@@ -387,6 +387,7 @@ export function RequestsPage() {
     if (why !== undefined || !body) return setFailure(why ?? "");
     setFailure(undefined);
     setOff(body.enabled === false);
+    inView.measure();
     setList((l) => (l?.key === key ? { ...l, ...caughtUp(l, body), stale: false, at: Date.now() } : l));
   };
   const following = useCoreEvents(["request.finished"], (signal) => {
@@ -400,7 +401,7 @@ export function RequestsPage() {
       setFailedSeen((s) => (s?.key === everyFailed ? { ...s, events: withNewer(s.events, [event]) } : s));
     if (!matchesFilters(event, coreFilter())) return;
     arrived.current?.push(event);
-    const free = inView() && open === undefined;
+    const free = inView.measure() && open === undefined;
     setList((l) => {
       if (l?.key !== key) return l;
       const next = { ...l, rows: withNewer(l.rows, [event]), at: Date.now() };

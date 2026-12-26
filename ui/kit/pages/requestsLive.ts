@@ -90,6 +90,10 @@ export function useRunning(active: boolean): { requests: ActiveRequest[]; reload
   const reading = useRef<Promise<boolean>>(undefined);
   const soon = useRef<ReturnType<typeof setTimeout>>(undefined);
   const live = useRef(true);
+  const forgetFinished = () => {
+    const since = Date.now() - FINISHED_MEMORY_MS;
+    for (const [id, at] of finished.current) if (at < since) finished.current.delete(id);
+  };
   const readRunning = useCallback(async (): Promise<boolean> => {
     during.current = [];
     const control = new AbortController();
@@ -102,8 +106,7 @@ export function useRunning(active: boolean): { requests: ActiveRequest[]; reload
       }
       const list = r.body?.requests;
       if (problem(r) !== undefined || !Array.isArray(list)) return !isUnanswered(r);
-      const since = Date.now() - FINISHED_MEMORY_MS;
-      for (const [id, at] of finished.current) if (at < since) finished.current.delete(id);
+      forgetFinished();
       const known = new Set(list.map((x) => x.id));
       setRunning(
         [...list, ...during.current.filter((x) => !known.has(x.id))].filter(
@@ -147,7 +150,9 @@ export function useRunning(active: boolean): { requests: ActiveRequest[]; reload
     if (soon.current !== undefined) return;
     soon.current = setTimeout(() => {
       soon.current = undefined;
-      void load();
+      during.current = during.current.filter((x) => !finished.current.has(x.id));
+      if (during.current.length > 0) return void load();
+      forgetFinished();
     }, RUNNING_SETTLE_MS);
   };
   const following = useCoreEvents(["request.started", "request.finished"], (signal: EventSignal) => {
@@ -171,7 +176,7 @@ export function useRunning(active: boolean): { requests: ActiveRequest[]; reload
   return { requests: active ? running : [], reload: loadAfter };
 }
 
-export function useInView(el: HTMLElement | null): () => boolean {
+export function useInView(el: HTMLElement | null): { known: () => boolean; measure: () => boolean } {
   const watched = useRef<{ el: HTMLElement | null; seen?: boolean }>({ el });
   if (watched.current.el !== el) watched.current = { el };
   const [, setSeen] = useState(true);
@@ -185,5 +190,10 @@ export function useInView(el: HTMLElement | null): () => boolean {
     watch.observe(el);
     return () => watch.disconnect();
   }, [el]);
-  return () => watched.current.seen ?? isInView(watched.current.el);
+  const measure = () => {
+    const seen = isInView(watched.current.el);
+    watched.current.seen = seen;
+    return seen;
+  };
+  return { known: () => watched.current.seen ?? isInView(watched.current.el), measure };
 }
