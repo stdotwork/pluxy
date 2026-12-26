@@ -544,6 +544,10 @@ export function Shell(props: {
     setReason(t("refused"));
     setSignedIn(false);
   }, [host]);
+  useEffect(
+    () => (signedIn ? host.onSessionEnded?.(unauthorized) : undefined),
+    [signedIn, host, unauthorized],
+  );
   const extensionsChanged = useCallback(() => {
     setUiVersion((n) => n + 1);
     void themes.refresh();

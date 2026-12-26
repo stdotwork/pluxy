@@ -57,8 +57,10 @@ reported by the browser, the address it signed in from, when it signed in and it
 last contact. A proxy can hide the address. People use the same management key,
 so a device name cannot tell you which person signed in.
 
-Choose **Sign out** to end that session, including other tabs sharing it. If someone
-else knows your key, replace it under **Signing in**. **Failed sign-ins** shows the
+Choose **Sign out** to end that session, including other tabs sharing it.
+The server stops access immediately. An open panel returns to sign-in on its
+next check, usually within 15 seconds. A sleeping or offline tab has to reconnect
+first. If someone else knows your key, replace it under **Signing in**. **Failed sign-ins** shows the
 last 20 refused attempts since startup. The CLI equivalents are `pluxy panel sessions`
 and `pluxy panel sign-out <id>`.
 

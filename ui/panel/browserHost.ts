@@ -84,6 +84,7 @@ export function browserHost(options?: {
   let rotatedKey: string | undefined;
   let keyChanges = 0;
   let storedKeyWrites = 0;
+  const sessionWatchers = new Set<() => void>();
   const keyWatchers = new Set<() => void>();
   function useKey(candidate: string) {
     key = candidate;
@@ -298,8 +299,12 @@ export function browserHost(options?: {
         reply = await send<T>(method, path, body, usedKey, ifMatch, signal);
       }
     }
-    if (reply.status === 401) rejectedKey = usedKey;
-    else if (reply.status !== 0) accepted(usedKey);
+    if (reply.status === 401 && usedKey === key) {
+      rejectedKey = usedKey;
+      if (path === "/status") {
+        for (const ended of sessionWatchers) ended();
+      }
+    } else if (reply.status !== 0) accepted(usedKey);
     return reply;
   }
 
@@ -474,6 +479,10 @@ export function browserHost(options?: {
     },
     stream,
     signedIn: () => key !== null,
+    onSessionEnded(ended) {
+      sessionWatchers.add(ended);
+      return () => sessionWatchers.delete(ended);
+    },
     async managementRefusal() {
       if (servedFromLoopback()) return undefined;
       const r = await send("GET", "/status", undefined, undefined);

@@ -29,6 +29,8 @@ test("Access shows a refused sign-in and can end one remembered browser session"
     await expect(buttons).toHaveCount(2);
     await buttons.last().click();
     await expect(buttons).toHaveCount(1);
+    await expect(phone.getByLabel("Management key")).toBeVisible({ timeout: 25000 });
+    expect(await phone.evaluate(() => localStorage.getItem("pluxy.session"))).toBeNull();
     await phone.reload();
     await expect(phone.getByLabel("Management key")).toBeVisible();
     await expect(browsers.getByText("This browser")).toBeVisible();

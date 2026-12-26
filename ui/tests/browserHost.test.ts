@@ -1055,3 +1055,22 @@ test("a call given an abort signal stops its fetch when aborted, and that is not
   expect(await read).toEqual({ status: 0 });
   expect(heard).toEqual([]);
 });
+
+test("a rejected status check ends the active session but losing contact keeps it", async () => {
+  const local = new MemoryStorage();
+  local.setItem("pluxy.session", crypto.randomUUID());
+  const { host } = tab(local);
+  const stop = host.onSessionEnded?.(() => host.signOut());
+  let offline = true;
+  globalThis.fetch = (async (_url) => {
+    if (offline) throw new TypeError("offline");
+    return response(401);
+  }) as typeof fetch;
+  await host.call("GET", "/status");
+  expect(host.signedIn()).toBe(true);
+  offline = false;
+  await host.call("GET", "/status");
+  expect(host.signedIn()).toBe(false);
+  expect(local.getItem("pluxy.session")).toBeNull();
+  stop?.();
+});
