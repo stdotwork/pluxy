@@ -17,7 +17,7 @@ const t = strings("requests.chart", {
 const HEIGHT = 112;
 const FEWEST_DAYS = 7;
 
-export function firstShown(total: readonly number[], filters: Filters): number {
+export function firstShown(total: readonly number[], filters: Pick<Filters, "within" | "since">): number {
   if (filters.within || filters.since) return 0;
   const first = total.findIndex((n) => n > 0);
   return Math.max(0, Math.min(first, total.length - FEWEST_DAYS));
