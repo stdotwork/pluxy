@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/internal/route"
-	"github.com/stdotwork/pluxy/internal/testenv"
 	"github.com/stdotwork/pluxy/sdk/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/sdk/format/geminigenerate"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -31,14 +30,21 @@ func (s *sliceStream) Next() llm.Event {
 
 func (s *sliceStream) Close() {}
 
+func replyLimitOf(t *testing.T, limit int) {
+	was := replyLimit
+	replyLimit = limit
+	t.Cleanup(func() { replyLimit = was })
+}
+
 func TestGeminiNonStreamedReplySizeLimit(t *testing.T) {
-	testenv.SkipUnderRace(t)
+	replyLimitOf(t, 1<<20)
+	t.Parallel()
 	const (
 		path = "/v1beta/models/m1:generateContent"
 		req  = `{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`
 	)
-	halfPlus := MaxResponseBody/2 + 4<<20
-	overLimit := MaxResponseBody + 1<<20
+	halfPlus := replyLimit/2 + 32<<10
+	overLimit := replyLimit + 8<<10
 
 	serveEvents := func(t *testing.T, evs []llm.Event) (int, []byte) {
 		t.Helper()
@@ -127,13 +133,13 @@ func TestGeminiNonStreamedReplySizeLimit(t *testing.T) {
 		if status != http.StatusBadGateway {
 			t.Fatalf("status = %d, want %d: %s", status, http.StatusBadGateway, body)
 		}
-		if !strings.Contains(string(body), "larger than 128 MiB") {
+		if !strings.Contains(string(body), "larger than 1 MiB") {
 			t.Errorf("error body = %s, want size limit message", body)
 		}
 	})
 
 	t.Run("streamed chunks over limit are refused", func(t *testing.T) {
-		part := strings.Repeat("b", MaxResponseBody/2+1<<20)
+		part := strings.Repeat("b", replyLimit/2+8<<10)
 		d := geminigenerate.NewStreamDecoder()
 		var evs []llm.Event
 		for _, chunk := range []string{
@@ -155,13 +161,14 @@ func TestGeminiNonStreamedReplySizeLimit(t *testing.T) {
 		if status != http.StatusBadGateway {
 			t.Fatalf("status = %d, want %d: %s", status, http.StatusBadGateway, body)
 		}
-		if !strings.Contains(string(body), "larger than 128 MiB") {
+		if !strings.Contains(string(body), "larger than 1 MiB") {
 			t.Errorf("error body = %s, want size limit message", body)
 		}
 	})
 }
 
 func TestNonStreamedReplySizeIsCountedOnceAfterEscaping(t *testing.T) {
+	replyLimitOf(t, 1<<20)
 	serve := func(t *testing.T, path, req string, evs []llm.Event) (int, []byte) {
 		t.Helper()
 		c := newRequestsCore(t)
@@ -182,7 +189,7 @@ func TestNonStreamedReplySizeIsCountedOnceAfterEscaping(t *testing.T) {
 
 	t.Run("a native Messages reply above half the limit is sent", func(t *testing.T) {
 		raw := `{"id":"m","type":"message","role":"assistant","model":"m1","content":[{"type":"text","text":"` +
-			strings.Repeat("a", MaxResponseBody/2+4<<20) + `"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`
+			strings.Repeat("a", replyLimit/2+32<<10) + `"}],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`
 		evs, err := anthropicmessages.DecodeResponse([]byte(raw), false)
 		if err != nil {
 			t.Fatal(err)
@@ -195,13 +202,13 @@ func TestNonStreamedReplySizeIsCountedOnceAfterEscaping(t *testing.T) {
 
 	t.Run("a reply that escaping takes over the limit is refused", func(t *testing.T) {
 		raw := `{"responseId":"g","modelVersion":"m1","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"` +
-			strings.Repeat("<", MaxResponseBody/5) + `"}]},"finishReason":"STOP"}]}`
+			strings.Repeat("<", replyLimit/5) + `"}]},"finishReason":"STOP"}]}`
 		evs, err := geminigenerate.DecodeResponse([]byte(raw))
 		if err != nil {
 			t.Fatal(err)
 		}
 		status, body := serve(t, "/v1/chat/completions", `{"model":"m1","messages":[{"role":"user","content":"hi"}]}`, evs)
-		if status != http.StatusBadGateway || !strings.Contains(string(body), "larger than 128 MiB") {
+		if status != http.StatusBadGateway || !strings.Contains(string(body), "larger than 1 MiB") {
 			t.Fatalf("status = %d, %d-byte body, want 502 and the size limit message: %.300s", status, len(body), body)
 		}
 	})

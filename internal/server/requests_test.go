@@ -201,6 +201,7 @@ const heldChatBody = `{"model":"m1","messages":[{"role":"user","content":"hi"}]}
 const heldChatStreamBody = `{"model":"m1","stream":true,"messages":[{"role":"user","content":"hi"}]}`
 
 func TestRequestsListsEveryClientRoute(t *testing.T) {
+	t.Parallel()
 	type route struct {
 		path, body, model, format string
 		stream                    bool
@@ -285,6 +286,7 @@ func TestRequestsListsEveryClientRoute(t *testing.T) {
 }
 
 func TestRequestsEmptyAfterEveryEnding(t *testing.T) {
+	t.Parallel()
 	readChunk := func(t *testing.T, r *bufio.Reader, want string) string {
 		t.Helper()
 		var got strings.Builder
@@ -779,6 +781,7 @@ func TestRequestsKeepNoClientKey(t *testing.T) {
 }
 
 func TestRequestsCancelDuringBodyRead(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		h2   bool
@@ -1005,6 +1008,7 @@ func TestRequestsCancelWebSocketSessionTurn(t *testing.T) {
 }
 
 func TestRequestsCancelAtBodyEndLeavesConnectionUsable(t *testing.T) {
+	t.Parallel()
 	const workers, rounds = 8, 60
 	var wg sync.WaitGroup
 	var cancelled, poisoned atomic.Int64

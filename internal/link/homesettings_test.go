@@ -32,6 +32,7 @@ func (l *settingsLog) last() HomeSettings {
 }
 
 func TestTheHomeSendsItsSettingsAndTheDeviceKeepsThemUntilTheLinkEnds(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	var got settingsLog
 	p.node.OnSettings(got.record)
