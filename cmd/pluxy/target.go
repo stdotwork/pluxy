@@ -532,6 +532,13 @@ func quoteArg(s string) string {
 	return s
 }
 
+func (t target) startCommand() string {
+	if t.config == "" || t.configFrom == fromHome {
+		return "pluxy start"
+	}
+	return "pluxy start --config " + quoteArg(t.config)
+}
+
 func (t target) configName() string {
 	switch t.configFrom {
 	case fromHome:

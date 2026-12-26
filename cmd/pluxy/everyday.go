@@ -94,6 +94,11 @@ func runStart(x *invocation) error {
 		return x.emit("{\"url\":%s,\"already_running\":false}\n", strconv.Quote(st.URL))
 	}
 	x.sayStarted(st)
+	var r management.AccountsReply
+	if _, err := x.client.Call(x.ctx, http.MethodGet, "/accounts", nil, nil, &r); err == nil && len(r.Accounts) > 0 {
+		x.printf("It has %s. pluxy shows what is going on.\n", countOf(len(r.Accounts), "account", "accounts"))
+		return nil
+	}
 	x.printf("Next: pluxy setup adds accounts and connects your coding tools.\n")
 	return nil
 }

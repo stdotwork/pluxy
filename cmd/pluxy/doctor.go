@@ -280,7 +280,7 @@ func (x *invocation) examineCore() (found []finding, runs bool) {
 	}
 	why := "Nothing answers at its address."
 	if x.target.notStarted {
-		why = "It has not started on this computer yet."
+		why = "It is stopped, or has not been started yet."
 	}
 	if last := x.lastFault(path); last != "" {
 		why = "The last problem in its log: " + last
