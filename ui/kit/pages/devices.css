@@ -114,6 +114,23 @@
     margin-bottom: calc(var(--s) * 2);
   }
 
+  .device-guest {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: calc(var(--s) * 3);
+    width: min(28rem, 76vw);
+    overflow-wrap: anywhere;
+  }
+
+  .device-guest p,
+  .device-guest .notice {
+    margin: 0;
+  }
+
+  .device-guest .tools-new {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .devices-count {
     color: var(--px-color-text);
     font-weight: var(--px-font-weight-strong);

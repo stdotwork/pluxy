@@ -33,6 +33,7 @@ import { type LentRow, linkAddress, linkingNow } from "./devices.helpers";
 import { ComputerList } from "./devicesList";
 import { count, DevicesMap } from "./devicesMap";
 import { DeviceUpdates, UpdatePermission } from "./deviceUpdates";
+import { GuestAccess } from "./guestAccess";
 import { BecomeHome, HomeCare, MoveHome, type NextCode, SignInAgain, StillHere } from "./homeFlow";
 import { LinkRequests } from "./linkRequests";
 import { SettingGroup } from "./settingGroup";
@@ -57,6 +58,7 @@ const t = strings("devices", {
   becomeDevice: "Link this pluxy to your home",
   becomeDeviceAbout: "Use accounts from another computer and sign in only there.",
   addComputer: "Add a computer",
+  guests: "Guest access",
   linking: "Linking",
   taking: "Taking link requests",
   closes: "Closes {time}",
@@ -91,6 +93,7 @@ export function DevicesPage() {
   const [formAsked] = useState(() => linkFormAsked(location.hash));
   const [removed, setRemoved] = useState<DeviceRemoved>();
   const [notTold, setNotTold] = useState<string>();
+  const [guests, setGuests] = useState(false);
   const [adding, setAdding] = useState<Partial<NextCode>>();
   const [flow, setFlow] = useState<"move" | "restore" | "become">();
   const addButton = useRef<HTMLButtonElement>(null);
@@ -167,12 +170,23 @@ export function DevicesPage() {
         title={t("title")}
         actions={
           view && !linked && !waiting && !linking ? (
-            <Button variant="primary" icon="plus" buttonRef={addButton} onClick={add}>
-              {t("addComputer")}
-            </Button>
+            <>
+              <Button onClick={() => setGuests(true)}>{t("guests")}</Button>
+              <Button variant="primary" icon="plus" buttonRef={addButton} onClick={add}>
+                {t("addComputer")}
+              </Button>
+            </>
           ) : undefined
         }
       />
+      {guests && view && !linked && (
+        <GuestAccess
+          title={t("guests")}
+          devices={view.devices}
+          accounts={accounts.data?.accounts ?? []}
+          close={() => setGuests(false)}
+        />
+      )}
       <div class="devices">
         {removed && <RemovedNotice removed={removed} dismiss={() => setRemoved(undefined)} />}
         {notTold && (
