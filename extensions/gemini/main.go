@@ -140,11 +140,7 @@ func generateTo(ctx context.Context, call sdk.Call, out sender) (err error) {
 	body = cleanToolSchemas(body)
 	body = fixSystemInstruction(fixSignatures(body, signatureHostOf(s)))
 	body = fixTurns(body, s.Vertex != nil, !tr.Passthrough)
-	send := &reporting{out: out, tr: tr, names: replyNames(call.Request, tr), calls: openairesponses.NewCustomCallCheck(call.Request, tr)}
-	if !tr.Passthrough {
-		send.schemas = toolSchemas(call.Request)
-		send.callNames = map[callKey]string{}
-	}
+	send := &reporting{out: out, tr: tr, tools: geminigenerate.NewReplyTools(call.Request, tr), calls: openairesponses.NewCustomCallCheck(call.Request, tr)}
 	t, err := resolve(ctx, s, call.Account.Credential, call.Request.Model, call.Request.Stream)
 	if err != nil {
 		return err
@@ -155,6 +151,12 @@ func generateTo(ctx context.Context, call sdk.Call, out sender) (err error) {
 	model := accountModel(call.Account.ID, s, call.Request.Model)
 	body = capOutputTokens(body, model.OutputTokenLimit, tr)
 	resp, err := postBody(ctx, t, body, call.Request.Stream, call.Request.Model)
+	if refusedStreamedArguments(err) {
+		if plain, had := geminigenerate.WithoutStreamedArguments(body); had {
+			body = plain
+			resp, err = postBody(ctx, t, body, call.Request.Stream, call.Request.Model)
+		}
+	}
 	if err != nil {
 		return generateNotFound(resourceMiss(err, body), model)
 	}
@@ -190,6 +192,15 @@ func relayReply(ctx context.Context, resp *http.Response, send sender, req *llm.
 		}
 	}
 	return nil
+}
+
+func refusedStreamedArguments(err error) bool {
+	var e *llm.Error
+	if !errors.As(err, &e) || e.Status != http.StatusBadRequest {
+		return false
+	}
+	said := strings.ReplaceAll(strings.ToLower(e.Message), "_", "")
+	return strings.Contains(said, "streamfunctioncallarguments") || strings.Contains(said, "streaming function call arguments")
 }
 
 func postBody(ctx context.Context, t target, body []byte, stream bool, model string) (*http.Response, error) {
@@ -284,6 +295,9 @@ func buildBodyOn(req llm.Request, s settings) ([]byte, *llm.Translation, error) 
 		if n.Format == llm.FormatGeminiGenerate {
 			tr.Passthrough = true
 			body := n.Body
+			if s.Vertex == nil {
+				body, _ = geminigenerate.WithoutStreamedArguments(body)
+			}
 			if s := req.Options.ThinkingSuffix; s != "" {
 				var losses []llm.Loss
 				var err error
@@ -311,6 +325,7 @@ func buildBodyOn(req llm.Request, s settings) ([]byte, *llm.Translation, error) 
 		CandidateCount:  takesCandidateCount(s, req.Stream),
 		ToolCombination: takesToolCombination(s),
 		RemoteURLs:      takesWebSearch(s),
+		StreamArguments: s.Vertex != nil && req.Stream,
 	})
 	if err != nil {
 		return nil, nil, err
@@ -367,16 +382,12 @@ func dropLoss(losses []llm.Loss, path string) []llm.Loss {
 }
 
 type reporting struct {
-	out       sender
-	tr        *llm.Translation
-	known     []string
-	names     map[string]string
-	schemas   map[string]json.RawMessage
-	callNames map[callKey]string
-	calls     *openairesponses.CustomCallCheck
+	out   sender
+	tr    *llm.Translation
+	known []string
+	tools *geminigenerate.ReplyTools
+	calls *openairesponses.CustomCallCheck
 }
-
-type callKey struct{ candidate, item int }
 
 func (r *reporting) Send(ev llm.Event) error {
 	if ev.Type == llm.EventResponseStart && ev.Response != nil {
@@ -384,60 +395,15 @@ func (r *reporting) Send(ev llm.Event) error {
 		info.Translation = r.tr
 		ev.Response = &info
 	}
-	if ev.Type == llm.EventItemStart && ev.Item != nil && ev.Item.Kind == llm.ItemToolCall {
-		name := ev.Item.Name
-		if client, ok := r.names[name]; ok {
-			name = client
-			item := *ev.Item
-			item.Name = name
-			ev.Item = &item
+	for _, ev := range r.tools.Restore(ev) {
+		if err := r.calls.Check(ev); err != nil {
+			return err
 		}
-		if r.callNames != nil {
-			r.callNames[callKey{0, ev.Index}] = name
+		if err := r.out.Send(ev); err != nil {
+			return err
 		}
 	}
-	if ev.Type == llm.EventToolInputDelta && r.callNames != nil {
-		if name, ok := r.callNames[callKey{0, ev.Index}]; ok {
-			if schema := r.schemas[name]; schema != nil {
-				ev.Delta = string(integralArguments([]byte(ev.Delta), schema))
-			}
-		}
-	}
-	if ev.Type == llm.EventCandidate && ev.Candidate != nil {
-		c := *ev.Candidate
-		key := callKey{c.Index, c.Item}
-		switch c.Kind {
-		case llm.CandidateToolCallStart:
-			if client, ok := r.names[c.Name]; ok {
-				c.Name = client
-			}
-			if r.callNames != nil {
-				r.callNames[key] = c.Name
-			}
-		case llm.CandidateToolInputDelta:
-			if name, ok := r.callNames[key]; ok {
-				if schema := r.schemas[name]; schema != nil {
-					c.Delta = string(integralArguments([]byte(c.Delta), schema))
-				}
-			}
-		}
-		ev.Candidate = &c
-	}
-	if err := r.calls.Check(ev); err != nil {
-		return err
-	}
-	return r.out.Send(ev)
-}
-
-func replyNames(req llm.Request, tr *llm.Translation) map[string]string {
-	if tr.Passthrough {
-		return nil
-	}
-	back := map[string]string{}
-	for from, to := range geminigenerate.ToolNames(req) {
-		back[to] = from
-	}
-	return back
+	return nil
 }
 
 func check(ctx context.Context, call sdk.CheckCall) (*protocol.CheckResult, error) {

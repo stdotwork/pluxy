@@ -49,6 +49,12 @@
   ],
   "exceptions": [
     {
+      "path": "upstream[0].body.toolConfig",
+      "kind": "intended",
+      "reason": "The new core asks Vertex AI to stream a function call's arguments while the model writes them, so a long file does not arrive after a silence; today's core waits for the whole call.",
+      "want": {"functionCallingConfig": {"mode": "AUTO", "streamFunctionCallArguments": true}}
+    },
+    {
       "path": "client.events",
       "kind": "intended",
       "reason": "The new core writes a Messages stream from a Gemini reply with each thought signature as a thinking block of its own holding the signature, before the part it came on, as today's core does, but without the empty text block today's core adds after a signature that came on an empty text part, and tool_use ids as call_<responseId>_<n>, unique across replies, when Gemini sends none (today's core uses the function name and a counter).",

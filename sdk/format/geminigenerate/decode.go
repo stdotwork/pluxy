@@ -51,6 +51,7 @@ type rawCandidate struct {
 type candState struct {
 	calls    bool
 	nextItem int
+	call     *openCall
 	finished bool
 }
 
@@ -182,6 +183,8 @@ type StreamDecoder struct {
 	responseID    string
 	malformed     bool
 	malformedText string
+	call          *openCall
+	brokenCall    *llm.Error
 	allText       strings.Builder
 	items         []*msgItem
 	partSpans     map[int][2]int
@@ -502,6 +505,7 @@ func (d *StreamDecoder) decode(c chunk, out []llm.Event) []llm.Event {
 		if cand.FinishReason != "" {
 			f := finishOf(cand.FinishReason, d.calls)
 			d.finish = &f
+			out = d.endCall(&d.call, cand.FinishReason == "STOP", d.firstCalls(), out)
 			out = d.closeItem(&d.think, out)
 			out = d.closeItem(&d.text, out)
 		}
@@ -597,44 +601,20 @@ func (d *StreamDecoder) decodeOtherCandidate(idx int, cand rawCandidate, out []l
 				continue
 			}
 			if fc := object(pm["functionCall"]); fc != nil {
-				var call struct {
-					ID   string `json:"id"`
-					Name string `json:"name"`
-				}
-				b, _ := json.Marshal(fc)
-				_ = json.Unmarshal(b, &call)
-				if call.Name == "" {
+				call := functionCallOf(fc)
+				if call.Name == "" && !cs.call.continues(call) {
 					d.losses = llm.AddLoss(d.losses, llm.Loss{Kind: llm.LossDropped, Path: fmt.Sprintf("candidates[%d].content.parts[%d].functionCall", idx, pi), Detail: "function call without name"})
 					continue
 				}
 				cs.calls = true
-				args := "{}"
-				if a := fc["args"]; !isNull(a) {
-					var buf bytes.Buffer
-					if json.Compact(&buf, a) == nil {
-						args = buf.String()
-					}
-				}
-				id := call.ID
-				if id == "" {
-					if d.idPrefix == "" {
-						d.idPrefix = callIDPrefix(d.responseID)
-					}
-					id = fmt.Sprintf("call_%s_c%d_%d", d.idPrefix, idx, cs.nextItem)
-				}
-				item := cs.nextItem
-				cs.nextItem++
-				out = append(out,
-					llm.Event{Type: llm.EventCandidate, Candidate: &llm.CandidateEvent{Index: idx, Kind: llm.CandidateToolCallStart, Item: item, CallID: id, Name: call.Name}},
-					llm.Event{Type: llm.EventCandidate, Candidate: &llm.CandidateEvent{Index: idx, Kind: llm.CandidateToolInputDelta, Item: item, Delta: args}},
-					llm.Event{Type: llm.EventCandidate, Candidate: &llm.CandidateEvent{Index: idx, Kind: llm.CandidateToolCallEnd, Item: item}},
-				)
+				out = d.takeCall(&cs.call, call, d.candidateCalls(idx, cs), out)
 				continue
 			}
 			text := replyText(pm)
 			if text == "" {
 				continue
 			}
+			out = d.endCall(&cs.call, true, d.candidateCalls(idx, cs), out)
 			kind := llm.CandidateTextDelta
 			if isThought(pm) {
 				kind = llm.CandidateReasoningDelta
@@ -655,6 +635,7 @@ func (d *StreamDecoder) decodeOtherCandidate(idx int, cand rawCandidate, out []l
 		}
 	}
 	if cand.FinishReason != "" {
+		out = d.endCall(&cs.call, cand.FinishReason == "STOP", d.candidateCalls(idx, cs), out)
 		f := finishOf(cand.FinishReason, cs.calls)
 		if cand.FinishReason == MalformedFunctionCall {
 			f = llm.Finish{Reason: llm.FinishOther}
@@ -722,6 +703,14 @@ func (d *StreamDecoder) part(partIdx int, raw json.RawMessage, out []llm.Event) 
 		d.losses = llm.AddLoss(d.losses, llm.Loss{Kind: llm.LossDropped, Path: fmt.Sprintf("candidates[0].content.parts[%d].audioTranscription", partIdx),
 			Detail: "the transcript of a part that holds its own content has no place in the reply"})
 	}
+	fc := object(pm["functionCall"])
+	call := functionCallOf(fc)
+	if fc != nil && call.empty() && d.calls && d.call == nil {
+		return out
+	}
+	if d.call != nil && !(fc != nil && d.call.continues(call)) && (fc != nil || serverPart(pm) || replyText(pm) != "" || !isNull(pm["inlineData"]) || !isNull(pm["inline_data"])) {
+		out = d.endCall(&d.call, true, d.firstCalls(), out)
+	}
 	if serverPart(pm) {
 		out = d.closeItem(&d.think, out)
 		out = d.closeItem(&d.text, out)
@@ -731,6 +720,11 @@ func (d *StreamDecoder) part(partIdx int, raw json.RawMessage, out []llm.Event) 
 	}
 	var sig string
 	_ = json.Unmarshal(pm["thoughtSignature"], &sig)
+	if sig != "" && d.call != nil {
+		d.losses = llm.AddLoss(d.losses, llm.Loss{Kind: llm.LossDropped, Path: fmt.Sprintf("candidates[0].content.parts[%d].thoughtSignature", partIdx),
+			Detail: "a signature that comes after its function call has begun has no place in the reply"})
+		sig = ""
+	}
 	if sig != "" && !isThought(pm) {
 		out = d.closeItem(&d.think, out)
 		out = d.closeItem(&d.text, out)
@@ -859,35 +853,11 @@ func (d *StreamDecoder) part(partIdx int, raw json.RawMessage, out []llm.Event) 
 			Media: &llm.OutputMedia{Kind: kind, MediaType: mt, Data: blob.Data},
 		})
 	}
-	if fc := object(pm["functionCall"]); fc != nil {
-		var call struct {
-			ID   string `json:"id"`
-			Name string `json:"name"`
-		}
-		b, _ := json.Marshal(fc)
-		_ = json.Unmarshal(b, &call)
+	if fc != nil {
 		out = d.closeItem(&d.think, out)
 		out = d.closeItem(&d.text, out)
 		d.calls = true
-		args := "{}"
-		if a := fc["args"]; !isNull(a) {
-			var buf bytes.Buffer
-			if json.Compact(&buf, a) == nil {
-				args = buf.String()
-			}
-		}
-		var idx int
-		id := call.ID
-		if id == "" {
-			if d.idPrefix == "" {
-				d.idPrefix = callIDPrefix(d.responseID)
-			}
-			id = fmt.Sprintf("call_%s_%d", d.idPrefix, d.next)
-		}
-		idx, out = d.open(llm.ItemToolCall, out, llm.ItemStart{CallID: id, Name: call.Name})
-		return append(out,
-			llm.Event{Type: llm.EventToolInputDelta, Index: idx, Delta: args},
-			llm.Event{Type: llm.EventItemEnd, Index: idx})
+		return d.takeCall(&d.call, call, d.firstCalls(), out)
 	}
 	text := replyText(pm)
 	if text == "" {
@@ -937,6 +907,9 @@ func (d *StreamDecoder) Close() ([]llm.Event, error) {
 	d.done = true
 	if d.malformed {
 		return nil, d.withUsage(malformedCall(d.malformedText))
+	}
+	if d.brokenCall != nil {
+		return nil, d.withUsage(d.brokenCall)
 	}
 	if d.finish == nil && d.chunkNo > 0 && !d.candidates {
 		return nil, d.withUsage(noCandidates())

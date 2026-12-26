@@ -80,6 +80,11 @@ items: the one that took this client's last file or batch, so a new file is in t
 - **Creating a video twice.** A create with an `X-Idempotency-Key` or `Idempotency-Key` header (at
   most 255 bytes) gets the first create's reply again for 24 hours, with `Idempotent-Replayed: true`,
   also when the first client gave up waiting. The same key with another body is a 422.
+- **Tool arguments from Gemini and Antigravity.** Where a model's arguments do not fit the client's own
+  schema and only one reading is possible, pluxy puts them right: `"10"` for a number, `filePath` for
+  `file_path`, one value for a list. Anything less certain goes to the client as it came, so the client
+  can refuse it. Gemini clients get Google's reply unchanged.
+- **Tool arguments from Vertex AI** arrive while Gemini 3 and newer models write them.
 - **A file in a message.** A request that names an uploaded file goes to the account that has it, and
   never to a subscription, which cannot read it.
 - **Models in a message batch.** When every request names one model, it can be any name pluxy serves,

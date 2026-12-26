@@ -1,6 +1,7 @@
 package geminigenerate
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -78,6 +79,9 @@ type EncodeOptions struct {
 	CandidateCount  bool
 	ToolCombination bool
 	RemoteURLs      bool
+	// StreamArguments asks for a function call's arguments while the model writes them. Only Vertex AI
+	// takes the field.
+	StreamArguments bool
 }
 
 func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss, error) {
@@ -322,6 +326,9 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 	if combineTools && builtInSent {
 		serverSideInvocations(out)
 	}
+	if opts.StreamArguments && len(decls) > 0 && models.Gemini(req.Model).CombinesFunctionTools {
+		streamArguments(out)
+	}
 
 	var system []json.RawMessage
 	var contents []*outContent
@@ -510,6 +517,43 @@ func (e *encoder) validateStrict(tc *llm.ToolChoice, strictPaths []string, out m
 	for _, p := range strictPaths {
 		e.lose(llm.LossDropped, p, "GenerateContent holds function arguments to their schema in VALIDATED mode, which is not sent for this tool choice")
 	}
+}
+
+const streamArgumentsField = "streamFunctionCallArguments"
+
+func streamArguments(out map[string]any) {
+	config, _ := out["toolConfig"].(map[string]any)
+	if config == nil {
+		config = map[string]any{}
+		out["toolConfig"] = config
+	}
+	calling, _ := config["functionCallingConfig"].(map[string]any)
+	if calling == nil {
+		calling = map[string]any{"mode": "AUTO"}
+		config["functionCallingConfig"] = calling
+	}
+	if calling["mode"] != "NONE" {
+		calling[streamArgumentsField] = true
+	}
+}
+
+// WithoutStreamedArguments takes the request for streamed arguments out of a body, and reports whether
+// it had one.
+func WithoutStreamedArguments(body []byte) ([]byte, bool) {
+	var top map[string]json.RawMessage
+	if !bytes.Contains(body, []byte(`"`+streamArgumentsField+`"`)) || json.Unmarshal(body, &top) != nil {
+		return body, false
+	}
+	config := object(top["toolConfig"])
+	calling := object(config["functionCallingConfig"])
+	if _, ok := calling[streamArgumentsField]; !ok {
+		return body, false
+	}
+	delete(calling, streamArgumentsField)
+	config["functionCallingConfig"], _ = marshalPlain(calling)
+	top["toolConfig"], _ = marshalPlain(config)
+	out, err := marshalPlain(top)
+	return out, err == nil
 }
 
 func serverSideInvocations(out map[string]any) {
