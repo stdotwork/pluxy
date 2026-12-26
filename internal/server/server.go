@@ -163,7 +163,7 @@ type Generation struct {
 	Requests    *Requests
 
 	Contributions *contrib.Registry
-	Quota         func() quotasource.Reply
+	Quota         func(bool) quotasource.Reply
 	AgentTools    func(caller *http.Request) mcpserver.Management
 }
 
