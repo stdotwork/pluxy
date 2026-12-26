@@ -24,6 +24,7 @@ import {
   pickedProvider,
 } from "./computers";
 import { accessSummary } from "./deviceAccess";
+import { DeviceGroups } from "./deviceGroups";
 import { EndedNotice, HomePanel, HomeTrouble, LinkToHome, NotToldNotice, Waiting } from "./deviceLink";
 import { ComputerPanel, Day, ProviderPanel, Running } from "./devicePanel";
 import { Meta, useRun } from "./deviceParts";
@@ -212,6 +213,13 @@ export function DevicesPage() {
                   <UpdatePermission link={view.link} reload={state.reload} />
                 ) : (
                   <DeviceUpdates computers={network.computers} reload={state.reload} pick={pick} />
+                )}
+                {!linked && (
+                  <DeviceGroups
+                    computers={network.computers}
+                    rows={accountRows.filter((r) => r.lent)}
+                    reload={state.reload}
+                  />
                 )}
                 <DevicesMap
                   network={network}

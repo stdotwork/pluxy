@@ -1,0 +1,46 @@
+import { type Journey, finishSetupLater, signIn } from "./lib.ts";
+
+export default async function (j: Journey) {
+  const { page, core, step, note, expect } = j;
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const form = page.locator(".device-group-edit");
+  const check = (name: string) => form.getByRole("checkbox", { name, exact: true });
+  await signIn(j);
+  await finishSetupLater(page);
+  await page.goto(`${core.base}/panel/#/devices`);
+  await step("new-group", async () => {
+    await button("New group").click();
+    await page.getByLabel("Group name").fill("Build servers");
+    await check("device-1").check();
+    await check("device-2").check();
+    await expect(form.getByRole("checkbox").last()).not.toBeChecked();
+  });
+  await step("no-accounts", async () => {
+    await button("Save group").click();
+    await expect(button("Build servers · 2")).toBeVisible();
+    for (const id of ["device-1", "device-2"]) {
+      const r = core.cli("device", "show", id, "--json");
+      expect(JSON.parse(r.out).limited_to).toEqual([]);
+    }
+    note(core.cli("device", "show", "device-1").out);
+  });
+  await step("lend", async () => {
+    await button("Build servers · 2").click();
+    await form.getByRole("checkbox").last().check();
+    await button("Save group").click();
+    await expect(button("Build servers · 2")).toBeVisible();
+    for (const id of ["device-1", "device-2"]) {
+      expect(JSON.parse(core.cli("device", "show", id, "--json").out).limited_to).toEqual(["chatgpt"]);
+    }
+  });
+  await step("dissolve", async () => {
+    await button("Build servers · 2").click();
+    await check("device-1").uncheck();
+    await check("device-2").uncheck();
+    await button("Dissolve group").click();
+    await expect(button("New group")).toBeVisible();
+    const d = JSON.parse(core.cli("device", "show", "device-1", "--json").out);
+    expect(d.group).toBeUndefined();
+    expect(d.limited_to).toEqual(["chatgpt"]);
+  });
+}

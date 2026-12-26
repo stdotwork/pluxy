@@ -31,6 +31,25 @@ after requests finish. If the new version exits during its first minute, pluxy r
 version on the next start. A service starts it again automatically. If you run pluxy by hand, start
 it again yourself. Check **Updates** there before retrying a version that went back.
 
+## Choose accounts for a group
+
+With four computers including the home, **Devices** shows **New group**. Name the group, select
+the computers and tick the accounts they can use. A new group starts with none. If you have API
+keys, **Select subscriptions only** picks the current subscriptions. **All accounts** includes
+API keys and future additions. Saving replaces the choices on every selected computer.
+
+Open the group to change its members or accounts. A computer belongs to at most one group. Uncheck
+it or change its own accounts to take it out. Uncheck everyone to dissolve the group. Computers
+leaving the group keep their last account choices. Offline computers catch up when they reconnect.
+
+On the home, give the complete member list and account list each time. For example,
+`pluxy device group work laptop,office work-claude,work-codex` puts two computers in **work**.
+Use `none` or `all` instead of account IDs to lend none or all. Use `pluxy device group work - none`
+to dissolve the group. Check each member with `pluxy device show laptop`.
+
+These rules control lending. They cannot revoke a key already copied or limit direct access to
+the home through a separate client key.
+
 ## Roles
 
 Every pluxy starts **standalone**. It becomes a home when the first device links to it, and a device

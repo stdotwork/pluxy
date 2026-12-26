@@ -41,6 +41,30 @@
     color: var(--px-color-text-muted);
   }
 
+  .device-group-edit {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: calc(var(--s) * 2);
+    padding: calc(var(--s) * 3);
+    border: var(--px-shape-border) solid var(--px-color-card-border);
+    border-radius: var(--r-card);
+  }
+
+  .device-group-edit label {
+    display: flex;
+    align-items: center;
+    gap: var(--s);
+    min-width: 0;
+  }
+
+  .device-group-edit > label {
+    display: grid;
+  }
+
+  .device-group-edit input[type="text"] {
+    min-width: 0;
+  }
+
   .device-updates {
     display: flex;
     align-items: start;

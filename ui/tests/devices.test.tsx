@@ -2068,6 +2068,16 @@ test("keys the removed computer was lent are listed to replace", async () => {
   expect(m.text()).not.toContain("Claude key");
 });
 
+test("group controls appear with the fourth computer, counting the home", async () => {
+  const small = world({ devices: home(deviceN(1), deviceN(2)) });
+  expect((await small.mount()).text()).not.toContain("New group");
+  const large = world({ devices: home(deviceN(1), deviceN(2), deviceN(3)) });
+  const m = await large.mount();
+  await large.click(button(m.root, "New group"));
+  expect(m.text()).toContain("Accounts for this group");
+  expect(m.text()).toContain("Only checked accounts");
+});
+
 test("past eight computers the map groups the quiet ones, and a list with filters in the address holds all", async () => {
   const boxes = Array.from({ length: 12 }, (_, i) => deviceN(i + 1, i === 4 ? { online: false } : {}));
   const w = world({ devices: home(...boxes, lackingBox) });

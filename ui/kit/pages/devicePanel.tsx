@@ -47,6 +47,7 @@ const t = strings("devicePanel", {
   seeUsage: "See its usage",
   keysLeft: "{name} had keys that keep working there until you replace them where they were made:",
   about: "About",
+  group: "In {group}. Changing accounts here takes this computer out of the group.",
   system: "System",
   version: "pluxy",
   versionOld: "{version}, older than your home's {home}",
@@ -267,7 +268,7 @@ export function Day(props: { computer: Computer; since?: string; filter?: string
   );
 }
 
-function KeysLeft(props: { name: string; keys: readonly LentKey[] }) {
+export function KeysLeft(props: { name: string; keys: readonly LentKey[] }) {
   const p = usePrivacy();
   return (
     <div class="notice" data-tone="warn" role="status">
@@ -286,6 +287,7 @@ function KeysLeft(props: { name: string; keys: readonly LentKey[] }) {
 function Access(props: { device: Device; name: string; rows: readonly LentRow[]; reload: () => void }) {
   const { api } = useKit();
   const { device: d } = props;
+  const privacy = usePrivacy();
   const { error, busy, act } = useAct(props.reload);
   const [keys, setKeys] = useState<LentKey[]>([]);
   const set = async (accounts: string[] | null) => {
@@ -294,6 +296,7 @@ function Access(props: { device: Device; name: string; rows: readonly LentRow[];
   };
   return (
     <Section title={accessTitle()}>
+      {d.group && <p class="dpane-quiet">{t("group", { group: privacy.id(d.group) })}</p>}
       <AccountChoice
         rows={props.rows}
         limit={d.limited_to}
