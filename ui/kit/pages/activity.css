@@ -65,7 +65,7 @@
     gap: calc(var(--s) * 1.5);
     height: var(--px-size-control);
     padding: 0 calc(var(--s) * 2.5);
-    border: var(--px-shape-border) dashed var(--px-color-input-border);
+    border: var(--px-shape-border) dashed var(--px-color-control-border);
     border-radius: var(--px-shape-radius);
     background: none;
     color: var(--px-color-text-muted);
@@ -815,28 +815,6 @@
     white-space: nowrap;
   }
 
-  .req-mark {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    width: 16px;
-    height: 16px;
-    color: var(--px-color-icon-muted);
-  }
-
-  .req-mark .tool-mark-tile {
-    width: 16px;
-    height: 16px;
-    border-radius: 4px;
-    font-size: 9px;
-  }
-
-  .req-mark .tool-mark-tile > svg {
-    width: 11px;
-    height: 11px;
-  }
-
   .req-model-name {
     font-weight: var(--px-font-weight-medium);
   }
@@ -1190,11 +1168,11 @@
     }
 
     html[data-detail] .req-split-grid[data-open] > .req-list,
-    html[data-detail] :is(.req-top, .req-new):has(~ .req-split-grid[data-open]) {
+    html[data-detail] .activity[data-open] :is(.req-top, .req-new) {
       display: none;
     }
 
-    .activity:has(.req-split-grid[data-open]) > :not(.req-split, .notice) {
+    .activity[data-open] > :not(.req-split, .notice) {
       display: none;
     }
 

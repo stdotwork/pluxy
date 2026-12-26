@@ -7,7 +7,6 @@ import { Icon } from "../icons";
 import { accountHref, StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
-import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { ConfirmButton, Notice, PageHead, Time, useCoreEvents, useKit, useLoad } from "../ui";
 import { AddComputer, LinkHowTo, WithoutCode } from "./addComputer";
@@ -15,6 +14,7 @@ import {
   type DevicesAddress,
   devicesAddress,
   devicesHash,
+  flowsOf,
   HERE,
   HOME,
   isOwnRow,
@@ -37,10 +37,14 @@ import { GuestAccess } from "./guestAccess";
 import { BecomeHome, HomeCare, MoveHome, type NextCode, SignInAgain, StillHere } from "./homeFlow";
 import { LinkRequests } from "./linkRequests";
 import { SettingGroup } from "./settingGroup";
+import { pageTitle } from "./titles";
 import { type DevicesView, useDevices, useSiblings, useTraffic } from "./useComputers";
 
 const t = strings("devices", {
-  title: "Devices",
+  moveToNew: "Use the new home",
+  keepHome: "Keep this home",
+  keepQuestion:
+    "Is this the only home? If another computer is renewing these sign-ins, continuing here can sign you out on both.",
   intro:
     "Your home keeps the sign-ins and lends them to your other computers. Each computer sends its requests straight to the providers.",
   how: "How it works",
@@ -50,7 +54,7 @@ const t = strings("devices", {
   runningNow: "{count} running now",
   lastDay: "{count} requests in the last 24 hours",
   legend:
-    "The thicker a line, the more requests in the last 24 hours. A dot moving along it is a request running now.",
+    "Your home lends its sign-ins along the thin lines. Coloured lines are requests: thicker means more in the last 24 hours, and a mark moving along one is a request running now.",
   other: "Do you already use pluxy on another computer?",
   loading: "Reading devices…",
   failed: "Could not read this pluxy's devices",
@@ -174,7 +178,7 @@ export function DevicesPage() {
   return (
     <>
       <PageHead
-        title={t("title")}
+        title={pageTitle("devices")}
         actions={
           view && !linked && !waiting && !linking ? (
             <>
@@ -215,6 +219,26 @@ export function DevicesPage() {
           </div>
         ) : (
           <>
+            {!linked && view.devices.renewal_pause && (
+              <section class="devices-away" role="alert">
+                <div class="devices-away-text">
+                  <h2>
+                    {p.text(
+                      view.devices.renewal_pause,
+                      view.devices.devices.map((d) => d.name),
+                    )}
+                  </h2>
+                </div>
+                <div class="actions">
+                  <Button variant="primary" onClick={() => setFlow("move")}>
+                    {t("moveToNew")}
+                  </Button>
+                  <ConfirmButton question={t("keepQuestion")} onConfirm={() => opening.run(api.keepHome)}>
+                    {t("keepHome")}
+                  </ConfirmButton>
+                </div>
+              </section>
+            )}
             {view.link.ended && view.link.state === "none" && !isHome(view.devices) && (
               <EndedNotice ended={view.link.ended} />
             )}
@@ -258,7 +282,9 @@ export function DevicesPage() {
                       {rich(t("noAccounts"), { accounts: <a href="#/accounts">{t("accountsPlace")}</a> })}
                     </p>
                   ) : (
-                    <p class="dnet-caption">{t("legend")}</p>
+                    (!alone || network.computers.some((c) => flowsOf(c).length > 0)) && (
+                      <p class="dnet-caption">{t("legend")}</p>
+                    )
                   )}
                   {siblings?.why === "limited" && <p class="dnet-caption">{t("limited")}</p>}
                   {siblings?.why === "older_home" && <p class="dnet-caption">{t("olderHome")}</p>}
@@ -543,9 +569,3 @@ function RemovedNotice(props: { removed: DeviceRemoved; dismiss: () => void }) {
     </div>
   );
 }
-
-export const devicesPage = (): PageDef => ({
-  id: "devices",
-  title: t("title"),
-  render: () => <DevicesPage />,
-});

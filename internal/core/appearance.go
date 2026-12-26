@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"sync"
@@ -41,7 +40,7 @@ type appearanceDoc struct {
 }
 
 type appearanceStore struct {
-	file *stateFile
+	file stateFile
 
 	changing sync.Mutex
 
@@ -51,7 +50,7 @@ type appearanceStore struct {
 }
 
 func newAppearanceStore(stateDir string) *appearanceStore {
-	s := &appearanceStore{file: &stateFile{path: filepath.Join(stateDir, appearanceFileName), version: 1, what: "appearance"}}
+	s := &appearanceStore{file: newStateFile[appearanceDoc](stateDir, appearanceFileName, "appearance", "the look is the standard one")}
 	s.saved = s.file.load(&s.doc)
 	if s.doc.Layout == nil {
 		s.doc.Layout = map[string]string{}

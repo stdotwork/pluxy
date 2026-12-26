@@ -197,6 +197,7 @@ func (s *State) upstreamOutcome(a *Account, seq uint64, e *llm.Error, now time.T
 		s.endRest(a, seq, now)
 		if p == nil {
 			if after > 0 {
+				s.tellFirstAnswer(key, time.Time{})
 				s.pauses[key] = &pause{provider: a.Extension, answered: seq, seen: now, failing: failing{answeredAt: now}}
 			}
 			return false, false
@@ -207,6 +208,8 @@ func (s *State) upstreamOutcome(a *Account, seq uint64, e *llm.Error, now time.T
 		if !p.until.IsZero() {
 			log.Printf("routing: %s is answering again: pluxy no longer holds back its accounts", p.provider)
 			s.notify()
+		} else {
+			s.tellFirstAnswer(key, p.failing.answeredAt)
 		}
 		*p = pause{provider: p.provider, answered: max(p.answered, seq), seen: now, failing: failing{answeredAt: now}}
 		s.dropStandInLocked(p.provider)

@@ -125,10 +125,10 @@ func TestMaxTokensClampedThroughExtension(t *testing.T) {
 			return responsesRequest(t, `{"model":"claude-opus-4-6","input":"hi","max_output_tokens":500000}`)
 		}, `128000`},
 		{"claude", func(t *testing.T) llm.Request {
-			return claudeRequest("claude-sonnet-4-5", `{"model":"claude-sonnet-4-5","max_tokens":500000,"thinking":{"type":"enabled","budget_tokens":100000},"messages":[{"role":"user","content":"hi"}]}`)
+			return claudeRequest("claude-haiku-4-5", `{"model":"claude-haiku-4-5","max_tokens":500000,"thinking":{"type":"enabled","budget_tokens":100000},"messages":[{"role":"user","content":"hi"}]}`)
 		}, `64000`},
 		{"claude within the limit", func(t *testing.T) llm.Request {
-			return claudeRequest("claude-sonnet-4-5", `{"model":"claude-sonnet-4-5","max_tokens":1000,"messages":[{"role":"user","content":"hi"}]}`)
+			return claudeRequest("claude-haiku-4-5", `{"model":"claude-haiku-4-5","max_tokens":1000,"messages":[{"role":"user","content":"hi"}]}`)
 		}, `1000`},
 		{"unknown model", func(t *testing.T) llm.Request {
 			return claudeRequest("claude-test", `{"model":"claude-test","max_tokens":500000,"messages":[{"role":"user","content":"hi"}]}`)

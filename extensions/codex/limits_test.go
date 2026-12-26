@@ -8,8 +8,10 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
@@ -326,5 +328,28 @@ func TestOverlongEncryptedReasoningIsDropped(t *testing.T) {
 		if n := utf8.RuneCountInString(idOf(it)); n != 64 {
 			t.Errorf("reasoning ID %q has %d characters, want it cut to 64", idOf(it), n)
 		}
+	}
+}
+
+func TestUsageLimitScopeAndResetAgreeAcrossTransports(t *testing.T) {
+	for _, tc := range []struct {
+		name, body string
+		wait       int64
+	}{
+		{"code only", `{"error":{"code":"usage_limit_reached"}}`, 0},
+		{"nested reset", `{"detail":{"type":"usage_limit_reached","resets_in_seconds":7200}}`, 7200000},
+		{"nested timestamp", `{"detail":{"code":"usage_limit_reached","resets_at":` + strconv.FormatInt(time.Now().Unix()+7200, 10) + `}}`, 7200000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := []byte(tc.body)
+			httpErr := statusError(429, nil, raw, "gpt-test", false)
+			streamErr := &llm.Error{Status: 429, Raw: raw}
+			classify(streamErr, "gpt-test", false, "")
+			for transport, e := range map[string]*llm.Error{"HTTP": httpErr, "stream": streamErr} {
+				if e.Code != llm.CodeQuota || e.Scope != llm.ScopeCredential || !e.Retryable || e.RetryAfterMS > tc.wait || e.RetryAfterMS < tc.wait-2000 {
+					t.Errorf("%s: code %s scope %s retry %v wait %d, want credential quota and %d ms", transport, e.Code, e.Scope, e.Retryable, e.RetryAfterMS, tc.wait)
+				}
+			}
+		})
 	}
 }

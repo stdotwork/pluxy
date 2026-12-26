@@ -370,6 +370,15 @@
     border-top: var(--px-shape-border) solid var(--px-color-border);
   }
 
+  .model-rate,
+  .model-rate > span:not(.mono) {
+    display: block;
+    color: var(--px-color-text-muted);
+    font: inherit;
+    font-size: var(--px-font-size-small);
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
   .ap-models {
     display: flex;
     flex-wrap: wrap;

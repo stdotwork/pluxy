@@ -31,10 +31,9 @@ func TestBuildBodyDefaultsMaxTokensToModel(t *testing.T) {
 		want  int
 	}{
 		{"claude-opus-4-6", nil, 128000},
-		{"claude-sonnet-4-5", nil, 64000},
-		{"claude-sonnet-4-5-20250929", nil, 64000},
+		{"claude-haiku-4-5", nil, 64000},
+		{"claude-haiku-4-5-20251001", nil, 64000},
 		{"claude-haiku-4-5@20251001", nil, 64000},
-		{"claude-3-7-sonnet-20250219", nil, 8192},
 		{"claude-opus-4-7[1m]", nil, 128000},
 		{"claude-test", nil, 32000},
 		{"claude-opus-4-6", &limit, 1000},

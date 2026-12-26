@@ -41,6 +41,7 @@ func (h *Home) Handler(gate Gate) http.Handler {
 	mux.HandleFunc("POST "+joinPath, func(w http.ResponseWriter, r *http.Request) { h.serveJoin(w, r, gate) })
 	mux.HandleFunc("GET "+connectPath, func(w http.ResponseWriter, r *http.Request) { h.serveConnect(w, r, gate) })
 	mux.HandleFunc("DELETE "+devicePath, func(w http.ResponseWriter, r *http.Request) { h.serveLeave(w, r, gate) })
+	mux.HandleFunc("POST "+replacedPath, func(w http.ResponseWriter, r *http.Request) { h.serveReplacement(w, r, gate) })
 	mux.HandleFunc("POST "+movesPath, func(w http.ResponseWriter, r *http.Request) { h.serveMove(w, r, gate) })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !h.Active() {
@@ -164,6 +165,12 @@ func (h *Home) serveLeave(w http.ResponseWriter, r *http.Request, gate Gate) {
 	d, ok := h.deviceOf(w, r, gate)
 	if !ok {
 		return
+	}
+	if r.URL.Query().Get("reason") != "unlink" {
+		if err := h.olderDeviceLeft(d); err != nil {
+			respond.Error(w, http.StatusInternalServerError, "internal", "the home could not pause renewals")
+			return
+		}
 	}
 	if _, err := h.Remove(d.ID); err != nil && !errors.Is(err, ErrNotFound) {
 		log.Printf("error: %v", err)
@@ -310,7 +317,7 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 	}
 	c.limits = slices.Contains(hello.Tells, tellsLimits)
 	hello.Name, hello.Version, hello.OS = clean(hello.Name), clean(hello.Version), clean(hello.OS)
-	if err := c.send(ctx, message{Type: msgHello, CoreID: h.self.CoreID, Name: h.self.Name, Version: h.self.Version, OS: h.self.OS, Tells: []string{msgComputers, tellsLimits}}); err != nil {
+	if err := c.send(ctx, message{Type: msgHello, CoreID: h.self.CoreID, Name: h.self.Name, Version: h.self.Version, OS: h.self.OS, Tells: []string{msgComputers, tellsLimits, msgSpend}}); err != nil {
 		_ = ws.CloseNow()
 		return
 	}
@@ -344,6 +351,7 @@ func (h *Home) fromDevice(c *homeConn, device string) handlers {
 			h.takeMissing(c, device, m)
 			return nil
 		}),
+		msgSpend: on(func(ctx context.Context, m SpendRequest) error { return h.answerSpend(ctx, c, device, m) }),
 		msgUsage: on(func(ctx context.Context, m usageMessage) error { return h.takeUsage(ctx, c, device, m) }),
 		msgStatus: on(func(_ context.Context, m statusMessage) error {
 			h.takeStatus(c, device, m)

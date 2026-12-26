@@ -227,8 +227,11 @@ nothing there. Run Tailscale with its own network interface, or give your home's
 
 ## In the panel and the desktop app
 
-**Devices** shows your home and its computers as one live map: which are online, which providers each
-one uses, and the requests running now. The thicker a line, the more requests in the last 24 hours.
+**Devices** shows your home in the middle of its computers, each with the coding tools it ran in the last
+24 hours, joined to the AI services it uses. A line gets thicker with more requests, and a tool's mark moving
+along it is a request running now. A thin grey line is a connection without requests. A dark screen is a
+computer that is offline, and a warning sign on one needs a look. pluxy picks a laptop, desktop or server
+from the computer's name and system.
 
 - On your home, **Add a computer** goes from start to finish. If no other computer can reach this pluxy
   yet, it offers your local network or Tailscale and sets up the one you pick. It then shows the command
@@ -238,9 +241,9 @@ one uses, and the requests running now. The thicker a line, the more requests in
 - A computer that asks to link shows on **Overview** and **Devices** with its match phrase, to approve or
   decline there, and marks **Devices** in the sidebar. The page also lists the join codes still valid.
 - Select a computer to rename it, choose the accounts it may use, see its requests by tool, see what is
-  wrong and how to fix it, or unlink it. Select a provider to see which computers use it, and which of
+  wrong and how to fix it, or unlink it. Select an AI service to see which computers use it, and which of
   its accounts cannot be lent.
-- With more than eight computers, the map keeps the busiest and those with a problem, and a list below
+- With more than eight computers, the picture keeps the busiest and those with a problem, and a list below
   it holds them all, to filter by state or name.
 - On a device, **Link to your home** takes a join code or an address, and lists the homes pluxy finds. Once
   linked, the map shows the same computers as on your home, to look at but not change, without their
@@ -463,7 +466,8 @@ pluxy unlink
 
 The device tells your home to forget it and goes back to standalone. It drops your home's accounts,
 keys and settings at once, and its own settings apply again. Usage records not yet sent stay in the
-device's own usage. If your home does not answer within 5 seconds, the device unlinks anyway, and your home
+device's own usage, and reach your home if you link the device to it again. If your home does not answer within 5
+seconds, the device unlinks anyway, and your home
 lists it until you remove it there. `pluxy unlink` also withdraws a request still waiting.
 
 ## Move your home to another computer
@@ -471,7 +475,7 @@ lists it until you remove it there. `pluxy unlink` also withdraws a request stil
 Both computers must be on, and reach each other over `https` or an encrypted tailnet address: pluxy
 does not send sign-ins over plain `http` on a local network. In **Devices**:
 
-1. On the computer that is to be your home, select your old home on the map, then **Make this pluxy the
+1. On the computer that is to be your home, select your old home in the picture, then **Make this pluxy the
    home** and **It still works**. It unlinks and shows a join code for all your computers. If it was
    not linked, choose **Add a computer** instead.
 2. On your old home, open **Move, back up or restore**, choose **Move your home** and paste the code. pluxy first checks that your new home
@@ -498,7 +502,10 @@ on that computer, choose **Make this pluxy your home**, then:
 - **It is gone, and I have no copy:** pluxy unlinks, and **Devices** lists the accounts to sign in to
   again.
 
-Both then show a join code for your other computers.
+Restore the backup on just one computer. If the old home cannot answer, the new one waits for
+you to choose **Keep this home** (`pluxy home keep`) before renewing the restored sign-ins.
+Keep the old one off until you have updated pluxy there. Once you have chosen a home, use its
+join code on the other computers.
 
 To have a copy ready, open **Move, back up or restore** in **Devices** on your home: **Keep a copy of the sign-ins** shows the folder to
 copy (`credentials` beside its config, unless `credentials_dir` says otherwise). Whoever has the copy
@@ -513,10 +520,26 @@ can use your accounts.
 | It was off while your home moved | That your old home unlinked it, once it is back on | Paste your new home's join code |
 | Your home is gone and another took its place | **Cannot reach** your old home | Paste your new home's join code there, then **Switch to your new home** |
 
-If a home that was gone comes back after another took its place, both hold the same sign-ins, and a
-provider can sign an account out when both renew it. On the old home, choose **Move the home** and paste
-the new home's join code (`pluxy home move <code>`) before you use it again: the new home keeps the newer
-sign-in of each account, and the old one becomes one of its computers.
+## When the old home comes back
+
+A linked computer that takes over tells the old home to stop renewing sign-ins. If the old home is
+off, the new one keeps trying after you confirm the choice. You can still use an access token that
+works while renewals are paused.
+
+After a restart, the old home waits for the computers that had access to all its accounts to check
+in. It also asks if one has been out of touch for 15 minutes or its clock looks wrong. A computer
+with a restored backup and no such devices asks again after a restart. Check **Devices** or
+`pluxy status` on the computer that paused.
+
+- **Use the new home** if another computer took over. Paste its join code here
+  (`pluxy home move <code>`). The new home keeps the more recent sign-in and lends it back.
+- **Keep this home** (`pluxy home keep`) only if this is the one computer that should renew these
+  sign-ins. Make sure any other copy stays stopped. Two disconnected copies cannot check each
+  other's choice, and renewing on both can sign you out.
+
+Update both computers before restoring. An older version may be unable to pause, or leave the home
+without saying whether it took over. In that case pluxy may ask you to confirm the home even after
+an ordinary unlink.
 
 Settings, client keys, usage and [which accounts each device gets](#choose-what-a-device-gets) do not
 move with your home. Your new home keeps its own, and lends every device every account until you choose

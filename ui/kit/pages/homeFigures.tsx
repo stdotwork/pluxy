@@ -3,7 +3,7 @@ import type { UsageSummary } from "../api/usage";
 import { Spark } from "../charts";
 import { Icon } from "../icons";
 import { keyName, tryAgainWord } from "../parts";
-import { money } from "../parts/cost";
+import { exactMoney } from "../parts/cost";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Button } from "../ui";
@@ -23,7 +23,7 @@ const t = strings("home.today", {
   inPlan: "Covered by plans",
   failed: "Failed",
   about: "≈ {amount}",
-  perUseHelp: "Requests paid with an API key, estimated from the prices pluxy knows.",
+  perUseHelp: "Estimated charges for API accounts and paid extra usage.",
   inPlanHelp: "What your subscriptions covered, estimated at API prices. You do not pay this.",
   more: "{percent}% up on yesterday",
   less: "{percent}% down on yesterday",
@@ -46,7 +46,7 @@ const t = strings("home.today", {
 });
 
 const priceValue = ({ sum }: Trend, missing: number) =>
-  sum > 0 ? t("about", { amount: money(sum) }) : missing > 0 ? t("notKnown") : money(0);
+  sum > 0 ? t("about", { amount: exactMoney(sum) }) : missing > 0 ? t("notKnown") : exactMoney(0);
 
 function againstYesterday({ sum, byNow }: Trend): string | undefined {
   if (sum === 0 && byNow === 0) return undefined;

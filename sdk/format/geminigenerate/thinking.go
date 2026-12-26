@@ -8,8 +8,10 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stdotwork/pluxy/sdk/format/internal/models"
 	"github.com/stdotwork/pluxy/sdk/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 var budgets = map[string]int{
@@ -34,21 +36,14 @@ var effortLevels = map[string]string{
 
 var (
 	geminiModel   = regexp.MustCompile(`^gemini-(\d+)(?:\.(\d+))?-`)
+	bareVersion   = regexp.MustCompile(`^gemini-\d`)
 	roboticsModel = regexp.MustCompile(`^gemini-robotics-er-(\d+)(?:\.(\d+))?`)
 )
 
 func ThinkingOf(model string) (levels []string, minBudget, maxBudget int, zero, ok bool) {
-	model = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(model)), "models/")
-	if strings.Contains(model, "-tts") {
+	model = models.GeminiName(model)
+	if strings.Contains(model, "-tts") || strings.Contains(model, "-transcribe") || strings.Contains(model, "-omni") {
 		return nil, 0, 0, false, false
-	}
-	switch model {
-	case "gemini-pro-latest":
-		return nil, 128, 32768, false, true
-	case "gemini-flash-latest":
-		return nil, 0, 24576, true, true
-	case "gemini-flash-lite-latest":
-		return nil, 512, 24576, true, true
 	}
 	if m := roboticsModel.FindStringSubmatch(model); m != nil {
 		major, _ := strconv.Atoi(m[1])
@@ -63,7 +58,13 @@ func ThinkingOf(model string) (levels []string, minBudget, maxBudget int, zero, 
 	}
 	m := geminiModel.FindStringSubmatch(model)
 	if m == nil {
-		return nil, 0, 0, false, false
+		switch {
+		case !models.GeminiChat(model) || bareVersion.MatchString(model):
+			return nil, 0, 0, false, false
+		case model == "gemini-helium" || strings.HasPrefix(model, "gemini-helium-"):
+			return []string{"minimal", "low", "medium", "high", "xhigh"}, 0, 0, false, true
+		}
+		return []string{"low", "medium", "high"}, 0, 0, false, true
 	}
 	major, _ := strconv.Atoi(m[1])
 	minor, _ := strconv.Atoi(m[2])
@@ -101,6 +102,14 @@ func ThinkingOf(model string) (levels []string, minBudget, maxBudget int, zero, 
 		levels = []string{"minimal", "low", "medium", "high"}
 	}
 	return levels, 0, 0, false, true
+}
+
+func Capabilities(model string) *protocol.ModelCapabilities {
+	levels, _, _, _, ok := ThinkingOf(model)
+	if !ok || levels == nil || !models.GeminiChat(model) {
+		return nil
+	}
+	return &protocol.ModelCapabilities{Tools: true, StructuredOutput: true, Vision: true, PDF: true, Reasoning: true, ReasoningLevels: levels}
 }
 
 func nearestLevel(want string, levels []string) string {

@@ -15,7 +15,7 @@ import (
 	"github.com/stdotwork/pluxy/extensions/xai/xaitest"
 )
 
-func TestResponsesWebSocketTurnMovesOnWhenItsSocketStaysSilent(t *testing.T) {
+func TestResponsesWebSocketTurnOnAPaidKeyIsSentOnceWhenItsSocketStaysSilent(t *testing.T) {
 	u := newWSUpstream(t)
 	u.silent = map[string]bool{"sk-a": true}
 	base := startWSCoreAccounts(t, u, true, func(i int, acct map[string]any) {
@@ -29,8 +29,9 @@ func TestResponsesWebSocketTurnMovesOnWhenItsSocketStaysSilent(t *testing.T) {
 	start := time.Now()
 	m := wsTurn(t, c, wsCreate("one", ""))
 	took := time.Since(start)
-	if m["type"] != "response.completed" || took > 5*time.Second {
-		t.Fatalf("turn ended with %v after %v; want it answered by sk-b within a few seconds", m, took.Round(time.Millisecond))
+	headers, _ := m["headers"].(map[string]any)
+	if m["type"] != "error" || m["status"] != 504.0 || headers["X-Should-Retry"] != "false" || took > 5*time.Second {
+		t.Fatalf("turn ended with %v after %v; want a 504 error within a few seconds that tells the client not to retry", m, took.Round(time.Millisecond))
 	}
 	var sent []string
 	for _, conn := range u.connections() {
@@ -41,8 +42,8 @@ func TestResponsesWebSocketTurnMovesOnWhenItsSocketStaysSilent(t *testing.T) {
 	u.mu.Lock()
 	sent = append(sent, u.postKeys...)
 	u.mu.Unlock()
-	if !slices.Equal(sent, []string{"sk-a", "sk-b"}) {
-		t.Errorf("the turn went to %v; want it sent once on sk-a's silent socket, then to sk-b", sent)
+	if !slices.Equal(sent, []string{"sk-a"}) {
+		t.Errorf("the turn went to %v; want it sent once, on sk-a's silent socket", sent)
 	}
 }
 

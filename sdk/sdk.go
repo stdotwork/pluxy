@@ -235,6 +235,9 @@ type Extension struct {
 	// EndpointFormats, reported in describe (protocol minor version 59), are the native formats
 	// of the endpoint calls Endpoint serves; empty: core sends it every endpoint call.
 	EndpointFormats []string
+	// KeyEndpointFormats, reported in describe (protocol minor version 76), are those of
+	// EndpointFormats that only an account with an API key serves.
+	KeyEndpointFormats []string
 	// StoredResponses reports whether an account continues a stored OpenAI response. A Responses
 	// request, compaction or input token count that names previous_response_id reaches Generate,
 	// CountTokens or Endpoint only for an account it reports true for; for any other the SDK
@@ -508,7 +511,7 @@ func (s *server) handle(conn net.Conn) {
 				Operations: s.ext.operations(), LoginMethods: s.ext.LoginMethods, NativeParser: format.ParserVersion,
 				Commands: s.ext.commandNames(), Catalogue: s.ext.Catalogue, PayloadChannel: s.ext.PayloadChannel,
 				ModelLists: s.ext.ModelLists, KeepsLiteOutput: s.ext.KeepsLiteOutput, HeadersWithReply: s.ext.HeadersWithReply, Credential: s.ext.Credential,
-				EndpointFormats: s.ext.EndpointFormats,
+				EndpointFormats: s.ext.EndpointFormats, KeyEndpointFormats: s.ext.KeyEndpointFormats,
 			},
 		})
 	case protocol.OpGenerate:
@@ -1585,7 +1588,17 @@ func (s *Stream) ended() bool {
 }
 
 func retrySafeTimeout(ctx context.Context, e *llm.Error) *llm.Error {
-	if e == nil || e.Code == llm.CodeCancelled || !timeoutRecordFrom(ctx).wasCut() {
+	record := timeoutRecordFrom(ctx)
+	if e == nil || e.Code == llm.CodeCancelled {
+		return e
+	}
+	if record.lostAnswer() && e.Code == llm.CodeUnavailable && !e.Retryable && e.ProviderCode == "" {
+		lost := *e
+		lost.ProviderCode = llm.ProviderConnectionLost
+		lost.Message = llm.ConnectionLostWhy + strings.TrimPrefix(e.Message, "upstream unreachable: ")
+		return &lost
+	}
+	if !record.wasCut() {
 		return e
 	}
 	marked := *e

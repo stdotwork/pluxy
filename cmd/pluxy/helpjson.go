@@ -6,6 +6,8 @@ import (
 	"io"
 	"slices"
 	"strings"
+
+	"github.com/stdotwork/pluxy/management"
 )
 
 type helpFlag struct {
@@ -20,13 +22,23 @@ type helpExample struct {
 	What string `json:"what,omitempty"`
 }
 
+type helpArgument struct {
+	Name       string `json:"name"`
+	Optional   bool   `json:"optional,omitempty"`
+	Repeatable bool   `json:"repeatable,omitempty"`
+}
+
 type helpCommand struct {
-	Command     string        `json:"command"`
-	Usage       string        `json:"usage"`
-	Summary     string        `json:"summary"`
-	GlobalFlags *bool         `json:"global_flags,omitempty"`
-	Flags       []helpFlag    `json:"flags"`
-	Examples    []helpExample `json:"examples"`
+	Arguments   []helpArgument `json:"arguments,omitempty"`
+	Aliases     []string       `json:"aliases,omitempty"`
+	Routes      []string       `json:"routes,omitempty"`
+	EventTypes  []string       `json:"event_types,omitempty"`
+	Command     string         `json:"command"`
+	Usage       string         `json:"usage"`
+	Summary     string         `json:"summary"`
+	GlobalFlags *bool          `json:"global_flags,omitempty"`
+	Flags       []helpFlag     `json:"flags"`
+	Examples    []helpExample  `json:"examples"`
 }
 
 func flagsOf(fs *flag.FlagSet, skip map[string]bool) []helpFlag {
@@ -65,7 +77,7 @@ func standaloneCommands() []helpCommand {
 		ownFlagsCommand("init", "pluxy init [flags]", "write a first config with a new client key and management key, without starting core", func(fs *flag.FlagSet) { defineInitFlags(fs) }),
 		ownFlagsCommand("version", "pluxy version [--json]", "print the build's version, commit and build date", func(fs *flag.FlagSet) { defineVersionFlags(fs) }),
 		ownFlagsCommand("mcp", "pluxy mcp [--allow-changes] [--config file | --url address --key key]", "serve pluxy's tools to a coding agent over MCP on standard input and output: quota, models, routes, failed requests, coding tools", func(fs *flag.FlagSet) { defineMCPFlags(fs, new(string), new(string), new(string), new(bool)) }),
-		{Command: "completion", Usage: "pluxy completion <bash|zsh|fish|powershell>", Summary: "print the script that completes pluxy commands and flags in that shell", Flags: []helpFlag{}, Examples: []helpExample{
+		{Command: "completion", Arguments: []helpArgument{{Name: "bash|zsh|fish|powershell"}}, Usage: "pluxy completion <bash|zsh|fish|powershell>", Summary: "print the script that completes pluxy commands and flags in that shell", Flags: []helpFlag{}, Examples: []helpExample{
 			{Line: "pluxy completion bash > /etc/bash_completion.d/pluxy"},
 			{Line: "pluxy completion zsh > \"${fpath[1]}/_pluxy\""},
 		}},
@@ -89,7 +101,34 @@ func helpJSON(w io.Writer, prefix string) {
 		if !strings.HasPrefix(c.words+" ", prefix) {
 			continue
 		}
-		hc := helpCommand{Command: c.words, Usage: "pluxy " + c.words + argsUsage(c), Summary: c.summary, Examples: []helpExample{}}
+		hc := helpCommand{Command: c.words, Aliases: c.aliases, Usage: "pluxy " + c.words + argsUsage(c), Summary: c.summary, Examples: []helpExample{}}
+		if prefix != "" {
+			hc.Routes = c.routes
+			for i, name := range c.args {
+				last := i == len(c.args)-1
+				hc.Arguments = append(hc.Arguments, helpArgument{Name: name, Optional: last && c.optional, Repeatable: last && c.more})
+			}
+		}
+		if c.words == "events" {
+			hc.EventTypes = []string{
+				management.EventAccountChanged,
+				management.EventClientChanged,
+				management.EventComputersRunning,
+				management.EventConfigChanged,
+				management.EventCoreStarted,
+				management.EventDeviceAsked,
+				management.EventDevicesChanged,
+				management.EventLinkChanged,
+				management.EventNotification,
+				management.EventOutageChanged,
+				management.EventPackageChanged,
+				management.EventPackageLog,
+				management.EventPiecesChanged,
+				management.EventQuotaUpdated,
+				management.EventRequestFinished,
+				management.EventRequestStarted,
+			}
+		}
 		fs, _, _, _, _, _ := flagSetFor(c, new(opts))
 		if c.noCore || c.alone {
 			no := false

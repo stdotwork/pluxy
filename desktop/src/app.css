@@ -195,7 +195,7 @@
     inset-block: 0;
     width: 35%;
     border-radius: inherit;
-    background: var(--px-color-message-action);
+    background: var(--px-color-accent);
     animation: first-run calc(var(--px-motion-duration-slow) * 6) var(--px-motion-easing) infinite;
   }
 

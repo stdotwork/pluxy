@@ -16,7 +16,9 @@ A model name is served by one pool: one provider, and one kind of credential wit
 
 Without a fallback chain, a request falls back only to another account in the same pool. This is
 the point of pools: a subscription that runs out of quota never moves a request to an API key that
-bills per token.
+bills per token. A call that a provider declares only its API keys serve, such as an upload to
+OpenAI's or Anthropic's files, leaves its sign-ins out before the pool is chosen (`keepToServers` in
+`internal/server/bindings.go`).
 
 Fallback chains are the only way to cross providers, and a chain step that names a `kind` or
 accounts is the only way to cross kinds. A chain has at most 8 steps (`MaxChainSteps` in
@@ -70,6 +72,9 @@ the scope of the error they return (`sdk/statuserror.go`):
 
 - A 503 or 529 (an overloaded upstream) is safe to retry on every provider.
 - A rate limit or used-up quota moves on, and blocks the account or model until its reset.
+  Codex treats `usage_limit_reached` in either `code` or `type` as a quota limit on both HTTP
+  and streams. Reset times can also come from `detail`. For a Claude model-only limit, pluxy
+  uses `Retry-After` if the model reset is missing, expired or too far away to trust.
 - A refusal is sorted by its error code and words, since one status covers many cases (`llm.RefusalOf` in
   `sdk/llm/refusals.go`). A refusal of what this request needs, such as a 402 that asks for fewer
   `max_tokens` or a 429 for a long context, tries another account and blocks nothing. A policy refusal
@@ -79,6 +84,15 @@ the scope of the error they return (`sdk/statuserror.go`):
   account last for that model for up to a minute (`yield.go`).
 - A timeout before the first reply byte is safe to retry: at most twice per upstream, then the
   request goes to the next chain step, and at most four times in all (`pause.go`).
+- A provider may still run and charge for a request that timed out, so it is never paid for twice
+  (`paytwice.go`). Once it has timed out on a paid account, only accounts covered by a plan and servers
+  without a key may take it, for the rest of the request: no other paid account, no other pool member,
+  and no second try on the same one. A timeout on a plan or a server without a key may still move to a
+  paid account. When nothing allowed answers, it ends as `paid_timeout`, which tells the client not to
+  retry. Only an `oauth` credential counts as covered by a plan. With `spend_paid_usage` on it counts only while a usage reading shows room in its plan.
+  A server without a key has the credential kind `none` and no key in its headers. It counts as paid when
+  `models.prices` gives its model a price above zero. Token counts and lookups cost nothing and still
+  move on.
 - How long that is depends on what giving up would gain (`headerWaitMS` in `internal/host/proxy.go`): a
   minute when another account can take the request, 3 when the silence may be the model thinking, 5
   when nothing else can take it. A minute for all cut good requests, sent them twice and, with one
@@ -91,8 +105,11 @@ the scope of the error they return (`sdk/statuserror.go`):
   ([Dropped connections](../reference/protocol.md#dropped-connections)). So after a change of network
   the conversation keeps its prompt cache and the account is not rested. When that send cannot
   connect either, the request may move on. Once it has connected, a failure without an answer does
-  not move the request to another account. An answer such as a 429 or 503 still does, and a model
-  pool still goes to its next member.
+  not move the request to another account. An answer such as a 429 or 503 still does.
+- A model request whose connection was lost when the upstream may have run it (`connection_lost`)
+  ends there: no other account, stand-in or pool member gets it, so it is never paid for twice. A
+  token count, which costs nothing, still moves on. So does a request to a server without a key, unless
+  its model has a price, and its error then says nothing about paying twice.
 - Any other 5xx is not retried, because the upstream may have run the request and billed for it.
 - A 401 on a sign-in account first renews the credential and retries once.
 - A prompt over the model's context window fails that request alone and blocks nothing.

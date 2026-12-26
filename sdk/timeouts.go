@@ -107,6 +107,7 @@ type timeoutRecord struct {
 	mu         sync.Mutex
 	cut        *timeoutError
 	mayHaveRun bool
+	answerLost bool
 }
 
 type timeoutRecordKey struct{}
@@ -147,8 +148,26 @@ func (r *timeoutRecord) reset() {
 		return
 	}
 	r.mu.Lock()
-	r.cut, r.mayHaveRun = nil, false
+	r.cut, r.mayHaveRun, r.answerLost = nil, false, false
 	r.mu.Unlock()
+}
+
+func (r *timeoutRecord) markAnswerLost() {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.answerLost = true
+	r.mu.Unlock()
+}
+
+func (r *timeoutRecord) lostAnswer() bool {
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.answerLost
 }
 
 func (r *timeoutRecord) wasCut() bool {

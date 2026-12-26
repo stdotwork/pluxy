@@ -260,7 +260,7 @@
   }
 
   .usage-paid-rows a {
-    grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1.2fr) 5em;
+    grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1.2fr) minmax(5em, auto);
     min-height: 36px;
   }
 
@@ -377,6 +377,12 @@
     background: var(--ch-colour);
   }
 
+  .usage-paid-amount > span {
+    display: flex;
+    align-items: center;
+    justify-content: end;
+    gap: var(--s);
+  }
   .usage-paid-amount {
     text-align: end;
     font-variant-numeric: tabular-nums;
@@ -799,6 +805,10 @@
     font-size: var(--px-font-size-mono);
   }
 
+  .usage-price-field:first-child {
+    grid-column: 1 / -1;
+  }
+
   .usage-price-field input {
     width: 100%;
     min-width: 0;
@@ -882,7 +892,7 @@
     }
 
     .usage-paid-rows a {
-      grid-template-columns: 24px minmax(0, 1fr) minmax(0, 0.8fr) 4.5em;
+      grid-template-columns: 24px minmax(0, 1fr) minmax(0, 0.8fr) minmax(4.5em, auto);
     }
 
     .usage-by-head .b-segmented {
@@ -1003,6 +1013,31 @@
     }
   }
 
+  @container usage (max-width: 480px) {
+    .usage-tiles {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .usage-tiles .usage-tile {
+      grid-template-columns: minmax(0, 1fr) fit-content(64%);
+      align-items: center;
+      gap: 0 calc(var(--s) * 2);
+      min-height: 52px;
+      border-inline-start: 0;
+    }
+
+    .usage-tile-value {
+      grid-column: 2;
+      grid-row: 1 / 3;
+      font-size: 20px;
+      text-align: end;
+    }
+
+    .usage-tile-sub:empty {
+      display: none;
+    }
+  }
+
   @container usage (max-width: 330px) {
     .usage-tile {
       padding-inline: calc(var(--s) * 2);
@@ -1015,7 +1050,7 @@
     }
 
     .usage-tile-value {
-      font-size: 21px;
+      font-size: 18px;
     }
 
     .usage-by-head .b-segmented {

@@ -31,8 +31,8 @@ A link token opens the link routes and nothing else. The management API answers 
 | `credentials/.kept-ids` | Device | IDs of moved accounts that kept another ID than the home's |
 | `state/link-ended.json` | Device or former device | Why the last link or request ended |
 
-Every file is mode 0600. A device deletes the `home-*` files when it unlinks, and at start deletes
-any that name a home it is no longer linked to. A standalone pluxy runs no link code and answers 404
+Every file is mode 0600. A device deletes the `home-*` files when it unlinks, except usage it had
+not sent yet, and deletes any that name another home when it links to one. A standalone pluxy runs no link code and answers 404
 under `/v0/link/`.
 
 ## Link routes
@@ -348,6 +348,31 @@ home it was sent to.
 setting holding an address that names this computer is refused: loopback, `localhost`, `0.0.0.0`,
 `[::]`, one of its own IP addresses, its host name or `<host name>.local`.
 
+## Replacing a lost home
+
+A linked device taking over a backup sends `POST /v0/link/replacement` with a fresh claim ID. The
+bearer is a digest derived from the link token's digest, valid only for this notice. The home
+checks that the device still has access to all accounts, waits for renewals in flight, and saves
+`state/home-replaced.json` before acknowledging. A retry with the same claim succeeds. Another
+claim, even from a copy of the same linked disk, gets 409.
+
+When the old home is away, the device keeps the notice in `state/tell-old-home.json` and drops the
+link. After the owner chooses this computer, delivery retries across restarts. An unconfirmed
+restore cannot renew the backup. A rejected claim pauses the sender. A device leaving voluntarily
+uses `DELETE /v0/link/device?reason=unlink`. An older device sends the same request for both an
+unlink and a takeover, so a home losing an unrestricted device that way asks for confirmation.
+
+The credential manager checks ownership before claiming a renewal, including one requested by a
+device, triggered by a provider refusal or due in the background. A returning home needs a fresh
+connection from each unrestricted device or an explicit choice. A choice for an absent device
+lasts until it returns or the home restarts. A recorded replacement survives both. Moving scopes
+the pause to the sign-ins being handed over and clears it as each leaves.
+
+A backup and a move carry the sign-in's original ID and a count of refresh token rotations. When
+the IDs match, the count takes precedence over issue times. Changing a computer's clock cannot
+make a spent token win a move against its successor. Independent sign-ins still use the usual
+move rules.
+
 ## Usage records
 
 The device numbers each record, appends it to `state/home-usage.jsonl`, and sends them in `usage`
@@ -356,7 +381,7 @@ sends nothing on a connection until the first `usage.ack`. Before each batch it 
 number sent, with the number acknowledged, in `state/home-usage.json`, and drops acknowledged
 records.
 
-The home stores the records, notes the device's highest number in `state/devices.json`, then
+The home stores the records on disk (fsync), notes the device's highest number in `state/devices.json`, then
 acknowledges. A record numbered at or below that is skipped. A crash between those steps can store a
 batch at most once more. When its write queue is full, the home acknowledges only what it stored.
 After a start, the home stores nothing until its first pass over its accounts is done; earlier
@@ -377,7 +402,9 @@ acknowledges, takes the records it had sent as stored and renumbers the unsent o
 number. A home restored from an older `devices.json` may acknowledge a lower number than the device
 saw; the device ignores it, and the records in between are missing on the home unless it held them.
 
-When a device unlinks, the records already on the home stay there under its core id and name.
+When a device unlinks, the records already on the home stay there under its core id and name. Records
+it had never sent wait in case it links to the same home again; linking to another home deletes them.
+Records sent but not acknowledged are not sent again, since the home may have them.
 
 ## Addresses and transport
 

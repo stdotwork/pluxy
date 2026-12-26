@@ -4,13 +4,12 @@ import { Button } from "../base";
 import { desktopAlerts, showDesktopAlert } from "../notifications";
 import { SettingRow, useSavedTick } from "../parts";
 import { usePrivacy } from "../privacy";
-import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { Notice, PageHead, Switch, useKit, useLoad } from "../ui";
 import { SettingGroup, SettingsColumn } from "./settingGroup";
+import { pageTitle } from "./titles";
 
 const t = strings("alerts", {
-  title: "Alerts",
   delivery: "Where to tell me",
   phone: "Phone or webhook",
   setup:
@@ -257,12 +256,12 @@ function EditAlerts({ initial }: { initial: Settings }) {
   );
 }
 
-function AlertsPage() {
+export function AlertsPage() {
   const { host } = useKit();
   const read = useLoad("alerts", () => host.call<Settings>("GET", "/alerts"));
   return (
     <>
-      <PageHead title={t("title")} />
+      <PageHead title={pageTitle("alerts")} />
       {read.data ? (
         <EditAlerts initial={read.data} key={read.data.revision} />
       ) : read.phase === "failed" ? (
@@ -273,4 +272,3 @@ function AlertsPage() {
     </>
   );
 }
-export const alertsPage = (): PageDef => ({ id: "alerts", title: t("title"), render: () => <AlertsPage /> });

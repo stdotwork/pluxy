@@ -12,9 +12,10 @@ import (
 )
 
 type Transcript struct {
-	last   map[string]json.RawMessage
-	output json.RawMessage
-	warmup string
+	last       map[string]json.RawMessage
+	output     json.RawMessage
+	responseID string
+	warmup     bool
 }
 
 const (
@@ -54,10 +55,9 @@ func (t *Transcript) Next(msg map[string]json.RawMessage) (TranscriptTurn, *llm.
 	warmup := IsWarmup(msg)
 	input, hasInput := msg["input"]
 	switch {
-	case t.warmup != "" && prev != "":
-		if prev != t.warmup {
-			return TranscriptTurn{}, PreviousResponseNotFound()
-		}
+	case prev != "" && prev != t.responseID:
+		return TranscriptTurn{}, PreviousResponseNotFound()
+	case t.warmup && prev != "":
 		if typ != MessageCreate && typ != MessageAppend {
 			return TranscriptTurn{}, badRequest("unsupported websocket request type: " + typ)
 		}
@@ -68,14 +68,12 @@ func (t *Transcript) Next(msg map[string]json.RawMessage) (TranscriptTurn, *llm.
 		m := t.replacement(msg)
 		m["input"] = merged
 		return TranscriptTurn{Body: marshalObject(m)}, nil
-	case warmup && prev == "", t.warmup != "" && typ == MessageCreate:
+	case warmup && prev == "", t.warmup && typ == MessageCreate:
 		if hasInput && !isArray(input) {
 			return TranscriptTurn{}, badRequest("websocket request requires array field: input")
 		}
 		body, e := createRequest(t.replacement(msg))
 		return TranscriptTurn{Body: body, Warmup: warmup}, e
-	case t.last == nil && prev != "":
-		return TranscriptTurn{}, PreviousResponseNotFound()
 	}
 	switch typ {
 	case MessageCreate, MessageAppend:
@@ -103,16 +101,18 @@ func (t *Transcript) Next(msg map[string]json.RawMessage) (TranscriptTurn, *llm.
 }
 
 func (t *Transcript) Commit(body []byte, output json.RawMessage) {
+	t.CommitResponse(body, output, "")
+}
+
+func (t *Transcript) CommitResponse(body []byte, output json.RawMessage, id string) {
+	*t = Transcript{output: output, responseID: id}
 	_ = jsonscan.Unmarshal(body, &t.last)
-	t.output = output
-	t.warmup = ""
 }
 
 func (t *Transcript) Warmup(body []byte, id string) {
-	_ = jsonscan.Unmarshal(body, &t.last)
+	t.CommitResponse(body, nil, id)
 	delete(t.last, "generate")
-	t.output = nil
-	t.warmup = id
+	t.warmup = true
 }
 
 func (t *Transcript) Reset() { *t = Transcript{} }

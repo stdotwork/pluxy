@@ -18,9 +18,9 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/configdoc"
 	"github.com/stdotwork/pluxy/internal/cpa"
+	"github.com/stdotwork/pluxy/internal/keptfile"
 	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/internal/packages"
-	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/internal/service"
 	"github.com/stdotwork/pluxy/internal/thismachine"
@@ -78,44 +78,43 @@ func (c *Core) SetListeners(l Listeners) {
 	c.switchMu.Unlock()
 }
 
-func (c *Core) switchPath() string { return filepath.Join(StateDir(c.opts.ConfigPath), switchFileName) }
+func (c *Core) switchFile() *keptfile.File {
+	return keptfile.New(filepath.Join(StateDir(c.opts.ConfigPath), switchFileName), "the switch from CLIProxyAPI", "pluxy cannot switch back by itself",
+		func(b []byte) error { _, err := parseSwitch(b); return err })
+}
+
+func parseSwitch(b []byte) (switchRecord, error) {
+	var rec switchRecord
+	if err := json.Unmarshal(b, &rec); err != nil {
+		return rec, err
+	}
+	if rec.Format == switchFirstFormat {
+		return rec, nil
+	}
+	return rec, keptfile.Version(rec.Format, switchFileFormat)
+}
 
 func (c *Core) loadSwitch() (*switchRecord, error) {
-	b, err := private.ReadFile(c.switchPath())
+	f := c.switchFile()
+	b, err := f.Load()
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	var rec switchRecord
-	if err := json.Unmarshal(b, &rec); err != nil {
-		return nil, fmt.Errorf("%s: %w", c.switchPath(), err)
-	}
-	switch rec.Format {
-	case switchFileFormat:
-	case switchFirstFormat:
+	rec, _ := parseSwitch(b)
+	if rec.Format == switchFirstFormat {
 		rec.Format = switchFileFormat
-		if err := c.saveSwitch(&rec); err != nil {
+		if err := f.SaveJSON(rec); err != nil {
 			return nil, err
 		}
-		log.Printf("migrate: %s was written as format %d and is saved as format %d; the sign-ins it linked have no fingerprint to hand back by, so switching back leaves those auth files as CLIProxyAPI has them", c.switchPath(), switchFirstFormat, switchFileFormat)
-	default:
-		return nil, fmt.Errorf("%s has format %d", c.switchPath(), rec.Format)
+		log.Printf("migrate: %s was written as format %d and is saved as format %d; the sign-ins it linked have no fingerprint to hand back by, so switching back leaves those auth files as CLIProxyAPI has them", f.Path(), switchFirstFormat, switchFileFormat)
 	}
 	return &rec, nil
 }
 
-func (c *Core) saveSwitch(rec *switchRecord) error {
-	b, err := json.MarshalIndent(rec, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(StateDir(c.opts.ConfigPath), 0o700); err != nil {
-		return err
-	}
-	return private.WritePath(c.switchPath(), append(b, '\n'), private.WriteOptions{Mode: 0o600})
-}
+func (c *Core) saveSwitch(rec *switchRecord) error { return c.switchFile().SaveJSON(rec) }
 
 func (c *Core) cpaEnvironment() cpa.Env {
 	if c.cpaEnv != nil {
@@ -632,7 +631,7 @@ func (c *Core) SwitchBack(ctx context.Context, req management.SwitchBackRequest)
 		}
 	}
 	if !req.DryRun {
-		if err := os.Remove(c.switchPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := c.switchFile().Remove(); err != nil {
 			run.step("forget the switch", management.SwitchStepFailed, err.Error())
 			return run.rep, nil
 		}

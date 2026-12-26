@@ -1,5 +1,4 @@
 import { useEffect, useState } from "preact/hooks";
-import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { PageHead } from "../ui";
 import { useAddressQuery } from "./activity";
@@ -7,9 +6,9 @@ import { CoreSettingsFrame, useCoreSettings } from "./coreSettings";
 import { settingField, settingName } from "./settingFields";
 import { SettingGroup } from "./settingGroup";
 import { FieldRows, MoreFieldRows } from "./settingRows";
+import { pageTitle } from "./titles";
 
 const t = strings("logging", {
-  title: "History & logs",
   history: "History",
   logs: "Logs",
   recordOff: "Turn on Keep a record of requests first.",
@@ -58,7 +57,7 @@ export function LoggingPage() {
   const shown = useShownSetting();
   return (
     <>
-      <PageHead title={t("title")} />
+      <PageHead title={pageTitle("logging")} />
       <CoreSettingsFrame state={core}>
         {(settings) => {
           const rows = {
@@ -103,9 +102,3 @@ export function LoggingPage() {
     </>
   );
 }
-
-export const loggingPage = (): PageDef => ({
-  id: "logging",
-  title: t("title"),
-  render: () => <LoggingPage />,
-});

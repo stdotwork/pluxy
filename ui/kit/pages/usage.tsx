@@ -8,7 +8,6 @@ import { Icon } from "../icons";
 import { Phases, timeTaken, useNaming } from "../parts";
 import { usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
-import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { dateText, daysFrom, formatTime, hourRange } from "../time";
 import { type Loaded, PageHead, useKit, useLoad, usePoll } from "../ui";
@@ -27,6 +26,7 @@ import { RecordOff } from "./activityParts";
 import { shownNames } from "./computers";
 import { CostDriver } from "./costDriver";
 import { Spending } from "./spending";
+import { pageTitle } from "./titles";
 import { UsageBreakdown } from "./usageBreakdown";
 import { UsageMovers, UsagePaid, UsageWeek } from "./usageCards";
 import { UsageHistory } from "./usageHistory";
@@ -68,7 +68,6 @@ import {
 
 const t = strings("usage", {
   fromExtensions: "From extensions",
-  title: "Usage",
   range: "Range",
   day: "Day",
   "7d": "7 days",
@@ -107,7 +106,7 @@ const t = strings("usage", {
   against: "Against {before}",
   cached: "{percent}% read from cache",
   noPrice: "No known price",
-  perUseHelp: "Requests paid with an API key, estimated from the prices pluxy knows.",
+  perUseHelp: "Estimated charges for API accounts and paid extra usage.",
   inPlanHelp: "What your subscriptions covered, estimated at API prices. You do not pay this.",
   noRecord: "No full record from {before} to compare with",
   unpriced: {
@@ -150,7 +149,7 @@ function noteOf(read: UsageRead, measure: Measure, compared: boolean): string {
   const inPlan = u.unpriced_subscription_requests ?? 0;
   if (value === 0 && (measure === "perUse" ? unpriced - inPlan : measure === "inPlan" ? inPlan : 0) > 0)
     return t("noPrice");
-  if (!compared || !read.before) return "\u00a0";
+  if (!compared || !read.before) return "";
   return changeWord(value, amountOf(read.before, measure));
 }
 
@@ -508,7 +507,7 @@ export function UsagePage() {
     : read
       ? { phase: "ready", what: "usage", data: read, loading: usage.loading, reload: usage.reload }
       : { phase: "loading", what: "usage", loading: true, reload: usage.reload };
-  const head = <PageHead title={t("title")} />;
+  const head = <PageHead title={pageTitle("usage")} />;
   const spending = <Spending accounts={accounts.data?.accounts} keys={keys.data?.keys} nameOf={nameOf} />;
   if (recordingOff)
     return (
@@ -582,10 +581,3 @@ export function UsagePage() {
     </div>
   );
 }
-
-export const usageTabPage = (): PageDef => ({
-  id: "usage",
-  title: t("title"),
-  label: t("title"),
-  render: () => <UsagePage />,
-});

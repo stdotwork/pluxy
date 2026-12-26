@@ -107,7 +107,7 @@ func serveGeminiREST(w http.ResponseWriter, r *http.Request, g *Generation, held
 			bindAll(held, named, owner)
 			bindAll(held, madeResources(reply), owner)
 		}}
-		writeEndpointReplyFor(w, r, learn, endpoint{format: llm.FormatGeminiREST}, f, m, nil, "", nil, false, g.Config.Routing.ExplainOn())
+		writeEndpointReplyFor(w, r, learn, endpoint{format: llm.FormatGeminiREST}, f, m, nil, nil, nil, false, g.Config.Routing.ExplainOn())
 	})
 }
 
@@ -145,7 +145,7 @@ func sendGeminiREST(w http.ResponseWriter, r *http.Request, g *Generation, held 
 	}
 	rr := g.routeRequest(r, req, raw)
 	rr.Endpoint = true
-	rr.Once = notIdempotent(call.Method)
+	rr.Once, rr.Free = notIdempotent(call.Method), costsNothing(call.Method)
 	g.keepToGemini(&rr, "")
 	if model == "" {
 		rr.AnyModel, rr.EveryKind = true, true

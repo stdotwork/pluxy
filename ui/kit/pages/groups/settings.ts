@@ -1,0 +1,10 @@
+export { AboutPage } from "../about";
+export { AccessPage } from "../access";
+export { AlertsPage } from "../alerts";
+export { ChangedSettingsPage } from "../changedSettings";
+export { ConfigPage } from "../config";
+export { GeneralPage } from "../general";
+export { LoggingPage } from "../logging";
+export { NetworkPage } from "../network";
+export { ThemesPage } from "../themes";
+export { UpdatesPage } from "../updates";

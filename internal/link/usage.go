@@ -66,6 +66,7 @@ type outbox struct {
 	last     uint64
 	queue    []queuedUsage
 	lines    int
+	torn     bool
 	dropping bool
 	inFlight uint64
 	sentAt   time.Time
@@ -80,19 +81,20 @@ func newOutbox(dir string) *outbox {
 func (o *outbox) load(home string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.home, o.acked, o.sent, o.last, o.queue, o.lines, o.inFlight = home, 0, 0, 0, nil, 0, 0
+	o.home, o.acked, o.sent, o.last, o.queue, o.lines, o.inFlight, o.torn = home, 0, 0, 0, nil, 0, 0, false
 	p, found, err := o.pos.load()
 	if err != nil {
 		log.Printf("error: link: %s cannot be read, so the usage records this device has not sent its home yet are sent again: %v", o.pos.path, err)
 	}
-	if home == "" || (found && p.HomeID != home) {
+	if home == "" {
+		return
+	}
+	if found && p.HomeID != home {
 		o.removeFiles()
-		if home == "" {
-			return
-		}
 		found, p = false, usagePosition{}
 	}
 	o.acked, o.sent, o.last = p.Acked, p.Sent, p.Acked
+	defer func() { o.last = max(o.last, o.sent) }()
 	if !found {
 		o.savePosition()
 	}
@@ -169,12 +171,13 @@ func (o *outbox) add(build func() json.RawMessage) {
 		o.dropping = true
 		o.queue = o.queue[len(o.queue)-o.most:]
 	}
-	line, err := json.Marshal(q)
-	if err == nil {
-		err = appendLine(o.records, append(line, '\n'))
-	}
-	if err != nil {
-		log.Printf("error: link: keeping a usage record for your home in %s: %v; it is sent while this pluxy runs, but not after a restart", o.records, err)
+	if o.torn {
+		o.rewrite()
+	} else if line, err := json.Marshal(q); err != nil {
+		log.Printf("error: link: %v", err)
+	} else if err := appendLine(o.records, append(line, '\n')); err != nil {
+		o.torn = true
+		log.Printf("error: link: keeping a usage record for your home in %s: %v; it is kept with the next record that can be saved", o.records, err)
 	} else {
 		o.lines++
 		o.compact()
@@ -204,8 +207,8 @@ func (o *outbox) batch() (usageMessage, bool) {
 	}
 	m := usageMessage{Type: msgUsage, Seq: o.queue[0].Seq}
 	size := 0
-	for _, q := range o.queue {
-		if len(m.Records) == MaxUsageBatch || (len(m.Records) > 0 && size+len(q.Record)+1 > maxUsageBytes) {
+	for i, q := range o.queue {
+		if q.Seq != m.Seq+uint64(i) || len(m.Records) == MaxUsageBatch || (len(m.Records) > 0 && size+len(q.Record)+1 > maxUsageBytes) {
 			break
 		}
 		m.Records = append(m.Records, q.Record)
@@ -268,7 +271,7 @@ func (o *outbox) rewrite() {
 		if err := os.Remove(o.records); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			log.Printf("error: link: removing %s: %v", o.records, err)
 		}
-		o.lines = 0
+		o.lines, o.torn = 0, false
 		return
 	}
 	var b bytes.Buffer
@@ -281,17 +284,29 @@ func (o *outbox) rewrite() {
 		b.WriteByte('\n')
 	}
 	if err := private.WritePath(o.records, b.Bytes(), private.WriteOptions{}); err != nil {
-		log.Printf("error: link: saving %s: %v", o.records, err)
+		if !o.torn {
+			log.Printf("error: link: saving %s: %v", o.records, err)
+		}
+		o.torn = true
 		return
 	}
-	o.lines = len(o.queue)
+	o.lines, o.torn = len(o.queue), false
 }
 
-func (o *outbox) drop() {
+func (o *outbox) leave() {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	o.home, o.acked, o.sent, o.last, o.queue, o.lines, o.inFlight, o.dropping = "", 0, 0, 0, nil, 0, 0, false
-	o.removeFiles()
+	if o.home != "" {
+		o.queue = slices.DeleteFunc(o.queue, func(q queuedUsage) bool { return q.Seq <= o.sent })
+		o.acked = o.sent
+		if len(o.queue) == 0 {
+			o.removeFiles()
+		} else {
+			o.savePosition()
+			o.rewrite()
+		}
+	}
+	o.home, o.acked, o.sent, o.last, o.queue, o.lines, o.inFlight, o.dropping, o.torn = "", 0, 0, 0, nil, 0, 0, false, false
 }
 
 func (o *outbox) removeFiles() {

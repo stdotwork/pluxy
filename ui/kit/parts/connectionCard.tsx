@@ -12,7 +12,7 @@ import { ProviderMark } from "./providerMark";
 const t = strings("parts.connectionCard", {
   title: "Point a tool at pluxy",
   tools: "Tools",
-  speaks: "The API your tool speaks",
+  speaks: "Service selected in your tool",
   openai: "OpenAI",
   claude: "Claude",
   gemini: "Gemini",

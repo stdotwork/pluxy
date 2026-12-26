@@ -51,7 +51,7 @@
     flex: none;
     align-items: center;
     gap: calc(var(--b-s) * 2) calc(var(--b-s) * 3);
-    margin-inline: var(--gutter, calc(var(--b-s) * 5));
+    margin-inline: var(--page-edge, calc(var(--b-s) * 5));
     margin-block-end: calc(var(--b-s) * 2);
     padding: calc(var(--b-s) * 2) calc(var(--b-s) * 3);
     border: var(--px-shape-border) solid color-mix(in srgb, var(--px-color-warning) 22%, transparent);

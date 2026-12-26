@@ -173,6 +173,7 @@ A provider also declares what core would otherwise have to know about it by its 
 | `catalogue` | Where core finds the context lengths, output limits and prices of the provider's models in [models.dev](https://models.dev/api.json). `providers` lists its provider keys, searched in order. `when`, a list of `{"setting", "providers"}`, replaces them for an account whose settings hold that member. `any: true` searches every provider, without prices |
 | `payload_channel` | The name [payload rules](#payload-rules) match the provider by. Default: the part of the ID after its last `/`. `gemini` also says the accounts serve the Gemini API itself: only they get `gemini.rest` and `gemini.interactions` calls, and Gemini requests that name a cache, file or interaction |
 | `endpoint_formats` | The `native.format` names of the [endpoint](#endpoint) calls the provider serves. A provider that lists none is sent every endpoint call |
+| `key_endpoint_formats` | Those of `endpoint_formats` that only an account with an API key serves (minor version 76). Core sends such a call past the provider's sign-ins, and tells a client with no key account to add one |
 | `model_lists` | The formats of client model lists the provider writes, such as [`codex.models`](#codexmodels) |
 | `keeps_lite_output` | A Codex client in Responses-lite mode gets the output of a turn's final event as the provider sent it. Otherwise core fills an empty `output` from the finished items |
 | `headers_with_reply` | The upstream may send its response headers only with the first part of a streamed reply, after the model has thought. Core then waits longer for them before it tries another account ([Timeouts](#timeouts)) |
@@ -207,7 +208,7 @@ extension.
 
 | Credential field | Meaning |
 | --- | --- |
-| `kind` | Required. `api_key`, `oauth`, or a kind of the provider's own. Core routes by it: without a fallback chain, a request moves only between accounts of one provider and one kind. Give a subscription's credential `oauth` (or a kind of your own) and a pay-per-use key `api_key`, however the person signed in |
+| `kind` | Required. `api_key`, `oauth`, or a kind of the provider's own. Core routes by it: without a fallback chain, a request moves only between accounts of one provider and one kind. Give a subscription's credential `oauth` (or a kind of your own) and a pay-per-use key `api_key`, however the person signed in. After a [timeout](#timeouts), core counts only `oauth` as covered by a plan, and `none` (a server that takes no key) as free |
 | `api_key` | For `api_key`: the key |
 | `access_token`, `refresh_token` | For `oauth`: the tokens |
 | `expires_at` | When the access token stops working, when known |
@@ -270,6 +271,7 @@ to `total_ms`. A `header_ms` the user set, on the account or for all, is always 
 
 - **Before the first response byte**, a timeout is retryable, although the upstream may still have
   run the request: report code `extension_timeout`, status 504, scope `endpoint`, `retryable` true.
+  Core sees to it that no request is [paid for twice](../internals/routing.md#when-a-request-moves-to-another-account).
   After it, a timeout is not retryable. Nor is one, even before the first byte, of a request the SDK
   sent again ([Dropped connections](#dropped-connections)).
 - **A connection that was made and then times out** (`ETIMEDOUT` on a read or write) counts as such a
@@ -290,9 +292,13 @@ any reply byte and the upstream cannot have run the first send.
   request took the connection (`sdk.NewClient`), as after a change of network, or when the server had
   closed an idle connection. On every system, an idle connection failed before the whole body had
   been handed over to send.
-- **Without that evidence it is not sent again.** The request fails and is not `retryable`: the
-  upstream may have run it, and billed it. macOS and Windows do not say what was acknowledged, so a
-  short request on a connection that died while idle fails there.
+- **Without that evidence it is not sent again**, since the upstream may have run it, and billed it.
+  The request fails as `unavailable`, not `retryable`, with `provider_code` `connection_lost`. Core
+  then tries no other account or pool member, and tells the client not to retry, unless the account is
+  a server without a key and its model has no price. The SDK sets the code itself, on an error the
+  handler returns without one.
+- **macOS and Windows do not say what was acknowledged.** So a short request on a connection that
+  died while idle, as after sleep or a change of network, is sent again on Linux and fails there.
 - **One doubt is left**: an upstream that received the request while every acknowledgement of it was
   lost. So once the second send has a connection, no connection error or timeout of the request is
   reported `retryable`. An answer to it, such as a 429, is reported as usual.
@@ -703,6 +709,7 @@ endpoint.
 | `openai.audio.transcriptions`, `openai.audio.translations` | `POST /v1/audio/transcriptions`, `/v1/audio/translations` | An upload in [JSON form](#uploads-in-json-form). The upstream's JSON, text or event stream |
 | `openai.embeddings` | `POST /v1/embeddings` | An Embeddings request. One JSON object |
 | `openai.rest` | OpenAI's files, uploads, batches, stored responses and videos | Built by core ([OpenAI resources](#openai-resources)) |
+| `anthropic.rest` | Anthropic's files and message batches | Built by core, as `openai.rest` ([Anthropic resources](#anthropic-resources)) |
 | `gemini.embed_content`, `gemini.batch_embed_contents` | Gemini's `:embedContent`, `:batchEmbedContents` | Gemini's request and reply |
 | `gemini.interactions` | `POST /v1beta/interactions` | Gemini's request, with `model` empty when it names an agent. One JSON object, or server-sent events |
 | `gemini.rest` | Gemini's caches, files, batches, interactions and operations | Built by core ([Gemini resources](#gemini-resources)) |
@@ -732,7 +739,7 @@ endpoint.
 The pieces are the body's text, except in two cases, where they are the base64 of its bytes:
 
 - an `openai.audio.speech` reply that is not `text/event-stream`;
-- an `openai.rest` or `gemini.rest` reply whose `Content-Type` is neither JSON nor `text/*`.
+- an `openai.rest`, `anthropic.rest` or `gemini.rest` reply whose `Content-Type` is neither JSON nor `text/*`.
 
 `llm.EndpointBodyIsBase64` applies this rule.
 
@@ -770,6 +777,13 @@ An `openai.rest` body, which also carries a Responses request with `"background"
 `path` is what follows `/v1/`, with each ID one escaped segment, `query` the raw query string, and
 `body` the client's JSON or `null`. `raw` holds a body that is not JSON. Answer with the upstream's
 body, `Content-Type`, `status` and `Content-Disposition`.
+
+#### Anthropic resources
+
+An `anthropic.rest` body has the members of an `openai.rest` one, with `path` as `files/file_abc` or
+`messages/batches/msgbatch_abc/results`. The client's `anthropic-version` and `anthropic-beta` are in
+`native.headers`: they choose the shape of the reply. When every request of a new batch names one
+model, `request.model` has the account's name for it: put that in each request's `params.model`.
 
 #### Gemini resources
 
@@ -1387,7 +1401,7 @@ may come in any order. A program may have 16 calls waiting, and each has a time 
 | `quota.get` | `quota.read` | `account` (optional) | `readings`: the last one core holds of each account, with `account`, `public_id`, `label`, `provider`, `fetched_at`, `source` (`check` or `reply`) and `quota` |
 | `quota.refresh` | `quota.read` | `account` | One reading, read from the provider now |
 | `quota.history` | `quota.read` | `account`; `since`, `until` (Unix seconds) | `readings`, oldest first |
-| `usage.query` | `usage.read` | `since`, `until` (RFC 3339), `model`, `provider`, `account`, `key_id`, `failed`, `after`, `limit` (100 by default, at most 1000) | `events`, one usage record for each request (`protocol.UsageRecord` in `sdk/protocol/host.go`), `next` and `more` |
+| `usage.query` | `usage.read` | `since`, `until` (RFC 3339), `model`, `provider`, `account`, `key_id`, `failed`, `after`, `limit` (100 by default, at most 1000) | `events`, one usage record for each request (`protocol.UsageRecord` in `sdk/protocol/host.go`, including optional `paid_extra`, `service_tier`, `cost_reason` and the applied price’s `multiplier`, `tools_usd` and `media_usd`), `next` and `more` |
 | `notify` | `notify` | `title` (one line, at most 120 characters), `body` (at most 1000), `tone` (`info`, `good`, `warn`, `bad`), `account` | `id` |
 | `generate` | `generate` | `request` (a [request](#the-request)), `account` (optional, to use only that one) | `account`, `provider`, `model`, `text`, `finish` and `usage` |
 | `routing.reset` | `routing.write` | `account` | `cleared`: how many cooldowns core lifted. It does not turn an account on |
@@ -1439,7 +1453,7 @@ its own:
 
 ## Versioning
 
-The version is `major.minor`, now 0.75. The major version is in the handshake, and core and the
+The version is `major.minor`, now 0.76. The major version is in the handshake, and core and the
 program MUST share it: core refuses a program that speaks none of its own. Changes that keep every
 program working (new optional fields, operations, frames, event types and enum values) raise the
 minor version, so skip what you do not know.

@@ -56,7 +56,7 @@
     flex-direction: column;
     align-items: center;
     gap: calc(var(--s) * 4);
-    padding: calc(var(--s) * 6) calc(var(--s) * 4) calc(var(--s) * 12);
+    padding: clamp(calc(var(--s) * 4), 6vh, calc(var(--s) * 16)) calc(var(--s) * 4) calc(var(--s) * 12);
     min-width: 0;
   }
 
@@ -113,7 +113,7 @@
   .focus-card h1,
   .focus-card h2 {
     margin: 0;
-    font-size: calc(var(--px-font-size) * 10 / 7);
+    font-size: calc(var(--px-font-size) * 11 / 7);
     font-weight: var(--px-font-weight-strong);
     letter-spacing: -0.015em;
     line-height: 1.25;

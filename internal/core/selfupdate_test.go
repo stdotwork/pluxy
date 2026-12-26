@@ -70,8 +70,8 @@ func TestSelfUpdateCheckCutOffByStopSavesNothing(t *testing.T) {
 	if err := <-done; err == nil {
 		t.Fatal("a check cut off by core stopping reported no error")
 	}
-	if _, err := os.Stat(u.file.path); !os.IsNotExist(err) {
-		t.Errorf("a check cut off by core stopping wrote %s (%v): it would come back after pluxy uninstall and hold off the next check for a day", u.file.path, err)
+	if _, err := os.Stat(u.file.Path()); !os.IsNotExist(err) {
+		t.Errorf("a check cut off by core stopping wrote %s (%v): it would come back after pluxy uninstall and hold off the next check for a day", u.file.Path(), err)
 	}
 	if u.rec.CheckedAt != nil {
 		t.Errorf("a check cut off by core stopping counts as checked at %v", u.rec.CheckedAt)
@@ -104,8 +104,8 @@ func TestSelfUpdateUndoneRestartForgetsTheUpdate(t *testing.T) {
 		t.Fatalf("Undo = %v, ran %v", err, undone)
 	}
 	var saved selfUpdateRecord
-	if !(&stateFile{path: u.file.path, version: u.file.version, what: "test"}).load(&saved) {
-		t.Fatalf("%s was not saved", u.file.path)
+	if !newStateFile[selfUpdateRecord](filepath.Dir(u.file.Path()), selfUpdateFileName, "test", "").load(&saved) {
+		t.Fatalf("%s was not saved", u.file.Path())
 	}
 	if saved.Last == nil || saved.Last.To != "1.0.0" {
 		t.Errorf("after the new version did not start and the old one went back, the saved last update is %+v, want the earlier %+v", saved.Last, earlier)

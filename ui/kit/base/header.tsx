@@ -46,7 +46,6 @@ export function PageHeader(props: {
           tabIndex={props.focusable ? -1 : undefined}
           aria-label={props.titleLabel}
         >
-          {crumbs.length === 0 && icon && <span class="b-header-icon">{icon}</span>}
           <span class="b-header-text">{props.title}</span>
         </h1>
         {props.scope && (

@@ -46,6 +46,7 @@ for (const [width, address] of [
   [768, ""],
   [390, ""],
   [360, ""],
+  [320, ""],
 ] as const)
   test(`Select and Done leave every row where it was at ${width} px${address}`, async ({ page }) => {
     await openAccounts(page, address);

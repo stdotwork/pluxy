@@ -226,10 +226,11 @@ code, or fill in fields. Send what they enter to `POST /logins/{id}/input`, and 
 
 `GET /spending` returns `revision` and `limits`. Each rule has a target (`by` is `key` or
 `account`, with its `id`), `period` (`day` or `month`), `usd` and `action` (`warn` or `stop`).
-`spent` is the estimated cost so far and `reset` is the next UTC boundary.
+`spent` is the recorded cost so far, `reserved` is the sum of pending estimates (omitted at
+zero), and `reset` is the next UTC boundary.
 
-`PUT /spending` takes the current `revision` and a replacement list of rules without `spent` or
-`reset`. A stale revision gets 409. Send an empty list to clear the limits.
+`PUT /spending` takes the current `revision` and a replacement list of rules without `spent`,
+`reserved` or `reset`. A stale revision gets 409. Send an empty list to clear the limits.
 
 ### Alerts
 
@@ -424,5 +425,6 @@ Served by `link.go`, `move.go` and `network.go`. How the link works is in
 | `POST /link/providers` | On a device: install the providers its home's accounts need and it lacks. `providers` in the answer and in `GET /link` lists them with their state; one in state `needs_ok` carries a `gate` with what to show a person, and installs once `allow` in the body, `[{"id", "sha256"}]`, repeats the `gate`'s checksum. 202; 409 when that is not the package it last showed |
 | `GET /link/computers` | On a device: its home and your home's other devices, with the last 24 hours' requests by tool and provider and the requests running now, but no account, key or model. `why` is `away` (the last list), `limited` (your home gives this device only chosen accounts, and says nothing) or `older_home` |
 | `POST /home/move` | On your home: `{"join": "pxj_...", "check": false}` moves your home to the core that made the join code. This core links to it first, then hands over its sign-ins and lets go of its devices, so a move that fails changes nothing. `check` only looks: `sign_ins_travel` is false when the two reach each other only without encryption |
-| `POST /home/take-over` | Make this pluxy your home, with your old home's sign-ins |
+| `POST /home/take-over` | Restore your old home's sign-ins. `home_told` means the old home acknowledged the pause. `renewal_pause` here and in `GET /devices` explains when sign-ins are waiting for confirmation |
+| `POST /home/keep` | Confirm this is the only home that should renew the paused sign-ins. Returns 409 when there is no paused home to keep |
 | `GET /network`; `POST`, `DELETE /network/{method}/share` | How other computers reach core, and sharing it over Tailscale |

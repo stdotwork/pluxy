@@ -7,7 +7,7 @@
     background: transparent;
   }
 
-  .content:has(> .extension-page-frame) {
+  :root[data-extension-page] .content {
     display: grid;
     min-height: 100%;
   }

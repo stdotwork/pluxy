@@ -59,12 +59,16 @@ const failed = (error_code: string, extra: Partial<UsageEvent> = {}): UsageEvent
 });
 
 test("failure reasons group error codes the way their words do, and count each group", () => {
-  expect(failureGroupOf("permission")).toBe("auth");
+  expect(failureGroupOf("permission")).toBe("refused");
   expect(failureGroupOf("toString")).toBeUndefined();
-  expect(failureGroupCodes("auth")).toEqual(["auth", "permission"]);
+  expect(failureGroupCodes("auth")).toEqual(["auth"]);
+  expect(failureGroupCodes("refused")).toEqual(["permission"]);
   expect(failureReason(failed("auth"))).toBe("keyRefused");
   expect(failureReason(failed("auth", { account: "a" }))).toBe("auth");
   expect(failureWord(failed("upstream", { status: 529, account: "a" }))).toBe("Overloaded");
+  expect(failureReason(failed("permission", { left_out: [{ account: "a", state: "cooling" }] }))).toBe(
+    "refused",
+  );
   const out = (...states: string[]) => ({ left_out: states.map((state) => ({ account: state, state })) });
   expect(failureWord(failed("unavailable", out("needs_login", "disabled", "other_pool")))).toBe(
     "Needs sign-in",
@@ -87,7 +91,8 @@ test("failure reasons group error codes the way their words do, and count each g
     ]).map(({ group, count }) => ({ group, count })),
   ).toEqual([
     { group: "rate_limit", count: 3 },
-    { group: "auth", count: 2 },
+    { group: "auth", count: 1 },
+    { group: "refused", count: 1 },
   ]);
 });
 
@@ -154,4 +159,12 @@ test("a request costed by the upstream's own figure says so where a price would 
     "$2.00 in · $8.00 out per million tokens, from config",
   );
   expect(priceLine({})).toBeUndefined();
+});
+
+test("paid overage and Vertex service accounts stay out of subscription totals", () => {
+  expect(requestCost({ account_kind: "oauth", paid_extra: true, cost_usd: 2 })).toEqual({
+    kind: "charged",
+    usd: 2,
+  });
+  expect(requestCost({ account_kind: "service_account", cost_usd: 3 })).toEqual({ kind: "charged", usd: 3 });
 });

@@ -2,6 +2,7 @@ package usage
 
 import (
 	"cmp"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -76,6 +77,11 @@ func deref(p *int64) int64 {
 }
 
 type Event struct {
+	SpendID       string `json:"-"`
+	bill          billable
+	ServiceTier   string        `json:"service_tier,omitempty"`
+	CostReason    string        `json:"cost_reason,omitempty"`
+	PaidExtra     bool          `json:"paid_extra,omitempty"`
 	Seq           uint64        `json:"seq"`
 	ID            string        `json:"id,omitempty"`
 	Timestamp     time.Time     `json:"timestamp"`
@@ -195,7 +201,7 @@ type Store struct {
 	writeErrs       atomic.Uint64
 	unwritten       atomic.Uint64
 	writeCh         chan *Event
-	flushCh         chan chan struct{}
+	flushCh         chan flushRequest
 	importCh        chan importJob
 	importMu        sync.Mutex
 	pruneCh         chan struct{}
@@ -204,6 +210,7 @@ type Store struct {
 	closeTimeout    time.Duration
 	flushTimeout    time.Duration
 	writeLine       func(day string, line []byte) error
+	syncFile        func(*os.File) error
 	saveSeq         func(data []byte) error
 	onReadRaw       func(day string)
 	rawReadMu       sync.Mutex
@@ -293,7 +300,7 @@ func (s *Store) add(e Event, keep bool) (uint64, Event, func(Event), bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.expire()
-	if keep && s.writeCh != nil && (s.closed || len(s.writeCh) == cap(s.writeCh)) {
+	if keep && s.writeCh != nil && (s.closed || s.unwritten.Load() > 0 || len(s.writeCh) == cap(s.writeCh)) {
 		return 0, e, nil, false
 	}
 	s.seq++

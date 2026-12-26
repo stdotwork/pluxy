@@ -220,6 +220,48 @@
       "kind": "intended",
       "want": ["text"],
       "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
+    },
+    {
+      "path": "client.body.models[0].price",
+      "kind": "intended",
+      "want": {"cache_read":0.2,"input":4,"model":"muse-wonder-1.0","output":20,"source":"models.dev"},
+      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's price is not in the old list."
+    },
+    {
+      "path": "client.body.models[4].price",
+      "kind": "intended",
+      "want": {"cache_read":0.15,"input":1.25,"model":"muse-spark-1.3","output":4.25,"source":"models.dev"},
+      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's price is not in the old list."
+    },
+    {
+      "path": "client.body.models[5].price",
+      "kind": "intended",
+      "want": {"cache_read":0.002,"input":0.1,"model":"muse-spark-1.3-contributor","output":0.2,"source":"models.dev"},
+      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's price is not in the old list."
+    },
+    {
+      "path": "client.body.models[6].price",
+      "kind": "intended",
+      "want": {"cache_read":0.15,"input":1.25,"model":"muse-spark-1.2","output":4.25,"source":"models.dev"},
+      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's price is not in the old list."
+    },
+    {
+      "path": "client.body.models[7].price",
+      "kind": "intended",
+      "want": {"cache_read":0.002,"input":0.1,"model":"muse-spark-1.2-contributor","output":0.2,"source":"models.dev"},
+      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's price is not in the old list."
+    },
+    {
+      "path": "client.body.models[8].price",
+      "kind": "intended",
+      "want": {"cache_read":0.15,"input":1.25,"model":"muse-spark-1.1","output":4.25,"source":"models.dev"},
+      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's price is not in the old list."
+    },
+    {
+      "path": "client.body.models[*].price_missing",
+      "kind": "intended",
+      "want": "No rate for this model in the provider catalogue.",
+      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's price_missing is not in the old list."
     }
   ]
 }

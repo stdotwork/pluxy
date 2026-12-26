@@ -20,13 +20,20 @@
     {
       "path": "client.body.error",
       "kind": "intended",
-      "reason": "The new core answers upstream errors with an error body it builds itself (message, type and code), not the upstream's JSON passed through; recorded as a deliberate difference when the core skeleton was built.",
-      "want": {
-        "code": "invalid_api_key",
-        "message": "Incorrect API key provided.",
-        "type": "authentication_error",
-        "pluxy": "(volatile)"
-      }
+      "reason": "When every account's key or sign-in was refused, the new core answers 503 account_signed_out, names the account and says the client's own key is fine, with X-Should-Retry false; today's core passes the provider's 401 through, which reads as if the client's key were wrong.",
+      "want": {"code":"account_signed_out","message":"The provider refused the sign-in or key that pluxy has for account acc_9615285f (pluxy/openai-compatible). Sign in to it again or enter a new key in pluxy; your tool's own key is fine. The provider said: Incorrect API key provided.","type":"server_error","pluxy":"(volatile)"}
+    },
+    {
+      "path": "client.headers.X-Should-Retry",
+      "kind": "intended",
+      "reason": "When every account's key or sign-in was refused, the new core answers 503 account_signed_out, names the account and says the client's own key is fine, with X-Should-Retry false; today's core passes the provider's 401 through, which reads as if the client's key were wrong.",
+      "want": "false"
+    },
+    {
+      "path": "client.status",
+      "kind": "intended",
+      "reason": "When every account's key or sign-in was refused, the new core answers 503 account_signed_out, names the account and says the client's own key is fine, with X-Should-Retry false; today's core passes the provider's 401 through, which reads as if the client's key were wrong.",
+      "want": 503
     }
   ],
   "recorded_old_core": {

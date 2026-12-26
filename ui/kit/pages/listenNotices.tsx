@@ -8,7 +8,7 @@ import { Notice, useKit } from "../ui";
 import { movedOrigin, parseListen } from "./configAccess.rules";
 import { CopyButton } from "./copyButton";
 import type { CoreSettingsState } from "./coreSettings";
-import { addressesAt } from "./remoteAccess";
+import { addressesAt } from "./network.helpers";
 
 const t = strings("listenNotices", {
   staleTitle: "These tools are not set up for {address}: {names}.",

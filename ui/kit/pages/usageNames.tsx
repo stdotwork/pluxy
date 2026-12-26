@@ -6,7 +6,7 @@ import { keyName, ProviderMark, providerName } from "../parts";
 import { exactMoney, money } from "../parts/cost";
 import { strings } from "../strings";
 import { type Picked, shortCount } from "./activity";
-import { ToolMark } from "./tools";
+import { ToolMark } from "./toolMark";
 import { type Measure, type Moved, movedBy } from "./usageView";
 
 const t = strings("usage.names", {
@@ -78,7 +78,7 @@ export function namesOf(input: {
 const isMoney = (measure: Measure) => measure === "perUse" || measure === "inPlan";
 
 export function figure(value: number, measure: Measure): string {
-  if (isMoney(measure)) return value > 0 ? t("about", { amount: money(value) }) : money(0);
+  if (isMoney(measure)) return value > 0 ? t("about", { amount: exactMoney(value) }) : money(0);
   return measure === "tokens" ? shortCount(value) : value.toLocaleString();
 }
 

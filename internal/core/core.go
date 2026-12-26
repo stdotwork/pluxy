@@ -161,7 +161,7 @@ type Core struct {
 
 	checks  *checks
 	checked *checkedStore
-	lists   *stateFile
+	lists   stateFile
 	off     *turnedOff
 
 	routing  *routing
@@ -871,6 +871,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 		router.UseCatalog(catalog(next.exts))
 	}
 	router.SpendBlocked = c.spendBlocked
+	router.ReserveSpend = c.reserveSpend
 	next.Router = router
 	if c.creds == nil {
 		store, err := cred.Open(cred.FileBackend{Dir: cfg.CredentialsDir})
@@ -879,7 +880,12 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 			return nil, err
 		}
 		store.UseShapes(c.shapeOf)
-		c.creds = cred.NewManager(store, providers{c}, cred.Options{Reserved: c.reserved, PublicID: c.state.PublicID, Taken: c.takenByConfig,
+		for _, r := range store.List() {
+			if r.Home == "" && r.Restored && r.Credential.RefreshToken != "" {
+				c.home.CheckRestore(r.SignInOrigin())
+			}
+		}
+		c.creds = cred.NewManager(store, providers{c}, cred.Options{Renewals: c.home, Reserved: c.reserved, PublicID: c.state.PublicID, Taken: c.takenByConfig,
 			OnReauth: func(id string) { c.state.Unban(id); c.checks.forget(id) }, OnRemove: func(id string) {
 				c.state.Unban(id)
 				c.state.ForgetQuota(id)
@@ -918,6 +924,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 	})
 	router.UseWaiting(c.lentProviders.waiting)
 	router.UseContributions(next.Contributions)
+	router.UsePrices(cfg.Models.Prices)
 	router.UseCredentials(c.creds)
 	router.UseReadings(readings{c})
 	pp, err := openPprof(cfg, prev)
@@ -1172,9 +1179,11 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	if prev != nil && toolAddonsDiffer(prev.pkgs, next.pkgs) {
 		c.toolAddonsChanged()
 	}
-	c.off.forget(func(id string) bool {
-		return slices.ContainsFunc(next.Config.Accounts(), func(a route.Account) bool { return a.ID == id })
-	})
+	var inConfig []string
+	for _, a := range next.Config.Accounts() {
+		inConfig = append(inConfig, a.ID)
+	}
+	c.off.keepOnly(inConfig)
 	c.active = Revision{Revision: next.revision, Hash: hash, At: time.Now()}
 	c.desired.Error = ""
 	var old []*host.Managed

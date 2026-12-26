@@ -64,6 +64,12 @@
       "kind": "intended",
       "reason": "The Claude extension also sends an API key in x-api-key, as Anthropic's API defines it, beside the bearer token; today's core uses x-api-key only for api.anthropic.com.",
       "want": "sk-Cq7Vx2Np9Lw4Zr8"
+    },
+    {
+      "path": "client.body.error.message",
+      "kind": "intended",
+      "reason": "The new core says who is overloaded and what to do; today's core passes Anthropic's one word through.",
+      "want": "Anthropic is overloaded right now. Try again in a moment, or use another model."
     }
   ],
   "recorded_old_core": {

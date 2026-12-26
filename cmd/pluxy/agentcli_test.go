@@ -134,6 +134,9 @@ func TestHelpJSONStatesTheGlobalFlagsOnce(t *testing.T) {
 			t.Errorf("help --json lacks %q", name)
 		}
 	}
+	if !slices.Equal(names["request list"].Aliases, []string{"requests"}) || !slices.Contains(names["events"].EventTypes, "request.finished") {
+		t.Error("missing alias or event name")
+	}
 	if serve := names["serve"]; serve.GlobalFlags == nil || *serve.GlobalFlags || !slices.ContainsFunc(serve.Flags, func(f helpFlag) bool { return f.Name == "config" }) {
 		t.Errorf("serve = %+v, want its own flags and global_flags false", serve)
 	}
@@ -790,5 +793,29 @@ func TestAccountShowSaysItIsKeptFromAKeyThatIsGone(t *testing.T) {
 			t.Fatalf("account show: exit %d, stderr %q", code, errOut)
 		}
 		mustContain(t, "account show", out, "kept from a key that no longer exists here", "check who may use it", fix)
+	}
+}
+
+func TestScopedHelpArguments(t *testing.T) {
+	names := map[string]helpCommand{}
+	for _, prefix := range []string{"settings list", "account set", "events"} {
+		var out bytes.Buffer
+		helpJSON(&out, prefix)
+		var reply struct{ Commands []helpCommand }
+		if err := json.Unmarshal(out.Bytes(), &reply); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range reply.Commands {
+			names[c.Command] = c
+		}
+	}
+	if !slices.Equal(names["events"].Routes, []string{"GET /events"}) {
+		t.Error("missing event route")
+	}
+	if args := names["settings list"].Arguments; len(args) != 1 || !args[0].Optional || args[0].Repeatable {
+		t.Errorf("settings list arguments: %+v", args)
+	}
+	if args := names["account set"].Arguments; len(args) != 2 || args[0].Name != "id" || args[0].Repeatable || !args[1].Repeatable {
+		t.Errorf("account set arguments: %+v", args)
 	}
 }

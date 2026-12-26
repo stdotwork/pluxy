@@ -111,6 +111,11 @@ func serveCount(w http.ResponseWriter, r *http.Request, g *Generation, f countFo
 	rr := g.routeRequest(r, req, body)
 	rr.Count = true
 	used := usedResources(f.format, body)
+	if f.format == llm.FormatAnthropicMessages {
+		named := namedResources(f.format, body)
+		g.keepToKeys(&rr, f.format, named)
+		used = append(used, named...)
+	}
 	g.keepToHolders(&rr, used)
 	pinned := false
 	if rr.Pin == "" {

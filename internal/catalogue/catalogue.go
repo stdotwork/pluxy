@@ -33,6 +33,9 @@ const (
 	DefaultURL      = "https://models.dev/api.json"
 	DefaultTimeout  = 10 * time.Second
 	RefreshInterval = 24 * time.Hour
+	unpricedRetry   = 50 * time.Minute
+	unpricedFor     = 3 * 24 * time.Hour
+	maxUnpriced     = 256
 	maxRefreshBytes = 16 << 20
 )
 
@@ -80,6 +83,12 @@ type Catalogue struct {
 	prices     map[string]map[string]usage.Price
 	etag       string
 	asked      []string
+	unpriced   map[string]unpricedModel
+}
+
+type unpricedModel struct {
+	providers []string
+	since     time.Time
 }
 
 func New(opts Options) *Catalogue {
@@ -156,9 +165,21 @@ func (c *Catalogue) PriceFor(decl *protocol.Catalogue, settings json.RawMessage,
 	if key == "" || decl == nil || decl.Any {
 		return usage.Price{}, false
 	}
+	providers := providersFor(decl, settings)
 	c.mu.RLock()
-	defer c.mu.RUnlock()
-	for _, provider := range providersFor(decl, settings) {
+	p, ok := c.price(providers, key)
+	c.mu.RUnlock()
+	if ok {
+		return p, true
+	}
+	if len(providers) > 0 {
+		c.noteUnpriced(providers, key, time.Now())
+	}
+	return usage.Price{}, false
+}
+
+func (c *Catalogue) price(providers []string, key string) (usage.Price, bool) {
+	for _, provider := range providers {
 		prices := c.prices[provider]
 		for _, k := range priceKeys(key) {
 			if p, ok := prices[k]; ok {
@@ -166,8 +187,44 @@ func (c *Catalogue) PriceFor(decl *protocol.Catalogue, settings json.RawMessage,
 				return p, true
 			}
 		}
+		if provider == "openai" {
+			p := usage.Price{Model: key, Source: "OpenAI", Provider: provider}
+			switch key {
+			case "gpt-audio":
+				p.Input, p.Output = 2.5, 10
+			case "gpt-image-1":
+				cached := 1.25
+				p.Input, p.Output, p.CacheRead = 5, 40, &cached
+			default:
+				continue
+			}
+			return p, true
+		}
 	}
 	return usage.Price{}, false
+}
+
+func (c *Catalogue) noteUnpriced(providers []string, key string, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, seen := c.unpriced[key]; seen || len(c.unpriced) >= maxUnpriced {
+		return
+	}
+	if c.unpriced == nil {
+		c.unpriced = map[string]unpricedModel{}
+	}
+	c.unpriced[key] = unpricedModel{providers, now}
+}
+
+func (c *Catalogue) waitsForPrice(now time.Time) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	for _, m := range c.unpriced {
+		if now.Sub(m.since) < unpricedFor {
+			return true
+		}
+	}
+	return false
 }
 
 func priceKeys(key string) []string {
@@ -250,7 +307,8 @@ func (c *Catalogue) Stale(now time.Time) bool {
 	if err != nil {
 		return true
 	}
-	return now.Sub(info.ModTime()) >= RefreshInterval
+	age := now.Sub(info.ModTime())
+	return age >= RefreshInterval || age >= unpricedRetry && c.waitsForPrice(now)
 }
 
 func (c *Catalogue) Refresh(ctx context.Context) error {
@@ -328,6 +386,10 @@ func (c *Catalogue) Refresh(ctx context.Context) error {
 		c.etag = newETag
 	}
 	c.asked = want
+	maps.DeleteFunc(c.unpriced, func(key string, m unpricedModel) bool {
+		_, ok := c.price(m.providers, key)
+		return ok
+	})
 	c.mu.Unlock()
 	return nil
 }
@@ -348,11 +410,12 @@ type rawModel struct {
 }
 
 type rawRates struct {
-	Input      *float64 `json:"input,omitempty"`
-	Output     *float64 `json:"output,omitempty"`
-	CacheRead  *float64 `json:"cache_read,omitempty"`
-	CacheWrite *float64 `json:"cache_write,omitempty"`
-	Reasoning  *float64 `json:"reasoning,omitempty"`
+	Input        *float64 `json:"input,omitempty"`
+	Output       *float64 `json:"output,omitempty"`
+	CacheRead    *float64 `json:"cache_read,omitempty"`
+	CacheWrite   *float64 `json:"cache_write,omitempty"`
+	CacheWrite1h *float64 `json:"cache_write_1h,omitempty"`
+	Reasoning    *float64 `json:"reasoning,omitempty"`
 }
 
 type rawCost struct {
@@ -435,6 +498,7 @@ func parseCatalogueJSON(raw []byte, keep []string) (models map[string]map[string
 			keptMap[id] = rm
 			pm := toProtocolModel(id, rm)
 			price, priced := toPrice(id, rm.Cost)
+			price.Provider = p
 			if priced && p == anthropicProvider {
 				price = withHourWrite(price)
 			}
@@ -469,12 +533,12 @@ const (
 )
 
 func withHourWrite(p usage.Price) usage.Price {
-	if p.CacheWrite != nil {
+	if p.CacheWrite != nil && p.CacheWrite1h == nil {
 		hour := p.Input * hourWriteTimesInput
 		p.CacheWrite1h = &hour
 	}
 	for i := range p.Tiers {
-		if p.Tiers[i].CacheWrite != nil {
+		if p.Tiers[i].CacheWrite != nil && p.Tiers[i].CacheWrite1h == nil {
 			hour := p.Tiers[i].Input * hourWriteTimesInput
 			p.Tiers[i].CacheWrite1h = &hour
 		}
@@ -505,10 +569,10 @@ func (c *rawCost) rates() rawRates {
 
 func toRates(r rawRates) (usage.Rates, bool) {
 	valid := func(v *float64) bool { return v == nil || (*v >= 0 && !math.IsInf(*v, 0) && !math.IsNaN(*v)) }
-	if r.Input == nil || r.Output == nil || !valid(r.Input) || !valid(r.Output) || !valid(r.CacheRead) || !valid(r.CacheWrite) || !valid(r.Reasoning) {
+	if r.Input == nil || r.Output == nil || !valid(r.Input) || !valid(r.Output) || !valid(r.CacheRead) || !valid(r.CacheWrite) || !valid(r.CacheWrite1h) || !valid(r.Reasoning) {
 		return usage.Rates{}, false
 	}
-	return usage.Rates{Input: *r.Input, Output: *r.Output, CacheRead: r.CacheRead, CacheWrite: r.CacheWrite, Reasoning: r.Reasoning}, true
+	return usage.Rates{Input: *r.Input, Output: *r.Output, CacheRead: r.CacheRead, CacheWrite: r.CacheWrite, CacheWrite1h: r.CacheWrite1h, Reasoning: r.Reasoning}, true
 }
 
 func attachMeta(trimmed []byte, meta stateMeta) []byte {

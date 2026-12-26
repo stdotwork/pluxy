@@ -7,8 +7,9 @@ import type { Setup } from "../api/setup";
 import type { UsageSummary } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
 import { Empty, LinkButton } from "../base";
-import { Slot } from "../extensions/slot";
 import { answerWithin, type Reply } from "../host";
+import { Kept } from "../kept";
+import { appearsLater, later } from "../later";
 import {
   accountStatus,
   billingOf,
@@ -26,7 +27,6 @@ import {
 } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { type RefreshOutcome, unreadParts, usePageRefresh, useRefreshSource } from "../refresh";
-import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { formatTime } from "../time";
 import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
@@ -34,7 +34,6 @@ import { lentRows } from "./devices.helpers";
 import { GoneKeysNotice } from "./goneKeysNotice";
 import {
   failedReads,
-  glanceOf,
   groupAccounts,
   providersOf,
   READ_MS,
@@ -44,30 +43,33 @@ import {
   verdictOf,
   weekStart,
 } from "./home.helpers";
-import { HomeAccountGrid } from "./homeAccountGrid";
 import { accountTiles } from "./homeAccounts";
 import { HomeFigures } from "./homeFigures";
-import { homeMap, lentServices } from "./homeMap";
-import { HomeMapCard, HomeStartMap, useJustFinished } from "./homeMapCard";
+import { HomeNow } from "./homeNow";
 import { OutageLines } from "./homeOutages";
 import { accountProblems, outProblems, toolProblems } from "./homeProblems";
 import { HomeProblemsBand } from "./homeProblemsBand";
 import { HomeRequests } from "./homeRequests";
+import { HomeServices } from "./homeServices";
+import { HomeStartMap } from "./homeStartMap";
 import { flowsQuery, trendQuery } from "./homeToday";
 import { BrokenToolLine, brokenTools } from "./homeTools";
-import { LinkRequests } from "./linkRequests";
 import { StaleToolsNotice } from "./listenNotices";
 import { notSignedIn } from "./notSignedIn";
 import { finishedEvent, withNewer } from "./requestsLive";
 import { installOrder, kindTitle } from "./setup.helpers";
 import { laterPending, SetupLaterCard } from "./setupLater";
+import { pageTitle } from "./titles";
 import { useInUse } from "./turns";
 import { useRunningElsewhere } from "./useComputers";
+
+export const homeMore = later(() => import("./groups/homeMore"));
+const Slot = appearsLater(homeMore, (m) => m.Slot);
+const LinkRequests = appearsLater(homeMore, (m) => m.LinkRequests);
 
 const HOME_KINDS = 4;
 
 const t = strings("home", {
-  title: "Overview",
   checking: "Checking pluxy…",
   readLate: "pluxy did not answer in time.",
   noReply: "pluxy sent an empty reply.",
@@ -339,9 +341,16 @@ function NoAccounts(props: { setup?: Setup }) {
   return (
     <div class="home-empty">
       <Empty
+        icon="accounts"
         question={t("emptyQuestion")}
         sentence={t("emptySentence")}
-        actions={reminded ? undefined : <LinkButton href="#/setup">{t("guidedSetup")}</LinkButton>}
+        actions={
+          reminded ? undefined : (
+            <LinkButton href="#/setup" variant="primary">
+              {t("guidedSetup")}
+            </LinkButton>
+          )
+        }
       />
       <HomeStartMap
         tools={tools}
@@ -374,7 +383,6 @@ export function HomePage() {
   const using = useInUse(!!list?.length, latest.data);
   const elsewhere = useRunningElsewhere();
   const inFlight = [...using.running, ...elsewhere];
-  const justFinished = useJustFinished();
   const running = runningExtensions(status.data);
   const statusFailed = status.phase === "failed" && status.data === undefined;
   const grouped =
@@ -397,7 +405,7 @@ export function HomePage() {
   });
 
   const hasAccounts = !!list && list.length > 0;
-  const head = <PageHead title={t("title")} />;
+  const head = <PageHead title={pageTitle("home")} />;
 
   if (accounts.phase === "loading" || (hasAccounts && status.phase === "loading")) {
     return (
@@ -498,17 +506,7 @@ export function HomePage() {
     setup?.found.clients ?? [],
     new Set((settings?.stale_clients ?? []).map((c) => c.id)),
   );
-  const map = homeMap({
-    flows: today.data?.flows ?? [],
-    keyGroups: today.data?.keys ?? [],
-    deviceGroups: today.data?.devices ?? [],
-    keys,
-    clients: setup?.found.clients ?? [],
-    devices: devices.data?.devices ?? [],
-    lent: lentServices(devices.data?.accounts ?? [], list),
-    glances: providers.map(glanceOf),
-    running: [...inFlight, ...justFinished],
-  });
+  const linkedHome = link.data?.state === "linked" ? link.data.home?.name : undefined;
   const reads = { accounts, status, usage, today, latest };
   const stale = staleOf(Object.values(reads));
   const config = status.data;
@@ -541,6 +539,18 @@ export function HomePage() {
               {p.text(trouble, ids)}
             </Notice>
           ))}
+        <HomeNow
+          verdict={verdict}
+          counts={grouped.counts}
+          firstBack={grouped.firstBack}
+          home={linkedHome === undefined ? undefined : p.id(linkedHome)}
+          running={inFlight.length}
+          quiet={inFlight.length === 0 && latest.data?.length === 0 && usage.data?.total_requests === 0}
+          clients={setup?.found.clients}
+          newest={latest.data?.[0]}
+          account={(id) => naming.byId(id)}
+          now={now}
+        />
         {linkRequests}
         {staleTools}
         <GoneKeysNotice accounts={list} name={naming.of} />
@@ -564,48 +574,41 @@ export function HomePage() {
           run={fix}
           now={now}
         />
-        <HomeMapCard
-          map={map}
-          running={inFlight}
-          verdict={verdict}
-          counts={grouped.counts}
-          link={link.data}
-          now={now}
-        />
-        <HomeFigures
-          usage={usage}
-          today={today.data}
-          keys={keys}
-          subscriptions={list.some((a) => a.kind === "oauth")}
-          perUse={list.some((a) => billingOf(a) === "paid")}
-          onRetry={again}
-          now={now}
-        />
-        <HomeAccountGrid
+        <HomeServices
+          providers={providers}
           tiles={accountTiles({ accounts: list, windows, context, name: naming.of })}
           windows={windows}
           name={naming.of}
           inUse={using.has}
+          running={using.runs}
           unsigned={notSignedIn(packages, list)}
           now={now}
         />
+        <Kept by={[usage, today.data, keys, list, again, now]}>
+          {() => (
+            <HomeFigures
+              usage={usage}
+              today={today.data}
+              keys={keys}
+              subscriptions={list.some((a) => a.kind === "oauth")}
+              perUse={list.some((a) => billingOf(a) === "paid")}
+              onRetry={again}
+              now={now}
+            />
+          )}
+        </Kept>
         <HomeRequests
           usage={usage}
           latest={latest}
           running={inFlight}
           names={{ account: naming.byId, keys, packages }}
-          clients={setup?.found.clients}
           onRetry={again}
           now={now}
         />
-        <Slot slot="home.card" title={t("extensionsTitle")} offerTitle={t("addTitle")} />
+        <Kept by={[]}>
+          {() => <Slot slot="home.card" title={t("extensionsTitle")} offerTitle={t("addTitle")} />}
+        </Kept>
       </div>
     </>
   );
 }
-
-export const homePage = (): PageDef => ({
-  id: "home",
-  title: t("title"),
-  render: () => <HomePage />,
-});

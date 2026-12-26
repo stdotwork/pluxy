@@ -25,4 +25,4 @@ trace ID for each request.
 - Token counts are 0 unless the account's settings have `report_usage: true`.
 - A conversation stays on one account ([routing](../../../../docs/internals/routing.md)). Use a fresh
   core when a recipe depends on which account answers.
-- `POST /mcp` takes an agent key from `pluxy key agent add`.
+- `POST /mcp` takes an agent key from `pluxy key agent add`. Only `--allow-pause` grants `pause_account`. Send two failing models and check `last_failure` for the earlier model by name.

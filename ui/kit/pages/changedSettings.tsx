@@ -4,7 +4,6 @@ import type { CoreSettings, SettingInfo } from "../api/settings";
 import { Button } from "../base";
 import { StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
-import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { Notice, PageHead, useKit, useLoad } from "../ui";
 import { accessWarning } from "./configAccess.rules";
@@ -13,9 +12,9 @@ import { CONFIG_FILE, defaultOf, isDefault, settingName, settingPlace, valueText
 import { SettingGroup } from "./settingGroup";
 import { savedValue, useWarningDialog } from "./settingRows";
 import { lockedBecause } from "./settingsSchema";
+import { pageTitle } from "./titles";
 
 const t = strings("changedSettings", {
-  title: "What you changed",
   about: "Every setting of this pluxy that is not at its usual value. Looks and Hide names are not listed.",
   none: "Everything is as pluxy came",
   noneAbout: "Change a setting and it shows here, with a way back.",
@@ -154,7 +153,11 @@ function ChangedList(props: {
   return (
     <>
       <SettingGroup about={t("about")} card={false}>
-        <ul class="setting-group-card changed-list" data-part="setting-card" aria-label={t("title")}>
+        <ul
+          class="setting-group-card changed-list"
+          data-part="setting-card"
+          aria-label={pageTitle("changedSettings")}
+        >
           {rows.map((row) => (
             <ChangedRow
               key={row.key}
@@ -186,7 +189,7 @@ export function ChangedSettingsPage() {
   const schema = useLoad("settings", api.settingsSchema);
   return (
     <>
-      <PageHead title={t("title")} />
+      <PageHead title={pageTitle("changedSettings")} />
       <CoreSettingsFrame state={core} loadingTitle={t("loading")}>
         {(settings) =>
           schema.data ? (
@@ -199,9 +202,3 @@ export function ChangedSettingsPage() {
     </>
   );
 }
-
-export const changedSettingsPage = (): PageDef => ({
-  id: "changed-settings",
-  title: t("title"),
-  render: () => <ChangedSettingsPage />,
-});

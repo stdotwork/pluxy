@@ -83,7 +83,7 @@ func runSpending(x *invocation) error {
 	var reply struct {
 		Limits []struct {
 			By, ID, Period, Action string
-			USD, Spent             float64
+			USD, Spent, Reserved   float64
 			Reset                  time.Time
 		}
 	}
@@ -92,7 +92,7 @@ func runSpending(x *invocation) error {
 			x.printf("No spend limits. Open Usage to add a daily or monthly limit.\n")
 			return
 		}
-		rows := [][]string{{"APPLIES TO", "PER", "SPENT", "LIMIT", "LEFT", "ACTION", "RESETS"}}
+		rows := [][]string{{"APPLIES TO", "PER", "SPENT", "RESERVED", "LIMIT", "LEFT", "ACTION", "RESETS"}}
 		now := time.Now()
 		for _, r := range reply.Limits {
 			action := r.Action
@@ -103,7 +103,7 @@ func runSpending(x *invocation) error {
 					action = "limit reached"
 				}
 			}
-			rows = append(rows, []string{r.By + " " + r.ID, r.Period, usd(r.Spent), usd(r.USD), usd(max(0, r.USD-r.Spent)), action, clock(r.Reset, now)})
+			rows = append(rows, []string{r.By + " " + r.ID, r.Period, usd(r.Spent), usd(r.Reserved), usd(r.USD), usd(max(0, r.USD-r.Spent-r.Reserved)), action, clock(r.Reset, now)})
 		}
 		x.table(rows)
 		x.printf("\nEstimates include only requests with a known price.\n")

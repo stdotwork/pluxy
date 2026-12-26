@@ -309,7 +309,7 @@ test("Usage keeps price fields together on desktop and chart dates apart on a ph
   await expect(rates).toHaveCount(0);
   await prices.getByRole("button", { name: "Add a price" }).click();
   await expect(prices.getByLabel("Model", { exact: true })).toBeFocused();
-  await expect(rates).toHaveCount(5);
+  await expect(rates).toHaveCount(6);
   await page.evaluate(() => document.fonts.ready);
   const rows = await rates.evaluateAll((fields) => fields.map((field) => field.getBoundingClientRect().y));
   expect.soft(rows.every((y) => rows.filter((other) => other === y).length > 1)).toBe(true);

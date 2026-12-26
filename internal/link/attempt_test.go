@@ -133,7 +133,7 @@ func TestAFailedLinkSaysWhyAndLeavesHowTheLastLinkEnded(t *testing.T) {
 	if s.Attempt == nil || s.Attempt.EndedAt == nil || s.Attempt.Code != "link_closed" || !strings.Contains(s.Attempt.Error, "not taking link requests") || s.Ended == nil || *s.Ended != *ended {
 		t.Fatalf("the status is %+v with attempt %+v", s, s.Attempt)
 	}
-	if again := newNodeIn(filepath.Dir(p.node.file.path), p.node.self).Status(); again.Attempt != nil || again.Ended == nil {
+	if again := newNodeIn(filepath.Dir(p.node.file.Path()), p.node.self).Status(); again.Attempt != nil || again.Ended == nil {
 		t.Errorf("after a restart: attempt %+v, ended %+v; want only how the last link ended", again.Attempt, again.Ended)
 	}
 	if err := p.node.CanLink(); err != nil {

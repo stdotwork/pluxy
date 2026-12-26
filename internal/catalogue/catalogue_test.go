@@ -47,8 +47,6 @@ func TestEmbeddedSnapshotCoversBuiltinLists(t *testing.T) {
 	}
 
 	wantMissing := map[string]bool{
-		"claude-3-7-sonnet-20250219":       true,
-		"claude-3-5-haiku-20241022":        true,
 		"codex-auto-review":                true,
 		"gemini-3-pro-preview":             true,
 		"gemini-3-pro":                     true,
@@ -678,5 +676,31 @@ func TestPriceForAnthropicHasAOneHourCacheWriteAtTwiceInput(t *testing.T) {
 	google := &protocol.Catalogue{Providers: []string{"google"}}
 	if p, ok := cat.PriceFor(google, nil, "gemini-3.8-flash"); !ok || p.CacheWrite1h != nil {
 		t.Errorf("gemini-3.8-flash: %+v, found %v; want no one-hour write rate", p, ok)
+	}
+}
+
+func TestVendorPriceExamples(t *testing.T) {
+	cat := New(Options{})
+	for _, x := range []struct {
+		decl            *protocol.Catalogue
+		model           string
+		in, out, cached int64
+		want            float64
+	}{
+		{openaiDecl, "gpt-6.2-sol", 300000, 10000, 100000, .97},
+		{geminiDecl, "gemini-3.8-flash", 10000, 2000, 0, .015},
+		{xaiDecl, "grok-4.7", 200000, 1000, 0, .812},
+		{metaDecl, "muse-wonder-1.0", 12000, 1000, 2000, .0604},
+		{moonshotDecl, "kimi-k2.7-code", 12000, 1000, 2000, .01388},
+	} {
+		p, ok := cat.PriceFor(x.decl, nil, x.model)
+		if !ok {
+			t.Errorf("no price for %s", x.model)
+			continue
+		}
+		got, _, _ := p.Cost(usage.Tokens{Input: &x.in, Output: &x.out, Cached: &x.cached})
+		if got != x.want {
+			t.Errorf("%s got %v want %v", x.model, got, x.want)
+		}
 	}
 }

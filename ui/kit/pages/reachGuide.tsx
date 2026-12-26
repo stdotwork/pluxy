@@ -54,7 +54,7 @@ const t = strings("reachGuide", {
   verified: "Remote sign-in confirmed",
   confirmed: "{device} connected",
   another: "Connect another phone",
-  goHome: "Go to Home",
+  goHome: "Go to Overview",
 });
 
 function Code({ url }: { url: string }) {

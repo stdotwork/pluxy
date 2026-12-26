@@ -38,7 +38,6 @@ import {
 } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
-import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { BUSY_SHOWS_AFTER_MS, Button, Facts, Notice, PageHead, useKit, useLoad, usePoll, when } from "../ui";
 import { Callout, kindIcon, kindLine, LimitList, useRun } from "./accountParts";
@@ -56,6 +55,7 @@ import { RenameDialog } from "./renameDialog";
 import { RequestLines } from "./requestLines";
 import { servingKind } from "./routing.helpers";
 import { TurnOffButton } from "./rowActions";
+import { pageTitle } from "./titles";
 import { useInUse, useTurns } from "./turns";
 import { WhoMayUse, whoTitle } from "./whoMayUse";
 import { canRule, ruleOf } from "./whoMayUse.helpers";
@@ -67,7 +67,6 @@ const MOVE_WAIT_MS = 20_000;
 
 const t = strings("account", {
   fromExtensions: "From extensions",
-  title: "Account",
   loading: "Loading accounts…",
   failed: "Could not read the accounts.",
   notFound: "This account is not in pluxy.",
@@ -226,7 +225,7 @@ function AccountView(props: { id: string; part: string }) {
     if (waitingForHome) {
       return (
         <>
-          <PageHead title={t("title")} />
+          <PageHead title={pageTitle("account")} />
           <StatePane kind="loading" title={t("movingTitle")}>
             <p>{t("movingText")}</p>
           </StatePane>
@@ -251,7 +250,7 @@ function AccountView(props: { id: string; part: string }) {
       );
     return (
       <>
-        <PageHead title={t("title")} />
+        <PageHead title={pageTitle("account")} />
         <StatePane kind="empty" title={t("notFound")} primary={{ label: t("back"), href: "#/accounts" }}>
           <p>{t("notFoundText")}</p>
         </StatePane>
@@ -1047,11 +1046,3 @@ function UseFor(props: {
     </div>
   );
 }
-
-export const accountPage = (): PageDef => ({
-  id: "account",
-  under: "accounts",
-  title: t("title"),
-  addresses: ["accounts/"],
-  render: () => <AccountPage />,
-});

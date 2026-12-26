@@ -8,7 +8,8 @@ import { strings } from "../strings";
 import { Notice, useCopy, useKit, useLoad } from "../ui";
 import { agentToolsProblemText } from "./agentTools";
 import { Fold } from "./fold";
-import { FreshKey, type MadeKey, NoteLine, type RowNote, ToolMark } from "./tools";
+import { ToolMark } from "./toolMark";
+import { FreshKey, type MadeKey, NoteLine, type RowNote } from "./tools";
 
 const t = strings("outsideTools", {
   about: "For an app that can read quota, such as T3 Code",

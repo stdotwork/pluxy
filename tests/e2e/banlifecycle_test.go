@@ -142,8 +142,8 @@ func startSignedOutLoginAccount(t *testing.T) string {
 		t.Fatalf("PATCH settings: %d", code)
 	}
 	for range 3 {
-		if code, body := ask(t, base, "server-error"); code != http.StatusUnauthorized {
-			t.Fatalf("a refused request: %d %s, want 401", code, body)
+		if code, body := ask(t, base, "server-error"); code != http.StatusServiceUnavailable {
+			t.Fatalf("a refused request: %d %s, want 503", code, body)
 		}
 	}
 	if h := accountHealth(t, base, "login-a"); h.State != mgmt.HealthNeedsLogin {

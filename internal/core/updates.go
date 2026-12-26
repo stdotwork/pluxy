@@ -6,7 +6,6 @@ import (
 	"log"
 	"maps"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"sync"
 	"time"
@@ -38,7 +37,7 @@ type updateCheck struct {
 }
 
 type upkeep struct {
-	file     *stateFile
+	file     stateFile
 	checking sync.Mutex
 	crashed  chan struct{}
 	running  sync.WaitGroup
@@ -48,7 +47,7 @@ type upkeep struct {
 }
 
 func newUpkeep(stateDir string) *upkeep {
-	u := &upkeep{file: &stateFile{path: filepath.Join(stateDir, updatesFileName), version: 1, what: "update check"}, crashed: make(chan struct{}, 1)}
+	u := &upkeep{file: newStateFile[updateCheck](stateDir, updatesFileName, "update check", "pluxy looks for extension updates again"), crashed: make(chan struct{}, 1)}
 	u.file.load(&u.last)
 	return u
 }

@@ -100,6 +100,7 @@ const f = strings("failures", {
   rate_limit: "Rate limited",
   auth: "Sign-in refused",
   keyRefused: "Key refused",
+  refused: "Account refused",
   needsSignIn: "Needs sign-in",
   account_closed: "Account closed",
   upstream: "Provider error",
@@ -123,6 +124,7 @@ export type FailureGroup =
   | "quota"
   | "rate_limit"
   | "auth"
+  | "refused"
   | "account_closed"
   | "upstream"
   | "unavailable"
@@ -139,7 +141,7 @@ const FAILURES: Readonly<Record<string, FailureGroup>> = {
   quota: "quota",
   rate_limit: "rate_limit",
   auth: "auth",
-  permission: "auth",
+  permission: "refused",
   account_closed: "account_closed",
   upstream: "upstream",
   unavailable: "unavailable",
@@ -176,7 +178,7 @@ export function failureReason(
   if (from !== undefined && typeof from === "object") {
     const tried = !!from.account || (from.tried?.length ?? 0) > 0;
     const code = from.error_code;
-    if (!tried && (code === "auth" || code === "permission")) return "keyRefused";
+    if (!tried && !from.left_out?.length && (code === "auth" || code === "permission")) return "keyRefused";
     if (!tried && code === "unavailable" && allNeedSignIn(from.left_out)) return "needsSignIn";
     return failureReason(code, from.status);
   }

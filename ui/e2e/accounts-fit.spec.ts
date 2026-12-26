@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
+import type { QuotaReply } from "../kit/api/quota";
 import { goTo, openPanel, signIn, useCore } from "./support";
 
 const core = useCore({ pool: true });
@@ -51,6 +52,12 @@ for (const list of ["table", "cards"] as const)
         if (a.id === "home-max") a.label = a.name = LONG_NAME;
         if (["home-max", "work-max"].includes(a.id) && a.quota?.quota) a.quota.quota.plan = LONG_PLAN;
       }
+      await route.fulfill({ response, json: body });
+    });
+    await page.route("**/v0/management/accounts/{home-max,work-max}/quota*", async (route) => {
+      const response = await route.fetch();
+      const body: QuotaReply = await response.json();
+      body.quota.plan = LONG_PLAN;
       await route.fulfill({ response, json: body });
     });
     await core.mgmt("PATCH", "/appearance", { layout: { list } });
@@ -139,4 +146,32 @@ test("a long name in Home's needs list ends in dots on a phone", async ({ page }
   const text = await box(name);
   const frame = await box(band);
   expect(text.x + text.width).toBeLessThan(frame.x + frame.width);
+});
+
+test.describe("account actions on a phone", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("one tap refreshes an account from the list and keeps the search", async ({ page }) => {
+    await openPanel(page, core);
+    await signIn(page, core);
+    await goTo(page, "Accounts");
+    const search = page.getByRole("searchbox", { name: "Find an account" });
+    await search.fill("Main");
+    const refresh = page.getByRole("button", { name: "Refresh Main", exact: true });
+    await expect(refresh).toBeVisible();
+    const more = page.getByRole("button", { name: "More for Main" });
+    for (const action of [refresh, more]) {
+      const { width, height } = await box(action);
+      expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);
+    }
+    const quota = page.waitForResponse("**/v0/management/accounts/codex-pro/quota");
+    await refresh.tap();
+    expect((await quota).ok()).toBe(true);
+    await expect(search).toHaveValue("Main");
+    await expect(page.getByRole("link", { name: "Main", exact: true })).toBeVisible();
+    await more.tap();
+    const turnOff = page.getByRole("menuitem", { name: "Turn off", exact: true });
+    await expect(turnOff).toBeInViewport({ ratio: 1 });
+    await expect.poll(async () => (await box(turnOff)).height).toBeGreaterThanOrEqual(44);
+  });
 });

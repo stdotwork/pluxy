@@ -1,7 +1,9 @@
+import type { ComponentProps } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { problem, type UsageEvent, type UsageGroup } from "../api";
 import { usePageFrame } from "../appFrame";
 import { Button, Empty, Search, SegmentedControl, SkeletonRows } from "../base";
+import { Kept } from "../kept";
 import { TRACE_LOG_ADDRESS } from "../nav";
 import {
   accountStatus,
@@ -17,8 +19,6 @@ import {
 import { accountIdentities, usePrivacy } from "../privacy";
 import { isUnanswered, usePageRefresh, useRefreshSource, useSettling, useTurned } from "../refresh";
 import { useSave } from "../save";
-import { isInView } from "../scroll";
-import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { clockText, daysFrom, formatTime } from "../time";
 import { Notice, PageHead, TableFrame, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
@@ -78,11 +78,11 @@ import {
   type Visit,
   visitHere,
 } from "./requestsVisit";
-import { ToolMark } from "./tools";
+import { pageTitle } from "./titles";
+import { ToolMark } from "./toolMark";
 import { useRunningElsewhere } from "./useComputers";
 
 const t = strings("requests", {
-  title: "Requests",
   save: "Save as spreadsheet",
   showOlder: "Show older",
   inMonth: "{count} in 30 days",
@@ -174,6 +174,12 @@ export function withOlder(newest: Rows, shown: Rows): Rows {
   if (!last || !shown.rows.some((e) => e.seq === last.seq)) return newest;
   const older = shown.rows.filter((e) => e.seq < last.seq);
   return older.length === 0 ? newest : { rows: [...newest.rows, ...older], more: shown.more };
+}
+
+function Running(props: { names: ComponentProps<typeof RunningNow>["names"] }) {
+  const { requests, reload } = useRunning(true);
+  const elsewhere = useRunningElsewhere();
+  return <RunningNow requests={[...requests, ...elsewhere]} names={props.names} reload={reload} />;
 }
 
 export function RequestsPage() {
@@ -371,7 +377,8 @@ export function RequestsPage() {
 
   useEffect(() => () => clearTimeout(leave.current), []);
 
-  const atTop = useInView(listTop);
+  const inView = useInView(listTop);
+  const atTop = inView.known();
   const catchUp = async () => {
     if (arrived.current || list?.key !== key) return;
     const mine = run.current;
@@ -383,6 +390,7 @@ export function RequestsPage() {
     if (why !== undefined || !body) return setFailure(why ?? "");
     setFailure(undefined);
     setOff(body.enabled === false);
+    inView.measure();
     setList((l) => (l?.key === key ? { ...l, ...caughtUp(l, body), stale: false, at: Date.now() } : l));
   };
   const following = useCoreEvents(["request.finished"], (signal) => {
@@ -396,7 +404,7 @@ export function RequestsPage() {
       setFailedSeen((s) => (s?.key === everyFailed ? { ...s, events: withNewer(s.events, [event]) } : s));
     if (!matchesFilters(event, coreFilter())) return;
     arrived.current?.push(event);
-    const free = isInView(listTop) && open === undefined;
+    const free = inView.measure() && open === undefined;
     setList((l) => {
       if (l?.key !== key) return l;
       const next = { ...l, rows: withNewer(l.rows, [event]), at: Date.now() };
@@ -716,8 +724,6 @@ export function RequestsPage() {
       providerName,
     );
   const searching = search.trim() !== "";
-  const running = useRunning(true);
-  const elsewhere = useRunningElsewhere();
   if ((atTop && !restoring.current) || newest.current?.key !== key)
     newest.current = shown && { key, top: shown.rows[0]?.seq ?? 0 };
   const held = atTop ? undefined : newest.current;
@@ -942,11 +948,12 @@ export function RequestsPage() {
       ref={root}
       class="activity"
       data-part="activity"
+      data-open={opened && !recordOff && !(searching && matching.length === 0) ? "" : undefined}
       onFocusOut={noteSettingsOpened}
       onClickCapture={noteLogOpened}
     >
       <PageHead
-        title={t("title")}
+        title={pageTitle("requests")}
         actions={
           <span title={recordOff ? recordOffReason() : undefined}>
             <Button
@@ -970,81 +977,91 @@ export function RequestsPage() {
       {saveFailed && <Notice tone="danger">{t("saveFailed")}</Notice>}
       {capped && <Notice tone="muted">{t("savedCapped", { count: SAVE_LIMIT.toLocaleString() })}</Notice>}
       {wasSaved && p.on && <Notice tone="muted">{t("hidden")}</Notice>}
-      <RunningNow requests={[...running.requests, ...elsewhere]} names={names} reload={running.reload} />
+      <Running names={names} />
       {!recordOff && (
-        <div class="activity-toolbar">
-          <div class="activity-filters" data-part="activity-filters">
-            <span class="activity-find" data-part="requests-search">
-              <Search label={t("find")} value={search} onInput={setSearch} />
-            </span>
-            <SegmentedControl
-              label={t("which")}
-              value={filters.failed ? "failed" : filters.slow ? "slow" : "all"}
-              choices={[
-                { value: "all", label: t("all") },
-                { value: "failed", label: t("failed") },
-                { value: "slow", label: t("slow") },
-              ]}
-              onChange={(v) => setFilters({ ...filters, failed: v === "failed", slow: v === "slow" })}
-            />
-            <SegmentedControl
-              label={t("whenPick")}
-              value={hasWindow(filters) ? filters.within : "any"}
-              choices={[
-                { value: "any", label: t("anyTime") },
-                { value: "today", label: t("today") },
-                { value: "7d", label: t("days7") },
-                { value: "30d", label: t("days30") },
-              ]}
-              onChange={(v) => setFilters({ ...filters, ...NO_WINDOW, within: v === "any" ? undefined : v })}
-            />
-            {offered.map((s) => (
-              <FilterMenu
-                key={s.filter}
-                only={s.filter}
-                choices={[s]}
-                onPick={(filter, value) => setFilters({ ...filters, [filter]: value })}
-              />
-            ))}
-            <FilterMenu
-              choices={offered}
-              onPick={(filter, value) => setFilters({ ...filters, [filter]: value })}
-            />
-            {applied.map((s) => (
-              <FilterChip
-                key={s.filter}
-                kind={s.kind}
-                name={nameOf(s)}
-                mark={markOf(s)}
-                icon={s.icon}
-                onRemove={() => setFilters({ ...filters, [s.filter]: "" })}
-              />
-            ))}
-            {span && (
-              <FilterChip
-                kind={t("when")}
-                name={span}
-                icon="clock"
-                onRemove={() => setFilters({ ...filters, ...NO_WINDOW })}
-              />
-            )}
-            {(applied.length > 0 || span) && !(shown && shown.rows.length === 0) && (
-              <Button size="small" variant="ghost" onClick={() => setQuery(withSearch("", search))}>
-                {t("clearFilters")}
-              </Button>
-            )}
-          </div>
-        </div>
+        <Kept by={[visit, p, accounts.data, keys.data, summary.data, !!shown && shown.rows.length === 0]}>
+          {() => (
+            <div class="activity-toolbar">
+              <div class="activity-filters" data-part="activity-filters">
+                <span class="activity-find" data-part="requests-search">
+                  <Search label={t("find")} value={search} onInput={setSearch} />
+                </span>
+                <SegmentedControl
+                  label={t("which")}
+                  value={filters.failed ? "failed" : filters.slow ? "slow" : "all"}
+                  choices={[
+                    { value: "all", label: t("all") },
+                    { value: "failed", label: t("failed") },
+                    { value: "slow", label: t("slow") },
+                  ]}
+                  onChange={(v) => setFilters({ ...filters, failed: v === "failed", slow: v === "slow" })}
+                />
+                <SegmentedControl
+                  label={t("whenPick")}
+                  value={hasWindow(filters) ? filters.within : "any"}
+                  choices={[
+                    { value: "any", label: t("anyTime") },
+                    { value: "today", label: t("today") },
+                    { value: "7d", label: t("days7") },
+                    { value: "30d", label: t("days30") },
+                  ]}
+                  onChange={(v) =>
+                    setFilters({ ...filters, ...NO_WINDOW, within: v === "any" ? undefined : v })
+                  }
+                />
+                {offered.map((s) => (
+                  <FilterMenu
+                    key={s.filter}
+                    only={s.filter}
+                    choices={[s]}
+                    onPick={(filter, value) => setFilters({ ...filters, [filter]: value })}
+                  />
+                ))}
+                <FilterMenu
+                  choices={offered}
+                  onPick={(filter, value) => setFilters({ ...filters, [filter]: value })}
+                />
+                {applied.map((s) => (
+                  <FilterChip
+                    key={s.filter}
+                    kind={s.kind}
+                    name={nameOf(s)}
+                    mark={markOf(s)}
+                    icon={s.icon}
+                    onRemove={() => setFilters({ ...filters, [s.filter]: "" })}
+                  />
+                ))}
+                {span && (
+                  <FilterChip
+                    kind={t("when")}
+                    name={span}
+                    icon="clock"
+                    onRemove={() => setFilters({ ...filters, ...NO_WINDOW })}
+                  />
+                )}
+                {(applied.length > 0 || span) && !(shown && shown.rows.length === 0) && (
+                  <Button size="small" variant="ghost" onClick={() => setQuery(withSearch("", search))}>
+                    {t("clearFilters")}
+                  </Button>
+                )}
+              </div>
+            </div>
+          )}
+        </Kept>
       )}
       {!recordOff && filters.slow && (
         <p class="req-cost-note">{t("slowNote", { seconds: SLOW_MS / 1_000 })}</p>
       )}
       {!recordOff && !filters.slow && (
-        <RequestsChart
-          filters={filters}
-          account={accountValue(filters.account, accounts.data?.accounts)}
-          hrefOf={(next) => `#/requests?${withSearch(queryOf(next), search)}`}
-        />
+        <Kept by={[visit, accounts.data]}>
+          {() => (
+            <RequestsChart
+              filters={filters}
+              account={accountValue(filters.account, accounts.data?.accounts)}
+              hrefOf={(next) => `#/requests?${withSearch(queryOf(next), search)}`}
+            />
+          )}
+        </Kept>
       )}
       {!recordOff && filters.failed && causes.length > 0 && (
         <RequestCauses
@@ -1063,10 +1080,3 @@ export function RequestsPage() {
     </div>
   );
 }
-
-export const requestsPage = (): PageDef => ({
-  id: "requests",
-  title: t("title"),
-  label: t("title"),
-  render: () => <RequestsPage />,
-});

@@ -3,6 +3,7 @@ package main
 import (
 	"testing"
 
+	"github.com/stdotwork/pluxy/sdk/format/geminigenerate"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
@@ -12,28 +13,28 @@ func TestReplyNamesRestoresClientToolNames(t *testing.T) {
 		Items: []llm.Item{{Type: llm.ItemTypeToolCall, CallID: "c1", Name: "called/only"}},
 	}
 	tr := &llm.Translation{To: llm.FormatGeminiGenerate, From: llm.FormatAnthropicMessages}
-	names := replyNames(req, tr)
-	if names["mcp_server.tool"] != "mcp/server.tool" {
-		t.Errorf("names = %v, want mcp_server.tool back to mcp/server.tool", names)
-	}
-	if names["called_only"] != "called/only" {
-		t.Errorf("names = %v, want called_only back to called/only", names)
-	}
-	if len(names) != 2 {
-		t.Errorf("names = %v, want only the changed names", names)
-	}
-
 	rec := &recorder{}
-	r := &reporting{out: rec, tr: tr, names: names}
+	r := &reporting{out: rec, tr: tr, tools: geminigenerate.NewReplyTools(req, tr)}
 	if err := r.Send(llm.Event{Type: llm.EventItemStart, Index: 0, Item: &llm.ItemStart{
 		Kind: llm.ItemToolCall, CallID: "c1", Name: "mcp_server.tool"}}); err != nil {
 		t.Fatal(err)
 	}
-	if got := rec.events[0].Item.Name; got != "mcp/server.tool" {
-		t.Errorf("sent name = %q, want the client's", got)
+	if err := r.Send(llm.Event{Type: llm.EventItemStart, Index: 1, Item: &llm.ItemStart{
+		Kind: llm.ItemToolCall, CallID: "c2", Name: "called_only"}}); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []string{"mcp/server.tool", "called/only"} {
+		if got := rec.events[i].Item.Name; got != want {
+			t.Errorf("sent name = %q, want the client's %q", got, want)
+		}
 	}
 
-	if names := replyNames(req, &llm.Translation{To: llm.FormatGeminiGenerate, Passthrough: true}); names != nil {
-		t.Errorf("passthrough names = %v, want none", names)
+	tr = &llm.Translation{To: llm.FormatGeminiGenerate, Passthrough: true}
+	pass := &reporting{out: rec, tr: tr, tools: geminigenerate.NewReplyTools(req, tr)}
+	if err := pass.Send(llm.Event{Type: llm.EventItemStart, Item: &llm.ItemStart{Kind: llm.ItemToolCall, Name: "mcp_server.tool"}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := rec.events[2].Item.Name; got != "mcp_server.tool" {
+		t.Errorf("a reply that is not translated has the name %q, want it as it came", got)
 	}
 }

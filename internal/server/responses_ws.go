@@ -104,6 +104,17 @@ func (s *wsSocket) waitRoom(n int) bool {
 	return true
 }
 
+const codexNeverRetries = "invalid_prompt"
+
+func stopsCodex(r *http.Request, e *llm.Error) *llm.Error {
+	if !route.PaidTwiceIfRetried(e) || !isCodexClient(r) {
+		return e
+	}
+	x := *e
+	x.Code, x.Status, x.ProviderCode, x.Raw = llm.CodeInvalidRequest, http.StatusBadRequest, codexNeverRetries, nil
+	return &x
+}
+
 func isCodexClient(r *http.Request) bool {
 	ua := strings.TrimSpace(r.Header.Get("User-Agent"))
 	if strings.HasPrefix(ua, "Codex Desktop/") || strings.HasPrefix(ua, "codex-tui/") || ua == "codex_cli_rs" ||
@@ -266,7 +277,7 @@ func (s *wsSocket) sendError(e *llm.Error) error {
 		m["headers"] = h
 	} else if h := retryableReset(e); h != nil {
 		m["headers"] = h
-	} else if s.quotaStops(e) {
+	} else if s.quotaStops(e) || route.PaidTwiceIfRetried(e) {
 		m["headers"] = map[string]string{"X-Should-Retry": "false"}
 	} else if !e.QuotaResetsAt.IsZero() && e.RetryAfterMS > 0 {
 		m["headers"] = map[string]string{"Retry-After": retryAfter(e.RetryAfterMS)}
@@ -321,14 +332,13 @@ func (s *wsSocket) interrupt(data []byte) {
 		s.mu.Unlock()
 		_ = s.sendError(clientError(http.StatusBadRequest, "no active upstream websocket for response.interrupt"))
 		return
+	case t.responseID != id && (t.responseID != "" || t.mode != wsModeSession):
+		s.mu.Unlock()
+		_ = s.sendError(clientError(http.StatusBadRequest, "response.interrupt does not target the active upstream response"))
+		return
 	case t.mode == wsModeSession:
-		known := t.responseID
 		sess := t.session
 		s.mu.Unlock()
-		if known != "" && known != id {
-			_ = s.sendError(clientError(http.StatusBadRequest, "response.interrupt does not target the active upstream response"))
-			return
-		}
 		sess.Interrupt(data)
 		return
 	default:
@@ -378,10 +388,12 @@ func (s *wsSocket) handle(data []byte) bool {
 	}
 
 	if continues && s.lastMode == wsModeSession {
-		if s.session == nil || s.session.Ended() {
+		if s.session != nil && !s.session.Ended() {
+			return s.runTurn(g, msg, model, wsModeSession)
+		}
+		if !s.transcript.Started() {
 			return refuse(openairesponses.PreviousResponseNotFound())
 		}
-		return s.runTurn(g, msg, model, wsModeSession)
 	}
 	if continues {
 		return s.runTurn(g, msg, model, wsModeHTTP)
@@ -497,6 +509,7 @@ func (s *wsSocket) turnFailed(r *http.Request, e *llm.Error, sw *openairesponses
 		return false
 	}
 	logFailure(r, e)
+	e = stopsCodex(s.r, e)
 	switch e.ProviderCode {
 	case openairesponses.CodeUpstreamWebsocketLost, openairesponses.CodePreviousResponseNotFound:
 		if e.Code != llm.CodeInvalidRequest || e.ProviderCode == openairesponses.CodePreviousResponseNotFound {
@@ -506,7 +519,7 @@ func (s *wsSocket) turnFailed(r *http.Request, e *llm.Error, sw *openairesponses
 		_ = s.conn.Close(websocket.StatusMessageTooBig, cutReason(e.Message))
 		return false
 	}
-	if exposed(e) || !e.QuotaResetsAt.IsZero() || retryableReset(e) != nil || s.quotaStops(e) {
+	if exposed(e) || !e.QuotaResetsAt.IsZero() || retryableReset(e) != nil || s.quotaStops(e) || route.PaidTwiceIfRetried(e) {
 		_ = s.sendError(e)
 		return false
 	}

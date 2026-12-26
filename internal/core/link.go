@@ -94,6 +94,7 @@ func (c *Core) startLink() {
 	c.node.OnSettings(c.homeSettingsChanged)
 	c.home.OnAsk(c.lender.ask)
 	c.home.OnUsage(c.takeDeviceUsage)
+	c.home.OnSpend(c.holdSpend)
 	c.home.OnRunning(c.deviceRunning)
 	c.home.OnComputersAsk(c.computersForDevices)
 	c.usage.OnAdd(func(e usage.Event) { c.noteSpending(e); c.shareUsage(e) })
@@ -104,6 +105,7 @@ func (c *Core) startLink() {
 		c.linkEndsFirstRun()
 	}
 	c.node.Start()
+	c.bgWG.Go(func() { c.node.RetryReplacement(c.bgCtx, c.home) })
 	c.bgWG.Add(1)
 	go func() {
 		defer c.bgWG.Done()
@@ -116,6 +118,7 @@ func (c *Core) startLink() {
 	}()
 	c.bgWG.Go(func() {
 		watchClock(c.bgCtx, func() {
+			c.home.RecheckDevices()
 			c.node.Woke()
 			c.creds.RenewSharedNow()
 			c.accountsChanged()
@@ -183,6 +186,7 @@ func (c *Core) handleLink(m *server.Management) {
 		l.HomeAddresses = c.homeAddresses(r.Context())
 		c.fillDeviceRequests(l.Devices)
 		l.SignInsFolder = c.Config().CredentialsDir
+		l.RenewalPause = c.renewalPause()
 		respond.JSON(w, http.StatusOK, l)
 	})
 	m.Handle("POST /devices/linking", func(w http.ResponseWriter, r *http.Request) {

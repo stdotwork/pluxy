@@ -108,7 +108,8 @@ pluxy tool update claude-code --undo
 The first shows what would change, or what the last update changed. `--yes` makes the changes,
 `--keep` leaves your settings and stops the offer until the next pluxy, and `--undo` puts the settings
 back as they were before the last update, with your later edits kept. Pi's plugin from pluxy follows
-pluxy and is not put back. `--undo` works until you connect the tool again or the next update.
+pluxy and is not put back. `--undo` works until you connect the tool again or the next update. After an undo, a
+newer pluxy offers its update and waits for you.
 
 ## After changing pluxy's address
 
@@ -151,9 +152,25 @@ pluxy tool show opencode
 When only part of those settings are in place, or they name another address, `pluxy tool list` shows the
 tool as `partly or elsewhere`. `pluxy tool connect` completes them.
 
-For any other client, use core's address and a client key from `pluxy key add`. pluxy serves the
-OpenAI, Anthropic and Gemini APIs; [client-api.md](../reference/client-api.md) lists the endpoints. For
-a tool on another computer, core must be [reachable from there](remote-access.md).
+### If your tool is missing from Tools
+
+Open **Tools → Another tool** in the panel. In your tool, find the settings for the AI service.
+You need a tool that lets you change the server address.
+
+1. Choose the same service in both places. For **OpenAI-compatible**, choose **OpenAI** in pluxy.
+   Copy **Base URL** into the tool, including the ending `/v1` if shown.
+2. In pluxy, enter the tool's name and choose **Make a key**. Paste the new key into the tool's
+   **API key** field. Keep it private. The key lets the tool use your accounts.
+3. If asked for a **Model**, copy the name from pluxy. This tells the tool which AI to ask.
+4. Send a message in your tool. Open **Requests** in pluxy and look for the tool's name.
+
+For example, in a Continue configuration, set `provider` to `openai` and paste those three values
+into `apiBase`, `apiKey` and `model`. Save your old settings first. When you connect by hand,
+you also need to put the old settings back by hand.
+
+From a terminal, `pluxy key add` makes a client key and `pluxy model list` shows model names.
+See the [API addresses](../reference/client-api.md). For a tool on another computer, core must
+be [reachable from there](remote-access.md).
 
 ## When core runs as a service
 
@@ -184,8 +201,11 @@ request failed, which model to use and which account a request would go to.
   readings within each window, with the latest at most 15 minutes old. A reset during the task,
   flat usage or missing data can make the outlook unknown. A high risk includes the estimated
   time that a limit runs out at the recent pace. Other accounts may still serve the request.
-- Ask “What failed last?” `last_failure` gives the latest recorded failure across core and a next
-  step. Check the time and model before assuming it was yours. Use `request_detail` with its ID
+- Ask “Why did my request for this model fail in the last five minutes?” `last_failure` and
+  `recent_requests` accept the requested `model` name, `since` (such as `5m`), `account` and
+  `provider` IDs. Leave account and provider out if routing itself failed. Without filters,
+  results cover the whole core. Check the time and label before assuming a request was yours.
+  A null `failure` means no matching failure was recorded. Use `request_detail` with the ID
   for individual attempts.
 
 Turn on [Alerts](settings.md#alerts) to receive warnings while a local `pluxy mcp` session is
@@ -197,6 +217,8 @@ Local tools read by default. To also allow changing a tool's starting model, pin
 a session and pausing accounts, explicitly start `pluxy mcp --allow-changes` with management access.
 Only give this to a trusted tool. A paused account stops serving all tools until you enable it in
 Accounts or run `pluxy account enable <id>`. An already paused account keeps its existing timer.
+`pause_account` takes just the account ID. Use the CLI for a timed pause.
+MCP rejects unknown arguments so an unsupported option cannot silently change the action.
 
 `pluxy tool connect` adds it to Claude Code, Codex, OpenCode, Pi, Gemini CLI and Kilo CLI, with the
 read-only tools allowed to run without asking (Pi has no such setting, so it runs every tool). The

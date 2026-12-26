@@ -4,6 +4,7 @@ import { Button as BaseButton, ROW_COLUMNS, Select, SkeletonRows } from "../base
 import type { Reply } from "../host";
 import { Icon } from "../icons";
 import { isQuotaOnly, timeTaken } from "../parts";
+import { priceText } from "../parts/cost";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
@@ -45,6 +46,26 @@ const t = strings("accountTools", {
 
 const NO_MODELS: Reply<{ models: AccountModel[] }> = { status: 200, body: { models: [] } };
 
+export function ModelRate({ models, members }: { models: readonly AccountModel[]; members: string[] }) {
+  const rows = models.filter((m) => members.includes(m.id));
+  const p = usePrivacy();
+  return (
+    <>
+      {rows.map((m) => {
+        const price = m.price;
+        if (!price && !m.price_missing) return null;
+        return (
+          <small class="model-rate" key={m.id}>
+            {members.length > 1 && <span class="mono">{p.id(m.id)} · </span>}
+            {price ? priceText(price) : m.price_missing}
+            {price &&
+              m.price_tiers?.map((r) => <span key={r.above_tokens}>{priceText({ ...price, ...r })}</span>)}
+          </small>
+        );
+      })}
+    </>
+  );
+}
 export function AccountTools(props: { account: Account; onChanged(): void }) {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
@@ -148,6 +169,7 @@ export function AccountTools(props: { account: Account; onChanged(): void }) {
                         </span>
                       )
                     )}
+                    <ModelRate models={served} members={n.members} />
                   </li>
                 ))}
               </ul>

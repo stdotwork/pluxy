@@ -201,6 +201,10 @@ function world(opts: {
       if (method === "GET" && path === "/devices/traffic" && opts.traffic) return reply<T>(200, opts.traffic);
       if (method === "GET" && path === "/link/computers" && opts.siblings)
         return reply<T>(200, opts.siblings);
+      if (method === "POST" && path === "/home/keep") {
+        delete state.devices.renewal_pause;
+        return reply<T>(200, {});
+      }
       if (method === "POST" && path === "/home/move") {
         const moved = !(body as { check: boolean }).check;
         const unlinked = moved ? state.devices.devices.map((d) => d.name) : [];
@@ -1862,7 +1866,7 @@ test("a request a computer starts shows on the map at once, and is gone when it 
   const running = [
     { id: "r1", started_at: EARLIER, model: "gpt-5", provider: "pluxy/codex", label: "Codex" },
   ];
-  const dots = () => all(m.root, "span").filter((s) => attr(s, "class") === "dnet-dot").length;
+  const dots = () => all(m.root, "i").filter((s) => attr(s, "class") === "dnet-dot").length;
   expect(dots()).toBe(0);
   await w.emit("computers.running", { computer: laptop.id, running });
   expect(nodeOf(m.root, laptop.id).textContent).toContain("1 running");
@@ -2412,4 +2416,22 @@ test("a sign-in that needs attention at home opens its own sign-in flow", async 
   await w.click(nodeOf(m.root, laptop.id));
   expect(pane(m.root).textContent).not.toContain("Test from home");
   expect(all(pane(m.root), "a").some((a) => attr(a, "href") === "#/accounts/acc-1/sign-in")).toBe(true);
+});
+
+test("a returning home offers to move or to resume renewals after confirmation", async () => {
+  const reason = "Is this still your home? Sign-in renewals are paused.";
+  const w = world({
+    devices: { ...standalone(), devices: [laptop], renewal_pause: reason },
+    accounts: [codexAccount],
+  });
+  const m = await w.mount();
+  expect(m.text()).toContain(reason);
+  await w.click(button(m.root, "Use the new home"));
+  expect(dialog(m.root).textContent).toContain("Join code from your new home");
+  await w.click(button(dialog(m.root), "Cancel"));
+  await w.click(button(m.root, "Keep this home"));
+  expect(posts(w, "/home/keep")).toHaveLength(0);
+  await w.click(button(m.root, "Yes, keep this home"));
+  expect(posts(w, "/home/keep")).toHaveLength(1);
+  expect(m.text()).not.toContain(reason);
 });

@@ -462,6 +462,7 @@
 
   .b-search > input[type="search"] {
     padding-inline: calc(var(--b-s) * 2.5 + 22px) calc(var(--b-s) * 2.5 + 20px);
+    border-bottom-color: var(--px-color-input-border-side);
   }
 
   .b-search > input[type="search"]::-webkit-search-cancel-button {
@@ -503,8 +504,7 @@
     max-width: 100%;
     height: var(--b-select-h);
     padding: 0 calc(var(--b-s) * 2) 0 calc(var(--b-s) * 3 - 1px);
-    border: var(--px-shape-border) solid var(--px-color-input-border-side);
-    border-bottom-color: var(--px-color-input-border);
+    border: var(--px-shape-border) solid var(--px-color-control-border);
     border-radius: var(--px-shape-radius);
     background: var(--px-color-input-fill);
     box-shadow: var(--px-shadow-control-edge);
@@ -529,8 +529,7 @@
   }
 
   .b-select:hover:not(:disabled, :focus-visible, [aria-expanded="true"]) {
-    border-color: color-mix(in srgb, var(--px-color-text) 10%, var(--px-color-input-border-side));
-    border-bottom-color: color-mix(in srgb, var(--px-color-text) 10%, var(--px-color-input-border));
+    border-color: color-mix(in srgb, var(--px-color-text) 10%, var(--px-color-control-border));
   }
 
   .b-select:focus-visible,

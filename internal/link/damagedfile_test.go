@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/keptfile"
 	"github.com/stdotwork/pluxy/management"
 )
 
@@ -126,7 +127,7 @@ func TestAHomeThatLostItsListLetsDevicesLinkAgain(t *testing.T) {
 	path := filepath.Join(p.homeDir, "devices.json")
 	p.home.Stop()
 	damage(t, path)
-	damage(t, copyPath(path))
+	damage(t, keptfile.Copy(path))
 	for range 2 {
 		p.restartHome(t, &usageLog{})
 		if err := p.home.Broken(); err != nil {
@@ -142,7 +143,7 @@ func TestAHomeThatLostItsListLetsDevicesLinkAgain(t *testing.T) {
 			t.Fatalf("the device dropped its link: %+v", s)
 		}
 	}
-	if b, err := os.ReadFile(damagedPath(path)); err != nil || len(b) == 0 {
+	if b, err := os.ReadFile(keptfile.Aside(path)); err != nil || len(b) == 0 {
 		t.Errorf("the damaged file is not kept: %v", err)
 	}
 	if _, err := p.node.Unlink(t.Context()); err != nil {

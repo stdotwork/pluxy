@@ -154,7 +154,7 @@
     pointer-events: none;
   }
 
-  :root:has(.shell[data-frame="phone"]) {
+  :root[data-phone] {
     --toast-base: calc(57px + env(safe-area-inset-bottom, 0px));
   }
 

@@ -8,6 +8,7 @@ Run one with `pv panel journeys/<name>.journey.ts`. It drives headless Chromium 
 | --- | --- |
 | `PV_SCHEME=dark` | Dark mode |
 | `PV_WIDTH=<px>` | The window's width; 1280 by default |
+| `PV_CHROMIUM=<path>` | A Chromium to use instead of the one Playwright installs |
 | `PV_LABEL=<text>` | Added to the evidence folder's name, to keep two runs of a journey |
 | `PV_ACCOUNT`, `PV_MODEL` | The account or model, in the journeys that take one |
 

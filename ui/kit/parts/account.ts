@@ -43,7 +43,7 @@ export interface Condition {
   group: Group;
   until?: number;
   block?: { kind: string; code?: string; scope: string };
-  resting: { model: string; until: number }[];
+  resting: { model: string; until: number; said?: string }[];
 }
 
 const ms = (time?: string) => {
@@ -83,7 +83,11 @@ export function accountCondition(a: Account, running?: ReadonlySet<string>, now 
   }
   const resting = blocks
     .filter((c) => c.scope === "model" && c.model && (ms(c.until) ?? 0) > now)
-    .map((c) => ({ model: c.model ?? "", until: ms(c.until) ?? 0 }));
+    .map((c) => ({
+      model: c.model ?? "",
+      until: ms(c.until) ?? 0,
+      ...(c.error && ["permission", "not_found"].includes(c.error.code) && { said: c.error.message }),
+    }));
   if (block) {
     return {
       kind: "cooling",
@@ -134,7 +138,11 @@ export const accountHref = (id: string, under?: string) =>
 export type Billing = "paid" | "local";
 
 export const billingOf = (a: Pick<Account, "kind" | "endpoint">): Billing | undefined =>
-  a.kind !== "api_key" ? undefined : isLocalUrl(a.endpoint) ? "local" : "paid";
+  a.kind !== "api_key" && a.kind !== "service_account"
+    ? undefined
+    : isLocalUrl(a.endpoint)
+      ? "local"
+      : "paid";
 
 export const billingWord = (billing: Billing) => t(billing === "local" ? "runsLocally" : "paidPerUse");
 

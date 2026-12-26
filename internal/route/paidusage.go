@@ -20,6 +20,18 @@ func paidUsageError() *llm.Error {
 	return &llm.Error{Code: llm.CodeQuota, Status: 429, ProviderCode: providerPaidUsage, Scope: llm.ScopeCredential, Message: paidUsageWhy}
 }
 
+func (s *State) PaidExtra(a *Account, model string, now time.Time) bool {
+	if !a.SpendPaidUsage {
+		return false
+	}
+	r, ok := s.LastQuota(a.ID)
+	if !ok || r.Quota == nil {
+		return false
+	}
+	_, _, paid := paidHold(r.Quota, model, now)
+	return paid
+}
+
 func (s *State) paidUsageHold(a *Account, model string, now time.Time) (until time.Time, windowMinutes int64, held bool) {
 	if a.SpendPaidUsage {
 		return time.Time{}, 0, false
@@ -52,6 +64,33 @@ func paidHold(q *protocol.Quota, model string, now time.Time) (until time.Time, 
 		until = limit
 	}
 	return until, windowMinutes, true
+}
+
+func (s *State) coveredByPlan(a *Account, model string, now time.Time) bool {
+	if a.kind() != protocol.CredentialOAuth {
+		return false
+	}
+	if !a.SpendPaidUsage {
+		return true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.routable(a.ID)
+	return ok && r.Quota != nil && planHasRoom(r.Quota, model, now)
+}
+
+func planHasRoom(q *protocol.Quota, model string, now time.Time) bool {
+	room := false
+	for _, l := range q.Limits {
+		if !planLimit(l, model, now) {
+			continue
+		}
+		if full(l) {
+			return false
+		}
+		room = true
+	}
+	return room
 }
 
 func (s *State) readingHolds(id string, now time.Time) bool {

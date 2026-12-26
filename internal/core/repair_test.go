@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -46,6 +47,32 @@ func TestRepairPutsBackTheLastSettingsThatWorked(t *testing.T) {
 	}
 	if again, err := RepairConfig(path, stopped); err != nil || again.Restored || again.Problem != "" {
 		t.Errorf("repair of a good config = %+v, %v, want nothing done", again, err)
+	}
+}
+
+func TestRepairKeepsASettingsFileItCannotRead(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs a file this user cannot read")
+	}
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.MkdirAll(filepath.Dir(lastGoodPath(path)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const edited = `{"listen": "127.0.0.1:0", "client_keys": ["edited"], "management_key": "k"}`
+	writeTestFile(t, lastGoodPath(path), `{"listen": "127.0.0.1:0", "client_keys": ["earlier"], "management_key": "k"}`)
+	writeTestFile(t, path, edited)
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	r, err := RepairConfig(path, func() bool { return true })
+	if err != nil || !r.Restored || r.Damaged == "" {
+		t.Fatalf("repair = %+v, %v, want the file it could not read kept beside the config", r, err)
+	}
+	if err := os.Chmod(r.Damaged, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if kept, _ := os.ReadFile(r.Damaged); string(kept) != edited {
+		t.Errorf("the file was kept as %q", kept)
 	}
 }
 

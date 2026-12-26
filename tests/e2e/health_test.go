@@ -483,8 +483,17 @@ func TestRoutingFileIsLeftAloneUntilABlockMustBeSaved(t *testing.T) {
 	base, stop := start()
 	postOK(t, base, `{"model":"plain","messages":[{"role":"user","content":"hi"}]}`)
 	stop()
-	if got := read(file + ".bad"); got != other {
-		t.Errorf("%s.bad = %q, want the file that was there, %q", file, got, other)
+	if got := read(file); got != other {
+		t.Errorf("%s of a newer pluxy after a block: %q, want %q left as it was", file, got, other)
+	}
+	if err := os.WriteFile(file, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	base, stop = start()
+	postOK(t, base, `{"model":"plain","messages":[{"role":"user","content":"hi"}]}`)
+	stop()
+	if got := read(filepath.Join(dir, "state", "routing-damaged.json")); got != "{not json" {
+		t.Errorf("the damaged file is kept as %q", got)
 	}
 	var doc struct {
 		V      int `json:"v"`

@@ -142,8 +142,8 @@ func TestUpstreamErrorKeyPiece(t *testing.T) {
 	for _, tg := range pieceTargets {
 		t.Run(tg.name+"/piece", func(t *testing.T) {
 			r := runPiece(t, tg, http.StatusUnauthorized, tg.refusal(piece+"..."), tg.marker)
-			if r.status != http.StatusUnauthorized {
-				t.Errorf("status %d, want 401: %s", r.status, r.body)
+			if r.status != http.StatusServiceUnavailable {
+				t.Errorf("status %d, want 503: %s", r.status, r.body)
 			}
 			r.wantNoSecret(t, piece, piece[8:16])
 			for _, place := range []struct{ name, text string }{{"client", r.body}, {"last error", r.lastError}, {"request log", r.reqLog}} {
@@ -154,8 +154,8 @@ func TestUpstreamErrorKeyPiece(t *testing.T) {
 		})
 		t.Run(tg.name+"/whole", func(t *testing.T) {
 			r := runPiece(t, tg, http.StatusUnauthorized, tg.refusal(pieceKey+"."), tg.marker)
-			if r.status != http.StatusUnauthorized {
-				t.Errorf("status %d, want 401: %s", r.status, r.body)
+			if r.status != http.StatusServiceUnavailable {
+				t.Errorf("status %d, want 503: %s", r.status, r.body)
 			}
 			r.wantNoSecret(t, pieceKey, piece)
 		})

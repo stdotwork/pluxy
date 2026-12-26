@@ -212,12 +212,25 @@ func newHandler(src Source, bindings *resources.Store, uploads *openUploads) htt
 			logged(w, r, g, func(w http.ResponseWriter, r *http.Request) { h(w, r, g) })
 		})
 	}
+	anthropicV1 := map[string]http.HandlerFunc{}
+	for _, rt := range anthropicRESTRoutes {
+		ep := rt.endpoint(bindings)
+		h := client(clientFormat{errorBody: ep.errorBody}, func(w http.ResponseWriter, r *http.Request, g *Generation) { serveOpenAIREST(w, r, g, rt, ep) })
+		if strings.HasPrefix(rt.path, "messages/") {
+			mux.HandleFunc(rt.pattern(), h)
+			continue
+		}
+		anthropicV1[rt.pattern()] = h
+	}
 	googleV1 := map[string]http.HandlerFunc{}
 	serveClient := func(pattern string, f clientFormat, h func(w http.ResponseWriter, r *http.Request, g *Generation)) {
 		handler := client(f, h)
 		if google, ok := googleV1[pattern]; ok {
 			delete(googleV1, pattern)
 			handler = forGoogleClients(google, handler)
+		}
+		if anthropic, ok := anthropicV1[pattern]; ok {
+			handler = forAnthropicClients(anthropic, handler)
 		}
 		mux.HandleFunc(pattern, handler)
 	}
@@ -288,6 +301,16 @@ func newHandler(src Source, bindings *resources.Store, uploads *openUploads) htt
 	mux.HandleFunc("POST /api/event_logging/batch", serveClaudeCodeProbe)
 	mux.HandleFunc("GET /healthz", serveHealthz)
 	return withCORS(src, mux)
+}
+
+func forAnthropicClients(anthropic, other http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if anthropicClient(r) {
+			anthropic(w, r)
+			return
+		}
+		other(w, r)
+	}
 }
 
 func forGoogleClients(google, other http.HandlerFunc) http.HandlerFunc {
@@ -451,7 +474,7 @@ func (f clientFormat) writeError(w http.ResponseWriter, e *llm.Error) int {
 		for _, h := range headers {
 			w.Header().Set(h[0], h[1])
 		}
-	case e == errClientKey || e.ProviderCode == KeyEndedCode:
+	case e == errClientKey || e.ProviderCode == KeyEndedCode || e.ProviderCode == route.AccountSignedOut || route.PaidTwiceIfRetried(e):
 		w.Header().Set("X-Should-Retry", "false")
 	case retry != nil:
 		for k, v := range retry {
@@ -525,6 +548,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	used := usedResources(f.format, body)
 	g.keepToHolders(&rr, used)
 	named := namedResources(f.format, body)
+	g.keepToKeys(&rr, f.format, named)
 	refs := slices.Concat(named, used)
 	pinned := false
 	if rr.Pin == "" {
@@ -582,7 +606,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	defer stream.Close()
 	fail := func(e *llm.Error) {
 		logFailure(r, e)
-		status := f.writeError(w, t.explained(e))
+		status := f.writeError(w, stopsCodex(r, t.explained(e)))
 		if open.sentOK() {
 			status = http.StatusOK
 			if m != nil {
@@ -685,7 +709,11 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		if ev.Terminal() && ka != nil {
 			ka.finish()
 		}
-		if err := sw.Write(ev); err != nil {
+		sent := ev
+		if ev.Type == llm.EventError {
+			sent.Error = stopsCodex(r, ev.Error)
+		}
+		if err := sw.Write(sent); err != nil {
 			if e := (*llm.Error)(nil); errors.As(err, &e) {
 				logFailure(r, e)
 				m.fail(e, http.StatusOK)

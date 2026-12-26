@@ -10,14 +10,16 @@ import { choiceFor, useAgentToolsChoice } from "./agentTools";
 import type { SetupOptions } from "./setup";
 import { workingAccounts } from "./setup.helpers";
 import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
-import { ConnectButtons, NoteLine, ToolRowItem, toolHref, useRowNote } from "./tools";
+import { toolHref } from "./toolMark";
+import { ConnectButtons, NoteLine, ToolRowItem, useRowNote } from "./tools";
 import { isUnchecked } from "./tools.helpers";
 
 const t = strings("setupTools", {
   title: "Connect your coding tools",
-  lead: "pluxy changes each tool's settings file so its requests go through pluxy. Disconnect puts the file back as it was.",
+  lead: "Connect changes a tool’s settings so it uses your accounts through pluxy. Disconnect restores its previous settings.",
   connectAll: "Connect all {count}",
-  connectedAll: "{count} connected. Continue to send a test message through pluxy.",
+  connectedAll: "{count} connected.",
+  testCost: "A test message can use your account’s allowance or cost money.",
   connecting: "Connecting {tool}…",
   connectFailed: "Could not connect {tool}. {reason}",
   none: "No coding tools found on this computer. Install one, such as Claude Code or Codex, then look again.",
@@ -28,9 +30,10 @@ const t = strings("setupTools", {
   lookFailed: "Could not look: {error}.",
   lookAgain: "Look again",
   other: "Using a tool not listed here?",
-  openTools: "Point any tool at pluxy",
+  openTools: "Set up another tool by hand",
   byHand: "Set up on Tools",
-  agentTools: "Let these tools ask pluxy about quota, models, routes and failed requests",
+  agentTools:
+    "Let these tools ask pluxy how much usage is left, which AI and account will answer, and why a message failed",
   noAccount: "Coding tools need an AI account first.",
   toAccounts: "Add an account",
   localPages: "Set up a tool on this computer:",
@@ -235,6 +238,7 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
         </p>
       )}
       {hostNotes?.below}
+      {done && <p class="setup-quiet">{t("testCost")}</p>}
       <p class="setup-quiet setup-promise">
         <Icon name="info" size={14} />
         <span>

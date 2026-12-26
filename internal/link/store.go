@@ -9,9 +9,9 @@ import (
 	"log"
 	"os"
 	"slices"
-	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/keptfile"
 	"github.com/stdotwork/pluxy/internal/private"
 )
 
@@ -25,7 +25,7 @@ func (f jsonFile[T]) load() (T, bool, error) {
 	}
 	if err == nil {
 		if jerr := json.Unmarshal(b, &v); jerr != nil {
-			err = fmt.Errorf("%w: %v", errDamaged, jerr)
+			err = fmt.Errorf("%w: %v", keptfile.ErrDamaged, jerr)
 		}
 	}
 	if err != nil {
@@ -34,10 +34,6 @@ func (f jsonFile[T]) load() (T, bool, error) {
 	}
 	return v, true, nil
 }
-
-var errDamaged = errors.New("the file is damaged")
-
-func copyPath(path string) string { return strings.TrimSuffix(path, ".json") + "-copy.json" }
 
 func (f jsonFile[T]) save(v T) error {
 	b, err := json.MarshalIndent(v, "", "  ")
@@ -72,9 +68,9 @@ type deviceStore struct {
 const lostFor = 14 * 24 * time.Hour
 
 func openDevices(path string) *deviceStore {
-	s := &deviceStore{file: jsonFile[devicesFile]{path: path}, copy: jsonFile[devicesFile]{path: copyPath(path)}}
+	s := &deviceStore{file: jsonFile[devicesFile]{path: path}, copy: jsonFile[devicesFile]{path: keptfile.Copy(path)}}
 	f, found, err := loadDevices(s.file)
-	if errors.Is(err, errDamaged) {
+	if errors.Is(err, keptfile.ErrDamaged) {
 		if before, ok, copyErr := loadDevices(s.copy); copyErr == nil && ok && before.Whole {
 			return s.startFromCopy(before, err)
 		}
@@ -120,7 +116,7 @@ func (s *deviceStore) startFromCopy(f devicesFile, damage error) *deviceStore {
 }
 
 func (s *deviceStore) startAnew(damage error) *deviceStore {
-	aside := damagedPath(s.file.path)
+	aside := keptfile.Aside(s.file.path)
 	b, err := private.ReadFile(s.file.path)
 	if err == nil {
 		err = private.WritePath(aside, b, private.WriteOptions{})
@@ -145,10 +141,8 @@ func (s *deviceStore) lostNotice(now time.Time) string {
 		return ""
 	}
 	return fmt.Sprintf("The list of linked devices was damaged on or before %s and had no good copy, so pluxy started a new one and kept the old file as %s. Devices linked before that cannot connect until you link them again: on each, run pluxy unlink, then link it as you would a new one",
-		s.lostAt.Local().Format(time.DateOnly), damagedPath(s.file.path))
+		s.lostAt.Local().Format(time.DateOnly), keptfile.Aside(s.file.path))
 }
-
-func damagedPath(path string) string { return strings.TrimSuffix(path, ".json") + "-damaged.json" }
 
 func loadDevices(file jsonFile[devicesFile]) (devicesFile, bool, error) {
 	f, found, err := file.load()
@@ -156,11 +150,11 @@ func loadDevices(file jsonFile[devicesFile]) (devicesFile, bool, error) {
 		return f, found, err
 	}
 	if f.Devices == nil && !f.Whole && f.OpenUntil.IsZero() && f.Codes == nil {
-		return devicesFile{}, false, fmt.Errorf("%w: it holds no list of devices", errDamaged)
+		return devicesFile{}, false, fmt.Errorf("%w: it holds no list of devices", keptfile.ErrDamaged)
 	}
 	for _, d := range f.Devices {
 		if d.ID == "" || d.TokenSHA256 == "" {
-			return devicesFile{}, false, fmt.Errorf("%w: a device in it has no ID or token", errDamaged)
+			return devicesFile{}, false, fmt.Errorf("%w: a device in it has no ID or token", keptfile.ErrDamaged)
 		}
 	}
 	return f, true, nil

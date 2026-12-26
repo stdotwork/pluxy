@@ -6,6 +6,7 @@ import { csvField } from "../csv";
 import type { Reply } from "../host";
 import { splitHash } from "../nav";
 import { backWhen } from "../parts/account";
+import { coveredByPlan } from "../parts/cost";
 import { type FailureGroup, failureGroupCodes, failureWord, isFailureGroup, stateText } from "../states";
 import { strings } from "../strings";
 import { dateText, daysFrom, formatRange, formatTime, hourRange } from "../time";
@@ -608,8 +609,8 @@ export function csvOf(events: UsageEvent[]): string {
       e.tokens?.total_tokens ?? "",
       e.id ?? "",
       e.ttft_ms ?? "",
-      e.account_kind === "oauth" ? "" : (e.cost_usd ?? ""),
-      e.account_kind === "oauth" ? (e.cost_usd ?? "") : "",
+      coveredByPlan(e) ? "" : (e.cost_usd ?? ""),
+      coveredByPlan(e) ? (e.cost_usd ?? "") : "",
     ]),
   ];
   return `${rows.map((row) => row.map(csvField).join(",")).join("\r\n")}\r\n`;

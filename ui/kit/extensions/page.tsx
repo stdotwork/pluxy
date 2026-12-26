@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Api, UIExtension, UIPage } from "../api";
 import type { PrivacyState } from "../privacy";
+import { useRootMark } from "../rootMark";
 import { strings } from "../strings";
 import { THEME_VERSION } from "../theme/contract";
 import type { Resolved } from "../theme/engine";
@@ -83,6 +84,8 @@ export function ExtensionPage(props: ExtensionPageProps) {
   const [mount, setMount] = useState(0);
   const [phase, setPhase] = useState<Phase>("loading");
   const problem = props.pagesError ?? pageProblem(page.url, props.pagesOrigin, location.hostname);
+
+  useRootMark("extensionPage", !problem);
 
   const permissions = ext.permissions.join(" ");
   useLayoutEffect(() => {

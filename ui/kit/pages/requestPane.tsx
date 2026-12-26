@@ -6,7 +6,7 @@ import { Button, LinkButton, TraceId } from "../base";
 import { Slot } from "../extensions/slot";
 import { traceLogAddress } from "../nav";
 import { accountHref, ProviderMark, providerName, ResultMark, requestSource, timeTaken } from "../parts";
-import { exactMoney, money, priceLine, requestCost } from "../parts/cost";
+import { exactMoney, priceLine, requestCost } from "../parts/cost";
 import { usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
@@ -33,13 +33,15 @@ const t = strings("requests.pane", {
   tokensCachedShort: "{cached} cached",
   tokensInOutShort: "in → out",
   cost: "Cost",
-  costCharged: "charged to the API key",
+  costCharged: "estimated paid use",
+  extra: "paid extra usage beyond the plan",
+  unsupportedRate: "no rate for this service tier, media or tool",
   costSubscription: "at API prices, covered by your subscription",
   noPriceWhy: "pluxy knows no price for this model",
   noCost: "—",
   noCostWhy: "no tokens were used",
   costNotRecorded: "pluxy did not record a cost for this request",
-  costChargedShort: "API key",
+  costChargedShort: "Paid per use",
   costSubscriptionShort: "subscription",
   noPriceShort: "price unknown",
   noCostShort: "no tokens",
@@ -74,16 +76,26 @@ export function costTile(e: UsageEvent): { value: string; sub: string; short: st
   const cost = requestCost(e);
   switch (cost.kind) {
     case "charged":
-      return { value: money(cost.usd), sub: t("costCharged"), short: t("costChargedShort"), kind: cost.kind };
+      return {
+        value: exactMoney(cost.usd),
+        sub: t(e.paid_extra ? "extra" : "costCharged"),
+        short: t("costChargedShort"),
+        kind: cost.kind,
+      };
     case "subscription":
       return {
-        value: money(cost.usd),
+        value: exactMoney(cost.usd),
         sub: t("costSubscription"),
         short: t("costSubscriptionShort"),
         kind: cost.kind,
       };
     case "unpriced":
-      return { value: t("noCost"), sub: t("noPriceWhy"), short: t("noPriceShort"), kind: cost.kind };
+      return {
+        value: t("noCost"),
+        sub: t(e.cost_reason ? "unsupportedRate" : "noPriceWhy"),
+        short: t("noPriceShort"),
+        kind: cost.kind,
+      };
     case "none": {
       const unrecorded =
         e.cost_missing !== "no_tokens" && !!(e.tokens?.input_tokens || e.tokens?.output_tokens);

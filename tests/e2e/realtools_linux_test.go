@@ -67,7 +67,10 @@ var realTools = []realTool{
 	{
 		id: "codex", name: "Codex", program: "codex", model: "gpt-6.1-sol",
 		start: startScriptedCodex,
-		calls: map[string]string{"exec": `text(await tools.exec_command({cmd: "cat note.txt"}))`},
+		calls: map[string]string{
+			"exec":         `text(await tools.exec_command({cmd: "cat note.txt"}))`,
+			"exec_command": `{"cmd":"cat note.txt"}`,
+		},
 		files: map[string]string{
 			".codex/config.toml": "# my own settings\nmodel = \"gpt-6-luna\"\ncheck_for_update_on_startup = false\n\n[mcp_servers.own]\ncommand = \"true\"\n\n[projects.\"{project}\"]\ntrust_level = \"trusted\"\n",
 			".codex/auth.json":   "{\"OPENAI_API_KEY\": \"sk-made-up\", \"auth_mode\": \"apikey\"}\n",

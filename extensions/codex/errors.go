@@ -29,6 +29,10 @@ func (c codexError) code() string {
 	return ""
 }
 
+func (c codexError) usageLimit() bool {
+	return c.Type == "usage_limit_reached" || c.code() == "usage_limit_reached"
+}
+
 func errorObject(raw []byte) codexError {
 	var b struct {
 		codexError
@@ -56,6 +60,12 @@ func errorObject(raw []byte) codexError {
 	if top.Type == "" {
 		top.Type = d.Type
 	}
+	if top.ResetsAt == 0 {
+		top.ResetsAt = d.ResetsAt
+	}
+	if top.ResetsInSeconds == 0 {
+		top.ResetsInSeconds = d.ResetsInSeconds
+	}
 	return top
 }
 
@@ -67,6 +77,14 @@ func detailObject(raw json.RawMessage) codexError {
 	var obj codexError
 	_ = json.Unmarshal(raw, &obj)
 	return obj
+}
+
+const newerCodex = "requires a newer version of codex"
+
+func tellNewerCodex(e *llm.Error) {
+	if strings.Contains(strings.ToLower(e.Message), newerCodex) {
+		e.Message += " This is about the Codex version pluxy sends. Send one message through pluxy from an up-to-date Codex and pluxy uses its version from then on, or set codex_client_version on the account to what `codex --version` prints."
+	}
 }
 
 func replyError(resp *http.Response, model string, modelLevelCooling bool) *llm.Error {
@@ -89,11 +107,12 @@ func statusError(status int, header http.Header, raw []byte, model string, model
 			if status == http.StatusPaymentRequired && ce.Message == "" && e.ProviderCode != "" {
 				e.Message = sdk.UpstreamText(e.ProviderCode)
 			}
+			tellNewerCodex(e)
 			switch {
 			case cloudflareChallenge(status, header, raw):
 				e.Code, e.Scope, e.Retryable, e.Status = llm.CodeUnavailable, llm.ScopeCredential, true, http.StatusServiceUnavailable
 				e.Message, e.RetryAfterMS = cloudflareChallengeMessage, 0
-			case ce.Type == "usage_limit_reached":
+			case ce.usageLimit():
 				limit := activeLimit(header)
 				e.Code, e.Scope, e.Retryable, e.Status = llm.CodeQuota, llm.ScopeCredential, true, http.StatusTooManyRequests
 				if model != "" && (modelLevelCooling || limit != sharedLimit) {
@@ -141,8 +160,9 @@ func classify(err error, model string, modelLevelCooling bool, limit string) err
 	ce := errorObject(e.Raw)
 	code := ce.code()
 	refusal, refused := llm.RefusalOf(e.Status, ce.Message, code, ce.Type)
+	tellNewerCodex(e)
 	switch {
-	case ce.Type == "usage_limit_reached" || code == "usage_limit_reached":
+	case ce.usageLimit():
 		e.Code, e.Scope, e.Status, e.Retryable = llm.CodeQuota, llm.ScopeCredential, http.StatusTooManyRequests, true
 		if model != "" && (modelLevelCooling || limit != "" && limit != sharedLimit) {
 			e.Scope = llm.ScopeModel
@@ -201,7 +221,7 @@ func refusedToRun(e *llm.Error) bool {
 	ce := errorObject(e.Raw)
 	code := ce.code()
 	return capacityRefusal(e.Raw) || rateLimited(ce) || overloaded(ce) || insufficientQuota(ce) ||
-		ce.Type == "usage_limit_reached" || code == "usage_limit_reached" || code == creditBalanceExhausted
+		ce.usageLimit() || code == creditBalanceExhausted
 }
 
 func rateLimited(ce codexError) bool {

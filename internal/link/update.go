@@ -28,7 +28,7 @@ func (n *Node) AllowUpdates(req management.UpdatePermission) error {
 	}
 	l := *n.link
 	l.AllowUpdates = req.Allow
-	if err := n.file.save(l); err != nil {
+	if err := n.file.SaveJSON(l); err != nil {
 		return err
 	}
 	n.link.AllowUpdates = req.Allow

@@ -61,6 +61,7 @@ type request struct {
 }
 
 type Home struct {
+	owner     ownership
 	self      Self
 	now       func() time.Time
 	isNode    func() error
@@ -73,6 +74,7 @@ type Home struct {
 	onAsked   func(management.LinkRequest)
 	onRunning func(device string, requests []management.ComputerRequest)
 
+	onSpend        func(string, SpendRequest) bool
 	onComputersAsk func() management.HomeComputers
 	computersMu    sync.Mutex
 	sharedMap      management.HomeComputers
@@ -111,6 +113,7 @@ func NewHome(path string, self Self) *Home {
 	h := &Home{self: self, now: time.Now, devices: openDevices(path), requests: map[string]*request{}, conns: map[string]*homeConn{}, statuses: map[string]management.DeviceStatus{}, running: map[string][]management.ComputerRequest{}, missing: map[string][]management.MissingProvider{}, storing: map[string]*sync.Mutex{}, usageStored: map[string]uint64{},
 		sharedKeys: sharedCopy[HomeKeys]{equal: HomeKeys.equal}, sharedSettings: sharedCopy[HomeSettings]{equal: HomeSettings.equal}, sharedAddresses: sharedCopy[[]management.HomeAddress]{equal: slices.Equal[[]management.HomeAddress]}}
 	h.ctx, h.stop = context.WithCancel(context.Background())
+	h.checkOwnership(path)
 	h.separateNames()
 	h.resumeLinking()
 	return h
@@ -708,6 +711,8 @@ func (h *Home) connected(d storedDevice, c *homeConn, hello message) bool {
 	}
 	old := h.conns[d.ID]
 	h.conns[d.ID] = c
+	delete(h.owner.unseen, d.ID)
+	delete(h.owner.confirmed, d.ID)
 	devices := slices.Clone(h.devices.list)
 	devices[i].Version, devices[i].Address = hello.Version, c.address
 	seen := c.since
