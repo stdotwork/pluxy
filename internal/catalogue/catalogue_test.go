@@ -47,8 +47,6 @@ func TestEmbeddedSnapshotCoversBuiltinLists(t *testing.T) {
 	}
 
 	wantMissing := map[string]bool{
-		"claude-3-7-sonnet-20250219":       true,
-		"claude-3-5-haiku-20241022":        true,
 		"codex-auto-review":                true,
 		"gemini-3-pro-preview":             true,
 		"gemini-3-pro":                     true,

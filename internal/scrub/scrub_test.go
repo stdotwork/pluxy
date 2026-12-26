@@ -425,3 +425,15 @@ func TestScrubLeakModelMatchesScrub(t *testing.T) {
 		t.Errorf("secretshapes models nextParam as %q, scrub has %q", secretshapes.ScrubNextParam, nextParam.String())
 	}
 }
+
+func TestAnthropicIDsAreNotSecrets(t *testing.T) {
+	t.Parallel()
+	for _, s := range []string{"no batch msgbatch_01HkcTjaV5uDC8jWR4ZsDV8d", "File `file_011CNha8iCJcU1wXNR6q4V8w4V8w` not found."} {
+		if got := Text(s); got != s {
+			t.Errorf("Text(%q) = %q, want it unchanged", s, got)
+		}
+	}
+	if s := "x_01HkcTjaV5uDC8jWR4ZsDV8dabcdefgh"; Text(s) == s {
+		t.Errorf("Text(%q) left it as it is", s)
+	}
+}

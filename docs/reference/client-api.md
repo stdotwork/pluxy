@@ -36,12 +36,13 @@ it decompressed.
 | `POST /v1/embeddings`; Gemini's `:embedContent` and `:batchEmbedContents` | Embeddings |
 | `POST /v1/videos`, `/v1/videos/{id}/remix`; xAI's `/v1/videos/generations`, `/edits`, `/extensions` | Video jobs. `GET /v1/videos/{id}` polls either kind |
 | `/v1/files`, `/v1/uploads`, `/v1/batches`, `/v1/responses/{id}` | OpenAI files, uploads, batches and stored responses |
+| `/v1/files` for a client that sends `anthropic-version`, `/v1/messages/batches` | Anthropic files and message batches |
 | Gemini's `cachedContents`, `files`, `batches`, `interactions`, `operations` and `/upload/v1beta/files` | Gemini's resources, under `/v1beta` (and `/v1` for a client that sends Google's key header, `x-goog-api-client` or `?key=`) |
 | `/responses`, `/backend-api/codex/responses`, `POST /v1/alpha/search` | The paths the Codex CLI uses |
 | `GET /healthz` | `ok`, with no key |
 
 Not served: Conversations, vector stores, containers, fine-tuning, stored chat completions, Gemini
-file search stores, Anthropic Message Batches and `/v1/videos/characters`.
+file search stores and `/v1/videos/characters`.
 
 A request body is at most 32 MiB (413), as for the Claude API. On a Responses WebSocket a larger message closes the socket.
 
@@ -57,6 +58,7 @@ Every account serves generation in every format. The rest depends on the account
 | Embeddings | OpenAI API keys under Codex, OpenAI-compatible, Gemini and xAI API keys |
 | Video | xAI, OpenAI API keys under Codex and OpenAI-compatible. xAI also takes OpenAI's video shape: it has no list, only the `video` variant, and no real delete |
 | Files, uploads, batches, stored and background responses | OpenAI API keys under Codex and OpenAI-compatible. Background responses need an account on the Responses API |
+| Anthropic files and message batches | Anthropic API keys, not Claude subscriptions |
 | Gemini resources and interactions | Gemini API keys, not Vertex AI |
 | `previous_response_id` | OpenAI API keys under Codex, OpenAI-compatible accounts on the Responses API, xAI API keys, Kimi and Meta |
 
@@ -69,7 +71,7 @@ error.
 A file, batch, video, cache or stored response exists only on the account that made it. pluxy
 remembers which account that is (up to 10 000 resources, across restarts) and sends later calls
 there. For one it does not know, it asks each account that could have it. A list shows one account's
-items.
+items: the one that took this client's last file or batch, so a new file is in the next list.
 
 - **Turned-off accounts.** A call on a resource whose account is off or signed out fails rather than
   going elsewhere.
@@ -78,8 +80,17 @@ items.
 - **Creating a video twice.** A create with an `X-Idempotency-Key` or `Idempotency-Key` header (at
   most 255 bytes) gets the first create's reply again for 24 hours, with `Idempotent-Replayed: true`,
   also when the first client gave up waiting. The same key with another body is a 422.
-- **Video links.** `polling_url` and `unsigned_urls` in a reply point at pluxy, so the client polls
-  and downloads with its own key.
+- **Tool arguments from Gemini and Antigravity.** Where a model's arguments do not fit the client's own
+  schema and only one reading is possible, pluxy puts them right: `"10"` for a number, `filePath` for
+  `file_path`, one value for a list. Anything less certain goes to the client as it came, so the client
+  can refuse it. Gemini clients get Google's reply unchanged.
+- **Tool arguments from Vertex AI** arrive while Gemini 3 and newer models write them.
+- **A file in a message.** A request that names an uploaded file goes to the account that has it, and
+  never to a subscription, which cannot read it.
+- **Models in a message batch.** When every request names one model, it can be any name pluxy serves,
+  an alias included. A batch that mixes models needs the provider's own names.
+- **Batch results and video links.** `results_url`, `polling_url` and `unsigned_urls` in a reply point at pluxy, so
+  the client polls and downloads with its own key.
 
 ## Reply headers and errors
 
@@ -118,6 +129,8 @@ account](../user/accounts.md#who-may-use-an-account)). It never holds an upstrea
 | Every account is out of quota until a known reset | `resets_at` (Unix seconds) and `reset_seconds` in the error. When the reset is over 5 minutes away: 429, `X-Should-Retry: false`, code `model_cooldown`, type `usage_limit_reached` (`rate_limit_error` for Anthropic clients). Gemini clients get Google's own shape: code 429, status `RESOURCE_EXHAUSTED` and a `RetryInfo` detail, which makes Gemini CLI stop at once |
 | The same, with `routing.quota_response_mode=retryable` | A plain 429 with `Retry-After` and `X-Should-Retry: true` |
 | Every account waits, and the first to come back waits because the provider failed (a 5xx, a timeout, no connection) | 503 `model_cooldown` with `Retry-After`; the message ends with the last error |
+| The provider refused the account's own key or sign-in | 503 `account_signed_out` with `X-Should-Retry: false`. The message names the account and says the tool's own key is fine |
+| Every account has run out of credit | 429 `model_cooldown`; the message holds what the provider said |
 | The provider is paused after repeated failures | 503 `provider_paused` with `Retry-After` |
 
 With a usage-limit reply, Codex clients also get `X-Codex-*` limit headers and Anthropic clients

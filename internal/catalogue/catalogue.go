@@ -33,6 +33,9 @@ const (
 	DefaultURL      = "https://models.dev/api.json"
 	DefaultTimeout  = 10 * time.Second
 	RefreshInterval = 24 * time.Hour
+	unpricedRetry   = 50 * time.Minute
+	unpricedFor     = 3 * 24 * time.Hour
+	maxUnpriced     = 256
 	maxRefreshBytes = 16 << 20
 )
 
@@ -80,6 +83,12 @@ type Catalogue struct {
 	prices     map[string]map[string]usage.Price
 	etag       string
 	asked      []string
+	unpriced   map[string]unpricedModel
+}
+
+type unpricedModel struct {
+	providers []string
+	since     time.Time
 }
 
 func New(opts Options) *Catalogue {
@@ -156,9 +165,21 @@ func (c *Catalogue) PriceFor(decl *protocol.Catalogue, settings json.RawMessage,
 	if key == "" || decl == nil || decl.Any {
 		return usage.Price{}, false
 	}
+	providers := providersFor(decl, settings)
 	c.mu.RLock()
-	defer c.mu.RUnlock()
-	for _, provider := range providersFor(decl, settings) {
+	p, ok := c.price(providers, key)
+	c.mu.RUnlock()
+	if ok {
+		return p, true
+	}
+	if len(providers) > 0 {
+		c.noteUnpriced(providers, key, time.Now())
+	}
+	return usage.Price{}, false
+}
+
+func (c *Catalogue) price(providers []string, key string) (usage.Price, bool) {
+	for _, provider := range providers {
 		prices := c.prices[provider]
 		for _, k := range priceKeys(key) {
 			if p, ok := prices[k]; ok {
@@ -168,6 +189,29 @@ func (c *Catalogue) PriceFor(decl *protocol.Catalogue, settings json.RawMessage,
 		}
 	}
 	return usage.Price{}, false
+}
+
+func (c *Catalogue) noteUnpriced(providers []string, key string, now time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, seen := c.unpriced[key]; seen || len(c.unpriced) >= maxUnpriced {
+		return
+	}
+	if c.unpriced == nil {
+		c.unpriced = map[string]unpricedModel{}
+	}
+	c.unpriced[key] = unpricedModel{providers, now}
+}
+
+func (c *Catalogue) waitsForPrice(now time.Time) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	for _, m := range c.unpriced {
+		if now.Sub(m.since) < unpricedFor {
+			return true
+		}
+	}
+	return false
 }
 
 func priceKeys(key string) []string {
@@ -250,7 +294,8 @@ func (c *Catalogue) Stale(now time.Time) bool {
 	if err != nil {
 		return true
 	}
-	return now.Sub(info.ModTime()) >= RefreshInterval
+	age := now.Sub(info.ModTime())
+	return age >= RefreshInterval || age >= unpricedRetry && c.waitsForPrice(now)
 }
 
 func (c *Catalogue) Refresh(ctx context.Context) error {
@@ -328,6 +373,10 @@ func (c *Catalogue) Refresh(ctx context.Context) error {
 		c.etag = newETag
 	}
 	c.asked = want
+	maps.DeleteFunc(c.unpriced, func(key string, m unpricedModel) bool {
+		_, ok := c.price(m.providers, key)
+		return ok
+	})
 	c.mu.Unlock()
 	return nil
 }

@@ -16,7 +16,9 @@ A model name is served by one pool: one provider, and one kind of credential wit
 
 Without a fallback chain, a request falls back only to another account in the same pool. This is
 the point of pools: a subscription that runs out of quota never moves a request to an API key that
-bills per token.
+bills per token. A call that a provider declares only its API keys serve, such as an upload to
+OpenAI's or Anthropic's files, leaves its sign-ins out before the pool is chosen (`keepToServers` in
+`internal/server/bindings.go`).
 
 Fallback chains are the only way to cross providers, and a chain step that names a `kind` or
 accounts is the only way to cross kinds. A chain has at most 8 steps (`MaxChainSteps` in

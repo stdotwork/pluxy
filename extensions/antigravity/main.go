@@ -181,7 +181,7 @@ func generateTo(ctx context.Context, call sdk.Call, out interface{ Send(llm.Even
 }
 
 func relayReply(ctx context.Context, resp *http.Response, built builtBody, out sdk.EventSender, openNext func(token string) (*http.Response, error)) error {
-	var send sdk.EventSender = &reporting{out: out, tr: built.tr}
+	var send sdk.EventSender = &reporting{out: out, tr: built.tr, tools: built.tools}
 	if built.webSearch {
 		send = newGroundingLinkRewriter(ctx, send)
 	}
@@ -248,6 +248,8 @@ func post(ctx context.Context, call sdk.Call, s settings, c *protocol.Credential
 type reporting struct {
 	out interface{ Send(llm.Event) error }
 	tr  *llm.Translation
+
+	tools *geminigenerate.ReplyTools
 }
 
 func (r *reporting) Send(ev llm.Event) error {
@@ -256,5 +258,10 @@ func (r *reporting) Send(ev llm.Event) error {
 		info.Translation = r.tr
 		ev.Response = &info
 	}
-	return r.out.Send(ev)
+	for _, ev := range r.tools.Restore(ev) {
+		if err := r.out.Send(ev); err != nil {
+			return err
+		}
+	}
+	return nil
 }

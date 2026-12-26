@@ -21,7 +21,11 @@ func (s *search) start() llm.Event {
 		return errorEvent(c.noTarget(accounts))
 	}
 	s.rounded = c.r.cfg.RequestRetry != nil || slices.ContainsFunc(c.capable, func(t target) bool { return t.a.RequestRetry != nil })
-	return s.run()
+	ev := s.run()
+	if ev.Type == llm.EventError && credentialRefused(ev.Error) && len(c.tried) > 0 {
+		return errorEvent(c.keyRefused(ev.Error))
+	}
+	return ev
 }
 
 func (c *call) findTargets(accounts []*Account) *llm.Event {
@@ -36,12 +40,12 @@ func (c *call) findTargets(accounts []*Account) *llm.Event {
 			c.pinAcct, c.req.Pin = accounts[i], r.state.PublicID(c.pinnedTo)
 		}
 	}
-	if c.pinAcct != nil && c.req.Extensions != nil && !c.req.Extensions(c.pinAcct.Extension) {
+	if c.pinAcct != nil && !c.req.takes(c.pinAcct) {
 		return missed()
 	}
 	var eligible, unpinned []*Account
 	for _, a := range r.routed(accounts) {
-		if c.req.Extensions != nil && !c.req.Extensions(a.Extension) {
+		if !c.req.takes(a) {
 			continue
 		}
 		unpinned = append(unpinned, a)
@@ -129,7 +133,7 @@ func (c *call) noTarget(accounts []*Account) *llm.Error {
 			}
 			return &llm.Error{Code: llm.CodeNotFound, Message: msg, ProviderCode: ProviderAccountNotFound}
 		}
-		if c.req.Only != "" && c.req.Extensions != nil && slices.ContainsFunc(accounts, func(a *Account) bool { return c.pinned(a) && !c.req.Extensions(a.Extension) }) {
+		if c.req.Only != "" && slices.ContainsFunc(accounts, func(a *Account) bool { return c.pinned(a) && !c.req.takes(a) }) {
 			msg = fmt.Sprintf("account %q cannot take this request: %s", c.req.Pin, c.req.Only)
 		}
 	case c.req.Only != "" && model != "":

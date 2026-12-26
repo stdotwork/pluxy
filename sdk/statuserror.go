@@ -61,8 +61,8 @@ type StatusOptions struct {
 //   - 401: auth, credential, retryable; other 403 and 402: permission, credential, retryable;
 //   - 404: not_found, model; retryable when the code is "model_not_found" or the message names
 //     Options.Model, as NamesModel says;
-//   - 429: rate_limit, model (credential without Options.Model), retryable, and quota for the code
-//     "insufficient_quota" or when limitkind.Of says the error's text names a used-up quota;
+//   - 429: rate_limit, model (credential without Options.Model), retryable, and quota when
+//     limitkind.Of says the error's text names a used-up quota;
 //     RetryAfterMS from RateLimitRetryAfter: Retry-After, and for rate_limit the documented
 //     reset headers when it is absent; without either, the retryDelay of a google.rpc.RetryInfo
 //     in the error's "details";
@@ -103,6 +103,9 @@ func StatusError(status int, header http.Header, raw []byte, opts StatusOptions)
 		e.Message = fmt.Sprintf("upstream redirected (%s) to another host; not followed", text)
 	case refused:
 		e.Code, e.Scope, e.Retryable = refusal.Code, refusal.Scope, refusal.Retryable
+		if e.Code == llm.CodeQuota {
+			e.RetryAfterMS = RateLimitRetryAfter(e.Code, header, now)
+		}
 	case status == http.StatusUnauthorized:
 		e.Code, e.Scope, e.Retryable = llm.CodeAuth, llm.ScopeCredential, true
 	case status == http.StatusForbidden || status == http.StatusPaymentRequired:
@@ -115,9 +118,7 @@ func StatusError(status int, header http.Header, raw []byte, opts StatusOptions)
 		if opts.Model == "" {
 			e.Scope = llm.ScopeCredential
 		}
-		if body.Status == "insufficient_quota" || body.Code == "insufficient_quota" || body.Type == "insufficient_quota" {
-			e.Code = llm.CodeQuota
-		} else if k := limitkind.Of(body.Code, body.Type, body.Status, body.Message, string(raw)); k != "" {
+		if k := limitkind.Of(body.Code, body.Type, body.Status, body.Message, string(raw)); k != "" {
 			e.Code = k
 		}
 		e.RetryAfterMS = RateLimitRetryAfter(e.Code, header, now)

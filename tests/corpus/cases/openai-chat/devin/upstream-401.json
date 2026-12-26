@@ -1,5 +1,5 @@
 {
-  "description": "Devin: Devin's 401 for a refused session token reaches the client as an authentication error.",
+  "description": "Devin: Devin's 401 for a refused session token tells the client which account to sign in to again.",
   "source": [
     "core/internal/runtime/executor/devin_executor.go",
     "core/internal/runtime/executor/helps/devin_wire.go",
@@ -47,19 +47,26 @@
     {
       "path": "client.body.error",
       "kind": "intended",
-      "reason": "The new core answers an upstream refusal in the client format's error shape (an OpenAI error object with code auth); today's core passes Devin's Connect error body through.",
-      "want": {
-        "code": "auth",
-        "message": "invalid session token",
-        "type": "authentication_error",
-        "pluxy": "(volatile)"
-      }
+      "reason": "When every account's key or sign-in was refused, the new core answers 503 account_signed_out, names the account and says the client's own key is fine, with X-Should-Retry false; today's core passes the provider's 401 through, which reads as if the client's key were wrong.",
+      "want": {"code":"account_signed_out","message":"The provider refused the sign-in or key that pluxy has for account acc_9615285f (pluxy/devin). Sign in to it again or enter a new key in pluxy; your tool's own key is fine. The provider said: invalid session token","type":"server_error","pluxy":"(volatile)"}
     },
     {
       "path": "client.body.message",
       "kind": "intended",
       "reason": "The new core answers an upstream refusal in the client format's error shape (an OpenAI error object with code auth); today's core passes Devin's Connect error body through.",
       "absent": true
+    },
+    {
+      "path": "client.headers.X-Should-Retry",
+      "kind": "intended",
+      "reason": "When every account's key or sign-in was refused, the new core answers 503 account_signed_out, names the account and says the client's own key is fine, with X-Should-Retry false; today's core passes the provider's 401 through, which reads as if the client's key were wrong.",
+      "want": "false"
+    },
+    {
+      "path": "client.status",
+      "kind": "intended",
+      "reason": "When every account's key or sign-in was refused, the new core answers 503 account_signed_out, names the account and says the client's own key is fine, with X-Should-Retry false; today's core passes the provider's 401 through, which reads as if the client's key were wrong.",
+      "want": 503
     }
   ],
   "recorded_old_core": {

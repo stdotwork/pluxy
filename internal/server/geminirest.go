@@ -107,7 +107,7 @@ func serveGeminiREST(w http.ResponseWriter, r *http.Request, g *Generation, held
 			bindAll(held, named, owner)
 			bindAll(held, madeResources(reply), owner)
 		}}
-		writeEndpointReplyFor(w, r, learn, endpoint{format: llm.FormatGeminiREST}, f, m, nil, "", nil, false, g.Config.Routing.ExplainOn())
+		writeEndpointReplyFor(w, r, learn, endpoint{format: llm.FormatGeminiREST}, f, m, nil, nil, nil, false, g.Config.Routing.ExplainOn())
 	})
 }
 

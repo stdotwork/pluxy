@@ -163,366 +163,313 @@
       "reason": "The new management API reports whether each account model list came from the provider account or the extension fallback; the corpus intercepts /v1/models with 404, so the extension returns its built-in fallback."
     },
     {
-      "path": "client.body.models[*].type",
+      "path": "client.body.models",
       "kind": "intended",
-      "absent": true,
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The old list's type is not carried."
-    },
-    {
-      "path": "client.body.models[*].context_length",
-      "kind": "intended",
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's context_length is not in the old list."
-    },
-    {
-      "path": "client.body.models[*].created",
-      "kind": "intended",
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's created is not in the old list."
-    },
-    {
-      "path": "client.body.models[*].description",
-      "kind": "intended",
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's description is not in the old list."
-    },
-    {
-      "path": "client.body.models[0].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[1].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[2].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[3].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[4].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[5].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[6].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[7].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[8].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[9].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[10].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[11].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[12].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[13].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[14].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[15].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[16].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[17].input_modalities",
-      "kind": "intended",
-      "want": ["text","image"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's input_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[*].max_completion_tokens",
-      "kind": "intended",
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's max_completion_tokens is not in the old list."
-    },
-    {
-      "path": "client.body.models[0].names",
-      "kind": "intended",
-      "want": ["claude-haiku-4-5-20251001"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[1].names",
-      "kind": "intended",
-      "want": ["claude-sonnet-4-5-20250929"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[2].names",
-      "kind": "intended",
-      "want": ["claude-sonnet-4-6"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[3].names",
-      "kind": "intended",
-      "want": ["claude-opus-4-6"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[4].names",
-      "kind": "intended",
-      "want": ["claude-opus-4-7"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[5].names",
-      "kind": "intended",
-      "want": ["claude-opus-4-8"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[6].names",
-      "kind": "intended",
-      "want": ["claude-opus-5"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[7].names",
-      "kind": "intended",
-      "want": ["claude-sonnet-5"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[8].names",
-      "kind": "intended",
-      "want": ["claude-fable-5"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[9].names",
-      "kind": "intended",
-      "want": ["claude-fable-5-1"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[10].names",
-      "kind": "intended",
-      "want": ["claude-opus-5-5"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[11].names",
-      "kind": "intended",
-      "want": ["claude-sonnet-5-5"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[12].names",
-      "kind": "intended",
-      "want": ["claude-haiku-5-5"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[13].names",
-      "kind": "intended",
-      "want": ["claude-opus-4-5-20251101"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[14].names",
-      "kind": "intended",
-      "want": ["claude-opus-4-1-20250805"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[15].names",
-      "kind": "intended",
-      "want": ["claude-opus-4-20250514"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[16].names",
-      "kind": "intended",
-      "want": ["claude-sonnet-4-20250514"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[17].names",
-      "kind": "intended",
-      "want": ["claude-3-7-sonnet-20250219"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[18].names",
-      "kind": "intended",
-      "want": ["claude-3-5-haiku-20241022"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's names is not in the old list."
-    },
-    {
-      "path": "client.body.models[0].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[1].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[2].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[3].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[4].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[5].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[6].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[7].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[8].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[9].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[10].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[11].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[12].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[13].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[14].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[15].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[16].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[17].output_modalities",
-      "kind": "intended",
-      "want": ["text"],
-      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
-    },
-    {
-      "path": "client.body.models[19]",
-      "kind": "intended",
-      "want": {"context_length":1000000,"created":1794182400,"description":"For demanding reasoning and long-horizon agentic work","display_name":"Claude Fable 5.2","id":"claude-fable-5-2","input_modalities":["text","image"],"max_completion_tokens":128000,"names":["claude-fable-5-2"],"output_modalities":["text"],"owned_by":"anthropic"},
-      "reason": "Anthropic released Claude Fable 5.2 after the recording was made; the new core's built-in Claude list has it."
+      "reason": "Claude's current models: the built-in list leaves out the models Anthropic has retired and holds the ones it released since the recording. The new per-account list describes each model with the extension's full model record and the names clients use for it, where the old list has only id, display_name, type and owned_by.",
+      "want": [
+        {
+          "context_length": 200000,
+          "created": 1759276800,
+          "display_name": "Claude Haiku 4.5",
+          "id": "claude-haiku-4-5-20251001",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "max_completion_tokens": 64000,
+          "names": [
+            "claude-haiku-4-5-20251001"
+          ],
+          "output_modalities": [
+            "text"
+          ],
+          "owned_by": "anthropic"
+        },
+        {
+          "context_length": 1000000,
+          "created": 1771372800,
+          "display_name": "Claude Sonnet 4.6",
+          "id": "claude-sonnet-4-6",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "max_completion_tokens": 128000,
+          "names": [
+            "claude-sonnet-4-6"
+          ],
+          "output_modalities": [
+            "text"
+          ],
+          "owned_by": "anthropic"
+        },
+        {
+          "context_length": 1000000,
+          "created": 1770318000,
+          "description": "Premium model combining maximum intelligence with practical performance",
+          "display_name": "Claude Opus 4.6",
+          "id": "claude-opus-4-6",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "max_completion_tokens": 128000,
+          "names": [
+            "claude-opus-4-6"
+          ],
+          "output_modalities": [
+            "text"
+          ],
+          "owned_by": "anthropic"
+        },
+        {
+          "context_length": 1000000,
+          "created": 1776297600,
+          "description": "Premium model combining maximum intelligence with practical performance",
+          "display_name": "Claude Opus 4.7",
+          "id": "claude-opus-4-7",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "max_completion_tokens": 128000,
+          "names": [
+            "claude-opus-4-7"
+          ],
+          "output_modalities": [
+            "text"
+          ],
+          "owned_by": "anthropic"
+        },
+        {
+          "context_length": 1000000,
+          "created": 1779984000,
+          "description": "Premium model combining maximum intelligence with practical performance",
+          "display_name": "Claude Opus 4.8",
+          "id": "claude-opus-4-8",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "max_completion_tokens": 128000,
+          "names": [
+            "claude-opus-4-8"
+          ],
+          "output_modalities": [
+            "text"
+          ],
+          "owned_by": "anthropic"
+        },
+        {
+          "context_length": 1000000,
+          "created": 1784038800,
+          "description": "Premium model combining maximum intelligence with practical performance",
+          "display_name": "Claude Opus 5",
+          "id": "claude-opus-5",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "max_completion_tokens": 128000,
+          "names": [
+            "claude-opus-5"
+          ],
+          "output_modalities": [
+            "text"
+          ],
+          "owned_by": "anthropic"
+        },
+        {
+          "context_length": 1000000,
+          "created": 1782777600,
+          "description": "Anthropic's agentic Sonnet model for coding, tool use, and enterprise workflows",
+          "display_name": "Claude Sonnet 5",
+          "id": "claude-sonnet-5",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "max_completion_tokens": 128000,
+          "names": [
+            "claude-sonnet-5"
+          ],
+          "output_modalities": [
+            "text"
+          ],
+          "owned_by": "anthropic"
+        },
+        {
+          "context_length": 1000000,
+          "created": 1781049600,
+          "description": "Anthropic's most capable widely released model, for the most demanding reasoning and long-horizon agentic work",
+          "display_name": "Claude Fable 5",
+          "id": "claude-fable-5",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "max_completion_tokens": 128000,
+          "names": [
+            "claude-fable-5"
+          ],
+          "output_modalities": [
+            "text"
+          ],
+          "owned_by": "anthropic"
+        },
+        {
+          "context_length": 1000000,
+          "created": 1788220800,
+          "description": "Claude Fable 5.1 extends Claude Fable 5 at the same input and output prices, with cache reads at a quarter of the cost, and brings stronger long-running agentic coding, multistep research, and document, spreadsheet, and slide work.",
+          "display_name": "Claude Fable 5.1",
+          "id": "claude-fable-5-1",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "max_completion_tokens": 128000,
+          "names": [
+            "claude-fable-5-1"
+          ],
+          "output_modalities": [
+            "text"
+          ],
+          "owned_by": "anthropic"
+        },
+        {
+          "context_length": 1000000,
+          "created": 1790035200,
+          "description": "Premium model combining maximum intelligence with practical performance",
+          "display_name": "Claude Opus 5.5",
+          "id": "claude-opus-5-5",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "max_completion_tokens": 128000,
+          "names": [
+            "claude-opus-5-5"
+          ],
+          "output_modalities": [
+            "text"
+          ],
+          "owned_by": "anthropic"
+        },
+        {
+          "context_length": 1000000,
+          "created": 1790553600,
+          "description": "Anthropic's agentic Sonnet model for coding, tool use, and enterprise workflows",
+          "display_name": "Claude Sonnet 5.5",
+          "id": "claude-sonnet-5-5",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "max_completion_tokens": 128000,
+          "names": [
+            "claude-sonnet-5-5"
+          ],
+          "output_modalities": [
+            "text"
+          ],
+          "owned_by": "anthropic"
+        },
+        {
+          "context_length": 1000000,
+          "created": 1790553600,
+          "description": "For high-volume, latency-sensitive tasks such as classification, extraction, and routing.",
+          "display_name": "Claude Haiku 5.5",
+          "id": "claude-haiku-5-5",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "max_completion_tokens": 128000,
+          "names": [
+            "claude-haiku-5-5"
+          ],
+          "output_modalities": [
+            "text"
+          ],
+          "owned_by": "anthropic"
+        },
+        {
+          "context_length": 200000,
+          "created": 1761955200,
+          "description": "Premium model combining maximum intelligence with practical performance",
+          "display_name": "Claude Opus 4.5",
+          "id": "claude-opus-4-5-20251101",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "max_completion_tokens": 64000,
+          "names": [
+            "claude-opus-4-5-20251101"
+          ],
+          "output_modalities": [
+            "text"
+          ],
+          "owned_by": "anthropic"
+        },
+        {
+          "context_length": 1000000,
+          "created": 1794182400,
+          "description": "For demanding reasoning and long-horizon agentic work",
+          "display_name": "Claude Fable 5.2",
+          "id": "claude-fable-5-2",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "max_completion_tokens": 128000,
+          "names": [
+            "claude-fable-5-2"
+          ],
+          "output_modalities": [
+            "text"
+          ],
+          "owned_by": "anthropic"
+        },
+        {
+          "context_length": 1000000,
+          "created": 1797811200,
+          "description": "Latest premium model combining maximum intelligence with practical performance",
+          "display_name": "Claude Opus 5.6",
+          "id": "claude-opus-5-6",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "max_completion_tokens": 128000,
+          "names": [
+            "claude-opus-5-6"
+          ],
+          "output_modalities": [
+            "text"
+          ],
+          "owned_by": "anthropic"
+        },
+        {
+          "context_length": 1000000,
+          "created": 1797811200,
+          "description": "Anthropic's agentic Sonnet model for coding, tool use, and enterprise workflows",
+          "display_name": "Claude Sonnet 5.6",
+          "id": "claude-sonnet-5-6",
+          "input_modalities": [
+            "text",
+            "image"
+          ],
+          "max_completion_tokens": 128000,
+          "names": [
+            "claude-sonnet-5-6"
+          ],
+          "output_modalities": [
+            "text"
+          ],
+          "owned_by": "anthropic"
+        }
+      ]
     }
   ]
 }

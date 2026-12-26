@@ -217,6 +217,9 @@ func blockWhy(b *block, k scopeKey) string {
 		why = unverifiedWhy
 	case b.kind == blockQuota:
 		why = "usage window used up"
+		if outOfCredit(b.reason) {
+			why = strings.TrimSpace(b.reason.Message)
+		}
 	case b.kind == blockRateLimit:
 		why = "rate limited"
 	case b.reason != nil && strings.TrimSpace(b.reason.Message) != "":
