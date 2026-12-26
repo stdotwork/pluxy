@@ -103,7 +103,8 @@ the scope of the error they return (`sdk/statuserror.go`):
   not move the request to another account. An answer such as a 429 or 503 still does.
 - A model request whose connection was lost when the upstream may have run it (`connection_lost`)
   ends there: no other account, stand-in or pool member gets it, so it is never paid for twice. A
-  token count, which costs nothing, still moves on.
+  token count, which costs nothing, still moves on. So does a request to a server without a key, unless
+  its model has a price, and its error then says nothing about paying twice.
 - Any other 5xx is not retried, because the upstream may have run the request and billed for it.
 - A 401 on a sign-in account first renews the credential and retries once.
 - A prompt over the model's context window fails that request alone and blocks nothing.

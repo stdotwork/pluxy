@@ -134,18 +134,21 @@ func TestSendsOfOneRequest(t *testing.T) {
 		status   int
 		size     int
 		lost     bool
+		keyless  bool
 	}{
-		{"reset", [][]string{reset, nil}, 1, []int{1, 0}, http.StatusServiceUnavailable, 10, true},
-		{"reset, one account", [][]string{reset}, 1, []int{1}, http.StatusServiceUnavailable, 10, true},
-		{"reset during a large upload", [][]string{{"cut"}, nil}, 1, []int{2, 0}, http.StatusOK, 2 << 20, false},
-		{"reset during a large upload, one account", [][]string{{"cut"}}, 1, []int{2}, http.StatusOK, 2 << 20, false},
-		{"silence until the header limit", [][]string{{"silent"}, nil}, 1, []int{1, 0}, http.StatusGatewayTimeout, 10, false},
-		{"header limit after the resend", [][]string{cutThenSilent, cutThenSilent}, 1, []int{2, 0}, http.StatusServiceUnavailable, 2 << 20, true},
-		{"reset of the resend", [][]string{cutThenReset, cutThenReset}, 1, []int{2, 0}, http.StatusServiceUnavailable, 2 << 20, true},
-		{"no new connection", [][]string{gone, nil}, 1, []int{1, 0}, http.StatusServiceUnavailable, 10, true},
-		{"no new connection, three accounts", [][]string{gone, gone, gone}, 1, []int{1, 0, 0}, http.StatusServiceUnavailable, 10, true},
-		{"model pool, reset of the resend", [][]string{slices.Repeat(cutThenReset, 3)}, 3, []int{2}, http.StatusServiceUnavailable, 2 << 20, true},
-		{"model pool, reset, other idle ones alive", [][]string{reset}, 3, []int{1}, http.StatusServiceUnavailable, 10, true},
+		{"reset", [][]string{reset, nil}, 1, []int{1, 0}, http.StatusServiceUnavailable, 10, true, false},
+		{"reset, one account", [][]string{reset}, 1, []int{1}, http.StatusServiceUnavailable, 10, true, false},
+		{"reset during a large upload", [][]string{{"cut"}, nil}, 1, []int{2, 0}, http.StatusOK, 2 << 20, false, false},
+		{"reset during a large upload, one account", [][]string{{"cut"}}, 1, []int{2}, http.StatusOK, 2 << 20, false, false},
+		{"silence until the header limit", [][]string{{"silent"}, nil}, 1, []int{1, 0}, http.StatusGatewayTimeout, 10, false, false},
+		{"header limit after the resend", [][]string{cutThenSilent, cutThenSilent}, 1, []int{2, 0}, http.StatusServiceUnavailable, 2 << 20, true, false},
+		{"reset of the resend", [][]string{cutThenReset, cutThenReset}, 1, []int{2, 0}, http.StatusServiceUnavailable, 2 << 20, true, false},
+		{"no new connection", [][]string{gone, nil}, 1, []int{1, 0}, http.StatusServiceUnavailable, 10, true, false},
+		{"no new connection, three accounts", [][]string{gone, gone, gone}, 1, []int{1, 0, 0}, http.StatusServiceUnavailable, 10, true, false},
+		{"model pool, reset of the resend", [][]string{slices.Repeat(cutThenReset, 3)}, 3, []int{2}, http.StatusServiceUnavailable, 2 << 20, true, false},
+		{"model pool, reset, other idle ones alive", [][]string{reset}, 3, []int{1}, http.StatusServiceUnavailable, 10, true, false},
+		{"reset, servers without a key", [][]string{reset, nil}, 1, []int{1, 1}, http.StatusOK, 10, false, true},
+		{"reset, one server without a key", [][]string{reset}, 1, []int{1}, http.StatusServiceUnavailable, 10, false, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -156,6 +159,9 @@ func TestSendsOfOneRequest(t *testing.T) {
 				upstreams = append(upstreams, u)
 				account := map[string]any{"id": string(rune('a' + i)), "settings": map[string]any{"base_url": u.URL + "/v1"},
 					"credential": map[string]any{"kind": "api_key", "api_key": "sk-test"}, "timeouts": map[string]any{"header_ms": 600}}
+				if c.keyless {
+					account["credential"] = map[string]any{"kind": "none"}
+				}
 				if c.pool > 1 {
 					account["models"] = poolOf("gpt-test", "member-1", "member-2", "member-3")
 				}
@@ -213,6 +219,9 @@ func TestSendsOfOneRequest(t *testing.T) {
 				t.Errorf("sent %v times to the accounts, status %d, body %.400s; want %v and %d", sends, status, body, c.sends, c.status)
 			}
 			lost := strings.Contains(body, `"connection_lost"`) && strings.Contains(body, "may be paid for twice")
+			if c.keyless && strings.Contains(body, "twice") {
+				t.Errorf("body %.400s; want no warning about paying twice", body)
+			}
 			paidTwice := lost || strings.Contains(body, `"paid_timeout"`)
 			if may := header.Get("X-Should-Retry") != "false"; may == paidTwice || lost != c.lost {
 				t.Errorf("connection_lost %v, a client may retry %v, body %.400s; want lost %v and a retry only when it cannot be paid for twice", lost, may, body, c.lost)

@@ -15,6 +15,9 @@ const ProviderContextLengthExceeded = "context_length_exceeded"
 // tells the client not to.
 const ProviderConnectionLost = "connection_lost"
 
+// ConnectionLostWhy begins the message of a ProviderConnectionLost error. The cause follows it.
+const ConnectionLostWhy = "the connection to the provider was lost before it answered; the provider may have run the request, so pluxy did not try again, and trying again may be paid for twice: "
+
 var contextOverflowMessages = []string{
 	"exceed context limit",
 	"this model's maximum context length is",

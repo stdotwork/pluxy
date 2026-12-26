@@ -2,6 +2,7 @@ package route
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/stdotwork/pluxy/internal/upheader"
 	"github.com/stdotwork/pluxy/internal/usage"
@@ -24,10 +25,16 @@ func (c *call) costs(t target) bool {
 	if c.req.ReadOnly || c.req.Free || c.req.Count {
 		return false
 	}
-	if t.a.keyless() {
-		return c.priced(t)
-	}
-	return !c.r.state.coveredByPlan(t.a, t.model, c.r.now())
+	return !c.unpaid(t) && !c.r.state.coveredByPlan(t.a, t.model, c.r.now())
+}
+
+func (c *call) unpaid(t target) bool { return t.a.keyless() && !c.priced(t) }
+
+func unpaidLoss(e *llm.Error) *llm.Error {
+	x := *e
+	x.ProviderCode = ""
+	x.Message = "the connection to the server was lost before it answered: " + strings.TrimPrefix(e.Message, llm.ConnectionLostWhy)
+	return &x
 }
 
 func (a *Account) keyless() bool {

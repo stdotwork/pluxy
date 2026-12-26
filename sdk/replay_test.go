@@ -370,7 +370,7 @@ func TestRequestTheServerMayHaveRunIsNotSentAgain(t *testing.T) {
 						t.Fatalf("error %v, %d sends; want one failed send that is not retryable", err, s.sent())
 					}
 					e := retrySafeTimeout(ctx, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable: " + err.Error()})
-					if e.ProviderCode != llm.ProviderConnectionLost || !strings.HasPrefix(e.Message, connectionLostWhy) {
+					if e.ProviderCode != llm.ProviderConnectionLost || !strings.HasPrefix(e.Message, llm.ConnectionLostWhy) {
 						t.Errorf("reported as %+v, want %s", e, llm.ProviderConnectionLost)
 					}
 				})

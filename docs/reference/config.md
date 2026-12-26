@@ -294,7 +294,7 @@ pluxy uses `cache_write_1h` if set, then `cache_write`, then `input`.
 ```
 
 A price above zero also makes a server without a key count as
-[paid](../internals/routing.md#when-a-request-moves-to-another-account) after a timeout.
+[paid](../internals/routing.md#when-a-request-moves-to-another-account) after a timeout or a lost connection.
 
 `catalogue_refresh: false` stops the daily download of the models.dev catalogue, which has context
 sizes and prices.

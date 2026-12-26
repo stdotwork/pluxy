@@ -465,7 +465,7 @@ func (s *search) attempt(t target, why string) next {
 func (s *search) afterFailure(t target, why string, out outcome) next {
 	c, a, last := s.c, t.a, out.ev.Error
 	end := next{end: &out.ev}
-	if out.result == failed {
+	if out.result == failed || out.result == lostUnpaid {
 		if last.IsTimeout() && c.costs(t) {
 			s.paidTimeout = last
 		}
@@ -482,7 +482,7 @@ func (s *search) afterFailure(t target, why string, out outcome) next {
 	if last.ProviderCode == llm.ProviderConnectionLost && !c.req.ReadOnly {
 		return end
 	}
-	if !retrySafe(last) && !c.searchGoesOn(last) && !(c.standIn && endpointFailure(last)) {
+	if out.result != lostUnpaid && !retrySafe(last) && !c.searchGoesOn(last) && !(c.standIn && endpointFailure(last)) {
 		if !c.memberMovesOn(t, last, s.tried) {
 			return end
 		}

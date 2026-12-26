@@ -1018,6 +1018,7 @@ type result int
 const (
 	replied result = iota
 	failed
+	lostUnpaid
 	signInRenewed
 	noSignIn
 	notSent
@@ -1077,6 +1078,10 @@ func (c *call) try(t target, seq uint64, why string, lastChance bool) outcome {
 	ev := s.Next()
 	if ev.Type == llm.EventError {
 		s.Close()
+		result := failed
+		if ev.Error.ProviderCode == llm.ProviderConnectionLost && c.unpaid(t) {
+			result, ev.Error = lostUnpaid, unpaidLoss(ev.Error)
+		}
 		transient := r.cfg.TransientErrorCooldown()
 		if neverConnected(ev.Error) && r.now().Sub(began) <= quickDialFailure {
 			if transient == 0 {
@@ -1098,7 +1103,7 @@ func (c *call) try(t target, seq uint64, why string, lastChance bool) outcome {
 			return outcome{failed, errorEvent(WaitingForHomeError("the provider refused the account's token and your home has not sent a new sign-in; waiting for your home to send one"))}
 		}
 		r.failure(a, t.model, seq, c.memberFailure(t, ev.Error), transient)
-		return outcome{failed, ev}
+		return outcome{result, ev}
 	}
 	ev = withLosses(ev, lost)
 	c.upstreamOutcome(a, seq, nil)

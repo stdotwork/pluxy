@@ -119,7 +119,7 @@ account](../user/accounts.md#who-may-use-an-account)). It never holds an upstrea
 | The same, with `routing.quota_response_mode=retryable` | A plain 429 with `Retry-After` and `X-Should-Retry: true` |
 | Every account waits, and the first to come back waits because the provider failed (a 5xx, a timeout, no connection) | 503 `model_cooldown` with `Retry-After`; the message ends with the last error |
 | The provider is paused after repeated failures | 503 `provider_paused` with `Retry-After` |
-| The connection to the provider was lost before it answered, and it may have run the request | 503 `connection_lost` with `X-Should-Retry: false`: trying again may be paid for twice |
+| The connection to the provider was lost before it answered, and it may have run the request | 503 `connection_lost` with `X-Should-Retry: false`: trying again may be paid for twice. A server without a key charges nothing, so there the request moves on, or ends as a plain 503 |
 | The provider did not answer a paid account's request in time, and no account covered by a plan or server without a key could answer it | 504 `paid_timeout` with `X-Should-Retry: false`: the provider may still run and charge for the first one, so sending it again may be charged again. Whether to is up to you |
 | The connection was lost and the provider did not run the request | pluxy sends it again itself. When that cannot connect either, 503 without `X-Should-Retry: false`: trying again is safe |
 

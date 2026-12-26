@@ -293,8 +293,9 @@ any reply byte and the upstream cannot have run the first send.
   been handed over to send.
 - **Without that evidence it is not sent again**, since the upstream may have run it, and billed it.
   The request fails as `unavailable`, not `retryable`, with `provider_code` `connection_lost`. Core
-  then tries no other account or pool member, and tells the client not to retry. The SDK sets the
-  code itself, on an error the handler returns without one.
+  then tries no other account or pool member, and tells the client not to retry, unless the account is
+  a server without a key and its model has no price. The SDK sets the code itself, on an error the
+  handler returns without one.
 - **macOS and Windows do not say what was acknowledged.** So a short request on a connection that
   died while idle, as after sleep or a change of network, is sent again on Linux and fails there.
 - **One doubt is left**: an upstream that received the request while every acknowledgement of it was
