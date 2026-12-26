@@ -104,14 +104,22 @@ Answer `s` to skip a step for good. Running `pluxy setup` again continues where 
 pluxy panel
 ```
 
-This opens the panel in your browser, already signed in, and setup there has the same steps. Without a
+This opens the panel in your browser, already signed in. Without a
 desktop, or with `--print`, it prints the sign-in link instead. The link works once, for a minute, in a
 browser on the same computer. On a server you reach over SSH, it first shows
 [the command that brings the panel to your own browser](remote-access.md#over-ssh).
 
-In **Setup**, choose **Add** beside the service you use. Once you’ve signed in, select **Choose tools**,
-then **Connect** beside your coding tool. You can connect more than one. **Check connection** sends
-a short test message or asks you to send one from your tool. Your service may charge for a test.
+In **Setup**, choose **Add** beside the service you use. If your accounts are already in pluxy on
+another computer, choose **Use accounts from another computer** and enter the
+[join code or address](devices.md) instead.
+
+Select **Choose tools**, then **Connect** beside your coding tool. **Check connection** sends a short
+test message or asks you to send one from your tool. Your service may charge for a test.
+
+If the scan fails, choose **Look again**. If your tool isn’t listed, choose **Set up another tool by
+hand** and [copy the settings into your tool](coding-tools.md#if-your-tool-is-missing-from-tools).
+Choose **Back to setup** to continue. If you closed the panel during setup, reopen it to pick up at
+the first step you haven’t completed or skipped.
 
 To [open the panel from another computer](remote-access.md), you need the management key. pluxy prints
 it once, the first time core starts on a terminal. `pluxy key rotate-management --show-key` makes a new

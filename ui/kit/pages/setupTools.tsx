@@ -9,7 +9,7 @@ import { Notice, useKit } from "../ui";
 import { choiceFor, useAgentToolsChoice } from "./agentTools";
 import type { SetupOptions } from "./setup";
 import { workingAccounts } from "./setup.helpers";
-import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
+import { SetupChoice, type SetupNav, StepScreen, useSetupState } from "./setupStep";
 import { toolHref } from "./toolMark";
 import { ConnectButtons, NoteLine, ToolRowItem, useRowNote } from "./tools";
 import { isUnchecked } from "./tools.helpers";
@@ -29,12 +29,13 @@ const t = strings("setupTools", {
   lookingThere: "Looking for coding tools on the computer pluxy runs on…",
   lookFailed: "Could not look: {error}.",
   lookAgain: "Look again",
-  other: "Using a tool not listed here?",
+  other: "Get the address and a client key for a tool that uses the OpenAI, Claude or Gemini API.",
+  previous: "Showing the last scan.",
   openTools: "Set up another tool by hand",
   byHand: "Set up on Tools",
   agentTools:
     "Let these tools ask pluxy how much usage is left, which AI and account will answer, and why a message failed",
-  noAccount: "Coding tools need an AI account first.",
+  noAccount: "Tools need a working AI account to send messages.",
   toAccounts: "Add an account",
   localPages: "Set up a tool on this computer:",
 });
@@ -61,20 +62,32 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
   const hostNotes = props.options?.notes?.(everyTool);
   const localPages = props.options?.localPages ?? [];
   const done = s.connected.length > 0;
-  const looking = s.tools.checking;
+  const scanError = s.tools.scanError ?? s.tools.setup.error;
+  const looking = s.tools.scanBusy || s.tools.checking || (s.setup.scanning && !scanError);
   const lookAgain = async () => {
     await s.tools.rescan();
     props.options?.onRefresh?.();
   };
+  const retry = (
+    <Button size="small" icon="refresh" onClick={lookAgain}>
+      {t("lookAgain")}
+    </Button>
+  );
+  const needsAccount = (c: SetupClient) =>
+    !working &&
+    (s.models ? s.models.length === 0 : s.accounts.length === 0) &&
+    !c.connected_by_pluxy &&
+    c.id !== "codex";
   const connectable = (c: SetupClient) =>
     props.options?.toolConnectable
       ? props.options.toolConnectable(c)
-      : c.can_connect && c.installed && c.state !== "configured";
+      : c.can_connect && c.installed && c.state !== "configured" && !needsAccount(c);
   const firstConnectId = clients.find(connectable)?.id;
   const coreConnects = (c: SetupClient) =>
     c.can_connect === true &&
     c.installed &&
     c.state !== "configured" &&
+    !needsAccount(c) &&
     !given(props.options?.toolAction?.(c));
   const choosing = clients.filter(
     (c) => coreConnects(c) && !c.connected_by_pluxy && choiceFor(c, choice) !== undefined,
@@ -111,7 +124,7 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
     const custom = props.options?.toolAction?.(client, working && client.id === firstConnectId);
     if (given(custom)) return custom;
     if (client.can_connect && client.installed) {
-      return connectingNow ? null : (
+      return connectingNow || needsAccount(client) ? null : (
         <ConnectButtons
           client={client}
           primary={
@@ -153,8 +166,14 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
         </Notice>
       )}
       {hostNotes?.above && <div class="tools-card-note">{hostNotes.above}</div>}
-      {!s.tools.scanBusy && s.tools.scanError && (
-        <Notice tone="danger">{t("lookFailed", { error: s.tools.scanError.replace(/\.$/, "") })}</Notice>
+      {!looking && scanError && (
+        <div class="setup-scan-error">
+          <Notice tone="danger">
+            {t("lookFailed", { error: p.text(scanError).replace(/\.$/, "") })}
+            {clients.length > 0 && ` ${t("previous")}`}
+          </Notice>
+          {retry}
+        </div>
       )}
       {clients.length === 0 && looking && (
         <div class="setup-looking" role="status">
@@ -164,15 +183,13 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
           </span>
         </div>
       )}
-      {clients.length === 0 && !looking && (
+      {clients.length === 0 && !looking && !scanError && (
         <div class="setup-empty">
           <span class="setup-empty-icon" aria-hidden="true">
             <Icon name="terminal" size={20} />
           </span>
           <p>{s.remote ? t("noneThere") : t("none")}</p>
-          <Button size="small" icon="refresh" onClick={lookAgain}>
-            {t("lookAgain")}
-          </Button>
+          {retry}
         </div>
       )}
       {(showAll || connectingNow || pressedAll) && (
@@ -239,12 +256,7 @@ export function ToolsStep(props: { nav: SetupNav; options?: SetupOptions }) {
       )}
       {hostNotes?.below}
       {done && <p class="setup-quiet">{t("testCost")}</p>}
-      <p class="setup-quiet setup-promise">
-        <Icon name="info" size={14} />
-        <span>
-          {t("other")} <a href="#/tools/other">{t("openTools")}</a>
-        </span>
-      </p>
+      <SetupChoice icon="terminal" href="#/tools/other" label={t("openTools")} detail={t("other")} />
     </StepScreen>
   );
 }

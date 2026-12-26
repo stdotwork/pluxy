@@ -58,7 +58,9 @@ test("retrying a failed first run puts keyboard focus on the recovered step", as
   await page.unroute(accountsRead);
   await alert.getByRole("button", { name: "Try again" }).press("Enter");
 
-  await expect(page.getByRole("heading", { level: 2, name: "Which AI accounts do you have?" })).toBeFocused();
+  await expect(page.getByRole("heading", { level: 2, name: "Connect an AI account" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Use accounts from another computer" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(
     page.locator('[data-part="setup-provider"][data-provider="claude"]').getByRole("button", {
@@ -80,7 +82,7 @@ test("the browser's Back goes to the step before, a reload stays, and a computer
   await at("accounts");
   await open("tools");
   await at("tools");
-  await expect(page.getByText("Coding tools need an AI account first.")).toBeVisible();
+  await expect(page.getByText("Tools need a working AI account to send messages.")).toBeVisible();
   await page.reload();
   await at("tools");
   await open("done");
@@ -90,7 +92,7 @@ test("the browser's Back goes to the step before, a reload stays, and a computer
   await page.goBack();
   await at("accounts");
   await expect(page).toHaveURL(/#\/setup$/);
-  await page.getByRole("link", { name: "Use its accounts here", exact: true }).click();
+  await page.getByRole("link", { name: "Use accounts from another computer", exact: true }).click();
   await expect(page.getByLabel("Join code or address")).toBeFocused();
   await page.goBack();
   await at("accounts");
@@ -157,6 +159,13 @@ test("a first run opens Setup, and its steps lead from an account to a tool to H
   await expect(screen("tools")).toContainText(
     "Connect changes a tool’s settings so it uses your accounts through pluxy. Disconnect restores its previous settings.",
   );
+  await screen("tools").getByRole("link", { name: "Set up another tool by hand" }).press("Enter");
+  const back = page.getByRole("link", { name: "Back to setup" });
+  await expect(back).toBeVisible();
+  await page.reload();
+  await expect(back).toBeVisible();
+  await back.press("Enter");
+  await expect(screen("tools")).toBeVisible();
   const row = screen("tools").locator('[data-part="tool-row"]').filter({ hasText: "Claude Code" });
   await row.getByRole("button", { name: "Connect", exact: true }).click();
   await expect(row).toContainText("Connected");

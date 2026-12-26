@@ -92,12 +92,7 @@ function Rail(props: {
       aria-label={t("steps")}
       style={{ "--setup-progress": String((n - 1) / Math.max(1, count - 1)) }}
     >
-      <p class="setup-rail-count">
-        {t("stepOf", { n, count })}
-        <span class="setup-rail-now" aria-hidden="true">
-          {t(`rail.${props.at}`)}
-        </span>
-      </p>
+      <p class="sr-only">{t("stepOf", { n, count })}</p>
       <ol>
         {props.before.map((label) => (
           <li key={label} data-state="done">
@@ -183,7 +178,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
   const [switchBusy, setSwitchBusy] = useState(false);
   const [problemText, setProblemText] = useState<string>();
   const [proofs, setProofs] = useState<Proofs>({});
-  const [accountProof, setAccountProof] = useState<AccountProof>();
+  const [accountProofs, setAccountProofs] = useState(() => new Map<string, AccountProof>());
   const remote = options?.isRemote ?? !onThisMachine(host.address);
 
   const readAccounts = () => {
@@ -343,8 +338,8 @@ export function SetupPage(props: { options?: SetupOptions }) {
         const proof = next(now[tool]);
         return proof ? { ...now, [tool]: proof } : now;
       }),
-    accountProof,
-    setAccountProof,
+    accountProofs,
+    setAccountProof: (id, proof) => setAccountProofs((now) => new Map(now).set(id, proof)),
   };
 
   const View = STEP_VIEWS[current];

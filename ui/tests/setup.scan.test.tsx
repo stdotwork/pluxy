@@ -69,6 +69,7 @@ test("a first scan that fails says so with Look again, and stops saying it is lo
   expect(w.sent("POST", "/setup/scan")).toHaveLength(1);
   expect(m.text()).not.toContain(LOOKING);
   expect(m.text()).toContain("Could not look: the scan broke.");
+  expect(m.text()).not.toContain("No coding tools found");
   fail = false;
   await act(async () => {
     buttonIn(m.root, "Look again").dispatchEvent(new Event("click"));
@@ -76,6 +77,29 @@ test("a first scan that fails says so with Look again, and stops saying it is lo
   await flush();
   expect(w.sent("POST", "/setup/scan")).toHaveLength(2);
   expect(m.text()).not.toContain("Could not look");
+});
+
+test("Tools keeps the last result and a retry when a new scan fails", async () => {
+  let fail = true;
+  const w = world({
+    ...NO_TOOL,
+    clients: [CLAUDE_CODE],
+    reply: (c) =>
+      c.path === "/setup/scan" && fail
+        ? { status: 500, error: { code: "internal", message: "the scan broke" } }
+        : undefined,
+  });
+  const m = await w.mount(<SetupPage />);
+  expect(screen(m.root).textContent).toContain("Claude Code");
+  expect(m.text()).toContain("the scan broke");
+  fail = false;
+  w.state.setup.found.clients = [];
+  await act(async () => {
+    buttonIn(m.root, "Look again").dispatchEvent(new Event("click"));
+  });
+  await flush();
+  expect(m.text()).not.toContain("the scan broke");
+  expect(m.text()).toContain("No coding tools found");
 });
 
 test("while the first scan runs Tools says it is looking, reads every second, and shows what it found", async () => {

@@ -44,6 +44,7 @@ const t = strings("setupDone", {
   asked: "{tool} sent its first message. {account} answered in {time}, using {model}.",
   failed: "No answer for {tool}. {message}",
   noReason: "pluxy did not say why.",
+  offline: "The panel lost contact with pluxy. Check that pluxy is running, then try again.",
   testNow: "Send a test for me",
   again: "Try again",
   see: "See the request",
@@ -54,6 +55,7 @@ const t = strings("setupDone", {
   accountFailed: "{account} did not answer: {word}. {message}",
   noModels: "{account} lists no models, so there is nothing to test it with.",
   signInAgain: "Sign in again",
+  openAccount: "Open account",
   home: "Go to Overview",
 });
 
@@ -61,7 +63,7 @@ export type AccountProof =
   | { phase: "sending" }
   | { phase: "passed"; ms: number; model: string }
   | { phase: "limits"; limits: QuotaLimit[] }
-  | { phase: "failed"; code?: string; word: string; message: string }
+  | { phase: "failed"; status?: number; code?: string; word: string; message: string }
   | { phase: "no-models" };
 
 function Line(props: {
@@ -169,7 +171,11 @@ function ToolProof(props: { client: SetupClient; proof?: Proof; onTest: () => vo
           </>
         }
       >
-        <p>{t("failed", { tool, message: message ? `${message}.` : t("noReason") })}</p>
+        <p>
+          {proof.status === 0
+            ? t("offline")
+            : t("failed", { tool, message: message ? `${message}.` : t("noReason") })}
+        </p>
         {fix && <p class="setup-quiet">{fix}</p>}
       </Line>
     );
@@ -200,15 +206,17 @@ function useAccountProof(account: Account | undefined) {
   const { api, unauthorized } = useKit();
   const run = async () => {
     if (!account) return;
-    s.setAccountProof({ phase: "sending" });
+    const setProof = (proof: AccountProof) => s.setAccountProof(account.id, proof);
+    setProof({ phase: "sending" });
     if (checksSubscriptionQuota(account)) {
       const check = await checkSubscriptionQuota(api, account.id);
       if (check.kind === "unauthorized") return unauthorized();
-      s.setAccountProof(
+      setProof(
         check.kind === "quota-checked"
           ? { phase: "limits", limits: check.limits }
           : {
               phase: "failed",
+              status: check.status,
               code: check.code,
               word:
                 check.code === "permission"
@@ -221,25 +229,26 @@ function useAccountProof(account: Account | undefined) {
     }
     const r = await api.testAccount(account.id);
     if (r.status === 401) return unauthorized();
-    if (r.status === 422) return s.setAccountProof({ phase: "no-models" });
+    if (r.status === 422) return setProof({ phase: "no-models" });
     const result = r.body?.result;
     if (result?.ok)
-      return s.setAccountProof({
+      return setProof({
         phase: "passed",
         ms: result.latency_ms,
         model: result.served_model || result.model,
       });
     const error = result?.error ?? r.error;
     const status = result ? (result.error?.status ?? undefined) : r.status;
-    s.setAccountProof({
+    setProof({
       phase: "failed",
+      status,
       code: error?.code,
       word: failureWord(error?.code, status),
       message: error?.message ?? "",
     });
   };
   useEffect(() => {
-    if (account && !s.accountProof) void run();
+    if (account && !s.accountProofs.has(account.id)) void run();
   }, [account?.id]);
   return run;
 }
@@ -249,7 +258,7 @@ function AccountLine(props: { account: Account; onTest: () => void }) {
   const naming = useNaming(s.accounts);
   const p = usePrivacy();
   const account = naming.of(props.account);
-  const proof = s.accountProof ?? { phase: "sending" };
+  const proof = s.accountProofs.get(props.account.id) ?? { phase: "sending" };
   const again = (
     <Button size="small" onClick={props.onTest}>
       {t("again")}
@@ -261,9 +270,19 @@ function AccountLine(props: { account: Account; onTest: () => void }) {
         <p>{t(checksSubscriptionQuota(props.account) ? "accountChecking" : "accountSending", { account })}</p>
       </Line>
     );
+  const open = <a href={accountHref(props.account.id)}>{t("openAccount")}</a>;
   if (proof.phase === "no-models")
     return (
-      <Line part="setup-proof" state="failed" action={again}>
+      <Line
+        part="setup-proof"
+        state="failed"
+        action={
+          <>
+            {open}
+            {again}
+          </>
+        }
+      >
         <p>{t("noModels", { account })}</p>
       </Line>
     );
@@ -275,17 +294,19 @@ function AccountLine(props: { account: Account; onTest: () => void }) {
         state="failed"
         action={
           <>
-            {signIn && <a href={accountHref(props.account.id, "sign-in")}>{t("signInAgain")}</a>}
+            {signIn ? <a href={accountHref(props.account.id, "sign-in")}>{t("signInAgain")}</a> : open}
             {again}
           </>
         }
       >
         <p>
-          {t("accountFailed", {
-            account,
-            word: proof.word,
-            message: p.text(proof.message, accountIdentities(props.account)) ?? "",
-          })}
+          {proof.status === 0
+            ? t("offline")
+            : t("accountFailed", {
+                account,
+                word: proof.word,
+                message: p.text(proof.message, accountIdentities(props.account)) ?? "",
+              })}
         </p>
       </Line>
     );

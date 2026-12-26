@@ -2,6 +2,7 @@ import type { Account, SetupClient } from "../api";
 import { BrandMark } from "../brand";
 import { Icon } from "../icons";
 import { ProviderMark, useNaming } from "../parts";
+import { stateText } from "../states";
 import { strings } from "../strings";
 import { defaultTestAccount, type StepId, workingAccounts } from "./setup.helpers";
 import { type ProofSum, sumOf } from "./setupProof";
@@ -14,7 +15,6 @@ const t = strings("setupPicture", {
   accounts: "Your accounts",
   connectTool: "Connect a tool",
   addAccount: "Add an account",
-  notConnected: "Not connected",
   more: "and {count} more",
 });
 
@@ -33,9 +33,8 @@ export function proofState(s: SetupState): ProofState {
   const accounts = workingAccounts(s.accounts, s.running, s.used);
   const working = accounts.length > 0;
   const tools = working ? s.connected : [];
-  const single =
-    working && tools.length === 0 ? defaultTestAccount(s.accounts, s.running, s.added) : undefined;
-  const phase = s.accountProof?.phase;
+  const single = working && tools.length === 0 ? defaultTestAccount(accounts, s.running, s.added) : undefined;
+  const phase = single && s.accountProofs.get(single.id)?.phase;
   const sum: ProofSum = !working
     ? "none"
     : tools.length > 0
@@ -94,8 +93,10 @@ export function SetupPicture(props: { at: StepId; go: (step: StepId) => void }) 
             data-state={props.at === "done" ? s.proofs[c.id]?.phase : undefined}
           >
             <ToolMark id={c.id} name={c.name} />
-            <span class="proof-name">{c.name}</span>
-            {!connected.has(c.id) && <span class="sr-only">{t("notConnected")}</span>}
+            <span class="setup-tool-name">
+              <span class="proof-name">{c.name}</span>
+              <span class="setup-quiet">{stateText(c.state, "tool")}</span>
+            </span>
           </li>
         ))}
         {more(tools.length)}

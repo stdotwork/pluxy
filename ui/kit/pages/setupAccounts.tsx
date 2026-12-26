@@ -34,11 +34,11 @@ import {
   settleApply,
   workingAccounts,
 } from "./setup.helpers";
-import { accountsWord, type SetupNav, StepScreen, useSetupState } from "./setupStep";
+import { accountsWord, SetupChoice, type SetupNav, StepScreen, useSetupState } from "./setupStep";
 
 const t = strings("setupAccounts", {
-  title: "Which AI accounts do you have?",
-  lead: "pluxy sits between your coding tools and the accounts you pay for, and shows what each has left. Add one to start: a subscription, or an API key, which is a secret code from that service.",
+  title: "Connect an AI account",
+  lead: "Add a subscription or API key from a service below. Next, choose which coding tools will use it through pluxy.",
   nothing:
     "This copy of pluxy has no kinds of AI account to offer. Extensions lists where pluxy looks for them.",
   openExtensions: "Open Extensions",
@@ -70,8 +70,8 @@ const t = strings("setupAccounts", {
   keysWord: "API keys",
   othersWord: "other accounts",
   servingNone: "None of these can take requests yet.",
-  elsewhere: "Already have pluxy on another computer?",
-  linkHere: "Use its accounts here",
+  elsewhere: "Enter a join code or the address of your pluxy home.",
+  linkHere: "Use accounts from another computer",
   linking: "Linking this computer to your home…",
   linkWaiting: "Waiting for {home} to approve this computer.",
   linkedNone: "This computer is linked to {home}, but has no accounts from it yet.",
@@ -315,13 +315,14 @@ function HomeLine() {
   const words = link.data && linkWords(link.data, s.accounts, p);
   if (!words && s.accounts.length > 0) return null;
   return (
-    <p class="setup-quiet setup-promise" data-part="setup-link">
-      <Icon name="devices" size={14} />
-      <span>
-        {words ? onComputer(words, s.remote) : t("elsewhere")}{" "}
-        <a href={words ? DEVICES_ADDRESS : LINK_FORM_ADDRESS}>{t(words ? "openLink" : "linkHere")}</a>
-      </span>
-    </p>
+    <div data-part="setup-link">
+      <SetupChoice
+        icon="devices"
+        href={words ? DEVICES_ADDRESS : LINK_FORM_ADDRESS}
+        label={t(words ? "openLink" : "linkHere")}
+        detail={words ? onComputer(words, s.remote) : t("elsewhere")}
+      />
+    </div>
   );
 }
 
@@ -355,6 +356,7 @@ export function AccountsStep(props: { nav: SetupNav }) {
       primary={moves ? undefined : null}
       primaryRef={onward}
     >
+      <HomeLine />
       {shown.length === 0 ? (
         <div class="setup-empty">
           <p>{t("nothing")}</p>
@@ -386,7 +388,6 @@ export function AccountsStep(props: { nav: SetupNav }) {
           {all ? t("hideMore") : t("more", { count: more.length })}
         </button>
       )}
-      <HomeLine />
     </StepScreen>
   );
 }

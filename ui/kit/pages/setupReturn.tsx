@@ -1,4 +1,5 @@
 import { useEffect } from "preact/hooks";
+import { splitHash } from "../nav";
 import { strings } from "../strings";
 import { Notice, useCoreEvents, useKit, useLoad } from "../ui";
 import { stepDone } from "./setup.helpers";
@@ -21,7 +22,8 @@ export function SetupReturn(props: { href: string; left: boolean; quiet: boolean
   });
   useCoreEvents(["account.changed"], steps.reload);
   const { left, onWorking } = props;
-  const working = steps.data?.accounts && (steps.data.tools || !left);
+  const settingUpTool = splitHash(location.hash).path.startsWith("tools/");
+  const working = steps.data?.accounts && (steps.data.tools || (!left && !settingUpTool));
   useEffect(() => {
     if (working) onWorking();
   }, [working, onWorking]);
