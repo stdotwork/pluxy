@@ -102,7 +102,7 @@ pluxy import cpa ~/cliproxyapi/config.yaml
 ```
 
 `--auth-dir` names the auth folder when it is not the config's `oauth.auth-dir`. In the setup pages,
-choose **Only copy its accounts**; with `pluxy setup --yes`, add `--cpa copy`.
+choose **Copy accounts, keys and settings**. With `pluxy setup --yes`, add `--cpa copy`.
 
 To bring over only some sign-in files, use **Import from CLIProxyAPI** on the Add an account page,
 or `pluxy account import <file>`. These read files you pick, one account file at a time.

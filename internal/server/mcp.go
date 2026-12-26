@@ -1,12 +1,16 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/stdotwork/pluxy/internal/agenttools"
 	"github.com/stdotwork/pluxy/internal/mcpserver"
+	"github.com/stdotwork/pluxy/management"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
@@ -32,7 +36,11 @@ func serveMCP(mux *http.ServeMux, src Source, keys *throttle) {
 			mcpserver.WriteError(w, http.StatusServiceUnavailable, mcpserver.CodeInvalidRequest, "this core does not serve its agent tools")
 			return
 		}
-		tools := &mcpserver.Server{Management: g.AgentTools(r), Offer: agenttools.IsRemote, Remote: true}
+		pause := g.KeyID != nil && g.Config.AgentPause[g.KeyID(clientToken(r, false))]
+		tools := &mcpserver.Server{Management: g.AgentTools(r), Offer: func(name string) bool { return agenttools.IsRemote(name) || pause && name == "pause_account" }, Remote: true}
+		if pause {
+			tools.Management = allowPause{tools.Management}
+		}
 		tools.Post(w, r)
 	}))
 }
@@ -63,4 +71,25 @@ func agentKeyRight(w http.ResponseWriter, cfg *Config, r *http.Request, keys *th
 	w.Header().Set("WWW-Authenticate", `Bearer realm="pluxy", error="invalid_token"`)
 	mcpserver.WriteError(w, http.StatusUnauthorized, mcpserver.CodeInvalidRequest, message)
 	return false
+}
+
+type allowPause struct{ mcpserver.Management }
+type pausePath struct{}
+
+func (p allowPause) Call(ctx context.Context, method, path string, q url.Values, in, out any) ([]byte, error) {
+	if method == http.MethodPatch {
+		if patch, ok := in.(management.AccountPatch); ok && patch.Disabled != nil && *patch.Disabled && patch.DisabledUntil == nil && patch.OnlyHere == nil && patch.OnlyIf == nil {
+			ctx = context.WithValue(ctx, pausePath{}, path)
+		}
+	}
+	return p.Management.Call(ctx, method, path, q, in, out)
+}
+
+func IsAgentPause(req *http.Request) bool {
+	path, ok := req.Context().Value(pausePath{}).(string)
+	if !ok || req.Method != http.MethodPatch || req.URL.RawQuery != "" || req.URL.EscapedPath() != management.Prefix+path {
+		return false
+	}
+	id, ok := strings.CutPrefix(path, "/accounts/")
+	return ok && id != "" && id != "." && id != ".." && !strings.Contains(id, "/")
 }

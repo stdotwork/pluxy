@@ -61,12 +61,11 @@ const t = strings("setupSwitch", {
     "pluxy brings across its accounts, keys and settings, stops CLIProxyAPI and answers at {address} instead. Tools set up for CLIProxyAPI keep working with no change. You can switch back.",
   "card.switch.stopped":
     "pluxy brings across its accounts, keys and settings and answers at {address}, where CLIProxyAPI did. Tools set up for CLIProxyAPI keep working with no change. You can switch back.",
-  "card.copy": "Only copy its accounts",
-  "card.copy.alone": "Copy its accounts",
+  "card.copy": "Copy accounts, keys and settings",
   "card.copy.running":
-    "CLIProxyAPI keeps running as it is. pluxy gets copies of its accounts, keys and settings. Where both use the same sign-in, both renew it, and one signs the other out.",
+    "CLIProxyAPI keeps running unchanged. If both programs renew the same sign-in, one can sign the other out.",
   "card.copy.stopped":
-    "CLIProxyAPI is not running and is not changed. pluxy gets copies of its accounts, keys and settings. If you start it later, where both use the same sign-in, both renew it, and one signs the other out.",
+    "CLIProxyAPI stays stopped and unchanged. If you start it later and both programs renew the same sign-in, one can sign the other out.",
   "asking.switch": "Checking what switching would do…",
   "asking.copy": "Checking what copying would do…",
   "asking.back": "Checking what switching back would do…",
@@ -630,8 +629,7 @@ function Cards(props: {
     >
       {modes.map((mode) => {
         const checked = props.mode === mode;
-        const title =
-          mode === "switch" ? t("card.switch") : t(props.canSwitch ? "card.copy" : "card.copy.alone");
+        const title = mode === "switch" ? t("card.switch") : t("card.copy");
         const text =
           mode === "switch"
             ? t(props.running ? "card.switch.running" : "card.switch.stopped", { address: props.address })

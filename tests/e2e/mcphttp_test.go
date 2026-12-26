@@ -183,7 +183,7 @@ func TestMCPOverHTTPWithAnAgentKey(t *testing.T) {
 			t.Errorf("request_detail over HTTP leaks %q: %s", leaked, detail)
 		}
 	}
-	for _, name := range []string{"set_client_model", "clients"} {
+	for _, name := range []string{"set_client_model", "clients", "pause_account"} {
 		refused := mcpPost(t, http.MethodPost, endpoint, agentKey, `{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"`+name+`","arguments":{},`+meta+`}}`, modern("tools/call", name))
 		if refused.rpc.Error == nil || refused.rpc.Error.Code != -32602 {
 			t.Errorf("%s over HTTP: %d %s", name, refused.status, refused.body)
@@ -246,5 +246,21 @@ func TestMCPOverHTTPWithAnAgentKey(t *testing.T) {
 	}
 	if gone := runCLI(t, env, "key", "agent", "show", keys.Keys[0].ID); gone.code != 5 || !strings.Contains(gone.stderr, "pluxy key agent list") {
 		t.Errorf("pluxy key agent show of a removed key: %s", gone)
+	}
+
+	writer := runCLI(t, env, "key", "agent", "add", "--allow-pause")
+	if writer.code != 0 {
+		t.Fatal(writer)
+	}
+	key := strings.TrimSpace(writer.stdout)
+	paused := mcpPost(t, http.MethodPost, endpoint, key, `{"jsonrpc":"2.0","id":15,"method":"tools/call","params":{"name":"pause_account","arguments":{"account":"upstream-1"}}}`, legacy)
+	if text, failed := paused.tool(t); failed || !strings.Contains(text, `"paused":true`) {
+		t.Fatalf("pause: %s", text)
+	}
+	if account := runCLI(t, env, "account", "show", "upstream-1", "--json"); account.code != 0 || !strings.Contains(account.stdout, `"disabled":true`) {
+		t.Fatal(account)
+	}
+	if replay := mcpPost(t, http.MethodPost, endpoint, key, `{"jsonrpc":"2.0","id":16,"method":"tools/list"}`, legacy); strings.Contains(replay.body, "set_client_model") {
+		t.Error("pause key can change models")
 	}
 }

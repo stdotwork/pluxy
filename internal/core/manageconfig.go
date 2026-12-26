@@ -231,7 +231,7 @@ type clientKeyView = management.ClientKey
 
 func (c *Core) keyView(k string) clientKeyView {
 	id := c.keyID(k)
-	return withLimit(clientKeyView{ID: id, Masked: maskKey(k), Label: c.Config().ClientKeyLabels[id]}, c.Config().ClientKeyLimits[id], c.toolsOfKey(id))
+	return withLimit(clientKeyView{AllowPause: c.Config().AgentPause[id], ID: id, Masked: maskKey(k), Label: c.Config().ClientKeyLabels[id]}, c.Config().ClientKeyLimits[id], c.toolsOfKey(id))
 }
 
 func (c *Core) checkKeyLabel(w http.ResponseWriter, sent string) (string, bool) {

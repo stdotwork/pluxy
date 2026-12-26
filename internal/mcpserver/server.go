@@ -30,8 +30,8 @@ const (
 
 func (s *Server) instructions() string {
 	text := "pluxy is the local AI proxy that this coding tool's model requests go through. " +
-		"Its tools answer: how much quota is left and when it resets (status, quota), which models can be asked for (models), " +
-		"which accounts would serve a model and why others are left out (route), which requests failed and why (recent_requests, request_detail)"
+		"Its tools answer: how much quota is left and when it resets (status, quota), which model to use and whether quota will last (recommend_model), which models can be asked for (models), " +
+		"which accounts would serve a model and why others are left out (route), why the latest failure happened (last_failure, recent_requests, request_detail)"
 	if s.offers("clients") {
 		text += ", and which coding tools are connected (clients)"
 	}
@@ -259,7 +259,7 @@ func toolList(offered []tool) []any {
 		}
 		list = append(list, map[string]any{
 			"name": t.name, "title": t.title, "description": t.description, "inputSchema": schema,
-			"annotations": map[string]any{"title": t.title, "readOnlyHint": agenttools.IsReadOnly(t.name), "destructiveHint": false, "idempotentHint": true, "openWorldHint": t.openWorld},
+			"annotations": map[string]any{"title": t.title, "readOnlyHint": agenttools.IsReadOnly(t.name), "destructiveHint": t.name == "pause_account", "idempotentHint": true, "openWorldHint": t.openWorld},
 		})
 	}
 	return list

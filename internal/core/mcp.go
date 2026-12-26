@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/stdotwork/pluxy/internal/mcpserver"
+	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/management"
 )
 
@@ -31,7 +32,7 @@ type inProcess struct {
 }
 
 func (p inProcess) RoundTrip(req *http.Request) (*http.Response, error) {
-	if req.Method != http.MethodGet {
+	if req.Method != http.MethodGet && !server.IsAgentPause(req) {
 		if req.Body != nil {
 			req.Body.Close()
 		}

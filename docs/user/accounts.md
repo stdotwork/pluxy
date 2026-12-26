@@ -52,6 +52,10 @@ Other values go in `--input name=value`, such as a service's address:
 pluxy account add pluxy/openai-compatible --input base_url=https://openrouter.ai/api/v1
 ```
 
+In Setup, choose **Other service** for an OpenAI-compatible server. Enter its API base address.
+For example, if your proxy accepts requests at `https://proxy.example.com/v1/chat/completions`,
+enter `https://proxy.example.com/v1`. pluxy adds the rest of the path for each request.
+
 For a local server that needs no key, leave the API key blank. `--label` gives the account a name,
 and `--quota-only` adds an account only to show its quota, never to serve requests.
 
@@ -115,6 +119,26 @@ To bring a whole CLIProxyAPI setup across, see
 [Switching from CLIProxyAPI](switching-from-cliproxyapi.md).
 
 ## Check your accounts
+
+Run `pluxy` on a terminal for a live view: each account with what is left and when it resets, the
+requests running now, and what needs you with the command that fixes it. The arrow keys choose an
+account, Enter opens it, Space turns it on or off, `r` reads the limits again and `f` runs the fix; `?`
+lists every key. `pluxy status` prints the same once. `pluxy status --details` prints core's own state:
+its version, config and extensions.
+
+### Everyday changes
+
+```bash
+pluxy use work               # this account goes before its provider's others
+pluxy use                    # the order accounts are used in
+pluxy off work --until reset # no request uses it until its limit resets
+pluxy on work
+pluxy refresh                # ask every provider what is left now
+```
+
+`pluxy use` raises the account's [priority](routing.md) and prints the command that undoes it.
+
+### Every detail
 
 ```bash
 pluxy account list
@@ -217,7 +241,7 @@ pluxy key add --label sam --ends 1d --accounts work,play
 ```
 
 `--ends` takes a length (`12h`, `1d`, `1w`), a day (its end) or a time. In the panel, this is
-**Tools › New key**. The key sees only its own accounts and their models. An account you add later is not
+**Tools › Connect something else › New key**. The key sees only its own accounts and their models. An account you add later is not
 among them. When the key ends, its requests are refused with a message that says when it ended, and it
 stays in the list so you can give it more time with `pluxy key set <id> ends=1d`. A request that is
 already running finishes.

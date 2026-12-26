@@ -60,6 +60,10 @@ func stringProperty(description string) map[string]any {
 }
 
 var tools = []tool{
+	{name: "recommend_model", title: "Choose an available model", description: "Compare the first account for up to 12 chat routes by remaining quota, or check one model. Supply minutes for an estimate from the selected account's recent pace. Does not assess quality, price or client key restrictions.", properties: map[string]any{
+		"model": stringProperty("check just this model"), "provider": stringProperty("only this provider id"), "session": stringProperty(sessionHelp), "minutes": map[string]any{"type": "integer", "minimum": 1, "maximum": 1440, "description": "expected task duration in minutes"},
+	}, run: recommend},
+	{name: "last_failure", title: "Explain the last failure", description: "The newest recorded failure across this core, with the time, cause, request id and a next step. Check that it is your request.", run: lastFailure},
 	{
 		name: "status", title: "pluxy status",
 		description: "Whether anything needs the person (accounts signed out, broken, cooling or out of quota, with why, until when and the fix), and the quota left per provider with when it resets.",
@@ -148,6 +152,29 @@ var tools = []tool{
 		properties:  map[string]any{"session": stringProperty(sessionHelp)},
 		run:         unpinSession,
 	},
+	{name: "pause_account", title: "Pause an account", description: "Turn off this account for every tool until a person enables it again. Use only when explicitly asked.", properties: map[string]any{"account": stringProperty("account id from quota")}, required: []string{"account"}, run: pauseAccount},
+}
+
+func pauseAccount(c *session, a arguments) (any, error) {
+	id, err := a.id("account")
+	if err != nil {
+		return nil, err
+	}
+	var r management.AccountReply
+	if _, err = c.get(Command{Words: "account show", Args: []string{id}}, accountPath(id), nil, &r); err != nil {
+		return nil, err
+	}
+	if !r.Account.Disabled {
+		disabled := true
+		if _, err = c.call(Command{Words: "account disable", Args: []string{id}}, http.MethodPatch, accountPath(id), nil, management.AccountPatch{Disabled: &disabled}, &r); err != nil {
+			return nil, err
+		}
+	}
+	return struct {
+		Account string     `json:"account"`
+		Paused  bool       `json:"paused"`
+		Until   *time.Time `json:"until,omitempty"`
+	}{id, r.Account.Disabled, r.Account.DisabledUntil}, nil
 }
 
 const sessionHelp = "a session ID as the coding tool sends it to pluxy (default: this coding tool's own session, when it tells pluxy's tools which one it is)"

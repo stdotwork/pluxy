@@ -17,6 +17,7 @@ func (d *Doc) DropCredentials() {
 	d.Delete(clientKeyLimits...)
 	d.Delete(management...)
 	d.Delete(agentKeys...)
+	d.Delete("agent_pause")
 	d.Delete(quotaKeys...)
 }
 
@@ -47,6 +48,11 @@ func (d *Doc) CopyCredentials(from *Doc) error {
 	}
 	keyPath, managementPath := d.clientKeys(), d.managementKeyPath()
 	d.DropCredentials()
+	if pauses := from.Get("agent_pause"); pauses != nil {
+		if err := d.Set(pauses, "agent_pause"); err != nil {
+			return err
+		}
+	}
 	for _, list := range []struct {
 		path []string
 		keys []string

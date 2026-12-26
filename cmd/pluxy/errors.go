@@ -28,12 +28,59 @@ func printCLIError(stderr io.Writer, asJSON bool, cmd *command, pos []string, t 
 		printError(stderr, true, err)
 		return
 	}
+	if drawError(stderr, cmd, pos, t, err) {
+		return
+	}
 	msg := fmt.Sprintf("pluxy: %s\n", formatHumanError(cmd, pos, t, err))
 	if stderrIsTerminal(stderr) {
 		_ = writeEscaped(stderr, []byte(msg))
 		return
 	}
 	io.WriteString(stderr, msg)
+}
+
+func drawError(stderr io.Writer, cmd *command, pos []string, t target, err error) bool {
+	s := screenOf(stderr, os.Getenv)
+	if !s.drawn() {
+		return false
+	}
+	for _, l := range errorLines(cmd, pos, t, err, s.width) {
+		fmt.Fprintln(stderr, strings.TrimRight(s.render(l), " "))
+	}
+	return true
+}
+
+func errorLines(cmd *command, pos []string, t target, err error, width int) []line {
+	what, next := "", []string(nil)
+	var unreach *management.UnreachableError
+	var hint withNextStep
+	switch {
+	case errors.As(err, new(noConfigError)) && t.configFrom != fromFlag:
+		return problemLines([]problem{{tone: bad, title: "pluxy is not set up on this computer yet", why: "To use one on another computer, set PLUXY_URL and PLUXY_MANAGEMENT_KEY. To start here:", fix: []string{"setup"}, about: "starts it, adds accounts, connects your coding tools"}}, width)
+	case errors.As(err, &unreach) && t.urlFrom == fromConfig && t.configFrom == fromHome:
+		return problemLines([]problem{{tone: bad, title: "pluxy is not running", why: "Nothing answers at " + unreach.URL + ".", fix: []string{"start"}, about: "starts it in the background"}}, width)
+	case errors.As(err, &unreach) && t.urlFrom == fromConfig && t.configFrom == fromApp:
+		return problemLines([]problem{{tone: bad, title: "pluxy is not running", why: "Open the pluxy app: it runs pluxy for you."}}, width)
+	case errors.As(err, &hint):
+		what, next = hint.err.Error(), strings.Split(hint.next, "\n")
+	default:
+		said := strings.Split(formatHumanError(cmd, pos, t, err), "\n")
+		what, next = said[0], said[1:]
+	}
+	var out []line
+	for i, l := range text(what).wrap(width - 2) {
+		mark := text("  ")
+		if i == 0 {
+			mark = toned(bad, "✗ ")
+		}
+		out = append(out, append(mark, l...))
+	}
+	for _, n := range next {
+		for _, l := range text(n).wrap(width - 2) {
+			out = append(out, append(text("  "), l...))
+		}
+	}
+	return out
 }
 
 func formatHumanError(cmd *command, pos []string, t target, err error) string {
@@ -169,6 +216,9 @@ func nextStep(cmd *command, ae *management.APIError) string {
 
 func printError(stderr io.Writer, asJSON bool, err error) {
 	if !asJSON {
+		if errors.As(err, new(usageError)) && drawError(stderr, nil, nil, target{}, err) {
+			return
+		}
 		msg := fmt.Sprintf("pluxy: %v\n", err)
 		if stderrIsTerminal(stderr) {
 			_ = writeEscaped(stderr, []byte(msg))

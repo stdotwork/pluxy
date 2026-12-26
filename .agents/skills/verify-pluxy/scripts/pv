@@ -16,6 +16,11 @@ pv up-bare [serve flags]     pluxy init, then pluxy serve on a free port; refuse
 pv up-linked [<devices>]     start a home with linked devices (1 by default)
 pv doctor                    check that this run's core is up, healthy and its own
 pv cli <name> -- <args>      run pluxy <args> against the core and record it; refuses --url, --config and --key
+pv term <name> [options] -- <args>   run pluxy <args> in a terminal (tmux) and record its last screen
+    (with no core up, it sees a computer without pluxy)
+    --size <cols>x<rows>     the terminal's size, 100x30 unless given
+    --keys '<key> ...'       keys to press once it has drawn, as tmux send-keys names them
+    --colour                 keep the colours, as escape sequences
 pv run <name> -- <cmd...>    run a command with PV_BASE, PV_KEY and PV_CLIENT_KEY set, and record it
 pv panel <journey.ts>...     drive the web panel in headless Chromium (PV_SCHEME=dark, PV_WIDTH=<px>)
 pv collect                   copy the core's logs, usage, state and redacted config into the evidence
@@ -357,6 +362,49 @@ cmd_cli() {
   cmd_run "$1" -- pluxy "${@:3}"
 }
 
+cmd_term() {
+  need_run
+  local name="${1:-}" size=100x30 keys="" colour=() dir="$PV_RUN/evidence/cmd" record socket line last="" now key
+  [[ -n "$name" ]] || die "usage: pv term <name> [options] -- <pluxy args...>"
+  shift
+  while [[ $# -gt 0 && "$1" != -- ]]; do
+    case "$1" in
+      --size) size="${2:-}"; shift ;;
+      --keys) keys="${2:-}"; shift ;;
+      --colour) colour=(-e) ;;
+      *) die "unknown term option $1 (pv help)" ;;
+    esac
+    shift
+  done
+  [[ "${1:-}" == -- && "$size" =~ ^[0-9]+x[0-9]+$ ]] || die "usage: pv term <name> [options] -- <pluxy args...>"
+  shift
+  refuse_other_target "$@"
+  mkdir -p "$dir"
+  record="$dir/$(printf '%03d' "$(($(find "$dir" -name '*.txt' | wc -l) + 1))")-$name.txt"
+  socket="pv-$$"
+  line="pluxy$( (($# == 0)) || printf ' %q' "$@")"
+  (aim_at_core && cd "$PV_RUN/cwd" && export TERM=xterm-256color && tmux -L "$socket" -f /dev/null new-session -d -x "${size%x*}" -y "${size#*x}" "$line; echo \"[exit \$?]\"; exec sleep 600")
+  screen() { tmux -L "$socket" capture-pane -p "${colour[@]}" -S -2000; }
+  settle() {
+    last=""
+    for ((i = 0; i < 50; i++)); do
+      sleep 0.2
+      now="$(screen)"
+      [[ "$now" != *"[exit "* ]] || break
+      [[ -z "${now//[$' \n']/}" || "$now" != "$last" ]] || break
+      last="$now"
+    done
+  }
+  settle
+  for key in $keys; do
+    tmux -L "$socket" send-keys "$key"
+    settle
+  done
+  { echo "\$ $line    ($size)"; screen; } | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}' >"$record"
+  tmux -L "$socket" kill-server
+  cat "$record"
+}
+
 cmd_panel() {
   need_run
   need_core
@@ -434,6 +482,7 @@ case "$command" in
   doctor) cmd_doctor ;;
   run) cmd_run "$@" ;;
   cli) cmd_cli "$@" ;;
+  term) cmd_term "$@" ;;
   panel) cmd_panel "$@" ;;
   collect) cmd_collect ;;
   down) cmd_down ;;

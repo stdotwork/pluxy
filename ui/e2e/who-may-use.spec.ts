@@ -127,6 +127,7 @@ test("a key for a friend stops working in a day, uses one account, and can be gi
     ends_at: new Date(Date.now() - 1000).toISOString(),
   });
   await page.reload();
+  await openSomethingElse(page);
   await expect(line).toContainText("Ended");
   await line.locator('button[aria-haspopup="menu"]').click();
   await line.getByRole("menuitem", { name: "Give it more time…" }).click();

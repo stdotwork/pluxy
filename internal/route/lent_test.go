@@ -410,3 +410,64 @@ func TestARequestDoesNotWaitForItsHomeWhileAnotherAccountCanTakeIt(t *testing.T)
 		t.Fatalf("waited for %v with another account free", creds.awaited)
 	}
 }
+
+func TestWaitingForHomeKeepsTheRequestAttemptLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		limit  int
+		before *llm.Error
+		want   []string
+	}{
+		{"last try refused", 1, nil, []string{"a"}},
+		{"one more try", 2, nil, []string{"a", "a"}},
+		{"no send before the lease", 1, WaitingForHomeError("expired"), []string{"a"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, Config{MaxAttempts: tc.limit}, Account{ID: "a", Managed: true, Lent: true})
+			creds := &awaitedCredentials{homeCredentials: homeCredentials{err: tc.before}}
+			creds.arrives = func() bool { creds.err = nil; return true }
+			h.r.UseCredentials(creds)
+			if tc.before == nil {
+				h.on("a", keyRefused(), ok())
+			}
+			ev := h.ask("m")
+			h.wantAttempts(tc.want...)
+			if tc.limit == 1 && tc.before == nil {
+				if ev.Error == nil || ev.Error.ProviderCode != providerWaitingForHome || len(creds.awaited) != 0 {
+					t.Fatalf("spent request waited for home: %+v, %v", ev.Error, creds.awaited)
+				}
+			} else if ev.Error != nil {
+				t.Fatal(ev.Error)
+			}
+		})
+	}
+}
+
+func TestNewLeaseDoesNotReplayAnEarlierFallbackStep(t *testing.T) {
+	cfg := Config{DisableCooling: true, MaxAttempts: 3, Chains: map[string][]Step{"m": {{Model: "first"}, {Model: "second"}}}}
+	h := newHarness(t, cfg,
+		Account{ID: "a", Models: []ModelEntry{{Name: "first"}}},
+		Account{ID: "b", Managed: true, Lent: true, Models: []ModelEntry{{Name: "second"}}})
+	h.r.UseCredentials(&awaitedCredentials{arrives: func() bool { return true }})
+	h.on("a", rateLimited(time.Minute), ok())
+	h.on("b", keyRefused(), ok())
+	h.runOK("m")
+	h.wantAttempts("a", "b", "b")
+}
+
+type immediateLease struct{ awaitedCredentials }
+
+func (*immediateLease) Rejected(context.Context, string, uint64) bool { return true }
+
+func TestARefusedReplacementLeaseDoesNotSendTheRequestAgain(t *testing.T) {
+	h := newHarness(t, Config{RequestRetry: rounds(3)}, Account{ID: "a", Managed: true, Lent: true})
+	creds := &immediateLease{}
+	creds.arrives = func() bool { return true }
+	h.r.UseCredentials(creds)
+	h.on("a", keyRefused(), keyRefused(), ok())
+	ev := h.ask("m")
+	h.wantAttempts("a", "a")
+	if ev.Error == nil || ev.Error.ProviderCode != providerWaitingForHome {
+		t.Fatalf("after the replacement was refused: %+v", ev)
+	}
+}

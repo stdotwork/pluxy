@@ -1,4 +1,27 @@
 @layer kit {
+  .reach-guide {
+    display: grid;
+    gap: calc(var(--s) * 3);
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: start;
+    overflow-wrap: anywhere;
+  }
+  .reach-guide .actions {
+    flex-wrap: wrap;
+  }
+  .reach-guide .network-identity {
+    max-width: 100%;
+  }
+  .reach-guide summary {
+    cursor: pointer;
+  }
+  .reach-guide .notice {
+    margin: 0;
+  }
+  .reach-guide img {
+    background: white;
+    border-radius: var(--px-shape-radius);
+  }
   .network-mark {
     display: inline-grid;
     place-items: center;

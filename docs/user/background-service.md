@@ -1,10 +1,13 @@
 # Run pluxy in the background
 
 `pluxy serve` runs core in the foreground until you stop it. To keep pluxy running, install it as a
-background service for your own user, or turn on **Start with the computer** in the panel (**Settings › General**,
-and at the end of the setup): that leaves the pluxy you are using running and starts the service the next
-time the computer does. This needs no administrator rights. `pluxy setup` and
-`install.sh` offer to do it for you.
+background service for your own user. This needs no administrator rights. `pluxy setup` and
+`install.sh` offer to do it for you, and `pluxy start` does it when pluxy is not running (or runs it
+until the computer restarts, where no service can run).
+
+Without a terminal, turn on **Start with the computer** in the panel (**Settings › General**, and at the
+end of the setup). The pluxy you are using keeps running, and the service takes over the next time the
+computer starts.
 
 ```bash
 pluxy service install

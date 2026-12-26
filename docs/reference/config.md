@@ -89,6 +89,7 @@ the API keys that were in them; delete `state/config-history` to forget those.
 | `listen` | The `host:port` of the client API, the management API and the panel |
 | `client_keys` | Keys that coding tools and other clients send |
 | `quota_keys` | Keys that only read [quota](client-api.md#quota-for-outside-tools) |
+| `agent_pause` | Agent key IDs mapped to true for keys allowed to pause accounts. Set by `pluxy key agent add --allow-pause` |
 | `agent_keys` | Keys that only reach the [agent tools](client-api.md#agent-tools-over-http) at `/mcp` |
 | `client_key_labels` | A name for each key, by key ID |
 | `client_key_limits` | By key ID, when a client key ends and [which accounts it may use](../user/accounts.md#who-may-use-an-account): `{"ends_at": "2027-01-31T18:00:00Z", "accounts": ["work"]}`. Either may be left out. pluxy adds `hashed_key`, which keeps the limits on their key when the config is copied to another computer, where key IDs differ. pluxy logs an entry that belongs to no key |
@@ -282,11 +283,13 @@ A 1-hour cache costs more to write. An account that is on extra usage gets `5m` 
 
 ## `models`
 
-`prices` sets your own prices in US dollars per million tokens. `input` and `output` are required:
+`prices` sets your own prices in US dollars per million tokens. Each rate must be between
+0 and 1,000,000 inclusive. Only `input` and `output` are required. For one-hour cache writes,
+pluxy uses `cache_write_1h` if set, then `cache_write`, then `input`.
 
 ```json
 "models": {
-  "prices": {"my-model": {"input": 2, "output": 8, "cache_read": 0.5, "cache_write": 2.5, "reasoning": 8}}
+  "prices": {"my-model": {"input": 2, "output": 8, "cache_read": 0.5, "cache_write": 2.5, "cache_write_1h": 4, "reasoning": 8}}
 }
 ```
 

@@ -22,6 +22,10 @@ func TestUsageExportJSONLWritesTheServersStreamUnchangedAndSendsTheFilters(t *te
 	var queries []url.Values
 	var paths []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != mgmt+"/usage/export" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
 		paths = append(paths, r.Method+" "+r.URL.Path)
 		queries = append(queries, r.URL.Query())
 		w.Header().Set("Content-Type", "application/x-ndjson")

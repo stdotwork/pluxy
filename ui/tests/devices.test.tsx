@@ -2201,7 +2201,6 @@ test("a backup folder reads only its own .json files, and says when it has none"
 });
 
 const dialog = (root: FakeNode) => parts(root, "dialog")[0] as FakeNode;
-const side = (root: FakeNode) => parts(root, "devices-side")[0] as FakeNode;
 const buttonWith = (root: FakeNode, text: string) =>
   all(root, "button").find((b) => b.textContent.includes(text)) as FakeNode;
 const first = (root: FakeNode, tag: string) => all(root, tag)[0] as FakeNode;

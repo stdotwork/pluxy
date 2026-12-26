@@ -134,6 +134,13 @@ func login(ctx context.Context, call sdk.LoginCall, _ *sdk.LoginSession) (*proto
 		}
 		return nil, clean(e)
 	}
+	if !listsModels(resp) {
+		for _, suffix := range []string{"/chat/completions", "/messages", "/responses", "/models"} {
+			if strings.HasSuffix(u.EscapedPath(), "/v1"+suffix) {
+				return nil, bad("The service address looks like a request URL. Remove " + suffix + " from the end, keep /v1 and try again.")
+			}
+		}
+	}
 	grantSettings := map[string]string{"base_url": set.BaseURL, "wire_api": set.WireAPI}
 	if set.Quota != "" {
 		grantSettings["quota"] = set.Quota

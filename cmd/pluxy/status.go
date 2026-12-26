@@ -17,6 +17,14 @@ import (
 )
 
 func runStatus(x *invocation) error {
+	switch s := x.screen(); {
+	case x.opts.watch && x.json:
+		return usageError{"--watch draws on a terminal: leave out --json, or run pluxy events --json for a stream"}
+	case x.opts.watch:
+		return x.watch()
+	case s.drawn() && !x.opts.details:
+		return x.showOverview(s)
+	}
 	var s management.Status
 	return x.call(http.MethodGet, "/status", nil, nil, &s, func() { printStatus(x, s) })
 }

@@ -11,23 +11,26 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/agenttools"
 	"github.com/stdotwork/pluxy/internal/mcpserver"
 	"github.com/stdotwork/pluxy/management"
 )
 
-func defineMCPFlags(fs *flag.FlagSet, configPath, addr, key *string) {
+func defineMCPFlags(fs *flag.FlagSet, configPath, addr, key *string, changes *bool) {
+	fs.BoolVar(changes, "allow-changes", false, "allow account pauses, session pins and starting model changes with the management key")
 	fs.StringVar(configPath, "config", "", "the config file to read core's address from, and the management key for a core on this computer (default: the config in pluxy's home)")
 	fs.StringVar(addr, "url", "", "core's address, such as http://127.0.0.1:7589 (default: $PLUXY_URL, else from the config)")
 	fs.StringVar(key, "key", "", "the management key (default: $PLUXY_MANAGEMENT_KEY, else, for a core on this computer, core's local key)")
 }
 
-const mcpUsage = "usage: pluxy mcp [--config file | --url address --key key]  serve pluxy's tools to a coding agent over MCP on standard input and output"
+const mcpUsage = "usage: pluxy mcp [--allow-changes] [--config file | --url address --key key]  serve pluxy's tools to a coding agent over MCP on standard input and output"
 
 func runMCP(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string) int {
 	var configPath, addr, key string
+	var changes bool
 	fs := flag.NewFlagSet("pluxy mcp", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
-	defineMCPFlags(fs, &configPath, &addr, &key)
+	defineMCPFlags(fs, &configPath, &addr, &key, &changes)
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Fprintln(stdout, mcpUsage)
@@ -47,6 +50,9 @@ func runMCP(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv fun
 		Failure:    mcpFailure,
 		Now:        time.Now,
 		Getenv:     getenv,
+	}
+	if !changes {
+		server.Offer = agenttools.IsReadOnly
 	}
 	server.Serve(context.Background(), stdin, stdout)
 	return exitOK

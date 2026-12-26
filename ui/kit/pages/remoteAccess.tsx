@@ -40,7 +40,7 @@ const t = strings("remoteAccess", {
   signIn: "Sign in to Tailscale",
   share: "Share on your tailnet",
   shareOff:
-    "Reach pluxy from your own devices anywhere, over Tailscale, at a private HTTPS address. It stays on after a restart.",
+    "Reach pluxy from your own devices anywhere, over Tailscale, with HTTPS when available. It stays on after a restart.",
   shareNeedsTailscale: "Tailscale has to run on this computer first.",
   sharedAt: "Shared at {url}.",
   shareTrouble: "Shared at {url}, but the share does not work now.",
