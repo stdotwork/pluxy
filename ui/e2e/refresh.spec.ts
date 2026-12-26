@@ -57,6 +57,11 @@ for (const { name, size, least } of VIEWS) {
   });
 }
 
+const nextFrameDrawn = (page: Page) =>
+  page.evaluate(
+    () => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(drawn)))),
+  );
+
 test("Refresh on Requests shows the new request and keeps the open one open", async ({ page }) => {
   await chat();
   await openPanel(page, core);
@@ -126,9 +131,7 @@ test("G then D opens Devices, also when the extensions' pages arrive between the
   await page.keyboard.press("g");
   arrive();
   await fromExtension.waitFor();
-  await page.evaluate(
-    () => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(drawn)))),
-  );
+  await nextFrameDrawn(page);
   await page.keyboard.press("d");
   await expect(page).toHaveURL(/#\/devices$/);
 });
@@ -145,6 +148,7 @@ test("opening and closing Settings with the mouse drops a waiting G", async ({ p
   await expect(settingsModal(page)).toBeVisible();
   await settingsModal(page).getByRole("button", { name: "Close settings", exact: true }).click();
   await expect(settingsModal(page)).toHaveCount(0);
+  await nextFrameDrawn(page);
   expect(await page.evaluate(() => document.activeElement?.matches("input, textarea, select"))).toBe(false);
   await page.keyboard.press("d");
   expect(await page.evaluate(() => location.hash)).toBe("#/usage");
