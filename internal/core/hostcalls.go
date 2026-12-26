@@ -740,6 +740,7 @@ func (g *generation) collect(stream route.Stream) (protocol.Generated, *llm.Erro
 		}
 		switch ev.Type {
 		case llm.EventResponseStart:
+			g.rec.NoteResponse(ev.Response)
 			if ev.Response != nil && ev.Response.Model != "" {
 				g.rec.ServedModel = ev.Response.Model
 			}

@@ -3,7 +3,7 @@ import type { UsageSummary } from "../api/usage";
 import { Spark } from "../charts";
 import { Icon } from "../icons";
 import { keyName, tryAgainWord } from "../parts";
-import { money } from "../parts/cost";
+import { exactMoney } from "../parts/cost";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Button } from "../ui";
@@ -45,7 +45,7 @@ const t = strings("home.today", {
 });
 
 const priceValue = ({ sum }: Trend, missing: number) =>
-  sum > 0 ? t("about", { amount: money(sum) }) : missing > 0 ? t("notKnown") : money(0);
+  sum > 0 ? t("about", { amount: exactMoney(sum) }) : missing > 0 ? t("notKnown") : exactMoney(0);
 
 function againstYesterday({ sum, byNow }: Trend): string | undefined {
   if (sum === 0 && byNow === 0) return undefined;

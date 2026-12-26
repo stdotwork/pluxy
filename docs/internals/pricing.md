@@ -19,7 +19,13 @@ figures. The price saved on an earlier request stays with it.
 | [Muse Wonder 1.0](https://dev.meta.ai/products/meta-model-api) | (10 × 4 + 2 × 0.20 + 1 × 20) / 1000 | 0.0604 |
 | [Kimi K2.7 Code](https://platform.kimi.ai/docs/pricing/chat) | (10 × 0.95 + 2 × 0.19 + 1 × 4) / 1000 | 0.01388 |
 
-Run `go test ./internal/catalogue ./internal/usage -run Vendor` to compare with the calculations.
+For [Gemini 3.8 Flash](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.8-flash), the
+$0.015 example costs $0.0075 on Batch or Flex and $0.027 on Priority. For
+[Grok 4.7](https://docs.x.ai/developers/pricing), the batch discount is 20% and priority doubles
+the standard token rate. A response can confirm a different tier from the one requested.
+A tier dropped during translation does not add a premium.
+
+Run `go test ./internal/catalogue ./internal/usage -run 'Vendor|ServiceTier|Receipt'` to compare with the calculations.
 The tests use a local catalogue and synthetic receipts. [Devin plans](https://docs.devin.ai/desktop/models)
 can charge in different units. A session token alone does not establish a dollar price. A model
 without a usable rate stays unpriced unless the provider reports the cost or you enter a rate.

@@ -98,8 +98,11 @@ func (m *meter) response(ev llm.Event) {
 	if m == nil || m.done {
 		return
 	}
-	if ev.Type == llm.EventResponseStart && ev.Response != nil && ev.Response.Model != "" {
-		m.ev.ServedModel = ev.Response.Model
+	if ev.Type == llm.EventResponseStart && ev.Response != nil {
+		m.ev.NoteResponse(ev.Response)
+		if ev.Response.Model != "" {
+			m.ev.ServedModel = ev.Response.Model
+		}
 		return
 	}
 	if m.ev.TTFTMS == nil && !m.untimed && usage.FirstOutput(ev.Type) {

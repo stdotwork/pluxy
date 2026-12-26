@@ -1,6 +1,6 @@
 import { type HeatAxis, Heatmap } from "../charts";
 import { Icon } from "../icons";
-import { exactMoney, money } from "../parts/cost";
+import { exactMoney } from "../parts/cost";
 import { strings } from "../strings";
 import { formatTime, hourRange } from "../time";
 import { type Picked, requestsHref } from "./activity";
@@ -145,8 +145,20 @@ export function UsagePaid(props: { read: UsageRead; nameOf: NameOf }) {
                       )}
                     </span>
                     <span class="usage-paid-amount">
-                      {money(r.perUse + r.inPlan)}
-                      <span class="sr-only"> {t(r.perUse > r.inPlan ? "perUse" : "inPlan")}</span>
+                      {r.perUse > 0 && (
+                        <span data-paid="use">
+                          <i class="ch-swatch" />
+                          {exactMoney(r.perUse)}
+                          <span class="sr-only">{t("perUse")}</span>
+                        </span>
+                      )}
+                      {r.inPlan > 0 && (
+                        <span data-paid="plan">
+                          <i class="ch-swatch" />
+                          {exactMoney(r.inPlan)}
+                          <span class="sr-only">{t("inPlan")}</span>
+                        </span>
+                      )}
                     </span>
                   </a>
                 </li>

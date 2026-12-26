@@ -394,6 +394,8 @@
   }
 
   .ht-value {
+    overflow-wrap: anywhere;
+    min-width: 0;
     font-size: 22px;
     font-weight: var(--px-font-weight-strong);
     line-height: 32px;

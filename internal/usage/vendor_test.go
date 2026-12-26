@@ -40,3 +40,35 @@ func derefPrice(v *float64) float64 {
 	}
 	return *v
 }
+
+func TestServiceTierCosts(t *testing.T) {
+	for _, tc := range []struct {
+		model, provider, tier string
+		want                  float64
+	}{
+		{"gemini-3.8-flash", "google", "priority", .027},
+		{"gemini-3.8-flash", "google", "flex", .0075},
+		{"gemini-3.8-flash", "google", "batch", .0075},
+		{"grok-4.7", "xai", "batch", .012},
+		{"grok-4.7", "xai", "priority", .03},
+	} {
+		p := Price{Model: tc.model, Provider: tc.provider, Rates: Rates{Input: .75, Output: 3.75}}
+		e := Event{Account: "a", ServiceTier: tc.tier, Tokens: Tokens{Input: i64(10000), Output: i64(2000)}}
+		e.Priced(p, true)
+		if e.CostUSD == nil || !near(*e.CostUSD, tc.want) {
+			t.Errorf("%s %s cost %v, want %v", tc.provider, tc.tier, derefPrice(e.CostUSD), tc.want)
+		}
+	}
+}
+
+func TestReceiptOverridesRequestedService(t *testing.T) {
+	e := Event{ServiceTier: "priority"}
+	e.NoteResponse(&llm.ResponseInfo{Translation: &llm.Translation{Losses: []llm.Loss{{Kind: llm.LossDropped, Path: "service_tier"}}}})
+	if e.ServiceTier != "" {
+		t.Error("a dropped service tier was charged")
+	}
+	e.NoteCharges(&llm.Usage{}, json.RawMessage(`{"response":{"service_tier":"priority"}}`))
+	if e.ServiceTier != "priority" {
+		t.Error("the provider's tier was ignored")
+	}
+}

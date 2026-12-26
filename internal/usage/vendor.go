@@ -76,7 +76,46 @@ func (e *Event) NoteCharges(u *llm.Usage, finish json.RawMessage) {
 	e.bill = b
 }
 
+func (e *Event) NoteResponse(info *llm.ResponseInfo) {
+	if info == nil {
+		return
+	}
+	for _, path := range info.Translation.DroppedPaths() {
+		if path == "service_tier" || path == "serviceTier" || path == "speed" {
+			e.ServiceTier = ""
+		}
+	}
+	var r struct {
+		Tier string `json:"service_tier"`
+	}
+	if len(info.Raw) > 0 && json.Unmarshal(info.Raw, &r) == nil && r.Tier != "" {
+		switch r.Tier {
+		case "default", "priority", "fast", "flex", "ultrafast", "scale", "auto", "batch":
+			e.ServiceTier = llm.CanonicalServiceTier(r.Tier)
+		}
+	}
+}
+
 func (p Price) Factor(tier string) (float64, bool) {
+	if p.Provider == "google" && p.Model == "gemini-3.8-flash" {
+		switch tier {
+		case "batch", "flex":
+			return .5, true
+		case "priority":
+			return 1.8, true
+		}
+	}
+	if p.Provider == "xai" && strings.HasPrefix(p.Model, "grok-4") {
+		if tier == "priority" {
+			return 2, true
+		}
+		if tier == "batch" {
+			switch p.Model {
+			case "grok-4.7", "grok-4.6", "grok-4.5", "grok-4.3", "grok-4.20-multi-agent-0309", "grok-4.20-0309-reasoning", "grok-4.20-0309-non-reasoning":
+				return .8, true
+			}
+		}
+	}
 	switch llm.CanonicalServiceTier(tier) {
 	case "", "standard", "standard_only", "default", "auto":
 		return 1, true

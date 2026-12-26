@@ -7,7 +7,6 @@ import {
   accountHref,
   forgetWindow,
   keepWindow,
-  money,
   Placeholder,
   ProviderMark,
   type RunFix,
@@ -15,6 +14,7 @@ import {
   type Windows,
   windowName,
 } from "../parts";
+import { exactMoney } from "../parts/cost";
 import { quotaPace } from "../parts/pace";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { strings } from "../strings";
@@ -124,7 +124,7 @@ function Used(props: { account: Account; requests?: number; now: number }) {
   useAgain(usage.reload, String(props.requests));
   const ids = accountIdentities(a);
   const u = usage.data;
-  const cost = a.kind === "api_key" ? u?.cost_usd : undefined;
+  const cost = u?.cost_usd;
   const total = u && u.total_requests > 0 ? t("requests", { count: u.total_requests }) : undefined;
   const bars = weekBars(u?.series ?? [], now);
   const top = Math.max(1, ...bars);
@@ -134,7 +134,9 @@ function Used(props: { account: Account; requests?: number; now: number }) {
       title={t("used")}
       end={
         total && (
-          <span class="dpane-total">{cost ? t("spent", { requests: total, cost: money(cost) }) : total}</span>
+          <span class="dpane-total">
+            {cost ? t("spent", { requests: total, cost: exactMoney(cost) }) : total}
+          </span>
         )
       }
     >
