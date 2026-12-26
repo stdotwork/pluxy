@@ -76,7 +76,7 @@ describe("the places", () => {
     ]);
     expect(views(panel, "requests")).toEqual([
       ["All requests", "requests"],
-      ["Failed requests", "failed-requests"],
+      ["Request logs", "failed-requests"],
       ["pluxy's log", "logs"],
     ]);
     expect(views(panel, "tools")).toEqual([

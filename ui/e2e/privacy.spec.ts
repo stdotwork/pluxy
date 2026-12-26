@@ -154,7 +154,7 @@ test("privacy mode masks identities, survives a reload, reaches extension pages 
   await page.goto(`${core.base}/panel/#/logs`);
   const coreLog = page.getByRole("region", { name: "pluxy's log", exact: true });
   await expect(coreLog).toContainText(`account "${EMAIL_MASKED}" ("${EMAIL_MASKED}") added`);
-  await page.getByRole("tab", { name: "Failed requests", exact: true }).click();
+  await page.getByRole("tab", { name: "Request logs", exact: true }).click();
   await page.locator('[data-part="item"]').filter({ hasText: trace }).getByRole("button").click();
   const detail = page.getByRole("complementary", { name: `Details: ${trace}` });
   await expect(detail).toContainText(`ask ${EMAIL_MASKED} about ${AMP_MASKED}`);

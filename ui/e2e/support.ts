@@ -192,7 +192,7 @@ const WHERE: Record<string, Where> = {
   "Settings file": { section: "Config file" },
   System: { section: "About" },
   Logs: { place: "Requests", view: "pluxy's log" },
-  "Failed requests": { place: "Requests", view: "Failed requests" },
+  "Request logs": { place: "Requests", view: "Request logs" },
   Setup: { flow: true },
 };
 

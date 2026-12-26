@@ -723,7 +723,7 @@ test.describe("in a pool with accounts out", () => {
     await expect(row(page, "side-pro")).toContainText(/Limit used up, back .*\d/);
     await expect(row(page, "claude-team")).toContainText("Turned off");
     await expect(picture(page).locator('[data-part="route-aside"][data-account="claude-key"]')).toContainText(
-      "Kept aside: costs per use",
+      "Kept aside: paid per use",
     );
     await fits(page, "route-picture");
   });

@@ -66,7 +66,7 @@ for (const [navLayout, shownFrame] of NAV_LAYOUTS) {
       .check();
     await expect(page.locator('[data-part="shell"]')).toHaveAttribute("data-frame", shownFrame);
     await goTo(page, "Logs");
-    await page.getByRole("tab", { name: "Failed requests", exact: true }).click();
+    await page.getByRole("tab", { name: "Request logs", exact: true }).click();
     const rows = page.locator('[data-part="list"] tbody tr');
     await expect(rows).toHaveCount(25);
     const header = page.locator('[data-part="list"] thead th').first();
@@ -95,7 +95,7 @@ test("numbers line up: digits of one width, and a numeric column set against the
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Logs");
-  await page.getByRole("tab", { name: "Failed requests", exact: true }).click();
+  await page.getByRole("tab", { name: "Request logs", exact: true }).click();
   const table = page.locator('[data-part="list"]');
   await expect(table.getByRole("columnheader", { name: "Size", exact: true })).toBeVisible();
   const column = await table.locator("thead th").allTextContents();

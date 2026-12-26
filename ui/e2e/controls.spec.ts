@@ -76,7 +76,7 @@ test("a table wider than its pane fades out on the side with more columns", asyn
   await openPanel(page, core);
   await signIn(page, core);
   await page.goto(`${core.base}/panel/#/logs`);
-  await page.getByRole("tab", { name: "Failed requests", exact: true }).click();
+  await page.getByRole("tab", { name: "Request logs", exact: true }).click();
   const frame = page.locator('[data-part="list-frame"]').first();
   const cue = (side: "::before" | "::after") =>
     frame.evaluate((el, s) => getComputedStyle(el, s).opacity, side);

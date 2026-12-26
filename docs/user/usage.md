@@ -17,7 +17,7 @@ pluxy usage --by key --model claude-sonnet-4-6
 
 In the panel, **Usage** answers who used what, when and what it cost:
 
-- Pick a day, 7, 30 or 90 days, and what to count: requests, tokens, costs per use, what your plans
+- Pick a day, 7, 30 or 90 days, and what to count: requests, tokens, paid per use, what your plans
   include, or failures. The chart breaks it down by tool, account, model, provider or computer.
 - The dashed line is the time before, on the same weekdays: the week before for 7 days, 5 weeks
   earlier for 30 and 13 weeks earlier for 90. **What changed most** ranks the largest moves against it.

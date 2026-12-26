@@ -27,6 +27,7 @@ import {
   linkAddress,
   readLinkInput,
 } from "./devices.helpers";
+import { Fold } from "./fold";
 import { ReachChoice } from "./reachChoice";
 import { SettingGroup } from "./settingGroup";
 
@@ -215,26 +216,28 @@ export function HomeCare(props: {
   const p = usePrivacy();
   if (props.signIns === 0 && !props.alone) return null;
   return (
-    <SettingGroup title={t("care")}>
-      {props.signIns > 0 && (
-        <CareRow icon="home" name={t("move")} about={t("moveAbout")}>
-          <Button onClick={() => props.open("move")}>{t("moveButton")}</Button>
-        </CareRow>
-      )}
-      {props.signIns > 0 && props.folder && (
-        <CareRow icon="copy" name={t("copy")} about={t("copyAbout")}>
-          <span class="home-flow-folder">
-            <code class="mono">{p.text(props.folder)}</code>
-            <CopyButton value={props.folder} name={t("copyFolder")} />
-          </span>
-        </CareRow>
-      )}
-      {props.alone && (
-        <CareRow icon="history" name={t("restore")} about={t("restoreAbout")}>
-          <Button onClick={() => props.open("restore")}>{t("restoreButton")}</Button>
-        </CareRow>
-      )}
-    </SettingGroup>
+    <Fold part="home-care" title={t("care")}>
+      <SettingGroup>
+        {props.signIns > 0 && (
+          <CareRow icon="home" name={t("move")} about={t("moveAbout")}>
+            <Button onClick={() => props.open("move")}>{t("moveButton")}</Button>
+          </CareRow>
+        )}
+        {props.signIns > 0 && props.folder && (
+          <CareRow icon="copy" name={t("copy")} about={t("copyAbout")}>
+            <span class="home-flow-folder">
+              <code class="mono">{p.text(props.folder)}</code>
+              <CopyButton value={props.folder} name={t("copyFolder")} />
+            </span>
+          </CareRow>
+        )}
+        {props.alone && (
+          <CareRow icon="history" name={t("restore")} about={t("restoreAbout")}>
+            <Button onClick={() => props.open("restore")}>{t("restoreButton")}</Button>
+          </CareRow>
+        )}
+      </SettingGroup>
+    </Fold>
   );
 }
 

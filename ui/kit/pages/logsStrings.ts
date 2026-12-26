@@ -3,7 +3,7 @@ import { strings } from "../strings";
 export const t = strings("logs", {
   title: "Logs",
   readLate: "pluxy did not answer in time.",
-  tabFailed: "Failed requests",
+  tabFailed: "Request logs",
   hidden: "Names are hidden on screen only. A download has the log as pluxy wrote it.",
 
   follow: "Follow new lines",
@@ -21,7 +21,7 @@ export const t = strings("logs", {
   errorCount: { one: "{n} error", other: "{n} errors" },
   download: "Download",
   clear: "Clear log",
-  clearQuestion: "Deletes pluxy's log. Failed requests stay.",
+  clearQuestion: "Deletes pluxy's log. Request logs stay.",
   confirmClear: "Yes, clear",
   log: "pluxy's log",
   loading: "Loading pluxy's log…",
@@ -41,8 +41,7 @@ export const t = strings("logs", {
   clearFailed: "Could not clear the log: {error}",
   turnOnFailed: "Could not turn on file logging: {error}",
 
-  everyRequest:
-    "Log every request is on, so failed requests are not listed here. Open a request's log by its trace ID.",
+  everyRequest: "Log every request is on, so pluxy keeps too many logs to list. Open one by its trace ID.",
   traceId: "Trace ID",
   open: "Open",
   copyTrace: "Copy trace ID",
@@ -53,9 +52,9 @@ export const t = strings("logs", {
   colTime: "Time",
   colTrace: "Trace ID",
   colSize: "Size",
-  loadingFailed: "Loading failed requests…",
-  none: "No failed requests.",
-  listFailed: "Could not read the failed requests",
+  loadingFailed: "Loading request logs…",
+  none: "No logs to list.",
+  listFailed: "Could not read the request logs",
   opening: "Opening this log…",
   logOf: "Log of {trace}",
   missing:

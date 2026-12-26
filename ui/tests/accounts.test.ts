@@ -279,7 +279,7 @@ test("arrange keeps only the list asked for, across AI services, and keeps searc
   expect(ids(arrange(sections, { query: "", sort: "order" }))).toHaveLength(4);
 });
 
-test("arrange sorts inside each group by name, or puts what needs the person first, services with one first", () => {
+test("arrange sorts by name or need, and shows services with an account that needs the person first, except by name", () => {
   const sections = sectionsFor([
     account("b-ok", { priority: 9 }),
     account("a-off", { disabled: true, priority: 5 }),
@@ -290,8 +290,8 @@ test("arrange sorts inside each group by name, or puts what needs the person fir
   const ids = (sort: "order" | "name" | "needs") =>
     arrange(sections, { query: "", sort }).map((s) => [s.name, linesOf([s]).map((l) => l.account.id)]);
   expect(ids("order")).toEqual([
-    ["Claude", ["b-ok", "c-wait", "a-off"]],
     ["Gemini", ["gem-ok", "gem-need"]],
+    ["Claude", ["b-ok", "c-wait", "a-off"]],
   ]);
   expect(ids("name")).toEqual([
     ["Claude", ["a-off", "b-ok", "c-wait"]],

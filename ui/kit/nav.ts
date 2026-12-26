@@ -32,7 +32,7 @@ const t = strings("nav", {
   "view.device": "On this computer",
   "view.routing": "Order & fallbacks",
   "view.logs": "pluxy's log",
-  "view.failed-requests": "Failed requests",
+  "view.failed-requests": "Request logs",
   "view.updates": "Checks",
   "view.versions": "Versions",
   extensionPages: "From extensions",
