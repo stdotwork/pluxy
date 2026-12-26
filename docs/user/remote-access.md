@@ -116,40 +116,147 @@ without a restart.
 
 ## Behind a reverse proxy
 
-pluxy treats calls that arrive from `127.0.0.1` without a forwarding header as calls from its own
-computer. So a proxy on the same computer must add one, or everyone who reaches it looks local.
-Apache, Caddy, Traefik, ngrok and Cloudflare add one by default. nginx and HAProxy do not:
+Use a dedicated HTTPS hostname, such as `pluxy.example.com`. Keep pluxy listening
+on `127.0.0.1:7589` when the proxy runs on the same computer. These examples
+assume both programs share the same network namespace. In separate containers
+use the service address on a private network and trust only the proxy’s address.
 
-```nginx
-location / {
-    proxy_pass http://127.0.0.1:7589;
-    proxy_http_version 1.1;
-    proxy_set_header Host $host;
-    proxy_set_header Upgrade $http_upgrade;
-    proxy_set_header Connection "upgrade";
-    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    proxy_set_header X-Forwarded-Proto $scheme;
-    proxy_buffering off;
-}
-```
+The hostname serves **the whole product**, including the coding APIs and the
+panel. Restrict who can reach it at the proxy or in your VPN. Keep remote
+management off if only tools need access. Don’t put a browser login in front of
+a route your tools need unless they also support that login.
 
-Raw TCP forwards (`ssh -L`, `tailscale serve --tcp`) cannot add a header: everyone who can use one
-counts as local.
+### Before you enable sign-in
 
-List the proxy's address so pluxy sees each client's own address, which its lockout for wrong keys
-counts by:
+1. Choose one configuration below. Replace the example name, address and
+   certificate paths. Forward the whole site from `/`, preserving the paths,
+   the `Authorization` header, upgrades and streamed responses. Never cache API
+   responses. Keep compression or buffering rules that delay events off these routes.
+2. Check from a different device with remote management off. The panel should
+   explain that management is limited to the computer running pluxy. A proxy on
+   that computer **must** add a forwarding header or every caller can appear local.
+   A raw TCP forward such as `ssh -L` or `tailscale serve --tcp` cannot do this.
+3. Trust the immediate proxy so sign-in history and wrong-key limits use the
+   visitor’s address. The examples use a single proxy on loopback. Only trust
+   it if it sets the client address itself. The command replaces the trust list,
+   so preserve any existing entries you still need.
 
 ```bash
 pluxy settings set trusted_proxies=127.0.0.1
 ```
 
-Do not list `127.0.0.1` when Tailscale on the same computer passes raw connections to pluxy (userspace
-networking, or `tailscale serve --tcp`): a tailnet device could then claim any address.
-`pluxy network share tailscale` needs no entry.
+Do not trust loopback when Tailscale on this computer passes raw connections
+to pluxy through userspace networking or `tailscale serve --tcp`. A tailnet device
+could then claim any address. `pluxy network share tailscale` needs no entry.
 
-The panel shows extension pages from a second port. When you open the panel by a name other than
-`localhost`, give those pages an address of their own with
-[`extension_pages.url`](../reference/config.md#extension_pages).
+For the panel, turn on **Let other computers manage pluxy** in **Settings → Access**
+once HTTPS and the access rules are in place. This applies to every route to core.
+
+### Caddy
+
+In your Caddyfile, let Caddy handle HTTPS and forwarding headers. Flush responses
+as they arrive so the panel’s live events and coding-tool replies aren’t held back.
+
+```caddyfile
+pluxy.example.com {
+    reverse_proxy 127.0.0.1:7589 {
+        flush_interval -1
+    }
+}
+```
+
+### nginx
+
+Put the map in the `http` block and the location in your HTTPS server.
+For a single internet-facing proxy, overwrite any client-supplied address.
+
+```nginx
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    '' close;
+}
+
+server {
+    listen 443 ssl;
+    server_name pluxy.example.com;
+    ssl_certificate /etc/nginx/fullchain.pem;
+    ssl_certificate_key /etc/nginx/key.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:7589;
+        proxy_http_version 1.1;
+        proxy_set_header Host $http_host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 1h;
+    }
+}
+```
+
+### Traefik
+
+Use this dynamic configuration with the file provider, an existing `websecure`
+entry point and a certificate for your hostname. Keep insecure forwarding-header
+trust off. Leave the buffering middleware off this router.
+
+```yaml
+http:
+  routers:
+    pluxy:
+      rule: Host(`pluxy.example.com`)
+      entryPoints: [websecure]
+      tls: {}
+      service: pluxy
+  services:
+    pluxy:
+      loadBalancer:
+        responseForwarding:
+          flushInterval: -1ms
+        servers:
+          - url: http://127.0.0.1:7589
+```
+
+### Cloudflare Tunnel
+
+Protect the hostname with an access policy before publishing it. In a managed
+tunnel point the hostname at `http://127.0.0.1:7589`. For a locally managed tunnel,
+add this ingress rule before the catch-all. Keep one catch-all at the end.
+
+```yaml
+ingress:
+  - hostname: pluxy.example.com
+    service: http://127.0.0.1:7589
+  - service: http_status:404
+```
+
+Bypass edge caching for the hostname. Keep the forwarded address chain intact.
+pluxy uses `X-Forwarded-For` from trusted proxies. A Cloudflare Access sign-in
+adds a separate check before pluxy’s management key. If a tool receives an
+HTML login page, check its Access policy and service authentication.
+
+### Check the result
+
+- On another device, open `https://pluxy.example.com/panel/` and sign in with
+  the management key. A local one-use link only works on the original computer.
+- Check **Access → Signed-in browsers**. Find **This browser** and check its
+  address. If every browser shows the proxy, check the trust list and forwarded
+  addresses before relying on per-address limits.
+- Leave Home open and send a streaming request from a tool. Look for activity
+  without refreshing. If text arrives in a single burst, check buffering and
+  caching on every hop. Check timeouts if long replies end early.
+- Sign out and reload. The panel should ask for a key again.
+- Extension pages need a separate origin. Configure
+  [`extension_pages.url`](../reference/config.md#extension_pages) for their hostname.
+
+The local checks used Caddy 2.11.9, nginx 1.30.9 and Traefik 3.6.25 over HTTPS.
+They covered remote management off, sign-in, client addresses, live events,
+streaming chat and sign-out. For Cloudflare, `cloudflared` validated the ingress
+rules and a local proxy simulated the headers. Check the actual edge policy and
+streaming on your own tunnel.
 
 ## Wrong keys
 
