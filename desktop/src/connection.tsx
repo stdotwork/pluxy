@@ -48,6 +48,8 @@ const VERSIONS = {
   running: "Running",
   previous: "Previous",
   switchTo: "Switch to this version",
+  goBack: "Go back to pluxy {version}…",
+  releaseListAt: "Choose a release list in Where pluxy runs under Advanced.",
   install: "Install {version}",
   installAgain: "Install again",
   useProgram: "Use this program",
@@ -340,7 +342,7 @@ function ThisApp(props: { connection: Connection }) {
   );
 }
 
-function VersionList(props: { connection: Connection }) {
+export function VersionList(props: { connection: Connection; updates?: boolean; disabled?: boolean }) {
   const c = props.connection;
   const [v, setV] = useState<Versions>();
   const [loadError, setLoadError] = useState<string>();
@@ -360,6 +362,7 @@ function VersionList(props: { connection: Connection }) {
   }, [c]);
   const seq = v?.outcome?.seq ?? 0;
   const asked = waiting !== undefined && seq <= waiting;
+  const disabled = asked || props.disabled === true;
   async function ask(run: () => Promise<void>) {
     setRefused(undefined);
     setWaiting(seq);
@@ -378,7 +381,7 @@ function VersionList(props: { connection: Connection }) {
   const outcome = v.outcome;
   return (
     <div class="where-versions">
-      <h3>{VERSIONS.title}</h3>
+      {!props.updates && <h3>{VERSIONS.title}</h3>}
       <ul class="where-list">
         {c.core?.adopt && (
           <li>
@@ -387,7 +390,7 @@ function VersionList(props: { connection: Connection }) {
               <small>{VERSIONS.kind.adopted}</small>
             </span>
             <span class="where-list-actions">
-              <Button disabled={asked} onClick={() => ask(coreAdopt)}>
+              <Button disabled={disabled} onClick={() => ask(coreAdopt)}>
                 {VERSIONS.useProgram}
               </Button>
             </span>
@@ -406,12 +409,14 @@ function VersionList(props: { connection: Connection }) {
             </span>
             <span class="where-list-actions">
               {i.id !== running && (
-                <Button disabled={asked} onClick={() => ask(() => coreRollback(i.id))}>
-                  {VERSIONS.switchTo}
+                <Button disabled={disabled} onClick={() => ask(() => coreRollback(i.id))}>
+                  {props.updates && i.id === v.previous
+                    ? fill(VERSIONS.goBack, { version: i.id })
+                    : VERSIONS.switchTo}
                 </Button>
               )}
               {i.kind === "signed" && available.has(i.id) && (
-                <Button disabled={asked} onClick={() => ask(() => coreInstall(i.id))}>
+                <Button disabled={disabled} onClick={() => ask(() => coreInstall(i.id))}>
                   {VERSIONS.installAgain}
                 </Button>
               )}
@@ -424,7 +429,7 @@ function VersionList(props: { connection: Connection }) {
               <code class="mono">{a.version}</code>
             </span>
             <span class="where-list-actions">
-              <Button disabled={asked} onClick={() => ask(() => coreInstall(a.version))}>
+              <Button disabled={disabled} onClick={() => ask(() => coreInstall(a.version))}>
                 {fill(VERSIONS.install, { version: a.version })}
               </Button>
             </span>
@@ -433,7 +438,7 @@ function VersionList(props: { connection: Connection }) {
       </ul>
       {v.installed.length === 0 && !c.core?.adopt && (
         <p class="where-line">
-          {VERSIONS.none} {!v.source && VERSIONS.noList}
+          {VERSIONS.none} {!v.source && (props.updates ? VERSIONS.releaseListAt : VERSIONS.noList)}
         </p>
       )}
       {c.core?.pid !== undefined && c.core.state === "running" && (

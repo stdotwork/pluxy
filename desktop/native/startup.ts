@@ -147,15 +147,11 @@ if (noTray) {
   );
   console.log("startup no-host fallback passed: exactly one window/webview");
 } else {
-  const hidden = mode === "managed";
+  const managed = mode === "managed";
   const silent = await launch("observe", true);
   check(
-    hidden
-      ? silent.windows === 0 && silent.webviews === 0 && silent.tray === true
-      : silent.windows === 1 && silent.webviews === 1,
-    hidden
-      ? "silent login created a window or missed its tray"
-      : `silent login in ${mode} mode must show one window`,
+    silent.windows === 0 && silent.webviews === 0 && silent.tray === true,
+    `silent login in ${mode} mode created a window or missed its tray`,
   );
   check(
     (mode === "managed") === (silent.core_pid !== null),
@@ -173,16 +169,14 @@ if (noTray) {
     "login with Start in the tray off must show one window",
   );
   prefs(true, false);
-  const stopped = await launch("observe", true, hidden ? coreOff : undefined);
-  if (hidden) {
+  const stopped = await launch("observe", true, managed ? coreOff : undefined);
+  if (managed) {
     check(offCore, "the core-off launch left no recovered core");
     await Bun.sleep(1000);
     check(liveParent(offCore) === undefined, `the recovered core ${offCore} still runs after the app quit`);
   }
   check(
-    stopped.windows === (hidden ? 0 : 1) &&
-      stopped.webviews === (hidden ? 0 : 1) &&
-      stopped.core_pid === null,
+    stopped.windows === 0 && stopped.webviews === 0 && stopped.core_pid === null,
     "core-off silent login ignored preferences",
   );
 }
@@ -190,5 +184,5 @@ prefs(false);
 await launch("disable");
 check(!existsSync(entry), "disabling left the autostart entry behind");
 console.log(
-  `startup preferences passed: ${mode}; ${noTray ? "no host fallback" : "gio launch, login/menu choices, managed-only core and silence, real tray"}; registration removed`,
+  `startup preferences passed: ${mode}; ${noTray ? "no host fallback" : "gio launch, login/menu choices, managed-only core and tray start, real tray"}; registration removed`,
 );

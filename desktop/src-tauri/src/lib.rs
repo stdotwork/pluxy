@@ -9,7 +9,7 @@ include!(concat!(env!("OUT_DIR"), "/build_receipt.rs"));
 pub static PLUXY_TEST_BUILD: [u8; 31] = *b"PLUXY_TEST_BUILD_DO_NOT_RELEASE";
 
 pub mod access;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 mod alerts;
 mod archive;
 pub mod artifact;
@@ -53,6 +53,9 @@ mod native_test;
 pub mod notes;
 #[cfg(target_os = "linux")]
 mod notify;
+#[cfg(windows)]
+#[path = "notify_windows.rs"]
+mod notify;
 #[cfg_attr(not(native_stack), allow(dead_code))]
 mod owned;
 #[cfg(windows)]
@@ -68,6 +71,8 @@ mod private_macos;
 mod private_windows;
 #[cfg_attr(not(native_stack), allow(dead_code))]
 pub mod program;
+#[cfg(target_os = "linux")]
+mod quick;
 pub mod recovery;
 pub mod release;
 #[cfg(debug_assertions)]
@@ -569,7 +574,7 @@ fn window_view(app: &AppHandle) -> window::View {
     let prefs = app.state::<App>().window.lock().unwrap().prefs;
     window::View {
         close_behavior: prefs.close_behavior,
-        notifications: cfg!(target_os = "linux").then_some(prefs.notifications),
+        notifications: cfg!(any(target_os = "linux", windows)).then_some(prefs.notifications),
         tray: tray::usable(app).is_ok(),
         ask_without_tray: prefs.ask_without_tray,
     }
@@ -3700,11 +3705,11 @@ pub fn run() {
             };
             show_status(&handle, &v);
             recovery::schedule(handle.clone(), plan);
-            let managed = handle.state::<App>().conn.grab().mode() == Some(Mode::Managed);
+            let configured = v.mode.is_some();
             let silent = startup::wants_silent(
                 preferences,
                 std::env::args_os().any(|a| a == "--autostart"),
-                managed,
+                configured,
             );
             let usable_tray = silent
                 && handle.state::<App>().tray.built()

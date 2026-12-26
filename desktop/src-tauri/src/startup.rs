@@ -364,8 +364,8 @@ fn validate_executable(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-pub fn wants_silent(preferences: Preferences, autostart: bool, managed: bool) -> bool {
-    preferences.silent_start_enabled && autostart && managed
+pub fn wants_silent(preferences: Preferences, autostart: bool, configured: bool) -> bool {
+    preferences.autostart_enabled && preferences.silent_start_enabled && autostart && configured
 }
 
 pub fn tray_host() -> Result<(), String> {
@@ -606,7 +606,13 @@ mod tests {
         assert!(p.silent_start_enabled);
         assert!(p.start_core_on_launch);
         assert!(!wants_silent(p, false, true));
+        assert!(!wants_silent(p, true, true));
+        let p = Preferences {
+            autostart_enabled: true,
+            ..p
+        };
         assert!(wants_silent(p, true, true));
+        assert!(!wants_silent(p, false, true));
         assert!(!wants_silent(p, true, false));
     }
 

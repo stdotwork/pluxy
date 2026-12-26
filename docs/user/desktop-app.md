@@ -41,18 +41,27 @@ Settings has these switches:
   one background pluxy.
 - **Start pluxy with the app** starts the core when the app opens.
 - **Open at sign-in** opens the app when you sign in, and **Start in the tray** keeps its window
-  closed then.
+  closed then, even when you connect to a separate pluxy. If the computer has no tray, the window
+  opens so you can still reach the app. Opening the app yourself always shows the window.
 
-The tray icon's menu says whether pluxy runs, what needs you and how much is left of your limits.
+The tray menu shows what needs you and the tightest limits across your accounts. Choose **Refresh now** to
+read the latest figures from pluxy. Select the account count to see just the accounts that need you.
+
+On Linux, choose **Quick view** to check running requests and the tightest limit on each account.
+You can turn an account off or back on here. Press Escape to close Quick view.
+
+Closing the window normally leaves the app in the tray. Choose **Quit** to exit the app.
+**Quit (stops pluxy)** also stops the copy it runs. A separate pluxy or a background service
+keeps running.
 
 ## Notifications
 
-On Linux, while the app runs, also from the tray, it tells you when:
+On Linux and Windows, the app can notify you of these changes while you work in another window.
 
-- a limit has 10% or less left, and when it is used up;
-- an account is signed out;
-- a computer asks to [link](devices.md) to this pluxy;
-- a provider stops answering.
+- A limit has 10% or less left, or it is used up.
+- An account is signed out.
+- A computer asks to [link](devices.md) to this pluxy.
+- A provider stops answering.
 
 Things with the same cause are one message, and what was already so when the app started is not
 repeated. Selecting a message opens the page it is about. Turn them off in Settings with
@@ -77,8 +86,15 @@ there is no keyring, the app keeps it in its own `connection.json`, readable onl
 
 ## Update
 
-Release apps do not update themselves yet: install the new package by hand. The core you installed
-separately updates with [`pluxy update`](install.md#update-pluxy).
+Open **Settings**, then **Updates** and **Versions**, to check which versions you have.
+For a release build, install the new app package by hand.
+
+If the app runs pluxy, **Versions of pluxy on this computer** lists installed versions and any
+versions offered by your signed release list. Switching versions restarts pluxy. If an update fails,
+check the version marked **Running** before deciding whether to go back. Choose the previous version
+and confirm the change in the window that opens.
+
+Update a separately installed core with [`pluxy update`](install.md#update-pluxy).
 
 ## Remove
 

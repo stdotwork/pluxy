@@ -9,6 +9,7 @@ import { rich, strings } from "../../ui/kit/strings";
 import { formatTime } from "../../ui/kit/time";
 import { Button, Choices, Notice, PageHead, useKit, useLoad, useThemeState, when } from "../../ui/kit/ui";
 import { Section } from "./clientPage";
+import { VersionList } from "./connection";
 import { quitStops } from "./connectionCopy";
 import { type Connection, reply } from "./host";
 import { Details, Intro, TextField } from "./pageBits";
@@ -93,11 +94,12 @@ const t = strings("updates", {
   noneOnChannel: "No release on this channel",
   unknown: "Unknown",
   published: "Published {date}",
-  managed: "Updated together with this app.",
+  managed: "This app runs pluxy. Switching versions restarts it.",
+  installedHere: "Versions of pluxy on this computer",
   local: "Runs on its own; update it where you installed it.",
   remote: "Runs on {host}; update it there.",
   notConnected: "Not connected",
-  cannotUpdate: "This copy of the app cannot update itself.",
+  cannotUpdate: "This copy of the app cannot update itself. Install the new package to update it.",
   appUpdate: "App update",
   ready: "Version {version} is ready to install.",
   updateNow: "Update now",
@@ -177,6 +179,10 @@ function phaseText(task: AppUpdateView["task"]): string {
     : t("downloadingUnknown", { done: megabytes(task.downloaded) });
 }
 
+function updating(task: AppUpdateView["task"]) {
+  return task.phase !== "idle" && task.phase !== "failed" && task.phase !== "cancelled";
+}
+
 function AppUpdate(props: {
   update: AppUpdateView;
   check: number;
@@ -187,7 +193,7 @@ function AppUpdate(props: {
   const task = u.task;
   const call = (command: string, args?: Record<string, unknown>) =>
     invoke(command, args).catch((e) => props.onError(String(e)));
-  const busy = task.phase !== "idle" && task.phase !== "failed" && task.phase !== "cancelled";
+  const busy = updating(task);
   const more = updateHasMore(u);
   return (
     <div
@@ -552,6 +558,7 @@ export function UpdatesPage(props: { connection: Connection }) {
   const check = async () => {
     setChecking(true);
     setCheckError(undefined);
+    setUpdateError(undefined);
     try {
       setView(await invoke<ReleaseView>("release_check"));
     } catch (e) {
@@ -591,7 +598,11 @@ export function UpdatesPage(props: { connection: Connection }) {
         title={t("title")}
         actions={
           <span data-part="release-check">
-            <Button variant="primary" disabled={busy || checking || !v?.source} onClick={check}>
+            <Button
+              variant="primary"
+              disabled={busy || checking || !v?.source || (u && updating(u.task))}
+              onClick={check}
+            >
               {checking ? t("checking") : t("check")}
             </Button>
           </span>
@@ -654,6 +665,11 @@ export function UpdatesPage(props: { connection: Connection }) {
               </Section>
               <AppUpdate update={u} check={checks} managed={quitStops(c)} onError={setUpdateError} />
               {updateError && <Notice tone="danger">{updateError}</Notice>}
+              {c.mode === "managed" && (
+                <Section title={t("installedHere")}>
+                  <VersionList connection={c} updates disabled={updating(u.task)} />
+                </Section>
+              )}
               <ReleaseNotes
                 view={v.app}
                 channel={v.channel}

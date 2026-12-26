@@ -48,7 +48,7 @@ import {
 import { TailscaleSetup } from "./tailscaleSetup";
 import { toolHooks } from "./toolHooks";
 import { type ReleaseView, updatesPage } from "./updates";
-import { VersionActions } from "./versionActions";
+import { UPDATES, VersionActions } from "./versionActions";
 import { AppRows, ClosePrompt } from "./window";
 
 const appVersion = () => reply<ReleaseView>("release_get").then((r) => r.body?.app.installed ?? undefined);
@@ -220,6 +220,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
             ? undefined
             : { tailscaleSetup: (refresh) => <TailscaleSetup refresh={refresh} /> },
         about: { appVersion },
+        managedVersions: conn.mode === "managed" ? UPDATES : undefined,
         general: {
           startWithComputer: conn.mode !== "managed" ? "command" : keepsRunning ? "app" : "hidden",
           signOut: false,
