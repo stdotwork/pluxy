@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/stdotwork/pluxy/extensions/claude/claudetest"
 	"github.com/stdotwork/pluxy/sdk/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -60,5 +62,31 @@ func TestExtraUsageIsNotedPerAccount(t *testing.T) {
 	onExtraUsage.note("extra-a", http.Header{hUnifiedStatus: {"allowed"}})
 	if onExtraUsage.is("extra-a") {
 		t.Error("the account is still on extra usage after a reply within its plan")
+	}
+}
+
+func TestClaudeCodeHourCacheFollowsOverageWithoutUnifiedStatus(t *testing.T) {
+	srv := claudetest.New(t)
+	ext := startExtension(t)
+	account := subscriptionAccount(srv)
+	req := claudeRequest("claude-test", `{"model":"claude-test","max_tokens":10,"messages":[{"role":"user","content":[{"type":"text","text":"hi","cache_control":{"type":"ephemeral"}}]}]}`)
+	req.Native.Headers = map[string]string{"x-app": "cli", "user-agent": "claude-cli/2.1.358 (external, cli)", "anthropic-beta": "claude-code-20250219"}
+	for i, step := range []struct {
+		reply    map[string]string
+		wantHour bool
+	}{
+		{map[string]string{hOverageInUse: "true"}, true},
+		{nil, false},
+		{map[string]string{hOverageInUse: "false"}, false},
+		{nil, true},
+	} {
+		replying(srv, http.StatusOK, step.reply)
+		evs := events(t, ext.Generate(context.Background(), account, req))
+		if last := evs[len(evs)-1]; last.Type != llm.EventFinish {
+			t.Fatalf("request %d failed: %+v", i+1, last.Error)
+		}
+		if got := strings.Contains(string(srv.Requests()[i].Body), `"ttl":"1h"`); got != step.wantHour {
+			t.Errorf("request %d: hour cache = %v, want %v", i+1, got, step.wantHour)
+		}
 	}
 }
