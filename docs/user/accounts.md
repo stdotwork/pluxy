@@ -183,9 +183,9 @@ Every tool that pluxy connects has its own key, so an account can be kept for so
 some:
 
 ```bash
-pluxy account set <id> only_for=codex          # nothing but Codex uses it
-pluxy account set <id> not_for=claude-code     # everything but Claude Code
-pluxy account set <id> only_for=null           # every tool again
+pluxy account set <id> only_for=codex                      # nothing but Codex uses it
+pluxy account set <id> only_for=null not_for=claude-code   # everything but Claude Code
+pluxy account set <id> only_for=null not_for=null          # every tool again
 ```
 
 Both take several names (`codex,opencode`), and the ID of any client key (`pluxy key list`). In the
