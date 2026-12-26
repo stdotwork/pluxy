@@ -13,7 +13,7 @@ test("Add a computer on a core that listens only on loopback says no other compu
   await expect(main.getByText("Use its accounts here")).toBeVisible();
 
   const recovery = main.getByRole("region", { name: "Move, back up or restore" });
-  await recovery.getByText("Move, back up or restore").click();
+  await recovery.locator("summary").click();
   await expect(recovery.getByRole("button", { name: "Restore the sign-ins" })).toBeVisible();
   await expect(main.getByRole("button", { name: "Link to a home" })).toBeVisible();
   await main.getByRole("button", { name: "Add a computer", exact: true }).click();
