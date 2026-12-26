@@ -1,16 +1,9 @@
 import { generateKeyPairSync, type KeyObject, randomBytes } from "node:crypto";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { join, relative } from "node:path";
 import { artifact, type Fixture, platform, writeTrustProfile } from "./admission";
 import { index, type Package, pack } from "./routing";
+import { put, standIn } from "./stand-in";
 
 export const PI = "pluxy/pi-setup";
 const ADAPTER = "pluxy-provider";
@@ -22,12 +15,6 @@ export interface Pi {
   bin: string;
 }
 
-function put(path: string, bytes: string, mode = 0o644) {
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, bytes);
-  chmodSync(path, mode);
-}
-
 function files(dir: string, base = dir): Record<string, string> {
   if (!existsSync(dir)) return {};
   const out: Record<string, string> = {};
@@ -37,21 +24,6 @@ function files(dir: string, base = dir): Record<string, string> {
     else out[relative(base, path)] = readFileSync(path, "utf8");
   }
   return out;
-}
-
-function standIn(path: string, records: string, name: string, terminal: boolean) {
-  const r = (x: string) => `'${join(records, `${name}.${x}`)}'`;
-  put(
-    path,
-    `#!/bin/sh
-[ "$1" = "--version" ] && { echo "0.0.0 (stand-in)"; exit 0; }
-for a in "$@"; do printf '%s\\n' "$a"; done > ${r("argv")}
-pwd -P > ${r("cwd")}
-env > ${r("env")}
-: > ${r("done")}
-${terminal ? '[ "$1" = "-e" ] && shift\nexec "$@"\n' : ""}`,
-    0o755,
-  );
 }
 
 const SETTINGS = { base_url: "http://127.0.0.1:41999", model: "gpt-6.1-sol" };

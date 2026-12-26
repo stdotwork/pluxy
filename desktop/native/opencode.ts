@@ -1,8 +1,9 @@
 import { generateKeyPairSync, type KeyObject, randomBytes } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { artifact, type Fixture, platform, writeTrustProfile } from "./admission";
 import { index, type Package, pack } from "./routing";
+import { put, standIn } from "./stand-in";
 
 export const OPENCODE = "pluxy/opencode";
 
@@ -11,27 +12,6 @@ export interface OpenCode {
   nonce: string;
   canaries: string[];
   bin: string;
-}
-
-function put(path: string, bytes: string, mode = 0o644) {
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, bytes);
-  chmodSync(path, mode);
-}
-
-function standIn(path: string, records: string, name: string, terminal: boolean) {
-  const r = (x: string) => `'${join(records, `${name}.${x}`)}'`;
-  put(
-    path,
-    `#!/bin/sh
-[ "$1" = "--version" ] && { echo "0.0.0 (stand-in)"; exit 0; }
-for a in "$@"; do printf '%s\\n' "$a"; done > ${r("argv")}
-pwd -P > ${r("cwd")}
-env > ${r("env")}
-: > ${r("done")}
-${terminal ? '[ "$1" = "-e" ] && shift\nexec "$@"\n' : ""}`,
-    0o755,
-  );
 }
 
 const SETTINGS = {
