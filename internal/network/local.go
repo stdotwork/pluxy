@@ -66,7 +66,7 @@ func localProblem(why, listen string) *management.NetworkProblem {
 	case management.LocalLoopback:
 		return &management.NetworkProblem{Code: why,
 			Message: "pluxy listens only on this computer, so no other computer can reach it on the local network.",
-			Fix:     "open it to other computers in Settings, Network, or run pluxy settings set listen=0.0.0.0:" + port + " (it says when pluxy restart is needed)"}
+			Fix:     "open it to other computers in Settings, Access, or run pluxy settings set listen=0.0.0.0:" + port + " (it says when pluxy restart is needed)"}
 	case management.LocalNeedsHTTPS:
 		return &management.NetworkProblem{Code: why,
 			Message: "pluxy's addresses are on no home network or tailnet, and other computers reach those only over https.",

@@ -134,6 +134,33 @@ func pickMethod(m *management.LoginMethods, want, account string) (protocol.Logi
 	return protocol.LoginMethod{}, usageError{fmt.Sprintf("%s signs in %d ways%s; name one with --method: %s", m.Extension, len(m.Methods), unrecorded, strings.Join(labels, ", "))}
 }
 
+func (x *invocation) pickMethod(m *management.LoginMethods, account string) (protocol.LoginMethod, error) {
+	if x.opts.method != "" || len(m.Methods) < 2 || !x.prompts() || x.typed != nil {
+		return pickMethod(m, x.opts.method, account)
+	}
+	x.eprintf("How do you want to sign in to %s?\n", x.errCell(providerTitle(m.Extension)))
+	for i, method := range m.Methods {
+		x.eprintf("  %d. %s\n", i+1, x.errCell(cmpOr(method.Label, method.Method)))
+		if method.About != "" {
+			x.eprintf("     %s\n", x.errCell(method.About))
+		}
+	}
+	for {
+		said, err := x.asker()(fmt.Sprintf("Answer [1-%d, Enter for 1]: ", len(m.Methods)))
+		if err != nil {
+			return protocol.LoginMethod{}, err
+		}
+		said = strings.TrimSpace(said)
+		if said == "" {
+			return m.Methods[0], nil
+		}
+		if n, err := strconv.Atoi(said); err == nil && n >= 1 && n <= len(m.Methods) {
+			return m.Methods[n-1], nil
+		}
+		x.eprintf("Type a number from 1 to %d.\n", len(m.Methods))
+	}
+}
+
 func signInFlags(fs *flag.FlagSet, o *opts) {
 	fs.StringVar(&o.method, "method", "", "the sign-in `method`, one of those pluxy account methods lists for the extension (default: the extension's only one)")
 	signInValueFlag(fs, o)
@@ -280,7 +307,7 @@ func runAccountAdd(x *invocation) error {
 	if err != nil {
 		return err
 	}
-	method, err := pickMethod(ext, x.opts.method, "")
+	method, err := x.pickMethod(ext, "")
 	if err != nil {
 		return err
 	}
@@ -294,7 +321,7 @@ func runAccountAdd(x *invocation) error {
 	if !cred.ValidID(id) {
 		return usageError{fmt.Sprintf("account ID %q is not valid: use 1 to 128 letters, digits, dots, underscores or hyphens, starting with a letter or digit and not ending with a dot (--id)", id)}
 	}
-	lines := newLineReader(x.stdin, x.terminal(), x.stderr)
+	lines := x.lines()
 	defer lines.close()
 	in := signInInputs{vals: maps.Clone(x.opts.input.values), skipOptional: method.Kind == protocol.LoginBrowser}
 	input, ended, err := x.startInputs(method.Inputs, in, lines)
@@ -337,14 +364,14 @@ func runAccountLogin(x *invocation) error {
 	if err != nil {
 		return err
 	}
-	method, err := pickMethod(offered, x.opts.method, id)
+	method, err := x.pickMethod(offered, id)
 	if err != nil {
 		return err
 	}
 	if err := refuseUnknownInputs(offered, method, x.opts.input.values); err != nil {
 		return err
 	}
-	lines := newLineReader(x.stdin, x.terminal(), x.stderr)
+	lines := x.lines()
 	defer lines.close()
 	in := signInInputs{vals: maps.Clone(x.opts.input.values), kept: settingsKeys(accounts.Accounts[i].Settings), skipOptional: method.Kind == protocol.LoginBrowser}
 	input, ended, err := x.startInputs(method.Inputs, in, lines)
@@ -406,7 +433,7 @@ func runAccountFinish(x *invocation) error {
 	if x.opts.noWait {
 		return x.finishOnce(l, body, given, done)
 	}
-	lines := newLineReader(x.stdin, x.terminal(), x.stderr)
+	lines := x.lines()
 	defer lines.close()
 	x.joinedLogin = true
 	answered := ""
@@ -1596,7 +1623,7 @@ func (x *invocation) readSecretValue(name string) (string, error) {
 	if x.json && x.tty {
 		return "", usageError{fmt.Sprintf("with --json nothing is asked on a terminal: write the value of %s on standard input", name)}
 	}
-	lines := newLineReader(x.stdin, x.terminal(), x.stderr)
+	lines := x.lines()
 	defer lines.close()
 	if err := lines.hide(name, "write it on standard input from a pipe or a file instead of this terminal"); err != nil {
 		return "", err

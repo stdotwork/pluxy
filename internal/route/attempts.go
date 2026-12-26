@@ -9,7 +9,8 @@ import (
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
-func (c *call) attempts() llm.Event {
+func (s *search) start() llm.Event {
+	c := s.c
 	accounts, creds := c.r.knownTo(c.req.Caller)
 	c.creds = creds
 	if ev := c.findTargets(accounts); ev != nil {
@@ -19,7 +20,8 @@ func (c *call) attempts() llm.Event {
 	if len(c.capable) == 0 {
 		return errorEvent(c.noTarget(accounts))
 	}
-	return newSearch(c).run()
+	s.rounded = c.r.cfg.RequestRetry != nil || slices.ContainsFunc(c.capable, func(t target) bool { return t.a.RequestRetry != nil })
+	return s.run()
 }
 
 func (c *call) findTargets(accounts []*Account) *llm.Event {
@@ -159,12 +161,12 @@ type search struct {
 	perProvider map[string]int
 	timedOut    map[string]int
 	last        *llm.Error
+	awaiting    map[string]targetKey
 }
 
 func newSearch(c *call) *search {
 	return &search{c: c,
-		rounded: c.r.cfg.RequestRetry != nil || slices.ContainsFunc(c.capable, func(t target) bool { return t.a.RequestRetry != nil }),
-		tried:   map[targetKey]bool{}, used: map[string]bool{}, limited: map[string]time.Time{}, perProvider: map[string]int{}, timedOut: map[string]int{}}
+		tried: map[targetKey]bool{}, used: map[string]bool{}, limited: map[string]time.Time{}, perProvider: map[string]int{}, timedOut: map[string]int{}}
 }
 
 func (s *search) roundsOf(a *Account) int {
@@ -198,6 +200,9 @@ type placed struct {
 
 func (s *search) placeOf(t target, now time.Time, failing *Account) placed {
 	c, r, a := s.c, s.c.r, t.a
+	if _, waiting := s.awaiting[a.ID]; waiting {
+		return placed{}
+	}
 	key, failures := a.upstreamKey(), 0
 	if failing != nil && key == failing.upstreamKey() {
 		failures = 1
@@ -418,7 +423,13 @@ func (s *search) attempt(t target) *llm.Event {
 		c.missing = last
 	}
 	if last.ProviderCode == providerWaitingForHome {
-		c.awaiting = append(c.awaiting, a.ID)
+		if s.awaiting == nil {
+			s.awaiting = map[string]targetKey{}
+		}
+		s.awaiting[a.ID] = t.key()
+		if !c.sent {
+			c.skipped = true
+		}
 	}
 	failed := llm.Tried{Account: r.state.PublicID(a.ID), Provider: a.Extension, Model: t.model, Result: ResultCode(last)}
 	c.tried = append(c.tried, triedAttempt{t.key(), failed})

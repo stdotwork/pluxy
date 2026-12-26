@@ -12,7 +12,7 @@ would, keep the evidence, and stop what you started.
 
 - Drive only a core this run started. `scripts/pv` records the processes it starts and refuses a
   core whose port belongs to any other process. Other cores may be running on the machine.
-- Run `pluxy` only through `pv cli` or `pv run`. They give it a home folder of its own; without
+- Run `pluxy` only through `pv cli`, `pv term` or `pv run`. They give it a home folder of its own; without
   them, `pluxy` finds the user's own config.
 - Never give `pluxy` a `--url`, `--config` or `--key`: it would send this run's management key to
   another server, or act on another pluxy. `pv` refuses them, except in
@@ -88,6 +88,9 @@ sign-in servers, in a network namespace that reaches nothing else.
 
 - **CLI:** `pv cli <name> -- <pluxy args>`. Check the [exit code](../../../docs/reference/cli.md) as
   well as the output, and use `--json` for assertions.
+- **What a person sees in a terminal:** `pv term <name> --size 80x24 -- <pluxy args>` runs it in tmux and
+  prints the last screen; output in a pipe is the plain form. `--keys 'Down Enter'` presses keys, `--colour`
+  keeps the colours. Look at 60, 80 and 120 columns. With no core up, it sees a computer without pluxy.
 - **Client API and anything else:** `pv run <name> -- <command>`, with `PV_BASE`, `PV_KEY` (the
   management key), `PV_CLIENT_KEY` and `PV_CONFIG` set. Single-quote shell code so that the
   variables expand inside. `curl` exits 0 on an HTTP error, so print the status:
@@ -110,7 +113,7 @@ file for the surface you changed. Testing one convenient entry point does not pr
 
 Everything lands in `$PV_RUN/evidence/`, which `pv down` keeps:
 
-- `cmd/NNN-<name>.txt`: each `pv cli` and `pv run` call with its exit code and output.
+- `cmd/NNN-<name>.txt`: each `pv cli`, `pv term` and `pv run` call with its exit code and output.
 - `panel/<journey>/`: a screenshot and an ARIA snapshot per step, and `journey.log`.
 - `core/`: core's logs, usage, state and redacted config, after `pv collect`. Run it before
   `pv down`, which deletes the harness's folder.

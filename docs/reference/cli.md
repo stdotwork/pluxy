@@ -58,8 +58,16 @@ export PLUXY_MANAGEMENT_KEY=<management key>
 pluxy status
 ```
 
+## Names
+
+Where a command takes an account, a key or a package, give its name or its ID: `pluxy off "Side project"`
+and `pluxy off side-project` are the same. When two share a name, the command lists their IDs and
+changes nothing.
+
 ## Output and prompts
 
+- On a terminal, output is laid out for its width and coloured; `NO_COLOR=1` turns colours off. In a pipe
+  or a file it is plain.
 - Results go to standard output. Errors, warnings and sign-in instructions go to standard error.
 - With `--json`, the result is the management API's reply, unchanged, and an error is
   `{"error": {"code": "...", "message": "..."}}` on standard error.
@@ -94,11 +102,14 @@ An extension's command exits with a code of its own.
 | Commands | What they do | Guide |
 | --- | --- | --- |
 | `pluxy setup` | Start pluxy, sign in and connect tools, step by step | [Install](../user/install.md#set-up-pluxy) |
-| `pluxy panel` | Open the web panel in your browser, signed in | [Install](../user/install.md#open-the-web-panel) |
+| `pluxy` | On a terminal, a live view of accounts, running requests and what needs you | [Accounts](../user/accounts.md#check-your-accounts) |
+| `pluxy start` | Start pluxy in the background | [Background service](../user/background-service.md) |
+| `pluxy use`, `pluxy on`, `pluxy off`, `pluxy refresh` | Choose the account that goes first, turn accounts on and off, read what is left now | [Accounts](../user/accounts.md#everyday-changes) |
+| `pluxy panel`, `pluxy open` | Open the web panel in your browser, signed in | [Install](../user/install.md#open-the-web-panel) |
 | `pluxy repair` | Put right settings or a taken port that keep pluxy from starting | [Background service](../user/background-service.md#when-pluxy-does-not-start) |
 | `pluxy init`, `pluxy serve` | Write a first config; run core in the foreground | [Configuration](config.md#a-first-config) |
 | `pluxy service`, `pluxy stop`, `pluxy restart` | Keep core running, stop it, restart it | [Background service](../user/background-service.md) |
-| `pluxy status`, `pluxy glance` | Core's state; what needs you, and the quota left | [Accounts](../user/accounts.md#check-your-accounts) |
+| `pluxy status`, `pluxy glance` | The live view's contents once; what needs you, and the quota left | [Accounts](../user/accounts.md#check-your-accounts) |
 | `pluxy version`, `pluxy update`, `pluxy uninstall` | Show the version, update pluxy, remove it | [Install](../user/install.md#update-pluxy) |
 | `pluxy settings`, `pluxy config`, `pluxy reload` | Change settings, check and replace the config, go back to an earlier one | [Configuration](config.md#change-settings) |
 | `pluxy account` | Add, change, check and remove accounts | [Accounts](../user/accounts.md) |
@@ -113,5 +124,6 @@ An extension's command exits with a code of its own.
 | `pluxy ext`, `pluxy notifications`, `pluxy pieces` | Install and manage packages; what they report and show | [Extensions](../user/extensions.md), [writing one](../develop/extensions.md) |
 | `pluxy theme`, `pluxy appearance` | The look of the panel and the app | |
 | `pluxy device`, `pluxy link`, `pluxy unlink`, `pluxy home` | Link a home and its devices | [Devices](../user/devices.md) |
-| `pluxy network` | Share core with other computers | [Remote access](../user/remote-access.md) |
+| `pluxy network setup` | Open the phone and computer setup guide in the panel | [Remote access](../user/remote-access.md) |
+| `pluxy network` | Check how other computers can reach pluxy | [Remote access](../user/remote-access.md) |
 | `pluxy import`, `pluxy switch` | Bring a CLIProxyAPI setup across | [Switch from CLIProxyAPI](../user/switching-from-cliproxyapi.md) |
