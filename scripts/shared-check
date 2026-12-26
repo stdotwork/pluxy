@@ -13,4 +13,4 @@ if [[ ${shared_check_root:-} == "$common" ]]; then
 fi
 export shared_check_root="$common"
 echo "Waiting for the shared check lock in $common" >&2
-exec flock --close "$common/pluxy-check.lock" "$@"
+exec flock --close "$common/pluxy-check.lock" setpriv --pdeathsig TERM -- "$@"
