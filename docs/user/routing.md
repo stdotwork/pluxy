@@ -125,6 +125,11 @@ models, whose router picks a real model for each request; `pluxy model list` mar
 
 ## When an account fails
 
+On a linked computer, pluxy can wait for your home to renew a sign-in. The request keeps its
+place in the fallback chain. Waiting uses no try, but sending the request with the new sign-in
+counts toward the same `routing.max_attempts` limit. If the provider refuses the new sign-in too,
+pluxy stops trying that account for this request.
+
 - **Rate limits and used-up quota**: the account rests until the time the provider gave, then serves
   again. pluxy reads each account's usage regularly, so a reset is noticed.
 - **Server errors and timeouts**: the account rests for a moment, from 1 second to 1 minute,
