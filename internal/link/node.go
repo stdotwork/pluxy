@@ -713,7 +713,7 @@ func (n *Node) drop(l *homeLink, ended management.LinkEnded) error {
 	n.link, n.connection, n.lastErr, n.homeVer, n.trouble = nil, "", "", "", nil
 	n.keys.drop()
 	n.settings.drop()
-	n.usage.drop()
+	n.usage.leave()
 	home := management.LinkHome{CoreID: l.HomeID, Name: l.HomeName, Address: l.Address}
 	ended.At, ended.Home = second(n.now()), &home
 	n.setEnded(&ended)

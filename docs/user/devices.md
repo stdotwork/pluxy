@@ -381,7 +381,7 @@ pluxy unlink
 
 The device tells the home to forget it and goes back to standalone. It drops the home's accounts,
 keys and settings at once, and its own settings apply again. Usage records not yet sent stay in the
-device's own usage. If the home does not answer within 5 seconds, the device unlinks anyway, and the home
+device's own usage, and reach the home if you link the device to it again. If the home does not answer within 5 seconds, the device unlinks anyway, and the home
 lists it until you remove it there. `pluxy unlink` also withdraws a request still waiting.
 
 ## Move the home to another computer
