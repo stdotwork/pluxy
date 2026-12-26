@@ -382,6 +382,11 @@ never a prompt, reply, header, key or client address. Records wait on the device
 offline and are sent when it reconnects. On your home, `pluxy usage --by device` and
 `pluxy usage events --device <name>` read them. Request logs stay on the device.
 
+To check for a log, open the request in **Requests** on your home. Copy the trace ID below the name
+of the computer that handled it. On that computer, open **Requests** → **Request logs**, paste the
+ID and choose **Open**, or run `pluxy log request <trace>`. [What pluxy logs](usage.md#find-a-request) depends on
+that computer’s settings.
+
 ## While your home is offline
 
 A device keeps serving with the credentials it already has. When a lent token expires, or the

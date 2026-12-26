@@ -276,9 +276,13 @@ test("a trace with no log says what pluxy keeps and where to switch more on", as
   await openPanel(page, core, `/panel/#/failed-requests/${UNKNOWN_TRACE}`);
   await signIn(page, core);
   const detail = page.getByRole("complementary", { name: `Details: ${UNKNOWN_TRACE}` });
-  await expect(detail).toContainText(
-    "No log is kept for this request. pluxy keeps logs of its latest requests that failed at an account, and of every request only while Log every request is on.",
+  await expect(detail).toContainText("No log found on this computer.");
+  await expect(detail).toContainText("Log every request");
+  await expect(detail.getByRole("link", { name: "Find request" })).toHaveAttribute(
+    "href",
+    `#/requests?trace=${UNKNOWN_TRACE}`,
   );
+  await expect(detail.getByRole("button", { name: "Copy trace ID" })).toBeVisible();
   await detail.getByRole("link", { name: "Logging settings", exact: true }).click();
   await expect(page).toHaveURL(/#\/settings\/logging$/);
   const requestLog = page.getByRole("switch", { name: "Log every request", exact: true });
@@ -379,7 +383,7 @@ for (const theme of THEMES) {
         await shot(page, "logs-bad-trace");
         await page.getByLabel("Trace ID", { exact: true }).fill(UNKNOWN_TRACE);
         await page.getByRole("button", { name: "Open", exact: true }).click();
-        await expect(page.getByText("No log is kept for this request.", { exact: false })).toBeVisible();
+        await expect(page.getByText("No log found on this computer.", { exact: false })).toBeVisible();
         await fits(page);
         await shot(page, "logs-no-log");
         await goTo(page, "General");

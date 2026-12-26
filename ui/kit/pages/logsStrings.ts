@@ -39,7 +39,9 @@ export const t = strings("logs", {
   clearFailed: "Could not clear the log: {error}",
   turnOnFailed: "Could not turn on file logging: {error}",
 
-  everyRequest: "Log every request is on, so pluxy keeps too many logs to list. Open one by its trace ID.",
+  local: "Request logs stay on the computer that handled the request.",
+  findRequest: "Find request",
+  everyRequest: "Log every request is on. These logs are available by trace ID only.",
   traceId: "Trace ID",
   open: "Open",
   copyTrace: "Copy trace ID",
@@ -56,7 +58,7 @@ export const t = strings("logs", {
   opening: "Opening this log…",
   logOf: "Log of {trace}",
   missing:
-    "No log is kept for this request. pluxy keeps logs of its latest requests that failed at an account, and of every request only while Log every request is on.",
+    "No log found on this computer. Check where the request ran. By default, pluxy keeps only recent failures at an account. Log every request applies to future requests.",
   tooBig:
     "This log is over 2 MiB, too big to show or download here. It is in pluxy's logs folder on the computer pluxy runs on.",
   badTrace: "That is not a trace ID. It looks like {example}.",

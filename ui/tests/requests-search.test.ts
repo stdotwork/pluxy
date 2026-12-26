@@ -34,6 +34,14 @@ test("a search matches the model, account, tool, provider, endpoint and trace ID
   expect(find("gemini")).toBe(false);
 });
 
+test("a computer matches its displayed name, never its hidden name or internal ID", () => {
+  const remote = event({ device: "opaque-device-id", device_name: "My laptop" });
+  const display = { ...shown, computer: "M***p" };
+  expect(matchesSearch(remote, "m***p", display, name)).toBe(true);
+  expect(matchesSearch(remote, "laptop", display, name)).toBe(false);
+  expect(matchesSearch(remote, "opaque-device-id", display, name)).toBe(false);
+});
+
 test("every word must match, in any order, and an empty search matches everything", () => {
   expect(find("zed sonnet")).toBe(true);
   expect(find("zed gemini")).toBe(false);

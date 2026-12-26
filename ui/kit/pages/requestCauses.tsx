@@ -5,6 +5,7 @@ import { Icon } from "../icons";
 import { FAILURE_GROUPS, type FailureGroup, failureGroupOf, failureGroupWord } from "../states";
 import { strings } from "../strings";
 import { clockText, parseTime } from "../time";
+import { onAnotherComputer } from "./activity";
 
 const t = strings("requests.causes", {
   title: "Why they failed",
@@ -27,7 +28,7 @@ const t = strings("requests.causes", {
   "do.invalid_request": "The provider refused what the tool sent. Open a request to read why.",
   "do.unsupported": "The provider cannot do what the tool asked for. Pick another model in the tool.",
   "do.providerStopped": "The provider's extension stopped in the middle. See if it runs now.",
-  "do.internal": "Something went wrong in pluxy. Its log says what.",
+  "do.internal": "Check pluxy’s log on the computer that handled the request.",
   more: { one: "Show 1 more cause", other: "Show {count} more causes" },
   openAccount: "Open account",
   openAccounts: "Open Accounts",
@@ -42,6 +43,7 @@ export interface Cause {
   group: FailureGroup;
   count: number;
   newest?: UsageEvent;
+  remote?: boolean;
   accounts: string[];
   models: string[];
 }
@@ -53,6 +55,7 @@ export function causesOf(events: readonly UsageEvent[]): Cause[] {
     if (!group) continue;
     const cause = causes.get(group) ?? { group, count: 0, newest: e, accounts: [], models: [] };
     cause.count++;
+    if (onAnotherComputer(e)) cause.remote = true;
     if (e.account && !cause.accounts.includes(e.account)) cause.accounts.push(e.account);
     if (e.model && !cause.models.includes(e.model)) cause.models.push(e.model);
     causes.set(group, cause);
@@ -82,7 +85,7 @@ const PLACES = {
 
 function wayOut(cause: Cause, idOf: (account: string) => string) {
   const where = WHERE[cause.group];
-  if (!where) return undefined;
+  if (!where || (where === "logs" && cause.remote)) return undefined;
   const [only, second] = cause.accounts;
   if (where === "accounts" && only !== undefined && second === undefined)
     return { label: t("openAccount"), href: `#/accounts/${encodeURIComponent(idOf(only))}` };

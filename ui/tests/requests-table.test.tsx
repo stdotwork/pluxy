@@ -53,6 +53,13 @@ async function table(events: UsageEvent[], more: { expanded?: number; priced?: b
   return { ...page, show, rows, opened, toggled };
 }
 
+test("a linked request still names the computer when no tool name came through", async () => {
+  const page = await table([
+    event(1, 0, { key_id: undefined, label: undefined, device: "opaque-id", device_name: "Study laptop" }),
+  ]);
+  expect(page.rows()[0]?.text[1]).toBe("Study laptop");
+});
+
 const click = (node: FakeNode | undefined) => node?.dispatchEvent(new Event("click"));
 
 test("repeated requests are one row with a count, sums and an average; opening it lists each one", async () => {

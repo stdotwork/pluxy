@@ -264,7 +264,7 @@ export function withSearch(query: string, search: string): string {
 export function matchesSearch(
   event: UsageEvent,
   search: string,
-  shown: { model: string; account?: string; source?: string },
+  shown: { model: string; account?: string; source?: string; computer?: string },
   providerName: (extension: string) => string,
 ): boolean {
   const terms = search.toLowerCase().split(/\s+/).filter(Boolean);
@@ -274,6 +274,7 @@ export function matchesSearch(
     shown.model,
     shown.account,
     shown.source,
+    shown.computer,
     event.provider,
     event.provider ? providerName(event.provider) : undefined,
     event.endpoint,
@@ -530,7 +531,14 @@ export function detourOf(e: UsageEvent): string | undefined {
   return undefined;
 }
 
-export function traceMode(e: Pick<UsageEvent, "failed">, requestLog: boolean | undefined): "link" | "text" {
+export const onAnotherComputer = (e: Pick<UsageEvent, "device" | "device_name">) =>
+  !!(e.device || e.device_name);
+
+export function traceMode(
+  e: Pick<UsageEvent, "failed" | "device" | "device_name">,
+  requestLog: boolean | undefined,
+): "link" | "text" | "remote" {
+  if (onAnotherComputer(e)) return "remote";
   return e.failed || requestLog === true ? "link" : "text";
 }
 

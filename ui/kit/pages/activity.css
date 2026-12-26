@@ -1259,6 +1259,17 @@
     gap: calc(var(--s) * 1.5);
   }
 
+  .request-remote {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s);
+    padding: calc(var(--s) * 3);
+    border-radius: var(--r-card);
+    background: var(--px-color-row-hover);
+    font-size: var(--px-font-size-small);
+    overflow-wrap: anywhere;
+  }
+
   .req-pane .request-story {
     display: grid;
     gap: calc(var(--s) * 2);

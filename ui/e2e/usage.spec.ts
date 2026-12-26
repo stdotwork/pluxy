@@ -218,9 +218,9 @@ test("Requests opens one request from an address, and says when it is no longer 
   const line = row(page, trace.ok ?? "").getByRole("button", { expanded: true });
   await expect(line).toBeVisible();
   await expect(line).toBeFocused();
-  await expect(page.getByText("That request is no longer kept.")).toHaveCount(0);
+  await expect(page.getByText("Request not found in recent history on this computer.")).toHaveCount(0);
   await page.goto(`${core.base}/panel/#/requests?trace=no-such-request`);
-  await expect(page.getByText("That request is no longer kept.")).toBeVisible();
+  await expect(page.getByText("Request not found in recent history on this computer.")).toBeVisible();
   await expect(rows(page)).toHaveCount(3);
   await page.goto(`${core.base}/panel/#/requests`);
   await expect(page.getByRole("heading", { level: 1, name: "Requests", exact: true })).toBeVisible();

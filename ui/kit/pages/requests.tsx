@@ -115,7 +115,8 @@ const t = strings("requests", {
   endMatching: "That is every matching request pluxy keeps, back to {when}.",
   endToday: "{time} today",
   endUsage: "Usage counts older ones.",
-  gone: "That request is no longer kept.",
+  checkComputer: "Check the trace ID and try the computer that handled the request.",
+  gone: "Request not found in recent history on this computer.",
   lost: {
     one: "pluxy could not save {count} request to disk since it started. They show here until pluxy restarts.",
     other:
@@ -713,6 +714,7 @@ export function RequestsPage() {
       search,
       {
         model: p.text(e.model),
+        computer: p.id(e.device_name),
         account: e.account ? naming.byId(e.account, e.account_name) : undefined,
         source: requestSource({
           event: e,
@@ -840,12 +842,14 @@ export function RequestsPage() {
           {stale}
           <StatePane
             kind="empty"
-            title={t("noRecent")}
-            secondary={counted ? undefined : { label: t("connect"), href: "#/tools" }}
+            title={t(gone ? "gone" : "noRecent")}
+            secondary={counted || gone ? undefined : { label: t("connect"), href: "#/tools" }}
           >
-            {counted
-              ? rich(t("olderCounted"), { usage: <a href="#/usage">{t("usage")}</a> })
-              : t("noRecentText")}
+            {gone
+              ? t("checkComputer")
+              : counted
+                ? rich(t("olderCounted"), { usage: <a href="#/usage">{t("usage")}</a> })
+                : t("noRecentText")}
           </StatePane>
         </>
       );

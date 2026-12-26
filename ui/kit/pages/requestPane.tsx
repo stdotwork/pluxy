@@ -4,6 +4,7 @@ import type { Package } from "../api/packages";
 import type { UsageEvent } from "../api/usageEvents";
 import { Button, LinkButton, TraceId } from "../base";
 import { Slot } from "../extensions/slot";
+import { Icon } from "../icons";
 import { traceLogAddress } from "../nav";
 import { accountHref, ProviderMark, providerName, ResultMark, requestSource, timeTaken } from "../parts";
 import { exactMoney, priceLine, requestCost } from "../parts/cost";
@@ -12,7 +13,7 @@ import { failureWord } from "../states";
 import { strings } from "../strings";
 import { formatTime, fullTime, parseTime } from "../time";
 import { Facts } from "../ui";
-import { decisionOf, shortCount, whyOf } from "./activity";
+import { decisionOf, shortCount, type traceMode, whyOf } from "./activity";
 import { entryHref } from "./extensions";
 import { NoServeHelp } from "./requestNoServe";
 import { RequestTimeline } from "./requestTimeline";
@@ -66,6 +67,9 @@ const t = strings("requests.pane", {
   openAccount: "Open account",
   openAccountTitle: "Open {account}",
   openLog: "Open its log",
+  handled: "Ran on {computer}",
+  elsewhere: "Ran on another computer",
+  checkThere: "On that computer, open Requests → Request logs and paste this trace ID.",
   given: "Reason given: {reason}",
   signIn: "{fix}: {account}",
 });
@@ -138,7 +142,7 @@ export function RequestPane(props: {
   identities?: string[];
   keys?: ClientKey[];
   packages?: Package[];
-  trace: "link" | "text";
+  trace: ReturnType<typeof traceMode>;
   grab?: boolean;
   leaving?: boolean;
   onClose: () => void;
@@ -148,6 +152,7 @@ export function RequestPane(props: {
   const reasonGiven = p.masker(props.identities);
   const ref = useRef<HTMLElement>(null);
   const e = props.event;
+  const logHref = e.id && props.trace === "link" ? traceLogAddress(e.id) : undefined;
   const name = props.name;
   const story = whyOf(e, name);
   const took = timeTaken(e.latency_ms);
@@ -231,6 +236,20 @@ export function RequestPane(props: {
           </a>
         )}
       </div>
+      {props.trace === "remote" && (
+        <div class="request-remote">
+          <strong class="request-provider">
+            <Icon name="computer" size={16} />
+            {e.device_name ? t("handled", { computer: p.id(e.device_name) }) : t("elsewhere")}
+          </strong>
+          {e.id && (
+            <>
+              <span>{t("checkThere")}</span>
+              <TraceId id={e.id} />
+            </>
+          )}
+        </div>
+      )}
       <div class="request-story" data-part="request-story">
         {decision && <p class="request-decision">{decision}</p>}
         {lines.map((line) => (
@@ -270,9 +289,9 @@ export function RequestPane(props: {
           </LinkButton>
         </p>
       )}
-      {(story.next?.kind === "log" || (story.next?.kind === "signIn" && !signIn)) && e.id && (
+      {(story.next?.kind === "log" || (story.next?.kind === "signIn" && !signIn)) && logHref && (
         <p class="request-next">
-          <LinkButton size="small" href={traceLogAddress(e.id)}>
+          <LinkButton size="small" href={logHref}>
             {t("openLog")}
           </LinkButton>
         </p>
@@ -365,9 +384,7 @@ export function RequestPane(props: {
           [t("price"), priceLine(e)],
           [
             t("trace"),
-            e.id && (
-              <TraceId id={e.id} href={props.trace === "text" ? undefined : traceLogAddress(e.id)} compact />
-            ),
+            e.id && props.trace !== "remote" ? <TraceId id={e.id} href={logHref} compact /> : undefined,
           ],
         ]}
       />

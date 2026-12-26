@@ -159,7 +159,9 @@ Open a request to see what happened to it: each account pluxy tried, how
 long it took and what it came to, when the first word arrived, and why pluxy chose the account that
 answered.
 
-To see a logged request in full, open **Request logs** on Requests, or give its trace ID:
+Request logs stay on the computer that handled the request. For a [linked computer](devices.md#usage),
+copy the trace ID from **Requests** on your home. On the computer that handled the request, paste the
+ID in **Requests** → **Request logs** and choose **Open**, or run the following command.
 
 ```bash
 pluxy log request <trace>

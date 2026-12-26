@@ -338,6 +338,8 @@ test("a request with no attempt and nothing left out says what went wrong, by it
 });
 
 test("a failed request's trace links to its log; one that succeeded links only while every request is logged", () => {
+  expect(traceMode({ failed: true, device: "id" }, false)).toBe("remote");
+  expect(traceMode({ failed: false, device_name: "Desk" }, true)).toBe("remote");
   expect(traceMode({ failed: true }, false)).toBe("link");
   expect(traceMode({ failed: true }, undefined)).toBe("link");
   expect(traceMode({ failed: false }, true)).toBe("link");

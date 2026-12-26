@@ -102,7 +102,7 @@ function AskedCells(props: {
   return (
     <>
       <td class="req-tool" title={[source?.name, computer].filter(Boolean).join(" · ")}>
-        {source && (
+        {source ? (
           <>
             <SourceMark event={e} keys={names.keys} name={source.name} kind={source.kind} />
             <span class="req-source" data-part="request-source">
@@ -110,6 +110,8 @@ function AskedCells(props: {
               {computer && <span class="on-computer"> {computer}</span>}
             </span>
           </>
+        ) : (
+          computer && <span class="req-source">{computer}</span>
         )}
       </td>
       <td class="req-model">

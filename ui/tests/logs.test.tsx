@@ -384,7 +384,7 @@ test("turning file logging on shows why it failed under the button, and can be p
 });
 
 test("with Log every request on, Request logs says why its list is empty and how to open a log", async () => {
-  const words = "Log every request is on, so pluxy keeps too many logs to list. Open one by its trace ID.";
+  const words = "Log every request is on. These logs are available by trace ID only.";
   const settings = (requestLog: boolean): Reply<unknown> => ({
     status: 200,
     body: { logs: { request_log: requestLog } },
@@ -392,6 +392,9 @@ test("with Log every request on, Request logs says why its list is empty and how
   const on = world((c) => (c.path === "/settings" ? settings(true) : undefined));
   const a = await on.mount("failed");
   expect(a.text()).toContain(words);
+  expect(a.text()).not.toContain("No logs to list.");
+  expect(links(a.root, "See all requests").map((l) => attribute(l, "href"))).toEqual(["#/requests"]);
+  expect(a.text()).toContain("Request logs stay on the computer that handled the request.");
   const empty = withPart(a.root, "empty")[0] as FakeNode;
   expect(links(empty, "Logging settings").map((l) => attribute(l, "href"))).toEqual([
     "#/settings/logging?show=logs.request_log",
@@ -402,6 +405,7 @@ test("with Log every request on, Request logs says why its list is empty and how
   const off = world((c) => (c.path === "/settings" ? settings(false) : undefined));
   const b = await off.mount("failed");
   expect(b.text()).toContain("No logs to list.");
+  expect(b.text()).toContain("Request logs stay on the computer that handled the request.");
   expect(b.text()).toContain("A request pluxy turned away itself has only a line in pluxy's log.");
   expect(b.text()).not.toContain(words);
 });
@@ -776,9 +780,13 @@ test("a trace that has no log, and one that is too big, say so", async () => {
       : undefined,
   );
   const a = await missing.mount("failed");
-  expect(notices(a.root)).toEqual([
-    "No log is kept for this request. pluxy keeps logs of its latest requests that failed at an account, and of every request only while Log every request is on. Logging settings",
+  const detail = withPart(a.root, "detail")[0] as FakeNode;
+  expect(notices(detail).join(" ")).toContain("No log found on this computer.");
+  expect(notices(detail).join(" ")).toContain("Log every request");
+  expect(links(detail, "Find request").map((l) => attribute(l, "href"))).toEqual([
+    `#/requests?trace=${TRACE}`,
   ]);
+  expect(hasButton(detail, "Copy trace ID")).toBe(true);
   await a.unmount();
   unmounts.pop();
   restoreDom();

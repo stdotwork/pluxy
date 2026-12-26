@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type ErrorLogFile, type LogContent, problem } from "../api";
 import { Button, Empty as EmptyState, LinkButton } from "../base";
 import { TRACE_LOG_ADDRESS, traceLogAddress } from "../nav";
-import { Phases } from "../parts";
+import { Phases, requestHref } from "../parts";
 import { useKnownNames, usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
 import { useSave } from "../save";
@@ -18,8 +18,9 @@ import { pageTitle } from "./titles";
 const e = strings("logs.failedEmpty", {
   whenOne:
     "The full text of a request that failed at an account is kept here, newest first. A request pluxy turned away itself has only a line in pluxy's log.",
-  byTrace: "Every request has a trace ID in its details. Paste it above to read its log.",
+  byTrace: "Copy a trace ID from a request on this computer and paste it above.",
   openRequests: "See failed requests",
+  openAll: "See all requests",
 });
 
 export interface OpenTrace {
@@ -118,7 +119,10 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
   return (
     <>
       <div class="logs-failed-head">
-        <div class="logs-failed-intro">{everyRequest && <p class="muted">{t("everyRequest")}</p>}</div>
+        <div class="logs-failed-intro">
+          <p class="muted">{t("local")}</p>
+          {everyRequest && <p class="muted">{t("everyRequest")}</p>}
+        </div>
         <form
           class="logs-trace-form"
           onSubmit={(e) => {
@@ -156,12 +160,12 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
             empty={
               <EmptyState
                 icon="checkCircle"
-                question={t("none")}
+                question={t(everyRequest ? "findRequest" : "none")}
                 sentence={e(everyRequest ? "byTrace" : "whenOne")}
                 actions={
                   <>
-                    <LinkButton size="small" href="#/requests?failed=1">
-                      {e("openRequests")}
+                    <LinkButton size="small" href={everyRequest ? "#/requests" : "#/requests?failed=1"}>
+                      {e(everyRequest ? "openAll" : "openRequests")}
                     </LinkButton>
                     {everyRequest && (
                       <LinkButton size="small" href={requestLogSetting}>
@@ -219,9 +223,19 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
                 <Notice tone="danger">{t("openFailed", { error: mask(view.error ?? "") })}</Notice>
               )}
               {view.state === "missing" && (
-                <Notice tone="warn">
-                  {t("missing")} <a href={requestLogSetting}>{t("settings")}</a>
-                </Notice>
+                <>
+                  <Notice tone="warn">
+                    {t("missing")} <a href={requestLogSetting}>{t("settings")}</a>
+                  </Notice>
+                  {view.trace && (
+                    <div class="actions">
+                      <LinkButton size="small" href={requestHref(view.trace)}>
+                        {t("findRequest")}
+                      </LinkButton>
+                      <CopyButton value={view.trace} label={t("copyTrace")} />
+                    </div>
+                  )}
+                </>
               )}
               {view.state === "tooBig" && <Notice tone="warn">{t("tooBig")}</Notice>}
               {view.content && (

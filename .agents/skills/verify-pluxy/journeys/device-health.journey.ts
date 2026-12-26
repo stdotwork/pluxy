@@ -25,4 +25,12 @@ export default async function (j: Journey) {
     await page.getByRole("link", { name: "See failed requests" }).click();
     await expect(page.getByText("Model not served").filter({ visible: true }).first()).toBeVisible();
   });
+  await step("request-log", async () => {
+    await page.locator('[data-part="request-row"]').click();
+    const request = page.locator('[data-part="detail"]');
+    await expect(request).toContainText("Ran on device-1");
+    await expect(request).toContainText("Requests → Request logs");
+    await expect(request.getByRole("button", { name: /^Copy trace ID / })).toBeVisible();
+    await expect(request.locator('a[href^="#/failed-requests/"]')).toHaveCount(0);
+  });
 }

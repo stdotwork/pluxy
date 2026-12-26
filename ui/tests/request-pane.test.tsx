@@ -2,6 +2,8 @@ import { expect, test } from "bun:test";
 import type { ComponentChildren } from "preact";
 import { renderToString } from "preact-render-to-string";
 import type { ActiveRequest, UsageEvent } from "../kit/api";
+import { traceMode } from "../kit/pages/activity";
+import { causesOf, RequestCauses } from "../kit/pages/requestCauses";
 import { RequestLines } from "../kit/pages/requestLines";
 import { RequestPane, type SignIn } from "../kit/pages/requestPane";
 import { attemptsOf } from "../kit/pages/requestTimeline";
@@ -51,7 +53,7 @@ function Pane(props: {
         editable={() => true}
         signIn={props.signIn ?? (() => undefined)}
         identities={props.identities}
-        trace={props.trace ?? "link"}
+        trace={props.trace ?? traceMode(props.e, true)}
         onClose={() => {}}
       />
     </KitContext.Provider>
@@ -213,8 +215,55 @@ test("an attempt pluxy did not time is listed with no bar, and a request no acco
 test("an opened request's trace is a link to its log, or copyable text only when the page says so", () => {
   expect(renderToString(<Pane e={event()} />)).toContain('href="#/failed-requests/trace-abc"');
   const text = renderToString(<Pane e={event()} trace="text" />);
-  expect(text).not.toContain('href="#/settings/logging/');
+  expect(text).not.toContain('href="#/failed-requests/');
   expect(text).toContain('data-part="trace-id"');
+});
+
+test("linked requests keep the trace copyable and point to the computer that handled them", () => {
+  const device = { device: "opaque-device-id", device_name: "Study laptop" };
+  for (const e of [
+    event(device),
+    untried(device),
+    untried({ ...device, left_out: [{ account: "acc_a", state: "needs_login" }] }),
+  ]) {
+    const html = renderToString(<Pane e={e} />);
+    expect(html).not.toContain("#/failed-requests/");
+    expect(shown(html)).toContain("Study laptop");
+    expect(shown(html)).toContain("Requests → Request logs");
+    expect(html).toContain('aria-label="Copy trace ID trace-abc"');
+    const masked = hidden(<Pane e={e} />);
+    expect(masked).not.toContain("Study laptop");
+    expect(masked).not.toContain(device.device);
+    expect(masked).toContain("Requests → Request logs");
+  }
+  const unnamed = renderToString(<Pane e={untried({ device: device.device })} />);
+  expect(unnamed).not.toContain(device.device);
+  expect(unnamed).toContain("another computer");
+  expect(unnamed).not.toContain("#/failed-requests/");
+});
+
+test("a group with failures on other computers does not send everyone to this computer's log", () => {
+  const local = untried({ error_code: "internal" });
+  const remote = { ...local, device: "computer-id" };
+  const render = (...events: UsageEvent[]) =>
+    renderToString(
+      <RequestCauses
+        causes={causesOf(events)}
+        counted={events.length}
+        capped={false}
+        now={NOW}
+        accountName={nameOf}
+        modelName={nameOf}
+        idOf={nameOf}
+        onPick={() => {}}
+      />,
+    );
+  expect(render(local)).toContain('href="#/logs"');
+  for (const events of [[remote], [local, remote], [remote, local]]) {
+    const html = render(...events);
+    expect(html).not.toContain('href="#/logs"');
+    expect(plain(html)).toContain("computer");
+  }
 });
 
 const inHours = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
