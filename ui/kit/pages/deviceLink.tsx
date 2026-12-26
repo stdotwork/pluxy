@@ -751,23 +751,29 @@ function HomeMoved(props: { home: string; reload: () => void }) {
   const { api } = useKit();
   const [address, setAddress] = useState("");
   const [missing, setMissing] = useState(false);
-  const [other, setOther] = useState(false);
+  const [conflictingCode, setConflictingCode] = useState<string>();
+  const revision = useRef(0);
   const input = readLinkInput(address);
   const act = useLinkRun(props.reload, linkFailure(input.joins));
   const submit = async (e: Event) => {
     e.preventDefault();
+    if (act.busy) return;
     setMissing(!input.address);
-    setOther(false);
+    setConflictingCode(undefined);
     if (!input.address) return;
+    const submitted = revision.current;
     const r = await act.run(() => api.linkToHome(input.address));
     if (r && input.joins && r.error?.code === "conflict") {
       act.clear();
-      setOther(true);
+      if (submitted === revision.current) setConflictingCode(input.address);
     }
   };
   const switchHome = async () => {
+    if (!conflictingCode || act.busy) return;
     const left = await act.run(() => api.unlink());
-    if (left && left.status < 300) await act.run(() => api.linkToHome(input.address));
+    if (!left || left.status < 200 || left.status >= 300) return;
+    setConflictingCode(undefined);
+    await act.run(() => api.linkToHome(conflictingCode));
   };
   return (
     <form class="devices-moved" onSubmit={submit}>
@@ -780,14 +786,18 @@ function HomeMoved(props: { home: string; reload: () => void }) {
           value={address}
           placeholder={t("codeOrAddressPlaceholder")}
           aria-invalid={missing ? "true" : undefined}
-          onInput={(e) => setAddress(e.currentTarget.value)}
+          onInput={(e) => {
+            revision.current++;
+            setConflictingCode(undefined);
+            setAddress(e.currentTarget.value);
+          }}
         />
       </label>
       <Button type="submit" busy={act.busy}>
         {t("useAddress")}
       </Button>
       {missing && <Notice tone="danger">{t("needsNewAddress")}</Notice>}
-      {other && (
+      {conflictingCode && (
         <div class="notice" data-tone="warn" role="alert">
           <p>{t("switchHome", { home: props.home })}</p>
           <Button variant="primary" busy={act.busy} onClick={switchHome}>

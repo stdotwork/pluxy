@@ -192,7 +192,7 @@ function world(opts: {
   let made = 0;
   const prefs = new Map<string, string>();
   const state = { devices: opts.devices, link: opts.link ?? none };
-  const answer = { shareError: opts.shareError };
+  const answer = { shareError: opts.shareError, linkError: opts.linkError, unlinkOffline: false };
   const stream: { on?: (e: CoreEvent) => void } = {};
   const reply = <T,>(status: number, body?: unknown) => ({ status, body }) as Reply<T>;
   const host: Host = {
@@ -297,8 +297,8 @@ function world(opts: {
       }
       if (method === "POST" && path === "/link") {
         if (opts.homeAnswers) await opts.homeAnswers;
-        if (opts.linkError) {
-          const e = opts.linkError;
+        if (answer.linkError) {
+          const e = answer.linkError;
           return { status: e.status, error: { code: e.code, message: e.message } } as Reply<T>;
         }
         if (state.link.state === "linked" || (body as { address: string }).address.startsWith("pxj_")) {
@@ -325,6 +325,7 @@ function world(opts: {
         return reply<T>(202, state.link);
       }
       if (method === "DELETE" && path === "/link") {
+        if (answer.unlinkOffline) return reply<T>(0);
         const was = state.link;
         state.link = {
           state: "none",
@@ -2512,24 +2513,77 @@ test("a pluxy that became the home no longer says it was unlinked from the old o
   expect(m.text()).not.toContain("was unlinked from");
 });
 
-test("a device of a lost home switches to the new one with its join code, after a question", async () => {
+async function tryNewHome(homeAnswers?: Promise<void>) {
   const w = world({
     devices: standalone(),
     link: { ...linked, connection: "offline" },
     linkError: { status: 409, code: "conflict", message: "already linked" },
+    homeAnswers,
   });
   const m = await w.mount();
-  const form = all(m.root, "form").find((f) => f.textContent.includes("New home")) as FakeNode;
-  await w.type(first(form, "input"), JOIN);
+  const form = all(m.root, "form").find((f) => f.textContent.includes("New home"));
+  if (!form) throw new Error("missing new home form");
+  const input = first(form, "input");
+  await w.type(input, JOIN);
   await w.submit(form);
+  return { w, m, form, input };
+}
+
+for (const replacement of ["http://192.168.1.99:7589", ""]) {
+  test(`changing the new home to "${replacement}" cancels the switch question`, async () => {
+    const { w, m, form, input } = await tryNewHome();
+    expect(m.text()).toContain("Switch to your new home");
+    await w.type(input, replacement);
+    expect(m.text()).not.toContain("Switch to your new home");
+    w.answer.linkError = undefined;
+    await w.submit(form);
+    expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
+    expect(posts(w, "/link")).toEqual(
+      replacement ? [{ address: JOIN }, { address: replacement }] : [{ address: JOIN }],
+    );
+  });
+}
+
+test("a late new home conflict cannot restore the question after an edit, even if undone", async () => {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const { w, m, form, input } = await tryNewHome(promise);
+  await w.type(input, "");
+  await w.type(input, JOIN);
+  await w.submit(form);
+  await w.settle(async () => resolve());
+  expect(posts(w, "/link")).toHaveLength(1);
+  expect(m.text()).not.toContain("Switch to your new home");
+  await w.submit(form);
+  expect(m.text()).toContain("Switch to your new home");
+  expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
+});
+
+test("switching to a new home waits for a successful unlink before trying the code again", async () => {
+  const { w, m } = await tryNewHome();
+  w.answer.linkError = undefined;
+  w.answer.unlinkOffline = true;
+  await w.click(button(m.root, "Switch to your new home"));
+  expect(w.calls.filter((c) => c.method === "DELETE" && c.path === "/link")).toHaveLength(1);
+  expect(posts(w, "/link")).toHaveLength(1);
+  expect(w.state.link.state).toBe("linked");
+  w.answer.unlinkOffline = false;
+  await w.click(button(m.root, "Switch to your new home"));
+  expect(posts(w, "/link")).toEqual([{ address: JOIN }, { address: JOIN }]);
+  expect(w.state.link.connection).toBe("online");
+});
+
+test("a device of a lost home switches to the new one with its join code, after a question", async () => {
+  const { w, m } = await tryNewHome();
   expect(m.text()).toContain("That code is from another home than server");
   expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
+  w.answer.linkError = undefined;
   await w.click(button(m.root, "Switch to your new home"));
   expect(w.calls.filter((c) => c.path === "/link" && c.method !== "GET").map((c) => c.method)).toEqual([
     "POST",
     "DELETE",
     "POST",
   ]);
+  expect(w.state.link.connection).toBe("online");
 });
 
 test("a failed request offers a test only for an account actually lent by this home", async () => {
