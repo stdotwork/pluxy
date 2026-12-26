@@ -47,7 +47,7 @@ const t = strings("devices", {
   runningNow: "{count} running now",
   lastDay: "{count} requests in the last 24 hours",
   legend:
-    "The thicker a line, the more requests in the last 24 hours. A dot moving along it is a request running now.",
+    "Each bar shows which tools sent the last 24 hours' requests. A dot moving to your home is a request running now.",
   other: "Do you already use pluxy on another computer?",
   loading: "Reading devices…",
   failed: "Could not read this pluxy's devices",
@@ -224,7 +224,7 @@ export function DevicesPage() {
                     {rich(t("noAccounts"), { accounts: <a href="#/accounts">{t("accountsPlace")}</a> })}
                   </p>
                 ) : (
-                  <p class="dnet-caption">{t("legend")}</p>
+                  network.computers.length > 1 && <p class="dnet-caption">{t("legend")}</p>
                 )}
                 {siblings?.why === "limited" && <p class="dnet-caption">{t("limited")}</p>}
                 {siblings?.why === "older_home" && <p class="dnet-caption">{t("olderHome")}</p>}

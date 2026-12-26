@@ -526,7 +526,7 @@ export function HomePage() {
           firstBack={grouped.firstBack}
           home={linkedHome === undefined ? undefined : p.id(linkedHome)}
           running={using.running.length}
-          quiet={using.running.length === 0 && latest.data?.length === 0}
+          quiet={using.running.length === 0 && latest.data?.length === 0 && usage.data?.total_requests === 0}
           clients={setup?.found.clients}
           now={now}
         />
@@ -577,7 +577,6 @@ export function HomePage() {
           latest={latest}
           running={using.running}
           names={{ account: naming.byId, keys, packages }}
-          clients={setup?.found.clients}
           onRetry={again}
           now={now}
         />

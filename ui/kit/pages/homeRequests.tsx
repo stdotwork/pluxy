@@ -1,13 +1,12 @@
 import type { ComponentChildren } from "preact";
 import type { ActiveRequest } from "../api";
-import type { SetupClient } from "../api/setup";
 import type { UsageSummary } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
 import { Icon } from "../icons";
 import { tryAgainWord } from "../parts";
 import { strings } from "../strings";
 import { Button } from "../ui";
-import { type Read, toolToConnect } from "./home.helpers";
+import type { Read } from "./home.helpers";
 import { RequestLines, type RequestNames } from "./requestLines";
 
 const t = strings("home.requests", {
@@ -15,8 +14,6 @@ const t = strings("home.requests", {
   all: "All requests",
   none: "No requests yet.",
   noneKept: "No recent requests are kept.",
-  connect: "Connect {tool}",
-  connectTool: "Connect a tool",
   loading: "Loading…",
   readFailed: "Could not read the requests.",
 });
@@ -28,7 +25,6 @@ interface RequestsProps {
   latest: Read<UsageEvent[]>;
   running: ActiveRequest[];
   names: RequestNames;
-  clients?: SetupClient[];
   onRetry: () => unknown;
   now: number;
 }
@@ -62,13 +58,7 @@ function LatestOrWhy(props: RequestsProps) {
       <Quiet>{t("loading")}</Quiet>
     );
   if (props.usage.data && props.usage.data.total_requests > 0) return <Quiet>{t("noneKept")}</Quiet>;
-  const tool = props.clients && toolToConnect(props.clients);
-  return (
-    <Quiet>
-      {t("none")}{" "}
-      {tool && <a href="#/tools">{tool.name ? t("connect", { tool: tool.name }) : t("connectTool")}</a>}
-    </Quiet>
-  );
+  return <Quiet>{t("none")}</Quiet>;
 }
 
 export function HomeRequests(props: RequestsProps) {

@@ -100,25 +100,15 @@ test("only a released version older than the home's counts as old", () => {
   expect(olderThan("1.0.0", undefined)).toBe(false);
 });
 
-test("a line's width is in proportion to its requests, and the widest fits the row it leaves", () => {
-  const shape = mapShape(
-    [computer("a", { x: 400, y: 100 }), computer("b", { x: 100 }), computer("c", { y: 1 })],
-    ["x", "y"],
-    1000,
-  );
-  const width = (i: number, provider: string) =>
-    shape.flows.find((f) => f.computer === i && f.provider === provider)?.width ?? 0;
-  expect(width(0, "x") / width(1, "x")).toBeCloseTo(4, 1);
-  expect(width(0, "y")).toBeCloseTo(width(1, "x"), 1);
-  expect(width(0, "x") + width(0, "y")).toBeLessThan(shape.row);
-  expect(width(2, "y")).toBeGreaterThanOrEqual(1.5);
-  for (const p of shape.providers) expect(p.y + p.height).toBeLessThanOrEqual(shape.height);
-});
-
-test("a narrow map leaves room for the lines between the computers and the providers", () => {
-  const shape = mapShape([computer("a", { x: 1 })], ["x"], 330);
-  expect(shape.size).toBe("narrow");
-  expect(shape.computerWidth + shape.providerWidth).toBeLessThan(330 - 50);
+test("each computer's line runs from its own row up to the home's", () => {
+  const shape = mapShape([60, 60, 80]);
+  expect(shape.rows).toEqual([0, 68, 136]);
+  expect(shape.height).toBe(216);
+  expect(shape.branches.map((b) => [b.index, b.path])).toEqual([
+    [1, "M28 98 H22 Q14 98 14 90 V60"],
+    [2, "M28 176 H22 Q14 176 14 168 V60"],
+  ]);
+  expect(mapShape([60]).branches).toEqual([]);
 });
 
 test("the map keeps the home, the open computer, those with a problem and then the busiest", () => {
@@ -166,17 +156,12 @@ test("the address holds the open computer and the filter, also from the old Sett
   expect(devicesAddress("#/devices?show=nonsense").filter).toBe("all");
 });
 
-test("arrow keys move down a side and across to the nearest on the other", () => {
-  const spots = [
-    { id: "a", side: 0 as const, y: 10 },
-    { id: "b", side: 0 as const, y: 90 },
-    { id: "x", side: 1 as const, y: 20 },
-    { id: "y", side: 1 as const, y: 80 },
-  ];
-  expect(nextSpot(spots, "a", "ArrowDown")).toBe("b");
-  expect(nextSpot(spots, "b", "ArrowDown")).toBeUndefined();
-  expect(nextSpot(spots, "b", "ArrowRight")).toBe("y");
-  expect(nextSpot(spots, "x", "ArrowLeft")).toBe("a");
-  expect(nextSpot(spots, "b", "Home")).toBe("a");
-  expect(nextSpot(spots, "a", "x")).toBeUndefined();
+test("arrow keys move through the computers, then the services they use", () => {
+  const ids = ["home", "laptop", "provider:x"];
+  expect(nextSpot(ids, "home", "ArrowDown")).toBe("laptop");
+  expect(nextSpot(ids, "laptop", "ArrowRight")).toBe("provider:x");
+  expect(nextSpot(ids, "provider:x", "ArrowDown")).toBeUndefined();
+  expect(nextSpot(ids, "home", "ArrowUp")).toBeUndefined();
+  expect(nextSpot(ids, "home", "End")).toBe("provider:x");
+  expect(nextSpot(ids, "home", "x")).toBeUndefined();
 });

@@ -1,51 +1,33 @@
 @layer kit {
   .dnet {
-    position: relative;
+    display: grid;
+    gap: calc(var(--s) * 4);
     min-width: 0;
   }
 
-  .dnet-wires {
+  .dnet-tree {
+    position: relative;
+    display: grid;
+    min-width: 0;
+  }
+
+  .dnet-wires,
+  .dnet-dots {
     position: absolute;
-    inset: 0;
-    display: block;
+    top: 0;
+    left: 0;
     overflow: visible;
     pointer-events: none;
   }
 
-  .dnet-wires path {
-    fill: none;
-  }
-
   .dnet-branch {
+    fill: none;
     stroke: var(--px-color-control-border);
     stroke-width: 1.5px;
   }
 
   .dnet-branch:not([data-state="online"]) {
     stroke-dasharray: 3 4;
-  }
-
-  .dnet-flow {
-    opacity: 0.3;
-    transition: opacity 160ms;
-  }
-
-  .dnet-flow[data-running] {
-    opacity: 0.48;
-  }
-
-  .dnet-flow[data-on="true"] {
-    opacity: 0.62;
-  }
-
-  .dnet-flow[data-on="false"] {
-    opacity: 0.1;
-  }
-
-  .dnet-dots {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
   }
 
   .dnet-dot {
@@ -56,16 +38,9 @@
     height: 10px;
     border: 2px solid var(--px-color-card);
     border-radius: 999px;
+    background: var(--px-tone-good);
     offset-rotate: 0deg;
     animation: dnet-travel 2.1s linear infinite;
-  }
-
-  .dnet-dot[data-once] {
-    animation: dnet-travel 1.1s ease-in-out both;
-  }
-
-  .dnet-dot[data-on="false"] {
-    opacity: 0.35;
   }
 
   @keyframes dnet-travel {
@@ -82,7 +57,51 @@
     100% {
       offset-distance: 100%;
       scale: 0.4;
-      visibility: hidden;
+    }
+  }
+
+  .dnet-icon[data-running] > .dnet-state::after {
+    content: "";
+    position: absolute;
+    inset: -1.5px;
+    border-radius: 50%;
+    background: var(--px-tone-good);
+    animation: dnet-beat 1.8s ease-out infinite;
+  }
+
+  @keyframes dnet-beat {
+    from {
+      opacity: 0.6;
+      transform: scale(1);
+    }
+    to {
+      opacity: 0;
+      transform: scale(2.4);
+    }
+  }
+
+  .dnet-computer[data-joined] {
+    animation: dnet-join 420ms var(--px-motion-easing) both 260ms;
+  }
+
+  .dnet-branch[data-joined] {
+    stroke-dasharray: 1;
+    animation: dnet-draw 420ms var(--px-motion-easing) both;
+  }
+
+  @keyframes dnet-join {
+    from {
+      opacity: 0;
+      transform: translateX(-12px);
+    }
+  }
+
+  @keyframes dnet-draw {
+    from {
+      stroke-dashoffset: -1;
+    }
+    to {
+      stroke-dashoffset: 0;
     }
   }
 
@@ -92,14 +111,24 @@
       animation: none;
     }
 
-    .dnet-dot[data-once] {
-      display: none;
+    .dnet-icon[data-running] > .dnet-state::after,
+    .dnet-branch[data-joined] {
+      animation: none;
+    }
+
+    .dnet-computer[data-joined] {
+      animation-name: dnet-show;
+    }
+  }
+
+  @keyframes dnet-show {
+    from {
+      opacity: 0;
     }
   }
 
   .dnet-computer,
-  .dnet-provider {
-    position: absolute;
+  .dnet-service {
     box-sizing: border-box;
     margin: 0;
     border: var(--px-shape-border) solid var(--px-color-card-border);
@@ -111,49 +140,123 @@
     cursor: pointer;
     transition:
       border-color 120ms,
+      opacity 160ms,
       background 120ms;
   }
 
-  .dnet-computer:hover,
-  .dnet-provider:hover {
+  :is(.dnet-computer, .dnet-service):hover {
     border-color: color-mix(in srgb, var(--px-color-text) 28%, transparent);
   }
 
-  .dnet-computer:focus-visible,
-  .dnet-provider:focus-visible {
+  :is(.dnet-computer, .dnet-service):focus-visible {
     outline: 2px solid var(--px-color-focus);
     outline-offset: 1px;
   }
 
-  .dnet-computer[aria-pressed="true"],
-  .dnet-provider[aria-pressed="true"] {
+  :is(.dnet-computer, .dnet-service)[aria-pressed="true"] {
     border-color: var(--px-color-accent);
     box-shadow: 0 0 0 1px var(--px-color-accent);
   }
 
   .dnet-computer {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas:
-      "icon name figure"
-      "icon line hours";
-    align-content: center;
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.5fr) 96px 5.5rem;
     align-items: center;
-    column-gap: calc(var(--s) * 3);
-    row-gap: 5px;
-    padding: 0 calc(var(--s) * 3);
+    column-gap: calc(var(--s) * 4);
+    padding: 0 calc(var(--s) * 4);
+  }
+
+  .dnet-computer[data-dim] {
+    opacity: 0.45;
   }
 
   .dnet-icon {
-    grid-area: icon;
     position: relative;
     display: grid;
     place-items: center;
-    width: 32px;
-    height: 32px;
+    width: 36px;
+    height: 36px;
     border-radius: var(--px-shape-radius);
     background: var(--px-color-surface-raised);
     color: var(--px-color-text);
+  }
+
+  .dnet-who,
+  .dnet-doing {
+    display: grid;
+    min-width: 0;
+  }
+
+  .dnet-doing {
+    gap: calc(var(--s) * 1.5);
+  }
+
+  .dnet-share {
+    display: flex;
+    gap: 2px;
+    height: 6px;
+    overflow: hidden;
+    border-radius: 999px;
+  }
+
+  .dnet-share > i {
+    min-width: 3px;
+    flex-basis: 0;
+    transition: flex-grow 600ms var(--px-motion-easing);
+  }
+
+  .dnet-shares {
+    display: flex;
+    gap: calc(var(--s) * 3);
+    min-width: 0;
+    overflow: hidden;
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+    line-height: 16px;
+    white-space: nowrap;
+  }
+
+  .dnet-share-name {
+    display: inline-flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .dnet-share-name > i {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    border-radius: 2px;
+  }
+
+  .dnet-share-name > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .dnet-share-name > b,
+  .dnet-service > b {
+    color: var(--px-color-text);
+    font-weight: var(--px-font-weight-medium);
+  }
+
+  .dnet-services {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+  }
+
+  .dnet-service {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--s) * 1.5);
+    min-height: 28px;
+    padding: 0 calc(var(--s) * 2.5);
+    border-radius: 999px;
+    font-size: var(--px-font-size-small);
   }
 
   .dnet-state {
@@ -191,7 +294,6 @@
   }
 
   .dnet-name {
-    grid-area: name;
     display: flex;
     align-items: center;
     gap: calc(var(--s) * 1.5);
@@ -218,11 +320,11 @@
   }
 
   .dnet-figure {
-    grid-area: figure;
-    justify-self: end;
+    display: grid;
+    justify-items: end;
+    line-height: 1.3;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-    line-height: 1.3;
   }
 
   .dnet-figure > strong {
@@ -230,7 +332,6 @@
   }
 
   .dnet-line {
-    grid-area: line;
     display: flex;
     align-items: center;
     gap: calc(var(--s) * 2);
@@ -307,13 +408,11 @@
   }
 
   .dnet-hours {
-    grid-area: hours;
     display: flex;
-    justify-self: end;
     align-items: end;
     gap: 1px;
     width: 96px;
-    height: 18px;
+    height: 24px;
   }
 
   .dnet-hours > span {
@@ -343,75 +442,25 @@
     color: var(--px-color-accent);
   }
 
-  .dnet-provider {
-    right: 0;
-    display: flex;
-    align-items: center;
-    gap: calc(var(--s) * 2.5);
+  .dnet[data-size="narrow"] .dnet-computer {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-content: center;
+    row-gap: calc(var(--s) * 2);
+    column-gap: calc(var(--s) * 3);
     padding: 0 calc(var(--s) * 3);
-    border-inline-start: 3px solid var(--dnet-provider);
   }
 
-  .dnet-provider[data-idle] {
-    border-inline-start-color: color-mix(in srgb, var(--dnet-provider) 35%, transparent);
-  }
-
-  .dnet-provider[data-idle] strong {
-    color: var(--px-color-text-muted);
-  }
-
-  .dnet-provider-text {
-    display: grid;
-    flex: 1;
-    min-width: 0;
-    line-height: 1.35;
-  }
-
-  .dnet-provider-text > * {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .dnet-provider-text > strong,
-  .dnet-provider-count {
-    font-weight: var(--px-font-weight-strong);
-  }
-
-  .dnet-provider-count {
-    font-variant-numeric: tabular-nums;
-  }
-
-  .dnet[data-size="narrow"] .dnet-provider {
-    justify-content: center;
-    padding: 0;
-    border-inline-start-width: 2px;
-  }
-
-  .dnet:not([data-size="wide"]) .dnet-hours {
-    width: 64px;
-  }
-
-  .dnet:not([data-size="wide"]) .dnet-computer {
-    column-gap: calc(var(--s) * 2);
-    padding: 0 calc(var(--s) * 2.5);
-  }
-
-  .dnet[data-size="narrow"] .dnet-icon {
-    width: 28px;
-    height: 28px;
-  }
-
-  .dnet[data-size="narrow"] .dnet-figure > .dnet-muted {
+  .dnet[data-size="narrow"] .dnet-doing:not(:has(.dnet-share)) {
     display: none;
   }
 
-  .dnet[data-size="narrow"] .dnet-hours {
-    display: none;
+  .dnet[data-size="narrow"] .dnet-doing {
+    grid-row: 2;
+    grid-column: 1 / -1;
   }
 
-  .dnet[data-size="narrow"] .dnet-line {
-    grid-column: 2 / -1;
+  .dnet[data-size="narrow"] .dnet-computer > .dnet-hours {
+    display: none;
   }
 
   .dnet-caption {
@@ -559,8 +608,6 @@
   }
 
   .dlist-row .dnet-hours {
-    grid-area: auto;
-    justify-self: stretch;
     width: auto;
   }
 

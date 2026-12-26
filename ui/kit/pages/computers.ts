@@ -325,150 +325,33 @@ export function groupTraffic(computers: readonly Computer[]): ComputerTraffic {
   };
 }
 
-export type MapSize = "wide" | "medium" | "narrow";
-
 export interface MapShape {
-  size: MapSize;
-  width: number;
   height: number;
-  indent: number;
-  row: number;
-  computerWidth: number;
-  providerWidth: number;
   rows: number[];
-  providers: { y: number; height: number }[];
-  flows: MapFlow[];
   branches: { path: string; index: number }[];
 }
 
-export interface MapFlow extends Flow {
-  key: string;
-  computer: number;
-  target: number;
-  width: number;
-  path: string;
-}
+export const MAP_GAP = 8;
+export const MAP_INDENT = 28;
+const TRUNK = 14;
+const TURN = 8;
 
-const SIZES: Record<MapSize, { computer: (w: number) => number; provider: number; row: number }> = {
-  wide: { computer: () => 400, provider: 232, row: 72 },
-  medium: { computer: (w) => Math.round(w * 0.44), provider: 224, row: 72 },
-  narrow: { computer: (w) => w - 104, provider: 40, row: 72 },
-};
-const GAP = 10;
-const INDENT = 26;
-const TRUNK = 12;
-const PROVIDER_MIN = 52;
-const PROVIDER_GAP = 12;
-const COMPUTER_FLOW_MOST = 44;
-const PROVIDER_FLOW_MOST = 96;
-const FLOW_LEAST = 1.5;
-
-export const mapSize = (width: number): MapSize =>
-  width >= 960 ? "wide" : width >= 620 ? "medium" : "narrow";
-
-function stacked(widths: readonly number[], middle: number): number[] {
-  const total = widths.reduce((sum, w) => sum + w + 1, -1);
-  let y = middle - total / 2;
-  return widths.map((w) => {
-    const at = y + w / 2;
-    y += w + 1;
-    return at;
+export function mapShape(heights: readonly number[]): MapShape {
+  let height = -MAP_GAP;
+  const rows = heights.map((h) => {
+    const top = height + MAP_GAP;
+    height = top + h;
+    return top;
   });
-}
-
-const round = (n: number) => Math.round(n * 10) / 10;
-
-export function mapShape(
-  computers: readonly Pick<Computer, "traffic">[],
-  providers: readonly string[],
-  width: number,
-  extraRows = 0,
-): MapShape {
-  const size = mapSize(width);
-  const s = SIZES[size];
-  const computerWidth = providers.length === 0 ? Math.min(width, 400) : s.computer(width);
-  const flows = computers.map((c) => flowsOf(c).filter((f) => providers.includes(f.provider)));
-  const perProvider = providers.map((p) =>
-    flows.reduce((sum, list) => sum + (list.find((f) => f.provider === p)?.requests ?? 0), 0),
-  );
-  const perComputer = flows.map((list) => list.reduce((sum, f) => sum + f.requests, 0));
-  const scale = Math.min(
-    COMPUTER_FLOW_MOST / Math.max(1, ...perComputer),
-    PROVIDER_FLOW_MOST / Math.max(1, ...perProvider),
-  );
-  const thick = (f: Flow) => Math.max(FLOW_LEAST, f.requests * scale);
-
-  const rows = Array.from({ length: computers.length + extraRows }, (_, i) => i * (s.row + GAP));
-  const rowsHeight = rows.length * (s.row + GAP) - GAP;
-  const incoming = providers.map((p) =>
-    flows.flatMap((list, computer) => {
-      const flow = list.find((f) => f.provider === p);
-      return flow ? [{ computer, width: thick(flow) }] : [];
-    }),
-  );
-  const heights = incoming.map((list) =>
-    Math.round(
-      Math.max(size === "narrow" ? 40 : PROVIDER_MIN, 12 + list.reduce((sum, f) => sum + f.width + 1, 0)),
-    ),
-  );
-  const providersHeight =
-    heights.reduce((sum, h) => sum + h, 0) + PROVIDER_GAP * Math.max(0, heights.length - 1);
-  const height = Math.max(rowsHeight, providersHeight);
-  let y = Math.max(0, (rowsHeight - providersHeight) / 2);
-  const nodes = heights.map((h) => {
-    const at = { y: Math.round(y), height: h };
-    y += h + PROVIDER_GAP;
-    return at;
-  });
-
-  const ends = incoming.map((list, i) => {
-    const node = nodes[i];
-    const ys = stacked(
-      list.map((f) => f.width),
-      node ? node.y + node.height / 2 : 0,
-    );
-    return new Map(list.map((f, j) => [f.computer, ys[j] ?? 0]));
-  });
-  const from = computerWidth;
-  const to = width - s.provider;
-  const drawn = flows.flatMap((list, computer) => {
-    const ordered = [...list].sort((a, b) => providers.indexOf(a.provider) - providers.indexOf(b.provider));
-    const starts = stacked(ordered.map(thick), (rows[computer] ?? 0) + s.row / 2);
-    return ordered.map((f, j): MapFlow => {
-      const target = providers.indexOf(f.provider);
-      const [y0, y1] = [round(starts[j] ?? 0), round(ends[target]?.get(computer) ?? 0)];
-      const bend = round((to - from) * 0.5);
-      return {
-        ...f,
-        key: `${computer}:${f.provider}`,
-        computer,
-        target,
-        width: round(thick(f)),
-        path: `M${from} ${y0} C${from + bend} ${y0} ${to - bend} ${y1} ${to} ${y1}`,
-      };
-    });
-  });
-
+  const first = heights[0] ?? 0;
   const branches = rows.slice(1).map((top, i) => {
-    const middle = top + s.row / 2;
+    const middle = top + (heights[i + 1] ?? 0) / 2;
     return {
       index: i + 1,
-      path: `M${TRUNK} ${s.row} V${middle - 8} Q${TRUNK} ${middle} ${TRUNK + 8} ${middle} H${INDENT}`,
+      path: `M${MAP_INDENT} ${middle} H${TRUNK + TURN} Q${TRUNK} ${middle} ${TRUNK} ${middle - TURN} V${first}`,
     };
   });
-  return {
-    size,
-    width,
-    height,
-    indent: INDENT,
-    row: s.row,
-    computerWidth,
-    providerWidth: s.provider,
-    rows,
-    providers: nodes,
-    flows: drawn,
-    branches,
-  };
+  return { height: Math.max(0, height), rows, branches };
 }
 
 export interface DevicesAddress {
