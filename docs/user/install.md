@@ -188,9 +188,10 @@ other way keeps running the old version until you stop it and start it again.
 Core checks once a day whether a new release is out and logs it. It installs nothing by itself. Turn
 the check off with `pluxy settings set update.check=false`.
 
-Running `install.sh` again also updates: it swaps in the new version in one step and keeps no earlier
-version. If pluxy runs as a service, restart it afterwards with `pluxy service restart`. Run one
-installer at a time.
+Running `install.sh` again replaces the program folder and keeps no earlier version. If the installer
+finds an extra file beside the program, it stops and names the file. Move it outside `pluxy-core`
+and run the installer again. If pluxy runs as a service, restart it afterwards with
+`pluxy service restart`. Run one installer at a time.
 
 An installer stopped during the swap puts the earlier version back, or prints where it is. After a
 forced kill, the earlier version may be in `.pluxy-core.XXXXXX/previous` beside `pluxy-core`, with
