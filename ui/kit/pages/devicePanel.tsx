@@ -16,6 +16,7 @@ import { AccountChoice, AccountName, accessTitle } from "./deviceAccess";
 import { MissingProviders } from "./deviceProviders";
 import type { LentRow } from "./devices.helpers";
 import { count, HereTag, Hours, providerAccounts, StateLine } from "./devicesMap";
+import { UpdateOne } from "./deviceUpdates";
 import { runningFor, slug, useSeconds } from "./requestsRunning";
 import { ToolMark } from "./tools";
 
@@ -411,6 +412,7 @@ export function ComputerPanel(props: {
       }
     >
       {sibling ? <p class="dpane-quiet">{t("sibling")}</p> : <Trouble computer={c} reload={props.reload} />}
+      {d && <UpdateOne computer={c} reload={props.reload} />}
       {props.children}
       {c.here && !linked && <p class="dpane-quiet">{t("alone")}</p>}
       {c.here && c.isHome && linked && (

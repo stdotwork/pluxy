@@ -31,6 +31,7 @@ import { MissingProviders } from "./deviceProviders";
 import { type LentRow, linkAddress, linkingNow } from "./devices.helpers";
 import { ComputerList } from "./devicesList";
 import { count, DevicesMap } from "./devicesMap";
+import { DeviceUpdates, UpdatePermission } from "./deviceUpdates";
 import { BecomeHome, HomeCare, MoveHome, type NextCode, SignInAgain, StillHere } from "./homeFlow";
 import { LinkRequests } from "./linkRequests";
 import { SettingGroup } from "./settingGroup";
@@ -207,6 +208,11 @@ export function DevicesPage() {
             <div class="devices-split dsplit" data-open={address.pick !== undefined ? "" : undefined}>
               <div class="devices-overview dsplit-main" ref={map}>
                 <Overview network={network} linked={linked} />
+                {linked ? (
+                  <UpdatePermission link={view.link} reload={state.reload} />
+                ) : (
+                  <DeviceUpdates computers={network.computers} reload={state.reload} pick={pick} />
+                )}
                 <DevicesMap
                   network={network}
                   pick={address.pick}

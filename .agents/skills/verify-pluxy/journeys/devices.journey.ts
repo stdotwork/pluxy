@@ -21,10 +21,12 @@ export default async function (j: Journey) {
     note(core.cli("device", "list").out);
   });
   await step("provider", async () => {
+    if (!(await map.isVisible())) await page.getByRole("button", { name: "Back to the map" }).click();
     await map.locator('[data-node^="provider:"]').first().click();
     await expect(page.getByLabel(/^Details: /)).toBeVisible();
   });
   await step("usage", async () => {
+    if (!(await map.isVisible())) await page.getByRole("button", { name: "Back to the map" }).click();
     await node.click();
     await page.getByLabel(`Details: ${DEVICE}`).getByRole("link", { name: /usage/i }).click();
     await expect(page.locator('[data-part="usage-chip"]')).toContainText(DEVICE);

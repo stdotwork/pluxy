@@ -14,6 +14,23 @@ A linked device:
 
 Each device keeps the rest of its own settings, such as its address, logs and updates.
 
+## Update linked computers
+
+On each computer you want to update from home, open **Devices** and choose **Allow updates from home**
+or run `pluxy link updates allow`. This applies to the current link only. Choose **Stop updates from
+home** or run `pluxy link updates deny` to refuse future requests. Computers that use the desktop app,
+a package manager or a container still update the way you installed them.
+
+On the home, open **Devices** and expand the count of computers behind to see versions and what each
+one needs. Choose a computer and **Update pluxy**, or use **Update all** for the online computers
+that are ready. From the command line, use `pluxy device update laptop` and check progress with
+`pluxy device show laptop`. An offline computer gets no queued update.
+
+Each computer checks the latest release itself, verifies the signature and download, then restarts
+after requests finish. If the new version exits during its first minute, pluxy restores the previous
+version on the next start. A service starts it again automatically. If you run pluxy by hand, start
+it again yourself. Check **Updates** there before retrying a version that went back.
+
 ## Roles
 
 Every pluxy starts **standalone**. It becomes a home when the first device links to it, and a device

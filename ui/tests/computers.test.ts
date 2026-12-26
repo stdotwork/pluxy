@@ -14,6 +14,7 @@ import {
   withRunning,
 } from "../kit/pages/computers";
 import { nextSpot } from "../kit/pages/devicesMap";
+import { updateState } from "../kit/pages/deviceUpdates";
 import { privacyMasks } from "../kit/privacy";
 
 const link: LinkStatus = { state: "none", core_id: "c", name: "server" };
@@ -179,4 +180,26 @@ test("arrow keys move down a side and across to the nearest on the other", () =>
   expect(nextSpot(spots, "x", "ArrowLeft")).toBe("a");
   expect(nextSpot(spots, "b", "Home")).toBe("a");
   expect(nextSpot(spots, "a", "x")).toBeUndefined();
+});
+
+test("only older computers that are online, ready and willing join Update all", () => {
+  const state = (state: string, allowed = true, online = true, version = "1.0.0") =>
+    updateState(
+      computer(
+        "d",
+        {},
+        { version, device: device("d", { online, version, update: { allowed, state, latest: "1.2.0" } }) },
+      ),
+    );
+  expect(state("ready")).toBe("ready");
+  expect(state("ready", false)).toBe("disabled");
+  expect(state("ready", true, false)).toBe("offline");
+  expect(state("ready", true, true, "1.2.0")).toBeUndefined();
+  expect(state("ready", true, true, "dev")).toBeUndefined();
+  expect(state("installing")).toBe("working");
+  expect(state("refused")).toBe("refused");
+  expect(state("restored")).toBe("restored");
+  expect(state("unknown")).toBe("local");
+  expect(updateState(computer("sibling", {}, { outdated: true }))).toBeUndefined();
+  expect(updateState(computer("older", {}, { outdated: true, device: device("older") }))).toBe("local");
 });
