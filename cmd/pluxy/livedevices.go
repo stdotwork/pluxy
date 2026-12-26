@@ -39,8 +39,6 @@ func (o *overview) deviceSummary() line {
 	return text("This computer is home").say(quiet, " · ").say(plainTone, fmt.Sprintf("%d of %d online", online, len(o.devices)))
 }
 
-// Only read the core's snapshot here. Account shortcuts, including provider
-// quota reads, apply to the account view that Esc returns to.
 func (v *live) deviceKey(key string) bool {
 	switch key {
 	case "q", "Q", "\x03", "\x04":
@@ -105,7 +103,6 @@ func (v *live) deviceBody(s screen) []line {
 		return append(out, toned(quiet, "No accounts from home."))
 	}
 
-	// Keep the column headings in place above the rows and the two footer lines.
 	out = append(out, rows[0])
 	rows = rows[1:]
 	room := max(1, s.height-2-len(out))
