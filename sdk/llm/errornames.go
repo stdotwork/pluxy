@@ -25,6 +25,7 @@ var namedErrors = map[string]NamedError{
 	"context_length_exceeded": {CodeInvalidRequest, ScopeRequest, http.StatusBadRequest},
 	"rate_limit_error":        {CodeRateLimit, ScopeModel, http.StatusTooManyRequests},
 	"rate_limit_exceeded":     {CodeRateLimit, ScopeModel, http.StatusTooManyRequests},
+	"insufficient_quota":      {CodeQuota, ScopeModel, http.StatusTooManyRequests},
 	"usage_limit_reached":     {CodeQuota, ScopeModel, http.StatusTooManyRequests},
 	"api_error":               {CodeUpstream, ScopeEndpoint, http.StatusInternalServerError},
 	"server_error":            {CodeUpstream, ScopeEndpoint, http.StatusInternalServerError},
