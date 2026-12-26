@@ -19,13 +19,23 @@ type deviceLimit struct {
 }
 
 func (c *Core) approveDevice(w http.ResponseWriter, r *http.Request) {
-	var req deviceLimit
+	var req struct {
+		deviceLimit
+		GroupRevision json.RawMessage `json:"group_revision"`
+	}
 	if !respond.ReadOptional(w, r, &req) {
 		return
 	}
 	var d management.Device
 	var err error
-	if len(req.LimitedTo) == 0 {
+	if len(req.GroupRevision) != 0 {
+		var revision string
+		if len(req.LimitedTo) != 0 || json.Unmarshal(req.GroupRevision, &revision) != nil || revision == "" {
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "send a group_revision from /devices without limited_to")
+			return
+		}
+		d, err = c.home.ApproveGroup(r.PathValue("id"), revision)
+	} else if len(req.LimitedTo) == 0 {
 		d, err = c.home.Approve(r.PathValue("id"))
 	} else {
 		accounts, bad := c.chosenAccounts(req.LimitedTo)

@@ -27,6 +27,14 @@ With `pv up`, run `pv panel journeys/guest.journey.ts` to try guest access and e
 
 With a fresh `pv up-linked 3`, run `pv panel journeys/device-groups.journey.ts` to change accounts and tool keys for two computers at once. Check which keys remain with `PV_CORE=device-1 pv cli keys -- key list`.
 
+To approve into an existing group on a fresh `pv up-linked 2`, run
+`pv cli group -- device group work device-1 chatgpt --tool-keys none`, then
+`PV_CORE=device-2 pv cli leave -- unlink` and
+`PV_CORE=device-2 pv cli ask -- link <home loopback address> --no-wait` (exit 7).
+On **Overview** or **Devices**, choose **work** under **Computer group** and check both choices
+before approving. Or use `pv term approve --keys 'y Enter' -- device approve <match> --group work`.
+Check **device-2** with `account list` and `key list`. It should have **chatgpt** and no home tool keys.
+
 To test a lost connection, use the lab's control address, which `pv up-linked` prints:
 `curl -X POST <control>/home/stop`, then `/home/start`. Between the two, the device's `link status`
 says `offline` and what to check. Its requests count once after it reconnects.

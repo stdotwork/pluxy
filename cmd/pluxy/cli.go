@@ -74,7 +74,7 @@ type opts struct {
 	start, cpa                                     string
 	tools                                          stringSliceFlag
 	linkFor                                        time.Duration
-	linkName, linkAddress                          string
+	linkName, linkAddress, approveGroup            string
 	moveAccounts, deviceAccounts, groupKeys        string
 	keyEnds, keyAccounts, forKey                   string
 	computers                                      int

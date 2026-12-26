@@ -1,7 +1,10 @@
+import type { ClientKey } from "../api/config";
 import { SegmentedControl } from "../base";
 import { ProviderMark } from "../parts";
-import { accountIdentities, usePrivacy } from "../privacy";
+import { accountIdentities, type Privacy, usePrivacy } from "../privacy";
 import { strings } from "../strings";
+import { useKit, useLoad } from "../ui";
+import { Section } from "./detailPane";
 import type { LentRow } from "./devices.helpers";
 
 const t = strings("deviceAccess", {
@@ -13,12 +16,25 @@ const t = strings("deviceAccess", {
   chosenAbout: "Uses only the ones you tick. An account you add later stays off here until you tick it.",
   only: { one: "Only one account", other: "Only {count} accounts" },
   none: "No accounts",
+  keys: "Tool keys from home",
+  allKeys: "All tool keys, including new keys and guest keys.",
+  someKeys: "Only {keys}.",
+  noKeys: "No tool keys from home.",
+  newKeys: "New tool keys stay off.",
+  local: "Local keys still work.",
+  missingKey: "Removed key · {id}",
 });
 
 export const accessTitle = (): string => t("accounts");
 
 export const accessSummary = (limit: readonly string[] | undefined): string | undefined =>
   limit && (limit.length === 0 ? t("none") : t("only", { count: limit.length }));
+
+export function toolKeyName(p: Privacy, key: ClientKey | undefined, id: string) {
+  return key
+    ? [p.id(key.label), key.tools?.join(", "), p.id(key.masked)].filter(Boolean).join(" · ")
+    : t("missingKey", { id: p.id(id) });
+}
 
 export function AccountName(props: { row: LentRow }) {
   const p = usePrivacy();
@@ -78,4 +94,26 @@ export function AccountChoice(props: {
       )}
     </>
   );
+}
+
+export function ToolKeys({ ids }: { ids?: string[] | null }) {
+  return (
+    <Section title={t("keys")}>
+      {ids?.length ? <SelectedKeys ids={ids} /> : <span>{t(ids ? "noKeys" : "allKeys")}</span>}
+      <p class="dpane-quiet">
+        {ids && t("newKeys")} {t("local")}
+      </p>
+    </Section>
+  );
+}
+
+function SelectedKeys({ ids }: { ids: string[] }) {
+  const { api } = useKit();
+  const keys = useLoad("keys", api.clientKeys);
+  const p = usePrivacy();
+  const labels = ids.map((id) => {
+    const key = keys.data?.keys.find((k) => k.id === id && k.source !== "home");
+    return keys.data ? toolKeyName(p, key, id) : p.id(id);
+  });
+  return <strong class="link-request-title">{t("someKeys", { keys: labels.join(", ") })}</strong>;
 }

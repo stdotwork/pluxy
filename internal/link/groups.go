@@ -1,6 +1,7 @@
 package link
 
 import (
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -11,6 +12,45 @@ import (
 var ErrGroupKeys = errors.New("choose existing client key IDs or allow all client keys for the group")
 
 var ErrGroup = errors.New("choose a group name of up to 64 characters and computers that are not in another group")
+
+var ErrGroupChanged = errors.New("the computer group changed or no longer exists. Review the choices and select a group again")
+
+func (h *Home) approvalGroups() []management.ApprovalGroup {
+	byName := make(map[string]*management.DeviceGroup)
+	for _, d := range h.devices.list {
+		if d.Group == "" {
+			continue
+		}
+		g := byName[d.Group]
+		if g == nil {
+			g = &management.DeviceGroup{Name: d.Group, LimitedTo: d.LimitedTo, ClientKeyIDs: d.ClientKeyIDs}
+			byName[d.Group] = g
+		}
+		g.Devices = append(g.Devices, d.ID)
+	}
+	var groups []management.ApprovalGroup
+	for _, g := range byName {
+		slices.Sort(g.Devices)
+		data, _ := json.Marshal(g)
+		groups = append(groups, management.ApprovalGroup{
+			Name: g.Name, Revision: hashOf(string(data)), LimitedTo: g.LimitedTo, ClientKeyIDs: g.ClientKeyIDs,
+		})
+	}
+	slices.SortFunc(groups, func(a, b management.ApprovalGroup) int { return strings.Compare(a.Name, b.Name) })
+	return groups
+}
+
+func (h *Home) ApproveGroup(id, revision string) (management.Device, error) {
+	return h.approve(id, func(d *storedDevice) error {
+		for _, g := range h.approvalGroups() {
+			if g.Revision == revision {
+				d.Group, d.LimitedTo, d.ClientKeyIDs = g.Name, g.LimitedTo, g.ClientKeyIDs
+				return nil
+			}
+		}
+		return ErrGroupChanged
+	})
+}
 
 func (h *Home) SetGroup(group management.DeviceGroup) (management.GroupResult, error) {
 	var result management.GroupResult

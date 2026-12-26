@@ -78,6 +78,12 @@ tick only the ones you want accepted on these computers. Leave them all off to a
 keys from home. Give each tool its own key in **Tools** if you want to choose them separately.
 Anyone with a key can use it from another app. Local keys and quota keys are unaffected.
 
+When another computer asks to link, you can add it to an existing group before it connects.
+On **Overview** or **Devices**, check the match phrase and choose a **Computer group**.
+Review which accounts and tool keys it will get, including what happens to new ones.
+Choose **Approve** to apply both choices from the first connection. The computer follows later
+changes to the group. To choose accounts separately, leave **No group** selected.
+
 For a large group, search by computer name and select all shown. Clearing the search keeps your
 choices. Choose **List** and search for the group name to see its members.
 
@@ -174,6 +180,11 @@ that the phrases match, then approve on your home:
 pluxy device list                        # waiting requests and their match phrases
 pluxy device approve amber-otter-maple
 ```
+
+To join an existing group, run `pluxy device approve amber-otter-maple --group work` instead.
+The home shows the group's accounts and tool keys and asks you to confirm. If the group changes
+or disappears, the request stays open. Review the choices again. In a script, add `--yes` to
+accept the group's current choices without a prompt. Use either `--group` or `--accounts`.
 
 `pluxy link` waits for the answer and prints `linked to your home, <name>`. Ctrl-C withdraws the
 request. `pluxy device decline <match>` turns one down. A request not answered within 10 minutes, or
@@ -320,7 +331,8 @@ An account the device loses is removed there at once, or when it next connects. 
 keys it had that keep working until you replace them at the provider. An account you add to your home
 later is not among the chosen ones until you name it. Before approving, check **Devices** or run
 `pluxy device list` to see which accounts the computer will get. If it replaces a linked computer,
-approval keeps that computer's choice unless you change it. Use `--accounts all` to give it every
+approval keeps its account and tool key choices but leaves it outside the group. Choose a group
+to use that group's choices instead. Use `--accounts all` to give it every
 account your home lends or `--accounts none` to give it none. Removing the computer forgets its choice.
 A new join code can also give it a different list.
 

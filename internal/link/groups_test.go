@@ -101,3 +101,105 @@ func TestGroupToolKeysApplyLiveAndStayLimitedOutsideGroup(t *testing.T) {
 	save()
 	check("work", "play", "new")
 }
+
+func TestApprovalUsesTheGroupFromTheFirstSync(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	h := p.home
+	lendWorkAndPlay(h)
+	keys := HomeKeys{Client: []HomeKey{{ID: "build", SHA256: sumA}, {ID: "private", SHA256: sumA}}}
+	h.ShareKeys(keys)
+	if _, err := h.Open(0); err != nil {
+		t.Fatal(err)
+	}
+	other, err := h.ask(askBody{CoreID: "other", Name: "office"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.Approve(other.ID); err != nil {
+		t.Fatal(err)
+	}
+	g := management.DeviceGroup{Name: "work", Devices: []string{"other"}, LimitedTo: &[]string{"work"}, ClientKeyIDs: &[]string{"build"}}
+	if _, err := h.SetGroup(g); err != nil {
+		t.Fatal(err)
+	}
+
+	var leases leaseLog
+	p.node.OnLeases(leases.record)
+	firstKeys := make(chan []string, 1)
+	p.node.OnKeys(func(k HomeKeys) {
+		select {
+		case firstKeys <- clientIDs(k):
+		default:
+		}
+	})
+	p.link(t)
+	l := list(t, h)
+	if len(l.ApprovalGroups) != 1 || l.ApprovalGroups[0].Revision == "" {
+		t.Fatalf("approval choices: %+v", l.ApprovalGroups)
+	}
+	d, err := h.ApproveGroup(l.Requests[0].ID, l.ApprovalGroups[0].Revision)
+	if err != nil || d.Group != "work" {
+		t.Fatalf("approval: %+v, %v", d, err)
+	}
+	eventually(t, "first accounts and tool keys", func() bool {
+		_, n := leases.last()
+		return n > 0 && len(firstKeys) > 0
+	})
+	leases.mu.Lock()
+	first := idsOf(leases.sets[0])
+	leases.mu.Unlock()
+	if got := <-firstKeys; !slices.Equal(first, []string{"work"}) || !slices.Equal(got, []string{"build"}) {
+		t.Fatalf("first sync sent accounts %v, keys %v", first, got)
+	}
+	g.Devices = append(g.Devices, nodeID)
+	g.LimitedTo, g.ClientKeyIDs = &[]string{}, &[]string{}
+	if _, err := h.SetGroup(g); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "later group changes", func() bool {
+		set, n := leases.last()
+		return n > 1 && len(set) == 0 && len(p.node.HomeKeys().Client) == 0
+	})
+}
+
+func TestAReplacementJoinsAGroupOnlyWhenChosen(t *testing.T) {
+	t.Parallel()
+	h := newPair(t).home
+	if _, err := h.Open(0); err != nil {
+		t.Fatal(err)
+	}
+	ask := func(id string) string {
+		t.Helper()
+		r, err := h.ask(askBody{CoreID: id, Name: id}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.ID
+	}
+	for _, id := range []string{"office", "desk"} {
+		if _, err := h.Approve(ask(id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.SetGroup(management.DeviceGroup{Name: "Studio", Devices: []string{"office", "desk"}, LimitedTo: &[]string{"work"}, ClientKeyIDs: &[]string{}}); err != nil {
+		t.Fatal(err)
+	}
+	other := ask("laptop")
+	revision := list(t, h).ApprovalGroups[0].Revision
+	d, err := h.Approve(ask("desk"))
+	if err != nil || d.Group != "" || d.ClientKeyIDs == nil || len(*d.ClientKeyIDs) != 0 || d.LimitedTo == nil || !slices.Equal(*d.LimitedTo, []string{"work"}) {
+		t.Fatalf("default replacement: %+v %v", d, err)
+	}
+	if _, err := h.ApproveGroup(other, revision); !errors.Is(err, ErrGroupChanged) {
+		t.Fatalf("group lost a member: %v", err)
+	}
+	d, err = h.ApproveFor(ask("desk"), nil)
+	if err != nil || d.Group != "" || d.LimitedTo != nil || d.ClientKeyIDs == nil || len(*d.ClientKeyIDs) != 0 {
+		t.Fatalf("individual replacement: %+v %v", d, err)
+	}
+	d, err = h.ApproveGroup(ask("desk"), list(t, h).ApprovalGroups[0].Revision)
+	if err != nil || d.Group != "Studio" || d.LimitedTo == nil || !slices.Equal(*d.LimitedTo, []string{"work"}) {
+		t.Fatalf("group replacement: %+v %v", d, err)
+	}
+}

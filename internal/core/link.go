@@ -353,7 +353,7 @@ func writeLinkError(w http.ResponseWriter, err error, what string) bool {
 		respond.Error(w, http.StatusNotFound, "not_found", "no such "+what)
 	case errors.Is(err, link.ErrGroupKeys), errors.Is(err, link.ErrGroup), errors.Is(err, link.ErrNoName):
 		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
-	case errors.Is(err, link.ErrNameTaken), errors.Is(err, link.ErrNotPending), errors.Is(err, link.ErrIsHome), errors.Is(err, link.ErrIsNode),
+	case errors.Is(err, link.ErrGroupChanged), errors.Is(err, link.ErrNameTaken), errors.Is(err, link.ErrNotPending), errors.Is(err, link.ErrIsHome), errors.Is(err, link.ErrIsNode),
 		errors.Is(err, link.ErrLinked), errors.Is(err, link.ErrWaiting), errors.Is(err, link.ErrAsking), errors.Is(err, link.ErrNotLinked), errors.Is(err, link.ErrDeviceAway), errors.Is(err, link.ErrDeviceOld), errors.Is(err, link.ErrUpdateUnavailable), errors.Is(err, link.ErrTooManyCodes):
 		respond.Error(w, http.StatusConflict, "conflict", err.Error())
 	case errors.As(err, &he):

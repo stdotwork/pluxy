@@ -18,7 +18,7 @@ export function useRun(reload: () => void) {
     reload();
     return failed ? undefined : r.body;
   };
-  return { error, run };
+  return { error, run, clearError: () => setError(undefined) };
 }
 
 type MetaPart = [key: string, value: ComponentChildren];

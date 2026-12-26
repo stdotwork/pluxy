@@ -11,6 +11,7 @@ import type { LentRow } from "./devices.helpers";
 
 const t = strings("linkedComputer", {
   linked: "{name} is linked.",
+  joined: "Joined {group}.",
   connecting: "It connects now…",
   connected: "It is connected.",
   uses: { one: "It can use one account of this pluxy:", other: "It can use {count} accounts of this pluxy:" },
@@ -48,6 +49,7 @@ export function LinkedComputer(props: { device: Device; rows: readonly LentRow[]
         <strong>{t("linked", { name })}</strong>
       </p>
       <ul class="joined-lines">
+        {d.group && <Line done>{t("joined", { group: p.id(d.group) })}</Line>}
         <Line done={d.online}>{t(d.online ? "connected" : "connecting")}</Line>
         <Line done>
           {lent.length > 0 ? (

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -52,4 +53,56 @@ func printDeviceKeys(x *invocation, d management.Device) {
 		return
 	}
 	x.printf("tool keys from home: %s\n", x.cell(strings.Join(*d.ClientKeyIDs, ", ")))
+}
+
+func approvalAccess(ids *[]string) string {
+	switch {
+	case ids == nil:
+		return "all, including future additions"
+	case len(*ids) == 0:
+		return "none, including future additions"
+	default:
+		return "only " + strings.Join(*ids, ", ") + " (new ones stay off)"
+	}
+}
+
+func (x *invocation) approvalGroup(r management.DevicesReply, q management.LinkRequest) (string, error) {
+	name := x.opts.approveGroup
+	for _, g := range r.ApprovalGroups {
+		if g.Name != name || g.Revision == "" {
+			continue
+		}
+		if !x.opts.yes {
+			x.eprintf("%s (match %s) will join %s and follow its changes.\n", x.errCell(q.Name), x.errCell(q.Match), x.errCell(name))
+			if q.Replaces != "" {
+				x.eprintf("Approval unlinks %s.\n", x.errCell(q.Replaces))
+			}
+			x.eprintf("Accounts from home: %s\nTool keys from home: %s\n", x.errCell(approvalAccess(g.LimitedTo)), x.errCell(approvalAccess(g.ClientKeyIDs)))
+			if !x.prompts() {
+				return "", usageError{"approve with --group on a terminal, or add --yes to accept the group's current choices"}
+			}
+			if !confirm(x.stdin, x.stderr, "Approve? [y/N]: ") {
+				x.eprintf("The request is still waiting.\n")
+				return "", nil
+			}
+		}
+		return g.Revision, nil
+	}
+	for _, d := range r.Devices {
+		if d.Group == name {
+			return "", fmt.Errorf("this home does not offer group approval. Update it and try again")
+		}
+	}
+	return "", fmt.Errorf("no computer group named %q. Run pluxy device list to check", name)
+}
+
+func approvalGroupHint(r management.DevicesReply) string {
+	var names []string
+	for _, g := range r.ApprovalGroups {
+		names = append(names, g.Name)
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return "Add --group <name> to review a group's accounts and tool keys: " + joinNames(names)
 }

@@ -82,3 +82,31 @@ func TestDeviceApprovalShowsAndRespectsTheChoice(t *testing.T) {
 		t.Errorf("unconfirmed support for account choices: exit %d, %d calls, %s", code, len(calls()), errOut)
 	}
 }
+
+func TestDeviceApprovalPinsTheGroupItShows(t *testing.T) {
+	const old = `{"requests":[{"id":"r1","name":"desk","limited_to":null}],"devices":[{"name":"other","group":"Studio"}]}`
+	const current = `{"requests":[{"id":"r1","name":"desk","limited_to":null}],"approval_groups":[{"name":"Studio","revision":"seen","limited_to":["work"],"client_key_ids":["build"]}]}`
+	for _, c := range []struct {
+		devices string
+		args    []string
+		code    int
+		want    string
+	}{
+		{current, []string{"--group", "Studio", "--yes"}, 0, "Studio"},
+		{current, []string{"--group", "Studio"}, 2, "--yes"},
+		{current, []string{"--group", "Studio", "--accounts", "none"}, 2, "either"},
+		{current, []string{"--group="}, 2, "group name"},
+		{old, []string{"--group", "Studio", "--yes"}, 1, "Update"},
+		{current, []string{"--group", "missing", "--yes"}, 1, "missing"},
+	} {
+		srv, calls := fakeConfigCore(t, map[string]string{"GET /devices": c.devices, "POST /devices/requests/r1/approve": `{"device":{"name":"desk","group":"Studio","limited_to":["work"],"client_key_ids":["build"]}}`})
+		out, errOut, code := runLogs(srv, false, append([]string{"device", "approve", "desk"}, c.args...)...)
+		got := calls()
+		if code != c.code || !strings.Contains(out+errOut, c.want) || code != 0 && len(got) > 1 {
+			t.Errorf("%v: exit %d, calls %+v, %s%s", c.args, code, got, out, errOut)
+		}
+		if code == 0 && (len(got) != 2 || got[1].body != `{"group_revision":"seen"}` || !strings.Contains(out, "work") || !strings.Contains(out, "build")) {
+			t.Errorf("group approval: %+v, %s", got, out)
+		}
+	}
+}

@@ -1,12 +1,12 @@
 import { useState } from "preact/hooks";
-import type { Device, DevicesReply, LinkRequest } from "../api/devices";
-import { Button } from "../base";
+import type { ApprovalGroup, Device, DevicesReply, LinkRequest } from "../api/devices";
+import { Button, Select } from "../base";
 import { Icon } from "../icons";
 import { usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
 import { Notice, Time, useKit } from "../ui";
 import { Section } from "./detailPane";
-import { AccountChoice, accessTitle } from "./deviceAccess";
+import { AccountChoice, accessTitle, ToolKeys } from "./deviceAccess";
 import { Meta, useRun } from "./deviceParts";
 import { type LentRow, osName } from "./devices.helpers";
 import { LinkedComputer } from "./linkedComputer";
@@ -24,6 +24,13 @@ const t = strings("linkRequests", {
   none: "Gets no accounts.",
   all: "Gets every account this home lends.",
   older: "Update pluxy to choose accounts.",
+  group: "Computer group",
+  individual: "No group",
+  review: "Choose again",
+  changed: "This group changed or no longer exists. Choose again before approving.",
+  follows: "This computer will follow changes to {group}.",
+  futureAccounts: "Every account this home lends, including new accounts and API keys.",
+  newAccounts: "New accounts stay off unless added to the group.",
   approve: "Approve",
   decline: "Decline",
   wants: "{name} wants to link to this pluxy",
@@ -49,11 +56,8 @@ export function LinkRequests(props: {
             <RequestRow
               key={r.id}
               request={r}
-              limit={
-                r.limited_to === undefined
-                  ? devices.find((d) => d.id === r.core_id)?.limited_to
-                  : (r.limited_to ?? undefined)
-              }
+              groups={props.devices.approval_groups ?? []}
+              replacing={devices.find((d) => d.id === r.core_id)}
               rows={rows}
               reload={reload}
               approved={(d) => props.follow && setApproved((all) => [...all.filter((x) => x.id !== d.id), d])}
@@ -73,15 +77,21 @@ export function LinkRequests(props: {
 
 function RequestRow(props: {
   request: LinkRequest;
-  limit?: string[];
+  groups: ApprovalGroup[];
+  replacing?: Device;
   rows: readonly LentRow[];
   reload: () => void;
   approved: (device: Device) => void;
 }) {
   const { api } = useKit();
   const p = usePrivacy();
-  const { request: r } = props;
+  const { request: r, groups } = props;
+  const [revision, setRevision] = useState("");
+  const group = groups.find((g) => g.revision === revision);
+  const stale = revision !== "" && !group;
+  const showGroups = groups.length > 0 || stale;
   const older = r.limited_to === undefined;
+  const inherited = older ? props.replacing?.limited_to : (r.limited_to ?? undefined);
   const rows = props.rows.map((row) => ({
     ...row,
     name: row.name === row.id ? p.id(row.id) : `${p.id(row.name)} (${p.id(row.id)})`,
@@ -89,13 +99,19 @@ function RequestRow(props: {
   const [picked, setPicked] = useState<string[] | null>();
   const [previous, setPrevious] = useState<string[]>();
   const byId = new Map(rows.map(({ id, name }) => [id, name]));
-  const chosen = picked?.filter((id) => byId.has(id) || props.limit?.includes(id)) ?? picked;
-  const limit = chosen === undefined ? props.limit : (chosen ?? undefined);
+  const chosen = picked?.filter((id) => byId.has(id) || inherited?.includes(id)) ?? picked;
+  const limit = group
+    ? (group.limited_to ?? undefined)
+    : chosen === undefined
+      ? inherited
+      : (chosen ?? undefined);
   const names = limit?.map((id) => byId.get(id) ?? p.id(id));
   const name = p.id(r.name);
-  const { error, run } = useRun(props.reload);
+  const { error, run, clearError } = useRun(props.reload);
   const approve = async () => {
-    const answer = await run(() => api.approveRequest(r.id, chosen));
+    if (stale) return;
+    const choice = group ? { group_revision: group.revision } : chosen;
+    const answer = await run(() => api.approveRequest(r.id, choice));
     if (answer) props.approved(answer.device);
   };
   return (
@@ -116,31 +132,63 @@ function RequestRow(props: {
         <span>{t("sameWords", { name })}</span>
         <span class="devices-match">{r.match}</span>
         {r.replaces && <Notice tone="warn">{t("replaces", { name: p.id(r.replaces) })}</Notice>}
-        <Section title={accessTitle()}>
-          {older ? (
-            <Notice tone="warn">{t("older")}</Notice>
-          ) : (
-            <AccountChoice
-              rows={rows}
-              limit={limit}
-              start={previous ?? props.limit}
-              busy={false}
-              onChange={(accounts) => {
-                if (accounts) setPrevious(accounts);
-                setPicked(accounts);
+        {showGroups && (
+          <Section title={t("group")}>
+            <Select
+              label={t("group")}
+              value={revision}
+              options={[
+                { value: "", label: t("individual") },
+                ...(stale ? [{ value: revision, label: t("review"), disabled: true }] : []),
+                ...groups.map((g) => ({ value: g.revision, label: p.id(g.name) })),
+              ]}
+              onChange={(value) => {
+                clearError();
+                setRevision(value);
               }}
             />
-          )}
-          {(older || names) && (
-            <strong class="link-request-title">
-              {!names ? t("all") : names.length ? t("some", { accounts: names.join(", ") }) : t("none")}
-            </strong>
-          )}
-        </Section>
-        {error && <Notice tone="danger">{error}</Notice>}
+            {stale ? (
+              <Notice tone="warn">{t("changed")}</Notice>
+            ) : (
+              group && (
+                <p class="dpane-quiet link-request-title">{t("follows", { group: p.id(group.name) })}</p>
+              )
+            )}
+          </Section>
+        )}
+        {!stale && (
+          <>
+            <Section title={accessTitle()}>
+              {group ? (
+                !names && <span>{t("futureAccounts")}</span>
+              ) : older ? (
+                <Notice tone="warn">{t("older")}</Notice>
+              ) : (
+                <AccountChoice
+                  rows={rows}
+                  limit={limit}
+                  start={previous ?? inherited}
+                  busy={false}
+                  onChange={(accounts) => {
+                    if (accounts) setPrevious(accounts);
+                    setPicked(accounts);
+                  }}
+                />
+              )}
+              {(older || names) && (
+                <strong class="link-request-title">
+                  {!names ? t("all") : names.length ? t("some", { accounts: names.join(", ") }) : t("none")}
+                </strong>
+              )}
+              {group && names && <p class="dpane-quiet">{t("newAccounts")}</p>}
+            </Section>
+            {showGroups && <ToolKeys ids={group ? group.client_key_ids : props.replacing?.client_key_ids} />}
+          </>
+        )}
+        {error && !stale && <Notice tone="danger">{p.text(error)}</Notice>}
       </div>
       <div class="devices-actions">
-        <Button variant="primary" onClick={approve}>
+        <Button variant="primary" disabled={stale} onClick={approve}>
           {t("approve")}
         </Button>
         <Button onClick={() => run(() => api.declineRequest(r.id))}>{t("decline")}</Button>

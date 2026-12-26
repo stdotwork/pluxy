@@ -295,13 +295,21 @@ type JoinCodeReply struct {
 
 const RenewalChoices = "If another computer took over, run pluxy home move <join code>. Only if this is the only home, run pluxy home keep."
 
+type ApprovalGroup struct {
+	Name         string    `json:"name"`
+	Revision     string    `json:"revision"`
+	LimitedTo    *[]string `json:"limited_to"`
+	ClientKeyIDs *[]string `json:"client_key_ids"`
+}
+
 type DevicesReply struct {
-	RenewalPause string        `json:"renewal_pause,omitempty"`
-	Linking      Linking       `json:"linking"`
-	Devices      []Device      `json:"devices"`
-	Requests     []LinkRequest `json:"requests"`
-	Codes        []JoinCode    `json:"codes"`
-	Accounts     []LentAccount `json:"accounts"`
+	ApprovalGroups []ApprovalGroup `json:"approval_groups,omitempty"`
+	RenewalPause   string          `json:"renewal_pause,omitempty"`
+	Linking        Linking         `json:"linking"`
+	Devices        []Device        `json:"devices"`
+	Requests       []LinkRequest   `json:"requests"`
+	Codes          []JoinCode      `json:"codes"`
+	Accounts       []LentAccount   `json:"accounts"`
 	HomeAddresses
 
 	// SignInsFolder is where this core keeps its sign-ins: a copy of it brings them back with

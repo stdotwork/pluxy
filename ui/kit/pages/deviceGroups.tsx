@@ -5,7 +5,7 @@ import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Notice, useKit, useLoad } from "../ui";
 import type { Computer } from "./computers";
-import { AccountChoice } from "./deviceAccess";
+import { AccountChoice, toolKeyName } from "./deviceAccess";
 import { KeysLeft } from "./devicePanel";
 import { useRun } from "./deviceParts";
 import type { LentRow } from "./devices.helpers";
@@ -32,7 +32,6 @@ const t = strings("deviceGroups", {
   chosenKeys:
     "Only checked keys from home will work. A key can be used by more than one app. Local keys still work.",
   widen: "Some selected computers accept fewer keys today. Saving will give them all keys from home.",
-  missingKey: "Removed key · {id}",
   noKeys: "No keys from this home will work on these computers.",
   subscriptions: "Select subscriptions only",
   save: "Save group",
@@ -267,13 +266,7 @@ function ToolKeyChoices(props: { selected: string[]; change: (ids: string[]) => 
                       change(e.currentTarget.checked ? [...selected, id] : selected.filter((v) => v !== id))
                     }
                   />
-                  <span class="dpane-main">
-                    {k
-                      ? [k.label && p.id(k.label), k.tools?.join(", "), p.id(k.masked)]
-                          .filter(Boolean)
-                          .join(" · ")
-                      : t("missingKey", { id: p.id(id) })}
-                  </span>
+                  <span class="dpane-main">{toolKeyName(p, k, id)}</span>
                 </label>
               </li>
             );

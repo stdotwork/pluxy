@@ -12,6 +12,10 @@ func (o *overview) deviceLines(r management.DevicesReply, width int) []line {
 		out = append(out, problemLines([]problem{linkProblem(q)}, width)...)
 		out = append(out, nil)
 	}
+	if hint := approvalGroupHint(r); hint != "" {
+		out = append(out, text(hint).wrap(width)...)
+		out = append(out, nil)
+	}
 	if len(r.Devices) == 0 {
 		out = append(out, toned(plainTone, "No other computer is linked to this pluxy. A linked computer uses the accounts here.").wrap(width)...)
 	} else {

@@ -384,6 +384,9 @@ func (h *Home) List() (management.DevicesReply, error) {
 	defer h.mu.Unlock()
 	h.sweep()
 	out := management.DevicesReply{Linking: h.linking(), Devices: []management.Device{}, Requests: h.waiting(), Codes: h.goodCodes()}
+	if len(out.Requests) > 0 {
+		out.ApprovalGroups = h.approvalGroups()
+	}
 	for _, d := range h.devices.list {
 		out.Devices = append(out.Devices, h.view(d))
 	}
@@ -552,14 +555,17 @@ func (h *Home) Find(key string) (management.LinkRequest, bool) {
 }
 
 func (h *Home) Approve(id string) (management.Device, error) {
-	return h.approve(id, func(before *[]string) *[]string { return before })
+	return h.approve(id, nil)
 }
 
 func (h *Home) ApproveFor(id string, accounts *[]string) (management.Device, error) {
-	return h.approve(id, func(*[]string) *[]string { return accounts })
+	return h.approve(id, func(d *storedDevice) error {
+		d.LimitedTo = accounts
+		return nil
+	})
 }
 
-func (h *Home) approve(id string, limit func(before *[]string) *[]string) (management.Device, error) {
+func (h *Home) approve(id string, choose func(*storedDevice) error) (management.Device, error) {
 	if h.devices.broken != nil {
 		return management.Device{}, h.devices.broken
 	}
@@ -580,9 +586,14 @@ func (h *Home) approve(id string, limit func(before *[]string) *[]string) (manag
 	d := storedDevice{ID: r.view.CoreID, Name: r.view.Name, OS: r.view.OS, Version: r.view.Version, TokenSHA256: hashOf(token),
 		Match: r.view.Match, LinkedAt: h.stamp(), Address: r.view.Address}
 	d.Name, d.Renamed = h.nameFor(d.ID, d.Name)
-	d.LimitedTo = limit(h.devices.limitOf(d.ID))
 	if i := h.devices.index(d.ID); i >= 0 {
+		d.LimitedTo = h.devices.list[i].LimitedTo
 		d.ClientKeyIDs = h.devices.list[i].ClientKeyIDs
+	}
+	if choose != nil {
+		if err := choose(&d); err != nil {
+			return management.Device{}, err
+		}
 	}
 	if err := h.putDevices(append(h.devices.without(d.ID), d)); err != nil {
 		return management.Device{}, err

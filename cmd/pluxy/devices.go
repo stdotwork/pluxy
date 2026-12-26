@@ -39,6 +39,7 @@ func init() {
 	commandExamples["device close"] = []example{{"pluxy device close", "stop taking link requests and end every join code before the time is up"}}
 	commandExamples["device approve"] = []example{
 		{"pluxy device approve amber-otter-maple", "link the device that shows this match phrase"},
+		{"pluxy device approve amber-otter-maple --group work", "review the group's accounts and tool keys before linking"},
 		{"pluxy device approve amber-otter-maple --accounts work-claude", "link it with only this account"},
 	}
 	commandExamples["device decline"] = []example{{"pluxy device decline amber-otter-maple", "turn the request with this match phrase down"}}
@@ -107,6 +108,14 @@ func deviceCommands() []command {
 		{words: "device approve", aliases: []string{"devices approve"}, args: []string{"match"}, routes: []string{"GET /devices", "POST /devices/requests/{id}/approve"},
 			summary: "approve a link request, named by the match phrase the device shows (or its name or request ID): the device links to this pluxy",
 			flags: func(fs *flag.FlagSet, o *opts) {
+				fs.Func("group", "review and join an existing computer group by name, using its accounts and tool keys", func(v string) error {
+					if strings.TrimSpace(v) == "" {
+						return errors.New("give a group name")
+					}
+					o.approveGroup = v
+					return nil
+				})
+				fs.BoolVar(&o.yes, "yes", false, "with --group, accept the group's current choices without asking")
 				fs.Func("accounts", "the accounts it gets: all, none or IDs (id,id) (default: all, or what it got before)", o.setDeviceAccounts)
 			},
 			run: func(x *invocation) error { return runAnswer(x, "approve") }},
@@ -250,6 +259,9 @@ func runDevices(x *invocation) error {
 				rows = append(rows, []string{q.Match, x.cell(q.Name), dash(x.cell(osName(q.OS))), dash(q.Address), q.AskedAt.Local().Format(time.DateTime), dash(x.cell(q.Replaces)), x.cell(approvalAccounts(q))})
 			}
 			x.table(rows)
+			if hint := approvalGroupHint(r); hint != "" {
+				x.printf("%s\n", x.cell(hint))
+			}
 		}
 		if len(r.Accounts) > 0 && len(r.Devices) > 0 {
 			x.printf("\naccounts lent to the devices:\n")
@@ -415,6 +427,12 @@ func homeAddressHint(core string) string {
 }
 
 func runAnswer(x *invocation, verb string) error {
+	if x.opts.approveGroup != "" && x.opts.deviceAccounts != "" {
+		return usageError{"choose either --accounts or --group"}
+	}
+	if x.opts.yes && x.opts.approveGroup == "" {
+		return usageError{"--yes needs --group"}
+	}
 	var r management.DevicesReply
 	if _, err := x.client.Call(x.ctx, http.MethodGet, "/devices", nil, nil, &r); err != nil {
 		return err
@@ -444,7 +462,13 @@ func runAnswer(x *invocation, verb string) error {
 		})
 	}
 	var body any
-	if x.opts.deviceAccounts != "" {
+	if x.opts.approveGroup != "" {
+		revision, err := x.approvalGroup(r, q)
+		if err != nil || revision == "" {
+			return err
+		}
+		body = map[string]string{"group_revision": revision}
+	} else if x.opts.deviceAccounts != "" {
 		if q.DeviceLimit == nil {
 			return fmt.Errorf("the pluxy at %s does not confirm it can apply your account choice, so nothing was approved. Update it and try again", x.target.url)
 		}
@@ -457,7 +481,9 @@ func runAnswer(x *invocation, verb string) error {
 			x.printf("it took the place of %s, which is unlinked\n", x.cell(q.Replaces))
 		}
 		x.printf("%s\n", deviceGets(x, d.Device))
-		if q.DeviceLimit != nil {
+		if d.Device.Group != "" {
+			x.printf("group: %s\ntool keys from home: %s\n", x.cell(d.Device.Group), x.cell(approvalAccess(d.Device.ClientKeyIDs)))
+		} else if q.DeviceLimit != nil {
 			arg := d.Device.ID
 			if deviceArg.MatchString(d.Device.Name) {
 				arg = d.Device.Name

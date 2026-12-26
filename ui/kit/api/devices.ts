@@ -144,7 +144,15 @@ export interface JoinCodeMade {
   join: string;
 }
 
+export interface ApprovalGroup {
+  name: string;
+  revision: string;
+  limited_to: string[] | null;
+  client_key_ids: string[] | null;
+}
+
 export interface DevicesReply {
+  approval_groups?: ApprovalGroup[];
   renewal_pause?: string;
   linking: Linking;
   devices: Device[];
@@ -362,11 +370,11 @@ export const devicesApi = (host: Host) => ({
   closeLinking: () => host.call<Linking>("DELETE", "/devices/linking"),
   makeJoinCode: (ask: JoinCodeAsk) => host.call<JoinCodeMade>("POST", "/devices/codes", ask),
   revokeJoinCode: (id: string) => host.call<undefined>("DELETE", `/devices/codes/${one(id)}`),
-  approveRequest: (id: string, accounts?: string[] | null) =>
+  approveRequest: (id: string, choice?: string[] | null | { group_revision: string }) =>
     host.call<{ device: Device }>(
       "POST",
       `/devices/requests/${one(id)}/approve`,
-      accounts === undefined ? undefined : { limited_to: accounts },
+      choice === null || Array.isArray(choice) ? { limited_to: choice } : choice,
     ),
   declineRequest: (id: string) => host.call<undefined>("POST", `/devices/requests/${one(id)}/decline`),
   homeComputers: () => host.call<HomeComputers>("GET", "/link/computers"),
