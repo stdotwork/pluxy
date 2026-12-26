@@ -1522,7 +1522,8 @@ func (c *Core) Status() Status {
 		if n := c.self.undoneNotice(); n != "" {
 			undone = []string{n}
 		}
-		if notices := slices.Concat(c.stateTrouble(), cur.Config.Notices, late, undone); len(notices) > 0 {
+		s.Trouble = c.stateTrouble()
+		if notices := slices.Concat(s.Trouble, cur.Config.Notices, late, undone); len(notices) > 0 {
 			s.Notices = notices
 		}
 		for _, id := range slices.Sorted(maps.Keys(cur.exts)) {

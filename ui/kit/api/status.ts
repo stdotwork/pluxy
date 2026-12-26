@@ -36,6 +36,7 @@ export interface Status {
   can_restart?: boolean;
   starts_with_computer?: boolean;
   service_command?: string;
+  trouble?: string[];
   memory_bytes?: number;
 }
 

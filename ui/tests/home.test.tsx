@@ -680,6 +680,12 @@ describe("the page", () => {
     expect(page.text()).toContain("These tools are not set up for 127.0.0.1:39139: OpenCode.");
   });
 
+  test("Home says when pluxy cannot save, such as on a full disk", async () => {
+    const trouble = "pluxy cannot save in /home/me/.local/share/pluxy: no space left on device";
+    const page = await mount([{ ...good, status: ok({ ...statusBody, trouble: [trouble] }) }]);
+    expect(page.text()).toContain(trouble);
+  });
+
   test("a request running on a linked computer shows on Home, with where it runs", async () => {
     const running = [
       { id: "t1", started_at: new Date().toISOString(), provider: claude, label: "Claude Code" },

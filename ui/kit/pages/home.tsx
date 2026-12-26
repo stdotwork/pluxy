@@ -535,6 +535,12 @@ export function HomePage() {
             </Notice>
           )
         )}
+        {!stale &&
+          config?.trouble?.map((trouble) => (
+            <Notice key={trouble} tone="warn">
+              {p.text(trouble, ids)}
+            </Notice>
+          ))}
         {linkRequests}
         {staleTools}
         <GoneKeysNotice accounts={list} name={naming.of} />
