@@ -175,7 +175,7 @@ func parseTool(raw json.RawMessage, path string) llm.Tool {
 		InputSchema json.RawMessage `json:"input_schema"`
 		Strict      *bool           `json:"strict"`
 	}
-	m, err := rawjson.DecodeValidObject(raw, &t)
+	m, err := rawjson.DecodeValidObjectInto(raw, &t, map[string]json.RawMessage{})
 	if err == nil && strings.HasPrefix(t.Type, "web_search_") {
 		var w struct {
 			MaxUses        *int              `json:"max_uses"`
@@ -382,7 +382,7 @@ func appendMessage(items []llm.Item, raw json.RawMessage, path string) ([]llm.It
 		Role    string          `json:"role"`
 		Content json.RawMessage `json:"content"`
 	}
-	m, err := rawjson.DecodeValidObject(raw, &head)
+	m, err := rawjson.DecodeValidObjectInto(raw, &head, map[string]json.RawMessage{})
 	if m == nil {
 		return nil, fmt.Errorf("message must be an object")
 	}
@@ -393,18 +393,23 @@ func appendMessage(items []llm.Item, raw json.RawMessage, path string) ([]llm.It
 		return nil, fmt.Errorf("unsupported role %q", head.Role)
 	}
 	origin := rawjson.Origin(format, path, m, []string{"role", "content"}, nil)
-	var s string
-	if rawjson.UnmarshalValid(head.Content, &s) == nil {
+	if len(head.Content) == 0 || head.Content[0] != '[' {
+		var s string
+		if err := rawjson.UnmarshalValid(head.Content, &s); err != nil {
+			return nil, fmt.Errorf("content must be a string or a list of content blocks")
+		}
 		it := llm.Item{Type: llm.ItemTypeMessage, Role: head.Role, TextContent: true, Origin: origin}
 		if s != "" {
 			it.Content = []llm.Part{{Type: llm.PartText, Text: s}}
 		}
 		return append(items, it), nil
 	}
-	var blocks []json.RawMessage
-	if err := rawjson.UnmarshalValid(head.Content, &blocks); err != nil {
-		return nil, fmt.Errorf("content must be a string or a list of content blocks")
-	}
+	var space [4]json.RawMessage
+	blocks := space[:0]
+	jsonscan.EachElement(head.Content, func(rb []byte) bool {
+		blocks = append(blocks, rb)
+		return true
+	})
 	first, msg := len(items), -1
 	messageOrigin := func() *llm.Origin {
 		if origin == nil || len(origin.Raw) == 0 {
@@ -421,10 +426,11 @@ func appendMessage(items []llm.Item, raw json.RawMessage, path string) ([]llm.It
 	if head.Role == llm.RoleAssistant && (bytes.Contains(head.Content, []byte("web_search_tool_result")) || bytes.Contains(head.Content, []byte(`\u`))) {
 		leftOut = unencryptedWebSearchBlocks(blocks)
 	}
+	var b block
 	for i, rb := range blocks {
 		bp := fmt.Sprintf("%s.content[%d]", path, i)
-		var b block
-		bm, err := rawjson.DecodeValidObject(rb, &b)
+		b = block{}
+		bm, err := rawjson.DecodeValidObjectInto(rb, &b, map[string]json.RawMessage{})
 		if bm == nil || err != nil {
 			return nil, fmt.Errorf("content[%d] must be an object", i)
 		}

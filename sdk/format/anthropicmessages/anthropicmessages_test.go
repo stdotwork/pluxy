@@ -197,6 +197,19 @@ func TestParseRequestRoles(t *testing.T) {
 	}
 }
 
+func TestParseRequestKeepsBlocksIndependent(t *testing.T) {
+	req, err := ParseRequest([]byte(`{"model":"m","messages":[{"role":"assistant","content":[
+		{"type":"tool_use","id":"a","name":"read","input":{"path":"x"}},
+		{"type":"tool_use","id":"b","name":"read"}
+	]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(req.Items) != 2 || req.Items[0].Arguments != `{"path":"x"}` || req.Items[1].Arguments != "{}" {
+		t.Fatalf("tool calls = %+v", req.Items)
+	}
+}
+
 func TestParseRequestRejects(t *testing.T) {
 	for _, body := range []string{
 		`not json`,
@@ -204,6 +217,7 @@ func TestParseRequestRejects(t *testing.T) {
 		`{"model":"m","messages":[{"role":"tool","content":"x"}]}`,
 		`{"model":"m","messages":[{"role":"user","content":7}]}`,
 		`{"model":"m","messages":[{"role":"user","content":["x"]}]}`,
+		`{"model":"m","messages":[{"role":"user","content":[{"type":"text","text":"ok"},]}]}`,
 		`{"model":"m","system":7,"messages":[]}`,
 	} {
 		_, err := ParseRequest([]byte(body))

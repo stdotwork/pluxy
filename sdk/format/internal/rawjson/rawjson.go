@@ -15,7 +15,7 @@ func Object(raw []byte) map[string]json.RawMessage {
 	if !ok {
 		return nil
 	}
-	return objectOf(raw, members)
+	return objectOf(raw, members, nil)
 }
 
 func DecodeObject(raw []byte, v any) (map[string]json.RawMessage, error) {
@@ -24,20 +24,26 @@ func DecodeObject(raw []byte, v any) (map[string]json.RawMessage, error) {
 	if !ok {
 		return nil, err
 	}
-	return objectOf(raw, members), err
+	return objectOf(raw, members, nil), err
 }
 
 func DecodeValidObject(raw []byte, v any) (map[string]json.RawMessage, error) {
+	return DecodeValidObjectInto(raw, v, nil)
+}
+
+func DecodeValidObjectInto(raw []byte, v any, dst map[string]json.RawMessage) (map[string]json.RawMessage, error) {
 	var space [16]jsonscan.Member
 	members, ok, err := jsonscan.UnmarshalValidObject(space[:0], raw, v)
 	if !ok {
 		return nil, err
 	}
-	return objectOf(raw, members), err
+	return objectOf(raw, members, dst), err
 }
 
-func objectOf(raw []byte, members []jsonscan.Member) map[string]json.RawMessage {
-	m := make(map[string]json.RawMessage, len(members))
+func objectOf(raw []byte, members []jsonscan.Member, m map[string]json.RawMessage) map[string]json.RawMessage {
+	if m == nil {
+		m = make(map[string]json.RawMessage, len(members))
+	}
 	for _, mem := range members {
 		k, ok := jsonscan.Unquote(mem.Key)
 		if !ok {
