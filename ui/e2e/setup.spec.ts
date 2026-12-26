@@ -182,7 +182,7 @@ test("a first run opens Setup, and its steps lead from an account to a tool to H
   await expect(proof).toHaveAttribute("data-state", "passed", { timeout: 20_000 });
   await expect(proof).toContainText(" answered in ");
   await expect(page.getByRole("heading", { level: 2, name: "pluxy is working" })).toBeVisible();
-  await expect(screen("done").locator('[data-part="setup-map"]')).toContainText("Claude Code");
+  await expect(page.locator('[data-part="setup-map"]')).toContainText("Claude Code");
 
   await page.getByRole("button", { name: "Go to Home", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();

@@ -1,4 +1,6 @@
+import { useRef } from "preact/hooks";
 import type { SetupClient } from "../api/setup";
+import type { UsageEvent } from "../api/usageEvents";
 import { DEVICES_ADDRESS } from "../homeLink";
 import { Icon } from "../icons";
 import { rich, strings } from "../strings";
@@ -12,6 +14,8 @@ const t = strings("home.now", {
   ready: { one: "{ready} of 1 account ready", other: "{ready} of {count} accounts ready" },
   back: "The next one is back {when}.",
   noTool: "No coding tool uses pluxy yet.",
+  first: "Your first request went through. {account} answered it.",
+  firstAny: "Your first request went through.",
   connect: "Connect {tool}",
   connectTool: "Connect a tool",
   linked: "Uses the accounts of {home}.",
@@ -27,9 +31,14 @@ export function HomeNow(props: {
   running: number;
   quiet: boolean;
   clients?: SetupClient[];
+  newest?: UsageEvent;
+  account: (id: string) => string;
   now: number;
 }) {
   const { verdict, now } = props;
+  const waited = useRef(false);
+  if (props.quiet) waited.current = true;
+  const first = waited.current && props.newest && !props.newest.failed ? props.newest : undefined;
   const { serving, waiting, needs } = props.counts;
   const headline = COUNTED.includes(verdict.kind)
     ? t("ready", { ready: serving, count: serving + waiting + needs })
@@ -48,6 +57,12 @@ export function HomeNow(props: {
         )}
         {props.home !== undefined && (
           <span>{rich(t("linked"), { home: <a href={DEVICES_ADDRESS}>{props.home}</a> })}</span>
+        )}
+        {first && (
+          <span class="hn-first" role="status">
+            <Icon name="check" size={14} />
+            {first.account ? t("first", { account: props.account(first.account) }) : t("firstAny")}
+          </span>
         )}
         {tool && (
           <span>

@@ -2,9 +2,8 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import type { Account, QuotaLimit, SetupClient } from "../api";
 import { Button, CopyButton } from "../base";
-import { BrandMark } from "../brand";
 import { Icon, type IconName } from "../icons";
-import { accountHref, ProviderMark, providerName, requestHref, timeTaken, useNaming } from "../parts";
+import { accountHref, providerName, requestHref, timeTaken, useNaming } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
@@ -17,11 +16,12 @@ import {
 } from "./accountQuotaCheck";
 import { finishedEvent } from "./requestsLive";
 import type { SetupOptions } from "./setup";
-import { defaultTestAccount, isSkippable, stepDone, stepsFor, workingAccounts } from "./setup.helpers";
-import { afterRequest, needsOwnRequest, type Proof, type ProofSum, proofOfTest, sumOf } from "./setupProof";
+import { isSkippable, stepDone, stepsFor } from "./setup.helpers";
+import { proofState } from "./setupPicture";
+import { afterRequest, needsOwnRequest, type Proof, type ProofSum, proofOfTest } from "./setupProof";
 import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
 import { testFix } from "./toolFix";
-import { ToolMark, toolHref } from "./tools";
+import { toolHref } from "./tools";
 
 const t = strings("setupDone", {
   works: "pluxy is working",
@@ -35,12 +35,6 @@ const t = strings("setupDone", {
   leadNoAccount: "Add an AI account, so pluxy has something to answer with.",
   leadNoTool: "Your account answers. Connect a coding tool to put it to work.",
   left: "Home reminds you of what is left.",
-  map: "What sends requests through pluxy, and what answers them",
-  tools: "Your tools",
-  accounts: "Your accounts",
-  connectTool: "Connect a tool",
-  addAccount: "Add an account",
-  more: "and {count} more",
   waiting: "Open {tool} and send it a message, such as “hi”.",
   reopen: "If a tool was already open, close it and open it again so it starts using pluxy.",
   sending: "Sending a short message as {tool}…",
@@ -73,10 +67,6 @@ export type AccountProof =
   | { phase: "limits"; limits: QuotaLimit[] }
   | { phase: "failed"; code?: string; word: string; message: string }
   | { phase: "no-models" };
-
-const SHOWN = 4;
-
-const spread = (n: number) => (n > 1 ? "" : undefined);
 
 function Line(props: {
   state: "waiting" | "sending" | "passed" | "failed";
@@ -316,64 +306,6 @@ function AccountLine(props: { account: Account; onTest: () => void }) {
   );
 }
 
-function SetupMap(props: {
-  tools: SetupClient[];
-  accounts: Account[];
-  sum: ProofSum;
-  answeredBy: ReadonlySet<string>;
-  onTools: () => void;
-  onAccounts: () => void;
-}) {
-  const s = useSetupState();
-  const naming = useNaming(s.accounts);
-  const more = (n: number) => n > SHOWN && <li class="proof-more">{t("more", { count: n - SHOWN })}</li>;
-  return (
-    <section class="proof-map" data-part="setup-map" data-state={props.sum} aria-label={t("map")}>
-      <ul class="proof-side" data-spread={spread(props.tools.length)} aria-label={t("tools")}>
-        {props.tools.slice(0, SHOWN).map((c) => (
-          <li key={c.id} class="proof-node" data-state={s.proofs[c.id]?.phase}>
-            <ToolMark id={c.id} name={c.name} />
-            <span class="proof-name">{c.name}</span>
-          </li>
-        ))}
-        {more(props.tools.length)}
-        {props.tools.length === 0 && (
-          <li class="proof-node proof-empty">
-            <button type="button" onClick={props.onTools}>
-              <Icon name="plus" size={14} />
-              {t("connectTool")}
-            </button>
-          </li>
-        )}
-      </ul>
-      <span class="proof-wire" aria-hidden="true" />
-      <span class="proof-core">
-        <BrandMark />
-      </span>
-      <span class="proof-wire" data-end="" aria-hidden="true" />
-      <ul class="proof-side" data-spread={spread(props.accounts.length)} aria-label={t("accounts")}>
-        {props.accounts.slice(0, SHOWN).map((a) => (
-          <li key={a.id} class="proof-node" data-state={props.answeredBy.has(a.id) ? "passed" : undefined}>
-            <span class="setup-mark-tile" data-size="small" aria-hidden="true">
-              <ProviderMark extension={a.extension ?? ""} size="small" />
-            </span>
-            <span class="proof-name">{naming.of(a)}</span>
-          </li>
-        ))}
-        {more(props.accounts.length)}
-        {props.accounts.length === 0 && (
-          <li class="proof-node proof-empty">
-            <button type="button" onClick={props.onAccounts}>
-              <Icon name="plus" size={14} />
-              {t("addAccount")}
-            </button>
-          </li>
-        )}
-      </ul>
-    </section>
-  );
-}
-
 function StartWithComputer() {
   const { serviceCommand, remote } = useSetupState();
   if (!serviceCommand) return null;
@@ -397,33 +329,9 @@ export function DoneStep(props: { nav: SetupNav; options?: SetupOptions }) {
     used: s.used,
     tools: s.connected,
   };
-  const accounts = workingAccounts(s.accounts, s.running, s.used);
-  const working = accounts.length > 0;
-  const tools = working ? s.connected : [];
+  const { tools, single, sum } = proofState(s);
   const test = useProofs(tools);
-  const single =
-    working && tools.length === 0 ? defaultTestAccount(s.accounts, s.running, s.added) : undefined;
   const testSingle = useAccountProof(single);
-  const phase = s.accountProof?.phase;
-  const sum: ProofSum = !working
-    ? "none"
-    : tools.length > 0
-      ? sumOf(tools.map((c) => s.proofs[c.id] ?? { phase: "sending" }))
-      : phase === "failed" || phase === "no-models"
-        ? "failed"
-        : phase === "passed" || phase === "limits"
-          ? "passed"
-          : "sending";
-  const answeredBy = new Set(
-    tools.length > 0
-      ? tools.flatMap((c) => {
-          const proof = s.proofs[c.id];
-          return proof?.phase === "passed" && proof.account ? [proof.account] : [];
-        })
-      : sum === "passed" && single
-        ? [single.id]
-        : [],
-  );
   const title: Record<ProofSum, string> = {
     none: t("almost"),
     sending: t("checking"),
@@ -459,14 +367,6 @@ export function DoneStep(props: { nav: SetupNav; options?: SetupOptions }) {
         </Button>
       }
     >
-      <SetupMap
-        tools={tools.length > 0 ? tools : s.connected}
-        accounts={accounts}
-        sum={sum}
-        answeredBy={answeredBy}
-        onTools={() => props.nav.go("tools")}
-        onAccounts={() => props.nav.go("accounts")}
-      />
       {tools.length > 0 && (
         <div class="proof-lines">
           {tools.map((client) => (

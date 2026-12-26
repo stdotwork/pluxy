@@ -347,7 +347,12 @@
 
   .setup-top {
     display: grid;
-    gap: calc(var(--s) * 2);
+    gap: calc(var(--s) * 4);
+  }
+
+  .setup-top > .proof-map {
+    width: min(100%, var(--setup-width));
+    margin-inline: auto;
   }
 
   .setup-rail {
@@ -987,15 +992,14 @@
   }
 
   .proof-map {
-    --wire: var(--px-color-border);
+    --wire: color-mix(in srgb, var(--px-color-text) 26%, transparent);
+    --wire-length: 56px;
+    --core: 60px;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 32px auto 32px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) calc(var(--wire-length) * 2 + var(--core)) minmax(0, 1fr);
     align-items: center;
-  }
-
-  .proof-map[data-state="sending"],
-  .proof-map[data-state="waiting"] {
-    --wire: var(--px-color-message-action);
+    min-height: 116px;
+    padding-block: calc(var(--s) * 2);
   }
 
   .proof-map[data-state="passed"] {
@@ -1007,35 +1011,89 @@
   }
 
   .proof-side {
+    position: relative;
     display: grid;
-    gap: calc(var(--s) * 2);
+    gap: calc(var(--s) * 1.5);
     min-width: 0;
     margin: 0;
     padding: 0;
     list-style: none;
   }
 
-  .proof-side[data-spread] {
-    position: relative;
-  }
-
   .proof-side[data-spread]::after {
     content: "";
     position: absolute;
-    inset-block: 22px;
+    inset-block: 20px;
     inset-inline-start: 100%;
-    width: 13px;
+    width: 12px;
     box-sizing: border-box;
-    border: 2px solid var(--wire);
+    border: 1.5px solid var(--wire);
     border-inline-start: 0;
     border-radius: 0 8px 8px 0;
   }
 
-  .proof-wire ~ .proof-side[data-spread]::after {
+  .proof-side[data-end][data-spread]::after {
     inset-inline: auto 100%;
-    border: 2px solid var(--wire);
+    border: 1.5px solid var(--wire);
     border-inline-end: 0;
     border-radius: 8px 0 0 8px;
+  }
+
+  .proof-lane {
+    position: relative;
+    display: grid;
+    grid-template-columns: var(--wire-length) var(--core) var(--wire-length);
+    align-items: center;
+  }
+
+  .proof-dot {
+    position: absolute;
+    inset-block-start: calc(50% - 5px);
+    inset-inline-start: 0;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--px-color-accent);
+    animation: proof-travel 1.8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  }
+
+  .proof-map[data-state="passed"] .proof-dot {
+    background: var(--px-color-success);
+    animation: proof-return 900ms cubic-bezier(0.3, 0, 0.2, 1) both;
+  }
+
+  @keyframes proof-travel {
+    0% {
+      opacity: 0;
+      transform: translateX(0);
+    }
+    8% {
+      opacity: 1;
+    }
+    50% {
+      transform: translateX(calc(var(--wire-length) * 2 + var(--core) - 10px));
+    }
+    92% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+      transform: translateX(0);
+    }
+  }
+
+  @keyframes proof-return {
+    from {
+      transform: translateX(calc(var(--wire-length) * 2 + var(--core) - 10px));
+    }
+    85% {
+      opacity: 1;
+      transform: translateX(0);
+    }
+    to {
+      opacity: 0;
+      transform: translateX(0) scale(2);
+    }
   }
 
   .proof-node {
@@ -1046,11 +1104,33 @@
     padding: calc(var(--s) * 2) calc(var(--s) * 2.5);
     border: var(--px-shape-border) solid var(--px-color-card-border);
     border-radius: var(--px-shape-radius);
-    transition: border-color var(--t);
+    background: var(--px-color-card);
+    box-shadow: var(--px-shadow-card);
+    transition:
+      border-color var(--t),
+      opacity var(--t);
+  }
+
+  .proof-node[data-quiet] {
+    border-color: var(--px-color-control-border);
+    border-style: dashed;
+    background: none;
+    box-shadow: none;
+    color: var(--px-color-text-muted);
   }
 
   .proof-node[data-state="passed"] {
     border-color: color-mix(in srgb, var(--px-color-success) 55%, var(--px-color-border));
+    animation: proof-lit 700ms ease-out;
+  }
+
+  @keyframes proof-lit {
+    from {
+      box-shadow: 0 0 0 0 color-mix(in srgb, var(--px-color-success) 50%, transparent);
+    }
+    to {
+      box-shadow: 0 0 0 10px transparent;
+    }
   }
 
   .proof-node[data-state="failed"] {
@@ -1072,7 +1152,16 @@
 
   .proof-empty {
     padding: 0;
+    border-color: var(--px-color-control-border);
     border-style: dashed;
+    background: none;
+    box-shadow: none;
+  }
+
+  .proof-empty > span {
+    padding: 0 calc(var(--s) * 3);
+    color: var(--px-color-text-muted);
+    line-height: 44px;
   }
 
   .proof-empty button {
@@ -1106,37 +1195,46 @@
   }
 
   .proof-core {
+    position: relative;
+    z-index: 1;
     display: grid;
     place-items: center;
-    width: 52px;
-    height: 52px;
+    width: var(--core);
+    height: var(--core);
+    box-sizing: border-box;
     border: var(--px-shape-border) solid var(--px-color-card-border);
-    border-radius: var(--setup-radius);
-    background: var(--px-color-surface-raised);
+    border-radius: calc(var(--px-shape-radius) * 2);
+    background: var(--px-color-card);
+    box-shadow: var(--px-shadow-panel);
   }
 
   .proof-core .brand-mark {
-    width: 26px;
-    height: 26px;
+    width: 30px;
+    height: 30px;
   }
 
   .proof-wire {
-    height: 2px;
-    background: repeating-linear-gradient(90deg, var(--wire) 0 5px, transparent 5px 10px);
+    position: relative;
+    height: 1.5px;
+    background: repeating-linear-gradient(90deg, var(--wire) 0 4px, transparent 4px 9px);
   }
 
-  .proof-map[data-state="passed"] .proof-wire {
+  .proof-wire::after {
+    content: "";
+    position: absolute;
+    inset: 0;
     background: var(--wire);
+    transform: scaleX(0);
+    transform-origin: right;
+    transition: transform 420ms var(--px-motion-easing);
   }
 
-  :root[data-panel-animations="on"] .proof-map[data-state="sending"] .proof-wire {
-    animation: proof-flow 500ms linear infinite;
+  .proof-core + .proof-wire::after {
+    transform-origin: left;
   }
 
-  @keyframes proof-flow {
-    to {
-      background-position-x: 10px;
-    }
+  .proof-wire[data-joined]::after {
+    transform: none;
   }
 
   .proof-lines {
@@ -1220,15 +1318,20 @@
 
   @media (prefers-reduced-motion: reduce) {
     :root[data-panel-animations="on"]
-      :is(
-        .setup-turn,
-        .setup-pool-seg,
-        .setup-hero,
-        .setup-looking-bar > span,
-        .proof-wire,
-        .proof-line-icon
-      ) {
+      :is(.setup-turn, .setup-pool-seg, .setup-hero, .setup-looking-bar > span, .proof-line-icon) {
       animation: none;
+    }
+
+    .proof-node[data-state="passed"] {
+      animation: none;
+    }
+
+    .proof-map .proof-dot {
+      display: none;
+    }
+
+    .proof-wire::after {
+      transition: none;
     }
 
     .setup-switch-card {
@@ -1240,6 +1343,28 @@
     :is([data-part="setup-focus"], .setup-flow) {
       --setup-pad: calc(var(--s) * 5);
       --setup-tile: 36px;
+    }
+
+    .proof-map {
+      --wire-length: 18px;
+      --core: 44px;
+      min-height: 72px;
+    }
+
+    .proof-map .proof-node {
+      gap: calc(var(--s) * 1.5);
+      padding: calc(var(--s) * 1.5);
+      font-size: 13px;
+    }
+
+    .proof-map .proof-empty,
+    .proof-map .proof-empty button {
+      padding: 0 calc(var(--s) * 1);
+    }
+
+    .proof-core .brand-mark {
+      width: 22px;
+      height: 22px;
     }
 
     .setup-rail-count {

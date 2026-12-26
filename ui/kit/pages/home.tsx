@@ -337,9 +337,16 @@ function NoAccounts(props: { setup?: Setup }) {
   return (
     <div class="home-empty">
       <Empty
+        icon="accounts"
         question={t("emptyQuestion")}
         sentence={t("emptySentence")}
-        actions={reminded ? undefined : <LinkButton href="#/setup">{t("guidedSetup")}</LinkButton>}
+        actions={
+          reminded ? undefined : (
+            <LinkButton href="#/setup" variant="primary">
+              {t("guidedSetup")}
+            </LinkButton>
+          )
+        }
       />
       <HomeStartMap
         tools={tools}
@@ -528,6 +535,8 @@ export function HomePage() {
           running={using.running.length}
           quiet={using.running.length === 0 && latest.data?.length === 0 && usage.data?.total_requests === 0}
           clients={setup?.found.clients}
+          newest={latest.data?.[0]}
+          account={(id) => naming.byId(id)}
           now={now}
         />
         {linkRequests}

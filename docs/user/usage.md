@@ -90,8 +90,8 @@ the keys and tokens it knows of before writing it.
 
 ## Watch live
 
-Home in the panel shows your tools, computers and AI services as a map, with a dot for each running
-request. The list at the bottom says what each one is doing: waiting on a provider and for how long,
+Home in the panel says how many accounts are ready, what each AI service has left and when it resets, and
+marks the accounts answering right now. The list at the bottom says what each request is doing: waiting on a provider and for how long,
 being answered by an account, or gone quiet.
 
 ```bash
