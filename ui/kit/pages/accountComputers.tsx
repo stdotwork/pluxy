@@ -7,12 +7,11 @@ import { stateText, stateTone } from "../states";
 import { strings } from "../strings";
 import { useCoreEvents, useKit, useLoad } from "../ui";
 import { devicesHash, HOME, shownNames } from "./computers";
-import { homeName } from "./devices.helpers";
+import { homeName, recipientSummary, selectsAccount } from "./devices.helpers";
 import { ruleOf } from "./whoMayUse.helpers";
 
 const t = strings("accountComputers", {
   title: "Linked computers",
-  selected: "{count} of {total} set to receive it",
   all: "All accounts",
   chosen: "Selected",
   none: "No accounts",
@@ -101,7 +100,6 @@ export function AccountComputers({ account: a, compact = false }: { account: Acc
   if (a.source === "config") return <p class="dpane-quiet">{t("config")}</p>;
   const loan = read.data?.accounts?.find((r) => r.id === a.id);
   const reason = !p.on && loan?.why;
-  const selected = (d: Device) => !d.limited_to || d.limited_to.includes(a.id);
   const names = shownNames(devices, p);
   const rows = all ? devices : devices.slice(0, 4);
   const Heading = compact ? "h3" : "h2";
@@ -109,9 +107,7 @@ export function AccountComputers({ account: a, compact = false }: { account: Acc
     <section class={compact ? "dpane-section" : "account-section"} aria-label={t("title")}>
       <header class="account-section-head">
         <Heading>{t("title")}</Heading>
-        <span class="dpane-total">
-          {t("selected", { count: devices.filter(selected).length, total: devices.length })}
-        </span>
+        <span class="dpane-total">{recipientSummary(devices, a.id)}</span>
       </header>
       {(a.disabled || !loan?.lent) && (
         <p class="dpane-quiet">
@@ -124,7 +120,7 @@ export function AccountComputers({ account: a, compact = false }: { account: Acc
       )}
       <ul class={compact ? "account-computers" : "account-computers account-card"}>
         {rows.map((d) => {
-          const included = selected(d);
+          const included = selectsAccount(d, a.id);
           const choice = !d.limited_to
             ? "all"
             : included

@@ -12,6 +12,19 @@ import type {
 } from "../api/devices";
 import { isEveryHost, isLoopbackHost } from "../loopback";
 import { accountName } from "../parts/account";
+import { strings } from "../strings";
+
+const t = strings("deviceSharing", {
+  selected: "{count} of {total} set to receive it",
+});
+
+export function selectsAccount(device: Device, id: string): boolean {
+  return !device.limited_to || device.limited_to.includes(id);
+}
+
+export function recipientSummary(devices: readonly Device[], id: string): string {
+  return t("selected", { count: devices.filter((d) => selectsAccount(d, id)).length, total: devices.length });
+}
 
 export function isHome(devices: DevicesReply): boolean {
   return (

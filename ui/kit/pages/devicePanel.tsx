@@ -24,7 +24,7 @@ import { Panel, Section } from "./detailPane";
 import { AccountChoice, AccountName, accessTitle } from "./deviceAccess";
 import { DeviceHealth } from "./deviceHealth";
 import { MissingProviders } from "./deviceProviders";
-import type { LentRow } from "./devices.helpers";
+import { type LentRow, recipientSummary } from "./devices.helpers";
 import { ComputerTags, count, Hours, providerAccounts, StateLine } from "./devicesMap";
 import { UpdateOne } from "./deviceUpdates";
 import { runningFor, slug, useSeconds } from "./requestsRunning";
@@ -91,7 +91,6 @@ const t = strings("devicePanel", {
   yours: "Accounts",
   noOwn: "No account here uses it now.",
   fromHome: "from your home",
-  lent: "Shared with your computers",
   notLent: "Stays here",
   notLentWhy: "Stays here: {why}",
   heldBack:
@@ -510,7 +509,14 @@ export function ProviderPanel(props: {
   const { api } = useKit();
   const settings = useLoad("settings", api.coreSettings);
   useCoreEvents(["config.changed"], settings.reload);
-  const lends = network.computers.some((c) => c.here && c.isHome) && network.computers.length > 1;
+  const privacy = usePrivacy();
+  const devices = network.computers.flatMap((c) => c.device ?? []);
+  const sharing = (row: LentRow) => {
+    if (!isOwnRow(row)) return t("fromHome");
+    if (!devices.length) return null;
+    if (row.lent) return recipientSummary(devices, row.id);
+    return row.why && !privacy.on ? t("notLentWhy", { why: row.why }) : t("notLent");
+  };
   const users = network.computers
     .flatMap((c) => {
       const flow = flowsOf(c).find((f) => f.provider === node.id);
@@ -587,12 +593,7 @@ export function ProviderPanel(props: {
                 <a class="dpane-main" href={accountHref(row.id)}>
                   <AccountName row={row} />
                 </a>
-                <span class="dpane-why">
-                  {!isOwnRow(row)
-                    ? t("fromHome")
-                    : lends &&
-                      (row.lent ? t("lent") : row.why ? t("notLentWhy", { why: row.why }) : t("notLent"))}
-                </span>
+                <span class="dpane-why">{sharing(row)}</span>
               </li>
             ))}
           </ul>

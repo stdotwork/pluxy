@@ -2139,6 +2139,51 @@ test("a provider's details list who used it, and which accounts stay on your hom
   expect(pane(m.root).textContent).toContain("Work CodexStays here: it needs a new sign-in here");
 });
 
+test("provider and account details count configured recipients, including offline computers", async () => {
+  const studio = { ...codexAccount, id: "studio", label: "Studio" };
+  const travel = { ...codexAccount, id: "travel", label: "Travel" };
+  const accounts = [studio, travel, codexAccount];
+  const w = world({
+    devices: {
+      ...home({ ...laptop, limited_to: ["travel"] }, { ...offlineBox, limited_to: ["travel", "acc-1"] }),
+      accounts: accounts.map(({ id }) => ({ id, lent: true })),
+    },
+    accounts,
+  });
+  const m = await w.mount();
+  await w.click(nodeOf(m.root, "provider:pluxy/codex"));
+  expect(pane(m.root).textContent).toContain("Studio0 of 2 set to receive it");
+  expect(pane(m.root).textContent).toContain("Travel2 of 2 set to receive it");
+  expect(pane(m.root).textContent).toContain("Work Codex1 of 2 set to receive it");
+  w.state.devices = home(laptop, offlineBox);
+  await w.emit("devices.changed");
+  expect(pane(m.root).textContent).toContain("Work Codex2 of 2 set to receive it");
+});
+
+test("private provider details keep counts without revealing names or an unshared account's reason", async () => {
+  const w = world({
+    devices: {
+      ...home(laptop),
+      accounts: [
+        { id: "acc-1", lent: true },
+        { id: "other", lent: false, why: "Sign in as somebody@example.com" },
+      ],
+    },
+    accounts: [codexAccount, { ...codexAccount, id: "other", label: "Studio" }],
+  });
+  const m = await w.mountTree(
+    <PrivacyContext.Provider value={privacyMasks(true)}>
+      <DevicesPage />
+    </PrivacyContext.Provider>,
+  );
+  await w.click(nodeOf(m.root, "provider:pluxy/codex"));
+  const text = pane(m.root).textContent;
+  expect(text).toContain("1 of 1 set to receive it");
+  expect(text).toContain("Stays here");
+  for (const name of ["somebody@example.com", "Work Codex", "Studio", laptop.name])
+    expect(text).not.toContain(name);
+});
+
 const requestLinks = (root: FakeNode) =>
   all(pane(root), "a").filter((a) => attr(a, "href")?.startsWith("#/requests?"));
 
@@ -2358,6 +2403,7 @@ test("only this computer's provider counts open Requests when home reports the o
     devices: standalone(),
     link: linked,
     siblings: told(),
+    accounts: [{ ...codexAccount, source: "home" }],
     traffic: { ...dayOf(), computers: [trafficOf({ computer: "" })] },
   });
   const m = await w.mountTree(
@@ -2367,6 +2413,8 @@ test("only this computer's provider counts open Requests when home reports the o
   );
   await w.click(nodeOf(m.root, "provider:pluxy/codex"));
   const links = requestLinks(m.root);
+  expect(pane(m.root).textContent).toContain("from your home");
+  expect(pane(m.root).textContent).not.toContain("set to receive it");
   expect(links.map((a) => attr(a, "href"))).toEqual([
     `#/requests?provider=pluxy%2Fcodex&device=${linked.core_id}&since=${encodeURIComponent(EARLIER)}`,
   ]);
