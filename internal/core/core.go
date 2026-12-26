@@ -172,6 +172,7 @@ type Core struct {
 	gateUploads  atomic.Int32
 	gateClones   atomic.Int32
 
+	spending     spending
 	alerts       alertStore
 	usage        *usage.Store
 	logs         *logfile.Files
@@ -335,6 +336,11 @@ func Start(opts Options) (*Core, error) {
 		return nil, err
 	}
 	c.initRouting()
+	if err := c.spending.open(StateDir(opts.ConfigPath)); err != nil {
+		_ = c.usage.Close()
+		bgCancel()
+		return nil, err
+	}
 	c.openLink()
 	if err := c.reload(true, "start"); err != nil {
 		bgCancel()
@@ -824,6 +830,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 	if !c.opts.SafeMode {
 		router.UseCatalog(catalog(next.exts))
 	}
+	router.SpendBlocked = c.spendBlocked
 	next.Router = router
 	if c.creds == nil {
 		store, err := cred.Open(cred.FileBackend{Dir: cfg.CredentialsDir})

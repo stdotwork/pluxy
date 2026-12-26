@@ -266,7 +266,12 @@ func (s *search) run() llm.Event {
 		var next, nextRound time.Time
 		var nextReason *llm.Error
 		busy, preferBusy, more := false, false, false
+		stopped := false
 		for _, t := range c.capable {
+			if r.SpendBlocked != nil && r.SpendBlocked(t.a, c.req.Caller.Keys, now) {
+				stopped = true
+				continue
+			}
 			p := s.placeOf(t, now, nil)
 			switch p.place {
 			case placeOut:
@@ -328,6 +333,9 @@ func (s *search) run() llm.Event {
 			if busy {
 				return errorEvent(&llm.Error{Code: llm.CodeRateLimit, Status: 429, ProviderCode: "accounts_busy",
 					Message: fmt.Sprintf("every account for model %q is at its concurrency limit", model)})
+			}
+			if stopped {
+				return errorEvent(&llm.Error{Code: llm.CodeRateLimit, Status: 429, ProviderCode: "spend_limit", Message: "A spend limit has stopped paid requests. Check Usage in pluxy."})
 			}
 			if e := c.banned(); e != nil {
 				return errorEvent(e)

@@ -61,6 +61,7 @@ func (c *Core) Management() *server.Management {
 	c.handlePieces(m)
 	c.handleGlance(m)
 	c.handleAlerts(m)
+	c.handleSpending(m)
 	c.handleRequests(m)
 	c.handleLink(m)
 	c.handleNetwork(m)

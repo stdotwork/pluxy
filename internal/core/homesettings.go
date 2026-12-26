@@ -25,6 +25,7 @@ import (
 const homeSettingsWhy = "settings from the home"
 
 type homeOwned struct {
+	Stops      []spendStop               `json:"spend_stops,omitempty"`
 	Routing    route.Config              `json:"routing"`
 	Extensions map[string]homeModelRules `json:"extensions,omitempty"`
 }
@@ -94,7 +95,9 @@ func (c *Core) shareSettings() {
 	if c.home == nil || s == nil {
 		return
 	}
-	raw, err := json.Marshal(homeOwnedOf(s.Config))
+	o := homeOwnedOf(s.Config)
+	o.Stops = c.spending.shared()
+	raw, err := json.Marshal(o)
 	if err != nil {
 		log.Printf("error: link: the settings this home shares cannot be written: %v", err)
 		return
@@ -127,14 +130,20 @@ func homeSource(p packages.Installed) packages.Source {
 
 func (c *Core) takeHomeSettings(s link.HomeSettings) bool {
 	var next *json.RawMessage
+	var stops []spendStop
 	if len(s.Config) > 0 {
-		if _, err := parseHomeOwned(s.Config); err != nil {
+		o, err := parseHomeOwned(s.Config)
+		if err != nil {
 			log.Printf("error: link: the home's settings are not applied, so this pluxy keeps the ones it had: %s", cleanText(err.Error()))
 			return false
 		}
+		stops = o.Stops
 		raw := slices.Clone(s.Config)
 		next = &raw
 	}
+	c.spending.mu.Lock()
+	c.spending.home = stops
+	c.spending.mu.Unlock()
 	was := c.overlay.Swap(next)
 	return was != nil || next != nil
 }

@@ -121,6 +121,11 @@ func (c *Core) settingsForAccounts(s link.HomeSettings, accounts []string) link.
 
 func (o homeOwned) only(accounts []string, providers map[string]bool) homeOwned {
 	out := homeOwned{Routing: o.Routing, Extensions: map[string]homeModelRules{}}
+	for _, r := range o.Stops {
+		if r.By == "key" || slices.Contains(accounts, r.ID) {
+			out.Stops = append(out.Stops, r)
+		}
+	}
 	out.Routing.Chains = nil
 	for name, steps := range o.Routing.Chains {
 		var kept []route.Step

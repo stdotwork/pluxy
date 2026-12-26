@@ -61,6 +61,7 @@ func quotaConditions(out map[string]string, a management.Account, low int, now t
 
 func (c *Core) alertConditions(r alertRules, now time.Time) map[string]string {
 	out := map[string]string{}
+	c.spending.conditions(out, now)
 	if r.Low > 0 || r.Back || r.Login {
 		m := c.served.Load()
 		if m == nil {

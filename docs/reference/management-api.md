@@ -218,6 +218,15 @@ code, or fill in fields. Send what they enter to `POST /logins/{id}/input`, and 
 - Signing in again (`POST /accounts/{id}/login`) must reach the same upstream account, or it ends
   `failed` with `different_account` and the old credential stays.
 
+### Spend limits
+
+`GET /spending` returns `revision` and `limits`. Each rule has a target (`by` is `key` or
+`account`, with its `id`), `period` (`day` or `month`), `usd` and `action` (`warn` or `stop`).
+`spent` is the estimated cost so far and `reset` is the next UTC boundary.
+
+`PUT /spending` takes the current `revision` and a replacement list of rules without `spent` or
+`reset`. A stale revision gets 409. Send an empty list to clear the limits.
+
 ### Alerts
 
 `GET /alerts` returns `revision`, `connected`, the last delivery `failure` and `rules`. The address
