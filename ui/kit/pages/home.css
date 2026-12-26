@@ -591,7 +591,8 @@
     gap: calc(var(--b-s) * 2.5) calc(var(--b-s) * 6);
   }
 
-  .ha-tile > .al-missed {
+  .ha-tile > .al-missed,
+  .ha-tile > [role="status"] {
     grid-column: 1 / -1;
   }
 

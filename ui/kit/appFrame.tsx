@@ -1,5 +1,5 @@
 import { type ComponentChildren, createContext, type Ref } from "preact";
-import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { PageHeader } from "./base";
 import type { Crumb } from "./base/header";
 import { BrandMark } from "./brand";
@@ -19,7 +19,6 @@ const t = strings("appFrame", {
   viewHeading: "{place}: {view}",
   resize: "Sidebar width",
   resizeTip: "Drag to resize, double-click to reset",
-  moreActions: "More actions",
   menu: "Menu",
   closeMenu: "Close menu",
 });
@@ -229,58 +228,6 @@ export function useFrameSlot(): { slot: FrameSlot; frame: PageFrame | undefined 
   return { slot, frame };
 }
 
-function HeaderMenu(props: { id: string; phone: boolean; open: boolean; onOpen: (open: boolean) => void }) {
-  const button = useRef<HTMLButtonElement>(null);
-  const { open, onOpen } = props;
-  useLayoutEffect(() => {
-    if (!open) return;
-    const panel = document.getElementById(props.id);
-    tabbables(panel ?? document.body)[0]?.focus();
-    const away = (e: PointerEvent) => {
-      const at = e.target;
-      if (at instanceof Node && (panel?.contains(at) || button.current?.contains(at))) return;
-      onOpen(false);
-    };
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      e.preventDefault();
-      onOpen(false);
-      button.current?.focus();
-    };
-    const chosen = (e: MouseEvent) => {
-      const at = e.target instanceof Element ? e.target.closest("a, button") : null;
-      if (!at || ["radio", "tab", "switch", "checkbox", "option"].includes(at.getAttribute("role") ?? ""))
-        return;
-      if (at.getAttribute("aria-haspopup") !== null) return;
-      onOpen(false);
-    };
-    document.addEventListener("pointerdown", away, true);
-    document.addEventListener("keydown", key);
-    panel?.addEventListener("click", chosen);
-    return () => {
-      document.removeEventListener("pointerdown", away, true);
-      document.removeEventListener("keydown", key);
-      panel?.removeEventListener("click", chosen);
-    };
-  }, [open, onOpen, props.id]);
-  if (!props.phone) return null;
-  return (
-    <button
-      type="button"
-      ref={button}
-      class="frame-more"
-      data-part="header-more"
-      aria-label={t("moreActions")}
-      title={t("moreActions")}
-      aria-expanded={open}
-      aria-controls={props.id}
-      onClick={() => onOpen(!open)}
-    >
-      <Icon name="more" size={16} />
-    </button>
-  );
-}
-
 function NavSheet(props: { onClose: () => void; children: ComponentChildren }) {
   const box = useRef<HTMLDivElement>(null);
   const { onClose } = props;
@@ -312,6 +259,10 @@ function NavSheet(props: { onClose: () => void; children: ComponentChildren }) {
         aria-modal="true"
         aria-label={t("menu")}
         tabIndex={-1}
+        onClick={(e) => {
+          const link = e.target instanceof Element && e.target.closest("a");
+          if (link && link.href === location.href) onClose();
+        }}
         onKeyDown={(e) => {
           if (e.key !== "Escape" || e.defaultPrevented) return;
           e.preventDefault();
@@ -374,15 +325,10 @@ export function AppFrame(props: {
   const icons = shown === "rail" || (shown === "top" && crowded);
   const resizable = shown === "sidebar";
   const [sheet, setSheet] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
   const moreButton = useRef<HTMLButtonElement>(null);
-  const actionsId = useId();
   useEffect(() => {
-    if (phone) return;
-    setSheet(false);
-    setMenuOpen(false);
+    if (!phone) setSheet(false);
   }, [phone]);
-  useEffect(() => setMenuOpen(false), [props.page]);
   const closeSheet = useMemo(
     () => () => {
       setSheet(false);
@@ -486,7 +432,7 @@ export function AppFrame(props: {
             titleLabel={label}
             focusable
             controls={props.head.controls}
-            view={phone ? undefined : pageFrame?.view}
+            view={pageFrame?.view}
             end={props.head.end}
             refresh={
               props.refresh && (
@@ -494,22 +440,9 @@ export function AppFrame(props: {
               )
             }
             action={
-              <>
-                <div
-                  class={phone && menuOpen ? "frame-actions b-glass" : "frame-actions"}
-                  id={actionsId}
-                  data-part="header-actions"
-                  data-open={phone && menuOpen ? "" : undefined}
-                >
-                  {phone && pageFrame?.view && (
-                    <span class="b-header-view" data-part="header-view">
-                      {pageFrame.view}
-                    </span>
-                  )}
-                  <slot.Actions />
-                </div>
-                <HeaderMenu id={actionsId} phone={phone} open={phone && menuOpen} onOpen={setMenuOpen} />
-              </>
+              <div class="frame-actions" data-part="header-actions">
+                <slot.Actions />
+              </div>
             }
           />
           {props.refresh && <RefreshNotice hub={props.refresh} />}

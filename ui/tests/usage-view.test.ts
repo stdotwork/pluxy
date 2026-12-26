@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import type { UsageBucket, UsageClockHour, UsageEvent, UsageGroup, UsageSummary } from "../kit/api";
 import { coreFilters, filtersOf, NO_FILTERS, queryOf, windowName } from "../kit/pages/activity";
 import { matchesFilters } from "../kit/pages/requestsLive";
+import { delayedComputers } from "../kit/pages/usageComputers";
 import {
   addressOf,
   chartOf,
@@ -96,6 +97,42 @@ test("picking one row filters by it and breaks the rest down by something else",
   expect(picked).toMatchObject({ by: "account", picks: { key: "k1" } });
   expect(withPick(view("by=model"), "key", "k1").by).toBe("model");
   expect(withPick(picked, "key").by).toBe("account");
+});
+
+test("only offline computers that could affect this period and these filters have a delay notice", () => {
+  inZone("UTC");
+  const seen = "2026-12-21T00:00:00Z";
+  const desk = {
+    id: "d",
+    name: "Desk",
+    match: "one-two-three",
+    linked_at: seen,
+    online: false,
+    last_seen: seen,
+  };
+  const devices = [
+    desk,
+    { ...desk, id: "s", name: "Server", last_seen: "2026-12-20T23:59:59Z" },
+    { ...desk, id: "m", name: "Mini", online: true },
+    { ...desk, id: "n", name: "New", last_seen: undefined },
+    { ...desk, id: "b", name: "Backup", last_seen: "unknown" },
+  ];
+  const delayed = (query: string) => {
+    const selected = view(query);
+    return delayedComputers(devices, {
+      key: query,
+      view: selected,
+      span: spanOf(selected, now),
+      now: summary({ devices: [group("d", 3)] }),
+    }).map((d) => d.id);
+  };
+  expect(delayed("day=2026-12-19")).toEqual([]);
+  expect(delayed("day=2026-12-20")).toEqual(["s"]);
+  expect(delayed("day=2026-12-22")).toEqual(["d", "s"]);
+  expect(delayed("device=s")).toEqual(["s"]);
+  expect(delayed("device=m")).toEqual([]);
+  for (const filter of ["key", "account", "model", "provider"])
+    expect(delayed(`${filter}=chosen`)).toEqual(["d"]);
 });
 
 test("a day has 24 hours, 23 or 25 where the clocks change, and today is compared up to this time", () => {

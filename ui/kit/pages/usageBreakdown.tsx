@@ -83,6 +83,7 @@ function InPlan({ group }: { group: UsageGroup }) {
 }
 
 export function UsageBreakdown(props: {
+  here?: string;
   read: UsageRead;
   measure: Measure;
   compared: boolean;
@@ -147,7 +148,8 @@ export function UsageBreakdown(props: {
                 const name = g.name ? nameOf(by, g.name, g.label) : restName(by);
                 const value = amountOf(g, measure);
                 const was = then.get(g.name);
-                const href = requestsHref({ ...spanFilters(read.view, read.span), [by]: g.name });
+                const id = g.name || (by === "device" ? props.here : undefined);
+                const href = requestsHref({ ...spanFilters(read.view, read.span), [by]: id });
                 return (
                   <tr key={g.name} data-rest={g.name === "" ? "" : undefined}>
                     <th scope="row">
@@ -158,19 +160,19 @@ export function UsageBreakdown(props: {
                           name={nameOf.unmasked(by, g.name, g.label)}
                           provider={g.provider}
                         />
-                        {g.name === "" || picks[by] === g.name ? (
+                        {!id || picks[by] === id ? (
                           <span class="usage-name-text">{name}</span>
                         ) : (
                           <button
                             type="button"
                             class="usage-name-text"
                             title={t("only", { name })}
-                            onClick={() => props.onPick(by, g.name)}
+                            onClick={() => props.onPick(by, id)}
                           >
                             {name}
                           </button>
                         )}
-                        {g.name !== "" && (
+                        {id && (
                           <a
                             class="usage-open"
                             href={href}

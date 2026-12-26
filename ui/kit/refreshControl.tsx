@@ -1,4 +1,4 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useId, useState } from "preact/hooks";
 import { Button } from "./base";
 import { usePrivacy } from "./privacy";
 import { type RefreshHub, type RefreshState, useHubState } from "./refresh";
@@ -70,29 +70,34 @@ export function RefreshControl(props: { hub: RefreshHub; short: boolean; offline
   const { hub } = props;
   const p = usePrivacy();
   const state = useHubState(hub);
+  const description = useId();
   if (!state.offered) return null;
   const { at, phase } = state;
+  const freshness = props.offline ? (
+    <span role="status" class="refresh-state" data-state="paused" title={t("offlineWhy")}>
+      {t("offline")}
+    </span>
+  ) : (
+    <Freshness state={state} short={props.short} />
+  );
   return (
     <span class="page-refresh" data-part="page-refresh" data-phase={phase}>
-      {props.offline ? (
-        <span role="status" class="refresh-state" data-state="paused" title={t("offlineWhy")}>
-          {t("offline")}
-        </span>
-      ) : (
-        <Freshness state={state} short={props.short} />
-      )}
+      {!props.short && <span id={description}>{freshness}</span>}
       <span class="refresh-action">
         <Button
           size="small"
-          variant="ghost"
+          variant="secondary"
           icon={phase === "done" ? "check" : phase === "failed" ? "alert" : "refresh"}
           title={at === undefined ? t("tip") : t("tipAt", { time: fullTime(new Date(at)) })}
           keys="R"
+          label={t("refresh")}
+          describedBy={description}
           busy={phase === "running"}
           disabled={state.disabled}
           onClick={() => void hub.refresh()}
         >
           {t("refresh")}
+          {props.short && <span id={description}>{freshness}</span>}
         </Button>
       </span>
       <span class="sr-only" role="status">

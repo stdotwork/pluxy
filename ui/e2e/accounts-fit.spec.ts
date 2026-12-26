@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import type { QuotaReply } from "../kit/api/quota";
-import { goTo, openPanel, signIn, useCore } from "./support";
+import { accountPanel, accountRow, goTo, openAccount, openPanel, signIn, useCore } from "./support";
 
 const core = useCore({ pool: true });
 
@@ -31,6 +31,10 @@ for (const width of [1440, 1280, 1024, 768, 600, 390, 320])
     const find = await box(page.getByRole("searchbox", { name: "Find an account" }));
     const sort = await box(page.getByRole("combobox", { name: "Sort", exact: true }));
     const select = await box(page.getByRole("button", { name: "Select", exact: true }));
+    const header = page.getByRole("banner");
+    const add = await box(header.getByRole("link", { name: "Add an account" }));
+    const live = await box(header.getByText("Live", { exact: true }));
+    expect(add.x + add.width).toBeLessThanOrEqual(live.x);
     expect(select.x + select.width).toBeCloseTo(list.x + list.width, 0);
     expect(select.y).toBe(sort.y);
     const first = find.y === sort.y ? find : sort;
@@ -219,4 +223,103 @@ test("a failed quota check marks the last reading in Accounts and Overview until
   await check.click();
   await expect(warning).toHaveCount(0);
   await expect(meter).toHaveAttribute("aria-valuenow", "88");
+});
+
+async function holdMain(page: Page, result: "cached" | "new" | "failed") {
+  const { body } = await core.mgmt<QuotaReply>("GET", "/accounts/codex-pro/quota");
+  const old = new Date(Date.now() - (result === "cached" ? 31 : 5) * 60_000).toISOString();
+  await page.route("**/v0/management/accounts", async (route) => {
+    const response = await route.fetch();
+    const list: { accounts: { id: string; quota?: QuotaReply }[] } = await response.json();
+    for (const a of list.accounts) if (a.id === "codex-pro") a.quota = { ...body, fetched_at: old };
+    await route.fulfill({ response, json: list });
+  });
+  const held = Promise.withResolvers<void>();
+  const reads: string[] = [];
+  await page.route(/\/accounts\/codex-pro\/quota(\?|$)/, async (route) => {
+    reads.push(new URL(route.request().url()).search);
+    await held.promise;
+    if (result === "failed")
+      return route.fulfill({ status: 502, json: { error: { code: "unavailable", message: "Offline" } } });
+    const reply = structuredClone(body);
+    if (result === "cached") reply.fetched_at = old;
+    else for (const limit of reply.quota.limits) limit.used_percent = 67;
+    await route.fulfill({ json: reply });
+  });
+  return { reads, old, release: held.resolve };
+}
+
+test("checking during an automatic quota read reports the saved time without another request", async ({
+  page,
+}) => {
+  const check = await holdMain(page, "cached");
+  try {
+    await openPanel(page, core, "/panel/#/accounts");
+    await signIn(page, core);
+    const row = accountRow(page, "codex-pro");
+    await expect.poll(() => check.reads).toEqual(["?max_age=120s"]);
+    await row.getByRole("button", { name: "Check quota for Main" }).click();
+    check.release();
+    await expect(page.getByText("Showing saved quota for Main", { exact: true })).toBeVisible();
+    await expect(row.locator("time.al-read")).toHaveAttribute("datetime", check.old);
+    await expect(page.getByText("Quota checked for Main", { exact: true })).toHaveCount(0);
+    expect(check.reads).toEqual(["?max_age=120s"]);
+  } finally {
+    check.release();
+  }
+});
+
+test("Overview follows a check started on the account page even while the old quota is fresh", async ({
+  page,
+}) => {
+  const check = await holdMain(page, "new");
+  try {
+    await openPanel(page, core);
+    await signIn(page, core);
+    await openAccount(page, "codex-pro");
+    await page.getByRole("button", { name: "Check quota for Main" }).click();
+    await goTo(page, "Overview");
+    const tile = page.locator('[data-part="home-account"]').filter({ hasText: "Main" });
+    await expect(tile).toContainText("60% left");
+    await expect(tile).toContainText("Reading quota…");
+    check.release();
+    await expect(tile).toContainText("33% left");
+    await expect(tile).not.toContainText("Reading quota…");
+    await expect(page.getByText("Quota checked for Main", { exact: true })).toBeVisible();
+    expect(check.reads).toEqual([""]);
+  } finally {
+    check.release();
+  }
+});
+
+test("a pending check follows its account through the panel and search, including a failure", async ({
+  page,
+}) => {
+  const check = await holdMain(page, "failed");
+  try {
+    await openPanel(page, core);
+    await signIn(page, core);
+    await goTo(page, "Accounts");
+    const row = accountRow(page, "codex-pro");
+    await row.getByRole("link", { name: "Main" }).click();
+    await accountPanel(page).getByRole("button", { name: "Check quota for Main" }).click();
+    const busy = row.getByRole("button", { name: "Checking quota for Main" });
+    await expect(busy).toHaveAttribute("aria-busy", "true");
+    await busy.click();
+    await accountPanel(page).getByRole("button", { name: "Close details" }).click();
+    const find = page.getByRole("searchbox", { name: "Find an account" });
+    await find.fill("Work");
+    await expect(row).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Check quota for Work" })).toBeVisible();
+    check.release();
+    await expect(page.getByText("Could not check quota for Main", { exact: true })).toBeVisible();
+    await expect(page.locator('[data-part="quota-missed"]')).toHaveCount(0);
+    await find.fill("Main");
+    await expect(row).toContainText("Not refreshed, read");
+    await expect(row.getByRole("meter").first()).toHaveAttribute("aria-valuenow", "88");
+    await expect(busy).toHaveCount(0);
+    expect(check.reads).toEqual([""]);
+  } finally {
+    check.release();
+  }
 });

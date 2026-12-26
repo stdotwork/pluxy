@@ -1,7 +1,8 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { goTo, openAccount, signIn, useCore } from "./support";
+import { measureContrast } from "./contrast";
+import { closeSettings, goTo, openAccount, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -133,7 +134,45 @@ test("the sidebar resizes by drag and by keys, keeps its width, and resets on do
   await expect(handle).toHaveAttribute("aria-valuenow", String(start));
 });
 
-test("Escape closes the phone header's menu from the moment it shows", async ({ page }) => {
+test("phone actions stay in reach with names hidden", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await openAt(page);
+  await goTo(page, "General");
+  await page.getByRole("switch", { name: "Hide names" }).check();
+  await closeSettings(page);
+  const header = page.getByRole("banner");
+  const privacy = header.getByRole("button", { name: "Names hidden" });
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await goTo(page, "Requests");
+    await expect(privacy).toBeVisible();
+    await expect.poll(async () => (await measureContrast(privacy))[0]?.ratio).toBeGreaterThanOrEqual(4.5);
+  }
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const [place, actions] of [
+      ["Requests", ["Save as spreadsheet"]],
+      ["Accounts", ["Add an account"]],
+      ["Devices", ["Guest access", "Add a computer"]],
+    ] as const) {
+      await goTo(page, place);
+      for (const name of [...actions, "Names hidden", "Refresh"]) {
+        const action = header.getByRole(name === "Add an account" ? "link" : "button", { name, exact: true });
+        await expect(action).toBeInViewport({ ratio: 1 });
+        await expect(action).toBeVisible();
+        expect(
+          await action.evaluate((el) => {
+            const r = el.getBoundingClientRect();
+            return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+          }),
+        ).toBe(true);
+      }
+      await expectStripHolds(page, place);
+    }
+  }
+});
+
+test("phone account actions work directly with the keyboard", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await core.mgmt("POST", "/accounts", {
     id: "frame-menu",
@@ -143,19 +182,13 @@ test("Escape closes the phone header's menu from the moment it shows", async ({ 
   });
   await openAt(page);
   await openAccount(page, "frame-menu");
-  const more = page.getByRole("button", { name: "More actions", exact: true });
-  const shown = await more.evaluate(async (button) => {
-    (button as HTMLButtonElement).click();
-    for (let i = 0; i < 20 && button.getAttribute("aria-expanded") !== "true"; i++) await Promise.resolve();
-    const open = button.getAttribute("aria-expanded");
-    document.body.dispatchEvent(
-      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
-    );
-    return open;
-  });
-  expect(shown).toBe("true");
-  await expect(more).toHaveAttribute("aria-expanded", "false");
-  await expect(more).toBeFocused();
+  const rename = page.getByRole("banner").getByRole("button", { name: "Rename" });
+  await rename.press("Enter");
+  const dialog = page.getByRole("dialog", { name: /Rename/ });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(rename).toBeFocused();
 });
 
 test("the default frame uses its bundled font and aligns the heading with the page", async ({ page }) => {

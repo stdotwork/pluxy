@@ -11,6 +11,7 @@ Guide: [usage and logs](../../../../docs/user/usage.md).
 | `pluxy log show`, `pluxy log errors`, `pluxy log request <trace>` | Core's log; a file per failed request; one request's log |
 | Panel: Requests | Each request, with a detail pane that tells how it was routed |
 | Panel: Usage | Totals, charts, a breakdown, and saving or adding history |
+| Panel: Usage > Filter by computer | On a [home](devices.md), select a computer even before it reports usage. A delay notice links to the offline computer. |
 | Panel: Requests > pluxy's log, Failed requests | The log and the failed requests |
 | Panel: Settings > History & logs | What is kept, and for how long |
 

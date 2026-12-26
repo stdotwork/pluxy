@@ -81,7 +81,7 @@ export function TabBar(props: {
             onClick={props.more.onOpen}
           >
             <span class="tabbar-icon">
-              <Icon name="more" size={20} />
+              <Icon name="grid" size={20} />
               {waiting && <i class="tabbar-dot" data-tone={waiting.tone} aria-hidden="true" />}
             </span>
             <span class="tabbar-label">{t("more")}</span>
@@ -159,6 +159,9 @@ function Entry(props: { link: NavLink; icons: boolean }) {
         <Icon name={link.icon} />
       )}
       <span class="sb-label">{link.label}</span>
+      {!link.mark && link.tip && !props.icons && (
+        <span class="sb-hint" aria-hidden="true" data-hint={link.tip} />
+      )}
     </>
   );
   const tips = [props.icons ? link.label : undefined, link.tip, badge?.label].filter(Boolean);

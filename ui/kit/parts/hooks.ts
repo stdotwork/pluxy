@@ -1,8 +1,10 @@
-import { useCallback, useContext, useEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { type Account, problem, type QuotaLimit, type QuotaReply, type QuotaReset } from "../api";
 import type { Reply } from "../host";
-import { usePrivacy } from "../privacy";
+import { accountIdentities, usePrivacy } from "../privacy";
 import { oldestOf, type Unread, useRefreshSource } from "../refresh";
+import { strings } from "../strings";
+import { relativeTime } from "../time";
 import { KitContext, useKit } from "../ui";
 import { accountCondition, accountName, resetPassed } from "./account";
 
@@ -43,6 +45,7 @@ export interface Windows {
   error?: string;
   at?: number;
   fetchedAt?: number;
+  checking?: boolean;
   unsupported?: boolean;
   missed?: { at: number; error?: string };
 }
@@ -75,7 +78,17 @@ interface Reading {
   stop: AbortController;
 }
 
+interface QuotaCheck {
+  quota: Windows;
+  joined: boolean;
+  previous?: number;
+}
+
+type CheckListener = (id: string, result?: QuotaCheck) => void;
+
 const reading = new Map<string, Reading>();
+const checking = new Set<string>();
+const checkListeners = new Set<CheckListener>();
 const slow = new Set<string>();
 const asked = new Set<string>();
 let generation = 0;
@@ -91,6 +104,7 @@ export function forgetWindows() {
   generation++;
   kept.clear();
   reading.clear();
+  checking.clear();
   slow.clear();
   asked.clear();
 }
@@ -176,17 +190,83 @@ const slowLast = (ids: readonly string[]) => [
 
 export function useQuotaRead() {
   const { api, unauthorized } = useKit();
-  const [, bump] = useState(0);
   return async (id: string) => {
+    if (checking.has(id)) return;
+    const from = generation;
+    const previous = kept.get(id)?.fetchedAt;
+    const joined = reading.has(id);
+    checking.add(id);
+    for (const changed of checkListeners) changed(id);
     const read = await readWindowWithin(id, (signal) => api.quota(id, undefined, signal));
-    if (read === "left") return;
-    if (read === "refused") {
-      unauthorized();
-      return;
-    }
-    bump((n) => n + 1);
-    return kept.get(id);
+    if (from !== generation) return;
+    checking.delete(id);
+    const quota = kept.get(id);
+    const result = quota && read !== "refused" ? { quota, joined, previous } : undefined;
+    for (const changed of checkListeners) changed(id, result);
+    if (read === "refused") unauthorized();
   };
+}
+
+const t = strings("quotaCheck", {
+  checked: "Quota checked for {name}",
+  saved: "Showing saved quota for {name}",
+  joined: "Used the check already in progress for {name}",
+  untimed: "Quota reported for {name} without a reading time",
+  failed: "Could not check quota for {name}",
+  unavailable: "No quota reported for {name}",
+  read: "Read {when}",
+});
+
+function checkTitle({ quota, previous, joined }: QuotaCheck) {
+  if (quotaMiss(quota)) return "failed";
+  if (quota.state === "none") return "unavailable";
+  if (quota.fetchedAt === undefined) return "untimed";
+  if (previous !== undefined && quota.fetchedAt <= previous) return "saved";
+  return joined ? "joined" : "checked";
+}
+
+function useQuotaChecks(accounts: Account[], windows: Map<string, Windows>, redraw: () => void) {
+  const { toasts } = useKit();
+  const privacy = usePrivacy();
+  const notices = useRef(new Map<string, { toast: number; quota: Windows }>());
+  useLayoutEffect(
+    () => () => {
+      for (const { toast } of notices.current.values()) toasts?.dismiss(toast);
+      notices.current.clear();
+    },
+    [toasts, privacy.on],
+  );
+  useLayoutEffect(() => {
+    for (const [id, { toast, quota }] of notices.current) {
+      if (windows.get(id) === quota) continue;
+      toasts?.dismiss(toast);
+      notices.current.delete(id);
+    }
+    const changed: CheckListener = (id, result) => {
+      const account = accounts.find((a) => a.id === id);
+      if (!account) return;
+      redraw();
+      if (!result || !toasts) return;
+      const { quota } = result;
+      const title = checkTitle(result);
+      let body: string | undefined;
+      if (title === "failed")
+        body = privacy.text(quotaMiss(quota)?.error, [...accountIdentities(account), account.id]);
+      else if ((title === "saved" || title === "joined") && quota.fetchedAt !== undefined)
+        body = t("read", { when: relativeTime(new Date(quota.fetchedAt), Date.now()) });
+      const toast = toasts.show({
+        kind: "note",
+        tone: title === "failed" ? "bad" : title === "checked" ? "good" : "info",
+        title: t(title, { name: privacy.id(accountName(account)) }),
+        body,
+      });
+      notices.current.set(id, { toast, quota });
+    };
+    checkListeners.add(changed);
+    return () => {
+      checkListeners.delete(changed);
+    };
+  });
 }
 
 export function windowsOf(r: Reply<QuotaReply>, at: number): Windows {
@@ -339,7 +419,11 @@ export function useWindows(
     };
   }, [key, now, refreshed, readEach]);
   const out = new Map<string, Windows>();
-  for (const id of ids) out.set(id, kept.get(id) ?? READING);
+  for (const id of ids) {
+    const quota = kept.get(id) ?? READING;
+    out.set(id, checking.has(id) ? { ...quota, checking: true } : quota);
+  }
+  useQuotaChecks(wanted, out, () => bump((n) => n + 1));
   const unreadOf = (missed: readonly string[]): Unread[] =>
     wanted
       .filter((a) => missed.includes(a.id))
@@ -354,7 +438,7 @@ export function useWindows(
           progress,
         ),
       ),
-    oldestOf([...out.values()].map((w) => (w.state === "read" ? w.at : undefined))),
+    oldestOf([...out.values()].map((w) => (w.state === "read" ? (w.fetchedAt ?? w.at) : undefined))),
   );
   const missed = ids.filter((id) => quotaMiss(out.get(id)));
   useEffect(() => answered(unreadOf(missed)), [missed.join("\n"), answered]);

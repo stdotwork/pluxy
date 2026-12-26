@@ -464,7 +464,8 @@
       margin-inline-end: calc(var(--b-s) * -2);
     }
 
-    .al-more > .b-button {
+    .al-more > .b-button,
+    .al-more .refresh-action > .b-button {
       min-height: 44px;
     }
 
@@ -546,7 +547,7 @@
   }
 
   @container (max-width: 340px) {
-    .al-more > .b-button:not([data-icon-only]) .icon {
+    .al-more .refresh-action .icon {
       display: none;
     }
 

@@ -77,6 +77,7 @@ test("Tab goes through the frame in reading order: the places, the extension pag
   await openPanel(page, core, "/panel/#/accounts");
   await signIn(page, core);
   await expect(page.getByRole("heading", { level: 1, name: "Accounts" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "kb-one", exact: true })).toBeVisible();
   const host = new URL(core.base).host;
   const stops: string[] = [];
   for (let i = 0; i < 20; i++) {

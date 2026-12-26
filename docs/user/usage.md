@@ -36,6 +36,17 @@ In the panel, **Usage** answers who used what, when and what it cost:
 
 Amounts marked `≈` are worked out from token prices, not read from a bill.
 
+## Check usage by computer
+
+On your [home](devices.md#usage), choose **Computer** above the chart to compare computers.
+Choose **Filter by computer** to find one, even if it hasn’t reported any requests.
+**This computer** shows requests handled by your home.
+
+A linked computer can still serve requests while it’s offline. If it was last seen before the
+end of the period, its usage may be delayed. Select its name in the notice to check the connection.
+With a tool, account, model or provider filter, the notice only includes computers with matching
+records. The notice clears when the computer reconnects. Totals update as its records arrive.
+
 ## Check yesterday’s costs
 
 Choose **Yesterday’s costs** on Overview or Usage. You’ll see the model with the largest increase

@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { goTo, inHeader, openPanel, signIn, useCore } from "./support";
+import { goTo, openPanel, signIn, useCore } from "./support";
 
 const core = useCore({ pool: true });
 
@@ -129,10 +129,10 @@ test.describe("on a narrow phone", () => {
         ),
       )
       .toEqual([]);
-    const day = await inHeader(page, page.getByRole("radio", { name: "Day", exact: true }));
+    const day = page.getByRole("radio", { name: "Day", exact: true });
     await day.check();
     await expect.poll(() => bars(page).count()).toBeGreaterThanOrEqual(23);
-    await expect(await inHeader(page, page.getByRole("radio", { name: "30 days" }))).toBeInViewport({
+    await expect(page.getByRole("radio", { name: "30 days" })).toBeInViewport({
       ratio: 1,
     });
     expect(await page.getByRole("main").evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
