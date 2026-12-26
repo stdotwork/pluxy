@@ -7,4 +7,4 @@ rules:
       - coding-tools-pack.yml:101
   adhoc-packages:
     ignore:
-      - newest-tools.yml:60
+      - newest-tools.yml:58
