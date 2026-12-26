@@ -224,14 +224,14 @@ func TestServesBothProtocolEras(t *testing.T) {
 	names := regexp.MustCompile(`^[a-z_]{1,32}$`)
 	writes := []string{}
 	for _, tool := range list.Tools {
-		if !names.MatchString(tool.Name) || tool.InputSchema["type"] != "object" || tool.Annotations.Destructive {
+		if !names.MatchString(tool.Name) || tool.InputSchema["type"] != "object" || tool.Annotations.Destructive != (tool.Name == "pause_account") {
 			t.Errorf("tool %+v", tool)
 		}
 		if !tool.Annotations.ReadOnly {
 			writes = append(writes, tool.Name)
 		}
 	}
-	if len(list.Tools) != len(tools) || strings.Join(writes, ",") != "set_client_model,pin_session,unpin_session" {
+	if len(list.Tools) != len(tools) || strings.Join(writes, ",") != "set_client_model,pin_session,unpin_session,pause_account" {
 		t.Errorf("%d tools, writes %v", len(list.Tools), writes)
 	}
 	if e := got[5].Error; e == nil || e.Code != -32601 {

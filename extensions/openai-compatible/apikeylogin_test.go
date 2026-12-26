@@ -224,3 +224,30 @@ func TestAPIKeyLoginToAHostWithNoModelList(t *testing.T) {
 		}
 	}
 }
+
+func TestAPIKeyLoginWithRequestAddress(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	defer srv.Close()
+	for _, suffix := range []string{"/chat/completions", "/messages", "/responses", "/models"} {
+		call := sdk.LoginCall{Method: "api_key", Input: map[string]string{"base_url": srv.URL + "/company/v1" + suffix + "/"}}
+		grant, err := login(t.Context(), call, nil)
+		var e *llm.Error
+		if grant != nil || !errors.As(err, &e) || e.Code != llm.CodeInvalidRequest || !strings.Contains(e.Message, suffix) || !strings.Contains(e.Message, "/v1") {
+			t.Errorf("%s: want advice to remove the endpoint and keep /v1, got %v", suffix, err)
+		}
+	}
+}
+
+func TestAPIKeyLoginCustomBaseServingModels(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/company/v1/models/models" {
+			t.Errorf("unexpected model list at %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		io.WriteString(w, `{"data":[{"id":"company-model"}]}`)
+	}))
+	defer srv.Close()
+	if _, err := login(t.Context(), apiKeyCall(srv.URL+"/company/v1/models", ""), nil); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -10,6 +10,7 @@ import { accessWarning, parseListen, type Reach, type Warning } from "./configAc
 import { ManagementKey, useReplaceKey } from "./configKeys";
 import { type ChangeSetting, CoreSettingsFrame, useCoreSettings } from "./coreSettings";
 import { ListenNotices, useListenChange } from "./listenNotices";
+import { ReachGuide } from "./reachGuide";
 import { type AccessOptions, LocalReach, OtherMethods, useNetwork } from "./remoteAccess";
 import { settingField } from "./settingFields";
 import { SettingGroup } from "./settingGroup";
@@ -103,6 +104,12 @@ export function AccessPage(props: { options?: AccessOptions }) {
           };
           return (
             <>
+              <ReachGuide
+                settings={settings}
+                network={network.phase === "failed" ? undefined : status}
+                core={core}
+                changed={changed}
+              />
               <ListenNotices
                 settings={settings}
                 network={status}

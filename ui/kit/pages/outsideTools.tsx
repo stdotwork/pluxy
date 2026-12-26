@@ -32,7 +32,7 @@ const t = strings("outsideTools", {
   connectFailed: "Could not connect {tool}. {reason}",
   disconnectFailed: "Could not disconnect {tool}. {reason}",
   other: "Any other tool",
-  otherHint: "Give a tool this address and a quota key.",
+  otherHint: "A quota key lets a tool read limits and today's usage totals at this address.",
   otherWhere: "In T3 Code on another computer: Settings, Providers, Usage providers, Add HTTP source.",
   address: "Address",
   copy: "Copy",

@@ -64,7 +64,7 @@ var channels = map[string]string{
 	"kimi.com": Kimi, "xai": XAI, "meta": Meta, "devin": Devin,
 }
 
-var newKeys = []string{"packages", "extensions", "extension", "extension_pages", "drop_policy", "token_count_estimate", "credentials_dir", "cors", "client_key_labels", "client_key_limits", "quota_keys", "agent_keys"}
+var newKeys = []string{"packages", "extensions", "extension", "extension_pages", "drop_policy", "token_count_estimate", "credentials_dir", "cors", "client_key_labels", "client_key_limits", "quota_keys", "agent_keys", "agent_pause"}
 
 var moves = [][2]string{
 	{"host", "server.host"}, {"port", "server.port"},
