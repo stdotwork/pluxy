@@ -45,7 +45,13 @@ const USABLE = '[data-part="home-map"]';
 
 declare global {
   interface Window {
-    perf: { tasks: { start: number; ms: number }[]; frames: number[]; watch: boolean; usable: number };
+    perf: {
+      tasks: { start: number; ms: number }[];
+      frames: number[];
+      watch: boolean;
+      shell: number;
+      usable: number;
+    };
   }
 }
 
@@ -59,7 +65,7 @@ export async function open(target: Target, slow: boolean, computers = 0) {
     ([key, loading, usable]) => {
       if (window !== window.top) return;
       localStorage.setItem("pluxy.key", key as string);
-      window.perf = { tasks: [], frames: [], watch: false, usable: 0 };
+      window.perf = { tasks: [], frames: [], watch: false, shell: 0, usable: 0 };
       new PerformanceObserver((list) => {
         for (const e of list.getEntries()) window.perf.tasks.push({ start: e.startTime, ms: e.duration });
       }).observe({ type: "longtask", buffered: true });
@@ -67,6 +73,8 @@ export async function open(target: Target, slow: boolean, computers = 0) {
       const frame = (at: number) => {
         if (window.perf.watch && last) window.perf.frames.push(at - last);
         last = at;
+        if (!window.perf.shell && document.querySelector('nav, [data-part="shell"]'))
+          window.perf.shell = performance.now();
         if (
           !window.perf.usable &&
           document.querySelector(usable as string) &&
@@ -129,10 +137,8 @@ export async function firstLoad(target: Target, computers: number): Promise<Load
     requests++;
   });
   await page.goto(`${target.base}/panel/`, { waitUntil: "commit" });
-  await page.waitForSelector('nav, [data-part="shell"]', { state: "attached", timeout: 60_000 });
-  const shell = await page.evaluate(() => performance.now());
   await page.waitForFunction(() => window.perf.usable > 0, undefined, { timeout: 60_000 });
-  const usable = await page.evaluate(() => window.perf.usable);
+  const { shell, usable } = await page.evaluate(() => window.perf);
   const at = { bytes, requests };
   const blocked = await page.evaluate(
     (until) =>
