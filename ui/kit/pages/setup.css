@@ -1397,4 +1397,15 @@
       grid-row: 2;
     }
   }
+
+  @media (max-width: 360px) {
+    .proof-node {
+      flex-direction: column;
+      text-align: center;
+    }
+
+    .proof-node :is(.setup-tool-name, .proof-name) {
+      max-width: 100%;
+    }
+  }
 }
