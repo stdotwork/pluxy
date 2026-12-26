@@ -31,6 +31,17 @@ after requests finish. If the new version exits during its first minute, pluxy r
 version on the next start. A service starts it again automatically. If you run pluxy by hand, start
 it again yourself. Check **Updates** there before retrying a version that went back.
 
+## Check a computer
+
+Select a computer in **Devices**. **Last report** shows the account and extension states it last
+sent, including why an account stopped working. A tool found pointing to pluxy reports its name,
+identifier and connection state. Tool settings, paths and key values stay on that computer.
+A connected tool may still fail to send a request. **Last 24 hours** shows failures by client key
+label. **See failed requests** opens just that computer’s failures in Requests.
+
+If a provider is missing, use **Try again now** when offered. An unverified extension needs someone
+at the computer to review it. A tool pointing to an old address needs reconnecting in Tools there.
+
 ## Choose accounts for a group
 
 With four computers including the home, **Devices** shows **New group**. Name the group, select

@@ -89,6 +89,25 @@
     margin-top: calc(var(--s) * 2);
   }
 
+  .device-failed {
+    color: var(--px-tone-warn-text);
+  }
+
+  .device-why {
+    display: block;
+    white-space: normal;
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+  }
+
+  .device-health summary {
+    cursor: pointer;
+  }
+
+  .device-health[open] summary {
+    margin-bottom: calc(var(--s) * 2);
+  }
+
   .devices-count {
     color: var(--px-color-text);
     font-weight: var(--px-font-weight-strong);

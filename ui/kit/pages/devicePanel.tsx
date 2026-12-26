@@ -13,6 +13,7 @@ import { CommandLine } from "./commandLine";
 import { type Computer, flowsOf, isOwnRow, type Network, type ProviderNode, toolsOf } from "./computers";
 import { Panel, Section } from "./detailPane";
 import { AccountChoice, AccountName, accessTitle } from "./deviceAccess";
+import { DeviceHealth } from "./deviceHealth";
 import { MissingProviders } from "./deviceProviders";
 import type { LentRow } from "./devices.helpers";
 import { count, HereTag, Hours, providerAccounts, StateLine } from "./devicesMap";
@@ -43,6 +44,8 @@ const t = strings("devicePanel", {
   hoursFrom: "{time}",
   hoursNow: "now",
   otherKey: "Another key",
+  failed: "{count} failed",
+  seeFailed: "See failed requests",
   seeRequests: "See its requests",
   seeUsage: "See its usage",
   keysLeft: "{name} had keys that keep working there until you replace them where they were made:",
@@ -246,7 +249,12 @@ export function Day(props: { computer: Computer; since?: string; filter?: string
                     <ProviderMark key={id} extension={id} size="small" named />
                   ))}
                 </span>
-                <span class="dpane-end">{count(tool.requests)}</span>
+                <span class="dpane-end">
+                  {tool.failed > 0 && (
+                    <span class="device-failed">{t("failed", { count: tool.failed })} / </span>
+                  )}
+                  {count(tool.requests)}
+                </span>
               </li>
             ))}
           </ul>
@@ -254,6 +262,12 @@ export function Day(props: { computer: Computer; since?: string; filter?: string
       )}
       {props.filter && (
         <p class="dpane-links">
+          {tools.some((tool) => tool.failed > 0) && (
+            <a class="device-failed" href={`#/requests?failed=1&device=${encodeURIComponent(props.filter)}`}>
+              {t("seeFailed")}
+              <Icon name="arrowUpRight" size={13} />
+            </a>
+          )}
           <a href={`#/requests?device=${encodeURIComponent(props.filter)}`}>
             {t("seeRequests")}
             <Icon name="arrowUpRight" size={13} />
@@ -328,7 +342,7 @@ function Trouble(props: { computer: Computer; reload: () => void }) {
         reload={props.reload}
       />
       {c.problem?.kind === "noAccounts" && <Notice tone="warn">{t("noAccounts")}</Notice>}
-      {c.outdated && <Notice tone="muted">{t("old")}</Notice>}
+      {c.outdated && !c.device && <Notice tone="muted">{t("old")}</Notice>}
       {held && (
         <Notice tone="warn">
           {[
@@ -430,6 +444,7 @@ export function ComputerPanel(props: {
         </Section>
       )}
       <Day computer={c} since={props.since} filter={c.here ? props.hereFilter : d?.id} />
+      {d?.status && <DeviceHealth device={d} status={d.status} />}
       {d && <Access device={d} name={c.shown} rows={props.rows} reload={props.reload} />}
       {facts.length > 0 && (
         <Section title={t("about")}>

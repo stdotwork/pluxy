@@ -25,7 +25,9 @@ export type ComputerState = "online" | "offline" | "never" | "connecting" | "unk
 export type ComputerProblem =
   | { kind: "missing"; providers: string[]; details?: MissingProvider[] }
   | { kind: "adding"; providers: string[]; details: MissingProvider[] }
-  | { kind: "noAccounts" };
+  | { kind: "noAccounts" }
+  | { kind: "failures"; count: number }
+  | { kind: "health"; count: number };
 
 export interface Computer {
   id: string;
@@ -73,10 +75,26 @@ function lacking(details: MissingProvider[]): ComputerProblem {
   return { kind, providers: details.map((p) => p.id), details };
 }
 
-export function problemOf(d: Device): ComputerProblem | undefined {
+export function faultsOf(d: Device) {
+  const s = d.status;
+  return (
+    (s?.accounts.filter((a) => !a.disabled && a.state !== "ok" && a.state !== "ready").length ?? 0) +
+    (s?.packages.filter((p) => p.error || ["crashed", "quarantined", "failed"].includes(p.state)).length ??
+      0) +
+    (s?.tools?.filter((t) => t.state === "needs-update").length ?? 0)
+  );
+}
+
+export function problemOf(d: Device, traffic?: ComputerTraffic): ComputerProblem | undefined {
   if (d.online && d.providers?.length) return lacking(d.providers);
   if (d.missing_providers?.length) return { kind: "missing", providers: d.missing_providers };
   if (d.limited_to?.length === 0) return { kind: "noAccounts" };
+  if (d.online) {
+    const faults = faultsOf(d);
+    if (faults) return { kind: "health", count: faults };
+    const count = traffic?.uses.reduce((n, u) => n + (u.failed ?? 0), 0) ?? 0;
+    if (count) return { kind: "failures", count };
+  }
   return undefined;
 }
 
@@ -117,7 +135,7 @@ function deviceComputer(
     since: state === "online" ? d.since : state === "offline" ? d.last_seen : d.linked_at,
     version: d.version,
     os: osName(d.os),
-    problem: problemOf(d),
+    problem: problemOf(d, traffic),
     outdated: olderThan(d.version, homeVersion),
     traffic,
     device: d,
@@ -245,6 +263,7 @@ export function flowsOf(c: Pick<Computer, "traffic">): Flow[] {
 }
 
 export interface ToolUse {
+  failed: number;
   label: string;
   requests: number;
   running: number;
@@ -255,12 +274,16 @@ export function toolsOf(c: Pick<Computer, "traffic">): ToolUse[] {
   const tools = new Map<string, ToolUse>();
   const at = (label: string | undefined, provider: string | undefined) => {
     const name = label?.trim() ?? "";
-    const tool = tools.get(name) ?? { label: name, requests: 0, running: 0, providers: [] };
+    const tool = tools.get(name) ?? { label: name, requests: 0, failed: 0, running: 0, providers: [] };
     if (provider && !tool.providers.includes(provider)) tool.providers.push(provider);
     tools.set(name, tool);
     return tool;
   };
-  for (const u of c.traffic?.uses ?? []) at(u.label, u.provider).requests += u.requests;
+  for (const u of c.traffic?.uses ?? []) {
+    const tool = at(u.label, u.provider);
+    tool.requests += u.requests;
+    tool.failed += u.failed ?? 0;
+  }
   for (const r of c.traffic?.running ?? []) at(r.label, r.provider).running++;
   return [...tools.values()].sort((a, b) => b.requests - a.requests || a.label.localeCompare(b.label));
 }

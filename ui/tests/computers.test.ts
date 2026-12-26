@@ -9,6 +9,7 @@ import {
   networkOf,
   olderThan,
   passes,
+  problemOf,
   shownNames,
   toolsOf,
   withRunning,
@@ -136,12 +137,12 @@ test("the tools of a computer add up over its accounts, busiest first", () => {
   const uses = [
     { label: "Codex", provider: "x", requests: 2 },
     { label: "Claude Code", provider: "y", requests: 5 },
-    { label: "Codex", provider: "y", requests: 9 },
+    { label: "Codex", provider: "y", requests: 9, failed: 2 },
   ];
   const running = [{ id: "r", started_at: "", label: "Claude Code", provider: "y" }];
   expect(toolsOf({ traffic: { ...traffic("a", {}), uses, running } })).toEqual([
-    { label: "Codex", requests: 11, running: 0, providers: ["x", "y"] },
-    { label: "Claude Code", requests: 5, running: 1, providers: ["y"] },
+    { label: "Codex", requests: 11, failed: 2, running: 0, providers: ["x", "y"] },
+    { label: "Claude Code", requests: 5, failed: 0, running: 1, providers: ["y"] },
   ]);
 });
 
@@ -202,4 +203,23 @@ test("only older computers that are online, ready and willing join Update all", 
   expect(state("unknown")).toBe("local");
   expect(updateState(computer("sibling", {}, { outdated: true }))).toBeUndefined();
   expect(updateState(computer("older", {}, { outdated: true, device: device("older") }))).toBe("local");
+});
+
+test("device attention distinguishes last report faults from past request failures", () => {
+  const status = {
+    reported_at: "",
+    accounts: [],
+    packages: [],
+    tools: [{ id: "codex", name: "Codex", state: "needs-update" }],
+  };
+  const day = {
+    ...traffic("d", {}),
+    uses: [
+      { requests: 3, failed: 2 },
+      { requests: 1, failed: 1 },
+    ],
+  };
+  expect(problemOf(device("d"), day)).toEqual({ kind: "failures", count: 3 });
+  expect(problemOf(device("d", { status }), day)).toEqual({ kind: "health", count: 1 });
+  expect(problemOf(device("d", { status, online: false }), day)).toBeUndefined();
 });

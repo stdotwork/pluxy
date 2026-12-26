@@ -63,6 +63,7 @@ export interface ProviderConsent {
 }
 
 export interface DeviceStatus {
+  tools?: { id: string; name: string; state: string }[];
   reported_at: string;
   accounts: DeviceAccount[];
   more_accounts?: number;
