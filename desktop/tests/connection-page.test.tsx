@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { type ComponentChildren, render } from "preact";
+import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import type { ThemeState } from "../../ui/kit/theme/state";
 import { type Kit, KitContext } from "../../ui/kit/ui";
@@ -839,6 +840,30 @@ test("Try again checks the saved address and can sign in from the local config",
   await m.click("Try again");
   expect(m.commands("key_entry")).toEqual([{ change: null }, { change: null }]);
   expect(changed).toEqual([online]);
+});
+
+test("retry switches between a stopped server and a refused key on both connection screens", async () => {
+  const url = "http://127.0.0.1:8317";
+  const saved = view({ mode: "local", url, target: url });
+  const offline = { ...saved, error: "The connection to pluxy failed (I/O)." };
+  const refused = { ...saved, error: "This management key was not accepted." };
+  for (const Screen of [NotRunningPane, ConnectionPage]) {
+    function SavedConnection() {
+      const [connection, change] = useState(saved);
+      return <Screen connection={connection} onChange={change} />;
+    }
+    let result: KeyEntryResult = { status: "error", connection: offline };
+    const m = await mount(<SavedConnection />, settings({ key_entry: () => result }));
+    await m.click("Enter management key");
+    expect(m.text()).toContain("pluxy on this computer is not answering");
+    expect(m.labels()).not.toContain("Enter management key");
+    result = { status: "wrong_key", connection: refused };
+    await m.click("Try again");
+    expect(m.text()).not.toContain("not answering");
+    expect(m.text()).toContain("That pluxy refused the key.");
+    expect(m.labels()).toContain("Enter management key");
+    restoreDom();
+  }
 });
 
 test("Enter management key opens the native key window and sends no change; a refused key says so in the pane", async () => {

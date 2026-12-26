@@ -10,6 +10,7 @@ import {
   type Act,
   leaves,
   needsSeparateProgram,
+  noAnswer,
   PANE,
   paneOf,
   plainError,
@@ -30,6 +31,7 @@ import {
   coreVersions,
   keyEntry,
   panelOpen,
+  sameCore,
   type Versions,
   viewDevice,
 } from "./host";
@@ -134,6 +136,13 @@ export function useConnectionActions(props: { connection: Connection; onChange: 
       } else if (what === "key" || what === "reconnect") {
         const result = await keyEntry();
         if (result.status === "signed_in") props.onChange(result.connection);
+        else if (
+          sameCore(c, result.connection) &&
+          !c.other_core &&
+          ((what === "key" && result.status === "error" && noAnswer(result.connection.error)) ||
+            (what === "reconnect" && result.status === "wrong_key"))
+        )
+          props.onChange(result.connection);
         else if (result.status === "wrong_key")
           setProblem(plainError("This management key was not accepted."));
         else if (result.status === "error") {
