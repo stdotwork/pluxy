@@ -17,6 +17,7 @@ func fastStatus(n *Node) {
 }
 
 func TestTheHomeShowsTheAccountsAndPackagesADeviceReports(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	fastStatus(p.node)
 	p.node.SetAccountStatus([]management.DeviceAccount{
@@ -62,6 +63,7 @@ func TestTheHomeShowsTheAccountsAndPackagesADeviceReports(t *testing.T) {
 }
 
 func TestTheDeviceStatusFitsOneMessage(t *testing.T) {
+	t.Parallel()
 	var accounts []management.DeviceAccount
 	for i := range 1000 {
 		long := strings.Repeat("é", 500)

@@ -173,6 +173,7 @@ func TestWebSocketRequestsListsTheTurnByTheClientsTrace(t *testing.T) {
 }
 
 func TestWebSocketMergedConversationOverTheLimitIsRefused(t *testing.T) {
+	t.Parallel()
 	core := startWSTraceCore(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -194,6 +195,7 @@ func TestWebSocketMergedConversationOverTheLimitIsRefused(t *testing.T) {
 }
 
 func TestWebSocketReaderKeepsReadingWhileALargeTurnRuns(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{})
 	defer close(release)
 	started := make(chan struct{}, 2)
@@ -246,6 +248,7 @@ func TestWebSocketReaderKeepsReadingWhileALargeTurnRuns(t *testing.T) {
 }
 
 func TestWebSocketQueueHoldsAtMostTheBodyLimit(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	s := &wsSocket{ctx: ctx, room: make(chan struct{}, 1)}

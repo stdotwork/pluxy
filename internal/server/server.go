@@ -44,6 +44,8 @@ const drainedRequestBody = 256 << 20
 
 const MaxResponseBody = llm.MaxNonStreamedReplyBytes
 
+var replyLimit = MaxResponseBody
+
 type Stream interface {
 	Next() llm.Event
 	Close()
@@ -620,11 +622,11 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		agg := f.aggregate(req)
 		defer func() { logTranslation(r, request, agg) }()
 		tooLarge := func() {
-			fail(&llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("the upstream reply is larger than %d MiB, the limit for a non-streamed response; send the request with \"stream\": true", MaxResponseBody>>20)})
+			fail(&llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("the upstream reply is larger than %d MiB, the limit for a non-streamed response; send the request with \"stream\": true", replyLimit>>20)})
 		}
 		for {
 			agg.Add(ev)
-			if agg.Size() > MaxResponseBody {
+			if agg.Size() > replyLimit {
 				tooLarge()
 				return
 			}
@@ -642,7 +644,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 			fail(&llm.Error{Code: llm.CodeInternal, Message: err.Error()})
 			return
 		}
-		if len(out) > MaxResponseBody || agg.Size() > MaxResponseBody {
+		if len(out) > replyLimit || agg.Size() > replyLimit {
 			tooLarge()
 			return
 		}

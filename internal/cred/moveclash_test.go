@@ -259,6 +259,7 @@ func TestTheHomesAccountOfTheMovedOnesIDArrivesOnceTheMovedOneEnds(t *testing.T)
 }
 
 func TestAMoveIntoAnAccountLentHereKeepsItOnWhenEitherWasOn(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct{ lentOff, movedOff, want bool }{
 		"the lent one was turned off as the duplicate":  {lentOff: true},
 		"the moved one was turned off as the duplicate": {movedOff: true},

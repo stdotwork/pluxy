@@ -89,6 +89,7 @@ func TestBodyStallWithoutReadDeadlines(t *testing.T) {
 }
 
 func TestAStalledBodyIsARequestTimeout(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(WithBodyStall(testHandler(t, &Config{ClientKeys: []string{"right-key"}}, hello), 200*time.Millisecond))
 	defer srv.Close()
 	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
@@ -110,6 +111,7 @@ func TestAStalledBodyIsARequestTimeout(t *testing.T) {
 }
 
 func TestAStalledBodyIsARequestTimeoutEveryTime(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(WithBodyStall(testHandler(t, &Config{ClientKeys: []string{"right-key"}}, hello), 20*time.Millisecond))
 	defer srv.Close()
 	for i := range 100 {

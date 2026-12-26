@@ -46,6 +46,7 @@ type Account struct {
 	rev      uint64
 	upstream string
 	pooled   bool
+	table    *nameTable
 }
 
 func (a *Account) Check() error {
