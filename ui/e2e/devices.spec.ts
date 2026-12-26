@@ -190,6 +190,7 @@ test("with many computers the map stays short, the list has them all, and the fi
     name: `machine-${`${i}`.padStart(2, "0")}`,
     linked_at: new Date().toISOString(),
     online: i !== 7,
+    last_seen: i === 7 ? new Date().toISOString() : undefined,
     since: new Date().toISOString(),
     match: "one-two-three",
     missing_providers: i === 1 ? ["pluxy/codex"] : undefined,
@@ -309,6 +310,21 @@ test("a small home can find a device, switch views and return to the same filter
     await expect(row).toContainText(group);
     await expect(row).toContainText("Gets no accounts");
     await expect(page.getByRole("radio", { name: "All 1", exact: true })).toBeChecked();
+    await page.setViewportSize({ width: 320, height: 740 });
+    await page.getByRole("radio", { name: "Map", exact: true }).check();
+    const home = page.locator('[data-node="here"]');
+    await expect(home).toContainText("Your home");
+    await expect(home).toContainText("This computer");
+    await expect
+      .poll(() =>
+        home.evaluate((node) => {
+          const left = node.getBoundingClientRect().left;
+          return Array.from(node.querySelectorAll(".dnet-tag")).every(
+            (tag) => tag.getBoundingClientRect().left >= left,
+          );
+        }),
+      )
+      .toBe(true);
   } finally {
     await core.mgmt("DELETE", `/devices/${id}`);
   }

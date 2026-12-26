@@ -203,7 +203,7 @@ export function networkOf(input: NetworkInput, p: Privacy = privacyMasks(false))
         name: homeName(link.home),
         isHome: true,
         here: false,
-        state: link.connection ?? "offline",
+        state: link.connection ?? "unknown",
         since: link.since,
         version: link.home?.version,
         os: osName(toldHome?.os),
@@ -299,7 +299,15 @@ export function withRunning(traffic: ComputersTraffic, change: ComputersRunning)
   };
 }
 
-export const COMPUTER_FILTERS = ["all", "online", "offline", "attention"] as const;
+export const COMPUTER_FILTERS = [
+  "all",
+  "online",
+  "offline",
+  "connecting",
+  "unknown",
+  "never",
+  "attention",
+] as const;
 export type ComputerFilter = (typeof COMPUTER_FILTERS)[number];
 
 export function passes(c: Computer, filter: ComputerFilter, find = ""): boolean {
@@ -310,9 +318,11 @@ export function passes(c: Computer, filter: ComputerFilter, find = ""): boolean 
     case "all":
       return true;
     case "online":
-      return c.state === "online";
     case "offline":
-      return c.state === "offline" || c.state === "never";
+    case "connecting":
+    case "unknown":
+    case "never":
+      return c.state === filter;
     case "attention":
       return (c.problem !== undefined && c.problem.kind !== "adding") || c.outdated;
     default: {
@@ -401,7 +411,7 @@ export const MAP_SIZES: Record<MapSize, MapSizes> = {
   },
   narrow: {
     indent: 12,
-    computer: (w) => w - 136,
+    computer: (w) => w - 118,
     machine: 72,
     homeMachine: 90,
     service: 78,

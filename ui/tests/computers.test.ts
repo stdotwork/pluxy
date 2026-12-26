@@ -219,7 +219,12 @@ test("filters find what is offline and what needs a look", () => {
   const old = computer("desk", {}, { outdated: true });
   const unknown = computer("work", {}, { state: "unknown" });
   const connecting = computer("laptop", {}, { state: "connecting" });
-  expect([off, old, unknown, connecting].filter((c) => passes(c, "offline"))).toEqual([off]);
+  const never = computer("new", {}, { state: "never" });
+  const computers = [off, old, unknown, connecting, never];
+  expect(computers.filter((c) => passes(c, "offline"))).toEqual([off]);
+  expect(computers.filter((c) => passes(c, "unknown"))).toEqual([unknown]);
+  expect(computers.filter((c) => passes(c, "connecting"))).toEqual([connecting]);
+  expect(computers.filter((c) => passes(c, "never"))).toEqual([never]);
   expect([off, old].filter((c) => passes(c, "attention"))).toEqual([old]);
   expect([off, old].filter((c) => passes(c, "all", " ATT"))).toEqual([off]);
 });

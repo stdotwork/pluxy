@@ -38,9 +38,10 @@ const t = strings("devicesMap", {
   online: "Online",
   offline: "Offline",
   offlineSince: "Offline, seen {time}",
+  linkDown: "Home link offline",
   never: "Not connected yet",
   connecting: "Connecting…",
-  unknown: "Not known while your home is away",
+  unknown: "Unknown",
   requests: "requests in the last 24 hours",
   day: "{count} in 24 h",
   running: "{count} running",
@@ -95,6 +96,7 @@ export function useWidth<T extends HTMLElement>(first: number) {
 
 export function StateLine(props: { computer: Computer }) {
   const c = props.computer;
+  if (c.state === "offline" && c.isHome) return <>{t("linkDown")}</>;
   if (c.state === "offline" && c.since)
     return <>{rich(t("offlineSince"), { time: <Time value={c.since} /> })}</>;
   return <>{t(c.state)}</>;
@@ -174,7 +176,7 @@ function ComputerText(props: { computer: Computer; centre: boolean }) {
   const running = c.traffic?.running.length ?? 0;
   const requests = c.traffic?.requests ?? 0;
   const problem = c.state !== "offline" && c.problem !== undefined;
-  const tag = c.isHome ? <span class="dnet-tag">{t("home")}</span> : c.here && <HereTag />;
+  const tag = <ComputerTags computer={c} />;
   return (
     <span class="dnet-text">
       <span class="dnet-name">
@@ -209,17 +211,35 @@ export function useHere(): string {
   return t(onThisComputer(host.address) ? "thisComputer" : "thisPluxy");
 }
 
-export const HereTag = () => <span class="dnet-tag">{useHere()}</span>;
+export function ComputerTags({ computer }: { computer: Computer }) {
+  const here = useHere();
+  return (
+    <>
+      {computer.isHome && (
+        <span class="dnet-tag">
+          <Icon name="home" size={12} />
+          {t("home")}
+        </span>
+      )}
+      {computer.here && (
+        <span class="dnet-tag" data-here>
+          {here}
+        </span>
+      )}
+    </>
+  );
+}
 
 function aboutComputer(c: Computer, here: string): string {
+  const state = t(c.isHome && c.state === "offline" ? "linkDown" : c.state);
   const text = c.traffic
     ? t("about", {
         name: c.shown,
-        state: (c.state === "offline" ? undefined : problemText(c)) ?? t(c.state),
+        state: (c.state === "offline" ? undefined : problemText(c)) ?? state,
         requests: t("aboutRequests", { count: c.traffic.requests }),
         running: t("aboutRunning", { count: c.traffic.running.length }),
       })
-    : `${c.shown}, ${t(c.state)}`;
+    : `${c.shown}, ${state}`;
   const tags = [c.isHome && t("home"), c.here && here].filter(Boolean);
   return tags.length > 0 ? `${text} ${tags.join(", ")}.` : text;
 }
@@ -263,13 +283,14 @@ function Wires(props: {
     <>
       <svg class="dnet-wires" width={props.width} height={shape.height} aria-hidden="true">
         {shape.cables.map((c) => {
-          const isNew = props.joined(idOf(c.computer));
           const states = [shown[0]?.state, shown[c.computer]?.state ?? "online"];
+          const state = states.find((state) => state !== "online") ?? "online";
+          const isNew = state === "online" && props.joined(idOf(c.computer));
           return (
             <path
               key={idOf(c.computer)}
               class="dnet-cable"
-              data-state={states.find((state) => state !== "online") ?? "online"}
+              data-state={state}
               data-on={lit(c.computer)}
               data-joined={isNew ? "" : undefined}
               pathLength={isNew ? 1 : undefined}
@@ -490,6 +511,7 @@ export function DevicesMap(props: {
           key={c.id}
           class="dnet-computer"
           data-centre={i === 0 ? "" : undefined}
+          data-here={c.here ? "" : undefined}
           data-state={c.state}
           data-dim={uses(i) ? undefined : ""}
           data-joined={joined(c.id) ? "" : undefined}

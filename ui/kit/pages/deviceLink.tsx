@@ -107,6 +107,9 @@ const t = strings("deviceLink", {
   away: "Cannot reach {home}",
   reconnecting:
     "Your tools here keep working with the sign-ins this computer already has. One that runs out waits until your home is back. pluxy keeps trying to reconnect.",
+  checkHome:
+    "pluxy keeps trying to reconnect. Check that your home is running and both computers can reach each other.",
+  checkSince: "Trying to connect since",
   gone: "Is it gone for good? This computer can take its place.",
   about: "About",
   address: "Address",
@@ -700,6 +703,8 @@ export function HomePanel(props: {
   if (l.home?.address) facts.push([t("address"), p.text(l.home.address, [l.home.name])]);
   if (l.home?.version) facts.push([t("version"), l.home.version]);
   if (l.linked_at) facts.push([t("linked"), <Time value={l.linked_at} />]);
+  if (l.connection !== "online" && l.since)
+    facts.push([t("checkSince"), <Time value={l.since} mode="exact" />]);
   return (
     <Panel
       back={props.back}
@@ -712,7 +717,7 @@ export function HomePanel(props: {
         </>
       }
     >
-      <p class="dpane-quiet">{t("usesAccounts")}</p>
+      <p class="dpane-quiet">{t(l.connection === "online" ? "usesAccounts" : "checkHome")}</p>
       {props.children}
       {l.connection === "online" && l.home?.address && (
         <p class="dpane-links">

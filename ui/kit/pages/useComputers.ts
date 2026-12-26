@@ -105,5 +105,6 @@ export function useSiblings(
     if (linked) state.reload();
   }, [linked, connection]);
   usePoll(state.reload, SIBLINGS_MS, linked && connection === "online" && !state.loading);
-  return linked ? state.data : undefined;
+  if (!linked) return undefined;
+  return state.phase === "failed" ? { ...(state.data ?? NO_SIBLINGS), why: "away" } : state.data;
 }

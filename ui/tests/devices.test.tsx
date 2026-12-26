@@ -2252,15 +2252,44 @@ test("a linked computer sees its siblings with their traffic, and can change not
   expect(all(pane(m.root), "a")).toEqual([]);
 });
 
-test("siblings read as not known while your home is away, and an older or limiting home says why there are none", async () => {
+test("while reconnecting, the list distinguishes the home link from computers it cannot report on", async () => {
   const away = world({
     devices: standalone(),
-    link: { ...linked, connection: "offline" },
-    siblings: told({ why: "away" }),
+    link: { ...linked, connection: "connecting" },
+    siblings: told({ why: "away", at: EARLIER }),
+    traffic: dayOf(),
+    hash: "#/devices?show=unknown",
   });
-  expect(nodeOf((await away.mount()).root, attic.id).textContent).toContain(
-    "Not known while your home is away",
-  );
+  const m = await away.mount();
+  expect(m.text()).toContain("Last update from home 5m ago");
+  expect(m.text()).toContain("1 unknown");
+  expect(m.text()).toContain("Connecting 1");
+  expect(m.text()).toContain("Offline 0");
+  expect(m.text()).toContain("Unknown 1");
+  expect(m.text()).toContain("0 requests in the last 24 hours");
+  const row = buttonWith(m.root, "attic");
+  await away.click(row);
+  expect(pane(m.root).textContent).toContain("Unknown");
+  away.state.link = linked;
+  await away.emit("link.changed");
+  expect(m.text()).toContain("Unknown 1");
+  expect(m.text()).not.toContain("Connecting 1");
+});
+
+test("a missing home connection status leaves both home and peers unknown, never offline", async () => {
+  const w = world({
+    devices: standalone(),
+    link: { ...linked, connection: undefined },
+    siblings: told(),
+  });
+  const m = await w.mount();
+  expect(nodeOf(m.root, "home").textContent).toContain("Unknown");
+  expect(nodeOf(m.root, attic.id).textContent).toContain("Unknown");
+  expect(nodeOf(m.root, attic.id).textContent).not.toContain("7 in 24 h");
+  expect(m.text()).toContain("2 unknown");
+});
+
+test("an older or limiting home says why no other computers are shown", async () => {
   for (const [why, says] of [
     ["limited", "gives this computer only chosen accounts"],
     ["older_home", "Update pluxy on your home"],

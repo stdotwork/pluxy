@@ -3,7 +3,7 @@ import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { COMPUTER_FILTERS, type Computer, type ComputerFilter, passes } from "./computers";
 import { accessSummary } from "./deviceAccess";
-import { count, HereTag, Hours, Problem, StateLine, Tools } from "./devicesMap";
+import { ComputerTags, count, Hours, Problem, StateLine, Tools } from "./devicesMap";
 
 const t = strings("devicesList", {
   title: "All computers",
@@ -11,6 +11,9 @@ const t = strings("devicesList", {
   all: "All",
   online: "Online",
   offline: "Offline",
+  connecting: "Connecting",
+  unknown: "Unknown",
+  never: "Not connected yet",
   attention: "Needs attention",
   find: "Find a computer or group",
   allAccounts: "All shared accounts",
@@ -19,7 +22,6 @@ const t = strings("devicesList", {
   running: "{count} running",
   day: "in 24 h",
   version: "pluxy {version}",
-  home: "Your home",
 });
 
 export function ComputerList(props: {
@@ -35,7 +37,15 @@ export function ComputerList(props: {
   const matches = computers.filter((c) => passes(c, "all", find));
   const rows = matches.filter((c) => passes(c, filter));
   const top = Math.max(1, ...computers.flatMap((c) => c.traffic?.hourly ?? []));
-  const choices = COMPUTER_FILTERS.map(
+  const choices = COMPUTER_FILTERS.filter(
+    (value) =>
+      value === filter ||
+      value === "all" ||
+      value === "online" ||
+      value === "offline" ||
+      value === "attention" ||
+      computers.some((c) => c.state === value),
+  ).map(
     (value): Choice<ComputerFilter> => ({
       value,
       label: `${t(value)} ${matches.filter((c) => passes(c, value)).length}`,
@@ -88,8 +98,7 @@ export function ComputerList(props: {
                   <span class="dlist-identity">
                     <span class="dlist-name">
                       <strong>{c.shown}</strong>
-                      {c.isHome && <span class="dnet-tag">{t("home")}</span>}
-                      {c.here && !c.isHome && <HereTag />}
+                      <ComputerTags computer={c} />
                     </span>
                     {(group || access) && (
                       <span class="dlist-access">

@@ -56,9 +56,15 @@ const t = strings("devices", {
     "Your home keeps the sign-ins and lends them to this computer. Your tools here send their requests straight to the providers.",
   onlineOf: "{online} of {count} computers online",
   runningNow: "{count} running now",
-  lastDay: "{count} requests in the last 24 hours",
-  legend:
-    "Your home lends its sign-ins along the thin lines. Coloured lines are requests: thicker means more in the last 24 hours, and a mark moving along one is a request running now.",
+  lastDay: { one: "{total} request in the last 24 hours", other: "{total} requests in the last 24 hours" },
+  unknown: "{count} unknown",
+  connecting: "{count} connecting",
+  hereOnly: "Activity shows this computer only.",
+  lastUpdate: "Last update from home {time}.",
+  checkAgain: "Refresh to check for an update.",
+  catchesUp: "Requests made offline appear when those computers reconnect.",
+  legend: "Your home shares sign-ins. Each computer sends requests directly to AI services.",
+  flow: "Thicker lines mean more requests. Moving dots show live requests.",
   other: "Do you already use pluxy on another computer?",
   loading: "Reading devices…",
   failed: "Could not read this pluxy's devices",
@@ -163,6 +169,8 @@ export function DevicesPage() {
   const fromHome = network ? ownAccounts(network, false) : [];
   const waiting = view?.link.state === "waiting";
   const alone = network?.computers.length === 1;
+  const hasFlows = network?.computers.some((c) => flowsOf(c).length > 0);
+  const localOnly = linked && !network?.computers.find((c) => c.id === HOME)?.traffic;
   const linking = view !== undefined && linkingNow(view.link);
 
   const beside =
@@ -292,6 +300,17 @@ export function DevicesPage() {
                       />
                     )}
                   </div>
+                  {localOnly ? (
+                    <p class="dnet-caption">
+                      {t("hereOnly")}{" "}
+                      {siblings?.at && rich(t("lastUpdate"), { time: <Time value={siblings.at} /> })}{" "}
+                      {view.link.connection === "online" && siblings?.why === "away" && t("checkAgain")}
+                    </p>
+                  ) : (
+                    network.computers.some((c) => c.state === "offline") && (
+                      <p class="dnet-caption">{t("catchesUp")}</p>
+                    )
+                  )}
                   {linked ? (
                     <UpdatePermission link={view.link} reload={state.reload} />
                   ) : (
@@ -325,8 +344,10 @@ export function DevicesPage() {
                     </p>
                   ) : (
                     !showList &&
-                    (!alone || network.computers.some((c) => flowsOf(c).length > 0)) && (
-                      <p class="dnet-caption">{t("legend")}</p>
+                    (!alone || hasFlows) && (
+                      <p class="dnet-caption">
+                        {!alone && t("legend")} {hasFlows && t("flow")}
+                      </p>
                     )
                   )}
                   {siblings?.why === "limited" && <p class="dnet-caption">{t("limited")}</p>}
@@ -426,6 +447,8 @@ function LacksHere(props: { network: Network; reload: () => void }) {
 function Overview(props: { network: Network; linked: boolean }) {
   const { computers } = props.network;
   const online = computers.filter((c) => c.state === "online").length;
+  const unknown = computers.filter((c) => c.state === "unknown").length;
+  const connecting = computers.filter((c) => c.state === "connecting").length;
   const running = computers.reduce((sum, c) => sum + (c.traffic?.running.length ?? 0), 0);
   const requests = computers.reduce((sum, c) => sum + (c.traffic?.requests ?? 0), 0);
   return (
@@ -438,10 +461,16 @@ function Overview(props: { network: Network; linked: boolean }) {
           })}
         </span>
       )}
+      {unknown > 0 && <span>{t("unknown", { count: unknown })}</span>}
+      {connecting > 0 && <span>{t("connecting", { count: connecting })}</span>}
       <span data-running={running > 0 ? "" : undefined}>
         {rich(t("runningNow"), { count: <strong class="devices-count">{running}</strong> })}
       </span>
-      <span>{rich(t("lastDay"), { count: <strong class="devices-count">{count(requests)}</strong> })}</span>
+      <span>
+        {rich(t("lastDay", { count: requests }), {
+          total: <strong class="devices-count">{count(requests)}</strong>,
+        })}
+      </span>
       <Info label={t("how")}>{t(props.linked ? "introLinked" : "intro")}</Info>
     </div>
   );

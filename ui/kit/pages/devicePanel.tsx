@@ -16,14 +16,13 @@ import { AccountChoice, AccountName, accessTitle } from "./deviceAccess";
 import { DeviceHealth } from "./deviceHealth";
 import { MissingProviders } from "./deviceProviders";
 import type { LentRow } from "./devices.helpers";
-import { count, HereTag, Hours, providerAccounts, StateLine } from "./devicesMap";
+import { ComputerTags, count, Hours, providerAccounts, StateLine } from "./devicesMap";
 import { UpdateOne } from "./deviceUpdates";
 import { runningFor, slug, useSeconds } from "./requestsRunning";
 import { ToolMark } from "./toolMark";
 
 const t = strings("devicePanel", {
   back: "Back to the map",
-  home: "Your home",
   online: "Online",
   onlineSince: "Online, connected {time}",
   rename: "Rename",
@@ -37,9 +36,12 @@ const t = strings("devicePanel", {
   someModel: "choosing a model",
   someRequest: "A request",
   sibling: "Only your home can change this computer, or say which accounts it uses.",
+  unknown:
+    "Your home last reported this computer. Its status and activity will update when your home replies.",
+  never: "This computer has not connected yet. Run this command on it to check the link.",
   day: "Last 24 hours",
   requests: { one: "{count} request", other: "{count} requests" },
-  noRequests: "No requests in the last 24 hours.",
+  noRequests: "No requests reported in the last 24 hours.",
   hours: "Requests in each hour, from {from} to now. The most in one hour was {most}.",
   hoursFrom: "{time}",
   hoursNow: "now",
@@ -62,7 +64,7 @@ const t = strings("devicePanel", {
   joinedCode: "Join code {id}",
   joinedWords: "The words {match}",
   offline:
-    "Its own requests keep working while its sign-ins last. If it should be connected, turn it on, then run this on it to see why it is not:",
+    "This computer can keep using its sign-ins until they expire. Usage may be incomplete until it reconnects. Run this command on it to check the link.",
   noAccounts: "It gets no accounts from this home. Tick some below, or give it all of them.",
   old: "This computer runs an older pluxy than your home. Update pluxy on it to get the same fixes there.",
   unlink: "Unlink",
@@ -339,7 +341,7 @@ function Trouble(props: { computer: Computer; reload: () => void }) {
     <>
       {c.state !== "online" && (
         <div class="notice" data-tone="muted" role="status">
-          <p>{t("offline")}</p>
+          <p>{t(c.state === "never" ? "never" : "offline")}</p>
           <CommandLine command="pluxy link status" />
         </div>
       )}
@@ -379,8 +381,7 @@ export function StatusLine(props: { computer: Computer }) {
           <StateLine computer={c} />
         </span>
       )}
-      {c.isHome && <span class="dnet-tag">{t("home")}</span>}
-      {c.here && <HereTag />}
+      <ComputerTags computer={c} />
     </p>
   );
 }
@@ -438,7 +439,11 @@ export function ComputerPanel(props: {
         </>
       }
     >
-      {sibling ? <p class="dpane-quiet">{t("sibling")}</p> : <Trouble computer={c} reload={props.reload} />}
+      {sibling ? (
+        <p class="dpane-quiet">{t(c.state === "unknown" ? "unknown" : "sibling")}</p>
+      ) : (
+        <Trouble computer={c} reload={props.reload} />
+      )}
       {d && <UpdateOne computer={c} reload={props.reload} />}
       {props.children}
       {c.here && !linked && <p class="dpane-quiet">{t("alone")}</p>}
@@ -448,7 +453,7 @@ export function ComputerPanel(props: {
           <p class="dpane-quiet">{t("homeOff")}</p>
         </>
       )}
-      {c.traffic && (
+      {c.traffic && c.state === "online" && (
         <Section title={t("now")}>
           <Running computer={c} told={sibling} />
         </Section>

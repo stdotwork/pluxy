@@ -22,12 +22,13 @@
   }
 
   .dnet-cable {
-    stroke: color-mix(in srgb, var(--px-color-text) 30%, var(--px-color-card));
+    stroke: color-mix(in srgb, var(--px-color-accent) 48%, var(--px-color-card));
     stroke-width: 1.5px;
   }
 
   .dnet-cable:not([data-state="online"]) {
     stroke-dasharray: 3 4;
+    stroke: var(--px-color-text-muted);
   }
 
   .dnet-join {
@@ -187,6 +188,11 @@
     padding: 5px;
   }
 
+  .dnet-computer[data-here] {
+    --dnet-edge: var(--px-color-accent);
+    --dnet-body: color-mix(in srgb, var(--px-color-accent) 15%, var(--px-color-card));
+  }
+
   .dnet-text {
     display: grid;
     gap: 2px;
@@ -209,6 +215,13 @@
 
   .dnet[data-size="wide"] .dnet-computer[data-centre] :is(.dnet-name, .dnet-line) {
     justify-content: center;
+  }
+
+  @container devices (max-width: 370px) {
+    .dnet[data-size="narrow"] .dnet-computer {
+      grid-template-columns: minmax(0, 1fr);
+      justify-items: end;
+    }
   }
 
   .dmach {
@@ -434,6 +447,9 @@
   }
 
   .dnet-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s);
     flex: none;
     padding: 1px 6px;
     border-radius: var(--r-chip);
@@ -444,11 +460,17 @@
     white-space: nowrap;
   }
 
+  .dnet-tag[data-here] {
+    color: var(--px-color-accent);
+    background: var(--px-color-selected);
+    font-weight: var(--px-font-weight-medium);
+  }
+
   .dnet-line {
     display: flex;
     flex-wrap: wrap;
     justify-content: end;
-    gap: 0 calc(var(--s) * 2);
+    gap: 2px calc(var(--s) * 2);
     min-width: 0;
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
@@ -686,6 +708,7 @@
 
   .dlist-name {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: calc(var(--s) * 1.5);
     min-width: 0;
@@ -736,6 +759,12 @@
     }
   }
 
+  .dlist-head .b-segmented {
+    min-width: 0;
+    max-width: 100%;
+    flex-wrap: wrap;
+  }
+
   @container dlist (max-width: 520px) {
     .dlist-row {
       grid-template-columns: 8px minmax(0, 1fr) auto;
@@ -754,12 +783,6 @@
 
     .dlist-row > .dlist-status {
       grid-area: status;
-    }
-
-    .dlist-head .b-segmented {
-      min-width: 0;
-      max-width: 100%;
-      flex-wrap: wrap;
     }
 
     .dlist-count {
