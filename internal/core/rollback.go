@@ -68,7 +68,7 @@ func (c *Core) rollback(cur packages.Installed, why string) (PackageView, error)
 	back.Enabled, back.Pinned = cur.Enabled, cur.Pinned
 	back.RolledBack = &packages.RolledBack{From: cur.Version, Reason: why, At: time.Now().UTC()}
 	c.reloading.Lock()
-	err := c.transact(true, "rolling back "+id+" from "+cur.Version+" to "+back.Version, func(st packages.State) { st[id] = back }, map[string]bool{id: back.Enabled}, nil)
+	err := c.changePackages("rolling back "+id+" from "+cur.Version+" to "+back.Version, func(st packages.State) { st[id] = back }, map[string]bool{id: back.Enabled})
 	c.reloading.Unlock()
 	if err != nil {
 		return PackageView{}, fmt.Errorf("%w: %v", manage.ErrNotStarted, err)
@@ -159,7 +159,7 @@ func (c *Core) setPinned(id string, pinned bool) (PackageView, error) {
 		p.Pinned = pinned
 		verb := map[bool]string{true: "pinning ", false: "unpinning "}[pinned]
 		c.reloading.Lock()
-		err := c.transact(true, verb+id, func(st packages.State) { st[id] = p }, nil, nil)
+		err := c.changePackages(verb+id, func(st packages.State) { st[id] = p }, nil)
 		c.reloading.Unlock()
 		if err != nil {
 			return PackageView{}, fmt.Errorf("%w: %v", manage.ErrNotStarted, err)

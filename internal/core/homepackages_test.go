@@ -454,11 +454,11 @@ func TestARevokedAddOnSaysWhatAPersonCanDoWhereItsHomeManagesIt(t *testing.T) {
 			c, _, _ := connectedWithItsAddOn(t, func(h http.Handler) {})
 			c.pkgOps.Lock()
 			c.reloading.Lock()
-			err := c.transact(true, "revoking", func(st packages.State) {
+			err := c.changePackages("revoking", func(st packages.State) {
 				p := st[addon]
 				p.Enabled, p.Revoked, p.Pinned = false, whyRevoked, tc.pinned
 				st[addon] = p
-			}, nil, nil)
+			}, nil)
 			c.reloading.Unlock()
 			c.pkgOps.Unlock()
 			if err != nil {

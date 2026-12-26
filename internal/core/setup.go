@@ -509,7 +509,7 @@ func (c *Core) Setup(ctx context.Context) management.Setup {
 
 func (c *Core) SetUpdateCheck(on bool, check versionCheck) error {
 	if c.Config().Packages.UpdateCheck != on {
-		err := c.writeConfigIf(check, fmt.Sprintf("setup: packages.update_check %v", on), c.edit(func(d *configdoc.Doc) error {
+		err := c.writeConfig("", check, fmt.Sprintf("setup: packages.update_check %v", on), c.edit(func(d *configdoc.Doc) error {
 			return d.Set(configdoc.Bool(on), "packages", "update_check")
 		}))
 		if err != nil {

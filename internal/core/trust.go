@@ -213,7 +213,7 @@ func (c *Core) revokeLocked(from packages.Source, ix *packages.Index) error {
 	}
 	cur := c.cur.Load().pkgs
 	c.reloading.Lock()
-	err := c.transact(true, "revoking packages", func(st packages.State) {
+	err := c.changePackages("revoking packages", func(st packages.State) {
 		for id, why := range revoked {
 			p := st[id]
 			if p.Version != cur[id].Version {
@@ -232,7 +232,7 @@ func (c *Core) revokeLocked(from packages.Source, ix *packages.Index) error {
 			p.Previous = &prev
 			st[id] = p
 		}
-	}, nil, nil)
+	}, nil)
 	c.reloading.Unlock()
 	for _, why := range previous {
 		if err != nil {

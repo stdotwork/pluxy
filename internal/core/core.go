@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -482,6 +481,8 @@ func (c *Core) Reload(why string) error {
 	return nil
 }
 
+var errStopping = errors.New("core is stopping")
+
 func (c *Core) reload(force bool, why string) error {
 	c.reloading.Lock()
 	defer c.reloading.Unlock()
@@ -490,112 +491,159 @@ func (c *Core) reload(force bool, why string) error {
 	if why == "start" {
 		who = "start"
 	}
-	return c.transactAs(who, force, why, nil, nil, nil)
+	return c.loadConfig(who, force, why)
 }
 
-func (c *Core) transact(force bool, why string, change func(packages.State), strict map[string]bool, edit func([]byte) ([]byte, error)) error {
-	return c.transactAs("", force, why, change, strict, edit)
-}
-
-func (c *Core) transactAs(who string, force bool, why string, change func(packages.State), strict map[string]bool, edit func([]byte) ([]byte, error)) error {
+func (c *Core) loadConfig(who string, force bool, why string) error {
 	if c.stopped {
-		return errors.New("core is stopping")
+		return errStopping
 	}
-
 	b, err := private.ReadFile(c.opts.ConfigPath)
-	var orig []byte
-	if edit != nil {
-		if err != nil {
-			return fmt.Errorf("reading the config file: %w", err)
-		}
-		orig = b
-		if b, err = edit(b); err != nil {
-			return err
-		}
-		force = true
-	}
-	if err == nil && len(bytes.TrimSpace(b)) == 0 {
+	switch {
+	case err == nil && len(bytes.TrimSpace(b)) == 0:
 		if !force {
 			return nil
 		}
-		err = errors.New("config file is empty")
-	}
-	if err != nil && !force && errors.Is(err, os.ErrNotExist) {
+		b, err = nil, errors.New("config file is empty")
+	case !force && errors.Is(err, os.ErrNotExist):
 		return nil
 	}
-	var hash string
+	hash := ""
 	if err == nil {
-		sum := sha256.Sum256(b)
-		hash = "sha256:" + hex.EncodeToString(sum[:])
+		hash = fileHash(b)
 	}
-
-	prev := c.cur.Load()
 	c.mu.Lock()
-	if !force && hash == c.desired.Hash {
-		c.mu.Unlock()
+	seen := c.desired
+	c.mu.Unlock()
+	if !force && hash == seen.Hash {
 		return nil
 	}
-	rev := c.desired.Revision + 1
+	if err == nil {
+		err = c.activate(proposal{who: who, why: why, content: b, pkgs: c.packageState()})
+	}
+	if err == nil {
+		return nil
+	}
+	return c.notApplied(seen, hash, why, b, err)
+}
+
+func (c *Core) notApplied(seen Revision, hash, why string, content []byte, err error) error {
+	err = c.scrubbed(err, content)
+	failed := Revision{Revision: seen.Revision + 1, Hash: hash, At: time.Now(), Error: err.Error()}
+	c.mu.Lock()
+	c.desired = failed
+	c.mu.Unlock()
+	if prev := c.cur.Load(); prev != nil {
+		log.Printf("error: config revision %d (%s) not applied; revision %d stays active: %v", failed.Revision, why, prev.revision, err)
+	}
+	return err
+}
+
+func (c *Core) changePackages(why string, change func(packages.State), strict map[string]bool) error {
+	if c.stopped {
+		return errStopping
+	}
+	c.mu.Lock()
 	seen := c.desired
+	c.mu.Unlock()
+	b, err := private.ReadFile(c.opts.ConfigPath)
+	if err == nil && len(bytes.TrimSpace(b)) == 0 {
+		b, err = nil, errors.New("config file is empty")
+	}
+	if err == nil {
+		pkgs := c.packageState().Clone()
+		change(pkgs)
+		err = c.activate(proposal{why: why, content: b, pkgs: pkgs, strict: strict, save: func(_, _ *snapshot) error {
+			if err := packages.SaveState(c.pkgDir, pkgs); err != nil {
+				return fmt.Errorf("saving the package record: %w", err)
+			}
+			return nil
+		}})
+	}
+	if err != nil {
+		hash := ""
+		if b != nil {
+			hash = fileHash(b)
+		}
+		return c.notApplied(seen, hash, why, b, err)
+	}
+	return nil
+}
+
+func (c *Core) editConfig(who, why string, edit func([]byte) ([]byte, error)) error {
+	if c.stopped {
+		return errStopping
+	}
+	before, err := private.ReadFile(c.opts.ConfigPath)
+	if err != nil {
+		return fmt.Errorf("reading the config file: %w", err)
+	}
+	after, err := edit(before)
+	if err != nil {
+		return err
+	}
+	if len(bytes.TrimSpace(after)) == 0 {
+		err = errors.New("config file is empty")
+	} else {
+		err = c.activate(proposal{who: who, why: why, content: after, pkgs: c.packageState(), save: func(prev, next *snapshot) error {
+			if err := c.checkGlobalProxyMove(prev, next); err != nil {
+				return err
+			}
+			if now, err := private.ReadFile(c.opts.ConfigPath); err != nil || !bytes.Equal(now, before) {
+				return &editError{http.StatusConflict, "conflict", "the config file changed while the change was prepared; try again"}
+			}
+			if err := writeFileAtomic(c.opts.ConfigPath, after); err != nil {
+				return fmt.Errorf("%w: %w", errWriteConfig, err)
+			}
+			return nil
+		}})
+	}
+	if err != nil {
+		log.Printf("error: config change (%s) refused; the config file and the active revision stay: %s", why, c.scrub(err.Error(), before, after))
+	}
+	return err
+}
+
+type proposal struct {
+	who, why string
+	content  []byte
+	pkgs     packages.State
+	strict   map[string]bool
+	save     func(prev, next *snapshot) error
+}
+
+func (c *Core) packageState() packages.State {
+	if cur := c.cur.Load(); cur != nil {
+		return cur.pkgs
+	}
+	return c.initial
+}
+
+func (c *Core) activate(p proposal) (err error) {
+	prev, hash := c.cur.Load(), fileHash(p.content)
+	c.mu.Lock()
+	seen := c.desired
+	rev := seen.Revision + 1
 	c.desired = Revision{Revision: rev, Hash: hash, At: time.Now()}
 	c.mu.Unlock()
-
-	pkgs := c.initial
-	if prev != nil {
-		pkgs = prev.pkgs
-	}
-	if change != nil {
-		pkgs = pkgs.Clone()
-		change(pkgs)
-	}
-	var next *snapshot
-	if err == nil {
-		next, err = c.prepare(rev, hash, b, prev, pkgs, strict)
-	}
-	if err == nil && edit != nil {
-		if err = c.checkGlobalProxyMove(prev, next); err != nil {
+	next, err := c.prepare(rev, hash, p.content, prev, p.pkgs, p.strict)
+	if err == nil && p.save != nil {
+		if err = p.save(prev, next); err != nil {
 			c.discard(next, prev)
 		}
 	}
-	if err == nil && change != nil {
-		if err = packages.SaveState(c.pkgDir, pkgs); err != nil {
-			err = fmt.Errorf("saving the package record: %w", err)
-			c.discard(next, prev)
-		}
-	}
-	if err == nil && edit != nil {
-		if now, rerr := private.ReadFile(c.opts.ConfigPath); rerr != nil || !bytes.Equal(now, orig) {
-			err = &editError{http.StatusConflict, "conflict", "the config file changed while the change was prepared; try again"}
-		} else if err = writeFileAtomic(c.opts.ConfigPath, b); err != nil {
-			err = fmt.Errorf("%w: %w", errWriteConfig, err)
-		}
-		if err != nil {
-			c.discard(next, prev)
-		}
-	}
-	if err != nil && edit != nil {
+	if err != nil {
 		c.mu.Lock()
 		c.desired = seen
 		c.mu.Unlock()
-		log.Printf("error: config change (%s) refused; the config file and the active revision stay: %s", why, c.scrub(err.Error(), orig, b))
 		return err
 	}
-	if err != nil {
-		err = c.scrubbed(err, b)
-		c.mu.Lock()
-		c.desired.Error = err.Error()
-		c.mu.Unlock()
-		if prev != nil {
-			log.Printf("error: config revision %d (%s) not applied; revision %d stays active: %v", rev, why, prev.revision, err)
-		}
-		return err
-	}
-	c.publish(next, prev, hash, why)
-	c.recordConfig(b, next, prev, hash, who, why)
-	c.keepLastGood(b)
+	c.publish(next, prev, hash, p.why)
+	c.recordConfig(p.content, next, prev, hash, p.who, p.why)
+	c.keepLastGood(p.content)
 	c.catchUpSettings(next)
 	c.pokeMovedSettings()
-	log.Printf("config revision %d active (%s)", rev, why)
+	log.Printf("config revision %d active (%s)", rev, p.why)
 	for _, n := range next.Config.Notices {
 		log.Print(n)
 	}
