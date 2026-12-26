@@ -559,6 +559,9 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	if continuesResponse(f.format, body) {
 		rr.Attempt = keepContinuationOnItsExtension(g.Attempt)
 	}
+	if req.Stream {
+		defer limitCancelledStreamWrites(r.Context(), http.NewResponseController(w))()
+	}
 	var open *openReply
 	streamType, filler := cmp.Or(f.streamType, "text/event-stream"), keepAliveFor(r, f.format)
 	switch every := g.Config.Routing.NonstreamKeepalive(); {
@@ -734,6 +737,21 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 			return
 		}
 		ev = stream.Next()
+	}
+}
+
+func limitCancelledStreamWrites(ctx context.Context, rc *http.ResponseController) func() {
+	const sendCancellationGrace = 500 * time.Millisecond
+	set := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		defer close(set)
+		_ = rc.SetWriteDeadline(time.Now().Add(sendCancellationGrace))
+	})
+	return func() {
+		if !stop() {
+			<-set
+			_ = rc.SetWriteDeadline(time.Time{})
+		}
 	}
 }
 

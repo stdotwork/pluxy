@@ -780,6 +780,38 @@ func TestRequestsKeepNoClientKey(t *testing.T) {
 	c.waitEmpty(t)
 }
 
+func TestRequestsCancelWhileClientIsNotReading(t *testing.T) {
+	t.Parallel()
+	c := newRequestsCoreWith(t, "k", true, nil)
+	c.client.Transport.(*http.Transport).HTTP2 = &http.HTTP2Config{MaxReceiveBufferPerStream: 64 << 10}
+	delta := llm.Event{Type: llm.EventTextDelta, Index: 0, Delta: strings.Repeat("a", 256<<10)}
+	h := c.holding(slices.Concat(replyStart, []llm.Event{delta}), replyEnd)
+	close(h.release)
+	resp, err := c.post(t.Context(), "/v1/chat/completions", heldChatStreamBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if _, err := io.CopyN(io.Discard, resp.Body, 8<<10); err != nil {
+		t.Fatalf("the stream ended before the large delta: %v", err)
+	}
+	account := route.Account{ID: "work", Extension: "test-ext"}
+	if n := c.state.Runtime(account, time.Now()).Active; n != 1 {
+		t.Fatalf("the account counts %d active requests while the client is stalled, want 1", n)
+	}
+	id := c.onlyRequest(t).ID
+	if _, ok := c.q.Cancel(id); !ok {
+		t.Fatal("the request could not be cancelled")
+	}
+	c.waitEmpty(t)
+	if n := c.state.Runtime(account, time.Now()).Active; n != 0 {
+		t.Errorf("the account still counts %d active requests after cancellation", n)
+	}
+	if e := c.lastEvent(t); e.ID != id || e.ErrorCode != llm.CodeCancelled || !e.Failed || e.Status != http.StatusOK {
+		t.Errorf("usage has %+v, want the cancelled stream %s", e, id)
+	}
+}
+
 func TestRequestsCancelDuringBodyRead(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
