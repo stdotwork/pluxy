@@ -114,6 +114,53 @@ func dial(t testing.TB, socket string) net.Conn {
 	return conn
 }
 
+func sendCall(t *testing.T, socket string, call protocol.Call) net.Conn {
+	t.Helper()
+	conn := dial(t, socket)
+	if err := protocol.WriteFrame(conn, call); err != nil {
+		conn.Close()
+		t.Fatalf("write %s: %v", call.Op, err)
+	}
+	return conn
+}
+
+func callReply(t *testing.T, socket string, call protocol.Call) protocol.Reply {
+	t.Helper()
+	conn := sendCall(t, socket, call)
+	defer conn.Close()
+	var r protocol.Reply
+	if err := protocol.ReadFrame(conn, &r); err != nil {
+		t.Fatalf("%s: %+v, %v", call.Op, r, err)
+	}
+	return r
+}
+
+func describe(t *testing.T, socket, id string) *protocol.Info {
+	t.Helper()
+	r := callReply(t, socket, protocol.Call{Type: protocol.TypeCall, ID: id, Op: protocol.OpDescribe})
+	if r.Info == nil {
+		t.Fatalf("describe: %+v", r)
+	}
+	return r.Info
+}
+
+func callEvents(t *testing.T, socket string, call protocol.Call) []llm.Event {
+	t.Helper()
+	conn := sendCall(t, socket, call)
+	defer conn.Close()
+	var evs []llm.Event
+	for {
+		var r protocol.Reply
+		if err := protocol.ReadFrame(conn, &r); err != nil {
+			t.Fatalf("after %v: %v", evs, err)
+		}
+		evs = append(evs, r.Event)
+		if r.Event.Terminal() {
+			return evs
+		}
+	}
+}
+
 type testSession struct {
 	turn func(ctx context.Context, call Call, out *Stream) error
 }
@@ -145,31 +192,13 @@ func TestSessionTurns(t *testing.T) {
 		}}
 	socket, _, _ := startServe(t, ext)
 
-	conn := dial(t, socket)
-	if err := protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeCall, ID: "d", Op: protocol.OpDescribe}); err != nil {
-		t.Fatal(err)
-	}
-	var described protocol.Reply
-	if err := protocol.ReadFrame(conn, &described); err != nil || described.Info == nil {
-		t.Fatalf("describe: %+v, %v", described, err)
-	}
-	conn.Close()
-	info := described.Info
+	info := describe(t, socket, "d")
 	if info.ProtocolMinor < protocol.Minor || !slices.Contains(info.Operations, protocol.OpSession) {
 		t.Fatalf("describe: minor %d, operations %v; want minor at least %d with session", info.ProtocolMinor, info.Operations, protocol.Minor)
 	}
 
-	conn = dial(t, socket)
+	conn, account := openTestSession(t, socket)
 	defer conn.Close()
-	account := protocol.Account{ID: "a"}
-	if err := protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeCall, ID: "s", Op: protocol.OpSession, Account: &account,
-		Session: &protocol.SessionInfo{Format: protocol.SessionOpenAIResponses}}); err != nil {
-		t.Fatal(err)
-	}
-	var ready protocol.Reply
-	if err := protocol.ReadFrame(conn, &ready); err != nil || ready.Type != protocol.TypeSessionReady {
-		t.Fatalf("session reply %+v, %v; want session.ready", ready, err)
-	}
 	for _, c := range []struct{ model, last string }{{"unfinished", llm.EventError}, {"panic", llm.EventError}, {"m", llm.EventFinish}} {
 		if err := protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeSessionTurn, Account: &account, Request: &llm.Request{Model: c.model}}); err != nil {
 			t.Fatal(err)
@@ -189,21 +218,6 @@ func TestSessionTurns(t *testing.T) {
 	}
 }
 
-type blockingSession struct {
-	turnEnded chan struct{}
-}
-
-func (s blockingSession) Turn(ctx context.Context, _ Call, out *Stream) error {
-	if err := out.Start(llm.ResponseInfo{ID: "r"}); err != nil {
-		return err
-	}
-	<-ctx.Done()
-	close(s.turnEnded)
-	return ctx.Err()
-}
-func (blockingSession) Interrupt(json.RawMessage) { select {} }
-func (blockingSession) Close()                    {}
-
 func TestSessionNoticesCoreGoing(t *testing.T) {
 	openEnded := make(chan struct{})
 	turnEnded := make(chan struct{})
@@ -215,7 +229,7 @@ func TestSessionNoticesCoreGoing(t *testing.T) {
 				close(openEnded)
 				return nil, ctx.Err()
 			}
-			return blockingSession{turnEnded: turnEnded}, nil
+			return &stuckInterruptSession{cancelled: turnEnded, closed: make(chan struct{})}, nil
 		}}
 	socket, _, _ := startServe(t, ext)
 	open := func(account string) net.Conn {
@@ -270,20 +284,6 @@ func TestCountTokens(t *testing.T) {
 		return out.Finish(llm.Finish{Reason: llm.FinishStop}, &llm.Usage{InputTokens: llm.Int64(42), Raw: json.RawMessage(`{"input_tokens":42}`)})
 	}
 	generate := func(context.Context, Call, *Stream) error { return fmt.Errorf("generate called") }
-	read := func(t *testing.T, conn net.Conn) []llm.Event {
-		t.Helper()
-		var evs []llm.Event
-		for {
-			var r protocol.Reply
-			if err := protocol.ReadFrame(conn, &r); err != nil {
-				t.Fatalf("after %v: %v", evs, err)
-			}
-			evs = append(evs, r.Event)
-			if r.Event.Terminal() {
-				return evs
-			}
-		}
-	}
 	for _, tc := range []struct {
 		name  string
 		count Handler
@@ -291,20 +291,11 @@ func TestCountTokens(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			socket, stdin, _ := startServe(t, Extension{ID: "test/sdk", Version: "0.0.0", Generate: generate, CountTokens: tc.count})
 			defer stdin.Close()
-			conn := dial(t, socket)
-			_ = protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeCall, ID: "c-1", Op: protocol.OpDescribe})
-			var described protocol.Reply
-			if err := protocol.ReadFrame(conn, &described); err != nil || described.Info == nil {
-				t.Fatalf("describe: %+v, %v", described, err)
+			info := describe(t, socket, "c-1")
+			if listed := slices.Contains(info.Operations, protocol.OpCountTokens); listed != (tc.count != nil) || info.ProtocolMinor < 2 {
+				t.Errorf("describe: minor %d, operations %v", info.ProtocolMinor, info.Operations)
 			}
-			conn.Close()
-			if listed := slices.Contains(described.Info.Operations, protocol.OpCountTokens); listed != (tc.count != nil) || described.Info.ProtocolMinor < 2 {
-				t.Errorf("describe: minor %d, operations %v", described.Info.ProtocolMinor, described.Info.Operations)
-			}
-			conn = dial(t, socket)
-			defer conn.Close()
-			_ = protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeCall, ID: "c-2", Op: protocol.OpCountTokens, Request: &llm.Request{Model: "m"}})
-			evs := read(t, conn)
+			evs := callEvents(t, socket, protocol.Call{Type: protocol.TypeCall, ID: "c-2", Op: protocol.OpCountTokens, Request: &llm.Request{Model: "m"}})
 			last := evs[len(evs)-1]
 			if tc.count == nil {
 				if last.Type != llm.EventError || last.Error.Code != llm.CodeUnsupported {
@@ -340,31 +331,12 @@ func TestEndpoint(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			socket, stdin, _ := startServe(t, Extension{ID: "test/sdk", Version: "0.0.0", Generate: generate, Endpoint: tc.h})
 			defer stdin.Close()
-			conn := dial(t, socket)
-			_ = protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeCall, ID: "c-1", Op: protocol.OpDescribe})
-			var described protocol.Reply
-			if err := protocol.ReadFrame(conn, &described); err != nil || described.Info == nil {
-				t.Fatalf("describe: %+v, %v", described, err)
+			info := describe(t, socket, "c-1")
+			if listed := slices.Contains(info.Operations, protocol.OpEndpoint); listed != (tc.h != nil) || info.ProtocolMinor < 7 {
+				t.Errorf("describe: minor %d, operations %v", info.ProtocolMinor, info.Operations)
 			}
-			conn.Close()
-			if listed := slices.Contains(described.Info.Operations, protocol.OpEndpoint); listed != (tc.h != nil) || described.Info.ProtocolMinor < 7 {
-				t.Errorf("describe: minor %d, operations %v", described.Info.ProtocolMinor, described.Info.Operations)
-			}
-			conn = dial(t, socket)
-			defer conn.Close()
-			_ = protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeCall, ID: "c-2", Op: protocol.OpEndpoint,
+			evs := callEvents(t, socket, protocol.Call{Type: protocol.TypeCall, ID: "c-2", Op: protocol.OpEndpoint,
 				Request: &llm.Request{Model: "m", Native: &llm.Native{Format: llm.FormatOpenAIResponsesCompact, Body: json.RawMessage(`{}`)}}})
-			var evs []llm.Event
-			for {
-				var r protocol.Reply
-				if err := protocol.ReadFrame(conn, &r); err != nil {
-					t.Fatalf("after %v: %v", evs, err)
-				}
-				evs = append(evs, r.Event)
-				if r.Event.Terminal() {
-					break
-				}
-			}
 			last := evs[len(evs)-1]
 			if tc.h == nil {
 				if last.Type != llm.EventError || last.Error.Code != llm.CodeUnsupported {
@@ -393,31 +365,14 @@ func TestModels(t *testing.T) {
 		}}
 	socket, _, _ := startServe(t, ext)
 
-	conn := dial(t, socket)
-	if err := protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeCall, ID: "d", Op: protocol.OpDescribe}); err != nil {
-		t.Fatal(err)
-	}
-	var described protocol.Reply
-	if err := protocol.ReadFrame(conn, &described); err != nil || described.Info == nil {
-		t.Fatalf("describe: %+v, %v", described, err)
-	}
-	conn.Close()
-	if !slices.Contains(described.Info.Operations, protocol.OpModels) || described.Info.ProtocolMinor < 3 {
-		t.Fatalf("describe: %+v; want models with minor 3 or more", described.Info)
+	info := describe(t, socket, "d")
+	if !slices.Contains(info.Operations, protocol.OpModels) || info.ProtocolMinor < 3 {
+		t.Fatalf("describe: %+v; want models with minor 3 or more", info)
 	}
 
 	call := func(id string) protocol.Reply {
 		t.Helper()
-		conn := dial(t, socket)
-		defer conn.Close()
-		if err := protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeCall, ID: "m", Op: protocol.OpModels, Account: &protocol.Account{ID: id}}); err != nil {
-			t.Fatal(err)
-		}
-		var r protocol.Reply
-		if err := protocol.ReadFrame(conn, &r); err != nil {
-			t.Fatal(err)
-		}
-		return r
+		return callReply(t, socket, protocol.Call{Type: protocol.TypeCall, ID: "m", Op: protocol.OpModels, Account: &protocol.Account{ID: id}})
 	}
 	if r := call("a"); r.Type != protocol.TypeModelsResult || r.Models == nil || r.Models.OwnedBy != "test" ||
 		len(r.Models.Models) != 1 || r.Models.Models[0].ID != "a-model" || r.Models.Models[0].ContextLength != 8 {
@@ -445,35 +400,13 @@ func TestCheck(t *testing.T) {
 			}
 			return &protocol.CheckResult{Detail: "checked " + call.Account.ID}, nil
 		}}
-	describe := func(socket string) *protocol.Info {
-		t.Helper()
-		conn := dial(t, socket)
-		defer conn.Close()
-		if err := protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeCall, ID: "d", Op: protocol.OpDescribe}); err != nil {
-			t.Fatal(err)
-		}
-		var described protocol.Reply
-		if err := protocol.ReadFrame(conn, &described); err != nil || described.Info == nil {
-			t.Fatalf("describe: %+v, %v", described, err)
-		}
-		return described.Info
-	}
 	call := func(socket, id string) protocol.Reply {
 		t.Helper()
-		conn := dial(t, socket)
-		defer conn.Close()
-		if err := protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeCall, ID: "c", Op: protocol.OpCheck, Account: &protocol.Account{ID: id}}); err != nil {
-			t.Fatal(err)
-		}
-		var r protocol.Reply
-		if err := protocol.ReadFrame(conn, &r); err != nil {
-			t.Fatal(err)
-		}
-		return r
+		return callReply(t, socket, protocol.Call{Type: protocol.TypeCall, ID: "c", Op: protocol.OpCheck, Account: &protocol.Account{ID: id}})
 	}
 
 	socket, _, _ := startServe(t, ext)
-	if info := describe(socket); !slices.Contains(info.Operations, protocol.OpCheck) || info.ProtocolMinor < 4 {
+	if info := describe(t, socket, "d"); !slices.Contains(info.Operations, protocol.OpCheck) || info.ProtocolMinor < 4 {
 		t.Fatalf("describe: %+v; want check with minor 4 or more", info)
 	}
 	if r := call(socket, "a"); r.Type != protocol.TypeCheckResult || r.Check == nil || r.Check.Detail != "checked a" {
@@ -490,7 +423,7 @@ func TestCheck(t *testing.T) {
 	}
 
 	plain, _, _ := startServe(t, Extension{ID: "test/plain", Version: "0.0.0", Generate: gen})
-	if info := describe(plain); slices.Contains(info.Operations, protocol.OpCheck) {
+	if info := describe(t, plain, "d"); slices.Contains(info.Operations, protocol.OpCheck) {
 		t.Errorf("describe without a handler lists check: %v", info.Operations)
 	}
 	if r := call(plain, "a"); r.Type != llm.EventError || r.Error == nil || r.Error.Code != llm.CodeUnsupported {
@@ -514,36 +447,14 @@ func TestLoginFile(t *testing.T) {
 			}
 			return &protocol.FileAccount{ID: "acct-" + call.Input["file"], Label: "from file", Reply: map[string]string{"opt": call.Input["opt"]}, AuthCode: "bad_file"}, nil
 		}}
-	describe := func(socket string) *protocol.Info {
-		t.Helper()
-		conn := dial(t, socket)
-		defer conn.Close()
-		if err := protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeCall, ID: "d", Op: protocol.OpDescribe}); err != nil {
-			t.Fatal(err)
-		}
-		var described protocol.Reply
-		if err := protocol.ReadFrame(conn, &described); err != nil || described.Info == nil {
-			t.Fatalf("describe: %+v, %v", described, err)
-		}
-		return described.Info
-	}
 	call := func(socket, method string, account *protocol.Account) protocol.Reply {
 		t.Helper()
-		conn := dial(t, socket)
-		defer conn.Close()
 		login := &protocol.Login{Method: method, Input: map[string]string{"file": "content", "opt": "us-east1"}}
-		if err := protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeCall, ID: "lf-1", Op: protocol.OpLoginFile, Account: account, Login: login}); err != nil {
-			t.Fatal(err)
-		}
-		var r protocol.Reply
-		if err := protocol.ReadFrame(conn, &r); err != nil {
-			t.Fatal(err)
-		}
-		return r
+		return callReply(t, socket, protocol.Call{Type: protocol.TypeCall, ID: "lf-1", Op: protocol.OpLoginFile, Account: account, Login: login})
 	}
 
 	socket, _, _ := startServe(t, ext)
-	if info := describe(socket); !slices.Contains(info.Operations, protocol.OpLoginFile) || info.ProtocolMinor < protocol.DeclaresMinor {
+	if info := describe(t, socket, "d"); !slices.Contains(info.Operations, protocol.OpLoginFile) || info.ProtocolMinor < protocol.DeclaresMinor {
 		t.Fatalf("describe: %+v; want login_file with minor %d or more", info, protocol.DeclaresMinor)
 	}
 	held := &protocol.Account{ID: "acct-content", Settings: json.RawMessage(`{"k":1}`), Credential: &protocol.Credential{Kind: "service_account"}}
@@ -572,7 +483,7 @@ func TestLoginFile(t *testing.T) {
 	}
 
 	plain, _, _ := startServe(t, Extension{ID: "test/plain", Version: "0.0.0", Generate: gen})
-	if info := describe(plain); slices.Contains(info.Operations, protocol.OpLoginFile) {
+	if info := describe(t, plain, "d"); slices.Contains(info.Operations, protocol.OpLoginFile) {
 		t.Errorf("describe without a handler lists login_file: %v", info.Operations)
 	}
 	if r := call(plain, "service_account", nil); r.Type != llm.EventError || r.Error == nil || r.Error.Code != llm.CodeUnsupported {
@@ -589,16 +500,7 @@ func TestDescribeReportsDeclarations(t *testing.T) {
 		Credential:      &protocol.CredentialShape{Public: []string{"base_url"}, KeyPrefixes: []string{"sk-x-"}},
 		LoginMethods:    []protocol.LoginMethod{{Method: "m", Kind: "key", File: &protocol.LoginFile{Import: "i", Input: "f"}}}}
 	socket, _, _ := startServe(t, ext)
-	conn := dial(t, socket)
-	defer conn.Close()
-	if err := protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeCall, ID: "d", Op: protocol.OpDescribe}); err != nil {
-		t.Fatal(err)
-	}
-	var r protocol.Reply
-	if err := protocol.ReadFrame(conn, &r); err != nil || r.Info == nil {
-		t.Fatalf("describe: %+v, %v", r, err)
-	}
-	info := r.Info
+	info := describe(t, socket, "d")
 	if info.Catalogue == nil || !slices.Equal(info.Catalogue.Providers, []string{"p"}) || info.PayloadChannel != "chan" ||
 		!slices.Equal(info.ModelLists, []string{"codex.models"}) || !info.KeepsLiteOutput ||
 		len(info.LoginMethods) != 1 || info.LoginMethods[0].File == nil || info.LoginMethods[0].File.Import != "i" {

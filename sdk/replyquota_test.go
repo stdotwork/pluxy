@@ -13,24 +13,9 @@ func quotaRun(t *testing.T, handler func(context.Context, Call, *Stream) error) 
 	t.Helper()
 	socket, stdin, _ := startServe(t, Extension{ID: "test/sdk", Version: "0.0.0", Generate: handler})
 	defer stdin.Close()
-	conn := dial(t, socket)
-	defer conn.Close()
 	call := protocol.Call{Type: protocol.TypeCall, ID: "c-1", Op: protocol.OpGenerate, Account: &protocol.Account{ID: "a"},
 		Request: &llm.Request{Model: "m"}}
-	if err := protocol.WriteFrame(conn, call); err != nil {
-		t.Fatal(err)
-	}
-	var evs []llm.Event
-	for {
-		var r protocol.Reply
-		if err := protocol.ReadFrame(conn, &r); err != nil {
-			t.Fatalf("after %v: %v", evs, err)
-		}
-		evs = append(evs, r.Event)
-		if r.Event.Terminal() {
-			return evs
-		}
-	}
+	return callEvents(t, socket, call)
 }
 
 func shown(id string, used float64) *protocol.Quota {

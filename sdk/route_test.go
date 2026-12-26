@@ -74,19 +74,11 @@ func noModel(context.Context, *VirtualModelCall) (*VirtualModelResult, error) {
 func describedOperations(t *testing.T, ext Extension) []string {
 	t.Helper()
 	socket, _, _ := startServe(t, ext)
-	conn := dial(t, socket)
-	defer conn.Close()
-	if err := protocol.WriteFrame(conn, protocol.Call{Type: protocol.TypeCall, ID: "d-1", Op: protocol.OpDescribe}); err != nil {
-		t.Fatal(err)
+	info := describe(t, socket, "d-1")
+	if info.ProtocolMinor < protocol.RouteMinor {
+		t.Fatalf("describe says %+v; want protocol minor %d or more", info, protocol.RouteMinor)
 	}
-	var reply protocol.Reply
-	if err := protocol.ReadFrame(conn, &reply); err != nil {
-		t.Fatal(err)
-	}
-	if reply.Info == nil || reply.Info.ProtocolMinor < protocol.RouteMinor {
-		t.Fatalf("describe says %+v; want protocol minor %d or more", reply.Info, protocol.RouteMinor)
-	}
-	return reply.Info.Operations
+	return info.Operations
 }
 
 func TestRoutersAreListedAsOperations(t *testing.T) {
