@@ -146,9 +146,9 @@ test("each line carries its state: the word, and the one fix", () => {
   };
   expect(summary("signed-out")).toEqual(["Needs sign-in", "needs", "Sign in again"]);
   expect(lineOf(list, "signed-out").status.sentence).toBe("Claude ended its sign-in.");
-  expect(summary("cooling")).toEqual(["Cooling down", "waiting", "Try again now"]);
+  expect(summary("cooling")).toEqual(["Paused", "waiting", "Try again now"]);
   expect(summary("off")).toEqual(["Turned off", "off", "Turn on"]);
-  expect(summary("ok")).toEqual(["Serving", "serving", undefined]);
+  expect(summary("ok")).toEqual(["Ready", "serving", undefined]);
 });
 
 test("a refused sign-in whose token still serves says until when pluxy sends it requests", () => {
@@ -213,10 +213,10 @@ test("the facts line leaves out every zero count", () => {
     ]),
   ).toEqual([
     ["Needs you", 1],
-    ["Serving", 2],
+    ["Ready", 2],
     ["Turned off", 1],
   ]);
-  expect(facts([account("a")])).toEqual([["Serving", 1]]);
+  expect(facts([account("a")])).toEqual([["Ready", 1]]);
   expect(
     facts([
       account("a", { state: "reauth_required" }),
@@ -239,7 +239,7 @@ test("the facts line counts kept aside and quota only apart, and counts every ac
     account("w2", { kind: "oauth", cooldowns: [{ scope: "account", kind: "rate_limit", until: at(10) }] }),
   ];
   expect(factsLine({ lines: linesOf(sectionsFor(list)) }).map((f) => [f.text, f.count])).toEqual([
-    ["Serving", 1],
+    ["Ready", 1],
     ["Waiting", 2],
     ["Kept aside", 1],
     ["Quota only", 1],
@@ -251,13 +251,13 @@ test("each count in the facts line names the list it shows, and the list being s
   const lines = linesOf(sectionsFor(list));
   expect(factsLine({ lines })).toEqual([
     { text: "Needs you", count: 1, show: "needs" },
-    { text: "Serving", count: 1, show: "serving" },
+    { text: "Ready", count: 1, show: "serving" },
     { text: "Turned off", count: 1, show: "off" },
   ]);
   const fixed = linesOf(sectionsFor([account("a"), account("c", { disabled: true })]));
   expect(factsLine({ lines: fixed, showing: "needs" })).toEqual([
     { text: "Needs you", count: 0, show: "needs" },
-    { text: "Serving", count: 1, show: "serving" },
+    { text: "Ready", count: 1, show: "serving" },
     { text: "Turned off", count: 1, show: "off" },
   ]);
 });
@@ -361,12 +361,12 @@ test("Find an account matches the public ID, the provider's name, the name, the 
   expect(matchesSearch(line, "codex")).toBe(true);
   expect(matchesSearch(line, "EXAMPLE")).toBe(true);
   expect(matchesSearch(line, "work-01")).toBe(true);
-  expect(matchesSearch(line, "serving")).toBe(true);
+  expect(matchesSearch(line, "ready")).toBe(true);
   expect(matchesSearch(line, "gemini")).toBe(false);
   expect(matchesSearch(line, "   ")).toBe(true);
   const failing = lineOf([account("x", { state: "reauth_required", kind: "oauth" })], "x");
   expect(matchesSearch(failing, "needs sign-in")).toBe(true);
-  expect(matchesSearch(failing, "serving")).toBe(false);
+  expect(matchesSearch(failing, "ready")).toBe(false);
 });
 
 test("Remove leaves out accounts set in the settings file or lent by your home; Turn off, Turn on and Clear cooldown reach every one", () => {

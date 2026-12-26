@@ -16,8 +16,8 @@ import {
 import { isQuotaOnly } from "./quotaOnly";
 
 const t = strings("parts.status", {
-  serving: "Serving",
-  coolingDown: "Cooling down",
+  serving: "Ready",
+  coolingDown: "Paused",
   usedUp: "Limit used up",
   paidHeld: "Held: would cost money",
   signedOut: "Needs sign-in",

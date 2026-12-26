@@ -12,7 +12,7 @@ const turn = (page: Page, state: "hidden" | "visible") =>
     document.dispatchEvent(new Event("visibilitychange"));
   }, state);
 
-const betaOff = (page: Page) => extensionRow(page, "test/beta").getByText("Turned off", { exact: true });
+const betaOff = (page: Page) => extensionRow(page, "test/beta").getByRole("switch", { checked: false });
 
 test("a seventh tab loads once the other six are hidden, and a tab shown again shows what changed meanwhile", async ({
   context,

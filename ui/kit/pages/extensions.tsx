@@ -25,7 +25,7 @@ import { Icon } from "../icons";
 import { StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
-import { rich, strings } from "../strings";
+import { strings } from "../strings";
 import { Notice, PageHead, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
 import { RoundNotice, useRound } from "./accounts";
 import { Panel } from "./detailPane";
@@ -44,7 +44,6 @@ const t = strings("extensions", {
   all: "All",
   installed: "Installed",
   available: "Not installed",
-  installedCount: "{count} installed",
   troubledCount: { one: "1 does not work", other: "{count} do not work" },
   updates: { one: "1 update", other: "{count} updates" },
   updateAll: "Update all",
@@ -240,6 +239,7 @@ function InstalledRow(props: RowProps & { accounts?: number; status?: Status; vi
   const actions = useExtensionActions(e, props.reload);
   if (!p) return null;
   const run = runOf(e, copyOf(e, props.status));
+  const plain = run?.tone === "good" || run?.tone === "muted";
   const on = actions.doing === "power" ? !p.enabled : p.enabled;
   return (
     <li
@@ -255,7 +255,7 @@ function InstalledRow(props: RowProps & { accounts?: number; status?: Status; vi
       </RowMain>
       <Places entry={e} accounts={props.accounts} pages={p.enabled ? (props.views?.pages ?? []) : []} />
       <span class="ext-row-run" data-part="ext-run" title={run?.why}>
-        {run && <StateChip tone={run.tone}>{run.word}</StateChip>}
+        {run && !plain && <StateChip tone={run.tone}>{run.word}</StateChip>}
         {p.update && !p.pinned && !p.home && (
           <Button
             size="small"
@@ -541,9 +541,6 @@ function Figures(props: { installed: readonly Package[]; children: ComponentChil
   const bad = props.installed.filter(troubled).length;
   return (
     <div class="ext-figures" data-part="ext-figures">
-      <span>
-        {rich(t("installedCount"), { count: <strong class="ext-count">{props.installed.length}</strong> })}
-      </span>
       {bad > 0 && <StateChip tone="bad">{t("troubledCount", { count: bad })}</StateChip>}
       {props.children}
     </div>
@@ -660,9 +657,6 @@ export function ExtensionsPage() {
       <div class="ext-split" data-open={address.pick !== undefined ? "" : undefined}>
         <div class="ext-main dsplit-main" ref={list}>
           {status?.safe_mode && <Notice tone="warn">{t("safeMode")}</Notice>}
-          <Figures installed={installed}>
-            <CheckUpdates saved={reads.updates.data} onChecked={again} />
-          </Figures>
           <UpdatesBand entries={updatesOf(entries)} reload={changed} />
           <div class="ext-tools">
             <Search
@@ -670,9 +664,6 @@ export function ExtensionsPage() {
               value={address.query}
               onInput={(q) => setAddress({ ...address, query: q })}
             />
-            <Button icon="plus" label={t("add")} title={t("add")} onClick={() => setAdding(true)}>
-              {t("addShort")}
-            </Button>
             <Tabs
               label={t("views")}
               choices={[
@@ -683,6 +674,12 @@ export function ExtensionsPage() {
               value={address.show}
               onChange={(show) => setAddress({ ...address, show })}
             />
+            <Figures installed={installed}>
+              <CheckUpdates saved={reads.updates.data} onChecked={again} />
+              <Button icon="plus" label={t("add")} title={t("add")} onClick={() => setAdding(true)}>
+                {t("addShort")}
+              </Button>
+            </Figures>
             {(address.slot || address.purpose) && (
               <Button
                 size="small"

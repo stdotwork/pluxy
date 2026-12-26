@@ -323,15 +323,7 @@
     color: var(--px-tone-bad-text);
   }
 
-  .al-group-label {
-    margin: 0;
-    padding: calc(var(--b-s) * 2) calc(var(--b-s) * 4) 0 calc(var(--b-s) * 12);
-    color: var(--px-color-text-muted);
-    font-size: 12px;
-    line-height: 16px;
-  }
-
-  .al-rows + .al-group-label {
+  .al-rows + .al-rows {
     border-top: var(--px-shape-border) solid var(--acc-rule);
   }
 
@@ -472,10 +464,6 @@
     .al-section-add {
       margin-inline-end: calc(var(--b-s) * -2);
       padding-inline: 0;
-    }
-
-    .al-group-label {
-      padding-inline-start: calc(var(--b-s) * 4);
     }
 
     .al-who:has(> .b-chip) {

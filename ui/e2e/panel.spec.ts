@@ -6,8 +6,8 @@ import { type ConsoleMessage, expect, type Page, test } from "@playwright/test";
 import {
   accountPanel,
   accountRow,
+  expectSwitch,
   extensionRow,
-  extensionState,
   goTo,
   nav,
   openPanel,
@@ -77,7 +77,7 @@ test("panel shows core, switches layout and theme live, and recovers from custom
     });
     await expect(row).toHaveAttribute("data-state", "ok");
     await expect(row.locator(".serving-words")).toHaveText(
-      ids.length === 1 ? "Serving" : `${ids.length} serving`,
+      ids.length === 1 ? "Ready" : `${ids.length} ready`,
     );
   }
 
@@ -86,8 +86,8 @@ test("panel shows core, switches layout and theme live, and recovers from custom
 
   await goTo(page, "Extensions");
   await expect(extensionRow(page, "test/alpha")).toBeVisible();
-  await expect(extensionState(extensionRow(page, "test/alpha"))).toHaveText(/^(Running|On)$/);
-  await expect(extensionState(extensionRow(page, "test/beta"))).toHaveText("Turned off");
+  await expectSwitch(extensionRow(page, "test/alpha"), true);
+  await expectSwitch(extensionRow(page, "test/beta"), false);
 
   await goTo(page, "Appearance");
   await page.evaluate(() => {
@@ -396,7 +396,13 @@ test("a narrow window shows the sidebar as a rail of icons and a phone a tab bar
   await expect(root(page)).toHaveAttribute("data-nav", "sidebar");
   const bar = await nav(page).boundingBox();
   expect(bar && bar.width === 500 && bar.y + bar.height === 800 && bar.height >= 56).toBe(true);
-  await expect(nav(page).getByRole("link")).toHaveText(["Overview", "Accounts", "Requests", "Tools"]);
+  await expect(nav(page).getByRole("link")).toHaveText([
+    "Overview",
+    "Accounts",
+    "Devices",
+    "Usage",
+    "Requests",
+  ]);
   const more = nav(page).getByRole("button", { name: "More", exact: true });
   await expect(more).toHaveAttribute("aria-expanded", "false");
   await more.click();

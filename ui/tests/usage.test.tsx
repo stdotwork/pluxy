@@ -261,7 +261,7 @@ test("a request refused while its AI service was paused says so, and still lists
   expect(s.lines).toEqual([
     "pluxy paused this AI service after it kept failing, so it sent the request to none of its accounts.",
   ]);
-  expect(s.leftOut).toEqual([{ account: "aurora", text: "cooling down" }]);
+  expect(s.leftOut).toEqual([{ account: "aurora", text: "paused" }]);
 });
 
 test("a request whose failure paused its AI service says so after the account it tried", () => {
@@ -304,7 +304,7 @@ test("a request no account could take lists each account left out, and why", () 
   const back = backWhen(Date.parse(soon), Date.parse("2026-01-01T12:00:00Z"));
   expect(s.lines).toEqual([`No account could take it. aurora is back first, ${back}.`]);
   expect(s.leftOut.map((l) => `${l.account}: ${l.text}`)).toEqual([
-    `aurora: cooling down, back ${back}`,
+    `aurora: paused, back ${back}`,
     `u: its AI service is paused, back ${back}`,
     "borealis: needs sign-in",
     "cirrus: limit used up",

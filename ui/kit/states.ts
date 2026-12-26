@@ -2,8 +2,8 @@ import type { UsageEvent, UsageLeftOut } from "./api/usageEvents";
 import { strings } from "./strings";
 
 const t = strings("states", {
-  serving: "Serving",
-  coolingDown: "Cooling down",
+  serving: "Ready",
+  coolingDown: "Paused",
   limitUsedUp: "Limit used up",
   needsSignIn: "Needs sign-in",
   onHold: "On hold",

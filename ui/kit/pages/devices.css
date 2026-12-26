@@ -25,6 +25,10 @@
     overflow: clip;
   }
 
+  .devices-overview > .devices-actions {
+    margin-inline-start: calc(var(--s) * -2.5);
+  }
+
   .devices-overview {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -167,6 +171,7 @@
   }
 
   .device-health summary {
+    color: var(--px-color-text-muted);
     cursor: pointer;
   }
 

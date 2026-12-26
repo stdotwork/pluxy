@@ -2,7 +2,7 @@ import { useState } from "preact/hooks";
 import { type Account, type ClientKey, problem } from "../api";
 import { Button, Select, StateChip } from "../base";
 import { billingOf } from "../parts";
-import { exactMoney } from "../parts/cost";
+import { money } from "../parts/cost";
 import { strings } from "../strings";
 import { clockText } from "../time";
 import { Notice, useKit, useLoad, usePoll } from "../ui";
@@ -215,8 +215,8 @@ export function Spending(props: { accounts?: Account[]; keys?: ClientKey[]; name
             </span>
           </span>
           <span class="usage-mover-name">
-            <strong>{t("used", { cost: exactMoney(r.spent), limit: exactMoney(r.usd) })}</strong>
-            {!!r.reserved && <span>{t("reserved", { amount: exactMoney(r.reserved) })}</span>}
+            <strong>{t("used", { cost: money(r.spent), limit: money(r.usd) })}</strong>
+            {!!r.reserved && <span>{t("reserved", { amount: money(r.reserved) })}</span>}
             <span>{t("resets", { when: clockText(Date.parse(r.reset), Date.now()) })}</span>
           </span>
           {r.spent >= r.usd && (

@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import type { ClientKey, Package, UsageEvent } from "../api";
 import { Icon } from "../icons";
 import { ProviderMark, ResultMark, requestSource, timeTaken } from "../parts";
-import { exactMoney, type RequestCost, requestCost } from "../parts/cost";
+import { exactMoney, money, type RequestCost, requestCost } from "../parts/cost";
 import { usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
@@ -98,14 +98,16 @@ function AskedCells(props: {
   const source = requestSource({ event: e, keys: names.keys, packages: names.packages, mask: p.id });
   const account = e.account ? names.account(e.account, e.account_name) : undefined;
   const model = p.text(e.model);
+  const computer = e.device_name && p.id(e.device_name);
   return (
     <>
-      <td class="req-tool" title={source?.name}>
+      <td class="req-tool" title={[source?.name, computer].filter(Boolean).join(" · ")}>
         {source && (
           <>
             <SourceMark event={e} keys={names.keys} name={source.name} kind={source.kind} />
             <span class="req-source" data-part="request-source">
               {source.name}
+              {computer && <span class="on-computer"> {computer}</span>}
             </span>
           </>
         )}
@@ -147,7 +149,7 @@ function CostText(props: { cost: RequestCost }) {
   const { cost } = props;
   switch (cost.kind) {
     case "charged":
-      return <span title={t("charged", { amount: exactMoney(cost.usd) })}>{exactMoney(cost.usd)}</span>;
+      return <span title={t("charged", { amount: exactMoney(cost.usd) })}>{money(cost.usd)}</span>;
     case "subscription":
       return (
         <span
@@ -155,7 +157,7 @@ function CostText(props: { cost: RequestCost }) {
           data-cost="subscription"
           title={t("covered", { amount: exactMoney(cost.usd) })}
         >
-          {exactMoney(cost.usd)}
+          {money(cost.usd)}
         </span>
       );
     case "unpriced":
@@ -282,9 +284,9 @@ function Line(props: {
   );
 }
 
-const clockOf = (e: UsageEvent) => {
+const clockOf = (e: UsageEvent, how: "clock" | "clockSeconds") => {
   const at = parseTime(e.timestamp);
-  return at ? formatTime(at, "clockSeconds") : e.timestamp;
+  return at ? formatTime(at, how) : e.timestamp;
 };
 
 const fullOf = (e: UsageEvent) => {
@@ -312,7 +314,7 @@ function RunLines(props: {
       key={inRun ? `in-${event.seq}` : "run"}
       event={event}
       part={inRun ? "request-row-in-run" : "request-row"}
-      time={clockOf(event)}
+      time={clockOf(event, inRun ? "clockSeconds" : "clock")}
       title={fullOf(event)}
       open={props.open === event.seq}
       keys={keys}
@@ -350,7 +352,7 @@ function RunLines(props: {
         key="run"
         event={e}
         part="request-run"
-        time={from && to ? formatRange(from, to) : clockOf(e)}
+        time={from && to ? formatRange(from, to) : clockOf(e, "clock")}
         title={`${fullOf(run.oldest)} – ${fullOf(e)}`}
         open={props.expanded}
         keys={keys}

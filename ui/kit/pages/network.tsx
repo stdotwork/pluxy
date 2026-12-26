@@ -3,6 +3,7 @@ import { strings } from "../strings";
 import { PageHead, useKit } from "../ui";
 import { accessWarning, type Reach } from "./configAccess.rules";
 import { CoreSettingsFrame, useCoreSettings } from "./coreSettings";
+import { Fold } from "./fold";
 import { ListenNotices, useListenChange } from "./listenNotices";
 import { useNetwork } from "./remoteAccess";
 import { settingField } from "./settingFields";
@@ -12,8 +13,10 @@ import { pageTitle } from "./titles";
 
 const t = strings("network", {
   address: "Where pluxy answers",
-  goingOut: "Going out",
-  special: "Special setups",
+  https: "HTTPS certificate",
+  httpsAbout: "Encrypts what tools and browsers send to pluxy.",
+  proxies: "Proxies and web apps",
+  proxiesAbout: "Only for a network or a web app that needs them.",
   httpsHttpOnly:
     "This app reaches the pluxy it runs over http://, so HTTPS can be turned on only for a pluxy you connect to.",
   httpsNeedsFiles: "Set the certificate file and the key file first.",
@@ -37,6 +40,14 @@ function httpsFields(settings: CoreSettings, httpOnly: boolean) {
     settingField("tls.key", { disabled: locked }),
   ];
 }
+
+const usesHttps = (settings: CoreSettings): boolean => {
+  const tls = settings.tls_after_restart ?? settings.tls;
+  return !!(tls?.enable || tls?.cert || tls?.key);
+};
+
+const usesProxies = (s: CoreSettings): boolean =>
+  !!(s.proxy_url || s.trusted_proxies?.length || s.cors?.allowed_origins?.length);
 
 export function NetworkPage() {
   const { host } = useKit();
@@ -72,20 +83,35 @@ export function NetworkPage() {
                 reload={core.reload}
               />
               <SettingGroup title={t("address")}>
-                <FieldRows
-                  {...rows}
-                  fields={[settingField("listen"), ...httpsFields(settings, host.features.has("httpOnly"))]}
-                />
+                <FieldRows {...rows} fields={[settingField("listen")]} />
               </SettingGroup>
-              <SettingGroup title={t("goingOut")}>
-                <FieldRows {...rows} fields={[settingField("proxy_url")]} />
-              </SettingGroup>
-              <SettingGroup title={t("special")}>
-                <FieldRows
-                  {...rows}
-                  fields={[settingField("trusted_proxies"), settingField("cors.allowed_origins")]}
-                />
-              </SettingGroup>
+              <Fold
+                part="network-https"
+                title={t("https")}
+                about={t("httpsAbout")}
+                open={usesHttps(settings)}
+              >
+                <SettingGroup>
+                  <FieldRows {...rows} fields={httpsFields(settings, host.features.has("httpOnly"))} />
+                </SettingGroup>
+              </Fold>
+              <Fold
+                part="network-proxies"
+                title={t("proxies")}
+                about={t("proxiesAbout")}
+                open={usesProxies(settings)}
+              >
+                <SettingGroup>
+                  <FieldRows
+                    {...rows}
+                    fields={[
+                      settingField("proxy_url"),
+                      settingField("trusted_proxies"),
+                      settingField("cors.allowed_origins"),
+                    ]}
+                  />
+                </SettingGroup>
+              </Fold>
               {dialog}
             </>
           );

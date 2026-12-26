@@ -67,7 +67,7 @@ async function addSamples(page: Page) {
     stale.className = "home";
     stale.dataset.stale = "";
     stale.innerHTML =
-      '<span class="hs-card"><span class="hs-head"><span class="hs-name">Claude</span><span class="serving-words">2 of 3 serving</span></span></span>';
+      '<span class="hs-card"><span class="hs-head"><span class="hs-name">Claude</span><span class="serving-words">2 of 3 ready</span></span></span>';
     host.append(stale);
     const off = document.createElement("div");
     off.className = "home";

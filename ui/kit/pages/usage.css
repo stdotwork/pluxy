@@ -53,16 +53,10 @@
   .usage-driver p {
     max-width: 65ch;
   }
-  .usage-driver a,
-  .usage-filter > a {
+  .usage-driver a {
     justify-self: start;
     font-size: var(--px-font-size-mono);
   }
-  .usage-range,
-  .usage-range .b-segmented {
-    display: flex;
-  }
-
   .usage :is(p, h2, dl, dd) {
     margin: 0;
   }
@@ -95,7 +89,6 @@
 
   .usage-facts,
   .usage-unpriced,
-  .usage-history-note,
   .usage-history-progress,
   .usage-price-optional,
   .usage-section-head > span,
@@ -210,6 +203,24 @@
   .usage-quiet {
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
+  }
+
+  a.usage-quiet {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+  }
+
+  .usage-facts button {
+    min-height: 24px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
   }
 
   .usage-movers,
@@ -585,7 +596,7 @@
     align-items: center;
     gap: calc(var(--s) * 2);
     min-height: var(--px-size-control);
-    max-width: 18em;
+    max-width: 22em;
     font-weight: var(--px-font-weight-medium);
   }
 
@@ -687,14 +698,7 @@
   }
 
   .usage-section-head {
-    align-items: start;
-  }
-
-  .usage-section-title {
-    display: grid;
-    gap: var(--s);
-    flex: 1 1 20em;
-    min-width: 0;
+    justify-content: space-between;
   }
 
   .usage-section-actions {
@@ -822,12 +826,6 @@
     gap: calc(var(--s) * 2);
   }
 
-  .usage-history-copy {
-    display: grid;
-    gap: calc(var(--s) * 1.5);
-    flex: 1 1 22em;
-  }
-
   .usage-history-actions {
     gap: calc(var(--s) * 2);
   }
@@ -846,7 +844,7 @@
     }
 
     .usage-name {
-      max-width: 13em;
+      max-width: 17em;
     }
 
     .usage .table :is(th, td) {
@@ -964,7 +962,7 @@
       display: none;
     }
 
-    .usage-name > span:last-of-type {
+    .usage-name-text {
       white-space: normal;
       overflow-wrap: anywhere;
     }
@@ -992,24 +990,6 @@
 
     .usage-rates {
       flex-basis: 100%;
-    }
-  }
-
-  @media (max-width: 550px) {
-    .frame-body > .b-header:has(.usage-range) .b-header-right {
-      display: contents;
-    }
-
-    .b-header-view:has(.usage-range),
-    .usage-range,
-    .usage-range .b-segmented {
-      width: 100%;
-    }
-
-    .usage-range .b-segment {
-      flex: 1;
-      justify-content: center;
-      padding-inline: var(--s);
     }
   }
 

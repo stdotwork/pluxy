@@ -382,8 +382,8 @@ function SectionBlock(props: {
       </SectionHead>
       {s.groups.map((group) => (
         <Fragment key={group.key + group.access}>
-          {s.groups.length > 1 && <p class="al-group-label">{accessWord(group)}</p>}
           <ul
+            aria-label={s.groups.length > 1 ? accessWord(group) : undefined}
             class={props.view === "cards" ? "ac-cards" : "al-rows"}
             data-part="account-pool"
             data-pool={group.key}

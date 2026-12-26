@@ -258,13 +258,6 @@ export function DevicesPage() {
                   ) : (
                     <DeviceUpdates computers={network.computers} reload={state.reload} pick={pick} />
                   )}
-                  {!linked && (
-                    <DeviceGroups
-                      computers={network.computers}
-                      rows={accountRows.filter((r) => r.lent)}
-                      reload={state.reload}
-                    />
-                  )}
                   <DevicesMap
                     network={network}
                     pick={address.pick}
@@ -288,6 +281,13 @@ export function DevicesPage() {
                   )}
                   {siblings?.why === "limited" && <p class="dnet-caption">{t("limited")}</p>}
                   {siblings?.why === "older_home" && <p class="dnet-caption">{t("olderHome")}</p>}
+                  {!linked && (
+                    <DeviceGroups
+                      computers={network.computers}
+                      rows={accountRows.filter((r) => r.lent)}
+                      reload={state.reload}
+                    />
+                  )}
                   {network.computers.length > MOST_ON_MAP && (
                     <div ref={list}>
                       <ComputerList

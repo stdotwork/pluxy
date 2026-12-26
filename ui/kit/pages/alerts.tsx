@@ -41,7 +41,7 @@ const t = strings("alerts", {
   requests: "Busy coding tool",
   requestsHint: "Requests from one client key in five minutes.",
   offline: "Computer offline",
-  offlineHint: "When {name} has been offline for five minutes.",
+  offlineHint: "When it has been offline for five minutes.",
   threshold: "Threshold for {name}",
   readError: "Could not read alert settings.",
   retry: "Try again",
@@ -233,21 +233,28 @@ function EditAlerts({ initial }: { initial: Settings }) {
               <Switch label={t(key)} checked={rules[key]} onChange={(on) => void save({ [key]: on })} />
             </SettingRow>
           ))}
-          {devices.data?.devices.map((d) => {
-            const offline = rules.offline ?? [];
-            const label = t("offlineHint", { name: p.id(d.name) });
-            return (
-              <SettingRow key={d.id} name={t("offline")} description={label}>
-                <Switch
-                  label={label}
-                  checked={offline.includes(d.id)}
-                  onChange={(on) =>
-                    void save({ offline: on ? [...offline, d.id] : offline.filter((id) => id !== d.id) })
-                  }
-                />
-              </SettingRow>
-            );
-          })}
+          {(devices.data?.devices.length ?? 0) > 0 && (
+            <SettingRow name={t("offline")} description={t("offlineHint")}>
+              <fieldset class="alert-computers" aria-label={t("offline")}>
+                {devices.data?.devices.map((d) => {
+                  const offline = rules.offline ?? [];
+                  return (
+                    <div key={d.id}>
+                      <Switch
+                        label={p.id(d.name)}
+                        checked={offline.includes(d.id)}
+                        onChange={(on) =>
+                          void save({
+                            offline: on ? [...offline, d.id] : offline.filter((id) => id !== d.id),
+                          })
+                        }
+                      />
+                    </div>
+                  );
+                })}
+              </fieldset>
+            </SettingRow>
+          )}
           {threshold("spend", t("spendHint"), 10, 1000000)}
           {threshold("requests", t("requestsHint"), 100, 200000)}
         </SettingGroup>

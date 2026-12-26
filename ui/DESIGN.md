@@ -63,6 +63,8 @@ the terms mean, with themes controlling as much of the look as possible.
     keep the others from being read: a provider with several in a row that never answer is left for
     that Refresh, and all reading stops once pluxy itself does not answer. A page never draws its own
     Refresh button. Pages that only change settings have no Refresh.
+    What only the open page has, such as Usage's time range, stands on the page, never behind the
+    phone's “…”.
 15. **Say how fresh a page is.** Beside Refresh stands one of: "Live" while the page follows core's
     events, "Paused" while it holds still on purpose, or "Updated 2m ago" when it does neither or has
     lost its connection. Its tooltip says why and when the page was last read. Never show an age on a
@@ -123,8 +125,13 @@ pages use the names.
   it. The one repair a state calls for is a button with words, before them.
 - **Settings:** grouped rows; the label on the left, the control on the right, and under the label one
   plain line on what it changes when the label cannot say it.
-- **Rare tasks:** what people do once a year, such as moving the home, or need only with another app, stands
-  folded at the end of its page under `Fold`, with a name that says what is inside.
+- **State words:** an account is Ready (In use, Next), Kept aside, Paused, Limit used up, Turned off, or
+  names what it needs from the person. The words come from `kit/states.ts` and `kit/parts/status.ts` on every page.
+- **Money:** rounded with `money()`; the exact amount is its tooltip and in a request's details.
+- **Which computer:** a tool on a linked computer carries that computer's name after its own, muted.
+- **Touch:** controls are at least 36 px high where the pointer is a finger (`kit/ui.css`).
+- **Rare tasks:** what people do once a year, such as moving the home, setting model prices or a certificate, or
+  need only with another app, stands folded at the end of its page under `Fold`, with a name that says what is inside.
 - **Empty and error states:** one line and one action.
 
 ## Charts

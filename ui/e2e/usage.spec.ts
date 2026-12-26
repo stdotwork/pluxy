@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Page, test } from "@playwright/test";
-import { goTo, nav, openPanel, signIn, useCore } from "./support";
+import { goTo, nav, openFold, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -304,7 +304,7 @@ test("Usage keeps price fields together on desktop and chart dates apart on a ph
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Usage");
-  const prices = page.getByRole("region", { name: "Prices you set" });
+  const prices = await openFold(page, "Model prices");
   const rates = prices.getByRole("spinbutton");
   await expect(rates).toHaveCount(0);
   await prices.getByRole("button", { name: "Add a price" }).click();

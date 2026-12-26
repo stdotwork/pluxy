@@ -150,7 +150,7 @@ const CASES: {
     name: "cooling down",
     a: account({ cooldowns: [{ scope: "account", kind: "rate_limit", until: later }] }),
     group: "waiting",
-    word: "Cooling down",
+    word: "Paused",
     fix: { label: "Try again now", variant: "secondary" },
   },
   {
@@ -164,10 +164,10 @@ const CASES: {
     name: "a model cooling down",
     a: account({ cooldowns: [{ scope: "model", model: "opus-5", kind: "rate_limit", until: later }] }),
     group: "serving",
-    word: "Serving",
+    word: "Ready",
     fix: { label: "Try again now", variant: "secondary" },
   },
-  { name: "serving", a: account(), group: "serving", word: "Serving" },
+  { name: "serving", a: account(), group: "serving", word: "Ready" },
   {
     name: "turned off",
     a: account({ disabled: true, health: { state: "banned" } }),
@@ -604,8 +604,8 @@ test("stateText gives an account's condition words, and an extension that is off
     "disabled",
   ].map((s) => stateText(s, "account"));
   expect(words).toEqual([
-    "Serving",
-    "Cooling down",
+    "Ready",
+    "Paused",
     "Limit used up",
     "Needs sign-in",
     "Closed by provider",

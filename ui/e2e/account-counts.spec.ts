@@ -25,7 +25,7 @@ test("Accounts and Home give the same accounts the same numbers", async ({ page 
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Accounts");
-  await expect.poll(() => factsShown(page)).toMatch(/^All6Needs you2Serving2Waiting1Turned off1$/);
+  await expect.poll(() => factsShown(page)).toMatch(/^All6Needs you2Ready2Waiting1Turned off1$/);
   await expect(page.locator('[data-part="account-row"][data-group="needs"]')).toHaveCount(2);
   const ghost = accountRow(page, "ghost-1");
   await expect(ghost).toHaveAttribute("data-status", "service_missing");
@@ -48,9 +48,9 @@ test("Accounts and Home give the same accounts the same numbers", async ({ page 
   await expect(band.getByRole("listitem").filter({ hasText: "ghost-1" })).toContainText("Install Gone");
   const map = page.locator('[data-part="home-quota"]');
   await expect(map.locator('[data-part="home-provider"]').filter({ hasText: "Alpha" })).toContainText(
-    "2 of 4 serving",
+    "2 of 4 ready",
   );
   await expect(map.locator('[data-part="home-provider"]').filter({ hasText: "Gone" })).toContainText(
-    "None serving",
+    "None ready",
   );
 });

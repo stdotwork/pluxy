@@ -46,7 +46,10 @@ const search = (root: FakeNode) => {
   if (!found) throw new Error("no search box");
   return found;
 };
-const stateOf = (root: FakeNode, id: string) => withPart(rowOf(root, id), "state-chip")[0]?.textContent;
+const switchWord = (row: FakeNode) =>
+  all(row, "input").some((n) => attribute(n, "aria-checked") === "true") ? "On" : "Turned off";
+const stateOf = (root: FakeNode, id: string) =>
+  withPart(rowOf(root, id), "state-chip")[0]?.textContent ?? switchWord(rowOf(root, id));
 const trustOf = (root: FakeNode, id: string) => withPart(rowOf(root, id), "ext-trust")[0];
 const FINE = ["On"];
 const fine = (root: FakeNode, id: string) => [
@@ -77,7 +80,6 @@ test("extensions are grouped by what they do, each saying what it adds, where it
   expect(stateOf(m.root, "pluxy/codex")).toBe("Turned off");
   expect(trustOf(m.root, "pluxy/gemini")?.textContent).toBe("Comes with pluxy");
   expect(attribute(rowOf(m.root, "pluxy/gemini"), "data-state")).toBe("available");
-  expect(withPart(m.root, "ext-figures")[0]?.textContent).toContain("2 installed");
   expect(m.text()).toContain("pluxy reads 1 list: official.");
 });
 
@@ -553,7 +555,6 @@ test("an extension with no version for this computer says so and offers no Insta
 test("with nothing installed the page still offers what the lists have", async () => {
   const w = world({ packages: [], registries: [registry("official", [gemini])] });
   const m = await w.mount(<ExtensionsPage />);
-  expect(withPart(m.root, "ext-figures")[0]?.textContent).toStartWith("0 installed");
   expect(hasButton(m.root, "Install Gemini")).toBe(true);
 });
 

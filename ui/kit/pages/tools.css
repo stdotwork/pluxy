@@ -71,12 +71,6 @@
     line-height: 20px;
   }
 
-  .tools-scope-word {
-    flex: 1;
-    color: var(--px-color-text-muted);
-    font-size: 13px;
-  }
-
   .tools-section-head .tools-heading {
     font-size: var(--px-font-size-title);
   }

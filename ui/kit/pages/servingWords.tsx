@@ -3,11 +3,11 @@ import { strings } from "../strings";
 import type { ProviderGlance } from "./home.helpers";
 
 const t = strings("servingWords", {
-  serving: "Serving",
-  servingAll: "{n} serving",
-  servingOf: "{serving} of {total} serving",
+  serving: "Ready",
+  servingAll: "{n} ready",
+  servingOf: "{serving} of {total} ready",
   outUntil: "Out until {when}",
-  out: "None serving",
+  out: "None ready",
   off: "Turned off",
   quotaOnly: "Quota only",
   notChecked: "Not checked",

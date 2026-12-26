@@ -7,6 +7,7 @@ import {
   chartOf,
   columnFilters,
   comparable,
+  computerByKey,
   costDriver,
   movedBy,
   moversOf,
@@ -263,4 +264,24 @@ test("yesterday's cost explanation separates the biggest increase from the bigge
   expect(costDriver(u)).toMatchObject({ model: "flat", amount: 9, peak: 1 });
   expect(costDriver(summary({ subscription_cost_usd: 41 }))).toBeUndefined();
   expect(yesterdayCosts(new Date(2027, 0, 1, 1))).toBe("#/usage?day=2026-12-31&by=model&show=perUse");
+});
+
+test("a key only one computer uses is named after it; one shared with this pluxy is not", () => {
+  const flow = (key: string, device?: string) => ({
+    key,
+    device,
+    requests: 1,
+    failure_count: 0,
+    total_tokens: 0,
+  });
+  const flows = [
+    flow("a", "studio"),
+    flow("a", "studio"),
+    flow("b", "studio"),
+    flow("b", "air"),
+    flow("c"),
+    flow("d", "air"),
+    flow("d"),
+  ];
+  expect([...computerByKey(summary({ flows }))]).toEqual([["a", "studio"]]);
 });

@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { expect, type Frame, type Page, test } from "@playwright/test";
-import { extensionRow, extensionState, goTo, openDetails } from "./support";
+import { expectSwitch, extensionRow, goTo, openDetails } from "./support";
 
 let core: ChildProcess | undefined;
 let base = "";
@@ -371,7 +371,7 @@ test("a person turns an extension on and off, removes it, and installs it again"
   await signIn(page);
   await goTo(page, "Extensions");
   const row = extensionRow(page, "test/beta");
-  await expect(extensionState(row)).toHaveText("Turned off");
+  await expectSwitch(row, false);
   await row.locator(".ext-row-main").click();
   await expect(page.getByRole("heading", { level: 2, name: "Beta" })).toBeVisible();
   await expect(page).toHaveURL(/#\/extensions\/test\/beta$/);
@@ -403,7 +403,7 @@ test("a person turns an extension on and off, removes it, and installs it again"
 
   await page.getByRole("button", { name: "Install Beta", exact: true }).click();
   await page.getByRole("tab", { name: /^Installed/ }).click();
-  await expect(extensionState(row)).toHaveText(/^(On|Running)$/);
+  await expectSwitch(row, true);
   expect((await packageState("test/beta"))?.enabled).toBe(true);
   await shot(page, "extensions.png");
 });

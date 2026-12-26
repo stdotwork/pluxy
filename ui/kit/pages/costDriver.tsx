@@ -1,4 +1,4 @@
-import { exactMoney } from "../parts/cost";
+import { money } from "../parts/cost";
 import { strings } from "../strings";
 import { hourRange } from "../time";
 import { requestsHref } from "./activity";
@@ -34,12 +34,12 @@ export function CostDriver({ read, compared }: { read: UsageRead; compared: bool
       <h2>{t("title")}</h2>
       <p>
         {increase !== undefined
-          ? t("higher", { model, amount: exactMoney(amount), extra: exactMoney(increase) })
-          : t("highest", { model, amount: exactMoney(amount), total: exactMoney(u.cost_usd ?? 0) })}{" "}
+          ? t("higher", { model, amount: money(amount), extra: money(increase) })
+          : t("highest", { model, amount: money(amount), total: money(u.cost_usd ?? 0) })}{" "}
         {hour &&
           t(read.view.picks.model ? "peakSelected" : "peak", {
             hour: hourRange(new Date(hour.start)),
-            amount: exactMoney(hour.cost_usd ?? 0),
+            amount: money(hour.cost_usd ?? 0),
           })}{" "}
         {missing > 0 && t("missing", { count: missing })}
       </p>

@@ -160,6 +160,9 @@ export function HomeServices(props: {
   const roomy = tiles.length <= ROOMY_UP_TO;
   const Tile = roomy ? Roomy : Dense;
   const unused = unusedSoon(tiles, now);
+  const needy = (provider: Provider) =>
+    tiles.some((x) => (x.account.extension ?? "") === provider.extension && x.status.group === "needs");
+  const providers = [...props.providers].sort((a, b) => Number(needy(b)) - Number(needy(a)));
   return (
     <section class="home-quota" data-part="home-quota" aria-label={t("title")} ref={box}>
       <header class="home-section-head">
@@ -191,7 +194,7 @@ export function HomeServices(props: {
         data-size={roomy ? "roomy" : "dense"}
         data-count={Math.min(props.providers.length, 3)}
       >
-        {props.providers.map((provider) => {
+        {providers.map((provider) => {
           const glance = glanceOf(provider);
           const own = tiles.filter((x) => (x.account.extension ?? "") === provider.extension);
           const { shown, more } = shownOf(own, props.inUse);

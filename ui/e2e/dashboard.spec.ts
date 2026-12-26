@@ -155,7 +155,7 @@ test.describe("a core with accounts and requests", () => {
     await expect(page.getByRole("button", { name: "Reload config" })).toHaveCount(0);
 
     const alpha = quota(page).locator('[data-part="home-provider"]').filter({ hasText: "Alpha" });
-    await expect(alpha).toContainText("3 serving");
+    await expect(alpha).toContainText("3 ready");
     const accounts = quota(page).locator('[data-part="home-account"]').filter({ hasNotText: "local-1" });
     await expect(accounts).toHaveCount(3);
     await expect(accounts.getByRole("meter", { name: "5-hour: 58% left", exact: true })).toHaveCount(3);
@@ -237,7 +237,7 @@ test.describe("a core with accounts and requests", () => {
     await expect(page.getByText("Check that pluxy is running, then try again.")).toBeVisible();
     await expect(page.locator('[data-part="state-pane"]')).toHaveCount(1);
     await expect(page.getByText("Could not refresh")).toHaveCount(0);
-    await expect(page.getByText("0 serving")).toHaveCount(0);
+    await expect(page.getByText("0 ready")).toHaveCount(0);
 
     await page.unroute("**/v0/management/**", refuse);
     await page.getByRole("button", { name: "Try again", exact: true }).click();

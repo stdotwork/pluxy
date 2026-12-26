@@ -22,7 +22,7 @@ const t = strings("sidebar", {
   current: "Showing",
 });
 
-export const TAB_PLACES = ["home", "accounts", "requests", "tools"] as const;
+export const TAB_PLACES = ["home", "accounts", "devices", "usage", "requests"] as const;
 
 export function TabBar(props: {
   places: NavLink[];

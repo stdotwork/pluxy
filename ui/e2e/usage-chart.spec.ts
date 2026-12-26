@@ -86,10 +86,11 @@ test("keyboard and pointer share one tooltip, and Escape closes it", async ({ pa
   await expect(focus).toBeFocused();
 });
 
-test("a model used without a price is one press from its price form, and Cancel puts focus back", async ({
+test("the count of requests without a price leads to the price form, and Cancel puts focus back", async ({
   page,
 }) => {
-  const prices = page.getByRole("region", { name: "Prices you set" });
+  const prices = page.getByRole("region", { name: "Model prices" });
+  await page.getByRole("button", { name: /without a known price/ }).click();
   const set = prices.getByRole("list", { name: "Used without a price" }).getByRole("button").first();
   const model = ((await set.getAttribute("aria-label")) ?? "").replace(/^Set a price for /, "");
   expect(model).not.toBe("");

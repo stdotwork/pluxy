@@ -161,7 +161,7 @@ describe("pools by provider and kind of access", () => {
     ]);
   });
 
-  test("a provider is out when its serving kind has nothing serving, though a key of the other kind is fine", () => {
+  test("a provider is out when its serving kind has no account ready, though a key of the other kind is fine", () => {
     const accounts = [
       account("s", {
         extension: claude,
@@ -205,7 +205,7 @@ describe("pools by provider and kind of access", () => {
     });
     expect(providers[0]?.out).toBe(true);
     const v = verdictOf({ counts: counts({ serving: 1, off: 1 }), providers, now: NOW });
-    expect(v.headline).toBe("Claude has nothing serving.");
+    expect(v.headline).toBe("Claude has no account ready.");
   });
 });
 
@@ -800,7 +800,7 @@ describe("the page", () => {
   test("a slow usage summary holds back neither the accounts nor the requests", async () => {
     const usage = Promise.withResolvers<Reply<unknown>>();
     const page = await mount([{ ...good, usage: usage.promise, events: eventsOf(request(9)) }]);
-    expect(parts(page.root, "home-provider")[0]?.textContent).toContain("2 serving");
+    expect(parts(page.root, "home-provider")[0]?.textContent).toContain("2 ready");
     expect(requestsOf(page.root)).toContain("opus");
     expect(figure(page.root, "requests")).toBeUndefined();
     await act(async () => {
@@ -867,10 +867,10 @@ describe("the page", () => {
   test("reads failing in one refresh give one stale notice, and the quota stays", async () => {
     const page = await mount([good, { accounts: hiccup, status: hiccup, usage: hiccup, events: hiccup }]);
     const claudeRow = () => parts(page.root, "home-provider")[0]?.textContent ?? "";
-    expect(claudeRow()).toContain("Claude2 serving");
+    expect(claudeRow()).toContain("Claude2 ready");
     await page.refresh();
     expect(count(page.text(), "Could not refresh.")).toBe(1);
-    expect(claudeRow()).toContain("Claude2 serving");
+    expect(claudeRow()).toContain("Claude2 ready");
   });
 
   test("Refresh from the command palette asks for each account's quota with an age core can serve from, and never re-asks an account that has none", async () => {
@@ -934,7 +934,7 @@ describe("the page", () => {
     const page = await mount([good]);
     const text = page.text();
     expect(parts(page.root, "home-status")).toHaveLength(0);
-    expect(text).toContain("Everything is serving.");
+    expect(text).toContain("Every account is ready.");
     const order = ["home-now", "home-quota", "home-today", "home-requests", "slot"].map((p) =>
       text.indexOf(parts(page.root, p)[0]?.textContent ?? "missing"),
     );
@@ -1244,7 +1244,7 @@ describe("the page", () => {
     const page = await mount([{ ...good, accounts }]);
     const rows = parts(page.root, "home-provider");
     expect(rows.map((r) => attr(r, "data-provider"))).toEqual([claude]);
-    expect(rows[0]?.textContent).toContain("ClaudeServing");
+    expect(rows[0]?.textContent).toContain("ClaudeReady");
     const kept = parts(page.root, "home-account").map((n) => attr(n, "data-group"));
     expect(kept).toEqual(["serving", "aside", "aside"]);
   });
@@ -1296,14 +1296,14 @@ describe("an account that is out", () => {
     const page = await mount([outRound(), backRound()]);
     const row = () => parts(page.root, "home-provider")[0] as FakeNode;
     expect(attr(row(), "data-state")).not.toBe("out");
-    expect(row().textContent).toContain("1 of 2 serving");
+    expect(row().textContent).toContain("1 of 2 ready");
     expect(page.text()).toContain("Side projectLimit used upback ");
     await page.emit({ type: "account.changed", data: { id: "side-pro", state: "ok" } });
     await act(async () => {
       await new Promise((r) => setTimeout(r, EVENT_SETTLE_MS + 20));
     });
     await settle();
-    expect(row().textContent).toContain("2 serving");
+    expect(row().textContent).toContain("2 ready");
     expect(page.calls.filter((c) => c === "GET /accounts")).toHaveLength(2);
   });
 
@@ -1390,6 +1390,6 @@ describe("an account that is out", () => {
     expect(claudeRow?.textContent).toContain(`ClaudeOut until ${clockText(until, Date.now())}`);
     expect(
       parts(page.root, "home-provider").find((r) => attr(r, "data-provider") === codex)?.textContent,
-    ).toContain("Serving");
+    ).toContain("Ready");
   });
 });

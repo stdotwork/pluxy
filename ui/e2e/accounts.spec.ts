@@ -68,7 +68,7 @@ for (const theme of ["default", "terminal"]) {
       .toEqual(["alpha-1", "bulk-01", "bulk-02"]);
     await bar.getByRole("button", { name: "Done", exact: true }).click();
     await expect(page.locator('[data-part="account-row"][data-status="off"]')).toHaveCount(3);
-    await expect.poll(() => factsShown(page)).toBe("All11Serving8Turned off3");
+    await expect.poll(() => factsShown(page)).toBe("All11Ready8Turned off3");
     if (process.env.P2A_SHOTS)
       await page.screenshot({ path: `${process.env.P2A_SHOTS}/${theme}-list.png`, fullPage: true });
 
