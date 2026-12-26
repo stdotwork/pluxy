@@ -48,7 +48,7 @@ type programVersion struct {
 }
 
 type selfUpdater struct {
-	file    *stateFile
+	file    stateFile
 	program string
 	version string
 	client  *selfupdate.Client
@@ -67,7 +67,7 @@ func newSelfUpdater(stateDir, program string) *selfUpdater {
 	}
 	version, _, _ := buildinfo.Get()
 	u := &selfUpdater{
-		file:    &stateFile{path: filepath.Join(stateDir, selfUpdateFileName), version: 1, what: "pluxy update check"},
+		file:    newStateFile[selfUpdateRecord](stateDir, selfUpdateFileName, "pluxy update check", "pluxy looks for updates again"),
 		program: program,
 		version: version,
 		client:  selfupdate.NewClient(),
@@ -78,7 +78,7 @@ func newSelfUpdater(stateDir, program string) *selfUpdater {
 }
 
 func RecordUndone(configPath string, u selfupdate.Undone, reason string) {
-	f := &stateFile{path: filepath.Join(StateDir(configPath), selfUpdateFileName), version: 1, what: "pluxy update check"}
+	f := newStateFile[selfUpdateRecord](StateDir(configPath), selfUpdateFileName, "pluxy update check", "pluxy looks for updates again")
 	var rec selfUpdateRecord
 	f.load(&rec)
 	rec.Last = &management.CoreUpdateDone{Action: management.CoreUpdateActionRollback, From: u.From, To: u.To, At: u.At, Reason: reason}

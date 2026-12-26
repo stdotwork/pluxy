@@ -233,7 +233,7 @@ func (n *Node) give(l *homeLink, r *route) error {
 	if online {
 		next.Address = l.Address
 	}
-	if err := n.file.save(next); err != nil {
+	if err := n.file.SaveJSON(next); err != nil {
 		return err
 	}
 	l.Address, l.Addresses, l.OnHomeNetwork = next.Address, next.Addresses, next.OnHomeNetwork

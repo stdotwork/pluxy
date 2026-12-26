@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/stdotwork/pluxy/internal/keptfile"
 )
 
 func TestADamagedStateComesBackFromItsCopy(t *testing.T) {
@@ -14,7 +16,7 @@ func TestADamagedStateComesBackFromItsCopy(t *testing.T) {
 	if err := SaveState(dir, want); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Remove(filepath.Join(dir, stateCopy)); err != nil {
+	if err := os.Remove(keptfile.Copy(path)); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := LoadState(dir); err != nil {

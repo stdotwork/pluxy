@@ -1,7 +1,6 @@
 package core
 
 import (
-	"path/filepath"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/resources"
@@ -14,11 +13,11 @@ const bindingsSaveDelay = 2 * time.Second
 
 type bindings struct {
 	store *resources.Store
-	file  *stateFile
+	file  stateFile
 }
 
 func openBindings(dir string) *bindings {
-	b := &bindings{store: server.NewBindings(), file: &stateFile{path: filepath.Join(dir, bindingsFile), version: 1, what: "resource bindings"}}
+	b := &bindings{store: server.NewBindings(), file: newStateFile[[]resources.Saved](dir, bindingsFile, "which account holds a file or a conversation", "a conversation or file made before may not be found")}
 	var saved []resources.Saved
 	if b.file.load(&saved) {
 		b.store.Restore(saved)

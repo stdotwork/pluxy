@@ -6,17 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net"
 	"net/http"
 	"net/netip"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/network"
-	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/internal/thismachine"
 	"github.com/stdotwork/pluxy/management"
 )
@@ -111,36 +108,29 @@ func (m *Method) setShare(sh management.NetworkShare) {
 	m.shareMu.Unlock()
 }
 
-func (m *Method) load() (record, bool) {
-	b, err := private.ReadFile(m.shareFile)
-	if err != nil {
-		if !errors.Is(err, fs.ErrNotExist) {
-			m.logf("tailscale: reading %s: %v", m.shareFile, err)
-		}
-		return record{}, false
-	}
+func checkRecord(b []byte) error {
 	var r record
-	if json.Unmarshal(b, &r) != nil || r.Port <= 0 || r.Target == "" || (r.Scheme != "http" && r.Scheme != "https") {
-		m.logf("tailscale: %s is not a share pluxy recorded; it is ignored", m.shareFile)
-		return record{}, false
-	}
-	return r, true
-}
-
-func (m *Method) save(r record) error {
-	b, err := json.MarshalIndent(r, "", "  ")
-	if err != nil {
+	if err := json.Unmarshal(b, &r); err != nil {
 		return err
 	}
-	return private.WritePath(m.shareFile, append(b, '\n'), private.WriteOptions{})
-}
-
-func (m *Method) forget() error {
-	if err := os.Remove(m.shareFile); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+	if r.Port <= 0 || r.Target == "" || (r.Scheme != "http" && r.Scheme != "https") {
+		return errors.New("it is not a share pluxy recorded")
 	}
 	return nil
 }
+
+func (m *Method) load() (record, bool) {
+	var r record
+	b, err := m.file.Load()
+	if err != nil {
+		return r, false
+	}
+	return r, json.Unmarshal(b, &r) == nil
+}
+
+func (m *Method) save(r record) error { return m.file.SaveJSON(r) }
+
+func (m *Method) forget() error { return m.file.Remove() }
 
 func (m *Method) cli() (CLI, *Problem) {
 	c, err := Find(m.getenv)
@@ -364,7 +354,7 @@ func (m *Method) putBack(old record, had bool) {
 		err = m.save(old)
 	}
 	if err != nil {
-		m.logf("tailscale: putting back %s: %v", m.shareFile, err)
+		m.logf("tailscale: putting back %s: %v", m.file.Path(), err)
 	}
 }
 
@@ -552,6 +542,6 @@ func (m *Method) Check(ctx context.Context) {
 
 func (m *Method) saveOrLog(r record) {
 	if err := m.save(r); err != nil {
-		m.logf("tailscale: saving %s: %v", m.shareFile, err)
+		m.logf("tailscale: %v", err)
 	}
 }

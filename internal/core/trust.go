@@ -6,7 +6,6 @@ import (
 	"log"
 	"maps"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -21,7 +20,7 @@ import (
 const signedTimesFileName = "signedtimes.json"
 
 func newSignedTimes(stateDir string) *packages.SignedTimes {
-	file := &stateFile{path: filepath.Join(stateDir, signedTimesFileName), version: 1, what: "registry signing times"}
+	file := newStateFile[map[string]packages.SignedAt](stateDir, signedTimesFileName, "registry signing times", "pluxy no longer knows how old a list of extensions may be")
 	var loaded map[string]packages.SignedAt
 	file.load(&loaded)
 	return packages.NewSignedTimes(loaded, func(seen map[string]packages.SignedAt) { file.save(seen) })

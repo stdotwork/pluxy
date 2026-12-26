@@ -523,7 +523,7 @@ func TestTheDailyCheckWaitsADayFromTheLastOne(t *testing.T) {
 			reg.publish("1.0.0")
 			cfgPath, _ := upkeepConfig(t, map[string]any{"update_check": true, "registries": []map[string]string{{"name": "home", "url": reg.path}}}, nil)
 			last := time.Now().Add(-c.ago).UTC()
-			(&stateFile{path: filepath.Join(StateDir(cfgPath), updatesFileName), version: 1, what: "test"}).save(updateCheck{CheckedAt: &last})
+			newStateFile[updateCheck](StateDir(cfgPath), updatesFileName, "test", "").save(updateCheck{CheckedAt: &last})
 			core, err := Start(Options{ConfigPath: cfgPath})
 			if err != nil {
 				t.Fatal(err)

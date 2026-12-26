@@ -82,13 +82,14 @@ func (f *File) load() ([]byte, error) {
 	if errors.Is(damage, ErrNewer) {
 		return nil, f.block(damage)
 	}
-	damage = fmt.Errorf("%w: %s: %v", ErrDamaged, f.path, damage)
+	why := damage
+	damage = fmt.Errorf("%w: %s: %v", ErrDamaged, f.path, why)
 	if err := private.WritePath(Aside(f.path), b, private.WriteOptions{}); err != nil {
 		return nil, f.block(fmt.Errorf("%w, and it cannot be kept aside: %v", damage, err))
 	}
 	kept, err := private.ReadFile(Copy(f.path))
 	if err != nil || f.check(kept) != nil {
-		f.tell(fmt.Sprintf("%s (%s) was damaged and had no good copy, so %s. The damaged file is kept as %s", f.path, f.what, f.without, Aside(f.path)), damage)
+		f.tell(fmt.Sprintf("%s (%s) was damaged and had no good copy, so %s. The damaged file is kept as %s", f.path, f.what, f.without, Aside(f.path)), why)
 		return nil, damage
 	}
 	if err := private.WritePath(f.path, kept, private.WriteOptions{}); err != nil {
@@ -96,7 +97,7 @@ func (f *File) load() ([]byte, error) {
 	} else {
 		f.saved = kept
 	}
-	f.tell(fmt.Sprintf("%s (%s) was damaged, so pluxy put its last good copy back. The damaged file is kept as %s", f.path, f.what, Aside(f.path)), damage)
+	f.tell(fmt.Sprintf("%s (%s) was damaged, so pluxy put its last good copy back. The damaged file is kept as %s", f.path, f.what, Aside(f.path)), why)
 	return kept, nil
 }
 
@@ -111,14 +112,17 @@ func (f *File) block(why error) error {
 }
 
 func (f *File) tell(notice string, why error) {
-	if why != nil {
+	notices.Lock()
+	said := notices.of[f.path] == notice
+	notices.of[f.path] = notice
+	notices.Unlock()
+	switch {
+	case said:
+	case why != nil:
 		log.Printf("%s: %v", notice, why)
-	} else {
+	default:
 		log.Print(notice)
 	}
-	notices.Lock()
-	defer notices.Unlock()
-	notices.of[f.path] = notice
 }
 
 func (f *File) Peek() ([]byte, error) {
@@ -175,8 +179,7 @@ func (f *File) SaveJSON(v any) error {
 	return f.Save(append(b, '\n'))
 }
 
-func (f *File) Keep(v any) {
-	err := f.SaveJSON(v)
+func (f *File) Report(err error) {
 	f.mu.Lock()
 	known := f.told
 	f.told = f.blocked != nil

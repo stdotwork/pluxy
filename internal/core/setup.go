@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log"
 	"maps"
 	"net"
@@ -26,11 +25,11 @@ import (
 	"github.com/stdotwork/pluxy/internal/configdoc"
 	"github.com/stdotwork/pluxy/internal/cpa"
 	"github.com/stdotwork/pluxy/internal/host"
+	"github.com/stdotwork/pluxy/internal/keptfile"
 	"github.com/stdotwork/pluxy/internal/legacy"
 	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/internal/network"
 	"github.com/stdotwork/pluxy/internal/packages"
-	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/internal/thismachine"
@@ -59,6 +58,7 @@ type setupStateFile struct {
 
 type setupManager struct {
 	statePath  string
+	file       *keptfile.File
 	coreTarget func() (listen string, tlsEnable bool)
 	timeout    time.Duration
 
@@ -97,7 +97,9 @@ type setupManager struct {
 func newSetupManager(statePath string, coreTarget func() (string, bool), inUse bool) *setupManager {
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &setupManager{
-		statePath:  statePath,
+		statePath: statePath,
+		file: keptfile.New(statePath, "what was set up", "pluxy looks for tools and sign-ins again",
+			func(b []byte) error { _, err := parseSetup(b); return err }),
 		coreTarget: coreTarget,
 		timeout:    setupProbeTimeout,
 		firstRun:   !inUse,
@@ -114,24 +116,20 @@ func newSetupManager(statePath string, coreTarget func() (string, bool), inUse b
 	return m
 }
 
-func (m *setupManager) load() {
-	b, err := private.ReadFile(m.statePath)
-	if errors.Is(err, fs.ErrNotExist) || err == nil && len(bytes.TrimSpace(b)) == 0 {
-		return
-	}
-	if err != nil {
-		log.Printf("setup: reading %s: %v", m.statePath, err)
-		return
-	}
+func parseSetup(b []byte) (setupStateFile, error) {
 	var f setupStateFile
 	if err := json.Unmarshal(b, &f); err != nil {
-		log.Printf("setup: parsing %s: %v", m.statePath, err)
+		return f, err
+	}
+	return f, keptfile.Version(f.Format, setupFileFormat)
+}
+
+func (m *setupManager) load() {
+	b, err := m.file.Load()
+	if err != nil {
 		return
 	}
-	if f.Format != setupFileFormat {
-		log.Printf("setup: %s has format %d; ignoring", m.statePath, f.Format)
-		return
-	}
+	f, _ := parseSetup(b)
 	m.firstRun = f.FirstRun
 	m.scannedAt = f.ScannedAt
 	if f.Found.Clients != nil {
@@ -151,7 +149,7 @@ func (m *setupManager) load() {
 }
 
 func (m *setupManager) saveLocked() error {
-	b, err := json.MarshalIndent(setupStateFile{
+	return m.file.SaveJSON(setupStateFile{
 		Format:    setupFileFormat,
 		FirstRun:  m.firstRun,
 		ScannedAt: m.scannedAt,
@@ -161,11 +159,7 @@ func (m *setupManager) saveLocked() error {
 		Skipped:   m.skipped,
 
 		UpdateCheckAsked: m.updateCheckAsked,
-	}, "", "  ")
-	if err != nil {
-		return err
-	}
-	return private.WritePath(m.statePath, append(b, '\n'), private.WriteOptions{Mode: 0o600})
+	})
 }
 
 func (m *setupManager) isFirstRun() bool {

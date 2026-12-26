@@ -15,6 +15,8 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+
+	"github.com/stdotwork/pluxy/internal/keptfile"
 )
 
 type usageLog struct {
@@ -642,7 +644,7 @@ func TestUsageWaitsWhileTheLinkFileCannotBeRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	damage(t, path)
-	damage(t, copyPath(path))
+	damage(t, keptfile.Copy(path))
 	p.newNode(t).Stop()
 	if err := os.WriteFile(path, link, 0o600); err != nil {
 		t.Fatal(err)

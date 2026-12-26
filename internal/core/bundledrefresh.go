@@ -3,7 +3,6 @@ package core
 import (
 	"context"
 	"log"
-	"path/filepath"
 	"slices"
 
 	"github.com/stdotwork/pluxy/internal/packages"
@@ -23,7 +22,7 @@ func (c *Core) startFollowingBuild() {
 		close(done)
 		return
 	}
-	file := &stateFile{path: filepath.Join(StateDir(c.opts.ConfigPath), bundledFileName), version: 1, what: "packages that come with pluxy"}
+	file := newStateFile[bundledFollowed](StateDir(c.opts.ConfigPath), bundledFileName, "extensions that come with pluxy", "pluxy looks through them again")
 	var last bundledFollowed
 	if file.load(&last) && last.Digest == c.opts.BundledDigest {
 		close(done)

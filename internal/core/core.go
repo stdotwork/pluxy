@@ -162,7 +162,7 @@ type Core struct {
 
 	checks  *checks
 	checked *checkedStore
-	lists   *stateFile
+	lists   stateFile
 	off     *turnedOff
 
 	routing  *routing
