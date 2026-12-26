@@ -7,7 +7,44 @@ a program must answer in [protocol.md](../reference/protocol.md).
 
 ## Quick start
 
-You need a pluxy core running on this computer, and Go for a package with a program.
+Start with a command. It needs no AI account and runs only when you ask. You need Go
+(the version in [go.mod](../../go.mod)), pluxy on your PATH and a local core running
+(`pluxy serve`). For this walkthrough, start in the root of a
+[pluxy checkout](https://github.com/stdotwork/pluxy). Use a fresh folder for your packages.
+
+```bash
+mkdir -p ~/my-packages
+pluxy ext new ~/my-packages/greet --kind command --sdk "$PWD"
+cd ~/my-packages/greet
+go test
+pluxy ext dev .
+```
+
+Wait for “watching”. In another terminal run `pluxy ext run local/greet greet Ada`. It should print
+`Hello, Ada!`. Change `Hello, ` to `Welcome, ` in both `main.go` and `main_test.go`.
+Wait for “reloaded”, then run `pluxy ext run local/greet greet Ada` again. Expect `Welcome, Ada!`.
+Press Ctrl-C in the first terminal to remove the trial. Test and pack from that terminal.
+
+```bash
+go test
+cd -
+go run ./cmd/pluxy-pack -dir ~/my-packages -out ~/my-registry
+```
+
+Share the `.tar.gz` for your operating system and processor from
+`~/my-registry/bundled`. Send its SHA-256 from `index.json` separately over a trusted
+channel. To try the recipient's steps, open Extensions, choose **Add from a link, folder
+or file**, choose **File**, select the archive and click **Install**. Check the checksum
+and permissions before agreeing, then run `pluxy ext run local/greet greet Ada`. Remove it from Extensions
+when done. See [Publish](#publish) for signed releases and updates.
+
+`--sdk` uses your checkout directly. With a released pluxy you can leave it out to
+download the SDK. If Go cannot fetch pluxy, keep your work and point the module at a
+local checkout from the extension folder with
+`go mod edit -replace github.com/stdotwork/pluxy=/absolute/path/to/pluxy`, then run
+`go mod tidy`. Go still needs access to any missing dependencies.
+
+### Try a provider
 
 ```bash
 pluxy ext new ./my-provider --kind provider

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { type Journey, finishSetupLater, setHeight, signIn } from "./lib.ts";
 
@@ -91,6 +92,10 @@ export default async function (j: Journey) {
       if (kind === "file") await d.locator('input[type="file"]').setInputFiles(store.file);
       await d.getByRole("button", { name: "Install", exact: true }).click();
       await expect(page.getByRole("dialog").getByRole("button", { name: "Install anyway" })).toBeVisible({ timeout: 20000 });
+      if (kind === "file") {
+        await d.getByText("Check the SHA-256 checksum").click();
+        await expect(d.locator("code")).toHaveText(createHash("sha256").update(readFileSync(store.file)).digest("hex"));
+      }
     });
     note(`${kind} consent: ${(await page.getByRole("dialog").innerText()).replace(/\s+/g, " ")}`);
     await step(`add-${kind}-confirm`, async () => {

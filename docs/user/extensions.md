@@ -65,6 +65,10 @@ An extension is not sandboxed. Its program runs as you and can read your files, 
 account's sign-in and the key that manages pluxy. So before installing an unverified package, pluxy
 shows what it is and what it asks for, and asks you to agree.
 
+Open **Check the SHA-256 checksum** before you agree. For a package file, compare all 64
+characters with the checksum the author shared through a channel you trust. Cancel if they
+differ. A match tells you the file is identical. You still need to trust the author.
+
 A script or agent without a terminal agrees in two runs. The first installs nothing, exits 6 and shows
 the package with its digest. If it is the package you meant, the second names that digest:
 
