@@ -1,6 +1,7 @@
 import { useEffect, useState } from "preact/hooks";
 import type { Device } from "../api";
 import { LinkButton } from "../base";
+import { useTurnedSource } from "../refresh";
 import { rich, strings } from "../strings";
 import { dateText, formatTime, parseTime } from "../time";
 import { useKit } from "../ui";
@@ -22,18 +23,23 @@ const t = strings("usage.computers", {
 });
 
 export function useLocalComputer(needed: boolean) {
-  const { api } = useKit();
+  const { api, unauthorized } = useKit();
   const [id, setId] = useState<string>();
+  const { turn, settle } = useTurnedSource("devices");
   useEffect(() => {
-    if (!needed || id) return;
+    if (!needed || id) return settle(turn, true);
     let live = true;
     void api.linkStatus().then((r) => {
-      if (live && r.status === 200) setId(r.body?.core_id);
+      if (!live) return;
+      if (r.status === 401) return unauthorized();
+      const local = r.status === 200 && r.body?.core_id;
+      if (local) setId(local);
+      settle(turn, !!local);
     });
     return () => {
       live = false;
     };
-  }, [api, needed, id]);
+  }, [api, unauthorized, needed, id, turn, settle]);
   return id;
 }
 

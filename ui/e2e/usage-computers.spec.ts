@@ -3,13 +3,12 @@ import type { Device } from "../kit/api/devices";
 import { goTo, openPanel, signIn, useCore } from "./support";
 
 const core = useCore({ pool: true });
+const DESK_ID = "ab".repeat(16);
 
-test("Usage explains a possible delay even before the first report and opens the right computer", async ({
-  page,
-}) => {
+test.beforeEach(async ({ page }) => {
   const seen = new Date().toISOString();
   const desk: Device = {
-    id: "ab".repeat(16),
+    id: DESK_ID,
     name: "Desk",
     match: "one-two-three",
     linked_at: seen,
@@ -28,11 +27,42 @@ test("Usage explains a possible delay even before the first report and opens the
   await page.setViewportSize({ width: 375, height: 812 });
   await openPanel(page, core);
   await signIn(page, core);
+});
+
+test("Refresh restores This computer after Usage could not read the local ID", async ({ page }) => {
+  let unavailable = true;
+  await page.route("**/v0/management/link", (route) =>
+    unavailable ? route.fulfill({ status: 502 }) : route.continue(),
+  );
+  await page.setViewportSize({ width: 320, height: 800 });
+  await goTo(page, "Usage");
+  const filter = page.getByRole("button", { name: "Filter by computer" });
+  const here = page.getByRole("option", { name: "This computer" });
+  await filter.press("Enter");
+  await expect(page.getByRole("option", { name: /Desk/ })).toBeVisible();
+  await expect(here).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(filter).toBeFocused();
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  const notice = page.locator('[data-part="refresh-notice"]');
+  await expect(notice).toContainText("Could not refresh devices");
+  unavailable = false;
+  await notice.getByRole("button", { name: "Try again" }).click();
+  await expect(notice).toHaveCount(0);
+  await filter.click();
+  await expect(here).toBeInViewport({ ratio: 1 });
+  await here.click();
+  await expect(page.getByRole("button", { name: /Computer is This computer/ })).toBeFocused();
+});
+
+test("Usage explains a possible delay even before the first report and opens the right computer", async ({
+  page,
+}) => {
   await goTo(page, "Usage");
   const warning = page.getByRole("status").filter({ hasText: "Usage may be delayed" });
   await expect(warning).toContainText("Desk");
   await expect(warning).not.toContainText(/Server|New/);
-  await expect(warning.getByRole("link", { name: "Desk" })).toHaveAttribute("href", `#/devices/${desk.id}`);
+  await expect(warning.getByRole("link", { name: "Desk" })).toHaveAttribute("href", `#/devices/${DESK_ID}`);
   await page.getByRole("radio", { name: "Computer", exact: true }).check();
   await page
     .locator(".ch-legend")
