@@ -1,14 +1,22 @@
 import type { Device, DeviceStatus } from "../api/devices";
-import { ProviderMark } from "../parts";
+import { Button } from "../base";
+import { accountHref, accountStatus, ProviderMark } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Time } from "../ui";
+import { canTest, useTests } from "./accountTest";
 import { faultsOf } from "./computers";
 import { Section } from "./detailPane";
+import type { LentRow } from "./devices.helpers";
 import { ToolMark } from "./tools";
 
 const t = strings("deviceHealth", {
   title: "Last report",
+  here: "Open account at home",
+  test: "Test from home",
+  cost: "A test checks the account from home. It can use quota or cost money.",
+  there: "Managed on {name}",
+  result: "From home · {result}",
   accounts: { one: "1 account", other: "{count} accounts" },
   extensions: { one: "1 extension", other: "{count} extensions" },
   connected: "Connected",
@@ -47,7 +55,44 @@ function accountState(state: string) {
   }
 }
 
-export function DeviceHealth({ device, status: s }: { device: Device; status: DeviceStatus }) {
+export function DeviceHealth({
+  device,
+  status: s,
+  rows,
+  failed,
+  reload,
+}: {
+  device: Device;
+  status: DeviceStatus;
+  rows: readonly LentRow[];
+  failed: boolean;
+  reload: () => void;
+}) {
+  const tests = useTests(reload);
+  const accounts = new Map(rows.filter((r) => r.lent).map((r) => [r.id, r.account]));
+  const now = Date.now();
+  const reports = s.accounts.map((a) => {
+    const home = a.source === "home" ? accounts.get(a.id) : undefined;
+    const own =
+      home &&
+      home.source === "login" &&
+      home.extension === a.extension &&
+      (!device.limited_to || device.limited_to.includes(a.id))
+        ? home
+        : undefined;
+    const status = own && accountStatus(own, { now });
+    const action = status?.fix;
+    const fix = action?.kind === "link" && action.primary ? action : undefined;
+    const test =
+      own &&
+      !a.disabled &&
+      status &&
+      (failed || (a.state !== "ok" && a.state !== "ready")) &&
+      canTest(own, status)
+        ? own
+        : undefined;
+    return { a, own, fix, test, result: tests.results.get(a.id) };
+  });
   const privacy = usePrivacy();
   const more = (s.more_accounts ?? 0) + (s.more_packages ?? 0);
   const faults = faultsOf(device);
@@ -71,12 +116,22 @@ export function DeviceHealth({ device, status: s }: { device: Device; status: De
           <summary>
             {t("accounts", { count: s.accounts.length })} · {t("extensions", { count: s.packages.length })}
           </summary>
+          {reports.some((r) => r.test) && <p class="dpane-quiet">{t("cost")}</p>}
           <ul class="dpane-list">
-            {s.accounts.map((a) => (
-              <li key={a.id}>
+            {reports.map(({ a, own, fix, test, result }) => (
+              <li key={a.id} class="device-report-row">
                 {a.extension && <ProviderMark extension={a.extension} size="small" />}
                 <span class="dpane-main">
-                  {privacy.id(a.label || a.name || a.id)}
+                  {own ? (
+                    <a href={accountHref(own.id)} title={t("here")}>
+                      {privacy.id(a.label || a.name || a.id)}
+                    </a>
+                  ) : (
+                    privacy.id(a.label || a.name || a.id)
+                  )}
+                  {a.source !== "home" && (
+                    <span class="device-why">{t("there", { name: privacy.id(device.name) })}</span>
+                  )}
                   {!a.disabled && a.reason && a.state !== "ok" && !privacy.on && (
                     <span class="device-why">{a.reason}</span>
                   )}
@@ -88,6 +143,34 @@ export function DeviceHealth({ device, status: s }: { device: Device; status: De
                 >
                   {a.disabled ? t("stopped") : accountState(a.state)}
                 </span>
+                {fix && (
+                  <div class="device-check">
+                    <a href={fix.href}>{fix.label}</a>
+                  </div>
+                )}
+                {own && (test || result) && (
+                  <div class="device-check">
+                    {test && (
+                      <Button
+                        size="small"
+                        busy={result?.phase === "running"}
+                        onClick={() => void tests.run([test])}
+                      >
+                        {t("test")}
+                      </Button>
+                    )}
+                    {result && result.phase !== "running" && (
+                      <span
+                        role="status"
+                        class={result.phase === "failed" ? "device-failed" : "devices-muted"}
+                      >
+                        {t("result", {
+                          result: privacy.text(result.text, [own.id, own.label ?? "", own.name ?? ""]),
+                        })}
+                      </span>
+                    )}
+                  </div>
+                )}
               </li>
             ))}
             {s.packages.map((pkg) => (

@@ -453,7 +453,16 @@ export function ComputerPanel(props: {
         </Section>
       )}
       <Day computer={c} since={props.since} filter={c.here ? props.hereFilter : d?.id} />
-      {d?.status && <DeviceHealth device={d} status={d.status} />}
+      {d?.status && (
+        <DeviceHealth
+          key={d.id}
+          device={d}
+          status={d.status}
+          rows={props.rows}
+          failed={!!c.traffic?.uses.some((u) => u.failed)}
+          reload={props.reload}
+        />
+      )}
       {d && <Access device={d} name={c.shown} rows={props.rows} reload={props.reload} />}
       {facts.length > 0 && (
         <Section title={t("about")}>

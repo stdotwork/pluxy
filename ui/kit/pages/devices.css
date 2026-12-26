@@ -106,6 +106,18 @@
     font-size: var(--px-font-size-small);
   }
 
+  .device-report-row {
+    flex-wrap: wrap;
+  }
+  .device-check {
+    flex: 1 0 100%;
+    display: flex;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+    font-size: var(--px-font-size-small);
+    overflow-wrap: anywhere;
+  }
+
   .device-health summary {
     cursor: pointer;
   }
