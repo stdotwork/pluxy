@@ -149,7 +149,7 @@ function noteOf(read: UsageRead, measure: Measure, compared: boolean): string {
   const inPlan = u.unpriced_subscription_requests ?? 0;
   if (value === 0 && (measure === "perUse" ? unpriced - inPlan : measure === "inPlan" ? inPlan : 0) > 0)
     return t("noPrice");
-  if (!compared || !read.before) return "\u00a0";
+  if (!compared || !read.before) return "";
   return changeWord(value, amountOf(read.before, measure));
 }
 
