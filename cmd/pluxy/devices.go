@@ -630,7 +630,7 @@ func runDeviceShow(x *invocation) error {
 		x.printf("group: %s\n", x.cell(d.Group))
 	}
 	printDeviceKeys(x, d)
-	printUpdatePermission(x, d.Update)
+	printUpdateStatus(x, d.Update, d.Version)
 	if d.LimitedTo != nil {
 		x.printf("%s\n", deviceGets(x, d))
 	}
@@ -1002,7 +1002,7 @@ func printLinkStatus(x *invocation, s management.LinkStatus) {
 	switch s.State {
 	case management.LinkLinked:
 		x.printf("linked to your home, %s (%s)\n", x.cell(s.Home.Name), s.Home.Address)
-		printUpdatePermission(x, s.Update)
+		printUpdateStatus(x, s.Update, "")
 		line := "connection: " + s.Connection
 		if s.Since != nil {
 			line += " since " + s.Since.Local().Format(time.DateTime)

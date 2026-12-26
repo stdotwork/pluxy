@@ -68,3 +68,28 @@ func TestLinkStatusSaysWhereTheHomeMoved(t *testing.T) {
 		t.Errorf("link status after the home moved does not say where, and what to do:\n%s", out)
 	}
 }
+
+func TestLocalUpdatesDoNotMeanAComputerIsBehind(t *testing.T) {
+	const linked = `{"state":"linked","name":"laptop","home":{"core_id":"h","name":"server","address":"http://127.0.0.1:7589","version":"1.4.0"},"connection":"online","update":{"state":"local","allowed":false}}`
+	const instruction = "update pluxy on that computer the way it was installed"
+	srv, _ := fakeConfigCore(t, map[string]string{
+		"GET /link":         linked,
+		"PUT /link/updates": linked,
+		"GET /devices":      `{"devices":[{"id":"dev1","name":"laptop","online":true,"version":"1.4.0","update":{"state":"local","latest":"1.4.0"}},{"id":"dev2","name":"desk","online":true,"version":"1.3.0","update":{"state":"local","latest":"1.4.0"}}]}`,
+	})
+	for _, c := range []struct {
+		args   []string
+		want   string
+		advise bool
+	}{
+		{[]string{"link", "status"}, "connection: online", false},
+		{[]string{"link", "updates", "allow"}, instruction, true},
+		{[]string{"device", "show", "laptop"}, "pluxy 1.4.0", false},
+		{[]string{"device", "show", "desk"}, "pluxy 1.3.0", true},
+	} {
+		out, errOut, code := runLogs(srv, false, c.args...)
+		if code != 0 || !strings.Contains(out, c.want) || strings.Contains(out, instruction) != c.advise {
+			t.Errorf("%v: exit %d, %s%s", c.args, code, out, errOut)
+		}
+	}
+}

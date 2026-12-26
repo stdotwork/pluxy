@@ -3,6 +3,7 @@ package main
 import (
 	"net/http"
 
+	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/management"
 )
 
@@ -20,6 +21,15 @@ func runLinkUpdates(x *invocation) error {
 	req := management.UpdatePermission{HomeID: s.Home.CoreID, Allow: x.args[0] == "allow"}
 	var reply management.LinkStatus
 	return x.call(http.MethodPut, "/link/updates", nil, req, &reply, func() { printUpdatePermission(x, reply.Update) })
+}
+
+func printUpdateStatus(x *invocation, u *management.DeviceUpdate, installed string) {
+	if u != nil && u.State == "local" {
+		if newer, ok := host.CompareVersions(u.Latest, installed); !ok || newer <= 0 {
+			return
+		}
+	}
+	printUpdatePermission(x, u)
 }
 
 func printUpdatePermission(x *invocation, u *management.DeviceUpdate) {
