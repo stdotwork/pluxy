@@ -296,7 +296,7 @@ func relayEvents(ctx context.Context, body io.Reader, out *reporting, format str
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return &llm.Error{Code: llm.CodeUpstream, Message: "upstream stream broke: " + err.Error(), Scope: llm.ScopeEndpoint, Usage: usage}
+			return sdk.StreamReadError(err, usage)
 		}
 		var frame strings.Builder
 		if e.Name != "" {

@@ -449,7 +449,7 @@ func (s *wsSession) relayFrames(ctx context.Context, c *wsConn, out eventSender,
 			if waitingForProgress {
 				limit := streamprogress.Limit(idleLimit)
 				sdk.LogTimeout("progress", accountID, limit)
-				return &llm.Error{Code: llm.CodeUpstream, Status: http.StatusGatewayTimeout, Scope: llm.ScopeRequest, Message: streamprogress.Message(limit)}
+				return &llm.Error{Code: llm.CodeExtensionTimeout, Status: http.StatusGatewayTimeout, Scope: llm.ScopeRequest, Message: streamprogress.Message(limit), Usage: dec.Usage()}
 			}
 			sdk.LogTimeout("idle", accountID, idleLimit)
 			return openairesponses.UpstreamWebsocketLost()

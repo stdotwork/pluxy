@@ -1049,7 +1049,7 @@ func TestSocketHeartbeatsDoNotKeepATurnOpen(t *testing.T) {
 	}
 	s, err := silentSocketTurn(t, f)
 	var e *llm.Error
-	if !errors.As(err, &e) || e.Retryable || !strings.Contains(e.Message, "no progress") || s.current() != nil {
+	if !errors.As(err, &e) || e.Code != llm.CodeExtensionTimeout || e.Status != http.StatusGatewayTimeout || e.Retryable || !strings.Contains(e.Message, "no progress") || s.current() != nil {
 		t.Fatalf("relay: %v, want a non-retryable progress timeout and a dropped socket", err)
 	}
 }

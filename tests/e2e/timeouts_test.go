@@ -390,6 +390,7 @@ func TestHeartbeatsAloneReleaseTheSlotWithoutResending(t *testing.T) {
 		}
 	}
 	first := timeoutAccount(u, "first", upstreamKey, map[string]any{"idle_ms": 150})
+	first["models"] = append(poolOf("gpt-test", "one", "two"), "m1")
 	first["max_concurrency"] = 1
 	first["disable_cooling"] = true
 	base, logs := startTimeoutCore(t, u, map[string]any{"strategy": "fill-first"},
@@ -401,6 +402,9 @@ func TestHeartbeatsAloneReleaseTheSlotWithoutResending(t *testing.T) {
 	body, err := io.ReadAll(resp.Body)
 	if err != nil || !strings.Contains(string(body), "no progress") || !hasTimeoutLog(logs, "progress", "first", "450ms") {
 		t.Fatalf("want a progress timeout, got %d %.500s (%v)", resp.StatusCode, body, err)
+	}
+	if resp.StatusCode != http.StatusGatewayTimeout || resp.Header.Get("X-Should-Retry") != "false" {
+		t.Errorf("status %d, X-Should-Retry %q, want 504 and no retry", resp.StatusCode, resp.Header.Get("X-Should-Retry"))
 	}
 	if keys := usedKeys(u); !slices.Equal(keys, []string{upstreamKey}) {
 		t.Fatalf("the stalled request was sent %d times", len(keys))

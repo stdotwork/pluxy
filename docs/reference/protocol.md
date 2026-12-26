@@ -1130,7 +1130,7 @@ the code decides:
 | `unsupported` | The extension or the account does not support what was asked | |
 | `upstream` | The upstream failed (a 5xx, say) | `endpoint` |
 | `unavailable` | The upstream could not be reached | `endpoint` |
-| `extension_timeout` | The upstream sent no first byte in time ([Timeouts](#timeouts)) | `endpoint` |
+| `extension_timeout` | The upstream sent no first byte in time, or sent only heartbeats for three idle intervals ([Timeouts](#timeouts)) | `endpoint` before the first byte, `request` for heartbeats |
 | `cancelled` | The call was cancelled | |
 | `internal` | A bug or unexpected state in the extension | |
 
