@@ -75,6 +75,7 @@ func TestVideoCreateRetryWithOneKeyMakesOneJob(t *testing.T) {
 }
 
 func TestVideoCreateRetryWhileTheFirstRunsWaitsForIt(t *testing.T) {
+	t.Parallel()
 	u := newVideoUpstream(map[string]string{"a": "team-a"})
 	release := make(chan struct{})
 	started := make(chan struct{}, 1)

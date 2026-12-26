@@ -23,6 +23,7 @@ func damage(t *testing.T, path string) {
 }
 
 func TestADamagedDevicesFileIsPutBackFromItsCopyAndTheDeviceReconnects(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	if _, err := p.home.Limit(nodeID, &[]string{"work"}); err != nil {
@@ -97,6 +98,7 @@ func TestTheCopyIsMadeForADevicesFileFromBeforeItExisted(t *testing.T) {
 }
 
 func TestADeviceKeepsItsLinkWhenItsFileIsDamaged(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	path := filepath.Join(p.nodeDir, "home-link.json")
@@ -118,6 +120,7 @@ func TestADeviceKeepsItsLinkWhenItsFileIsDamaged(t *testing.T) {
 }
 
 func TestAHomeThatLostItsListLetsDevicesLinkAgain(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	path := filepath.Join(p.homeDir, "devices.json")
@@ -157,6 +160,7 @@ func TestAHomeThatLostItsListLetsDevicesLinkAgain(t *testing.T) {
 }
 
 func TestAListThatHoldsNothingIsDamaged(t *testing.T) {
+	t.Parallel()
 	for _, content := range []string{"{}", "null", "", `{"devices":[{"id":"x"}]}`, `{"whole":true,"devices":[{"id":"` + nodeID + `"}]}`} {
 		p := newPair(t)
 		p.approve(t, p.link(t).Match)

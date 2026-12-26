@@ -169,6 +169,7 @@ func wait(t *testing.T, ch <-chan struct{}) {
 }
 
 func TestConcurrentRequestsShareOneRenewal(t *testing.T) {
+	t.Parallel()
 	p := &fakeProvider{gate: make(chan struct{}), started: make(chan struct{}, 100)}
 	m, _ := newManager(t, p, -time.Minute)
 	const n = 20
@@ -277,6 +278,7 @@ func TestCallerWithOldVersionDoesNotRenewAgain(t *testing.T) {
 }
 
 func TestConcurrentRejectionsShareOneRenewal(t *testing.T) {
+	t.Parallel()
 	p := &fakeProvider{gate: make(chan struct{}), started: make(chan struct{}, 100)}
 	m, store := newManager(t, p, time.Hour)
 	rec, _ := store.Get("acct")
@@ -739,6 +741,7 @@ func (b *failingBackend) Save(r Record) error {
 }
 
 func TestRejectedGrantThatCannotBeSavedServesAndIsSavedLater(t *testing.T) {
+	t.Parallel()
 	b := &failingBackend{Backend: FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")}}
 	store, err := openStore(t, b)
 	if err != nil {

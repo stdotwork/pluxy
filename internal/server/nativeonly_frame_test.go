@@ -181,6 +181,7 @@ func TestServeSendsNativeOnlyFrame(t *testing.T) {
 }
 
 func TestWebSocketTurnSendsNativeOnlyFrame(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"parses", "full"} {
 		t.Run(mode, func(t *testing.T) {
 			srv, dir := frameServer(t, mode)

@@ -52,6 +52,7 @@ func repeats(said, typed string) bool {
 }
 
 func TestTextWithTheStructureOfAJoinCodeIsRefusedBeforeAnyLookup(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	var lookups atomic.Int32
 	p.node.resolve = func(context.Context, string) ([]netip.Addr, error) {
@@ -154,6 +155,7 @@ func TestANameBuiltLikeAPieceOfACodeIsTakenInSmallLetters(t *testing.T) {
 }
 
 func TestNoPartOfACodeThatIsRefusedIsAllInSmallLetters(t *testing.T) {
+	t.Parallel()
 	const small = "abcdefghijklmnopqrstuvwxyz0123456789-_"
 	seed := sha256.Sum256([]byte("small letters"))
 	for range 20000 {
