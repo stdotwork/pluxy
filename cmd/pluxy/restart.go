@@ -16,6 +16,7 @@ import (
 var (
 	restartQuietWait = 2 * time.Minute
 	restartDrain     = 30 * time.Second
+	restartGoneWait  = 30 * time.Second
 )
 
 type restartPlan struct {
@@ -53,7 +54,7 @@ func waitQuiet(ctx context.Context, c *core.Core, wait time.Duration) bool {
 		case <-ctx.Done():
 			return false
 		case <-c.StopAsked():
-			log.Print("stop asked for through the management API; pluxy runs the new version when it starts again")
+			log.Print("stop asked for through the management API")
 			return false
 		case <-tick.C:
 		}
@@ -79,6 +80,10 @@ func planRestart(r core.Restart, o serveOptions, ln net.Listener) *restartPlan {
 	}
 	for _, t := range o.tries {
 		args = append(args, "-ext", t)
+	}
+	if ln == nil {
+		p.args = args
+		return p
 	}
 	f, fd, err := keepListener(ln)
 	if err != nil {

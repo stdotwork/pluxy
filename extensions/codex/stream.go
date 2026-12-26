@@ -1,14 +1,17 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"sort"
 	"strings"
+	"sync/atomic"
 
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
@@ -20,6 +23,7 @@ type reporting struct {
 	*sdk.Stream
 	tr      *llm.Translation
 	headers map[string]string
+	owner   reasoningOwner
 }
 
 func (r *reporting) Send(ev llm.Event) error {
@@ -28,6 +32,9 @@ func (r *reporting) Send(ev llm.Event) error {
 		info.Translation = r.tr
 		info.Headers = r.headers
 		ev.Response = &info
+	}
+	if ev.Type == llm.EventItemEnd && ev.Opaque != nil {
+		seenReasoning.remember(reasoningMade, r.owner.key(ev.Opaque.Data))
 	}
 	return r.Stream.Send(ev)
 }
@@ -51,8 +58,11 @@ type eventSender interface{ Send(llm.Event) error }
 func relay(ctx context.Context, resp *http.Response, out eventSender, rep *repairs) error {
 	rep.limit = activeLimit(resp.Header)
 	out = &turnStateSender{eventSender: out, rep: rep}
-	if !wirecase.IsEventStream(resp.Header.Get("Content-Type")) {
-		raw, err := sdk.ReadReply(ctx, resp)
+	body := bufio.NewReader(resp.Body)
+	if completeReply(resp.Header.Get("Content-Type"), body) {
+		whole := *resp
+		whole.Body = io.NopCloser(body)
+		raw, err := sdk.ReadReply(ctx, &whole)
 		if err != nil {
 			return err
 		}
@@ -72,7 +82,33 @@ func relay(ctx context.Context, resp *http.Response, out eventSender, rep *repai
 	}
 	b := holdBootstrap(out)
 	dec := &repairingDecoder{StreamDecoder: openairesponses.NewStreamDecoder(), rep: rep}
-	return b.end(sdk.RelayStream(ctx, resp.Body, b, dec, sdk.ReportLosses(rep.req.BodyReachesClient(llm.FormatOpenAIResponses, true))))
+	return b.end(sdk.RelayStream(ctx, bufferedBody{body, resp.Body}, b, dec, sdk.ReportLosses(rep.req.BodyReachesClient(llm.FormatOpenAIResponses, true))))
+}
+
+type bufferedBody struct {
+	io.Reader
+	io.Closer
+}
+
+func completeReply(contentType string, body *bufio.Reader) bool {
+	if contentType == "" {
+		return startsWithObject(body)
+	}
+	return !wirecase.IsEventStream(contentType)
+}
+
+func startsWithObject(body *bufio.Reader) bool {
+	for n := 1; ; n++ {
+		b, _ := body.Peek(n)
+		if len(b) < n {
+			return false
+		}
+		switch b[n-1] {
+		case ' ', '\t', '\r', '\n':
+		default:
+			return b[n-1] == '{'
+		}
+	}
 }
 
 type repairingDecoder struct {
@@ -124,20 +160,20 @@ type repairs struct {
 	limit             string
 	quotaOut          *sdk.Stream
 	turnState         string
-	inbandTurnState   bool
+	inbandTurnState   atomic.Bool
 }
 
 const turnStateKey = "x-codex-turn-state"
 
 func (p *repairs) frameTurnState(data []byte) {
-	if p.inbandTurnState || !bytes.Contains(data, []byte(`"response.metadata"`)) {
+	if p.inbandTurnState.Load() || !bytes.Contains(data, []byte(`"response.metadata"`)) {
 		return
 	}
 	var f struct {
 		Type string `json:"type"`
 	}
 	if json.Unmarshal(data, &f) == nil && f.Type == "response.metadata" && frameHeaders(data).Get(turnStateKey) != "" {
-		p.inbandTurnState = true
+		p.inbandTurnState.Store(true)
 	}
 }
 
@@ -150,7 +186,7 @@ func (t *turnStateSender) Send(ev llm.Event) error {
 	if err := t.eventSender.Send(ev); err != nil {
 		return err
 	}
-	if ev.Type != llm.EventResponseStart || t.rep.turnState == "" || t.rep.inbandTurnState {
+	if ev.Type != llm.EventResponseStart || t.rep.turnState == "" || t.rep.inbandTurnState.Load() {
 		return nil
 	}
 	raw, err := json.Marshal(map[string]any{"type": "response.metadata", "headers": map[string]string{turnStateKey: t.rep.turnState}})

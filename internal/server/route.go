@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/stdotwork/pluxy/internal/jsonscan"
@@ -28,7 +29,7 @@ var sessionHeaders = []string{
 
 const parentSessionHeader = "X-Parent-Session-Id"
 
-func routeRequest(r *http.Request, req llm.Request, body []byte) route.Request {
+func (g *Generation) routeRequest(r *http.Request, req llm.Request, body []byte) route.Request {
 	if t := traceOf(r); t != nil {
 		t.running.describe(req)
 	}
@@ -36,6 +37,7 @@ func routeRequest(r *http.Request, req llm.Request, body []byte) route.Request {
 	return route.Request{
 		LLM:     req,
 		Tenant:  tenant(r),
+		Caller:  g.callerOf(r),
 		Session: session,
 		Parent:  parent,
 		Pin:     strings.TrimSpace(r.Header.Get(PinHeader)),
@@ -94,7 +96,18 @@ func sentSession(r *http.Request, body []byte) (session string, parent func() st
 	return bodySess, func() string { return bodyParent }
 }
 
+var sessionMembers = []string{"prompt_cache_key", "metadata", "session_id", "sessionId", "conversation", "conversation_id"}
+
+func namesSession(m jsonscan.Member) bool {
+	name, ok := unquoteJSON(m.Key)
+	return ok && slices.ContainsFunc(sessionMembers, func(s string) bool { return strings.EqualFold(name, s) })
+}
+
 func bodySession(body []byte) (session, parent string) {
+	var space [32]jsonscan.Member
+	if !slices.ContainsFunc(jsonscan.AppendMembers(space[:0], body), namesSession) {
+		return "", ""
+	}
 	members, ok := jsonscan.Object(body)
 	if !ok {
 		return "", ""

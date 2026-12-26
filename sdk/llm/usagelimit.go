@@ -18,6 +18,8 @@ type UsageLimit struct {
 	WindowMinutes int64
 	// LastError summarises the last upstream failure, as "code: message".
 	LastError string
+	// Until is what the person can do before the reset, as a sentence; empty when nothing.
+	Until string
 	// At is when the limit was found: the reset's countdown starts there.
 	At time.Time
 }
@@ -25,18 +27,49 @@ type UsageLimit struct {
 const longWindowMinutes = 24 * 60
 
 func (u *UsageLimit) Message() string {
-	model := u.Model
-	if model == "" {
-		model = "requested model"
-	}
-	msg := fmt.Sprintf("All credentials for model %s are cooling down", model)
+	who, limit := "Every account", "usage limit"
 	if u.Provider != "" {
-		msg += " via provider " + u.Provider
+		who = "Every " + u.Provider + " account"
 	}
-	if u.LastError != "" {
+	if u.Model != "" {
+		who += " for " + u.Model
+	}
+	switch {
+	case u.WindowMinutes == longWindowMinutes*7:
+		limit = "weekly limit"
+	case u.WindowMinutes > 0 && u.WindowMinutes < longWindowMinutes && u.WindowMinutes%60 == 0:
+		limit = fmt.Sprintf("%d-hour limit", u.WindowMinutes/60)
+	}
+	at := "15:04 MST"
+	if u.resetIn() > 12*time.Hour {
+		at = "Monday 2 January, 15:04 MST"
+	}
+	msg := fmt.Sprintf("%s has reached its %s. It resets in %s, at %s", who, limit, u.countdown(), u.ResetsAt.Local().Format(at))
+	if u.WindowMinutes == 0 && u.LastError != "" {
 		msg += fmt.Sprintf(" (last error: %s)", u.LastError)
 	}
+	if u.Until != "" {
+		msg += ". " + u.Until
+	}
 	return msg
+}
+
+func (u *UsageLimit) countdown() string {
+	in := u.ResetAfter()
+	days, hours, minutes := int(in.Hours())/24, int(in.Hours())%24, int(in.Minutes())%60
+	switch {
+	case days > 0 && hours > 0:
+		return fmt.Sprintf("%dd%dh", days, hours)
+	case days > 0:
+		return fmt.Sprintf("%dd", days)
+	case hours > 0 && minutes > 0:
+		return fmt.Sprintf("%dh%dm", hours, minutes)
+	case hours > 0:
+		return fmt.Sprintf("%dh", hours)
+	case minutes > 0:
+		return fmt.Sprintf("%dm", minutes)
+	}
+	return in.String()
 }
 
 func (u *UsageLimit) resetIn() time.Duration { return max(u.ResetsAt.Sub(u.At), 0) }
@@ -68,7 +101,7 @@ func (u *UsageLimit) ErrorObject() map[string]any {
 	return o
 }
 
-// ResetAfter is the countdown in the message Anthropic clients get: whole seconds, at least one.
+// ResetAfter is the time left until the reset: whole seconds, at least one.
 func (u *UsageLimit) ResetAfter() time.Duration {
 	return max(WholeSeconds(u.resetIn()), time.Second)
 }

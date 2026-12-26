@@ -119,6 +119,7 @@ test("a gate opens the question and nothing is retried until the person confirms
   const g = gate("jo/low-quota-ping", { version: "2.0.1" });
   const { m, done, consents } = await start([gateReply(g), { kind: "done", package: made }]);
   expect(dialogText(m.root)).toContain("Install Low quota ping?");
+  expect(dialogText(m.root)).toContain(SHA);
   expect(consents).toEqual([undefined]);
   expect(done).toEqual([]);
   expect(read(m.root, "busy")).toBe("false");

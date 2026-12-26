@@ -201,6 +201,7 @@ const heldChatBody = `{"model":"m1","messages":[{"role":"user","content":"hi"}]}
 const heldChatStreamBody = `{"model":"m1","stream":true,"messages":[{"role":"user","content":"hi"}]}`
 
 func TestRequestsListsEveryClientRoute(t *testing.T) {
+	t.Parallel()
 	type route struct {
 		path, body, model, format string
 		stream                    bool
@@ -261,10 +262,13 @@ func TestRequestsListsEveryClientRoute(t *testing.T) {
 			if got.StartedAt.IsZero() || time.Since(got.StartedAt) > time.Minute {
 				t.Errorf("started_at = %v, want about now", got.StartedAt)
 			}
+			if got.ProgressAt == nil || got.ProgressAt.Before(got.StartedAt) {
+				t.Errorf("progress_at = %v, want when the attempt began, after %v", got.ProgressAt, got.StartedAt)
+			}
 			id := got.ID
-			got.ID, got.StartedAt = "", time.Time{}
+			got.ID, got.StartedAt, got.ProgressAt = "", time.Time{}, nil
 			want := management.RunningRequest{Endpoint: rt.path, Format: rt.format, Stream: rt.stream, Model: rt.model, KeyID: "id-of-k", ClientIP: "127.0.0.1",
-				Account: "work", AccountName: "work", Provider: "test-ext", UpstreamModel: rt.model, Attempts: 1}
+				Account: "work", AccountName: "work", Provider: "test-ext", UpstreamModel: rt.model, Attempts: 1, State: management.RequestWaiting}
 			if got != want {
 				t.Errorf("listed as\n %+v\nwant\n %+v", got, want)
 			}
@@ -282,6 +286,7 @@ func TestRequestsListsEveryClientRoute(t *testing.T) {
 }
 
 func TestRequestsEmptyAfterEveryEnding(t *testing.T) {
+	t.Parallel()
 	readChunk := func(t *testing.T, r *bufio.Reader, want string) string {
 		t.Helper()
 		var got strings.Builder
@@ -517,9 +522,12 @@ func TestRequestsWebSocketTurn(t *testing.T) {
 	listed := func(t *testing.T, c *requestsCore, trace string) {
 		t.Helper()
 		got := c.onlyRequest(t)
-		got.StartedAt = time.Time{}
+		if got.ProgressAt == nil {
+			t.Error("progress_at is missing from a turn an account is serving")
+		}
+		got.StartedAt, got.ProgressAt = time.Time{}, nil
 		want := management.RunningRequest{ID: trace, Endpoint: "/v1/responses", Format: llm.FormatOpenAIResponses, Stream: true, Model: "m1",
-			KeyID: "id-of-k", ClientIP: "127.0.0.1", Account: "work", AccountName: "work", Provider: "test-ext", UpstreamModel: "m1", Attempts: 1}
+			KeyID: "id-of-k", ClientIP: "127.0.0.1", Account: "work", AccountName: "work", Provider: "test-ext", UpstreamModel: "m1", Attempts: 1, State: management.RequestWaiting}
 		if got != want {
 			t.Errorf("listed as\n %+v\nwant\n %+v", got, want)
 		}
@@ -758,7 +766,7 @@ func TestRequestsKeepNoClientKey(t *testing.T) {
 		case reflect.String, reflect.Bool, reflect.Int, reflect.Uint64:
 		default:
 			switch f.Name {
-			case "start", "client", "cancel", "stopped", "mu":
+			case "start", "client", "cancel", "stopped", "changed", "mu", "progressed", "replying", "link", "upload", "uploadSlow":
 			default:
 				t.Errorf("the entry's field %s is a %s: say here why it cannot hold the client key", f.Name, f.Type)
 			}
@@ -773,6 +781,7 @@ func TestRequestsKeepNoClientKey(t *testing.T) {
 }
 
 func TestRequestsCancelDuringBodyRead(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		h2   bool
@@ -999,6 +1008,7 @@ func TestRequestsCancelWebSocketSessionTurn(t *testing.T) {
 }
 
 func TestRequestsCancelAtBodyEndLeavesConnectionUsable(t *testing.T) {
+	t.Parallel()
 	const workers, rounds = 8, 60
 	var wg sync.WaitGroup
 	var cancelled, poisoned atomic.Int64

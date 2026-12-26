@@ -16,6 +16,7 @@ export const SHARDS: Record<string, readonly string[]> = {
     "bundled core",
     "local",
     "remote",
+    "home view",
     "packaged",
   ],
   release: ["release gate"],

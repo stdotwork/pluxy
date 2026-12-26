@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log"
 	"maps"
 	"net"
@@ -20,16 +19,17 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/configdoc"
 	"github.com/stdotwork/pluxy/internal/cpa"
 	"github.com/stdotwork/pluxy/internal/host"
+	"github.com/stdotwork/pluxy/internal/keptfile"
 	"github.com/stdotwork/pluxy/internal/legacy"
 	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/internal/network"
 	"github.com/stdotwork/pluxy/internal/packages"
-	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/internal/thismachine"
@@ -42,7 +42,6 @@ const (
 	setupFileName      = "setup.json"
 	setupProbeTimeout  = 4 * time.Second
 	maxSetupProbeBytes = 64 << 10
-	maxClientConfig    = 2 << 20
 )
 
 type setupStateFile struct {
@@ -59,6 +58,7 @@ type setupStateFile struct {
 
 type setupManager struct {
 	statePath  string
+	file       *keptfile.File
 	coreTarget func() (listen string, tlsEnable bool)
 	timeout    time.Duration
 
@@ -66,6 +66,15 @@ type setupManager struct {
 	toolEnv      func() toolenv.Env
 
 	toolsMu sync.Mutex
+	stamps  map[string]fileStamp
+
+	recordsMu sync.Mutex
+	keyTools  atomic.Pointer[map[string][]string]
+	onRecord  func()
+	onClients func([]management.SetupClient)
+
+	offersMu sync.Mutex
+	offers   map[string]management.ClientUpdate
 
 	mu        sync.Mutex
 	stopped   bool
@@ -89,10 +98,13 @@ type setupManager struct {
 func newSetupManager(statePath string, coreTarget func() (string, bool), inUse bool) *setupManager {
 	ctx, cancel := context.WithCancel(context.Background())
 	m := &setupManager{
-		statePath:  statePath,
+		statePath: statePath,
+		file: keptfile.New(statePath, "what was set up", "pluxy looks for tools and sign-ins again",
+			func(b []byte) error { _, err := parseSetup(b); return err }),
 		coreTarget: coreTarget,
 		timeout:    setupProbeTimeout,
 		firstRun:   !inUse,
+		stamps:     map[string]fileStamp{},
 		found: management.SetupFound{
 			Clients: []management.SetupClient{},
 			SignIns: []management.SetupSignIn{},
@@ -105,24 +117,20 @@ func newSetupManager(statePath string, coreTarget func() (string, bool), inUse b
 	return m
 }
 
-func (m *setupManager) load() {
-	b, err := private.ReadFile(m.statePath)
-	if errors.Is(err, fs.ErrNotExist) || err == nil && len(bytes.TrimSpace(b)) == 0 {
-		return
-	}
-	if err != nil {
-		log.Printf("setup: reading %s: %v", m.statePath, err)
-		return
-	}
+func parseSetup(b []byte) (setupStateFile, error) {
 	var f setupStateFile
 	if err := json.Unmarshal(b, &f); err != nil {
-		log.Printf("setup: parsing %s: %v", m.statePath, err)
+		return f, err
+	}
+	return f, keptfile.Version(f.Format, setupFileFormat)
+}
+
+func (m *setupManager) load() {
+	b, err := m.file.Load()
+	if err != nil {
 		return
 	}
-	if f.Format != setupFileFormat {
-		log.Printf("setup: %s has format %d; ignoring", m.statePath, f.Format)
-		return
-	}
+	f, _ := parseSetup(b)
 	m.firstRun = f.FirstRun
 	m.scannedAt = f.ScannedAt
 	if f.Found.Clients != nil {
@@ -142,7 +150,10 @@ func (m *setupManager) load() {
 }
 
 func (m *setupManager) saveLocked() error {
-	b, err := json.MarshalIndent(setupStateFile{
+	if m.onClients != nil {
+		m.onClients(m.found.Clients)
+	}
+	return m.file.SaveJSON(setupStateFile{
 		Format:    setupFileFormat,
 		FirstRun:  m.firstRun,
 		ScannedAt: m.scannedAt,
@@ -152,11 +163,7 @@ func (m *setupManager) saveLocked() error {
 		Skipped:   m.skipped,
 
 		UpdateCheckAsked: m.updateCheckAsked,
-	}, "", "  ")
-	if err != nil {
-		return err
-	}
-	return private.WritePath(m.statePath, append(b, '\n'), private.WriteOptions{Mode: 0o600})
+	})
 }
 
 func (m *setupManager) isFirstRun() bool {
@@ -475,9 +482,9 @@ func (c *Core) Setup(ctx context.Context) management.Setup {
 	if scannedAt != nil {
 		found.SignIns = scanSignIns(userHomeDir())
 	}
-	listen, _ := c.setupCoreTarget()
+	listen, _ := c.networkListen()
 	if listen != "" {
-		found.Core = setupCoreInfo(listen)
+		found.Core = setupCoreInfo(c.shownListen(listen))
 	}
 	c.setup.markConnect(found.Clients)
 	regs := c.Registries(ctx)
@@ -500,7 +507,7 @@ func (c *Core) Setup(ctx context.Context) management.Setup {
 
 func (c *Core) SetUpdateCheck(on bool, check versionCheck) error {
 	if c.Config().Packages.UpdateCheck != on {
-		err := c.writeConfigIf(check, fmt.Sprintf("setup: packages.update_check %v", on), c.edit(func(d *configdoc.Doc) error {
+		err := c.writeConfig("", check, fmt.Sprintf("setup: packages.update_check %v", on), c.edit(func(d *configdoc.Doc) error {
 			return d.Set(configdoc.Bool(on), "packages", "update_check")
 		}))
 		if err != nil {
@@ -613,6 +620,7 @@ func (c *Core) DoneSetup() (management.SetupDoneReply, error) {
 
 func (c *Core) handleSetup(m *server.Management) {
 	m.Handle("GET /setup", func(w http.ResponseWriter, r *http.Request) {
+		c.checkClientFiles(r.Context())
 		respond.JSON(w, http.StatusOK, c.Setup(r.Context()))
 	})
 	m.Handle("POST /setup/scan", func(w http.ResponseWriter, r *http.Request) {
@@ -723,13 +731,13 @@ func (c *Core) handleSetup(m *server.Management) {
 				model = checkedFileModel(read.fileModel(id))
 			}
 		}
-		model, names, groups := c.clientModel(r.Context(), id, model)
-		snip, _ := ClientSnippetForPool(id, baseURL, key, model, names)
+		choice := c.clientModel(r.Context(), id, model)
+		snip, _ := clientSnippet(id, baseURL, key, cmp.Or(choice.model, ModelPlaceholder), choice.names, choice.tiers)
 		if server.FromThisMachine(r) {
 			snip = clientSnippetIn(snip, c.toolEnv(), userHomeDir(), runtime.GOOS)
 		}
 		reply := management.ClientPaste{Tool: snip.Tool, Name: snip.Name, BaseURL: baseURL, Key: key, Note: snip.Note,
-			Model: model, Models: names, ModelGroups: groups}
+			Model: choice.model, Models: choice.names, ModelGroups: choice.groups}
 		for _, f := range snip.Files {
 			reply.Files = append(reply.Files, management.ClientPasteFile{Path: f.Path, Content: f.Content})
 		}
@@ -889,7 +897,7 @@ func coreAddress(listen string, tlsEnable bool) string {
 	return scheme + "://" + net.JoinHostPort(host, port)
 }
 
-type clientInspector func(ctx context.Context, spec clientProbeSpec, home, coreURL string) (cfg, state string)
+type clientInspector func(ctx context.Context, spec clientProbeSpec, home, coreURL string) toolReading
 
 func (m *setupManager) env() toolenv.Env {
 	if m.toolEnv == nil {
@@ -898,13 +906,13 @@ func (m *setupManager) env() toolenv.Env {
 	return m.toolEnv()
 }
 
-func (m *setupManager) inspectClient(ctx context.Context, spec clientProbeSpec, home, coreURL string) (string, string) {
+func (m *setupManager) inspectClient(ctx context.Context, spec clientProbeSpec, home, coreURL string) toolReading {
 	env := m.env()
 	switch {
 	case spec.badFolder(env, home):
-		return spec.display, stateRefused
+		return toolReading{config: spec.display, state: stateRefused}
 	case m.inspectAddon == nil:
-		return spec.shown(env, home), stateNotConfigured
+		return toolReading{config: spec.shown(env, home), state: stateNotConfigured}
 	}
 	return m.inspectAddon(ctx, spec, home, coreURL)
 }
@@ -917,7 +925,7 @@ func refreshCoreState(ctx context.Context, found management.SetupFound, listen s
 	for i := range found.Clients {
 		c := &found.Clients[i]
 		if spec, ok := clientSpecByID(c.ID); ok {
-			c.Config, c.State = inspect(ctx, spec, home, coreURL)
+			inspect(ctx, spec, home, coreURL).writeTo(c)
 		}
 	}
 	return found
@@ -1188,15 +1196,8 @@ func scanMachine(ctx context.Context, scratch, listen string, tlsEnable bool, ti
 			} else if spec.apps != nil {
 				installed = slices.ContainsFunc(spec.apps(home), isDir)
 			}
-			cfg, state := inspect(ctx, spec, home, coreURL)
-			clients[i] = management.SetupClient{
-				ID:        spec.id,
-				Name:      spec.name,
-				Installed: installed,
-				Version:   version,
-				Config:    cfg,
-				State:     state,
-			}
+			clients[i] = management.SetupClient{ID: spec.id, Name: spec.name, Installed: installed, Version: version}
+			inspect(ctx, spec, home, coreURL).writeTo(&clients[i])
 		})
 	}
 	wg.Wait()

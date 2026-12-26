@@ -1,30 +1,20 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useContext, useEffect, useRef, useState } from "preact/hooks";
 import type { ConfigDocument } from "../api/config";
 import type { CoreSettings } from "../api/settings";
 import type { Reply } from "../host";
 import { isLoopbackHost } from "../loopback";
 import { SettingRow, useSetting } from "../parts";
+import { usePrivacy } from "../privacy";
 import { Button, Switch, useKit } from "../ui";
 import { movedOrigin, parseListen, type Warning } from "./configAccess.rules";
 import { ConfigDialog } from "./configDialog";
 import { configText as t } from "./configStrings";
 import type { ChangeSetting } from "./coreSettings";
 import { fromShown, numberText, parseNumber, settingAt } from "./routing.rules";
-import { configKeyOf, lockedBecause, useSettingInfo } from "./settingsSchema";
-
-export interface Field {
-  key: string;
-  kind: "switch" | "number" | "text" | "list";
-  name: string;
-  about: string;
-  placeholder?: string;
-  note?: string;
-  disabled?: string;
-  switchValues?: { on: unknown; off: unknown };
-  perShown?: number;
-  min?: number;
-}
+import { defaultOf, type Field, isDefault, sameValue, valueText } from "./settingFields";
+import { MoreSettings } from "./settingGroup";
+import { configKeyOf, lockedBecause, SettingsSchemaContext, useSettingInfo } from "./settingsSchema";
 
 export interface RowProps {
   field: Field;
@@ -41,7 +31,7 @@ const PROXY = "proxy_url";
 const LISTEN = "listen";
 const TLS_ENABLE = "tls.enable";
 
-function savedValue(settings: CoreSettings, key: string): unknown {
+export function savedValue(settings: CoreSettings, key: string): unknown {
   if (key === LISTEN && settings.listen_after_restart !== undefined) return settings.listen_after_restart;
   if (key.startsWith("tls.") && settings.tls_after_restart) {
     const sub = key.slice(4) as keyof CoreSettings["tls"];
@@ -144,13 +134,17 @@ function Row(
     saving: boolean;
     saved: boolean;
     error?: string;
+    reset: (value: unknown) => void;
     children: ComponentChildren;
   },
 ) {
   const f = props.field;
+  const p = usePrivacy();
   const info = useSettingInfo(f.key);
   const note = props.note ?? f.note;
-  const disabled = props.disabled ?? lockedBecause(info, props.format) ?? f.disabled;
+  const usual = info && defaultOf(f.key, info.default);
+  const changed = info && !isDefault(f.key, savedValue(props.settings, f.key), info.default);
+  const disabled = props.disabled ?? lockedBecause(info, props.format, p) ?? f.disabled;
   return (
     <SettingRow
       name={f.name}
@@ -162,6 +156,9 @@ function Row(
         ) : undefined
       }
       configKey={configKeyOf(f.key, info, props.format)}
+      usually={changed ? valueText(f.key, usual) : undefined}
+      onReset={() => props.reset(usual)}
+      restart={info?.restart}
       saving={props.saving}
       saved={props.saved}
       error={props.error}
@@ -179,9 +176,10 @@ export function tlsNote(settings: CoreSettings): string | undefined {
 
 export function SwitchRow(props: RowProps) {
   const f = props.field;
+  const usual = useSettingInfo(f.key)?.default;
   const on = f.switchValues?.on ?? true;
   const off = f.switchValues?.off ?? false;
-  const s = useSetting(savedValue(props.settings, f.key) === on, (checked: boolean) =>
+  const s = useSetting(sameValue(savedValue(props.settings, f.key) ?? usual, on), (checked: boolean) =>
     props.change(f.key, checked ? on : off),
   );
   const [, redraw] = useState(0);
@@ -198,6 +196,7 @@ export function SwitchRow(props: RowProps) {
       saving={s.saving}
       saved={s.saved}
       error={s.error}
+      reset={(value) => void change(sameValue(value, on))}
     >
       <Switch label={f.name} checked={s.value} onChange={(on) => void change(on)} />
     </Row>
@@ -216,7 +215,8 @@ export function listenNote(settings: CoreSettings): string | undefined {
 
 export function FieldRow(props: RowProps) {
   const f = props.field;
-  const raw = savedValue(props.settings, f.key);
+  const usual = useSettingInfo(f.key)?.default;
+  const raw = savedValue(props.settings, f.key) ?? usual;
   const saved = f.kind === "number" ? numberText(raw, f.perShown) : String(raw ?? "");
   const proxy = f.key === PROXY ? proxyShown(saved) : undefined;
   const shownValue = proxy ? proxy.address : saved;
@@ -227,7 +227,7 @@ export function FieldRow(props: RowProps) {
       let reply: Reply<CoreSettings> | string;
       if (f.kind === "text") reply = await props.change(f.key, text.trim());
       else {
-        const n = parseNumber({ min: f.min ?? 0, whole: !f.perShown, perShown: f.perShown }, text);
+        const n = parseNumber({ ...f, min: f.min ?? 0, whole: f.whole ?? !f.perShown }, text);
         reply = "error" in n ? n.error : await props.change(f.key, fromShown(n.value, f.perShown));
       }
       lostReply.current = typeof reply !== "string" && reply.status === 0;
@@ -256,8 +256,7 @@ export function FieldRow(props: RowProps) {
     base.current = shownValue;
     setDraft(shownValue);
   }, [shownValue, round, s.error]);
-  const commit = () => {
-    const text = draft;
+  const commit = (text = draft) => {
     if (text === unanswered.current) return;
     if (text === shownValue && base.current !== null) return;
     setRefused(undefined);
@@ -302,7 +301,7 @@ export function FieldRow(props: RowProps) {
       setDraft(typed);
       setRefused(undefined);
     },
-    onBlur: commit,
+    onBlur: () => commit(),
     onKeyDown: (e: KeyboardEvent) => {
       if (e.key === "Enter") {
         e.preventDefault();
@@ -318,11 +317,18 @@ export function FieldRow(props: RowProps) {
       saving={s.saving}
       saved={s.saved}
       error={refused ?? (lost ? t("noAnswerRow") : s.error)}
+      reset={(value) => {
+        const text = f.kind === "number" ? numberText(value, f.perShown) : String(value ?? "");
+        draftNow.current = text;
+        setDraft(text);
+        commit(text);
+      }}
     >
       {f.kind === "number" ? (
         <input
           type="number"
           min={f.min ?? 0}
+          max={f.max}
           step={f.perShown ? "any" : undefined}
           data-slot="input"
           class="config-number"
@@ -392,7 +398,18 @@ export function ListRow(props: RowProps) {
     });
   };
   return (
-    <Row {...props} saving={s.saving} saved={s.saved} error={lost ? t("noAnswerList") : s.error}>
+    <Row
+      {...props}
+      saving={s.saving}
+      saved={s.saved}
+      error={lost ? t("noAnswerList") : s.error}
+      reset={(value) => {
+        const text = Array.isArray(value) ? value.map(String).join("\n") : "";
+        draftNow.current = text;
+        setDraft(text);
+        commit(false);
+      }}
+    >
       <div class="config-list">
         <textarea
           aria-label={f.name}
@@ -429,6 +446,19 @@ export function FieldRows(props: Omit<RowProps, "field"> & { fields: Field[] }) 
         ),
       )}
     </>
+  );
+}
+
+export function MoreFieldRows(props: Omit<RowProps, "field"> & { fields: Field[] }) {
+  const schema = useContext(SettingsSchemaContext);
+  const changed = props.fields.filter(({ key }) => {
+    const info = schema?.find((s) => s.name === key);
+    return info && !isDefault(key, savedValue(props.settings, key), info.default);
+  });
+  return (
+    <MoreSettings changed={changed.length}>
+      <FieldRows {...props} />
+    </MoreSettings>
   );
 }
 

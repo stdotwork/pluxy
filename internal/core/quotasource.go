@@ -13,7 +13,7 @@ type quotaViews struct {
 	m    *server.Management
 }
 
-func (c *Core) quotaSource() quotasource.Reply {
+func (c *Core) quotaSource(details bool) quotasource.Reply {
 	c.quotaViews.once.Do(func() { c.quotaViews.m = c.newManagement() })
 	s := c.cur.Load()
 	title := func(ext string) string {
@@ -22,5 +22,5 @@ func (c *Core) quotaSource() quotasource.Reply {
 		}
 		return c.providerTitle(s, ext)
 	}
-	return quotasource.Build(c.quotaViews.m.Views(), title, time.Now())
+	return quotasource.Snapshot(c.quotaViews.m.Views(), title, time.Now(), details)
 }

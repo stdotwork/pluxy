@@ -6,10 +6,10 @@ import { MANAGEMENT_API } from "../kit/compat";
 import type { Host, Method, Reply } from "../kit/host";
 import { type AboutOptions, AboutPage } from "../kit/pages/about";
 import { groupModels, ModelsPage } from "../kit/pages/models";
-import { NetworkPage, programAddresses } from "../kit/pages/network";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+import { RefreshFrame } from "./refreshFrame";
 import { SETTINGS_SCHEMA } from "./settingsSchema";
 
 const unmounts: (() => Promise<void>)[] = [];
@@ -137,9 +137,18 @@ function world(init: Init = {}) {
   return {
     calls,
     copied,
-    about: (options?: AboutOptions) => mount(<AboutPage options={options} />),
-    models: () => mount(<ModelsPage />),
-    network: () => mount(<NetworkPage />),
+    about: (options?: AboutOptions) =>
+      mount(
+        <RefreshFrame>
+          <AboutPage options={options} />
+        </RefreshFrame>,
+      ),
+    models: () =>
+      mount(
+        <RefreshFrame>
+          <ModelsPage />
+        </RefreshFrame>,
+      ),
   };
 }
 
@@ -167,14 +176,21 @@ const notices = (root: FakeNode) =>
   descend(root)
     .filter((n) => attribute(n, "class")?.split(" ").includes("notice"))
     .map((n) => n.textContent);
-const rows = (root: FakeNode) =>
-  all(root, "tr")
-    .filter((r) => attribute(r, "data-part") === "item")
-    .map((r) =>
-      all(r, "th")
-        .concat(all(r, "td"))
-        .map((c) => c.textContent),
-    );
+const modelRows = (group: FakeNode) =>
+  descend(group)
+    .filter((r) => attribute(r, "data-part") === "model-row")
+    .map((r) => [
+      descend(r).find((n) => attribute(n, "class") === "models-id mono")?.textContent,
+      descend(r).find((n) => attribute(n, "class")?.startsWith("models-uses-text"))?.textContent ?? "",
+      descend(r)
+        .filter((n) => attribute(n, "data-part") === "model-accounts")
+        .flatMap((list) => all(list, "li"))
+        .map((li) => li.textContent)
+        .join(", "),
+      all(r, "button")
+        .map((b) => attribute(b, "aria-label"))
+        .join(", "),
+    ]);
 
 test("which pluxy this is: its version, its commit's first 12 characters, when it was built", async () => {
   const w = world();
@@ -253,32 +269,6 @@ test("About in the app names the management API of each side only when core's is
   expect(factRows(panel.root)["Management API"]).toBeUndefined();
 });
 
-test("About shows Start with the computer with pluxy service install, links to Where pluxy runs for the app, or leaves the row out", async () => {
-  const w = world();
-  const m = await w.about();
-  expect(m.text()).toContain("Start with the computer");
-  expect(m.text()).toContain(
-    "pluxy starts again after this computer restarts only when it runs as a service. On the computer pluxy runs on, run this once:",
-  );
-  expect(all(m.root, "code").map((c) => c.textContent)).toContain("pluxy service install");
-  const copy = buttonIn(m.root, "Copy", "Copy pluxy service install");
-  await press(copy);
-  expect(w.copied).toEqual(["pluxy service install"]);
-  expect(copy.textContent).toBe("Copied");
-
-  const withoutHint = await world().about({ startWithComputer: "app" });
-  expect(withoutHint.text()).toContain("Start with the computer");
-  expect(withoutHint.text()).toContain(
-    "Turn on Keep pluxy running when the app is closed, under Where pluxy runs.",
-  );
-  expect(withoutHint.text()).not.toContain("pluxy service install");
-  const link = all(withoutHint.root, "a").find((a) => a.textContent === "Open Where pluxy runs");
-  expect(link && attribute(link, "href")).toBe("#/settings/connection");
-
-  const hidden = await world().about({ startWithComputer: "hidden" });
-  expect(hidden.text()).not.toContain("Start with the computer");
-});
-
 test("a settings file that is not in use says why", async () => {
   const w = world({
     status: {
@@ -306,57 +296,20 @@ test("safe mode has its own notice", async () => {
   expect(notices(calm.root)).toEqual([]);
 });
 
-test("the five addresses for other programs, for http://127.0.0.1:8317", async () => {
-  expect(programAddresses("http://127.0.0.1:8317").map((a) => [a.name, a.url])).toEqual([
-    ["OpenAI API", "http://127.0.0.1:8317/v1"],
-    ["Anthropic (Claude) API", "http://127.0.0.1:8317"],
-    ["Gemini API", "http://127.0.0.1:8317"],
-    ["Codex with an API key", "http://127.0.0.1:8317/v1"],
-    ["Codex signed in with ChatGPT", "http://127.0.0.1:8317/backend-api/codex"],
-  ]);
-  const w = world();
-  const m = await w.network();
-  const addresses = card(m.root, "Addresses for other programs");
-  expect(rows(addresses)).toEqual([
-    ["OpenAI API", "http://127.0.0.1:8317/v1", "Copy"],
-    ["Anthropic (Claude) API", "http://127.0.0.1:8317", "Copy"],
-    ["Gemini API", "http://127.0.0.1:8317", "Copy"],
-    ["Codex with an API key", "http://127.0.0.1:8317/v1", "Copy"],
-    ["Codex signed in with ChatGPT", "http://127.0.0.1:8317/backend-api/codex", "Copy"],
-  ]);
-  expect(addresses.textContent).toContain(
-    "Coding tools are set up in Tools. Other programs take the base URL for the API they speak and a key from Tools.",
-  );
-  const tools = all(addresses, "a").find((a) => a.textContent === "Tools");
-  expect(attribute(tools as FakeNode, "href")).toBe("#/tools");
-  const url = descend(addresses).find((n) => attribute(n, "class")?.includes("network-url"));
-  expect(attribute(url as FakeNode, "title")).toBe("http://127.0.0.1:8317/v1");
-  expect(m.text()).not.toContain("chatgpt_base_url");
-});
-
-test("without an address Network says it cannot tell and About omits Address", async () => {
-  const w = world({ address: null });
-  const net = await w.network();
-  const addresses = card(net.root, "Addresses for other programs");
-  expect(rows(addresses)).toEqual([]);
-  expect(notices(addresses)).toEqual([
-    "This page cannot tell pluxy's address. Tools shows the address pluxy listens on.",
-  ]);
-  const ab = await w.about();
+test("without an address About omits Address", async () => {
+  const ab = await world({ address: null }).about();
   expect((all(ab.root, "section")[0] as FakeNode).textContent).not.toContain("Address");
 });
 
-test("Copy puts an address, or a model's name, on the clipboard and says Copied", async () => {
+test("Copy puts a model's name on the clipboard and says Copied", async () => {
   const w = world();
-  const net = await w.network();
-  const addresses = card(net.root, "Addresses for other programs");
-  const copy = buttonIn(addresses, "Copy", "Copy http://127.0.0.1:8317/backend-api/codex");
-  await press(copy);
-  expect(w.copied).toEqual(["http://127.0.0.1:8317/backend-api/codex"]);
-  expect(copy.textContent).toBe("Copied");
   const mod = await w.models();
-  await press(buttonIn(mod.root, "Copy", "Copy gpt-5"));
-  expect(w.copied).toEqual(["http://127.0.0.1:8317/backend-api/codex", "gpt-5"]);
+  const copyModel = all(mod.root, "button").find((b) => attribute(b, "aria-label") === "Copy gpt-5");
+  if (!copyModel) throw new Error("no Copy gpt-5 button");
+  await press(copyModel);
+  expect(w.copied).toEqual(["gpt-5"]);
+  const said = descend(copyModel.parentNode as FakeNode).find((n) => attribute(n, "aria-live") === "polite");
+  expect(said?.textContent).toBe("Copied");
 });
 
 test("models are grouped by provider, one row per name a tool asks for, with Copy, the model it uses and its accounts", async () => {
@@ -369,11 +322,11 @@ test("models are grouped by provider, one row per name a tool asks for, with Cop
   const claude = groups[0] as FakeNode;
   expect(claude.textContent).toContain("pluxy/claude");
   expect(claude.textContent).toContain("2 models");
-  expect(rows(claude)).toEqual([
-    ["claude-sonnetCopy", "", "acc_1"],
-    ["sonnetCopy", "claude-sonnet", "acc_1"],
+  expect(modelRows(claude)).toEqual([
+    ["claude-sonnet", "", "acc_1", "Copy claude-sonnet"],
+    ["sonnet", "claude-sonnet", "acc_1", "Copy sonnet"],
   ]);
-  expect(rows(groups[1] as FakeNode)).toEqual([["gpt-5Copy", "", "alice@example.com"]]);
+  expect(modelRows(groups[1] as FakeNode)).toEqual([["gpt-5", "", "alice@example.com", "Copy gpt-5"]]);
 });
 
 test("a pooled name lists its members, read from the accounts that pool, and each other name what it uses", async () => {
@@ -419,11 +372,11 @@ test("a pooled name lists its members, read from the accounts that pool, and eac
   expect(models.textContent).toContain("4 models");
   const [group] = all(models, "section").filter((s) => attribute(s, "data-part") === "model-group");
   expect((group as FakeNode).textContent).toContain("4 models");
-  expect(rows(group as FakeNode)).toEqual([
-    ["forcedCopy", "fake-model", "pool"],
-    ["plainCopy", "alpha-model", "pool"],
-    ["pooledCopy", "Pool: fake-model, alpha-model", "pool"],
-    ["think(high)Copy", "fake-model", "pool"],
+  expect(modelRows(group as FakeNode)).toEqual([
+    ["forced", "fake-model", "pool", "Copy forced"],
+    ["plain", "alpha-model", "pool", "Copy plain"],
+    ["pooled", "Pool: fake-model, alpha-model", "pool", "Copy pooled"],
+    ["think(high)", "fake-model", "pool", "Copy think(high)"],
   ]);
   expect(w.calls).toContain("GET /accounts/pool/models");
   expect(w.calls).not.toContain("GET /accounts/plain/models");

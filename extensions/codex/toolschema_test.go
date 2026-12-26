@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/extensions/codex/codextest"
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/internal/host"
-	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
@@ -318,6 +318,26 @@ func TestFixSchemaAddsMissingArrayItems(t *testing.T) {
 	}
 }
 
+func TestFixSchemaGivesAParameterlessToolProperties(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"type":"object"}`:                                          `{"type":"object","properties":{}}`,
+		`{"type":"object","properties":null}`:                        `{"type":"object","properties":{}}`,
+		`{"type":"object","additionalProperties":{"type":"string"}}`: `{"type":"object","properties":{},"additionalProperties":{"type":"string"}}`,
+	} {
+		got, _ := fixed(t, in)
+		sameJSON(t, got, want)
+	}
+	for _, accepted := range []string{
+		`{}`,
+		`{"type":"object","properties":{}}`,
+		`{"type":"object","properties":{"meta":{"type":"object"}}}`,
+	} {
+		if out, changed := fixSchema(json.RawMessage(accepted)); changed {
+			t.Errorf("fixSchema(%s) = %s; want it left alone", accepted, out)
+		}
+	}
+}
+
 func TestFixSchemaRootUnion(t *testing.T) {
 	t.Run("discriminated anyOf merges properties and intersects required", func(t *testing.T) {
 		got, changed := fixed(t, `{
@@ -548,7 +568,7 @@ func TestBuildRequestFixesToolSchemas(t *testing.T) {
 }
 
 func TestCompactFixesToolSchemas(t *testing.T) {
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	ext, err := host.Start(manifest, host.Options{Log: io.Discard})
 	if err != nil {
 		t.Fatal(err)
@@ -572,7 +592,7 @@ func TestCompactFixesToolSchemas(t *testing.T) {
 }
 
 func TestCompactLiteFromClientMetadata(t *testing.T) {
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	ext, err := host.Start(manifest, host.Options{Log: io.Discard})
 	if err != nil {
 		t.Fatal(err)
@@ -599,7 +619,7 @@ func TestCompactLiteFromClientMetadata(t *testing.T) {
 }
 
 func TestStrictToolSchemasThroughTheExtension(t *testing.T) {
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	srv := codextest.New(t)
 	acct := testAccount(srv, subscription(srv.IssueToken("text"), ""))
 	ext, err := host.Start(manifest, host.Options{Log: io.Discard})

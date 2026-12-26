@@ -2,6 +2,7 @@ package geminigenerate
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -43,6 +44,32 @@ func TestOverflowStatusName(t *testing.T) {
 		}
 		if got.Error.Status != want {
 			t.Errorf("%s: body = %s, want status %s", raw, body, want)
+		}
+	}
+}
+
+func TestAKnownWaitIsGooglesRetryInfo(t *testing.T) {
+	const info = `[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"%s"}]`
+	google := `{"error":{"code":429,"message":"m","status":"RESOURCE_EXHAUSTED","details":[{"@type":"x"}]}}`
+	for _, c := range []struct {
+		name, want string
+		err        *llm.Error
+	}{
+		{"a short wait", fmt.Sprintf(info, "3s"), &llm.Error{Code: llm.CodeRateLimit, Status: 429, Message: "m", RetryAfterMS: 2500}},
+		{"Google's own details", `[{"@type":"x"}]`, &llm.Error{Code: llm.CodeRateLimit, Status: 429, Message: "m", RetryAfterMS: 2500, Raw: json.RawMessage(google)}},
+		{"no known wait", "", &llm.Error{Code: llm.CodeRateLimit, Status: 429, Message: "m"}},
+	} {
+		_, body := ErrorResponse(c.err)
+		var got struct {
+			Error struct {
+				Details json.RawMessage `json:"details"`
+			} `json:"error"`
+		}
+		if err := json.Unmarshal(body, &got); err != nil {
+			t.Fatal(err)
+		}
+		if string(got.Error.Details) != c.want {
+			t.Errorf("%s: body = %s, want details %q", c.name, body, c.want)
 		}
 	}
 }

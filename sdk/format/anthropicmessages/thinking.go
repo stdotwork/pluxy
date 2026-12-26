@@ -40,9 +40,12 @@ func ApplyEffortReport(body []byte, model, effort string) ([]byte, []llm.Loss, b
 	if err := json.Unmarshal(body, &m); err != nil {
 		return nil, nil, false, err
 	}
-	major, minor, ok := models.ClaudeVersion(model)
+	r, ok := rulesFor(model)
 	if !ok {
-		return body, nil, false, nil
+		if !models.ClaudeUnversioned(model) {
+			return body, nil, false, nil
+		}
+		r = newestRules
 	}
 	var losses []llm.Loss
 	set := func(key string, v any) {
@@ -50,7 +53,7 @@ func ApplyEffortReport(body []byte, model, effort string) ([]byte, []llm.Loss, b
 		m[key] = b
 	}
 	budget, isBudget := llm.ThinkingBudget(effort)
-	if isBudget && (budget == 0 || adaptive(major, minor)) {
+	if isBudget && (budget == 0 || r.adaptive) {
 		effort, isBudget = llm.ThinkingEffort(effort), false
 	}
 	switch {
@@ -60,13 +63,13 @@ func ApplyEffortReport(body []byte, model, effort string) ([]byte, []llm.Loss, b
 		}
 	case effort == "none":
 		set("thinking", map[string]any{"type": "disabled"})
-	case effort == "auto" && adaptive(major, minor):
+	case effort == "auto" && r.adaptive:
 		set("thinking", map[string]any{"type": "adaptive"})
 	case effort == "auto":
 		if !setBudget(m, minBudget, set) {
 			return body, nil, false, nil
 		}
-	case adaptive(major, minor):
+	case r.adaptive:
 		e, ok := adaptiveEfforts[effort]
 		if !ok {
 			return body, nil, false, nil
@@ -88,11 +91,9 @@ func ApplyEffortReport(body []byte, model, effort string) ([]byte, []llm.Loss, b
 			return body, nil, false, nil
 		}
 	}
-	if r, ok := rulesFor(model); ok {
-		f := &fitter{m: m, r: r}
-		f.config()
-		losses = append(losses, f.losses...)
-	}
+	f := &fitter{m: m, r: r}
+	f.config()
+	losses = append(losses, f.losses...)
 	out, err := json.Marshal(m)
 	return out, losses, true, err
 }

@@ -227,3 +227,7 @@ func TestCodeExecutionOutputsIncludeOpenAICompatible(t *testing.T) {
 		}
 	}
 }
+
+func buildBody(req llm.Request, target string, s settings) ([]byte, *llm.Translation, error) {
+	return buildBodyFor(req, target, s, "")
+}

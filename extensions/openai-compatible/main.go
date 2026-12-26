@@ -35,7 +35,7 @@ const (
 func main() {
 	if err := sdk.Serve(sdk.Extension{ID: id, Version: version, Login: login, LoginMethods: loginMethods, Lease: lease, Generate: maskGoogle(generate), CountTokens: maskGoogle(countTokens), Models: listModels, Check: check, Quota: quota, Endpoint: maskGoogle(endpointCall), StoredResponses: onResponsesWire, EndpointFormats: []string{llm.FormatOpenAIResponsesCompact, llm.FormatOpenAIResponsesInputTokens, llm.FormatOpenAIEmbeddings, llm.FormatGeminiEmbedContent, llm.FormatGeminiBatchEmbedContents, llm.FormatOpenAIImagesGenerations, llm.FormatOpenAIImagesEdits, llm.FormatOpenAIAudioSpeech, llm.FormatOpenAIAudioTranscriptions, llm.FormatOpenAIAudioTranslations, llm.FormatOpenAIREST, llm.FormatXAIVideosRetrieve, llm.FormatXAIVideosEdits, llm.FormatXAIVideosExtensions},
 		SendsNative: nativeonly.Formats(),
-		Catalogue:   &protocol.Catalogue{Any: true}, PayloadChannel: "openai",
+		Catalogue:   &protocol.Catalogue{Any: true}, PayloadChannel: "openai", HeadersWithReply: true,
 		Credential: &protocol.CredentialShape{KeyPrefixes: []string{"sk-svcacct-", "sk-admin-", "sk-proj-", "sk-or-v1-", "sk-kimi-", "sk-", "xai-", "gsk_"}}}); err != nil {
 		fmt.Fprintln(os.Stderr, "openai-compatible:", err)
 		os.Exit(1)
@@ -220,32 +220,37 @@ func upstreamBodyFor(req llm.Request, format string, s settings, cacheScope stri
 }
 
 func withStreamUsage(body []byte) []byte {
-	var top map[string]json.RawMessage
-	if jsonscan.Unmarshal(body, &top) != nil || top == nil {
+	if !isObject(body) {
 		return body
 	}
-	var opts map[string]json.RawMessage
-	if raw, ok := top["stream_options"]; ok && string(raw) != "null" {
-		if jsonscan.Unmarshal(raw, &opts) != nil || opts == nil {
-			return body
+	var space [32]jsonscan.Member
+	members := jsonscan.AppendMembers(space[:0], body)
+	var had *jsonscan.Member
+	for i := range members {
+		if names(members[i].Key, "stream_options") {
+			had = &members[i]
 		}
 	}
-	if opts == nil {
-		opts = map[string]json.RawMessage{}
+	const usage = `{"include_usage":true}`
+	switch {
+	case len(members) == 0:
+		return []byte(`{"stream_options":` + usage + `}`)
+	case had == nil:
+		end := members[len(members)-1].End
+		return slices.Concat(body[:end], []byte(`,"stream_options":`+usage), body[end:])
+	case jsonscan.IsNull(had.Value):
+		return slices.Concat(body[:had.Start], []byte(usage), body[had.End:])
 	}
-	if string(opts["include_usage"]) == "true" {
+	var opts map[string]json.RawMessage
+	if jsonscan.Unmarshal(had.Value, &opts) != nil || opts == nil || string(opts["include_usage"]) == "true" {
 		return body
 	}
 	opts["include_usage"] = json.RawMessage("true")
-	var err error
-	if top["stream_options"], err = jsonscan.Marshal(opts); err != nil {
-		return body
-	}
-	out, err := jsonscan.Marshal(top)
+	value, err := jsonscan.Marshal(opts)
 	if err != nil {
 		return body
 	}
-	return out
+	return slices.Concat(body[:had.Start], value, body[had.End:])
 }
 
 func listModels(ctx context.Context, call sdk.ModelsCall) (*protocol.ModelList, error) {
@@ -418,8 +423,19 @@ func setUserAgent(req *http.Request, native *llm.Native) {
 	req.Header.Set("User-Agent", "pluxy-openai-compatible/"+version)
 }
 
+func isOpenAIResponses(target string) bool {
+	u, err := url.Parse(target)
+	return err == nil && u.User == nil && strings.EqualFold(u.Scheme, "https") && strings.EqualFold(u.Hostname(), "api.openai.com") &&
+		(u.Port() == "" || u.Port() == "443") && u.Path == "/v1/responses"
+}
+
 func postBody(ctx context.Context, call sdk.Call, s settings, wire wireInfo, key, path string, body []byte) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(s.BaseURL, "/")+path, bytes.NewReader(body))
+	target := strings.TrimRight(s.BaseURL, "/") + path
+	sendCtx := ctx
+	if isOpenAIResponses(target) {
+		sendCtx = sdk.WithZstdBody(ctx)
+	}
+	req, err := http.NewRequestWithContext(sendCtx, http.MethodPost, target, bytes.NewReader(body))
 	if err != nil {
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
 	}
@@ -524,10 +540,6 @@ var formatNames = map[string]string{
 	llm.FormatGeminiGenerate:    "Gemini GenerateContent",
 }
 
-func buildBody(req llm.Request, target string, s settings) ([]byte, *llm.Translation, error) {
-	return buildBodyFor(req, target, s, "")
-}
-
 func buildBodyFor(req llm.Request, target string, s settings, cacheScope string) ([]byte, *llm.Translation, error) {
 	tr := &llm.Translation{To: target}
 	dropBilling := !keepsBillingLine(s)
@@ -554,7 +566,7 @@ func buildBodyFor(req llm.Request, target string, s settings, cacheScope string)
 		}
 	}
 	if dropBilling {
-		req.Items = withoutBillingLine(req.Items)
+		req.Items = anthropicmessages.WithoutBillingLine(req.Items)
 	}
 	f := tierFieldsOf(s, target)
 	var encode func(llm.Request) ([]byte, []llm.Loss, error)

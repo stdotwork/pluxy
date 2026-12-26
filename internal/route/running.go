@@ -31,11 +31,9 @@ func (r *Router) holdLocked(ctx context.Context, a *Account) (context.Context, f
 func (s *State) want(id string, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.wanted == nil {
-		s.wanted = map[string]time.Time{}
-	}
-	fresh := !s.wanted[id].After(now.Add(-s.checkEvery))
-	s.wanted[id] = now
+	a := s.account(id)
+	fresh := !a.wantedAt.After(now.Add(-s.checkEvery))
+	a.wantedAt = now
 	if fresh {
 		s.Wake()
 	}
@@ -53,7 +51,7 @@ func (s *State) Wakes() <-chan struct{} { return s.wakes }
 func (s *State) wantedRecently(id string, now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.wanted[id].After(now.Add(-s.checkEvery))
+	return s.peek(id).wantedAt.After(now.Add(-s.checkEvery))
 }
 
 const (
@@ -66,14 +64,11 @@ func (s *State) readDue(a *Account, now time.Time, every time.Duration) bool {
 	defer s.mu.Unlock()
 	id := a.ID
 	every = s.paidReadDue(a, every)
-	tried, wasTried := s.read[id]
-	if s.readingFresh(id, now, every) || wasTried && now.Sub(tried) < every && !s.resetSince(id, tried, now) {
+	acc := s.account(id)
+	if tried := acc.readAt; s.readingFresh(id, now, every) || !tried.IsZero() && now.Sub(tried) < every && !s.resetSince(id, tried, now) {
 		return false
 	}
-	if s.read == nil {
-		s.read = map[string]time.Time{}
-	}
-	s.read[id] = now
+	acc.readAt = now
 	return true
 }
 
@@ -100,16 +95,6 @@ func resetBetween(q *protocol.Quota, read, now time.Time) bool {
 		}
 	}
 	return false
-}
-
-func (s *State) forgetWanted(now time.Time) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	for id, at := range s.wanted {
-		if !at.After(now.Add(-s.checkEvery)) {
-			delete(s.wanted, id)
-		}
-	}
 }
 
 func (r *Router) Refresh(ctx context.Context) {
@@ -143,14 +128,10 @@ func (r *Router) Refresh(ctx context.Context) {
 		release()
 	}
 	s.mu.Lock()
-	for id := range s.readings {
+	for id, a := range s.accounts {
 		if !routes[id] {
-			s.distrust(id)
-		}
-	}
-	for id := range s.read {
-		if !routes[id] {
-			delete(s.read, id)
+			a.distrust()
+			a.readAt = time.Time{}
 		}
 	}
 	s.mu.Unlock()

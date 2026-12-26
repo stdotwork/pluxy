@@ -157,7 +157,7 @@ impl Handler for Hermes {
         let input = &call.input;
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
-            if let Some(r) = backup_call(call, &tx, SET, &|_, b| YAML.leaves(b)) {
+            if let Some(r) = backup_call(call, &tx, SET, &YAML.merge()) {
                 return r;
             }
         }
@@ -166,7 +166,7 @@ impl Handler for Hermes {
                 let sel = selection(input)?;
                 let tx = Transactions::new(call, data_dir()?);
                 let (mut v, bytes) = pinned_read(CHANGED, || {
-                    let v = tx.preview(SET, &sel)?;
+                    let v = tx.preview(SET, &sel, &YAML.merge())?;
                     let (_, b) = Target::resolve(&sel[0])?.read_now()?;
                     Ok((v, b))
                 })?;

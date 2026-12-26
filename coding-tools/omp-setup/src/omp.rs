@@ -1,6 +1,7 @@
 use crate::YAML;
 use pluxy_program::Error;
 use pluxy_secret::Secret;
+use pluxy_transactions::sha256_of;
 use serde_json::{json, Map, Value};
 
 pub const PROVIDER: &str = "pluxy";
@@ -121,7 +122,7 @@ pub fn read_back(
         .is_some_and(|ps| ps.contains_key(LEGACY_PROVIDER));
     let s = |k: &str| p.and_then(|p| p.get(k)).and_then(Value::as_str);
     let base = s("baseUrl");
-    let key_set = s("apiKey").is_some_and(|k| !k.is_empty());
+    let key = s("apiKey").filter(|k| !k.is_empty());
     let model = role
         .as_ref()
         .filter(|(_, one)| *one)
@@ -139,7 +140,7 @@ pub fn read_back(
     let state = if p.is_none() && model.is_none() {
         "not-configured"
     } else if base_ok
-        && key_set
+        && key.is_some()
         && matches!(s("api"), Some("openai-responses" | "openai-completions"))
         && discovery == Some(DISCOVERY)
         && model.is_some()
@@ -151,7 +152,8 @@ pub fn read_back(
     Ok(json!({
         "state": state,
         "base_url": base,
-        "key_set": key_set,
+        "key_set": key.is_some(),
+        "key_sha256": sha256_of(key.map(str::as_bytes)),
         "model": model,
         "default_role": role.as_ref().map(|(r, _)| r),
         "legacy": legacy,

@@ -1752,6 +1752,8 @@ mod ui;
 #[cfg(target_os = "macos")]
 #[path = "confirmation_ui_macos.rs"]
 mod ui;
+#[cfg(target_os = "linux")]
+pub(crate) use ui::prefers_dark;
 pub(crate) use ui::{notice, notice as ui_notice, request, settings};
 
 #[path = "confirmation_view.rs"]

@@ -149,6 +149,9 @@ func TestWithStreamUsageMatchesEncodingJSON(t *testing.T) {
 		`{"model":"m","stream":true,"stream_options":null,"messages":[{"role":"user","content":"hi"}]}`,
 		`{"model":"m","stream":true,"stream_options":{"include_usage":false,"other":1},"messages":[{"role":"user","content":"hi"}]}`,
 		`{"model":"m","stream":true,"stream_options":{"include_usage":true},"messages":[{"role":"user","content":"hi"}]}`,
+		`{}`,
+		` { "model" : "m" , "stream_options" : {} } `,
+		`{"stream\u005foptions":null,"model":"m"}`,
 	}
 	for _, raw := range bodies {
 		got := withStreamUsage([]byte(raw))
@@ -159,6 +162,18 @@ func TestWithStreamUsageMatchesEncodingJSON(t *testing.T) {
 		opts, ok := top["stream_options"].(map[string]any)
 		if !ok || opts["include_usage"] != true {
 			t.Fatalf("stream_options missing include_usage=true in %s", got)
+		}
+		var want map[string]any
+		if err := json.Unmarshal([]byte(raw), &want); err != nil {
+			t.Fatal(err)
+		}
+		if had, ok := want["stream_options"].(map[string]any); ok {
+			had["include_usage"] = true
+		} else {
+			want["stream_options"] = map[string]any{"include_usage": true}
+		}
+		if !reflect.DeepEqual(top, want) {
+			t.Errorf("withStreamUsage(%s) = %s changed more than stream_options", raw, got)
 		}
 	}
 }

@@ -37,14 +37,24 @@ export interface Quota {
 }
 
 export interface QuotaReply {
+  estimated_depletion?: Record<string, number>;
   quota: Quota;
   fetched_at: string;
 }
 
+export interface QuotaHistory {
+  account: string;
+  readings: QuotaReply[];
+}
+
 export const quotaApi = (host: Host) => ({
-  quota: (id: string, maxAgeSeconds?: number) =>
+  quota: (id: string, maxAgeSeconds?: number, signal?: AbortSignal) =>
     host.call<QuotaReply>(
       "GET",
       `/accounts/${one(id)}/quota${maxAgeSeconds ? `?max_age=${maxAgeSeconds}s` : ""}`,
+      undefined,
+      signal && { signal },
     ),
+  quotaHistory: (id: string, since: string) =>
+    host.call<QuotaHistory>("GET", `/accounts/${one(id)}/quota/history?since=${since}`),
 });

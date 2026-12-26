@@ -70,7 +70,7 @@ func TestUnsupportedRequestContentEncoding(t *testing.T) {
 	base := startCore(t, u)
 	body := `{"model":"gpt-test","messages":[{"role":"user","content":"hello"}]}`
 
-	for _, encoding := range []string{"zstd", "br", "compress"} {
+	for _, encoding := range []string{"br", "compress"} {
 		t.Run(encoding, func(t *testing.T) {
 			resp := postEncoded(t, context.Background(), base, clientKey, []byte(body), encoding)
 			raw, _ := io.ReadAll(resp.Body)
@@ -154,7 +154,7 @@ func TestGzipRequestBodyOverDecodedLimit(t *testing.T) {
 		t.Error("the upstream was called")
 	}
 	base := startCore(t, u)
-	body := `{"model":"gpt-test","messages":[{"role":"user","content":"` + strings.Repeat("a", 24<<20) + `"}]}`
+	body := `{"model":"gpt-test","messages":[{"role":"user","content":"` + strings.Repeat("a", 32<<20) + `"}]}`
 	compressed := gzipRequestBody(t, body)
 	if len(compressed) >= 1<<20 {
 		t.Fatalf("compressed request is %d bytes; the test needs a small payload under a large decoded body", len(compressed))

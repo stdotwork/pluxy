@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { goTo, openPanel, signIn, useCore } from "./support";
+import { goTo, openPanel, openSomethingElse, signIn, useCore } from "./support";
 
 test.setTimeout(300_000);
 const core = useCore({ firstRun: true });
@@ -12,10 +12,11 @@ test.beforeEach(async ({ page, context }) => {
   await openPanel(page, core, "/panel/#/tools");
   await signIn(page, core);
   await goTo(page, "Tools");
+  await openSomethingElse(page);
 });
 
 const row = (page: Page, tool: string) => page.locator('[data-part="tool-row"]').filter({ hasText: tool });
-const keys = (page: Page) => page.getByRole("region", { name: /^Keys/ });
+const keys = (page: Page) => page.getByRole("region", { name: /^(Other keys|Keys)$/ });
 const keyRow = (page: Page, name: string) => page.locator('[data-part="tool-key"]').filter({ hasText: name });
 const openKeyMenu = async (item: Locator) => {
   await item.locator('button[aria-haspopup="menu"]').click();
@@ -34,12 +35,11 @@ test("lists the tools pluxy found, with their state, and warns that there is no 
   const claude = row(page, "Claude Code");
   await expect(claude).toContainText("2.4.1");
   await expect(claude).toContainText("Not connected");
-  await expect(claude).not.toContainText("~/.claude/settings.json");
+  await expect(claude).toContainText("Connect changes ~/.claude/settings.json");
   await expect(claude.getByRole("link", { name: "Claude Code", exact: true })).toHaveAttribute(
     "href",
     "#/tools/claude-code",
   );
-  await expect(page.getByText("1 installed · 0 connected", { exact: false })).toBeVisible();
   await expect(
     page.getByText("pluxy has no accounts yet, so a coding tool you set up here will get errors."),
   ).toBeVisible();
@@ -92,13 +92,9 @@ test("Connect writes Claude Code's settings on pluxy's computer, and Disconnect 
     const claude = row(page, "Claude Code");
     await claude.getByRole("button", { name: "Connect", exact: true }).click();
     await expect(claude).toContainText("Connected. Start Claude Code again so it reads the new settings.");
-    await expect(claude.getByRole("link", { name: "Test it", exact: true })).toHaveAttribute(
-      "href",
-      "#/tools/claude-code",
-    );
-    await expect(claude.locator(".tools-row-status")).toHaveText("Connected");
+    await expect(claude.getByRole("button", { name: "Test Claude Code", exact: true })).toBeVisible();
+    await expect(claude.locator(".tools-row-status")).toContainText("Connected");
     await expect(claude.locator('[data-part="tool-note"]')).toBeFocused();
-    await expect(page.getByText("1 installed · 1 connected", { exact: false })).toBeVisible();
     await expect(claude.getByRole("button", { name: "Connect", exact: true })).toHaveCount(0);
     const written = readFileSync(join(dirname(core.config), "home", ".claude", "settings.json"), "utf8");
     expect(written).not.toContain("<model-id>");
@@ -111,7 +107,7 @@ test("Connect writes Claude Code's settings on pluxy's computer, and Disconnect 
       state: "configured",
       connected_by_pluxy: true,
     });
-    await expect(keys(page)).toContainText("Keys (2)");
+    await keys(page).getByText("Keys of connected tools (1)").click();
     await expect(keyRow(page, "Claude Code")).toBeVisible();
     await expect(page.locator('[data-part="key-value"]')).toHaveCount(0);
 
@@ -119,11 +115,10 @@ test("Connect writes Claude Code's settings on pluxy's computer, and Disconnect 
     await expect(claude).toContainText(
       "Disconnected. pluxy removed ~/.claude/settings.json, which it had made.",
     );
-    await expect(claude.getByRole("link", { name: "Test it", exact: true })).toHaveCount(0);
+    await expect(claude.getByRole("button", { name: "Test Claude Code", exact: true })).toHaveCount(0);
     await expect(claude).toContainText("Not connected");
-    await expect(page.getByText("1 installed · 0 connected", { exact: false })).toBeVisible();
     await expect(claude.getByRole("button", { name: "Connect", exact: true })).toBeVisible();
-    await expect(keys(page)).toContainText("Keys (1)");
+    await expect(keys(page).locator('[data-part="tool-key"]')).toHaveCount(1);
     const after = await core.mgmt<{
       found: { clients: { id: string; state: string; connected_by_pluxy?: boolean }[] };
     }>("GET", "/setup");
@@ -131,6 +126,44 @@ test("Connect writes Claude Code's settings on pluxy's computer, and Disconnect 
     expect(back?.state).toBe("not-configured");
     expect(back?.connected_by_pluxy).toBeUndefined();
   } finally {
+    await removeServingAccount();
+  }
+});
+
+test("a tool whose settings moved since pluxy last looked is never called connected when the page opens", async ({
+  page,
+}) => {
+  await addServingAccount();
+  const settings = join(dirname(core.config), "home", ".claude", "settings.json");
+  try {
+    expect((await core.mgmt("POST", "/setup/clients/claude-code/connect", {})).status).toBe(200);
+    const moved = readFileSync(settings, "utf8").replace(core.base, "http://127.0.0.1:9");
+    writeFileSync(settings, moved);
+    const look = Promise.withResolvers<void>();
+    await page.route("**/setup/scan", async (route) => {
+      await look.promise;
+      await route.continue();
+    });
+    for (const open of ["#/tools", "#/tools/claude-code"]) {
+      await page.goto(`${core.base}/panel/${open}`);
+      await page.reload();
+      const status = page.locator(
+        open === "#/tools"
+          ? '[data-part="tool-row"]:has-text("Claude Code") .tools-row-status'
+          : '[data-part="tool-hero"] [data-part="state-chip"]',
+      );
+      await expect(status).toHaveText("Checking…");
+    }
+    look.resolve();
+    await expect(page.locator('[data-part="tool-hero"]')).toContainText("Points elsewhere");
+    await goTo(page, "Tools");
+    await expect(row(page, "Claude Code").locator(".tools-row-status")).toHaveText(
+      "Points at another address",
+    );
+    expect(readFileSync(settings, "utf8")).toBe(moved);
+  } finally {
+    await core.mgmt("POST", "/setup/clients/claude-code/disconnect");
+    rmSync(settings, { force: true });
     await removeServingAccount();
   }
 });
@@ -149,7 +182,7 @@ test("a refused Connect says why under the row and changes nothing", async ({ pa
     expect(readFileSync(settings, "utf8")).toBe('{"env": ');
     await expect(claude.locator('[data-part="tool-note"]')).toBeFocused();
     await expect(claude.locator(".tools-row-status")).toHaveText("Not connected");
-    await expect(keys(page)).toContainText("Keys (1)");
+    await expect(keys(page).locator('[data-part="tool-key"]')).toHaveCount(1);
     await claude.getByRole("link", { name: "Claude Code", exact: true }).click();
     await page.locator('[data-part="tool-by-hand"] summary').click();
     await expect(page.locator('[data-part="tool-steps"]')).toBeVisible();
@@ -179,7 +212,7 @@ test("clicking a tool row opens its page with by-hand steps", async ({ page }) =
   await expect(page.locator('[data-part="tool-steps"] pre')).toContainText("<model-id>");
   await expect(
     page.locator('[data-part="tool-steps"]').getByRole("link", { name: "Models your tools can ask for" }),
-  ).toHaveAttribute("href", "#/settings/models");
+  ).toHaveAttribute("href", "#/models");
 });
 
 test("Make key on the tool page puts a real key in the text and names it in Keys", async ({ page }) => {
@@ -204,7 +237,8 @@ test("Make key on the tool page puts a real key in the text and names it in Keys
   );
 
   await goTo(page, "Tools");
-  await expect(keys(page)).toContainText("Keys (2)");
+  await openSomethingElse(page);
+  await expect(keys(page).locator('[data-part="tool-key"]')).toHaveCount(2);
   const shown = keyRow(page, "Claude Code");
   await expect(shown).toBeVisible();
   await openKeyMenu(shown);
@@ -336,9 +370,11 @@ test("key row menu supports Arrow keys, closes when focus leaves, and Cancel ret
   await page.keyboard.press("ArrowDown");
   await expect(row.getByRole("menuitem", { name: "Rename", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowDown");
+  await expect(row.getByRole("menuitem", { name: "End and accounts…", exact: true })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
   await expect(row.getByRole("menuitem", { name: "Delete", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowUp");
-  await expect(row.getByRole("menuitem", { name: "Rename", exact: true })).toBeFocused();
+  await expect(row.getByRole("menuitem", { name: "End and accounts…", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(row.getByRole("menu")).toHaveCount(0);
   await expect(trigger).toBeFocused();

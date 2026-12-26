@@ -1,3 +1,4 @@
+import { Button as IconButton } from "../base";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Button } from "../ui";
@@ -8,7 +9,6 @@ const t = strings("hiddenModels", {
   hiddenPattern: "Hidden model pattern",
   placeholder: "gemini-*-preview",
   hint: "* matches any text. gpt-* hides every model whose name starts with gpt-, and * alone hides every model. Case does not count.",
-  remove: "Remove",
   removeHidden: "Remove hidden model {pattern}",
   add: "Add a model to hide",
   hideAll: "Hide all",
@@ -73,13 +73,13 @@ export function HiddenModels(props: {
                   onInput={(e) => set(index, e.currentTarget.value)}
                 />
                 <PatternReach pattern={pattern} matched={matched} known={known} />
-                <Button
+                <IconButton
                   variant="ghost"
+                  size="small"
+                  icon="trash"
                   label={t("removeHidden", { pattern })}
                   onClick={() => onChange(patterns.filter((_, i) => i !== index))}
-                >
-                  {t("remove")}
-                </Button>
+                />
               </div>
             );
           })}

@@ -25,8 +25,10 @@ import (
 	"github.com/stdotwork/pluxy/internal/resources"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/usage"
+	"github.com/stdotwork/pluxy/internal/zstd"
 	"github.com/stdotwork/pluxy/management"
 	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/bounded"
 	"github.com/stdotwork/pluxy/sdk/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/sdk/format/geminigenerate"
 	"github.com/stdotwork/pluxy/sdk/format/openaichat"
@@ -36,16 +38,18 @@ import (
 	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
-const MaxRequestBody = 24 << 20
+const MaxRequestBody = 32 << 20
+
+const drainedRequestBody = 256 << 20
 
 const MaxResponseBody = llm.MaxNonStreamedReplyBytes
+
+var replyLimit = MaxResponseBody
 
 type Stream interface {
 	Next() llm.Event
 	Close()
 }
-
-type GenerateFunc func(ctx context.Context, account protocol.Account, req llm.Request) Stream
 
 type clientFormat struct {
 	format       string
@@ -161,7 +165,7 @@ type Generation struct {
 	Requests    *Requests
 
 	Contributions *contrib.Registry
-	Quota         func() quotasource.Reply
+	Quota         func(bool) quotasource.Reply
 	AgentTools    func(caller *http.Request) mcpserver.Management
 }
 
@@ -195,7 +199,10 @@ func newHandler(src Source, bindings *resources.Store, uploads *openUploads) htt
 		return accessLog(func(w http.ResponseWriter, r *http.Request) {
 			g, release := src.Acquire()
 			defer release()
-			if e := keys.refused(g.Config, r, f.googleKeys); e != nil && !(f.uploadChunks && openUploadChunk(uploads, r)) {
+			if f.uploadChunks {
+				r = uploads.withStartersKey(r)
+			}
+			if e := keys.refused(g.Config, r, f.googleKeys); e != nil {
 				f.writeError(w, e)
 				return
 			}
@@ -205,12 +212,25 @@ func newHandler(src Source, bindings *resources.Store, uploads *openUploads) htt
 			logged(w, r, g, func(w http.ResponseWriter, r *http.Request) { h(w, r, g) })
 		})
 	}
+	anthropicV1 := map[string]http.HandlerFunc{}
+	for _, rt := range anthropicRESTRoutes {
+		ep := rt.endpoint(bindings)
+		h := client(clientFormat{errorBody: ep.errorBody}, func(w http.ResponseWriter, r *http.Request, g *Generation) { serveOpenAIREST(w, r, g, rt, ep) })
+		if strings.HasPrefix(rt.path, "messages/") {
+			mux.HandleFunc(rt.pattern(), h)
+			continue
+		}
+		anthropicV1[rt.pattern()] = h
+	}
 	googleV1 := map[string]http.HandlerFunc{}
 	serveClient := func(pattern string, f clientFormat, h func(w http.ResponseWriter, r *http.Request, g *Generation)) {
 		handler := client(f, h)
 		if google, ok := googleV1[pattern]; ok {
 			delete(googleV1, pattern)
 			handler = forGoogleClients(google, handler)
+		}
+		if anthropic, ok := anthropicV1[pattern]; ok {
+			handler = forAnthropicClients(anthropic, handler)
 		}
 		mux.HandleFunc(pattern, handler)
 	}
@@ -283,6 +303,16 @@ func newHandler(src Source, bindings *resources.Store, uploads *openUploads) htt
 	return withCORS(src, mux)
 }
 
+func forAnthropicClients(anthropic, other http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if anthropicClient(r) {
+			anthropic(w, r)
+			return
+		}
+		other(w, r)
+	}
+}
+
 func forGoogleClients(google, other http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if googleClient(r) {
@@ -313,7 +343,7 @@ func (t *throttle) refused(cfg *Config, r *http.Request, googleKeys bool) *llm.E
 }
 
 func (t *throttle) refusedUnless(cfg *Config, r *http.Request, googleKeys bool, right func(token string) bool) *llm.Error {
-	return checkClientKey(cfg, r, googleKeys, t.counted(r), right)
+	return checkClientKey(cfg, r, googleKeys, t.forKeyOf(r).counted(r), right)
 }
 
 func (t *throttle) counted(r *http.Request) *gate {
@@ -337,12 +367,15 @@ func checkClientKey(cfg *Config, r *http.Request, googleKeys bool, counted *gate
 	}
 	right := isKey(token)
 	if counted != nil {
-		if left := counted.record(right, "client keys"); left > 0 {
+		if left := counted.record(sent(token), right, "client keys"); left > 0 {
 			return keysBlocked(left)
 		}
 	}
 	if !right {
 		return errClientKey
+	}
+	if e := cfg.keyEnded(token, time.Now()); e != nil {
+		return e
 	}
 	if ex := cfg.ExampleClientKeys(); len(ex) > 0 {
 		return &llm.Error{Code: llm.CodePermission, Status: http.StatusForbidden, ProviderCode: ExampleKeyCode,
@@ -441,7 +474,7 @@ func (f clientFormat) writeError(w http.ResponseWriter, e *llm.Error) int {
 		for _, h := range headers {
 			w.Header().Set(h[0], h[1])
 		}
-	case e == errClientKey:
+	case e == errClientKey || e.ProviderCode == KeyEndedCode || e.ProviderCode == route.AccountSignedOut || route.PaidTwiceIfRetried(e):
 		w.Header().Set("X-Should-Retry", "false")
 	case retry != nil:
 		for k, v := range retry {
@@ -511,10 +544,11 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	if cancelledBeforeRouting(w, r, f, m) {
 		return
 	}
-	rr := routeRequest(r, req, body)
+	rr := g.routeRequest(r, req, body)
 	used := usedResources(f.format, body)
 	g.keepToHolders(&rr, used)
 	named := namedResources(f.format, body)
+	g.keepToKeys(&rr, f.format, named)
 	refs := slices.Concat(named, used)
 	pinned := false
 	if rr.Pin == "" {
@@ -526,17 +560,31 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		rr.Attempt = keepContinuationOnItsExtension(g.Attempt)
 	}
 	var open *openReply
-	if every := g.Config.Routing.NonstreamKeepalive(); !req.Stream && every > 0 {
+	streamType, filler := cmp.Or(f.streamType, "text/event-stream"), keepAliveFor(r, f.format)
+	switch every := g.Config.Routing.NonstreamKeepalive(); {
+	case req.Stream && !f.noKeepAlive:
+		open = keepStreamOpen(w, filler, func(h http.Header) {
+			eventStreamHeaders(h, streamType)
+			if t != nil {
+				h.Set(TraceHeader, t.id)
+			}
+		})
+	case !req.Stream && every > 0:
 		open = keepOpen(w, every)
+	}
+	if open != nil {
 		defer open.stop()
 		w = open
 	}
 	var served atomic.Pointer[route.Attempt]
+	streamed := req.Stream
 	rr.Attempting = func(a route.Attempt) {
 		served.Store(&a)
 		t.attempt(a)
 		m.attempt(a, t.id)
-		open.keepAlive(a.LastChance)
+		if !streamed {
+			open.keepAlive(a.LastChance)
+		}
 	}
 	rr.Waiting = func() { open.keepAlive(true) }
 	rr.AttemptFailed = m.attemptFailed
@@ -558,7 +606,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	defer stream.Close()
 	fail := func(e *llm.Error) {
 		logFailure(r, e)
-		status := f.writeError(w, t.explained(e))
+		status := f.writeError(w, stopsCodex(r, t.explained(e)))
 		if open.sentOK() {
 			status = http.StatusOK
 			if m != nil {
@@ -570,11 +618,14 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 
 	ev := stream.Next()
 	t.setHeaders(w, g.Config.Routing.ExplainOn())
-	if ev.Type == llm.EventError {
+	streaming := req.Stream && open.claim()
+	if ev.Type == llm.EventError && !streaming {
 		fail(ev.Error)
 		return
 	}
-	open.keepAlive(true)
+	if !req.Stream {
+		open.keepAlive(true)
+	}
 	if a := served.Load(); a != nil {
 		bindAll(bindings, used, resources.Owner{Account: a.Public})
 	}
@@ -595,11 +646,11 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		agg := f.aggregate(req)
 		defer func() { logTranslation(r, request, agg) }()
 		tooLarge := func() {
-			fail(&llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("the upstream reply is larger than %d MiB, the limit for a non-streamed response; send the request with \"stream\": true", MaxResponseBody>>20)})
+			fail(&llm.Error{Code: llm.CodeUpstream, Message: fmt.Sprintf("the upstream reply is larger than %d MiB, the limit for a non-streamed response; send the request with \"stream\": true", replyLimit>>20)})
 		}
 		for {
 			agg.Add(ev)
-			if agg.Size() > MaxResponseBody {
+			if agg.Size() > replyLimit {
 				tooLarge()
 				return
 			}
@@ -617,7 +668,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 			fail(&llm.Error{Code: llm.CodeInternal, Message: err.Error()})
 			return
 		}
-		if len(out) > MaxResponseBody || agg.Size() > MaxResponseBody {
+		if len(out) > replyLimit || agg.Size() > replyLimit {
 			tooLarge()
 			return
 		}
@@ -635,10 +686,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	}
 
 	f.writeRateLimitHeaders(w, replyHeaders)
-	h := w.Header()
-	h.Set("Content-Type", cmp.Or(f.streamType, "text/event-stream"))
-	h.Set("Cache-Control", "no-cache")
-	h.Set("X-Accel-Buffering", "no")
+	eventStreamHeaders(w.Header(), streamType)
 	w.WriteHeader(http.StatusOK)
 	if m != nil {
 		m.sent = http.StatusOK
@@ -648,24 +696,30 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	flush := rc.Flush
 	var ka *keepAlive
 	if !f.noKeepAlive {
-		ka = startKeepAlive(w, rc)
+		ka = startKeepAlive(w, rc, filler)
 		defer ka.stop()
 		out, flush = ka, ka.Flush
 	}
 	sw := f.stream(out, req)
+	if responses, ok := sw.(*openairesponses.StreamWriter); ok {
+		responses.FailedEvents = isCodexClient(r)
+	}
 	defer func() { logTranslation(r, request, sw) }()
 	for {
 		if ev.Terminal() && ka != nil {
 			ka.finish()
 		}
-		if err := sw.Write(ev); err != nil {
+		sent := ev
+		if ev.Type == llm.EventError {
+			sent.Error = stopsCodex(r, ev.Error)
+		}
+		if err := sw.Write(sent); err != nil {
 			if e := (*llm.Error)(nil); errors.As(err, &e) {
 				logFailure(r, e)
 				m.fail(e, http.StatusOK)
 			}
 			return
 		}
-		flushed := flush()
 		if ev.Terminal() {
 			if ev.Type == llm.EventError {
 				logFailure(r, ev.Error)
@@ -673,9 +727,10 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 			} else {
 				m.finish(ev)
 			}
+			_ = flush()
 			return
 		}
-		if flushed != nil {
+		if flush() != nil {
 			return
 		}
 		ev = stream.Next()
@@ -706,40 +761,61 @@ func readRequestBody(w http.ResponseWriter, r *http.Request) ([]byte, *llm.Error
 			Message: fmt.Sprintf("unsupported Content-Encoding %q", encoding)}, true
 	}
 
-	var reader io.Reader = r.Body
-	if strings.EqualFold(encoding, "gzip") {
-		zr, err := gzip.NewReader(r.Body)
-		if stalled(r, err) {
-			return nil, errBodyStalled, true
-		}
-		if err != nil && r.Context().Err() != nil {
-			return nil, nil, false
-		}
-		if err != nil {
-			return nil, &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest,
-				Message: "request body is not valid gzip"}, true
-		}
-		defer zr.Close()
-		reader = zr
-	}
-	body, err := io.ReadAll(http.MaxBytesReader(w, io.NopCloser(reader), MaxRequestBody))
-	if err != nil {
-		if stalled(r, err) {
-			return nil, errBodyStalled, true
-		}
-		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "request body is too large", Status: http.StatusRequestEntityTooLarge}, true
-		}
-		if strings.EqualFold(encoding, "gzip") && r.Context().Err() == nil {
-			return nil, &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest,
-				Message: "request body is not valid gzip"}, true
-		}
-		return nil, nil, false
+	body, e, connected := readPlainBody(w, r, encoding)
+	if e != nil || !connected {
+		return nil, e, connected
 	}
 	r.Header.Del("Content-Encoding")
 	r.ContentLength = int64(len(body))
 	return body, nil, true
+}
+
+func readPlainBody(w http.ResponseWriter, r *http.Request, encoding string) ([]byte, *llm.Error, bool) {
+	switch encoding {
+	case "gzip":
+		zr, err := gzip.NewReader(r.Body)
+		if err != nil {
+			return bodyReadFailure(r, err, encoding)
+		}
+		defer zr.Close()
+		return readLimited(w, r, zr, -1, encoding)
+	case "zstd":
+		frame, e, connected := readLimited(w, r, r.Body, r.ContentLength, "")
+		if e != nil || !connected {
+			return nil, e, connected
+		}
+		zr, err := zstd.NewReader(frame)
+		if err != nil {
+			return bodyReadFailure(r, err, encoding)
+		}
+		return readLimited(w, r, zr, -1, encoding)
+	}
+	return readLimited(w, r, r.Body, r.ContentLength, "")
+}
+
+func readLimited(w http.ResponseWriter, r *http.Request, from io.Reader, size int64, encoding string) ([]byte, *llm.Error, bool) {
+	body, err := bounded.ReadAllSized(http.MaxBytesReader(w, io.NopCloser(from), MaxRequestBody), size, MaxRequestBody)
+	if err != nil {
+		return bodyReadFailure(r, err, encoding)
+	}
+	return body, nil, true
+}
+
+func bodyReadFailure(r *http.Request, err error, encoding string) ([]byte, *llm.Error, bool) {
+	if stalled(r, err) {
+		return nil, errBodyStalled, true
+	}
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		_, _ = io.CopyN(io.Discard, r.Body, drainedRequestBody)
+		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusRequestEntityTooLarge,
+			Message: fmt.Sprintf("request body is too large: the most is %d MiB", MaxRequestBody>>20)}, true
+	}
+	if encoding == "" || r.Context().Err() != nil {
+		return nil, nil, false
+	}
+	return nil, &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusBadRequest, Scope: llm.ScopeRequest,
+		Message: "request body is not valid " + encoding}, true
 }
 
 func requestContentEncoding(h http.Header) (string, bool) {
@@ -755,8 +831,8 @@ func requestContentEncoding(h http.Header) (string, bool) {
 	if len(codings) == 0 {
 		return "", true
 	}
-	if len(codings) == 1 && strings.EqualFold(codings[0], "gzip") {
-		return "gzip", true
+	if coding := strings.ToLower(codings[0]); len(codings) == 1 && (coding == "gzip" || coding == "zstd") {
+		return coding, true
 	}
 	return strings.Join(codings, ", "), false
 }
@@ -814,6 +890,7 @@ func logTranslation(r *http.Request, request *llm.Translation, reply any) {
 
 func logFailure(r *http.Request, e *llm.Error) {
 	if e.Code == llm.CodeCancelled {
+		noteClientLeft(r)
 		return
 	}
 	if t := traceOf(r); t != nil {

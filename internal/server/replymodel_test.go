@@ -57,8 +57,9 @@ func TestEndpointReplyUsesTheReplyModel(t *testing.T) {
 }
 
 func TestReplyBodyPastTheLimitPassesAsItCame(t *testing.T) {
-	b := newReplyBody("alias", "", "application/json")
-	head, tail := `{"model":"up","x":"`+strings.Repeat("a", MaxResponseBody), `"}`
+	t.Parallel()
+	b := newReplyBody("alias", nil, "application/json")
+	head, tail := `{"model":"up","x":"`+strings.Repeat("a", replyLimit), `"}`
 	if got := string(b.add([]byte(head))) + string(b.add([]byte(tail))) + string(b.rest()); got != head+tail {
 		t.Errorf("%d bytes came out changed, want the %d that went in", len(got), len(head+tail))
 	}

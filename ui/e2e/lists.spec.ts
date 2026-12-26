@@ -66,7 +66,7 @@ for (const [navLayout, shownFrame] of NAV_LAYOUTS) {
       .check();
     await expect(page.locator('[data-part="shell"]')).toHaveAttribute("data-frame", shownFrame);
     await goTo(page, "Logs");
-    await page.getByRole("tab", { name: "Failed requests", exact: true }).click();
+    await page.getByRole("tab", { name: "Request logs", exact: true }).click();
     const rows = page.locator('[data-part="list"] tbody tr');
     await expect(rows).toHaveCount(25);
     const header = page.locator('[data-part="list"] thead th').first();
@@ -88,14 +88,14 @@ for (const [navLayout, shownFrame] of NAV_LAYOUTS) {
   });
 }
 
-test("numbers line up: digits of one width, and a numeric column set against the end edge", async ({
+test("numbers line up: digits of one width, and a numeric column set against the end edge; a page title keeps proportional figures", async ({
   page,
 }) => {
   await errorLogsAre(page, 2);
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Logs");
-  await page.getByRole("tab", { name: "Failed requests", exact: true }).click();
+  await page.getByRole("tab", { name: "Request logs", exact: true }).click();
   const table = page.locator('[data-part="list"]');
   await expect(table.getByRole("columnheader", { name: "Size", exact: true })).toBeVisible();
   const column = await table.locator("thead th").allTextContents();
@@ -110,7 +110,7 @@ test("numbers line up: digits of one width, and a numeric column set against the
   await expect(cell).toContainText("7");
   expect(await cell.evaluate(style)).toEqual(["end", "tabular-nums"]);
   expect((await table.locator("thead th").nth(0).evaluate(style))[0]).toBe("start");
-  expect((await pageTitle(page).evaluate(style))[1]).toBe("tabular-nums");
+  expect((await pageTitle(page).evaluate(style))[1]).toBe("normal");
 });
 
 async function openOwnAccount(page: Page, id: string) {
@@ -135,6 +135,9 @@ async function openOwnAccount(page: Page, id: string) {
 
 const turnOff = (page: Page) =>
   page.locator('[data-part="header-actions"]').getByRole("button", { name: "Turn off", exact: true });
+
+const untilITurnItOn = (page: Page) =>
+  page.getByRole("menuitem", { name: "Until I turn it on", exact: true }).click();
 
 const watchBusyMarks = (page: Page) =>
   page.evaluate(() => {
@@ -164,15 +167,32 @@ test("a working button keeps its label and width, shows a mark after a moment an
     await held;
     await route.fallback();
   });
-  await watchBusyMarks(page);
   const button = turnOff(page);
   const before = await button.boundingBox();
+  const initialMark = await button.evaluateHandle((element) => {
+    const initial = { opacity: "", delay: 0 };
+    const observer = new MutationObserver(() => {
+      const mark = element.querySelector(".b-button-spinner");
+      if (!mark) return;
+      observer.disconnect();
+      initial.opacity = getComputedStyle(mark).opacity;
+      const show = mark
+        .getAnimations()
+        .find((a) => a instanceof CSSAnimation && a.animationName === "b-show");
+      initial.delay = show?.effect?.getTiming().delay ?? 0;
+    });
+    observer.observe(element, { childList: true, subtree: true });
+    return initial;
+  });
   await button.click();
+  await untilITurnItOn(page);
   await expect(button).toHaveAttribute("aria-busy", "true");
   await expect(button).toHaveText("Turn off");
   const mark = button.locator(".b-button-spinner");
   await expect(mark).toHaveCount(1);
-  expect(await mark.evaluate((m) => getComputedStyle(m).opacity)).toBe("0");
+  const { opacity, delay } = await initialMark.jsonValue();
+  expect(opacity).toBe("0");
+  expect(delay).toBeGreaterThan(0);
   await expect
     .poll(() => mark.evaluate((m) => Number.parseFloat(getComputedStyle(m).opacity)))
     .toBeGreaterThan(0);
@@ -201,6 +221,7 @@ test("a button whose action answers at once never shows the mark", async ({ page
   await watchBusyMarks(page);
   const changed = page.waitForResponse((r) => r.request().method() === "PATCH");
   await turnOff(page).click();
+  await untilITurnItOn(page);
   await changed;
   await expect(turnOff(page)).not.toHaveAttribute("aria-busy", "true");
   await page.waitForTimeout(400);
@@ -221,6 +242,7 @@ test("with reduced motion the busy mark stands still", async ({ page }) => {
   });
   const button = turnOff(page);
   await button.click();
+  await untilITurnItOn(page);
   const mark = button.locator(".b-button-spinner");
   await expect
     .poll(() => mark.evaluate((m) => Number.parseFloat(getComputedStyle(m).opacity)))
@@ -293,7 +315,7 @@ test("Requests: no request leads to a tool, filters with no match can be cleared
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.route("**/v0/management/usage/events?*", (route) => {
     const filtered = new URL(route.request().url()).searchParams.get("model");
-    const events = filtered === null ? [event(2), event(1)] : [];
+    const events = filtered === null ? [event(2), { ...event(1), model: "other-model" }] : [];
     return route.fulfill({ json: { events, next: 1, more: false, lost: false } });
   });
   await openPanel(page, core);
@@ -336,7 +358,8 @@ test("Requests: no request leads to a tool, filters with no match can be cleared
       },
     }),
   );
-  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await goTo(page, "Overview");
+  await goTo(page, "Requests");
   const none = page.locator('[data-part="state-pane"]');
   await expect(none).toContainText("No recent requests.");
   await none.getByRole("link", { name: "Connect a tool", exact: true }).click();
@@ -351,16 +374,17 @@ test("Logs: a search with no match can be cleared", async ({ page }) => {
   const lines = log.locator('[data-part="log-line"]');
   await expect(lines.first()).toBeVisible();
   await page.getByLabel("Find in log").fill("nothing-like-this");
-  await page.getByLabel("Show", { exact: true }).selectOption("warn");
+  const show = page.getByRole("group", { name: "Show", exact: true });
+  await show.getByRole("radio", { name: "Warnings", exact: true }).check();
   const empty = log.locator('[data-part="empty"]');
   await expect(empty).toHaveAttribute("data-variant", "filter");
   await empty.getByRole("button", { name: "Clear filters", exact: true }).click();
   await expect(lines.first()).toBeVisible();
   await expect(page.getByLabel("Find in log")).toHaveValue("");
-  await expect(page.getByLabel("Show", { exact: true })).toHaveValue("");
+  await expect(show.getByRole("radio", { name: "All", exact: true })).toBeChecked();
 });
 
-test("Extensions: with none installed, it says so and the list on offer is still there", async ({ page }) => {
+test("Extensions: with none installed, the list on offer is still there", async ({ page }) => {
   await page.route("**/v0/management/packages", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     await route.fulfill({ json: { packages: [] } });
@@ -368,11 +392,11 @@ test("Extensions: with none installed, it says so and the list on offer is still
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Extensions");
-  const empty = page.getByRole("main").locator('[data-part="empty"]');
-  await expect(empty).toContainText("Nothing installed yet");
-  await expect(empty).toContainText("Pick one below, or add one from a link or a file.");
-  await expect(page.getByRole("tab", { name: /^Installed 0$/ })).toBeVisible();
-  await page.getByRole("tab", { name: /^Add more/ }).click();
-  const offers = page.getByRole("region", { name: /^Add more/ });
-  await expect(offers.getByRole("button", { name: /^Install / }).first()).toBeVisible();
+  await expect(page.getByRole("tab", { name: /^Installed ?0$/ })).toBeVisible();
+  await expect(
+    page
+      .getByRole("main")
+      .getByRole("button", { name: /^Install / })
+      .first(),
+  ).toBeVisible();
 });

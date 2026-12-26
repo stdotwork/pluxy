@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stdotwork/pluxy/internal/keptfile"
 	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/internal/testenv"
 	"github.com/stdotwork/pluxy/internal/usage"
@@ -185,32 +186,68 @@ func TestTheTurnedOffFileDropsAnAccountTheConfigNoLongerHas(t *testing.T) {
 
 func TestTurningOffAnAccountTheConfigDoesNotHaveIsRefused(t *testing.T) {
 	off := newTurnedOff(t.TempDir())
-	if err := off.set("gone", true, func(string) bool { return false }); err == nil || off.has("gone") {
+	if err := off.set("gone", true, nil, func(string) bool { return false }); err == nil || off.has("gone") {
 		t.Fatalf("set(gone) = %v, has = %v, want an error and nothing turned off", err, off.has("gone"))
 	}
 }
 
-func TestAnUnreadableTurnedOffFileLeavesEveryAccountOn(t *testing.T) {
-	for name, content := range map[string]string{
-		"not JSON":       `{"accounts": ["a"`,
-		"no format":      `{"accounts": ["a"]}`,
-		"null format":    `{"format": null, "accounts": ["a"]}`,
-		"a later format": `{"format": 1, "accounts": ["a"]}`,
+func TestADamagedTurnedOffFileNeverTurnsAnAccountOn(t *testing.T) {
+	for _, tc := range []struct {
+		name, content string
+		copied, saves bool
+	}{
+		{name: "damaged with a good copy", content: `{"accounts": ["a"`, copied: true, saves: true},
+		{name: "damaged with no copy", content: `{"accounts": ["a"`, saves: true},
+		{name: "blank", content: "", saves: true},
+		{name: "no format", content: `{"accounts": ["a"]}`, saves: true},
+		{name: "written by a newer pluxy", content: `{"format": 1, "accounts": ["a"]}`, copied: true},
 	} {
-		dir := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dir, turnedOffFileName), []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if newTurnedOff(dir).has("a") {
-			t.Errorf("%s: %s turned a off", name, content)
-		}
-	}
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, turnedOffFileName), []byte(`{"format": 0, "accounts": ["a"]}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if !newTurnedOff(dir).has("a") {
-		t.Error("format 0 did not turn a off")
+		t.Run(tc.name, func(t *testing.T) {
+			r := startEchoCore(t, twoConfigAccounts)
+			r.turn("a", true)
+			r.core.Stop()
+			file := filepath.Join(StateDir(r.core.opts.ConfigPath), turnedOffFileName)
+			writeTestFile(t, file, tc.content)
+			if !tc.copied {
+				if err := os.Remove(keptfile.Copy(file)); err != nil && !os.IsNotExist(err) {
+					t.Fatal(err)
+				}
+			}
+			restart := func() {
+				t.Helper()
+				c, err := Start(Options{ConfigPath: r.core.opts.ConfigPath})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(c.Stop)
+				r.core, r.handler = c, server.NewHandler(c, c.Bindings())
+			}
+			restart()
+			if a := r.account("a"); !a.Disabled || a.Health.State != "disabled" {
+				t.Fatalf("a, turned off before, is %+v", a)
+			}
+			if b := r.account("b"); b.Disabled != !(tc.copied && tc.saves) {
+				t.Fatalf("b is %+v", b)
+			}
+			if told := strings.Join(r.core.stateTrouble(), "\n"); !strings.Contains(told, file) {
+				t.Fatalf("the person is told %q, want it to name %s", told, file)
+			}
+			rec := manageCall(t, r.core.Management(), http.MethodPatch, "/accounts/b", `{"disabled": false}`)
+			if !tc.saves {
+				if b, _ := os.ReadFile(file); rec.Code == http.StatusOK || !strings.Contains(rec.Body.String(), turnedOffFileName) || string(b) != tc.content {
+					t.Fatalf("turning b on replied %d %s, and the file holds %s", rec.Code, rec.Body, b)
+				}
+				return
+			}
+			if rec.Code != http.StatusOK {
+				t.Fatalf("turning b on: %d %s", rec.Code, rec.Body)
+			}
+			r.core.Stop()
+			restart()
+			if a, b := r.account("a"), r.account("b"); !a.Disabled || b.Disabled {
+				t.Fatalf("after another restart a is %+v and b %+v, want only a off", a, b)
+			}
+		})
 	}
 }
 

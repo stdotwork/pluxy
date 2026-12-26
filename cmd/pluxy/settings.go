@@ -162,7 +162,14 @@ func runSettings(x *invocation) error {
 	rows := settingRows(schema, values)
 	if len(x.args) > 0 {
 		prefix := x.args[0]
-		rows = slices.DeleteFunc(rows, func(r settingRow) bool { return !inGroup(r.Name, prefix) && !inGroup(r.Setting.Name, prefix) })
+		if name, _, ok := strings.Cut(prefix, "="); ok {
+			return usageError{"pluxy settings shows settings; to change " + name + ", run: pluxy settings set " + quoteArg(prefix)}
+		}
+		all := rows
+		rows = slices.DeleteFunc(slices.Clone(rows), func(r settingRow) bool { return !inGroup(r.Name, prefix) && !inGroup(r.Setting.Name, prefix) })
+		if len(rows) == 0 {
+			rows = settingsAbout(all, prefix)
+		}
 		if len(rows) == 0 {
 			return usageError{configdoc.UnknownSettings([]string{prefix})}
 		}
@@ -174,6 +181,9 @@ func runSettings(x *invocation) error {
 			return err
 		}
 		return x.writeBody(b)
+	}
+	if x.draw(func(width int) []line { return settingLines(rows, width) }) {
+		return nil
 	}
 	table := [][]string{{"NAME", "VALUE", "DEFAULT", "TYPE", "ABOUT"}}
 	for _, r := range rows {
@@ -355,6 +365,9 @@ func settingJSON(s *management.Setting, text string) json.RawMessage {
 	asText := func() json.RawMessage {
 		b, _ := json.Marshal(text)
 		return b
+	}
+	if v, ok := friendlyValue(s, text); ok {
+		return v
 	}
 	if s != nil {
 		switch s.Type {

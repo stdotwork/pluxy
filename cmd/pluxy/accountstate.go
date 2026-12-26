@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"errors"
+	"flag"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -25,6 +26,9 @@ func runAccountList(x *invocation) error {
 		}
 	}
 	return x.call(http.MethodGet, "/accounts", q, nil, &r, func() {
+		if x.draw(func(width int) []line { return accountListLines(r.Accounts, len(q) > 0, width) }) {
+			return
+		}
 		rows := [][]string{{"ID", "NAME", "PUBLIC ID", "EXTENSION", "ACCESS", "SOURCE", "HEALTH", "QUOTA", "UNTIL", "WHY", "FIX"}}
 		for _, a := range r.Accounts {
 			health := dash(a.Health.State)
@@ -44,30 +48,128 @@ func runAccountList(x *invocation) error {
 			case a.Health.NextCheck != nil:
 				until = "tries again " + a.Health.NextCheck.Local().Format(time.DateTime)
 			}
-			rows = append(rows, []string{a.ID, cmp.Or(a.Name, a.Label, a.ID), a.PublicID, dash(a.Extension), accountview.Access(a.Kind), accountSource(a.Source), health, quotaCell(a.Quota), until,
-				accountview.HealthWhy(a.Health), accountview.HealthFix(a.ID, a.Extension, a.Health.Action)})
+			rows = append(rows, []string{a.ID, cmp.Or(a.Name, a.Label, a.ID), a.PublicID, dash(a.Extension), accountview.Access(a.Kind), accountSource(a), health, quotaCell(a.Quota), until,
+				accountWhy(a), accountview.HealthFix(a.ID, a.Extension, a.Health)})
 		}
 		x.table(rows)
 	})
 }
 
-const movingWords = "moving to home, refresh paused until the home confirms"
+const movingWords = "moving to home, refresh paused until your home confirms"
 
-func accountSource(source string) string {
-	if source == "home" {
-		return "from home"
+func accountWhy(a management.Account) string {
+	if why := accountview.HealthWhy(a.Health); why != "-" || a.NotMoved == "" {
+		return why
 	}
-	return source
+	return a.NotMoved
+}
+
+func accountSource(a management.Account) string {
+	switch {
+	case a.Source == "home":
+		return "from home"
+	case a.OnlyHere != nil && *a.OnlyHere:
+		return a.Source + ", only on this computer"
+	case a.OnlyHere != nil:
+		return a.Source + ", goes to your home"
+	}
+	return a.Source
 }
 
 func accountSwitch(verb string, disabled bool, summary string) command {
-	return command{words: "account " + verb, args: []string{"id"}, routes: []string{"PATCH /accounts/{id}"}, summary: summary,
+	c := command{words: "account " + verb, args: []string{"id"}, routes: []string{"PATCH /accounts/{id}"}, summary: summary,
 		run: func(x *invocation) error {
+			patch := management.AccountPatch{Disabled: &disabled}
+			if x.opts.until != "" {
+				until, err := x.offUntil(x.opts.until, time.Now())
+				if err != nil {
+					return err
+				}
+				patch.DisabledUntil = &until
+			}
 			var r management.AccountReply
-			return x.call(http.MethodPatch, accountPath(x.args[0]), nil, management.AccountPatch{Disabled: &disabled}, &r, func() {
-				x.printf("account %s %sd\n", x.cell(accountShown(r.Account.ID, r.Account.Name)), verb)
+			return x.call(http.MethodPatch, accountPath(x.args[0]), nil, patch, &r, func() {
+				back := ""
+				if t := r.Account.DisabledUntil; t != nil {
+					back = " until " + t.Local().Format(time.DateTime)
+				}
+				x.printf("account %s %sd%s\n", x.cell(accountShown(r.Account.ID, r.Account.Name)), verb, back)
 			})
 		}}
+	if disabled {
+		c.routes = append(c.routes, "GET /accounts")
+		c.flags = func(fs *flag.FlagSet, o *opts) {
+			fs.StringVar(&o.until, "until", "", "turn it on again by itself then: tomorrow (midnight here), reset (when its fullest limit resets), a duration such as 8h, or a time such as 18:00 or 2026-12-27T09:00:00+11:00 (default: it stays off until you turn it on)")
+		}
+	}
+	return c
+}
+
+func (x *invocation) offUntil(said string, now time.Time) (time.Time, error) {
+	if said == "reset" {
+		return x.limitReset(now)
+	}
+	until, ok := timeAhead(said, now)
+	if !ok {
+		return time.Time{}, usageError{fmt.Sprintf("--until %q: give tomorrow, reset, a duration such as 8h, or a time such as 18:00 or 2026-12-27T09:00:00+11:00", said)}
+	}
+	if !until.After(now) {
+		return time.Time{}, usageError{fmt.Sprintf("--until %q has passed: give a time in the future", said)}
+	}
+	return until, nil
+}
+
+func timeAhead(said string, now time.Time) (time.Time, bool) {
+	if said == "tomorrow" {
+		return time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location()), true
+	}
+	if d, err := time.ParseDuration(said); err == nil {
+		return now.Add(d), true
+	}
+	if t, err := time.Parse(time.RFC3339, said); err == nil {
+		return t, true
+	}
+	if t, err := time.Parse("15:04", said); err == nil {
+		at := time.Date(now.Year(), now.Month(), now.Day(), t.Hour(), t.Minute(), 0, 0, now.Location())
+		if !at.After(now) {
+			at = time.Date(now.Year(), now.Month(), now.Day()+1, t.Hour(), t.Minute(), 0, 0, now.Location())
+		}
+		return at, true
+	}
+	return time.Time{}, false
+}
+
+func (x *invocation) limitReset(now time.Time) (time.Time, error) {
+	var r management.AccountsReply
+	if _, err := x.client.Call(x.ctx, http.MethodGet, "/accounts", nil, nil, &r); err != nil {
+		return time.Time{}, err
+	}
+	found := matching(namedAccounts(r.Accounts), x.args[0])
+	if len(found) > 1 {
+		return time.Time{}, ambiguous(x.args[0], "accounts", found, quoteArg)
+	}
+	for _, a := range r.Accounts {
+		if len(found) == 0 || a.ID != found[0].id {
+			continue
+		}
+		if a.Quota != nil && a.Quota.Quota != nil {
+			if t, ok := fullestReset(a.Quota.Quota.Limits, now); ok {
+				return t, nil
+			}
+		}
+		return time.Time{}, usageError{fmt.Sprintf("--until reset: pluxy knows no reset time for account %s; give a time instead", accountShown(a.ID, a.Name))}
+	}
+	return time.Time{}, usageError{fmt.Sprintf("no account %q: pluxy account list shows them", x.args[0])}
+}
+
+func fullestReset(limits []protocol.QuotaLimit, now time.Time) (time.Time, bool) {
+	fullest, at := -1.0, time.Time{}
+	for _, l := range limits {
+		if resets := time.Unix(l.ResetsAt, 0); l.UsedPercent != nil && *l.UsedPercent > fullest && resets.After(now) {
+			fullest, at = *l.UsedPercent, resets
+		}
+	}
+	return at, !at.IsZero()
 }
 
 func runAccountClear(x *invocation) error {
@@ -81,12 +183,18 @@ func runAccountTest(x *invocation) error {
 	var r management.TestReply
 	err := x.call(http.MethodPost, accountPath(x.args[0])+"/test", nil, management.TestRequest{Model: x.opts.model}, &r, func() {
 		res := r.Result
-		if res.OK {
+		if res.OK && res.QuotaCheck {
+			x.printf("ok: quota checked in %d ms. No model was tested.\n", res.LatencyMS)
+			printQuota(x, management.QuotaReply{Quota: &protocol.Quota{Limits: res.Limits}})
+		} else if res.OK {
 			x.printf("ok: %s answered in %d ms: %q\n", x.cell(cmpOr(res.Served, res.Model)), res.LatencyMS, res.Reply)
 		}
 	})
 	if err == nil && !r.Result.OK {
 		msg := "the test request failed"
+		if r.Result.QuotaCheck {
+			msg = "the quota check failed"
+		}
 		if r.Result.Error != nil {
 			msg += ": " + r.Result.Error.Message
 		}
@@ -98,10 +206,13 @@ func runAccountTest(x *invocation) error {
 func runAccountModels(x *invocation) error {
 	var r management.AccountModelsReply
 	return x.call(http.MethodGet, accountPath(x.args[0])+"/models", nil, nil, &r, func() {
+		if x.draw(func(width int) []line { return x.around(true, false).accountModelLines(x.args[0], r, width) }) {
+			return
+		}
 		if r.From != "" {
 			x.printf("from: %s\n", x.cell(r.From))
 		}
-		rows := [][]string{{"ID", "NAMES", "OWNED BY", "CONTEXT", "MAX OUTPUT", "EXCLUDED"}}
+		rows := [][]string{{"ID", "NAMES", "OWNED BY", "CONTEXT", "MAX OUTPUT", "EXCLUDED", "USD / 1M IN, OUT"}}
 		for _, m := range r.Models {
 			names := strings.Join(m.Names, ",")
 			if names == "" {
@@ -122,7 +233,11 @@ func runAccountModels(x *invocation) error {
 			if maxOut > 0 {
 				outStr = strconv.Itoa(maxOut)
 			}
-			rows = append(rows, []string{m.ID, names, dash(m.OwnedBy), ctxStr, outStr, yesNo(m.Excluded)})
+			rate := m.PriceMissing
+			if m.Price != nil {
+				rate = usd(m.Price.Input) + ", " + usd(m.Price.Output)
+			}
+			rows = append(rows, []string{m.ID, names, dash(m.OwnedBy), ctxStr, outStr, yesNo(m.Excluded), dash(rate)})
 		}
 		x.table(rows)
 	})

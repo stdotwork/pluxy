@@ -305,13 +305,14 @@ func TestStatusStopsWaitingForATailscaleThatHangs(t *testing.T) {
 
 func TestAFindThatHangsIsCoveredByTheReadDeadline(t *testing.T) {
 	withReadLimit(t, 300*time.Millisecond)
+	getenv := envWith(tailscaletest.New(t, tailscaletest.State{}).Program)
 	release := make(chan struct{})
-	t.Cleanup(func() { close(release) })
-	hangs := func(string) string {
+	hangs := func(k string) string {
 		<-release
-		return ""
+		return getenv(k)
 	}
-	m := newMethod(t, hangs, "127.0.0.1:7589")
+	m := settledAtEnd(t, newMethod(t, hangs, "127.0.0.1:7589"))
+	t.Cleanup(func() { close(release) })
 	var wg sync.WaitGroup
 	problems := make([]*management.NetworkProblem, 3)
 	for i := range problems {
@@ -375,10 +376,8 @@ func TestReadsThatArriveTogetherShareOneRun(t *testing.T) {
 }
 
 func TestAnAnswerLargerThanPluxyReadsIsNotARefusal(t *testing.T) {
-	was := stdoutCap
-	stdoutCap = 64
-	t.Cleanup(func() { stdoutCap = was })
-	m, _ := fakeMethod(t, tailscaletest.State{Status: tailscaletest.Running("home", "tail.example", true)}, "127.0.0.1:7589")
+	st := tailscaletest.Running("home", "tail.example", true)
+	m, _ := fakeMethod(t, tailscaletest.State{Status: st, StatusPadding: stdoutCap}, "127.0.0.1:7589")
 	s, _ := status(t, m)
 	if s.Problem == nil || s.Problem.Code != management.TailscaleProblemFailed || !strings.Contains(s.Problem.Message, "larger than") || strings.Contains(s.Problem.Message, "refused") {
 		t.Fatalf("problem %+v; want one that says the answer was too large", s.Problem)

@@ -242,14 +242,14 @@ func TestHostAccountsAndQuotaShowWhatCoreHolds(t *testing.T) {
 	if len(list.Accounts) != 1 || !reflect.DeepEqual(list.Accounts[0], want) {
 		t.Fatalf("accounts = %+v, want %+v", list.Accounts, want)
 	}
-	if err := c.setConfigAccountOff("a", true); err != nil {
+	if err := c.setConfigAccountOff("a", true, nil); err != nil {
 		t.Fatal(err)
 	}
 	off := mustHost[protocol.HostAccounts](t, c, echoFakeID, protocol.HostAccountsList, nil)
 	if len(off.Accounts) != 1 || off.Accounts[0].State != "disabled" || off.Accounts[0].Reason != "turn_on" {
 		t.Errorf("a turned-off account in accounts.list = %+v, want state disabled and the reason code turn_on, not its health's text", off.Accounts)
 	}
-	if err := c.setConfigAccountOff("a", false); err != nil {
+	if err := c.setConfigAccountOff("a", false, nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := mustHost[protocol.HostAccounts](t, c, echoFakeID, protocol.HostAccountsList, protocol.AccountsQuery{Provider: "other/provider"}); len(got.Accounts) != 0 {
@@ -317,12 +317,12 @@ func TestHostUsageQueryPagesTheUsageRecord(t *testing.T) {
 func TestUsageRecordCarriesEveryFieldOfTheUsageEvent(t *testing.T) {
 	n, cost := int64(3), 0.5
 	retry := time.Date(2026, 12, 1, 11, 0, 0, 0, time.UTC)
-	e := usage.Event{Seq: 1, ID: "t", Timestamp: time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC), Endpoint: "/v1/messages", Stream: true, Model: "m",
+	e := usage.Event{SpendID: "internal", ServiceTier: "priority", CostReason: "tool", PaidExtra: true, Seq: 1, ID: "t", Timestamp: time.Date(2026, 12, 1, 9, 30, 0, 0, time.UTC), Endpoint: "/v1/messages", Stream: true, Model: "m",
 		UpstreamModel: "u", ServedModel: "s", Provider: "p/x", Account: "a", AccountName: "Jane", ChainStep: 2, Why: "first", Attempts: 2,
 		Tried: []llm.Tried{{Account: "a", Result: "ok"}}, LeftOut: []llm.LeftOut{{Account: "b"}}, KeyID: "k", Label: "l", Package: "acme/x", Device: "d", DeviceName: "laptop",
 		ClientIP: "127.0.0.1", Failed: true, Status: 429, ErrorCode: "rate_limit", Error: "slow down", RetryAt: &retry, LatencyMS: 9, TTFTMS: &n, AccountKind: "oauth",
-		CostUSD: &cost, CostMissing: usage.MissingPrice, CostSource: usage.SourceUpstream, Reported: &cost, Price: &usage.AppliedPrice{Model: "m", Source: usage.SourceModelsDev,
-			Rates: usage.Rates{Input: 1, Output: 2, CacheRead: &cost, CacheWrite: &cost, Reasoning: &cost}, Above: 200000},
+		CostUSD: &cost, CostMissing: usage.MissingPrice, CostSource: usage.SourceUpstream, Reported: &cost, PublicID: "acc_1", Price: &usage.AppliedPrice{Model: "m", Source: usage.SourceModelsDev,
+			Rates: usage.Rates{Input: 1, Output: 2, CacheRead: &cost, CacheWrite: &cost, Reasoning: &cost}, Above: 200000, Multiplier: 2, ToolsUSD: .01, MediaUSD: .02},
 		Tokens: usage.Tokens{Input: &n, Output: &n, Reasoning: &n, Cached: &n, CacheWrite: &n, Total: &n}}
 	v := reflect.ValueOf(e)
 	for i := range v.NumField() {

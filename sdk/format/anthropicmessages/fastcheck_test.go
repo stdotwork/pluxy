@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
@@ -44,8 +43,6 @@ var fastPathBodies = []string{
 	`{"tools":[{"name":"a","type":"web_search_20250305","input_schema":{"properties":{"a b":{}}}}]}`,
 	`{"messages":[{"role":"user","content":[{"type":"tool_addition","tool":{"type":"tool_definition","definition":{"name":"t","input_schema":{"properties":{"a b":{}}}}}}]}]}`,
 	`{"messages":[{"role":"user","content":[{"type":"tool_use","id":"t","name":"t","input":{"properties":{"a b":1}}}]}]}`,
-	`{"messages":[}`,
-	`{"messages":[],"x":tru}`,
 	`[]`,
 	``,
 	` {"messages" : [ { "role" : "assistant" , "content" : [ { "type" : "thinking" , "signature" : "sig" } ] } ] , "temperature" : 0.2 } `,
@@ -72,7 +69,7 @@ func TestFastChecksSkipOnlyBodiesLeftAsTheyAre(t *testing.T) {
 				t.Errorf("sampling check skipped a body the full step changes for %s: %s", model, body)
 			}
 		}
-		if out, losses, err := fitToolSchemas(b); changes(out, losses, err, b) && jsonscan.Valid(b) && propertyNamesFit(b) {
+		if out, losses, err := fitToolSchemas(b); changes(out, losses, err, b) && propertyNamesFit(b) {
 			t.Errorf("property name check skipped a body the full step changes: %s", body)
 		}
 	}
@@ -80,7 +77,7 @@ func TestFastChecksSkipOnlyBodiesLeftAsTheyAre(t *testing.T) {
 
 func TestFastChecksPassBodiesThatNeedNothing(t *testing.T) {
 	b := claudeCodeBody(3)
-	if mayHoldThinking(b, notClaudeSignature) || mayHoldThinking(b, taggedSignature) || maySetSampling(b) || !jsonscan.Valid(b) || !propertyNamesFit(b) {
+	if mayHoldThinking(b, notClaudeSignature) || mayHoldThinking(b, taggedSignature) || maySetSampling(b) || !propertyNamesFit(b) {
 		t.Fatal("a body that needs no fitting took the full path")
 	}
 }

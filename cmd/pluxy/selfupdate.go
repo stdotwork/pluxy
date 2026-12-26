@@ -20,7 +20,7 @@ import (
 var selfUpdateRestartWait = restartQuietWait + restartDrain + time.Minute
 
 func init() {
-	commands = append(commands, command{words: "update", startsCore: true,
+	commands = append(commands, command{words: "update", aliases: []string{"upgrade"}, startsCore: true,
 		routes:  []string{"GET /update", "POST /update/check", "POST /update", "POST /update/rollback"},
 		summary: "update pluxy itself to the newest release, checked against the release key, and restart it; --check only looks, --rollback goes back to the version the last update replaced",
 		flags: func(fs *flag.FlagSet, o *opts) {

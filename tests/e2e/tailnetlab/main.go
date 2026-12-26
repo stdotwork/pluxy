@@ -35,8 +35,8 @@ const (
 )
 
 func main() {
-	upstream := flag.String("upstream", "", "serve the fake OpenAI-compatible upstream on this address, then nothing else (the lab runs this inside the home node)")
-	devices := flag.Int("devices", 1, "how many device nodes to link to the home")
+	upstream := flag.String("upstream", "", "serve the fake OpenAI-compatible upstream on this address, then nothing else (the lab runs this inside your home node)")
+	devices := flag.Int("devices", 1, "how many device nodes to link to your home")
 	keep := flag.Bool("keep", false, "leave the lab running after the scenario until standard input closes")
 	flag.Parse()
 	if *upstream != "" {
@@ -99,6 +99,7 @@ type lab struct {
 }
 
 type node struct {
+	coreID    string
 	name      string
 	container string
 	key       string
@@ -213,9 +214,15 @@ prefixes:
   allocation: sequential
 derp:
   server:
-    enabled: false
+    enabled: true
+    region_id: 900
+    region_code: lab
+    region_name: lab
+    stun_listen_addr: 0.0.0.0:3478
+    private_key_path: /var/lib/headscale/derp_server_private.key
+    automatically_add_embedded_derp_region: true
   urls: []
-  paths: [/etc/headscale/derp.yaml]
+  paths: []
   auto_update_enabled: false
 database:
   type: sqlite
@@ -234,20 +241,6 @@ policy:
   path: ""
 log:
   level: warn
-`
-
-const derpMap = `regions:
-  900:
-    regionid: 900
-    regioncode: lab
-    regionname: lab
-    nodes:
-      - name: 900a
-        regionid: 900
-        hostname: derp.invalid
-        ipv4: 127.0.0.1
-        stunport: -1
-        derpport: 1
 `
 
 func waitFor(ctx context.Context, what string, limit time.Duration, check func() (bool, error)) error {
@@ -278,9 +271,6 @@ func (l *lab) headscale(ctx context.Context) error {
 		}
 	}
 	if err := os.WriteFile(filepath.Join(hs, "etc", "config.yaml"), []byte(headscaleConfig), 0o644); err != nil {
-		return err
-	}
-	if err := os.WriteFile(filepath.Join(hs, "etc", "derp.yaml"), []byte(derpMap), 0o644); err != nil {
 		return err
 	}
 	name := l.network + "-headscale"
@@ -478,8 +468,40 @@ func expect(out, want string) error {
 	return nil
 }
 
+func (l *lab) checkDevices(ctx context.Context, home *node, devs []*node, online bool) error {
+	err := waitFor(ctx, "your home's device list", time.Minute, func() (bool, error) {
+		out, err := l.pluxy(ctx, home, "", "device", "list", "--json")
+		if err != nil {
+			return false, err
+		}
+		var list mgmt.DevicesReply
+		if err := json.Unmarshal([]byte(out), &list); err != nil {
+			return false, err
+		}
+		if len(list.Devices) != len(devs) {
+			return false, fmt.Errorf("listed %d devices, want %d", len(list.Devices), len(devs))
+		}
+		for _, d := range devs {
+			i := slices.IndexFunc(list.Devices, func(v mgmt.Device) bool { return v.ID == d.coreID })
+			if i < 0 {
+				return false, fmt.Errorf("%s is missing", d.name)
+			}
+			got := list.Devices[i]
+			if got.Online != online || got.Address != "127.0.0.1" || got.Requests == nil || got.Requests.LastHour != 1 {
+				return false, fmt.Errorf("%s: online=%t, address=%q, requests=%+v; want online=%t, loopback and one request", d.name, got.Online, got.Address, got.Requests, online)
+			}
+		}
+		return true, nil
+	})
+	if err != nil {
+		return err
+	}
+	_, err = l.shown(ctx, home, "", "device", "list")
+	return err
+}
+
 func (l *lab) scenario(ctx context.Context, home *node, devs []*node) error {
-	say("\n== 1. Tailscale on the home, as core reads it")
+	say("\n== 1. Tailscale on your home, as core reads it")
 	out, err := l.shown(ctx, home, "", "network")
 	if err != nil {
 		return err
@@ -488,7 +510,7 @@ func (l *lab) scenario(ctx context.Context, home *node, devs []*node) error {
 		return err
 	}
 
-	say("\n== 2. Before sharing, the home has no address a device can reach")
+	say("\n== 2. Before sharing, your home has no address a device can reach")
 	if out, err = l.shown(ctx, home, "", "device", "add"); err != nil {
 		return err
 	}
@@ -496,7 +518,7 @@ func (l *lab) scenario(ctx context.Context, home *node, devs []*node) error {
 		return err
 	}
 
-	say("\n== 3. Share the home on the tailnet")
+	say("\n== 3. Share your home on the tailnet")
 	url := "http://" + home.dns + ":80"
 	if out, err = l.shown(ctx, home, "", "network", "share", "tailscale"); err != nil {
 		return err
@@ -508,13 +530,13 @@ func (l *lab) scenario(ctx context.Context, home *node, devs []*node) error {
 		return err
 	}
 
-	say("\n== 4. A sign-in on the home, which it lends to its devices")
+	say("\n== 4. A sign-in on your home, which it lends to its devices")
 	upstream := "http://" + home.dns + ":" + upstreamPort + "/v1"
 	if _, err = l.shown(ctx, home, "sk-lab-upstream-"+randomHex(8)+"\n", "account", "add", "pluxy/openai-compatible", "--input", "base_url="+upstream); err != nil {
 		return err
 	}
 
-	say("\n== 5. The home gives the tailnet address first")
+	say("\n== 5. Your home gives the tailnet address first")
 	if out, err = l.shown(ctx, home, "", "device", "add", "--for", "30m"); err != nil {
 		return err
 	}
@@ -523,9 +545,9 @@ func (l *lab) scenario(ctx context.Context, home *node, devs []*node) error {
 	}
 
 	for _, d := range devs {
-		say("\n== 6. %s links to the home at its MagicDNS name, and the home approves it", d.name)
+		say("\n== 6. %s links to your home at its MagicDNS name, and your home approves it", d.name)
 		began := time.Now()
-		if err := waitFor(ctx, d.name+" reaches the home's share over the tailnet", 2*time.Minute, func() (bool, error) {
+		if err := waitFor(ctx, d.name+" reaches your home's share over the tailnet", 2*time.Minute, func() (bool, error) {
 			_, err := l.docker(ctx, "exec", d.container, "wget", "-qO-", "-T", "3", url+"/.well-known/pluxy")
 			return err == nil, err
 		}); err != nil {
@@ -544,6 +566,7 @@ func (l *lab) scenario(ctx context.Context, home *node, devs []*node) error {
 		if asked.Match == "" {
 			return errors.New("pluxy link --json printed no match phrase")
 		}
+		d.coreID = asked.CoreID
 		if _, err := l.shown(ctx, home, "", "device", "approve", asked.Match); err != nil {
 			return err
 		}
@@ -561,7 +584,7 @@ func (l *lab) scenario(ctx context.Context, home *node, devs []*node) error {
 			return err
 		}
 
-		say("\n== 7. A request through %s, on the account the home lent it", d.name)
+		say("\n== 7. A request through %s, on the account your home lent it", d.name)
 		if err := waitFor(ctx, d.name+" serves "+labModel, time.Minute, func() (bool, error) {
 			out, err := l.pluxy(ctx, d, "", "model", "list", "--json")
 			return err == nil && strings.Contains(out, labModel), err
@@ -580,16 +603,11 @@ func (l *lab) scenario(ctx context.Context, home *node, devs []*node) error {
 			return err
 		}
 	}
-	if out, err = l.shown(ctx, home, "", "device", "list"); err != nil {
+	if err := l.checkDevices(ctx, home, devs, true); err != nil {
 		return err
 	}
-	for _, d := range devs {
-		if err := expect(out, d.ip); err != nil {
-			return fmt.Errorf("the home does not list %s at its tailnet address: %w", d.name, err)
-		}
-	}
 
-	say("\n== 8. The share survives a restart of the home's tailscaled, with its state, while core runs on")
+	say("\n== 8. The share survives a restart of your home's tailscaled, with its state, while core runs on")
 	before, err := l.served(ctx, home)
 	if err != nil {
 		return err
@@ -598,7 +616,7 @@ func (l *lab) scenario(ctx context.Context, home *node, devs []*node) error {
 	if err != nil {
 		return err
 	}
-	say("$ kill %s   # tailscaled in the home node; a loop starts it again with the same state", strings.TrimSpace(pid))
+	say("$ kill %s   # tailscaled in your home node; a loop starts it again with the same state", strings.TrimSpace(pid))
 	if _, err := l.docker(ctx, "exec", home.container, "kill", strings.TrimSpace(pid)); err != nil {
 		return err
 	}
@@ -626,6 +644,9 @@ func (l *lab) scenario(ctx context.Context, home *node, devs []*node) error {
 		return err
 	}
 	for _, d := range devs {
+		if !slices.Contains(strings.Fields(strings.ReplaceAll(out, ",", " ")), d.ip) {
+			return fmt.Errorf("network did not list %s at %s", d.name, d.ip)
+		}
 		if err := waitFor(ctx, d.name+" is back online with its home", 2*time.Minute, func() (bool, error) {
 			out, err := l.pluxy(ctx, d, "", "link", "status", "--json")
 			var s mgmt.LinkStatus
@@ -637,6 +658,10 @@ func (l *lab) scenario(ctx context.Context, home *node, devs []*node) error {
 			return err
 		}
 		say("%s is online with its home again", d.name)
+	}
+
+	if err := l.checkDevices(ctx, home, devs, true); err != nil {
+		return err
 	}
 
 	say("\n== 9. Core puts its share back when it goes missing")
@@ -672,6 +697,9 @@ func (l *lab) scenario(ctx context.Context, home *node, devs []*node) error {
 	}
 	if strings.Contains(out, coreListen) || !strings.Contains(out, "/other") {
 		return fmt.Errorf("after unsharing, Tailscale serves:\n%s", out)
+	}
+	if err := l.checkDevices(ctx, home, devs, false); err != nil {
+		return err
 	}
 	say("\ntailnetlab: every step passed")
 	return nil

@@ -1,5 +1,6 @@
 use pluxy_program::Error;
 use pluxy_secret::Secret;
+use pluxy_transactions::sha256_of;
 use pluxy_transactions::toml::toml_edit::{DocumentMut, Item, Table};
 use pluxy_transactions::toml::{self, set, table_mut};
 use serde_json::{json, Value as Json};
@@ -21,6 +22,8 @@ pub struct Settings {
     pub key: Secret,
     pub default: String,
     pub models: Vec<Model>,
+    pub web_search: Option<String>,
+    pub session_summary: Option<String>,
 }
 
 const REFUSAL: &str = "this is not a Grok Build config: ";
@@ -65,8 +68,15 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
         "default",
         alias(&s.default),
     );
-    let entries = table_mut(root, "model", true);
     let listed: Vec<String> = s.models.iter().map(|m| alias(&m.model)).collect();
+    let roles = table_mut(root, "models", false);
+    for (role, want) in [
+        ("web_search", &s.web_search),
+        ("session_summary", &s.session_summary),
+    ] {
+        point(roles, role, want.as_deref(), &listed);
+    }
+    let entries = table_mut(root, "model", true);
     let stale: Vec<String> = entries
         .iter()
         .map(|(k, _)| k.to_string())
@@ -96,6 +106,21 @@ pub fn apply(before: Option<&[u8]>, s: &Settings) -> Result<Vec<u8>, Error> {
         }
     }
     Ok(doc.to_string().into_bytes())
+}
+
+fn point(models: &mut Table, role: &str, want: Option<&str>, listed: &[String]) {
+    let gone = match models.get(role).map(Item::as_str) {
+        None => true,
+        Some(Some(now)) => now.starts_with(PREFIX) && !listed.iter().any(|l| l == now),
+        Some(None) => false,
+    };
+    match want {
+        _ if !gone => {}
+        Some(model) => set(models, role, alias(model)),
+        None => {
+            models.remove(role);
+        }
+    }
 }
 
 pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Json, Error> {
@@ -129,7 +154,7 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Json, E
         .as_deref()
         .and_then(|d| ours.iter().find(|(k, _)| *k == d));
     let pointed = chosen.and_then(|(_, t)| s(t, "base_url"));
-    let key_set = chosen.and_then(|(_, t)| s(t, "api_key")).is_some();
+    let key = chosen.and_then(|(_, t)| s(t, "api_key"));
     let whole = |t: &Table| {
         s(t, "model").is_some()
             && s(t, "api_backend").as_deref() == Some(BACKEND)
@@ -150,7 +175,8 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Json, E
     Ok(json!({
         "state": state,
         "base_url": pointed,
-        "key_set": key_set,
+        "key_set": key.is_some(),
+        "key_sha256": sha256_of(key.as_deref().map(str::as_bytes)),
         "default": default,
         "model": chosen.map(|(k, t)| model_of(k, t)),
         "models": ours.iter().map(|(k, t)| json!({
@@ -187,6 +213,10 @@ pub fn merge(
 pub struct Checked;
 
 impl pluxy_transactions::Merge for Checked {
+    fn leaves(&self, _target: usize, bytes: &[u8]) -> Option<Vec<(Vec<String>, Json)>> {
+        leaves(bytes)
+    }
+
     fn merge(
         &self,
         _target: usize,

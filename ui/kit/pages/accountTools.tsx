@@ -1,12 +1,20 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { type Account, type AccountModel, type AccountTestResult, problem } from "../api";
+import { type Account, type AccountModel, type AccountTestResult, problem, type QuotaLimit } from "../api";
+import { Button as BaseButton, ROW_COLUMNS, Select, SkeletonRows } from "../base";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
 import { isQuotaOnly, timeTaken } from "../parts";
+import { priceText } from "../parts/cost";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
 import { Button, Notice, useCopy, useKit, useLoad } from "../ui";
+import {
+  CheckedLimits,
+  checkSubscriptionQuota,
+  checksSubscriptionQuota,
+  quotaCheckText,
+} from "./accountQuotaCheck";
 
 const t = strings("accountTools", {
   models: "Models it serves",
@@ -38,13 +46,36 @@ const t = strings("accountTools", {
 
 const NO_MODELS: Reply<{ models: AccountModel[] }> = { status: 200, body: { models: [] } };
 
+export function ModelRate({ models, members }: { models: readonly AccountModel[]; members: string[] }) {
+  const rows = models.filter((m) => members.includes(m.id));
+  const p = usePrivacy();
+  return (
+    <>
+      {rows.map((m) => {
+        const price = m.price;
+        if (!price && !m.price_missing) return null;
+        return (
+          <small class="model-rate" key={m.id}>
+            {members.length > 1 && <span class="mono">{p.id(m.id)} · </span>}
+            {price ? priceText(price) : m.price_missing}
+            {price &&
+              m.price_tiers?.map((r) => <span key={r.above_tokens}>{priceText({ ...price, ...r })}</span>)}
+          </small>
+        );
+      })}
+    </>
+  );
+}
 export function AccountTools(props: { account: Account; onChanged(): void }) {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
   const a = props.account;
+  const quotaCheck = checksSubscriptionQuota(a);
   const ids = [...accountIdentities(a), a.id];
   const owner = accountIdentities(a);
-  const models = useLoad(() => (a.disabled ? Promise.resolve(NO_MODELS) : api.accountModels(a.id)));
+  const models = useLoad("accountModels", () =>
+    a.disabled ? Promise.resolve(NO_MODELS) : api.accountModels(a.id),
+  );
   const changed = `${a.version ?? ""}/${a.updated_at ?? ""}/${a.disabled ? "off" : "on"}`;
   const seen = useRef(changed);
   useEffect(() => {
@@ -60,6 +91,7 @@ export function AccountTools(props: { account: Account; onChanged(): void }) {
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
   const [result, setResult] = useState<AccountTestResult>();
+  const [limits, setLimits] = useState<QuotaLimit[]>();
   const run = async (action: () => Promise<void>) => {
     if (busy) return;
     setBusy(true);
@@ -74,6 +106,19 @@ export function AccountTools(props: { account: Account; onChanged(): void }) {
   const test = () =>
     run(async () => {
       setResult(undefined);
+      if (quotaCheck) {
+        setLimits(undefined);
+        const check = await checkSubscriptionQuota(api, a.id);
+        if (check.kind === "unauthorized") return unauthorized();
+        if (check.kind === "failed") {
+          setError(
+            check.code === "permission" ? `${quotaCheckText("denied")}. ${check.message}` : check.message,
+          );
+        } else {
+          setLimits(check.limits);
+        }
+        return;
+      }
       const r = await api.testAccount(a.id, model || undefined);
       if (r.status === 401) return unauthorized();
       const why = problem(r);
@@ -96,7 +141,7 @@ export function AccountTools(props: { account: Account; onChanged(): void }) {
     <div class="account-tools stack" data-part="account-tools">
       <section class="stack" data-part="account-models" aria-labelledby="account-models">
         <h3 id="account-models">{t("models")}</h3>
-        {models.phase === "loading" && <p class="muted">{t("loading")}</p>}
+        {models.phase === "loading" && <SkeletonRows label={t("loading")} rows={3} columns={ROW_COLUMNS} />}
         {models.phase === "failed" && (
           <Notice tone="danger">
             {p.text(models.error, ids)} <Button onClick={models.reload}>{t("tryAgain")}</Button>
@@ -124,6 +169,7 @@ export function AccountTools(props: { account: Account; onChanged(): void }) {
                         </span>
                       )
                     )}
+                    <ModelRate models={served} members={n.members} />
                   </li>
                 ))}
               </ul>
@@ -138,32 +184,40 @@ export function AccountTools(props: { account: Account; onChanged(): void }) {
       {!isQuotaOnly(a) && (
         <section class="stack" aria-labelledby="account-test">
           <h3 id="account-test" class="sr-only">
-            {t("result")}
+            {quotaCheck ? quotaCheckText("check") : t("result")}
           </h3>
           <div class="account-test-row">
-            <label class="field" data-part="field">
-              <span class="label">{t("testWith")}</span>
-              <select
-                data-slot="select-trigger"
+            {!quotaCheck && (
+              <Select
+                label={t("testWith")}
+                prefix={t("testWith")}
+                size="small"
                 disabled={busy}
                 value={model}
-                onChange={(e) => setModel(e.currentTarget.value)}
-              >
-                <option value="">{t("first")}</option>
-                {served.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {p.text(m.id, owner)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <Button disabled={busy} onClick={test}>
-              {t("test")}
-            </Button>
+                options={[
+                  { value: "", label: t("first") },
+                  ...served.map((m) => ({ value: m.id, label: p.text(m.id, owner) ?? m.id })),
+                ]}
+                onChange={setModel}
+              />
+            )}
+            <BaseButton size="small" icon="zap" disabled={busy || (quotaCheck && a.disabled)} onClick={test}>
+              {quotaCheck ? quotaCheckText("check") : t("test")}
+            </BaseButton>
           </div>
           <p class="hint" data-part="account-test-hint">
-            {t("costs")}
+            {quotaCheck ? quotaCheckText("hint") : t("costs")}
           </p>
+          {limits && limits.length === 0 && <Notice tone="warn">{quotaCheckText("empty")}</Notice>}
+          {limits && limits.length > 0 && (
+            <div class="account-test-result" data-part="account-test-result" aria-live="polite">
+              <span class="request-result" data-result="ok">
+                <Icon name="check" />
+                <span>{quotaCheckText("checked")}</span>
+              </span>
+              <CheckedLimits limits={limits} />
+            </div>
+          )}
           {result && (
             <div class="account-test-result" data-part="account-test-result" aria-live="polite">
               {result.ok ? (

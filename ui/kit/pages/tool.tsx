@@ -1,31 +1,34 @@
 import { type ComponentChildren, Fragment } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import { type ClientTest, problem, type SetupClient } from "../api";
-import { StateChip, type Tone } from "../base";
-import { Icon } from "../icons";
-import { StaleNotice, StatePane, toolState, tryAgainWord } from "../parts";
-import { requestHref } from "../parts/requestRow";
+import { Button, Select, SkeletonRows, StateChip, type Tone } from "../base";
+import { Icon, type IconName } from "../icons";
+import { requestHref, StaleNotice, StatePane, toolState, tryAgainWord } from "../parts";
 import { usePrivacy } from "../privacy";
+import { usePageRefresh, useRefreshSource } from "../refresh";
 import { shownPath } from "../save";
-import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
-import { Button, Notice, PageHead, useKit, useLoad } from "../ui";
+import { Notice, PageHead, useKit, useLoad } from "../ui";
 import { AgentToolsSection, choiceFor, useAgentToolsChoice } from "./agentTools";
 import { onThisMachine } from "./setup.helpers";
+import { pageTitle } from "./titles";
+import { refusedTest, testFix } from "./toolFix";
+import { ToolMark } from "./toolMark";
+import { ToolPageActivity } from "./toolRowParts";
 import {
   ConnectButtons,
-  ModelOptions,
+  modelOptions,
   NoteLine,
   type RowNote,
   Steps,
-  ToolMark,
+  scannedAt,
   useMadeKeys,
   useToolsState,
 } from "./tools";
-import { hasPasteText, isUnchecked } from "./tools.helpers";
+import { hasPasteText, isUnchecked, settingsLeft } from "./tools.helpers";
+import { ToolUpdateCard } from "./toolUpdate";
 
 const t = strings("tool", {
-  title: "Tool",
   loading: "Looking for coding tools…",
   failed: "Could not read the coding tools.",
   notFound: "No tool called {id}.",
@@ -43,9 +46,11 @@ const t = strings("tool", {
   stateRefused: "Can't change",
   stateNotInstalled: "Not installed",
   stateUnchecked: "Not checked",
+  stateChecking: "Checking…",
   configuredOutside:
     "{tool} already sends its requests to pluxy. It was set up outside this page, so pluxy has no copy to put back; Disconnect is not offered.",
   needsUpdate: "{tool}'s settings point at another address, not at this pluxy.",
+  settingsLeft: "Connecting did not finish, and pluxy's settings are still in {tool}'s file.",
   setUpAgain: "Set it up again",
   refused: "pluxy won't change {path}.",
   refusedDefault:
@@ -58,32 +63,29 @@ const t = strings("tool", {
   changesHeading: "What Connect changes",
   changedHeading: "What pluxy changed",
   changesReading: "Reading settings…",
-  changesWrites: "Writes pluxy's address, {base_url}, and a key into {path}.",
-  changesKeyNew: "Makes a key named “{tool}” for it, so its requests show under that name.",
-  changesKeyConnected: "{tool} sends its own key, so its requests show under its name.",
-  changesModel: "Starts {tool} with {model}.",
+  factAddress: "Address",
+  factFile: "Settings file",
+  factModel: "Model",
+  factModelNone: "The one {tool} picks",
   modelLabel: "Model {tool} starts with",
-  changesNoModel: "pluxy serves no models yet, so {tool} keeps the model it picks itself.",
-  changesRestart: "Takes effect the next time you start {tool}.",
-  changesBackup: "Keeps a copy of {path} as it was. Disconnect puts it back.",
-  testOkThrough: "{model} answered in {seconds} s through {through}.",
-  testOk: "{model} answered in {seconds} s.",
+  testOkTitle: "Test request answered",
+  testSeconds: "{seconds} s",
+  testModel: "Model",
+  testThrough: "Through",
+  testReply: "Reply",
   seeInRequests: "See it in Requests",
-  testFailed: "The test request failed: {reason}.",
-  testFailedCut: "The test request failed: {reason}",
+  testFailedTitle: "The test request failed",
   testAnswered: "pluxy answered {status}",
-  testFixAuth: "{tool}'s key is not one pluxy accepts. Connect it again to give it a new one.",
-  testFixModel: "No account serves {model}. Pick another model and connect again.",
-  testFixModelShort: "Pick another model and connect again.",
-  testFixBusy: "Every account that serves {model} is busy or out of quota right now. Try again later.",
+  testStatus: "HTTP {status}",
   testMissing: "pluxy sent back no result. Try again.",
   byHandHeading: "Set it up by hand",
   byHandInstead: "Set it up by hand instead",
+  byHandSub: "Make a key and paste the settings yourself",
   appOnly: "{tool} is set up from the desktop app on {where}.",
 });
 
 export interface ToolPageOptions {
-  localPage?: (id: string) => ComponentChildren | undefined;
+  localPage?: (client: SetupClient) => ComponentChildren | undefined;
 }
 
 export function toolAddress(hash: string): string | undefined {
@@ -111,12 +113,6 @@ function useAddress(): string {
   return id;
 }
 
-function useSeenAt(data: unknown): number {
-  const seen = useRef({ data, at: Date.now() });
-  if (seen.current.data !== data) seen.current = { data, at: Date.now() };
-  return seen.current.at;
-}
-
 export function toolStateChip(state: string): { word: string; tone: Tone } {
   switch (state) {
     case "configured":
@@ -129,23 +125,14 @@ export function toolStateChip(state: string): { word: string; tone: Tone } {
       return { word: t("stateRefused"), tone: "bad" };
     case "not_installed":
       return { word: t("stateNotInstalled"), tone: "muted" };
+    case "checking":
+      return { word: t("stateChecking"), tone: "muted" };
     default:
       return { word: t("stateUnchecked"), tone: "muted" };
   }
 }
 
-type TestOutcome = { kind: "result"; result: ClientTest } | { kind: "error"; message: string };
-
-function fixSentence(result: ClientTest, tool: string): string | undefined {
-  if (result.status === 401 || result.status === 403) return t("testFixAuth", { tool });
-  if (result.status === 404) {
-    return result.error?.includes(result.model)
-      ? t("testFixModelShort")
-      : t("testFixModel", { model: result.model });
-  }
-  if (result.status === 429 || result.status === 503) return t("testFixBusy", { model: result.model });
-  return undefined;
-}
+type TestOutcome = { kind: "result"; result: ClientTest } | { kind: "error"; message: string; code?: string };
 
 export function useToolTest(id: string, body?: () => { key_id?: string; model?: string } | undefined) {
   const { api, unauthorized } = useKit();
@@ -161,7 +148,7 @@ export function useToolTest(id: string, body?: () => { key_id?: string; model?: 
     if (reply.status === 401) return unauthorized();
     const why = problem(reply);
     if (why !== undefined) {
-      setOutcome({ kind: "error", message: p.text(why) });
+      setOutcome({ kind: "error", message: p.text(why), code: reply.error?.code });
       return;
     }
     if (!reply.body?.result) {
@@ -175,15 +162,47 @@ export function useToolTest(id: string, body?: () => { key_id?: string; model?: 
 
 export const sendTestWord = () => t("sendTest");
 
-export function TestLine(props: { outcome: TestOutcome; tool: string }) {
-  const p = usePrivacy();
+export const settingsLeftLine = (tool: string) => t("settingsLeft", { tool });
+
+function TestCard(props: {
+  outcome: TestOutcome;
+  tone: "good" | "bad";
+  title: string;
+  status?: ComponentChildren;
+  link?: ComponentChildren;
+  children: ComponentChildren;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => ref.current?.focus(), [props.outcome]);
+  return (
+    <div
+      ref={ref}
+      tabIndex={-1}
+      role="status"
+      class="tool-test-line"
+      data-part="tool-test-line"
+      data-tone={props.tone}
+    >
+      <div class="tool-test-head">
+        <span class="tool-test-icon" aria-hidden="true">
+          <Icon name={props.tone === "good" ? "checkCircle" : "xCircle"} size={16} />
+        </span>
+        <span class="tool-test-title">{props.title}</span>
+        {props.status}
+        {props.link}
+      </div>
+      <div class="tool-test-body">{props.children}</div>
+    </div>
+  );
+}
+
+export function TestLine(props: { outcome: TestOutcome; tool: string }) {
+  const p = usePrivacy();
   if (props.outcome.kind === "error") {
     return (
-      <div ref={ref} tabIndex={-1} role="status" class="tool-test-line" data-part="tool-test-line">
-        <Notice tone="danger">{props.outcome.message}</Notice>
-      </div>
+      <TestCard outcome={props.outcome} tone="bad" title={t("testFailedTitle")}>
+        <p class="tool-test-reason">{refusedTest(props.outcome.code, props.tool) ?? props.outcome.message}</p>
+      </TestCard>
     );
   }
   const r = props.outcome.result;
@@ -192,30 +211,71 @@ export function TestLine(props: { outcome: TestOutcome; tool: string }) {
     const seconds = (r.latency_ms / 1000).toFixed(1);
     const account = r.account_name ?? r.account;
     const through = account ? p.id(account) : r.provider;
-    const headline = through
-      ? t("testOkThrough", { model, seconds, through })
-      : t("testOk", { model, seconds });
     return (
-      <div ref={ref} tabIndex={-1} role="status" class="tool-test-line" data-part="tool-test-line">
-        <Notice tone="ok">
-          <span>{headline}</span>
-          <span class="tool-test-second">
-            {r.reply && <span class="tool-test-reply muted">{`“${p.text(r.reply)}”`}</span>}
-            <a href={requestHref(r.request_id)}>{t("seeInRequests")}</a>
-          </span>
-        </Notice>
-      </div>
+      <TestCard
+        outcome={props.outcome}
+        tone="good"
+        title={t("testOkTitle")}
+        link={
+          <a class="tool-test-link" href={requestHref(r.request_id)}>
+            <span>{t("seeInRequests")}</span>
+            <Icon name="arrowUpRight" size={14} />
+          </a>
+        }
+      >
+        <p class="tool-test-figure">{t("testSeconds", { seconds })}</p>
+        <dl class="tool-test-facts">
+          <div>
+            <dt>{t("testModel")}</dt>
+            <dd class="mono">{model}</dd>
+          </div>
+          {through && (
+            <div>
+              <dt>{t("testThrough")}</dt>
+              <dd>{through}</dd>
+            </div>
+          )}
+          {r.reply && (
+            <div>
+              <dt>{t("testReply")}</dt>
+              <dd class="tool-test-reply" title={p.text(r.reply)}>{`“${p.text(r.reply)}”`}</dd>
+            </div>
+          )}
+        </dl>
+      </TestCard>
     );
   }
   const reason = r.error ? p.text(r.error).replace(/[.\s]+$/, "") : t("testAnswered", { status: r.status });
-  const headline = reason.endsWith("…") ? t("testFailedCut", { reason }) : t("testFailed", { reason });
-  const fix = fixSentence(r, props.tool);
+  const fix = testFix(r, props.tool);
   return (
-    <div ref={ref} tabIndex={-1} role="status" class="tool-test-line" data-part="tool-test-line">
-      <Notice tone="danger">
-        <span>{headline}</span>
-        {fix && <span>{fix}</span>}
-      </Notice>
+    <TestCard
+      outcome={props.outcome}
+      tone="bad"
+      title={t("testFailedTitle")}
+      status={
+        r.error && r.status ? (
+          <span class="tool-test-status">{t("testStatus", { status: r.status })}</span>
+        ) : undefined
+      }
+    >
+      <p class="tool-test-reason">{reason.endsWith("…") ? reason : `${reason}.`}</p>
+      {fix && (
+        <p class="tool-test-fix">
+          <Icon name="info" size={14} />
+          <span>{fix}</span>
+        </p>
+      )}
+    </TestCard>
+  );
+}
+
+function Fact(props: { label: string; children?: ComponentChildren }) {
+  return (
+    <div class="tool-fact">
+      <dt class="tool-fact-label">
+        <span>{props.label}</span>
+      </dt>
+      <dd class="tool-fact-value">{props.children}</dd>
     </div>
   );
 }
@@ -230,7 +290,7 @@ function ChangesSection(props: {
   const { api } = useKit();
   const p = usePrivacy();
   const byPluxy = props.client.connected_by_pluxy === true;
-  const paste = useLoad(() => api.clientPaste(props.client.id, undefined, props.model));
+  const paste = useLoad("clientPaste", () => api.clientPaste(props.client.id, undefined, props.model));
   const askedFor = useRef(props.model);
   useEffect(() => {
     if (askedFor.current === props.model) return;
@@ -246,56 +306,74 @@ function ChangesSection(props: {
   const activeModel = props.model ?? data?.model;
   const models = data?.models ?? [];
   const groups = data?.model_groups ?? [];
+  const tool = props.tool;
   return (
-    <section class="tool-section card" aria-labelledby="tool-changes">
-      <h2 id="tool-changes">{heading}</h2>
+    <section class="tool-section tool-card" aria-labelledby="tool-changes">
+      <header class="tool-card-head">
+        <h2 id="tool-changes">{heading}</h2>
+      </header>
       {paste.phase === "loading" && !data ? (
-        <p class="muted">{t("changesReading")}</p>
+        <div class="tool-card-body">
+          <SkeletonRows rows={4} label={t("changesReading")} />
+        </div>
       ) : !data ? (
-        <div class="tool-steps-failed">
+        <div class="tool-card-body tool-steps-failed">
           <Notice tone="danger">{p.text(paste.error ?? "")}</Notice>
           <Button onClick={paste.reload}>{tryAgainWord()}</Button>
         </div>
       ) : (
-        <ul class="tool-changes-list">
-          <li>
-            {rich(t("changesWrites"), {
-              base_url: <span class="mono">{data.base_url}</span>,
-              path: <span class="mono">{path}</span>,
-            })}
-          </li>
-          <li>
-            {byPluxy
-              ? t("changesKeyConnected", { tool: props.tool })
-              : t("changesKeyNew", { tool: props.tool })}
-          </li>
-          <li>
-            {activeModel ? (
-              <>
-                {rich(t("changesModel", { tool: props.tool }), {
-                  model: <span class="mono">{activeModel}</span>,
-                })}
-                {models.length > 1 && (
-                  <label class="field tool-model-field" data-part="field">
-                    <span class="label">{t("modelLabel", { tool: props.tool })}</span>
-                    <select
-                      data-slot="select-trigger"
-                      value={activeModel}
-                      onChange={(e) => props.onModel(e.currentTarget.value)}
-                    >
-                      <ModelOptions models={models} groups={groups} selected={activeModel} />
-                    </select>
-                  </label>
-                )}
-              </>
-            ) : (
-              t("changesNoModel", { tool: props.tool })
-            )}
-          </li>
-          <li>{t("changesRestart", { tool: props.tool })}</li>
-          <li>{rich(t("changesBackup"), { path: <span class="mono">{path}</span> })}</li>
-        </ul>
+        <dl class="tool-facts">
+          <Fact label={t("factAddress")}>
+            <span class="mono tool-fact-code">{data.base_url}</span>
+          </Fact>
+          <Fact label={t("factFile")}>
+            <span class="mono tool-fact-code" title={path}>
+              {path}
+            </span>
+          </Fact>
+          {activeModel ? (
+            <Fact label={t("factModel")}>
+              {models.length > 1 ? (
+                <Select
+                  label={t("modelLabel", { tool })}
+                  value={activeModel}
+                  options={modelOptions(models, groups, activeModel)}
+                  onChange={props.onModel}
+                />
+              ) : (
+                <span class="mono tool-fact-code">{activeModel}</span>
+              )}
+            </Fact>
+          ) : (
+            <Fact label={t("factModel")}>{t("factModelNone", { tool })}</Fact>
+          )}
+        </dl>
       )}
+    </section>
+  );
+}
+
+const CALLOUT_ICON: Record<Tone, IconName> = {
+  good: "checkCircle",
+  warn: "alert",
+  bad: "xCircle",
+  info: "info",
+  muted: "info",
+};
+
+function Callout(props: {
+  tone: Tone;
+  icon?: IconName;
+  children: ComponentChildren;
+  actions?: ComponentChildren;
+}) {
+  return (
+    <section class="tool-callout" data-part="tool-callout" data-tone={props.tone}>
+      <span class="tool-callout-icon" aria-hidden="true">
+        <Icon name={props.icon ?? CALLOUT_ICON[props.tone]} size={16} />
+      </span>
+      <div class="tool-callout-text">{props.children}</div>
+      {props.actions && <div class="tool-callout-actions">{props.actions}</div>}
     </section>
   );
 }
@@ -316,73 +394,72 @@ function ToolCallout(props: {
   connectActions?: ComponentChildren;
 }) {
   const { client, tool, state, tone, path, where } = props;
-  if (state === "not-configured" || (state === "configured" && client.connected_by_pluxy)) return null;
+  if (state === "checking") return null;
+  if (settingsLeft(client)) {
+    return (
+      <Callout tone="warn" actions={props.canConnect && props.connectActions}>
+        <p class="tool-callout-sentence">{settingsLeftLine(tool)}</p>
+      </Callout>
+    );
+  }
+  if (state === "not-configured") return null;
+  if (state === "configured" && client.connected_by_pluxy) return null;
   if (state === "configured") {
     return (
-      <section class="tool-callout" data-part="tool-callout" data-tone={tone}>
-        <div class="tool-callout-text">
-          <p class="tool-callout-sentence">{t("configuredOutside", { tool })}</p>
-        </div>
-      </section>
+      <Callout tone="info">
+        <p class="tool-callout-sentence">{t("configuredOutside", { tool })}</p>
+      </Callout>
     );
   }
   if (state === "needs-update") {
     return (
-      <section class="tool-callout" data-part="tool-callout" data-tone={tone}>
-        <div class="tool-callout-text">
-          <p class="tool-callout-sentence">{t("needsUpdate", { tool })}</p>
-        </div>
-        {(props.canConnect || props.hasSteps) && (
-          <div class="tool-callout-actions">
-            {props.canConnect ? (
-              props.connectActions
-            ) : (
-              <Button variant="primary" onClick={props.onScrollSteps}>
-                {t("setUpAgain")}
-              </Button>
-            )}
-          </div>
-        )}
-      </section>
+      <Callout
+        tone={tone}
+        actions={
+          props.canConnect ? (
+            props.connectActions
+          ) : props.hasSteps ? (
+            <Button variant="primary" onClick={props.onScrollSteps}>
+              {t("setUpAgain")}
+            </Button>
+          ) : undefined
+        }
+      >
+        <p class="tool-callout-sentence">{t("needsUpdate", { tool })}</p>
+      </Callout>
     );
   }
   if (state === "refused") {
     return (
-      <section class="tool-callout" data-part="tool-callout" data-tone={tone}>
-        <div class="tool-callout-text">
-          <p class="tool-callout-sentence">
-            {rich(t("refused"), { path: <span class="mono">{path}</span> })}
-          </p>
-          <p class="tool-callout-reason">{props.refusedReason ?? t("refusedDefault")}</p>
-          <p class="tool-callout-reason">{t("refusedFix")}</p>
-        </div>
-        <div class="tool-callout-actions">
-          <Button busy={props.scanBusy} onClick={props.onScan}>
+      <Callout
+        tone={tone}
+        actions={
+          <Button icon="refresh" busy={props.scanBusy} onClick={props.onScan}>
             {t("lookAgain")}
           </Button>
-        </div>
-      </section>
+        }
+      >
+        <p class="tool-callout-sentence">{rich(t("refused"), { path: <span class="mono">{path}</span> })}</p>
+        <p class="tool-callout-reason">{props.refusedReason ?? t("refusedDefault")}</p>
+        <p class="tool-callout-reason">{t("refusedFix")}</p>
+      </Callout>
     );
   }
   if (state === "not_installed") {
     return (
-      <section class="tool-callout" data-part="tool-callout" data-tone={tone}>
-        <div class="tool-callout-text">
-          <p class="tool-callout-sentence">{t("notInstalled", { tool, where })}</p>
-        </div>
-      </section>
+      <Callout tone={tone} icon="download">
+        <p class="tool-callout-sentence">{t("notInstalled", { tool, where })}</p>
+      </Callout>
     );
   }
   return (
-    <section class="tool-callout" data-part="tool-callout" data-tone={tone}>
-      <div class="tool-callout-text">
-        <p class="tool-callout-sentence">{t("unchecked", { tool })}</p>
-      </div>
-    </section>
+    <Callout tone={tone} icon="circleDashed">
+      <p class="tool-callout-sentence">{t("unchecked", { tool })}</p>
+    </Callout>
   );
 }
 
-function ToolView(props: { id: string }) {
+function ToolView(props: { id: string; options?: ToolPageOptions }) {
   const { host } = useKit();
   const p = usePrivacy();
   const state = useToolsState();
@@ -396,7 +473,15 @@ function ToolView(props: { id: string }) {
   const test = useToolTest(props.id);
   const agentChoice = useAgentToolsChoice();
   const stepsRef = useRef<HTMLElement>(null);
-  const seen = useSeenAt(state.setup.data);
+  usePageRefresh();
+  const answered = useRefreshSource(
+    "setup",
+    async () => (await state.rescan()) !== undefined,
+    scannedAt(state.setup.data),
+  );
+  useEffect(() => {
+    if (!state.scanBusy) answered(state.scanError === undefined && state.setup.phase === "ready");
+  }, [state.scanBusy, state.scanError, state.setup.phase, answered]);
 
   const setup = state.setup;
   const data = setup.data;
@@ -406,7 +491,7 @@ function ToolView(props: { id: string }) {
     if (setup.phase === "loading" || (data?.scanning && !data.scanned_at)) {
       return (
         <>
-          <PageHead title={t("title")} />
+          <PageHead title={pageTitle("tool")} />
           <StatePane kind="loading" title={t("loading")} />
         </>
       );
@@ -414,7 +499,7 @@ function ToolView(props: { id: string }) {
     if (!data) {
       return (
         <>
-          <PageHead title={t("title")} />
+          <PageHead title={pageTitle("tool")} />
           <StatePane
             kind="failed"
             title={t("failed")}
@@ -426,7 +511,7 @@ function ToolView(props: { id: string }) {
     }
     return (
       <>
-        <PageHead title={t("title")} />
+        <PageHead title={pageTitle("tool")} />
         <StatePane
           kind="empty"
           title={props.id ? t("notFound", { id: props.id }) : t("notFoundUnnamed")}
@@ -436,13 +521,17 @@ function ToolView(props: { id: string }) {
     );
   }
 
+  const local = props.options?.localPage?.(client);
+  if (local !== undefined && local !== null) return <Fragment>{local}</Fragment>;
+
   const name = client.name;
-  const status = toolState(client, isUnchecked(client) && client.installed);
+  const status = state.checking ? "checking" : toolState(client, isUnchecked(client) && client.installed);
   const chip = toolStateChip(status);
   const remote = !onThisMachine(host.address);
   const where = remote ? t("placePluxy") : t("placeThis");
   const path = client.config ? shownPath(client.config, p.on) : "";
-  const stale = Boolean(data?.scanned_at) && (setup.phase === "failed" || Boolean(state.scanError));
+  const lookedAt = scannedAt(data);
+  const stale = lookedAt !== undefined && (setup.phase === "failed" || Boolean(state.scanError));
   const noAccount = state.accounts.phase === "ready" && state.accounts.data?.accounts.length === 0;
   const byPluxy = client.connected_by_pluxy === true;
   const canCoreConnect = Boolean(client.can_connect || byPluxy);
@@ -452,7 +541,7 @@ function ToolView(props: { id: string }) {
   const hasSteps = hasPasteText(client);
   const appOnly = !hasSteps && !canCoreConnect;
   const chosenModel = pickedModel ?? pasteModel;
-  const connectInCallout = status === "needs-update" && canConnect;
+  const connectInCallout = (status === "needs-update" || settingsLeft(client)) && canConnect;
 
   const onConnectDone = (next: RowNote) => {
     setNote(next);
@@ -472,7 +561,8 @@ function ToolView(props: { id: string }) {
       model={chosenModel}
       agentTools={canConnect ? choiceFor(client, agentChoice) : undefined}
       changed={modelChanged}
-      primary={!byPluxy || status === "needs-update"}
+      primary={!byPluxy || status === "needs-update" || modelChanged}
+      dangerDisconnect
       onDone={onConnectDone}
       onChanged={onConnectChanged}
     />
@@ -483,6 +573,16 @@ function ToolView(props: { id: string }) {
   };
 
   const showActions = !appOnly && ((canConnect && !connectInCallout) || status === "configured");
+  const testButton = status === "configured" && (
+    <Button
+      variant={byPluxy ? "secondary" : "primary"}
+      icon="zap"
+      busy={test.busy}
+      onClick={() => void test.run()}
+    >
+      {t("sendTest")}
+    </Button>
+  );
 
   return (
     <article
@@ -498,27 +598,35 @@ function ToolView(props: { id: string }) {
           {t("noAccount")} <a href="#/add-account">{t("addAccount")}</a>
         </Notice>
       )}
-      {stale && <StaleNotice at={seen} error={p.text(state.scanError ?? setup.error)} onRetry={state.scan} />}
+      {stale && (
+        <StaleNotice
+          of={[{ what: "setup" }]}
+          at={lookedAt}
+          error={p.text(state.scanError ?? setup.error)}
+          onRetry={state.scan}
+        />
+      )}
       <header class="tool-hero" data-part="tool-hero">
         <ToolMark id={client.id} name={name} size="large" />
         <div class="tool-hero-text">
           <div class="tool-hero-top">
             <h2 class="tool-hero-name">{name}</h2>
             {client.version && <span class="tool-hero-version muted mono">{client.version}</span>}
-            <StateChip tone={chip.tone}>{chip.word}</StateChip>
           </div>
           <p class="tool-hero-where">
-            <span>{remote ? t("onPluxyComputer") : t("onThisComputer")}</span>
-            {path && (
-              <>
-                {" · "}
-                <span class="mono" title={path}>
-                  {path}
-                </span>
-              </>
-            )}
+            <StateChip tone={chip.tone}>{chip.word}</StateChip>
+            <span class="tool-hero-place">
+              <Icon name={remote ? "server" : "computer"} size={14} />
+              <span>{remote ? t("onPluxyComputer") : t("onThisComputer")}</span>
+            </span>
           </p>
         </div>
+        {showActions && (
+          <div class="tool-actions" data-part="tool-actions">
+            {testButton}
+            {canConnect && !connectInCallout && connectButtons}
+          </div>
+        )}
       </header>
       <ToolCallout
         client={client}
@@ -535,18 +643,12 @@ function ToolView(props: { id: string }) {
         onScrollSteps={scrollToSteps}
         connectActions={connectInCallout ? connectButtons : undefined}
       />
-      {showActions && (
-        <div class="tool-actions" data-part="tool-actions">
-          {canConnect && !connectInCallout && connectButtons}
-          {status === "configured" && (
-            <Button variant={byPluxy ? "quiet" : "primary"} busy={test.busy} onClick={() => void test.run()}>
-              {t("sendTest")}
-            </Button>
-          )}
-        </div>
-      )}
       {note && <NoteLine note={note} />}
+      {client.update && (
+        <ToolUpdateCard key={client.id} client={client} onNote={setNote} onChanged={onConnectChanged} />
+      )}
       {test.outcome && <TestLine outcome={test.outcome} tool={name} />}
+      {status === "configured" && client.key_id && <ToolPageActivity key={client.key_id} client={client} />}
       {canCoreConnect && (
         <ChangesSection
           client={client}
@@ -569,12 +671,18 @@ function ToolView(props: { id: string }) {
       </AgentToolsSection>
       {hasSteps &&
         (canCoreConnect ? (
-          <details class="tool-by-hand card" data-part="tool-by-hand">
+          <details class="tool-by-hand tool-card" data-part="tool-by-hand">
             <summary>
+              <span class="tool-fact-icon" aria-hidden="true">
+                <Icon name="terminal" size={15} />
+              </span>
+              <span class="tool-by-hand-text">
+                <span class="tool-by-hand-title">{t("byHandInstead")}</span>
+                <span class="tool-by-hand-sub">{t("byHandSub")}</span>
+              </span>
               <span class="tool-by-hand-chevron" aria-hidden="true">
                 <Icon name="chevron" size={14} />
               </span>
-              <span>{t("byHandInstead")}</span>
             </summary>
             <div class="tool-by-hand-body">
               <h2 id="tool-by-hand" class="sr-only">
@@ -584,27 +692,25 @@ function ToolView(props: { id: string }) {
             </div>
           </details>
         ) : (
-          <section ref={stepsRef} class="tool-section card" aria-labelledby="tool-by-hand">
-            <h2 id="tool-by-hand">{t("byHandHeading")}</h2>
-            <Steps client={client} made={made} model={pickedModel} onModel={setPickedModel} />
+          <section ref={stepsRef} class="tool-section tool-card" aria-labelledby="tool-by-hand">
+            <header class="tool-card-head">
+              <h2 id="tool-by-hand">{t("byHandHeading")}</h2>
+            </header>
+            <div class="tool-card-body">
+              <Steps client={client} made={made} model={pickedModel} onModel={setPickedModel} />
+            </div>
           </section>
         ))}
-      {appOnly && <p class="tool-app-only muted">{t("appOnly", { tool: name, where })}</p>}
+      {appOnly && (
+        <Callout tone="muted" icon="computer">
+          <p class="tool-app-only">{t("appOnly", { tool: name, where })}</p>
+        </Callout>
+      )}
     </article>
   );
 }
 
 export function ToolPage(props: { options?: ToolPageOptions }) {
   const id = useAddress();
-  const local = id ? props.options?.localPage?.(id) : undefined;
-  if (local !== undefined) return <Fragment key={id}>{local}</Fragment>;
-  return <ToolView key={id} id={id} />;
+  return <ToolView key={id} id={id} options={props.options} />;
 }
-
-export const toolPage = (options?: ToolPageOptions): PageDef => ({
-  id: "tool",
-  under: "tools",
-  title: t("title"),
-  addresses: ["tools/"],
-  render: () => <ToolPage options={options} />,
-});

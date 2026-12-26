@@ -222,3 +222,35 @@ func TestSoonestResetUsesCheckReadings(t *testing.T) {
 	}
 	wantOrder(t, planOrder(h, "m"), "a", "b", "c")
 }
+
+func TestSoonestResetWeighsWhatIsLeft(t *testing.T) {
+	reading := func(fiveHour, weekly float64, reset time.Duration) func(time.Time) *protocol.Quota {
+		return func(now time.Time) *protocol.Quota { return windows(now, fiveHour, time.Hour, weekly, reset) }
+	}
+	for _, c := range []struct {
+		name        string
+		first, last func(time.Time) *protocol.Quota
+	}{
+		{"most of a week left beats a little that resets sooner", reading(0, 10, 3*day), reading(0, 90, 2*day)},
+		{"room now beats a 5-hour window nearly used up", reading(0, 10, 3*day), reading(90, 10, 2*day)},
+		{"the sooner reset, with the same left", reading(0, 50, 2*day), reading(0, 50, 3*day)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h, _ := soonestHarness(t, map[string]func(time.Time) *protocol.Quota{"last": c.last, "first": c.first}, Config{}, accts("last", "first")...)
+			wantOrder(t, planOrder(h, "m"), "first", "last")
+		})
+	}
+}
+
+func TestSoonestResetUsesAWindowThatHasNotStarted(t *testing.T) {
+	h, _ := soonestHarness(t, map[string]func(time.Time) *protocol.Quota{
+		"idle": func(time.Time) *protocol.Quota {
+			return &protocol.Quota{Limits: []protocol.QuotaLimit{{ID: "five_hour", UsedPercent: pct(0), WindowSeconds: 5 * 3600}}}
+		},
+		"busy": func(now time.Time) *protocol.Quota { return windows(now, 50, time.Hour, 50, 5*day) },
+		"spent": func(time.Time) *protocol.Quota {
+			return &protocol.Quota{Limits: []protocol.QuotaLimit{{ID: "five_hour", UsedPercent: pct(100), WindowSeconds: 5 * 3600}}}
+		},
+	}, Config{}, accts("spent", "busy", "unread", "idle")...)
+	wantOrder(t, planOrder(h, "m"), "idle", "busy", "spent", "unread")
+}

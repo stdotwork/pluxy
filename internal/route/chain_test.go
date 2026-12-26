@@ -23,9 +23,9 @@ const (
 func chainAccounts() []Account {
 	claude := []ModelEntry{{Name: "opus"}, {Name: "sonnet"}}
 	return []Account{
-		{ID: "c1", Extension: claudeExt, Models: claude},
-		{ID: "c2", Extension: claudeExt, Models: claude},
-		{ID: "x1", Extension: codexExt, Models: []ModelEntry{{Name: "sol"}}},
+		{ID: "c1", Extension: claudeExt, Kind: protocol.CredentialOAuth, Models: claude},
+		{ID: "c2", Extension: claudeExt, Kind: protocol.CredentialOAuth, Models: claude},
+		{ID: "x1", Extension: codexExt, Kind: protocol.CredentialOAuth, Models: []ModelEntry{{Name: "sol"}}},
 	}
 }
 
@@ -410,10 +410,10 @@ func TestWeightZeroIsLeftOutEverywhere(t *testing.T) {
 	if len(models) != 1 || models[0].Extension != "Y" || !slices.Equal(models[0].Accounts, []string{"y1"}) {
 		t.Errorf("models = %+v, want m on Y with y1", models)
 	}
-	if names := h.r.ModelNames(context.Background(), "X"); len(names) != 0 {
+	if names := h.r.ModelNames(context.Background(), Everyone, "X"); len(names) != 0 {
 		t.Errorf("X's names = %+v, want none", names)
 	}
-	if names := h.r.ModelNames(context.Background(), "Y"); len(names) != 1 || names[0].Public != "m" {
+	if names := h.r.ModelNames(context.Background(), Everyone, "Y"); len(names) != 1 || names[0].Public != "m" {
 		t.Errorf("Y's names = %+v, want m", names)
 	}
 	if p := h.r.Plan(context.Background(), PlanRequest{Model: "m"}); len(p.Order) != 1 || p.Order[0].ID != "y1" {
@@ -720,7 +720,7 @@ func TestCodexNamesKnowChains(t *testing.T) {
 	names := func(chains map[string][]Step) map[string]Name {
 		h := newChainHarness(t, Config{Chains: chains}, chainAccounts()...)
 		got := map[string]Name{}
-		for _, n := range h.r.ModelNames(context.Background(), codexExt) {
+		for _, n := range h.r.ModelNames(context.Background(), Everyone, codexExt) {
 			got[n.Public] = n
 		}
 		return got
@@ -745,14 +745,14 @@ func TestCodexNamesFollowRoutingProvider(t *testing.T) {
 	h := newChainHarness(t, Config{},
 		Account{ID: "c1", Extension: claudeExt, Models: m, Priority: 1, Held: HealthNeedsLogin},
 		Account{ID: "x1", Extension: codexExt, Models: m})
-	if got := h.r.ModelNames(context.Background(), codexExt); len(got) != 0 {
+	if got := h.r.ModelNames(context.Background(), Everyone, codexExt); len(got) != 0 {
 		t.Errorf("Codex names = %+v, want none: routing keeps m on Claude", got)
 	}
 }
 
 func TestChainMovesOnAfterTimeoutsOnOneProvider(t *testing.T) {
 	timedOut := fail(llm.Error{Code: llm.CodeExtensionTimeout, Status: 504, Retryable: true, Scope: llm.ScopeEndpoint, Message: "upstream response header timeout"})
-	accounts := append(chainAccounts(), Account{ID: "c3", Extension: claudeExt, Models: []ModelEntry{{Name: "opus"}}})
+	accounts := append(chainAccounts(), Account{ID: "c3", Extension: claudeExt, Kind: protocol.CredentialOAuth, Models: []ModelEntry{{Name: "opus"}}})
 	h := newChainHarness(t, noBlocks(Config{Chains: opusChain(), Strategy: StrategyFillFirst}), accounts...)
 	for _, id := range []string{"c1", "c2", "c3"} {
 		h.on(id, timedOut)
@@ -768,7 +768,7 @@ func TestTimeoutsEndTheRequestAfterFourAcrossUpstreams(t *testing.T) {
 	ids := []string{"u1", "u2", "u3", "u4", "u5", "u6"}
 	var accounts []Account
 	for _, id := range ids {
-		accounts = append(accounts, Account{ID: id, ProxyURL: "http://proxy-" + id})
+		accounts = append(accounts, Account{ID: id, Kind: protocol.CredentialOAuth, ProxyURL: "http://proxy-" + id})
 	}
 	h := newHarness(t, noBlocks(Config{Strategy: StrategyFillFirst}), accounts...)
 	for _, id := range ids {
@@ -778,4 +778,31 @@ func TestTimeoutsEndTheRequestAfterFourAcrossUpstreams(t *testing.T) {
 		t.Errorf("got %+v, want the last timeout", last)
 	}
 	h.wantAttempts("u1", "u2", "u3", "u4")
+}
+
+func TestAConversationLeavesAPaidKeyOnceAPlanReopens(t *testing.T) {
+	key := &protocol.Credential{Kind: protocol.CredentialAPIKey}
+	signIn := &protocol.Credential{Kind: "oauth"}
+	for _, c := range []struct {
+		name     string
+		first    *protocol.Credential
+		fallback *protocol.Credential
+		want     []string
+	}{
+		{"a key behind a plan", signIn, key, []string{"first", "fallback", "fallback", "first"}},
+		{"a key behind a key", key, key, []string{"first", "fallback", "fallback", "fallback"}},
+		{"a plan behind a plan", signIn, signIn, []string{"first", "fallback", "fallback", "fallback"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t, Config{Chains: map[string][]Step{"m": {{Model: "m", Accounts: []string{"first"}}, {Model: "m", Accounts: []string{"fallback"}}}}},
+				Account{ID: "first", Credential: c.first}, Account{ID: "fallback", Credential: c.fallback})
+			h.on("first", rateLimited(10*time.Minute), ok())
+			talk := Request{LLM: llm.Request{Model: "m"}, Tenant: "t", Session: "s"}
+			h.run(talk)
+			h.run(talk)
+			h.now = h.now.Add(11 * time.Minute)
+			h.run(talk)
+			h.wantAttempts(c.want...)
+		})
+	}
 }

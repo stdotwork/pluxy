@@ -161,6 +161,35 @@ func (t *Task) Install(ctx context.Context, want Unit) (Installed, error) {
 	return res, err
 }
 
+func (t *Task) SetStarts(ctx context.Context, want Unit, on bool) error {
+	have, found, err := t.read()
+	if err != nil {
+		return err
+	}
+	if found && !SameConfig(have.Unit.Config, want.Config) {
+		return &OtherConfigError{Config: have.Unit.Config}
+	}
+	if on {
+		if found && have.Enabled {
+			return nil
+		}
+		return t.register(ctx, want)
+	}
+	if !found {
+		return nil
+	}
+	_, running, err := ReadRunState(LogsDir(want.Config))
+	if err != nil {
+		return err
+	}
+	if !running {
+		_, err := t.Remove(ctx, want.Config)
+		return err
+	}
+	_, err = t.schtasks(ctx, "/Change", "/TN", t.Name, "/DISABLE")
+	return err
+}
+
 func (t *Task) register(ctx context.Context, u Unit) error {
 	data, err := RenderTask(u, t.SID)
 	if err != nil {
@@ -239,22 +268,26 @@ func (t *Task) Remove(ctx context.Context, config string) (Removed, error) {
 }
 
 func (t *Task) Control(ctx context.Context, verb string) error {
-	u, found, err := t.ReadUnit()
+	info, found, err := t.read()
 	if err != nil {
 		return err
 	}
 	if !found {
 		return ErrNotInstalled
 	}
-	switch verb {
-	case "stop":
-		return t.stop(ctx, u)
-	case "restart":
-		if err := t.stop(ctx, u); err != nil {
+	if verb == "stop" {
+		return t.stop(ctx, info.Unit)
+	}
+	if verb != "restart" {
+		if _, running, err := ReadRunState(LogsDir(info.Unit.Config)); err != nil || running {
 			return err
 		}
-	default:
-		if _, running, err := ReadRunState(LogsDir(u.Config)); err != nil || running {
+	}
+	if !info.Enabled {
+		return fmt.Errorf("pluxy's sign-in task %s is turned off. To turn it on again, run: pluxy service install", t.Name)
+	}
+	if verb == "restart" {
+		if err := t.stop(ctx, info.Unit); err != nil {
 			return err
 		}
 	}

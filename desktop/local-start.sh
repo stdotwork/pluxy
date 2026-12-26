@@ -47,6 +47,8 @@ if [ -n "$real" ]; then
   [ -d "$home" ] && [ ! -L "$home" ] || refuse_home "your home folder $home is a link or not a folder"
   [ "$(stat -c %u "$home")" = "$(id -u)" ] || refuse_home "your home folder $home belongs to another user"
 else
+  unset CODEX_HOME CLAUDE_CONFIG_DIR PI_CODING_AGENT_DIR PI_CONFIG_DIR PI_PROFILE OMP_PROFILE
+  unset HERMES_HOME GROK_HOME GEMINI_CLI_HOME CRUSH_GLOBAL_CONFIG T3CODE_HOME
   home="$here/home"
   [ ! -L "$home" ] || refuse "not starting: $home is a link: move it away, and start makes a new home folder there"
   mkdir -p "$home"

@@ -28,6 +28,7 @@ type nativeOnlyRequest struct {
 }
 
 func TestNativeOnlyFrameGivesTheSameRequest(t *testing.T) {
+	t.Parallel()
 	reqs := append(corpusGenerateRequests(t), formatTestRequests(t)...)
 	reqs = append(reqs, nativeOnlyEdgeRequests("a<b>&c\u2028d\u2029e\\ud800f\\u0000g\U0001F600 \\\"q\\\"")...)
 	reqs = append(reqs, nativeOnlyEdgeRequests("a<b>&c\xff\xfeg")...)

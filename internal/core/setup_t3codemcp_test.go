@@ -445,7 +445,7 @@ func TestT3CodeAgentToolsFollowTheProgramCoreRunsFrom(t *testing.T) {
 	}
 	logs := captureLog(t)
 	second := startAgentToolsCoreAt(t, first.cfg, moved)
-	waitForFile(t, first.settings, moved)
+	waitForFile(t, logs, first.settings, moved)
 	deadline := time.Now().Add(10 * time.Second)
 	for !strings.Contains(readFileOr(first.record), moved) && time.Now().Before(deadline) {
 		time.Sleep(50 * time.Millisecond)

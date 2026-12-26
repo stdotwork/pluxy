@@ -6,10 +6,12 @@ import type {
   MeterItem,
   Piece,
   PieceData,
+  PieceShape,
   PieceTone,
   StatData,
 } from "../api/pieces";
 import { resetText } from "../base";
+import { Icon, type IconName } from "../icons";
 import { strings } from "../strings";
 import { formatTime } from "../time";
 import { TimeChart } from "./timeChart";
@@ -24,6 +26,8 @@ const t = strings("extensions.pieces", {
   stale: "Showing the last reading. {reason}",
   used: "{n}% used",
   usedOf: "{used} of {limit}",
+  noQuota: "No quota readings yet.",
+  checkAccounts: "Check accounts",
   nothing: "Nothing to show yet.",
   chartLabel: "{title}: {series}",
   chartSeries: "{label}, {n} points, last {last}",
@@ -418,11 +422,39 @@ function viewOf(piece: Piece): View {
 
 const packageHref = (id: string) => `#/extensions/${id.split("/").map(encodeURIComponent).join("/")}`;
 
-export function PieceCard(props: { piece: Piece; now: number; showPackage?: boolean; detail?: boolean }) {
+const PIECE_ICONS: Record<PieceShape, IconName> = {
+  stat: "activity",
+  meters: "gauge",
+  list: "list",
+  chart: "usage",
+  annotations: "file",
+};
+
+export function PieceCard(props: {
+  piece: Piece;
+  now: number;
+  showPackage?: boolean;
+  detail?: boolean;
+  home?: boolean;
+}) {
   const { piece } = props;
   const view = viewOf(piece);
   const showFrom =
     props.showPackage !== false && piece.package_title !== "" && piece.package_title !== piece.title;
+  const linkToPackage = props.home && !props.detail && view.kind !== "bad";
+  const title = (
+    <h3 class="pc-title">
+      {linkToPackage ? (
+        <a href={packageHref(piece.package)} class="pc-title-link">
+          {piece.title}
+          <Icon name="arrowUpRight" size={13} />
+        </a>
+      ) : (
+        piece.title
+      )}
+    </h3>
+  );
+  const from = showFrom && <span class="pc-from">{t("from", { name: piece.package_title })}</span>;
   return (
     <article
       class="pc"
@@ -433,10 +465,31 @@ export function PieceCard(props: { piece: Piece; now: number; showPackage?: bool
       aria-label={piece.title}
     >
       <header class="pc-head">
-        <h3 class="pc-title">{piece.title}</h3>
-        {showFrom && <span class="pc-from">{t("from", { name: piece.package_title })}</span>}
+        {props.home ? (
+          <>
+            <span class="pc-mark" aria-hidden="true">
+              <Icon name={view.kind === "ok" ? PIECE_ICONS[piece.shape] : "alert"} size={16} />
+            </span>
+            <div class="pc-identity">
+              {title}
+              {from}
+            </div>
+          </>
+        ) : (
+          <>
+            {title}
+            {from}
+          </>
+        )}
       </header>
-      {view.kind === "ok" && <Body data={view.data} title={piece.title} now={props.now} />}
+      {view.kind === "ok" &&
+        (piece.source === "quota.pool" && view.data.shape === "meters" && !view.data.data.items.length ? (
+          <p class="pc-nothing">
+            {t("noQuota")} <a href="#/accounts">{t("checkAccounts")}</a>
+          </p>
+        ) : (
+          <Body data={view.data} title={piece.title} now={props.now} />
+        ))}
       {view.kind === "ok" && view.note && <p class="pc-note-line">{view.note}</p>}
       {view.kind === "bad" &&
         (props.detail ? (

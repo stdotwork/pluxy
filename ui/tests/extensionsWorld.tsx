@@ -256,7 +256,7 @@ export function world(init: WorldInit = {}) {
       };
       return { status: 200, body };
     }
-    if (method === "GET" && path === "/registries") return { status: 200, body: { registries: lists } };
+    if (method === "GET" && path === "/registries") return { status: 200, body: { registries: [...lists] } };
     if (method === "GET" && path === "/packages/updates") {
       const body: UpdatesReply = {
         checked_at: checkedAt,
@@ -499,12 +499,12 @@ export const rowOf = (root: FakeNode, id: string) => {
 export const hasRow = (root: FakeNode, id: string) =>
   withPart(root, "ext-row").some((r) => attribute(r, "data-package") === id);
 export const groupOf = (root: FakeNode, id: string) => {
-  const group = withPart(root, "ext-group").find((g) => attribute(g, "data-group") === id);
+  const group = withPart(root, "ext-purpose").find((g) => attribute(g, "data-purpose") === id);
   if (!group) throw new Error(`no group ${id}`);
   return group;
 };
 export const hasGroup = (root: FakeNode, id: string) =>
-  withPart(root, "ext-group").some((g) => attribute(g, "data-group") === id);
+  withPart(root, "ext-purpose").some((g) => attribute(g, "data-purpose") === id);
 export const tabNamed = (root: FakeNode, name: string) => {
   const found = withPart(root, "view-tab").find((t) => t.textContent === name);
   if (!found) throw new Error(`no tab ${name}`);

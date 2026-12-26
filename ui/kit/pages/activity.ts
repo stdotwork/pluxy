@@ -1,15 +1,22 @@
 import { useCallback, useEffect, useState } from "preact/hooks";
 import { type Account, problem } from "../api";
-import type { UsageBucket, UsageGroup, UsageSummary } from "../api/usage";
+import type { UsageGroup, UsageSummary } from "../api/usage";
 import type { UsageEvent, UsageEventsReply, UsageFilters, UsageLeftOut } from "../api/usageEvents";
 import { csvField } from "../csv";
 import type { Reply } from "../host";
+import { splitHash } from "../nav";
 import { backWhen } from "../parts/account";
+import { coveredByPlan } from "../parts/cost";
 import { type FailureGroup, failureGroupCodes, failureWord, isFailureGroup, stateText } from "../states";
 import { strings } from "../strings";
-import { daysFrom, formatTime } from "../time";
+import { dateText, daysFrom, formatRange, formatTime, hourRange } from "../time";
 
 const t = strings("activity", {
+  windowDay: "{day}, {hours}",
+  windowSpan: "{from} to {to}",
+  windowSince: "since {from}",
+  windowUntil: "before {to}",
+  windowBoth: "{hours}, {days}",
   after: { one: "after {count} other", other: "after {count} others" },
   fallbackNote: "fallback (step {step})",
   succeededAfter: {
@@ -21,13 +28,14 @@ const t = strings("activity", {
   failedOne: "{account} failed: {word}.",
   failedEvery: "Every account pluxy tried failed.",
   noAccount: "No account could take it.",
+  noAccountBack: "No account could take it. {account} is back first, {when}.",
   paused:
     "pluxy paused this AI service after it kept failing, so it sent the request to none of its accounts.",
   noServe: "No account serves {model}.",
   keyRefused: "pluxy did not accept the key this request came with.",
   couldNotSend: "pluxy could not send it to any account: {word}.",
-  coolingBack: "cooling down, back {when}",
-  coolingNoTime: "cooling down",
+  coolingBack: "paused, back {when}",
+  coolingNoTime: "paused",
   exhaustedBack: "limit used up, back {when}",
   exhaustedNoTime: "limit used up",
   paidUsageBack: "plan limit used up and paid extra usage not enabled, back {when}",
@@ -39,7 +47,7 @@ const t = strings("activity", {
   off: "turned off",
   busy: "busy with other requests",
   skipped: "not reached before the request gave up",
-  otherPool: "other kind of access, not used unless a fallback names it",
+  otherPool: "not used, because pluxy moves between a subscription and an API key only in a fallback",
   notTried: "not tried",
   backupNote: "backup",
   whyPinned: "The request asked for {account} by name.",
@@ -48,18 +56,19 @@ const t = strings("activity", {
   whyFirst: "{account} comes first in its provider's account order.",
   whyBackup:
     "{account} is a backup in its provider's account order: no account above it could take the request then.",
-  whyOnlyFree: "{account} was the only account in the first group that could take it then.",
-  whyRoundRobin: "It was {account}'s turn: the accounts in the first group take turns.",
-  whyWeighted: "{account} was next by weight: the first group splits requests by weight.",
+  whyOnlyFree: "No other account that goes first could take it then, so pluxy used {account}.",
+  whyRoundRobin: "The accounts that go first take turns, and {account} was next.",
+  whyWeighted: "The accounts that go first share requests by weight, and {account} was next.",
   whyFillFirst:
-    "{account} is the first account in the first group that could take it: the group fills one first.",
-  whyLeastActive: "{account} had the fewest requests running in the first group.",
-  whySoonestReset: "{account}'s limit resets soonest in the first group, so pluxy spends it first.",
+    "pluxy uses one account until it runs out, then the next, and {account} was the first that could take it.",
+  whyLeastActive: "Of the accounts that go first, {account} had the fewest requests running.",
+  whySoonestReset:
+    "Of the accounts that go first, pluxy picks the one with the most to spare before its limit resets, and {account} was next.",
   decisionTry: "{account}: {word}",
   decisionNone: "Tried {tried}. No account answered.",
   decisionThen: "Tried {tried}. Then {account} answered in {time}.",
   decisionAnswered: "{account} answered in {time}.",
-  detourLater: "5th or later",
+  detourLater: "5th try or later",
   detourFallback: "fallback {step}",
   detourBackup: "via backup",
   hotspotSome: "{count} of the {total} failed requests asked for {model}.",
@@ -90,16 +99,32 @@ const t = strings("activity", {
 
 export interface Filters {
   failed: boolean;
+  slow: boolean;
   reason?: FailureGroup;
   provider: string;
   account: string;
   model: string;
   key: string;
   device: string;
+  within?: Within;
+  since?: string;
+  until?: string;
+  at?: WeekHour;
+}
+
+export const WITHIN = ["today", "7d", "30d"] as const;
+export type Within = (typeof WITHIN)[number];
+
+export const SLOW_MS = 20_000;
+
+export interface WeekHour {
+  weekday: number;
+  hour: number;
 }
 
 export const NO_FILTERS: Filters = {
   failed: false,
+  slow: false,
   provider: "",
   account: "",
   model: "",
@@ -110,6 +135,25 @@ export const NO_FILTERS: Filters = {
 export const PICKED = ["provider", "account", "model", "key", "device"] as const;
 export type Picked = (typeof PICKED)[number];
 
+const HOUR_MS = 3_600_000;
+const WEEK_HOUR = /^([0-6])-(\d|1\d|2[0-3])$/;
+
+const weekHourOf = (value: string | null): WeekHour | undefined => {
+  const found = WEEK_HOUR.exec(value ?? "");
+  return found ? { weekday: Number(found[1]), hour: Number(found[2]) } : undefined;
+};
+
+const momentOf = (value: string | null): string | undefined =>
+  value && !Number.isNaN(Date.parse(value)) ? value : undefined;
+
+const WINDOW = ["within", "since", "until", "at"] as const;
+export const NO_WINDOW: Pick<Filters, (typeof WINDOW)[number]> = {
+  within: undefined,
+  since: undefined,
+  until: undefined,
+  at: undefined,
+};
+
 export function filtersOf(query: URLSearchParams): Filters {
   const failed = query.get("failed");
   const reason = query.get("reason") ?? "";
@@ -117,30 +161,103 @@ export function filtersOf(query: URLSearchParams): Filters {
   return {
     failed: known !== undefined || failed === "1" || failed === "true",
     reason: known,
+    slow: query.get("slow") === "1",
+    within: WITHIN.find((w) => w === query.get("when")),
     provider: query.get("provider") ?? "",
     account: query.get("account") ?? "",
     model: query.get("model") ?? "",
     key: query.get("key") ?? "",
     device: query.get("device") ?? "",
+    since: momentOf(query.get("since")),
+    until: momentOf(query.get("until")),
+    at: weekHourOf(query.get("at")),
   };
 }
 
-export function queryOf(f: Filters, trace?: string): string {
+export function queryOf(f: Filters): string {
   const q = new URLSearchParams();
   if (f.failed) q.set("failed", "1");
   if (f.failed && f.reason) q.set("reason", f.reason);
+  if (f.slow) q.set("slow", "1");
+  if (f.within) q.set("when", f.within);
   for (const key of PICKED) if (f[key]) q.set(key, f[key]);
-  if (trace) q.set("trace", trace);
+  if (f.since) q.set("since", f.since);
+  if (f.until) q.set("until", f.until);
+  if (f.at) q.set("at", `${f.at.weekday}-${f.at.hour}`);
   return q.toString();
 }
 
-export const hasFilters = (f: Filters) => f.failed || PICKED.some((k) => f[k] !== "");
+export const hasWindow = (f: Filters) => WINDOW.some((k) => f[k] !== undefined);
+export const hasFilters = (f: Filters) =>
+  f.failed || f.slow || PICKED.some((k) => f[k] !== "") || hasWindow(f);
+
+export const requestsHref = (by: Partial<Filters>): string => {
+  const query = queryOf({ ...NO_FILTERS, ...by });
+  return query ? `#/requests?${query}` : "#/requests";
+};
+
+const spanWord = (from: string | undefined, to: string | undefined, now: number): string | undefined => {
+  const [since, until] = [from && Date.parse(from), to && Date.parse(to)];
+  if (since && until) {
+    const day = formatTime(since, "day");
+    if (until - since === HOUR_MS) return t("windowDay", { day, hours: hourRange(since) });
+    const nextDay = daysFrom(until, since);
+    if (nextDay <= 1 && until - since > 22 * HOUR_MS) return day;
+    return nextDay === 0
+      ? t("windowDay", { day, hours: formatRange(since, until) })
+      : t("windowSpan", { from: dateText(since, now), to: dateText(until - 1, now) });
+  }
+  if (since) return t("windowSince", { from: dateText(since, now) });
+  return until ? t("windowUntil", { to: dateText(until, now) }) : undefined;
+};
+
+export function weekHourName(weekday: number, hour: number): string {
+  const day = new Date(2026, 1, 1 + weekday);
+  return t("windowDay", {
+    day: formatTime(day, "weekday"),
+    hours: hourRange(new Date(2026, 1, 1 + weekday, hour)),
+  });
+}
+
+export function windowName(f: Filters, now = Date.now()): string | undefined {
+  const days = spanWord(f.since, f.until, now);
+  if (!f.at) return days;
+  const hours = weekHourName(f.at.weekday, f.at.hour);
+  return days ? t("windowBoth", { hours, days }) : hours;
+}
+
+export const hereZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
+export interface Wanted {
+  trace: string;
+  seq?: number;
+}
+
+export function wantedOf(query: URLSearchParams): Wanted | undefined {
+  const trace = query.get("trace") ?? "";
+  const seq = Number(query.get("seq"));
+  if (Number.isSafeInteger(seq) && seq > 0) return { trace, seq };
+  return trace ? { trace } : undefined;
+}
+
+export function withRequest(query: string, event?: Pick<UsageEvent, "id" | "seq">): string {
+  const q = new URLSearchParams(query);
+  q.delete("trace");
+  q.delete("seq");
+  if (event?.id) q.set("trace", event.id);
+  if (event) q.set("seq", String(event.seq));
+  return q.toString();
+}
+
+export const isWanted = (e: UsageEvent, wanted: Wanted): boolean =>
+  (wanted.seq === undefined || e.seq === wanted.seq) && (!wanted.trace || e.id === wanted.trace);
 
 export const searchOf = (query: URLSearchParams): string => query.get("q") ?? "";
 
 export function withSearch(query: string, search: string): string {
   const q = new URLSearchParams(query);
   if (search.trim() !== "") q.set("q", search);
+  else q.delete("q");
   return q.toString();
 }
 
@@ -174,36 +291,47 @@ export function accountValue(value: string, accounts: Account[] | undefined): st
   return accounts?.find((x) => x.id === value || x.public_id === value)?.id ?? value;
 }
 
-export function coreFilters(f: Filters, accounts?: Account[], since = ""): UsageFilters {
+export function withinSince(within: Within, now = new Date()): string {
+  const back = within === "today" ? 0 : within === "7d" ? 6 : 29;
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - back).toISOString();
+}
+
+export function coreFilters(f: Filters, accounts?: Account[]): UsageFilters {
   return {
-    since,
+    since: f.within ? withinSince(f.within) : f.since,
+    until: f.within ? undefined : f.until,
+    weekday: f.at && String(f.at.weekday),
+    hour: f.at && String(f.at.hour),
+    zone: f.at && hereZone(),
     model: f.model,
     provider: f.provider,
     account: f.account ? accountValue(f.account, accounts) : "",
     key_id: f.key,
     device: f.device,
     failed: f.failed ? "true" : "",
+    min_wait_ms: f.slow ? String(SLOW_MS) : "",
     error_code: f.failed && f.reason ? failureGroupCodes(f.reason).join(",") : "",
   };
 }
 
-export function useAddressQuery(): [URLSearchParams, (query: string) => void] {
+export function useAddressQuery(address: string): [URLSearchParams, (query: string) => void] {
   const read = () => {
-    const at = location.hash.indexOf("?");
-    return new URLSearchParams(at < 0 ? "" : location.hash.slice(at + 1));
+    const { path, query } = splitHash(location.hash);
+    return path === address ? new URLSearchParams(query) : undefined;
   };
-  const [query, setQuery] = useState(read);
+  const [query, setQuery] = useState(() => read() ?? new URLSearchParams());
   useEffect(() => {
-    const onHash = () => setQuery(read());
+    const onHash = () => setQuery((shown) => read() ?? shown);
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
-  }, []);
-  const write = useCallback((next: string) => {
-    const at = location.hash.indexOf("?");
-    const path = at < 0 ? location.hash : location.hash.slice(0, at);
-    history.replaceState(null, "", `${path || "#/requests"}${next ? `?${next}` : ""}`);
-    setQuery(new URLSearchParams(next));
-  }, []);
+  }, [address]);
+  const write = useCallback(
+    (next: string) => {
+      history.replaceState(null, "", `#/${address}${next ? `?${next}` : ""}`);
+      setQuery(new URLSearchParams(next));
+    },
+    [address],
+  );
   return [query, write];
 }
 
@@ -214,12 +342,24 @@ export interface Story {
   leftOut: { account: string; text: string }[];
   reason?: { text: string; order: boolean };
   noServe?: boolean;
-  next?: { kind: "account"; account: string } | { kind: "log" };
+  given?: string;
+  next?: { kind: "account"; account: string } | { kind: "signIn"; accounts: string[] } | { kind: "log" };
 }
 
-export function leftOutText(l: UsageLeftOut, now = Date.now()): string {
+const backAt = (l: UsageLeftOut, now: number) => {
   const until = l.until ? Date.parse(l.until) : Number.NaN;
-  const back = !Number.isNaN(until) && until > now ? backWhen(until, now) : undefined;
+  return until > now ? until : undefined;
+};
+
+const LAST_IN_LINE: readonly string[] = ["disabled", "other_pool"];
+
+const leftOutOrder = (now: number) => (a: UsageLeftOut, b: UsageLeftOut) =>
+  LAST_IN_LINE.indexOf(a.state) - LAST_IN_LINE.indexOf(b.state) ||
+  (backAt(a, now) ?? Number.MAX_VALUE) - (backAt(b, now) ?? Number.MAX_VALUE);
+
+export function leftOutText(l: UsageLeftOut, now = Date.now()): string {
+  const until = backAt(l, now);
+  const back = until === undefined ? undefined : backWhen(until, now);
   switch (l.state) {
     case "cooling":
       return back ? t("coolingBack", { when: back }) : t("coolingNoTime");
@@ -320,6 +460,8 @@ export function whyOf(e: UsageEvent, name: (account: string) => string, now = Da
   }
   story.note = notes.join(", ") || undefined;
   const paused = e.error_code === "provider_paused";
+  const leftOut = [...(e.left_out ?? [])].sort(leftOutOrder(now));
+  if (tried.length > 0 && e.error_code !== "cancelled") story.given = e.error;
   if (tried.length === 1) {
     const only = tried[0];
     if (only) {
@@ -329,8 +471,15 @@ export function whyOf(e: UsageEvent, name: (account: string) => string, now = Da
     lines.push(t("failedEvery"));
   } else if (paused) {
     say(t("paused"));
-  } else if (e.left_out && e.left_out.length > 0) {
-    say(t("noAccount"));
+  } else if (leftOut.length > 0) {
+    const timed = leftOut.filter((l) => backAt(l, now) !== undefined);
+    const until = timed[0] && backAt(timed[0], now);
+    const someBack = leftOut.some((l) => l.until && backAt(l, now) === undefined);
+    say(
+      timed[0] && until !== undefined && timed.length > 1 && !someBack
+        ? t("noAccountBack", { account: name(timed[0].account), when: backWhen(until, now) })
+        : t("noAccount"),
+    );
   } else if (e.error_code === "not_found") {
     say(t("noServe", { model: e.model }));
     story.noServe = true;
@@ -338,15 +487,19 @@ export function whyOf(e: UsageEvent, name: (account: string) => string, now = Da
     say(t("keyRefused"));
   } else {
     say(t("couldNotSend", { word: failureWord(e) }));
+    story.given = e.error;
   }
   if (paused && tried.length > 0) say(t("paused"));
-  story.leftOut = (e.left_out ?? []).map((l) => ({ account: name(l.account), text: leftOutText(l, now) }));
+  story.leftOut = leftOut.map((l) => ({ account: name(l.account), text: leftOutText(l, now) }));
   const last = tried[tried.length - 1];
-  story.next = last ? { kind: "account", account: last.account } : { kind: "log" };
+  const signedOut = leftOut.filter((l) => l.state === "needs_login").map((l) => l.account);
+  if (last) story.next = { kind: "account", account: last.account };
+  else if (signedOut.length > 0) story.next = { kind: "signIn", accounts: signedOut };
+  else story.next = { kind: "log" };
   return story;
 }
 
-const lower = (word: string) => word.charAt(0).toLowerCase() + word.slice(1);
+export const lower = (word: string) => word.charAt(0).toLowerCase() + word.slice(1);
 
 export function decisionOf(
   e: Pick<UsageEvent, "failed" | "account" | "tried" | "status">,
@@ -366,7 +519,7 @@ export function decisionOf(
     : t("decisionAnswered", { account: name(winner), time: took });
 }
 
-const ORDINALS = ["2nd", "3rd", "4th"];
+const ORDINALS = ["2nd try", "3rd try", "4th try"];
 
 export function detourOf(e: UsageEvent): string | undefined {
   if (e.failed) return undefined;
@@ -456,8 +609,8 @@ export function csvOf(events: UsageEvent[]): string {
       e.tokens?.total_tokens ?? "",
       e.id ?? "",
       e.ttft_ms ?? "",
-      e.account_kind === "oauth" ? "" : (e.cost_usd ?? ""),
-      e.account_kind === "oauth" ? (e.cost_usd ?? "") : "",
+      coveredByPlan(e) ? "" : (e.cost_usd ?? ""),
+      coveredByPlan(e) ? (e.cost_usd ?? "") : "",
     ]),
   ];
   return `${rows.map((row) => row.map(csvField).join(",")).join("\r\n")}\r\n`;
@@ -468,87 +621,37 @@ export function csvName(now = new Date()): string {
   return `pluxy-requests-${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}.csv`;
 }
 
-export type Range = "24h" | "7d" | "30d";
+const two = (n: number) => String(n).padStart(2, "0");
 
-export const rangeDays = (range: Range) => (range === "7d" ? 7 : range === "30d" ? 30 : 0);
+export const dayValue = (day: Date): string =>
+  `${day.getFullYear()}-${two(day.getMonth() + 1)}-${two(day.getDate())}`;
 
-export const usageSince = (range: Range, _now?: Date): string => range;
-
-export function rangeStart(range: Range, now = new Date()): Date {
-  const hours = range === "24h" ? 24 : rangeDays(range) * 24;
-  return new Date(now.getTime() - hours * 3_600_000);
-}
-
-export interface Bar {
-  start: Date;
-  requests: number;
-  failed: number;
-  tokens: number;
-  cost: number;
-  subscription: number;
-}
-
-export function hourBars(series: UsageBucket[]): Bar[] {
-  return series.map((b) => ({
-    start: new Date(b.start),
-    requests: b.requests,
-    failed: b.failure_count,
-    tokens: b.total_tokens,
-    cost: b.cost_usd ?? 0,
-    subscription: b.subscription_cost_usd ?? 0,
-  }));
-}
-
-export function localDays(series: UsageBucket[], days: number, now = new Date()): Bar[] {
-  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const firstAt = new Date(now.getTime() - days * 86_400_000);
-  const start = new Date(firstAt.getFullYear(), firstAt.getMonth(), firstAt.getDate());
-  const bars: Bar[] = [];
-  for (
-    let d = start;
-    d.getTime() <= end.getTime();
-    d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)
-  ) {
-    bars.push({
-      start: d,
-      requests: 0,
-      failed: 0,
-      tokens: 0,
-      cost: 0,
-      subscription: 0,
-    });
-  }
-  const first = bars[0]?.start.getTime() ?? 0;
-  for (const b of series) {
-    const at = new Date(Math.max(Date.parse(b.start), first));
-    const day = new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
-    const bar = bars.find((x) => x.start.getTime() === day);
-    if (!bar) continue;
-    bar.requests += b.requests;
-    bar.failed += b.failure_count;
-    bar.tokens += b.total_tokens;
-    bar.cost += b.cost_usd ?? 0;
-    bar.subscription += b.subscription_cost_usd ?? 0;
-  }
-  return bars;
+export function dayFrom(value: string | null, now = new Date()): Date | undefined {
+  const [year, month, date] = (value ?? "").split("-").map(Number);
+  if (!year || !month || !date) return undefined;
+  const day = new Date(year, month - 1, date);
+  return dayValue(day) === value && day <= now ? day : undefined;
 }
 
 export const FIND_PAGE = 1000;
 export const FIND_PAGES = 10;
 
 export type Found =
-  | { rows: UsageEvent[]; more: boolean; found: boolean }
-  | { error: string }
-  | { unauthorized: true };
+  { rows: UsageEvent[]; more: boolean; found: boolean } | { error: string } | { unauthorized: true };
 
 export async function readDownTo(
-  trace: string,
+  wanted: Wanted,
   show: number,
   read: (before: number, limit: number) => Promise<Reply<UsageEventsReply>>,
 ): Promise<Found> {
   const all: UsageEvent[] = [];
   let before = 0;
   let more = false;
+  const downTo = (at: number): Found => ({
+    rows: all.slice(0, at + 1),
+    more: more || at < all.length - 1,
+    found: true,
+  });
   for (let page = 0; page < FIND_PAGES; page++) {
     const r = await read(before, FIND_PAGE);
     if (r.status === 401) return { unauthorized: true };
@@ -556,11 +659,13 @@ export async function readDownTo(
     if (why !== undefined || !r.body) return { error: why ?? "" };
     all.push(...r.body.events);
     more = r.body.more;
-    const at = all.findIndex((e) => e.id === trace);
-    if (at >= 0) return { rows: all.slice(0, at + 1), more: more || at < all.length - 1, found: true };
+    const at = all.findIndex((e) => isWanted(e, wanted));
+    if (at >= 0) return downTo(at);
     if (!more || r.body.events.length === 0) break;
     before = r.body.next;
   }
+  const traced = wanted.trace ? all.findIndex((e) => e.id === wanted.trace) : -1;
+  if (traced >= 0) return downTo(traced);
   return { rows: all.slice(0, show), more: more || all.length > show, found: false };
 }
 

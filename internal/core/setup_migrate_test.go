@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/internal/keptfile"
 )
 
 const olderFormats = "testdata/older"
@@ -324,7 +326,7 @@ func TestRoutingFileWithNoVersionIsSavedAsVersion1(t *testing.T) {
 	if len(doc.Blocks) != 2 || doc.Blocks[0].Account != "acc-1" && doc.Blocks[1].Account != "acc-1" {
 		t.Errorf("the blocks the old file held are %+v after the migration, want both kept", doc.Blocks)
 	}
-	if _, err := os.Stat(file + ".bad"); !os.IsNotExist(err) {
+	if _, err := os.Stat(keptfile.Aside(file)); !os.IsNotExist(err) {
 		t.Errorf("the old file was moved aside as unreadable: %v", err)
 	}
 }

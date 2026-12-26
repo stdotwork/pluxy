@@ -42,7 +42,7 @@ func TestPanelcoreDemo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(tailscaleOnPath, testenv.Exe("tailscale")), fakeTailscale, 0o755); err != nil {
+	if err := testenv.WriteProgram(filepath.Join(tailscaleOnPath, testenv.Exe("tailscale")), fakeTailscale); err != nil {
 		t.Fatal(err)
 	}
 	env := slices.DeleteFunc(append(os.Environ(), testHomeEnv(home)...), func(kv string) bool {

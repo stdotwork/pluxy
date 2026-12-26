@@ -4,7 +4,7 @@ import { openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
-const THEMES = ["", "pluxy/terminal", "pluxy/paper"] as const;
+const THEMES = ["", "pluxy/terminal", "pluxy/paper", "pluxy/atelier", "pluxy/midnight"] as const;
 const APPEARANCES = ["light", "dark"] as const;
 const AA = 4.5;
 
@@ -45,12 +45,12 @@ for (const theme of THEMES) {
       expect(await unreadable(page, ".activity-day-heading, .activity-end")).toEqual([]);
     });
 
-    test(`the Usage chart's labels, readout and legend are readable: ${name}`, async ({ page }) => {
+    test(`the Usage chart's labels, legend and facts are readable: ${name}`, async ({ page }) => {
       await open(page, theme, appearance, "usage");
       expect(
         await unreadable(
           page,
-          ".usage-chart .chart-label, .usage-readout, .usage-chart .chart-legend, .usage-step",
+          ".usage-panel .ch-tick-value, .usage-panel .ch-legend-item, .usage-facts span",
         ),
       ).toEqual([]);
     });
@@ -60,14 +60,21 @@ for (const theme of THEMES) {
       expect(
         await unreadable(
           page,
-          ".usage-tile-label, .usage-tile-value, .usage-tile-sub, .usage-percent, .usage-breakdown td[data-failed]",
+          ".usage-tile-label, .usage-tile-value, .usage-tile-sub, .usage-percent, .usage-breakdown td[data-failed], .usage-soft, .usage-card header p, .usage-mover-percent span",
         ),
       ).toEqual([]);
     });
 
-    test(`the Requests list's chips and headings are readable: ${name}`, async ({ page }) => {
+    test(`the Requests list's headings, counts and failures are readable: ${name}`, async ({ page }) => {
       await open(page, theme, appearance, "requests");
-      expect(await unreadable(page, ".word-chip, .requests-table thead th, .req-time")).toEqual([]);
+      expect(
+        await unreadable(
+          page,
+          ["thead th", "td", ".req-count", ".req-reason", ".activity-day-meta"]
+            .map((part) => `[data-part="requests-table"] ${part}`)
+            .join(", "),
+        ),
+      ).toEqual([]);
     });
 
     test(`the Logs warning and error lines are readable: ${name}`, async ({ page }) => {
@@ -84,7 +91,7 @@ for (const theme of THEMES) {
           },
         }),
       );
-      await open(page, theme, appearance, "settings/logging/log");
+      await open(page, theme, appearance, "logs");
       expect(
         await unreadable(
           page,

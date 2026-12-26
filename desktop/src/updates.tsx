@@ -1,23 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { StateChip } from "../../ui/kit/base";
 import type { Reply } from "../../ui/kit/host";
 import { Phases, SettingRow } from "../../ui/kit/parts";
 import type { PageDef } from "../../ui/kit/shell";
 import { rich, strings } from "../../ui/kit/strings";
 import { formatTime } from "../../ui/kit/time";
-import {
-  Badge,
-  Button,
-  Choices,
-  Notice,
-  PageHead,
-  useKit,
-  useLoad,
-  useThemeState,
-  when,
-} from "../../ui/kit/ui";
+import { Button, Choices, Notice, PageHead, useKit, useLoad, useThemeState, when } from "../../ui/kit/ui";
 import { Section } from "./clientPage";
+import { VersionList } from "./connection";
+import { quitStops } from "./connectionCopy";
 import { type Connection, reply } from "./host";
 import { Details, Intro, TextField } from "./pageBits";
 
@@ -101,11 +94,12 @@ const t = strings("updates", {
   noneOnChannel: "No release on this channel",
   unknown: "Unknown",
   published: "Published {date}",
-  managed: "Updated together with this app.",
+  managed: "This app runs pluxy. Switching versions restarts it.",
+  installedHere: "Versions of pluxy on this computer",
   local: "Runs on its own; update it where you installed it.",
   remote: "Runs on {host}; update it there.",
   notConnected: "Not connected",
-  cannotUpdate: "This copy of the app cannot update itself.",
+  cannotUpdate: "This copy of the app cannot update itself. Install the new package to update it.",
   appUpdate: "App update",
   ready: "Version {version} is ready to install.",
   updateNow: "Update now",
@@ -122,7 +116,6 @@ const t = strings("updates", {
   cancelled: "Download cancelled",
   cancel: "Cancel download",
   goBack: "Go back to {version}…",
-  goBackAbout: "Versions this app had before. Going back asks you to confirm.",
   noDownload: "Version {version} has no download for this computer.",
   notesFor: "Release notes for {version}",
   show: "Show",
@@ -186,6 +179,10 @@ function phaseText(task: AppUpdateView["task"]): string {
     : t("downloadingUnknown", { done: megabytes(task.downloaded) });
 }
 
+function updating(task: AppUpdateView["task"]) {
+  return task.phase !== "idle" && task.phase !== "failed" && task.phase !== "cancelled";
+}
+
 function AppUpdate(props: {
   update: AppUpdateView;
   check: number;
@@ -196,7 +193,7 @@ function AppUpdate(props: {
   const task = u.task;
   const call = (command: string, args?: Record<string, unknown>) =>
     invoke(command, args).catch((e) => props.onError(String(e)));
-  const busy = task.phase !== "idle" && task.phase !== "failed" && task.phase !== "cancelled";
+  const busy = updating(task);
   const more = updateHasMore(u);
   return (
     <div
@@ -249,26 +246,23 @@ function AppUpdate(props: {
               </div>
             )}
             {u.rollback.length > 0 && (
-              <>
-                <p class="muted">{t("goBackAbout")}</p>
-                <div class="actions">
-                  {u.rollback.map((p) => (
-                    <span
-                      key={p.version}
-                      data-part="app-rollback"
-                      data-version={p.version}
-                      data-sha256={p.sha256}
+              <div class="actions">
+                {u.rollback.map((p) => (
+                  <span
+                    key={p.version}
+                    data-part="app-rollback"
+                    data-version={p.version}
+                    data-sha256={p.sha256}
+                  >
+                    <Button
+                      disabled={busy}
+                      onClick={() => call("app_update_rollback", { version: p.version, sha256: p.sha256 })}
                     >
-                      <Button
-                        disabled={busy}
-                        onClick={() => call("app_update_rollback", { version: p.version, sha256: p.sha256 })}
-                      >
-                        {t("goBack", { version: p.version })}
-                      </Button>
-                    </span>
-                  ))}
-                </div>
-              </>
+                      {t("goBack", { version: p.version })}
+                    </Button>
+                  </span>
+                ))}
+              </div>
             )}
           </div>
         </Section>
@@ -437,13 +431,13 @@ function VersionRow(props: {
 }) {
   const l = props.view.latest;
   const status = !props.sourceSet ? undefined : !props.checked ? (
-    <Badge tone={props.failed ? "danger" : "muted"}>
+    <StateChip tone={props.failed ? "bad" : "muted"}>
       {props.failed ? t("checkFailed") : t("notChecked")}
-    </Badge>
+    </StateChip>
   ) : l?.newer === true ? (
-    <Badge tone="warn">{t("available", { version: l.version })}</Badge>
+    <StateChip tone="warn">{t("available", { version: l.version })}</StateChip>
   ) : l?.newer === false ? (
-    <Badge tone="ok">{t("upToDate")}</Badge>
+    <StateChip tone="good">{t("upToDate")}</StateChip>
   ) : undefined;
   const published = l && when(l.published);
   return (
@@ -453,7 +447,7 @@ function VersionRow(props: {
       data-installed={props.view.installed ?? ""}
       data-latest={l?.version ?? ""}
     >
-      <SettingRow name={props.name} description={props.about}>
+      <SettingRow name={props.name} note={props.about}>
         <div class="version-facts">
           <span class="version-line">
             {props.installed ? (
@@ -462,14 +456,14 @@ function VersionRow(props: {
               <span class="mono">{props.view.installed ?? t("unknown")}</span>
             )}
             {status}
-            {props.fit && <Badge tone="warn">{props.fit}</Badge>}
+            {props.fit && <StateChip tone="warn">{props.fit}</StateChip>}
           </span>
           {props.sourceSet && props.checked && (
             <span class="version-latest muted">
               {l ? (
                 <>
                   {l.newer == null && <span>{t("latest", { version: l.version })}</span>}
-                  {l.channel === "preview" && <Badge tone="muted">{t("preview")}</Badge>}
+                  {l.channel === "preview" && <span>{t("preview")}</span>}
                   {published && <span>{rich(t("published", { date: "{date}" }), { date: published })}</span>}
                 </>
               ) : (
@@ -513,7 +507,7 @@ function pluxyAbout(c: Connection): string {
 export function UpdatesPage(props: { connection: Connection }) {
   const { mismatch } = useKit();
   const themes = useThemeState();
-  const loaded = useLoad(readBoth);
+  const loaded = useLoad("updates", readBoth);
   const [view, setView] = useState<ReleaseView>();
   const [update, setUpdate] = useState<AppUpdateView>();
   const [busy, setBusy] = useState(false);
@@ -564,6 +558,7 @@ export function UpdatesPage(props: { connection: Connection }) {
   const check = async () => {
     setChecking(true);
     setCheckError(undefined);
+    setUpdateError(undefined);
     try {
       setView(await invoke<ReleaseView>("release_check"));
     } catch (e) {
@@ -603,7 +598,11 @@ export function UpdatesPage(props: { connection: Connection }) {
         title={t("title")}
         actions={
           <span data-part="release-check">
-            <Button variant="primary" disabled={busy || checking || !v?.source} onClick={check}>
+            <Button
+              variant="primary"
+              disabled={busy || checking || !v?.source || (u && updating(u.task))}
+              onClick={check}
+            >
               {checking ? t("checking") : t("check")}
             </Button>
           </span>
@@ -664,8 +663,13 @@ export function UpdatesPage(props: { connection: Connection }) {
                   failed={!!v.problem}
                 />
               </Section>
-              <AppUpdate update={u} check={checks} managed={c.mode === "managed"} onError={setUpdateError} />
+              <AppUpdate update={u} check={checks} managed={quitStops(c)} onError={setUpdateError} />
               {updateError && <Notice tone="danger">{updateError}</Notice>}
+              {c.mode === "managed" && (
+                <Section title={t("installedHere")}>
+                  <VersionList connection={c} updates disabled={updating(u.task)} />
+                </Section>
+              )}
               <ReleaseNotes
                 view={v.app}
                 channel={v.channel}

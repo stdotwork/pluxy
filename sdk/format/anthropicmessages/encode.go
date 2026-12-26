@@ -98,14 +98,42 @@ func turnOf(it llm.Item, i int) string {
 }
 
 type outMessage struct {
-	role     string
-	turn     string
-	content  []json.RawMessage
-	paths    []string
-	path     string
-	raw      json.RawMessage
-	changed  bool
-	joinNext bool
+	role        string
+	turn        string
+	content     []json.RawMessage
+	paths       []string
+	path        string
+	raw         json.RawMessage
+	changed     bool
+	calls       bool
+	onlyResults bool
+}
+
+func continued(msgs []*outMessage, it llm.Item, role, turn string) *outMessage {
+	n := len(msgs)
+	if n == 0 {
+		return nil
+	}
+	last := msgs[n-1]
+	if last.role == role && last.turn == turn {
+		return last
+	}
+	if it.Origin == nil || it.Origin.Format == format {
+		return nil
+	}
+	if it.Type == llm.ItemTypeToolResult && last.onlyResults {
+		return last
+	}
+	if role != llm.RoleAssistant || it.Origin.Format != llm.FormatOpenAIResponses {
+		return nil
+	}
+	for n > 0 && msgs[n-1].role == roleSystem {
+		n--
+	}
+	if n > 0 && msgs[n-1].role == role && (msgs[n-1] == last || msgs[n-1].calls) {
+		return msgs[n-1]
+	}
+	return nil
 }
 
 func EncodeRequest(req llm.Request) ([]byte, []llm.Loss, error) {
@@ -351,14 +379,16 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 		raw  json.RawMessage
 	}
 	var pendingCC []pendingCacheControl
-	add := func(role, turn, path string, block json.RawMessage) {
-		if n := len(msgs); n > 0 && msgs[n-1].role == role && (msgs[n-1].turn == turn || msgs[n-1].joinNext) {
-			msgs[n-1].joinNext = false
-			msgs[n-1].content = append(msgs[n-1].content, block)
-			msgs[n-1].paths = append(msgs[n-1].paths, path)
-			return
+	add := func(it llm.Item, role, turn, path string, block json.RawMessage) {
+		m := continued(msgs, it, role, turn)
+		if m == nil {
+			m = &outMessage{role: role, turn: turn, path: turn, onlyResults: true}
+			msgs = append(msgs, m)
 		}
-		msgs = append(msgs, &outMessage{role: role, turn: turn, path: turn, content: []json.RawMessage{block}, paths: []string{path}})
+		m.content = append(m.content, block)
+		m.paths = append(m.paths, path)
+		m.calls = m.calls || it.Type == llm.ItemTypeToolCall
+		m.onlyResults = m.onlyResults && it.Type == llm.ItemTypeToolResult
 	}
 	claude := caps.Claude
 	for i, it := range req.Items {
@@ -392,13 +422,13 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 			switch {
 			case (it.Role == llm.RoleSystem || it.Role == llm.RoleDeveloper) && claude && len(msgs) > 0:
 				for _, b := range blocks {
-					add(roleSystem, turn, p, b)
+					add(it, roleSystem, turn, p, b)
 				}
 			case it.Role == llm.RoleSystem || it.Role == llm.RoleDeveloper:
 				system = append(system, blocks...)
 			default:
 				for k, b := range blocks {
-					add(it.Role, turn, paths[k], b)
+					add(it, it.Role, turn, paths[k], b)
 				}
 			}
 		case llm.ItemTypeToolCall:
@@ -414,7 +444,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 				}
 				input = json.RawMessage("{}")
 			}
-			add(llm.RoleAssistant, turn, p, marshal(map[string]any{"type": "tool_use", "id": it.CallID, "name": toolName(names, it.Name), "input": input}, e.kept(it.Origin)))
+			add(it, llm.RoleAssistant, turn, p, marshal(map[string]any{"type": "tool_use", "id": it.CallID, "name": toolName(names, it.Name), "input": input}, e.kept(it.Origin)))
 		case llm.ItemTypeToolResult:
 			m := map[string]any{"type": "tool_result", "tool_use_id": it.CallID, "content": it.Output}
 			if len(it.Content) > 0 {
@@ -426,21 +456,20 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 			if it.IsError {
 				m["is_error"] = true
 			}
-			add(llm.RoleUser, turn, p, marshal(m, e.kept(it.Origin)))
+			add(it, llm.RoleUser, turn, p, marshal(m, e.kept(it.Origin)))
 		case llm.ItemTypeReasoning:
 			if it.Origin != nil && it.Origin.Format == format {
-				add(llm.RoleAssistant, turn, p, marshal(map[string]any{"type": "thinking", "thinking": it.Text}, it.Origin.Raw))
+				add(it, llm.RoleAssistant, turn, p, marshal(map[string]any{"type": "thinking", "thinking": it.Text}, it.Origin.Raw))
 				break
 			}
 			if sig := replayedSignature(it); sig != "" {
-				add(llm.RoleAssistant, turn, p, marshal(map[string]any{"type": "thinking", "thinking": it.Text, "signature": sig}, nil))
-				msgs[len(msgs)-1].joinNext = true
+				add(it, llm.RoleAssistant, turn, p, marshal(map[string]any{"type": "thinking", "thinking": it.Text, "signature": sig}, nil))
 				break
 			}
 			e.lose(llm.LossDropped, p, "Messages cannot replay reasoning from another provider")
 		case llm.ItemTypeNative:
 			if it.Origin != nil && it.Origin.Format == format {
-				add(llm.RoleAssistant, turn, p, it.Origin.Raw)
+				add(it, llm.RoleAssistant, turn, p, it.Origin.Raw)
 				break
 			}
 			if c, ok := asWebSearchCall(it); ok {
@@ -448,14 +477,8 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 				if dropped > 0 {
 					e.lose(llm.LossDropped, p, "web search results this account did not mint (Anthropic refuses another credential's encrypted content); the result block is sent with an empty list")
 				}
-				if n := len(msgs); n > 0 && msgs[n-1].role == llm.RoleAssistant && len(blocks) > 0 {
-					msgs[n-1].joinNext = true
-				}
 				for _, b := range blocks {
-					add(llm.RoleAssistant, turn, p, b)
-				}
-				if len(blocks) > 0 {
-					msgs[len(msgs)-1].joinNext = true
+					add(it, llm.RoleAssistant, turn, p, b)
 				}
 				break
 			}

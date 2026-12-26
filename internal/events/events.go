@@ -23,12 +23,13 @@ type Bus struct {
 }
 
 type Subscription struct {
-	bus   *Bus
-	types []string
-	about string
-	c     chan management.Event
-	lost  uint64
-	kept  bool
+	bus    *Bus
+	types  []string
+	about  string
+	c      chan management.Event
+	lost   uint64
+	kept   bool
+	remote bool
 }
 
 func New() *Bus {
@@ -70,15 +71,19 @@ func (b *Bus) PublishAbout(typ, about string, data any) error {
 }
 
 func (b *Bus) Subscribe(types []string, about string) *Subscription {
-	return b.subscribe(types, about, false)
+	return b.subscribe(&Subscription{types: types, about: about})
+}
+
+func (b *Bus) SubscribeRemote(types []string, about string) *Subscription {
+	return b.subscribe(&Subscription{types: types, about: about, remote: true})
 }
 
 func (b *Bus) SubscribeKept(types []string) *Subscription {
-	return b.subscribe(types, "", true)
+	return b.subscribe(&Subscription{types: types, kept: true})
 }
 
-func (b *Bus) subscribe(types []string, about string, kept bool) *Subscription {
-	s := &Subscription{bus: b, types: slices.Clone(types), about: about, c: make(chan management.Event, QueueSize), kept: kept}
+func (b *Bus) subscribe(s *Subscription) *Subscription {
+	s.bus, s.types, s.c = b, slices.Clone(s.types), make(chan management.Event, QueueSize)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.closed {
@@ -94,18 +99,24 @@ func (b *Bus) Close() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.closed = true
-	b.end(true)
+	b.end(func(*Subscription) bool { return true })
 }
 
 func (b *Bus) Disconnect() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.end(false)
+	b.end(func(s *Subscription) bool { return !s.kept })
 }
 
-func (b *Bus) end(kept bool) {
+func (b *Bus) DisconnectRemote() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.end(func(s *Subscription) bool { return s.remote })
+}
+
+func (b *Bus) end(which func(*Subscription) bool) {
 	for s := range b.subs {
-		if s.kept && !kept {
+		if !which(s) {
 			continue
 		}
 		close(s.c)

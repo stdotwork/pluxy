@@ -14,6 +14,14 @@ export interface ActiveRequest {
   provider?: string;
   upstream_model?: string;
   attempts?: number;
+  progress_at?: string;
+  replying?: boolean;
+}
+
+export interface RunningRequest extends ActiveRequest {
+  device?: string;
+  computer?: string;
+  label?: string;
 }
 
 export interface ActiveRequestsReply {
@@ -21,6 +29,8 @@ export interface ActiveRequestsReply {
 }
 
 export const requestsApi = (host: Host) => ({
+  cancelRequest: (trace: string) =>
+    host.call<{ request: ActiveRequest }>("POST", `/requests/${encodeURIComponent(trace)}/cancel`),
   requestsNow: (signal?: AbortSignal) =>
     host.call<ActiveRequestsReply>("GET", "/requests", undefined, signal && { signal }),
 });

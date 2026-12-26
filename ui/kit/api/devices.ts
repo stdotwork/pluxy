@@ -1,4 +1,5 @@
 import type { Host } from "../host";
+import type { Gate } from "./packages";
 import { one } from "./path";
 
 export interface Linking {
@@ -6,12 +7,22 @@ export interface Linking {
   until?: string;
 }
 
+export interface DeviceUpdate {
+  allowed: boolean;
+  state: string;
+  latest?: string;
+}
+
 export interface Device {
+  group?: string;
+  client_key_ids?: string[];
+  update?: DeviceUpdate;
   id: string;
   name: string;
   os?: string;
   version?: string;
   match: string;
+  code?: string;
   linked_at: string;
   online: boolean;
   since?: string;
@@ -19,11 +30,41 @@ export interface Device {
   address?: string;
   missing_providers?: string[];
   missing_reported_at?: string;
+  providers?: MissingProvider[];
+  limited_to?: string[];
+  held_back?: { accounts?: number; keys?: number };
   requests?: DeviceRequests;
   status?: DeviceStatus;
 }
 
+export const PROVIDER_STATES = [
+  "queued",
+  "installing",
+  "failed",
+  "needs_ok",
+  "needs_update",
+  "unavailable",
+  "off",
+  "not_running",
+] as const;
+export type ProviderState = (typeof PROVIDER_STATES)[number];
+
+export interface MissingProvider {
+  id: string;
+  title?: string;
+  state: ProviderState | (string & {});
+  why?: string;
+  retry_at?: string;
+  gate?: Gate;
+}
+
+export interface ProviderConsent {
+  id: string;
+  sha256: string;
+}
+
 export interface DeviceStatus {
+  tools?: { id: string; name: string; state: string }[];
   reported_at: string;
   accounts: DeviceAccount[];
   more_accounts?: number;
@@ -81,15 +122,39 @@ export interface HomeAddress {
   kind: AddressKind;
 }
 
+export interface JoinCode {
+  id: string;
+  created_at: string;
+  expires_at: string;
+  computers: number;
+  joined: number;
+  limited_to?: string[];
+}
+
+export interface JoinCodeAsk {
+  computers?: number;
+  seconds?: number;
+  address?: string;
+  limited_to?: string[];
+}
+
+export interface JoinCodeMade {
+  code: JoinCode;
+  join: string;
+}
+
 export interface DevicesReply {
+  renewal_pause?: string;
   linking: Linking;
   devices: Device[];
   requests: LinkRequest[];
+  codes?: JoinCode[];
   accounts: LentAccount[];
   addresses: HomeAddress[];
   reachable: boolean;
   why?: NoAddressWhy;
   note?: NetworkNote;
+  sign_ins_folder?: string;
 }
 
 export interface LentKey {
@@ -102,6 +167,50 @@ export interface LentKey {
 export interface DeviceRemoved {
   device: Device;
   keys?: LentKey[];
+}
+
+export interface DeviceLimited {
+  device: Device;
+  keys?: LentKey[];
+}
+
+export interface ComputerRequest {
+  id: string;
+  started_at: string;
+  model?: string;
+  provider?: string;
+  account?: string;
+  key_id?: string;
+  label?: string;
+}
+
+export interface ComputersRunning {
+  computer: string;
+  running: ComputerRequest[];
+}
+
+export interface ComputerUse {
+  provider?: string;
+  account?: string;
+  key_id?: string;
+  label?: string;
+  requests: number;
+  failed?: number;
+}
+
+export interface ComputerTraffic {
+  computer: string;
+  name?: string;
+  requests: number;
+  hourly: number[];
+  uses: ComputerUse[];
+  running: ComputerRequest[];
+}
+
+export interface ComputersTraffic {
+  since: string;
+  hours: number;
+  computers: ComputerTraffic[];
 }
 
 export type LinkState = "none" | "waiting" | "linked";
@@ -120,12 +229,32 @@ export interface LinkEnded {
   at: string;
   home?: LinkHome;
   message?: string;
+  moved_to?: string;
+}
+
+export interface KnownAddress {
+  url: string;
+  kind?: AddressKind;
+  given?: boolean;
+  in_use?: boolean;
+  error?: string;
+}
+
+export interface LinkAttempt {
+  started_at: string;
+  ended_at?: string;
+  join_code?: boolean;
+  address?: string;
+  code?: string;
+  error?: string;
 }
 
 export interface LinkStatus {
+  update?: DeviceUpdate;
   state: LinkState;
   core_id: string;
   name: string;
+  os?: string;
   home?: LinkHome;
   match?: string;
   expires_at?: string;
@@ -133,7 +262,48 @@ export interface LinkStatus {
   connection?: Connection;
   since?: string;
   last_error?: string;
+  addresses?: KnownAddress[];
   ended?: LinkEnded;
+  attempt?: LinkAttempt;
+  providers?: MissingProvider[];
+  accounts_here?: AccountHere[];
+}
+
+export interface AccountHere {
+  id: string;
+  name: string;
+  only_here: boolean;
+  going?: boolean;
+  not_moved?: string;
+}
+
+export interface HomeComputer {
+  id: string;
+  name: string;
+  os?: string;
+  version?: string;
+  home?: boolean;
+  online: boolean;
+  since?: string;
+  last_seen?: string;
+  linked_at?: string;
+  traffic: ComputerTraffic;
+}
+
+export interface HomeComputers {
+  since: string;
+  hours: number;
+  computers: HomeComputer[];
+  at?: string;
+  why?: "away" | "limited" | "older_home";
+}
+
+export interface MoveHomeReply {
+  home: LinkHome;
+  sign_ins_travel: boolean;
+  moved: boolean;
+  sign_ins: string[];
+  unlinked: string[];
 }
 
 export interface UnlinkReply extends LinkStatus {
@@ -141,6 +311,7 @@ export interface UnlinkReply extends LinkStatus {
 }
 
 export interface TakeOverReply {
+  renewal_pause?: string;
   accounts: string[];
   moves_cancelled?: string[];
   unlinked: boolean;
@@ -179,17 +350,55 @@ export interface HomesNearby {
 }
 
 export const DEVICES_CHANGED = "devices.changed";
+export const DEVICE_ASKED = "device.asked";
 export const LINK_CHANGED = "link.changed";
+export const COMPUTERS_RUNNING = "computers.running";
 
 export const devicesApi = (host: Host) => ({
   devices: () => host.call<DevicesReply>("GET", "/devices"),
   openLinking: (seconds?: number) =>
     host.call<Linking>("POST", "/devices/linking", seconds === undefined ? {} : { seconds }),
   closeLinking: () => host.call<Linking>("DELETE", "/devices/linking"),
-  approveRequest: (id: string) =>
-    host.call<{ device: Device }>("POST", `/devices/requests/${one(id)}/approve`),
+  makeJoinCode: (ask: JoinCodeAsk) => host.call<JoinCodeMade>("POST", "/devices/codes", ask),
+  revokeJoinCode: (id: string) => host.call<undefined>("DELETE", `/devices/codes/${one(id)}`),
+  approveRequest: (id: string, accounts?: string[] | null) =>
+    host.call<{ device: Device }>(
+      "POST",
+      `/devices/requests/${one(id)}/approve`,
+      accounts === undefined ? undefined : { limited_to: accounts },
+    ),
   declineRequest: (id: string) => host.call<undefined>("POST", `/devices/requests/${one(id)}/decline`),
+  homeComputers: () => host.call<HomeComputers>("GET", "/link/computers"),
+  keepHome: () => host.call("POST", "/home/keep"),
+  moveHome: (join: string, check: boolean) => host.call<MoveHomeReply>("POST", "/home/move", { join, check }),
+  computersTraffic: () => host.call<ComputersTraffic>("GET", "/devices/traffic"),
+  renameDevice: (id: string, name: string) =>
+    host.call<{ device: Device }>("PATCH", `/devices/${one(id)}`, { name }),
+  limitDevice: (id: string, accounts: string[] | null) =>
+    host.call<DeviceLimited>("PATCH", `/devices/${one(id)}`, { limited_to: accounts }),
   removeDevice: (id: string) => host.call<DeviceRemoved>("DELETE", `/devices/${one(id)}`),
+  saveDeviceGroup: (
+    name: string,
+    devices: string[],
+    limited_to: string[] | null,
+    clientKeys: string[] | null,
+  ) =>
+    host.call<{ changed: DeviceLimited[] }>("PUT", "/devices/group", {
+      name,
+      devices,
+      limited_to,
+      ...(devices.length
+        ? clientKeys === null
+          ? { all_client_keys: true }
+          : { client_key_ids: clientKeys }
+        : {}),
+    }),
+  updateDevice: (id: string) => host.call<undefined>("POST", `/devices/${one(id)}/update`),
+  allowDeviceUpdates: (home_id: string, allow: boolean) =>
+    host.call<LinkStatus>("PUT", "/link/updates", { home_id, allow }),
+  installOnDevice: (id: string) => host.call<{ device: Device }>("POST", `/devices/${one(id)}/providers`),
+  installHere: (allow?: ProviderConsent[]) =>
+    host.call<LinkStatus>("POST", "/link/providers", allow ? { allow } : {}),
   linkStatus: () => host.call<LinkStatus>("GET", "/link"),
   homesNearby: () => host.call<HomesNearby>("GET", "/link/homes"),
   linkToHome: (address: string, name?: string) =>

@@ -1,0 +1,225 @@
+import type { ClientKey } from "../api/config";
+import type { UsageSummary } from "../api/usage";
+import { Spark } from "../charts";
+import { Icon } from "../icons";
+import { keyName, tryAgainWord } from "../parts";
+import { money } from "../parts/cost";
+import { usePrivacy } from "../privacy";
+import { strings } from "../strings";
+import { Button } from "../ui";
+import { shortCount } from "./activity";
+import type { Read } from "./home.helpers";
+import { type Measure, surgeOf, type Trend, trendOf } from "./homeToday";
+
+import { yesterdayCosts } from "./usageView";
+
+const t = strings("home.today", {
+  title: "Today",
+  usage: "Usage",
+  yesterdaySpend: "Yesterday’s costs",
+  requests: "Requests",
+  tokens: "Tokens",
+  perUse: "Paid per use",
+  inPlan: "Covered by plans",
+  failed: "Failed",
+  about: "≈ {amount}",
+  perUseHelp: "Estimated charges for API accounts and paid extra usage.",
+  inPlanHelp: "What your subscriptions covered, estimated at API prices. You do not pay this.",
+  more: "{percent}% up on yesterday",
+  less: "{percent}% down on yesterday",
+  same: "Same as yesterday",
+  times: "{times} times yesterday",
+  quiet: "None by now yesterday",
+  compared: "Compared with the same time yesterday.",
+  notBilled: "At API prices, not billed",
+  unpriced: { one: "1 request has no known price.", other: "{count} requests have no known price." },
+  notKnown: "Not known",
+  share: "{percent}% of requests",
+  noFailed: "Every request went through",
+  trend: "{name} by the hour, today against yesterday",
+  recordOff: "pluxy is not keeping a record of requests.",
+  recordOn: "Turn it on",
+  unread: "Could not read today's usage.",
+  surge: "{tool} sent {count} requests today, {times} times as many as by now yesterday.",
+  aTool: "A coding tool",
+  see: "See them",
+});
+
+const priceValue = ({ sum }: Trend, missing: number) =>
+  sum > 0 ? t("about", { amount: money(sum) }) : missing > 0 ? t("notKnown") : money(0);
+
+function againstYesterday({ sum, byNow }: Trend): string | undefined {
+  if (sum === 0 && byNow === 0) return undefined;
+  if (byNow === 0) return t("quiet");
+  const change = (sum - byNow) / byNow;
+  const percent = Math.round(Math.abs(change) * 100);
+  if (percent < 1) return t("same");
+  if (change >= 2) return t("times", { times: Number((sum / byNow).toFixed(sum / byNow < 10 ? 1 : 0)) });
+  return t(change > 0 ? "more" : "less", { percent });
+}
+
+interface FigureProps {
+  measure: Measure;
+  name: string;
+  value: string;
+  note?: string;
+  help?: string;
+  href: string;
+  trend: Trend;
+  colour?: string;
+}
+
+function Figure(props: FigureProps) {
+  return (
+    <a
+      class="ht-figure"
+      href={props.href}
+      data-part="home-figure"
+      data-measure={props.measure}
+      title={props.help ?? t("compared")}
+    >
+      <span class="ht-name">{props.name}</span>
+      <strong class="ht-value">{props.value}</strong>
+      {props.trend.sum > 0 || props.trend.beforeSum > 0 ? (
+        <Spark
+          values={props.trend.today}
+          before={props.trend.before}
+          label={t("trend", { name: props.name })}
+          colour={props.colour}
+          height={28}
+        />
+      ) : (
+        <span class="ht-flat" aria-hidden="true" />
+      )}
+      <span class="ht-note" title={props.note}>
+        {props.note ?? "\u00a0"}
+      </span>
+    </a>
+  );
+}
+
+export function HomeFigures(props: {
+  usage: Read<UsageSummary>;
+  today?: UsageSummary;
+  keys?: ClientKey[];
+  subscriptions: boolean;
+  perUse: boolean;
+  onRetry: () => unknown;
+  now: number;
+}) {
+  const p = usePrivacy();
+  const { usage, now } = props;
+  const summary = usage.data;
+  if (!summary)
+    return usage.phase === "failed" ? (
+      <p class="home-card home-quiet" role="alert">
+        {t("unread")} <Button onClick={props.onRetry}>{tryAgainWord()}</Button>
+      </p>
+    ) : (
+      <div class="ht-strip" data-loading="" aria-hidden="true" />
+    );
+  if (!summary.enabled)
+    return (
+      <p class="home-card home-quiet" data-part="home-today">
+        {t("recordOff")} <a href="#/settings/logging">{t("recordOn")}</a>
+      </p>
+    );
+  const of = (measure: Measure) => trendOf(summary.series, measure, now);
+  const requests = of("requests");
+  const tokens = of("tokens");
+  const perUse = of("perUse");
+  const inPlan = of("inPlan");
+  const failed = of("failed");
+  const unpricedPlan = props.today?.unpriced_subscription_requests ?? 0;
+  const unpricedKeys = (props.today?.unpriced_requests ?? 0) - unpricedPlan;
+  const priceNote = (trend: Trend, missing = 0) =>
+    missing > 0 ? t("unpriced", { count: missing }) : againstYesterday(trend);
+  const surge = surgeOf(summary.split ?? [], now);
+  const surging = surge && (keyName(surge.key, props.keys, surge.label, p.id) ?? t("aTool"));
+  return (
+    <section class="home-today" data-part="home-today" aria-label={t("title")}>
+      <header class="home-section-head">
+        <h2 class="home-section-title">{t("title")}</h2>
+        <span class="home-section-links">
+          {perUse.beforeSum > 0 && (
+            <a class="home-section-link" href={yesterdayCosts(new Date(now))}>
+              {t("yesterdaySpend")}
+            </a>
+          )}
+          <a class="home-section-link" href="#/usage">
+            {t("usage")}
+            <Icon name="chevron" size={12} />
+          </a>
+        </span>
+      </header>
+      {surge && (
+        <p class="ht-surge" data-part="home-surge">
+          <Icon name="usage" size={14} />
+          <span>
+            {t("surge", { tool: surging ?? "", count: surge.requests.toLocaleString(), times: surge.times })}{" "}
+            <a href={`#/requests?${new URLSearchParams({ key: surge.key })}`}>{t("see")}</a>
+          </span>
+        </p>
+      )}
+      <div class="ht-strip">
+        <Figure
+          measure="requests"
+          name={t("requests")}
+          value={requests.sum.toLocaleString()}
+          note={againstYesterday(requests)}
+          href="#/requests"
+          trend={requests}
+        />
+        <Figure
+          measure="tokens"
+          name={t("tokens")}
+          value={shortCount(tokens.sum)}
+          note={againstYesterday(tokens)}
+          href="#/usage"
+          trend={tokens}
+        />
+        {(props.perUse || perUse.sum > 0) && (
+          <Figure
+            measure="perUse"
+            name={t("perUse")}
+            value={priceValue(perUse, unpricedKeys)}
+            note={priceNote(perUse, unpricedKeys)}
+            help={t("perUseHelp")}
+            href="#/usage?range=day&show=perUse"
+            trend={perUse}
+          />
+        )}
+        {(props.subscriptions || inPlan.sum > 0) && (
+          <Figure
+            measure="inPlan"
+            name={t("inPlan")}
+            value={priceValue(inPlan, unpricedPlan)}
+            note={priceNote(inPlan, unpricedPlan)}
+            help={t("inPlanHelp")}
+            href="#/usage?range=day&show=inPlan"
+            trend={inPlan}
+          />
+        )}
+        <Figure
+          measure="failed"
+          name={t("failed")}
+          value={failed.sum.toLocaleString()}
+          note={
+            requests.sum === 0
+              ? undefined
+              : failed.sum === 0
+                ? t("noFailed")
+                : t("share", {
+                    percent: ((failed.sum / requests.sum) * 100).toFixed(
+                      failed.sum / requests.sum < 0.1 ? 1 : 0,
+                    ),
+                  })
+          }
+          href="#/requests?failed=1"
+          trend={failed}
+          colour="var(--px-color-chart-failure)"
+        />
+      </div>
+    </section>
+  );
+}

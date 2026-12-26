@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"math/rand"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -13,6 +14,13 @@ func TestAppendStringMatchesMarshal(t *testing.T) {
 		cases = append(cases, string([]byte{byte(b)}), "a"+string([]byte{byte(b)})+"b")
 	}
 	cases = append(cases, "", "plain", "a\u2028b\u2029c", "<&>", "日本語 ☃ 𝄞", "\ufffd", "a\xe2\x80", "\xf0\x9f\x98", "\xc0\xaf", "\xed\xa0\x80")
+	for at := range 9 {
+		for b := range 256 {
+			for _, after := range []string{"\"", "\\", "<", "\x00", "é", "a"} {
+				cases = append(cases, strings.Repeat("a", at)+string([]byte{byte(b)})+after+strings.Repeat("~", 9))
+			}
+		}
+	}
 	r := rand.New(rand.NewSource(1))
 	for range 2000 {
 		b := make([]byte, r.Intn(64))

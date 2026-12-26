@@ -434,7 +434,7 @@ func TestResolveTimeouts(t *testing.T) {
 	}
 
 	acct := protocol.Account{ID: "a", Timeouts: &protocol.Timeouts{HeaderMS: ms(0)}}
-	e.resolveTimeouts(&acct, true)
+	e.resolveTimeouts(&acct, defaultHeaderTimeoutMS, true)
 	if acct.Timeouts == nil || *acct.Timeouts.HeaderMS != 0 || *acct.Timeouts.IdleMS != 2000 || *acct.Timeouts.TotalMS != defaultTotalTimeoutMS {
 		t.Fatalf("resolved = %+v, want header=0 idle=2000 total=%d", acct.Timeouts, defaultTotalTimeoutMS)
 	}
@@ -459,7 +459,7 @@ func TestResolveTimeouts(t *testing.T) {
 			opts: Options{Timeouts: func() *protocol.Timeouts { return tc.global }},
 		}
 		a := protocol.Account{ID: "a", Timeouts: tc.own}
-		watch := ext.resolveTimeouts(&a, tc.stream)
+		watch := ext.resolveTimeouts(&a, defaultHeaderTimeoutMS, tc.stream)
 		switch {
 		case tc.header == nil && a.Timeouts.HeaderMS != nil:
 			t.Errorf("%s: header_ms = %d, want none sent", tc.name, *a.Timeouts.HeaderMS)
@@ -474,24 +474,33 @@ func TestResolveTimeouts(t *testing.T) {
 		}
 	}
 
+	mebibyte := &llm.Native{Body: make([]byte, 1<<20)}
 	for _, tc := range []struct {
 		name string
 		op   string
+		late bool
 		req  llm.Request
-		want bool
+		want int64
 	}{
-		{"a generate call routing could move on from", protocol.OpGenerate, llm.Request{MayMoveOn: true}, true},
-		{"the last generate call", protocol.OpGenerate, llm.Request{}, false},
-		{"a streamed generate call", protocol.OpGenerate, llm.Request{Stream: true}, true},
-		{"token counting routing could move on from", protocol.OpCountTokens, llm.Request{MayMoveOn: true}, false},
-		{"an endpoint call routing could move on from", protocol.OpEndpoint, llm.Request{MayMoveOn: true}, false},
+		{"a streamed call routing could move on from", protocol.OpGenerate, false, llm.Request{Stream: true, MayMoveOn: true}, 60_000},
+		{"the same with 1 MiB to read", protocol.OpGenerate, false, llm.Request{Stream: true, MayMoveOn: true, Native: mebibyte}, 92_768},
+		{"the same from an upstream that sends headers with the reply", protocol.OpGenerate, true, llm.Request{Stream: true, MayMoveOn: true}, 180_000},
+		{"a streamed call with nowhere else to go", protocol.OpGenerate, false, llm.Request{Stream: true}, 300_000},
+		{"a call that is not streamed and could move on", protocol.OpGenerate, false, llm.Request{MayMoveOn: true}, 180_000},
+		{"the last call that is not streamed", protocol.OpGenerate, true, llm.Request{}, 0},
+		{"token counting routing could move on from", protocol.OpCountTokens, false, llm.Request{MayMoveOn: true}, 0},
+		{"an endpoint call routing could move on from", protocol.OpEndpoint, true, llm.Request{MayMoveOn: true}, 0},
 	} {
-		ext := &Extension{info: protocol.Info{ProtocolMinor: protocol.Minor}}
+		ext := &Extension{info: protocol.Info{ProtocolMinor: protocol.Minor, HeadersWithReply: tc.late}}
 		a := protocol.Account{ID: "a"}
-		ext.resolveTimeouts(&a, headerBound(tc.op, tc.req))
-		got := a.Timeouts.HeaderMS != nil && *a.Timeouts.HeaderMS == defaultHeaderTimeoutMS
+		wait, bound := ext.headerWaitMS(tc.op, tc.req)
+		ext.resolveTimeouts(&a, wait, bound)
+		var got int64
+		if a.Timeouts.HeaderMS != nil {
+			got = *a.Timeouts.HeaderMS
+		}
 		if got != tc.want {
-			t.Errorf("%s: header_ms = %v, want the default sent: %v", tc.name, a.Timeouts.HeaderMS, tc.want)
+			t.Errorf("%s: header_ms = %d, want %d", tc.name, got, tc.want)
 		}
 	}
 
@@ -500,14 +509,15 @@ func TestResolveTimeouts(t *testing.T) {
 		opts: Options{Timeouts: func() *protocol.Timeouts { return &protocol.Timeouts{TotalMS: ms(90_000)} }},
 	}
 	acctBefore := protocol.Account{ID: "a"}
-	before.resolveTimeouts(&acctBefore, false)
+	before.resolveTimeouts(&acctBefore, 0, false)
 	if h := acctBefore.Timeouts.HeaderMS; h == nil || *h != 90_000 {
 		t.Errorf("an extension below minor %d got header_ms %v for a request that is not streamed, want total_ms as before", HeaderLeftOutMinor, h)
 	}
 	acctMovable := protocol.Account{ID: "a"}
-	before.resolveTimeouts(&acctMovable, headerBound(protocol.OpGenerate, llm.Request{MayMoveOn: true}))
-	if h := acctMovable.Timeouts.HeaderMS; h == nil || *h != defaultHeaderTimeoutMS {
-		t.Errorf("an extension below minor %d got header_ms %v for a request that is not streamed and could move on, want the default %d", HeaderLeftOutMinor, h, defaultHeaderTimeoutMS)
+	wait, bound := before.headerWaitMS(protocol.OpGenerate, llm.Request{MayMoveOn: true})
+	before.resolveTimeouts(&acctMovable, wait, bound)
+	if h := acctMovable.Timeouts.HeaderMS; h == nil || *h != thinkingWaitMS {
+		t.Errorf("an extension below minor %d got header_ms %v for a request that is not streamed and could move on, want %d", HeaderLeftOutMinor, h, thinkingWaitMS)
 	}
 
 	old := &Extension{
@@ -515,7 +525,7 @@ func TestResolveTimeouts(t *testing.T) {
 		opts: Options{Timeouts: func() *protocol.Timeouts { return global }},
 	}
 	acctOld := protocol.Account{ID: "a", Timeouts: &protocol.Timeouts{HeaderMS: ms(100)}}
-	old.resolveTimeouts(&acctOld, true)
+	old.resolveTimeouts(&acctOld, defaultHeaderTimeoutMS, true)
 	if acctOld.Timeouts != nil {
 		t.Errorf("old extension got timeouts %+v, want nil", acctOld.Timeouts)
 	}

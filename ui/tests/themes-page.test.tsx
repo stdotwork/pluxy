@@ -6,7 +6,7 @@ import { TIER_STEPS } from "../kit/base/tiers";
 import { ThemesPage } from "../kit/pages/themes";
 import { PrivacyState } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
-import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+import { all, type FakeNode, mountIn, openInfo, restoreDom, settle } from "./fakeDom";
 import { setup, stubStyleSheets } from "./themeHarness";
 
 let restoreSheets = () => {};
@@ -113,9 +113,7 @@ test("the page says one thing at a time, the newest first", async () => {
 
   w.core.instead = (method, path) =>
     method === "PUT" && path === "/theme" ? refuse("PUT", "/theme")(method, path) : undefined;
-  const radio = all(m.root, "input").find(
-    (i) => attribute(i, "type") === "radio" && i.parentNode?.textContent.startsWith("Nightfall"),
-  );
+  const radio = all(cardNamed(m.root, "Nightfall"), "input").find((i) => attribute(i, "type") === "radio");
   if (!radio) throw new Error("no Nightfall in the picker");
   radio.checked = true;
   await fire(radio, "change");
@@ -215,10 +213,13 @@ test("the words of the page are the plain ones", async () => {
   for (const word of ["Export", "Safe mode", "Privacy", "data-part hooks'", "Refresh"]) {
     expect(text).not.toContain(word);
   }
-  expect(text).toContain(
+  expect(text).not.toContain("pluxy keeps the theme");
+  await openInfo(m.root);
+  const opened = m.text();
+  expect(opened).toContain(
     "pluxy keeps the theme, light or dark, plan badges, density and layout, so every panel and app window connected to it looks the same.",
   );
-  expect(text).toContain("A pluxy, T3 Code or VS Code theme file (.json).");
+  expect(opened).toContain("A pluxy, T3 Code or VS Code theme file (.json).");
   expect(text).toContain("Or paste a theme file");
   expect(buttons(m.root)).toContain("Save theme file");
 });
@@ -244,7 +245,7 @@ test("Remove asks first, names the theme, and a built-in theme has none", async 
 
 const cssOf = (node: FakeNode) => (node.style as unknown as { cssText?: string }).cssText ?? "";
 
-test("each theme in the gallery has a miniature of pluxy's frame in its own colours, light and dark when it has both", async () => {
+test("each theme in the gallery shows the same sample in its own tokens, as it would look on screen", async () => {
   const w = world();
   const topFlat = { theme_version: 0, id: "me/topflat", name: "Top Flat", appearance: "both" };
   expect(
@@ -252,21 +253,37 @@ test("each theme in the gallery has a miniature of pluxy's frame in its own colo
   ).toEqual({ replaced: false });
   const m = await w.mount(<ThemesPage />);
   await settle();
-  const previews = withClass(m.root, "mini-pair");
-  expect(previews.map((p) => attribute(p, "data-halves"))).toEqual(["2", "1", "2"]);
-  const halves = (preview: FakeNode) => withClass(preview, "mini");
-  const [def, terminal, flat] = previews as [FakeNode, FakeNode, FakeNode];
-  const [light, dark] = halves(def).map(cssOf);
-  expect(light).toContain("--px-color-bg:#fcfcfc;");
-  expect(dark).toContain("--px-color-bg:#111113;");
-  expect(withClass(def, "mini-half").map((h) => attribute(h, "data-half"))).toEqual(["light", "dark"]);
-  expect(withClass(terminal, "mini-half").map((h) => attribute(h, "data-half"))).toEqual(["dark"]);
-  const [flatLight] = halves(flat) as [FakeNode];
-  expect([attribute(flatLight, "data-nav"), attribute(flatLight, "data-frame")]).toEqual(["top", "flat"]);
-  expect(attribute(halves(terminal)[0] as FakeNode, "data-nav")).toBe("rail");
+  const samples = () => withClass(m.root, "theme-sample");
+  const [def, terminal, flat] = samples() as [FakeNode, FakeNode, FakeNode];
+  expect(samples()).toHaveLength(3);
+  for (const sample of samples()) {
+    expect(attribute(sample, "aria-hidden")).toBe("true");
+    expect(sample.textContent).toBe(def.textContent);
+    expect(withClass(sample, "provider-mark")).toHaveLength(1);
+    expect(withClass(sample, "b-plan").map((p) => attribute(p, "data-tier"))).toEqual(["200"]);
+    expect(withClass(sample, "ts-meter")).toHaveLength(1);
+    expect(descend(sample).filter((n) => attribute(n, "data-focus") !== undefined)).toHaveLength(1);
+  }
+  expect(def.textContent).toContain("62%");
+  expect(samples().map((p) => attribute(p, "data-appearance"))).toEqual(["light", "dark", "light"]);
+  expect(cssOf(def)).toContain("--px-color-bg:#f9f9fa;");
+  expect(cssOf(def)).toContain("--px-tier-look:accent;");
+  expect(cssOf(def)).toContain("--px-font-body:");
+  expect(cssOf(terminal)).toContain("--px-tier-look:ink;");
+  expect([attribute(flat, "data-nav"), attribute(flat, "data-frame")]).toEqual(["top", "flat"]);
+  expect(attribute(terminal, "data-nav")).toBe("rail");
+
+  w.themes.set({ appearance: "dark" });
+  await settle();
+  expect(samples().map((p) => attribute(p, "data-appearance"))).toEqual(["dark", "dark", "dark"]);
+  expect(cssOf(samples()[0] as FakeNode)).toContain("--px-color-bg:#0f0f12;");
+
+  w.themes.set({ plans: "metal" });
+  await settle();
+  for (const sample of samples()) expect(cssOf(sample)).toContain("--px-tier-look:metal;");
+
   const cards = withClass(m.root, "theme-card").map((c) => withClass(c, "theme-modes")[0]?.textContent);
   expect(cards).toEqual(["Light and dark", "Dark only", "Light and dark"]);
-  for (const p of previews) expect(p.textContent).toBe("");
 });
 
 test("a theme file dropped on the drop zone is added like a chosen one, and an oversize one is refused unread", async () => {
@@ -322,7 +339,7 @@ test("Appearance has its groups in order, with a way to more themes in Extension
   ]);
   expect(links(section(m.root, "Theme"))).toContainEqual([
     "More themes in Extensions",
-    "#/extensions?view=add&kind=themes",
+    "#/extensions?for=look",
   ]);
 });
 

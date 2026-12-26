@@ -15,6 +15,9 @@ func runAccountShow(x *invocation) error {
 	var r management.AccountReply
 	return x.call(http.MethodGet, accountPath(x.args[0]), nil, nil, &r, func() {
 		a := r.Account
+		if x.draw(func(width int) []line { return x.around(true, false).accountDetail(a, width) }) {
+			return
+		}
 		health := dash(a.Health.State)
 		if a.Health.Source == management.SourceUnverified {
 			health += " (unverified)"
@@ -32,14 +35,20 @@ func runAccountShow(x *invocation) error {
 			{"PUBLIC ID", dash(a.PublicID)},
 			{"EXTENSION", dash(a.Extension)},
 			{"ACCESS", accountview.Access(a.Kind)},
-			{"SOURCE", accountSource(a.Source)},
+			{"SOURCE", accountSource(a)},
 			{"DISABLED", yesNo(a.Disabled)},
 			{"HEALTH", health},
 			{"WHY", accountview.HealthWhy(a.Health)},
-			{"FIX", accountview.HealthFix(a.ID, a.Extension, a.Health.Action)},
+			{"FIX", accountview.HealthFix(a.ID, a.Extension, a.Health)},
 			{"QUOTA", quotaCell(a.Quota)},
 			{"PRIORITY", strconv.Itoa(a.Priority)},
 			{"ACTIVE REQUESTS", strconv.Itoa(a.ActiveRequests)},
+		}
+		if len(a.GoneKeys) > 0 {
+			rows = append(rows, []string{"WHO MAY USE IT", accountview.GoneKeys(a)})
+		}
+		if a.NotMoved != "" {
+			rows = append(rows, []string{"NOT AT HOME YET", a.NotMoved})
 		}
 		if a.Moving != nil {
 			rows = append(rows, []string{"MOVING", "to home " + a.Moving.Home + " since " + a.Moving.Since.Local().Format(time.DateTime)})
@@ -54,17 +63,28 @@ func runAccountShow(x *invocation) error {
 	})
 }
 
+func printNotices(x *invocation, notices []string) {
+	for _, n := range notices {
+		x.printf("%s\n", x.cell(n))
+	}
+}
+
 func runGlance(x *invocation) error {
 	var r management.GlanceReply
+	if s := x.screen(); s.drawn() {
+		return x.showOverview(s)
+	}
 	return x.call(http.MethodGet, "/glance", nil, nil, &r, func() {
-		switch r.NeedsYou {
-		case 0:
-			x.printf("Nothing needs you\n")
-		case 1:
+		switch {
+		case r.NeedsYou == 1:
 			x.printf("1 account needs you\n")
-		default:
+		case r.NeedsYou > 0:
 			x.printf("%d accounts need you\n", r.NeedsYou)
+		case len(r.LinkRequests) == 0 && len(r.Notices) == 0:
+			x.printf("Nothing needs you\n")
 		}
+		printNotices(x, r.Notices)
+		printLinkRequests(x, r.LinkRequests)
 		if len(r.Pools) == 0 {
 			return
 		}

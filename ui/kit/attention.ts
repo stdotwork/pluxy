@@ -1,0 +1,65 @@
+import { useCallback, useEffect, useRef, useState } from "preact/hooks";
+import { type Api, runningExtensions } from "./api";
+import { DEVICE_ASKED, DEVICES_CHANGED } from "./api/devices";
+import type { EventHub } from "./events";
+import { thingsNeeding } from "./parts/problems";
+import { accountStatus } from "./parts/status";
+import { usePoll } from "./ui";
+
+const POLL_MS = 60_000;
+const EVENTS = ["account.changed", "core.started", "package.changed", "config.changed"] as const;
+
+export function useNeedsYou(api: Api, events: EventHub, active: boolean): number | undefined {
+  const [count, setCount] = useState<number>();
+  const asked = useRef(0);
+  const read = useCallback(async () => {
+    const n = ++asked.current;
+    const [accounts, status, packages] = await Promise.all([api.accounts(), api.status(), api.packages()]);
+    if (n !== asked.current) return;
+    const list = accounts.status === 200 ? accounts.body?.accounts : undefined;
+    if (!list) return setCount(undefined);
+    const statusFailed = status.status !== 200 || status.body === undefined;
+    const running = statusFailed ? undefined : runningExtensions(status.body);
+    setCount(
+      thingsNeeding(
+        list.map((account) => ({
+          account,
+          status: accountStatus(account, {
+            now: Date.now(),
+            running,
+            unchecked: statusFailed,
+            packages: packages.status === 200 ? packages.body?.packages : undefined,
+          }),
+        })),
+      ),
+    );
+  }, [api]);
+  const [following, setFollowing] = useState(false);
+  useEffect(() => {
+    if (!active) {
+      asked.current++;
+      setCount(undefined);
+      return;
+    }
+    void read();
+    return events.subscribe(EVENTS, () => void read(), setFollowing);
+  }, [active, events, read]);
+  usePoll(read, POLL_MS, active && !following);
+  return count;
+}
+
+export function useAsking(api: Api, events: EventHub, active: boolean): number {
+  const [count, setCount] = useState(0);
+  const [following, setFollowing] = useState(false);
+  const read = useCallback(async () => {
+    const r = await api.devices();
+    if (r.body) setCount(r.body.requests?.length ?? 0);
+  }, [api]);
+  useEffect(() => {
+    if (!active) return setCount(0);
+    void read();
+    return events.subscribe([DEVICE_ASKED, DEVICES_CHANGED], () => void read(), setFollowing);
+  }, [active, events, read]);
+  usePoll(read, POLL_MS, active && !following);
+  return count;
+}

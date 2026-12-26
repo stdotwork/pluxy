@@ -25,10 +25,9 @@ test("Import files… adds an auth file, and refuses one that is not JSON or is 
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Add an account");
+  await expect(page.getByText("Import from CLIProxyAPI", { exact: true })).toBeVisible();
   await expect(
-    page.getByText(
-      "Used CLIProxyAPI? Choose the sign-in files (.json) in its auth folder, and pluxy adds those accounts.",
-    ),
+    page.getByText("Its sign-in files (.json), from its auth folder", { exact: true }),
   ).toBeVisible();
 
   const file = {

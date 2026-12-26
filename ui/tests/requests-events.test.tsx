@@ -1,0 +1,155 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import type { ComponentChildren } from "preact";
+import { act } from "preact/test-utils";
+import { api } from "../kit/api";
+import { type CoreEvent, createEventHub } from "../kit/events";
+import type { Host, Method, Reply } from "../kit/host";
+import { traceLogAddress } from "../kit/nav";
+import { RequestsPage } from "../kit/pages/requests";
+import { RUNNING_SETTLE_MS, useRunning } from "../kit/pages/requestsLive";
+import { PrivacyContext, privacyMasks } from "../kit/privacy";
+import { type Kit, KitContext } from "../kit/ui";
+import { all, mountIn, restoreDom, settle } from "./fakeDom";
+
+const globals = ["location", "history"] as const;
+const originals = globals.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
+
+beforeEach(() => {
+  const place = { location: { hash: "#/requests" }, history: { state: null, replaceState() {} } };
+  for (const name of globals)
+    Object.defineProperty(globalThis, name, { configurable: true, value: place[name] });
+});
+afterEach(() => {
+  for (const [name, original] of originals) {
+    if (original) Object.defineProperty(globalThis, name, original);
+    else Reflect.deleteProperty(globalThis, name);
+  }
+  restoreDom();
+});
+
+const FOLLOWED = ["/client-keys", "/settings"];
+
+type Answer = Reply<unknown>;
+const ok = (body: unknown): Answer => ({ status: 200, body });
+
+async function mountWith(tree: ComponentChildren, answers: (path: string) => Answer | Promise<Answer>) {
+  const reads: string[] = [];
+  let send: (type: string, data?: unknown) => void = () => {};
+  const host = {
+    call: async (_method: Method, path: string) => {
+      reads.push(path);
+      return answers(path);
+    },
+    events: (_types: readonly string[], on: (event: CoreEvent) => void) => {
+      send = (type, data) => on({ id: 1, type, at: "2026-12-01T10:00:00Z", data });
+      return () => {};
+    },
+    signedIn: () => true,
+    prefs: { get: () => null, set() {} },
+    features: new Set(),
+  } as unknown as Host;
+  const kit = {
+    host,
+    api: api(host),
+    events: createEventHub(host),
+    themes: { resolved: { layout: { tabs: "top", list: "table" } }, subscribe: () => () => {} },
+    unauthorized() {},
+    toasts: { show() {}, dismiss() {} },
+  } as unknown as Kit;
+  const { root } = await mountIn(
+    <KitContext.Provider value={kit}>
+      <PrivacyContext.Provider value={privacyMasks(false)}>{tree}</PrivacyContext.Provider>
+    </KitContext.Provider>,
+  );
+  await settle();
+  const hear = async (type: string, data?: unknown) => {
+    reads.length = 0;
+    await act(async () => send(type, data));
+    await settle();
+  };
+  return { root, reads, hear };
+}
+
+const finished = {
+  seq: 7,
+  id: "trace-7",
+  timestamp: "2026-12-01T10:00:00Z",
+  model: "m",
+  failed: false,
+  latency_ms: 10,
+  tokens: {},
+};
+const logging = (on: boolean) => ok({ logs: { request_log: on } });
+
+function requestsAnswer(path: string): Answer {
+  if (path === "/client-keys") return ok({ keys: [] });
+  if (path === "/accounts") return ok({ accounts: [] });
+  if (path === "/packages") return ok({ packages: [] });
+  if (path === "/settings") return logging(false);
+  if (path.startsWith("/usage/events"))
+    return ok({ enabled: true, events: [finished], next: 0, more: false, lost: false });
+  if (path.startsWith("/usage?")) return ok({ enabled: true, models: [], series: [] });
+  return ok({});
+}
+
+test("Requests reads the key names and settings again on a change, and when its stream opens again", async () => {
+  const page = await mountWith(<RequestsPage />, requestsAnswer);
+  const followed = () => page.reads.filter((path) => FOLLOWED.includes(path)).sort();
+  expect(followed()).toEqual(FOLLOWED);
+  await page.hear("config.changed");
+  expect(followed()).toEqual(FOLLOWED);
+  await page.hear("ready");
+  expect(followed()).toEqual(FOLLOWED);
+});
+
+test("a setting changed during the first read shows once the stream opens, whatever the first read says", async () => {
+  location.hash = "#/requests?seq=7";
+  const old = Promise.withResolvers<Answer>();
+  let settings: Answer | Promise<Answer> = old.promise;
+  const page = await mountWith(<RequestsPage />, (path) =>
+    path === "/settings" ? settings : requestsAnswer(path),
+  );
+  const links = () =>
+    all(page.root, "a").filter((a) =>
+      a.attributes.some((x) => x.name === "href" && x.value === traceLogAddress("trace-7")),
+    );
+  expect(page.root.textContent).toContain("trace-7");
+  expect(links()).toHaveLength(0);
+  settings = logging(true);
+  await page.hear("ready");
+  old.resolve(logging(false));
+  await settle();
+  expect(links()).toHaveLength(1);
+});
+
+test("requests that finish at once are not asked about, and one still running is", async () => {
+  let reads = 0;
+  const Running = () => <p>{useRunning(true).requests.map((r) => r.id)}</p>;
+  const page = await mountWith(<Running />, () => {
+    reads++;
+    return ok({ requests: reads > 1 ? [{ id: "slow", started_at: "2026-12-01T10:00:00Z" }] : [] });
+  });
+  const first = reads;
+  await page.hear("request.started", { id: "quick", started_at: "2026-12-01T10:00:00Z" });
+  await page.hear("request.finished", { id: "quick" });
+  await act(() => Bun.sleep(RUNNING_SETTLE_MS + 50));
+  await settle();
+  expect(reads).toBe(first);
+  await page.hear("request.started", { id: "slow", started_at: "2026-12-01T10:00:00Z" });
+  await act(() => Bun.sleep(RUNNING_SETTLE_MS + 50));
+  await settle();
+  expect(reads).toBe(first + 1);
+  expect(page.root.textContent).toBe("slow");
+});
+
+test("a request that started during an old read of what is running appears once the stream opens", async () => {
+  const old = Promise.withResolvers<Answer>();
+  let now: Answer | Promise<Answer> = old.promise;
+  const Running = () => <p>{useRunning(true).requests.map((r) => r.id)}</p>;
+  const page = await mountWith(<Running />, () => now);
+  now = ok({ requests: [{ id: "started-meanwhile", started_at: "2026-12-01T10:00:00Z" }] });
+  await page.hear("ready");
+  old.resolve(ok({ requests: [] }));
+  await settle();
+  expect(page.root.textContent).toBe("started-meanwhile");
+});

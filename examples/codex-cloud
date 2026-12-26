@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+if [[ ${BASH_SOURCE[0]} != "$0" ]]; then
+    echo 'Run codex-cloud as a program so your shell keeps its settings.' >&2
+    return 2
+fi
+set -eu
+
+if [[ ${HOME:-} != /* ]]; then
+    echo 'codex-cloud needs HOME to be an absolute path.' >&2
+    exit 2
+fi
+
+profile=$HOME/.codex-cloud
+regular=${CODEX_HOME:-$HOME/.codex}
+(umask 077 && mkdir -p "$profile")
+if [[ $regular -ef "$profile" || -L $profile ]]; then
+    echo 'Keep ~/.codex-cloud separate from your regular Codex folder.' >&2
+    exit 1
+fi
+
+packaged_without_wrapper=/usr/lib/openai-codex/bin/codex
+if [[ -n ${CODEX_CLOUD_CLI:-} ]]; then
+    codex=$CODEX_CLOUD_CLI
+elif [[ -x $packaged_without_wrapper ]]; then
+    codex=$packaged_without_wrapper
+else
+    codex=codex
+fi
+
+unset CODEX_API_KEY CODEX_ACCESS_TOKEN CODEX_SQLITE_HOME OPENAI_API_KEY OPENAI_BASE_URL
+
+export CODEX_HOME=$profile
+
+case ${1:-} in
+login | logout) exec "$codex" "$@" ;;
+esac
+
+if ! status=$("$codex" login status 2>&1); then
+    if [[ ${status##*$'\n'} != "Not logged in" ]]; then
+        printf '%s\n' "$status" >&2
+        exit 1
+    fi
+    echo 'Codex Cloud needs a ChatGPT sign-in. Run codex-cloud login, or codex-cloud login --device-auth without a browser here.' >&2
+    exit 1
+fi
+exec "$codex" --cloud "$@"

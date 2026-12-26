@@ -26,11 +26,26 @@ func (c *Core) shareKeys(cfg *server.Config) {
 			}
 			sum := sha256.Sum256([]byte(k))
 			id := c.keyID(k)
-			out = append(out, link.HomeKey{ID: id, SHA256: hex.EncodeToString(sum[:]), Masked: maskKey(k), Label: cfg.ClientKeyLabels[id]})
+			out = append(out, link.HomeKey{ID: id, SHA256: hex.EncodeToString(sum[:]), Masked: maskKey(k), Label: cfg.ClientKeyLabels[id], Tools: c.toolsOfKey(id),
+				Limit: sharedLimit(cfg.ClientKeyLimits[id])})
 		}
 		return out
 	}
 	c.home.ShareKeys(link.HomeKeys{Client: shared(cfg.ClientKeys), Quota: shared(cfg.QuotaKeys)})
+}
+
+func sharedLimit(l server.KeyLimit) *link.KeyLimit {
+	if l.Empty() {
+		return nil
+	}
+	return &link.KeyLimit{EndsAt: l.EndsAt, Accounts: l.Accounts}
+}
+
+func limitShared(l *link.KeyLimit) server.KeyLimit {
+	if l == nil {
+		return server.KeyLimit{}
+	}
+	return server.KeyLimit{EndsAt: l.EndsAt, Accounts: l.Accounts}
 }
 
 func (c *Core) useHomeKeys(k link.HomeKeys) {
@@ -44,7 +59,7 @@ func sharedKeys(keys []link.HomeKey) []server.SharedKey {
 		var sum [sha256.Size]byte
 		if b, err := hex.DecodeString(k.SHA256); err == nil && len(b) == len(sum) {
 			copy(sum[:], b)
-			out = append(out, server.SharedKey{ID: k.ID, SHA256: sum, Label: k.Label})
+			out = append(out, server.SharedKey{ID: k.ID, SHA256: sum, Label: k.Label, Limit: limitShared(k.Limit), Tools: k.Tools})
 		}
 	}
 	return out
@@ -59,7 +74,7 @@ func homeKeyViews(home []link.HomeKey, own []string) []clientKeyView {
 	out := []clientKeyView{}
 	for _, k := range home {
 		if !slices.Contains(sums, k.SHA256) {
-			out = append(out, clientKeyView{ID: k.ID, Masked: k.Masked, Label: k.Label, Source: management.KeySourceHome})
+			out = append(out, withLimit(clientKeyView{ID: k.ID, Masked: k.Masked, Label: k.Label, Source: management.KeySourceHome}, limitShared(k.Limit), k.Tools))
 		}
 	}
 	return out
@@ -85,7 +100,7 @@ func (c *Core) refuseSharedKeyRemoval(w http.ResponseWriter, home []link.HomeKey
 	if i < 0 || !slices.ContainsFunc(home, func(k link.HomeKey) bool { return k.SHA256 == keySHA256(own[i]) }) {
 		return false
 	}
-	respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("key %s also comes from your home %s, and while this pluxy is linked it keeps working through the home, so removing this copy changes nothing: unlink first, then remove it here", id, c.homeName()))
+	respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("key %s also comes from your home %s, and while this pluxy is linked it keeps working through your home, so removing this copy changes nothing: unlink first, then remove it here", id, c.homeName()))
 	return true
 }
 
@@ -124,7 +139,7 @@ func (c *Core) refuseHomeOwnedEdit(cur, next []byte) error {
 	for _, k := range append(slices.Clone(hk.Client), hk.Quota...) {
 		switch {
 		case slices.Contains(ownBefore, k.SHA256) && !slices.Contains(ownAfter, k.SHA256):
-			return &editError{http.StatusConflict, "conflict", fmt.Sprintf("key %s also comes from your home %s, and while this pluxy is linked it keeps working through the home: unlink first, then remove it here", k.ID, home)}
+			return &editError{http.StatusConflict, "conflict", fmt.Sprintf("key %s also comes from your home %s, and while this pluxy is linked it keeps working through your home: unlink first, then remove it here", k.ID, home)}
 		case !slices.Contains(ownBefore, k.SHA256) && before.ClientKeyLabels[k.ID] != after.ClientKeyLabels[k.ID]:
 			return &editError{http.StatusConflict, "conflict", fmt.Sprintf("key %s comes from your home %s: change its label there", k.ID, home)}
 		}

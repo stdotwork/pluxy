@@ -64,7 +64,7 @@ func TestReportingRepairsEveryCandidatesCall(t *testing.T) {
 				t.Fatal(err)
 			}
 			rec := &recorder{}
-			r := &reporting{out: rec, tr: tr, names: replyNames(req, tr), schemas: toolSchemas(req), callNames: map[callKey]string{}}
+			r := &reporting{out: rec, tr: tr, tools: geminigenerate.NewReplyTools(req, tr)}
 			for _, ev := range events {
 				if err := r.Send(ev); err != nil {
 					t.Fatal(err)

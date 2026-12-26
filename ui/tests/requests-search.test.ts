@@ -1,6 +1,14 @@
 import { expect, test } from "bun:test";
 import type { UsageEvent } from "../kit/api/usageEvents";
-import { filtersOf, matchesSearch, queryOf, searchOf, withSearch } from "../kit/pages/activity";
+import {
+  filtersOf,
+  matchesSearch,
+  queryOf,
+  searchOf,
+  wantedOf,
+  withRequest,
+  withSearch,
+} from "../kit/pages/activity";
 
 const event = (more: Partial<UsageEvent> = {}): UsageEvent => ({
   seq: 1,
@@ -43,7 +51,21 @@ test("the search lives in the address next to the filters, and leaving it out le
   const filters = filtersOf(new URLSearchParams("failed=1&model=m"));
   expect(withSearch(queryOf(filters), "boom")).toBe("failed=1&model=m&q=boom");
   expect(withSearch(queryOf(filters), "  ")).toBe("failed=1&model=m");
+  expect(withSearch("failed=1&q=boom", "")).toBe("failed=1");
   expect(searchOf(new URLSearchParams("q=boom&failed=1"))).toBe("boom");
   expect(searchOf(new URLSearchParams(""))).toBe("");
   expect(filtersOf(new URLSearchParams("q=boom"))).toEqual(filtersOf(new URLSearchParams("")));
+});
+
+test("the open request lives in the address beside the filters and the search", () => {
+  const open = withRequest("failed=1&q=boom", { id: "t1", seq: 7 });
+  expect(open).toBe("failed=1&q=boom&trace=t1&seq=7");
+  expect(withRequest(open, { seq: 8 })).toBe("failed=1&q=boom&seq=8");
+  expect(withRequest(open)).toBe("failed=1&q=boom");
+  const wanted = (query: string) => wantedOf(new URLSearchParams(query));
+  expect(wanted(open)).toEqual({ trace: "t1", seq: 7 });
+  expect(wanted("trace=t1")).toEqual({ trace: "t1" });
+  expect(wanted("seq=7")).toEqual({ trace: "", seq: 7 });
+  for (const none of ["", "failed=1", "seq=", "seq=0", "seq=-1", "seq=1.5", "seq=x"])
+    expect(wanted(none)).toBeUndefined();
 });

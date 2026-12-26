@@ -3,6 +3,7 @@
 package configdoc
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
@@ -17,7 +18,7 @@ func TestLoadKeyIDMakesExistingStateOwnerOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	path := filepath.Join(dir, "key-id.key")
-	if err := os.WriteFile(path, make([]byte, KeyIDSize), 0o644); err != nil {
+	if err := os.WriteFile(path, bytes.Repeat([]byte{7}, KeyIDSize), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Chmod(path, 0o644); err != nil {

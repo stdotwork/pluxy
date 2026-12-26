@@ -79,3 +79,28 @@ func containsFrame(frames []string, want string) bool {
 	}
 	return false
 }
+
+func TestOnlyCodexHearsThatAQuietWebSocketTurnStillRuns(t *testing.T) {
+	every := keepAliveAfter
+	keepAliveAfter = 40 * time.Millisecond
+	t.Cleanup(func() { keepAliveAfter = every })
+	f := newFallbackCore(t, func(int64) Stream {
+		time.Sleep(200 * time.Millisecond)
+		return codexFramesTurn()
+	})
+	codex := dialAs(t, f, "codex_cli_rs")
+	for range 2 {
+		frames := turnFrames(t, codex)
+		if frames[0] != keepAliveMessage || !containsFrame(frames, codexTurnCreated) {
+			t.Errorf("Codex got %q for a turn quiet at first, want %s before the reply", frames, keepAliveMessage)
+		}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*keepAliveAfter)
+	defer cancel()
+	if _, data, err := codex.Read(ctx); err == nil {
+		t.Errorf("Codex got %s between turns, want nothing", data)
+	}
+	if frames := turnFrames(t, f.conn); containsFrame(frames, keepAliveMessage) {
+		t.Errorf("another client got %q, want no %s", frames, keepAliveMessage)
+	}
+}

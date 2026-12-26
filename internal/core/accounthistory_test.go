@@ -394,7 +394,7 @@ func TestAnAccountNowSetInTheConfigFileIsNotRestored(t *testing.T) {
 		t.Fatalf("PATCH = %d (%s)", rec.Code, rec.Body)
 	}
 	before := h.ofKind(t, management.HistoryAccount)[1]
-	err := h.core.writeConfigAs("cli", "add dup", func(cur []byte) ([]byte, error) {
+	err := h.core.writeConfig("cli", nil, "add dup", func(cur []byte) ([]byte, error) {
 		var doc map[string]any
 		if err := json.Unmarshal(cur, &doc); err != nil {
 			return nil, err

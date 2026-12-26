@@ -14,6 +14,7 @@ import (
 )
 
 func TestLinkCallsGoOverPlainHTTPOnlyToTheHomeNetworkOrAnAddressANetworkEncrypts(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		host     string
 		peers    []string
@@ -71,6 +72,7 @@ func TestLinkCallsGoOverPlainHTTPOnlyToTheHomeNetworkOrAnAddressANetworkEncrypts
 }
 
 func TestADeviceReconnectsWithItsTokenOnlyWhileANetworkMethodEncryptsTheHomesAddress(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	f := &fakeNetwork{home: p.srv.Listener.Addr().String(), peers: []string{"100.100.5.5"}}
 	var running atomic.Bool
@@ -125,6 +127,7 @@ func TestADeviceReconnectsWithItsTokenOnlyWhileANetworkMethodEncryptsTheHomesAdd
 }
 
 func TestALinkRequestWaitingForApprovalOutlivesATimeTheHomesAddressIsNotEncrypted(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	f := &fakeNetwork{home: p.srv.Listener.Addr().String(), peers: []string{"100.100.5.5"}}
 	var encrypting atomic.Bool
@@ -185,6 +188,7 @@ func TestALinkRequestWaitingForApprovalOutlivesATimeTheHomesAddressIsNotEncrypte
 }
 
 func TestAnOpenLinkConnectionClosesAtItsNextPingOnceNoNetworkMethodEncryptsItsAddress(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	f := &fakeNetwork{home: p.srv.Listener.Addr().String(), peers: []string{"100.100.5.5"}}
 	var encrypting atomic.Bool
@@ -232,6 +236,7 @@ func TestAnOpenLinkConnectionClosesAtItsNextPingOnceNoNetworkMethodEncryptsItsAd
 }
 
 func TestAnOpenLinkConnectionOnTheHomeNetworkStaysOpenWithNoNetworkMethod(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	f := &fakeNetwork{home: p.srv.Listener.Addr().String()}
 	n := p.node

@@ -27,6 +27,25 @@ var commandExamples = map[string][]example{
 		{"codex mcp add pluxy -- pluxy mcp", "the same for Codex"},
 		{"pluxy mcp --url https://home.example:7589", "serve the tools of a core on another computer; the key comes from $PLUXY_MANAGEMENT_KEY"},
 	},
+	"doctor": {
+		{"pluxy doctor", "find what is wrong and offer to fix it"},
+		{"pluxy doctor --yes", "run the safe fixes without asking"},
+		{"pluxy doctor --json", "what it found, for a script; exit 1 while something is broken"},
+	},
+	"undo": {
+		{"pluxy undo", "say what the newest change was, and take it back once you agree"},
+		{"pluxy undo --yes", "the same, without asking"},
+	},
+	"ask": {
+		{`pluxy ask "Say hello"`, "see that pluxy works, and which account answers"},
+		{`pluxy ask --model claude-sonnet-5-5 "Name three rivers"`, "ask one model"},
+		{"pluxy ask < question.txt", "send what a file holds"},
+	},
+	"why": {
+		{"pluxy why", "the last request that failed, and what to do about it"},
+		{"pluxy why 414", "one request, by the number pluxy history shows"},
+		{"pluxy why claude-sonnet-5-5", "the last request for a model, and why that account answered it"},
+	},
 	"init": {
 		{"pluxy init", "write a first config with a new client key and management key, without starting core"},
 		{"pluxy init -config ./config.json -port 9000", "write the config to this file, with core listening on port 9000"},
@@ -37,8 +56,28 @@ var commandExamples = map[string][]example{
 		{"pluxy serve -ext ./my-package", "run core and try a package folder for this run only"},
 	},
 	"status": {
-		{"pluxy status", "core's version, config revision and the extensions that run"},
-		{"pluxy status --json", "the same as JSON, for a script"},
+		{"pluxy status", "what needs you, what is left on every account and what runs now"},
+		{"pluxy status --details", "versions, the providers' processes, rules, hooks and routers"},
+		{"pluxy status --json", "core's state as JSON, for a script"},
+	},
+	"on": {
+		{"pluxy on work", "requests can use the account named Work again"},
+	},
+	"off": {
+		{"pluxy off work", "no request uses the account named Work until pluxy on work"},
+		{"pluxy off work --until reset", "leave it alone until its limit starts again"},
+	},
+	"use": {
+		{"pluxy use work", "Work goes first; its provider's other accounts take over when it is used up"},
+		{"pluxy use", "the order the accounts are used in"},
+	},
+	"refresh": {
+		{"pluxy refresh", "read what is left on every account from the providers now"},
+		{"pluxy refresh work", "only on the account named Work"},
+	},
+	"start": {
+		{"pluxy start", "run pluxy in the background, and again after a restart of the computer where that works"},
+		{"pluxy start --as process", "run it only until the computer restarts"},
 	},
 	"reload": {
 		{"pluxy reload", "read the config file again after you edited it"},
@@ -50,6 +89,7 @@ var commandExamples = map[string][]example{
 		{"pluxy request list", "the requests core is serving now, with the trace ID that pluxy request cancel takes"},
 	},
 	"events": {
+		{"pluxy events --json --ready --limit 1 --type request.finished --fields type,data.id,data.model,lost", "signal readiness, then print the next finished request and stop"},
 		{"pluxy events", "follow what core does, one line per event, until Ctrl-C"},
 		{"pluxy events --type request.finished --json", "only finished requests, one JSON object per line, for a script"},
 	},
@@ -89,6 +129,7 @@ var commandExamples = map[string][]example{
 	"settings list": {
 		{"pluxy settings list", "every setting with its name, value, default and what it does"},
 		{"pluxy settings list routing", "only the routing settings"},
+		{"pluxy settings list retry", "the settings about retries"},
 	},
 	"settings get": {
 		{"pluxy settings get routing.max_wait_ms", "one setting's value, ready for a script"},
@@ -96,6 +137,7 @@ var commandExamples = map[string][]example{
 	"settings set": {
 		{"pluxy settings set routing.strategy=round-robin", "change one setting, by the name pluxy settings list prints"},
 		{"pluxy settings set logs.to_file=true routing.request_retry=3", "change several settings in one go; all change or none"},
+		{"pluxy settings set routing.max_wait_ms=30s logs.to_file=on", "a time and a switch in plain words"},
 		{"pluxy settings set routing.max_wait_ms=null", "put a setting back to its default"},
 	},
 	"key list": {
@@ -103,6 +145,7 @@ var commandExamples = map[string][]example{
 	},
 	"key add": {
 		{"pluxy key add", "make a new client key and print it"},
+		{"pluxy key add --label sam --ends 1d --accounts work", "a key for a friend: it stops working in a day and may use only that account"},
 		{"pluxy key add --label ci --if-match sha256:<hash>", "name it, and save only while the config still has the hash pluxy config show --json printed"},
 	},
 	"key show": {
@@ -111,12 +154,14 @@ var commandExamples = map[string][]example{
 	"key set": {
 		{"pluxy key set <id> label=ci", "name a client key, so pluxy usage --by key shows the name"},
 		{"pluxy key set <id> label=null", "take the name off"},
+		{"pluxy key set <id> ends=1w", "it works for another week from now; ends=null: it no longer ends"},
+		{"pluxy key set <id> accounts=work,play", "it may use only those accounts; accounts=null: every account"},
 	},
 	"key remove": {
 		{"pluxy key remove <id>", "delete a client key so tools that use it stop working; <id> is from pluxy key list"},
 	},
 	"key quota list": {
-		{"pluxy key quota list", "the keys that only read pluxy's quota, masked, with their IDs"},
+		{"pluxy key quota list", "the keys that only read quota and today's usage totals, masked, with their IDs"},
 	},
 	"key quota add": {
 		{"pluxy key quota add --label \"T3 Code on my laptop\"", "make a key an outside tool reads pluxy's quota with, and print it"},
@@ -206,6 +251,7 @@ var commandExamples = map[string][]example{
 	},
 	"ext new": {
 		{"pluxy ext new ./my-package --kind provider", "write a new package folder to start from; it needs no core"},
+		{"pluxy ext new ./recent-failures --kind card", "a Home card with a test that needs no account"},
 		{"pluxy ext new ./sunset --kind theme --id acme/sunset", "a theme package, with its own ID"},
 	},
 	"ext commands": {
@@ -250,25 +296,26 @@ var commandExamples = map[string][]example{
 		{"printf '%s\\n' \"$OPENROUTER_API_KEY\" | pluxy account add pluxy/openai-compatible --input base_url=https://openrouter.ai/api/v1", "add a service that speaks the OpenAI API; --input gives a value that is not a secret"},
 	},
 	"account login": {
-		{"pluxy account login acc_3f2a9c1b", "sign in again to an account whose sign-in ran out"},
-		{"pluxy account login acc_3f2a9c1b --no-wait", "print the address to open and stop; the sign-in finishes in core (exit 7)"},
+		{"pluxy account login work", "sign in again to an account whose sign-in ran out"},
+		{"pluxy account login work --no-wait", "print the address to open and stop; the sign-in finishes in core (exit 7)"},
 	},
 	"account finish": {
 		{"pluxy account finish login-3 --input redirect_url=\"http://localhost:1455/auth/callback?code=...&state=...\"", "finish a browser sign-in that --no-wait left running, with the address the browser ended on"},
 		{"pluxy account finish login-3 --no-wait", "read a sign-in once: exit 0 when it is done, 7 while it still waits"},
 	},
 	"account remove": {
-		{"pluxy account remove acc_3f2a9c1b", "delete an account and its credential"},
+		{"pluxy account remove work", "delete an account and its credential"},
 	},
 	"account refresh": {
-		{"pluxy account refresh acc_3f2a9c1b", "renew an account's credential now"},
+		{"pluxy account refresh work", "renew an account's credential now"},
 	},
 	"account move-to-home": {
-		{"pluxy account move-to-home acc_3f2a9c1b", "move this pluxy's own sign-in to its home, which lends it back here"},
+		{"pluxy account move-to-home work", "move this pluxy's own sign-in to its home, which lends it back here"},
 	},
 	"account set": {
-		{"pluxy account set acc_3f2a9c1b label=work priority=10", "give an account a name and routing priority"},
-		{"pluxy account set acc_3f2a9c1b priority=null", "null puts a setting back to its default"},
+		{"pluxy account set work label=\"Work laptop\" priority=10", "give an account a name and routing priority"},
+		{"pluxy account set work priority=null", "null puts a setting back to its default"},
+		{"pluxy account set work only_for=codex", "only Codex may use the account; only_for=null: every tool again"},
 	},
 	"account import": {
 		{"pluxy account import ./vertex-key.json", "add an account from a Google service account key or a CLIProxyAPI credential file"},
@@ -276,14 +323,14 @@ var commandExamples = map[string][]example{
 		{"pluxy account import ./auth.json", "add a copy of a Codex sign-in (Codex keeps renewing its own)"},
 	},
 	"account show": {
-		{"pluxy account show acc_3f2a9c1b", "one account's name, access, health, quota and what to do about it"},
-		{"pluxy account show acc_3f2a9c1b --json --fields account.health.state", "just its health state, for a script"},
+		{"pluxy account show work", "one account's name, access, health, quota and what to do about it"},
+		{"pluxy account show work --json --fields account.health.state", "just its health state, for a script"},
 	},
 	"glance": {
 		{"pluxy glance", "how many accounts need you, and the quota left in each provider's pool"},
 	},
 	"pieces": {
-		{"pluxy pieces home.card", "pieces extensions contribute to the home cards, and suggested packages"},
+		{"pluxy pieces home.card", "pieces extensions contribute to your home cards, and suggested packages"},
 		{"pluxy pieces account.detail --account acc_3f2a9c1b --json", "pieces for one account as JSON"},
 	},
 	"account list": {
@@ -293,6 +340,16 @@ var commandExamples = map[string][]example{
 	},
 	"route": {
 		{"pluxy route claude-sonnet-5-5", "the accounts a request for this model would try now, in order"},
+		{"pluxy route gpt-5.2-codex --for codex", "the same for the requests Codex sends, with the accounts kept for other tools left out"},
+	},
+	"outage list": {
+		{"pluxy outage list", "the providers that are failing now"},
+	},
+	"outage stand-in": {
+		{"pluxy outage stand-in pluxy/claude gpt-6.1", "let a Codex model answer until Claude recovers"},
+	},
+	"outage end": {
+		{"pluxy outage end pluxy/claude", "send Claude's requests to Claude again"},
 	},
 	"chain list": {
 		{"pluxy chain list", "the fallback chains"},
@@ -315,31 +372,32 @@ var commandExamples = map[string][]example{
 		{"pluxy session unpin \"$CLAUDE_CODE_SESSION_ID\"", "let routing choose this session's account again"},
 	},
 	"account enable": {
-		{"pluxy account enable acc_3f2a9c1b", "turn an account on"},
+		{"pluxy account enable work", "turn an account on"},
 	},
 	"account disable": {
-		{"pluxy account disable acc_3f2a9c1b", "turn an account off so requests skip it"},
+		{"pluxy account disable work", "turn an account off so requests skip it"},
+		{"pluxy account disable work --until tomorrow", "turn it off for today; it is on again by itself tomorrow"},
 	},
 	"account clear": {
-		{"pluxy account clear acc_3f2a9c1b", "forget a cooldown or refusal routing holds against an account"},
+		{"pluxy account clear work", "forget a cooldown or refusal routing holds against an account"},
 	},
 	"account test": {
-		{"pluxy account test acc_3f2a9c1b", "send one small request through an account to see if it works"},
-		{"pluxy account test acc_3f2a9c1b --model gpt-6.1", "ask a particular model"},
+		{"pluxy account test work", "send one small request through an account to see if it works"},
+		{"pluxy account test work --model gpt-6.1", "ask a particular model"},
 	},
 	"account quota": {
-		{"pluxy account quota acc_3f2a9c1b", "how much of its limits an account has used, as its provider reports"},
+		{"pluxy account quota work", "how much of its limits an account has used, as its provider reports"},
 	},
 	"account use-reset": {
-		{"pluxy account use-reset acc_3f2a9c1b 3f6c1a9e", "spend a banked reset after being asked; the id is the one account quota lists"},
-		{"pluxy account use-reset acc_3f2a9c1b 3f6c1a9e --yes --request-id 0b1c2d3e4f5a", "retry an attempt whose outcome was unknown, without asking"},
+		{"pluxy account use-reset work 3f6c1a9e", "spend a banked reset after being asked; the id is the one account quota lists"},
+		{"pluxy account use-reset work 3f6c1a9e --yes --request-id 0b1c2d3e4f5a", "retry an attempt whose outcome was unknown, without asking"},
 	},
 	"account quota-history": {
-		{"pluxy account quota-history acc_3f2a9c1b", "the quota readings pluxy kept of an account, oldest first"},
-		{"pluxy account quota-history acc_3f2a9c1b --since 24h", "only the last day's readings"},
+		{"pluxy account quota-history work", "the quota readings pluxy kept of an account, oldest first"},
+		{"pluxy account quota-history work --since 24h", "only the last day's readings"},
 	},
 	"account models": {
-		{"pluxy account models acc_3f2a9c1b", "the models an account serves"},
+		{"pluxy account models work", "the models an account serves"},
 	},
 	"model list": {
 		{"pluxy model list", "every model clients can ask for, and the accounts that serve it"},
@@ -349,7 +407,7 @@ var commandExamples = map[string][]example{
 	},
 	"model refresh": {
 		{"pluxy model refresh", "ask every provider for its model list again now"},
-		{"pluxy model refresh --account acc_3f2a9c1b", "ask for one account's list only"},
+		{"pluxy model refresh --account work", "ask for one account's list only"},
 	},
 	"usage": {
 		{"pluxy usage", "request and token totals per model"},
@@ -427,6 +485,11 @@ var commandExamples = map[string][]example{
 		{"pluxy tool connect --all", "point every connected tool that still has pluxy's old address at the current one"},
 		{"pluxy tool connect codex --agent-tools=false", "connect Codex without adding pluxy mcp as its MCP server"},
 	},
+	"tool update": {
+		{"pluxy tool update claude-code", "show what the update pluxy offers would change in Claude Code's settings"},
+		{"pluxy tool update claude-code --yes", "make those changes"},
+		{"pluxy tool update claude-code --undo", "put the settings back as they were before the last update"},
+	},
 	"tool agent-tools": {
 		{"pluxy tool agent-tools claude-code off", "take pluxy mcp out of Claude Code's MCP servers and permissions; it stays connected"},
 		{"pluxy tool agent-tools codex on", "add pluxy mcp to Codex again, its read-only tools approved"},
@@ -435,7 +498,9 @@ var commandExamples = map[string][]example{
 		{"pluxy tool disconnect claude-code", "put Claude Code's settings back as they were"},
 	},
 	"tool test": {
-		{"pluxy tool test claude-code", "send one small request the way Claude Code would, to see the setup works"},
+		{"pluxy tool test claude-code", "check Claude Code's saved settings and send one small request inside pluxy"},
+		{"pluxy tool test claude-code --model claude-sonnet-5-5", "test this model with the saved key if you use a local forwarder"},
+		{"pluxy tool test codex --key-id <id>", "test a key from pluxy key list even without a saved connection"},
 	},
 	"switch cpa": {
 		{"pluxy switch cpa --dry-run", "say what moving from CLIProxyAPI to pluxy would do, and change nothing"},
@@ -460,12 +525,45 @@ var commandExamples = map[string][]example{
 	"ext unpin": {
 		{"pluxy ext unpin acme/themes", "let a pinned package be offered updates again"},
 	},
+	"network setup": {
+		{"pluxy network setup", "set up access from a phone or another computer in the panel"},
+	},
+	"alerts": {
+		{"pluxy alerts", "show the alert rules and whether a webhook is connected"},
+	},
+	"alerts set": {
+		{"pluxy alerts set", "replace the alert settings with the JSON on standard input"},
+	},
+	"alerts test": {
+		{"pluxy alerts test", "send a test to the saved alert address"},
+	},
+	"spending": {
+		{"pluxy spending", "show the spend limits and what has been spent"},
+	},
+	"spending set": {
+		{"pluxy spending set", "replace the spend limits with the JSON on standard input"},
+	},
+	"panel": {
+		{"pluxy panel", "open the web panel in your browser, already signed in"},
+		{"pluxy panel --print", "print the sign-in link in place of opening it; it works once, for a minute, on this computer"},
+	},
+	"panel sessions": {
+		{"pluxy panel sessions", "see signed-in browsers and recent failed sign-ins"},
+	},
+	"panel sign-out": {
+		{"pluxy panel sign-out ABCDEFGHIJKLMNOPQRSTUVWXYZ", "end one browser session using its ID from pluxy panel sessions"},
+	},
+	"repair": {
+		{"pluxy repair", "put back the last settings that worked, or leave a port another program took, so pluxy can start"},
+		{"pluxy repair --json", "the same, with what changed as JSON"},
+	},
 	"service install": {
 		{"pluxy service install", "keep pluxy running in the background: it starts at boot (Linux, systemd) or when you sign in (Windows)"},
 	},
 	"service status": {
 		{"pluxy service status", "whether the background service is installed, running and answering"},
 		{"pluxy service status --json", "the same as JSON, for a script"},
+		{"pluxy service status --brief", "one line to copy without paths, addresses or logs"},
 	},
 	"service start": {
 		{"pluxy service start", "start the installed background service"},

@@ -118,6 +118,21 @@ fn clear_puts_the_files_back_byte_for_byte_or_keeps_the_edits_made_since() {
 }
 
 #[test]
+fn clear_with_the_policies_folder_gone_puts_the_settings_back_and_leaves_no_folder() {
+    let (home, data) = home("policies-gone");
+    let settings = home.join(".gemini/settings.json");
+    let policies = home.join(".gemini/policies");
+    std::fs::write(&settings, SETTINGS).unwrap();
+    let vault = Mem::default();
+    apply(&vault, data.clone(), &input(), &var(&home)).unwrap();
+    std::fs::remove_dir_all(&policies).unwrap();
+    let out = clear(&vault, data, &var(&home)).unwrap();
+    assert_eq!(out["outcome"], "cleared", "{out}");
+    assert_eq!(read(&settings).as_deref(), Some(SETTINGS));
+    assert!(!policies.exists());
+}
+
+#[test]
 fn files_apply_made_go_again_and_the_folder_must_exist() {
     let (home, data) = home("made");
     let vault = Mem::default();

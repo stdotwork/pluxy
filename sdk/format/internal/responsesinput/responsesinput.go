@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/sdk/format/internal/audioinput"
 	"github.com/stdotwork/pluxy/sdk/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -14,7 +15,7 @@ import (
 const format = llm.FormatOpenAIResponses
 
 func ToolOutput(it *llm.Item, raw json.RawMessage, path string) bool {
-	if json.Unmarshal(raw, &it.Output) == nil {
+	if jsonscan.Unmarshal(raw, &it.Output) == nil {
 		return true
 	}
 	parts, text, ok := OutputParts(raw, path+".output")
@@ -59,11 +60,11 @@ func Content(raw json.RawMessage, path string) (parts []llm.Part, textContent bo
 		return nil, false, nil
 	}
 	var s string
-	if json.Unmarshal(raw, &s) == nil {
+	if jsonscan.Unmarshal(raw, &s) == nil {
 		return []llm.Part{{Type: llm.PartText, Text: s}}, true, nil
 	}
 	var rawParts []json.RawMessage
-	if err := json.Unmarshal(raw, &rawParts); err != nil {
+	if err := jsonscan.Unmarshal(raw, &rawParts); err != nil {
 		return nil, false, fmt.Errorf("content must be a string or a list of parts")
 	}
 	for i, rp := range rawParts {
@@ -85,7 +86,7 @@ func Content(raw json.RawMessage, path string) (parts []llm.Part, textContent bo
 				Format string `json:"format"`
 			} `json:"input_audio"`
 		}
-		if m == nil || json.Unmarshal(rp, &p) != nil {
+		if m == nil || jsonscan.Unmarshal(rp, &p) != nil {
 			return nil, false, fmt.Errorf("content[%d] must be an object", i)
 		}
 		switch p.Type {

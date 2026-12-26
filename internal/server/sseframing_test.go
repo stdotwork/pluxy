@@ -41,6 +41,7 @@ func bytePieces(s string) []string {
 }
 
 func TestSSEFramingEveryShortStream(t *testing.T) {
+	t.Parallel()
 	alphabet := []byte{'a', '\r', '\n'}
 	streams := []string{""}
 	for n := 0; n < 8; n++ {

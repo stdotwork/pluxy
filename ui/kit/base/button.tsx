@@ -20,6 +20,9 @@ export type ButtonProps = ButtonContent & {
   type?: "button" | "submit";
   pressed?: boolean;
   buttonRef?: Ref<HTMLButtonElement>;
+  describedBy?: string;
+  title?: string;
+  keys?: string;
 };
 
 export function Button(props: ButtonProps) {
@@ -57,6 +60,9 @@ export function Button(props: ButtonProps) {
       aria-busy={busy ? "true" : undefined}
       aria-pressed={props.pressed}
       aria-label={props.label}
+      aria-describedby={props.describedBy}
+      aria-keyshortcuts={props.keys}
+      title={props.title}
       onClick={press}
     >
       {props.icon && <Icon name={props.icon} size={ICON_SIZE[size]} />}
@@ -72,12 +78,18 @@ export function LinkButton(props: {
   size?: ButtonSize;
   icon?: IconName;
   label?: string;
+  title?: string;
+  target?: string;
+  rel?: string;
   children: ComponentChildren;
 }) {
   const size = props.size ?? "medium";
   return (
     <a
       aria-label={props.label}
+      title={props.title}
+      target={props.target}
+      rel={props.rel}
       class="b-button"
       data-part="button"
       data-slot="button"

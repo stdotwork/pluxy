@@ -289,3 +289,165 @@ func TestARefusedUpgradeThatStartsAPaidUsageHoldIsNotSentOverHTTP(t *testing.T) 
 		t.Errorf("%d HTTP attempts, want none: the refusal's reading holds the account back from paid usage", n)
 	}
 }
+
+type accountSession struct {
+	testSession
+	account string
+}
+
+func (s *accountSession) AccountID() string { return s.account }
+
+func TestReplayedTurnWhoseReasoningTheSessionRefusesGoesOverHTTP(t *testing.T) {
+	refusal := llm.Event{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeInvalidRequest, Scope: llm.ScopeRequest, Status: 400,
+		ProviderCode: openairesponses.CodeInvalidEncryptedContent, Message: "the encrypted content could not be verified"}}
+	for _, tc := range []struct {
+		name     string
+		policy   string
+		refusal  []llm.Event
+		answered bool
+	}{
+		{name: "refused before any output", refusal: []llm.Event{refusal}, answered: true},
+		{name: "drop policy reject", policy: llm.DropReject, refusal: []llm.Event{refusal}},
+		{name: "refused after output began", refusal: append(append([]llm.Event{}, replyStart...), refusal)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			first, second := &accountSession{account: "first"}, &accountSession{account: "second"}
+			first.reply = func(context.Context) Stream {
+				if first.turns.Load() == 1 {
+					return answered()
+				}
+				return failedTurn(&llm.Error{Code: llm.CodeRateLimit, Status: 429, Scope: llm.ScopeCredential, Retryable: true, Message: "limited"})
+			}
+			second.reply = func(context.Context) Stream { return &events{evs: tc.refusal} }
+			var opened atomic.Int64
+			f := newFallbackCore(t, nil, func(g *Generation) {
+				g.Config.DropPolicy = tc.policy
+				g.OpenSession = func(_ context.Context, _ string, a protocol.Account, _ protocol.SessionInfo) (Session, *llm.Error) {
+					if a.ID == "first" {
+						return first, nil
+					}
+					opened.Add(1)
+					second.closed.Store(false)
+					return second, nil
+				}
+				router, err := route.New(route.Config{}, []route.Account{{ID: "first", Extension: "test-ext", Priority: 10}, {ID: "second", Extension: "test-ext"}}, g.Attempt, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				g.Router = router
+			})
+			turn := func(text, previous string) string {
+				got, _ := f.send(t, `{"type":"response.create","model":"m1",`+previous+`"input":[{"type":"message","role":"user","content":"`+text+`"}]}`)
+				return got
+			}
+			if got := turn("one", ""); !strings.Contains(got, `"response.completed"`) {
+				t.Fatalf("first turn got %s", got)
+			}
+			const continuing = `"previous_response_id":"r1",`
+			got := turn("two", continuing)
+			if !tc.answered {
+				if strings.Contains(got, `"response.completed"`) || f.attempts.Load() != 0 || second.turns.Load() != 1 {
+					t.Errorf("got %s with %d HTTP attempts and %d turns on the second account; want the refusal and no second attempt", got, f.attempts.Load(), second.turns.Load())
+				}
+				return
+			}
+			if !strings.Contains(got, `"response.completed"`) || f.attempts.Load() != 1 || second.turns.Load() != 1 {
+				t.Fatalf("got %s with %d HTTP attempts and %d turns on the second account; want one answer over HTTP", got, f.attempts.Load(), second.turns.Load())
+			}
+			if texts := strings.Join(inputTexts(t, f.sentOverHTTP()[0]), "|"); !strings.HasPrefix(texts, "one|") || !strings.HasSuffix(texts, "|two") {
+				t.Errorf("HTTP got %s, want the whole conversation", texts)
+			}
+			second.reply = func(context.Context) Stream { return answered() }
+			if got := turn("three", continuing); !strings.Contains(got, `"response.completed"`) || f.attempts.Load() != 1 || second.turns.Load() != 2 || opened.Load() != 2 {
+				t.Errorf("third turn got %s with %d HTTP attempts, %d turns and %d sessions on the second account; want it on a new session", got, f.attempts.Load(), second.turns.Load(), opened.Load())
+			}
+		})
+	}
+}
+
+func TestHTTPContinuationRejectsAnotherResponseID(t *testing.T) {
+	f := newFallbackCore(t, func(int64) Stream { return refusedUpgrade() })
+	f.wantAnswered(t, 1)
+	text, err := f.send(t, `{"type":"response.create","previous_response_id":"different-response","input":[]}`)
+	if err != nil || !strings.Contains(text, openairesponses.CodePreviousResponseNotFound) || len(f.sentOverHTTP()) != 1 {
+		t.Fatalf("stale continuation: %s (%v), %d HTTP requests", text, err, len(f.sentOverHTTP()))
+	}
+	text, err = f.send(t, `{"type":"response.create","previous_response_id":"r1","input":[]}`)
+	if err != nil || !strings.Contains(text, `"response.completed"`) || len(f.sentOverHTTP()) != 2 {
+		t.Fatalf("matching continuation: %s (%v)", text, err)
+	}
+}
+
+func TestEndedSessionReplaysOnlyMatchingHistory(t *testing.T) {
+	f := newFallbackCore(t, func(turn int64) Stream {
+		if turn == 1 {
+			return answered()
+		}
+		return refusedUpgrade()
+	})
+	if text, err := f.send(t, `{"type":"response.create","model":"m1","input":[{"role":"user","content":"one"}]}`); err != nil || !strings.Contains(text, `"response.completed"`) {
+		t.Fatalf("first turn: %s (%v)", text, err)
+	}
+	f.sess.Close()
+	text, err := f.send(t, `{"type":"response.create","previous_response_id":"different-response","input":[]}`)
+	if err != nil || !strings.Contains(text, openairesponses.CodePreviousResponseNotFound) || f.opened.Load() != 1 {
+		t.Fatalf("stale continuation: %s (%v)", text, err)
+	}
+	text, err = f.send(t, `{"type":"response.create","previous_response_id":"r1","input":[{"role":"user","content":"two"}]}`)
+	bodies := f.sentOverHTTP()
+	if err != nil || !strings.Contains(text, `"response.completed"`) || len(bodies) != 1 || f.opened.Load() != 2 {
+		t.Fatalf("matching continuation: %s (%v), HTTP bodies %v, sessions %d", text, err, bodies, f.opened.Load())
+	}
+	if got := strings.Join(inputTexts(t, bodies[0]), "|"); got != "one|first last|two" || strings.Contains(bodies[0], "previous_response_id") {
+		t.Fatalf("replayed %s", bodies[0])
+	}
+}
+
+func TestHTTPInterruptOnlyCancelsTheActiveResponseID(t *testing.T) {
+	f := newFallbackCore(t, func(int64) Stream { return refusedUpgrade() })
+	h := f.holding(replyStart, replyEnd)
+	defer close(h.release)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	send := func(body string) {
+		t.Helper()
+		if err := f.conn.Write(ctx, websocket.MessageText, []byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(`{"type":"response.create","model":"m1","input":[]}`)
+	select {
+	case <-h.entered:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	send(`{"type":"response.interrupt","response_id":"some-old-id"}`)
+	for {
+		_, data, err := f.conn.Read(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var frame struct {
+			Type     string
+			Status   int
+			Response struct{ ID string }
+		}
+		if err := json.Unmarshal(data, &frame); err != nil {
+			t.Fatal(err)
+		}
+		switch frame.Type {
+		case "response.incomplete":
+			t.Fatalf("stale interrupt cancelled active turn: %s", data)
+		case "error":
+			if frame.Status != 400 {
+				t.Fatalf("interrupt error: %s", data)
+			}
+			send(`{"type":"response.interrupt","response_id":"r1"}`)
+			_, data, err = f.conn.Read(ctx)
+			if err != nil || json.Unmarshal(data, &frame) != nil || frame.Type != "response.incomplete" || frame.Response.ID != "r1" {
+				t.Fatalf("matching interrupt: %s (%v)", data, err)
+			}
+			return
+		}
+	}
+}

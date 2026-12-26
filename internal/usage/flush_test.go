@@ -1,6 +1,9 @@
 package usage
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -54,5 +57,34 @@ func TestFlushGivesUpOnAWriterThatWritesNothing(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("a flush of a writer that writes nothing never returned")
+	}
+}
+
+func TestSyncPutsEveryDayWrittenSinceOnTheDisk(t *testing.T) {
+	c := &clock{t: time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)}
+	s, err := openStore(Options{Dir: t.TempDir()}, c.now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	var synced []string
+	s.syncFile = func(f *os.File) error {
+		synced = append(synced, filepath.Base(f.Name()))
+		return f.Sync()
+	}
+	s.Add(Event{Timestamp: c.now().Add(-24 * time.Hour), Model: "m"})
+	s.Add(Event{Timestamp: c.now(), Model: "m"})
+	s.Flush()
+	if len(synced) != 0 {
+		t.Fatalf("a flush synced %v", synced)
+	}
+	s.Sync()
+	slices.Sort(synced)
+	if want := []string{"2026-11-18" + daySuffix, "2026-11-19" + daySuffix}; !slices.Equal(synced, want) {
+		t.Fatalf("synced %v, want %v", synced, want)
+	}
+	s.Sync()
+	if len(synced) != 2 {
+		t.Fatalf("a second sync with nothing new synced again: %v", synced)
 	}
 }

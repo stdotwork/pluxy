@@ -9,8 +9,11 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
 
-pub const MAX_FILE: usize = 256 << 10;
+pub const MAX_FILE: usize = 4 << 20;
+
+const IN_USE_PAUSES_MS: [u64; 7] = [25, 50, 100, 200, 400, 600, 625];
 
 #[cfg(unix)]
 const NEW_FILE_MODE: u32 = 0o600;
@@ -37,6 +40,7 @@ pub enum WriteMode {
     OwnerOnly,
     Exact,
     Restore,
+    TakeOut,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -781,9 +785,9 @@ impl Target {
             .map_err(|e| io(&format!("{}", at.display()), e))?;
         if bytes.len() > MAX_FILE {
             return Err(Error::invalid_request(format!(
-                "{} is larger than {} KiB",
+                "{} is larger than {} MiB",
                 at.display(),
-                MAX_FILE >> 10
+                MAX_FILE >> 20
             )));
         }
         Ok((Some(Id::of(&m)?), Some(bytes)))
@@ -844,6 +848,46 @@ impl Target {
         Ok(id.is_none_or(|id| id == now_id) && sha256_of(bytes.as_deref()) == *sha)
     }
 
+    fn modified(&self) -> Error {
+        Error::invalid_request(format!(
+            "{} was modified by another program meanwhile",
+            self.pin.target.display()
+        ))
+    }
+
+    fn check_unchanged(&self, id: Option<Option<Id>>, sha: &Option<String>) -> Result<(), Error> {
+        self.check_place()?;
+        if !self.is(id, sha)? {
+            return Err(self.modified());
+        }
+        Ok(())
+    }
+
+    fn retry_while_in_use(
+        &self,
+        doing: &str,
+        from_id: Option<Option<Id>>,
+        from: &Option<String>,
+        from_mode: &Option<Mode>,
+        attempt: impl Fn() -> std::io::Result<()>,
+    ) -> Result<(), Error> {
+        let mut pauses = IN_USE_PAUSES_MS.into_iter();
+        loop {
+            let Err(e) = attempt() else {
+                return Ok(());
+            };
+            let pause = pauses.next().filter(|_| pluxy_files::may_be_in_use(&e));
+            let Some(ms) = pause else {
+                return Err(io(&format!("{doing} {}", self.pin.target.display()), e));
+            };
+            std::thread::sleep(Duration::from_millis(ms));
+            self.check_unchanged(from_id, from)?;
+            if self.mode_now()? != *from_mode {
+                return Err(self.modified());
+            }
+        }
+    }
+
     pub fn replace(
         &self,
         from_id: Option<Option<Id>>,
@@ -853,24 +897,17 @@ impl Target {
         rule: WriteMode,
     ) -> Result<Option<Id>, Failed> {
         let at = &self.pin.target;
-        let modified = || {
-            Error::invalid_request(format!(
-                "{} was modified by another program meanwhile",
-                at.display()
-            ))
-        };
         let before = |e: Error| Failed {
             error: e,
             written: None,
         };
-        self.check_place().map_err(before)?;
-        if !self.is(from_id, from).map_err(before)? {
-            return Err(before(modified()));
-        }
+        self.check_unchanged(from_id, from).map_err(before)?;
+        let now = self.mode_now().map_err(before)?;
         let Some(bytes) = bytes else {
-            self.dir
-                .remove_file(&self.name)
-                .map_err(|e| before(io(&format!("removing {}", at.display()), e)))?;
+            self.retry_while_in_use("removing", from_id, from, &now, || {
+                self.dir.remove_file(&self.name)
+            })
+            .map_err(before)?;
             let after = |e: Error| Failed {
                 error: e,
                 written: Some(None),
@@ -884,13 +921,11 @@ impl Target {
         };
         if bytes.len() > MAX_FILE {
             return Err(before(Error::invalid_request(format!(
-                "the new {} is larger than {} KiB",
+                "the new {} is larger than {} MiB",
                 at.display(),
-                MAX_FILE >> 10
+                MAX_FILE >> 20
             ))));
         }
-        let now = self.mode_now().map_err(before)?;
-        let give = protection(rule, mode, now);
         let tmp = PathBuf::from(format!(
             ".{}.pluxy-{}.tmp",
             self.name.to_string_lossy(),
@@ -898,10 +933,11 @@ impl Target {
         ));
         let beside = |e| io(&format!("writing beside {}", at.display()), e);
         let written = self.write_temp(&tmp, bytes).and_then(|(id, f)| {
-            self.check_place()?;
-            if !self.is(from_id, from)? {
-                return Err(modified());
-            }
+            self.check_unchanged(from_id, from)?;
+            #[cfg(unix)]
+            let give = protection(rule, mode, now.clone());
+            #[cfg(windows)]
+            let give = protection(rule, mode, now.clone(), &private_mode(&f).map_err(beside)?);
             protect(&f, &give).map_err(beside)?;
             Ok((id, f))
         });
@@ -912,9 +948,13 @@ impl Target {
                 return Err(before(e));
             }
         };
-        if let Err(e) = rename_temp(f, &self.dir, &tmp, &self.name) {
+        let renamed = self.retry_while_in_use("replacing", from_id, from, &now, || {
+            rename_temp(&f, &self.dir, &tmp, &self.name)
+        });
+        drop(f);
+        if let Err(e) = renamed {
             let _ = self.dir.remove_file(&tmp);
-            return Err(before(io(&format!("replacing {}", at.display()), e)));
+            return Err(before(e));
         }
         let after = |e: Error| Failed {
             error: e,
@@ -926,7 +966,7 @@ impl Target {
             .is(Some(Some(new_id)), &Some(sha256(bytes)))
             .map_err(after)?
         {
-            return Err(after(modified()));
+            return Err(after(self.modified()));
         }
         Ok(Some(new_id))
     }
@@ -958,7 +998,11 @@ type Give = Option<String>;
 fn protection(rule: WriteMode, given: Option<&Mode>, now: Option<Mode>) -> Give {
     let bits = match (rule, given, now) {
         (WriteMode::Exact, Some(m), _) => m.0 & 0o777,
-        (WriteMode::Restore, Some(m), Some(now)) if now.0 == m.0 & 0o777 & !0o077 => m.0 & 0o777,
+        (WriteMode::Restore | WriteMode::TakeOut, Some(m), Some(now))
+            if now.0 == m.0 & 0o777 & !0o077 =>
+        {
+            m.0 & 0o777
+        }
         (_, _, Some(m)) => m.0,
         (_, given, None) => given.map_or(NEW_FILE_MODE, |m| m.0) & 0o777,
     };
@@ -970,10 +1014,16 @@ fn protection(rule: WriteMode, given: Option<&Mode>, now: Option<Mode>) -> Give 
 }
 
 #[cfg(windows)]
-fn protection(rule: WriteMode, given: Option<&Mode>, now: Option<Mode>) -> Give {
+fn private_mode(new: &std::fs::File) -> std::io::Result<Mode> {
+    pluxy_files::access_list(new).map(Mode)
+}
+
+#[cfg(windows)]
+fn protection(rule: WriteMode, given: Option<&Mode>, now: Option<Mode>, private: &Mode) -> Give {
     match (rule, given, now) {
         (WriteMode::OwnerOnly, _, _) => None,
         (WriteMode::Exact, Some(m), _) => Some(m.0.clone()),
+        (WriteMode::TakeOut, Some(m), Some(now)) if now == *private => Some(m.0.clone()),
         (_, _, Some(m)) => Some(m.0),
         (_, given, None) => given.map(|m| m.0.clone()),
     }
@@ -1026,22 +1076,20 @@ pub(crate) fn borrowed(dir: &Dir) -> std::mem::ManuallyDrop<std::fs::File> {
 }
 
 pub(crate) fn rename_temp(
-    f: std::fs::File,
+    f: &std::fs::File,
     dir: &Dir,
     tmp: &Path,
     name: &Path,
 ) -> std::io::Result<()> {
     #[cfg(unix)]
     {
-        drop(f);
+        let _ = f;
         dir.rename(tmp, dir, name)
     }
     #[cfg(windows)]
     {
         let _ = tmp;
-        let r = pluxy_files::rename_open(&f, &borrowed(dir), name.as_os_str());
-        drop(f);
-        r
+        pluxy_files::rename_open(f, &borrowed(dir), name.as_os_str())
     }
 }
 

@@ -97,6 +97,42 @@ func methodsFor(r management.LoginMethodsReply, id string) (*management.LoginMet
 	return nil, usageError{fmt.Sprintf("no extension %q offers a sign-in; these do: %s", id, strings.Join(have, ", "))}
 }
 
+func (x *invocation) installFor(provider string, cause error) (*management.LoginMethods, error) {
+	var s management.Setup
+	if _, err := x.client.Call(x.ctx, http.MethodGet, "/setup", nil, nil, &s); err != nil {
+		return nil, cause
+	}
+	i := slices.IndexFunc(s.Picks, func(p management.SetupPick) bool {
+		return p.Kind == "provider" && !p.Installed && (p.ID == provider || shortID(p.ID) == provider || sameName(pickTitle(p), provider))
+	})
+	if i < 0 {
+		return nil, cause
+	}
+	p := s.Picks[i]
+	title := pickTitle(p)
+	if x.json || !x.prompts() {
+		return nil, withNextStep{notFoundError{title + " is not installed yet"}, "install it with: pluxy ext install " + p.ID}
+	}
+	said, err := x.asker()(title + " is not installed yet. Install it now? [Y/n]: ")
+	if err != nil {
+		return nil, err
+	}
+	if said = strings.ToLower(strings.TrimSpace(said)); said != "" && said != "y" && said != "yes" {
+		return nil, withNextStep{errors.New("nothing was installed"), "pluxy ext available lists what can be"}
+	}
+	quietly := *x
+	quietly.stdout = io.Discard
+	if err := postSetupPicks(&quietly, []string{p.ID}); err != nil {
+		return nil, err
+	}
+	methods, err := x.loginMethods()
+	if err != nil {
+		return nil, err
+	}
+	x.missing = "package"
+	return methodsFor(methods, p.ID)
+}
+
 func pickMethod(m *management.LoginMethods, want, account string) (protocol.LoginMethod, error) {
 	if want != "" {
 		for _, method := range m.Methods {
@@ -132,6 +168,33 @@ func pickMethod(m *management.LoginMethods, want, account string) (protocol.Logi
 		unrecorded = fmt.Sprintf(", and core does not record which one account %s used", account)
 	}
 	return protocol.LoginMethod{}, usageError{fmt.Sprintf("%s signs in %d ways%s; name one with --method: %s", m.Extension, len(m.Methods), unrecorded, strings.Join(labels, ", "))}
+}
+
+func (x *invocation) pickMethod(m *management.LoginMethods, account string) (protocol.LoginMethod, error) {
+	if x.opts.method != "" || len(m.Methods) < 2 || !x.prompts() || x.typed != nil && x.missing == "" {
+		return pickMethod(m, x.opts.method, account)
+	}
+	x.eprintf("How do you want to sign in to %s?\n", x.errCell(providerTitle(m.Extension)))
+	for i, method := range m.Methods {
+		x.eprintf("  %d. %s\n", i+1, x.errCell(cmpOr(method.Label, method.Method)))
+		if method.About != "" {
+			x.eprintf("     %s\n", x.errCell(method.About))
+		}
+	}
+	for {
+		said, err := x.asker()(fmt.Sprintf("Answer [1-%d, Enter for 1]: ", len(m.Methods)))
+		if err != nil {
+			return protocol.LoginMethod{}, err
+		}
+		said = strings.TrimSpace(said)
+		if said == "" {
+			return m.Methods[0], nil
+		}
+		if n, err := strconv.Atoi(said); err == nil && n >= 1 && n <= len(m.Methods) {
+			return m.Methods[n-1], nil
+		}
+		x.eprintf("Type a number from 1 to %d.\n", len(m.Methods))
+	}
 }
 
 func signInFlags(fs *flag.FlagSet, o *opts) {
@@ -278,9 +341,12 @@ func runAccountAdd(x *invocation) error {
 	}
 	ext, err := methodsFor(methods, provider)
 	if err != nil {
+		ext, err = x.installFor(provider, err)
+	}
+	if err != nil {
 		return err
 	}
-	method, err := pickMethod(ext, x.opts.method, "")
+	method, err := x.pickMethod(ext, "")
 	if err != nil {
 		return err
 	}
@@ -294,7 +360,7 @@ func runAccountAdd(x *invocation) error {
 	if !cred.ValidID(id) {
 		return usageError{fmt.Sprintf("account ID %q is not valid: use 1 to 128 letters, digits, dots, underscores or hyphens, starting with a letter or digit and not ending with a dot (--id)", id)}
 	}
-	lines := newLineReader(x.stdin, x.terminal(), x.stderr)
+	lines := x.lines()
 	defer lines.close()
 	in := signInInputs{vals: maps.Clone(x.opts.input.values), skipOptional: method.Kind == protocol.LoginBrowser}
 	input, ended, err := x.startInputs(method.Inputs, in, lines)
@@ -304,7 +370,7 @@ func runAccountAdd(x *invocation) error {
 	var reply management.LoginReply
 	body, err := x.client.Call(x.ctx, http.MethodPost, "/accounts", nil, management.AddAccountRequest{
 		ID: id, Extension: ext.Extension, Method: method.Method, Label: x.opts.label, Input: input,
-		ProxyURL: keptProxy, LoginProxyURL: x.opts.loginProxy, QuotaOnly: x.opts.quotaOnly,
+		ProxyURL: keptProxy, LoginProxyURL: x.opts.loginProxy, QuotaOnly: x.opts.quotaOnly, OnlyHere: x.opts.onlyHere,
 	}, &reply)
 	if err != nil {
 		return err
@@ -337,14 +403,14 @@ func runAccountLogin(x *invocation) error {
 	if err != nil {
 		return err
 	}
-	method, err := pickMethod(offered, x.opts.method, id)
+	method, err := x.pickMethod(offered, id)
 	if err != nil {
 		return err
 	}
 	if err := refuseUnknownInputs(offered, method, x.opts.input.values); err != nil {
 		return err
 	}
-	lines := newLineReader(x.stdin, x.terminal(), x.stderr)
+	lines := x.lines()
 	defer lines.close()
 	in := signInInputs{vals: maps.Clone(x.opts.input.values), kept: settingsKeys(accounts.Accounts[i].Settings), skipOptional: method.Kind == protocol.LoginBrowser}
 	input, ended, err := x.startInputs(method.Inputs, in, lines)
@@ -406,7 +472,7 @@ func runAccountFinish(x *invocation) error {
 	if x.opts.noWait {
 		return x.finishOnce(l, body, given, done)
 	}
-	lines := newLineReader(x.stdin, x.terminal(), x.stderr)
+	lines := x.lines()
 	defer lines.close()
 	x.joinedLogin = true
 	answered := ""
@@ -863,7 +929,7 @@ func (g *promptInput) ask(x *invocation) {
 		return
 	}
 	g.asked[f.Name] = true
-	x.eprintf("%s: ", x.errCell(fieldName(*f)))
+	x.askField(*f)
 }
 
 func (x *invocation) leaveAskedLine(g *promptInput) {
@@ -1039,6 +1105,10 @@ func (x *invocation) writeBody(body []byte) error {
 	return nil
 }
 
+func onlyHereFlag(fs *flag.FlagSet, o *opts) {
+	fs.BoolVar(&o.onlyHere, "only-here", false, "on a linked computer: keep the account here, off your home")
+}
+
 func updateExistingFlag(fs *flag.FlagSet, o *opts) {
 	fs.BoolVar(&o.updateExisting, "update-existing", false, "when the sign-in is for an account pluxy already has, put it on that account instead of adding none")
 }
@@ -1058,7 +1128,10 @@ func (x *invocation) sameAccount(l management.Login) (management.Login, []byte, 
 }
 
 func (x *invocation) loginEnded(l management.Login, body []byte, done string) error {
-	if l.State == management.LoginFailed && l.Error != nil && l.Error.Code == cred.CodeSameAccount && l.SameAs != "" {
+	if l.State == management.LoginFailed && l.Error != nil && l.Error.Code == cred.CodeSameAccount {
+		if l.SameAs == "" {
+			return &management.APIError{Status: http.StatusConflict, Code: cred.CodeSameAccount, Message: l.Error.Message}
+		}
 		var err error
 		if l, body, err = x.sameAccount(l); err != nil {
 			return err
@@ -1073,9 +1146,16 @@ func (x *invocation) loginEnded(l management.Login, body []byte, done string) er
 	switch l.State {
 	case management.LoginDone:
 		if !x.json {
-			x.printf("account %s %s\n", x.cell(accountShown(l.Account, l.Name)), done)
+			if s := x.screen(); s.drawn() {
+				x.put(s, toned(good, "✓ ").say(strong, cmpOr(l.Name, l.Account)).say(plainTone, " "+done+"."))
+			} else {
+				x.printf("account %s %s\n", x.cell(accountShown(l.Account, l.Name)), done)
+			}
 			if l.MoveCancelled {
-				x.printf("its pending move to your home was cancelled: this pluxy keeps the new sign-in and refreshes it\n")
+				x.printf("%s\n", moveCancelled)
+			}
+			if l.ToHome {
+				x.printf("it goes to your home by itself, which lends it to this computer and your others (--only-here keeps an account on this computer)\n")
 			}
 		}
 		return nil
@@ -1110,7 +1190,11 @@ func (x *invocation) loginPrompt(l management.Login, pasteHow string) {
 		return
 	}
 	if p.Message != "" {
-		if stderrIsTerminal(x.stderr) {
+		if screenOf(x.stderr, x.getenv).drawn() {
+			for _, l := range strings.Split(strings.TrimRight(p.Message, "\n"), "\n") {
+				x.eprintf("%s\n", x.errCell(l))
+			}
+		} else if stderrIsTerminal(x.stderr) {
 			_ = writeEscaped(x.stderr, []byte(p.Message+"\n"))
 		} else {
 			x.eprintf("%s\n", p.Message)
@@ -1121,6 +1205,9 @@ func (x *invocation) loginPrompt(l management.Login, pasteHow string) {
 	}
 	if u := promptURL(p); u != "" {
 		x.eprintf("open: %s\n", x.errCell(u))
+	}
+	if p.Kind == protocol.PromptBrowser && len(p.Inputs) > 0 && l.FromThisComputer && x.prompts() && x.overSSH() {
+		x.eprintf("Open it in the browser of the computer you sit at. The page you end on will not load there: copy its whole address from the address bar and paste it here.\n")
 	}
 	if p.Kind == protocol.PromptBrowser && len(p.Inputs) > 0 && !l.FromThisComputer && pasteHow != "" {
 		x.eprintf("pluxy runs on another computer, so the page your browser ends on after you sign in will not load. Copy that page's whole address from the address bar %s\n", x.errCell(pasteHow))
@@ -1174,7 +1261,7 @@ func (x *invocation) startInputs(fields []protocol.LoginInput, in signInInputs, 
 			return nil, false, err
 		}
 		if x.prompts() {
-			x.eprintf("%s: ", x.errCell(fieldName(f)))
+			x.askField(f)
 		}
 		value := newInputValue(f)
 		var text string
@@ -1264,6 +1351,23 @@ func fieldName(f protocol.LoginInput) string {
 		return f.Label
 	}
 	return f.Name
+}
+
+func (x *invocation) askField(f protocol.LoginInput) {
+	name := fieldName(f)
+	if screenOf(x.stderr, x.getenv).drawn() {
+		short, help := promptWords(name)
+		if help != "" {
+			x.eprintf("%s\n", x.errCell(help))
+		}
+		name = short
+	}
+	x.eprintf("%s: ", x.errCell(name))
+}
+
+func promptWords(label string) (short, help string) {
+	short, help, _ = strings.Cut(label, ". ")
+	return strings.TrimSuffix(short, "."), help
 }
 
 func inputHint(f protocol.LoginInput) string {
@@ -1428,6 +1532,10 @@ func runAccountRefresh(x *invocation) error {
 func runAccountMoveToHome(x *invocation) error {
 	var r management.MoveToHomeReply
 	return x.call(http.MethodPost, accountPath(x.args[0])+"/move-to-home", nil, nil, &r, func() {
+		if r.AccountHere != "" && r.AccountHere != r.Account {
+			x.printf("account %s moved to your home %s, which has it as %s; it is lent back to this pluxy as %s, since %s is another account here\n", x.args[0], r.Home.Name, r.Account, r.AccountHere, r.Account)
+			return
+		}
 		x.printf("account %s moved to your home %s as %s; it is lent back to this pluxy\n", x.args[0], r.Home.Name, r.Account)
 	})
 }
@@ -1446,13 +1554,52 @@ func accountShown(id, name string) string {
 	return name + " (" + id + ")"
 }
 
+type namedAccount struct{ id, name, provider string }
+
+func distinctNames(accounts []namedAccount) map[string]string {
+	var unique []namedAccount
+	at := map[string]int{}
+	for _, a := range accounts {
+		if i, ok := at[a.id]; ok {
+			unique[i].name = cmpOr(unique[i].name, a.name)
+			unique[i].provider = cmpOr(unique[i].provider, a.provider)
+			continue
+		}
+		at[a.id] = len(unique)
+		unique = append(unique, a)
+	}
+	names := map[string]int{}
+	pairs := map[[2]string]int{}
+	for _, a := range unique {
+		name := cmpOr(a.name, a.id)
+		names[name]++
+		pairs[[2]string{name, a.provider}]++
+	}
+	labels := make(map[string]string, len(unique))
+	for _, a := range unique {
+		name := cmpOr(a.name, a.id)
+		switch {
+		case names[name] == 1:
+			labels[a.id] = name
+		case a.provider != "" && pairs[[2]string{name, a.provider}] == 1:
+			labels[a.id] = name + " (" + a.provider + ")"
+		default:
+			labels[a.id] = accountShown(a.id, name)
+		}
+	}
+	return labels
+}
+
 var accountSetJSON = map[string]bool{
 	"disabled":         true,
+	"only_here":        true,
 	"label":            false,
 	"priority":         true,
 	"weight":           true,
 	"quota_only":       true,
 	"spend_paid_usage": true,
+	"only_for":         true,
+	"not_for":          true,
 	"disable_cooling":  true,
 	"max_concurrency":  true,
 	"request_retry":    true,
@@ -1497,6 +1644,10 @@ func runAccountSet(x *invocation) error {
 			slices.Sort(names)
 			return usageError{fmt.Sprintf("%q cannot be changed here: send any of %s", name, strings.Join(names, ", "))}
 		}
+		if name == "only_for" || name == "not_for" {
+			body[name] = namesOrNull(value)
+			continue
+		}
 		raw, err := setValue(name, value, jsonValue)
 		if err != nil {
 			return err
@@ -1520,11 +1671,26 @@ func runAccountSet(x *invocation) error {
 	})
 }
 
+func namesOrNull(value string) json.RawMessage {
+	value = strings.TrimSpace(value)
+	if value == "null" || strings.HasPrefix(value, "[") && json.Valid([]byte(value)) {
+		return json.RawMessage(value)
+	}
+	names := []string{}
+	for name := range strings.SplitSeq(value, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			names = append(names, name)
+		}
+	}
+	raw, _ := json.Marshal(names)
+	return raw
+}
+
 func (x *invocation) readSecretValue(name string) (string, error) {
 	if x.json && x.tty {
 		return "", usageError{fmt.Sprintf("with --json nothing is asked on a terminal: write the value of %s on standard input", name)}
 	}
-	lines := newLineReader(x.stdin, x.terminal(), x.stderr)
+	lines := x.lines()
 	defer lines.close()
 	if err := lines.hide(name, "write it on standard input from a pipe or a file instead of this terminal"); err != nil {
 		return "", err
@@ -1599,10 +1765,13 @@ func runAccountImport(x *invocation) error {
 	if err != nil {
 		return err
 	}
+	fields := map[string]string{}
+	if x.opts.onlyHere {
+		fields["only_here"] = "true"
+	}
 	if serviceAccountKey(raw) {
-		var fields map[string]string
 		if x.opts.location != "" {
-			fields = map[string]string{"location": x.opts.location}
+			fields["location"] = x.opts.location
 		}
 		form, err := management.NewMultipartBody("file", "service-account.json", raw, fields)
 		if err != nil {
@@ -1627,13 +1796,14 @@ func runAccountImport(x *invocation) error {
 		return usageError{"--location is only for Google service account keys (Vertex)"}
 	}
 	if codexSignIn(raw) {
-		form, err := management.NewMultipartBody("file", "auth.json", raw, nil)
+		form, err := management.NewMultipartBody("file", "auth.json", raw, fields)
 		if err != nil {
 			return err
 		}
 		var r struct {
-			Account string `json:"account"`
-			Email   string `json:"email"`
+			Account       string `json:"account"`
+			Email         string `json:"email"`
+			MoveCancelled bool   `json:"move_cancelled"`
 		}
 		body, err := x.client.CallForm(x.ctx, http.MethodPost, "/codex/import", nil, form, &r)
 		if err != nil {
@@ -1643,6 +1813,9 @@ func runAccountImport(x *invocation) error {
 			return x.writeBody(body)
 		}
 		x.printf("account %s imported: %s; Codex keeps its own copy, so sign out of Codex or point it at pluxy\n", x.cell(r.Account), x.cell(dash(r.Email)))
+		if r.MoveCancelled {
+			x.printf("%s\n", moveCancelled)
+		}
 		return nil
 	}
 	if path == "-" {
@@ -1652,7 +1825,7 @@ func runAccountImport(x *invocation) error {
 		return usageError{fmt.Sprintf("%s is not a .json credential file: its name gives the account's ID", path)}
 	}
 	var r management.AuthImportReply
-	return x.call(http.MethodPost, "/accounts/import", nil, management.AuthImportRequest{Name: name, Content: string(raw)}, &r, func() {
+	return x.call(http.MethodPost, "/accounts/import", nil, management.AuthImportRequest{Name: name, Content: string(raw), OnlyHere: x.opts.onlyHere}, &r, func() {
 		if len(r.Imported) == 0 && len(r.Skipped) == 0 {
 			x.printf("no account imported\n")
 		}
@@ -1672,6 +1845,8 @@ func runAccountImport(x *invocation) error {
 		}
 	})
 }
+
+const moveCancelled = "its pending move to your home was cancelled: this pluxy keeps the new sign-in and refreshes it"
 
 func codexSignIn(raw []byte) bool {
 	var f struct {
@@ -1699,7 +1874,11 @@ func runAccountQuota(x *invocation) error {
 		q = url.Values{"max_age": {x.opts.maxAge}}
 	}
 	var r management.QuotaReply
-	err := x.call(http.MethodGet, accountPath(x.args[0])+"/quota", q, nil, &r, func() { printQuota(x, r) })
+	err := x.call(http.MethodGet, accountPath(x.args[0])+"/quota", q, nil, &r, func() {
+		if !x.draw(func(width int) []line { return x.around(true, false).quotaLines(x.args[0], r, width) }) {
+			printQuota(x, r)
+		}
+	})
 	var ae *management.APIError
 	if errors.As(err, &ae) && ae.Status == http.StatusUnprocessableEntity && ae.Code == "unsupported" {
 		if x.json {
@@ -1915,25 +2094,37 @@ func quotaWindow(l protocol.QuotaLimit) string {
 }
 
 func humanSpan(d time.Duration) string {
-	if d < 0 {
-		d = 0
+	seconds := int64(math.Ceil(max(d, 0).Seconds()))
+	if seconds < 60 {
+		return plural(seconds, "second")
 	}
-	switch {
-	case d >= 24*time.Hour:
-		return plural(math.Ceil(d.Hours()/24), "day")
-	case d >= time.Hour:
-		return plural(math.Ceil(d.Hours()), "hour")
-	case d >= time.Minute:
-		return plural(math.Ceil(d.Minutes()), "minute")
+	minutes := ceilDiv(seconds, 60)
+	if minutes < 60 {
+		return plural(minutes, "minute")
 	}
-	return plural(math.Ceil(d.Seconds()), "second")
+	if minutes < 24*60 {
+		return twoUnits(minutes/60, "hour", minutes%60, "minute")
+	}
+	hours := ceilDiv(seconds, 3600)
+	return twoUnits(hours/24, "day", hours%24, "hour")
 }
 
-func plural(n float64, unit string) string {
+func ceilDiv(n, d int64) int64 {
+	return (n + d - 1) / d
+}
+
+func twoUnits(n int64, unit string, rest int64, restUnit string) string {
+	if rest == 0 {
+		return plural(n, unit)
+	}
+	return plural(n, unit) + " " + plural(rest, restUnit)
+}
+
+func plural(n int64, unit string) string {
 	if n == 1 {
 		return "1 " + unit
 	}
-	return strconv.FormatFloat(n, 'f', -1, 64) + " " + unit + "s"
+	return strconv.FormatInt(n, 10) + " " + unit + "s"
 }
 
 func comma(v float64) string {

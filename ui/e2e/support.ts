@@ -134,6 +134,25 @@ export function useCore(
 
 export const nav = (page: Page) => page.getByRole("navigation", { name: "Main" });
 
+export async function openNavFor(page: Page, link: Locator) {
+  if (await link.isVisible()) return;
+  const more = page.locator('[data-part="tabbar-more"]');
+  if (await more.isVisible()) await more.click();
+}
+
+export async function inHeader(page: Page, control: Locator) {
+  if (await control.isVisible()) return control;
+  const more = page.locator('[data-part="header-more"]');
+  if ((await more.isVisible()) && (await more.getAttribute("aria-expanded")) !== "true") await more.click();
+  return control;
+}
+
+export async function mainLink(page: Page, name: string) {
+  const link = nav(page).getByRole("link", { name, exact: true });
+  await openNavFor(page, link);
+  return link;
+}
+
 export async function openPanel(page: Page, core: Core, path = "/panel/") {
   await page.goto(core.base + path);
 }
@@ -154,43 +173,40 @@ export const viewTabs = (page: Page) =>
   page.getByRole("tablist").filter({ has: page.locator('[data-part="view-tab"]') });
 
 type Where =
-  | { place: string }
+  | { place: string; view?: string }
   | { link: string }
   | { section: string; view?: string }
   | { flow: true }
   | { extension: string };
 
-const PLACES = ["Home", "Accounts", "Usage", "Requests", "Tools", "Extensions"];
+const PLACES = ["Overview", "Accounts", "Devices", "Usage", "Requests", "Tools", "Extensions"];
 
 const WHERE: Record<string, Where> = {
   "Add an account": { link: "Add an account" },
   Settings: { section: "General" },
-  "Order & fallbacks": { section: "Routing" },
-  Rules: { section: "Routing", view: "Rules" },
+  "Order & fallbacks": { place: "Accounts", view: "Order & fallbacks" },
+  Models: { place: "Tools", view: "Models" },
   Config: { section: "Network" },
-  Logging: { section: "Logs & history" },
-  Keys: { section: "Keys & access" },
+  Logging: { section: "History & logs" },
+  Keys: { section: "Access" },
   "Settings file": { section: "Config file" },
   System: { section: "About" },
-  Logs: { section: "Logs & history", view: "Log" },
-  Log: { section: "Logs & history", view: "Log" },
+  Logs: { place: "Requests", view: "pluxy's log" },
+  "Request logs": { place: "Requests", view: "Request logs" },
   Setup: { flow: true },
 };
 
 const SECTIONS = [
   "General",
   "Appearance",
-  "Routing",
-  "Models",
-  "Logs & history",
   "Updates",
-  "Network",
-  "Remote access",
-  "Keys & access",
-  "Devices",
-  "Where pluxy runs",
-  "Config file",
   "About",
+  "Where pluxy runs",
+  "Access",
+  "History & logs",
+  "What you changed",
+  "Network",
+  "Config file",
 ];
 
 function whereOf(name: string): Where {
@@ -199,13 +215,22 @@ function whereOf(name: string): Where {
   return WHERE[name] ?? { extension: name };
 }
 
+export async function chooseSettingsSection(page: Page, section: string) {
+  const sections = settingsModal(page).getByRole("navigation", { name: "Settings" });
+  const picker = sections.getByRole("button", { name: /^Settings section,/ });
+  if (await picker.isVisible()) {
+    if ((await picker.textContent()) === section) return;
+    await picker.click();
+  }
+  const link = sections.getByRole("link", { name: section, exact: true });
+  if ((await link.getAttribute("aria-current")) !== "page") await link.click();
+}
+
 export async function openSettings(page: Page, section: string, view?: string) {
   const modal = settingsModal(page);
-  if (!new URL(page.url()).hash.startsWith("#/settings/"))
-    await nav(page).getByRole("link", { name: "Settings", exact: true }).click();
+  if (!new URL(page.url()).hash.startsWith("#/settings/")) await (await mainLink(page, "Settings")).click();
   await expect(modal).toBeVisible();
-  const link = modal.locator('[data-part="settings-link"]').filter({ hasText: new RegExp(`^${section}$`) });
-  if ((await link.getAttribute("aria-current")) !== "page") await link.click();
+  await chooseSettingsSection(page, section);
   await expect(modal.getByRole("heading", { level: 1 })).toHaveText(section);
   if (view) {
     await modal.getByRole("tab", { name: view, exact: true }).click();
@@ -223,15 +248,22 @@ export async function closeSettings(page: Page) {
   await expect(modal).toHaveCount(0);
 }
 
+export const openAdvanced = (page: Page, group: string) =>
+  settingsModal(page).getByRole("region", { name: group, exact: true }).locator("summary").click();
+
 export async function goTo(page: Page, name: string) {
   const where = whereOf(name);
   if ("section" in where) return openSettings(page, where.section, where.view);
   await closeSettings(page);
   if ("place" in where) {
-    await nav(page).getByRole("link", { name: where.place, exact: true }).click();
+    await (await mainLink(page, where.place)).click();
     await expect(page.getByRole("heading", { level: 1, name: where.place })).toBeVisible();
+    if (!where.view) return;
+    const tab = viewTabs(page).getByRole("tab", { name: where.view, exact: true });
+    await tab.click();
+    await expect(tab).toHaveAttribute("aria-selected", "true");
   } else if ("link" in where) {
-    await nav(page).getByRole("link", { name: "Accounts", exact: true }).click();
+    await (await mainLink(page, "Accounts")).click();
     await page.locator('[data-part="header-actions"]').getByRole("link", { name: where.link }).click();
     await expect(page.getByRole("heading", { level: 1, name: where.link })).toBeVisible();
   } else if ("flow" in where) {
@@ -239,29 +271,29 @@ export async function goTo(page: Page, name: string) {
     await settingsModal(page).getByRole("button", { name: "Run setup", exact: true }).click();
     await expect(page.locator('[data-part="flow-frame"], [data-part="setup-focus"]')).toBeVisible();
   } else {
-    await nav(page)
+    const link = nav(page)
       .getByRole("group", { name: "From extensions" })
-      .getByRole("link", { name: where.extension, exact: true })
-      .click();
+      .getByRole("link", { name: where.extension, exact: true });
+    await openNavFor(page, link);
+    await link.click();
     await expect(page.getByRole("heading", { level: 1, name: where.extension })).toBeVisible();
   }
 }
 
 const TITLES: Record<string, string> = {
-  home: "Home",
+  home: "Overview",
   accounts: "Accounts",
   "add-account": "Add an account",
-  routing: "Routing",
-  "routing-rules": "Rules",
+  routing: "Order & fallbacks",
+  "routing-rules": "Advanced rules",
   requests: "Requests",
   usage: "Usage",
   settings: "General",
   setup: "Setup",
   network: "Network",
-  "remote-access": "Remote access",
-  access: "Keys & access",
+  access: "Access",
   devices: "Devices",
-  logging: "Logs & history",
+  logging: "History & logs",
   models: "Models",
   about: "About",
   extensions: "Extensions",
@@ -280,26 +312,35 @@ export function accountRow(scope: Page | Locator, id: string) {
   const page = "frames" in scope ? scope : scope.page();
   return scope
     .locator('[data-part="account-row"]')
-    .filter({ has: page.locator(`a.al-name[href="#/accounts/${encodeURIComponent(id)}"]`) });
+    .filter({ has: page.locator(`a.al-name[href$="pick=${encodeURIComponent(id)}"]`) });
 }
 
 export function extensionRow(scope: Page | Locator, id: string) {
-  const page = "frames" in scope ? scope : scope.page();
-  return scope.getByRole("listitem").filter({ has: page.locator(`a[href="#/extensions/${id}"]`) });
+  return scope.locator(`[data-part="ext-row"][data-package="${id}"]`);
 }
 
 export const openDetails = (page: Page) => page.locator('[data-part="ext-more"] summary').click();
 
-export const extensionState = (row: Locator) => row.locator('[data-part="state-chip"]');
+export const expectSwitch = (row: Locator, on: boolean) =>
+  expect(row.getByRole("switch")).toBeChecked({ checked: on });
+
+export const openFold = async (page: Page, name: string) => {
+  const fold = page.getByRole("region", { name, exact: true });
+  await fold.locator("summary").first().click();
+  return fold;
+};
 
 export async function packageById<T extends { id: string }>(core: Core, id: string): Promise<T | undefined> {
   const r = await core.mgmt<{ packages: T[] }>("GET", "/packages");
   return r.body.packages.find((p) => p.id === id);
 }
 
+export const accountPanel = (page: Page) => page.locator('aside[data-part="detail"]');
+
 export async function openAccount(page: Page, id: string) {
   await goTo(page, "Accounts");
   await accountRow(page, id).locator("a.al-name").click();
+  await accountPanel(page).getByRole("link", { name: "All settings", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`#/accounts/${encodeURIComponent(id)}$`));
   await expect(page.locator('[data-part="account-page"]')).toBeVisible();
 }
@@ -332,3 +373,9 @@ export const factsShown = (page: Page) =>
     for (const hidden of copy.querySelectorAll(".sr-only")) hidden.remove();
     return copy.textContent ?? "";
   });
+
+export async function openSomethingElse(page: Page) {
+  const fold = page.locator('[data-part="tools-more"] > details');
+  await fold.waitFor();
+  if ((await fold.getAttribute("open")) === null) await fold.locator("> summary").click();
+}

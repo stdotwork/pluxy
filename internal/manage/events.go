@@ -10,6 +10,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/events"
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/manage/respond"
+	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/management"
 )
 
@@ -27,7 +28,11 @@ func serveEvents(w http.ResponseWriter, r *http.Request, bus *events.Bus) {
 		respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("package %q is not a package ID of the form publisher/name", about))
 		return
 	}
-	sub := bus.Subscribe(types, about)
+	subscribe := bus.Subscribe
+	if !server.FromThisMachine(r) {
+		subscribe = bus.SubscribeRemote
+	}
+	sub := subscribe(types, about)
 	defer sub.Close()
 
 	h := w.Header()

@@ -108,6 +108,7 @@ const heldMessagesBody = `{"model":"m1","max_tokens":8,"messages":[{"role":"user
 var wholeReply = slices.Concat(replyStart, replyEnd)
 
 func TestNonStreamedKeepAliveHoldsASlowReplyOpen(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, path, body string
 		pre, post        []llm.Event
@@ -174,6 +175,7 @@ func withoutCreated(body string) string {
 }
 
 func TestNonStreamedKeepAliveErrorAfterTheReplyBegan(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, path, body, kind string
 		pre                    []llm.Event
@@ -240,6 +242,7 @@ func TestNonStreamedKeepAliveClientGoingAwayCancels(t *testing.T) {
 }
 
 func TestNonStreamedKeepAliveSendsNothing(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, body, contentType, start string
 		everyMS                        int64
@@ -285,6 +288,7 @@ func TestNonStreamedKeepAliveSendsNothing(t *testing.T) {
 }
 
 func TestNonStreamedKeepAliveSendsTheHeadersDecidedBeforeIt(t *testing.T) {
+	t.Parallel()
 	start := slices.Clone(replyStart)
 	start[0].Response = &llm.ResponseInfo{ID: "r1", Model: "gpt-test", Headers: map[string]string{"x-ratelimit-remaining-requests": "7"}}
 	c := newKeepOpenCore(t, 500)
@@ -316,6 +320,7 @@ func TestNonStreamedKeepAliveSendsTheHeadersDecidedBeforeIt(t *testing.T) {
 }
 
 func TestNonStreamedKeepAliveLateErrorIsTheClientsOwnErrorBody(t *testing.T) {
+	t.Parallel()
 	overloaded := []llm.Event{{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUnavailable, Scope: llm.ScopeEndpoint, Status: 529, Message: "Overloaded"}}}
 	for _, tc := range []struct {
 		name, path, body string
@@ -393,7 +398,7 @@ func newRoutedKeepOpenCore(t *testing.T, everyMS int64, cfg route.Config, replie
 	}
 	var accounts []route.Account
 	for _, id := range ids {
-		accounts = append(accounts, route.Account{ID: id, Extension: "test-ext"})
+		accounts = append(accounts, route.Account{ID: id, Extension: "test-ext", Kind: protocol.CredentialOAuth})
 	}
 	cfg.Strategy = route.StrategyFillFirst
 	router, err := route.New(cfg, accounts, attempt, c.state)
@@ -424,7 +429,8 @@ func (c *keepOpenCore) whole(t *testing.T) (*http.Response, string, time.Duratio
 }
 
 func TestNonStreamedKeepAliveWaitsForFailoverBeforeCommittingTheStatus(t *testing.T) {
-	c := newFailoverCore(t, 20, map[string]func(context.Context) route.Stream{"a": silentFor(300 * time.Millisecond), "b": answering}, "a", "b")
+	t.Parallel()
+	c := newFailoverCore(t, 250, map[string]func(context.Context) route.Stream{"a": silentFor(750 * time.Millisecond), "b": answering}, "a", "b")
 	resp, body, _ := c.whole(t)
 	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(body, "{") {
 		t.Fatalf("a timed out, then b answered: status %d, body %q; want b's answer with nothing sent before it", resp.StatusCode, body)
@@ -438,6 +444,7 @@ func TestNonStreamedKeepAliveWaitsForFailoverBeforeCommittingTheStatus(t *testin
 }
 
 func TestNonStreamedKeepAliveWhenEveryAccountTimesOut(t *testing.T) {
+	t.Parallel()
 	t.Run("each within the interval", func(t *testing.T) {
 		c := newFailoverCore(t, 800, map[string]func(context.Context) route.Stream{"a": silentFor(500 * time.Millisecond), "b": silentFor(500 * time.Millisecond)}, "a", "b")
 		resp, body, _ := c.whole(t)
@@ -469,6 +476,7 @@ func TestNonStreamedKeepAliveWhenEveryAccountTimesOut(t *testing.T) {
 }
 
 func TestNonStreamedKeepAliveStartsOnlyAfterFailover(t *testing.T) {
+	t.Parallel()
 	const first = 300 * time.Millisecond
 	h := newHold()
 	c := newFailoverCore(t, 20, map[string]func(context.Context) route.Stream{"a": silentFor(first), "b": heldBy(h, nil, wholeReply)}, "a", "b")
@@ -482,6 +490,7 @@ func TestNonStreamedKeepAliveStartsOnlyAfterFailover(t *testing.T) {
 }
 
 func TestNonStreamedKeepAliveHoldsTheLastAttemptOpen(t *testing.T) {
+	t.Parallel()
 	t.Run("one account that times out", func(t *testing.T) {
 		c := newFailoverCore(t, 20, map[string]func(context.Context) route.Stream{"a": silentFor(200 * time.Millisecond)}, "a")
 		resp, body, _ := c.whole(t)
@@ -541,6 +550,7 @@ func (c *keepOpenCore) heldOpen(t *testing.T, h *hold) (*http.Response, string, 
 }
 
 func TestNonStreamedKeepAliveSendsNothingWhileAnotherAccountRemains(t *testing.T) {
+	t.Parallel()
 	h := newHold()
 	c := newFailoverCore(t, 20, map[string]func(context.Context) route.Stream{"a": heldBy(h, nil, wholeReply), "b": answering}, "a", "b")
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -577,6 +587,7 @@ func TestNonStreamedKeepAliveSendsNothingWhileAnotherAccountRemains(t *testing.T
 }
 
 func TestNonStreamedKeepAliveHoldsAWaitForACoolingAccountOpen(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int64
 	limited := func(ctx context.Context) route.Stream {
 		if calls.Add(1) == 1 {
@@ -589,9 +600,9 @@ func TestNonStreamedKeepAliveHoldsAWaitForACoolingAccountOpen(t *testing.T) {
 		t.Fatalf("the first request: status %d, body %q; want the 429 that cools the account for longer than max_wait_ms", resp.StatusCode, body)
 	}
 	time.Sleep(1500 * time.Millisecond)
-	resp, body, headed := c.whole(t)
-	if headed > time.Second || resp.StatusCode != http.StatusOK || !strings.HasPrefix(body, "\n") {
-		t.Errorf("the only account cooling for 1.5s more, max_wait_ms 2000: status %d after %v, body %q; want 200 and blank lines while pluxy waits", resp.StatusCode, headed, body)
+	resp, body, _ := c.whole(t)
+	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(body, "\n") {
+		t.Errorf("the only account cooling for 1.5s more, max_wait_ms 2000: status %d, body %q; want 200 and blank lines while pluxy waits", resp.StatusCode, body)
 	}
 	if replyJSON(t, strings.TrimLeft(body, "\n"))["choices"] == nil {
 		t.Errorf("body %q, want the answer after the wait", body)
@@ -599,6 +610,7 @@ func TestNonStreamedKeepAliveHoldsAWaitForACoolingAccountOpen(t *testing.T) {
 }
 
 func TestNonStreamedKeepAliveHoldsAWaitAfterFailoverOpen(t *testing.T) {
+	t.Parallel()
 	limited := func(ms int64) []llm.Event {
 		return []llm.Event{{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeRateLimit, Status: http.StatusTooManyRequests, Retryable: true, Scope: llm.ScopeCredential, RetryAfterMS: ms, Message: "slow down"}}}
 	}

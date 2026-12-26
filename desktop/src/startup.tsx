@@ -148,7 +148,7 @@ export function createKeepRunningStore(clock: () => number = Date.now): KeepRunn
 
 export const KeepRunningStoreContext = createContext<KeepRunningStore | undefined>(undefined);
 
-function KeepRunningRow() {
+export function KeepRunningRow() {
   const shared = useContext(KeepRunningStoreContext);
   const local = useMemo(() => createKeepRunningStore(), []);
   const store = shared ?? local;
@@ -179,15 +179,17 @@ function KeepRunningRow() {
   return (
     <SettingRow
       name={STARTUP.keepRunning}
-      description={
+      description={STARTUP.keepRunningAbout}
+      note={
         view?.state === "taken"
           ? (view.asked ? STARTUP.keepRunningTakenAsked : STARTUP.keepRunningTaken).replace(
               "{config}",
               view.config ? STARTUP.keepRunningTakenConfig.replace("{config}", view.config) : "",
             )
-          : STARTUP.keepRunningAbout
+          : on
+            ? STARTUP.keepRunningLogs.replace("{logs}", view.logs)
+            : undefined
       }
-      note={on ? STARTUP.keepRunningLogs.replace("{logs}", view.logs) : undefined}
       saving={snap.saving !== undefined}
       error={
         readError !== undefined
@@ -341,7 +343,7 @@ function startupRow(
   );
 }
 
-export function AppStartRows(props: { managed: boolean; tray?: boolean }) {
+export function AppStartRows(props: { tray?: boolean }) {
   const s = useStartup();
   const shown = s.snap.saving !== undefined ? s.snap.pending : s.snap.view;
   const trayReason =
@@ -356,14 +358,12 @@ export function AppStartRows(props: { managed: boolean; tray?: boolean }) {
       {signIn ? (
         startupRow(s, "autostart_enabled", STARTUP.signIn, STARTUP.signInAbout)
       ) : (
-        <SettingRow name={STARTUP.signIn} description={STARTUP.localBuild}>
+        <SettingRow name={STARTUP.signIn} note={STARTUP.localBuild}>
           {null}
         </SettingRow>
       )}
       {shown?.registration_conflict && <Notice tone="warn">{STARTUP.conflict}</Notice>}
-      {props.managed &&
-        signIn &&
-        startupRow(s, "silent_start_enabled", STARTUP.tray, STARTUP.trayAbout, trayReason)}
+      {signIn && startupRow(s, "silent_start_enabled", STARTUP.tray, STARTUP.trayAbout, trayReason)}
     </>
   );
 }

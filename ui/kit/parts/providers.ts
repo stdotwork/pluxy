@@ -1,7 +1,6 @@
 export interface ProviderInfo {
   name: string;
   account?: string;
-  phrase?: string;
   pools?: false;
   keyOnly?: true;
 }
@@ -13,7 +12,6 @@ const PROVIDERS: Readonly<Record<string, ProviderInfo>> = {
   "openai-compatible": {
     name: "Other service",
     account: "account for another service",
-    phrase: "another service",
     pools: false,
     keyOnly: true,
   },
@@ -44,11 +42,6 @@ export function humanizedId(extension: string): string {
 
 export function providerTitle(extension: string, title?: string): string {
   return knownProvider(extension)?.name ?? (title?.trim() || humanizedId(extension));
-}
-
-export function providerPhrase(extension: string, title?: string): string {
-  const known = knownProvider(extension);
-  return known?.phrase ?? known?.name ?? providerTitle(extension, title);
 }
 
 export function providerAccount(extension: string, title?: string): string {

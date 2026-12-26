@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/httptransport"
 	"github.com/stdotwork/pluxy/internal/upheader"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/payload"
@@ -23,11 +24,19 @@ import (
 
 // Upstream wraps an extension's upstream transport. Without a proxy it delegates to base,
 // preserving its connection pool, HTTP versions and timeout settings, except for a tracked
-// request (see below). One setting of base changes before its first use: when base sets
+// request (see below) and an HTTP/2 origin on which uploads are stuck: when 2 of them have each taken
+// over 500 ms, longer on a high-latency link, new requests may go through one of up to 5 copies of
+// base, so that they do not all share one connection. A copy that cannot connect is left for base,
+// and copies close idle connections after 90 seconds, or base's IdleConnTimeout when that is
+// shorter. A base with DisableKeepAlives or MaxConnsPerHost is not copied for this. Before first use, Upstream defaults unset HTTP/2 SendPingTimeout and
+// PingTimeout to 20 and 10 seconds respectively. When base sets
 // MaxIdleConns above 0 and leaves MaxIdleConnsPerHost at 0, Upstream sets MaxIdleConnsPerHost to
 // MaxIdleConns. A base that sets MaxIdleConnsPerHost keeps its value, and a base with MaxIdleConns
 // 0 keeps net/http's default per-host limit. The per-proxy and tracked copies below inherit the
-// setting. A call whose account has a proxy (Info.ProxyURL) goes through a copy of base that sends
+// setting. When the machine slept since the last request, which Upstream can tell on Linux and
+// macOS, new requests go through a fresh copy of base from then on, so none uses a connection from
+// before the sleep; protocols registered on base for http and https do not reach that copy.
+// A call whose account has a proxy (Info.ProxyURL) goes through a copy of base that sends
 // every request through that proxy, one copy per proxy, kept for reuse. A call whose account has
 // headers (Info.Headers) sends each of them on every request, in place of any value the extension
 // set for the same name, and sends none for a header whose value is empty (protocol minor version
@@ -37,7 +46,26 @@ import (
 // passes it to ApplyPayload (protocol minor version 15). A call core asks to capture (protocol
 // minor version 13) records each request and what came back, without its secrets, and the SDK
 // reports them to core before the call's terminal event; a response body is recorded as it is
-// read, its start and end only. Use the handler's context on requests so the transport can
+// read, its start and end only.
+//
+// A model request whose connection failed before any reply byte is sent once more, on a connection
+// of its own made as for a tracked request, but only when the upstream cannot have run the first
+// send: on Linux because it had acknowledged no byte sent since the request took the connection
+// (see NewClient), and on every system because the connection was idle and failed before the last
+// of the body was read for sending. Otherwise the request fails and is not retryable, since the
+// upstream may have run it, and billed it. The one doubt left is a peer that received the request
+// while every acknowledgement of it was lost. This covers a POST with GetBody in a generate, count
+// or session turn call and in an endpoint call that compacts, counts input tokens or embeds. It
+// never covers a tracked request, one that one of the call's timeouts ended, one that was
+// cancelled, one whose body could not be read or did not match its ContentLength, or an HTTP/2
+// request whose stream the server reset. GetBody must return a new reader of the whole body each
+// time. Both sends share one entry in the call's capture and its timeouts, except that the header
+// timeout starts anew once the second send has its connection. That send has 5 seconds to connect
+// and 10 more for the TLS handshake; when it gets no connection the request fails, naming both
+// failures, and is retryable. Once it has a connection, no error and no timeout of the request is
+// retryable. This adds at most one send per attempt on an account.
+//
+// Use the handler's context on requests so the transport can
 // access UpstreamInfo and core's cancellation: a request without it uses no proxy, no headers
 // and no payload rules and is not recorded. A request tracked with TrackSend or TrackSendContext
 // goes through a copy of base made for it alone, through the account's proxy if it has one, with
@@ -48,10 +76,11 @@ import (
 // base must be non-nil and must not be changed after use.
 func Upstream(base *http.Transport) http.RoundTripper {
 	upstreamUsed.Store(true)
+	httptransport.WithHealthChecks(base)
 	if base.MaxIdleConnsPerHost == 0 && base.MaxIdleConns > 0 {
 		base.MaxIdleConnsPerHost = base.MaxIdleConns
 	}
-	return upstreamTransport{base: base, proxies: &proxyPool{}}
+	return upstreamTransport{base: base, proxies: &proxyPool{direct: &spreadTransport{base: base}}, codingAnswers: &sync.Map{}}
 }
 
 var upstreamUsed atomic.Bool
@@ -82,24 +111,28 @@ func refuseUpstream(call protocol.Call) *llm.Error {
 }
 
 type upstreamTransport struct {
-	base    *http.Transport
-	proxies *proxyPool
+	base          *http.Transport
+	proxies       *proxyPool
+	codingAnswers *sync.Map
 }
 
 func (t upstreamTransport) RoundTrip(req *http.Request) (*http.Response, error) {
-	info, _ := UpstreamInfo(req.Context())
+	info, inCall := UpstreamInfo(req.Context())
 	var rt http.RoundTripper
 	var err error
 	if wantsNewConn(req.Context()) {
 		rt, err = t.oneShot(info.ProxyURL)
 	} else {
-		rt, err = t.transport(info.ProxyURL)
+		rt, err = t.reusing(info, req.URL)
 	}
 	if err != nil {
 		if req.Body != nil {
 			req.Body.Close()
 		}
 		return nil, err
+	}
+	if inCall {
+		rt = neverSentTransport{next: rt}
 	}
 	if sink := aliveFrom(req.Context()); sink != nil {
 		rt = aliveTransport{next: rt, sink: sink}
@@ -113,7 +146,10 @@ func (t upstreamTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 		}
 	}
 	if hasTimeouts(info) {
-		rt = timeoutTransport{next: rt, info: info}
+		rt = unackedTransport{next: timeoutTransport{next: rt, info: info}, account: info.AccountID}
+	}
+	if coding := codingFor(req); coding != nil {
+		rt = compressingTransport{next: rt, coding: coding, answers: t.codingAnswers}
 	}
 	if info.capture != nil {
 		return info.capture.roundTrip(rt, req)
@@ -208,8 +244,8 @@ func payloadRoot(ctx context.Context) string {
 	return root
 }
 
-func (t upstreamTransport) transport(proxy string) (*http.Transport, error) {
-	if proxy == "" {
+func (t upstreamTransport) transport(proxy string, to *url.URL) (http.RoundTripper, error) {
+	if proxy == "" && to != nil && to.Scheme != "http" && to.Scheme != "https" {
 		return t.base, nil
 	}
 	return t.proxies.get(t.base, proxy)
@@ -321,13 +357,21 @@ func (t upstreamTransport) CloseIdleConnections() {
 const maxProxies = 32
 
 type proxyPool struct {
-	mu sync.Mutex
-	by map[string]*http.Transport
+	mu     sync.Mutex
+	by     map[string]*http.Transport
+	direct *spreadTransport
+	sleep  sleepWatch
 }
 
-func (p *proxyPool) get(base *http.Transport, proxy string) (*http.Transport, error) {
+func (p *proxyPool) get(base *http.Transport, proxy string) (http.RoundTripper, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.sleep.slept() {
+		p.startAfresh(base)
+	}
+	if proxy == "" {
+		return p.direct, nil
+	}
 	if t := p.by[proxy]; t != nil {
 		return t, nil
 	}
@@ -354,6 +398,14 @@ func (p *proxyPool) get(base *http.Transport, proxy string) (*http.Transport, er
 	return t, nil
 }
 
+func (p *proxyPool) startAfresh(base *http.Transport) {
+	p.closeIdleLocked()
+	p.by = nil
+	fresh := base.Clone()
+	keepHTTP2(fresh, base)
+	p.direct = &spreadTransport{base: fresh}
+}
+
 func keepHTTP2(c, base *http.Transport) {
 	if c.Protocols == nil && c.TLSNextProto == nil && !c.ForceAttemptHTTP2 && base.TLSNextProto["h2"] != nil {
 		c.ForceAttemptHTTP2 = true
@@ -371,6 +423,11 @@ func parseProxy(proxy string) (*url.URL, error) {
 func (p *proxyPool) closeIdle() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.closeIdleLocked()
+}
+
+func (p *proxyPool) closeIdleLocked() {
+	p.direct.CloseIdleConnections()
 	for _, t := range p.by {
 		t.CloseIdleConnections()
 	}

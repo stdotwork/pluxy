@@ -206,7 +206,7 @@ export function TailscaleSetup(props: { refresh: () => void }) {
   return (
     <>
       {next && (
-        <SettingRow name={t("tailscale")} description={shown.message}>
+        <SettingRow name={t("tailscale")} note={shown.message}>
           <NextControl next={next} actions={actions} refresh={refresh} />
         </SettingRow>
       )}

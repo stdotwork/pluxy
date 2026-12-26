@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/extensions/codex/codextest"
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/internal/host"
-	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
@@ -240,10 +240,11 @@ func catalogLevels(t *testing.T, slug string) []string {
 	return out
 }
 
-func modelWithout(t *testing.T, level string) string {
+func modelWithout(t *testing.T, level string, having ...string) string {
 	t.Helper()
 	for slug := range clientTemplates() {
-		if levels := catalogLevels(t, slug); len(levels) > 0 && !slices.Contains(levels, level) {
+		if levels := catalogLevels(t, slug); len(levels) > 0 && !slices.Contains(levels, level) &&
+			!slices.ContainsFunc(having, func(h string) bool { return !slices.Contains(levels, h) }) {
 			return slug
 		}
 	}
@@ -252,7 +253,7 @@ func modelWithout(t *testing.T, level string) string {
 }
 
 func TestEffortClampedToModelLevels(t *testing.T) {
-	noUltra := modelWithout(t, "ultra")
+	noUltra := modelWithout(t, "ultra", "max")
 	body := func(model, effort string) string {
 		return `{"model":"` + model + `","input":"hi","reasoning":{"effort":"` + effort + `"}}`
 	}
@@ -357,7 +358,7 @@ func TestPromptCacheRetentionSetting(t *testing.T) {
 }
 
 func TestShapingThroughTheExtension(t *testing.T) {
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	srv := codextest.New(t)
 	settingsJSON, _ := json.Marshal(map[string]any{
 		"base_url": srv.URL + "/backend-api/codex", "auth_base_url": srv.URL, "callback_listen": false,

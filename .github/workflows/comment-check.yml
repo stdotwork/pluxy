@@ -23,7 +23,7 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: No added comment outside AGENTS.md's keep list
+      - name: No added comment outside CONTRIBUTING.md's keep list
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
           HEAD: ${{ github.event.pull_request.head.sha || github.sha }}

@@ -514,7 +514,7 @@ func servedBy(accounts []*Account, lists []listRead) map[string][]string {
 		if len(a.Models) > 0 {
 			continue
 		}
-		if ids := lists[i].ids(); ids != nil {
+		if ids := a.listedIDs(lists[i]); ids != nil {
 			out[a.ID] = ids
 		}
 	}
@@ -556,15 +556,31 @@ type ServedModel struct {
 }
 
 func (r *Router) ServedModels(ctx context.Context) []ServedModel {
-	return r.servedModels(ctx, useModels, false)
+	return r.ServedModelsTo(ctx, Everyone)
 }
 
-func (r *Router) ServedModelsWithoutRenewal(ctx context.Context) []ServedModel {
-	return r.servedModels(ctx, useModels, true)
+func (r *Router) ServedModelsTo(ctx context.Context, caller Caller) []ServedModel {
+	return r.servedModels(ctx, caller, useModels, false)
 }
 
-func (r *Router) servedModels(ctx context.Context, use listUse, stored bool) []ServedModel {
+func (r *Router) AccountsWithoutList(ctx context.Context) []string {
 	accounts, creds := r.knownSnapshot()
+	accounts = r.routed(accounts)
+	var out []string
+	for i, read := range r.accountLists(ctx, accounts, storedCredentials{creds}, r.catalogFunc(), useModels) {
+		if a := accounts[i]; read.list == nil && a.Held == "" && len(a.Models) == 0 {
+			out = append(out, a.ID)
+		}
+	}
+	return out
+}
+
+func (r *Router) ServedModelsWithoutRenewal(ctx context.Context, caller Caller) []ServedModel {
+	return r.servedModels(ctx, caller, useModels, true)
+}
+
+func (r *Router) servedModels(ctx context.Context, caller Caller, use listUse, stored bool) []ServedModel {
+	accounts, creds := r.knownTo(caller)
 	if stored {
 		creds = storedCredentials{creds}
 	}
@@ -812,8 +828,8 @@ func (r *Router) listedModel(catalogue CatalogueFunc, a *Account, n Name, list *
 	return m, maxOut, from
 }
 
-func (r *Router) ModelNames(ctx context.Context, extension string) []Name {
-	accounts, creds := r.knownSnapshot()
+func (r *Router) ModelNames(ctx context.Context, caller Caller, extension string) []Name {
+	accounts, creds := r.knownTo(caller)
 	accounts = r.routed(accounts)
 	creds = storedCredentials{creds}
 	served := r.served(ctx, accounts, creds, r.catalogFunc())

@@ -222,7 +222,12 @@ func secretField(name, value string) bool {
 	return always(strings.ToLower(name)) || looksSecret(value)
 }
 
+var anthropicID = regexp.MustCompile(`^(?:msgbatch|msg|req|file|toolu|srvtoolu|container)_[A-Za-z0-9]+$`)
+
 func opaqueValue(run string) string {
+	if anthropicID.MatchString(run) {
+		return run
+	}
 	for _, part := range strings.FieldsFunc(run, func(r rune) bool { return strings.ContainsRune("/+=_-", r) }) {
 		if len(part) >= 20 && mixed(part) {
 			return Redacted

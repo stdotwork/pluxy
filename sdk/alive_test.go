@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -441,3 +442,110 @@ func (b blockingBody) Read([]byte) (int, error) {
 }
 
 func (blockingBody) Close() error { return nil }
+
+func TestAliveWhileTheRequestBodyGoesOut(t *testing.T) {
+	advance := fakeAliveClock(t)
+	w := &frameWriter{}
+	s := &Stream{w: w}
+	s.startAlive()
+	sink := &aliveSink{}
+	sink.set(s)
+	steps := []struct {
+		after time.Duration
+		want  int
+	}{
+		{0, 1},
+		{aliveAfter / 2, 1},
+		{aliveAfter / 2, 2},
+		{aliveAfter, 3},
+	}
+	var got []int
+	rt := aliveTransport{sink: sink, next: stubTransport(func(req *http.Request) (*http.Response, error) {
+		for _, step := range steps {
+			advance(step.after)
+			if _, err := io.ReadFull(req.Body, make([]byte, 1)); err != nil {
+				return nil, err
+			}
+			got = append(got, w.count(protocol.TypeAlive))
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody, Request: req}, nil
+	})}
+	req, _ := http.NewRequest(http.MethodPost, "http://upstream.test", io.MultiReader(strings.NewReader("abcd")))
+	resp, err := rt.RoundTrip(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	var want []int
+	for _, step := range steps {
+		want = append(want, step.want)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("alive frames after request body reads at 0, 5, 10 and 20 seconds = %v, want %v: one at once, then one per %s", got, want, aliveAfter)
+	}
+	if n := w.count(protocol.TypeAlive); n != 3 {
+		t.Fatalf("%d alive frames once the headers arrived right after the body, want still 3", n)
+	}
+	if err := s.Start(llm.ResponseInfo{ID: "r"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Finish(llm.Finish{Reason: llm.FinishStop}, nil); err != nil {
+		t.Fatal(err)
+	}
+	advance(time.Hour)
+	sink.sending(0)(1)
+	if n := w.count(protocol.TypeAlive); n != 3 {
+		t.Fatalf("%d alive frames for request body progress after the terminal event, want still 3", n)
+	}
+}
+
+type uploadFrames struct{ got []string }
+
+func (w *uploadFrames) Write(p []byte) (int, error) {
+	var r protocol.Reply
+	if err := json.Unmarshal(p[4:], &r); err != nil {
+		return 0, err
+	}
+	if r.Upload != nil {
+		w.got = append(w.got, fmt.Sprintf("%s %d/%d", r.Type, r.Upload.Sent, r.Upload.Size))
+	}
+	return len(p), nil
+}
+
+func TestAliveFramesSayHowFarTheUploadIs(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		pieces int
+		pause  time.Duration
+		want   []string
+	}{
+		{"one piece", 1, 0, []string{"alive 16384/16384"}},
+		{"a fast upload", 4, 0, []string{"alive 16384/65536", "alive 65536/65536"}},
+		{"a slow upload", 4, uploadEvery, []string{"alive 16384/65536", "alive 32768/65536", "alive 49152/65536", "alive 65536/65536"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			advance := fakeAliveClock(t)
+			w := &uploadFrames{}
+			s := &Stream{w: w}
+			s.startAlive()
+			sink := &aliveSink{}
+			sink.set(s)
+			rt := aliveTransport{sink: sink, next: stubTransport(func(req *http.Request) (*http.Response, error) {
+				buf := make([]byte, 512<<10)
+				for {
+					if _, err := req.Body.Read(buf); err != nil {
+						return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody, Request: req}, nil
+					}
+					advance(tc.pause)
+				}
+			})}
+			req, _ := http.NewRequest(http.MethodPost, "http://upstream.test", strings.NewReader(strings.Repeat("a", tc.pieces*uploadPiece)))
+			if _, err := rt.RoundTrip(req); err != nil {
+				t.Fatal(err)
+			}
+			if !slices.Equal(w.got, tc.want) {
+				t.Fatalf("upload frames = %q, want %q", w.got, tc.want)
+			}
+		})
+	}
+}

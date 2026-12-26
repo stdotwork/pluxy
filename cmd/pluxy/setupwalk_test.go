@@ -28,12 +28,15 @@ type fakeWalk struct {
 	accounts    []map[string]any
 	skipped     []string
 	updateAsked bool
+	testFails   bool
 	methods     []any
 	calls       []string
 	bodies      map[string][]map[string]any
 	names       []string
 	running     []string
 	gates       map[string]map[string]any
+
+	serviceCommand string
 }
 
 func walkPick(id, kind, title string, suggested, installed bool, because string) map[string]any {
@@ -144,6 +147,12 @@ func (f *fakeWalk) serve(w http.ResponseWriter, r *http.Request) {
 		f.accounts = append(f.accounts, map[string]any{"id": id, "name": name, "extension": body["extension"], "state": "active", "health": map[string]any{"state": "ok"}})
 		w.WriteHeader(http.StatusOK)
 		write(map[string]any{"login": map[string]any{"id": "L-" + id, "account": id, "extension": body["extension"], "method": body["method"], "state": "done"}})
+	case strings.HasPrefix(path, "/setup/clients/") && strings.HasSuffix(path, "/test"):
+		if f.testFails {
+			write(map[string]any{"result": map[string]any{"ok": false, "tool": "claude-code", "status": 503, "error": "no account can take it"}})
+			return
+		}
+		write(map[string]any{"result": map[string]any{"ok": true, "tool": "claude-code", "model": "fake-model", "status": 200, "latency_ms": 900, "account_name": "Work", "reply": "Hello"}})
 	case strings.HasPrefix(path, "/setup/clients/") && strings.HasSuffix(path, "/connect"):
 		id := strings.TrimSuffix(strings.TrimPrefix(path, "/setup/clients/"), "/connect")
 		var client map[string]any
@@ -159,7 +168,11 @@ func (f *fakeWalk) serve(w http.ResponseWriter, r *http.Request) {
 		for _, id := range f.running {
 			exts = append(exts, map[string]any{"id": id, "state": "running"})
 		}
-		write(map[string]any{"extensions": exts})
+		st := map[string]any{"extensions": exts}
+		if f.serviceCommand != "" {
+			st["starts_with_computer"], st["service_command"] = false, f.serviceCommand
+		}
+		write(st)
 	case call == "POST /setup/done":
 		f.firstRun = false
 		write(map[string]any{"first_run": false})
@@ -256,7 +269,7 @@ func TestSetupWalkFullFreshSetup(t *testing.T) {
 		"Sign in to Claude now? [Y/n/s]: ",
 		"Add another Claude account? [y/N]: ",
 		"Connect Claude Code? pluxy writes its settings into ~/.claude-code/settings.json and keeps a copy of the file. [Y/n/s]: ",
-		"Finish setup? [Y/n]: ")
+		"Send one short message through pluxy now, as Claude Code would, to see that it works? [Y/n]: ")
 	wantNone(t, "stdout", out, "Clients:", "Picks:", "| ")
 	if got := f.sent("POST /setup/apply"); len(got) != 1 || len(got[0]["picks"].([]any)) != 1 || got[0]["picks"].([]any)[0] != "pluxy/claude" {
 		t.Errorf("install requests: %v", got)
@@ -300,7 +313,7 @@ func TestSetupWalkAsksBeforeInstallingAnUnverifiedPickAndSendsItsDigest(t *testi
 
 func TestSetupWalkPoolsASecondAccount(t *testing.T) {
 	f := freshWalk(t)
-	out, _, code := f.walk("\n\ny\ns\n\n")
+	out, _, code := f.walk("\n\ny\ns\n\nn\n")
 	if code != 0 {
 		t.Fatalf("exit %d\n%s", code, out)
 	}
@@ -316,7 +329,7 @@ func TestSetupWalkAsksWhichSignInWhenThereAreSeveral(t *testing.T) {
 		map[string]any{"method": "subscription", "kind": "browser", "label": "Claude subscription"},
 		map[string]any{"method": "setup_token", "kind": "api_key", "label": "Setup token"},
 	}
-	out, errOut, code := f.walk("\n\n2\nn\ns\n\n")
+	out, errOut, code := f.walk("\n\n2\nn\ns\n\nn\n")
 	if code != 0 {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
@@ -401,7 +414,7 @@ func TestSetupWalkResumeSkipsStepsThatAreDoneOrSkipped(t *testing.T) {
 	f.picks[0]["installed"] = true
 	f.accounts = []map[string]any{{"id": "a1", "name": "Work", "extension": "pluxy/claude", "state": "active", "health": map[string]any{"state": "ok"}}}
 	f.skipped = []string{"tools"}
-	out, errOut, code := f.walk("\n")
+	out, errOut, code := f.walk("n\n\n")
 	if code != 0 {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
@@ -507,7 +520,7 @@ func TestSetupWalkConnectsOnlyWhatCanBeConnected(t *testing.T) {
 		walkClient("claude-code", "Claude Code", "2.1.0", "not-configured", true),
 		walkClient("opencode", "OpenCode", "0.5", "not-configured", false),
 	}
-	out, errOut, code := f.walk("n\n\n")
+	out, errOut, code := f.walk("n\n\nn\n")
 	if code != 0 {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
@@ -885,4 +898,29 @@ func TestSetupWalkEscapesForeignText(t *testing.T) {
 	assertNoRawControls(t, "stdout", out)
 	assertNoRawControls(t, "stderr", errOut)
 	wantAll(t, "stdout", out, foreignCellEscaped)
+}
+
+func TestSetupWalkEndsWithARealTest(t *testing.T) {
+	f := freshWalk(t)
+	out, errOut, code := f.walk("\n\nn\n\n\n")
+	if code != 0 || f.called("POST /setup/clients/claude-code/test") != 1 || f.called("POST /setup/done") != 1 {
+		t.Fatalf("exit %d, calls %v\n%s", code, f.calls, errOut)
+	}
+	wantAll(t, "stdout", out, "Claude Code: fake-model answered in 0.9 s through Work.", "Setup is finished.")
+	wantNone(t, "stdout and stderr", out+errOut, "pluxy tool test", "Finish setup?")
+
+	failing := freshWalk(t)
+	failing.testFails = true
+	_, errOut, code = failing.walk("\n\nn\n\n\nn\n")
+	if code != 0 || failing.called("POST /setup/done") != 0 {
+		t.Fatalf("after a failed test and n: exit %d, calls %v\n%s", code, failing.calls, errOut)
+	}
+	wantAll(t, "stderr", errOut, "Claude Code: the test request failed (503): no account can take it", "Finish setup? [Y/n]: ")
+
+	declined := freshWalk(t)
+	out, errOut, code = declined.walk("\n\nn\n\nn\n\n")
+	if code != 0 || declined.called("POST /setup/clients/claude-code/test") != 0 || declined.called("POST /setup/done") != 1 {
+		t.Fatalf("after declining the test: exit %d, calls %v\n%s", code, declined.calls, errOut)
+	}
+	wantAll(t, "stdout", out, "pluxy tool test claude-code sends one short message")
 }

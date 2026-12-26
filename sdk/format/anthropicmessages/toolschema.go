@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/sdk/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -123,7 +122,7 @@ func embedRefusedSchema(tool map[string]json.RawMessage, path string, losses []l
 }
 
 func FitToolSchemas(body []byte) ([]byte, []llm.Loss, error) {
-	if jsonscan.Valid(body) && propertyNamesFit(body) {
+	if propertyNamesFit(body) {
 		return body, nil, nil
 	}
 	return fitToolSchemas(body)

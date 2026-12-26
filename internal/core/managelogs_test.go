@@ -95,7 +95,8 @@ func TestLogsOtherErrorsStay400(t *testing.T) {
 
 func TestRequestLogRoutesAnswer503WhileTheWriterIsStuck(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.json")
-	if err := os.WriteFile(cfgPath, []byte(managementTestConfig), 0o600); err != nil {
+	everyRequestLogged := `{"listen":"127.0.0.1:0","client_keys":["fake-client-key-1"],"management_key":"mgmt-key","logs":{"request_log":true}}`
+	if err := os.WriteFile(cfgPath, []byte(everyRequestLogged), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	c, err := Start(Options{ConfigPath: cfgPath, SafeMode: true})

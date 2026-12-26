@@ -1,0 +1,562 @@
+import type { ComponentChildren } from "preact";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
+import type { Device, DeviceLimited, DeviceRemoved, LentKey } from "../api/devices";
+import { Button } from "../base";
+import type { Reply } from "../host";
+import { Icon } from "../icons";
+import { accountHref, ProviderMark, providerColour, providerName } from "../parts";
+import { usePrivacy } from "../privacy";
+import { rich, strings } from "../strings";
+import { clockText } from "../time";
+import { ConfirmButton, Facts, Notice, Time, useKit } from "../ui";
+import { CommandLine } from "./commandLine";
+import { type Computer, flowsOf, isOwnRow, type Network, type ProviderNode, toolsOf } from "./computers";
+import { Panel, Section } from "./detailPane";
+import { AccountChoice, AccountName, accessTitle } from "./deviceAccess";
+import { DeviceHealth } from "./deviceHealth";
+import { MissingProviders } from "./deviceProviders";
+import type { LentRow } from "./devices.helpers";
+import { count, HereTag, Hours, providerAccounts, StateLine } from "./devicesMap";
+import { UpdateOne } from "./deviceUpdates";
+import { runningFor, slug, useSeconds } from "./requestsRunning";
+import { ToolMark } from "./toolMark";
+
+const t = strings("devicePanel", {
+  back: "Back to the map",
+  home: "Your home",
+  online: "Online",
+  onlineSince: "Online, connected {time}",
+  rename: "Rename",
+  renameOf: "Rename {name}",
+  name: "Name",
+  nameTaken: "Another computer already has that name.",
+  save: "Save",
+  cancel: "Cancel",
+  now: "Running now",
+  nothing: "Nothing is running",
+  someModel: "choosing a model",
+  someRequest: "A request",
+  sibling: "Only your home can change this computer, or say which accounts it uses.",
+  day: "Last 24 hours",
+  requests: { one: "{count} request", other: "{count} requests" },
+  noRequests: "No requests in the last 24 hours.",
+  hours: "Requests in each hour, from {from} to now. The most in one hour was {most}.",
+  hoursFrom: "{time}",
+  hoursNow: "now",
+  otherKey: "Another key",
+  failed: "{count} failed",
+  seeFailed: "See failed requests",
+  seeRequests: "See its requests",
+  seeUsage: "See its usage",
+  keysLeft: "{name} had keys that keep working there until you replace them where they were made:",
+  about: "About",
+  toolKeys: "Tool keys from home · {keys}",
+  noKeys: "No tool keys from home.",
+  group: "In {group}. Changing accounts here takes this computer out of the group.",
+  system: "System",
+  version: "pluxy",
+  versionOld: "{version}, older than your home's {home}",
+  address: "Address",
+  linked: "Linked",
+  joined: "Joined with",
+  joinedCode: "Join code {id}",
+  joinedWords: "The words {match}",
+  offline:
+    "Its own requests keep working while its sign-ins last. If it should be connected, turn it on, then run this on it to see why it is not:",
+  noAccounts: "It gets no accounts from this home. Tick some below, or give it all of them.",
+  old: "This computer runs an older pluxy than your home. Update pluxy on it to get the same fixes there.",
+  unlink: "Unlink",
+  unlinkQuestion: "Unlink {name}? It stops using this pluxy's accounts at once.",
+  homeAbout:
+    "This pluxy keeps the sign-ins and lends them to your other computers. They send their requests straight to the providers, so they do not wait for this one.",
+  homeOff:
+    "If this home is off, the others go on with the sign-ins they already have. A sign-in that runs out then waits until your home is back.",
+  alone: "Your tools on this computer send their requests through this pluxy.",
+  openAccounts: "Open Accounts",
+  usedBy: "Used by",
+  notUsed: "Not used in the last 24 hours.",
+  yours: "Accounts",
+  noOwn: "No account here uses it now.",
+  fromHome: "from your home",
+  lent: "Shared with your computers",
+  notLent: "Stays here",
+  notLentWhy: "Stays here: {why}",
+  heldBack:
+    "Its pluxy is too old to follow limits on accounts and keys, so it doesn't get the ones that have any. Update pluxy there.",
+  heldAccounts: { one: "Held back: 1 account.", other: "Held back: {count} accounts." },
+  heldKeys: { one: "Held back: 1 key.", other: "Held back: {count} keys." },
+});
+
+function useAct(reload: () => void) {
+  const { unauthorized } = useKit();
+  const [error, setError] = useState<string>();
+  const [status, setStatus] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const act = async <T,>(call: () => Promise<Reply<T>>): Promise<T | undefined> => {
+    setError(undefined);
+    setBusy(true);
+    const r = await call();
+    setBusy(false);
+    if (r.status === 401) {
+      unauthorized();
+      return undefined;
+    }
+    const ok = r.status >= 200 && r.status < 300;
+    setStatus(r.status);
+    if (!ok) setError(r.error?.message ?? `HTTP ${r.status}`);
+    reload();
+    return ok ? r.body : undefined;
+  };
+  return { error, status, busy, act, clear: () => setError(undefined) };
+}
+
+function NameHead(props: { computer: Computer; reload: () => void }) {
+  const { api } = useKit();
+  const c = props.computer;
+  const { error, status, busy, act, clear } = useAct(props.reload);
+  const [typed, setTyped] = useState<string>();
+  const field = useRef<HTMLInputElement>(null);
+  const pencil = useRef<HTMLButtonElement>(null);
+  const was = useRef(false);
+  const editing = typed !== undefined;
+  useLayoutEffect(() => {
+    if (editing) field.current?.select();
+    else if (was.current) pencil.current?.focus();
+    was.current = editing;
+  }, [editing]);
+  const stop = () => {
+    clear();
+    setTyped(undefined);
+  };
+  const save = async (e: Event) => {
+    e.preventDefault();
+    const name = (typed ?? "").trim();
+    if (!name || name === c.name) return stop();
+    if (await act(() => api.renameDevice(c.id, name))) stop();
+  };
+  if (editing)
+    return (
+      <form class="dpane-rename" onSubmit={save}>
+        <input
+          ref={field}
+          type="text"
+          data-slot="input"
+          aria-label={t("name")}
+          maxLength={64}
+          value={typed}
+          onInput={(e) => setTyped(e.currentTarget.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Escape") return;
+            e.preventDefault();
+            stop();
+          }}
+        />
+        <Button type="submit" size="small" variant="primary" busy={busy}>
+          {t("save")}
+        </Button>
+        <Button size="small" onClick={stop}>
+          {t("cancel")}
+        </Button>
+        {error && <Notice tone="danger">{status === 409 ? t("nameTaken") : error}</Notice>}
+      </form>
+    );
+  return (
+    <h2>
+      <span>{c.shown}</span>
+      {c.device && (
+        <Button
+          variant="ghost"
+          size="small"
+          icon="pencil"
+          label={t("renameOf", { name: c.shown })}
+          buttonRef={pencil}
+          onClick={() => setTyped(c.name)}
+        />
+      )}
+    </h2>
+  );
+}
+
+export function Running(props: { computer: Pick<Computer, "traffic">; told: boolean }) {
+  const now = useSeconds();
+  const p = usePrivacy();
+  const running = props.computer.traffic?.running ?? [];
+  if (running.length === 0) return <p class="dpane-quiet">{t("nothing")}</p>;
+  return (
+    <ul class="dpane-list">
+      {running.map((r) => (
+        <li key={r.id}>
+          {r.label && !p.on ? (
+            <span class="dnet-tool" title={r.label}>
+              <ToolMark id={slug(r.label)} name={r.label} />
+            </span>
+          ) : (
+            <span class="dnet-tool">
+              <Icon name="key" size={12} />
+            </span>
+          )}
+          <span class="dpane-main mono">
+            {r.model
+              ? p.text(r.model)
+              : props.told
+                ? r.label
+                  ? p.text(r.label)
+                  : t("someRequest")
+                : t("someModel")}
+          </span>
+          {r.provider && <ProviderMark extension={r.provider} size="small" named />}
+          <span class="dpane-end">{runningFor(Date.parse(r.started_at), now)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function Day(props: { computer: Computer; since?: string; filter?: string }) {
+  const p = usePrivacy();
+  const traffic = props.computer.traffic;
+  if (!traffic) return null;
+  const tools = toolsOf(props.computer).filter((tool) => tool.requests > 0);
+  const top = Math.max(1, ...traffic.hourly);
+  const from = props.since ? clockText(Date.parse(props.since), Date.now()) : "";
+  return (
+    <Section
+      title={t("day")}
+      end={<span class="dpane-total">{t("requests", { count: traffic.requests })}</span>}
+    >
+      {traffic.requests === 0 ? (
+        <p class="dpane-quiet">{t("noRequests")}</p>
+      ) : (
+        <>
+          <div class="dpane-hours" role="img" aria-label={t("hours", { from, most: top })}>
+            <Hours hourly={traffic.hourly} top={top} />
+            <span class="dpane-axis" aria-hidden="true">
+              <span>{from}</span>
+              <span>{t("hoursNow")}</span>
+            </span>
+          </div>
+          <ul class="dpane-list">
+            {tools.map((tool) => (
+              <li key={tool.label}>
+                <span class="dnet-tool">
+                  {tool.label && !p.on ? (
+                    <ToolMark id={slug(tool.label)} name={tool.label} />
+                  ) : (
+                    <Icon name="key" size={12} />
+                  )}
+                </span>
+                <span class="dpane-main">{tool.label ? p.id(tool.label) : t("otherKey")}</span>
+                <span class="dpane-marks">
+                  {tool.providers.map((id) => (
+                    <ProviderMark key={id} extension={id} size="small" named />
+                  ))}
+                </span>
+                <span class="dpane-end">
+                  {tool.failed > 0 && (
+                    <span class="device-failed">{t("failed", { count: tool.failed })} / </span>
+                  )}
+                  {count(tool.requests)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {props.filter && (
+        <p class="dpane-links">
+          {tools.some((tool) => tool.failed > 0) && (
+            <a class="device-failed" href={`#/requests?failed=1&device=${encodeURIComponent(props.filter)}`}>
+              {t("seeFailed")}
+              <Icon name="arrowUpRight" size={13} />
+            </a>
+          )}
+          <a href={`#/requests?device=${encodeURIComponent(props.filter)}`}>
+            {t("seeRequests")}
+            <Icon name="arrowUpRight" size={13} />
+          </a>
+          <a href={`#/usage?device=${encodeURIComponent(props.filter)}`}>
+            {t("seeUsage")}
+            <Icon name="arrowUpRight" size={13} />
+          </a>
+        </p>
+      )}
+    </Section>
+  );
+}
+
+export function KeysLeft(props: { name: string; keys: readonly LentKey[] }) {
+  const p = usePrivacy();
+  return (
+    <div class="notice" data-tone="warn" role="status">
+      <p>{t("keysLeft", { name: props.name })}</p>
+      <ul class="devices-keys">
+        {props.keys.map((k) => (
+          <li key={k.id}>
+            <a href={accountHref(k.id)}>{p.id(k.name || k.id)}</a>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Access(props: { device: Device; name: string; rows: readonly LentRow[]; reload: () => void }) {
+  const { api } = useKit();
+  const { device: d } = props;
+  const privacy = usePrivacy();
+  const { error, busy, act } = useAct(props.reload);
+  const [keys, setKeys] = useState<LentKey[]>([]);
+  const set = async (accounts: string[] | null) => {
+    const done = await act<DeviceLimited>(() => api.limitDevice(d.id, accounts));
+    if (done) setKeys(done.keys ?? []);
+  };
+  return (
+    <Section title={accessTitle()}>
+      {d.client_key_ids && (
+        <p class="dpane-quiet">
+          {d.client_key_ids.length
+            ? t("toolKeys", { keys: d.client_key_ids.map((id) => privacy.id(id)).join(", ") })
+            : t("noKeys")}
+        </p>
+      )}
+      {d.group && <p class="dpane-quiet">{t("group", { group: privacy.id(d.group) })}</p>}
+      <AccountChoice
+        rows={props.rows}
+        limit={d.limited_to}
+        busy={busy}
+        onChange={(accounts) => void set(accounts)}
+      />
+      {keys.length > 0 && <KeysLeft name={props.name} keys={keys} />}
+      {error && <Notice tone="danger">{error}</Notice>}
+    </Section>
+  );
+}
+
+function Trouble(props: { computer: Computer; reload: () => void }) {
+  const c = props.computer;
+  const held = c.device?.held_back;
+  return (
+    <>
+      {c.state !== "online" && (
+        <div class="notice" data-tone="muted" role="status">
+          <p>{t("offline")}</p>
+          <CommandLine command="pluxy link status" />
+        </div>
+      )}
+      <MissingProviders
+        name={c.shown}
+        problem={c.problem}
+        online={c.state === "online"}
+        device={c.device?.id}
+        reload={props.reload}
+      />
+      {c.problem?.kind === "noAccounts" && <Notice tone="warn">{t("noAccounts")}</Notice>}
+      {c.outdated && !c.device && <Notice tone="muted">{t("old")}</Notice>}
+      {held && (
+        <Notice tone="warn">
+          {[
+            t("heldBack"),
+            held.accounts ? t("heldAccounts", { count: held.accounts }) : "",
+            held.keys ? t("heldKeys", { count: held.keys }) : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+        </Notice>
+      )}
+    </>
+  );
+}
+
+export function StatusLine(props: { computer: Computer }) {
+  const c = props.computer;
+  return (
+    <p class="dpane-state" data-state={c.state}>
+      <span class="dnet-state" aria-hidden="true" />
+      {c.state === "online" && c.since ? (
+        <span>{rich(t("onlineSince"), { time: <Time value={c.since} /> })}</span>
+      ) : (
+        <span>
+          <StateLine computer={c} />
+        </span>
+      )}
+      {c.isHome && <span class="dnet-tag">{t("home")}</span>}
+      {c.here && <HereTag />}
+    </p>
+  );
+}
+
+export function ComputerPanel(props: {
+  computer: Computer;
+  network: Network;
+  rows: readonly LentRow[];
+  homeVersion?: string;
+  since?: string;
+  hereFilter?: string;
+  reload: () => void;
+  removed: (r: DeviceRemoved) => void;
+  close: () => void;
+  children?: ComponentChildren;
+}) {
+  const { api } = useKit();
+  const p = usePrivacy();
+  const c = props.computer;
+  const d = c.device;
+  const linked = props.network.computers.length > 1;
+  const sibling = !c.here && !d;
+  const { error, act } = useAct(props.reload);
+  const unlink = async () => {
+    const gone = await act(() => api.removeDevice(c.id));
+    if (gone) props.removed(gone);
+  };
+  const facts: [string, ComponentChildren][] = [];
+  if (c.os) facts.push([t("system"), c.os]);
+  if (c.version)
+    facts.push([
+      t("version"),
+      c.outdated && props.homeVersion
+        ? t("versionOld", { version: c.version, home: props.homeVersion })
+        : c.version,
+    ]);
+  if (d?.address) facts.push([t("address"), p.text(d.address, [d.name])]);
+  if (d) {
+    facts.push([t("linked"), <Time value={d.linked_at} />]);
+    facts.push([
+      t("joined"),
+      d.code ? t("joinedCode", { id: d.code }) : t("joinedWords", { match: d.match }),
+    ]);
+  }
+  return (
+    <Panel
+      back={t("back")}
+      name={c.shown}
+      close={props.close}
+      head={
+        <>
+          <NameHead computer={c} reload={props.reload} />
+          <StatusLine computer={c} />
+        </>
+      }
+    >
+      {sibling ? <p class="dpane-quiet">{t("sibling")}</p> : <Trouble computer={c} reload={props.reload} />}
+      {d && <UpdateOne computer={c} reload={props.reload} />}
+      {props.children}
+      {c.here && !linked && <p class="dpane-quiet">{t("alone")}</p>}
+      {c.here && c.isHome && linked && (
+        <>
+          <p class="dpane-quiet">{t("homeAbout")}</p>
+          <p class="dpane-quiet">{t("homeOff")}</p>
+        </>
+      )}
+      {c.traffic && (
+        <Section title={t("now")}>
+          <Running computer={c} told={sibling} />
+        </Section>
+      )}
+      <Day computer={c} since={props.since} filter={c.here ? props.hereFilter : d?.id} />
+      {d?.status && (
+        <DeviceHealth
+          key={d.id}
+          device={d}
+          status={d.status}
+          rows={props.rows}
+          failed={!!c.traffic?.uses.some((u) => u.failed)}
+          reload={props.reload}
+        />
+      )}
+      {d && <Access device={d} name={c.shown} rows={props.rows} reload={props.reload} />}
+      {facts.length > 0 && (
+        <Section title={t("about")}>
+          <Facts rows={facts} />
+        </Section>
+      )}
+      {error && <Notice tone="danger">{p.text(error, [c.name])}</Notice>}
+      {d && (
+        <footer class="dpane-foot">
+          <ConfirmButton question={t("unlinkQuestion", { name: c.shown })} onConfirm={unlink}>
+            {t("unlink")}
+          </ConfirmButton>
+        </footer>
+      )}
+    </Panel>
+  );
+}
+
+export function ProviderPanel(props: {
+  node: ProviderNode;
+  network: Network;
+  pick: (id: string) => void;
+  close: () => void;
+}) {
+  const { node, network } = props;
+  const lends = network.computers.some((c) => c.here && c.isHome) && network.computers.length > 1;
+  const users = network.computers
+    .flatMap((c) => {
+      const flow = flowsOf(c).find((f) => f.provider === node.id);
+      return flow ? [{ c, flow }] : [];
+    })
+    .sort((a, b) => b.flow.requests - a.flow.requests);
+  const most = Math.max(1, ...users.map((u) => u.flow.requests));
+  return (
+    <Panel
+      back={t("back")}
+      name={providerName(node.id)}
+      close={props.close}
+      head={
+        <>
+          <h2>
+            <ProviderMark extension={node.id} />
+            <span>{providerName(node.id)}</span>
+          </h2>
+          <p class="dpane-state">{providerAccounts(node)}</p>
+        </>
+      }
+    >
+      <Section title={t("usedBy")}>
+        {users.length === 0 ? (
+          <p class="dpane-quiet">{t("notUsed")}</p>
+        ) : (
+          <ul class="dpane-list" style={{ "--dnet-provider": providerColour(node.id) }}>
+            {users.map(({ c, flow }) => (
+              <li key={c.id}>
+                <button type="button" class="dpane-user" onClick={() => props.pick(c.id)}>
+                  <span class="dpane-main">{c.shown}</span>
+                  <span class="dpane-end">{count(flow.requests)}</span>
+                  <span class="dpane-bar" aria-hidden="true">
+                    <span style={{ width: `${(flow.requests / most) * 100}%` }} />
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+      <Section title={t("yours")}>
+        {node.accounts.length === 0 ? (
+          <p class="dpane-quiet">{t("noOwn")}</p>
+        ) : (
+          <ul class="dpane-list">
+            {node.accounts.map((row) => (
+              <li key={row.id} class="dpane-account">
+                <a class="dpane-main" href={accountHref(row.id)}>
+                  <AccountName row={row} />
+                </a>
+                <span class="dpane-why">
+                  {!isOwnRow(row)
+                    ? t("fromHome")
+                    : lends &&
+                      (row.lent ? t("lent") : row.why ? t("notLentWhy", { why: row.why }) : t("notLent"))}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+      <p class="dpane-links">
+        <a href="#/accounts">
+          {t("openAccounts")}
+          <Icon name="arrowUpRight" size={13} />
+        </a>
+      </p>
+    </Panel>
+  );
+}

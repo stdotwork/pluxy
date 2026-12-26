@@ -1,5 +1,4 @@
 body {
-  background: var(--px-color-bg);
   color: var(--px-color-text);
   font-family: var(--px-font-body);
 }

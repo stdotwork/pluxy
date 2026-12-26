@@ -1,0 +1,31 @@
+package main
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/stdotwork/pluxy/sdk/conformance"
+	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
+)
+
+func TestFailures(t *testing.T) {
+	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	core := conformance.NewCore()
+	core.Answer = func(method string, params json.RawMessage) (json.RawMessage, *llm.Error) {
+		var q protocol.UsageQuery
+		if method != protocol.HostUsageQuery || json.Unmarshal(params, &q) != nil || q.Failed == nil || !*q.Failed || q.Since == "" || q.Until == "" {
+			t.Errorf("unexpected call %s %s", method, params)
+		}
+		return json.RawMessage(`{"events":[{"failed":true},{"failed":true}]}`), nil
+	}
+	ext := core.Start(t, manifest, nil)
+	reply, err := ext.UIData(t.Context(), "failures", protocol.PieceParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var stat protocol.Stat
+	if json.Unmarshal(reply.Data, &stat) != nil || stat.Value != 2 || stat.Tone != protocol.ToneWarn {
+		t.Fatalf("unexpected card: %s", reply.Data)
+	}
+}

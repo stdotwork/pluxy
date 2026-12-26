@@ -138,8 +138,8 @@ func TestDevinBareJWTStaysSecret(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			r := runDevinLeak(t, token, nil, tc.answer)
-			if r.status != http.StatusUnauthorized {
-				t.Errorf("status %d, want 401: %s", r.status, r.body)
+			if r.status != http.StatusServiceUnavailable {
+				t.Errorf("status %d, want 503: %s", r.status, r.body)
 			}
 			r.wantNoSecret(t, devinJWT, devinJWT[40:80])
 			if !strings.Contains(r.body, "invalid JWT [redacted]") {
@@ -242,8 +242,8 @@ func TestAccountHeaderTokenStaysSecret(t *testing.T) {
 		map[string]any{"kind": "api_key", "api_key": "sk-leak-e2e-0123456789"},
 		map[string]any{"headers": map[string]string{"X-Gateway-Auth": "Bearer " + gwToken}},
 		map[string]any{"base_url": up.URL + "/v1"})
-	if r.status != http.StatusUnauthorized {
-		t.Errorf("status %d, want 401: %s", r.status, r.body)
+	if r.status != http.StatusServiceUnavailable {
+		t.Errorf("status %d, want 503: %s", r.status, r.body)
 	}
 	r.wantNoSecret(t, gwToken)
 	if !strings.Contains(r.body, "gateway token [redacted] is not valid") {

@@ -37,9 +37,9 @@ var (
 	errNoSuchTheme   = errors.New("no theme has this ID")
 )
 
-var builtInThemeIDs = []string{"pluxy/default", "pluxy/paper", "pluxy/terminal"}
+var builtInThemeIDs = []string{"pluxy/atelier", "pluxy/default", "pluxy/midnight", "pluxy/paper", "pluxy/terminal"}
 
-var builtInThemeNames = map[string]string{"pluxy/default": "Default", "pluxy/paper": "Paper", "pluxy/terminal": "Terminal"}
+var builtInThemeNames = map[string]string{"pluxy/default": "Default", "pluxy/atelier": "Atelier", "pluxy/midnight": "Midnight", "pluxy/paper": "Paper", "pluxy/terminal": "Terminal"}
 
 const (
 	themeSourceBuiltIn = "built-in"

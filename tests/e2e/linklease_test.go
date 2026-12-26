@@ -17,17 +17,18 @@ import (
 
 func oauthLinkCore(t *testing.T) linkCore {
 	t.Helper()
+	credentials := filepath.Join(t.TempDir(), "credentials")
 	base, path, _ := runCoreArgs(t, map[string]any{
 		"listen":          "127.0.0.1:0",
 		"client_keys":     []string{clientKey},
 		"management_key":  managementKeyHash,
-		"credentials_dir": filepath.Join(t.TempDir(), "credentials"),
+		"credentials_dir": credentials,
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "oauth", "pluxy-extension.json"),
 			"accounts": []any{},
 		},
 	})
-	return linkCore{base: base, state: filepath.Join(filepath.Dir(path), "state"),
+	return linkCore{base: base, state: filepath.Join(filepath.Dir(path), "state"), credentials: credentials,
 		env: []string{"PLUXY_URL=" + base, "PLUXY_MANAGEMENT_KEY=" + managementKey}}
 }
 
@@ -52,10 +53,10 @@ func TestADeviceUsesItsHomesSignIn(t *testing.T) {
 	refreshed := srv.RefreshCalls()
 
 	linkDevice(t, home, dev)
-	within(t, 10*time.Second, "the device lists the home's account", func() bool {
+	within(t, 10*time.Second, "the device lists your home's account", func() bool {
 		return dev.sources(t)["work"] == "home"
 	})
-	within(t, 5*time.Second, "the home reports the account as lent", func() bool {
+	within(t, 5*time.Second, "your home reports the account as lent", func() bool {
 		accounts := home.devices(t).Accounts
 		return len(accounts) == 1 && accounts[0].ID == "work" && accounts[0].Lent
 	})
@@ -78,7 +79,7 @@ func TestADeviceUsesItsHomesSignIn(t *testing.T) {
 	if r := home.cli(t, "devices", "remove", name); r.code != 0 {
 		t.Fatalf("pluxy devices remove: %+v", r)
 	}
-	within(t, 10*time.Second, "the device drops the home's account", func() bool {
+	within(t, 10*time.Second, "the device drops your home's account", func() bool {
 		_, listed := dev.sources(t)["work"]
 		return !listed
 	})
@@ -151,7 +152,7 @@ func TestADeviceAsksItsHomeOnA401AndWaitsWhileItIsAway(t *testing.T) {
 	home, dev := startStoppableHome(t), oauthLinkCore(t)
 	deviceLogin(t, home.base, srv, "work")
 	linkDevice(t, home.linkCore, dev)
-	within(t, 10*time.Second, "the device lists the home's account", func() bool {
+	within(t, 10*time.Second, "the device lists your home's account", func() bool {
 		return dev.sources(t)["work"] == "home"
 	})
 
@@ -214,7 +215,7 @@ func TestADeviceAsksItsHomeOnA401AndWaitsWhileItIsAway(t *testing.T) {
 	life.Store(int64(time.Hour))
 	release()
 	home.start(t)
-	within(t, 75*time.Second, "the device's account is back in service once the home is back", func() bool {
+	within(t, 75*time.Second, "the device's account is back in service once your home is back", func() bool {
 		return accountHealth(t, dev.base, "work").State == "ok"
 	})
 	if status := plainChat(t, dev); status != http.StatusOK {
@@ -271,7 +272,7 @@ func TestADeviceWhoseLentTokenIsRefusedWhileItsHomeIsAwayAnswers503Not401(t *tes
 	home, dev := startStoppableHome(t), oauthLinkCore(t)
 	deviceLogin(t, home.base, srv, "work")
 	linkDevice(t, home.linkCore, dev)
-	within(t, 10*time.Second, "the device lists the home's account", func() bool {
+	within(t, 10*time.Second, "the device lists your home's account", func() bool {
 		return dev.sources(t)["work"] == "home"
 	})
 	if status := plainChat(t, dev); status != http.StatusOK {

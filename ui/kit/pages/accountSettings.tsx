@@ -52,7 +52,7 @@ const t = strings("accountSettings", {
   custom: "Custom",
   retryCount: "Retry count",
   retryHint:
-    "Rounds after the first that try every eligible account again. Inherit uses the Routing setting; Custom 0 means none for this account.",
+    "Rounds after the first that try every eligible account again. Inherit uses the setting in Order & fallbacks; Custom 0 means none for this account.",
   maxConcurrency: "Max concurrency (max_concurrency)",
   maxConcurrencyHint: "Requests the account runs at once. Empty means no limit.",
   noLimit: "No limit",
@@ -314,7 +314,7 @@ function EditForm(props: {
   });
   const ids = accountIdentities(a);
   const [invalid, setInvalid] = useState<{ field: InvalidField; about?: Record<string, string> }>();
-  const accountModels = useLoad(() =>
+  const accountModels = useLoad("accountModels", () =>
     a.disabled ? Promise.resolve({ status: 200, body: { models: [] } }) : api.accountModels(a.id),
   );
   const [focusModel, setFocusModel] = useState<number>();

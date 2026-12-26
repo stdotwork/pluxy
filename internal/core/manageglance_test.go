@@ -277,6 +277,30 @@ func TestGlancePools(t *testing.T) {
 	}
 }
 
+func TestGlanceKeepsTheLastFractionOfPooledQuota(t *testing.T) {
+	now := time.Now()
+	reset := now.Add(time.Hour).Unix()
+	account := func(id string, used float64) management.Account {
+		return management.Account{
+			ID: id, Extension: "acme/alpha", State: cred.StateActive, Health: route.Health{State: management.HealthOK},
+			Quota: &management.QuotaReply{FetchedAt: now, Source: "check", Quota: &protocol.Quota{
+				Limits: []protocol.QuotaLimit{{ID: "daily", UsedPercent: &used, ResetsAt: reset}},
+			}},
+		}
+	}
+	for _, tc := range []struct {
+		used float64
+		want int
+	}{{100, 0}, {99, 1}, {98, 1}, {90, 3}} {
+		views := []management.Account{account("a", 100), account("b", 100), account("c", tc.used)}
+		glance := buildGlance(views, map[string]bool{"acme/alpha": true}, func(ext string) string { return ext }, now)
+		limit := glance.Pools[0].Limits[0]
+		if limit.LeftPercent != tc.want || limit.ResetsAt != reset {
+			t.Errorf("last account used %v%%: %+v, want %d%% left, reset %d", tc.used, limit, tc.want, reset)
+		}
+	}
+}
+
 func TestGlancePoolsWithEchoCore(t *testing.T) {
 	r := startEchoCore(t, func(doc map[string]any) {
 		ext := doc["extension"].(map[string]any)

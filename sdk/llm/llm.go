@@ -233,10 +233,14 @@ const (
 	// or whose host does not offer the resource, answers a retryable, credential-scoped
 	// unsupported error with the upstream's status (404 or 405).
 	FormatOpenAIREST = "openai.rest"
+	// FormatAnthropicREST is a call on one of Anthropic's account-bound resources (files and
+	// message batches): as FormatOpenAIREST, with an OpenAIREST body. When every request of a new
+	// batch names one model, the call's model is the account's name for it.
+	FormatAnthropicREST = "anthropic.rest"
 )
 
-// OpenAIREST is the body of an openai.rest call: the client's request on one of OpenAI's
-// account-bound resources, to send to the account's base URL.
+// OpenAIREST is the body of an openai.rest or anthropic.rest call: the client's request on one of
+// the API's account-bound resources, to send to the account's base URL.
 type OpenAIREST struct {
 	// Method is the client's HTTP method: GET, POST or DELETE.
 	Method string `json:"method"`
@@ -259,12 +263,12 @@ type OpenAIRESTRaw struct {
 
 // EndpointBodyIsBase64 reports whether the body pieces of an endpoint reply of this format and
 // content type are base64 of the body's bytes rather than its text: openai.audio.speech's audio,
-// and an openai.rest or gemini.rest reply that is neither JSON nor text.
+// and an openai.rest, anthropic.rest or gemini.rest reply that is neither JSON nor text.
 func EndpointBodyIsBase64(format, contentType string) bool {
 	switch format {
 	case FormatOpenAIAudioSpeech:
 		return !wirecase.IsEventStream(contentType)
-	case FormatOpenAIREST, FormatGeminiREST:
+	case FormatOpenAIREST, FormatAnthropicREST, FormatGeminiREST:
 		return !wirecase.IsJSON(contentType) && !wirecase.HasTopType(contentType, "text")
 	}
 	return false
@@ -697,7 +701,8 @@ type Error struct {
 	Message      string `json:"message"`
 	Status       int    `json:"status,omitempty"`
 	ProviderCode string `json:"provider_code,omitempty"`
-	// Retryable is true only when the upstream certainly did not run the request.
+	// Retryable is true only when the upstream certainly did not run the request, or when it timed
+	// out before its first response byte.
 	Retryable    bool            `json:"retryable,omitempty"`
 	Scope        string          `json:"scope,omitempty"`
 	RetryAfterMS int64           `json:"retry_after_ms,omitempty"`
@@ -708,6 +713,10 @@ type Error struct {
 	// QuotaWindowMinutes is, for a quota error, the length in minutes of the usage window that
 	// is used up, when the upstream said (protocol 0.6).
 	QuotaWindowMinutes int64 `json:"quota_window_minutes,omitempty"`
+	// LimitResetsAt is when a used-up limit resets by itself, in Unix seconds, on an error whose
+	// limit may open sooner, such as when the person adds credit (protocol 0.73). Core tells
+	// people the time and keeps trying; RetryAfterMS is the time before which core does not.
+	LimitResetsAt int64 `json:"limit_resets_at,omitempty"`
 	// Dropped is set only on a refusal under the reject drop policy: the paths of the request's
 	// parts the upstream's format cannot carry (protocol 0.16). Core tells such a refusal from an
 	// account that cannot serve the call by it.
@@ -781,6 +790,10 @@ type Tried struct {
 	Provider string `json:"provider"`
 	Model    string `json:"model,omitempty"`
 	Result   string `json:"result"`
+	// StartMS and TookMS time the attempt in usage records: how long after the request arrived
+	// it began and how long it ran. TookMS is at least 1 when the attempt was timed.
+	StartMS int64 `json:"start_ms,omitempty"`
+	TookMS  int64 `json:"took_ms,omitempty"`
 }
 
 // LeftOut is an account that serves the request's model and was not tried. State is the

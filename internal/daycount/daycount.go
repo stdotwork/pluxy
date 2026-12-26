@@ -2,16 +2,14 @@ package daycount
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
 	"log"
 	"maps"
 	"slices"
 	"sync"
 	"time"
 
-	"github.com/stdotwork/pluxy/internal/private"
+	"github.com/stdotwork/pluxy/internal/keptfile"
 )
 
 const (
@@ -29,7 +27,7 @@ type Options struct {
 }
 
 type Store struct {
-	path    string
+	file    *keptfile.File
 	now     func() time.Time
 	every   time.Duration
 	changed func(pkg string)
@@ -61,16 +59,16 @@ type fileDoc struct {
 }
 
 func Open(o Options) *Store {
-	s := &Store{path: o.Path, now: o.Now, every: o.SaveEvery, changed: o.Changed, counts: map[key]int64{}}
+	s := &Store{now: o.Now, every: o.SaveEvery, changed: o.Changed, counts: map[key]int64{}}
 	if s.now == nil {
 		s.now = time.Now
 	}
 	if s.every <= 0 {
 		s.every = SaveEvery
 	}
-	if err := s.load(); err != nil {
-		log.Printf("daily counters: %s cannot be read, so core starts counting again: %v", s.path, err)
-		s.counts = map[key]int64{}
+	s.file = keptfile.New(o.Path, "daily counters", "the counters start again", func(b []byte) error { _, err := s.parse(b); return err })
+	if b, err := s.file.Load(); err == nil {
+		s.counts, _ = s.parse(b)
 	}
 	return s
 }
@@ -216,15 +214,12 @@ func (s *Store) save() {
 		days[fmt.Sprintf("%04d-%02d-%02d", k.day/10000, k.day/100%100, k.day%100)] = n
 	}
 	s.mu.Unlock()
-	b, err := json.MarshalIndent(doc, "", "  ")
-	if err == nil {
-		err = private.WritePath(s.path, append(b, '\n'), private.WriteOptions{Mode: 0o600})
-	}
+	err := s.file.SaveJSON(doc)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err != nil {
 		if !s.failing {
-			log.Printf("error: daily counters: saving %s: %v; core tries again every %s", s.path, err, s.every)
+			log.Printf("error: daily counters: %v; core tries again every %s", err, s.every)
 		}
 		s.failing = true
 		s.scheduleLocked()
@@ -234,37 +229,31 @@ func (s *Store) save() {
 	s.saved = max(s.saved, upTo)
 }
 
-func (s *Store) load() error {
-	b, err := private.ReadFile(s.path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
+func (s *Store) parse(b []byte) (map[key]int64, error) {
 	var doc fileDoc
 	if err := json.Unmarshal(b, &doc); err != nil {
-		return err
+		return nil, err
 	}
-	if doc.V != fileVersion {
-		return fmt.Errorf("it is version %d of the file, and this core reads version %d", doc.V, fileVersion)
+	if err := keptfile.Version(doc.V, fileVersion); err != nil {
+		return nil, err
 	}
+	counts := map[key]int64{}
 	oldest := s.oldestKept(s.now())
 	for _, pkg := range slices.Sorted(maps.Keys(doc.Packages)) {
 		for counter, days := range doc.Packages[pkg] {
 			for day, n := range days {
 				t, err := time.Parse(dayLayout, day)
 				if err != nil {
-					return fmt.Errorf("%s %s: %q is not a day", pkg, counter, day)
+					return nil, fmt.Errorf("%s %s: %q is not a day", pkg, counter, day)
 				}
 				if n < 0 {
-					return fmt.Errorf("%s %s %s: a count below 0", pkg, counter, day)
+					return nil, fmt.Errorf("%s %s %s: a count below 0", pkg, counter, day)
 				}
 				if k := (key{pkg, counter, dayOf(t)}); k.day >= oldest && n > 0 {
-					s.counts[k] = n
+					counts[k] = n
 				}
 			}
 		}
 	}
-	return nil
+	return counts, nil
 }

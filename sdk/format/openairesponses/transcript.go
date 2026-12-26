@@ -7,13 +7,15 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 type Transcript struct {
-	last   map[string]json.RawMessage
-	output json.RawMessage
-	warmup string
+	last       map[string]json.RawMessage
+	output     json.RawMessage
+	responseID string
+	warmup     bool
 }
 
 const (
@@ -33,7 +35,7 @@ func badRequest(msg string) *llm.Error {
 
 func jsonString(v json.RawMessage) string {
 	var s string
-	_ = json.Unmarshal(v, &s)
+	_ = jsonscan.Unmarshal(v, &s)
 	return strings.TrimSpace(s)
 }
 
@@ -53,10 +55,9 @@ func (t *Transcript) Next(msg map[string]json.RawMessage) (TranscriptTurn, *llm.
 	warmup := IsWarmup(msg)
 	input, hasInput := msg["input"]
 	switch {
-	case t.warmup != "" && prev != "":
-		if prev != t.warmup {
-			return TranscriptTurn{}, PreviousResponseNotFound()
-		}
+	case prev != "" && prev != t.responseID:
+		return TranscriptTurn{}, PreviousResponseNotFound()
+	case t.warmup && prev != "":
 		if typ != MessageCreate && typ != MessageAppend {
 			return TranscriptTurn{}, badRequest("unsupported websocket request type: " + typ)
 		}
@@ -67,14 +68,12 @@ func (t *Transcript) Next(msg map[string]json.RawMessage) (TranscriptTurn, *llm.
 		m := t.replacement(msg)
 		m["input"] = merged
 		return TranscriptTurn{Body: marshalObject(m)}, nil
-	case warmup && prev == "", t.warmup != "" && typ == MessageCreate:
+	case warmup && prev == "", t.warmup && typ == MessageCreate:
 		if hasInput && !isArray(input) {
 			return TranscriptTurn{}, badRequest("websocket request requires array field: input")
 		}
 		body, e := createRequest(t.replacement(msg))
 		return TranscriptTurn{Body: body, Warmup: warmup}, e
-	case t.last == nil && prev != "":
-		return TranscriptTurn{}, PreviousResponseNotFound()
 	}
 	switch typ {
 	case MessageCreate, MessageAppend:
@@ -102,16 +101,18 @@ func (t *Transcript) Next(msg map[string]json.RawMessage) (TranscriptTurn, *llm.
 }
 
 func (t *Transcript) Commit(body []byte, output json.RawMessage) {
-	_ = json.Unmarshal(body, &t.last)
-	t.output = output
-	t.warmup = ""
+	t.CommitResponse(body, output, "")
+}
+
+func (t *Transcript) CommitResponse(body []byte, output json.RawMessage, id string) {
+	*t = Transcript{output: output, responseID: id}
+	_ = jsonscan.Unmarshal(body, &t.last)
 }
 
 func (t *Transcript) Warmup(body []byte, id string) {
-	_ = json.Unmarshal(body, &t.last)
+	t.CommitResponse(body, nil, id)
 	delete(t.last, "generate")
-	t.output = nil
-	t.warmup = id
+	t.warmup = true
 }
 
 func (t *Transcript) Reset() { *t = Transcript{} }
@@ -165,13 +166,13 @@ type transcriptItem struct {
 
 func items(v json.RawMessage) []json.RawMessage {
 	var out []json.RawMessage
-	_ = json.Unmarshal(v, &out)
+	_ = jsonscan.Unmarshal(v, &out)
 	return out
 }
 
 func itemOf(raw json.RawMessage) transcriptItem {
 	var it transcriptItem
-	_ = json.Unmarshal(raw, &it)
+	_ = jsonscan.Unmarshal(raw, &it)
 	it.Type, it.Role = strings.TrimSpace(it.Type), strings.TrimSpace(it.Role)
 	return it
 }
@@ -205,7 +206,7 @@ func hasCompactionSummary(list []json.RawMessage) bool {
 		it := itemOf(raw)
 		if it.Type == "additional_tools" {
 			var tools []map[string]json.RawMessage
-			if i != 0 || it.Role != "developer" || json.Unmarshal(it.Tools, &tools) != nil || !isArray(it.Tools) {
+			if i != 0 || it.Role != "developer" || jsonscan.Unmarshal(it.Tools, &tools) != nil || !isArray(it.Tools) {
 				return false
 			}
 			for _, tool := range tools {
@@ -230,14 +231,14 @@ func hasCompactionSummary(list []json.RawMessage) bool {
 
 func inputText(content json.RawMessage) string {
 	var s string
-	if json.Unmarshal(content, &s) == nil {
+	if jsonscan.Unmarshal(content, &s) == nil {
 		return s
 	}
 	var parts []struct {
 		Type string `json:"type"`
 		Text string `json:"text"`
 	}
-	_ = json.Unmarshal(content, &parts)
+	_ = jsonscan.Unmarshal(content, &parts)
 	var b strings.Builder
 	for _, p := range parts {
 		if strings.TrimSpace(p.Type) == "input_text" {
@@ -281,7 +282,7 @@ func replayItem(r json.RawMessage) json.RawMessage {
 	if !stripTokenCounts(v) {
 		return r
 	}
-	b, err := json.Marshal(v)
+	b, err := jsonscan.Marshal(v)
 	if err != nil {
 		return r
 	}
@@ -383,12 +384,12 @@ func clone(m map[string]json.RawMessage) map[string]json.RawMessage {
 }
 
 func raw(v any) json.RawMessage {
-	b, _ := json.Marshal(v)
+	b, _ := jsonscan.Marshal(v)
 	return b
 }
 
 func marshalObject(m map[string]json.RawMessage) []byte {
-	b, _ := json.Marshal(m)
+	b, _ := jsonscan.Marshal(m)
 	return b
 }
 
@@ -396,6 +397,6 @@ func marshalList(list []json.RawMessage) json.RawMessage {
 	if list == nil {
 		list = []json.RawMessage{}
 	}
-	b, _ := json.Marshal(list)
+	b, _ := jsonscan.Marshal(list)
 	return b
 }

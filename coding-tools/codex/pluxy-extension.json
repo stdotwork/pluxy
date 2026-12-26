@@ -430,6 +430,13 @@
                 ],
                 "additionalProperties": false
               }
+            },
+            "renewal": {
+              "type": "string",
+              "enum": [
+                "plan",
+                "renew"
+              ]
             }
           },
           "required": [
@@ -543,6 +550,12 @@
                 ],
                 "additionalProperties": false
               }
+            },
+            "renewal": {
+              "type": "string",
+              "enum": [
+                "undo"
+              ]
             }
           },
           "required": [

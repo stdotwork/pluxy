@@ -1,0 +1,308 @@
+import { expect, test } from "bun:test";
+import type { ComponentChildren } from "preact";
+import { renderToString } from "preact-render-to-string";
+import type { ActiveRequest, UsageEvent } from "../kit/api";
+import { RequestLines } from "../kit/pages/requestLines";
+import { RequestPane, type SignIn } from "../kit/pages/requestPane";
+import { attemptsOf } from "../kit/pages/requestTimeline";
+import { PrivacyContext, privacyMasks } from "../kit/privacy";
+import { type Kit, KitContext } from "../kit/ui";
+
+const NOW = Date.parse("2026-11-27T12:00:00Z");
+const NAMES: Record<string, string> = { acc_a: "Alpha", acc_b: "Beta" };
+const nameOf = (id: string) => NAMES[id] ?? id;
+
+const KIT = { api: {}, host: { prefs: { get: () => null, set: () => {} } } } as unknown as Kit;
+
+const event = (fields: Partial<UsageEvent> = {}): UsageEvent => ({
+  seq: 1,
+  id: "trace-abc",
+  timestamp: new Date(NOW).toISOString(),
+  endpoint: "/v1/messages",
+  model: "opus-5",
+  provider: "pluxy/claude",
+  account: "acc_b",
+  failed: false,
+  status: 200,
+  latency_ms: 2200,
+  tokens: { input_tokens: 1200, output_tokens: 300, cached_tokens: 1000, total_tokens: 1500 },
+  ...fields,
+});
+
+const plain = (html: string) => html.replace(/<[^>]+>/g, "").replaceAll("&amp;", "&");
+const shown = (html: string) =>
+  [plain(html), ...[...html.matchAll(/(?:title|aria-label)="([^"]*)"/g)].map((m) => m[1])].join("\n");
+const hidden = (tree: ComponentChildren) =>
+  renderToString(<PrivacyContext.Provider value={privacyMasks(true)}>{tree}</PrivacyContext.Provider>);
+
+function Pane(props: {
+  e: UsageEvent;
+  trace?: "link" | "text";
+  signIn?: (account: string) => SignIn | undefined;
+  identities?: string[];
+}) {
+  return (
+    <KitContext.Provider value={KIT}>
+      <RequestPane
+        event={props.e}
+        name={nameOf}
+        choiceName={nameOf}
+        idOf={(id) => id}
+        editable={() => true}
+        signIn={props.signIn ?? (() => undefined)}
+        identities={props.identities}
+        trace={props.trace ?? "link"}
+        onClose={() => {}}
+      />
+    </KitContext.Provider>
+  );
+}
+
+function Lines(props: {
+  events?: UsageEvent[];
+  running?: ActiveRequest[];
+  rows?: number;
+  ofAccount?: boolean;
+  keys?: { id: string; masked: string }[];
+}) {
+  return (
+    <RequestLines
+      events={props.events ?? []}
+      running={props.running ?? []}
+      names={{ account: nameOf, keys: props.keys }}
+      now={NOW}
+      rows={props.rows}
+      ofAccount={props.ofAccount}
+    />
+  );
+}
+
+const rows = (html: string) => html.split("<li").slice(1);
+
+test("a request line opens its request, says a failure once, and names its account unless the page is that account's", () => {
+  const ok = renderToString(<Lines events={[event()]} />);
+  expect(ok).toContain('href="#/requests?trace=trace-abc"');
+  expect(plain(ok)).toContain("Beta");
+  const own = renderToString(<Lines events={[event()]} ofAccount />);
+  expect(plain(own)).toContain("opus-5");
+  expect(plain(own)).not.toContain("Beta");
+  const failed = hidden(
+    <Lines events={[event({ failed: true, error_code: "rate_limit", status: 429 })]} ofAccount />,
+  );
+  expect(shown(failed).split("Rate limited").length - 1).toBe(1);
+});
+
+test("requests under way come first, repeats are one line, and the list stops at its number of rows", () => {
+  const running = [{ id: "r1", started_at: new Date(NOW).toISOString(), model: "opus-5", account: "acc_b" }];
+  const events = [
+    event({ seq: 9, model: "haiku" }),
+    event({ seq: 8, model: "haiku" }),
+    event({ seq: 7, model: "sonnet" }),
+    event({ seq: 6, model: "opus-5" }),
+  ];
+  const html = renderToString(<Lines running={running as ActiveRequest[]} events={events} rows={3} />);
+  expect(rows(html)).toHaveLength(3);
+  expect(rows(html)[0]).toContain('aria-label="Running"');
+  expect(plain(`<li${rows(html)[1]}`)).toContain("haiku ×2");
+  expect(plain(`<li${rows(html)[2]}`)).toContain("sonnet");
+});
+
+test("privacy mode masks an address in a request's model names, on its line and opened", () => {
+  const model = "ft:alice.smith@example.com:custom";
+  const e = event({
+    model,
+    served_model: `${model}-2026`,
+    tried: [
+      { account: "acc_a", provider: "pluxy/claude", model, result: "upstream" },
+      { account: "acc_b", provider: "pluxy/claude", model, result: "ok" },
+    ],
+  });
+  for (const html of [hidden(<Lines events={[e]} />), hidden(<Pane e={e} />)]) {
+    expect(shown(html)).not.toContain("alice.smith");
+    expect(shown(html)).toContain("ft:al***@e***.com:custom");
+  }
+  expect(plain(renderToString(<Lines events={[e]} />))).toContain(model);
+});
+
+test("in privacy mode an opened request masks its key's label, and a key without one shows its masked value", () => {
+  const html = hidden(<Pane e={event({ key_id: "k1", label: "Alice laptop key" })} />);
+  expect(shown(html)).not.toContain("Alice laptop key");
+  expect(plain(html)).toContain("Al***ey");
+  const unnamed = hidden(
+    <Lines events={[event({ key_id: "k1" })]} keys={[{ id: "k1", masked: "sk-****48" }]} />,
+  );
+  expect(plain(unnamed)).toContain("Key sk-…48");
+});
+
+test("an opened request says the model used only when it is another, its path and its tokens", () => {
+  const html = plain(renderToString(<Pane e={event({ served_model: "opus-5-20261101" })} />));
+  expect(html).toContain("opus-5-20261101");
+  expect(html).toContain("/v1/messages");
+  expect(html).toContain("1,200");
+  const same = plain(renderToString(<Pane e={event({ served_model: "opus-5" })} />));
+  expect(same).not.toContain("Model used");
+});
+
+test("an opened request lists each attempt's account, provider, model and result", () => {
+  const html = renderToString(
+    <Pane
+      e={event({
+        tried: [
+          { account: "acc_a", provider: "pluxy/codex", model: "gpt-5", result: "rate_limit" },
+          { account: "acc_b", provider: "pluxy/claude", model: "opus-5", result: "ok" },
+        ],
+      })}
+    />,
+  );
+  const items = html
+    .slice(html.indexOf('data-part="request-timeline"'))
+    .split("</ol>")[0]
+    ?.split("<li")
+    .slice(1);
+  expect(items).toHaveLength(2);
+  expect(items?.[0]).toContain('href="#/accounts/acc_a"');
+  expect(plain(`<li${items?.[0]}`)).toMatch(/^Alpha\W*ChatGPT \(Codex\)\W*gpt-5\W*Rate limited$/);
+  expect(items?.[1]).toContain('href="#/accounts/acc_b"');
+  expect(plain(`<li${items?.[1]}`)).toMatch(/^Beta\W*Claude\W*opus-5\W*Succeeded$/);
+});
+
+const widths = (html: string) =>
+  [...html.matchAll(/class="attempt-bar"[^>]*style="([^"]+)"/g)].map((m) => m[1]);
+
+test("a timed request draws each account at the time it was tried, and says when the first word came", () => {
+  const html = renderToString(
+    <Pane
+      e={event({
+        account: "acc_b",
+        failed: false,
+        status: 200,
+        latency_ms: 10_000,
+        ttft_ms: 4_000,
+        why: "order",
+        tried: [
+          { account: "acc_a", provider: "pluxy/codex", result: "rate_limit", start_ms: 0, took_ms: 2_000 },
+          { account: "acc_b", provider: "pluxy/claude", result: "ok", start_ms: 2_000, took_ms: 8_000 },
+        ],
+      })}
+    />,
+  );
+  expect(widths(html)).toEqual(["left:0.00%;width:20.00%;", "left:20.00%;width:80.00%;"]);
+  expect(plain(html)).toMatch(/Rate limited · 2\.0 s/);
+  expect(plain(html)).toMatch(/First word after 4\.0 s/);
+  expect(html).toContain('data-phase="waiting" style="width:25.00%;"');
+});
+
+test("an attempt pluxy did not time is listed with no bar, and a request no account took has no timeline", () => {
+  const old = attemptsOf(
+    event({
+      latency_ms: 900,
+      tried: [
+        { account: "acc_a", provider: "pluxy/codex", result: "rate_limit" },
+        { account: "acc_b", provider: "pluxy/claude", result: "ok" },
+      ],
+    }),
+  );
+  expect(old.map((x) => x.took)).toEqual([undefined, undefined]);
+  const [single] = attemptsOf(
+    event({ failed: false, account: "acc_a", provider: "pluxy/codex", latency_ms: 900, tried: undefined }),
+  );
+  expect(single).toMatchObject({ account: "acc_a", result: "ok", start: 0, took: 900 });
+  expect(attemptsOf(event({ failed: true, account: undefined, tried: undefined }))).toEqual([]);
+});
+
+test("an opened request's trace is a link to its log, or copyable text only when the page says so", () => {
+  expect(renderToString(<Pane e={event()} />)).toContain('href="#/failed-requests/trace-abc"');
+  const text = renderToString(<Pane e={event()} trace="text" />);
+  expect(text).not.toContain('href="#/settings/logging/');
+  expect(text).toContain('data-part="trace-id"');
+});
+
+const inHours = (hours: number) => new Date(Date.now() + hours * 3_600_000).toISOString();
+const untried = (fields: Partial<UsageEvent>) =>
+  event({ failed: true, status: 503, account: undefined, tokens: {}, error: "from core", ...fields });
+
+test("a request no account could take lists the first one back first, and says who that is", () => {
+  const html = renderToString(
+    <Pane
+      e={untried({
+        status: 429,
+        error_code: "quota",
+        left_out: [
+          { account: "Key", state: "other_pool" },
+          { account: "Off", state: "disabled" },
+          { account: "acc_a", state: "exhausted", until: inHours(3) },
+          { account: "acc_b", state: "exhausted", until: inHours(1) },
+        ],
+      })}
+    />,
+  );
+  expect(plain(html)).toMatch(/No account could take it\. Beta is back first, [^.]+\./);
+  const listed = [...html.matchAll(/<li>([^:<]+):/g)].map((m) => m[1]);
+  expect(listed).toEqual(["Beta", "Alpha", "Off", "Key"]);
+  expect(plain(html)).not.toContain("from core");
+  expect(html).not.toMatch(/data-variant="primary"/);
+});
+
+test("no account is called back first once another one's time has passed", () => {
+  const html = renderToString(
+    <Pane
+      e={untried({
+        status: 429,
+        error_code: "quota",
+        left_out: [
+          { account: "acc_a", state: "exhausted", until: inHours(-1) },
+          { account: "acc_b", state: "exhausted", until: inHours(1) },
+          { account: "Third", state: "exhausted", until: inHours(2) },
+        ],
+      })}
+    />,
+  );
+  expect(plain(html)).toContain("No account could take it.");
+  expect(plain(html)).not.toContain("is back first");
+});
+
+test("a request whose accounts all need sign-in says so, and its main button signs in while one still does", () => {
+  const e = untried({
+    error_code: "unavailable",
+    left_out: [
+      { account: "acc_a", state: "needs_login" },
+      { account: "acc_b", state: "needs_login" },
+    ],
+  });
+  const now = renderToString(
+    <Pane e={e} signIn={(id) => ({ label: "Sign in again", href: `#/accounts/${id}/sign-in` })} />,
+  );
+  expect(plain(now)).toContain("Needs sign-in");
+  expect(now).toContain('href="#/accounts/acc_a/sign-in"');
+  expect(plain(now)).toContain("Sign in again: Alpha");
+  expect(plain(now)).not.toContain("Open its log");
+  const other = renderToString(
+    <Pane e={e} signIn={(id) => (id === "acc_b" ? { label: "Sign in again", href: "#/b" } : undefined)} />,
+  );
+  expect(plain(other)).toContain("Sign in again: Beta");
+  const since = renderToString(<Pane e={e} />);
+  expect(plain(since)).not.toContain("Sign in again");
+  expect(plain(since)).toContain("Open its log");
+});
+
+test("a request an account refused shows the reason it was given, masked in privacy mode", () => {
+  const refused = event({
+    failed: true,
+    status: 401,
+    error_code: "auth",
+    error: "No seat left for owner@example.com",
+    tried: [{ account: "acc_b", provider: "pluxy/claude", result: "auth" }],
+  });
+  expect(plain(renderToString(<Pane e={refused} />))).toContain(
+    "Reason given: No seat left for owner@example.com",
+  );
+  const masked = plain(hidden(<Pane e={refused} identities={[]} />));
+  expect(masked).toContain("Reason given: No seat left for");
+  expect(masked).not.toContain("owner@example.com");
+  const named = plain(
+    hidden(<Pane e={{ ...refused, error: 'account "Team seat" has no seat' }} identities={["Team seat"]} />),
+  );
+  expect(named).toContain("has no seat");
+  expect(named).not.toContain("Team seat");
+  expect(plain(hidden(<Pane e={refused} />))).toContain("Reason given: ***");
+});

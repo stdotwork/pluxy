@@ -32,7 +32,7 @@ func TestClientConfigAtAFIFOIsRefusedNotRead(t *testing.T) {
 	states := make(chan string, 1)
 	go func() {
 		spec, _ := clientSpecByID("claude-code")
-		_, state := c.inspectAddon(context.Background(), spec, home, "http://127.0.0.1:8317")
+		state := c.inspectAddon(context.Background(), spec, home, "http://127.0.0.1:8317").state
 		states <- state
 	}()
 	select {

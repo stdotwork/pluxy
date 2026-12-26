@@ -582,15 +582,18 @@ func TestBodyRedactorEscapedMatchesStringAtEveryCut(t *testing.T) {
 	}
 	frags = append(frags, " ", "x", "error: key ", `{"message":"`, `"}`, "data: ", "\n\n", "é", bs, bs+bs, bs+"u00",
 		bs+"ud83d", "%", "%5", "%25", bs+"n", bs+`"`, "s", "sk-", "ab/", collapsing, many)
-	quota := []int{300, 200, 1000, 300, 60, 150}
+	quota, wantMatched, wantSafe := []int{300, 200, 1000, 300, 60, 150}, 300, 100
+	if testing.Short() {
+		quota, wantMatched, wantSafe = []int{60, 40, 200, 60, 12, 30}, 60, 20
+	}
 	var made [6]int
 	matched, safe := 0, 0
 	var cases []func(t *testing.T)
 	for n := 0; made[5] < quota[5]; n++ {
 		kind := n % 5
-		if matched >= 300 && safe >= 100 && !slices.ContainsFunc([]int{1, 2, 3, 4}, func(k int) bool { return made[k] < quota[k] }) {
+		if matched >= wantMatched && safe >= wantSafe && !slices.ContainsFunc([]int{1, 2, 3, 4}, func(k int) bool { return made[k] < quota[k] }) {
 			kind = 5
-		} else if made[kind] >= quota[kind] && (kind != 0 || matched >= 300) {
+		} else if made[kind] >= quota[kind] && (kind != 0 || matched >= wantMatched) {
 			continue
 		}
 		made[kind]++

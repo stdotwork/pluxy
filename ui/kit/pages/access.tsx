@@ -1,102 +1,149 @@
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import type { ConfigDocument } from "../api/config";
-import { StateChip } from "../base";
-import { SettingRow } from "../parts";
-import { usePrivacy } from "../privacy";
-import type { PageDef } from "../shell";
+import type { NetworkMethod, NetworkStatus } from "../api/network";
+import type { CoreSettings } from "../api/settings";
+import { isLoopbackHost } from "../loopback";
+import { SettingRow, useSetting } from "../parts";
 import { strings } from "../strings";
-import { PageHead, useKit, useLoad } from "../ui";
-import { accessWarning } from "./configAccess.rules";
+import { PageHead, Switch, useKit } from "../ui";
+import { accessWarning, parseListen, type Reach, type Warning } from "./configAccess.rules";
 import { ManagementKey, useReplaceKey } from "./configKeys";
-import { CoreSettingsFrame, useCoreSettings } from "./coreSettings";
+import { type ChangeSetting, CoreSettingsFrame, useCoreSettings } from "./coreSettings";
+import { ListenNotices, useListenChange } from "./listenNotices";
+import { BrowserSessions, usePanelSessions } from "./panelSessions";
+import { ReachGuide } from "./reachGuide";
+import { type AccessOptions, LocalReach, OtherMethods, useNetwork } from "./remoteAccess";
+import { settingField } from "./settingFields";
 import { SettingGroup } from "./settingGroup";
-import { type Field, LinkRow, SwitchRow, useWarningDialog } from "./settingRows";
+import { FieldRows, listenNote, RestartCoreButton, useWarningDialog } from "./settingRows";
+import { pageTitle } from "./titles";
 
 const t = strings("access", {
-  title: "Keys & access",
-  codingTools: "Coding tools",
-  clientKeys: "Keys for coding tools",
-  clientKeysAboutCount: {
-    one: "{count} key. Each coding tool you connect gets its own key; they are made and removed in Tools.",
-    other: "{count} keys. Each coding tool you connect gets its own key; they are made and removed in Tools.",
-  },
-  clientKeysAbout: "Each coding tool you connect gets its own key; they are made and removed in Tools.",
-  openTools: "Open Tools",
-  fromHome: "From your home",
-  homeKey: "A key of your home: it works here too. Change or remove it on your home.",
-  managing: "Managing pluxy",
-  remote: "Let other computers manage pluxy",
-  remoteAbout:
-    "On: someone on another computer can open this panel and manage pluxy, with the management key. Off: only the computer pluxy runs on can. Takes effect at once.",
+  others: "Other computers",
+  signIn: "Signing in",
+  openToOthers: "Open to other computers",
+  openToOthersAbout:
+    "Tools on other computers in your network can use pluxy, each with its own key from Tools. Off: only this computer can.",
 });
 
-const remoteField = (): Field => ({
-  key: "management_allow_remote",
-  kind: "switch",
-  name: t("remote"),
-  about: t("remoteAbout"),
-});
+function OpenToOtherComputersRow(props: {
+  settings: CoreSettings;
+  disabled?: string;
+  change: ChangeSetting;
+  reach: Reach;
+  reload: () => void;
+  ask: (warning: Warning) => Promise<boolean>;
+}) {
+  const saved = props.settings.listen_after_restart ?? props.settings.listen ?? "";
+  const parsed = parseListen(saved);
+  const open = parsed ? !isLoopbackHost(parsed.host) : false;
+  const port = parsed?.port ?? 7589;
+  const s = useSetting(open, (on: boolean) =>
+    props.change("listen", `${on ? "0.0.0.0" : "127.0.0.1"}:${port}`),
+  );
+  const [, redraw] = useState(0);
+  const toggle = async (on: boolean) => {
+    const next = `${on ? "0.0.0.0" : "127.0.0.1"}:${port}`;
+    const warning = accessWarning("listen", next, props.reach);
+    if (warning && !(await props.ask(warning))) return redraw((n) => n + 1);
+    void s.set(on);
+  };
+  return (
+    <SettingRow
+      name={t("openToOthers")}
+      description={t("openToOthersAbout")}
+      note={listenNote(props.settings)}
+      noteAction={
+        props.settings.listen_after_restart ? (
+          <RestartCoreButton reload={props.reload} canRestart={props.settings.can_restart} />
+        ) : undefined
+      }
+      saving={s.saving}
+      saved={s.saved}
+      error={s.error}
+      disabled={props.disabled}
+    >
+      <Switch label={t("openToOthers")} checked={s.value} onChange={(on) => void toggle(on)} />
+    </SettingRow>
+  );
+}
 
 const managementKeyFile: Record<ConfigDocument["format"], string> = {
   json: "management_key",
   yaml: "management.secret-key",
 };
 
-export function AccessPage() {
-  const { api, host } = useKit();
-  const core = useCoreSettings();
-  const clientKeys = useLoad(api.clientKeys);
+export function AccessPage(props: { options?: AccessOptions }) {
+  const { host } = useKit();
+  const network = useNetwork();
+  const browsers = usePanelSessions();
+  const [answered, setAnswered] = useState<{ over?: NetworkStatus; status: NetworkStatus }>();
+  const status = answered && answered.over === network.data ? answered.status : network.data;
+  const local = status?.methods.find((m) => m.id === "local");
+  const changed = (m?: NetworkMethod) => {
+    if (m)
+      setAnswered({
+        over: network.data,
+        status: { methods: (status?.methods ?? []).map((x) => (x.id === m.id ? m : x)) },
+      });
+    network.reload();
+  };
+  const { core, listenChanged } = useListenChange(useCoreSettings(), network.reload);
   const { ask, dialog } = useWarningDialog();
   const keys = useReplaceKey({ replaced: core.refreshFile, refused: core.refused });
   const left = useRef(keys.left);
   left.current = keys.left;
   useEffect(() => () => left.current(), []);
-  const p = usePrivacy();
-  const homeKeys = clientKeys.data?.keys.filter((k) => k.source === "home") ?? [];
-  const keyCount = clientKeys.data && clientKeys.data.keys.length - homeKeys.length;
-  const clientKeysAbout =
-    keyCount !== undefined ? t("clientKeysAboutCount", { count: keyCount }) : t("clientKeysAbout");
-
   return (
     <>
-      <PageHead title={t("title")} />
-      <CoreSettingsFrame state={core} search>
+      <PageHead title={pageTitle("access")} />
+      <CoreSettingsFrame state={core} class="access-settings">
         {(settings) => {
-          const reach = {
+          const reach: Reach = {
             fromThisComputer: settings.from_this_computer !== false,
             reachedAt: host.address,
+            followsCore: host.features.has("followsCoreAddress"),
           };
-          const warning = (key: string, value: unknown) => accessWarning(key, value, reach);
           return (
             <>
-              <SettingGroup title={t("codingTools")}>
-                <LinkRow
-                  name={t("clientKeys")}
-                  about={clientKeysAbout}
-                  label={t("openTools")}
-                  href="#/tools"
+              <ReachGuide
+                settings={settings}
+                sessions={browsers.data?.sessions}
+                network={network.phase === "failed" ? undefined : status}
+                core={core}
+                changed={changed}
+              />
+              <ListenNotices
+                settings={settings}
+                network={status}
+                listenChanged={listenChanged}
+                address="settings/access"
+                reload={core.reload}
+              />
+              <SettingGroup title={t("others")}>
+                <OpenToOtherComputersRow
+                  settings={settings}
+                  disabled={core.disabled}
+                  change={core.change}
+                  reload={core.reload}
+                  reach={reach}
+                  ask={ask}
                 />
-                {homeKeys.map((k) => (
-                  <SettingRow
-                    key={k.id}
-                    name={k.label?.trim() ? p.id(k.label.trim()) : k.masked}
-                    description={t("homeKey")}
-                    note={k.label?.trim() ? k.masked : undefined}
-                  >
-                    <StateChip tone="info">{t("fromHome")}</StateChip>
-                  </SettingRow>
-                ))}
-              </SettingGroup>
-              <SettingGroup title={t("managing")}>
-                <SwitchRow
-                  field={remoteField()}
+                {local && <LocalReach method={local} />}
+                <FieldRows
+                  fields={[settingField("management_allow_remote")]}
                   settings={settings}
                   format={core.format}
                   disabled={core.disabled}
                   change={core.change}
-                  warning={warning}
+                  reload={core.reload}
+                  warning={(key, value) => accessWarning(key, value, reach)}
                   ask={ask}
                 />
+              </SettingGroup>
+              <OtherMethods load={network} status={status} changed={changed} options={props.options} />
+              <BrowserSessions load={browsers} />
+              <SettingGroup title={t("signIn")}>
                 <ManagementKey
                   state={keys}
                   configKey={core.format && managementKeyFile[core.format]}
@@ -111,9 +158,3 @@ export function AccessPage() {
     </>
   );
 }
-
-export const accessPage = (): PageDef => ({
-  id: "access",
-  title: t("title"),
-  render: () => <AccessPage />,
-});

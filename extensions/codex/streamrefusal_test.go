@@ -53,6 +53,7 @@ var refusals = []refusal{
 	{"server error", failedFrame(`{"code":"server_error","message":"boom"}`), llm.CodeUpstream, llm.ScopeEndpoint, 0, false},
 	{"invalid request", failedFrame(`{"type":"invalid_request_error","message":"bad input"}`), llm.CodeInvalidRequest, llm.ScopeRequest, 400, false},
 	{"context length", failedFrame(`{"type":"rate_limit_error","code":"context_length_exceeded","message":"too long"}`), llm.CodeInvalidRequest, llm.ScopeRequest, 400, false},
+	{"policy", failedFrame(`{"code":"cyber_policy","message":"This request was flagged for possible cybersecurity risk."}`), llm.CodeInvalidRequest, llm.ScopeRequest, 403, false},
 	{"unknown", failedFrame(`{"code":"something_new","message":"?"}`), llm.CodeUpstream, "", 0, false},
 }
 
@@ -166,6 +167,26 @@ func TestStreamRefusalAfterContent(t *testing.T) {
 	})
 }
 
+func TestNestedErrorEventKeepsItsReason(t *testing.T) {
+	const tooLong = "Your input exceeds the context window of this model. Please adjust your input and try again."
+	frame := `{"type":"error","sequence_number":2,"error":{"type":"invalid_request_error","code":"context_length_exceeded","message":"` + tooLong + `","param":"input"}}`
+	for _, c := range []struct {
+		name  string
+		relay func(frames ...string) (*collected, error)
+	}{
+		{"SSE", sseRelay},
+		{"WebSocket", func(frames ...string) (*collected, error) { return sessionRelay(t, frames...) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := c.relay(createdFrame, frame)
+			var e *llm.Error
+			if !errors.As(err, &e) || e.Message != tooLong || e.ProviderCode != llm.ProviderContextLengthExceeded || e.Status != http.StatusBadRequest {
+				t.Errorf("relay: %+v; want a 400 %s saying %q", err, llm.ProviderContextLengthExceeded, tooLong)
+			}
+		})
+	}
+}
+
 func TestStreamStartIsHeldUntilContent(t *testing.T) {
 	out, err := sseRelay(createdFrame, inProgressFrame, itemAddedFrame, textDeltaFrame)
 	if err == nil {
@@ -261,6 +282,15 @@ func TestSessionRefusalBeforeAnyEvent(t *testing.T) {
 			assertSentStart(t, out)
 		})
 	}
+	t.Run("an error frame with only a detail", func(t *testing.T) {
+		const words = "The 'x' model is not supported when using Codex with a ChatGPT account."
+		_, err := sessionRelay(t, `{"type":"error","status":400,"detail":"`+words+`"}`)
+		assertRefusal(t, err, refusal{code: llm.CodePermission, scope: llm.ScopeModel, status: 400, retryable: true})
+		var e *llm.Error
+		if errors.As(err, &e) && e.Message != words {
+			t.Errorf("message %q, want %q", e.Message, words)
+		}
+	})
 	t.Run("a rate limit after content", func(t *testing.T) {
 		out, err := sessionRelay(t, createdFrame, itemAddedFrame, textDeltaFrame,
 			`{"type":"error","status":429,"error":{"type":"rate_limit_error","code":"rate_limit_exceeded","message":"limited"}}`)

@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -15,6 +16,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/stdotwork/pluxy/internal/cred"
 	"github.com/stdotwork/pluxy/internal/host"
@@ -36,7 +38,7 @@ func newMoveID() string {
 type movePendingError struct{ cause error }
 
 func (e *movePendingError) Error() string {
-	return "the move is pending: " + e.cause.Error() + "; it finishes when the home confirms it, and this pluxy does not refresh the account until then"
+	return "the move is pending: " + e.cause.Error() + "; it finishes when your home confirms it, and this pluxy does not refresh the account until then"
 }
 
 func (e *movePendingError) Unwrap() error { return e.cause }
@@ -47,34 +49,40 @@ func (e *moveRefusedError) Error() string {
 	why := e.cause.Error()
 	var he *link.HomeError
 	if errors.As(e.cause, &he) && he.Status == http.StatusNotFound {
-		why += " (a home whose pluxy is older than moving sign-ins answers this way: update pluxy on the home)"
+		why += " (a home whose pluxy is older than moving sign-ins answers this way: update pluxy on your home)"
 	}
 	if link.NotSent(e.cause) {
-		return "the home was not reached and nothing was sent: " + why + "; the account stays on this pluxy, which refreshes it again"
+		return "your home was not reached and nothing was sent: " + why + "; the account stays on this pluxy, which refreshes it again"
 	}
-	return "the home did not take the account: " + why + "; it stays on this pluxy, which refreshes it again"
+	return "your home did not take the account: " + why + "; it stays on this pluxy, which refreshes it again"
 }
 
 func (e *moveRefusedError) Unwrap() error { return e.cause }
 
-func (c *Core) moveAccountToHome(ctx context.Context, id string) (management.MoveToHomeReply, error) {
+func (c *Core) moveAccountToHome(ctx context.Context, id string, start func(id, home, move string) (cred.Record, error)) (management.MoveToHomeReply, error) {
 	s := c.node.Status()
 	if s.State != management.LinkLinked || s.Home == nil {
 		return management.MoveToHomeReply{}, link.ErrNotLinked
 	}
-	if s.Connection != management.ConnectionOnline {
-		return management.MoveToHomeReply{}, fmt.Errorf("%w: the home is not online, so nothing was moved", link.ErrUnreachable)
+	if rec, ok := c.creds.Record(id); ok && rec.Home == s.Home.CoreID {
+		return management.MoveToHomeReply{Account: cmp.Or(rec.HomeID, id), AccountHere: rec.ID, Home: *s.Home}, nil
 	}
-	if err := c.node.MoveSafe(ctx, s.Home.Address); err != nil {
+	if s.Connection != management.ConnectionOnline {
+		return management.MoveToHomeReply{}, fmt.Errorf("%w: your home is not online, so nothing was moved", link.ErrUnreachable)
+	}
+	if err := c.node.CanMove(ctx); err != nil {
 		return management.MoveToHomeReply{}, err
 	}
 	if rec, ok := c.creds.Record(id); ok && rec.Home == "" {
 		if err := deviceLocal(rec, s.Home.Address); err != nil {
 			return management.MoveToHomeReply{}, err
 		}
+		if err := c.homeKeepsRule(rec); err != nil {
+			return management.MoveToHomeReply{}, err
+		}
 	}
 	move := newMoveID()
-	if _, err := c.creds.StartMove(id, s.Home.CoreID, move); err != nil {
+	if _, err := start(id, s.Home.CoreID, move); err != nil {
 		return management.MoveToHomeReply{}, err
 	}
 	return c.sendMove(ctx, id, move, *s.Home, link.MoveRefused)
@@ -134,10 +142,10 @@ func deviceLocal(r cred.Record, homeAddress string) error {
 	}
 	why := func(what, host string, kind hereKind, clear string) error {
 		if kind == hereLoopback {
-			return fmt.Errorf("%w: account %q's %s names this computer as %s, which on the home and its other devices means their own computer, not this one: change it to an address they can reach, or clear it%s, then move it again",
+			return fmt.Errorf("%w: account %q's %s names this computer as %s, which on your home and its other devices means their own computer, not this one: change it to an address they can reach, or clear it%s, then move it again",
 				cred.ErrConflict, r.ID, what, host, clear)
 		}
-		return fmt.Errorf("%w: account %q's %s names this computer (%s), so the home and its other devices could use the account only while this computer is on: change it to an address of a computer that stays reachable, or clear it%s, then move it again",
+		return fmt.Errorf("%w: account %q's %s names this computer (%s), so your home and its other devices could use the account only while this computer is on: change it to an address of a computer that stays reachable, or clear it%s, then move it again",
 			cred.ErrConflict, r.ID, what, host, clear)
 	}
 	if host, kind := addressHere(r.Account.ProxyURL); kind != elsewhere {
@@ -153,6 +161,24 @@ func deviceLocal(r cred.Record, homeAddress string) error {
 		})
 		if kind != elsewhere {
 			return why("setting "+name, host, kind, "")
+		}
+	}
+	return nil
+}
+
+func (c *Core) homeKeepsRule(r cred.Record) error {
+	names := slices.Concat(r.Account.OnlyFor, r.Account.NotFor)
+	if len(names) == 0 {
+		return nil
+	}
+	clearing := fmt.Sprintf("pluxy account set %s only_for=null not_for=null", r.ID)
+	if !c.node.HomeKeepsLimits() {
+		return fmt.Errorf("%w: account %q is kept for some tools or keys, which your home's pluxy is too old to follow: update pluxy on your home, or let every tool use the account (%s), then move it again", cred.ErrConflict, r.ID, clearing)
+	}
+	home := c.homeKeys().Client
+	for _, name := range names {
+		if !connectable(name) && !slices.ContainsFunc(home, func(k link.HomeKey) bool { return k.ID == name }) {
+			return fmt.Errorf("%w: account %q names the key %s of this computer in who may use it, which your home does not have: name tools instead, or let every tool use the account (%s), then move it again", cred.ErrConflict, r.ID, name, clearing)
 		}
 	}
 	return nil
@@ -185,68 +211,59 @@ func anyString(raw json.RawMessage, match func(string) bool) bool {
 func (c *Core) sendMove(ctx context.Context, id, move string, home management.LinkHome, refused func(error) bool) (management.MoveToHomeReply, error) {
 	rec, err := c.creds.InMove(id, home.CoreID, move)
 	if err != nil {
-		return management.MoveToHomeReply{}, fmt.Errorf("%w; nothing was sent to the home", err)
+		return management.MoveToHomeReply{}, fmt.Errorf("%w; nothing was sent to your home", err)
 	}
 	acct := rec.Account
 	acct.ID, acct.Credential = rec.ID, nil
-	raw, err := json.Marshal(lentAccount{ID: rec.ID, Extension: rec.Extension, Label: rec.Label, Named: rec.Named,
-		ProviderLabel: rec.ProviderLabel, Identity: rec.Identity, Account: acct, Credential: rec.Credential})
+	raw, err := json.Marshal(lentAccount{Origin: rec.SignInOrigin(), Rotations: rec.Rotations, ID: rec.ID, Extension: rec.Extension, Label: rec.Label, Named: rec.Named,
+		ProviderLabel: rec.ProviderLabel, Identity: rec.Identity, Account: acct, Credential: rec.Credential, IssuedAgo: issuedAgo(rec, time.Now()), FromFile: rec.FromFile})
 	if err != nil {
 		c.abortMove(id, move, rec.Name())
 		return management.MoveToHomeReply{}, err
 	}
 	name := route.LogName(rec.ID, rec.Name())
-	homeID, err := c.node.MoveAccount(ctx, rec.ID, move, raw)
+	homeID, err := c.node.MoveAccount(ctx, home.CoreID, move, raw)
 	switch {
 	case err != nil && refused(err):
 		c.abortMove(id, move, rec.Name())
-		log.Printf("link: account %s: the home did not take the move (%v); it stays here and refreshes again", name, err)
 		return management.MoveToHomeReply{}, &moveRefusedError{cause: err}
 	case err != nil:
-		log.Printf("link: account %s: the home did not confirm the move (%v); it stays paused and finishes when the home confirms it", name, err)
 		return management.MoveToHomeReply{}, &movePendingError{cause: err}
 	}
-	switch err := c.creds.FinishMove(id, move); {
+	c.homeBound.tookIt(rec, home.CoreID)
+	lease, _ := c.lender.lease(ctx, rec)
+	here, err := c.creds.HandOver(id, move, homeID, lease)
+	switch {
 	case errors.Is(err, cred.ErrNotFound):
 		c.node.LeasesAgain()
-		return management.MoveToHomeReply{}, fmt.Errorf("%w: it was removed here while it moved; the home %s has it as %s and lends it back", err, home.Name, homeID)
+		return management.MoveToHomeReply{}, fmt.Errorf("%w: it was removed here while it moved; your home %s has it as %s and lends it back", err, home.Name, homeID)
 	case errors.Is(err, cred.ErrMoveEnded):
-		log.Printf("link: account %s: the home took it as %s, but its move was cancelled here meanwhile; this pluxy keeps its own copy", name, homeID)
-		return management.MoveToHomeReply{}, fmt.Errorf("%w: the home %s took account %q as %s, but its move was cancelled here meanwhile, by a new sign-in or credential, or this pluxy linking to another home or becoming one: this pluxy keeps its own copy and refreshes it, and the home keeps the copy it took, so both now hold the account: remove it on the home, or remove it here and use the home's",
-			cred.ErrConflict, home.Name, id, homeID)
+		log.Printf("link: account %s: your home took it as %s, but its move was cancelled here meanwhile; this pluxy keeps its own copy", name, homeID)
+		return management.MoveToHomeReply{}, fmt.Errorf("%w: your home %s took account %q as %s, but %w meanwhile, by a new sign-in or credential, or this pluxy linking to another home or becoming one: this pluxy keeps its own copy and refreshes it, and your home keeps the copy it took, so both now hold the account: remove it on your home, or remove it here and use your home's",
+			cred.ErrConflict, home.Name, id, homeID, cred.ErrMoveEnded)
 	case err != nil:
-		log.Printf("error: link: account %s: the home took it as %s, but this pluxy could not remove its own copy: %v", name, homeID, err)
-		return management.MoveToHomeReply{}, fmt.Errorf("the home %s has the account as %s, but this pluxy could not remove its own copy (%w); that copy stays paused and is removed the next time this pluxy connects to the home", home.Name, homeID, err)
+		log.Printf("error: link: account %s: your home took it as %s, but this pluxy could not remove its own copy: %v", name, homeID, err)
+		return management.MoveToHomeReply{}, fmt.Errorf("your home %s has the account as %s, but this pluxy could not remove its own copy (%w); that copy stays paused and is removed the next time this pluxy connects to your home", home.Name, homeID, err)
 	}
 	c.node.LeasesAgain()
+	c.home.HandedOver(rec.SignInOrigin())
+	time.AfterFunc(cred.HandoverWait, c.node.LeasesAgain)
 	log.Printf("link: account %s moved to home %s as %s", name, home.Name, homeID)
-	return management.MoveToHomeReply{Account: homeID, Home: home}, nil
+	return management.MoveToHomeReply{Account: homeID, AccountHere: here, Home: home}, nil
 }
 
 func (c *Core) abortMove(id, move, name string) {
 	if err := c.creds.AbortMove(id, move); err != nil {
-		log.Printf("error: link: account %s: could not resume its refresh after the home did not take the move: %v", route.LogName(id, name), err)
-	}
-}
-
-func (c *Core) resumeMoves() {
-	s := c.node.Status()
-	if s.State != management.LinkLinked || s.Home == nil {
-		return
-	}
-	for _, r := range c.creds.Moving() {
-		if r.Moving.Home != s.Home.CoreID {
-			continue
-		}
-		if _, err := c.sendMove(c.bgCtx, r.ID, r.Moving.Move, *s.Home, link.HomeDeclinedMove); err != nil {
-			log.Printf("link: account %s: sending its move to the home again: %v", route.LogName(r.ID, r.Name()), err)
-		}
+		log.Printf("error: link: account %s: could not resume its refresh after your home did not take the move: %v", route.LogName(id, name), err)
 	}
 }
 
 func (c *Core) homeAcceptsMove(device, move string, raw json.RawMessage) (string, error) {
 	if id, ok, err := c.creds.MovedHere(device, move); err != nil || ok {
 		return id, err
+	}
+	if limit, linked := c.home.LimitOf(device); linked && limit != nil {
+		return "", &link.Refusal{Status: http.StatusConflict, Code: "conflict", Message: "it gives this computer only chosen accounts, and takes none from it: to use the account on your other computers, sign in on your home, or let this computer have every account there"}
 	}
 	var a lentAccount
 	if err := json.Unmarshal(raw, &a); err != nil {
@@ -260,16 +277,26 @@ func (c *Core) homeAcceptsMove(device, move string, raw json.RawMessage) (string
 	switch {
 	case errors.Is(err, cred.ErrConflict):
 		return "", &link.Refusal{Status: http.StatusConflict, Code: "conflict", Message: cleanText(err.Error())}
+	case errors.Is(err, cred.ErrMoveLater):
+		return "", &link.Refusal{Status: http.StatusServiceUnavailable, Code: "unavailable", Message: cleanText(err.Error())}
 	case errors.Is(err, cred.ErrInvalid):
 		return "", &link.Refusal{Status: http.StatusBadRequest, Code: "invalid_request", Message: cleanText(err.Error())}
 	}
 	return id, err
 }
 
+func issuedAgo(r cred.Record, now time.Time) *int64 {
+	ago := max(0, now.Unix()-r.Issued().Unix())
+	return &ago
+}
+
 func moveRecord(a lentAccount) (cred.Record, error) {
 	a.Account.ID, a.Account.Credential = a.ID, nil
-	r := cred.Record{ID: a.ID, Extension: a.Extension, Label: a.Label, Named: a.Named, ProviderLabel: a.ProviderLabel,
-		Identity: a.Identity, Account: a.Account, Credential: a.Credential}
+	r := cred.Record{Origin: a.Origin, Rotations: a.Rotations, ID: a.ID, Extension: a.Extension, Label: a.Label, Named: a.Named, ProviderLabel: a.ProviderLabel,
+		Identity: a.Identity, Account: a.Account, Credential: a.Credential, FromFile: a.FromFile}
+	if a.IssuedAgo != nil {
+		r.IssuedAt = time.Unix(time.Now().Unix()-max(0, *a.IssuedAgo), 0)
+	}
 	if err := checkSignIn(r); err != nil {
 		return cred.Record{}, err
 	}
@@ -277,6 +304,9 @@ func moveRecord(a lentAccount) (cred.Record, error) {
 }
 
 func checkSignIn(r cred.Record) error {
+	if r.Origin != "" && !link.ValidCoreID(r.Origin) {
+		return fmt.Errorf("invalid sign-in origin")
+	}
 	if !cred.ValidID(r.ID) {
 		return fmt.Errorf("its ID %q is not a valid account ID", r.ID)
 	}
@@ -284,7 +314,7 @@ func checkSignIn(r cred.Record) error {
 		return fmt.Errorf("account %s names no valid extension", r.ID)
 	}
 	for _, label := range []string{r.Label, r.ProviderLabel} {
-		if _, err := server.CheckLabel(label); err != nil {
+		if err := server.CheckSignInLabel(label); err != nil {
 			return fmt.Errorf("account %s: %w", r.ID, err)
 		}
 	}
@@ -309,11 +339,12 @@ func backupRecord(n int, raw json.RawMessage) (cred.Record, error) {
 		return cred.Record{}, fmt.Errorf("%w: backup account %d cannot be read: %v", cred.ErrInvalid, n, err)
 	}
 	if r.Format != cred.RecordFormat || r.Home != "" {
-		return cred.Record{}, fmt.Errorf("%w: backup account %s is not one of the home's own sign-ins", cred.ErrInvalid, r.ID)
+		return cred.Record{}, fmt.Errorf("%w: backup account %s is not one of your home's own sign-ins", cred.ErrInvalid, r.ID)
 	}
 	if err := checkSignIn(r); err != nil {
 		return cred.Record{}, fmt.Errorf("%w: backup account %d: %v", cred.ErrInvalid, n, err)
 	}
+	r.Origin, r.Restored = r.SignInOrigin(), true
 	r.Renewing, r.Moving = nil, nil
 	return r, nil
 }
@@ -337,11 +368,14 @@ func (c *Core) takeOver(ctx context.Context, raws []json.RawMessage) (management
 		return reply, err
 	}
 	if unlink {
-		u, err := c.node.Unlink(ctx)
+		told, err := c.node.Replace(ctx)
 		if err != nil {
 			return reply, err
 		}
-		reply.Unlinked, reply.HomeTold = true, u.HomeTold
+		reply.Unlinked, reply.HomeTold = true, told
+	}
+	if !reply.HomeTold {
+		c.home.CheckRestore(plan.Restoring()...)
 	}
 	ids, err := c.creds.TakeOver(plan)
 	if err != nil {
@@ -351,6 +385,7 @@ func (c *Core) takeOver(ctx context.Context, raws []json.RawMessage) (management
 		return reply, err
 	}
 	reply.Accounts = ids
+	reply.RenewalPause = c.renewalPause()
 	cancelled, err := c.creds.AbortMoves("", "this pluxy is a home now")
 	if err != nil {
 		log.Printf("error: link: after the take-over, some pending moves could not be cancelled: %v", err)
@@ -360,9 +395,95 @@ func (c *Core) takeOver(ctx context.Context, raws []json.RawMessage) (management
 	return reply, nil
 }
 
+func (c *Core) renewableSignIns() []string {
+	var ids []string
+	for _, r := range c.creds.Records() {
+		if r.Home == "" && r.Credential.RefreshToken != "" {
+			ids = append(ids, r.SignInOrigin())
+		}
+	}
+	return ids
+}
+
+func (c *Core) renewalPause() string {
+	for _, id := range c.renewableSignIns() {
+		if why := c.home.RenewalPause(id); why != "" {
+			return why
+		}
+	}
+	return ""
+}
+
+func (c *Core) moveHome(ctx context.Context, req management.MoveHomeRequest) (management.MoveHomeReply, error) {
+	reply := management.MoveHomeReply{SignIns: []string{}, Unlinked: []string{}}
+	home, safe, err := c.node.LookAtCode(ctx, req.Join)
+	if err != nil {
+		return reply, err
+	}
+	reply.Home, reply.SignInsTravel = home, safe
+	if req.Check {
+		return reply, nil
+	}
+	s, err := c.node.JoinAsOldHome(ctx, req.Join)
+	if err != nil {
+		return reply, err
+	}
+	if s.Home != nil {
+		reply.Home = *s.Home
+	}
+	reply.Moved = true
+	if err := c.home.MovingTo(reply.Home, c.renewableSignIns()); err != nil {
+		return reply, fmt.Errorf("linked to %s, but could not keep sign-in renewals paused: %w", reply.Home.Name, err)
+	}
+	if reply.Unlinked, err = c.home.MovedTo(reply.Home.Name); err != nil {
+		return reply, fmt.Errorf("this pluxy is linked to %s now, but could not let go of its own devices: %w; try again with the same join code", reply.Home.Name, err)
+	}
+	for _, r := range c.creds.Records() {
+		if r.Home != "" {
+			continue
+		}
+		if _, err := c.creds.SetOnlyHere(r.ID, false); err != nil {
+			log.Printf("error: link: account %s stays here after your home moved: %v", route.LogName(r.ID, r.Name()), err)
+			continue
+		}
+		reply.SignIns = append(reply.SignIns, r.ID)
+	}
+	c.homeBound.again()
+	return reply, nil
+}
+
 func (c *Core) handleMoves(m *server.Management) {
+	m.Handle("POST /home/keep", func(w http.ResponseWriter, r *http.Request) {
+		if c.renewalPause() == "" || c.node.Busy() {
+			respond.Error(w, http.StatusConflict, "conflict", "this pluxy has no paused home to keep")
+			return
+		}
+		retry, err := c.node.ConfirmReplacement(r.Context())
+		if writeLinkError(w, err, "home") {
+			return
+		}
+		if err := c.home.Keep(); writeLinkError(w, err, "home") {
+			return
+		}
+		if retry {
+			c.bgWG.Go(func() { c.node.RetryReplacement(c.bgCtx, c.home) })
+		}
+		c.creds.RenewSharedNow()
+		respond.JSON(w, http.StatusOK, struct{}{})
+	})
+	m.Handle("POST /home/move", func(w http.ResponseWriter, r *http.Request) {
+		var req management.MoveHomeRequest
+		if !respond.ReadJSON(w, r, &req) {
+			return
+		}
+		reply, err := c.moveHome(r.Context(), req)
+		if writeLinkError(w, err, "home") {
+			return
+		}
+		respond.JSON(w, http.StatusOK, reply)
+	})
 	m.Handle("POST /accounts/{id}/move-to-home", func(w http.ResponseWriter, r *http.Request) {
-		reply, err := c.moveAccountToHome(r.Context(), r.PathValue("id"))
+		reply, err := c.homeBound.moveNow(r.Context(), r.PathValue("id"))
 		if writeMoveError(w, err) {
 			return
 		}

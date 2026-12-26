@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"math"
 	"strconv"
 	"strings"
 
@@ -10,19 +9,14 @@ import (
 )
 
 func usd(v float64) string {
-	switch {
-	case v < 0:
+	if v < 0 {
 		return "-" + usd(-v)
-	case v == 0:
-		return "$0.00"
-	case v < 0.0001:
-		return "<$0.0001"
-	case v < 0.01:
-		decimals := 1 - int(math.Floor(math.Log10(v)))
-		return "$" + strconv.FormatFloat(v, 'f', decimals, 64)
 	}
-	whole, frac, _ := strings.Cut(strconv.FormatFloat(v, 'f', 2, 64), ".")
-	return "$" + groupThousands(whole) + "." + frac
+	whole, frac, _ := strings.Cut(strconv.FormatFloat(v, 'f', 9, 64), ".")
+	if len(frac) < 2 {
+		return "-"
+	}
+	return "$" + groupThousands(whole) + "." + frac[:2] + strings.TrimRight(frac[2:], "0")
 }
 
 func millis(ms *int64) string {
@@ -63,7 +57,7 @@ func priceCell(usdSum float64, unpriced int64) string {
 }
 
 func costLine(t usage.Totals) string {
-	parts := []string{fmt.Sprintf("cost %s on API keys, %s at API prices, covered by your subscriptions", usd(t.CostUSD), usd(t.SubscriptionCostUSD))}
+	parts := []string{fmt.Sprintf("cost %s paid per use, %s at API prices, covered by your subscriptions", usd(t.CostUSD), usd(t.SubscriptionCostUSD))}
 	if t.Unpriced > 0 {
 		verb := "requests have"
 		if t.Unpriced == 1 {

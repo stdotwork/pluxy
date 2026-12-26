@@ -4,12 +4,13 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func TestConformance(t *testing.T) {
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	data, err := json.Marshal(reading("alpha-1", "", fiveHour(85, window1)))
 	if err != nil {
 		t.Fatal(err)

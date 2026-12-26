@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -15,12 +16,9 @@ import (
 const openCodeSchema = "https://opencode.ai/config.json"
 
 const (
-	piAdapterFolder    = "pluxy-provider"
-	piOldAdapterFolder = "pluxy-cliproxyapi-provider"
-	piAdapterMarker    = ".pluxy-adapter.json"
-	piAdapterPackage   = "pluxy/pi-setup"
-	piConfigFile       = "pluxy.json"
-	piProvider         = "pluxy"
+	piAdapterFolder = "pluxy-provider"
+	piConfigFile    = "pluxy.json"
+	piProvider      = "pluxy"
 )
 
 func codexBaseURL(address string) string {
@@ -86,7 +84,7 @@ func ClientSnippetForPool(tool, baseURL, key, model string, pool []string) (Clie
 	if model == "" {
 		model = ModelPlaceholder
 	}
-	return clientSnippet(tool, baseURL, key, model, pool)
+	return clientSnippet(tool, baseURL, key, model, pool, nil)
 }
 
 func clientSnippetID(tool string) (string, bool) {
@@ -94,7 +92,7 @@ func clientSnippetID(tool string) (string, bool) {
 	return id, ok
 }
 
-func clientSnippet(tool, baseURL, key, model string, pool []string) (ClientSnippet, bool) {
+func clientSnippet(tool, baseURL, key, model string, pool []string, tiers map[string]string) (ClientSnippet, bool) {
 	id, ok := clientSnippetID(tool)
 	if !ok {
 		return ClientSnippet{}, false
@@ -113,9 +111,9 @@ func clientSnippet(tool, baseURL, key, model string, pool []string) (ClientSnipp
 		doc := map[string]any{"env": env}
 		if model != "" {
 			doc["model"] = model
-			env["ANTHROPIC_DEFAULT_OPUS_MODEL"] = model
-			env["ANTHROPIC_DEFAULT_SONNET_MODEL"] = model
-			env["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = model
+			for _, r := range claudeRoles {
+				env["ANTHROPIC_DEFAULT_"+strings.ToUpper(r)+"_MODEL"] = cmp.Or(tiers[r], model)
+			}
 		}
 		s.Files = []ClientSnippetFile{{displayPath("~/.claude/settings.json"), prettyJSON(doc)}}
 	case "codex":
@@ -175,16 +173,35 @@ func clientSnippet(tool, baseURL, key, model string, pool []string) (ClientSnipp
 }
 
 func openCodeSnippetModels(chosen string, pool []string) map[string]any {
-	models := map[string]any{chosen: map[string]string{"name": chosen}}
+	models := map[string]any{chosen: openCodeSnippetModel(chosen)}
 	for _, id := range pool {
 		if len(models) >= maxToolModels {
 			break
 		}
 		if _, ok := models[id]; !ok && usableModel("opencode", id) {
-			models[id] = map[string]string{"name": id}
+			models[id] = openCodeSnippetModel(id)
 		}
 	}
 	return models
+}
+
+func openCodeSnippetModel(id string) map[string]any {
+	entry := map[string]any{"name": id}
+	if sdk := openCodeNativeSDK(id); sdk != "" {
+		entry["provider"] = map[string]string{"npm": sdk}
+	}
+	return entry
+}
+
+func openCodeNativeSDK(id string) string {
+	name := path.Base(strings.ToLower(id))
+	switch {
+	case strings.Contains(name, "claude-"):
+		return "@ai-sdk/anthropic"
+	case strings.HasPrefix(name, "gpt-") && !strings.HasPrefix(name, "gpt-oss"):
+		return "@ai-sdk/openai"
+	}
+	return ""
 }
 
 func clientSnippetIn(snip ClientSnippet, env toolenv.Env, home, goos string) ClientSnippet {

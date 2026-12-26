@@ -8,6 +8,7 @@ import {
   FileChoice,
   FileKeyBackups,
   fileDefault,
+  LeftLine,
   SaveButton,
   Section,
   StartSection,
@@ -29,8 +30,8 @@ const t = strings("hermes", {
     "A full path, such as the folder HERMES_HOME names or a profile's ~/.hermes/profiles/<name>; the folder may be a link (as chezmoi can make).",
   filePath: "File",
   filePathHint: "A full path; a link (as stow makes) is followed and kept.",
-  legacy:
-    "config.yaml still has the cpa-gui provider the old desktop app wrote. pluxy leaves it as it is; remove it from config.yaml if you no longer use it.",
+  legacy: "config.yaml still has the cpa-gui provider the old desktop app wrote.",
+  legacyNote: "pluxy leaves it as it is; remove it from config.yaml if you no longer use it.",
   models: "Models",
   model: "Default model",
   modelNote: "The model Hermes Agent starts with.",
@@ -87,7 +88,7 @@ export function HermesPage() {
         paths={[path]}
         held={held}
         form={input}
-        lines={st?.legacy && <p class="muted">{t("legacy")}</p>}
+        lines={st?.legacy && <LeftLine line={t("legacy")} note={t("legacyNote")} />}
       />
       {s.addon === "on" && st && (
         <Section title={t("models")} aside={<SaveButton s={s} dirty={dirty} form={input} held={held} />}>

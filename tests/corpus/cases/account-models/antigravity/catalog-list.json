@@ -116,6 +116,18 @@
       "kind": "intended",
       "want": ["text"],
       "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's output_modalities is not in the old list."
+    },
+    {
+      "path": "client.body.models[0].price",
+      "kind": "intended",
+      "want": {"cache_read":0.1,"cache_write":2.5,"cache_write_1h":4,"input":2,"model":"claude-sonnet-5-5","output":10,"source":"models.dev"},
+      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's price is not in the old list."
+    },
+    {
+      "path": "client.body.models[1].price",
+      "kind": "intended",
+      "want": {"cache_read":0.075,"input":0.75,"model":"gemini-3.8-flash","output":3.75,"source":"models.dev"},
+      "reason": "Different management API by design: the new per-account list describes each model with the extension's full model record (protocol model) and the names clients use for it, where the old list has only id, display_name, type and owned_by. The new list's price is not in the old list."
     }
   ]
 }

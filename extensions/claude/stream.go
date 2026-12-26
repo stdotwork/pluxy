@@ -14,6 +14,14 @@ type reporting struct {
 	names   map[string]string
 	account string
 	calls   *openairesponses.CustomCallCheck
+	native  bool
+}
+
+const schemaFailed = "schema_enforcement_failed"
+
+func schemaFailure(usage *llm.Usage) *llm.Error {
+	return &llm.Error{Code: llm.CodeUpstream, Scope: llm.ScopeRequest, ProviderCode: schemaFailed, Usage: usage,
+		Message: "Claude could not make this reply match the JSON schema you asked for, so it is not safe to use (" + schemaFailed + "). Send the request again; if it keeps failing, simplify the schema"}
 }
 
 func (r *reporting) Send(ev llm.Event) error {
@@ -29,6 +37,9 @@ func (r *reporting) Send(ev llm.Event) error {
 			item.Name = name
 			ev.Item = &item
 		}
+	}
+	if !r.native && ev.Type == llm.EventFinish && ev.Finish != nil && ev.Finish.RawReason == schemaFailed {
+		return schemaFailure(ev.Usage)
 	}
 	if err := r.calls.Check(ev); err != nil {
 		return err

@@ -8,6 +8,30 @@ export function logLevel(line: string): string {
   return line.match(/^\[[^\]]+\] \[(info|warn|error)\s*\]/)?.[1] ?? "";
 }
 
+export type LogLevel = "info" | "warn" | "error";
+
+export type LogParts =
+  | { kind: "stamped"; day: string; clock: string; level?: LogLevel; message: string }
+  | { kind: "plain"; text: string };
+
+const STAMP = /^\[(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d(?:\.\d+)?)\]/;
+const LEVEL_TAG = /^ \[(info|warn|error)\s*\] ?/;
+
+const isLevel = (word: string | undefined): word is LogLevel =>
+  word === "info" || word === "warn" || word === "error";
+
+export function logParts(text: string): LogParts {
+  const stamp = text.match(STAMP);
+  if (!stamp) return { kind: "plain", text };
+  const [whole, day = "", clock = ""] = stamp;
+  const rest = text.slice(whole.length);
+  const tag = rest.match(LEVEL_TAG);
+  const level = tag?.[1];
+  if (tag && isLevel(level))
+    return { kind: "stamped", day, clock, level, message: rest.slice(tag[0].length) };
+  return { kind: "stamped", day, clock, message: rest.replace(/^ /, "") };
+}
+
 export const logDay = (d: Date) =>
   [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
 

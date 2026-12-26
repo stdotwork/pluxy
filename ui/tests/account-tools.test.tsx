@@ -1,9 +1,10 @@
 import { afterEach, expect, jest, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { type Account, api, type QuotaLimit } from "../kit/api";
+import { type CoreEvent, createEventHub } from "../kit/events";
 import type { Host, Method, Reply } from "../kit/host";
 import { AccountPage, accountAddress } from "../kit/pages/account";
-import { balanceLabel, isBalanceLimit, limitTitle, paceOf, resetLabel } from "../kit/pages/account.helpers";
+import { balanceLabel, isBalanceLimit, limitTitle, resetLabel } from "../kit/pages/account.helpers";
 import { forgetWindows } from "../kit/parts";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { clockText, formatTime } from "../kit/time";
@@ -52,6 +53,7 @@ async function open(
     events?: Reply<unknown>[];
     models?: string[];
     privacy?: boolean;
+    stream?: Host["events"];
     reply?: (call: Call) => Reply<unknown> | Promise<Reply<unknown>> | undefined;
   } = {},
 ) {
@@ -59,12 +61,15 @@ async function open(
   const calls: Call[] = [];
   const models = more.models ?? ["m1", "m2"];
   const host = {
+    events: more.stream,
     call: async (method: Method, path: string, body?: unknown): Promise<Reply<unknown>> => {
       calls.push({ method, path, body });
       const given = more.reply?.({ method, path, body });
       if (given) return await given;
       if (method === "GET" && path === "/status")
         return turn(more.status) ?? { status: 200, body: { extensions: [{ id: "pluxy/claude" }] } };
+      if (method === "GET" && path === "/usage?since=7d")
+        return { status: 200, body: { total_requests: 0, success_count: 0, models: [] } };
       if (method === "GET" && path.startsWith("/usage?"))
         return turn(more.usage) ?? { status: 200, body: { total_requests: 0, success_count: 0, models: [] } };
       if (method === "GET" && path.startsWith("/usage/events?"))
@@ -101,6 +106,7 @@ async function open(
   } as unknown as Host;
   const kit = {
     host,
+    events: createEventHub(host),
     api: api(host),
     themes: { resolved: { layout: { tabs: "top" } }, subscribe: () => () => {} },
     unauthorized: () => {},
@@ -132,6 +138,18 @@ async function click(node: FakeNode) {
   await settle();
 }
 
+const attr = (node: FakeNode, name: string) => node.attributes.find((a) => a.name === name)?.value;
+
+function combobox(root: FakeNode, label: string): FakeNode {
+  const found = all(root, "button").find(
+    (b) => attr(b, "role") === "combobox" && attr(b, "aria-label") === label,
+  );
+  if (!found) throw new Error(`no ${label}`);
+  return found;
+}
+
+const options = (root: FakeNode) => all(root, "div").filter((d) => attr(d, "role") === "option");
+
 const isQuotaRead = (path: string) => /^\/accounts\/[^/]+\/quota(\?|$)/.test(path);
 
 const parts = (root: FakeNode, part: string): FakeNode[] => {
@@ -143,6 +161,18 @@ const parts = (root: FakeNode, part: string): FakeNode[] => {
   walk(root);
   return found;
 };
+
+const classed = (root: FakeNode, name: string): FakeNode | undefined =>
+  root.attributes.some((a) => a.name === "class" && a.value === name)
+    ? root
+    : root.childNodes.map((n) => classed(n, name)).find(Boolean);
+
+const meters = (root: FakeNode) =>
+  parts(root, "meter").map((m) => [
+    classed(m, "b-meter-bar")?.attributes.find((a) => a.name === "aria-label")?.value,
+    classed(m, "b-meter-value")?.textContent,
+    classed(m, "b-meter-reset")?.textContent,
+  ]);
 
 test("the address names the account and the part of its page", () => {
   expect(accountAddress("#/accounts/acc_1a2b3c4d")).toEqual({ id: "acc_1a2b3c4d", part: "" });
@@ -239,14 +269,15 @@ test("Cancel on a sign-in with one way to sign in stops it and leaves the sign-i
 });
 
 test("Send a test request sends the model chosen in Test with", async () => {
-  const page = await open(account());
-  const select = all(page.root, "select")[0];
-  if (!select) throw new Error("no Test with select");
+  const page = await open(account({ kind: "api_key" }));
+  const testWith = combobox(page.root, "Test with");
   expect(page.text()).toContain("Uses one request.");
-  select.value = "m2";
-  await act(async () => {
-    select.dispatchEvent(new Event("change"));
-  });
+  await click(testWith);
+  expect(options(page.root).map((o) => o.textContent)).toEqual(["The first model it serves", "m1", "m2"]);
+  const m2 = options(page.root).find((o) => o.textContent === "m2");
+  if (!m2) throw new Error("no m2 option");
+  await click(m2);
+  expect(testWith.textContent).toContain("m2");
   await click(button(page.root, "Send a test request"));
   const sent = page.changes().find((c) => c.path === "/accounts/acc-1/test");
   expect(sent?.body).toEqual({ model: "m2" });
@@ -254,11 +285,25 @@ test("Send a test request sends the model chosen in Test with", async () => {
   expect(page.text()).toContain("420 ms");
 });
 
+test("a Claude subscription quota check reports missing permissions without asking for sign-in", async () => {
+  const page = await open(account(), undefined, {
+    reply: (c) =>
+      c.method === "GET" && c.path === "/accounts/acc-1/quota"
+        ? { status: 502, error: { code: "permission", message: "This token cannot read usage." } }
+        : undefined,
+  });
+  await click(button(page.root, "Check subscription quota"));
+  expect(page.text()).toContain("Quota access denied. This token cannot read usage.");
+  expect(page.text()).not.toContain("Sign-in refused");
+  expect(page.changes()).toEqual([]);
+});
+
 test("a turned-off account's page does not ask for its models, and says to turn it on to see them", async () => {
   const page = await open(account({ disabled: true }));
   await painted();
   expect(page.calls.some((c) => c.path === "/accounts/acc-1/models")).toBe(false);
   expect(page.text()).toContain("It is turned off. Turn it on to see the models it serves.");
+  expect(button(page.root, "Check subscription quota").disabled).toBe(true);
 });
 
 const savedInFile =
@@ -367,14 +412,87 @@ test("an account not in pluxy says so and leads back to the list", async () => {
   expect(controls(page.root, "Back to accounts")).toHaveLength(1);
 });
 
-test("when the status cannot be read, the hero does not say Serving: it says Not checked, and the page says why", async () => {
+test("when the status cannot be read, the hero does not say Ready: it says Not checked, and the page says why", async () => {
   const page = await open(account(), undefined, { status: [hiccup] });
-  expect(page.text()).not.toContain("Serving");
+  expect(page.text()).not.toContain("Ready");
   const chip = parts(page.root, "state-chip")[0];
   expect(chip?.textContent).toBe("Not checked");
   expect(page.text()).toContain("pluxy couldn't check whether the Claude AI service is running.");
   expect(page.text()).toContain("Could not check which AI services are running.");
   expect(controls(page.root, "Try again")).toHaveLength(1);
+});
+
+test("an account's page says In use while its requests run, like Accounts, and folds repeated requests into one line", async () => {
+  const mine = account({ id: "acc-1", label: "Main" });
+  const other = account({ id: "acc-2", label: "Spare" });
+  const event = (seq: number, at: number) => ({
+    seq,
+    id: `t${seq}`,
+    timestamp: new Date(at).toISOString(),
+    model: "m1",
+    provider: "pluxy/claude",
+    account: "acc-1",
+    latency_ms: 300,
+    failed: false,
+  });
+  const opened = (at: number) =>
+    open(mine, undefined, {
+      reply: ({ method, path }) =>
+        method === "GET" && path === "/accounts"
+          ? { status: 200, body: { accounts: [mine, other] } }
+          : undefined,
+      events: [{ status: 200, body: { events: [event(3, at), event(2, at), event(1, at)], more: false } }],
+    });
+  const heroOf = (page: { root: FakeNode }) => {
+    const hero = parts(page.root, "account-opening")[0];
+    return hero && parts(hero, "state-chip")[0]?.textContent;
+  };
+  const busy = await opened(Date.now());
+  expect(heroOf(busy)).toBe("In use");
+  expect(parts(busy.root, "request-row").map((n) => n.textContent)).toEqual([
+    expect.stringContaining("m1 ×3"),
+  ]);
+  await busy.unmount();
+  const idle = await opened(Date.now() - 3_600_000);
+  expect(heroOf(idle)).toBe("Ready");
+});
+
+test("an account's page says Next by every account's requests, like Accounts, not by its own", async () => {
+  const mine = account({ id: "acc-1", label: "Main" });
+  const other = account({ id: "acc-2", label: "Spare" });
+  const week = (name: string) => ({
+    total_requests: 9,
+    success_count: 9,
+    models: [{ name, total_requests: 9, success_count: 9, failure_count: 0, success_rate: 1 }],
+  });
+  const plan = (model: string, ids: string[]) => ({
+    model,
+    strategy: "fill-first",
+    affinity: false,
+    order: ids.map((id, i) => ({
+      id,
+      account: id,
+      provider: "pluxy/claude",
+      model,
+      priority: -i,
+      pick: "fill-first",
+    })),
+    left_out: [],
+  });
+  const replies: Record<string, unknown> = {
+    "/accounts": { accounts: [mine, other] },
+    "/usage?since=7d": week("shared"),
+    "/usage?since=7d&account=acc-1": week("own"),
+    "/route?model=shared": plan("shared", ["acc-1", "acc-2"]),
+    "/route?model=own": plan("own", ["acc-2", "acc-1"]),
+  };
+  const page = await open(mine, undefined, {
+    reply: ({ path }) => (path in replies ? { status: 200, body: replies[path] } : undefined),
+  });
+  await act(painted);
+  const status = parts(page.root, "account-status")[0];
+  expect(status?.textContent).toBe("Next");
+  expect(status?.attributes.find((x) => x.name === "title")?.value).toBe("Next for shared");
 });
 
 test("a week and latest requests never read each say so, with Try again; core's error is not the text", async () => {
@@ -411,7 +529,7 @@ test("privacy mode masks the owner's address in model names: the week's bars, th
     latency_ms: 300,
     failed: false,
   };
-  const page = await open(account({ label: "alice.smith@example.com" }), undefined, {
+  const page = await open(account({ kind: "api_key", label: "alice.smith@example.com" }), undefined, {
     privacy: true,
     models: [model],
     usage: [
@@ -428,8 +546,20 @@ test("privacy mode masks the owner's address in model names: the week's bars, th
   const shown = `${page.text()}\n${titles.map((x) => x.value).join("\n")}`;
   expect(shown).not.toContain("alice.smith");
   expect(shown).toContain("ft:al***@e***.com:custom");
-  const select = all(page.root, "select")[0];
-  expect(all(select as FakeNode, "option").map((o) => o.value)).toContain(model);
+  await click(combobox(page.root, "Test with"));
+  const shownModels = options(page.root).map((o) => o.textContent);
+  expect(shownModels).toContain("ft:al***@e***.com:custom");
+  expect(shownModels.join("\n")).not.toContain("alice.smith");
+  const masked = options(page.root).find((o) => o.textContent === "ft:al***@e***.com:custom");
+  if (!masked) throw new Error("no masked option");
+  await click(masked);
+  await click(button(page.root, "Send a test request"));
+  expect(
+    page
+      .changes()
+      .filter((c) => c.path === "/accounts/acc-1/test")
+      .at(-1)?.body,
+  ).toEqual({ model });
 });
 
 test("saving the Edit settings dialog closes it and says Saved., as Rename does", async () => {
@@ -480,95 +610,6 @@ test("resetLabel formats weekday and clock with relative countdown, date beyond 
   expect(resetLabel({ id: "5h" }, now)).toBeUndefined();
 });
 
-test("paceOf places the even-burn tick and shows a sentence only when pace runs out before reset", () => {
-  const now = new Date(2026, 10, 27, 15, 0, 0).getTime();
-  const fiveH = 5 * 3600;
-  const fast = paceOf(
-    { id: "5h", window_seconds: fiveH, resets_at: Math.floor((now + 2 * 3600_000) / 1000), used_percent: 85 },
-    now,
-  );
-  expect(fast?.kind).toBe("fast");
-  expect(fast?.showTick).toBe(true);
-  expect(fast?.evenLeft).toBeCloseTo(40, 1);
-  const runsOut = now + 31 * 60_000;
-  expect(fast?.text).toBe(
-    `At this pace it runs out at ${formatTime(runsOut, "clock")}, 1h 29m before it resets.`,
-  );
-
-  const ok = paceOf(
-    { id: "5h", window_seconds: fiveH, resets_at: Math.floor((now + 2 * 3600_000) / 1000), used_percent: 25 },
-    now,
-  );
-  expect(ok?.kind).toBe("ok");
-  expect(ok?.showTick).toBe(true);
-  expect(ok?.text).toBeUndefined();
-
-  const unused = paceOf(
-    { id: "5h", window_seconds: fiveH, resets_at: Math.floor((now + 2 * 3600_000) / 1000), used_percent: 0 },
-    now,
-  );
-  expect(unused?.kind).toBe("even");
-  expect(unused?.text).toBeUndefined();
-
-  const justStarted = paceOf(
-    {
-      id: "5h",
-      window_seconds: fiveH,
-      resets_at: Math.floor((now + fiveH * 1000 - 60_000) / 1000),
-      used_percent: 10,
-    },
-    now,
-  );
-  expect(justStarted?.kind).toBe("even");
-  expect(justStarted?.text).toBeUndefined();
-
-  const underMinute = paceOf(
-    { id: "1h", window_seconds: 3600, resets_at: Math.floor((now + 15 * 60_000) / 1000), used_percent: 76 },
-    now,
-  );
-  expect(underMinute?.kind).toBe("fast");
-  expect(underMinute?.text).toBe("At this pace it runs out within a minute of the reset.");
-
-  const shortWindow = paceOf(
-    { id: "5m", window_seconds: 300, resets_at: Math.floor((now + 2 * 60_000) / 1000), used_percent: 80 },
-    now,
-  );
-  expect(shortWindow?.kind).toBe("fast");
-  expect(shortWindow?.text).toBe(
-    `At this pace it runs out at ${formatTime(now, "clock")}, 2m before it resets.`,
-  );
-
-  const shortWindowJustStarted = paceOf(
-    { id: "5m", window_seconds: 300, resets_at: Math.floor((now + 285_000) / 1000), used_percent: 40 },
-    now,
-  );
-  expect(shortWindowJustStarted?.kind).toBe("even");
-  expect(shortWindowJustStarted?.text).toBeUndefined();
-
-  expect(
-    paceOf(
-      {
-        id: "5h",
-        window_seconds: fiveH,
-        resets_at: Math.floor((now + 2 * 3600_000) / 1000),
-        used_percent: 100,
-      },
-      now,
-    ),
-  ).toBeUndefined();
-  expect(
-    paceOf(
-      {
-        id: "5h",
-        window_seconds: fiveH,
-        resets_at: Math.floor((now + 2 * 3600_000) / 1000),
-        unlimited: true,
-      },
-      now,
-    ),
-  ).toBeUndefined();
-});
-
 test("limitTitle keeps scoped labels and isBalanceLimit formats USD credits without a bar", () => {
   expect(limitTitle({ id: "5h", window_seconds: 5 * 3600 })).toBe("5-hour limit");
   expect(
@@ -599,7 +640,7 @@ test("a balance in another unit, such as Codex credits, shows its amount and uni
   expect(isBalanceLimit({ id: "c", remaining: 3, limit: 10, unit: "credits" })).toBe(false);
 });
 
-test("the page renders the header mark, plan pill, full-width limits with pace and resets, and balance", async () => {
+test("the page renders the header mark, plan pill, full-width limits with resets, and balance", async () => {
   const now = Date.now();
   const fiveH = 5 * 3600;
   const quota = {
@@ -644,26 +685,65 @@ test("the page renders the header mark, plan pill, full-width limits with pace a
   expect(pill?.attributes.find((a) => a.name === "data-tier")?.value).toBe("200");
   const hero = parts(page.root, "account-opening")[0];
   expect(hero && parts(hero, "plan-pill")).toHaveLength(1);
-  expect(hero && parts(hero, "state-chip")[0]?.textContent).toBe("Serving");
+  expect(hero && parts(hero, "state-chip")[0]?.textContent).toBe("Ready");
   expect(parts(page.root, "account-callout")).toHaveLength(0);
   expect(all(page.root, "h2").map((h) => h.textContent)).toEqual(
     expect.arrayContaining(["How pluxy uses it", "Quota", "This week"]),
   );
-  expect(page.text()).toContain("18%left");
-  expect(page.text()).toContain("80%left");
-  expect(page.text()).toContain("resets in 2h");
-  expect(page.text()).toContain("At this pace it runs out");
-  expect(page.text()).not.toContain("At this pace it lasts until reset.");
+  expect(meters(page.root)).toEqual([
+    ["5-hour limit: 18% left", "18% left", `resets ${formatTime(now + 2 * 3600_000, "clock")}`],
+    ["Weekly limit: 80% left", "80% left", `resets ${formatTime(now + 3 * 86_400_000, "weekday")}`],
+  ]);
+  expect(page.text()).not.toMatch(/at this pace|runs out (at|in|within) /i);
   expect(page.text()).toContain("$42.10 left");
-  const paceLines = all(page.root, "p").filter((n) =>
-    n.attributes.some((a) => a.name === "class" && a.value === "account-limit-pace"),
+});
+
+test("an exhausted account keeps both limits", async () => {
+  const now = Date.now();
+  const hour = 3600_000;
+  const reset = (hours: number) => Math.floor((now + hours * hour) / 1000);
+  const page = await open(
+    account({
+      health: { state: "exhausted", until: new Date(now + hour).toISOString() },
+      quota: {
+        fetched_at: new Date(now).toISOString(),
+        quota: {
+          limits: [
+            { id: "5h", window_seconds: 5 * 3600, resets_at: reset(1), used_percent: 100 },
+            { id: "wk", window_seconds: 7 * 86400, resets_at: reset(72), used_percent: 90 },
+          ],
+        },
+      },
+    }),
   );
-  expect(paceLines).toHaveLength(1);
-  expect(parts(page.root, "window-meter")).toHaveLength(2);
-  const ticks = all(page.root, "span").filter((n) =>
-    n.attributes.some((a) => a.name === "class" && a.value === "b-bar-tick"),
+  expect(page.text()).toContain("Limit used up");
+  expect(meters(page.root)).toEqual([
+    ["5-hour limit: 0% left", "0% left", `resets ${formatTime(now + hour, "clock")}`],
+    ["Weekly limit: 10% left", "10% left", `resets ${formatTime(now + 72 * hour, "weekday")}`],
+  ]);
+  expect(page.text()).not.toContain("Running out fast");
+});
+
+test("a window the provider names without a figure says Not read, and one without a limit says No limit", async () => {
+  const reset = Math.floor(Date.now() / 1000) + 3600;
+  const page = await open(
+    account({
+      quota: {
+        fetched_at: new Date().toISOString(),
+        quota: {
+          limits: [
+            { id: "5h", window_seconds: 5 * 3600, resets_at: reset },
+            { id: "wk", window_seconds: 7 * 86400, unlimited: true },
+            { id: "mo", window_seconds: 30 * 86400, used: 12, unit: "requests" },
+          ],
+        },
+      },
+    }),
   );
-  expect(ticks).toHaveLength(2);
+  expect(meters(page.root)).toEqual([
+    ["5-hour limit: Not read", "Not read", `resets ${formatTime(reset * 1000, "clock")}`],
+  ]);
+  expect(page.text()).toContain("Weekly limitNo limit");
 });
 
 test("the week card shows one-decimal success rate matching Home and Usage", async () => {
@@ -757,7 +837,6 @@ test("a quota-only account's page shows the chip, and its switch sends quota_onl
   const page = await open(account({ quota_only: true }));
   await painted();
   expect(page.text()).toContain("Quota only");
-  expect(page.text()).toContain("pluxy shows its quota and sends it no requests.");
   const [use] = parts(page.root, "account-use");
   if (!use) throw new Error("no quota switch");
   const [requests, quota] = all(use, "input");
@@ -772,16 +851,22 @@ test("a quota-only account's page shows the chip, and its switch sends quota_onl
   expect(page.changes()).toEqual([{ method: "PATCH", path: "/accounts/acc-1", body: { quota_only: false } }]);
 });
 
-test("a quota-only account's page offers no test request; one that takes requests does", async () => {
+test("a quota-only account offers no test; a Claude subscription checks quota and an API key sends a request", async () => {
   const watched = await open(account({ quota_only: true }));
   await painted();
   expect(controls(watched.root, "Send a test request")).toHaveLength(0);
+  expect(controls(watched.root, "Check subscription quota")).toHaveLength(0);
   expect(watched.root.textContent).not.toContain("Test with");
   expect(watched.root.textContent).toContain("Models it serves");
   restoreDom();
-  const working = await open(account());
+  const working = await open(account({ kind: "api_key" }));
   await painted();
   expect(controls(working.root, "Send a test request")).toHaveLength(1);
+  restoreDom();
+  const subscription = await open(account());
+  await painted();
+  expect(controls(subscription.root, "Check subscription quota")).toHaveLength(1);
+  expect(subscription.root.textContent).not.toContain("Test with");
 });
 
 test("an account that takes requests can be switched to only show its quota, and has no chip", async () => {
@@ -1096,7 +1181,7 @@ test("a sign-in another client starts after a restart through a proxy is not can
   expect(page.text()).toContain("A sign-in for this account is already running.");
 });
 
-test("an account lent by the home says so and where it is managed, offers Turn off, and no edit or remove", async () => {
+test("an account lent by your home says so and where it is managed, offers Turn off, and no edit or remove", async () => {
   const a = account({ source: "home", kind: "api_key", label: "Team key" });
   const page = await open(a, `#/accounts/${a.id}`, {
     reply: (call) =>
@@ -1140,7 +1225,7 @@ const moveText = (root: FakeNode) => parts(root, "account-move")[0]?.textContent
 async function askToMove(a: Account) {
   const page = await open(a, undefined, { reply: linkedHome });
   await painted();
-  await click(controls(page.root, "Move to home")[0] as FakeNode);
+  await click(controls(page.root, "Move to your home")[0] as FakeNode);
   return page;
 }
 
@@ -1175,7 +1260,7 @@ test("an API-key account with a move pending does not say it is not refreshed", 
   expect(moveText(page.root)).not.toMatch(/refresh/i);
 });
 
-test("after a move the page waits for the account to come back from the home, and shows it, with no reload", async () => {
+test("after a move the page waits for the account to come back from your home, and shows it, with no reload", async () => {
   jest.useFakeTimers();
   const own = account({ kind: "api_key" });
   const lent = account({ kind: "api_key", source: "home" });
@@ -1195,7 +1280,7 @@ test("after a move the page waits for the account to come back from the home, an
     },
   });
   await settle();
-  await click(controls(page.root, "Move to home")[0] as FakeNode);
+  await click(controls(page.root, "Move to your home")[0] as FakeNode);
   await click(controls(page.root, "Move the API key")[0] as FakeNode);
   await settle();
   expect(page.text()).not.toContain("This account is not in pluxy.");
@@ -1226,7 +1311,7 @@ test("an account that never comes back after a move is reported as not in pluxy 
     },
   });
   await settle();
-  await click(controls(page.root, "Move to home")[0] as FakeNode);
+  await click(controls(page.root, "Move to your home")[0] as FakeNode);
   await click(controls(page.root, "Move the API key")[0] as FakeNode);
   await settle();
   expect(page.text()).toContain("Moving to your home…");
@@ -1235,4 +1320,103 @@ test("an account that never comes back after a move is reported as not in pluxy 
   });
   await settle();
   expect(page.text()).toContain("This account is not in pluxy.");
+});
+
+test("a Claude subscription without readable quota windows shows why no percentage is available", async () => {
+  const page = await open(account(), undefined, {
+    reply: (c) =>
+      c.method === "GET" && c.path === "/accounts/acc-1/quota"
+        ? { status: 200, body: { quota: { limits: [] }, fetched_at: new Date().toISOString() } }
+        : undefined,
+  });
+  await click(button(page.root, "Check subscription quota"));
+  expect(page.text()).toContain("No readable usage limits");
+  expect(page.text()).not.toContain("Quota checked");
+  expect(page.changes()).toEqual([]);
+});
+
+const usageReads = [
+  "/accounts",
+  "/usage/events?before=0&limit=30&since=7d&account=acc-1",
+  "/usage?since=7d&account=acc-1",
+];
+const wholePage = [...usageReads, "/chains", "/packages", "/status"].sort();
+
+async function followed(reply?: (call: Call) => Reply<unknown> | undefined) {
+  jest.useFakeTimers();
+  let send: ((event: CoreEvent) => void) | undefined;
+  let disconnect: (() => void) | undefined;
+  const page = await open(account(), undefined, {
+    reply,
+    stream(_types, on, ended) {
+      send = on;
+      disconnect = ended;
+      return () => {
+        send = undefined;
+      };
+    },
+  });
+  const emit = async (type: string) => {
+    await act(async () => send?.({ type, id: 1, at: new Date().toISOString() }));
+    await settle();
+  };
+  const tick = async () => {
+    page.calls.length = 0;
+    await act(async () => {
+      jest.advanceTimersByTime(10_000);
+    });
+    await settle();
+    return page.calls
+      .map((c) => c.path)
+      .filter((path) => wholePage.includes(path))
+      .sort();
+  };
+  return { ...page, emit, tick, disconnect: () => act(async () => disconnect?.()) };
+}
+
+test("while core's events arrive, the page reads its setup again only after one says it changed", async () => {
+  const page = await followed();
+  await page.emit("ready");
+  expect(await page.tick()).toEqual(wholePage);
+  expect(await page.tick()).toEqual(usageReads);
+  for (const type of ["package.changed", "config.changed", "link.changed", "core.started"]) {
+    await page.emit(type);
+    expect(await page.tick()).toEqual(wholePage);
+    expect(await page.tick()).toEqual(usageReads);
+  }
+});
+
+test("a change that no event reports still shows within a minute of the setup's last read", async () => {
+  const page = await followed();
+  await page.emit("ready");
+  const rounds = [];
+  for (let i = 0; i < 8; i++) rounds.push((await page.tick()).length);
+  expect(rounds).toEqual([6, 3, 3, 3, 3, 3, 6, 3]);
+});
+
+test("without core's events every round reads the whole page, and so does the first one after they return", async () => {
+  const page = await followed();
+  await page.emit("ready");
+  await page.tick();
+  expect(await page.tick()).toEqual(usageReads);
+  await page.disconnect();
+  expect(await page.tick()).toEqual(wholePage);
+  expect(await page.tick()).toEqual(wholePage);
+  await page.emit("ready");
+  expect(await page.tick()).toEqual(wholePage);
+  expect(await page.tick()).toEqual(usageReads);
+});
+
+test("a setup read that failed is tried again on the next round", async () => {
+  let broken = false;
+  const page = await followed(({ path }) => (broken && path === "/packages" ? hiccup : undefined));
+  await page.emit("ready");
+  await page.tick();
+  broken = true;
+  await page.emit("package.changed");
+  expect(await page.tick()).toEqual(wholePage);
+  expect(await page.tick()).toEqual([...usageReads, "/packages"].sort());
+  broken = false;
+  await page.tick();
+  expect(await page.tick()).toEqual(usageReads);
 });

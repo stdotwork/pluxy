@@ -5,6 +5,7 @@ use serde_json::{Map, Value};
 
 pub const FILE: &str = "auth.json";
 const REFUSAL: &str = "this is not a Codex sign-in file: ";
+const KEY: &str = "OPENAI_API_KEY";
 const API_KEY_MODE: &str = "apikey";
 
 #[derive(Default)]
@@ -31,17 +32,14 @@ pub fn parse(bytes: Option<&[u8]>) -> Result<Map<String, Value>, Error> {
 pub fn apply(before: Option<&[u8]>, key: &Secret) -> Result<Vec<u8>, Error> {
     let mut root = parse(before)?;
     root.insert("auth_mode".into(), Value::String(API_KEY_MODE.into()));
-    root.insert(
-        "OPENAI_API_KEY".into(),
-        Value::String(key.expose().to_string()),
-    );
+    root.insert(KEY.into(), Value::String(key.expose().to_string()));
     Json::render_like(&Value::Object(root), before)
 }
 
 pub fn read(bytes: Option<&[u8]>) -> Result<Sign, Error> {
     let root = parse(bytes)?;
     let key = root
-        .get("OPENAI_API_KEY")
+        .get(KEY)
         .and_then(Value::as_str)
         .filter(|k| !k.is_empty())
         .filter(|_| {
@@ -66,10 +64,13 @@ impl Merge for Checked {
         if current == applied {
             return Ok(original.map(<[u8]>::to_vec));
         }
-        parse(current)?;
+        let now = parse(current)?;
         let Some(cur) = present(current) else {
             return Ok(None);
         };
+        if now.get(KEY) != parse(applied)?.get(KEY) {
+            return Ok(Some(cur.to_vec()));
+        }
         Json.merge(target, present(original), present(applied), Some(cur))
     }
 }

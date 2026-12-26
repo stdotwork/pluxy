@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -17,15 +18,18 @@ import (
 var clientModelsJSON []byte
 
 var clientTemplates = sync.OnceValue(func() map[string]map[string]json.RawMessage {
-	var payload struct{ Models []map[string]json.RawMessage }
-	if err := json.Unmarshal(clientModelsJSON, &payload); err != nil {
-		panic(err)
-	}
-	out := make(map[string]map[string]json.RawMessage, len(payload.Models))
-	for _, m := range payload.Models {
-		var slug string
-		_ = json.Unmarshal(m["slug"], &slug)
-		out[slug] = m
+	list, _ := jsonscan.FieldValue(jsonscan.AppendMembers(nil, clientModelsJSON), "models")
+	models, _ := jsonscan.Array(list)
+	out := make(map[string]map[string]json.RawMessage, len(models))
+	for _, model := range models {
+		fields := jsonscan.AppendMembers(nil, model)
+		template := make(map[string]json.RawMessage, len(fields))
+		for _, field := range fields {
+			name, _ := jsonscan.Unquote(field.Key)
+			template[name] = field.Value
+		}
+		slug, _ := jsonscan.Unquote(template["slug"])
+		out[slug] = template
 	}
 	return out
 })
@@ -80,6 +84,7 @@ func buildClientModels(body []byte) ([]byte, error) {
 			}
 			delete(m, "cpa_capabilities")
 		}
+		addBaseInstructionsForOlderCodex(m)
 		m["slug"], _ = json.Marshal(n.Name)
 		renameUpgrade(m, publicNames)
 		if n.DisplayName != "" {
@@ -119,6 +124,19 @@ func buildClientModels(body []byte) ([]byte, error) {
 		return nil, err
 	}
 	return bytes.TrimSpace(buf.Bytes()), nil
+}
+
+func addBaseInstructionsForOlderCodex(m map[string]json.RawMessage) {
+	if _, ok := m["base_instructions"]; ok {
+		return
+	}
+	var messages map[string]json.RawMessage
+	if json.Unmarshal(m["model_messages"], &messages) != nil {
+		return
+	}
+	if template := messages["instructions_template"]; len(template) > 0 && template[0] == '"' {
+		m["base_instructions"] = template
+	}
 }
 
 func renameUpgrade(m map[string]json.RawMessage, publicNames map[string]string) {

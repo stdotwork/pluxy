@@ -111,7 +111,7 @@ func TestThemePackageInstallsAndGoesWithCoreRunning(t *testing.T) {
 	}
 
 	themes := cliThemes(t, env)
-	if want := []string{"acme/themes/dusk=package", "acme/themes/paper=package", "pluxy/default=built-in", "pluxy/paper=built-in", "pluxy/terminal=built-in"}; !slices.Equal(themeIDs(themes), want) {
+	if want := []string{"acme/themes/dusk=package", "acme/themes/paper=package", "pluxy/atelier=built-in", "pluxy/default=built-in", "pluxy/midnight=built-in", "pluxy/paper=built-in", "pluxy/terminal=built-in"}; !slices.Equal(themeIDs(themes), want) {
 		t.Fatalf("themes after install: %v, want %v", themeIDs(themes), want)
 	}
 	if th := themes.Themes[0]; th.Name != "Dusk" || th.Package != "acme/themes" || th.Bytes != len(duskTheme) {

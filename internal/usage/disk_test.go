@@ -689,6 +689,23 @@ func TestTodayRingOverflowReadsTodayFile(t *testing.T) {
 	if sum.Requests != 7 || sum.Tokens.Total != 7*15 {
 		t.Fatalf("today overflow summary = %+v, want 7 requests and 105 tokens", sum)
 	}
+
+	home := Filter{Since: now.Add(-7 * 24 * time.Hour)}
+	s.Summarize(home, time.Hour, 0)
+	reads := 0
+	s.onReadRaw = func(string) { reads++ }
+	for i := range 3 {
+		if i != 0 {
+			s.Add(Event{Timestamp: now.Add(-time.Hour), Model: "late", Tokens: TokensOf(&llm.Usage{InputTokens: &in})})
+		}
+		got := s.Summarize(home, time.Hour, 0)
+		if got.Requests != int64(7+i) || got.Tokens.Total != int64(105+10*i) {
+			t.Fatalf("after %d late events: %+v", i, got)
+		}
+		if reads != 0 {
+			t.Errorf("after %d late events: replayed today's file %d times after warmup", i, reads)
+		}
+	}
 }
 
 func TestLateClosedDayEventInvalidatesSummary(t *testing.T) {
@@ -1144,5 +1161,63 @@ func TestRecordKeepsItsCostPriceAndTimeToFirstTokenWhenTheStoreIsReopened(t *tes
 	}
 	if u := got[1]; u.CostUSD != nil || u.Price != nil || u.CostMissing != MissingPrice {
 		t.Fatalf("unpriced record %+v", u)
+	}
+}
+
+func TestALateRecordKeepsTheTotalsOfADayWhoseFileIsGone(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
+	c := &clock{t: now}
+	old := now.AddDate(0, 0, -10)
+	in := int64(50)
+	tokens := TokensOf(&llm.Usage{InputTokens: &in})
+	appendEvents(t, filepath.Join(dir, old.Format(dayLayout)+daySuffix),
+		Event{Seq: 1, Timestamp: old, Model: "m", Tokens: tokens}, Event{Seq: 2, Timestamp: old, Model: "m", Tokens: tokens})
+	all := Filter{Since: now.AddDate(0, 0, -30)}
+	open := func(days int) *Store {
+		s, err := openStore(Options{Dir: dir, KeepDays: intPtr(days)}, c.now, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	s := open(90)
+	if got := s.Summarize(all, 0, 0); got.Requests != 2 {
+		t.Fatalf("before: %d requests, want 2", got.Requests)
+	}
+	s.Close()
+	open(3).Close()
+
+	s = open(90)
+	if _, ok := s.Keep(Event{Timestamp: old.Add(time.Hour), Model: "m", Device: "laptop", Tokens: tokens}); !ok {
+		t.Fatal("the late record was not taken")
+	}
+	s.Flush()
+	if got := s.Summarize(all, 0, 0); got.Requests != 3 || got.Tokens.Total != 150 {
+		t.Fatalf("with the late record: %d requests and %d tokens, want 3 and 150", got.Requests, got.Tokens.Total)
+	}
+	if res, err := s.Import([]Event{{Timestamp: old, Model: "m", Tokens: tokens}}); err != nil || res != (ImportResult{TooOld: 1}) {
+		t.Fatalf("Import = %+v, %v; want the record of a day kept only as totals left out", res, err)
+	}
+	s.Close()
+	s = open(90)
+	defer s.Close()
+	if got := s.Summarize(all, 0, 0); got.Requests != 3 || got.Tokens.Total != 150 {
+		t.Fatalf("after a restart: %d requests and %d tokens, want 3 and 150", got.Requests, got.Tokens.Total)
+	}
+}
+
+func TestADayNobodyLookedAtKeepsItsTotalsWhenItsRecordsAreRemoved(t *testing.T) {
+	dir := t.TempDir()
+	c := &clock{t: time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)}
+	old := c.t.AddDate(0, 0, -10)
+	appendEvents(t, filepath.Join(dir, old.Format(dayLayout)+daySuffix), Event{Seq: 1, Timestamp: old, Model: "m"})
+	s, err := openStore(Options{Dir: dir, KeepDays: intPtr(3)}, c.now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if got := s.Summarize(Filter{Since: c.t.AddDate(0, 0, -30)}, 0, 0); got.Requests != 1 {
+		t.Fatalf("%d requests, want 1", got.Requests)
 	}
 }

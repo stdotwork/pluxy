@@ -25,7 +25,7 @@ func clientCall(h http.Handler, from, key string) *httptest.ResponseRecorder {
 func TestClientKeyLockout(t *testing.T) {
 	h := testHandler(t, &Config{ClientKeys: []string{"right-key"}}, hello)
 	for i := range lockoutFailures {
-		if w := clientCall(h, "198.51.100.7", "wrong"); w.Code != http.StatusUnauthorized {
+		if w := clientCall(h, "198.51.100.7", anotherWrongKey()); w.Code != http.StatusUnauthorized {
 			t.Fatalf("wrong key %d answered %d %s, want 401", i+1, w.Code, w.Body)
 		}
 	}
@@ -45,7 +45,7 @@ func TestClientKeyLockoutIgnoresMissingKeysAndResetsOnARightKey(t *testing.T) {
 	}
 	for range 2 {
 		for range lockoutFailures - 1 {
-			clientCall(h, "198.51.100.7", "wrong")
+			clientCall(h, "198.51.100.7", anotherWrongKey())
 		}
 		if w := clientCall(h, "198.51.100.7", "right-key"); w.Code != http.StatusOK {
 			t.Fatalf("right key after %d wrong ones and keyless calls: %d %s, want 200", lockoutFailures-1, w.Code, w.Body)
@@ -57,7 +57,7 @@ func TestClientKeyLockoutSparesThisMachine(t *testing.T) {
 	h := testHandler(t, &Config{ClientKeys: []string{"right-key"}}, hello)
 	for _, from := range []string{"127.0.0.1", "::1"} {
 		for range lockoutFailures + 1 {
-			if w := clientCall(h, from, "wrong"); w.Code != http.StatusUnauthorized {
+			if w := clientCall(h, from, anotherWrongKey()); w.Code != http.StatusUnauthorized {
 				t.Fatalf("wrong key from %s answered %d, want 401", from, w.Code)
 			}
 		}
@@ -71,7 +71,7 @@ func TestClientAndManagementKeysAreCountedApart(t *testing.T) {
 	h := testHandler(t, &Config{ClientKeys: []string{"right-key"}}, hello)
 	m := lockoutManagement()
 	for range lockoutFailures {
-		clientCall(h, "198.51.100.7", "wrong")
+		clientCall(h, "198.51.100.7", anotherWrongKey())
 	}
 	if w := lockoutCall(m, "198.51.100.7", "right-key"); w.Code != http.StatusNoContent {
 		t.Errorf("management key after %d wrong client keys: %d %s, want 204", lockoutFailures, w.Code, w.Body)
@@ -152,7 +152,7 @@ func TestClientKeyLockoutLeavesCallersOfAnUnknownLocalProxyApart(t *testing.T) {
 	fakeSocketOwner(t, false)
 	h := testHandler(t, &Config{ClientKeys: []string{"right-key"}}, hello)
 	for range lockoutFailures + 1 {
-		if w := proxiedClientCall(h, "203.0.113.66", "junk"); w.Code != http.StatusUnauthorized {
+		if w := proxiedClientCall(h, "203.0.113.66", anotherWrongKey()); w.Code != http.StatusUnauthorized {
 			t.Fatalf("wrong key through a local proxy answered %d, want 401", w.Code)
 		}
 	}
@@ -165,7 +165,7 @@ func TestClientKeyLockoutPerCallerBehindARootProxy(t *testing.T) {
 	fakeSocketOwner(t, true)
 	h := testHandler(t, &Config{ClientKeys: []string{"right-key"}}, hello)
 	for range lockoutFailures {
-		proxiedClientCall(h, "203.0.113.66", "junk")
+		proxiedClientCall(h, "203.0.113.66", anotherWrongKey())
 	}
 	if w := proxiedClientCall(h, "203.0.113.66", "right-key"); w.Code != http.StatusTooManyRequests {
 		t.Errorf("the caller with the wrong keys: %d %s, want 429", w.Code, w.Body)
@@ -180,16 +180,16 @@ func TestClientKeyLockoutCountsEveryCallTailscaleHandsOverTogether(t *testing.T)
 	fakeTailscaleHandOver(t, true)
 	h := testHandler(t, &Config{ClientKeys: []string{"right-key"}}, hello)
 	for range lockoutFailures {
-		clientCall(h, "127.0.0.1", "wrong")
+		clientCall(h, "127.0.0.1", anotherWrongKey())
 	}
 	if w := clientCall(h, "127.0.0.1", "right-key"); w.Code != http.StatusOK {
 		t.Fatalf("the right key after %d wrong ones Tailscale handed over: %d %s, want 200", lockoutFailures, w.Code, w.Body)
 	}
 	for i := range lockoutProxyFailures - lockoutFailures {
-		call := func() *httptest.ResponseRecorder { return clientCall(h, "127.0.0.1", "wrong") }
+		call := func() *httptest.ResponseRecorder { return clientCall(h, "127.0.0.1", anotherWrongKey()) }
 		if i%2 == 1 {
 			call = func() *httptest.ResponseRecorder {
-				return proxiedClientCall(h, fmt.Sprintf("198.51.100.%d", i), "wrong")
+				return proxiedClientCall(h, fmt.Sprintf("198.51.100.%d", i), anotherWrongKey())
 			}
 		}
 		w := call()
@@ -217,7 +217,7 @@ func TestClientKeyLockoutCountsGeminiKeysInTheQuery(t *testing.T) {
 		return w.Code
 	}
 	for range lockoutFailures {
-		call("wrong")
+		call(anotherWrongKey())
 	}
 	if got := call("right-key"); got != http.StatusTooManyRequests {
 		t.Errorf("right key in the query after %d wrong ones: %d, want 429", lockoutFailures, got)

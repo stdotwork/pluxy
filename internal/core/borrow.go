@@ -17,21 +17,30 @@ import (
 
 func (c *Core) borrow(home string, raws []json.RawMessage, keep []string) {
 	if len(raws) > link.MaxLentAccounts {
-		log.Printf("error: link: the home sent %d accounts, more than the %d a device takes; none of them were changed", len(raws), link.MaxLentAccounts)
+		log.Printf("error: link: your home sent %d accounts, more than the %d a device takes; none of them were changed", len(raws), link.MaxLentAccounts)
 		return
 	}
+	ahead := c.node.ClockAheadOfHome()
 	leases := make([]cred.Record, 0, len(raws))
 	for i, raw := range raws {
 		r, err := lentRecord(raw)
 		if err != nil {
-			log.Printf("error: link: the home's account %d is not used: %s", i+1, cleanText(err.Error()))
+			log.Printf("error: link: your home's account %d is not used: %s", i+1, cleanText(err.Error()))
 			continue
 		}
+		r.Credential.ExpiresAt = expiryHere(r.Credential.ExpiresAt, ahead)
 		leases = append(leases, r)
 	}
 	for _, err := range c.creds.SetLeased(home, leases, keep) {
 		log.Printf("error: link: %v", err)
 	}
+}
+
+func expiryHere(at int64, ahead time.Duration) int64 {
+	if at == 0 || ahead < 0 {
+		return at
+	}
+	return at + int64(ahead/time.Second)
 }
 
 func lentRecord(raw json.RawMessage) (cred.Record, error) {
@@ -49,7 +58,7 @@ func lentRecord(raw json.RawMessage) (cred.Record, error) {
 		return cred.Record{}, fmt.Errorf("account %s names no valid extension", a.ID)
 	}
 	for _, label := range []string{a.Label, a.ProviderLabel} {
-		if _, err := server.CheckLabel(label); err != nil {
+		if err := server.CheckSignInLabel(label); err != nil {
 			return cred.Record{}, fmt.Errorf("account %s: %w", a.ID, err)
 		}
 	}

@@ -3,6 +3,7 @@ package openairesponses
 import (
 	"encoding/json"
 
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/sdk/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -18,12 +19,12 @@ const codeInterpreterOutputs = "code_interpreter_call.outputs"
 func withInclude(client *llm.Origin, value string) []json.RawMessage {
 	var out []json.RawMessage
 	if client != nil && client.Format == format {
-		_ = json.Unmarshal(rawjson.Object(client.Raw)["include"], &out)
+		_ = jsonscan.Unmarshal(rawjson.Object(client.Raw)["include"], &out)
 	}
-	want, _ := json.Marshal(value)
+	want, _ := jsonscan.Marshal(value)
 	for _, v := range out {
 		var s string
-		if json.Unmarshal(v, &s) == nil && s == value {
+		if jsonscan.Unmarshal(v, &s) == nil && s == value {
 			return out
 		}
 	}

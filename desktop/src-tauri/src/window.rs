@@ -24,11 +24,34 @@ pub struct Geometry {
     pub y: i32,
 }
 
+pub type Rgb = [u8; 3];
+
+const DARK_PAGE: Rgb = [5, 5, 6];
+const LIGHT_PAGE: Rgb = [252, 252, 252];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Backdrop {
+    pub dark: bool,
+    pub follows_system: bool,
+    pub page: Rgb,
+}
+
+pub fn first_colour(kept: Option<Backdrop>, system_dark: bool) -> Rgb {
+    match kept {
+        Some(b) if !b.follows_system || b.dark == system_dark => b.page,
+        _ if system_dark => DARK_PAGE,
+        _ => LIGHT_PAGE,
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
     pub close_behavior: Close,
     pub geometry: Option<Geometry>,
+    pub maximized: bool,
+    pub backdrop: Option<Backdrop>,
+    pub notifications: bool,
     pub ask_without_tray: bool,
 }
 
@@ -37,6 +60,9 @@ impl Default for Preferences {
         Preferences {
             close_behavior: Close::default(),
             geometry: None,
+            maximized: false,
+            backdrop: None,
+            notifications: true,
             ask_without_tray: true,
         }
     }
@@ -129,7 +155,36 @@ impl Store {
     }
 }
 
-pub fn current(w: &Window) -> Option<Geometry> {
+#[cfg(target_os = "linux")]
+fn page_size(w: &Window) -> Option<(f64, f64)> {
+    use gtk::prelude::GtkWindowExt;
+    if !gtk::is_initialized_main_thread() {
+        return None;
+    }
+    let (width, height) = w.gtk_window().ok()?.size();
+    Some((f64::from(width), f64::from(height)))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn page_size(w: &Window) -> Option<(f64, f64)> {
+    let size = w
+        .inner_size()
+        .ok()?
+        .to_logical::<f64>(w.scale_factor().ok()?);
+    Some((size.width.round(), size.height.round()))
+}
+
+pub fn note(w: &Window, prefs: &mut Preferences) {
+    if !w.is_visible().unwrap_or(false) || w.is_minimized().unwrap_or(true) {
+        return;
+    }
+    prefs.maximized = w.is_maximized().unwrap_or(false);
+    if let Some(g) = current(w) {
+        prefs.geometry = Some(g);
+    }
+}
+
+fn current(w: &Window) -> Option<Geometry> {
     let normal = w.is_visible().unwrap_or(false)
         && !w.is_minimized().unwrap_or(true)
         && !w.is_maximized().unwrap_or(true)
@@ -137,14 +192,11 @@ pub fn current(w: &Window) -> Option<Geometry> {
     if !normal {
         return None;
     }
-    let size = w
-        .inner_size()
-        .ok()?
-        .to_logical::<f64>(w.scale_factor().ok()?);
+    let (width, height) = page_size(w)?;
     let place = w.outer_position().ok()?;
-    (size.width >= MIN_SIZE.0 && size.height >= MIN_SIZE.1).then(|| Geometry {
-        width: size.width.round(),
-        height: size.height.round(),
+    (width >= MIN_SIZE.0 && height >= MIN_SIZE.1).then_some(Geometry {
+        width,
+        height,
         x: place.x,
         y: place.y,
     })
@@ -278,6 +330,8 @@ pub struct View {
     pub close_behavior: Close,
     pub tray: bool,
     pub ask_without_tray: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub notifications: Option<bool>,
 }
 
 #[cfg(test)]
@@ -308,6 +362,22 @@ mod tests {
     }
 
     #[test]
+    fn a_window_opens_in_the_colour_its_page_will_have() {
+        let kept = |dark, follows_system| {
+            Some(Backdrop {
+                dark,
+                follows_system,
+                page: [1, 2, 3],
+            })
+        };
+        assert_eq!(first_colour(None, true), DARK_PAGE);
+        assert_eq!(first_colour(None, false), LIGHT_PAGE);
+        assert_eq!(first_colour(kept(true, false), false), [1, 2, 3]);
+        assert_eq!(first_colour(kept(true, true), true), [1, 2, 3]);
+        assert_eq!(first_colour(kept(true, true), false), LIGHT_PAGE);
+    }
+
+    #[test]
     fn saved_preferences_are_private_and_read_back() {
         let dir = temp();
         let mut s = Store::open(dir.join("config").join("window.json"));
@@ -320,6 +390,13 @@ mod tests {
                 x: -1200,
                 y: 90,
             }),
+            maximized: true,
+            backdrop: Some(Backdrop {
+                dark: true,
+                follows_system: false,
+                page: [1, 2, 3],
+            }),
+            notifications: false,
             ask_without_tray: false,
         };
         s.save().unwrap();

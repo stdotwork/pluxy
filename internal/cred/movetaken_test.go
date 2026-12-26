@@ -177,6 +177,7 @@ func TestAnUnreadableRecordOfMovesStopsMovesAndRemovingMovedAccounts(t *testing.
 }
 
 func TestTheRecordOfMovesKeepsTheNewest(t *testing.T) {
+	t.Parallel()
 	b := &memoryBackend{files: map[string][]byte{}}
 	m := managerIn(t, b)
 	for i := range maxTakenMoves + 1 {

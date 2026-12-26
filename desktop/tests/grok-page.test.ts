@@ -47,6 +47,11 @@ describe("catalog", () => {
       { model: "g", name: "G", window: 1000, efforts: ["low", "high"], on: false },
     ]);
   });
+
+  test("replaces the window pluxy wrote before it knew the model's own", () => {
+    const rows: Row[] = [{ model: "g", name: "G", window: 200000, efforts: [], on: true }];
+    expect(withServed(rows, [{ id: "g", context_length: 1000000 }])[0]?.window).toBe(1000000);
+  });
 });
 
 describe("apply input", () => {

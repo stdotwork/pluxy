@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"net/netip"
 	"os"
@@ -18,6 +17,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/network"
 	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/internal/tailscale"
+	"github.com/stdotwork/pluxy/internal/thismachine"
 	"github.com/stdotwork/pluxy/management"
 )
 
@@ -30,18 +30,21 @@ const (
 )
 
 func (c *Core) networkListen() (string, bool) {
-	listen := c.ListenAddr()
-	if listen == "" {
-		listen, _ = c.setupCoreTarget()
+	cfg := c.Config()
+	if bound := c.takenBound(cfg.Listen); bound != "" {
+		return bound, cfg.TLS.Enable
 	}
-	return listen, c.Config().TLS.Enable
+	if bound := c.ListenAddr(); bound != "" {
+		return bound, cfg.TLS.Enable
+	}
+	return c.setupCoreTarget()
 }
 
 func networkMethods(configPath string, getenv func(string) string, listen func() (string, bool), shown func(string) string, logf func(string, ...any), shareEnded func()) network.Methods {
 	dualStack := wildcardDualStack()
 	var ms network.Methods
 	ms = network.Methods{
-		network.Local{Listen: listen, Shown: shown, Interfaces: net.InterfaceAddrs, DualStack: dualStack, Encrypted: func(ctx context.Context, a netip.Addr, within time.Duration) bool {
+		network.Local{Listen: listen, Shown: shown, Interfaces: thismachine.NetworkAddrs, DualStack: dualStack, Encrypted: func(ctx context.Context, a netip.Addr, within time.Duration) bool {
 			return ms.EncryptsWithin(ctx, a, within)
 		}},
 		tailscale.NewMethod(tailscale.Options{
@@ -92,6 +95,7 @@ func (c *Core) handleNetwork(m *server.Management) {
 			return
 		}
 		err := change(sharer)
+		c.pokeAddresses()
 		var refused *network.Refusal
 		switch {
 		case errors.As(err, &refused):

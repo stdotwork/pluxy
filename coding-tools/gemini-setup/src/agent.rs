@@ -1,7 +1,9 @@
 use crate::settings::{self, Doc};
 use crate::{gemini_folder, Var};
 use pluxy_program::Error;
-use pluxy_setup::{apply_agent_tools, clear_agent_tools, make_folder, require_folder, AgentTools};
+use pluxy_setup::{
+    apply_agent_tools, clear_agent_tools, make_folder, require_folder, with_folder, AgentTools,
+};
 use pluxy_transactions::{merge_lists, Merge, Pin, Vault};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
@@ -125,10 +127,9 @@ pub fn apply(vault: &dyn Vault, data: PathBuf, input: &Value, var: Var) -> Resul
 
 pub fn clear(vault: &dyn Vault, data: PathBuf, var: Var) -> Result<Value, Error> {
     let files = files(var)?;
-    let out = clear_agent_tools(vault, data, &files, &Lists)?;
-    if let Some(folder) = files[1].parent() {
-        remove_if_empty(folder);
-    }
+    let policies = gemini_folder(var)?.join(POLICIES);
+    let out = with_folder(&policies, || clear_agent_tools(vault, data, &files, &Lists))?;
+    remove_if_empty(&policies);
     Ok(out)
 }
 

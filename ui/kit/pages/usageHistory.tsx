@@ -1,18 +1,22 @@
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
 import type { UsageSummary } from "../api/usage";
+import { Button } from "../base";
 import { type Host, isCurrentHost } from "../host";
+import { usePrivacy } from "../privacy";
 import { useSave } from "../save";
 import { strings } from "../strings";
-import { Button, Notice, type Tone, useKit } from "../ui";
+import { Notice, type Tone, useKit } from "../ui";
+import { Fold } from "./fold";
 
 const t = strings("usage.history", {
-  title: "Your history",
-  lead: "Moving to another computer? Save every request pluxy keeps to a file, then add that file to pluxy there. Usage counts the added requests.",
+  title: "Save or add history",
+  lead: "Keep a copy of your requests, or add those of another computer.",
   savedTo: {
     one: "Saved {count} request to {name}.",
     other: "Saved {count} requests to {name}.",
   },
+  hidden: "Names are hidden on screen only. The saved file has them.",
   save: "Save history",
   add: "Add history from a file",
   readFailed: "Could not read the history: {reason}",
@@ -152,7 +156,8 @@ export function historyRecords(text: string): { records: unknown[] } | { error: 
 export function UsageHistory(props: { onImported: () => void }) {
   const { host, unauthorized } = useKit();
   const saved = useSave();
-  const headingId = useId();
+  const p = usePrivacy();
+  const [wasSaved, setWasSaved] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const live = useRef(true);
   const [saving, setSaving] = useState(false);
@@ -230,6 +235,7 @@ export function UsageHistory(props: { onImported: () => void }) {
     const name = historyFileName();
     setSaveProgress(undefined);
     await saved.save(name, text, "application/x-ndjson");
+    setWasSaved(true);
     finish(host.saveFile ? undefined : { tone: "ok", text: t("savedTo", { count: events.length, name }) });
   };
 
@@ -299,35 +305,42 @@ export function UsageHistory(props: { onImported: () => void }) {
   };
 
   return (
-    <section class="usage-history" data-part="usage-history" aria-labelledby={headingId}>
-      <h2 id={headingId}>{t("title")}</h2>
-      <p class="usage-history-note">{t("lead")}</p>
-      <div class="usage-history-actions">
-        <Button onClick={save} busy={saving} disabled={busy}>
-          {t("save")}
-        </Button>
-        <Button onClick={() => input.current?.click()} busy={importView.busy} disabled={busy}>
-          {t("add")}
-        </Button>
-        <input
-          ref={input}
-          type="file"
-          accept=".jsonl,.json,application/json,application/x-ndjson"
-          hidden
-          onChange={(e) => {
-            const file = e.currentTarget.files?.[0];
-            e.currentTarget.value = "";
-            if (file) void importFile(file);
-          }}
-        />
+    <Fold part="usage-history" title={t("title")} about={t("lead")} open={busy || notice !== undefined}>
+      <div class="usage-history">
+        <div class="usage-history-actions">
+          <Button size="small" icon="download" onClick={save} busy={saving} disabled={busy}>
+            {t("save")}
+          </Button>
+          <Button
+            size="small"
+            icon="upload"
+            onClick={() => input.current?.click()}
+            busy={importView.busy}
+            disabled={busy}
+          >
+            {t("add")}
+          </Button>
+          <input
+            ref={input}
+            type="file"
+            accept=".jsonl,.json,application/json,application/x-ndjson"
+            hidden
+            onChange={(e) => {
+              const file = e.currentTarget.files?.[0];
+              e.currentTarget.value = "";
+              if (file) void importFile(file);
+            }}
+          />
+        </div>
+        {progress && (
+          <p class="usage-history-progress" role="status">
+            {progress}
+          </p>
+        )}
+        {saved.notice}
+        {wasSaved && p.on && <Notice tone="muted">{t("hidden")}</Notice>}
+        {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
       </div>
-      {progress && (
-        <p class="usage-history-progress" role="status">
-          {progress}
-        </p>
-      )}
-      {saved.notice}
-      {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
-    </section>
+    </Fold>
   );
 }

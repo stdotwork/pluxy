@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 
 	"github.com/stdotwork/pluxy/internal/configdoc"
@@ -20,13 +21,16 @@ const ManagementPrefix = server.ManagementPrefix + "/"
 func (c *Core) newManagement() *server.Management {
 	m := server.NewManagement(c.Config, c.creds, c.state)
 	m.Check = c.checks.result
-	m.TurnedOff = c.off.has
+	m.TurnedOff = c.off.when
 	m.TurnOff = c.setConfigAccountOff
 	m.ConfigFileOnly = c.configAccountsFileOnly
 	m.EditConfigAccount = c.editConfigAccount
 	m.ReadsOnlyQuota = c.readsOnlyQuota
+	m.CheckCallerNames = c.checkCallerNames
 	m.ProviderGap = c.lentProviders.gap
 	m.Shape = c.shapeOf
+	m.StaysHere = c.homeBound.staysHere
+	m.SendHome = c.homeBound.retry
 	m.Redactor = accountRedactor{c.redactor}
 	m.Keys, m.LocalKey = c.keys, c.localKey
 	return m
@@ -35,6 +39,7 @@ func (c *Core) newManagement() *server.Management {
 func (c *Core) Management() *server.Management {
 	m := c.newManagement()
 	m.AccountChanged = func(r *http.Request, before, after cred.Record) { c.accountChanged(m, r, before, after) }
+	m.KeepPanelSessions(filepath.Join(StateDir(c.opts.ConfigPath), "panel-sessions.json"))
 	manage.Register(m, c)
 	c.handleSetup(m)
 	c.handleTrust(m)
@@ -48,6 +53,7 @@ func (c *Core) Management() *server.Management {
 	c.handleAccounts(m)
 	c.handleRoute(m)
 	c.handleChains(m)
+	c.handleOutages(m)
 	c.handleConfig(m)
 	c.handleConfigHistory(m)
 	c.handleUsage(m)
@@ -56,6 +62,8 @@ func (c *Core) Management() *server.Management {
 	c.handleAppearance(m)
 	c.handlePieces(m)
 	c.handleGlance(m)
+	c.handleAlerts(m)
+	c.handleSpending(m)
 	c.handleRequests(m)
 	c.handleLink(m)
 	c.handleNetwork(m)
@@ -69,6 +77,16 @@ func (c *Core) ServedModels(ctx context.Context) []route.ServedModel {
 	s, release := c.acquire()
 	defer release()
 	return withoutNative(s.Router.ServedModels(ctx))
+}
+
+func (c *Core) modelsForTool(ctx context.Context, tool string) []route.ServedModel {
+	caller, _, err := c.callerNamed(tool)
+	if err != nil {
+		caller = route.Caller{Tools: []string{tool}}
+	}
+	s, release := c.acquire()
+	defer release()
+	return withoutNative(s.Router.ServedModelsTo(ctx, caller))
 }
 
 func withoutNative(models []route.ServedModel) []route.ServedModel {

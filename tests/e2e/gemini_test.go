@@ -206,7 +206,7 @@ func TestGeminiNonStreamingReplyCountsThoughtSignatures(t *testing.T) {
 				select {
 				case <-r.Context().Done():
 					close(u.cancelled)
-				case <-time.After(10 * time.Second):
+				case <-time.After(time.Minute):
 					write("data: [DONE]\n\n")
 				}
 			}

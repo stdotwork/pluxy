@@ -165,12 +165,6 @@ func NeedsNativeMinor(decls []Decl) bool {
 	})
 }
 
-func ReadsRequests(decls []Decl) bool {
-	return slices.ContainsFunc(decls, func(d Decl) bool {
-		return len(d.Fields) > 0 || d.Phase == protocol.HookPhaseReply || (d.Phase == protocol.HookPhaseRequest && d.Mode == protocol.HookTransform)
-	})
-}
-
 type Failure int
 
 const (
@@ -330,19 +324,19 @@ func (p *Package) call(ctx context.Context, h *Hook, call protocol.HookCall, bod
 			h.breaker.Abandon()
 		case err.Kind == TimedOut:
 			h.lat.add(time.Since(start))
+			h.breaker.Fail(p.now())
 			h.stats.timeouts.Add(1)
 			p.count(uipiece.CounterHookTimeouts)
-			h.breaker.Fail(p.now())
 		default:
-			h.stats.errors.Add(1)
 			h.breaker.Fail(p.now())
+			h.stats.errors.Add(1)
 		}
 		return outcome{reason: err.Error()}
 	}
 	h.lat.add(time.Since(start))
 	if why := p.invalid(h, res, out); why != "" {
-		h.stats.errors.Add(1)
 		h.breaker.Fail(p.now())
+		h.stats.errors.Add(1)
 		return outcome{reason: why}
 	}
 	h.breaker.Succeed()

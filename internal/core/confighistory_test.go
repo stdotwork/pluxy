@@ -57,7 +57,7 @@ func newHistoryHarness(t *testing.T) historyHarness {
 
 func (h historyHarness) mark(t *testing.T, who, value string) {
 	t.Helper()
-	err := h.core.writeConfigAs(who, "marker "+value, h.core.edit(func(d *configdoc.Doc) error {
+	err := h.core.writeConfig(who, nil, "marker "+value, h.core.edit(func(d *configdoc.Doc) error {
 		return d.Set(configdoc.String(value), "marker")
 	}))
 	if err != nil {

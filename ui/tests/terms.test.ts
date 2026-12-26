@@ -20,7 +20,7 @@ const BASELINE: { file: string; key: string; banned: string }[] = [
   { file: "ui/kit/pages/themes.tsx", key: "themes.notRead", banned: "Load" },
 ];
 
-const WHOLE_TEXT_ONLY = ["Active", "Ready"];
+const WHOLE_TEXT_ONLY = ["Active", "Serving"];
 
 export interface Rule {
   banned: string;
@@ -263,7 +263,7 @@ test("the glossary's English tables give banned terms to match", () => {
   expect(one("5h limit", "Your 5-hour limit is used")).toBe(0);
   expect(one("{n}h limit", "Resets after 12h limit")).toBe(1);
   expect(one("cooling", "The account is cooling")).toBe(1);
-  expect(one("cooling", "The account is cooling down")).toBe(0);
+  expect(one("cooling", "The account is paused")).toBe(0);
   expect(one("Credentials", "Stored credentials")).toBe(1);
   expect(one("Credentials", "Stored credential")).toBe(0);
   expect(one("Active", "Active")).toBe(1);

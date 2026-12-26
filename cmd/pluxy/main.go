@@ -31,6 +31,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/pages"
 	"github.com/stdotwork/pluxy/internal/panel"
 	"github.com/stdotwork/pluxy/internal/server"
+	"github.com/stdotwork/pluxy/internal/service"
 	"github.com/stdotwork/pluxy/internal/thismachine"
 )
 
@@ -45,7 +46,7 @@ func main() {
 	case len(args) > 0 && isHelpFlag(args[0]):
 		os.Exit(runHelp(args[1:], os.Stdout, os.Stderr, os.Getenv))
 	case len(args) == 0 && isInteractive(os.Stdin) && stdoutIsTerminal(os.Stdout):
-		welcome(os.Stdout)
+		os.Exit(runHere(os.Stdout, os.Stderr, os.Getenv))
 	case len(args) == 0 || strings.HasPrefix(args[0], "-"):
 		serve(args)
 	case args[0] == "serve":
@@ -59,7 +60,7 @@ func main() {
 	case args[0] == "mcp":
 		os.Exit(runMCP(args[1:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
 	case args[0] == completeWord:
-		os.Exit(runComplete(args[1:], os.Stdout))
+		os.Exit(runComplete(args[1:], os.Stdout, os.Getenv))
 	default:
 		os.Exit(runCLI(args, os.Stdout, os.Stderr, os.Getenv))
 	}
@@ -87,6 +88,7 @@ type serveOptions struct {
 	ownsListenFD bool
 	tries        []string
 	listen       listenFlag
+	kept         net.Listener
 	trial        *updateTrial
 }
 
@@ -305,13 +307,13 @@ func initListen(getenv func(string) string) (host string, port int, err error) {
 	return host, port, nil
 }
 
-func firstStart(configPath string, inHome, inherited bool, want listenFlag) (string, error) {
+func firstStart(configPath string, inHome, inherited bool, want listenFlag) (key string, wrote bool, err error) {
 	if _, err := os.Stat(configPath); !errors.Is(err, fs.ErrNotExist) {
-		return "", nil
+		return "", false, nil
 	}
 	if inHome {
 		if app, err := home.AppCoreConfig(os.Getenv); err == nil && exists(app) {
-			return "", fmt.Errorf("there is no config in pluxy's home, %s, and the desktop app keeps a pluxy of its own, with its own keys and accounts, at %s. "+
+			return "", false, fmt.Errorf("there is no config in pluxy's home, %s, and the desktop app keeps a pluxy of its own, with its own keys and accounts, at %s. "+
 				"A first start here would make a second pluxy beside it, so none was written. "+
 				"To run the app's core while the app is not running it: pluxy serve -config %s. To make a new, separate pluxy in pluxy's home: pluxy init",
 				configPath, app, quoteArg(app))
@@ -319,7 +321,7 @@ func firstStart(configPath string, inHome, inherited bool, want listenFlag) (str
 	}
 	host, port, err := initListen(os.Getenv)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	if want.host != "" {
 		host = want.host
@@ -329,26 +331,26 @@ func firstStart(configPath string, inHome, inherited bool, want listenFlag) (str
 	}
 	pagesListen, err := initPagesListen(os.Getenv)
 	if err != nil {
-		return "", err
+		return "", false, err
 	}
 	fc, err := core.WriteFirstConfigOn(configPath, host, port, pagesListen)
 	if errors.Is(err, fs.ErrExist) {
-		return "", nil
+		return "", false, nil
 	}
 	show := stderrShows(os.Stderr)
 	var refused *home.Refusal
 	if errors.As(err, &refused) {
-		return "", errors.New(refused.Text(show))
+		return "", false, errors.New(refused.Text(show))
 	}
 	if err != nil {
-		return "", fmt.Errorf("no config at %s, and a first one could not be written: %s", show(configPath), show(err.Error()))
+		return "", false, fmt.Errorf("no config at %s, and a first one could not be written: %s", show(configPath), show(err.Error()))
 	}
 	if inherited {
 		log.Printf("first start: wrote a new config, %s, serving on the inherited socket; its client key is in that file, and its management key only as a hash (pluxy key rotate-management --show-key --config %s makes a management key and shows it once)", fc.Path, quoteArg(fc.Path))
-		return "", nil
+		return "", true, nil
 	}
 	log.Printf("first start: wrote a new config, %s, listening on %s; its client key is in that file, and its management key only as a hash (pluxy key rotate-management --show-key --config %s makes a management key and shows it once)", fc.Path, fc.Listen, quoteArg(fc.Path))
-	return fc.ManagementKey, nil
+	return fc.ManagementKey, true, nil
 }
 
 func listeningLine(scheme, configured, bound string) string {
@@ -386,25 +388,24 @@ func setupTarget(local, configArg, listen string, moved bool) string {
 
 func firstKeyLines(panelBuilt bool, local, target, key string) []string {
 	rotate := "pluxy key rotate-management --show-key" + target
-	lines := []string{}
+	lines := []string{setupNextLine(panelBuilt, target)}
 	if panelBuilt {
-		lines = append(lines, fmt.Sprintf("first-run setup is not finished. Next: open %s%s in a browser and sign in with this management key: %s", local, panel.Prefix, key))
+		lines = append(lines, fmt.Sprintf("to open %s%s yourself, sign in with this management key: %s", local, panel.Prefix, key))
 	} else {
-		lines = append(lines, fmt.Sprintf("first-run setup is not finished. Next: run pluxy setup%s. The management key is: %s", target, key))
+		lines = append(lines, "the management key is: "+key)
 	}
-	lines = append(lines, fmt.Sprintf("the management key is shown only now and pluxy keeps only its hash; if it is lost, %s makes a new one", rotate))
-	if panelBuilt {
-		lines = append(lines, fmt.Sprintf("or set pluxy up from a terminal instead: run pluxy setup%s", target))
-	}
-	return lines
+	return append(lines, fmt.Sprintf("the management key is shown only now and pluxy keeps only its hash; if it is lost, %s makes a new one", rotate))
 }
 
 func setupStartLine(panelBuilt bool, local, configArg, listen string, moved bool) string {
-	target := setupTarget(local, configArg, listen, moved)
+	return setupNextLine(panelBuilt, setupTarget(local, configArg, listen, moved))
+}
+
+func setupNextLine(panelBuilt bool, target string) string {
 	if !panelBuilt {
 		return "first-run setup is not finished. Next: run pluxy setup" + target
 	}
-	return fmt.Sprintf("first-run setup is not finished. Next: open %s%s in a browser and sign in with a management key (pluxy key rotate-management --show-key%s makes one), or run pluxy setup%s", local, panel.Prefix, target, target)
+	return fmt.Sprintf("first-run setup is not finished. Next, in another terminal: run pluxy panel%s to finish it in your browser, or pluxy setup%s to finish it in the terminal", target, target)
 }
 
 func otherComputerLine(listen string, allowRemote bool, file string, secure bool) string {
@@ -574,12 +575,37 @@ func initConfig(args []string, stdout, stderr io.Writer, getenv func(string) str
 	return exitOK
 }
 
-func defaultBundled() string {
-	exe, err := os.Executable()
+func alreadyRuns(configPath string, byRule bool, err error) error {
+	t, _, answered := holderStatus(&invocation{ctx: context.Background(), getenv: os.Getenv}, configPath)
+	if !answered {
+		return err
+	}
+	stop := "pluxy stop"
+	if !byRule {
+		stop += " --config " + quoteArg(configPath)
+	}
+	return fmt.Errorf("this pluxy already runs at %s: %s stops it", t.url, stop)
+}
+
+var startedProgram, startedProgramFile = programAtStart()
+
+func programAtStart() (string, os.FileInfo) {
+	path, err := os.Executable()
 	if err != nil {
+		return "", nil
+	}
+	file, err := os.Stat(path)
+	if err != nil {
+		return path, nil
+	}
+	return path, file
+}
+
+func defaultBundled() string {
+	if startedProgram == "" {
 		return ""
 	}
-	return bundledBeside(exe)
+	return bundledBeside(startedProgram)
 }
 
 // os.Executable on macOS names the link the program was started through, such as the
@@ -596,9 +622,18 @@ func bundledBeside(program string) string {
 	return p
 }
 
+type eachWriter []io.Writer
+
+func (ws eachWriter) Write(p []byte) (int, error) {
+	for _, w := range ws {
+		_, _ = w.Write(p)
+	}
+	return len(p), nil
+}
+
 func run(o serveOptions) error {
 	for {
-		restart, err := runOnce(o)
+		restart, err := runOnce(&o)
 		if err != nil || !restart {
 			return err
 		}
@@ -607,7 +642,7 @@ func run(o serveOptions) error {
 	}
 }
 
-func runOnce(o serveOptions) (restart bool, err error) {
+func runOnce(o *serveOptions) (restart bool, err error) {
 	configPath, byRule, safeMode, watch, bundled, listenFD, tries := o.configPath, o.byRule, o.safeMode, o.watch, o.bundled, o.listenFD, o.tries
 	if bundled == "" {
 		bundled = defaultBundled()
@@ -615,7 +650,7 @@ func runOnce(o serveOptions) (restart bool, err error) {
 		bundled = abs
 	}
 	logs := logfile.New(core.LogsDir(configPath))
-	logOut := io.MultiWriter(os.Stderr, logs)
+	logOut := eachWriter{service.ProcessOutput(os.Stderr, configPath), logs}
 	log.SetOutput(logOut)
 	fmt.Fprintln(logOut, buildinfo.Line())
 	var ln net.Listener
@@ -632,23 +667,36 @@ func runOnce(o serveOptions) (restart bool, err error) {
 			log.Printf("config: %s, in this folder, was not used: pluxy serve -config config.json serves it", ignored)
 		}
 	}
-	firstKey, err := firstStart(configPath, byRule, ln != nil, o.listen)
+	firstKey, wroteConfig, err := firstStart(configPath, byRule, ln != nil, o.listen)
 	if err != nil {
 		if ln != nil {
 			ln.Close()
 		}
 		return false, err
 	}
-	program, _ := os.Executable()
-	c, err := core.Start(core.Options{ConfigPath: configPath, SafeMode: safeMode, Bundled: bundled, BundledDigest: buildinfo.BundledIndex, Logs: logs, Program: program})
+	if wroteConfig {
+		o.listen = listenFlag{}
+	}
+	c, err := core.Start(core.Options{ConfigPath: configPath, SafeMode: safeMode, Bundled: bundled, BundledDigest: buildinfo.BundledIndex, Logs: logs, Program: startedProgram, ProgramFile: startedProgramFile})
 	if err != nil {
 		if ln != nil {
 			ln.Close()
+		}
+		var inUse *cred.InUseError
+		if errors.As(err, &inUse) {
+			return false, alreadyRuns(configPath, byRule, err)
 		}
 		var store *cred.OpenError
 		var config *core.ConfigError
 		if !safeMode && !errors.As(err, &store) && !errors.As(err, &config) {
 			err = fmt.Errorf("%w (start with -safe-mode to run without extensions)", err)
+		}
+		if errors.As(err, &config) && core.HasLastGood(configPath) {
+			repair := "pluxy repair"
+			if !byRule {
+				repair += " --config " + quoteArg(configPath)
+			}
+			err = fmt.Errorf("%w. To put back the last settings that worked: %s", err, repair)
 		}
 		return false, err
 	}
@@ -668,7 +716,11 @@ func runOnce(o serveOptions) (restart bool, err error) {
 	}
 
 	if ln == nil {
-		if ln, err = listen(listenAddress(cfg.Listen, o.listen), -1); err != nil {
+		addr := listenAddress(cfg.Listen, o.listen)
+		if ln, err = listenAgain(o.kept, addr); err != nil {
+			if core.PortInUse(err) {
+				err = portTaken(&invocation{ctx: context.Background(), getenv: os.Getenv}, configPath, addr, "start pluxy again", err)
+			}
 			return false, err
 		}
 	}
@@ -698,7 +750,7 @@ func runOnce(o serveOptions) (restart bool, err error) {
 	mux.Handle(strings.TrimSuffix(panel.Prefix, "/"), ui)
 	mux.Handle(panel.Prefix, ui)
 	mux.Handle("GET /{$}", http.RedirectHandler(panel.Prefix, http.StatusFound))
-	mux.Handle("/", server.NewHandler(c, c.Bindings()))
+	mux.Handle("/", c.ProvesLocalKey(server.NewHandler(c, c.Bindings())))
 	tlsConfig, err := cfg.TLSConfig()
 	if err != nil {
 		ln.Close()
@@ -769,12 +821,31 @@ func runOnce(o serveOptions) (restart bool, err error) {
 	c.SetListeners(listeners)
 	o.trial.serving(ln.Addr().String(), tlsConfig != nil)
 	c.SetCanRestart(listenFD < 0 || o.ownsListenFD)
+	if listenFD < 0 || o.ownsListenFD {
+		go reportStartsWithComputer(ctx, c, os.Getenv, absPath(configPath))
+	}
 	if len(tries) > 0 {
 		go tryOnStart(ctx, c, tries)
 	}
 	go func() { errc <- pagesSrv.Serve(pagesLn) }()
-	var update *restartPlan
+	drain := 10 * time.Second
 	stopAsked := false
+	quiet := func() bool {
+		if !waitQuiet(ctx, c, restartQuietWait) {
+			stopAsked = ctx.Err() == nil
+			return false
+		}
+		drain = restartDrain
+		return true
+	}
+	var update *restartPlan
+	updateTo := func(r core.Restart) {
+		kept := listeners.keep(listeners.listener(c.ListenAddr(), ln))
+		update = planRestart(r, *o, kept)
+		if r.Exit {
+			kept.Close()
+		}
+	}
 	select {
 	case err := <-errc:
 		return false, err
@@ -783,21 +854,34 @@ func runOnce(o serveOptions) (restart bool, err error) {
 		stopAsked = true
 	case <-c.RestartAsked():
 		log.Print("restart asked for through the management API")
-		restart = true
+		restart = c.RestartMoves() || quiet()
 	case <-ctx.Done():
 	case r := <-c.UpdateRestartAsked():
-		if waitQuiet(ctx, c, restartQuietWait) {
-			update = planRestart(r, o, listeners.listener(c.ListenAddr(), ln))
+		if quiet() {
+			updateTo(r)
+		} else {
+			log.Print("pluxy runs the new version when it starts again")
+		}
+	}
+	if restart {
+		select {
+		case r := <-c.UpdateRestartAsked():
+			restart = false
+			updateTo(r)
+		default:
+			if r, ok := c.RestartIntoReplaced(); !ok {
+				o.kept = listeners.keep(listeners.listener(c.ListenAddr(), ln))
+			} else if restart = false; c.RestartMoves() {
+				update = planRestart(r, *o, nil)
+			} else {
+				updateTo(r)
+			}
 		}
 	}
 	if !restart {
 		o.trial.stopped()
 	}
 	log.Print("shutting down")
-	drain := 10 * time.Second
-	if update != nil {
-		drain = restartDrain
-	}
 	if stopAsked {
 		waitIdle(c, drain)
 		stopCore()
@@ -812,6 +896,10 @@ func runOnce(o serveOptions) (restart bool, err error) {
 	pagesSrv.Close()
 	if update != nil {
 		return false, update
+	}
+	if restart && ctx.Err() != nil {
+		o.trial.stopped()
+		return false, nil
 	}
 	return restart, nil
 }

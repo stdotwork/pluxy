@@ -1,0 +1,580 @@
+# Your home and its devices
+
+Link the pluxy on each of your computers to one pluxy that holds your accounts, usually on a machine
+that runs all day. That pluxy is **your home**; the others are its **devices**.
+
+A linked device:
+
+- uses your home's sign-ins and API keys, and sends its requests straight to the providers, not
+  through your home;
+- accepts your home's client keys by default, so a coding tool can use one key across computers;
+- routes the way your home does: your home's routing settings, fallback chains, model names and
+  extensions apply on every device;
+- sends your home a usage record of each request, so your home's usage covers every computer.
+
+Each device keeps the rest of its own settings, such as its address, logs and updates.
+
+## Give a guest temporary access
+
+On the home, open **Devices** and choose **Guest access** (under **More actions** on a phone).
+Enter a name, choose a duration from one hour to one week and tick the accounts to share.
+Choose **Create guest key**. Give the guest the key privately and the address of your pluxy
+over [HTTPS or Tailscale](remote-access.md). They use both in their coding tool. Their requests
+go through your pluxy. There is no need to link their computer or give them a provider sign-in.
+
+Anyone holding the key can use the selected accounts until it expires. Usage counts against your
+plan and may cost money. There is no spending cap. For a shorter visit, choose **End access** beside
+the key. That stops new requests here. Running requests can finish, and an offline linked computer
+may still accept the key until it reconnects or the key expires.
+
+The list includes temporary keys with selected accounts created in **Tools** too. Use the name
+and masked key to tell them apart. See [A key for someone else](accounts.md#a-key-for-someone-else)
+for command-line controls and how to extend access.
+
+## Update linked computers
+
+On each computer you want to update from home, open **Devices** and choose **Allow updates from home**
+or run `pluxy link updates allow`. This applies to the current link only. Choose **Stop updates from
+home** or run `pluxy link updates deny` to refuse future requests. Computers that use the desktop app,
+a package manager or a container still update the way you installed them.
+
+On the home, open **Devices** and expand the count of computers behind to see versions and what each
+one needs. Choose a computer and **Update pluxy**, or use **Update all** for the online computers
+that are ready. From the command line, use `pluxy device update laptop` and check progress with
+`pluxy device show laptop`. An offline computer gets no queued update.
+
+Each computer checks the latest release itself, verifies the signature and download, then restarts
+after requests finish. If the new version exits during its first minute, pluxy restores the previous
+version on the next start. A service starts it again automatically. If you run pluxy by hand, start
+it again yourself. Check **Updates** there before retrying a version that went back.
+
+## Check a computer
+
+Select a computer in **Devices**. **Last report** shows the account and extension states it last
+sent, including why an account stopped working. A tool found pointing to pluxy reports its name,
+identifier and connection state. Tool settings, paths and key values stay on that computer.
+A connected tool may still fail to send a request. **Last 24 hours** shows failures by client key
+label. **See failed requests** opens just that computer’s failures in Requests.
+
+If a request failed, expand the account count under **Last report**. Open a linked account by
+name to manage it on the home. When a sign-in has expired there, follow the sign-in link. Choose
+**Test from home** to check whether the home can use the account. A check can use quota or
+cost money. If it works here, look at **See failed requests** for the model or tool that failed
+on the other computer. Accounts managed on that computer need attention there.
+
+If a provider is missing, use **Try again now** when offered. An unverified extension needs someone
+at the computer to review it. A tool pointing to an old address needs reconnecting in Tools there.
+
+## Choose accounts for a group
+
+With four computers including the home, **Devices** shows **New group**. Name the group, select
+the computers and tick the accounts they can use. A new group starts with none. If you have API
+keys, **Select subscriptions only** picks the current subscriptions. **All accounts** includes
+API keys and future additions. Saving replaces the choices on every selected computer.
+
+Under **Tool keys from home**, **All keys** includes new and guest keys. Pick **Choose keys** and
+tick only the ones you want accepted on these computers. Leave them all off to accept no client
+keys from home. Give each tool its own key in **Tools** if you want to choose them separately.
+Anyone with a key can use it from another app. Local keys and quota keys are unaffected.
+
+For a large group, search by computer name and select all shown. Clearing the search keeps your
+choices. In the full computer list, search for the group name to see its members.
+
+Open the group to change its members or accounts. A computer belongs to at most one group. Uncheck
+it or change its own accounts to take it out. Uncheck everyone to dissolve the group. Computers
+leaving the group keep their last account and tool key choices. Offline computers catch up when they reconnect.
+
+On the home, give the complete member list and account list each time. For example,
+`pluxy device group work laptop,office work-claude,work-codex` puts two computers in **work**.
+Use `none` or `all` instead of account IDs to lend none or all. Use `pluxy device group work - none`
+to dissolve the group. Check each member with `pluxy device show laptop`.
+
+Add `--tool-keys none`, `--tool-keys all` or `--tool-keys id,id` with IDs from `pluxy key list`.
+Omit it to keep the group's current key choices. When adding a computer that already accepts
+only selected keys, make the choice explicit. A group can have just one computer.
+
+These rules control lending. They cannot revoke a key already copied or limit direct access to
+the home through a separate client key.
+
+## Roles
+
+Every pluxy starts **standalone**. It becomes a home when the first device links to it, and a device
+when it links to a home. A pluxy is never both: a device cannot take link requests, and a home with
+devices, join codes or waiting requests cannot link to another home.
+
+| | Becomes one with | Keeps |
+| --- | --- | --- |
+| Your home | `pluxy device add`, once a device joins or is approved | `state/devices.json`: each device and the SHA-256 of its link token |
+| Device | `pluxy link`, once your home lets it in | `state/home-link.json`: your home's address and the device's link token, readable by your user only |
+
+## Before you start
+
+Your home must be [reachable from the device](remote-access.md). A new pluxy listens only on its own
+computer, so `pluxy device add` makes no join code until you do one of these on your home:
+
+```bash
+pluxy settings set listen=0.0.0.0:7589   # listen on your network
+pluxy network share tailscale            # or share it on your tailnet
+```
+
+A device sends its link token over `https` to any address. It uses plain `http` only to this
+computer, to a local network address (`10.x`, `172.16.x` to `172.31.x`, `192.168.x`, IPv6 ULA and
+link-local), or to a tailnet address while Tailscale runs on the device with its own network
+interface (not in userspace networking). Any other plain `http` address is refused. Use plain `http`
+only on a network you trust: anyone who can read the traffic can read the token.
+
+## Link with a join code
+
+A join code links a computer with nothing to approve. On your home:
+
+```bash
+pluxy device add
+```
+
+It prints `pluxy link pxj_...`. Run that line on the device within 10 minutes and the device is
+linked.
+
+For several computers, make one code for all of them:
+
+```bash
+pluxy device add --computers 30 --for 12h    # on your home
+pluxy link - < join-code.txt                 # on each computer, reading the code from a file
+```
+
+A code links one computer in 10 minutes by default. `--computers` takes up to 1000 (the code then
+lasts an hour) and `--for` up to 30 days. `pluxy link -` reads the code from standard input, which
+keeps it out of your shell history.
+
+Whoever has a join code can link a computer that then uses your accounts, so treat it like a
+password. Your home shows it once and keeps only its hash. `pluxy device list` shows the codes still
+valid and which devices joined with each. `pluxy device code revoke <id>` ends a code early;
+computers it already linked stay linked. A code survives a restart of your home.
+
+## Link by approving a request
+
+Without a code, the device asks and you approve on your home. Open your home for requests:
+
+```bash
+pluxy device add
+```
+
+This also takes link requests for 10 minutes (`--for` up to 1 hour; `pluxy device close` stops it
+early) and prints your home's addresses, best first. On the device, give one of them:
+
+```bash
+pluxy link http://192.168.1.20:7589
+```
+
+An address is `http://host:port`, `https://host[:port]`, or a bare `host[:port]`, which means `http`
+on port 7589. Both computers then show the same **match phrase**, such as `amber-otter-maple`. Check
+that the phrases match, then approve on your home:
+
+```bash
+pluxy device list                        # waiting requests and their match phrases
+pluxy device approve amber-otter-maple
+```
+
+`pluxy link` waits for the answer and prints `linked to your home, <name>`. Ctrl-C withdraws the
+request. `pluxy device decline <match>` turns one down. A request not answered within 10 minutes, or
+before your home restarts, expires. With `--no-wait`, `pluxy link` prints the phrase and returns;
+`pluxy link status` shows the result later.
+
+Anyone who can reach your home while it takes requests can ask, which is why the phrase matters. The
+home keeps at most 16 waiting requests, 4 from one address. Requests that come through a proxy on the
+home, such as its Tailscale share, all show `127.0.0.1` as their address unless the proxy is in
+`trusted_proxies`.
+
+A request from a computer with the same core id as a linked device says so (`replaces` in
+`pluxy device list`). Approving it moves the link to the new computer and unlinks the old one.
+
+### Accounts already on the device
+
+Accounts the device had before it linked stay its own. On a terminal, `pluxy link` lists them and asks
+which to give to your home. Elsewhere, say it with a flag:
+
+```bash
+pluxy link pxj_... --move-accounts all            # or none, or account IDs: work,personal
+```
+
+The command waits up to 30 seconds and says what became of each account. It exits 6 when one stays on
+the device, with the reason, and 7 when your home has not confirmed one yet. The link stays either way.
+To give accounts later, run it again with your home's address, or see
+[Accounts you add on a device](#accounts-you-add-on-a-device).
+
+### When linking fails
+
+`pluxy link` and **Devices** say what keeps the computers apart, as far as the device can tell:
+
+| It says | Do this |
+| --- | --- |
+| Your home's computer answers, but pluxy does not | Start pluxy on your home, and check the port |
+| A firewall most likely blocks pluxy | Wake your home if it sleeps. Then let pluxy's port through: `sudo ufw allow 7589/tcp`, or allow pluxy in the firewall of macOS or Windows |
+| Your home's computer is not on this network now | Turn it on. If it is on, the network keeps its computers apart: use Tailscale |
+| The computers are on different networks | Join the same network, not a guest Wi-Fi, or share your home [through Tailscale](remote-access.md#through-tailscale) |
+| The join code ran out or is used up | Make another with `pluxy device add` |
+
+## Find your home without an address
+
+`pluxy link` with no address looks for homes on the machines of your tailnet. It lists each home with its name, machine, address and whether it takes
+link requests, and asks which one to link to. It can take up to about 25 seconds.
+
+It finds a home that serves on port 7589, or through `pluxy network share tailscale` (ports 80, 443,
+8080 or 8443). A home on another port is not found: give its address. If two machines answer as the
+same home, both are listed and marked; one is a copy of the other, so check which is yours.
+
+Tailscale in userspace networking cannot reach the tailnet from this computer, so the search finds
+nothing there. Run Tailscale with its own network interface, or give your home's address.
+
+## In the panel and the desktop app
+
+**Devices** shows your home in the middle of its computers, each with the coding tools it ran in the last
+24 hours, joined to the AI services it uses. A line gets thicker with more requests, and a tool's mark moving
+along it is a request running now. A thin grey line is a connection without requests. A dark screen is a
+computer that is offline, and a warning sign on one needs a look. pluxy picks a laptop, desktop or server
+from the computer's name and system.
+
+- On your home, **Add a computer** goes from start to finish. If no other computer can reach this pluxy
+  yet, it offers your local network or Tailscale and sets up the one you pick. It then shows the command
+  to run on the device, and says when that computer has joined, which accounts it can use and what is
+  left to do. Until then, **It does not work** covers a firewall, two different networks and a code that
+  ran out.
+- A computer that asks to link shows on **Overview** and **Devices** with its match phrase, to approve or
+  decline there, and marks **Devices** in the sidebar. The page also lists the join codes still valid.
+- Select a computer to rename it, choose the accounts it may use, see its requests by tool, see what is
+  wrong and how to fix it, or unlink it. Select an AI service to see which computers use it, and which of
+  its accounts cannot be lent.
+- With more than eight computers, the picture keeps the busiest and those with a problem, and a list below
+  it holds them all, to filter by state or name.
+- On a device, **Link to your home** takes a join code or an address, and lists the homes pluxy finds. Once
+  linked, the map shows the same computers as on your home, to look at but not change, without their
+  accounts, keys or models. A home that gives a computer only chosen accounts does not show it the
+  others, and an older pluxy at your home cannot. While your home cannot be reached, the page says
+  what still works here and takes a new address.
+
+On first launch, the desktop app offers **On this computer, as a device of my home**, which starts
+pluxy and opens Link to your home.
+
+## Name a device
+
+A device takes the name of its computer, or the one given with `pluxy link --name`. No two computers
+of a home share a name: the second `macbook-air` becomes `macbook-air-2`. To give one another name,
+rename it in Devices, or on your home:
+
+```bash
+pluxy device rename macbook-air-2 studio
+```
+
+## What a device gets from its home
+
+### Accounts
+
+Your home lends each device every sign-in and API key it holds that is turned on and whose provider can
+lend it, unless you [choose which](#choose-what-a-device-gets). Accounts written in your home's config
+file are not lent. The device gets a credential that can make calls but cannot renew itself; only the
+home renews sign-ins, so a refresh token is never used in two places.
+
+Lent accounts show as `from home` in `pluxy account list`, with the same public ID as on your home.
+A device can turn a lent account off and on, but cannot sign in to, edit or remove it: do that on the
+home. Account settings travel as your home has them, so a `base_url` or proxy only your home can reach
+does not work on the device.
+
+### Providers
+
+When a lent account's provider is not installed on the device, the device installs it by itself, at
+your home's version, when the package comes with pluxy or the device sees it as
+[verified](extensions.md#trust). That is so when it links, and when you later add an account of a new
+provider to your home. A failed install is tried again after 15 seconds, then less and less often, up to every
+10 minutes, and when the device reconnects.
+
+A provider nobody has verified, such as one your home installed from a URL, waits for you at the device,
+because it would run there as you. In **Devices** on the device, select **Look at them and install** to
+see what each may do first, or run `pluxy link providers` there.
+
+**Devices** on both computers shows how each missing provider gets on, and why one cannot be
+installed. On your home, **Try again now** or `pluxy device providers <device>` asks the device to try at
+once. Until its provider runs, the account shows `no_provider` on the device, and
+the panel says it once for all the accounts it concerns.
+
+Some accounts cannot be lent, such as an Antigravity sign-in with no Google Cloud project, or a
+sign-in that needs signing in again. `pluxy device list` on your home lists them with the reason.
+
+### Choose what a device gets
+
+For a computer you trust less, or to keep work and personal accounts apart, choose its accounts on the
+home before it links, so it never holds the others. On the Devices page, pick **Only some accounts**
+as you add a computer, or **Only chosen** before you approve one. A linked computer's details have the
+same choice. Or run:
+
+```bash
+pluxy device add --accounts work-claude                         # for each computer that joins with the code
+pluxy device approve amber-otter-maple --accounts work-claude   # for a computer that asks
+pluxy device accounts laptop work-claude,work-codex             # later: only these
+pluxy device accounts laptop none
+pluxy device accounts laptop all                                # every account again
+```
+
+An account the device loses is removed there at once, or when it next connects. The command lists the
+keys it had that keep working until you replace them at the provider. An account you add to your home
+later is not among the chosen ones until you name it. The choice stays when the device links again,
+unless you removed the device in between or it joins with another code that has its own list.
+
+Such a device also gets no trace of the other accounts: only the fallback chain steps, model names and
+provider extensions that go with its accounts, and your home's keys without their labels. Your home takes
+no accounts from it.
+
+The choice covers what your home sends. A key of your home still works on your home itself, subject to
+its own limits, for anyone who can reach your home. Give the tools on that computer a key made there (`pluxy key add`).
+
+### Keys
+
+The device accepts your home's allowed client keys and quota keys as well as its own. Your home sends only a
+hash of each key, so the device cannot show the key itself. `pluxy key list` on the device lists the
+home's keys as `from home`. Rename or remove them on your home; the device refuses to.
+
+Agent keys are not shared.
+
+### Accounts and keys with a limit
+
+[Who may use an account](accounts.md#who-may-use-an-account) is set on your home and followed on every
+device. A tool's name means that tool on any computer, so an account kept for Codex serves Codex on each
+of them. A key's end and accounts count on the devices too, for the accounts your home lends: the key opens
+none of the device's own accounts when it has a list.
+
+A device whose pluxy is too old to follow a limit does not get what has one: your home does not send it
+accounts with a rule or keys with an end or a list, and `pluxy devices` and Computers say how many it is
+missing. Update pluxy there to get them. An account with a rule moves to a home only when your home can
+follow it.
+
+Do not go back to an older pluxy on a computer that holds such accounts or keys: it does not know the
+limits and ignores them.
+
+### Settings your home manages
+
+| Setting | Owner on a device |
+| --- | --- |
+| `routing` (strategy, session affinity, retries, waits, cooldowns, timeouts, fallback chains) | Your home |
+| Model names: `extensions.<id>.model_alias` and `extensions.<id>.excluded_models` | Your home |
+| Installed extensions, their versions, and which are turned on | Your home (extensions only the device has stay its own) |
+| `client_keys`, `quota_keys` | Both: your home's work beside the device's |
+| Everything else: `listen`, `tls`, `management_key`, `proxy_url`, `logs`, `usage`, `update`, `packages`, `tools`, `agent_keys`, `agent_pause`, prices, appearance | Device |
+
+The device applies your home's settings on top of its own config file and never writes them into
+it. Changing a managed setting on the device (`pluxy settings set routing.strategy=fill-first`,
+`pluxy chain set`, `pluxy ext enable`, and the same in the panel, where such rows say "Managed on your home") is refused
+with a message that names your home. Change it on your home and the device follows. The one exception:
+you can install an extension your home runs and the device lacks. While your home is
+offline, the device keeps routing with the last settings it got.
+
+The device runs the version of each extension your home runs. If it cannot get that version (for
+example, a bundled extension while the two run different pluxy versions), it keeps its own and retries
+every 10 minutes; update pluxy on one side so both match. `pluxy ext pin` stays the device's own
+choice. When your home removes an extension, the device turns it off but keeps it installed. It stays on
+while an account of the device's own uses it, and so does the add-on of a coding tool: disconnecting
+Claude Code on your home leaves it connected on the device.
+
+### Usage
+
+The device sends your home one record per request: model, account, tokens, cost, timing and outcome,
+never a prompt, reply, header, key or client address. Records wait on the device while your home is
+offline and are sent when it reconnects. On your home, `pluxy usage --by device` and
+`pluxy usage events --device <name>` read them. Request logs stay on the device.
+
+## While your home is offline
+
+A device keeps serving with the credentials it already has. When a lent token expires, or the
+provider refuses it, the device asks your home for a new one. If none comes, the account shows
+`waiting_for_home` and requests go to other accounts. A request that only such an account could
+serve waits up to 9 seconds while your home may still answer, then gets a 503 with `Retry-After: 10` and
+the code `waiting_for_home`.
+
+After either computer slept, the device finds its home again within seconds of waking. A device whose
+clock is wrong still uses the accounts it is lent; its log says by how much the two clocks differ.
+
+`pluxy link status` shows the connection (`online`, `connecting` or `offline`), since when, the last
+error, and the accounts that are not at your home.
+
+## When your home's address changes
+
+A device remembers the address you gave, the addresses your home reports, and the last few that
+worked, and tries all of them when it reconnects. If your home moved and none of them work, give the
+new one:
+
+```bash
+pluxy link https://new-address:7589
+```
+
+On a linked device this keeps the link and only updates the address. If a different pluxy answers
+there, nothing changes.
+
+## Accounts you add on a device
+
+A sign-in or API key you add on a linked device goes to your home by itself. Your home then holds the
+account and lends it back, so it works on the device and on every other one. While your home is offline,
+or while a move is not possible, the account works on the device alone; `pluxy account list` says why,
+and the device tries again by itself.
+
+To keep an account on the device, add it with `--only-here`. Change your mind later with:
+
+```bash
+pluxy account set <account> only_here=false   # send it to your home by itself
+pluxy account set <account> only_here=true    # keep it here, if it has not gone yet
+pluxy account move-to-home <account>          # move it now and say how that went
+```
+
+**Move to your home** on the account's page in the panel moves it now too. These stay on the device until
+you send them: accounts it had before it linked, ones brought over from CLIProxyAPI, and ones that had
+not gone yet when an earlier link ended.
+
+A move needs:
+
+- your home online, letting this device have [every account](#choose-what-a-device-gets);
+- the account turned on, with a sign-in that works;
+- an `https` address, or plain `http` to this computer or an encrypted tailnet address, not to a home
+  network;
+- no setting that points at the device itself, such as a `base_url` of `localhost:11434`. Change it
+  to an address your home can reach, or clear it.
+
+If your home already has the same account, it keeps whichever sign-in is newer, so only one is ever
+renewed.
+
+If the move was sent but your home's answer was lost, the move is **pending**: the account shows
+`moving`, is not renewed on the device, and the device sends the move again every 5 minutes and when it
+next connects to that home. While a move is pending you cannot replace the account's API key; edits to
+other settings can be lost when the move finishes, so check them on your home afterwards. A new sign-in
+to the account, linking to another home, or taking over as home cancels a pending move. An account that
+goes to your home by itself is then sent again with the new sign-in.
+
+## Unlink
+
+On your home, remove a device:
+
+```bash
+pluxy device remove <name or ID>
+```
+
+Its link token stops working, and a device that is online is told at once. If the join code it linked
+with still works, pluxy revokes that code, so the device cannot come back with it. The command lists the
+lent accounts whose credentials still work after the device is gone (API keys, setup-tokens, and
+long-lived tokens). Replace those at the provider, then in pluxy with
+`pluxy account set <id> api_key=-`. Short-lived tokens expire by themselves.
+
+On the device:
+
+```bash
+pluxy unlink
+```
+
+The device tells your home to forget it and goes back to standalone. It drops your home's accounts,
+keys and settings at once, and its own settings apply again. Usage records not yet sent stay in the
+device's own usage, and reach your home if you link the device to it again. If your home does not answer within 5
+seconds, the device unlinks anyway, and your home
+lists it until you remove it there. `pluxy unlink` also withdraws a request still waiting.
+
+## Move your home to another computer
+
+Both computers must be on, and reach each other over `https` or an encrypted tailnet address: pluxy
+does not send sign-ins over plain `http` on a local network. In **Devices**:
+
+1. On the computer that is to be your home, select your old home in the picture, then **Make this pluxy the
+   home** and **It still works**. It unlinks and shows a join code for all your computers. If it was
+   not linked, choose **Add a computer** instead.
+2. On your old home, open **Move, back up or restore**, choose **Move your home** and paste the code. pluxy first checks that your new home
+   answers, and says what will change. Then your old home links to the new one and hands over its
+   sign-ins. If linking fails, nothing changes.
+3. On every other computer, paste the same code.
+
+In a terminal, run `pluxy device add --computers <n>` on your new home, `pluxy home move <code>` on the
+old one, and `pluxy link <code>` on the others.
+
+Without an encrypted way between the two, you can still move your home, and sign in again on the new one.
+
+## Replace a home that is gone
+
+Devices never renew lent sign-ins by themselves, even when your home is gone: providers that rotate
+refresh tokens would sign the account out. So another computer has to become your home. In **Devices**
+on that computer, choose **Make this pluxy your home**, then:
+
+- **It is gone, and I have a copy of its sign-ins:** pick the copied folder. pluxy checks every record
+  first and changes nothing if one is refused. It then unlinks from your old home and takes each sign-in
+  as its own, under the same ID. If it stops partway, run it again. A sign-in your old home renewed
+  after the copy was made asks for a new sign-in. The command is
+  `pluxy home take-over <backup folder>`.
+- **It is gone, and I have no copy:** pluxy unlinks, and **Devices** lists the accounts to sign in to
+  again.
+
+Restore the backup on just one computer. If the old home cannot answer, the new one waits for
+you to choose **Keep this home** (`pluxy home keep`) before renewing the restored sign-ins.
+Keep the old one off until you have updated pluxy there. Once you have chosen a home, use its
+join code on the other computers.
+
+To have a copy ready, open **Move, back up or restore** in **Devices** on your home: **Keep a copy of the sign-ins** shows the folder to
+copy (`credentials` beside its config, unless `credentials_dir` says otherwise). Whoever has the copy
+can use your accounts.
+
+## What the other computers show meanwhile
+
+| What happened | A linked computer shows | Do this on it |
+| --- | --- | --- |
+| Your home is away | **Cannot reach** your home. Its tools keep working until a sign-in runs out | Nothing: it reconnects by itself |
+| Your home moved | **Your home moved**, with the name of the new one. Its tools have no lent accounts until it links | Paste your new home's join code |
+| It was off while your home moved | That your old home unlinked it, once it is back on | Paste your new home's join code |
+| Your home is gone and another took its place | **Cannot reach** your old home | Paste your new home's join code there, then **Switch to your new home** |
+
+## When the old home comes back
+
+A linked computer that takes over tells the old home to stop renewing sign-ins. If the old home is
+off, the new one keeps trying after you confirm the choice. You can still use an access token that
+works while renewals are paused.
+
+After a restart, the old home waits for the computers that had access to all its accounts to check
+in. It also asks if one has been out of touch for 15 minutes or its clock looks wrong. A computer
+with a restored backup and no such devices asks again after a restart. Check **Devices** or
+`pluxy status` on the computer that paused.
+
+- **Use the new home** if another computer took over. Paste its join code here
+  (`pluxy home move <code>`). The new home keeps the more recent sign-in and lends it back.
+- **Keep this home** (`pluxy home keep`) only if this is the one computer that should renew these
+  sign-ins. Make sure any other copy stays stopped. Two disconnected copies cannot check each
+  other's choice, and renewing on both can sign you out.
+
+Update both computers before restoring. An older version may be unable to pause, or leave the home
+without saying whether it took over. In that case pluxy may ask you to confirm the home even after
+an ordinary unlink.
+
+Settings, client keys, usage and [which accounts each device gets](#choose-what-a-device-gets) do not
+move with your home. Your new home keeps its own, and lends every device every account until you choose
+again. A tool that used a key made on your old home needs one from your new home, unless it runs on the
+old home itself.
+
+## Troubleshooting
+
+- **Two computers with one core id.** Each pluxy's core id comes from `state/account-key`. Clones of
+  one disk image share it, and the second cannot join while the first is online. Leave
+  `state/account-key` out of images. A container that will not come back should run `pluxy unlink`
+  when it stops.
+- **A join code is refused as an address.** pluxy refuses text that looks like part of a join code
+  where an address is expected, so a broken paste never leaks the code to a name server. Paste the
+  whole code. A host name with capitals that looks like a code (such as `Adams-MacBook-Pro-14-inch`)
+  works when typed in lower case.
+- **A link file was damaged, for example by a full disk or a power cut.** Your home keeps a copy of its
+  list of devices (`state/devices-copy.json`), and a device keeps a copy of its link
+  (`state/home-link-copy.json`). Each puts a damaged file back from its copy when it starts, so every
+  device stays linked with the accounts it may use. `pluxy status` and `pluxy glance` on your home say
+  that it happened. If your home's list and its copy are both damaged, your home keeps the damaged file as
+  `state/devices-damaged.json` and starts a new list. For two weeks it tells each device linked before
+  that it lost its list, so the device keeps its link and says so in `pluxy link status`. Run
+  `pluxy unlink` on that device, then link it again. Deleting `state/devices.json` unlinks every
+  device.
+- **Your home may not read `state/devices.json`,** for example because another user owns it. Your home
+  answers every link call with 503 and refuses device commands, its devices keep trying, and
+  `pluxy status` names the file to fix.
+- **You went back to an older pluxy on your home.** A version that cannot limit a device to chosen
+  accounts lends it every account for as long as it runs. The limits, names and join codes return
+  when you update again.
+- **Devices through the Tailscale share show `127.0.0.1`.** The share is a proxy on your home, and
+  your home cannot tell the devices behind it apart. Their wrong keys also share one count, except
+  where Tailscale runs as root.
+
+How linking works on the wire, and every file each side keeps, is in
+[internals/home-link.md](../internals/home-link.md). The management API calls behind these commands
+are in [management-api.md](../reference/management-api.md#devices-and-network).

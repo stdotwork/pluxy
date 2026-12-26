@@ -213,3 +213,9 @@ test("points out of order are drawn in time order", async () => {
   expect(m.text()).toContain("Latest, ");
   expect(m.text()).toContain("5-hour 20%");
 });
+
+test("a pool with no readings links to Accounts", async () => {
+  const m = await mount({ ...chartPiece([]), source: "quota.pool", shape: "meters", data: { items: [] } });
+  expect(m.text()).toContain("No quota readings yet.");
+  expect(all(m.root, "a").some((a) => attr(a, "href") === "#/accounts")).toBe(true);
+});

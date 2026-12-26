@@ -29,6 +29,12 @@ func (m *Manager) SetSharing(on bool) {
 	m.wakeSharedLocked()
 }
 
+func (m *Manager) RenewSharedNow() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.wakeSharedLocked()
+}
+
 func (m *Manager) wakeSharedLocked() {
 	if m.shareWake == nil {
 		return
@@ -64,11 +70,7 @@ func (m *Manager) renewAtFor(r Record) int64 {
 		return at
 	}
 	latest := exp - int64(shareLead/time.Second)
-	issued := r.IssuedAt
-	if issued.IsZero() {
-		issued = r.UpdatedAt
-	}
-	if issued := issued.Unix(); issued < exp {
+	if issued := r.Issued().Unix(); issued < exp {
 		latest = max(latest, issued+(exp-issued)/2)
 	}
 	if at == 0 || latest < at {
@@ -97,6 +99,10 @@ func (m *Manager) renewShared() {
 	}
 }
 
+func (m *Manager) paused(r Record) bool {
+	return m.guard != nil && r.Credential.RefreshToken != "" && m.guard.RenewalPause(r.SignInOrigin()) != ""
+}
+
 func (m *Manager) renewDueShared() (time.Duration, bool) {
 	if !m.Sharing() {
 		return 0, false
@@ -109,7 +115,7 @@ func (m *Manager) renewDueShared() (time.Duration, bool) {
 	}
 	var started []string
 	for _, rec := range shared {
-		if !rec.Usable() || !m.due(rec) {
+		if !rec.Usable() || !m.due(rec) || m.paused(rec) {
 			continue
 		}
 		log.Printf("credentials: account %s: renewing the sign-in it shares with devices in the background (expires %s)",
@@ -132,7 +138,7 @@ func (m *Manager) renewDueShared() (time.Duration, bool) {
 
 func (m *Manager) nextSharedRenewal(id string, now time.Time) (time.Time, bool) {
 	rec, ok := m.store.Get(id)
-	if !ok || !rec.Usable() || !m.Refreshable(rec) {
+	if !ok || !rec.Usable() || !m.Refreshable(rec) || m.paused(rec) {
 		return time.Time{}, false
 	}
 	at := now

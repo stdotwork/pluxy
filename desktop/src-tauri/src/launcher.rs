@@ -709,7 +709,7 @@ pub fn settings(app: &AppHandle, notice: bool) -> Result<Value, String> {
 static START: Mutex<Option<Submenu<Wry>>> = Mutex::new(None);
 
 pub fn tray_menu(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
-    let menu = Submenu::with_id(app, "launch-start", "Start…", true)?;
+    let menu = Submenu::with_id(app, "launch-start", "Start a coding tool", true)?;
     *START.lock().unwrap() = Some(menu.clone());
     refresh_tray(app);
     Ok(menu)

@@ -263,15 +263,26 @@ func (c *Core) InstallUpload(ctx context.Context, body io.Reader, req InstallReq
 	return c.commit(staged, req, true)
 }
 
+func (c *Core) alreadyInstalled(p packages.Installed, staged *packages.Staged) bool {
+	if p.Version != staged.Version || p.Trial != staged.Trial || p.SHA256 != staged.SHA256 || !p.From().Same(staged.Source) {
+		return false
+	}
+	fp, err := host.Fingerprint(p.Manifest(c.pkgDir))
+	return err == nil && fp == p.Fingerprint
+}
+
 func (c *Core) commit(staged *packages.Staged, req InstallRequest, checkHome bool) (PackageView, error) {
 	id := staged.ID
-	if checkHome {
-		if err := c.refuseHomePackage(id); err != nil {
-			staged.Discard()
-			return PackageView{}, err
-		}
-	}
 	old, had := c.cur.Load().pkgs[id]
+	same := had && c.alreadyInstalled(old, staged)
+	if home, on := c.homePackageState(id); checkHome && home != "" && (had || !on) {
+		staged.Discard()
+		if same && on && old.Enabled && !req.Replace {
+			v, _ := c.packageView(id)
+			return v, nil
+		}
+		return PackageView{}, &homePackageError{id: id, home: home}
+	}
 	if had && req.Trial && !old.Trial {
 		staged.Discard()
 		return PackageView{}, fmt.Errorf("%w: %s %s is installed from %s, so it cannot be tried: a trial would stand in for the installed copy until core stops. Remove it first to try another copy, or install that copy with replace to keep it",
@@ -288,12 +299,12 @@ func (c *Core) commit(staged *packages.Staged, req InstallRequest, checkHome boo
 			return PackageView{}, fmt.Errorf("%w: %s %s is installed with digest %s; %s now gives %s. Remove it first, or ask to replace it",
 				packages.ErrRefused, id, old.Version, old.SHA256, staged.Source.String(), staged.SHA256)
 		}
-		if fp, err := host.Fingerprint(old.Manifest(c.pkgDir)); err == nil && fp == old.Fingerprint && old.SHA256 == staged.SHA256 && old.From().Same(staged.Source) {
+		if same {
 			staged.Discard()
 			if old.Tier != staged.Tier || old.Signer != staged.Signer {
 				old.Tier, old.Signer = staged.Tier, staged.Signer
 				c.reloading.Lock()
-				err := c.transact(true, "recording the trust of "+id, func(st packages.State) { st[id] = old }, nil, nil)
+				err := c.changePackages("recording the trust of "+id, func(st packages.State) { st[id] = old }, nil)
 				c.reloading.Unlock()
 				if err != nil {
 					return PackageView{}, fmt.Errorf("%w: %v", manage.ErrNotStarted, err)
@@ -322,11 +333,11 @@ func (c *Core) commit(staged *packages.Staged, req InstallRequest, checkHome boo
 	}
 	strict := map[string]bool{id: p.Enabled}
 	c.reloading.Lock()
-	err = c.transact(true, "installing "+id+" "+p.Version, func(st packages.State) { st[id] = p }, strict, nil)
+	err = c.changePackages("installing "+id+" "+p.Version, func(st packages.State) { st[id] = p }, strict)
 	recorded, disabled := err == nil, false
 	if err != nil && !had && p.Enabled {
 		p.Enabled = false
-		recorded = c.transact(true, "installing "+id+" "+p.Version+" disabled", func(st packages.State) { st[id] = p }, nil, nil) == nil
+		recorded = c.changePackages("installing "+id+" "+p.Version+" disabled", func(st packages.State) { st[id] = p }, nil) == nil
 		disabled = recorded
 	}
 	c.reloading.Unlock()
@@ -379,7 +390,7 @@ func (c *Core) Keep(id string) (PackageView, error) {
 		return PackageView{}, err
 	}
 	c.reloading.Lock()
-	err = c.transact(true, "keeping "+id+" "+p.Version, func(st packages.State) { st[id] = p }, map[string]bool{id: p.Enabled}, nil)
+	err = c.changePackages("keeping "+id+" "+p.Version, func(st packages.State) { st[id] = p }, map[string]bool{id: p.Enabled})
 	c.reloading.Unlock()
 	if err != nil {
 		staged.Discard()
@@ -420,7 +431,7 @@ func (c *Core) setEnabled(id string, enabled bool) (PackageView, error) {
 		p.Enabled = enabled
 		verb := map[bool]string{true: "enabling ", false: "disabling "}[enabled]
 		c.reloading.Lock()
-		err := c.transact(true, verb+id, func(st packages.State) { st[id] = p }, map[string]bool{id: enabled}, nil)
+		err := c.changePackages(verb+id, func(st packages.State) { st[id] = p }, map[string]bool{id: enabled})
 		c.reloading.Unlock()
 		if err != nil {
 			return PackageView{}, fmt.Errorf("%w: %v", manage.ErrNotStarted, err)
@@ -467,7 +478,7 @@ func (c *Core) removePackage(id string, onlyTrial, checkHome bool) error {
 		return fmt.Errorf("%w: package %s is no longer on trial, so it stays installed", packages.ErrConflict, id)
 	}
 	c.reloading.Lock()
-	err := c.transact(true, "removing "+id, func(st packages.State) { delete(st, id) }, nil, nil)
+	err := c.changePackages("removing "+id, func(st packages.State) { delete(st, id) }, nil)
 	c.reloading.Unlock()
 	if err != nil {
 		return fmt.Errorf("%w: %v", manage.ErrNotStarted, err)

@@ -6,7 +6,6 @@ import (
 	"log"
 	"maps"
 	"net/http"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -21,7 +20,7 @@ import (
 const signedTimesFileName = "signedtimes.json"
 
 func newSignedTimes(stateDir string) *packages.SignedTimes {
-	file := &stateFile{path: filepath.Join(stateDir, signedTimesFileName), version: 1, what: "registry signing times"}
+	file := newStateFile[map[string]packages.SignedAt](stateDir, signedTimesFileName, "registry signing times", "pluxy no longer knows how old a list of extensions may be")
 	var loaded map[string]packages.SignedAt
 	file.load(&loaded)
 	return packages.NewSignedTimes(loaded, func(seen map[string]packages.SignedAt) { file.save(seen) })
@@ -213,7 +212,7 @@ func (c *Core) revokeLocked(from packages.Source, ix *packages.Index) error {
 	}
 	cur := c.cur.Load().pkgs
 	c.reloading.Lock()
-	err := c.transact(true, "revoking packages", func(st packages.State) {
+	err := c.changePackages("revoking packages", func(st packages.State) {
 		for id, why := range revoked {
 			p := st[id]
 			if p.Version != cur[id].Version {
@@ -232,7 +231,7 @@ func (c *Core) revokeLocked(from packages.Source, ix *packages.Index) error {
 			p.Previous = &prev
 			st[id] = p
 		}
-	}, nil, nil)
+	}, nil)
 	c.reloading.Unlock()
 	for _, why := range previous {
 		if err != nil {

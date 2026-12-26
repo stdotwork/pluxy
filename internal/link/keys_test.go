@@ -30,6 +30,7 @@ func TestWhichLeasesOutliveTheLink(t *testing.T) {
 }
 
 func TestRemovingADeviceListsTheKeysItWasSent(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	now := time.Now()
@@ -90,6 +91,7 @@ func (p *pair) recorded(t *testing.T, id, print string) {
 }
 
 func TestAReplacedKeyTheDeviceWasSentIsListedOnceAsTheNewOne(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	account := []json.RawMessage{json.RawMessage(`{"id":"openai-1"}`)}
@@ -110,6 +112,7 @@ func TestAReplacedKeyTheDeviceWasSentIsListedOnceAsTheNewOne(t *testing.T) {
 }
 
 func TestAKeyReplacedWhileTheDeviceWasOfflineIsNotListed(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	account := []json.RawMessage{json.RawMessage(`{"id":"openai-1"}`)}
@@ -128,6 +131,7 @@ func TestAKeyReplacedWhileTheDeviceWasOfflineIsNotListed(t *testing.T) {
 }
 
 func TestAKeyOfAnAccountRemovedFromTheHomeIsStillListed(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	p.home.Lend([]json.RawMessage{json.RawMessage(`{"id":"openai-1"}`)}, nil, []LentKey{apiKey("openai-1", "aaa")})
@@ -137,7 +141,7 @@ func TestAKeyOfAnAccountRemovedFromTheHomeIsStillListed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Keys) != 1 || got.Keys[0].ID != "openai-1" || !strings.Contains(got.Keys[0].Why, "removed from the home") {
+	if len(got.Keys) != 1 || got.Keys[0].ID != "openai-1" || !strings.Contains(got.Keys[0].Why, "removed from your home") {
 		t.Fatalf("Remove listed %+v, want the key, with why it says the account was removed from the home", got.Keys)
 	}
 }

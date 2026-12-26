@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { goTo, openPanel, signIn, useCore } from "./support";
+import { goTo, nav, openPanel, signIn, useCore, viewTabs } from "./support";
 
 const core = useCore();
 
@@ -58,7 +58,7 @@ test("pluxy's log follows new lines, filters, downloads and clears", async ({ pa
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Logs");
-  await expect(tab(page, "pluxy's log")).toHaveAttribute("aria-selected", "true");
+  await expect(viewTabs(page).getByRole("tab")).toHaveText(["All requests", "Request logs", "pluxy's log"]);
   const log = pluxyLog(page);
   await expect(log.locator('[data-part="log-line"]').first()).toBeVisible();
   await expect(log).toHaveAttribute("tabindex", "0");
@@ -93,23 +93,36 @@ test("pluxy's log follows new lines, filters, downloads and clears", async ({ pa
   await page.clock.fastForward(6000);
   expect(reads.length).toBe(paused);
 
-  await expect(page.getByLabel("Show", { exact: true }).locator("option")).toHaveText([
-    "All lines",
-    "Warnings",
-    "Errors",
-  ]);
+  const show = page.getByRole("group", { name: "Show", exact: true });
+  const all = show.getByRole("radio", { name: "All", exact: true });
+  const warnings = show.getByRole("radio", { name: "Warnings", exact: true });
+  await expect(show.getByRole("radio")).toHaveCount(3);
+  for (const [i, name] of ["All", "Warnings", "Errors"].entries()) {
+    await expect(show.getByRole("radio").nth(i)).toHaveAccessibleName(name);
+  }
+  await expect(all).toBeChecked();
+  await all.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(warnings).toBeChecked();
+  await expect(warnings).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await expect(all).toBeChecked();
   await page.getByLabel("Find in log").fill("config revision");
   await expect(log.locator('[data-part="log-line"]').first()).toContainText("config revision");
-  await page.getByLabel("Show", { exact: true }).selectOption("warn");
+  await warnings.check();
+  await expect(warnings).toBeChecked();
   await expect(log.locator('[data-part="log-line"]')).toHaveCount(0);
   await expect(log).toContainText("No lines match.");
-  await page.getByLabel("Show", { exact: true }).selectOption("");
+  await all.check();
+  await expect(all).toBeChecked();
   const expected = (
     await log.locator('[data-part="log-line"]').evaluateAll((lines) =>
       lines.map((line) => {
-        const text = line.textContent ?? "";
         const stamp = line.querySelector("time");
-        return stamp ? `[${stamp.title}${text.slice(text.indexOf("]"))}` : text;
+        const message = line.querySelector(".log-msg")?.textContent ?? "";
+        const level = line.getAttribute("data-level") ?? "";
+        const tag = level ? `[${level.padEnd(5)}] ` : "";
+        return stamp ? `[${stamp.title}] ${tag}${message}` : (line.textContent ?? "");
       }),
     )
   ).join("\n");
@@ -125,13 +138,58 @@ test("pluxy's log follows new lines, filters, downloads and clears", async ({ pa
   await page.getByLabel("Find in log").fill("");
 
   await page.getByRole("button", { name: "Clear log", exact: true }).click();
-  await expect(page.getByText("Deletes pluxy's log. Failed requests stay.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Deletes pluxy's log. Request logs stay.", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   expect((await core.mgmt<{ lines: string[] }>("GET", "/logs")).body.lines.length).toBeGreaterThan(0);
   await page.getByRole("button", { name: "Clear log", exact: true }).click();
   await page.getByRole("button", { name: "Yes, clear", exact: true }).click();
   await expect(log.locator('[data-part="log-line"]')).toHaveCount(0);
   expect((await core.mgmt<{ lines: string[] }>("GET", "/logs")).body.lines).toEqual([]);
+});
+
+test("a long log draws older lines as they are scrolled to, without moving the one being read", async ({
+  page,
+}) => {
+  const line = (n: number) =>
+    `[2026-12-01 10:00:00.000] [info ] line ${n} ${"word ".repeat(n % 7 === 0 ? 60 : 3)}`;
+  let next = 3000;
+  await page.route(/\/v0\/management\/logs(\?|$)/, (route) => {
+    const first = !route.request().url().includes("after=");
+    const lines = first ? Array.from({ length: next }, (_, i) => line(i)) : [line(next++)];
+    return route.fulfill({ json: { lines, "line-count": lines.length, "latest-timestamp": next } });
+  });
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Logs");
+  const log = pluxyLog(page);
+  const rows = log.locator('[data-part="log-line"]');
+  await expect(rows.last()).toContainText(/line 30\d\d/);
+  expect(await rows.count()).toBeLessThan(250);
+  const atEnd = () => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+  await expect.poll(atEnd).toBeLessThan(2);
+
+  const drawn = await rows.count();
+  const middle = await log.evaluate((el) => {
+    el.scrollTop = 40;
+    const box = el.getBoundingClientRect();
+    const row = [...el.children].find((x) => x.getBoundingClientRect().top >= box.top) as HTMLElement;
+    row.id = "read-here";
+    return row.getBoundingClientRect().top;
+  });
+  await expect.poll(() => rows.count()).toBeGreaterThan(drawn + 100);
+  const here = page.locator("#read-here");
+  expect(Math.abs(((await here.boundingBox())?.y ?? -99) - middle)).toBeLessThan(2);
+  const count = await rows.count();
+  await expect.poll(() => rows.count(), { timeout: 8000 }).toBeGreaterThan(count);
+  expect(Math.abs(((await here.boundingBox())?.y ?? -99) - middle)).toBeLessThan(2);
+
+  await log.focus();
+  await page.keyboard.press("Home");
+  await expect(rows.first()).toContainText("line 0 ");
+  await expect.poll(() => log.evaluate((el) => el.scrollTop)).toBe(0);
+  await page.keyboard.press("End");
+  await expect.poll(atEnd).toBeLessThan(2);
+  await expect.poll(() => rows.count()).toBeLessThan(250);
 });
 
 test("a log that is not written to a file leads to the setting, or turns it on", async ({ page }) => {
@@ -145,7 +203,7 @@ test("a log that is not written to a file leads to the setting, or turns it on",
     "#/settings/logging",
   );
   await page.getByRole("link", { name: "Logging settings", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 2, name: "pluxy's log", exact: true })).toBeInViewport();
+  await expect(page.getByRole("heading", { level: 2, name: "Logs", exact: true })).toBeInViewport();
   await expect(
     page.getByRole("switch", { name: "Write pluxy's log to a file", exact: true }),
   ).not.toBeChecked();
@@ -162,7 +220,7 @@ test("failed requests: the list, a request's log, and the log of a trace ID", as
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Logs");
-  await tab(page, "Failed requests").click();
+  await tab(page, "Request logs").click();
   const row = page.locator('[data-part="item"]').filter({ hasText: trace });
   await expect(row).toContainText("v1-chat-completions");
   await row.getByRole("button", { name: "v1-chat-completions" }).click();
@@ -193,36 +251,39 @@ test("failed requests: the list, a request's log, and the log of a trace ID", as
 
 test("a trace ID in the address opens that request's log, with file logging off", async ({ page }) => {
   expect((await core.mgmt("PATCH", "/settings", { logs: { to_file: false } })).status).toBe(200);
-  await openPanel(page, core, `/panel/#/settings/logging/log/${trace}`);
+  await openPanel(page, core, `/panel/#/failed-requests/${trace}`);
   await signIn(page, core);
-  await expect(tab(page, "Failed requests")).toHaveAttribute("aria-selected", "true");
+  await expect(tab(page, "Request logs")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByLabel("Trace ID", { exact: true })).toHaveValue(trace);
   await expect(page.getByRole("complementary", { name: `Details: ${trace}` })).toContainText(
     "=== REQUEST INFO ===",
   );
-  await goTo(page, "Home");
+  await goTo(page, "Overview");
   await page.evaluate((id) => {
-    location.hash = `#/settings/logging/log/${id}`;
+    location.hash = `#/logs/${id}`;
   }, trace);
+  await expect(page).toHaveURL(new RegExp(`#/failed-requests/${trace}$`));
   await expect(page.getByRole("complementary", { name: `Details: ${trace}` })).toContainText(
     `Trace ID: ${trace}`,
   );
-  await expect(page.locator('[data-part="settings-link"][href="#/settings/logging"]')).toHaveAttribute(
+  await expect(nav(page).getByRole("link", { name: "Requests", exact: true })).toHaveAttribute(
     "aria-current",
     "page",
   );
 });
 
 test("a trace with no log says what pluxy keeps and where to switch more on", async ({ page }) => {
-  await openPanel(page, core, `/panel/#/settings/logging/log/${UNKNOWN_TRACE}`);
+  await openPanel(page, core, `/panel/#/failed-requests/${UNKNOWN_TRACE}`);
   await signIn(page, core);
   const detail = page.getByRole("complementary", { name: `Details: ${UNKNOWN_TRACE}` });
   await expect(detail).toContainText(
-    "No log is kept for this request. pluxy keeps logs of its latest failed requests, and of every request only while Log every request is on.",
+    "No log is kept for this request. pluxy keeps logs of its latest requests that failed at an account, and of every request only while Log every request is on.",
   );
   await detail.getByRole("link", { name: "Logging settings", exact: true }).click();
   await expect(page).toHaveURL(/#\/settings\/logging$/);
-  await expect(page.getByRole("switch", { name: "Log every request", exact: true })).toBeInViewport();
+  const requestLog = page.getByRole("switch", { name: "Log every request", exact: true });
+  await expect(requestLog).toBeInViewport();
+  await expect(requestLog).toBeFocused();
 });
 
 test("a request log with long lines scrolls inside its frame", async ({ page }) => {
@@ -235,7 +296,7 @@ test("a request log with long lines scrolls inside its frame", async ({ page }) 
   expect(answered.status).toBe(200);
   const id = answered.headers.get("X-CPA-TRACE-ID") as string;
   await answered.text();
-  await openPanel(page, core, `/panel/#/settings/logging/log/${id}`);
+  await openPanel(page, core, `/panel/#/failed-requests/${id}`);
   await signIn(page, core);
   await expect(page.getByRole("complementary", { name: `Details: ${id}` })).toContainText(
     "=== REQUEST INFO ===",
@@ -276,7 +337,9 @@ for (const theme of THEMES) {
           );
           const main = document.querySelector("main");
           return [
-            ...document.querySelectorAll<HTMLElement>("main .btn, header .btn, main select, main input"),
+            ...document.querySelectorAll<HTMLElement>(
+              "main .btn, header .btn, main .b-button, main .b-select, main select, main input",
+            ),
           ]
             .filter((b) => b.getBoundingClientRect().height > 0)
             .filter((b) => b.getBoundingClientRect().height < control - 0.5)
@@ -300,7 +363,7 @@ for (const theme of THEMES) {
         await fits(page);
         await shot(page, "logs-clearing");
         await page.getByRole("button", { name: "Cancel", exact: true }).click();
-        await tab(page, "Failed requests").click();
+        await tab(page, "Request logs").click();
         await expect(page.locator('[data-part="item"]').filter({ hasText: trace })).toBeVisible();
         await fits(page);
         await shot(page, "logs-failed");

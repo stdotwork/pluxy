@@ -2,12 +2,15 @@ import { afterEach, expect, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { type Account, api, type RouteLeftOut, type RoutePlan, type RouteStep } from "../kit/api";
 import type { CoreSettings } from "../kit/api/settings";
+import { resetWhen } from "../kit/base/meter";
 import type { CallOptions, Host, Method, Reply } from "../kit/host";
 import { RoutingPage } from "../kit/pages/routing";
 import { RoutingRulesPage } from "../kit/pages/routingRulesPage";
 import { forgetWindows } from "../kit/parts";
+import { clockText } from "../kit/time";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+import { RefreshFrame } from "./refreshFrame";
 import { SETTINGS_SCHEMA } from "./settingsSchema";
 
 afterEach(() => {
@@ -114,7 +117,13 @@ async function mount(answers: Answers = {}, view: "order" | "rules" = "order") {
   } as unknown as Kit;
   const page = await mountIn(
     <KitContext.Provider value={kit}>
-      {view === "rules" ? <RoutingRulesPage /> : <RoutingPage />}
+      {view === "rules" ? (
+        <RoutingRulesPage />
+      ) : (
+        <RefreshFrame>
+          <RoutingPage />
+        </RefreshFrame>
+      )}
     </KitContext.Provider>,
   );
   const changes = () => calls.filter((c) => c.method !== "GET").map((c) => ({ ...c }));
@@ -129,6 +138,52 @@ const byLabel = (root: FakeNode, tag: string, label: string) => {
   return found;
 };
 const text = (root: FakeNode, tag: string) => all(root, tag).map((n) => n.textContent);
+const hasClass = (n: FakeNode, name: string) => (attr(n, "class") ?? "").split(" ").includes(name);
+const combobox = (root: FakeNode, label: string) => {
+  const found = all(root, "button").find(
+    (b) => attr(b, "role") === "combobox" && attr(b, "aria-label") === label,
+  );
+  if (!found) throw new Error(`no combobox labelled ${label}`);
+  return found;
+};
+const shownOptions = (root: FakeNode) => all(root, "div").filter((d) => attr(d, "role") === "option");
+async function choose(root: FakeNode, label: string, option: string) {
+  const box = combobox(root, label);
+  await act(async () => {
+    box.dispatchEvent(new Event("click"));
+  });
+  const found = shownOptions(root).find((d) => d.textContent === option);
+  if (!found) throw new Error(`no option ${option} in ${label}`);
+  await act(async () => {
+    found.dispatchEvent(new Event("click"));
+  });
+  expect(attr(box, "aria-expanded")).toBe("false");
+  expect(box.textContent).toBe(option);
+}
+async function optionsOf(root: FakeNode, label: string) {
+  const box = combobox(root, label);
+  await act(async () => {
+    box.dispatchEvent(new Event("click"));
+  });
+  const shown = shownOptions(root).map((d) => d.textContent);
+  await act(async () => {
+    box.dispatchEvent(new Event("click"));
+  });
+  return shown;
+}
+const chainsShown = (root: FakeNode) =>
+  all(root, "div")
+    .filter((n) => attr(n, "data-part") === "fallback")
+    .map((f) => ({
+      asked: all(f, "span").find((n) => hasClass(n, "fallback-ask"))?.textContent,
+      steps: all(f, "span")
+        .filter((n) => attr(n, "class") === "fallback-chip")
+        .map((chip) => {
+          const model = all(chip, "span").find((n) => hasClass(n, "fallback-chip-model"))?.textContent;
+          const detail = all(chip, "span").find((n) => hasClass(n, "fallback-chip-detail"))?.textContent;
+          return detail ? `${model} (${detail})` : model;
+        }),
+    }));
 const editors = (root: FakeNode) =>
   all(root, "form").filter((n) => attr(n, "data-part") === "fallback-editor");
 
@@ -179,78 +234,35 @@ test("when nothing can be read the page says so once, with core's error under De
 test("one section that cannot be read says so beside the others that work", async () => {
   const page = await mount({ "GET /chains": hiccup });
   expect(page.text()).toContain("Could not read the fallbacks.");
-  expect(text(page.root, "h3")).toContain("Claude");
+  expect(page.text()).toContain("How pluxy chooses");
   expect(page.text()).not.toContain("No fallbacks yet");
 });
 
 test("with no accounts the order says to add one first, and links to the page that does", async () => {
   const page = await mount({ "GET /accounts": ok({ accounts: [] }) });
   expect(page.text()).toContain("No accounts yet.");
-  expect(page.text()).toContain("Add an account first, then choose here which one pluxy uses first.");
+  expect(page.text()).toContain(
+    "Add an account first. Then this page shows which one pluxy uses first, and why.",
+  );
   const add = all(page.root, "a").find((a) => a.textContent === "+ Add an account");
   expect(add && attr(add, "href")).toBe("#/add-account");
 });
 
-test("when every provider has one account there is nothing to order, and it says so", async () => {
-  const page = await mount({
-    "GET /accounts": ok({ accounts: [account("a"), account("g", { extension: "pluxy/gemini" })] }),
-  });
-  expect(page.text()).toContain("Every provider has one account, so there is nothing to order yet.");
-  expect(page.text()).not.toContain("One account each");
-});
+const configKeys = (root: FakeNode) =>
+  all(root, "span").flatMap((n) => (attr(n, "class") === "setting-name" ? [attr(n, "title")] : []));
 
-test("providers with one account are named in one line under the order of the others", async () => {
-  const page = await mount();
-  expect(page.text()).toContain("One account each, so nothing to order: Gemini.");
-  expect(text(page.root, "h4")).toEqual(["First"]);
-  expect(page.text()).toContain("Priority 0");
-});
-
-test("Rules groups the rules in five sections, keeps More closed, and links Subscriptions and API keys to Order & fallbacks", async () => {
-  const page = await mountRules();
-  expect(text(page.root, "h2")).toEqual([
-    "Choosing an account",
-    "When an account fails",
-    "When every account is out",
-    "While an answer is on its way",
-    "Replies",
-  ]);
-  const more = all(page.root, "details").find((d) => text(d, "summary")[0] === "More");
-  expect(more).toBeDefined();
-  expect(more && attr(more, "open")).toBeUndefined();
-  for (const name of [
-    "Accounts to try per round",
-    "Rest after an AI service error (seconds)",
-    "Pause an AI service after this many failures in a row",
-    "Tries at one AI service per round",
-    "Most tries per request",
-  ])
-    expect(more?.textContent).toContain(name);
-  expect(page.text()).toContain("Read each account's limits again after (minutes)");
-  expect(page.text()).toContain("Say in replies how pluxy routed them");
-  expect(more?.textContent).not.toContain("Prefixed accounts answer only prefixed names");
-  expect(page.text()).toContain("How a group shares requests");
-  expect(page.text()).toContain("Keep a conversation on one account");
-  expect(page.text()).toContain("Subscriptions and API keys");
-  const openOrder = all(page.root, "a").find((a) => a.textContent === "Open Order & fallbacks");
-  expect(openOrder && attr(openOrder, "href")).toBe("#/settings/routing");
-});
-
-test("Rules rows show JSON or YAML config keys matching the file format", async () => {
+test("Rules rows carry JSON or YAML config keys matching the file format", async () => {
   const json = await mountRules();
-  expect(json.text()).toContain("routing.strategy");
-  expect(json.text()).toContain("routing.session_affinity.enabled");
-  expect(json.text()).toContain("routing.disable_cooling");
-  expect(json.text()).toContain("routing.request_retry");
-  expect(json.text()).toContain("routing.max_wait_ms");
-  expect(json.text()).toContain("routing.max_accounts");
-  expect(json.text()).toContain("routing.transient_error_cooldown_ms");
-  expect(json.text()).toContain("routing.quota_response_mode");
-
+  for (const key of [
+    "routing.disable_cooling",
+    "routing.pause_provider_after",
+    "routing.nonstream_keepalive_ms",
+    "routing.timeouts.total_ms",
+  ])
+    expect(configKeys(json.root)).toContain(key);
   const yaml = await mountRules({ "GET /config": ok({ format: "yaml", hash: "x", content: "" }) });
-  expect(yaml.text()).toContain("routing.session-affinity");
-  expect(yaml.text()).toContain("routing.cooldown.disable-cooling");
-  expect(yaml.text()).toContain("routing.retry.request-retry");
+  expect(configKeys(yaml.root)).toContain("routing.cooldown.disable-cooling");
+  expect(configKeys(yaml.root)).toContain("routing.retry.request-retry");
 });
 
 test("the provider pause, tries per AI service and waiting-answer rules show core's values and send theirs", async () => {
@@ -259,12 +271,6 @@ test("the provider pause, tries per AI service and waiting-answer rules show cor
   const tries = byLabel(page.root, "input", "Tries at one AI service per round");
   const keepalive = byLabel(page.root, "input", "Keep a waiting answer open (seconds)");
   expect([pause.value, tries.value, keepalive.value]).toEqual(["5", "3", "15"]);
-  for (const key of [
-    "routing.pause_provider_after",
-    "routing.max_provider_attempts",
-    "routing.nonstream_keepalive_ms",
-  ])
-    expect(page.text()).toContain(key);
 
   await enter(pause, "0");
   await enter(tries, "1.5");
@@ -295,10 +301,10 @@ test("with a config.yaml the rules a config.yaml cannot hold are shown turned of
     expect(row && attr(row, "data-disabled")).toBe("");
     expect(row?.textContent).toContain("Your settings file is a CLIProxyAPI config.yaml");
   }
-  const strategyRow = all(page.root, "div").find(
-    (d) => attr(d, "data-part") === "setting-row" && d.textContent.includes("How a group shares requests"),
+  const retries = all(page.root, "div").find(
+    (d) => attr(d, "data-part") === "setting-row" && d.textContent.includes("Extra rounds"),
   );
-  expect(strategyRow && attr(strategyRow, "data-disabled")).toBeUndefined();
+  expect(retries && attr(retries, "data-disabled")).toBeUndefined();
 });
 
 test("upstream time limits show defaults when absent and saved values when set", async () => {
@@ -307,8 +313,6 @@ test("upstream time limits show defaults when absent and saved values when set",
   const idle = byLabel(defaults.root, "input", "Longest pause while an answer is coming in (seconds)");
   const total = byLabel(defaults.root, "input", "Longest total time for an answer (seconds)");
   expect([header.value, idle.value, total.value]).toEqual(["60", "300", "600"]);
-  for (const key of ["routing.timeouts.header_ms", "routing.timeouts.idle_ms", "routing.timeouts.total_ms"])
-    expect(defaults.text()).toContain(key);
   await defaults.unmount();
 
   const saved = await mountRules({
@@ -370,12 +374,6 @@ test("with a config.yaml the upstream time limit rows are shown turned off, sayi
     expect(row && attr(row, "data-disabled")).toBe("");
     expect(row?.textContent).toContain("Your settings file is a CLIProxyAPI config.yaml");
   }
-});
-
-test("a core on Soonest reset first shows that choice and its sentence", async () => {
-  const page = await mountRules({ "GET /settings": ok(settings({ strategy: "soonest-reset" })) });
-  expect(page.text()).toContain("Soonest reset first");
-  expect(page.text()).toContain("Spends the limit that resets soonest first, so less of it goes unused.");
 });
 
 test("Rest an account after it fails sends the inverse of disable-cooling", async () => {
@@ -475,10 +473,10 @@ test("a rule that core refuses goes back to the saved value with core's message"
   const page = await mountRules({
     "PATCH /settings": { status: 400, error: { code: "bad", message: "no such strategy" } },
   });
-  const box = toggle(page.root, "Keep a conversation on one account");
+  const box = toggle(page.root, "Rest an account after it fails");
   await flip(box);
   expect(page.text()).toContain("no such strategy");
-  expect(box.checked).toBe(false);
+  expect(box.checked).toBe(true);
 });
 
 test("a number rule that core refuses keeps the typed text with core's message", async () => {
@@ -522,9 +520,17 @@ test("fallbacks are lines of the model asked for and its steps in order", async 
       ],
     }),
   });
-  expect(page.text()).toContain(
-    "claude-opus-4-7 → claude-opus-4-7 (Claude, API keys) → gpt-5.5 (ChatGPT (Codex)) → g (Gemini, only g1)",
-  );
+  expect(chainsShown(page.root)).toEqual([
+    {
+      asked: "claude-opus-4-7",
+      steps: [
+        "claude-opus-4-7",
+        "claude-opus-4-7 (Claude, API keys)",
+        "gpt-5.5 (ChatGPT (Codex))",
+        "g (Gemini, only g1)",
+      ],
+    },
+  ]);
 });
 
 test("the fallback editor lets each step pick an account kind and sends it on save", async () => {
@@ -550,16 +556,8 @@ test("the fallback editor lets each step pick an account kind and sends it on sa
   await act(async () => {
     step2Model.dispatchEvent(new Event("input"));
   });
-  const step2Provider = byLabel(page.root, "select", "Provider, step 2");
-  step2Provider.value = "pluxy/claude";
-  await act(async () => {
-    step2Provider.dispatchEvent(new Event("change"));
-  });
-  const step2Kind = byLabel(page.root, "select", "Account kind, step 2");
-  step2Kind.value = "api_key";
-  await act(async () => {
-    step2Kind.dispatchEvent(new Event("change"));
-  });
+  await choose(page.root, "Provider, step 2", "Claude");
+  await choose(page.root, "Account kind, step 2", "API keys");
   expect(stepAccounts(page.root, 2)).toEqual(["Backup key"]);
   await act(async () => {
     editors(page.root)[0]?.dispatchEvent(new Event("submit"));
@@ -581,8 +579,14 @@ test("the fallback editor lets each step pick an account kind and sends it on sa
 
 const stepAccounts = (root: FakeNode, n: number) =>
   text(byLabel(root, "fieldset", `Only some accounts, step ${n}`), "label");
-const kindChoices = (root: FakeNode, n: number) =>
-  text(byLabel(root, "select", `Account kind, step ${n}`), "option");
+const kindChoices = (root: FakeNode, n: number) => optionsOf(root, `Account kind, step ${n}`);
+const PROVIDER_LABEL: Record<string, string> = { "pluxy/claude": "Claude", "pluxy/gemini": "Gemini" };
+const KIND_LABEL: Record<string, string> = {
+  "": "Default kind",
+  oauth: "Subscriptions",
+  api_key: "API keys",
+  service_account: "service_account",
+};
 
 async function openEditorOnStep2(page: { root: FakeNode }, provider: string) {
   await act(async () => {
@@ -603,19 +607,11 @@ async function openEditorOnStep2(page: { root: FakeNode }, provider: string) {
 }
 
 async function chooseProvider(page: { root: FakeNode }, provider: string) {
-  const select = byLabel(page.root, "select", "Provider, step 2");
-  select.value = provider;
-  await act(async () => {
-    select.dispatchEvent(new Event("change"));
-  });
+  await choose(page.root, "Provider, step 2", PROVIDER_LABEL[provider] ?? provider);
 }
 
 async function chooseKind(page: { root: FakeNode }, n: number, kind: string) {
-  const select = byLabel(page.root, "select", `Account kind, step ${n}`);
-  select.value = kind;
-  await act(async () => {
-    select.dispatchEvent(new Event("change"));
-  });
+  await choose(page.root, `Account kind, step ${n}`, KIND_LABEL[kind] ?? kind);
 }
 
 const mixedAccounts = ok({
@@ -633,11 +629,16 @@ test("the kind choice offers the kinds of the chosen provider's accounts, or of 
   await act(async () => {
     button(page.root, "+ Add a fallback").dispatchEvent(new Event("click"));
   });
-  expect(kindChoices(page.root, 2)).toEqual(["Default kind", "Subscriptions", "API keys", "service_account"]);
+  expect(await kindChoices(page.root, 2)).toEqual([
+    "Default kind",
+    "Subscriptions",
+    "API keys",
+    "service_account",
+  ]);
   await chooseProvider(page, "pluxy/claude");
-  expect(kindChoices(page.root, 2)).toEqual(["Default kind", "Subscriptions", "API keys"]);
+  expect(await kindChoices(page.root, 2)).toEqual(["Default kind", "Subscriptions", "API keys"]);
   await chooseProvider(page, "pluxy/gemini");
-  expect(kindChoices(page.root, 2)).toEqual(["Default kind", "API keys", "service_account"]);
+  expect(await kindChoices(page.root, 2)).toEqual(["Default kind", "API keys", "service_account"]);
 });
 
 test("a kind narrows the accounts a step can name", async () => {
@@ -698,8 +699,13 @@ test("a saved kind no account has is still shown and kept when the step is saved
   await act(async () => {
     button(fallback, "Edit").dispatchEvent(new Event("click"));
   });
-  expect(kindChoices(page.root, 2)).toEqual(["Default kind", "Subscriptions", "API keys", "retired_kind"]);
-  expect(byLabel(page.root, "select", "Account kind, step 2").value).toBe("retired_kind");
+  expect(await kindChoices(page.root, 2)).toEqual([
+    "Default kind",
+    "Subscriptions",
+    "API keys",
+    "retired_kind",
+  ]);
+  expect(combobox(page.root, "Account kind, step 2").textContent).toBe("retired_kind");
   await act(async () => {
     editors(page.root)[0]?.dispatchEvent(new Event("submit"));
   });
@@ -752,7 +758,7 @@ test("a fallback refused because no account serves a step says what to do next",
   });
   await settle();
   expect(page.text()).toContain(
-    "pluxy could not save this fallback: step 2, other: no account serves it. Pick a model your accounts serve (Settings › Models lists them), or add an account that serves it first.",
+    "pluxy could not save this fallback: step 2, other: no account serves it. Pick a model your accounts serve (Tools › Models lists them), or add an account that serves it first.",
   );
 });
 
@@ -1020,51 +1026,6 @@ test("a save refused as stale, where the list still has the same version, shows 
   expect(editors(page.root)).toHaveLength(1);
 });
 
-test("account rows use the shared AccountRow with live limits, plan pill and at most one filled fix", async () => {
-  const page = await mount({
-    "GET /accounts": ok({
-      accounts: [
-        account("need-1", { priority: 20, state: "reauth_required" }),
-        account("need-2", { priority: 10, state: "reauth_required" }),
-        account("paused-1", { priority: 5, disabled: true }),
-        account("live-1", {
-          priority: 0,
-          quota: {
-            fetched_at: new Date().toISOString(),
-            quota: {
-              plan: "Ultra",
-              limits: [{ id: "5h", window_seconds: 5 * 3600, used_percent: 42 }],
-            },
-          },
-        }),
-      ],
-    }),
-  });
-  const rows = all(page.root, "div").filter((n) => attr(n, "data-part") === "account-row");
-  expect(rows).toHaveLength(4);
-  expect(page.text()).toContain("Ultra");
-  expect(page.text()).toContain("58% left");
-  const fixes = all(page.root, "a").filter((n) => n.textContent === "Sign in again");
-  expect(fixes.map((n) => attr(n, "data-variant"))).toEqual(["primary", "quiet"]);
-  await act(async () => {
-    button(page.root, "+ Add a fallback").dispatchEvent(new Event("click"));
-  });
-  const fixesWithEditor = all(page.root, "a").filter((n) => n.textContent === "Sign in again");
-  expect(fixesWithEditor.map((n) => attr(n, "data-variant"))).toEqual(["quiet", "quiet"]);
-  await act(async () => {
-    button(page.root, "Cancel").dispatchEvent(new Event("click"));
-  });
-  await act(async () => {
-    button(page.root, "Turn on").dispatchEvent(new Event("click"));
-  });
-  await settle();
-  expect(page.changes()).toContainEqual({
-    method: "PATCH",
-    path: "/accounts/paused-1",
-    body: { disabled: false },
-  });
-});
-
 test("editing an existing fallback opens the editor inline inside its row and renders step chips", async () => {
   const page = await mount({
     "GET /chains": ok({
@@ -1092,18 +1053,22 @@ test("editing an existing fallback opens the editor inline inside its row and re
   expect(all(fallback, "form").filter((n) => attr(n, "data-part") === "fallback-editor")).toHaveLength(1);
 });
 
-test("a failed refresh over loaded data keeps the page under the stale notice", async () => {
+const refreshNotices = (root: FakeNode) =>
+  all(root, "div")
+    .filter((n) => attr(n, "data-part") === "refresh-notice")
+    .map((n) => n.textContent);
+
+test("a failed refresh over loaded data keeps the page under the notice of what failed", async () => {
   let failAccounts = false;
-  const page = await mount();
-  expect(page.text()).toContain("Claude");
-  const callsBefore = page.calls.length;
-  restoreDom();
-  forgetWindows();
   const base: Record<string, Answer> = {
     "GET /accounts": ok({ accounts: [account("a1"), account("a2")] }),
     "GET /settings": ok(settings()),
     "GET /chains": ok({ chains: [] }),
-    "GET /models": ok({ models: [] }),
+    "GET /models": ok({
+      models: [{ id: "claude-x", upstream: "claude-x", extension: "pluxy/claude", accounts: [] }],
+    }),
+    "GET /route?model=claude-x": ok(plan({ order: [step("a1")] })),
+    "GET /route?model=claude-opus-4-7": ok(plan({ order: [step("a1")] })),
     "GET /config": ok({ format: "json", hash: "x", content: "{}" }),
     "GET /status": ok({ extensions: [{ id: "pluxy/claude" }] }),
   };
@@ -1126,94 +1091,23 @@ test("a failed refresh over loaded data keeps the page under the stale notice", 
   } as unknown as Kit;
   const live = await mountIn(
     <KitContext.Provider value={kit}>
-      <RoutingPage />
+      <RefreshFrame>
+        <RoutingPage />
+      </RefreshFrame>
     </KitContext.Provider>,
   );
-  expect(callsBefore).toBeGreaterThan(0);
   expect(live.text()).toContain("a1");
   failAccounts = true;
   await act(async () => {
     button(live.root, "Refresh").dispatchEvent(new Event("click"));
   });
   await settle();
-  expect(live.text().match(/Could not refresh\./g)).toHaveLength(1);
+  expect(refreshNotices(live.root)).toEqual([expect.stringMatching(/^Could not refresh accounts\./)]);
+  expect(live.text()).not.toContain("Could not refresh. Showing");
   expect(live.text()).toContain("a1");
 });
 
-test("a failed refresh keeps the previous freshness stamp instead of saying Updated just now", async () => {
-  const realNow = Date.now;
-  let clock = Date.UTC(2026, 10, 27, 22, 27, 0);
-  Date.now = () => clock;
-  try {
-    let failAccounts = false;
-    let failAll = false;
-    const base: Record<string, Answer> = {
-      "GET /accounts": ok({ accounts: [account("a1"), account("a2")] }),
-      "GET /settings": ok(settings()),
-      "GET /chains": ok({ chains: [] }),
-      "GET /models": ok({ models: [] }),
-      "GET /config": ok({ format: "json", hash: "x", content: "{}" }),
-      "GET /status": ok({ extensions: [{ id: "pluxy/claude" }] }),
-    };
-    const host = {
-      call: async (method: Method, path: string): Promise<Reply<unknown>> => {
-        if (method === "GET" && failAll) return hiccup;
-        if (method === "GET" && path === "/accounts" && failAccounts) return hiccup;
-        const ans = base[`${method} ${path}`];
-        return ans && ans !== "pending" ? ans : ok({});
-      },
-      signedIn: () => true,
-      prefs: { get: () => null, set: () => {} },
-      features: new Set(),
-    } as unknown as Host;
-    const kit = {
-      host,
-      api: api(host),
-      themes: { resolved: { layout: { tabs: "top" } }, subscribe: () => () => {} },
-      unauthorized: () => {},
-      extensionsChanged: () => {},
-    } as unknown as Kit;
-    const live = await mountIn(
-      <KitContext.Provider value={kit}>
-        <RoutingPage />
-      </KitContext.Provider>,
-    );
-    const fresh = () => all(live.root, "span").find((n) => attr(n, "class") === "routing-fresh");
-    expect(fresh()?.textContent).toBe("Updated just now");
-    const initialTitle = fresh() ? attr(fresh() as FakeNode, "title") : undefined;
-
-    clock += 5 * 60_000;
-    failAccounts = true;
-    await act(async () => {
-      button(live.root, "Refresh").dispatchEvent(new Event("click"));
-    });
-    await settle();
-    expect(fresh()?.textContent).not.toBe("Updated just now");
-    expect(fresh()?.textContent).toBe("Updated 5m ago");
-    expect(fresh() && attr(fresh() as FakeNode, "title")).toBe(initialTitle);
-
-    clock += 2 * 60_000;
-    failAll = true;
-    await act(async () => {
-      button(live.root, "Refresh").dispatchEvent(new Event("click"));
-    });
-    await settle();
-    expect(fresh()?.textContent).toBe("Updated 7m ago");
-    expect(fresh() && attr(fresh() as FakeNode, "title")).toBe(initialTitle);
-
-    failAccounts = false;
-    failAll = false;
-    await act(async () => {
-      button(live.root, "Refresh").dispatchEvent(new Event("click"));
-    });
-    await settle();
-    expect(fresh()?.textContent).toBe("Updated just now");
-  } finally {
-    Date.now = realNow;
-  }
-});
-
-test("one failed refresh across every read shows one stale notice, keeps an empty fallback list, and Try again reloads everything including limits", async () => {
+test("one failed refresh across every read shows one notice, keeps an empty fallback list, and Try again reloads everything including limits", async () => {
   let failRefresh = false;
   const calls: string[] = [];
   const base: Record<string, Answer> = {
@@ -1233,7 +1127,11 @@ test("one failed refresh across every read shows one stale notice, keeps an empt
         },
       ],
     }),
-    "GET /models": ok({ models: [] }),
+    "GET /models": ok({
+      models: [{ id: "claude-x", upstream: "claude-x", extension: "pluxy/claude", accounts: [] }],
+    }),
+    "GET /route?model=claude-x": ok(plan({ order: [step("a1")] })),
+    "GET /route?model=claude-opus-4-7": ok(plan({ order: [step("a1")] })),
     "GET /config": ok({ format: "json", hash: "x", content: "{}" }),
     "GET /status": ok({ extensions: [{ id: "pluxy/claude" }] }),
   };
@@ -1257,7 +1155,9 @@ test("one failed refresh across every read shows one stale notice, keeps an empt
   } as unknown as Kit;
   const live = await mountIn(
     <KitContext.Provider value={kit}>
-      <RoutingPage />
+      <RefreshFrame>
+        <RoutingPage />
+      </RefreshFrame>
     </KitContext.Provider>,
   );
   expect(live.text()).toContain("a1");
@@ -1268,7 +1168,8 @@ test("one failed refresh across every read shows one stale notice, keeps an empt
     button(live.root, "Refresh").dispatchEvent(new Event("click"));
   });
   await settle();
-  expect(live.text().match(/Could not refresh\./g)).toHaveLength(1);
+  expect(refreshNotices(live.root)).toEqual([expect.stringMatching(/^Could not refresh accounts, /)]);
+  expect(live.text()).not.toContain("Could not refresh. Showing");
   expect(all(live.root, "button").filter((b) => b.textContent === "Try again")).toHaveLength(1);
   expect(live.text()).toContain("a1");
   expect(live.text()).toContain("claude-opus-4-7");
@@ -1290,7 +1191,7 @@ test("one failed refresh across every read shows one stale notice, keeps an empt
   ]) {
     expect(calls).toContain(path);
   }
-  expect(live.text()).not.toContain("Could not refresh.");
+  expect(live.text()).not.toContain("Could not refresh");
 
   base["GET /chains"] = ok({ chains: [] });
   await act(async () => {
@@ -1303,50 +1204,10 @@ test("one failed refresh across every read shows one stale notice, keeps an empt
     button(live.root, "Refresh").dispatchEvent(new Event("click"));
   });
   await settle();
-  expect(live.text().match(/Could not refresh\./g)).toHaveLength(1);
+  expect(refreshNotices(live.root)).toEqual([expect.stringMatching(/^Could not refresh accounts, /)]);
+  expect(live.text()).not.toContain("Could not refresh. Showing");
   expect(live.text()).toContain("No fallbacks yet.");
   expect(live.text()).not.toContain("Could not read the fallbacks.");
-});
-
-test("unchecked accounts are not counted as serving in the provider header when status failed", async () => {
-  const page = await mount({
-    "GET /accounts": ok({ accounts: [account("a1"), account("a2")] }),
-    "GET /status": hiccup,
-  });
-  expect(page.text()).toContain("2 accounts · 0 serving");
-  expect(page.text()).not.toContain("2 serving");
-  expect(page.text()).toContain("Not checked");
-});
-
-test("settings-file note collapses to one header link when every account in a provider is from config, and stays per-row on mixed providers", async () => {
-  const page = await mount({
-    "GET /accounts": ok({
-      accounts: [
-        account("c1", { extension: "pluxy/claude", source: "config", priority: 10 }),
-        account("c2", { extension: "pluxy/claude", source: "config", priority: 0 }),
-        account("g1", { extension: "pluxy/gemini", source: "config", priority: 10 }),
-        account("g2", { extension: "pluxy/gemini", source: "login", priority: 0 }),
-      ],
-    }),
-  });
-  const claude = all(page.root, "section").find((n) => attr(n, "data-extension") === "pluxy/claude");
-  const gemini = all(page.root, "section").find((n) => attr(n, "data-extension") === "pluxy/gemini");
-  if (!claude || !gemini) throw new Error("missing provider sections");
-
-  const claudeLinks = all(claude, "a").filter((a) => a.textContent === "In the settings file");
-  expect(claudeLinks).toHaveLength(1);
-  expect(attr(claudeLinks[0] as FakeNode, "href")).toBe("#/settings/config-file");
-
-  const geminiLinks = all(gemini, "a").filter((a) => a.textContent === "In the settings file");
-  expect(geminiLinks).toHaveLength(1);
-  expect(attr(geminiLinks[0] as FakeNode, "href")).toBe("#/settings/config-file?account=g1");
-});
-
-test("saving a rule shows a Saved tick beside it", async () => {
-  const page = await mountRules();
-  const box = toggle(page.root, "Keep a conversation on one account");
-  await flip(box);
-  expect(page.text()).toContain("Saved");
 });
 
 const step = (id: string, more: Partial<RouteStep> = {}): RouteStep => ({
@@ -1376,540 +1237,6 @@ const plan = (more: Partial<RoutePlan> = {}): RoutePlan => ({
   order: [],
   left_out: [],
   ...more,
-});
-
-const preview = (root: FakeNode) => {
-  const found = all(root, "div").find((n) => attr(n, "data-part") === "route-preview");
-  if (!found) throw new Error("no preview");
-  return found;
-};
-const answer = (root: FakeNode) =>
-  all(preview(root), "p").find((n) => attr(n, "class") === "route-answer")?.textContent;
-const stepNames = (root: FakeNode) =>
-  all(preview(root), "li")
-    .filter((n) => attr(n, "data-part") === "route-step")
-    .map((n) => attr(n, "data-account"));
-
-async function ask(page: { root: FakeNode }, model: string, event: "input" | "change" = "change") {
-  const input = all(preview(page.root), "input")[0];
-  if (!input) throw new Error("no model field");
-  input.value = model;
-  await act(async () => {
-    input.dispatchEvent(new Event("input"));
-    if (event === "change") input.dispatchEvent(new Event("change"));
-  });
-  await settle();
-}
-
-async function pickAccount(page: { root: FakeNode }, id: string) {
-  const select = all(preview(page.root), "select")[0];
-  if (!select) throw new Error("no account choice");
-  select.value = id;
-  await act(async () => {
-    select.dispatchEvent(new Event("change"));
-  });
-  await settle();
-}
-
-const routeCalls = (calls: Call[]) => calls.filter((c) => c.path.startsWith("/route")).map((c) => c.path);
-
-test("the preview asks core nothing until a model is chosen, and a typed part of a name is not asked", async () => {
-  const page = await mount({
-    "GET /models": ok({
-      models: [{ id: "claude-x", upstream: "claude-x", extension: "pluxy/claude", accounts: [] }],
-    }),
-  });
-  expect(preview(page.root).textContent).toContain("Model");
-  expect(routeCalls(page.calls)).toEqual([]);
-  await ask(page, "clau", "input");
-  expect(routeCalls(page.calls)).toEqual([]);
-  await ask(page, "claude-x", "input");
-  expect(routeCalls(page.calls)).toEqual(["/route?model=claude-x"]);
-});
-
-test("the answer names the first account and how many follow, then the order with why each is there", async () => {
-  const page = await mount({
-    "GET /route?model=claude-x": ok(
-      plan({
-        order: [
-          step("a1", { pick: "round-robin", priority: 10 }),
-          step("a2", { pick: "round-robin", priority: 10 }),
-          step("g1", {
-            pick: "backup",
-            provider: "pluxy/gemini",
-            model: "gemini-x",
-            via: { alias: "claude-x" },
-          }),
-        ],
-      }),
-    ),
-  });
-  await ask(page, "claude-x");
-  expect(answer(page.root)).toBe("A request for claude-x goes to a1 first, then 2 more accounts.");
-  expect(stepNames(page.root)).toEqual(["a1", "a2", "g1"]);
-  const text = preview(page.root).textContent;
-  expect(text.match(/Takes turns with 1 other/g)).toHaveLength(2);
-  expect(text).toContain("Backup, group 2: used when every account above is out");
-  expect(text).toContain("sent as gemini-x, an alias");
-  const link = all(preview(page.root), "a").find((a) => a.textContent === "a1");
-  expect(link && attr(link, "href")).toBe("#/accounts/a1");
-});
-
-test("the last free one of a group reads as its group's turn, and each backup group has its number", async () => {
-  const page = await mount({
-    "GET /route?model=claude-x": ok(
-      plan({
-        strategy: "round-robin",
-        order: [
-          step("a1", { pick: "round-robin", priority: 10 }),
-          step("a2", { pick: "only-free", priority: 10 }),
-          step("b1", { pick: "backup", priority: 5 }),
-          step("c1", { pick: "backup", priority: 0 }),
-        ],
-      }),
-    ),
-  });
-  await ask(page, "claude-x");
-  const text = preview(page.root).textContent;
-  expect(text.match(/Takes turns with 1 other/g)).toHaveLength(2);
-  expect(text).not.toContain("Last free one");
-  expect(text).toContain("Backup, group 2: used when");
-  expect(text).toContain("Backup, group 3: used when");
-});
-
-test("a pinned request leaves out the note on conversations under way", async () => {
-  const page = await mount({
-    "GET /route?model=claude-x": ok(plan({ affinity: true, order: [step("a1", { pick: "pinned" })] })),
-    "GET /route?model=claude-x&account=a1": ok(
-      plan({ affinity: true, account: "a1", order: [step("a1", { pick: "pinned" })] }),
-    ),
-  });
-  await ask(page, "claude-x");
-  expect(preview(page.root).textContent).toContain("A conversation already under way");
-  await pickAccount(page, "a1");
-  expect(routeCalls(page.calls)).toContain("/route?model=claude-x&account=a1");
-  expect(preview(page.root).textContent).not.toContain("A conversation already under way");
-});
-
-test("each pick has its own words", async () => {
-  const words: [string, string][] = [
-    ["first", "First choice"],
-    ["only", "The only account for this model"],
-    ["only-free", "Last free one in its group"],
-    ["pinned", "Named by the request"],
-    ["fill-first", "Shares its group with 0 others: each is used until it runs out"],
-    ["soonest-reset", "Shares its group with 0 others: the soonest reset goes first"],
-    ["acme-pick", "Shares its group with 0 others"],
-  ];
-  for (const [pick, said] of words) {
-    const page = await mount({ "GET /route?model=claude-x": ok(plan({ order: [step("a1", { pick })] })) });
-    await ask(page, "claude-x");
-    expect(preview(page.root).textContent).toContain(said);
-    await page.unmount();
-  }
-});
-
-test("left-out accounts are grouped by reason under plain headings, with each one's detail and when it comes back", async () => {
-  const soon = new Date(Date.now() + 100 * 60_000).toISOString();
-  const page = await mount({
-    "GET /route?model=claude-x": ok(
-      plan({
-        order: [step("a1")],
-        left_out: [
-          left("n1", "not_offered", { provider: "pluxy/gemini" }),
-          left("a2", "cooling", { until: soon, why: "rate limited on claude-x" }),
-          left("x1", "excluded", { rule: "claude-*" }),
-          left("x2", "alias", { rule: "claude-big" }),
-          left("x3", "prefix", { rule: "team" }),
-          left("x4", "other_pool", {
-            rule: "pluxy/claude oauth",
-            why: "this model goes to pluxy/claude subscription accounts",
-          }),
-          left("x5", "exhausted", { until: soon }),
-          left("x6", "disabled"),
-          left("h1", "waiting_for_home"),
-          left("n2", "not_offered", { provider: "pluxy/codex" }),
-        ],
-      }),
-    ),
-  });
-  await ask(page, "claude-x");
-  const groups = all(preview(page.root), "details").map((d) => attr(d, "data-reason"));
-  expect(groups).toEqual([
-    "cooling",
-    "exhausted",
-    "waiting_for_home",
-    "disabled",
-    "excluded",
-    "alias",
-    "prefix",
-    "other_pool",
-    "not_offered",
-  ]);
-  const text = preview(page.root).textContent;
-  for (const said of [
-    "Cooling down",
-    "rate limited on claude-x",
-    "back in 1h 40m",
-    "Limit used up",
-    "Waiting for home",
-    "Turned off",
-    "Left out by a model filter",
-    "its excluded models match claude-*",
-    "Renamed by an alias",
-    "it serves this model as claude-big",
-    "Only with a prefix",
-    "ask for team/claude-x to reach it",
-    "A different kind of account",
-    "Claude subscriptions serve this model",
-    "pluxy never mixes subscriptions and API keys",
-    "2 accounts don't offer this model",
-  ])
-    expect(text).toContain(said);
-});
-
-test("accounts that don't offer the model fold into one closed line, and short groups start open", async () => {
-  const page = await mount({
-    "GET /route?model=claude-x": ok(
-      plan({
-        order: [step("a1")],
-        left_out: [
-          left("n1", "not_offered"),
-          left("c1", "cooling"),
-          ...["b1", "b2", "b3", "b4"].map((id) => left(id, "needs_login")),
-        ],
-      }),
-    ),
-  });
-  await ask(page, "claude-x");
-  const open = (reason: string) =>
-    attr(
-      all(preview(page.root), "details").find((d) => attr(d, "data-reason") === reason) as FakeNode,
-      "open",
-    );
-  expect(open("not_offered")).toBeUndefined();
-  expect(open("cooling")).toBeDefined();
-  expect(open("needs_login")).toBeUndefined();
-});
-
-test("a fallback chain groups the order by step and counts the steps in the answer", async () => {
-  const page = await mount({
-    "GET /route?model=claude-x": ok(
-      plan({
-        chain: [{ model: "claude-x" }, { model: "gpt-x", provider: "pluxy/codex" }],
-        order: [
-          step("a1", { step: 1, pick: "only" }),
-          step("c1", { step: 2, pick: "only", provider: "pluxy/codex", model: "gpt-x" }),
-        ],
-      }),
-    ),
-  });
-  await ask(page, "claude-x");
-  expect(answer(page.root)).toBe(
-    "A request for claude-x goes to a1 first, then 1 more account, across 2 fallback steps.",
-  );
-  expect(text(preview(page.root), "h4").slice(0, 2)).toEqual([
-    "Step 1: claude-x",
-    "Step 2: gpt-x on ChatGPT (Codex)",
-  ]);
-  expect(preview(page.root).textContent).toContain("The only account for this step");
-});
-
-test("a step that names a kind says so in its heading, and an account it leaves out says why", async () => {
-  const page = await mount({
-    "GET /route?model=claude-x": ok(
-      plan({
-        chain: [
-          { model: "claude-x", kind: "oauth" },
-          { model: "claude-x", provider: "pluxy/claude", kind: "api_key" },
-          { model: "gemini-x", provider: "pluxy/gemini", kind: "service_account" },
-        ],
-        order: [
-          step("a1", { step: 1, pick: "only" }),
-          step("k1", { step: 2, pick: "only" }),
-          step("g1", { step: 3, pick: "only", provider: "pluxy/gemini", model: "gemini-x" }),
-        ],
-        left_out: [left("k2", "not_in_step", { step: 1, rule: "1" })],
-      }),
-    ),
-  });
-  await ask(page, "claude-x");
-  expect(text(preview(page.root), "h4").slice(0, 3)).toEqual([
-    "Step 1: claude-x (subscriptions)",
-    "Step 2: claude-x on Claude (API keys)",
-    "Step 3: gemini-x on Gemini (service_account)",
-  ]);
-  expect(preview(page.root).textContent).toContain(
-    "this step names other accounts, another provider, or another kind of access",
-  );
-});
-
-test("a cut on tries marks where a request stops, and the answer counts only the tries", async () => {
-  const page = await mount({
-    "GET /route?model=claude-x": ok(
-      plan({
-        tries_at_most: 2,
-        order: [step("a1"), step("a2", { pick: "backup" }), step("a3", { pick: "backup" })],
-      }),
-    ),
-  });
-  await ask(page, "claude-x");
-  expect(answer(page.root)).toBe("A request for claude-x goes to a1 first, then 1 more account.");
-  const rows = all(preview(page.root), "li").filter((n) =>
-    ["route-step", "route-stop"].includes(attr(n, "data-part") ?? ""),
-  );
-  expect(rows.map((n) => attr(n, "data-account") ?? "stop")).toEqual(["a1", "a2", "stop", "a3"]);
-  expect(preview(page.root).textContent).toContain("A request stops here: it tries at most 2 accounts.");
-
-  const one = await mount({
-    "GET /route?model=claude-x": ok(plan({ tries_at_most: 1, order: [step("a1"), step("a2")] })),
-  });
-  await ask(one, "claude-x");
-  expect(answer(one.root)).toBe("A request for claude-x goes only to a1: it tries at most 1 account.");
-});
-
-test("choosing one account asks core with the pin, and an account the pin leaves out says so", async () => {
-  const page = await mount({
-    "GET /route?model=claude-x": ok(plan({ order: [step("a1"), step("a2", { pick: "backup" })] })),
-    "GET /route?model=claude-x&account=a2": ok(
-      plan({
-        account: "a2",
-        left_out: [left("a2", "cooling"), left("a1", "not_pinned", { rule: "a2" })],
-      }),
-    ),
-  });
-  await ask(page, "claude-x");
-  await pickAccount(page, "a2");
-  expect(routeCalls(page.calls)).toContain("/route?model=claude-x&account=a2");
-  expect(answer(page.root)).toBe("a2 can't take a request for claude-x right now. Why is below.");
-  expect(preview(page.root).textContent).toContain("Not the account you picked");
-});
-
-test("when every account is out the answer says when the first comes back", async () => {
-  const soon = new Date(Date.now() + 30 * 60_000).toISOString();
-  const later = new Date(Date.now() + 90 * 60_000).toISOString();
-  const page = await mount({
-    "GET /route?model=claude-x": ok(
-      plan({ left_out: [left("a1", "exhausted", { until: later }), left("a2", "cooling", { until: soon })] }),
-    ),
-  });
-  await ask(page, "claude-x");
-  expect(answer(page.root)).toBe(
-    "Every account for claude-x is out right now. The first back is a2, in 30m.",
-  );
-});
-
-test("when no account offers the model the answer says so and points at the models list", async () => {
-  const page = await mount({
-    "GET /route?model=claude-y": ok(
-      plan({
-        model: "claude-y",
-        left_out: [left("a1", "not_offered"), left("a2", "excluded", { rule: "claude-*" })],
-      }),
-    ),
-  });
-  await ask(page, "claude-y");
-  expect(answer(page.root)).toBe("No account offers claude-y. 1 account could, but a setting leaves it out.");
-  const models = all(preview(page.root), "a").find((a) => a.textContent === "Models");
-  expect(models && attr(models, "href")).toBe("#/settings/models");
-});
-
-test("an account on trial or behind a crashed provider program carries a warning", async () => {
-  const page = await mount({
-    "GET /route?model=claude-x": ok(
-      plan({
-        order: [
-          step("a1", { check: true }),
-          step("a2", { pick: "backup", extension: { state: "crashed", why: "exit 2" } }),
-        ],
-      }),
-    ),
-  });
-  await ask(page, "claude-x");
-  const text = preview(page.root).textContent;
-  expect(text).toContain("On trial");
-  expect(text).toContain("the next request tries it once");
-  expect(text).toContain("Claude: Crashed");
-  expect(text).toContain("A request here fails at once and moves on.");
-});
-
-test("a package strategy, session affinity and providers that are off each get one quiet line", async () => {
-  const page = await mount({
-    "GET /route?model=claude-x": ok(
-      plan({
-        decided_by: "acme/pacer",
-        affinity: true,
-        order: [step("a1")],
-        providers_off: [
-          { provider: "pluxy/codex", state: "turned_off", accounts: ["c1", "c2"] },
-          { provider: "acme/kimi", state: "not_installed", accounts: ["k1"] },
-        ],
-      }),
-    ),
-  });
-  await ask(page, "claude-x");
-  const text = preview(page.root).textContent;
-  expect(text).toContain("acme/pacer picks among the first group when a request arrives.");
-  expect(text).toContain("A conversation already under way stays on its account");
-  expect(text).toContain("ChatGPT (Codex) is turned off, so its 2 accounts aren't counted.");
-  expect(text).toContain("Kimi Code isn't installed, so its account isn't counted.");
-  const open = all(preview(page.root), "a").find((a) => a.textContent === "Open ChatGPT (Codex)");
-  expect(open && attr(open, "href")).toBe("#/extensions/pluxy/codex");
-});
-
-test("a virtual model says its router picks per request, with no order", async () => {
-  const page = await mount({
-    "GET /route?model=acme%2Fauto": ok(plan({ model: "acme/auto", virtual: "acme/router" })),
-  });
-  await ask(page, "acme/auto");
-  expect(answer(page.root)).toBe(
-    "acme/auto is a virtual model: acme/router picks the real model for each request, so there is no fixed order.",
-  );
-  expect(stepNames(page.root)).toEqual([]);
-});
-
-test("a route core cannot work out says so with its message and Try again", async () => {
-  const page = await mount({ "GET /route?model=claude-x": hiccup });
-  await ask(page, "claude-x");
-  expect(preview(page.root).textContent).toContain("Could not work out the route.");
-  expect(preview(page.root).textContent).toContain("core hiccup");
-});
-
-test("the page's Refresh reads the route again, even within the same millisecond", async () => {
-  const realNow = Date.now;
-  const clock = Date.UTC(2026, 11, 17, 0, 0, 0);
-  Date.now = () => clock;
-  try {
-    const page = await mount({ "GET /route?model=claude-x": ok(plan({ order: [step("a1")] })) });
-    await ask(page, "claude-x");
-    const before = routeCalls(page.calls).length;
-    await act(async () => {
-      button(page.root, "Refresh").dispatchEvent(new Event("click"));
-    });
-    await settle();
-    expect(routeCalls(page.calls).length).toBeGreaterThan(before);
-  } finally {
-    Date.now = realNow;
-  }
-});
-
-async function askSession(page: { root: FakeNode }, session: string) {
-  const input = all(preview(page.root), "input")[1];
-  if (!input) throw new Error("no conversation field");
-  input.value = session;
-  await act(async () => {
-    input.dispatchEvent(new Event("change"));
-  });
-  await settle();
-}
-
-test("a conversation's account is named and put first, and one with no account says it follows the order", async () => {
-  const expires = new Date(Date.now() + 45 * 60_000).toISOString();
-  const page = await mount({
-    "GET /route?model=claude-x": ok(plan({ affinity: true, order: [step("a2"), step("a1")] })),
-    "GET /route?model=claude-x&session=conv-1": ok(
-      plan({
-        affinity: true,
-        session: "conv-1",
-        bound: { id: "a1", account: "acc_a1", model: "claude-x-0", expires },
-        order: [step("a1", { pick: "session" }), step("a2")],
-      }),
-    ),
-    "GET /route?model=claude-x&session=conv-2": ok(
-      plan({ affinity: true, session: "conv-2", order: [step("a2"), step("a1")] }),
-    ),
-  });
-  await ask(page, "claude-x");
-  await askSession(page, "conv-1");
-  expect(routeCalls(page.calls)).toContain("/route?model=claude-x&session=conv-1");
-  expect(stepNames(page.root)).toEqual(["a1", "a2"]);
-  const text = preview(page.root).textContent;
-  expect(text).toContain(
-    "Conversation conv-1 is on a1 (claude-x-0) until in 45m, so its next request tries that account first.",
-  );
-  expect(text).toContain("This conversation's account");
-  expect(text).not.toContain("A conversation already under way");
-  await askSession(page, "conv-2");
-  expect(preview(page.root).textContent).toContain(
-    "Conversation conv-2 has no account of its own for claude-x. Only its own is looked up here",
-  );
-});
-
-test("an order a package strategy gave when asked names it on each row it placed", async () => {
-  const page = await mount({
-    "GET /route?model=claude-x": ok(
-      plan({
-        decided_by: "acme/pace/weekly",
-        order: [step("a2", { pick: "acme/pace/weekly" }), step("a1", { pick: "only-free" })],
-      }),
-    ),
-  });
-  await ask(page, "claude-x");
-  const text = preview(page.root).textContent;
-  expect(text).toContain("acme/pace/weekly put the first group in this order when asked just now.");
-  expect(text).not.toContain("This is the order it falls back to.");
-  expect(text).toContain("Ordered by acme/pace/weekly");
-  expect(stepNames(page.root)).toEqual(["a2", "a1"]);
-});
-
-test("a virtual model that answered shows the models it would try as steps, and its fallback when it gave none", async () => {
-  const chained = plan({
-    model: "auto",
-    virtual: "acme/auto/auto",
-    chain: [{ model: "fast-m" }, { model: "strong-m" }],
-    order: [
-      step("f1", { step: 1, pick: "only", model: "fast-m" }),
-      step("s1", { step: 2, pick: "only", model: "strong-m" }),
-    ],
-  });
-  const page = await mount({ "GET /route?model=auto": ok(chained) });
-  await ask(page, "auto");
-  expect(answer(page.root)).toBe(
-    "A request for auto goes to f1 first, then 1 more account, across 2 fallback steps.",
-  );
-  expect(preview(page.root).textContent).toContain(
-    "auto is a virtual model: asked just now, acme/auto/auto would try these models in turn.",
-  );
-  expect(text(preview(page.root), "h4").slice(0, 2)).toEqual(["Step 1: fast-m", "Step 2: strong-m"]);
-  await page.unmount();
-
-  const fell = await mount({
-    "GET /route?model=auto": ok({
-      ...chained,
-      fallback: true,
-      chain: [{ model: "fast-m" }],
-      order: [step("f1", { step: 1, pick: "only", model: "fast-m" })],
-    }),
-  });
-  await ask(fell, "auto");
-  expect(preview(fell.root).textContent).toContain(
-    "auto is a virtual model: acme/auto/auto gave no model an account serves, or could not be asked just now, so a request goes to its fallback model.",
-  );
-});
-
-test("a virtual model core could not ask still names the conversation's account, with session affinity on", async () => {
-  const expires = new Date(Date.now() + 45 * 60_000).toISOString();
-  const page = await mount({
-    "GET /route?model=auto": ok(plan({ model: "auto", virtual: "acme/auto/auto", affinity: true })),
-    "GET /route?model=auto&session=conv-3": ok(
-      plan({
-        model: "auto",
-        virtual: "acme/auto/auto",
-        affinity: true,
-        session: "conv-3",
-        bound: { id: "s1", account: "acc_s1", model: "strong-m", expires },
-      }),
-    ),
-  });
-  await ask(page, "auto");
-  await askSession(page, "conv-3");
-  const text = preview(page.root).textContent;
-  expect(answer(page.root)).toBe(
-    "auto is a virtual model: acme/auto/auto picks the real model for each request, so there is no fixed order.",
-  );
-  expect(text).toContain("Conversation conv-3 is on s1 (strong-m) until in 45m.");
-  expect(text).not.toContain("is off");
-  expect(text).not.toContain("can't take a request");
 });
 
 test("rules in milliseconds show seconds or minutes and send milliseconds, and -1 stays -1", async () => {
@@ -1942,22 +1269,18 @@ const managedOnHome = (home: string) => ({
   settings: SETTINGS_SCHEMA.settings.map((s) => (s.name.startsWith("routing.") ? { ...s, home } : s)),
 });
 
-test("on a device its home manages, every rule is shown turned off, naming the home", async () => {
+test("on a device its home manages, every rule is shown turned off, naming your home", async () => {
   const page = await mountRules({ "GET /settings/schema": ok(managedOnHome("studio")) });
   const rows = all(page.root, "div").filter(
-    (d) => attr(d, "data-part") === "setting-row" && all(d, "input").length + all(d, "select").length > 0,
+    (d) =>
+      attr(d, "data-part") === "setting-row" &&
+      all(d, "input").length + all(d, "button").filter((b) => attr(b, "role") === "combobox").length > 0,
   );
   expect(rows.length).toBeGreaterThan(10);
   for (const row of rows) {
     expect(attr(row, "data-disabled")).toBe("");
     expect(row.textContent).toContain("Managed on your home studio. Change it there.");
   }
-  for (const name of [
-    "How a group shares requests",
-    "Keep a conversation on one account",
-    "Most tries per request",
-  ])
-    expect(rows.some((r) => r.textContent.includes(name))).toBe(true);
 });
 
 test("on a device its home manages, fallbacks are listed with no way to add, edit or remove one", async () => {
@@ -1975,9 +1298,363 @@ test("on a device its home manages, fallbacks are listed with no way to add, edi
   expect(page.text()).toContain(
     "Managed on your home studio: change fallbacks there, and this pluxy follows.",
   );
-  expect(page.text()).toContain("smartclaude-opus-4-7 → gpt-5.5 (ChatGPT (Codex))");
+  expect(chainsShown(page.root)).toEqual([
+    { asked: "smart", steps: ["claude-opus-4-7", "gpt-5.5 (ChatGPT (Codex))"] },
+  ]);
   const labels = all(page.root, "button").map((b) => attr(b, "aria-label") ?? b.textContent);
   expect(labels).not.toContain("+ Add a fallback");
   expect(labels).not.toContain("Edit the fallback for smart");
   expect(labels.some((l) => l.startsWith("Remove"))).toBe(false);
+});
+
+const SERVED = {
+  "GET /models": ok({
+    models: [{ id: "claude-x", upstream: "claude-x", extension: "pluxy/claude", accounts: [] }],
+  }),
+};
+const picture = (root: FakeNode) => {
+  const found = all(root, "section").find((n) => attr(n, "data-part") === "route-picture");
+  if (!found) throw new Error("no picture");
+  return found;
+};
+const answer = (root: FakeNode) =>
+  all(picture(root), "p").find((n) => attr(n, "class") === "rp-answer")?.textContent;
+const rows = (root: FakeNode) =>
+  all(picture(root), "li")
+    .filter((n) => attr(n, "data-part") === "route-step")
+    .map((n) => [
+      attr(n, "data-account"),
+      all(n, "span").find((x) => attr(x, "class") === "rp-why")?.textContent,
+    ]);
+const routeCalls = (calls: Call[]) => calls.filter((c) => c.path.startsWith("/route?")).map((c) => c.path);
+const soon = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+const press = async (node: FakeNode) => {
+  await act(async () => {
+    node.dispatchEvent(new Event("click"));
+  });
+  await settle();
+};
+const claudeUse = (models: string[]) => ({
+  total_requests: models.length,
+  models: models.map((name, i) => ({
+    name,
+    total_requests: 9 - i,
+    success_count: 9 - i,
+    failure_count: 0,
+    success_rate: 1,
+  })),
+  keys: [{ name: "k1", label: "Claude Code", total_requests: 4 }],
+});
+
+test("the page opens on the model asked for most, and a tool brings the one it asks for most", async () => {
+  const page = await mount({
+    "GET /models": ok({
+      models: ["claude-x", "claude-y"].map((id) => ({
+        id,
+        upstream: id,
+        extension: "pluxy/claude",
+        accounts: [],
+      })),
+    }),
+    "GET /usage?since=7d": ok(claudeUse(["claude-y", "claude-x"])),
+    "GET /usage?since=7d&key=k1": ok(claudeUse(["claude-x"])),
+    "GET /route?model=claude-y": ok(plan({ model: "claude-y", order: [step("a1")] })),
+    "GET /route?model=claude-x&key=k1": ok(plan({ order: [step("a2")] })),
+    "GET /client-keys": ok({
+      keys: [{ id: "k1", masked: "x", label: "Claude Code", tools: ["claude-code"] }],
+    }),
+  });
+  await settle();
+  expect(combobox(page.root, "Model").textContent).toBe("claude-y");
+  await press(combobox(page.root, "Tool"));
+  await press(shownOptions(page.root).find((o) => o.textContent.startsWith("Claude Code")) as FakeNode);
+  await settle();
+  expect(combobox(page.root, "Model").textContent).toBe("claude-x");
+  expect(rows(page.root).map(([id]) => id)).toEqual(["a2"]);
+});
+
+const TOOL_KEYS = ok({
+  keys: [
+    { id: "k1", masked: "x", label: "Claude Code", tools: ["claude-code"] },
+    { id: "k2", masked: "y", label: "Codex", tools: ["codex"] },
+  ],
+});
+const ONE_MODEL = ok({
+  models: [{ id: "claude-x", upstream: "claude-x", extension: "pluxy/claude", accounts: [] }],
+});
+const ruleMenu = (root: FakeNode, account: string) =>
+  all(root, "button").find((b) =>
+    [`Who may use ${account}`, `Who may use ${account}: `].some((l) =>
+      l.endsWith(" ") ? attr(b, "aria-label")?.startsWith(l) : attr(b, "aria-label") === l,
+    ),
+  ) as FakeNode;
+const pickRule = async (root: FakeNode, account: string, item: string) => {
+  await press(ruleMenu(root, account));
+  const found = all(root, "button").find((b) => attr(b, "role") === "menuitem" && b.textContent === item);
+  if (!found) throw new Error(`no ${item} for ${account}`);
+  await press(found);
+};
+
+test("with a tool picked, an account can be kept only for it or let in", async () => {
+  const page = await mount({
+    "GET /accounts": ok({ accounts: [account("a1"), account("a2", { only_for: ["codex"] })] }),
+    "GET /usage?since=7d": ok(claudeUse(["claude-x"])),
+    "GET /usage?since=7d&key=k1": ok(claudeUse(["claude-x"])),
+    "GET /client-keys": TOOL_KEYS,
+    "GET /models": ONE_MODEL,
+    "GET /route?model=claude-x": ok(plan({ order: [step("a1"), step("a2")] })),
+    "GET /route?model=claude-x&key=k1": ok(
+      plan({
+        order: [step("a1")],
+        left_out: [
+          { id: "a2", account: "acc_2", provider: "pluxy/claude", state: "ok", reason: "kept_for_others" },
+        ],
+      }),
+    ),
+  });
+  await settle();
+  expect(all(page.root, "button").some((b) => (attr(b, "aria-label") ?? "").startsWith("Who may use"))).toBe(
+    false,
+  );
+  await press(combobox(page.root, "Tool"));
+  await press(shownOptions(page.root).find((o) => o.textContent.startsWith("Claude Code")) as FakeNode);
+  await settle();
+  const kept = all(page.root, "li").find((n) => attr(n, "data-part") === "route-kept");
+  expect(kept?.textContent).toContain("Only Codex");
+  await pickRule(page.root, "a2", "Let Claude Code use it");
+  await pickRule(page.root, "a1", "Only for Claude Code");
+  expect(page.changes().map((c) => [c.path, c.body])).toEqual([
+    ["/accounts/a2", { only_for: ["codex", "claude-code"], not_for: null }],
+    ["/accounts/a1", { only_for: ["claude-code"], not_for: null }],
+  ]);
+});
+
+test("when every account is kept for other tools the page says so", async () => {
+  const page = await mount({
+    "GET /accounts": ok({ accounts: [account("a2", { only_for: ["codex"] })] }),
+    "GET /usage?since=7d": ok(claudeUse(["claude-x"])),
+    "GET /client-keys": TOOL_KEYS,
+    "GET /models": ONE_MODEL,
+    "GET /route?model=claude-x": ok(
+      plan({
+        order: [],
+        left_out: [
+          { id: "a2", account: "acc_2", provider: "pluxy/claude", state: "ok", reason: "kept_for_others" },
+        ],
+      }),
+    ),
+  });
+  await settle();
+  expect(page.text()).toContain("Every account for this model is kept for other tools.");
+});
+
+const textField = (root: FakeNode, label: string) => {
+  const found = all(root, "label").find((l) => text(l, "span").includes(label));
+  const input = found && all(found, "input")[0];
+  if (!input) throw new Error(`no field ${label}`);
+  return input;
+};
+const send = async (node: FakeNode, type: string) => {
+  await act(async () => {
+    node.dispatchEvent(new Event(type));
+  });
+  await settle();
+};
+
+test("text typed in the picture's fields outlives a redraw, and leaving a field unchanged shows what was asked", async () => {
+  const page = await mount({
+    ...SERVED,
+    "GET /route?model=claude-x": ok(plan({ order: [step("a1")] })),
+    "GET /route?model=typed": ok(plan({ model: "typed", order: [step("a2")] })),
+    "GET /route?model=typed&session=talk": ok(plan({ model: "typed", order: [step("g1")] })),
+  });
+  await settle();
+  const refresh = async () => press(button(page.root, "Refresh"));
+  const model = textField(page.root, "Model name");
+  expect(model.value).toBe("claude-x");
+  model.value = "typed ";
+  await send(model, "input");
+  await refresh();
+  expect(model.value).toBe("typed ");
+  await send(model, "change");
+  expect(model.value).toBe("typed");
+  expect(rows(page.root).map(([id]) => id)).toEqual(["a2"]);
+
+  const session = textField(page.root, "Conversation");
+  session.value = "talk";
+  await send(session, "input");
+  await refresh();
+  expect(session.value).toBe("talk");
+  await send(session, "change");
+  expect(rows(page.root).map(([id]) => id)).toEqual(["g1"]);
+
+  model.value = "";
+  await send(model, "input");
+  await send(model, "blur");
+  expect(model.value).toBe("typed");
+});
+
+test("the picture lists the accounts in core's order with why, then the resting ones with when they are back", async () => {
+  const [next, later, back] = [soon(60), soon(180), soon(30)];
+  const page = await mount({
+    ...SERVED,
+    "GET /settings": ok(settings({ strategy: "soonest-reset", max_wait_ms: 0 })),
+    "GET /accounts": ok({
+      accounts: ["a1", "a2", "a3", "a4"]
+        .map((id) => account(id, { kind: "oauth" }))
+        .concat(account("k1", { kind: "api_key" })),
+    }),
+    "GET /route?model=claude-x": ok(
+      plan({
+        strategy: "soonest-reset",
+        order: [
+          step("a2", { pick: "soonest-reset", rank: { reset: next } }),
+          step("a1", { pick: "only-free", rank: { reset: later } }),
+        ],
+        left_out: [
+          left("a4", "disabled"),
+          left("a3", "exhausted", { until: back }),
+          left("k1", "other_pool", { rule: "pluxy/claude oauth" }),
+        ],
+      }),
+    ),
+  });
+  expect(answer(page.root)).toBe("Goes to a2 first, then 1 more account.");
+  expect(rows(page.root)).toEqual([
+    ["a2", `Most to spare, resets ${resetWhen(Date.parse(next), Date.now())}`],
+    ["a1", `Resets ${resetWhen(Date.parse(later), Date.now())}`],
+    ["a3", `Limit used up, back ${clockText(Date.parse(back), Date.now())}`],
+    ["a4", "Turned off"],
+  ]);
+  const text = picture(page.root).textContent;
+  expect(text).toContain("Kept aside: paid per use");
+  expect(text).toContain("When they are all outThe request fails");
+});
+
+test("one button sends a model to the API key once the subscriptions are out", async () => {
+  const page = await mount({
+    ...SERVED,
+    "GET /accounts": ok({
+      accounts: [account("a1", { kind: "oauth" }), account("k1", { kind: "api_key" })],
+    }),
+    "GET /route?model=claude-x": ok(
+      plan({ order: [step("a1")], left_out: [left("k1", "other_pool", { rule: "pluxy/claude oauth" })] }),
+    ),
+  });
+  await press(button(page.root, "Then use k1"));
+  expect(page.text()).toContain(
+    "When the others are out, claude-x requests go to k1, which is paid per use.",
+  );
+  expect(page.changes()).toEqual([]);
+  await press(button(page.root, "Use it"));
+  expect(page.changes().map((c) => [c.method, c.path, c.body])).toEqual([
+    [
+      "PUT",
+      "/chains/claude-x",
+      { steps: [{ model: "claude-x" }, { model: "claude-x", provider: "pluxy/claude", kind: "api_key" }] },
+    ],
+  ]);
+});
+
+test("moving an account under one, then the next puts exactly that account in the new place", async () => {
+  const page = await mount({
+    ...SERVED,
+    "GET /settings": ok(settings({ strategy: "fill-first" })),
+    "GET /accounts": ok({ accounts: ["a1", "a2", "a3"].map((id) => account(id, { kind: "oauth" })) }),
+    "GET /route?model=claude-x": ok(
+      plan({
+        strategy: "fill-first",
+        order: ["a1", "a2", "a3"].map((id) => step(id, { pick: "fill-first" })),
+      }),
+    ),
+  });
+  expect(rows(page.root).map(([, why]) => why)).toEqual([
+    "Used until it runs out",
+    "Next, when the ones above run out",
+    "Next, when the ones above run out",
+  ]);
+  await press(byLabel(page.root, "button", "Move a3 up"));
+  expect(page.changes().map((c) => [c.path, c.body])).toEqual([
+    ["/accounts/a1", { priority: 2 }],
+    ["/accounts/a3", { priority: 1 }],
+  ]);
+});
+
+test("a fallback's steps follow each other, and a conversation's account goes first", async () => {
+  const page = await mount({
+    ...SERVED,
+    "GET /route?model=claude-x": ok(
+      plan({
+        chain: [{ model: "claude-x" }, { model: "gpt", provider: "pluxy/codex" }],
+        order: [step("a1", { step: 1 }), step("c1", { step: 2, provider: "pluxy/codex", model: "gpt" })],
+      }),
+    ),
+    "GET /route?model=claude-x&session=conv-1": ok(
+      plan({
+        affinity: true,
+        session: "conv-1",
+        bound: { id: "a2", account: "acc_a2", model: "claude-x", expires: soon(45) },
+        order: [step("a2", { pick: "session" }), step("a1")],
+      }),
+    ),
+  });
+  expect(answer(page.root)).toBe("Goes to a1 first, then 1 more account, fallback included.");
+  expect(text(picture(page.root), "h3")).toEqual([
+    "First: claude-x",
+    "When those are out: gpt on ChatGPT (Codex)",
+  ]);
+  const session = all(page.root, "input").find((n) => attr(n, "placeholder") === "Session ID") as FakeNode;
+  session.value = "conv-1";
+  await act(async () => {
+    session.dispatchEvent(new Event("change"));
+  });
+  await settle();
+  expect(routeCalls(page.calls)).toContain("/route?model=claude-x&session=conv-1");
+  expect(rows(page.root)[0]).toEqual(["a2", "Keeps this conversation's cache"]);
+  expect(all(page.root, "button").some((b) => attr(b, "aria-label")?.startsWith("Move "))).toBe(false);
+});
+
+test("a model whose accounts are all out says who is back first, and one nobody offers says so", async () => {
+  const back = soon(20);
+  const out = await mount({
+    ...SERVED,
+    "GET /route?model=claude-x": ok(plan({ left_out: [left("a1", "exhausted", { until: back })] })),
+  });
+  expect(answer(out.root)).toBe(
+    `Every account for this model is out right now. a1 is back first, ${clockText(Date.parse(back), Date.now())}.`,
+  );
+  await out.unmount();
+  const none = await mount({
+    ...SERVED,
+    "GET /route?model=claude-x": ok(plan({ left_out: [left("a1", "not_offered")] })),
+  });
+  expect(answer(none.root)).toContain("No account offers claude-x.");
+});
+
+test("a virtual model says its router picks, and a route core cannot work out says why", async () => {
+  const page = await mount({
+    ...SERVED,
+    "GET /route?model=claude-x": ok(plan({ virtual: "acme/auto/auto" })),
+  });
+  expect(answer(page.root)).toBe(
+    "acme/auto/auto picks the real model for each request, so there is no fixed order.",
+  );
+  await page.unmount();
+  const broken = await mount({ ...SERVED, "GET /route?model=claude-x": hiccup });
+  expect(broken.text()).toContain("Could not work out the order.");
+  expect(broken.text()).toContain("core hiccup");
+});
+
+test("choosing a strategy saves it, and one a home manages cannot be changed here", async () => {
+  const page = await mount(SERVED);
+  const choice = (root: FakeNode, value: string) =>
+    all(root, "input").find((n) => attr(n, "value") === value || n.value === value) as FakeNode;
+  await act(async () => {
+    choice(page.root, "fill-first").dispatchEvent(new Event("change"));
+  });
+  await settle();
+  expect(page.changes().map((c) => c.body)).toEqual([{ routing: { strategy: "fill-first" } }]);
+  await page.unmount();
+  const managed = await mount({ ...SERVED, "GET /settings/schema": ok(managedOnHome("studio")) });
+  expect(managed.text()).toContain("Managed on your home studio. Change it there.");
 });

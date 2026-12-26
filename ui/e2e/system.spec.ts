@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { goTo, openPanel, pageTitle, signIn, useCore } from "./support";
+import { goTo, openPanel, openSomethingElse, pageTitle, signIn, useCore } from "./support";
 
 test.setTimeout(300_000);
 const core = useCore();
@@ -14,9 +14,18 @@ const SIZES = [
 ] as const;
 const SHOTS = process.env.PANEL_SHOTS_DIR;
 
-const addresses = (page: Page) => page.getByRole("region", { name: "Addresses for other programs" });
+const address = (page: Page) => page.getByRole("region", { name: "Address", exact: true });
+const examples = (page: Page) => page.getByRole("region", { name: "Examples", exact: true });
+const showExample = (page: Page, name: string) => examples(page).getByText(name, { exact: true }).click();
 
-test("About shows the build and service command, Models the served models, and Network the addresses for other programs", async ({
+async function openAnotherTool(page: Page) {
+  await goTo(page, "Tools");
+  await openSomethingElse(page);
+  await page.locator('a[href="#/tools/other"]').first().click();
+  await expect(page.getByRole("heading", { level: 1, name: "Another tool" })).toBeVisible();
+}
+
+test("About shows the build, Models the served models, and Another tool the address of each API", async ({
   page,
 }) => {
   await openPanel(page, core);
@@ -33,15 +42,13 @@ test("About shows the build and service command, Models the served models, and N
   await expect(about).toContainText("Settings file");
   await expect(about).toContainText("pluxy has read it as it is saved now.");
   await expect(about).toContainText(core.base);
-  await expect(page.getByText("Start with the computer", { exact: true })).toBeVisible();
-  await expect(page.getByText("pluxy service install", { exact: true })).toBeVisible();
 
   await goTo(page, "Models");
-  await expect(pageTitle(page)).toHaveText("Models");
+  await expect(pageTitle(page)).toHaveText("Tools");
   const models = page.getByRole("region", { name: "Models your tools can ask for" });
   const alpha = models.locator('[data-part="model-group"]').filter({ hasText: "test/alpha" });
   await expect(alpha.getByText("alpha-model", { exact: true })).toBeVisible();
-  await expect(alpha).toContainText("alpha-1, alpha-2");
+  await expect(alpha.locator('[data-part="model-accounts"] li')).toHaveText(["alpha-1", "alpha-2"]);
   await expect(alpha).toContainText("1 model");
   const local = models.locator('[data-part="model-group"]').filter({ hasText: "test/local" });
   await expect(local.getByText("fake-model", { exact: true })).toBeVisible();
@@ -52,18 +59,13 @@ test("About shows the build and service command, Models the served models, and N
   await again;
   await expect(alpha.getByText("alpha-model", { exact: true })).toBeVisible();
 
-  await goTo(page, "Network");
-  await expect(pageTitle(page)).toHaveText("Network");
-  const rows = addresses(page).locator('[data-part="item"]');
-  await expect(rows).toHaveText([
-    new RegExp(`^OpenAI API${core.base}/v1`),
-    new RegExp(`^Anthropic \\(Claude\\) API${core.base}Copy`),
-    new RegExp(`^Gemini API${core.base}Copy`),
-    new RegExp(`^Codex with an API key${core.base}/v1`),
-    new RegExp(`^Codex signed in with ChatGPT${core.base}/backend-api/codex`),
-  ]);
-  await expect(page.getByText("chatgpt_base_url")).toHaveCount(0);
-  await addresses(page).getByRole("link", { name: "Tools", exact: true }).click();
+  await openAnotherTool(page);
+  await expect(address(page)).toContainText(core.base);
+  await showExample(page, "OpenAI API");
+  await expect(examples(page)).toContainText(`${core.base}/v1`);
+  await showExample(page, "Claude API");
+  await expect(examples(page)).toContainText(core.base);
+  await page.locator(".another-tool-back-link").click();
   await expect(pageTitle(page)).toHaveText("Tools");
 });
 
@@ -71,11 +73,14 @@ test("Copy puts an address and a model's name on the clipboard", async ({ page, 
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await openPanel(page, core);
   await signIn(page, core);
-  await goTo(page, "Network");
-  const copy = addresses(page).getByRole("button", { name: `Copy ${core.base}/backend-api/codex` });
-  await copy.click();
-  await expect(copy).toHaveText("Copied");
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`${core.base}/backend-api/codex`);
+  await openAnotherTool(page);
+  await address(page).getByRole("button", { name: "Copy", exact: true }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(core.base);
+  await page
+    .getByRole("region", { name: "Model", exact: true })
+    .getByRole("button", { name: "Copy" })
+    .click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("alpha-model");
   await goTo(page, "Models");
   await page.getByRole("button", { name: "Copy alpha-model", exact: true }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("alpha-model");
@@ -131,7 +136,11 @@ for (const theme of THEMES) {
           );
           const main =
             document.querySelector('[data-part="settings"] .sm-body') ?? document.querySelector("main");
-          const small = [...document.querySelectorAll<HTMLElement>(".sm-body .btn, main .btn, header .btn")]
+          const small = [
+            ...document.querySelectorAll<HTMLElement>(
+              ".sm-body .btn, main .btn, header .btn, .sm-body .b-button, main .b-button",
+            ),
+          ]
             .filter((b) => b.getBoundingClientRect().height > 0)
             .filter((b) => b.getBoundingClientRect().height < control - 0.5)
             .map((b) => `${b.textContent}: ${b.getBoundingClientRect().height} < ${control}`);
@@ -149,7 +158,7 @@ for (const theme of THEMES) {
         expect(wrong).toEqual([]);
       };
 
-      test(`Models and Network addresses fit: ${where}`, async ({ page, context }) => {
+      test(`Models and Another tool fit: ${where}`, async ({ page, context }) => {
         await context.grantPermissions(["clipboard-read", "clipboard-write"]);
         await open(page);
         await goTo(page, "Models");
@@ -158,10 +167,10 @@ for (const theme of THEMES) {
         await shot(page, "models");
         await page.getByRole("button", { name: "Copy alpha-model", exact: true }).click();
         await shot(page, "models-copied");
-        await goTo(page, "Network");
-        await expect(addresses(page).locator('[data-part="item"]')).toHaveCount(5);
+        await openAnotherTool(page);
+        await expect(address(page)).toContainText(core.base);
         await fits(page);
-        await shot(page, "network");
+        await shot(page, "another-tool");
       });
 
       test(`About and Models other states fit: ${where}`, async ({ page }) => {
@@ -201,3 +210,28 @@ for (const theme of THEMES) {
     }
   }
 }
+
+test("General turns starting with the computer on and off", async ({ page }) => {
+  let starts = false;
+  await page.route("**/v0/management/status", async (route) => {
+    const reply = await route.fetch();
+    await route.fulfill({
+      response: reply,
+      json: { ...(await reply.json()), starts_with_computer: starts, can_start_with_computer: true },
+    });
+  });
+  await page.route("**/v0/management/start-with-computer", async (route) => {
+    const asked = route.request().postDataJSON() as { on: boolean };
+    starts = asked.on;
+    await route.fulfill({ json: asked });
+  });
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "General");
+  const start = page.getByRole("switch", { name: "Start with the computer" });
+  await expect(start).not.toBeChecked();
+  await start.click({ force: true });
+  await expect(start).toBeChecked();
+  await page.reload();
+  await expect(start).toBeChecked();
+});

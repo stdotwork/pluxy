@@ -24,6 +24,14 @@ func Exe(name string) string {
 	return name
 }
 
+// A process that another test starts meanwhile would inherit the open file, and starting the program
+// would fail with "text file busy": https://go.dev/issue/22315
+func WriteProgram(path string, program []byte) error {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	return private.WritePath(path, program, private.WriteOptions{Mode: 0o755, NoSync: true})
+}
+
 func Program(t testing.TB, dir, name string, env ...string) string {
 	t.Helper()
 	if !inDir(dir) {

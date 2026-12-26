@@ -130,29 +130,21 @@ func (a *alerts) check(ctx context.Context, h *sdk.Host, r protocol.QuotaReading
 	if found && json.Unmarshal(raw, &prev) != nil {
 		prev = armed{}
 	}
-	wasOut, newWindow := prev.Level == levelOut, prev.ResetsAt != l.ResetsAt
-	if newWindow {
-		prev.Level = ""
-	}
+	newWindow := prev.ResetsAt != l.ResetsAt
 	level := levelFor(left, int(a.lowPercent.Load()))
-	if wasOut && level != levelOut && (newWindow || level == "") {
-		if !a.quietBack.Load() {
-			if _, err := h.Notify(ctx, backMessage(r, l, left)); err != nil {
-				logf("%s: notifying: %v", key, err)
-				return
-			}
+	notifyBack := prev.Level == levelOut && level != levelOut && (newWindow || level == "") && !a.quietBack.Load()
+	if notifyBack {
+		if _, err := h.Notify(ctx, backMessage(r, l, left)); err != nil {
+			logf("%s: notifying: %v", key, err)
+			return
 		}
-		prev.Level = ""
 	}
-	switch {
-	case level == "":
-		if found {
-			if _, err := h.StateDelete(ctx, key); err != nil {
-				logf("%s: clearing state: %v", key, err)
-			}
+	if found && (notifyBack || level == "") {
+		if _, err := h.StateDelete(ctx, key); err != nil {
+			logf("%s: clearing state: %v", key, err)
 		}
-		return
-	case rank(prev.Level) >= rank(level):
+	}
+	if level == "" || !newWindow && rank(prev.Level) >= rank(level) {
 		return
 	}
 	if _, err := h.Notify(ctx, message(r, l, level, left)); err != nil {

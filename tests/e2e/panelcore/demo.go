@@ -48,9 +48,11 @@ type demoAccount struct {
 }
 
 type demoSetup struct {
-	now  time.Time
-	keys []string
-	pool bool
+	now     time.Time
+	keys    []string
+	pool    bool
+	history int
+	dir     string
 }
 
 func demoSettings(now time.Time, extra map[string]any) map[string]any {
@@ -118,6 +120,7 @@ func accountsOf(ext map[string]any) []any {
 
 type demo struct {
 	base, key string
+	dir       string
 	http      *http.Client
 	rng       *rand.Rand
 	now       time.Time
@@ -489,6 +492,8 @@ func writeDemoUsage(dir string, setup *demoSetup) error {
 	})
 }
 
+const quietBeforeStart = 65 * time.Minute
+
 func writeUsage(dir string, setup *demoSetup, rng *rand.Rand, recent int, event func(day time.Time, keyIDs []string) usage.Event) error {
 	keyIDs, err := setup.keyIDs(dir)
 	if err != nil {
@@ -502,19 +507,31 @@ func writeUsage(dir string, setup *demoSetup, rng *rand.Rand, recent int, event 
 	utc := setup.now.UTC()
 	today := time.Date(utc.Year(), utc.Month(), utc.Day(), 0, 0, 0, 0, time.UTC)
 	var seq uint64
-	for back := 7; back >= 0; back-- {
+	days := 7
+	if setup.history > 0 {
+		days = 89
+	}
+	for back := days; back >= 0; back-- {
 		day := today.AddDate(0, 0, -back)
 		count := 50 + (7-back)*6
+		if setup.history > 0 {
+			count = setup.history * (300 - 2*back) / 17000
+		}
 		if wd := day.Weekday(); wd == time.Saturday || wd == time.Sunday {
 			count /= 3
 		}
 		if back == 0 {
-			count = 100 * int(end.Sub(today)/time.Minute) / (24 * 60)
+			count = max(100, setup.history/90) * int(end.Sub(today)/time.Minute) / (24 * 60)
 		}
 		events := make([]usage.Event, 0, count+recent)
+		add := func(e usage.Event) {
+			if !e.Failed || setup.now.Sub(e.Timestamp) > quietBeforeStart {
+				events = append(events, e)
+			}
+		}
 		for range count {
 			if e := event(day, keyIDs); e.Timestamp.Before(end) {
-				events = append(events, e)
+				add(e)
 			}
 		}
 		for i := 0; back == 0 && i < recent; i++ {
@@ -524,7 +541,7 @@ func writeUsage(dir string, setup *demoSetup, rng *rand.Rand, recent int, event 
 				e.Timestamp = end.UTC().Add(-time.Duration(1+rng.IntN(40*60)) * time.Second)
 			}
 			if !e.Timestamp.Before(day) {
-				events = append(events, e)
+				add(e)
 			}
 		}
 		slices.SortFunc(events, func(a, b usage.Event) int { return a.Timestamp.Compare(b.Timestamp) })

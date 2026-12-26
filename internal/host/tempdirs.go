@@ -30,9 +30,9 @@ func sweepStale(tmp string, now time.Time) {
 	removeDead(tmp, now, staleDirAge)
 }
 
-func RemoveLeftovers() []string {
+func RemoveLeftovers(bases ...string) []string {
 	var removed []string
-	for _, base := range socketBases() {
+	for _, base := range bases {
 		removed = append(removed, removeDead(base, time.Now(), leftoverAge)...)
 	}
 	return removed

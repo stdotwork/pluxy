@@ -545,7 +545,8 @@ func BuildNewCore(moduleRoot, dir string) error {
 		builds[name] = pkg
 	}
 	for out, pkg := range builds {
-		cmd := exec.Command("go", "build", "-buildvcs=false", "-o", filepath.Join(dir, exe(out)), pkg)
+		program := programName(out)
+		cmd := exec.Command("go", "build", "-buildvcs=false", "-o", filepath.Join(dir, exe(program)), pkg)
 		cmd.Dir = moduleRoot
 		if b, err := cmd.CombinedOutput(); err != nil {
 			return fmt.Errorf("building %s: %v\n%s", pkg, err, b)
@@ -558,7 +559,7 @@ func BuildNewCore(moduleRoot, dir string) error {
 			"id":               "pluxy/" + out,
 			"version":          "0.0.0-corpus",
 			"protocol":         []int{0},
-			"programs":         map[string]string{runtime.GOOS + "/" + runtime.GOARCH: exe(out)},
+			"programs":         map[string]string{runtime.GOOS + "/" + runtime.GOARCH: exe(program)},
 		}
 		b, _ := json.Marshal(manifest)
 		if err := os.WriteFile(filepath.Join(dir, out+".pluxy-extension.json"), b, 0o644); err != nil {
@@ -566,6 +567,13 @@ func BuildNewCore(moduleRoot, dir string) error {
 		}
 	}
 	return nil
+}
+
+func programName(ext string) string {
+	if ext == "claude" || ext == "codex" {
+		return "pluxy-" + ext
+	}
+	return ext
 }
 
 func exe(name string) string {

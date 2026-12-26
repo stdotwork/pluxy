@@ -1,5 +1,5 @@
-import { type ComponentChildren, createContext } from "preact";
-import { useContext, useEffect, useId, useRef, useState } from "preact/hooks";
+import type { ComponentChildren } from "preact";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { Icon } from "../icons";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
@@ -9,18 +9,11 @@ import { type Outcome, useOutcome } from "./hooks";
 const t = strings("parts.settingRow", {
   saving: "Saving…",
   saved: "Saved",
+  usually: "Changed, usually {value}",
+  reset: "Reset",
+  resetTo: "Reset {name} to {value}",
+  restart: "Takes effect when pluxy restarts",
 });
-
-export const SettingsSearchContext = createContext("");
-
-export function matchesSearch(query: string, ...texts: (string | undefined)[]): boolean {
-  const hay = texts.filter(Boolean).join(" ").toLowerCase();
-  return query
-    .toLowerCase()
-    .split(/\s+/)
-    .filter(Boolean)
-    .every((word) => hay.includes(word));
-}
 
 const SAVED_SHOWS_MS = 1600;
 
@@ -121,6 +114,9 @@ export function SettingRow(props: {
   note?: string;
   noteAction?: ComponentChildren;
   configKey?: string;
+  usually?: string;
+  onReset?: () => void;
+  restart?: boolean;
   saving?: boolean;
   saved?: boolean;
   disabled?: string;
@@ -129,15 +125,31 @@ export function SettingRow(props: {
 }) {
   const p = usePrivacy();
   const id = useId();
-  const search = useContext(SettingsSearchContext);
-  if (search && !matchesSearch(search, props.name, props.description, props.note, props.configKey))
-    return null;
+  const row = useRef<HTMLDivElement>(null);
+  const reset = () => {
+    row.current
+      ?.querySelector<HTMLElement>(".setting-control :is(input, textarea, button)")
+      ?.focus({ preventScroll: true });
+    props.onReset?.();
+  };
   return (
-    <div class="setting-row" data-part="setting-row" data-disabled={props.disabled ? "" : undefined}>
+    <div
+      ref={row}
+      class="setting-row"
+      data-part="setting-row"
+      data-disabled={props.disabled ? "" : undefined}
+    >
       <div class="setting-grid">
         <div class="setting-about">
-          <span class="setting-name" id={`${id}-name`}>
-            {props.name}
+          <span class="setting-title">
+            <span class="setting-name" id={`${id}-name`} title={props.configKey}>
+              {props.name}
+            </span>
+            {props.restart && (
+              <span class="setting-restart" data-part="setting-restart" title={t("restart")}>
+                <Icon name="refresh" size={12} label={t("restart")} />
+              </span>
+            )}
           </span>
           {props.description && <span class="setting-description">{props.description}</span>}
           {props.note && (
@@ -146,7 +158,27 @@ export function SettingRow(props: {
               {props.noteAction && <> {props.noteAction}</>}
             </span>
           )}
-          {props.configKey && <span class="setting-key">{props.configKey}</span>}
+          {props.disabled && (
+            <span class="setting-why" id={`${id}-why`}>
+              {p.text(props.disabled)}
+            </span>
+          )}
+          {props.usually !== undefined && (
+            <span class="setting-changed" data-part="setting-changed">
+              {t("usually", { value: props.usually })}
+              {props.onReset && !props.disabled && (
+                <button
+                  type="button"
+                  class="setting-reset"
+                  aria-label={t("resetTo", { name: props.name, value: props.usually })}
+                  disabled={props.saving}
+                  onClick={reset}
+                >
+                  {t("reset")}
+                </button>
+              )}
+            </span>
+          )}
         </div>
         <div class="setting-control">
           <fieldset
@@ -172,11 +204,6 @@ export function SettingRow(props: {
               ""
             )}
           </span>
-          {props.disabled && (
-            <span class="setting-why" id={`${id}-why`}>
-              {p.text(props.disabled)}
-            </span>
-          )}
         </div>
       </div>
       {props.error && (

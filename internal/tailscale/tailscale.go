@@ -14,12 +14,11 @@ import (
 
 const (
 	Env       = "PLUXY_TAILSCALE"
+	stdoutCap = 16 << 20
 	stderrCap = 64 << 10
 )
 
 const macAppActsAsCLI = "TAILSCALE_BE_CLI=1"
-
-var stdoutCap = 16 << 20
 
 type CLI struct {
 	Program string

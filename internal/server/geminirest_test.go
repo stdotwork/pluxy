@@ -144,7 +144,7 @@ func restHandler(t *testing.T, holders map[string]string) (http.Handler, *gemini
 		holders = map[string]string{}
 	}
 	up := &geminiRESTUpstream{holders: holders}
-	accounts := []route.Account{{ID: "g1", Extension: "pluxy/gemini"}, {ID: "c1", Extension: "pluxy/claude"}, {ID: "g2", Extension: "pluxy/gemini"}}
+	accounts := []route.Account{{ID: "g1", Extension: "pluxy/gemini", Kind: protocol.CredentialOAuth}, {ID: "c1", Extension: "pluxy/claude"}, {ID: "g2", Extension: "pluxy/gemini", Kind: protocol.CredentialOAuth}}
 	gen := func(context.Context, string, protocol.Account, llm.Request) route.Stream {
 		t.Error("a resource request went to generate")
 		return &events{evs: []llm.Event{{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeInternal}}}}
@@ -269,6 +269,7 @@ func TestGeminiRESTCreateIsNotSentToASecondAccountAfterATimeout(t *testing.T) {
 }
 
 func TestGeminiRESTRemembersTheAccountOfALongReply(t *testing.T) {
+	t.Parallel()
 	h, up, res := restHandler(t, map[string]string{"files/f1": "g2"})
 	up.pad = maxBoundReplyBytes
 	if w := googleRequest(h, http.MethodGet, "/v1beta/files/f1", ""); w.Code != http.StatusOK || w.Body.Len() <= maxBoundReplyBytes {

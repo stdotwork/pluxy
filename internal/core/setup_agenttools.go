@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,6 +26,7 @@ import (
 const (
 	opAgentToolsApply = "agent-tools-apply"
 	opAgentToolsClear = "agent-tools-clear"
+	agentToolsSet     = "agent-tools"
 )
 
 var agentToolClients = []string{"claude-code", "codex", "opencode", "pi", "gemini-cli", "kilo"}
@@ -152,6 +154,9 @@ func (c *Core) clearAgentTools(ctx context.Context, prog *host.AppTool, name str
 	}
 	out, err := callAgentTools(ctx, prog, opAgentToolsClear, map[string]any{})
 	if err != nil {
+		if files, statusErr := filesChangedBy(ctx, prog); statusErr == nil && !anyLeft(files.agentTools) {
+			return nil, nil
+		}
 		return nil, fileError(err)
 	}
 	home := userHomeDir()
@@ -172,6 +177,23 @@ func (c *Core) clearAgentTools(ctx context.Context, prog *host.AppTool, name str
 		files = append(files, management.ClientConnectionFile{Path: homePath(home, t), Change: change})
 	}
 	return files, nil
+}
+
+func agentToolsFiles(home string, r *agentToolsRecord) string {
+	files := make([]string, len(r.Files))
+	for i, f := range r.Files {
+		files[i] = homePath(home, f)
+	}
+	return cmp.Or(strings.Join(files, " and "), "its files")
+}
+
+func agentToolsKept(home string, r *agentToolsRecord, why error) string {
+	return fmt.Sprintf("%v, so the agent tools of the last connect stay in %s: fix that, then connect again", why, agentToolsFiles(home, r))
+}
+
+func agentToolsLeft(id, home string, r *agentToolsRecord, why error) string {
+	return fmt.Sprintf("%v, so pluxy's agent tools stay in %s: fix that, then turn them off (pluxy tool agent-tools %s off), or take the MCP server %q out by hand",
+		why, agentToolsFiles(home, r), id, r.Server)
 }
 
 func mergeFiles(files, more []management.ClientConnectionFile) []management.ClientConnectionFile {
@@ -351,12 +373,12 @@ func (c *Core) handleAgentTools(m *server.Management) {
 func (c *Core) putBackAgentTools(ctx context.Context, prog *host.AppTool, id, name string) {
 	entry, _, err := c.applyAgentTools(ctx, prog, name)
 	if err != nil {
-		log.Printf("error: setup: the connect of %s failed, and putting back pluxy's agent tools, which it had taken out, failed too: %v", name, err)
+		log.Printf("error: setup: putting pluxy's agent tools back in %s, after they were taken out to change its settings, failed: %v", name, err)
 		return
 	}
 	rec, err := c.setup.record(id)
 	if err != nil || rec == nil {
-		log.Printf("error: setup: the connect of %s failed; pluxy's agent tools are back in its files, but pluxy has no record to note it in: %v", name, err)
+		log.Printf("error: setup: pluxy's agent tools are back in %s's files, but pluxy has no record to note it in: %v", name, err)
 		return
 	}
 	rec.AgentTools, rec.Format = entry, toolRecordAgentFormat

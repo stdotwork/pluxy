@@ -169,6 +169,7 @@ func wait(t *testing.T, ch <-chan struct{}) {
 }
 
 func TestConcurrentRequestsShareOneRenewal(t *testing.T) {
+	t.Parallel()
 	p := &fakeProvider{gate: make(chan struct{}), started: make(chan struct{}, 100)}
 	m, _ := newManager(t, p, -time.Minute)
 	const n = 20
@@ -277,6 +278,7 @@ func TestCallerWithOldVersionDoesNotRenewAgain(t *testing.T) {
 }
 
 func TestConcurrentRejectionsShareOneRenewal(t *testing.T) {
+	t.Parallel()
 	p := &fakeProvider{gate: make(chan struct{}), started: make(chan struct{}, 100)}
 	m, store := newManager(t, p, time.Hour)
 	rec, _ := store.Get("acct")
@@ -329,6 +331,8 @@ func TestRejectedGrantNeedsLogin(t *testing.T) {
 func TestFailedRenewalBacksOff(t *testing.T) {
 	p := &fakeProvider{fail: &llm.Error{Code: llm.CodeUnavailable, Retryable: true, Scope: llm.ScopeEndpoint, Message: "token endpoint down"}}
 	m, store := newManager(t, p, -time.Minute)
+	start := time.Now()
+	m.now = func() time.Time { return start }
 	for range 3 {
 		_, _, e := m.Credential(context.Background(), provID, "acct")
 		if e == nil || e.Code != llm.CodeUnavailable || !e.Retryable || e.Scope != llm.ScopeCredential || e.RetryAfterMS <= 0 {
@@ -737,6 +741,7 @@ func (b *failingBackend) Save(r Record) error {
 }
 
 func TestRejectedGrantThatCannotBeSavedServesAndIsSavedLater(t *testing.T) {
+	t.Parallel()
 	b := &failingBackend{Backend: FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")}}
 	store, err := openStore(t, b)
 	if err != nil {
@@ -782,6 +787,40 @@ func TestRejectedGrantThatCannotBeSavedServesAndIsSavedLater(t *testing.T) {
 	recs, _, err := b.Load()
 	if err != nil || len(recs) != 1 || recs[0].State != StateReauth {
 		t.Errorf("saved records %+v, %v; want acct in state %q", recs, err, StateReauth)
+	}
+}
+
+func TestAnEarlyRenewalWaitsWhileItsResultCannotBeSaved(t *testing.T) {
+	for name, tc := range map[string]struct {
+		left    time.Duration
+		renewed bool
+	}{"the sign-in lasts another hour": {time.Hour, false}, "the sign-in runs out": {time.Minute, true}} {
+		t.Run(name, func(t *testing.T) {
+			b := &failingBackend{Backend: FileBackend{Dir: filepath.Join(t.TempDir(), "credentials")}}
+			store, err := openStore(t, b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.Create(Record{ID: "acct", Extension: provID, State: StateActive, Credential: protocol.Credential{
+				Kind: protocol.CredentialOAuth, AccessToken: "a", RefreshToken: "r", ExpiresAt: time.Now().Add(tc.left).Unix()}}); err != nil {
+				t.Fatal(err)
+			}
+			p := &fakeProvider{}
+			m := NewManager(store, single{p}, Options{})
+			t.Cleanup(m.Close)
+			b.fail.Store(true)
+			_, err = m.Refresh(context.Background(), "acct")
+			if spent := p.refreshCalls() == 1; spent != tc.renewed || (err == nil) != tc.renewed {
+				t.Fatalf("on a full disk the provider was asked %d times (%v), want it asked: %v", p.refreshCalls(), err, tc.renewed)
+			}
+			if !tc.renewed && !strings.Contains(err.Error(), "could not be saved (disk full) and the current one still works") {
+				t.Errorf("the reason given is %q", err)
+			}
+			rec, _ := store.Get("acct")
+			if !tc.renewed && (rec.State != StateActive || rec.Renewing != nil || rec.Credential.AccessToken != "a") {
+				t.Errorf("the account is left as %+v, want it as it was", rec)
+			}
+		})
 	}
 }
 

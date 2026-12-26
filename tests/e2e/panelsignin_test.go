@@ -3,7 +3,7 @@ package e2e
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func panelCall(t *testing.T, base, path, key, origin string, body any) (int, map[string]any) {
@@ -44,7 +43,8 @@ func panelCall(t *testing.T, base, path, key, origin string, body any) (int, map
 
 func TestThePanelSignsInWithACodeFromTheApp(t *testing.T) {
 	u := answeringUpstream(t)
-	base, path, logs := runCoreArgs(t, map[string]any{
+	path := filepath.Join(t.TempDir(), "config.json")
+	writeConfig(t, path, map[string]any{
 		"listen":         "127.0.0.1:0",
 		"client_keys":    []string{clientKey},
 		"management_key": managementKeyHash,
@@ -58,6 +58,10 @@ func TestThePanelSignsInWithACodeFromTheApp(t *testing.T) {
 			}},
 		},
 	})
+	base, logs, stop, err := startCoreStoppable(t, filepath.Join(binDir, "pluxy"), "-config", path)
+	if err != nil {
+		t.Fatal(err)
+	}
 	local := localKey(t, path)
 
 	newCode := func() string {
@@ -77,8 +81,8 @@ func TestThePanelSignsInWithACodeFromTheApp(t *testing.T) {
 		t.Errorf("the code from another origin: %d %v, want 403", status, reply)
 	}
 	status, reply := panelCall(t, base, "/panel/sign-in", "", base, map[string]string{"code": code})
-	if status != http.StatusOK || reply["key"] != local {
-		t.Fatalf("the code from the panel's origin: %d, key given is the local key: %v; want 200 and the local key", status, reply["key"] == local)
+	if status != http.StatusOK || reply["key"] == local || reply["key"] == nil {
+		t.Fatalf("the code from the panel's origin: %d, key given is the local key: %v; want 200 and a separate session", status, reply["key"] == local)
 	}
 	if got, _ := managed(t, base, reply["key"].(string), "GET", "/status"); got != http.StatusOK {
 		t.Errorf("GET /status with the key the panel got: %d", got)
@@ -88,8 +92,8 @@ func TestThePanelSignsInWithACodeFromTheApp(t *testing.T) {
 	}
 
 	right := newCode()
-	for range 5 {
-		panelCall(t, base, "/panel/sign-in", "", base, map[string]string{"code": "not-a-code"})
+	for i := range 5 {
+		panelCall(t, base, "/panel/sign-in", "", base, map[string]string{"code": fmt.Sprintf("not-a-code-%d", i)})
 	}
 	if status, reply := panelCall(t, base, "/panel/sign-in", "", base, map[string]string{"code": right}); status != http.StatusForbidden || reply["error"].(map[string]any)["code"] != "blocked" {
 		t.Errorf("after 5 wrong codes, a right one: %d %v, want 403 blocked", status, reply)
@@ -102,14 +106,7 @@ func TestThePanelSignsInWithACodeFromTheApp(t *testing.T) {
 		t.Fatalf("a chat request for the request log: %d", got)
 	}
 	logs.settle(t, base)
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		entries, _ := os.ReadDir(filepath.Join(filepath.Dir(path), "logs"))
-		if len(entries) > 1 || time.Now().After(deadline) {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
+	stop()
 
 	scanned := map[string]bool{}
 	for _, secret := range []string{code, right} {
@@ -120,14 +117,11 @@ func TestThePanelSignsInWithACodeFromTheApp(t *testing.T) {
 	if logs.contains(local) {
 		t.Errorf("core's log holds the local key")
 	}
-	err := filepath.WalkDir(filepath.Dir(path), func(p string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(filepath.Dir(path), func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || filepath.Base(p) == "local-management-key" {
 			return err
 		}
 		b, err := os.ReadFile(p)
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil
-		}
 		if err != nil {
 			return err
 		}

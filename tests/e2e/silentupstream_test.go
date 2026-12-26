@@ -2,14 +2,18 @@ package e2e
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
+
+var planCredential = map[string]any{"kind": "oauth", "access_token": "fake-plan-token"}
 
 func silentUntilCancelled(r *http.Request) {
 	select {
@@ -18,7 +22,7 @@ func silentUntilCancelled(r *http.Request) {
 	}
 }
 
-func TestHeadersThenSilenceMovesOnBeforeTheFirstByte(t *testing.T) {
+func TestHeadersThenSilenceOnAPaidKeyGoesToNoOtherKey(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		if keyOf(r) == "sk-a" {
@@ -39,8 +43,8 @@ func TestHeadersThenSilenceMovesOnBeforeTheFirstByte(t *testing.T) {
 	resp := post(t, ctx, base, clientKey, `{"model":"gpt-test","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
 	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(b), "from-b") || !slices.Equal(usedKeys(u), []string{"sk-a", "sk-b"}) {
-		t.Errorf("sk-a sent headers and then nothing: status %d, keys %v, body %.300s; want 200 from sk-b, since no byte reached the client", resp.StatusCode, usedKeys(u), b)
+	if resp.StatusCode != http.StatusGatewayTimeout || !strings.Contains(string(b), "paid_timeout") || !slices.Equal(usedKeys(u), []string{"sk-a"}) {
+		t.Errorf("sk-a sent headers and then nothing: status %d, keys %v, body %.300s; want 504 paid_timeout and nothing sent to sk-b", resp.StatusCode, usedKeys(u), b)
 	}
 }
 
@@ -64,7 +68,7 @@ func TestIdleAfterTheFirstByteEndsTheStream(t *testing.T) {
 	}
 }
 
-func TestNonStreamingSilentUpstreamMovesOnAfterTheHeaderLimit(t *testing.T) {
+func TestNonStreamingSilentUpstreamEndsAtTheHeaderLimit(t *testing.T) {
 	u := newUpstream(t)
 	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
 		if keyOf(r) == "sk-a" {
@@ -80,8 +84,8 @@ func TestNonStreamingSilentUpstreamMovesOnAfterTheHeaderLimit(t *testing.T) {
 	resp := post(t, ctx, base, clientKey, plainBody)
 	b, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	if took := time.Since(start); resp.StatusCode != http.StatusOK || took > 5*time.Second || !slices.Equal(usedKeys(u), []string{"sk-a", "sk-b"}) {
-		t.Errorf("non-streamed request, sk-a silent, header_ms 300: status %d after %v, keys %v, body %.300s; want 200 from sk-b within a few seconds", resp.StatusCode, took.Round(time.Millisecond), usedKeys(u), b)
+	if took := time.Since(start); resp.StatusCode != http.StatusGatewayTimeout || took > 5*time.Second || !slices.Equal(usedKeys(u), []string{"sk-a"}) {
+		t.Errorf("non-streamed request, sk-a silent, header_ms 300: status %d after %v, keys %v, body %.300s; want 504 within a few seconds, and nothing sent to sk-b, another paid key", resp.StatusCode, took.Round(time.Millisecond), usedKeys(u), b)
 	}
 }
 
@@ -89,8 +93,8 @@ func TestSilentExtensionMovesOnAfterTheHeaderLimit(t *testing.T) {
 	t.Parallel()
 	served := filepath.Join(t.TempDir(), "served")
 	base := startTestextCore(t, map[string]any{"strategy": "fill-first", "timeouts": map[string]any{"header_ms": 300}},
-		map[string]any{"id": "a", "settings": map[string]any{"generate_log": served}},
-		map[string]any{"id": "b", "settings": map[string]any{"generate_log": served}})
+		map[string]any{"id": "a", "credential": planCredential, "settings": map[string]any{"generate_log": served}},
+		map[string]any{"id": "b", "credential": planCredential, "settings": map[string]any{"generate_log": served}})
 	start := time.Now()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -126,8 +130,8 @@ func TestSilentExtensionKeepsTheRealStatusWhileAnotherAccountCanBeTried(t *testi
 			t.Parallel()
 			served := filepath.Join(t.TempDir(), "served")
 			base := startTestextCore(t, map[string]any{"strategy": "fill-first", "nonstream_keepalive_ms": tc.keepalive, "timeouts": map[string]any{"header_ms": 300}},
-				map[string]any{"id": "a", "settings": map[string]any{"generate_log": served}, "models": []any{map[string]any{"name": "silent", "alias": "pick"}}},
-				map[string]any{"id": "b", "settings": map[string]any{"generate_log": served}, "models": []any{map[string]any{"name": tc.second, "alias": "pick"}}})
+				map[string]any{"id": "a", "credential": planCredential, "settings": map[string]any{"generate_log": served}, "models": []any{map[string]any{"name": "silent", "alias": "pick"}}},
+				map[string]any{"id": "b", "credential": planCredential, "settings": map[string]any{"generate_log": served}, "models": []any{map[string]any{"name": tc.second, "alias": "pick"}}})
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			resp := post(t, ctx, base, clientKey, `{"model":"pick","messages":[{"role":"user","content":"hi"}]}`)
@@ -146,7 +150,7 @@ func TestSilentExtensionKeepsTheRealStatusWhileAnotherAccountCanBeTried(t *testi
 	}
 }
 
-func TestNonStreamedAttemptHasTheDefaultHeaderLimitOnlyWhileAnotherAccountCanTakeOver(t *testing.T) {
+func TestTheDefaultHeaderLimitFollowsWhatCouldTakeTheRequestOver(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name     string
@@ -156,10 +160,10 @@ func TestNonStreamedAttemptHasTheDefaultHeaderLimitOnlyWhileAnotherAccountCanTak
 		accounts []string
 		want     []string
 	}{
-		{"two accounts", nil, false, nil, []string{"a", "b"}, []string{"a:60000", "b:none"}},
-		{"two accounts, no keepalive", map[string]any{"nonstream_keepalive_ms": 0}, false, nil, []string{"a", "b"}, []string{"a:60000", "b:none"}},
+		{"two accounts", nil, false, nil, []string{"a", "b"}, []string{"a:180000", "b:none"}},
+		{"two accounts, no keepalive", map[string]any{"nonstream_keepalive_ms": 0}, false, nil, []string{"a", "b"}, []string{"a:180000", "b:none"}},
 		{"one account", nil, false, nil, []string{"b"}, []string{"b:none"}},
-		{"streamed", nil, true, nil, []string{"a", "b"}, []string{"a:60000", "b:60000"}},
+		{"streamed", nil, true, nil, []string{"a", "b"}, []string{"a:60000", "b:300000"}},
 		{"header_ms set", map[string]any{"timeouts": map[string]any{"header_ms": 4000}}, false, nil, []string{"a", "b"}, []string{"a:4000", "b:4000"}},
 		{"header_ms set on the first account", nil, false, map[string]any{"header_ms": 5000}, []string{"a", "b"}, []string{"a:5000", "b:none"}},
 	} {
@@ -173,7 +177,7 @@ func TestNonStreamedAttemptHasTheDefaultHeaderLimitOnlyWhileAnotherAccountCanTak
 			models := map[string]string{"a": "rate-limited", "b": "plain"}
 			var accounts []map[string]any
 			for _, id := range tc.accounts {
-				account := map[string]any{"id": id, "settings": map[string]any{"timeouts_log": logged},
+				account := map[string]any{"id": id, "credential": planCredential, "settings": map[string]any{"timeouts_log": logged},
 					"models": []any{map[string]any{"name": models[id], "alias": "pick"}}}
 				if id == "a" && tc.own != nil {
 					account["timeouts"] = tc.own
@@ -190,9 +194,22 @@ func TestNonStreamedAttemptHasTheDefaultHeaderLimitOnlyWhileAnotherAccountCanTak
 			resp := post(t, ctx, base, clientKey, `{"model":"pick","stream":`+stream+`,"messages":[{"role":"user","content":"hi"}]}`)
 			b, _ := io.ReadAll(resp.Body)
 			resp.Body.Close()
-			if got := servedBy(t, logged); resp.StatusCode != http.StatusOK || !slices.Equal(got, tc.want) {
-				t.Errorf("header_ms per attempt %v, status %d, body %.300s; want %v and 200: an attempt that is not streamed gets the default header limit only while another account could take the request over", got, resp.StatusCode, b, tc.want)
+			if got := withoutBodyTime(t, servedBy(t, logged)); resp.StatusCode != http.StatusOK || !slices.Equal(got, tc.want) {
+				t.Errorf("header_ms per attempt %v, status %d, body %.300s; want %v and 200", got, resp.StatusCode, b, tc.want)
 			}
 		})
 	}
+}
+
+func withoutBodyTime(t *testing.T, limits []string) []string {
+	t.Helper()
+	out := make([]string, len(limits))
+	for i, limit := range limits {
+		account, ms, _ := strings.Cut(limit, ":")
+		out[i] = limit
+		if n, err := strconv.Atoi(ms); err == nil {
+			out[i] = fmt.Sprintf("%s:%d", account, n/100*100)
+		}
+	}
+	return out
 }

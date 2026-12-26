@@ -174,11 +174,14 @@ export async function checkRecovery(
   if (first.view.mode !== "managed") {
     const mode = first.view.mode;
     await words(mode, (l) => l.startsWith("pluxy: Connected to "), "Quit");
-    await flags(mode, OFF);
-    for (const label of LABELS) await refused(label, mode, "disabled");
+    const labels = [...menu().keys()];
+    soft(
+      !LABELS.some((l) => labels.includes(l)),
+      `the tray offers to start or stop a pluxy it does not run: ${JSON.stringify(labels)}`,
+    );
     await Bun.sleep(500);
     assert(!read().view.core, "foreign mode gained an owned core");
-    console.log(`native-recovery: ${mode}: tray lifecycle refused by the app's handler, zero renderers`);
+    console.log(`native-recovery: ${mode}: the tray offers no lifecycle actions, zero renderers`);
     return {};
   }
 

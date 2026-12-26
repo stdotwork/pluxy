@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/sdk/format/internal/audioinput"
 	mediainput "github.com/stdotwork/pluxy/sdk/format/internal/media"
 	"github.com/stdotwork/pluxy/sdk/format/internal/models"
@@ -41,7 +42,7 @@ func toolArguments(args string, o *llm.Origin, path string, e *encoder) string {
 		return args
 	}
 	var m map[string]json.RawMessage
-	if json.Unmarshal([]byte(args), &m) == nil && m != nil {
+	if jsonscan.Unmarshal([]byte(args), &m) == nil && m != nil {
 		return args
 	}
 	if strings.TrimSpace(args) != "" {
@@ -58,7 +59,7 @@ func pathOf(o *llm.Origin, fallback string) string {
 }
 
 func marshal(v any, raw json.RawMessage) json.RawMessage {
-	b, err := json.Marshal(v)
+	b, err := jsonscan.Marshal(v)
 	if err != nil {
 		return nil
 	}
@@ -252,7 +253,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 				}
 			}
 			e.losses = append(e.losses, rawjson.WebSearchLosses(t, p, format, carried)...)
-			if b, err := json.Marshal(wt); err == nil {
+			if b, err := jsonscan.Marshal(wt); err == nil {
 				out.Tools = append(out.Tools, b)
 			}
 			continue
@@ -374,7 +375,7 @@ func EncodeRequestWith(req llm.Request, opts EncodeOptions) ([]byte, []llm.Loss,
 			return nil, nil, &llm.Error{Code: llm.CodeUnsupported, Message: fmt.Sprintf("%s: unsupported item type %q", p, it.Type), Scope: llm.ScopeRequest}
 		}
 	}
-	b, err := json.Marshal(out)
+	b, err := jsonscan.Marshal(out)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -497,7 +498,7 @@ func carriedReasoning(o *llm.Origin, want string) (string, json.RawMessage) {
 	}
 	m := rawjson.Object(o.Raw)
 	var sig string
-	if json.Unmarshal(m["signature"], &sig) != nil {
+	if jsonscan.Unmarshal(m["signature"], &sig) != nil {
 		return "", nil
 	}
 	switch tag, blob, tagged := TaggedReasoning(sig); {

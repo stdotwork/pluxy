@@ -1,18 +1,20 @@
 import { useId, useRef, useState } from "preact/hooks";
 import { type ClientKey, problem, type QuotaSourceTool } from "../api";
-import { StateChip } from "../base";
+import { Button, StateChip } from "../base";
 import { Icon } from "../icons";
 import { Phases } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
-import { Button, Notice, useCopy, useKit, useLoad } from "../ui";
+import { Notice, useCopy, useKit, useLoad } from "../ui";
 import { agentToolsProblemText } from "./agentTools";
-import { FreshKey, type MadeKey, NoteLine, type RowNote, ToolMark } from "./tools";
+import { Fold } from "./fold";
+import { ToolMark } from "./toolMark";
+import { FreshKey, type MadeKey, NoteLine, type RowNote } from "./tools";
 
 const t = strings("outsideTools", {
+  about: "For an app that can read quota, such as T3 Code",
   fromHome: "From your home",
-  title: "Outside tools",
-  hint: "Tools that show pluxy's quota, such as T3 Code. Their keys read the quota and nothing else.",
+  title: "Show quota in another app",
   connected: "Shows pluxy's quota",
   installed: "Installed on the computer pluxy runs on",
   missing: "Not found on the computer pluxy runs on",
@@ -24,17 +26,16 @@ const t = strings("outsideTools", {
   disconnectedNote: "Disconnected. {tool} no longer reads pluxy's quota.",
   keyRemoved: "Its quota key is removed.",
   agentLabel: "Agent tools",
-  agentHint:
-    "{tool}'s agents can ask pluxy about quota, models, routes and failed requests. No key goes in its settings.",
+  agentHint: "{tool}'s agents can ask pluxy about quota, models, routes and failed requests.",
   agentOn: "Agent tools are on. Start a new {tool} session so its agent reads the change.",
   agentOff: "Agent tools are off.",
   agentFailedOn: "Could not turn on agent tools for {tool}. {reason}",
   agentFailedOff: "Could not turn off agent tools for {tool}. {reason}",
   connectFailed: "Could not connect {tool}. {reason}",
   disconnectFailed: "Could not disconnect {tool}. {reason}",
-  other: "Any other tool",
-  otherHint:
-    "Give a tool this address and a quota key, sent as a bearer token. In T3 Code on another computer: Settings, Providers, Usage providers, Add HTTP source.",
+  other: "Another app",
+  otherHint: "A quota key lets an app read limits and today's usage totals at this address.",
+  otherWhere: "In T3 Code on another computer: Settings, Providers, Usage providers, Add HTTP source.",
   address: "Address",
   copy: "Copy",
   copied: "Copied",
@@ -156,17 +157,17 @@ function OutsideToolRow(props: { tool: QuotaSourceTool; onChanged: () => void })
         </div>
         <span class="tool-action">
           {tool.installed && !tool.connected && (
-            <Button variant="primary" busy={busy === "connect"} onClick={() => run("connect")}>
+            <Button size="small" variant="primary" busy={busy === "connect"} onClick={() => run("connect")}>
               {t("connect")}
             </Button>
           )}
           {tool.connected && (
-            <Button busy={busy === "connect"} onClick={() => run("connect")}>
+            <Button size="small" busy={busy === "connect"} onClick={() => run("connect")}>
               {t("connectAgain")}
             </Button>
           )}
           {(tool.connected || tool.key) && (
-            <Button busy={busy === "disconnect"} onClick={() => run("disconnect")}>
+            <Button size="small" busy={busy === "disconnect"} onClick={() => run("disconnect")}>
               {t("disconnect")}
             </Button>
           )}
@@ -223,7 +224,9 @@ function Address(props: { url: string }) {
         <code class="mono" data-part="quota-url">
           {props.url}
         </code>
-        <Button onClick={copy}>{state === "copied" ? t("copied") : t("copy")}</Button>
+        <Button size="small" onClick={copy}>
+          {state === "copied" ? t("copied") : t("copy")}
+        </Button>
       </span>
       {state === "failed" && <Notice tone="danger">{t("copyFailed")}</Notice>}
     </div>
@@ -232,6 +235,7 @@ function Address(props: { url: string }) {
 
 function NewQuotaKey(props: { onMade: (key: MadeKey) => void; onCancel: () => void }) {
   const { api, unauthorized } = useKit();
+  const p = usePrivacy();
   const [name, setName] = useState("");
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -261,12 +265,14 @@ function NewQuotaKey(props: { onMade: (key: MadeKey) => void; onCancel: () => vo
         />
       </label>
       <div class="actions">
-        <Button variant="primary" type="submit" busy={busy}>
+        <Button size="small" variant="primary" type="submit" busy={busy}>
           {t("makeKey")}
         </Button>
-        <Button onClick={props.onCancel}>{t("cancel")}</Button>
+        <Button size="small" onClick={props.onCancel}>
+          {t("cancel")}
+        </Button>
       </div>
-      {error && <Notice tone="danger">{error}</Notice>}
+      {error && <Notice tone="danger">{p.text(error)}</Notice>}
     </form>
   );
 }
@@ -323,8 +329,12 @@ function QuotaKeyRow(props: {
       )}
       {key.source !== "home" && !confirming && (
         <div class="tool-key-actions">
-          <Button onClick={show}>{t("show")}</Button>
-          <Button onClick={() => setConfirming(true)}>{t("delete")}</Button>
+          <Button size="small" onClick={show}>
+            {t("show")}
+          </Button>
+          <Button size="small" onClick={() => setConfirming(true)}>
+            {t("delete")}
+          </Button>
         </div>
       )}
       {confirming && (
@@ -332,15 +342,15 @@ function QuotaKeyRow(props: {
           <span class="confirm-question" id={questionId}>
             {t("ask", { name })}
           </span>
-          <Button variant="danger" busy={deleting} describedBy={questionId} onClick={remove}>
+          <Button size="small" variant="danger" busy={deleting} describedBy={questionId} onClick={remove}>
             {t("confirmDelete")}
           </Button>
-          <Button describedBy={questionId} onClick={() => setConfirming(false)}>
+          <Button size="small" describedBy={questionId} onClick={() => setConfirming(false)}>
             {t("cancel")}
           </Button>
         </div>
       )}
-      {error && <Notice tone="danger">{error}</Notice>}
+      {error && <Notice tone="danger">{p.text(error)}</Notice>}
     </li>
   );
 }
@@ -349,12 +359,12 @@ export function OutsideTools() {
   const { api } = useKit();
   const p = usePrivacy();
   const status = useRef(0);
-  const source = useLoad(async () => {
+  const source = useLoad("quotaSource", async () => {
     const reply = await api.quotaSource();
     status.current = reply.status;
     return reply;
   });
-  const keys = useLoad(api.quotaKeys);
+  const keys = useLoad("quotaKeys", api.quotaKeys);
   const [adding, setAdding] = useState(false);
   const [made, setMade] = useState<MadeKey[]>([]);
   const changed = () => {
@@ -362,79 +372,78 @@ export function OutsideTools() {
     keys.reload();
   };
   if (!source.data && (source.phase !== "failed" || status.current === 404)) return null;
+  const used =
+    source.phase === "failed" ||
+    source.data?.tools.some((tool) => tool.installed || tool.connected) ||
+    (keys.data?.keys.length ?? 0) > 0;
   const addMade = (key: MadeKey) => setMade((list) => [...list.filter((k) => k.id !== key.id), key]);
   return (
-    <section class="tools-list tools-outside" aria-labelledby="tools-outside" data-part="outside-tools">
-      <header class="tools-card-head">
-        <div class="tools-card-title">
-          <h2 id="tools-outside" class="tools-heading">
-            {t("title")}
-          </h2>
-          <p class="tools-subtitle muted">{t("hint")}</p>
+    <Fold part="outside-tools" title={t("title")} about={t("about")} open={used}>
+      <div class="tools-list tools-outside">
+        <div class="tool-rows">
+          {source.data?.tools.map((tool) => (
+            <OutsideToolRow key={tool.id} tool={tool} onChanged={changed} />
+          ))}
         </div>
-      </header>
-      <div class="tool-rows">
-        {source.data?.tools.map((tool) => (
-          <OutsideToolRow key={tool.id} tool={tool} onChanged={changed} />
-        ))}
-      </div>
-      <div class="tools-card-body">
-        <div class="tools-card-title">
-          <h3 class="tools-heading">{t("other")}</h3>
-          <p class="tools-subtitle muted">{t("otherHint")}</p>
-        </div>
-        {source.data && <Address url={source.data.url} />}
-        {source.phase === "failed" && !source.data && <Notice tone="danger">{t("sourceFailed")}</Notice>}
-        {made.map((key) => (
-          <FreshKey
-            key={key.id}
-            value={key.value}
-            name={key.label ? p.id(key.label) : undefined}
-            onClose={() => setMade((all) => all.filter((k) => k.id !== key.id))}
-          />
-        ))}
-        {adding ? (
-          <NewQuotaKey
-            onCancel={() => setAdding(false)}
-            onMade={(key) => {
-              addMade(key);
-              setAdding(false);
-              keys.reload();
-            }}
-          />
-        ) : (
-          <div class="actions">
-            <Button onClick={() => setAdding(true)}>
-              <Icon name="plus" size={14} />
-              {t("newKey")}
-            </Button>
+        <div class="tools-card-body">
+          <div class="tools-card-title">
+            <h3 class="tools-heading">{t("other")}</h3>
+            <p class="tools-subtitle muted" title={t("otherWhere")}>
+              {t("otherHint")}
+            </p>
           </div>
-        )}
+          {source.data && <Address url={source.data.url} />}
+          {source.phase === "failed" && !source.data && <Notice tone="danger">{t("sourceFailed")}</Notice>}
+          {made.map((key) => (
+            <FreshKey
+              key={key.id}
+              value={key.value}
+              name={key.label ? p.id(key.label) : undefined}
+              onClose={() => setMade((all) => all.filter((k) => k.id !== key.id))}
+            />
+          ))}
+          {adding ? (
+            <NewQuotaKey
+              onCancel={() => setAdding(false)}
+              onMade={(key) => {
+                addMade(key);
+                setAdding(false);
+                keys.reload();
+              }}
+            />
+          ) : (
+            <div class="actions">
+              <Button size="small" onClick={() => setAdding(true)} icon="plus">
+                {t("newKey")}
+              </Button>
+            </div>
+          )}
+        </div>
+        <Phases
+          load={keys}
+          loading={t("loadingKeys")}
+          failed={{ title: t("keysFailed") }}
+          isEmpty={(data) => data.keys.length === 0}
+          empty={<p class="tools-none">{t("noKeys")}</p>}
+        >
+          {(data) => (
+            <ul class="tool-keys" aria-label={t("keys")}>
+              {data.keys.map((item) => (
+                <QuotaKeyRow
+                  key={item.id}
+                  item={item}
+                  onShown={addMade}
+                  onDeleted={(id) => {
+                    setMade((all) => all.filter((k) => k.id !== id));
+                    changed();
+                  }}
+                  onChanged={changed}
+                />
+              ))}
+            </ul>
+          )}
+        </Phases>
       </div>
-      <Phases
-        load={keys}
-        loading={t("loadingKeys")}
-        failed={{ title: t("keysFailed") }}
-        isEmpty={(data) => data.keys.length === 0}
-        empty={<p class="tools-none">{t("noKeys")}</p>}
-      >
-        {(data) => (
-          <ul class="tool-keys" aria-label={t("keys")}>
-            {data.keys.map((item) => (
-              <QuotaKeyRow
-                key={item.id}
-                item={item}
-                onShown={addMade}
-                onDeleted={(id) => {
-                  setMade((all) => all.filter((k) => k.id !== id));
-                  changed();
-                }}
-                onChanged={changed}
-              />
-            ))}
-          </ul>
-        )}
-      </Phases>
-    </section>
+    </Fold>
   );
 }

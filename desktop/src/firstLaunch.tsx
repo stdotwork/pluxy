@@ -1,6 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { AppFrame } from "../../ui/kit/appFrame";
+import { Info } from "../../ui/kit/base";
 import { Focus } from "../../ui/kit/focus";
 import { LINK_FORM_ADDRESS } from "../../ui/kit/homeLink";
 import { Icon } from "../../ui/kit/icons";
@@ -23,12 +24,21 @@ import {
   WHERE,
 } from "./connectionCopy";
 import { connectionStatus } from "./frameStatus";
-import { type Connection, connectionSet, coreAdopt, coreRestart, coreStart, keyEntry } from "./host";
+import {
+  type Connection,
+  connectionSet,
+  coreAdopt,
+  coreAskAgain,
+  coreRepair,
+  coreRestart,
+  coreStart,
+  keyEntry,
+  viewDevice,
+} from "./host";
 
 function Option(props: {
-  icon: "computer" | "globe" | "devices";
   title: string;
-  about: string;
+  about?: string;
   tag?: string;
   picked?: boolean;
   expands?: boolean;
@@ -45,19 +55,16 @@ function Option(props: {
       disabled={props.disabled}
       onClick={props.onPick}
     >
-      <span class="first-option-icon" aria-hidden="true">
-        <Icon name={props.icon} size={18} />
-      </span>
       <span class="first-option-text">
         <span class="first-option-title">
           <b>{props.title}</b>
           {props.tag && <span class="first-option-tag">{props.tag}</span>}
         </span>
-        <small>{props.about}</small>
+        {props.about && <small>{props.about}</small>}
       </span>
       {!props.expands && (
         <span class="first-option-go" aria-hidden="true">
-          <Icon name="arrow" size={14} />
+          <Icon name="arrow" size={16} />
         </span>
       )}
     </button>
@@ -83,14 +90,15 @@ function FirstRail() {
   );
 }
 
+type Have = "closed" | "open" | "there";
+
 export function FirstLaunch(props: { connection: Connection; onChange: (c: Connection) => void }) {
-  const [there, setThere] = useState(false);
-  const [starting, setStarting] = useState<"here" | "device">();
+  const [have, setHave] = useState<Have>("closed");
+  const [starting, setStarting] = useState(false);
   const [problem, setProblem] = useState<string>();
-  const connect = useConnect(props.connection, props.onChange);
+  const connect = useConnect(props.connection, props.onChange, true);
   async function here(as: "here" | "device") {
-    setThere(false);
-    setStarting(as);
+    setStarting(true);
     setProblem(undefined);
     try {
       const started = await connectionSet({ mode: "managed" });
@@ -98,7 +106,7 @@ export function FirstLaunch(props: { connection: Connection; onChange: (c: Conne
       props.onChange(started);
     } catch (e) {
       setProblem(plainError(String(e)));
-      setStarting(undefined);
+      setStarting(false);
     }
   }
   if (starting) {
@@ -107,9 +115,6 @@ export function FirstLaunch(props: { connection: Connection; onChange: (c: Conne
         <section class="first-progress" role="status" aria-live="polite">
           <div class="setup-head">
             <h1>{FIRST.startingHeading}</h1>
-            <p class="setup-lead">
-              {starting === "device" ? FIRST.startingAboutDevice : FIRST.startingAbout}
-            </p>
           </div>
           <div class="first-progress-bar" aria-hidden="true">
             <span />
@@ -119,65 +124,76 @@ export function FirstLaunch(props: { connection: Connection; onChange: (c: Conne
     );
   }
   const busy = connect.busy;
-  const said = there ? connect.problem : problem;
+  const open = have !== "closed";
   return (
-    <Focus part="first-launch" width="wide" above={<FirstRail />} below={<p>{FIRST.later}</p>}>
+    <Focus part="first-launch" width="wide" above={<FirstRail />}>
       <section class="first-form setup-screen" aria-labelledby="first-heading">
         <div class="setup-head">
           <h1 id="first-heading">{FIRST.heading}</h1>
           <p class="setup-lead">{FIRST.lead}</p>
         </div>
         {props.connection.error && <p class="first-quiet">{FIRST.damaged}</p>}
+        {problem && <Notice tone="danger">{problem}</Notice>}
         <div class="first-options">
           <Option
-            icon="computer"
             title={FIRST.here.title}
-            tag={FIRST.recommended}
             about={FIRST.here.about}
+            tag={FIRST.recommended}
             disabled={busy}
             onPick={() => void here("here")}
           />
-          <div class="first-option-group" data-picked={there ? "" : undefined}>
+          <div class="first-option-group" data-picked={open ? "" : undefined}>
             <Option
-              icon="globe"
-              title={FIRST.there.title}
-              about={FIRST.there.about}
-              picked={there}
+              title={FIRST.have.title}
+              about={FIRST.have.about}
+              picked={open}
               expands
               disabled={busy}
-              onPick={() => {
-                if (!there) setProblem(undefined);
-                setThere(!there);
-              }}
+              onPick={() => setHave(open ? "closed" : "open")}
             />
-            {there && (
-              <form
-                class="first-there"
-                aria-label={FIRST.there.title}
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  void connect.submit();
-                }}
-              >
-                {connect.fields}
-                <p class="first-note">{FORM.note}</p>
-                <div class="first-there-foot">
-                  <Button type="submit" variant="primary" disabled={busy || !connect.ready}>
-                    {busy ? FORM.waiting : FORM.connect}
-                  </Button>
+            {open && (
+              <div class="first-have">
+                <Option
+                  title={FIRST.device.title}
+                  about={FIRST.device.about}
+                  disabled={busy}
+                  onPick={() => void here("device")}
+                />
+                <div class="first-option-group" data-picked={have === "there" ? "" : undefined}>
+                  <Option
+                    title={FIRST.there.title}
+                    about={FIRST.there.about}
+                    picked={have === "there"}
+                    expands
+                    disabled={busy}
+                    onPick={() => setHave(have === "there" ? "open" : "there")}
+                  />
+                  {have === "there" && (
+                    <form
+                      class="first-there"
+                      aria-label={FIRST.there.title}
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void connect.submit();
+                      }}
+                    >
+                      {connect.fields}
+                      {connect.problem && <Notice tone="danger">{connect.problem}</Notice>}
+                      <p class="first-note">
+                        {connect.note} <Info label={FORM.keyAbout}>{FORM.keyWhere}</Info>
+                      </p>
+                      <div class="first-there-foot">
+                        <Button type="submit" variant="primary" disabled={busy || !connect.ready}>
+                          {busy ? FORM.waiting : FORM.connect}
+                        </Button>
+                      </div>
+                    </form>
+                  )}
                 </div>
-              </form>
+              </div>
             )}
           </div>
-          <Option
-            icon="devices"
-            title={FIRST.device.title}
-            about={FIRST.device.about}
-            disabled={busy}
-            onPick={() => void here("device")}
-          />
         </div>
-        {said && <Notice tone="danger">{said}</Notice>}
       </section>
     </Focus>
   );
@@ -209,7 +225,15 @@ export function NotRunningPane(props: {
           setProblem(plainReason("This management key was not accepted."));
         else if (result.status === "error") setProblem(plainError(result.connection.error, c.ca_file));
       } else {
-        const next = await (act === "restart" ? coreRestart() : coreStart());
+        const next = await (act === "ask-again"
+          ? coreAskAgain(c)
+          : act === "device"
+            ? viewDevice()
+            : act === "restart"
+              ? coreRestart()
+              : act.startsWith("repair")
+                ? coreRepair()
+                : coreStart());
         if (next.error) setProblem(plainError(next.error, c.ca_file));
         props.onChange(next);
       }

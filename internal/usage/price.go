@@ -36,11 +36,21 @@ type Rates struct {
 	Reasoning    *float64 `json:"reasoning,omitempty"`
 }
 
+func (r Rates) Charges() bool {
+	for _, v := range []*float64{&r.Input, &r.Output, r.CacheRead, r.CacheWrite, r.CacheWrite1h, r.Reasoning} {
+		if v != nil && *v > 0 {
+			return true
+		}
+	}
+	return false
+}
+
 func (r Rates) Check() error {
 	for _, f := range []struct {
 		name string
 		v    *float64
-	}{{"input", &r.Input}, {"output", &r.Output}, {"cache_read", r.CacheRead}, {"cache_write", r.CacheWrite}, {"reasoning", r.Reasoning}} {
+	}{{"input", &r.Input}, {"output", &r.Output}, {"cache_read", r.CacheRead}, {"cache_write", r.CacheWrite},
+		{"cache_write_1h", r.CacheWrite1h}, {"reasoning", r.Reasoning}} {
 		if f.v != nil && (math.IsNaN(*f.v) || *f.v < 0 || *f.v > MaxRate) {
 			return fmt.Errorf("%s must be between 0 and %g US dollars per million tokens", f.name, MaxRate)
 		}
@@ -121,8 +131,9 @@ type Tier struct {
 }
 
 type Price struct {
-	Model  string
-	Source string
+	Provider string
+	Model    string
+	Source   string
 	Rates
 	Tiers []Tier
 }
@@ -131,7 +142,10 @@ type AppliedPrice struct {
 	Model  string `json:"model"`
 	Source string `json:"source"`
 	Rates
-	Above int64 `json:"above_tokens,omitempty"`
+	Above      int64   `json:"above_tokens,omitempty"`
+	Multiplier float64 `json:"multiplier,omitempty"`
+	ToolsUSD   float64 `json:"tools_usd,omitempty"`
+	MediaUSD   float64 `json:"media_usd,omitempty"`
 }
 
 func (p Price) Cost(t Tokens) (float64, AppliedPrice, bool) {
@@ -145,7 +159,7 @@ func (p Price) Cost(t Tokens) (float64, AppliedPrice, bool) {
 	applied := AppliedPrice{Model: p.Model, Source: p.Source, Rates: p.Rates}
 	tiers := slices.SortedFunc(slices.Values(p.Tiers), func(a, b Tier) int { return cmp.Compare(a.Above, b.Above) })
 	for _, tier := range tiers {
-		if in > tier.Above {
+		if in > tier.Above || p.Provider == "xai" && in == tier.Above {
 			applied.Rates, applied.Above = tier.Rates, tier.Above
 		}
 	}
@@ -182,6 +196,7 @@ func ReportedCost(u *llm.Usage) *float64 {
 }
 
 func (e *Event) PriceWith(find func(model string) (Price, bool), entered map[string]Rates) {
+	e.CostReason = ""
 	if e.Account == "" {
 		e.Priced(Price{}, false)
 		return
@@ -222,11 +237,16 @@ func (e *Event) Priced(p Price, found bool) {
 		return
 	}
 	usd, applied, _ := p.Cost(e.Tokens)
+	usd, why := e.vendorCost(p, usd, &applied)
+	if why != "" {
+		e.CostMissing, e.CostReason = MissingPrice, why
+		return
+	}
 	e.CostUSD, e.Price = &usd, &applied
 }
 
 func (e *Event) Subscription() bool {
-	return e.AccountKind == KindSubscription
+	return e.AccountKind == KindSubscription && !e.PaidExtra
 }
 
 func FirstOutput(eventType string) bool {

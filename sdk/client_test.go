@@ -192,7 +192,7 @@ func TestNewClientTransport(t *testing.T) {
 		t.Errorf("Timeout = %v, want none", std.Timeout)
 	}
 	b := base(std)
-	if !b.ForceAttemptHTTP2 || b.MaxIdleConns != 100 || b.MaxIdleConnsPerHost != 100 || b.IdleConnTimeout != 90*time.Second ||
+	if !b.ForceAttemptHTTP2 || b.MaxIdleConns != 100 || b.MaxIdleConnsPerHost != 100 || b.IdleConnTimeout != 10*time.Minute ||
 		b.TLSHandshakeTimeout != 30*time.Second || b.DialContext == nil || b.Proxy != nil || b.DisableCompression {
 		t.Errorf("standard transport = %+v", b)
 	}

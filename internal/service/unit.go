@@ -106,13 +106,44 @@ func Parse(data []byte) (Unit, error) {
 }
 
 func cleanPath(dirs []string) string {
+	return keepEntries(dirs, transientDirs())
+}
+
+func keepEntries(dirs []string, transient []string) string {
+	seen := make(map[string]bool)
 	var keep []string
 	for _, d := range dirs {
-		if filepath.IsAbs(d) && !strings.ContainsFunc(d, isControl) && !strings.Contains(d, ":") {
-			keep = append(keep, d)
+		if !filepath.IsAbs(d) || strings.ContainsFunc(d, isControl) || strings.Contains(d, ":") {
+			continue
 		}
+		d = trimTrailingSlashes(d)
+		if seen[d] || underAny(d, transient) {
+			continue
+		}
+		seen[d] = true
+		keep = append(keep, d)
 	}
 	return strings.Join(keep, ":")
+}
+
+func trimTrailingSlashes(d string) string {
+	if t := strings.TrimRight(d, "/"); t != "" {
+		return t
+	}
+	return "/"
+}
+
+func transientDirs() []string {
+	return []string{"/tmp", "/var/tmp", "/dev/shm", "/run/user", "/var/folders", "/private/tmp", "/private/var/tmp", "/private/var/folders"}
+}
+
+func underAny(d string, roots []string) bool {
+	for _, r := range roots {
+		if d == r || strings.HasPrefix(d, r+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
 }
 
 func isControl(r rune) bool { return r < 0x20 || r == 0x7f }

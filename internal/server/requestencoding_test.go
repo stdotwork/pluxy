@@ -11,6 +11,7 @@ func TestRequestContentEncoding(t *testing.T) {
 		ok                 bool
 	}{
 		{"gzip", "gzip", "gzip", true},
+		{"zstd", "Zstd", "zstd", true},
 		{"identity", "identity", "", true},
 		{"gzip twice", "gzip, gzip", "gzip, gzip", false},
 		{"brotli", "br", "br", false},

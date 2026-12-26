@@ -1,0 +1,41 @@
+{
+  "listen": "@@home@@",
+  "client_keys": [
+    "@@home-client-1@@",
+    "@@home-client-2@@",
+    "@@home-client-3@@",
+    "@@home-client-4@@",
+    "@@home-client-5@@"
+  ],
+  "management_key": "@@management@@",
+  "routing": {
+    "chains": {
+      "best": [
+        {
+          "model": "claude-opus-5-5",
+          "provider": "pluxy/claude"
+        },
+        {
+          "model": "gpt-5.5",
+          "provider": "pluxy/codex"
+        }
+      ]
+    },
+    "strategy": "round-robin",
+    "max_wait_ms": 12000
+  },
+  "logs": {
+    "to_file": true
+  },
+  "quota_keys": [
+    "@@home-quota-1@@"
+  ],
+  "agent_keys": [
+    "@@home-agent-1@@"
+  ],
+  "client_key_labels": {
+    "@@id:home-client-3@@": "Claude Code",
+    "@@id:home-client-4@@": "Codex",
+    "@@id:home-client-5@@": "OpenCode"
+  }
+}

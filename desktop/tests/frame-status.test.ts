@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { privacyMasks } from "../../ui/kit/privacy";
+import { paneOf } from "../src/connectionCopy";
 import { connectionMenu, connectionStatus, coreName, coreTitle } from "../src/frameStatus";
 import type { Connection } from "../src/host";
 
@@ -35,6 +37,18 @@ test("while the app waits for this computer's keyring, the status says so", () =
   expect([s.state, s.word]).toEqual(["unknown", "Waiting for the keyring"]);
 });
 
+test("while the app starts pluxy, the status says so and no old error is shown", () => {
+  const c: Connection = { ...base, mode: "managed", starting: true };
+  expect([connectionStatus(c).state, connectionStatus(c).word]).toEqual(["unknown", "Starting"]);
+  expect(paneOf(c)).toEqual({
+    key: "starting",
+    tone: "neutral",
+    heading: "Starting pluxy…",
+    lines: [],
+    working: true,
+  });
+});
+
 test("Restart in the switcher restarts the app's own pluxy and hands the new connection over", async () => {
   const c: Connection = { ...base, mode: "managed", target: "http://127.0.0.1:35247", signed_in: true };
   const calls: string[] = [];
@@ -66,6 +80,14 @@ test("a pluxy the app only connects to is Connected, not Running: the app does n
   const l = connectionStatus(local);
   expect([l.word, l.where]).toEqual(["Connected", "this computer :8317"]);
   expect(connectionMenu(local).map((i) => i.kind)).toEqual(["address", "link"]);
+});
+
+test("while names are hidden the status masks your home's name in its address", () => {
+  const at = "http://server.tail.lab:7589";
+  const c: Connection = { ...base, mode: "remote", target: at, signed_in: true, home: "server" };
+  const s = connectionStatus(c, privacyMasks(true));
+  expect([s.where, s.address]).toEqual(["s***r.tail.lab:7589", "http://s***r.tail.lab:7589"]);
+  expect(connectionStatus(c).where).toBe("server.tail.lab:7589");
 });
 
 test("the switcher's menu names which pluxy is in use: the app's own, another one on this computer by its port, or the other computer; its button keeps the short name", () => {
@@ -143,4 +165,15 @@ test("not running: each reason has its own word, and a click opens Where pluxy r
     "box.example:8317",
     open,
   ]);
+});
+
+test("a different pluxy at the address is said in the status, not Connected", () => {
+  const s = connectionStatus({
+    ...base,
+    mode: "remote",
+    target: "https://box.example:8317",
+    signed_in: true,
+    other_core: true,
+  });
+  expect([s.state, s.word]).toEqual(["down", "Different pluxy"]);
 });

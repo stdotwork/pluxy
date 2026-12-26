@@ -7,8 +7,23 @@ export const MAX_TOASTS = 5;
 export type ToastTone = "good" | "warn" | "bad" | "info";
 
 export type ToastInput =
-  | { kind: "note"; tone: ToastTone; title: string; body?: string; source?: string }
-  | { kind: "undo"; title: string; body?: string; undo: () => void };
+  | {
+      kind: "note";
+      tone: ToastTone;
+      title: string;
+      body?: string;
+      source?: string;
+      select?: string;
+      stays?: "until dismissed";
+    }
+  | {
+      kind: "undo";
+      title: string;
+      body?: string;
+      undo: () => void;
+      stays?: number | "until dismissed";
+      about?: string;
+    };
 
 export type Toast = ToastInput & { id: number };
 
@@ -19,7 +34,9 @@ interface Clock {
 }
 
 export function staysFor(input: ToastInput): number | undefined {
-  if (input.kind === "undo") return UNDO_STAYS_MS;
+  if (input.kind === "undo")
+    return input.stays === "until dismissed" ? undefined : (input.stays ?? UNDO_STAYS_MS);
+  if (input.stays) return undefined;
   return input.tone === "bad" || input.tone === "warn" ? undefined : SUCCESS_STAYS_MS;
 }
 
@@ -44,6 +61,7 @@ export class Toasts {
   }
 
   show(input: ToastInput): number {
+    if (input.kind === "undo" && input.about !== undefined) this.withdraw(input.about);
     const id = this.next++;
     this.items = [...this.items, { ...input, id }];
     this.evict();
@@ -59,6 +77,11 @@ export class Toasts {
 
   dismiss(id: number) {
     if (this.remove(id)) this.emit();
+  }
+
+  withdraw(about: string) {
+    for (const toast of this.items)
+      if (toast.kind === "undo" && toast.about === about) this.dismiss(toast.id);
   }
 
   undo(id: number) {

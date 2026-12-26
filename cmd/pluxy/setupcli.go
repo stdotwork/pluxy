@@ -160,15 +160,19 @@ func setupCommands() []command {
 			args:    []string{"from"},
 			routes:  []string{"POST /setup/sign-ins/{from}/use"},
 			summary: "move a sign-in found on core's computer into pluxy and point its tool at pluxy, so only pluxy renews it and the tool keeps its earlier conversations (codex)",
+			flags:   onlyHereFlag,
 			run: func(x *invocation) error {
 				var r management.SignInMoved
-				return x.call(http.MethodPost, "/setup/sign-ins/"+url.PathEscape(x.args[0])+"/use", nil, nil, &r, func() {
+				return x.call(http.MethodPost, "/setup/sign-ins/"+url.PathEscape(x.args[0])+"/use", nil, management.UseSignInRequest{OnlyHere: x.opts.onlyHere}, &r, func() {
 					x.printf("account %s now holds the sign-in\n", x.cell(r.Account))
 					if r.Connected != nil {
 						x.printf("%s now goes through pluxy\n", x.cell(r.Connected.Client.Name))
 					}
 					if r.Problem != "" {
 						x.printf("problem: %s\n", x.cell(r.Problem))
+					}
+					if r.Note != "" {
+						x.printf("%s\n", x.cell(r.Note))
 					}
 				})
 			},
@@ -217,7 +221,7 @@ func setupCommands() []command {
 		},
 		{
 			words:    "tool connect",
-			aliases:  []string{"client connect"},
+			aliases:  []string{"client connect", "connect"},
 			args:     []string{"tool"},
 			optional: true,
 			routes:   []string{"POST /setup/clients/{id}/connect"},
@@ -231,6 +235,19 @@ func setupCommands() []command {
 			run: func(x *invocation) error { return runClientConnect(x, "connect") },
 		},
 		{
+			words:   "tool update",
+			aliases: []string{"client update"},
+			args:    []string{"tool"},
+			routes:  []string{"GET /setup/clients/{id}/update", "POST /setup/clients/{id}/update", "POST /setup/clients/{id}/update/keep", "POST /setup/clients/{id}/update/undo"},
+			summary: "show what bringing a connected tool's settings up to date with this pluxy would change, and change it with --yes; pluxy does this by itself unless you changed those settings",
+			flags: func(fs *flag.FlagSet, o *opts) {
+				fs.BoolVar(&o.yes, "yes", false, "make the changes shown")
+				fs.BoolVar(&o.keep, "keep", false, "keep the settings as they are and stop offering this update")
+				fs.BoolVar(&o.undo, "undo", false, "put the settings back as they were before the last update, keeping edits made since")
+			},
+			run: runClientUpdate,
+		},
+		{
 			words:   "tool agent-tools",
 			aliases: []string{"client agent-tools"},
 			args:    []string{"tool", "on|off"},
@@ -240,7 +257,7 @@ func setupCommands() []command {
 		},
 		{
 			words:   "tool disconnect",
-			aliases: []string{"client disconnect"},
+			aliases: []string{"client disconnect", "disconnect"},
 			args:    []string{"tool"},
 			routes:  []string{"POST /setup/clients/{id}/disconnect"},
 			summary: "put back a coding tool's settings as they were before pluxy tool connect",
@@ -251,11 +268,11 @@ func setupCommands() []command {
 			aliases:  []string{"client test"},
 			args:     []string{"tool"},
 			routes:   []string{"POST /setup/clients/{id}/test"},
-			summary:  "send one small request through core the way a connected coding tool would",
+			summary:  "check a coding tool's saved connection and send one small request through pluxy",
 			readOnly: true,
 			flags: func(fs *flag.FlagSet, o *opts) {
-				fs.StringVar(&o.model, "model", "", "the model to ask (default: the tool's configured model, else the best match)")
-				fs.StringVar(&o.keyID, "key-id", "", "client key ID from pluxy key list to send")
+				fs.StringVar(&o.model, "model", "", "test this model inside pluxy without checking the saved address (uses the saved key unless you give --key-id)")
+				fs.StringVar(&o.keyID, "key-id", "", "test a client key from pluxy key list inside pluxy without checking the saved address")
 			},
 			run: runClientTest,
 		},
@@ -269,6 +286,7 @@ type clientListRow struct {
 	Connected        bool   `json:"connected"`
 	ConnectedByPluxy bool   `json:"connected_by_pluxy"`
 	State            string `json:"state"`
+	Update           string `json:"update,omitempty"`
 	Model            string `json:"model,omitempty"`
 	AgentTools       string `json:"agent_tools"`
 	Config           string `json:"config"`
@@ -296,6 +314,9 @@ func runClientList(x *invocation) error {
 	for _, c := range s.Found.Clients {
 		row := clientListRow{ID: c.ID, Name: cmpOr(c.Name, c.ID), Found: c.Installed, Connected: c.State == management.ClientStateConfigured,
 			ConnectedByPluxy: c.ConnectedByPluxy, State: c.State, AgentTools: cmpOr(c.AgentTools, management.AgentToolsUnsupported), Config: c.Config}
+		if c.Update != nil {
+			row.Update = c.Update.State
+		}
 		if c.ConnectedByPluxy {
 			var p management.ClientPaste
 			if _, err := x.client.Call(x.ctx, http.MethodGet, "/setup/clients/"+url.PathEscape(c.ID)+"/paste", nil, nil, &p); err != nil {
@@ -311,6 +332,9 @@ func runClientList(x *invocation) error {
 			return err
 		}
 		x.printf("%s\n", b)
+		return nil
+	}
+	if x.draw(func(width int) []line { return toolLines(rows, width) }) {
 		return nil
 	}
 	table := [][]string{{"TOOL", "NAME", "FOUND", "CONNECTED", "MODEL", "AGENT TOOLS", "CONFIG"}}
@@ -330,12 +354,14 @@ func agentToolsWord(state string) string {
 
 func connectedWord(r clientListRow) string {
 	switch {
+	case r.Update == management.ClientUpdateOffered:
+		return "yes, update waiting"
 	case r.Connected && r.ConnectedByPluxy:
 		return "yes"
 	case r.Connected:
 		return "yes, set up by hand"
 	case r.State == management.ClientStateNeedsUpdate:
-		return "points elsewhere"
+		return "partly or elsewhere"
 	case r.State == management.ClientStateRefused:
 		return "can't change"
 	case r.State == management.ClientStateUnchecked:
@@ -372,6 +398,7 @@ func runClientTest(x *invocation) error {
 				x.printf("%s\n", res.Reply)
 			}
 		}
+		x.printf("This test ran inside pluxy. Send a message from %s to check that it can reach pluxy.\n", name)
 	})
 	if err == nil && !r.Result.OK {
 		res := r.Result
@@ -389,8 +416,9 @@ func runClientTest(x *invocation) error {
 }
 
 type staleTool struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID                string `json:"id"`
+	Name              string `json:"name"`
+	AgentToolsProblem string `json:"agent_tools_problem,omitempty"`
 }
 
 type staleFailure struct {
@@ -425,10 +453,14 @@ func runClientConnectAll(x *invocation) error {
 		if cl.QuotaSource {
 			path = "/setup/quota-source/" + url.PathEscape(cl.ID) + "/connect"
 		}
-		if _, err := x.client.Call(x.ctx, http.MethodPost, path, nil, nil, &struct{}{}); err != nil {
+		var reply struct {
+			AgentToolsProblem string `json:"agent_tools_problem"`
+		}
+		if _, err := x.client.Call(x.ctx, http.MethodPost, path, nil, nil, &reply); err != nil {
 			res.Failed = append(res.Failed, staleFailure{tool, err.Error()})
 			continue
 		}
+		tool.AgentToolsProblem = reply.AgentToolsProblem
 		res.Updated = append(res.Updated, tool)
 	}
 	if x.json {
@@ -445,6 +477,12 @@ func runClientConnectAll(x *invocation) error {
 	}
 	for _, u := range res.Updated {
 		x.printf("Updated %s.\n", x.cell(u.Name))
+		if u.AgentToolsProblem != "" {
+			x.eprintf("%s is updated, but pluxy could not add its agent tools: %s\n", x.errCell(u.Name), x.errCell(u.AgentToolsProblem))
+		}
+		if u.ID == "codex" {
+			x.printf("%s\n", codexServerNote)
+		}
 	}
 	for _, m := range res.Manual {
 		x.eprintf("%s needs a manual update: run pluxy tool show %s\n", x.errCell(m.Name), x.errCell(m.ID))
@@ -458,6 +496,12 @@ func runClientConnectAll(x *invocation) error {
 	return nil
 }
 
+const codexServerNote = "Codex 0.157 and later keep a server running in the background, which uses the old sign-in until you run codex app-server daemon restart (this can interrupt Codex work in progress)."
+
+func includesCodex(tools ...management.SetupClient) bool {
+	return slices.ContainsFunc(tools, func(c management.SetupClient) bool { return c.ID == "codex" })
+}
+
 func runClientConnect(x *invocation, verb string) error {
 	if verb == "connect" {
 		if x.opts.all && len(x.args) > 0 {
@@ -465,6 +509,13 @@ func runClientConnect(x *invocation, verb string) error {
 		}
 		if x.opts.all {
 			return runClientConnectAll(x)
+		}
+		if len(x.args) == 0 && x.prompts() && x.screen().drawn() {
+			id, err := x.choose("tool", false)
+			if err != nil {
+				return err
+			}
+			x.args = []string{id}
 		}
 		if len(x.args) == 0 {
 			return usageError{"give a tool name, or --all to update tools pointing at an older address"}
@@ -493,6 +544,9 @@ func runClientConnect(x *invocation, verb string) error {
 		}
 		if verb == "connect" {
 			x.printf("Connected %s. Start it again if it is open, so it reads the new settings.\n", name)
+			if includesCodex(r.Client) {
+				x.printf("%s\n", codexServerNote)
+			}
 			for _, c := range r.Replaced {
 				x.printf("%s's %s model was %s, which pluxy does not serve, so it is now %s.\n", name, x.cell(c.What), x.cell(c.From), x.cell(c.To))
 			}
@@ -506,13 +560,22 @@ func runClientConnect(x *invocation, verb string) error {
 			}
 			return
 		}
-		if r.Client.State == management.ClientStateConfigured && !r.Client.ConnectedByPluxy {
+		if r.Client.State == management.ClientStateConfigured && !r.Client.ConnectedByPluxy && r.AgentToolsProblem == "" {
 			x.printf("pluxy's agent tools are out of %s, but pluxy did not connect it itself, so its settings still point at pluxy: undo them where they were made, such as the tool's page in pluxy's desktop app.\n", name)
 			return
 		}
 		x.printf("Disconnected %s.\n", name)
+		if len(r.Files) == 0 {
+			x.printf("The files pluxy changed are gone, so there was nothing to put back.\n")
+		}
+		if includesCodex(r.Client) {
+			x.printf("%s\n", codexServerNote)
+		}
 		if r.KeyRemoved {
 			x.printf("The client key pluxy made for it is removed.\n")
+		}
+		if r.AgentToolsProblem != "" {
+			x.eprintf("pluxy could not take its agent tools out of %s: %s\n", x.errCell(cmpOr(r.Client.Name, r.Client.ID)), x.errCell(r.AgentToolsProblem))
 		}
 	})
 }

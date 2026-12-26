@@ -192,7 +192,7 @@ func TestStatusError(t *testing.T) {
 			name: "429 insufficient_quota", status: 429, header: retryAfter(" 12 "),
 			body: `{"error":{"message":"You exceeded your current quota","type":"insufficient_quota","code":"insufficient_quota"}}`,
 			opts: StatusOptions{Model: "gpt-6.1-sol"},
-			want: want{code: llm.CodeQuota, scope: llm.ScopeModel, provider: "insufficient_quota", message: "You exceeded your current quota", status: 429, retryable: true, retryAfterMS: 12000, raw: true},
+			want: want{code: llm.CodeQuota, scope: llm.ScopeCredential, provider: "insufficient_quota", message: "You exceeded your current quota", status: 429, retryable: true, retryAfterMS: 12000, raw: true},
 		},
 		{
 			name: "429 without a model is credential-wide", status: 429,
@@ -252,7 +252,7 @@ func TestStatusError(t *testing.T) {
 			name: "429 insufficient_quota code beats a rate limit sentence", status: 429,
 			body: `{"error":{"message":"Rate limit reached","code":"insufficient_quota"}}`,
 			opts: StatusOptions{Model: "m"},
-			want: want{code: llm.CodeQuota, scope: llm.ScopeModel, provider: "insufficient_quota", message: "Rate limit reached", status: 429, retryable: true, raw: true},
+			want: want{code: llm.CodeQuota, scope: llm.ScopeCredential, provider: "insufficient_quota", message: "Rate limit reached", status: 429, retryable: true, raw: true},
 		},
 		{
 			name: "402 is the account's", status: 402,
@@ -290,7 +290,7 @@ func TestStatusError(t *testing.T) {
 			},
 			body: `{"error":{"message":"You exceeded your current quota","code":"insufficient_quota"}}`,
 			opts: StatusOptions{Model: "gpt-4o"},
-			want: want{code: llm.CodeQuota, scope: llm.ScopeModel, provider: "insufficient_quota", message: "You exceeded your current quota", status: 429, retryable: true, raw: true},
+			want: want{code: llm.CodeQuota, scope: llm.ScopeCredential, provider: "insufficient_quota", message: "You exceeded your current quota", status: 429, retryable: true, raw: true},
 		},
 		{
 			name: "503 ignores rate-limit reset headers", status: 503,
@@ -310,6 +310,32 @@ func TestStatusError(t *testing.T) {
 				t.Errorf("StatusError =\n %+v\nwant\n %+v", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestA404NamesTheModelOnlyByItsWholeName(t *testing.T) {
+	for _, tc := range []struct {
+		model, message string
+		want           bool
+	}{
+		{"gpt-5", "The model `gpt-5` does not exist", true},
+		{"gpt-5", "No such model: gpt-5.", true},
+		{"gpt-5", "gpt-5-codex runs on gpt-5, which does not exist", true},
+		{"openai/gpt-5", "openai/gpt-5: not found", true},
+		{"gpt-5", "No endpoint serves openai/gpt-5", true},
+		{"gemini-x", "models/gemini-x is not found for API version v1beta", true},
+		{"gemini-x", "models/gemini-x:generateContent is not found", true},
+		{"o3", "No such File object: file-Abo3XyZ", false},
+		{"o3", "No such File object: file-o3", false},
+		{"o3", "No such File object: file_o3", false},
+		{"gpt-5", "The model `gpt-5-codex` does not exist", false},
+		{"gpt-5", "The model `gpt-5.1` does not exist", false},
+		{"", "No such File object: file-Abo3XyZ", false},
+	} {
+		body, _ := json.Marshal(map[string]any{"error": map[string]string{"message": tc.message}})
+		if got := StatusError(http.StatusNotFound, nil, body, StatusOptions{Model: tc.model}).Retryable; got != tc.want {
+			t.Errorf("model %q, %q: retryable = %v, want %v", tc.model, tc.message, got, tc.want)
+		}
 	}
 }
 

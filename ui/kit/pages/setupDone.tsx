@@ -1,214 +1,383 @@
-import { useState } from "preact/hooks";
-import { problem } from "../api";
-import { Icon } from "../icons";
-import { accountHref, ProviderMark, providerName, timeTaken, useNaming } from "../parts";
+import type { ComponentChildren } from "preact";
+import { useEffect, useRef } from "preact/hooks";
+import type { Account, QuotaLimit, SetupClient } from "../api";
+import { Button } from "../base";
+import { Icon, type IconName } from "../icons";
+import { accountHref, providerName, requestHref, timeTaken, useNaming } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { failureWord } from "../states";
 import { strings } from "../strings";
-import { Button, Notice, Switch, useKit } from "../ui";
+import { useCoreEvents, useKit } from "../ui";
 import {
-  canServe,
-  defaultTestAccount,
-  joinNames,
-  runningKinds,
-  type StepId,
-  stepDone,
-  stepsFor,
-} from "./setup.helpers";
+  CheckedLimits,
+  checkSubscriptionQuota,
+  checksSubscriptionQuota,
+  quotaCheckText,
+} from "./accountQuotaCheck";
+import { finishedEvent } from "./requestsLive";
+import type { SetupOptions } from "./setup";
+import { isSkippable, stepDone, stepsFor } from "./setup.helpers";
+import { proofState } from "./setupPicture";
+import { afterRequest, needsOwnRequest, type Proof, type ProofSum, proofOfTest } from "./setupProof";
 import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
+import { StartWithComputerRow } from "./startWithComputer";
+import { testFix } from "./toolFix";
+import { toolHref } from "./toolMark";
 
 const t = strings("setupDone", {
+  works: "pluxy is working",
+  checking: "Checking that it works…",
+  almost: "Almost there",
+  tryIt: "One last thing: try it",
   ready: "pluxy is ready",
-  notReady: "Almost there",
-  leadReady: "Your coding tools can use your accounts through pluxy now.",
-  leadNotReady:
-    "pluxy cannot take requests until it has a working account. You can finish now and add one from Home.",
-  accounts: "Accounts",
-  tools: "Coding tools",
-  pool: { one: "{count} account", other: "{count} accounts, pooled" },
-  noAccounts: "No working account yet",
-  noTools: "No tool connected yet. Any tool can still use pluxy: the Tools page shows how.",
-  toolsUse: {
-    one: "{tools} uses pluxy. Start it again if it is open, so it reads the new settings; its requests then show on Home.",
-    other:
-      "{tools} use pluxy. Start them again if they are open, so they read the new settings; their requests then show on Home.",
-  },
-  left: "Not done yet: {steps}. Home shows a reminder on this device until you finish them or hide it.",
-  "step.switch": "the switch from CLIProxyAPI",
-  "step.install": "installing a kind of AI account",
-  "step.accounts": "signing in to an account",
-  "step.tools": "connecting a coding tool",
-  test: "Send a test message",
-  testAgain: "Test again",
-  testAbout:
-    "Sends one short message through {account}. It counts against that account's limits, and does not show in Requests.",
-  passed: "It works: {account} answered in {time} using {model}.",
-  failed: "{account} did not answer: {word}. {message}",
+  leadWorks: "A real message went through pluxy and came back.",
+  leadChecking: "Sending one short message through pluxy.",
+  leadWaiting: "Send your tool any message. The first answer shows here.",
+  leadNoAccount: "Add an AI account, so pluxy has something to answer with.",
+  leadNoTool: "Your account answers. Connect a coding tool to put it to work.",
+  left: "Overview reminds you of what is left.",
+  waiting: "Open {tool} and send it a message, such as “hi”.",
+  reopen: "If a tool was already open, close it and open it again so it starts using pluxy.",
+  sending: "Sending a short message as {tool}…",
+  answered: "{account} answered in {time}, using {model}.",
+  toolAnswered: "pluxy tested the settings for {tool}. {account} answered in {time}, using {model}.",
+  asked: "{tool} sent its first message. {account} answered in {time}, using {model}.",
+  failed: "No answer for {tool}. {message}",
+  noReason: "pluxy did not say why.",
+  testNow: "Send a test for me",
+  again: "Try again",
+  see: "See the request",
+  settings: "Open {tool}",
+  accountSending: "Sending a short message to {account}…",
+  accountChecking: "Asking {account} for its limits…",
+  accountAnswered: "{account} answered.",
+  accountFailed: "{account} did not answer: {word}. {message}",
   noModels: "{account} lists no models, so there is nothing to test it with.",
   signInAgain: "Sign in again",
-  updates: "Check extensions for updates once a day",
-  updatesAbout: "pluxy also turns off any extension withdrawn for safety.",
-  updatesFailed: "Could not change this: {error}.",
-  home: "Go to Home",
+  home: "Go to Overview",
 });
 
-type Outcome =
-  | { kind: "passed"; model: string; ms: number }
-  | { kind: "failed"; code?: string; word: string; message: string }
-  | { kind: "no-models" };
+export type AccountProof =
+  | { phase: "sending" }
+  | { phase: "passed"; ms: number; model: string }
+  | { phase: "limits"; limits: QuotaLimit[] }
+  | { phase: "failed"; code?: string; word: string; message: string }
+  | { phase: "no-models" };
 
-function TryIt() {
+function Line(props: {
+  state: "waiting" | "sending" | "passed" | "failed";
+  part: string;
+  children: ComponentChildren;
+  action?: ComponentChildren;
+}) {
+  const icon: Record<typeof props.state, IconName> = {
+    waiting: "clock",
+    sending: "refresh",
+    passed: "check",
+    failed: "alert",
+  };
+  return (
+    <div class="proof-line" data-part={props.part} data-state={props.state} role="status">
+      <span class="proof-line-icon" aria-hidden="true">
+        <Icon name={icon[props.state]} size={14} />
+      </span>
+      <div class="proof-line-text">{props.children}</div>
+      {props.action && <div class="proof-line-action">{props.action}</div>}
+    </div>
+  );
+}
+
+function useProofs(clients: SetupClient[]) {
   const s = useSetupState();
   const { api, unauthorized } = useKit();
+  const live = useRef(true);
+  const test = async (client: SetupClient) => {
+    s.setProof(client.id, () => ({ phase: "sending" }));
+    const r = await api.testClient(client.id);
+    if (r.status === 401) return unauthorized();
+    const result = r.body?.result;
+    s.setProof(client.id, () =>
+      result ? proofOfTest(result) : { phase: "failed", status: r.status, message: r.error?.message ?? "" },
+    );
+  };
+  useCoreEvents(["request.finished"], (signal) => {
+    const e = signal.kind === "event" ? finishedEvent(signal.event) : undefined;
+    const client = e?.key_id ? clients.find((c) => c.key_id === e.key_id) : undefined;
+    if (e && client) s.setProof(client.id, (now) => afterRequest(now, e));
+  });
+  const ids = clients.map((c) => c.id).join(" ");
+  useEffect(() => {
+    live.current = true;
+    const run = async () => {
+      for (const client of clients) {
+        if (!live.current) return;
+        if (s.proofs[client.id]) continue;
+        if (needsOwnRequest(client, s.accounts, s.models))
+          s.setProof(client.id, () => ({ phase: "waiting" }));
+        else await test(client);
+      }
+    };
+    void run();
+    return () => {
+      live.current = false;
+    };
+  }, [ids]);
+  return test;
+}
+
+function ToolProof(props: { client: SetupClient; proof?: Proof; onTest: () => void }) {
+  const s = useSetupState();
   const naming = useNaming(s.accounts);
   const p = usePrivacy();
-  const [outcome, setOutcome] = useState<Outcome>();
-  const account = defaultTestAccount(s.accounts, s.running, s.added);
-  if (!account) return null;
-  const name = naming.of(account);
-  const send = async () => {
-    setOutcome(undefined);
-    const r = await api.testAccount(account.id);
-    if (r.status === 401) return unauthorized();
-    if (r.status === 422) return setOutcome({ kind: "no-models" });
-    const result = r.body?.result;
-    if (result?.ok) {
-      return setOutcome({
-        kind: "passed",
-        model: result.served_model || result.model,
-        ms: result.latency_ms,
-      });
-    }
-    const error = result?.error ?? r.error;
-    const status = result ? (result.error?.status ?? undefined) : r.status;
-    setOutcome({
-      kind: "failed",
-      code: error?.code,
-      word: failureWord(error?.code, status),
-      message: (error?.message ?? "").replace(/\.$/, ""),
-    });
-  };
-  const signIn =
-    outcome?.kind === "failed" &&
-    (outcome.code === "auth" || outcome.code === "permission") &&
-    account.source === "login";
+  const tool = props.client.name;
+  const proof = props.proof ?? { phase: "sending" };
+  if (proof.phase === "waiting")
+    return (
+      <Line
+        part="setup-proof"
+        state="waiting"
+        action={
+          <Button size="small" onClick={props.onTest}>
+            {t("testNow")}
+          </Button>
+        }
+      >
+        <p>{t("waiting", { tool })}</p>
+      </Line>
+    );
+  if (proof.phase === "sending")
+    return (
+      <Line part="setup-proof" state="sending">
+        <p>{t("sending", { tool })}</p>
+      </Line>
+    );
+  if (proof.phase === "failed") {
+    const message = (p.text(proof.message, s.accounts.flatMap(accountIdentities)) ?? "")
+      .trim()
+      .replace(/[.\s]+$/, "");
+    const fix = testFix({ status: proof.status ?? 0, model: proof.model ?? "", error: proof.message }, tool);
+    return (
+      <Line
+        part="setup-proof"
+        state="failed"
+        action={
+          <>
+            <a href={toolHref(props.client.id)}>{t("settings", { tool })}</a>
+            <Button size="small" onClick={props.onTest}>
+              {t("again")}
+            </Button>
+          </>
+        }
+      >
+        <p>{t("failed", { tool, message: message ? `${message}.` : t("noReason") })}</p>
+        {fix && <p class="setup-quiet">{fix}</p>}
+      </Line>
+    );
+  }
+  const account = proof.account
+    ? naming.byId(proof.account, proof.accountName)
+    : providerName(proof.provider);
   return (
-    <section class="setup-try" data-part="setup-test" data-state={outcome?.kind ?? "idle"}>
-      <div class="setup-try-line">
-        <p class="setup-quiet">{t("testAbout", { account: name })}</p>
-        <Button onClick={send}>{outcome ? t("testAgain") : t("test")}</Button>
-      </div>
-      {outcome?.kind === "passed" && (
-        <p class="setup-passed" role="status">
-          <Icon name="check" size={14} />
-          {t("passed", { account: name, time: timeTaken(outcome.ms), model: outcome.model })}
-        </p>
-      )}
-      {outcome?.kind === "failed" && (
-        <Notice tone="danger">
-          {t("failed", {
-            account: name,
-            word: outcome.word,
-            message: p.text(outcome.message, accountIdentities(account)) ?? "",
-          })}
-          {signIn && (
-            <>
-              {" "}
-              <a href={accountHref(account.id, "sign-in")}>{t("signInAgain")}</a>
-            </>
-          )}
-        </Notice>
-      )}
-      {outcome?.kind === "no-models" && <Notice tone="warn">{t("noModels", { account: name })}</Notice>}
-    </section>
+    <Line
+      part="setup-proof"
+      state="passed"
+      action={proof.request && <a href={requestHref(proof.request)}>{t("see")}</a>}
+    >
+      <p>
+        {t(proof.own ? "asked" : "toolAnswered", {
+          tool,
+          account,
+          time: timeTaken(proof.ms),
+          model: proof.model ?? "",
+        })}
+      </p>
+    </Line>
   );
 }
 
-function Updates() {
+function useAccountProof(account: Account | undefined) {
   const s = useSetupState();
   const { api, unauthorized } = useKit();
-  const [on, setOn] = useState(s.setup.update_check ?? false);
-  const [error, setError] = useState<string>();
-  const change = async (next: boolean) => {
-    setOn(next);
-    setError(undefined);
-    const r = await api.setUpdateCheck(next);
-    if (r.status === 401) return unauthorized();
-    const why = problem(r);
-    if (why !== undefined) {
-      setOn(!next);
-      setError(t("updatesFailed", { error: why.replace(/\.$/, "") }));
+  const run = async () => {
+    if (!account) return;
+    s.setAccountProof({ phase: "sending" });
+    if (checksSubscriptionQuota(account)) {
+      const check = await checkSubscriptionQuota(api, account.id);
+      if (check.kind === "unauthorized") return unauthorized();
+      s.setAccountProof(
+        check.kind === "quota-checked"
+          ? { phase: "limits", limits: check.limits }
+          : {
+              phase: "failed",
+              code: check.code,
+              word:
+                check.code === "permission"
+                  ? quotaCheckText("denied")
+                  : failureWord(check.code, check.status),
+              message: check.message,
+            },
+      );
+      return;
     }
+    const r = await api.testAccount(account.id);
+    if (r.status === 401) return unauthorized();
+    if (r.status === 422) return s.setAccountProof({ phase: "no-models" });
+    const result = r.body?.result;
+    if (result?.ok)
+      return s.setAccountProof({
+        phase: "passed",
+        ms: result.latency_ms,
+        model: result.served_model || result.model,
+      });
+    const error = result?.error ?? r.error;
+    const status = result ? (result.error?.status ?? undefined) : r.status;
+    s.setAccountProof({
+      phase: "failed",
+      code: error?.code,
+      word: failureWord(error?.code, status),
+      message: error?.message ?? "",
+    });
   };
+  useEffect(() => {
+    if (account && !s.accountProof) void run();
+  }, [account?.id]);
+  return run;
+}
+
+function AccountLine(props: { account: Account; onTest: () => void }) {
+  const s = useSetupState();
+  const naming = useNaming(s.accounts);
+  const p = usePrivacy();
+  const account = naming.of(props.account);
+  const proof = s.accountProof ?? { phase: "sending" };
+  const again = (
+    <Button size="small" onClick={props.onTest}>
+      {t("again")}
+    </Button>
+  );
+  if (proof.phase === "sending")
+    return (
+      <Line part="setup-proof" state="sending">
+        <p>{t(checksSubscriptionQuota(props.account) ? "accountChecking" : "accountSending", { account })}</p>
+      </Line>
+    );
+  if (proof.phase === "no-models")
+    return (
+      <Line part="setup-proof" state="failed" action={again}>
+        <p>{t("noModels", { account })}</p>
+      </Line>
+    );
+  if (proof.phase === "failed") {
+    const signIn = (proof.code === "auth" || proof.code === "permission") && props.account.source === "login";
+    return (
+      <Line
+        part="setup-proof"
+        state="failed"
+        action={
+          <>
+            {signIn && <a href={accountHref(props.account.id, "sign-in")}>{t("signInAgain")}</a>}
+            {again}
+          </>
+        }
+      >
+        <p>
+          {t("accountFailed", {
+            account,
+            word: proof.word,
+            message: p.text(proof.message, accountIdentities(props.account)) ?? "",
+          })}
+        </p>
+      </Line>
+    );
+  }
   return (
-    <section class="setup-option">
-      <Switch label={t("updates")} hint={t("updatesAbout")} checked={on} onChange={change} />
-      {error && <Notice tone="danger">{error}</Notice>}
-    </section>
+    <Line part="setup-proof" state="passed">
+      <p>
+        {proof.phase === "limits"
+          ? t("accountAnswered", { account })
+          : t("answered", { account, time: timeTaken(proof.ms), model: proof.model })}
+      </p>
+      {proof.phase === "limits" && proof.limits.length > 0 && <CheckedLimits limits={proof.limits} />}
+    </Line>
   );
 }
 
-export function DoneStep(props: { nav: SetupNav }) {
+export function DoneStep(props: { nav: SetupNav; options?: SetupOptions }) {
   const s = useSetupState();
   const facts = {
     setup: s.setup,
     accounts: s.accounts,
     running: s.running,
-    results: s.results,
-    packages: s.packages,
+    used: s.used,
     tools: s.connected,
   };
-  const serving = runningKinds(s.setup, s.results, s.packages)
-    .map((kind) => ({
-      kind,
-      count: s.accounts.filter((a) => a.extension === kind.id && canServe(a, s.running)).length,
-    }))
-    .filter(({ count }) => count > 0);
-  const working = s.accounts.some((a) => canServe(a, s.running));
-  const left = stepsFor(s.setup).filter(
-    (step): step is Exclude<StepId, "found" | "done"> =>
-      step !== "found" && step !== "done" && !stepDone(step, facts),
-  );
-  const tools = s.connected.map((c) => c.name);
+  const { tools, single, sum } = proofState(s);
+  const test = useProofs(tools);
+  const testSingle = useAccountProof(single);
+  const title: Record<ProofSum, string> = {
+    none: t("almost"),
+    sending: t("checking"),
+    waiting: t("tryIt"),
+    failed: t("almost"),
+    passed: tools.length > 0 ? t("works") : t("ready"),
+  };
+  const lead: Record<ProofSum, string | undefined> = {
+    none: t("leadNoAccount"),
+    sending: t("leadChecking"),
+    waiting: t("leadWaiting"),
+    failed: undefined,
+    passed: tools.length > 0 ? t("leadWorks") : t("leadNoTool"),
+  };
+  const left = stepsFor(s.setup).some((step) => isSkippable(step) && !stepDone(step, facts));
+  const keep = props.options?.keepRunning?.();
   return (
     <StepScreen
       step="done"
-      title={working ? t("ready") : t("notReady")}
-      lead={working ? t("leadReady") : t("leadNotReady")}
+      title={title[sum]}
+      lead={lead[sum]}
       nav={props.nav}
+      hero={
+        sum === "passed"
+          ? { icon: "check", tone: "ok" }
+          : sum === "failed" || sum === "none"
+            ? { icon: "alert", tone: "warn" }
+            : undefined
+      }
       primary={
-        <Button variant="primary" busy={s.finishing} onClick={() => props.nav.finish()}>
+        <Button size="small" variant="primary" busy={s.finishing} onClick={() => props.nav.finish()}>
           {t("home")}
         </Button>
       }
     >
-      <section class="setup-summary" aria-label={t("accounts")}>
-        <h3>{t("accounts")}</h3>
-        {serving.length === 0 ? (
-          <p class="setup-quiet">{t("noAccounts")}</p>
-        ) : (
-          <ul class="setup-summary-list">
-            {serving.map(({ kind, count }) => (
-              <li key={kind.id}>
-                <ProviderMark extension={kind.id} size="small" />
-                <span>{kind.title ?? providerName(kind.id)}</span>
-                <span class="setup-quiet">{t("pool", { count })}</span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-      <section class="setup-summary" aria-label={t("tools")}>
-        <h3>{t("tools")}</h3>
-        <p class={tools.length > 0 ? undefined : "setup-quiet"}>
-          {tools.length > 0 ? t("toolsUse", { count: tools.length, tools: joinNames(tools) }) : t("noTools")}
-        </p>
-      </section>
-      {working && <TryIt />}
-      <Updates />
-      {left.length > 0 && (
-        <p class="setup-quiet">{t("left", { steps: joinNames(left.map((step) => t(`step.${step}`))) })}</p>
+      {tools.length > 0 && (
+        <div class="proof-lines">
+          {tools.map((client) => (
+            <ToolProof
+              key={client.id}
+              client={client}
+              proof={s.proofs[client.id]}
+              onTest={() => void test(client)}
+            />
+          ))}
+        </div>
       )}
+      {tools.length > 0 && sum !== "sending" && <p class="setup-quiet">{t("reopen")}</p>}
+      {single && (
+        <div class="proof-lines">
+          <AccountLine account={single} onTest={() => void testSingle()} />
+        </div>
+      )}
+      {keep ?? (
+        <StartWithComputerRow
+          onlyWhenOff
+          wrap={(row) => (
+            <section class="setup-start" data-part="setup-start">
+              {row}
+            </section>
+          )}
+        />
+      )}
+      {left && <p class="setup-quiet">{t("left")}</p>}
     </StepScreen>
   );
 }

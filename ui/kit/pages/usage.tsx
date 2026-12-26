@@ -1,581 +1,581 @@
-import { useCallback, useEffect, useId, useRef, useState } from "preact/hooks";
-import { type ClientKey, problem, type UsageGroup, type UsageSummary } from "../api";
+import { useLayoutEffect, useRef } from "preact/hooks";
+import type { Account, ClientKey, UsageSummary } from "../api";
+import { Button, Empty, LinkButton, SegmentedControl, Skeleton } from "../base";
+import { OTHER_COLOUR, type Series, StackedBars } from "../charts";
 import { Slot } from "../extensions/slot";
-import { keyName, Phases, providerName, StatePane, timeTaken, useNaming } from "../parts";
-import { exactMoney, money } from "../parts/cost";
-import type { PageDef } from "../shell";
+import { Icon } from "../icons";
+import { Phases, timeTaken, useNaming } from "../parts";
+import { usePrivacy } from "../privacy";
+import { usePageRefresh } from "../refresh";
 import { strings } from "../strings";
-import { formatTime } from "../time";
-import { Button, Choices, type Loaded, PageHead, TableFrame, useKit, useLoad, usePoll } from "../ui";
+import { dateText, daysFrom, formatTime, hourRange } from "../time";
+import { type Loaded, PageHead, useKit, useLoad, usePoll } from "../ui";
 import {
-  type Bar,
+  dayFrom,
+  dayValue,
   figuresOf,
   hotspotOf,
-  hourBars,
-  localDays,
-  NO_FILTERS,
   PICKED,
   type Picked,
-  queryOf,
-  type Range,
-  rangeDays,
-  rangeStart,
-  shortCount,
-  succeededPercent,
-  usageSince,
+  requestsHref,
   useAddressQuery,
 } from "./activity";
 import { FilterChip } from "./activityChips";
 import { RecordOff } from "./activityParts";
-import { type Metric, UsageChart } from "./usageChart";
+import { shownNames } from "./computers";
+import { CostDriver } from "./costDriver";
+import { Spending } from "./spending";
+import { pageTitle } from "./titles";
+import { UsageBreakdown } from "./usageBreakdown";
+import { UsageMovers, UsagePaid, UsageWeek } from "./usageCards";
 import { UsageHistory } from "./usageHistory";
+import {
+  axisFigure,
+  changeWord,
+  exactFigure,
+  figure,
+  KIND_ORDER,
+  KindMark,
+  kindName,
+  measureName,
+  type NameOf,
+  namesOf,
+  restName,
+  useSeriesColours,
+} from "./usageNames";
+import { UsagePace } from "./usagePace";
 import { UsagePrices } from "./usagePrices";
+import { type UsageRead, useUsage } from "./usageRead";
+import {
+  addressOf,
+  amountOf,
+  chartOf,
+  columnFilters,
+  comparable,
+  computerByKey,
+  groupsOf,
+  MEASURES,
+  type Measure,
+  RANGES,
+  readKey,
+  spanFilters,
+  type UsageRange,
+  type UsageView,
+  viewOf,
+  withPick,
+} from "./usageView";
 
 const t = strings("usage", {
   fromExtensions: "From extensions",
-  title: "Usage",
-  refresh: "Refresh",
   range: "Range",
-  h24: "24 hours",
-  d7: "7 days",
-  d30: "30 days",
+  day: "Day",
+  "7d": "7 days",
+  "30d": "30 days",
+  "90d": "90 days",
   loading: "Adding up requests…",
   failed: "Could not add up the requests.",
-  none: "No requests in the last {range}.",
-  starts: "pluxy's record starts {when}.",
-  noneText: "Usage adds up what your coding tools send through pluxy: requests, tokens and what they cost.",
+  today: "Today",
+  yesterday: "Yesterday",
+  dayBefore: "The day before",
+  nextDay: "The day after",
+  onDay: "on {day}",
+  inLast: "in the last {range}",
+  before7d: "the week before",
+  before30d: "5 weeks earlier",
+  before90d: "13 weeks earlier",
+  beforeDay: "the day before",
+  none: "No requests {when}.",
+  noneText: "Send a request through pluxy to see token counts and costs here.",
+  noneMatch: "No request {when} fits these filters.",
+  noneMatchText: "Clear the filters, or look at a longer time.",
   connect: "Connect a tool",
-  by: "By",
-  provider: "Provider",
-  model: "Model",
-  account: "Account",
-  key: "Tool",
-  device: "Device",
-  thisPluxy: "This pluxy",
-  noKey: "Not from a tool (extensions)",
-  keyElsewhere: "A key not on this pluxy ({id})",
-  keyUnread: "Key {id}",
-  noAccount: "No account took them",
-  requests: "Requests",
-  paid: "Paid",
-  covered: "Covered by subscriptions",
-  noPrice: "No price",
-  failedCol: "Failed",
-  tokens: "Tokens",
+  clear: "Clear filters",
+  measures: "What the page counts",
+  by: "Break down by",
+  chart: "{measure} by {by}, {when}",
+  chartTitle: "{measure} by {by}",
+  hour: "Hour",
   time: "Avg time",
-  showAll: "Show all {count}",
-  showTop: "Show the top 10",
-  seeThem: "See them",
+  first: "Avg time to first word",
   seeThese: "See these requests",
-  share: "Share",
-  chartShows: "What the chart shows",
-  tileRequests: "Requests",
-  tileThrough: "Went through",
-  tileTokens: "Tokens",
-  tileFailed: "{count} failed",
-  tileNoneFailed: "None failed",
-  tileOf: "{ok} of {total}",
-  tileCached: "{tokens} from cache",
-  tileSpent: "Paid",
-  tileOnKeys: "on API keys",
-  tileSubscription: "+ {amount} covered by your subscriptions",
-  tileNoPrice: "pluxy knows no price for these models",
-  speed: "Requests took {time} on average; the first words came after {first}.",
-  speedOnly: "Requests took {time} on average.",
-  costNote:
-    "Covered by subscriptions: what those requests would cost at API prices. Your subscriptions cover them, so you are not billed per request.",
+  seeThem: "See them",
+  share: "{percent}% of requests",
+  noneFailed: "Every request went through",
+  against: "Against {before}",
+  cached: "{percent}% read from cache",
+  noPrice: "No known price",
+  perUseHelp: "Estimated charges for API accounts and paid extra usage.",
+  inPlanHelp: "What your subscriptions covered, estimated at API prices. You do not pay this.",
+  noRecord: "No full record from {before} to compare with",
   unpriced: {
-    one: "1 request used a model pluxy has no price for. It is not in the costs.",
-    other: "{count} requests used models pluxy has no price for. They are not in the costs.",
+    one: "1 request without a known price",
+    other: "{shown} requests without a known price",
   },
-  notCharged: "{amount} at API prices, covered by your subscriptions",
-  breakdown: "Breakdown",
 });
 
-const TOP = 10;
+const lower = (word: string) => word.charAt(0).toLowerCase() + word.slice(1);
 
-type By = "providers" | "models" | "accounts" | "keys" | "devices";
-const BYS: { value: By; filter: Picked }[] = [
-  { value: "keys", filter: "key" },
-  { value: "accounts", filter: "account" },
-  { value: "models", filter: "model" },
-  { value: "providers", filter: "provider" },
-  { value: "devices", filter: "device" },
-];
-
-export function breakdowns(devices: readonly UsageGroup[]): { value: By; label: string }[] {
-  const bys: { value: By; label: string }[] = [
-    { value: "keys", label: t("key") },
-    { value: "accounts", label: t("account") },
-    { value: "models", label: t("model") },
-    { value: "providers", label: t("provider") },
-  ];
-  return devices.length > 0 ? [...bys, { value: "devices", label: t("device") }] : bys;
+function dayName(day: Date, now = Date.now()): string {
+  const ago = daysFrom(day, now);
+  if (ago === 0) return t("today");
+  return ago === -1 ? t("yesterday") : formatTime(day, "day");
 }
 
-const restWord = (by: By) =>
-  by === "keys" ? t("noKey") : by === "devices" ? t("thisPluxy") : t("noAccount");
+const shownDay = (view: UsageView) =>
+  dayFrom(view.day ?? null) ?? dayFrom(dayValue(new Date())) ?? new Date();
 
-const sharePercent = (part: number, total: number) => {
-  const percent = (part / Math.max(1, total)) * 100;
-  return percent > 0 && percent < 0.5 ? "<1%" : `${Math.round(percent)}%`;
+const whenOf = (view: UsageView): string => {
+  if (view.range !== "day") return t("inLast", { range: t(view.range) });
+  const day = shownDay(view);
+  return daysFrom(day, Date.now()) >= -1 ? lower(dayName(day)) : t("onDay", { day: dayName(day) });
 };
 
-const rangeWord = (range: Range) => (range === "24h" ? t("h24") : range === "7d" ? t("d7") : t("d30"));
-const kindWord = (filter: Picked) =>
-  filter === "provider"
-    ? t("provider")
-    : filter === "model"
-      ? t("model")
-      : filter === "account"
-        ? t("account")
-        : filter === "device"
-          ? t("device")
-          : t("key");
+const beforeOf = (range: UsageRange): string =>
+  range === "day"
+    ? t("beforeDay")
+    : t(range === "7d" ? "before7d" : range === "30d" ? "before30d" : "before90d");
 
-function useSummary(query: string): Loaded<UsageSummary> {
-  const { api, unauthorized } = useKit();
-  const [state, setState] = useState<{
-    query: string;
-    phase: "ready" | "failed";
-    data?: UsageSummary;
-    error?: string;
-  }>();
-  const [loading, setLoading] = useState(true);
-  const run = useRef(0);
-  const queryRef = useRef(query);
-  queryRef.current = query;
-  const load = useCallback(async () => {
-    const mine = ++run.current;
-    const asked = queryRef.current;
-    setLoading(true);
-    const r = await api.usage(asked);
-    if (mine !== run.current) return;
-    setLoading(false);
-    if (r.status === 401) return unauthorized();
-    const error = problem(r);
-    setState((s) =>
-      error === undefined
-        ? { query: asked, phase: "ready", data: r.body }
-        : { query: asked, phase: "failed", data: s?.query === asked ? s.data : undefined, error },
-    );
-  }, [api, unauthorized]);
-  useEffect(() => {
-    void load();
-    return () => {
-      run.current++;
-    };
-  }, [query]);
-  usePoll(load, 60_000);
-  const mine = state && state.query === query ? state : undefined;
-  const reload = useCallback(() => void load(), [load]);
-  if (!mine) return { phase: "loading", loading: true, reload };
-  if (mine.phase === "failed")
-    return { phase: "failed", data: mine.data, error: mine.error ?? "", loading, reload };
-  return { phase: "ready", data: mine.data, loading, reload };
+function noteOf(read: UsageRead, measure: Measure, compared: boolean): string {
+  const u = read.now;
+  const value = amountOf(u, measure);
+  if (measure === "failed") {
+    if (value === 0) return t("noneFailed");
+    const percent = (value / Math.max(1, u.total_requests)) * 100;
+    return t("share", { percent: percent < 10 ? percent.toFixed(1) : Math.round(percent) });
+  }
+  const unpriced = u.unpriced_requests ?? 0;
+  const inPlan = u.unpriced_subscription_requests ?? 0;
+  if (value === 0 && (measure === "perUse" ? unpriced - inPlan : measure === "inPlan" ? inPlan : 0) > 0)
+    return t("noPrice");
+  if (!compared || !read.before) return "";
+  return changeWord(value, amountOf(read.before, measure));
 }
 
-function UsageTiles(props: { u: UsageSummary; metric: Metric; onMetric: (m: Metric) => void }) {
-  const { u } = props;
-  const name = useId();
-  const tokens = u.tokens?.total_tokens ?? 0;
-  const cached = u.tokens?.cached_tokens ?? 0;
-  const subscription = u.subscription_cost_usd ?? 0;
-  const tile = (metric: Metric, label: string, value: string, sub: string | undefined) => (
-    <label class="usage-tile" data-metric={metric}>
-      <input
-        type="radio"
-        name={name}
-        value={metric}
-        checked={props.metric === metric}
-        onChange={() => props.onMetric(metric)}
-      />
-      <span class="usage-tile-label">{label}</span>
-      <span class="usage-tile-value">{value}</span>
-      <span class="usage-tile-sub">{sub ?? "\u00a0"}</span>
-    </label>
-  );
+function UsageTiles(props: {
+  read: UsageRead;
+  measure: Measure;
+  compared: boolean;
+  onMeasure: (measure: Measure) => void;
+}) {
+  const { read, measure, compared } = props;
   return (
     <fieldset class="usage-tiles" data-part="usage-tiles">
-      <legend class="sr-only">{t("chartShows")}</legend>
-      {tile(
-        "requests",
-        t("tileRequests"),
-        u.total_requests.toLocaleString(),
-        u.failure_count > 0
-          ? t("tileFailed", { count: u.failure_count.toLocaleString() })
-          : t("tileNoneFailed"),
-      )}
-      {tile(
-        "through",
-        t("tileThrough"),
-        succeededPercent(u.success_count, Math.max(1, u.total_requests)),
-        t("tileOf", { ok: u.success_count.toLocaleString(), total: u.total_requests.toLocaleString() }),
-      )}
-      {tile(
-        "tokens",
-        t("tileTokens"),
-        tokens > 0 ? shortCount(tokens) : "—",
-        cached > 0 ? t("tileCached", { tokens: shortCount(cached) }) : undefined,
-      )}
-      {unpricedOnly(u)
-        ? tile("spend", t("tileSpent"), "—", t("tileNoPrice"))
-        : tile(
-            "spend",
-            t("tileSpent"),
-            money(u.cost_usd ?? 0),
-            subscription > 0 ? t("tileSubscription", { amount: money(subscription) }) : t("tileOnKeys"),
-          )}
+      <legend class="sr-only">{t("measures")}</legend>
+      {MEASURES.map((m) => {
+        const value = amountOf(read.now, m);
+        return (
+          <label
+            key={m}
+            class="usage-tile"
+            data-metric={m}
+            title={m === "perUse" ? t("perUseHelp") : m === "inPlan" ? t("inPlanHelp") : undefined}
+          >
+            <input
+              type="radio"
+              name="usage-measure"
+              value={m}
+              checked={measure === m}
+              onChange={() => props.onMeasure(m)}
+            />
+            <span class="usage-tile-label">{measureName(m)}</span>
+            <span class="usage-tile-value" title={exactFigure(value, m)}>
+              {figure(value, m)}
+            </span>
+            <span class="usage-tile-sub" data-failed={m === "failed" && value > 0 ? "" : undefined}>
+              {noteOf(read, m, compared)}
+            </span>
+          </label>
+        );
+      })}
     </fieldset>
   );
 }
 
-const unpricedOnly = (g: Pick<UsageGroup, "cost_usd" | "subscription_cost_usd" | "unpriced_requests">) =>
-  (g.cost_usd ?? 0) === 0 && (g.subscription_cost_usd ?? 0) === 0 && (g.unpriced_requests ?? 0) > 0;
-
-export function remainderOf(u: UsageSummary, groups: readonly UsageGroup[]): UsageGroup | undefined {
-  const sum = (pick: (g: UsageGroup) => number | undefined) => groups.reduce((n, g) => n + (pick(g) ?? 0), 0);
-  const requests = u.total_requests - sum((g) => g.total_requests);
-  if (requests <= 0) return undefined;
-  const failed = Math.max(0, u.failure_count - sum((g) => g.failure_count));
-  const tokens = Math.max(0, (u.tokens?.total_tokens ?? 0) - sum((g) => g.tokens?.total_tokens));
-  const cents = (v: number) => Math.max(0, Math.round(v * 1e9) / 1e9);
-  return {
-    name: "",
-    total_requests: requests,
-    success_count: requests - failed,
-    failure_count: failed,
-    success_rate: (requests - failed) / requests,
-    tokens: {
-      input_tokens: 0,
-      output_tokens: 0,
-      reasoning_tokens: 0,
-      cached_tokens: 0,
-      cache_creation_tokens: 0,
-      total_tokens: tokens,
-    },
-    cost_usd: cents((u.cost_usd ?? 0) - sum((g) => g.cost_usd)),
-    subscription_cost_usd: cents((u.subscription_cost_usd ?? 0) - sum((g) => g.subscription_cost_usd)),
-    unpriced_requests: Math.max(0, (u.unpriced_requests ?? 0) - sum((g) => g.unpriced_requests)),
-  };
+function showPrices() {
+  const prices = document.querySelector<HTMLDetailsElement>('[data-part="usage-prices"] > details');
+  if (!prices) return;
+  prices.open = true;
+  prices.scrollIntoView({ block: "start" });
+  prices.querySelector("summary")?.focus({ preventScroll: true });
 }
 
-function PaidCell(props: { group: UsageGroup }) {
-  const paid = props.group.cost_usd ?? 0;
-  if (paid > 0) return <span title={exactMoney(paid)}>{money(paid)}</span>;
-  return unpricedOnly(props.group) ? <span class="usage-cost-sub">{t("noPrice")}</span> : <>—</>;
-}
-
-function CoveredCell(props: { group: UsageGroup }) {
-  const covered = props.group.subscription_cost_usd ?? 0;
-  if (covered === 0) return <>—</>;
+function UsageFacts({ u, missing: before }: { u: UsageSummary; missing?: string }) {
+  const missing = u.unpriced_requests ?? 0;
+  if (!u.average_latency_ms && !u.average_ttft_ms && !missing && !before) return null;
   return (
-    <span class="usage-cost-sub" title={t("notCharged", { amount: exactMoney(covered) })}>
-      {money(covered)}
-    </span>
-  );
-}
-
-export function speedText(
-  u: Pick<UsageSummary, "average_latency_ms" | "average_ttft_ms">,
-): string | undefined {
-  if (!u.average_latency_ms) return undefined;
-  const time = timeTaken(u.average_latency_ms);
-  return u.average_ttft_ms
-    ? t("speed", { time, first: timeTaken(u.average_ttft_ms) })
-    : t("speedOnly", { time });
-}
-
-export const usageKeyName = (id: string, keys?: ClientKey[], label?: string): string =>
-  keyName(id, keys, label) ?? t(keys ? "keyElsewhere" : "keyUnread", { id: id.slice(0, 6) });
-
-export function UsagePage() {
-  const { api } = useKit();
-  const [address, setAddress] = useAddressQuery();
-  const [range, setRange] = useState<Range>("7d");
-  const [chosenBy, setBy] = useState<By>("keys");
-  const [all, setAll] = useState(false);
-  const [metric, setMetric] = useState<Metric>("requests");
-  const accounts = useLoad(api.accounts);
-  const keys = useLoad(api.clientKeys);
-  const naming = useNaming(accounts.data?.accounts);
-  const picked = PICKED.find((k) => address.get(k));
-  const value = picked ? (address.get(picked) ?? "") : "";
-  const filterQuery = picked ? `&${picked}=${encodeURIComponent(value)}` : "";
-  const summary = useSummary(`since=${encodeURIComponent(usageSince(range))}&bucket=1h${filterQuery}`);
-  const historyShown = useRef(false);
-  if (summary.phase !== "loading") historyShown.current = true;
-  const u = summary.data;
-  const devices = u?.devices ?? [];
-  const by = breakdowns(devices).some((b) => b.value === chosenBy) ? chosenBy : "keys";
-
-  const nameOf = (filter: Picked, name: string, label?: string) =>
-    filter === "provider"
-      ? providerName(name)
-      : filter === "account"
-        ? naming.byId(name, label)
-        : filter === "key"
-          ? usageKeyName(name, keys.data?.keys, label)
-          : filter === "device"
-            ? label || devices.find((d) => d.name === name)?.label || name
-            : name;
-  const refresh = () => {
-    summary.reload();
-    accounts.reload();
-    keys.reload();
-  };
-  const filterTo = (filter: Picked, name: string) => setAddress(queryOf({ ...NO_FILTERS, [filter]: name }));
-
-  const bars: Bar[] = u ? (range === "24h" ? hourBars(u.series) : localDays(u.series, rangeDays(range))) : [];
-  const figures = u?.enabled ? figuresOf(u, timeTaken) : "";
-  const oldest = u?.oldest ? new Date(u.oldest) : undefined;
-  const starts = rangeStart(range);
-  const record =
-    oldest && !Number.isNaN(oldest.getTime()) && oldest.getTime() > starts.getTime()
-      ? formatTime(oldest, "longDay")
-      : undefined;
-  const hotspot = u ? hotspotOf(u) : undefined;
-
-  const group = BYS.find((b) => b.value === by) ?? (BYS[0] as (typeof BYS)[number]);
-  const groups = u
-    ? [...(u[by] ?? [])]
-        .filter((g) => g.total_requests > 0)
-        .sort((a, b) => b.total_requests - a.total_requests)
-    : [];
-  const rest = u && by !== "models" ? remainderOf(u, groups) : undefined;
-  const rows = [
-    ...(all ? groups : groups.slice(0, TOP)),
-    ...(rest && (all || groups.length <= TOP) ? [rest] : []),
-  ];
-  const total = Math.max(1, u?.total_requests ?? 0);
-
-  if (u && !u.enabled) {
-    return (
-      <div class="activity" data-part="activity">
-        <PageHead
-          title={t("title")}
-          actions={
-            <Button onClick={refresh} disabled={summary.loading}>
-              {t("refresh")}
-            </Button>
-          }
-        />
-        <RecordOff />
-      </div>
-    );
-  }
-  return (
-    <div class="activity" data-part="activity">
-      <PageHead
-        title={t("title")}
-        actions={
-          <Button onClick={refresh} disabled={summary.loading}>
-            {t("refresh")}
-          </Button>
-        }
-      />
-      <div class="usage-top">
-        <div class="usage-filter">
-          {picked && (
-            <>
-              <FilterChip
-                part="usage-chip"
-                kind={kindWord(picked)}
-                name={nameOf(picked, value)}
-                onRemove={() => setAddress("")}
-              />
-              <a href={`#/requests?${queryOf({ ...NO_FILTERS, [picked]: value })}`}>{t("seeThese")}</a>
-            </>
-          )}
-          {record && <p class="usage-note">{t("starts", { when: record })}</p>}
-        </div>
-        <div class="usage-range">
-          <Choices
-            label={t("range")}
-            value={range}
-            choices={[
-              { value: "24h", label: t("h24") },
-              { value: "7d", label: t("d7") },
-              { value: "30d", label: t("d30") },
-            ]}
-            onChange={(v) => setRange(v)}
-          />
-        </div>
-      </div>
-      <p class="usage-figures sr-only" aria-live="polite">
-        {figures}
-      </p>
-      <Phases
-        load={summary}
-        loading={t("loading")}
-        failed={{ title: t("failed") }}
-        isEmpty={(d) => d.total_requests === 0}
-        empty={
-          <StatePane
-            kind="empty"
-            title={t("none", { range: rangeWord(range) })}
-            secondary={{ label: t("connect"), href: "#/tools" }}
-          >
-            {t("noneText")}
-          </StatePane>
-        }
-      >
-        {() => (
-          <>
-            <section class="usage-panel" data-part="usage-panel">
-              {u && <UsageTiles u={u} metric={metric} onMetric={setMetric} />}
-              <UsageChart
-                bars={bars}
-                unit={range === "24h" ? "hour" : "day"}
-                range={rangeWord(range)}
-                metric={metric}
-                noPrice={!!u && unpricedOnly(u)}
-              />
-            </section>
-            {u && (speedText(u) || (u.unpriced_requests ?? 0) > 0) && (
-              <div class="usage-facts">
-                {speedText(u) && <p class="usage-unpriced">{speedText(u)}</p>}
-                {(u.unpriced_requests ?? 0) > 0 && (
-                  <p class="usage-unpriced" data-part="usage-unpriced">
-                    {t("unpriced", { count: u.unpriced_requests ?? 0 })}
-                  </p>
-                )}
-              </div>
-            )}
-            <Slot slot="usage.chart" title={t("fromExtensions")} />
-            {hotspot && picked !== "model" && (
-              <p class="usage-hotspot">
-                {hotspot.text}{" "}
-                <a href={`#/requests?${queryOf({ ...NO_FILTERS, failed: true, model: hotspot.model })}`}>
-                  {t("seeThem")}
-                </a>
-              </p>
-            )}
-            <section class="usage-by" aria-label={t("breakdown")}>
-              <div class="usage-by-head">
-                <Choices
-                  label={t("by")}
-                  value={by}
-                  choices={breakdowns(devices)}
-                  onChange={(v) => {
-                    setBy(v);
-                    setAll(false);
-                  }}
-                />
-              </div>
-              {rows.some((g) => (g.subscription_cost_usd ?? 0) > 0) && (
-                <p class="usage-unpriced">{t("costNote")}</p>
-              )}
-              <div class="usage-breakdown">
-                <TableFrame>
-                  <table class="table" data-part="usage-breakdown">
-                    <thead>
-                      <tr>
-                        <th scope="col">{kindWord(group.filter)}</th>
-                        <th scope="col" class="num">
-                          {t("requests")}
-                        </th>
-                        <th scope="col" class="usage-bar-col">
-                          {t("share")}
-                        </th>
-                        <th scope="col" class="num">
-                          {t("failedCol")}
-                        </th>
-                        <th scope="col" class="num">
-                          {t("tokens")}
-                        </th>
-                        <th scope="col" class="num">
-                          {t("paid")}
-                        </th>
-                        <th scope="col" class="num usage-covered-col">
-                          {t("covered")}
-                        </th>
-                        <th scope="col" class="num usage-time-col">
-                          {t("time")}
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rows.map((g) => (
-                        <tr key={g.name} data-rest={g.name === "" ? "" : undefined}>
-                          <th scope="row">
-                            {g.name === "" ? (
-                              <span class="usage-name usage-rest">{restWord(by)}</span>
-                            ) : (
-                              <button
-                                type="button"
-                                class="usage-name"
-                                title={nameOf(group.filter, g.name, g.label)}
-                                onClick={() => filterTo(group.filter, g.name)}
-                              >
-                                {nameOf(group.filter, g.name, g.label)}
-                              </button>
-                            )}
-                          </th>
-                          <td class="num">{g.total_requests.toLocaleString()}</td>
-                          <td class="usage-bar-col">
-                            <span class="usage-share">
-                              <span class="usage-bar" aria-hidden="true">
-                                {g.success_count > 0 && (
-                                  <i
-                                    data-outcome="success"
-                                    style={{ width: `${(g.success_count / total) * 100}%` }}
-                                  />
-                                )}
-                                {g.failure_count > 0 && (
-                                  <i
-                                    data-outcome="failure"
-                                    style={{ width: `${(g.failure_count / total) * 100}%` }}
-                                  />
-                                )}
-                              </span>
-                              <span class="usage-percent">{sharePercent(g.total_requests, total)}</span>
-                            </span>
-                          </td>
-                          <td class="num" data-failed={g.failure_count > 0 ? "" : undefined}>
-                            {g.failure_count.toLocaleString()}
-                          </td>
-                          <td class="num">
-                            {g.tokens?.total_tokens ? shortCount(g.tokens.total_tokens) : "—"}
-                          </td>
-                          <td class="num">
-                            <PaidCell group={g} />
-                          </td>
-                          <td class="num usage-covered-col">
-                            <CoveredCell group={g} />
-                          </td>
-                          <td class="num usage-time-col">
-                            {g.average_latency_ms ? timeTaken(g.average_latency_ms) : "—"}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </TableFrame>
-              </div>
-              {groups.length > TOP && (
-                <Button variant="ghost" onClick={() => setAll(!all)}>
-                  {all ? t("showTop") : t("showAll", { count: groups.length })}
-                </Button>
-              )}
-            </section>
-          </>
-        )}
-      </Phases>
-      {historyShown.current && (
-        <UsagePrices
-          unpriced={(u?.models ?? []).filter((g) => (g.unpriced_requests ?? 0) > 0).map((g) => g.name)}
-          onSaved={refresh}
-        />
+    <div class="usage-facts">
+      {!!u.average_latency_ms && (
+        <span>
+          <Icon name="clock" size={14} />
+          {t("time")} <strong>{timeTaken(u.average_latency_ms)}</strong>
+        </span>
       )}
-      {historyShown.current && <UsageHistory onImported={refresh} />}
+      {!!u.average_ttft_ms && (
+        <span>
+          <Icon name="zap" size={14} />
+          {t("first")} <strong>{timeTaken(u.average_ttft_ms)}</strong>
+        </span>
+      )}
+      {before && (
+        <span>
+          <Icon name="history" size={14} />
+          {t("noRecord", { before })}
+        </span>
+      )}
+      {missing > 0 && (
+        <span data-part="usage-unpriced">
+          <Icon name="info" size={14} />
+          <button type="button" onClick={showPrices}>
+            {t("unpriced", { count: missing, shown: missing.toLocaleString() })}
+          </button>
+        </span>
+      )}
     </div>
   );
 }
 
-export const usageTabPage = (): PageDef => ({
-  id: "usage",
-  title: t("title"),
-  label: t("title"),
-  render: () => <UsagePage />,
-});
+const OTHERS = "";
+
+function UsageBody(props: {
+  accounts?: Account[];
+  read: UsageRead;
+  view: UsageView;
+  nameOf: NameOf;
+  onView: (view: UsageView) => void;
+  onPick: (by: Picked, id: string) => void;
+}) {
+  const { read, view, nameOf, onPick } = props;
+  const { span } = read;
+  const { by, range } = read.view;
+  const { measure } = view;
+  const u = read.now;
+  const compared = comparable(u, read.before, span);
+  const chart = chartOf(u, compared ? read.before : undefined, span, measure);
+  const named = chart.series.map((s) => ({ ...s, name: nameOf(by, s.id, s.label) }));
+  const colourOf = useSeriesColours(
+    by,
+    chart.series.map((s) => ({ id: s.id, name: nameOf.unmasked(by, s.id, s.label) })),
+  );
+  const series: Series[] = [
+    ...named.map((s) => ({ id: s.id, name: s.name, colour: colourOf(s.id) })),
+    ...(chart.rest ? [{ id: OTHERS, name: restName(by, chart.rest.folded), colour: OTHER_COLOUR }] : []),
+  ];
+  const now = Date.now();
+  const hrefOf = (column: number, id?: string) =>
+    requestsHref({ ...columnFilters({ ...read.view, measure }, span, column), ...(id && { [by]: id }) });
+  const columns = span.starts.map((at, i) => {
+    const values = [
+      ...chart.series.map((s) => s.values[i] ?? 0),
+      ...(chart.rest ? [chart.rest.values[i] ?? 0] : []),
+    ];
+    const ahead = at.getTime() > now;
+    const word =
+      span.unit === "hour" ? hourRange(at) : daysFrom(at, now) === 0 ? t("today") : formatTime(at, "day");
+    const tick =
+      span.unit === "hour"
+        ? formatTime(at, "hour")
+        : daysFrom(at, now) === 0
+          ? t("today")
+          : range === "7d"
+            ? formatTime(at, "weekday")
+            : dateText(at, now);
+    return {
+      key: String(at.getTime()),
+      name: word,
+      tick,
+      values,
+      before: compared && !ahead ? (chart.before[i] ?? 0) : undefined,
+      href: values.some((v) => v > 0) ? hrefOf(i) : undefined,
+    };
+  });
+  const words = { measure: measureName(measure), by: lower(kindName(by)) };
+  const beforeName = beforeOf(range);
+  const devices = groupsOf(u, "device").length > 0 || by === "device";
+  const hotspot = measure === "failed" || measure === "requests" ? hotspotOf(u) : undefined;
+  const same = { ...read, view: { ...read.view, measure } };
+  return (
+    <>
+      <section class="usage-panel" data-part="usage-panel">
+        <UsageTiles
+          read={read}
+          measure={measure}
+          compared={compared}
+          onMeasure={(next) => props.onView({ ...view, measure: next })}
+        />
+        {read.view.day && measure === "perUse" && <CostDriver read={same} compared={compared} />}
+        <div class="usage-main">
+          <div class="usage-by-head">
+            <h2>{t("chartTitle", words)}</h2>
+            <SegmentedControl
+              label={t("by")}
+              value={view.by}
+              choices={KIND_ORDER.filter((x) => x !== "device" || devices).map((value) => ({
+                value,
+                label: kindName(value),
+              }))}
+              onChange={(next) => props.onView({ ...view, by: next })}
+            />
+          </div>
+          <StackedBars
+            label={t("chart", { ...words, when: whenOf(read.view) })}
+            step={span.unit === "hour" ? t("hour") : t("day")}
+            series={series}
+            columns={columns}
+            format={(value) => figure(value, measure)}
+            axis={(value) => axisFigure(value, measure)}
+            whole={measure !== "perUse" && measure !== "inPlan"}
+            height={260}
+            beforeName={beforeName.charAt(0).toUpperCase() + beforeName.slice(1)}
+            onPick={(id) => onPick(by, id)}
+            canPick={(id) => id !== OTHERS && read.view.picks[by] !== id}
+            partHref={(column, id) => hrefOf(column, id)}
+          />
+        </div>
+        <UsageFacts u={u} missing={compared ? undefined : beforeName} />
+      </section>
+      {!read.view.day && <UsagePace accounts={props.accounts} groups={u.accounts} nameOf={nameOf} />}
+      <UsageBreakdown
+        key={by}
+        read={same}
+        measure={measure}
+        compared={compared}
+        nameOf={nameOf}
+        colourOf={colourOf}
+        onPick={onPick}
+      />
+      <Slot slot="usage.chart" title={t("fromExtensions")} />
+      {hotspot && !read.view.picks.model && (
+        <div class="usage-hotspot">
+          <Icon name="alertCircle" size={16} />
+          <p>{hotspot.text}</p>
+          <LinkButton
+            size="small"
+            variant="ghost"
+            icon="arrowUpRight"
+            href={requestsHref({ ...spanFilters(read.view, span), failed: true, model: hotspot.model })}
+          >
+            {t("seeThem")}
+          </LinkButton>
+        </div>
+      )}
+      <div class="usage-pair" data-alone={compared ? undefined : ""}>
+        {compared && <UsageMovers read={same} beforeName={beforeName} nameOf={nameOf} onPick={onPick} />}
+        <UsagePaid read={same} nameOf={nameOf} />
+      </div>
+      {u.clock && <UsageWeek read={same} />}
+    </>
+  );
+}
+
+function DayStepper(props: { view: UsageView; onView: (view: UsageView) => void }) {
+  const day = shownDay(props.view);
+  const to = (by: number) => {
+    const next = new Date(day.getFullYear(), day.getMonth(), day.getDate() + by);
+    const today = dayValue(next) === dayValue(new Date());
+    props.onView({ ...props.view, day: today ? undefined : dayValue(next) });
+  };
+  return (
+    <fieldset class="usage-stepper" data-part="usage-day">
+      <legend class="sr-only">{t("day")}</legend>
+      <Button size="small" variant="ghost" icon="chevronLeft" label={t("dayBefore")} onClick={() => to(-1)} />
+      <span class="usage-day-name" aria-live="polite">
+        {dayName(day)}
+      </span>
+      <Button
+        size="small"
+        variant="ghost"
+        icon="chevron"
+        label={t("nextDay")}
+        disabled={props.view.day === undefined}
+        onClick={() => to(1)}
+      />
+    </fieldset>
+  );
+}
+
+function UsageFilters(props: {
+  view: UsageView;
+  read?: UsageRead;
+  keys?: ClientKey[];
+  nameOf: NameOf;
+  onView: (view: UsageView) => void;
+}) {
+  const { view, nameOf, onView } = props;
+  const picked = PICKED.filter((by) => view.picks[by]);
+  const box = useRef<HTMLDivElement>(null);
+  const count = useRef(picked.length);
+  useLayoutEffect(() => {
+    if (picked.length > count.current)
+      box.current?.querySelector<HTMLElement>(".filter-chip:last-of-type")?.focus({ preventScroll: true });
+    count.current = picked.length;
+  }, [picked.length]);
+  return (
+    <div class="usage-filter" ref={box}>
+      <SegmentedControl<UsageRange>
+        label={t("range")}
+        value={view.range}
+        choices={RANGES.map((value) => ({ value, label: t(value) }))}
+        onChange={(range) => onView({ ...view, range, day: undefined })}
+      />
+      {view.range === "day" && <DayStepper view={view} onView={onView} />}
+      {picked.map((by) => {
+        const id = view.picks[by] ?? "";
+        const group = props.read && groupsOf(props.read.now, by).find((g) => g.name === id);
+        const name = nameOf(by, id, group?.label);
+        return (
+          <FilterChip
+            key={by}
+            part="usage-chip"
+            kind={kindName(by)}
+            name={name}
+            mark={
+              <KindMark
+                by={by}
+                id={id}
+                name={nameOf.unmasked(by, id, group?.label)}
+                provider={group?.provider}
+              />
+            }
+            onRemove={() => onView(withPick(view, by))}
+          />
+        );
+      })}
+      {picked.length > 0 && props.read && (
+        <LinkButton
+          size="small"
+          variant="ghost"
+          icon="arrowUpRight"
+          href={requestsHref(spanFilters(view, props.read.span))}
+        >
+          {t("seeThese")}
+        </LinkButton>
+      )}
+    </div>
+  );
+}
+
+export function UsagePage() {
+  const { api } = useKit();
+  usePageRefresh();
+  const [address, setAddress] = useAddressQuery("usage");
+  const view = viewOf(address);
+  const usage = useUsage(view);
+  const accounts = useLoad("accounts", api.accounts);
+  usePoll(accounts.reload, 60_000);
+  const keys = useLoad("keys", api.clientKeys);
+  const devices = useLoad("devices", api.devices);
+  const naming = useNaming(accounts.data?.accounts);
+  const p = usePrivacy();
+  const computers = new Map(devices.data?.devices.map((d) => [d.id, d.name]));
+  for (const g of usage.read?.now.devices ?? []) if (g.label) computers.set(g.name, g.label);
+  const computerNames = shownNames(
+    [...computers].map(([id, name]) => ({ id, name })),
+    p,
+  );
+  const keyComputers = usage.read && computerByKey(usage.read.now);
+  const nameOf = namesOf({
+    keys: keys.data?.keys,
+    account: naming.byId,
+    mask: p.id,
+    device: (id, stored) => computerNames.get(id) ?? (p.id(stored) || id),
+    computerOf: (key) => computerNames.get(keyComputers?.get(key) ?? ""),
+  });
+  const { read } = usage;
+  const shown = useRef(false);
+  if (read || usage.failed) shown.current = true;
+  const onView = (next: UsageView) => setAddress(addressOf(next));
+  const onPick = (by: Picked, id: string) => onView(withPick(view, by, id));
+  const refresh = () => {
+    usage.reload();
+    accounts.reload();
+    keys.reload();
+  };
+  const recordingOff = read && !read.now.enabled;
+  const isShown = read?.key === readKey(view);
+  const failed = usage.failed;
+  const load: Loaded<UsageRead> = failed
+    ? {
+        phase: "failed",
+        what: "usage",
+        data: isShown ? read : undefined,
+        error: failed.error,
+        loading: usage.loading,
+        reload: usage.reload,
+      }
+    : read
+      ? { phase: "ready", what: "usage", data: read, loading: usage.loading, reload: usage.reload }
+      : { phase: "loading", what: "usage", loading: true, reload: usage.reload };
+  const head = <PageHead title={pageTitle("usage")} />;
+  const spending = <Spending accounts={accounts.data?.accounts} keys={keys.data?.keys} nameOf={nameOf} />;
+  if (recordingOff)
+    return (
+      <div class="activity usage" data-part="activity">
+        {head}
+        <RecordOff />
+        {spending}
+      </div>
+    );
+  const picked = Object.values(view.picks).some(Boolean);
+  const when = whenOf(view);
+  return (
+    <div class="activity usage" data-part="activity">
+      {head}
+      <UsageFilters view={view} read={read} nameOf={nameOf} onView={onView} />
+      <p class="usage-figures sr-only" aria-live="polite">
+        {read?.now.enabled ? figuresOf(read.now, timeTaken) : ""}
+      </p>
+      {load.phase === "loading" ? (
+        <div class="usage-loading" role="status" aria-label={t("loading")}>
+          <Skeleton height="420px" shape="card" />
+          <Skeleton height="260px" shape="card" />
+        </div>
+      ) : (
+        <div class="usage-body" data-old={read && !isShown && !failed ? "" : undefined}>
+          <Phases
+            load={load}
+            loading={t("loading")}
+            failed={{ title: t("failed") }}
+            isEmpty={(d) => d.now.total_requests === 0}
+            empty={
+              <Empty
+                icon="usage"
+                question={t(picked ? "noneMatch" : "none", { when })}
+                sentence={t(picked ? "noneMatchText" : "noneText")}
+                actions={
+                  picked ? (
+                    <Button size="small" onClick={() => onView({ ...view, picks: {} })}>
+                      {t("clear")}
+                    </Button>
+                  ) : (
+                    <LinkButton icon="plug" href="#/tools" size="small">
+                      {t("connect")}
+                    </LinkButton>
+                  )
+                }
+              />
+            }
+          >
+            {(data) => (
+              <UsageBody
+                accounts={accounts.data?.accounts}
+                read={data}
+                view={view}
+                nameOf={nameOf}
+                onView={onView}
+                onPick={onPick}
+              />
+            )}
+          </Phases>
+        </div>
+      )}
+      {shown.current && spending}
+      {shown.current && (
+        <UsagePrices
+          unpriced={(read?.now.models ?? []).filter((g) => (g.unpriced_requests ?? 0) > 0).map((g) => g.name)}
+          onSaved={refresh}
+        />
+      )}
+      {shown.current && <UsageHistory onImported={refresh} />}
+    </div>
+  );
+}

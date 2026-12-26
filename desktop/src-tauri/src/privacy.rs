@@ -32,6 +32,17 @@ pub fn save(file: &Path, on: bool) -> Result<(), String> {
     write_private(file, bytes).map_err(|e| format!("saving privacy mode: {e}"))
 }
 
+pub fn mask(name: &str) -> String {
+    let chars: Vec<char> = name.trim().chars().collect();
+    if chars.len() <= 4 {
+        return "***".into();
+    }
+    let kept = if chars.len() > 10 { 2 } else { 1 };
+    let start: String = chars[..kept].iter().collect();
+    let end: String = chars[chars.len() - kept..].iter().collect();
+    format!("{start}***{end}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,6 +76,18 @@ mod tests {
             );
         }
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_name_is_masked_the_way_the_pages_do_it() {
+        for (name, shown) in [
+            ("desk", "***"),
+            ("server", "s***r"),
+            ("Zoë-Zimmer", "Z***r"),
+            ("alices-macbook", "al***ok"),
+        ] {
+            assert_eq!(mask(name), shown, "{name}");
+        }
     }
 
     #[test]

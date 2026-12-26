@@ -276,8 +276,8 @@ openai-compatibility:
 	bundled := bundledRegistry(t, map[string]string{
 		"pluxy/openai-compatible": "openai-compatible",
 		"pluxy/kimi":              filepath.Join("kimi", "kimi"),
-		"pluxy/codex":             filepath.Join("codex", "codex"),
-		"pluxy/claude":            filepath.Join("claude", "claude"),
+		"pluxy/codex":             filepath.Join("codex", "pluxy-codex"),
+		"pluxy/claude":            filepath.Join("claude", "pluxy-claude"),
 	})
 	core := filepath.Join(t.TempDir(), "config.json")
 	base, logs := startJSONCore(t, core, "-bundled", bundled)
@@ -472,7 +472,7 @@ func TestImportCPABcryptKey(t *testing.T) {
 	if r.code != 0 {
 		t.Fatalf("import: %s", r)
 	}
-	for _, want := range []string{"server.max-request-body-bytes", "requests are capped at 24 MiB", "management.secret-key",
+	for _, want := range []string{"server.max-request-body-bytes", "requests are capped at 32 MiB", "management.secret-key",
 		"pluxy keeps its own management key", "POST /v0/management/management-key/rotate"} {
 		if !strings.Contains(r.stdout, want) {
 			t.Errorf("the report lacks %q:\n%s", want, r)

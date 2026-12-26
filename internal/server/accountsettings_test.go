@@ -56,6 +56,7 @@ func (g *settingsGen) object(depth int) map[string]any {
 }
 
 func TestKeptAccountSettingsNeverLeakAndPutBackTheSame(t *testing.T) {
+	t.Parallel()
 	m := NewManagement(func() *Config { return &Config{} }, nil, nil)
 	m.Redactor = configdoc.NewRedactor()
 	secretshapes.NeverLeaks(t, secretshapes.Leaks{Seed: 31, Rounds: 150, Secrets: 9}, func(c secretshapes.LeakCase) []string {

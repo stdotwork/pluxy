@@ -42,6 +42,7 @@ type fakeAccountCore struct {
 	resetCalls   []map[string]any
 	resetStatus  int
 	cancelsMove  bool
+	linked       bool
 }
 
 type fakeAccountLogin struct {
@@ -60,9 +61,9 @@ type fakeAccountLogin struct {
 	late                   func()
 	onPoll                 func(*fakeAccountLogin)
 	onInput                func(*fakeAccountLogin, map[string]string) bool
-	sameAs                 string
+	sameAs, code           string
 	updated                int
-	moveCancelled          bool
+	moveCancelled, toHome  bool
 }
 
 func (l *fakeAccountLogin) view(id string) map[string]any {
@@ -71,7 +72,7 @@ func (l *fakeAccountLogin) view(id string) map[string]any {
 		view["prompt"] = l.prompt
 	}
 	if l.reason != "" {
-		view["error"] = map[string]any{"code": "auth", "message": l.reason}
+		view["error"] = map[string]any{"code": cmp.Or(l.code, "auth"), "message": l.reason}
 	}
 	if l.sameAs != "" {
 		view["same_as"] = l.sameAs
@@ -79,6 +80,9 @@ func (l *fakeAccountLogin) view(id string) map[string]any {
 	}
 	if l.moveCancelled {
 		view["move_cancelled"] = true
+	}
+	if l.toHome {
+		view["to_home"] = true
 	}
 	return map[string]any{"login": view}
 }
@@ -305,8 +309,12 @@ func (f *fakeAccountCore) serve(w http.ResponseWriter, r *http.Request) {
 			if method == "api_key" && fakeInput(body)["api_key"] == "same-key" {
 				l.state, l.reason, l.sameAs = "failed", `this sign-in is for account "Work", which pluxy already has`, "work"
 			}
+			if method == "api_key" && fakeInput(body)["api_key"] == "home-key" {
+				l.state, l.code, l.reason = "failed", "same_account", `this sign-in is for account "Work", which your home already lends to this pluxy`
+			}
+			l.toHome = f.linked && body["only_here"] != true
 			f.logins[login] = l
-			if l.sameAs != "" {
+			if l.sameAs != "" || l.code != "" || l.toHome {
 				write(l.view(login))
 				return
 			}
@@ -566,6 +574,26 @@ func TestCLIAccountAddReadsSecretFromStdin(t *testing.T) {
 	if out, errOut, code := f.runIn(key+"\n", false, "account", "add", "test/ext", "--method", "api_key", "--id", "work-10", "--no-wait"); code != 0 ||
 		!strings.Contains(out, "account work-10 added") {
 		t.Errorf("account add --no-wait of a sign-in that ended at once: code=%d out=%q err=%q", code, out, errOut)
+	}
+}
+
+func TestCLIAccountAddOnADeviceSaysWhereTheAccountGoes(t *testing.T) {
+	f := newFakeAccountCore(t)
+	f.linked = true
+	add := []string{"account", "add", "test/ext", "--method", "api_key", "--id"}
+	if out, errOut, code := f.runIn("key\n", false, append(add, "mine")...); code != 0 || !strings.Contains(out, "goes to your home by itself") {
+		t.Fatalf("adding on a device: code=%d out=%q err=%q, want it to say the account goes to the home", code, out, errOut)
+	}
+	if out, errOut, code := f.runIn("key\n", false, append(add, "kept", "--only-here")...); code != 0 || strings.Contains(out, "your home") {
+		t.Fatalf("adding with --only-here: code=%d out=%q err=%q, want nothing about the home", code, out, errOut)
+	}
+}
+
+func TestCLIAccountAddOfAnAccountTheHomeLendsOffersNoUpdate(t *testing.T) {
+	f := newFakeAccountCore(t)
+	out, errOut, code := f.runIn("home-key\n", false, "account", "add", "test/ext", "--method", "api_key", "--id", "again", "--update-existing")
+	if code != 6 || strings.Contains(out, "added") || !strings.Contains(errOut, "your home already lends") || strings.Contains(errOut, "--update-existing") {
+		t.Fatalf("adding an account the home lends: code=%d out=%q err=%q, want 6 and that the home lends it", code, out, errOut)
 	}
 }
 

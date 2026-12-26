@@ -13,6 +13,7 @@ import (
 )
 
 func TestSaveNeverShowsAPartRecord(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	f := FileBackend{Dir: dir}
 	r := recordFor("acct")

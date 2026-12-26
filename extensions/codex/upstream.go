@@ -3,9 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"net/http"
 
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -48,31 +48,29 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if err != nil {
 		return err
 	}
-	resp, err := post(ctx, call.Request, ur, ur.body, s, a)
-	if err != nil {
-		return err
-	}
-	reportQuota(out, a, resp.Header)
-	if failed(resp) {
+	var resp *http.Response
+	var refused []reasoningKey
+	for {
+		if resp, err = send(ctx, call, ur, ur.body, s, a, out); err != nil {
+			return err
+		}
+		reportQuota(out, a, resp.Header)
+		if !failed(resp) {
+			break
+		}
 		e := replyError(resp, ur.model, s.ModelLevelCooling)
 		resp.Body.Close()
 		if !foreignReasoning(e) || call.Request.DropPolicy == llm.DropReject {
 			return e
 		}
-		body, ok := ur.dropForeignReasoning()
+		dropped, ok := ur.dropRefusedReasoning()
 		if !ok {
 			return e
 		}
-		if resp, err = post(ctx, call.Request, ur, body, s, a); err != nil {
-			return err
-		}
-		reportQuota(out, a, resp.Header)
-		if failed(resp) {
-			defer resp.Body.Close()
-			return replyError(resp, ur.model, s.ModelLevelCooling)
-		}
+		refused = append(refused, dropped...)
 	}
 	defer resp.Body.Close()
+	seenReasoning.remember(reasoningRefused, refused...)
 	headers := llm.ExtractRateLimitHeaders(llm.FormatOpenAIResponses, resp.Header)
 	rep := ur.repairs()
 	rep.req = &call.Request
@@ -80,11 +78,15 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		rep.turnState = resp.Header.Get(turnStateKey)
 	}
 	rep.followQuota(out, a)
-	return relay(ctx, resp, renamer{&reporting{Stream: out, tr: ur.tr, headers: headers}, ur.names}, rep)
+	return relay(ctx, resp, renamer{&reporting{Stream: out, tr: ur.tr, headers: headers, owner: ur.owner}, ur.names}, rep)
 }
 
 func post(ctx context.Context, cr llm.Request, ur *upstreamRequest, body []byte, s settings, a account) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL(s, a)+"/responses", bytes.NewReader(body))
+	sendCtx := ctx
+	if a.subscription && isChatGPTBackend(baseURL(s, a)) || isOpenAIAPI(baseURL(s, a)) {
+		sendCtx = sdk.WithZstdBody(ctx)
+	}
+	req, err := http.NewRequestWithContext(sendCtx, http.MethodPost, baseURL(s, a)+"/responses", bytes.NewReader(body))
 	if err != nil {
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
 	}
@@ -121,7 +123,7 @@ func clientTurnState(body []byte) string {
 	var b struct {
 		Metadata map[string]string `json:"client_metadata"`
 	}
-	_ = json.Unmarshal(body, &b)
+	_ = jsonscan.Unmarshal(body, &b)
 	return b.Metadata[turnStateKey]
 }
 
@@ -150,7 +152,7 @@ func setClientHeaders(h http.Header, req llm.Request, ur *upstreamRequest, s set
 		var body struct {
 			ServiceTier string `json:"service_tier"`
 		}
-		if json.Unmarshal(ur.body, &body) == nil && body.ServiceTier != "" {
+		if jsonscan.Unmarshal(ur.body, &body) == nil && body.ServiceTier != "" {
 			hint += ";tier=" + body.ServiceTier
 		}
 		h.Set("X-Codex-Routing-Hint", hint)

@@ -1,14 +1,20 @@
 package server
 
 import (
+	"bufio"
+	"context"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/internal/quotasource"
+	"github.com/stdotwork/pluxy/internal/usage"
 )
 
 const (
@@ -36,7 +42,7 @@ func TestQuotaKeyReadsQuotaOnly(t *testing.T) {
 	cfg := &Config{ClientKeys: []string{quotaTestClientKey}, QuotaKeys: []string{quotaTestQuotaKey}}
 	cfg.prepareClientKeys()
 	cfg.prepareQuotaKeys()
-	src := fixedSource{&Generation{Config: cfg, Quota: func() quotasource.Reply {
+	src := fixedSource{&Generation{Config: cfg, Quota: func(bool) quotasource.Reply {
 		return quotasource.Reply{Version: 1, Accounts: []quotasource.Account{{ID: "acc_1", Label: "Codex · me", Windows: []quotasource.Window{
 			{ID: "primary", Kind: quotasource.KindSession, Label: "5 hours", UsedPercent: 40},
 		}}}}
@@ -165,7 +171,7 @@ func TestQuotaKeysDoNotClearClientKeyLockout(t *testing.T) {
 	const from = "198.51.100.7"
 	for round := range 3 {
 		for range lockoutFailures - 1 {
-			clientCall(h, from, "sk-guess")
+			clientCall(h, from, anotherWrongKey())
 		}
 		if w := quotaCall(h, from, quotaTestQuotaKey); w.Code != http.StatusOK {
 			t.Fatalf("round %d: quota key: %d %s", round, w.Code, w.Body)
@@ -183,8 +189,8 @@ func TestStaleQuotaKeyDoesNotBlockClientKeys(t *testing.T) {
 	cfg := &Config{ClientKeys: []string{quotaTestClientKey}, QuotaKeys: []string{quotaTestQuotaKey}}
 	h := testHandler(t, cfg, hello)
 	const from = "198.51.100.9"
-	for range lockoutFailures {
-		if w := quotaCall(h, from, "pq-removed-key-0000000000"); w.Code != http.StatusUnauthorized {
+	for i := range lockoutFailures {
+		if w := quotaCall(h, from, fmt.Sprintf("pq-removed-key-%010d", i)); w.Code != http.StatusUnauthorized {
 			t.Fatalf("stale quota key: %d", w.Code)
 		}
 	}
@@ -197,11 +203,15 @@ func TestStaleQuotaKeyDoesNotBlockClientKeys(t *testing.T) {
 }
 
 func TestClientKeyGuessesOnQuotaRouteCountThere(t *testing.T) {
-	cfg := &Config{ClientKeys: []string{quotaTestClientKey}, QuotaKeys: []string{quotaTestQuotaKey}}
+	var clientKeys []string
+	for i := range lockoutFailures {
+		clientKeys = append(clientKeys, fmt.Sprintf("%s-%d", quotaTestClientKey, i))
+	}
+	cfg := &Config{ClientKeys: clientKeys, QuotaKeys: []string{quotaTestQuotaKey}}
 	h := testHandler(t, cfg, hello)
 	const from = "198.51.100.11"
-	for range lockoutFailures {
-		if w := quotaCall(h, from, quotaTestClientKey); w.Code != http.StatusUnauthorized {
+	for _, key := range clientKeys {
+		if w := quotaCall(h, from, key); w.Code != http.StatusUnauthorized {
 			t.Fatalf("client key on the quota route: %d, want 401", w.Code)
 		}
 	}
@@ -221,4 +231,66 @@ func errorMessage(t *testing.T, rec *httptest.ResponseRecorder) string {
 		t.Fatalf("reply %q is not an error body: %v", rec.Body, err)
 	}
 	return body.Error.Message
+}
+
+type quotaFeed struct{ current atomic.Pointer[Generation] }
+
+func (f *quotaFeed) Acquire() (*Generation, func()) { return f.current.Load(), func() {} }
+
+func TestQuotaStreamUsageAndRevocation(t *testing.T) {
+	store, err := usage.Open(usage.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	cfg := &Config{QuotaKeys: []string{quotaTestQuotaKey}}
+	src := new(quotaFeed)
+	var calls atomic.Int32
+	src.current.Store(&Generation{Config: cfg, Usage: store, Quota: func(details bool) quotasource.Reply {
+		calls.Add(1)
+		return quotasource.Empty()
+	}})
+	h := NewHandler(src, nil)
+	for range 2 {
+		rec := quotaRequest(h, "GET", QuotaPath+"?usage=today", quotaTestQuotaKey, "", false)
+		if !strings.Contains(rec.Body.String(), `"enabled":true`) {
+			t.Fatal(rec.Body)
+		}
+	}
+	if calls.Load() != 1 {
+		t.Fatal("polls did not reuse the snapshot")
+	}
+	srv := httptest.NewServer(h)
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
+	defer cancel()
+	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+QuotaPath+"?usage=today", nil)
+	req.Header.Set("Authorization", "Bearer "+quotaTestQuotaKey)
+	req.Header.Set("Accept", "Text/Event-Stream")
+	res, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	scan := bufio.NewScanner(res.Body)
+	read := func() *quotasource.Usage {
+		t.Helper()
+		var reply quotasource.Reply
+		if !scan.Scan() || !strings.HasPrefix(scan.Text(), "data: ") || json.Unmarshal([]byte(strings.TrimPrefix(scan.Text(), "data: ")), &reply) != nil || reply.Today == nil || !scan.Scan() || scan.Text() != "" {
+			t.Fatalf("bad event: %q %v", scan.Text(), scan.Err())
+		}
+		return reply.Today
+	}
+	if got := read(); got.Requests != 0 {
+		t.Fatal(got)
+	}
+	total := int64(42)
+	store.Add(usage.Event{Timestamp: time.Now(), Failed: true, Tokens: usage.Tokens{Total: &total}})
+	if got := read(); got.Requests != 1 || got.Failed != 1 || got.Tokens != 42 {
+		t.Fatal(got)
+	}
+	src.current.Store(&Generation{Config: &Config{}})
+	if scan.Scan() || scan.Err() != nil {
+		t.Fatalf("revoked stream: %q %v", scan.Text(), scan.Err())
+	}
 }

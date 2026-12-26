@@ -1,10 +1,13 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks";
-import { Badge, Button, Notice, PageHead, useCopy, useKit } from "../../ui/kit/ui";
+import { Info, StateChip } from "../../ui/kit/base";
+import { Button as Control } from "../../ui/kit/base/button";
+import { Icon } from "../../ui/kit/icons";
+import { strings } from "../../ui/kit/strings";
+import { Button, Notice, PageHead, useCopy, useKit } from "../../ui/kit/ui";
 import { ConnectForm } from "./connectForm";
 import {
   ACTIONS,
   type Act,
-  FIRST,
   leaves,
   needsSeparateProgram,
   paneOf,
@@ -17,6 +20,7 @@ import {
   type Connection,
   connectionSet,
   coreAdopt,
+  coreAskAgain,
   coreInstall,
   coreRestart,
   coreRollback,
@@ -25,9 +29,16 @@ import {
   keyEntry,
   panelOpen,
   type Versions,
+  viewDevice,
 } from "./host";
 import { CoreStartRows } from "./startup";
 import { AppRows } from "./window";
+
+const t = strings("desktopConnection", {
+  details: "Details",
+  current: "Current",
+  tailscaleOff: "Tailscale unavailable",
+});
 
 const VERSIONS = {
   title: "Versions of pluxy on this computer",
@@ -37,6 +48,8 @@ const VERSIONS = {
   running: "Running",
   previous: "Previous",
   switchTo: "Switch to this version",
+  goBack: "Go back to pluxy {version}…",
+  releaseListAt: "Choose a release list in Where pluxy runs under Advanced.",
   install: "Install {version}",
   installAgain: "Install again",
   useProgram: "Use this program",
@@ -74,12 +87,16 @@ function Address(props: { value: string }) {
   const { state, copy } = useCopy(props.value);
   return (
     <span class="where-address">
-      <code class="mono" title={props.value}>
-        {props.value}
-      </code>
-      <Button label={`${WHERE.copy} ${props.value}`} onClick={copy}>
+      <span>{props.value}</span>
+      <Control
+        variant="ghost"
+        size="small"
+        icon={state === "copied" ? "check" : "copy"}
+        label={`${WHERE.copy} ${props.value}`}
+        onClick={copy}
+      >
         {state === "copied" ? WHERE.copied : WHERE.copy}
-      </Button>
+      </Control>
     </span>
   );
 }
@@ -97,6 +114,9 @@ function Now(props: { connection: Connection; onChange: (c: Connection) => void 
   const address = c.target ?? (c.mode === "managed" ? undefined : c.url);
   const version = c.mode === "managed" ? c.core?.version : undefined;
   const who = whoRuns(c);
+  const tailscaleOff = c.link === "tailscale_off";
+  const tone = pane?.tone ?? (tailscaleOff ? "warn" : c.mode ? "good" : "neutral");
+  const chip = tone === "danger" ? "bad" : tone === "neutral" ? "muted" : tone;
 
   let act: Act | "sign-out" | undefined;
   if (pane) act = pane.primary === "connect" || pane.primary === "where" ? undefined : pane.primary;
@@ -119,7 +139,13 @@ function Now(props: { connection: Connection; onChange: (c: Connection) => void 
           setProblem(plainError("This management key was not accepted."));
         else if (result.status === "error") setProblem(plainError(result.connection.error, c.ca_file));
       } else {
-        const next = await (what === "restart" ? coreRestart() : coreStart());
+        const next = await (what === "ask-again"
+          ? coreAskAgain(c)
+          : what === "device"
+            ? viewDevice()
+            : what === "restart"
+              ? coreRestart()
+              : coreStart());
         if (next.error) setProblem(plainError(next.error, c.ca_file));
         props.onChange(next);
       }
@@ -137,58 +163,66 @@ function Now(props: { connection: Connection; onChange: (c: Connection) => void 
   const message = problem ?? (pane ? undefined : plainError(c.error, c.ca_file));
   return (
     <section class="where-section" aria-labelledby="where-now">
-      <h2 id="where-now">{WHERE.now}</h2>
-      <p class="where-state">
-        <b>{stateHeading(c)}</b>
-      </p>
-      {pane?.lines.map((line) => (
-        <p key={line} class="where-line">
-          {line}
-        </p>
-      ))}
-      {pane?.details && (
-        <details class="where-details">
-          <summary>Details</summary>
-          <pre class="mono">{pane.details}</pre>
-        </details>
-      )}
-      <dl class="where-facts">
-        {address && (
-          <>
-            <dt>{VERSIONS.address}</dt>
-            <dd>
-              <Address value={address} />
-            </dd>
-          </>
-        )}
-        {version && (
-          <>
-            <dt>{VERSIONS.version}</dt>
-            <dd>
-              <code class="mono">{version}</code>
-            </dd>
-          </>
-        )}
-      </dl>
-      {who && <p class="where-line">{who}</p>}
-      {act && (
-        <div class="where-action">
-          <Button
-            variant={act === "restart" || act === "sign-out" ? "quiet" : "primary"}
-            disabled={busy !== undefined || (act === "adopt" && asked)}
-            onClick={() => run(act)}
-          >
-            {label(act)}
-          </Button>
-          {opensPanel && (
-            <Button variant="quiet" disabled={busy !== undefined} onClick={() => run("panel")}>
-              {busy === "panel" ? WHERE.openingPanel : WHERE.openPanel}
-            </Button>
+      <div class="where-card where-now">
+        <div class="where-summary">
+          <div class="where-identity">
+            <h2 id="where-now">{WHERE.now}</h2>
+            <p class="where-state" data-tone={tone}>
+              <StateChip tone={chip}>{!pane && tailscaleOff ? t("tailscaleOff") : stateHeading(c)}</StateChip>
+            </p>
+            {who && <p class="where-line">{who}</p>}
+          </div>
+          {act && (
+            <div class="where-action">
+              <Control
+                icon={act === "restart" ? "refresh" : act === "sign-out" ? "unplug" : undefined}
+                variant={act === "restart" ? "secondary" : act === "sign-out" ? "ghost" : "primary"}
+                disabled={busy !== undefined || (act === "adopt" && asked)}
+                onClick={() => run(act)}
+              >
+                {label(act)}
+              </Control>
+              {opensPanel && (
+                <Control icon="external" disabled={busy !== undefined} onClick={() => run("panel")}>
+                  {busy === "panel" ? WHERE.openingPanel : WHERE.openPanel}
+                </Control>
+              )}
+            </div>
           )}
-          {message && <span class="where-message">{message}</span>}
         </div>
-      )}
-      {!act && message && <Notice tone="danger">{message}</Notice>}
+        {!!pane?.lines.length && (
+          <div class="where-notes">
+            {pane.lines.map((line) => (
+              <p key={line} class="where-line">
+                {line}
+              </p>
+            ))}
+          </div>
+        )}
+        {pane?.details && (
+          <details class="where-details">
+            <summary>{t("details")}</summary>
+            <pre class="mono">{pane.details}</pre>
+          </details>
+        )}
+        {message && <Notice tone="danger">{message}</Notice>}
+        <dl class="where-strip">
+          {address && (
+            <div>
+              <dt>{VERSIONS.address}</dt>
+              <dd>
+                <Address value={address} />
+              </dd>
+            </div>
+          )}
+          {version && (
+            <div>
+              <dt>{VERSIONS.version}</dt>
+              <dd>{version}</dd>
+            </div>
+          )}
+        </dl>
+      </div>
     </section>
   );
 }
@@ -216,16 +250,30 @@ function Where(props: { connection: Connection; onChange: (c: Connection) => voi
     }
   }
   const stops = leaves(c);
+  const currentHere = c.mode === "managed" && !needsProgram;
+  const currentThere = c.mode === "local" || c.mode === "remote";
   return (
     <section class="where-section" aria-labelledby="where-where">
       <h2 id="where-where">{WHERE.where}</h2>
-      <div class="where-choices" role="radiogroup" aria-labelledby="where-where">
+      <div class="where-card where-choices" role="radiogroup" aria-labelledby="where-where">
         <div class="where-choice" data-chosen={choice === "here" ? "" : undefined}>
           <label class="where-choice-head">
-            <input type="radio" name={name} checked={choice === "here"} onChange={() => setChoice("here")} />
-            <span>
-              <b>{FIRST.here.title}</b>
-              <small>{FIRST.here.about}</small>
+            <input
+              type="radio"
+              name={name}
+              checked={choice === "here"}
+              aria-current={currentHere ? "true" : undefined}
+              onChange={() => setChoice("here")}
+            />
+            <span class="where-choice-text">
+              <span class="where-choice-name">
+                <b>{WHERE.hereTitle}</b>
+                {currentHere && (
+                  <span class="where-current" aria-hidden="true">
+                    {t("current")}
+                  </span>
+                )}
+              </span>
             </span>
           </label>
           {choice === "here" && c.mode !== "managed" && (
@@ -246,11 +294,18 @@ function Where(props: { connection: Connection; onChange: (c: Connection) => voi
               type="radio"
               name={name}
               checked={choice === "there"}
+              aria-current={currentThere ? "true" : undefined}
               onChange={() => setChoice("there")}
             />
-            <span>
-              <b>{WHERE.thereTitle}</b>
-              <small>{needsProgram ? WHERE.thereAbout : FIRST.there.about}</small>
+            <span class="where-choice-text">
+              <span class="where-choice-name">
+                <b>{WHERE.thereTitle}</b>
+                {currentThere && (
+                  <span class="where-current" aria-hidden="true">
+                    {t("current")}
+                  </span>
+                )}
+              </span>
             </span>
           </label>
           {choice === "there" && (
@@ -269,7 +324,9 @@ function StartingPluxy() {
   return (
     <section class="where-section" aria-labelledby="where-app">
       <h2 id="where-app">{WHERE.thisApp}</h2>
-      <CoreStartRows />
+      <div class="setting-group-card">
+        <CoreStartRows />
+      </div>
     </section>
   );
 }
@@ -278,12 +335,14 @@ function ThisApp(props: { connection: Connection }) {
   return (
     <section class="where-section" aria-labelledby="where-this-app">
       <h2 id="where-this-app">{WHERE.app}</h2>
-      <AppRows connection={props.connection} />
+      <div class="setting-group-card">
+        <AppRows connection={props.connection} />
+      </div>
     </section>
   );
 }
 
-function VersionList(props: { connection: Connection }) {
+export function VersionList(props: { connection: Connection; updates?: boolean; disabled?: boolean }) {
   const c = props.connection;
   const [v, setV] = useState<Versions>();
   const [loadError, setLoadError] = useState<string>();
@@ -303,6 +362,7 @@ function VersionList(props: { connection: Connection }) {
   }, [c]);
   const seq = v?.outcome?.seq ?? 0;
   const asked = waiting !== undefined && seq <= waiting;
+  const disabled = asked || props.disabled === true;
   async function ask(run: () => Promise<void>) {
     setRefused(undefined);
     setWaiting(seq);
@@ -321,7 +381,7 @@ function VersionList(props: { connection: Connection }) {
   const outcome = v.outcome;
   return (
     <div class="where-versions">
-      <h3>{VERSIONS.title}</h3>
+      {!props.updates && <h3>{VERSIONS.title}</h3>}
       <ul class="where-list">
         {c.core?.adopt && (
           <li>
@@ -330,7 +390,7 @@ function VersionList(props: { connection: Connection }) {
               <small>{VERSIONS.kind.adopted}</small>
             </span>
             <span class="where-list-actions">
-              <Button disabled={asked} onClick={() => ask(coreAdopt)}>
+              <Button disabled={disabled} onClick={() => ask(coreAdopt)}>
                 {VERSIONS.useProgram}
               </Button>
             </span>
@@ -341,17 +401,22 @@ function VersionList(props: { connection: Connection }) {
             <span class="where-list-name">
               <code class="mono">{i.id}</code>
               <small title={i.adopted_from}>{VERSIONS.kind[i.kind]}</small>
-              {i.id === running && <Badge tone="ok">{VERSIONS.running}</Badge>}
-              {i.id === v.previous && <Badge tone="muted">{VERSIONS.previous}</Badge>}
+              {i.id === running ? (
+                <StateChip tone="good">{VERSIONS.running}</StateChip>
+              ) : (
+                i.id === v.previous && <StateChip tone="muted">{VERSIONS.previous}</StateChip>
+              )}
             </span>
             <span class="where-list-actions">
               {i.id !== running && (
-                <Button disabled={asked} onClick={() => ask(() => coreRollback(i.id))}>
-                  {VERSIONS.switchTo}
+                <Button disabled={disabled} onClick={() => ask(() => coreRollback(i.id))}>
+                  {props.updates && i.id === v.previous
+                    ? fill(VERSIONS.goBack, { version: i.id })
+                    : VERSIONS.switchTo}
                 </Button>
               )}
               {i.kind === "signed" && available.has(i.id) && (
-                <Button disabled={asked} onClick={() => ask(() => coreInstall(i.id))}>
+                <Button disabled={disabled} onClick={() => ask(() => coreInstall(i.id))}>
                   {VERSIONS.installAgain}
                 </Button>
               )}
@@ -364,7 +429,7 @@ function VersionList(props: { connection: Connection }) {
               <code class="mono">{a.version}</code>
             </span>
             <span class="where-list-actions">
-              <Button disabled={asked} onClick={() => ask(() => coreInstall(a.version))}>
+              <Button disabled={disabled} onClick={() => ask(() => coreInstall(a.version))}>
                 {fill(VERSIONS.install, { version: a.version })}
               </Button>
             </span>
@@ -373,7 +438,7 @@ function VersionList(props: { connection: Connection }) {
       </ul>
       {v.installed.length === 0 && !c.core?.adopt && (
         <p class="where-line">
-          {VERSIONS.none} {!v.source && VERSIONS.noList}
+          {VERSIONS.none} {!v.source && (props.updates ? VERSIONS.releaseListAt : VERSIONS.noList)}
         </p>
       )}
       {c.core?.pid !== undefined && c.core.state === "running" && (
@@ -408,6 +473,7 @@ function PathField(props: { label: string; hint: string; value: string; onInput:
     <div class="field" data-part="field">
       <label class="label" for={id}>
         {props.label}
+        <Info label={props.label}>{props.hint}</Info>
       </label>
       <input
         id={id}
@@ -415,12 +481,8 @@ function PathField(props: { label: string; hint: string; value: string; onInput:
         value={props.value}
         autocomplete="off"
         spellcheck={false}
-        aria-describedby={`${id}-hint`}
         onInput={(e) => props.onInput(e.currentTarget.value)}
       />
-      <small class="hint" id={`${id}-hint`}>
-        {props.hint}
-      </small>
     </div>
   );
 }
@@ -497,8 +559,11 @@ function Advanced(props: { connection: Connection; onChange: (c: Connection) => 
     }
   }
   return (
-    <details class="where-advanced">
-      <summary>{WHERE.advanced}</summary>
+    <details class="where-card where-advanced">
+      <summary>
+        {WHERE.advanced}
+        <Icon name="chevron" />
+      </summary>
       <div class="where-advanced-body">
         {c.mode === "managed" && (
           <>
@@ -552,7 +617,7 @@ export function ConnectionPage(props: {
       <PageHead title={WHERE.title} />
       <div class="where" data-mode={c.mode}>
         <Now connection={c} onChange={props.onChange} />
-        <Where connection={c} onChange={props.onChange} />
+        {c.home === undefined && <Where connection={c} onChange={props.onChange} />}
         {c.mode === "managed" && <StartingPluxy />}
         {props.appRows && <ThisApp connection={c} />}
         <Advanced connection={c} onChange={props.onChange} />

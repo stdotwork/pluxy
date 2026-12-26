@@ -33,8 +33,8 @@ func fakeCore(dir string) int {
 	n++
 	_ = os.WriteFile(starts, []byte(strconv.Itoa(n)), 0o600)
 	fmt.Printf("fake core start %d, %s\n", n, strings.Join(os.Args[1:], " "))
-	st, running, err := ReadRunState(LogsDir(os.Args[len(os.Args)-1]))
-	fmt.Printf("fake core start %d, run state names its parent: %v\n", n, err == nil && running && st.PID == os.Getppid())
+	ready := waitForCoreState(LogsDir(os.Args[len(os.Args)-1]))
+	fmt.Printf("fake core start %d, run state names its parent: %v\n", n, ready)
 	if n == 1 {
 		fmt.Fprint(os.Stderr, "fake core fails without a newline")
 		return 1
@@ -42,6 +42,22 @@ func fakeCore(dir string) int {
 	<-stop
 	fmt.Println("fake core shutting down")
 	return 0
+}
+
+func waitForCoreState(dir string) bool {
+	parent, core := os.Getppid(), os.Getpid()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		st, running, err := ReadRunState(dir)
+		if err == nil && running && st.PID == parent && st.CorePID == core && !st.Waiting {
+			return true
+		}
+		if time.Now().After(deadline) {
+			fmt.Printf("fake core %d timed out waiting for parent %d, last state %+v, running %v, error %v\n", core, parent, st, running, err)
+			return false
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 func waitFor(t *testing.T, what string, ok func() bool) {
@@ -67,6 +83,7 @@ func TestSupervisorRestartsCoreAndStopsIt(t *testing.T) {
 	}
 	sup := Supervisor{Program: os.Args[0], Config: config, RestartWait: 50 * time.Millisecond, StopWait: 10 * time.Second}
 	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- sup.Run(ctx) }()
 
@@ -83,9 +100,9 @@ func TestSupervisorRestartsCoreAndStopsIt(t *testing.T) {
 		t.Errorf("a second supervisor of the same config: %v", err)
 	}
 
-	waitFor(t, "the second core's first line", func() bool {
+	waitFor(t, "the second core's parent check", func() bool {
 		b, _ := os.ReadFile(filepath.Join(LogsDir(config), OutputFile))
-		return strings.Contains(string(b), "fake core start 2")
+		return strings.Contains(string(b), "fake core start 2, run state names its parent: ")
 	})
 	cancel()
 	select {
@@ -186,6 +203,54 @@ func TestOutputLogKeepsItsTailWhenTooBig(t *testing.T) {
 	}
 	if len(got) > keptOutput+100 || !strings.HasPrefix(string(got), line) || !strings.HasSuffix(string(got), "2026-12-08 09:30:00 pluxy service: last\n") {
 		t.Errorf("after the cap: %d bytes, starting %q, ending %q", len(got), got[:20], got[len(got)-40:])
+	}
+}
+
+func TestProcessOutputKeepsItsTailWhenTooBigAndGoesOn(t *testing.T) {
+	line := strings.Repeat("x", 99) + "\n"
+	for name, flags := range map[string]int{"opened to append, as setup does": os.O_APPEND, "a shell's >": 0} {
+		t.Run(name, func(t *testing.T) {
+			config := filepath.Join(t.TempDir(), "config.json")
+			path := filepath.Join(LogsDir(config), ProcessFile)
+			if err := os.MkdirAll(LogsDir(config), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|flags, 0o600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			if _, err := f.WriteString(strings.Repeat(line, maxOutput/100+1000)); err != nil {
+				t.Fatal(err)
+			}
+			o := ProcessOutput(f, config)
+			_, _ = o.Write([]byte("first after\n"))
+			_, _ = f.WriteString("straight to the file\n")
+			_, _ = o.Write([]byte("last\n"))
+			got, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) > keptOutput+100 || !strings.HasPrefix(string(got), line) || !strings.HasSuffix(string(got), line+"first after\nstraight to the file\nlast\n") {
+				t.Errorf("after the cap: %d bytes, starting %q, ending %q", len(got), got[:20], got[len(got)-60:])
+			}
+		})
+	}
+}
+
+func TestProcessOutputLeavesAnyOtherFileWhole(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "mine.txt")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.Write(make([]byte, maxOutput+1)); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = ProcessOutput(f, filepath.Join(t.TempDir(), "config.json")).Write([]byte("last\n"))
+	if st, err := f.Stat(); err != nil || st.Size() != maxOutput+6 {
+		t.Errorf("a file that is not the background process's log: %v, %v, want %d bytes", st.Size(), err, maxOutput+6)
 	}
 }
 

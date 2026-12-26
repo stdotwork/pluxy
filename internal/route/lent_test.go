@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +16,10 @@ import (
 type homeCredentials struct {
 	err      *llm.Error
 	rejected []uint64
+	wanted   []string
 }
+
+func (c *homeCredentials) LeaseWanted(id string) { c.wanted = append(c.wanted, id) }
 
 func (c *homeCredentials) Credential(context.Context, string, string) (*protocol.Credential, uint64, *llm.Error) {
 	if c.err != nil {
@@ -318,5 +322,152 @@ func TestWaitingLentAccountsAreNamedUpToACap(t *testing.T) {
 	}
 	if !strings.Contains(e.Message, "2 more accounts wait for their providers") {
 		t.Fatalf("message %q does not count the accounts it leaves out", e.Message)
+	}
+}
+
+func TestARequestThatMeetsAnAccountWaitingForItsHomeAsksForItsLease(t *testing.T) {
+	serves := func(id, held string) Account {
+		return Account{ID: id, Models: []ModelEntry{{Name: "m"}}, Held: held}
+	}
+	for _, tc := range []struct {
+		name     string
+		accounts []Account
+		want     []string
+	}{
+		{"alone", []Account{serves("a", HealthWaitingForHome)}, []string{"a"}},
+		{"beside one that serves", []Account{serves("a", HealthWaitingForHome), serves("b", "")}, []string{"a"}},
+		{"for another model", []Account{{ID: "a", Models: []ModelEntry{{Name: "other"}}, Held: HealthWaitingForHome}, serves("b", "")}, nil},
+		{"turned off", []Account{serves("a", HealthDisabled)}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, Config{}, tc.accounts...)
+			creds := &homeCredentials{}
+			h.r.UseCredentials(creds)
+			h.run(h.req("m"))
+			if !slices.Equal(creds.wanted, tc.want) {
+				t.Fatalf("leases asked for: %q, want %q", creds.wanted, tc.want)
+			}
+		})
+	}
+}
+
+type awaitedCredentials struct {
+	homeCredentials
+	arrives func() bool
+	awaited [][]string
+}
+
+func (c *awaitedCredentials) AwaitLease(_ context.Context, ids []string) bool {
+	c.awaited = append(c.awaited, ids)
+	return c.arrives()
+}
+
+func TestARequestThatWaitedForItsHomeRunsOnTheNewLease(t *testing.T) {
+	held := Account{ID: "a", Managed: true, Lent: true, Held: HealthWaitingForHome}
+	free := held
+	free.Held = ""
+	for _, tc := range []struct {
+		name    string
+		before  Account
+		err     *llm.Error
+		arrives bool
+		want    []string
+	}{
+		{"held before the request", held, nil, true, []string{"a"}},
+		{"found out by the request", free, WaitingForHomeError("ran out"), true, []string{"a"}},
+		{"no lease comes", held, nil, false, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, Config{Strategy: StrategyFillFirst}, tc.before)
+			creds := &awaitedCredentials{homeCredentials: homeCredentials{err: tc.err}}
+			creds.arrives = func() bool {
+				if tc.arrives {
+					creds.err = nil
+					h.setAccounts(free)
+				}
+				return tc.arrives
+			}
+			h.r.UseCredentials(creds)
+			evs := h.run(h.req("m"))
+			if len(creds.awaited) != 1 || !slices.Equal(creds.awaited[0], []string{"a"}) {
+				t.Fatalf("waited for %v, want once for [a]", creds.awaited)
+			}
+			if e := evs[len(evs)-1].Error; (e == nil) != tc.arrives || e != nil && e.ProviderCode != providerWaitingForHome {
+				t.Fatalf("the request ended with %+v, want an answer: %v", e, tc.arrives)
+			}
+			h.wantAttempts(tc.want...)
+		})
+	}
+}
+
+func TestARequestDoesNotWaitForItsHomeWhileAnotherAccountCanTakeIt(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, Account{ID: "a", Managed: true, Lent: true, Held: HealthWaitingForHome}, Account{ID: "b"})
+	creds := &awaitedCredentials{arrives: func() bool { return false }}
+	h.r.UseCredentials(creds)
+	h.runOK("m")
+	h.wantAttempts("b")
+	if len(creds.awaited) != 0 {
+		t.Fatalf("waited for %v with another account free", creds.awaited)
+	}
+}
+
+func TestWaitingForHomeKeepsTheRequestAttemptLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		limit  int
+		before *llm.Error
+		want   []string
+	}{
+		{"last try refused", 1, nil, []string{"a"}},
+		{"one more try", 2, nil, []string{"a", "a"}},
+		{"no send before the lease", 1, WaitingForHomeError("expired"), []string{"a"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, Config{MaxAttempts: tc.limit}, Account{ID: "a", Managed: true, Lent: true})
+			creds := &awaitedCredentials{homeCredentials: homeCredentials{err: tc.before}}
+			creds.arrives = func() bool { creds.err = nil; return true }
+			h.r.UseCredentials(creds)
+			if tc.before == nil {
+				h.on("a", keyRefused(), ok())
+			}
+			ev := h.ask("m")
+			h.wantAttempts(tc.want...)
+			if tc.limit == 1 && tc.before == nil {
+				if ev.Error == nil || ev.Error.ProviderCode != providerWaitingForHome || len(creds.awaited) != 0 {
+					t.Fatalf("spent request waited for home: %+v, %v", ev.Error, creds.awaited)
+				}
+			} else if ev.Error != nil {
+				t.Fatal(ev.Error)
+			}
+		})
+	}
+}
+
+func TestNewLeaseDoesNotReplayAnEarlierFallbackStep(t *testing.T) {
+	cfg := Config{DisableCooling: true, MaxAttempts: 3, Chains: map[string][]Step{"m": {{Model: "first"}, {Model: "second"}}}}
+	h := newHarness(t, cfg,
+		Account{ID: "a", Models: []ModelEntry{{Name: "first"}}},
+		Account{ID: "b", Managed: true, Lent: true, Models: []ModelEntry{{Name: "second"}}})
+	h.r.UseCredentials(&awaitedCredentials{arrives: func() bool { return true }})
+	h.on("a", rateLimited(time.Minute), ok())
+	h.on("b", keyRefused(), ok())
+	h.runOK("m")
+	h.wantAttempts("a", "b", "b")
+}
+
+type immediateLease struct{ awaitedCredentials }
+
+func (*immediateLease) Rejected(context.Context, string, uint64) bool { return true }
+
+func TestARefusedReplacementLeaseDoesNotSendTheRequestAgain(t *testing.T) {
+	h := newHarness(t, Config{RequestRetry: rounds(3)}, Account{ID: "a", Managed: true, Lent: true})
+	creds := &immediateLease{}
+	creds.arrives = func() bool { return true }
+	h.r.UseCredentials(creds)
+	h.on("a", keyRefused(), keyRefused(), ok())
+	ev := h.ask("m")
+	h.wantAttempts("a", "a")
+	if ev.Error == nil || ev.Error.ProviderCode != providerWaitingForHome {
+		t.Fatalf("after the replacement was refused: %+v", ev)
 	}
 }

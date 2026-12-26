@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"path/filepath"
 	"slices"
 
 	"github.com/stdotwork/pluxy/internal/cred"
@@ -17,8 +16,8 @@ import (
 
 const listsFile = "models.json"
 
-func newListsFile(dir string) *stateFile {
-	return &stateFile{path: filepath.Join(dir, listsFile), version: 1, what: "model lists"}
+func newListsFile(dir string) stateFile {
+	return newStateFile[map[string]route.SavedList](dir, listsFile, "model lists", "pluxy asks the providers for their models again")
 }
 
 type listOwner struct {

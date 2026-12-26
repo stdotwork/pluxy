@@ -1,5 +1,7 @@
+import type { JSX } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { problem as replyProblem, type SettingField, type Settings } from "../api";
+import { Select } from "../base";
 import { SettingRow } from "../parts";
 import { strings } from "../strings";
 import { Button, Notice, Switch, useKit } from "../ui";
@@ -10,7 +12,6 @@ const t = strings("settingsForm", {
   valueSet: "A value is set.",
   clear: "Clear {label}",
   couldNotLoad: "Could not load settings. Refresh and try again.",
-  settings: "Settings",
   settingsOf: "Settings of {id}",
   saved: "Saved.",
   notSaved: "Could not save settings. Check your values and try again.",
@@ -61,46 +62,38 @@ function FieldInput(props: {
 }) {
   const { field: f } = props;
   const label = f.title ?? props.name;
-  const hint = f.description;
   const value = typeof props.value === "string" ? props.value : "";
+  const isChoice = f.enum?.includes(value);
+  const choices = f.enum && [
+    ...(isChoice ? [] : [{ value: "", label: t("none") }]),
+    ...f.enum.map((o) => ({ value: o, label: o })),
+  ];
+  const input = (
+    f.writeOnly
+      ? { type: "password", autocomplete: "off", placeholder: props.isSet ? t("unchanged") : undefined }
+      : f.type === "string"
+        ? { type: "text", maxLength: f.maxLength }
+        : { type: "number", min: f.minimum, max: f.maximum, step: f.type === "integer" ? 1 : "any" }
+  ) satisfies JSX.IntrinsicElements["input"];
   return (
-    <SettingRow name={label} description={hint}>
+    <SettingRow name={label} description={f.description}>
       {f.type === "boolean" ? (
         <Switch label={label} checked={props.value === true} onChange={props.onChange} />
       ) : (
         <div class="ext-control">
-          {f.enum ? (
-            <select
-              data-slot="select-trigger"
-              aria-label={label}
-              value={value}
-              onChange={(e) => props.onChange(e.currentTarget.value)}
-            >
-              {!f.enum.includes(value) && <option value="">{t("none")}</option>}
-              {f.enum.map((o) => (
-                <option key={o} value={o}>
-                  {o}
-                </option>
-              ))}
-            </select>
+          {choices ? (
+            <Select
+              label={label}
+              value={isChoice ? value : ""}
+              options={choices}
+              onChange={props.onChange}
+              width="100%"
+            />
           ) : (
             <input
               data-slot="input"
               aria-label={label}
-              {...(f.writeOnly
-                ? {
-                    type: "password" as const,
-                    autocomplete: "off",
-                    placeholder: props.isSet ? t("unchanged") : undefined,
-                  }
-                : f.type === "string"
-                  ? { type: "text" as const, maxLength: f.maxLength }
-                  : {
-                      type: "number" as const,
-                      min: f.minimum,
-                      max: f.maximum,
-                      step: f.type === "integer" ? 1 : "any",
-                    })}
+              {...input}
               value={value}
               onInput={(e) => props.onChange(e.currentTarget.value)}
             />
@@ -151,8 +144,7 @@ export function SettingsForm(props: { id: string }) {
 
   if (missing) return null;
   return (
-    <section class="ext-settings">
-      <h3 class="ext-subheading">{t("settings")}</h3>
+    <div class="ext-settings card">
       {settings && (
         <form
           aria-label={t("settingsOf", { id: props.id })}
@@ -198,6 +190,6 @@ export function SettingsForm(props: { id: string }) {
         </form>
       )}
       {!settings && message && <Notice tone="danger">{message.text}</Notice>}
-    </section>
+    </div>
   );
 }

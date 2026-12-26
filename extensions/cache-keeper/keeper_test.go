@@ -531,3 +531,16 @@ func TestReplayBodyChangesOnlyTheTopLevelMaxTokensAndStream(t *testing.T) {
 		}
 	}
 }
+
+func TestAChatPluxyCachedForAnHourIsKept(t *testing.T) {
+	for i, written := range []int64{0, 300} {
+		h := newHarness(t, `{}`)
+		tr := sessionTurn("s-1", "Plan the release")
+		tr.body = strings.ReplaceAll(tr.body, `,"ttl":"1h"`, "")
+		h.attempt("trace-1", tr)
+		h.finish(protocol.UsageRecord{ID: "trace-1", Model: model, Provider: "pluxy/claude", Account: account, Tokens: protocol.UsageTokens{CacheWrite1h: &written}})
+		if kept := h.card()[0].Badge == "Kept"; kept != (i == 1) {
+			t.Errorf("a chat with %d tokens written to the 1-hour cache: kept %v", written, kept)
+		}
+	}
+}

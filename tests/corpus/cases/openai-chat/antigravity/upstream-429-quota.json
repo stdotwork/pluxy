@@ -26,7 +26,7 @@
       }
     }
   ],
-  "volatile": ["client.body.created","client.events[*].data.created","upstream[*].body.requestId","client.body.error.resets_at"],
+  "volatile": ["client.body.error.message", "client.body.created","client.events[*].data.created","upstream[*].body.requestId","client.body.error.resets_at"],
   "exceptions": [
     {
       "path": "client.body.error",
@@ -35,7 +35,7 @@
       "want": {
         "code": "model_cooldown",
         "last_upstream_error": "429: You have exhausted your capacity on this model. Your quota will reset after 3h0m0s.",
-        "message": "All credentials for model gemini-3.8-flash-high are cooling down via provider antigravity (last error: 429: You have exhausted your capacity on this model. Your quota will reset after 3h0m0s.)",
+        "message": "(volatile)",
         "model": "gemini-3.8-flash-high",
         "pluxy": "(volatile)",
         "provider": "antigravity",

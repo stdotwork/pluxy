@@ -58,6 +58,45 @@ func TestInstallStartsAndLingers(t *testing.T) {
 	}
 }
 
+func TestStartsWithTheComputerWithoutTouchingWhatRuns(t *testing.T) {
+	ctx := context.Background()
+	f := servicetest.New(t.TempDir())
+	sd := f.Systemd()
+	want := service.Unit{Program: "/opt/pluxy/pluxy", Config: "/home/someone/.local/share/pluxy/config.json"}
+	if err := sd.SetStarts(ctx, want, true); err != nil {
+		t.Fatal(err)
+	}
+	if f.Active() != "inactive" || !f.Enabled() || !lingerOn(f) {
+		t.Fatalf("turned on beside a pluxy started by hand: active %q, enabled %v, linger %v", f.Active(), f.Enabled(), lingerOn(f))
+	}
+	if err := sd.SetStarts(ctx, want, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := sd.ReadUnit(); found || err != nil || lingerOn(f) {
+		t.Fatalf("turned off with nothing running: found %v, linger %v, %v", found, lingerOn(f), err)
+	}
+	if _, err := sd.Install(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	if err := sd.SetStarts(ctx, want, false); err != nil {
+		t.Fatal(err)
+	}
+	if f.Active() != "active" || f.Enabled() {
+		t.Fatalf("turned off while the service runs: active %q, enabled %v", f.Active(), f.Enabled())
+	}
+	if err := sd.SetStarts(ctx, want, true); err != nil {
+		t.Fatal(err)
+	}
+	if f.Active() != "active" || !f.Enabled() {
+		t.Fatalf("turned on again: active %q, enabled %v", f.Active(), f.Enabled())
+	}
+	want.Config = "/home/someone/other.json"
+	var other *service.OtherConfigError
+	if err := sd.SetStarts(ctx, want, true); !errors.As(err, &other) {
+		t.Fatalf("another config: %v", err)
+	}
+}
+
 func TestInstallRefusesAnotherConfig(t *testing.T) {
 	ctx := context.Background()
 	f := servicetest.New(t.TempDir())

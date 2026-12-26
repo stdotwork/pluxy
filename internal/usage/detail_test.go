@@ -1,0 +1,117 @@
+package usage
+
+import (
+	"slices"
+	"testing"
+	"time"
+)
+
+func TestSplitAndFlowsAddUpToTheTotals(t *testing.T) {
+	now := time.Date(2026, 12, 25, 15, 20, 0, 0, time.UTC)
+	total := int64(10)
+	events := []Event{}
+	for i, at := range []time.Duration{0, -30 * time.Minute, -25 * time.Hour, -49 * time.Hour, -49 * time.Hour} {
+		events = append(events, Event{
+			Timestamp: now.Add(at),
+			Model:     "m",
+			Provider:  []string{"p/a", "p/b"}[i%2],
+			KeyID:     []string{"k1", "", "k2"}[i%3],
+			Device:    []string{"", "laptop"}[i%2],
+			Failed:    i == 1,
+			Tokens:    Tokens{Total: &total},
+		})
+	}
+	for name, dir := range map[string]string{"in memory": "", "on disk": t.TempDir()} {
+		t.Run(name, func(t *testing.T) {
+			s, err := openStore(Options{Dir: dir}, func() time.Time { return now }, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			s.SetLimits(100, 100*time.Hour)
+			for _, e := range events {
+				s.Add(e)
+			}
+			s.Flush()
+			f := Filter{Since: now.Add(-72 * time.Hour)}
+			sum := s.SummarizeDetail(f, time.Hour, 0, Detail{Split: ByKey, Flows: true})
+			if sum.Requests != 5 {
+				t.Fatalf("requests = %d, want 5", sum.Requests)
+			}
+			for i, split := range sum.Split {
+				var requests, tokens int64
+				for _, b := range split.Series {
+					if b.Start.IsZero() || b.Requests == 0 {
+						t.Fatalf("%s has an empty bucket: %+v", split.Name, b)
+					}
+					requests, tokens = requests+b.Requests, tokens+b.Tokens
+				}
+				if g := sum.Keys[i]; g.Name != split.Name || g.Requests != requests || g.Tokens.Total != tokens {
+					t.Fatalf("split %+v does not add up to %+v", split, g)
+				}
+			}
+			var requests, failed int64
+			for _, f := range sum.Flows {
+				requests, failed = requests+f.Requests, failed+f.Failure
+			}
+			if requests != sum.Requests || failed != sum.Failure || failed != 1 {
+				t.Fatalf("flows add up to %d requests, %d failed; want %d and %d", requests, failed, sum.Requests, sum.Failure)
+			}
+			if len(sum.Split) != 2 || len(sum.Flows) != 5 {
+				t.Fatalf("got %d series and %d flows, want 2 and 5: %+v", len(sum.Split), len(sum.Flows), sum.Flows)
+			}
+			if plain := s.Summarize(f, time.Hour, 0); plain.Split != nil || plain.Flows != nil {
+				t.Fatal("a plain summary carries details nobody asked for")
+			}
+		})
+	}
+}
+
+func TestLocalDaysAndHoursFollowTheAskedZone(t *testing.T) {
+	zone, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 10, 26, 11, 30, 0, 0, time.UTC)
+	dir := t.TempDir()
+	s, err := openStore(Options{Dir: dir}, func() time.Time { return now }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	total := int64(7)
+	for _, at := range []time.Time{
+		time.Date(2026, 10, 24, 22, 30, 0, 0, time.UTC),
+		time.Date(2026, 10, 25, 22, 30, 0, 0, time.UTC),
+		time.Date(2026, 10, 25, 23, 30, 0, 0, time.UTC),
+		time.Date(2026, 10, 26, 11, 0, 0, 0, time.UTC),
+	} {
+		s.Add(Event{Timestamp: at, Model: "m", KeyID: "k", Tokens: Tokens{Total: &total}})
+	}
+	s.Flush()
+	since := time.Date(2026, 10, 24, 0, 0, 0, 0, zone)
+	sum := s.SummarizeDetail(Filter{Since: since}, 24*time.Hour, 0, Detail{Split: ByKey, Clock: true, Zone: zone})
+	if len(sum.Series) != 3 {
+		t.Fatalf("%d days, want 3: %+v", len(sum.Series), sum.Series)
+	}
+	for i, want := range []int64{0, 2, 2} {
+		start := time.Date(2026, 10, 24+i, 0, 0, 0, 0, zone)
+		if b := sum.Series[i]; b.Requests != want || !b.Start.Equal(start) {
+			t.Errorf("day %d is %+v, want %d requests from %s", i, b, want, start)
+		}
+	}
+	want := []ClockHour{
+		{Weekday: 0, Hour: 0, Requests: 1, Tokens: 7}, {Weekday: 0, Hour: 23, Requests: 1, Tokens: 7},
+		{Weekday: 1, Hour: 0, Requests: 1, Tokens: 7}, {Weekday: 1, Hour: 12, Requests: 1, Tokens: 7},
+	}
+	if !slices.Equal(sum.Clock, want) {
+		t.Errorf("hours of the week %+v, want %+v", sum.Clock, want)
+	}
+	lateSunday := Filter{Since: since, WeekHour: &WeekHour{Weekday: time.Sunday, Hour: 23, Zone: zone}}
+	if p := s.EventsBefore(lateSunday, 0, 10); len(p.Events) != 1 || p.Events[0].Seq != 2 {
+		t.Errorf("requests of Sundays from 23:00: %+v, want only the second", p.Events)
+	}
+	if sum := s.Summarize(lateSunday, 24*time.Hour, 0); sum.Requests != 1 {
+		t.Errorf("%d requests on Sundays from 23:00, want 1", sum.Requests)
+	}
+}

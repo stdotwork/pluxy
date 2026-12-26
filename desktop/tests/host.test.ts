@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { createEventHub, PAGE_EVENTS } from "../../ui/kit/events";
+import { withSharedReads } from "../../ui/kit/sharedReads";
 import {
   appHost,
   type Connection,
@@ -61,6 +63,50 @@ test("key entry and a connection change wait for the window's sign-out to be ans
   answerSignOut();
   await Promise.all([entered, switched]);
   expect(sent).toEqual(["sign_out", "key_entry", "connection_set"]);
+});
+
+test("a sign-out names the core its host was made for, so a late one from a page of the core shown before signs nothing out", async () => {
+  const asked: unknown[] = [];
+  (globalThis as unknown as { window: unknown }).window = {
+    __TAURI_INTERNALS__: {
+      invoke: (cmd: string, args: unknown) => {
+        if (cmd === "sign_out") asked.push(args);
+        return Promise.resolve(connection({ mode: "local", signed_in: false }));
+      },
+      transformCallback: () => 1,
+    },
+  };
+  appHost(
+    connection({ mode: "remote", target: "http://100.64.0.2:7589", connection: "3 remote" }),
+    () => {},
+  ).signOut();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(asked).toEqual([{ core: "3 remote" }]);
+});
+
+test("a host made for the connection shown before signs nothing out and shows nothing", async () => {
+  const asked: string[] = [];
+  (globalThis as unknown as { window: unknown }).window = {
+    __TAURI_INTERNALS__: {
+      invoke: (cmd: string) => {
+        asked.push(cmd);
+        return Promise.resolve(connection({ mode: "local", signed_in: false }));
+      },
+      transformCallback: () => 1,
+    },
+  };
+  const shown: Connection[] = [];
+  const stale = appHost(
+    connection({ mode: "remote", target: "http://100.64.0.2:7589", signed_in: true }),
+    (c) => shown.push(c),
+    () => {},
+    () => false,
+  );
+  stale.signOut();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(asked).toEqual([]);
+  expect(shown).toEqual([]);
+  expect(stale.signedIn()).toBe(true);
 });
 
 test("the app asks before replacing the management key itself, so the page does not ask too", () => {
@@ -149,6 +195,42 @@ test("the app host streams core's events through a channel, and says why it ende
   w.send({ kind: "event", event: wire("package.changed", 8) });
   expect(got).toEqual(["ready", "package.changed"]);
   expect(ends).toEqual(["unauthorized"]);
+  Reflect.deleteProperty(globalThis, "window");
+});
+
+test("the app follows every page's events over one native stream", async () => {
+  const w = streamWorld();
+  const hub = createEventHub(
+    appHost(connection({ mode: "managed" }), () => {}),
+    PAGE_EVENTS,
+  );
+  const heard: string[] = [];
+  hub.subscribe(["link.changed"], () => heard.push("shell"));
+  await w.settle();
+  w.send({ kind: "event", event: wire("ready", 0) });
+  hub.subscribe(["request.started", "request.finished"], () => heard.push("page"));
+  await w.settle();
+  w.send({ kind: "event", event: wire("request.finished", 1) });
+  expect(w.calls.map((c) => c.cmd)).toEqual(["core_events_open"]);
+  expect(w.calls[0]?.args?.types).toEqual([...PAGE_EVENTS]);
+  expect(heard).toEqual(["shell", "page"]);
+  Reflect.deleteProperty(globalThis, "window");
+});
+
+test("the same read asked at once is one native call, and another core's host makes its own", async () => {
+  const w = streamWorld();
+  const hostOf = (id: string) =>
+    withSharedReads(
+      appHost(connection({ mode: "local", target: "http://127.0.0.1:8400", connection: id }), () => {}),
+    );
+  const here = hostOf("1 here");
+  const there = hostOf("2 here");
+  await Promise.all([
+    here.call("GET", "/accounts"),
+    here.call("GET", "/accounts"),
+    there.call("GET", "/accounts"),
+  ]);
+  expect(w.calls.map((c) => c.args?.core)).toEqual(["1 here", "2 here"]);
   Reflect.deleteProperty(globalThis, "window");
 });
 
@@ -259,6 +341,8 @@ test("sameCore ignores status and preference changes on the same core, and notic
   ).toBe(true);
   expect(sameCore(base, { ...base, mode: "local" })).toBe(false);
   expect(sameCore(base, { ...base, target: "http://127.0.0.1:41001" })).toBe(false);
+  expect(sameCore(base, { ...base, connection: "2 here" })).toBe(false);
+  expect(sameCore(base, { ...base, other_core: true })).toBe(false);
   expect(sameCore(base, { ...base, signed_in: false })).toBe(false);
   expect(sameCore(base, { ...base, keyring_pending: true })).toBe(false);
 });
@@ -341,15 +425,18 @@ test("each call and upload names the core its host was made for, so the app neve
       transformCallback: () => 1,
     },
   };
-  const host = appHost(connection({ mode: "remote", target: "http://10.0.0.5:8317/" }), () => {});
+  const host = appHost(
+    connection({ mode: "remote", target: "http://10.0.0.5:8317/", connection: "4 remote" }),
+    () => {},
+  );
   await host.call("POST", "/usage/import", { records: [] });
   await host.upload?.("/packages/upload", new Blob([]));
   expect(seen[0]).toMatchObject({
     cmd: "core_call",
-    args: { method: "POST", path: "/usage/import", body: { records: [] }, core: "http://10.0.0.5:8317/" },
+    args: { method: "POST", path: "/usage/import", body: { records: [] }, core: "4 remote" },
   });
   expect(seen[1]?.options).toEqual({
-    headers: { "x-pluxy-path": "/packages/upload", "x-pluxy-core": "http://10.0.0.5:8317/" },
+    headers: { "x-pluxy-path": "/packages/upload", "x-pluxy-core": "4 remote" },
   });
 
   seen.length = 0;
@@ -374,7 +461,10 @@ test("a call passes its If-Match to the app and hands back the ETag the app read
       transformCallback: () => 1,
     },
   };
-  const host = appHost(connection({ mode: "local", target: "http://127.0.0.1:8400" }), () => {});
+  const host = appHost(
+    connection({ mode: "local", target: "http://127.0.0.1:8400", connection: "1 here" }),
+    () => {},
+  );
   const read = await host.call("GET", "/chains");
   expect(read).toEqual({ status: 200, body: { chains: [] }, etag: '"v1"' });
   const stale = await host.call("PUT", "/chains/main", { name: "main" }, { ifMatch: '"old"' });
@@ -383,13 +473,13 @@ test("a call passes its If-Match to the app and hands back the ETag the app read
     method: "GET",
     path: "/chains",
     body: null,
-    core: "http://127.0.0.1:8400",
+    core: "1 here",
   });
   expect(seen[1]?.args).toEqual({
     method: "PUT",
     path: "/chains/main",
     body: { name: "main" },
-    core: "http://127.0.0.1:8400",
+    core: "1 here",
     ifMatch: '"old"',
   });
   Reflect.deleteProperty(globalThis, "window");

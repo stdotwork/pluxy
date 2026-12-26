@@ -55,9 +55,7 @@ func TestMain(m *testing.M) {
 	} else if err := os.Setenv(protocol.EnvTestLoginHosts, "1"); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 	} else {
-		startClientAddOnBuild()
 		code = testenv.Run(m)
-		stopAddOnsBuild()
 	}
 	os.RemoveAll(dir)
 	os.Exit(code)
@@ -97,12 +95,12 @@ func ownHome(dir string) error {
 }
 
 func build(dir string) error {
-	for _, b := range []struct{ out, pkg string }{
+	fixtures := []struct{ out, pkg string }{
 		{"pluxy", "../../cmd/pluxy"},
 		{"openai-compatible", "../../extensions/openai-compatible"},
 		{filepath.Join("oauth", "oauth"), "../../examples/oauth"},
-		{filepath.Join("codex", "codex"), "../../extensions/codex"},
-		{filepath.Join("claude", "claude"), "../../extensions/claude"},
+		{filepath.Join("codex", "pluxy-codex"), "../../extensions/codex"},
+		{filepath.Join("claude", "pluxy-claude"), "../../extensions/claude"},
 		{filepath.Join("kimi", "kimi"), "../../extensions/kimi"},
 		{filepath.Join("xai", "xai"), "../../extensions/xai"},
 		{filepath.Join("gemini", "gemini"), "../../extensions/gemini"},
@@ -115,12 +113,31 @@ func build(dir string) error {
 		{filepath.Join("testlistener", "testlistener"), "./testlistener"},
 		{"frametap", "./frametap"},
 		{"cli-proxy-api", "./fakecpa"},
-	} {
-		cmd := exec.Command("go", "build", "-buildvcs=false", "-o", filepath.Join(dir, testenv.Exe(b.out)), b.pkg)
-		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("building %s: %w", b.pkg, err)
+	}
+	stage := filepath.Join(dir, "build")
+	if err := os.Mkdir(stage, 0o700); err != nil {
+		return err
+	}
+	args := []string{"build", "-buildvcs=false", "-p=1", "-o", stage}
+	for _, b := range fixtures {
+		args = append(args, b.pkg)
+	}
+	cmd := exec.Command("go", args...)
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("building e2e programs: %w", err)
+	}
+	for _, b := range fixtures {
+		dst := filepath.Join(dir, testenv.Exe(b.out))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
 		}
+		if err := os.Rename(filepath.Join(stage, testenv.Exe(filepath.Base(b.pkg))), dst); err != nil {
+			return err
+		}
+	}
+	if err := os.Remove(stage); err != nil {
+		return err
 	}
 	hookManifest, err := os.ReadFile(filepath.Join("testhook", "pluxy-extension.json"))
 	if err != nil {
@@ -150,7 +167,11 @@ func build(dir string) error {
 	for id, name := range map[string]string{"example/oauth": "oauth", "pluxy/codex": "codex", "pluxy/claude": "claude", "pluxy/gemini": "gemini", "pluxy/kimi": "kimi", "pluxy/xai": "xai",
 		"pluxy/devin": "devin", "pluxy/meta": "meta", "pluxy/antigravity": "antigravity"} {
 		manifest["id"] = id
-		manifest["programs"] = map[string]string{runtime.GOOS + "/" + runtime.GOARCH: testenv.Exe(name)}
+		program := name
+		if name == "codex" || name == "claude" {
+			program = "pluxy-" + name
+		}
+		manifest["programs"] = map[string]string{runtime.GOOS + "/" + runtime.GOARCH: testenv.Exe(program)}
 		b, _ = json.Marshal(manifest)
 		if err := os.WriteFile(filepath.Join(dir, name, "pluxy-extension.json"), b, 0o644); err != nil {
 			return err
@@ -271,6 +292,18 @@ func (l *coreLog) contains(s string) bool {
 		}
 	}
 	return false
+}
+
+func (l *coreLog) count(prefix string) int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := 0
+	for _, line := range l.lines {
+		if strings.HasPrefix(line, prefix) {
+			n++
+		}
+	}
+	return n
 }
 
 func (l *coreLog) addressInUse() bool {

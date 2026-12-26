@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { Account } from "../kit/api/accounts";
-import { accountRow, goTo, openAccount, openPanel, signIn, useCore } from "./support";
+import { accountPanel, accountRow, goTo, openAccount, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -55,7 +55,9 @@ test("an account its provider closed shows Closed with its reason, and Turn back
   await expect(row).toHaveAttribute("data-group", "needs");
   await expect(row.locator('[data-part="state-chip"]')).toHaveText("Closed by provider");
   await expect(row).toContainText("Local closed or suspended it. It was refused 3 times in a row.");
-  await expect(page.locator('[data-part="account-facts"]')).toContainText("1 needs you");
+  const needsFact = page.locator('[data-part="account-fact"][data-show="needs"]');
+  await expect(needsFact).toContainText("Needs you");
+  await expect(needsFact.locator(".accounts-fact-n")).toHaveText("1");
   const turnOn = row.getByRole("button", { name: "Turn back on: shut-out-1", exact: true });
   await expect(turnOn).toHaveAttribute("data-variant", "secondary");
   await turnOn.click();
@@ -64,13 +66,13 @@ test("an account its provider closed shows Closed with its reason, and Turn back
   expect(await health("shut-out-1")).toBe("ok");
 
   await refuseThreeTimes("shut-out-1");
-  await goTo(page, "Home");
+  await goTo(page, "Overview");
   const homeNeeds = page.getByRole("region", { name: "Needs you", exact: true });
   const entry = homeNeeds
     .getByRole("listitem")
     .filter({ has: page.getByRole("link", { name: "shut-out-1", exact: true }) });
   await expect(entry).toBeVisible();
-  await expect(entry.getByRole("button", { name: "Turn on: shut-out-1", exact: true })).toBeVisible();
+  await expect(entry.getByRole("button", { name: "Turn back on: shut-out-1", exact: true })).toBeVisible();
 });
 
 test("a closed account set in the settings file can be turned on from its row, its page and Select", async ({
@@ -106,7 +108,7 @@ test("a closed account set in the settings file can be turned on from its row, i
   );
   await expect(main.locator('[data-part="account-opening"]')).toContainText("Closed");
   await main.getByRole("button", { name: "Turn back on: local-1", exact: true }).click();
-  await expect(main.locator('[data-part="account-opening"]')).toContainText("Serving");
+  await expect(main.locator('[data-part="account-opening"]')).toContainText("Ready");
   await expect(main.locator('[data-part="account-callout"]')).toHaveCount(0);
   expect(enabled).toEqual([{ disabled: false }]);
 
@@ -168,6 +170,58 @@ test("All accounts fits a narrow window without scrolling sideways", async ({ pa
   await expect(page.locator('[data-part="account-row"]').first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
   await page.getByRole("link", { name: "local-1", exact: true }).click();
+  const settings = accountPanel(page).getByRole("link", { name: "All settings", exact: true });
+  await expect(settings).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+  await settings.click();
   await expect(page.getByRole("region", { name: "How pluxy uses it" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+});
+
+test("a paused model is named whole on its account's row and card, on a phone too, and healthy accounts say nothing", async ({
+  page,
+}) => {
+  await addAccount("one-paused");
+  const limited = await fetch(`${core.base}/v1/chat/completions`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${core.clientKey}`,
+      "Content-Type": "application/json",
+      "X-Pluxy-Account": "one-paused",
+    },
+    body: JSON.stringify({ model: "rate-limited", messages: [{ role: "user", content: "hi" }] }),
+  });
+  expect(limited.status).toBe(429);
+  await limited.text();
+
+  const reason = page.getByText(/^rate-limited is paused until .+\. Its other models still work\.$/);
+  const saysItWhole = async () => {
+    await expect(reason).toHaveCount(1);
+    await expect(reason).toBeVisible();
+    expect(await reason.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+  };
+
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Accounts");
+  await expect(accountRow(page, "one-paused")).toHaveAttribute("data-status", "serving");
+  await expect(accountRow(page, "one-paused").getByText(/is paused until/)).toHaveCount(1);
+  await expect(accountRow(page, "local-1").locator(".al-sentence")).toHaveCount(0);
+  for (const width of [1280, 800, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await saysItWhole();
+  }
+
+  await core.mgmt("PATCH", "/appearance", { layout: { list: "cards" } });
+  try {
+    await page.reload();
+    await expect(page.locator('[data-part="account-card"]').first()).toBeVisible();
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      await saysItWhole();
+    }
+  } finally {
+    await core.mgmt("PATCH", "/appearance", { layout: { list: "table" } });
+  }
 });

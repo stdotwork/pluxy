@@ -22,6 +22,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/internal/testenv"
 )
 
 type fakeLocalAPI struct {
@@ -78,8 +80,7 @@ func newTailnetRig(t *testing.T, listenedByTailscaled bool) *tailnetRig {
 
 func newTailnetRigWith(t *testing.T, listenedByTailscaled bool, cfg *Config) *tailnetRig {
 	t.Helper()
-	dir := t.TempDir()
-	sock := filepath.Join(dir, "tailscaled.sock")
+	sock := filepath.Join(testenv.Dir(t), "tailscaled.sock")
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)
@@ -179,7 +180,7 @@ func TestEachTailnetDeviceTailscaledPassesOnHasItsOwnCount(t *testing.T) {
 		t.Errorf("device 100.64.0.2 with the right key: %d, shown at %s; want 204 at 100.64.0.2", got.code, got.shown)
 	}
 	for i := range lockoutFailures {
-		if got := rig.call("100.64.0.2", "wrong"); got.code != http.StatusUnauthorized {
+		if got := rig.call("100.64.0.2", anotherWrongKey()); got.code != http.StatusUnauthorized {
 			t.Fatalf("wrong key %d from 100.64.0.2: %d, want 401", i+1, got.code)
 		}
 	}
@@ -215,7 +216,7 @@ func TestACallTailscaledCannotNameStaysOnTheSharedCount(t *testing.T) {
 		t.Errorf("a named device's call right after a lookup that failed: shown at %s, tailscaled asked %d more times; want 127.0.0.1 and not asked", got.shown, rig.api.asked.Load()-asked)
 	}
 	for i := range lockoutFailures + 1 {
-		if got := rig.call("100.64.0.2", "wrong"); got.code != http.StatusUnauthorized {
+		if got := rig.call("100.64.0.2", anotherWrongKey()); got.code != http.StatusUnauthorized {
 			t.Fatalf("wrong key %d while lookups pause: %d, want 401 on the shared count of %d", i+1, got.code, lockoutProxyFailures)
 		}
 	}
@@ -255,11 +256,11 @@ func TestATailscaledOfAnotherUserIsNotTrustedToNameADevice(t *testing.T) {
 	}
 	coreUID = anotherUser
 	for i := range lockoutProxyFailures {
-		if got := rig.call(fmt.Sprintf("100.64.1.%d", 10+i), "wrong"); got.code != http.StatusUnauthorized {
+		if got := rig.call(fmt.Sprintf("100.64.1.%d", 10+i), anotherWrongKey()); got.code != http.StatusUnauthorized {
 			t.Fatalf("wrong key %d through a tailscaled of another user, a new device named each time: %d, want 401", i+1, got.code)
 		}
 	}
-	if got := rig.call("100.64.1.200", "wrong"); got.code != http.StatusForbidden || got.retryAfter != "1800" {
+	if got := rig.call("100.64.1.200", anotherWrongKey()); got.code != http.StatusForbidden || got.retryAfter != "1800" {
 		t.Errorf("wrong key %d through a tailscaled of another user, a new device named each time: %d, Retry-After %q; want 403 and 1800, the shared count of %d", lockoutProxyFailures+1, got.code, got.retryAfter, lockoutProxyFailures)
 	}
 }
@@ -568,8 +569,12 @@ func TestACallTailscaledCouldNotBeAskedAboutYetIsAskedAboutOnTheConnectionsNextC
 func TestRequestsOnOneConnectionShareOneQuestion(t *testing.T) {
 	var asked atomic.Int64
 	answer := askAgainLater
+	conns := netip.MustParseAddrPort("127.0.0.1:40000")
 	prev := tailscaleHandedOver
 	tailscaleHandedOver = func(peer, local netip.AddrPort) handOver {
+		if peer != conns {
+			return handOver{}
+		}
 		return handOver{passedOn: true, namePeer: func() (netip.Addr, naming) {
 			asked.Add(1)
 			time.Sleep(300 * time.Millisecond)
@@ -591,7 +596,7 @@ func TestRequestsOnOneConnectionShareOneQuestion(t *testing.T) {
 		for range 5 {
 			wg.Go(func() {
 				r := httptest.NewRequestWithContext(conn, http.MethodGet, "/v1/models", nil)
-				r.RemoteAddr = "127.0.0.1:40000"
+				r.RemoteAddr = conns.String()
 				shown <- clientOf(nil, r).addr.String()
 			})
 		}
@@ -796,11 +801,11 @@ func TestATailnetDeviceCannotClaimAnAddressThroughALoopbackTrustedProxy(t *testi
 		t.Errorf("a call tailscaled passed on claiming 198.51.100.7, 127.0.0.0/8 in trusted_proxies: %d, shown at %s; want 204 at 127.0.0.1", got.code, got.shown)
 	}
 	for i := range lockoutProxyFailures {
-		if got := rig.call("", "wrong", fmt.Sprintf("X-Forwarded-For: 198.51.100.%d", 10+i)); got.code != http.StatusUnauthorized {
+		if got := rig.call("", anotherWrongKey(), fmt.Sprintf("X-Forwarded-For: 198.51.100.%d", 10+i)); got.code != http.StatusUnauthorized {
 			t.Fatalf("wrong key %d tailscaled passed on, a new address claimed each time: %d, want 401", i+1, got.code)
 		}
 	}
-	if got := rig.call("", "wrong", "X-Forwarded-For: 198.51.100.200"); got.code != http.StatusForbidden || got.retryAfter != "1800" {
+	if got := rig.call("", anotherWrongKey(), "X-Forwarded-For: 198.51.100.200"); got.code != http.StatusForbidden || got.retryAfter != "1800" {
 		t.Errorf("wrong key %d tailscaled passed on, a new address claimed each time: %d, Retry-After %q; want 403 and 1800, the shared count of %d", lockoutProxyFailures+1, got.code, got.retryAfter, lockoutProxyFailures)
 	}
 }
@@ -812,7 +817,7 @@ func TestTailscaleServeThroughALoopbackTrustedProxyIsCountedPerCallerAsARootProx
 		t.Errorf("a call a root tailscaled passed on for 100.64.0.2, 127.0.0.0/8 in trusted_proxies: %d, shown at %s; want 204 at 127.0.0.1", got.code, got.shown)
 	}
 	for i := range lockoutFailures {
-		if got := rig.call("", "wrong", "X-Forwarded-For: 100.64.0.2"); got.code != http.StatusUnauthorized {
+		if got := rig.call("", anotherWrongKey(), "X-Forwarded-For: 100.64.0.2"); got.code != http.StatusUnauthorized {
 			t.Fatalf("wrong key %d a root tailscaled passed on for 100.64.0.2: %d, want 401", i+1, got.code)
 		}
 	}

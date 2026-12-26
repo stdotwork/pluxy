@@ -135,7 +135,7 @@ func TestManagementGateOwnAddress(t *testing.T) {
 
 	cfg = &Config{ManagementKey: "right-key", ManagementAllowRemote: true}
 	for range lockoutFailures + 1 {
-		call("192.0.2.1:50000", "192.0.2.1:18417", "wrong-key", nil)
+		call("192.0.2.1:50000", "192.0.2.1:18417", anotherWrongKey(), nil)
 	}
 	if w := call("192.0.2.1:50000", "192.0.2.1:18417", "right-key", nil); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "blocked") {
 		t.Errorf("right key after %d wrong ones from the address it arrived at: %d %s, want 403 blocked for a moment", lockoutFailures+1, w.Code, w.Body)

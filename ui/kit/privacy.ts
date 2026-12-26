@@ -1,5 +1,7 @@
 import { createContext } from "preact";
 import { useContext, useEffect, useState } from "preact/hooks";
+import type { Api } from "./api";
+import type { DevicesReply, LinkStatus } from "./api/devices";
 import type { Host } from "./host";
 import { useKit } from "./ui";
 
@@ -162,12 +164,14 @@ const unchanged = ((text: string | undefined) => text) as Masker;
 const hidden = ((text: string | undefined) => (text ? MASK : text)) as Masker;
 const known = (identities: readonly (string | undefined)[]) => identities.filter((i): i is string => !!i);
 
-export function privacyMasks(on: boolean): Privacy {
+export function privacyMasks(on: boolean, home?: string): Privacy {
+  const homeless = (value: string) =>
+    home ? value.replaceAll(`home ${home}`, `home ${maskIdentifier(home)}`) : value;
   return {
     on,
     id: ((value: string | undefined) => (on && value ? maskIdentifier(value) : value)) as Privacy["id"],
     text: ((value: string | undefined, identities: readonly (string | undefined)[] = []) =>
-      on && value ? maskSensitiveText(value, known(identities)) : value) as Privacy["text"],
+      on && value ? maskSensitiveText(homeless(value), known(identities)) : value) as Privacy["text"],
     masker: (identities) => (!on ? unchanged : identities ? textMasker(known(identities)) : hidden),
   };
 }
@@ -180,7 +184,25 @@ export function usePrivacy(): Privacy {
 
 const NONE: string[] = [];
 
-export function useAccountLabels(version?: unknown): string[] | undefined {
+function computerNames(devices: DevicesReply, link: LinkStatus): string[] {
+  return known([
+    ...devices.devices.map((d) => d.name),
+    ...devices.requests.flatMap((r) => [r.name, r.replaces]),
+    link.name,
+    link.home?.name,
+    link.ended?.home?.name,
+  ]);
+}
+
+export async function knownNames(
+  api: Pick<Api, "accounts" | "devices" | "linkStatus">,
+): Promise<string[] | undefined> {
+  const [accounts, devices, link] = await Promise.all([api.accounts(), api.devices(), api.linkStatus()]);
+  if (!accounts.body || !devices.body || !link.body) return undefined;
+  return [...accounts.body.accounts.flatMap(accountIdentities), ...computerNames(devices.body, link.body)];
+}
+
+export function useKnownNames(version?: unknown): string[] | undefined {
   const { api } = useKit();
   const { on } = usePrivacy();
   const [labels, setLabels] = useState<string[]>();
@@ -190,10 +212,9 @@ export function useAccountLabels(version?: unknown): string[] | undefined {
       return;
     }
     let live = true;
-    api.accounts().then(
-      (r) => {
-        if (!live || r.status !== 200 || !r.body) return;
-        const next = r.body.accounts.flatMap(accountIdentities);
+    knownNames(api).then(
+      (next) => {
+        if (!live || !next) return;
         setLabels((old) => (old && old.join("\n") === next.join("\n") ? old : next));
       },
       () => {},

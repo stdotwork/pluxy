@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/httptransport"
 	"github.com/stdotwork/pluxy/internal/packages"
 	"github.com/stdotwork/pluxy/internal/thismachine"
 	"github.com/stdotwork/pluxy/internal/untar"
@@ -67,7 +68,7 @@ func (c *Client) http() *http.Client {
 	if c.HTTP != nil {
 		return c.HTTP
 	}
-	return &http.Client{CheckRedirect: c.redirect}
+	return &http.Client{Transport: httptransport.Default, CheckRedirect: c.redirect}
 }
 
 func (c *Client) redirect(req *http.Request, via []*http.Request) error {

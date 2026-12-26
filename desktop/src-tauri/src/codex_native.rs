@@ -306,15 +306,34 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             let before = snapshot(&home.join(".codex"))?;
             let v = read_op(main, &seen, "import", json!({"models": x["served"]}))?;
             require(
-                v["missing"] == x["missing"],
+                v["missing"] == json!([]),
                 format!("the import's missing models: {v}"),
             )?;
             let list = v["models"].as_array().cloned().unwrap_or_default();
             require(
-                list.len() == 1
+                list.len() == 2
                     && list[0]["slug"] == "gpt-6-luna"
                     && list[0]["upstream"] == "gpt-6-luna",
                 format!("the imported models: {v}"),
+            )?;
+            for (k, want) in x["imported_without_template"]
+                .as_object()
+                .into_iter()
+                .flatten()
+            {
+                require(
+                    &list[1][k] == want,
+                    format!(
+                        "{k} of the model without a template: {}, want {want}",
+                        list[1]
+                    ),
+                )?;
+            }
+            require(
+                list[1]["system_prompt_chars"]
+                    .as_u64()
+                    .is_some_and(|n| n > 0),
+                format!("the model without a template has no prompt: {}", list[1]),
             )?;
             let mut m = list[0].clone();
             for (k, e) in x["edits"].as_object().into_iter().flatten() {

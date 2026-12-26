@@ -61,6 +61,23 @@ func stringProperty(description string) map[string]any {
 
 var tools = []tool{
 	{
+		name: "recommend_model", title: "Choose an available model",
+		description: "Compare the first account for up to 12 chat routes by remaining quota, or check one model. Supply minutes for an estimate from the selected account's recent pace. Does not assess quality, price or client key restrictions.",
+		properties: map[string]any{
+			"model":    stringProperty("check just this model"),
+			"provider": stringProperty("only this provider id"),
+			"session":  stringProperty(sessionHelp),
+			"minutes":  map[string]any{"type": "integer", "minimum": 1, "maximum": 1440, "description": "expected task duration in minutes"},
+		},
+		run: recommend,
+	},
+	{
+		name: "last_failure", title: "Explain the last failure",
+		description: "Newest matching recorded failure and next step. Scope to the requested model and time when known. Otherwise searches across core.",
+		properties:  requestFilters(),
+		run:         lastFailure,
+	},
+	{
 		name: "status", title: "pluxy status",
 		description: "Whether anything needs the person (accounts signed out, broken, cooling or out of quota, with why, until when and the fix), and the quota left per provider with when it resets.",
 		run:         status,
@@ -98,12 +115,8 @@ var tools = []tool{
 	{
 		name: "recent_requests", title: "Recent requests",
 		description: "The latest requests pluxy served, newest first: model, provider, account, status, error and when to retry. Pass failed=true for failures only. Each has an id for request_detail.",
-		properties: map[string]any{
-			"limit":  map[string]any{"type": "integer", "minimum": 1, "maximum": 50, "description": "how many (default 10)"},
-			"failed": map[string]any{"type": "boolean", "description": "only failed requests (true) or only successful ones (false)"},
-			"since":  stringProperty("only requests from this long ago, such as 30m, 24h or 7d"),
-		},
-		run: recentRequests,
+		properties:  recentFilters(),
+		run:         recentRequests,
 	},
 	{
 		name: "request_detail", title: "One request in detail",
@@ -148,6 +161,29 @@ var tools = []tool{
 		properties:  map[string]any{"session": stringProperty(sessionHelp)},
 		run:         unpinSession,
 	},
+	{name: "pause_account", title: "Pause an account", description: "Turn off this account for every tool until a person enables it again. Use only when explicitly asked.", properties: map[string]any{"account": stringProperty("account id from quota")}, required: []string{"account"}, run: pauseAccount},
+}
+
+func pauseAccount(c *session, a arguments) (any, error) {
+	id, err := a.id("account")
+	if err != nil {
+		return nil, err
+	}
+	var r management.AccountReply
+	if _, err = c.get(Command{Words: "account show", Args: []string{id}}, accountPath(id), nil, &r); err != nil {
+		return nil, err
+	}
+	if !r.Account.Disabled {
+		disabled := true
+		if _, err = c.call(Command{Words: "account disable", Args: []string{id}}, http.MethodPatch, accountPath(id), nil, management.AccountPatch{Disabled: &disabled}, &r); err != nil {
+			return nil, err
+		}
+	}
+	return struct {
+		Account string     `json:"account"`
+		Paused  bool       `json:"paused"`
+		Until   *time.Time `json:"until,omitempty"`
+	}{id, r.Account.Disabled, r.Account.DisabledUntil}, nil
 }
 
 const sessionHelp = "a session ID as the coding tool sends it to pluxy (default: this coding tool's own session, when it tells pluxy's tools which one it is)"
@@ -256,7 +292,7 @@ func (c *session) health(a management.Account) accountHealth {
 	if w := accountview.HealthWhy(a.Health); w != "-" {
 		h.Why = w
 	}
-	if f := accountview.HealthFix(a.ID, a.Extension, a.Health.Action); f != "-" {
+	if f := accountview.HealthFix(a.ID, a.Extension, a.Health); f != "-" {
 		h.Fix = f
 	}
 	switch {
@@ -313,10 +349,11 @@ func status(c *session, _ arguments) (any, error) {
 		accountHealth
 	}
 	out := struct {
+		Alerts    []string    `json:"alerts,omitempty"`
 		NeedsYou  int         `json:"needs_you"`
 		Providers []pool      `json:"providers"`
 		Attention []attention `json:"attention"`
-	}{NeedsYou: g.NeedsYou, Providers: []pool{}, Attention: []attention{}}
+	}{Alerts: g.Alerts, NeedsYou: g.NeedsYou, Providers: []pool{}, Attention: []attention{}}
 	for _, p := range g.Pools {
 		lim := []limit{}
 		for _, l := range p.Limits {
@@ -487,42 +524,82 @@ func routeOf(c *session, a arguments) (any, error) {
 
 var eventFields = []string{"id", "timestamp", "model", "served_model", "provider", "account", "account_name", "label", "status", "failed", "error_code", "error", "retry_at", "attempts", "why", "latency_ms", "endpoint"}
 
+func requestFilters() map[string]any {
+	return map[string]any{
+		"model":    stringProperty("exact model the client requested"),
+		"provider": stringProperty("provider id, when a provider handled the request"),
+		"account":  stringProperty("account id, when an account handled the request"),
+		"since":    stringProperty("duration such as 30m, or an RFC 3339 time"),
+	}
+}
+
+func recentFilters() map[string]any {
+	f := requestFilters()
+	f["failed"] = map[string]any{"type": "boolean", "description": "only failures (true) or successes (false)"}
+	f["limit"] = map[string]any{"type": "integer", "minimum": 1, "maximum": 50, "description": "how many (default 10)"}
+	return f
+}
+
+type requestPage struct {
+	Enabled bool             `json:"enabled"`
+	Events  []map[string]any `json:"events"`
+}
+
+func readRequests(c *session, a arguments, n int, failed *bool) (requestPage, error) {
+	var r requestPage
+	query := url.Values{"before": {"0"}, "limit": {strconv.Itoa(n)}}
+	cmd := Command{Words: "usage events", Flags: []string{"--before", "0", "--limit", strconv.Itoa(n)}}
+	if failed != nil {
+		query.Set("failed", strconv.FormatBool(*failed))
+		cmd.Flags = append(cmd.Flags, "--failed", strconv.FormatBool(*failed))
+	}
+	for _, key := range []string{"model", "provider", "account", "since"} {
+		if _, sent := a[key]; !sent {
+			continue
+		}
+		value, err := a.need(key)
+		if err != nil {
+			return r, err
+		}
+		cmd.Flags = append(cmd.Flags, "--"+key, value)
+		query.Set(key, value)
+	}
+	_, err := c.get(cmd, "/usage/events", query, &r)
+	return r, err
+}
+
 func recentRequests(c *session, a arguments) (any, error) {
 	n := 10
-	if f, ok := a["limit"].(float64); ok && f >= 1 && f <= 50 {
+	if value, ok := a["limit"]; ok {
+		f, valid := value.(float64)
+		if !valid || f < 1 || f > 50 || f != float64(int(f)) {
+			return nil, errors.New("limit must be a whole number from 1 to 50")
+		}
 		n = int(f)
 	}
-	query := url.Values{"before": {"0"}, "limit": {strconv.Itoa(n)}}
-	command := Command{Words: "usage events", Flags: []string{"--before", "0", "--limit", strconv.Itoa(n)}}
-	if f, ok := a["failed"].(bool); ok {
-		command.Flags = append(command.Flags, "--failed", strconv.FormatBool(f))
-		query.Set("failed", strconv.FormatBool(f))
+	var failed *bool
+	if value, sent := a["failed"]; sent {
+		f, ok := value.(bool)
+		if !ok {
+			return nil, errors.New("failed must be true or false")
+		}
+		failed = &f
 	}
-	if s := a.text("since"); s != "" {
-		command.Flags = append(command.Flags, "--since", s)
-		query.Set("since", s)
-	}
-	var r struct {
-		Enabled bool             `json:"enabled"`
-		Events  []map[string]any `json:"events"`
-	}
-	if _, err := c.get(command, "/usage/events", query, &r); err != nil {
+	r, err := readRequests(c, a, n, failed)
+	if err != nil {
 		return nil, err
 	}
-	out := struct {
-		Recording bool             `json:"recording"`
-		Requests  []map[string]any `json:"requests"`
-	}{Recording: r.Enabled, Requests: []map[string]any{}}
-	for _, e := range r.Events {
+	requests := make([]map[string]any, 0, len(r.Events))
+	for _, event := range r.Events {
 		kept := map[string]any{}
 		for _, k := range eventFields {
-			if v, ok := e[k]; ok {
+			if v, ok := event[k]; ok {
 				kept[k] = v
 			}
 		}
-		out.Requests = append(out.Requests, kept)
+		requests = append(requests, kept)
 	}
-	return out, nil
+	return map[string]any{"recording": r.Enabled, "requests": requests}, nil
 }
 
 func forRemote(t tool) tool {

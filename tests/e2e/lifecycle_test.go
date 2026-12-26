@@ -34,7 +34,7 @@ func testPackageID(t *testing.T, id, version string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, testenv.Exe("testext")), prog, 0o755); err != nil {
+	if err := testenv.WriteProgram(filepath.Join(dir, testenv.Exe("testext")), prog); err != nil {
 		t.Fatal(err)
 	}
 	m, _ := json.Marshal(map[string]any{
@@ -202,7 +202,12 @@ func waitStatus(t *testing.T, base string, what string, ok func(coreStatus) bool
 
 func ask(t *testing.T, base, model string) (int, string) {
 	t.Helper()
-	resp := post(t, context.Background(), base, clientKey, `{"model":"`+model+`","messages":[{"role":"user","content":"hi"}]}`)
+	return askWith(t, base, model, clientKey)
+}
+
+func askWith(t *testing.T, base, model, key string) (int, string) {
+	t.Helper()
+	resp := post(t, context.Background(), base, key, `{"model":"`+model+`","messages":[{"role":"user","content":"hi"}]}`)
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, string(b)

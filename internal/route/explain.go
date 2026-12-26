@@ -266,6 +266,7 @@ type PlanRequest struct {
 	Model   string
 	Pin     string
 	Session string
+	Caller  Caller
 }
 
 type Plan struct {
@@ -284,6 +285,15 @@ type Plan struct {
 	LeftOut      []PlanLeftOut `json:"left_out"`
 	ProvidersOff []ProviderOff `json:"providers_off,omitempty"`
 	SessionPin   *PlanPin      `json:"session_pin,omitempty"`
+	Key          *PlanKey      `json:"key,omitempty"`
+}
+
+type PlanKey struct {
+	ID     string     `json:"id,omitempty"`
+	Label  string     `json:"label,omitempty"`
+	Tool   string     `json:"tool,omitempty"`
+	EndsAt *time.Time `json:"ends_at,omitempty"`
+	Ended  bool       `json:"ended,omitempty"`
 }
 
 type PlanPin struct {
@@ -363,7 +373,7 @@ func (r *Router) Plan(ctx context.Context, req PlanRequest) Plan {
 		p, _ := r.plan(ctx, req, false)
 		return p
 	}
-	known, _ := r.knownSnapshot()
+	known, _ := r.knownTo(req.Caller)
 	sp := &PlanPin{ID: pin.Account, Name: pin.Account, Account: r.state.PublicID(pin.Account), Expires: pin.Expires.UTC()}
 	var p Plan
 	if i := slices.IndexFunc(known, func(a *Account) bool { return a.ID == pin.Account }); i >= 0 {
@@ -386,7 +396,7 @@ func (r *Router) Plan(ctx context.Context, req PlanRequest) Plan {
 
 func (r *Router) plan(ctx context.Context, req PlanRequest, sessionPinned bool) (Plan, bool) {
 	model := req.Model
-	known, creds := r.knownSnapshot()
+	known, creds := r.knownTo(req.Caller)
 	routed := r.routed(known)
 	var eligible, aside []*Account
 	for _, a := range routed {
@@ -422,6 +432,9 @@ func (r *Router) plan(ctx context.Context, req PlanRequest, sessionPinned bool) 
 			return p, false
 		}
 		steps, chain, p.Fallback = vmSteps, true, fallback
+	}
+	if with, added := r.withStandIn(steps, eligible, served); added && req.Pin == "" {
+		steps, chain = with, true
 	}
 	applies := sessionPinned && r.planPinServes(ctx, req.Pin, known, steps, served, creds)
 	s := r.strategy()
@@ -478,17 +491,22 @@ func (r *Router) plan(ctx context.Context, req PlanRequest, sessionPinned bool) 
 			emit(t, cmp.Or(pinPick(req.Pin), WhySession), r.standing(t, now, false).probe)
 		}
 	}
-	for i := range steps {
+	for n := range 4 * len(steps) {
+		i, pass := n%len(steps), n/len(steps)
+		yielding, resting := pass%2 == 1, pass >= 2
 		var cands []target
 		checks := map[targetKey]bool{}
 		for _, t := range stepTargetsOf(capable, i) {
-			if ordered[t.key()] {
+			if ordered[t.key()] || !yielding && r.state.yields(t.a, t.model, now) {
 				continue
 			}
 			if st := r.standing(t, now, false); st.free() {
 				cands = append(cands, t)
 				checks[t.key()] = st.probe
 			}
+		}
+		if !resting {
+			cands = r.state.awake(cands, now)
 		}
 		key := rotationKey(routedAs, chain, i)
 		if virtual {
@@ -565,9 +583,9 @@ func (r *Router) planBound(known []*Account, b binding) *PlanBound {
 }
 
 func (r *Router) boundMembers(capable []target, b binding, now time.Time) []target {
-	free := slices.DeleteFunc(slices.Clone(capable), func(t target) bool { return !r.standing(t, now, false).free() })
+	free := slices.DeleteFunc(r.state.awake(capable, now), func(t target) bool { return !r.standing(t, now, false).free() })
 	t, ok := matchCandidate(free, b)
-	if !ok {
+	if !ok || !slices.Contains(r.state.yieldingLast(free, now), t) {
 		return nil
 	}
 	members := membersOf(capable, t.step, t.a)
@@ -630,6 +648,8 @@ func (r *Router) heldOut(t target, step int, now time.Time) PlanLeftOut {
 		out.Why = r.state.Health(*a, now, Hold{NeedsLogin: true}).Why
 	case HealthDisabled:
 		out.Why = "turned off"
+	case HeldForOthers:
+		out.Why = keptWhy(a)
 	case HealthWaitingForHome:
 		out.Why = waitingForHomeWhy
 	case LeftQuotaOnly:

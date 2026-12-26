@@ -1,4 +1,4 @@
-import { isLoopbackHost } from "../loopback";
+import { isEveryHost, isLoopbackHost } from "../loopback";
 
 export interface Listen {
   host: string;
@@ -28,10 +28,6 @@ export function movedOrigin(address: string | undefined, listen: string | undefi
   }
 }
 
-function isEverything(host: string): boolean {
-  return host === "" || host === "0.0.0.0" || host === "::";
-}
-
 const isIp = (host: string) => /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":");
 
 const canFollow = (host: string) => isIp(host) || host === "localhost";
@@ -54,7 +50,7 @@ const text = {
   offBody:
     "You are using pluxy from another computer. Once this is off, pluxy answers only the computer it runs on: this computer is signed out and cannot sign in again.",
   offBack:
-    "To turn it back on, open pluxy's panel on the computer pluxy runs on and turn on Settings › Keys & access › Let other computers manage pluxy, or set management_allow_remote to true in its config.json there (management.allow-remote in a CLIProxyAPI config.yaml).",
+    "To turn it back on, open pluxy's panel on the computer pluxy runs on and turn on Settings › Access › Let other computers manage pluxy, or set management_allow_remote to true in its config.json there (management.allow-remote in a CLIProxyAPI config.yaml).",
   offYes: "Turn off",
   offNo: "Keep it on",
   listenTitle: "Change the address pluxy listens on?",
@@ -118,7 +114,7 @@ export function listenWarning(listen: string, reach: Reach): Warning | undefined
     now &&
     isIp(now.host) &&
     isIp(next.host) &&
-    !isEverything(next.host) &&
+    !isEveryHost(next.host) &&
     next.host.toLowerCase() !== now.host
   ) {
     body.push(fill(text.otherAddress, { reached: `${now.host}:${now.port}`, host: next.host }));

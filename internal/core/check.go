@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log"
 	"maps"
-	"path/filepath"
 	"slices"
 	"sync"
 	"time"
@@ -52,7 +51,7 @@ type savedCheck struct {
 func newChecks(dir string) *checks {
 	ctx, cancel := context.WithCancel(context.Background())
 	k := &checks{ctx: ctx, cancel: cancel, sem: make(chan struct{}, checkParallel), entries: map[string]*checkEntry{},
-		file: stateFile{path: filepath.Join(dir, checksFile), version: 1, what: "account checks"}}
+		file: newStateFile[map[string]savedCheck](dir, checksFile, "account checks", "pluxy checks the accounts again")}
 	var saved map[string]savedCheck
 	k.file.load(&saved)
 	for id, sc := range saved {

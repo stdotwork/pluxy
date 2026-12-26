@@ -145,6 +145,22 @@ func TestAnAccountClosedAgainSoonAfterComingBackWaitsLonger(t *testing.T) {
 	wantNextCheck(t, h, "a", banCheckFirst)
 }
 
+func TestEachTimeAnAccountIsClosedAgainSoonItWaitsTwiceAsLong(t *testing.T) {
+	h, _ := bannedHarness(t, nil)
+	wait := time.Duration(banCheckFirst)
+	for range 3 {
+		h.now = h.now.Add(wait)
+		h.on("a", ok(), closed())
+		h.runOK("m")
+		if h.r.state.IsBanned("a") {
+			t.Fatal("a request that worked left the account out")
+		}
+		h.takeOut("m")
+		wait *= 2
+		wantNextCheck(t, h, "a", wait)
+	}
+}
+
 func TestADueBanWhoseProviderIsStoppedIsTriedByTheNextRequest(t *testing.T) {
 	h := newHarness(t, Config{}, extAccts("a", "x")...)
 	rd := &fakeReadings{read: func(string) (*protocol.Quota, *llm.Error) { return room(h.now), nil }}

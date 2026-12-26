@@ -48,12 +48,14 @@ func fakeJWT(claims map[string]any) string {
 	return "eyJhbGciOiJub25lIn0." + base64.RawURLEncoding.EncodeToString(b) + ".sig"
 }
 
-func codexAuthJSON(access string) []byte {
+func codexAuthJSON(access string) []byte { return codexAuthJSONOf("person@example.invalid", access) }
+
+func codexAuthJSONOf(email, access string) []byte {
 	b, _ := json.Marshal(map[string]any{
 		"auth_mode":      "chatgpt",
 		"OPENAI_API_KEY": nil,
 		"tokens": map[string]any{
-			"id_token":      fakeJWT(map[string]any{"email": "person@example.invalid", "https://api.openai.com/auth": map[string]string{"chatgpt_account_id": "acct-1234567890"}}),
+			"id_token":      fakeJWT(map[string]any{"email": email, "https://api.openai.com/auth": map[string]string{"chatgpt_account_id": "acct-1234567890"}}),
 			"access_token":  fakeJWT(map[string]any{"exp": time.Now().Add(10 * 24 * time.Hour).Unix(), "sub": access}),
 			"refresh_token": "rt-" + access,
 			"account_id":    "acct-1234567890",

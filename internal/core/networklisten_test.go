@@ -27,6 +27,7 @@ func localListenShown(t *testing.T, c *Core) string {
 
 func TestNetworkShowsTheListenAddressAsItWasAskedFor(t *testing.T) {
 	for _, tc := range []struct{ name, wanted, bound, want string }{
+		{"before binding", "", "", "127.0.0.1:0"},
 		{"every IPv4 address", "0.0.0.0:7589", "[::]:7589", "0.0.0.0:7589"},
 		{"every IPv6 address", "[::]:7589", "[::]:7589", "[::]:7589"},
 		{"a port picked by the system", "0.0.0.0:0", "[::]:41000", "0.0.0.0:41000"},
@@ -40,6 +41,9 @@ func TestNetworkShowsTheListenAddressAsItWasAskedFor(t *testing.T) {
 			c.SetListenWanted(tc.wanted)
 			if got := localListenShown(t, c); got != tc.want {
 				t.Errorf("GET /network says core listens on %q, want %q", got, tc.want)
+			}
+			if s := c.Status(); s.Listen != tc.want || s.ListenAfterRestart != "" {
+				t.Errorf("status: listen %q, after restart %q; want %q and nothing waiting", s.Listen, s.ListenAfterRestart, tc.want)
 			}
 			if got := c.ListenAddr(); got != tc.bound {
 				t.Errorf("ListenAddr() = %q, want the bound address %q", got, tc.bound)

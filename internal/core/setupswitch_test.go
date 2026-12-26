@@ -12,12 +12,14 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/cpa"
+	"github.com/stdotwork/pluxy/internal/testenv"
 	"github.com/stdotwork/pluxy/management"
 )
 
@@ -28,26 +30,43 @@ const (
 )
 
 type fakeListeners struct {
-	mu     sync.Mutex
-	addrs  []string
-	open   map[string]net.Listener
-	refuse error
-	health int
-	listen []string
-	closed []string
+	mu       sync.Mutex
+	addrs    []string
+	open     map[string]net.Listener
+	reserved map[string]net.Listener
+	refuse   error
+	health   int
+	listen   []string
+	closed   []string
+	noSwap   error
 }
 
 func newFakeListeners(t *testing.T, original string) *fakeListeners {
 	t.Helper()
-	l := &fakeListeners{addrs: []string{original}, open: map[string]net.Listener{}, health: http.StatusOK}
+	l := &fakeListeners{addrs: []string{original}, open: map[string]net.Listener{}, reserved: map[string]net.Listener{}, health: http.StatusOK}
 	t.Cleanup(func() {
 		l.mu.Lock()
 		defer l.mu.Unlock()
-		for _, ln := range l.open {
-			ln.Close()
+		for _, lns := range []map[string]net.Listener{l.open, l.reserved} {
+			for _, ln := range lns {
+				ln.Close()
+			}
 		}
 	})
 	return l
+}
+
+func (l *fakeListeners) reserve(t *testing.T, host string) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", net.JoinHostPort(host, "0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := net.JoinHostPort(host, portOf(ln.Addr().String()))
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.reserved[addr] = ln
+	return addr
 }
 
 func (l *fakeListeners) Listen(addr string) (string, error) {
@@ -57,9 +76,14 @@ func (l *fakeListeners) Listen(addr string) (string, error) {
 	if l.refuse != nil {
 		return "", l.refuse
 	}
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		return "", err
+	ln, reserved := l.reserved[addr]
+	if reserved {
+		delete(l.reserved, addr)
+	} else {
+		var err error
+		if ln, err = net.Listen("tcp", addr); err != nil {
+			return "", err
+		}
 	}
 	status := l.health
 	go func() {
@@ -79,17 +103,41 @@ func (l *fakeListeners) Close(bound string) error {
 		return fmt.Errorf("not open: %s", bound)
 	}
 	l.addrs = slices.DeleteFunc(l.addrs, func(a string) bool { return a == bound })
-	if ln, ok := l.open[bound]; ok {
-		delete(l.open, bound)
-		return ln.Close()
+	for _, lns := range []map[string]net.Listener{l.open, l.reserved} {
+		if ln, ok := lns[bound]; ok {
+			delete(lns, bound)
+			return ln.Close()
+		}
 	}
 	return nil
+}
+
+func (l *fakeListeners) Swap(bound, addr string) (string, error) {
+	if l.noSwap != nil {
+		return "", l.noSwap
+	}
+	if err := l.Close(bound); err != nil {
+		return "", err
+	}
+	now, err := ListenOnceFree(500*time.Millisecond, func() (string, error) { return l.Listen(addr) })
+	if err != nil {
+		l.mu.Lock()
+		l.addrs = append(l.addrs, bound)
+		l.mu.Unlock()
+	}
+	return now, err
 }
 
 func (l *fakeListeners) Addrs() []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return slices.Clone(l.addrs)
+}
+
+func (l *fakeListeners) holds(addr string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.open[addr] != nil || l.reserved[addr] != nil
 }
 
 func (l *fakeListeners) listened() []string {
@@ -166,12 +214,11 @@ var pickLoopbackAddr = freeLoopbackAddr
 
 func freeLoopbackAddr(t *testing.T) string {
 	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	port, err := testenv.FreePort()
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer ln.Close()
-	return ln.Addr().String()
+	return net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
 }
 
 func claudeAuthFile(access, refresh string) string {
@@ -435,6 +482,7 @@ func TestDisplayAddress(t *testing.T) {
 func TestSwitchBackFromTheAddressCoreAlreadyHad(t *testing.T) {
 	addr := freeLoopbackAddr(t)
 	e := newSwitchEnvOn(t, addr, addr)
+	e.c.SetListenAddr(addr)
 	rep := e.mustSwitch()
 	if s := stepOf(rep, "answer on "+addr); s == nil || s.Status != management.SwitchStepSkipped {
 		t.Fatalf("steps %v, want the answer step skipped", stepStatuses(rep))
@@ -451,6 +499,12 @@ func TestSwitchBackFromTheAddressCoreAlreadyHad(t *testing.T) {
 	}
 	if got := e.c.Config().Listen; got != back.Address {
 		t.Errorf("live listen %q, want %q", got, back.Address)
+	}
+	if got, _ := e.c.networkListen(); got != back.Address {
+		t.Errorf("GET /network still reports %q after switching back to %q", got, back.Address)
+	}
+	if s := e.c.Status(); s.Listen != back.Address || s.ListenAfterRestart != "" {
+		t.Errorf("status: listen %q, after restart %q; want %q and nothing waiting", s.Listen, s.ListenAfterRestart, back.Address)
 	}
 }
 

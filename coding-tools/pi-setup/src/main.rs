@@ -7,7 +7,7 @@ use pluxy_program::{run, Call, Error, Handler};
 use pluxy_secret::Secret;
 use pluxy_setup::{check_base_url, check_key, pinned_read, targets, Base};
 use pluxy_transactions::{
-    backup_call, data_dir, json_leaves, Folder, Id, Pin, Selection, Target, Transactions, Vault,
+    backup_call, data_dir, Folder, Id, Pin, Renewal, Selection, Target, Transactions, Vault,
 };
 use serde_json::{json, Map, Value};
 use std::ffi::OsString;
@@ -433,7 +433,7 @@ fn preview_in(
     };
     let sels = named(&sels, names);
     let (mut v, [config, settings]) = pinned_read(CHANGED, || {
-        let v = tx.preview(SET, &sels)?;
+        let v = tx.preview(SET, &sels, &PiMerge)?;
         let (_, a) = Target::resolve(&sels[0])?.read_now()?;
         let (_, b) = Target::resolve(&sels[1])?.read_now()?;
         Ok((v, [a, b]))
@@ -461,7 +461,7 @@ fn preview_in(
 }
 
 fn applied_to(tx: &Transactions, sels: &[Selection; 3]) -> bool {
-    tx.preview(SET, sels)
+    tx.preview(SET, sels, &PiMerge)
         .is_ok_and(|v| v["applied"] == json!(true))
 }
 
@@ -531,6 +531,9 @@ fn apply_in(
         let s = settings(input, &key(input)?)?;
         return match names {
             Names::Now => connect(vault, data, pins, &agent, &s),
+            Names::Old if vault.renewal() == Some(Renewal::Plan) => {
+                Ok(json!({"outcome": "planned", "known": false}))
+            }
             Names::Old => move_connection(vault, data, pins, &agent, &s),
         };
     };
@@ -602,7 +605,12 @@ fn connect(
     let (_, config) = Target::open(&pins[0])?.read_now()?;
     let provider = pi::provider_of(config.as_deref())?;
     let tx = Transactions::new(vault, data);
-    let installed = adapter::ensure(&tx, agent)?;
+    let planning = vault.renewal() == Some(Renewal::Plan);
+    let installed = if planning {
+        None
+    } else {
+        adapter::ensure(&tx, agent)?
+    };
     let r = tx.apply(
         SET,
         &pins,
@@ -694,7 +702,7 @@ impl Handler for Pi {
         }
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
-            if let Some(r) = backup_call(call, &tx, SET, &|_, b| json_leaves(b)) {
+            if let Some(r) = backup_call(call, &tx, SET, &PiMerge) {
                 return r;
             }
         }

@@ -11,9 +11,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/sdk"
-	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 	"github.com/stdotwork/pluxy/sdk/wirecase/wirecasetest"
@@ -92,7 +92,7 @@ func searchAccount(t *testing.T, u *searchUpstream, base string, cred *protocol.
 }
 
 func TestAlphaSearch(t *testing.T) {
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	ext, err := host.Start(manifest, host.Options{Log: io.Discard})
 	if err != nil {
 		t.Fatal(err)
@@ -300,13 +300,13 @@ func TestAlphaSearchAPIKeyWithoutBaseURL(t *testing.T) {
 }
 
 func TestCompactClampsEffortAndMinOutputTokens(t *testing.T) {
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	ext, err := host.Start(manifest, host.Options{Log: io.Discard})
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(ext.Stop)
-	noUltra := modelWithout(t, "ultra")
+	noUltra := modelWithout(t, "ultra", "max")
 
 	compactBody := func(t *testing.T, cred *protocol.Credential, model, suffix, body string) map[string]any {
 		t.Helper()

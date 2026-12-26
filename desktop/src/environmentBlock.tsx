@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { Info } from "../../ui/kit/base";
 import { strings } from "../../ui/kit/strings";
 import { Button, Choices, Notice, useAction, useKit, useLoad } from "../../ui/kit/ui";
 import {
@@ -21,7 +22,6 @@ import { nativeReply, useShown } from "./toolWords";
 
 const t = strings("environment", {
   title: "Where {tool} runs",
-  description: "Choose whether {tool} is set up and started on Windows or in WSL.",
   where: "Runs on",
   windows: "Windows",
   wsl: "WSL",
@@ -34,7 +34,6 @@ const t = strings("environment", {
   detect: "Detect again",
   detecting: "Detecting available environments…",
   empty: "No WSL distributions found. Install and start WSL, then detect again.",
-  pickUser: "Pick a user to set up and start {tool} in WSL.",
   installLinux: "Install the Linux build for WSL",
   converted: "Converted the WSL path to {path}.",
   outside: "This path is outside the chosen distribution; choose Windows for Windows files.",
@@ -55,7 +54,7 @@ export interface Environment {
 
 export function useEnvironment(pkg: string, onChange: () => void): Environment {
   const { host } = useKit();
-  const known = useLoad(() =>
+  const known = useLoad("environments", () =>
     nativeReply<{ available: boolean; environments: EnvRecord[] }>("environments_get"),
   );
   const [chosen, setChosen] = useState<Selection>(() => parseSelection(host.prefs.get(prefKey(pkg))));
@@ -88,7 +87,7 @@ export function useEnvironment(pkg: string, onChange: () => void): Environment {
 
 const join = (...notes: (string | false | undefined)[]) => notes.filter(Boolean).join(" · ") || undefined;
 
-function Wsl(props: { env: Environment; tool: string; disabled?: boolean }) {
+function Wsl(props: { env: Environment; disabled?: boolean }) {
   const { env } = props;
   const shown = useShown();
   const sel = env.selection?.wsl;
@@ -209,7 +208,6 @@ function Wsl(props: { env: Environment; tool: string; disabled?: boolean }) {
         />
       )}
       {add.error && <Notice tone="danger">{shown.text(add.error)}</Notice>}
-      {!sel && !detect.busy && names.length > 0 && <p class="muted">{t("pickUser", { tool: props.tool })}</p>}
       <Button onClick={detectAll} disabled={props.disabled || detect.busy || read.busy || add.busy}>
         {t("detect")}
       </Button>
@@ -227,7 +225,6 @@ export function EnvironmentBlock(props: { env: Environment; tool: string; disabl
       <header class="tool-section-head">
         <h2>{t("title", { tool })}</h2>
       </header>
-      <p class="muted">{t("description", { tool })}</p>
       <Choices
         label={t("where")}
         value={env.mode}
@@ -238,7 +235,7 @@ export function EnvironmentBlock(props: { env: Environment; tool: string; disabl
         onChange={env.setMode}
         disabled={props.disabled}
       />
-      {env.mode === "wsl" && <Wsl env={env} tool={tool} disabled={props.disabled} />}
+      {env.mode === "wsl" && <Wsl env={env} disabled={props.disabled} />}
     </section>
   );
 }
@@ -309,7 +306,12 @@ export function PathText(props: {
       data-part={props.bare ? undefined : "field"}
       for={props.bare ? undefined : id}
     >
-      {!props.bare && <span class="label">{props.label}</span>}
+      {!props.bare && (
+        <span class="label">
+          {props.label}
+          {props.hint && <Info label={props.label}>{props.hint}</Info>}
+        </span>
+      )}
       <input
         id={id}
         type="text"
@@ -330,7 +332,6 @@ export function PathText(props: {
         }}
         onBlur={(e) => convert(e.currentTarget.value)}
       />
-      {props.hint && <small class="hint">{props.hint}</small>}
       {refused && <Notice tone="danger">{t("outside")}</Notice>}
       {!refused && converted !== undefined && converted === props.value && (
         <Notice tone="ok">{t("converted", { path: shown.path(converted) })}</Notice>

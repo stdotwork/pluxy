@@ -75,6 +75,25 @@ func TestCodexCatalogEntryWithoutMetadata(t *testing.T) {
 	}
 }
 
+func TestCatalogSaysHowLongAnAnswerMayBe(t *testing.T) {
+	limit := func(n int) func(*route.ServedModel) {
+		return func(m *route.ServedModel) { m.MaxOutputTokens = n }
+	}
+	own, _ := parseCatalogEntries([]byte(`{"models":[{"slug":"gpt-6.1-sol","base_instructions":"a < b"},{"slug":"gpt-own","max_output_tokens":7},{"slug":"gpt-unknown"}]}`))
+	models := decodeCatalog(t, mergeCodexCatalog(own, []route.ServedModel{
+		servedModel("GPT-6.1-Sol", "pluxy/codex", limit(128000)), servedModel("gpt-own", "pluxy/codex", limit(9)), servedModel("gpt-unknown", "pluxy/codex", nil),
+		servedModel("claude-opus-5-5", "pluxy/claude", limit(64000)), servedModel("grok-4", "pluxy/xai", nil),
+	}, "0.174.0"))
+	for i, want := range []any{128000.0, 7.0, nil, 64000.0, nil} {
+		if got := models[i]["max_output_tokens"]; got != want {
+			t.Errorf("%v: max_output_tokens = %v, want %v", models[i]["slug"], got, want)
+		}
+	}
+	if models[0]["base_instructions"] != "a < b" {
+		t.Errorf("instructions = %q", models[0]["base_instructions"])
+	}
+}
+
 func TestCodexCatalogKeepsNonChatModelsOut(t *testing.T) {
 	served := []route.ServedModel{
 		servedModel("gpt-image-2", "pluxy/codex", nil),

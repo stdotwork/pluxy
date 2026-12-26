@@ -24,6 +24,23 @@ export const FIRST_RETRY_MS = 1_000;
 export const LAST_RETRY_MS = 30_000;
 export const STABLE_MS = 10_000;
 export const MAX_STREAM_TYPES = 16;
+export const PAGE_EVENTS = [
+  "account.changed",
+  "client.changed",
+  "computers.running",
+  "config.changed",
+  "core.started",
+  "device.asked",
+  "devices.changed",
+  "link.changed",
+  "notification",
+  "outage.changed",
+  "package.changed",
+  "pieces.changed",
+  "quota.updated",
+  "request.finished",
+  "request.started",
+] as const;
 
 interface Listener {
   types: ReadonlySet<string> | undefined;
@@ -42,7 +59,7 @@ export function isCoreEvent(value: unknown): value is CoreEvent {
   );
 }
 
-export function createEventHub(host: Host): EventHub {
+export function createEventHub(host: Host, always: readonly string[] = []): EventHub {
   const listeners = new Set<Listener>();
   let stop: (() => void) | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -52,9 +69,11 @@ export function createEventHub(host: Host): EventHub {
   let live = false;
   let streamTypes: readonly string[] | undefined;
   let widen = false;
+  let connected = false;
+  let catchUp: ReturnType<typeof setTimeout> | undefined;
 
   const wanted = (): string[] => {
-    const all = new Set<string>();
+    const all = new Set<string>(always);
     for (const l of listeners) {
       if (!l.types) return [];
       for (const t of l.types) all.add(t);
@@ -82,6 +101,7 @@ export function createEventHub(host: Host): EventHub {
     run++;
     clearTimeout(retry);
     clearTimeout(stable);
+    clearTimeout(catchUp);
     retry = undefined;
     stable = undefined;
     const s = stop;
@@ -117,7 +137,9 @@ export function createEventHub(host: Host): EventHub {
             delay = FIRST_RETRY_MS;
           }, STABLE_MS);
           setLive(true);
-          tell({ kind: "resync" });
+          if (connected || !host.catchUpAfterMs) return tell({ kind: "resync" });
+          connected = true;
+          catchUp = setTimeout(() => tell({ kind: "resync" }), host.catchUpAfterMs);
           return;
         }
         if (event.lost) tell({ kind: "resync" });

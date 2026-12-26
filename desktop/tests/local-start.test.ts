@@ -97,6 +97,32 @@ describe.skipIf(process.platform === "win32")("start", () => {
     expect(readdirSync(elsewhere)).toEqual([]);
   });
 
+  asUser("tool folder overrides only reach the app with --real-home", () => {
+    const elsewhere = homeAt();
+    const overrides = {
+      CODEX_HOME: join(elsewhere, "codex"),
+      CLAUDE_CONFIG_DIR: join(elsewhere, "claude"),
+      PI_CODING_AGENT_DIR: join(elsewhere, "pi"),
+      PI_CONFIG_DIR: join(elsewhere, "pi-config"),
+      PI_PROFILE: "work",
+      OMP_PROFILE: "work",
+      HERMES_HOME: join(elsewhere, "hermes"),
+      GROK_HOME: join(elsewhere, "grok"),
+      GEMINI_CLI_HOME: join(elsewhere, "gemini"),
+      CRUSH_GLOBAL_CONFIG: join(elsewhere, "crush"),
+      T3CODE_HOME: join(elsewhere, "t3"),
+    };
+    for (const real of [false, true]) {
+      const build = buildAt();
+      expect(start(build, elsewhere, real ? ["--real-home"] : [], overrides).status).toBe(0);
+      const env = ran(build);
+      expect(env).toBeDefined();
+      for (const [name, path] of Object.entries(overrides)) {
+        expect(env?.[name], name).toBe(real ? path : undefined);
+      }
+    }
+  });
+
   asUser("--real-home runs the app on your own home folder, and says first what it writes", () => {
     const build = buildAt();
     const home = homeAt(0o755);

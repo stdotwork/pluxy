@@ -1,7 +1,10 @@
 import type { ComponentChildren } from "preact";
-import { useId, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { Info } from "../../ui/kit/base";
+import { Button as Control } from "../../ui/kit/base/button";
+import { strings } from "../../ui/kit/strings";
 import { Button, Notice } from "../../ui/kit/ui";
-import { addressKind, FORM, fill, plainError, plainReason, WHERE } from "./connectionCopy";
+import { addressKind, FORM, fill, fullAddress, HINT, plainError, plainReason, WHERE } from "./connectionCopy";
 import {
   type Connection,
   canChooseFiles,
@@ -11,25 +14,37 @@ import {
   tailscalePluxyMachines,
 } from "./host";
 
+const t = strings("desktopConnectForm", { current: "Current address" });
+
 function Field(props: {
   label: string;
+  about?: string;
   hint?: string;
+  placeholder?: string;
   bad?: boolean;
   value: string;
   disabled?: boolean;
+  focused?: boolean;
   onInput: (v: string) => void;
 }) {
   const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (props.focused) input.current?.focus();
+  }, []);
   return (
     <div class="field" data-part="field">
       <label class="label" for={id}>
         {props.label}
+        {props.about && <Info label={props.label}>{props.about}</Info>}
       </label>
       <input
         id={id}
+        ref={input}
         type="text"
         value={props.value}
         disabled={props.disabled}
+        placeholder={props.placeholder}
         autocomplete="off"
         spellcheck={false}
         aria-describedby={props.hint ? `${id}-hint` : undefined}
@@ -69,26 +84,23 @@ function Nearby(props: { disabled: boolean; onPick: (url: string) => void }) {
   const ways = look.phase === "done" ? manageableWays(look.found) : [];
   return (
     <div class="connect-nearby" data-part="connect-nearby">
-      <Button variant="quiet" onClick={run} disabled={props.disabled || look.phase === "looking"}>
+      <Control icon="share" size="small" onClick={run} disabled={props.disabled || look.phase === "looking"}>
         {look.phase === "looking" ? FORM.lookingTailscale : FORM.lookTailscale}
-      </Button>
+      </Control>
       {look.phase === "failed" && <p class="hint">{FORM.lookFailed}</p>}
       {look.phase === "done" && ways.length === 0 && (
         <p class="hint">{look.found.state === "running" ? FORM.foundNone : look.found.message}</p>
       )}
       {ways.length > 0 && (
-        <>
-          <p class="hint">{FORM.foundTailscale}</p>
-          <ul class="connect-nearby-list">
-            {ways.map((w) => (
-              <li key={w.url}>
-                <Button onClick={() => props.onPick(w.url)} disabled={props.disabled}>
-                  {fill(FORM.useWay, { name: w.name, url: w.url })}
-                </Button>
-              </li>
-            ))}
-          </ul>
-        </>
+        <ul class="connect-nearby-list">
+          {ways.map((w) => (
+            <li key={w.url}>
+              <Button onClick={() => props.onPick(w.url)} disabled={props.disabled}>
+                {fill(FORM.useWay, { name: w.name, url: w.url })}
+              </Button>
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );
@@ -101,22 +113,23 @@ export interface Connect {
   busy: boolean;
   problem?: string;
   current: boolean;
+  note: string;
 }
 
 function originOf(address?: string): string | undefined {
   try {
-    return address ? new URL(address.trim()).origin : undefined;
+    return address ? new URL(fullAddress(address)).origin : undefined;
   } catch {
     return undefined;
   }
 }
 
-export function useConnect(c: Connection, onChange: (c: Connection) => void): Connect {
+export function useConnect(c: Connection, onChange: (c: Connection) => void, focused = false): Connect {
   const [address, setAddress] = useState(c.mode === "managed" ? "" : (c.url ?? ""));
   const [certificate, setCertificate] = useState(c.mode === "remote" ? (c.ca_file ?? "") : "");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
-  const secure = /^https:/i.test(address.trim());
+  const secure = /^https:/i.test(fullAddress(address));
   const file = secure ? certificate.trim() : "";
   const kind = addressKind(address, file);
   const current =
@@ -142,7 +155,7 @@ export function useConnect(c: Connection, onChange: (c: Connection) => void): Co
     try {
       const result = await keyEntry({
         mode: kind.mode,
-        url: address.trim(),
+        url: fullAddress(address),
         ca_file: kind.mode === "remote" && file ? file : undefined,
       });
       if (result.status === "signed_in") onChange(result.connection);
@@ -165,6 +178,8 @@ export function useConnect(c: Connection, onChange: (c: Connection) => void): Co
         label={FORM.address}
         value={address}
         disabled={busy}
+        focused={focused}
+        placeholder={HINT.example}
         hint={kind.hint}
         bad={!!address.trim() && !kind.ok}
         onInput={setAddress}
@@ -177,7 +192,7 @@ export function useConnect(c: Connection, onChange: (c: Connection) => void): Co
             label={FORM.certificateFile}
             value={certificate}
             disabled={busy}
-            hint={FORM.certificateHint}
+            about={FORM.certificateHint}
             onInput={setCertificate}
           />
           {canChooseFiles() && (
@@ -189,7 +204,8 @@ export function useConnect(c: Connection, onChange: (c: Connection) => void): Co
       )}
     </>
   );
-  return { fields, submit, ready: kind.ok, busy, problem, current };
+  const note = kind.mode === "local" ? FORM.noteHere : FORM.note;
+  return { fields, submit, ready: kind.ok, busy, problem, current, note };
 }
 
 export function ConnectForm(props: {
@@ -198,6 +214,7 @@ export function ConnectForm(props: {
   submit: string;
 }) {
   const form = useConnect(props.connection, props.onChange);
+  const current = props.connection.link === "tailscale_off" ? t("current") : FORM.connected;
   return (
     <form
       class="connect-form"
@@ -215,10 +232,14 @@ export function ConnectForm(props: {
           variant={form.current ? "quiet" : "primary"}
           disabled={form.busy || !form.ready || form.current}
         >
-          {form.busy ? FORM.waiting : form.current ? FORM.connected : props.submit}
+          {form.busy ? FORM.waiting : form.current ? current : props.submit}
         </Button>
       </div>
-      {!form.current && <p class="connect-note">{FORM.note}</p>}
+      {!form.current && (
+        <p class="connect-note">
+          {form.note} <Info label={FORM.keyAbout}>{FORM.keyWhere}</Info>
+        </p>
+      )}
     </form>
   );
 }

@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { suggestionFits } from "../kit/extensions/applies";
 import { MAIN_KINDS } from "../kit/pages/setup.helpers";
-import { hasMark, providerAccount, providerName, providerPhrase, providerPools } from "../kit/parts";
+import { hasMark, providerAccount, providerName, providerPools } from "../kit/parts";
 
 const EXTENSIONS = join(import.meta.dir, "../../extensions");
 
@@ -27,16 +27,14 @@ test("each provider extension that ships with pluxy is titled as the panel names
   }
 });
 
-test("a provider has one name wherever it is shown: kinds, accounts and phrases come from the same table", () => {
+test("a provider has one name wherever it is shown: kinds and accounts come from the same table", () => {
   const other = MAIN_KINDS.find((kind) => kind.id === "pluxy/openai-compatible");
   expect(other).toEqual({
     id: "pluxy/openai-compatible",
     title: "Other service",
-    phrase: "another service",
     account: "account for another service",
   });
   expect(providerName("pluxy/openai-compatible")).toBe("Other service");
-  expect(providerPhrase("acme/openai-compatible")).toBe("another service");
   expect(providerAccount("pluxy/claude")).toBe("Claude account");
   expect(providerName("pluxy/codex")).toBe("ChatGPT (Codex)");
   expect(providerName("acme/some-new-thing")).toBe("Some new thing");

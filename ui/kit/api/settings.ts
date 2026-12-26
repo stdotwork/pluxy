@@ -48,6 +48,7 @@ export interface ModelPrice {
   output: number;
   cache_read?: number;
   cache_write?: number;
+  cache_write_1h?: number;
   reasoning?: number;
 }
 

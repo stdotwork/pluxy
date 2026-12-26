@@ -31,7 +31,7 @@ func writeAddOnRegistry(t *testing.T, pack, keyBase string, versions ...string) 
 	var doc map[string]any
 	_ = json.Unmarshal(raw, &doc)
 	program := manifest.App.Programs[platform]
-	body, err := os.ReadFile(filepath.Join(clientAddOnPrograms(t), filepath.Base(program)))
+	body, err := os.ReadFile(filepath.Join(clientAddOnPrograms(t, "claude-code"), filepath.Base(program)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,5 +189,5 @@ func TestADeviceKeepsAPinnedRevokedAddOnUntilUnpinned(t *testing.T) {
 	if r := p.dev.cli(t, "ext", "unpin", claudeCodeAddOn); r.code != 0 {
 		t.Fatalf("pluxy ext unpin %s on the device: %s", claudeCodeAddOn, r)
 	}
-	within(t, 60*time.Second, "the device follows the home once unpinned", func() bool { return p.deviceVersion() == "0.2.0" })
+	within(t, 60*time.Second, "the device follows your home once unpinned", func() bool { return p.deviceVersion() == "0.2.0" })
 }

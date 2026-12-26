@@ -157,11 +157,11 @@ func (c *Core) offersStrategy(name string) bool {
 }
 
 var builtinStrategies = []management.Strategy{
-	{ID: route.StrategySoonestReset, Title: "Soonest reset first", Summary: "Spends the limit that resets soonest first, so less of it goes unused."},
-	{ID: route.StrategyRoundRobin, Title: "Take turns", Summary: "Each request goes to the next account in turn."},
-	{ID: route.StrategyFillFirst, Title: "Fill first", Summary: "Uses the first account until it runs out, then the next."},
-	{ID: route.StrategyLeastActive, Title: "Least busy", Summary: "Sends each request to the account serving the fewest requests now."},
-	{ID: route.StrategyWeighted, Title: "Weighted turns", Summary: "Takes turns in proportion to each account's weight."},
+	{ID: route.StrategySoonestReset, Title: "Use the one with most to spare", Summary: "Uses the account with the most quota left for the time until it resets, so less goes unused."},
+	{ID: route.StrategyRoundRobin, Title: "Spread evenly", Summary: "Each request goes to the next account in turn."},
+	{ID: route.StrategyFillFirst, Title: "Use one, then the next", Summary: "Uses the first account until it runs out, then the next."},
+	{ID: route.StrategyLeastActive, Title: "Use the least busy", Summary: "Sends each request to the account serving the fewest requests now."},
+	{ID: route.StrategyWeighted, Title: "Spread by weight", Summary: "Takes turns in proportion to each account's weight."},
 }
 
 func settingsStrategy(name string) string {

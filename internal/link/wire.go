@@ -12,6 +12,8 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+
+	"github.com/stdotwork/pluxy/management"
 )
 
 const (
@@ -23,6 +25,13 @@ const (
 	devicePath      = Prefix + "device"
 	pingEvery       = 30 * time.Second
 	downAfter       = 90 * time.Second
+	pongWithin      = 3 * time.Second
+	pingAnswered    = 15 * time.Second
+	reconnectWithin = 30 * time.Second
+	homeMissedFor   = time.Minute
+	clocksAgree     = time.Minute
+	nudgeEvery      = 5 * time.Second
+	settleFor       = 10 * time.Second
 	requestFor      = 10 * time.Minute
 	defaultOpen     = 10 * time.Minute
 	maxOpen         = time.Hour
@@ -30,6 +39,7 @@ const (
 	pollAtLeast     = time.Second
 	helloWithin     = 10 * time.Second
 	sendWithin      = 10 * time.Second
+	stopWithin      = 500 * time.Millisecond
 	maxPending      = 16
 	maxPendingPer   = 4
 	maxName         = 64
@@ -50,7 +60,10 @@ const (
 	msgLeases   = "leases"
 	msgLeaseAsk = "lease.ask"
 	msgMissing  = "providers.missing"
+	msgInstall  = "providers.install"
 	msgStatus   = "status"
+
+	msgAddresses = "addresses"
 )
 
 type Self struct {
@@ -67,12 +80,16 @@ type message struct {
 	Version string `json:"version,omitempty"`
 	OS      string `json:"os,omitempty"`
 	Reason  string `json:"reason,omitempty"`
+
+	Tells   []string `json:"tells,omitempty"`
+	MovedTo string   `json:"moved_to,omitempty"`
 }
 
 type leasesMessage struct {
 	Type     string            `json:"type"`
 	Accounts []json.RawMessage `json:"accounts"`
 	Keep     []string          `json:"keep,omitempty"`
+	Now      int64             `json:"now,omitempty"`
 }
 
 type leaseAsk struct {
@@ -81,13 +98,26 @@ type leaseAsk struct {
 }
 
 type missingMessage struct {
-	Type       string   `json:"type"`
-	Extensions []string `json:"extensions"`
+	Type       string                       `json:"type"`
+	Extensions []string                     `json:"extensions"`
+	Providers  []management.MissingProvider `json:"providers"`
+}
+
+type addressesMessage struct {
+	Type      string                   `json:"type"`
+	Addresses []management.HomeAddress `json:"addresses"`
+}
+
+func addressesOut(addresses []management.HomeAddress) any {
+	return addressesMessage{Type: msgAddresses, Addresses: addresses}
 }
 
 type peer struct {
 	ws      *websocket.Conn
 	writeMu sync.Mutex
+
+	spend          bool
+	tellsComputers bool
 }
 
 func (p *peer) send(ctx context.Context, m any) error {
@@ -96,6 +126,18 @@ func (p *peer) send(ctx context.Context, m any) error {
 	ctx, cancel := context.WithTimeout(ctx, sendWithin)
 	defer cancel()
 	return wsjson.Write(ctx, p.ws, m)
+}
+
+func waitUntilDone(ctx context.Context, f func()) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		f()
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
 }
 
 type handler func(ctx context.Context, body json.RawMessage) error

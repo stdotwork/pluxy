@@ -1,13 +1,14 @@
 import { useRef, useState } from "preact/hooks";
 import { problem } from "../api";
+import { Icon } from "../icons";
 import { providerName } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Button, type Tone, useKit } from "../ui";
 
 const t = strings("authImport", {
-  title: "Or bring accounts from CLIProxyAPI",
-  ask: "Used CLIProxyAPI? Choose the sign-in files (.json) in its auth folder, and pluxy adds those accounts.",
+  title: "Import from CLIProxyAPI",
+  ask: "Its sign-in files (.json), from its auth folder",
   choose: "Choose files…",
   added: "Added {name} ({provider})",
   leftOut: "Left out, not supported yet: {settings}",
@@ -75,9 +76,14 @@ export function AuthImport() {
   };
   return (
     <section class="auth-import" data-part="auth-import">
-      <h2>{t("title")}</h2>
       <div class="auth-import-row">
-        <p>{t("ask")}</p>
+        <span class="way-icon" aria-hidden="true">
+          <Icon name="upload" size={16} />
+        </span>
+        <p>
+          <strong>{t("title")}</strong>
+          <span class="muted">{t("ask")}</span>
+        </p>
         <Button disabled={busy} busy={busy} onClick={() => input.current?.click()}>
           {t("choose")}
         </Button>

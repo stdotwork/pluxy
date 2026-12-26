@@ -1,0 +1,11 @@
+{
+  "listen": "@@device@@",
+  "client_keys": [
+    "@@device-client-1@@",
+    "@@device-client-2@@"
+  ],
+  "management_key": "@@management@@",
+  "client_key_labels": {
+    "9c7104683400e642e6541482": "Claude Code"
+  }
+}

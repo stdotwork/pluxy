@@ -404,8 +404,7 @@ func (e *Extension) dial(ctx context.Context) (net.Conn, *llm.Error) {
 		return nil, &llm.Error{Code: llm.CodeExtensionUnavailable, Message: fmt.Sprintf("extension %s is not running", e.manifest.ID)}
 	default:
 	}
-	var d net.Dialer
-	conn, err := d.DialContext(ctx, "unix", e.socket)
+	conn, err := e.connect(ctx)
 	if err != nil {
 		if le := e.limitError(ctx); le != nil {
 			return nil, le

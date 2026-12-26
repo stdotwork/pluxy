@@ -22,6 +22,11 @@ func failedTurnFrames(t *testing.T, evs []llm.Event) ([]map[string]any, websocke
 
 func failedTurnFramesIn(t *testing.T, cfg route.Config, evs []llm.Event) ([]map[string]any, websocket.StatusCode) {
 	t.Helper()
+	return failedTurnFramesFor(t, "", cfg, evs)
+}
+
+func failedTurnFramesFor(t *testing.T, userAgent string, cfg route.Config, evs []llm.Event) ([]map[string]any, websocket.StatusCode) {
+	t.Helper()
 	attempt := func(context.Context, string, protocol.Account, llm.Request) route.Stream {
 		return &events{evs: evs}
 	}
@@ -35,7 +40,7 @@ func failedTurnFramesIn(t *testing.T, cfg route.Config, evs []llm.Event) ([]map[
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/v1/responses", &websocket.DialOptions{
-		HTTPHeader: http.Header{"Authorization": {"Bearer k"}}})
+		HTTPHeader: http.Header{"Authorization": {"Bearer k"}, "User-Agent": {userAgent}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,5 +139,62 @@ func TestWebSocketTurnAfterAShortRateLimitGetsResponseFailedInRetryableMode(t *t
 	})
 	if len(frames) != 1 || frames[0]["type"] != "response.failed" {
 		t.Errorf("frames %v, want only response.failed", frameTypes(frames))
+	}
+}
+
+func TestWebSocketTurnDuringALongOutageStopsTheClientUnlessTheModeIsRetryable(t *testing.T) {
+	for mode, want := range map[string]string{route.QuotaUsageLimit: "error", route.QuotaRetryable: "response.failed"} {
+		frames, _ := failedTurnFramesIn(t, route.Config{QuotaResponseMode: mode}, []llm.Event{
+			{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUpstream, Status: 503, Retryable: true, Scope: llm.ScopeEndpoint, RetryAfterMS: time.Hour.Milliseconds(), Message: "maintenance"}},
+		})
+		if len(frames) != 1 || frames[0]["type"] != want {
+			t.Errorf("mode %s: frames %v, want only %s", mode, frames, want)
+		}
+	}
+}
+
+func TestWebSocketTurnRefusedForItsContentTellsTheClientNotToRetry(t *testing.T) {
+	const words = "This request has been flagged for possible cybersecurity risk."
+	frames, _ := failedTurnFrames(t, []llm.Event{
+		{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Model: "m"}},
+		{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeInvalidRequest, Status: http.StatusForbidden, Scope: llm.ScopeRequest, ProviderCode: "cyber_policy", Message: words}},
+	})
+	last := frames[len(frames)-1]
+	e, _ := last["response"].(map[string]any)["error"].(map[string]any)
+	if last["type"] != "response.failed" || e["code"] != "cyber_policy" || e["message"] != words {
+		t.Errorf("last frame %v, want response.failed with the provider's own code and words", last)
+	}
+}
+
+func TestAFailureThatMayBePaidForTwiceStopsEveryResponsesClient(t *testing.T) {
+	lost := &llm.Error{Code: llm.CodeUnavailable, Status: http.StatusServiceUnavailable, Scope: llm.ScopeEndpoint, ProviderCode: llm.ProviderConnectionLost, Message: "lost"}
+	silent := &llm.Error{Code: llm.CodeExtensionTimeout, Status: http.StatusGatewayTimeout, Scope: llm.ScopeEndpoint, Retryable: true, Message: "nothing came"}
+	for _, failure := range []*llm.Error{lost, silent} {
+		evs := []llm.Event{{Type: llm.EventError, Error: failure}}
+		for agent, want := range map[string]int{"": failure.Status, codexUserAgent: http.StatusBadRequest} {
+			frames, _ := failedTurnFramesFor(t, agent, route.Config{}, evs)
+			if len(frames) != 1 || frames[0]["type"] != "error" || frames[0]["status"] != float64(want) {
+				t.Errorf("%s, client %q, WebSocket: frames %v, want one error with status %d", failure.Message, agent, frames, want)
+			}
+			c := newRoutedKeepOpenCore(t, 0, route.Config{}, map[string]func(context.Context) route.Stream{"a": func(context.Context) route.Stream { return &events{evs: evs} }}, "a")
+			if err := c.g.Router.SetAccounts([]route.Account{{ID: "a", Extension: "test-ext"}}, func(_, _ *route.Account) bool { return false }); err != nil {
+				t.Fatal(err)
+			}
+			resp, body := c.streamed(t, "/v1/responses", streamedResponsesBody, agent, nil)
+			if resp.StatusCode != want || !strings.Contains(body, failure.Message) {
+				t.Errorf("%s, client %q, HTTP: status %d, body %s; want %d", failure.Message, agent, resp.StatusCode, body, want)
+			}
+		}
+	}
+}
+
+func TestAnOpenedStreamThatMayBePaidForTwiceStopsCodex(t *testing.T) {
+	openStreamsAfter(t, 20*time.Millisecond)
+	h := newHold()
+	silent := []llm.Event{{Type: llm.EventError, Error: &llm.Error{Code: llm.CodeUnavailable, Status: http.StatusServiceUnavailable, Scope: llm.ScopeEndpoint, ProviderCode: llm.ProviderConnectionLost, Message: "lost"}}}
+	c := newFailoverCore(t, 0, map[string]func(context.Context) route.Stream{"a": heldBy(h, nil, silent)}, "a")
+	_, body := c.streamed(t, "/v1/responses", streamedResponsesBody, codexUserAgent, func() { close(h.release) })
+	if !strings.Contains(body, "event: response.failed\n") || !strings.Contains(body, `"code":"invalid_prompt"`) || !strings.Contains(body, "lost") {
+		t.Errorf("body %q, want response.failed with the code Codex does not retry", body)
 	}
 }

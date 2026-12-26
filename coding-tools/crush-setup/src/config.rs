@@ -1,6 +1,6 @@
 use pluxy_program::Error;
 use pluxy_secret::Secret;
-use pluxy_transactions::{Json, Merge};
+use pluxy_transactions::{sha256_of, Json, Merge};
 use serde_json::{json, Map, Value};
 
 pub const SCHEMA: &str = "https://charm.land/crush.json";
@@ -120,7 +120,7 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, 
     let p = object(&root, &["providers", PROVIDER])?;
     let text = |k: &str| p.and_then(|p| p.get(k)).and_then(Value::as_str);
     let url = text("base_url");
-    let key_set = text("api_key").is_some_and(|k| !k.is_empty());
+    let key = text("api_key").filter(|k| !k.is_empty());
     let large = object(&root, &["models", "large"])?;
     let ours = large.filter(|l| l.get("provider") == Some(&json!(PROVIDER)));
     let model = ours
@@ -135,7 +135,7 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, 
     let state = if p.is_none() {
         "not-configured"
     } else if url_ok
-        && key_set
+        && key.is_some()
         && text("type") == Some(TYPE)
         && p.and_then(|p| p.get("disable")) != Some(&json!(true))
         && model.is_some()
@@ -147,7 +147,8 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, 
     Ok(json!({
         "state": state,
         "base_url": url,
-        "key_set": key_set,
+        "key_set": key.is_some(),
+        "key_sha256": sha256_of(key.map(str::as_bytes)),
         "model": model,
     }))
 }

@@ -48,6 +48,7 @@ var leftOutWords = map[string]string{
 	route.DropNotInStep:        "not in step",
 	route.LeftWeightZero:       "weight 0",
 	route.LeftNotPinned:        "not the named account",
+	route.HeldForOthers:        "kept for others",
 }
 
 var providerOffWords = map[string]string{
@@ -70,6 +71,7 @@ func routeCommand() command {
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.account, "account", "", "answer for a request that names this account, as the X-Pluxy-Account header does: its ID or public ID")
 			fs.StringVar(&o.session, "session", "", "answer for a request of this session, as its session header or body field names it: show the account the session is pinned or bound to and try it first")
+			fs.StringVar(&o.forKey, "for", "", "answer for the requests of this tool or client key: a tool such as codex, or a key's ID")
 		},
 		run: runRoute}
 }
@@ -81,6 +83,9 @@ func runRoute(x *invocation) error {
 	}
 	if x.opts.session != "" {
 		q.Set("session", x.opts.session)
+	}
+	if x.opts.forKey != "" {
+		q.Set("key", x.opts.forKey)
 	}
 	var r management.RouteReply
 	noAccount := func() bool {
@@ -104,11 +109,15 @@ func runRoute(x *invocation) error {
 }
 
 func printRoute(x *invocation, r management.RouteReply) {
+	if k := r.Key; k != nil && k.Ended {
+		x.printf("the key %s ended on %s, so pluxy refuses its requests\n\n", x.cell(cmp.Or(k.Label, k.ID)), k.EndsAt.Local().Format(time.DateTime))
+	}
 	if r.Virtual != "" && len(r.Chain) == 0 {
 		x.printf("%s is a virtual model: %s chooses the real model for each request when it arrives\n", x.cell(r.Model), x.cell(r.Virtual))
-		printSession(x, r)
+		printSession(x, r, routeNames(r))
 		return
 	}
+	names := routeNames(r)
 	chain := len(r.Chain) > 0
 	switch {
 	case r.Virtual != "" && r.Fallback:
@@ -126,9 +135,9 @@ func printRoute(x *invocation, r management.RouteReply) {
 		x.printf("%s picks among the first group when the request arrives; without it pluxy uses this order\n", x.cell(r.DecidedBy))
 	}
 	if r.Pin != "" {
-		x.printf("the request names account %s, so no other account is tried\n", x.cell(r.Pin))
+		x.printf("the request names account %s, so no other account is tried\n", x.cell(x.said(names, r.Pin)))
 	}
-	printSession(x, r)
+	printSession(x, r, names)
 	if chain || decided || r.Pin != "" || r.Session != "" {
 		x.printf("\n")
 	}
@@ -147,21 +156,38 @@ func printRoute(x *invocation, r management.RouteReply) {
 			x.printf("a conversation already under way stays on its account\n")
 		}
 	}
-	printRouteLeftOut(x, r, chain)
+	printRouteLeftOut(x, r, chain, names)
 	printProvidersOff(x, r.ProvidersOff)
 }
 
-func printSession(x *invocation, r management.RouteReply) {
+func routeNames(r management.RouteReply) map[string]string {
+	var accounts []namedAccount
+	for _, s := range r.Order {
+		accounts = append(accounts, namedAccount{s.ID, s.Name, s.Provider})
+	}
+	for _, l := range r.LeftOut {
+		accounts = append(accounts, namedAccount{l.ID, l.Name, l.Provider})
+	}
+	if p := r.SessionPin; p != nil {
+		accounts = append(accounts, namedAccount{id: p.ID, name: p.Name})
+	}
+	if b := r.Bound; b != nil {
+		accounts = append(accounts, namedAccount{id: b.ID, name: b.Name})
+	}
+	return distinctNames(accounts)
+}
+
+func printSession(x *invocation, r management.RouteReply, names map[string]string) {
 	switch p := r.SessionPin; {
 	case p == nil:
 	case p.Applies:
-		x.printf("session %s is pinned to %s until %s, so no other account is tried\n", x.cell(r.Session), x.cell(cmp.Or(p.Name, p.ID)), p.Expires.Local().Format(time.DateTime))
+		x.printf("session %s is pinned to %s until %s, so no other account is tried\n", x.cell(r.Session), x.cell(names[p.ID]), p.Expires.Local().Format(time.DateTime))
 	default:
 		why := "which does not serve " + x.cell(r.Model)
 		if i := slices.IndexFunc(r.ProvidersOff, func(o route.ProviderOff) bool { return slices.Contains(o.Accounts, p.ID) }); i >= 0 {
 			why = "whose provider is " + x.cell(cmp.Or(providerOffWords[r.ProvidersOff[i].State], r.ProvidersOff[i].State))
 		}
-		x.printf("session %s is pinned to %s, %s, so the pin does not apply to it\n", x.cell(r.Session), x.cell(cmp.Or(p.Name, p.ID)), why)
+		x.printf("session %s is pinned to %s, %s, so the pin does not apply to it\n", x.cell(r.Session), x.cell(names[p.ID]), why)
 	}
 	switch b := r.Bound; {
 	case r.Session == "":
@@ -170,11 +196,11 @@ func printSession(x *invocation, r management.RouteReply) {
 	case b == nil:
 		x.printf("session %s is bound to no account for %s\n", x.cell(r.Session), x.cell(r.Model))
 	case len(r.Chain) == 0 && r.Virtual != "":
-		x.printf("session %s is bound to %s (%s) until %s\n", x.cell(r.Session), x.cell(cmp.Or(b.Name, b.ID)), x.cell(b.Model), b.Expires.Local().Format(time.DateTime))
+		x.printf("session %s is bound to %s (%s) until %s\n", x.cell(r.Session), x.cell(names[b.ID]), x.cell(b.Model), b.Expires.Local().Format(time.DateTime))
 	case len(r.Order) > 0 && r.Order[0].ID == b.ID:
-		x.printf("session %s is bound to %s (%s) until %s, so it is tried first\n", x.cell(r.Session), x.cell(cmp.Or(b.Name, b.ID)), x.cell(b.Model), b.Expires.Local().Format(time.DateTime))
+		x.printf("session %s is bound to %s (%s) until %s, so it is tried first\n", x.cell(r.Session), x.cell(names[b.ID]), x.cell(b.Model), b.Expires.Local().Format(time.DateTime))
 	default:
-		x.printf("session %s is bound to %s (%s) until %s, which cannot take the request now\n", x.cell(r.Session), x.cell(cmp.Or(b.Name, b.ID)), x.cell(b.Model), b.Expires.Local().Format(time.DateTime))
+		x.printf("session %s is bound to %s (%s) until %s, which cannot take the request now\n", x.cell(r.Session), x.cell(names[b.ID]), x.cell(b.Model), b.Expires.Local().Format(time.DateTime))
 	}
 }
 
@@ -193,6 +219,10 @@ func routeHead(chain bool, cells ...string) []string {
 }
 
 func printRouteOrder(x *invocation, order []route.PlanStep, strategy string, chain bool) {
+	if x.screen().drawn() {
+		drawRouteOrder(x, order, strategy, chain)
+		return
+	}
 	ranked := slices.ContainsFunc(order, func(s route.PlanStep) bool { return s.Rank != nil })
 	noted := slices.ContainsFunc(order, func(s route.PlanStep) bool { return s.Check || s.Extension != nil })
 	head := routeHead(chain, "TRY", "NAME", "PROVIDER", "MODEL", "WHY", "QUOTA")
@@ -287,26 +317,30 @@ func routeNote(s route.PlanStep) string {
 	return dash(strings.Join(notes, "; "))
 }
 
-func printRouteLeftOut(x *invocation, r management.RouteReply, chain bool) {
+func printRouteLeftOut(x *invocation, r management.RouteReply, chain bool, names map[string]string) {
 	if len(r.LeftOut) == 0 {
 		return
 	}
-	x.printf("\nleft out:\n")
+	drawn := x.screen().drawn()
+	if !drawn {
+		x.printf("\nleft out:\n")
+	}
 	rows := [][]string{routeHead(chain, "NAME", "PROVIDER", "REASON", "UNTIL", "DETAIL")}
 	var notOffering []string
 	for _, l := range r.LeftOut {
-		name := cmp.Or(l.Name, l.ID)
 		if l.Reason == route.MissNotOffered {
-			notOffering = append(notOffering, name)
+			notOffering = append(notOffering, names[l.ID])
 			continue
 		}
 		until := "-"
 		if l.Until != nil {
 			until = l.Until.Local().Format(time.DateTime)
 		}
-		rows = append(rows, stepRow(chain, l.Step, name, dash(l.Provider), leftOutWord(l), until, dash(l.Why)))
+		rows = append(rows, stepRow(chain, l.Step, cmp.Or(l.Name, l.ID), dash(l.Provider), leftOutWord(l), until, dash(l.Why)))
 	}
-	if len(rows) > 1 {
+	if drawn {
+		drawRouteLeftOut(x, r.LeftOut, chain)
+	} else if len(rows) > 1 {
 		x.table(rows)
 	}
 	if len(notOffering) == 0 {

@@ -270,7 +270,7 @@ func TestThinkingLevelsAndSummary(t *testing.T) {
 			{"none without effort", "gemini-3-flash-preview", "", `{"summary":"none"}`, `{"includeThoughts":false}`, false, false},
 			{"null without effort", "gemini-3-flash-preview", "", `{"summary":null}`, `{"includeThoughts":false}`, false, false},
 			{"generate_summary omitted", "gemini-2.5-pro", "low", `{"generate_summary":"none"}`, `{"includeThoughts":false,"thinkingBudget":1024}`, false, false},
-			{"non-thinking model untouched", "gemini-corpus", "", `{"summary":"auto"}`, ``, true, false},
+			{"non-thinking model untouched", "gemini-2.0-flash", "", `{"summary":"auto"}`, ``, true, false},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				req := llm.Request{

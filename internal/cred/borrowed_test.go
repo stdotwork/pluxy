@@ -201,3 +201,77 @@ func TestAskAgainAsksAboutLeasesStillRefused(t *testing.T) {
 		t.Fatalf("asked again about %q, want [work]", got)
 	}
 }
+
+func TestOnlyALeaseThatRanOutNudgesTheHome(t *testing.T) {
+	m, _ := linkedManager(t, "home-1", &fakeProvider{}, Options{})
+	now := fixedClock(m)
+	for id, expires := range map[string]time.Time{"fresh": now.Add(time.Hour), "lapsed": now.Add(time.Minute)} {
+		if _, err := m.PutLeased("home-1", lease(id, "token-"+id, expires)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, _, e := m.Credential(context.Background(), provID, "lapsed"); e == nil {
+		t.Fatal("a lease that ran out gave its token before anything listens for it")
+	}
+	nudges := 0
+	m.OnLeaseRanOut(func() { nudges++ })
+	for _, tc := range []struct {
+		name string
+		meet func()
+		want int
+	}{
+		{"a request reads a fresh lease", func() { _, _, _ = m.Credential(context.Background(), provID, "fresh") }, 0},
+		{"routing holds a fresh lease", func() { m.LeaseWanted("fresh") }, 0},
+		{"routing holds an account that is gone", func() { m.LeaseWanted("gone") }, 0},
+		{"a request reads a lease that ran out", func() { _, _, _ = m.Credential(context.Background(), provID, "lapsed") }, 1},
+		{"routing holds a lease that ran out", func() { m.LeaseWanted("lapsed") }, 1},
+	} {
+		nudges = 0
+		if tc.meet(); nudges != tc.want {
+			t.Errorf("%s: %d nudges, want %d", tc.name, nudges, tc.want)
+		}
+	}
+}
+
+func TestARequestWaitsForTheLeaseItsHomeIsAboutToSend(t *testing.T) {
+	t.Parallel()
+	m, _ := linkedManager(t, "home-1", &fakeProvider{}, Options{})
+	now := fixedClock(m)
+	if _, err := m.PutLeased("home-1", lease("work", "token-1", now.Add(time.Minute))); err != nil {
+		t.Fatal(err)
+	}
+	m.OnLeaseAwaited(func() bool { return true })
+	sent := make(chan error, 1)
+	time.AfterFunc(300*time.Millisecond, func() {
+		_, err := m.PutLeased("home-1", lease("work", "token-2", now.Add(time.Hour)))
+		sent <- err
+	})
+	start := time.Now()
+	if !m.AwaitLease(t.Context(), []string{"work"}) {
+		t.Fatal("the wait ended without the lease the home sent")
+	}
+	if took := time.Since(start); took < 200*time.Millisecond || took > leaseWait/2 {
+		t.Fatalf("waited %s for a lease sent after 300ms", took)
+	}
+	if err := <-sent; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestARequestStopsWaitingOnceTheHomeCannotAnswer(t *testing.T) {
+	t.Parallel()
+	m, _ := linkedManager(t, "home-1", &fakeProvider{}, Options{})
+	now := fixedClock(m)
+	if _, err := m.PutLeased("home-1", lease("work", "token-1", now.Add(time.Minute))); err != nil {
+		t.Fatal(err)
+	}
+	asked := 0
+	m.OnLeaseAwaited(func() bool { asked++; return asked < 3 })
+	start := time.Now()
+	if m.AwaitLease(t.Context(), []string{"work"}) {
+		t.Fatal("a lease that ran out counted as a new one")
+	}
+	if took := time.Since(start); took > leaseWait/2 {
+		t.Fatalf("waited %s for a home known to be away", took)
+	}
+}

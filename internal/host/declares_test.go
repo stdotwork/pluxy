@@ -54,6 +54,15 @@ func TestDeclaredClearsWhatProtocolBelow47CannotCarry(t *testing.T) {
 	}
 }
 
+func TestDeclaredClearsHeadersWithReplyBelow74(t *testing.T) {
+	t.Parallel()
+	for minor, want := range map[int]bool{protocol.HeadersWithReplyMinor - 1: false, protocol.HeadersWithReplyMinor: true} {
+		if got := declared(protocol.Info{ProtocolMinor: minor, HeadersWithReply: true}).HeadersWithReply; got != want {
+			t.Errorf("minor %d: headers_with_reply is %v, want %v", minor, got, want)
+		}
+	}
+}
+
 func TestDeclaredClearsTheCredentialShapeBelow54(t *testing.T) {
 	t.Parallel()
 	if got := declared(declaringInfo(protocol.CredentialShapeMinor - 1)); got.Credential != nil || got.Catalogue == nil {
@@ -176,6 +185,15 @@ func TestPayloadChannelIsTheDeclaredOneOrTheLastPartOfTheID(t *testing.T) {
 	} {
 		if got := payloadFrom(t, c.id, c.channel) != nil; got != c.matches {
 			t.Errorf("%s: rules selected = %v, want %v", c.name, got, c.matches)
+		}
+	}
+}
+
+func TestDeclaredClearsTheKeyEndpointFormatsBelow76(t *testing.T) {
+	t.Parallel()
+	for minor, want := range map[int]int{protocol.KeyEndpointFormatsMinor - 1: 0, protocol.KeyEndpointFormatsMinor: 1} {
+		if got := declared(protocol.Info{ProtocolMinor: minor, KeyEndpointFormats: []string{"openai.rest"}}).KeyEndpointFormats; len(got) != want {
+			t.Errorf("minor %d: key_endpoint_formats is %v, want %d", minor, got, want)
 		}
 	}
 }

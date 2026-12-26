@@ -9,8 +9,11 @@ import (
 )
 
 type openReply struct {
-	w     http.ResponseWriter
-	every time.Duration
+	w      http.ResponseWriter
+	first  time.Duration
+	every  time.Duration
+	filler string
+	opened func(http.Header)
 
 	header http.Header
 
@@ -22,9 +25,26 @@ type openReply struct {
 }
 
 func keepOpen(w http.ResponseWriter, every time.Duration) *openReply {
-	o := &openReply{w: w, every: every, header: w.Header().Clone()}
+	o := &openReply{w: w, first: every, every: every, filler: "\n", header: w.Header().Clone(),
+		opened: func(h http.Header) { h.Set("Content-Type", "application/json") }}
 	o.keepAlive(true)
 	return o
+}
+
+func keepStreamOpen(w http.ResponseWriter, filler string, opened func(http.Header)) *openReply {
+	o := &openReply{w: w, first: streamOpensAfter, every: keepAliveAfter, filler: filler, header: w.Header().Clone(), opened: opened}
+	o.keepAlive(true)
+	return o
+}
+
+func (o *openReply) Unwrap() http.ResponseWriter { return o.w }
+
+func (o *openReply) claim() (opened bool) {
+	if o == nil {
+		return false
+	}
+	o.stop()
+	return o.sentOK()
 }
 
 func (o *openReply) keepAlive(on bool) {
@@ -43,7 +63,7 @@ func (o *openReply) keepAlive(on bool) {
 	}
 	if on {
 		armed := o.armed
-		o.timer = time.AfterFunc(o.every, func() { o.fill(armed) })
+		o.timer = time.AfterFunc(o.first, func() { o.fill(armed) })
 	}
 }
 
@@ -97,10 +117,10 @@ func (o *openReply) fill(armed int) {
 	}
 	if !o.committed {
 		o.committed = true
-		o.w.Header().Set("Content-Type", "application/json")
+		o.opened(o.w.Header())
 		o.w.WriteHeader(http.StatusOK)
 	}
-	if _, err := io.WriteString(o.w, "\n"); err != nil {
+	if _, err := io.WriteString(o.w, o.filler); err != nil {
 		return
 	}
 	if http.NewResponseController(o.w).Flush() != nil {

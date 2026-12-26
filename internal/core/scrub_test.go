@@ -3,6 +3,7 @@ package core
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,7 +12,9 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/internal/route"
+	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/management"
+	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
@@ -126,5 +129,104 @@ func TestLoadedRoutingStateLosesTheAccountsOwnKeyInViewAndFile(t *testing.T) {
 			t.Fatalf("saved routing state still holds the key: %s", b)
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestAnUpstreamErrorThatQuotesAClientKeyIsKeptAndServedWithoutIt(t *testing.T) {
+	const key = "HYSQT4KJWMXO2RBNDV7EPLZC5U"
+	logged := captureCoreLog(t)
+	r := startEchoCore(t, func(doc map[string]any) {
+		doc["client_keys"] = []string{"fake-client-key-1", key, "7351", "none", "test"}
+		account := doc["extension"].(map[string]any)["accounts"].([]any)[0].(map[string]any)
+		account["models"] = []string{"quoting"}
+	})
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions",
+		strings.NewReader(`{"model":"quoting","messages":[{"role":"user","content":"my settings file says `+key+` here"}]}`))
+	req.Header.Set("Authorization", "Bearer fake-client-key-1")
+	req.Header.Set("Content-Type", "application/json")
+	reply := httptest.NewRecorder()
+	r.handler.ServeHTTP(reply, req)
+	if reply.Code != http.StatusTooManyRequests {
+		t.Fatalf("chat = %d %s", reply.Code, reply.Body)
+	}
+
+	served := func(path string) string {
+		return manageCall(t, r.core.Management(), http.MethodGet, path, "").Body.String()
+	}
+	for where, text := range map[string]string{
+		"core's log":        logged.String(),
+		"the client reply":  reply.Body.String(),
+		"GET /usage/events": served("/usage/events"),
+		"GET /usage/export": served("/usage/export"),
+		"GET /accounts":     served("/accounts"),
+	} {
+		if strings.Contains(text, key) {
+			t.Errorf("%s holds the client key: %s", where, text)
+		}
+		if !strings.Contains(text, "my settings file says [redacted] here") || !strings.Contains(text, "7351 tokens ") || !strings.Contains(text, " 1000 maximum for model test: ") {
+			t.Errorf("%s lost the provider's words: %s", where, text)
+		}
+	}
+
+	g, release := r.core.Acquire()
+	defer release()
+	s := g.Attempt(t.Context(), echoFakeID, protocol.Account{ID: "a"}, llm.Request{Model: "quoting", Items: []llm.Item{{Type: llm.ItemMessage, Role: "user", Content: []llm.Part{{Type: "text", Text: key}}}}})
+	defer s.Close()
+	ev := s.Next()
+	if ev.Error == nil {
+		t.Fatalf("event = %+v, want the upstream's error", ev)
+	}
+	raw := string(ev.Error.Raw)
+	if strings.Contains(raw, key) || !strings.Contains(raw, "[redacted]") || !strings.Contains(raw, `"type":"none"`) || !strings.Contains(raw, `"code":7351`) || !strings.Contains(raw, "model test cannot read") {
+		t.Errorf("raw error = %s, want it without the client key and otherwise as written", raw)
+	}
+}
+
+func TestErrorsKeepWordsThatAreAlsoAShortKeyInTheConfig(t *testing.T) {
+	cfg := &server.Config{ClientKeys: []string{"opencode", "your-api-key-1", "0a1b2c3d4e5f6071"},
+		Extensions: map[string]server.ExtensionConfig{"acme/local": {Accounts: []server.Account{{ID: "a",
+			Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "localhost"},
+			Headers:    map[string]string{"X-Gateway-Token": "claude-code"}},
+			{ID: "b", Credential: &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "QWERTYASDFGHZXCVBN"}}}}}}
+	e := newErrorSecrets(configSecrets(cfg, "", func(string) *protocol.CredentialShape { return nil }))
+	const ordinary = "beta claude-code-20250219 refused by opencode.ai through localhost:11434, see your-api-key-1"
+	if got := errorText(e, ordinary); got != ordinary {
+		t.Errorf("short keys changed the error: %q", got)
+	}
+	if got := errorText(e, "keys 0a1b2c3d4e5f6071 and QWERTYASDFGHZXCVBN"); got != "keys [redacted] and [redacted]" {
+		t.Errorf("long keys stay in the error: %q", got)
+	}
+}
+
+func errorText(e *errorSecrets, message string) string {
+	return e.clean(llm.Event{Type: llm.EventError, Error: &llm.Error{Message: message}}).Error.Message
+}
+
+func TestAKeyThatTheLimitOnAnUpstreamsMessageCutsIsGoneToo(t *testing.T) {
+	const key = "HYSQT4KJWMXO2RBNDV7EPLZC5U"
+	e := newErrorSecrets([]*protocol.Credential{{Kind: protocol.CredentialAPIKey, APIKey: key}})
+	for _, seen := range []int{4, 5, 13, 25} {
+		before := strings.Repeat("x ", (sdk.MaxUpstreamText-seen)/2) + strings.Repeat("y", (sdk.MaxUpstreamText-seen)%2)
+		said := sdk.UpstreamText(before + key + " and more text")
+		if !strings.HasSuffix(said, key[:seen]+"…") {
+			t.Fatalf("the message ends in %q, want it cut after %d characters of the key", said[len(said)-40:], seen)
+		}
+		if got := errorText(e, said); !strings.HasSuffix(got, "[redacted]…") || strings.Contains(got, key[:4]) {
+			t.Errorf("with %d characters of the key the message ends in %q, want them gone", seen, got[len(got)-40:])
+		}
+	}
+	if got := errorText(e, "HYS… and HYSTERIA… stay"); got != "HYS… and HYSTERIA… stay" {
+		t.Errorf("words that are no start of the key changed: %q", got)
+	}
+}
+
+func TestALongKeyWithAShortPartIsGoneFromErrorsAsAWhole(t *testing.T) {
+	for _, key := range []string{"alice:0123456789ab", "team-laptop:K8dh3kd9fk2l", "pluxy$K8dh3kd9fk2l", "K8dh3kd9fk2lQQ=abcd"} {
+		e := newErrorSecrets([]*protocol.Credential{{Kind: protocol.CredentialAPIKey, APIKey: key}})
+		raw, _ := json.Marshal(map[string]string{"message": "cannot read " + key + " here"})
+		ev := e.clean(llm.Event{Type: llm.EventError, Error: &llm.Error{Message: "cannot read " + key + " by alice abcd", Raw: raw}})
+		if ev.Error.Message != "cannot read [redacted] by alice abcd" || string(ev.Error.Raw) != `{"message":"cannot read [redacted] here"}` {
+			t.Errorf("%s: message %q, raw %s; want the key gone and its short parts left alone", key, ev.Error.Message, ev.Error.Raw)
+		}
 	}
 }

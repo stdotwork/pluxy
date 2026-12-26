@@ -527,6 +527,7 @@ type StreamDecoder struct {
 	items     map[int]int
 	sigs      map[int]*strings.Builder
 	textLens  map[int]int
+	unsent    map[int]json.RawMessage
 	citations map[int][]llm.Citation
 	sources   []llm.Source
 	seenSrc   map[string]bool
@@ -549,6 +550,7 @@ func NewStreamDecoder() *StreamDecoder {
 		items:     map[int]int{},
 		sigs:      map[int]*strings.Builder{},
 		textLens:  map[int]int{},
+		unsent:    map[int]json.RawMessage{},
 		citations: map[int][]llm.Citation{},
 		seenSrc:   map[string]bool{},
 		codeBlock: map[int]*pendingCall{},
@@ -556,6 +558,16 @@ func NewStreamDecoder() *StreamDecoder {
 		codeCalls: map[string]decodedCodeCall{},
 		codeDone:  map[string]bool{},
 	}
+}
+
+func (d *StreamDecoder) sendInput(out []llm.Event, idx int) []llm.Event {
+	input, unsent := d.unsent[idx]
+	if !unsent {
+		return out
+	}
+	delete(d.unsent, idx)
+	args, _ := compactJSON(input)
+	return append(out, llm.Event{Type: llm.EventToolInputDelta, Index: idx, Delta: args})
 }
 
 func (d *StreamDecoder) closeAll(out []llm.Event) []llm.Event {
@@ -571,7 +583,7 @@ func (d *StreamDecoder) closeAll(out []llm.Event) []llm.Event {
 		}
 		delete(d.citations, idx)
 		delete(d.textLens, idx)
-		out = append(out, end)
+		out = append(d.sendInput(out, idx), end)
 	}
 	clear(d.items)
 	return out
@@ -666,6 +678,7 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 		start := llm.ItemStart{Kind: kind}
 		if kind == llm.ItemToolCall {
 			start.CallID, start.Name = b.ID, b.Name
+			d.unsent[idx] = b.Input
 		}
 		out = append(out, llm.Event{Type: llm.EventItemStart, Index: idx, Item: &start, Raw: raw})
 		switch {
@@ -701,6 +714,9 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 		case "thinking_delta":
 			return append(out, llm.Event{Type: llm.EventReasoningDelta, Index: idx, Delta: ev.Delta.Thinking, Raw: raw}), nil
 		case "input_json_delta":
+			if ev.Delta.PartialJSON != "" {
+				delete(d.unsent, idx)
+			}
 			return append(out, llm.Event{Type: llm.EventToolInputDelta, Index: idx, Delta: ev.Delta.PartialJSON, Raw: raw}), nil
 		}
 		if ev.Delta.Type == "citations_delta" {
@@ -758,7 +774,7 @@ func (d *StreamDecoder) Decode(data []byte) ([]llm.Event, error) {
 		}
 		delete(d.citations, idx)
 		delete(d.textLens, idx)
-		return append(out, end), nil
+		return append(d.sendInput(out, idx), end), nil
 	case "message_delta":
 		if ev.Delta != nil && ev.Delta.StopReason != "" {
 			d.stop = ev.Delta.StopReason

@@ -176,6 +176,10 @@ func (s *Store) Import(events []Event) (ImportResult, error) {
 	s.Flush()
 	var fresh []Event
 	for _, day := range slices.Sorted(maps.Keys(byDay)) {
+		if s.onlySummary(day) {
+			res.TooOld += len(byDay[day])
+			continue
+		}
 		seen := map[[sha256.Size]byte]bool{}
 		if err := readDayFile(filepath.Join(s.dir, day+daySuffix), func(e Event) { seen[recordKey(e)] = true }); err != nil {
 			return res, err

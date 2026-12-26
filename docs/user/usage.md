@@ -1,0 +1,263 @@
+# Usage, costs and logs
+
+pluxy records every request it serves: the model, the account, the client key, tokens, time to first
+token, cost and, for a failed request, the error the client got. The web panel shows the same
+records on its Usage and Requests pages.
+
+## See totals
+
+```bash
+pluxy usage
+pluxy usage --by account --since 7d
+pluxy usage --by key --model claude-sonnet-4-6
+```
+
+`--by` breaks the totals down by `model` (the default), `account`, `key`, `provider` or `device`.
+`--since` takes an RFC 3339 time or a duration such as `24h` or `7d`.
+
+In the panel, **Usage** answers who used what, when and what it cost:
+
+- Pick a day, 7, 30 or 90 days, and what to count: requests, tokens, **Paid per use**
+  (API keys), **Covered by plans** (what your subscriptions would have cost at API prices, not billed), or
+  failures. The chart breaks it down by tool, account, model, provider or computer.
+- The dashed line is the time before, on the same weekdays: the week before for 7 days, 5 weeks
+  earlier for 30 and 13 weeks earlier for 90. **What changed most** ranks the largest moves against it.
+  Both appear once pluxy has kept usage for that long; `usage.keep_days` below sets how long it keeps.
+- Click a name to show only that tool, account, model, provider or computer.
+- **Will it last until reset?** shows [estimates](accounts.md) for accounts in the results, with
+  limits likely to run out first at the top. Each estimate uses the account’s recent pace across
+  all tools, even when you filter by tool. Select a limit to see its history in Accounts.
+- Click a day, a part of its column or an hour in **When you work** to see the requests behind it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/usage-dark.webp">
+  <img alt="The Usage page: requests, tokens and cost over 7 days, by tool" src="../assets/screens/usage-light.webp" width="100%">
+</picture>
+
+Amounts marked `≈` are worked out from token prices, not read from a bill.
+
+## Check yesterday’s costs
+
+Choose **Yesterday’s costs** on Overview or Usage. You’ll see the model with the largest increase
+in paid costs and the hour with the most spending. If spending fell or prices are missing,
+pluxy shows the model with the largest known cost instead. Choose **See the model’s requests**
+to inspect the requests for that day. Subscription estimates stay separate.
+
+## Spend limits
+
+In **Usage**, choose **Add limit**. Select a client key to cover paid requests made with that key,
+or an API account to cover requests from every tool using it. Enter a US dollar amount and choose
+**Daily** or **Monthly**. You can set both for the same key or account.
+
+- **Warn** sends an [alert](settings.md#alerts) and lets requests continue.
+- **Stop** also leaves that account or key out of new paid requests. A subscription or another
+  eligible account can still serve them. If the limit prevents pluxy from serving a request, the
+  tool gets HTTP 429 with `spend_limit`.
+
+Choose **Save limit**. The amount starts with priced requests still in the current period’s history.
+Daily limits reset at midnight UTC and monthly limits at midnight UTC on the first of the month.
+The reset time on the page is local. Edit the limit to change the amount or switch to **Warn**.
+
+### What Stop reserves
+
+pluxy sets aside an estimate before sending a paid request. It checks both the account and the
+client key. In **Usage** or `pluxy spending`, **reserved** is money held for requests that have
+not settled. Each new request must fit after those holds and the recorded spend. When a reply
+reports usage, the recorded cost replaces the hold. A cancellation releases it. If a successful
+request never reports usage, or a device never gets to send its record, the estimate stays held
+until reset.
+
+For example, with $0.20 left, only two requests estimated at $0.10 each can start together.
+If they cost $0.002 each, $0.196 is available afterwards. If both cost $0.12, you go $0.04
+over. For requests started under the same limit, the overrun can be as large as the sum of
+the amounts by which actual costs exceed their reservations. There’s no fixed dollar maximum
+when a provider can charge for work it didn’t describe in advance.
+
+The estimate allows one input token per byte of the request and the requested maximum output
+per candidate, or 4,096 output tokens if omitted. pluxy uses the highest applicable cache rate.
+Web searches reserve the specified maximum number of calls or one if unspecified. Repeated
+tool calls, extra context from the provider and longer replies can cost more. Set an explicit
+output limit for tighter control. Stop refuses a paid request without a known model or tier
+price or when usage recording is off.
+
+Set a shared limit on the [home](devices.md). Once the rule has synced, the device needs the
+home’s approval before starting a covered request. Update all computers together and use the
+same prices on each one. Older devices and requests already underway when you add a limit
+can still incur charges without a reservation.
+
+Run `pluxy spending` to check what each limit has left and when it resets. For scripts,
+`pluxy spending --json` includes the revision needed to [replace the limits](../reference/management-api.md#spend-limits).
+
+## What requests cost
+
+In **Accounts**, open an account and look under **Models it serves**. Each model lists the
+input and output prices per million tokens, any separate rates and the source, or why there’s no
+price. For a local model you know is free, set both prices to zero.
+
+A cost reported by the provider takes precedence. Otherwise pluxy uses a price you set, then the
+models.dev catalogue, refreshed once a day, and every hour while a model you use has no price there yet.
+An OpenAI-compatible endpoint may charge a different price from OpenAI for the same name, so it
+needs a reported cost or your own rates.
+
+- **Spent** (`COST` in a pipe) includes API keys, Vertex service accounts and paid extra usage when the provider’s quota reading shows the plan has run out.
+- **Covered** (`SUB AT API PRICES`) is what requests on subscriptions would have cost at the provider's API prices.
+  Your subscription did not charge it.
+- `no known price` or `no price` means pluxy has no price for the model.
+
+Open a request for the applied rates. For example, a Claude Sonnet 4.6 request with 4,000
+ordinary input tokens, 10,000 cache reads, 4,000 five-minute writes, 2,000 one-hour writes,
+1,000 output tokens and two web searches costs an estimated $0.077. The [provider
+rates](https://platform.claude.com/docs/en/about-claude/pricing) give $0.012 + $0.003 +
+$0.015 + $0.012 + $0.015 + $0.020. The 2,000 long writes are part of the 6,000 writes.
+
+The [pricing checks](../internals/pricing.md) list the other examples and where an estimate
+can be incomplete.
+
+To price a model the catalogue does not know, such as one on an OpenAI-compatible service, set your
+own price in US dollars per million tokens. It applies to requests recorded from then on.
+
+```bash
+pluxy settings set models.prices='{"my-model": {"input": 2, "output": 8}}'
+```
+
+[config.md](../reference/config.md#models) lists the price fields.
+
+## Find a request
+
+```bash
+pluxy requests                 # what runs now, and the last few
+pluxy history --last 20
+pluxy why                      # the last one that failed
+pluxy why 414                  # one of them, by its number in the list
+pluxy why claude-sonnet-5-5    # the last one for a model
+pluxy usage events --error-code rate_limit --since 1h
+```
+
+`pluxy why` says which accounts a request tried and how each ended, why pluxy chose the one that
+answered, which accounts it left out, and what to do about a failure.
+
+In a pipe, each row of `usage events` (`history` for short) has the request's trace ID (`TRACE`), the same ID that replies carry in a header and that
+the panel shows. A failed request shows the error the client was sent and, when the client was told
+to wait, when to try again.
+
+**Requests** in the panel starts with what runs now: the tool, the model, what the request waits on and
+for how long, with **Cancel** beside it. The dot turns amber when a request has waited 20 seconds for its
+first word, or when nothing has come from the provider for 30.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/requests-dark.webp">
+  <img alt="The Requests page: a chart of answered and failed requests above the list" src="../assets/screens/requests-light.webp" width="100%">
+</picture>
+
+Below that, narrow the list to **Failed** or **Slow** requests (20 seconds or longer until the first word),
+to today, 7 or 30 days, or to one tool, computer, account, model or provider. The chart shows the same
+requests over time: press a day to see its hours, and an hour to see only its requests. **Failed** groups
+the failures by cause, and says what to do about each. The arrow keys or `J` and `K` move through the
+list, and `Enter` opens a request beside it.
+
+Open a request to see what happened to it: each account pluxy tried, how
+long it took and what it came to, when the first word arrived, and why pluxy chose the account that
+answered.
+
+To see a logged request in full, open **Request logs** on Requests, or give its trace ID:
+
+```bash
+pluxy log request <trace>
+```
+
+pluxy writes a log file for every request that failed at an account. A request it refused without
+trying one, such as while every account rests, has only a line in core's log. To log every request, turn
+on request logs:
+
+```bash
+pluxy settings set logs.request_log=true
+```
+
+A request log holds the prompt and the reply, so it can contain anything you sent. pluxy removes
+the keys and tokens it knows of before writing it.
+
+## Watch live
+
+Overview in the panel says how many accounts are ready, what each AI service has left and when it resets, and
+marks the accounts answering right now. The list at the bottom says what each request is doing: waiting on a provider and for how long,
+being answered by an account, or gone quiet.
+
+```bash
+pluxy events --type request.finished
+pluxy request list
+```
+
+`pluxy events` prints each event as it happens (requests starting and finishing, accounts changing
+state, quota readings, config changes) until Ctrl-C. `pluxy request list` shows the requests core is
+serving now, and `pluxy request cancel <trace>` stops one. `uploading 45%` means the request is still
+going out over your internet connection. When that takes more than 10 seconds, pluxy says that your
+upload link is full, in the list, in `pluxy status` and as a notification: such requests are slow,
+but pluxy does not give them up while they move. `waiting` means the provider has not started
+its reply, and `quiet 40s` that nothing has come from it for that long. A provider that stays quiet before
+its reply is given up after a minute when another account can take the request, or after 3 when it is
+one that answers only once it has thought, such as Gemini. When no other account can, pluxy waits 5
+minutes. That includes a paid account with only other paid accounts beside it
+([no answer from a paid account](routing.md#when-an-account-fails)). Large requests get up to a few
+minutes more. `routing.timeouts.header_ms` sets one limit for all.
+
+## Core's log
+
+Core logs to standard error. To also keep it in a file, `logs/main.log` beside the config:
+
+```bash
+pluxy settings set logs.to_file=true
+pluxy logs                     # the last 50 lines
+pluxy logs -f                  # and new ones as they come
+pluxy logs --problems          # only errors and warnings
+```
+
+While pluxy is not running, `pluxy logs` reads the last lines from the file.
+
+`pluxy log errors` lists the error logs. Under the [background service](background-service.md),
+core's output also goes to the service's log.
+
+## How long records are kept
+
+| Setting | Default | What it keeps |
+| --- | --- | --- |
+| `usage.keep_days` | `90` | Days of usage history on disk; `0` keeps everything. |
+| `usage.max_events` | `10000` | Requests kept in memory, where the newest are read fastest. Older ones are read from disk. |
+| `usage.max_age_ms` | 24 hours | How long a request stays in memory. |
+| `logs.error_logs_max_files` | `10` | Error logs kept. |
+| `logs.max_total_size_mb` | `0` | Most space all log files may take; `0` is no cap. |
+
+`usage.enabled=false` stops recording usage.
+
+### When the disk is full
+
+pluxy keeps serving requests when it cannot write its files. `pluxy status` and `pluxy glance` then name
+the folder and the reason. Changes to settings and accounts are refused, a sign-in that still works is not
+renewed until the new one can be saved, and up to 20,000 usage records wait in memory. Once there is room
+again, pluxy saves them by itself. Records still waiting when pluxy stops are lost.
+
+## Export and move usage
+
+```bash
+pluxy usage export > usage.csv
+pluxy usage export --format jsonl > usage.jsonl
+pluxy usage import usage.jsonl
+```
+
+The CSV has the same columns as **Save as spreadsheet** on Requests. The JSON lines file holds every kept record with every
+field, for moving usage history to another core; importing it again skips the records core already
+has.
+
+## Following events from a script
+
+```sh
+pluxy events --json --ready --limit 2 --type request.finished --fields type,data.id,data.model,data.status,lost
+```
+
+Wait for the first line with `"type":"ready"` before starting work. Core has subscribed at that
+point. Each subsequent line is one finished request. The command exits successfully after two.
+Omit `--limit` to keep listening. Without `--ready`, JSON output starts at the first change.
+
+`--fields` selects names from each [event](../reference/management-api.md#events) as it arrives.
+The ready line always arrives whole when requested. Other events omit missing fields and give
+`{}` if none matched. Include `lost` to detect gaps. When it appears or the stream ends, read
+the state again. A request's trace ID is `data.id`, distinct from the event's own `id`.

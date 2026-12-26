@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/sdk/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/sdk/format/geminigenerate"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -20,6 +21,7 @@ type builtBody struct {
 	inner     map[string]json.RawMessage
 	tr        *llm.Translation
 	added     placeholders
+	tools     *geminigenerate.ReplyTools
 	webSearch bool
 	image     bool
 }
@@ -39,6 +41,7 @@ func buildBody(req llm.Request, meta modelMeta) (builtBody, error) {
 			tr.From = n.Format
 		}
 		var err error
+		req.Items = anthropicmessages.WithoutBillingLine(req.Items)
 		body, losses, err = geminigenerate.EncodeRequestWith(req, geminigenerate.EncodeOptions{WebSearch: searchable(req, meta.Image)})
 		if err != nil {
 			return builtBody{}, err
@@ -120,7 +123,7 @@ func buildBody(req llm.Request, meta modelMeta) (builtBody, error) {
 	if err := refuseDropped(req, tr); err != nil {
 		return builtBody{}, err
 	}
-	return builtBody{inner: inner, tr: tr, added: added, webSearch: webSearch, image: meta.Image}, nil
+	return builtBody{inner: inner, tr: tr, added: added, tools: geminigenerate.NewReplyTools(req, tr), webSearch: webSearch, image: meta.Image}, nil
 }
 
 func refuseDropped(req llm.Request, tr *llm.Translation) error {

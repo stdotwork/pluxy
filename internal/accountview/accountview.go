@@ -3,6 +3,8 @@ package accountview
 import (
 	"fmt"
 	"math"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/stdotwork/pluxy/management"
@@ -35,8 +37,8 @@ func HealthWhy(h management.Health) string {
 	return fmt.Sprintf("%s (failed %s, since %s)", why, times, f.Since.Local().Format(time.DateTime))
 }
 
-func HealthFix(id, extension, action string) string {
-	switch action {
+func HealthFix(id, extension string, h management.Health) string {
+	switch h.Action {
 	case management.ActionInstallExtension:
 		return "pluxy ext install " + extension
 	case management.ActionEnableExtension:
@@ -54,6 +56,9 @@ func HealthFix(id, extension, action string) string {
 	case management.ActionTurnOn:
 		return "pluxy account enable " + id
 	case management.ActionWait:
+		if h.State == management.HealthNoProvider {
+			return "wait until pluxy has installed " + extension
+		}
 		return "wait, or: pluxy account clear " + id
 	case management.ActionCheckHome:
 		return "check that your home is online: pluxy link status"
@@ -61,6 +66,18 @@ func HealthFix(id, extension, action string) string {
 		return "wait for the plan to reset, or let it spend paid usage: pluxy account set " + id + " spend_paid_usage=true"
 	}
 	return "-"
+}
+
+func GoneKeys(a management.Account) string {
+	const kept = "kept from a key that no longer exists here: check who may use it"
+	if a.EditInFile != "" {
+		return kept + " (not_for, in " + a.EditInFile + ")"
+	}
+	left := slices.DeleteFunc(slices.Clone(a.NotFor), func(name string) bool { return slices.Contains(a.GoneKeys, name) })
+	if len(left) == 0 {
+		return kept + " (pluxy account set " + a.ID + " not_for=null opens it to every key, and pluxy key list shows the ones to name instead)"
+	}
+	return kept + " (pluxy account set " + a.ID + " not_for=" + strings.Join(left, ",") + " takes the missing key out, and pluxy key list shows the ones to add)"
 }
 
 func LeftPercent(l protocol.QuotaLimit) (int, bool) {

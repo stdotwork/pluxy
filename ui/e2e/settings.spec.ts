@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { goTo, nav, openPanel, settingsModal, signIn, useCore } from "./support";
+import { goTo, nav, openPanel, settingsModal, signIn, useCore, viewTabs } from "./support";
 
 const core = useCore();
 
@@ -23,7 +23,7 @@ async function open(page: Page, theme: string, appearance: string, size: { width
 }
 
 const scrollToHeading = (page: Page, heading: string) =>
-  page.getByRole("heading", { level: 2, name: heading, exact: true }).evaluate((e) => {
+  page.getByRole("region", { name: heading, exact: true }).evaluate((e) => {
     let pane = e.parentElement;
     while (pane && !/(auto|scroll)/.test(getComputedStyle(pane).overflowY)) pane = pane.parentElement;
     if (pane) pane.scrollTop += e.getBoundingClientRect().top - pane.getBoundingClientRect().top;
@@ -31,7 +31,7 @@ const scrollToHeading = (page: Page, heading: string) =>
 
 const name = (theme: string) => (theme || "pluxy/default").replace("pluxy/", "");
 
-test("Settings opens as a modal on General, with its sections in four groups, and closes back where it was", async ({
+test("Settings opens as a modal on General, with its sections in three groups, and closes back where it was", async ({
   page,
 }) => {
   await openPanel(page, core);
@@ -49,11 +49,12 @@ test("Settings opens as a modal on General, with its sections in four groups, an
     })),
   );
   expect(groups).toEqual([
-    { label: "", links: ["General", "Appearance"] },
-    { label: "pluxy", links: ["Routing", "Models", "Logs & history", "Updates"] },
-    { label: "Connections", links: ["Network", "Remote access", "Keys & access", "Devices"] },
-    { label: "", links: ["Config file", "About"] },
+    { label: "Basics", links: ["General", "Alerts", "Appearance", "Updates", "About"] },
+    { label: "This pluxy", links: ["Access", "History & logs", "What you changed"] },
+    { label: "Advanced", links: ["Network", "Config file"] },
   ]);
+  for (const group of ["Basics", "This pluxy", "Advanced"])
+    await expect(modal.getByRole("list", { name: group, exact: true })).toBeVisible();
   await expect(modal.getByRole("link", { name: "General", exact: true })).toHaveAttribute(
     "aria-current",
     "page",
@@ -70,6 +71,28 @@ test("Settings opens as a modal on General, with its sections in four groups, an
   await expect(page.getByRole("heading", { level: 1, name: "Usage" })).toBeVisible();
 });
 
+test("Tab and Shift+Tab go round inside Settings and never reach the page behind it", async ({ page }) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "About");
+  const modal = settingsModal(page);
+  const stops = await modal.evaluate((box) => box.querySelectorAll("a[href], button:not(:disabled)").length);
+  for (const key of ["Tab", "Shift+Tab"]) {
+    const seen: string[] = [];
+    for (let i = 0; i < stops + 4; i++) {
+      await page.keyboard.press(key);
+      seen.push(
+        await page.evaluate(() => {
+          const el = document.activeElement;
+          const box = document.querySelector('[data-part="settings"]');
+          return el && box?.contains(el) ? "inside" : (el?.tagName ?? "none");
+        }),
+      );
+    }
+    expect(seen.filter((where) => where !== "inside")).toEqual([]);
+  }
+});
+
 test("Settings search finds a row by a word a CLIProxyAPI user knows, opens its section and points at it", async ({
   page,
 }) => {
@@ -81,13 +104,11 @@ test("Settings search finds a row by a word a CLIProxyAPI user knows, opens its 
   const results = settingsModal(page).getByRole("listbox", { name: "Settings found" });
   await expect(results.getByRole("option").first()).toContainText("Keep a conversation on one account");
   await search.press("Enter");
-  await expect(page).toHaveURL(/#\/settings\/routing\/rules$/);
-  await expect(settingsModal(page).getByRole("heading", { level: 1 })).toHaveText("Routing");
-  await expect(settingsModal(page).locator("[data-pulse]")).toContainText(
-    "Keep a conversation on one account",
-  );
-  await expect(search).toHaveValue("");
+  await expect(page).toHaveURL(/#\/routing$/);
+  await expect(settingsModal(page)).toHaveCount(0);
+  await expect(page.locator("[data-pulse]")).toContainText("Keep a conversation on one account");
 
+  await goTo(page, "General");
   await search.fill("nothing like this");
   await expect(settingsModal(page).getByText("No setting matches that.")).toBeVisible();
   await search.press("Escape");
@@ -137,7 +158,7 @@ for (const theme of THEMES) {
       test(`Appearance fits, and its cards are one size with one gap: ${where}`, async ({ page }) => {
         await open(page, theme, appearance, size);
         await goTo(page, "Appearance");
-        await expect(page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio")).toHaveCount(3);
+        await expect(page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio")).toHaveCount(5);
         await fits(page);
         const boxes = await page.locator(".theme-grid .theme-card").evaluateAll((cards) =>
           cards.map((c) => {
@@ -145,7 +166,7 @@ for (const theme of THEMES) {
             return { x: r.x, y: r.y, w: r.width, h: r.height };
           }),
         );
-        expect(boxes).toHaveLength(3);
+        expect(boxes).toHaveLength(5);
         for (const b of boxes) {
           expect(Math.abs(b.w - (boxes[0]?.w ?? 0))).toBeLessThan(1);
           expect(Math.abs(b.h - (boxes[0]?.h ?? 0))).toBeLessThan(1);
@@ -169,7 +190,7 @@ for (const theme of THEMES) {
         }
 
         await page
-          .getByLabel("Theme files", { exact: true })
+          .getByLabel("Choose files", { exact: true })
           .setInputFiles(join(fixtures, "t3-docs-nightfall.json"));
         await expect(page.getByText("Added and turned on Nightfall.")).toBeVisible();
         await expect(page.getByRole("button", { name: "Save theme file", exact: true })).toBeVisible();
@@ -181,7 +202,7 @@ for (const theme of THEMES) {
         await fits(page);
         await shot(page, "themes-removing");
         await page.getByRole("button", { name: "Yes, remove Nightfall", exact: true }).click();
-        await expect(page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio")).toHaveCount(3);
+        await expect(page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio")).toHaveCount(5);
       });
     }
   }
@@ -233,17 +254,92 @@ test("Appearance: a stored file it cannot use, a load that failed, and a refused
   await expect(lost).toHaveCount(0);
 });
 
-test("in a small window Settings fills it, its sections wrap above the page, and each opens", async ({
+test("in a small window Settings keeps the section, search and close together above the page", async ({
   page,
 }) => {
   await open(page, "", "light", SIZES[1]);
-  await nav(page).getByRole("link", { name: "Settings", exact: true }).click();
+  await nav(page).getByRole("link", { name: "Settings", exact: true }).press("Enter");
   const modal = settingsModal(page);
-  const box = await modal.boundingBox();
-  expect(box && box.width === SIZES[1].width && box.height === SIZES[1].height).toBe(true);
-  await modal.getByRole("link", { name: "Appearance", exact: true }).click();
-  await expect(modal.getByRole("heading", { level: 1 })).toHaveText("Appearance");
+  const title = modal.getByRole("heading", { level: 1 });
+  const close = modal.getByRole("button", { name: "Close settings" });
+  const search = modal.getByRole("combobox", { name: "Search settings" });
+  await expect(title).toBeFocused();
+  for (const size of [SIZES[1], { width: 390, height: 844 }, { width: 320, height: 568 }]) {
+    await page.setViewportSize(size);
+    await expect(modal).toHaveCSS("width", `${size.width}px`);
+    await expect(modal).toHaveCSS("height", `${size.height}px`);
+    for (const control of [close, title, search]) {
+      await expect(control).toBeInViewport({ ratio: 1 });
+      expect((await control.boundingBox())?.y).toBeLessThan(64);
+    }
+  }
+  const sections = modal.getByRole("navigation", { name: "Settings" });
+  const picker = sections.getByRole("button", { name: /Settings section/ });
+  await expect(sections.getByRole("link")).toHaveCount(0);
+  await page.keyboard.press("Tab");
+  await expect(picker).toBeFocused();
+  await picker.press("Enter");
+  await expect(sections.getByRole("link", { name: "General" })).toHaveAttribute("aria-current", "page");
+  await page.keyboard.press("Tab");
+  await expect(sections.getByRole("link", { name: "General" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeFocused();
+  await expect(picker).toHaveAttribute("aria-expanded", "false");
+  await picker.click();
+  await sections.getByRole("link", { name: "Appearance", exact: true }).click();
+  await expect(title).toHaveText("Appearance");
+  await expect(picker).toHaveText("Appearance");
+  await expect(picker).toHaveAttribute("aria-expanded", "false");
+  await search.fill("e");
+  await search.press("ArrowUp");
+  const last = sections.getByRole("option").last();
+  await expect(last).toHaveAttribute("aria-selected", "true");
+  await expect(last).toBeInViewport({ ratio: 0.98 });
+  await expect(search).toBeInViewport({ ratio: 1 });
+  await search.press("Escape");
+  await expect(search).toBeFocused();
+  await search.fill("session affinity");
+  await search.press("Enter");
+  await expect(page).toHaveURL(/#\/routing$/);
+  await expect(modal).toHaveCount(0);
+  await expect(viewTabs(page).getByRole("tab", { name: "Order & fallbacks" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+});
+
+test("Settings keeps the current section visible and keyboard focus inside when changing width", async ({
+  page,
+}) => {
+  const phone = { width: 320, height: 480 };
+  await open(page, "pluxy/paper", "light", phone);
+  await goTo(page, "Access");
+  const modal = settingsModal(page);
+  const picker = modal.getByRole("button", { name: "Settings section, Access" });
+  const link = modal.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Access" });
+  await expect(modal.getByRole("heading", { level: 1 })).toBeFocused();
+  await picker.press("Enter");
+  await expect(link).toBeInViewport({ ratio: 1 });
+  await expect(link).toHaveAttribute("aria-current", "page");
+  await page.setViewportSize(SIZES[0]);
+  await expect(picker).toHaveCount(0);
+  await expect(modal.getByRole("heading", { level: 1 })).toBeFocused();
+  await link.focus();
+  await page.setViewportSize(phone);
+  await expect(picker).toHaveAttribute("aria-expanded", "false");
+  await expect(modal.getByRole("heading", { level: 1 })).toBeFocused();
+  const search = modal.getByRole("combobox", { name: "Search settings" });
+  await search.press("Control+k");
+  const palette = page.getByRole("dialog", { name: "Search pluxy" }).getByRole("combobox");
+  await expect(palette).toBeFocused();
+  await page.setViewportSize(SIZES[0]);
+  await expect(picker).toHaveCount(0);
+  await expect(palette).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(search).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(modal).toHaveCount(0);
 });
 
 test("Settings search jumps to an Appearance row and the page keeps the gallery, Save/Remove and file controls", async ({
@@ -261,7 +357,7 @@ test("Settings search jumps to an Appearance row and the page keeps the gallery,
   await expect(page.getByText("Light, dark, or whatever your system uses.")).toBeVisible();
   await expect(page.locator(".setting-name", { hasText: /^Width$/ })).toBeVisible();
   await expect(page.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
-  await expect(page.getByLabel("Theme files", { exact: true })).toBeVisible();
+  await expect(page.getByLabel("Choose files", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Or paste a theme file")).toBeVisible();
   await expect(page.getByLabel("Your CSS")).toBeVisible();
   await expect(page.getByRole("searchbox", { name: "Search settings", exact: true })).toBeHidden();

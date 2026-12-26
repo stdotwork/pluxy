@@ -14,14 +14,13 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/configdoc"
 	"github.com/stdotwork/pluxy/internal/cpa"
+	"github.com/stdotwork/pluxy/internal/keptfile"
 	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/internal/packages"
-	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/internal/service"
 	"github.com/stdotwork/pluxy/internal/thismachine"
@@ -41,6 +40,7 @@ const (
 type Listeners interface {
 	Listen(addr string) (bound string, err error)
 	Close(bound string) error
+	Swap(bound, addr string) (now string, err error)
 	Addrs() []string
 }
 
@@ -78,44 +78,43 @@ func (c *Core) SetListeners(l Listeners) {
 	c.switchMu.Unlock()
 }
 
-func (c *Core) switchPath() string { return filepath.Join(StateDir(c.opts.ConfigPath), switchFileName) }
+func (c *Core) switchFile() *keptfile.File {
+	return keptfile.New(filepath.Join(StateDir(c.opts.ConfigPath), switchFileName), "the switch from CLIProxyAPI", "pluxy cannot switch back by itself",
+		func(b []byte) error { _, err := parseSwitch(b); return err })
+}
+
+func parseSwitch(b []byte) (switchRecord, error) {
+	var rec switchRecord
+	if err := json.Unmarshal(b, &rec); err != nil {
+		return rec, err
+	}
+	if rec.Format == switchFirstFormat {
+		return rec, nil
+	}
+	return rec, keptfile.Version(rec.Format, switchFileFormat)
+}
 
 func (c *Core) loadSwitch() (*switchRecord, error) {
-	b, err := private.ReadFile(c.switchPath())
+	f := c.switchFile()
+	b, err := f.Load()
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	var rec switchRecord
-	if err := json.Unmarshal(b, &rec); err != nil {
-		return nil, fmt.Errorf("%s: %w", c.switchPath(), err)
-	}
-	switch rec.Format {
-	case switchFileFormat:
-	case switchFirstFormat:
+	rec, _ := parseSwitch(b)
+	if rec.Format == switchFirstFormat {
 		rec.Format = switchFileFormat
-		if err := c.saveSwitch(&rec); err != nil {
+		if err := f.SaveJSON(rec); err != nil {
 			return nil, err
 		}
-		log.Printf("migrate: %s was written as format %d and is saved as format %d; the sign-ins it linked have no fingerprint to hand back by, so switching back leaves those auth files as CLIProxyAPI has them", c.switchPath(), switchFirstFormat, switchFileFormat)
-	default:
-		return nil, fmt.Errorf("%s has format %d", c.switchPath(), rec.Format)
+		log.Printf("migrate: %s was written as format %d and is saved as format %d; the sign-ins it linked have no fingerprint to hand back by, so switching back leaves those auth files as CLIProxyAPI has them", f.Path(), switchFirstFormat, switchFileFormat)
 	}
 	return &rec, nil
 }
 
-func (c *Core) saveSwitch(rec *switchRecord) error {
-	b, err := json.MarshalIndent(rec, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(StateDir(c.opts.ConfigPath), 0o700); err != nil {
-		return err
-	}
-	return private.WritePath(c.switchPath(), append(b, '\n'), private.WriteOptions{Mode: 0o600})
-}
+func (c *Core) saveSwitch(rec *switchRecord) error { return c.switchFile().SaveJSON(rec) }
 
 func (c *Core) cpaEnvironment() cpa.Env {
 	if c.cpaEnv != nil {
@@ -133,10 +132,13 @@ func (c *Core) switchedTo() (*management.SetupSwitched, string) {
 }
 
 func (c *Core) takenAddress(listen string) bool {
+	return c.takenBound(listen) != ""
+}
+
+func (c *Core) takenBound(listen string) string {
 	c.takenMu.Lock()
 	defer c.takenMu.Unlock()
-	_, ok := c.taken[listen]
-	return ok
+	return c.taken[listen]
 }
 
 func (c *Core) setTaken(listen, bound string) {
@@ -307,7 +309,7 @@ func (c *Core) SwitchFromCPA(ctx context.Context, req management.SwitchRequest, 
 }
 
 func homeFollowed(home, why string) string {
-	return fmt.Sprintf("it is managed on your home %s while this pluxy is linked to it, and this device installs what the home has turned on; %s", home, why)
+	return fmt.Sprintf("it is managed on your home %s while this pluxy is linked to it, and this device installs what your home has turned on; %s", home, why)
 }
 
 func importCounts(imp management.ImportReport) string {
@@ -629,7 +631,7 @@ func (c *Core) SwitchBack(ctx context.Context, req management.SwitchBackRequest)
 		}
 	}
 	if !req.DryRun {
-		if err := os.Remove(c.switchPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		if err := c.switchFile().Remove(); err != nil {
 			run.step("forget the switch", management.SwitchStepFailed, err.Error())
 			return run.rep, nil
 		}
@@ -656,7 +658,7 @@ func (c *Core) moveOff(rec *switchRecord) (string, error) {
 		c.setTaken(to, have)
 	} else {
 		bound, err := c.listeners.Listen(rec.Before)
-		if errors.Is(err, syscall.EADDRINUSE) {
+		if PortInUse(err) {
 			host, _, _ := net.SplitHostPort(rec.Before)
 			bound, err = c.listeners.Listen(net.JoinHostPort(host, "0"))
 			to = bound
@@ -762,7 +764,7 @@ func (c *Core) checkSameScheme(s cpa.Setup) error {
 		theirs, ours = ours, theirs
 	}
 	return &editError{http.StatusConflict, "conflict", fmt.Sprintf(
-		"CLIProxyAPI answers with %s and this core with %s, which it cannot change while it runs, so tools set up for CLIProxyAPI would fail: import the setup (pluxy setup import), set pluxy's tls to match, restart pluxy, then switch", theirs, ours)}
+		"CLIProxyAPI answers with %s and this core with %s, which it cannot change while it runs, so tools set up for CLIProxyAPI would fail: import the setup (pluxy import cpa <config.yaml>), set pluxy's tls to match, restart pluxy, then switch", theirs, ours)}
 }
 
 func (c *Core) checkAddressFree(addr string, runner *cpa.Runner) error {
@@ -784,7 +786,7 @@ func (c *Core) listenWhenFree(ctx context.Context, addr string) (string, error) 
 		if err == nil {
 			return bound, nil
 		}
-		if !errors.Is(err, syscall.EADDRINUSE) || time.Now().After(deadline) {
+		if !PortInUse(err) || time.Now().After(deadline) {
 			return "", fmt.Errorf("taking %s: %w", addr, err)
 		}
 		select {
@@ -802,10 +804,7 @@ func (c *Core) setListen(addr string) error {
 }
 
 func (c *Core) boundFor(addr string) string {
-	c.takenMu.Lock()
-	b, ok := c.taken[addr]
-	c.takenMu.Unlock()
-	if ok {
+	if b := c.takenBound(addr); b != "" {
 		return b
 	}
 	for _, b := range c.listeners.Addrs() {

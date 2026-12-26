@@ -82,11 +82,11 @@ func TestARevokedTurnedOffPackagesProgramIsNeverStarted(t *testing.T) {
 
 	forgetChecks(h.c)
 	h.c.reloading.Lock()
-	err := h.c.transact(true, "revoking", func(st packages.State) {
+	err := h.c.changePackages("revoking", func(st packages.State) {
 		p := st[offProgramID]
 		p.Enabled, p.Revoked = false, "withdrawn"
 		st[offProgramID] = p
-	}, nil, nil)
+	}, nil)
 	h.c.reloading.Unlock()
 	if err != nil {
 		t.Fatal(err)

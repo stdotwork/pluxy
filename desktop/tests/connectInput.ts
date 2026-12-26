@@ -9,13 +9,12 @@ export interface Case {
   imported?: codex.Model[];
   create_folder?: string;
   model: string;
-  import_input?: unknown;
   input: unknown;
 }
 
-export function connectInputFor(c: Case): { input: unknown; import_input: unknown } {
+export function connectInputFor(c: Case): unknown {
   const settings = c.settings as codex.ReadBack;
-  let f = codex.withImported(codex.fromFile(settings), c.imported ?? []);
+  let f = codex.withAccountModels(codex.fromFile(settings), c.imported ?? [], []);
   if (c.model) f = { ...f, model: c.model };
-  return { import_input: codex.importInput(c.served), input: codex.connectInput(f, c.create_folder) };
+  return codex.connectInput(f, c.create_folder);
 }

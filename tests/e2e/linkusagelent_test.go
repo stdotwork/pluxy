@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -94,7 +95,7 @@ func startedWithQueuedUsage(t *testing.T, restartWith string) (home lendingHome,
 	dev := startLendingDevice(t)
 	addTestKeyAccount(t, home.base, "work")
 	linkDevice(t, home.linkCore, dev)
-	within(t, 15*time.Second, "the device lists the home's account", func() bool { return dev.sources(t)["work"] == "home" })
+	within(t, 15*time.Second, "the device lists your home's account", func() bool { return dev.sources(t)["work"] == "home" })
 	name = home.devices(t).Devices[0].Name
 
 	home.stop()
@@ -112,7 +113,7 @@ func startedWithQueuedUsage(t *testing.T, restartWith string) (home lendingHome,
 func requireUsageUnderTheLentAccount(t *testing.T, home lendingHome, name string) {
 	t.Helper()
 	var events mgmt.UsageEventsReply
-	within(t, 60*time.Second, "the home has the device's three requests", func() bool {
+	within(t, 60*time.Second, "your home has the device's three requests", func() bool {
 		events = home.usageEvents(t, "--device", name)
 		return len(events.Events) >= 3
 	})
@@ -130,7 +131,7 @@ func requireUsageUnderTheLentAccount(t *testing.T, home lendingHome, name string
 func TestAHomeStoresADevicesUsageUnderAnAccountItCannotLeaseRightNow(t *testing.T) {
 	t.Parallel()
 	home, name := startedWithQueuedUsage(t, "lease-fail")
-	within(t, 30*time.Second, "the home says it could not make a lease of work yet", func() bool {
+	within(t, 30*time.Second, "your home says it could not make a lease of work yet", func() bool {
 		for _, a := range home.devices(t).Accounts {
 			if a.ID == "work" && !a.Lent && a.Why != "" {
 				return true
@@ -144,15 +145,49 @@ func TestAHomeStoresADevicesUsageUnderAnAccountItCannotLeaseRightNow(t *testing.
 func TestAHomeStoresADevicesUsageThatArrivesBeforeItsLenderKnowsWhatItLends(t *testing.T) {
 	t.Parallel()
 	home, name := startedWithQueuedUsage(t, "lease-hold")
-	within(t, 30*time.Second, "the home's lender to reach the lease", func() bool {
+	within(t, 30*time.Second, "your home's lender to reach the lease", func() bool {
 		_, err := os.Stat(filepath.Join(home.pkg, "lease-held"))
 		return err == nil
 	})
-	within(t, 30*time.Second, "the device to connect to the home", func() bool {
+	within(t, 30*time.Second, "the device to connect to your home", func() bool {
 		d := home.devices(t).Devices
 		return len(d) == 1 && d[0].Online
 	})
 	time.Sleep(time.Second)
 	touch(t, filepath.Join(home.pkg, "release-lease"))
 	requireUsageUnderTheLentAccount(t, home, name)
+}
+
+func TestARequestRunningWhenTheHomeTurnsItsAccountOffIsFiledUnderThatAccount(t *testing.T) {
+	t.Parallel()
+	upstream := newGate(t)
+	home, dev := startLendingHome(t), startLendingDevice(t)
+	addTestKeyAccount(t, home.base, "work")
+	change := func(fields map[string]any) {
+		t.Helper()
+		if code := manage(t, home.base, http.MethodPatch, "/accounts/work", fields, nil); code != http.StatusOK {
+			t.Fatalf("changing work on the home to %v: status %d", fields, code)
+		}
+	}
+	change(map[string]any{"models": []string{"gated"}, "settings": map[string]any{"gate": upstream.URL}})
+	linkDevice(t, home.linkCore, dev)
+	within(t, 15*time.Second, "the device lists your home's account", func() bool { return dev.sources(t)["work"] == "home" })
+
+	running := streamUntil(t, context.Background(), dev.base, "gated", "v=0.1.0")
+	change(map[string]any{"disabled": true})
+	within(t, 15*time.Second, "the device drops the account", func() bool { return len(dev.sources(t)) == 0 })
+	upstream.open()
+	if reply := rest(running); !strings.Contains(reply, "done") {
+		t.Fatalf("the running request ended with %q, want its whole reply", reply)
+	}
+
+	name := home.devices(t).Devices[0].Name
+	var events mgmt.UsageEventsReply
+	within(t, 15*time.Second, "your home has the device's request", func() bool {
+		events = home.usageEvents(t, "--device", name)
+		return len(events.Events) == 1
+	})
+	if got := events.Events[0].Account; got != "work" {
+		t.Errorf("the home filed the request under %q, want work", got)
+	}
 }

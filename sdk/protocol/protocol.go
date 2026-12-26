@@ -28,7 +28,16 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 72
+const Minor = 76
+
+// KeyEndpointFormatsMinor is the minor version that adds Info.KeyEndpointFormats.
+const KeyEndpointFormatsMinor = 76
+
+// UploadMinor is the minor version that adds Reply.Upload to alive frames.
+const UploadMinor = 75
+
+// HeadersWithReplyMinor is the minor version that adds Info.HeadersWithReply.
+const HeadersWithReplyMinor = 74
 
 // LoginEndMinor is the minor version that adds the login.end frame: core keeps a login's
 // connection open after login.done until it has decided, and sends it how the login ended.
@@ -417,6 +426,10 @@ type Info struct {
 	// final event as the extension sent it (minor version 47); otherwise core fills an empty
 	// output from the turn's finished items.
 	KeepsLiteOutput bool `json:"keeps_lite_output,omitempty"`
+	// HeadersWithReply says the upstream may send its response headers only with the first part of a
+	// streamed reply, after the model has thought (minor version 74): core then waits longer for
+	// them before it tries another account.
+	HeadersWithReply bool `json:"headers_with_reply,omitempty"`
 	// Credential says which values of the extension's credentials are not secret and what its
 	// upstream's keys start with (minor version 54); nil: every value is secret and no key has a
 	// public prefix.
@@ -425,6 +438,9 @@ type Info struct {
 	// version 59), such as openai.images.generations: core sends an endpoint call only to
 	// accounts of extensions that list its format, or that list none.
 	EndpointFormats []string `json:"endpoint_formats,omitempty"`
+	// KeyEndpointFormats are those of EndpointFormats that only an account with an API key
+	// serves (minor version 76): core sends such a call past the provider's sign-ins.
+	KeyEndpointFormats []string `json:"key_endpoint_formats,omitempty"`
 }
 
 // CredentialShape is what a provider declares about its credentials (minor version 54).
@@ -857,6 +873,15 @@ type Reply struct {
 	Diagnostic *Diagnostic  `json:"diagnostic,omitempty"`
 	// ResetResult is a reset.result's answer (minor version 57).
 	ResetResult *ResetResult `json:"reset_result,omitempty"`
+	// Upload is how far the request's body has gone upstream, on an alive frame (minor version 75).
+	Upload *Upload `json:"upload,omitempty"`
+}
+
+// Upload counts the bytes of one upstream request body as they are sent, so compressed when the
+// body is. Sent equals Size once all of it has gone out.
+type Upload struct {
+	Sent int64 `json:"sent"`
+	Size int64 `json:"size"`
 }
 
 // ErrFrameTooLarge is returned for a frame longer than MaxFrame.

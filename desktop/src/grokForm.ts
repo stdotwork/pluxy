@@ -54,21 +54,23 @@ export interface Served {
 
 const effortsOf = (m: Served) => (m.capabilities?.reasoning_levels ?? []).filter((e) => EFFORTS.includes(e));
 
+const windowOf = (m: Served) =>
+  Number.isInteger(m.context_length) && (m.context_length as number) > 0
+    ? (m.context_length as number)
+    : WINDOW;
+
 export function withServed(rows: Row[], served: Served[]): Row[] {
   return [
     ...rows.map((r) => {
       const m = served.find((s) => s.id === r.model);
-      return m ? { ...r, efforts: effortsOf(m) } : r;
+      return m ? { ...r, window: r.window === WINDOW ? windowOf(m) : r.window, efforts: effortsOf(m) } : r;
     }),
     ...served
       .filter((m) => !rows.some((r) => r.model === m.id))
       .map((m) => ({
         model: m.id,
         name: m.display_name || m.id,
-        window:
-          Number.isInteger(m.context_length) && (m.context_length as number) > 0
-            ? (m.context_length as number)
-            : WINDOW,
+        window: windowOf(m),
         efforts: effortsOf(m),
         on: true,
       })),

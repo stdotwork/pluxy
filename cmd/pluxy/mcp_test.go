@@ -67,7 +67,7 @@ func TestMCPToolFailureIsAToolError(t *testing.T) {
 	if !strings.Contains(got, `"isError":true`) || !strings.Contains(got, "pluxy glance failed (exit 4): invalid management key") {
 		t.Errorf("a refused key: %s", got)
 	}
-	got = mcpRun(t, env, []string{"--url", srv.URL, "--key", "k"}, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"set_client_model","arguments":{"tool":"nope","model":"m"}}}`)
+	got = mcpRun(t, env, []string{"--allow-changes", "--url", srv.URL, "--key", "k"}, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"set_client_model","arguments":{"tool":"nope","model":"m"}}}`)
 	if !strings.Contains(got, "pluxy tool connect nope --model m failed (exit 5): no coding tool nope") {
 		t.Errorf("a tool core does not know: %s", got)
 	}
@@ -84,5 +84,16 @@ func TestMCPFlags(t *testing.T) {
 	out.Reset()
 	if code := runMCP([]string{"--url", "http://127.0.0.1:1"}, strings.NewReader(""), &out, &errOut, func(string) string { return "" }); code != exitOK || out.Len() != 0 {
 		t.Errorf("closed input should end the server quietly: exit %d, %q", code, out.String())
+	}
+}
+
+func TestMCPReadOnlyByDefault(t *testing.T) {
+	for _, flags := range [][]string{nil, {"--allow-changes"}} {
+		got := mcpRun(t, nil, flags, `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
+		for _, name := range []string{"set_client_model", "pin_session", "unpin_session", "pause_account"} {
+			if strings.Contains(got, `"name":"`+name+`"`) != (len(flags) > 0) {
+				t.Errorf("%v: %s", flags, name)
+			}
+		}
 	}
 }

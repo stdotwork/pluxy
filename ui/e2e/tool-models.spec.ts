@@ -53,15 +53,20 @@ test("the steps under a tool name a model pluxy serves, and picking another chan
     await byHand.click();
   }
   const steps = toolPage.locator('[data-part="tool-steps"]');
-  const picker = steps.getByLabel("Model Claude Code starts with");
-  const chosen = await picker.inputValue();
+  const picker = steps.getByRole("combobox", { name: "Model Claude Code starts with", exact: true });
+  const chosen = (await picker.locator(".b-select-value").textContent())?.trim() ?? "";
   expect(names).toContain(chosen);
   await expect(steps.locator("pre")).toContainText(`"model": "${chosen}"`);
   await expect(steps.locator("pre")).toContainText(`"ANTHROPIC_DEFAULT_HAIKU_MODEL": "${chosen}"`);
   await expect(steps.locator("pre")).not.toContainText("<model-id>");
   const other = names.find((n) => n !== chosen && n !== "");
   if (!other) throw new Error("the demo serves one model");
-  await picker.selectOption(other);
+  await picker.click();
+  await page
+    .getByRole("option")
+    .filter({ has: page.getByText(other, { exact: true }) })
+    .click();
+  await expect(picker.locator(".b-select-value")).toHaveText(other);
   await expect(steps.locator("pre")).toContainText(`"model": "${other}"`);
   await expect(steps.locator("pre")).not.toContainText(`"model": "${chosen}"`);
   const connect = toolPage.getByRole("button", { name: "Connect", exact: true });

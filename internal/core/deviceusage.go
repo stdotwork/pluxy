@@ -22,9 +22,15 @@ const (
 	usageTokensMost  = 1_000_000_000
 )
 
+var errUsageNotSaved = errors.New("this home cannot save usage records now")
+
 var errLenderNotReady = errors.New("this home is still working out which accounts it lends")
 
 type sharedUsage struct {
+	SpendID       string       `json:"spend_id,omitempty"`
+	PaidExtra     bool         `json:"paid_extra,omitempty"`
+	ServiceTier   string       `json:"service_tier,omitempty"`
+	CostReason    string       `json:"cost_reason,omitempty"`
 	ID            string       `json:"id,omitempty"`
 	Timestamp     time.Time    `json:"timestamp"`
 	Endpoint      string       `json:"endpoint,omitempty"`
@@ -60,17 +66,18 @@ func (c *Core) shareUsage(e usage.Event) {
 		return
 	}
 	c.node.SendUsage(func() json.RawMessage {
-		s := sharedUsage{ID: e.ID, Timestamp: e.Timestamp, Endpoint: e.Endpoint, Stream: e.Stream, Model: e.Model, UpstreamModel: e.UpstreamModel,
-			ServedModel: e.ServedModel, Provider: e.Provider, AccountName: e.AccountName, AccountKind: e.AccountKind, ChainStep: e.ChainStep,
+		if e.RetryAt != nil {
+			at := c.node.AtHome(*e.RetryAt)
+			e.RetryAt = &at
+		}
+		s := sharedUsage{SpendID: e.SpendID, PaidExtra: e.PaidExtra, ServiceTier: e.ServiceTier, CostReason: e.CostReason, ID: e.ID, Timestamp: c.node.AtHome(e.Timestamp), Endpoint: e.Endpoint, Stream: e.Stream, Model: e.Model, UpstreamModel: e.UpstreamModel,
+			ServedModel: e.ServedModel, Provider: e.Provider, Account: e.PublicID, AccountName: e.AccountName, AccountKind: e.AccountKind, ChainStep: e.ChainStep,
 			Why: e.Why, Attempts: e.Attempts, KeyID: e.KeyID, Label: e.Label, Package: e.Package, Failed: e.Failed, Status: e.Status,
 			ErrorCode: e.ErrorCode, Error: e.Error, RetryAt: e.RetryAt, LatencyMS: e.LatencyMS, TTFTMS: e.TTFTMS, Tokens: e.Tokens, CostUSD: e.CostUSD, CostMissing: e.CostMissing,
 			CostSource: e.CostSource}
-		if e.Account != "" {
-			s.Account = c.state.PublicID(e.Account)
-		}
 		raw, err := json.Marshal(s)
 		if err != nil {
-			log.Printf("error: link: a usage record for the home: %v", err)
+			log.Printf("error: link: a usage record for your home: %v", err)
 			return nil
 		}
 		return raw
@@ -120,10 +127,13 @@ func (c *Core) takeDeviceUsage(device, name string, records []json.RawMessage) (
 	if refused > 0 {
 		log.Printf("link: %d usage records from %s (%s) were not stored: they are not usage records this home reads", refused, name, device)
 	}
-	if taken < len(records) {
-		log.Printf("link: the usage records from %s (%s) are stored up to %d of %d: the write queue is full, and the rest are sent again", name, device, taken, len(records))
+	c.usage.Sync()
+	if taken == 0 && len(records) > 0 {
+		return 0, errUsageNotSaved
 	}
-	c.usage.Flush()
+	if taken < len(records) {
+		log.Printf("link: the usage records from %s (%s) are stored up to %d of %d: this home cannot save more now, and the rest are sent again", name, device, taken, len(records))
+	}
 	c.deviceUsageArrived()
 	return taken, nil
 }
@@ -139,7 +149,7 @@ func (s sharedUsage) event(now time.Time) (usage.Event, error) {
 		s.Attempts < 0 || s.ChainStep < 0 || impossibleTokens(s.Tokens):
 		return usage.Event{}, errors.New("a negative, non-finite or implausible number")
 	}
-	return usage.Event{ID: sharedText(s.ID), Timestamp: s.Timestamp.UTC(), Endpoint: sharedText(s.Endpoint), Stream: s.Stream, Model: sharedText(s.Model),
+	return usage.Event{SpendID: sharedText(s.SpendID), PaidExtra: s.PaidExtra, ServiceTier: sharedText(s.ServiceTier), CostReason: sharedText(s.CostReason), ID: sharedText(s.ID), Timestamp: s.Timestamp.UTC(), Endpoint: sharedText(s.Endpoint), Stream: s.Stream, Model: sharedText(s.Model),
 		UpstreamModel: sharedText(s.UpstreamModel), ServedModel: sharedText(s.ServedModel), Provider: sharedText(s.Provider), Account: sharedText(s.Account),
 		AccountName: sharedText(s.AccountName), AccountKind: sharedText(s.AccountKind), ChainStep: s.ChainStep, Why: sharedText(s.Why),
 		Attempts: s.Attempts, KeyID: sharedText(s.KeyID), Label: sharedText(s.Label), Package: sharedText(s.Package), Failed: s.Failed,
@@ -188,20 +198,14 @@ func (c *Core) deviceUsageArrived() {
 	})
 }
 
-func (c *Core) deviceRequests(now time.Time) map[string]management.DeviceRequests {
-	out := map[string]management.DeviceRequests{}
-	y, m, d := now.Date()
-	hour := c.usage.Summarize(usage.Filter{Since: now.Add(-time.Hour)}, time.Hour, 1)
-	today := c.usage.Summarize(usage.Filter{Since: time.Date(y, m, d, 0, 0, 0, 0, now.Location())}, 24*time.Hour, 1)
-	for _, g := range today.Devices {
-		r := out[g.Name]
-		r.Today = g.Requests
-		out[g.Name] = r
+func (c *Core) fillDeviceRequests(devices []management.Device) {
+	ids := make([]string, len(devices))
+	for i := range devices {
+		ids[i] = devices[i].ID
 	}
-	for _, g := range hour.Devices {
-		r := out[g.Name]
-		r.LastHour = g.Requests
-		out[g.Name] = r
+	counts := c.usage.DeviceRequests(time.Now(), ids)
+	for i, id := range ids {
+		n := counts[id]
+		devices[i].Requests = &management.DeviceRequests{Today: n.Today, LastHour: n.LastHour}
 	}
-	return out
 }

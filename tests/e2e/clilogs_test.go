@@ -15,11 +15,11 @@ func TestCLILogsAndUsageExport(t *testing.T) {
 	env := []string{"PLUXY_URL=" + c.base, "PLUXY_MANAGEMENT_KEY=" + managementKey}
 	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"logs": {"to_file": true}}`)
 
-	if code, _ := requestWithSecrets(t, c.base, "nobody"); code != http.StatusNotFound {
-		t.Fatalf("pinned to no account: %d", code)
+	if code, _ := requestWithSecrets(t, c.base, upstreamRejectsModel); code != http.StatusBadRequest {
+		t.Fatalf("a request the upstream rejects: %d", code)
 	}
 	c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"logs": {"request_log": true}}`)
-	code, trace := requestWithSecrets(t, c.base, "")
+	code, trace := requestWithSecrets(t, c.base, "gpt-4o")
 	if code != http.StatusOK || trace == "" {
 		t.Fatalf("logged request: %d %q", code, trace)
 	}

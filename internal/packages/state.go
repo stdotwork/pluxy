@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/host"
-	"github.com/stdotwork/pluxy/internal/private"
+	"github.com/stdotwork/pluxy/internal/keptfile"
 )
 
 const StateFile = "packages.json"
@@ -95,29 +95,39 @@ type stateFile struct {
 	Packages []Installed `json:"packages"`
 }
 
+func keptState(dir string) *keptfile.File {
+	return keptfile.New(filepath.Join(dir, StateFile), "installed extensions", "pluxy does not know which extensions are installed",
+		func(b []byte) error { _, err := parseState(b); return err })
+}
+
 func LoadState(dir string) (s State, ok bool, err error) {
-	b, err := private.ReadFile(filepath.Join(dir, StateFile))
+	b, err := keptState(dir).Load()
 	if errors.Is(err, os.ErrNotExist) {
 		return State{}, false, nil
 	}
 	if err != nil {
 		return nil, false, err
 	}
+	s, err = parseState(b)
+	return s, err == nil, err
+}
+
+func parseState(b []byte) (State, error) {
 	var f stateFile
 	if err := json.Unmarshal(b, &f); err != nil {
-		return nil, false, fmt.Errorf("%s: %w", filepath.Join(dir, StateFile), err)
+		return nil, err
 	}
-	if f.Format != StateFormat {
-		return nil, false, fmt.Errorf("%s has format %d; this core reads %d", filepath.Join(dir, StateFile), f.Format, StateFormat)
+	if err := keptfile.Version(f.Format, StateFormat); err != nil {
+		return nil, err
 	}
-	s = State{}
+	s := State{}
 	for _, in := range f.Packages {
 		if !host.ValidID(in.ID) || !host.ValidVersion(in.Version) || !validFolder(in.Version, in.Folder) || s[in.ID].ID != "" || !in.Previous.valid(in.Version) {
-			return nil, false, fmt.Errorf("%s: package %q %q is not valid or is listed twice", filepath.Join(dir, StateFile), in.ID, in.Version)
+			return nil, fmt.Errorf("package %q %q is not valid or is listed twice", in.ID, in.Version)
 		}
 		s[in.ID] = in
 	}
-	return s, true, nil
+	return s, nil
 }
 
 func SaveState(dir string, s State) error {
@@ -125,14 +135,5 @@ func SaveState(dir string, s State) error {
 		return err
 	}
 	kept := slices.DeleteFunc(s.Sorted(), func(in Installed) bool { return in.Trial })
-	b, err := json.MarshalIndent(stateFile{Format: StateFormat, Packages: kept}, "", "  ")
-	if err != nil {
-		return err
-	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	return private.Write(root, dir, "."+StateFile+".tmp-", StateFile, append(b, '\n'), private.WriteOptions{})
+	return keptState(dir).SaveJSON(stateFile{Format: StateFormat, Packages: kept})
 }

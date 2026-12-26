@@ -80,7 +80,7 @@
       "min": -1,
       "max": 2592000000,
       "default": 0,
-      "about": "Rest time after a server error or timeout that names none; 0 backs off from 1 second to 1 minute, -1 never rests.",
+      "about": "Rest time after a server error or timeout that names none; 0 backs off from 1 second to 1 minute (2 seconds when a connection fails at once), -1 never rests.",
       "yaml": "routing.cooldown.transient-error-cooldown-seconds"
     },
     {
@@ -136,7 +136,7 @@
       "min": 0,
       "max": 2592000000,
       "default": 60000,
-      "about": "Default wait for a provider to start answering; 0 is no limit. A request that is not streamed has none on its last attempt until it is set."
+      "about": "Wait for a provider to start answering; 0 is no limit. Unset, a request waits longer when it is large, its provider answers only after thinking, or no other account can take it."
     },
     {
       "name": "routing.timeouts.idle_ms",

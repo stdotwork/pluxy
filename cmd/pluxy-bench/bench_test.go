@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+
+	"github.com/stdotwork/pluxy/internal/server"
 )
 
 func TestPercentileAndSummarize(t *testing.T) {
@@ -688,6 +690,44 @@ func TestValidateOptInScenarios(t *testing.T) {
 		err := validateOptInScenarios(tc.specs, tc.set, tc.ownPluxy, tc.cmd, tc.goos)
 		if (err != nil) != tc.wantErr {
 			t.Errorf("%s: err = %v, want error %v", tc.name, err, tc.wantErr)
+		}
+	}
+}
+
+func TestBenchCoreConfigsTurnCatalogueRefreshOff(t *testing.T) {
+	idle, err := newIdleSite(t.TempDir(), "installed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writers := map[string]func(path string) error{
+		"default": func(path string) error {
+			_, err := writeCoreConfig(path, "manifest.json", "http://mock/v1")
+			return err
+		},
+		"idle stop": func(path string) error {
+			_, err := writeCoreConfigWithIdleStop(path, "manifest.json", "http://mock/v1", 4000)
+			return err
+		},
+		"claude": func(path string) error {
+			_, err := writeCoreConfigFor(path, map[string]any{"manifest": "claude.json"})
+			return err
+		},
+	}
+	paths := map[string]string{"provider idle": idle.configPath}
+	for name, write := range writers {
+		path := filepath.Join(t.TempDir(), "config.json")
+		if err := write(path); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		paths[name] = path
+	}
+	for name, path := range paths {
+		cfg, err := server.LoadConfig(path)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if cfg.Models.CatalogueRefreshOn() {
+			t.Errorf("%s: the core this config starts would fetch the models.dev catalogue", name)
 		}
 	}
 }

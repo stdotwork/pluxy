@@ -78,7 +78,7 @@ func TestRouteRequestParent(t *testing.T) {
 
 		r := httptest.NewRequest("POST", "/v1/messages", nil)
 		r.Header.Set("X-Claude-Code-Session-Id", "new-sess")
-		rr := routeRequest(r, llm.Request{Model: "m"}, body)
+		rr := new(Generation).routeRequest(r, llm.Request{Model: "m"}, body)
 		if rr.Session != "new-sess" {
 			t.Fatalf("Session = %q, want new-sess", rr.Session)
 		}
@@ -99,7 +99,7 @@ func TestRouteRequestParent(t *testing.T) {
 	t.Run("codex header skips parent", func(t *testing.T) {
 		r := httptest.NewRequest("POST", "/v1/responses", nil)
 		r.Header.Set("Session-Id", "codex-thread")
-		rr := routeRequest(r, llm.Request{Model: "m"}, body)
+		rr := new(Generation).routeRequest(r, llm.Request{Model: "m"}, body)
 		if rr.Session != "codex-thread" {
 			t.Fatalf("Session = %q, want codex-thread", rr.Session)
 		}
@@ -110,7 +110,7 @@ func TestRouteRequestParent(t *testing.T) {
 
 	t.Run("body-only claude metadata provides parent", func(t *testing.T) {
 		r := httptest.NewRequest("POST", "/v1/messages", nil)
-		rr := routeRequest(r, llm.Request{Model: "m"}, body)
+		rr := new(Generation).routeRequest(r, llm.Request{Model: "m"}, body)
 		if rr.Session != "new-sess" {
 			t.Fatalf("Session = %q, want new-sess", rr.Session)
 		}

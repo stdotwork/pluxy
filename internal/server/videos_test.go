@@ -264,6 +264,25 @@ func TestVideoCreateFailureBindsNothing(t *testing.T) {
 	}
 }
 
+func TestVideoCreateSaysThatPluxyTookTheAccountOut(t *testing.T) {
+	u := newVideoUpstream(map[string]string{"a": "team-a"})
+	u.create = func(string) *llm.Error {
+		return &llm.Error{Code: llm.CodeAccountClosed, Scope: llm.ScopeCredential, Status: http.StatusForbidden, Retryable: true, Message: "Your account has been suspended.",
+			Raw: json.RawMessage(`{"code":"permission-denied","error":"Your account has been suspended."}`)}
+	}
+	src := &swapSource{}
+	src.g.Store(videoGeneration(t, u, nil, videoAccount("a", protocol.CredentialAPIKey)))
+	h := NewHandler(src, nil)
+	var w *httptest.ResponseRecorder
+	for range 4 {
+		w = postEndpoint(h, "/v1/videos/generations", `{"prompt":"x"}`, nil)
+	}
+	tried, _ := u.take()
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "pluxy took out every account that serves it") || len(tried) != 3 {
+		t.Errorf("the request after %d refusals got %d %s, want the 403 after three to say that pluxy took the account out", len(tried), w.Code, w.Body)
+	}
+}
+
 func TestVideoPollWhileItsAccountIsHeld(t *testing.T) {
 	for _, held := range []string{route.HealthDisabled, route.HealthNeedsLogin} {
 		u := newVideoUpstream(map[string]string{"maker": "team-a", "other": "team-b"})

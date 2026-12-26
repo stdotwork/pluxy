@@ -64,7 +64,7 @@ var channels = map[string]string{
 	"kimi.com": Kimi, "xai": XAI, "meta": Meta, "devin": Devin,
 }
 
-var newKeys = []string{"packages", "extensions", "extension", "extension_pages", "drop_policy", "token_count_estimate", "credentials_dir", "cors", "client_key_labels", "quota_keys", "agent_keys"}
+var newKeys = []string{"packages", "extensions", "extension", "extension_pages", "drop_policy", "token_count_estimate", "credentials_dir", "cors", "client_key_labels", "client_key_limits", "quota_keys", "agent_keys", "agent_pause"}
 
 var moves = [][2]string{
 	{"host", "server.host"}, {"port", "server.port"},
@@ -183,7 +183,7 @@ var rules = map[string]rule{
 	"management.panel-github-repository":    {dropped, "the panel is built into core"},
 	"server.github-token":                   {dropped, "the panel is built into core"},
 	"management.base-url":                   {dropped, "no terminal UI"},
-	"server.max-request-body-bytes":         {dropped, "requests are capped at 24 MiB"},
+	"server.max-request-body-bytes":         {dropped, "requests are capped at 32 MiB"},
 	"server.response-compression":           {dropped, "a reverse proxy compresses replies"},
 	"server.trusted-proxies":                {supported, ""},
 	"server.tls":                            {supported, ""},
@@ -1035,7 +1035,7 @@ func (x *translator) routing() error {
 			r["strategy"] = "round-robin"
 			break
 		}
-		x.mark(Changed, "routing.strategy", Row{From: s, To: route.DefaultStrategy, Why: "pluxy's default spends the account whose usage window resets soonest first; set routing.strategy to round-robin in pluxy to take turns as CLIProxyAPI does"})
+		x.mark(Changed, "routing.strategy", Row{From: s, To: route.DefaultStrategy, Why: "pluxy's default spends first the quota that would otherwise reset unused; set routing.strategy to round-robin in pluxy to take turns as CLIProxyAPI does"})
 	case "weighted-round-robin", "weightedroundrobin", "wrr", "weighted":
 		r["strategy"] = "weighted"
 	case "fill-first", "fillfirst", "ff":

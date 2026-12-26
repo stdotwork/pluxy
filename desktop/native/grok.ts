@@ -1,4 +1,4 @@
-import { generateKeyPairSync, type KeyObject, randomBytes } from "node:crypto";
+import { createHash, generateKeyPairSync, type KeyObject, randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { artifact, type Fixture, platform, writeTrustProfile } from "./admission";
@@ -49,7 +49,7 @@ const ENTRIES =
   '[model."pluxy/claude-opus-5-5"]\nmodel = "claude-opus-5-5"\nbase_url = "http://127.0.0.1:41999/v1"\n' +
   'name = "claude-opus-5-5"\napi_key = "@KEY@"\napi_backend = "responses"\ncontext_window = 200000\n';
 
-function configs(home: string, login: string) {
+function configs(home: string, login: string, keyDigest: string) {
   const grok = join(home, ".grok");
   const config = join(grok, "config.toml");
   const auth = join(grok, "auth.json");
@@ -103,6 +103,7 @@ function configs(home: string, login: string) {
       state: "not-configured",
       base_url: null,
       key_set: false,
+      key_sha256: null,
       default: "grok-4.6",
       model: null,
       models: [],
@@ -112,6 +113,7 @@ function configs(home: string, login: string) {
       state: "configured",
       base_url: "http://127.0.0.1:41999/v1",
       key_set: true,
+      key_sha256: keyDigest,
       default: "pluxy/gpt-6.1-sol",
       model: "gpt-6.1-sol",
       models,
@@ -216,7 +218,7 @@ export function buildGrokFixtures(
       grok: join(bin, "grok"),
       override: join(root, "override", "grok"),
       installed: { from: join(root, "installed", "grok"), to: join(home, ".grok", "bin", "grok") },
-      ...configs(home, login),
+      ...configs(home, login, createHash("sha256").update(key).digest("hex")),
     }),
   );
   const nonce = writeTrustProfile(home, [curatedFile], publicKey);

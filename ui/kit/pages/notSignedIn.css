@@ -11,12 +11,6 @@
     font-weight: var(--px-font-weight-strong);
   }
 
-  .not-signed-in-about {
-    margin: 0;
-    color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-small);
-  }
-
   .not-signed-in-list {
     margin: 0;
     padding: 0;
@@ -50,5 +44,41 @@
   .not-signed-in-text > span {
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
+  }
+
+  .sign-in-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--b-s);
+    padding: calc(var(--b-s) * 2.5) calc(var(--b-s) * 4);
+  }
+
+  .sign-in-links-title {
+    margin-inline-end: calc(var(--b-s) * 2);
+    color: var(--px-color-text-muted);
+    font-size: 12px;
+  }
+
+  .sign-in-link {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(var(--b-s) * 1.5);
+    min-height: 28px;
+    padding: 0 calc(var(--b-s) * 2);
+    border-radius: var(--px-shape-radius);
+    color: var(--px-color-text-muted);
+    font-size: 13px;
+    text-decoration: none;
+  }
+
+  .sign-in-link:hover {
+    background: var(--px-color-row-hover);
+    color: var(--px-color-text);
+  }
+
+  .sign-in-link:focus-visible {
+    outline: 2px solid var(--px-color-focus);
+    outline-offset: -2px;
   }
 }

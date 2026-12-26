@@ -67,10 +67,11 @@ func eventually(t *testing.T, what string, ok func() bool) {
 }
 
 func TestRotatedTokenIsKeptWhenSavingItFails(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "credentials")
 	b := &failingBackend{Backend: FileBackend{Dir: dir}}
 	store := seed(t, b, time.Minute)
-	p := &fakeProvider{}
+	p := &fakeProvider{ttl: time.Minute}
 	m := NewManager(store, single{p}, Options{})
 	t.Cleanup(m.Close)
 	b.fail.Store(true)
@@ -80,6 +81,9 @@ func TestRotatedTokenIsKeptWhenSavingItFails(t *testing.T) {
 	if c, _, e := m.Credential(context.Background(), provID, "acct"); e != nil || c.AccessToken != "access-1" {
 		t.Fatalf("Credential = %v, %v; want the renewed access-1 while its save is pending", c, e)
 	}
+	p.mu.Lock()
+	p.ttl = 0
+	p.mu.Unlock()
 	if rec, err := m.Refresh(context.Background(), "acct"); err != nil || rec.Credential.RefreshToken != "refresh-2" {
 		t.Fatalf("a second renewal while the save is pending = %q, %v; want refresh-2, renewed from refresh-1, never refresh-0 again", rec.Credential.RefreshToken, err)
 	}

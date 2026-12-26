@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/stdotwork/pluxy/internal/cred"
-	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/internal/route"
@@ -53,13 +52,22 @@ func (c *Core) handleRoute(m *server.Management) {
 			respond.Error(w, http.StatusBadRequest, "invalid_request", "session must not hold control characters")
 			return
 		}
+		caller, key := route.Everyone, (*route.PlanKey)(nil)
+		if name := strings.TrimSpace(q.Get("key")); name != "" {
+			var err error
+			if caller, key, err = c.callerNamed(name); err != nil {
+				c.writeChangeError(w, err)
+				return
+			}
+		}
 		s, release := c.acquire()
 		defer release()
 		if pin != "" && !c.knowsAccount(s, pin) {
 			respond.Error(w, http.StatusNotFound, "not_found", fmt.Sprintf("no account %q", pin))
 			return
 		}
-		p := s.Router.Plan(r.Context(), route.PlanRequest{Model: model, Pin: pin, Session: session})
+		p := s.Router.Plan(r.Context(), route.PlanRequest{Model: model, Pin: pin, Session: session, Caller: caller})
+		p.Key = key
 		c.explainProviders(s, &p)
 		respond.JSON(w, http.StatusOK, management.RouteReply(p))
 	})
@@ -162,8 +170,7 @@ func (c *Core) explainProviders(s *snapshot, p *route.Plan) {
 		if g == nil {
 			continue
 		}
-		switch st := g.Status(); st.State {
-		case host.StateCrashed, host.StateQuarantined, host.StateStopped:
+		if st := g.Status(); st.Failing() {
 			p.Order[i].Extension = &route.PlanExtension{State: st.State, Until: st.RetryAt, Why: st.LastError}
 		}
 	}

@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/httptransport"
 	"github.com/stdotwork/pluxy/sdk/bounded"
 )
 
@@ -54,7 +55,7 @@ func (e *UnreachableError) Error() string {
 }
 func (e *UnreachableError) Unwrap() error { return e.Err }
 
-var defaultHTTP = &http.Client{Timeout: 2 * time.Minute}
+var defaultHTTP = &http.Client{Transport: httptransport.Default, Timeout: 2 * time.Minute}
 
 const defaultStreamIdle = 2 * time.Minute
 
@@ -311,6 +312,11 @@ func (c *Client) Accounts(ctx context.Context) ([]Account, error) {
 }
 
 func ChainPath(name string) string { return "/chains/" + url.PathEscape(name) }
+
+func StandInPath(provider string) string {
+	publisher, name, _ := strings.Cut(provider, "/")
+	return "/outages/" + url.PathEscape(publisher) + "/" + url.PathEscape(name) + "/stand-in"
+}
 
 func SessionPinPath(session string) string { return "/session-pins/" + url.PathEscape(session) }
 

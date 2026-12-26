@@ -64,7 +64,7 @@ func TestServedModelsLeaveOutWhatOnlyQuotaOnlyAccountsServe(t *testing.T) {
 	if len(got) != 1 || got[0].ID != "shared" || !slices.Equal(got[0].Accounts, []string{"b"}) {
 		t.Errorf("served = %+v, want only shared, from b", got)
 	}
-	if names := h.r.ModelNames(context.Background(), ""); len(names) != 1 || names[0].Public != "shared" {
+	if names := h.r.ModelNames(context.Background(), Everyone, ""); len(names) != 1 || names[0].Public != "shared" {
 		t.Errorf("model names = %+v, want shared alone", names)
 	}
 }

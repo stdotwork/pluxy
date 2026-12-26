@@ -1,0 +1,119 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# dependencies = ["python-xlib==0.33"]
+# ///
+import sys
+import time
+
+from Xlib import X, XK, display
+from Xlib.ext import xtest
+
+d = display.Display()
+root = d.screen().root
+
+
+def windows():
+    out = []
+
+    def walk(w):
+        try:
+            attrs = w.get_attributes()
+            name = w.get_wm_name()
+        except Exception:
+            return
+        if attrs.map_state == X.IsViewable and name:
+            out.append(w)
+        for c in w.query_tree().children:
+            walk(c)
+
+    walk(root)
+    return out
+
+
+def key(spec):
+    parts = spec.split("+")
+    codes = []
+    for p in parts:
+        name = {"ctrl": "Control_L", "shift": "Shift_L", "alt": "Alt_L", "super": "Super_L"}.get(p.lower(), p)
+        sym = XK.string_to_keysym(name)
+        if sym == 0 and len(name) == 1:
+            sym = ord(name)
+        codes.append(d.keysym_to_keycode(sym))
+    for c in codes:
+        xtest.fake_input(d, X.KeyPress, c)
+    for c in reversed(codes):
+        xtest.fake_input(d, X.KeyRelease, c)
+    d.sync()
+
+
+def type_text(text, delay):
+    for ch in text:
+        sym = XK.string_to_keysym(ch) or ord(ch)
+        if ch == " ":
+            sym = XK.string_to_keysym("space")
+        code = d.keysym_to_keycode(sym)
+        shift = ch.isupper() or ch in '~!@#$%^&*()_+{}|:"<>?'
+        if shift:
+            xtest.fake_input(d, X.KeyPress, d.keysym_to_keycode(XK.string_to_keysym("Shift_L")))
+        xtest.fake_input(d, X.KeyPress, code)
+        xtest.fake_input(d, X.KeyRelease, code)
+        if shift:
+            xtest.fake_input(d, X.KeyRelease, d.keysym_to_keycode(XK.string_to_keysym("Shift_L")))
+        d.sync()
+        time.sleep(delay / 1000)
+
+
+args = sys.argv[1:]
+cmd = args[0] if args else ""
+if cmd in ("search", "getwindowname", "getwindowgeometry"):
+    args.pop(0)
+if cmd == "search":
+    for w in windows():
+        print(w.id)
+    sys.exit(0 if windows() else 1)
+if cmd == "getwindowname":
+    print(d.create_resource_object("window", int(args[0])).get_wm_name())
+    sys.exit(0)
+if cmd == "getwindowgeometry":
+    g = d.create_resource_object("window", int(args[0])).get_geometry()
+    print(f"Geometry: {g.width}x{g.height}")
+    sys.exit(0)
+while args:
+    c = args.pop(0)
+    if c == "mousemove":
+        x, y = int(args.pop(0)), int(args.pop(0))
+        xtest.fake_input(d, X.MotionNotify, x=x, y=y)
+        d.sync()
+    elif c == "click":
+        repeat, delay = 1, 50
+        while args[0] in ("--repeat", "--delay"):
+            option, value = args.pop(0), int(args.pop(0))
+            if option == "--repeat":
+                repeat = value
+            else:
+                delay = value
+        button = int(args.pop(0))
+        for _ in range(repeat):
+            xtest.fake_input(d, X.ButtonPress, button)
+            xtest.fake_input(d, X.ButtonRelease, button)
+            d.sync()
+            time.sleep(delay / 1000)
+    elif c == "mousedown":
+        xtest.fake_input(d, X.ButtonPress, int(args.pop(0)))
+        d.sync()
+    elif c == "mouseup":
+        xtest.fake_input(d, X.ButtonRelease, int(args.pop(0)))
+        d.sync()
+    elif c == "key":
+        key(args.pop(0))
+    elif c == "type":
+        delay = 12
+        if args and args[0] == "--delay":
+            args.pop(0)
+            delay = int(args.pop(0))
+        type_text(args.pop(0), delay)
+    elif c == "sleep":
+        time.sleep(float(args.pop(0)))
+    else:
+        sys.exit(f"xdotool stand-in: unknown {c}")
+    time.sleep(0.05)

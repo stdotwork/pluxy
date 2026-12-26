@@ -10,6 +10,7 @@ import (
 )
 
 func TestStoppingLetsARunningRenewalFinishAndSave(t *testing.T) {
+	t.Parallel()
 	p := &fakeProvider{gate: make(chan struct{}), started: make(chan struct{}, 1)}
 	dir := filepath.Join(t.TempDir(), "credentials")
 	store := seed(t, FileBackend{Dir: dir}, -time.Minute)
@@ -38,6 +39,7 @@ func TestStoppingLetsARunningRenewalFinishAndSave(t *testing.T) {
 }
 
 func TestStoppingWaitsOnlyAsLongAsItSays(t *testing.T) {
+	t.Parallel()
 	p := &fakeProvider{gate: make(chan struct{}), started: make(chan struct{}, 1)}
 	m, _ := newManager(t, p, -time.Minute)
 	go m.Credential(context.Background(), provID, "acct")
@@ -50,6 +52,7 @@ func TestStoppingWaitsOnlyAsLongAsItSays(t *testing.T) {
 }
 
 func TestStoppingStartsNoRenewal(t *testing.T) {
+	t.Parallel()
 	p := &fakeProvider{}
 	m, _ := newManager(t, p, -time.Minute)
 	m.FinishRenewals(time.Second)

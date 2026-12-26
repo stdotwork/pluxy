@@ -3,6 +3,7 @@ package link
 import (
 	"encoding/hex"
 	"log"
+	"reflect"
 	"slices"
 )
 
@@ -18,6 +19,9 @@ type HomeKey struct {
 	SHA256 string `json:"sha256"`
 	Masked string `json:"masked"`
 	Label  string `json:"label,omitempty"`
+
+	Limit *KeyLimit `json:"limit,omitempty"`
+	Tools []string  `json:"tools,omitempty"`
 }
 
 type HomeKeys struct {
@@ -31,7 +35,8 @@ type keysMessage struct {
 }
 
 func (k HomeKeys) equal(o HomeKeys) bool {
-	return slices.Equal(k.Client, o.Client) && slices.Equal(k.Quota, o.Quota)
+	same := func(a, b HomeKey) bool { return reflect.DeepEqual(a, b) }
+	return slices.EqualFunc(k.Client, o.Client, same) && slices.EqualFunc(k.Quota, o.Quota, same)
 }
 
 func (k HomeKeys) checked() HomeKeys {
@@ -44,13 +49,13 @@ func checkedKeys(in []HomeKey) []HomeKey {
 		sum, err := hex.DecodeString(k.SHA256)
 		switch {
 		case len(out) >= maxHomeKeys:
-			log.Printf("error: link: the home sent more than %d keys of one kind; the rest are not used", maxHomeKeys)
+			log.Printf("error: link: your home sent more than %d keys of one kind; the rest are not used", maxHomeKeys)
 			return out
 		case !wordy(k.ID, maxName) || err != nil || len(sum) != 32 || slices.ContainsFunc(out, func(o HomeKey) bool { return o.ID == k.ID }):
-			log.Printf("error: link: a key the home sent names no valid ID or hash, so it is not used")
+			log.Printf("error: link: a key your home sent names no valid ID or hash, so it is not used")
 			continue
 		}
-		out = append(out, HomeKey{ID: k.ID, SHA256: hex.EncodeToString(sum), Masked: cleanTo(k.Masked, maxMasked), Label: clean(k.Label)})
+		out = append(out, HomeKey{ID: k.ID, SHA256: hex.EncodeToString(sum), Masked: cleanTo(k.Masked, maxMasked), Label: clean(k.Label), Limit: k.Limit, Tools: k.Tools})
 	}
 	return out
 }

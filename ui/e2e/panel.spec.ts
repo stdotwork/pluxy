@@ -4,9 +4,10 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { type ConsoleMessage, expect, type Page, test } from "@playwright/test";
 import {
+  accountPanel,
   accountRow,
+  expectSwitch,
   extensionRow,
-  extensionState,
   goTo,
   nav,
   openPanel,
@@ -50,8 +51,9 @@ test("panel shows core, switches layout and theme live, and recovers from custom
   await signIn(page, core);
 
   await expect(nav(page).locator('[data-part="nav-item"]')).toHaveText([
-    "Home",
+    "Overview",
     "Accounts",
+    "Devices",
     "Usage",
     "Requests",
     "Tools",
@@ -60,29 +62,23 @@ test("panel shows core, switches layout and theme live, and recovers from custom
     "Hostile",
     "Settings",
   ]);
-  await expect(nav(page).getByRole("link", { name: "Home", exact: true })).toHaveAttribute(
+  await expect(nav(page).getByRole("link", { name: "Overview", exact: true })).toHaveAttribute(
     "aria-current",
     "page",
   );
-  await expect(pageTitle(page)).toHaveText("Home");
+  await expect(pageTitle(page)).toHaveText("Overview");
 
   for (const [provider, ids] of [
     ["Local", ["local-1"]],
     ["Alpha", ["alpha-1", "alpha-2"]],
   ] as const) {
-    await expect(
-      page.locator('[data-part="home-quota"]').getByRole("region", { name: provider, exact: true }),
-    ).toContainText(`${ids.length} of ${ids.length} serving`);
-  }
-  await page
-    .getByRole("group", { name: "Show quota" })
-    .getByRole("radio", { name: "By account", exact: true })
-    .check();
-  for (const id of ["local-1", "alpha-1", "alpha-2"]) {
-    const card = page.locator('[data-part="home-account"]').filter({
-      has: page.locator(`a[href="#/accounts/${id}"]`),
+    const row = page.locator('[data-part="home-quota"] [data-part="home-provider"]').filter({
+      has: page.locator(".hs-name", { hasText: new RegExp(`^${provider}`) }),
     });
-    await expect(card).toHaveAttribute("data-group", "serving");
+    await expect(row).toHaveAttribute("data-state", "ok");
+    await expect(row.locator(".serving-words")).toHaveText(
+      ids.length === 1 ? "Ready" : `${ids.length} ready`,
+    );
   }
 
   await goTo(page, "Accounts");
@@ -90,8 +86,8 @@ test("panel shows core, switches layout and theme live, and recovers from custom
 
   await goTo(page, "Extensions");
   await expect(extensionRow(page, "test/alpha")).toBeVisible();
-  await expect(extensionState(extensionRow(page, "test/alpha"))).toHaveText("On");
-  await expect(extensionState(extensionRow(page, "test/beta"))).toHaveText("Turned off");
+  await expectSwitch(extensionRow(page, "test/alpha"), true);
+  await expectSwitch(extensionRow(page, "test/beta"), false);
 
   await goTo(page, "Appearance");
   await page.evaluate(() => {
@@ -173,7 +169,8 @@ test("panel shows core, switches layout and theme live, and recovers from custom
   expect(keyed.length).toBeGreaterThan(0);
   for (const r of keyed) {
     expect(r.url.startsWith(`${core.base}/v0/management/`), r.url).toBe(true);
-    expect(r.auth).toBe(`Bearer ${core.key}`);
+    if (r.url.endsWith("/panel/sessions")) expect(r.auth).toBe(`Bearer ${core.key}`);
+    else expect(r.auth, r.url).toMatch(/^Bearer pxs_/);
   }
   for (const r of requests) {
     if (r.url !== outside) expect(new URL(r.url).origin, r.url).toBe(core.base);
@@ -206,14 +203,16 @@ test("themes are kept by core: added from a file and from pasted JSON, followed,
   await goTo(page, "Appearance");
   await expect(picker.getByRole("radio", { name: "Default" })).toBeChecked();
   expect((await listed()).themes).toEqual([
+    { id: "pluxy/atelier", name: "Atelier", bytes: 0, source: "built-in" },
     { id: "pluxy/default", name: "Default", bytes: 0, source: "built-in" },
+    { id: "pluxy/midnight", name: "Midnight", bytes: 0, source: "built-in" },
     { id: "pluxy/paper", name: "Paper", bytes: 0, source: "built-in" },
     { id: "pluxy/terminal", name: "Terminal", bytes: 0, source: "built-in" },
   ]);
   const defaultBg = await variable("--px-color-bg");
   expect(await variable("--app-theme-canvas")).toBe("");
 
-  await page.getByLabel("Theme files", { exact: true }).setInputFiles(nightfall);
+  await page.getByLabel("Choose files", { exact: true }).setInputFiles(nightfall);
   await expect(page.getByText("Added and turned on Nightfall.")).toBeVisible();
   await expect(picker.getByRole("radio", { name: "Nightfall" })).toBeChecked();
   await expect.poll(() => variable("--px-color-bg")).not.toBe(defaultBg);
@@ -274,7 +273,7 @@ test("themes are kept by core: added from a file and from pasted JSON, followed,
   await picker.getByRole("radio", { name: "Dawn and Dusk" }).check();
   await page.getByRole("button", { name: "Remove Dawn and Dusk" }).click();
   await page.getByRole("button", { name: "Yes, remove Dawn and Dusk", exact: true }).click();
-  await expect(picker.getByRole("radio")).toHaveCount(3);
+  await expect(picker.getByRole("radio")).toHaveCount(5);
   expect((await stored()).themes).toEqual([]);
   expect(problems).toEqual([]);
 });
@@ -315,7 +314,7 @@ test("the Appearance page says what is still true, and what to do about a file i
   );
 
   await page
-    .getByLabel("Theme files", { exact: true })
+    .getByLabel("Choose files", { exact: true })
     .setInputFiles(join(fixtures, "t3-docs-nightfall.json"));
   const added = page.getByText("Added and turned on Nightfall.");
   await expect(added).toBeVisible();
@@ -326,11 +325,11 @@ test("the Appearance page says what is still true, and what to do about a file i
   const nightfallFile = JSON.parse(readFileSync(join(fixtures, "t3-docs-nightfall.json"), "utf8"));
   const changed = JSON.stringify({ ...nightfallFile, description: "A second file with this name" });
   const secondFile = { name: "nightfall.json", mimeType: "application/json", buffer: Buffer.from(changed) };
-  await page.getByLabel("Theme files", { exact: true }).setInputFiles(secondFile);
+  await page.getByLabel("Choose files", { exact: true }).setInputFiles(secondFile);
   await expect(
     page.getByText("Added and turned on Nightfall, replacing the theme of the same name."),
   ).toBeVisible();
-  await page.getByLabel("Theme files", { exact: true }).setInputFiles(secondFile);
+  await page.getByLabel("Choose files", { exact: true }).setInputFiles(secondFile);
   await expect(page.getByText("Added and turned on Nightfall.", { exact: true })).toBeVisible();
 
   await picker.getByRole("radio", { name: "Nightfall" }).check();
@@ -362,35 +361,65 @@ test("the Appearance page says what is still true, and what to do about a file i
   ]);
 });
 
-test("a narrow window shows the sidebar as a rail of icons, whatever the theme says, and every entry keeps its name", async ({
+test("a narrow window shows the sidebar as a rail of icons and a phone a tab bar with the rest under More, whatever the theme says, and every entry keeps its name", async ({
   page,
 }) => {
   await open(page);
   await signIn(page, core);
   const frame = page.locator('[data-part="shell"]');
   await expect(frame).toHaveAttribute("data-frame", "sidebar");
+  const entries = [
+    ["Overview", "O"],
+    ["Accounts", "A"],
+    ["Devices", "D"],
+    ["Usage", "U"],
+    ["Requests", "R"],
+    ["Tools", "T"],
+    ["Extensions", "E"],
+    ["Settings", "S"],
+  ];
 
-  for (const width of [700, 500]) {
-    await page.setViewportSize({ width, height: 800 });
-    await expect(frame).toHaveAttribute("data-frame", "rail");
-    await expect(root(page)).toHaveAttribute("data-nav", "sidebar");
-    const rail = await nav(page).boundingBox();
-    expect(rail && rail.width < 80 && rail.height > 700).toBe(true);
-    for (const [name, key] of [
-      ["Home", "H"],
-      ["Accounts", "A"],
-      ["Usage", "U"],
-      ["Requests", "R"],
-      ["Tools", "T"],
-      ["Extensions", "E"],
-      ["Settings", "S"],
-    ]) {
-      const entry = nav(page).getByRole("link", { name, exact: true });
-      await expect(entry).toBeVisible();
-      await expect(entry).toHaveAttribute("title", `${name} · G then ${key}`);
-    }
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  await page.setViewportSize({ width: 700, height: 800 });
+  await expect(frame).toHaveAttribute("data-frame", "rail");
+  await expect(root(page)).toHaveAttribute("data-nav", "sidebar");
+  const rail = await nav(page).boundingBox();
+  expect(rail && rail.width < 80 && rail.height > 700).toBe(true);
+  for (const [name, key] of entries) {
+    const entry = nav(page).getByRole("link", { name, exact: true });
+    await expect(entry).toBeVisible();
+    await expect(entry).toHaveAttribute("title", `${name} · G then ${key}`);
   }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+
+  await page.setViewportSize({ width: 500, height: 800 });
+  await expect(frame).toHaveAttribute("data-frame", "phone");
+  await expect(root(page)).toHaveAttribute("data-nav", "sidebar");
+  const bar = await nav(page).boundingBox();
+  expect(bar && bar.width === 500 && bar.y + bar.height === 800 && bar.height >= 56).toBe(true);
+  await expect(nav(page).getByRole("link")).toHaveText([
+    "Overview",
+    "Accounts",
+    "Devices",
+    "Usage",
+    "Requests",
+  ]);
+  const more = nav(page).getByRole("button", { name: "More", exact: true });
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await more.click();
+  const sheet = page.getByRole("dialog", { name: "Menu" });
+  await expect(sheet).toBeVisible();
+  await expect(more).toHaveCount(0);
+  for (const [name, key] of entries) {
+    const entry = sheet.getByRole("link", { name, exact: true });
+    await expect(entry).toBeVisible();
+    await expect(entry).toHaveAttribute("title", `G then ${key}`);
+  }
+  await expect(sheet.getByRole("link", { name: "Overview", exact: true })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await expect(nav(page).getByRole("button", { name: "More", exact: true })).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+
   await goTo(page, "About");
   await expect(page).toHaveURL(/#\/settings\/about$/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
@@ -402,7 +431,7 @@ test("the header names the place, shows its one action, and the way back from a 
   await open(page);
   await signIn(page, core);
   const header = page.locator('[data-part="page-header"]');
-  for (const name of ["Home", "Accounts", "Usage", "Requests", "Tools", "Extensions"]) {
+  for (const name of ["Overview", "Accounts", "Devices", "Usage", "Requests", "Tools", "Extensions"]) {
     await goTo(page, name);
     await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
     await expect(header.getByRole("heading", { level: 1 })).toHaveText(name);
@@ -424,6 +453,7 @@ test("the header names the place, shows its one action, and the way back from a 
   await expect(page).toHaveURL(/#\/accounts$/);
 
   await page.getByRole("link", { name: "alpha-1", exact: true }).click();
+  await accountPanel(page).getByRole("link", { name: "All settings", exact: true }).click();
   await expect(page).toHaveURL(/#\/accounts\/alpha-1$/);
   await expect(page.getByRole("heading", { level: 1 })).toHaveAccessibleName("alpha-1");
   await expect(nav(page).getByRole("link", { name: "Accounts", exact: true })).toHaveAttribute(
@@ -472,7 +502,7 @@ test("a change of page opens the new page at its top; a change inside a page kee
     await expect(page.locator('[data-part="status"]')).toBeInViewport({ ratio: 1 });
   };
 
-  await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
   await scrollDown();
   await page.evaluate(() => {
     location.hash = "#/home";
@@ -483,7 +513,7 @@ test("a change of page opens the new page at its top; a change inside a page kee
   await goTo(page, "Accounts");
   await expect(page.getByRole("heading", { name: "Accounts", level: 1 })).toBeInViewport();
   expect(await scrolled()).toBe(0);
-  await goTo(page, "Home");
+  await goTo(page, "Overview");
   await scrollDown();
   await goTo(page, "Tools");
   await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeInViewport();
@@ -500,7 +530,7 @@ test("the sign-in page fills the window, says how to open the panel without cust
   expect(box.width).toBeGreaterThan(300);
   expect(Math.abs(box.x + box.width / 2 - 640)).toBeLessThan(2);
   await expect(page.locator('main[data-part="main"]')).toContainText(
-    "add ?safe to the end of the address in your browser's address bar and press Enter.",
+    "Page blank or unreadable? Add ?safe to the end of the address.",
   );
 
   await signIn(page, core);
@@ -521,9 +551,7 @@ test("the sign-in page fills the window, says how to open the panel without cust
   expect(Math.abs(again.y + again.height / 2 - 400)).toBeLessThan(2);
 
   await page.setViewportSize({ width: 1280, height: 420 });
-  const safeHint = page.getByText(
-    "add ?safe to the end of the address in your browser's address bar and press Enter.",
-  );
+  const safeHint = page.getByText("Page blank or unreadable? Add ?safe to the end of the address.");
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await expect(safeHint).toBeInViewport({ ratio: 1 });
   const [mainBox, hintBox] = await Promise.all([
@@ -553,7 +581,7 @@ test("what an add came to is brought into view, and a theme from a file leaves n
   await expect(page.getByRole("alert")).toContainText("Not added:");
   await expect(page.getByRole("alert")).toBeInViewport({ ratio: 0.95 });
 
-  await page.getByLabel("Theme files", { exact: true }).setInputFiles(nightfall);
+  await page.getByLabel("Choose files", { exact: true }).setInputFiles(nightfall);
   await expect(page.getByText("Added and turned on Nightfall.")).toBeInViewport({ ratio: 0.95 });
   await expect(paste).toHaveValue("");
   await page.getByRole("button", { name: "Remove Nightfall", exact: true }).click();
@@ -578,6 +606,7 @@ test("screenshots in two themes", async ({ page }) => {
     await page.getByRole("radiogroup", { name: "Theme" }).getByRole("radio", { name: theme }).check();
     await goTo(page, "Accounts");
     await page.getByRole("link", { name: "alpha-1", exact: true }).click();
+    await accountPanel(page).getByRole("link", { name: "All settings", exact: true }).click();
     await expect(page.locator('[data-part="account-page"]')).toBeVisible();
     await page.screenshot({ path: join(dir, file), fullPage: true, animations: "disabled" });
   }

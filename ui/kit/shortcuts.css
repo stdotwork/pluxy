@@ -1,8 +1,12 @@
 @layer kit {
   .shortcuts {
     display: grid;
-    gap: calc(var(--s) * 1.5);
     margin: 0;
+    border: var(--px-shape-border) solid var(--px-color-card-border);
+    border-radius: var(--px-shape-radius-card);
+    background: var(--px-color-surface);
+    box-shadow: var(--px-shadow-card, var(--px-shadow-raised));
+    overflow: hidden;
   }
 
   .shortcuts-row {
@@ -10,10 +14,17 @@
     align-items: center;
     justify-content: space-between;
     gap: calc(var(--s) * 4);
+    min-height: 40px;
+    padding: calc(var(--s) * 1.5) calc(var(--s) * 3.5);
+  }
+
+  .shortcuts-row + .shortcuts-row {
+    border-top: var(--px-shape-border) solid color-mix(in srgb, var(--px-color-border) 60%, transparent);
   }
 
   .shortcuts-row dt {
     min-width: 0;
+    font-size: calc(var(--px-font-size) - 1px);
   }
 
   .shortcuts-row dd {
@@ -31,14 +42,9 @@
   }
 
   .shortcuts kbd {
-    min-width: 18px;
-    padding: calc(var(--s) * 0.75) calc(var(--s) * 1.25);
-    border-radius: var(--r-chip);
-    background: color-mix(in srgb, var(--px-color-text) 8%, transparent);
-    font: inherit;
-    font-size: var(--px-font-size-label);
-    line-height: 1;
-    text-align: center;
+    min-width: 22px;
+    height: 22px;
+    color: var(--px-color-text);
   }
 
   .shortcuts-then {

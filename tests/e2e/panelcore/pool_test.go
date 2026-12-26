@@ -89,10 +89,14 @@ func TestPanelcorePoolUsage(t *testing.T) {
 				continue
 			}
 
+			var lost int64
+			if len(e.Tried) == 2 {
+				lost = e.Tried[1].StartMS
+			}
 			if e.TTFTMS == nil {
 				t.Errorf("successful event on %s/%s has nil TTFTMS", e.Provider, e.Model)
-			} else if *e.TTFTMS < 150 || *e.TTFTMS > e.LatencyMS*40/100 {
-				t.Errorf("TTFTMS %d outside [150, %d] for LatencyMS %d", *e.TTFTMS, e.LatencyMS*40/100, e.LatencyMS)
+			} else if first, took := *e.TTFTMS-lost, e.LatencyMS-lost; first < 150 || first > took*40/100 {
+				t.Errorf("TTFTMS %d outside [150, %d] for an attempt of %d ms", first, took*40/100, took)
 			}
 
 			if e.CostUSD != nil {
@@ -181,6 +185,31 @@ func TestPanelcorePoolUsage(t *testing.T) {
 	for _, code := range wantFailures {
 		if failureCodes[code] == 0 {
 			t.Errorf("no failed event with error code %q", code)
+		}
+	}
+}
+
+func TestSeededRequestsOfTheLastHourAllWorkedAtAnyTimeOfDay(t *testing.T) {
+	day := time.Date(2026, 12, 25, 0, 10, 0, 0, time.UTC)
+	for now := day; now.Before(day.Add(24 * time.Hour)); now = now.Add(20 * time.Minute) {
+		dir := t.TempDir()
+		if err := writePoolUsage(dir, &demoSetup{now: now, keys: []string{"key-a", "key-b", "key-c"}, pool: true}); err != nil {
+			t.Fatal(err)
+		}
+		for _, back := range []time.Duration{0, 24 * time.Hour} {
+			b, err := os.ReadFile(filepath.Join(dir, "usage", now.Add(-back).Format("2006-01-02")+".jsonl"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for line := range strings.Lines(string(b)) {
+				var e usage.Event
+				if err := json.Unmarshal([]byte(line), &e); err != nil {
+					t.Fatal(err)
+				}
+				if e.Failed && now.Sub(e.Timestamp) < time.Hour {
+					t.Errorf("seeded at %s, %s failed %s earlier, so Home may say a tool is failing", now.Format("15:04"), e.Model, now.Sub(e.Timestamp))
+				}
+			}
 		}
 	}
 }

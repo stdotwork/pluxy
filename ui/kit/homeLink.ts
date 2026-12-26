@@ -3,13 +3,16 @@ import { api } from "./api";
 import { LINK_CHANGED, type LinkStatus } from "./api/devices";
 import type { EventHub } from "./events";
 import type { Host } from "./host";
-import { homeName } from "./pages/devices.helpers";
+import { homeName, linkingNow } from "./pages/devices.helpers";
+import { type Privacy, privacyMasks } from "./privacy";
 import type { CoreState, CoreStatus } from "./sidebar";
 import { strings } from "./strings";
 import { usePoll } from "./ui";
 
 const t = strings("homeLink", {
   deviceOf: "Device of {home}",
+  linking: "Linking to a home",
+  noAnswerYet: "Waiting",
   waitingFor: "Asked {home} to link",
   approveThere: "Approve it there",
   online: "Online",
@@ -17,7 +20,7 @@ const t = strings("homeLink", {
   offline: "Offline",
 });
 
-export const DEVICES_ADDRESS = "#/settings/devices";
+export const DEVICES_ADDRESS = "#/devices";
 export const LINK_FORM_QUERY = "link";
 export const LINK_FORM_ADDRESS = `${DEVICES_ADDRESS}?${LINK_FORM_QUERY}`;
 
@@ -33,13 +36,23 @@ export function forgetLinkForm() {
   history.replaceState(null, "", `${location.hash.slice(0, at)}${rest ? `?${rest}` : ""}`);
 }
 
-export function homeLinkStatus(link: LinkStatus | undefined): CoreStatus | undefined {
+export function homePanel(address: string): string {
+  const base = /^https?:\/\//i.test(address) ? address : `http://${address}`;
+  return `${base.replace(/\/+$/, "")}/panel/`;
+}
+
+export function homeLinkStatus(
+  link: LinkStatus | undefined,
+  p: Privacy = privacyMasks(false),
+): CoreStatus | undefined {
+  if (link && linkingNow(link))
+    return { state: "unknown", word: t("linking"), where: t("noAnswerYet"), href: DEVICES_ADDRESS };
   if (!link || link.state === "none") return undefined;
   const home = homeName(link.home);
   if (link.state === "waiting")
     return {
       state: "unknown",
-      word: t("waitingFor", { home }),
+      word: t("waitingFor", { home: p.id(home) }),
       where: t("approveThere"),
       href: DEVICES_ADDRESS,
     };
@@ -48,16 +61,24 @@ export function homeLinkStatus(link: LinkStatus | undefined): CoreStatus | undef
     connection === "online" ? "running" : connection === "offline" ? "down" : "unknown";
   return {
     state,
-    word: t("deviceOf", { home }),
+    word: t("deviceOf", { home: p.id(home) }),
     where: t(connection),
     address: link.home?.address,
     href: DEVICES_ADDRESS,
+    home: link.home?.address
+      ? { id: link.home.core_id, name: home, panel: homePanel(link.home.address) }
+      : undefined,
   };
 }
 
 const POLL_MS = 15_000;
 
-export function useHomeLink(host: Host, events: EventHub, signedIn: boolean): CoreStatus | undefined {
+export function useHomeLink(
+  host: Host,
+  events: EventHub,
+  signedIn: boolean,
+  hidden: boolean,
+): CoreStatus | undefined {
   const [link, setLink] = useState<LinkStatus>();
   const [following, setFollowing] = useState(false);
   const asked = useRef(0);
@@ -76,5 +97,5 @@ export function useHomeLink(host: Host, events: EventHub, signedIn: boolean): Co
     return events.subscribe([LINK_CHANGED], () => void read(), setFollowing);
   }, [signedIn, events, read]);
   usePoll(read, POLL_MS, signedIn && !following);
-  return homeLinkStatus(link);
+  return homeLinkStatus(link, privacyMasks(hidden));
 }

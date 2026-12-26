@@ -31,7 +31,7 @@ func (a *Account) members(model, thinking string, forcePrefix bool) []Name {
 	if !ok {
 		return nil
 	}
-	return named(a.baseNames(nil), name, thinking)
+	return a.nameIndex(nil).named(name, thinking)
 }
 
 func newTarget(a *Account, n Name, step int) target {
@@ -75,16 +75,18 @@ func repeatsAccount(targets []target, i int) bool {
 	return false
 }
 
-func poolKey(a *Account, rotation, model string) string {
-	return a.ID + "\x00" + rotation + "\x00" + modelKey(model)
-}
+func poolKey(rotation, model string) string { return rotation + "\x00" + modelKey(model) }
 
-func (s *State) poolTurn(key string, advance bool) uint64 {
+func (s *State) poolTurn(id, key string, advance bool) uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	turn := s.turns[key]
+	a := s.account(id)
+	turn := a.turns[key]
 	if advance {
-		s.turns[key] = turn + 1
+		if a.turns == nil {
+			a.turns = map[string]uint64{}
+		}
+		a.turns[key] = turn + 1
 	}
 	return turn
 }
@@ -137,17 +139,17 @@ func memberFrom(cands, members []target, start int) int {
 }
 
 func (c *call) poolStart(a *Account, step, n int, claim bool) int {
-	key := poolKey(a, c.rotationKey(step), c.name)
+	key := poolKey(c.rotationKey(step), c.name)
 	for i := range c.starts {
 		s := &c.starts[i]
 		if s.a == a && s.step == step {
 			if s.peeked {
-				s.start, s.peeked = int(c.r.state.poolTurn(key, claim)%uint64(n)), !claim
+				s.start, s.peeked = int(c.r.state.poolTurn(a.ID, key, claim)%uint64(n)), !claim
 			}
 			return s.start
 		}
 	}
-	start := int(c.r.state.poolTurn(key, claim) % uint64(n))
+	start := int(c.r.state.poolTurn(a.ID, key, claim) % uint64(n))
 	c.starts = append(c.starts, poolStart{a: a, step: step, start: start, peeked: !claim})
 	return start
 }
@@ -166,18 +168,18 @@ func (c *call) startAt(t target) {
 	}
 }
 
-func (c *call) stayed(cands []target) int {
-	if c.stay.a == nil {
+func (c *call) stayed(cands []target, stay target) int {
+	if stay.a == nil {
 		return -1
 	}
-	return c.member(cands, c.stay.step, c.stay.a)
+	return c.member(cands, stay.step, stay.a)
 }
 
 func (r *Router) planMembers(capable, free []target, step int, a *Account, model, key string) []target {
 	members := membersOf(capable, step, a)
 	start := 0
 	if a.pooled {
-		start = int(r.state.poolTurn(poolKey(a, key, model), false) % uint64(len(members)))
+		start = int(r.state.poolTurn(a.ID, poolKey(key, model), false) % uint64(len(members)))
 	}
 	var out []target
 	for k := range members {
@@ -193,12 +195,20 @@ func (c *call) inPool(t target) bool {
 }
 
 func (c *call) memberFailure(t target, e *llm.Error) *llm.Error {
+	if e != nil && requestsOwn404(e) && !c.anotherIsFree(t.a) {
+		return nil
+	}
 	if e == nil || !c.inPool(t) || !endpointFailure(e) {
 		return e
 	}
 	scoped := *e
 	scoped.Scope = llm.ScopeModel
 	return &scoped
+}
+
+func (c *call) anotherIsFree(a *Account) bool {
+	now := c.r.now()
+	return slices.ContainsFunc(c.capable, func(t target) bool { return t.a.ID != a.ID && c.r.standing(t, now, false).free() })
 }
 
 func (c *call) memberMovesOn(t target, e *llm.Error, tried map[targetKey]bool) bool {

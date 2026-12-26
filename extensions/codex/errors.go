@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,10 @@ func (c codexError) code() string {
 		return s
 	}
 	return ""
+}
+
+func (c codexError) usageLimit() bool {
+	return c.Type == "usage_limit_reached" || c.code() == "usage_limit_reached"
 }
 
 func errorObject(raw []byte) codexError {
@@ -55,6 +60,12 @@ func errorObject(raw []byte) codexError {
 	if top.Type == "" {
 		top.Type = d.Type
 	}
+	if top.ResetsAt == 0 {
+		top.ResetsAt = d.ResetsAt
+	}
+	if top.ResetsInSeconds == 0 {
+		top.ResetsInSeconds = d.ResetsInSeconds
+	}
 	return top
 }
 
@@ -68,6 +79,14 @@ func detailObject(raw json.RawMessage) codexError {
 	return obj
 }
 
+const newerCodex = "requires a newer version of codex"
+
+func tellNewerCodex(e *llm.Error) {
+	if strings.Contains(strings.ToLower(e.Message), newerCodex) {
+		e.Message += " This is about the Codex version pluxy sends. Send one message through pluxy from an up-to-date Codex and pluxy uses its version from then on, or set codex_client_version on the account to what `codex --version` prints."
+	}
+}
+
 func replyError(resp *http.Response, model string, modelLevelCooling bool) *llm.Error {
 	raw, _ := bounded.ReadAll(resp.Body, 1<<20)
 	return statusError(resp.StatusCode, resp.Header, raw, model, modelLevelCooling)
@@ -75,6 +94,7 @@ func replyError(resp *http.Response, model string, modelLevelCooling bool) *llm.
 
 func statusError(status int, header http.Header, raw []byte, model string, modelLevelCooling bool) *llm.Error {
 	ce := errorObject(raw)
+	refusal, refused := llm.RefusalOf(status, ce.Message, ce.code(), ce.Type)
 	return sdk.StatusError(status, header, raw, sdk.StatusOptions{
 		Model:   model,
 		Format:  llm.FormatOpenAIResponses,
@@ -87,11 +107,12 @@ func statusError(status int, header http.Header, raw []byte, model string, model
 			if status == http.StatusPaymentRequired && ce.Message == "" && e.ProviderCode != "" {
 				e.Message = sdk.UpstreamText(e.ProviderCode)
 			}
+			tellNewerCodex(e)
 			switch {
 			case cloudflareChallenge(status, header, raw):
 				e.Code, e.Scope, e.Retryable, e.Status = llm.CodeUnavailable, llm.ScopeCredential, true, http.StatusServiceUnavailable
 				e.Message, e.RetryAfterMS = cloudflareChallengeMessage, 0
-			case ce.Type == "usage_limit_reached":
+			case ce.usageLimit():
 				limit := activeLimit(header)
 				e.Code, e.Scope, e.Retryable, e.Status = llm.CodeQuota, llm.ScopeCredential, true, http.StatusTooManyRequests
 				if model != "" && (modelLevelCooling || limit != sharedLimit) {
@@ -109,9 +130,8 @@ func statusError(status int, header http.Header, raw []byte, model string, model
 			case capacityRefusal(raw):
 				e.Code, e.Scope, e.Retryable, e.Status = llm.CodeRateLimit, llm.ScopeModel, true, http.StatusTooManyRequests
 				e.RetryAfterMS = sdk.RateLimitRetryAfter(e.Code, header, time.Now())
-			case e.Code == llm.CodeAccountClosed:
-			case status >= 400 && isAccountClosed(status, ce):
-				e.Code, e.Scope, e.Retryable = llm.CodeAccountClosed, llm.ScopeCredential, true
+			case refused && status >= 400:
+				e.Code, e.Scope, e.Retryable = refusal.Code, refusal.Scope, refusal.Retryable
 			case e.Code == llm.CodeNotFound:
 				e.Retryable = e.Retryable || e.ProviderCode == "model_not_found"
 			case status == http.StatusTooManyRequests:
@@ -139,8 +159,10 @@ func classify(err error, model string, modelLevelCooling bool, limit string) err
 	}
 	ce := errorObject(e.Raw)
 	code := ce.code()
+	refusal, refused := llm.RefusalOf(e.Status, ce.Message, code, ce.Type)
+	tellNewerCodex(e)
 	switch {
-	case ce.Type == "usage_limit_reached" || code == "usage_limit_reached":
+	case ce.usageLimit():
 		e.Code, e.Scope, e.Status, e.Retryable = llm.CodeQuota, llm.ScopeCredential, http.StatusTooManyRequests, true
 		if model != "" && (modelLevelCooling || limit != "" && limit != sharedLimit) {
 			e.Scope = llm.ScopeModel
@@ -158,9 +180,10 @@ func classify(err error, model string, modelLevelCooling bool, limit string) err
 	case overloaded(ce):
 		e.Code, e.Scope, e.Status = llm.CodeUnavailable, llm.ScopeEndpoint, http.StatusServiceUnavailable
 	case rateLimited(ce):
+		e.RetryAfterMS = resetMS(ce, llm.CodeRateLimit, nil)
 		e.Code, e.Scope, e.Status = llm.CodeRateLimit, llm.ScopeModel, http.StatusTooManyRequests
-	case isAccountClosed(e.Status, ce):
-		e.Code, e.Scope, e.Retryable = llm.CodeAccountClosed, llm.ScopeCredential, true
+	case refused:
+		e.Code, e.Scope, e.Retryable = refusal.Code, refusal.Scope, refusal.Retryable
 		if e.Status < 400 || e.Status > 599 {
 			e.Status = http.StatusForbidden
 		}
@@ -198,7 +221,7 @@ func refusedToRun(e *llm.Error) bool {
 	ce := errorObject(e.Raw)
 	code := ce.code()
 	return capacityRefusal(e.Raw) || rateLimited(ce) || overloaded(ce) || insufficientQuota(ce) ||
-		ce.Type == "usage_limit_reached" || code == "usage_limit_reached" || code == creditBalanceExhausted
+		ce.usageLimit() || code == creditBalanceExhausted
 }
 
 func rateLimited(ce codexError) bool {
@@ -263,7 +286,26 @@ func resetMS(ce codexError, code string, h http.Header) int64 {
 	if ce.ResetsInSeconds > 0 {
 		return ce.ResetsInSeconds * 1000
 	}
-	return sdk.RateLimitRetryAfter(code, h, time.Now())
+	if ms := sdk.RateLimitRetryAfter(code, h, time.Now()); ms > 0 || code != llm.CodeRateLimit {
+		return ms
+	}
+	return waitInText(ce.Message)
+}
+
+var waitText = regexp.MustCompile(`(?i)\btry again in\s*((?:\d+(?:\.\d+)?(?:h|ms|m|s))+|\d+(?:\.\d+)?\s*(?:ms|s|seconds?))\b`)
+
+var durationUnits = strings.NewReplacer(" ", "", "seconds", "s", "second", "s")
+
+func waitInText(message string) int64 {
+	m := waitText.FindStringSubmatch(message)
+	if m == nil {
+		return 0
+	}
+	d, err := time.ParseDuration(durationUnits.Replace(strings.ToLower(m[1])))
+	if err != nil || d <= 0 || d > sdk.MaxRetryAfter {
+		return 0
+	}
+	return (d + time.Millisecond - 1).Milliseconds()
 }
 
 func exhaustedWindow(h http.Header, family string, now time.Time) (minutes, resetMS int64) {
@@ -335,29 +377,4 @@ func cloudflareChallenge(status int, h http.Header, body []byte) bool {
 		}
 	}
 	return strings.Contains(text, "just a moment") && strings.Contains(text, "cloudflare")
-}
-
-func isAccountClosed(status int, ce codexError) bool {
-	code := strings.ToLower(strings.TrimSpace(ce.code()))
-	typ := strings.ToLower(strings.TrimSpace(ce.Type))
-	if code == "account_deactivated" || typ == "account_deactivated" {
-		return true
-	}
-	if status != 0 && status != http.StatusBadRequest && status != http.StatusUnauthorized && status != http.StatusForbidden {
-		return false
-	}
-	m := strings.ToLower(ce.Message)
-	for _, s := range []string{
-		"account_deactivated",
-		"account has been deactivated",
-		"this account is deactivated",
-		"account has been disabled",
-		"your account has been suspended",
-		"organization has been disabled",
-	} {
-		if strings.Contains(m, s) {
-			return true
-		}
-	}
-	return false
 }

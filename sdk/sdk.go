@@ -24,6 +24,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/sdk/format"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -224,6 +225,8 @@ type Extension struct {
 	PayloadChannel  string
 	ModelLists      []string
 	KeepsLiteOutput bool
+	// HeadersWithReply is reported in describe (protocol.Info).
+	HeadersWithReply bool
 	// Credential, reported in describe (protocol minor version 54), names the members of the
 	// extension's credential data that are not secret and the public prefixes of its upstream's
 	// keys. The SDK's own redaction of a call's credential, UpstreamText, LoginText and NewRedactor
@@ -232,6 +235,9 @@ type Extension struct {
 	// EndpointFormats, reported in describe (protocol minor version 59), are the native formats
 	// of the endpoint calls Endpoint serves; empty: core sends it every endpoint call.
 	EndpointFormats []string
+	// KeyEndpointFormats, reported in describe (protocol minor version 76), are those of
+	// EndpointFormats that only an account with an API key serves.
+	KeyEndpointFormats []string
 	// StoredResponses reports whether an account continues a stored OpenAI response. A Responses
 	// request, compaction or input token count that names previous_response_id reaches Generate,
 	// CountTokens or Endpoint only for an account it reports true for; for any other the SDK
@@ -365,6 +371,27 @@ func (ext Extension) operations() []string {
 	return ops
 }
 
+// ServePackage runs a packaged extension with the ID and version from pluxy-extension.json
+// in the working directory core sets for the program.
+func ServePackage(ext Extension) error {
+	b, err := private.ReadFile("pluxy-extension.json")
+	if err != nil {
+		return err
+	}
+	var m struct {
+		ID      string `json:"id"`
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(b, &m); err != nil {
+		return fmt.Errorf("pluxy-extension.json: %w", err)
+	}
+	if m.ID == "" || m.Version == "" {
+		return errors.New("pluxy-extension.json needs an id and version")
+	}
+	ext.ID, ext.Version = m.ID, m.Version
+	return Serve(ext)
+}
+
 // Serve runs the extension until core closes its stdin. It returns an error when the program was
 // not started by pluxy, the protocol versions do not match, or the socket cannot be served.
 func Serve(ext Extension) error {
@@ -483,8 +510,8 @@ func (s *server) handle(conn net.Conn) {
 				ID: s.ext.ID, Version: s.ext.Version, Protocol: protocol.Version, ProtocolMinor: protocol.Minor,
 				Operations: s.ext.operations(), LoginMethods: s.ext.LoginMethods, NativeParser: format.ParserVersion,
 				Commands: s.ext.commandNames(), Catalogue: s.ext.Catalogue, PayloadChannel: s.ext.PayloadChannel,
-				ModelLists: s.ext.ModelLists, KeepsLiteOutput: s.ext.KeepsLiteOutput, Credential: s.ext.Credential,
-				EndpointFormats: s.ext.EndpointFormats,
+				ModelLists: s.ext.ModelLists, KeepsLiteOutput: s.ext.KeepsLiteOutput, HeadersWithReply: s.ext.HeadersWithReply, Credential: s.ext.Credential,
+				EndpointFormats: s.ext.EndpointFormats, KeyEndpointFormats: s.ext.KeyEndpointFormats,
 			},
 		})
 	case protocol.OpGenerate:
@@ -532,6 +559,8 @@ func unknownOp(conn net.Conn, op string) {
 	}}})
 }
 
+const endedCallGrace = 150 * time.Millisecond
+
 func (s *server) generate(conn net.Conn, call protocol.Call, h Handler, none string) {
 	ctx, cancel, ok := s.begin(conn)
 	if !ok {
@@ -542,12 +571,19 @@ func (s *server) generate(conn net.Conn, call protocol.Call, h Handler, none str
 	red := newRedaction(s.secretCredential(call.Account))
 	ctx = withRedaction(ctx, red)
 
+	out := &Stream{w: conn, capture: capture, red: red, rawParts: call.RawParts}
+	returned := ctx.Done()
 	go func() {
 		_, _ = io.Copy(io.Discard, conn)
+		if out.ending.Load() {
+			select {
+			case <-returned:
+			case <-time.After(endedCallGrace):
+			}
+		}
 		cancel()
 	}()
 
-	out := &Stream{w: conn, capture: capture, red: red, rawParts: call.RawParts}
 	if call.Alive {
 		out.startAlive()
 		sink := &aliveSink{}
@@ -1460,22 +1496,25 @@ func runHandler(ctx context.Context, h Handler, c Call, out *Stream) (err error)
 // the protocol's ordering rules or the connection to core is gone; the handler should then
 // return.
 type Stream struct {
-	mu       sync.Mutex
-	w        io.Writer
-	seq      llm.Sequence
-	broken   bool
-	alive    bool
-	began    bool
-	heard    bool
-	last     time.Time
-	capture  *captureLog
-	red      *redaction
-	body     *protocol.BodyRedactor
-	bodyGen  int
-	turn     *sessionTurn
-	rawParts bool
-	quota    *protocol.Quota
-	quotaAt  time.Time
+	mu        sync.Mutex
+	w         io.Writer
+	seq       llm.Sequence
+	broken    bool
+	alive     bool
+	began     bool
+	heard     bool
+	last      time.Time
+	uploadAt  time.Time
+	uploading bool
+	capture   *captureLog
+	red       *redaction
+	body      *protocol.BodyRedactor
+	bodyGen   int
+	turn      *sessionTurn
+	rawParts  bool
+	quota     *protocol.Quota
+	quotaAt   time.Time
+	ending    atomic.Bool
 }
 
 // Quota reports the serving account's quota as this reply showed it, such as from the upstream's
@@ -1549,7 +1588,17 @@ func (s *Stream) ended() bool {
 }
 
 func retrySafeTimeout(ctx context.Context, e *llm.Error) *llm.Error {
-	if e == nil || e.Code == llm.CodeCancelled || !timeoutRecordFrom(ctx).wasCut() {
+	record := timeoutRecordFrom(ctx)
+	if e == nil || e.Code == llm.CodeCancelled {
+		return e
+	}
+	if record.lostAnswer() && e.Code == llm.CodeUnavailable && !e.Retryable && e.ProviderCode == "" {
+		lost := *e
+		lost.ProviderCode = llm.ProviderConnectionLost
+		lost.Message = llm.ConnectionLostWhy + strings.TrimPrefix(e.Message, "upstream unreachable: ")
+		return &lost
+	}
+	if !record.wasCut() {
 		return e
 	}
 	marked := *e
@@ -1583,6 +1632,9 @@ func (s *Stream) done() bool {
 func (s *Stream) write(ev llm.Event) error {
 	if s.broken {
 		return errors.New("sdk: connection to core is closed")
+	}
+	if ev.Terminal() {
+		s.ending.Store(true)
 	}
 	if s.turn != nil {
 		s.turn.writing(ev)

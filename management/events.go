@@ -7,20 +7,23 @@ import (
 )
 
 const (
-	EventReady           = "ready"
-	EventPackageChanged  = protocol.EventPackageChanged
-	EventRequestStarted  = "request.started"
-	EventRequestFinished = protocol.EventRequestFinished
-	EventAccountChanged  = protocol.EventAccountChanged
-	EventQuotaUpdated    = protocol.EventQuotaUpdated
-	EventConfigChanged   = protocol.EventConfigChanged
-	EventCoreStarted     = protocol.EventCoreStarted
-	EventNotification    = protocol.EventNotification
-	EventPiecesChanged   = protocol.EventPiecesChanged
-	EventPackageLog      = "package.log"
-	EventDevicesChanged  = "devices.changed"
-	EventLinkChanged     = "link.changed"
-	EventClientChanged   = "client.changed"
+	EventReady            = "ready"
+	EventPackageChanged   = protocol.EventPackageChanged
+	EventRequestStarted   = "request.started"
+	EventRequestFinished  = protocol.EventRequestFinished
+	EventAccountChanged   = protocol.EventAccountChanged
+	EventQuotaUpdated     = protocol.EventQuotaUpdated
+	EventConfigChanged    = protocol.EventConfigChanged
+	EventCoreStarted      = protocol.EventCoreStarted
+	EventNotification     = protocol.EventNotification
+	EventPiecesChanged    = protocol.EventPiecesChanged
+	EventPackageLog       = "package.log"
+	EventDevicesChanged   = "devices.changed"
+	EventDeviceAsked      = "device.asked"
+	EventComputersRunning = "computers.running"
+	EventLinkChanged      = "link.changed"
+	EventClientChanged    = "client.changed"
+	EventOutageChanged    = "outage.changed"
 )
 
 const (
@@ -43,6 +46,7 @@ type ClientChanged struct {
 	State            string `json:"state"`
 	ConnectedByPluxy bool   `json:"connected_by_pluxy"`
 	AgentTools       string `json:"agent_tools"`
+	Update           string `json:"update,omitempty"`
 }
 
 type PackageLog struct {
@@ -79,6 +83,15 @@ type AccountChanged struct {
 	State    string     `json:"state"`
 	Until    *time.Time `json:"until,omitempty"`
 	Reason   string     `json:"reason,omitempty"`
+	// TurnedBackOn is true when core turned the account on at the time it was turned off until.
+	TurnedBackOn bool `json:"turned_back_on,omitempty"`
+}
+
+type OutageChanged struct {
+	Outage
+	Over bool `json:"over,omitempty"`
+	// Answered is true when the outage is over because the provider answered a request.
+	Answered bool `json:"answered,omitempty"`
 }
 
 type QuotaUpdated struct {
@@ -99,6 +112,7 @@ type ConfigChanged struct {
 }
 
 type Notification struct {
+	Alert        bool      `json:"alert,omitempty"`
 	ID           string    `json:"id"`
 	Package      string    `json:"package"`
 	PackageTitle string    `json:"package_title,omitempty"`

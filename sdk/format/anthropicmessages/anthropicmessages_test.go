@@ -1322,8 +1322,10 @@ func TestEncodeCarriesToolCallOnlyMessageCacheControl(t *testing.T) {
 					{"type": "tool_use", "id": "call_1", "name": "a", "input": {}},
 					{"type": "tool_use", "id": "call_2", "name": "b", "input": {}, "cache_control": {"type": "ephemeral"}}
 				]},
-				{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "call_1", "content": "r1"}]},
-				{"role": "user", "content": [{"type": "tool_result", "tool_use_id": "call_2", "content": "r2"}]},
+				{"role": "user", "content": [
+					{"type": "tool_result", "tool_use_id": "call_1", "content": "r1"},
+					{"type": "tool_result", "tool_use_id": "call_2", "content": "r2"}
+				]},
 				{"role": "user", "content": [{"type": "text", "text": "Done"}]}
 			]
 		}`)

@@ -23,11 +23,29 @@
     border-bottom: 0;
   }
   .about-facts .facts dt {
-    color: var(--px-color-text);
-    font-weight: var(--px-font-weight-medium);
+    color: var(--px-color-text-muted);
+    font-weight: var(--px-font-weight-regular, 400);
   }
-  .about-address,
-  .about-command {
+  .about-facts .facts dd {
+    color: var(--px-color-text);
+    font-variant-numeric: tabular-nums;
+  }
+  .about-state {
+    display: inline-flex;
+    align-items: flex-start;
+    gap: calc(var(--s) * 2);
+  }
+  .about-state > .icon {
+    flex: none;
+    margin-top: 3px;
+  }
+  .about-state[data-tone="ok"] > .icon {
+    color: var(--px-color-ok);
+  }
+  .about-state[data-tone="warn"] > .icon {
+    color: var(--px-color-warn);
+  }
+  .about-address {
     display: inline-flex;
     flex-wrap: wrap;
     align-items: center;

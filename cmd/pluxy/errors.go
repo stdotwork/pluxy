@@ -28,12 +28,64 @@ func printCLIError(stderr io.Writer, asJSON bool, cmd *command, pos []string, t 
 		printError(stderr, true, err)
 		return
 	}
+	if drawError(stderr, cmd, pos, t, err) {
+		return
+	}
 	msg := fmt.Sprintf("pluxy: %s\n", formatHumanError(cmd, pos, t, err))
 	if stderrIsTerminal(stderr) {
 		_ = writeEscaped(stderr, []byte(msg))
 		return
 	}
 	io.WriteString(stderr, msg)
+}
+
+func drawError(stderr io.Writer, cmd *command, pos []string, t target, err error) bool {
+	s := screenOf(stderr, os.Getenv)
+	if !s.drawn() {
+		return false
+	}
+	for _, l := range errorLines(cmd, pos, t, err, s.width) {
+		fmt.Fprintln(stderr, strings.TrimRight(s.render(l), " "))
+	}
+	return true
+}
+
+func errorLines(cmd *command, pos []string, t target, err error, width int) []line {
+	what, next := "", []string(nil)
+	var unreach *management.UnreachableError
+	var hint withNextStep
+	switch {
+	case errors.As(err, new(noConfigError)) && t.configFrom != fromFlag:
+		return problemLines([]problem{{tone: bad, title: "pluxy is not set up on this computer yet", why: "To use one on another computer, set PLUXY_URL and PLUXY_MANAGEMENT_KEY. To start here:", fix: []string{"setup"}, about: "starts it, adds accounts, connects your coding tools"}}, width)
+	case errors.As(err, &unreach) && t.urlFrom == fromConfig && t.configFrom == fromHome:
+		return problemLines([]problem{{tone: bad, title: "pluxy is not running", why: "Nothing answers at " + unreach.URL + ".", fix: []string{"start"}, about: "starts it in the background"}}, width)
+	case t.notStarted && t.urlFrom == fromConfig && t.configFrom == fromHome:
+		return problemLines([]problem{{tone: bad, title: "pluxy is not running", why: "It is stopped, or has not been started yet.", fix: []string{"start"}, about: "starts it in the background"}}, width)
+	case errors.As(err, &unreach) && t.urlFrom == fromConfig && t.configFrom == fromApp:
+		return problemLines([]problem{{tone: bad, title: "pluxy is not running", why: "Open the pluxy app: it runs pluxy for you."}}, width)
+	case errors.As(err, &hint):
+		what, next = hint.err.Error(), strings.Split(hint.next, "\n")
+	default:
+		said := strings.Split(formatHumanError(cmd, pos, t, err), "\n")
+		what, next = said[0], said[1:]
+	}
+	if t.url == "" && t.config != "" && t.configFrom != fromFlag && !errors.As(err, new(usageError)) {
+		next = append(next, "pluxy doctor finds what is wrong and can put it right")
+	}
+	var out []line
+	for i, l := range text(what).wrap(width - 2) {
+		mark := text("  ")
+		if i == 0 {
+			mark = toned(bad, "✗ ")
+		}
+		out = append(out, append(mark, l...))
+	}
+	for _, n := range next {
+		for _, l := range text(n).wrap(width - 2) {
+			out = append(out, append(text("  "), l...))
+		}
+	}
+	return out
 }
 
 func formatHumanError(cmd *command, pos []string, t target, err error) string {
@@ -47,11 +99,11 @@ func formatHumanError(cmd *command, pos []string, t target, err error) string {
 	if errors.As(err, &unreach) {
 		switch {
 		case t.urlFrom == fromConfig && t.configFrom == fromHome:
-			return fmt.Sprintf("no core is listening at %s, the address in %s. Start it with: pluxy serve, or check --url", unreach.URL, t.configName())
+			return fmt.Sprintf("no core is listening at %s, the address in %s. Start it with: pluxy start, or check --url", unreach.URL, t.configName())
 		case t.urlFrom == fromConfig && t.configFrom == fromApp:
 			return fmt.Sprintf("no core is listening at %s, the address in the desktop app's config %s. Start the desktop app, which runs that core (or, without the app: pluxy serve -config %s), or check --url", unreach.URL, quoteArg(configPath), quoteArg(configPath))
 		case t.urlFrom == fromConfig:
-			return fmt.Sprintf("no core is listening at %s. Start one with: pluxy serve -config %s, or check --url", unreach.URL, quoteArg(configPath))
+			return fmt.Sprintf("no core is listening at %s. Start one with: %s, or check --url", unreach.URL, t.startCommand())
 		}
 		return fmt.Sprintf("no core is listening at %s (from %s). Start one with: pluxy serve, or check --url", unreach.URL, t.urlFrom)
 	}
@@ -139,6 +191,8 @@ var listingSteps = map[string]listingStep{
 	"ext try":             {status: http.StatusNotFound, next: installSourceNext},
 	"theme show":          {status: http.StatusNotFound, next: "pluxy theme list shows the stored themes"},
 	"theme remove":        {status: http.StatusNotFound, next: "pluxy theme list shows the stored themes"},
+	"outage stand-in":     {status: http.StatusConflict, next: "pluxy outage list shows the providers that are failing"},
+	"outage end":          {status: http.StatusNotFound, next: "pluxy outage list shows the providers that are failing"},
 	"chain remove":        {status: http.StatusNotFound, next: "pluxy chain list shows the chains"},
 }
 
@@ -167,6 +221,9 @@ func nextStep(cmd *command, ae *management.APIError) string {
 
 func printError(stderr io.Writer, asJSON bool, err error) {
 	if !asJSON {
+		if errors.As(err, new(usageError)) && drawError(stderr, nil, nil, target{}, err) {
+			return
+		}
 		msg := fmt.Sprintf("pluxy: %v\n", err)
 		if stderrIsTerminal(stderr) {
 			_ = writeEscaped(stderr, []byte(msg))
@@ -239,7 +296,7 @@ func errorCode(err error) (code, msg string) {
 		code = "not_found"
 	case errors.As(err, &we):
 		code = "waiting"
-	case management.IsUnreachable(err):
+	case management.IsUnreachable(err), errors.As(err, new(serviceDownError)):
 		code = "unreachable"
 	}
 	return code, msg

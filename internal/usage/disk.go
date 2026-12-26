@@ -15,6 +15,8 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/private"
@@ -26,6 +28,8 @@ const (
 	seqMarkVersion      = 1
 	defaultCloseTimeout = 5 * time.Second
 	defaultFlushTimeout = 2 * time.Second
+	heldRetry           = 5 * time.Second
+	maxHeldEvents       = 20_000
 	dayLayout           = "2006-01-02"
 	daySuffix           = ".jsonl"
 	summarySubdir       = "summary"
@@ -125,6 +129,7 @@ func openStore(opts Options, now func() time.Time, writeLine func(day string, li
 		closeTimeout: defaultCloseTimeout,
 		flushTimeout: defaultFlushTimeout,
 		writeLine:    writeLine,
+		syncFile:     (*os.File).Sync,
 		saveSeq:      func(data []byte) error { return writeFileAtomic(opts.Dir, seqFile, data) },
 	}
 	s.keepDays.Store(int64(keepDays))
@@ -146,11 +151,11 @@ func openStore(opts Options, now func() time.Time, writeLine func(day string, li
 		if err := s.refill(); err != nil {
 			return nil, err
 		}
+		s.summaries = map[string]*daySummaryFile{}
 		s.prune()
 		s.writeSeqMark()
-		s.summaries = map[string]*daySummaryFile{}
-		s.writeCh = make(chan Event, queueSize)
-		s.flushCh = make(chan chan struct{}, 16)
+		s.writeCh = make(chan *Event, queueSize)
+		s.flushCh = make(chan flushRequest, 16)
 		s.importCh = make(chan importJob)
 		s.pruneCh = make(chan struct{}, 1)
 		s.done = make(chan struct{})
@@ -253,6 +258,9 @@ func (s *Store) refill() error {
 			return err
 		}
 	}
+	for i := range s.ring {
+		s.ring[i].share()
+	}
 	if s.seq == 0 {
 		if err := s.refillSeqFromOlderDays(days[0]); err != nil {
 			return err
@@ -347,7 +355,9 @@ func (s *Store) refillSeqFromOlderDays(beforeDay string) error {
 	return nil
 }
 
-func readDayFile(path string, fn func(Event)) error {
+func readDayFile(path string, fn func(Event)) error { return readDayFileLines(path, nil, fn) }
+
+func readDayFileLines(path string, keep func([]byte) bool, fn func(Event)) error {
 	info, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -367,23 +377,71 @@ func readDayFile(path string, fn func(Event)) error {
 	}
 	defer f.Close()
 
+	return readDayRecords(f, keep, fn)
+}
+
+const recordBatch = 4096
+
+func readDayRecords(f io.Reader, keep func([]byte) bool, fn func(Event)) error {
 	r := bufio.NewReaderSize(f, 64<<10)
+	lines := make([][]byte, 0, 64)
 	for {
-		b, err := r.ReadBytes('\n')
-		line := bytes.TrimSpace(b)
-		if len(line) > 0 {
-			var row diskEvent
-			if uerr := json.Unmarshal(line, &row); uerr == nil && row.V == recordVersion {
-				fn(row.Event)
+		lines = lines[:0]
+		var err error
+		for err == nil && len(lines) < recordBatch {
+			var line []byte
+			if line, err = r.ReadBytes('\n'); keep == nil || keep(line) {
+				lines = append(lines, line)
 			}
 		}
-		if err != nil {
-			if errors.Is(err, io.EOF) {
-				return nil
+		for _, e := range decodeRecords(lines) {
+			if e.V == recordVersion {
+				fn(e.Event)
 			}
+		}
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
 			return err
 		}
 	}
+}
+
+func decodeRecords(lines [][]byte) []diskEvent {
+	out := make([]diskEvent, len(lines))
+	const each = 128
+	var next atomic.Int64
+	decode := func() {
+		for {
+			end := int(next.Add(each))
+			for i := end - each; i < min(end, len(lines)); i++ {
+				if e, ok := decodeRecord(lines[i]); ok {
+					out[i] = diskEvent{V: recordVersion, Event: e}
+				}
+			}
+			if end >= len(lines) {
+				return
+			}
+		}
+	}
+	var wg sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), 8, (len(lines)-1)/each) {
+		wg.Go(decode)
+	}
+	decode()
+	wg.Wait()
+	return out
+}
+
+func decodeRecord(line []byte) (Event, bool) {
+	line = bytes.TrimSpace(line)
+	if len(line) == 0 {
+		return Event{}, false
+	}
+	var row diskEvent
+	err := json.Unmarshal(line, &row)
+	return row.Event, err == nil && row.V == recordVersion
 }
 
 func (s *Store) writerLoop(initialDay string) {
@@ -392,8 +450,12 @@ func (s *Store) writerLoop(initialDay string) {
 	ticker := time.NewTicker(24 * time.Hour)
 	defer ticker.Stop()
 
-	w := &dayWriter{dir: s.dir, lastPrunedDay: initialDay, writeLine: s.writeLine, prune: s.prune}
+	w := &dayWriter{dir: s.dir, lastPrunedDay: initialDay, writeLine: s.writeLine, prune: s.prune, syncFile: func(f *os.File) error { return s.syncFile(f) }}
 	defer w.close()
+	held := &heldEvents{s: s, w: w, most: maxHeldEvents}
+	defer held.giveUp()
+	retry := time.NewTicker(heldRetry)
+	defer retry.Stop()
 
 	for {
 		select {
@@ -401,23 +463,30 @@ func (s *Store) writerLoop(initialDay string) {
 			if !ok {
 				return
 			}
-			s.countWriteError(ev, s.writeEvent(w, ev))
-		case done := <-s.flushCh:
+			held.add(*ev)
+		case req := <-s.flushCh:
 			for draining := true; draining; {
 				select {
 				case ev, ok := <-s.writeCh:
 					if !ok {
-						close(done)
+						close(req.done)
 						return
 					}
-					s.countWriteError(ev, s.writeEvent(w, ev))
+					held.add(*ev)
 				default:
 					draining = false
 				}
 			}
-			close(done)
+			held.write()
+			if req.sync {
+				w.sync()
+			}
+			close(req.done)
 		case job := <-s.importCh:
+			held.write()
 			s.writeImport(w, job)
+		case <-retry.C:
+			held.write()
 		case <-s.pruneCh:
 			w.close()
 			s.prune()
@@ -433,11 +502,52 @@ func (s *Store) countWriteError(ev Event, err error) {
 		return
 	}
 	s.writeErrs.Add(1)
-	day := ev.Timestamp
-	if day.IsZero() {
-		day = ev.recorded
+	log.Printf("error: usage: writing event %d failed: %v", ev.Seq, err)
+}
+
+type heldEvents struct {
+	s      *Store
+	w      *dayWriter
+	events []Event
+	most   int
+}
+
+func (h *heldEvents) add(ev Event) {
+	h.events = append(h.events, ev)
+	h.write()
+	if len(h.events) > h.most {
+		h.events = h.events[1:]
+		h.s.writeErrs.Add(1)
 	}
-	log.Printf("error: usage: writing event %d to %s failed: %v", ev.Seq, day.UTC().Format(dayLayout), err)
+	h.s.unwritten.Store(uint64(len(h.events)))
+}
+
+func (h *heldEvents) write() {
+	waited := h.s.unwritten.Load()
+	for len(h.events) > 0 {
+		err := h.s.writeEvent(h.w, h.events[0])
+		var unwritable *json.UnsupportedValueError
+		if errors.As(err, &unwritable) {
+			h.s.countWriteError(h.events[0], err)
+		} else if err != nil {
+			if waited == 0 {
+				log.Printf("error: usage: event %d is not saved; core keeps it and what follows in memory and tries again: %v", h.events[0].Seq, err)
+			}
+			break
+		}
+		h.events = h.events[1:]
+	}
+	if waited > 0 && len(h.events) == 0 {
+		log.Printf("usage: the events that waited to be saved are saved")
+	}
+	h.s.unwritten.Store(uint64(len(h.events)))
+}
+
+func (h *heldEvents) giveUp() {
+	h.write()
+	if n := len(h.events); n > 0 {
+		log.Printf("error: usage: %d events could not be saved and are lost", n)
+	}
 }
 
 func (s *Store) writeEvent(w *dayWriter, e Event) error {
@@ -452,11 +562,20 @@ func (s *Store) writeEvent(w *dayWriter, e Event) error {
 		return err
 	}
 	b = append(b, '\n')
-	if err := w.append(day, b); err != nil {
-		return err
+	closed := day < s.now().UTC().Format(dayLayout)
+	counted := false
+	if closed && e.Seq != 0 {
+		if counted, err = s.addToOnlySummary(day, &e); err != nil {
+			return err
+		}
 	}
-	if day < s.now().UTC().Format(dayLayout) {
-		s.invalidateClosedSummary(day)
+	if !counted {
+		if err := w.append(day, b); err != nil {
+			return err
+		}
+		if closed {
+			s.invalidateClosedSummary(day)
+		}
 	}
 	if e.Seq > s.writtenSeq.Load() {
 		s.writtenSeq.Store(e.Seq)
@@ -472,6 +591,34 @@ type dayWriter struct {
 	lastPrunedDay string
 	writeLine     func(day string, line []byte) error
 	prune         func()
+	unsynced      []string
+	syncFile      func(*os.File) error
+}
+
+func (w *dayWriter) sync() {
+	if len(w.unsynced) == 0 {
+		return
+	}
+	root, err := private.Dir{Path: w.dir}.OpenRoot(false)
+	if err == nil {
+		defer root.Close()
+		for _, day := range w.unsynced {
+			f, openErr := root.OpenFile(day+daySuffix, os.O_RDWR, 0)
+			if errors.Is(openErr, fs.ErrNotExist) {
+				continue
+			}
+			if openErr == nil {
+				openErr = errors.Join(w.syncFile(f), f.Close())
+			}
+			err = errors.Join(err, openErr)
+		}
+		err = errors.Join(err, private.SyncDir(root))
+	}
+	if err != nil {
+		log.Printf("error: usage: records just saved may be lost if the power fails now: %v", err)
+		return
+	}
+	w.unsynced = nil
 }
 
 func (w *dayWriter) close() {
@@ -504,11 +651,17 @@ func (w *dayWriter) append(day string, line []byte) error {
 	}
 	n, err := w.file.Write(line)
 	if err != nil || n != len(line) {
+		if st, serr := w.file.Stat(); serr == nil && n > 0 {
+			_ = w.file.Truncate(st.Size() - int64(n))
+		}
 		w.close()
 		if err != nil {
 			return err
 		}
 		return io.ErrShortWrite
+	}
+	if !slices.Contains(w.unsynced, day) {
+		w.unsynced = append(w.unsynced, day)
 	}
 	return nil
 }
@@ -609,13 +762,26 @@ func (s *Store) prune() {
 		if err != nil {
 			continue
 		}
-		if day.Before(cutoff) {
-			_ = os.Remove(filepath.Join(s.dir, name))
+		if !day.Before(cutoff) {
+			continue
+		}
+		s.loadDaySummaries([]string{stem})
+		if rawPath := filepath.Join(s.dir, name); readSummaryFile(filepath.Join(s.dir, summarySubdir, stem+summarySuffix), stem, rawPath) != nil {
+			_ = os.Remove(rawPath)
 		}
 	}
 }
 
-func (s *Store) Flush() {
+type flushRequest struct {
+	done chan struct{}
+	sync bool
+}
+
+func (s *Store) Flush() { s.flush(false) }
+
+func (s *Store) Sync() { s.flush(true) }
+
+func (s *Store) flush(sync bool) {
 	if s.writeCh == nil {
 		return
 	}
@@ -637,7 +803,7 @@ func (s *Store) Flush() {
 	queued := false
 	s.awaitWriter(s.flushTimeout, func(stalled <-chan time.Time) bool {
 		select {
-		case s.flushCh <- ack:
+		case s.flushCh <- flushRequest{done: ack, sync: sync}:
 			queued = true
 			return true
 		case <-s.done:
@@ -687,6 +853,45 @@ func (s *Store) invalidateClosedSummary(day string) {
 	_ = os.Remove(filepath.Join(s.dir, summarySubdir, day+summarySuffix))
 }
 
+func (s *Store) onlySummary(day string) bool {
+	rawPath := filepath.Join(s.dir, day+daySuffix)
+	if _, err := os.Lstat(rawPath); !errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	return readSummaryFile(filepath.Join(s.dir, summarySubdir, day+summarySuffix), day, rawPath) != nil
+}
+
+func (s *Store) addToOnlySummary(day string, e *Event) (bool, error) {
+	rawPath := filepath.Join(s.dir, day+daySuffix)
+	if _, err := os.Lstat(rawPath); !errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	s.sumMu.Lock()
+	defer s.sumMu.Unlock()
+	sumPath := filepath.Join(s.dir, summarySubdir, day+summarySuffix)
+	kept := readSummaryFile(sumPath, day, rawPath)
+	if kept == nil {
+		return false, nil
+	}
+	var one hourRows
+	one.add(e, e.Timestamp.UTC().Hour())
+	i := slices.IndexFunc(kept.Rows, func(r summaryRow) bool { return r.summaryKey == one.rows[0].summaryKey })
+	if i < 0 {
+		kept.Rows = append(kept.Rows, one.rows[0])
+		slices.SortFunc(kept.Rows, compareRows)
+	} else {
+		kept.Rows[i].add(e)
+	}
+	if one.oldest != nil && (kept.Oldest == nil || one.oldest.Before(*kept.Oldest)) {
+		kept.Oldest = one.oldest
+	}
+	if err := writeSummaryFileAtomic(filepath.Dir(sumPath), sumPath, kept); err != nil {
+		return false, err
+	}
+	s.summaries[day] = kept
+	return true, nil
+}
+
 func (s *Store) listClosedDays(f Filter, todayDay string) []string {
 	daySet := map[string]struct{}{}
 	addFromDir := func(dir, suffix string) {
@@ -722,6 +927,20 @@ func (s *Store) listClosedDays(f Filter, todayDay string) []string {
 	return days
 }
 
+func (s *Store) summaryDays(f Filter, todayDay string, incompleteToday bool) []*daySummaryFile {
+	days := s.listClosedDays(f, todayDay)
+	if (incompleteToday && s.writtenSeq.Load() < s.queuedSeq.Load()) ||
+		s.writtenSeq.Load() < s.closedQueuedSeq.Load() ||
+		s.needsClosedFlush(days) {
+		s.Flush()
+		days = s.listClosedDays(f, todayDay)
+	}
+	if len(days) == 0 {
+		return nil
+	}
+	return s.loadDaySummaries(days)
+}
+
 func (s *Store) needsClosedFlush(days []string) bool {
 	if len(days) == 0 {
 		return false
@@ -742,31 +961,37 @@ func (s *Store) needsClosedFlush(days []string) bool {
 func (s *Store) loadDaySummaries(days []string) []*daySummaryFile {
 	s.sumMu.Lock()
 	defer s.sumMu.Unlock()
-	out := make([]*daySummaryFile, 0, len(days))
-	for _, day := range days {
-		if ds := s.loadOrBuildDaySummaryLocked(day); ds != nil {
-			out = append(out, ds)
+	found := make([]*daySummaryFile, len(days))
+	var wg sync.WaitGroup
+	turns := make(chan struct{}, min(8, runtime.GOMAXPROCS(0)))
+	for i, day := range days {
+		rawPath := filepath.Join(s.dir, day+daySuffix)
+		if found[i] = s.summaries[day]; found[i] != nil && summaryFitsDayFile(found[i], rawPath) {
+			continue
 		}
+		wg.Go(func() {
+			turns <- struct{}{}
+			defer func() { <-turns }()
+			found[i] = s.readDaySummary(day, rawPath)
+		})
+	}
+	wg.Wait()
+	out := make([]*daySummaryFile, 0, len(days))
+	for i, ds := range found {
+		if ds == nil {
+			delete(s.summaries, days[i])
+			continue
+		}
+		s.summaries[days[i]] = ds
+		out = append(out, ds)
 	}
 	return out
 }
 
-func (s *Store) loadOrBuildDaySummaryLocked(day string) *daySummaryFile {
-	rawPath := filepath.Join(s.dir, day+daySuffix)
-	if ds := s.summaries[day]; ds != nil {
-		if summaryFitsDayFile(ds, rawPath) {
-			return ds
-		}
-		delete(s.summaries, day)
-	}
+func (s *Store) readDaySummary(day, rawPath string) *daySummaryFile {
 	sumPath := filepath.Join(s.dir, summarySubdir, day+summarySuffix)
-	if raw, err := private.ReadFile(sumPath); err == nil {
-		var ds daySummaryFile
-		if uerr := json.Unmarshal(raw, &ds); uerr == nil && ds.V == summaryVersion && ds.Day == day && ds.Rows != nil &&
-			summaryFitsDayFile(&ds, rawPath) {
-			s.summaries[day] = &ds
-			return &ds
-		}
+	if ds := readSummaryFile(sumPath, day, rawPath); ds != nil {
+		return ds
 	}
 	rawFile, err := os.Lstat(rawPath)
 	if err != nil {
@@ -774,80 +999,46 @@ func (s *Store) loadOrBuildDaySummaryLocked(day string) *daySummaryFile {
 	}
 	rawBytes := rawFile.Size()
 	if s.onReadRaw != nil {
+		s.rawReadMu.Lock()
 		s.onReadRaw(day)
+		s.rawReadMu.Unlock()
 	}
-	var oldest *time.Time
-	rowsMap := map[summaryKey]*summaryRow{}
-	if err := readDayFile(rawPath, func(e Event) {
-		if !e.Timestamp.IsZero() && (oldest == nil || e.Timestamp.Before(*oldest)) {
-			cp := e.Timestamp
-			oldest = &cp
-		}
-		k := summaryKey{
-			Hour:       e.Timestamp.UTC().Hour(),
-			Model:      e.Model,
-			Provider:   e.Provider,
-			Account:    e.Account,
-			KeyID:      e.KeyID,
-			Device:     e.Device,
-			DeviceName: e.DeviceName,
-			Failed:     e.Failed,
-		}
-		r := rowsMap[k]
-		if r == nil {
-			r = &summaryRow{summaryKey: k}
-			rowsMap[k] = r
-		}
-		r.Requests++
-		r.LatencyMS += e.LatencyMS
-		r.Input += deref(e.Tokens.Input)
-		r.Output += deref(e.Tokens.Output)
-		r.Reasoning += deref(e.Tokens.Reasoning)
-		r.Cached += deref(e.Tokens.Cached)
-		r.CacheWrite += deref(e.Tokens.CacheWrite)
-		r.Total += deref(e.Tokens.Total)
-		if e.TTFTMS != nil {
-			r.TTFTMS += *e.TTFTMS
-			r.TTFTCount++
-		}
-		if e.CostUSD != nil {
-			if e.Subscription() {
-				r.SubscriptionCostUSD += *e.CostUSD
-			} else {
-				r.CostUSD += *e.CostUSD
-			}
-		}
-		if e.CostMissing == MissingPrice {
-			r.Unpriced++
-			if e.Subscription() {
-				r.UnpricedSubscription++
-			}
-		}
-	}); err != nil {
+	var hours hourRows
+	if err := readDayFile(rawPath, func(e Event) { hours.add(&e, e.Timestamp.UTC().Hour()) }); err != nil {
 		return nil
 	}
-	rows := make([]summaryRow, 0, len(rowsMap))
-	for _, r := range rowsMap {
-		rows = append(rows, *r)
-	}
-	slices.SortFunc(rows, func(a, b summaryRow) int {
-		return cmp.Or(
-			cmp.Compare(a.Hour, b.Hour),
-			cmp.Compare(a.Model, b.Model),
-			cmp.Compare(a.Provider, b.Provider),
-			cmp.Compare(a.Account, b.Account),
-			cmp.Compare(a.KeyID, b.KeyID),
-			cmp.Compare(a.Device, b.Device),
-			cmp.Compare(a.DeviceName, b.DeviceName),
-			cmp.Compare(boolInt(a.Failed), boolInt(b.Failed)),
-		)
-	})
-	ds := &daySummaryFile{V: summaryVersion, Day: day, RawBytes: rawBytes, Oldest: oldest, Rows: rows}
+	rows := append([]summaryRow{}, hours.rows...)
+	slices.SortFunc(rows, compareRows)
+	ds := &daySummaryFile{V: summaryVersion, Day: day, RawBytes: rawBytes, Oldest: hours.oldest, Rows: rows}
 	if err := writeSummaryFileAtomic(filepath.Join(s.dir, summarySubdir), sumPath, ds); err != nil {
 		log.Printf("error: usage: writing the summary of %s failed: %v", day, err)
 	}
-	s.summaries[day] = ds
 	return ds
+}
+
+func readSummaryFile(sumPath, day, rawPath string) *daySummaryFile {
+	raw, err := private.ReadFile(sumPath)
+	if err != nil {
+		return nil
+	}
+	var ds daySummaryFile
+	if json.Unmarshal(raw, &ds) != nil || ds.V != summaryVersion || ds.Day != day || ds.Rows == nil || !summaryFitsDayFile(&ds, rawPath) {
+		return nil
+	}
+	return &ds
+}
+
+func compareRows(a, b summaryRow) int {
+	return cmp.Or(
+		cmp.Compare(a.Hour, b.Hour),
+		cmp.Compare(a.Model, b.Model),
+		cmp.Compare(a.Provider, b.Provider),
+		cmp.Compare(a.Account, b.Account),
+		cmp.Compare(a.KeyID, b.KeyID),
+		cmp.Compare(a.Device, b.Device),
+		cmp.Compare(a.DeviceName, b.DeviceName),
+		cmp.Compare(boolInt(a.Failed), boolInt(b.Failed)),
+	)
 }
 
 func summaryFitsDayFile(ds *daySummaryFile, rawPath string) bool {
@@ -894,31 +1085,37 @@ func writeFileAtomic(dir, name string, b []byte) error {
 	return private.Write(root, dir, "."+name+".tmp-", name, b, private.WriteOptions{})
 }
 
-func (s *Store) collectTodayEvents(todayDay string, todayStart time.Time, incompleteToday bool, openSeq uint64, ringEvents []Event) []Event {
-	if !incompleteToday {
-		return ringEvents
-	}
-	rawPath := filepath.Join(s.dir, todayDay+daySuffix)
-	if _, err := os.Lstat(rawPath); err != nil {
-		return ringEvents
+func (s *Store) readToday(day string, start time.Time, visit func(Event)) (uint64, bool) {
+	path := filepath.Join(s.dir, day+daySuffix)
+	if _, err := os.Lstat(path); err != nil {
+		return 0, false
 	}
 	if s.onReadRaw != nil {
-		s.onReadRaw(todayDay)
+		s.onReadRaw(day)
+	}
+	var last uint64
+	err := readDayFile(path, func(e Event) {
+		last = max(last, e.Seq)
+		if !e.Timestamp.Before(start) {
+			visit(e)
+		}
+	})
+	return last, err == nil
+}
+
+func (s *Store) collectTodayEvents(snap ringSnapshot) []Event {
+	if !snap.incomplete {
+		return snap.events
 	}
 	var out []Event
-	var maxFileSeq uint64
-	if err := readDayFile(rawPath, func(e Event) {
-		if e.Seq > maxFileSeq {
-			maxFileSeq = e.Seq
-		}
-		if !e.Timestamp.Before(todayStart) {
-			out = append(out, e)
-		}
-	}); err != nil {
-		return ringEvents
+	maxFileSeq, ok := s.readToday(snap.day, snap.start, func(e Event) {
+		out = append(out, e)
+	})
+	if !ok {
+		return snap.events
 	}
-	for _, e := range ringEvents {
-		if e.Seq > openSeq && e.Seq > maxFileSeq {
+	for _, e := range snap.events {
+		if e.Seq > snap.openSeq && e.Seq > maxFileSeq {
 			out = append(out, e)
 		}
 	}

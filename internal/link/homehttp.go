@@ -17,13 +17,14 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/internal/server"
-	"github.com/stdotwork/pluxy/sdk/protocol"
+	"github.com/stdotwork/pluxy/management"
+	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
 const (
 	EndedByHome = "unlinked by home"
-	idChanged   = "this device's core id changed since it linked: remove it on the home, then link it again"
-	shareEnded  = "the home stopped sharing core"
+	idChanged   = "this device's core id changed since it linked: remove it on your home, then link it again"
+	shareEnded  = "your home stopped sharing core"
 )
 
 type Gate interface {
@@ -37,8 +38,10 @@ func (h *Home) Handler(gate Gate) http.Handler {
 	mux.HandleFunc("POST "+requestsPath, h.serveAsk)
 	mux.HandleFunc("GET "+requestsPath+"/{id}", func(w http.ResponseWriter, r *http.Request) { h.serveAnswer(w, r, gate) })
 	mux.HandleFunc("DELETE "+requestsPath+"/{id}", func(w http.ResponseWriter, r *http.Request) { h.serveWithdraw(w, r, gate) })
+	mux.HandleFunc("POST "+joinPath, func(w http.ResponseWriter, r *http.Request) { h.serveJoin(w, r, gate) })
 	mux.HandleFunc("GET "+connectPath, func(w http.ResponseWriter, r *http.Request) { h.serveConnect(w, r, gate) })
 	mux.HandleFunc("DELETE "+devicePath, func(w http.ResponseWriter, r *http.Request) { h.serveLeave(w, r, gate) })
+	mux.HandleFunc("POST "+replacedPath, func(w http.ResponseWriter, r *http.Request) { h.serveReplacement(w, r, gate) })
 	mux.HandleFunc("POST "+movesPath, func(w http.ResponseWriter, r *http.Request) { h.serveMove(w, r, gate) })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !h.Active() {
@@ -59,18 +62,26 @@ func (h *Home) ServeDescriptor(w http.ResponseWriter, _ *http.Request) {
 	respond.JSON(w, http.StatusOK, h.Descriptor())
 }
 
-func (h *Home) serveAsk(w http.ResponseWriter, r *http.Request) {
+func (h *Home) askOf(w http.ResponseWriter, r *http.Request) (askBody, bool) {
 	var b askBody
 	if raw, ok := respond.Body(w, r, maxBody); !ok || !respond.Decode(w, raw, &b) {
-		return
+		return askBody{}, false
 	}
 	b.Name, b.OS, b.Version = clean(b.Name), clean(b.OS), clean(b.Version)
 	if !ValidCoreID(b.CoreID) || b.Name == "" {
 		respond.Error(w, http.StatusBadRequest, "invalid_request", "a link request needs the device's core_id (32 hex digits) and a name")
-		return
+		return askBody{}, false
 	}
 	if b.CoreID == h.self.CoreID {
 		respond.Error(w, http.StatusConflict, "conflict", "this is the pluxy asking: a pluxy cannot link to itself")
+		return askBody{}, false
+	}
+	return b, true
+}
+
+func (h *Home) serveAsk(w http.ResponseWriter, r *http.Request) {
+	b, ok := h.askOf(w, r)
+	if !ok {
 		return
 	}
 	reply, err := h.ask(b, server.ClientIP(r).String())
@@ -130,7 +141,7 @@ func (h *Home) serveWithdraw(w http.ResponseWriter, r *http.Request, gate Gate) 
 	}
 	if err := h.withdraw(req); err != nil {
 		log.Printf("error: %v", err)
-		respond.Error(w, http.StatusInternalServerError, "internal", "the home could not save its devices file")
+		respond.Error(w, http.StatusInternalServerError, "internal", "your home could not save its devices file")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -138,6 +149,10 @@ func (h *Home) serveWithdraw(w http.ResponseWriter, r *http.Request, gate Gate) 
 
 func (h *Home) deviceOf(w http.ResponseWriter, r *http.Request, gate Gate) (storedDevice, bool) {
 	var d storedDevice
+	if token, _ := wirecase.Bearer(r.Header.Get("Authorization")); token != "" && h.lostDevice(token) {
+		respond.Error(w, http.StatusServiceUnavailable, "unavailable", "this home lost its list of linked devices; unlink this one and link it again")
+		return d, false
+	}
 	_, ok := gate.CheckToken(w, r, tokenWhat, func(token string) bool {
 		var ok bool
 		d, ok = h.deviceFor(token)
@@ -151,9 +166,15 @@ func (h *Home) serveLeave(w http.ResponseWriter, r *http.Request, gate Gate) {
 	if !ok {
 		return
 	}
+	if r.URL.Query().Get("reason") != "unlink" {
+		if err := h.olderDeviceLeft(d); err != nil {
+			respond.Error(w, http.StatusInternalServerError, "internal", "the home could not pause renewals")
+			return
+		}
+	}
 	if _, err := h.Remove(d.ID); err != nil && !errors.Is(err, ErrNotFound) {
 		log.Printf("error: %v", err)
-		respond.Error(w, http.StatusInternalServerError, "internal", "the home could not save its devices file")
+		respond.Error(w, http.StatusInternalServerError, "internal", "your home could not save its devices file")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -167,9 +188,17 @@ type homeConn struct {
 	mu      sync.Mutex
 	last    time.Time
 	once    sync.Once
+	home    context.Context
 	cancel  context.CancelFunc
 	wake    chan struct{}
 	again   chan struct{}
+
+	update   *management.DeviceUpdate
+	installs bool
+	limits   bool
+
+	toldComputers time.Time
+	movedTo       string
 }
 
 func (c *homeConn) poke() {
@@ -179,8 +208,9 @@ func (c *homeConn) poke() {
 	}
 }
 
-func (h *Home) sendShared(ctx context.Context, c *homeConn, device string) {
-	var sentLeases, sentKeys, sentSettings uint64
+func (h *Home) sendShared(ctx context.Context, c *homeConn, device, sentName string) {
+	var sentLeases, sentKeys, sentSettings, sentAddresses uint64
+	var sentLimit, sentClientKeys *[]string
 	for {
 		select {
 		case <-ctx.Done():
@@ -189,20 +219,37 @@ func (h *Home) sendShared(ctx context.Context, c *homeConn, device string) {
 		case <-c.again:
 			sentLeases = 0
 		}
-		err := sendCopy(ctx, h, c, &h.sharedKeys, &sentKeys, keysOut)
+		limit, clientKeys, linked := h.limitsOf(device)
+		if !linked {
+			return
+		}
+		if limit != sentLimit {
+			sentLimit, sentLeases, sentKeys, sentSettings = limit, 0, 0, 0
+		}
+		if sentClientKeys != clientKeys {
+			sentClientKeys, sentKeys = clientKeys, 0
+		}
+		err := sendCopy(ctx, h, c, &h.sharedKeys, &sentKeys, keysFor(limit, clientKeys, c.limits))
 		if err == nil {
-			err = sendCopy(ctx, h, c, &h.sharedSettings, &sentSettings, settingsOut)
+			err = sendCopy(ctx, h, c, &h.sharedSettings, &sentSettings, h.settingsFor(limit))
+		}
+		if err == nil {
+			err = sendCopy(ctx, h, c, &h.sharedAddresses, &sentAddresses, addressesOut)
+		}
+		if name := h.nameOf(device); err == nil && name != sentName {
+			sentName = name
+			err = c.send(ctx, message{Type: msgName, Name: name})
 		}
 		if err != nil {
 			c.end("")
 			return
 		}
-		accounts, keep, keys, rev := h.lending()
+		accounts, keep, keys, rev := h.lending(limit, c.limits)
 		if accounts == nil || rev == sentLeases {
 			continue
 		}
 		h.recordKeys(device, keys)
-		if err := c.send(ctx, leasesMessage{Type: msgLeases, Accounts: accounts, Keep: keep}); err != nil {
+		if err := c.send(ctx, leasesMessage{Type: msgLeases, Accounts: accounts, Keep: keep, Now: h.now().Unix()}); err != nil {
 			c.end("")
 			return
 		}
@@ -224,12 +271,14 @@ func (c *homeConn) touch(t time.Time) {
 
 func (c *homeConn) end(why string) {
 	c.once.Do(func() {
-		if why == EndedByHome || why == idChanged {
-			_ = c.send(context.Background(), message{Type: msgUnlinked, Reason: why})
-			_ = c.ws.Close(websocket.StatusNormalClosure, "unlinked")
-		} else {
-			_ = c.ws.Close(websocket.StatusGoingAway, why)
-		}
+		waitUntilDone(c.home, func() {
+			if why == EndedByHome || why == idChanged {
+				_ = c.send(c.home, message{Type: msgUnlinked, Reason: why, MovedTo: c.movedTo})
+				_ = c.ws.Close(websocket.StatusNormalClosure, "unlinked")
+			} else {
+				_ = c.ws.Close(websocket.StatusGoingAway, why)
+			}
+		})
 		c.cancel()
 	})
 }
@@ -253,21 +302,22 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 	ctx, cancel := context.WithCancel(base)
 	defer cancel()
 	now := h.stamp()
-	c := &homeConn{peer: peer{ws: ws}, address: server.ClientIP(r).String(), proxied: server.ThroughLocalProxy(r), since: now, last: now, cancel: cancel, wake: make(chan struct{}, 1), again: make(chan struct{}, 1)}
+	c := &homeConn{peer: peer{ws: ws}, address: server.ClientIP(r).String(), proxied: server.ThroughLocalProxy(r), since: now, last: now, home: base, cancel: cancel, wake: make(chan struct{}, 1), again: make(chan struct{}, 1)}
 	hctx, hcancel := context.WithTimeout(ctx, helloWithin)
 	var hello message
 	err = wsjson.Read(hctx, ws, &hello)
 	hcancel()
 	if err != nil || hello.Type != msgHello {
-		_ = ws.Close(websocket.StatusPolicyViolation, "the link starts with hello")
+		waitUntilDone(base, func() { _ = ws.Close(websocket.StatusPolicyViolation, "the link starts with hello") })
 		return
 	}
 	if hello.CoreID != d.ID {
 		c.end(idChanged)
 		return
 	}
+	c.limits = slices.Contains(hello.Tells, tellsLimits)
 	hello.Name, hello.Version, hello.OS = clean(hello.Name), clean(hello.Version), clean(hello.OS)
-	if err := c.send(ctx, message{Type: msgHello, CoreID: h.self.CoreID, Name: h.self.Name, Version: h.self.Version, OS: h.self.OS}); err != nil {
+	if err := c.send(ctx, message{Type: msgHello, CoreID: h.self.CoreID, Name: h.self.Name, Version: h.self.Version, OS: h.self.OS, Tells: []string{msgComputers, tellsLimits, msgSpend}}); err != nil {
 		_ = ws.CloseNow()
 		return
 	}
@@ -275,40 +325,43 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 		c.end(EndedByHome)
 		return
 	}
-	log.Printf("link: %s (%s) connected from %s", d.Name, d.ID, c.address)
-	if seq, _ := h.usageSeq(d.ID); c.send(ctx, usageAck{Type: msgUsageAck, Seq: seq}) != nil {
+	var sharing sync.WaitGroup
+	defer func() {
+		replaced := h.disconnected(d.ID, c)
 		c.end("")
+		sharing.Wait()
+		if !replaced {
+			log.Printf("link: %s (%s) disconnected", d.Name, d.ID)
+		}
+	}()
+	log.Printf("link: %s (%s) connected from %s", d.Name, d.ID, c.address)
+	if seq, _, _ := h.usageSeq(d.ID); c.send(ctx, usageAck{Type: msgUsageAck, Seq: seq}) != nil {
 		return
 	}
 	c.poke()
-	go h.sendShared(ctx, c, d.ID)
-	defer func() {
-		h.disconnected(d.ID, c)
-		c.end("")
-		log.Printf("link: %s (%s) disconnected", d.Name, d.ID)
-	}()
+	sharing.Go(func() { h.sendShared(ctx, c, d.ID, hello.Name) })
 	_ = c.serve(ctx, h.fromDevice(c, d.ID), func() { c.touch(h.stamp()) })
 }
 
 func (h *Home) fromDevice(c *homeConn, device string) handlers {
 	return handlers{
-		msgPing: func(ctx context.Context, _ json.RawMessage) error { return c.send(ctx, message{Type: msgPong}) },
+		msgPing:         func(ctx context.Context, _ json.RawMessage) error { return c.send(ctx, message{Type: msgPong}) },
+		msgUpdateStatus: on(func(_ context.Context, u management.DeviceUpdate) error { h.takeUpdate(c, device, u); return nil }),
 		msgMissing: on(func(_ context.Context, m missingMessage) error {
-			var kept []string
-			for _, e := range m.Extensions {
-				if protocol.ValidPackageID(e) && len(kept) < maxMissing && !slices.Contains(kept, e) {
-					kept = append(kept, e)
-				}
-			}
-			slices.Sort(kept)
-			h.setMissing(device, kept)
+			h.takeMissing(c, device, m)
 			return nil
 		}),
+		msgSpend: on(func(ctx context.Context, m SpendRequest) error { return h.answerSpend(ctx, c, device, m) }),
 		msgUsage: on(func(ctx context.Context, m usageMessage) error { return h.takeUsage(ctx, c, device, m) }),
 		msgStatus: on(func(_ context.Context, m statusMessage) error {
-			h.takeStatus(device, m)
+			h.takeStatus(c, device, m)
 			return nil
 		}),
+		msgRunning: on(func(_ context.Context, m runningMessage) error {
+			h.takeRunning(c, device, m)
+			return nil
+		}),
+		msgComputersAsk: onComputersAsk(h, c, device),
 		msgLeasesAgain: func(context.Context, json.RawMessage) error {
 			select {
 			case c.again <- struct{}{}:
@@ -320,7 +373,8 @@ func (h *Home) fromDevice(c *homeConn, device string) handlers {
 			h.mu.Lock()
 			f := h.onAsk
 			h.mu.Unlock()
-			if f != nil && wordy(strings.ReplaceAll(m.ID, ".", "_"), 128) {
+			limit, linked := h.LimitOf(device)
+			if f != nil && linked && gets(limit, m.ID) && wordy(strings.ReplaceAll(m.ID, ".", "_"), 128) {
 				f(device, m.ID)
 			}
 			return nil

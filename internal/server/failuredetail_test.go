@@ -106,7 +106,7 @@ func TestFailedEventSaysWhenQuotaComesBack(t *testing.T) {
 	if e.RetryAt == nil || e.RetryAt.Unix() != body.Error.ResetsAt || e.RetryAt.Location() != time.UTC {
 		t.Errorf("retry_at %v, the reply said resets_at %d", e.RetryAt, body.Error.ResetsAt)
 	}
-	if !strings.Contains(e.Error, "All credentials for model m are cooling down") {
+	if !strings.Contains(e.Error, "has reached its") {
 		t.Errorf("error = %q", e.Error)
 	}
 }

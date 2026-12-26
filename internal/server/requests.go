@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/management"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -19,9 +20,28 @@ type Requests struct {
 	mu    sync.Mutex
 	open  map[string]*running
 	added uint64
+
+	onChange func()
+
+	link uploadLink
 }
 
 func NewRequests() *Requests { return &Requests{open: map[string]*running{}} }
+
+func (q *Requests) OnChange(f func()) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.onChange = f
+}
+
+func (q *Requests) changed() {
+	q.mu.Lock()
+	f := q.onChange
+	q.mu.Unlock()
+	if f != nil {
+		f()
+	}
+}
 
 func (q *Requests) Len() int {
 	q.mu.Lock()
@@ -37,6 +57,7 @@ type running struct {
 	client   netip.Addr
 	keyID    string
 	cancel   context.CancelFunc
+	changed  func()
 
 	stopped atomic.Bool
 
@@ -49,6 +70,12 @@ type running struct {
 	provider    string
 	upstream    string
 	attempts    int
+
+	progressed atomic.Int64
+	replying   atomic.Bool
+	link       *uploadLink
+	uploadSlow func(time.Time)
+	upload     requestUpload
 }
 
 func (q *Requests) begin(r *http.Request, g *Generation, f clientFormat) (*http.Request, *trace, *running) {
@@ -70,7 +97,7 @@ func (q *Requests) begin(r *http.Request, g *Generation, f clientFormat) (*http.
 		cancel: cancel, format: f.format}
 	t.running = e
 	q.add(e)
-	return r.WithContext(ctx), t, e
+	return r.WithContext(host.WithProgress(ctx, e.progress)), t, e
 }
 
 func (q *Requests) beginTurn(r *http.Request, g *Generation, t *trace, start time.Time, model string, cancel context.CancelFunc) *running {
@@ -89,7 +116,10 @@ func (q *Requests) add(e *running) {
 	q.added++
 	e.seq = q.added
 	q.open[e.id] = e
+	e.changed = q.changed
+	e.link, e.uploadSlow = &q.link, q.uploadSlow
 	q.mu.Unlock()
+	q.changed()
 }
 
 func (q *Requests) end(e *running) {
@@ -102,6 +132,7 @@ func (q *Requests) end(e *running) {
 	}
 	q.mu.Unlock()
 	e.cancel()
+	q.changed()
 }
 
 func (e *running) describe(req llm.Request) {
@@ -114,6 +145,9 @@ func (e *running) describe(req llm.Request) {
 		e.format = req.Native.Format
 	}
 	e.mu.Unlock()
+	if e.changed != nil {
+		e.changed()
+	}
 }
 
 func (e *running) attempt(a route.Attempt) {
@@ -123,7 +157,27 @@ func (e *running) attempt(a route.Attempt) {
 	e.mu.Lock()
 	e.account, e.accountName, e.provider, e.upstream = a.Account, a.Name, a.Extension, a.Model
 	e.attempts++
+	e.progressed.Store(time.Now().UnixNano())
+	e.replying.Store(false)
+	e.upload = requestUpload{}
 	e.mu.Unlock()
+	if e.changed != nil {
+		e.changed()
+	}
+}
+
+func (e *running) progress(p host.Progress) {
+	if e == nil {
+		return
+	}
+	now := time.Now()
+	e.progressed.Store(now.UnixNano())
+	if p.Replying && !e.replying.Load() {
+		e.replying.Store(true)
+	}
+	if p.Upload != nil {
+		e.uploaded(*p.Upload, now)
+	}
 }
 
 func (e *running) byOperator() bool { return e != nil && e.stopped.Load() }
@@ -136,7 +190,18 @@ func (e *running) view() management.RunningRequest {
 	e.mu.Lock()
 	v.Format, v.Model, v.Stream = e.format, e.model, e.stream
 	v.Account, v.AccountName, v.Provider, v.UpstreamModel, v.Attempts = e.account, e.accountName, e.provider, e.upstream, e.attempts
+	upload := e.upload
 	e.mu.Unlock()
+	if at := e.progressed.Load(); at != 0 {
+		v.ProgressAt, v.Replying = new(time.Unix(0, at).UTC()), e.replying.Load()
+	}
+	v.State = management.RequestWaiting
+	switch {
+	case v.Replying:
+		v.State = management.RequestReplying
+	case upload.running():
+		v.State, v.Upload = management.RequestUploading, &management.RequestUpload{Sent: upload.sent, Size: upload.size}
+	}
 	return v
 }
 
@@ -197,6 +262,7 @@ func cancelledBeforeRouting(w http.ResponseWriter, r *http.Request, f clientForm
 	if r.Context().Err() == nil {
 		return false
 	}
+	noteClientLeft(r)
 	e := cancelledError()
 	m.fail(e, f.writeError(w, e))
 	return true

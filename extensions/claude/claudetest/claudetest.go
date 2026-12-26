@@ -60,6 +60,7 @@ type Server struct {
 	ModelList      string
 	ProfileStatus  int
 	InferenceOnly  bool
+	ClaudeCodeOnly bool
 	DenySignIn     bool
 	TokenDown      bool
 	HoldRefresh    bool
@@ -74,6 +75,8 @@ type Server struct {
 	apiKeys  map[string]bool
 	requests []Request
 	renewals int
+	files    []*storedFile
+	batches  []*storedBatch
 	listings int
 	oauth    []Request
 	tokens   []http.Header
@@ -203,6 +206,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.models(w, r)
 	case strings.HasSuffix(p, "/v1/messages") && r.Method == http.MethodPost:
 		s.messages(w, r, strings.TrimSuffix(p, "/v1/messages"))
+	case p == "/v1/files" || strings.HasPrefix(p, "/v1/files/"):
+		s.storedFiles(w, r, strings.TrimPrefix(p, "/v1/files"))
+	case p == "/v1/messages/batches" || strings.HasPrefix(p, "/v1/messages/batches/"):
+		s.messageBatches(w, r, strings.TrimPrefix(p, "/v1/messages/batches"))
 	default:
 		apiError(w, http.StatusNotFound, "not_found_error", "no such endpoint: "+p)
 	}
@@ -311,12 +318,26 @@ func (s *Server) messages(w http.ResponseWriter, r *http.Request, prefix string)
 	s.mu.Lock()
 	s.requests = append(s.requests, req)
 	ok := s.apiKeys[r.Header.Get("X-Api-Key")]
+	subscription := false
 	if bearer, found := wirecase.Bearer(r.Header.Get("Authorization")); found {
-		ok = ok || s.access[bearer] && strings.Contains(r.Header.Get("Anthropic-Beta"), "oauth-2025-04-20")
+		subscription = s.access[bearer] && strings.Contains(r.Header.Get("Anthropic-Beta"), "oauth-2025-04-20")
+		ok = ok || subscription
 	}
+	missing := s.missingFileLocked(r.Header.Get("X-Api-Key"), body)
 	s.mu.Unlock()
 	if !ok {
 		apiError(w, http.StatusUnauthorized, "authentication_error", "invalid credential")
+		return
+	}
+	if missing != "" {
+		apiError(w, http.StatusNotFound, "not_found_error", "File `"+missing+"` not found.")
+		return
+	}
+	if s.ClaudeCodeOnly && subscription && firstSystemText(body) != ClaudeCodeSystem {
+		w.Header().Set("X-Should-Retry", "true")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusTooManyRequests)
+		io.WriteString(w, `{"type":"error","error":{"type":"rate_limit_error","message":"Error"},"request_id":"req_claudetest_refused"}`)
 		return
 	}
 	if s.Messages != nil {
@@ -335,6 +356,26 @@ func (s *Server) messages(w http.ResponseWriter, r *http.Request, prefix string)
 	io.WriteString(w, `{"id":"msg_claudetest","type":"message","role":"assistant","model":"claude-test",`+
 		`"content":[{"type":"text","text":"Hello"}],"stop_reason":"end_turn","stop_sequence":null,`+
 		`"usage":{"input_tokens":11,"output_tokens":7}}`)
+}
+
+const ClaudeCodeSystem = "You are Claude Code, Anthropic's official CLI for Claude."
+
+func firstSystemText(body []byte) string {
+	var in struct {
+		System json.RawMessage `json:"system"`
+	}
+	_ = json.Unmarshal(body, &in)
+	var text string
+	if json.Unmarshal(in.System, &text) == nil {
+		return text
+	}
+	var blocks []struct {
+		Text string `json:"text"`
+	}
+	if json.Unmarshal(in.System, &blocks) == nil && len(blocks) > 0 {
+		return blocks[0].Text
+	}
+	return ""
 }
 
 func (s *Server) account(w http.ResponseWriter, r *http.Request) {

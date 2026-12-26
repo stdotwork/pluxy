@@ -12,9 +12,9 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/sdk"
-	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -266,6 +266,8 @@ type reasoningUpstream struct {
 	*httptest.Server
 	mu     sync.Mutex
 	bodies []map[string]any
+
+	ownReasoning bool
 }
 
 func newReasoningUpstream(t *testing.T, refusals int, refusal string) *reasoningUpstream {
@@ -279,7 +281,8 @@ func newReasoningUpstream(t *testing.T, refusals int, refusal string) *reasoning
 		u.bodies = append(u.bodies, b)
 		n := len(u.bodies)
 		u.mu.Unlock()
-		if n <= refusals {
+		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if n <= refusals || u.ownReasoning && !readableBy(token, b) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusBadRequest)
 			io.WriteString(w, refusal)
@@ -288,6 +291,11 @@ func newReasoningUpstream(t *testing.T, refusals int, refusal string) *reasoning
 		w.Header().Set("Content-Type", "text/event-stream")
 		resp := `{"id":"resp_1","object":"response","model":"gpt-6.1-sol","status":"completed","output":[]}`
 		io.WriteString(w, "data: "+`{"type":"response.created","response":`+resp+"}\n\n")
+		if u.ownReasoning {
+			item := `{"type":"reasoning","id":"rs_` + strconv.Itoa(n) + `","summary":[],"encrypted_content":"` + reasoningBy(token, n) + `"}`
+			io.WriteString(w, `data: {"type":"response.output_item.added","output_index":1,"item":{"type":"reasoning","id":"rs_`+strconv.Itoa(n)+`","summary":[]}}`+"\n\n")
+			io.WriteString(w, `data: {"type":"response.output_item.done","output_index":1,"item":`+item+"}\n\n")
+		}
 		io.WriteString(w, "data: "+`{"type":"response.output_item.added","output_index":0,"item":{"type":"message","id":"msg_1","role":"assistant","content":[]}}`+"\n\n")
 		io.WriteString(w, "data: "+`{"type":"response.output_text.delta","output_index":0,"content_index":0,"item_id":"msg_1","delta":"OK"}`+"\n\n")
 		io.WriteString(w, "data: "+`{"type":"response.output_item.done","output_index":0,"item":{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"OK"}]}}`+"\n\n")
@@ -319,7 +327,7 @@ func hasReasoning(body map[string]any) bool {
 }
 
 func TestForeignReasoningRetryThroughTheExtension(t *testing.T) {
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	ext, err := host.Start(manifest, host.Options{Log: io.Discard})
 	if err != nil {
 		t.Fatal(err)

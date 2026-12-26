@@ -19,11 +19,13 @@ import (
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/management"
+	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
-const homeSettingsWhy = "settings from the home"
+const homeSettingsWhy = "settings from your home"
 
 type homeOwned struct {
+	Stops      []spendStop               `json:"spend_stops,omitempty"`
 	Routing    route.Config              `json:"routing"`
 	Extensions map[string]homeModelRules `json:"extensions,omitempty"`
 }
@@ -93,7 +95,9 @@ func (c *Core) shareSettings() {
 	if c.home == nil || s == nil {
 		return
 	}
-	raw, err := json.Marshal(homeOwnedOf(s.Config))
+	o := homeOwnedOf(s.Config)
+	o.Stops = c.spending.shared()
+	raw, err := json.Marshal(o)
 	if err != nil {
 		log.Printf("error: link: the settings this home shares cannot be written: %v", err)
 		return
@@ -106,23 +110,40 @@ func sharedPackages(pkgs packages.State) []link.HomePackage {
 	for _, p := range pkgs.Sorted() {
 		shared := link.HomePackage{ID: p.ID, Enabled: p.Enabled}
 		if !p.Trial {
-			shared.Version = p.Version
+			shared.Version, shared.Source = p.Version, homeSource(p)
 		}
 		out = append(out, shared)
 	}
 	return out
 }
 
+func homeSource(p packages.Installed) packages.Source {
+	src := p.From()
+	src.Commit = ""
+	local := src.Kind == packages.SourceFile || src.Kind == packages.SourceFolder ||
+		src.Kind == packages.SourceURL && !wirecase.HasScheme(src.URL, "https")
+	if local || src.Redacted() != src {
+		return packages.Source{}
+	}
+	return src
+}
+
 func (c *Core) takeHomeSettings(s link.HomeSettings) bool {
 	var next *json.RawMessage
+	var stops []spendStop
 	if len(s.Config) > 0 {
-		if _, err := parseHomeOwned(s.Config); err != nil {
-			log.Printf("error: link: the home's settings are not applied, so this pluxy keeps the ones it had: %s", cleanText(err.Error()))
+		o, err := parseHomeOwned(s.Config)
+		if err != nil {
+			log.Printf("error: link: your home's settings are not applied, so this pluxy keeps the ones it had: %s", cleanText(err.Error()))
 			return false
 		}
+		stops = o.Stops
 		raw := slices.Clone(s.Config)
 		next = &raw
 	}
+	c.spending.mu.Lock()
+	c.spending.home = stops
+	c.spending.mu.Unlock()
 	was := c.overlay.Swap(next)
 	return was != nil || next != nil
 }
@@ -135,6 +156,7 @@ func (c *Core) homeSettingsChanged(s link.HomeSettings) {
 		}
 	}
 	c.lentProviders.poke()
+	c.homeBound.again()
 }
 
 func (c *Core) applyHomeSettings(ctx context.Context) {
@@ -145,10 +167,10 @@ func (c *Core) applyHomeSettings(ctx context.Context) {
 		case <-c.homeApply:
 		}
 		c.reloading.Lock()
-		err := c.transactAs("home", true, homeSettingsWhy, nil, nil, nil)
+		err := c.loadConfig("home", true, homeSettingsWhy)
 		c.reloading.Unlock()
 		if err != nil {
-			log.Printf("error: link: the settings from the home could not be applied: %v", err)
+			log.Printf("error: link: the settings from your home could not be applied: %v", err)
 		}
 		c.publishLinkChange(management.EventLinkChanged)
 	}
@@ -161,7 +183,7 @@ func (c *Core) overlayHome(cfg *server.Config) {
 	}
 	o, err := parseHomeOwned(*raw)
 	if err != nil {
-		log.Printf("error: link: the home's settings are not applied: %v", err)
+		log.Printf("error: link: your home's settings are not applied: %v", err)
 		return
 	}
 	o.apply(cfg)

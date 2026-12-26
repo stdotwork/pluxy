@@ -1,6 +1,7 @@
 use crate::YAML;
 use pluxy_program::Error;
 use pluxy_secret::Secret;
+use pluxy_transactions::sha256_of;
 use serde_json::{json, Value};
 
 pub const BASE: &str = "openai-api-base";
@@ -53,7 +54,7 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, 
     check(&cfg)?;
     let text = |k: &str| cfg.get(k).and_then(Value::as_str);
     let base = text(BASE);
-    let key_set = text(KEY).is_some_and(|k| !k.is_empty());
+    let key = text(KEY).filter(|k| !k.is_empty());
     let model = text(MODEL)
         .and_then(|m| m.strip_prefix(PREFIX))
         .filter(|m| !m.is_empty());
@@ -64,7 +65,7 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, 
     };
     let state = if base.is_none() {
         "not-configured"
-    } else if base_ok && key_set && model.is_some() {
+    } else if base_ok && key.is_some() && model.is_some() {
         "configured"
     } else {
         "needs-update"
@@ -72,7 +73,8 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, 
     Ok(json!({
         "state": state,
         "base_url": base,
-        "key_set": key_set,
+        "key_set": key.is_some(),
+        "key_sha256": sha256_of(key.map(str::as_bytes)),
         "model": model,
     }))
 }

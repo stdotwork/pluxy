@@ -16,6 +16,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/server"
+	"github.com/stdotwork/pluxy/internal/usage"
 	"github.com/stdotwork/pluxy/management"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
@@ -37,6 +38,9 @@ const (
 )
 
 func (c *Core) handleAccounts(m *server.Management) {
+	if c.quotas != nil {
+		m.QuotaPace = c.quotas.Pace
+	}
 	m.Handle("GET /login-methods", func(w http.ResponseWriter, r *http.Request) {
 		s, release := c.acquire()
 		defer release()
@@ -121,10 +125,11 @@ func (c *Core) handleAccounts(m *server.Management) {
 }
 
 var (
-	errNoAccount = errors.New("no account")
-	errNoModel   = errors.New("no model to test with")
-	errQuotaOnly = errors.New("only shows its quota and takes no requests")
-	errTurnedOff = errors.New("the account is turned off, so pluxy does not read its model list: turn it on first")
+	errNoAccount     = errors.New("no account")
+	errNoModel       = errors.New("no model to test with")
+	errQuotaOnly     = errors.New("only shows its quota and takes no requests")
+	errQuotaDisabled = errors.New("turn the account on before checking its quota")
+	errTurnedOff     = errors.New("the account is turned off, so pluxy does not read its model list: turn it on first")
 )
 
 func writeAccountError(w http.ResponseWriter, err error) {
@@ -145,7 +150,7 @@ func writeAccountError(w http.ResponseWriter, err error) {
 		respond.Error(w, http.StatusUnprocessableEntity, "invalid_request", err.Error())
 	case errors.Is(err, errQuotaOnly):
 		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
-	case errors.Is(err, errTurnedOff):
+	case errors.Is(err, errTurnedOff), errors.Is(err, errQuotaDisabled):
 		respond.Error(w, http.StatusConflict, "conflict", err.Error())
 	default:
 		respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
@@ -256,7 +261,22 @@ func (c *Core) accountModels(ctx context.Context, s *snapshot, id string) (manag
 			names = []string{}
 		}
 		m.Native = nil
-		out = append(out, AccountModel{Model: m, Names: names, Excluded: len(names) == 0})
+		row := AccountModel{Model: m, Names: names, Excluded: len(names) == 0}
+		price, found := usage.EnteredPrice(s.Config.Models.Prices, m.ID)
+		if !found && s.Price != nil {
+			price, found = s.Price(a.Extension, a.Settings, m.ID)
+		}
+		if found {
+			row.Price = &usage.AppliedPrice{Model: price.Model, Source: price.Source, Rates: price.Rates}
+			row.PriceTiers = price.Tiers
+		} else {
+			row.PriceMissing = "No rate for this model in the provider catalogue."
+			decl := catalogueOf(s.exts, a.Extension)
+			if decl == nil || decl.Any {
+				row.PriceMissing = "No provider rate sheet. Set a price in Usage or use the cost reported in the reply."
+			}
+		}
+		out = append(out, row)
 	}
 	return management.AccountModelsReply{Models: out, From: from}, nil
 }
@@ -321,11 +341,10 @@ func (c *Core) accountQuota(ctx context.Context, s *snapshot, id string, maxAge 
 		if e == nil {
 			c.state.ForgetNoQuota(a.ID)
 			at := time.Now().UTC()
-			c.state.NoteQuota(a.ID, q, asked, at)
-			r := route.QuotaReading{At: at, Checked: at, Quota: q, Source: route.SourceCheck}
+			r := c.state.NoteQuota(a.ID, q, asked, at)
 			c.keepReading(a.ID, r)
 			c.publishQuota(a, r)
-			return &management.QuotaReply{FetchedAt: at, Source: route.SourceCheck, Quota: q}, nil
+			return &management.QuotaReply{FetchedAt: r.At, Source: r.Source, Quota: r.Quota}, nil
 		}
 		if e.Code == llm.CodeAuth && a.Managed && try == 0 && c.creds.Rejected(ctx, a.ID, version) {
 			continue
@@ -356,7 +375,7 @@ func (c *Core) useReset(w http.ResponseWriter, r *http.Request, s *snapshot, id 
 		req.RequestID = protocol.NewResetRequestID()
 	}
 	if rec, ok := c.loginRecord(id); ok && rec.Home != "" {
-		respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is lent by its home; use the reset on the home", id))
+		respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is lent by its home; use the reset on your home", id))
 		return
 	}
 	g := s.exts[a.Extension]
@@ -427,6 +446,24 @@ func (c *Core) testAccount(ctx context.Context, s *snapshot, id, model string) (
 	if a.QuotaOnly || c.quotaReader(s, a.Extension) {
 		return TestResult{}, fmt.Errorf("account %q %w", id, errQuotaOnly)
 	}
+	if model == "" && a.Extension == "pluxy/claude" && routeAccountKind(a) == protocol.CredentialOAuth {
+		if rec, ok := c.creds.Record(id); ok && a.Managed && rec.Disabled {
+			return TestResult{}, errQuotaDisabled
+		}
+		start := time.Now()
+		q, err := c.accountQuota(ctx, s, id, 0)
+		res := TestResult{QuotaCheck: true, LatencyMS: time.Since(start).Milliseconds(), OK: err == nil}
+		if err != nil {
+			var e *llm.Error
+			if !errors.As(err, &e) {
+				return TestResult{}, err
+			}
+			res.Error = route.Brief(e)
+		} else {
+			res.Limits = q.Quota.Limits
+		}
+		return res, nil
+	}
 	if model == "" {
 		reply, err := c.accountModels(ctx, s, id)
 		if err != nil {
@@ -466,7 +503,7 @@ func (c *Core) testAccount(ctx context.Context, s *snapshot, id, model string) (
 	res.Model, res.LatencyMS = model, time.Since(start).Milliseconds()
 	res.OK = res.Error == nil
 	if res.OK {
-		c.state.Answered(id)
+		c.state.Answered(a, model)
 	}
 	return res, nil
 }

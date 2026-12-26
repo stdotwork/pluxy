@@ -35,7 +35,7 @@ func checkClientModel(model string) (string, error) {
 
 var clientModelPreferences = map[string][]string{
 	"claude-code":    {"claude-opus", "claude-sonnet", "claude"},
-	"codex":          {"codex", "gpt-"},
+	"codex":          {"gpt-", "codex"},
 	"claude-desktop": {"claude-opus", "claude-sonnet", "claude"},
 	"grok-build":     {"grok-code", "grok"},
 	"gemini-cli":     {"gemini"},
@@ -85,10 +85,14 @@ func suggestFrom(tool string, names []string) string {
 
 func preferredModel(tool string, chat []string) string {
 	for _, word := range clientModelPreferences[tool] {
+		var named []string
 		for _, n := range chat {
 			if strings.Contains(strings.ToLower(n), word) {
-				return n
+				named = append(named, n)
 			}
+		}
+		if best := bestModelName(named); best != "" {
+			return best
 		}
 	}
 	return ""
@@ -168,27 +172,34 @@ func mainProviderModels(chat []route.ServedModel) []route.ServedModel {
 	return slices.DeleteFunc(slices.Clone(chat), func(m route.ServedModel) bool { return m.Extension != main })
 }
 
-func (c *Core) clientModel(ctx context.Context, tool, asked string) (string, []string, []management.ClientModelGroup) {
-	s, release := c.acquire()
-	served := s.Router.ServedModels(ctx)
-	release()
-	var names []string
-	var groups []management.ClientModelGroup
-	served = usableModels(toolID(tool), served)
+type clientChoice struct {
+	model  string
+	names  []string
+	groups []management.ClientModelGroup
+	tiers  map[string]string
+}
+
+func (c *Core) clientModel(ctx context.Context, tool, asked string) clientChoice {
+	var choice clientChoice
+	served := usableModels(toolID(tool), c.modelsForTool(ctx, toolID(tool)))
 	for _, m := range served {
-		names = append(names, m.ID)
-		i := slices.IndexFunc(groups, func(g management.ClientModelGroup) bool { return g.Extension == m.Extension })
+		choice.names = append(choice.names, m.ID)
+		i := slices.IndexFunc(choice.groups, func(g management.ClientModelGroup) bool { return g.Extension == m.Extension })
 		if i < 0 {
-			groups = append(groups, management.ClientModelGroup{Extension: m.Extension})
-			i = len(groups) - 1
+			choice.groups = append(choice.groups, management.ClientModelGroup{Extension: m.Extension})
+			i = len(choice.groups) - 1
 		}
-		groups[i].Models = append(groups[i].Models, m.ID)
+		choice.groups[i].Models = append(choice.groups[i].Models, m.ID)
 	}
-	slices.SortStableFunc(groups, func(a, b management.ClientModelGroup) int { return strings.Compare(a.Extension, b.Extension) })
-	if asked != "" {
-		return asked, names, groups
+	slices.SortStableFunc(choice.groups, func(a, b management.ClientModelGroup) int { return strings.Compare(a.Extension, b.Extension) })
+	if toolID(tool) == "claude-code" {
+		own := ownModels(tool, served)
+		choice.model = cmp.Or(asked, claudeCodeStart(choice.names, own), suggestServed(tool, served))
+		choice.tiers = claudeCodeAliasTiers(asked, choice.names, own)
+		return choice
 	}
-	return suggestServed(tool, served), names, groups
+	choice.model = cmp.Or(asked, suggestServed(tool, served))
+	return choice
 }
 
 var geminiHelperModels = map[string][]string{
@@ -207,20 +218,19 @@ func geminiHelperBases() []string {
 	return bases
 }
 
+func smallModel(chosen string, candidates []string) string {
+	small := slices.DeleteFunc(chatNames(candidates), func(n string) bool { return modelTier(n) != 0 })
+	return cmp.Or(bestModelName(small), chosen)
+}
+
 func geminiHelpers(chosen string, candidates, served []string) []map[string]string {
 	if chosen == "" || chosen == ModelPlaceholder {
 		return []map[string]string{}
 	}
-	var small []string
-	for _, n := range chatNames(candidates) {
-		if modelTier(n) == 0 {
-			small = append(small, n)
-		}
-	}
-	target := cmp.Or(bestModelName(small), chosen)
+	target := smallModel(chosen, candidates)
 	rows := []map[string]string{}
 	for _, base := range geminiHelperBases() {
-		if slices.Contains(served, base) && !slices.ContainsFunc(geminiHelperModels[base], func(m string) bool { return !slices.Contains(served, m) }) {
+		if base == chosen || slices.Contains(served, base) && !slices.ContainsFunc(geminiHelperModels[base], func(m string) bool { return !slices.Contains(served, m) }) {
 			continue
 		}
 		rows = append(rows, map[string]string{"model": base, "use": target})

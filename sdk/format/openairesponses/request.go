@@ -30,11 +30,11 @@ func LiteRequest(headers map[string]string, m map[string]json.RawMessage) bool {
 	var meta struct {
 		Lite json.RawMessage `json:"ws_request_header_x_openai_internal_codex_responses_lite"`
 	}
-	if json.Unmarshal(m["client_metadata"], &meta) != nil {
+	if jsonscan.Unmarshal(m["client_metadata"], &meta) != nil {
 		return false
 	}
 	var s string
-	return string(meta.Lite) == "true" || json.Unmarshal(meta.Lite, &s) == nil && strings.EqualFold(strings.TrimSpace(s), "true")
+	return string(meta.Lite) == "true" || jsonscan.Unmarshal(meta.Lite, &s) == nil && strings.EqualFold(strings.TrimSpace(s), "true")
 }
 
 func invalid(msg string, args ...any) *llm.Error {
@@ -59,7 +59,7 @@ var requestFields = []string{"model", "input", "instructions", "stream", "max_ou
 func ParseRequest(body []byte) (llm.Request, error) {
 	body = ReplayOwnItems(body)
 	var in request
-	if err := json.Unmarshal(body, &in); err != nil {
+	if err := jsonscan.Unmarshal(body, &in); err != nil {
 		return llm.Request{}, invalid("request body is not valid JSON: %v", err)
 	}
 	if in.Model == "" {
@@ -113,7 +113,7 @@ func ParseRequest(body []byte) (llm.Request, error) {
 	if raw, ok := top["reasoning"]; ok {
 		m := rawjson.Object(raw)
 		var effort string
-		if json.Unmarshal(m["effort"], &effort) == nil && effort != "" {
+		if jsonscan.Unmarshal(m["effort"], &effort) == nil && effort != "" {
 			req.Options.ReasoningEffort = effort
 			nested["reasoning"] = rawjson.Rest(m, "effort")
 		} else if !bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
@@ -138,13 +138,13 @@ func ParseRequest(body []byte) (llm.Request, error) {
 		return req, nil
 	}
 	var s string
-	if json.Unmarshal(in.Input, &s) == nil {
+	if jsonscan.Unmarshal(in.Input, &s) == nil {
 		req.Items = append(req.Items, llm.Item{Type: llm.ItemTypeMessage, Role: llm.RoleUser, TextContent: true,
 			Content: []llm.Part{{Type: llm.PartText, Text: s}}, Origin: &llm.Origin{Format: format, Path: "input"}})
 		return req, nil
 	}
 	var items []json.RawMessage
-	err := json.Unmarshal(in.Input, &items)
+	err := jsonscan.Unmarshal(in.Input, &items)
 	if err != nil {
 		return llm.Request{}, invalid("input must be a string or a list of items")
 	}
@@ -173,7 +173,7 @@ func ReplayOwnItems(body []byte) []byte {
 		}
 	}
 	var items []json.RawMessage
-	if json.Unmarshal(input, &items) != nil {
+	if jsonscan.Unmarshal(input, &items) != nil {
 		return body
 	}
 	items, changed := replayOwnItems(items)
@@ -235,7 +235,7 @@ func partOfToolCall(raw json.RawMessage) bool {
 	var item struct {
 		Type string `json:"type"`
 	}
-	_ = json.Unmarshal(raw, &item)
+	_ = jsonscan.Unmarshal(raw, &item)
 	switch item.Type {
 	case "function_call", "custom_tool_call", "local_shell_call", "shell_call", "computer_call", "apply_patch_call":
 		return true
@@ -251,7 +251,7 @@ func replayOwnItem(raw json.RawMessage) (json.RawMessage, bool) {
 		Type string `json:"type"`
 		ID   string `json:"id"`
 	}
-	if json.Unmarshal(raw, &item) != nil {
+	if jsonscan.Unmarshal(raw, &item) != nil {
 		return nil, false
 	}
 	switch item.Type {
@@ -268,7 +268,7 @@ func replayOwnItem(raw json.RawMessage) (json.RawMessage, bool) {
 			Result       string `json:"result"`
 			OutputFormat string `json:"output_format"`
 		}
-		if json.Unmarshal(raw, &image) != nil {
+		if jsonscan.Unmarshal(raw, &image) != nil {
 			return nil, true
 		}
 		mediaType, ok := ownImageMediaTypes[cmp.Or(image.OutputFormat, "png")]
@@ -280,7 +280,7 @@ func replayOwnItem(raw json.RawMessage) (json.RawMessage, bool) {
 			ImageURL string `json:"image_url"`
 			Detail   string `json:"detail"`
 		}
-		msg, _ := json.Marshal(struct {
+		msg, _ := jsonscan.Marshal(struct {
 			Type    string       `json:"type"`
 			Role    string       `json:"role"`
 			Content []inputImage `json:"content"`
@@ -339,7 +339,7 @@ func parseTool(raw json.RawMessage, path string) llm.Tool {
 		Parameters  json.RawMessage `json:"parameters"`
 		Strict      *bool           `json:"strict"`
 	}
-	err := json.Unmarshal(raw, &t)
+	err := jsonscan.Unmarshal(raw, &t)
 	if err == nil && (t.Type == "web_search" || strings.HasPrefix(t.Type, "web_search_preview")) {
 		var w struct {
 			ExternalWebAccess *bool             `json:"external_web_access"`
@@ -350,7 +350,7 @@ func parseTool(raw json.RawMessage, path string) llm.Tool {
 				BlockedDomains []string `json:"blocked_domains"`
 			} `json:"filters"`
 		}
-		_ = json.Unmarshal(raw, &w)
+		_ = jsonscan.Unmarshal(raw, &w)
 		ws := &llm.WebSearchTool{
 			MaxUses:      w.MaxUses,
 			UserLocation: w.UserLocation,
@@ -389,7 +389,7 @@ func parseTool(raw json.RawMessage, path string) llm.Tool {
 
 func parseToolChoice(raw json.RawMessage) *llm.ToolChoice {
 	var s string
-	if json.Unmarshal(raw, &s) == nil {
+	if jsonscan.Unmarshal(raw, &s) == nil {
 		switch s {
 		case llm.ToolChoiceAuto, llm.ToolChoiceNone, llm.ToolChoiceRequired:
 			return &llm.ToolChoice{Mode: s}
@@ -402,7 +402,7 @@ func parseToolChoice(raw json.RawMessage) *llm.ToolChoice {
 		Mode  string                 `json:"mode"`
 		Tools []responsesAllowedTool `json:"tools"`
 	}
-	if json.Unmarshal(raw, &o) != nil {
+	if jsonscan.Unmarshal(raw, &o) != nil {
 		return nil
 	}
 	if o.Type == "allowed_tools" {
@@ -452,7 +452,7 @@ func parseTextFormat(raw json.RawMessage) *llm.ResponseFormat {
 		Schema      json.RawMessage `json:"schema"`
 		Strict      *bool           `json:"strict"`
 	}
-	if len(raw) == 0 || json.Unmarshal(raw, &f) != nil {
+	if len(raw) == 0 || jsonscan.Unmarshal(raw, &f) != nil {
 		return nil
 	}
 	switch f.Type {
@@ -476,7 +476,7 @@ func parseItem(raw json.RawMessage, path string) (llm.Item, error) {
 		Role string `json:"role"`
 		ID   string `json:"id"`
 	}
-	_ = json.Unmarshal(raw, &head)
+	_ = jsonscan.Unmarshal(raw, &head)
 	if head.Type == "" && head.Role != "" {
 		head.Type = "message"
 	}
@@ -506,7 +506,7 @@ func parseItem(raw json.RawMessage, path string) (llm.Item, error) {
 			Name      string `json:"name"`
 			Arguments string `json:"arguments"`
 		}
-		if err := json.Unmarshal(raw, &c); err != nil {
+		if err := jsonscan.Unmarshal(raw, &c); err != nil {
 			return llm.Item{}, err
 		}
 		return llm.Item{Type: llm.ItemTypeToolCall, ID: head.ID, CallID: c.CallID, Name: c.Name, Arguments: c.Arguments,
@@ -515,7 +515,7 @@ func parseItem(raw json.RawMessage, path string) (llm.Item, error) {
 		var o struct {
 			CallID string `json:"call_id"`
 		}
-		if err := json.Unmarshal(raw, &o); err != nil {
+		if err := jsonscan.Unmarshal(raw, &o); err != nil {
 			return llm.Item{}, err
 		}
 		it := llm.Item{Type: llm.ItemTypeToolResult, ID: head.ID, CallID: o.CallID}
@@ -532,7 +532,7 @@ func parseItem(raw json.RawMessage, path string) (llm.Item, error) {
 				Text string `json:"text"`
 			} `json:"summary"`
 		}
-		if err := json.Unmarshal(raw, &r); err != nil {
+		if err := jsonscan.Unmarshal(raw, &r); err != nil {
 			return llm.Item{}, err
 		}
 		var text strings.Builder
@@ -552,11 +552,11 @@ func parseAgentMessageContent(raw json.RawMessage, path string) ([]llm.Part, boo
 		return nil, false, nil
 	}
 	var s string
-	if json.Unmarshal(raw, &s) == nil {
+	if jsonscan.Unmarshal(raw, &s) == nil {
 		return []llm.Part{{Type: llm.PartText, Text: s}}, true, nil
 	}
 	var rawParts []json.RawMessage
-	if err := json.Unmarshal(raw, &rawParts); err != nil {
+	if err := jsonscan.Unmarshal(raw, &rawParts); err != nil {
 		return nil, false, fmt.Errorf("content must be a string or a list of parts")
 	}
 	parts := make([]llm.Part, 0, len(rawParts))
@@ -568,7 +568,7 @@ func parseAgentMessageContent(raw json.RawMessage, path string) ([]llm.Part, boo
 			Text             string `json:"text"`
 			EncryptedContent string `json:"encrypted_content"`
 		}
-		if m == nil || json.Unmarshal(rp, &p) != nil {
+		if m == nil || jsonscan.Unmarshal(rp, &p) != nil {
 			return nil, false, fmt.Errorf("content[%d] must be an object", i)
 		}
 		switch p.Type {

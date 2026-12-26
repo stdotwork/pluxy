@@ -5,7 +5,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -51,6 +50,8 @@ import (
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
+const faultWait = 3 * time.Second
+
 type Options struct {
 	ConfigPath string
 	SafeMode   bool
@@ -62,30 +63,33 @@ type Options struct {
 
 	Events *events.Bus
 
-	Program string
+	Program     string
+	ProgramFile os.FileInfo
 }
 
 type Revision = management.Revision
 
 type snapshot struct {
 	server.Generation
-	revision   uint64
-	hash       string
-	fileTLS    server.TLSFiles
-	fileListen string
-	exts       map[string]*host.Managed
-	loaded     map[string]string
-	offInfo    map[string]*host.Checked
-	themes     []packageTheme
-	pkgs       packages.State
-	failed     map[string]string
-	pprof      *pprofListener
-	rules      []packageRules
-	hooks      []packageHooks
-	pieces     []packagePieces
-	routers    []packageRouters
-	commands   []packageCommands
-	routedAt   time.Time
+	revision          uint64
+	hash              string
+	fileTLS           server.TLSFiles
+	fileListen        string
+	pagesFollowListen bool
+	exts              map[string]*host.Managed
+	loaded            map[string]string
+	offInfo           map[string]*host.Checked
+	themes            []packageTheme
+	pkgs              packages.State
+	failed            map[string]string
+	pprof             *pprofListener
+	rules             []packageRules
+	hooks             []packageHooks
+	pieces            []packagePieces
+	routers           []packageRouters
+	commands          []packageCommands
+	routedAt          time.Time
+	errorSecrets      *errorSecrets
 }
 
 type packageHooks struct {
@@ -100,6 +104,7 @@ type packageRules struct {
 
 type Core struct {
 	opts           Options
+	started        time.Time
 	quotaViews     quotaViews
 	served         atomic.Pointer[server.Management]
 	coreID         string
@@ -109,6 +114,7 @@ type Core struct {
 	overlay        atomic.Pointer[json.RawMessage]
 	homeApply      chan struct{}
 	lentProviders  *lentProviders
+	homeBound      *homeBound
 	leaseWakeMu    sync.Mutex
 	leaseWake      *time.Timer
 	usageNoticeMu  sync.Mutex
@@ -131,12 +137,14 @@ type Core struct {
 	listenAddr      atomic.Value
 	listenWanted    atomic.Value
 	agentToolsPoke  chan struct{}
+	toolUpdatePoke  chan struct{}
 	setup           *setupManager
 	stopAsked       chan struct{}
 	stopOnce        sync.Once
 	restartAsked    chan struct{}
 	restartOnce     sync.Once
 	canRestart      atomic.Bool
+	computerStart   atomic.Pointer[computerStart]
 	inheritedListen atomic.Bool
 
 	switchMu  sync.Mutex
@@ -153,7 +161,7 @@ type Core struct {
 
 	checks  *checks
 	checked *checkedStore
-	lists   *stateFile
+	lists   stateFile
 	off     *turnedOff
 
 	routing  *routing
@@ -163,6 +171,8 @@ type Core struct {
 	gateUploads  atomic.Int32
 	gateClones   atomic.Int32
 
+	spending     spending
+	alerts       alertStore
 	usage        *usage.Store
 	logs         *logfile.Files
 	themes       *themeStore
@@ -171,6 +181,7 @@ type Core struct {
 	catalogue    *catalogue.Catalogue
 	catalogueNow func() time.Time
 	catalogueDue chan struct{}
+	addressesDue chan struct{}
 
 	staged      stagedKey
 	keyNow      func() time.Time
@@ -181,6 +192,7 @@ type Core struct {
 	bgCtx    context.Context
 	bgCancel context.CancelFunc
 	bgWG     sync.WaitGroup
+	reloadWG sync.WaitGroup
 	bgMu     sync.Mutex
 	bgClosed bool
 
@@ -226,13 +238,20 @@ type Core struct {
 func Start(opts Options) (*Core, error) {
 	opts.Host.SettingsSecrets = configdoc.SettingsSecrets
 	bgCtx, bgCancel := context.WithCancel(context.Background())
-	c := &Core{opts: opts, state: route.NewState(), redactor: configdoc.NewRedactor(), requests: server.NewRequests(), logWriter: &server.LogWriter{}, checks: newChecks(StateDir(opts.ConfigPath)),
-		bgCtx: bgCtx, bgCancel: bgCancel, agentToolsPoke: make(chan struct{}, 1), catalogueNow: time.Now, catalogueDue: make(chan struct{}, 1), keyNow: time.Now, events: cmp.Or(opts.Events, events.New()), views: packageViews{poke: make(chan struct{}, 1)},
+	c := &Core{opts: opts, started: time.Now(), state: route.NewState(), redactor: configdoc.NewRedactor(), requests: server.NewRequests(), logWriter: &server.LogWriter{}, checks: newChecks(StateDir(opts.ConfigPath)),
+		bgCtx: bgCtx, bgCancel: bgCancel, agentToolsPoke: make(chan struct{}, 1), toolUpdatePoke: make(chan struct{}, 1), catalogueNow: time.Now, catalogueDue: make(chan struct{}, 1), addressesDue: make(chan struct{}, 1), keyNow: time.Now, events: cmp.Or(opts.Events, events.New()), views: packageViews{poke: make(chan struct{}, 1)},
 		accountViews: accountViews{poke: make(chan struct{}, 1)}, moved: movedState{poke: make(chan struct{}, 1)}, pieces: newPieceCache(), pieceData: hostPieceData, pieceViews: newPieceViews(),
 		keys: server.NewKeyCheck(), shared: &server.SharedKeys{}, homeApply: make(chan struct{}, 1), localKey: newKey(), stopAsked: make(chan struct{}), restartAsked: make(chan struct{})}
 	c.lender = newLender(c)
 	c.lentProviders = newLentProviders(c)
+	c.homeBound = newHomeBound(c)
 	c.loadPublicKey()
+	c.opts.Host.HideConfigKeys = func(ev llm.Event) llm.Event {
+		if s := c.cur.Load(); s != nil {
+			return s.errorSecrets.clean(ev)
+		}
+		return ev
+	}
 	c.opts.Host.ProxyURL = func() string {
 		if s := c.cur.Load(); s != nil {
 			return s.Config.ProxyURL
@@ -306,6 +325,7 @@ func Start(opts Options) (*Core, error) {
 	c.pkgDir = cfg.Packages.Dir
 	c.settings = extconfig.NewStore(filepath.Join(c.pkgDir, ".settings"))
 	c.calls = newHostCalls(c)
+	c.requests.OnUploadLinkFull(c.uploadLinkFull)
 	c.opts.Host.Host = c.calls
 	c.opts.Host.ReplyQuota = c.replyQuota
 	c.openQuotaReadings()
@@ -315,6 +335,11 @@ func Start(opts Options) (*Core, error) {
 		return nil, err
 	}
 	c.initRouting()
+	if err := c.spending.open(StateDir(opts.ConfigPath)); err != nil {
+		_ = c.usage.Close()
+		bgCancel()
+		return nil, err
+	}
 	c.openLink()
 	if err := c.reload(true, "start"); err != nil {
 		bgCancel()
@@ -330,12 +355,16 @@ func Start(opts Options) (*Core, error) {
 	start := c.cur.Load()
 	inUse := len(start.pkgs) > 0 || len(start.Config.Accounts()) > 0 || len(c.creds.Records()) > 0 || len(c.creds.Broken()) > 0
 	c.setup = newSetupManager(filepath.Join(StateDir(opts.ConfigPath), setupFileName), c.setupCoreTarget, inUse)
+	c.setup.onRecord = c.lender.poke
+	c.setup.onClients = c.node.SetToolStatus
+	c.node.SetToolStatus(c.setup.found.Clients)
 	c.setup.inspectAddon = c.inspectAddon
 	c.setup.toolEnv = c.toolEnv
 	c.cpaCtl = systemCPA{}
 	c.startPackageEvents()
 	c.startPieceEvents()
 	c.startAccountEvents()
+	c.watchClientFiles()
 	c.startUpkeep()
 	c.startSelfUpdate()
 	c.startFollowingBuild()
@@ -349,11 +378,12 @@ func Start(opts Options) (*Core, error) {
 	c.startMovedSettings()
 	c.startNetwork()
 	c.startLink()
+	c.startAlerts()
 	c.publishCoreStarted(management.CoreStartReasonStart)
 	return c, nil
 }
 
-func configSecrets(cfg *server.Config, localKey string, shape func(extension string) *protocol.CredentialShape) *protocol.Redactor {
+func configSecrets(cfg *server.Config, localKey string, shape func(extension string) *protocol.CredentialShape) []*protocol.Credential {
 	var cs []*protocol.Credential
 	for _, k := range []string{localKey, cfg.ManagementKey} {
 		if k != "" && !server.IsKeyHash(k) {
@@ -378,7 +408,7 @@ func configSecrets(cfg *server.Config, localKey string, shape func(extension str
 			cs = append(cs, &protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: s})
 		}
 	}
-	return protocol.NewRedactor(cs...)
+	return cs
 }
 
 func configDir(configPath string) string {
@@ -461,6 +491,8 @@ func (c *Core) Reload(why string) error {
 	return nil
 }
 
+var errStopping = errors.New("core is stopping")
+
 func (c *Core) reload(force bool, why string) error {
 	c.reloading.Lock()
 	defer c.reloading.Unlock()
@@ -469,111 +501,149 @@ func (c *Core) reload(force bool, why string) error {
 	if why == "start" {
 		who = "start"
 	}
-	return c.transactAs(who, force, why, nil, nil, nil)
+	return c.loadConfig(who, force, why)
 }
 
-func (c *Core) transact(force bool, why string, change func(packages.State), strict map[string]bool, edit func([]byte) ([]byte, error)) error {
-	return c.transactAs("", force, why, change, strict, edit)
-}
-
-func (c *Core) transactAs(who string, force bool, why string, change func(packages.State), strict map[string]bool, edit func([]byte) ([]byte, error)) error {
+func (c *Core) loadConfig(who string, force bool, why string) error {
 	if c.stopped {
-		return errors.New("core is stopping")
+		return errStopping
 	}
-
 	b, err := private.ReadFile(c.opts.ConfigPath)
-	var orig []byte
-	if edit != nil {
-		if err != nil {
-			return fmt.Errorf("reading the config file: %w", err)
-		}
-		orig = b
-		if b, err = edit(b); err != nil {
-			return err
-		}
-		force = true
-	}
-	if err == nil && len(bytes.TrimSpace(b)) == 0 {
+	switch {
+	case err == nil && len(bytes.TrimSpace(b)) == 0:
 		if !force {
 			return nil
 		}
+		b, err = nil, errors.New("config file is empty")
+	case !force && errors.Is(err, os.ErrNotExist):
+		return nil
+	}
+	hash := ""
+	if err == nil {
+		hash = fileHash(b)
+	}
+	c.mu.Lock()
+	seen := c.desired
+	c.mu.Unlock()
+	if !force && hash == seen.Hash {
+		return nil
+	}
+	if err == nil {
+		err = c.activate(proposal{who: who, why: why, content: b, pkgs: c.packageState()})
+	}
+	if err == nil {
+		return nil
+	}
+	err = c.scrubbed(err, b)
+	failed := Revision{Revision: seen.Revision + 1, Hash: hash, At: time.Now(), Error: err.Error()}
+	c.mu.Lock()
+	c.desired = failed
+	c.mu.Unlock()
+	if prev := c.cur.Load(); prev != nil {
+		log.Printf("error: config revision %d (%s) not applied; revision %d stays active: %v", failed.Revision, why, prev.revision, err)
+	}
+	return err
+}
+
+func (c *Core) changePackages(why string, change func(packages.State), strict map[string]bool) error {
+	if c.stopped {
+		return errStopping
+	}
+	b, err := private.ReadFile(c.opts.ConfigPath)
+	if err == nil && len(bytes.TrimSpace(b)) == 0 {
 		err = errors.New("config file is empty")
 	}
-	if err != nil && !force && errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	var hash string
 	if err == nil {
-		sum := sha256.Sum256(b)
-		hash = "sha256:" + hex.EncodeToString(sum[:])
-	}
-
-	prev := c.cur.Load()
-	c.mu.Lock()
-	if !force && hash == c.desired.Hash {
-		c.mu.Unlock()
-		return nil
-	}
-	rev := c.desired.Revision + 1
-	seen := c.desired
-	c.desired = Revision{Revision: rev, Hash: hash, At: time.Now()}
-	c.mu.Unlock()
-
-	pkgs := c.initial
-	if prev != nil {
-		pkgs = prev.pkgs
-	}
-	if change != nil {
-		pkgs = pkgs.Clone()
+		pkgs := c.packageState().Clone()
 		change(pkgs)
-	}
-	var next *snapshot
-	if err == nil {
-		next, err = c.prepare(rev, hash, b, prev, pkgs, strict)
-	}
-	if err == nil && edit != nil {
-		if err = c.checkGlobalProxyMove(prev, next); err != nil {
-			c.discard(next, prev)
-		}
-	}
-	if err == nil && change != nil {
-		if err = packages.SaveState(c.pkgDir, pkgs); err != nil {
-			err = fmt.Errorf("saving the package record: %w", err)
-			c.discard(next, prev)
-		}
-	}
-	if err == nil && edit != nil {
-		if now, rerr := private.ReadFile(c.opts.ConfigPath); rerr != nil || !bytes.Equal(now, orig) {
-			err = &editError{http.StatusConflict, "conflict", "the config file changed while the change was prepared; try again"}
-		} else if err = writeFileAtomic(c.opts.ConfigPath, b); err != nil {
-			err = fmt.Errorf("%w: %w", errWriteConfig, err)
-		}
-		if err != nil {
-			c.discard(next, prev)
-		}
-	}
-	if err != nil && edit != nil {
-		c.mu.Lock()
-		c.desired = seen
-		c.mu.Unlock()
-		log.Printf("error: config change (%s) refused; the config file and the active revision stay: %s", why, c.scrub(err.Error(), orig, b))
-		return err
+		err = c.activate(proposal{why: why, content: b, pkgs: pkgs, strict: strict, save: func(_, _ *snapshot) error {
+			if err := packages.SaveState(c.pkgDir, pkgs); err != nil {
+				return fmt.Errorf("saving the package record: %w", err)
+			}
+			return nil
+		}})
 	}
 	if err != nil {
 		err = c.scrubbed(err, b)
-		c.mu.Lock()
-		c.desired.Error = err.Error()
-		c.mu.Unlock()
-		if prev != nil {
-			log.Printf("error: config revision %d (%s) not applied; revision %d stays active: %v", rev, why, prev.revision, err)
-		}
+		log.Printf("error: package change (%s) refused; the active revision stays: %v", why, err)
+	}
+	return err
+}
+
+func (c *Core) editConfig(who, why string, edit func([]byte) ([]byte, error)) error {
+	if c.stopped {
+		return errStopping
+	}
+	before, err := private.ReadFile(c.opts.ConfigPath)
+	if err != nil {
+		return fmt.Errorf("reading the config file: %w", err)
+	}
+	after, err := edit(before)
+	if err != nil {
 		return err
 	}
-	c.publish(next, prev, hash, why)
-	c.recordConfig(b, next, prev, hash, who, why)
+	if len(bytes.TrimSpace(after)) == 0 {
+		err = errors.New("config file is empty")
+	} else {
+		err = c.activate(proposal{who: who, why: why, content: after, pkgs: c.packageState(), save: func(prev, next *snapshot) error {
+			if err := c.checkGlobalProxyMove(prev, next); err != nil {
+				return err
+			}
+			if now, err := private.ReadFile(c.opts.ConfigPath); err != nil || !bytes.Equal(now, before) {
+				return &editError{http.StatusConflict, "conflict", "the config file changed while the change was prepared; try again"}
+			}
+			if err := writeFileAtomic(c.opts.ConfigPath, after); err != nil {
+				return fmt.Errorf("%w: %w", errWriteConfig, err)
+			}
+			return nil
+		}})
+	}
+	if err != nil {
+		log.Printf("error: config change (%s) refused; the config file and the active revision stay: %s", why, c.scrub(err.Error(), before, after))
+	}
+	return err
+}
+
+type proposal struct {
+	who, why string
+	content  []byte
+	pkgs     packages.State
+	strict   map[string]bool
+	save     func(prev, next *snapshot) error
+}
+
+func (c *Core) packageState() packages.State {
+	if cur := c.cur.Load(); cur != nil {
+		return cur.pkgs
+	}
+	return c.initial
+}
+
+func (c *Core) activate(p proposal) (err error) {
+	prev, hash := c.cur.Load(), fileHash(p.content)
+	c.mu.Lock()
+	seen := c.desired
+	rev := seen.Revision + 1
+	c.desired = Revision{Revision: rev, Hash: hash, At: time.Now()}
+	c.mu.Unlock()
+	next, err := c.prepare(rev, hash, p.content, prev, p.pkgs, p.strict)
+	if err == nil && p.save != nil {
+		if err = p.save(prev, next); err != nil {
+			c.discard(next, prev)
+		}
+	}
+	if err != nil {
+		c.mu.Lock()
+		c.desired = seen
+		c.mu.Unlock()
+		return err
+	}
+	c.publish(next, prev, hash, p.why)
+	c.recordConfig(p.content, next, prev, hash, p.who, p.why)
+	c.keepLastGood(p.content)
 	c.catchUpSettings(next)
 	c.pokeMovedSettings()
-	log.Printf("config revision %d active (%s)", rev, why)
+	log.Printf("config revision %d active (%s)", rev, p.why)
 	for _, n := range next.Config.Notices {
 		log.Print(n)
 	}
@@ -584,18 +654,22 @@ func (c *Core) keepListen(cfg *server.Config, prev *snapshot) {
 	if prev == nil || cfg.Listen == prev.Config.Listen {
 		return
 	}
-	followed := func(listen, pages string) bool {
-		host, _, err := net.SplitHostPort(listen)
-		return err == nil && pages == net.JoinHostPort(host, "0")
-	}
-	if followed(cfg.Listen, cfg.ExtensionPages.Listen) && followed(prev.Config.Listen, prev.Config.ExtensionPages.Listen) {
-		cfg.ExtensionPages.Listen = prev.Config.ExtensionPages.Listen
-	}
 	if c.takenAddress(cfg.Listen) {
 		return
 	}
 	log.Printf("config: listen %q waits for a restart; core keeps serving on %q", cfg.Listen, prev.Config.Listen)
 	cfg.Listen = prev.Config.Listen
+}
+
+func pagesFollowListen(cfg *server.Config) bool {
+	host, _, err := net.SplitHostPort(cfg.Listen)
+	return err == nil && cfg.ExtensionPages.Listen == net.JoinHostPort(host, "0")
+}
+
+func keepPages(cfg *server.Config, prev *snapshot) {
+	if prev != nil && prev.pagesFollowListen && cfg.ExtensionPages.ListenOmitted() {
+		cfg.ExtensionPages.Listen = prev.Config.ExtensionPages.Listen
+	}
 }
 
 func tlsChanged(a, b server.TLSFiles) bool {
@@ -640,18 +714,20 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 		return nil, err
 	}
 	cfg.UseSharedKeys(c.shared)
+	cfg.UseKeyFacts(server.KeyFacts{ID: c.keyID, Tools: c.toolsOfKey})
 	c.overlayHome(cfg)
 	if prev != nil {
 		cfg.NoteClientKeysMatchingHashedManagementKey()
 	}
-	fileTLS, fileListen := cfg.TLS, cfg.Listen
+	fileTLS, fileListen, pagesFollow := cfg.TLS, cfg.Listen, pagesFollowListen(cfg)
+	keepPages(cfg, prev)
 	c.keepListen(cfg, prev)
 	if err := c.fixed(cfg, prev); err != nil {
 		return nil, err
 	}
 	c.keepTLS(cfg, prev)
 
-	next := &snapshot{revision: rev, hash: hash, fileTLS: fileTLS, fileListen: fileListen, exts: map[string]*host.Managed{}, loaded: map[string]string{}, pkgs: pkgs, failed: map[string]string{}}
+	next := &snapshot{revision: rev, hash: hash, fileTLS: fileTLS, fileListen: fileListen, pagesFollowListen: pagesFollow, exts: map[string]*host.Managed{}, loaded: map[string]string{}, pkgs: pkgs, failed: map[string]string{}}
 	want := map[string]extensionSpec{}
 	if cfg.Extension.Manifest != "" {
 		m, err := host.LoadManifest(cfg.Extension.Manifest)
@@ -775,9 +851,13 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 	if cfg.Usage.On() {
 		next.Usage = c.usage
 	}
+	secrets := configSecrets(cfg, c.localKey, func(extension string) *protocol.CredentialShape { return info(extension).Credential })
+	next.errorSecrets = newErrorSecrets(secrets)
 	next.RequestLog = &server.RequestLog{Dir: c.logs.Dir(), All: cfg.Logs.RequestLog, ErrorMaxFiles: cfg.Logs.ErrorLogs(),
-		Redact: configSecrets(cfg, c.localKey, func(extension string) *protocol.CredentialShape { return info(extension).Credential }), Trim: c.logs.Trim, Writer: c.logWriter}
-	router, err := route.New(cfg.Routing, c.configured(next), attempt, c.state)
+		Redact: protocol.NewRedactor(secrets...), Trim: c.logs.Trim, Writer: c.logWriter}
+	routing := cfg.Routing
+	routing.FaultWait = faultWait
+	router, err := route.New(routing, c.configured(next), attempt, c.state)
 	if err != nil {
 		c.discard(next, prev)
 		return nil, fmt.Errorf("config: %w", err)
@@ -790,6 +870,8 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 	if !c.opts.SafeMode {
 		router.UseCatalog(catalog(next.exts))
 	}
+	router.SpendBlocked = c.spendBlocked
+	router.ReserveSpend = c.reserveSpend
 	next.Router = router
 	if c.creds == nil {
 		store, err := cred.Open(cred.FileBackend{Dir: cfg.CredentialsDir})
@@ -798,8 +880,21 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 			return nil, err
 		}
 		store.UseShapes(c.shapeOf)
-		c.creds = cred.NewManager(store, providers{c}, cred.Options{Reserved: c.reserved, PublicID: c.state.PublicID, Taken: c.takenByConfig,
-			OnReauth: func(id string) { c.state.Unban(id); c.checks.forget(id) }, OnRemove: func(id string) { c.state.Unban(id); c.state.ForgetQuota(id); c.quotas.Forget(id) }})
+		for _, r := range store.List() {
+			if r.Home == "" && r.Restored && r.Credential.RefreshToken != "" {
+				c.home.CheckRestore(r.SignInOrigin())
+			}
+		}
+		c.creds = cred.NewManager(store, providers{c}, cred.Options{Renewals: c.home, Reserved: c.reserved, PublicID: c.state.PublicID, Taken: c.takenByConfig,
+			OnReauth: func(id string) { c.state.Unban(id); c.checks.forget(id) }, OnRemove: func(id string) {
+				c.state.Unban(id)
+				c.state.ForgetQuota(id)
+				c.quotas.Forget(id)
+				c.bgWG.Go(func() { c.forgetKeyAccount(id) })
+				if c.home != nil {
+					c.home.ForgetAccount(id)
+				}
+			}})
 		c.setLeaseHome(link.LinkedHome(filepath.Join(StateDir(c.opts.ConfigPath), homeLinkFile)))
 	}
 	var steps contrib.Steps
@@ -829,6 +924,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 	})
 	router.UseWaiting(c.lentProviders.waiting)
 	router.UseContributions(next.Contributions)
+	router.UsePrices(cfg.Models.Prices)
 	router.UseCredentials(c.creds)
 	router.UseReadings(readings{c})
 	pp, err := openPprof(cfg, prev)
@@ -1060,7 +1156,7 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	c.state.RetainPins(known)
 	c.quotas.Retain(known)
 	for id, g := range next.exts {
-		g.SetPolicy(policy(c.extensionConfig(next, id)))
+		g.SetPolicy(runningPolicy(c.extensionConfig(next, id), g.Manifest(), g.Info()))
 	}
 	if !c.opts.SafeMode {
 		var off []string
@@ -1080,9 +1176,14 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	c.settingsMu.Lock()
 	c.mu.Lock()
 	c.themes.swap(func() { c.cur.Store(next) }, next.themes)
-	c.off.forget(func(id string) bool {
-		return slices.ContainsFunc(next.Config.Accounts(), func(a route.Account) bool { return a.ID == id })
-	})
+	if prev != nil && toolAddonsDiffer(prev.pkgs, next.pkgs) {
+		c.toolAddonsChanged()
+	}
+	var inConfig []string
+	for _, a := range next.Config.Accounts() {
+		inConfig = append(inConfig, a.ID)
+	}
+	c.off.keepOnly(inConfig)
 	c.active = Revision{Revision: next.revision, Hash: hash, At: time.Now()}
 	c.desired.Error = ""
 	var old []*host.Managed
@@ -1132,12 +1233,17 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	c.pokePackageEvents()
 	c.pokePieceEvents()
 	c.pokeCatalogue()
-	if prev != nil && !c.keys.Same(prev.Config.ManagementKey, next.Config.ManagementKey) {
+	switch {
+	case prev == nil:
+	case !c.keys.Same(prev.Config.ManagementKey, next.Config.ManagementKey):
 		c.events.Disconnect()
+	case prev.Config.ManagementAllowRemote && !next.Config.ManagementAllowRemote:
+		c.events.DisconnectRemote()
 	}
 	c.calls.published(next)
 	c.pokeAccountEvents()
 	c.lender.poke()
+	c.pokeAddresses()
 	c.publishConfigChange(next, prev, why)
 }
 
@@ -1229,6 +1335,7 @@ func (c *Core) routed(s *snapshot, now time.Time) []route.Account {
 		}
 		a := r.Account
 		a.ID, a.Credential, a.Managed, a.Kind, a.Extension, a.Held, a.Name, a.Lent = r.ID, nil, true, r.Credential.Kind, r.Extension, held, r.Name(), r.Home != ""
+		a.HomeID = r.HomeID
 		a.QuotaOnly = a.QuotaOnly || c.quotaReader(s, r.Extension)
 		accounts = append(accounts, c.extensionConfig(s, r.Extension).AccountDefaults(a))
 	}
@@ -1273,6 +1380,7 @@ func (c *Core) accountsChanged() {
 	defer c.pokeAccountEvents()
 	defer c.lender.poke()
 	defer c.lentProviders.poke()
+	defer c.homeBound.poke()
 	c.accounts.Lock()
 	defer c.accounts.Unlock()
 	s := c.cur.Load()
@@ -1286,8 +1394,8 @@ func (c *Core) accountsChanged() {
 	c.checkAccounts(s, inService(accounts))
 }
 
-func (c *Core) setConfigAccountOff(id string, off bool) error {
-	err := c.off.set(id, off, c.reserved)
+func (c *Core) setConfigAccountOff(id string, off bool, until *time.Time) error {
+	err := c.off.set(id, off, until, c.reserved)
 	c.accountsChanged()
 	return err
 }
@@ -1351,6 +1459,14 @@ func sameJSON(a, b json.RawMessage) bool {
 	return okx && oky && reflect.DeepEqual(x, y)
 }
 
+func runningPolicy(x server.ExtensionConfig, m *host.Manifest, info protocol.Info) host.Policy {
+	p := policy(x)
+	if x.IdleStopMS == nil && slices.Equal(host.KindsServed(m.Kinds(), info), []string{host.KindPiece}) {
+		p.IdleStop = 2 * time.Minute
+	}
+	return p
+}
+
 func policy(x server.ExtensionConfig) host.Policy {
 	p := host.DefaultPolicy()
 	ms := func(v int64) time.Duration { return time.Duration(v) * time.Millisecond }
@@ -1390,6 +1506,7 @@ func (c *Core) Stop() {
 		c.upkeep.running.Wait()
 	}
 	c.moved.running.Wait()
+	c.reloadWG.Wait()
 	c.reloading.Lock()
 	defer c.reloading.Unlock()
 	c.stopped = true
@@ -1451,7 +1568,7 @@ func (c *Core) Status() Status {
 	c.mu.Lock()
 	firstRun := c.setup == nil || c.setup.isFirstRun()
 	s := Status{SafeMode: c.opts.SafeMode, FirstRun: firstRun, Desired: c.desired, Active: c.active, Extensions: []ExtensionStatus{},
-		Version: version, Commit: commit, Built: built, ManagementAPI: management.APIVersion, CoreID: c.coreID}
+		Version: version, Commit: commit, Built: built, ManagementAPI: management.APIVersion, CoreID: c.coreID, StartedAt: c.started}
 	draining := append([]*host.Managed(nil), c.draining...)
 	cur := c.cur.Load()
 	var late []string
@@ -1460,14 +1577,19 @@ func (c *Core) Status() Status {
 	}
 	c.mu.Unlock()
 	if cur != nil {
-		s.Listen, _ = c.setupCoreTarget()
+		listen, _ := c.networkListen()
+		s.Listen = c.shownListen(listen)
 		s.ListenAfterRestart = pendingListen(cur, s.Listen)
 		s.CanRestart = c.canRestart.Load()
+		if start := c.computerStart.Load(); start != nil {
+			s.StartsWithComputer, s.ServiceCommand, s.CanStartWith = &start.starts, start.command, start.set != nil
+		}
 		var undone []string
 		if n := c.self.undoneNotice(); n != "" {
 			undone = []string{n}
 		}
-		if notices := slices.Concat(cur.Config.Notices, late, undone); len(notices) > 0 {
+		s.Trouble = c.stateTrouble()
+		if notices := slices.Concat(s.Trouble, cur.Config.Notices, late, undone); len(notices) > 0 {
 			s.Notices = notices
 		}
 		for _, id := range slices.Sorted(maps.Keys(cur.exts)) {
@@ -1483,6 +1605,9 @@ func (c *Core) Status() Status {
 	}
 	for _, g := range draining {
 		s.Extensions = append(s.Extensions, ExtensionStatus{Status: g.Status()})
+	}
+	if c.home != nil {
+		s.LinkRequests = c.home.Waiting()
 	}
 	return s
 }

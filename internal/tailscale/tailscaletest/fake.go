@@ -75,6 +75,7 @@ type Status struct {
 
 type State struct {
 	Status              *Status     `json:"status,omitempty"`
+	StatusPadding       int         `json:"status_padding,omitempty"`
 	StatusFail          *Fail       `json:"status_fail,omitempty"`
 	StatusExit          int         `json:"status_exit,omitempty"`
 	Serve               ServeConfig `json:"serve"`
@@ -261,6 +262,9 @@ func Run(args []string, statePath string, stdout, stderr io.Writer) int {
 	case len(args) == 2 && args[0] == "status" && args[1] == "--json":
 		if st.StatusFail != nil {
 			return fail(st.StatusFail)
+		}
+		if st.StatusPadding > 0 {
+			_, _ = io.WriteString(stdout, strings.Repeat(" ", st.StatusPadding))
 		}
 		if code := printJSON(stdout, st.Status); code != 0 {
 			return code

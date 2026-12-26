@@ -196,6 +196,13 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 960
+            },
+            "renewal": {
+              "type": "string",
+              "enum": [
+                "plan",
+                "renew"
+              ]
             }
           },
           "required": [
@@ -705,6 +712,12 @@
                 ],
                 "additionalProperties": false
               }
+            },
+            "renewal": {
+              "type": "string",
+              "enum": [
+                "undo"
+              ]
             }
           },
           "required": [

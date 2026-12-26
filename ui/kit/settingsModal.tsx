@@ -1,16 +1,21 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { useHeadSlot } from "./appFrame";
+import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { FrameContext, useFrameSlot, useHeadSlot, useMedia, useTabTrap } from "./appFrame";
 import { Tabs } from "./base";
 import { type Command, rank } from "./commands";
 import { HostedContext } from "./hosted";
 import { Icon } from "./icons";
 import { groupLabel, type Nav, type Route, SETTINGS_GROUPS, settingsLabel } from "./nav";
+import { type PulseTarget, usePulse } from "./pulse";
+import { RefreshContext, type RefreshHub } from "./refresh";
+import { RefreshControl } from "./refreshControl";
+import { RefreshNotice } from "./refreshNotice";
 import { strings } from "./strings";
 import { HeadContext } from "./ui";
 
 const t = strings("settingsModal", {
   close: "Close settings",
+  section: "Settings section, {section}",
   closeTip: "Close (Esc)",
   search: "Search settings",
   searchPlaceholder: "Search",
@@ -21,8 +26,6 @@ const t = strings("settingsModal", {
 });
 
 export const MAX_RESULTS = 12;
-const PULSE_MS = 1300;
-const FIND_FOR_MS = 3000;
 
 const rowFirst = (c: Command) => (c.id.startsWith("row:") ? 0 : 1);
 
@@ -36,77 +39,58 @@ export function findSettings(query: string, commands: Command[]): Command[] {
     .map((x) => x.c);
 }
 
-const TARGETS = ".setting-name, h2, h3, summary, legend";
-
-function findTarget(root: HTMLElement, title: string): HTMLElement | undefined {
-  const want = title.trim().toLowerCase();
-  for (const el of root.querySelectorAll<HTMLElement>(TARGETS)) {
-    if ((el.textContent ?? "").trim().toLowerCase() !== want) continue;
-    return el.closest<HTMLElement>('[data-part="setting-row"], .setting-group, section') ?? el;
-  }
-  return undefined;
-}
-
-function usePulse(body: { current: HTMLElement | null }, target: string | undefined, key: string) {
-  useEffect(() => {
-    const root = body.current;
-    if (!root || !target) return;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const show = (): boolean => {
-      const el = findTarget(root, target);
-      if (!el) return false;
-      el.scrollIntoView?.({ block: "center" });
-      el.dataset.pulse = "";
-      timer = setTimeout(() => delete el.dataset.pulse, PULSE_MS);
-      return true;
-    };
-    if (show()) return () => clearTimeout(timer);
-    const watch = new MutationObserver(() => {
-      if (show()) watch.disconnect();
-    });
-    watch.observe(root, { childList: true, subtree: true });
-    const stop = setTimeout(() => watch.disconnect(), FIND_FOR_MS);
-    return () => {
-      watch.disconnect();
-      clearTimeout(stop);
-      clearTimeout(timer);
-    };
-  }, [body, target, key]);
-}
-
 export function SettingsModal(props: {
   nav: Nav;
   route: Extract<Route, { kind: "settings" }>;
   commands: Command[];
+  target?: PulseTarget;
+  onGo: (command: Command) => void;
   onClose: () => void;
   extra?: ComponentChildren;
   end?: ComponentChildren;
+  refresh: RefreshHub;
   children: ComponentChildren;
 }) {
   const { nav, route } = props;
   const id = useId();
+  const compact = useMedia("(max-width: 767.98px)");
+  const [expanded, setExpanded] = useState(false);
+  const picker = useRef<HTMLButtonElement>(null);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const [target, setTarget] = useState<{ title: string; n: number }>();
   const box = useRef<HTMLDivElement>(null);
+  useTabTrap(box);
   const body = useRef<HTMLDivElement>(null);
-  const field = useRef<HTMLInputElement>(null);
   const pressed = useRef(false);
   const slot = useHeadSlot();
+  const framed = useFrameSlot();
 
   const results = findSettings(query, props.commands);
   const at = Math.min(active, Math.max(0, results.length - 1));
-  usePulse(body, target?.title, `${route.section.id}/${route.view.id}/${target?.n ?? 0}`);
+  usePulse(body, props.target, `${route.section.id}/${route.view.id}`);
+
+  const focusTitle = () => box.current?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
+  useLayoutEffect(focusTitle, []);
 
   useLayoutEffect(() => {
-    box.current?.querySelector<HTMLElement>("h1")?.focus({ preventScroll: true });
-  }, []);
+    setExpanded(false);
+    if (document.activeElement === document.body) focusTitle();
+  }, [compact, route.section.id, route.view.id]);
+
+  useLayoutEffect(() => {
+    if (expanded)
+      box.current?.querySelector('.sm-link[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+  }, [expanded]);
+
+  const collapse = () => {
+    setExpanded(false);
+    picker.current?.focus();
+  };
 
   const go = (c: Command) => {
     setQuery("");
     setActive(0);
-    if (c.target) setTarget((old) => ({ title: c.target ?? "", n: (old?.n ?? 0) + 1 }));
-    if (c.href) location.hash = c.href.slice(1);
+    props.onGo(c);
   };
 
   const onFieldKey = (e: KeyboardEvent) => {
@@ -120,7 +104,9 @@ export function SettingsModal(props: {
     if (results.length === 0) return;
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      setActive((at + (e.key === "ArrowDown" ? 1 : -1) + results.length) % results.length);
+      const next = (at + (e.key === "ArrowDown" ? 1 : -1) + results.length) % results.length;
+      setActive(next);
+      document.getElementById(`${id}-r${next}`)?.scrollIntoView({ block: "nearest" });
     } else if (e.key === "Enter") {
       e.preventDefault();
       const c = results[at];
@@ -132,7 +118,8 @@ export function SettingsModal(props: {
     if (e.key !== "Escape" || e.defaultPrevented) return;
     if (box.current?.querySelector('dialog[open], [data-part="popover"]')) return;
     e.preventDefault();
-    props.onClose();
+    if (expanded) collapse();
+    else props.onClose();
   };
 
   const section = route.section;
@@ -143,6 +130,77 @@ export function SettingsModal(props: {
       ? t("viewHeading", { section: section.label, view: view.label })
       : undefined;
   const searching = query.trim() !== "";
+
+  const title = (
+    <h1 id={`${id}-title`} data-part="page-title" tabIndex={-1} aria-label={heading ?? section.label}>
+      {compact ? (
+        <button
+          type="button"
+          class="sm-picker"
+          ref={picker}
+          aria-label={t("section", { section: section.label })}
+          aria-expanded={expanded}
+          aria-controls={expanded ? `${id}-sections` : undefined}
+          onClick={() => {
+            setQuery("");
+            setExpanded(!expanded);
+          }}
+        >
+          <Icon name={section.icon} />
+          <span>{section.label}</span>
+          <Icon name="chevron" size={14} />
+        </button>
+      ) : (
+        <>
+          <Icon name={section.icon} />
+          {section.label}
+        </>
+      )}
+    </h1>
+  );
+  const refresh = <RefreshControl hub={props.refresh} short={compact} />;
+  const close = (
+    <button
+      type="button"
+      class="sm-close"
+      aria-label={t("close")}
+      title={t("closeTip")}
+      onClick={props.onClose}
+    >
+      <Icon name="close" size={14} />
+    </button>
+  );
+  const links = !searching && (!compact || expanded) && (
+    <div class="sm-sections" id={`${id}-sections`}>
+      {SETTINGS_GROUPS.map((group) => {
+        const list = nav.sections.filter((s) => s.group === group);
+        if (list.length === 0) return null;
+        return (
+          <div class="sm-group" key={group} data-group={group}>
+            <h2 class="sm-group-label" id={`${id}-${group}`}>
+              {groupLabel(group)}
+            </h2>
+            <ul class="sm-list" aria-labelledby={`${id}-${group}`}>
+              {list.map((s) => (
+                <li key={s.id}>
+                  <a
+                    class="sm-link"
+                    data-part="settings-link"
+                    href={`#/${s.address}`}
+                    onClick={compact ? collapse : undefined}
+                    aria-current={s.id === section.id ? "page" : undefined}
+                  >
+                    <Icon name={s.icon} />
+                    <span>{s.label}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
+    </div>
+  );
 
   return (
     <div
@@ -166,10 +224,11 @@ export function SettingsModal(props: {
         onKeyDown={onKey}
       >
         <nav class="sm-nav" aria-label={settingsLabel()}>
+          {compact && title}
+          {compact && links}
           <label class="sm-search">
             <Icon name="search" size={14} />
             <input
-              ref={field}
               type="text"
               data-slot="input"
               role="combobox"
@@ -183,14 +242,17 @@ export function SettingsModal(props: {
               spellcheck={false}
               value={query}
               onInput={(e) => {
+                setExpanded(false);
                 setQuery(e.currentTarget.value);
                 setActive(0);
               }}
               onKeyDown={onFieldKey}
             />
           </label>
-          {searching ? (
-            results.length === 0 ? (
+          {compact && refresh}
+          {compact && close}
+          {searching &&
+            (results.length === 0 ? (
               <p class="sm-none" role="status">
                 {t("none")}
               </p>
@@ -218,44 +280,12 @@ export function SettingsModal(props: {
                   </div>
                 ))}
               </div>
-            )
-          ) : (
-            SETTINGS_GROUPS.map((group) => {
-              const list = nav.sections.filter((s) => s.group === group);
-              if (list.length === 0) return null;
-              const label = groupLabel(group);
-              return (
-                <div class="sm-group" key={group} data-group={group}>
-                  {label && (
-                    <h2 class="sm-group-label" id={`${id}-${group}`}>
-                      {label}
-                    </h2>
-                  )}
-                  <ul class="sm-list" aria-labelledby={label ? `${id}-${group}` : undefined}>
-                    {list.map((s) => (
-                      <li key={s.id}>
-                        <a
-                          class="sm-link"
-                          data-part="settings-link"
-                          href={`#/${s.address}`}
-                          aria-current={s.id === section.id ? "page" : undefined}
-                        >
-                          <Icon name={s.icon} />
-                          <span>{s.label}</span>
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              );
-            })
-          )}
+            ))}
+          {!compact && links}
         </nav>
         <div class="sm-main">
           <header class="sm-head">
-            <h1 id={`${id}-title`} data-part="page-title" tabIndex={-1} aria-label={heading}>
-              {section.label}
-            </h1>
+            {!compact && title}
             {views.length > 1 && (
               <Tabs
                 label={t("views", { section: section.label })}
@@ -271,19 +301,19 @@ export function SettingsModal(props: {
               <slot.Actions />
             </div>
             {props.end}
-            <button
-              type="button"
-              class="sm-close"
-              aria-label={t("close")}
-              title={t("closeTip")}
-              onClick={props.onClose}
-            >
-              <Icon name="close" size={14} />
-            </button>
+            {!compact && refresh}
+            {!compact && close}
           </header>
+          <RefreshNotice hub={props.refresh} />
           <div class="sm-body" ref={body} data-pane data-section={section.id}>
             <HeadContext.Provider value={slot.head}>
-              <HostedContext.Provider value={{ query: route.query }}>{props.children}</HostedContext.Provider>
+              <FrameContext.Provider value={framed.slot}>
+                <RefreshContext.Provider value={props.refresh}>
+                  <HostedContext.Provider value={{ query: route.query }}>
+                    {props.children}
+                  </HostedContext.Provider>
+                </RefreshContext.Provider>
+              </FrameContext.Provider>
             </HeadContext.Provider>
             {props.extra}
           </div>

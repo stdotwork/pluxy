@@ -21,6 +21,7 @@ export const RULE_REASONS = [
   "other_pool",
   "not_in_step",
   "weight_zero",
+  "kept_for_others",
 ] as const;
 
 export type OutReason = (typeof OUT_REASONS)[number];
@@ -73,6 +74,7 @@ export type Answer =
   | { kind: "goes"; first: RouteStep; more: number; steps: number }
   | { kind: "pinned-out" }
   | { kind: "out"; back?: RouteLeftOut }
+  | { kind: "kept" }
   | { kind: "unoffered"; ruled: number };
 
 export function answerOf(plan: RoutePlan, now: number): Answer {
@@ -85,6 +87,7 @@ export function answerOf(plan: RoutePlan, now: number): Answer {
   if (plan.account) return { kind: "pinned-out" };
   if (plan.left_out.some((row) => isOutReason(row.reason)))
     return { kind: "out", back: firstBack(plan, now) };
+  if (plan.left_out.some((row) => row.reason === "kept_for_others")) return { kind: "kept" };
   return {
     kind: "unoffered",
     ruled: plan.left_out.filter((row) => row.reason !== "not_offered" && row.reason !== "not_pinned").length,

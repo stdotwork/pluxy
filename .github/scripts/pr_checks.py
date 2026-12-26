@@ -8,7 +8,9 @@ REQUIRED = ("Scope", "Evidence")
 REVIEW_LABEL = "review-passed"
 BODY_EXEMPT_AUTHORS = ("dependabot[bot]",)
 RISKY_LIST = ".github/risky-paths.txt"
-DOC_PATHS = ("docs/**", "*.md", ".github/pull_request_template.md")
+PR_TEMPLATE = ".github/pull_request_template.md"
+DOC_PATHS = ("docs/**/*.md", "*.md", "**/README.md")
+SHIPPED_PATHS = ("cmd/pluxy/newpackage/**", "coding-tools/*/pages/**")
 FOOTER = "<!-- codesmith:footer -->"
 COMMENT = re.compile(r"<!--.*?-->", re.S)
 CODE = re.compile(r"^ {0,3}(```|~~~).*?^ {0,3}\1[^\n]*$|`[^`\n]*`", re.S | re.M)
@@ -117,11 +119,14 @@ def read_patterns(text):
     return include, exclude
 
 
+def is_doc(path):
+    if path.startswith("."):
+        return path == PR_TEMPLATE
+    return matches(path, DOC_PATHS) and not matches(path, SHIPPED_PATHS)
+
+
 def docs_only(files):
-    return bool(files) and all(
-        matches(path, DOC_PATHS) or (not path.startswith(".") and path.endswith("/README.md"))
-        for path in files
-    )
+    return bool(files) and all(is_doc(path) for path in files)
 
 
 def risky_files(files, list_text):

@@ -1,15 +1,19 @@
 import type { ClientKey, Setup, SetupClient, UsageGroup } from "../api";
-import { keyName, seriesOf } from "../parts";
+import { programOrigin } from "../loopback";
+import { keyName } from "../parts";
 
 const PASTE_TOOLS: ReadonlySet<string> = new Set(["claude-code", "codex", "opencode", "pi", "omp"]);
 
 export const hasPasteText = (client: Pick<SetupClient, "id">) => PASTE_TOOLS.has(client.id);
 
+export const settingsLeft = (client: Pick<SetupClient, "settings_left" | "state">): boolean =>
+  client.settings_left === true && client.state !== "configured";
+
 export type ToolMarkKind =
   | { kind: "provider"; extension: string }
   | { kind: "opencode" }
   | { kind: "pi" }
-  | { kind: "monogram"; letter: string; series: number };
+  | { kind: "monogram"; letter: string };
 
 const TOOL_PROVIDERS: Readonly<Record<string, string>> = {
   "claude-code": "pluxy/claude",
@@ -25,7 +29,7 @@ export function toolMarkKind(id: string, name?: string): ToolMarkKind {
   if (id === "opencode") return { kind: "opencode" };
   if (id === "pi" || id === "omp") return { kind: "pi" };
   const letter = (name ?? id).trim().charAt(0).toUpperCase() || "?";
-  return { kind: "monogram", letter, series: seriesOf(id || letter) };
+  return { kind: "monogram", letter };
 }
 
 export const APP_TOOL_IDS = ["claude-desktop", "grok-build", "hermes"] as const;
@@ -55,7 +59,7 @@ export const listsAppTools = (groups: ToolGroups) => {
 };
 
 export const toolsAddress = (hostAddress: string | undefined, setup?: Setup) =>
-  hostAddress ?? setup?.found.core.listen;
+  programOrigin(hostAddress) ?? setup?.found.core.listen;
 
 export function toolKeyName(
   key: ClientKey,

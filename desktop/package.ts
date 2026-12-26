@@ -633,23 +633,17 @@ const LOCAL = {
 const LOCAL_NAME = "pluxy (local build)";
 export const LOCAL_RECORD = "local-build.json";
 
-export type LocalTarget = { os: "linux" } | { os: "windows" } | { os: "macos"; arch: "arm64" | "x64" };
+export type LocalTarget =
+  { os: "linux"; arch: "arm64" | "x64" } | { os: "windows" } | { os: "macos"; arch: "arm64" | "x64" };
 
 export function localTarget(platform: string = process.platform, cpu: string = process.arch): LocalTarget {
-  if (platform === "linux" && cpu === "x64") return { os: "linux" };
+  if (platform === "linux" && (cpu === "arm64" || cpu === "x64")) return { os: "linux", arch: cpu };
   if (platform === "win32" && cpu === "x64") return { os: "windows" };
   if (platform === "darwin" && (cpu === "arm64" || cpu === "x64")) return { os: "macos", arch: cpu };
   throw new Error(
-    `the local build is made on x86_64 Linux, x64 Windows or macOS (Apple silicon or Intel); this is ${platform} ${cpu}`,
+    `the local build is made on x86_64 or arm64 Linux, x64 Windows or macOS (Apple silicon or Intel); this is ${platform} ${cpu}`,
   );
 }
-
-const hostLayout: LocalTarget =
-  process.platform === "win32"
-    ? { os: "windows" }
-    : process.platform === "darwin"
-      ? { os: "macos", arch: process.arch === "x64" ? "x64" : "arm64" }
-      : { os: "linux" };
 
 const MAC_BUNDLE = `${APP_IDENTITY.productName}.app`;
 
@@ -740,7 +734,7 @@ async function localTools(
   work: string,
   dest: string,
   run: Runner,
-  platform: "linux/amd64" | "windows/amd64" | "darwin/arm64" | "darwin/amd64",
+  platform: "linux/amd64" | "linux/arm64" | "windows/amd64" | "darwin/arm64" | "darwin/amd64",
 ): Promise<{ packages: string[]; programs: string }> {
   const tools = join(repoDir, "coding-tools");
   const files: string[] = [];
@@ -952,7 +946,7 @@ function plain(entry: string): boolean {
 export function checkOutDir(
   outDir: string,
   proc: string | (() => ProcessEntry[]) = "/proc",
-  target: LocalTarget = hostLayout,
+  target: LocalTarget = localTarget(),
 ) {
   const windows = target.os === "windows";
   const elsewhere = windows ? "bun run package:local <folder>" : "make app-local LOCAL=<folder>";
@@ -1001,7 +995,7 @@ export function swapIn(
   stage: string,
   outDir: string,
   move: (from: string, to: string) => void = renameSync,
-  target: LocalTarget = hostLayout,
+  target: LocalTarget = localTarget(),
 ) {
   if (!present(outDir)) {
     move(stage, outDir);
@@ -1067,6 +1061,7 @@ function emptyFolder(path: string): boolean {
 }
 
 class Stoppable {
+  readonly cleanup = run;
   stopped: NodeJS.Signals | undefined;
   private child: ChildProcess | undefined;
   private readonly onSignal = (signal: NodeJS.Signals) => {
@@ -1193,14 +1188,14 @@ export async function buildStage(
   stage: string,
   version: string,
   program: string,
-  stop: { run: Runner },
+  stop: { run: Runner; cleanup: Runner },
   hooks: {
     prepareNsis?: (work: string) => Promise<void>;
     triple?: () => string;
     target?: LocalTarget;
   } = {},
 ): Promise<BuiltStage> {
-  const target = hooks.target ?? hostLayout;
+  const target = hooks.target ?? localTarget();
   const work = join(stage, "work");
   mkdirSync(work);
   const appTarget = resolve(tauriDir, process.env.CARGO_TARGET_DIR || "target");
@@ -1259,7 +1254,21 @@ export async function buildStage(
       app,
     );
     await stop.run("codesign", ["--force", "--sign", "-", join(stage, MAC_BUNDLE)], app);
-    checkBundledCore(core.manifest, macLayout(stage), "the app bundle");
+    const cpu = target.arch === "arm64" ? "arm64" : "x86_64";
+    const checkBundle = async (dir: string, what: string) => {
+      const layout = macLayout(dir);
+      checkBundledCore(core.manifest, layout, what);
+      for (const file of [layout.program, layout.core]) {
+        try {
+          await stop.run("lipo", [file, "-verify_arch", cpu], app);
+        } catch (e) {
+          throw new Error(
+            `could not verify ${basename(file)} for ${cpu} in ${what}: ${(e as Error).message}`,
+          );
+        }
+      }
+    };
+    await checkBundle(stage, "the app bundle");
     const dmgName = `${APP_IDENTITY.productName}_${version}_${target.arch === "arm64" ? "aarch64" : "x64"}.dmg`;
     const dmgSource = join(work, "disk-image-source");
     mkdirSync(dmgSource);
@@ -1293,9 +1302,9 @@ export async function buildStage(
       app,
     );
     try {
-      checkBundledCore(core.manifest, macLayout(mount), "the disk image");
+      await checkBundle(mount, "the disk image");
     } finally {
-      await stop.run("hdiutil", ["detach", mount], app);
+      await stop.cleanup("hdiutil", ["detach", mount], app);
     }
     const kept = { version: core.version, packages: core.packages };
     rmSync(work, { recursive: true, force: true });
@@ -1408,9 +1417,14 @@ export async function buildStage(
     return { ...core, addOns: tools.packages, setup };
   }
   const lib = join(stage, "lib", LOCAL.productName);
-  const tools = await localTools(work, join(lib, "app-tools"), stop.run, "linux/amd64");
+  const platform = target.arch === "arm64" ? "linux/arm64" : "linux/amd64";
+  const tools = await localTools(work, join(lib, "app-tools"), stop.run, platform);
   const packs = join(work, "packs");
-  await stop.run("go", ["run", "./cmd/pluxy-pack", "-out", packs, "-clients", tools.programs], repoDir);
+  await stop.run(
+    "go",
+    ["run", "./cmd/pluxy-pack", "-out", packs, "-clients", tools.programs, "-platforms", platform],
+    repoDir,
+  );
   const cores = await signedCores(
     work,
     [version],
@@ -1490,9 +1504,61 @@ function snapshots(binary: string): string {
   throw new Error(`no build snapshot in ${build} matches ${binary}'s build receipt`);
 }
 
-function releasePackage(appImages: string[]): boolean {
-  run("cargo", ["build", "--locked", "--example", "validate-release-config"], tauriDir);
-  run(tauriCommand[0] as string, [...tauriCommand.slice(1), "build", "--ci", "--no-bundle"], app);
+interface CarriedCore {
+  overlay: string;
+  config: string;
+  env: Record<string, string>;
+}
+
+export async function carriedCore(
+  work: string,
+  platform: "linux/amd64" | "linux/arm64",
+  exec: Runner = run,
+): Promise<CarriedCore> {
+  const toolsDir = join(work, "app-tools");
+  const tools = await localTools(work, toolsDir, exec, platform);
+  const packs = join(work, "packs");
+  await exec(
+    "go",
+    ["run", "./cmd/pluxy-pack", "-out", packs, "-clients", tools.programs, "-platforms", platform],
+    repoDir,
+  );
+  const cores = await signedCores(
+    work,
+    [version],
+    "app-package",
+    (bundled) => cpSync(join(packs, "bundled"), bundled, { recursive: true }),
+    exec,
+  );
+  const core = cores[version] as BundledCore;
+  const overlay = join(work, "tauri.carried-core.conf.json");
+  const config = JSON.stringify({ bundle: bundledConfig(core, work, hostTriple(), toolsDir) });
+  writeFileSync(overlay, config);
+  return {
+    overlay,
+    config,
+    env: { PLUXY_BUNDLED_CORE: core.manifest, PLUXY_BUNDLED_APP_TOOLS: join(toolsDir, "index.json") },
+  };
+}
+
+function releasePackage(appImages: string[], carried?: CarriedCore): boolean {
+  const configured = {
+    ...(process.env as Record<string, string>),
+    ...(carried ? { TAURI_CONFIG: carried.config } : {}),
+  };
+  run("cargo", ["build", "--locked", "--example", "validate-release-config"], tauriDir, configured);
+  run(
+    tauriCommand[0] as string,
+    [
+      ...tauriCommand.slice(1),
+      "build",
+      "--ci",
+      "--no-bundle",
+      ...(carried ? ["--config", carried.overlay] : []),
+    ],
+    app,
+    { ...(process.env as Record<string, string>), ...carried?.env },
+  );
   const exe = process.platform === "win32" ? ".exe" : "";
   const binary = join(targetDir, "release", `pluxy-app${exe}`);
   const out = snapshots(binary);
@@ -1507,7 +1573,7 @@ function releasePackage(appImages: string[]): boolean {
       binary,
       ...appImages.map((p) => resolve(p)),
     ],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    { encoding: "utf8", env: configured, stdio: ["ignore", "pipe", "pipe"] },
   );
   const said = `${validator.stdout}${validator.stderr}`.trim();
   const refused = /^release configuration refused: (.*)$/m.exec(said);
@@ -1522,7 +1588,7 @@ function releasePackage(appImages: string[]): boolean {
 
 const LINUX_RELEASE_TARGETS: Record<
   string,
-  { goarch: string; tools: (Pin & { file: string })[]; runtime: Pin }
+  { goarch: "amd64" | "arm64"; tools: (Pin & { file: string })[]; runtime: Pin }
 > = {
   x64: { goarch: "amd64", tools: BUNDLER_TOOLS, runtime: RUNTIME },
   arm64: { goarch: "arm64", tools: BUNDLER_TOOLS_AARCH64, runtime: RUNTIME_AARCH64 },
@@ -1562,7 +1628,9 @@ export async function linuxPackage(outDir: string): Promise<boolean> {
   mkdirSync(outDir, { recursive: true });
   const work = mkdtempSync(join(outDir, "config-"));
   const bundles = join(targetDir, "release", "bundle");
+  let valid = false;
   try {
+    const carried = await carriedCore(work, `linux/${target.goarch}`);
     const runtime = join(work, "runtime");
     writeFileSync(runtime, await pinnedBytes(target.runtime), { mode: 0o600 });
     const callerCargo = resolve(tauriDir, process.env.CARGO_HOME || join(homedir(), ".cargo"));
@@ -1570,14 +1638,19 @@ export async function linuxPackage(outDir: string): Promise<boolean> {
       string,
       string
     >);
-    const env = isolatedEnv(work, runtime, callerCargo);
+    const env = { ...isolatedEnv(work, runtime, callerCargo), ...carried.env };
     const tools = join(env.XDG_CACHE_HOME as string, "tauri");
     mkdirSync(tools, { mode: 0o700 });
     for (const tool of target.tools) {
       writeFileSync(join(tools, tool.file), await pinnedBytes(tool), { mode: 0o700 });
     }
     rmSync(bundles, { recursive: true, force: true });
-    run(tauri, ["build", "--ci", "--bundles", "appimage,deb,rpm", "--", "--locked"], app, env);
+    run(
+      tauri,
+      ["build", "--ci", "--bundles", "appimage,deb,rpm", "--config", carried.overlay, "--", "--locked"],
+      app,
+      env,
+    );
     const expected = [...target.tools.map((t) => t.file), ...BUNDLER_SCRIPTS].sort();
     const found = readdirSync(tools).sort();
     if (JSON.stringify(found) !== JSON.stringify(expected)) {
@@ -1606,11 +1679,10 @@ export async function linuxPackage(outDir: string): Promise<boolean> {
     copyFileSync(built.deb, named(".deb"));
     copyFileSync(built.rpm, named(".rpm"));
     chmodSync(named(".AppImage"), 0o755);
+    valid = releasePackage([named(".AppImage")], carried);
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
-  const appimage = join(outDir, `pluxy-app-${version}-linux-${target.goarch}.AppImage`);
-  const valid = releasePackage([appimage]);
   if (valid) {
     for (const extension of [".AppImage", ".deb", ".rpm"]) {
       console.log(

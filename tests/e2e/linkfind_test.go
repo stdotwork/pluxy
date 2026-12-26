@@ -260,7 +260,7 @@ func TestFindHomesSaysWhyNothingWasLookedAt(t *testing.T) {
 		says    []string
 	}{
 		{"Tailscale not installed", tailscaletest.State{}, "/nonexistent/tailscale", mgmt.HomesNoNetwork, []string{"Tailscale does not work here", "to fix: set PLUXY_TAILSCALE"}},
-		{"no other machine online", tailscaletest.State{Status: tailscaletest.Running("device", "tail.example", false).WithPeer("server", "linux", false, "100.64.0.9")}, "", mgmt.HomesNoMachines, []string{"no other machine is online on Tailscale", "give the home's address"}},
+		{"no other machine online", tailscaletest.State{Status: tailscaletest.Running("device", "tail.example", false).WithPeer("server", "linux", false, "100.64.0.9")}, "", mgmt.HomesNoMachines, []string{"no other machine is online on Tailscale", "give your home's address"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dev := startNetworkCore(t, tc.st, tc.program)
@@ -293,7 +293,7 @@ func TestFindHomesSaysItTriedOnlyHTTPSWhereTailscaleRunsInUserspaceNetworking(t 
 		t.Fatalf("%+v; want no homes and an %s note", h, mgmt.HomesHTTPSOnly)
 	}
 	r := dev.cli(t, "link")
-	for _, s := range []string{"pluxy tried only https at 1 machine, not plain http, because Tailscale here runs in userspace networking", "never reach the tailnet from here and a home on it is not found", "to fix: run Tailscale with its own network interface, or give an address of the home this computer reaches without Tailscale, such as an https:// one"} {
+	for _, s := range []string{"pluxy tried only https at 1 machine, not plain http, because Tailscale here runs in userspace networking", "never reach the tailnet from here and a home on it is not found", "to fix: run Tailscale with its own network interface, or give an address of your home this computer reaches without Tailscale, such as an https:// one"} {
 		if !strings.Contains(r.stderr, s) {
 			t.Errorf("pluxy link without a terminal: %+v; want stderr to say %q", r, s)
 		}

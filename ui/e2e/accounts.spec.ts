@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import type { Account } from "../kit/api/accounts";
-import { accountRow, factsShown, goTo, openPanel, signIn, useCore } from "./support";
+import type { RoutePlan } from "../kit/api/route";
+import { accountPanel, accountRow, factsShown, goTo, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -32,7 +33,7 @@ for (const theme of ["default", "terminal"]) {
     await openPanel(page, core);
     await signIn(page, core);
     await goTo(page, "Accounts");
-    await expect.poll(() => factsShown(page)).toBe("11 accounts across 2 AI services · 11 serving");
+    await expect(page.locator('[data-part="account-facts"]')).toHaveCount(0);
     await expect(page.locator('[data-part="account-row"][data-status="serving"]')).toHaveCount(11);
 
     const find = page.getByPlaceholder("Find an account");
@@ -44,7 +45,11 @@ for (const theme of ["default", "terminal"]) {
     await expect(page.locator('[data-part="account-row"]')).toHaveCount(2);
     await find.fill("no-such-account");
     await expect(page.getByText('No account matches "no-such-account".')).toBeVisible();
-    await page.getByRole("button", { name: "Clear search", exact: true }).click();
+    await page
+      .getByRole("main")
+      .locator('[data-part="empty"]')
+      .getByRole("button", { name: "Clear search", exact: true })
+      .click();
     await expect(page.locator('[data-part="account-row"]')).toHaveCount(11);
 
     await page.getByRole("button", { name: "Select", exact: true }).click();
@@ -63,9 +68,7 @@ for (const theme of ["default", "terminal"]) {
       .toEqual(["alpha-1", "bulk-01", "bulk-02"]);
     await bar.getByRole("button", { name: "Done", exact: true }).click();
     await expect(page.locator('[data-part="account-row"][data-status="off"]')).toHaveCount(3);
-    await expect
-      .poll(() => factsShown(page))
-      .toBe("11 accounts across 2 AI services · 8 serving · 3 turned off");
+    await expect.poll(() => factsShown(page)).toBe("All11Ready8Turned off3");
     if (process.env.P2A_SHOTS)
       await page.screenshot({ path: `${process.env.P2A_SHOTS}/${theme}-list.png`, fullPage: true });
 
@@ -168,49 +171,31 @@ test("an account set in the settings file offers no Remove… on its page; one a
   await expect.poll(async () => (await listed()).some((a) => a.id === "gone-01")).toBe(false);
 });
 
-test("List | Cards stores an Accounts-only choice without changing other lists", async ({ page }) => {
+test("Accounts shows its list by default, and other lists keep their table", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Accounts");
 
-  await expect.poll(() => factsShown(page)).toBe("3 accounts across 2 AI services · 3 serving");
+  await expect(page.locator('[data-part="account-facts"]')).toHaveCount(0);
   await expect(page.locator('[data-part="account-row"]')).toHaveCount(3);
   await expect(page.locator('[data-part="account-card"]')).toHaveCount(0);
-
-  const viewSwitch = page.getByRole("group", { name: "Show accounts as" });
-  const listBtn = viewSwitch.getByRole("radio", { name: "List", exact: true });
-  const cardsBtn = viewSwitch.getByRole("radio", { name: "Cards", exact: true });
-  await expect(listBtn).toBeChecked();
   await expect(page.locator(".accounts-page")).toHaveAttribute("data-view", "list");
-  await expect(page.locator("html")).toHaveAttribute("data-list", "table");
 
-  await cardsBtn.check();
-  await expect(cardsBtn).toBeChecked();
-  await expect(page.locator(".accounts-page")).toHaveAttribute("data-view", "cards");
-  await expect(page.locator("html")).toHaveAttribute("data-list", "table");
-  await expect(page.locator('[data-part="account-card"]')).toHaveCount(3);
-  await expect(page.locator('[data-part="account-row"]')).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Select", exact: true })).toBeVisible();
-
-  await page.goto(`${core.base}/panel/#/settings/models`);
-  await expect(page.locator("html")).toHaveAttribute("data-list", "table");
-  await expect(page.locator("table.table").first()).toBeVisible();
+  await fetch(`${core.base}/v1/chat/completions`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${core.clientKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model: "fake-model", messages: [{ role: "user", content: "hi" }] }),
+  }).then((r) => r.text());
+  await page.goto(`${core.base}/panel/#/requests`);
+  await expect(page.getByRole("table").first()).toBeVisible();
 
   await page.goto(`${core.base}/panel/#/accounts`);
-  await expect(page.locator(".accounts-page")).toHaveAttribute("data-view", "cards");
-  await page.reload();
-  await expect(page.locator(".accounts-page")).toHaveAttribute("data-view", "cards");
-  await expect(cardsBtn).toBeChecked();
-  await expect(page.locator("html")).toHaveAttribute("data-list", "table");
-
-  await page.setViewportSize({ width: 560, height: 800 });
-  await expect(page.locator('[data-part="account-card"]')).toHaveCount(3);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
-
-  await listBtn.check();
   await expect(page.locator(".accounts-page")).toHaveAttribute("data-view", "list");
   await expect(page.locator('[data-part="account-row"]')).toHaveCount(3);
-  await expect(page.locator("html")).toHaveAttribute("data-list", "table");
+
+  await page.setViewportSize({ width: 560, height: 800 });
+  await expect(page.locator('[data-part="account-row"]')).toHaveCount(3);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
 });
 
 test("Select's sticky batch bar keeps the focused last row above it while scrolling", async ({ page }) => {
@@ -259,4 +244,94 @@ test("Select's sticky batch bar keeps the focused last row above it while scroll
   expect(endBarRect).not.toBeNull();
   expect((lastRowRect?.y ?? 0) + (lastRowRect?.height ?? 0)).toBeLessThanOrEqual(endBarRect?.y ?? 0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+});
+
+test("Accounts and Routing list accounts of one priority in the order core tries them under Fill first", async ({
+  page,
+}) => {
+  for (const [id, label] of [
+    ["fill-1", "Zebra"],
+    ["fill-2", "Mango"],
+    ["fill-3", "Apple"],
+  ])
+    await core.mgmt("POST", "/accounts", {
+      id,
+      extension: "test/alpha",
+      method: "api_key",
+      input: { api_key: `k-${id}`, label },
+    });
+  await expect.poll(async () => (await listed()).filter((a) => a.id.startsWith("fill-")).length).toBe(3);
+  await core.mgmt("PATCH", "/settings", { routing: { strategy: "fill-first" } });
+  const plan = await core.mgmt<RoutePlan>("GET", "/route?model=server-error");
+  const tried = plan.body.order.map((s) => s.name);
+  expect(tried).toEqual(["Zebra", "Mango", "Apple"]);
+
+  await openPanel(page, core);
+  await signIn(page, core);
+  await page.evaluate(() => {
+    location.hash = "#/routing?model=server-error";
+  });
+  const ordered = page.locator('[data-part="route-step"][data-account^="fill-"]');
+  await expect(ordered).toHaveText(tried.map((name) => new RegExp(name ?? "")));
+  await goTo(page, "Accounts");
+  const names = page.locator('[data-part="account-row"] a.al-name[href*="pick=fill-"]');
+  await expect(names).toHaveText(tried.map((name) => name ?? ""));
+});
+
+test("an account opens beside the list, is acted on there, and Escape gives the list its focus back", async ({
+  page,
+}) => {
+  await core.mgmt("POST", "/accounts", {
+    id: "beside-1",
+    extension: "test/alpha",
+    method: "api_key",
+    input: { api_key: "k-beside", label: "Beside" },
+  });
+  await expect.poll(async () => (await listed()).some((a) => a.id === "beside-1")).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Accounts");
+  const name = accountRow(page, "beside-1").locator("a.al-name");
+  await name.focus();
+  await page.keyboard.press("Enter");
+  const panel = accountPanel(page);
+  await expect(panel.getByRole("heading", { level: 2, name: "Beside" })).toBeVisible();
+  await expect(accountRow(page, "beside-1")).toBeVisible();
+  await expect(panel.getByText("What used it", { exact: true })).toBeVisible();
+  await expect(panel.getByText("server-error", { exact: true })).toBeVisible();
+
+  await panel.getByRole("button", { name: "Turn off Beside", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Until I turn it on", exact: true }).click();
+  await expect.poll(async () => (await listed()).find((a) => a.id === "beside-1")?.disabled).toBe(true);
+  await panel.getByRole("button", { name: "Turn on Beside", exact: true }).click();
+  await expect
+    .poll(async () => (await listed()).find((a) => a.id === "beside-1")?.disabled ?? false)
+    .toBe(false);
+
+  await page.reload();
+  await expect(panel.getByRole("heading", { level: 2, name: "Beside" })).toBeVisible();
+  await panel.getByRole("button", { name: "More for Beside", exact: true }).focus();
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(name).toBeFocused();
+  expect(new URL(page.url()).hash).toBe("#/accounts");
+});
+
+test("on a phone an account takes the list's place, and both Back buttons return to it", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Accounts");
+  const row = accountRow(page, "alpha-1");
+  await row.locator("a.al-name").click();
+  await expect(accountPanel(page)).toBeVisible();
+  await expect(row).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0);
+  await accountPanel(page).getByRole("button", { name: "Back to the list", exact: true }).click();
+  await expect(row).toBeVisible();
+  await row.locator("a.al-name").click();
+  await expect(row).toBeHidden();
+  await page.goBack();
+  await expect(row).toBeVisible();
 });

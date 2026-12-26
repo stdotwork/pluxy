@@ -9,6 +9,7 @@ import {
   FileChoice,
   FileKeyBackups,
   fileDefault,
+  LeftLine,
   type ReadBack,
   SaveButton,
   Section,
@@ -31,8 +32,9 @@ const t = strings("pi", {
     "A full path, such as the folder PI_CODING_AGENT_DIR names; the folder may be a link (as chezmoi can make).",
   linksHint:
     "A full path to the folder holding pluxy.json and settings.json as links (as stow makes); each link is followed and kept.",
-  legacy:
-    "settings.json lists a copy of the plugin an older app installed from npm. pluxy puts its own reviewed copy in its place; Disconnect and Restore backup put the old one back.",
+  legacy: "settings.json lists a copy of the plugin an older app installed from npm.",
+  legacyNote:
+    "pluxy puts its own reviewed copy in its place; Disconnect and Restore backup put the old one back.",
   foreign:
     "Pi's agent folder already has a folder named pluxy-provider that pluxy did not put there. Move it out of the agent folder, then press Read this file.",
   heldForeign: "Install plugin waits until that folder is moved.",
@@ -42,17 +44,17 @@ const t = strings("pi", {
   invalid: "Enter one model ID of at most 240 characters, with no spaces or control characters.",
   install: "Install plugin",
   plugin: "Pi plugin",
-  pluginIn: "Version {version} is installed. It lets Pi reach pluxy.",
-  pluginNewer: "Version {version} is installed. Update plugin installs version {bundled}.",
-  pluginOut: "Not installed. Install plugin installs it and connects Pi.",
+  pluginAbout: "The plugin lets Pi reach pluxy.",
+  pluginIn: "Version {version}",
+  pluginNewer: "Version {version}; {bundled} is ready",
+  pluginOut: "Not installed",
   unknown: "unknown",
   updatePlugin: "Update plugin",
   updated: "The Pi plugin is updated.",
   uninstallPlugin: "Uninstall plugin",
   uninstallAsk: "Uninstall the Pi plugin? Pi's settings for pluxy stay.",
   uninstalled: "The Pi plugin is uninstalled.",
-  firstRun:
-    "Pi has not run on this computer yet. You can set it up now: Install plugin makes Pi's folder, installs the plugin there and connects Pi to pluxy.",
+  firstRun: "Pi has not run here yet. Install plugin makes its folder and connects Pi.",
 });
 
 interface Adapter {
@@ -136,7 +138,7 @@ export function PiPage() {
   const lines = st && (
     <>
       {adapter?.foreign && !adapter.installed && <Notice tone="warn">{t("foreign")}</Notice>}
-      {st.legacy && <p class="muted">{t("legacy")}</p>}
+      {st.legacy && <LeftLine line={t("legacy")} note={t("legacyNote")} />}
       {unmade && <p>{t("firstRun")}</p>}
     </>
   );
@@ -166,7 +168,8 @@ export function PiPage() {
           />
           <SettingRow
             name={t("plugin")}
-            description={
+            description={t("pluginAbout")}
+            note={
               !adapter.installed
                 ? t("pluginOut")
                 : newer

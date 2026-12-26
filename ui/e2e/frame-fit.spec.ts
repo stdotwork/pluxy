@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { goTo, signIn, useCore } from "./support";
+import { goTo, openAccount, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -79,7 +79,7 @@ for (const [theme, appearance] of [
       await expect.soft(row).toBeInViewport({ ratio: 1 });
       if (dir) await page.screenshot({ path: join(dir, `status-row-${name}.png`), animations: "disabled" });
 
-      await expectStripHolds(page, "Home");
+      await expectStripHolds(page, "Overview");
       await goTo(page, "Accounts");
       await expect(
         page.locator('[data-part="header-actions"]').getByRole("link", { name: "Add an account" }),
@@ -131,4 +131,77 @@ test("the sidebar resizes by drag and by keys, keeps its width, and resets on do
   await handle.dblclick();
   await expect.poll(width).toBe(start);
   await expect(handle).toHaveAttribute("aria-valuenow", String(start));
+});
+
+test("Escape closes the phone header's menu from the moment it shows", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await core.mgmt("POST", "/accounts", {
+    id: "frame-menu",
+    extension: "test/alpha",
+    method: "api_key",
+    input: { api_key: "frame-menu-key", label: "frame-menu" },
+  });
+  await openAt(page);
+  await openAccount(page, "frame-menu");
+  const more = page.getByRole("button", { name: "More actions", exact: true });
+  const shown = await more.evaluate(async (button) => {
+    (button as HTMLButtonElement).click();
+    for (let i = 0; i < 20 && button.getAttribute("aria-expanded") !== "true"; i++) await Promise.resolve();
+    const open = button.getAttribute("aria-expanded");
+    document.body.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+    return open;
+  });
+  expect(shown).toBe("true");
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await expect(more).toBeFocused();
+});
+
+test("the default frame uses its bundled font and aligns the heading with the page", async ({ page }) => {
+  await core.mgmt("PUT", "/theme", { id: "" });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openAt(page);
+  const title = page.locator('[data-part="page-title"]').first();
+  await expect(title).toHaveText("Overview");
+  const typography = await title.evaluate(async (el) => {
+    await document.fonts.ready;
+    return {
+      family: getComputedStyle(el).fontFamily.split(",")[0],
+      loaded: [...document.fonts].some(
+        (font) => font.family.includes("Inter Variable") && font.status === "loaded",
+      ),
+    };
+  });
+  expect.soft(typography.family).toContain("Inter Variable");
+  expect.soft(typography.loaded).toBe(true);
+  for (const width of [1280, 390, 540, 541]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect
+      .poll(async () => {
+        const left = await title.evaluate((el) => el.getBoundingClientRect().left);
+        const start = await page.locator("main .home").evaluate((el) => el.getBoundingClientRect().left);
+        return Math.abs(left - start);
+      })
+      .toBeLessThan(1);
+    await expectStripHolds(page, "Overview");
+    await goTo(page, "Accounts");
+    const add = page
+      .locator('[data-part="header-actions"]')
+      .getByRole("link", { name: "Add an account", exact: true });
+    const more = page.getByRole("button", { name: "More actions", exact: true });
+    await expect(add).toBeVisible();
+    await expect(more).toBeHidden();
+    await expectStripHolds(page, `Accounts at ${width}`);
+    if (width === 390) {
+      const center = (el: Element) => {
+        const r = el.getBoundingClientRect();
+        return r.y + r.height / 2;
+      };
+      await expect
+        .poll(async () => Math.abs((await title.evaluate(center)) - (await add.evaluate(center))))
+        .toBeLessThan(1);
+    }
+    await goTo(page, "Overview");
+  }
 });

@@ -7,6 +7,7 @@ import { clockText, shortDuration } from "../time";
 import {
   accountCondition,
   accountHref,
+  backWhen,
   type Condition,
   leftPercent,
   providerName,
@@ -15,28 +16,36 @@ import {
 import { isQuotaOnly } from "./quotaOnly";
 
 const t = strings("parts.status", {
-  serving: "Serving",
-  coolingDown: "Cooling down",
+  serving: "Ready",
+  coolingDown: "Paused",
   usedUp: "Limit used up",
   paidHeld: "Held: would cost money",
   signedOut: "Needs sign-in",
   keyRefused: "Key refused",
-  waitingForHome: "Waiting for home",
+  waitingForHome: "Waiting for your home",
   closed: "Closed by provider",
   onHold: "On hold",
   refused: "Refused",
   unreadable: "Cannot be read",
   serviceStopped: "Provider stopped",
+  serviceMissing: "Not installed",
+  serviceInstalling: "Being installed",
   turnedOff: "Turned off",
   keptAside: "Kept aside",
   quotaOnly: "Quota only",
   notChecked: "Not checked",
   back: "Back {clock}, in {duration}.",
   modelPaused: "{model} is paused until {clock}. Its other models still work.",
+  modelRefused: "{provider} refuses {model}: {said} Its other models still work.",
   modelsPaused: {
     one: "{count} model is paused until {clock}.",
     other: "{count} models are paused until {clock}. The others still work.",
   },
+  modelUsedUp: "{model} has used up its own limit, which resets {clock}. Its other models still work.",
+  noAnswer:
+    "{provider} did not answer in time. Until {clock} pluxy uses this account only when no other can take a request.",
+  noAnswerChecking:
+    "{provider} did not answer in time. pluxy is trying it with one request, and the others go elsewhere.",
   rateLimited: "{provider} asked pluxy to slow down.",
   refusedNow: "{provider} refused it for now.",
   failing: "{provider} kept failing.",
@@ -56,6 +65,9 @@ const t = strings("parts.status", {
   closedBy: "{provider} closed or suspended it.",
   heldBy: "{provider} put it on hold. Appeal it with {provider}, then sign in again.",
   refusedBy: "{provider} refused the account.",
+  refusedLast: "{provider} refused its last request: {said}",
+  says: "{provider} says: {said}",
+  noCredit: "Out of credit",
   refusedTimes: "It was refused {count} times in a row.",
   checksAgainAt: "pluxy checks again {clock}.",
   triesAgainAt: "pluxy tries it again {clock}.",
@@ -64,9 +76,16 @@ const t = strings("parts.status", {
   unreadableWhy: "pluxy can't read its saved sign-in. Remove it and add it again.",
   stoppedWhy: "The {provider} AI service isn't running, so nothing reaches it.",
   stoppedOff: "You turned off the {provider} AI service, so nothing reaches it.",
+  stoppedOffHome: "Your home has the {provider} AI service turned off, so nothing reaches it.",
+  missingWhy: "This computer does not have the {provider} AI service, so nothing reaches it.",
+  installingWhy:
+    "pluxy is installing the {provider} AI service on this computer. It serves when that is done.",
+  didNotStartWhy: "The {provider} AI service did not start, so nothing reaches it.",
   offWhy: "You turned it off. pluxy sends it no requests.",
+  offUntil: "Off until {when}",
+  offUntilWhy: "You turned it off. pluxy turns it on again by itself {when}.",
   asideWhy:
-    "{provider} requests use your {serving}. It is used only if you add it to a fallback in Routing: a list of what to try once your {serving} are out.",
+    "{provider} requests use your {serving}. It is used only if you add it to a fallback in Order & fallbacks: a list of what to try once your {serving} are out.",
   asideChained: "{provider} requests use your {serving}. Your fallback for {model} uses it.",
   subscriptions: "subscriptions",
   apiKeys: "API keys",
@@ -82,8 +101,10 @@ const t = strings("parts.status", {
   turnOn: "Turn on",
   turnBackOn: "Turn back on",
   turnOnService: "Turn on {provider}",
+  installService: "Install {provider}",
+  seeWhy: "See why",
   openExtensions: "Open Extensions",
-  routing: "Change in Routing",
+  routing: "Change the order",
   useForRequests: "Use for requests",
   changeInFile: "Change in the settings file",
 });
@@ -99,6 +120,8 @@ export type StatusKind =
   | "closed"
   | "unreadable"
   | "service_stopped"
+  | "service_missing"
+  | "service_installing"
   | "off"
   | "kept_aside"
   | "quota_only"
@@ -106,7 +129,11 @@ export type StatusKind =
 
 export type StatusGroup = "needs" | "waiting" | "serving" | "aside" | "off" | "unchecked";
 
-export type FixRun = "turnOn" | "clearCooldown" | "checkQuota" | "enableService" | "useForRequests";
+export type FixRun =
+  "turnOn" | "clearCooldown" | "checkQuota" | "enableService" | "installService" | "useForRequests";
+
+export type SharedCause =
+  "missing" | "installing" | "off" | "off_at_home" | "stopped" | "paused" | "home_away";
 
 export type StatusFix =
   | { kind: "link"; label: string; href: string; primary: boolean }
@@ -120,6 +147,7 @@ export interface AccountStatus {
   fix?: StatusFix;
   until?: number;
   chain?: string;
+  shared?: SharedCause;
   condition: Condition;
 }
 
@@ -129,7 +157,7 @@ export interface StatusContext {
   unchecked?: boolean;
   servingKind?: string | null;
   chains?: readonly Chain[];
-  packages?: readonly Pick<Package, "id" | "enabled" | "kinds">[];
+  packages?: readonly Pick<Package, "id" | "enabled" | "kinds" | "home">[];
 }
 
 const GROUP: Record<StatusKind, StatusGroup> = {
@@ -143,6 +171,8 @@ const GROUP: Record<StatusKind, StatusGroup> = {
   closed: "needs",
   unreadable: "needs",
   service_stopped: "needs",
+  service_missing: "needs",
+  service_installing: "waiting",
   off: "off",
   kept_aside: "aside",
   quota_only: "aside",
@@ -152,7 +182,9 @@ const GROUP: Record<StatusKind, StatusGroup> = {
 export const statusTone = (group: StatusGroup) =>
   group === "needs" ? "bad" : group === "waiting" ? "warn" : group === "serving" ? "good" : "muted";
 
-export const ROUTING_HREF = "#/settings/routing";
+const extensionHref = (id: string) => `#/extensions/${id.split("/").map(encodeURIComponent).join("/")}`;
+
+export const ROUTING_HREF = "#/routing";
 
 const configHref = (id: string) => `#/settings/config-file?account=${encodeURIComponent(id)}`;
 
@@ -186,6 +218,20 @@ function refusedTimes(a: Account): string | undefined {
   return count > 1 ? t("refusedTimes", { count }) : undefined;
 }
 
+const sentence = (said: string) => (/[.!?…]$/.test(said) ? said : `${said}.`);
+
+function outOfCredit(a: Account): string | undefined {
+  const e = a.last_error;
+  return a.health?.source === "backoff" && e?.code === "quota" && e.scope === "credential" && e.message
+    ? sentence(e.message)
+    : undefined;
+}
+
+const spentKey = (a: Account): string | undefined =>
+  a.kind === "api_key" && a.last_error?.code === "quota" && a.last_error.scope === "credential"
+    ? a.last_error.message
+    : undefined;
+
 function usedUpWindow(limits: readonly QuotaLimit[] | undefined): QuotaLimit | undefined {
   return limits?.find(
     (l) => !l.feature && !l.models?.length && (l.window_seconds ?? 0) > 0 && leftPercent(l) === 0,
@@ -218,6 +264,60 @@ function packageOf(a: Account, packages: StatusContext["packages"]) {
   return a.extension ? packages?.find((p) => p.id === a.extension) : undefined;
 }
 
+function serviceStatus(a: Account, ctx: StatusContext): Omit<AccountStatus, "group" | "condition"> {
+  const provider = providerName(a.extension);
+  const pkg = packageOf(a, ctx.packages);
+  const action = a.health?.state === "no_provider" ? a.health.action : undefined;
+  const extensions: StatusFix = {
+    kind: "link",
+    label: t("openExtensions"),
+    href: "#/extensions",
+    primary: true,
+  };
+  if (action === "wait")
+    return {
+      kind: "service_installing",
+      word: t("serviceInstalling"),
+      sentence: t("installingWhy", { provider }),
+      shared: "installing",
+    };
+  if (pkg ? !pkg.enabled : action === "enable_extension") {
+    const atHome = !!pkg?.home;
+    return {
+      kind: "service_stopped",
+      word: t("serviceStopped"),
+      sentence: t(atHome ? "stoppedOffHome" : "stoppedOff", { provider }),
+      shared: atHome ? "off_at_home" : "off",
+      fix: atHome
+        ? undefined
+        : { kind: "run", label: t("turnOnService", { provider }), run: "enableService", primary: true },
+    };
+  }
+  if (a.extension && (action === "install_extension" || (ctx.packages && !pkg)))
+    return {
+      kind: "service_missing",
+      word: t("serviceMissing"),
+      sentence: t("missingWhy", { provider }),
+      shared: "missing",
+      fix: { kind: "run", label: t("installService", { provider }), run: "installService", primary: true },
+    };
+  if (a.extension && pkg)
+    return {
+      kind: "service_stopped",
+      word: t("serviceStopped"),
+      sentence: t("didNotStartWhy", { provider }),
+      shared: "stopped",
+      fix: { kind: "link", label: t("seeWhy"), href: extensionHref(a.extension), primary: true },
+    };
+  return {
+    kind: "service_stopped",
+    word: t("serviceStopped"),
+    sentence: t("stoppedWhy", { provider }),
+    shared: "stopped",
+    fix: extensions,
+  };
+}
+
 export function statusWord(a: Account, c: Condition): string {
   switch (c.kind) {
     case "off":
@@ -242,6 +342,30 @@ export function statusWord(a: Account, c: Condition): string {
     case "serving":
       return t("serving");
   }
+}
+
+function standsBack(
+  a: Account,
+  resting: Condition["resting"],
+  now: number,
+): Pick<AccountStatus, "sentence" | "until"> | undefined {
+  const h = a.health;
+  if (h?.state !== "ok" || h.action !== "wait") return undefined;
+  const until = ms(h.until);
+  if (until !== undefined && until <= now) return undefined;
+  if (h.model) {
+    if (until === undefined || resting.some((r) => r.model === h.model && r.until === until))
+      return undefined;
+    return { sentence: t("modelUsedUp", { model: h.model, clock: clockAt(until, now) }), until };
+  }
+  const provider = providerName(a.extension);
+  return {
+    sentence:
+      until === undefined
+        ? t("noAnswerChecking", { provider })
+        : t("noAnswer", { provider, clock: clockText(until, now) }),
+    until,
+  };
 }
 
 export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly QuotaLimit[]): AccountStatus {
@@ -270,13 +394,17 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
     (c.group === "serving" || c.group === "waiting");
 
   switch (c.kind) {
-    case "off":
-      return make("off", t("turnedOff"), t("offWhy"), {
+    case "off": {
+      const back = Date.parse(a.disabled_until ?? "");
+      const when = back > ctx.now ? backWhen(back, ctx.now) : undefined;
+      const word = when ? t("offUntil", { when }) : t("turnedOff");
+      return make("off", word, when ? t("offUntilWhy", { when }) : t("offWhy"), {
         kind: "run",
         label: t("turnOn"),
         run: "turnOn",
         primary: false,
       });
+    }
     case "broken":
       return make("unreadable", t("unreadable"), t("unreadableWhy"), {
         kind: "link",
@@ -334,12 +462,15 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
           primary: false,
         });
       const next = ms(a.health?.next_check);
+      const said = a.health?.failures?.said;
       const closedByProvider = (a.health?.failures?.code ?? "account_closed") === "account_closed";
       return make(
         "closed",
         t(closedByProvider ? "closed" : "refused"),
         join(
-          t(closedByProvider ? "closedBy" : "refusedBy", { provider }),
+          said && !closedByProvider
+            ? t("says", { provider, said: sentence(said) })
+            : t(closedByProvider ? "closedBy" : "refusedBy", { provider }),
           refusedTimes(a),
           next !== undefined && next > now
             ? t("checksAgainAt", { clock: clockAt(next, now) })
@@ -350,20 +481,8 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
       );
     }
     case "no_provider": {
-      const pkg = packageOf(a, ctx.packages);
-      return pkg && !pkg.enabled
-        ? make("service_stopped", t("serviceStopped"), t("stoppedOff", { provider }), {
-            kind: "run",
-            label: t("turnOnService", { provider }),
-            run: "enableService",
-            primary: true,
-          })
-        : make("service_stopped", t("serviceStopped"), t("stoppedWhy", { provider }), {
-            kind: "link",
-            label: t("openExtensions"),
-            href: "#/extensions",
-            primary: true,
-          });
+      const service = serviceStatus(a, ctx);
+      return { ...service, group: GROUP[service.kind], condition: c };
     }
     default:
       break;
@@ -395,6 +514,15 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
     );
   }
 
+  const credit = c.kind === "exhausted" ? outOfCredit(a) : undefined;
+  if (credit)
+    return make("exhausted", t("noCredit"), t("says", { provider, said: credit }), {
+      kind: "run",
+      label: t("tryNow"),
+      run: "clearCooldown",
+      primary: false,
+    });
+
   if (c.kind === "exhausted") {
     const w = usedUpWindow(limits);
     return make(
@@ -412,11 +540,14 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
   }
 
   if (c.kind === "waiting_for_home")
-    return make(
-      "waiting_for_home",
-      t("waitingForHome"),
-      join(t("waitingForHomeWhy", { provider }), t("backItself")),
-    );
+    return {
+      ...make(
+        "waiting_for_home",
+        t("waitingForHome"),
+        join(t("waitingForHomeWhy", { provider }), t("backItself")),
+      ),
+      shared: "home_away",
+    };
 
   if (c.kind === "cooling") {
     const why =
@@ -427,13 +558,14 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
           : c.block?.code === "auth" || c.block?.code === "permission"
             ? t("refusedNow", { provider })
             : t("failing", { provider });
-    return make(
+    const cooling = make(
       "cooling",
       t("coolingDown"),
       join(why, backLine(c.until, now)),
       { kind: "run", label: t("tryNow"), run: "clearCooldown", primary: false },
       c.until,
     );
+    return c.block?.scope === "provider" ? { ...cooling, shared: "paused" } : cooling;
   }
 
   if (keptAside(a, ctx.servingKind)) {
@@ -448,6 +580,10 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
     return chain ? { ...status, chain } : status;
   }
 
+  const tryNow: StatusFix = { kind: "run", label: t("tryNow"), run: "clearCooldown", primary: false };
+  const back = standsBack(a, c.resting, now);
+  if (back) return make("serving", t("serving"), back.sentence, tryNow, back.until);
+
   const first = c.resting[0];
   if (first) {
     const until = Math.max(...c.resting.map((r) => r.until));
@@ -455,12 +591,15 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
     return make(
       "serving",
       t("serving"),
-      c.resting.length === 1
-        ? t("modelPaused", { model: first.model, clock })
-        : t("modelsPaused", { count: c.resting.length, clock }),
-      { kind: "run", label: t("tryNow"), run: "clearCooldown", primary: false },
+      c.resting.length === 1 && first.said
+        ? t("modelRefused", { provider, model: first.model, said: sentence(first.said) })
+        : c.resting.length === 1
+          ? t("modelPaused", { model: first.model, clock })
+          : t("modelsPaused", { count: c.resting.length, clock }),
+      tryNow,
       until,
     );
   }
-  return make("serving", t("serving"));
+  const said = a.health?.failures?.said ?? spentKey(a);
+  return make("serving", t("serving"), said && t("refusedLast", { provider, said: sentence(said) }));
 }

@@ -314,6 +314,8 @@ func rotationKey(model string, chain bool, step int) string {
 
 var ErrUnserved = errors.New("unserved")
 
+var ErrNotFailing = errors.New("not failing")
+
 type unservedError struct {
 	msg string
 }
@@ -346,6 +348,25 @@ func (r *Router) CheckSteps(ctx context.Context, steps []Step) error {
 			}
 			return unservedError{fmt.Sprintf("step %d, %s: no account serves it", i+1, s)}
 		}
+	}
+	return nil
+}
+
+func (r *Router) StandIn(ctx context.Context, provider, model string) error {
+	step := Step{Model: model}
+	if err := r.CheckSteps(ctx, []Step{step}); err != nil {
+		return err
+	}
+	known, creds := r.knownSnapshot()
+	accounts := r.routed(known)
+	serving, _ := split(r.stepTargets(step, 0, accounts, r.served(ctx, accounts, creds, r.catalogFunc())))
+	other := slices.IndexFunc(serving, func(t target) bool { return t.a.Extension != provider })
+	if other < 0 {
+		return fmt.Errorf("only %s serves %s: choose a model of another provider", provider, model)
+	}
+	step.Kind = serving[other].a.kind()
+	if !r.state.standInWith(provider, step) {
+		return ErrNotFailing
 	}
 	return nil
 }

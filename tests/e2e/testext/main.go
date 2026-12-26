@@ -48,6 +48,7 @@ type settings struct {
 	ReplyQuota       bool   `json:"reply_quota"`
 	QuotaLog         string `json:"quota_log"`
 	AuthRefusedModel string `json:"auth_refused_model"`
+	DownFile         string `json:"down_file"`
 	ModelWindow      *struct {
 		Models   []string `json:"models"`
 		ResetsAt int64    `json:"resets_at"`
@@ -330,6 +331,10 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream, reply string)
 	if left := time.Until(time.Unix(s.ExhaustedUntil, 0)); left > 0 {
 		return &llm.Error{Code: llm.CodeQuota, Message: "the test provider's usage window is used up", Status: http.StatusTooManyRequests,
 			Retryable: true, Scope: llm.ScopeCredential, RetryAfterMS: left.Milliseconds()}
+	}
+	if _, err := os.Stat(s.DownFile); s.DownFile != "" && err == nil {
+		return &llm.Error{Code: llm.CodeUpstream, Message: "the test provider is down", Status: http.StatusServiceUnavailable,
+			Retryable: true, Scope: llm.ScopeEndpoint}
 	}
 	if s.AuthRefusedModel != "" && call.Request.Model == s.AuthRefusedModel {
 		return &llm.Error{Code: llm.CodeAuth, Message: "the test provider refused this key", Status: http.StatusUnauthorized,

@@ -35,10 +35,21 @@ type terminalRun struct {
 
 func onTerminal(t *testing.T, env []string, args ...string) *terminalRun {
 	t.Helper()
+	return onTerminalAs(t, nil, env, args...)
+}
+
+func onOwnTerminal(t *testing.T, env []string, args ...string) *terminalRun {
+	t.Helper()
+	return onTerminalAs(t, &syscall.SysProcAttr{Setsid: true, Setctty: true}, env, args...)
+}
+
+func onTerminalAs(t *testing.T, attr *syscall.SysProcAttr, env []string, args ...string) *terminalRun {
+	t.Helper()
 	master, slave := openTerminal(t)
 	cmd := exec.Command(filepath.Join(binDir, "pluxy"), args...)
 	cmd.Env = env
 	cmd.Dir = t.TempDir()
+	cmd.SysProcAttr = attr
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = slave, slave, slave
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
@@ -156,11 +167,8 @@ func TestLinkWithoutAnAddressOffersTheHomesFoundAndLinksThePickedOne(t *testing.
 	}
 }
 
-func TestSetupAsADeviceOfMyHomeStartsPluxyLinksAndGoesOnToTools(t *testing.T) {
-	t.Parallel()
-	homeIP := spareLoopback(t)
-	home := openHomeAt(t, homeIP)
-
+func setUpAsADeviceOf(t *testing.T, homeIP string) (r *terminalRun, onDevice func(args ...string) cliResult) {
+	t.Helper()
 	dir := t.TempDir()
 	config := filepath.Join(dir, "pluxy", "config.json")
 	fake := tailscaletest.NewAt(t, filepath.Join(binDir, testenv.Exe("testtailscale")), tailscaletest.State{
@@ -172,7 +180,7 @@ func TestSetupAsADeviceOfMyHomeStartsPluxyLinksAndGoesOnToTools(t *testing.T) {
 		t.Fatalf("pluxy init: %s", r)
 	}
 
-	r := onTerminal(t, env, "setup", "--config", config, "--start", "process")
+	r = onTerminal(t, env, "setup", "--config", config, "--start", "process")
 	r.expect(`Where should pluxy run\?`)
 	r.expect(`3\. On this computer, as a device of my home`)
 	r.expect(`Answer \[1/2/3, Enter for 1\]: `)
@@ -189,6 +197,16 @@ func TestSetupAsADeviceOfMyHomeStartsPluxyLinksAndGoesOnToTools(t *testing.T) {
 	r.expect(`on server at http://` + regexp.QuoteMeta(homeIP) + `:7589, found through Tailscale`)
 	r.expect(`Link to .*\? \[Y/n\]: `)
 	r.send("\n")
+	return r, func(args ...string) cliResult {
+		return runCLIIn(t, dir, env, append(args, "--config", config)...)
+	}
+}
+
+func TestSetupAsADeviceOfMyHomeStartsPluxyLinksAndGoesOnToTools(t *testing.T) {
+	t.Parallel()
+	homeIP := spareLoopback(t)
+	home := openHomeAt(t, homeIP)
+	r, _ := setUpAsADeviceOf(t, homeIP)
 	approveShown(t, home, r)
 	r.expect(`1/2 Tools`)
 	r.expect(`2/2 Done`)
@@ -208,6 +226,9 @@ func TestSetupAsADeviceOfMyHomeStartsPluxyLinksAndGoesOnToTools(t *testing.T) {
 	}
 	if !strings.Contains(r.text(), "pluxy uses the accounts your home lends") {
 		t.Errorf("setup did not say where a device's accounts come from:\n%s", r.text())
+	}
+	if !strings.Contains(r.text(), "Setup is finished.") || strings.Contains(r.text(), "Finish setup?") {
+		t.Errorf("a linked device's setup did not end by itself:\n%s", r.text())
 	}
 	devices := home.devices(t).Devices
 	if len(devices) != 1 {

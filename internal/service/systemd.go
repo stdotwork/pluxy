@@ -263,13 +263,13 @@ type Installed struct {
 	LingerErr    error
 }
 
-func (s *Systemd) Install(ctx context.Context, want Unit) (Installed, error) {
+func (s *Systemd) enable(ctx context.Context, want Unit) (Installed, State, error) {
 	have, found, err := s.ReadUnit()
 	if err != nil {
-		return Installed{}, err
+		return Installed{}, State{}, err
 	}
 	if found && have.Config != want.Config {
-		return Installed{}, &OtherConfigError{Config: have.Config}
+		return Installed{}, State{}, &OtherConfigError{Config: have.Config}
 	}
 	var res Installed
 	switch {
@@ -286,19 +286,25 @@ func (s *Systemd) Install(ctx context.Context, want Unit) (Installed, error) {
 	}
 	res.Unit, res.StartsAtBoot = want, want.Linger != LingerOff
 	if res.Written, err = s.writeUnit(want); err != nil {
-		return res, err
+		return res, State{}, err
 	}
 	if _, err := s.ctl(ctx, "daemon-reload"); err != nil {
-		return res, err
+		return res, State{}, err
 	}
 	st, err := s.State(ctx)
 	if err != nil {
-		return res, err
+		return res, State{}, err
 	}
 	if !samePath(st.Fragment, s.UnitPath()) {
-		return res, fmt.Errorf("systemd did not load %s (it reads %q for %s): is XDG_CONFIG_HOME set differently for your user manager?", s.UnitPath(), st.Fragment, Name)
+		return res, st, fmt.Errorf("systemd did not load %s (it reads %q for %s): is XDG_CONFIG_HOME set differently for your user manager?", s.UnitPath(), st.Fragment, Name)
 	}
-	if _, err := s.ctl(ctx, "enable", Name); err != nil {
+	_, err = s.ctl(ctx, "enable", Name)
+	return res, st, err
+}
+
+func (s *Systemd) Install(ctx context.Context, want Unit) (Installed, error) {
+	res, st, err := s.enable(ctx, want)
+	if err != nil {
 		return res, err
 	}
 	switch {
@@ -311,6 +317,23 @@ func (s *Systemd) Install(ctx context.Context, want Unit) (Installed, error) {
 		res.Started = err == nil
 	}
 	return res, err
+}
+
+func (s *Systemd) SetStarts(ctx context.Context, want Unit, on bool) error {
+	if on {
+		_, _, err := s.enable(ctx, want)
+		return err
+	}
+	st, err := s.State(ctx)
+	if err != nil {
+		return err
+	}
+	if !st.Running() {
+		_, err := s.Remove(ctx, want.Config)
+		return err
+	}
+	_, err = s.ctl(ctx, "disable", Name)
+	return err
 }
 
 type Removed struct {

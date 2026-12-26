@@ -93,11 +93,7 @@ func newIdleSite(parent, name string) (*idleSite, error) {
 		home:       home,
 		mgmtKey:    hex.EncodeToString(key),
 	}
-	cfg, err := json.Marshal(map[string]any{
-		"listen":         "127.0.0.1:0",
-		"client_keys":    []string{benchClientKey},
-		"management_key": s.mgmtKey,
-	})
+	cfg, err := json.Marshal(benchCoreConfig(s.mgmtKey))
 	if err != nil {
 		return nil, err
 	}

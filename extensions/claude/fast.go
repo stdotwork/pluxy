@@ -19,7 +19,7 @@ func isFast(body []byte, betas string) bool {
 	var r struct {
 		Speed any `json:"speed"`
 	}
-	if jsonscan.Unmarshal(body, &r) != nil {
+	if jsonscan.UnmarshalValid(body, &r) != nil {
 		return false
 	}
 	s, ok := r.Speed.(string)

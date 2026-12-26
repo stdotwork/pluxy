@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/agenttools"
@@ -30,8 +31,8 @@ const (
 
 func (s *Server) instructions() string {
 	text := "pluxy is the local AI proxy that this coding tool's model requests go through. " +
-		"Its tools answer: how much quota is left and when it resets (status, quota), which models can be asked for (models), " +
-		"which accounts would serve a model and why others are left out (route), which requests failed and why (recent_requests, request_detail)"
+		"Its tools answer: how much quota is left and when it resets (status, quota), which model to use and whether quota will last (recommend_model), which models can be asked for (models), " +
+		"which accounts would serve a model and why others are left out (route), why the latest failure happened (last_failure, recent_requests, request_detail)"
 	if s.offers("clients") {
 		text += ", and which coding tools are connected (clients)"
 	}
@@ -64,6 +65,9 @@ func CommandOf(ctx context.Context) Command {
 }
 
 type Server struct {
+	FollowAlerts func(context.Context, func(string))
+	muteWarnings atomic.Bool
+
 	Management Management
 	Offer      func(tool string) bool
 	Remote     bool
@@ -141,13 +145,39 @@ func (s *Server) offers(name string) bool {
 }
 
 func (s *Server) Serve(ctx context.Context, in io.Reader, out io.Writer) {
+	ctx, cancel := context.WithCancel(ctx)
+	var following sync.WaitGroup
+	defer func() { cancel(); following.Wait() }()
+	var mu sync.Mutex
 	w := bufio.NewWriter(out)
+	write := func(b []byte) {
+		mu.Lock()
+		defer mu.Unlock()
+		w.Write(append(b, '\n'))
+		if w.Flush() != nil {
+			cancel()
+		}
+	}
+	var started bool
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 64<<10), 4<<20)
 	for sc.Scan() {
 		if b := s.Answer(ctx, sc.Bytes()); b != nil {
-			w.Write(append(b, '\n'))
-			w.Flush()
+			write(b)
+		} else if !started && s.FollowAlerts != nil {
+			var r request
+			if json.Unmarshal(sc.Bytes(), &r) == nil && r.Method == "notifications/initialized" {
+				started = true
+				following.Go(func() {
+					s.FollowAlerts(ctx, func(text string) {
+						if s.muteWarnings.Load() || ctx.Err() != nil {
+							return
+						}
+						b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "notifications/message", "params": map[string]string{"level": "warning", "logger": "pluxy", "data": text}})
+						write(b)
+					})
+				})
+			}
 		}
 	}
 }
@@ -181,6 +211,7 @@ func (s *Server) answer(ctx context.Context, req request) reply {
 	var params struct {
 		Meta            map[string]json.RawMessage `json:"_meta"`
 		ProtocolVersion string                     `json:"protocolVersion"`
+		Level           string                     `json:"level"`
 		Name            string                     `json:"name"`
 		Arguments       arguments                  `json:"arguments"`
 		ClientInfo      clientInfo                 `json:"clientInfo"`
@@ -220,12 +251,29 @@ func (s *Server) answer(ctx context.Context, req request) reply {
 		if slices.Contains(legacyVersions, params.ProtocolVersion) {
 			v = params.ProtocolVersion
 		}
+		capabilities := map[string]any{"tools": map[string]any{"listChanged": false}}
+		if s.FollowAlerts != nil {
+			capabilities["logging"] = map[string]any{}
+		}
 		result = map[string]any{
 			"protocolVersion": v,
-			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
+			"capabilities":    capabilities,
 			"serverInfo":      map[string]any{"name": "pluxy", "title": "pluxy", "version": version},
 			"instructions":    s.instructions(),
 		}
+	case "logging/setLevel":
+		if s.FollowAlerts == nil {
+			return reply{ID: req.ID, Error: &rpcError{Code: -32601, Message: "method not found: logging/setLevel"}}
+		}
+		switch params.Level {
+		case "debug", "info", "notice", "warning":
+			s.muteWarnings.Store(false)
+		case "error", "critical", "alert", "emergency":
+			s.muteWarnings.Store(true)
+		default:
+			return reply{ID: req.ID, Error: &rpcError{Code: -32602, Message: "invalid logging level"}}
+		}
+		result = map[string]any{}
 	case "ping":
 		result = map[string]any{}
 	case "tools/list":
@@ -259,7 +307,7 @@ func toolList(offered []tool) []any {
 		}
 		list = append(list, map[string]any{
 			"name": t.name, "title": t.title, "description": t.description, "inputSchema": schema,
-			"annotations": map[string]any{"title": t.title, "readOnlyHint": agenttools.IsReadOnly(t.name), "destructiveHint": false, "idempotentHint": true, "openWorldHint": t.openWorld},
+			"annotations": map[string]any{"title": t.title, "readOnlyHint": agenttools.IsReadOnly(t.name), "destructiveHint": t.name == "pause_account", "idempotentHint": true, "openWorldHint": t.openWorld},
 		})
 	}
 	return list
@@ -270,6 +318,14 @@ type clientInfo struct {
 }
 
 func (s *Server) call(ctx context.Context, t tool, a arguments, meta map[string]json.RawMessage) map[string]any {
+	for key := range a {
+		if _, ok := t.properties[key]; !ok {
+			if t.name == "request_detail" && key == "include_bodies" && s.Remote {
+				return failed(errBodiesHere)
+			}
+			return failed(fmt.Errorf("%s does not accept %q", t.name, key))
+		}
+	}
 	v, err := t.run(&session{ctx: ctx, server: s, meta: meta}, a)
 	if err != nil {
 		return failed(err)

@@ -152,12 +152,7 @@
                 },
                 "name": "web_search",
                 "type": "server_tool_use"
-              }
-            ],
-            "role": "assistant"
-          },
-          {
-            "content": [
+              },
               {
                 "content": [],
                 "tool_use_id": "srvtoolu_2",

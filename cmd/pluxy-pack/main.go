@@ -609,7 +609,7 @@ func buildCore(root, out, platform, digest, extra string, stdout, stderr io.Writ
 		ldflags = append(ldflags, extra)
 	}
 	ldflags = append(ldflags, "-X "+buildinfoPackage+".BundledIndex="+digest)
-	cmd := exec.Command("go", "build", "-buildvcs=false", "-trimpath", "-ldflags", strings.Join(ldflags, " "), "-o", path, "./cmd/pluxy")
+	cmd := exec.Command("go", "build", "-trimpath", "-ldflags", strings.Join(ldflags, " "), "-o", path, "./cmd/pluxy")
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=0")
 	cmd.Stdout, cmd.Stderr = stderr, stderr

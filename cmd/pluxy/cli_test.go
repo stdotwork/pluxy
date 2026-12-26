@@ -26,12 +26,19 @@ var laterCommands []string
 
 var noCommand = []string{
 	"GET /ui",
+	"GET /devices/traffic",
+	"GET /link/computers",
 	"POST /management-key/rotate",
 	"POST /setup/clients/{id}/models",
+	"POST /setup/clients/{id}/update/seen",
+	"GET /setup/clients/codex/models",
 	"PUT /themes/{publisher}/{name}/{theme}",
 	"GET /extensions/{publisher}/{name}/pieces/{piece}",
 	"POST /panel/codes",
+	"PUT /start-with-computer",
 	"POST /panel/sign-in",
+	"POST /panel/sessions",
+	"POST /panel/sessions/current/confirm",
 }
 
 func TestEveryRouteHasACommand(t *testing.T) {
@@ -778,6 +785,10 @@ func TestStatusShowsEachExtensionsPIDAndRestarts(t *testing.T) {
 		{Status: host.Status{ID: "pluxy/claude", Version: "0.1.0", Generation: 2, State: "active", PID: 4242, Restarts: 3, ActiveRequests: 1}, Current: true},
 		{Status: host.Status{ID: "pluxy/codex", Version: "0.2.0", Generation: 1, State: "idle", Restarts: 5}, Current: true},
 		{Status: host.Status{ID: "pluxy/gemini", Version: "0.3.0", Generation: 1, State: "crashed", Restarts: 2, LastError: "exit 1"}, Current: true},
+		{Status: host.Status{ID: "pluxy/xai", Version: "0.4.0", Generation: 3, State: "active", PID: 77, Restarts: 1, LastError: "exited: exit status 1"}, Current: true},
+		{Status: host.Status{ID: "pluxy/kimi", Version: "0.5.0", Generation: 2, State: "idle", Restarts: 1, LastError: "exited: exit status 1"}, Current: true},
+		{Status: host.Status{ID: "pluxy/qwen", Version: "0.6.0", Generation: 1, State: "quarantined", Restarts: 4, LastError: "exit 2"}, Current: true},
+		{Status: host.Status{ID: "pluxy/glm", Version: "0.7.0", Generation: 1, State: "stopped", Restarts: 0, LastError: "exit 3"}, Current: true},
 	}})
 	var rows [][]string
 	for _, line := range strings.Split(strings.TrimSpace(out.String()), "\n")[2:] {
@@ -788,6 +799,10 @@ func TestStatusShowsEachExtensionsPIDAndRestarts(t *testing.T) {
 		{"pluxy/claude", "0.1.0", "active", "2", "yes", "1", "4242", "3"},
 		{"pluxy/codex", "0.2.0", "idle", "1", "yes", "0", "-", "5"},
 		{"pluxy/gemini", "0.3.0", "crashed:", "exit", "1", "1", "yes", "0", "-", "2"},
+		{"pluxy/xai", "0.4.0", "active", "3", "yes", "0", "77", "1"},
+		{"pluxy/kimi", "0.5.0", "idle", "2", "yes", "0", "-", "1"},
+		{"pluxy/qwen", "0.6.0", "quarantined:", "exit", "2", "1", "yes", "0", "-", "4"},
+		{"pluxy/glm", "0.7.0", "stopped:", "exit", "3", "1", "yes", "0", "-", "0"},
 	}
 	if !reflect.DeepEqual(rows, want) {
 		t.Errorf("status extension rows %q, want %q", rows, want)
@@ -873,11 +888,11 @@ func TestSetupStartLine(t *testing.T) {
 		want       string
 	}{
 		{true, "http://127.0.0.1:8317", "", "127.0.0.1:8317",
-			"first-run setup is not finished. Next: open http://127.0.0.1:8317/panel/ in a browser and sign in with a management key (pluxy key rotate-management --show-key makes one), or run pluxy setup"},
+			"first-run setup is not finished. Next, in another terminal: run pluxy panel to finish it in your browser, or pluxy setup to finish it in the terminal"},
 		{false, "http://127.0.0.1:8317", "", "127.0.0.1:8317",
 			"first-run setup is not finished. Next: run pluxy setup"},
 		{true, "https://127.0.0.1:9000", "/etc/pluxy/config.json", "0.0.0.0:9000",
-			"first-run setup is not finished. Next: open https://127.0.0.1:9000/panel/ in a browser and sign in with a management key (pluxy key rotate-management --show-key --config /etc/pluxy/config.json makes one), or run pluxy setup --config /etc/pluxy/config.json"},
+			"first-run setup is not finished. Next, in another terminal: run pluxy panel --config /etc/pluxy/config.json to finish it in your browser, or pluxy setup --config /etc/pluxy/config.json to finish it in the terminal"},
 		{false, "http://127.0.0.1:40123", "/tmp/x/config.json", "127.0.0.1:0",
 			"first-run setup is not finished. Next: run pluxy setup --config /tmp/x/config.json --url http://127.0.0.1:40123"},
 		{false, "http://127.0.0.1:8317", "/tmp/my files/config.json", "127.0.0.1:8317",
@@ -915,7 +930,9 @@ func TestUsageCLI(t *testing.T) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		seenQueries = append(seenQueries, r.URL.Path+"?"+r.URL.RawQuery)
+		if r.URL.Path != "/v0/management/client-keys" {
+			seenQueries = append(seenQueries, r.URL.Path+"?"+r.URL.RawQuery)
+		}
 		switch r.URL.Path {
 		case "/v0/management/usage":
 			w.Write([]byte(`{"enabled":true,"total_requests":42,"success_count":40,"failure_count":2,"success_rate":0.95,"average_latency_ms":120,"tokens":{"input_tokens":1000,"output_tokens":500,"total_tokens":1500},"by":"account","breakdown":[{"name":"acct-1","provider":"p/openai","total_requests":30,"success_count":29,"failure_count":1,"tokens":{"input_tokens":700,"output_tokens":300,"total_tokens":1000}}],"models":[{"name":"gpt-4o","total_requests":42,"success_count":40,"failure_count":2,"tokens":{"input_tokens":1000,"output_tokens":500,"total_tokens":1500}}],"providers":[],"accounts":[],"keys":[],"bucket_seconds":86400,"series":[]}` + "\n"))
@@ -1293,7 +1310,7 @@ func TestCLIMessages(t *testing.T) {
 	}
 
 	out, errOut, code = run(nil, "status", "-h")
-	if code != exitOK || errOut != "" || !strings.HasPrefix(out, "usage: pluxy status [flags]\n  core's state:") || strings.Contains(out, "Usage of") {
+	if code != exitOK || errOut != "" || !strings.HasPrefix(out, "usage: pluxy status [flags]\n  what needs you,") || strings.Contains(out, "Usage of") {
 		t.Errorf("status -h: code=%d out=%q err=%q", code, out, errOut)
 	}
 	out, errOut, code = run(nil, "account", "import", "-h")
@@ -1578,10 +1595,8 @@ func TestListeningAndOpenLines(t *testing.T) {
 			if err != nil {
 				t.Fatalf("%s: LocalURL(%q): %v", c.name, c.bound, err)
 			}
-			got := setupStartLine(true, local, "", c.configured, false)
-			want := "first-run setup is not finished. Next: open " + c.wantURL + "/panel/ in a browser and sign in with a management key (pluxy key rotate-management --show-key makes one), or run pluxy setup"
-			if got != want {
-				t.Errorf("%s: setupStartLine =\n%q, want\n%q", c.name, got, want)
+			if local != c.wantURL {
+				t.Errorf("%s: LocalURL(%q) = %q, want %q", c.name, c.bound, local, c.wantURL)
 			}
 		}
 	})
@@ -1689,7 +1704,7 @@ func TestCLIClientList(t *testing.T) {
 	for _, want := range []string{
 		"TOOL         NAME         FOUND  CONNECTED            MODEL              AGENT TOOLS  CONFIG\n",
 		"claude-code  Claude Code  yes    yes                  claude-sonnet-5-5  on           ~/.claude/settings.json\n",
-		"codex        Codex        yes    points elsewhere     -                  off          ~/.codex/config.toml\n",
+		"codex        Codex        yes    partly or elsewhere  -                  off          ~/.codex/config.toml\n",
 		"opencode     OpenCode     yes    yes, set up by hand  -                  -            ~/.config/opencode/opencode.jsonc\n",
 		"aider        Aider        no     no                   -                  -            ~/.aider.conf.yml\n",
 	} {

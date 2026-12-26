@@ -30,8 +30,7 @@ export type FlatPayloadRule =
   | { kind: "filter"; index: number; rule: PayloadFilterRule };
 
 export type BuiltPayloadRule =
-  | { kind: PayloadPlainKind; rule: PayloadRule }
-  | { kind: "filter"; rule: PayloadFilterRule };
+  { kind: PayloadPlainKind; rule: PayloadRule } | { kind: "filter"; rule: PayloadFilterRule };
 
 export type PayloadModelExtra = Omit<PayloadModel, "name" | "protocol">;
 
@@ -115,27 +114,22 @@ export function hidesAll(patterns: readonly string[]): boolean {
   return patterns.some((p) => p.trim() === HIDE_ALL);
 }
 
-export function modelNamesSummary(
-  entry: ModelNamesEntry | undefined,
-  labels: {
-    renamed: (count: number) => string;
-    inReplies: (count: number) => string;
-    hidden: (count: number) => string;
-    hiddenAll: string;
-    none: string;
-  },
-): string {
+export interface ModelNamesCounts {
+  renamed: number;
+  inReplies: number;
+  hidden: number;
+  hidesAll: boolean;
+}
+
+export function modelNamesCounts(entry: ModelNamesEntry | undefined): ModelNamesCounts {
   const aliases = entry?.model_alias ?? [];
   const patterns = entry?.excluded_models ?? [];
-  const inReplies = aliases.filter((a) => a.force_mapping).length;
-  if (aliases.length === 0 && patterns.length === 0) return labels.none;
-  return [
-    aliases.length > 0 ? labels.renamed(aliases.length) : "",
-    inReplies > 0 ? labels.inReplies(inReplies) : "",
-    hidesAll(patterns) ? labels.hiddenAll : patterns.length > 0 ? labels.hidden(patterns.length) : "",
-  ]
-    .filter(Boolean)
-    .join(" · ");
+  return {
+    renamed: aliases.length,
+    inReplies: aliases.filter((a) => a.force_mapping).length,
+    hidden: patterns.length,
+    hidesAll: hidesAll(patterns),
+  };
 }
 
 export function modelNamesDraft(entry: ModelNamesEntry | undefined): {

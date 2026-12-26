@@ -14,15 +14,16 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
 	"text/template"
-	"time"
 
 	"github.com/stdotwork/pluxy/internal/buildinfo"
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/private"
+	"github.com/stdotwork/pluxy/internal/selfupdate"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
@@ -77,9 +78,16 @@ var newKinds = []newKind{
 			"go test tries the handler.",
 		}
 		if isBuiltinWord(p.Command) {
-			lines = append([]string{fmt.Sprintf("pluxy %s is one of pluxy's own commands, so the command is run with pluxy ext run %s %s.", p.Command, p.ID, p.Command)}, lines...)
+			lines[0] = fmt.Sprintf("pluxy %s is one of pluxy's own commands, so the command is run with pluxy ext run %s %s.", p.Command, p.ID, p.Command)
+			lines[1] = "pluxy ext commands lists it."
 		}
 		return lines
+	}},
+	{name: "card", goModule: true, next: func(p newPackage) []string {
+		return []string{
+			"Open Home to see " + p.Title + ", or run pluxy pieces home.card in another terminal.",
+			"go test checks the card against two failed requests in a fake core.",
+		}
 	}},
 }
 
@@ -160,8 +168,11 @@ func runExtNew(x *invocation) error {
 	var warnings []string
 	if kind.goModule {
 		if err := tidy(x.ctx, abs); err != nil {
-			warnings = append(warnings, err.Error(),
-				fmt.Sprintf("run go mod tidy in %s once Go can reach %s, or remove the folder and run pluxy ext new again with --sdk <pluxy's checkout root>", dir, sdkModule))
+			retry := fmt.Sprintf("keep the files in %s. Run go mod tidy there once Go and the dependencies are available.", dir)
+			if x.opts.sdk == "" {
+				retry += " To use a local pluxy checkout, first run go mod edit -replace " + sdkModule + "=/absolute/path/to/pluxy in that folder."
+			}
+			warnings = []string{err.Error(), retry}
 			if !x.json {
 				x.eprintf("pluxy: %s\npluxy: %s\n", warnings[0], warnings[1])
 			}
@@ -227,12 +238,11 @@ func goVersion() string {
 
 func (p *newPackage) useSDK(sdk string) error {
 	if sdk == "" {
-		_, commit, date := buildinfo.Get()
-		v, ok := pseudoVersion(commit, date)
-		if !ok {
-			return usageError{"this pluxy does not know the commit it was built from, so it cannot name the SDK version to build against: pass --sdk <pluxy's checkout root>"}
+		info, _ := debug.ReadBuildInfo()
+		p.SDKVersion = sdkVersion(buildinfo.ModuleVersion, info)
+		if p.SDKVersion == "" {
+			return usageError{"this pluxy does not know its Go module version: pass --sdk <pluxy's checkout root>"}
 		}
-		p.SDKVersion = v
 		return nil
 	}
 	abs, err := filepath.Abs(sdk)
@@ -252,14 +262,17 @@ func (p *newPackage) useSDK(sdk string) error {
 	return nil
 }
 
-var commitPattern = regexp.MustCompile(`^[0-9a-f]{12,}$`)
-
-func pseudoVersion(commit, date string) (string, bool) {
-	at, err := time.Parse(time.RFC3339, date)
-	if err != nil || !commitPattern.MatchString(commit) {
-		return "", false
+func sdkVersion(v string, info *debug.BuildInfo) string {
+	if v == "" && info != nil && info.Main.Path == sdkModule {
+		v = strings.TrimSuffix(info.Main.Version, "+dirty")
 	}
-	return "v0.0.0-" + at.UTC().Format("20060102150405") + "-" + commit[:12], true
+	if !strings.HasPrefix(v, "v0.") && !strings.HasPrefix(v, "v1.") {
+		return ""
+	}
+	if !selfupdate.ReleaseVersion(v[1:]) {
+		return ""
+	}
+	return v
 }
 
 func writePackage(kind newKind, p newPackage, dir string) error {

@@ -1,10 +1,18 @@
 import type { ToastInput, ToastTone } from "./base/toasts";
 import type { EventSignal } from "./events";
 import type { Host } from "./host";
+import { textMasker } from "./privacy";
+import { strings } from "./strings";
+
+const t = strings("notifications", {
+  hidden: "An extension has a notice",
+  hiddenWhy: "Names are hidden, and pluxy could not check this notice for them.",
+});
 
 export const NOTIFICATION_EVENT = "notification";
 
 export interface CoreNotification {
+  alert?: boolean;
   id: string;
   package: string;
   packageTitle?: string;
@@ -37,6 +45,7 @@ export function parseNotification(data: unknown): CoreNotification | undefined {
     return undefined;
   }
   return {
+    ...(d.alert === true && { alert: true }),
     id: d.id,
     package: d.package,
     packageTitle: optionalString(d.package_title),
@@ -50,6 +59,16 @@ export function parseNotification(data: unknown): CoreNotification | undefined {
 
 export function notificationToast(n: CoreNotification): ToastInput {
   return { kind: "note", tone: n.tone, title: n.title, body: n.body, source: n.packageTitle ?? n.package };
+}
+
+export function hiddenNotificationToast(
+  n: CoreNotification,
+  names: readonly string[] | undefined,
+): ToastInput {
+  const toast = notificationToast(n);
+  if (!names) return { ...toast, title: t("hidden"), body: t("hiddenWhy") };
+  const mask = textMasker(n.account ? [...names, n.account] : names);
+  return { ...toast, title: mask(toast.title), body: mask(toast.body) };
 }
 
 export interface NotificationFeed {
@@ -124,5 +143,15 @@ export function createNotificationFeed(options: {
     stop() {
       live = false;
     },
+  };
+}
+
+export const desktopAlerts = "desktop-alerts";
+
+export function showDesktopAlert(title: string, tag: string) {
+  const notification = new Notification("pluxy", { body: title, tag, silent: true });
+  notification.onclick = () => {
+    window.focus();
+    notification.close();
   };
 }

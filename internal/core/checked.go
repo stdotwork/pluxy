@@ -2,7 +2,6 @@ package core
 
 import (
 	"maps"
-	"path/filepath"
 	"sync"
 
 	"github.com/stdotwork/pluxy/internal/host"
@@ -18,7 +17,7 @@ type checkedStore struct {
 }
 
 func newCheckedStore(dir string) *checkedStore {
-	k := &checkedStore{file: stateFile{path: filepath.Join(dir, checkedFile), version: 1, what: "extension checks"}, tried: map[string]string{}}
+	k := &checkedStore{file: newStateFile[map[string]*host.Checked](dir, checkedFile, "extension checks", "pluxy checks the extensions again"), tried: map[string]string{}}
 	if !k.file.load(&k.known) || k.known == nil {
 		k.known = map[string]*host.Checked{}
 	}
@@ -28,7 +27,11 @@ func newCheckedStore(dir string) *checkedStore {
 func (k *checkedStore) get(path string) *host.Checked {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	return k.known[path]
+	check := k.known[path]
+	if !check.Current() {
+		return nil
+	}
+	return check
 }
 
 func (k *checkedStore) triedBefore(path, fingerprint string) bool {

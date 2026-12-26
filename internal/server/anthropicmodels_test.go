@@ -166,6 +166,7 @@ func TestAnthropicModelListFollowsTheModelsAPI(t *testing.T) {
 }
 
 func TestAnthropicModelListPages(t *testing.T) {
+	t.Parallel()
 	h := listedHandler(t, listedModels()...)
 	for _, c := range []struct {
 		query       string

@@ -10,7 +10,8 @@ import (
 )
 
 func Object(raw []byte) map[string]json.RawMessage {
-	members, ok := jsonscan.Object(raw)
+	var space [16]jsonscan.Member
+	members, ok := jsonscan.AppendObject(space[:0], raw)
 	if !ok {
 		return nil
 	}
@@ -18,7 +19,8 @@ func Object(raw []byte) map[string]json.RawMessage {
 }
 
 func DecodeObject(raw []byte, v any) (map[string]json.RawMessage, error) {
-	members, ok, err := jsonscan.UnmarshalObject(raw, v)
+	var space [16]jsonscan.Member
+	members, ok, err := jsonscan.UnmarshalObject(space[:0], raw, v)
 	if !ok {
 		return nil, err
 	}
@@ -26,7 +28,8 @@ func DecodeObject(raw []byte, v any) (map[string]json.RawMessage, error) {
 }
 
 func DecodeValidObject(raw []byte, v any) (map[string]json.RawMessage, error) {
-	members, ok, err := jsonscan.UnmarshalValidObject(raw, v)
+	var space [16]jsonscan.Member
+	members, ok, err := jsonscan.UnmarshalValidObject(space[:0], raw, v)
 	if !ok {
 		return nil, err
 	}
@@ -69,15 +72,21 @@ func Encode(m map[string]json.RawMessage) json.RawMessage {
 }
 
 func Origin(format, path string, m map[string]json.RawMessage, modelled []string, nested map[string]json.RawMessage) *llm.Origin {
-	rest := map[string]json.RawMessage{}
+	var rest map[string]json.RawMessage
+	keep := func(k string, v json.RawMessage) {
+		if rest == nil {
+			rest = map[string]json.RawMessage{}
+		}
+		rest[k] = v
+	}
 	for k, v := range m {
 		if !slices.Contains(modelled, k) {
-			rest[k] = v
+			keep(k, v)
 		}
 	}
 	for k, v := range nested {
 		if len(v) > 0 {
-			rest[k] = v
+			keep(k, v)
 		}
 	}
 	return &llm.Origin{Format: format, Path: path, Raw: Encode(rest)}

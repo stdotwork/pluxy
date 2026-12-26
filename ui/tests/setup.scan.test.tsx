@@ -2,9 +2,20 @@ import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { SetupPage } from "../kit/pages/setup";
 import { fakeWindow, restoreDom } from "./fakeDom";
-import { account, atStep, buttonIn, CLAUDE_CODE, CLAUDE_PICK, flush, screen, world } from "./setupWorld";
+import {
+  account,
+  atStep,
+  buttonIn,
+  CLAUDE_CODE,
+  CLAUDE_PICK,
+  flush,
+  hasButton,
+  screen,
+  world,
+} from "./setupWorld";
 
-const LOOKING = "Looking at this computer…";
+const LOOKING = "Looking for coding tools on this computer…";
+const NO_TOOL = { clients: [], accounts: [account("acc_1")], picks: [{ ...CLAUDE_PICK, installed: true }] };
 
 beforeEach(() => {
   Object.defineProperty(globalThis, "location", { configurable: true, value: { hash: "#/setup" } });
@@ -47,6 +58,7 @@ test("a scan that is already running as the page opens is not followed by anothe
 test("a first scan that fails says so with Look again, and stops saying it is looking", async () => {
   let fail = true;
   const w = world({
+    ...NO_TOOL,
     unscanned: true,
     reply: (c) =>
       c.path === "/setup/scan" && fail
@@ -66,15 +78,15 @@ test("a first scan that fails says so with Look again, and stops saying it is lo
   expect(m.text()).not.toContain("Could not look");
 });
 
-test("while the first scan runs Found says it is looking, reads every second, and shows what it found", async () => {
+test("while the first scan runs Tools says it is looking, reads every second, and shows what it found", async () => {
   jest.useFakeTimers();
-  const w = world({ unscanned: true, scanning: true, clients: [], picks: [CLAUDE_PICK] });
+  const w = world({ ...NO_TOOL, unscanned: true, scanning: true });
   const m = await w.mount(<SetupPage />);
   expect(m.text()).toContain(LOOKING);
   expect(w.sent("POST", "/setup/scan")).toHaveLength(0);
   expect(reads(w)).toBe(1);
-  expect(atStep(m.root)).toBe("found");
-  expect(buttonIn(screen(m.root), "Look again").disabled).toBe(true);
+  expect(atStep(m.root)).toBe("tools");
+  expect(hasButton(m.root, "Look again")).toBe(false);
   await advance(1000);
   expect(reads(w)).toBe(2);
   w.state.setup.scanning = false;
@@ -84,7 +96,7 @@ test("while the first scan runs Found says it is looking, reads every second, an
   expect(reads(w)).toBe(3);
   expect(m.text()).not.toContain(LOOKING);
   expect(screen(m.root).textContent).toContain("Claude Code");
-  expect(atStep(m.root)).toBe("found");
+  expect(atStep(m.root)).toBe("tools");
   await advance(3000);
   expect(reads(w)).toBe(3);
 });
@@ -114,13 +126,12 @@ test("the accounts are read again on focus and when the page is shown again", as
   const m = await w.mount(<SetupPage />);
   const before = w.sent("GET", "/accounts").length;
   expect(atStep(m.root)).toBe("accounts");
-  expect(screen(m.root).textContent).toContain("No account yet.");
+  expect(screen(m.root).textContent).not.toContain("1 account");
   w.state.accounts.push(account("acc_1"));
   fakeWindow().dispatch("focus");
   await flush();
   expect(w.sent("GET", "/accounts").length).toBe(before + 1);
   expect(screen(m.root).textContent).toContain("1 account");
-  expect(screen(m.root).textContent).not.toContain("No account yet.");
   m.document.dispatch("visibilitychange");
   await flush();
   expect(w.sent("GET", "/accounts").length).toBe(before + 2);

@@ -27,6 +27,8 @@ var (
 )
 
 type lentAccount struct {
+	Origin        string              `json:"origin,omitempty"`
+	Rotations     uint64              `json:"rotations,omitempty"`
 	ID            string              `json:"id"`
 	PublicID      string              `json:"public_id,omitempty"`
 	Extension     string              `json:"extension"`
@@ -36,6 +38,8 @@ type lentAccount struct {
 	Identity      map[string]string   `json:"identity,omitempty"`
 	Account       route.Account       `json:"account"`
 	Credential    protocol.Credential `json:"credential"`
+	IssuedAgo     *int64              `json:"issued_ago,omitempty"`
+	FromFile      bool                `json:"from_file,omitempty"`
 }
 
 type loan struct {
@@ -46,28 +50,50 @@ type loan struct {
 	key     *link.LentKey
 }
 
+type accessRule struct{ onlyFor, notFor []string }
+
+func ruleOf(a route.Account) accessRule { return accessRule{a.OnlyFor, a.NotFor} }
+
+func (r accessRule) same(o accessRule) bool {
+	return slices.Equal(r.onlyFor, o.onlyFor) && slices.Equal(r.notFor, o.notFor)
+}
+
+func (n loan) withRule(r accessRule) (loan, error) {
+	var a lentAccount
+	if err := json.Unmarshal(n.raw, &a); err != nil {
+		return n, err
+	}
+	a.Account.OnlyFor, a.Account.NotFor = r.onlyFor, r.notFor
+	raw, err := json.Marshal(a)
+	n.raw = raw
+	return n, err
+}
+
 type lender struct {
 	c    *Core
 	wake chan struct{}
 
-	loans   map[string]loan
-	notLent map[string]string
-	failing map[string]string
-	retry   map[string]time.Time
-	sent    []json.RawMessage
-	kept    []string
-	keys    []link.LentKey
+	loans    map[string]loan
+	rules    map[string]accessRule
+	notLent  map[string]string
+	failing  map[string]string
+	retry    map[string]time.Time
+	renewing map[string]bool
+	sent     []json.RawMessage
+	kept     []string
+	keys     []link.LentKey
 
 	mu      sync.Mutex
 	view    []management.LentAccount
 	lent    map[string]string
 	asked   map[string]time.Time
 	pending map[string]bool
+	renewed map[string]bool
 	ready   chan struct{}
 }
 
 func newLender(c *Core) *lender {
-	return &lender{c: c, wake: make(chan struct{}, 1), view: []management.LentAccount{}, loans: map[string]loan{}, notLent: map[string]string{}, failing: map[string]string{}, retry: map[string]time.Time{}, asked: map[string]time.Time{}, pending: map[string]bool{}, ready: make(chan struct{})}
+	return &lender{c: c, wake: make(chan struct{}, 1), view: []management.LentAccount{}, lent: map[string]string{}, loans: map[string]loan{}, rules: map[string]accessRule{}, notLent: map[string]string{}, failing: map[string]string{}, retry: map[string]time.Time{}, renewing: map[string]bool{}, asked: map[string]time.Time{}, pending: map[string]bool{}, renewed: map[string]bool{}, ready: make(chan struct{})}
 }
 
 func (l *lender) awaitFirstPass(most time.Duration) bool {
@@ -122,6 +148,31 @@ func (l *lender) takeAsked() map[string]bool {
 	return out
 }
 
+func (l *lender) renew(ctx context.Context, rec cred.Record) {
+	l.renewing[rec.ID] = true
+	l.c.bgWG.Go(func() {
+		renewed := l.c.creds.Rejected(ctx, rec.ID, rec.Version)
+		l.mu.Lock()
+		l.renewed[rec.ID] = renewed
+		l.mu.Unlock()
+		l.poke()
+	})
+}
+
+func (l *lender) takeRenewed() {
+	l.mu.Lock()
+	ended := l.renewed
+	l.renewed = map[string]bool{}
+	l.mu.Unlock()
+	for id, renewed := range ended {
+		delete(l.renewing, id)
+		if !renewed {
+			delete(l.loans, id)
+			delete(l.retry, id)
+		}
+	}
+}
+
 func (l *lender) run(ctx context.Context) {
 	t := time.NewTimer(time.Hour)
 	defer t.Stop()
@@ -150,6 +201,7 @@ func (l *lender) pass(ctx context.Context) time.Duration {
 	now := time.Now()
 	next := now.Add(time.Hour)
 	defer l.publish()
+	l.takeRenewed()
 	if !creds.Sharing() {
 		clear(l.loans)
 		clear(l.notLent)
@@ -184,16 +236,10 @@ func (l *lender) pass(ctx context.Context) time.Duration {
 			}
 			continue
 		}
-		if asked[rec.ID] {
-			if _, lent := l.loans[rec.ID]; lent {
-				if creds.Rejected(ctx, rec.ID, rec.Version) {
-					continue
-				}
-				delete(l.loans, rec.ID)
-				delete(l.retry, rec.ID)
-			}
-		}
 		cur, has := l.loans[rec.ID]
+		if has && asked[rec.ID] && !l.renewing[rec.ID] {
+			l.renew(ctx, rec)
+		}
 		if has && cur.version == rec.Version && !l.due(cur, now) {
 			next = earliest(next, relendAt(cur))
 			continue
@@ -208,11 +254,18 @@ func (l *lender) pass(ctx context.Context) time.Duration {
 			l.refuse(rec, e.Message)
 			continue
 		case e != nil:
-			log.Printf("link: account %s: the home could not make a lease for its devices: %s", route.LogName(rec.ID, rec.Name()), e.Message)
+			log.Printf("link: account %s: your home could not make a lease for its devices: %s", route.LogName(rec.ID, rec.Name()), e.Message)
 			delete(l.notLent, rec.ID)
 			l.failing[rec.ID] = e.Message
 			l.retry[rec.ID] = now.Add(relendRetry)
 			next = earliest(next, l.retry[rec.ID])
+			if rule := ruleOf(rec.Account); has && !rule.same(l.rules[rec.ID]) {
+				if held, err := cur.withRule(rule); err == nil {
+					l.loans[rec.ID], l.rules[rec.ID] = held, rule
+				} else {
+					delete(l.loans, rec.ID)
+				}
+			}
 			continue
 		}
 		acct := rec.Account
@@ -230,7 +283,7 @@ func (l *lender) pass(ctx context.Context) time.Duration {
 		if link.LongLived(lease.Kind, lease.ExpiresAt, now) {
 			got.key = &link.LentKey{ID: rec.ID, Extension: rec.Extension, Name: rec.Name(), Kind: lease.Kind, ExpiresAt: lease.ExpiresAt, Print: link.Fingerprint(*lease)}
 		}
-		l.loans[rec.ID] = got
+		l.loans[rec.ID], l.rules[rec.ID] = got, ruleOf(rec.Account)
 		delete(l.retry, rec.ID)
 		if l.due(got, now) {
 			l.retry[rec.ID] = now.Add(relendRetry)
@@ -242,6 +295,7 @@ func (l *lender) pass(ctx context.Context) time.Duration {
 			delete(l.loans, id)
 		}
 	}
+	maps.DeleteFunc(l.rules, func(id string, _ accessRule) bool { return !seen[id] })
 	for id := range l.notLent {
 		if !seen[id] {
 			delete(l.notLent, id)
@@ -298,11 +352,22 @@ func (l *lender) lease(ctx context.Context, rec cred.Record) (*protocol.Credenti
 	return g.Lease(ctx, protocol.Account{ID: rec.ID, Settings: a.Settings, Credential: &c, ProxyURL: a.ProxyURL, Headers: a.Headers, Timeouts: a.Timeouts})
 }
 
+func (l *lender) ruled() []string {
+	out := []string{}
+	for _, r := range l.c.creds.Records() {
+		if r.Home == "" && len(r.Account.OnlyFor)+len(r.Account.NotFor) > 0 {
+			out = append(out, r.ID)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 func (l *lender) publish() {
 	view := []management.LentAccount{}
 	out := make([]json.RawMessage, 0, len(l.loans))
 	keys := []link.LentKey{}
-	publics := map[string]string{}
+	publics := l.lentPublicIDs()
 	size := 0
 	for id := range l.failing {
 		size += len(id) + 3
@@ -310,7 +375,7 @@ func (l *lender) publish() {
 	for _, id := range slices.Sorted(maps.Keys(l.loans)) {
 		raw := l.loans[id].raw
 		if size += len(raw) + 1; size > link.MaxLent || len(out) >= link.MaxLentAccounts {
-			view = append(view, management.LentAccount{ID: id, Why: "the home lends more accounts than one message to a device holds"})
+			view = append(view, management.LentAccount{ID: id, Why: "your home lends more accounts than one message to a device holds"})
 			continue
 		}
 		out = append(out, raw)
@@ -328,9 +393,11 @@ func (l *lender) publish() {
 	kept := []string{}
 	for _, id := range slices.Sorted(maps.Keys(l.failing)) {
 		if _, lent := l.loans[id]; !lent {
-			kept = append(kept, id)
+			if l.knowsRule(id) {
+				kept = append(kept, id)
+			}
 			publics[l.c.state.PublicID(id)] = id
-			view = append(view, management.LentAccount{ID: id, Why: "the home could not make a lease of it yet: " + l.failing[id]})
+			view = append(view, management.LentAccount{ID: id, Why: "your home could not make a lease of it yet: " + l.failing[id]})
 		}
 	}
 	slices.SortStableFunc(view, func(a, b management.LentAccount) int { return strings.Compare(a.ID, b.ID) })
@@ -347,12 +414,21 @@ func (l *lender) publish() {
 	if viewChanged {
 		l.c.publishLinkChange(management.EventDevicesChanged)
 	}
+	l.c.home.Ruled(l.ruled())
 	same := func(a, b json.RawMessage) bool { return bytes.Equal(a, b) }
 	if l.sent != nil && slices.EqualFunc(out, l.sent, same) && slices.Equal(kept, l.kept) && slices.Equal(keys, l.keys) {
 		return
 	}
+	l.mu.Lock()
 	l.sent, l.kept, l.keys = out, kept, keys
+	l.mu.Unlock()
 	l.c.home.Lend(out, kept, keys)
+}
+
+func (l *lender) knowsRule(id string) bool {
+	lent, known := l.rules[id]
+	rec, ok := l.c.creds.Record(id)
+	return !known || !ok || lent.same(ruleOf(rec.Account))
 }
 
 func (l *lender) accounts() []management.LentAccount {

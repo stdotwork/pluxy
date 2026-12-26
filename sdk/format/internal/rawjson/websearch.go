@@ -1,9 +1,7 @@
 package rawjson
 
 import (
-	"bytes"
 	"encoding/json"
-	"slices"
 
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -51,258 +49,78 @@ type WebSearchCarried struct {
 }
 
 func WebSearchLosses(t llm.Tool, fallbackPath, target string, carried WebSearchCarried) []llm.Loss {
-	p := fallbackPath
-	if t.Origin != nil && t.Origin.Path != "" {
-		p = t.Origin.Path
-	}
-	detail := "no place for it in " + target + " web search"
-	var losses []llm.Loss
-	lose := func(path string) {
-		losses = append(losses, llm.Loss{Kind: llm.LossDropped, Path: path, Detail: detail})
-	}
-
-	if t.Origin != nil && len(t.Origin.Raw) > 0 {
-		if m := Object(t.Origin.Raw); m != nil {
-			switch t.Origin.Format {
-			case llm.FormatAnthropicMessages:
-				for _, k := range sortedKeys(m) {
-					v := m[k]
-					if isNullValue(v) {
-						continue
-					}
-					switch k {
-					case "type", "name":
-					case "max_uses":
-						if !carried.MaxUses {
-							lose(Join(p, k))
-						}
-					case "allowed_domains":
-						if !isEmptyArray(v) && !carried.AllowedDomains {
-							lose(Join(p, k))
-						}
-					case "blocked_domains":
-						if !isEmptyArray(v) && !carried.BlockedDomains {
-							lose(Join(p, k))
-						}
-					case "user_location":
-						if !carried.UserLocation {
-							lose(Join(p, k))
-						} else if !carried.RawUserLocation {
-							losses = append(losses, userLocationExtraLosses(v, Join(p, k), detail, false)...)
-						}
-					default:
-						lose(Join(p, k))
-					}
-				}
-				return losses
-			case llm.FormatOpenAIResponses:
-				for _, k := range sortedKeys(m) {
-					v := m[k]
-					if isNullValue(v) {
-						continue
-					}
-					switch k {
-					case "type", "name":
-					case "external_web_access":
-						var b bool
-						if json.Unmarshal(v, &b) != nil || !b {
-							lose(Join(p, k))
-						}
-					case "max_uses":
-						if !carried.MaxUses {
-							lose(Join(p, k))
-						}
-					case "search_context_size":
-						if !isEmptyString(v) && !carried.SearchContextSize {
-							lose(Join(p, k))
-						}
-					case "filters":
-						fm := Object(v)
-						if fm == nil {
-							lose(Join(p, k))
-							continue
-						}
-						fp := Join(p, k)
-						for _, fk := range sortedKeys(fm) {
-							fv := fm[fk]
-							if isNullValue(fv) {
-								continue
-							}
-							switch fk {
-							case "allowed_domains":
-								if !isEmptyArray(fv) && !carried.AllowedDomains {
-									lose(Join(fp, fk))
-								}
-							case "blocked_domains":
-								if !isEmptyArray(fv) && !carried.BlockedDomains {
-									lose(Join(fp, fk))
-								}
-							default:
-								lose(Join(fp, fk))
-							}
-						}
-					case "user_location":
-						if !carried.UserLocation {
-							lose(Join(p, k))
-						} else if !carried.RawUserLocation {
-							losses = append(losses, userLocationExtraLosses(v, Join(p, k), detail, false)...)
-						}
-					default:
-						lose(Join(p, k))
-					}
-				}
-				return losses
-			case llm.FormatOpenAIChat:
-				for _, k := range sortedKeys(m) {
-					v := m[k]
-					if isNullValue(v) {
-						continue
-					}
-					switch k {
-					case "search_context_size":
-						if !isEmptyString(v) && !carried.SearchContextSize {
-							lose(Join(p, k))
-						}
-					case "user_location":
-						if !carried.UserLocation {
-							lose(Join(p, k))
-						} else if !carried.RawUserLocation {
-							losses = append(losses, userLocationExtraLosses(v, Join(p, k), detail, true)...)
-						}
-					default:
-						lose(Join(p, k))
-					}
-				}
-				return losses
-			case llm.FormatGeminiGenerate:
-				for _, k := range sortedKeys(m) {
-					v := m[k]
-					if isNullValue(v) {
-						continue
-					}
-					if k == "googleSearch" {
-						gm := Object(v)
-						if gm == nil {
-							lose(p)
-							continue
-						}
-						for _, gk := range sortedKeys(gm) {
-							if !isNullValue(gm[gk]) {
-								lose(Join(p, gk))
-							}
-						}
-						continue
-					}
-					lose(Join(p, k))
-				}
-				return losses
-			}
-		}
-	}
-
-	if ws := t.WebSearch; ws != nil {
-		if ws.MaxUses != nil && !carried.MaxUses {
-			lose(Join(p, "max_uses"))
-		}
-		if len(ws.AllowedDomains) > 0 && !carried.AllowedDomains {
-			lose(Join(p, "allowed_domains"))
-		}
-		if len(ws.BlockedDomains) > 0 && !carried.BlockedDomains {
-			lose(Join(p, "blocked_domains"))
-		}
-		if ws.UserLocation != nil && !carried.UserLocation {
-			lose(Join(p, "user_location"))
-		} else if ws.UserLocation != nil && !carried.RawUserLocation {
-			if ws.UserLocation.Type != "" && ws.UserLocation.Type != "approximate" {
-				lose(Join(p, "user_location.type"))
-			}
-			if ws.UserLocation.Country != "" && !IsCountryCode(ws.UserLocation.Country) {
-				lose(Join(p, "user_location.country"))
-			}
-		}
-		if ws.SearchContextSize != "" && !carried.SearchContextSize {
-			lose(Join(p, "search_context_size"))
-		}
-	}
-	return losses
+	p := toolPath(t, fallbackPath)
+	return toolLosses(target+" web search", webSearchLost(t, p, carried))
 }
 
-func userLocationExtraLosses(raw json.RawMessage, locPath, detail string, allowApprox bool) []llm.Loss {
-	m := Object(raw)
-	if m == nil {
+func webSearchLost(t llm.Tool, p string, carried WebSearchCarried) []string {
+	location := func(rules fieldRules) fieldRule {
+		return func(v json.RawMessage, path string) []string {
+			switch m := Object(v); {
+			case !carried.UserLocation:
+				return []string{path}
+			case carried.RawUserLocation || m == nil:
+				return nil
+			default:
+				return rules.lost(m, path)
+			}
+		}
+	}
+	place := fieldRules{"country": keptIfString(isCountryOrEmpty), "city": kept, "region": kept, "timezone": kept}
+	flatPlace := place.with("type", keptIfString(isApproximateOrEmpty))
+	domains := fieldRules{
+		"allowed_domains": keptIf(carried.AllowedDomains, isEmptyArray),
+		"blocked_domains": keptIf(carried.BlockedDomains, isEmptyArray),
+	}
+	contextSize := keptIf(carried.SearchContextSize, isEmptyString)
+	if m, format := originObject(t); m != nil {
+		switch format {
+		case llm.FormatAnthropicMessages:
+			return fieldRules{
+				"type": kept, "name": kept,
+				"max_uses":        keptIf(carried.MaxUses, never),
+				"allowed_domains": domains["allowed_domains"],
+				"blocked_domains": domains["blocked_domains"],
+				"user_location":   location(flatPlace),
+			}.lost(m, p)
+		case llm.FormatOpenAIResponses:
+			return fieldRules{
+				"type": kept, "name": kept,
+				"external_web_access": keptIf(false, isTrue),
+				"max_uses":            keptIf(carried.MaxUses, never),
+				"search_context_size": contextSize,
+				"filters":             domains.object,
+				"user_location":       location(flatPlace),
+			}.lost(m, p)
+		case llm.FormatOpenAIChat:
+			return fieldRules{
+				"search_context_size": contextSize,
+				"user_location":       location(flatPlace.with("approximate", place.object)),
+			}.lost(m, p)
+		case llm.FormatGeminiGenerate:
+			return fieldRules{"googleSearch": fieldsAt(p)}.lost(m, p)
+		}
+	}
+
+	ws := t.WebSearch
+	if ws == nil {
 		return nil
 	}
-	var losses []llm.Loss
-	for _, k := range sortedKeys(m) {
-		v := m[k]
-		if isNullValue(v) {
-			continue
-		}
-		switch k {
-		case "type":
-			var s string
-			if json.Unmarshal(v, &s) != nil || (s != "" && s != "approximate") {
-				losses = append(losses, llm.Loss{Kind: llm.LossDropped, Path: Join(locPath, k), Detail: detail})
-			}
-		case "country":
-			var s string
-			if json.Unmarshal(v, &s) != nil || (s != "" && !IsCountryCode(s)) {
-				losses = append(losses, llm.Loss{Kind: llm.LossDropped, Path: Join(locPath, k), Detail: detail})
-			}
-		case "city", "region", "timezone":
-		case "approximate":
-			if !allowApprox {
-				losses = append(losses, llm.Loss{Kind: llm.LossDropped, Path: Join(locPath, k), Detail: detail})
-				continue
-			}
-			am := Object(v)
-			if am == nil {
-				losses = append(losses, llm.Loss{Kind: llm.LossDropped, Path: Join(locPath, k), Detail: detail})
-				continue
-			}
-			ap := Join(locPath, k)
-			for _, ak := range sortedKeys(am) {
-				if isNullValue(am[ak]) {
-					continue
-				}
-				switch ak {
-				case "country":
-					var s string
-					if json.Unmarshal(am[ak], &s) != nil || (s != "" && !IsCountryCode(s)) {
-						losses = append(losses, llm.Loss{Kind: llm.LossDropped, Path: Join(ap, ak), Detail: detail})
-					}
-				case "city", "region", "timezone":
-				default:
-					losses = append(losses, llm.Loss{Kind: llm.LossDropped, Path: Join(ap, ak), Detail: detail})
-				}
-			}
-		default:
-			losses = append(losses, llm.Loss{Kind: llm.LossDropped, Path: Join(locPath, k), Detail: detail})
+	var lost []string
+	lose := func(is bool, field string) {
+		if is {
+			lost = append(lost, Join(p, field))
 		}
 	}
-	return losses
-}
-
-func sortedKeys(m map[string]json.RawMessage) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
+	lose(ws.MaxUses != nil && !carried.MaxUses, "max_uses")
+	lose(len(ws.AllowedDomains) > 0 && !carried.AllowedDomains, "allowed_domains")
+	lose(len(ws.BlockedDomains) > 0 && !carried.BlockedDomains, "blocked_domains")
+	if l := ws.UserLocation; l != nil {
+		lose(!carried.UserLocation, "user_location")
+		reads := carried.UserLocation && !carried.RawUserLocation
+		lose(reads && !isApproximateOrEmpty(l.Type), "user_location.type")
+		lose(reads && !isCountryOrEmpty(l.Country), "user_location.country")
 	}
-	slices.Sort(keys)
-	return keys
-}
-
-func isNullValue(raw json.RawMessage) bool {
-	t := bytes.TrimSpace(raw)
-	return len(t) == 0 || bytes.Equal(t, []byte("null"))
-}
-
-func isEmptyArray(raw json.RawMessage) bool {
-	var a []json.RawMessage
-	return json.Unmarshal(raw, &a) == nil && len(a) == 0
-}
-
-func isEmptyString(raw json.RawMessage) bool {
-	var s string
-	return json.Unmarshal(raw, &s) == nil && s == ""
+	lose(ws.SearchContextSize != "" && !carried.SearchContextSize, "search_context_size")
+	return lost
 }

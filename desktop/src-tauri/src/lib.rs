@@ -9,6 +9,8 @@ include!(concat!(env!("OUT_DIR"), "/build_receipt.rs"));
 pub static PLUXY_TEST_BUILD: [u8; 31] = *b"PLUXY_TEST_BUILD_DO_NOT_RELEASE";
 
 pub mod access;
+#[cfg(any(target_os = "linux", windows))]
+mod alerts;
 mod archive;
 pub mod artifact;
 pub mod background;
@@ -24,6 +26,7 @@ pub mod conn;
 #[cfg(native_stack)]
 mod core_aliases;
 mod core_events;
+mod core_identity;
 mod core_updates;
 pub mod cores;
 pub mod device;
@@ -37,15 +40,22 @@ pub mod environments;
 pub mod export;
 pub(crate) mod format_chars;
 pub mod instance;
+mod kept_connection;
 pub mod kept_key;
 mod key_entry;
 #[cfg(native_stack)]
 pub mod launcher;
+mod local_core;
 mod log_lines;
 pub mod managed;
 #[cfg(feature = "native-test")]
 mod native_test;
 pub mod notes;
+#[cfg(target_os = "linux")]
+mod notify;
+#[cfg(windows)]
+#[path = "notify_windows.rs"]
+mod notify;
 #[cfg_attr(not(native_stack), allow(dead_code))]
 mod owned;
 #[cfg(windows)]
@@ -61,6 +71,8 @@ mod private_macos;
 mod private_windows;
 #[cfg_attr(not(native_stack), allow(dead_code))]
 pub mod program;
+#[cfg(target_os = "linux")]
+mod quick;
 pub mod recovery;
 pub mod release;
 #[cfg(debug_assertions)]
@@ -120,6 +132,7 @@ pub const MAIN: &str = "main";
 struct App {
     startup: Mutex<(startup::Store, startup::Preferences)>,
     conn: Shared,
+    other_core: AtomicBool,
     core_change: Mutex<Option<core_updates::Pending>>,
     #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
     confirmations: Mutex<confirmation::Confirmations>,
@@ -150,6 +163,7 @@ struct App {
     tray: tray::Tray,
     window: Mutex<window::Store>,
     appearance: Mutex<Option<Appearance>>,
+    wanted_page: Mutex<Option<&'static str>>,
     quitting: AtomicBool,
     key_entry_open: AtomicBool,
     key_entry_after: Mutex<Option<std::time::Instant>>,
@@ -204,28 +218,71 @@ fn show_status(app: &AppHandle, v: &View) {
     tray::show(app, v.clone());
 }
 
-fn settle_kept_key_after_window(app: &AppHandle) {
-    if !app.state::<App>().conn.grab().keyring_pending() {
-        return;
-    }
+fn settle_after_window(app: &AppHandle) {
+    let unsettled = app.state::<App>().conn.grab().unsettled();
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let st = app.state::<App>();
-        let (v, plan) = loop {
-            match st.conn.long_viewed_waiting(
-                std::time::Duration::from_secs(60),
-                Connection::settle_keyring_at_start,
-            ) {
-                Ok(((), v, plan)) => break (v, plan),
-                Err(_) if st.conn.stopping() => return,
-                Err(e) => eprintln!("pluxy-app: the kept management key waits: {e}"),
-            }
-        };
-        recovery::schedule(app.clone(), plan);
-        show_status(&app, &v);
-        show_keyring_notices(&app);
-        let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
+        if unsettled && !settle(&app) {
+            return;
+        }
+        apply_install_choices(&app);
     });
+}
+
+fn settle(app: &AppHandle) -> bool {
+    let st = app.state::<App>();
+    let (v, plan) = loop {
+        match st.conn.long_viewed_waiting(
+            std::time::Duration::from_secs(60),
+            Connection::settle_at_start,
+        ) {
+            Ok(((), v, plan)) => break (v, plan),
+            Err(_) if st.conn.stopping() => return false,
+            Err(e) => eprintln!("pluxy-app: connecting to pluxy waits: {e}"),
+        }
+    };
+    #[cfg(feature = "native-test")]
+    native_test::hold_for_early_exit();
+    recovery::schedule(app.clone(), plan);
+    if let Some(pid) = st.conn.grab().core_pid() {
+        eprintln!("pluxy-app: core started, pid {pid}");
+    }
+    show_status(app, &v);
+    show_keyring_notices(app);
+    let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
+    true
+}
+
+fn apply_install_choices(app: &AppHandle) {
+    let Ok((applied, v)) = long_conn_viewed(app, |c| c.apply_install_choices()) else {
+        return;
+    };
+    match applied {
+        Ok(conn::InstallChoicesApplied::Nothing) => return,
+        Ok(conn::InstallChoicesApplied::KeptRunning) => {}
+        Ok(conn::InstallChoicesApplied::Waiting { config, tell }) => {
+            let text = background_waits(config.as_deref());
+            eprintln!("pluxy-app: {text}");
+            if tell {
+                #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
+                confirmation::ui_notice(app, confirmation::escape_format_characters(&text));
+            }
+        }
+        Err(e) => {
+            eprintln!("pluxy-app: keeping pluxy running as the setup asked: {e}")
+        }
+    }
+    show_status(app, &v);
+    let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
+}
+
+fn follow_other_core(app: &AppHandle) {
+    let st = app.state::<App>();
+    let view = st.conn.read();
+    if st.other_core.swap(view.other_core, Ordering::SeqCst) != view.other_core {
+        show_status(app, &view);
+        let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
+    }
 }
 
 fn background_waits(config: Option<&str>) -> String {
@@ -278,19 +335,24 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
         w.show()?;
         return w.set_focus();
     }
-    let saved = app.state::<App>().window.lock().unwrap().prefs.geometry;
-    let (width, height, place) = window::opening(app, saved);
+    let prefs = app.state::<App>().window.lock().unwrap().prefs;
+    let (width, height, place) = window::opening(app, prefs.geometry);
     let mut builder = WindowBuilder::new(app, WINDOW)
         .title(DISPLAY_NAME)
+        .maximized(prefs.maximized && cfg!(not(target_os = "linux")))
         .inner_size(width, height)
         .min_inner_size(window::MIN_SIZE.0, window::MIN_SIZE.1);
     if let Some((x, y)) = place {
         builder = builder.position(x, y);
     }
     let w = builder.build()?;
+    let [red, green, blue] = window::first_colour(prefs.backdrop, system_is_dark(&w));
+    let page = tauri::window::Color(red, green, blue, 255);
+    let _ = w.set_background_color(Some(page));
     let size = w.inner_size()?.to_logical::<f64>(w.scale_factor()?);
     let handle = app.clone();
     let main = WebviewBuilder::new(MAIN, WebviewUrl::App("index.html".into()))
+        .background_color(page)
         .auto_resize()
         .on_navigation(is_app_url)
         .on_new_window(move |url, _| {
@@ -300,10 +362,47 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
         .on_page_load(|wv, p| {
             if p.event() == PageLoadEvent::Started {
                 close_pages(wv.app_handle());
+            } else {
+                let wanted = wv
+                    .app_handle()
+                    .state::<App>()
+                    .wanted_page
+                    .lock()
+                    .unwrap()
+                    .take();
+                if let Some(page) = wanted {
+                    go_to(&wv, page);
+                }
             }
         });
     w.add_child(main, LogicalPosition::new(0.0, 0.0), size)?;
+    if prefs.maximized && cfg!(target_os = "linux") {
+        w.maximize()?;
+    }
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn system_is_dark(_: &Window) -> bool {
+    confirmation::prefers_dark()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn system_is_dark(w: &Window) -> bool {
+    w.theme().is_ok_and(|t| t == tauri::Theme::Dark)
+}
+
+fn go_to(main: &Webview, page: &str) {
+    let _ = main.eval(format!("location.hash = {}", serde_json::Value::from(page)));
+}
+
+pub(crate) fn open_window_at(app: &AppHandle, page: &'static str) -> tauri::Result<()> {
+    if let Some(main) = app.get_webview(MAIN) {
+        go_to(&main, page);
+    } else {
+        *app.state::<App>().wanted_page.lock().unwrap() = Some(page);
+    }
+    open_window(app)
 }
 
 fn close_pages(app: &AppHandle) {
@@ -403,12 +502,13 @@ fn stop_owned(st: &App) {
 }
 
 fn remember_window(app: &AppHandle) {
-    let now = app.get_window(WINDOW).and_then(|w| window::current(&w));
     let st = app.state::<App>();
-    let mut store = st.window.lock().unwrap();
-    if now.is_some() {
-        store.prefs.geometry = now;
+    let mut prefs = st.window.lock().unwrap().prefs;
+    if let Some(w) = app.get_window(WINDOW) {
+        window::note(&w, &mut prefs);
     }
+    let mut store = st.window.lock().unwrap();
+    store.prefs = prefs;
     if let Err(e) = store.save() {
         eprintln!("pluxy-app: {e}");
     }
@@ -474,6 +574,7 @@ fn window_view(app: &AppHandle) -> window::View {
     let prefs = app.state::<App>().window.lock().unwrap().prefs;
     window::View {
         close_behavior: prefs.close_behavior,
+        notifications: cfg!(any(target_os = "linux", windows)).then_some(prefs.notifications),
         tray: tray::usable(app).is_ok(),
         ask_without_tray: prefs.ask_without_tray,
     }
@@ -588,6 +689,22 @@ async fn window_set(
         store.prefs.close_behavior = close_behavior;
         if let Err(e) = store.save() {
             store.prefs.close_behavior = before;
+            return Err(e);
+        }
+    }
+    Ok(window_view(app))
+}
+
+#[tauri::command]
+async fn notifications_set(webview: Webview, on: bool) -> Result<window::View, String> {
+    trusted(&webview)?;
+    let app = webview.app_handle();
+    {
+        let st = app.state::<App>();
+        let mut store = st.window.lock().unwrap();
+        let before = std::mem::replace(&mut store.prefs.notifications, on);
+        if let Err(e) = store.save() {
+            store.prefs.notifications = before;
             return Err(e);
         }
     }
@@ -795,6 +912,11 @@ async fn core_start(webview: Webview) -> Result<View, String> {
 }
 
 #[tauri::command]
+async fn core_repair(webview: Webview) -> Result<View, String> {
+    with_conn(&webview, |c| c.repair_core()).await
+}
+
+#[tauri::command]
 async fn core_restart(webview: Webview) -> Result<View, String> {
     with_conn(&webview, |c| c.restart_core()).await
 }
@@ -812,6 +934,45 @@ struct KeyEntryResult {
 
 #[tauri::command]
 async fn key_entry(webview: Webview, change: Option<Change>) -> Result<KeyEntryResult, String> {
+    native_key_entry(webview, move |conn, held, route, ask| {
+        conn::enter_key_planned(conn, held, change, route, ask)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn view_home(
+    webview: Webview,
+    address: String,
+    id: String,
+    name: String,
+) -> Result<KeyEntryResult, String> {
+    let app = webview.app_handle().clone();
+    native_key_entry(webview, move |conn, held, _, ask| {
+        let recover = |plan| recovery::schedule(app, plan);
+        conn::show_home_planned(conn, held, &address, &id, &name, recover, ask)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn view_device(webview: Webview) -> Result<View, String> {
+    with_conn(&webview, |c| c.show_device()).await
+}
+
+type KeyAsk<'a> = &'a mut dyn FnMut(String, bool) -> Result<Option<(String, bool)>, String>;
+
+async fn native_key_entry(
+    webview: Webview,
+    enter: impl FnOnce(
+            &conn::Shared,
+            &conn::Held,
+            fn(conn::KeyTarget) -> Result<conn::KeyTarget, String>,
+            KeyAsk<'_>,
+        ) -> (conn::Entry, View, conn::RecoveryPlan)
+        + Send
+        + 'static,
+) -> Result<KeyEntryResult, String> {
     trusted(&webview)?;
     let app = webview.app_handle().clone();
     if app
@@ -833,19 +994,23 @@ async fn key_entry(webview: Webview, change: Option<Change>) -> Result<KeyEntryR
         }
         let _pending = Pending(app.clone());
         let st = app.state::<App>();
-        let route = conn::KeyTarget::route;
-        let (entry, mut connection, plan) =
-            conn::enter_key_planned(&st.conn, &st.held_key, change, route, |summary, trust| {
-                if let Some(after) = *st.key_entry_after.lock().unwrap() {
-                    std::thread::sleep(after.saturating_duration_since(std::time::Instant::now()));
-                }
-                let input = key_entry::request(&app, summary, trust).map_err(String::from)?;
-                if input.is_none() {
-                    *st.key_entry_after.lock().unwrap() =
-                        Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
-                }
-                Ok(input.map(|i| (i.key.as_str().to_owned(), i.remember)))
-            });
+        let mut ask = |summary: String, trust: bool| {
+            if let Some(after) = *st.key_entry_after.lock().unwrap() {
+                std::thread::sleep(after.saturating_duration_since(std::time::Instant::now()));
+            }
+            let input = key_entry::request(&app, summary, trust).map_err(String::from)?;
+            if input.is_none() {
+                *st.key_entry_after.lock().unwrap() =
+                    Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
+            }
+            Ok(input.map(|i| (i.key.as_str().to_owned(), i.remember)))
+        };
+        let route = if privacy_file(&app).map_or(true, |f| privacy::load(&f)) {
+            conn::KeyTarget::route_with_names_hidden
+        } else {
+            conn::KeyTarget::route
+        };
+        let (entry, mut connection, plan) = enter(&st.conn, &st.held_key, route, &mut ask);
         recovery::schedule(app.clone(), plan);
         let status = match entry {
             conn::Entry::SignedIn => "signed_in",
@@ -896,10 +1061,13 @@ async fn certificate_choose(webview: Webview) -> Result<Option<String>, String> 
 }
 
 #[tauri::command]
-async fn sign_out(webview: Webview) -> Result<View, String> {
+async fn sign_out(webview: Webview, core: Option<String>) -> Result<View, String> {
     trusted(&webview)?;
     webview.app_handle().state::<App>().held_key.drop_key();
-    with_conn(&webview, |c| c.sign_out()).await
+    with_conn(&webview, move |c| {
+        c.sign_out_of(core.as_deref()).map(|_| ())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -921,19 +1089,23 @@ async fn core_call(
         return Ok(client::Reply::failed(
             403,
             "native_only",
-            "the management key is rotated only by the app itself: use Replace key in Settings › Keys & access",
+            "the management key is rotated only by the app itself: use Replace key in Settings › Access",
         ));
     }
-    let caller = match state.conn.grab().caller().for_core(core.as_deref()) {
+    let caller = match state.conn.grab().caller().for_page(core.as_deref()) {
         Ok(caller) => caller,
         Err(refused) => return Ok(refused),
     };
+    let from = caller.base().map(str::to_owned);
     let app = webview.app_handle().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let reply =
             caller.call_if_or_retry(&method, &path, body.as_ref(), if_match.as_deref(), || {
                 app.state::<App>().conn.grab().caller()
             });
+        if reply.status == 0 || reply.status == 401 {
+            follow_other_core(&app);
+        }
         if reply.status == 200 && method.eq_ignore_ascii_case("PATCH") && path == "/settings" {
             if let Some(body) = reply.body.as_ref() {
                 let pending = body
@@ -943,13 +1115,9 @@ async fn core_call(
                 if !pending {
                     if let Some(listen) = body.get("listen").and_then(Value::as_str) {
                         let st = app.state::<App>();
-                        let moved = {
-                            let mut conn = st.conn.grab();
-                            match conn.follow_listen(listen) {
-                                Ok(true) => Some(conn.view()),
-                                _ => None,
-                            }
-                        };
+                        let moved = from
+                            .as_deref()
+                            .and_then(|from| st.conn.follow_listen_when_idle(from, listen));
                         if let Some(v) = moved {
                             show_status(&app, &v);
                             let _ = app.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
@@ -1022,16 +1190,16 @@ async fn core_upload(
         return Ok(client::Reply::failed(
             403,
             "native_only",
-            "the management key is rotated only by the app itself: use Replace key in Settings › Keys & access",
+            "the management key is rotated only by the app itself: use Replace key in Settings › Access",
         ));
     }
     let core = request
         .headers()
         .get("x-pluxy-core")
-        .map(|v| v.to_str().map_err(|_| "the core's address is not text"))
+        .map(|v| v.to_str().map_err(|_| "the connection's ID is not text"))
         .transpose()?;
     let data = data.clone();
-    let caller = match state.conn.grab().caller().for_core(core) {
+    let caller = match state.conn.grab().caller().for_page(core) {
         Ok(caller) => caller,
         Err(refused) => return Ok(refused),
     };
@@ -1048,11 +1216,17 @@ fn core_events_open(
     webview: Webview,
     state: tauri::State<'_, App>,
     types: Vec<String>,
+    core: Option<String>,
     on: tauri::ipc::Channel<core_events::EventMessage>,
 ) -> Result<u64, String> {
     trusted(&webview)?;
     let path = core_events::event_path(&types)?;
-    let caller = state.conn.grab().caller();
+    let caller = state
+        .conn
+        .grab()
+        .caller()
+        .for_page(core.as_deref())
+        .map_err(|_| conn::CORE_CHANGED.to_string())?;
     let (id, stop) = core_events::register_event_stream();
     let app = webview.app_handle().clone();
     let spawned = std::thread::Builder::new()
@@ -1072,6 +1246,7 @@ fn core_events_open(
                     return;
                 }
                 (Err(reply), _) => {
+                    follow_other_core(&app);
                     let why = Some(core_events::ended_by_status(reply.status));
                     if !stop.load(Ordering::SeqCst) {
                         let _ = on.send(core_events::EventMessage::Ended { why });
@@ -1522,8 +1697,14 @@ fn appearance_set(
     state: tauri::State<App>,
     dark: bool,
     follows_system: bool,
+    page: window::Rgb,
 ) -> Result<(), String> {
     trusted(&webview)?;
+    state.window.lock().unwrap().prefs.backdrop = Some(window::Backdrop {
+        dark,
+        follows_system,
+        page,
+    });
     *state.appearance.lock().unwrap() = Some(Appearance {
         dark,
         follows_system,
@@ -3170,6 +3351,7 @@ pub fn run() {
             connection_get,
             connection_set,
             core_start,
+            core_repair,
             core_stop,
             core_restart,
             core_call,
@@ -3182,6 +3364,8 @@ pub fn run() {
             core_rollback,
             core_adopt,
             key_entry,
+            view_home,
+            view_device,
             certificate_choose,
             management_key_rotate,
             sign_out,
@@ -3235,6 +3419,7 @@ pub fn run() {
             window_get,
             window_set,
             window_close,
+            notifications_set,
             privacy_get,
             privacy_set,
             file_save,
@@ -3382,7 +3567,7 @@ pub fn run() {
                     app_version: app.package_info().version.to_string(),
                 })
             });
-            let conn = Connection::open_waiting_for_keyring(
+            let conn = Connection::open_unsettled(
                 Dirs {
                     config: secrets,
                     core,
@@ -3394,8 +3579,6 @@ pub fn run() {
                 background::runner(),
                 kept_key::system_keyring(&app.config().identifier),
             );
-            #[cfg(feature = "native-test")]
-            native_test::hold_for_early_exit();
             #[cfg(native_stack)]
             let vault = std::sync::Arc::new(vault::Vault::open(vault::folder(app)?));
             #[cfg(native_stack)]
@@ -3413,6 +3596,7 @@ pub fn run() {
             app.manage(App {
                 startup: Mutex::new((startup_store, preferences)),
                 conn: Shared::new(conn),
+                other_core: AtomicBool::new(false),
                 core_change: Mutex::new(None),
                 #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
                 confirmations: Mutex::new(confirmations),
@@ -3449,6 +3633,7 @@ pub fn run() {
                 tray: tray::Tray::default(),
                 window: Mutex::new(window_prefs),
                 appearance: Mutex::new(None),
+                wanted_page: Mutex::new(None),
                 quitting: AtomicBool::new(false),
                 key_entry_open: AtomicBool::new(false),
                 key_entry_after: Mutex::new(None),
@@ -3512,33 +3697,6 @@ pub fn run() {
                 removal::run_headless(handle, keep_sign_ins, data_only);
                 return Ok(());
             }
-            let choices = handle.clone();
-            std::thread::spawn(move || {
-                let Ok((applied, v)) = long_conn_viewed(&choices, |c| c.apply_install_choices())
-                else {
-                    return;
-                };
-                match applied {
-                    Ok(conn::InstallChoicesApplied::Nothing) => return,
-                    Ok(conn::InstallChoicesApplied::KeptRunning) => {}
-                    Ok(conn::InstallChoicesApplied::Waiting { config, tell }) => {
-                        let text = background_waits(config.as_deref());
-                        eprintln!("pluxy-app: {text}");
-                        if tell {
-                            #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
-                            confirmation::ui_notice(
-                                &choices,
-                                confirmation::escape_format_characters(&text),
-                            );
-                        }
-                    }
-                    Err(e) => {
-                        eprintln!("pluxy-app: keeping pluxy running as the setup asked: {e}")
-                    }
-                }
-                show_status(&choices, &v);
-                let _ = choices.emit_to(EventTarget::webview(MAIN), "pluxy-connection", ());
-            });
             tray::build(&handle);
             let (plan, v) = {
                 let st = handle.state::<App>();
@@ -3547,14 +3705,11 @@ pub fn run() {
             };
             show_status(&handle, &v);
             recovery::schedule(handle.clone(), plan);
-            if let Some(pid) = handle.state::<App>().conn.grab().core_pid() {
-                eprintln!("pluxy-app: core started, pid {pid}");
-            }
-            let managed = handle.state::<App>().conn.grab().mode() == Some(Mode::Managed);
+            let configured = v.mode.is_some();
             let silent = startup::wants_silent(
                 preferences,
                 std::env::args_os().any(|a| a == "--autostart"),
-                managed,
+                configured,
             );
             let usable_tray = silent
                 && handle.state::<App>().tray.built()
@@ -3570,7 +3725,7 @@ pub fn run() {
             } else {
                 show_in_dock(&handle, false);
             }
-            settle_kept_key_after_window(&handle);
+            settle_after_window(&handle);
             updater::accepted(&handle, accepting);
             updater::record_started_from(&handle);
             #[cfg(feature = "native-test")]
@@ -3590,9 +3745,10 @@ pub fn run() {
                     close_requested(app);
                 }
                 WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
-                    if let Some(g) = window::current(window) {
-                        app.state::<App>().window.lock().unwrap().prefs.geometry = Some(g);
-                    }
+                    let st = app.state::<App>();
+                    let mut prefs = st.window.lock().unwrap().prefs;
+                    window::note(window, &mut prefs);
+                    st.window.lock().unwrap().prefs = prefs;
                 }
                 WindowEvent::Destroyed => {
                     #[cfg(any(target_os = "linux", windows, target_os = "macos"))]

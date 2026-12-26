@@ -1,8 +1,10 @@
 import type { ComponentChildren } from "preact";
-import { useContext, useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useId, useRef, useState } from "preact/hooks";
 import { type Api, problem } from "../api";
 import type { CoreSettings, ModelNamesEntry, SettingsChange } from "../api/settings";
-import { matchesSearch, providerName, SettingsSearchContext } from "../parts";
+import { Button as IconButton, Select } from "../base";
+import { Icon } from "../icons";
+import { providerName } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Button, Choices, Notice, useKit } from "../ui";
@@ -88,25 +90,35 @@ const t = strings("models.editors", {
 
 export function ModelSettingRow(props: {
   name: ComponentChildren;
-  searchText: string;
-  description?: string;
+  detail?: ComponentChildren;
+  lead?: ComponentChildren;
   disabled?: ComponentChildren;
   error?: string;
   children: ComponentChildren;
 }) {
   const p = usePrivacy();
   const id = useId();
-  const search = useContext(SettingsSearchContext);
-  if (search && !matchesSearch(search, props.searchText, props.description)) return null;
+  const about = (
+    <>
+      <span class="setting-name" id={`${id}-name`}>
+        {props.name}
+      </span>
+      {props.detail && <span class="setting-description">{props.detail}</span>}
+    </>
+  );
   return (
     <div class="setting-row" data-part="setting-row" data-disabled={props.disabled ? "" : undefined}>
       <div class="setting-grid">
-        <div class="setting-about">
-          <span class="setting-name" id={`${id}-name`}>
-            {props.name}
-          </span>
-          {props.description && <span class="setting-description">{props.description}</span>}
-        </div>
+        {props.lead ? (
+          <div class="setting-about models-about">
+            <span class="models-lead" aria-hidden="true">
+              {props.lead}
+            </span>
+            <span class="models-about-text">{about}</span>
+          </div>
+        ) : (
+          <div class="setting-about">{about}</div>
+        )}
         <div class="setting-control">
           <fieldset
             disabled={!!props.disabled}
@@ -364,7 +376,9 @@ export function ModelNamesDialog(props: {
             <div class="models-edit-list">
               <div class="models-rename-row models-list-head" aria-hidden="true">
                 <span>{t("model")}</span>
+                <span />
                 <span>{t("newName")}</span>
+                <span />
               </div>
               {aliases.map((row, index) => (
                 <div key={index} class="models-rule-item models-rename-item" data-part="model-rename">
@@ -380,6 +394,9 @@ export function ModelNamesDialog(props: {
                       value={row.name}
                       onInput={(e) => updateAlias(index, { name: e.currentTarget.value })}
                     />
+                    <span class="models-rename-arrow" aria-hidden="true">
+                      <Icon name="arrow" size={14} />
+                    </span>
                     <input
                       type="text"
                       data-slot="input"
@@ -390,13 +407,13 @@ export function ModelNamesDialog(props: {
                       value={row.alias}
                       onInput={(e) => updateAlias(index, { alias: e.currentTarget.value })}
                     />
-                    <Button
+                    <IconButton
                       variant="ghost"
+                      size="small"
+                      icon="trash"
                       label={t("removeRename", { model: row.name })}
                       onClick={() => setAliases((list) => list.filter((_, i) => i !== index))}
-                    >
-                      {t("remove")}
-                    </Button>
+                    />
                   </div>
                   <div class="models-rename-more">
                     <input
@@ -428,7 +445,7 @@ export function ModelNamesDialog(props: {
               ))}
             </div>
           )}
-          <div>
+          <div class="models-add">
             <Button
               onClick={() =>
                 setAliases((list) => [
@@ -450,7 +467,7 @@ export function ModelNamesDialog(props: {
 
         {error && <Notice tone="danger">{error}</Notice>}
 
-        <div class="actions">
+        <div class="actions models-dialog-foot">
           <Button variant="primary" disabled={!canSave} busy={saving} onClick={() => void save()}>
             {t("save")}
           </Button>
@@ -642,27 +659,24 @@ export function PayloadRuleDialog(props: {
                       value={row.name}
                       onInput={(e) => updateModel(index, { name: e.currentTarget.value })}
                     />
-                    <select
-                      data-slot="input"
-                      aria-label={t("aiService")}
+                    <Select<string>
+                      size="small"
+                      label={t("aiService")}
                       value={row.protocol}
-                      onChange={(e) => updateModel(index, { protocol: e.currentTarget.value })}
-                    >
-                      <option value="">{t("anyService")}</option>
-                      {serviceOptions.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                      {unknownProto && <option value={unknownProto}>{unknownProto}</option>}
-                    </select>
-                    <Button
+                      options={[
+                        { value: "", label: t("anyService") },
+                        ...serviceOptions,
+                        ...(unknownProto ? [{ value: unknownProto, label: unknownProto }] : []),
+                      ]}
+                      onChange={(protocol) => updateModel(index, { protocol })}
+                    />
+                    <IconButton
                       variant="ghost"
+                      size="small"
+                      icon="trash"
                       label={t("removeModel")}
                       onClick={() => setModels((list) => list.filter((_, i) => i !== index))}
-                    >
-                      {t("remove")}
-                    </Button>
+                    />
                   </div>
                   {extraCount > 0 && (
                     <p class="models-dialog-hint">{t("moreConditions", { count: extraCount })}</p>
@@ -671,7 +685,7 @@ export function PayloadRuleDialog(props: {
               );
             })}
           </div>
-          <div>
+          <div class="models-add">
             <Button onClick={() => setModels((list) => [...list, { name: "", protocol: "", extra: {} }])}>
               {t("addModel")}
             </Button>
@@ -718,17 +732,17 @@ export function PayloadRuleDialog(props: {
                     onInput={(e) => updateField(index, { value: e.currentTarget.value })}
                   />
                 )}
-                <Button
+                <IconButton
                   variant="ghost"
+                  size="small"
+                  icon="trash"
                   label={t("removeField")}
                   onClick={() => setFields((list) => list.filter((_, i) => i !== index))}
-                >
-                  {t("remove")}
-                </Button>
+                />
               </div>
             ))}
           </div>
-          <div>
+          <div class="models-add">
             <Button onClick={() => setFields((list) => [...list, { path: "", value: "" }])}>
               {t("addField")}
             </Button>
@@ -737,7 +751,7 @@ export function PayloadRuleDialog(props: {
 
         {error && <Notice tone="danger">{error}</Notice>}
 
-        <div class="actions">
+        <div class="actions models-dialog-foot">
           <Button variant="primary" disabled={!canSave} busy={saving} onClick={() => void save()}>
             {t("save")}
           </Button>

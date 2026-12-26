@@ -40,7 +40,7 @@ func buildClaudeExtension(moduleRoot, binDir string) (manifest string, err error
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", err
 	}
-	cmd := exec.Command("go", "build", "-buildvcs=false", "-o", filepath.Join(dir, binaryName("claude")), "./extensions/claude")
+	cmd := exec.Command("go", "build", "-buildvcs=false", "-o", filepath.Join(dir, binaryName("pluxy-claude")), "./extensions/claude")
 	cmd.Dir = moduleRoot
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return "", fmt.Errorf("building ./extensions/claude: %w\n%s", err, out)
@@ -50,7 +50,7 @@ func buildClaudeExtension(moduleRoot, binDir string) (manifest string, err error
 		"id":               "pluxy/claude",
 		"version":          "0.1.0",
 		"protocol":         []int{0},
-		"programs":         map[string]string{runtime.GOOS + "/" + runtime.GOARCH: binaryName("claude")},
+		"programs":         map[string]string{runtime.GOOS + "/" + runtime.GOARCH: binaryName("pluxy-claude")},
 	})
 	if err != nil {
 		return "", err

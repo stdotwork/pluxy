@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { extensionRow, extensionState, goTo, openPanel, packageById, signIn, useCore } from "./support";
+import { expectSwitch, extensionRow, goTo, openPanel, packageById, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -10,11 +10,11 @@ test("the Extensions list follows a package being removed, installed, turned off
   await signIn(page, core);
   await goTo(page, "Extensions");
   const installedTab = page.getByRole("tab", { name: /^Installed/ });
-  const addTab = page.getByRole("tab", { name: /^Add more/ });
+  const addTab = page.getByRole("tab", { name: /^Not installed/ });
   const count = async (tab: typeof installedTab) =>
     Number(((await tab.textContent()) ?? "").replace(/\D/g, ""));
   const row = extensionRow(page, "test/beta");
-  await expect(extensionState(row)).toHaveText("Turned off");
+  await expectSwitch(row, false);
   const title = (await packageById<{ id: string; title?: string }>(core, "test/beta"))?.title ?? "Beta";
   const installed = await count(installedTab);
   const offered = await count(addTab);
@@ -36,7 +36,7 @@ test("the Extensions list follows a package being removed, installed, turned off
   expect(registry).toBeDefined();
 
   expect((await core.mgmt("DELETE", "/packages/test/beta")).status).toBe(204);
-  await expect(row).toHaveCount(0);
+  await expect(row).toHaveAttribute("data-state", "available");
   await expect.poll(() => count(installedTab)).toBe(installed - 1);
   await expect.poll(() => count(addTab)).toBe(offered + 1);
   await addTab.click();
@@ -47,10 +47,10 @@ test("the Extensions list follows a package being removed, installed, turned off
   await expect(page.getByRole("button", { name: `Install ${title}`, exact: true })).toHaveCount(0);
   await expect.poll(() => count(installedTab)).toBe(installed);
   await installedTab.click();
-  await expect(extensionState(row)).toHaveText("On");
+  await expectSwitch(row, true);
 
   expect((await core.mgmt("POST", "/packages/test/beta/disable")).status).toBe(200);
-  await expect(extensionState(row)).toHaveText("Turned off");
+  await expectSwitch(row, false);
 
   expect((await core.mgmt("DELETE", "/packages/test/beta")).status).toBe(204);
   await expect(row).toHaveCount(0);

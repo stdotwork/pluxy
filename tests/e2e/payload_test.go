@@ -295,8 +295,8 @@ requests:` + strings.ReplaceAll(examplePayload, "\n", "\n  "))
 	}
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	bundled := bundledRegistry(t, map[string]string{
-		"pluxy/codex":  filepath.Join("codex", "codex"),
-		"pluxy/claude": filepath.Join("claude", "claude"),
+		"pluxy/codex":  filepath.Join("codex", "pluxy-codex"),
+		"pluxy/claude": filepath.Join("claude", "pluxy-claude"),
 		"pluxy/gemini": filepath.Join("gemini", "gemini"),
 	})
 	base, _, logs := startOnFreePort(t, filepath.Join(binDir, "pluxy"), path, cfg, "-bundled", bundled)

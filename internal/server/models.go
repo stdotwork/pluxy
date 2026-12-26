@@ -42,7 +42,7 @@ func serveModels(mux *http.ServeMux, src Source, keys *throttle) {
 				serveCodexModels(w, r, g)
 				return
 			}
-			write(w, r, g.Router.ServedModels(r.Context()))
+			write(w, r, g.Router.ServedModelsTo(r.Context(), g.callerOf(r)))
 		}
 	}
 	byClient := func(other, google func(w http.ResponseWriter, r *http.Request, models []route.ServedModel)) http.HandlerFunc {
@@ -162,7 +162,8 @@ const codexModelsFormat = "codex.models"
 
 func serveCodexModels(w http.ResponseWriter, r *http.Request, g *Generation) {
 	version := r.URL.Query().Get("client_version")
-	served := g.Router.ServedModelsWithoutRenewal(r.Context())
+	caller := g.callerOf(r)
+	served := g.Router.ServedModelsWithoutRenewal(r.Context(), caller)
 	var own []catalogEntry
 	if extension, account := codexAccount(g); account != nil {
 		if g.Endpoint == nil {
@@ -170,7 +171,7 @@ func serveCodexModels(w http.ResponseWriter, r *http.Request, g *Generation) {
 			return
 		}
 		reply := &bufferedReply{header: http.Header{}}
-		writeEndpointReply(reply, r, g.Endpoint(r.Context(), extension, *account, codexCatalogRequest(r.Context(), g, extension, version)), codexModelsFormat, chatFormat, nil, false)
+		writeEndpointReply(reply, r, g.Endpoint(r.Context(), extension, *account, codexCatalogRequest(r.Context(), g, caller, extension, version)), codexModelsFormat, chatFormat, nil, false)
 		if reply.status != http.StatusOK {
 			reply.forward(w)
 			return
@@ -194,10 +195,10 @@ func codexAccount(g *Generation) (string, *protocol.Account) {
 	return "", nil
 }
 
-func codexCatalogRequest(ctx context.Context, g *Generation, extension, version string) llm.Request {
+func codexCatalogRequest(ctx context.Context, g *Generation, caller route.Caller, extension, version string) llm.Request {
 	models := make([]map[string]any, 0)
 	entries := g.Router.NativeEntries(ctx, extension, protocol.NativeModelsCodex)
-	for _, n := range g.Router.ModelNames(ctx, extension) {
+	for _, n := range g.Router.ModelNames(ctx, caller, extension) {
 		model := map[string]any{"name": n.Public, "upstream": n.Upstream}
 		if entry, ok := entries[n.Upstream]; ok {
 			model["entry"] = entry

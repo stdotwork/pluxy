@@ -2,7 +2,11 @@ package main
 
 import (
 	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -349,4 +353,71 @@ func TestAClearConfigKeyGoesOnlyToACoreOnThisComputer(t *testing.T) {
 		t.Errorf("status --url to another computer: %d %q %q", code, out.String(), errOut.String())
 	}
 	mustContain(t, "status --url to another computer", errOut.String(), remote, "--key", "pluxy key rotate-management --show-key")
+}
+
+func TestServedURLFollowsTheSchemeCoreStillAnswers(t *testing.T) {
+	const address = "127.0.0.1:8499"
+	https, plain := func(*http.Request) (int, error) { return http.StatusOK, nil }, func(r *http.Request) (int, error) {
+		if r.URL.Scheme == "https" {
+			return 0, http.ErrSchemeMismatch
+		}
+		return http.StatusOK, nil
+	}
+	for name, tc := range map[string]struct {
+		url      string
+		answers  func(*http.Request) (int, error)
+		localKey string
+		proves   func(nonce string) string
+		want     string
+		asked    int
+	}{
+		"https is saved, core still answers http": {"https://" + address, plain, "fake-local-key", proofWith("fake-local-key"), "http://" + address, 2},
+		"http is saved, core still answers https": {"http://" + address, func(*http.Request) (int, error) { return http.StatusBadRequest, nil }, "fake-local-key", nil, "https://" + address, 1},
+		"nothing waits, https":                    {"https://" + address, https, "fake-local-key", nil, "https://" + address, 1},
+		"nothing waits, http":                     {"http://" + address, https, "fake-local-key", nil, "http://" + address, 1},
+		"nothing listens": {"https://" + address, func(*http.Request) (int, error) { return 0, errors.New("connection refused") },
+			"fake-local-key", nil, "https://" + address, 1},
+		"core has stopped and another program answers http there": {"https://" + address, plain, "", nil, "https://" + address, 1},
+		"core was killed and another program answers http there":  {"https://" + address, plain, "fake-local-key", nil, "https://" + address, 2},
+		"the program there makes up a proof":                      {"https://" + address, plain, "fake-local-key", proofWith("another-key"), "https://" + address, 2},
+		"another computer":                                        {"https://198.51.100.1:8499", plain, "fake-local-key", nil, "https://198.51.100.1:8499", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			config := hashedConfig(t, address, "fake-management-key")
+			if tc.localKey != "" {
+				writeLocalKey(t, config, tc.localKey)
+			}
+			asked := 0
+			client := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+				asked++
+				if r.Header.Get("Authorization") != "" {
+					t.Error("the question which scheme core answers carried a key")
+				}
+				status, err := tc.answers(r)
+				if err != nil {
+					return nil, err
+				}
+				resp := &http.Response{StatusCode: status, Header: http.Header{}, Body: http.NoBody, Request: r}
+				if nonce := r.Header.Get("X-Pluxy-Nonce"); nonce != "" && tc.proves != nil {
+					resp.Header.Set("X-Pluxy-Proof", tc.proves(nonce))
+				}
+				return resp, nil
+			})}
+			if got := (target{url: tc.url, http: client, config: config}).servedURL(); got != tc.want || asked != tc.asked {
+				t.Errorf("%s after %d questions, want %s after %d", got, asked, tc.want, tc.asked)
+			}
+		})
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func proofWith(key string) func(nonce string) string {
+	return func(nonce string) string {
+		h := hmac.New(sha256.New, []byte(key))
+		h.Write([]byte("pluxy healthz " + nonce))
+		return hex.EncodeToString(h.Sum(nil))
+	}
 }

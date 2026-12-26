@@ -25,6 +25,7 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/buildinfo"
 	"github.com/stdotwork/pluxy/internal/cred"
+	"github.com/stdotwork/pluxy/internal/gzipped"
 	"github.com/stdotwork/pluxy/internal/jsonerr"
 	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/internal/proxyurl"
@@ -53,6 +54,7 @@ type AccountCheck = management.AccountCheck
 func setFields(v *AccountView, a route.Account, state *route.State, hold route.Hold, red AccountRedactor) {
 	v.Priority, v.Weight, v.MaxConcurrency, v.Prefix, v.QuotaOnly = a.Priority, a.Weight, a.MaxConcurrency, a.Prefix, a.QuotaOnly
 	v.DisableCooling, v.RequestRetry, v.SpendPaidUsage = a.DisableCooling, a.RequestRetry, a.SpendPaidUsage
+	v.OnlyFor, v.NotFor = a.OnlyFor, a.NotFor
 	if state != nil {
 		if q, ok := state.LastQuota(a.ID); ok {
 			v.Quota = &management.QuotaReply{FetchedAt: q.At.UTC(), Source: q.Source, Quota: q.Quota}
@@ -98,14 +100,18 @@ type Management struct {
 	cfg               func() *Config
 	creds             *cred.Manager
 	Check             func(id string) *AccountCheck
-	TurnedOff         func(id string) bool
-	TurnOff           func(id string, off bool) error
+	TurnedOff         func(id string) (off bool, until *time.Time)
+	TurnOff           func(id string, off bool, until *time.Time) error
 	ConfigFileOnly    func() string
 	EditConfigAccount func(w http.ResponseWriter, read *Config, id string, fields map[string]json.RawMessage) bool
+	QuotaPace         func(string, time.Time) map[string]int64
 	ReadsOnlyQuota    func(extension string) bool
+	CheckCallerNames  func(names []string) error
 	ProviderGap       func(extension string, lent bool) (why, action string)
 	Shape             func(extension string) *protocol.CredentialShape
 	AccountChanged    func(r *http.Request, before, after cred.Record)
+	StaysHere         func(r cred.Record) (onlyHere *bool, notMoved string)
+	SendHome          func(id string)
 	state             *route.State
 	throttle          *throttle
 	routes            []string
@@ -113,6 +119,7 @@ type Management struct {
 	Keys              *KeyCheck
 	LocalKey          string
 	panelCodes        *panelCodes
+	sessions          panelSessions
 }
 
 type AccountRedactor interface {
@@ -146,6 +153,10 @@ func NewManagement(cfg func() *Config, creds *cred.Manager, state *route.State) 
 	m.Handle("POST /vertex/import", m.importFile("vertex"))
 	m.Handle("POST /codex/import", m.importFile("codex"))
 	m.Handle("POST /accounts/import", m.importAuthFile)
+	m.Handle("POST "+sessionPath, m.startSession)
+	m.Handle("GET "+sessionPath, m.listSessions)
+	m.Handle("POST "+sessionPath+"/current/confirm", m.confirmSession)
+	m.Handle("DELETE "+sessionPath+"/{id}", m.endSession)
 	m.Handle("POST "+panelCodesPath, m.panelCode)
 	m.Handle("POST "+panelSignInPath, m.panelSignIn)
 	return m
@@ -166,6 +177,7 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := m.cfg()
 	if !cfg.ManagementAllowRemote && !FromThisMachine(r) {
+		m.sessions.failure(r, "Remote sign-in off")
 		respond.Error(w, http.StatusForbidden, "remote_disabled",
 			"remote management is off: the management API answers only this machine (management_allow_remote turns on other machines)")
 		return
@@ -176,6 +188,10 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	here := FromThisMachine(r)
+	if strings.HasPrefix(token, sessionPrefix) && len(token) == len(sessionPrefix)+26 {
+		m.sessionRequest(w, r, token, cfg, here)
+		return
+	}
 	if here && m.isLocalKey(token) {
 		w.Header().Set("Cache-Control", "no-store")
 		m.route(w, r)
@@ -189,21 +205,29 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g = m.throttle.tailscaleGate(r)
 	}
 	if left := g.blocked(); left > 0 {
+		m.sessions.failure(r, "Blocked")
 		writeBlocked(w, left, "management keys")
 		return
 	}
-	right, err := m.isManagementKey(cfg, token)
+	key := sent(token)
+	key.against = cfg.managementKeyDigest()
+	right, err := m.isManagementKey(cfg, token, func() bool { return g.refused(key) })
 	if err != nil {
 		respond.Error(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 		return
 	}
-	if left := g.record(right, "management keys"); left > 0 {
+	if left := g.record(key, right, "management keys"); left > 0 {
+		m.sessions.failure(r, "Blocked")
 		writeBlocked(w, left, "management keys")
 		return
 	}
 	if !right {
+		m.sessions.failure(r, "Wrong key")
 		respond.Error(w, http.StatusUnauthorized, "unauthorized", "invalid management key")
 		return
+	}
+	if r.Method == http.MethodPost && r.URL.Path == ManagementPrefix+sessionPath {
+		r = r.WithContext(context.WithValue(r.Context(), loginGeneration{}, key.against))
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	m.route(w, r)
@@ -218,7 +242,7 @@ func (m *Management) route(w http.ResponseWriter, r *http.Request) {
 	version, _, _ := buildinfo.Get()
 	w.Header().Set(management.APIHeader, strconv.Itoa(management.APIVersion))
 	w.Header().Set(management.VersionHeader, version)
-	respond.Mux(m.mux, w, r, "management")
+	gzipped.JSON(w, r, func(w http.ResponseWriter) { respond.Mux(m.mux, w, r, "management") })
 }
 
 func (m *Management) CheckToken(w http.ResponseWriter, r *http.Request, what string, valid func(token string) bool) (string, bool) {
@@ -233,7 +257,7 @@ func (m *Management) CheckToken(w http.ResponseWriter, r *http.Request, what str
 		return "", false
 	}
 	if !valid(token) {
-		if left := g.record(false, what); left > 0 {
+		if left := g.record(sent(token), false, what); left > 0 {
 			writeBlocked(w, left, what)
 		} else {
 			respond.Error(w, http.StatusUnauthorized, "unauthorized", "invalid "+strings.TrimSuffix(what, "s"))
@@ -320,6 +344,7 @@ func (m *Management) panelCode(w http.ResponseWriter, r *http.Request) {
 
 func (m *Management) panelSignIn(w http.ResponseWriter, r *http.Request) {
 	if why := panelSignInRefusal(r); why != "" {
+		m.sessions.failure(r, "Local link refused")
 		respond.Error(w, http.StatusForbidden, "local_only", why)
 		return
 	}
@@ -341,16 +366,17 @@ func (m *Management) panelSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	right := m.panelCodes.take(req.Code)
-	if left := g.record(right, "sign-in codes"); left > 0 {
+	if left := g.record(sent(req.Code), right, "sign-in codes"); left > 0 {
 		writeBlocked(w, left, "sign-in codes")
 		return
 	}
 	if !right {
+		m.sessions.failure(r, "Invalid or expired link")
 		respond.Error(w, http.StatusUnauthorized, "unauthorized", "this sign-in code is wrong, already used or expired")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	respond.JSON(w, http.StatusOK, management.PanelSignInReply{Key: m.LocalKey})
+	respond.JSON(w, http.StatusOK, management.PanelSignInReply{Key: m.sessions.issue(r, m.cfg().managementKeyDigest(), true, false)})
 }
 
 const panelHere = "a panel sign-in code is taken only by pluxy's panel, opened at a loopback address in a browser on the computer pluxy runs on"
@@ -401,9 +427,9 @@ func writeBlocked(w http.ResponseWriter, left time.Duration, what string) {
 		fmt.Sprintf("too many failed %s from this address; try again in %s", what, wait))
 }
 
-func (m *Management) isManagementKey(cfg *Config, token string) (bool, error) {
+func (m *Management) isManagementKey(cfg *Config, token string, refusedBefore func() bool) (bool, error) {
 	if IsKeyHash(cfg.ManagementKey) {
-		return m.Keys.MatchesSoon(cfg.ManagementKey, token)
+		return m.Keys.MatchesSoon(cfg.ManagementKey, token, refusedBefore)
 	}
 	return sameKey(token, cfg.managementKeyDigest()), nil
 }
@@ -432,12 +458,15 @@ func (m *Management) view(r cred.Record) AccountView {
 		source = "home"
 	}
 	v := AccountView{ID: r.ID, Name: r.Name(), Source: source, Extension: r.Extension, Kind: r.Credential.Kind, State: r.State,
-		Disabled: r.Disabled, Reason: r.Reason, Label: r.Label, Version: r.Version, ExpiresAt: r.Credential.ExpiresAt,
+		Disabled: r.Disabled, DisabledUntil: r.OffUntil, Reason: r.Reason, Label: r.Label, Version: r.Version, SignIn: r.SignInID(), ExpiresAt: r.Credential.ExpiresAt,
 		Refreshable: m.creds.Refreshable(r), RenewalError: m.creds.LastRenewalError(r)}
 	created, updated := r.CreatedAt, r.UpdatedAt
 	v.CreatedAt, v.UpdatedAt = &created, &updated
 	if r.Moving != nil {
 		v.Moving = &management.AccountMoving{Home: r.Moving.Home, Since: r.Moving.Since}
+	}
+	if m.StaysHere != nil && r.Home == "" && r.Moving == nil {
+		v.OnlyHere, v.NotMoved = m.StaysHere(r)
 	}
 	a := r.Account
 	a.ID, a.Managed, a.Kind, a.Lent = r.ID, true, r.Credential.Kind, r.Home != ""
@@ -449,11 +478,14 @@ func (m *Management) view(r cred.Record) AccountView {
 	if lasts {
 		why = fmt.Sprintf("%s; its current sign-in still works until %s", cmp.Or(why, "the provider refused to renew the sign-in"), until.Format(time.RFC3339))
 	}
-	hold := route.Hold{Disabled: r.Disabled, NeedsLogin: r.State == cred.StateReauth, OnHold: r.State == cred.StateHeld, WaitingForHome: waiting, Why: why}
+	hold := route.Hold{Disabled: r.Disabled, OffUntil: r.OffUntil, NeedsLogin: r.State == cred.StateReauth, OnHold: r.State == cred.StateHeld, WaitingForHome: waiting, Why: why}
 	if gapWhy, action := m.providerGap(r.Extension, r.Home != ""); action != "" {
 		hold.NoProvider, hold.Why, hold.Action = true, gapWhy, action
 	}
 	setFields(&v, a, m.state, hold, m.Redactor)
+	if r.Home == "" {
+		v.GoneKeys = m.goneKeys(a)
+	}
 	if lasts && v.Health.State == route.HealthNeedsLogin && v.Health.Failures == nil {
 		v.ServesUntil = &until
 	}
@@ -562,14 +594,16 @@ func (m *Management) configView(a route.Account) AccountView {
 		}
 	}
 	var hold route.Hold
-	if m.TurnedOff != nil && m.TurnedOff(a.ID) {
-		v.Disabled, hold.Disabled = true, true
+	if m.TurnedOff != nil {
+		off, until := m.TurnedOff(a.ID)
+		v.Disabled, v.DisabledUntil, hold.Disabled, hold.OffUntil = off, until, off, until
 	}
 	if why, action := m.providerGap(a.Extension, false); action != "" {
 		hold.NoProvider, hold.Why, hold.Action = true, why, action
 	}
 	a.QuotaOnly = a.QuotaOnly || m.readsOnlyQuota(a.Extension)
 	setFields(&v, a, m.state, hold, m.Redactor)
+	v.GoneKeys = m.goneKeys(a)
 	v.Settings, v.SettingsInexact = m.shownSettings(a)
 	v.EditInFile = m.configFileOnly()
 	v.Check = m.check(a.ID)
@@ -639,6 +673,13 @@ func (m *Management) list(w http.ResponseWriter, r *http.Request) {
 			return extension != "" && v.Extension != extension || health != "" && v.Health.State != health || kind != "" && v.Kind != kind
 		})
 	}
+	if m.QuotaPace != nil {
+		for _, v := range views {
+			if !v.Disabled && v.Quota != nil {
+				v.Quota.EstimatedDepletion = m.QuotaPace(v.ID, v.Quota.FetchedAt)
+			}
+		}
+	}
 	respond.JSON(w, http.StatusOK, management.AccountsReply{Accounts: views})
 }
 
@@ -672,6 +713,7 @@ type addRequest struct {
 	Method        string            `json:"method"`
 	Input         map[string]string `json:"input,omitempty"`
 	LoginProxyURL string            `json:"login_proxy_url,omitempty"`
+	OnlyHere      bool              `json:"only_here,omitempty"`
 }
 
 func (m *Management) add(w http.ResponseWriter, r *http.Request) {
@@ -720,16 +762,26 @@ func (m *Management) add(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	m.startLogin(w, r, cred.LoginRequest{Account: req.Account, Extension: req.Extension, Method: req.Method, Input: req.Input, Label: label,
-		LoginProxyURL: req.LoginProxyURL})
+		LoginProxyURL: req.LoginProxyURL, OnlyHere: req.OnlyHere})
 }
 
-const maxLabel = 64
+const (
+	maxLabel       = 64
+	maxSignInLabel = 256
+)
 
-func CheckLabel(label string) (string, error) {
+func CheckLabel(label string) (string, error) { return oneLineLabel(label, maxLabel) }
+
+func CheckSignInLabel(label string) error {
+	_, err := oneLineLabel(label, maxSignInLabel)
+	return err
+}
+
+func oneLineLabel(label string, most int) (string, error) {
 	label = strings.TrimSpace(label)
 	notOneLine := strings.ContainsFunc(label, func(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' })
-	if notOneLine || utf8.RuneCountInString(label) > maxLabel {
-		return "", fmt.Errorf("label must be one line of at most %d characters", maxLabel)
+	if notOneLine || utf8.RuneCountInString(label) > most {
+		return "", fmt.Errorf("label must be one line of at most %d characters", most)
 	}
 	return label, nil
 }
@@ -821,6 +873,38 @@ func (m *Management) stored(w http.ResponseWriter, id string) bool {
 	return true
 }
 
+func (m *Management) goneKeys(a route.Account) []string {
+	if m.CheckCallerNames == nil || a.QuotaOnly {
+		return nil
+	}
+	var gone []string
+	for _, name := range a.NotFor {
+		if m.CheckCallerNames([]string{name}) != nil {
+			gone = append(gone, name)
+		}
+	}
+	return gone
+}
+
+func (m *Management) checkedNames(set func(a *route.Account, raw json.RawMessage) error) func(a *route.Account, raw json.RawMessage) error {
+	return func(a *route.Account, raw json.RawMessage) error {
+		var names []string
+		if err := unmarshalSet(raw, &names); err != nil {
+			return err
+		}
+		if names != nil && len(names) == 0 {
+			return errors.New("name at least one tool or client key, or send null for no rule")
+		}
+		if m.CheckCallerNames == nil {
+			return set(a, raw)
+		}
+		if err := m.CheckCallerNames(names); err != nil {
+			return err
+		}
+		return set(a, raw)
+	}
+}
+
 var patchFields = map[string]func(a *route.Account, raw json.RawMessage) error{
 	"priority": func(a *route.Account, raw json.RawMessage) error {
 		a.Priority = 0
@@ -835,6 +919,11 @@ var patchFields = map[string]func(a *route.Account, raw json.RawMessage) error{
 		a.SpendPaidUsage = false
 		return unmarshalSet(raw, &a.SpendPaidUsage)
 	},
+	"only_for": func(a *route.Account, raw json.RawMessage) error {
+		a.OnlyFor = nil
+		return unmarshalSet(raw, &a.OnlyFor)
+	},
+	"not_for": func(a *route.Account, raw json.RawMessage) error { a.NotFor = nil; return unmarshalSet(raw, &a.NotFor) },
 	"disable_cooling": func(a *route.Account, raw json.RawMessage) error {
 		a.DisableCooling = nil
 		return unmarshalSet(raw, &a.DisableCooling)
@@ -918,7 +1007,13 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 		m.patchConfigured(w, cfg, id, cfgAcct, req)
 		return
 	}
-	var disabled *bool
+	turn, err := readSwitch(req)
+	if err != nil {
+		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	var onlyHere *bool
+	var onlyIf *management.AccountCondition
 	var label *string
 	var settings json.RawMessage
 	var apiKey string
@@ -941,9 +1036,21 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 			label = &l
 			continue
 		}
-		if name == "disabled" {
-			if err := json.Unmarshal(raw, &disabled); err != nil || disabled == nil {
-				respond.Error(w, http.StatusBadRequest, "invalid_request", "disabled must be true or false")
+		if name == "disabled" || name == "disabled_until" {
+			continue
+		}
+		if name == "only_here" {
+			if err := json.Unmarshal(raw, &onlyHere); err != nil || onlyHere == nil {
+				respond.Error(w, http.StatusBadRequest, "invalid_request", "only_here must be true or false")
+				return
+			}
+			continue
+		}
+		if name == "only_if" {
+			conditions := json.NewDecoder(bytes.NewReader(raw))
+			conditions.DisallowUnknownFields()
+			if _, sent := req["only_here"]; !sent || len(req) != 2 || conditions.Decode(&onlyIf) != nil || onlyIf == nil || onlyIf.SignIn == "" {
+				respond.Error(w, http.StatusBadRequest, "invalid_request", "only_if must be an object with sign_in and, if wanted, home, and goes with only_here alone")
 				return
 			}
 			continue
@@ -970,11 +1077,14 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		set, ok := patchFields[name]
+		if ok && (name == "only_for" || name == "not_for") {
+			set = m.checkedNames(set)
+		}
 		if ok && set == nil {
 			set = m.patchHeaders
 		}
 		if !ok {
-			respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("%q cannot be changed here: send disabled, label, settings, api_key or any of %s",
+			respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("%q cannot be changed here: send disabled, only_here, label, settings, api_key or any of %s",
 				name, strings.Join(slices.Sorted(maps.Keys(patchFields)), ", ")))
 			return
 		}
@@ -985,8 +1095,12 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 			return nil
 		})
 	}
-	if disabled == nil && label == nil && settings == nil && apiKey == "" && len(changes) == 0 {
-		respond.Error(w, http.StatusBadRequest, "invalid_request", "nothing to change: send disabled, label, settings, api_key or a routing field")
+	if turn == nil && label == nil && settings == nil && apiKey == "" && len(changes) == 0 {
+		if onlyHere == nil {
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "nothing to change: send disabled, only_here, label, settings, api_key or a routing field")
+			return
+		}
+		m.setOnlyHere(w, id, *onlyHere, onlyIf)
 		return
 	}
 	var probe route.Account
@@ -1029,33 +1143,90 @@ func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 			return nil
 		}
 	}
-	replaced, rec, err := m.creds.UpdateAccount(id, nil, change, disabled, label)
+	if onlyHere != nil && *onlyHere {
+		if _, err := m.creds.SetOnlyHere(id, true); err != nil {
+			writeCredError(w, err)
+			return
+		}
+	}
+	replaced, rec, err := m.creds.UpdateAccount(id, nil, change, turn, label)
 	if err != nil {
 		writeCredError(w, err)
 		return
 	}
 	m.accountChanged(r, replaced, rec)
-	if disabled != nil && !*disabled && m.state != nil {
+	if turn != nil && !turn.Off && m.state != nil {
 		m.state.Unban(id)
+	}
+	if onlyHere != nil && !*onlyHere {
+		m.setOnlyHere(w, id, false, nil)
+		return
+	}
+	respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.view(rec)})
+}
+
+func readSwitch(req map[string]json.RawMessage) (*cred.Switch, error) {
+	raw, sent := req["disabled"]
+	rawUntil, timed := req["disabled_until"]
+	if !sent && !timed {
+		return nil, nil
+	}
+	var off *bool
+	if sent && (json.Unmarshal(raw, &off) != nil || off == nil) {
+		return nil, errors.New("disabled must be true or false")
+	}
+	var until *time.Time
+	if timed && json.Unmarshal(rawUntil, &until) != nil {
+		return nil, errors.New("disabled_until must be a time such as 2026-12-27T09:00:00+11:00, or null")
+	}
+	if until != nil && (off == nil || !*off) {
+		return nil, errors.New("disabled_until goes with disabled set to true")
+	}
+	if until != nil && !until.After(time.Now()) {
+		return nil, errors.New("disabled_until must be in the future")
+	}
+	if off == nil {
+		return nil, errors.New("disabled_until goes with disabled")
+	}
+	if until != nil {
+		utc := until.UTC()
+		until = &utc
+	}
+	return &cred.Switch{Off: *off, Until: until}, nil
+}
+
+func (m *Management) setOnlyHere(w http.ResponseWriter, id string, only bool, onlyIf *management.AccountCondition) {
+	var rec cred.Record
+	var err error
+	if onlyIf == nil {
+		rec, err = m.creds.SetOnlyHere(id, only)
+	} else {
+		rec, err = m.creds.SetOnlyHereIf(id, only, onlyIf.SignIn, onlyIf.Home)
+	}
+	if err != nil {
+		writeCredError(w, err)
+		return
+	}
+	if !only && m.SendHome != nil {
+		m.SendHome(id)
 	}
 	respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.view(rec)})
 }
 
 func (m *Management) patchConfigured(w http.ResponseWriter, cfg *Config, id string, a route.Account, req map[string]json.RawMessage) {
-	var disabled *bool
-	if raw, has := req["disabled"]; has {
-		if json.Unmarshal(raw, &disabled) != nil || disabled == nil {
-			respond.Error(w, http.StatusBadRequest, "invalid_request", "disabled must be true or false")
-			return
-		}
+	turn, err := readSwitch(req)
+	if err != nil {
+		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
 	}
 	fields := maps.Clone(req)
 	delete(fields, "disabled")
-	if disabled == nil && len(fields) == 0 {
+	delete(fields, "disabled_until")
+	if turn == nil && len(fields) == 0 {
 		respond.Error(w, http.StatusBadRequest, "invalid_request", "nothing to change: send disabled, settings or a routing field")
 		return
 	}
-	if disabled != nil && *disabled && m.TurnOff == nil {
+	if turn != nil && turn.Off && m.TurnOff == nil {
 		m.stored(w, id)
 		return
 	}
@@ -1065,17 +1236,17 @@ func (m *Management) patchConfigured(w http.ResponseWriter, cfg *Config, id stri
 			return
 		}
 	}
-	if disabled == nil {
+	if turn == nil {
 		respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.configView(a)})
 		return
 	}
 	if m.TurnOff != nil {
-		if err := m.TurnOff(id, *disabled); err != nil {
+		if err := m.TurnOff(id, turn.Off, turn.Until); err != nil {
 			respond.Error(w, http.StatusInternalServerError, "internal", fmt.Sprintf("account %q could not be changed: %v", id, err))
 			return
 		}
 	}
-	if !*disabled && m.state != nil {
+	if !turn.Off && m.state != nil {
 		m.state.Unban(id)
 	}
 	respond.JSON(w, http.StatusOK, management.AccountReply{Account: m.configView(a)})
@@ -1114,6 +1285,9 @@ func (m *Management) patchConfigFields(w http.ResponseWriter, cfg *Config, id st
 			continue
 		}
 		set, ok := patchFields[name]
+		if ok && (name == "only_for" || name == "not_for") {
+			set = m.checkedNames(set)
+		}
 		if ok && set == nil {
 			set = m.patchHeaders
 		}

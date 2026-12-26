@@ -98,6 +98,10 @@ func fixSchemaForMode(schema json.RawMessage, strict bool) (out json.RawMessage,
 			}
 		}
 	}
+	if hasObjectType(obj["type"]) && obj["properties"] == nil {
+		obj["properties"] = map[string]any{}
+		changed = true
+	}
 	if !changed {
 		return schema, false, false
 	}

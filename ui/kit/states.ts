@@ -1,13 +1,13 @@
-import type { UsageEvent } from "./api/usageEvents";
+import type { UsageEvent, UsageLeftOut } from "./api/usageEvents";
 import { strings } from "./strings";
 
 const t = strings("states", {
-  serving: "Serving",
-  coolingDown: "Cooling down",
+  serving: "Ready",
+  coolingDown: "Paused",
   limitUsedUp: "Limit used up",
   needsSignIn: "Needs sign-in",
   onHold: "On hold",
-  waitingForHome: "Waiting for home",
+  waitingForHome: "Waiting for your home",
   closedByProvider: "Closed by provider",
   cannotBeRead: "Cannot be read",
   providerStopped: "Provider stopped",
@@ -27,6 +27,7 @@ const t = strings("states", {
   cannotChange: "pluxy can't change its settings",
   notInstalled: "Not installed",
   notChecked: "pluxy can't see how it's set up",
+  checking: "Checking…",
 });
 
 export type StateTone = "ok" | "warn" | "danger" | "muted";
@@ -72,6 +73,7 @@ const TOOL: Table = {
   refused: ["cannotChange", "danger"],
   not_installed: ["notInstalled", "muted"],
   unchecked: ["notChecked", "muted"],
+  checking: ["checking", "muted"],
 };
 
 const TABLES: Record<StateOf, Table> = { account: ACCOUNT, extension: EXTENSION, tool: TOOL };
@@ -98,6 +100,8 @@ const f = strings("failures", {
   rate_limit: "Rate limited",
   auth: "Sign-in refused",
   keyRefused: "Key refused",
+  refused: "Account refused",
+  needsSignIn: "Needs sign-in",
   account_closed: "Account closed",
   upstream: "Provider error",
   overloaded: "Overloaded",
@@ -120,6 +124,7 @@ export type FailureGroup =
   | "quota"
   | "rate_limit"
   | "auth"
+  | "refused"
   | "account_closed"
   | "upstream"
   | "unavailable"
@@ -136,7 +141,7 @@ const FAILURES: Readonly<Record<string, FailureGroup>> = {
   quota: "quota",
   rate_limit: "rate_limit",
   auth: "auth",
-  permission: "auth",
+  permission: "refused",
   account_closed: "account_closed",
   upstream: "upstream",
   unavailable: "unavailable",
@@ -155,7 +160,14 @@ const OVERLOADED = 529;
 
 export type FailureReason = Exclude<FailureKey, "status" | "failed">;
 
-type FailureFrom = Pick<UsageEvent, "error_code" | "status" | "account" | "tried">;
+type FailureFrom = Pick<UsageEvent, "error_code" | "status" | "account" | "tried" | "left_out">;
+
+const NEVER_IN_LINE: readonly string[] = ["other_pool", "disabled"];
+
+function allNeedSignIn(leftOut: readonly UsageLeftOut[] = []): boolean {
+  const inLine = leftOut.filter((l) => !NEVER_IN_LINE.includes(l.state));
+  return inLine.length > 0 && inLine.every((l) => l.state === "needs_login");
+}
 
 export function failureReason(code: string | undefined, status?: number): FailureReason | undefined;
 export function failureReason(event: FailureFrom): FailureReason | undefined;
@@ -166,7 +178,8 @@ export function failureReason(
   if (from !== undefined && typeof from === "object") {
     const tried = !!from.account || (from.tried?.length ?? 0) > 0;
     const code = from.error_code;
-    if (!tried && (code === "auth" || code === "permission")) return "keyRefused";
+    if (!tried && !from.left_out?.length && (code === "auth" || code === "permission")) return "keyRefused";
+    if (!tried && code === "unavailable" && allNeedSignIn(from.left_out)) return "needsSignIn";
     return failureReason(code, from.status);
   }
   const key = failureGroupOf(from);

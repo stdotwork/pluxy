@@ -22,6 +22,7 @@ import (
 const (
 	RunStateFile = "service.json"
 	OutputFile   = "service.log"
+	ProcessFile  = "background.log"
 	maxOutput    = 8 << 20
 	keptOutput   = 1 << 20
 	restartWait  = 2 * time.Second
@@ -268,10 +269,17 @@ func (o *outputLog) append(text []byte) {
 }
 
 func (o *outputLog) keepTail() {
-	f, err := private.Open(o.path)
-	if err != nil {
-		return
+	if tail, err := lastOutput(o.path); err == nil {
+		_ = private.WritePath(o.path, tail, private.WriteOptions{Mode: 0o600})
 	}
+}
+
+func lastOutput(path string) ([]byte, error) {
+	f, err := private.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
 	st, err := f.Stat()
 	if err == nil {
 		_, err = f.Seek(max(st.Size()-keptOutput, 0), io.SeekStart)
@@ -280,14 +288,51 @@ func (o *outputLog) keepTail() {
 	if err == nil {
 		tail, err = bounded.ReadAll(f, keptOutput)
 	}
-	f.Close()
 	if err != nil {
-		return
+		return nil, err
 	}
 	if i := bytes.IndexByte(tail, '\n'); i >= 0 {
 		tail = tail[i+1:]
 	}
-	_ = private.WritePath(o.path, tail, private.WriteOptions{Mode: 0o600})
+	return tail, nil
+}
+
+type processOutput struct {
+	mu   sync.Mutex
+	f    *os.File
+	path string
+}
+
+func ProcessOutput(f *os.File, config string) io.Writer {
+	return &processOutput{f: f, path: filepath.Join(LogsDir(config), ProcessFile)}
+}
+
+func (o *processOutput) Write(p []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if st, err := o.f.Stat(); err == nil && st.Mode().IsRegular() && st.Size() > maxOutput {
+		o.keepTail(st)
+	}
+	return o.f.Write(p)
+}
+
+// A Windows handle opened for appending lacks the access SetEndOfFile needs:
+// https://learn.microsoft.com/windows/win32/api/fileapi/nf-fileapi-setendoffile
+func (o *processOutput) keepTail(open os.FileInfo) {
+	w, err := os.OpenFile(o.path, os.O_WRONLY, 0)
+	if err != nil {
+		return
+	}
+	defer w.Close()
+	if st, err := w.Stat(); err != nil || !os.SameFile(open, st) {
+		return
+	}
+	tail, err := lastOutput(o.path)
+	if err != nil || w.Truncate(0) != nil {
+		return
+	}
+	_, _ = o.f.Seek(0, io.SeekStart)
+	_, _ = o.f.Write(tail)
 }
 
 func (o *outputLog) flush() {

@@ -124,8 +124,8 @@ func TestAReadingLeavesShortBlocksAndOtherKinds(t *testing.T) {
 	h.now = h.now.Add(time.Second)
 	for _, id := range []string{"a", "b"} {
 		h.r.state.NoteQuota(id, room(h.now), h.now, h.now)
-		if got := h.healthOf(id); got.State != HealthCooling {
-			t.Fatalf("%s after a reading with room = %+v, want still cooling", id, got)
+		if got := h.healthOf(id); got.Until == nil {
+			t.Fatalf("%s after a reading with room = %+v, want still held back", id, got)
 		}
 	}
 }

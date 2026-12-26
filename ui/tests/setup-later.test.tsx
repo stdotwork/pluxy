@@ -1,4 +1,6 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, jest, test } from "bun:test";
+import { act } from "preact/test-utils";
+import type { Reply } from "../kit/host";
 import { HomePage } from "../kit/pages/home";
 import { SetupLaterCard } from "../kit/pages/setupLater";
 import { all, restoreDom } from "./fakeDom";
@@ -8,6 +10,8 @@ import {
   buttonIn,
   CLAUDE_PICK,
   client,
+  flush,
+  hasButton,
   IMPORT,
   linkIn,
   must,
@@ -16,7 +20,10 @@ import {
   world,
 } from "./setupWorld";
 
-afterEach(restoreDom);
+afterEach(() => {
+  restoreDom();
+  if (jest.isFakeTimers()) jest.useRealTimers();
+});
 
 const HERE = "http://127.0.0.1:8317";
 
@@ -34,7 +41,7 @@ test("no note, or a note about another pluxy: no card, and nothing is read", asy
 const steps = (card: Parameters<typeof all>[0]) =>
   all(card, "li").map((li) => [li.childNodes[1]?.textContent, attribute(li, "data-state")]);
 
-test("after Finish later: the steps, which are done, how many are left, and Continue setup", async () => {
+test("after setup ends with steps left: the steps, which are done, how many are left, and Continue setup", async () => {
   const w = world({
     firstRun: false,
     prefs: { "setup-later": HERE },
@@ -46,7 +53,6 @@ test("after Finish later: the steps, which are done, how many are left, and Cont
   expect(card.textContent).toContain("Finish setting up pluxy");
   expect(card.textContent).toContain("1 step left.");
   expect(steps(card)).toEqual([
-    ["Install", "done"],
     ["Accounts", "done"],
     ["Coding tools", "todo"],
   ]);
@@ -57,10 +63,9 @@ test("with a CLIProxyAPI found the switch is the first step, and done once pluxy
   const pending = world({ firstRun: false, prefs: { "setup-later": HERE }, imports: [IMPORT] });
   const m = await pending.mount(<SetupLaterCard />);
   const card = must(withPart(m.root, "setup-later")[0]);
-  expect(card.textContent).toContain("4 steps left.");
+  expect(card.textContent).toContain("3 steps left.");
   expect(steps(card)).toEqual([
     ["Switch from CLIProxyAPI", "todo"],
-    ["Install", "todo"],
     ["Accounts", "todo"],
     ["Coding tools", "todo"],
   ]);
@@ -74,7 +79,7 @@ test("with a CLIProxyAPI found the switch is the first step, and done once pluxy
   });
   const m2 = await imported.mount(<SetupLaterCard />);
   const card2 = must(withPart(m2.root, "setup-later")[0]);
-  expect(card2.textContent).toContain("3 steps left.");
+  expect(card2.textContent).toContain("2 steps left.");
   expect(steps(card2)[0]).toEqual(["Switch from CLIProxyAPI", "done"]);
 });
 
@@ -97,7 +102,6 @@ test("a tool that uses pluxy counts as done, and the card goes once every step i
   });
   const m2 = await partial.mount(<SetupLaterCard />);
   expect(steps(must(withPart(m2.root, "setup-later")[0]))).toEqual([
-    ["Install", "done"],
     ["Accounts", "todo"],
     ["Coding tools", "done"],
   ]);
@@ -106,7 +110,7 @@ test("a tool that uses pluxy counts as done, and the card goes once every step i
 test("a note written by the older setup, with its ' tested' ending, still counts as pending", async () => {
   const w = world({ firstRun: false, prefs: { "setup-later": `${HERE} tested` } });
   const m = await w.mount(<SetupLaterCard />);
-  expect(must(withPart(m.root, "setup-later")[0]).textContent).toContain("3 steps left.");
+  expect(must(withPart(m.root, "setup-later")[0]).textContent).toContain("2 steps left.");
 });
 
 test("Hide takes the card and the note away", async () => {
@@ -115,6 +119,116 @@ test("Hide takes the card and the note away", async () => {
   await press(buttonIn(m.root, "Hide"));
   expect(withPart(m.root, "setup-later")).toHaveLength(0);
   expect(w.prefs.get("setup-later")).toBeUndefined();
+});
+
+async function slowStatus() {
+  jest.useFakeTimers();
+  const status = Promise.withResolvers<Reply<unknown>>();
+  const w = world({
+    firstRun: false,
+    prefs: { "setup-later": HERE },
+    reply: (c) => (c.path === "/status" ? status.promise : undefined),
+  });
+  const m = await w.mount(<HomePage />);
+  expect(withPart(m.root, "setup-later")).toHaveLength(0);
+  await act(async () => {
+    jest.advanceTimersByTime(1_000);
+  });
+  const card = must(withPart(m.root, "setup-later")[0], "setup reminder while the status is loading");
+  expect(card.textContent).toContain("Checking setup progress…");
+  expect(attribute(linkIn(card, "Continue setup"), "href")).toBe("#/setup");
+  expect(steps(card)).toEqual([]);
+  expect(hasButton(card, "Try again")).toBe(false);
+  return { w, m, card, answer: status.resolve };
+}
+
+test("Home offers Continue setup while the status is loading, then shows the steps", async () => {
+  const { m, answer } = await slowStatus();
+  answer({ status: 200, body: { extensions: [] } });
+  await flush();
+  expect(must(withPart(m.root, "setup-later")[0]).textContent).toContain("2 steps left.");
+});
+
+test("a slow read that fails offers a retry", async () => {
+  const { m, answer } = await slowStatus();
+  answer({ status: 0 });
+  await flush();
+  const card = must(withPart(m.root, "setup-later")[0]);
+  expect(card.textContent).toContain("Could not check setup progress.");
+  expect(hasButton(card, "Try again")).toBe(true);
+});
+
+test("Hide during a slow read keeps the reminder dismissed when the reply arrives", async () => {
+  const { w, m, card, answer } = await slowStatus();
+  await press(buttonIn(card, "Hide"));
+  expect(w.prefs.get("setup-later")).toBeUndefined();
+  expect(withPart(m.root, "setup-later")).toHaveLength(0);
+  answer({ status: 200, body: { extensions: [] } });
+  await flush();
+  expect(withPart(m.root, "setup-later")).toHaveLength(0);
+});
+
+test("Home keeps Continue setup available when the first read fails and shows progress after retry", async () => {
+  let busy = true;
+  const w = world({
+    firstRun: false,
+    prefs: { "setup-later": HERE },
+    reply: (c) =>
+      busy && c.path === "/setup"
+        ? { status: 503, error: { code: "unavailable", message: "core is busy" } }
+        : undefined,
+  });
+  const m = await w.mount(<HomePage />);
+  const card = must(withPart(m.root, "setup-later")[0], "setup reminder on Overview");
+  expect(card.textContent).toContain("Could not check setup progress.");
+  expect(attribute(linkIn(card, "Continue setup"), "href")).toBe("#/setup");
+  expect(steps(card)).toEqual([]);
+  busy = false;
+  await press(buttonIn(card, "Try again"));
+  expect(must(withPart(m.root, "setup-later")[0]).textContent).toContain("2 steps left.");
+});
+
+for (const path of ["/accounts", "/status"]) {
+  test(`a failed ${path} read cannot mark setup complete before a retry`, async () => {
+    let offline = true;
+    const w = world({
+      firstRun: false,
+      prefs: { "setup-later": HERE },
+      picks: [{ ...CLAUDE_PICK, installed: true }],
+      accounts: [account("acc_00000001")],
+      clients: [client("claude-code", "Claude Code", { state: "configured" })],
+      reply: (c) => (offline && c.path === path ? { status: 0 } : undefined),
+    });
+    const m = await w.mount(<SetupLaterCard />);
+    const card = must(withPart(m.root, "setup-later")[0], "setup reminder");
+    expect(steps(card)).toEqual([]);
+    offline = false;
+    await press(buttonIn(card, "Try again"));
+    expect(withPart(m.root, "setup-later")).toHaveLength(0);
+  });
+}
+
+test("the reminder can still be hidden when a read rejects", async () => {
+  const w = world({
+    firstRun: false,
+    prefs: { "setup-later": HERE },
+    reply: (c) => (c.path === "/setup" ? Promise.reject(new Error("offline")) : undefined),
+  });
+  const m = await w.mount(<SetupLaterCard />);
+  await press(buttonIn(m.root, "Hide"));
+  expect(withPart(m.root, "setup-later")).toHaveLength(0);
+  expect(w.prefs.get("setup-later")).toBeUndefined();
+});
+
+test("an expired sign-in takes priority over a failed progress read", async () => {
+  const w = world({
+    firstRun: false,
+    prefs: { "setup-later": HERE },
+    reply: (c) => (c.path === "/accounts" ? { status: 401 } : { status: 0 }),
+  });
+  const m = await w.mount(<SetupLaterCard />);
+  expect(w.signedOut.times).toBe(1);
+  expect(withPart(m.root, "setup-later")).toHaveLength(0);
 });
 
 test("a pluxy that cannot say what setup found gets no card", async () => {
@@ -128,12 +242,12 @@ test("a pluxy that cannot say what setup found gets no card", async () => {
   expect(withPart(m.root, "setup-later")).toHaveLength(0);
 });
 
-test("Home shows the card after Finish later even with no accounts yet", async () => {
+test("Home shows the card after setup ends with steps left, even with no accounts yet", async () => {
   const w = world({ firstRun: false, prefs: { "setup-later": HERE }, accounts: [] });
   const m = await w.mount(<HomePage />);
   const card = withPart(m.root, "setup-later")[0];
   expect(card?.textContent).toContain("Finish setting up pluxy");
-  expect(card?.textContent).toContain("3 steps left.");
+  expect(card?.textContent).toContain("2 steps left.");
   expect(attribute(linkIn(card as never, "Continue setup"), "href")).toBe("#/setup");
   await press(buttonIn(card as never, "Hide"));
   expect(withPart(m.root, "setup-later")).toHaveLength(0);

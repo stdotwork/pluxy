@@ -1,116 +1,131 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { type Account, type ClientKey, type Package, problem, runningExtensions, type Status } from "../api";
+import { DEVICE_ASKED, DEVICES_CHANGED, LINK_CHANGED } from "../api/devices";
+import type { Outage } from "../api/outages";
 import type { CoreSettings } from "../api/settings";
 import type { Setup } from "../api/setup";
 import type { UsageSummary } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
-import { Button, clockText, Empty, LinkButton, SegmentedControl } from "../base";
-import { Slot } from "../extensions/slot";
-import type { Reply } from "../host";
-import { Icon } from "../icons";
+import { Empty, LinkButton } from "../base";
+import { answerWithin, type Reply } from "../host";
+import { Kept } from "../kept";
+import { appearsLater, later } from "../later";
 import {
-  accountCondition,
-  accountFix,
-  accountReason,
-  type Outcome,
-  ProviderMark,
+  accountStatus,
+  billingOf,
+  groupedIds,
+  ProblemList,
   StaleNotice,
   StatePane,
+  sharedProblems,
   tryAgainWord,
+  useFix,
   useNaming,
-  useOutcome,
+  useNow,
   useShownAfter,
   useWindows,
 } from "../parts";
-import { expireWindows } from "../parts/hooks";
 import { accountIdentities, usePrivacy } from "../privacy";
-import type { PageDef } from "../shell";
+import { type RefreshOutcome, unreadParts, usePageRefresh, useRefreshSource } from "../refresh";
 import { strings } from "../strings";
-import { formatTime, fullTime, relativeTime } from "../time";
-import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useKit, usePoll, usePref } from "../ui";
+import { formatTime } from "../time";
+import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
+import { lentRows } from "./devices.helpers";
+import { GoneKeysNotice } from "./goneKeysNotice";
 import {
-  countsLine,
+  failedReads,
   groupAccounts,
-  noAccountsTitle,
   providersOf,
+  READ_MS,
   type Read,
   staleOf,
-  usageQuery,
   type Verdict,
   verdictOf,
   weekStart,
 } from "./home.helpers";
-import { Activity } from "./homeActivity";
-import { InFlightNow } from "./homeInFlight";
-import { isQuotaView, QuotaGlance, type QuotaView, quotaViewChoices, quotaViewLabel } from "./homeQuota";
-import { StaleToolsNotice } from "./network";
-import { NotSignedIn, notSignedIn } from "./notSignedIn";
+import { accountTiles } from "./homeAccounts";
+import { HomeFigures } from "./homeFigures";
+import { HomeNow } from "./homeNow";
+import { OutageLines } from "./homeOutages";
+import { accountProblems, outProblems, toolProblems } from "./homeProblems";
+import { HomeProblemsBand } from "./homeProblemsBand";
+import { HomeRequests } from "./homeRequests";
+import { HomeServices } from "./homeServices";
+import { HomeStartMap } from "./homeStartMap";
+import { flowsQuery, trendQuery } from "./homeToday";
+import { BrokenToolLine, brokenTools } from "./homeTools";
+import { StaleToolsNotice } from "./listenNotices";
+import { notSignedIn } from "./notSignedIn";
+import { finishedEvent, withNewer } from "./requestsLive";
 import { installOrder, kindTitle } from "./setup.helpers";
 import { laterPending, SetupLaterCard } from "./setupLater";
+import { pageTitle } from "./titles";
+import { useInUse } from "./turns";
+import { useRunningElsewhere } from "./useComputers";
+
+export const homeMore = later(() => import("./groups/homeMore"));
+const Slot = appearsLater(homeMore, (m) => m.Slot);
+const LinkRequests = appearsLater(homeMore, (m) => m.LinkRequests);
 
 const HOME_KINDS = 4;
 
 const t = strings("home", {
-  title: "Home",
-  refresh: "Refresh",
-  updated: "Updated {when}",
   checking: "Checking pluxy…",
+  readLate: "pluxy did not answer in time.",
+  noReply: "pluxy sent an empty reply.",
   unreachable: "Cannot reach pluxy.",
   unreachableHelp: "Check that pluxy is running, then try again.",
   noList: "pluxy could not list its accounts.",
   emptyQuestion: "Which AI account should pluxy use?",
   emptySentence:
-    "Add the account you pay for, such as Claude, ChatGPT or Gemini. Your coding tools then use it through pluxy, and Home shows what is left.",
+    "Add the account you pay for, such as Claude, ChatGPT or Gemini. Your coding tools then use it through pluxy, and Overview shows what is left.",
   guidedSetup: "Guided setup",
-  found: {
-    one: "Found on this computer: {tools}. Setup can connect it to pluxy.",
-    other: "Found on this computer: {tools}. Setup can connect them to pluxy.",
-  },
   moreKinds: "More",
-  needsTitle: "Needs you",
-  needsMore: { one: "1 more on Accounts", other: "{count} more on Accounts" },
-  quota: "Quota",
-  allAccounts: "Accounts",
   refused: "pluxy refused the last change to its settings: {error}. The settings from {time} still serve.",
   noReason: "no reason given",
   openConfig: "Open the settings file",
-  addTitle: "Add to Home",
+  addTitle: "Add to Overview",
   extensionsTitle: "From extensions",
 });
 
 export const HOME_POLL_MS = 60_000;
-export const FAILED_READ = 200;
-const VIEW_PREF = "home-view";
-const NEEDS_SHOWN = 3;
+export const HOME_EVENTS = ["account.changed", "core.started", "quota.updated", "request.finished"] as const;
+export const EVENT_SETTLE_MS = 250;
+export const QUOTA_AFTER_MS = 1_000;
+export const COUNTS_AFTER_MS = 10_000;
+export const LATEST_READ = 40;
 
 interface Round {
   accounts: Read<Account[]>;
   status: Read<Status>;
-  week: Read<UsageSummary>;
-  failed: Read<UsageEvent[]>;
-  last: Read<UsageEvent[]>;
+  usage: Read<UsageSummary>;
+  today: Read<UsageSummary>;
+  latest: Read<UsageEvent[]>;
 }
 
 const LOADING: Round = {
   accounts: { phase: "loading" },
   status: { phase: "loading" },
-  week: { phase: "loading" },
-  failed: { phase: "loading" },
-  last: { phase: "loading" },
+  usage: { phase: "loading" },
+  today: { phase: "loading" },
+  latest: { phase: "loading" },
 };
 
-function settle<T, B>(prev: Read<T>, r: Reply<B>, pick: (body?: B) => T, at: number): Read<T> {
+function settle<T, B>(prev: Read<T>, r: Reply<B>, pick: (body: B) => T): Read<T> {
   const error = problem(r);
-  if (error === undefined) return { phase: "ready", data: pick(r.body), at };
-  return { phase: "failed", data: prev.data, error, status: r.status, at: prev.at };
+  if (error === undefined && r.body != null) return { phase: "ready", data: pick(r.body), at: Date.now() };
+  return { phase: "failed", data: prev.data, error: error ?? t("noReply"), status: r.status, at: prev.at };
 }
 
 const unreachable = (): Reply<never> => ({ status: 0, error: { code: "unreachable", message: "" } });
 
+type Part = keyof Round;
+const PARTS: readonly Part[] = ["accounts", "status", "usage", "today", "latest"];
+
 function useRound() {
   const { api, unauthorized } = useKit();
   const [round, setRound] = useState<Round>(LOADING);
-  const inflight = useRef<Promise<void>>(undefined);
+  const inflight = useRef<Promise<RefreshOutcome>>(undefined);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -118,40 +133,118 @@ function useRound() {
       live.current = false;
     };
   }, []);
-  const run = useCallback((): Promise<void> => {
-    if (inflight.current) return inflight.current;
-    const p = (async () => {
-      const [a, s, w, f, l] = await Promise.all([
-        api.accounts().catch(unreachable),
-        api.status().catch(unreachable),
-        api.usage(usageQuery()).catch(unreachable),
-        api.usageEventsBefore({ failed: "true", since: weekStart() }, 0, FAILED_READ).catch(unreachable),
-        api.usageEventsBefore({}, 0, 1).catch(unreachable),
+  const asked = useRef<Partial<Record<Part, Promise<boolean>>>>({});
+  const readParts = useCallback(
+    async (parts: readonly Part[]): Promise<RefreshOutcome> => {
+      let refused = false;
+      const read = <T,>(
+        part: Part,
+        ask: () => Promise<Reply<T>>,
+        update: (prev: Round, r: Reply<T>) => Partial<Round>,
+      ): Promise<boolean> => {
+        if (!parts.includes(part)) return Promise.resolve(true);
+        const answer = answerWithin(ask(), READ_MS, t("readLate")).catch(unreachable);
+        const mine: Promise<boolean> = answer.then((reply) => {
+          if (!live.current || refused) return false;
+          const newest = asked.current[part];
+          if (newest && newest !== mine) return newest;
+          if (reply.status === 401) {
+            refused = true;
+            unauthorized();
+            return false;
+          }
+          setRound((prev) => ({ ...prev, ...update(prev, reply) }));
+          return problem(reply) === undefined;
+        });
+        asked.current[part] = mine;
+        return mine;
+      };
+      const [accounts, status, usage, today, latest] = await Promise.all([
+        read("accounts", api.accounts, (prev, r) => ({
+          accounts: settle(prev.accounts, r, (b) => b.accounts ?? []),
+        })),
+        read("status", api.status, (prev, r) => ({ status: settle(prev.status, r, (b) => b) })),
+        read(
+          "usage",
+          () => api.usage(trendQuery(Date.now())),
+          (prev, r) => ({ usage: settle(prev.usage, r, (b) => b) }),
+        ),
+        read(
+          "today",
+          () => api.usage(flowsQuery(Date.now())),
+          (prev, r) => ({ today: settle(prev.today, r, (b) => b) }),
+        ),
+        read(
+          "latest",
+          () => api.usageEventsBefore({ since: weekStart() }, 0, LATEST_READ),
+          (prev, r) => ({
+            latest: settle(prev.latest, r, (b) => withNewer(b.events ?? [], prev.latest.data ?? [])),
+          }),
+        ),
       ]);
-      if (!live.current) return;
-      if ([a, s, w, f, l].some((r) => r.status === 401)) return unauthorized();
-      const at = Date.now();
-      setRound((prev) => ({
-        accounts: settle(prev.accounts, a, (b) => b?.accounts ?? [], at),
-        status: settle(prev.status, s, (b) => b as Status, at),
-        week: settle(prev.week, w, (b) => b as UsageSummary, at),
-        failed: settle(prev.failed, f, (b) => b?.events ?? [], at),
-        last: settle(prev.last, l, (b) => b?.events ?? [], at),
-      }));
-    })().finally(() => {
+      const unread = unreadParts({ accounts, status, usage, today, latest });
+      answered(unread, parts);
+      return unread;
+    },
+    [api, unauthorized],
+  );
+  const run = useCallback((): Promise<RefreshOutcome> => {
+    if (inflight.current) return inflight.current;
+    const p = readParts(PARTS).finally(() => {
       inflight.current = undefined;
     });
     inflight.current = p;
     return p;
-  }, [api, unauthorized]);
+  }, [readParts]);
   const again = useCallback(async () => {
     await inflight.current;
-    await run();
+    return live.current && (await run());
   }, [run]);
+  const answered = useRefreshSource("accounts", async (progress) => {
+    await inflight.current;
+    progress();
+    return again();
+  });
   useEffect(() => {
     void run();
   }, [run]);
   usePoll(run, HOME_POLL_MS);
+  const settling = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const due = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  useEffect(
+    () => () => {
+      clearTimeout(settling.current);
+      for (const timer of due.current.values()) clearTimeout(timer);
+    },
+    [],
+  );
+  const readAfter = (type: string, ms: number, parts: readonly Part[]) => {
+    if (due.current.has(type)) return;
+    const read = () => {
+      due.current.delete(type);
+      void readParts(parts);
+    };
+    due.current.set(type, setTimeout(read, ms));
+  };
+  useCoreEvents(HOME_EVENTS, (signal) => {
+    if (signal.kind !== "event" || document.visibilityState !== "visible") return;
+    const { type } = signal.event;
+    if (type === "quota.updated") return readAfter(type, QUOTA_AFTER_MS, ["accounts"]);
+    if (type === "request.finished") {
+      const finished = finishedEvent(signal.event);
+      if (finished)
+        setRound((prev) => ({
+          ...prev,
+          latest: {
+            ...prev.latest,
+            data: withNewer(prev.latest.data ?? [], [finished]).slice(0, LATEST_READ),
+          },
+        }));
+      return readAfter(type, COUNTS_AFTER_MS, ["usage", "today"]);
+    }
+    clearTimeout(settling.current);
+    settling.current = setTimeout(() => void again(), EVENT_SETTLE_MS);
+  });
   return { round, run, again };
 }
 
@@ -161,51 +254,56 @@ function useOnce() {
   const [keys, setKeys] = useState<ClientKey[]>();
   const [packages, setPackages] = useState<Package[]>();
   const [settings, setSettings] = useState<CoreSettings>();
-  const [settingsRead, setSettingsRead] = useState(0);
-  useEffect(() => {
-    let live = true;
-    api.coreSettings().then((r) => {
-      if (live && problem(r) === undefined) setSettings(r.body);
-    });
-    return () => {
-      live = false;
-    };
-  }, [api, settingsRead]);
-  useEffect(() => {
-    let live = true;
-    api.setup().then((r) => {
-      if (live && problem(r) === undefined) setSetup(r.body);
-    });
-    api.clientKeys().then((r) => {
-      if (live && problem(r) === undefined) setKeys(r.body?.keys);
-    });
-    api.packages().then((r) => {
-      if (live && problem(r) === undefined) setPackages(r.body?.packages);
-    });
-    return () => {
-      live = false;
-    };
-  }, [api]);
-  return { setup, keys, packages, settings, readSettings: () => setSettingsRead((n) => n + 1) };
-}
-
-function useNow(every = 15_000) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), every);
-    return () => clearInterval(timer);
-  }, [every]);
-  return now;
-}
-
-function Freshness(props: { at?: number }) {
-  const now = useNow();
-  if (props.at === undefined) return null;
-  return (
-    <span class="home-fresh" title={fullTime(new Date(props.at))}>
-      {t("updated", { when: relativeTime(new Date(props.at), Math.max(now, props.at)) })}
-    </span>
+  const live = useRef(true);
+  const read = useCallback(async <T,>(request: Promise<Reply<T>>, take: (body: T | undefined) => void) => {
+    const reply = await request;
+    const ok = problem(reply) === undefined;
+    if (live.current && ok) take(reply.body);
+    return ok;
+  }, []);
+  const readSettings = useCallback(() => read(api.coreSettings(), setSettings), [api, read]);
+  const readPackages = useCallback(
+    () => read(api.packages(), (body) => setPackages(body?.packages)),
+    [api, read],
   );
+  const readSetup = useCallback(() => read(api.setup(), setSetup), [api, read]);
+  const readKeys = useCallback(() => read(api.clientKeys(), (body) => setKeys(body?.keys)), [api, read]);
+  useEffect(() => {
+    live.current = true;
+    for (const readOne of [readSettings, readPackages, readSetup, readKeys]) void readOne();
+    return () => {
+      live.current = false;
+    };
+  }, [readSettings, readPackages, readSetup, readKeys]);
+  useRefreshSource("settings", readSettings);
+  useRefreshSource("packages", readPackages);
+  useRefreshSource("setup", readSetup);
+  useRefreshSource("keys", readKeys);
+  useCoreEvents(["client.changed", "config.changed"], () => {
+    void readSetup();
+    void readSettings();
+  });
+  useEffect(() => {
+    const back = () => document.visibilityState === "visible" && void readSetup();
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, [readSetup]);
+  return { setup, keys, packages, settings, readSettings, readPackages, readSetup };
+}
+
+function useOutages(): { list: Outage[]; reload: () => void } {
+  const { api } = useKit();
+  const read = useLoad("outages", api.outages);
+  const list = read.data?.outages ?? [];
+  const settling = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(settling.current), []);
+  useCoreEvents(["outage.changed", "request.finished"], (signal) => {
+    const counts = signal.kind === "event" && signal.event.type === "request.finished";
+    if (counts && list.length === 0) return;
+    clearTimeout(settling.current);
+    settling.current = setTimeout(read.reload, counts ? QUOTA_AFTER_MS : 0);
+  });
+  return { list, reload: read.reload };
 }
 
 function Skeleton() {
@@ -220,107 +318,16 @@ function Skeleton() {
   );
 }
 
-function StatusLine(props: { verdict: Verdict; facts: string }) {
+function Alert(props: { verdict: Verdict }) {
   const { verdict } = props;
+  if (verdict.tone !== "bad") return null;
   return (
-    <header class="home-status" data-part="home-status" data-verdict={verdict.kind} data-tone={verdict.tone}>
-      <span class="home-status-dot" aria-hidden="true" />
-      <div class="home-status-text">
-        <h2 class="home-headline">{verdict.headline}</h2>
-        {verdict.note && <p class="home-note">{verdict.note}</p>}
-        <p class="home-facts">{props.facts}</p>
-      </div>
-    </header>
-  );
-}
-
-function NeedFix(props: {
-  account: Account;
-  fix: NonNullable<ReturnType<typeof accountFix>>;
-  name: string;
-  onTurnOn: (id: string) => Promise<Outcome>;
-}) {
-  const { fix } = props;
-  const p = usePrivacy();
-  const outcome = useOutcome();
-  const [error, setError] = useState<string>();
-  const label = `${fix.label}: ${props.name}`;
-  if (fix.href)
-    return (
-      <LinkButton
-        href={fix.href}
-        variant={fix.variant === "primary" ? "primary" : "secondary"}
-        size="small"
-        label={label}
-      >
-        {fix.label}
-      </LinkButton>
-    );
-  if (fix.run !== "turnOn") return null;
-  const ids = [...accountIdentities(props.account), props.account.id];
-  return (
-    <span class="home-need-fix">
-      <Button
-        size="small"
-        label={label}
-        onClick={async () => {
-          setError(undefined);
-          try {
-            setError(outcome(await props.onTurnOn(props.account.id)));
-          } catch (err) {
-            setError(err instanceof Error ? err.message : String(err));
-          }
-        }}
-      >
-        {fix.label}
-      </Button>
-      {error && (
-        <span class="home-need-error" role="alert">
-          {p.text(error, ids)}
-        </span>
-      )}
-    </span>
-  );
-}
-
-function NeedsYou(props: {
-  accounts: Account[];
-  running?: ReadonlySet<string>;
-  now: number;
-  onTurnOn: (id: string) => Promise<Outcome>;
-}) {
-  const p = usePrivacy();
-  const naming = useNaming();
-  if (props.accounts.length === 0) return null;
-  const shown = props.accounts.slice(0, NEEDS_SHOWN);
-  const more = props.accounts.length - shown.length;
-  return (
-    <section class="home-needs" data-part="needs-band" aria-label={t("needsTitle")}>
-      <h2 class="home-section-title">{t("needsTitle")}</h2>
-      <ul class="home-needs-list">
-        {shown.map((a) => {
-          const c = accountCondition(a, props.running, props.now);
-          const fix = accountFix(a, c);
-          return (
-            <li key={a.id} class="home-need">
-              <ProviderMark extension={a.extension} />
-              <span class="home-need-text">
-                <a class="home-need-name" href={`#/accounts/${encodeURIComponent(a.id)}`}>
-                  {naming.of(a)}
-                </a>
-                <span class="home-need-why">{p.text(accountReason(a, c, props.now))}</span>
-              </span>
-              {fix && <NeedFix account={a} fix={fix} name={naming.of(a)} onTurnOn={props.onTurnOn} />}
-            </li>
-          );
-        })}
-      </ul>
-      {more > 0 && (
-        <a class="home-more" href="#/accounts?show=needs">
-          {t("needsMore", { count: more })}
-        </a>
-      )}
-    </section>
+    <div data-part="home-status" data-verdict={verdict.kind} data-tone={verdict.tone}>
+      <Notice tone="danger">
+        <strong>{verdict.headline}</strong>
+        {verdict.note && ` ${verdict.note}`}
+      </Notice>
+    </div>
   );
 }
 
@@ -334,51 +341,52 @@ function NoAccounts(props: { setup?: Setup }) {
   return (
     <div class="home-empty">
       <Empty
+        icon="accounts"
         question={t("emptyQuestion")}
         sentence={t("emptySentence")}
-        actions={reminded ? undefined : <LinkButton href="#/setup">{t("guidedSetup")}</LinkButton>}
+        actions={
+          reminded ? undefined : (
+            <LinkButton href="#/setup" variant="primary">
+              {t("guidedSetup")}
+            </LinkButton>
+          )
+        }
       />
-      <ul class="home-kinds" aria-label={noAccountsTitle()}>
-        {kinds.map((k) => (
-          <li key={k.id}>
-            <a class="home-kind" href={where(k.id)}>
-              <ProviderMark extension={k.id} />
-              <span>{kindTitle(k)}</span>
-            </a>
-          </li>
-        ))}
-        <li>
-          <a class="home-kind" data-more="" href="#/add-account">
-            <span class="home-kind-more" aria-hidden="true">
-              <Icon name="plus" />
-            </span>
-            <span>{t("moreKinds")}</span>
-          </a>
-        </li>
-      </ul>
-      {tools.length > 0 && (
-        <p class="home-found">
-          {t("found", { count: tools.length, tools: tools.map((c) => c.name).join(", ") })}
-        </p>
-      )}
+      <HomeStartMap
+        tools={tools}
+        starts={[
+          ...kinds.map((k) => ({ extension: k.id, name: kindTitle(k), href: where(k.id) })),
+          { name: t("moreKinds"), href: "#/add-account" },
+        ]}
+      />
     </div>
   );
 }
 
 export function HomePage() {
-  const { api } = useKit();
   const p = usePrivacy();
-  const naming = useNaming();
-  const { round, run, again } = useRound();
-  const { setup, keys, packages, settings, readSettings } = useOnce();
-  const [view, setView] = usePref<QuotaView>(VIEW_PREF, isQuotaView, "provider");
-  const [refreshed, setRefreshed] = useState(0);
+  const { api } = useKit();
+  const { round, again } = useRound();
+  const naming = useNaming(round.accounts.data);
+  const { setup, keys, packages, settings, readSettings, readPackages, readSetup } = useOnce();
+  const outages = useOutages();
+  const devices = useLoad("devices", api.devices);
+  const link = useLoad("link", api.linkStatus);
+  useCoreEvents([DEVICES_CHANGED, DEVICE_ASKED, LINK_CHANGED], (signal) => {
+    const type = signal.kind === "event" ? signal.event.type : undefined;
+    if (type !== LINK_CHANGED) devices.reload();
+    if (type === LINK_CHANGED || type === undefined) link.reload();
+  });
   const now = useNow(30_000);
-  const { accounts, status, week, failed, last } = round;
+  const { accounts, status, usage, today, latest } = round;
   const list = accounts.data;
+  const using = useInUse(!!list?.length, latest.data);
+  const elsewhere = useRunningElsewhere();
+  const inFlight = [...using.running, ...elsewhere];
   const running = runningExtensions(status.data);
   const statusFailed = status.phase === "failed" && status.data === undefined;
-  const grouped = list && groupAccounts(list, running, now, statusFailed);
+  const grouped =
+    list && status.phase !== "loading" ? groupAccounts(list, running, now, statusFailed) : undefined;
   const windows = useWindows(
     grouped && [
       ...grouped.groups.waiting,
@@ -388,44 +396,18 @@ export function HomePage() {
       ...grouped.unchecked,
     ],
     running,
-    refreshed,
   );
+  usePageRefresh();
 
-  const refresh = async () => {
-    expireWindows();
-    setRefreshed((n) => n + 1);
-    await run();
-  };
-  const turnOn = async (id: string): Promise<Outcome> => {
-    const r = await api.setDisabled(id, false);
-    if (problem(r) === undefined) await again();
-    return r;
-  };
+  const fix = useFix(() => {
+    readPackages();
+    return again();
+  });
 
   const hasAccounts = !!list && list.length > 0;
-  const head = (
-    <PageHead
-      title={t("title")}
-      actions={
-        <>
-          <Freshness at={accounts.at} />
-          {hasAccounts && (
-            <SegmentedControl
-              label={quotaViewLabel()}
-              choices={quotaViewChoices()}
-              value={view}
-              onChange={setView}
-            />
-          )}
-          <Button variant="ghost" icon="refresh" onClick={refresh}>
-            {t("refresh")}
-          </Button>
-        </>
-      }
-    />
-  );
+  const head = <PageHead title={pageTitle("home")} />;
 
-  if (accounts.phase === "loading") {
+  if (accounts.phase === "loading" || (hasAccounts && status.phase === "loading")) {
     return (
       <>
         {head}
@@ -445,31 +427,42 @@ export function HomePage() {
           kind="failed"
           title={nothing ? t("unreachable") : t("noList")}
           details={accounts.error}
-          primary={{ label: tryAgainWord(), onClick: run }}
+          primary={{ label: tryAgainWord(), onClick: again }}
         >
           {nothing && t("unreachableHelp")}
         </StatePane>
       </>
     );
   }
+  const staleTools = (
+    <StaleToolsNotice
+      stale={settings?.stale_clients ?? []}
+      address={settings?.listen ?? ""}
+      onUpdated={readSettings}
+    />
+  );
+  const linkRequests = devices.data?.requests && (
+    <LinkRequests
+      devices={devices.data}
+      rows={lentRows(devices.data.accounts ?? [], list).filter((r) => r.account?.source === "login")}
+      reload={devices.reload}
+      follow
+    />
+  );
   if (!list || !grouped || list.length === 0) {
     return (
       <>
         {head}
         <SetupLaterCard />
         <div class="home" data-empty="">
-          <StaleToolsNotice
-            stale={settings?.stale_clients ?? []}
-            address={settings?.listen ?? ""}
-            onUpdated={readSettings}
-          />
+          {linkRequests}
+          {staleTools}
           <NoAccounts setup={setup} />
         </div>
       </>
     );
   }
 
-  const record = week.data;
   const providers = providersOf({
     accounts: list,
     windows,
@@ -483,31 +476,51 @@ export function HomePage() {
     counts: grouped.counts,
     firstBack: grouped.firstBack,
     providers,
-    week: record?.enabled ? { total: record.total_requests, failed: record.failure_count } : undefined,
     now,
   });
-  const lastAt = last.data?.[0]?.timestamp;
-  const facts = countsLine({
-    counts: grouped.counts,
-    last: lastAt ? relativeTime(new Date(lastAt), Math.max(now, Date.parse(lastAt))) : undefined,
-    verdict: verdict.kind,
-    back: grouped.firstBack === undefined ? undefined : clockText(grouped.firstBack, now),
-  });
-  const stale = staleOf([accounts, status, week, failed, last]);
+  const context = { now, running, unchecked: statusFailed, packages };
+  const shared = sharedProblems(
+    grouped.groups.needs.map((a) => ({ account: a, name: a.id, status: accountStatus(a, context) })),
+  );
+  const saidOnce = groupedIds(shared);
+  const needs = accountProblems(
+    grouped.groups.needs.filter((a) => !saidOnce.has(a.id)),
+    context,
+  );
+  const down = new Set(outages.list.map((o) => o.provider));
+  const out =
+    verdict.tone === "bad"
+      ? []
+      : outProblems(
+          providers.filter((x) => !down.has(x.extension)),
+          now,
+        );
+  const explained = new Set([
+    ...down,
+    ...out.map((x) => x.extension),
+    ...shared.flatMap((x) => x.extensions),
+    ...needs.flatMap((x) => (x.status.shared && x.extension ? [x.extension] : [])),
+  ]);
+  const failing = verdict.tone === "bad" ? [] : toolProblems(latest.data ?? [], explained, now);
+  const broken = brokenTools(
+    setup?.found.clients ?? [],
+    new Set((settings?.stale_clients ?? []).map((c) => c.id)),
+  );
+  const linkedHome = link.data?.state === "linked" ? link.data.home?.name : undefined;
+  const reads = { accounts, status, usage, today, latest };
+  const stale = staleOf(Object.values(reads));
   const config = status.data;
   const refusedConfig =
     config && config.desired.revision !== config.active.revision ? config.desired : undefined;
   const ids = list.flatMap(accountIdentities);
-  const requests = new Map((record?.accounts ?? []).map((g) => [g.name, g.total_requests]));
 
   return (
     <>
       {head}
       <SetupLaterCard />
       <div class="home" data-stale={stale ? "" : undefined}>
-        <StatusLine verdict={verdict} facts={facts} />
         {stale ? (
-          <StaleNotice at={stale.at} error={stale.error} onRetry={run} />
+          <StaleNotice of={failedReads(reads)} at={stale.at} error={stale.error} onRetry={again} />
         ) : (
           refusedConfig &&
           config && (
@@ -520,48 +533,82 @@ export function HomePage() {
             </Notice>
           )
         )}
-        <StaleToolsNotice
-          stale={settings?.stale_clients ?? []}
-          address={settings?.listen ?? ""}
-          onUpdated={readSettings}
+        {!stale &&
+          config?.trouble?.map((trouble) => (
+            <Notice key={trouble} tone="warn">
+              {p.text(trouble, ids)}
+            </Notice>
+          ))}
+        <HomeNow
+          verdict={verdict}
+          counts={grouped.counts}
+          firstBack={grouped.firstBack}
+          home={linkedHome === undefined ? undefined : p.id(linkedHome)}
+          running={inFlight.length}
+          quiet={inFlight.length === 0 && latest.data?.length === 0 && usage.data?.total_requests === 0}
+          clients={setup?.found.clients}
+          newest={latest.data?.[0]}
+          account={(id) => naming.byId(id)}
+          now={now}
         />
-        <InFlightNow
+        {linkRequests}
+        {staleTools}
+        <GoneKeysNotice accounts={list} name={naming.of} />
+        <Alert verdict={verdict} />
+        <ProblemList problems={shared} now={now} run={fix} />
+        <HomeProblemsBand
+          accounts={needs}
+          out={out}
+          tools={failing}
+          outages={
+            outages.list.length > 0 && (
+              <OutageLines outages={outages.list} reload={outages.reload} now={now} />
+            )
+          }
+          broken={
+            broken.length > 0 &&
+            broken.map((c) => <BrokenToolLine key={c.id} client={c} reload={readSetup} />)
+          }
           keys={keys}
           packages={packages}
-          accounts={list}
-          refreshed={refreshed}
-          pollMs={HOME_POLL_MS}
+          run={fix}
+          now={now}
         />
-        <NeedsYou accounts={grouped.groups.needs} running={running} now={now} onTurnOn={turnOn} />
-        <NotSignedIn services={notSignedIn(packages, list)} />
-        <section class="home-quota" data-part="home-quota" data-view={view} aria-label={t("quota")}>
-          <header class="home-section-head">
-            <h2 class="home-section-title">{t("quota")}</h2>
-            <a class="home-section-link" href="#/accounts">
-              {t("allAccounts")}
-              <Icon name="chevron" size={12} />
-            </a>
-          </header>
-          <QuotaGlance view={view} providers={providers} now={now} requests={requests} />
-        </section>
-        <Slot slot="home.card" title={t("extensionsTitle")} offerTitle={t("addTitle")} />
-        <Activity
-          week={record}
-          weekFailed={week.phase === "failed" && !record ? week.error : undefined}
-          failed={failed.data}
-          failedRead={FAILED_READ}
-          accounts={list}
-          keys={keys}
-          clients={setup?.found.clients}
-          onRetry={run}
+        <HomeServices
+          providers={providers}
+          tiles={accountTiles({ accounts: list, windows, context, name: naming.of })}
+          windows={windows}
+          name={naming.of}
+          inUse={using.has}
+          running={using.runs}
+          unsigned={notSignedIn(packages, list)}
+          now={now}
         />
+        <Kept by={[usage, today.data, keys, list, again, now]}>
+          {() => (
+            <HomeFigures
+              usage={usage}
+              today={today.data}
+              keys={keys}
+              subscriptions={list.some((a) => a.kind === "oauth")}
+              perUse={list.some((a) => billingOf(a) === "paid")}
+              onRetry={again}
+              now={now}
+            />
+          )}
+        </Kept>
+        <HomeRequests
+          usage={usage}
+          latest={latest}
+          running={inFlight}
+          names={{ account: naming.byId, keys, packages }}
+          onRetry={again}
+          now={now}
+        />
+        <Kept by={[]}>
+          {() => <Slot slot="home.card" title={t("extensionsTitle")} offerTitle={t("addTitle")} />}
+        </Kept>
       </div>
     </>
   );
 }
-
-export const homePage = (): PageDef => ({
-  id: "home",
-  title: t("title"),
-  render: () => <HomePage />,
-});

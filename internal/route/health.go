@@ -16,6 +16,7 @@ type Health struct {
 	NextCheck *time.Time `json:"next_check,omitempty"`
 	Failures  *Failures  `json:"failures,omitempty"`
 	Action    string     `json:"action,omitempty"`
+	Model     string     `json:"model,omitempty"`
 }
 
 const (
@@ -39,6 +40,7 @@ const (
 type Hold struct {
 	Disabled, NeedsLogin, OnHold, WaitingForHome, NoProvider bool
 	Why, Action                                              string
+	OffUntil                                                 *time.Time
 }
 
 var (
@@ -50,7 +52,9 @@ var (
 	exhaustedFrom     = 5 * time.Minute
 )
 
-const waitingForHomeWhy = "its sign-in is on your home, and the home has not sent a new one yet"
+const waitingForHomeWhy = "its sign-in is on your home, and your home has not sent a new one yet"
+
+const limitWhy = "its limit at the provider is used up; pluxy keeps trying it, in case it opens sooner"
 
 const unverifiedWhy = "the provider named a reset too far off to believe: held until a check"
 
@@ -78,29 +82,28 @@ func (s *State) resetFor(ms, windowMin int64) (time.Duration, string) {
 	return time.Duration(ms) * time.Millisecond, SourceProvider
 }
 
-func (s *State) set(b *block, k scopeKey, kind string, until time.Time, source, why string, now time.Time) {
-	b.until, b.source, b.why, b.pass, b.check, b.since = until, source, why, false, time.Time{}, now
-	b.told = kind == blockQuota && source == SourceProvider
-	b.exhausted = kind == blockQuota && (source == SourceUnverified || until.Sub(now) >= exhaustedFrom)
-	if s.checkable(b, k, kind) {
+func (s *State) set(b *block, k scopeKey, kind string, until time.Time, source string, now time.Time) {
+	b.kind, b.until, b.source, b.pass, b.check, b.since = kind, until, source, false, time.Time{}, now
+	if s.checkable(b, k) {
 		b.check = now.Add(s.checkEvery)
 	}
 }
 
-func (s *State) checkable(b *block, k scopeKey, kind string) bool {
-	return kind != blockCooldown && k.kind != scopeEndpoint && (b.source == SourceUnverified || b.until.Sub(b.since) > s.checkEvery)
+func (s *State) checkable(b *block, k scopeKey) bool {
+	return b.kind != blockCooldown && k.kind != scopeEndpoint && (b.source == SourceUnverified || b.until.Sub(b.since) > s.checkEvery)
 }
 
 func (s *State) Health(a Account, now time.Time, h Hold) Health {
 	if h.Disabled {
-		return Health{State: HealthDisabled, Why: "turned off", Action: ActionTurnOn}
+		return Health{State: HealthDisabled, Why: "turned off", Until: h.OffUntil, Action: ActionTurnOn}
 	}
 	if h.NoProvider {
 		return Health{State: HealthNoProvider, Why: h.Why, Action: h.Action}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if ban, ok := s.bans[a.ID]; ok {
+	acc := s.peek(a.ID)
+	if ban := acc.ban; ban != nil {
 		out := Health{State: HealthBanned, Why: cmp.Or(ban.why, "the provider closed or suspended the account"), Source: SourceProvider,
 			Failures: ban.failures(), Action: ActionCheckProvider}
 		if ban.class == outSignIn {
@@ -121,20 +124,34 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 	if h.NeedsLogin {
 		return Health{State: HealthNeedsLogin, Why: cmp.Or(h.Why, "the provider refused the sign-in"), Action: signInAction(a)}
 	}
-	var top *block
-	var topKey scopeKey
-	topKind := 0
+	var top, missing *block
+	var topKey, missingKey scopeKey
+	var limited string
+	var limitReset time.Time
 	for k, st := range s.scopes {
 		if !s.covers(k, &a) {
 			continue
 		}
+		var reset time.Time
+		if k.kind == scopeModel {
+			reset = st.limitReset(now)
+		}
+		if reset.After(limitReset) || !reset.IsZero() && reset.Equal(limitReset) && k.model < limited {
+			limited, limitReset = k.model, reset
+		}
 		for i := range st.blocks {
 			b := &st.blocks[i]
-			if !b.until.After(now) || i == kindIndex(blockCooldown) && b.reason != nil && b.reason.Code == llm.CodeNotFound {
+			if !b.running(now) || i == kindIndex(blockRateLimit) && !reset.IsZero() {
 				continue
 			}
-			if top == nil || before(b, k, i, top, topKey, topKind) {
-				top, topKey, topKind = b, k, i
+			if k.kind == scopeModel && lacksModel(b.reason) {
+				if missing == nil || before(b, k, missing, missingKey) {
+					missing, missingKey = b, k
+				}
+				continue
+			}
+			if top == nil || before(b, k, top, topKey) {
+				top, topKey = b, k
 			}
 		}
 	}
@@ -145,11 +162,23 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 	if held && (top == nil || paid.After(top.until)) {
 		return Health{State: HealthExhausted, Source: SourceProvider, Why: paidUsageWhy, Until: &paid, Action: ActionAllowPaid}
 	}
-	if top == nil {
-		return Health{State: HealthOK, Failures: s.streaks[a.ID].failures()}
+	if out, ok := s.restHealth(&a, now); ok && top == nil {
+		return out
 	}
-	out := Health{State: HealthCooling, Source: cmp.Or(top.source, SourceBackoff), Why: blockWhy(top, topKey, topKind), Action: ActionWait}
-	if top.exhausted {
+	if top == nil {
+		out := Health{State: HealthOK, Failures: acc.streak.failures()}
+		if !limitReset.IsZero() && out.Failures == nil {
+			out.Model = limited
+			out.Why, out.Source, out.Until, out.Action = "model "+limited+": "+limitWhy, SourceProvider, &limitReset, ActionWait
+		} else if missing != nil && out.Failures == nil {
+			until := missing.until
+			out.Model = missingKey.model
+			out.Why, out.Source, out.Until, out.Action = blockWhy(missing, missingKey), cmp.Or(missing.source, SourceBackoff), &until, ActionWait
+		}
+		return out
+	}
+	out := Health{State: HealthCooling, Source: cmp.Or(top.source, SourceBackoff), Why: blockWhy(top, topKey), Action: ActionWait}
+	if top.exhausted() {
 		out.State = HealthExhausted
 	}
 	until := top.until
@@ -161,9 +190,13 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 	return out
 }
 
-func before(b *block, k scopeKey, i int, c *block, l scopeKey, j int) bool {
-	if b.exhausted != c.exhausted {
-		return b.exhausted
+func lacksModel(e *llm.Error) bool {
+	return e != nil && (e.Code == llm.CodeNotFound || e.Code == llm.CodePermission)
+}
+
+func before(b *block, k scopeKey, c *block, l scopeKey) bool {
+	if b.exhausted() != c.exhausted() {
+		return b.exhausted()
 	}
 	if !b.until.Equal(c.until) {
 		return b.until.After(c.until)
@@ -174,23 +207,23 @@ func before(b *block, k scopeKey, i int, c *block, l scopeKey, j int) bool {
 	if k.model != l.model {
 		return k.model < l.model
 	}
-	return i < j
+	return kindIndex(b.kind) < kindIndex(c.kind)
 }
 
-func blockWhy(b *block, k scopeKey, i int) string {
-	why := b.why
-	if why == "" {
-		switch blockKinds[i] {
-		case blockQuota:
-			why = "usage window used up"
-		case blockRateLimit:
-			why = "rate limited"
-		default:
-			why = "failing"
-			if b.reason != nil && strings.TrimSpace(b.reason.Message) != "" {
-				why = strings.TrimSpace(b.reason.Message)
-			}
+func blockWhy(b *block, k scopeKey) string {
+	why := "failing"
+	switch {
+	case b.source == SourceUnverified:
+		why = unverifiedWhy
+	case b.kind == blockQuota:
+		why = "usage window used up"
+		if outOfCredit(b.reason) {
+			why = strings.TrimSpace(b.reason.Message)
 		}
+	case b.kind == blockRateLimit:
+		why = "rate limited"
+	case b.reason != nil && strings.TrimSpace(b.reason.Message) != "":
+		why = strings.TrimSpace(b.reason.Message)
 	}
 	switch k.kind {
 	case scopeModel:

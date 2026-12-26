@@ -11,9 +11,11 @@ fn managed(state: &'static str, version: u64) -> View {
             version: None,
             adopt: None,
             detail: None,
+            repair: None,
             stop_reason: None,
             background: false,
         }),
+        quit_stops: true,
         version,
         ..View::default()
     }
@@ -22,6 +24,7 @@ fn managed(state: &'static str, version: u64) -> View {
 fn in_background(state: &'static str) -> View {
     let mut v = managed(state, 1);
     v.target = Some("http://127.0.0.1:8317".into());
+    v.quit_stops = false;
     if let Some(c) = v.core.as_mut() {
         c.background = true;
     }
@@ -120,6 +123,15 @@ fn the_tray_says_pluxy_in_each_mode() {
             "pluxy: Waiting for the keyring",
             "Quit",
         ),
+        (
+            View {
+                home: Some("server".into()),
+                quit_stops: true,
+                ..at(Some(Mode::Remote), Some("http://100.64.0.2:7589"), true)
+            },
+            "pluxy: Connected to 100.64.0.2:7589",
+            managed_quit,
+        ),
     ] {
         assert_eq!(presentation(&v, false).0, status, "{v:?}");
         assert_eq!(quit_text(&v), quit, "{v:?}");
@@ -142,7 +154,7 @@ fn the_tray_says_pluxy_in_each_mode() {
 
 #[test]
 fn a_quitting_app_ignores_tray_open_quit_and_launches() {
-    for id in ["open", "needs", "quit", "launch-settings"] {
+    for id in ["open", "quick", "refresh", "needs", "asking", "quit"] {
         assert!(item_acts(id, false), "{id}");
         assert!(!item_acts(id, true), "{id} while quitting");
     }

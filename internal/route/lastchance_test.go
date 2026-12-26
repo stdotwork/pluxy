@@ -74,6 +74,9 @@ func TestAttemptSaysWhenRoutingCannotMoveTheRequestOn(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := tc.cfg
 			cfg.Strategy = StrategyFillFirst
+			for i := range tc.accounts {
+				tc.accounts[i].Kind = protocol.CredentialOAuth
+			}
 			h := newHarness(t, cfg, tc.accounts...)
 			if tc.prepare != nil {
 				tc.prepare(h)

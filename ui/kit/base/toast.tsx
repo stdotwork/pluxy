@@ -1,8 +1,10 @@
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { strings } from "../strings";
 import type { Toast, Toasts } from "./toasts";
 
 const t = strings("base.toast", { dismiss: "Dismiss", undo: "Undo", notifications: "Notifications" });
+
+const ROOM_GAP = 8;
 
 function useToastList(store: Toasts): readonly Toast[] {
   const [list, setList] = useState(store.list);
@@ -13,8 +15,22 @@ function useToastList(store: Toasts): readonly Toast[] {
   return list;
 }
 
-function ToastCard(props: { toast: Toast; store: Toasts }) {
-  const { toast, store } = props;
+function SelectedValue(props: { value: string }) {
+  const box = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (el) window.getSelection?.()?.selectAllChildren(el);
+  }, [props.value]);
+  return (
+    <p class="b-toast-value" data-part="toast-value" ref={box}>
+      {props.value}
+    </p>
+  );
+}
+
+function ToastCard(props: { toast: Toast; undo: () => void; dismiss: () => void }) {
+  const { toast } = props;
+  const titleId = useId();
   const tone = toast.kind === "undo" ? "info" : toast.tone;
   return (
     <div
@@ -31,21 +47,19 @@ function ToastCard(props: { toast: Toast; store: Toasts }) {
             {toast.source}
           </p>
         )}
-        <p class="b-toast-title">{toast.title}</p>
+        <p class="b-toast-title" id={titleId}>
+          {toast.title}
+        </p>
         {toast.body && <p class="b-toast-body">{toast.body}</p>}
+        {toast.kind === "note" && toast.select !== undefined && <SelectedValue value={toast.select} />}
       </div>
       <div class="b-toast-actions">
         {toast.kind === "undo" && (
-          <button type="button" class="b-toast-undo" onClick={() => store.undo(toast.id)}>
+          <button type="button" class="b-toast-undo" aria-describedby={titleId} onClick={props.undo}>
             {t("undo")}
           </button>
         )}
-        <button
-          type="button"
-          class="b-toast-dismiss"
-          aria-label={t("dismiss")}
-          onClick={() => store.dismiss(toast.id)}
-        >
+        <button type="button" class="b-toast-dismiss" aria-label={t("dismiss")} onClick={props.dismiss}>
           <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" focusable="false">
             <path
               d="M4 4l8 8M12 4l-8 8"
@@ -61,20 +75,64 @@ function ToastCard(props: { toast: Toast; store: Toasts }) {
   );
 }
 
+function useRoom(stack: { current: HTMLElement | null }, shown: number) {
+  useLayoutEffect(() => {
+    const el = stack.current;
+    const root = document.documentElement;
+    if (!el || shown === 0 || typeof ResizeObserver !== "function") return;
+    const measure = () =>
+      root.style.setProperty("--toast-room", `${Math.ceil(el.offsetHeight + ROOM_GAP)}px`);
+    measure();
+    const kept = document.activeElement;
+    if (kept && kept !== document.body && !el.contains(kept)) kept.scrollIntoView?.({ block: "nearest" });
+    const sized = new ResizeObserver(measure);
+    sized.observe(el);
+    return () => {
+      sized.disconnect();
+      root.style.removeProperty("--toast-room");
+    };
+  }, [shown]);
+}
+
 export function ToastStack(props: { store: Toasts }) {
-  const list = useToastList(props.store);
+  const { store } = props;
+  const list = useToastList(store);
+  const stack = useRef<HTMLElement>(null);
+  useRoom(stack, list.length);
+  const cameFrom = useRef<HTMLElement>(undefined);
+  const giveFocusBack = () => {
+    if (!stack.current?.contains(document.activeElement)) return;
+    const back = cameFrom.current?.isConnected ? cameFrom.current : document.querySelector<HTMLElement>("h1");
+    back?.focus({ preventScroll: true });
+  };
   return (
     <section
+      ref={stack}
       class="b-toast-stack"
       data-part="toast-stack"
       aria-label={t("notifications")}
-      onPointerEnter={() => props.store.pause()}
-      onPointerLeave={() => props.store.resume()}
-      onFocusIn={() => props.store.pause()}
-      onFocusOut={() => props.store.resume()}
+      onPointerEnter={() => store.pause()}
+      onPointerLeave={() => store.resume()}
+      onFocusIn={(e) => {
+        const from = e.relatedTarget;
+        if (from instanceof HTMLElement && !e.currentTarget.contains(from)) cameFrom.current = from;
+        store.pause();
+      }}
+      onFocusOut={() => store.resume()}
     >
       {list.map((toast) => (
-        <ToastCard key={toast.id} toast={toast} store={props.store} />
+        <ToastCard
+          key={toast.id}
+          toast={toast}
+          undo={() => {
+            giveFocusBack();
+            store.undo(toast.id);
+          }}
+          dismiss={() => {
+            giveFocusBack();
+            store.dismiss(toast.id);
+          }}
+        />
       ))}
     </section>
   );

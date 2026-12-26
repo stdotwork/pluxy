@@ -122,6 +122,7 @@ func TestTheSameKeyForAnotherServerIsAnotherAccount(t *testing.T) {
 }
 
 func TestTwoSignInsToOneAccountAtOnceAddOne(t *testing.T) {
+	t.Parallel()
 	for i := range 100 {
 		p := &immediateLoginProvider{fakeProvider: &fakeProvider{}, grant: grantLabelled("jane@example.test", map[string]string{"email": "jane@example.test"})}
 		m := loginManager(t, p)

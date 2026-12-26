@@ -42,13 +42,24 @@ type editError struct {
 func (e *editError) Error() string { return e.msg }
 
 func (c *Core) WriteConfig(why string, edit func(cur []byte) ([]byte, error)) error {
-	return c.writeConfigAs("", why, edit)
+	return c.writeConfig("", nil, why, edit)
 }
 
-func (c *Core) writeConfigAs(who, why string, edit func(cur []byte) ([]byte, error)) error {
+func (c *Core) writeConfigFor(r *http.Request, why string, edit func(cur []byte) ([]byte, error)) error {
+	return c.writeConfig(clientOf(r), c.ifMatchCheck(r), why, edit)
+}
+
+func (c *Core) writeConfig(who string, check versionCheck, why string, edit func(cur []byte) ([]byte, error)) error {
 	c.reloading.Lock()
 	defer c.reloading.Unlock()
-	return c.transactAs(who, true, why, nil, nil, edit)
+	return c.editConfig(who, why, func(cur []byte) ([]byte, error) {
+		if check != nil {
+			if err := check(cur); err != nil {
+				return nil, err
+			}
+		}
+		return edit(cur)
+	})
 }
 
 func writeFileAtomic(path string, b []byte) error {
@@ -231,7 +242,7 @@ type clientKeyView = management.ClientKey
 
 func (c *Core) keyView(k string) clientKeyView {
 	id := c.keyID(k)
-	return clientKeyView{ID: id, Masked: maskKey(k), Label: c.Config().ClientKeyLabels[id]}
+	return withLimit(clientKeyView{AllowPause: c.Config().AgentPause[id], ID: id, Masked: maskKey(k), Label: c.Config().ClientKeyLabels[id]}, c.Config().ClientKeyLimits[id], c.toolsOfKey(id))
 }
 
 func (c *Core) checkKeyLabel(w http.ResponseWriter, sent string) (string, bool) {
@@ -436,26 +447,6 @@ func (c *Core) checkOnDisk(check versionCheck) error {
 	return check(cur)
 }
 
-func (c *Core) writeConfigIf(check versionCheck, why string, edit func(cur []byte) ([]byte, error)) error {
-	return c.writeConfigIfAs("", check, why, edit)
-}
-
-func (c *Core) writeConfigIfAs(who string, check versionCheck, why string, edit func(cur []byte) ([]byte, error)) error {
-	if check == nil {
-		return c.writeConfigAs(who, why, edit)
-	}
-	return c.writeConfigAs(who, why, func(cur []byte) ([]byte, error) {
-		if err := check(cur); err != nil {
-			return nil, err
-		}
-		return edit(cur)
-	})
-}
-
-func (c *Core) writeConfigFor(r *http.Request, why string, edit func(cur []byte) ([]byte, error)) error {
-	return c.writeConfigIfAs(clientOf(r), c.ifMatchCheck(r), why, edit)
-}
-
 func docTLS(d *configdoc.Doc) server.TLSFiles {
 	n := d.Get("tls")
 	if d.YAML {
@@ -518,6 +509,7 @@ func (c *Core) handleConfig(m *server.Management) {
 		if err == nil {
 			if cfg, err = server.ParseConfig(b, c.opts.ConfigPath); err == nil {
 				cfg.NoteClientKeysMatchingHashedManagementKey()
+				keepPages(cfg, c.cur.Load())
 				err = c.fixed(cfg, c.cur.Load())
 			}
 		}
@@ -601,6 +593,7 @@ func (c *Core) handleConfig(m *server.Management) {
 	m.Handle("POST /client-keys", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Label string `json:"label"`
+			keyLimitRequest
 		}
 		if !respond.ReadOptional(w, r, &req) {
 			return
@@ -609,9 +602,20 @@ func (c *Core) handleConfig(m *server.Management) {
 		if !ok {
 			return
 		}
+		limit, err := c.changedLimit(server.KeyLimit{}, req.keyLimitRequest)
+		if err == nil && limit.EndsAt != nil && !time.Now().Before(*limit.EndsAt) {
+			err = errors.New("ends_at is in the past, so the key would never work")
+		}
+		if err != nil {
+			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
+			return
+		}
 		key := "sk-" + newKey()
-		err := c.writeConfigFor(r, "added a client key", c.edit(func(d *configdoc.Doc) error {
+		err = c.writeConfigFor(r, "added a client key", c.edit(func(d *configdoc.Doc) error {
 			if err := d.AddClientKey(key); err != nil {
+				return err
+			}
+			if err := c.limitKey(d, key, limit); err != nil {
 				return err
 			}
 			if label == "" {
@@ -648,14 +652,24 @@ func (c *Core) handleConfig(m *server.Management) {
 		}
 		var req struct {
 			Label json.RawMessage `json:"label"`
+			keyLimitRequest
 		}
 		if !respond.ReadStrict(w, r, &req) {
 			return
 		}
 		var sent *string
-		if req.Label == nil || json.Unmarshal(req.Label, &sent) != nil {
-			respond.Error(w, http.StatusBadRequest, "invalid_request", "send label as a string, or null for none")
+		if req.Label == nil && !req.sent() || req.Label != nil && json.Unmarshal(req.Label, &sent) != nil {
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "send label as a string, or null for none; ends_at; or accounts")
 			return
+		}
+		limit, err := c.changedLimit(c.Config().ClientKeyLimits[id], req.keyLimitRequest)
+		if err != nil {
+			respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
+			return
+		}
+		what := "changed what a client key may use"
+		if !req.sent() {
+			what = "renamed a client key"
 		}
 		label := ""
 		if sent != nil {
@@ -664,8 +678,8 @@ func (c *Core) handleConfig(m *server.Management) {
 				return
 			}
 		}
-		var masked string
-		err := c.writeConfigFor(r, "renamed a client key", c.edit(func(d *configdoc.Doc) error {
+		var key string
+		err = c.writeConfigFor(r, what, c.edit(func(d *configdoc.Doc) error {
 			keys, err := d.ClientKeys()
 			if err != nil {
 				return err
@@ -674,14 +688,22 @@ func (c *Core) handleConfig(m *server.Management) {
 			if i < 0 {
 				return &editError{http.StatusNotFound, "not_found", fmt.Sprintf("no client key %q", id)}
 			}
-			masked = maskKey(keys[i])
+			key = keys[i]
+			if req.sent() {
+				if err := c.limitKey(d, key, limit); err != nil {
+					return err
+				}
+			}
+			if req.Label == nil {
+				return nil
+			}
 			return d.SetClientKeyLabel(id, label)
 		}))
 		if err != nil {
 			c.writeChangeError(w, err)
 			return
 		}
-		respond.JSON(w, http.StatusOK, clientKeyView{ID: id, Masked: masked, Label: c.Config().ClientKeyLabels[id]})
+		respond.JSON(w, http.StatusOK, c.keyView(key))
 	})
 
 	m.Handle("DELETE /client-keys/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -693,9 +715,12 @@ func (c *Core) handleConfig(m *server.Management) {
 			return
 		}
 		err := c.writeConfigFor(r, "removed a client key", c.edit(func(d *configdoc.Doc) error {
-			found := false
+			found, gone := false, ""
 			left, err := d.RemoveClientKeys(func(k string) bool {
 				drop := c.keyID(k) == id
+				if drop {
+					gone = k
+				}
 				found = found || drop
 				return drop
 			})
@@ -707,8 +732,8 @@ func (c *Core) handleConfig(m *server.Management) {
 			case left == 0:
 				return &editError{http.StatusConflict, "conflict", "this is the last client key, and without one anyone who reaches core can use it; add another key first"}
 			}
-			d.RemoveClientKeyLabel(id)
-			return nil
+			d.ForgetClientKey(id)
+			return d.RemoveClientKeyLimitsOf(server.KeyDigest(gone))
 		}))
 		if err != nil {
 			c.writeChangeError(w, err)

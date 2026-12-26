@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/route"
@@ -92,7 +93,7 @@ func TestMeterOneFailedAttemptStoresOneEntry(t *testing.T) {
 	m.fail(&llm.Error{Code: llm.CodeRateLimit}, 429)
 	e := onlyEvent(t, s)
 	want := []llm.Tried{{Account: "acc_1", Provider: "ext", Model: "up", Result: "rate_limit"}}
-	if e.Attempts != 1 || !slices.Equal(e.Tried, want) {
+	if e.Attempts != 1 || !slices.Equal(withoutTimes(e.Tried), want) {
 		t.Fatalf("event %+v", e)
 	}
 }
@@ -106,9 +107,36 @@ func TestMeterFallbackListsEveryAttemptEndingOk(t *testing.T) {
 	e := onlyEvent(t, s)
 	want := []llm.Tried{{Account: "acc_1", Provider: "ext", Model: "up", Result: "rate_limit"},
 		{Account: "acc_2", Provider: "ext", Model: "up", Result: "ok"}}
-	if e.Attempts != 2 || !slices.Equal(e.Tried, want) {
+	if e.Attempts != 2 || !slices.Equal(withoutTimes(e.Tried), want) {
 		t.Fatalf("event %+v", e)
 	}
+}
+
+func withoutTimes(tried []llm.Tried) []llm.Tried {
+	out := slices.Clone(tried)
+	for i := range out {
+		out[i].StartMS, out[i].TookMS = 0, 0
+	}
+	return out
+}
+
+func TestMeterTimesEachAttempt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, s := meterFor(t)
+		m.start = time.Now()
+		time.Sleep(20 * time.Millisecond)
+		attemptOn(m, 1)
+		time.Sleep(300 * time.Millisecond)
+		m.attemptFailed(llm.Tried{Account: "acc_1", Provider: "ext", Model: "up", Result: "rate_limit"})
+		time.Sleep(10 * time.Millisecond)
+		attemptOn(m, 2)
+		time.Sleep(2 * time.Second)
+		m.finish(llm.Event{})
+		e := onlyEvent(t, s)
+		if len(e.Tried) != 2 || e.Tried[0].StartMS != 20 || e.Tried[0].TookMS != 300 || e.Tried[1].StartMS != 330 || e.Tried[1].TookMS != 2000 || e.LatencyMS != 2330 {
+			t.Fatalf("tried %+v in %d ms", e.Tried, e.LatencyMS)
+		}
+	})
 }
 
 func TestMeterStreamBrokenAfterItBeganEndsWithTheErrorCode(t *testing.T) {
@@ -117,7 +145,7 @@ func TestMeterStreamBrokenAfterItBeganEndsWithTheErrorCode(t *testing.T) {
 	m.fail(&llm.Error{Code: llm.CodeUpstream}, 200)
 	e := onlyEvent(t, s)
 	want := []llm.Tried{{Account: "acc_1", Provider: "ext", Model: "up", Result: llm.CodeUpstream}}
-	if e.Attempts != 1 || !slices.Equal(e.Tried, want) {
+	if e.Attempts != 1 || !slices.Equal(withoutTimes(e.Tried), want) {
 		t.Fatalf("event %+v", e)
 	}
 }

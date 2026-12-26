@@ -1,7 +1,6 @@
 import { strings } from "../strings";
 
 export const configText = strings("config", {
-  title: "Config file",
   tryAgain: "Try again",
   cancel: "Cancel",
 
@@ -14,8 +13,7 @@ export const configText = strings("config", {
   managedOnHome: "Managed on your home {home}. Change it there.",
   jsonOnly:
     "Your settings file is a CLIProxyAPI config.yaml, which has no place for this. pluxy keeps it in its own config.json.",
-  listenNeedsRemote:
-    "Other computers can open this address, but cannot sign in until Let other computers manage pluxy is on.",
+  listenNeedsRemote: "Other computers cannot sign in until Let other computers manage pluxy is on.",
   listenInvalid:
     "That is not an address and a port. Type them with a colon between, such as 0.0.0.0:7589 or 127.0.0.1:7589.",
   proxySaved:
@@ -33,9 +31,17 @@ export const configText = strings("config", {
   notInUse:
     "pluxy is not using the latest version of its settings file: {error}. It keeps working with the version before.",
 
+  covered: "Names are hidden, and this file and its history have the real ones.",
+  uncover: "Show the file",
   loadingFile: "Loading the settings file…",
   fileFailed: "Could not read the settings file",
   hint: "Passwords and keys show as placeholders. Leave a placeholder as it is to keep what it stands for.",
+  json: "JSON",
+  yaml: "YAML",
+  lines: { one: "{count} line", other: "{count} lines" },
+  edited: "Edited",
+  reformatted:
+    "The file on disk is all on one line. It is shown and saved indented, one setting per line; nothing else in it changes.",
   editor: "Settings file",
   find: "Find in file",
   previous: "Previous",
@@ -67,7 +73,8 @@ export const configText = strings("config", {
     "The last versions of this file, of each signed-in account's settings and of the appearance, whoever changed them. Restoring one keeps the client keys, the management key and every account's sign-in, keys and other secrets as they are now.",
   historyEmpty: "No changes are kept yet.",
   historyFailed: "Could not read the history: {error}",
-  historyChanged: "changed {sections}",
+  historyChangedLabel: "Sections changed:",
+  historyLoading: "Loading the history…",
   historyBy: "{who}",
   currentVersion: "In use now",
   reviewRevision: "Review",
@@ -98,6 +105,7 @@ export const configText = strings("config", {
   byStart: "file read at start",
   byCore: "pluxy",
   revision: "Revision {id}",
+  revisionShort: "#{id}",
   accountNotFound: "No entry matches this account. Look for it by its AI service's name.",
   noNewline: "No line break at the end of the file",
 });

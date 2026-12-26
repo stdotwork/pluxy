@@ -1,39 +1,38 @@
-import { afterAll, afterEach, beforeAll, describe, expect, jest, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, test } from "bun:test";
 import { act } from "preact/test-utils";
-import { type Account, api, type UsageGroup } from "../kit/api";
+import { type Account, api } from "../kit/api";
+import type { Package } from "../kit/api/packages";
 import type { SetupClient } from "../kit/api/setup";
 import type { UsageEvent } from "../kit/api/usageEvents";
-import { poolMaths } from "../kit/base";
 import { type CoreEvent, createEventHub } from "../kit/events";
 import type { Host, Method, Reply } from "../kit/host";
-import { FAILED_READ, HomePage } from "../kit/pages/home";
 import {
-  byAccount,
-  byTool,
+  COUNTS_AFTER_MS,
+  EVENT_SETTLE_MS,
+  HOME_POLL_MS,
+  HomePage,
+  homeMore,
+  QUOTA_AFTER_MS,
+} from "../kit/pages/home";
+import {
   type Counts,
-  comebacks,
-  countsLine,
-  failureGroups,
+  failingTools,
+  glanceOf,
   groupAccounts,
   providersOf,
-  toolLine,
+  READ_MS,
+  toolToConnect,
   usageQuery,
   verdictOf,
 } from "../kit/pages/home.helpers";
-import {
-  applyInFlight,
-  FINISHED_MEMORY_MAX,
-  FINISHED_MEMORY_MS,
-  inFlightChange,
-  READ_MS,
-  rememberFinished,
-  withoutFinished,
-} from "../kit/pages/homeInFlight";
 import type { Windows } from "../kit/parts/hooks";
-import { forgetWindows } from "../kit/parts/hooks";
-import { formatTime } from "../kit/time";
+import { expireWindows, forgetWindows } from "../kit/parts/hooks";
+import { accountStatus } from "../kit/parts/status";
+import { clockText, formatTime } from "../kit/time";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+
+beforeAll(() => homeMore.load());
 
 const counts = (c: Partial<Counts>): Counts => {
   const n = { needs: 0, waiting: 0, serving: 0, off: 0, ...c };
@@ -128,7 +127,7 @@ describe("accounts in groups", () => {
 describe("pools by provider and kind of access", () => {
   test("a provider's subscriptions and API keys are separate pools, the kind that serves first", () => {
     const { accounts, windows } = pool();
-    const [c, x] = providersOf({ accounts, windows, running, now: NOW });
+    const [x, c] = providersOf({ accounts, windows, running, now: NOW });
     expect(c?.name).toBe("Claude");
     expect(c?.pools.map((p) => [p.access, p.serves, p.members.length])).toEqual([
       ["subscription", true, 4],
@@ -139,7 +138,7 @@ describe("pools by provider and kind of access", () => {
 
   test("a turned-off account is counted but has no segment; one that needs a sign-in has one that says so", () => {
     const { accounts, windows } = pool();
-    const [c, x] = providersOf({ accounts, windows, running, now: NOW });
+    const [x, c] = providersOf({ accounts, windows, running, now: NOW });
     const subs = c?.pools[0];
     expect(subs?.off).toBe(1);
     expect(subs?.windows.map((w) => w.label)).toEqual(["5-hour", "Weekly"]);
@@ -151,7 +150,7 @@ describe("pools by provider and kind of access", () => {
 
   test("plans come from the quota reading, an API key without one reads API", () => {
     const { accounts, windows } = pool();
-    const [c] = providersOf({ accounts, windows, running, now: NOW });
+    const [, c] = providersOf({ accounts, windows, running, now: NOW });
     const plans = c?.pools.flatMap((p) => p.members.map((m) => [m.account.id, m.plan?.name, m.plan?.step]));
     expect(plans).toEqual([
       ["work", "Ultra", "200"],
@@ -162,7 +161,7 @@ describe("pools by provider and kind of access", () => {
     ]);
   });
 
-  test("a provider is out when its serving kind has nothing serving, though a key of the other kind is fine", () => {
+  test("a provider is out when its serving kind has no account ready, though a key of the other kind is fine", () => {
     const accounts = [
       account("s", {
         extension: claude,
@@ -179,7 +178,7 @@ describe("pools by provider and kind of access", () => {
 
   test("names come through the mask, in the pool's meters too", () => {
     const { accounts, windows } = pool();
-    const [c] = providersOf({ accounts, windows, running, now: NOW, mask: (_, a) => `#${a.id}` });
+    const [, c] = providersOf({ accounts, windows, running, now: NOW, mask: (_, a) => `#${a.id}` });
     expect(c?.pools.flatMap((p) => p.members.map((m) => m.name))).toContain("#work");
     expect(c?.pools[0]?.windows[0]?.members.map((m) => m.name)).toEqual(["#work", "#home", "#side"]);
   });
@@ -206,7 +205,48 @@ describe("pools by provider and kind of access", () => {
     });
     expect(providers[0]?.out).toBe(true);
     const v = verdictOf({ counts: counts({ serving: 1, off: 1 }), providers, now: NOW });
-    expect(v.headline).toBe("Claude has nothing serving.");
+    expect(v.headline).toBe("Claude has no account ready.");
+  });
+});
+
+test("providers come in name order, whatever order core lists the accounts in", () => {
+  const accounts = [
+    account("c", { extension: claude, kind: "oauth" }),
+    account("x", { extension: codex, kind: "oauth" }),
+  ];
+  const names = (list: Account[]) =>
+    providersOf({ accounts: list, windows: new Map(), now: NOW }).map((p) => p.name);
+  expect(names(accounts)).toEqual(["ChatGPT (Codex)", "Claude"]);
+  expect(names([...accounts].reverse())).toEqual(["ChatGPT (Codex)", "Claude"]);
+});
+
+describe("a provider at a glance", () => {
+  test("it counts the accounts of the kind that serves, without the ones turned off or kept aside", () => {
+    const { accounts, windows } = pool();
+    const [, c] = providersOf({ accounts, windows, running, now: NOW });
+    if (!c) throw new Error("no providers");
+    const g = glanceOf(c);
+    expect(g.pools.map((p) => p.access)).toEqual(["subscription"]);
+    expect([g.serving, g.counted, g.state]).toEqual([2, 3, "ok"]);
+    expect(g.members.map((m) => m.account.id).sort()).toEqual(["home", "side", "work"]);
+  });
+
+  test("an account that is out is marked used up in its window", () => {
+    const { accounts, windows } = pool();
+    const [, c] = providersOf({ accounts, windows, running, now: NOW });
+    if (!c) throw new Error("no providers");
+    const side = c.pools[0]?.windows[0]?.members.find((m) => m.id === "side");
+    expect([side?.exhausted, side?.note]).toEqual([true, "Limit used up"]);
+  });
+
+  test("a provider with every account off is off", () => {
+    const off = providersOf({
+      accounts: [account("t", { extension: claude, kind: "oauth", disabled: true })],
+      windows: new Map(),
+      running,
+      now: NOW,
+    });
+    expect(off[0] && glanceOf(off[0]).state).toBe("off");
   });
 });
 
@@ -228,25 +268,60 @@ describe("the status line", () => {
       tone: "good",
     });
   });
+});
 
-  test("most requests failing is said even when every account serves", () => {
-    const v = verdictOf({ counts: counts({ serving: 2 }), week: { total: 3, failed: 2 } });
-    expect(v.kind).toBe("most-failed");
+describe("tools whose requests fail now", () => {
+  const MINUTE = 60_000;
+  const sent = (ago: number, more: Partial<UsageEvent> = {}): UsageEvent => ({
+    seq: 1000 - ago,
+    id: `r${ago}`,
+    timestamp: new Date(NOW - ago * MINUTE).toISOString(),
+    model: "sonnet",
+    key_id: "cc",
+    failed: false,
+    latency_ms: 1,
+    tokens: {},
+    ...more,
+  });
+  const failed = (ago: number, more: Partial<UsageEvent> = {}) =>
+    sent(ago, { failed: true, status: 503, error_code: "unavailable", ...more });
+  const found = (...events: UsageEvent[]) =>
+    failingTools(events, NOW).map((f) => [f.newest.key_id, f.newest.model, f.count]);
+
+  test("two failures in a row name the tool, and its next answer ends it", () => {
+    expect(found(failed(1), failed(2), sent(3))).toEqual([["cc", "sonnet", 2]]);
+    expect(found(failed(1), sent(2))).toEqual([]);
+    expect(found(sent(0), failed(1), failed(2), failed(3))).toEqual([]);
   });
 
-  test("the facts line leaves out what the headline already says and ends with the last request", () => {
-    const c = counts({ serving: 7, waiting: 1, needs: 1, off: 1 });
-    expect(countsLine({ counts: c, last: "2 min ago", verdict: "needs-you" })).toBe(
-      "7 serving · 1 waiting · 1 turned off · last request 2 min ago",
-    );
-    expect(countsLine({ counts: c, verdict: "provider-out", back: "7:29 PM" })).toBe(
-      "7 serving · 1 waiting until 7:29 PM · 1 needs you · 1 turned off · no requests yet",
-    );
+  test("a week of old failures says nothing once requests are answered", () => {
+    const old = Array.from({ length: 30 }, (_, i) => failed(5 + i));
+    expect(found(sent(1), ...old)).toEqual([]);
+  });
+
+  test("another tool, model or computer that works does not hide the one that fails", () => {
+    const works = [sent(0, { key_id: "codex" }), sent(0, { model: "haiku" }), sent(0, { device: "laptop" })];
+    expect(found(...works, failed(1), failed(2))).toEqual([["cc", "sonnet", 2]]);
+  });
+
+  test("cancelled requests, extensions' own requests and failures over an hour old do not count", () => {
+    expect(found(failed(1, { error_code: "cancelled" }), failed(2))).toEqual([]);
+    expect(found(failed(1, { package: "a/b" }), failed(2, { package: "a/b" }))).toEqual([]);
+    expect(found(failed(61), failed(62))).toEqual([]);
+  });
+
+  test("the reason is the newest failure an account gave, not pluxy's own refusal while it waits", () => {
+    const refused = { error_code: "rate_limit", status: 429, left_out: [{ account: "a", state: "cooling" }] };
+    const down = failed(3, { tried: [{ account: "a", provider: "p", result: "unavailable" }] });
+    const [tool] = failingTools([failed(1, refused), failed(2, refused), down], NOW);
+    expect(tool?.newest.id).toBe("r1");
+    expect(tool?.cause.id).toBe("r3");
+    expect(tool?.count).toBe(3);
   });
 });
 
-describe("what comes back when", () => {
-  test("a reset further away than its window is not believed, so it gives no pace or time", () => {
+describe("quota readings", () => {
+  test("a reset further away than its window is not believed, so it gives no time", () => {
     const far = read("Pro", 40);
     const limit = far.limits[0];
     if (limit) limit.resets_at = Math.round((NOW + 400 * 86_400_000) / 1000);
@@ -259,27 +334,9 @@ describe("what comes back when", () => {
     const member = c?.pools[0]?.windows[0]?.members[0];
     expect(member?.usedPercent).toBe(40);
     expect(member?.resetsAt).toBeUndefined();
-    expect(poolMaths(member ? [member] : [], NOW).pace).toBeUndefined();
-    expect(comebacks(c ? [c] : [], NOW)).toEqual([]);
   });
 
-  test("each step's gain is the pool's, so the first agrees with the meter's refill line", () => {
-    const { accounts, windows } = pool();
-    const providers = providersOf({ accounts, windows, running, now: NOW });
-    const items = comebacks(providers, NOW);
-    const first = items[0];
-    expect(first).toMatchObject({ what: "back", names: ["Side"], provider: "Claude", window: "5-hour" });
-    const meter = providers[0]?.pools[0]?.windows[0];
-    const refill = meter && poolMaths(meter.members, NOW).nextRefill;
-    expect(Math.round(first?.gain ?? 0)).toBe(refill?.gain ?? -1);
-    const fiveHour = items.find(
-      (i) => i.what === "reset" && i.provider === "Claude" && i.window === "5-hour",
-    );
-    expect(fiveHour?.names).toEqual(["Work", "Home"]);
-    expect(Math.round(fiveHour?.gain ?? 0)).toBe(Math.round((38 + 81) / 3));
-  });
-
-  test("an account out of quota that reports one window is not made up in the other, and is back once", () => {
+  test("an account out of quota that reports one window is not made up in the other", () => {
     const until = NOW + HOUR;
     const out = read("Pro", 100, undefined, HOUR);
     const providers = providersOf({
@@ -301,15 +358,6 @@ describe("what comes back when", () => {
     });
     const weekly = providers[0]?.pools[0]?.windows.find((w) => w.seconds === 604_800);
     expect(weekly?.members.find((m) => m.id === "x")?.usedPercent).toBeUndefined();
-    const backs = comebacks(providers, NOW).filter((i) => i.what === "back");
-    expect(backs.map((i) => i.names)).toEqual([["X"]]);
-  });
-
-  test("they come in time order, and accounts of a kind that does not serve are left out", () => {
-    const { accounts, windows } = pool();
-    const items = comebacks(providersOf({ accounts, windows, running, now: NOW }), NOW);
-    expect(items.map((i) => i.at)).toEqual([...items.map((i) => i.at)].sort((a, b) => a - b));
-    expect(items.flatMap((i) => i.names)).not.toContain("Claude key");
   });
 });
 
@@ -328,66 +376,6 @@ describe("the last seven days", () => {
     expect(query.get("since")).toBe("7d");
     expect(query.get("bucket")).toBe("1h");
   });
-
-  const group = (name: string, requests: number, failed = 0): UsageGroup => ({
-    name,
-    total_requests: requests,
-    success_count: requests - failed,
-    failure_count: failed,
-    success_rate: 1,
-  });
-
-  test("tools are the client keys by their labels, and say nothing until one has a label", () => {
-    const groups = [group("k1", 9), group("k2", 3)];
-    const named = byTool(groups, [
-      { id: "k1", masked: "sk-…a1", label: "Claude Code" },
-      { id: "k2", masked: "sk-…b2" },
-    ]);
-    expect(named.named).toBe(true);
-    expect(named.shares.map((s) => [s.name, s.requests, s.href])).toEqual([
-      ["Claude Code", 9, "#/requests?key=k1"],
-      ["Key sk-…b2", 3, "#/requests?key=k2"],
-    ]);
-    expect(byTool(groups, [{ id: "k1", masked: "sk-…a1" }]).named).toBe(false);
-  });
-
-  test("accounts are named as on Accounts, with their provider", () => {
-    const shares = byAccount([group("work", 4)], [account("work", { label: "Work", extension: claude })]);
-    expect(shares).toEqual([
-      {
-        id: "work",
-        name: "Work",
-        requests: 4,
-        failed: 0,
-        extension: claude,
-        href: "#/requests?account=work",
-      },
-    ]);
-  });
-
-  test("failures are grouped by reason and model, the largest group first", () => {
-    const event = (model: string, status: number, code: string, at: string): UsageEvent => ({
-      seq: 0,
-      timestamp: at,
-      model,
-      failed: true,
-      status,
-      error_code: code,
-      account: "work",
-      latency_ms: 1,
-      tokens: {},
-    });
-    const groups = failureGroups([
-      event("a", 429, "rate_limit", "2026-12-01T01:00:00Z"),
-      event("b", 404, "not_found", "2026-12-01T02:00:00Z"),
-      event("a", 429, "rate_limit", "2026-12-01T00:00:00Z"),
-      { ...event("a", 200, "", "2026-12-01T00:00:00Z"), failed: false },
-    ]);
-    expect(groups.map((g) => [g.model, g.count, g.href])).toEqual([
-      ["a", 2, "#/requests?failed=1&reason=rate_limit&model=a"],
-      ["b", 1, "#/requests?failed=1&reason=not_found&model=b"],
-    ]);
-  });
 });
 
 describe("the line about coding tools", () => {
@@ -400,24 +388,51 @@ describe("the line about coding tools", () => {
     ...more,
   });
 
-  test("says which are connected, then which are only installed, else that none is", () => {
-    expect(toolLine([client("Claude Code", { state: "configured" })]).text).toBe(
-      "Claude Code is connected to pluxy.",
-    );
-    expect(toolLine([client("Claude Code")])).toMatchObject({ state: "installed", link: "connect" });
-    expect(toolLine([client("Claude Code", { installed: false })])).toMatchObject({
-      state: "none",
-      link: "connectTool",
+  test("offers to connect the one tool that is installed, else any tool, and nothing once one is connected", () => {
+    expect(toolToConnect([client("Claude Code"), client("Codex", { installed: false })])).toEqual({
+      name: "Claude Code",
     });
-    expect(toolLine([client("Claude Code", { state: "configured" }), client("Codex")]).text).toBe(
-      "Claude Code is connected to pluxy.",
-    );
+    expect(toolToConnect([client("Claude Code"), client("Codex")])).toEqual({ name: undefined });
+    expect(toolToConnect([client("Claude Code", { installed: false })])).toEqual({ name: undefined });
+    expect(toolToConnect([client("Claude Code", { state: "configured" }), client("Codex")])).toBeUndefined();
+  });
+});
+
+const place = { hash: "#/home" };
+const hadLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
+const hadHistory = Object.getOwnPropertyDescriptor(globalThis, "history");
+
+beforeEach(() => {
+  place.hash = "#/home";
+  Object.defineProperty(globalThis, "location", {
+    configurable: true,
+    value: {
+      get hash() {
+        return place.hash;
+      },
+    },
+  });
+  Object.defineProperty(globalThis, "history", {
+    configurable: true,
+    value: {
+      state: null,
+      replaceState(_state: unknown, _title: string, url: string) {
+        place.hash = url;
+      },
+    },
   });
 });
 
 afterEach(() => {
   restoreDom();
   forgetWindows();
+  for (const [name, had] of [
+    ["location", hadLocation],
+    ["history", hadHistory],
+  ] as const) {
+    if (had) Object.defineProperty(globalThis, name, had);
+    else Reflect.deleteProperty(globalThis, name);
+  }
 });
 
 const hiccup: Reply<unknown> = { status: 502, error: { code: "bad_gateway", message: "core hiccup" } };
@@ -442,13 +457,23 @@ const usageBody = (requests: number, more: Record<string, unknown> = {}) => ({
   series: [],
   ...more,
 });
+const desk = { id: "d1", name: "desk", online: true, os: "linux", linked_at: "", version: "1.4.0" };
+const asked = {
+  id: "req1",
+  core_id: "d1",
+  name: "desk",
+  os: "linux",
+  version: "1.4.0",
+  match: "prairie-dune-quill",
+  expires_at: "2099-01-01T00:00:00Z",
+};
 const noEvents = ok({ events: [], next: 0, more: false, lost: false });
 
 interface Round {
   accounts: Reply<unknown>;
   status: Reply<unknown>;
-  usage: Reply<unknown>;
-  events: Reply<unknown>;
+  usage: Reply<unknown> | Promise<Reply<unknown>>;
+  events: Reply<unknown> | Promise<Reply<unknown>>;
 }
 
 async function mount(
@@ -461,8 +486,10 @@ async function mount(
     slot?: Reply<unknown>;
     quota?: Reply<unknown>;
     packages?: unknown[];
+    unauthorized?: () => void;
     settings?: () => Reply<unknown>;
-    inflight?: Reply<unknown> | ((signal?: AbortSignal) => Promise<Reply<unknown>>);
+    devices?: (calls: readonly string[]) => unknown;
+    traffic?: unknown;
   } = {},
 ) {
   let round = -1;
@@ -470,21 +497,12 @@ async function mount(
   const stream: { on?: (event: CoreEvent) => void } = {};
   const prefs = once.prefs ?? new Map<string, string>();
   const host = {
-    call: async (
-      method: Method,
-      path: string,
-      _body?: unknown,
-      options?: { signal?: AbortSignal },
-    ): Promise<Reply<unknown>> => {
+    call: async (method: Method, path: string, _body?: unknown): Promise<Reply<unknown>> => {
       calls.push(`${method} ${path}`);
       if (method === "GET" && path === "/accounts") round++;
       const now = rounds[Math.min(round, rounds.length - 1)];
       if (method === "GET" && path === "/accounts") return now?.accounts ?? hiccup;
       if (method === "GET" && path === "/status") return now?.status ?? hiccup;
-      if (method === "GET" && path === "/requests")
-        return typeof once.inflight === "function"
-          ? once.inflight(options?.signal)
-          : (once.inflight ?? hiccup);
       if (method === "GET" && path.startsWith("/usage/events")) return now?.events ?? hiccup;
       if (method === "GET" && path.startsWith("/usage")) return now?.usage ?? hiccup;
       if (/\/quota(\?|$)/.test(path)) return once.quota ?? { status: 422 };
@@ -509,6 +527,9 @@ async function mount(
             registries_read: 1,
           })
         );
+      if (method === "GET" && path === "/devices" && once.devices) return ok(once.devices(calls));
+      if (path === "/devices/traffic" && once.traffic) return ok(once.traffic);
+      if (path === "/devices/requests/req1/approve") return ok({ device: desk });
       if (method === "PATCH") return once.patch ?? ok({});
       if (method === "POST" && path === "/setup/clients/claude-code/connect")
         return ok({ files: [], client: { id: "claude-code", name: "Claude Code" } });
@@ -549,7 +570,7 @@ async function mount(
     host,
     api: api(host),
     themes: { resolved: { layout: { tabs: "top" } }, subscribe: () => () => {} },
-    unauthorized: () => {},
+    unauthorized: once.unauthorized ?? (() => {}),
     extensionsChanged: () => {},
     events: createEventHub(host),
   } as unknown as Kit;
@@ -566,6 +587,16 @@ async function mount(
     emit: async (event: Omit<CoreEvent, "id" | "at">) => {
       await act(async () => {
         stream.on?.({ id: 1, at: "2026-12-01T03:00:01Z", ...event });
+      });
+      await settle();
+    },
+    refresh: async () => {
+      await act(async () => {
+        stream.on?.({ id: 1, at: "2026-12-01T03:00:01Z", type: "account.changed", data: {} });
+      });
+      await act(async () => {
+        if (jest.isFakeTimers()) jest.advanceTimersByTime(EVENT_SETTLE_MS);
+        else await new Promise((r) => setTimeout(r, EVENT_SETTLE_MS + 20));
       });
       await settle();
     },
@@ -589,6 +620,19 @@ const good: Round = {
   events: noEvents,
 };
 const count = (text: string, part: string) => text.split(part).length - 1;
+const requestsOf = (root: FakeNode) => parts(root, "home-requests")[0]?.textContent ?? "";
+const failedOf = (root: FakeNode) => parts(root, "home-failed")[0];
+const modelOf = (link: FakeNode) =>
+  all(link, "span").find((span) => attr(span, "class") === "hr-model")?.textContent;
+const _reasons = (root: FakeNode) => {
+  const failed = failedOf(root);
+  return failed ? all(failed, "a").flatMap((a) => modelOf(a) ?? []) : [];
+};
+const _allFailed = (root: FakeNode) => {
+  const failed = failedOf(root);
+  const link = failed && all(failed, "a")[0];
+  return link && [link.textContent, attr(link, "href")];
+};
 const attr = (n: FakeNode, name: string) => n.attributes.find((a) => a.name === name)?.value;
 function parts(root: FakeNode, name: string, by: "data-part" | "class" = "data-part"): FakeNode[] {
   const own =
@@ -597,204 +641,7 @@ function parts(root: FakeNode, name: string, by: "data-part" | "class" = "data-p
 }
 
 describe("the page", () => {
-  const flight = (id: string, more: Record<string, unknown> = {}) => ({
-    id,
-    started_at: "2026-12-01T03:00:00Z",
-    endpoint: "/v1/chat/completions",
-    model: "claude-sonnet",
-    ...more,
-  });
-
-  test("In flight now counts the requests being served, by tool and by account", async () => {
-    const page = await mount([good], {
-      keys: [{ id: "k1", label: "Zed", masked: "sk-****1234" }],
-      inflight: ok({
-        requests: [
-          flight("t1", { key_id: "k1", account: "work-1", account_name: "Work" }),
-          flight("t2", { key_id: "k1", account: "work-1", account_name: "Work" }),
-          flight("t3", { account: "work-2" }),
-          flight("t4"),
-        ],
-      }),
-    });
-    const box = parts(page.root, "home-inflight")[0];
-    expect(box).toBeDefined();
-    if (!box) return;
-    expect(box.textContent).toContain("In flight now");
-    expect(box.textContent).toContain("4 requests being served");
-    expect(box.textContent).toContain("Zed (2)");
-    expect(box.textContent).toContain("Not from a tool (2)");
-    expect(box.textContent).toContain("work-1 (2)");
-    expect(box.textContent).toContain("work-2 (1)");
-    expect(box.textContent).toContain("No account yet (1)");
-    expect(page.calls.filter((c) => c === "GET /requests")).toHaveLength(1);
-  });
-
-  test("one request reads in the singular, and none says Nothing in flight", async () => {
-    const one = await mount([good], { inflight: ok({ requests: [flight("t1")] }) });
-    expect(parts(one.root, "home-inflight")[0]?.textContent).toContain("1 request being served");
-    await one.unmount();
-    const none = await mount([good], { inflight: ok({ requests: [] }) });
-    const box = parts(none.root, "home-inflight")[0];
-    expect(box?.textContent).toContain("Nothing in flight");
-    expect(box?.textContent).not.toContain("being served");
-  });
-
-  test("In flight now counts a request the moment it starts and drops it the moment it ends", async () => {
-    const page = await mount([good], { inflight: ok({ requests: [flight("t1")] }) });
-    const box = () => parts(page.root, "home-inflight")[0]?.textContent ?? "";
-    expect(box()).toContain("1 request being served");
-    const reads = () => page.calls.filter((c) => c === "GET /requests").length;
-    const before = reads();
-    await page.emit({
-      type: "request.started",
-      data: {
-        id: "t2",
-        started_at: "2026-12-01T03:00:01Z",
-        endpoint: "/v1/messages",
-        stream: true,
-        model: "m",
-      },
-    });
-    expect(box()).toContain("2 requests being served");
-    await page.emit({ type: "request.finished", data: { id: "t2", model: "m", failed: false } });
-    expect(box()).toContain("1 request being served");
-    await page.emit({ type: "request.finished", data: { id: "t1", model: "claude-sonnet", failed: false } });
-    expect(box()).toContain("Nothing in flight");
-    expect(reads()).toBe(before);
-  });
-
-  test("In flight now reads the requests again when the event stream starts over", async () => {
-    const page = await mount([good], { inflight: ok({ requests: [] }) });
-    const reads = () => page.calls.filter((c) => c === "GET /requests").length;
-    const before = reads();
-    await page.emit({ type: "ready" });
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    await settle();
-    expect(reads()).toBe(before + 1);
-  });
-
-  test("In flight now does not count a finished request that a later read still lists", async () => {
-    const page = await mount([good], { inflight: ok({ requests: [flight("t1")] }) });
-    const box = () => parts(page.root, "home-inflight")[0]?.textContent ?? "";
-    expect(box()).toContain("1 request being served");
-    await page.emit({ type: "request.finished", data: { id: "t1", model: "m", failed: false } });
-    expect(box()).toContain("Nothing in flight");
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    await settle();
-    expect(page.calls.filter((c) => c === "GET /requests")).toHaveLength(2);
-    expect(box()).toContain("Nothing in flight");
-  });
-
-  test("In flight now counts the next turn of a WebSocket, which shares the finished turn's id", async () => {
-    const page = await mount([good], { inflight: ok({ requests: [flight("ws1")] }) });
-    const box = () => parts(page.root, "home-inflight")[0]?.textContent ?? "";
-    await page.emit({ type: "request.finished", data: { id: "ws1", model: "m", failed: false } });
-    await page.emit({
-      type: "request.started",
-      data: { id: "ws1", started_at: "2026-12-01T03:00:02Z", model: "m", key_id: "k1" },
-    });
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    await settle();
-    expect(page.calls.filter((c) => c === "GET /requests")).toHaveLength(2);
-    expect(box()).toContain("1 request being served");
-  });
-
-  test("In flight now applies the events that arrive while the requests are being read", async () => {
-    let answer: (reply: Reply<unknown>) => void = () => {};
-    const held = new Promise<Reply<unknown>>((resolve) => {
-      answer = resolve;
-    });
-    const page = await mount([good], {
-      keys: [{ id: "k2", label: "Zed", masked: "sk-****1234" }],
-      inflight: () => held,
-    });
-    const box = () => parts(page.root, "home-inflight")[0]?.textContent ?? "";
-    expect(parts(page.root, "home-inflight")).toHaveLength(0);
-    await page.emit({
-      type: "request.started",
-      data: { id: "t2", started_at: "2026-12-01T03:00:01Z", model: "m", key_id: "k2" },
-    });
-    await page.emit({ type: "request.finished", data: { id: "t1", model: "m", failed: false } });
-    await act(async () => {
-      answer(ok({ requests: [flight("t1")] }));
-    });
-    await settle();
-    expect(box()).toContain("1 request being served");
-    expect(box()).toContain("Tools: Zed (1)");
-    expect(box()).not.toContain("Not from a tool");
-  });
-
-  test("In flight now reads again after a read that never answered", async () => {
-    jest.useFakeTimers();
-    try {
-      let reads = 0;
-      const page = await mount([good], {
-        inflight: () => {
-          reads++;
-          return reads === 1
-            ? new Promise<Reply<unknown>>(() => {})
-            : Promise.resolve(ok({ requests: [flight("t9")] }));
-        },
-      });
-      expect(parts(page.root, "home-inflight")).toHaveLength(0);
-      await act(async () => {
-        jest.advanceTimersByTime(READ_MS);
-      });
-      await settle();
-      await page.emit({ type: "request.finished", data: { id: "t0", model: "m", failed: false } });
-      await act(async () => {
-        jest.advanceTimersByTime(600);
-      });
-      await settle();
-      expect(reads).toBe(2);
-      expect(parts(page.root, "home-inflight")[0]?.textContent).toContain("1 request being served");
-    } finally {
-      jest.useRealTimers();
-    }
-  });
-
-  test("In flight now cancels a read of the requests that core did not answer in time", async () => {
-    jest.useFakeTimers();
-    try {
-      const signals: (AbortSignal | undefined)[] = [];
-      await mount([good], {
-        inflight: (signal) => {
-          signals.push(signal);
-          return new Promise<Reply<unknown>>(() => {});
-        },
-      });
-      expect(signals[0]?.aborted).toBe(false);
-      await act(async () => {
-        jest.advanceTimersByTime(READ_MS);
-      });
-      await settle();
-      expect(signals[0]?.aborted).toBe(true);
-    } finally {
-      jest.useRealTimers();
-    }
-  });
-
-  test("leaving Home cancels a read of the requests that is still waiting", async () => {
-    const signals: (AbortSignal | undefined)[] = [];
-    const page = await mount([good], {
-      inflight: (signal) => {
-        signals.push(signal);
-        return new Promise<Reply<unknown>>(() => {});
-      },
-    });
-    expect(signals[0]?.aborted).toBe(false);
-    await page.unmount();
-    expect(signals[0]?.aborted).toBe(true);
-  });
-
-  test("In flight now says nothing when the requests cannot be read, instead of claiming none", async () => {
-    const page = await mount([good], { inflight: hiccup });
-    expect(parts(page.root, "home-inflight")).toHaveLength(0);
-    expect(page.text()).not.toContain("Nothing in flight");
-  });
-
-  test("an installed AI service with no account is listed under Not signed in yet, with a Sign in button", async () => {
+  test("installed AI services with no account are links to sign in, under the accounts", async () => {
     const pkg = (id: string, more: Record<string, unknown> = {}) => ({
       id,
       enabled: true,
@@ -810,21 +657,18 @@ describe("the page", () => {
         pkg("pluxy/secret-guard", { kinds: ["guard"] }),
       ],
     });
-    const box = parts(page.root, "not-signed-in")[0];
-    expect(box).toBeDefined();
-    if (!box) return;
-    expect(parts(box, "not-signed-in-row", "class").map((n) => attr(n, "data-extension"))).toEqual([
-      "pluxy/codex",
-      "pluxy/xai",
+    const quota = parts(page.root, "home-quota")[0];
+    expect(quota).toBeDefined();
+    if (!quota) return;
+    const unsigned = parts(quota, "not-signed-in").flatMap((n) => all(n, "a"));
+    expect(unsigned.map((a) => [a.textContent, attr(a, "aria-label"), attr(a, "href")])).toEqual([
+      ["ChatGPT (Codex)", "Sign in to ChatGPT (Codex)", "#/add-account?provider=pluxy%2Fcodex"],
+      ["Grok (xAI)", "Sign in to Grok (xAI)", "#/add-account?provider=pluxy%2Fxai"],
     ]);
-    expect(all(box, "a").map((a) => [attr(a, "aria-label"), attr(a, "href")])).toEqual([
-      ["Sign in to ChatGPT (Codex)", "#/add-account?provider=pluxy%2Fcodex"],
-      ["Sign in to Grok (xAI)", "#/add-account?provider=pluxy%2Fxai"],
-    ]);
-    expect(box.textContent).toContain("Not signed in yet");
+    expect(parts(page.root, "home-provider").map((n) => attr(n, "data-provider"))).toEqual([claude]);
   });
 
-  test("coding tools set up for another address than pluxy's are named on Home, with Update tools", async () => {
+  test("coding tools set up for another address than pluxy's are named on Overview, with Update tools", async () => {
     let stale = [
       { id: "claude-code", name: "Claude Code", can_connect: true, connected_by_pluxy: true },
       { id: "opencode", name: "OpenCode", can_connect: false },
@@ -845,8 +689,66 @@ describe("the page", () => {
     expect(page.text()).toContain("These tools are not set up for 127.0.0.1:39139: OpenCode.");
   });
 
-  test("with every installed AI service signed in, Home lists none as not signed in", async () => {
+  test("Home says when pluxy cannot save, such as on a full disk", async () => {
+    const trouble = "pluxy cannot save in /home/me/.local/share/pluxy: no space left on device";
+    const page = await mount([{ ...good, status: ok({ ...statusBody, trouble: [trouble] }) }]);
+    expect(page.text()).toContain(trouble);
+  });
+
+  test("a request running on a linked computer shows on Home, with where it runs", async () => {
+    const running = [
+      { id: "t1", started_at: new Date().toISOString(), provider: claude, label: "Claude Code" },
+    ];
+    const day = { requests: 0, hourly: [], uses: [] };
+    const page = await mount([good], {
+      devices: () => ({ linking: { open: false }, devices: [desk], requests: [], accounts: [] }),
+      traffic: {
+        since: "2026-12-26T00:00:00Z",
+        hours: 24,
+        computers: [
+          { ...day, computer: "", running: [] },
+          { ...day, computer: desk.id, name: desk.name, running },
+        ],
+      },
+    });
+    expect(page.text()).toContain("1 request running");
+    expect(page.text()).toContain("On desk");
+  });
+
+  test("a computer that wants to link is approved from Home, which then says what it can use", async () => {
+    const page = await mount([good], {
+      devices: (calls) => {
+        const linked = calls.includes("POST /devices/requests/req1/approve");
+        const accounts = [{ id: "work-1", lent: true }];
+        return {
+          linking: { open: true },
+          devices: linked ? [desk] : [],
+          requests: linked ? [] : [asked],
+          accounts,
+        };
+      },
+    });
+    const card = () => parts(page.root, "link-requests")[0]?.textContent ?? "";
+    const press = async (name: string) => {
+      const [requests] = parts(page.root, "link-requests");
+      const button = requests && all(requests, "button").find((b) => b.textContent === name);
+      if (!button) throw new Error(`no ${name}`);
+      await page.click(button);
+    };
+    expect(card()).toContain("desk wants to link to this pluxy");
+    expect(card()).toContain("prairie-dune-quill");
+    await press("Approve");
+    expect(page.calls).toContain("POST /devices/requests/req1/approve");
+    expect(card()).not.toContain("prairie-dune-quill");
+    expect(card()).toContain("desk is linked.");
+    expect(card()).toContain("It can use one account of this pluxy:");
+    await press("Done");
+    expect(card()).toBe("");
+  });
+
+  test("with every installed AI service signed in, Overview lists none as not signed in", async () => {
     const page = await mount([good], { packages: [{ id: claude, enabled: true, kinds: ["provider"] }] });
+    expect(parts(page.root, "home-provider")).toHaveLength(1);
     expect(parts(page.root, "not-signed-in")).toHaveLength(0);
   });
 
@@ -875,6 +777,81 @@ describe("the page", () => {
     expect(page.text()).not.toContain("no accounts");
   });
 
+  const summary = (requests: number, failed = 0) =>
+    ok(
+      usageBody(requests, {
+        success_count: requests - failed,
+        failure_count: failed,
+        series: [
+          {
+            start: new Date(Math.floor(Date.now() / HOUR) * HOUR).toISOString(),
+            requests,
+            failure_count: failed,
+            total_tokens: requests * 1000,
+          },
+        ],
+      }),
+    );
+  const figure = (root: FakeNode, measure: string) => {
+    const link = parts(root, "home-figure").find((n) => attr(n, "data-measure") === measure);
+    return link && [parts(link, "ht-value", "class")[0]?.textContent, attr(link, "href")];
+  };
+
+  test("a slow usage summary holds back neither the accounts nor the requests", async () => {
+    const usage = Promise.withResolvers<Reply<unknown>>();
+    const page = await mount([{ ...good, usage: usage.promise, events: eventsOf(request(9)) }]);
+    expect(parts(page.root, "home-provider")[0]?.textContent).toContain("2 ready");
+    expect(requestsOf(page.root)).toContain("opus");
+    expect(figure(page.root, "requests")).toBeUndefined();
+    await act(async () => {
+      usage.resolve(summary(5, 4));
+    });
+    await settle();
+    expect(figure(page.root, "requests")).toEqual(["5", "#/requests"]);
+    expect(figure(page.root, "failed")).toEqual(["4", "#/requests?failed=1"]);
+  });
+
+  test("a hung summary times out, the next read recovers and a late reply cannot replace it", async () => {
+    jest.useFakeTimers();
+    try {
+      const usage = Promise.withResolvers<Reply<unknown>>();
+      const page = await mount([
+        { ...good, usage: usage.promise },
+        { ...good, usage: summary(5) },
+        { ...good, usage: summary(9) },
+      ]);
+      const requests = () => figure(page.root, "requests")?.[0];
+      const pass = async (ms: number) => {
+        await act(async () => {
+          jest.advanceTimersByTime(ms);
+        });
+        await settle();
+      };
+      await pass(READ_MS);
+      expect(requests()).toBeUndefined();
+      await pass(HOME_POLL_MS - READ_MS);
+      expect(requests()).toBe("5");
+      await act(async () => {
+        usage.resolve(summary(1));
+      });
+      await settle();
+      expect(requests()).toBe("5");
+      await pass(HOME_POLL_MS);
+      expect(requests()).toBe("9");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("a refused read signs out once even when another read is still waiting", async () => {
+    let refusals = 0;
+    const usage = new Promise<Reply<unknown>>(() => {});
+    await mount([{ ...good, usage, events: { status: 401 } }], {
+      unauthorized: () => refusals++,
+    });
+    expect(refusals).toBe(1);
+  });
+
   test("a first load that fails in every read is one pane, never a notice for each", async () => {
     const page = await mount([{ accounts: hiccup, status: hiccup, usage: hiccup, events: hiccup }]);
     expect(count(page.text(), "pluxy could not list its accounts.")).toBe(1);
@@ -889,39 +866,43 @@ describe("the page", () => {
 
   test("reads failing in one refresh give one stale notice, and the quota stays", async () => {
     const page = await mount([good, { accounts: hiccup, status: hiccup, usage: hiccup, events: hiccup }]);
-    expect(page.text()).toContain("work-1");
-    await page.click(button(page.root, "Refresh"));
+    const claudeRow = () => parts(page.root, "home-provider")[0]?.textContent ?? "";
+    expect(claudeRow()).toContain("Claude2 ready");
+    await page.refresh();
     expect(count(page.text(), "Could not refresh.")).toBe(1);
-    expect(page.text()).toContain("work-1");
-    expect(page.text()).toContain("Everything is serving.");
+    expect(claudeRow()).toContain("Claude2 ready");
   });
 
-  test("Refresh asks for each account's quota with an age core can serve from, and never re-asks an account that has none", async () => {
+  test("Refresh from the command palette asks for each account's quota with an age core can serve from, and never re-asks an account that has none", async () => {
     forgetWindows();
     const accounts = list(
       account("work-1", { extension: claude, kind: "oauth" }),
       account("claude-key", { extension: claude, kind: "api_key" }),
     );
-    const none = await mount([{ ...good, accounts }]);
     const reads = (calls: string[]) => calls.filter((c) => /\/quota(\?|$)/.test(c));
+    const none = await mount([{ ...good, accounts }]);
     expect(reads(none.calls).sort()).toEqual([
       "GET /accounts/claude-key/quota?max_age=120s",
       "GET /accounts/work-1/quota?max_age=120s",
     ]);
-    await none.click(button(none.root, "Refresh"));
-    expect(reads(none.calls)).toHaveLength(2);
+    await none.unmount();
+    expireWindows();
+    const noneAgain = await mount([{ ...good, accounts }]);
+    expect(reads(noneAgain.calls)).toHaveLength(0);
+    await noneAgain.unmount();
     forgetWindows();
 
-    const read = await mount([{ ...good, accounts }], {
-      quota: ok({
-        fetched_at: new Date(NOW).toISOString(),
-        quota: { plan: "Pro", limits: [{ id: "five_hour", window_seconds: 18000, used_percent: 10 }] },
-      }),
+    const quota = ok({
+      fetched_at: new Date(NOW).toISOString(),
+      quota: { plan: "Pro", limits: [{ id: "five_hour", window_seconds: 18000, used_percent: 10 }] },
     });
+    const read = await mount([{ ...good, accounts }], { quota });
     expect(reads(read.calls)).toHaveLength(2);
-    await read.click(button(read.root, "Refresh"));
-    expect(reads(read.calls)).toHaveLength(4);
-    expect(reads(read.calls).every((c) => c.endsWith("?max_age=120s"))).toBe(true);
+    await read.unmount();
+    expireWindows();
+    const readAgain = await mount([{ ...good, accounts }], { quota });
+    expect(reads(readAgain.calls)).toHaveLength(2);
+    expect(reads(readAgain.calls).every((c) => c.endsWith("?max_age=120s"))).toBe(true);
     forgetWindows();
   });
 
@@ -934,8 +915,8 @@ describe("the page", () => {
     const text = page.text();
     expect(text).toContain("Which AI account should pluxy use?");
     expect(text).toContain("Guided setup");
-    expect(text).toContain("Found on this computer: Claude Code. Setup can connect it to pluxy.");
-    const kinds = parts(page.root, "home-kind", "class");
+    expect(text).toContain("Claude CodeFound here");
+    const kinds = parts(page.root, "home-start");
     expect(kinds.map((k) => attr(k, "href"))).toEqual([
       "#/add-account?provider=pluxy%2Fclaude",
       "#/add-account?provider=pluxy%2Fcodex",
@@ -949,101 +930,57 @@ describe("the page", () => {
     expect(text).not.toContain("Last 7 days");
   });
 
-  test("with accounts it leads with the status, then quota, then extension cards, then the week, and does not repeat Tools' connection card", async () => {
+  test("with accounts it says how things stand, then what is left, today, the requests and extension cards", async () => {
     const page = await mount([good]);
     const text = page.text();
-    expect(text).toContain("Everything is serving.");
-    expect(text).toContain("2 serving · no requests yet");
-    const order = ["home-status", "home-quota", "slot", "home-activity"].map((p) =>
+    expect(parts(page.root, "home-status")).toHaveLength(0);
+    expect(text).toContain("Every account is ready.");
+    const order = ["home-now", "home-quota", "home-today", "home-requests", "slot"].map((p) =>
       text.indexOf(parts(page.root, p)[0]?.textContent ?? "missing"),
     );
+    expect(order).not.toContain(-1);
     expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(parts(page.root, "segmented")).toHaveLength(0);
+    expect(all(page.root, "input")).toHaveLength(0);
     expect(text).not.toContain("Point a tool at pluxy");
     expect(parts(page.root, "connection-card")).toHaveLength(0);
-    expect(text).not.toContain("Latest requests");
   });
 
-  test("the view switch shows quota by account, and is kept for next time", async () => {
-    const page = await mount([good]);
-    expect(attr(parts(page.root, "home-quota")[0] as FakeNode, "data-view")).toBe("provider");
-    const radios = all(parts(page.root, "segmented")[0] as FakeNode, "input");
-    await page.click(radios[1] as FakeNode, "change");
-    expect(attr(parts(page.root, "home-quota")[0] as FakeNode, "data-view")).toBe("account");
-    expect(parts(page.root, "home-account").map((c) => all(c, "span")[0]?.textContent)).toEqual([
-      "work-1",
-      "work-2",
-    ]);
-    expect(page.prefs.get("home-view")).toBe("account");
-    await page.unmount();
-    const again = await mount([good], { prefs: page.prefs });
-    expect(attr(parts(again.root, "home-quota")[0] as FakeNode, "data-view")).toBe("account");
-  });
-
-  test("a quota-only account's credit balance shows on its card, beside any windows it reports", async () => {
-    forgetWindows();
-    const ollama = "pluxy/ollama-quota";
-    const quota = (limits: Windows["limits"]) => ({
-      quota: { limits },
-      fetched_at: new Date().toISOString(),
-    });
-    const balance = { id: "purchased_credit", label: "Purchased credit", unit: "usd", remaining: 7.25 };
-    const included = { id: "included_credit", label: "Included credit", unit: "usd", remaining: 3.2 };
-    const weekly = { id: "weekly", window_seconds: 604_800, used_percent: 45 };
-    const accounts = list(
-      account("balance-only", {
-        extension: ollama,
-        kind: "api_key",
-        quota_only: true,
-        quota: quota([balance]),
-      }),
-      account("both", {
-        extension: ollama,
-        kind: "api_key",
-        quota_only: true,
-        quota: quota([included, balance, weekly]),
-      }),
+  test("a serious state is one notice above the quota: safe mode, nothing serving", async () => {
+    const status = (page: Awaited<ReturnType<typeof mount>>) => {
+      const box = parts(page.root, "home-status")[0];
+      return box && [attr(box, "data-verdict"), attr(box, "data-tone")];
+    };
+    const safe = await mount([{ ...good, status: ok({ ...statusBody, safe_mode: true }) }]);
+    expect(status(safe)).toEqual(["safe-mode", "bad"]);
+    const text = safe.text();
+    expect(text.indexOf(parts(safe.root, "home-status")[0]?.textContent ?? "missing")).toBeLessThan(
+      text.indexOf(parts(safe.root, "home-quota")[0]?.textContent ?? "missing"),
     );
-    const page = await mount([
+    await safe.unmount();
+    const off = await mount([
+      { ...good, accounts: list(account("work-1", { extension: claude, kind: "oauth", disabled: true })) },
+    ]);
+    expect(status(off)).toEqual(["nothing-serving", "bad"]);
+    await off.unmount();
+    const badWeek = await mount([
+      { ...good, usage: ok(usageBody(10, { success_count: 2, failure_count: 8 })) },
+    ]);
+    expect(status(badWeek)).toBeUndefined();
+    await badWeek.unmount();
+    const needs = await mount([
       {
         ...good,
-        accounts,
-        status: ok({ ...statusBody, extensions: [...statusBody.extensions, { id: ollama }] }),
+        accounts: list(
+          account("work-1", { extension: claude, kind: "oauth" }),
+          account("gone", { extension: claude, kind: "oauth", state: "reauth_required" }),
+        ),
       },
     ]);
-    const balances = parts(page.root, "home-balance").map((b) => b.textContent);
-    expect(balances).toEqual([
-      "Purchased credit$7.25 left",
-      "Included credit$3.20 left",
-      "Purchased credit$7.25 left",
-    ]);
+    expect(status(needs)).toBeUndefined();
   });
 
-  test("by time, quota is called full only when every reading says so", async () => {
-    const byTime = async (usedPercent?: number) => {
-      forgetWindows();
-      const quota =
-        usedPercent === undefined
-          ? undefined
-          : {
-              quota: { limits: [{ id: "five_hour", window_seconds: 18_000, used_percent: usedPercent }] },
-              fetched_at: new Date().toISOString(),
-            };
-      const page = await mount(
-        [{ ...good, accounts: list(account("work-1", { extension: claude, kind: "oauth", quota })) }],
-        { prefs: new Map([["home-view", "time"]]) },
-      );
-      const text = page.text();
-      await page.unmount();
-      return text;
-    };
-    const partly = await byTime(40);
-    expect(partly).toContain("60% left");
-    expect(partly).toContain("No account has said when its quota resets.");
-    expect(await byTime(0)).toContain("Nothing to come back: every account has its full quota.");
-    expect(await byTime()).toContain("No account reports its quota, so pluxy cannot say when it comes back.");
-  });
-
-  test("an account that needs the person is listed once with its one fix; Turn on turns it on", async () => {
+  test("an account that needs the person is listed once with its one fix; Turn back on turns it on", async () => {
     const accounts = list(
       account("ok", { extension: claude, kind: "oauth" }),
       account("gone", { label: "Gone", extension: claude, kind: "oauth", state: "reauth_required" }),
@@ -1053,195 +990,269 @@ describe("the page", () => {
     const page = await mount([{ ...good, accounts }]);
     const band = parts(page.root, "needs-band")[0];
     if (!band) throw new Error("no needs list");
-    expect(page.text()).toContain("2 accounts need you.");
+    expect(all(band, "li")).toHaveLength(2);
     const fixes = [...all(band, "a"), ...all(band, "button")].filter(
       (n) => attr(n, "data-part") === "button",
     );
     expect(fixes.map((f) => [f.textContent, attr(f, "href"), attr(f, "aria-label")])).toEqual([
       ["Sign in again", "#/accounts/gone/sign-in", "Sign in again: Gone"],
-      ["Turn on", undefined, "Turn on: Closed"],
+      ["Turn back on", undefined, "Turn back on: Closed"],
     ]);
-    await page.click(button(band, "Turn on"));
+    await page.click(button(band, "Turn back on"));
     expect(page.calls).toContain("PATCH /accounts/closed");
     await page.unmount();
     const refused = await mount([{ ...good, accounts }], {
       patch: { status: 409 },
     });
     const refusedBand = parts(refused.root, "needs-band")[0] as FakeNode;
-    await refused.click(button(refusedBand, "Turn on"));
+    await refused.click(button(refusedBand, "Turn back on"));
     expect(refusedBand.textContent).toContain("pluxy returned HTTP 409");
   });
 
-  test("past three accounts that need the person, Home links to Accounts showing only those", async () => {
-    const accounts = list(
-      account("ok", { extension: claude, kind: "oauth" }),
-      ...["n1", "n2", "n3", "n4", "n5"].map((id) =>
-        account(id, { extension: claude, kind: "oauth", state: "reauth_required" }),
-      ),
+  test("Home says what an account needs in the words Accounts uses", async () => {
+    const failures = { count: 3, since: "", last: "", code: "auth", status: 401 };
+    const refusedKey = account("key", {
+      extension: claude,
+      kind: "api_key",
+      health: { state: "needs_login", failures },
+    });
+    const said = async (a: Account, packages: Package[] = [], more: Partial<Round> = {}) => {
+      const page = await mount([{ ...good, accounts: list(a), ...more }], { packages });
+      const band = parts(page.root, "needs-band")[0];
+      if (!band) throw new Error("no needs list");
+      const fix = [...all(band, "a"), ...all(band, "button")].find((n) => attr(n, "data-part") === "button");
+      const text = parts(band, "home-need-why", "class")[0]?.textContent;
+      await page.unmount();
+      return [text, fix?.textContent, fix && attr(fix, "href")];
+    };
+    expect(await said(refusedKey)).toEqual([
+      "Claude no longer accepts its key. It was refused 3 times in a row. pluxy tries it again when a request needs it.",
+      "Enter a new key",
+      "#/accounts/key/sign-in",
+    ]);
+
+    const off: Package = { id: claude, enabled: false } as Package;
+    const stopped = { status: ok({ ...statusBody, extensions: [{ id: codex }] }) };
+    const cases: [Account, Package[]?, Partial<Round>?][] = [
+      [account("file", { extension: claude, source: "config", health: { state: "needs_login" } })],
+      [account("lent", { extension: claude, source: "home", health: { state: "needs_login" } })],
+      [account("gone", { extension: claude, kind: "oauth", state: "reauth_required" })],
+      [account("held", { extension: claude, kind: "oauth", state: "on_hold" })],
+      [account("shut", { extension: claude, kind: "oauth", health: { state: "banned" } })],
+      [account("torn", { extension: claude, kind: "oauth", health: { state: "broken" } })],
+      [account("down", { extension: claude, kind: "oauth" }), [], stopped],
+      [account("down", { extension: claude, kind: "oauth" }), [off], stopped],
+    ];
+    for (const [a, packages, more] of cases) {
+      const s = accountStatus(a, { now: Date.now(), running: more ? new Set([codex]) : running, packages });
+      expect(await said(a, packages, more)).toEqual([
+        s.sentence,
+        s.fix?.label,
+        s.fix?.kind === "link" ? s.fix.href : undefined,
+      ]);
+    }
+  });
+
+  test("Home turns on an AI service that was turned off, then reads whether it runs", async () => {
+    const page = await mount(
+      [
+        {
+          ...good,
+          accounts: list(account("down", { extension: claude, kind: "oauth" })),
+          status: ok({ ...statusBody, extensions: [{ id: codex }] }),
+        },
+        good,
+      ],
+      { packages: [{ id: claude, enabled: false }] },
     );
-    const page = await mount([{ ...good, accounts }]);
+    const packageReads = () => page.calls.filter((c) => c === "GET /packages").length;
+    const before = packageReads();
+    await page.click(button(parts(page.root, "needs-band")[0] as FakeNode, "Turn on Claude"));
+    expect(page.calls).toContain(`POST /packages/${claude}/enable`);
+    expect(packageReads()).toBe(before + 1);
+    expect(parts(page.root, "needs-band")).toHaveLength(0);
+  });
+
+  test("accounts with one cause are one line with a count and one way to all of them", async () => {
+    const gone = ["n1", "n2", "n3", "n4", "n5"].map((id) =>
+      account(id, { extension: claude, kind: "oauth", state: "reauth_required" }),
+    );
+    const page = await mount([
+      { ...good, accounts: list(account("ok", { extension: claude, kind: "oauth" }), ...gone) },
+    ]);
     const band = parts(page.root, "needs-band")[0];
     if (!band) throw new Error("no needs list");
-    const more = all(band, "a").find((n) => n.textContent === "2 more on Accounts");
-    expect(more && attr(more, "href")).toBe("#/accounts?show=needs");
+    expect(all(band, "li")).toHaveLength(1);
+    expect(band.textContent).toContain(
+      "5 Claude accountsClaude ended these sign-ins. Sign in to each one again.n1, n2, n3, n4 and 1 more",
+    );
+    const see = all(band, "a").find((n) => n.textContent === "See the accounts");
+    expect(see && attr(see, "href")).toBe("#/accounts?show=needs");
   });
 
-  test("the week names tools by their keys, links every failed request and says when reasons are partial", async () => {
-    const usage = ok(
-      usageBody(10, {
-        success_count: 8,
-        failure_count: 2,
-        keys: [{ name: "k1", total_requests: 10, success_count: 8, failure_count: 2, success_rate: 0.8 }],
-        accounts: [
-          { name: "work-1", total_requests: 10, success_count: 8, failure_count: 2, success_rate: 0.8 },
-        ],
-      }),
-    );
-    const events = ok({
-      events: [
+  test("an AI service that does not run is one line, whatever number of accounts and tools it stops", async () => {
+    const page = await mount(
+      [
         {
-          seq: 1,
-          timestamp: new Date().toISOString(),
-          model: "m",
-          failed: true,
-          status: 429,
-          error_code: "rate_limit",
-          account: "work-1",
-          latency_ms: 1,
-          tokens: {},
+          ...good,
+          accounts: list(
+            account("a", { extension: claude, kind: "oauth" }),
+            account("b", { extension: claude, kind: "oauth" }),
+            account("c", { extension: codex, kind: "oauth" }),
+          ),
+          status: ok({ ...statusBody, extensions: [{ id: codex }] }),
+          events: eventsOf(
+            ...[9, 8].map((seq) =>
+              request(seq, { timestamp: new Date().toISOString(), failed: true, error_code: "unavailable" }),
+            ),
+          ),
         },
       ],
-      next: 0,
-      more: false,
-      lost: false,
-    });
-    const page = await mount([{ ...good, usage, events }], {
+      { packages: [{ id: claude, enabled: false }] },
+    );
+    const shown = parts(page.root, "shared-problem");
+    expect(shown).toHaveLength(1);
+    expect(parts(page.root, "needs-band")).toHaveLength(0);
+    const [problem] = shown;
+    if (!problem) throw new Error("no shared problem");
+    expect(problem.textContent).toContain("Claude turned off2 accounts can't be used while it is off.");
+    await page.click(button(problem, "Turn on Claude"));
+    expect(page.calls).toContain(`POST /packages/${claude}/enable`);
+  });
+
+  const request = (seq: number, more: Partial<UsageEvent> = {}): UsageEvent => ({
+    seq,
+    id: `r${seq}`,
+    timestamp: new Date(Date.now() - (100 - seq) * 1000).toISOString(),
+    model: "opus",
+    key_id: "k1",
+    account: "work-1",
+    provider: claude,
+    failed: false,
+    latency_ms: 1,
+    tokens: {},
+    ...more,
+  });
+  const eventsOf = (...events: UsageEvent[]) =>
+    ok({ enabled: true, events, next: 0, more: false, lost: false });
+  const requestRows = (root: FakeNode) =>
+    parts(root, "home-request").map((r) => [r.textContent, attr(r, "href")]);
+
+  test("requests that repeat are one row with their count, and a failed one says why", async () => {
+    const page = await mount(
+      [
+        {
+          ...good,
+          events: eventsOf(
+            request(9),
+            request(8),
+            request(7, { model: "haiku", account: "work-2" }),
+            request(6),
+            request(5, { failed: true, error_code: "rate_limit", status: 429 }),
+          ),
+        },
+      ],
+      { keys: [{ id: "k1", masked: "sk-…a1", label: "Claude Code" }] },
+    );
+    const at = (seq: number) => clockText(Date.parse(request(seq).timestamp), Date.now());
+    expect(requestRows(page.root)).toEqual([
+      [`Claude Codeopus ×3work-1${at(9)}`, "#/requests?trace=r9"],
+      [`Claude Codehaikuwork-2${at(7)}`, "#/requests?trace=r7"],
+      [`Claude CodeopusRate limited${at(5)}`, "#/requests?trace=r5"],
+    ]);
+  });
+
+  test("a finished request joins the list at once", async () => {
+    const page = await mount([{ ...good, events: eventsOf(request(8)) }]);
+    expect(requestRows(page.root)).toHaveLength(1);
+    await page.emit({ type: "request.finished", data: request(9, { model: "haiku" }) });
+    expect(requestRows(page.root).map(([text]) => text?.startsWith("haiku"))).toEqual([true, false]);
+  });
+
+  test("a tool failing now is named above the accounts, and its next answer clears it without a reload", async () => {
+    const now = (seq: number, more: Partial<UsageEvent> = {}) =>
+      request(seq, { timestamp: new Date().toISOString(), ...more });
+    const down = { failed: true, error_code: "unavailable", status: 503 };
+    const page = await mount([{ ...good, events: eventsOf(now(9, down), now(8, down), now(7)) }], {
       keys: [{ id: "k1", masked: "sk-…a1", label: "Claude Code" }],
     });
-    const week = parts(page.root, "home-activity")[0];
-    if (!week) throw new Error("no week");
-    expect(week.textContent).toContain("Claude Code2 failed10");
-    expect(week.textContent).toContain("80%");
-    const lastOne = all(week, "a").find((a) => a.textContent === "The last one");
-    expect(lastOne && attr(lastOne, "href")).toBe("#/requests?failed=1");
-    expect(week.textContent).toContain("2 failed in 7 days. pluxy keeps the details of the last one, above.");
-    expect(week.textContent).not.toContain("All 2 failed requests");
-    expect(page.text()).toContain("last request");
-    await page.unmount();
-    const gone = await mount([{ ...good, usage, events: noEvents }]);
-    const text = parts(gone.root, "home-activity")[0]?.textContent ?? "";
-    expect(text).toContain("2 failed in 7 days. pluxy no longer keeps their details.");
-    expect(text).not.toContain("No request failed.");
+    const [line] = parts(page.root, "home-failing");
+    if (!line) throw new Error("no line for the failing tool");
+    expect(line.textContent).toContain(
+      "Claude CodeIts last 2 requests for opus failed: provider unavailable",
+    );
+    expect(all(line, "a").map((a) => [a.textContent, attr(a, "href"), attr(a, "aria-label")])).toEqual([
+      ["See why", "#/requests?trace=r9", "See why Claude Code fails"],
+    ]);
+    const text = page.text();
+    expect(text.indexOf("See why")).toBeLessThan(text.indexOf("All accounts"));
+    await page.emit({ type: "request.finished", data: now(10) });
+    expect(parts(page.root, "home-failing")).toHaveLength(0);
+    expect(parts(page.root, "needs-band")).toHaveLength(0);
   });
 
-  test("the week's accounts past the first four are one others row with their requests", async () => {
-    const group = (name: string, n: number) => ({
-      name,
-      total_requests: n,
-      success_count: n,
-      failure_count: 0,
-      success_rate: 1,
-    });
-    const usage = ok(
-      usageBody(21, {
-        accounts: [group("a", 6), group("b", 5), group("c", 4), group("d", 3), group("e", 2), group("f", 1)],
-      }),
-    );
-    const page = await mount([{ ...good, usage }]);
-    const others = parts(page.root, "ha-share", "class").find((n) => attr(n, "data-others") !== undefined);
-    expect(others?.textContent).toBe("2 others3");
-    expect(all(others as FakeNode, "a")[0] && attr(all(others as FakeNode, "a")[0] as FakeNode, "href")).toBe(
-      "#/accounts",
-    );
+  test("the account that just answered is in use", async () => {
+    const page = await mount([{ ...good, events: eventsOf(request(99)) }]);
+    expect(parts(page.root, "home-account").map((n) => n.textContent)).toEqual([
+      "work-1In useQuota not known",
+      "work-2Quota not known",
+    ]);
   });
 
-  test("when Home read only its limit of failures, it says the reasons are from those and links them all", async () => {
-    const failure = (seq: number) => ({
-      seq,
-      timestamp: new Date().toISOString(),
-      model: "m",
-      failed: true,
-      status: 429,
-      error_code: "rate_limit",
+  test("a running request says what it waits on, then who answers it", async () => {
+    const page = await mount([good], { keys: [{ id: "k1", masked: "sk-…a1", label: "Claude Code" }] });
+    const started = (id: string, more: Record<string, unknown>) =>
+      page.emit({
+        type: "request.started",
+        data: {
+          id,
+          started_at: new Date(Date.now() - 40_000).toISOString(),
+          model: "opus",
+          key_id: "k1",
+          ...more,
+        },
+      });
+    await started("t1", {});
+    await started("t2", { provider: codex, account: "c", attempts: 2 });
+    await started("t3", { provider: claude, account: "work-1", replying: true });
+    await started("t4", {
+      provider: claude,
       account: "work-1",
-      latency_ms: 1,
-      tokens: {},
+      replying: true,
+      progress_at: new Date().toISOString(),
     });
-    const usage = ok(usageBody(600, { success_count: 100, failure_count: 500 }));
-    const events = ok({
-      events: Array.from({ length: FAILED_READ }, (_, i) => failure(i + 1)),
-      next: 0,
-      more: true,
-      lost: false,
-    });
-    const page = await mount([{ ...good, usage, events }]);
-    const week = parts(page.root, "home-activity")[0]?.textContent ?? "";
-    expect(week).toContain(`500 failed in 7 days. The reasons above are from the latest ${FAILED_READ}.`);
-    expect(week).toContain("All 500 failed requests");
-    expect(week).not.toContain("pluxy keeps the details");
+    expect(parts(page.root, "home-request").map((r) => r.textContent)).toEqual([
+      "Claude CodeopusChoosing an account40 s",
+      "Claude CodeopusWaiting on ChatGPT (Codex), try 240 s",
+      "Claude Codeopuswork-1 went quiet 40 s ago40 s",
+      "Claude Codeopuswork-1 is replying40 s",
+    ]);
+    expect(page.text()).toContain("4 requests running");
+    expect(parts(page.root, "home-account").map((n) => attr(n, "data-running") === "")).toEqual([
+      true,
+      false,
+    ]);
   });
 
-  test("a kind that does not serve is kept aside, named by both kinds, with a way to Routing", async () => {
+  test("keys kept aside are left out of a provider's row: it counts and measures the accounts that serve", async () => {
+    forgetWindows();
     const accounts = list(
       account("sub", { extension: claude, kind: "oauth", priority: 10 }),
       account("key-1", { extension: claude, kind: "api_key", priority: 0 }),
       account("key-2", { extension: claude, kind: "api_key", priority: 0 }),
     );
     const page = await mount([{ ...good, accounts }]);
-    const aside = parts(page.root, "home-standby")[0];
-    expect(aside?.textContent).toContain(
-      "Kept aside: Claude requests use your subscriptions, never these keys.",
-    );
-    expect(page.text()).toContain("1 serving · 2 kept aside");
-    expect(all(aside as FakeNode, "a").map((a) => attr(a, "href"))).toEqual(["#/settings/routing"]);
-    await page.unmount();
-    const byAccount = await mount([{ ...good, accounts }], { prefs: new Map([["home-view", "account"]]) });
-    expect(byAccount.text()).toContain("Kept aside: requests use your subscriptions.");
-  });
-
-  test("by account, an exhausted account still shows its other quota windows alongside its state", async () => {
-    const accounts = list(
-      account("side-pro", {
-        label: "Side project",
-        extension: claude,
-        kind: "oauth",
-        priority: 10,
-        health: { state: "exhausted", until: new Date(Date.now() + HOUR).toISOString() },
-      }),
-    );
-    const quota = ok({
-      fetched_at: new Date().toISOString(),
-      quota: {
-        plan: "Pro",
-        limits: [
-          {
-            id: "five_hour",
-            label: "5-hour limit",
-            used_percent: 100,
-            window_seconds: 5 * 3600,
-            resets_at: Math.floor(Date.now() / 1000) + 3600,
-          },
-          {
-            id: "weekly",
-            label: "Weekly limit",
-            used_percent: 7,
-            window_seconds: 7 * 86400,
-            resets_at: Math.floor(Date.now() / 1000) + 3 * 86400,
-          },
-        ],
-      },
-    });
-    const page = await mount([{ ...good, accounts }], { quota, prefs: new Map([["home-view", "account"]]) });
-    const text = page.text();
-    expect(text).toContain("Limit used up");
-    expect(text).toContain("0% left");
-    expect(text).toContain("93% left");
+    const rows = parts(page.root, "home-provider");
+    expect(rows.map((r) => attr(r, "data-provider"))).toEqual([claude]);
+    expect(rows[0]?.textContent).toContain("ClaudeReady");
+    const kept = parts(page.root, "home-account").map((n) => attr(n, "data-group"));
+    expect(kept).toEqual(["serving", "aside", "aside"]);
   });
 
   test("with the record off it says so, with a link to the setting", async () => {
     const page = await mount([{ ...good, usage: ok({ ...usageBody(0), enabled: false }) }]);
     expect(page.text()).toContain("pluxy is not keeping a record of requests");
-    const link = all(page.root, "a").find((a) => a.textContent === "Turn it on in Settings");
+    const link = all(page.root, "a").find((a) => a.textContent === "Turn it on");
     expect(link && attr(link, "href")).toBe("#/settings/logging");
   });
 
@@ -1259,87 +1270,126 @@ describe("the page", () => {
   });
 });
 
-describe("in-flight changes", () => {
-  const event = (type: string, data: unknown) => ({
-    kind: "event" as const,
-    event: { id: 1, type, at: "", data },
+describe("an account that is out", () => {
+  const outRound = (): Round => ({
+    ...good,
+    accounts: list(
+      account("work-1", { label: "Work", extension: claude, kind: "oauth" }),
+      account("side-pro", {
+        label: "Side project",
+        extension: claude,
+        kind: "oauth",
+        health: { state: "exhausted", until: new Date(Date.now() + 90 * 60_000).toISOString() },
+      }),
+    ),
+  });
+  const backRound = (): Round => ({
+    ...good,
+    accounts: list(
+      account("work-1", { label: "Work", extension: claude, kind: "oauth" }),
+      account("side-pro", { label: "Side project", extension: claude, kind: "oauth" }),
+    ),
   });
 
-  test("request.started becomes a listed request, once", () => {
-    const change = inFlightChange(
-      event("request.started", {
-        id: "t1",
-        started_at: "2026-12-01T03:00:00Z",
-        model: "m",
-        key_id: "k1",
-        label: "Zed",
-      }),
-    );
-    expect(change).toEqual({
-      kind: "started",
-      request: {
-        id: "t1",
-        started_at: "2026-12-01T03:00:00Z",
-        model: "m",
-        key_id: "k1",
-        endpoint: undefined,
-        stream: undefined,
+  test("a provider with one account out counts it as not serving, and counts it again when core says it is back", async () => {
+    forgetWindows();
+    const page = await mount([outRound(), backRound()]);
+    const row = () => parts(page.root, "home-provider")[0] as FakeNode;
+    expect(attr(row(), "data-state")).not.toBe("out");
+    expect(row().textContent).toContain("1 of 2 ready");
+    expect(page.text()).toContain("Side projectLimit used upback ");
+    await page.emit({ type: "account.changed", data: { id: "side-pro", state: "ok" } });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, EVENT_SETTLE_MS + 20));
+    });
+    await settle();
+    expect(row().textContent).toContain("2 ready");
+    expect(page.calls.filter((c) => c === "GET /accounts")).toHaveLength(2);
+  });
+
+  test("with few accounts, each shows every window and when it resets", async () => {
+    forgetWindows();
+    const quota = ok({
+      account: "work-1",
+      fetched_at: new Date().toISOString(),
+      quota: {
+        limits: [
+          {
+            id: "5h",
+            used_percent: 80,
+            window_seconds: 5 * 3600,
+            resets_at: Math.floor((Date.now() + 2.5 * HOUR) / 1000),
+          },
+          {
+            id: "weekly",
+            used_percent: 20,
+            window_seconds: 7 * 86_400,
+            resets_at: Math.floor((Date.now() + 3.2 * 24 * HOUR) / 1000),
+          },
+        ],
       },
     });
-    if (!change) return;
-    const once = applyInFlight([], change);
-    expect(once.map((r) => r.id)).toEqual(["t1"]);
-    expect(applyInFlight(once, change)).toBe(once);
+    const accounts = list(account("work-1", { extension: claude, kind: "oauth" }));
+    const page = await mount([{ ...good, accounts }], { quota });
+    const seat = parts(page.root, "home-account")[0]?.textContent;
+    expect(seat).toContain(`20% left5-hour resets ${formatTime(Date.now() + 2.5 * HOUR, "clock")}`);
+    expect(seat).toContain("80% leftWeekly resets ");
   });
 
-  test("request.finished drops the request with its id, and leaves others alone", () => {
-    const listed = [
-      { id: "t1", started_at: "" },
-      { id: "t2", started_at: "" },
-    ];
-    const change = inFlightChange(event("request.finished", { id: "t1", failed: true }));
-    expect(change).toEqual({ kind: "finished", id: "t1" });
-    if (!change) return;
-    expect(applyInFlight(listed, change).map((r) => r.id)).toEqual(["t2"]);
-    expect(applyInFlight(listed, { kind: "finished", id: "nope" })).toBe(listed);
+  test("a provider's row opens that provider's accounts", async () => {
+    const page = await mount([good]);
+    const row = parts(page.root, "home-provider")[0] as FakeNode;
+    expect(attr(row, "href")).toBe(`#/accounts?provider=${encodeURIComponent(claude)}`);
   });
 
-  test("events without an id, of other types, or with wrong fields change nothing", () => {
-    expect(inFlightChange({ kind: "resync" })).toBeUndefined();
-    expect(inFlightChange(event("request.finished", { model: "m" }))).toBeUndefined();
-    expect(inFlightChange(event("request.started", { id: "t1" }))).toBeUndefined();
+  test("a new quota reading reads the accounts again, and a finished request the week's counts, each once a burst", async () => {
+    jest.useFakeTimers();
+    try {
+      const page = await mount([good]);
+      const calls = (part: string) => page.calls.filter((c) => c.startsWith(part)).length;
+      const before = {
+        accounts: calls("GET /accounts"),
+        week: calls("GET /usage?"),
+        status: calls("GET /status"),
+      };
+      for (let i = 0; i < 5; i++) {
+        await page.emit({ type: "quota.updated", data: {} });
+        await page.emit({ type: "request.finished", data: {} });
+      }
+      expect(calls("GET /accounts")).toBe(before.accounts);
+      await act(async () => {
+        jest.advanceTimersByTime(QUOTA_AFTER_MS);
+      });
+      expect(calls("GET /accounts")).toBe(before.accounts + 1);
+      expect(calls("GET /usage?")).toBe(before.week);
+      await act(async () => {
+        jest.advanceTimersByTime(COUNTS_AFTER_MS - QUOTA_AFTER_MS);
+      });
+      expect(calls("GET /usage?")).toBe(before.week + 2);
+      expect(calls("GET /accounts")).toBe(before.accounts + 1);
+      expect(calls("GET /status")).toBe(before.status);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("with nothing serving a provider, its row says it is out and until when", async () => {
+    const until = Date.now() + 2 * HOUR;
+    const accounts = list(
+      account("side-pro", {
+        label: "Side project",
+        extension: claude,
+        kind: "oauth",
+        health: { state: "exhausted", until: new Date(until).toISOString() },
+      }),
+      account("other", { label: "Other", extension: codex, kind: "oauth" }),
+    );
+    const page = await mount([{ ...good, accounts }]);
+    const claudeRow = parts(page.root, "home-provider").find((r) => attr(r, "data-provider") === claude);
+    expect(claudeRow && attr(claudeRow, "data-state")).toBe("out");
+    expect(claudeRow?.textContent).toContain(`ClaudeOut until ${clockText(until, Date.now())}`);
     expect(
-      inFlightChange(event("request.started", { id: "t1", started_at: "x", stream: "yes" })),
-    ).toBeUndefined();
-    expect(inFlightChange(event("account.changed", { id: "t1" }))).toBeUndefined();
-  });
-});
-
-describe("finished requests that a read may still list", () => {
-  const listed = (...ids: string[]) => ids.map((id) => ({ id, started_at: "" }));
-
-  test("a remembered id is dropped from a reply, others stay", () => {
-    const recent = new Map<string, number>();
-    rememberFinished(recent, "t1", 1_000);
-    const reply = listed("t1", "t2");
-    expect(withoutFinished(reply, recent, 1_001).map((r) => r.id)).toEqual(["t2"]);
-    const clean = listed("t2");
-    expect(withoutFinished(clean, recent, 1_001)).toBe(clean);
-  });
-
-  test("an id is forgotten after a few seconds", () => {
-    const recent = new Map<string, number>();
-    rememberFinished(recent, "t1", 1_000);
-    expect(withoutFinished(listed("t1"), recent, 1_000 + FINISHED_MEMORY_MS - 1)).toHaveLength(0);
-    expect(withoutFinished(listed("t1"), recent, 1_000 + FINISHED_MEMORY_MS)).toHaveLength(1);
-    expect(recent.size).toBe(0);
-  });
-
-  test("the memory holds a bounded number of ids, keeping the newest", () => {
-    const recent = new Map<string, number>();
-    for (let i = 0; i < FINISHED_MEMORY_MAX + 50; i++) rememberFinished(recent, `t${i}`, 1_000);
-    expect(recent.size).toBe(FINISHED_MEMORY_MAX);
-    expect(recent.has("t0")).toBe(false);
-    expect(recent.has(`t${FINISHED_MEMORY_MAX + 49}`)).toBe(true);
+      parts(page.root, "home-provider").find((r) => attr(r, "data-provider") === codex)?.textContent,
+    ).toContain("Ready");
   });
 });

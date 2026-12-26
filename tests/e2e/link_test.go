@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -18,9 +19,10 @@ import (
 )
 
 type linkCore struct {
-	base  string
-	state string
-	env   []string
+	base        string
+	state       string
+	credentials string
+	env         []string
 }
 
 func startLinkCore(t *testing.T) linkCore {
@@ -104,11 +106,11 @@ func linkDevice(t *testing.T, home, dev linkCore) {
 	linkDeviceAt(t, home, dev, home.base)
 }
 
-func linkDeviceAt(t *testing.T, home, dev linkCore, address string) {
+func linkDeviceAt(t *testing.T, home, dev linkCore, address string, flags ...string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, filepath.Join(binDir, "pluxy"), "link", address)
+	cmd := exec.CommandContext(ctx, filepath.Join(binDir, "pluxy"), append([]string{"link", address}, flags...)...)
 	cmd.Env = append([]string{"HOME=" + t.TempDir(), "PATH=" + os.Getenv("PATH")}, dev.env...)
 	stderr, _ := cmd.StderrPipe()
 	var stdout strings.Builder
@@ -167,7 +169,7 @@ func TestLinkTwoCoresThroughTheCLI(t *testing.T) {
 	}
 
 	linkDevice(t, home, dev)
-	within(t, 5*time.Second, "the home shows the device online", func() bool {
+	within(t, 5*time.Second, "your home shows the device online", func() bool {
 		l := home.devices(t).Devices
 		return len(l) == 1 && l[0].Online && l[0].Version != ""
 	})
@@ -212,11 +214,42 @@ func TestLinkTwoCoresThroughTheCLI(t *testing.T) {
 		t.Fatalf("the removed device's token: %d, want 401", r.StatusCode)
 	}
 	for i := range 4 {
-		if r := linkGet(t, home.base+"/v0/link/connect", "pxd_wrong"); r.StatusCode != http.StatusUnauthorized {
+		if r := linkGet(t, home.base+"/v0/link/connect", fmt.Sprintf("pxd_wrong%d", i)); r.StatusCode != http.StatusUnauthorized {
 			t.Fatalf("wrong token %d: %d, want 401", i+2, r.StatusCode)
 		}
 	}
 	if r := linkGet(t, home.base+"/v0/link/connect", "pxd_wrong"); r.StatusCode != http.StatusForbidden || r.Header.Get("Retry-After") == "" {
 		t.Fatalf("a token after five wrong ones: %d, want 403 blocked with Retry-After", r.StatusCode)
+	}
+}
+
+func TestLinkSeveralCoresWithOneJoinCode(t *testing.T) {
+	t.Parallel()
+	home, first, second := startLinkCore(t), startLinkCore(t), startLinkCore(t)
+	r := home.cli(t, "device", "add", "--computers", "2", "--address", home.base, "--json")
+	var made mgmt.JoinCodeReply
+	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &made) != nil || made.Join == "" {
+		t.Fatalf("pluxy device add --computers 2: %+v", r)
+	}
+	if r := first.cli(t, "link", made.Join); r.code != 0 || !strings.Contains(r.stdout, "linked to your home") {
+		t.Fatalf("pluxy link <join code>: %+v", r)
+	}
+	if r := runCLIStdin(t, second.env, made.Join+"\n", "link", "-", "--name", "second", "--json"); r.code != 0 || !strings.Contains(r.stdout, `"state":"linked"`) {
+		t.Fatalf("pluxy link - --json: %+v", r)
+	}
+	within(t, 20*time.Second, "both devices are online", func() bool {
+		d := home.devices(t)
+		return len(d.Devices) == 2 && d.Devices[0].Online && d.Devices[1].Online
+	})
+	d := home.devices(t)
+	if len(d.Requests) != 0 || len(d.Codes) != 0 || d.Devices[0].Code != made.Code.ID || d.Devices[1].Code != made.Code.ID || d.Devices[1].Name != "second" {
+		t.Errorf("the home lists %+v, want both devices with the code they joined with, and the code used up", d)
+	}
+	if r := startLinkCore(t).cli(t, "link", made.Join); r.code == 0 || !strings.Contains(r.stderr, "linked every computer it was made for") || strings.Contains(r.stderr, "pxj_") {
+		t.Errorf("a third computer with a code for two: %+v", r)
+	}
+	stored, err := os.ReadFile(filepath.Join(home.state, "devices.json"))
+	if err != nil || strings.Contains(string(stored), made.Join) {
+		t.Errorf("the home's devices file: %v, or it holds the join code", err)
 	}
 }

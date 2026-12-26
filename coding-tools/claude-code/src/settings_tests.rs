@@ -173,7 +173,7 @@ fn settings_claude_code_would_not_take_are_refused() {
         ),
         (b"{\"$schema\": 1}", "another schema"),
         (b"[1, 2]", "not a JSON object"),
-        (b"{\"env\": {\"A\": 1}}", "env is not an object of strings"),
+        (b"{\"env\": {\"A\": {}}}", "env is not an object of strings"),
         (b"{\"env\": []}", "env is not an object of strings"),
         (b"{\n  // a comment\n}", "not JSON"),
     ] {
@@ -188,6 +188,51 @@ fn settings_claude_code_would_not_take_are_refused() {
     ))
     .is_ok());
     assert!(parse(None).unwrap().is_empty());
+}
+
+#[test]
+fn settings_claude_code_takes_are_kept_as_written() {
+    let schema = r#""$schema": "https://www.schemastore.org/claude-code-settings.json""#;
+    let env = r#""MAX_THINKING_TOKENS": 8000,
+    "OTEL_METRICS": true,
+    "RATIO": 1.50"#;
+    let original = format!("{{\n  {schema},\n  \"env\": {{\n    {env}\n  }}\n}}\n");
+    let original = original.as_bytes();
+    let applied = apply(Some(original), &settings(&input())).unwrap();
+    let text = String::from_utf8(applied.clone()).unwrap();
+    assert!(text.contains(schema) && text.contains(env), "{text}");
+    let restored = Checked.merge(0, Some(original), Some(&applied), Some(&applied));
+    assert_eq!(restored.unwrap().unwrap(), original);
+    let edited = text.replace("8000", "9000");
+    let kept = Checked
+        .merge(0, Some(original), Some(&applied), Some(edited.as_bytes()))
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8(kept).unwrap(),
+        String::from_utf8_lossy(original).replace("8000", "9000")
+    );
+}
+
+#[test]
+fn read_back_reads_numbers_as_the_text_claude_code_makes_of_them() {
+    let v = read_back(
+        Some(
+            br#"{"env": {
+                "ANTHROPIC_BASE_URL": "http://127.0.0.1:41999",
+                "ANTHROPIC_AUTH_TOKEN": "the-key",
+                "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": 1,
+                "CLAUDE_CODE_AUTO_MODE_SERVER": 0,
+                "CLAUDE_CODE_AUTO_COMPACT_WINDOW": 272000,
+                "DISABLE_AUTO_COMPACT": 1
+            }}"#,
+        ),
+        Some("http://127.0.0.1:41999"),
+    )
+    .unwrap();
+    assert_eq!(v["state"], "configured");
+    assert_eq!(v["max_context_tokens"], 272000);
+    assert_eq!(v["disable_auto_compact"], true);
 }
 
 #[test]

@@ -17,6 +17,14 @@ import (
 )
 
 func runStatus(x *invocation) error {
+	switch s := x.screen(); {
+	case x.opts.watch && x.json:
+		return usageError{"--watch draws on a terminal: leave out --json, or run pluxy events --json for a stream"}
+	case x.opts.watch:
+		return x.watch()
+	case s.drawn() && !x.opts.details:
+		return x.showOverview(s)
+	}
 	var s management.Status
 	return x.call(http.MethodGet, "/status", nil, nil, &s, func() { printStatus(x, s) })
 }
@@ -36,8 +44,10 @@ func runRestart(x *invocation) error {
 	_, _ = x.client.Call(x.ctx, http.MethodGet, "/status", nil, nil, &before)
 	var update management.CoreUpdate
 	_, _ = x.client.Call(x.ctx, http.MethodGet, "/update", nil, nil, &update)
+	var set management.Settings
+	_, _ = x.client.Call(x.ctx, http.MethodGet, "/settings", nil, nil, &set)
 	var r management.RestartReply
-	return x.call(http.MethodPost, "/restart", nil, nil, &r, func() {
+	err := x.call(http.MethodPost, "/restart", nil, nil, &r, func() {
 		if r.Listen == "" {
 			x.printf("pluxy is restarting\n")
 		} else {
@@ -50,18 +60,101 @@ func runRestart(x *invocation) error {
 			x.printf("It restarts as pluxy %s, not as pluxy %s, which is installed. %s\n", x.cell(update.Version), x.cell(update.Installed), runInstalled(update.Restart, x.cell(update.Installed), ""))
 		}
 	})
+	moves := set.TLSAfterRestart != nil || r.Listen != before.Listen && !strings.HasSuffix(r.Listen, ":0")
+	if err != nil || before.StartedAt.IsZero() || x.urlGiven && moves {
+		return err
+	}
+	return waitRestarted(x, before.StartedAt)
+}
+
+func waitRestarted(x *invocation, before time.Time) error {
+	asked := time.Now()
+	deadline := asked.Add(selfUpdateRestartWait)
+	said, gone := x.json, false
+	client := x.client
+	for {
+		var now management.Status
+		_, err := client.Call(x.ctx, http.MethodGet, "/status", nil, nil, &now)
+		switch {
+		case err == nil && !now.StartedAt.Equal(before):
+			if !x.json {
+				x.printf("It answers again.\n")
+			}
+			return nil
+		case err == nil && !said && time.Since(asked) > time.Second:
+			said = true
+			x.eprintf("It first lets the requests it is serving finish, for up to %s...\n", restartQuietWait+restartDrain)
+		case err != nil:
+			if !gone {
+				gone, deadline = true, time.Now().Add(restartGoneWait)
+			}
+			client = restartedClient(x)
+		}
+		if time.Now().After(deadline) {
+			return waitingError{"core has not answered again yet: pluxy status shows whether it runs"}
+		}
+		select {
+		case <-x.ctx.Done():
+			return x.ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+func restartedClient(x *invocation) *management.Client {
+	if x.urlGiven {
+		return x.client
+	}
+	w := where{configFlag: x.target.config, getenv: x.getenv}
+	if x.target.keyFrom == "--key" {
+		w.keyFlag = x.target.key
+	}
+	t, err := findCore(w)
+	if err != nil {
+		return x.client
+	}
+	return &management.Client{URL: t.url, Key: t.key, HTTP: t.http}
 }
 
 func runRequests(x *invocation) error {
 	var r management.RequestsReply
 	return x.call(http.MethodGet, "/requests", nil, nil, &r, func() {
+		if x.draw(func(width int) []line {
+			o := x.around(false, true)
+			o.recent = x.recentEvents(recentShown)
+			return o.requestLines(r, width)
+		}) {
+			return
+		}
 		now := time.Now()
-		rows := [][]string{{"AGE", "MODEL", "ACCOUNT", "KEY", "ENDPOINT", "TRACE"}}
+		rows := [][]string{{"AGE", "STATE", "MODEL", "ACCOUNT", "KEY", "ENDPOINT", "TRACE"}}
 		for _, q := range r.Requests {
-			rows = append(rows, []string{requestAge(now.Sub(q.StartedAt)), dash(q.Model), dash(accountShown(q.Account, q.AccountName)), dash(q.KeyID), q.Endpoint, q.ID})
+			rows = append(rows, []string{requestAge(now.Sub(q.StartedAt)), requestState(q, now), dash(q.Model), dash(accountShown(q.Account, q.AccountName)), dash(q.KeyID), q.Endpoint, q.ID})
 		}
 		x.table(rows)
+		if r.UploadLink != nil {
+			x.printf("%s\n", x.cell(r.UploadLink.Notice))
+		}
 	})
+}
+
+const quietAfter = 15 * time.Second
+
+func requestState(q management.RunningRequest, now time.Time) string {
+	state := management.RequestWaiting
+	switch {
+	case q.Replying:
+		state = management.RequestReplying
+	case q.Upload != nil && q.Upload.Size > 0:
+		state = fmt.Sprintf("%s %d%%", management.RequestUploading, 100*q.Upload.Sent/q.Upload.Size)
+	}
+	if q.ProgressAt == nil {
+		return state
+	}
+	if quiet := now.Sub(*q.ProgressAt); quiet >= quietAfter {
+		return state + ", quiet " + requestAge(quiet)
+	}
+	return state
 }
 
 func requestAge(d time.Duration) string {
@@ -113,9 +206,17 @@ func printStatus(x *invocation, s management.Status) {
 		}
 		x.printf("\n")
 	}
+	if s.StartsWithComputer != nil {
+		x.printf("starts with the computer: %s", yesNo(*s.StartsWithComputer))
+		if s.ServiceCommand != "" {
+			x.printf(" (%s changes that)", x.cell(s.ServiceCommand))
+		}
+		x.printf("\n")
+	}
 	for _, n := range s.Notices {
 		x.printf("warning: %s\n", x.cell(strings.TrimPrefix(n, "warning: ")))
 	}
+	printLinkRequests(x, s.LinkRequests)
 	if s.FirstRun {
 		x.printf("first run: setup is not finished (pluxy setup --yes finishes what it can and names what is left; pluxy setup done marks it finished)\n")
 	}
@@ -126,7 +227,7 @@ func printStatus(x *invocation, s management.Status) {
 		rows := [][]string{{"EXTENSION", "VERSION", "STATE", "GENERATION", "CURRENT", "ACTIVE REQUESTS", "PID", "RESTARTS"}}
 		for _, e := range s.Extensions {
 			state := e.State
-			if e.LastError != "" {
+			if e.LastError != "" && e.Failing() {
 				state += ": " + e.LastError
 			}
 			pid := "-"

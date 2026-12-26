@@ -8,6 +8,7 @@ import {
   FileChoice,
   FileKeyBackups,
   fileDefault,
+  LeftLine,
   NumberInput,
   SaveButton,
   Section,
@@ -46,17 +47,19 @@ const t = strings("grok", {
   rootHint: "A full path; the folder may be a link (as chezmoi can make).",
   inRoot: "File in the folder",
   legacy: {
-    one: "config.toml still has {count} model entry an older app wrote (cpa-gui/…). pluxy leaves it as it is; remove it from config.toml if you no longer use it.",
-    other:
-      "config.toml still has {count} model entries an older app wrote (cpa-gui/…). pluxy leaves them as they are; remove them from config.toml if you no longer use them.",
+    one: "config.toml still has {count} model entry an older app wrote (cpa-gui/…).",
+    other: "config.toml still has {count} model entries an older app wrote (cpa-gui/…).",
+  },
+  legacyNote: {
+    one: "pluxy leaves it as it is; remove it from config.toml if you no longer use it.",
+    other: "pluxy leaves them as they are; remove them from config.toml if you no longer use them.",
   },
   models: "Models",
   catalog: "Model list",
   catalogNote:
     "The models Grok Build lists from pluxy, each with its context window in tokens, which Grok Build compacts by. Turning one off takes it out of the list when you connect; your own entries stay.",
-  count: { one: "{count} of {total} models listed", other: "{count} of {total} models listed" },
   importModels: "Import models from pluxy",
-  empty: "No models yet. Import models from pluxy.",
+  empty: "No models yet.",
   listed: "List in Grok Build",
   window: "Context window",
   badWindow: "A whole number from 1 to {max}.",
@@ -155,17 +158,21 @@ export function GrokPage() {
         paths={[path]}
         held={held}
         form={input}
-        lines={(st?.legacy ?? 0) > 0 && <p class="muted">{t("legacy", { count: st?.legacy ?? 0 })}</p>}
+        lines={
+          (st?.legacy ?? 0) > 0 && (
+            <LeftLine
+              line={t("legacy", { count: st?.legacy ?? 0 })}
+              note={t("legacyNote", { count: st?.legacy ?? 0 })}
+            />
+          )
+        }
       />
       {s.addon === "on" && st && (
         <Section title={t("models")} aside={<SaveButton s={s} dirty={dirty} form={input} held={held} />}>
           <SettingRow name={t("catalog")} description={t("catalogNote")}>
-            <span class="tool-inline">
-              <span class="muted">{t("count", { count: chosen.length, total: form.rows.length })}</span>
-              <Button busy={imports.busy} onClick={doImport} disabled={s.busy || imports.busy || !s.core}>
-                {t("importModels")}
-              </Button>
-            </span>
+            <Button busy={imports.busy} onClick={doImport} disabled={s.busy || imports.busy || !s.core}>
+              {t("importModels")}
+            </Button>
           </SettingRow>
           {imports.error && <Notice tone="danger">{shown.text(imports.error)}</Notice>}
           {form.rows.length === 0 && (

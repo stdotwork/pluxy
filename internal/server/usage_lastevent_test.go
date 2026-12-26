@@ -2,9 +2,12 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -16,11 +19,13 @@ import (
 
 type clientGoneAfter struct {
 	*httptest.ResponseRecorder
-	last string
+	last   string
+	onLast func()
 }
 
 func (w clientGoneAfter) FlushError() error {
 	if strings.Contains(w.Body.String(), w.last) {
+		w.onLast()
 		return errors.New("client went away")
 	}
 	return nil
@@ -37,7 +42,8 @@ func streamTheClientLeaves(t *testing.T, evs []llm.Event, last string) (usage.Ev
 	if err != nil {
 		t.Fatal(err)
 	}
-	store, err := usage.Open(usage.Options{})
+	dir := t.TempDir()
+	store, err := usage.Open(usage.Options{Dir: dir})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,11 +51,27 @@ func streamTheClientLeaves(t *testing.T, evs []llm.Event, last string) (usage.Ev
 	g := &Generation{Config: &Config{ClientKeys: []string{"k"}}, Router: router, Attempt: attempt, Usage: store}
 	r := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"m","stream":true,"messages":[{"role":"user","content":"hi"}]}`))
 	r.Header.Set("Authorization", "Bearer k")
-	w := clientGoneAfter{ResponseRecorder: httptest.NewRecorder(), last: last}
+	var saved usage.Event
+	w := clientGoneAfter{ResponseRecorder: httptest.NewRecorder(), last: last, onLast: func() {
+		files, err := filepath.Glob(filepath.Join(dir, "*.jsonl"))
+		if err != nil || len(files) != 1 {
+			t.Fatalf("the last event reached the client before its usage file existed: %v", files)
+		}
+		b, err := os.ReadFile(files[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(b, &saved); err != nil {
+			t.Fatalf("incomplete usage record at the last event: %v", err)
+		}
+	}}
 
 	NewHandler(fixedSource{g}, nil).ServeHTTP(w, r)
 
-	return onlyEvent(t, store), w.Body.String()
+	if got := onlyEvent(t, store); saved.Seq != got.Seq {
+		t.Fatalf("the last event reached the client with usage saved through %d, want %d", saved.Seq, got.Seq)
+	}
+	return saved, w.Body.String()
 }
 
 func TestStreamTheClientLeavesAfterItsLastEventIsRecordedWithItsTokens(t *testing.T) {

@@ -5,6 +5,8 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"os"
+	"path"
+	"path/filepath"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/usage"
@@ -125,6 +127,7 @@ func poolAccounts(now time.Time) []poolAccount {
 }
 
 func poolConfig(cfg map[string]any, setup *demoSetup, dir string) error {
+	setup.dir = dir
 	ids, err := setup.keyIDs(dir)
 	if err != nil {
 		return err
@@ -142,7 +145,7 @@ func poolConfig(cfg map[string]any, setup *demoSetup, dir string) error {
 }
 
 func seedPool(base, key string, setup *demoSetup) error {
-	d := &demo{base: base, key: key, http: &http.Client{Timeout: startTimeout}, rng: rand.New(rand.NewPCG(20261201, 11)), now: setup.now}
+	d := &demo{dir: setup.dir, base: base, key: key, http: &http.Client{Timeout: startTimeout}, rng: rand.New(rand.NewPCG(20261201, 11)), now: setup.now}
 	if err := d.loginPool(); err != nil {
 		return err
 	}
@@ -154,7 +157,7 @@ func seedPool(base, key string, setup *demoSetup) error {
 
 func (d *demo) loginPool() error {
 	for _, a := range poolAccounts(d.now) {
-		settings := map[string]any{"plan": a.plan}
+		settings := map[string]any{"plan": a.plan, "down_file": filepath.Join(d.dir, "down-"+path.Base(a.extension))}
 		if log := os.Getenv("PANELCORE_QUOTA_LOG"); log != "" {
 			settings["quota_log"] = log
 		}
@@ -372,9 +375,14 @@ func poolRetry(rng *rand.Rand, e *usage.Event) {
 		e.Why = "backup"
 	}
 	e.Attempts = 2
+	lost := int64(120 + rng.IntN(900))
+	e.LatencyMS += lost
+	if e.TTFTMS != nil {
+		*e.TTFTMS += lost
+	}
 	e.Tried = []llm.Tried{
-		{Account: firstAcc, Provider: e.Provider, Model: e.Model, Result: firstCode},
-		{Account: e.Account, Provider: e.Provider, Model: e.Model, Result: "ok"},
+		{Account: firstAcc, Provider: e.Provider, Model: e.Model, Result: firstCode, StartMS: 4, TookMS: lost - 4},
+		{Account: e.Account, Provider: e.Provider, Model: e.Model, Result: "ok", StartMS: lost, TookMS: e.LatencyMS - lost},
 	}
 }
 

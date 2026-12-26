@@ -1,14 +1,12 @@
 package e2e
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"sync"
 	"testing"
 )
@@ -20,40 +18,11 @@ var clientAddOnPackages = map[string]string{
 }
 
 var (
-	addOnsOnce                 sync.Once
-	addOnsBuilt                string
-	addOnsErr                  error
-	addOnsCtx, stopAddOnsBuild = context.WithCancel(context.Background())
+	addOnsMu    sync.Mutex
+	builtAddOns = make(map[string]bool)
 )
 
-func buildClientAddOns() {
-	addOnsOnce.Do(func() {
-		target := filepath.Join(os.TempDir(), "pluxy-apptools-target")
-		if out, err := exec.Command("go", "env", "GOCACHE").Output(); err == nil && strings.TrimSpace(string(out)) != "" {
-			target = filepath.Join(strings.TrimSpace(string(out)), "pluxy-apptools-target")
-		}
-		args := []string{"build", "--release", "--locked"}
-		for _, pkg := range clientAddOnPackages {
-			args = append(args, "-p", pkg)
-		}
-		cmd := exec.CommandContext(addOnsCtx, "cargo", args...)
-		cmd.Dir = filepath.Join("..", "..", "coding-tools")
-		cmd.Env = append(os.Environ(), "CARGO_TARGET_DIR="+target)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			addOnsErr, addOnsBuilt = err, string(out)
-			return
-		}
-		addOnsBuilt = filepath.Join(target, "release")
-	})
-}
-
-func startClientAddOnBuild() {
-	if _, err := exec.LookPath("cargo"); err == nil {
-		go buildClientAddOns()
-	}
-}
-
-func clientAddOnPrograms(t *testing.T) string {
+func clientAddOnPrograms(t *testing.T, crates ...string) string {
 	t.Helper()
 	if _, err := exec.LookPath("cargo"); err != nil {
 		if os.Getenv("CI") != "" {
@@ -61,19 +30,43 @@ func clientAddOnPrograms(t *testing.T) string {
 		}
 		t.Skip("cargo is not on PATH, so the coding-tool add-ons cannot be built")
 	}
-	buildClientAddOns()
-	if addOnsErr != nil {
-		t.Fatalf("building the coding-tool add-ons: %v\n%s", addOnsErr, addOnsBuilt)
+	workspace, err := filepath.Abs(filepath.Join("..", "..", "coding-tools"))
+	if err != nil {
+		t.Fatal(err)
 	}
-	return addOnsBuilt
+	target := filepath.Join(workspace, "target")
+	addOnsMu.Lock()
+	defer addOnsMu.Unlock()
+	var packages []string
+	for _, crate := range crates {
+		pkg, ok := clientAddOnPackages[crate]
+		if !ok {
+			t.Fatalf("unknown coding-tool add-on %q", crate)
+		}
+		if !builtAddOns[crate] {
+			packages = append(packages, "-p", pkg)
+		}
+	}
+	if len(packages) > 0 {
+		cmd := exec.Command("cargo", append([]string{"build", "--release", "--locked"}, packages...)...)
+		cmd.Dir = workspace
+		cmd.Env = append(os.Environ(), "CARGO_TARGET_DIR="+target)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("building the coding-tool add-ons: %v\n%s", err, out)
+		}
+		for _, crate := range crates {
+			builtAddOns[crate] = true
+		}
+	}
+	return filepath.Join(target, "release")
 }
 
 func installClientAddOns(t *testing.T, base string, crates ...string) {
 	t.Helper()
-	built := clientAddOnPrograms(t)
 	if len(crates) == 0 {
 		crates = []string{"claude-code", "codex"}
 	}
+	built := clientAddOnPrograms(t, crates...)
 	for _, crate := range crates {
 		manifest, err := os.ReadFile(filepath.Join("..", "..", "coding-tools", crate, "pluxy-extension.json"))
 		if err != nil {

@@ -8,6 +8,7 @@ import {
   FileChoice,
   FileKeyBackups,
   fileDefault,
+  LeftLine,
   SaveButton,
   Section,
   StartSection,
@@ -29,8 +30,8 @@ const t = strings("omp", {
   modelsFile: "Models file",
   settingsFile: "Settings file",
   pathHint: "A full path; a link (as stow makes) is followed and kept.",
-  legacy:
-    "models.yml still has the easy-cliproxyapi provider an older app wrote. pluxy leaves it as it is; remove it from models.yml if you no longer use it.",
+  legacy: "models.yml still has the easy-cliproxyapi provider an older app wrote.",
+  legacyNote: "pluxy leaves it as it is; remove it from models.yml if you no longer use it.",
   models: "Models",
   model: "Default model",
   modelNote: "The model Oh My Pi starts with. Oh My Pi lists pluxy's other models itself.",
@@ -98,7 +99,7 @@ export function OmpPage() {
         paths={[paths].flat()}
         held={held}
         form={input}
-        lines={st?.legacy && <p class="muted">{t("legacy")}</p>}
+        lines={st?.legacy && <LeftLine line={t("legacy")} note={t("legacyNote")} />}
       />
       {s.addon === "on" && st && (
         <Section title={t("models")} aside={<SaveButton s={s} dirty={dirty} form={input} held={held} />}>

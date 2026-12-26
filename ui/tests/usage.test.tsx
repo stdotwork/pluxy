@@ -1,5 +1,5 @@
-import { afterEach, expect, test } from "bun:test";
-import type { Account, ClientKey, UsageBucket, UsageEvent, UsageEventsReply, UsageSummary } from "../kit/api";
+import { expect, test } from "bun:test";
+import type { Account, ClientKey, UsageEvent, UsageEventsReply, UsageSummary } from "../kit/api";
 import type { Reply } from "../kit/host";
 import {
   accountValue,
@@ -7,24 +7,24 @@ import {
   coreFilters,
   csvName,
   csvOf,
+  dayFrom,
   dayHeading,
+  dayValue,
   decisionOf,
   detourOf,
   FIND_PAGES,
   figuresOf,
   filtersOf,
   hotspotOf,
-  localDays,
   NO_FILTERS,
   queryOf,
   readDownTo,
   readNewest,
   SAVE_LIMIT,
   traceMode,
-  usageSince,
   whyOf,
 } from "../kit/pages/activity";
-import { breakdowns, usageKeyName } from "../kit/pages/usage";
+import { usageKeyName } from "../kit/pages/usageNames";
 import { keyName, timeTaken } from "../kit/parts";
 import { backWhen } from "../kit/parts/account";
 import { currentId, type PageDef } from "../kit/shell";
@@ -67,16 +67,20 @@ test("a request that succeeded says why pluxy chose its account, linking the ord
     order: true,
   });
   expect(why("only-free")?.text).toBe(
-    "aurora was the only account in the first group that could take it then.",
+    "No other account that goes first could take it then, so pluxy used aurora.",
   );
-  expect(why("round-robin")?.text).toBe("It was aurora's turn: the accounts in the first group take turns.");
-  expect(why("weighted")?.text).toBe("aurora was next by weight: the first group splits requests by weight.");
+  expect(why("round-robin")?.text).toBe("The accounts that go first take turns, and aurora was next.");
+  expect(why("weighted")?.text).toBe(
+    "The accounts that go first share requests by weight, and aurora was next.",
+  );
   expect(why("fill-first")?.text).toBe(
-    "aurora is the first account in the first group that could take it: the group fills one first.",
+    "pluxy uses one account until it runs out, then the next, and aurora was the first that could take it.",
   );
-  expect(why("least-active")?.text).toBe("aurora had the fewest requests running in the first group.");
+  expect(why("least-active")?.text).toBe(
+    "Of the accounts that go first, aurora had the fewest requests running.",
+  );
   expect(why("soonest-reset")?.text).toBe(
-    "aurora's limit resets soonest in the first group, so pluxy spends it first.",
+    "Of the accounts that go first, pluxy picks the one with the most to spare before its limit resets, and aurora was next.",
   );
   expect(
     why("only", { chain_step: 2, tried: [{ account: "a", provider: "p", model: "m2", result: "ok" }] })?.text,
@@ -193,10 +197,10 @@ test("the list notes a detour in two words: 2nd, 3rd, via backup, fallback 2", (
     ...Array.from({ length: n }, () => ({ account: "b", provider: "p", result: "rate_limit" })),
     { account: "a", provider: "p", result: "ok" },
   ];
-  expect(detourOf(event({ account: "a", tried: tried(1) }))).toBe("2nd");
-  expect(detourOf(event({ account: "a", tried: tried(2) }))).toBe("3rd");
-  expect(detourOf(event({ account: "a", tried: tried(3) }))).toBe("4th");
-  expect(detourOf(event({ account: "a", tried: tried(4) }))).toBe("5th or later");
+  expect(detourOf(event({ account: "a", tried: tried(1) }))).toBe("2nd try");
+  expect(detourOf(event({ account: "a", tried: tried(2) }))).toBe("3rd try");
+  expect(detourOf(event({ account: "a", tried: tried(3) }))).toBe("4th try");
+  expect(detourOf(event({ account: "a", tried: tried(4) }))).toBe("5th try or later");
   expect(detourOf(event({ account: "a", why: "backup" }))).toBe("via backup");
   expect(detourOf(event({ account: "a", chain_step: 2 }))).toBe("fallback 2");
   expect(detourOf(event({ account: "a", why: "first" }))).toBeUndefined();
@@ -257,7 +261,7 @@ test("a request refused while its AI service was paused says so, and still lists
   expect(s.lines).toEqual([
     "pluxy paused this AI service after it kept failing, so it sent the request to none of its accounts.",
   ]);
-  expect(s.leftOut).toEqual([{ account: "aurora", text: "cooling down" }]);
+  expect(s.leftOut).toEqual([{ account: "aurora", text: "paused" }]);
 });
 
 test("a request whose failure paused its AI service says so after the account it tried", () => {
@@ -297,25 +301,23 @@ test("a request no account could take lists each account left out, and why", () 
       ],
     }),
   );
-  expect(s.lines).toEqual(["No account could take it."]);
-  const text = s.leftOut.map((l) => `${l.account}: ${l.text}`);
-  expect(text[0]).toBe(
-    `aurora: cooling down, back ${backWhen(Date.parse(soon), Date.parse("2026-01-01T12:00:00Z"))}`,
-  );
-  expect(text.slice(1)).toEqual([
+  const back = backWhen(Date.parse(soon), Date.parse("2026-01-01T12:00:00Z"));
+  expect(s.lines).toEqual([`No account could take it. aurora is back first, ${back}.`]);
+  expect(s.leftOut.map((l) => `${l.account}: ${l.text}`)).toEqual([
+    `aurora: paused, back ${back}`,
+    `u: its AI service is paused, back ${back}`,
     "borealis: needs sign-in",
     "cirrus: limit used up",
-    "u: waiting for home",
-    "x: turned off",
+    "u: waiting for your home",
     "y: closed by provider",
     "z: busy with other requests",
     "w: not reached before the request gave up",
     "v: not tried",
-    `u: its AI service is paused, back ${backWhen(Date.parse(soon), Date.parse("2026-01-01T12:00:00Z"))}`,
     "s: its AI service is paused",
-    "o: other kind of access, not used unless a fallback names it",
+    "x: turned off",
+    "o: not used, because pluxy moves between a subscription and an API key only in a fallback",
   ]);
-  expect(s.next).toEqual({ kind: "log" });
+  expect(s.next).toEqual({ kind: "signIn", accounts: ["b"] });
 });
 
 test("a request with no attempt and nothing left out says what went wrong, by its code", () => {
@@ -375,7 +377,6 @@ test("filters go into the address and come back out of it", () => {
   expect(q).toBe("failed=1&provider=pluxy%2Fclaude&account=acc_0123abcd&model=opus&key=k1&device=laptop");
   expect(filtersOf(new URLSearchParams(q))).toEqual(f);
   expect(queryOf(NO_FILTERS)).toBe("");
-  expect(queryOf(NO_FILTERS, "trace-1")).toBe("trace=trace-1");
   expect(filtersOf(new URLSearchParams("failed=true")).failed).toBe(true);
   expect(filtersOf(new URLSearchParams("failed=0")).failed).toBe(false);
 });
@@ -388,37 +389,24 @@ test("an account in the address is asked of core by its ID, whichever ID the add
   expect(accountValue("gone", accounts)).toBe("gone");
   const asked = coreFilters({ ...NO_FILTERS, failed: true, key: "k1", account: "acc_aaaa1111" }, accounts);
   expect(asked).toEqual({
-    since: "",
     model: "",
     provider: "",
     account: "work",
     key_id: "k1",
     device: "",
     failed: "true",
+    min_wait_ms: "",
     error_code: "",
   });
   expect(coreFilters({ ...NO_FILTERS, device: "d".repeat(32) }).device).toBe("d".repeat(32));
 });
 
-test("usage breaks down by device only when devices sent requests", () => {
-  const laptop = {
-    name: "d".repeat(32),
-    label: "laptop",
-    total_requests: 2,
-    success_count: 2,
-    failure_count: 0,
-    success_rate: 1,
-  };
-  expect(breakdowns([]).map((b) => b.value)).toEqual(["keys", "accounts", "models", "providers"]);
-  expect(breakdowns([laptop]).map((b) => [b.value, b.label])).toContainEqual(["devices", "Device"]);
-});
-
 test("a failure reason in the address asks core for every error code of that reason, and implies Failed", () => {
-  const filters = filtersOf(new URLSearchParams("reason=auth&model=m"));
+  const filters = filtersOf(new URLSearchParams("reason=providerStopped&model=m"));
   expect(filters.failed).toBe(true);
-  expect(filters.reason).toBe("auth");
-  expect(coreFilters(filters).error_code).toBe("auth,permission");
-  expect(queryOf(filters)).toBe("failed=1&reason=auth&model=m");
+  expect(filters.reason).toBe("providerStopped");
+  expect(coreFilters(filters).error_code).toBe("extension_crashed,extension_protocol,extension_unavailable");
+  expect(queryOf(filters)).toBe("failed=1&reason=providerStopped&model=m");
   expect(queryOf({ ...filters, failed: false })).toBe("model=m");
   expect(filtersOf(new URLSearchParams("reason=nonsense")).reason).toBeUndefined();
   expect(filtersOf(new URLSearchParams("reason=nonsense")).failed).toBe(false);
@@ -464,7 +452,7 @@ function record(n: number, calls: { before: number; limit: number }[] = []) {
 
 test("opening a request reads down to it and shows the list as far as it", async () => {
   const calls: { before: number; limit: number }[] = [];
-  const found = await readDownTo("t1500", 50, record(3000, calls));
+  const found = await readDownTo({ trace: "t1500" }, 50, record(3000, calls));
   if (!("rows" in found)) throw new Error("not read");
   expect(found.found).toBe(true);
   expect(found.rows).toHaveLength(1501);
@@ -479,16 +467,25 @@ test("opening a request reads down to it and shows the list as far as it", async
 
 test("a request that is not kept is not found, and the list shows its first 50", async () => {
   const calls: { before: number; limit: number }[] = [];
-  const missing = await readDownTo("nope", 50, record(25_000, calls));
+  const missing = await readDownTo({ trace: "nope" }, 50, record(25_000, calls));
   if (!("rows" in missing)) throw new Error("not read");
   expect(missing.found).toBe(false);
   expect(missing.rows).toHaveLength(50);
   expect(missing.more).toBe(true);
   expect(calls).toHaveLength(FIND_PAGES);
-  const small = await readDownTo("nope", 50, record(20));
+  const small = await readDownTo({ trace: "nope" }, 50, record(20));
   if (!("rows" in small)) throw new Error("not read");
   expect(small).toMatchObject({ found: false, more: false });
   expect(small.rows).toHaveLength(20);
+});
+
+test("a request named by its number is read down to, and its trace finds it when the number names another", async () => {
+  const numbered = await readDownTo({ trace: "", seq: 12 }, 50, record(20));
+  expect(numbered).toMatchObject({ found: true, more: true });
+  expect("rows" in numbered && numbered.rows.at(-1)?.seq).toBe(12);
+  const renumbered = await readDownTo({ trace: "t7", seq: 900 }, 50, record(20));
+  expect(renumbered).toMatchObject({ found: true });
+  expect("rows" in renumbered && renumbered.rows.at(-1)?.id).toBe("t7");
 });
 
 test("a save reads the newest requests first and stops at 10,000", async () => {
@@ -542,44 +539,6 @@ test("the file keeps its columns, newest first, and is named by the local date",
   expect(lines[3]).toMatch(/,t3,120,0\.0042,$/);
   expect(lines[4]).toMatch(/,t4,90,,0\.25$/);
   expect(csvName(new Date(2026, 10, 5))).toBe("pluxy-requests-2026-11-05.csv");
-});
-
-const hourly = (start: string, requests: number, failure_count: number): UsageBucket => ({
-  start,
-  requests,
-  failure_count,
-  total_tokens: requests * 10,
-});
-
-const zone = process.env.TZ;
-afterEach(() => {
-  if (zone === undefined) delete process.env.TZ;
-  else process.env.TZ = zone;
-});
-
-test("30 days in Sydney add hourly steps into local days, not UTC days", () => {
-  process.env.TZ = "Australia/Sydney";
-  const now = new Date("2026-11-25T23:00:00Z");
-  const series = [
-    hourly("2026-11-24T13:00:00Z", 4, 1),
-    hourly("2026-11-25T12:00:00Z", 3, 0),
-    hourly("2026-11-25T13:00:00Z", 5, 2),
-    hourly("2026-10-27T13:00:00Z", 7, 0),
-  ];
-  const days = localDays(series, 30, now);
-  expect(days).toHaveLength(31);
-  const day = (i: number) => days[i];
-  expect(day(30)?.start.getDate()).toBe(26);
-  expect(day(30)).toMatchObject({ requests: 5, failed: 2, tokens: 50 });
-  expect(day(29)?.start.getDate()).toBe(25);
-  expect(day(29)).toMatchObject({ requests: 7, failed: 1 });
-  expect(day(28)?.requests).toBe(0);
-  expect(day(1)?.start.getDate()).toBe(28);
-  expect(day(1)?.requests).toBe(7);
-  expect(days.reduce((n, d) => n + d.requests, 0)).toBe(19);
-  expect(usageSince("30d", now)).toBe("30d");
-  expect(usageSince("7d", now)).toBe("7d");
-  expect(usageSince("24h", now)).toBe("24h");
 });
 
 const summary = (fields: Partial<UsageSummary> = {}): UsageSummary => ({
@@ -660,4 +619,12 @@ test("requests are grouped under Today, Yesterday and the day's name", () => {
     ["Today", 2],
     ["Yesterday", 1],
   ]);
+});
+
+test("a day in the address is one that has begun", () => {
+  const now = new Date(2026, 11, 25, 9, 30);
+  expect(dayFrom("2026-12-24", now)).toEqual(new Date(2026, 11, 24));
+  expect(dayValue(new Date(2026, 0, 5))).toBe("2026-01-05");
+  for (const wrong of [null, "", "2026-12-26", "2026-02-30", "2026-1-5", "yesterday", "2026-12-24-1"])
+    expect(dayFrom(wrong, now)).toBeUndefined();
 });

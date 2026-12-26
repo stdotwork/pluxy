@@ -87,6 +87,7 @@ func (c *createOnce) wrap(h func(w http.ResponseWriter, r *http.Request, g *Gene
 			select {
 			case <-e.done:
 			case <-r.Context().Done():
+				noteClientLeft(r)
 				clientFormat{}.writeError(w, cancelledError())
 				return
 			}

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
@@ -125,7 +126,7 @@ func siwcGrant(tr *tokenResponse, old *protocol.Credential, clientID, deviceID s
 	c := &protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: tr.AccessToken, RefreshToken: tr.RefreshToken}
 	var d credentialData
 	if old != nil && len(old.Data) > 0 {
-		_ = json.Unmarshal(old.Data, &d)
+		_ = jsonscan.Unmarshal(old.Data, &d)
 	}
 	d.SIWC, d.ClientID, d.DeviceID, d.Scope = true, clientID, deviceID, strings.TrimSpace(tr.Scope)
 	if tr.IDToken != "" {
@@ -163,7 +164,7 @@ func isSIWC(c *protocol.Credential) bool {
 		return false
 	}
 	var d credentialData
-	_ = json.Unmarshal(c.Data, &d)
+	_ = jsonscan.Unmarshal(c.Data, &d)
 	return d.SIWC
 }
 
@@ -192,14 +193,14 @@ func siwcBody(m map[string]json.RawMessage, suffix bool) {
 		delete(m, k)
 	}
 	var inst string
-	if v, ok := m["instructions"]; ok && (string(v) == "null" || json.Unmarshal(v, &inst) == nil && strings.TrimSpace(inst) == "") {
+	if v, ok := m["instructions"]; ok && (string(v) == "null" || jsonscan.Unmarshal(v, &inst) == nil && strings.TrimSpace(inst) == "") {
 		delete(m, "instructions")
 	}
 }
 
 func collapseConfigurationUpdates(m map[string]json.RawMessage, keepEffort bool) {
 	var items []json.RawMessage
-	if json.Unmarshal(m["input"], &items) != nil {
+	if jsonscan.Unmarshal(m["input"], &items) != nil {
 		return
 	}
 	kept := items[:0:0]
@@ -211,12 +212,12 @@ func collapseConfigurationUpdates(m map[string]json.RawMessage, keepEffort bool)
 				Effort json.RawMessage `json:"effort"`
 			} `json:"reasoning"`
 		}
-		if json.Unmarshal(it, &o) != nil || o.Type != "configuration_update" {
+		if jsonscan.Unmarshal(it, &o) != nil || o.Type != "configuration_update" {
 			kept = append(kept, it)
 			continue
 		}
 		var e string
-		if json.Unmarshal(o.Reasoning.Effort, &e) == nil {
+		if jsonscan.Unmarshal(o.Reasoning.Effort, &e) == nil {
 			if e = strings.ToLower(strings.TrimSpace(e)); e != "" {
 				effort = e
 			}
@@ -230,7 +231,7 @@ func collapseConfigurationUpdates(m map[string]json.RawMessage, keepEffort bool)
 		return
 	}
 	var r map[string]json.RawMessage
-	_ = json.Unmarshal(m["reasoning"], &r)
+	_ = jsonscan.Unmarshal(m["reasoning"], &r)
 	if r == nil {
 		r = map[string]json.RawMessage{}
 	}

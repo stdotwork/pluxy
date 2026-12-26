@@ -1,34 +1,52 @@
-import { type ComponentChildren, Fragment } from "preact";
+import { Fragment, type Ref, type RefObject } from "preact";
 import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { problem, runningExtensions } from "../api";
-import { Button, Empty, LinkButton, PlanPill, SegmentedControl, StateChip } from "../base";
-import type { Reply } from "../host";
+import { type Account, type AccountChange, problem, runningExtensions } from "../api";
+import { Button, Empty, LinkButton, PlanPill, Search, Select, StateChip } from "../base";
+import { answerWithin, type Reply } from "../host";
 import { Icon } from "../icons";
 import {
   AccountLine,
-  accountHref,
+  billingOf,
   FixButton,
+  groupedIds,
+  keepWindow,
+  LineBodyText,
+  LineName,
+  LinePick,
+  type LineProps,
   type LineSelect,
-  MiniWindow,
+  lineBody,
+  lineFix,
+  ProblemList,
   ProviderMark,
-  plainLine,
   providerColour,
+  providerName,
   type RunFix,
   StatePane,
-  StatusLine,
+  StateWord,
+  StatusMark,
+  sharedProblems,
   staleWords,
-  statusTone,
   tryAgainWord,
   useFix,
   useNaming,
   useShownAfter,
   useWindows,
 } from "../parts";
-import { type AccountStatus, routingFix } from "../parts/status";
+import type { AccountStatus } from "../parts/status";
 import { accountIdentities, usePrivacy } from "../privacy";
-import type { PageDef } from "../shell";
+import { isReadName, type ReadName } from "../reads";
+import {
+  type RefreshOutcome,
+  type Unread,
+  usePageRefresh,
+  useRefreshSource,
+  useSaidInHeader,
+} from "../refresh";
+import { useRootMark } from "../rootMark";
 import { strings } from "../strings";
-import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useKit, usePoll, useThemeState } from "../ui";
+import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useCoreEvents, useKit, usePoll, useThemeState } from "../ui";
+import { AccountPanel } from "./accountPanel";
 import {
   type Address,
   accountsAddress,
@@ -39,36 +57,43 @@ import {
   type Fact,
   factsLine,
   firstNeeding,
-  isSort,
   type Line,
   linesOf,
   type PoolGroup,
+  type ProviderPick,
+  providerPick,
   type Section,
   type Show,
   sectionsOf,
 } from "./accounts.helpers";
+import { headsOf, SectionHead } from "./accountsSection";
+import { offerUndo, readNow, turnedBy, UNDO_ABOUT, UNDO_TURN_MS } from "./accountsUndo";
+import { canTest, type TestState, useTests } from "./accountTest";
 import { ConfigDialog } from "./configDialog";
-import { type Read, staleOf } from "./home.helpers";
-import { NotSignedIn, notSignedIn } from "./notSignedIn";
+import { failedReads, READ_MS, type Read, staleOf, usageQuery } from "./home.helpers";
+import { NotSignedIn, notSignedIn, SignInLinks } from "./notSignedIn";
+import { RenameDialog } from "./renameDialog";
+import { dropOf } from "./routing.helpers";
+import { type RowActionSet, RowActions, RowTest } from "./rowActions";
+import { pageTitle } from "./titles";
+import { useTurns, WatchInUse } from "./turns";
 
 const t = strings("accounts", {
-  title: "Accounts",
-  tab: "All accounts",
   add: "Add an account",
   loading: "Loading accounts…",
   failed: "Could not read the accounts.",
+  readLate: "pluxy did not answer in time.",
   emptyQuestion: "Which accounts do you pay for?",
   emptySentence:
     "Add a subscription or an API key. pluxy pools your accounts and moves on when one runs out.",
   find: "Find an account",
-  view: "Show accounts as",
-  viewList: "List",
-  viewCards: "Cards",
+  show: "Show",
+  all: "All",
   noMatch: 'No account matches "{search}".',
   clearSearch: "Clear search",
+  searchAll: "Search all accounts",
   noneShown: "No account is in this list now.",
   showAll: "Show all accounts",
-  showOnly: "Show only these",
   sortBy: "Sort",
   sortOrder: "Order pluxy uses",
   sortName: "Name",
@@ -101,9 +126,22 @@ const t = strings("accounts", {
     other: "Skipped {count} accounts set in pluxy's settings file.",
   },
   failure: "{name}: {error}",
-  addTo: "Add an account for {provider}",
-  windowLeft: "{window} left",
-  resetsHead: "Resets",
+  addTo: "Add another {provider} account",
+  addShort: "Add another",
+  pausedSelecting:
+    "The list holds still while you select accounts. It follows pluxy again when you are done.",
+  testAll: "Test all",
+  testAllTip: "Sends one small request through each account that can serve, and shows the result on its row",
+  usedFirst: "{name} is used first for {provider}",
+  orderBack: "The order is back as it was",
+  renamed: "Renamed to {name}",
+  notRefreshed: "Could not refresh {name}",
+  notDone: "Could not change {name}",
+  included: "Covered by your plan",
+  costs: "Paid per use",
+  runsLocally: "Runs on your own computer",
+  otherAccess: "Other accounts",
+  fromHome: "From your home",
 });
 
 export const ACCOUNTS_POLL_MS = 10_000;
@@ -121,10 +159,11 @@ function settleRead<T>(prev: Read<T>, r: Reply<T>, at: number): Read<T> {
 
 export type Reads<T> = { [K in keyof T]: Read<T[K]> };
 
-export function useRound<T extends Record<string, unknown>>(
+export function useRound<T extends Partial<Record<ReadName, unknown>>>(
   loads: { [K in keyof T]: () => Promise<Reply<T[K]>> },
   ms: number,
   active = true,
+  due?: (key: keyof T, previous: Read<unknown>) => boolean,
 ) {
   const { unauthorized } = useKit();
   const [reads, setReads] = useState<Reads<T>>(
@@ -132,7 +171,7 @@ export function useRound<T extends Record<string, unknown>>(
   );
   const loadsRef = useRef(loads);
   loadsRef.current = loads;
-  const inflight = useRef<Promise<void>>(undefined);
+  const inflight = useRef<Promise<RefreshOutcome>>(undefined);
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
@@ -140,49 +179,78 @@ export function useRound<T extends Record<string, unknown>>(
       live.current = false;
     };
   }, []);
-  const run = useCallback((): Promise<void> => {
-    if (inflight.current) return inflight.current;
-    const p = (async () => {
-      const now = loadsRef.current;
-      const keys = Object.keys(now) as (keyof T & string)[];
-      const replies = await Promise.all(keys.map((k) => now[k]().catch(unreachable)));
-      if (!live.current) return;
-      if (replies.some((r) => r.status === 401)) return unauthorized();
-      const at = Date.now();
-      setReads((prev) => {
-        const next = { ...prev };
-        keys.forEach((k, i) => {
-          next[k] = settleRead(prev[k], replies[i] as Reply<T[typeof k]>, at);
+  const read = useCallback(
+    (include?: (key: keyof T) => boolean): Promise<RefreshOutcome> => {
+      if (inflight.current) return inflight.current;
+      const p = (async () => {
+        const now = loadsRef.current;
+        const keys: (keyof T & ReadName)[] = [];
+        for (const key in now) {
+          if (isReadName(key) && (!include || include(key))) keys.push(key);
+        }
+        if (!keys.length) return true;
+        const replies = await Promise.all(
+          keys.map(async (key) => ({
+            key,
+            reply: await answerWithin(now[key](), READ_MS, t("readLate")).catch(unreachable),
+          })),
+        );
+        if (!live.current) return false;
+        if (replies.some(({ reply }) => reply.status === 401)) {
+          unauthorized();
+          return false;
+        }
+        const at = Date.now();
+        setReads((prev) => {
+          const next = { ...prev };
+          for (const { key, reply } of replies) next[key] = settleRead(prev[key], reply, at);
+          return next;
         });
-        return next;
+        const unread: Unread[] = replies
+          .filter(({ reply }) => problem(reply) !== undefined)
+          .map(({ key }) => ({ what: key }));
+        answered(
+          unread,
+          replies.map(({ key }) => key),
+        );
+        return unread;
+      })().finally(() => {
+        inflight.current = undefined;
       });
-    })().finally(() => {
-      inflight.current = undefined;
-    });
-    inflight.current = p;
-    return p;
-  }, [unauthorized]);
+      inflight.current = p;
+      return p;
+    },
+    [unauthorized],
+  );
+  const run = useCallback(() => read(), [read]);
   const again = useCallback(async () => {
     await inflight.current;
-    await run();
+    return live.current && (await run());
   }, [run]);
+  const answered = useRefreshSource("accounts", async (progress) => {
+    await inflight.current;
+    progress();
+    return again();
+  });
   useEffect(() => {
     void run();
   }, [run]);
-  usePoll(run, ms, active);
+  usePoll(() => read(due && ((key) => due(key, reads[key]))), ms, active);
   return { reads, run, again };
 }
 
 export function RoundNotice(props: {
-  reads: Read<unknown>[];
+  reads: Partial<Record<ReadName, Read<unknown>>>;
   unread: string[];
   ids: readonly string[];
   onRetry: () => unknown;
 }) {
   const p = usePrivacy();
-  const stale = staleOf(props.reads);
+  const reads = Object.values(props.reads);
+  const said = useSaidInHeader(failedReads(props.reads).map((read) => read.what));
+  const stale = said ? undefined : staleOf(reads);
   if (!stale && props.unread.length === 0) return null;
-  const error = stale?.error ?? props.reads.find((r) => r.phase === "failed")?.error;
+  const error = stale?.error ?? reads.find((r) => r.phase === "failed")?.error;
   const words = [stale && staleWords(stale.at), ...props.unread].filter(Boolean).join(" ");
   return (
     <div class="stale-notice" data-part="round-notice" title={p.text(error, props.ids)}>
@@ -195,35 +263,7 @@ export function RoundNotice(props: {
 
 const SEARCH_ABOVE = 6;
 
-export const ACCOUNTS_VIEW_KEY = "pluxy.accounts.view";
-
 type View = "list" | "cards";
-
-function accountsStorage(): Storage | undefined {
-  try {
-    return (
-      (typeof window !== "undefined" ? (window as { localStorage?: Storage }).localStorage : undefined) ??
-      globalThis.localStorage
-    );
-  } catch {
-    return undefined;
-  }
-}
-
-function readStoredView(): View | undefined {
-  try {
-    const value = accountsStorage()?.getItem(ACCOUNTS_VIEW_KEY);
-    return value === "list" || value === "cards" ? value : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function writeStoredView(view: View): void {
-  try {
-    accountsStorage()?.setItem(ACCOUNTS_VIEW_KEY, view);
-  } catch {}
-}
 
 function AccountsSkeleton() {
   const shown = useShownAfter(BUSY_SHOWS_AFTER_MS);
@@ -243,94 +283,51 @@ interface Report {
   errors: string[];
 }
 
-export const listStatus = (s: AccountStatus): AccountStatus =>
-  s.kind === "kept_aside" && !s.chain
-    ? { ...s, sentence: undefined, fix: undefined }
-    : s.kind === "quota_only"
-      ? { ...s, sentence: undefined }
-      : s;
-
-function AccountCard(props: {
-  line: Line;
-  now: number;
-  requests?: number;
-  quietFix: boolean;
-  run: RunFix;
-  select?: LineSelect;
-}) {
-  const { line, now } = props;
-  const a = line.account;
-  const s = listStatus(line.status);
+function AccountCard(props: LineProps) {
+  const a = props.account;
+  const s = props.status;
   const ids = [...accountIdentities(a), a.id];
-  const quiet = (s.kind === "serving" || s.kind === "kept_aside") && !s.sentence;
-  const hasReading = line.windows.some((w) => w.member?.usedPercent !== undefined);
-  const waitingBars = s.group === "waiting" && hasReading;
-  const bars = (quiet || s.kind === "quota_only") && line.windows.length > 0;
-  const select = props.select;
-  const head = (
-    <a class="ac-card-head" href={accountHref(a.id)}>
-      <span class="al-dot" data-tone={statusTone(s.group)} aria-hidden="true" />
-      <span class="ac-card-name">{line.name}</span>
-      {line.plan && <PlanPill name={line.plan.name} step={line.plan.step} about={line.plan.about} />}
-    </a>
-  );
+  const body = lineBody(s, props.windows, props.saidAbove);
+  const fix = lineFix(s, body, props.saidAbove);
   return (
     <li
       class="ac-card"
       data-part="account-card"
       data-group={s.group}
       data-status={s.kind}
-      data-selected={select?.checked ? "" : undefined}
+      data-body={body}
+      data-stale={props.miss ? "" : undefined}
+      data-selected={props.select?.checked ? "" : undefined}
+      data-picked={props.picked ? "" : undefined}
       style={{ "--b-colour": providerColour(a.extension) }}
     >
-      {select ? (
-        <div class="ac-card-top">
-          <label class="al-pick">
-            <input
-              type="checkbox"
-              class="b-check"
-              data-part="select"
-              aria-label={select.label}
-              checked={select.checked}
-              disabled={select.disabled}
-              onChange={(e) => select.onChange(e.currentTarget.checked)}
-            />
-          </label>
-          {head}
-        </div>
-      ) : (
-        head
-      )}
-      {bars ? (
-        <div class="ac-card-windows">
-          {s.kind === "quota_only" && <StateChip tone="muted">{s.word}</StateChip>}
-          {line.windows.map((w) => (
-            <MiniWindow key={w.seconds} label={w.label} member={w.member} now={now} />
-          ))}
-        </div>
-      ) : quiet ? (
-        <p class="ac-card-quiet">
-          {plainLine({ requests: props.requests, key: a.kind === "api_key", windows: line.windowsState })}
-        </p>
-      ) : (
-        <>
-          <StatusLine status={s} ids={ids} chip={s.kind !== "serving"} />
-          {waitingBars && (
-            <div class="ac-card-windows">
-              {line.windows.map((w) => (
-                <MiniWindow key={w.seconds} label={w.label} member={w.member} now={now} />
-              ))}
-            </div>
-          )}
-        </>
-      )}
-      {s.fix && (
+      <div class="ac-card-top">
+        {props.select && <LinePick select={props.select} />}
+        <LineName {...props} class="ac-card-name" />
+        {props.plan && <PlanPill name={props.plan.name} step={props.plan.step} about={props.plan.about} />}
+      </div>
+      <div class="ac-card-state">
+        <StateWord status={s} turn={props.turn} model={props.model} ids={ids} />
+        {props.actions}
+      </div>
+      <LineBodyText {...props} body={body} ids={ids} />
+      {(fix || a.source === "home") && (
         <div class="ac-card-fix">
-          <FixButton account={a} fix={s.fix} name={line.name} quiet={props.quietFix} run={props.run} />
+          {a.source === "home" && <StateChip tone="info">{t("fromHome")}</StateChip>}
+          {fix && (
+            <FixButton account={a} fix={fix} name={props.name} quiet={props.quietFix} run={props.run} />
+          )}
         </div>
       )}
     </li>
   );
+}
+
+function accessWord(group: PoolGroup): string {
+  if (group.access === "subscription") return t("included");
+  if (group.access !== "key") return t("otherAccess");
+  const local = group.lines.every((l) => billingOf(l.account) === "local");
+  return t(local ? "runsLocally" : "costs");
 }
 
 interface Selection {
@@ -348,126 +345,88 @@ const lineSelect = (select: Selection | undefined, line: Line): LineSelect | und
     onChange: (on) => select.tick(line.account.id, on),
   };
 
-function GroupBlock(props: {
-  group: PoolGroup;
+function SectionBlock(props: {
+  section: Section;
   view: View;
   now: number;
   requests: (id: string) => number | undefined;
   quietFix: (id: string) => boolean;
   run: RunFix;
   select?: Selection;
+  saidAbove: ReadonlySet<string>;
+  tests: ReadonlyMap<string, TestState>;
+  actions: (line: Line) => RowActionSet;
+  pick?: string;
+  hrefOf: (id: string) => string;
 }) {
-  const { group, now, select } = props;
-  const routingLink = group.key === "aside" ? routingFix() : undefined;
-  const heads = headsOf(group.lines);
+  const { section: s, now, select } = props;
+  const p = usePrivacy();
+  const id = sectionId(s);
+  const heads = props.view === "list" ? headsOf(linesOf([s])) : [];
+  const headed = heads.length > 0;
+  const Row = props.view === "cards" ? AccountCard : AccountLine;
   return (
-    <div class="accounts-pool" data-part="account-pool" data-pool={group.key}>
-      <div class="accounts-pool-head">
-        <h3 class="accounts-pool-title">{group.title}</h3>
-        {group.hint && (
-          <p class="accounts-pool-hint">
-            {group.hint}
-            {routingLink && routingLink.kind === "link" && (
-              <>
-                {" "}
-                <a href={routingLink.href}>{routingLink.label}</a>
-              </>
-            )}
-          </p>
-        )}
-      </div>
-      {props.view === "cards" ? (
-        <ul class="ac-cards">
-          {group.lines.map((line) => (
-            <AccountCard
-              key={line.account.id}
-              line={line}
-              now={now}
-              requests={props.requests(line.account.id)}
-              quietFix={props.quietFix(line.account.id)}
-              run={props.run}
-              select={lineSelect(select, line)}
-            />
-          ))}
-        </ul>
-      ) : (
-        <ul class="al-rows" data-headed={heads.length > 0 ? "" : undefined}>
-          {heads.length > 0 && (
-            <li class="al-head" aria-hidden="true">
-              <span />
-              <span class="al-head-windows">
-                {heads.map((w) => (
-                  <span class="al-head-window" key={w.seconds}>
-                    <span>{t("windowLeft", { window: w.label })}</span>
-                    <span class="al-head-reset">{t("resetsHead")}</span>
-                  </span>
-                ))}
-              </span>
-              <span />
-            </li>
-          )}
-          {group.lines.map((line) => (
-            <AccountLine
-              key={line.account.id}
-              account={line.account}
-              name={line.name}
-              status={listStatus(line.status)}
-              plan={line.plan}
-              windows={line.windows}
-              windowsState={line.windowsState}
-              requests={props.requests(line.account.id)}
-              now={now}
-              quietFix={props.quietFix(line.account.id)}
-              run={props.run}
-              select={lineSelect(select, line)}
-            />
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-const HEADED_WINDOWS = 2;
-
-function headsOf(lines: Line[]): Line["windows"] {
-  const heads = lines.find((l) => l.windows.length > 0)?.windows ?? [];
-  const fits = (l: Line) =>
-    l.windows.length <= HEADED_WINDOWS && l.windows.every((w, i) => w.label === heads[i]?.label);
-  return lines.every(fits) ? heads : [];
-}
-
-function SectionBlock(props: { section: Section; children: ComponentChildren }) {
-  const s = props.section;
-  const id = `accounts-${s.extension.replace(/[^a-z0-9-]/gi, "-")}`;
-  return (
-    <section
-      class="accounts-section"
-      data-part="account-provider"
-      aria-labelledby={id}
-      style={{ "--b-colour": providerColour(s.extension) }}
-    >
-      <header class="accounts-section-head">
-        <ProviderMark extension={s.extension || undefined} size="small" />
-        <h2 class="accounts-section-name" id={id}>
-          {s.name}
-        </h2>
-        <span class="accounts-section-sum">{s.summary}</span>
+    <section class="al-section" data-part="account-provider" aria-labelledby={id}>
+      <SectionHead section={s} heads={heads} id={id} now={now}>
         {s.extension && (
           <a
-            class="accounts-section-add"
+            class="al-section-add"
             href={`#/add-account?provider=${encodeURIComponent(s.extension)}`}
             aria-label={t("addTo", { provider: s.name })}
             title={t("addTo", { provider: s.name })}
           >
             <Icon name="plus" size={14} />
+            <span class="al-section-add-text">{t("addShort")}</span>
           </a>
         )}
-      </header>
-      {props.children}
+      </SectionHead>
+      {s.groups.map((group) => (
+        <Fragment key={group.key + group.access}>
+          <ul
+            aria-label={s.groups.length > 1 ? accessWord(group) : undefined}
+            class={props.view === "cards" ? "ac-cards" : "al-rows"}
+            data-part="account-pool"
+            data-pool={group.key}
+            data-headed={headed ? "" : undefined}
+          >
+            {group.lines.map((line) => (
+              <Row
+                key={line.account.id}
+                account={line.account}
+                name={line.name}
+                href={props.hrefOf(line.account.id)}
+                picked={props.pick === line.account.id}
+                status={line.status}
+                turn={line.turn}
+                model={s.model}
+                plan={line.plan}
+                windows={line.windows}
+                windowsState={line.windowsState}
+                miss={line.miss}
+                requests={props.requests(line.account.id)}
+                now={now}
+                quietFix={props.quietFix(line.account.id)}
+                saidAbove={props.saidAbove.has(line.account.id)}
+                run={props.run}
+                select={lineSelect(select, line)}
+                found={
+                  <RowTest
+                    state={props.tests.get(line.account.id)}
+                    mask={(text) => p.text(text, [...accountIdentities(line.account), line.account.id])}
+                  />
+                }
+                actions={<RowActions account={line.account} name={line.name} actions={props.actions(line)} />}
+              />
+            ))}
+          </ul>
+        </Fragment>
+      ))}
     </section>
   );
 }
+
+const sectionId = (s: Pick<Section, "extension">) =>
+  `accounts-${s.extension.replace(/[^a-z0-9-]/gi, "-") || "other"}`;
 
 function useAddress(): [Address, (a: Address) => void] {
   const [address, setAddress] = useState<Address>(() => accountsAddress(location.hash));
@@ -485,59 +444,164 @@ function useAddress(): [Address, (a: Address) => void] {
   return [address, change];
 }
 
-function Facts(props: { facts: Fact[]; showing?: Show; onShow: (show?: Show) => void }) {
+const SHOW_GROUP: Record<Show, AccountStatus["group"]> = {
+  needs: "needs",
+  serving: "serving",
+  waiting: "waiting",
+  unchecked: "unchecked",
+  aside: "aside",
+  quota: "aside",
+  off: "off",
+};
+
+function Facts(props: {
+  facts: Fact[];
+  total: number;
+  showing?: Show;
+  provider?: ProviderPick;
+  allButton: Ref<HTMLButtonElement>;
+  onShow: (show?: Show) => void;
+  onShowAll: () => void;
+}) {
+  const { provider } = props;
+  const kinds = props.facts.filter((f) => f.show !== undefined);
+  if (kinds.length < 2 && props.showing === undefined && !provider) return null;
   return (
-    <p class="accounts-facts" data-part="account-facts">
-      {props.facts.map((fact, i) => {
-        const show = fact.show;
-        const on = show !== undefined && show === props.showing;
+    <fieldset class="accounts-filter" data-part="account-facts">
+      <legend class="sr-only">{t("show")}</legend>
+      <button
+        ref={props.allButton}
+        type="button"
+        class="accounts-fact"
+        aria-pressed={props.showing === undefined && !provider ? "true" : "false"}
+        onClick={props.onShowAll}
+      >
+        {t("all")}
+        <span class="accounts-fact-n">{props.total}</span>
+      </button>
+      {provider && (
+        <button
+          type="button"
+          class="accounts-fact"
+          data-part="account-provider-pick"
+          aria-pressed="true"
+          title={t("showAll")}
+          onClick={props.onShowAll}
+        >
+          <ProviderMark extension={provider.extension} size="small" />
+          <span class="accounts-fact-name">{provider.name}</span>
+          <span class="accounts-fact-n">{linesOf(provider.sections).length}</span>
+          <Icon name="close" size={12} />
+        </button>
+      )}
+      {kinds.map((fact) => {
+        const show = fact.show as Show;
+        const on = show === props.showing;
         return (
-          <Fragment key={fact.text}>
-            {show === undefined ? (
-              <span class="accounts-fact">{fact.text}</span>
-            ) : (
-              <button
-                type="button"
-                class="accounts-fact"
-                data-part="account-fact"
-                data-show={show}
-                aria-pressed={on ? "true" : "false"}
-                title={on ? t("showAll") : t("showOnly")}
-                onClick={() => props.onShow(on ? undefined : show)}
-              >
-                {fact.text}
-              </button>
-            )}
-            {i < props.facts.length - 1 && (
-              <>
-                <span class="sr-only">, </span>
-                <span aria-hidden="true"> · </span>
-              </>
-            )}
-          </Fragment>
+          <button
+            key={show}
+            type="button"
+            class="accounts-fact"
+            data-part="account-fact"
+            data-show={show}
+            aria-pressed={on ? "true" : "false"}
+            onClick={() => props.onShow(on ? undefined : show)}
+          >
+            <StatusMark group={SHOW_GROUP[show]} />
+            {fact.text}
+            <span class="accounts-fact-n">{fact.count}</span>
+          </button>
         );
       })}
-    </p>
+    </fieldset>
   );
 }
 
+const NONE_IN_USE: ReadonlySet<string> = new Set();
+
+const SNAPSHOT_MS = 60_000;
+const LIST_EVENTS = [
+  "account.changed",
+  "quota.updated",
+  "request.finished",
+  "devices.changed",
+  "package.changed",
+  "config.changed",
+  "link.changed",
+  "core.started",
+];
+
+function useAccountList(active: boolean) {
+  const { api } = useKit();
+  const loads = {
+    accounts: api.accounts,
+    status: api.status,
+    week: () => api.usage(usageQuery()),
+    chains: api.chains,
+    packages: api.packages,
+  };
+  const pending = useRef(new Set<keyof typeof loads>());
+  const [visible, setVisible] = useState(true);
+  useEffect(() => {
+    const changed = () => setVisible(document.visibilityState === "visible");
+    changed();
+    document.addEventListener("visibilitychange", changed);
+    return () => document.removeEventListener("visibilitychange", changed);
+  }, []);
+  const watching = active && visible;
+  const followed = useCoreEvents(LIST_EVENTS, (signal) => {
+    if (!watching) return;
+    if (signal.kind === "resync") {
+      pending.current.clear();
+      void again();
+      return;
+    }
+    const { type } = signal.event;
+    pending.current.add("accounts");
+    if (type === "request.finished" || type === "devices.changed") {
+      pending.current.add("week");
+      return;
+    }
+    if (type === "quota.updated" || type === "account.changed") return;
+    pending.current.add("status");
+    pending.current.add("packages");
+    if (type !== "package.changed") {
+      pending.current.add("chains");
+      pending.current.add("week");
+    }
+  });
+  const { reads, run, again } = useRound(loads, ACCOUNTS_POLL_MS, watching, (key, prev) => {
+    const changed = pending.current.delete(key);
+    return changed || !followed || prev.phase === "failed" || Date.now() - (prev.at ?? 0) >= SNAPSHOT_MS;
+  });
+  const paused = useRef(false);
+  useEffect(() => {
+    if (watching && paused.current) {
+      pending.current.clear();
+      void again();
+    }
+    paused.current = !watching;
+  }, [watching, again]);
+  return { reads, run, again };
+}
+
+interface Landing {
+  on: RefObject<HTMLElement | null>;
+  scroll?: boolean;
+  ifLost?: boolean;
+}
+
+const isFocusLost = () => document.activeElement === null || document.activeElement === document.body;
+
 export function AccountsPage() {
-  const { api, unauthorized } = useKit();
+  const { api, toasts, unauthorized } = useKit();
   const themes = useThemeState();
   const p = usePrivacy();
   const [selecting, setSelecting] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const { reads, run, again } = useRound(
-    {
-      accounts: api.accounts,
-      status: api.status,
-      week: () => api.usage("since=7d"),
-      chains: api.chains,
-      packages: api.packages,
-    },
-    ACCOUNTS_POLL_MS,
-    !selecting && !busy,
-  );
+  useRootMark("selecting", selecting);
+  const [acting, setActing] = useState<BatchAction>();
+  const busy = acting !== undefined;
+  const { reads, run, again } = useAccountList(!selecting && !busy);
   const { accounts, status, week, chains, packages } = reads;
   const list = accounts.data?.accounts;
   const naming = useNaming(list);
@@ -546,23 +610,39 @@ export function AccountsPage() {
   const [query, setQuery] = useState("");
   const [address, setAddress] = useAddress();
   const [checked, setChecked] = useState<Set<string>>(new Set());
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useState<Account[]>();
+  const [renaming, setRenaming] = useState<Account>();
   const [report, setReport] = useState<Report>();
-  const themeList = themes?.resolved?.layout?.list;
-  const [storedView, setStoredView] = useState<View | undefined>(readStoredView);
-  const view: View = storedView ?? (themeList === "cards" ? "cards" : "list");
-  const switchView = (next: View) => {
-    if (next === view) return;
-    setStoredView(next);
-    writeStoredView(next);
-  };
+  const view: View = themes?.resolved?.layout?.list === "cards" ? "cards" : "list";
   const fix = useFix(again);
+  const tests = useTests(again);
 
   useEffect(() => {
-    if (list) setChecked((old) => new Set([...old].filter((id) => list.some((a) => a.id === id))));
+    if (!list) return;
+    setChecked((old) => new Set([...old].filter((id) => list.some((a) => a.id === id))));
+    if (list.length === 0) setSelecting(false);
   }, [list]);
 
+  const allButton = useRef<HTMLButtonElement>(null);
+  const find = useRef<HTMLSpanElement>(null);
+  const selectButton = useRef<HTMLButtonElement>(null);
+  const doneButton = useRef<HTMLButtonElement>(null);
+  const [landing, setLanding] = useState<Landing>();
+  useEffect(() => {
+    if (!landing || (landing.ifLost && !isFocusLost())) return;
+    const target = landing.on.current ?? document.querySelector<HTMLElement>("h1");
+    target?.focus({ preventScroll: !landing.scroll });
+  }, [landing]);
+  const showAll = () => {
+    setAddress({ sort: address.sort, pick: address.pick });
+    setLanding({ on: allButton, scroll: true });
+  };
+  const focusSearch = () => find.current?.querySelector("input")?.focus();
+
   const windows = useWindows(list, running);
+  const turns = useTurns(week.data?.models, list);
+  const [inUse, setInUse] = useState<ReadonlySet<string>>(NONE_IN_USE);
+  usePageRefresh({ paused: selecting ? t("pausedSelecting") : undefined });
   const now = Date.now();
   const sections = sectionsOf({
     accounts: list ?? [],
@@ -573,11 +653,16 @@ export function AccountsPage() {
     packages: packages.data?.packages,
     now,
     mask: (_, a) => naming.of(a),
+    turns,
+    inUse: (a) => inUse.has(a.id),
   });
   const all = linesOf(sections);
-  const shown = arrange(sections, { query, show: address.show, sort: address.sort });
+  const provider = providerPick(sections, address.provider);
+  const picked = provider?.sections ?? sections;
+  const shown = arrange(picked, { query, show: address.show, sort: address.sort });
   const ordered = linesOf(shown).map((l) => l.account);
-  const firstRepairId = firstNeeding(sections)?.account.id;
+  const firstRepairId = firstNeeding(picked)?.account.id;
+  const repairs = firstNeeding(sections) !== undefined;
 
   const requests = new Map<string, number>();
   for (const g of week.data?.accounts ?? []) requests.set(g.name, g.total_requests);
@@ -587,13 +672,24 @@ export function AccountsPage() {
   const hidden = selected.filter((a) => !shownIds.has(a.id)).length;
   const allVisibleSelected = ordered.length > 0 && ordered.every((a) => checked.has(a.id));
 
-  const runBatch = async (action: BatchAction) => {
-    setAsking(false);
-    setBusy(true);
+  const undoing = useRef<Promise<void>>(undefined);
+  const refocus = () => void again().then(() => setLanding({ on: doneButton, ifLost: true }));
+  const failure = (why: string, a?: Account) =>
+    a ? p.text(t("failure", { name: naming.of(a), error: why }), accountIdentities(a)) : why;
+
+  const runBatch = async (action: BatchAction, chosen: Account[] = selected, until?: Date) => {
+    setAsking(undefined);
+    setActing(action);
     setReport(undefined);
-    const targets = batchTargets(selected, action);
+    await undoing.current;
+    toasts?.withdraw(UNDO_ABOUT);
+    const turns = action === "turnOff" || action === "turnOn";
+    const before = turns ? await readNow(api) : undefined;
+    if (before?.kind === "unauthorized") return unauthorized();
+    const targets = batchTargets(chosen, action);
     const errors: string[] = [];
     const removed = new Set<string>();
+    const turned: Account[] = [];
     for (const a of targets) {
       let why: string | undefined;
       try {
@@ -602,7 +698,7 @@ export function AccountsPage() {
             ? await api.removeAccount(a.id)
             : action === "clearCooldown"
               ? await api.resetCooldown(a.id)
-              : await api.setDisabled(a.id, action === "turnOff");
+              : await api.setDisabled(a.id, action === "turnOff", until);
         if (r.status === 401) {
           unauthorized();
           return;
@@ -611,21 +707,103 @@ export function AccountsPage() {
       } catch (error) {
         why = String(error);
       }
-      if (why !== undefined)
-        errors.push(p.text(t("failure", { name: naming.of(a), error: why }), accountIdentities(a)));
+      if (why !== undefined) errors.push(failure(why, a));
       else if (action === "remove") removed.add(a.id);
+      else if (turns) turned.push(a);
     }
     setChecked((old) => new Set([...old].filter((id) => !removed.has(id))));
-    setReport({ skipped: selected.length - targets.length, errors });
-    setBusy(false);
-    void again();
+    setReport({ skipped: chosen.length - targets.length, errors });
+    setActing(undefined);
+    refocus();
+    if (!toasts || !before) return;
+    offerUndo(turnedBy(before, { off: action === "turnOff", accounts: turned, until }), {
+      api,
+      toasts,
+      unauthorized,
+      failure,
+      nameOf: naming.of,
+      running: (undone) => {
+        undoing.current = undone;
+      },
+      onDone: () => {
+        setReport(undefined);
+        refocus();
+      },
+    });
+  };
+
+  const failedToast = (title: string, why: string, a: Account) =>
+    toasts?.show({ kind: "note", tone: "bad", title, body: p.text(why, [...accountIdentities(a), a.id]) });
+  const change = async (a: Account, to: AccountChange): Promise<boolean> => {
+    const r = await api.setAccount(a.id, to).catch(unreachable);
+    if (r.status === 401) {
+      unauthorized();
+      return false;
+    }
+    const why = problem(r);
+    if (why !== undefined) failedToast(t("notDone", { name: naming.of(a) }), why, a);
+    await again();
+    return why === undefined;
+  };
+  const refreshOne = async (a: Account) => {
+    if (!a.no_quota) {
+      const r = await api.quota(a.id).catch(unreachable);
+      if (r.status === 401) return unauthorized();
+      const why = r.status === 422 ? undefined : problem(r);
+      if (why === undefined) keepWindow(a.id, r);
+      else failedToast(t("notRefreshed", { name: naming.of(a) }), why, a);
+    }
+    await again();
+  };
+  const useFirst = async (a: Account, priority: number) => {
+    if (!(await change(a, { priority }))) return;
+    toasts?.show({
+      kind: "undo",
+      about: `order:${a.id}`,
+      stays: UNDO_TURN_MS,
+      title: t("usedFirst", { name: naming.of(a), provider: providerName(a.extension) }),
+      undo: () =>
+        void change(a, { priority: a.priority ?? null }).then(
+          (done) => done && toasts.show({ kind: "note", tone: "good", title: t("orderBack") }),
+        ),
+    });
+  };
+  const openHash = (id: string) => accountsHash({ ...address, pick: id });
+  const opened = selecting ? undefined : all.find((l) => l.account.id === address.pick);
+  const closePanel = () => {
+    const name = document.querySelector<HTMLElement>('.dsplit-main [aria-current="true"]');
+    setAddress({ ...address, pick: undefined });
+    requestAnimationFrame(() => name?.focus({ preventScroll: true }));
+  };
+  const actionsFor = (line: Line): RowActionSet => {
+    const a = line.account;
+    const own = a.source === "login";
+    const first =
+      own && (line.status.group === "serving" || line.status.group === "waiting")
+        ? dropOf(list ?? [], a.id, { edge: "first" })
+        : undefined;
+    return {
+      open: () => {
+        location.hash = openHash(a.id);
+      },
+      ...(!line.status.shared && { refresh: refreshOne }),
+      turn: (_, off, until) => runBatch(off ? "turnOff" : "turnOn", [a], until),
+      ...(canTest(a, line.status) && { test: () => tests.run([a]) }),
+      ...(first !== undefined && { first: () => useFirst(a, first) }),
+      ...(own && { rename: () => setRenaming(a), remove: () => setAsking([a]) }),
+    };
   };
 
   const stopSelecting = () => {
+    setLanding({ on: selectButton, scroll: document.activeElement?.matches(":focus-visible") });
     setSelecting(false);
     setChecked(new Set());
     setReport(undefined);
   };
+  const batchButton = (action: BatchAction) => ({
+    busy: acting === action,
+    disabled: acting === undefined ? selected.length === 0 : acting !== action,
+  });
   const tick = (id: string, on: boolean) =>
     setChecked((old) => {
       const next = new Set(old);
@@ -646,28 +824,17 @@ export function AccountsPage() {
   const hasAccounts = !!list && list.length > 0;
   const head = (
     <PageHead
-      title={t("title")}
+      title={pageTitle("accounts")}
       actions={
-        <>
-          {hasAccounts && (
-            <SegmentedControl
-              label={t("view")}
-              choices={[
-                { value: "list", label: t("viewList") },
-                { value: "cards", label: t("viewCards") },
-              ]}
-              value={view}
-              onChange={switchView}
-            />
-          )}
+        <span class="frame-keep">
           <LinkButton
             href="#/add-account"
             icon="plus"
-            variant={hasAccounts && firstRepairId === undefined ? "primary" : "secondary"}
+            variant={hasAccounts && !repairs ? "primary" : "secondary"}
           >
             {t("add")}
           </LinkButton>
-        </>
+        </span>
       }
     />
   );
@@ -675,7 +842,7 @@ export function AccountsPage() {
     return (
       <>
         {head}
-        <div class="accounts-page">
+        <div class="accounts-page al-list">
           <StatePane kind="loading" title={t("loading")} rows={0} />
           <AccountsSkeleton />
         </div>
@@ -686,7 +853,7 @@ export function AccountsPage() {
     return (
       <>
         {head}
-        <div class="accounts-page">
+        <div class="accounts-page al-list">
           <StatePane
             kind="failed"
             title={t("failed")}
@@ -702,7 +869,7 @@ export function AccountsPage() {
     return (
       <>
         {head}
-        <div class="accounts-page">
+        <div class="accounts-page al-list">
           <Empty
             question={t("emptyQuestion")}
             sentence={t("emptySentence")}
@@ -718,17 +885,16 @@ export function AccountsPage() {
     );
   }
 
-  const stale = staleOf([accounts, status, week]);
+  const snapshots = { accounts, status, week, chains, packages };
+  const stale = staleOf(Object.values(snapshots));
   const unread = [
     statusFailed ? t("statusUnread") : "",
     week.phase === "failed" && week.data === undefined ? t("weekUnread") : "",
   ].filter(Boolean);
-  const facts = factsLine({
-    lines: all,
-    services: sections.filter((s) => s.extension).length,
-    now,
-    showing: address.show,
-  });
+  const problems = sharedProblems(all);
+  const saidAbove = groupedIds(problems);
+  const testable = all.filter((l) => canTest(l.account, l.status)).map((l) => l.account);
+  const facts = factsLine({ lines: all, showing: address.show });
   const select = selecting
     ? { checked, busy, tick, label: (name: string) => t("selectOne", { name }) }
     : undefined;
@@ -736,177 +902,250 @@ export function AccountsPage() {
   return (
     <>
       {head}
-      <RoundNotice
-        reads={[accounts, status, week]}
-        unread={unread}
-        ids={list.flatMap(accountIdentities)}
-        onRetry={run}
-      />
-      <div
-        class="accounts-page"
-        data-view={view}
-        data-selecting={selecting ? "" : undefined}
-        data-stale={stale ? "" : undefined}
-      >
-        <div class="accounts-top">
-          <Facts facts={facts} showing={address.show} onShow={(show) => setAddress({ ...address, show })} />
-          <div class="accounts-tools">
-            {(list.length > SEARCH_ABOVE || query !== "") && (
-              <label class="accounts-find">
-                <Icon name="search" size={14} />
-                <span class="sr-only">{t("find")}</span>
-                <input
-                  data-slot="input"
-                  type="search"
-                  placeholder={t("find")}
-                  value={query}
-                  onInput={(e) => setQuery(e.currentTarget.value)}
+      <WatchInUse accounts={list} tell={setInUse} />
+      <RoundNotice reads={snapshots} unread={unread} ids={list.flatMap(accountIdentities)} onRetry={run} />
+      <div class="dsplit-host">
+        <div class="dsplit" data-apart="" data-open={opened ? "" : undefined}>
+          <div
+            class="accounts-page al-list dsplit-main"
+            data-view={view}
+            data-selecting={selecting ? "" : undefined}
+            data-stale={stale ? "" : undefined}
+          >
+            <div class="accounts-top">
+              {(list.length > SEARCH_ABOVE || query !== "") && (
+                <span class="accounts-find" ref={find}>
+                  <Search label={t("find")} value={query} onInput={setQuery} />
+                </span>
+              )}
+              <Facts
+                facts={facts}
+                total={all.length}
+                showing={address.show}
+                provider={provider}
+                allButton={allButton}
+                onShow={(show) => setAddress({ show, sort: address.sort, pick: address.pick })}
+                onShowAll={showAll}
+              />
+              <div class="accounts-tools">
+                {list.length >= 2 && (
+                  <Select
+                    label={t("sortBy")}
+                    prefix={t("sortBy")}
+                    size="small"
+                    value={address.sort}
+                    onChange={(sort) => setAddress({ ...address, sort })}
+                    options={[
+                      { value: "order", label: t("sortOrder") },
+                      { value: "name", label: t("sortName") },
+                      { value: "needs", label: t("sortNeeds") },
+                    ]}
+                  />
+                )}
+                {testable.length >= 2 && (
+                  <Button
+                    size="small"
+                    variant="ghost"
+                    icon="zap"
+                    title={t("testAllTip")}
+                    disabled={selecting}
+                    onClick={() => tests.run(testable)}
+                  >
+                    {t("testAll")}
+                  </Button>
+                )}
+                {(list.length >= 2 || selecting) && (
+                  <Button
+                    buttonRef={selectButton}
+                    size="small"
+                    icon="check"
+                    pressed={selecting}
+                    disabled={busy}
+                    onClick={selecting ? stopSelecting : () => setSelecting(true)}
+                  >
+                    {t("select")}
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {report && (report.skipped > 0 || report.errors.length > 0) && (
+              <div class="accounts-report">
+                {report.skipped > 0 && (
+                  <Notice tone="muted">{t("skipped", { count: report.skipped })}</Notice>
+                )}
+                {report.errors.map((error) => (
+                  <Notice key={error} tone="danger">
+                    {error}
+                  </Notice>
+                ))}
+              </div>
+            )}
+
+            <ProblemList problems={problems} now={now} run={fix} />
+
+            {shown.length === 0 ? (
+              query.trim() !== "" ? (
+                <Empty
+                  question={t("noMatch", { search: query })}
+                  sentence=""
+                  actions={
+                    <>
+                      <Button
+                        onClick={() => {
+                          setQuery("");
+                          focusSearch();
+                        }}
+                      >
+                        {t("clearSearch")}
+                      </Button>
+                      {(address.show !== undefined || provider) && (
+                        <Button
+                          onClick={() => {
+                            setAddress({ sort: address.sort });
+                            focusSearch();
+                          }}
+                        >
+                          {t("searchAll")}
+                        </Button>
+                      )}
+                    </>
+                  }
                 />
-              </label>
-            )}
-            {list.length >= 2 && (
-              <label class="accounts-sort">
-                <span aria-hidden="true">{t("sortBy")}</span>
-                <select
-                  data-slot="select-trigger"
-                  aria-label={t("sortBy")}
-                  value={address.sort}
-                  onChange={(e) => {
-                    const sort = e.currentTarget.value;
-                    if (isSort(sort)) setAddress({ ...address, sort });
-                  }}
-                >
-                  <option value="order">{t("sortOrder")}</option>
-                  <option value="name">{t("sortName")}</option>
-                  <option value="needs">{t("sortNeeds")}</option>
-                </select>
-              </label>
-            )}
-            {list.length >= 2 && !selecting && (
-              <Button variant="ghost" size="small" onClick={() => setSelecting(true)}>
-                {t("select")}
-              </Button>
-            )}
-          </div>
-        </div>
-
-        {report && (report.skipped > 0 || report.errors.length > 0) && (
-          <div class="accounts-report">
-            {report.skipped > 0 && <Notice tone="muted">{t("skipped", { count: report.skipped })}</Notice>}
-            {report.errors.map((error) => (
-              <Notice key={error} tone="danger">
-                {error}
-              </Notice>
-            ))}
-          </div>
-        )}
-
-        {shown.length === 0 ? (
-          query.trim() !== "" ? (
-            <Empty
-              question={t("noMatch", { search: query })}
-              sentence=""
-              actions={<Button onClick={() => setQuery("")}>{t("clearSearch")}</Button>}
-            />
-          ) : (
-            <Empty
-              question={t("noneShown")}
-              sentence=""
-              actions={
-                <Button onClick={() => setAddress({ ...address, show: undefined })}>{t("showAll")}</Button>
-              }
-            />
-          )
-        ) : (
-          <div class="accounts-sections">
-            {shown.map((section) => (
-              <SectionBlock key={section.extension} section={section}>
-                {section.groups.map((group) => (
-                  <GroupBlock
-                    key={group.key + group.access}
-                    group={group}
+              ) : (
+                <Empty
+                  question={t("noneShown")}
+                  sentence=""
+                  actions={<Button onClick={showAll}>{t("showAll")}</Button>}
+                />
+              )
+            ) : (
+              <div class="al-sections">
+                {shown.map((section) => (
+                  <SectionBlock
+                    key={section.extension}
+                    section={section}
                     view={view}
                     now={now}
                     requests={weekCount}
                     quietFix={(id) => firstRepairId !== undefined && id !== firstRepairId}
                     run={fix}
                     select={select}
+                    saidAbove={saidAbove}
+                    tests={tests.results}
+                    actions={actionsFor}
+                    pick={opened?.account.id}
+                    hrefOf={openHash}
                   />
                 ))}
-              </SectionBlock>
-            ))}
-          </div>
-        )}
+              </div>
+            )}
 
-        {query.trim() === "" && address.show === undefined && <NotSignedIn services={unsigned} />}
+            {query.trim() === "" && address.show === undefined && !provider && unsigned.length > 0 && (
+              <div class="al-section">
+                <SignInLinks services={unsigned} />
+              </div>
+            )}
 
-        {selecting && (
-          <div class="accounts-batch" data-part="batch" role="toolbar" aria-label={t("actions")}>
-            <span class="accounts-batch-count num" aria-live="polite">
-              {hidden > 0
-                ? t("selectedHidden", { count: selected.length, hidden })
-                : t("selected", { count: selected.length })}
-            </span>
-            <div class="accounts-batch-actions">
-              {ordered.length > 0 && (
-                <Button variant="ghost" size="small" disabled={busy} onClick={toggleVisible}>
-                  {allVisibleSelected ? t("clearSelection") : t("selectAll")}
-                </Button>
-              )}
-              <Button size="small" disabled={busy || !selected.length} onClick={() => runBatch("turnOn")}>
-                {t("turnOn")}
-              </Button>
-              <Button size="small" disabled={busy || !selected.length} onClick={() => runBatch("turnOff")}>
-                {t("turnOff")}
-              </Button>
-              <Button
-                size="small"
-                disabled={busy || !selected.length}
-                onClick={() => runBatch("clearCooldown")}
-              >
-                {t("clearCooldown")}
-              </Button>
-              <Button
-                size="small"
-                variant="danger"
-                disabled={busy || !selected.length}
-                onClick={() => setAsking(true)}
-              >
-                {t("remove")}
-              </Button>
-              <Button size="small" variant="primary" disabled={busy} onClick={stopSelecting}>
-                {t("done")}
-              </Button>
-            </div>
+            {selecting && (
+              <div class="accounts-batch" data-part="batch" role="toolbar" aria-label={t("actions")}>
+                <span class="accounts-batch-count num" aria-live="polite">
+                  {hidden > 0
+                    ? t("selectedHidden", { count: selected.length, hidden })
+                    : t("selected", { count: selected.length })}
+                </span>
+                <div class="accounts-batch-actions">
+                  {ordered.length > 0 && (
+                    <Button variant="ghost" size="small" disabled={busy} onClick={toggleVisible}>
+                      {allVisibleSelected ? t("clearSelection") : t("selectAll")}
+                    </Button>
+                  )}
+                  <Button size="small" {...batchButton("turnOn")} onClick={() => runBatch("turnOn")}>
+                    {t("turnOn")}
+                  </Button>
+                  <Button size="small" {...batchButton("turnOff")} onClick={() => runBatch("turnOff")}>
+                    {t("turnOff")}
+                  </Button>
+                  <Button
+                    size="small"
+                    {...batchButton("clearCooldown")}
+                    onClick={() => runBatch("clearCooldown")}
+                  >
+                    {t("clearCooldown")}
+                  </Button>
+                  <Button
+                    size="small"
+                    variant="danger"
+                    {...batchButton("remove")}
+                    onClick={() => setAsking(selected)}
+                  >
+                    {t("remove")}
+                  </Button>
+                  <Button
+                    buttonRef={doneButton}
+                    size="small"
+                    variant="primary"
+                    disabled={busy}
+                    onClick={stopSelecting}
+                  >
+                    {t("done")}
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
-        )}
+          {opened && (
+            <AccountPanel
+              key={opened.account.id}
+              line={opened}
+              model={sections.find((x) => x.extension === opened.account.extension)?.model}
+              quota={windows.get(opened.account.id)}
+              now={now}
+              requests={weekCount(opened.account.id)}
+              test={tests.results.get(opened.account.id)}
+              actions={actionsFor(opened)}
+              run={fix}
+              reread={() => void again()}
+              close={closePanel}
+            />
+          )}
+        </div>
       </div>
       {asking && (
         <ConfigDialog
           title={
-            selected.length === 1 && selected[0]
-              ? t("removeOne", { name: naming.of(selected[0]) })
-              : t("removeMany", { count: selected.length })
+            asking.length === 1 && asking[0]
+              ? t("removeOne", { name: naming.of(asking[0]) })
+              : t("removeMany", { count: asking.length })
           }
-          close={() => setAsking(false)}
+          close={() => setAsking(undefined)}
         >
           <p>{t("removeText")}</p>
-          {hidden > 0 && <p>{t("hiddenMany", { count: hidden })}</p>}
+          {selecting && hidden > 0 && <p>{t("hiddenMany", { count: hidden })}</p>}
           <div class="actions">
-            <Button variant="danger" onClick={() => runBatch("remove")}>
+            <Button variant="danger" onClick={() => runBatch("remove", asking)}>
               {t("removeNow")}
             </Button>
-            <Button onClick={() => setAsking(false)}>{t("cancel")}</Button>
+            <Button onClick={() => setAsking(undefined)}>{t("cancel")}</Button>
           </div>
         </ConfigDialog>
+      )}
+      {renaming && (
+        <RenameDialog
+          account={renaming}
+          name={naming.of(renaming)}
+          close={() => setRenaming(undefined)}
+          saved={(label) => {
+            void again();
+            toasts?.show({
+              kind: "undo",
+              about: `name:${renaming.id}`,
+              title: t("renamed", { name: p.id(label) }),
+              undo: () => void change(renaming, { label: renaming.label ?? null }),
+            });
+          }}
+        />
       )}
     </>
   );
 }
-
-export const accountsPage = (): PageDef => ({
-  id: "accounts",
-  title: t("title"),
-  label: t("tab"),
-  render: () => <AccountsPage />,
-});

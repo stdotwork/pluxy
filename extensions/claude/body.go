@@ -67,6 +67,11 @@ func buildBodyFor(req llm.Request, s settings, opts anthropicmessages.EncodeOpti
 			if body, cached, err = fitCacheBreakpoints(body, cacheTTL, !anthropicmessages.IsClaudeCode(n.Headers)); err != nil {
 				return nil, nil, err
 			}
+			if s.hourForClaudeCode && anthropicmessages.IsClaudeCode(n.Headers) && n.Headers["x-claude-code-agent-id"] == "" {
+				if body, err = hourBreakpoints(body); err != nil {
+					return nil, nil, err
+				}
+			}
 			for _, l := range slices.Concat(losses, foreign, foreignSearch, repaired, fitted, sampling, upstream, cached) {
 				tr.Losses = llm.AddLoss(tr.Losses, l)
 			}
@@ -161,7 +166,7 @@ func refuseDrops(req llm.Request, tr *llm.Translation) error {
 
 func setField(body []byte, key string, v any) ([]byte, error) {
 	var m map[string]json.RawMessage
-	if err := jsonscan.Unmarshal(body, &m); err != nil {
+	if err := jsonscan.UnmarshalValid(body, &m); err != nil {
 		return nil, err
 	}
 	raw, err := jsonscan.Marshal(v)

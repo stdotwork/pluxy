@@ -44,6 +44,8 @@ var (
 	unansweredLead     = 2 * time.Minute
 	leaseExpiryLead    = 2 * time.Minute
 	failedBackoff      = 5 * time.Minute
+	unreachedBackoff   = time.Second
+	unreachedMax       = time.Minute
 	ineffectiveBackoff = 30 * time.Second
 	expiryRecheck      = time.Minute
 	renewedRecently    = time.Minute
@@ -61,7 +63,13 @@ var (
 	ErrIdentity = errors.New("the login signed in to a different account")
 )
 
+type RenewalGuard interface {
+	BeginRenewal(signIn string) (func(), string)
+	RenewalPause(signIn string) string
+}
+
 type Manager struct {
+	guard    RenewalGuard
 	store    *Store
 	provs    Providers
 	reserved func(id string) bool
@@ -85,14 +93,19 @@ type Manager struct {
 	onReauth           func(id string)
 	onRemove           func(id string)
 	sharing            bool
+	accepting          sync.Mutex
 	leaseMu            sync.Mutex
 	leaseHome          string
 	shareWake          chan struct{}
 	askHome            func(id string) bool
+	nudgeHome          func()
+	homeMayAnswer      func() bool
 	refused            map[string]refusal
 	leaseCh            chan struct{}
 	lapsing            map[string]chan struct{}
 	spent              map[string]spentToken
+	handed             map[string]handover
+	held               map[string]heldSignIn
 	stopping           bool
 	adding             sync.Mutex
 }
@@ -119,9 +132,11 @@ type renewal struct {
 	at       time.Time
 	until    time.Time
 	err      *llm.Error
+	backoff  time.Duration
 }
 
 type Options struct {
+	Renewals RenewalGuard
 	Reserved func(id string) bool
 	PublicID func(id string) string
 	Taken    func(id string) bool
@@ -131,10 +146,10 @@ type Options struct {
 
 func NewManager(store *Store, provs Providers, opts Options) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
-	m := &Manager{store: store, provs: provs, reserved: opts.Reserved, publicID: opts.PublicID, taken: opts.Taken,
+	m := &Manager{guard: opts.Renewals, store: store, provs: provs, reserved: opts.Reserved, publicID: opts.PublicID, taken: opts.Taken,
 		onReauth: opts.OnReauth, onRemove: opts.OnRemove, now: time.Now, random: rand.Reader, ctx: ctx, cancel: cancel,
 		flights: map[string]*flight{}, renewals: map[string]*renewal{}, saving: map[string]bool{}, logins: map[string]*login{},
-		refused: map[string]refusal{}, leaseCh: make(chan struct{}), lapsing: map[string]chan struct{}{}, spent: map[string]spentToken{}}
+		refused: map[string]refusal{}, leaseCh: make(chan struct{}), lapsing: map[string]chan struct{}{}, spent: map[string]spentToken{}, handed: map[string]handover{}, held: map[string]heldSignIn{}}
 	if m.reserved == nil {
 		m.reserved = func(string) bool { return false }
 	}
@@ -345,7 +360,7 @@ func (m *Manager) LastRenewalError(r Record) *llm.Error {
 
 func (m *Manager) renewalError(r Record, rn *renewal, noteIsInFlight bool) *llm.Error {
 	var last *llm.Error
-	if rn != nil && rn.err != nil && rn.until.After(m.now()) {
+	if rn != nil && rn.err != nil && route.TimeLeft(rn.until, m.now()) > 0 {
 		last = rn.err
 	}
 	if r.Renewing == nil || noteIsInFlight {
@@ -402,6 +417,7 @@ func (m *Manager) Credential(ctx context.Context, extension, id string) (*protoc
 	now := m.now()
 	if rec.Home != "" {
 		if rec.LeaseRanOut(now) {
+			m.nudge()
 			return nil, 0, leaseRanOutError()
 		}
 		c := rec.Credential
@@ -434,8 +450,8 @@ func (m *Manager) Credential(ctx context.Context, extension, id string) (*protoc
 				out.Code = llm.CodeAuth
 			} else if heldGrant(e) {
 				out.Code, out.Retryable = llm.CodeAccountClosed, false
-			} else if until := m.retryAt(rec); until.After(now) {
-				out.RetryAfterMS = until.Sub(now).Milliseconds()
+			} else if left := route.TimeLeft(m.retryAt(rec), now); left > 0 {
+				out.RetryAfterMS = left.Milliseconds()
 			}
 			return nil, 0, out
 		}
@@ -453,8 +469,8 @@ func (m *Manager) waitingError(rec Record, now time.Time) *llm.Error {
 		msg += ": " + last.Message
 	}
 	out := credentialError(llm.CodeUnavailable, msg)
-	if until := m.retryAt(rec); until.After(now) {
-		out.RetryAfterMS = until.Sub(now).Milliseconds()
+	if left := route.TimeLeft(m.retryAt(rec), now); left > 0 {
+		out.RetryAfterMS = left.Milliseconds()
 	}
 	return out
 }
@@ -472,7 +488,7 @@ func (m *Manager) Rejected(ctx context.Context, id string, version uint64) bool 
 	}
 	m.mu.Lock()
 	rn := m.renewalFor(rec)
-	recent := rn != nil && rn.err == nil && m.now().Sub(rn.at) < renewedRecently
+	recent := rn != nil && rn.err == nil && route.TimeLeft(rn.at.Add(renewedRecently), m.now()) > 0
 	m.mu.Unlock()
 	if recent {
 		return false
@@ -543,7 +559,7 @@ func (m *Manager) due(rec Record) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	rn := m.renewalFor(rec)
-	return rn == nil || !rn.until.After(now)
+	return rn == nil || route.TimeLeft(rn.until, now) <= 0
 }
 
 func (m *Manager) retryAt(r Record) time.Time {
@@ -582,7 +598,7 @@ func (m *Manager) renew(ctx context.Context, seen Record, force bool, reason str
 				m.mu.Unlock()
 				return cur, credentialError(llm.CodeUnavailable, "core is stopping, so it starts no credential renewal")
 			}
-			if rn := m.renewalFor(cur); !force && rn != nil && rn.until.After(m.now()) {
+			if rn := m.renewalFor(cur); !force && rn != nil && route.TimeLeft(rn.until, m.now()) > 0 {
 				m.mu.Unlock()
 				return cur, rn.err
 			}
@@ -613,7 +629,7 @@ func (m *Manager) renewLater(seen Record) {
 	if m.stopping || !ok || cur.Registration != seen.Registration || cur.Version != seen.Version || m.flights[seen.ID] != nil {
 		return
 	}
-	if rn := m.renewalFor(cur); rn != nil && rn.until.After(m.now()) {
+	if rn := m.renewalFor(cur); rn != nil && route.TimeLeft(rn.until, m.now()) > 0 {
 		return
 	}
 	m.startFlight(cur, false, m.timedReason(cur.Credential))
@@ -664,6 +680,14 @@ func (m *Manager) runRenewal(seen Record, f *flight) {
 			rec, e = cur, credentialError(llm.CodeExtensionUnavailable, fmt.Sprintf("extension %s does not run", cur.Extension))
 			break
 		}
+		if m.guard != nil && cur.Credential.RefreshToken != "" {
+			finish, why := m.guard.BeginRenewal(cur.SignInOrigin())
+			if why != "" {
+				rec, e = cur, credentialError(llm.CodeUnavailable, why)
+				break
+			}
+			defer finish()
+		}
 		earlier := cur.Renewing
 		claimed, err := m.claim(cur)
 		var unsaved *UnsavedError
@@ -679,6 +703,11 @@ func (m *Manager) runRenewal(seen Record, f *flight) {
 			err = nil
 		}
 		if err != nil {
+			break
+		}
+		if unsaved != nil && f.reason != protocol.RefreshRejected && m.timedReason(cur.Credential) == protocol.RefreshScheduled {
+			rec, e = m.apply(claimed, earlier, nil, &llm.Error{Code: llm.CodeUnavailable, Scope: llm.ScopeCredential, Retryable: true,
+				Message: fmt.Sprintf("not renewed yet, because the new sign-in could not be saved (%v) and the current one still works", unsaved.Err)})
 			break
 		}
 		cur = claimed
@@ -731,6 +760,19 @@ func neverSent(e *llm.Error) bool {
 	return e.Retryable || e.Code == llm.CodeExtensionUnavailable
 }
 
+func neverReachedProvider(e *llm.Error) bool {
+	return e.Code == llm.CodeExtensionUnavailable || e.Code == llm.CodeUnavailable && e.Retryable && e.Status == 0
+}
+
+func (m *Manager) unreachedWait(r Record) time.Duration {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if rn := m.renewalFor(r); rn != nil && rn.backoff > 0 {
+		return min(2*rn.backoff, unreachedMax)
+	}
+	return unreachedBackoff
+}
+
 func rejectedGrant(e *llm.Error) bool {
 	return e != nil && e.Code == llm.CodeAuth && e.Scope == llm.ScopeCredential && !e.Retryable
 }
@@ -744,7 +786,7 @@ func (m *Manager) apply(cur Record, earlier *Renewing, cred *protocol.Credential
 	switch {
 	case perr == nil:
 		next, err := m.updateRenewed(m.store.Keep, cur, false, func(r *Record) {
-			r.Credential = *cred
+			r.renewed(*cred)
 			r.State, r.Reason, r.Renewing = StateActive, "", nil
 		})
 		var unsaved *UnsavedError
@@ -826,12 +868,17 @@ func (m *Manager) apply(cur Record, earlier *Renewing, cred *protocol.Credential
 			}
 			return latest, nil
 		}
-		wait := failedBackoff
-		if perr.RetryAfterMS > 0 {
-			wait = time.Duration(perr.RetryAfterMS) * time.Millisecond
-		}
 		if neverSent(perr) {
 			cur = m.unclaim(cur, earlier)
+		}
+		rn := &renewal{at: now, err: perr}
+		wait := failedBackoff
+		switch {
+		case perr.RetryAfterMS > 0:
+			wait = time.Duration(perr.RetryAfterMS) * time.Millisecond
+		case neverReachedProvider(perr):
+			rn.backoff = m.unreachedWait(cur)
+			wait = rn.backoff
 		}
 		if unansweredWaits(cur, now) {
 			at := time.Unix(cur.Credential.ExpiresAt, 0).Add(-unansweredLead)
@@ -840,7 +887,8 @@ func (m *Manager) apply(cur Record, earlier *Renewing, cred *protocol.Credential
 		} else {
 			log.Printf("credentials: account %s: renewing the credential failed (next try in %s): %s", route.LogName(cur.ID, cur.Name()), llm.WholeSeconds(wait), perr.Message)
 		}
-		m.setRenewal(cur, &renewal{at: now, until: now.Add(wait), err: perr})
+		rn.until = now.Add(wait)
+		m.setRenewal(cur, rn)
 		return cur, perr
 	}
 }
@@ -943,7 +991,7 @@ func (m *Manager) Settle(ctx context.Context, id string) error {
 }
 
 func leasedError(id string) error {
-	return fmt.Errorf("%w: account %q is your home's; change it on the home", ErrConflict, id)
+	return fmt.Errorf("%w: account %q is your home's; change it on your home", ErrConflict, id)
 }
 
 func (m *Manager) Adopt(id string, c protocol.Credential) (Record, error) {
@@ -965,7 +1013,8 @@ func (m *Manager) Adopt(id string, c protocol.Credential) (Record, error) {
 			return cur, fmt.Errorf("%w: account %q's credential is being renewed", ErrConflict, id)
 		}
 		next, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
-			r.Credential, r.Moving = c, nil
+			r.newSignIn(false)
+			r.Credential, r.Moving, r.FromFile = c, nil, true
 			r.State, r.Reason = StateActive, ""
 		})
 		if errors.Is(err, ErrStale) {
@@ -990,6 +1039,21 @@ func (m *Manager) SetDisabled(id string, disabled bool) (Record, error) {
 	return m.SetAccount(id, nil, &disabled, nil)
 }
 
+type Switch struct {
+	Off   bool
+	Until *time.Time
+}
+
+func (m *Manager) TurnOnDue(id string, now time.Time) (before, after Record, err error) {
+	due := func(r Record) error {
+		if !r.Disabled || r.OffUntil == nil || r.OffUntil.After(now) {
+			return fmt.Errorf("%w: account %q is not due to turn on", ErrConflict, id)
+		}
+		return nil
+	}
+	return m.UpdateAccount(id, due, nil, &Switch{}, nil)
+}
+
 func (m *Manager) SetAccount(id string, change func(*route.Account) error, disabled *bool, label *string) (Record, error) {
 	var with func(*route.Account, Record) error
 	if change != nil {
@@ -999,17 +1063,21 @@ func (m *Manager) SetAccount(id string, change func(*route.Account) error, disab
 }
 
 func (m *Manager) SetAccountWith(id string, change func(*route.Account, Record) error, disabled *bool, label *string) (Record, error) {
-	_, next, err := m.UpdateAccount(id, nil, change, disabled, label)
+	var turn *Switch
+	if disabled != nil {
+		turn = &Switch{Off: *disabled}
+	}
+	_, next, err := m.UpdateAccount(id, nil, change, turn, label)
 	return next, err
 }
 
-func (m *Manager) UpdateAccount(id string, check func(Record) error, change func(*route.Account, Record) error, disabled *bool, label *string) (replaced, next Record, err error) {
+func (m *Manager) UpdateAccount(id string, check func(Record) error, change func(*route.Account, Record) error, turn *Switch, label *string) (replaced, next Record, err error) {
 	for {
 		cur, ok := m.store.Get(id)
 		if !ok {
 			return Record{}, Record{}, noAccount(id)
 		}
-		if cur.Home != "" && (change != nil || label != nil || disabled == nil) {
+		if cur.Home != "" && (change != nil || label != nil || turn == nil) {
 			return Record{}, cur, leasedError(id)
 		}
 		if check != nil {
@@ -1027,6 +1095,9 @@ func (m *Manager) UpdateAccount(id string, check func(Record) error, change func
 				if cur.Credential.Kind != protocol.CredentialAPIKey {
 					return Record{}, Record{}, fmt.Errorf("%w: account %q does not sign in with an API key", ErrInvalid, id)
 				}
+				if cur.Moving != nil && a.Credential.APIKey != cur.Credential.APIKey {
+					return Record{}, cur, m.keyMovingError(cur)
+				}
 				newKey = a.Credential.APIKey
 			}
 			a.ID, a.Credential = cur.Account.ID, nil
@@ -1036,11 +1107,15 @@ func (m *Manager) UpdateAccount(id string, check func(Record) error, change func
 		}
 		next, err := m.store.Update(id, cur.Registration, cur.Version, func(r *Record) {
 			r.Account = a
-			if newKey != "" {
+			if newKey != "" && newKey != r.Credential.APIKey {
+				r.newSignIn(false)
 				r.Credential.APIKey = newKey
 			}
-			if disabled != nil {
-				r.Disabled = *disabled
+			if turn != nil {
+				r.Disabled, r.OffUntil = turn.Off, nil
+				if turn.Off {
+					r.OffUntil = turn.Until
+				}
 			}
 			if label != nil {
 				r.setLabel(*label)
@@ -1085,28 +1160,53 @@ func (m *Manager) Create(r Record) (Record, error) {
 func (m *Manager) PutLeased(home string, r Record) (Record, error) {
 	m.leaseMu.Lock()
 	defer m.leaseMu.Unlock()
-	return m.putLeased(home, r)
+	return m.borrow(home, r, m.movedCopies(home)[r.ID])
 }
 
 func (m *Manager) SetLeased(home string, leases []Record, keep []string) []error {
 	m.leaseMu.Lock()
 	defer m.leaseMu.Unlock()
 	var errs []error
-	kept := map[string]bool{}
+	offered, kept, lent := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, id := range keep {
-		kept[id] = true
+		offered[id], kept[id] = true, true
 	}
 	for _, r := range leases {
-		next, err := m.putLeased(home, r)
+		offered[r.ID] = true
+	}
+	errs = append(errs, m.dropLeased(home, offered)...)
+	copies := m.movedCopies(home)
+	var moved, others []Record
+	for _, r := range leases {
+		if len(copies[r.ID]) > 0 {
+			moved = append(moved, r)
+		} else {
+			others = append(others, r)
+		}
+	}
+	for _, r := range append(moved, others...) {
+		next, err := m.borrow(home, r, copies[r.ID])
 		if err != nil {
 			errs = append(errs, fmt.Errorf("account %s: %w", route.LogName(r.ID, r.Name()), err))
 			continue
 		}
-		kept[next.ID] = true
+		kept[next.idAtHome()], lent[next.idAtHome()] = true, true
 	}
+	m.homeLent(lent)
+	return append(errs, m.dropLeased(home, kept)...)
+}
+
+func (m *Manager) dropLeased(home string, kept map[string]bool) []error {
+	var errs []error
 	for _, r := range m.store.List() {
-		if r.Home == "" || r.Home != home || kept[r.ID] {
+		if r.Home == "" || r.Home != home || kept[r.idAtHome()] || m.AwaitsLease(r.ID) {
 			continue
+		}
+		if r.HomeID != "" {
+			if err := m.store.KeepID(r); err != nil {
+				errs = append(errs, fmt.Errorf("account %s: its home no longer lends it, but the ID it keeps here could not be saved: %w", route.LogName(r.ID, r.Name()), err))
+				continue
+			}
 		}
 		if err := m.remove(r.ID); err != nil && !errors.Is(err, ErrNotFound) {
 			errs = append(errs, err)
@@ -1117,6 +1217,42 @@ func (m *Manager) SetLeased(home string, leases []Record, keep []string) []error
 	return errs
 }
 
+func (m *Manager) movedCopies(home string) map[string][]Record {
+	copies := map[string][]Record{}
+	for _, r := range m.store.List() {
+		if r.Home == home && r.HomeID != "" {
+			copies[r.HomeID] = append(copies[r.HomeID], r)
+		}
+	}
+	return copies
+}
+
+func (m *Manager) borrow(home string, r Record, copies []Record) (Record, error) {
+	id, keeps := "", len(copies) > 0
+	if keeps {
+		id, r.Disabled, r.OffUntil, r.MovedFrom, r.EarlierMoves = copies[0].ID, copies[0].Disabled, copies[0].OffUntil, copies[0].MovedFrom, copies[0].EarlierMoves
+	} else {
+		id, keeps = m.store.KeptID(home, r)
+	}
+	next, err := m.putLeased(home, r)
+	if keeps && errors.Is(err, ErrConflict) {
+		r.HomeID, r.ID = r.ID, id
+		next, err = m.putLeased(home, r)
+	}
+	if err != nil {
+		return next, err
+	}
+	for _, c := range copies {
+		if c.ID == next.ID {
+			continue
+		}
+		if err := m.remove(c.ID); err != nil && !errors.Is(err, ErrNotFound) {
+			log.Printf("error: credentials: account %s: its home %s lends it as %s now, but the copy the move left could not be removed: %v", route.LogName(c.ID, c.Name()), home, next.ID, err)
+		}
+	}
+	return next, nil
+}
+
 func sameLease(cur, r Record, a route.Account) bool {
 	cc, rc := cur.Credential, r.Credential
 	cc.Data, rc.Data = compactJSON(cc.Data), compactJSON(rc.Data)
@@ -1124,7 +1260,7 @@ func sameLease(cur, r Record, a route.Account) bool {
 	ca.Settings, a.Settings = compactJSON(ca.Settings), compactJSON(a.Settings)
 	return cur.State == StateActive && cur.Renewing == nil && sameCredential(cc, rc) &&
 		reflect.DeepEqual(ca, a) && maps.Equal(cur.Identity, r.Identity) &&
-		cur.Label == r.Label && cur.Named == r.Named && cur.ProviderLabel == r.ProviderLabel && cur.PublicID == r.PublicID
+		cur.Label == r.Label && cur.Named == r.Named && cur.ProviderLabel == r.ProviderLabel && cur.PublicID == r.PublicID && cur.HomeID == r.HomeID
 }
 
 func compactJSON(raw json.RawMessage) json.RawMessage {
@@ -1161,6 +1297,8 @@ func (m *Manager) putLeased(home string, r Record) (Record, error) {
 		switch {
 		case found && cur.Home == "":
 			return Record{}, fmt.Errorf("%w: account %q is this pluxy's own, so its home's account of that ID is not used here", ErrConflict, cur.ID)
+		case found && (cur.HomeID != "" || r.HomeID != "") && cur.idAtHome() != r.idAtHome():
+			return Record{}, fmt.Errorf("%w: account %q here is the one its home has as %q, so its home's account %q is not used here", ErrConflict, cur.ID, cur.idAtHome(), r.idAtHome())
 		case found && (cur.ID != r.ID || cur.Extension != r.Extension):
 			if err := m.remove(cur.ID); err != nil && !errors.Is(err, ErrNotFound) {
 				return Record{}, err
@@ -1170,7 +1308,7 @@ func (m *Manager) putLeased(home string, r Record) (Record, error) {
 			return cur, nil
 		case found:
 			next, err := m.store.Update(cur.ID, cur.Registration, cur.Version, func(u *Record) {
-				u.Home, u.Credential, u.Account, u.Identity = home, r.Credential, a, maps.Clone(r.Identity)
+				u.Home, u.HomeID, u.Credential, u.Account, u.Identity = home, r.HomeID, r.Credential, a, maps.Clone(r.Identity)
 				u.Label, u.Named, u.ProviderLabel, u.PublicID = r.Label, r.Named, r.ProviderLabel, r.PublicID
 				u.State, u.Reason, u.Renewing = StateActive, "", nil
 			})
@@ -1198,7 +1336,7 @@ func (m *Manager) putLeased(home string, r Record) (Record, error) {
 		}
 		rec := r
 		rec.Home, rec.Account, rec.Identity = home, a, maps.Clone(r.Identity)
-		rec.State, rec.Reason, rec.Disabled, rec.Renewing = StateActive, "", false, nil
+		rec.State, rec.Reason, rec.Renewing = StateActive, "", nil
 		next, err := m.store.Create(rec)
 		if err == nil {
 			delete(m.renewals, next.ID)
@@ -1245,12 +1383,20 @@ func (m *Manager) SetLeaseHome(home string) error {
 	defer m.leaseMu.Unlock()
 	m.leaseHome = home
 	var errs []error
+	if err := m.store.KeepIDsOnlyOf(home); err != nil {
+		errs = append(errs, err)
+	}
 	if home != "" {
 		if _, err := m.AbortMoves(home, "this pluxy is linked to another home now"); err != nil {
 			errs = append(errs, err)
 		}
 	}
 	for _, r := range m.store.List() {
+		if r.ToHome != "" && r.ToHome != home {
+			if _, err := m.setToHome(r.ID, "", false, func(Record) error { return nil }); err != nil && !errors.Is(err, ErrNotFound) {
+				errs = append(errs, err)
+			}
+		}
 		if r.Home == "" || r.Home == home {
 			continue
 		}
@@ -1337,6 +1483,7 @@ func (m *Manager) forget(id string) {
 	delete(m.renewals, id)
 	delete(m.refused, id)
 	delete(m.spent, id)
+	delete(m.handed, id)
 	m.wakeExpiryLocked(id)
 	for _, l := range m.logins {
 		if l.account == id && l.state == LoginPending {

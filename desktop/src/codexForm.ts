@@ -1,4 +1,4 @@
-import type { ServedModel } from "../../ui/kit/api/system";
+import type { CodexModel } from "../../ui/kit/api/setup";
 
 export const PACKAGE = "pluxy/codex-setup";
 export const CLIENT = "Codex";
@@ -20,6 +20,8 @@ export interface Model {
   tool_search: boolean;
   system_prompt_chars?: number;
   system_prompt?: string;
+  edited?: string[];
+  entry?: Record<string, unknown>;
 }
 
 export interface Agents {
@@ -67,38 +69,35 @@ export function fromFile(r: ReadBack): Form {
   };
 }
 
-const CONSERVATIVE_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh"];
+const KEPT_TOGETHER = [
+  ["display_name"],
+  ["description"],
+  ["visible"],
+  ["tool_search"],
+  ["input_modalities"],
+  ["reasoning", "default_reasoning"],
+  ["context_window", "max_context_window", "effective_context_window_percent", "auto_compact_token_limit"],
+] as const;
 
-export const importInput = (served: readonly ServedModel[]) => ({
-  models: served
-    .filter((m) => m.chat !== false)
-    .map((m) => {
-      const other = m.extension !== "pluxy/codex";
-      const modalities = m.input_modalities?.map((x) => x.toLowerCase());
-      return {
-        slug: m.id,
-        upstream: m.upstream || m.id,
-        display_name: m.display_name ?? "",
-        non_codex: other,
-        ...(other && m.description ? { description: m.description } : {}),
-        ...(other && m.context_length ? { context_window: m.context_length } : {}),
-        ...(other && m.capabilities?.reasoning_levels?.length
-          ? { reasoning: CONSERVATIVE_EFFORTS.filter((e) => m.capabilities?.reasoning_levels?.includes(e)) }
-          : {}),
-        ...(other && (modalities || m.capabilities)
-          ? {
-              input_modalities:
-                modalities?.includes("image") || m.capabilities?.vision ? ["text", "image"] : ["text"],
-            }
-          : {}),
-      };
-    }),
-});
+function renewed(have: Model | undefined, found: Model): Model {
+  if (!have) return found;
+  const kept = KEPT_TOGETHER.filter((fields) => !have.edited || fields.some((f) => have.edited?.includes(f)));
+  const own = Object.fromEntries(kept.flat().map((f) => [f, have[f]]));
+  return { ...found, ...own, ...(have.system_prompt ? { system_prompt: have.system_prompt } : {}) };
+}
 
-export const withImported = (form: Form, found: readonly Model[]): Form => ({
-  ...form,
-  models: [...form.models, ...found.filter((f) => !form.models.some((h) => h.slug === f.slug))],
-});
+export function withAccountModels(form: Form, found: readonly Model[], account: readonly CodexModel[]): Form {
+  const entries = new Map(account.filter((m) => !m.non_codex).map((m) => [m.slug, m.entry]));
+  const have = new Map(form.models.map((m) => [m.slug, m]));
+  const models = found.map((f) => {
+    const entry = entries.get(f.slug);
+    return { ...renewed(have.get(f.slug), f), ...(entry ? { entry } : {}) };
+  });
+  return {
+    ...form,
+    models: [...models, ...form.models.filter((h) => !found.some((f) => f.slug === h.slug))],
+  };
+}
 
 export const connectInput = (form: Form, createFolder?: unknown) => ({
   ...(createFolder ? { create_folder: createFolder } : {}),

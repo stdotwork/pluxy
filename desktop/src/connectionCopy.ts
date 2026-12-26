@@ -1,30 +1,29 @@
 import { isLoopbackHost } from "../../ui/kit/loopback";
-import type { Connection, Mode } from "./host";
+import { type Connection, type Mode, usable } from "./host";
 
 export const FIRST = {
-  heading: "Where should pluxy run?",
-  lead: "pluxy is a small program that connects your coding tools to your AI accounts. Pick where it runs.",
+  heading: "Welcome to pluxy",
+  lead: "pluxy keeps your AI subscriptions and API keys in one place. Claude Code, Codex and your other coding tools send their requests through it, and it picks an account that can answer.",
   recommended: "Most people pick this",
   here: {
-    title: "On this computer",
-    about:
-      "The app can run its own copy of pluxy. If it has none, install pluxy separately and connect to it.",
+    title: "Set up pluxy on this computer",
+    about: "Next, add an AI account and connect your coding tools.",
   },
-  there: {
-    title: "On another computer",
-    about: "pluxy already runs on a server or another computer, and this app connects to it.",
+  have: {
+    title: "I already have pluxy on another computer",
+    about: "A server, or your other laptop.",
   },
   device: {
-    title: "On this computer, as a device of my home",
-    about:
-      "Another computer of yours runs pluxy as your home and keeps the sign-ins. pluxy runs here too and uses them.",
+    title: "Use its accounts on this computer",
+    about: "Coding tools here share the accounts you already added there.",
+  },
+  there: {
+    title: "Only manage it from here",
+    about: "This app shows that pluxy. Nothing is set up for the tools on this computer.",
   },
   steps: "Setup steps",
-  rail: ["Where it runs", "Found", "Install", "Accounts", "Tools", "Done"],
-  later: "You can change this later in Settings, under Where pluxy runs.",
+  rail: ["Where it runs", "Accounts", "Tools", "Done"],
   startingHeading: "Setting up pluxy on this computer…",
-  startingAbout: "Once pluxy starts, it looks for your coding tools.",
-  startingAboutDevice: "This takes a few seconds the first time. Next, pluxy looks for your home.",
   damaged: "The app could not read its saved settings, so it is starting fresh.",
 };
 
@@ -32,7 +31,6 @@ export const FORM = {
   address: "Address",
   lookTailscale: "Look on my Tailscale network",
   lookingTailscale: "Looking…",
-  foundTailscale: "Found on your Tailscale network. Choose one to fill in its address:",
   foundNone: "No pluxy you can manage was found on your Tailscale network.",
   lookFailed: "Could not look on the Tailscale network.",
   useWay: "{name}, {url}",
@@ -44,28 +42,56 @@ export const FORM = {
   connect: "Connect",
   connected: "Connected",
   waiting: "Waiting for the key…",
-  note: "Next, a small window asks for its management key. pluxy shows it once, in the terminal where it first starts. If you no longer have it, run pluxy key rotate-management --show-key on the computer pluxy runs on: it makes a new one and shows it once.",
+  note: "Next, a window asks for its management key.",
+  noteHere:
+    "The app signs in by itself when it finds this pluxy's config on this computer. Otherwise a window asks for its management key.",
+  keyAbout: "Where to find the key",
+  keyWhere:
+    "pluxy shows it once, in the terminal where it first starts. If you no longer have it, run pluxy key rotate-management --show-key on the computer pluxy runs on: it makes a new one and shows it once.",
 };
 
 export const HINT = {
-  empty: "Such as https://pluxy.example, a Tailscale address, or http://127.0.0.1:7589 on this computer.",
-  local: "On this computer. It runs on its own; the app only connects to it.",
-  remote: "On another computer, over https.",
-  remoteWithCertificate: "Over https, trusting that certificate authority file.",
+  example: "my-server",
   plainHttp:
     "On another computer, over plain http. Unless Tailscale carries it, the key window warns that others on the network could read what is sent, and asks whether you trust this network.",
-  notAnAddress: "Start with https:// or http://, then the computer's name or number.",
+  notAnAddress: "Type the computer's name or number, such as my-server or 192.168.1.20.",
+  goesTo: "Connects to {address}.",
 };
+
+const DEFAULT_PORT = "7589";
+
+const isPrivateName = (host: string) =>
+  !host.includes(".") ||
+  /^[\d.]+$/.test(host) ||
+  host.startsWith("[") ||
+  /\.(local|lan|home|internal|ts\.net)$/i.test(host);
+
+export function fullAddress(text: string): string {
+  const value = text.trim();
+  if (!value || /^[a-z][a-z\d+.-]*:\/\//i.test(value)) return value;
+  let url: URL;
+  try {
+    url = new URL(`http://${value}`);
+  } catch {
+    return value;
+  }
+  if (url.port) return `http://${value}`;
+  if (!isPrivateName(url.hostname)) return `https://${value}`;
+  url.port = DEFAULT_PORT;
+  return url.origin;
+}
 
 export interface AddressKind {
   ok: boolean;
   mode?: Extract<Mode, "local" | "remote">;
-  hint: string;
+  hint?: string;
 }
 
 export function addressKind(text: string, certificateFile?: string): AddressKind {
-  const value = text.trim();
-  if (!value) return { ok: false, hint: HINT.empty };
+  const value = fullAddress(text);
+  if (!value) return { ok: false };
+  const guessed = value === text.trim() ? undefined : fill(HINT.goesTo, { address: value });
+  const say = (hint?: string) => [guessed, hint].filter(Boolean).join(" ") || undefined;
   let url: URL;
   try {
     url = new URL(value);
@@ -74,11 +100,10 @@ export function addressKind(text: string, certificateFile?: string): AddressKind
   }
   if (url.protocol !== "http:" && url.protocol !== "https:") return { ok: false, hint: HINT.notAnAddress };
   const onThisComputer = isLoopbackHost(url.hostname);
-  if (url.protocol === "https:" && certificateFile?.trim())
-    return { ok: true, mode: "remote", hint: HINT.remoteWithCertificate };
-  if (onThisComputer) return { ok: true, mode: "local", hint: HINT.local };
-  if (url.protocol === "https:") return { ok: true, mode: "remote", hint: HINT.remote };
-  return { ok: true, mode: "remote", hint: HINT.plainHttp };
+  if (url.protocol === "https:" && certificateFile?.trim()) return { ok: true, mode: "remote", hint: say() };
+  if (onThisComputer) return { ok: true, mode: "local", hint: say() };
+  if (url.protocol === "https:") return { ok: true, mode: "remote", hint: say() };
+  return { ok: true, mode: "remote", hint: say(HINT.plainHttp) };
 }
 
 const TLS = "TLS verification or handshake failed; check the certificate authority";
@@ -133,16 +158,22 @@ export function hostOf(address?: string): string | undefined {
 }
 
 export const PANE = {
+  starting: "Starting pluxy…",
   stopped: "pluxy is stopped",
   stoppedFromTray: "It was stopped from the tray.",
   notStarted: "The app is set not to start it when it opens.",
   stoppedWithError: "pluxy stopped with an error",
   restarting: "pluxy stopped with an error. The app is starting it again.",
   paused: "pluxy kept stopping, so the app stopped restarting it",
+  settingsDamaged: "pluxy cannot read its settings",
+  settingsDamagedAbout:
+    "Its settings file has a mistake in it. The app can put back the last settings that worked. The damaged file is kept beside them.",
+  addressTaken: "Another program is using pluxy's address",
+  addressTakenAbout: "The app can move pluxy to a free address and point your coding tools there.",
   missing: "No pluxy is installed",
   needsProgram: "The app has no pluxy program to start",
   installProgram:
-    "To run it here, install pluxy separately. Follow docs/install.md in stdotwork/pluxy on GitHub, then run “pluxy serve” in a terminal.",
+    "To run it here, install pluxy separately. Follow docs/user/install.md in stdotwork/pluxy on GitHub, then run “pluxy serve” in a terminal.",
   connectProgram:
     "If pluxy is already running here or on another computer, connect with its address and management key.",
   missingWithProgram: "There is a pluxy program at {path}. The app can copy it in and run it.",
@@ -155,6 +186,11 @@ export const PANE = {
   cannotHere: "Cannot connect to pluxy on this computer",
   cannot: "Cannot connect to pluxy at {host}",
   managedSilent: "pluxy is not answering",
+  otherHere: "A different pluxy is running on this computer",
+  other: "A different pluxy answers at {host}",
+  otherAbout: "It is not the one this app was signed in to, so the app did not send it your management key.",
+  otherNext: "If you set pluxy up again there, sign in to the new one with its own key.",
+  otherHome: "Check your home's address on this computer's Devices page.",
   keyring: "Waiting for this computer's keyring…",
   keyringAbout:
     "The app keeps management keys there. If the keyring asks you to unlock it, answer it: the app goes on by itself.",
@@ -163,12 +199,27 @@ export const PANE = {
   details: "Details",
 };
 
-export type Act = "start" | "start-now" | "restart" | "adopt" | "key" | "connect" | "where";
+export type Act =
+  | "repair-settings"
+  | "repair-address"
+  | "start"
+  | "start-now"
+  | "restart"
+  | "ask-again"
+  | "device"
+  | "adopt"
+  | "key"
+  | "connect"
+  | "where";
 
 export const ACTIONS: Record<Act, { label: string; busy?: string }> = {
+  "repair-settings": { label: "Put back the last settings", busy: "Repairing…" },
+  "repair-address": { label: "Use a free address", busy: "Moving…" },
   start: { label: "Start pluxy", busy: "Starting…" },
   "start-now": { label: "Start now", busy: "Starting…" },
   restart: { label: "Restart pluxy", busy: "Restarting…" },
+  "ask-again": { label: "Try again", busy: "Checking…" },
+  device: { label: "Show this computer", busy: "Switching…" },
   adopt: { label: "Use this program", busy: "Answer the confirmation window…" },
   key: { label: "Enter management key", busy: "Waiting for the key…" },
   connect: { label: "Connect to a pluxy that is already running" },
@@ -181,6 +232,8 @@ export interface Pane {
   key:
     | "stopped"
     | "stopped-with-error"
+    | "settings-damaged"
+    | "address-taken"
     | "restarting"
     | "paused"
     | "missing"
@@ -188,7 +241,9 @@ export interface Pane {
     | "signed-out"
     | "not-answering"
     | "cannot-connect"
-    | "keyring";
+    | "other-core"
+    | "keyring"
+    | "starting";
   tone: Tone;
   heading: string;
   about?: string;
@@ -236,9 +291,46 @@ export function paneOf(c: Connection): Pane | undefined {
       lines: [PANE.keyringAbout],
       working: true,
     };
-  if (c.target && c.signed_in) return undefined;
+  if (c.starting)
+    return { key: "starting", tone: "neutral", heading: PANE.starting, lines: [], working: true };
+  if (usable(c)) return undefined;
+  if (c.other_core) return otherPane(c);
   if (c.mode === "managed") return managedPane(c);
   return connectedPane(c);
+}
+
+function otherPane(c: Connection): Pane {
+  const address = c.target ?? c.url;
+  const host = hostOf(address);
+  const home = c.home !== undefined;
+  return {
+    key: "other-core",
+    tone: "danger",
+    heading: c.mode === "local" || !host ? PANE.otherHere : fill(PANE.other, { host }),
+    lines: [PANE.otherAbout, home ? PANE.otherHome : PANE.otherNext],
+    mono: address,
+    primary: home ? "device" : c.mode === "managed" ? "restart" : "key",
+    secondary: "ask-again",
+  };
+}
+
+function repairPane(repair?: "settings" | "address"): Pane | undefined {
+  if (!repair) return undefined;
+  return repair === "settings"
+    ? {
+        key: "settings-damaged",
+        tone: "danger",
+        heading: PANE.settingsDamaged,
+        lines: [PANE.settingsDamagedAbout],
+        primary: "repair-settings",
+      }
+    : {
+        key: "address-taken",
+        tone: "danger",
+        heading: PANE.addressTaken,
+        lines: [PANE.addressTakenAbout],
+        primary: "repair-address",
+      };
 }
 
 function managedPane(c: Connection): Pane {
@@ -270,6 +362,8 @@ function managedPane(c: Connection): Pane {
         };
   }
   const about = whereLine(version);
+  const broken = repairPane(core.repair);
+  if (broken) return { ...broken, about, details: detail, secondary: "where" };
   if (core.state === "recovering")
     return {
       key: "restarting",
@@ -378,8 +472,8 @@ export const WHERE = {
   title: "Where pluxy runs",
   now: "Now",
   where: "Where",
+  hereTitle: "On this computer",
   thereTitle: "Connect to a pluxy that is already running",
-  thereAbout: "Enter the address of pluxy on this computer or another.",
   thisApp: "Starting pluxy",
   app: "This app",
   advanced: "Versions and advanced",
@@ -417,7 +511,7 @@ export function stateHeading(c: Connection): string {
 
 const inBackground = (c: Connection) => c.mode === "managed" && c.core?.background === true;
 
-export const quitStops = (c: Connection) => c.mode === "managed" && !inBackground(c);
+export const quitStops = (c: Connection) => c.quit_stops ?? (c.mode === "managed" && !inBackground(c));
 
 export function whoRuns(c: Connection): string | undefined {
   if (needsSeparateProgram(c)) return undefined;

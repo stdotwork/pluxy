@@ -34,6 +34,7 @@ const SECONDS = { ...CLOCK, second: "numeric" } as const;
 const STYLES = {
   clock: CLOCK,
   clockSeconds: SECONDS,
+  hour: { hour: "numeric" },
   weekday: { weekday: "short" },
   dayOfMonth: { day: "numeric" },
   date: { day: "numeric", month: "short" },
@@ -47,10 +48,35 @@ const STYLES = {
 
 export type TimeStyle = keyof typeof STYLES;
 
+const formatters = new Map<string, Intl.DateTimeFormat>();
+let madeFor = "";
+
+function formatter(style: TimeStyle, locale = ""): Intl.DateTimeFormat {
+  const year = new Date().getFullYear();
+  const zone = `${new Date(year, 0, 1).getTimezoneOffset()} ${new Date(year, 6, 1).getTimezoneOffset()}`;
+  if (zone !== madeFor) formatters.clear();
+  madeFor = zone;
+  const id = `${style} ${locale}`;
+  const made = formatters.get(id) ?? new Intl.DateTimeFormat(locale || undefined, STYLES[style]);
+  formatters.set(id, made);
+  return made;
+}
+
 export function formatTime(at: Date | number, style: TimeStyle, locale?: string): string {
   const d = new Date(at);
-  return Number.isNaN(d.getTime()) ? "" : new Intl.DateTimeFormat(locale, STYLES[style]).format(d);
+  return Number.isNaN(d.getTime()) ? "" : formatter(style, locale).format(d);
 }
+
+export const formatRange = (from: Date | number, to: Date | number, locale?: string): string =>
+  formatter("clock", locale).formatRange(new Date(from), new Date(to));
+
+export const hourRange = (from: Date | number, locale?: string): string => {
+  const start = new Date(from);
+  const end = new Date(start.getTime() + HOUR * 1000);
+  return start.getDate() === end.getDate()
+    ? formatRange(start, end, locale)
+    : `${formatTime(start, "clock", locale)} – ${formatTime(end, "clock", locale)}`;
+};
 
 export function fullTime(d: Date, locale?: string): string {
   return formatTime(d, "full", locale);

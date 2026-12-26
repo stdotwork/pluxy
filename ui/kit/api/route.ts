@@ -70,8 +70,17 @@ export interface RouteBound {
   expires: string;
 }
 
+export interface RouteKey {
+  id?: string;
+  label?: string;
+  tool?: string;
+  ends_at?: string;
+  ended?: boolean;
+}
+
 export interface RoutePlan {
   model: string;
+  key?: RouteKey;
   account?: string;
   session?: string;
   virtual?: string;
@@ -88,10 +97,11 @@ export interface RoutePlan {
 }
 
 export const routeApi = (host: Host) => ({
-  route: (model: string, account?: string, session?: string) => {
+  route: (model: string, account?: string, session?: string, key?: string) => {
     const query = new URLSearchParams({ model });
     if (account) query.set("account", account);
     if (session) query.set("session", session);
+    if (key) query.set("key", key);
     return host.call<unknown>("GET", `/route?${query}`);
   },
 });

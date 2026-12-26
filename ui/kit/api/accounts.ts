@@ -7,6 +7,7 @@ export interface AccountError {
   message: string;
   status?: number;
   provider_code?: string;
+  scope?: string;
 }
 
 export interface Account {
@@ -17,6 +18,7 @@ export interface Account {
   kind?: string;
   state: string;
   disabled?: boolean;
+  disabled_until?: string;
   reason?: string;
   name?: string;
   label?: string;
@@ -31,6 +33,9 @@ export interface Account {
   priority?: number;
   weight?: number;
   quota_only?: boolean;
+  only_for?: string[];
+  not_for?: string[];
+  gone_keys?: string[];
   disable_cooling?: boolean;
   spend_paid_usage?: boolean;
   max_concurrency?: number;
@@ -73,6 +78,7 @@ export interface AccountHealth {
   next_check?: string;
   failures?: AccountFailures;
   action?: string;
+  model?: string;
 }
 
 const LEFT_OUT = ["banned", "exhausted", "needs_login", "waiting_for_home", "broken", "no_provider"] as const;
@@ -117,6 +123,8 @@ export interface AccountChange {
   priority?: number | null;
   weight?: number | null;
   quota_only?: boolean | null;
+  only_for?: string[] | null;
+  not_for?: string[] | null;
   disable_cooling?: boolean | null;
   spend_paid_usage?: boolean | null;
   max_concurrency?: number | null;
@@ -138,6 +146,9 @@ export interface AccountCooldown {
 }
 
 export interface AccountModel {
+  price?: import("./usageEvents").AppliedPrice;
+  price_missing?: string;
+  price_tiers?: (import("./usageEvents").PriceRates & { above_tokens: number })[];
   id: string;
   names: string[] | null;
   excluded?: boolean;
@@ -169,8 +180,11 @@ export const accountsApi = (host: Host) => ({
   accounts: () => host.call<{ accounts: Account[] }>("GET", "/accounts"),
   changeAccountRouting: (id: string, change: { priority?: number; weight?: number | null }) =>
     host.call<{ account: Account }>("PATCH", `/accounts/${one(id)}`, change),
-  setDisabled: (id: string, disabled: boolean) =>
-    host.call<{ account: Account }>("PATCH", `/accounts/${one(id)}`, { disabled }),
+  setDisabled: (id: string, disabled: boolean, until?: Date) =>
+    host.call<{ account: Account }>("PATCH", `/accounts/${one(id)}`, {
+      disabled,
+      ...(until && { disabled_until: until.toISOString() }),
+    }),
   setAccount: (id: string, change: AccountChange) =>
     host.call<{ account: Account }>("PATCH", `/accounts/${one(id)}`, change),
   refresh: (id: string) => host.call<{ account: Account }>("POST", `/accounts/${one(id)}/refresh`),

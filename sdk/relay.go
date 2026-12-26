@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/sdk/format/sse"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -77,15 +78,30 @@ func StreamFailuresAs(build func(status int, body []byte) *llm.Error) RelayOptio
 	return func(c *relayConfig) { c.failure = build }
 }
 
+// StreamReadError keeps the usage seen before a stream broke. A provider sending
+// only heartbeats has received the request, so its timeout is never retryable.
+func StreamReadError(err error, usage *llm.Usage) *llm.Error {
+	var te *timeoutError
+	if errors.As(err, &te) && te.kind == timeoutProgress {
+		return &llm.Error{Code: llm.CodeExtensionTimeout, Status: http.StatusGatewayTimeout, Scope: llm.ScopeRequest, Message: te.Error(), Usage: usage}
+	}
+	return &llm.Error{Code: llm.CodeUpstream, Message: "upstream stream broke: " + err.Error(), Scope: llm.ScopeEndpoint, Usage: usage}
+}
+
 // RelayStream reads body as SSE and sends the events dec decodes from it to send, until a
 // terminal event, the end of the body, or an error. It returns:
 //   - nil after a terminal event, or when the body ended and dec accepted that;
 //   - ctx's error when the body broke because ctx ended;
-//   - an upstream, endpoint-scoped error carrying dec's usage when the body broke otherwise;
+//   - StreamReadError with the decoder's usage when the body broke otherwise;
 //   - the error dec returns for a frame, marked with llm.MarkContextOverflow when it is the
 //     upstream refusing a prompt too long for the model, or the error dec returns at the end of
 //     the body;
 //   - an error from send, as it is.
+//
+// After it sent a terminal event it reads a body that is an io.Closer on to its end, so an
+// HTTP/1.1 connection can serve the next request: at most 64 KiB and 100 milliseconds, after which
+// it closes the body. Such a body's Close must be safe to call during a Read and make that Read
+// return, as an http.Response's body does: RelayStream waits for the Read.
 func RelayStream(ctx context.Context, body io.Reader, send EventSender, dec StreamDecoder, opts ...RelayOption) error {
 	var cfg relayConfig
 	for _, opt := range opts {
@@ -117,10 +133,11 @@ func relayFrames(ctx context.Context, body io.Reader, send EventSender, dec Stre
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return &llm.Error{Code: llm.CodeUpstream, Message: "upstream stream broke: " + err.Error(), Scope: llm.ScopeEndpoint, Usage: dec.Usage()}
+			return StreamReadError(err, dec.Usage())
 		default:
+			data := []byte(e.Data)
 			if failure != nil {
-				if status, raw := streamFailure([]byte(e.Data)); raw != nil {
+				if status, raw := streamFailure(data); raw != nil {
 					fe := failure(status, raw)
 					if fe.Usage == nil {
 						fe.Usage = dec.Usage()
@@ -128,7 +145,7 @@ func relayFrames(ctx context.Context, body io.Reader, send EventSender, dec Stre
 					return streamFailed{fe}
 				}
 			}
-			events, err = dec.Decode([]byte(e.Data))
+			events, err = dec.Decode(data)
 			if err != nil {
 				return llm.MarkContextOverflow(err)
 			}
@@ -138,6 +155,9 @@ func relayFrames(ctx context.Context, body io.Reader, send EventSender, dec Stre
 				return err
 			}
 			if ev.Terminal() {
+				if !eof {
+					readToEnd(body)
+				}
 				return nil
 			}
 		}
@@ -145,6 +165,21 @@ func relayFrames(ctx context.Context, body io.Reader, send EventSender, dec Stre
 			return nil
 		}
 	}
+}
+
+const (
+	afterEndBytes = 64 << 10
+	afterEndWait  = 100 * time.Millisecond
+)
+
+func readToEnd(body io.Reader) {
+	c, ok := body.(io.Closer)
+	if !ok {
+		return
+	}
+	late := time.AfterFunc(afterEndWait, func() { _ = c.Close() })
+	defer late.Stop()
+	_, _ = io.CopyN(io.Discard, body, afterEndBytes)
 }
 
 type streamFailed struct{ e *llm.Error }
@@ -277,6 +312,13 @@ func reportLosses(dec StreamDecoder, bodyReaches bool) {
 }
 
 func streamFailure(data []byte) (status int, body []byte) {
+	if !mayBeFailure(data) {
+		return 0, nil
+	}
+	return parsedFailure(data)
+}
+
+func parsedFailure(data []byte) (status int, body []byte) {
 	var head struct {
 		Type  string          `json:"type"`
 		Error json.RawMessage `json:"error"`
@@ -298,6 +340,27 @@ func streamFailure(data []byte) (status int, body []byte) {
 		return 0, nil
 	}
 	return failureStatus(body), body
+}
+
+func mayBeFailure(data []byte) bool {
+	var space [16]jsonscan.Member
+	members, ok := jsonscan.AppendObject(space[:0], data)
+	if !ok {
+		return true
+	}
+	typ, known := jsonscan.FieldValue(members, "type")
+	if !known {
+		return true
+	}
+	if typ == nil {
+		errValue, known := jsonscan.FieldValue(members, "error")
+		return !known || errValue != nil
+	}
+	switch string(typ) {
+	case `""`, `"error"`, `"response.failed"`:
+		return true
+	}
+	return !jsonscan.IsPlainString(typ)
 }
 
 func failureStatus(body []byte) int {

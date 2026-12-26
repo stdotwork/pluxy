@@ -69,7 +69,7 @@ func TestLocalSaysWhatToFixWhenNoOtherComputerReachesCore(t *testing.T) {
 		name, listen, state string
 		fix                 []string
 	}{
-		{"listens on loopback", "127.0.0.1:8400", management.LocalLoopback, []string{"Settings, Network", "pluxy settings set listen=0.0.0.0:8400"}},
+		{"listens on loopback", "127.0.0.1:8400", management.LocalLoopback, []string{"Settings, Access", "pluxy settings set listen=0.0.0.0:8400"}},
 		{"a public address over plain http", "203.0.113.9:7589", management.LocalNeedsHTTPS, []string{"Use HTTPS"}},
 		{"a port still to be picked", "0.0.0.0:0", management.LocalNoAddress, []string{"network"}},
 	} {

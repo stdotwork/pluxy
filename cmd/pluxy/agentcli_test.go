@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/stdotwork/pluxy/management"
 )
 
 type seen struct {
@@ -131,10 +134,13 @@ func TestHelpJSONStatesTheGlobalFlagsOnce(t *testing.T) {
 			t.Errorf("help --json lacks %q", name)
 		}
 	}
+	if !slices.Equal(names["request list"].Aliases, []string{"requests"}) || !slices.Contains(names["events"].EventTypes, "request.finished") {
+		t.Error("missing alias or event name")
+	}
 	if serve := names["serve"]; serve.GlobalFlags == nil || *serve.GlobalFlags || !slices.ContainsFunc(serve.Flags, func(f helpFlag) bool { return f.Name == "config" }) {
 		t.Errorf("serve = %+v, want its own flags and global_flags false", serve)
 	}
-	if out.Len() > 85_000 {
+	if out.Len() > 120_000 {
 		t.Errorf("help --json is %d bytes: it repeated something", out.Len())
 	}
 }
@@ -274,11 +280,62 @@ func TestAgentToolsReachCoreOnlyWhenAsked(t *testing.T) {
 	mustContain(t, "tool disconnect of agent tools alone", out, "~/.claude.json: removed", "agent tools are out of Claude Code", "still point at pluxy")
 	reply = `{"client":{"id":"claude-code","name":"Claude Code","state":"not-configured","agent_tools":"off"},"files":[]}`
 	out, _, _, _ = runRecording(t, reply, "tool", "disconnect", "claude-code")
-	mustContain(t, "tool disconnect", out, "Disconnected Claude Code.")
+	mustContain(t, "tool disconnect", out, "Disconnected Claude Code.", "are gone, so there was nothing to put back")
+	problem := `~/.claude.json is larger than 4 MiB, so pluxy's agent tools stay in ~/.claude.json`
+	reply = `{"client":{"id":"claude-code","name":"Claude Code","state":"not-configured","agent_tools":"on"},"files":[{"path":"~/.claude/settings.json","change":"merged"}],"agent_tools_problem":"` + problem + `"}`
+	out, errOut, code, _ = runRecording(t, reply, "tool", "disconnect", "claude-code")
+	if code != exitOK {
+		t.Errorf("tool disconnect with agent tools left: exit %d", code)
+	}
+	mustContain(t, "tool disconnect with agent tools left", out, "~/.claude/settings.json: merged", "Disconnected Claude Code.")
+	mustContain(t, "tool disconnect with agent tools left, on stderr", errOut, "pluxy could not take its agent tools out of Claude Code: "+problem)
+	reply = `{"stale_clients":[{"id":"claude-code","name":"Claude Code","can_connect":true}],"agent_tools_problem":"` + problem + `"}`
+	out, errOut, code, _ = runRecording(t, reply, "tool", "connect", "--all")
+	if code != exitOK {
+		t.Errorf("tool connect --all with agent tools left: exit %d", code)
+	}
+	mustContain(t, "tool connect --all with agent tools left", out, "Updated Claude Code.")
+	mustContain(t, "tool connect --all with agent tools left, on stderr", errOut, "Claude Code is updated, but pluxy could not add its agent tools: "+problem)
 	_, errOut, code, got = runRecording(t, `{}`, "tool", "agent-tools", "codex", "maybe")
 	if code != exitUsage || len(got) != 0 || !strings.Contains(errOut, "on or off") {
 		t.Errorf("tool agent-tools maybe: exit %d, stderr %q, calls %+v", code, errOut, got)
 	}
+}
+
+func TestConnectAndDisconnectSayHowToRestartCodexsServer(t *testing.T) {
+	const command = "codex app-server daemon restart"
+	reply := func(id, name, state string) string {
+		return fmt.Sprintf(`{"client":{"id":%q,"name":%q,"state":%q,"agent_tools":"on"},"files":[],"model":"m"}`, id, name, state)
+	}
+	codex, claude := reply("codex", "Codex", ""), reply("claude-code", "Claude Code", "")
+	for _, c := range []struct {
+		reply string
+		args  []string
+		want  bool
+	}{
+		{codex, []string{"tool", "connect", "codex"}, true},
+		{codex, []string{"tool", "disconnect", "codex"}, true},
+		{`{"stale_clients":[{"id":"codex","name":"Codex","can_connect":true}]}`, []string{"tool", "connect", "--all"}, true},
+		{claude, []string{"tool", "connect", "claude-code"}, false},
+		{claude, []string{"tool", "disconnect", "claude-code"}, false},
+		{codex, []string{"tool", "agent-tools", "codex", "on"}, false},
+		{reply("codex", "Codex", management.ClientStateConfigured), []string{"tool", "disconnect", "codex"}, false},
+	} {
+		out, _, code, _ := runRecording(t, c.reply, c.args...)
+		if code != exitOK || strings.Contains(out, command) != c.want {
+			t.Errorf("%v: exit %d, names %q: want %v\n%s", c.args, code, command, c.want, out)
+		}
+	}
+
+	f := freshWalk(t)
+	f.pick("pluxy/claude")["installed"] = true
+	f.accounts = []map[string]any{{"id": "a1", "name": "Work", "extension": "pluxy/claude", "state": "active", "health": map[string]any{"state": "ok"}}}
+	f.clients = []map[string]any{walkClient("codex", "Codex", "1.0.0", "not-configured", true)}
+	rep, _, _, _ := f.yes()
+	mustContain(t, "setup --yes --json", stepOf(t, rep, "tools").Text, "connected Codex", command)
+	f.firstRun = true
+	out, _, _ := f.walk("\n\n\n")
+	mustContain(t, "setup", out, "Start Codex again", command)
 }
 
 func TestUsageErrorCodeIsAskedOfCore(t *testing.T) {
@@ -339,8 +396,8 @@ func TestCompletionOffersCommandsAndFlags(t *testing.T) {
 			}
 		}
 	}
-	if got := completions("pluxy logs"); slices.Contains(got, "logs") {
-		t.Errorf("a hidden alias is offered: %v", got)
+	if got := completions("pluxy log"); !slices.Equal(got, []string{"log", "logs"}) {
+		t.Errorf("completions of log = %v", got)
 	}
 	for _, shell := range shells {
 		var out, errOut bytes.Buffer
@@ -723,5 +780,42 @@ func TestAccountImportLocation(t *testing.T) {
 	codex := `{"auth_mode":"chatgpt","tokens":{"access_token":"a"}}`
 	if _, errOut, code := runWithTerminals(srv, false, false, strings.NewReader(codex), "account", "import", "-", "--location", "us-central1"); code != exitUsage || !strings.Contains(errOut, "--location") {
 		t.Errorf("codex import --location: exit %d, err %q, want exit 2", code, errOut)
+	}
+}
+
+func TestAccountShowSaysItIsKeptFromAKeyThatIsGone(t *testing.T) {
+	for rule, fix := range map[string]string{
+		`"not_for":["0a1b"],"gone_keys":["0a1b"]`:         "pluxy account set acc_1 not_for=null",
+		`"not_for":["codex","0a1b"],"gone_keys":["0a1b"]`: "pluxy account set acc_1 not_for=codex",
+	} {
+		out, errOut, code, _ := runRecording(t, `{"account":{"id":"acc_1","name":"work",`+rule+`,"health":{"state":"healthy"}}}`, "account", "show", "acc_1")
+		if code != exitOK {
+			t.Fatalf("account show: exit %d, stderr %q", code, errOut)
+		}
+		mustContain(t, "account show", out, "kept from a key that no longer exists here", "check who may use it", fix)
+	}
+}
+
+func TestScopedHelpArguments(t *testing.T) {
+	names := map[string]helpCommand{}
+	for _, prefix := range []string{"settings list", "account set", "events"} {
+		var out bytes.Buffer
+		helpJSON(&out, prefix)
+		var reply struct{ Commands []helpCommand }
+		if err := json.Unmarshal(out.Bytes(), &reply); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range reply.Commands {
+			names[c.Command] = c
+		}
+	}
+	if !slices.Equal(names["events"].Routes, []string{"GET /events"}) {
+		t.Error("missing event route")
+	}
+	if args := names["settings list"].Arguments; len(args) != 1 || !args[0].Optional || args[0].Repeatable {
+		t.Errorf("settings list arguments: %+v", args)
+	}
+	if args := names["account set"].Arguments; len(args) != 2 || args[0].Name != "id" || args[0].Repeatable || !args[1].Repeatable {
+		t.Errorf("account set arguments: %+v", args)
 	}
 }

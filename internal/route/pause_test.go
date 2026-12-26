@@ -2,6 +2,7 @@ package route
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -57,8 +58,8 @@ func TestProviderPausedAfterFiveFailuresInARow(t *testing.T) {
 	h.failing([]string{"a", "b"}, 5, serverError)
 	h.wantAttempts("a", "b", "a", "b", "a")
 	e := wantPaused(t, h.run(h.req("m")))
-	if e.RetryAfterMS != time.Minute.Milliseconds() || !strings.Contains(e.Message, "failed 5 times in a row") || !strings.Contains(e.Message, "500") {
-		t.Errorf("paused error = %+v, want a minute and the cause", e)
+	if e.RetryAfterMS != pauseFor.Milliseconds() || !strings.Contains(e.Message, "failed 5 times in a row") || !strings.Contains(e.Message, "500") {
+		t.Errorf("paused error = %+v, want the first pause and the cause", e)
 	}
 	if len(h.attempts) != 5 {
 		t.Errorf("attempts = %v, want none while paused", h.attempts)
@@ -68,11 +69,11 @@ func TestProviderPausedAfterFiveFailuresInARow(t *testing.T) {
 	}
 	for _, id := range []string{"a", "b"} {
 		got := h.r.state.Health(Account{ID: id}, h.now, Hold{})
-		if got.State != HealthCooling || got.Until == nil || got.Until.Sub(h.now) != time.Minute || !strings.Contains(got.Why, "paused") {
-			t.Errorf("health of %s = %+v, want cooling for a minute, paused", id, got)
+		if got.State != HealthCooling || got.Until == nil || got.Until.Sub(h.now) != pauseFor || !strings.Contains(got.Why, "paused") {
+			t.Errorf("health of %s = %+v, want cooling for the first pause, paused", id, got)
 		}
 		rt := h.r.state.Runtime(Account{ID: id}, h.now)
-		if len(rt.Cooldowns) != 1 || rt.Cooldowns[0].Scope != ScopeProvider || !rt.CooldownUntil.Equal(h.now.Add(time.Minute)) {
+		if len(rt.Cooldowns) != 1 || rt.Cooldowns[0].Scope != ScopeProvider || !rt.CooldownUntil.Equal(h.now.Add(pauseFor)) {
 			t.Errorf("runtime of %s = %+v, want one provider cooldown", id, rt)
 		}
 	}
@@ -89,8 +90,8 @@ func TestAPausedProvidersAccountsAreLeftOutAsPaused(t *testing.T) {
 		t.Fatalf("routed = %+v, want both accounts left out", e.Routed)
 	}
 	for _, l := range e.Routed.LeftOut {
-		if l.State != LeftPaused || l.Until == nil || l.Until.Sub(h.now) != time.Minute {
-			t.Errorf("left out %+v, want paused for a minute", l)
+		if l.State != LeftPaused || l.Until == nil || l.Until.Sub(h.now) != pauseFor {
+			t.Errorf("left out %+v, want the first pause", l)
 		}
 	}
 }
@@ -177,7 +178,7 @@ func TestAnAnswerResetsTheCount(t *testing.T) {
 func TestAPausedProviderIsTriedAgainByOneRequest(t *testing.T) {
 	h := newHarness(t, noBlocks(Config{}), accts("a", "b")...)
 	h.failing([]string{"a", "b"}, 5, serverError)
-	h.now = h.now.Add(time.Minute)
+	h.now = h.now.Add(pauseFor)
 	var during []llm.Event
 	h.onAttempt = func(string) {
 		h.onAttempt = nil
@@ -188,12 +189,12 @@ func TestAPausedProviderIsTriedAgainByOneRequest(t *testing.T) {
 	h.run(h.req("m"))
 	wantPaused(t, during)
 	e := wantPaused(t, h.run(h.req("m")))
-	if e.RetryAfterMS != 2*time.Minute.Milliseconds() || !strings.Contains(e.Message, "failed 6 times in a row") {
-		t.Errorf("after a failed try: %+v, want two minutes and the sixth failure counted", e)
+	if e.RetryAfterMS != (2*pauseFor).Milliseconds() || !strings.Contains(e.Message, "failed 6 times in a row") {
+		t.Errorf("after a failed try: %+v, want twice the first pause and the sixth failure counted", e)
 	}
 	h.on("a", ok())
 	h.on("b", ok())
-	h.now = h.now.Add(2 * time.Minute)
+	h.now = h.now.Add(2 * pauseFor)
 	h.runOK("m")
 	h.runOK("m")
 	h.runOK("m")
@@ -276,12 +277,213 @@ func upstreamFails(t *testing.T, s *State, a *Account, now time.Time, n int, e *
 
 var upstream500 = &llm.Error{Code: llm.CodeUpstream, Status: 500, Scope: llm.ScopeEndpoint}
 
+func reserveMany(t *testing.T, s *State, a *Account, now time.Time, n int) []uint64 {
+	t.Helper()
+	seqs := make([]uint64, n)
+	for i := range seqs {
+		seq, ok := s.reserve(a, "m", now)
+		if !ok {
+			t.Fatalf("request %d of %d was refused", i+1, n)
+		}
+		seqs[i] = seq
+	}
+	return seqs
+}
+
+func TestRequestsCutTogetherCountAsOneFailure(t *testing.T) {
+	for _, n := range []int{4, 5, 30} {
+		for _, newestFirst := range []bool{false, true} {
+			s, now := NewState(), time.Unix(1_700_000_000, 0)
+			a, b := &Account{ID: "a", upstream: "x"}, &Account{ID: "b", upstream: "x", Lent: true}
+			accounts := []*Account{a, b}
+			seqs := reserveMany(t, s, a, now, n)
+			if newestFirst {
+				slices.Reverse(seqs)
+			}
+			for i, seq := range seqs {
+				counted, skipped := s.upstreamOutcome(accounts[i%2], seq, upstream500, now, defaultPauseAfter, false)
+				if counted != (i == 0) || skipped != (i > 0) {
+					t.Errorf("%d cut, newest first %v: failure %d counted %v, skipped %v; want only the first counted", n, newestFirst, i+1, counted, skipped)
+				}
+			}
+			if got := s.pauses["x"].fails; got != 1 {
+				t.Errorf("%d cut, newest first %v: counted %d failures, want 1", n, newestFirst, got)
+			}
+			upstreamFails(t, s, a, now, defaultPauseAfter-1, upstream500)
+			if _, ok := s.reserve(a, "m", now); ok {
+				t.Errorf("%d cut, newest first %v: four more failures in a row did not pause the upstream", n, newestFirst)
+			}
+		}
+	}
+}
+
+func TestConcurrentRequestsToADeadUpstreamPauseItInFiveRoundTrips(t *testing.T) {
+	const streams = 30
+	for _, tc := range []struct {
+		name string
+		step int
+	}{
+		{"all fail at once", streams},
+		{"failures spread over the round trip", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, now := NewState(), time.Unix(1_700_000_000, 0)
+			a := &Account{ID: "a", upstream: "x"}
+			flying := reserveMany(t, s, a, now, streams)
+			for failures := 0; failures <= defaultPauseAfter*streams; failures += tc.step {
+				ended := flying[:tc.step]
+				flying = flying[tc.step:]
+				for _, seq := range ended {
+					s.upstreamOutcome(a, seq, upstream500, now, defaultPauseAfter, false)
+					s.end(a, seq)
+				}
+				for range ended {
+					seq, ok := s.reserve(a, "m", now)
+					if !ok {
+						return
+					}
+					flying = append(flying, seq)
+				}
+			}
+			t.Errorf("no pause after %d round trips of %d requests", defaultPauseAfter, streams)
+		})
+	}
+}
+
+func TestAHungUpstreamPausesSoonAfterTheFirstTimeout(t *testing.T) {
+	const timeout, every = time.Minute, 200 * time.Millisecond
+	s, start := NewState(), time.Unix(1_700_000_000, 0)
+	a := &Account{ID: "a", upstream: "x"}
+	flying := reserveMany(t, s, a, start, int(timeout/every))
+	for i, seq := range flying {
+		now := start.Add(timeout + time.Duration(i)*every)
+		s.upstreamOutcome(a, seq, upstream500, now, defaultPauseAfter, false)
+		if !s.pauses["x"].until.IsZero() {
+			if took := now.Sub(start); took != timeout+(defaultPauseAfter-1)*incidentWindow {
+				t.Errorf("paused after %v, want one window between the counted timeouts", took)
+			}
+			return
+		}
+	}
+	t.Error("a minute of timeouts did not pause the upstream")
+}
+
+func TestAnIncidentSpreadOverTenSecondsDoesNotPause(t *testing.T) {
+	s, start := NewState(), time.Unix(1_700_000_000, 0)
+	a := &Account{ID: "a", upstream: "x"}
+	seqs := reserveMany(t, s, a, start, 101)
+	for i, seq := range seqs {
+		s.upstreamOutcome(a, seq, upstream500, start.Add(time.Duration(i)*100*time.Millisecond), defaultPauseAfter, false)
+	}
+	if got := s.pauses["x"].fails; got != 4 {
+		t.Errorf("counted %d failures over ten seconds, want 4", got)
+	}
+	if _, ok := s.reserve(a, "m", start.Add(10*time.Second)); !ok {
+		t.Error("connections that died over ten seconds paused the upstream")
+	}
+}
+
+func TestAFailureAtTheEndOfTheIncidentWindowCounts(t *testing.T) {
+	for _, tc := range []struct {
+		after time.Duration
+		want  int
+	}{{incidentWindow - time.Nanosecond, 1}, {incidentWindow, 2}} {
+		s, now := NewState(), time.Unix(1_700_000_000, 0)
+		a := &Account{ID: "a", upstream: "x"}
+		seqs := reserveMany(t, s, a, now, 2)
+		s.upstreamOutcome(a, seqs[0], upstream500, now, defaultPauseAfter, false)
+		s.upstreamOutcome(a, seqs[1], upstream500, now.Add(tc.after), defaultPauseAfter, false)
+		if got := s.pauses["x"].fails; got != tc.want {
+			t.Errorf("a request under way failed %v after the counted failure: counted %d, want %d", tc.after, got, tc.want)
+		}
+	}
+}
+
+func TestRetriesOfRequestsCutTogetherPauseADeadUpstream(t *testing.T) {
+	const streams, try = 30, 400 * time.Millisecond
+	h := newHarness(t, noBlocks(Config{}), accts("a")...)
+	a, start := h.account("a"), h.now
+	calls := make([]*call, streams)
+	for i := range calls {
+		calls[i] = &call{r: h.r}
+	}
+	for h.now.Sub(start) < 2*incidentWindow {
+		seqs := reserveMany(t, h.r.state, a, h.now, streams)
+		h.now = h.now.Add(try)
+		for i, c := range calls {
+			c.upstreamOutcome(a, seqs[i], upstream500)
+			h.r.state.end(a, seqs[i])
+		}
+		p := h.r.state.pauses[a.upstreamKey()]
+		if took := h.now.Sub(start); took < incidentWindow && p.fails != 1 {
+			t.Fatalf("counted %d failures after %v, want 1 while the retries are quick", p.fails, took)
+		}
+		if !p.until.IsZero() {
+			return
+		}
+	}
+	t.Errorf("%d requests retried for %v without a pause", streams, h.now.Sub(start))
+}
+
+func TestRequestsCutTogetherCountLikeOneRequestOnEveryAccount(t *testing.T) {
+	const streams = 30
+	for _, n := range []int{2, 3} {
+		h := newHarness(t, noBlocks(Config{}), accts([]string{"a", "b", "c"}[:n]...)...)
+		calls := make([]*call, streams)
+		for i := range calls {
+			calls[i] = &call{r: h.r}
+		}
+		for try := range n {
+			seqs := reserveMany(t, h.r.state, h.account("a"), h.now, streams)
+			for i, c := range calls {
+				h.now = h.now.Add(time.Millisecond)
+				c.upstreamOutcome(h.account([]string{"a", "b", "c"}[(i+try)%n]), seqs[i], upstream500)
+			}
+		}
+		if got := h.r.state.pauses[h.account("a").upstreamKey()].fails; got != n {
+			t.Errorf("%d accounts: counted %d failures, want %d, one for each account the counted request tried", n, got, n)
+		}
+	}
+}
+
+func TestARequestCutInASecondWaveAddsNothingWithItsQuickRetry(t *testing.T) {
+	h := newHarness(t, noBlocks(Config{}), accts("a", "b")...)
+	a, b := h.account("a"), h.account("b")
+	waiting := &call{r: h.r}
+	for wave := 1; wave <= 2; wave++ {
+		seqs := reserveMany(t, h.r.state, a, h.now, 2)
+		(&call{r: h.r}).upstreamOutcome(a, seqs[0], upstream500)
+		waiting.upstreamOutcome(a, seqs[1], upstream500)
+		h.now = h.now.Add(20 * time.Millisecond)
+		retry := reserveMany(t, h.r.state, b, h.now, 1)
+		waiting.upstreamOutcome(b, retry[0], upstream500)
+		if got := h.r.state.pauses[a.upstreamKey()].fails; got != wave {
+			t.Errorf("wave %d: counted %d failures, want %d, one for each wave", wave, got, wave)
+		}
+		h.now = h.now.Add(10 * time.Second)
+	}
+}
+
+func TestAnIncidentAfterAnAnswerIsCountedAnew(t *testing.T) {
+	s, now := NewState(), time.Unix(1_700_000_000, 0)
+	a := &Account{ID: "a", upstream: "x"}
+	seqs := reserveMany(t, s, a, now, 6)
+	s.upstreamOutcome(a, seqs[0], upstream500, now, defaultPauseAfter, false)
+	s.upstreamOutcome(a, seqs[1], nil, now, defaultPauseAfter, false)
+	for _, seq := range seqs[2:] {
+		s.upstreamOutcome(a, seq, upstream500, now, defaultPauseAfter, false)
+	}
+	if got := s.pauses["x"].fails; got != 1 {
+		t.Errorf("counted %d failures after the answer, want 1", got)
+	}
+}
+
 func TestACancelledProbeEndsOnTheUpstreamItWasSentTo(t *testing.T) {
 	s, now := NewState(), time.Unix(1_700_000_000, 0)
 	a, b := &Account{ID: "a", upstream: "x"}, &Account{ID: "b", upstream: "x"}
 	s.knowUpstreams([]*Account{a, b})
 	upstreamFails(t, s, a, now, 5, upstream500)
-	now = now.Add(time.Minute)
+	now = now.Add(pauseFor)
 	seq, ok := s.reserve(a, "m", now)
 	if !ok {
 		t.Fatal("no request was let through after the pause")
@@ -311,7 +513,7 @@ func TestAFailureOlderThanAnAnswerIsNotCounted(t *testing.T) {
 	older, _ := s.reserve(a, "m", now)
 	newer, _ := s.reserve(a, "m", now)
 	s.upstreamOutcome(a, newer, nil, now, 1, false)
-	if s.upstreamOutcome(a, older, upstream500, now, 1, false) {
+	if counted, _ := s.upstreamOutcome(a, older, upstream500, now, 1, false); counted {
 		t.Error("a failure older than an answer was reported as counted")
 	}
 }
@@ -336,12 +538,12 @@ func TestAProbeThatFailsAgainInItsRequestStillCounts(t *testing.T) {
 	s, now := NewState(), time.Unix(1_700_000_000, 0)
 	a := &Account{ID: "a", upstream: "x"}
 	upstreamFails(t, s, a, now, defaultPauseAfter, upstream500)
-	now = now.Add(time.Minute)
+	now = now.Add(pauseFor)
 	probe, ok := s.reserve(a, "m", now)
 	if !ok {
 		t.Fatal("no request was let through after the pause")
 	}
-	if !s.upstreamOutcome(a, probe, upstream500, now, defaultPauseAfter, true) {
+	if counted, _ := s.upstreamOutcome(a, probe, upstream500, now, defaultPauseAfter, true); !counted {
 		t.Error("the probe's failure was not counted")
 	}
 	s.end(a, probe)
@@ -355,7 +557,7 @@ func TestAProviderShowsPausedWhileItsProbeRuns(t *testing.T) {
 	a, b := &Account{ID: "a", upstream: "x"}, &Account{ID: "b", upstream: "x"}
 	s.knowUpstreams([]*Account{a, b})
 	upstreamFails(t, s, a, now, 5, upstream500)
-	now = now.Add(time.Minute)
+	now = now.Add(pauseFor)
 	if _, ok := s.reserve(a, "m", now); !ok {
 		t.Fatal("no request was let through after the pause")
 	}
@@ -417,5 +619,17 @@ func TestAPauseSharedThroughAnEndpointNamesTheProviderOfTheAccountLeftOut(t *tes
 	}
 	if e := wantPaused(t, h.run(h.req("n"))); e.Paused != "pluxy/y" {
 		t.Errorf("paused error names %q, want pluxy/y, the provider of the only account that serves n", e.Paused)
+	}
+}
+
+func TestPausesStartShortAndGrowToFiveMinutes(t *testing.T) {
+	var got []time.Duration
+	for level := range 8 {
+		got = append(got, pauseLength(level))
+	}
+	want := []time.Duration{5 * time.Second, 10 * time.Second, 20 * time.Second, 40 * time.Second, 80 * time.Second,
+		160 * time.Second, 5 * time.Minute, 5 * time.Minute}
+	if !slices.Equal(got, want) {
+		t.Errorf("pauses = %v, want %v", got, want)
 	}
 }

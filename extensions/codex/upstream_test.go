@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/extensions/codex/codextest"
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/internal/host"
-	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/format/sse"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -242,7 +242,8 @@ func TestAccountClosedMapping(t *testing.T) {
 	}{
 		{"401 account deactivated (from OmniRoute's classifier tests)", 401, `{"error":{"message":"Your account has been deactivated. Please contact support."}}`, llm.CodeAccountClosed, llm.ScopeCredential, true},
 		{"401 code account_deactivated (from OmniRoute's classifier tests)", 401, `{"error":{"code":"account_deactivated","message":"account_deactivated: this account has been disabled"}}`, llm.CodeAccountClosed, llm.ScopeCredential, true},
-		{"403 misalignment_policy_violation guard", 403, `{"error":{"message":"This request was blocked by our safety systems. Reason: Potentially unintended activity.","type":"invalid_request_error","code":"misalignment_policy_violation"}}`, llm.CodePermission, llm.ScopeCredential, true},
+		{"403 misalignment_policy_violation guard", 403, `{"error":{"message":"This request was blocked by our safety systems. Reason: Potentially unintended activity.","type":"invalid_request_error","code":"misalignment_policy_violation"}}`, llm.CodeInvalidRequest, llm.ScopeRequest, false},
+		{"400 model not in the plan", 400, `{"detail":"The 'gpt-test' model is not supported when using Codex with a ChatGPT account."}`, llm.CodePermission, llm.ScopeModel, true},
 		{"400 content_policy_violation guard", 400, `{"error":{"message":"blocked","type":"invalid_request_error","code":"content_policy_violation"}}`, llm.CodeInvalidRequest, llm.ScopeRequest, false},
 		{"402 deactivated workspace", 402, `{"detail":{"code":"deactivated_workspace"}}`, llm.CodePermission, llm.ScopeCredential, true},
 		{"402 account_deactivated code still closes the account", 402, `{"detail":{"code":"account_deactivated"}}`, llm.CodeAccountClosed, llm.ScopeCredential, true},
@@ -472,7 +473,7 @@ func TestSubAgentAndExclusionHeadersGoUpstream(t *testing.T) {
 }
 
 func TestRemoteCompactionThroughResponses(t *testing.T) {
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	srv := codextest.New(t)
 	acct := testAccount(srv, subscription(srv.IssueToken("text"), ""))
 	ext, err := host.Start(manifest, host.Options{Log: io.Discard})

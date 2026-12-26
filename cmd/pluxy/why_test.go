@@ -1,0 +1,129 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stdotwork/pluxy/internal/usage"
+	"github.com/stdotwork/pluxy/management"
+	"github.com/stdotwork/pluxy/sdk/llm"
+)
+
+func whyText(o *overview, e usage.Event, models ...string) string {
+	var b strings.Builder
+	for _, l := range o.whyLines(e, models, 90) {
+		b.WriteString(strings.TrimRight(l.plain(), " ") + "\n")
+	}
+	return b.String()
+}
+
+func TestWhyTellsTheStoryOfARequest(t *testing.T) {
+	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.Local)
+	soon := now.Add(time.Hour)
+	o := &overview{at: now, accounts: []management.Account{
+		person("work", "Work", "claude", func(a *management.Account) { a.PublicID = "acc_1" }),
+		person("home", "Home", "claude", func(a *management.Account) { a.PublicID = "acc_2" }),
+		person("old", "Old laptop", "claude", in(management.HealthNeedsLogin, management.ActionSignIn), func(a *management.Account) { a.PublicID = "acc_3" }),
+	}}
+	o.handles = namedAccounts(o.accounts)
+	for _, c := range []struct {
+		name  string
+		e     usage.Event
+		wants []string
+		never string
+	}{
+		{"a second account answered", usage.Event{Seq: 7, Model: "m", Timestamp: now, Account: "home", AccountName: "Home", Why: "round-robin",
+			Tried: []llm.Tried{{Account: "acc_1", Provider: "pluxy/claude", Result: "rate_limit", TookMS: 500}, {Account: "home", Provider: "pluxy/claude", Result: "ok"}}},
+			[]string{"✓ m was answered", "number 7", "Work", "rate limited", "Why Home", "take turns"}, "What to do"},
+		{"nobody could take it", usage.Event{Model: "m", Timestamp: now, Failed: true, Status: 429, ErrorCode: "quota", RetryAt: &soon,
+			LeftOut: []llm.LeftOut{{Account: "acc_1", State: "exhausted", Until: &soon}, {Account: "acc_3", State: "needs_login"}}},
+			[]string{"✗ m failed", "No account could take it.", "limit used up, back 11:00", "needs sign-in", "→ pluxy account login old-laptop", "in 1h"}, "Why "},
+		{"nothing serves the model", usage.Event{Model: "claude-sonet", Timestamp: now, Failed: true, Status: 404, ErrorCode: "not_found"},
+			[]string{"No account here serves claude-sonet.", "Did the tool mean claude-sonnet?", "→ pluxy models"}, "pluxy log request"},
+		{"a wrong key", usage.Event{Model: "m", Timestamp: now, Failed: true, Status: 401, ErrorCode: "auth"},
+			[]string{"refused the key", "→ pluxy keys", "→ pluxy connect"}, "provider failed"},
+	} {
+		got := whyText(o, c.e, "claude-sonnet", "gpt")
+		for _, want := range c.wants {
+			if !strings.Contains(got, want) {
+				t.Errorf("%s: no %q in\n%s", c.name, want, got)
+			}
+		}
+		if strings.Contains(got, c.never) {
+			t.Errorf("%s: %q in\n%s", c.name, c.never, got)
+		}
+	}
+}
+
+func TestWhyFindsARequestByNumberTraceOrModel(t *testing.T) {
+	events := []usage.Event{{Seq: 1, ID: "20261225-aaaaaaaa", Model: "a"}, {Seq: 2, ID: "20261225-bbbbbbbb", Model: "b", Failed: true}, {Seq: 3, ID: "20261225-cccccccc", Model: "a"}}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		out := management.UsageEventsReply{Enabled: true}
+		if !strings.HasSuffix(r.URL.Path, "/usage/events") {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		for i := len(events) - 1; i >= 0; i-- {
+			e := events[i]
+			switch {
+			case q.Get("model") != "" && q.Get("model") != e.Model, q.Get("failed") == "true" && !e.Failed, q.Get("before") == "3" && e.Seq >= 3, q.Get("before") == "2" && e.Seq >= 2, q.Get("limit") == "1" && len(out.Events) == 1:
+				continue
+			}
+			out.Events = append(out.Events, e)
+		}
+		_ = json.NewEncoder(w).Encode(out)
+	}))
+	defer srv.Close()
+	f := &peopleCore{srv: srv}
+	for said, want := range map[string]string{"": "20261225-bbbbbbbb", "2": "20261225-bbbbbbbb", "20261225-aaaaaaaa": "20261225-aaaaaaaa", "bbbbbbbb": "20261225-bbbbbbbb", "a": "20261225-cccccccc"} {
+		out, errOut, code := f.run(append([]string{"why", "--json"}, strings.Fields(said)...)...)
+		if code != exitOK || !strings.Contains(out, want) {
+			t.Errorf("why %q: exit %d, %s%s, want %s", said, code, out, errOut, want)
+		}
+	}
+	if _, errOut, code := f.run("why", "9"); code != exitNotFound || !strings.Contains(errOut, "pluxy history") {
+		t.Errorf("why 9: exit %d, %q", code, errOut)
+	}
+}
+
+func TestDoctorAndLogsWorkWithoutPluxy(t *testing.T) {
+	home := t.TempDir()
+	env := func(k string) string { return map[string]string{"PLUXY_HOME": home, "HOME": home}[k] }
+	run := func(args ...string) (string, int) {
+		var out strings.Builder
+		code := runCLIWithInput(args, strings.NewReader(""), &out, &out, env, false)
+		return out.String(), code
+	}
+	if out, code := run("doctor"); code != exitFailed || !strings.Contains(out, "pluxy setup") {
+		t.Errorf("no config: exit %d\n%s", code, out)
+	}
+	write := func(name, text string) {
+		p := filepath.Join(home, name)
+		_ = os.MkdirAll(filepath.Dir(p), 0o700)
+		if err := os.WriteFile(p, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("config.json", `{"listen": "127.0`)
+	if out, code := run("doctor"); code != exitFailed || !strings.Contains(out, "cannot read its settings") || !strings.Contains(out, "pluxy repair") {
+		t.Errorf("a damaged config: exit %d\n%s", code, out)
+	}
+	write("config.json", `{"listen": "127.0.0.1:1"}`)
+	write("logs/main.log", "[2026-12-25 10:00:00.000] [info ] all well\n[2026-12-25 10:00:01.000] [error] error: the disk is full\n")
+	out, code := run("logs", "--problems")
+	if code != exitOK || !strings.Contains(out, "not running") || !strings.Contains(out, "disk is full") || strings.Contains(out, "all well") {
+		t.Errorf("logs: exit %d\n%s", code, out)
+	}
+	var found struct{ Findings []finding }
+	out, code = run("doctor", "--json")
+	if err := json.Unmarshal([]byte(out), &found); err != nil || code != exitFailed || len(found.Findings) == 0 {
+		t.Errorf("doctor --json: exit %d, %v\n%s", code, err, out)
+	}
+}

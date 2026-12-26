@@ -80,6 +80,7 @@ func TestUpstreamError(t *testing.T) {
 			"Anthropic-Ratelimit-Unified-Status": "rejected", "Anthropic-Ratelimit-Unified-Reset": itoa(int(reset)),
 		}, `{"type":"error","error":{"type":"rate_limit_error","message":"limit reached"}}`), llm.CodeQuota, llm.ScopeCredential, true, 80 * 60 * 1000},
 		{"bad key", response(401, nil, `{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"}}`), llm.CodeAuth, llm.ScopeCredential, true, 0},
+		{"another resource whose ID holds the model's name", response(404, nil, `{"type":"error","error":{"type":"not_found_error","message":"file: file_claude-nope"}}`), llm.CodeNotFound, llm.ScopeModel, false, 0},
 		{"unknown model", response(404, nil, `{"type":"error","error":{"type":"not_found_error","message":"model: claude-nope"}}`), llm.CodeNotFound, llm.ScopeModel, true, 0},
 		{"server error", response(500, nil, `{"type":"error","error":{"type":"api_error","message":"boom"}}`), llm.CodeUpstream, llm.ScopeEndpoint, false, 0},
 		{"bad request", response(400, nil, `{"type":"error","error":{"type":"invalid_request_error","message":"bad"}}`), llm.CodeInvalidRequest, llm.ScopeRequest, false, 0},
@@ -200,6 +201,8 @@ func TestOutOfCreditMapping(t *testing.T) {
 		{"400 org disabled still closes the account", 400, `{"type":"error","error":{"type":"invalid_request_error","message":"This organization has been disabled."}}`, llm.CodeAccountClosed, llm.ScopeCredential, true},
 		{"402 account_deactivated type still closes the account", 402, `{"type":"error","error":{"type":"account_deactivated","message":"closed"}}`, llm.CodeAccountClosed, llm.ScopeCredential, true},
 		{"429 account_deactivated type still closes the account", 429, `{"type":"error","error":{"type":"account_deactivated","message":"closed"}}`, llm.CodeAccountClosed, llm.ScopeCredential, true},
+		{"429 long context without extra usage", 429, `{"type":"error","error":{"type":"rate_limit_error","message":"Extra usage is required for long context requests."}}`, llm.CodeUnsupported, llm.ScopeCredential, true},
+		{"429 long context without usage credits", 429, `{"type":"error","error":{"type":"rate_limit_error","message":"Usage credits are required for long context requests."}}`, llm.CodeUnsupported, llm.ScopeCredential, true},
 		{"400 prompt too long is not out of credit", 400, `{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 210000 tokens > 200000 maximum"}}`, llm.CodeInvalidRequest, llm.ScopeRequest, false},
 	} {
 		e := replyError(response(c.status, nil, c.body), "claude-sonnet-4-5", false)

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/sdk/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/sdk/format/internal/replysize"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -40,7 +41,7 @@ func (b *builder) searchEvent(raw json.RawMessage) (it *item, added, consumed bo
 		return nil, false, false
 	}
 	var ev claudeBlockEvent
-	if json.Unmarshal(raw, &ev) != nil {
+	if jsonscan.Unmarshal(raw, &ev) != nil {
 		return nil, false, false
 	}
 	s := &b.search
@@ -81,7 +82,7 @@ func (b *builder) searchEvent(raw json.RawMessage) (it *item, added, consumed bo
 			var in struct {
 				Query string `json:"query"`
 			}
-			_ = json.Unmarshal([]byte(it.input.String()), &in)
+			_ = jsonscan.Unmarshal([]byte(it.input.String()), &in)
 			it.query = strings.TrimSpace(in.Query)
 			it.input = strings.Builder{}
 			return nil, false, true
@@ -215,20 +216,20 @@ func searchResults(content json.RawMessage) json.RawMessage {
 		return content
 	}
 	var entries []json.RawMessage
-	if json.Unmarshal(content, &entries) != nil {
+	if jsonscan.Unmarshal(content, &entries) != nil {
 		return nil
 	}
 	out := []json.RawMessage{}
 	for _, e := range entries {
 		m := rawjson.Object(e)
 		var typ, url string
-		_ = json.Unmarshal(m["type"], &typ)
-		_ = json.Unmarshal(m["url"], &url)
+		_ = jsonscan.Unmarshal(m["type"], &typ)
+		_ = jsonscan.Unmarshal(m["url"], &url)
 		if typ == "web_search_tool_result_error" || strings.TrimSpace(url) != "" {
 			out = append(out, e)
 		}
 	}
-	b, _ := json.Marshal(out)
+	b, _ := jsonscan.Marshal(out)
 	return b
 }
 
@@ -236,5 +237,5 @@ func isBlockStart(raw json.RawMessage) bool {
 	var ev struct {
 		Type string `json:"type"`
 	}
-	return json.Unmarshal(raw, &ev) == nil && ev.Type == "content_block_start"
+	return jsonscan.Unmarshal(raw, &ev) == nil && ev.Type == "content_block_start"
 }

@@ -140,3 +140,16 @@ test("a page's time is a <time> with the machine's time and the exact local time
   expect(renderToString(when(1580702706, "exact") as VNode)).toContain('datetime="2020-02-03T04:05:06.000Z"');
   for (const none of [undefined, 0, "", "not a date"]) expect(when(none)).toBeUndefined();
 });
+
+test("times follow the computer to another time zone while the page stays open", () => {
+  const noon = Date.UTC(2026, 5, 1, 12);
+  try {
+    expect(formatTime(noon, "clock", "en-GB")).toBe("12:00");
+    process.env.TZ = "Asia/Tokyo";
+    expect(formatTime(noon, "clock", "en-GB")).toBe("21:00");
+    expect(formatTime(noon, "clock", "en-US")).toContain("9:00");
+  } finally {
+    process.env.TZ = "UTC";
+  }
+  expect(formatTime(noon, "clock", "en-GB")).toBe("12:00");
+});

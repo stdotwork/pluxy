@@ -12,12 +12,13 @@ public_key=''
 service=ask
 assume_yes=0
 work=''
+previous=''
 
 usage() {
   cat <<'EOF'
 Install pluxy for your user on Linux or macOS, with no administrator rights.
 
-usage: install.sh [options]
+usage: sh install.sh [options]
 
   --version <version>   install X.Y.Z or X.Y.Z-suffix without the leading v (default: the release marked latest)
   --bin-dir <folder>    where the pluxy command is linked (default: $XDG_BIN_HOME, else ~/.local/bin)
@@ -47,7 +48,7 @@ die() {
 
 usage_error() {
   warn "$*"
-  warn "run install.sh --help for the options"
+  warn "run sh install.sh --help for the options"
   exit 2
 }
 
@@ -283,26 +284,51 @@ write_receipt() {
     "$version" "$os" "$arch" "$install_dir" "$install_dir/pluxy" "$bin_dir/pluxy" "$files" >"$folder/install.json"
 }
 
+restore_previous() {
+  if [ -n "$previous" ] && { [ -e "$previous" ] || [ -L "$previous" ]; }; then
+    if [ -e "$install_dir" ] || [ -L "$install_dir" ] || ! mv "$previous" "$install_dir"; then
+      warn "the earlier install is in $previous"
+    fi
+    previous=''
+  fi
+}
+
+check_contents() {
+  [ -d "$install_dir" ] || return 0
+  [ -r "$install_dir" ] || die "cannot check the files in $install_dir: nothing was installed"
+  for entry in "$install_dir"/* "$install_dir"/.[!.]* "$install_dir"/..?*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    case ${entry##*/} in
+      pluxy | install.json | THIRD_PARTY_NOTICES.md | .pluxy-pending.json) [ -f "$entry" ] && continue ;;
+      bundled) [ -f "$entry/index.json" ] && continue ;;
+      previous) [ -f "$entry/pluxy" ] && continue ;;
+    esac
+    die "updating would delete $entry. Move it outside $install_dir and run the installer again. Nothing was changed."
+  done
+}
+
 put_in_place() {
-  staging=$data_dir/.pluxy-core.new.$$
-  rm -rf "$staging"
+  check_contents
+  swap=$(mktemp -d "$data_dir/.pluxy-core.XXXXXX")
+  staging=$swap/new
   mv "$unpacked" "$staging"
   write_receipt "$staging"
-  previous=''
   if [ -e "$install_dir" ]; then
-    previous=$install_dir.old.$$
+    previous=$swap/previous
     mv "$install_dir" "$previous"
   fi
   if ! mv "$staging" "$install_dir"; then
-    if [ -n "$previous" ]; then
-      mv "$previous" "$install_dir" || warn "the earlier install is in $previous"
-    fi
+    restore_previous
     die "could not put the new files in $install_dir"
+  fi
+  if [ ! -L "$bin_dir/pluxy" ]; then
+    ln -s "$install_dir/pluxy" "$bin_dir/pluxy"
   fi
   if [ -n "$previous" ]; then
     rm -rf "$previous"
+    previous=''
   fi
-  ln -sfn "$install_dir/pluxy" "$bin_dir/pluxy"
+  rmdir "$swap"
 }
 
 want_service() {
@@ -348,7 +374,7 @@ main() {
   check_link
 
   work=$(mktemp -d "${TMPDIR:-/tmp}/pluxy-install.XXXXXX")
-  trap 'rm -rf "$work"' EXIT
+  trap 'restore_previous; rm -rf "$work"' EXIT
   trap 'exit 130' INT
   trap 'exit 143' TERM HUP
 
@@ -411,15 +437,25 @@ main() {
     printf 'pluxy runs as a background service: restart it to use this version with pluxy service restart\n'
   fi
 
-  case ":$PATH:" in
-    *":$bin_dir:"*) next=pluxy ;;
-    *)
-      next=$bin_dir/pluxy
-      printf '\n%s is not on your PATH. To add it, put this line in your shell startup file (this script changes none):\n' "$bin_dir"
-      # shellcheck disable=SC2016
-      printf '  export PATH="%s:$PATH"\n' "$bin_dir"
-      ;;
-  esac
+  found=$(command -v pluxy || true)
+  if [ "$found" = "$bin_dir/pluxy" ]; then
+    next=pluxy
+  else
+    quoted_bin=$(printf '%s\n' "$bin_dir" | sed "s/'/'\\\\''/g")
+    next="'$quoted_bin/pluxy'"
+    if [ -n "$found" ]; then
+      printf '\nThe pluxy command still runs %s. Use the full path below for this install.\n' "$found"
+    else
+      printf '\n%s is not on your PATH.\n' "$bin_dir"
+    fi
+    case $bin_dir in
+      *:*) printf 'A folder with a colon in its name cannot go on PATH. Use the full path below.\n' ;;
+      *)
+        printf 'To use this pluxy in new terminals, add this line to your shell startup file (this script changes none):\n'
+        printf "  export PATH='%s':\"\$PATH\"\n" "$quoted_bin"
+        ;;
+    esac
+  fi
   printf '\nNext: run  %s setup\n' "$next"
   exit "$status"
 }

@@ -103,6 +103,94 @@ func homePackage(id string, enabled bool) link.HomePackage {
 	return link.HomePackage{ID: id, Enabled: enabled}
 }
 
+func TestAPersonOnALinkedDeviceCanInstallAnExtensionTheHomeRunsAndTheDeviceLacks(t *testing.T) {
+	c := restartLinked(t, startBundledDevice(t, "acme/themes", "acme/off"), homePackage("acme/themes", true), homePackage("acme/off", false))
+	if v, err := c.Install(context.Background(), InstallRequest{ID: "acme/themes", Registry: "bundled", Enable: true}); err != nil || !v.Enabled {
+		t.Errorf("installing what the home runs = %+v, %v; want it installed and on", v, err)
+	}
+	var refused *homePackageError
+	if _, err := c.Install(context.Background(), InstallRequest{ID: "acme/off", Registry: "bundled", Enable: true}); !errors.As(err, &refused) {
+		t.Errorf("installing what the home has turned off = %v, want it left to the home", err)
+	}
+}
+
+func linkedDeviceRunningTheHomesThemes(t *testing.T) *Core {
+	t.Helper()
+	c := restartLinked(t, startBundledDevice(t, "acme/themes"), homePackage("acme/themes", true))
+	waitUntil(t, "the device installed your home's extension by itself", func() bool { return c.cur.Load().pkgs["acme/themes"].Enabled })
+	return c
+}
+
+func commitThemes(t *testing.T, c *Core, req InstallRequest, checkHome bool, alter func(*packages.Staged)) (PackageView, error) {
+	t.Helper()
+	staged, err := c.fetch(context.Background(), packages.Request{Source: packages.Source{Kind: packages.SourceRegistry, Registry: "bundled", ID: "acme/themes"}, Trial: req.Trial})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if alter != nil {
+		alter(staged)
+	}
+	return c.commit(staged, req, checkHome)
+}
+
+func TestInstallingWhatTheDeviceJustInstalledForItsHomeSucceedsAndChangesNothing(t *testing.T) {
+	c := linkedDeviceRunningTheHomesThemes(t)
+	before := c.cur.Load()
+	v, err := c.Install(context.Background(), InstallRequest{ID: "acme/themes", Registry: "bundled", Enable: true})
+	if err != nil || !v.Enabled || v.Version != "1.0.0" {
+		t.Errorf("installing what the device just installed = %+v, %v; want it installed and on", v, err)
+	}
+	c.pkgOps.Lock()
+	defer c.pkgOps.Unlock()
+	otherTrust := func(s *packages.Staged) { s.Tier, s.Signer = packages.TierUnverified, "someone" }
+	if _, err := commitThemes(t, c, InstallRequest{Enable: true}, true, otherTrust); err != nil {
+		t.Errorf("installing the same copy with another trust = %v, want it done as it is", err)
+	}
+	if c.cur.Load() != before {
+		t.Error("a person's install of what the device already has changed its state")
+	}
+	if _, err := commitThemes(t, c, InstallRequest{Enable: true}, false, otherTrust); err != nil {
+		t.Errorf("installing the same copy for the home = %v", err)
+	}
+	if p := c.cur.Load().pkgs["acme/themes"]; p.Signer != "someone" {
+		t.Errorf("installing for the home recorded the signer %q, want the new one", p.Signer)
+	}
+}
+
+func TestAPersonsInstallThatWouldChangeTheHomesExtensionIsRefused(t *testing.T) {
+	c := linkedDeviceRunningTheHomesThemes(t)
+	c.pkgOps.Lock()
+	defer c.pkgOps.Unlock()
+	refused := func(t *testing.T, req InstallRequest, alter func(*packages.Staged)) {
+		t.Helper()
+		before := c.cur.Load()
+		var held *homePackageError
+		if _, err := commitThemes(t, c, req, true, alter); !errors.As(err, &held) {
+			t.Errorf("the install = %v, want it left to the home", err)
+		}
+		if c.cur.Load() != before {
+			t.Error("the refused install changed the device's state")
+		}
+	}
+	for name, tc := range map[string]struct {
+		req   InstallRequest
+		alter func(*packages.Staged)
+	}{
+		"another version":                 {alter: func(s *packages.Staged) { s.Version = "2.0.0" }},
+		"the same version, other files":   {alter: func(s *packages.Staged) { s.SHA256 = strings.Repeat("0", 64) }},
+		"another source":                  {alter: func(s *packages.Staged) { s.Source.Registry, s.Registry = "other", "other" }},
+		"a trial":                         {req: InstallRequest{Trial: true}},
+		"the same copy, asked to replace": {req: InstallRequest{Replace: true}},
+	} {
+		tc.req.Enable = true
+		t.Run(name, func(t *testing.T) { refused(t, tc.req, tc.alter) })
+	}
+	if _, err := c.setEnabled("acme/themes", false); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("installed but turned off", func(t *testing.T) { refused(t, InstallRequest{Enable: true}, nil) })
+}
+
 func TestSetupOnALinkedDeviceLeavesTheHomesExtensionsToTheHome(t *testing.T) {
 	device := startBundledDevice(t, "acme/themes", "acme/other", "acme/running")
 	installBundled(t, device, "acme/running", true)
@@ -169,6 +257,34 @@ func TestDisconnectingAToolOnALinkedDeviceKeepsTheHomesAddOn(t *testing.T) {
 	}
 }
 
+func TestAHomeThatDisconnectsItsToolLeavesTheDevicesAddOnOn(t *testing.T) {
+	addon := clientPackages["claude-code"]
+	device := startBundledDevice(t, addon, "acme/themes")
+	installBundled(t, device, addon, true)
+	installBundled(t, device, "acme/themes", true)
+	device.Stop()
+	device.opts.SafeMode = true
+	c := restartLinked(t, device, homePackage(addon, true), homePackage("acme/themes", true))
+	follow := func(home map[string]link.HomePackage) (addonOn, themesOn bool) {
+		c.lentProviders.followHome(c.cur.Load(), home, true)
+		pkgs := c.cur.Load().pkgs
+		return pkgs[addon].Enabled, pkgs["acme/themes"].Enabled
+	}
+	both := map[string]link.HomePackage{addon: homePackage(addon, true), "acme/themes": homePackage("acme/themes", true)}
+	if a, th := follow(both); !a || !th {
+		t.Fatalf("with both on at the home: add-on %v, themes %v", a, th)
+	}
+	if a, th := follow(map[string]link.HomePackage{}); !a || th {
+		t.Errorf("once the home has neither: add-on on %v, themes on %v; want the tool on this computer to keep its add-on and the themes off", a, th)
+	}
+	if a, _ := follow(both); !a {
+		t.Fatal("the add-on is off")
+	}
+	if a, _ := follow(map[string]link.HomePackage{addon: homePackage(addon, false)}); a {
+		t.Error("the home turned the add-on off, and the device left it on")
+	}
+}
+
 func connectedWithItsAddOn(t *testing.T, then func(h http.Handler)) (*Core, string, string) {
 	t.Helper()
 	home := connectHome(t)
@@ -192,7 +308,7 @@ func connectedWithItsAddOn(t *testing.T, then func(h http.Handler)) (*Core, stri
 
 func TestDisconnectingAToolWhoseAddOnIsTurnedOffStillPutsItsFilesBack(t *testing.T) {
 	addon := clientPackages["claude-code"]
-	for name, linked := range map[string]bool{"on its own": false, "linked, off on the home": true} {
+	for name, linked := range map[string]bool{"on its own": false, "linked, off on your home": true} {
 		t.Run(name, func(t *testing.T) {
 			c, settings, original := connectedWithItsAddOn(t, func(h http.Handler) {
 				if rec := manageCall(t, h, http.MethodPost, "/packages/pluxy/claude-code/disable", ""); rec.Code != http.StatusOK {
@@ -250,7 +366,7 @@ func TestDisconnectingAToolWhoseAddOnTheHomeHasAndTheDeviceLacksSaysWhatToDo(t *
 
 func TestTakingAToolsAgentToolsOutWhoseAddOnIsTurnedOffStillWorks(t *testing.T) {
 	addon := clientPackages["claude-code"]
-	for name, linked := range map[string]bool{"on its own": false, "linked, off on the home": true} {
+	for name, linked := range map[string]bool{"on its own": false, "linked, off on your home": true} {
 		t.Run(name, func(t *testing.T) {
 			c, settings, _ := connectedWithItsAddOn(t, func(h http.Handler) {
 				if rec := manageCall(t, h, http.MethodPost, "/packages/pluxy/claude-code/disable", ""); rec.Code != http.StatusOK {
@@ -320,13 +436,13 @@ func TestARevokedAddOnSaysWhatAPersonCanDoWhereItsHomeManagesIt(t *testing.T) {
 		want, deny []string
 	}{
 		{name: "on its own", want: []string{"update it to "}, deny: []string{"managed on your home"}},
-		{name: "the home runs the same version", linked: true, homeRuns: "0.1.0",
-			want: []string{"managed on your home " + atticName, "this device cannot update it itself", "pluxy ext update " + addon + " there", "installs the version the home runs"},
+		{name: "your home runs the same version", linked: true, homeRuns: "0.1.0",
+			want: []string{"managed on your home " + atticName, "this device cannot update it itself", "pluxy ext update " + addon + " there", "installs the version your home runs"},
 			deny: []string{"update it to ", "ext remove", "unpin"}},
-		{name: "the home runs another version", linked: true, homeRuns: "0.2.0",
-			want: []string{"managed on your home " + atticName, "the home runs 0.2.0", "once a registry this device uses offers it"},
+		{name: "your home runs another version", linked: true, homeRuns: "0.2.0",
+			want: []string{"managed on your home " + atticName, "your home runs 0.2.0", "once a registry this device uses offers it"},
 			deny: []string{"update it to ", "ext remove", "unpin", "pluxy ext update"}},
-		{name: "the home does not say which version", linked: true, homeRuns: "",
+		{name: "your home does not say which version", linked: true, homeRuns: "",
 			want: []string{"managed on your home " + atticName, "has not told this device which version it runs", "pluxy ext remove " + addon + " there"},
 			deny: []string{"update it to ", "unpin"}},
 		{name: "pinned here", linked: true, homeRuns: "0.1.0", pinned: true,
@@ -338,11 +454,11 @@ func TestARevokedAddOnSaysWhatAPersonCanDoWhereItsHomeManagesIt(t *testing.T) {
 			c, _, _ := connectedWithItsAddOn(t, func(h http.Handler) {})
 			c.pkgOps.Lock()
 			c.reloading.Lock()
-			err := c.transact(true, "revoking", func(st packages.State) {
+			err := c.changePackages("revoking", func(st packages.State) {
 				p := st[addon]
 				p.Enabled, p.Revoked, p.Pinned = false, whyRevoked, tc.pinned
 				st[addon] = p
-			}, nil, nil)
+			}, nil)
 			c.reloading.Unlock()
 			c.pkgOps.Unlock()
 			if err != nil {

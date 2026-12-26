@@ -173,11 +173,12 @@ func TestWebSocketRequestsListsTheTurnByTheClientsTrace(t *testing.T) {
 }
 
 func TestWebSocketMergedConversationOverTheLimitIsRefused(t *testing.T) {
+	t.Parallel()
 	core := startWSTraceCore(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	c, _ := core.dial(t, ctx)
-	big := []any{map[string]any{"role": "user", "content": strings.Repeat("x", 13<<20)}}
+	big := []any{map[string]any{"role": "user", "content": strings.Repeat("x", MaxRequestBody/2+1<<20)}}
 	if got := sendTurn(t, ctx, c, map[string]any{"type": "response.create", "model": "gpt-test", "input": big}); isErrorMessage(got) {
 		t.Fatalf("first turn: %s", got)
 	}
@@ -194,6 +195,7 @@ func TestWebSocketMergedConversationOverTheLimitIsRefused(t *testing.T) {
 }
 
 func TestWebSocketReaderKeepsReadingWhileALargeTurnRuns(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{})
 	defer close(release)
 	started := make(chan struct{}, 2)
@@ -246,6 +248,7 @@ func TestWebSocketReaderKeepsReadingWhileALargeTurnRuns(t *testing.T) {
 }
 
 func TestWebSocketQueueHoldsAtMostTheBodyLimit(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	s := &wsSocket{ctx: ctx, room: make(chan struct{}, 1)}

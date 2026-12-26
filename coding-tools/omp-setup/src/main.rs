@@ -223,7 +223,7 @@ impl Handler for Omp {
         let input = &call.input;
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
-            if let Some(r) = backup_call(call, &tx, SET, &|_, b| YAML.leaves(b)) {
+            if let Some(r) = backup_call(call, &tx, SET, &YAML.merge()) {
                 return r;
             }
         }
@@ -232,7 +232,7 @@ impl Handler for Omp {
                 let sels = selections(input, &env)?;
                 let tx = Transactions::new(call, data_dir()?);
                 let (mut v, [models, config]) = pinned_read(CHANGED, || {
-                    let v = tx.preview(SET, &sels)?;
+                    let v = tx.preview(SET, &sels, &YAML.merge())?;
                     let (_, a) = Target::resolve(&sels[0])?.read_now()?;
                     let (_, b) = Target::resolve(&sels[1])?.read_now()?;
                     Ok((v, [a, b]))

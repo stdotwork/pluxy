@@ -170,6 +170,46 @@ const pickRadio = async (root: FakeNode, value: string) => {
 
 const snippet = (root: FakeNode) => all(root, "pre")[0]?.textContent ?? "";
 
+const exampleTabs = (root: FakeNode) => {
+  const found = descend(root).find(
+    (n) => attribute(n, "role") === "tablist" && attribute(n, "aria-label") === "Examples",
+  );
+  if (!found) throw new Error("no Examples tablist");
+  return found;
+};
+
+const pickTab = async (root: FakeNode, value: string) => {
+  const tab = descend(exampleTabs(root)).find(
+    (n) => attribute(n, "role") === "tab" && attribute(n, "data-value") === value,
+  );
+  if (!tab) throw new Error(`no tab "${value}"`);
+  await click(tab);
+  expect(attribute(tab, "aria-selected")).toBe("true");
+  const panel = all(root, "pre")[0] as FakeNode;
+  expect(attribute(panel, "role")).toBe("tabpanel");
+  expect(attribute(tab, "aria-controls")).toBe(attribute(panel, "id"));
+};
+
+const shellGroup = (root: FakeNode) =>
+  all(root, "fieldset").find((f) => all(f, "legend")[0]?.textContent === "Shell");
+
+const keyPickers = (root: FakeNode) =>
+  all(root, "button").filter(
+    (b) => attribute(b, "role") === "combobox" && attribute(b, "aria-label") === "A key you have",
+  );
+
+const pickKey = async (root: FakeNode, name: string) => {
+  const combo = keyPickers(root)[0];
+  if (!combo) throw new Error("no key picker");
+  await click(combo);
+  const option = all(root, "div").find(
+    (d) => attribute(d, "role") === "option" && d.textContent.startsWith(name),
+  );
+  if (!option) throw new Error(`no key option "${name}"`);
+  await click(option);
+  expect(combo.textContent).toContain(name);
+};
+
 test("#/tools/other routes to another-tool under Tools, and #/tools/claude-code routes to tool", () => {
   const nav = buildNav(corePages());
   const other = routeOf(nav, "#/tools/other");
@@ -186,11 +226,12 @@ test("#/tools/other routes to another-tool under Tools, and #/tools/claude-code 
   }
 });
 
-test("shows address per API, local vs network reach line, and link to Settings â€º Network", async () => {
+test("shows address per API, local vs network reach line", async () => {
   const local = await open(world({ address: "http://127.0.0.1:8317/", reachableFromNetwork: false }));
   const card = byPart(local.root, "connection-card")[0] as FakeNode;
   expect(all(card, "code")[0]?.textContent).toBe("http://127.0.0.1:8317/v1");
   expect(local.root.textContent).toContain("Only programs on this computer can reach it.");
+  expect(local.root.textContent).not.toContain("firewall");
 
   await pickRadio(card, "claude");
   expect(all(card, "code")[0]?.textContent).toBe("http://127.0.0.1:8317");
@@ -198,17 +239,36 @@ test("shows address per API, local vs network reach line, and link to Settings â
   await pickRadio(card, "gemini");
   expect(all(card, "code")[0]?.textContent).toBe("http://127.0.0.1:8317");
 
-  const systemLink = all(local.root, "a").find((a) => a.textContent.includes("Addresses for other programs"));
-  expect(systemLink && attribute(systemLink, "href")).toBe("#/settings/network");
   const toolsLink = all(local.root, "a").find((a) => a.textContent.trim() === "Back to Tools");
   expect(toolsLink && attribute(toolsLink, "href")).toBe("#/tools");
 
-  const net = await open(world({ address: "http://127.0.0.1:8317", reachableFromNetwork: true }));
-  expect(net.root.textContent).toContain("Other computers on your network can reach it too.");
+  const net = await open(
+    world({ listen: "0.0.0.0:7589", address: "http://127.0.0.1:7589", reachableFromNetwork: true }),
+  );
+  expect(net.root.textContent).not.toContain("Other computers on your network can reach it too.");
+  expect(net.root.textContent).toContain("Check Access for an address to try from another computer.");
+  const remoteLink = all(net.root, "a").find((a) => a.textContent === "Access");
+  expect(remoteLink && attribute(remoteLink, "href")).toBe("#/settings/access");
+  expect(net.root.textContent).toContain("A firewall or your network settings may block the connection.");
 
-  const remote = await open(world({ address: "https://pluxy.example.com", reachableFromNetwork: true }));
+  const remote = await open(
+    world({ listen: "0.0.0.0:7589", address: "https://pluxy.example.com", reachableFromNetwork: true }),
+  );
   expect(remote.root.textContent).not.toContain("Only programs on this computer can reach it.");
   expect(remote.root.textContent).not.toContain("Other computers on your network can reach it too.");
+  expect(remote.root.textContent).not.toContain("Check Access");
+  expect(remote.root.textContent).not.toContain("firewall");
+});
+
+test("opened at every address, it gives this computer's own in the base URL and the examples", async () => {
+  for (const [address, own] of [
+    ["http://0.0.0.0:7589", "http://127.0.0.1:7589"],
+    ["http://[::]:7589", "http://[::1]:7589"],
+  ]) {
+    const m = await open(world({ listen: "0.0.0.0:7589", address }));
+    expect(all(m.root, "code")[0]?.textContent).toBe(`${own}/v1`);
+    expect(snippet(m.root)).toContain(`export OPENAI_BASE_URL=${own}/v1`);
+  }
 });
 
 test("shows placeholder before a key is chosen, and Make a key fills every example", async () => {
@@ -223,6 +283,8 @@ test("shows placeholder before a key is chosen, and Make a key fills every examp
     "export OPENAI_BASE_URL=http://127.0.0.1:8317/v1\nexport OPENAI_API_KEY=<your pluxy key>",
   );
 
+  const example = () => byPart(m.root, "another-tool-example")[0] as FakeNode;
+  expect(example().textContent).not.toContain("Copy");
   const nameInput = all(m.root, "input").find((n) => attribute(n, "type") === "text") as FakeNode;
   await act(async () => {
     nameInput.value = "Gemini CLI on my laptop";
@@ -243,22 +305,18 @@ test("shows placeholder before a key is chosen, and Make a key fills every examp
     "export OPENAI_BASE_URL=http://127.0.0.1:8317/v1\nexport OPENAI_API_KEY=sk-pluxy-secret-4242",
   );
 
-  const examplesSection = byPart(m.root, "another-tool-page")[0] as FakeNode;
-  const exampleTabs = descend(examplesSection).find(
-    (n) => attribute(n, "role") === "radiogroup" && attribute(n, "aria-label") === "Examples",
-  ) as FakeNode;
-
-  await pickRadio(exampleTabs, "gemini");
+  expect(button(example(), "Copy")).toBeDefined();
+  await pickTab(m.root, "gemini");
   expect(snippet(m.root)).toBe(
     "export GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:8317\nexport GEMINI_API_KEY=sk-pluxy-secret-4242",
   );
 
-  await pickRadio(exampleTabs, "claude");
+  await pickTab(m.root, "claude");
   expect(snippet(m.root)).toBe(
     "export ANTHROPIC_BASE_URL=http://127.0.0.1:8317\nexport ANTHROPIC_AUTH_TOKEN=sk-pluxy-secret-4242",
   );
 
-  await pickRadio(exampleTabs, "curl");
+  await pickTab(m.root, "curl");
   expect(snippet(m.root)).toContain("curl http://127.0.0.1:8317/v1/chat/completions");
   expect(snippet(m.root)).toContain('Authorization: Bearer sk-pluxy-secret-4242"');
   expect(snippet(m.root)).toContain('"model": "claude-sonnet-4"');
@@ -277,12 +335,8 @@ test("choosing an existing key reveals only after pressing Show it in the exampl
   });
   const m = await open(w);
 
-  const select = all(m.root, "select")[0] as FakeNode;
-  await act(async () => {
-    select.value = "key-b";
-    select.dispatchEvent(new Event("change"));
-  });
-  await settle();
+  expect(keyPickers(m.root)[0]?.textContent).toContain("First");
+  await pickKey(m.root, "Second");
 
   expect(w.calls.filter((c) => c.path.endsWith("/reveal"))).toHaveLength(0);
   expect(snippet(m.root)).toContain("<your pluxy key>");
@@ -309,18 +363,14 @@ test("curl uses the first served model by name, and <model-id> with note when no
   const withModels = await open(
     world({ models: [model("o3-mini"), model("claude-opus-4"), model("gpt-4.1")] }),
   );
-  const tabs1 = descend(withModels.root).find(
-    (n) => attribute(n, "role") === "radiogroup" && attribute(n, "aria-label") === "Examples",
-  ) as FakeNode;
-  await pickRadio(tabs1, "curl");
+  expect(all(withModels.root, "code").map((c) => c.textContent)).toContain("claude-opus-4");
+  await pickTab(withModels.root, "curl");
   expect(snippet(withModels.root)).toContain('"model": "claude-opus-4"');
   expect(withModels.root.textContent).not.toContain("pluxy serves no models yet.");
 
   const empty = await open(world({ models: [] }));
-  const tabs2 = descend(empty.root).find(
-    (n) => attribute(n, "role") === "radiogroup" && attribute(n, "aria-label") === "Examples",
-  ) as FakeNode;
-  await pickRadio(tabs2, "curl");
+  expect(empty.root.textContent).toContain("Add an account");
+  await pickTab(empty.root, "curl");
   expect(snippet(empty.root)).toContain('"model": "<model-id>"');
   expect(empty.root.textContent).toContain("pluxy serves no models yet.");
 });
@@ -360,7 +410,7 @@ test("a models list pluxy could not read says so instead of saying pluxy serves 
   const failing = new Set(["/models"]);
   const w = world({ failing });
   const { root } = await open(w);
-  await pickRadio(root, "curl");
+  await pickTab(root, "curl");
   expect(root.textContent).not.toContain("pluxy serves no models yet.");
   expect(alerts(root)).toEqual([
     "Could not read the models pluxy serves, so the example has no model name. /models could not be read Try again",
@@ -378,17 +428,17 @@ test("a key list pluxy could not read says so beside the key controls, and Try a
   const w = world({ failing, keys: [{ id: "k1", masked: "sk-***01", label: "Laptop" }] });
   const { root } = await open(w);
   expect(alerts(root)).toEqual(["Could not read your keys. /client-keys could not be read Try again"]);
-  expect(all(root, "select")).toHaveLength(0);
+  expect(keyPickers(root)).toHaveLength(0);
 
   failing.delete("/client-keys");
   await click(button(root, "Try again"));
   expect(alerts(root)).toEqual([]);
-  expect(all(root, "select")).toHaveLength(1);
+  expect(keyPickers(root)).toHaveLength(1);
 });
 
 test("a models list that reads as empty still says pluxy serves no models yet", async () => {
   const { root } = await open(world({ models: [] }));
-  await pickRadio(root, "curl");
+  await pickTab(root, "curl");
   expect(root.textContent).toContain("pluxy serves no models yet.");
   expect(alerts(root)).toEqual([]);
 });
@@ -404,18 +454,14 @@ test("on a core that runs on Windows the examples are for PowerShell, with Comma
   );
   expect(snippet(m.root)).not.toContain("export");
 
-  const shells = descend(m.root).find(
-    (n) => attribute(n, "role") === "radiogroup" && attribute(n, "aria-label") === "Shell",
-  ) as FakeNode;
+  const shells = shellGroup(m.root) as FakeNode;
+  expect(shells).toBeDefined();
   await pickRadio(shells, "cmd");
   expect(snippet(m.root)).toBe(
     'set "OPENAI_BASE_URL=http://127.0.0.1:8317/v1"\nset "OPENAI_API_KEY=<your pluxy key>"',
   );
 
-  const tabs = descend(m.root).find(
-    (n) => attribute(n, "role") === "radiogroup" && attribute(n, "aria-label") === "Examples",
-  ) as FakeNode;
-  await pickRadio(tabs, "curl");
+  await pickTab(m.root, "curl");
   expect(snippet(m.root)).toContain("curl.exe http://127.0.0.1:8317/v1/chat/completions ^");
   expect(snippet(m.root)).toContain('-d "{\\"model\\": \\"claude-sonnet-4\\"');
   await pickRadio(shells, "powershell");
@@ -426,9 +472,67 @@ test("on a core that runs on Windows the examples are for PowerShell, with Comma
 
 test("a core that does not run on Windows has no shell choice", async () => {
   const m = await open(world({ os: "linux" }));
-  const shells = descend(m.root).find(
-    (n) => attribute(n, "role") === "radiogroup" && attribute(n, "aria-label") === "Shell",
-  );
-  expect(shells).toBeUndefined();
+  expect(shellGroup(m.root)).toBeUndefined();
   expect(snippet(m.root)).toContain("export OPENAI_BASE_URL=");
+});
+
+test("the blanks a person must fill are marked, and the key chip names the key the examples hold", async () => {
+  const w = world({
+    keys: [{ id: "key-a", masked: "sk-***11", label: "Laptop" }],
+    revealed: { "key-a": "sk-existing-1111" },
+  });
+  const m = await open(w);
+  const blanks = () => all(m.root, "mark").map((n) => n.textContent);
+  const chip = () =>
+    descend(m.root).find((n) => attribute(n, "title") === "The key in the examples") as FakeNode;
+
+  expect(blanks()).toEqual(["<your pluxy key>"]);
+  expect(chip().textContent).toBe("The key in the examples: Make or choose a key above");
+  expect(attribute(chip(), "data-state")).toBe("none");
+
+  await pickTab(m.root, "curl");
+  expect(blanks()).toEqual(["<your pluxy key>"]);
+
+  await click(button(m.root, "Show it in the examples"));
+  expect(blanks()).toEqual([]);
+  expect(chip().textContent).toBe("The key in the examples: Laptop");
+  expect(attribute(chip(), "data-state")).toBe("set");
+  expect(snippet(m.root)).toContain("Bearer sk-existing-1111");
+});
+
+test("arrow keys move between the example tabs and keep one tab in the tab order", async () => {
+  const m = await open(world());
+  const tabs = () => descend(exampleTabs(m.root)).filter((n) => attribute(n, "role") === "tab");
+  const press = async (key: string) => {
+    const event = new Event("keydown");
+    Object.defineProperty(event, "key", { value: key });
+    await act(async () => {
+      exampleTabs(m.root).dispatchEvent(event);
+    });
+    await settle();
+  };
+  expect(tabs().map((n) => attribute(n, "data-value"))).toEqual(["openai", "claude", "gemini", "curl"]);
+  await press("ArrowRight");
+  expect(tabs().map((n) => attribute(n, "aria-selected"))).toEqual(["false", "true", "false", "false"]);
+  expect(tabs().map((n) => attribute(n, "tabIndex"))).toEqual(["-1", "0", "-1", "-1"]);
+  expect(snippet(m.root)).toContain("export ANTHROPIC_BASE_URL=");
+  await press("End");
+  expect(attribute(byPart(m.root, "another-tool-example")[0] as FakeNode, "data-example")).toBe("curl");
+  await press("ArrowRight");
+  expect(attribute(byPart(m.root, "another-tool-example")[0] as FakeNode, "data-example")).toBe("openai");
+});
+
+test("the existing key picker shows each named key's masked value beside its name", async () => {
+  const m = await open(
+    world({
+      keys: [
+        { id: "key-a", masked: "sk-***11", label: "Laptop" },
+        { id: "key-b", masked: "sk-***22" },
+      ],
+    }),
+  );
+  await click(keyPickers(m.root)[0] as FakeNode);
+  const options = all(m.root, "div").filter((d) => attribute(d, "role") === "option");
+  expect(options.map((o) => o.textContent)).toEqual(["Laptopsk-***11", expect.stringContaining("sk")]);
+  expect(options[1]?.textContent).not.toContain("Laptop");
 });

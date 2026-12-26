@@ -1,11 +1,25 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
+	"runtime"
 	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/stdotwork/pluxy/internal/core"
+)
+
+const (
+	firstRequestWait = time.Second
+	swapWait         = 500 * time.Millisecond
+	swapBackWait     = 5 * time.Second
 )
 
 type listenerSet struct {
@@ -14,15 +28,20 @@ type listenerSet struct {
 	errc chan<- error
 
 	mu    sync.Mutex
+	kept  net.Listener
+	ended map[net.Listener]chan struct{}
 	open  map[string]net.Listener
 	shut  map[net.Listener]bool
 	conns map[net.Conn]*connEntry
 }
 
 type connEntry struct {
-	ln   net.Listener
-	idle bool
+	ln     net.Listener
+	idle   bool
+	served atomic.Bool
 }
+
+type connEntryKey struct{}
 
 type trackedListener struct {
 	net.Listener
@@ -31,6 +50,9 @@ type trackedListener struct {
 
 func (l trackedListener) Accept() (net.Conn, error) {
 	c, err := l.Listener.Accept()
+	if err != nil && l.isKept() {
+		return nil, net.ErrClosed
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -40,10 +62,38 @@ func (l trackedListener) Accept() (net.Conn, error) {
 	return c, nil
 }
 
+func (l trackedListener) Close() error {
+	if l.isKept() {
+		return nil
+	}
+	return l.Listener.Close()
+}
+
+func (l trackedListener) isKept() bool {
+	l.set.mu.Lock()
+	defer l.set.mu.Unlock()
+	return l.set.kept == l.Listener
+}
+
 func newListenerSet(srv *http.Server, tls bool, errc chan<- error) *listenerSet {
 	s := &listenerSet{srv: srv, tls: tls, errc: errc, open: map[string]net.Listener{}, shut: map[net.Listener]bool{},
-		conns: map[net.Conn]*connEntry{}}
+		conns: map[net.Conn]*connEntry{}, ended: map[net.Listener]chan struct{}{}}
 	srv.ConnState = s.connState
+	connContext, handler := srv.ConnContext, srv.Handler
+	srv.ConnContext = func(ctx context.Context, c net.Conn) context.Context {
+		if connContext != nil {
+			ctx = connContext(ctx, c)
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return context.WithValue(ctx, connEntryKey{}, s.conns[rawConn(c)])
+	}
+	srv.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if e, _ := r.Context().Value(connEntryKey{}).(*connEntry); e != nil {
+			e.served.Store(true)
+		}
+		handler.ServeHTTP(w, r)
+	})
 	return s
 }
 
@@ -76,6 +126,8 @@ func (s *listenerSet) connState(c net.Conn, state http.ConnState) {
 func (s *listenerSet) serve(ln net.Listener) {
 	s.mu.Lock()
 	s.open[ln.Addr().String()] = ln
+	ended := make(chan struct{})
+	s.ended[ln] = ended
 	s.mu.Unlock()
 	tracked := trackedListener{Listener: ln, set: s}
 	go func() {
@@ -85,6 +137,7 @@ func (s *listenerSet) serve(ln net.Listener) {
 		} else {
 			err = s.srv.Serve(tracked)
 		}
+		close(ended)
 		s.mu.Lock()
 		closed := s.shut[ln]
 		s.mu.Unlock()
@@ -115,6 +168,33 @@ func (s *listenerSet) Close(addr string) error {
 		s.mu.Unlock()
 		return fmt.Errorf("%s is the only address core answers on", addr)
 	}
+	return s.endLocked(addr, ln)
+}
+
+func (s *listenerSet) Swap(bound, addr string) (string, error) {
+	if runtime.GOOS == "windows" {
+		return "", errors.ErrUnsupported
+	}
+	s.mu.Lock()
+	old, ok := s.open[bound]
+	if !ok {
+		s.mu.Unlock()
+		return "", fmt.Errorf("core does not answer on %s", bound)
+	}
+	if err := s.endLocked(bound, old); err != nil {
+		log.Printf("closing the listener on %s: %v", bound, err)
+	}
+	now, err := core.ListenOnceFree(swapWait, func() (string, error) { return s.Listen(addr) })
+	if err == nil {
+		return now, nil
+	}
+	if _, back := core.ListenOnceFree(swapBackWait, func() (string, error) { return s.Listen(bound) }); back != nil {
+		s.errc <- fmt.Errorf("no longer listening on %s: %w", bound, back)
+	}
+	return "", err
+}
+
+func (s *listenerSet) endLocked(addr string, ln net.Listener) error {
 	delete(s.open, addr)
 	s.shut[ln] = true
 	var idle []net.Conn
@@ -153,4 +233,54 @@ func (s *listenerSet) listener(addr string, fallback net.Listener) net.Listener 
 		}
 	}
 	return fallback
+}
+
+func (s *listenerSet) keep(ln net.Listener) net.Listener {
+	tl, ok := ln.(*net.TCPListener)
+	if !ok {
+		return nil
+	}
+	s.mu.Lock()
+	s.kept = ln
+	ended := s.ended[ln]
+	s.mu.Unlock()
+	_ = tl.SetDeadline(time.Unix(1, 0))
+	<-ended
+	for until := time.Now().Add(firstRequestWait); s.awaitsFirstRequest() && time.Now().Before(until); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	return ln
+}
+
+func (s *listenerSet) awaitsFirstRequest() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, e := range s.conns {
+		if !e.idle && !e.served.Load() {
+			return true
+		}
+	}
+	return false
+}
+
+func listenAgain(kept net.Listener, addr string) (net.Listener, error) {
+	if kept == nil {
+		return listen(addr, -1)
+	}
+	if tl, ok := kept.(*net.TCPListener); ok && opens(addr, tl.Addr().(*net.TCPAddr)) {
+		return tl, tl.SetDeadline(time.Time{})
+	}
+	kept.Close()
+	return listen(addr, -1)
+}
+
+func opens(addr string, bound *net.TCPAddr) bool {
+	want, err := net.ResolveTCPAddr("tcp", addr)
+	if err != nil || want.Port != 0 && want.Port != bound.Port {
+		return false
+	}
+	if want.IP == nil {
+		want.IP = net.IPv6unspecified
+	}
+	return want.IP.Equal(bound.IP)
 }

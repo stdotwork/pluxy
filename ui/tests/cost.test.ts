@@ -1,11 +1,9 @@
 import { expect, test } from "bun:test";
 import type { UsageGroup, UsageSummary } from "../kit/api/usage";
 import type { UsageEvent } from "../kit/api/usageEvents";
-import { localDays } from "../kit/pages/activity";
+import { causesOf } from "../kit/pages/requestCauses";
 import { costTile } from "../kit/pages/requestPane";
-import { reasonCounts } from "../kit/pages/requests";
-import { remainderOf } from "../kit/pages/usage";
-import { barFigures } from "../kit/pages/usageChart";
+import { remainderOf } from "../kit/pages/usageBreakdown";
 import { exactMoney, money, priceLine, priceText, requestCost } from "../kit/parts/cost";
 import { failureGroupCodes, failureGroupOf, failureReason, failureWord } from "../kit/states";
 
@@ -61,15 +59,28 @@ const failed = (error_code: string, extra: Partial<UsageEvent> = {}): UsageEvent
 });
 
 test("failure reasons group error codes the way their words do, and count each group", () => {
-  expect(failureGroupOf("permission")).toBe("auth");
+  expect(failureGroupOf("permission")).toBe("refused");
   expect(failureGroupOf("toString")).toBeUndefined();
-  expect(failureGroupCodes("auth")).toEqual(["auth", "permission"]);
+  expect(failureGroupCodes("auth")).toEqual(["auth"]);
+  expect(failureGroupCodes("refused")).toEqual(["permission"]);
   expect(failureReason(failed("auth"))).toBe("keyRefused");
   expect(failureReason(failed("auth", { account: "a" }))).toBe("auth");
   expect(failureWord(failed("upstream", { status: 529, account: "a" }))).toBe("Overloaded");
+  expect(failureReason(failed("permission", { left_out: [{ account: "a", state: "cooling" }] }))).toBe(
+    "refused",
+  );
+  const out = (...states: string[]) => ({ left_out: states.map((state) => ({ account: state, state })) });
+  expect(failureWord(failed("unavailable", out("needs_login", "disabled", "other_pool")))).toBe(
+    "Needs sign-in",
+  );
+  expect(failureWord(failed("unavailable", out("needs_login", "cooling")))).toBe("Provider unavailable");
+  expect(failureWord(failed("unavailable", out("disabled")))).toBe("Provider unavailable");
+  expect(failureWord(failed("unavailable", { ...out("needs_login"), account: "a" }))).toBe(
+    "Provider unavailable",
+  );
   expect(failureWord(failed("pkg_custom", { status: 418 }))).toBe("Failed 418");
   expect(
-    reasonCounts([
+    causesOf([
       failed("rate_limit"),
       failed("auth"),
       failed("permission"),
@@ -77,10 +88,11 @@ test("failure reasons group error codes the way their words do, and count each g
       failed("rate_limit"),
       failed("pkg_custom"),
       { ...failed("quota"), failed: false },
-    ]),
+    ]).map(({ group, count }) => ({ group, count })),
   ).toEqual([
     { group: "rate_limit", count: 3 },
-    { group: "auth", count: 2 },
+    { group: "auth", count: 1 },
+    { group: "refused", count: 1 },
   ]);
 });
 
@@ -141,33 +153,18 @@ test("a request with tokens but no recorded cost does not say no tokens were use
   expect(costTile(empty).sub).toBe("no tokens were used");
 });
 
-test("a spend bar in a range with no known price says so instead of $0.00", () => {
-  const bar = { start: new Date(2026, 11, 3), requests: 4, failed: 0, tokens: 400, cost: 0, subscription: 0 };
-  expect(barFigures(bar, "day", "spend", true)).toMatch(/: no price$/);
-  expect(barFigures(bar, "day", "spend")).toMatch(/: \$0\.00 paid on API keys/);
-});
-
-test("an hourly bucket that starts before the first local day counts in that day", () => {
-  const now = new Date(2026, 11, 3, 12);
-  const firstDay = new Date(2026, 10, 26);
-  const bucket = {
-    start: new Date(firstDay.getTime() - 30 * 60_000).toISOString(),
-    requests: 2,
-    failure_count: 0,
-    total_tokens: 10,
-    cost_usd: 5,
-    subscription_cost_usd: 1,
-  };
-  const bars = localDays([bucket], 7, now);
-  expect(bars[0]?.start.getTime()).toBe(firstDay.getTime());
-  expect(bars[0]?.cost).toBe(5);
-  expect(bars[0]?.requests).toBe(2);
-});
-
 test("a request costed by the upstream's own figure says so where a price would be", () => {
   expect(priceLine({ cost_source: "upstream" })).toBe("the cost the upstream reported");
   expect(priceLine({ price: { model: "m", source: "config", input: 2, output: 8 } })).toBe(
     "$2.00 in · $8.00 out per million tokens, from config",
   );
   expect(priceLine({})).toBeUndefined();
+});
+
+test("paid overage and Vertex service accounts stay out of subscription totals", () => {
+  expect(requestCost({ account_kind: "oauth", paid_extra: true, cost_usd: 2 })).toEqual({
+    kind: "charged",
+    usd: 2,
+  });
+  expect(requestCost({ account_kind: "service_account", cost_usd: 3 })).toEqual({ kind: "charged", usd: 3 });
 });

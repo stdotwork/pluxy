@@ -48,7 +48,8 @@ type Revision struct {
 
 type ExtensionStatus struct {
 	host.Status
-	Current bool `json:"current"`
+	Current     bool  `json:"current"`
+	MemoryBytes int64 `json:"memory_bytes,omitempty"`
 }
 
 type Status struct {
@@ -57,19 +58,26 @@ type Status struct {
 	Desired            Revision                `json:"desired"`
 	Active             Revision                `json:"active"`
 	Notices            []string                `json:"notices,omitempty"`
+	Trouble            []string                `json:"trouble,omitempty"`
 	Extensions         []ExtensionStatus       `json:"extensions"`
 	Rules              []rules.SetStatus       `json:"rules,omitempty"`
 	Hooks              []hooks.PackageStatus   `json:"hooks,omitempty"`
 	Routers            []routers.PackageStatus `json:"routers,omitempty"`
 	Strategy           *StrategyStatus         `json:"strategy,omitempty"`
+	StartsWithComputer *bool                   `json:"starts_with_computer,omitempty"`
+	ServiceCommand     string                  `json:"service_command,omitempty"`
+	CanStartWith       bool                    `json:"can_start_with_computer,omitempty"`
 	Version            string                  `json:"version"`
 	Commit             string                  `json:"commit"`
 	Built              string                  `json:"built"`
 	ManagementAPI      int                     `json:"management_api"`
 	CoreID             string                  `json:"core_id"`
+	StartedAt          time.Time               `json:"started_at,omitzero"`
+	MemoryBytes        int64                   `json:"memory_bytes,omitempty"`
 	Listen             string                  `json:"listen,omitempty"`
 	ListenAfterRestart string                  `json:"listen_after_restart,omitempty"`
 	CanRestart         bool                    `json:"can_restart,omitempty"`
+	LinkRequests       []LinkRequest           `json:"link_requests,omitempty"`
 }
 
 type StrategyStatus struct {
@@ -252,28 +260,36 @@ const (
 )
 
 type Account struct {
-	ID              string             `json:"id"`
-	PublicID        string             `json:"public_id"`
-	Source          string             `json:"source"`
-	Extension       string             `json:"extension,omitempty"`
-	Kind            string             `json:"kind,omitempty"`
-	State           string             `json:"state"`
-	Disabled        bool               `json:"disabled,omitempty"`
-	Reason          string             `json:"reason,omitempty"`
-	Name            string             `json:"name"`
-	Label           string             `json:"label,omitempty"`
-	Version         uint64             `json:"version,omitempty"`
-	ExpiresAt       int64              `json:"expires_at,omitempty"`
-	ServesUntil     *time.Time         `json:"serves_until,omitempty"`
-	Moving          *AccountMoving     `json:"moving,omitempty"`
-	Refreshable     bool               `json:"refreshable"`
-	RenewalError    *llm.Error         `json:"renewal_error,omitempty"`
-	CreatedAt       *time.Time         `json:"created_at,omitempty"`
-	UpdatedAt       *time.Time         `json:"updated_at,omitempty"`
-	Priority        int                `json:"priority,omitempty"`
-	Weight          *int               `json:"weight,omitempty"`
-	QuotaOnly       bool               `json:"quota_only,omitempty"`
-	SpendPaidUsage  bool               `json:"spend_paid_usage,omitempty"`
+	ID             string         `json:"id"`
+	PublicID       string         `json:"public_id"`
+	Source         string         `json:"source"`
+	Extension      string         `json:"extension,omitempty"`
+	Kind           string         `json:"kind,omitempty"`
+	State          string         `json:"state"`
+	Disabled       bool           `json:"disabled,omitempty"`
+	DisabledUntil  *time.Time     `json:"disabled_until,omitempty"`
+	Reason         string         `json:"reason,omitempty"`
+	Name           string         `json:"name"`
+	Label          string         `json:"label,omitempty"`
+	Version        uint64         `json:"version,omitempty"`
+	SignIn         string         `json:"sign_in,omitempty"`
+	ExpiresAt      int64          `json:"expires_at,omitempty"`
+	ServesUntil    *time.Time     `json:"serves_until,omitempty"`
+	Moving         *AccountMoving `json:"moving,omitempty"`
+	OnlyHere       *bool          `json:"only_here,omitempty"`
+	NotMoved       string         `json:"not_moved,omitempty"`
+	Refreshable    bool           `json:"refreshable"`
+	RenewalError   *llm.Error     `json:"renewal_error,omitempty"`
+	CreatedAt      *time.Time     `json:"created_at,omitempty"`
+	UpdatedAt      *time.Time     `json:"updated_at,omitempty"`
+	Priority       int            `json:"priority,omitempty"`
+	Weight         *int           `json:"weight,omitempty"`
+	QuotaOnly      bool           `json:"quota_only,omitempty"`
+	SpendPaidUsage bool           `json:"spend_paid_usage,omitempty"`
+	OnlyFor        []string       `json:"only_for,omitempty"`
+	NotFor         []string       `json:"not_for,omitempty"`
+	// GoneKeys are the names in not_for that are no tool and no client key of this pluxy.
+	GoneKeys        []string           `json:"gone_keys,omitempty"`
 	DisableCooling  *bool              `json:"disable_cooling,omitempty"`
 	MaxConcurrency  int                `json:"max_concurrency,omitempty"`
 	RequestRetry    *int               `json:"request_retry,omitempty"`
@@ -357,6 +373,19 @@ type AccountReply struct {
 
 type AccountPatch struct {
 	Disabled *bool `json:"disabled,omitempty"`
+	// DisabledUntil goes with Disabled set to true: core turns the account on again at that time.
+	DisabledUntil *time.Time `json:"disabled_until,omitempty"`
+	OnlyHere      *bool      `json:"only_here,omitempty"`
+	// OnlyIf makes a change of OnlyHere apply only while it holds; a core that does not know it
+	// refuses the whole patch.
+	OnlyIf *AccountCondition `json:"only_if,omitempty"`
+}
+
+// AccountCondition names the sign-in an account must hold still, as Account.SignIn gave it, and,
+// when set, the core ID of the home this core must be linked to.
+type AccountCondition struct {
+	SignIn string `json:"sign_in"`
+	Home   string `json:"home,omitempty"`
 }
 
 type LoginMethods struct {
@@ -390,6 +419,7 @@ type AddAccountRequest struct {
 	QuotaOnly     bool              `json:"quota_only,omitempty"`
 	ProxyURL      string            `json:"proxy_url,omitempty"`
 	LoginProxyURL string            `json:"login_proxy_url,omitempty"`
+	OnlyHere      bool              `json:"only_here,omitempty"`
 }
 
 type LoginAgainRequest struct {
@@ -403,8 +433,9 @@ type LoginInputRequest struct {
 }
 
 type AuthImportRequest struct {
-	Name    string `json:"name"`
-	Content string `json:"content"`
+	Name     string `json:"name"`
+	Content  string `json:"content"`
+	OnlyHere bool   `json:"only_here,omitempty"`
 }
 
 type AuthImported struct {
@@ -470,14 +501,16 @@ type TestRequest struct {
 }
 
 type TestResult struct {
-	OK           bool       `json:"ok"`
-	Model        string     `json:"model"`
-	Served       string     `json:"served_model,omitempty"`
-	LatencyMS    int64      `json:"latency_ms"`
-	Reply        string     `json:"reply,omitempty"`
-	FinishReason string     `json:"finish_reason,omitempty"`
-	Usage        *llm.Usage `json:"usage,omitempty"`
-	Error        *llm.Error `json:"error,omitempty"`
+	QuotaCheck   bool                  `json:"quota_check,omitempty"`
+	Limits       []protocol.QuotaLimit `json:"limits,omitempty"`
+	OK           bool                  `json:"ok"`
+	Model        string                `json:"model"`
+	Served       string                `json:"served_model,omitempty"`
+	LatencyMS    int64                 `json:"latency_ms"`
+	Reply        string                `json:"reply,omitempty"`
+	FinishReason string                `json:"finish_reason,omitempty"`
+	Usage        *llm.Usage            `json:"usage,omitempty"`
+	Error        *llm.Error            `json:"error,omitempty"`
 }
 
 type TestReply struct {
@@ -485,9 +518,10 @@ type TestReply struct {
 }
 
 type QuotaReply struct {
-	FetchedAt time.Time       `json:"fetched_at"`
-	Source    string          `json:"source,omitempty"`
-	Quota     *protocol.Quota `json:"quota"`
+	EstimatedDepletion map[string]int64 `json:"estimated_depletion,omitempty"`
+	FetchedAt          time.Time        `json:"fetched_at"`
+	Source             string           `json:"source,omitempty"`
+	Quota              *protocol.Quota  `json:"quota"`
 }
 
 type UseResetRequest struct {
@@ -508,6 +542,9 @@ type QuotaHistoryReply struct {
 }
 
 type AccountModel struct {
+	Price        *usage.AppliedPrice `json:"price,omitempty"`
+	PriceMissing string              `json:"price_missing,omitempty"`
+	PriceTiers   []usage.Tier        `json:"price_tiers,omitempty"`
 	protocol.Model
 	Names    []string `json:"names"`
 	Excluded bool     `json:"excluded,omitempty"`
@@ -534,10 +571,16 @@ type RefreshModelsReply struct {
 }
 
 type ClientKey struct {
-	ID     string `json:"id"`
-	Masked string `json:"masked"`
-	Label  string `json:"label,omitempty"`
-	Source string `json:"source,omitempty"`
+	AllowPause bool   `json:"allow_pause,omitempty"`
+	ID         string `json:"id"`
+	Masked     string `json:"masked"`
+	Label      string `json:"label,omitempty"`
+	Source     string `json:"source,omitempty"`
+
+	Tools    []string   `json:"tools,omitempty"`
+	EndsAt   *time.Time `json:"ends_at,omitempty"`
+	Ended    bool       `json:"ended,omitempty"`
+	Accounts *[]string  `json:"accounts,omitempty"`
 }
 
 const KeySourceHome = "home"
@@ -738,6 +781,7 @@ type LogsCleared struct {
 type UsageReply struct {
 	Enabled bool `json:"enabled"`
 	usage.Summary
+	KeptSince *time.Time `json:"kept_since,omitempty"`
 }
 
 type UsageImport struct {
@@ -799,8 +843,54 @@ type SetupClient struct {
 	State            string `json:"state"`
 	CanConnect       bool   `json:"can_connect,omitempty"`
 	ConnectedByPluxy bool   `json:"connected_by_pluxy,omitempty"`
+	SettingsLeft     bool   `json:"settings_left,omitempty"`
+	KeyID            string `json:"key_id,omitempty"`
+	Model            string `json:"model,omitempty"`
 	AgentTools       string `json:"agent_tools,omitempty"`
+
+	Update *ClientUpdate `json:"update,omitempty"`
 }
+
+const (
+	ClientUpdateOffered = "offered"
+	ClientUpdateApplied = "applied"
+)
+
+type ClientUpdate struct {
+	State   string               `json:"state"`
+	Plan    string               `json:"plan,omitempty"`
+	At      *time.Time           `json:"at,omitempty"`
+	Summary []ClientUpdateLine   `json:"summary,omitempty"`
+	Changes []ClientUpdateChange `json:"changes"`
+	More    int                  `json:"more,omitempty"`
+	Seen    bool                 `json:"seen,omitempty"`
+}
+
+type ClientUpdateLine struct {
+	Text   string `json:"text"`
+	Edited bool   `json:"edited,omitempty"`
+}
+
+type ClientUpdateReply struct {
+	ID     string        `json:"id"`
+	Name   string        `json:"name"`
+	Update *ClientUpdate `json:"update"`
+}
+
+type ClientUpdateChange struct {
+	File    string `json:"file"`
+	Setting string `json:"setting"`
+	Change  string `json:"change"`
+	From    string `json:"from,omitempty"`
+	To      string `json:"to,omitempty"`
+	Edited  bool   `json:"edited,omitempty"`
+}
+
+const (
+	ClientSettingAdded   = "added"
+	ClientSettingChanged = "changed"
+	ClientSettingRemoved = "removed"
+)
 
 const (
 	AgentToolsOn          = "on"
@@ -825,6 +915,12 @@ type ClaudeCodeModels struct {
 	SubagentModel string              `json:"subagent_model"`
 	Replaced      []ClientModelChange `json:"replaced,omitempty"`
 	Preselected   string              `json:"preselected,omitempty"`
+
+	MaxContextTokens int `json:"max_context_tokens"`
+}
+
+type CodexModels struct {
+	Models []map[string]any `json:"models"`
 }
 
 type ClientModelChange struct {
@@ -879,10 +975,15 @@ type SetupSignIn struct {
 	Movable  bool   `json:"movable,omitempty"`
 }
 
+type UseSignInRequest struct {
+	OnlyHere bool `json:"only_here,omitempty"`
+}
+
 type SignInMoved struct {
 	Account   string            `json:"account"`
 	Connected *ClientConnection `json:"connected,omitempty"`
 	Problem   string            `json:"problem,omitempty"`
+	Note      string            `json:"note,omitempty"`
 }
 
 type SetupImport struct {
@@ -1035,6 +1136,10 @@ type ImportNeed struct {
 
 type SetupDoneReply struct {
 	FirstRun bool `json:"first_run"`
+}
+
+type StartWithComputer struct {
+	On bool `json:"on"`
 }
 
 type StopReply struct {
@@ -1190,10 +1295,41 @@ type RunningRequest struct {
 	Provider      string    `json:"provider,omitempty"`
 	UpstreamModel string    `json:"upstream_model,omitempty"`
 	Attempts      int       `json:"attempts,omitempty"`
+	// ProgressAt is when the current attempt last uploaded something or heard from the upstream, to
+	// within 10 seconds. Replying is true once the upstream's reply has started.
+	ProgressAt *time.Time `json:"progress_at,omitempty"`
+	Replying   bool       `json:"replying,omitempty"`
+	// State is what the current attempt is doing: RequestUploading, RequestWaiting or
+	// RequestReplying. Upload is set while it is uploading, from an extension of protocol minor
+	// version 75 or later.
+	State  string         `json:"state"`
+	Upload *RequestUpload `json:"upload,omitempty"`
+}
+
+const (
+	RequestUploading = "uploading"
+	RequestWaiting   = "waiting"
+	RequestReplying  = "replying"
+)
+
+// RequestUpload counts the bytes of a request as they go to the provider, so compressed when the
+// provider takes that.
+type RequestUpload struct {
+	Sent int64 `json:"sent"`
+	Size int64 `json:"size"`
+}
+
+// UploadLink says how the computer's upload link holds up the running requests. It is there only
+// while the link is full.
+type UploadLink struct {
+	Requests       int    `json:"requests"`
+	BytesPerSecond int64  `json:"bytes_per_second"`
+	Notice         string `json:"notice"`
 }
 
 type RequestsReply struct {
-	Requests []RunningRequest `json:"requests"`
+	Requests   []RunningRequest `json:"requests"`
+	UploadLink *UploadLink      `json:"upload_link,omitempty"`
 }
 
 type RequestReply struct {
@@ -1312,8 +1448,13 @@ const MaxCommandOutput = 1 << 20
 
 // GlanceReply is the one-glance summary returned by GET /glance.
 type GlanceReply struct {
-	NeedsYou int          `json:"needs_you"`
-	Pools    []GlancePool `json:"pools"`
+	Alerts   []string `json:"alerts,omitempty"`
+	NeedsYou int      `json:"needs_you"`
+	// Notices say what is wrong with pluxy itself, such as a folder it cannot save in.
+	Notices []string     `json:"notices,omitempty"`
+	Pools   []GlancePool `json:"pools"`
+
+	LinkRequests []LinkRequest `json:"link_requests,omitempty"`
 }
 
 // GlancePool is one provider's pooled quota across its healthy serving accounts.
@@ -1330,4 +1471,43 @@ type GlanceLimit struct {
 	Label       string `json:"label"`
 	LeftPercent int    `json:"left_percent"`
 	ResetsAt    int64  `json:"resets_at,omitempty"`
+}
+
+// Outage is a provider that failed several requests in a row, whichever account sent them, for
+// a reason other than a limit or a sign-in. Core holds back its accounts and tries it again at NextTry.
+type Outage struct {
+	Provider       string    `json:"provider"`
+	Since          time.Time `json:"since"`
+	LastFailed     time.Time `json:"last_failed"`
+	NextTry        time.Time `json:"next_try"`
+	Accounts       []string  `json:"accounts"`
+	FailedRequests int       `json:"failed_requests"`
+	Status         int       `json:"status,omitempty"`
+	Code           string    `json:"code,omitempty"`
+	// Unreached is true when no connection to the provider could be made.
+	Unreached bool `json:"unreached,omitempty"`
+	// OthersWork is true when another provider answered a request since the outage began.
+	OthersWork bool `json:"others_work"`
+	// StandIn is the model that answers the provider's requests until it recovers.
+	StandIn string `json:"stand_in,omitempty"`
+	// StandIns are models of other providers that can stand in: the ones that cost per use last, then the most used first.
+	StandIns []StandIn `json:"stand_ins,omitempty"`
+}
+
+// StandIn is a model that can answer for a failing provider.
+type StandIn struct {
+	Model    string `json:"model"`
+	Provider string `json:"provider"`
+	// CostsPerUse is true when the accounts that would answer are API keys of a paid service.
+	CostsPerUse bool `json:"costs_per_use,omitempty"`
+}
+
+// OutagesReply is returned by GET /outages.
+type OutagesReply struct {
+	Outages []Outage `json:"outages"`
+}
+
+// StandInRequest is the body of PUT /outages/{publisher}/{name}/stand-in.
+type StandInRequest struct {
+	Model string `json:"model"`
 }

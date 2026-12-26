@@ -1,10 +1,15 @@
 @layer kit {
   .logs-pane {
+    --logs-gutter: calc(var(--s) * 3);
+    --logs-time-w: 84px;
+    --logs-level-w: 44px;
+    container: logs / inline-size;
     display: grid;
     min-width: 0;
-    border: var(--px-shape-border) solid var(--px-color-border);
+    border: var(--px-shape-border) solid var(--px-color-card-border);
     border-radius: var(--r-card);
-    background: var(--px-color-code-bg);
+    background: var(--px-color-card);
+    box-shadow: var(--px-shadow-card);
     overflow: hidden;
   }
 
@@ -13,37 +18,85 @@
     flex-wrap: wrap;
     align-items: center;
     gap: calc(var(--s) * 2) calc(var(--s) * 4);
-    padding: calc(var(--s) * 2) calc(var(--s) * 3);
+    padding: calc(var(--s) * 2);
     border-bottom: var(--px-shape-border) solid var(--px-color-border);
-    background: var(--px-color-surface);
   }
 
-  .logs-controls .field > .label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+  .logs-filters {
+    display: flex;
+    flex: 1 1 22em;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+    min-width: 0;
   }
 
-  .logs-controls .field {
-    position: relative;
+  .logs-filters > .b-search {
+    flex: 1 1 12em;
+    max-width: 20em;
   }
 
-  .logs-controls .actions {
+  .logs-filters > .b-search > input[type="search"] {
+    height: var(--px-size-control-main);
+    padding-block: 0;
+    font-size: calc(var(--px-font-size) - 1px);
+  }
+
+  .logs-filters > .b-segmented {
+    height: var(--px-size-control-main);
+    box-sizing: border-box;
+  }
+
+  .logs-filters .b-segment {
+    font-size: calc(var(--px-font-size) - 1px);
+  }
+
+  .logs-toggles {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--s) * 2) calc(var(--s) * 4);
     margin-inline-start: auto;
   }
 
-  .logs-search {
-    flex: 1;
-    min-width: min(100%, 14em);
+  .logs-toggles .switch {
+    align-items: center;
+    gap: calc(var(--s) * 2);
+  }
+
+  .logs-toggles .switch .track {
+    margin-block-start: 0;
+  }
+
+  .logs-toggles .switch .label {
+    color: var(--px-color-text-muted);
+    font-size: calc(var(--px-font-size) - 1px);
+    white-space: nowrap;
+  }
+
+  .logs-toggles .switch:has(:checked) .label {
+    color: var(--px-color-text);
+  }
+
+  .logs-controls .actions {
+    flex-wrap: nowrap;
+    gap: calc(var(--s) * 1.5);
+    margin-inline-start: auto;
+  }
+
+  .logs-controls .b-button {
+    font-size: calc(var(--px-font-size) - 1px);
   }
 
   .logs-pane > .notice {
     margin: 0;
     padding: calc(var(--s) * 2) calc(var(--s) * 3);
     border-radius: 0;
+    border-width: 0 0 var(--px-shape-border);
+  }
+
+  .logs-loading {
+    padding: calc(var(--s) * 4) var(--logs-gutter);
   }
 
   .logs-text {
@@ -67,35 +120,193 @@
   }
 
   .logs-core {
-    height: max(12em, calc(100vh - 22em));
+    container-type: inline-size;
+    height: max(12em, calc(100dvh - 24em));
     max-height: none;
-    padding: calc(var(--s) * 2) 0;
+    padding: calc(var(--s) * 1.5) 0;
     border: 0;
     border-radius: 0;
+    background: var(--px-color-card);
+    font-size: var(--px-font-size-small);
+    line-height: 18px;
+    scrollbar-gutter: stable;
+  }
+
+  .logs-core:focus-visible {
+    outline: 2px solid var(--px-color-focus);
+    outline-offset: -2px;
+  }
+
+  .logs-core[data-older] {
+    --logs-time-w: 148px;
+  }
+
+  .logs-core[data-empty] {
+    display: grid;
+    place-items: center;
+  }
+
+  .logs-core > .b-empty {
+    font-family: var(--px-font-body);
+    white-space: normal;
   }
 
   .logs-core [data-part="log-line"] {
-    padding: 0 calc(var(--s) * 3);
+    display: grid;
+    grid-template-columns: var(--logs-time-w) var(--logs-level-w) max-content;
+    align-items: start;
+    column-gap: calc(var(--s) * 2);
+    width: max-content;
+    min-width: 100%;
+    padding: 2px var(--logs-gutter);
+    white-space: inherit;
+    transition: background-color var(--px-motion-duration) var(--px-motion-easing);
+  }
+
+  .logs-core[data-wrap] [data-part="log-line"] {
+    grid-template-columns: var(--logs-time-w) var(--logs-level-w) minmax(0, 1fr);
+    width: auto;
+  }
+
+  .logs-core [data-part="log-line"]:hover {
+    background: var(--px-color-row-hover);
+  }
+
+  .logs-core .log-time {
+    overflow: hidden;
+    color: var(--px-color-text-subtle);
+    font-family: var(--px-font-body);
+    font-size: var(--px-font-size-small);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .logs-core .log-day {
+    color: var(--px-color-text-muted);
+  }
+
+  .logs-core .log-level {
+    display: flex;
+    align-items: center;
+    height: 18px;
+  }
+
+  .logs-core .log-chip {
+    display: inline-flex;
+    align-items: center;
+    height: 18px;
+    padding: 0 calc(var(--s) * 1.5);
+    border-radius: var(--px-shape-radius-chip);
+    font-family: var(--px-font-body);
+    font-size: var(--px-font-size-label);
+    font-weight: var(--px-font-weight-medium);
+    line-height: 1;
+    letter-spacing: 0.01em;
+  }
+
+  .logs-core [data-level="warn"] .log-chip {
+    background: var(--px-tone-warn-surface);
+    color: var(--px-tone-warn-text);
+  }
+
+  .logs-core [data-level="error"] .log-chip {
+    background: var(--px-tone-bad-surface);
+    color: var(--px-tone-bad-text);
+  }
+
+  .logs-core .log-msg {
+    min-width: 0;
+  }
+
+  .logs-core .log-whole {
+    grid-column: 1 / -1;
   }
 
   .logs-core [data-level="warn"] {
-    color: color-mix(in srgb, var(--px-color-warn) 75%, var(--px-color-text));
-    background: var(--px-color-warn-surface);
-    box-shadow: inset 2px 0 0 var(--px-color-warning);
+    background: color-mix(in srgb, var(--px-tone-warn) 4%, transparent);
   }
 
   .logs-core [data-level="error"] {
-    color: var(--px-color-danger);
-    background: var(--px-color-danger-surface);
-    box-shadow: inset 2px 0 0 var(--px-color-error);
+    background: color-mix(in srgb, var(--px-tone-bad) 6%, transparent);
   }
 
-  .logs-core time {
-    color: var(--px-color-secondary-label);
+  .logs-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--s) * 2) calc(var(--s) * 4);
+    min-height: 40px;
+    padding: calc(var(--s) * 1.5) var(--logs-gutter);
+    border-top: var(--px-shape-border) solid var(--px-color-border);
   }
 
-  .logs-core [data-level] time {
-    color: inherit;
+  .logs-counts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: calc(var(--s) * 1) calc(var(--s) * 3);
+    margin: 0;
+    color: var(--px-color-text-subtle);
+    font-size: var(--px-font-size-small);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .logs-counts > [data-tone="warn"] {
+    color: var(--px-tone-warn-text);
+  }
+
+  .logs-counts > [data-tone="bad"] {
+    color: var(--px-tone-bad-text);
+  }
+
+  @container logs (max-width: 36em) {
+    .logs-filters {
+      display: contents;
+    }
+
+    .logs-filters > .b-search {
+      flex-basis: 100%;
+      max-width: none;
+    }
+
+    .logs-controls {
+      gap: calc(var(--s) * 2);
+    }
+
+    .logs-controls .actions {
+      margin-inline-start: auto;
+    }
+
+    .logs-controls .b-button[data-variant="ghost"] {
+      width: var(--b-button-h);
+      padding: 0;
+    }
+
+    .logs-controls .b-button[data-variant="ghost"] .b-button-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+
+  @container (max-width: 34em) {
+    .logs-core[data-wrap] [data-part="log-line"] {
+      grid-template-columns: max-content minmax(0, 1fr);
+      column-gap: calc(var(--s) * 2);
+      padding-block: 3px;
+    }
+
+    .logs-core[data-wrap] [data-part="log-line"] > .log-level:empty {
+      display: none;
+    }
+
+    .logs-core[data-wrap] .log-msg {
+      grid-column: 1 / -1;
+    }
   }
 
   .logs-failed-head {
@@ -140,16 +351,16 @@
     white-space: nowrap;
     vertical-align: bottom;
   }
-  [data-page="logs"] .table .item-name {
+  [data-page="failed-requests"] .table .item-name {
     white-space: nowrap;
   }
-  [data-page="logs"] .cards .item-name {
+  [data-page="failed-requests"] .cards .item-name {
     overflow-wrap: anywhere;
   }
-  [data-page="logs"] .detail {
+  [data-page="failed-requests"] .detail {
     min-width: 0;
   }
-  [data-page="logs"] .detail .logs-text {
+  [data-page="failed-requests"] .detail .logs-text {
     max-height: 32em;
   }
 }

@@ -27,7 +27,6 @@
     border: var(--px-shape-border) solid var(--px-color-card-border);
     border-radius: var(--r-card);
     background: var(--px-color-card);
-    box-shadow: var(--px-shadow-raised);
     overflow: hidden;
   }
 
@@ -43,8 +42,9 @@
   }
 
   .tool-section-title {
-    display: grid;
-    gap: 2px;
+    display: flex;
+    align-items: center;
+    gap: var(--s);
     min-width: 0;
   }
 
@@ -53,10 +53,6 @@
     color: var(--px-color-text);
     font-size: var(--px-font-size-title);
     font-weight: var(--px-font-weight-strong);
-  }
-
-  .tool-section-sub {
-    font-size: var(--px-font-size-small);
   }
 
   .tool-section-aside {
@@ -73,6 +69,9 @@
   }
 
   .tool-subgroup {
+    display: flex;
+    align-items: center;
+    gap: var(--s);
     padding: calc(var(--s) * 2) calc(var(--s) * 4);
     border-bottom: var(--px-shape-border) solid var(--px-color-border);
     background: var(--px-color-surface-raised);
@@ -204,7 +203,6 @@
     border: var(--px-shape-border) solid var(--px-color-card-border);
     border-radius: var(--r-card);
     background: var(--px-color-card);
-    box-shadow: var(--px-shadow-raised);
     overflow: hidden;
   }
 
@@ -258,7 +256,6 @@
   .tool-more-inner {
     border: 0;
     border-radius: 0;
-    box-shadow: none;
     background: transparent;
   }
 

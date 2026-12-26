@@ -1,14 +1,18 @@
 import type { Package } from "../api/packages";
-import { StateChip, type Tone } from "../base";
+import type { ExtensionStatus } from "../api/status";
+import type { Tone } from "../base";
 import { Icon, type IconName } from "../icons";
-import { hasMark, ProviderMark } from "../parts";
+import { ToolMark } from "../pages/toolMark";
+import { hasMark, ProviderMark, seriesOf } from "../parts";
 import { strings } from "../strings";
 import {
   type Entry,
   isKind,
   type Kind,
-  kindLabel,
-  primaryKinds,
+  type Purpose,
+  purposeAbout,
+  purposeLabel,
+  runsProgram,
   type Trust,
   trustAbout,
   trustLabel,
@@ -26,30 +30,56 @@ const t = strings("extensions.look", {
   draining: "Finishing requests",
   withdrawn: "Withdrawn",
   notInstalled: "Not installed",
+  readyWhy: "It starts by itself when it is needed.",
+  noProgram: "It runs no program, so it uses no memory.",
 });
 
 const KIND_ICON: Record<Kind, IconName> = {
-  provider: "accounts",
-  quota_reader: "usage",
+  provider: "plug",
+  quota_reader: "gauge",
   strategy: "routing",
   virtual_model: "routing",
-  rules: "key",
+  rules: "shield",
   hook: "pulse",
-  piece: "usage",
-  listener: "info",
-  command: "log",
+  piece: "grid",
+  listener: "bell",
+  command: "terminal",
   theme: "appearance",
   client: "tools",
 };
 
-function seriesOf(id: string): number {
-  let h = 0;
-  for (const ch of id) h = (h * 31 + (ch.codePointAt(0) ?? 0)) >>> 0;
-  return (h % 6) + 1;
+const PURPOSE_ICON: Record<Purpose, IconName> = {
+  providers: "plug",
+  quota: "gauge",
+  choose: "routing",
+  requests: "shield",
+  jobs: "bell",
+  look: "appearance",
+  tools: "tools",
+  other: "extensions",
+};
+
+export function PurposeHead(props: { purpose: Purpose; headingId: string }) {
+  return (
+    <header class="ext-purpose-head" data-part="ext-purpose-head">
+      <span class="ext-purpose-icon" aria-hidden="true">
+        <Icon name={PURPOSE_ICON[props.purpose]} size={14} />
+      </span>
+      <h2 id={props.headingId}>{purposeLabel(props.purpose)}</h2>
+      <p>{purposeAbout(props.purpose)}</p>
+    </header>
+  );
 }
 
-export function ExtMark(props: { entry: Pick<Entry, "id" | "kinds">; size?: "small" | "large" }) {
+export function ExtMark(props: { entry: Pick<Entry, "id" | "kinds" | "title">; size?: "small" | "large" }) {
   const e = props.entry;
+  const large = props.size === "large";
+  if (e.kinds.includes("client")) {
+    const id = e.id.slice(e.id.lastIndexOf("/") + 1).replace(/-setup$/, "");
+    return (
+      <ToolMark id={id === "grok" ? "grok-build" : id} name={e.title} size={large ? "large" : "medium"} />
+    );
+  }
   if (e.kinds.includes("provider") && hasMark(e.id)) return <ProviderMark extension={e.id} />;
   const first = e.kinds.find(isKind);
   return (
@@ -60,16 +90,16 @@ export function ExtMark(props: { entry: Pick<Entry, "id" | "kinds">; size?: "sma
       data-size={props.size}
       aria-hidden="true"
     >
-      <Icon name={first ? KIND_ICON[first] : "extensions"} size={props.size === "large" ? 20 : 15} />
+      <Icon name={first ? KIND_ICON[first] : "extensions"} size={large ? 24 : 16} />
     </span>
   );
 }
 
-const TRUST_TONE: Record<Trust["tier"], string> = {
-  bundled: "bundled",
-  verified: "verified",
-  unverified: "unverified",
-  revoked: "revoked",
+const TRUST_ICON: Record<Trust["tier"], IconName> = {
+  bundled: "extensions",
+  verified: "serving",
+  unverified: "info",
+  revoked: "alert",
 };
 
 export function TrustBadge(props: { trust: Trust }) {
@@ -77,28 +107,11 @@ export function TrustBadge(props: { trust: Trust }) {
     <span
       class="ext-trust"
       data-part="ext-trust"
-      data-tier={TRUST_TONE[props.trust.tier]}
+      data-tier={props.trust.tier}
       title={trustAbout(props.trust)}
     >
-      <Icon
-        name={props.trust.tier === "unverified" || props.trust.tier === "revoked" ? "info" : "check"}
-        size={12}
-      />
+      <Icon name={TRUST_ICON[props.trust.tier]} size={13} />
       {trustLabel(props.trust)}
-    </span>
-  );
-}
-
-export function KindChips(props: { kinds: readonly string[]; most?: number }) {
-  const shown = primaryKinds(props.kinds, props.most);
-  if (shown.length === 0) return null;
-  return (
-    <span class="ext-kinds">
-      {shown.map((k) => (
-        <span key={k} class="ext-kind" data-part="ext-kind">
-          {kindLabel(k)}
-        </span>
-      ))}
     </span>
   );
 }
@@ -132,9 +145,24 @@ export function stateOf(p: Package): StateWord {
 
 export const troubled = (p: Package): boolean => stateOf(p).tone === "bad";
 
-export function PackageState(props: { pkg: Package }) {
-  const s = stateOf(props.pkg);
-  return <StateChip tone={s.tone}>{s.word}</StateChip>;
+export interface Run extends StateWord {
+  memory?: number;
+  why?: string;
+}
+
+export function runOf(e: Entry, copy: ExtensionStatus | undefined): Run | undefined {
+  const p = e.installed;
+  if (!p) return undefined;
+  const state = stateOf(p);
+  if (state.tone !== "good" && state.tone !== "info") return state;
+  if (!runsProgram(e.kinds)) return { ...state, why: t("noProgram") };
+  return copy?.pid ? { ...state, memory: copy.memory_bytes } : { ...state, why: t("readyWhy") };
+}
+
+export function memoryText(bytes: number): string {
+  const mb = bytes / (1024 * 1024);
+  if (mb >= 1024) return `${(mb / 1024).toFixed(1)} GB`;
+  return `${mb < 1 ? "<1" : Math.round(mb)} MB`;
 }
 
 export const notInstalledWord = () => t("notInstalled");

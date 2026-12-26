@@ -34,6 +34,13 @@ type invocation struct {
 	notRunning  error
 	settingUp   bool
 	ownVersion  string
+	ask         func(string) (string, error)
+	typed       *lineReader
+	onlyLooks   bool
+
+	namedAccounts []management.Account
+	calledAs      string
+	missing       string
 }
 
 func (x *invocation) call(method, path string, q url.Values, in, out any, show func()) error {
@@ -95,6 +102,10 @@ func stderrShows(stderr io.Writer) func(string) string {
 }
 
 func (x *invocation) table(rows [][]string) {
+	if s := x.screen(); s.drawn() {
+		x.fittedTable(s, rows)
+		return
+	}
 	terminal := stdoutIsTerminal(x.stdout)
 	tw := tabwriter.NewWriter(x.stdout, 0, 0, 2, ' ', 0)
 	for _, r := range rows {
@@ -110,9 +121,19 @@ func (x *invocation) table(rows [][]string) {
 	tw.Flush()
 }
 
-func (x *invocation) printf(format string, a ...any) { fmt.Fprintf(x.stdout, format, a...) }
+func (x *invocation) asker() func(string) (string, error) {
+	if x.ask == nil {
+		x.ask = lineAsker(x)
+	}
+	return x.ask
+}
 
-func (x *invocation) eprintf(format string, a ...any) { fmt.Fprintf(x.stderr, format, a...) }
+func (x *invocation) lines() *lineReader {
+	if x.typed == nil {
+		x.typed = newLineReader(x.stdin, x.terminal(), x.stderr)
+	}
+	return x.typed
+}
 
 func (x *invocation) prompts() bool { return x.tty && !x.json }
 

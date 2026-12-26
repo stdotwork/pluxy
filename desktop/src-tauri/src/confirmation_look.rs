@@ -119,7 +119,7 @@ fn css(p: &Palette) -> String {
     )
 }
 
-pub(super) fn prefers_dark() -> bool {
+pub(crate) fn prefers_dark() -> bool {
     gtk::Settings::default().is_some_and(|s| {
         s.is_gtk_application_prefer_dark_theme()
             || s.gtk_theme_name()

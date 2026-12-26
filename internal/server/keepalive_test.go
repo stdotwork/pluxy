@@ -19,7 +19,7 @@ func shortKeepAlive(t *testing.T, d time.Duration) {
 func TestKeepAliveComments(t *testing.T) {
 	shortKeepAlive(t, 50*time.Millisecond)
 	rec := httptest.NewRecorder()
-	k := startKeepAlive(rec, http.NewResponseController(rec))
+	k := startKeepAlive(rec, http.NewResponseController(rec), keepAliveComment)
 	body := func() string {
 		k.mu.Lock()
 		defer k.mu.Unlock()
@@ -67,7 +67,7 @@ func TestKeepAliveComments(t *testing.T) {
 func TestKeepAliveNotWhileWriting(t *testing.T) {
 	shortKeepAlive(t, 200*time.Millisecond)
 	rec := httptest.NewRecorder()
-	k := startKeepAlive(rec, http.NewResponseController(rec))
+	k := startKeepAlive(rec, http.NewResponseController(rec), keepAliveComment)
 	for range 30 {
 		time.Sleep(20 * time.Millisecond)
 		if _, err := k.Write([]byte("data: {}\n\n")); err != nil {
@@ -108,7 +108,7 @@ func TestKeepAliveStaleFireWaits(t *testing.T) {
 	shortKeepAlive(t, 200*time.Millisecond)
 	w := &blockingWriter{entered: make(chan struct{}), release: make(chan struct{})}
 	rec := httptest.NewRecorder()
-	k := startKeepAlive(w, http.NewResponseController(rec))
+	k := startKeepAlive(w, http.NewResponseController(rec), keepAliveComment)
 	written := make(chan error, 1)
 	go func() {
 		_, err := k.Write([]byte("data: one\n\n"))
@@ -131,7 +131,7 @@ func TestKeepAliveStaleFireWaits(t *testing.T) {
 func TestKeepAliveStopsAtFinish(t *testing.T) {
 	shortKeepAlive(t, 40*time.Millisecond)
 	rec := httptest.NewRecorder()
-	k := startKeepAlive(rec, http.NewResponseController(rec))
+	k := startKeepAlive(rec, http.NewResponseController(rec), keepAliveComment)
 	k.mu.Lock()
 	k.lastWrite = time.Now().Add(-keepAliveAfter)
 	k.mu.Unlock()

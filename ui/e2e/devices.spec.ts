@@ -1,40 +1,51 @@
 import { expect, test } from "@playwright/test";
-import { goTo, openPanel, settingsModal, signIn, useCore } from "./support";
+import { goTo, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
-test("Devices lets a device link and stops, and a core on loopback says no other computer can reach it", async ({
+test("Add a computer on a core that listens only on loopback says no other computer can reach it, and makes no code", async ({
   page,
 }) => {
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Devices");
-  const modal = settingsModal(page);
-  await expect(modal.getByText("Link this pluxy to your home")).toBeVisible();
+  const main = page.locator("body");
+  await expect(main.getByText("Use its accounts here")).toBeVisible();
 
-  await modal.getByRole("button", { name: "Let a device link" }).click();
-  await expect(modal.getByText("Taking link requests")).toBeVisible();
-  await expect(modal.getByText(/only listens on this computer/)).toBeVisible();
-  await expect(modal.getByRole("link", { name: "Open to other computers" })).toBeVisible();
-  await expect(modal.getByText(/pluxy link http/)).toHaveCount(0);
-  const open = await core.mgmt("GET", "/devices");
-  expect((open.body as { linking: { open: boolean } }).linking.open).toBe(true);
+  const recovery = main.getByRole("region", { name: "Move, back up or restore" });
+  await recovery.locator("summary").click();
+  await expect(recovery.getByRole("button", { name: "Restore the sign-ins" })).toBeVisible();
+  await expect(main.getByRole("button", { name: "Link to your home" })).toBeVisible();
+  await main.getByRole("button", { name: "Add a computer", exact: true }).click();
+  const dialog = page.getByRole("complementary", { name: "Add a computer" });
+  await expect(dialog.getByRole("button", { name: "Use your local network" })).toBeVisible();
+  await expect(dialog.getByText(/pluxy link/)).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toHaveCount(0);
+  const asked = await core.mgmt("GET", "/devices");
+  expect(asked.body).toMatchObject({ linking: { open: false }, codes: [] });
 
-  await modal.getByRole("button", { name: "Stop", exact: true }).click();
-  await expect(modal.getByRole("button", { name: "Let a device link" })).toBeVisible();
+  await core.mgmt("POST", "/devices/linking", {});
+  await expect(main.getByText("Taking link requests")).toBeVisible();
+  await expect(main.getByRole("button", { name: "Use your local network" })).toBeVisible();
+  await expect(main.getByText(/pluxy link http/)).toHaveCount(0);
+  await main.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(main.getByRole("button", { name: "Add another computer" })).toBeVisible();
   const closed = await core.mgmt("GET", "/devices");
   expect((closed.body as { linking: { open: boolean } }).linking.open).toBe(false);
 });
 
-test("Link to a home says in plain words when nothing answers at the address", async ({ page }) => {
+test("Link to your home says in plain words when nothing answers at the address", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Devices");
-  const modal = settingsModal(page);
-  await modal.getByRole("button", { name: "Link to a home" }).click();
-  await modal.getByLabel("Your home's address").fill("http://127.0.0.1:1");
-  await modal.getByRole("button", { name: "Ask to link" }).click();
-  await expect(modal.getByText("Nothing answered at that address.", { exact: false })).toBeVisible();
+  const main = page.locator("body");
+  await main.getByRole("button", { name: "Link to your home" }).click();
+  await main.getByLabel("Join code or address").fill("http://127.0.0.1:1");
+  await main.getByRole("button", { name: "Ask to link" }).click();
+  await expect(
+    main.getByText("pluxy on it does not. Check that pluxy runs there", { exact: false }),
+  ).toBeVisible();
   const link = await core.mgmt("GET", "/link");
   expect((link.body as { state: string }).state).toBe("none");
 });
@@ -49,66 +60,59 @@ async function askToLink(core: { base: string }, name: string, coreId: string) {
   return (await r.json()) as { id: string; match: string };
 }
 
-test("Devices shows the home and its devices as a map, a timeline or cards, and keeps the choice", async ({
-  page,
-}) => {
-  const opened = await core.mgmt("POST", "/devices/linking", {});
-  expect(opened.status).toBe(200);
-  const linked = await askToLink(core, "studio", "a1".repeat(16));
+async function linkStudio() {
+  await core.mgmt("POST", "/devices/linking", {});
+  const asked = await askToLink(core, "studio", "a1".repeat(16));
   const approved = await core.mgmt<{ device: { id: string } }>(
     "POST",
-    `/devices/requests/${linked.id}/approve`,
+    `/devices/requests/${asked.id}/approve`,
   );
   expect(approved.status).toBe(200);
-  const waiting = await askToLink(core, "desk", "b2".repeat(16));
+  await core.mgmt("DELETE", "/devices/linking");
+  return approved.body.device.id;
+}
 
+test("the map is worked by keyboard, and the open computer is in the address", async ({ page }) => {
+  const id = await linkStudio();
   await openPanel(page, core);
   await signIn(page, core);
-  await goTo(page, "Devices");
-  const modal = settingsModal(page);
-  const devices = modal.getByRole("region", { name: "Devices", exact: true });
-  const map = devices.getByRole("group", { name: "Your home and its devices" });
-  await expect(devices.getByRole("radio", { name: "Map" })).toBeChecked();
-
-  await map.locator('[data-node="home"]').focus();
+  await page.keyboard.press("g");
+  await page.keyboard.press("d");
+  await expect(page.getByRole("heading", { level: 1, name: "Devices" })).toBeVisible();
+  const map = page.locator('[data-part="devices-map"]');
+  const studio = map.getByRole("button", { name: /^studio/ });
+  await expect(studio).toContainText("Not connected yet");
+  await map.locator('[data-node="here"]').focus();
   await page.keyboard.press("ArrowDown");
-  await expect(map.getByRole("button", { name: /^studio/ })).toBeFocused();
+  await expect(studio).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(map.getByRole("region", { name: "Details: studio" })).toBeVisible();
+  const details = page.getByLabel("Details: studio");
+  await expect(details).toBeVisible();
+  expect(new URL(page.url()).hash).toBe(`#/devices/${id}`);
   await page.keyboard.press("Escape");
-  await expect(map.getByRole("region", { name: "Details: studio" })).toHaveCount(0);
-  await expect(map.getByRole("button", { name: /^studio/ })).toBeFocused();
+  await expect(details).toHaveCount(0);
+  await expect(studio).toBeFocused();
 
-  for (const view of ["Map", "Timeline", "Cards"]) {
-    await devices.getByRole("radio", { name: view }).check();
-    await expect(map).toHaveAttribute("data-view", view === "Map" ? "graph" : view.toLowerCase());
-    const studio = map.getByRole("button", { name: /^studio/ });
-    await expect(studio).toContainText("Not connected yet");
-    await expect(map.getByRole("button", { name: /^desk/ })).toContainText(waiting.match);
-    await studio.click();
-    const details = map.getByRole("region", { name: "Details: studio" });
-    await expect(details.getByRole("button", { name: "Remove" })).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(details).toHaveCount(0);
-    await expect(modal).toBeVisible();
-  }
-
+  await studio.click();
   await page.reload();
-  await expect(settingsModal(page).getByRole("group", { name: "Your home and its devices" })).toHaveAttribute(
-    "data-view",
-    "cards",
-  );
-
-  const reopened = settingsModal(page).getByRole("group", { name: "Your home and its devices" });
-  await reopened.getByRole("button", { name: /^studio/ }).click();
-  await reopened.getByRole("button", { name: "Remove" }).click();
-  await reopened.getByRole("button", { name: "Yes, remove" }).click();
-  await expect(reopened.getByRole("button", { name: /^studio/ })).toHaveCount(0);
+  await expect(details).toBeVisible();
+  await details.getByRole("button", { name: "Rename studio" }).click();
+  await page.keyboard.type("desk");
+  await page.keyboard.press("Enter");
+  await expect(map.getByRole("button", { name: /^desk/ })).toBeVisible();
+  await page.getByLabel("Details: desk").getByRole("button", { name: "Unlink" }).click();
+  await page.getByRole("button", { name: "Yes, unlink" }).click();
+  await expect(map.getByRole("button", { name: /^desk/ })).toHaveCount(0);
   const after = await core.mgmt<{ devices: unknown[] }>("GET", "/devices");
   expect(after.body.devices).toEqual([]);
+});
 
-  await core.mgmt("POST", `/devices/requests/${waiting.id}/decline`);
-  await core.mgmt("DELETE", "/devices/linking");
+test("the old Settings address opens the page", async ({ page }) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  await page.goto(`${core.base}/panel/#/settings/devices`);
+  await expect(page.getByRole("heading", { level: 1, name: "Devices" })).toBeVisible();
+  await expect.poll(() => new URL(page.url()).hash).toBe("#/devices");
 });
 
 const portAddresses = [
@@ -139,19 +143,19 @@ for (const scheme of ["light", "dark"] as const) {
       await openPanel(page, core);
       await signIn(page, core);
       await goTo(page, "Devices");
-      const modal = settingsModal(page);
-      const run = modal.getByText("On the device, run:");
+      const main = page.locator("body");
+      const run = main.getByText("On the device, run:");
       await expect(run).toBeVisible();
-      const tabs = modal.getByRole("group", { name: "Address of this computer" });
+      const tabs = main.getByRole("group", { name: "Address of this computer" });
       await expect(tabs.locator("label")).toHaveText([
         "Tailnet homebox.tail.lab",
         "Tailnet homebox.tail.lab:37369",
         "Tailnet 100.64.0.1:37369",
       ]);
-      const copy = modal.getByRole("button", { name: "Copy the command" });
+      const copy = main.getByRole("button", { name: "Copy the command" });
       await expect(copy).toBeVisible();
 
-      const command = modal.locator(".devices-command");
+      const command = main.locator(".devices-command");
       const overflow = await command.evaluate((el) => {
         const card = el.parentElement?.getBoundingClientRect();
         if (!card) throw new Error("no card");
@@ -171,8 +175,58 @@ for (const scheme of ["light", "dark"] as const) {
       expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
 
       await copy.click();
+      await page.unrouteAll({ behavior: "wait" });
       await core.mgmt("POST", `/devices/requests/${waiting.id}/decline`);
       await core.mgmt("DELETE", "/devices/linking");
     });
   }
 }
+
+test("with many computers the map stays short, the list has them all, and the filter is kept in the address", async ({
+  page,
+}) => {
+  const devices = Array.from({ length: 20 }, (_, i) => ({
+    id: `${i}`.padStart(32, "0"),
+    name: `machine-${`${i}`.padStart(2, "0")}`,
+    linked_at: new Date().toISOString(),
+    online: i !== 7,
+    since: new Date().toISOString(),
+    match: "one-two-three",
+    missing_providers: i === 1 ? ["pluxy/codex"] : undefined,
+  }));
+  await page.route("**/v0/management/devices", async (route) => {
+    const reply = await route.fetch();
+    await route.fulfill({ response: reply, json: { ...(await reply.json()), devices } });
+  });
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Devices");
+  const map = page.locator('[data-part="devices-map"]');
+  const node = map.getByRole("button", { name: /^machine-01/ });
+  await expect(node).toContainText("Cannot use ChatGPT (Codex)");
+  await expect(map.getByRole("button", { name: /^14 more computers/ })).toBeVisible();
+  await node.click();
+  await expect(page.getByLabel("Details: machine-01")).toContainText("pluxy ext install pluxy/codex");
+  const rows = page.locator(".dlist-row");
+  await expect(rows).toHaveCount(21);
+  await page.getByRole("radio", { name: /^Offline/ }).check();
+  await expect(rows).toHaveCount(1);
+  await page.reload();
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("machine-07");
+});
+
+test("a computer's details lead to its usage, by name also with no requests", async ({ page }) => {
+  const id = await linkStudio();
+  try {
+    await openPanel(page, core);
+    await signIn(page, core);
+    await page.goto(`${core.base}/panel/#/devices/${id}`);
+    const details = page.getByLabel("Details: studio");
+    await details.getByRole("link", { name: /usage/i }).click();
+    await expect(page).toHaveURL(`${core.base}/panel/#/usage?device=${id}`);
+    await expect(page.locator('[data-part="usage-chip"]')).toContainText("Computer is studio");
+  } finally {
+    await core.mgmt("DELETE", `/devices/${id}`);
+  }
+});

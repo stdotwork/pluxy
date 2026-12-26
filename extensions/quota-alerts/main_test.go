@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -37,7 +38,7 @@ func at(unix int64) string { return strings.TrimPrefix(resetsText(unix, fetchedA
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	h := &harness{t: t, core: conformance.NewCore(), manifest: conformance.BuildExtension(t, "pluxy-extension.json", ".")}
+	h := &harness{t: t, core: conformance.NewCore(), manifest: exttest.Local(t)}
 	h.core.Answer = h.answer
 	return h
 }
@@ -286,6 +287,29 @@ func TestAUsedUpLimitThatIsBackSaysSoOnce(t *testing.T) {
 	h.send(reading("alpha-1", "", fiveHour(3, window2)))
 	back := protocol.Notify{Title: "Limit back", Tone: protocol.ToneGood, Account: "alpha-1", Body: "alpha-1: the 5-hour limit is back, with 100% left."}
 	wantNotifications(t, h.flush(), outAlpha, back)
+}
+
+func TestRetryingALowAlertAfterRestartDoesNotRepeatLimitBack(t *testing.T) {
+	h := newHarness(t)
+	h.core.Answer = func(method string, params json.RawMessage) (json.RawMessage, *llm.Error) {
+		if method == protocol.HostNotify && len(h.core.CallsOf(method)) == 3 {
+			return nil, &llm.Error{Code: llm.CodeRateLimit, Message: "too many notifications"}
+		}
+		return h.answer(method, params)
+	}
+	ext := h.start(`{}`)
+	low := reading("alpha-1", "", fiveHour(85, window2))
+	back := backMessage(low, low.Quota.Limits[0], 15)
+	warn := message(low, low.Quota.Limits[0], levelLow, 15)
+	h.send(reading("alpha-1", "", fiveHour(100, window1)))
+	h.send(low)
+	wantNotifications(t, h.flush(), outAlpha, back, warn)
+	ext.Stop()
+
+	h.start(`{}`)
+	h.send(low)
+	h.send(low)
+	wantNotifications(t, h.flush(), outAlpha, back, warn, warn)
 }
 
 func TestNotifyBackOffKeepsTheBackNoticeQuiet(t *testing.T) {

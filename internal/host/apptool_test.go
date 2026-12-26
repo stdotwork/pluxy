@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/testenv"
 	"github.com/stdotwork/pluxy/internal/toolenv"
 )
 
@@ -682,7 +683,7 @@ func TestAppTool(t *testing.T) {
 		_, err = tool.Call(context.Background(), "secret-leak", map[string]any{}, map[string]string{"key": "short"})
 		requireAppErrCode(t, err, "invalid_request")
 
-		_, err = tool.Call(context.Background(), "echo", map[string]any{"big": strings.Repeat("x", 65<<10)}, nil)
+		_, err = tool.Call(context.Background(), "echo", map[string]any{"big": strings.Repeat("x", 17<<20)}, nil)
 		requireAppErrCode(t, err, "invalid_request")
 
 		_, err = tool.Call(context.Background(), "secret-leak", map[string]any{}, nil)
@@ -1175,13 +1176,9 @@ func TestAppToolRealPrograms(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(codingToolsDir, "Cargo.toml")); err != nil {
 		t.Fatalf("coding-tools Cargo.toml not found at %s: %v", codingToolsDir, err)
 	}
-	targetDir := filepath.Join(t.TempDir(), "cargo-target")
-	if out, err := exec.Command("go", "env", "GOCACHE").Output(); err == nil {
-		if cache := strings.TrimSpace(string(out)); cache != "" {
-			targetDir = filepath.Join(cache, "pluxy-apptools-target")
-		}
-	}
-	buildCmd := exec.Command("cargo", "build", "--release", "--locked", "-p", "codex-setup", "-p", "claude-code")
+	targetDir := filepath.Join(codingToolsDir, "target")
+	profile := testenv.AddonProfile()
+	buildCmd := exec.Command("cargo", "build", "--profile", profile, "--locked", "-p", "codex-setup", "-p", "claude-code")
 	buildCmd.Dir = codingToolsDir
 	buildCmd.Env = append(os.Environ(), "CARGO_TARGET_DIR="+targetDir)
 	if out, err := buildCmd.CombinedOutput(); err != nil {
@@ -1220,7 +1217,7 @@ func TestAppToolRealPrograms(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(dstProg), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		srcProg := filepath.Join(targetDir, "release", binName+exeSuffix)
+		srcProg := filepath.Join(targetDir, profile, binName+exeSuffix)
 		progBytes, err := os.ReadFile(srcProg)
 		if err != nil {
 			t.Fatal(err)

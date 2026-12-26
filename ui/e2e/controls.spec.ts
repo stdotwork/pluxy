@@ -1,5 +1,5 @@
-import { expect, type Page, test } from "@playwright/test";
-import { goTo, openPanel, signIn, useCore } from "./support";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import { accountPanel, goTo, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -26,11 +26,11 @@ async function openAccounts(page: Page) {
   await expect(page.getByRole("link", { name: "controls-a", exact: true })).toBeVisible();
 }
 
-function heights(page: Page) {
-  return page.evaluate(() =>
+function heights(scope: Locator) {
+  return scope.evaluate((root) =>
     [
-      ...document.querySelectorAll<HTMLElement>(
-        '.btn:not([data-size]), .b-button[data-size="small"], .b-button[data-variant="primary"], input[type="search"], input[type="text"], select',
+      ...root.querySelectorAll<HTMLElement>(
+        '.btn:not([data-size]), .b-button[data-size="small"], .b-button[data-variant="primary"], .b-select[data-size="small"], input[type="search"], input[type="text"], select',
       ),
     ]
       .filter((el) => el.getBoundingClientRect().height > 0)
@@ -48,11 +48,16 @@ for (const [theme, control, main] of [
   test(`buttons, inputs and selects are size.control high: ${theme || "pluxy/default"}`, async ({ page }) => {
     await core.mgmt("PUT", "/theme", { id: theme });
     await openAccounts(page);
-    const list = await heights(page);
+    const list = await heights(page.locator("body"));
     await page.getByRole("link", { name: "controls-a", exact: true }).click();
+    const settings = accountPanel(page).getByRole("link", { name: "All settings", exact: true });
+    await expect(settings).toBeVisible();
+    const beside = await heights(accountPanel(page));
+    expect(beside.length).toBeGreaterThan(2);
+    await settings.click();
     await page.locator('[data-part="account-more"] summary').click();
     await expect(page.getByRole("button", { name: "Send a test request", exact: true })).toBeVisible();
-    const all = [...list, ...(await heights(page))];
+    const all = [...list, ...beside, ...(await heights(page.locator("body")))];
     expect(all.filter((c) => !c.main).length).toBeGreaterThan(5);
     expect(new Set(all.filter((c) => !c.main).map((c) => c.height))).toEqual(new Set([control]));
     expect(all.filter((c) => c.main).map((c) => c.height)).toEqual([main]);
@@ -70,8 +75,8 @@ test("a table wider than its pane fades out on the side with more columns", asyn
   await failed.arrayBuffer();
   await openPanel(page, core);
   await signIn(page, core);
-  await page.goto(`${core.base}/panel/#/settings/logging/log`);
-  await page.getByRole("tab", { name: "Failed requests", exact: true }).click();
+  await page.goto(`${core.base}/panel/#/logs`);
+  await page.getByRole("tab", { name: "Request logs", exact: true }).click();
   const frame = page.locator('[data-part="list-frame"]').first();
   const cue = (side: "::before" | "::after") =>
     frame.evaluate((el, s) => getComputedStyle(el, s).opacity, side);

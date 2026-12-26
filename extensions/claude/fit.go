@@ -21,11 +21,11 @@ func clampMaxTokens(body []byte, model string, listed map[string]int) ([]byte, [
 
 func clampTo(body []byte, limit int) ([]byte, []llm.Loss, error) {
 	var m map[string]json.RawMessage
-	if err := jsonscan.Unmarshal(body, &m); err != nil {
+	if err := jsonscan.UnmarshalValid(body, &m); err != nil {
 		return nil, nil, err
 	}
 	var asked int
-	if jsonscan.Unmarshal(m["max_tokens"], &asked) != nil || asked <= limit {
+	if jsonscan.UnmarshalValid(m["max_tokens"], &asked) != nil || asked <= limit {
 		return body, nil, nil
 	}
 	m["max_tokens"], _ = jsonscan.Marshal(limit)
@@ -33,7 +33,7 @@ func clampTo(body []byte, limit int) ([]byte, []llm.Loss, error) {
 		Detail: "this model writes at most " + strconv.Itoa(limit) + " output tokens and refuses a higher max_tokens; sent as " + strconv.Itoa(limit)}}
 	thinking := jsonObject(m["thinking"])
 	var budget int
-	if jsonscan.Unmarshal(thinking["budget_tokens"], &budget) == nil && budget >= limit {
+	if jsonscan.UnmarshalValid(thinking["budget_tokens"], &budget) == nil && budget >= limit {
 		thinking["budget_tokens"], _ = jsonscan.Marshal(limit - 1)
 		m["thinking"], _ = jsonscan.Marshal(thinking)
 		losses = append(losses, llm.Loss{Kind: llm.LossApproximated, Path: "thinking.budget_tokens",
@@ -45,8 +45,8 @@ func clampTo(body []byte, limit int) ([]byte, []llm.Loss, error) {
 
 func mayExceed(body []byte, limit int) bool {
 	var space [16]jsonscan.Member
-	members, ok := jsonscan.AppendObject(space[:0], body)
-	if !ok {
+	members := jsonscan.AppendMembers(space[:0], body)
+	if len(members) == 0 {
 		return true
 	}
 	var asked []byte
@@ -59,7 +59,7 @@ func mayExceed(body []byte, limit int) bool {
 		}
 	}
 	var n int
-	return jsonscan.Unmarshal(asked, &n) == nil && n > limit
+	return jsonscan.UnmarshalValid(asked, &n) == nil && n > limit
 }
 
 func fitPassthrough(sent, body []byte, model string, listed map[string]int) ([]byte, []llm.Loss, error) {
@@ -111,7 +111,7 @@ func sameConversation(a, b []byte) bool {
 
 func conversationPart(raw json.RawMessage) any {
 	var v any
-	_ = jsonscan.Unmarshal(raw, &v)
+	_ = jsonscan.UnmarshalValid(raw, &v)
 	return withoutCacheControl(v)
 }
 

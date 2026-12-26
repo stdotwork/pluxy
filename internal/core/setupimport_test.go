@@ -906,14 +906,10 @@ func scanSetup(t *testing.T, c *Core, key string) management.Setup {
 	if rec.Code != http.StatusOK && rec.Code != http.StatusAccepted {
 		t.Fatalf("POST /setup/scan: %d %s", rec.Code, rec.Body.String())
 	}
-	for i := 0; i < 200; i++ {
-		if s, _ := getSetup(t, c, key); !s.Scanning && s.ScannedAt != nil {
-			return s
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatal("the scan did not end")
-	return management.Setup{}
+	return finishedScan(t, func() management.Setup {
+		s, _ := getSetup(t, c, key)
+		return s
+	})
 }
 
 func TestSetupImportRecordsLastImport(t *testing.T) {

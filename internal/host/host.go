@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -44,6 +45,7 @@ type Options struct {
 	Timeouts        func() *protocol.Timeouts
 	Payload         func() *payload.Rules
 	SettingsSecrets func(settings []byte) []string
+	HideConfigKeys  func(llm.Event) llm.Event
 	Settings        func(m *Manifest) (Settings, error)
 	StateChanged    func()
 	Host            HostCalls
@@ -70,6 +72,9 @@ type Extension struct {
 	dir      string
 	exited   chan struct{}
 	waitErr  error
+	ended    atomic.Bool
+	cutOff   chan struct{}
+	cutOnce  sync.Once
 	calls    atomic.Uint64
 	stopOnce sync.Once
 	held     held
@@ -310,14 +315,14 @@ func Start(manifestPath string, opts Options) (*Extension, error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, base := range socketBases() {
+	for _, base := range SocketBases() {
 		sweepOnce(base)
 	}
 	dir, err := makeSocketDir()
 	if err != nil {
 		return nil, err
 	}
-	e := &Extension{manifest: m, opts: opts, dir: dir, socket: dir + string(os.PathSeparator) + extSocket, exited: make(chan struct{})}
+	e := &Extension{manifest: m, opts: opts, dir: dir, socket: dir + string(os.PathSeparator) + extSocket, exited: make(chan struct{}), cutOff: make(chan struct{})}
 	deadline, err := e.start(prog)
 	if err != nil {
 		os.RemoveAll(dir)
@@ -446,6 +451,7 @@ func (e *Extension) start(prog string) (time.Time, error) {
 	}()
 	go func() {
 		e.waitErr = proc.wait()
+		e.ended.Store(true)
 		os.RemoveAll(e.dir)
 		close(e.exited)
 	}()
@@ -608,6 +614,20 @@ func (e *Extension) PID() int {
 	return e.proc.pid()
 }
 
+func (e *Extension) connect(ctx context.Context) (net.Conn, error) {
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "unix", e.socket)
+	if err != nil && e.socketGone() {
+		e.cutOnce.Do(func() { close(e.cutOff) })
+	}
+	return conn, err
+}
+
+func (e *Extension) socketGone() bool {
+	_, err := os.Lstat(e.socket)
+	return errors.Is(err, fs.ErrNotExist) && !e.ended.Load()
+}
+
 func (e *Extension) Kill() {
 	e.proc.kill()
 }
@@ -697,7 +717,8 @@ func (e *Extension) call(ctx context.Context, op string, account protocol.Accoun
 		s.fail(perr)
 		return s
 	}
-	watch := e.resolveTimeouts(&account, headerBound(op, req))
+	headerWait, bound := e.headerWaitMS(op, req)
+	watch := e.resolveTimeouts(&account, headerWait, bound)
 	rules, perr := e.payload(ctx, req, payloadMinor)
 	if perr != nil {
 		s := &Stream{}
@@ -740,8 +761,7 @@ func (e *Extension) call(ctx context.Context, op string, account protocol.Accoun
 	req = downgradeWebSearch(e.info.ProtocolMinor, req)
 	req = downgradeCodeExecution(e.info.ProtocolMinor, req)
 	redact := e.accountRedactor(account, proxy)
-	var d net.Dialer
-	conn, err := d.DialContext(ctx, "unix", e.socket)
+	conn, err := e.connect(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
 			return failed(llm.CodeCancelled, "the request was cancelled")
@@ -806,6 +826,23 @@ type Stream struct {
 	contextEdits json.RawMessage
 }
 
+type progressKey struct{}
+
+type Progress struct {
+	Replying bool
+	Upload   *protocol.Upload
+}
+
+func WithProgress(ctx context.Context, progress func(Progress)) context.Context {
+	return context.WithValue(ctx, progressKey{}, progress)
+}
+
+func reportProgress(ctx context.Context, reply *protocol.Reply) {
+	if progress, ok := ctx.Value(progressKey{}).(func(Progress)); ok {
+		progress(Progress{Replying: reply.Type != protocol.TypeAlive, Upload: reply.Upload})
+	}
+}
+
 func (s *Stream) Alives() int { return int(s.alives.Load()) }
 
 func failed(code, msg string) *Stream {
@@ -836,6 +873,7 @@ func (s *Stream) Next() llm.Event {
 		}
 		if reply.Type != protocol.TypeDiagnostic {
 			s.live = true
+			reportProgress(s.ctx, &reply)
 		}
 		if reply.Type == protocol.TypeAlive {
 			s.alives.Add(1)
@@ -1288,6 +1326,9 @@ func (e *Extension) normalizeEvent(ev llm.Event) llm.Event {
 	}
 	if ev.Type != llm.EventError || ev.Error == nil {
 		return ev
+	}
+	if e.opts.HideConfigKeys != nil {
+		ev = e.opts.HideConfigKeys(ev)
 	}
 	ev.Error = scrub.Error(ev.Error)
 	if e.info.ProtocolMinor < AccountClosedMinor && ev.Error.Code == llm.CodeAccountClosed {

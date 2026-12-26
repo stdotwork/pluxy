@@ -1127,3 +1127,54 @@ func TestReplayedOlderSignedIndexIsRefused(t *testing.T) {
 		t.Errorf("replayed older index via another redirect target: %v, want ErrRefused", err)
 	}
 }
+
+func TestGitHubReleaseAssetsBehindTheirStorageRedirectInstall(t *testing.T) {
+	arc := archive(t, good())
+	kp, pub := newKey(t, "acme")
+	body, err := json.Marshal(Index{RegistryVersion: 1, KeyID: kp.ID, Packages: map[string]Package{"test/ext": {Tier: TierVerified, Releases: []Release{{Version: "1.0.0", Protocol: []int{0},
+		Artifacts: map[string]Artifact{Platform: {URL: "ext.tar.gz", SHA256: digest(arc), Size: int64(len(arc))}}}}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig, err := Sign([]byte(kp.Secret), body, "index.json", signedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := map[string][]byte{"index.json": body, "index.json.sig": sig, "ext.tar.gz": arc}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if name, ok := strings.CutPrefix(r.URL.Path, "/acme/ext/releases/latest/download/"); ok {
+			http.Redirect(w, r, "/acme/ext/releases/download/v1.0.0/"+name, http.StatusFound)
+			return
+		}
+		if name, ok := strings.CutPrefix(r.URL.Path, "/acme/ext/releases/download/v1.0.0/"); ok {
+			http.Redirect(w, r, "/storage/3f1c9a7e?name="+name, http.StatusFound)
+			return
+		}
+		b, ok := stored[r.URL.Query().Get("name")]
+		if !ok || r.URL.Path != "/storage/3f1c9a7e" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(b)
+	}))
+	defer srv.Close()
+	for _, src := range []Source{
+		{Kind: SourceGitHub, Repo: "acme/ext"},
+		{Kind: SourceGitHub, Repo: "acme/ext", Tag: "v1.0.0"},
+		{Kind: SourceURL, URL: srv.URL + "/acme/ext/releases/latest/download/index.json", ID: "test/ext"},
+	} {
+		in, _ := installer(t, "")
+		in.Client, in.GitHubURL = srv.Client(), srv.URL
+		in.CoreVersion = "1.0.0"
+		in.Verifier = Verifier{Keys: []PublicKey{pub}}
+		s, err := in.Fetch(context.Background(), Request{Source: src})
+		if err != nil {
+			t.Errorf("%s: %v", src, err)
+			continue
+		}
+		if s.Tier != TierVerified || s.URL != srv.URL+"/acme/ext/releases/download/v1.0.0/ext.tar.gz" {
+			t.Errorf("%s: tier %q from %s", src, s.Tier, s.URL)
+		}
+		s.Discard()
+	}
+}

@@ -60,7 +60,11 @@ func TestConnectInputMatchesTheApp(t *testing.T) {
 			case "codex":
 				suggest := func(slugs, own []string) string { return SuggestClientModel("codex", slugs, own) }
 				sameConnectJSON(t, "import input", codexImportInput(c.Served), c.ImportInput)
-				got, err := codexConnectInput(c.Settings, c.CreateFolder, c.Served, c.Imported, c.Model, suggest)
+				settings, err := renewCodexModels(c.Settings, c.Imported)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, err := codexConnectInput(settings, c.CreateFolder, c.Served, c.Imported, c.Model, suggest)
 				if err != nil {
 					t.Fatal(err)
 				}

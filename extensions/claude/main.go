@@ -30,23 +30,24 @@ const anthropicVersion = "2023-06-01"
 
 func main() {
 	err := sdk.Serve(sdk.Extension{
-		ID:              id,
-		Version:         version,
-		Generate:        generate,
-		LoginMethods:    loginMethods,
-		Login:           login,
-		Refresh:         refresh,
-		Lease:           lease,
-		CountTokens:     countTokens,
-		Models:          listModels,
-		Check:           check,
-		Quota:           quota,
-		UseReset:        useReset,
-		Catalogue:       &protocol.Catalogue{Providers: []string{"anthropic"}},
-		Credential:      &protocol.CredentialShape{Public: []string{"base_url"}, KeyPrefixes: []string{"sk-ant-admin01-", "sk-ant-api03-", "sk-ant-oat01-", "sk-ant-ort01-", "sk-ant-"}, TokenPrefixes: []string{oauthTokenPrefix}},
-		Endpoint:        endpoint,
-		EndpointFormats: []string{llm.FormatOpenAIResponsesCompact},
-		SendsNative:     []string{llm.FormatAnthropicMessages},
+		ID:                 id,
+		Version:            version,
+		Generate:           generate,
+		LoginMethods:       loginMethods,
+		Login:              login,
+		Refresh:            refresh,
+		Lease:              lease,
+		CountTokens:        countTokens,
+		Models:             listModels,
+		Check:              check,
+		Quota:              quota,
+		UseReset:           useReset,
+		Catalogue:          &protocol.Catalogue{Providers: []string{"anthropic"}},
+		Credential:         &protocol.CredentialShape{Public: []string{"base_url"}, KeyPrefixes: []string{"sk-ant-admin01-", "sk-ant-api03-", "sk-ant-oat01-", "sk-ant-ort01-", "sk-ant-"}, TokenPrefixes: []string{oauthTokenPrefix}},
+		Endpoint:           endpoint,
+		EndpointFormats:    []string{llm.FormatOpenAIResponsesCompact, llm.FormatAnthropicREST},
+		KeyEndpointFormats: []string{llm.FormatAnthropicREST},
+		SendsNative:        []string{llm.FormatAnthropicMessages},
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "claude:", err)
@@ -63,6 +64,7 @@ type settings struct {
 	RebuildMidSystemMessage bool   `json:"rebuild_mid_system_message"`
 	ModelLevelCooling       bool   `json:"model_level_cooling"`
 	CacheTTL                string `json:"cache_ttl"`
+	hourForClaudeCode       bool
 	listedOutput            map[string]int
 }
 
@@ -90,6 +92,7 @@ func readSettings(raw json.RawMessage) (settings, error) {
 		s.ClientID = defaultClientID
 	}
 	s.CacheTTL = strings.ToLower(strings.TrimSpace(s.CacheTTL))
+	s.hourForClaudeCode = s.CacheTTL != cacheTTL5m
 	switch s.CacheTTL {
 	case "", cacheTTL5m:
 		s.CacheTTL = cacheTTL5m
@@ -131,6 +134,7 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return err
 	}
 	s.listedOutput = listedOrReadOutputLimits(call.Account, call.Request.Model)
+	s.hourForClaudeCode = s.hourForClaudeCode && hasPlan(call.Account.Credential) && !onExtraUsage.is(call.Account.ID)
 	body, tr, err := buildBodyFor(call.Request, s, serviceOptions(anthropicmessages.EncodeOptions{
 		SearchResultOwned: func(enc string) bool { return searchOwners.mintedBy(enc, call.Account.ID) },
 		ToolCache:         &toolCache, CacheScope: call.Account.ID,
@@ -139,7 +143,8 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return err
 	}
 	send := &reporting{Stream: out, tr: tr, names: replyNames(call.Request, tr), account: call.Account.ID,
-		calls: openairesponses.NewCustomCallCheck(call.Request, tr)}
+		calls:  openairesponses.NewCustomCallCheck(call.Request, tr),
+		native: call.Request.BodyReachesClient(llm.FormatAnthropicMessages, true)}
 	resp, err := postResendingWithoutSearch(ctx, call, s, "/v1/messages", body, tr, call.Request.Stream, out)
 	if err != nil {
 		return err
@@ -173,7 +178,11 @@ type quotaSender interface{ Quota(*protocol.Quota) }
 
 func post(ctx context.Context, call sdk.Call, s settings, path string, body []byte, passthrough, stream bool, out quotaSender) (*http.Response, error) {
 	body, betas := bodyBetas(body, path == "/v1/messages/count_tokens")
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.BaseURL+path+"?beta=true", bytes.NewReader(body))
+	sendCtx := ctx
+	if isAnthropicBase(s.BaseURL) {
+		sendCtx = sdk.WithGzipBody(ctx)
+	}
+	req, err := http.NewRequestWithContext(sendCtx, http.MethodPost, s.BaseURL+path+"?beta=true", bytes.NewReader(body))
 	if err != nil {
 		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
 	}
@@ -213,6 +222,7 @@ func post(ctx context.Context, call sdk.Call, s settings, path string, body []by
 		}
 		return nil, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable: " + err.Error(), Scope: llm.ScopeEndpoint, Retryable: sdk.Retryable(err)}
 	}
+	onExtraUsage.note(call.Account.ID, resp.Header)
 	if q := headerQuota(resp.Header); q != nil && hasPlan(call.Account.Credential) {
 		out.Quota(q)
 	}
@@ -222,7 +232,8 @@ func post(ctx context.Context, call sdk.Call, s settings, path string, body []by
 		if fast && fastRefusal(e) {
 			e.Scope = llm.ScopeRequest
 		}
-		return nil, e
+		refineClaudeCodeOnly(call.Account.Credential, resp.Header, e)
+		return nil, fileNotHere(e, body)
 	}
 	return resp, nil
 }

@@ -108,9 +108,14 @@ func serveCount(w http.ResponseWriter, r *http.Request, g *Generation, f countFo
 	if cancelledBeforeRouting(w, r, f.clientFormat, nil) {
 		return
 	}
-	rr := routeRequest(r, req, body)
+	rr := g.routeRequest(r, req, body)
 	rr.Count = true
 	used := usedResources(f.format, body)
+	if f.format == llm.FormatAnthropicMessages {
+		named := namedResources(f.format, body)
+		g.keepToKeys(&rr, f.format, named)
+		used = append(used, named...)
+	}
 	g.keepToHolders(&rr, used)
 	pinned := false
 	if rr.Pin == "" {
@@ -212,6 +217,7 @@ func splitAction(action string) (model, method string) {
 }
 
 func geminiAction(w http.ResponseWriter, r *http.Request, g *Generation, bindings *resources.Store) {
+	withServedGeminiCLIModel(r, g)
 	model, method := splitAction(r.PathValue("action"))
 	switch method {
 	case countMethod:

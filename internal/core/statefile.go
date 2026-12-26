@@ -1,75 +1,50 @@
 package core
 
 import (
-	"bytes"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"io/fs"
-	"log"
-	"sync"
+	"path/filepath"
 
-	"github.com/stdotwork/pluxy/internal/private"
+	"github.com/stdotwork/pluxy/internal/keptfile"
 )
 
-type stateFile struct {
-	path    string
-	version int
-	what    string
+const stateFileVersion = 1
 
-	mu    sync.Mutex
-	saved []byte
-}
+type stateFile struct{ *keptfile.File }
 
 type stateDoc struct {
 	V    int             `json:"v"`
 	Data json.RawMessage `json:"data"`
 }
 
-func (f *stateFile) load(v any) bool {
-	b, err := private.ReadFile(f.path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return false
-	}
-	var doc stateDoc
-	if err == nil {
-		err = json.Unmarshal(b, &doc)
-	}
-	if err == nil && doc.V != f.version {
-		err = fmt.Errorf("it is version %d of the file, and this core reads version %d", doc.V, f.version)
-	}
-	if err == nil {
-		err = json.Unmarshal(doc.Data, v)
-	}
-	if err != nil {
-		log.Printf("%s: %s cannot be read, so core starts without it and writes it again: %v", f.what, f.path, err)
-		return false
-	}
-	f.mu.Lock()
-	f.saved = b
-	f.mu.Unlock()
-	return true
+func newStateFile[T any](dir, name, what, without string) stateFile {
+	return stateFile{keptfile.New(filepath.Join(dir, name), what, without, func(b []byte) error {
+		var v T
+		return readStateDoc(b, &v)
+	})}
 }
 
-func (f *stateFile) save(v any) {
+func readStateDoc(b []byte, v any) error {
+	var doc stateDoc
+	if err := json.Unmarshal(b, &doc); err != nil {
+		return err
+	}
+	if err := keptfile.Version(doc.V, stateFileVersion); err != nil {
+		return err
+	}
+	return json.Unmarshal(doc.Data, v)
+}
+
+func (f stateFile) load(v any) bool {
+	b, err := f.Load()
+	return err == nil && readStateDoc(b, v) == nil
+}
+
+func (f stateFile) save(v any) { f.Report(f.write(v)) }
+
+func (f stateFile) write(v any) error {
 	data, err := json.Marshal(v)
 	if err != nil {
-		log.Printf("error: %s: %v", f.what, err)
-		return
+		return err
 	}
-	b, err := json.MarshalIndent(stateDoc{V: f.version, Data: data}, "", "  ")
-	if err != nil {
-		log.Printf("error: %s: %v", f.what, err)
-		return
-	}
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if bytes.Equal(b, f.saved) {
-		return
-	}
-	if err := private.WritePath(f.path, b, private.WriteOptions{}); err != nil {
-		log.Printf("error: %s: saving %s: %v", f.what, f.path, err)
-		return
-	}
-	f.saved = b
+	return f.SaveJSON(stateDoc{V: stateFileVersion, Data: data})
 }

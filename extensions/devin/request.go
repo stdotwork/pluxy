@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stdotwork/pluxy/sdk/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
@@ -186,7 +187,7 @@ func buildRequest(req *llm.Request) (*chatRequest, error) {
 		c.turns = append(c.turns, turn{source: sourceAssistant})
 		return last()
 	}
-	for i, it := range req.Items {
+	for i, it := range anthropicmessages.WithoutBillingLine(req.Items) {
 		path := originPath(it.Origin, fmt.Sprintf("items[%d]", i))
 		switch it.Type {
 		case llm.ItemTypeMessage:

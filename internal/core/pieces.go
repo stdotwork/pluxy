@@ -346,7 +346,10 @@ func pooled(members []poolMember, now time.Time) (left float64, resetsAt int64) 
 			resetsAt = m.resetsAt
 		}
 	}
-	return math.Round(sum / float64(len(members))), resetsAt
+	if sum == 0 {
+		return 0, resetsAt
+	}
+	return math.Max(1, math.Round(sum/float64(len(members)))), resetsAt
 }
 
 func (c *Core) poolAccounts(s *snapshot) []route.Account {

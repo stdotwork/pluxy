@@ -8,6 +8,7 @@ import {
   FileChoice,
   FileKeyBackups,
   fileDefault,
+  LeftLine,
   ModelList,
   SaveButton,
   Section,
@@ -47,17 +48,16 @@ const t = strings("opencode", {
   root: "Folder",
   rootHint: "A full path, such as OPENCODE_CONFIG_DIR; the folder may be a link (as chezmoi can make).",
   inRoot: "File in the folder",
-  oldProvider:
-    "This file still has the old desktop app's cpa-gui provider. pluxy leaves it as it is; remove it from the file if you no longer use it.",
+  oldProvider: "This file still has the old desktop app's cpa-gui provider.",
+  oldProviderNote: "pluxy leaves it as it is; remove it from the file if you no longer use it.",
   v2Provider:
     "This file has providers.pluxy, the form OpenCode 2 writes itself, and OpenCode uses it instead of what pluxy writes. Remove it from the file, then press Read this file.",
   models: "Models",
   list: "Model list",
   listNote:
     "The models OpenCode lists under pluxy. Attachments lets OpenCode send images and PDFs to a model.",
-  count: { one: "{count} model", other: "{count} models" },
   importModels: "Import models from pluxy",
-  empty: "No models yet. Import models from pluxy, or add one below.",
+  empty: "No models yet.",
   displayName: "Display name",
   attachments: "Attachments",
   removeModel: "Remove model",
@@ -184,7 +184,7 @@ export function OpenCodePage() {
   const lines = st && (
     <>
       {st.v2_provider && <Notice tone="warn">{t("v2Provider")}</Notice>}
-      {st.old_provider && <p class="muted">{t("oldProvider")}</p>}
+      {st.old_provider && <LeftLine line={t("oldProvider")} note={t("oldProviderNote")} />}
     </>
   );
 
@@ -204,12 +204,9 @@ export function OpenCodePage() {
         <Section title={t("models")} aside={<SaveButton s={s} dirty={dirty} form={input} held={held} />}>
           <ModelList id={listId} s={s} />
           <SettingRow name={t("list")} description={t("listNote")}>
-            <span class="tool-inline">
-              <span class="muted">{t("count", { count: form.models.length })}</span>
-              <Button busy={imports.busy} onClick={doImport} disabled={s.busy || imports.busy || !s.core}>
-                {t("importModels")}
-              </Button>
-            </span>
+            <Button busy={imports.busy} onClick={doImport} disabled={s.busy || imports.busy || !s.core}>
+              {t("importModels")}
+            </Button>
           </SettingRow>
           {imports.error && <Notice tone="danger">{shown.text(imports.error)}</Notice>}
           {form.models.length === 0 && (

@@ -36,7 +36,7 @@ func TestSetupWalkTerminal(t *testing.T) {
 		p.write(t, "n\n")
 		p.waitOutput("Connect Claude Code?")
 		p.write(t, "\n")
-		p.waitOutput("Finish setup? [Y/n]: ")
+		p.waitOutput("Send one short message through pluxy now, as Claude Code would, to see that it works? [Y/n]: ")
 		p.write(t, "\n")
 		p.waitExit(t, 0)
 		p.wantSecretKept(t)

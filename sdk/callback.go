@@ -91,6 +91,7 @@ type CallbackListener struct {
 	port    int
 	srv     *http.Server
 	ln      net.Listener
+	served  chan struct{}
 	failed  *CallbackPortError
 	results chan CallbackResult
 	once    sync.Once
@@ -132,12 +133,20 @@ func ListenCallback(c Callback) (*CallbackListener, error) {
 		l.port = ln.Addr().(*net.TCPAddr).Port
 		mux := http.NewServeMux()
 		mux.HandleFunc("GET "+c.Path, l.serveCallback)
-		l.srv, l.ln = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}, ln
-		go func() { _ = l.srv.Serve(ln) }()
+		l.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+		l.serve(ln)
 		return l, nil
 	}
 	l.failed = &CallbackPortError{Ports: c.Ports, Err: last}
 	return l, l.failed
+}
+
+func (l *CallbackListener) serve(ln net.Listener) {
+	l.ln, l.served = ln, make(chan struct{})
+	go func() {
+		defer close(l.served)
+		_ = l.srv.Serve(ln)
+	}()
 }
 
 // CallbackPorts returns the ports a sign-in's listener tries. When input holds a port under
@@ -187,6 +196,7 @@ func (l *CallbackListener) Close() {
 			_ = l.srv.Close()
 		}
 		_ = l.ln.Close()
+		<-l.served
 	})
 }
 

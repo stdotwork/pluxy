@@ -45,8 +45,8 @@ func TestCodexCatalogCoversEveryProviderOfThePool(t *testing.T) {
 			}}},
 		},
 	}, "-bundled", bundledRegistry(t, map[string]string{
-		"pluxy/claude":      filepath.Join("claude", "claude"),
-		"pluxy/codex":       filepath.Join("codex", "codex"),
+		"pluxy/claude":      filepath.Join("claude", "pluxy-claude"),
+		"pluxy/codex":       filepath.Join("codex", "pluxy-codex"),
 		"pluxy/xai":         filepath.Join("xai", "xai"),
 		"pluxy/antigravity": filepath.Join("antigravity", "antigravity"),
 	}))

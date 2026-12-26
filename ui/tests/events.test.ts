@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, expect, jest, test } from "bun:test";
-import { type CoreEvent, createEventHub, type EventSignal, MAX_STREAM_TYPES, STABLE_MS } from "../kit/events";
+import { DEVICE_ASKED, DEVICES_CHANGED, LINK_CHANGED } from "../kit/api/devices";
+import {
+  type CoreEvent,
+  createEventHub,
+  type EventSignal,
+  MAX_STREAM_TYPES,
+  PAGE_EVENTS,
+  STABLE_MS,
+} from "../kit/events";
 import type { Host } from "../kit/host";
 
 beforeEach(() => {
@@ -278,4 +286,50 @@ test("a stream that ended opens again with the types wanted then", () => {
   packages.off();
   jest.advanceTimersByTime(1_000);
   expect(opens.at(-1)?.types).toEqual(["link.changed"]);
+});
+
+test("a hub given the types every page follows opens one stream, whatever listeners join later", async () => {
+  const { host, opens } = fakeHost();
+  const hub = createEventHub(host, PAGE_EVENTS);
+  const links = listen(hub, ["link.changed"]);
+  (opens[0] as Open).on(event("ready", { id: 0 }));
+  for (const type of PAGE_EVENTS) listen(hub, [type]);
+  await Promise.resolve();
+  expect(opens).toHaveLength(1);
+  expect(opens[0]?.types).toEqual([...PAGE_EVENTS]);
+  expect(links.got).toEqual([{ kind: "resync" }]);
+});
+
+test("the Devices page follows its events on the stream every page shares", async () => {
+  const { host, opens } = fakeHost();
+  const hub = createEventHub(host, PAGE_EVENTS);
+  listen(hub, ["link.changed"]);
+  listen(hub, [DEVICE_ASKED, DEVICES_CHANGED, LINK_CHANGED]);
+  await Promise.resolve();
+  expect(opens).toHaveLength(1);
+});
+
+test("a listener that joins before ready reads again when core has set the stream up", () => {
+  const { host, opens } = fakeHost();
+  const hub = createEventHub(host, PAGE_EVENTS);
+  const shell = listen(hub, ["link.changed"]);
+  const page = listen(hub, ["account.changed"]);
+  (opens[0] as Open).on(event("ready", { id: 0 }));
+  expect(shell.got).toEqual([{ kind: "resync" }]);
+  expect(page.got).toEqual([{ kind: "resync" }]);
+});
+
+test("a type no page follows is still added to the stream", async () => {
+  const { host, opens } = fakeHost();
+  const hub = createEventHub(host, PAGE_EVENTS);
+  listen(hub, ["link.changed"]);
+  listen(hub, ["package.log"]);
+  await Promise.resolve();
+  expect(opens).toHaveLength(2);
+  expect(opens[1]?.types).toEqual([...PAGE_EVENTS, "package.log"].sort());
+});
+
+test("the types every page follows fit in one stream, as the app's native side takes them", () => {
+  expect(PAGE_EVENTS.length).toBeLessThanOrEqual(MAX_STREAM_TYPES);
+  for (const type of PAGE_EVENTS) expect(type).toMatch(/^[a-z0-9._-]{1,64}$/);
 });

@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { expect, type Frame, type Page, test } from "@playwright/test";
-import { extensionRow, extensionState, goTo, openDetails } from "./support";
+import { expectSwitch, extensionRow, goTo, openDetails } from "./support";
 
 let core: ChildProcess | undefined;
 let base = "";
@@ -67,7 +67,7 @@ async function signIn(page: Page, remember = false) {
   await page.getByLabel("Management key").fill(key);
   if (remember) await page.getByLabel("Remember on this device").check();
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
 }
 
 async function shot(page: Page, name: string) {
@@ -231,9 +231,13 @@ test("a hostile extension page cannot reach the key, the panel, core or the outs
     expect(q.cookie, q.url).toBeUndefined();
     expect(q.auth, q.url).toBeUndefined();
   }
+  const session = await page.evaluate(() => localStorage.getItem("pluxy.session"));
+  expect(session).toMatch(/^pxs_/);
+  expect(JSON.stringify(r)).not.toContain(session);
   for (const q of requests.filter((x) => x.main && new URL(x.url).pathname.startsWith("/v0/management"))) {
     if (q.auth === undefined) expect(q.url).toBe(`${base}/v0/management/status`);
-    else expect(q.auth, q.url).toBe(`Bearer ${key}`);
+    else if (q.url === `${base}/v0/management/panel/sessions`) expect(q.auth).toBe(`Bearer ${key}`);
+    else expect(q.auth, q.url).toBe(`Bearer ${session}`);
   }
   expect(await mgmt("GET", "/extensions/test/hostile/config")).toEqual(before);
   test.info().annotations.push({ type: "webrtc", description: r.webrtc ?? "not tried" });
@@ -243,7 +247,9 @@ test("a hostile extension page cannot reach the key, the panel, core or the outs
   canaryHits.length = 0;
 });
 
-test("a benign extension page works through the channel and follows the theme", async ({ page }) => {
+test("a benign extension page uses the kit defaults and follows the theme through the channel", async ({
+  page,
+}) => {
   expect(
     (await mgmt("PATCH", "/extensions/test/alpha/config", { values: { greeting: "set by the test" } }))
       .status,
@@ -262,6 +268,11 @@ test("a benign extension page works through the channel and follows the theme", 
   expect(frame.parentFrame()).toBe(page.mainFrame());
   const lightBg = await token(page);
   expect(await token(frame)).toBe(lightBg);
+  await shot(page, "extension-page-light.png");
+  const button = f.getByRole("button", { name: "Set the greeting from this page" });
+  await expect(button).toHaveCSS("min-height", "32px");
+  await expect(button).toHaveCSS("border-radius", "8px");
+  await expect(f.getByRole("heading", { name: "Alpha usage" })).toHaveCSS("font-size", "28px");
 
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(f.locator("#appearance")).toHaveText("dark");
@@ -270,7 +281,7 @@ test("a benign extension page works through the channel and follows the theme", 
   await expect.poll(() => token(frame)).toBe(darkBg);
   await shot(page, "extension-page-dark.png");
 
-  await f.getByRole("button", { name: "Set the greeting from this page" }).click();
+  await button.click();
   await expect(f.locator("#greeting")).toHaveText("hello from the page");
   expect((await mgmt("GET", "/extensions/test/alpha/config")).body.values.greeting).toBe(
     "hello from the page",
@@ -280,6 +291,21 @@ test("a benign extension page works through the channel and follows the theme", 
   await expect(page.getByText("closed its connection")).toBeVisible();
   await page.getByRole("button", { name: "Reload" }).click();
   await expect(f.locator("#state")).toHaveText("connected as test/alpha, page usage");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(button).toBeInViewport({ ratio: 1 });
+  await shot(page, "extension-page-phone.png");
+});
+
+test("the installed package inventory opens its contributed page", async ({ page }) => {
+  await signIn(page);
+  await goTo(page, "Extensions");
+  await extensionRow(page, "test/alpha").locator(".ext-row-main").click();
+  const inventory = page.getByRole("region", { name: "What it adds" });
+  await inventory.getByRole("link", { name: "Open Alpha usage" }).click();
+  await expect(page.frameLocator('iframe[title="Alpha usage"]').locator("#state")).toHaveText(
+    "connected as test/alpha, page usage",
+  );
 });
 
 test("the panel draws an extension's settings form from its schema, and saves through core", async ({
@@ -288,8 +314,8 @@ test("the panel draws an extension's settings form from its schema, and saves th
   await signIn(page);
   await goTo(page, "Extensions");
   await expect(page.getByRole("heading", { level: 1, name: "Extensions" })).toBeVisible();
-  await extensionRow(page, "test/alpha").getByRole("link").click();
-  await expect(page.getByRole("heading", { level: 1, name: "Alpha" })).toBeVisible();
+  await extensionRow(page, "test/alpha").locator(".ext-row-main").click();
+  await expect(page.getByRole("heading", { level: 2, name: "Alpha" })).toBeVisible();
   const form = page.getByRole("form", { name: "Settings of test/alpha" });
   await expect(form).toBeVisible();
   const greeting = form.getByRole("textbox", { name: "Greeting" });
@@ -304,7 +330,8 @@ test("the panel draws an extension's settings form from its schema, and saves th
   expect((await mgmt("GET", "/extensions/test/alpha/config")).body).toEqual(before);
 
   await interval.fill("120");
-  await form.getByRole("combobox", { name: "Unit" }).selectOption("requests");
+  await form.getByRole("combobox", { name: "Unit" }).click();
+  await page.getByRole("option", { name: "requests", exact: true }).click();
   await form.getByRole("switch", { name: "Detailed view" }).check();
   await token.fill("fake-export-token");
   await form.getByRole("button", { name: "Save" }).click();
@@ -323,7 +350,7 @@ test("the panel draws an extension's settings form from its schema, and saves th
   await expect(form).toBeVisible();
   await expect(greeting).toHaveValue("from the form");
   await expect(interval).toHaveValue("120");
-  await expect(form.getByRole("combobox", { name: "Unit" })).toHaveValue("requests");
+  await expect(form.getByRole("combobox", { name: "Unit" })).toHaveText("requests");
   await expect(form.getByRole("switch", { name: "Detailed view" })).toBeChecked();
   await expect(token).toHaveValue("");
   await expect(form.getByText("A value is set.")).toBeVisible();
@@ -344,9 +371,9 @@ test("a person turns an extension on and off, removes it, and installs it again"
   await signIn(page);
   await goTo(page, "Extensions");
   const row = extensionRow(page, "test/beta");
-  await expect(extensionState(row)).toHaveText("Turned off");
-  await row.getByRole("link").click();
-  await expect(page.getByRole("heading", { level: 1, name: "Beta" })).toBeVisible();
+  await expectSwitch(row, false);
+  await row.locator(".ext-row-main").click();
+  await expect(page.getByRole("heading", { level: 2, name: "Beta" })).toBeVisible();
   await expect(page).toHaveURL(/#\/extensions\/test\/beta$/);
 
   await openDetails(page);
@@ -371,13 +398,12 @@ test("a person turns an extension on and off, removes it, and installs it again"
   await page.getByRole("button", { name: "Remove", exact: true }).click();
   await page.getByRole("button", { name: "Yes, remove", exact: true }).click();
   await expect(page).toHaveURL(/#\/extensions$/);
-  await expect(row).toHaveCount(0);
+  await expect(row).toHaveAttribute("data-state", "available");
   expect(await packageState("test/beta")).toBeUndefined();
 
-  await page.getByRole("tab", { name: /^Add more/ }).click();
   await page.getByRole("button", { name: "Install Beta", exact: true }).click();
   await page.getByRole("tab", { name: /^Installed/ }).click();
-  await expect(extensionState(row)).toHaveText("On");
+  await expectSwitch(row, true);
   expect((await packageState("test/beta"))?.enabled).toBe(true);
   await shot(page, "extensions.png");
 });
@@ -391,10 +417,9 @@ test("with no list to install from, the page says why and still offers adding on
   });
   await signIn(page);
   await goTo(page, "Extensions");
-  await page.getByRole("tab", { name: /^Add more/ }).click();
-  const empty = page.getByRole("main").locator('[data-part="empty"]');
+  const empty = page.locator('[data-part="ext-lists"]');
   await expect(empty).toContainText("pluxy reads no extension lists");
-  await expect(empty).toContainText("You can still add an extension from a link, a folder or a file.");
-  await empty.getByRole("button", { name: "Add from a link, folder or file" }).click();
+  await expect(empty).toContainText("You can also add one from a link, a folder or a file.");
+  await page.getByRole("button", { name: "Add from a link, folder or file" }).click();
   await expect(page.getByRole("dialog", { name: "Add an extension" })).toBeVisible();
 });

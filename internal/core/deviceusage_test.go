@@ -77,7 +77,7 @@ func TestALentAccountKeepsItsHomesPublicIDOnTheDevice(t *testing.T) {
 		t.Fatalf("the device's own account has public ID %q, want its own", own)
 	}
 
-	c.usage.Add(usage.Event{Timestamp: time.Now().UTC(), Model: "m", Account: "work", AccountName: "Work", KeyID: "k1", Label: "laptop tools",
+	c.usage.Add(usage.Event{Timestamp: time.Now().UTC(), Model: "m", Account: "work", PublicID: ids["work"], AccountName: "Work", KeyID: "k1", Label: "laptop tools",
 		ClientIP: "192.168.1.7", Tried: nil})
 	f, err := os.Open(filepath.Join(StateDir(c.opts.ConfigPath), link.HomeUsageRecords))
 	if err != nil {
@@ -228,39 +228,42 @@ func TestADeviceRecordCannotBreakTheHomesUsage(t *testing.T) {
 	}
 }
 
-func TestTheUsageAPIRefusesADeviceNameTwoDevicesShare(t *testing.T) {
+func TestTheUsageAPITellsTwoDevicesOnceNamedTheSameApart(t *testing.T) {
 	const otherID = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
 	devices := `{"devices":[` +
 		`{"id":"` + laptopID + `","name":"laptop","token_sha256":"00","match":"amber-otter-maple","linked_at":"2026-12-09T00:00:00Z"},` +
 		`{"id":"` + otherID + `","name":"Laptop","token_sha256":"01","match":"amber-otter-pine","linked_at":"2026-12-09T00:00:00Z"}]}`
 	c := startCoreIn(t, t.TempDir(), map[string]string{devicesFile: devices})
-	h := c.Management()
+	for device, model := range map[string]string{laptopID: "first", otherID: "second"} {
+		sent := sharedUsage{Timestamp: time.Now().UTC(), Model: model}
+		if _, err := c.takeDeviceUsage(device, "laptop", []json.RawMessage{sharedRecord(t, sent)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for v, model := range map[string]string{"LAPTOP": "first", "laptop-2": "second", laptopID: "first", otherID: "second"} {
+		var events management.UsageEventsReply
+		r := manageCall(t, c.Management(), http.MethodGet, "/usage/events?device="+v, "")
+		if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &events) != nil || len(events.Events) != 1 || events.Events[0].Model != model {
+			t.Errorf("device=%s = %d (%s), want only the request of model %s", v, r.Code, r.Body, model)
+		}
+	}
+}
 
-	r := manageCall(t, h, http.MethodGet, "/usage/events?device=LAPTOP", "")
-	if r.Code != http.StatusBadRequest {
-		t.Fatalf("device=LAPTOP = %d (%s), want 400", r.Code, r.Body)
-	}
-	var e struct {
-		Error struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	if err := json.Unmarshal(r.Body.Bytes(), &e); err != nil {
+func TestTheUsageNamesTheToolsOfALinkedComputer(t *testing.T) {
+	devices := `{"devices":[{"id":"` + laptopID + `","name":"laptop","token_sha256":"00","match":"amber-otter-maple","linked_at":"2026-12-09T00:00:00Z"}]}`
+	c := startCoreIn(t, t.TempDir(), map[string]string{devicesFile: devices})
+	if _, err := c.takeDeviceUsage(laptopID, "laptop", []json.RawMessage{
+		sharedRecord(t, sharedUsage{Timestamp: time.Now().UTC(), Model: "m", KeyID: "made-on-laptop", Label: "Claude Code"}),
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if e.Error.Code != "invalid_request" || !strings.Contains(e.Error.Message, laptopID) || !strings.Contains(e.Error.Message, otherID) {
-		t.Fatalf("error %+v, want invalid_request naming both device IDs", e.Error)
+	var sum management.UsageReply
+	r := manageCall(t, c.Management(), http.MethodGet, "/usage?by=key", "")
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &sum) != nil {
+		t.Fatalf("GET /usage?by=key = %d (%s)", r.Code, r.Body)
 	}
-	for _, path := range []string{"/usage?device=laptop", "/usage/export?device=laptop"} {
-		if r := manageCall(t, h, http.MethodGet, path, ""); r.Code != http.StatusBadRequest {
-			t.Fatalf("GET %s = %d (%s), want 400", path, r.Code, r.Body)
-		}
-	}
-	for _, v := range []string{laptopID, otherID, c.coreID} {
-		if r := manageCall(t, h, http.MethodGet, "/usage/events?device="+v, ""); r.Code != http.StatusOK {
-			t.Fatalf("device=%s = %d (%s), want 200", v, r.Code, r.Body)
-		}
+	if len(sum.Breakdown) != 1 || sum.Breakdown[0].Label != "Claude Code" {
+		t.Fatalf("the usage by key is %+v, want the laptop's key named Claude Code", sum.Breakdown)
 	}
 }
 

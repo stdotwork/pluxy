@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { lifetimeFor } from "../src/launcherForm";
 import { LauncherPage } from "../src/launcherPage";
-import { all, restoreDom } from "./fakeDom";
+import { all, openInfo, restoreDom } from "./fakeDom";
 import { mount, never } from "./pageMount";
 
 afterEach(() => {
@@ -82,9 +82,9 @@ test("with the add-on, there is no notice and no Details", async () => {
 
 test("an empty list of remembered launches says how to get one", async () => {
   const m = await page({ launcher_state: state({ entries: [] }) });
-  expect(m.text()).toContain(
-    "No remembered launches yet. Start one below and tick Remember in the confirmation window.",
-  );
+  expect(m.text()).toContain("No remembered launches yet.");
+  await openInfo(m.root, "Remembered launches");
+  expect(m.text()).toContain("Start one below and tick Remember in the confirmation window.");
 });
 
 test("Start… waits for a program and a folder, and sends the launch for confirmation", async () => {
@@ -108,7 +108,6 @@ test("Start… waits for a program and a folder, and sends the launch for confir
       },
     },
   ]);
-  expect(m.text()).toContain("A confirmation window shows exactly what will run.");
 });
 
 test("a terminal launch has no choice of what happens when the app quits; a direct one has", async () => {

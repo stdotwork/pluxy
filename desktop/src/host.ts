@@ -9,10 +9,13 @@ export type Mode = "managed" | "local" | "remote";
 export interface Connection {
   mode?: Mode;
   target?: string;
+  connection?: string;
+  other_core?: boolean;
   signed_in: boolean;
   local_key?: boolean;
   remembered: boolean;
   keyring_pending?: boolean;
+  starting?: boolean;
   key_file?: string;
   key_refused?: string;
   key_save_failed?: string;
@@ -27,10 +30,13 @@ export interface Connection {
     adopt?: string;
     detail?: string;
     stop_reason?: "stopped_by_user" | "not_started";
+    repair?: "settings" | "address";
     background: boolean;
   };
   error?: string;
   link?: "https" | "here" | "tailscale" | "tailscale_off" | "plain";
+  home?: string;
+  quit_stops?: boolean;
 }
 
 export interface ConnectionChange {
@@ -87,11 +93,18 @@ export interface KeyEntryResult {
 }
 export const keyEntry = (change?: ConnectionChange) =>
   afterSignOut<KeyEntryResult>("key_entry", { change: change ?? null });
+export const viewHome = (home: { address: string; id: string; name: string }) =>
+  afterSignOut<KeyEntryResult>("view_home", home);
+export const viewDevice = () => afterSignOut<Connection>("view_device", {});
 export const certificateChoose = () => invoke<string | null>("certificate_choose");
 export const canChooseFiles = () =>
   typeof navigator !== "undefined" &&
   /\bLinux\b/.test(navigator.userAgent) &&
   !/Android/.test(navigator.userAgent);
+export const coreAskAgain = async (c: Connection): Promise<Connection> => {
+  await invoke("core_call", { method: "GET", path: "/status", body: null, core: c.connection ?? null });
+  return connectionGet();
+};
 export const coreRestart = () => invoke<Connection>("core_restart");
 export const coreVersions = () => invoke<Versions>("core_versions");
 export const coreInstall = (version: string) => invoke<void>("core_install", { version });
@@ -99,14 +112,18 @@ export const coreRollback = (version: string) => invoke<void>("core_rollback", {
 export const coreAdopt = () => invoke<void>("core_adopt");
 export const panelOpen = () => invoke<void>("panel_open");
 export const coreStart = () => invoke<Connection>("core_start");
+export const coreRepair = () => invoke<Connection>("core_repair");
 export const coreAction = (c: Connection) => (c.core?.state === "running" ? coreRestart : coreStart);
 
 export function sameCore(a: Connection, b: Connection): boolean {
   return (
     a.mode === b.mode &&
     a.target === b.target &&
+    a.connection === b.connection &&
+    Boolean(a.other_core) === Boolean(b.other_core) &&
     a.signed_in === b.signed_in &&
-    Boolean(a.keyring_pending) === Boolean(b.keyring_pending)
+    Boolean(a.keyring_pending) === Boolean(b.keyring_pending) &&
+    Boolean(a.starting) === Boolean(b.starting)
   );
 }
 
@@ -119,7 +136,10 @@ export function refreshKind(prev: Connection, next: Connection): RefreshKind {
 
 type EventMessage = { kind: "event"; event: unknown } | { kind: "ended"; why: string | null };
 
+export const usable = (c: Connection) => Boolean(c.target && c.signed_in && !c.other_core);
+
 export function coreEvents(
+  core: string | null,
   types: readonly string[],
   on: (event: CoreEvent) => void,
   ended: (why?: string) => void,
@@ -137,7 +157,7 @@ export function coreEvents(
     ended(message.why ?? undefined);
   };
   const close = (opened: number) => invoke<void>("core_events_close", { id: opened }).catch(() => {});
-  invoke<number>("core_events_open", { types: [...types], on: channel }).then(
+  invoke<number>("core_events_open", { types: [...types], core, on: channel }).then(
     (opened) => {
       id = opened;
       if (finished) close(opened);
@@ -187,9 +207,10 @@ export function appHost(
   conn: Connection,
   changed: (c: Connection) => void,
   refreshed: (c: Connection) => void = () => {},
+  current: () => boolean = () => true,
 ): Host {
   let signed = conn.signed_in;
-  const core = conn.target ?? null;
+  const core = conn.connection ?? null;
   const features = new Set<Feature>(["rotateManagementKey", "confirmsKeyReplacement"]);
   if (conn.mode === "local" || conn.mode === "remote") features.add("signOut");
   if (conn.mode === "managed") {
@@ -241,9 +262,10 @@ export function appHost(
       return result.status === "signed_in" ? undefined : (result.connection.error ?? "Sign-in cancelled");
     },
     signOut() {
+      if (!current()) return;
       signed = false;
       flushSync(() => changed({ ...conn, signed_in: false }));
-      signingOut = invoke<Connection>("sign_out").then(changed, (e) =>
+      signingOut = invoke<Connection>("sign_out", { core }).then(changed, (e) =>
         changed({ ...conn, signed_in: false, error: `signing out: ${e}` }),
       );
     },
@@ -267,14 +289,15 @@ export function appHost(
           }
         : undefined,
     saveFile: (name, text) => invoke<string>("file_save", { name, text }),
-    events: coreEvents,
+    events: (types, on, ended) => coreEvents(core, types, on, ended),
   };
 }
 
 export const privacyGet = () => invoke<boolean>("privacy_get");
 export const privacySet = (on: boolean) => invoke<boolean>("privacy_set", { on });
-export const appearanceSet = (dark: boolean, followsSystem: boolean) =>
-  invoke<void>("appearance_set", { dark, followsSystem });
+export type Rgb = [number, number, number];
+export const appearanceSet = (dark: boolean, followsSystem: boolean, page: Rgb) =>
+  invoke<void>("appearance_set", { dark, followsSystem, page });
 
 export interface StartupPreferences {
   autostart_enabled: boolean;
@@ -323,10 +346,12 @@ export interface WindowPreferences {
   close_behavior: CloseBehavior;
   tray: boolean;
   ask_without_tray: boolean;
+  notifications?: boolean;
 }
 export const windowGet = () => invoke<WindowPreferences>("window_get");
 export const windowSet = (closeBehavior: CloseBehavior) =>
   invoke<WindowPreferences>("window_set", { closeBehavior });
+export const notificationsSet = (on: boolean) => invoke<WindowPreferences>("notifications_set", { on });
 export type ClosePromptKind = "ask" | "no-tray";
 export const windowClose = (
   action: Exclude<CloseBehavior, "ask">,

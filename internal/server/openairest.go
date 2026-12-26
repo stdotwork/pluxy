@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -9,10 +10,12 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/contrib"
+	"github.com/stdotwork/pluxy/internal/jsonscan"
 	"github.com/stdotwork/pluxy/internal/resources"
 	"github.com/stdotwork/pluxy/sdk/bounded"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -20,6 +23,7 @@ import (
 )
 
 type restRoute struct {
+	format       string
 	method       string
 	path         string
 	lookup       string
@@ -28,6 +32,8 @@ type restRoute struct {
 	refusal      string
 	videoURLs    bool
 	createsVideo bool
+	modelOf      func(fields jsonObject) string
+	replyURLs    func(body []byte, base string) []byte
 }
 
 var openAIRESTRoutes = []restRoute{
@@ -63,12 +69,20 @@ func (rt restRoute) pattern() string {
 }
 
 func (rt restRoute) endpoint(bindings *resources.Store) endpoint {
-	return endpoint{format: llm.FormatOpenAIREST, modelOptional: true, lookup: rt.lookup, binds: rt.binds, bindings: bindings, videoURLs: rt.videoURLs}
+	ep := endpoint{format: cmp.Or(rt.format, llm.FormatOpenAIREST), modelOptional: true, lookup: rt.lookup, binds: rt.binds, bindings: bindings, replyURLs: rt.replyURLs,
+		listed: slices.Contains([]string{"files", "uploads", "batches", "messages/batches"}, rt.path)}
+	if rt.videoURLs {
+		ep.replyURLs = videoURLsAtCore
+	}
+	if rt.format == llm.FormatAnthropicREST {
+		ep.errorBody, ep.headers = messagesFormat.errorBody, anthropicRESTHeaders
+	}
+	return ep
 }
 
 func serveOpenAIREST(w http.ResponseWriter, r *http.Request, g *Generation, rt restRoute, ep endpoint) {
 	arrived := time.Now()
-	f := clientFormat{}
+	f := clientFormat{errorBody: ep.errorBody}
 	if g.Endpoint == nil {
 		f.writeError(w, &llm.Error{Code: llm.CodeNotFound, Status: http.StatusNotFound, Message: "this endpoint is not served"})
 		return
@@ -120,7 +134,7 @@ func backgroundRequested(body []byte) bool {
 }
 
 func routeOpenAIREST(w http.ResponseWriter, r *http.Request, g *Generation, rt restRoute, ep endpoint, in restRequest) {
-	f := clientFormat{}
+	f := clientFormat{errorBody: ep.errorBody}
 	path, id, body, arrived := in.path, in.id, in.body, in.arrived
 	var e *llm.Error
 	call := llm.OpenAIREST{Method: r.Method, Path: path, Query: r.URL.RawQuery, Body: json.RawMessage("null")}
@@ -140,6 +154,9 @@ func routeOpenAIREST(w http.ResponseWriter, r *http.Request, g *Generation, rt r
 		call.Body = body
 		fields = readObject(body)
 		model = fields.text("model")
+		if rt.modelOf != nil {
+			model = rt.modelOf(fields)
+		}
 		if rt.pinBy != nil {
 			pin = rt.pinBy(body)
 		}
@@ -154,7 +171,7 @@ func routeOpenAIREST(w http.ResponseWriter, r *http.Request, g *Generation, rt r
 		return
 	}
 	if g.Contributions != nil {
-		if r, raw, e = g.bodyPhase(r, contrib.EntryEndpoint, llm.FormatOpenAIREST, raw); e != nil {
+		if r, raw, e = g.bodyPhase(r, contrib.EntryEndpoint, ep.format, raw); e != nil {
 			f.writeError(w, e)
 			return
 		}
@@ -314,35 +331,45 @@ func namedResources(format string, body []byte) []binding {
 	case llm.FormatXAIVideosEdits, llm.FormatXAIVideosExtensions:
 		return continuedVideo(body)
 	}
-	responses := format == llm.FormatOpenAIResponses || format == llm.FormatOpenAIResponsesCompact || format == llm.FormatOpenAIResponsesInputTokens
-	files := bytes.Contains(body, []byte(`"file_id"`))
-	previous := responses && bytes.Contains(body, []byte(`"previous_response_id"`))
-	if !files && !previous {
+	if format != llm.FormatOpenAIChat && format != llm.FormatAnthropicMessages && !isResponsesFormat(format) {
 		return nil
 	}
 	var refs []binding
-	if previous {
-		var req struct {
-			PreviousResponseID string `json:"previous_response_id"`
-		}
-		if json.Unmarshal(body, &req) == nil && strings.TrimSpace(req.PreviousResponseID) != "" {
-			refs = append(refs, binding{kind: kindResponse, id: req.PreviousResponseID})
-		}
+	if id := previousResponseID(format, body); id != "" {
+		refs = append(refs, binding{kind: kindResponse, id: id})
 	}
-	if !files {
+	if !bytes.Contains(body, []byte(`"file_id"`)) {
 		return refs
 	}
-	var ids []string
-	switch {
-	case format == llm.FormatOpenAIChat:
-		ids = chatFileIDs(body)
-	case responses:
-		ids = responsesFileIDs(body)
+	fileIDs := responsesFileIDs
+	switch format {
+	case llm.FormatOpenAIChat:
+		fileIDs = chatFileIDs
+	case llm.FormatAnthropicMessages:
+		fileIDs = messagesFileIDs
 	}
-	for _, id := range ids {
+	for _, id := range fileIDs(body) {
 		refs = append(refs, binding{kind: kindFile, id: id})
 	}
 	return refs
+}
+
+func isResponsesFormat(format string) bool {
+	return format == llm.FormatOpenAIResponses || format == llm.FormatOpenAIResponsesCompact || format == llm.FormatOpenAIResponsesInputTokens
+}
+
+func previousResponseID(format string, body []byte) string {
+	const field = "previous_response_id"
+	if !isResponsesFormat(format) || !jsonscan.MayHaveMember(body, field) || !bytes.Contains(body, []byte(`"`+field+`"`)) {
+		return ""
+	}
+	var req struct {
+		PreviousResponseID string `json:"previous_response_id"`
+	}
+	if json.Unmarshal(body, &req) != nil || strings.TrimSpace(req.PreviousResponseID) == "" {
+		return ""
+	}
+	return req.PreviousResponseID
 }
 
 type filePart struct {

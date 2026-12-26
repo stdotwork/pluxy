@@ -1,39 +1,43 @@
-import type { ComponentChildren } from "preact";
+import { type ComponentChildren, toChildArray } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import {
   type Account,
   type ClientConnection,
   type ClientKey,
+  type KeyLimits,
   problem,
   type Setup,
   type SetupClient,
+  type UsageEvent,
+  type UsageSummary,
 } from "../api";
-import { StateChip } from "../base";
+import { Button, LinkButton, Select, type SelectOption, StateChip } from "../base";
 import { Slot } from "../extensions/slot";
-import type { Reply, Tagged } from "../host";
+import { answerWithin, type Reply, type Tagged } from "../host";
 import { Icon } from "../icons";
 import {
+  baseUrlFor,
   Phases,
-  ProviderMark,
   providerName,
-  refreshWord,
+  requestHref,
   StaleNotice,
   StatePane,
+  timeTaken,
   toolState,
   tryAgainWord,
+  useNow,
   useShownAfter,
 } from "../parts";
 import { usePrivacy } from "../privacy";
-import type { PageDef } from "../shell";
+import { REFRESH_WAIT_MS, usePageRefresh, useRefreshSource } from "../refresh";
+import { shownPath } from "../save";
 import { stateText, stateTone } from "../states";
 import { rich, strings } from "../strings";
 import {
   BUSY_SHOWS_AFTER_MS,
-  Button,
   type Loaded,
   Notice,
   PageHead,
-  Time,
   useAction,
   useCopy,
   useCoreEvents,
@@ -41,16 +45,27 @@ import {
   useLoad,
   usePoll,
 } from "../ui";
+import { agentToolsProblemText, choiceFor, showsAgentTools, useAgentToolsChoice } from "./agentTools";
+import { Fold } from "./fold";
+import { READ_MS } from "./home.helpers";
 import {
-  AgentToolsLine,
-  agentToolsProblemText,
-  choiceFor,
-  showsAgentTools,
-  useAgentToolsChoice,
-} from "./agentTools";
+  draftOfKey,
+  KeyLimitFields,
+  keyAccountsText,
+  keyEndText,
+  type LimitDraft,
+  limitsOf,
+  limitsReady,
+  NO_LIMITS,
+} from "./keyLimits";
 import { OutsideTools } from "./outsideTools";
 import { sendOnVersion } from "./settingsWrite.rules";
 import { onThisMachine } from "./setup.helpers";
+import { pageTitle } from "./titles";
+import { ACTIVITY_QUERY, activityOf, type ToolActivity, useToolRequests } from "./toolActivity";
+import { RECONNECT_CODES, refusedTest, testFix } from "./toolFix";
+import { ToolMark, toolHref } from "./toolMark";
+import { LastAnswer, startsWithText, ToolActivityChart } from "./toolRowParts";
 import {
   groupTools,
   hasPasteText,
@@ -58,23 +73,29 @@ import {
   listsAppTools,
   MODEL_PLACEHOLDER,
   requestsByKey,
+  settingsLeft,
   type ToolGroups,
   toolKeyName,
-  toolMarkKind,
+  toolsAddress,
   withKey,
 } from "./tools.helpers";
+import { useToolUpdate } from "./toolUpdate";
 
 const t = strings("tools", {
   fromExtensions: "From extensions",
-  title: "Tools",
-  codingTools: "Coding tools",
   otherTools: "Not found ({count})",
   looking: "Looking for coding tools…",
   older:
     "This pluxy cannot look for coding tools. For the address and a key to put in your tool's settings, open {link}.",
-  summary: "{installed} installed · {connected} connected · checked {when}",
-  summaryUnread: "{installed} installed · {connected} connected",
-  elsewhere: "Detected on the computer pluxy runs on.",
+  readLate: "pluxy did not answer in time.",
+  lookLate: "pluxy is still looking at them.",
+  scopeHere: "This computer",
+  scopeThere: "The computer pluxy runs on",
+  baseUrl: "Base URL",
+  openaiNote: "OpenAI-compatible",
+  key: "Key",
+  keyFor: "Key · {name}",
+  copyThing: "Copy {thing}",
   none: "No coding tools found. After you install one, press Refresh.",
   appTools: "Claude Desktop, Grok Build and Hermes Agent are set up from the desktop app.",
   localPages: "Set up a tool on this computer:",
@@ -84,9 +105,19 @@ const t = strings("tools", {
   connect: "Connect",
   connectAgain: "Connect again",
   disconnect: "Disconnect",
+  removeSettings: "Remove pluxy's settings",
   connected: "Connected. Start {tool} again so it reads the new settings.",
   replaced: "Its {what} model was {from}, which pluxy does not serve, so it is now {to}.",
-  testIt: "Test it",
+  test: "Test",
+  testName: "Test {tool}",
+  worked: "pluxy tested the settings for {tool}. {account} answered in {time}, using {model}.",
+  testFailed: "No answer for {tool}. {reason}",
+  seeRequest: "See the request",
+  undo: "Undo",
+  fixFile:
+    "pluxy could not read or change {path}. Look for a mistake in it, such as a missing comma or quote, then choose Connect again.",
+  willChange: "Connect changes {path}",
+  putsBack: "Connect adds pluxy to a tool's settings file. Undo or Disconnect puts the file back.",
   disconnectedRestored: "Disconnected. {path} is back as it was.",
   disconnectedMerged: "Disconnected. pluxy took its settings out of {path} and kept the changes made since.",
   disconnectedRemoved: "Disconnected. pluxy removed {path}, which it had made.",
@@ -95,6 +126,12 @@ const t = strings("tools", {
   disconnectFailed: "Could not disconnect {tool}. {reason}",
   fromApp: "In the desktop app",
   needsAddOn: "Needs its add-on",
+  more: "Connect something else",
+  moreAbout: "Any other program, with an address and a key",
+  moreKeys: {
+    one: "Any other program, with an address and a key. 1 key made",
+    other: "Any other program, with an address and a key. {count} keys made",
+  },
   anotherTool: "Another tool",
   anotherToolStatus: "Any program that speaks the OpenAI, Claude or Gemini API",
 
@@ -122,8 +159,10 @@ const t = strings("tools", {
   copyFailed: "Could not copy. Select the text and copy it yourself.",
 
   keys: "Keys",
-  keysCount: "Keys ({count})",
-  keysHint: "Every tool sends one of these keys with its requests.",
+  otherKeys: "Other keys",
+  otherKeysWhy: "For programs you point at pluxy yourself. Each connected tool has a key of its own.",
+  noOtherKeys: "None. The connected tools have their own keys.",
+  toolKeys: "Keys of connected tools ({count})",
   newKey: "New key",
   name: "Name",
   namePlaceholder: "e.g. Script on my laptop",
@@ -139,6 +178,9 @@ const t = strings("tools", {
   fromHome: "From your home",
   keyActions: "Actions for {name}",
   rename: "Rename",
+  limits: "End and accounts…",
+  extend: "Give it more time…",
+  limitFailed: "Could not change the key. {reason}",
   show: "Show key",
   showFailed: "Could not show the key. {reason}",
   save: "Save",
@@ -152,7 +194,6 @@ const t = strings("tools", {
   renameFailed: "Could not rename the key. {reason}",
   keyChanged:
     "This key was changed somewhere else since the list was read, so nothing was done. The list now shows it as it is.",
-  once: "To see a key again, open its … menu and choose Show key.",
 });
 
 export interface ToolsOptions {
@@ -167,64 +208,6 @@ export interface ToolsOptions {
 }
 
 export type ToolNotes = (clients: SetupClient[]) => { above?: ComponentChildren; below?: ComponentChildren };
-
-export function ToolMark(props: { id: string; name?: string; size?: "medium" | "large" }) {
-  const mark = toolMarkKind(props.id, props.name);
-  const size = props.size ?? "medium";
-  if (mark.kind === "provider") {
-    return (
-      <span class="tool-mark-tile" data-tool-mark={props.id} data-size={size} aria-hidden="true">
-        <ProviderMark extension={mark.extension} size="medium" />
-      </span>
-    );
-  }
-  if (mark.kind === "opencode") {
-    return (
-      <span class="tool-mark-tile" data-tool-mark="opencode" data-size={size} aria-hidden="true">
-        <svg viewBox="0 0 24 24" focusable="false" aria-hidden="true">
-          <rect
-            x="5"
-            y="4"
-            width="14"
-            height="16"
-            rx="2.5"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="3"
-          />
-          <rect x="9.5" y="9" width="5" height="6" rx="0.75" fill="currentColor" opacity="0.28" />
-        </svg>
-      </span>
-    );
-  }
-  if (mark.kind === "pi") {
-    return (
-      <span class="tool-mark-tile" data-tool-mark={props.id} data-size={size} aria-hidden="true">
-        <svg viewBox="0 0 24 24" focusable="false" aria-hidden="true">
-          <path
-            d="M5 7h14M9.5 7v10.5M14.5 7v8.5c0 1.2.8 2 2 2"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.4"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
-      </span>
-    );
-  }
-  return (
-    <span
-      class="tool-mark-tile tool-mark-initial"
-      data-tool-mark={props.id}
-      data-size={size}
-      data-series={mark.series}
-      aria-hidden="true"
-    >
-      {mark.letter}
-    </span>
-  );
-}
 
 function EllipsisIcon() {
   return (
@@ -263,30 +246,35 @@ export interface ToolsState {
   older: boolean;
   scanError?: string;
   scanBusy: boolean;
+  checking: boolean;
   accounts: Loaded<{ accounts: Account[] }>;
   scan(): Promise<void>;
   rescan(): Promise<Setup | undefined>;
 }
 
-export function useToolsState(opts: { lookAgain?: boolean } = {}): ToolsState {
+export function useToolsState(): ToolsState {
   const { api, unauthorized } = useKit();
   const status = useRef(0);
-  const setup = useLoad(async () => {
+  const setup = useLoad("setup", async () => {
     const reply = await api.setup();
     status.current = reply.status;
     return reply;
   });
-  const accounts = useLoad(api.accounts);
+  const accounts = useLoad("accounts", api.accounts);
   const [scanError, setScanError] = useState<string>();
   const [scanBusy, setScanBusy] = useState(false);
-  const scanning = useRef(false);
-  const start = async (): Promise<boolean> => {
-    if (scanning.current) return false;
-    scanning.current = true;
+  const [checking, setChecking] = useState(true);
+  const starting = useRef<Promise<boolean>>(undefined);
+  const start = (): Promise<boolean> => {
+    starting.current ??= ask().finally(() => {
+      starting.current = undefined;
+    });
+    return starting.current;
+  };
+  const ask = async (): Promise<boolean> => {
     setScanBusy(true);
     setScanError(undefined);
-    const reply = await api.scanSetup();
-    scanning.current = false;
+    const reply = await answerWithin(api.scanSetup(), READ_MS, t("readLate"));
     setScanBusy(false);
     if (reply.status === 401) {
       unauthorized();
@@ -295,33 +283,41 @@ export function useToolsState(opts: { lookAgain?: boolean } = {}): ToolsState {
     const why = problem(reply);
     setScanError(why);
     setup.reload();
+    scanned.current = found();
     return why === undefined;
   };
   const scan = async () => {
     await start();
   };
   const waiting = useRef<((found: Setup | undefined) => void)[]>([]);
-  const rescan = async (): Promise<Setup | undefined> => {
-    if (!(await start())) return undefined;
-    return new Promise((resolve) => waiting.current.push(resolve));
-  };
+  const scanned = useRef<Promise<Setup | undefined>>(undefined);
+  const found = () => new Promise<Setup | undefined>((resolve) => waiting.current.push(resolve));
+  const rescan = async () => ((await start()) ? scanned.current : undefined);
   const asked = useRef(false);
   const data = setup.data;
   const running = data?.scanning === true;
+  const [late, setLate] = useState(false);
+  const looking = checking || running;
+  useEffect(() => {
+    if (!looking) return;
+    const timer = setTimeout(() => setLate(true), REFRESH_WAIT_MS);
+    return () => {
+      clearTimeout(timer);
+      setLate(false);
+    };
+  }, [looking]);
   useEffect(() => {
     if (!data || asked.current) return;
-    if (data.scanning || (data.scanned_at && !opts.lookAgain)) {
-      asked.current = data.scanning === true;
-      return;
-    }
     asked.current = true;
-    void scan();
+    void (data.scanning ? found() : rescan()).then(() => setChecking(false));
   }, [data]);
   usePoll(() => !setup.loading && setup.reload(), 1000, running);
   useCoreEvents(["config.changed", "core.started", "client.changed"], () => setup.reload());
   useEffect(() => {
     const again = () => {
-      if (document.visibilityState === "visible") setup.reload();
+      if (document.visibilityState !== "visible") return;
+      if (asked.current) void scan();
+      else setup.reload();
     };
     window.addEventListener("focus", again);
     document.addEventListener("visibilitychange", again);
@@ -340,25 +336,22 @@ export function useToolsState(opts: { lookAgain?: boolean } = {}): ToolsState {
   return {
     setup,
     older: setup.phase === "failed" && status.current === 404,
-    scanError,
+    scanError: scanError ?? (late && data?.scanned_at ? t("lookLate") : undefined),
     scanBusy,
+    checking: checking && !late,
     accounts,
     scan,
     rescan,
   };
 }
 
-function useSeenAt(data: unknown): number {
-  const seen = useRef({ data, at: Date.now() });
-  if (seen.current.data !== data) seen.current = { data, at: Date.now() };
-  return seen.current.at;
-}
-
 function CopyButton(props: { value: string }) {
   const { state, copy } = useCopy(props.value);
   return (
     <>
-      <Button onClick={copy}>{state === "copied" ? t("copied") : t("copy")}</Button>
+      <Button size="small" onClick={copy}>
+        {state === "copied" ? t("copied") : t("copy")}
+      </Button>
       {state === "failed" && <Notice tone="danger">{t("copyFailed")}</Notice>}
     </>
   );
@@ -383,34 +376,17 @@ function ToolsSkeleton() {
   );
 }
 
-export function ModelOptions(props: {
-  models: readonly string[];
-  groups?: readonly { extension: string; models: readonly string[] }[];
-  selected?: string;
-}) {
-  const groups = props.groups ?? [];
-  return (
-    <>
-      {props.selected && !props.models.includes(props.selected) && (
-        <option value={props.selected}>{props.selected}</option>
-      )}
-      {groups.length > 1
-        ? groups.map((g) => (
-            <optgroup key={g.extension} label={providerName(g.extension)}>
-              {g.models.map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </optgroup>
-          ))
-        : props.models.map((m) => (
-            <option key={m} value={m}>
-              {m}
-            </option>
-          ))}
-    </>
-  );
+export function modelOptions(
+  models: readonly string[],
+  groups: readonly { extension: string; models: readonly string[] }[] = [],
+  selected = "",
+): SelectOption<string>[] {
+  const listed =
+    groups.length > 1
+      ? groups.flatMap((g) => g.models.map((m) => ({ value: m, label: m, hint: providerName(g.extension) })))
+      : models.map((m) => ({ value: m, label: m }));
+  const known = !selected || listed.some((o) => o.value === selected);
+  return known ? listed : [{ value: selected, label: selected }, ...listed];
 }
 
 export function Steps(props: {
@@ -423,15 +399,16 @@ export function Steps(props: {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
   const tool = props.client.name;
+  const modelId = useId();
   const model = props.model;
-  const paste = useLoad(() => api.clientPaste(props.client.id, undefined, model));
+  const paste = useLoad("clientPaste", () => api.clientPaste(props.client.id, undefined, model));
   const askedFor = useRef(model);
   useEffect(() => {
     if (askedFor.current === model) return;
     askedFor.current = model;
     paste.reload();
   }, [model, paste.reload]);
-  const keys = useLoad(api.clientKeys);
+  const keys = useLoad("keys", api.clientKeys);
   const ownKeys = (keys.data?.keys ?? []).filter((k) => k.source !== "home");
   const earlier = ownKeys.filter((k) => k.label?.trim() === tool).length;
   const key = props.made.list.find((k) => k.tool === props.client.id);
@@ -481,7 +458,9 @@ export function Steps(props: {
     return (
       <div class="tool-steps-failed">
         <Notice tone="danger">{p.text(paste.error ?? "")}</Notice>
-        <Button onClick={paste.reload}>{tryAgainWord()}</Button>
+        <Button size="small" onClick={paste.reload}>
+          {tryAgainWord()}
+        </Button>
       </div>
     );
   }
@@ -504,8 +483,14 @@ export function Steps(props: {
               {earlier > 0 && <p class="muted">{t("step1Again", { name: tool })}</p>}
               {error && <Notice tone="danger">{error}</Notice>}
               <div class="actions">
-                {earlier > 0 && <Button onClick={reuse}>{t("useKey", { name: tool })}</Button>}
-                <Button onClick={make}>{earlier > 0 ? t("makeAnother") : t("makeKey")}</Button>
+                {earlier > 0 && (
+                  <Button size="small" onClick={reuse}>
+                    {t("useKey", { name: tool })}
+                  </Button>
+                )}
+                <Button size="small" onClick={make}>
+                  {earlier > 0 ? t("makeAnother") : t("makeKey")}
+                </Button>
               </div>
             </>
           )}
@@ -517,17 +502,21 @@ export function Steps(props: {
         </span>
         <div class="tool-step-body">
           {(data.models?.length ?? 0) > 0 ? (
-            <label class="field" data-part="field">
-              <span class="label">{t("modelLabel", { tool })}</span>
-              <select
-                data-slot="select-trigger"
+            <div class="field tool-model" data-part="field">
+              <span class="label" aria-hidden="true">
+                {t("modelLabel", { tool })}
+              </span>
+              <Select
+                label={t("modelLabel", { tool })}
+                describedBy={`${modelId}-why`}
                 value={data.model ?? ""}
-                onChange={(e) => props.onModel(e.currentTarget.value)}
-              >
-                <ModelOptions models={data.models ?? []} groups={data.model_groups} selected={data.model} />
-              </select>
-              <span class="muted">{t("modelWhy", { tool })}</span>
-            </label>
+                options={modelOptions(data.models ?? [], data.model_groups, data.model)}
+                onChange={props.onModel}
+              />
+              <span class="muted" id={`${modelId}-why`}>
+                {t("modelWhy", { tool })}
+              </span>
+            </div>
           ) : (
             data.models && (
               <p class="muted">
@@ -557,7 +546,7 @@ export function Steps(props: {
               {rich(t("model"), {
                 placeholder: <span class="mono">{MODEL_PLACEHOLDER}</span>,
               })}{" "}
-              <a href="#/settings/models">{t("models")}</a>
+              <a href="#/models">{t("models")}</a>
             </p>
           )}
           {data.note && <p class="muted">{p.text(data.note)}</p>}
@@ -575,36 +564,49 @@ export function Steps(props: {
   );
 }
 
-export const toolHref = (id: string) => `#/tools/${encodeURIComponent(id)}`;
-
 export function ToolRowItem(props: {
   client: SetupClient;
   unchecked?: boolean;
+  checking?: boolean;
   action?: ComponentChildren;
   children?: ComponentChildren;
   extra?: ComponentChildren;
+  extraInline?: boolean;
   link?: boolean;
+  says?: string;
+  below?: ComponentChildren;
+  activity?: ComponentChildren;
 }) {
   const statusId = useId();
   const c = props.client;
-  const state = toolState(c, props.unchecked);
+  const state = props.checking ? "checking" : toolState(c, props.unchecked);
+  const more = toChildArray(props.children).length > 0;
   const content = (
     <>
       <ToolMark id={c.id} name={c.name} />
       <div class="tools-row-main">
         <div class="tools-row-top">
           <span class="tool-name">{c.name}</span>
-          {c.version && <span class="tool-version">{c.version}</span>}
+          {c.version && <span class="tool-version num">{c.version}</span>}
         </div>
         <div id={statusId} class="tools-row-status" data-state={state}>
           <span class="tools-status-dot" data-tone={stateTone(state, "tool")} aria-hidden="true" />
           <span>{stateText(state, "tool")}</span>
+          {props.says && <span class="tools-row-says">{props.says}</span>}
         </div>
       </div>
     </>
   );
+  const inline = props.extraInline === true;
   return (
-    <div class="tool-row" data-part="tool-row" data-state={state} data-open={props.children ? "" : undefined}>
+    <div
+      class="tool-row"
+      data-part="tool-row"
+      data-state={state}
+      data-open={more ? "" : undefined}
+      data-extra={props.extra ? (inline ? "inline" : "below") : undefined}
+      data-active={props.activity ? "" : undefined}
+    >
       <div class="tools-row-line">
         {props.link !== false ? (
           <a class="tools-row-link" href={toolHref(c.id)} aria-label={c.name} aria-describedby={statusId}>
@@ -615,10 +617,13 @@ export function ToolRowItem(props: {
             {content}
           </div>
         )}
+        {props.below && <div class="tools-row-below">{props.below}</div>}
+        {props.activity}
+        {props.extra && inline && <span class="tools-row-extra">{props.extra}</span>}
         <span class="tool-action">{props.action}</span>
       </div>
-      {props.extra && <div class="tools-row-extra">{props.extra}</div>}
-      {props.children && <div class="tool-more">{props.children}</div>}
+      {props.extra && !inline && <div class="tools-row-extra">{props.extra}</div>}
+      {more && <div class="tool-more">{props.children}</div>}
     </div>
   );
 }
@@ -628,6 +633,9 @@ export interface RowNote {
   text: string;
   reason?: string;
   verb?: "connect" | "disconnect";
+  model?: string;
+  request?: string;
+  reconnect?: boolean;
 }
 
 function connectedText(tool: string, reply?: ClientConnection): string {
@@ -637,9 +645,9 @@ function connectedText(tool: string, reply?: ClientConnection): string {
   return [t("connected", { tool }), ...replaced].join(" ");
 }
 
-function disconnectedText(reply: ClientConnection): string {
-  const file = reply.files[0];
-  const path = file?.path ?? reply.client.config;
+function disconnectedText(reply?: ClientConnection): string {
+  const file = reply?.files[0];
+  const path = file?.path ?? reply?.client.config ?? "";
   switch (file?.change) {
     case "restored":
       return t("disconnectedRestored", { path });
@@ -651,6 +659,8 @@ function disconnectedText(reply: ClientConnection): string {
   return t("disconnected");
 }
 
+export const removeSettingsWord = () => t("removeSettings");
+
 export function ConnectButtons(props: {
   client: SetupClient;
   model?: string;
@@ -658,6 +668,7 @@ export function ConnectButtons(props: {
   changed?: boolean;
   primary?: boolean;
   single?: boolean;
+  dangerDisconnect?: boolean;
   onDone: (note: RowNote) => void;
   onChanged: () => void;
 }) {
@@ -670,7 +681,7 @@ export function ConnectButtons(props: {
   const [running, setRunning] = useState<"connect" | "disconnect">();
   const action = useAction(() => {
     const r = reply.current;
-    const toolsProblem = verb.current === "connect" ? r?.agent_tools_problem : undefined;
+    const toolsProblem = r?.agent_tools_problem;
     props.onDone({
       tone: toolsProblem ? "warn" : "ok",
       text:
@@ -679,8 +690,12 @@ export function ConnectButtons(props: {
               connectedText(tool, r),
               ...(toolsProblem ? [agentToolsProblemText(p.text(toolsProblem))] : []),
             ].join(" ")
-          : disconnectedText(r),
+          : [
+              disconnectedText(r),
+              ...(toolsProblem ? [agentToolsProblemText(p.text(toolsProblem), "disconnect")] : []),
+            ].join(" "),
       verb: verb.current,
+      model: props.client.model,
     });
     props.onChanged();
   });
@@ -723,6 +738,7 @@ export function ConnectButtons(props: {
     <>
       {showConnect && (
         <Button
+          size="small"
           variant={props.primary ? "primary" : undefined}
           busy={busy("connect")}
           onClick={() => run("connect")}
@@ -731,15 +747,20 @@ export function ConnectButtons(props: {
         </Button>
       )}
       {showDisconnect && (
-        <Button busy={busy("disconnect")} onClick={() => run("disconnect")}>
-          {t("disconnect")}
+        <Button
+          size="small"
+          variant={props.dangerDisconnect ? "danger" : undefined}
+          busy={busy("disconnect")}
+          onClick={() => run("disconnect")}
+        >
+          {settingsLeft(props.client) ? t("removeSettings") : t("disconnect")}
         </Button>
       )}
     </>
   );
 }
 
-export const ROW_NOTE_MS = 8_000;
+export const ROW_NOTE_MS = 15_000;
 
 export function useRowNote() {
   const [shown, setShown] = useState<{ id: string; note: RowNote }>();
@@ -754,17 +775,33 @@ export function useRowNote() {
   };
 }
 
-export function NoteLine(props: { note: RowNote; testHref?: string }) {
+export function NoteLine(props: { note: RowNote; onUndo?: () => void; onReconnect?: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => ref.current?.focus(), [props.note]);
   return (
     <div ref={ref} tabIndex={-1} class="tool-note" data-part="tool-note">
       <Notice tone={props.note.tone}>
         {props.note.text}
-        {props.testHref && props.note.tone !== "danger" && props.note.verb === "connect" && (
+        {props.note.request && (
           <>
             {" "}
-            <a href={props.testHref}>{t("testIt")}</a>
+            <a href={requestHref(props.note.request)}>{t("seeRequest")}</a>
+          </>
+        )}
+        {props.onReconnect && props.note.reconnect && (
+          <>
+            {" "}
+            <button type="button" class="setup-link" onClick={props.onReconnect}>
+              {t("connectAgain")}
+            </button>
+          </>
+        )}
+        {props.onUndo && props.note.verb && props.note.tone !== "danger" && (
+          <>
+            {" "}
+            <button type="button" class="setup-link" onClick={props.onUndo}>
+              {t("undo")}
+            </button>
           </>
         )}
       </Notice>
@@ -786,10 +823,47 @@ function isRowConnectable(
   return connect && (!byPluxy || client.state !== "configured");
 }
 
-function AnotherToolRow() {
-  const statusId = useId();
+function CopyField(props: { label: string; note?: string; value: string; masked?: boolean; mono?: boolean }) {
+  const { state, copy } = useCopy(props.value);
   return (
-    <div class="tool-rows tools-another">
+    <div class="tools-field">
+      <span class="tools-field-label">
+        <span>{props.label}</span>
+        {props.note && <span class="tools-field-note">{props.note}</span>}
+      </span>
+      <span class="tools-field-value">
+        <code class="mono" title={props.value}>
+          {props.value}
+        </code>
+        {!props.masked && (
+          <button
+            type="button"
+            class="tools-field-copy"
+            data-state={state}
+            aria-label={t("copyThing", { thing: props.label })}
+            title={state === "copied" ? t("copied") : t("copy")}
+            onClick={() => void copy()}
+          >
+            <Icon name={state === "copied" ? "check" : "copy"} size={14} />
+          </button>
+        )}
+      </span>
+      {state === "failed" && <span class="tools-field-failed">{t("copyFailed")}</span>}
+    </div>
+  );
+}
+
+function AnotherToolCard(props: {
+  address?: string;
+  keys?: ClientKey[];
+  owners?: ReadonlyMap<string, string>;
+}) {
+  const statusId = useId();
+  const p = usePrivacy();
+  const key = (props.keys ?? []).find((k) => k.source !== "home") ?? props.keys?.[0];
+  const keyName = key ? toolKeyName(key, props.owners, p.id) : undefined;
+  return (
+    <section class="tools-another" data-part="tools-another" aria-label={t("anotherTool")}>
       <div class="tool-row" data-part="tool-row" data-tool="other">
         <div class="tools-row-line">
           <a
@@ -799,7 +873,7 @@ function AnotherToolRow() {
             aria-describedby={statusId}
           >
             <span class="tool-mark-tile tool-mark-other" aria-hidden="true">
-              <Icon name="plus" size={14} />
+              <Icon name="plus" size={16} />
             </span>
             <div class="tools-row-main">
               <div class="tools-row-top">
@@ -809,10 +883,31 @@ function AnotherToolRow() {
                 <span>{t("anotherToolStatus")}</span>
               </div>
             </div>
+            <span class="tools-another-go" aria-hidden="true">
+              <Icon name="chevron" size={14} />
+            </span>
           </a>
         </div>
       </div>
-    </div>
+      {(props.address || key) && (
+        <div class="tools-another-fields">
+          {props.address && (
+            <CopyField
+              label={t("baseUrl")}
+              note={t("openaiNote")}
+              value={baseUrlFor(props.address, "openai")}
+            />
+          )}
+          {key && keyName && (
+            <CopyField
+              label={keyName.named ? t("keyFor", { name: keyName.text }) : t("key")}
+              value={key.masked}
+              masked
+            />
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -831,8 +926,9 @@ export function ToolListView(
   props: ToolListProps & {
     state: ToolsState;
     onKeysChanged?: () => void;
-    refresh?: () => unknown;
     primaryConnect?: boolean;
+    usage?: UsageSummary;
+    onUsed?: () => void;
   },
 ) {
   const { host } = useKit();
@@ -840,7 +936,10 @@ export function ToolListView(
   const setup = state.setup;
   const { noteOf, setRowNote } = useRowNote();
   const remote = props.remote ?? !onThisMachine(host.address);
+  const requests = useToolRequests(setup.data?.found.clients ?? [], () => props.onUsed?.());
   const rows = {
+    usage: props.usage,
+    requests,
     toolAction: props.toolAction,
     toolConnectable: props.toolConnectable,
     extraTools: props.extraTools,
@@ -859,31 +958,19 @@ export function ToolListView(
     <Notice tone="warn">
       {t("noAccount")}{" "}
       {props.onAddAccount ? (
-        <Button onClick={props.onAddAccount}>{t("addAccount")}</Button>
+        <Button size="small" onClick={props.onAddAccount}>
+          {t("addAccount")}
+        </Button>
       ) : (
         <a href="#/add-account">{t("addAccount")}</a>
       )}
     </Notice>
   );
-  const seen = useSeenAt(setup.data);
   const data = setup.data;
   const stale = Boolean(data?.scanned_at) && (setup.phase === "failed" || Boolean(state.scanError));
   const groups = data?.scanned_at ? groupTools(data.found.clients, props.extraTools) : undefined;
-  const shown = groups ? [...groups.connected, ...groups.installed] : undefined;
-  const summary =
-    groups && shown ? (
-      <p class="tools-summary">
-        <span>
-          {data?.scanned_at
-            ? rich(t("summary", { installed: shown.length, connected: groups.connected.length }), {
-                when: <Time value={data.scanned_at} />,
-              })
-            : t("summaryUnread", { installed: shown.length, connected: groups.connected.length })}
-          {remote && <> {t("elsewhere")}</>}
-        </span>
-        {props.refresh && <Button onClick={props.refresh}>{refreshWord()}</Button>}
-      </p>
-    ) : null;
+
+  const offered = data?.found.clients.some((c) => c.installed && c.can_connect && c.state !== "configured");
 
   const body = () => {
     if ((setup.phase === "failed" && !data) || (data && !data.scanned_at && state.scanError)) {
@@ -894,7 +981,9 @@ export function ToolListView(
           </Notice>
           {!state.older && (
             <div class="actions">
-              <Button onClick={data ? state.scan : setup.reload}>{tryAgainWord()}</Button>
+              <Button size="small" onClick={data ? state.scan : setup.reload}>
+                {tryAgainWord()}
+              </Button>
             </div>
           )}
           {props.extraTools && <ToolRows {...rows} groups={groupTools([], props.extraTools)} />}
@@ -911,37 +1000,193 @@ export function ToolListView(
     }
     return (
       <>
-        {setup.phase === "failed" && (
+        {stale && (
           <div class="tools-stale-wrap">
-            <StaleNotice at={seen} error={setup.error} onRetry={setup.reload} />
-          </div>
-        )}
-        {state.scanError && (
-          <div class="tools-stale-wrap">
-            <StaleNotice at={Date.parse(data.scanned_at)} error={state.scanError} onRetry={state.scan} />
+            <StaleNotice
+              of={[{ what: "setup" }]}
+              at={Date.parse(data.scanned_at)}
+              error={state.scanError ?? setup.error}
+              onRetry={state.scan}
+            />
           </div>
         )}
         <div class="tools-fade" data-stale={stale ? "" : undefined}>
-          <ToolRows {...rows} groups={groups} appTools={!props.extraTools && !listsAppTools(groups)} />
+          <ToolRows
+            {...rows}
+            groups={groups}
+            checking={state.checking}
+            appTools={!props.extraTools && !listsAppTools(groups)}
+          />
         </div>
       </>
     );
   };
   return (
     <div class="tools-list-wrap">
-      {noAccount && account}
-      <section class="tools-list" aria-labelledby="tools-coding">
-        <header class="tools-card-head">
-          <div class="tools-card-title">
-            <h2 id="tools-coding" class="tools-heading">
-              {t("codingTools")}
-            </h2>
-            {summary}
-          </div>
+      {noAccount && <div class="tools-account">{account}</div>}
+      <section class="tools-coding" aria-labelledby="tools-coding">
+        <header class="tools-section-head" data-part="tools-scope">
+          <h2 id="tools-coding" class="tools-heading">
+            {remote ? t("scopeThere") : t("scopeHere")}
+          </h2>
         </header>
-        {body()}
+        {offered && <p class="tools-lead">{t("putsBack")}</p>}
+        <div class="tools-list">{body()}</div>
       </section>
     </div>
+  );
+}
+
+function ToolListRow(props: {
+  client: SetupClient;
+  custom?: ComponentChildren;
+  connect: boolean;
+  own: boolean;
+  fallback: string;
+  checking?: boolean;
+  primary: boolean;
+  agentTools?: boolean;
+  note?: RowNote;
+  onNote: (note?: RowNote) => void;
+  onChanged: () => void;
+  activity?: ToolActivity;
+  events?: readonly UsageEvent[];
+}) {
+  const { client } = props;
+  const { api, unauthorized } = useKit();
+  const p = usePrivacy();
+  const [testing, setTesting] = useState(false);
+  const [changing, setChanging] = useState(false);
+  const tool = client.name;
+  const connected = client.state === "configured";
+  const testable = connected && !props.own && client.installed;
+  const test = async () => {
+    setTesting(true);
+    props.onNote(undefined);
+    const reply = await api.testClient(client.id);
+    setTesting(false);
+    if (reply.status === 401) return unauthorized();
+    const r = reply.body?.result;
+    if (r?.ok) {
+      const account = r.account_name ?? r.account;
+      return props.onNote({
+        tone: "ok",
+        text: t("worked", {
+          tool,
+          account: account ? p.id(account) : providerName(r.provider),
+          time: timeTaken(r.latency_ms),
+          model: r.served_model ?? r.model,
+        }),
+        request: r.request_id,
+      });
+    }
+    const refused = refusedTest(reply.error?.code, tool);
+    if (refused) {
+      const reconnect = RECONNECT_CODES.has(reply.error?.code) && props.connect;
+      return props.onNote({ tone: "danger", text: refused, reconnect });
+    }
+    const why = p.text(r?.error ?? problem(reply) ?? "").replace(/[.\s]+$/, "");
+    const fix = r && testFix(r, tool);
+    props.onNote({
+      tone: "danger",
+      text: [t("testFailed", { tool, reason: why ? `${why}.` : "" }).trim(), fix].filter(Boolean).join(" "),
+      request: r?.request_id,
+    });
+  };
+  const change = async (verb: "connect" | "disconnect", model?: string) => {
+    if (changing) return;
+    setChanging(true);
+    const reply =
+      verb === "disconnect"
+        ? await api.disconnectClient(client.id)
+        : await api.connectClient(client.id, { label: tool, model, agentTools: props.agentTools });
+    setChanging(false);
+    if (reply.status === 401) return unauthorized();
+    const why = problem(reply);
+    props.onNote(
+      why !== undefined
+        ? { tone: "danger", text: p.text(why) }
+        : {
+            tone: "ok",
+            text: verb === "disconnect" ? disconnectedText(reply.body) : connectedText(tool, reply.body),
+          },
+    );
+    props.onChanged();
+  };
+  const undo = () =>
+    props.note?.verb === "connect" ? change("disconnect") : change("connect", props.note?.model);
+  const action =
+    props.custom !== undefined ? (
+      props.custom
+    ) : props.connect ? (
+      <ConnectButtons
+        client={client}
+        primary={props.primary}
+        single
+        agentTools={props.agentTools}
+        onDone={props.onNote}
+        onChanged={props.onChanged}
+      />
+    ) : !client.installed ? null : hasPasteText(client) ? (
+      <LinkButton size="small" href={toolHref(client.id)}>
+        {t("setUp")}
+      </LinkButton>
+    ) : (
+      <span class="muted tools-action-note">{props.fallback}</span>
+    );
+  const update = useToolUpdate({
+    client,
+    place: "row",
+    onNote: props.onNote,
+    onChanged: props.onChanged,
+  });
+  const offers = props.connect && !connected && client.connected_by_pluxy !== true && client.config;
+  return (
+    <ToolRowItem
+      client={client}
+      unchecked={isUnchecked(client) && client.installed}
+      checking={props.checking}
+      says={connected && !props.checking && client.model ? startsWithText(client.model) : undefined}
+      below={
+        connected && client.key_id ? (
+          <LastAnswer tool={tool} events={props.events} />
+        ) : client.state === "refused" && client.config ? (
+          <p class="tool-last">{t("fixFile", { path: shownPath(client.config, p.on) })}</p>
+        ) : offers ? (
+          <p class="tool-last">{t("willChange", { path: shownPath(client.config, p.on) })}</p>
+        ) : undefined
+      }
+      activity={
+        connected && client.key_id ? (
+          <ToolActivityChart tool={tool} keyId={client.key_id} activity={props.activity} />
+        ) : undefined
+      }
+      action={
+        <>
+          {testable && (
+            <Button
+              size="small"
+              icon="zap"
+              busy={testing}
+              label={t("testName", { tool })}
+              onClick={() => void test()}
+            >
+              {t("test")}
+            </Button>
+          )}
+          {action}
+        </>
+      }
+    >
+      {update}
+      {props.note && (
+        <NoteLine
+          note={props.note}
+          onUndo={props.own ? undefined : () => void undo()}
+          onReconnect={() => void change("connect")}
+        />
+      )}
+    </ToolRowItem>
   );
 }
 
@@ -955,8 +1200,11 @@ function ToolRows(props: {
   noteOf: (id: string) => RowNote | undefined;
   setRowNote: (id: string, note?: RowNote) => void;
   onConnected: () => void;
+  checking?: boolean;
   appTools?: boolean;
   primaryConnect: boolean;
+  usage?: UsageSummary;
+  requests?: ReadonlyMap<string, UsageEvent[]>;
 }) {
   const { groups } = props;
   const choice = useAgentToolsChoice();
@@ -965,52 +1213,35 @@ function ToolRows(props: {
   const firstConnectId = props.primaryConnect
     ? shown.find((c) => isRowConnectable(c, props.toolAction, props.toolConnectable))?.id
     : undefined;
-  const row = (client: SetupClient) => {
+  const rowParts = (client: SetupClient) => {
     const custom = props.toolAction?.(client, client.id === firstConnectId);
     const hasCustom = custom !== undefined && custom !== null && custom !== false && custom !== "";
     const byPluxy = !hasCustom && client.connected_by_pluxy === true;
     const connect =
       !hasCustom &&
       (byPluxy || (client.can_connect === true && client.installed && client.state !== "configured"));
-    const note = props.noteOf(client.id);
-    const action = hasCustom ? (
-      custom
-    ) : connect ? (
-      <ConnectButtons
-        client={client}
-        primary={client.id === firstConnectId}
-        single
-        agentTools={choiceFor(client, choice)}
-        onDone={(n) => props.setRowNote(client.id, n)}
-        onChanged={props.onConnected}
-      />
-    ) : !client.installed ? null : hasPasteText(client) ? (
-      <a class="btn" data-part="button" data-variant="quiet" href={toolHref(client.id)}>
-        {t("setUp")}
-      </a>
-    ) : (
-      <span class="muted tools-action-note">{props.extraTools ? t("needsAddOn") : t("fromApp")}</span>
-    );
+    return { custom, hasCustom, connect, agent: client.installed && showsAgentTools(client, connect) };
+  };
+  const row = (client: SetupClient) => {
+    const { custom, hasCustom, connect } = rowParts(client);
+    const own = props.extraTools?.includes(client) === true;
     return (
-      <ToolRowItem
+      <ToolListRow
         key={client.id}
         client={client}
-        unchecked={isUnchecked(client) && client.installed}
-        action={action}
-        extra={
-          client.installed &&
-          showsAgentTools(client, connect) && (
-            <AgentToolsLine
-              client={client}
-              choice={connect ? choice : undefined}
-              onDone={(n) => props.setRowNote(client.id, n)}
-              onChanged={props.onConnected}
-            />
-          )
-        }
-      >
-        {note && <NoteLine note={note} testHref={toolHref(client.id)} />}
-      </ToolRowItem>
+        custom={hasCustom ? custom : undefined}
+        connect={connect}
+        own={own}
+        fallback={props.extraTools ? t("needsAddOn") : t("fromApp")}
+        checking={props.checking && !own}
+        primary={client.id === firstConnectId}
+        agentTools={choiceFor(client, choice)}
+        note={props.noteOf(client.id)}
+        onNote={(note) => props.setRowNote(client.id, note)}
+        onChanged={props.onConnected}
+        activity={activityOf(props.usage, client.key_id, Date.now())}
+        events={client.key_id ? props.requests?.get(client.key_id) : undefined}
+      />
     );
   };
   const foot =
@@ -1035,20 +1266,24 @@ function ToolRows(props: {
   return (
     <>
       {notes?.above && <div class="tools-card-note">{notes.above}</div>}
-      {shown.length === 0 && <p class="tools-none">{t("none")}</p>}
+      {shown.length === 0 && <p class="tools-none">{t(props.checking ? "looking" : "none")}</p>}
       {shown.length > 0 && <div class="tool-rows">{shown.map(row)}</div>}
       {groups.other.length > 0 && (
         <details class="tools-other" open={shown.length === 0}>
           <summary>
-            <span class="tools-other-mark">
+            <span class="tools-other-mark" aria-hidden="true">
               <Icon name="chevron" size={14} />
             </span>
-            {t("otherTools", { count: groups.other.length })}
+            <span class="tools-other-text">{t("otherTools", { count: groups.other.length })}</span>
+            <span class="tools-other-marks" aria-hidden="true">
+              {groups.other.slice(0, 6).map((c) => (
+                <ToolMark key={c.id} id={c.id} name={c.name} />
+              ))}
+            </span>
           </summary>
           <div class="tool-rows">{groups.other.map(row)}</div>
         </details>
       )}
-      <AnotherToolRow />
       {foot}
     </>
   );
@@ -1073,8 +1308,12 @@ export function FreshKey(props: { value: string; name?: string; onClose: () => v
           <code class="mono" data-part="key-value">
             {p.on ? p.id(props.value) : props.value}
           </code>
-          <Button onClick={copy}>{state === "copied" ? t("copied") : t("copy")}</Button>
-          <Button onClick={props.onClose}>{t("close")}</Button>
+          <Button size="small" icon={state === "copied" ? "check" : "copy"} onClick={copy}>
+            {state === "copied" ? t("copied") : t("copy")}
+          </Button>
+          <Button size="small" variant="ghost" icon="close" onClick={props.onClose}>
+            {t("close")}
+          </Button>
         </span>
       </Notice>
       {state === "failed" && <Notice tone="danger">{t("copyFailed")}</Notice>}
@@ -1084,6 +1323,9 @@ export function FreshKey(props: { value: string; name?: string; onClose: () => v
 
 function NewKeyForm(props: { onMade: (key: MadeKey) => void; onCancel: () => void }) {
   const { api, unauthorized } = useKit();
+  const accounts = useLoad("accounts", api.accounts);
+  const now = useNow();
+  const [limits, setLimits] = useState<LimitDraft>(NO_LIMITS);
   const [name, setName] = useState("");
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -1091,10 +1333,15 @@ function NewKeyForm(props: { onMade: (key: MadeKey) => void; onCancel: () => voi
   useEffect(() => input.current?.focus(), []);
   const submit = async (e: Event) => {
     e.preventDefault();
-    if (busy) return;
+    const set = limitsOf(limits, Date.now());
+    if (busy || !set) return;
     setBusy(true);
     setError(undefined);
-    const reply = await api.addClientKey(name.trim());
+    const asked = {
+      ...(set.ends_at && { ends_at: set.ends_at }),
+      ...(set.accounts && { accounts: set.accounts }),
+    };
+    const reply = await api.addClientKey(name.trim(), Object.keys(asked).length > 0 ? asked : undefined);
     setBusy(false);
     if (reply.status === 401) return unauthorized();
     const why = problem(reply);
@@ -1115,11 +1362,20 @@ function NewKeyForm(props: { onMade: (key: MadeKey) => void; onCancel: () => voi
           onInput={(e) => setName(e.currentTarget.value)}
         />
       </label>
+      <KeyLimitFields
+        draft={limits}
+        change={setLimits}
+        accounts={accounts.data?.accounts ?? []}
+        now={now}
+        busy={busy}
+      />
       <div class="actions">
-        <Button variant="primary" type="submit" busy={busy}>
+        <Button size="small" variant="primary" type="submit" busy={busy} disabled={!limitsReady(limits, now)}>
           {t("makeKey")}
         </Button>
-        <Button onClick={props.onCancel}>{t("cancel")}</Button>
+        <Button size="small" onClick={props.onCancel}>
+          {t("cancel")}
+        </Button>
       </div>
       {error && <Notice tone="danger">{error}</Notice>}
     </form>
@@ -1129,7 +1385,82 @@ function NewKeyForm(props: { onMade: (key: MadeKey) => void; onCancel: () => voi
 const weekText = (used: number | undefined) =>
   used === undefined ? undefined : used > 0 ? t("requests", { count: used }) : t("unused");
 
-function HomeKeyRow(props: { item: ClientKey; owners?: ReadonlyMap<string, string>; used?: number }) {
+function KeyLimitWords(props: { item: ClientKey }) {
+  const now = useNow();
+  const { item } = props;
+  const end = keyEndText(item, now);
+  const accounts = keyAccountsText(item);
+  if (!end && !accounts) return null;
+  return (
+    <span class="tool-key-limits" data-ended={item.ended ? "" : undefined}>
+      {end && (item.ended ? <StateChip tone="warn">{end}</StateChip> : <span>{end}</span>)}
+      {accounts && <span>{accounts}</span>}
+    </span>
+  );
+}
+
+function KeyLimitForm(props: {
+  item: ClientKey;
+  save: (limits: KeyLimits) => Promise<string | undefined>;
+  close: () => void;
+}) {
+  const { api } = useKit();
+  const accounts = useLoad("accounts", api.accounts);
+  const now = useNow();
+  const [draft, setDraft] = useState<LimitDraft>(() => draftOfKey(props.item));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  const submit = async (e: Event) => {
+    e.preventDefault();
+    const limits = limitsOf(draft, Date.now());
+    if (busy || !limits) return;
+    setBusy(true);
+    setError(await props.save(limits));
+    setBusy(false);
+  };
+  return (
+    <form class="tools-new tool-key-limit-form" onSubmit={submit}>
+      <KeyLimitFields
+        draft={draft}
+        change={setDraft}
+        accounts={accounts.data?.accounts ?? []}
+        now={now}
+        endsAt={props.item.ends_at}
+        busy={busy}
+      />
+      <div class="actions">
+        <Button size="small" variant="primary" type="submit" busy={busy} disabled={!limitsReady(draft, now)}>
+          {t("save")}
+        </Button>
+        <Button size="small" onClick={props.close}>
+          {t("cancel")}
+        </Button>
+      </div>
+      {error && <Notice tone="danger">{error}</Notice>}
+    </form>
+  );
+}
+
+function KeyUse(props: { used?: number; top?: number }) {
+  const share = props.used && props.top ? Math.max(0.04, props.used / props.top) : 0;
+  return (
+    <span class="tool-key-used muted num" data-used={props.used ? "" : undefined}>
+      {props.used !== undefined && (
+        <span class="tool-key-bar" aria-hidden="true">
+          <i style={{ inlineSize: `${(share * 100).toFixed(1)}%` }} />
+        </span>
+      )}
+      <span>{weekText(props.used)}</span>
+    </span>
+  );
+}
+
+function HomeKeyRow(props: {
+  item: ClientKey;
+  owners?: ReadonlyMap<string, string>;
+  used?: number;
+  top?: number;
+}) {
   const p = usePrivacy();
   const name = toolKeyName(props.item, props.owners, p.id);
   return (
@@ -1140,8 +1471,9 @@ function HomeKeyRow(props: { item: ClientKey; owners?: ReadonlyMap<string, strin
       <span class="tool-key-name">
         <span class="tool-key-label">{name.text}</span>
         {name.named && <span class="mono muted tool-key-masked">{props.item.masked}</span>}
+        <KeyLimitWords item={props.item} />
       </span>
-      <span class="tool-key-used muted num">{weekText(props.used)}</span>
+      <KeyUse used={props.used} top={props.top} />
       <div class="tool-key-actions">
         <StateChip tone="info">{t("fromHome")}</StateChip>
       </div>
@@ -1149,11 +1481,17 @@ function HomeKeyRow(props: { item: ClientKey; owners?: ReadonlyMap<string, strin
   );
 }
 
+const sameKey = (a: ClientKey, b: ClientKey) =>
+  (a.label ?? "") === (b.label ?? "") &&
+  a.ends_at === b.ends_at &&
+  JSON.stringify(a.accounts) === JSON.stringify(b.accounts);
+
 function KeyRow(props: {
   item: ClientKey;
   etag?: string;
   owners?: ReadonlyMap<string, string>;
   used?: number;
+  top?: number;
   only: boolean;
   canRename: boolean;
   onRenamed: () => void;
@@ -1168,6 +1506,7 @@ function KeyRow(props: {
   const name = toolKeyName(key, props.owners, p.id);
   const [menuOpen, setMenuOpen] = useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [limiting, setLimiting] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [draft, setDraft] = useState("");
@@ -1179,6 +1518,7 @@ function KeyRow(props: {
   const showItemRef = useRef<HTMLButtonElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const renameItemRef = useRef<HTMLButtonElement>(null);
+  const limitItemRef = useRef<HTMLButtonElement>(null);
   const deleteItemRef = useRef<HTMLButtonElement>(null);
   const renameInputRef = useRef<HTMLInputElement>(null);
   const cancelDeleteRef = useRef<HTMLButtonElement>(null);
@@ -1192,7 +1532,7 @@ function KeyRow(props: {
     Boolean(triggerRef.current?.contains(target) || menuList.current?.contains(target));
 
   const enabledMenuItems = (): HTMLButtonElement[] =>
-    [showItemRef.current, renameItemRef.current, deleteItemRef.current].filter(
+    [showItemRef.current, renameItemRef.current, limitItemRef.current, deleteItemRef.current].filter(
       (el): el is HTMLButtonElement => Boolean(el && !el.disabled),
     );
 
@@ -1248,11 +1588,11 @@ function KeyRow(props: {
   }, [renaming]);
 
   useLayoutEffect(() => {
-    if (!renaming && !confirming && returnFocus.current) {
+    if (!renaming && !limiting && !confirming && returnFocus.current) {
       returnFocus.current = false;
       triggerRef.current?.focus();
     }
-  }, [renaming, confirming]);
+  }, [renaming, limiting, confirming]);
 
   const guarded = <R,>(send: (ifMatch: string | undefined) => Promise<Reply<R>>, goneIsFine = false) =>
     sendOnVersion({
@@ -1262,7 +1602,7 @@ function KeyRow(props: {
         const r = await api.clientKeys();
         if (!r.body) return undefined;
         const now = r.body.keys.find((k) => k.id === key.id);
-        const unchanged = now === undefined ? goneIsFine : (now.label ?? "") === (key.label ?? "");
+        const unchanged = now === undefined ? goneIsFine : sameKey(now, key);
         return { etag: r.body.etag, unchanged };
       },
     });
@@ -1287,6 +1627,24 @@ function KeyRow(props: {
     returnFocus.current = true;
     setRenaming(false);
     props.onRenamed();
+  };
+
+  const limit = async (limits: KeyLimits): Promise<string | undefined> => {
+    const sent = await guarded((ifMatch) => api.limitClientKey(key.id, limits, ifMatch));
+    if (sent.kind === "changed") {
+      props.onStale();
+      return t("keyChanged");
+    }
+    if (sent.reply.status === 401) {
+      unauthorized();
+      return undefined;
+    }
+    const why = problem(sent.reply);
+    if (why) return t("limitFailed", { reason: p.text(why) });
+    returnFocus.current = true;
+    setLimiting(false);
+    props.onRenamed();
+    return undefined;
   };
 
   const show = async () => {
@@ -1349,7 +1707,6 @@ function KeyRow(props: {
     items[next]?.focus();
   };
 
-  const week = weekText(props.used);
   const question = name.named ? t("askNamed", { name: name.text }) : t("askUnnamed");
 
   return (
@@ -1360,17 +1717,20 @@ function KeyRow(props: {
       <span class="tool-key-name">
         <span class="tool-key-label">{name.text}</span>
         {name.named && <span class="mono muted tool-key-masked">{key.masked}</span>}
+        <KeyLimitWords item={key} />
       </span>
-      <span class="tool-key-used muted num">{week}</span>
+      <KeyUse used={props.used} top={props.top} />
       <div class="tool-key-actions">
-        {!renaming && !confirming && (
+        {!renaming && !limiting && !confirming && (
           <button
             ref={triggerRef}
             type="button"
-            class="btn tool-key-menu-btn"
+            class="b-button tool-key-menu-btn"
             data-part="button"
             data-slot="button"
             data-variant="ghost"
+            data-size="small"
+            data-icon-only=""
             aria-haspopup="menu"
             aria-expanded={menuOpen ? "true" : "false"}
             aria-controls={menuOpen ? menuId : undefined}
@@ -1429,6 +1789,19 @@ function KeyRow(props: {
               </button>
             )}
             <button
+              ref={limitItemRef}
+              type="button"
+              role="menuitem"
+              class="tool-key-menu-item"
+              onClick={() => {
+                setMenuOpen(false);
+                setConfirming(false);
+                setLimiting(true);
+              }}
+            >
+              {t(key.ended ? "extend" : "limits")}
+            </button>
+            <button
               ref={deleteItemRef}
               type="button"
               role="menuitem"
@@ -1452,10 +1825,11 @@ function KeyRow(props: {
           <span class="confirm-question" id={questionId}>
             {question}
           </span>
-          <Button variant="danger" busy={deleting} describedBy={questionId} onClick={remove}>
+          <Button size="small" variant="danger" busy={deleting} describedBy={questionId} onClick={remove}>
             {t("confirmDelete")}
           </Button>
           <Button
+            size="small"
             buttonRef={cancelDeleteRef}
             describedBy={questionId}
             onClick={() => {
@@ -1466,6 +1840,16 @@ function KeyRow(props: {
             {t("cancel")}
           </Button>
         </div>
+      )}
+      {limiting && (
+        <KeyLimitForm
+          item={key}
+          save={limit}
+          close={() => {
+            returnFocus.current = true;
+            setLimiting(false);
+          }}
+        />
       )}
       {renaming && (
         <form class="tool-key-rename" onSubmit={rename}>
@@ -1480,10 +1864,11 @@ function KeyRow(props: {
               onInput={(e) => setDraft(e.currentTarget.value)}
             />
           </label>
-          <Button variant="primary" type="submit">
+          <Button size="small" variant="primary" type="submit">
             {t("save")}
           </Button>
           <Button
+            size="small"
             onClick={() => {
               returnFocus.current = true;
               setRenaming(false);
@@ -1499,7 +1884,7 @@ function KeyRow(props: {
         </p>
       )}
       {renameError && <Notice tone="danger">{renameError}</Notice>}
-      {deleteError && <Notice tone="danger">{deleteError}</Notice>}
+      {deleteError && <Notice tone="danger">{p.text(deleteError)}</Notice>}
       {showError && <Notice tone="danger">{showError}</Notice>}
     </li>
   );
@@ -1512,19 +1897,15 @@ function KeysSection(props: {
   owners?: ReadonlyMap<string, string>;
   adding: boolean;
   setAdding: (v: boolean) => void;
-  primaryAction: boolean;
+  ofTools: ReadonlySet<string>;
   onChanged: () => void;
 }) {
   const [noRename, setNoRename] = useState(false);
   const p = usePrivacy();
   const list = props.keys.data?.keys;
+  const top = props.week ? Math.max(0, ...props.week.values()) : undefined;
   const newKey = (
-    <Button
-      variant={props.primaryAction && !props.adding ? "primary" : "quiet"}
-      onClick={() => props.setAdding(true)}
-      disabled={props.adding}
-    >
-      <Icon name="plus" size={14} />
+    <Button size="small" onClick={() => props.setAdding(true)} disabled={props.adding} icon="plus">
       {t("newKey")}
     </Button>
   );
@@ -1533,9 +1914,9 @@ function KeysSection(props: {
       <header class="tools-card-head">
         <div class="tools-card-title">
           <h2 id="tools-keys" class="tools-heading">
-            {list ? t("keysCount", { count: list.length }) : t("keys")}
+            {t(props.ofTools.size > 0 ? "otherKeys" : "keys")}
           </h2>
-          <p class="tools-subtitle muted">{t("keysHint")}</p>
+          <p class="tools-card-why">{t("otherKeysWhy")}</p>
         </div>
         {list && list.length > 0 && newKey}
       </header>
@@ -1584,41 +1965,59 @@ function KeysSection(props: {
           </div>
         }
       >
-        {(data) => (
-          <>
-            <ul class="tool-keys">
-              {data.keys.map((item) =>
-                item.source === "home" ? (
-                  <HomeKeyRow
-                    key={item.id}
-                    item={item}
-                    owners={props.owners}
-                    used={props.week && (props.week.get(item.id) ?? 0)}
-                  />
-                ) : (
-                  <KeyRow
-                    key={item.id}
-                    item={item}
-                    etag={data.etag}
-                    owners={props.owners}
-                    used={props.week && (props.week.get(item.id) ?? 0)}
-                    only={data.keys.filter((k) => k.source !== "home").length === 1}
-                    canRename={!noRename}
-                    onRenamed={props.onChanged}
-                    onNoRename={() => setNoRename(true)}
-                    onDeleted={(id) => {
-                      props.made.close(id);
-                      props.onChanged();
-                    }}
-                    onStale={props.onChanged}
-                    onShown={props.made.add}
-                  />
-                ),
+        {(data) => {
+          const row = (item: ClientKey) =>
+            item.source === "home" ? (
+              <HomeKeyRow
+                key={item.id}
+                item={item}
+                owners={props.owners}
+                used={props.week && (props.week.get(item.id) ?? 0)}
+                top={top}
+              />
+            ) : (
+              <KeyRow
+                key={item.id}
+                item={item}
+                etag={data.etag}
+                owners={props.owners}
+                used={props.week && (props.week.get(item.id) ?? 0)}
+                top={top}
+                only={data.keys.filter((k) => k.source !== "home").length === 1}
+                canRename={!noRename}
+                onRenamed={props.onChanged}
+                onNoRename={() => setNoRename(true)}
+                onDeleted={(id) => {
+                  props.made.close(id);
+                  props.onChanged();
+                }}
+                onStale={props.onChanged}
+                onShown={props.made.add}
+              />
+            );
+          const ofTools = data.keys.filter((k) => props.ofTools.has(k.id));
+          const others = data.keys.filter((k) => !props.ofTools.has(k.id));
+          return (
+            <>
+              {others.length > 0 ? (
+                <ul class="tool-keys">{others.map(row)}</ul>
+              ) : (
+                <p class="tools-none">{t("noOtherKeys")}</p>
               )}
-            </ul>
-            <p class="muted tools-once">{t("once")}</p>
-          </>
-        )}
+              {ofTools.length > 0 && (
+                <details class="tools-other" data-part="tool-keys-connected">
+                  <summary>
+                    <span class="tools-other-mark" aria-hidden="true">
+                      <Icon name="chevron" size={14} />
+                    </span>
+                    <span class="tools-other-text">{t("toolKeys", { count: ofTools.length })}</span>
+                  </summary>
+                  <ul class="tool-keys">{ofTools.map(row)}</ul>
+                </details>
+              )}
+            </>
+          );
+        }}
       </Phases>
     </section>
   );
@@ -1642,46 +2041,47 @@ function useOwners(read: ToolsOptions["keyOwners"], stamp: unknown) {
   return owners;
 }
 
+export const scannedAt = (setup: Setup | undefined): number | undefined =>
+  setup?.scanned_at ? Date.parse(setup.scanned_at) : undefined;
+
 export function ToolsPage(props: { options?: ToolsOptions }) {
   const { api, host } = useKit();
   const options = props.options;
   const state = useToolsState();
-  const keys = useLoad(api.clientKeys);
-  const usage = useLoad(() => api.usage("since=7d"));
+  const keys = useLoad("keys", api.clientKeys);
+  const usage = useLoad("usage", () => api.usage(ACTIVITY_QUERY));
   const made = useMadeKeys();
   const owners = useOwners(options?.keyOwners, keys.data);
   const [addingKey, setAddingKey] = useState(false);
+  const needsMore = useRef(false);
+  needsMore.current ||= addingKey || made.list.length > 0;
   const remote = options?.isRemote === true || !onThisMachine(host.address);
-  const refresh = async () => {
-    keys.reload();
-    usage.reload();
-    await state.scan();
-    options?.onRefresh?.();
-  };
+  usePageRefresh();
+  const answered = useRefreshSource(
+    "setup",
+    async () => {
+      const found = await state.rescan();
+      options?.onRefresh?.();
+      return found !== undefined;
+    },
+    scannedAt(state.setup.data),
+  );
+  useEffect(() => {
+    if (!state.scanBusy) answered(state.scanError === undefined && state.setup.phase === "ready");
+  }, [state.scanBusy, state.scanError, state.setup.phase, answered]);
   const changed = () => {
     keys.reload();
     usage.reload();
   };
+  const address = toolsAddress(host.address, state.setup.data);
   const clients = state.setup.data?.scanned_at
     ? groupTools(state.setup.data.found.clients, options?.extraTools)
     : undefined;
-  const hasConnectPrimary = Boolean(
-    clients &&
-      [...clients.connected, ...clients.installed].some((c) =>
-        isRowConnectable(c, options?.toolAction, options?.toolConnectable),
-      ),
-  );
+  const toolKeys = new Set(clients?.connected.flatMap((c) => (c.key_id ? [c.key_id] : [])));
+  const madeKeys = (keys.data?.keys ?? []).filter((k) => !toolKeys.has(k.id)).length;
   return (
     <>
-      <PageHead
-        title={t("title")}
-        actions={
-          <Button onClick={refresh}>
-            <Icon name="refresh" size={14} />
-            {refreshWord()}
-          </Button>
-        }
-      />
+      <PageHead title={pageTitle("tools")} />
       <div class="tools">
         <ToolListView
           toolAction={options?.toolAction}
@@ -1693,26 +2093,32 @@ export function ToolsPage(props: { options?: ToolsOptions }) {
           state={state}
           onKeysChanged={changed}
           primaryConnect={!addingKey}
+          usage={usage.data}
+          onUsed={usage.reload}
         />
-        <KeysSection
-          keys={keys}
-          week={usage.data ? requestsByKey(usage.data.keys) : undefined}
-          made={made}
-          owners={owners}
-          adding={addingKey}
-          setAdding={setAddingKey}
-          primaryAction={!hasConnectPrimary}
-          onChanged={changed}
-        />
-        <OutsideTools />
+        <Fold
+          part="tools-more"
+          title={t("more")}
+          about={madeKeys > 0 ? t("moreKeys", { count: madeKeys }) : t("moreAbout")}
+          open={needsMore.current || undefined}
+        >
+          <div class="tools-more">
+            <AnotherToolCard address={address} keys={keys.data?.keys} owners={owners} />
+            <KeysSection
+              keys={keys}
+              week={usage.data ? requestsByKey(usage.data.keys) : undefined}
+              made={made}
+              owners={owners}
+              adding={addingKey}
+              setAdding={setAddingKey}
+              ofTools={toolKeys}
+              onChanged={changed}
+            />
+            <OutsideTools />
+          </div>
+        </Fold>
         <Slot slot="tools.connection" title={t("fromExtensions")} layout="stack" />
       </div>
     </>
   );
 }
-
-export const toolsPage = (options?: ToolsOptions): PageDef => ({
-  id: "tools",
-  title: t("title"),
-  render: () => <ToolsPage options={options} />,
-});

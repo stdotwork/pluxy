@@ -21,6 +21,7 @@ export interface ToolHooksInput {
   extraTools?: SetupClient[];
   loadDevice: () => void;
   onRefresh: () => void;
+  keepRunning?: SetupOptions["keepRunning"];
 }
 
 export function toolHooks(input: ToolHooksInput): {
@@ -50,10 +51,11 @@ export function toolHooks(input: ToolHooksInput): {
     setup: {
       ...common,
       before: [FIRST.rail[0] ?? ""],
+      keepRunning: input.keepRunning,
       toolAction: remote ? undefined : toolAction(agents, view, input.loadDevice),
     },
     tool: {
-      localPage: (id) => (remote ? undefined : localToolPage(id, agents)),
+      localPage: (client) => (remote ? undefined : localToolPage(client, agents, view)),
     },
   };
 }

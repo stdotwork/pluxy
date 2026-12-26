@@ -3,17 +3,17 @@ import type { Status } from "../api/status";
 import { BrandLockup } from "../brand";
 import { MANAGEMENT_API, mismatchOf } from "../compat";
 import type { Reply } from "../host";
-import { Phases, SettingRow } from "../parts";
+import { Icon } from "../icons";
+import { Phases } from "../parts";
 import { usePrivacy } from "../privacy";
-import type { PageDef } from "../shell";
+import { usePageRefresh } from "../refresh";
 import { strings } from "../strings";
-import { Button, Facts, Notice, PageHead, useKit, useLoad, when } from "../ui";
+import { Facts, Notice, PageHead, useKit, useLoad, when } from "../ui";
 import { CopyButton } from "./copyButton";
 import { SettingGroup, SettingsColumn } from "./settingGroup";
-import { LinkRow } from "./settingRows";
+import { pageTitle } from "./titles";
 
 const t = strings("about", {
-  title: "About",
   safeMode:
     "pluxy was started in safe mode, so no extension runs and every request fails. Start pluxy again normally to leave it.",
   version: "Version",
@@ -32,19 +32,9 @@ const t = strings("about", {
   aboutFailed: "Could not read pluxy's version",
   aboutFailedHelp: "Check that pluxy is still running, then try again.",
   copyUrl: "Copy {url}",
-  refresh: "Refresh",
-  startWithComputer: "Start with the computer",
-  startWithComputerAbout:
-    "pluxy starts again after this computer restarts only when it runs as a service. On the computer pluxy runs on, run this once:",
-  startWithComputerApp: "Turn on Keep pluxy running when the app is closed, under Where pluxy runs.",
-  openConnection: "Open Where pluxy runs",
-  copyCommand: "Copy {command}",
 });
 
-const SERVICE_INSTALL = "pluxy service install";
-
 export interface AboutOptions {
-  startWithComputer?: "command" | "app" | "hidden";
   appVersion?: () => Promise<string | undefined>;
 }
 
@@ -75,23 +65,16 @@ const appVersionLoad =
   });
 
 export function AboutPage(props: { options?: AboutOptions }) {
+  usePageRefresh();
   const { api, host } = useKit();
   const privacy = usePrivacy();
-  const status = useLoad(api.status);
+  const status = useLoad("status", api.status);
   const s = status.data;
-  const app = useLoad(appVersionLoad(props.options?.appVersion)).data?.version;
-  const startRow = props.options?.startWithComputer ?? "command";
+  const app = useLoad("version", appVersionLoad(props.options?.appVersion)).data?.version;
   return (
     <>
-      <PageHead
-        title={t("title")}
-        actions={
-          <Button disabled={status.loading} onClick={status.reload}>
-            {t("refresh")}
-          </Button>
-        }
-      />
-      <SettingsColumn search>
+      <PageHead title={pageTitle("about")} />
+      <SettingsColumn>
         <div class="about-brand">
           <BrandLockup label="pluxy" />
         </div>
@@ -133,7 +116,14 @@ export function AboutPage(props: { options?: AboutOptions }) {
                     ],
                     [
                       t("settingsFile"),
-                      d.desired.error ? privacy.text(t("notInUse", { error: d.desired.error })) : t("inUse"),
+                      <span class="about-state" data-tone={d.desired.error ? "warn" : "ok"}>
+                        <Icon name={d.desired.error ? "alert" : "checkCircle"} size={14} />
+                        <span>
+                          {d.desired.error
+                            ? privacy.text(t("notInUse", { error: d.desired.error }))
+                            : t("inUse")}
+                        </span>
+                      </span>,
                     ],
                   ]}
                 />
@@ -141,32 +131,7 @@ export function AboutPage(props: { options?: AboutOptions }) {
             )}
           </Phases>
         </SettingGroup>
-        {startRow !== "hidden" && (
-          <SettingGroup>
-            {startRow === "app" ? (
-              <LinkRow
-                name={t("startWithComputer")}
-                about={t("startWithComputerApp")}
-                label={t("openConnection")}
-                href="#/settings/connection"
-              />
-            ) : (
-              <SettingRow name={t("startWithComputer")} description={t("startWithComputerAbout")}>
-                <span class="about-command">
-                  <code class="mono">{SERVICE_INSTALL}</code>
-                  <CopyButton value={SERVICE_INSTALL} name={t("copyCommand", { command: SERVICE_INSTALL })} />
-                </span>
-              </SettingRow>
-            )}
-          </SettingGroup>
-        )}
       </SettingsColumn>
     </>
   );
 }
-
-export const aboutPage = (options?: AboutOptions): PageDef => ({
-  id: "about",
-  title: t("title"),
-  render: () => <AboutPage options={options} />,
-});

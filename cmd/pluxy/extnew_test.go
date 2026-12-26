@@ -10,9 +10,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"testing"
 
+	"github.com/stdotwork/pluxy/internal/buildinfo"
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/packages"
 	"github.com/stdotwork/pluxy/sdk/protocol"
@@ -35,15 +37,47 @@ func TestDefaultPackageIDComesFromTheFolderName(t *testing.T) {
 	}
 }
 
-func TestPseudoVersionNamesTheCommitAndItsTime(t *testing.T) {
-	v, ok := pseudoVersion("c88613930aa0b1c2d3e4f5a6b7c8d9e0f1a2b3c4", "2026-11-30T21:04:05+02:00")
-	if !ok || v != "v0.0.0-20261130190405-c88613930aa0" {
-		t.Errorf("pseudoVersion = %q %v, want v0.0.0-20261130190405-c88613930aa0", v, ok)
-	}
-	for _, c := range [][2]string{{"unknown", "2026-11-30T21:04:05Z"}, {"c88613930aa0b1c2", "unknown"}, {"c886139", "2026-11-30T21:04:05Z"}} {
-		if v, ok := pseudoVersion(c[0], c[1]); ok {
-			t.Errorf("pseudoVersion(%q, %q) = %q, want none", c[0], c[1], v)
+func TestSDKVersionUsesGoModuleMetadata(t *testing.T) {
+	const afterTag = "v0.4.2-0.20261130190405-c88613930aa0"
+	for _, c := range []struct{ stamp, main, want string }{
+		{"v0.4.1", "(devel)", "v0.4.1"},
+		{"v1.0.0-beta.2", "v0.4.1", "v1.0.0-beta.2"},
+		{afterTag, "(devel)", afterTag},
+		{"", "v0.4.1", "v0.4.1"},
+		{"", "v1.0.0-beta.2", "v1.0.0-beta.2"},
+		{"", afterTag + "+dirty", afterTag},
+		{"", "(devel)", ""},
+		{"0.4.1", "v0.4.1", ""},
+		{"v1.0.0-beta.02", "", ""},
+		{"v2.0.0", "", ""},
+	} {
+		info := &debug.BuildInfo{Main: debug.Module{Path: sdkModule, Version: c.main}}
+		if got := sdkVersion(c.stamp, info); got != c.want {
+			t.Errorf("stamp %q, main %q: got %q, want %q", c.stamp, c.main, got, c.want)
 		}
+	}
+	other := &debug.BuildInfo{Main: debug.Module{Path: "example.org/other", Version: "v1.0.0"}}
+	if sdkVersion("", nil) != "" || sdkVersion("", other) != "" {
+		t.Error("used a missing or unrelated module")
+	}
+}
+
+func TestExtNewKeepsTheSDKVersionWithoutGo(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	old, commit, date := buildinfo.ModuleVersion, buildinfo.Commit, buildinfo.Date
+	t.Cleanup(func() { buildinfo.ModuleVersion, buildinfo.Commit, buildinfo.Date = old, commit, date })
+	buildinfo.ModuleVersion = "v0.4.2-0.20261130190405-c88613930aa0"
+	buildinfo.Commit, buildinfo.Date = "c88613930aa0b1c2", "2026-12-02T10:00:00Z"
+	dir := filepath.Join(t.TempDir(), "echo")
+	out, errOut := newPackageIn(t, dir, "--kind", "command", "--json")
+	var result newResult
+	if err := json.Unmarshal([]byte(out), &result); err != nil || len(result.Warnings) == 0 || errOut != "" {
+		t.Fatalf("expected a tidy warning: %s %s", out, errOut)
+	}
+	mod, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+	want := "require " + sdkModule + " " + buildinfo.ModuleVersion + "\n"
+	if err != nil || !strings.Contains(string(mod), want) || bytes.Contains(mod, []byte("replace")) {
+		t.Fatalf("go.mod: %s %v", mod, err)
 	}
 }
 
@@ -114,7 +148,7 @@ func TestExtNewUsageListsEveryKind(t *testing.T) {
 	if code := runCLI([]string{"ext", "new", "-h"}, &out, &errOut, func(string) string { return "" }); code != exitOK {
 		t.Fatalf("pluxy ext new -h: exit %d\n%s%s", code, out.String(), errOut.String())
 	}
-	if want := "what the package adds: provider, theme, rules, hook, router, command"; !strings.Contains(out.String()+errOut.String(), want) {
+	if want := "what the package adds: provider, theme, rules, hook, router, command, card"; !strings.Contains(out.String()+errOut.String(), want) {
 		t.Errorf("usage lacks %q:\n%s%s", want, out.String(), errOut.String())
 	}
 }
@@ -129,7 +163,7 @@ func TestExtNewRefusesWhatItCannotWrite(t *testing.T) {
 		want string
 	}{
 		{[]string{full, "--kind", "theme"}, "is not empty"},
-		{[]string{filepath.Join(full, "x"), "--kind", "widget"}, "--kind must be one of: provider, theme, rules, hook, router, command"},
+		{[]string{filepath.Join(full, "x"), "--kind", "widget"}, "--kind must be one of: provider, theme, rules, hook, router, command, card"},
 		{[]string{filepath.Join(full, "y"), "--kind", "theme", "--id", "Acme Themes"}, "is not a package ID"},
 		{[]string{filepath.Join(full, "z"), "--kind", "provider", "--sdk", full}, "is not the root of a pluxy checkout"},
 	} {
@@ -388,6 +422,9 @@ func TestNewCommandPackageWritesItsFiles(t *testing.T) {
 		t.Errorf("next steps warn about a name that is free:\n%s", out)
 	}
 	hidden, _ := newPackageIn(t, filepath.Join(t.TempDir(), "status"), "--kind", "command", "--sdk", sdk, "--id", "acme/status")
+	if strings.Contains(hidden, "run pluxy status") || strings.Contains(hidden, "pluxy status Ada") {
+		t.Errorf("next steps invoke the built-in command:\n%s", hidden)
+	}
 	if want := "pluxy status is one of pluxy's own commands, so the command is run with pluxy ext run acme/status status."; !strings.Contains(hidden, want) {
 		t.Errorf("next steps lack %q:\n%s", want, hidden)
 	}
@@ -420,4 +457,25 @@ func TestNewCommandPackageBuildsPassesItsTestsAndCoresInstallChecks(t *testing.T
 		t.Fatalf("core's install refuses the new command package: %v", err)
 	}
 	staged.Discard()
+}
+
+func TestNewCardQueriesUsageInItsOwnTest(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a Go module")
+	}
+	dir := filepath.Join(t.TempDir(), "Recent failures")
+	out, _ := newPackageIn(t, dir, "--kind", "card", "--sdk", goModuleEnv(t))
+	if !strings.Contains(out, "Open Home to see Recent failures") {
+		t.Fatal(out)
+	}
+	checkGoPackage(t, dir)
+}
+
+func TestNewCardKeepsTheLocalSDKWhenGoIsMissing(t *testing.T) {
+	root := repoRoot(t)
+	t.Setenv("PATH", t.TempDir())
+	_, warning := newPackageIn(t, t.TempDir(), "--kind", "card", "--sdk", root)
+	if !strings.Contains(warning, "go mod tidy") || strings.Contains(warning, "--sdk") || strings.Contains(warning, "remove") {
+		t.Fatal(warning)
+	}
 }

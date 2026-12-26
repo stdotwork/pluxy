@@ -12,10 +12,12 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/stdotwork/pluxy/management"
 )
 
 const (
-	managementReadme = "../../docs/management-api.md"
+	managementReadme = "../../docs/reference/management-api.md"
 	llmPackageDir    = "../../sdk/llm"
 )
 
@@ -32,16 +34,19 @@ func TestManagementErrorTable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for _, c := range []string{management.HomeNotRunning, management.HomeBlocked, management.HomeOff, management.HomeElsewhere} {
+		given.codes[c] = true
+	}
 	if given.forwarded {
 		for _, c := range llmConsts {
 			given.codes[c] = true
 		}
 	}
 	for _, c := range missingCodes(given.codes, documented) {
-		t.Errorf("core answers %q, and the table in docs/management-api.md does not list it", c)
+		t.Errorf("core answers %q, and the table in docs/reference/management-api.md does not list it", c)
 	}
 	for _, c := range missingCodes(documented, given.codes) {
-		t.Errorf("the table in docs/management-api.md lists %q, and no handler answers it", c)
+		t.Errorf("the table in docs/reference/management-api.md lists %q, and no handler answers it", c)
 	}
 }
 
@@ -248,7 +253,7 @@ func (c *handlerCodes) walk(t *testing.T, body *ast.BlockStmt, consts, llmConsts
 				}
 			}
 		case *ast.CompositeLit:
-			if id, ok := x.Type.(*ast.Ident); ok && id.Name == "editError" && len(x.Elts) >= 2 {
+			if id, ok := x.Type.(*ast.Ident); ok && (id.Name == "editError" && len(x.Elts) >= 2 || id.Name == "updateResult" && len(x.Elts) == 3) {
 				c.add(t, x.Elts[1], consts, llmConsts, vars)
 			}
 		}

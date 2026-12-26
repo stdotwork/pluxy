@@ -70,6 +70,7 @@
         "code": 429,
         "message": "Rate limit reached for requests",
         "status": "RESOURCE_EXHAUSTED",
+        "details": [{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"20s"}],
         "pluxy": "(volatile)"
       }
     },

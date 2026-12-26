@@ -1,0 +1,103 @@
+@layer kit {
+  .tool-mark-tile {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 28px;
+    height: 28px;
+    border: var(--px-shape-border) solid var(--px-color-border);
+    border-radius: var(--px-shape-radius);
+    background: var(--px-color-surface-raised);
+    color: var(--px-color-text);
+  }
+
+  .tool-mark-tile[data-size="large"] {
+    width: 36px;
+    height: 36px;
+    border-radius: calc(var(--px-shape-radius) * 1.125);
+  }
+
+  .tool-mark-tile > .provider-mark {
+    width: 100%;
+    height: 100%;
+    border: 0;
+    background: transparent;
+  }
+
+  .tool-mark-tile > svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  .tool-mark-tile[data-size="large"] > svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  .tool-mark-initial {
+    font-size: var(--px-font-size-small);
+    font-weight: var(--px-font-weight-strong);
+    color: var(--px-color-text);
+  }
+
+  .tool-mark-initial[data-series="1"] {
+    background: color-mix(in srgb, var(--px-color-chart-1) 16%, var(--px-color-surface));
+    border-color: color-mix(in srgb, var(--px-color-chart-1) 36%, var(--px-color-border));
+  }
+
+  .tool-mark-initial[data-series="2"] {
+    background: color-mix(in srgb, var(--px-color-chart-2) 16%, var(--px-color-surface));
+    border-color: color-mix(in srgb, var(--px-color-chart-2) 36%, var(--px-color-border));
+  }
+
+  .tool-mark-initial[data-series="3"] {
+    background: color-mix(in srgb, var(--px-color-chart-3) 16%, var(--px-color-surface));
+    border-color: color-mix(in srgb, var(--px-color-chart-3) 36%, var(--px-color-border));
+  }
+
+  .tool-mark-initial[data-series="4"] {
+    background: color-mix(in srgb, var(--px-color-chart-4) 12%, var(--px-color-surface));
+  }
+
+  .tool-mark-initial[data-series="5"] {
+    background: color-mix(in srgb, var(--px-color-chart-5) 16%, var(--px-color-surface));
+    border-color: color-mix(in srgb, var(--px-color-chart-5) 36%, var(--px-color-border));
+  }
+
+  .tool-mark-initial[data-series="6"] {
+    background: color-mix(in srgb, var(--px-color-chart-6) 16%, var(--px-color-surface));
+    border-color: color-mix(in srgb, var(--px-color-chart-6) 36%, var(--px-color-border));
+  }
+
+  .tool-mark-initial[data-series="7"] {
+    background: color-mix(in srgb, var(--px-color-chart-7) 16%, var(--px-color-surface));
+    border-color: color-mix(in srgb, var(--px-color-chart-7) 36%, var(--px-color-border));
+  }
+
+  .tool-mark-initial[data-series="8"] {
+    background: color-mix(in srgb, var(--px-color-chart-8) 16%, var(--px-color-surface));
+    border-color: color-mix(in srgb, var(--px-color-chart-8) 36%, var(--px-color-border));
+  }
+
+  .req-mark {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    color: var(--px-color-icon-muted);
+  }
+
+  .req-mark .tool-mark-tile {
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    font-size: 9px;
+  }
+
+  .req-mark .tool-mark-tile > svg {
+    width: 11px;
+    height: 11px;
+  }
+}

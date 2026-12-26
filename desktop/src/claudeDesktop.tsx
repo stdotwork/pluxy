@@ -68,7 +68,7 @@ const t = strings("claudeDesktop", {
   addModel: "Add model",
   removeModel: "Remove model",
   removeAsk: "Remove {model} from the list?",
-  empty: "No models yet. Add model adds one.",
+  empty: "No models yet.",
   rows: "Each model needs a name, and names and aliases have no spaces (1 to 16 models).",
 });
 
@@ -192,21 +192,30 @@ export function ClaudeDesktopPage() {
         }
       />
       {s.addon === "on" && s.settings && s.settings.state !== "refused" && (
-        <Section title={t("models")} aside={<SaveButton s={s} dirty={dirty} form={input} held={held} />}>
+        <Section
+          title={t("models")}
+          about={
+            <>
+              <p>{t("modelsNote")}</p>
+              <p>{t("aliasRule")}</p>
+              <p>{t("aliasPluxy")}</p>
+            </>
+          }
+          aside={<SaveButton s={s} dirty={dirty} form={input} held={held} />}
+        >
           <ModelList id={listId} s={s} />
           <datalist id={aliasList}>
             {SUGGESTED.map((m) => (
               <option key={m} value={m} />
             ))}
           </datalist>
-          <div class="tool-say">
-            <p class="muted">{t("modelsNote")}</p>
-            <p class="muted">{t("aliasRule")}</p>
-            <p class="muted">{t("aliasPluxy")}</p>
-          </div>
           {alias.error && <Notice tone="danger">{shown.text(alias.error)}</Notice>}
           {madeText && <Notice tone="ok">{madeText}</Notice>}
-          {rows.length === 0 && <p class="muted">{t("empty")}</p>}
+          {rows.length === 0 && (
+            <div class="tool-say">
+              <p class="muted">{t("empty")}</p>
+            </div>
+          )}
           {rows.map((r, i) => {
             const state = aliasState(r, served);
             return (

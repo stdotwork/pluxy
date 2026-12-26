@@ -3,48 +3,51 @@ import type { IconName } from "./icons";
 import { strings } from "./strings";
 
 const t = strings("nav", {
-  "place.home": "Home",
+  "place.home": "Overview",
   "place.accounts": "Accounts",
+  "place.devices": "Devices",
   "place.usage": "Usage",
   "place.requests": "Requests",
   "place.tools": "Tools",
   "place.extensions": "Extensions",
   settings: "Settings",
-  "group.core": "pluxy",
-  "group.connections": "Connections",
+  "group.top": "Basics",
+  "group.core": "This pluxy",
+  "group.bottom": "Advanced",
+  "section.alerts": "Alerts",
   "section.general": "General",
   "section.themes": "Appearance",
-  "section.routing": "Routing",
-  "section.models": "Models",
-  "section.logging": "Logs & history",
+  "section.logging": "History & logs",
   "section.updates": "Updates",
   "section.network": "Network",
-  "section.remote": "Remote access",
-  "section.access": "Keys & access",
-  "section.devices": "Devices",
+  "section.access": "Access",
+  "section.changed": "What you changed",
   "section.config-file": "Config file",
   "section.about": "About",
+  "view.accounts": "All accounts",
+  "view.requests": "All requests",
   "view.tools": "Coding tools",
+  "view.models": "Models",
   "view.launcher": "Launcher",
   "view.extensions": "On pluxy",
   "view.device": "On this computer",
   "view.routing": "Order & fallbacks",
-  "view.routing-rules": "Rules",
-  "view.logging": "Settings",
-  "view.logs": "Log",
+  "view.logs": "pluxy's log",
+  "view.failed-requests": "Request logs",
   "view.updates": "Checks",
   "view.versions": "Versions",
   extensionPages: "From extensions",
   goHint: "G then {key}",
 });
 
-export const PLACES = ["home", "accounts", "usage", "requests", "tools", "extensions"] as const;
+export const PLACES = ["home", "accounts", "devices", "usage", "requests", "tools", "extensions"] as const;
 export type Place = (typeof PLACES)[number];
 export type GoTarget = Place | "settings";
 
 export const PLACE_ICONS: Record<Place, IconName> = {
   home: "home",
   accounts: "accounts",
+  devices: "devices",
   usage: "usage",
   requests: "activity",
   tools: "tools",
@@ -52,7 +55,9 @@ export const PLACE_ICONS: Record<Place, IconName> = {
 };
 
 const PLACE_VIEWS: Partial<Record<Place, string[]>> = {
-  tools: ["launcher"],
+  accounts: ["routing"],
+  requests: ["failed-requests", "logs"],
+  tools: ["models", "launcher"],
   extensions: ["device"],
 };
 
@@ -60,29 +65,23 @@ export const placeLabel = (place: Place): string => t(`place.${place}`);
 export const settingsLabel = (): string => t("settings");
 export const extensionPagesLabel = (): string => t("extensionPages");
 
-export const SETTINGS_GROUPS = ["top", "core", "connections", "bottom"] as const;
+export const SETTINGS_GROUPS = ["top", "core", "bottom"] as const;
 export type SettingsGroup = (typeof SETTINGS_GROUPS)[number];
 
-export function groupLabel(group: SettingsGroup): string | undefined {
-  if (group === "core") return t("group.core");
-  if (group === "connections") return t("group.connections");
-  return undefined;
-}
+export const groupLabel = (group: SettingsGroup): string => t(`group.${group}`);
 
 const SECTION_IDS = [
   "general",
+  "alerts",
   "themes",
-  "routing",
-  "models",
-  "logging",
   "updates",
-  "network",
-  "remote",
-  "access",
-  "devices",
-  "connection",
-  "config-file",
   "about",
+  "connection",
+  "access",
+  "logging",
+  "changed",
+  "network",
+  "config-file",
 ] as const;
 export type SectionId = (typeof SECTION_IDS)[number];
 
@@ -95,47 +94,24 @@ interface SectionDef {
 
 const SECTIONS: SectionDef[] = [
   { id: "general", group: "top", icon: "settings", views: [{ id: "", page: "settings" }] },
+  { id: "alerts", group: "top", icon: "bell", views: [{ id: "", page: "alerts" }] },
   { id: "themes", group: "top", icon: "appearance", views: [{ id: "", page: "themes" }] },
   {
-    id: "routing",
-    group: "core",
-    icon: "routing",
-    views: [
-      { id: "", page: "routing" },
-      { id: "rules", page: "routing-rules" },
-    ],
-  },
-  { id: "models", group: "core", icon: "extensions", views: [{ id: "", page: "models" }] },
-  {
-    id: "logging",
-    group: "core",
-    icon: "log",
-    views: [
-      { id: "", page: "logging" },
-      { id: "log", page: "logs" },
-    ],
-  },
-  {
     id: "updates",
-    group: "core",
+    group: "top",
     icon: "download",
     views: [
       { id: "", page: "updates" },
       { id: "app", page: "versions" },
     ],
   },
-  {
-    id: "network",
-    group: "connections",
-    icon: "globe",
-    views: [{ id: "", page: "network" }],
-  },
-  { id: "remote", group: "connections", icon: "share", views: [{ id: "", page: "remote-access" }] },
-  { id: "access", group: "connections", icon: "key", views: [{ id: "", page: "access" }] },
-  { id: "devices", group: "connections", icon: "devices", views: [{ id: "", page: "devices" }] },
-  { id: "connection", group: "connections", icon: "computer", views: [{ id: "", page: "connection" }] },
+  { id: "about", group: "top", icon: "info", views: [{ id: "", page: "about" }] },
+  { id: "connection", group: "core", icon: "computer", views: [{ id: "", page: "connection" }] },
+  { id: "access", group: "core", icon: "key", views: [{ id: "", page: "access" }] },
+  { id: "logging", group: "core", icon: "log", views: [{ id: "", page: "logging" }] },
+  { id: "changed", group: "core", icon: "pencil", views: [{ id: "", page: "changed-settings" }] },
+  { id: "network", group: "bottom", icon: "globe", views: [{ id: "", page: "network" }] },
   { id: "config-file", group: "bottom", icon: "file", views: [{ id: "", page: "config" }] },
-  { id: "about", group: "bottom", icon: "info", views: [{ id: "", page: "about" }] },
 ];
 
 export const SETUP_PAGE = "setup";
@@ -181,14 +157,16 @@ export interface Nav {
 }
 
 const VIEW_PAGES = [
+  "accounts",
+  "requests",
   "tools",
+  "models",
   "launcher",
   "extensions",
   "device",
   "routing",
-  "routing-rules",
-  "logging",
   "logs",
+  "failed-requests",
   "updates",
   "versions",
 ] as const;
@@ -203,6 +181,33 @@ const sectionLabel = (id: SectionId, page: PageDef): string =>
 
 export const sectionAddress = (section: string, view = ""): string =>
   view ? `settings/${section}/${view}` : `settings/${section}`;
+
+export const TRACE_LOG_ADDRESS = "#/failed-requests/";
+
+export const traceLogAddress = (trace: string): string => `${TRACE_LOG_ADDRESS}${encodeURIComponent(trace)}`;
+
+const MOVED: readonly [from: string, to: string][] = [
+  ["overview", "home"],
+  ["settings/routing/rules", "routing-rules"],
+  ["settings/routing", "routing"],
+  ["settings/models", "models"],
+  ["settings/devices", "devices"],
+  ["settings/remote", "settings/access"],
+  ["settings/logging/log/", "failed-requests/"],
+  ["logs/", "failed-requests/"],
+  ["settings/logging/log", "logs"],
+  ["settings/logging/failed", "failed-requests"],
+];
+
+export function movedAddress(hash: string): string | undefined {
+  const { path, query } = splitHash(hash);
+  for (const [from, to] of MOVED) {
+    if (path === from) return `#/${to}${query}`;
+    const under = from.endsWith("/") ? from : `${from}/`;
+    if (path.startsWith(under)) return `#/${to}${path.slice(from.length)}${query}`;
+  }
+  return undefined;
+}
 
 export function packageName(id: string): string {
   const own = id
@@ -372,8 +377,10 @@ export function routeKey(route: Route): string {
 }
 
 export const GO_KEYS: Readonly<Record<string, GoTarget>> = {
+  o: "home",
   h: "home",
   a: "accounts",
+  d: "devices",
   u: "usage",
   r: "requests",
   t: "tools",
@@ -382,8 +389,9 @@ export const GO_KEYS: Readonly<Record<string, GoTarget>> = {
 };
 
 export const GO_KEY_OF: Record<GoTarget, string> = {
-  home: "H",
+  home: "O",
   accounts: "A",
+  devices: "D",
   usage: "U",
   requests: "R",
   tools: "T",

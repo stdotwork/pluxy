@@ -200,7 +200,7 @@ func TestOpenUploadsExpireAndAreBounded(t *testing.T) {
 	res := newOpenUploads()
 	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	res.now = func() time.Time { return now }
-	first := res.StartUpload("a", "https://google.example/u0")
+	first := res.StartUpload("a", "https://google.example/u0", "k")
 	if account, url, ok := res.Upload(first); !ok || account != "a" || url != "https://google.example/u0" {
 		t.Fatalf("Upload = %q, %q, %v", account, url, ok)
 	}
@@ -208,10 +208,10 @@ func TestOpenUploadsExpireAndAreBounded(t *testing.T) {
 	if _, _, ok := res.Upload(first); ok {
 		t.Errorf("an upload started more than %v ago is still open", uploadLife)
 	}
-	oldest := res.StartUpload("a", "https://google.example/u1")
+	oldest := res.StartUpload("a", "https://google.example/u1", "k")
 	for i := range maxUploads {
 		now = now.Add(time.Millisecond)
-		res.StartUpload("a", fmt.Sprintf("https://google.example/u%d", i+2))
+		res.StartUpload("a", fmt.Sprintf("https://google.example/u%d", i+2), "k")
 	}
 	if _, _, ok := res.Upload(oldest); ok || len(res.uploads) != maxUploads {
 		t.Errorf("after %d more uploads: the oldest open %v, %d open", maxUploads, ok, len(res.uploads))
@@ -226,8 +226,8 @@ func TestUploadIDsAreNotReused(t *testing.T) {
 		ids = ids[1:]
 		return id
 	}
-	first := res.StartUpload("a", "https://google.example/ua")
-	second := res.StartUpload("b", "https://google.example/ub")
+	first := res.StartUpload("a", "https://google.example/ua", "k")
+	second := res.StartUpload("b", "https://google.example/ub", "k")
 	if first == second {
 		t.Errorf("two open uploads share the id %q", first)
 	}
@@ -278,5 +278,37 @@ func TestUploadReplyStatusOutsideTheSuccessRangeIsRefused(t *testing.T) {
 		if w.Code == http.StatusOK || !strings.Contains(w.Body.String(), "not a 2xx") {
 			t.Errorf("status %d: got %d %s", status, w.Code, w.Body)
 		}
+	}
+}
+
+func TestAChunkWithoutAKeyIsHeldToTheKeyThatStartedTheUpload(t *testing.T) {
+	h, up, _, cfg := uploadHandler(t, nil)
+	cfg.ClientKeys = append(cfg.ClientKeys, "friend")
+	cfg.UseKeyFacts(KeyFacts{ID: func(key string) string { return "id-" + key }})
+	start := func() string {
+		w := uploadRequest(h, "http://pluxy.example.test/upload/v1beta/files", "", map[string]string{
+			"X-Goog-Api-Key": "friend", "X-Goog-Upload-Protocol": "resumable", "X-Goog-Upload-Command": "start"})
+		if w.Code != http.StatusOK {
+			t.Fatalf("start: status %d: %s", w.Code, w.Body)
+		}
+		return w.Header().Get("X-Goog-Upload-URL")
+	}
+	chunk := func(to string) int {
+		return uploadRequest(h, to, "01234", map[string]string{"X-Goog-Upload-Command": "upload", "X-Goog-Upload-Offset": "0"}).Code
+	}
+	cfg.ClientKeyLimits = map[string]KeyLimit{"id-friend": {Accounts: &[]string{"g1"}}}
+	open := start()
+	if got := chunk(open); got != http.StatusOK {
+		t.Fatalf("a chunk while the key is good: status %d", got)
+	}
+	calls := len(up.calls)
+	cfg.ClientKeyLimits = map[string]KeyLimit{"id-friend": {Accounts: &[]string{"g2"}}}
+	if got := chunk(open); got == http.StatusOK || len(up.calls) != calls {
+		t.Errorf("a chunk to an account the key may no longer use: status %d, %d calls", got, len(up.calls)-calls)
+	}
+	ended := time.Now().Add(-time.Minute)
+	cfg.ClientKeyLimits = map[string]KeyLimit{"id-friend": {EndsAt: &ended}}
+	if got := chunk(open); got != http.StatusUnauthorized || len(up.calls) != calls {
+		t.Errorf("a chunk after the key ended: status %d, %d calls", got, len(up.calls)-calls)
 	}
 }

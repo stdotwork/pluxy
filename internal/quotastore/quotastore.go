@@ -66,6 +66,7 @@ type Store struct {
 	failing bool
 
 	mu        sync.Mutex
+	recent    map[string]map[string]series
 	latest    map[string]Reading
 	changes   uint64
 	saved     uint64
@@ -98,7 +99,7 @@ type latestDoc struct {
 func Open(o Options) *Store {
 	s := &Store{
 		dir: o.Dir, now: o.Now, keep: o.Keep, gap: o.Gap, every: o.SaveEvery, maxBytes: o.MaxBytes,
-		latest: map[string]Reading{}, written: map[string]point{}, held: map[string]Reading{},
+		recent: map[string]map[string]series{}, latest: map[string]Reading{}, written: map[string]point{}, held: map[string]Reading{},
 		forgotten: map[string]uint64{}, onDisk: map[string]bool{},
 	}
 	if s.now == nil {
@@ -120,7 +121,7 @@ func Open(o Options) *Store {
 		log.Printf("quota readings: %s cannot be read, so core starts without it and writes it again: %v", s.path(latestName), err)
 	}
 	s.pruned = s.now()
-	accounts, err := s.rewriteHistory(s.pruned, nil, nil)
+	accounts, err := s.rewriteHistory(s.pruned, nil, nil, true)
 	if err != nil {
 		log.Printf("error: quota history: pruning %s: %v", s.path(historyName), err)
 	}
@@ -146,6 +147,7 @@ func (s *Store) Note(r Reading) {
 		return
 	}
 	if old, ok := s.latest[r.Account]; !ok || !r.At.Before(old.At) {
+		s.sample(r)
 		s.latest[r.Account] = r
 		s.changes++
 		s.scheduleLocked()
@@ -260,6 +262,7 @@ func (s *Store) forgetLocked(account string) {
 		delete(s.latest, account)
 		s.changes++
 	}
+	delete(s.recent, account)
 	delete(s.written, account)
 	delete(s.held, account)
 	s.queue = slices.DeleteFunc(s.queue, func(q queued) bool { return q.reading.Account == account })
@@ -338,7 +341,7 @@ func (s *Store) save(final bool) {
 	data, sizes := encodePoints(points)
 	written := false
 	if len(forgotten) > 0 || now.Sub(s.pruned) >= pruneEvery || s.historySize()+int64(len(data)) > s.maxBytes {
-		accounts, err := s.rewriteHistory(now, forgotten, data)
+		accounts, err := s.rewriteHistory(now, forgotten, data, false)
 		if err != nil {
 			errs = append(errs, err)
 		} else {
@@ -491,7 +494,7 @@ func (s *Store) appendHistory(data []byte) (err error) {
 	return f.Sync()
 }
 
-func (s *Store) rewriteHistory(now time.Time, forgotten map[string]uint64, added []byte) (map[string]bool, error) {
+func (s *Store) rewriteHistory(now time.Time, forgotten map[string]uint64, added []byte, opening bool) (map[string]bool, error) {
 	b, err := private.ReadFile(s.path(historyName))
 	if errors.Is(err, fs.ErrNotExist) && len(added) == 0 {
 		return map[string]bool{}, nil
@@ -542,6 +545,11 @@ func (s *Store) rewriteHistory(now time.Time, forgotten map[string]uint64, added
 	accounts := map[string]bool{}
 	for _, l := range lines {
 		if !l.dropped {
+			if opening && now.Sub(l.at) <= 24*time.Hour {
+				if r, ok := parse(l.raw); ok {
+					s.sample(r)
+				}
+			}
 			out = append(out, l.raw...)
 			accounts[l.account] = true
 		}

@@ -1,8 +1,10 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { problem } from "./api";
 import type { Command as ExtensionCommand } from "./api/extensions";
 import {
   accountCommands,
+  accountSwitches,
   aliasOf,
   arrange,
   type Command,
@@ -13,7 +15,9 @@ import {
   opensMenu,
   pushRecent,
   RECENTS_PREF,
+  REFRESH_KEY,
   readRecents,
+  refreshLabel,
   SHORTCUTS_KEY,
   shortcutsLabel,
   step,
@@ -23,7 +27,7 @@ import type { Nav } from "./nav";
 import { useNaming } from "./parts/hooks";
 import { ADD_ACCOUNT_WORDS } from "./searchWords";
 import { strings } from "./strings";
-import { useKit, useLoad } from "./ui";
+import { copyText, useKit, useLoad } from "./ui";
 
 const t = strings("command", {
   title: "Search pluxy",
@@ -51,24 +55,11 @@ const t = strings("command", {
   copied: "Copied",
   copyFailed: "Couldn't copy: this window may not reach the clipboard.",
   addAccount: "Add an account",
-  refresh: "Refresh this page",
+  hideNames: "Hide names",
+  showNames: "Show names",
   toDark: "Switch to dark appearance",
   toLight: "Switch to light appearance",
 });
-
-const REFRESHABLE = new Set([
-  "home",
-  "accounts",
-  "account",
-  "requests",
-  "usage",
-  "logs",
-  "extensions",
-  "tools",
-]);
-
-export const canRefresh = (page: string, hash = location.hash) =>
-  REFRESHABLE.has(page) && !(page === "account" && /\/sign-in\/?(\?|$)/.test(hash));
 
 const NOTE_MS = 700;
 const RETRY = "action:accounts-again";
@@ -81,13 +72,14 @@ export interface CommandMenuProps {
   page: string;
   address?: string;
   onRefresh?: () => void;
+  onGo: (command: Command) => void;
   onRunCommand: (command: ExtensionCommand) => void;
   onShortcuts: () => void;
   onClose: () => void;
 }
 
 export function CommandMenu(props: CommandMenuProps) {
-  const { host, themes, api } = useKit();
+  const { host, themes, api, privacy } = useKit();
   const id = useId();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -102,8 +94,8 @@ export function CommandMenu(props: CommandMenuProps) {
   const from = useRef<Element | null>(document.activeElement);
   const byKeyboard = useRef(false);
 
-  const accounts = useLoad(() => api.accounts());
-  const fromExtensions = useLoad(() => api.commands());
+  const accounts = useLoad("accounts", () => api.accounts());
+  const fromExtensions = useLoad("commands", () => api.commands());
   const naming = useNaming(accounts.data?.accounts);
   const [late, setLate] = useState(false);
   useEffect(() => {
@@ -144,12 +136,7 @@ export function CommandMenu(props: CommandMenuProps) {
         keywords: ["url", "base", "endpoint"],
         icon: "copy",
         async run() {
-          try {
-            await navigator.clipboard.writeText(address);
-          } catch {
-            return { failed: t("copyFailed") };
-          }
-          return { done: t("copied") };
+          return (await copyText(address)) === "copied" ? { done: t("copied") } : { failed: t("copyFailed") };
         },
       });
     if (props.nav.pages.some((p) => p.id === "add-account"))
@@ -168,9 +155,10 @@ export function CommandMenu(props: CommandMenuProps) {
         id: "action:refresh",
         suggested: true,
         kind: "action",
-        label: t("refresh"),
+        label: refreshLabel(),
         keywords: ["reload", "update"],
         icon: "refresh",
+        shortcut: [REFRESH_KEY],
         run: () => {
           refresh();
           return undefined;
@@ -187,6 +175,17 @@ export function CommandMenu(props: CommandMenuProps) {
       shortcut: [SHORTCUTS_KEY],
       run: () => {
         props.onShortcuts();
+        return undefined;
+      },
+    });
+    actions.push({
+      id: "action:names",
+      kind: "action",
+      label: privacy.on ? t("showNames") : t("hideNames"),
+      keywords: ["privacy", "screen share", "mask", "names"],
+      icon: "eye",
+      run: () => {
+        privacy.set(!privacy.on);
         return undefined;
       },
     });
@@ -207,8 +206,13 @@ export function CommandMenu(props: CommandMenuProps) {
       });
     }
     const named = accounts.data ? accountCommands(accounts.data.accounts, naming.of) : [];
+    const switches = accounts.data
+      ? accountSwitches(accounts.data.accounts, naming.of, async (a, off, until) =>
+          problem(await api.setDisabled(a.id, off, until)),
+        )
+      : [];
     const extended = fromExtensions.data ? extensionCommands(fromExtensions.data.commands) : [];
-    return [...out, ...actions, ...named, ...extended];
+    return [...out, ...actions, ...switches, ...named, ...extended];
   })();
 
   const groups = arrange(query, commands, recents);
@@ -227,6 +231,24 @@ export function CommandMenu(props: CommandMenuProps) {
       : undefined;
   const flat = [...groups.flatMap((g) => g.items), ...(retry ? [retry] : [])];
   const at = Math.min(active, Math.max(0, flat.length - 1));
+
+  const [more, setMore] = useState(false);
+  const readMore = () => {
+    const el = list.current;
+    if (el) setMore(el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+  };
+  useLayoutEffect(readMore);
+  useEffect(() => {
+    const el = list.current;
+    if (!el) return;
+    el.addEventListener("scroll", readMore, { passive: true });
+    const sized = typeof ResizeObserver === "function" ? new ResizeObserver(readMore) : undefined;
+    sized?.observe(el);
+    return () => {
+      el.removeEventListener("scroll", readMore);
+      sized?.disconnect();
+    };
+  }, []);
 
   useEffect(() => {
     if (!byKeyboard.current) return;
@@ -262,7 +284,7 @@ export function CommandMenu(props: CommandMenuProps) {
     }
     close();
     if (c.extension) props.onRunCommand(c.extension);
-    if (c.href) location.hash = c.href.slice(1);
+    props.onGo(c);
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
@@ -379,6 +401,7 @@ export function CommandMenu(props: CommandMenuProps) {
           id={`${id}-list`}
           role="listbox"
           aria-label={t("results")}
+          data-more={more ? "" : undefined}
           ref={list}
         >
           {groups.map(shown)}

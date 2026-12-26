@@ -27,7 +27,7 @@ func TestDeviceAddPrintsTheAddressesADeviceCanUse(t *testing.T) {
 		t.Fatalf("device add: %d %q %q", code, out, errOut)
 	}
 	first := strings.Index(out, "on the device, run: pluxy link http://100.100.7.7:7589 (tailnet)")
-	second := strings.Index(out, "pluxy link http://10.77.0.1:7589 (home network)")
+	second := strings.Index(out, "pluxy link http://10.77.0.1:7589 (local network)")
 	if first < 0 || second < first {
 		t.Errorf("device add lists the tailnet address first and the home network one after it:\n%s", out)
 	}

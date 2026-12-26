@@ -168,6 +168,7 @@ func checkCount(t *testing.T, reply []byte, size int) {
 }
 
 func TestCaptureDropsSecretPartsAtTheGap(t *testing.T) {
+	t.Parallel()
 	logOf := func(l *RequestLog, c *capture) string {
 		return string(l.format(&requestEntry{method: "POST", url: &url.URL{Path: "/v1/chat/completions"},
 			reply: c, replyTitle: "RESPONSE"}))
@@ -220,6 +221,7 @@ func repeatTrim(r *protocol.Redactor, head, end string) (string, string) {
 }
 
 func TestUpstreamLogDropsSecretPartsAtTheGap(t *testing.T) {
+	t.Parallel()
 	logOf := func(l *RequestLog, x protocol.UpstreamExchange) string {
 		tr := newTrace()
 		tr.captureUpstream(t.Context(), l.Redact)
@@ -250,6 +252,7 @@ func TestUpstreamLogDropsSecretPartsAtTheGap(t *testing.T) {
 }
 
 func TestCaptureKeepsCopiesAcrossTheWindowWhole(t *testing.T) {
+	t.Parallel()
 	for _, tc := range gapSecrets() {
 		l := &RequestLog{All: true, Redact: gapRedactor(tc.secret)}
 		n, s := gapWindow(l.Redact), tc.spelled
@@ -311,6 +314,7 @@ func cutHead(l *RequestLog, head string) (string, []byte) {
 }
 
 func TestKeepWholeDropsTheSideWhereTheRedactionGivesUp(t *testing.T) {
+	t.Parallel()
 	tok := testToken()
 	l := &RequestLog{All: true, Redact: protocol.NewRedactor(&protocol.Credential{Kind: protocol.CredentialAPIKey, APIKey: "pass word!"},
 		&protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: tok})}

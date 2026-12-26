@@ -133,6 +133,17 @@ describe("models core chose", () => {
     expect([next.startup, next.subagent]).toEqual(["sonnet [1m]", "haiku"]);
   });
 
+  test("a file without a window gets the one core returns, and keeps it as the default", () => {
+    const next = withCoreModels(fresh(), core({}, { max_context_tokens: 272000 }));
+    expect([next.window, withRoleOneM(next, "opus", true).window]).toEqual([272000, WINDOW_1M]);
+    expect(withRoleOneM(withRoleOneM(next, "opus", true), "opus", false).window).toBe(272000);
+  });
+
+  test("a window in the file stays", () => {
+    const f = { ...fresh(), window: 300000 };
+    expect(withCoreModels(f, core({}, { max_context_tokens: 1000000 }), true).window).toBe(300000);
+  });
+
   test("the form is the same object when core returns what it holds, spaces apart", () => {
     const f = withRoleModel(fresh(), "opus", " claude-opus-5-5 ");
     expect(withCoreModels(f, core({}))).toBe(f);

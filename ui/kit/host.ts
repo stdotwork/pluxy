@@ -27,15 +27,12 @@ export interface StreamEnd {
 }
 
 export type Feature =
-  | "signOut"
-  | "rotateManagementKey"
-  | "confirmsKeyReplacement"
-  | "httpOnly"
-  | "followsCoreAddress";
+  "signOut" | "rotateManagementKey" | "confirmsKeyReplacement" | "httpOnly" | "followsCoreAddress";
 
 export interface Host {
   call<T>(method: Method, path: string, body?: unknown, options?: CallOptions): Promise<Reply<T>>;
   signedIn(): boolean;
+  onSessionEnded?(ended: () => void): () => void;
   managementRefusal?(): Promise<string | undefined>;
   signIn(key: string, remember: boolean): Promise<string | undefined>;
   signOut(): void;
@@ -45,6 +42,7 @@ export interface Host {
   };
   features: ReadonlySet<Feature>;
   address?: string;
+  catchUpAfterMs?: number;
   restartCore?(): Promise<void>;
   saveFile?(name: string, text: string): Promise<string>;
   upload?<T>(path: string, data: Blob): Promise<Reply<T>>;

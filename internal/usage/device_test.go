@@ -1,7 +1,10 @@
 package usage
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 )
@@ -69,5 +72,126 @@ func TestAddTellsTheObserverWithTheSeq(t *testing.T) {
 	seq := s.Add(Event{Model: "m"})
 	if len(seen) != 1 || seen[0].Seq != seq || seen[0].Model != "m" {
 		t.Fatalf("the observer saw %+v, want the added event with seq %d", seen, seq)
+	}
+}
+
+func TestDeviceRequestsReadOneDayOnce(t *testing.T) {
+	now := time.Date(2026, 11, 19, 11, 0, 0, 0, time.UTC)
+	s, err := openStore(Options{Dir: t.TempDir(), MaxEvents: 2}, func() time.Time { return now }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, e := range []Event{
+		{Timestamp: now.Add(-2 * time.Hour), Device: laptopID},
+		{Timestamp: now.Add(-time.Hour), Device: laptopID, Failed: true},
+		{Timestamp: now.Add(-time.Minute)},
+		{Timestamp: now, Device: laptopID},
+	} {
+		s.Add(e)
+	}
+	s.Flush()
+	reads := 0
+	s.onReadRaw = func(day string) { reads++ }
+	s.DeviceRequests(now, nil)
+	if reads != 0 {
+		t.Errorf("empty device list read today's file %d times, want none", reads)
+	}
+	reads = 0
+	got := s.DeviceRequests(now, []string{laptopID})
+	if v := got[laptopID]; v.LastHour != 2 || v.Today != 3 {
+		t.Errorf("counts %+v, want 2 in last hour and 3 today", v)
+	}
+	if reads != 1 {
+		t.Errorf("device list read today's file %d times, want one", reads)
+	}
+}
+
+func TestDeviceRequestWindows(t *testing.T) {
+	now := time.Date(2026, 11, 19, 0, 30, 0, 0, time.UTC)
+	for _, limit := range []int{2, 20} {
+		s, err := openStore(Options{Dir: t.TempDir(), MaxEvents: limit}, func() time.Time { return now }, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, ago := range []time.Duration{10 * time.Minute, 30 * time.Minute, 40 * time.Minute, 80 * time.Minute, 2 * time.Hour, 8 * time.Hour, 12 * time.Hour} {
+			s.Add(Event{Timestamp: now.Add(-ago), Device: laptopID})
+		}
+		s.Add(Event{Timestamp: now, Device: "other"})
+		s.Add(Event{Timestamp: now, Device: "unlinked"})
+		s.Add(Event{Timestamp: now})
+		s.Flush()
+		for _, tc := range []struct {
+			offset int
+			today  int64
+		}{{0, 2}, {11 * 60, 6}, {330, 5}, {-5 * 60, 7}} {
+			at := now.In(time.FixedZone("home", tc.offset*60))
+			counts := s.DeviceRequests(at, []string{laptopID, "other", "idle"})
+			if got := counts[laptopID]; got.LastHour != 4 || got.Today != tc.today {
+				t.Errorf("ring %d, offset %d: %+v, want 4 last hour including overlapping closed hours and %d today", limit, tc.offset, got, tc.today)
+			}
+			if len(counts) != 3 || counts["other"] != (DeviceRequests{LastHour: 1, Today: 1}) || counts["idle"] != (DeviceRequests{}) {
+				t.Errorf("counts: %+v", counts)
+			}
+		}
+		s.Close()
+	}
+}
+
+func TestDeviceRequestsRetainPendingAndFallbackRecords(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
+	path := filepath.Join(dir, "2026-11-19.jsonl")
+	appendEvents(t, path, Event{Seq: 1, Timestamp: now, Device: laptopID}, Event{Seq: 2, Timestamp: now, Device: laptopID})
+	release := make(chan struct{})
+	w := dayWriter{dir: dir}
+	defer w.close()
+	s, err := openStore(Options{Dir: dir, MaxEvents: 1}, func() time.Time { return now }, func(day string, line []byte) error {
+		<-release
+		return w.append(day, line)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	unblock := sync.OnceFunc(func() { close(release) })
+	defer unblock()
+	s.flushTimeout = 25 * time.Millisecond
+	check := func(want int64) {
+		t.Helper()
+		v := s.DeviceRequests(now, []string{laptopID})[laptopID]
+		if v.LastHour != want || v.Today != want {
+			t.Fatalf("got %+v, want %d in both windows", v, want)
+		}
+	}
+	check(2)
+	s.Add(Event{Timestamp: now, Device: laptopID})
+	check(3)
+	unblock()
+	s.Flush()
+	check(3)
+	w.close()
+	if err := os.Rename(path, path+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	check(1)
+	if err := os.Rename(path+".saved", path); err != nil {
+		t.Fatal(err)
+	}
+	check(3)
+}
+
+func TestDeviceRequestsWithoutDiskUseExactTimesAcrossMidnight(t *testing.T) {
+	now := time.Date(2026, 11, 19, 0, 30, 0, 0, time.UTC)
+	s, err := openStore(Options{}, func() time.Time { return now }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	for _, ago := range []time.Duration{time.Hour + time.Second, time.Hour, 30 * time.Minute} {
+		s.Add(Event{Timestamp: now.Add(-ago), Device: laptopID})
+	}
+	if got := s.DeviceRequests(now, []string{laptopID})[laptopID]; got.LastHour != 2 || got.Today != 1 {
+		t.Fatalf("got %+v, want 2 in last hour and 1 today", got)
 	}
 }

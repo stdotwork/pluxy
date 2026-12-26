@@ -11,11 +11,11 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/internal/thismachine"
-	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
 const (
@@ -23,7 +23,7 @@ const (
 	msgLeasesAgain = "leases.again"
 )
 
-var ErrMoveUnsafe = errors.New("a move sends the account's secret (its refresh token or API key), so over plain http it goes only to this computer or to an address a network such as Tailscale encrypts: on a tailnet without HTTPS certificates, link to the home at its Tailscale share or tailnet address, with Tailscale running here on its own network interface, not in userspace networking; elsewhere, link to the home's https:// address")
+var ErrMoveUnsafe = errors.New("a move sends the account's secret (its refresh token or API key), so over plain http it goes only to this computer or to an address a network such as Tailscale encrypts: on a tailnet without HTTPS certificates, link to your home at its Tailscale share or tailnet address, with Tailscale running here on its own network interface, not in userspace networking; elsewhere, link to your home's https:// address")
 
 type Refusal struct {
 	Status  int
@@ -209,29 +209,70 @@ func (h *Home) serveMove(w http.ResponseWriter, r *http.Request, gate Gate) {
 	}
 }
 
-func (n *Node) MoveAccount(ctx context.Context, id, move string, account json.RawMessage) (string, error) {
+func (n *Node) waysForAMove(ctx context.Context, l *homeLink) ([]way, error) {
+	addresses := []string{n.lastAddress(l)}
+	for _, w := range n.waysHome(l) {
+		if w.address != addresses[0] {
+			addresses = append(addresses, w.address)
+		}
+	}
+	var ways []way
+	var why error
+	for _, address := range addresses {
+		if err := n.MoveSafe(ctx, address); err == nil {
+			ways = append(ways, way{address: address, plain: n.sealed, refused: ErrMoveUnsafe})
+		} else if why == nil {
+			why = err
+		}
+	}
+	if len(ways) == 0 {
+		return nil, why
+	}
+	return ways, nil
+}
+
+func (n *Node) CanMove(ctx context.Context) error {
 	n.mu.Lock()
 	l := n.link
 	n.mu.Unlock()
 	if l == nil {
+		return ErrNotLinked
+	}
+	_, err := n.waysForAMove(ctx, l)
+	return err
+}
+
+func (n *Node) MoveAccount(ctx context.Context, home, move string, account json.RawMessage) (string, error) {
+	n.mu.Lock()
+	l := n.link
+	n.mu.Unlock()
+	if l == nil || l.HomeID != home {
 		return "", ErrNotLinked
 	}
-	if err := n.MoveSafe(ctx, l.Address); err != nil {
+	ways, err := n.waysForAMove(ctx, l)
+	if err != nil {
 		return "", err
 	}
-	client := n.clientFor(l.Address)
-	if wirecase.HasScheme(l.Address, "http") {
-		client = n.moves
+	s := n.search(ctx, l.HomeID, ways)
+	defer s.stop()
+	r := s.next()
+	if r == nil {
+		err := s.failed(ways[0].address)
+		if errors.Is(err, ErrMoveUnsafe) {
+			return "", ErrMoveUnsafe
+		}
+		return "", markNotSent(err)
 	}
+	defer r.close()
 	var reply struct {
 		Account string `json:"account"`
 	}
-	if err := callWith(ctx, client, http.MethodPost, l.Address+movesPath, l.Token, moveMessage{Move: move, Account: account}, &reply); err != nil {
+	if err := callWith(ctx, r.client, http.MethodPost, r.address+movesPath, l.Token, moveMessage{Move: move, Account: account}, &reply); err != nil {
 		return "", err
 	}
-	if reply.Account != id {
+	if !wordy(strings.ReplaceAll(reply.Account, ".", "_"), 128) {
 		return "", &HomeError{Code: "unexpected", Status: http.StatusOK,
-			Message: fmt.Sprintf("%s did not answer as a pluxy home: its reply names account %q, not %q", l.Address, cleanTo(reply.Account, maxName), id)}
+			Message: fmt.Sprintf("%s did not answer as a pluxy home: its reply names account %q", r.address, cleanTo(reply.Account, maxName))}
 	}
 	return reply.Account, nil
 }
@@ -268,7 +309,7 @@ func (n *Node) LeasesAgain() {
 	}
 	go func() {
 		if err := p.send(n.ctx, leasesAgain{Type: msgLeasesAgain}); err != nil {
-			log.Printf("link: asking the home for the accounts it lends again: %v", err)
+			log.Printf("link: asking your home for the accounts it lends again: %v", err)
 		}
 	}()
 }

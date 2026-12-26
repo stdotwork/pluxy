@@ -1,9 +1,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { renderToString } from "preact-render-to-string";
 import type { Account } from "../kit/api";
-import { accountCondition, conditionState, conditionUnchecked, conditionWord, GroupMark } from "../kit/parts";
+import { accountCondition, conditionState, conditionUnchecked, conditionWord } from "../kit/parts";
 import { stateText, stateTone } from "../kit/states";
 
 function coreStates(file: string, prefix: string): string[] {
@@ -31,14 +30,14 @@ test("every account and health state core can send has plain words", () => {
     ].sort(),
   );
   const words = (state: string) => [stateText(state, "account"), stateTone(state, "account")];
-  expect(words("active")).toEqual(["Serving", "ok"]);
+  expect(words("active")).toEqual(["Ready", "ok"]);
   expect(words("reauth_required")).toEqual(["Needs sign-in", "danger"]);
   expect(words("on_hold")).toEqual(["On hold", "danger"]);
-  expect(words("ok")).toEqual(["Serving", "ok"]);
-  expect(words("cooling")).toEqual(["Cooling down", "warn"]);
+  expect(words("ok")).toEqual(["Ready", "ok"]);
+  expect(words("cooling")).toEqual(["Paused", "warn"]);
   expect(words("exhausted")).toEqual(["Limit used up", "warn"]);
   expect(words("needs_login")).toEqual(["Needs sign-in", "danger"]);
-  expect(words("waiting_for_home")).toEqual(["Waiting for home", "warn"]);
+  expect(words("waiting_for_home")).toEqual(["Waiting for your home", "warn"]);
   expect(words("banned")).toEqual(["Closed by provider", "danger"]);
   expect(words("disabled")).toEqual(["Turned off", "muted"]);
   expect(words("broken")).toEqual(["Cannot be read", "danger"]);
@@ -83,18 +82,18 @@ test("an account's condition word: turned off first, then what keeps requests aw
   const badge = (fields: Partial<Account>, running?: ReadonlySet<string>) =>
     conditionWord(accountCondition(account(fields), running));
   const later = new Date(Date.now() + 3_600_000).toISOString();
-  expect(badge({})).toBe("Serving");
-  expect(badge({ cooldowns: [{ scope: "account", kind: "rate_limit", until: later }] })).toBe("Cooling down");
-  expect(badge({ health: { state: "cooling", until: later } })).toBe("Cooling down");
+  expect(badge({})).toBe("Ready");
+  expect(badge({ cooldowns: [{ scope: "account", kind: "rate_limit", until: later }] })).toBe("Paused");
+  expect(badge({ health: { state: "cooling", until: later } })).toBe("Paused");
   expect(badge({ cooldowns: [{ scope: "model", model: "m", kind: "rate_limit", until: later }] })).toBe(
-    "Serving",
+    "Ready",
   );
   expect(
     badge({
       health: { state: "cooling", until: later },
       cooldowns: [{ scope: "model", model: "m", kind: "rate_limit", until: later }],
     }),
-  ).toBe("Serving");
+  ).toBe("Ready");
   expect(badge({ state: "reauth_required" })).toBe("Needs sign-in");
   expect(badge({ health: { state: "needs_login" } })).toBe("Needs sign-in");
   expect(badge({ health: { state: "exhausted" } })).toBe("Limit used up");
@@ -111,13 +110,6 @@ test("an account's condition word: turned off first, then what keeps requests aw
   expect(tone({ state: "reauth_required" })).toBe("danger");
   expect(tone({}, new Set(["test/other"]))).toBe("danger");
   expect(tone({ disabled: true })).toBe("muted");
-  const mark = (fields: Partial<Account>, running?: ReadonlySet<string>) =>
-    renderToString(<GroupMark c={accountCondition(account(fields), running)} />);
-  expect(mark({}, new Set(["test/other"]))).toContain('data-group="needs"');
-  expect(mark({}, new Set(["test/other"]))).toContain('aria-label="Provider stopped"');
-  expect(mark({ cooldowns: [{ scope: "model", model: "m", kind: "rate_limit", until: later }] })).toContain(
-    'data-group="serving"',
-  );
 });
 
 test("while the status is not read, a condition that waits on it is not settled", () => {
@@ -141,7 +133,4 @@ test("while the status is not read, a condition that waits on it is not settled"
   expect(unchecked({ disabled: true })).toBe(false);
   expect(unchecked({ state: "reauth_required" })).toBe(false);
   expect(unchecked({ health: { state: "broken" }, extension: undefined })).toBe(false);
-  const mark = renderToString(<GroupMark c={accountCondition(account({}))} unchecked />);
-  expect(mark).toContain('data-group="unchecked"');
-  expect(mark).toContain('aria-label="Not checked"');
 });

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -41,9 +42,21 @@ func formats() []struct {
 	}{{"json", false}, {"yaml", true}}
 }
 
+const upstreamRejectsModel = "upstream-rejects"
+
 func startManaged(t *testing.T, isYAML bool, keys ...string) *mcore {
 	t.Helper()
-	u := answeringUpstream(t)
+	u := newUpstream(t)
+	u.respond = func(w http.ResponseWriter, r *http.Request, body []byte) {
+		if bytes.Contains(body, []byte(`"model":"`+upstreamRejectsModel)) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, `{"error":{"message":"the upstream rejects this model","type":"invalid_request_error"}}`)
+			return
+		}
+		u.streamReply(w, r, body)
+	}
+	close(u.release)
 	if len(keys) == 0 {
 		keys = []string{clientKey, secondClientKey}
 	}
@@ -1236,17 +1249,32 @@ func TestManageSettingsRemoteAccess(t *testing.T) {
 
 			skipListenBeyondLoopbackOnADesktop(t)
 			port := strings.TrimPrefix(c.base, "http://127.0.0.1:")
-			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"listen": "0.0.0.0:`+port+`"}`)
+			everywhere, onlyHere := "0.0.0.0:"+port, "127.0.0.1:"+port
+			if runtime.GOOS != "windows" {
+				for _, want := range []string{everywhere, onlyHere} {
+					c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"listen": "`+want+`"}`)
+					if now := c.settings(t); now.Listen != want || now.ListenAfterRestart != "" {
+						t.Errorf("after saving %s: listen %q, after restart %q, want it at once", want, now.Listen, now.ListenAfterRestart)
+					}
+				}
+			}
+
+			cur := c.config(t)
+			content := regexp.MustCompile(`"listen": *"[^"]*"`).ReplaceAllString(cur.Content, `"listen": "`+everywhere+`"`)
+			if f.yaml {
+				content = replaceOnce(t, cur.Content, "host: 127.0.0.1", "host: 0.0.0.0")
+			}
+			c.expect(t, http.StatusOK, http.MethodPut, "/config", map[string]string{"content": content, "base_hash": cur.Hash})
 			after := c.settings(t)
-			if after.Listen != s.Listen || after.ListenAfterRestart != "0.0.0.0:"+port || !after.CanRestart {
-				t.Errorf("after saving the same port on every address: listen %q (was %q), after restart %q, can restart %v", after.Listen, s.Listen, after.ListenAfterRestart, after.CanRestart)
+			if after.Listen != s.Listen || after.ListenAfterRestart != everywhere || !after.CanRestart {
+				t.Errorf("after writing every address in the file: listen %q (was %q), after restart %q, can restart %v", after.Listen, s.Listen, after.ListenAfterRestart, after.CanRestart)
 			}
 			c.expect(t, http.StatusAccepted, http.MethodPost, "/restart", nil)
 			var restarted settingsReply
 			for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(100 * time.Millisecond) {
 				code, b := tryCall(c.base, managementKey, http.MethodGet, "/settings")
 				var got settingsReply
-				if code == http.StatusOK && json.Unmarshal(b, &got) == nil && got.Listen == "0.0.0.0:"+port {
+				if code == http.StatusOK && json.Unmarshal(b, &got) == nil && got.Listen == everywhere {
 					restarted = got
 					break
 				}
@@ -1299,6 +1327,27 @@ func TestManageSettingsListenAppliesAtOnce(t *testing.T) {
 			}
 			if err := json.Unmarshal(c.expect(t, http.StatusOK, http.MethodGet, "/status", nil), &status); err != nil || status.Listen != next {
 				t.Errorf("status listen %q, %v; want %q", status.Listen, err, next)
+			}
+		})
+	}
+}
+
+func TestManageSettingsKeepApplyingAfterAListenChangeToAnotherHost(t *testing.T) {
+	t.Parallel()
+	for _, f := range formats() {
+		t.Run(f.name, func(t *testing.T) {
+			c := startManaged(t, f.yaml)
+			port := strconv.Itoa(freePort(t))
+			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"listen": "0.0.0.0:`+port+`"}`)
+			c.base = "http://127.0.0.1:" + port
+			c.expect(t, http.StatusOK, http.MethodPatch, "/settings", `{"packages": {"update_check": true}}`)
+			var got struct {
+				Packages struct {
+					UpdateCheck bool `json:"update_check"`
+				} `json:"packages"`
+			}
+			if err := json.Unmarshal(c.expect(t, http.StatusOK, http.MethodGet, "/settings", nil), &got); err != nil || !got.Packages.UpdateCheck {
+				t.Errorf("packages.update_check %v, %v; want true after the listen change", got.Packages.UpdateCheck, err)
 			}
 		})
 	}

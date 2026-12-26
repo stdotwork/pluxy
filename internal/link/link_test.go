@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -15,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -158,6 +161,7 @@ func TestAStandaloneCoreAnswersNothingAndWritesNothing(t *testing.T) {
 }
 
 func TestLinkApproveAndRemove(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	s := p.link(t)
 	if d := p.home.Descriptor(); d.Link != management.LinkOpen || d.Name != "server-x" {
@@ -207,6 +211,7 @@ func TestLinkApproveAndRemove(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(p.nodeDir, "home-link.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("home-link.json stays after the home unlinked the device: %v", err)
 	}
+	p.home.Close()
 	if _, err := os.Stat(filepath.Join(p.homeDir, "devices.json")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("devices.json stays with no device in it: %v", err)
 	}
@@ -229,6 +234,7 @@ func TestDeclinedRequestEndsTheAttempt(t *testing.T) {
 }
 
 func TestDeviceUnlinkTellsTheHome(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	r, err := p.node.Unlink(context.Background())
@@ -245,12 +251,12 @@ func TestDeviceUnlinkTellsTheHome(t *testing.T) {
 }
 
 func TestLinkSurvivesRestartOfBoth(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
+	p.home.Close()
 	p.node.Stop()
-	p.home.Stop()
-	p.home = NewHome(filepath.Join(p.homeDir, "devices.json"), Self{CoreID: homeID, Name: "server-x", Version: "1.0.0"})
-	p.serveHome()
+	restartHome(p)
 	p.node = p.newNode(t)
 	eventually(t, "the device reconnects after both restart", func() bool {
 		l := list(t, p.home)
@@ -264,13 +270,73 @@ func TestLinkSurvivesRestartOfBoth(t *testing.T) {
 	}
 }
 
+func restartHome(p *pair) {
+	p.home.Stop()
+	p.home = NewHome(filepath.Join(p.homeDir, "devices.json"), Self{CoreID: homeID, Name: "server-x", Version: "1.0.0"})
+	p.serveHome()
+}
+
+func TestAHomeTakesLinkRequestsAsLongAsItSaidThroughARestart(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	opened, err := p.home.Open(2 * time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restartHome(p)
+	if l := list(t, p.home).Linking; !l.Open || !l.Until.Equal(*opened.Until) {
+		t.Fatalf("after a restart the home's linking is %+v, want it open until %s as before", l, opened.Until)
+	}
+	eventually(t, "the restarted home stops taking requests on time", func() bool { return !list(t, p.home).Linking.Open })
+	eventually(t, "the file is gone with nothing left in it", func() bool {
+		_, err := os.Stat(filepath.Join(p.homeDir, "devices.json"))
+		return errors.Is(err, os.ErrNotExist)
+	})
+}
+
+func TestARestartNeverOpensLinkingAgain(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "devices.json")
+	for name, until := range map[string]time.Time{"its time passed": time.Now().Add(-time.Minute), "longer than a home takes requests": time.Now().Add(maxOpen + time.Hour)} {
+		if err := (jsonFile[devicesFile]{path: path}).save(devicesFile{OpenUntil: until}); err != nil {
+			t.Fatal(err)
+		}
+		h := NewHome(path, Self{CoreID: homeID, Name: "server-x"})
+		t.Cleanup(h.Stop)
+		if l := list(t, h).Linking; l.Open {
+			t.Errorf("%s: linking is %+v after the restart, want it closed", name, l)
+		}
+	}
+	h := NewHome(path, Self{CoreID: homeID, Name: "server-x"})
+	if _, err := h.Open(0); err != nil {
+		t.Fatal(err)
+	}
+	h.Close()
+	h.Stop()
+	h = NewHome(path, Self{CoreID: homeID, Name: "server-x"})
+	t.Cleanup(h.Stop)
+	if l := list(t, h).Linking; l.Open {
+		t.Errorf("linking closed by a person is %+v after a restart", l)
+	}
+}
+
+func TestClosingLinkingLeavesADevicesFileThatCannotBeRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "devices.json")
+	cannotBeRead(t, path)
+	h := NewHome(path, Self{CoreID: homeID, Name: "server-x"})
+	t.Cleanup(h.Stop)
+	h.Close()
+	if fi, err := os.Stat(path); err != nil || !fi.IsDir() {
+		t.Fatalf("the file is %v, %v; want it left for a person to fix", fi, err)
+	}
+}
+
 func TestWrongTokensAreRefusedAndLockTheCallerOut(t *testing.T) {
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	var last *http.Response
-	for range 6 {
+	for i := range 6 {
 		req, _ := http.NewRequest(http.MethodGet, p.srv.URL+connectPath, nil)
-		req.Header.Set("Authorization", "Bearer pxd_wrong")
+		req.Header.Set("Authorization", fmt.Sprintf("Bearer pxd_wrong%d", i))
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -311,7 +377,7 @@ func TestNormalizeAddress(t *testing.T) {
 			t.Errorf("NormalizeAddress(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	for _, bad := range []string{"ftp://x", "http://u:p@x", "http://x/v0", "http://x?a=1", ""} {
+	for _, bad := range []string{"ftp://x", "http://u:p@x", "http://x/v0", "http://x?a=1", "", strings.Repeat("a", 64), "https://x." + strings.Repeat("b", 64) + ".net"} {
 		if got, err := NormalizeAddress(bad); err == nil {
 			t.Errorf("NormalizeAddress(%q) = %q, want an error", bad, got)
 		}
@@ -401,8 +467,8 @@ func TestARightRequestSecretDoesNotClearWrongTokens(t *testing.T) {
 	}
 	blocked := false
 	for round := 0; round < 3 && !blocked; round++ {
-		for range 4 {
-			resp, _ := linkCall(t, http.MethodGet, p.srv.URL+connectPath, "pxd_wrong", nil)
+		for i := range 4 {
+			resp, _ := linkCall(t, http.MethodGet, p.srv.URL+connectPath, fmt.Sprintf("pxd_wrong%d-%d", round, i), nil)
 			blocked = blocked || resp.StatusCode == http.StatusForbidden
 		}
 		resp, _ := linkCall(t, http.MethodGet, p.srv.URL+requestsPath+"/"+r.ID, r.Secret, nil)
@@ -413,16 +479,24 @@ func TestARightRequestSecretDoesNotClearWrongTokens(t *testing.T) {
 	}
 }
 
+func cannotBeRead(t *testing.T, path string) {
+	t.Helper()
+	if err := os.RemoveAll(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(path, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAnUnreadableDevicesFileKeepsDevicesLinked(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	path := filepath.Join(p.homeDir, "devices.json")
-	good, _ := os.ReadFile(path)
 	p.node.Stop()
 	p.home.Stop()
-	if err := os.WriteFile(path, good[:len(good)/2], 0o600); err != nil {
-		t.Fatal(err)
-	}
+	cannotBeRead(t, path)
 	p.home = NewHome(path, Self{CoreID: homeID, Name: "server-x", Version: "1.0.0"})
 	p.serveHome()
 	if resp, _ := linkCall(t, http.MethodGet, p.srv.URL+connectPath, "pxd_x", nil); resp.StatusCode != http.StatusServiceUnavailable {
@@ -439,15 +513,15 @@ func TestAnUnreadableDevicesFileKeepsDevicesLinked(t *testing.T) {
 	if s := p.node.Status(); s.State != management.LinkLinked {
 		t.Fatalf("the device dropped its link while its home could not read its devices file: %+v", s)
 	}
-	if b, _ := os.ReadFile(path); !bytes.Equal(b, good[:len(good)/2]) {
-		t.Error("the unreadable devices file was overwritten")
+	if fi, err := os.Stat(path); err != nil || !fi.IsDir() {
+		t.Error("the unreadable devices file was replaced")
 	}
 }
 
 func TestADeviceCannotApproveRequests(t *testing.T) {
 	p := newPair(t)
 	s := p.link(t)
-	p.home.SetIsNode(func() bool { return true })
+	p.home.SetIsNode(func() error { return ErrIsNode })
 	q, _ := p.home.Find(s.Match)
 	if _, err := p.home.Approve(q.ID); !errors.Is(err, ErrIsNode) {
 		t.Fatalf("approving on a core linked to a home: %v, want ErrIsNode", err)
@@ -488,6 +562,7 @@ func TestARequestFromALinkedCoreIDSaysWhatItReplaces(t *testing.T) {
 }
 
 func TestAHostileHomeCannotRushOrSpoofTheDevice(t *testing.T) {
+	t.Parallel()
 	var gets atomic.Int32
 	match := "amber-otter-maple"
 	mux := http.NewServeMux()
@@ -596,6 +671,7 @@ func TestCleaningDropsLineAndParagraphSeparators(t *testing.T) {
 }
 
 func TestUnlinkWhileWaitingSaysItWasWithdrawn(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	for i := range 20 {
 		p.link(t)
@@ -610,8 +686,123 @@ func TestUnlinkWhileWaitingSaysItWasWithdrawn(t *testing.T) {
 	}
 }
 
+func TestWithdrawEndsOnlyTheRequestNamed(t *testing.T) {
+	p := newPair(t)
+	first := p.link(t).Match
+	if _, err := p.node.Unlink(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	second := p.link(t).Match
+	if _, err := p.node.Withdraw(t.Context(), first); !errors.Is(err, ErrNotFound) || p.node.Status().Match != second {
+		t.Fatalf("withdrawing the request that ended: %v, left %+v; want the later one waiting", err, p.node.Status())
+	}
+	if r, err := p.node.Withdraw(t.Context(), second); err != nil || !r.HomeTold || r.State != management.LinkNone {
+		t.Fatalf("withdrawing the one that waits: %+v, %v", r, err)
+	}
+	third := p.link(t).Match
+	p.approve(t, third)
+	if _, err := p.node.Withdraw(t.Context(), third); !errors.Is(err, ErrNotFound) || p.node.Status().State != management.LinkLinked {
+		t.Fatalf("withdrawing an approved request: %v, left %+v; want the link kept", err, p.node.Status())
+	}
+}
+
+func TestUnlinkFromAHomeThatDoesNotAnswerEndsSoonWithTheNameTheHomeLists(t *testing.T) {
+	wait := unlinkTellWait
+	unlinkTellWait = 50 * time.Millisecond
+	t.Cleanup(func() { unlinkTellWait = wait })
+	p := newPairBehind(t, func(home http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodDelete {
+				<-r.Context().Done()
+				return
+			}
+			home.ServeHTTP(w, r)
+		})
+	})
+	p.approve(t, p.link(t).Match)
+
+	start := time.Now()
+	r, err := p.node.Unlink(context.Background())
+	if took := time.Since(start); err != nil || took > 10*time.Second {
+		t.Fatalf("Unlink = %v after %s, want it to give the home up soon", err, took)
+	}
+	if listed := list(t, p.home).Devices[0].Name; r.HomeTold || r.State != management.LinkNone || r.Name != listed {
+		t.Errorf("Unlink = %+v, want it unlinked, the home not told, and the name the home lists, %q", r, listed)
+	}
+}
+
+func TestADeviceIsOfflineSinceItLostItsHomeNotSinceItsLastTry(t *testing.T) {
+	n := newNodeIn(t.TempDir(), Self{CoreID: nodeID, Name: "laptop"})
+	clock := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	n.now = func() time.Time { return clock }
+	l := &homeLink{HomeID: homeID, HomeName: "server-x"}
+	n.link = l
+	since := func(state string) time.Time {
+		clock = clock.Add(time.Minute)
+		n.setConnection(l, state, "")
+		return *n.Status().Since
+	}
+	since(management.ConnectionOnline)
+	lost := since(management.ConnectionOffline)
+	for range 3 {
+		for _, state := range []string{management.ConnectionConnecting, management.ConnectionOffline} {
+			if got := since(state); !got.Equal(lost) {
+				t.Errorf("%s since %s, want since it lost its home at %s", state, got, lost)
+			}
+		}
+	}
+	if got := since(management.ConnectionOnline); !got.Equal(clock) {
+		t.Errorf("online again since %s, want %s", got, clock)
+	}
+}
+
+func TestDeviceKeepsTheHomesReasonThroughARefusedRetry(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	var refused atomic.Bool
+	dial := p.node.dialIP
+	p.node.dialIP = func(ctx context.Context, network, address string) (net.Conn, error) {
+		if refused.Load() {
+			return nil, syscall.ECONNREFUSED
+		}
+		return dial(ctx, network, address)
+	}
+	p.approve(t, p.link(t).Match)
+	p.home.mu.Lock()
+	conn := p.home.conns[nodeID]
+	p.home.mu.Unlock()
+	refused.Store(true)
+	conn.end("Home restarting")
+	eventually(t, "the device shows the reason from its home", func() bool {
+		return strings.Contains(p.node.Status().LastError, "Home restarting")
+	})
+	eventually(t, "the next connection was refused", func() bool {
+		return strings.Contains(p.node.Status().LastError, "refused")
+	})
+	if got := p.node.Status().LastError; strings.Count(got, "Home restarting") != 1 {
+		t.Errorf("lost the reason while retrying: %q", got)
+	}
+	refused.Store(false)
+	eventually(t, "the device reconnects without a stale error", func() bool {
+		s := p.node.Status()
+		return s.Connection == management.ConnectionOnline && s.LastError == ""
+	})
+}
+
+func TestDeviceExplainsARefusedConnectionToItsHome(t *testing.T) {
+	p := newPair(t)
+	p.node.dialIP = func(context.Context, string, string) (net.Conn, error) {
+		return nil, syscall.ECONNREFUSED
+	}
+	online, err := p.node.session(t.Context(), &homeLink{Address: p.srv.URL})
+	if online || err == nil || err.Error() != "the connection to your home was refused. Check that pluxy is running there" {
+		t.Fatalf("online %t, error %v", online, err)
+	}
+}
+
 func TestACloseFromTheHomeKeepsTheDeviceLinked(t *testing.T) {
-	for _, code := range []websocket.StatusCode{websocket.StatusPolicyViolation, websocket.StatusNormalClosure} {
+	t.Parallel()
+	for _, code := range []websocket.StatusCode{websocket.StatusPolicyViolation, websocket.StatusNormalClosure, websocket.StatusGoingAway} {
 		t.Run(code.String(), func(t *testing.T) {
 			mux := http.NewServeMux()
 			mux.HandleFunc("GET "+WellKnown, func(w http.ResponseWriter, _ *http.Request) {
@@ -624,6 +815,11 @@ func TestACloseFromTheHomeKeepsTheDeviceLinked(t *testing.T) {
 				}
 				var m message
 				_ = wsjson.Read(r.Context(), ws, &m)
+				if code == websocket.StatusGoingAway {
+					_ = wsjson.Write(r.Context(), ws, message{Type: msgHello, CoreID: homeID})
+					_ = ws.Close(code, "")
+					return
+				}
 				_ = ws.Close(code, "bye")
 			})
 			srv := httptest.NewServer(mux)
@@ -657,6 +853,9 @@ func TestACloseFromTheHomeKeepsTheDeviceLinked(t *testing.T) {
 			})
 			if s := n.Status(); s.State != management.LinkLinked {
 				t.Fatalf("after close %s, device state is %+v, want linked", code, s)
+			}
+			if s := n.Status(); code == websocket.StatusGoingAway && s.LastError != "the connection to your home ended" {
+				t.Errorf("last error after the home stopped: %q", s.LastError)
 			}
 			if _, err := os.Stat(path); err != nil {
 				t.Fatalf("home-link.json missing after close %s: %v", code, err)
@@ -718,10 +917,7 @@ func TestRemovingADeviceThatDoesNotReadReturnsAtOnce(t *testing.T) {
 
 func TestABrokenHomeRefusesToApprove(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "devices.json")
-	damaged := []byte("{not valid json")
-	if err := os.WriteFile(path, damaged, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	cannotBeRead(t, path)
 	h := NewHome(path, Self{CoreID: homeID, Name: "server-x", Version: "1.0.0", OS: "linux"})
 	defer h.Stop()
 
@@ -742,45 +938,13 @@ func TestABrokenHomeRefusesToApprove(t *testing.T) {
 	if _, err := h.Approve("req1"); !errors.Is(err, ErrBroken) {
 		t.Fatalf("Approve on a broken home: %v, want ErrBroken", err)
 	}
-	if b, err := os.ReadFile(path); err != nil || !bytes.Equal(b, damaged) {
-		t.Fatalf("damaged devices file changed: %q, %v", b, err)
-	}
 }
 
 func dialAsDevice(t *testing.T, p *pair) *websocket.Conn {
 	t.Helper()
-	if _, err := p.home.Open(0); err != nil {
-		t.Fatal(err)
-	}
-	_, b := linkCall(t, http.MethodPost, p.srv.URL+requestsPath, "", askBody{CoreID: nodeID, Name: "raw"})
-	var r askReply
-	if err := json.Unmarshal(b, &r); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.home.Approve(r.ID); err != nil {
-		t.Fatal(err)
-	}
-	_, ab := linkCall(t, http.MethodGet, p.srv.URL+requestsPath+"/"+r.ID, r.Secret, nil)
-	var ans answer
-	if err := json.Unmarshal(ab, &ans); err != nil || ans.Token == "" {
-		t.Fatalf("fetching the approval: %s", ab)
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(p.srv.URL, "http")+connectPath, &websocket.DialOptions{
-		HTTPHeader: http.Header{"Authorization": {"Bearer " + ans.Token}}, CompressionMode: websocket.CompressionDisabled})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = ws.CloseNow() })
-	if err := wsjson.Write(ctx, ws, message{Type: msgHello, CoreID: nodeID, Name: "raw"}); err != nil {
-		t.Fatal(err)
-	}
-	var hello message
-	if err := wsjson.Read(ctx, ws, &hello); err != nil {
-		t.Fatal(err)
-	}
-	return ws
+	return connectWith(t, ctx, p, approvedToken(t, p))
 }
 
 func TestTheHomeClosesOnAMessageOfTheWrongShape(t *testing.T) {
@@ -805,6 +969,7 @@ func TestTheHomeClosesOnAMessageOfTheWrongShape(t *testing.T) {
 func TestADeviceDropsAMessageOfTheWrongShapeAndStaysLinked(t *testing.T) {
 	sent := make(chan struct{})
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+WellKnown, describeHome)
 	mux.HandleFunc("GET "+connectPath, func(w http.ResponseWriter, r *http.Request) {
 		ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionDisabled})
 		if err != nil {
@@ -844,6 +1009,7 @@ func TestADeviceDropsAMessageOfTheWrongShapeAndStaysLinked(t *testing.T) {
 }
 
 func TestWhyTheLinkEndedSurvivesARestart(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	if _, err := p.home.Remove(nodeID); err != nil {
@@ -952,9 +1118,7 @@ func TestTheHomeSaysWhetherAnyDeviceIsLinked(t *testing.T) {
 
 func TestAHomeWhoseDevicesFileCannotBeReadStillSharesItsSignIns(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "devices.json")
-	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	cannotBeRead(t, path)
 	h := NewHome(path, Self{CoreID: homeID, Name: "server-x", Version: "1.0.0"})
 	t.Cleanup(h.Stop)
 	var linked bool
@@ -965,11 +1129,12 @@ func TestAHomeWhoseDevicesFileCannotBeReadStillSharesItsSignIns(t *testing.T) {
 }
 
 func TestTheDeviceSaysWhichHomeItIsLinkedTo(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name   string
 		unlink func(*pair) error
 	}{
-		{"the home removes the device", func(p *pair) error { _, err := p.home.Remove(nodeID); return err }},
+		{"your home removes the device", func(p *pair) error { _, err := p.home.Remove(nodeID); return err }},
 		{"the device unlinks", func(p *pair) error { _, err := p.node.Unlink(context.Background()); return err }},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -999,6 +1164,7 @@ func TestTheDeviceSaysWhichHomeItIsLinkedTo(t *testing.T) {
 func acceptAnyConfig(json.RawMessage) error { return nil }
 
 func TestAHomeListsADeviceBehindAProxyOnThisMachineAtTheProxysAddressNotTheOneItsHeaderNames(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		root bool

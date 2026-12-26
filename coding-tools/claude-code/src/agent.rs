@@ -1,7 +1,7 @@
 use crate::settings::{self, strip_bom};
 use crate::FOLDER_VAR;
 use pluxy_program::Error;
-use pluxy_setup::{apply_agent_tools, clear_agent_tools, AgentTools, Base};
+use pluxy_setup::{apply_agent_tools, clear_agent_tools, with_folder, AgentTools, Base};
 use pluxy_transactions::{merge_lists, Json, Merge, Pin, Vault};
 use serde_json::{json, Map, Value};
 use std::io::ErrorKind;
@@ -206,9 +206,12 @@ pub fn apply(
 }
 
 pub fn clear(vault: &dyn Vault, data: PathBuf, base: impl Into<Base>) -> Result<Value, Error> {
-    let files = files(&base.into())?;
-    let _lock = ClaudeCodesLockFolder::take(&files[1])?;
-    clear_agent_tools(vault, data, &files, &Lists)
+    let base = base.into();
+    with_folder(&base.folder(FOLDER_VAR, ".claude")?, || {
+        let files = files(&base)?;
+        let _lock = ClaudeCodesLockFolder::take(&files[1])?;
+        clear_agent_tools(vault, data, &files, &Lists)
+    })
 }
 
 #[cfg(test)]

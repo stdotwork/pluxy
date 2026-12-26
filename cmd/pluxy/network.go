@@ -136,6 +136,9 @@ func onOff(on bool) string {
 }
 
 func printNetworkStatus(x *invocation, s management.NetworkStatus) {
+	if x.draw(func(width int) []line { return networkLines(s, width) }) {
+		return
+	}
 	for i, m := range s.Methods {
 		if i > 0 {
 			x.printf("\n")

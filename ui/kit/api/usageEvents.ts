@@ -29,6 +29,7 @@ export interface UsageEvent {
   failed: boolean;
   status?: number;
   error_code?: string;
+  error?: string;
   chain_step?: number;
   why?: string;
   attempts?: number;
@@ -37,6 +38,9 @@ export interface UsageEvent {
   latency_ms: number;
   ttft_ms?: number;
   account_kind?: string;
+  paid_extra?: boolean;
+  service_tier?: string;
+  cost_reason?: string;
   tokens: UsageTokens;
   cost_usd?: number;
   cost_missing?: "no_price" | "no_tokens";
@@ -49,6 +53,7 @@ export interface PriceRates {
   output: number;
   cache_read?: number;
   cache_write?: number;
+  cache_write_1h?: number;
   reasoning?: number;
 }
 
@@ -56,6 +61,9 @@ export interface AppliedPrice extends PriceRates {
   model: string;
   source: string;
   above_tokens?: number;
+  multiplier?: number;
+  tools_usd?: number;
+  media_usd?: number;
 }
 
 export interface UsageTried {
@@ -63,6 +71,8 @@ export interface UsageTried {
   provider: string;
   model?: string;
   result: string;
+  start_ms?: number;
+  took_ms?: number;
 }
 
 export interface UsageLeftOut {
@@ -82,7 +92,22 @@ export interface UsageEventsReply {
 }
 
 export type UsageFilters = Partial<
-  Record<"since" | "model" | "provider" | "account" | "key_id" | "device" | "failed" | "error_code", string>
+  Record<
+    | "since"
+    | "until"
+    | "weekday"
+    | "hour"
+    | "zone"
+    | "model"
+    | "provider"
+    | "account"
+    | "key_id"
+    | "device"
+    | "failed"
+    | "error_code"
+    | "min_wait_ms",
+    string
+  >
 >;
 
 const filtered = (filters: UsageFilters, query: URLSearchParams) => {

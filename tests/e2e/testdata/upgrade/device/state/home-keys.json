@@ -1,0 +1,42 @@
+{
+  "home_id": "@@core:home@@",
+  "value": {
+    "client": [
+      {
+        "id": "@@id:home-client-1@@",
+        "sha256": "@@sha:home-client-1@@",
+        "masked": "**"
+      },
+      {
+        "id": "@@id:home-client-2@@",
+        "sha256": "@@sha:home-client-2@@",
+        "masked": "**"
+      },
+      {
+        "id": "@@id:home-client-3@@",
+        "sha256": "@@sha:home-client-3@@",
+        "masked": "**",
+        "label": "Claude Code"
+      },
+      {
+        "id": "@@id:home-client-4@@",
+        "sha256": "@@sha:home-client-4@@",
+        "masked": "**",
+        "label": "Codex"
+      },
+      {
+        "id": "@@id:home-client-5@@",
+        "sha256": "@@sha:home-client-5@@",
+        "masked": "**",
+        "label": "OpenCode"
+      }
+    ],
+    "quota": [
+      {
+        "id": "@@id:home-quota-1@@",
+        "sha256": "@@sha:home-quota-1@@",
+        "masked": "**"
+      }
+    ]
+  }
+}

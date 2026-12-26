@@ -2,8 +2,8 @@ use jsonc_parser::cst::{CstInputValue, CstNode, CstObject, CstRootNode};
 use jsonc_parser::ParseOptions;
 use pluxy_program::Error;
 use pluxy_secret::Secret;
-use pluxy_setup::{check_base_url, check_key};
-use pluxy_transactions::{json_leaves, merge_value, Merge};
+use pluxy_setup::{check_base_url, check_key, set_model_sdk};
+use pluxy_transactions::{json_leaves, merge_value, sha256_of, Merge};
 use serde_json::{json, Map, Value};
 use std::collections::HashSet;
 
@@ -419,17 +419,7 @@ pub fn applied(now: &Map<String, Value>, s: &Settings) -> Map<String, Value> {
         if let Some(r) = m.reasoning {
             e.insert("reasoning".into(), json!(r));
         }
-        if !m.efforts.is_empty() {
-            let mut variants = e
-                .get("variants")
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default();
-            for effort in &m.efforts {
-                variants.insert(effort.clone(), json!({"reasoningEffort": effort}));
-            }
-            e.insert("variants".into(), Value::Object(variants));
-        }
+        set_model_sdk(&mut e, &m.id, &m.efforts);
         models.insert(m.id.clone(), Value::Object(e));
     }
     p.insert("models".into(), Value::Object(models));
@@ -455,10 +445,10 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, 
     let empty = Map::new();
     let options = object_at(&root, &["provider", PROVIDER, "options"])?.unwrap_or(&empty);
     let url = options.get("baseURL").and_then(Value::as_str);
-    let key_set = options
+    let key = options
         .get("apiKey")
         .and_then(Value::as_str)
-        .is_some_and(|k| !k.is_empty());
+        .filter(|k| !k.is_empty());
     let models: Vec<Value> = object_at(&root, &["provider", PROVIDER, "models"])?
         .unwrap_or(&empty)
         .iter()
@@ -475,7 +465,7 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, 
     let state = match p {
         None if !v2 => "not-configured",
         Some(p)
-            if key_set
+            if key.is_some()
                 && !v2
                 && p.get("npm") == Some(&json!(NPM))
                 && ours
@@ -491,7 +481,8 @@ pub fn read_back(bytes: Option<&[u8]>, base_url: Option<&str>) -> Result<Value, 
     Ok(json!({
         "state": state,
         "base_url": url,
-        "key_set": key_set,
+        "key_set": key.is_some(),
+        "key_sha256": sha256_of(key.map(str::as_bytes)),
         "model": ours,
         "default_model": default,
         "v2_provider": v2,
@@ -511,6 +502,10 @@ pub fn leaves(bytes: &[u8]) -> Option<Vec<(Vec<String>, Value)>> {
 pub struct Checked;
 
 impl Merge for Checked {
+    fn leaves(&self, _target: usize, bytes: &[u8]) -> Option<Vec<(Vec<String>, Value)>> {
+        leaves(bytes)
+    }
+
     fn merge(
         &self,
         _target: usize,

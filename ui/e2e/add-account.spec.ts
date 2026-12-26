@@ -18,7 +18,7 @@ const tile = (page: Page, extension: string) =>
 async function openAlpha(page: Page) {
   await openAddAccount(page);
   await tile(page, "test/alpha").click();
-  await expect(page.getByText("Choose how to add it.")).toBeVisible();
+  await expect(page.locator('[data-extension="test/alpha"] [data-part="method"]').first()).toBeVisible();
 }
 
 const way = (page: Page, label: string) =>
@@ -47,7 +47,7 @@ test("Add an account asks for no ID: the providers are tiles, then a provider's 
 }) => {
   await openAddAccount(page);
   await expect(page.getByRole("heading", { level: 1, name: "Add an account" })).toBeVisible();
-  await expect(page.getByText("Which AI service is this account for?")).toBeVisible();
+  await expect(page.getByText("Which AI service is this account for?")).toHaveCount(0);
   await expect(page.getByText("Choose how to add it.")).toHaveCount(0);
   await expect(page.getByLabel("Account ID")).toHaveCount(0);
   await expect(page.getByRole("main").locator("input:not([type=file])")).toHaveCount(0);
@@ -55,29 +55,17 @@ test("Add an account asks for no ID: the providers are tiles, then a provider's 
     await core.mgmt<{ extensions: { methods: unknown[] }[] }>("GET", "/login-methods")
   ).body.extensions.filter((extension) => extension.methods.length > 0).length;
   const tiles = page.locator('[data-part="provider-tile"]:not([data-missing])');
-  await expect(tiles).toHaveCount(Math.min(listed, 4));
+  await expect(tiles).toHaveCount(listed);
   await expect(tile(page, "test/alpha")).toContainText("Alpha");
-  await expect(tile(page, "test/alpha")).toContainText("Browser sign-in, device code or API key");
   await expect(page.locator('[data-part="method"]')).toHaveCount(0);
-  const more = page.getByRole("button", { name: /More AI services/ });
-  await expect(more).toHaveCount(listed > 4 ? 1 : 0);
-  if (listed > 4) {
-    await expect(more).toHaveAttribute("aria-expanded", "false");
-    await more.click();
-    await expect(more).toHaveAttribute("aria-expanded", "true");
-    await expect(tiles).toHaveCount(listed);
-  }
+  await expect(page.getByRole("button", { name: /More AI services/ })).toHaveCount(0);
   await expect(page.getByRole("main")).not.toContainText("test/alpha");
-  await expect(
-    page.getByText(
-      "Used CLIProxyAPI? Choose the sign-in files (.json) in its auth folder, and pluxy adds those accounts.",
-    ),
-  ).toBeVisible();
-  await expect(page.getByText("Or bring accounts from CLIProxyAPI")).toBeVisible();
+  await expect(page.getByText("Import from CLIProxyAPI")).toBeVisible();
+  await expect(page.getByText("Its sign-in files (.json), from its auth folder")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Choose files…" })).toBeVisible();
 
   await tile(page, "test/alpha").focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByText("Choose how to add it.")).toBeVisible();
   await expect(start(page, "Test browser")).toBeFocused();
   await expect(page.locator('[data-part="method-group"]')).toHaveCount(1);
   await expect(
@@ -91,14 +79,8 @@ test("Add an account asks for no ID: the providers are tiles, then a provider's 
   await expect(start(page, "Test browser")).toHaveAccessibleName("Start: Test browser (Recommended)");
   await expect(start(page, "Test device")).not.toHaveAttribute("data-variant", "primary");
   await expect(start(page, "Test device")).toHaveAccessibleName("Start: Test device");
-  await expect(
-    page.getByText(
-      "Used CLIProxyAPI? Choose the sign-in files (.json) in its auth folder, and pluxy adds those accounts.",
-    ),
-  ).toBeVisible();
 
   await page.getByRole("button", { name: "All AI services" }).click();
-  await expect(page.getByText("Which AI service is this account for?")).toBeVisible();
   await expect(tile(page, "test/alpha")).toBeFocused();
 });
 
@@ -199,7 +181,7 @@ test("a browser sign-in takes the address and says why the provider refused it",
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: /^Added / })).toBeVisible();
   await page.getByRole("button", { name: "Add another" }).click();
-  await expect(page.getByText("Choose how to add it.")).toBeVisible();
+  await expect(start(page, "Test browser")).toBeVisible();
 });
 
 test("Cancel stops a browser sign-in and goes back to the ways to sign in", async ({ page }) => {
@@ -210,7 +192,7 @@ test("Cancel stops a browser sign-in and goes back to the ways to sign in", asyn
   await start(page, "Test browser").click();
   await expect(page.getByLabel("Address the browser ended on")).toBeVisible();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(page.getByText("Choose how to add it.")).toBeVisible();
+  await expect(start(page, "Test browser")).toBeVisible();
   await expect(start(page, "Test browser")).toBeFocused();
   await expect(page.getByText("Sign-in cancelled.")).toHaveCount(0);
   const login = ((await (await started).json()) as { login: { id: string } }).login;
@@ -595,7 +577,7 @@ test("a pending login is polled every two seconds only while visible, and not af
   await visiblePoll;
   expect(reads).toHaveLength(3);
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(page.getByText("Choose how to add it.")).toBeVisible();
+  await expect(start(page, "Test browser")).toBeVisible();
   const count = reads.length;
   await page.clock.runFor(6000);
   expect(reads).toHaveLength(count);

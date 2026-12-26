@@ -107,7 +107,7 @@ func serveGeminiREST(w http.ResponseWriter, r *http.Request, g *Generation, held
 			bindAll(held, named, owner)
 			bindAll(held, madeResources(reply), owner)
 		}}
-		writeEndpointReplyFor(w, r, learn, endpoint{format: llm.FormatGeminiREST}, f, m, nil, "", nil, false, g.Config.Routing.ExplainOn())
+		writeEndpointReplyFor(w, r, learn, endpoint{format: llm.FormatGeminiREST}, f, m, nil, nil, nil, false, g.Config.Routing.ExplainOn())
 	})
 }
 
@@ -143,9 +143,9 @@ func sendGeminiREST(w http.ResponseWriter, r *http.Request, g *Generation, held 
 	if cancelledBeforeRouting(w, r, f, m) {
 		return
 	}
-	rr := routeRequest(r, req, raw)
+	rr := g.routeRequest(r, req, raw)
 	rr.Endpoint = true
-	rr.Once = notIdempotent(call.Method)
+	rr.Once, rr.Free = notIdempotent(call.Method), costsNothing(call.Method)
 	g.keepToGemini(&rr, "")
 	if model == "" {
 		rr.AnyModel, rr.EveryKind = true, true
@@ -360,7 +360,7 @@ func serveGeminiUpload(w http.ResponseWriter, r *http.Request, g *Generation, he
 				fail(&llm.Error{Code: llm.CodeUpstream, Status: http.StatusBadGateway, Message: "the upstream started no upload: its reply has no upload URL"})
 				return
 			}
-			w.Header().Set("X-Goog-Upload-URL", clientOrigin(g.Config.trusted, r)+"/upload/"+version+"/files?upload_id="+uploads.StartUpload(account, reply.URL))
+			w.Header().Set("X-Goog-Upload-URL", clientOrigin(g.Config.trusted, r)+"/upload/"+version+"/files?upload_id="+uploads.StartUpload(account, reply.URL, clientToken(r, true)))
 		}
 		for h, v := range map[string]string{"X-Goog-Upload-Status": reply.Status, "X-Goog-Upload-Size-Received": reply.SizeReceived,
 			"X-Goog-Upload-Chunk-Granularity": reply.ChunkGranularity} {
@@ -403,12 +403,17 @@ func firstValue(list string) string {
 	return v
 }
 
-func openUploadChunk(uploads *openUploads, r *http.Request) bool {
+func (s *openUploads) withStartersKey(r *http.Request) *http.Request {
 	if clientToken(r, true) != "" {
-		return false
+		return r
 	}
-	_, _, ok := uploads.Upload(r.URL.Query().Get("upload_id"))
-	return ok
+	u, ok := s.find(r.URL.Query().Get("upload_id"))
+	if !ok || u.key == "" {
+		return r
+	}
+	r = r.Clone(r.Context())
+	r.Header.Set("X-Goog-Api-Key", u.key)
+	return r
 }
 
 func readEndpointBody(stream Stream, format string) ([]byte, llm.Event, *llm.Error) {

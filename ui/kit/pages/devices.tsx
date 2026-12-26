@@ -1,191 +1,211 @@
-import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
-import type { Account } from "../api/accounts";
-import {
-  DEVICES_CHANGED,
-  type Device,
-  type DeviceRemoved,
-  type DeviceStatus,
-  type DevicesReply,
-  type HomeAddress,
-  LINK_CHANGED,
-  type LinkRequest,
-  type LinkStatus,
-  type NetworkNote,
-  type NoAddressWhy,
-} from "../api/devices";
-import { SegmentedControl, StateChip } from "../base";
+import { useEffect, useRef, useState } from "preact/hooks";
+import type { DeviceRemoved, DevicesReply, JoinCode, LinkStatus } from "../api/devices";
+import { Button, StateChip } from "../base";
+import { Info } from "../base/info";
 import { forgetLinkForm, linkFormAsked } from "../homeLink";
-import type { Reply } from "../host";
-import { accountHref, ProviderMark, providerName, SettingRow, StatePane } from "../parts";
-import { accountIdentities, usePrivacy } from "../privacy";
-import type { PageDef } from "../shell";
+import { Icon } from "../icons";
+import { accountHref, StatePane } from "../parts";
+import { usePrivacy } from "../privacy";
+import { usePageRefresh } from "../refresh";
 import { rich, strings } from "../strings";
+import { ConfirmButton, Notice, PageHead, Time, useCoreEvents, useKit, useLoad } from "../ui";
+import { AddComputer, LinkHowTo, WithoutCode } from "./addComputer";
 import {
-  Button,
-  ConfirmButton,
-  Notice,
-  PageHead,
-  Time,
-  useCoreEvents,
-  useKit,
-  useLoad,
-  usePoll,
-  usePref,
-} from "../ui";
-import { CopyButton } from "./copyButton";
-import { DeviceView, EndedNotice, LinkToHome, MakeHomeRow, NotToldNotice } from "./deviceLink";
-import {
-  coreMap,
-  DEVICES_LOOKS,
-  type DevicesLook,
-  type DevicesMode,
-  devicesMode,
-  isDevicesLook,
-  type LentRow,
-  type LinkAddress,
-  lentRows,
-  linkAddress,
-  linkCommand,
-  type MapPick,
-  osName,
-  sortedDevices,
-} from "./devices.helpers";
-import { DevicesMap } from "./devicesMap";
-import { SettingGroup, SettingsColumn } from "./settingGroup";
+  type DevicesAddress,
+  devicesAddress,
+  devicesHash,
+  flowsOf,
+  HERE,
+  HOME,
+  isOwnRow,
+  MOST_ON_MAP,
+  type Network,
+  networkOf,
+  pickedProvider,
+} from "./computers";
+import { accessSummary } from "./deviceAccess";
+import { DeviceGroups } from "./deviceGroups";
+import { EndedNotice, HomePanel, HomeTrouble, LinkToHome, NotToldNotice, Waiting } from "./deviceLink";
+import { ComputerPanel, Day, ProviderPanel, Running } from "./devicePanel";
+import { Meta, useRun } from "./deviceParts";
+import { MissingProviders } from "./deviceProviders";
+import { isHome, type LentRow, linkAddress, linkingNow } from "./devices.helpers";
+import { ComputerList } from "./devicesList";
+import { count, DevicesMap } from "./devicesMap";
+import { DeviceUpdates, UpdatePermission } from "./deviceUpdates";
+import { GuestAccess } from "./guestAccess";
+import { BecomeHome, HomeCare, MoveHome, type NextCode, SignInAgain, StillHere } from "./homeFlow";
+import { LinkRequests } from "./linkRequests";
+import { SettingGroup } from "./settingGroup";
+import { pageTitle } from "./titles";
+import { type DevicesView, useDevices, useSiblings, useTraffic } from "./useComputers";
 
 const t = strings("devices", {
-  title: "Devices",
+  moveToNew: "Use the new home",
+  keepHome: "Keep this home",
+  keepQuestion:
+    "Is this the only home? If another computer is renewing these sign-ins, continuing here can sign you out on both.",
   intro:
-    "Your computers can share one set of accounts. The pluxy that keeps the sign-ins is the home; the pluxy on each of your other computers links to it as a device and sends its requests straight to the providers.",
+    "Your home keeps the sign-ins and lends them to your other computers. Each computer sends its requests straight to the providers.",
+  how: "How it works",
+  introLinked:
+    "Your home keeps the sign-ins and lends them to this computer. Your tools here send their requests straight to the providers.",
+  onlineOf: "{online} of {count} computers online",
+  runningNow: "{count} running now",
+  lastDay: "{count} requests in the last 24 hours",
+  legend:
+    "Your home lends its sign-ins along the thin lines. Coloured lines are requests: thicker means more in the last 24 hours, and a mark moving along one is a request running now.",
+  other: "Do you already use pluxy on another computer?",
   loading: "Reading devices…",
   failed: "Could not read this pluxy's devices",
   tryAgain: "Try again",
-  choose: "Choose what this pluxy is",
-  becomeHome: "Let your other computers link to this pluxy",
-  becomeHomeAbout:
-    "This pluxy becomes their home: it keeps the sign-ins and lends them to each device you approve.",
-  becomeDevice: "Link this pluxy to your home",
-  becomeDeviceAbout: "Use the accounts of the pluxy on another computer, so you sign in only there.",
-  letLink: "Let a device link",
+  becomeDevice: "Use its accounts here",
+  becomeDeviceAbout: "This computer then needs no sign-ins of its own.",
+  addComputer: "Add a computer",
+  guests: "Guest access",
   linking: "Linking",
-  letLinkAbout:
-    "For 10 minutes, a pluxy on another computer can ask to link. Nothing links until you approve it here.",
   taking: "Taking link requests",
   closes: "Closes {time}",
   stop: "Stop",
-  onDevice: "On the device, run:",
-  copyCommand: "Copy the command",
-  addressChoice: "Address of this computer",
-  tailnet: "Tailnet",
-  homeNetwork: "Home network",
-  otherNetwork: "Other",
-  local:
-    "This pluxy only listens on this computer, so no other computer can reach it, and no device can link yet.",
-  localHow: "Turn on {network}, or share it on your tailnet from {sharing}. Then come back here.",
-  needsHttps:
-    "This computer's addresses are not on a home network or a tailnet, and a device links to those only over https.",
-  needsHttpsHow: "Turn on Use HTTPS in {network}, then come back here.",
-  needsHttpsNoNetwork:
-    "This computer's addresses are not on a home network, so a device links to them over plain http only through a network that encrypts them.",
-  noteFix: "To fix: {fix}.",
-  noAddress: "This computer has no network address a device could reach this pluxy at.",
-  noAddressHow: "Connect it to a network, or check {network}.",
-  network: "Network settings",
-  openToOthers: "Open to other computers",
-  remoteAccess: "Remote access",
-  waiting: "Waiting for you",
-  waitingAbout: "Check that your device shows the same three words before you approve it.",
-  request: "Link request from {name}",
-  from: "from {address}",
-  expires: "Expires {time}",
-  replaces: "Approving it unlinks {name}, which linked from the same pluxy before.",
-  approve: "Approve",
-  decline: "Decline",
-  devices: "Devices",
-  noDevices: "No device is linked yet. Let a device link, then approve it here.",
-  online: "Online",
-  offline: "Offline",
-  connected: "Connected {time}",
-  lastSeen: "Last seen {time}",
-  neverSeen: "Not connected yet",
-  pluxyVersion: "pluxy {version}",
-  missing: "Missing on this device: {providers}. Its accounts for them cannot be used there yet.",
-  missingSeen: "Missing as last reported {time}: {providers}. Its accounts for them could not be used there.",
-  missingHow:
-    "The device installs a provider by itself when it comes with pluxy or from a verified registry. For any other, run {command} on {name}.",
-  remove: "Remove",
-  removeQuestion: "Unlink {name}? It stops using this pluxy's accounts at once.",
+  stopWithCodes: { one: "Stop and end the join code", other: "Stop and end {count} join codes" },
+  joinCode: { one: "Join code for one computer", other: "Join code for {count} computers" },
+  notUsed: "Not used yet",
+  joined: "{joined} joined",
+  ends: "Ends {time}",
+  revoke: "Revoke",
+  revokeQuestion: "Revoke this join code? It links no more computers. Those it linked stay linked.",
   removed: "{name} is unlinked.",
   replaceKeys:
     "{name} was lent keys that keep working after it is gone. Replace them where they were made, so only you hold them:",
   dismiss: "Dismiss",
-  report: "Reported {time}: {accounts} and {packages}",
-  reportAccounts: { one: "{count} account", other: "{count} accounts" },
-  reportPackages: { one: "{count} package", other: "{count} packages" },
-  reportAccountsTitle: "Accounts on this device",
-  reportPackagesTitle: "Packages on this device",
-  fromHome: "lent by this pluxy",
-  fromDevice: "its own",
-  turnedOff: "turned off",
-  reportMore: "and {count} more",
-  accounts: "Accounts your devices use",
-  accountsAbout: "Every account here that is turned on and that its provider lets pluxy lend.",
-  noAccounts: "This pluxy has no accounts to lend yet. Add one in {accounts}.",
+  limited: "Your home gives this computer only chosen accounts, so it does not show it your other computers.",
+  olderHome: "Update pluxy on your home to see your other computers here too.",
+  noAccounts: "No provider yet. Add an account in {accounts} to see your tools' requests go to it.",
   accountsPlace: "Accounts",
-  lent: "Lent",
-  notLent: "Not lent",
-  showAs: "Show devices as",
-  viewGraph: "Map",
-  viewTimeline: "Timeline",
-  viewCards: "Cards",
-  viewList: "List",
 });
 
-const POLL_MS = 5000;
-
-const DEVICE_EVENTS = [DEVICES_CHANGED, LINK_CHANGED];
-
-interface DevicesView {
-  devices: DevicesReply;
-  link: LinkStatus;
-}
-
-function useDevices() {
-  const { api } = useKit();
-  const state = useLoad(async (): Promise<Reply<DevicesView>> => {
-    const [devices, link] = await Promise.all([api.devices(), api.linkStatus()]);
-    if (!devices.body || devices.status >= 300) return { ...devices, body: undefined };
-    if (!link.body || link.status >= 300) return { ...link, body: undefined };
-    return { status: 200, body: { devices: devices.body, link: link.body } };
-  });
-  const followed = useCoreEvents(DEVICE_EVENTS, () => state.reload());
-  usePoll(state.reload, POLL_MS, !followed);
-  return state;
-}
-
 export function DevicesPage() {
-  const { toasts } = useKit();
+  usePageRefresh();
+  const p = usePrivacy();
+  const { toasts, api } = useKit();
   const state = useDevices();
+  const traffic = useTraffic();
+  const accounts = useLoad("accounts", api.accounts);
+  useCoreEvents(["account.changed"], () => accounts.reload());
+  const status = useLoad("status", api.status);
+  const [address, setAddress] = useState(() => devicesAddress(location.hash));
+  const [formAsked] = useState(() => linkFormAsked(location.hash));
   const [removed, setRemoved] = useState<DeviceRemoved>();
   const [notTold, setNotTold] = useState<string>();
+  const [guests, setGuests] = useState(false);
+  const [adding, setAdding] = useState<Partial<NextCode>>();
+  const [flow, setFlow] = useState<"move" | "restore" | "become">();
+  const addButton = useRef<HTMLButtonElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const map = useRef<HTMLDivElement>(null);
+  const opening = useRun(state.reload);
+  useEffect(() => {
+    if (/^#\/?settings\/devices/.test(location.hash))
+      history.replaceState(null, "", location.hash.replace(/settings\/devices/, "devices"));
+    if (formAsked) forgetLinkForm();
+    const read = () => {
+      if (/^#\/?devices([/?]|$)/.test(location.hash)) setAddress(devicesAddress(location.hash));
+    };
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
+  }, [formAsked]);
+
   const view = state.data;
+  const linked = view?.link.state === "linked";
+  const siblings = useSiblings(linked, view?.link.connection);
+  const link = view?.link.state;
+  const was = useRef<LinkStatus["state"] | undefined>(undefined);
+  const focused = document.activeElement;
+  useEffect(() => {
+    const before = was.current;
+    was.current = link;
+    if (document.activeElement !== document.body) return;
+    const node = (at: string) => map.current?.querySelector<HTMLElement>(at);
+    if (linked && before !== undefined && before !== link) return node(`[data-node="${HOME}"]`)?.focus();
+    if (!focused || focused.isConnected) return;
+    const button = addButton.current?.getClientRects().length ? addButton.current : undefined;
+    (button ?? node('[data-node="add"]') ?? node('[tabindex="0"]'))?.focus();
+  });
+  const network =
+    view &&
+    networkOf(
+      {
+        ...view,
+        traffic,
+        siblings,
+        accounts: accounts.data?.accounts,
+        version: status.data?.version,
+      },
+      p,
+    );
+  const accountRows = network ? ownAccounts(network).filter((r) => r.account?.source === "login") : [];
+  const fromHome = network ? ownAccounts(network, false) : [];
+  const waiting = view?.link.state === "waiting";
+  const alone = network?.computers.length === 1;
+  const linking = view !== undefined && linkingNow(view.link);
+
+  const beside =
+    adding !== undefined ||
+    (address.pick === undefined &&
+      view !== undefined &&
+      view.devices.requests.length + (view.devices.codes?.length ?? 0) + (view.devices.linking.open ? 1 : 0) >
+        0);
+
+  const go = (next: Partial<DevicesAddress>, how: "push" | "replace") => {
+    const to = { ...address, ...next };
+    setAddress(to);
+    if (how === "push") location.hash = devicesHash(to);
+    else history.replaceState(history.state, "", devicesHash(to));
+  };
+  const pick = (id: string | undefined) => go({ pick: id }, id === undefined ? "replace" : "push");
+  const add = () => {
+    if (!view) return;
+    if (view.devices.codes) setAdding({});
+    else void opening.run(() => api.openLinking());
+  };
   const onRemoved = (r: DeviceRemoved) => {
+    go({ pick: undefined }, "replace");
     if (r.keys && r.keys.length > 0) return setRemoved(r);
     setRemoved(undefined);
-    toasts?.show({ kind: "note", tone: "good", title: t("removed", { name: r.device.name }) });
+    toasts?.show({ kind: "note", tone: "good", title: t("removed", { name: p.id(r.device.name) }) });
   };
+
   return (
     <>
-      <PageHead title={t("title")} />
-      <SettingsColumn class="devices">
-        <p class="devices-intro">{t("intro")}</p>
+      <PageHead
+        title={pageTitle("devices")}
+        actions={
+          view && !linked && !waiting && !linking ? (
+            <>
+              <Button onClick={() => setGuests(true)}>{t("guests")}</Button>
+              <Button variant="primary" icon="plus" buttonRef={addButton} onClick={add}>
+                {t("addComputer")}
+              </Button>
+            </>
+          ) : undefined
+        }
+      />
+      {guests && view && !linked && (
+        <GuestAccess
+          title={t("guests")}
+          devices={view.devices}
+          accounts={accounts.data?.accounts ?? []}
+          close={() => setGuests(false)}
+        />
+      )}
+      <div class="devices">
         {removed && <RemovedNotice removed={removed} dismiss={() => setRemoved(undefined)} />}
         {notTold && (
           <NotToldNotice home={notTold} dismiss={() => setNotTold(undefined)} dismissLabel={t("dismiss")} />
         )}
-        {!view ? (
-          <div class="setting-group-card" data-part="setting-card">
+        {opening.error && <Notice tone="danger">{opening.error}</Notice>}
+        {!view || !network ? (
+          <div class="devices-card">
             {state.phase === "failed" ? (
               <StatePane
                 kind="failed"
@@ -198,128 +218,265 @@ export function DevicesPage() {
             )}
           </div>
         ) : (
-          <DevicesBody
-            mode={devicesMode(view.devices, view.link)}
-            devices={view.devices}
+          <>
+            {!linked && view.devices.renewal_pause && (
+              <section class="devices-away" role="alert">
+                <div class="devices-away-text">
+                  <h2>
+                    {p.text(
+                      view.devices.renewal_pause,
+                      view.devices.devices.map((d) => d.name),
+                    )}
+                  </h2>
+                </div>
+                <div class="actions">
+                  <Button variant="primary" onClick={() => setFlow("move")}>
+                    {t("moveToNew")}
+                  </Button>
+                  <ConfirmButton question={t("keepQuestion")} onConfirm={() => opening.run(api.keepHome)}>
+                    {t("keepHome")}
+                  </ConfirmButton>
+                </div>
+              </section>
+            )}
+            {view.link.ended && view.link.state === "none" && !isHome(view.devices) && (
+              <EndedNotice ended={view.link.ended} />
+            )}
+            {waiting && <Waiting link={view.link} reload={state.reload} />}
+            {linked && (
+              <HomeTrouble link={view.link} reload={state.reload} makeHome={() => setFlow("become")} />
+            )}
+            {linked && <StillHere link={view.link} />}
+            {!linked && !adding && <SignInAgain />}
+            {linked && address.pick !== HERE && <LacksHere network={network} reload={state.reload} />}
+            <div class="devices-row" data-beside={beside ? "" : undefined}>
+              <div class="devices-split dsplit" data-open={address.pick !== undefined ? "" : undefined}>
+                <div class="devices-overview dsplit-main" ref={map}>
+                  <Overview network={network} linked={linked} />
+                  {linked ? (
+                    <UpdatePermission link={view.link} reload={state.reload} />
+                  ) : (
+                    <DeviceUpdates computers={network.computers} reload={state.reload} pick={pick} />
+                  )}
+                  <DevicesMap
+                    network={network}
+                    pick={address.pick}
+                    onPick={pick}
+                    onMore={() => {
+                      go({ pick: undefined }, "replace");
+                      list.current?.scrollIntoView?.({ block: "start" });
+                      list.current?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
+                    }}
+                    onAdd={!linked && !waiting && !linking ? add : undefined}
+                    alone={alone}
+                  />
+                  {network.providers.length === 0 && accounts.data ? (
+                    <p class="dnet-caption">
+                      {rich(t("noAccounts"), { accounts: <a href="#/accounts">{t("accountsPlace")}</a> })}
+                    </p>
+                  ) : (
+                    (!alone || network.computers.some((c) => flowsOf(c).length > 0)) && (
+                      <p class="dnet-caption">{t("legend")}</p>
+                    )
+                  )}
+                  {siblings?.why === "limited" && <p class="dnet-caption">{t("limited")}</p>}
+                  {siblings?.why === "older_home" && <p class="dnet-caption">{t("olderHome")}</p>}
+                  {!linked && (
+                    <DeviceGroups
+                      computers={network.computers}
+                      rows={accountRows.filter((r) => r.lent)}
+                      reload={state.reload}
+                    />
+                  )}
+                  {network.computers.length > MOST_ON_MAP && (
+                    <div ref={list}>
+                      <ComputerList
+                        computers={network.computers}
+                        filter={address.filter}
+                        find={address.find}
+                        pick={address.pick}
+                        show={(change) => go(change, "replace")}
+                        onPick={pick}
+                      />
+                    </div>
+                  )}
+                </div>
+                <Picked
+                  key={address.pick}
+                  pick={address.pick}
+                  network={network}
+                  view={view}
+                  since={traffic?.since}
+                  version={status.data?.version}
+                  reload={state.reload}
+                  removed={onRemoved}
+                  notTold={setNotTold}
+                  makeHome={() => setFlow("become")}
+                  onPick={pick}
+                />
+              </div>
+              {adding ? (
+                <AddComputer
+                  devices={view.devices}
+                  rows={accountRows}
+                  os={view.link.os}
+                  reload={state.reload}
+                  close={() => setAdding(undefined)}
+                  start={adding.start}
+                  how={adding.how}
+                  title={adding.title}
+                >
+                  <LinkRequests devices={view.devices} rows={accountRows} reload={state.reload} />
+                </AddComputer>
+              ) : (
+                <div class="devices-side devices-incoming">
+                  <LinkRequests devices={view.devices} rows={accountRows} reload={state.reload} follow />
+                  <LinkingGroup devices={view.devices} reload={state.reload} />
+                </div>
+              )}
+            </div>
+            {alone && !waiting && (
+              <Alone
+                link={view.link}
+                formAsked={formAsked}
+                takeLostFocus={was.current === "waiting"}
+                reload={state.reload}
+              />
+            )}
+            {!linked && !waiting && (
+              <HomeCare
+                signIns={accountRows.length}
+                folder={view.devices.sign_ins_folder}
+                alone={alone}
+                open={setFlow}
+              />
+            )}
+          </>
+        )}
+        {view && flow === "move" && (
+          <MoveHome
             link={view.link}
+            devices={view.devices}
+            signIns={accountRows.length}
             reload={state.reload}
-            removed={onRemoved}
-            notTold={setNotTold}
+            close={() => setFlow(undefined)}
           />
         )}
-      </SettingsColumn>
+        {view && (flow === "become" || flow === "restore") && (
+          <BecomeHome
+            link={view.link}
+            devices={view.devices}
+            fromHome={fromHome}
+            others={siblings?.computers.length ? siblings.computers.filter((c) => !c.home).length : undefined}
+            reload={state.reload}
+            close={() => setFlow(undefined)}
+            next={setAdding}
+          />
+        )}
+      </div>
     </>
   );
 }
 
-function DevicesBody(props: {
-  mode: DevicesMode;
-  devices: DevicesReply;
-  link: LinkStatus;
+function LacksHere(props: { network: Network; reload: () => void }) {
+  const here = props.network.computers.find((c) => c.id === HERE);
+  if (!here) return null;
+  return <MissingProviders name={here.shown} problem={here.problem} online reload={props.reload} />;
+}
+
+function Overview(props: { network: Network; linked: boolean }) {
+  const { computers } = props.network;
+  const online = computers.filter((c) => c.state === "online").length;
+  const running = computers.reduce((sum, c) => sum + (c.traffic?.running.length ?? 0), 0);
+  const requests = computers.reduce((sum, c) => sum + (c.traffic?.requests ?? 0), 0);
+  return (
+    <div class="devices-figures" data-part="devices-figures">
+      {computers.length > 1 && (
+        <span>
+          {rich(t("onlineOf"), {
+            online: <strong class="devices-count">{online}</strong>,
+            count: computers.length,
+          })}
+        </span>
+      )}
+      <span data-running={running > 0 ? "" : undefined}>
+        {rich(t("runningNow"), { count: <strong class="devices-count">{running}</strong> })}
+      </span>
+      <span>{rich(t("lastDay"), { count: <strong class="devices-count">{count(requests)}</strong> })}</span>
+      <Info label={t("how")}>{t(props.linked ? "introLinked" : "intro")}</Info>
+    </div>
+  );
+}
+
+const ownAccounts = (network: Network, own = true): LentRow[] =>
+  network.providers.flatMap((n) => n.accounts).filter((row) => isOwnRow(row) === own);
+
+function Picked(props: {
+  pick?: string;
+  network: Network;
+  view: DevicesView;
+  since?: string;
+  version?: string;
   reload: () => void;
   removed: (r: DeviceRemoved) => void;
   notTold: (home: string) => void;
+  makeHome: () => void;
+  onPick: (id: string | undefined) => void;
 }) {
-  switch (props.mode.kind) {
-    case "standalone":
-      return <Standalone link={props.link} reload={props.reload} notTold={props.notTold} />;
-    case "home":
-      return (
-        <HomeView
-          homeName={props.link.name}
-          devices={props.devices}
-          reload={props.reload}
-          removed={props.removed}
-        />
-      );
-    case "device":
-      return <DeviceView link={props.mode.link} reload={props.reload} notTold={props.notTold} />;
-    default: {
-      const _exhaustive: never = props.mode;
-      return _exhaustive;
-    }
-  }
-}
-
-function useRun(reload: () => void) {
-  const { unauthorized } = useKit();
-  const [error, setError] = useState<string>();
-  const run = async (call: () => Promise<{ status: number; error?: { message: string } }>) => {
-    setError(undefined);
-    const r = await call();
-    if (r.status === 401) return unauthorized();
-    if (r.status >= 300 || r.status === 0) setError(r.error?.message ?? `HTTP ${r.status}`);
-    reload();
-  };
-  return { error, run };
-}
-
-function LetLinkButton(props: { reload: () => void; variant?: "primary" | "quiet" }) {
-  const { api } = useKit();
-  const { error, run } = useRun(props.reload);
+  const { network, view } = props;
+  const close = () => props.onPick(undefined);
+  const provider = pickedProvider(props.pick);
+  const node = network.providers.find((n) => n.id === provider);
+  if (node) return <ProviderPanel node={node} network={network} pick={props.onPick} close={close} />;
+  const computer = network.computers.find((c) => c.id === props.pick);
+  if (!computer) return null;
+  if (computer.id === HOME)
+    return (
+      <HomePanel
+        computer={computer}
+        link={view.link}
+        reload={props.reload}
+        notTold={props.notTold}
+        makeHome={props.makeHome}
+        close={close}
+      >
+        {computer.traffic && (
+          <>
+            <Running computer={computer} told />
+            <Day computer={computer} since={props.since} />
+          </>
+        )}
+      </HomePanel>
+    );
   return (
-    <>
-      <Button variant={props.variant ?? "primary"} onClick={() => run(() => api.openLinking())}>
-        {t("letLink")}
-      </Button>
-      {error && <Notice tone="danger">{error}</Notice>}
-    </>
+    <ComputerPanel
+      computer={computer}
+      network={network}
+      rows={ownAccounts(network).filter((r) => r.lent)}
+      homeVersion={view.link.state === "linked" ? view.link.home?.version : props.version}
+      since={props.since}
+      hereFilter={view.link.core_id}
+      reload={props.reload}
+      removed={props.removed}
+      close={close}
+    />
   );
 }
 
-function Standalone(props: { link: LinkStatus; reload: () => void; notTold: (home: string) => void }) {
-  const [formAsked] = useState(() => linkFormAsked(location.hash));
-  useEffect(() => {
-    if (formAsked) forgetLinkForm();
-  }, [formAsked]);
+function Alone(props: { link: LinkStatus; formAsked: boolean; takeLostFocus: boolean; reload: () => void }) {
   return (
-    <>
-      {props.link.ended && <EndedNotice ended={props.link.ended} />}
-      <SettingGroup title={t("choose")}>
-        <SettingRow name={t("becomeHome")} description={t("becomeHomeAbout")}>
-          <LetLinkButton reload={props.reload} variant="quiet" />
-        </SettingRow>
+    <div class="devices-alone">
+      <SettingGroup title={t("other")}>
         <LinkToHome
-          startOpen={formAsked}
+          startOpen={props.formAsked || props.link.ended?.moved_to !== undefined}
+          takeLostFocus={props.takeLostFocus}
           name={t("becomeDevice")}
           about={t("becomeDeviceAbout")}
           link={props.link}
           reload={props.reload}
         />
-        <MakeHomeRow reload={props.reload} notTold={props.notTold} />
       </SettingGroup>
-    </>
-  );
-}
-
-function HomeView(props: {
-  homeName: string;
-  devices: DevicesReply;
-  reload: () => void;
-  removed: (r: DeviceRemoved) => void;
-}) {
-  const { api } = useKit();
-  const { devices, reload } = props;
-  const accounts = useLoad(api.accounts).data?.accounts;
-  return (
-    <>
-      <LinkingGroup devices={devices} reload={reload} />
-      {devices.requests.length > 0 && (
-        <SettingGroup title={t("waiting")} about={t("waitingAbout")}>
-          {devices.requests.map((r) => (
-            <RequestRow key={r.id} request={r} reload={reload} />
-          ))}
-        </SettingGroup>
-      )}
-      <DevicesGroup
-        homeName={props.homeName}
-        devices={devices}
-        accounts={accounts}
-        reload={reload}
-        removed={props.removed}
-      />
-      {devices.devices.length > 0 && <LentGroup lent={devices.accounts} accounts={accounts} />}
-    </>
+    </div>
   );
 }
 
@@ -327,246 +484,81 @@ function LinkingGroup(props: { devices: DevicesReply; reload: () => void }) {
   const { api, host } = useKit();
   const { error, run } = useRun(props.reload);
   const linking = props.devices.linking;
-  if (!linking.open || !linking.until) {
-    return (
-      <SettingGroup title={t("linking")}>
-        <SettingRow name={t("letLink")} description={t("letLinkAbout")}>
-          <LetLinkButton reload={props.reload} variant="quiet" />
-        </SettingRow>
-      </SettingGroup>
-    );
-  }
+  const codes = props.devices.codes ?? [];
+  const address = linkAddress(host.address, props.devices);
+  if (!linking.open && codes.length === 0) return null;
   return (
     <SettingGroup title={t("linking")}>
-      <div class="setting-piece devices-open">
-        <div class="devices-open-head">
-          <StateChip tone="good">{t("taking")}</StateChip>
-          <span class="devices-muted">{rich(t("closes"), { time: <Time value={linking.until} /> })}</span>
-          <span class="devices-spacer" />
-          <Button onClick={() => run(() => api.closeLinking())}>{t("stop")}</Button>
+      {linking.open && linking.until && (
+        <div class="setting-piece devices-open">
+          <div class="devices-open-head">
+            <StateChip tone="good">{t("taking")}</StateChip>
+            <span class="devices-muted">{rich(t("closes"), { time: <Time value={linking.until} /> })}</span>
+            <span class="devices-spacer" />
+            <Button onClick={() => run(() => api.closeLinking())}>
+              {codes.length > 0 ? t("stopWithCodes", { count: codes.length }) : t("stop")}
+            </Button>
+          </div>
+          {codes.length > 0 ? (
+            <WithoutCode address={address} reload={props.reload} />
+          ) : (
+            <LinkHowTo address={address} reload={props.reload} />
+          )}
+          {error && <Notice tone="danger">{error}</Notice>}
         </div>
-        <LinkHowTo address={linkAddress(host.address, props.devices)} />
-        {error && <Notice tone="danger">{error}</Notice>}
-      </div>
+      )}
+      {codes.map((code) => (
+        <JoinCodeRow key={code.id} code={code} reload={props.reload} />
+      ))}
     </SettingGroup>
   );
 }
 
-const kindName = (kind: HomeAddress["kind"]): string =>
-  kind === "tailnet" ? t("tailnet") : kind === "home" ? t("homeNetwork") : t("otherNetwork");
-
-function CommandLine(props: { address: string }) {
-  const command = linkCommand(props.address);
-  return (
-    <div class="devices-command-line">
-      <code class="mono">{command}</code>
-      <CopyButton value={command} name={t("copyCommand")} />
-    </div>
-  );
-}
-
-function ListedCommand(props: { addresses: readonly HomeAddress[] }) {
-  const [chosen, setChosen] = useState(props.addresses[0]?.url);
-  const shown = props.addresses.find((a) => a.url === chosen) ?? props.addresses[0];
-  if (!shown) return null;
-  return (
-    <div class="devices-command">
-      <span class="devices-muted">{t("onDevice")}</span>
-      <CommandLine address={shown.url} />
-      {props.addresses.length > 1 && (
-        <SegmentedControl
-          label={t("addressChoice")}
-          choices={props.addresses.map((a) => ({
-            value: a.url,
-            label: `${kindName(a.kind)} ${new URL(a.url).host}`,
-          }))}
-          value={shown.url}
-          onChange={setChosen}
-        />
-      )}
-    </div>
-  );
-}
-
-function LinkHowTo(props: { address: LinkAddress }) {
-  const a = props.address;
-  switch (a.kind) {
-    case "listed":
-      return <ListedCommand addresses={a.addresses} />;
-    case "reached":
-      return (
-        <div class="devices-command">
-          <span class="devices-muted">{t("onDevice")}</span>
-          <CommandLine address={a.address} />
-        </div>
-      );
-    case "closed":
-      return <NoAddress why={a.why} note={a.note} />;
-    default: {
-      const _exhaustive: never = a;
-      return _exhaustive;
-    }
-  }
-}
-
-function NoAddress(props: { why: NoAddressWhy; note?: NetworkNote }) {
-  const network = <a href="#/settings/network">{t("network")}</a>;
-  switch (props.why) {
-    case "loopback":
-      return (
-        <Notice tone="warn">
-          <p>{t("local")}</p>
-          <p>
-            {rich(t("localHow"), {
-              network: <a href="#/settings/network">{t("openToOthers")}</a>,
-              sharing: <a href="#/settings/remote">{t("remoteAccess")}</a>,
-            })}
-          </p>
-        </Notice>
-      );
-    case "needs_https":
-      if (props.note) {
-        return (
-          <Notice tone="warn">
-            <p>{t("needsHttpsNoNetwork")}</p>
-            <p>{props.note.message}</p>
-            {props.note.fix && <p>{t("noteFix", { fix: props.note.fix })}</p>}
-            <p>{rich(t("needsHttpsHow"), { network })}</p>
-          </Notice>
-        );
-      }
-      return (
-        <Notice tone="warn">
-          <p>{t("needsHttps")}</p>
-          <p>{rich(t("needsHttpsHow"), { network })}</p>
-        </Notice>
-      );
-    case "no_address":
-      return (
-        <Notice tone="warn">
-          <p>{t("noAddress")}</p>
-          <p>{rich(t("noAddressHow"), { network })}</p>
-        </Notice>
-      );
-    default: {
-      const _exhaustive: never = props.why;
-      return _exhaustive;
-    }
-  }
-}
-
-type MetaPart = [key: string, value: ComponentChildren];
-
-function Meta(props: { parts: MetaPart[] }) {
-  const shown = props.parts.filter(([, v]) => v !== undefined && v !== "" && v !== false && v !== null);
-  return (
-    <span class="devices-meta">
-      {shown.map(([key, value]) => (
-        <span key={key}>{value}</span>
-      ))}
-    </span>
-  );
-}
-
-function RequestRow(props: { request: LinkRequest; reload: () => void }) {
+function JoinCodeRow(props: { code: JoinCode; reload: () => void }) {
   const { api } = useKit();
-  const p = usePrivacy();
-  const r = props.request;
   const { error, run } = useRun(props.reload);
+  const { code } = props;
   return (
-    <article class="setting-piece devices-request" aria-label={t("request", { name: r.name })}>
-      <div class="devices-request-main">
-        <span class="devices-match">{r.match}</span>
-        <span class="devices-name">{r.name}</span>
+    <div class="setting-piece devices-device">
+      <div class="devices-device-main">
+        <div class="devices-device-head">
+          <Icon name="key" />
+          <span class="devices-name">{t("joinCode", { count: code.computers })}</span>
+        </div>
         <Meta
           parts={[
-            ["os", osName(r.os)],
-            ["version", r.version && t("pluxyVersion", { version: r.version })],
-            ["address", r.address && t("from", { address: p.text(r.address) })],
-            ["expires", rich(t("expires"), { time: <Time value={r.expires_at} /> })],
+            ["joined", code.joined === 0 ? t("notUsed") : t("joined", { joined: code.joined })],
+            ["ends", rich(t("ends"), { time: <Time value={code.expires_at} /> })],
+            ["accounts", accessSummary(code.limited_to)],
+            ["id", <code class="mono">{code.id}</code>],
           ]}
         />
-        {r.replaces && <Notice tone="warn">{t("replaces", { name: r.replaces })}</Notice>}
         {error && <Notice tone="danger">{error}</Notice>}
       </div>
       <div class="devices-actions">
-        <Button variant="primary" onClick={() => run(() => api.approveRequest(r.id))}>
-          {t("approve")}
-        </Button>
-        <Button onClick={() => run(() => api.declineRequest(r.id))}>{t("decline")}</Button>
+        <ConfirmButton
+          question={t("revokeQuestion")}
+          onConfirm={() => run(() => api.revokeJoinCode(code.id))}
+        >
+          {t("revoke")}
+        </ConfirmButton>
       </div>
-    </article>
+    </div>
   );
 }
-
-const VIEW_PREF = "devices-view";
-
-function DevicesGroup(props: {
-  homeName: string;
-  devices: DevicesReply;
-  accounts: Account[] | undefined;
-  reload: () => void;
-  removed: (r: DeviceRemoved) => void;
-}) {
-  const [view, setView] = usePref<DevicesLook>(VIEW_PREF, isDevicesLook, "graph");
-  const { devices, reload, removed } = props;
-  const map = coreMap(props.homeName, devices, props.accounts);
-  const details = (pick: MapPick) => {
-    if (pick.kind === "device") {
-      const d = devices.devices.find((x) => x.id === pick.id);
-      return d && <DeviceRow device={d} reload={reload} removed={removed} />;
-    }
-    if (pick.kind === "request") {
-      const r = devices.requests.find((x) => x.id === pick.id);
-      return r && <RequestRow request={r} reload={reload} />;
-    }
-    return null;
-  };
-  return (
-    <SettingGroup
-      title={t("devices")}
-      actions={
-        <SegmentedControl
-          label={t("showAs")}
-          choices={DEVICES_LOOKS.map((v) => ({ value: v, label: t(VIEW_LABELS[v]) }))}
-          value={view}
-          onChange={setView}
-        />
-      }
-    >
-      {view === "list" ? (
-        devices.devices.length === 0 ? (
-          <p class="devices-empty">{t("noDevices")}</p>
-        ) : (
-          sortedDevices(devices.devices).map((d) => (
-            <DeviceRow key={d.id} device={d} reload={reload} removed={removed} />
-          ))
-        )
-      ) : (
-        <DevicesMap map={map} view={view} details={details} />
-      )}
-    </SettingGroup>
-  );
-}
-
-const VIEW_LABELS = {
-  graph: "viewGraph",
-  timeline: "viewTimeline",
-  cards: "viewCards",
-  list: "viewList",
-} as const satisfies Record<DevicesLook, string>;
 
 function RemovedNotice(props: { removed: DeviceRemoved; dismiss: () => void }) {
+  const p = usePrivacy();
   const keys = props.removed.keys ?? [];
   return (
     <div class="notice devices-removed" data-tone="warn" role="alert">
       <div class="devices-removed-text">
-        <span>{t("replaceKeys", { name: props.removed.device.name })}</span>
+        <span>{t("replaceKeys", { name: p.id(props.removed.device.name) })}</span>
         <ul class="devices-keys">
           {keys.map((k) => (
             <li key={k.id}>
-              <a href={accountHref(k.id)}>{k.name || k.id}</a>
-              {k.why && <span class="devices-muted"> · {k.why}</span>}
+              <a href={accountHref(k.id)}>{p.id(k.name || k.id)}</a>
+              {k.why && <span class="devices-muted"> · {p.text(k.why, [k.name, k.id])}</span>}
             </li>
           ))}
         </ul>
@@ -577,169 +569,3 @@ function RemovedNotice(props: { removed: DeviceRemoved; dismiss: () => void }) {
     </div>
   );
 }
-
-function DeviceRow(props: { device: Device; reload: () => void; removed: (r: DeviceRemoved) => void }) {
-  const { api, unauthorized } = useKit();
-  const p = usePrivacy();
-  const d = props.device;
-  const [error, setError] = useState<string>();
-  const remove = async () => {
-    setError(undefined);
-    const r = await api.removeDevice(d.id);
-    if (r.status === 401) return unauthorized();
-    if (r.body && r.status < 300) props.removed(r.body);
-    else setError(r.error?.message ?? `HTTP ${r.status}`);
-    props.reload();
-  };
-  const missing = d.missing_providers ?? [];
-  const seen = d.online
-    ? d.since && rich(t("connected"), { time: <Time value={d.since} /> })
-    : d.last_seen
-      ? rich(t("lastSeen"), { time: <Time value={d.last_seen} /> })
-      : t("neverSeen");
-  return (
-    <div class="setting-piece devices-device">
-      <div class="devices-device-main">
-        <div class="devices-device-head">
-          <span class="devices-name">{d.name}</span>
-          <StateChip tone={d.online ? "good" : "muted"}>{d.online ? t("online") : t("offline")}</StateChip>
-        </div>
-        <Meta
-          parts={[
-            ["seen", seen],
-            ["os", osName(d.os)],
-            ["version", d.version && t("pluxyVersion", { version: d.version })],
-            ["address", d.address && p.text(d.address)],
-          ]}
-        />
-        {missing.length > 0 && (
-          <Notice tone="warn">
-            <p>
-              {rich(t(d.online ? "missing" : "missingSeen"), {
-                time: <Time value={d.missing_reported_at ?? d.last_seen ?? d.linked_at} />,
-                providers: missing.map((id, i) => (
-                  <span key={id}>
-                    {i > 0 && ", "}
-                    <code class="mono">{id}</code>
-                  </span>
-                )),
-              })}
-            </p>
-            <p>
-              {rich(t("missingHow"), {
-                command: <code class="mono">pluxy ext install &lt;id&gt;</code>,
-                name: d.name,
-              })}
-            </p>
-          </Notice>
-        )}
-        {d.status && <DeviceReport status={d.status} />}
-        {error && <Notice tone="danger">{error}</Notice>}
-      </div>
-      <div class="devices-actions">
-        <ConfirmButton question={t("removeQuestion", { name: d.name })} onConfirm={remove}>
-          {t("remove")}
-        </ConfirmButton>
-      </div>
-    </div>
-  );
-}
-
-function DeviceReport(props: { status: DeviceStatus }) {
-  const p = usePrivacy();
-  const s = props.status;
-  const accounts = s.accounts.length + (s.more_accounts ?? 0);
-  const packages = s.packages.length + (s.more_packages ?? 0);
-  return (
-    <details class="devices-report" data-part="device-report">
-      <summary>
-        {rich(t("report"), {
-          time: <Time value={s.reported_at} />,
-          accounts: t("reportAccounts", { count: accounts }),
-          packages: t("reportPackages", { count: packages }),
-        })}
-      </summary>
-      {s.accounts.length > 0 && (
-        <>
-          <h4 class="devices-report-title">{t("reportAccountsTitle")}</h4>
-          <ul class="devices-report-list">
-            {s.accounts.map((a) => (
-              <li key={a.id} data-part="device-report-account">
-                <span>{p.text(a.label || a.name || a.id)}</span>
-                <span class="devices-muted">
-                  {[
-                    a.extension && providerName(a.extension),
-                    t(a.source === "home" ? "fromHome" : "fromDevice"),
-                    a.disabled ? t("turnedOff") : a.reason ? `${a.state}: ${a.reason}` : a.state,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
-              </li>
-            ))}
-            {(s.more_accounts ?? 0) > 0 && (
-              <li class="devices-muted">{t("reportMore", { count: s.more_accounts ?? 0 })}</li>
-            )}
-          </ul>
-        </>
-      )}
-      {s.packages.length > 0 && (
-        <>
-          <h4 class="devices-report-title">{t("reportPackagesTitle")}</h4>
-          <ul class="devices-report-list">
-            {s.packages.map((k) => (
-              <li key={k.id} data-part="device-report-package">
-                <code class="mono">{k.id}</code>
-                <span class="devices-muted">
-                  {[k.version, k.error ? `${k.state}: ${k.error}` : k.state].filter(Boolean).join(" · ")}
-                </span>
-              </li>
-            ))}
-            {(s.more_packages ?? 0) > 0 && (
-              <li class="devices-muted">{t("reportMore", { count: s.more_packages ?? 0 })}</li>
-            )}
-          </ul>
-        </>
-      )}
-    </details>
-  );
-}
-
-function LentGroup(props: { lent: DevicesReply["accounts"]; accounts: Account[] | undefined }) {
-  const rows = lentRows(props.lent, props.accounts);
-  return (
-    <SettingGroup title={t("accounts")} about={t("accountsAbout")}>
-      {rows.length === 0 ? (
-        <p class="devices-empty">
-          {rich(t("noAccounts"), { accounts: <a href="#/accounts">{t("accountsPlace")}</a> })}
-        </p>
-      ) : (
-        rows.map((row) => <LentAccountRow key={row.id} row={row} />)
-      )}
-    </SettingGroup>
-  );
-}
-
-function LentAccountRow(props: { row: LentRow }) {
-  const p = usePrivacy();
-  const { row } = props;
-  const ids = row.account ? accountIdentities(row.account) : [];
-  return (
-    <div class="setting-piece devices-lent">
-      <ProviderMark extension={row.extension} size="small" named />
-      <div class="devices-lent-main">
-        <a class="devices-name" href={accountHref(row.id)}>
-          {p.text(row.name, ids)}
-        </a>
-        {!row.lent && row.why && <span class="devices-muted">{p.text(row.why, ids)}</span>}
-      </div>
-      <StateChip tone={row.lent ? "good" : "muted"}>{row.lent ? t("lent") : t("notLent")}</StateChip>
-    </div>
-  );
-}
-
-export const devicesPage = (): PageDef => ({
-  id: "devices",
-  title: t("title"),
-  render: () => <DevicesPage />,
-});

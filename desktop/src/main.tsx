@@ -4,11 +4,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "preact/hooks"
 import { api, type SetupClient } from "../../ui/kit/api";
 import type { Reply } from "../../ui/kit/host";
 import { corePages } from "../../ui/kit/pages/core";
-import { PrivacyState } from "../../ui/kit/privacy";
+import { forgetWindows } from "../../ui/kit/parts/hooks";
+import { PrivacyState, privacyMasks, usePrivacyOn } from "../../ui/kit/privacy";
 import { type PageDef, Shell } from "../../ui/kit/shell";
 import { ThemeState } from "../../ui/kit/theme/state";
 import { KitContext } from "../../ui/kit/ui";
+import atelier from "../../ui/themes/atelier.json";
 import defaultTheme from "../../ui/themes/default.json";
+import midnight from "../../ui/themes/midnight.json";
 import paper from "../../ui/themes/paper.json";
 import terminal from "../../ui/themes/terminal.json";
 import { agentPages, listsTools, setupOffersNeeded } from "./agentPages";
@@ -20,7 +23,7 @@ import { CoreSwitcher } from "./coreSwitcher";
 import { type DeviceCatalog, type DeviceRegistry, device, newest } from "./device";
 import { DevicePage, devicePage } from "./devicePage";
 import { FirstLaunch, NotRunning } from "./firstLaunch";
-import { connectionMenu, connectionStatus } from "./frameStatus";
+import { connectionMenu, connectionStatus, viewsOf } from "./frameStatus";
 import {
   appHost,
   backgroundGet,
@@ -30,6 +33,7 @@ import {
   privacySet,
   refreshKind,
   reply,
+  usable,
 } from "./host";
 import { launcherPage } from "./launcherPage";
 import { NativeExtensionPage } from "./nativePage";
@@ -37,13 +41,14 @@ import { RemoveRow } from "./removal";
 import {
   createKeepRunningStore,
   createStartupStore,
+  KeepRunningRow,
   KeepRunningStoreContext,
   StartupStoreContext,
 } from "./startup";
 import { TailscaleSetup } from "./tailscaleSetup";
 import { toolHooks } from "./toolHooks";
 import { type ReleaseView, updatesPage } from "./updates";
-import { VersionActions } from "./versionActions";
+import { UPDATES, VersionActions } from "./versionActions";
 import { AppRows, ClosePrompt } from "./window";
 
 const appVersion = () => reply<ReleaseView>("release_get").then((r) => r.body?.app.installed ?? undefined);
@@ -80,6 +85,7 @@ function devicePages(catalog?: DeviceCatalog): PageDef[] {
 
 function App(props: { initial: Connection; privacy: PrivacyState }) {
   const { privacy } = props;
+  const masks = privacyMasks(usePrivacyOn(privacy));
   const [conn, setConn] = useState(props.initial);
   const [shown, setShown] = useState(props.initial);
   const [generation, setGeneration] = useState(0);
@@ -87,6 +93,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
   const startup = useMemo(() => createStartupStore(), []);
   const keepRunning = useMemo(() => createKeepRunningStore(), []);
   const changed = useCallback((c: Connection) => {
+    forgetWindows();
     latest.current = c;
     setConn(c);
     setShown(c);
@@ -107,7 +114,10 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     },
     [changed],
   );
-  const host = useMemo(() => appHost(conn, changed, refreshed), [conn, changed, refreshed]);
+  const host = useMemo(
+    () => appHost(conn, changed, refreshed, () => latest.current === conn),
+    [conn, changed, refreshed],
+  );
   const [keepsRunning, setKeepsRunning] = useState(false);
   useEffect(() => {
     if (conn.mode !== "managed") return;
@@ -155,7 +165,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
   useEffect(() => {
     const refresh = () => connectionGet().then(refreshed, () => {});
     const off = listen("pluxy-connection", refresh);
-    if (props.initial.keyring_pending) off.then(refresh, refresh);
+    if (props.initial.keyring_pending || props.initial.starting) off.then(refresh, refresh);
     return () => {
       off.then(
         (f) => f(),
@@ -163,7 +173,10 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
       );
     };
   }, [refreshed]);
-  const themes = useMemo(() => new ThemeState(host, document, [defaultTheme, terminal, paper]), [host]);
+  const themes = useMemo(
+    () => new ThemeState(host, document, [defaultTheme, atelier, midnight, terminal, paper]),
+    [host],
+  );
   useReportAppearance(themes);
   const agents = useMemo(() => agentPages(), []);
   const [extraTools, setExtraTools] = useState<SetupClient[]>();
@@ -197,19 +210,19 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
       view: { catalog, unread, offers },
       extraTools,
       loadDevice,
+      keepRunning: conn.mode === "managed" ? () => <KeepRunningRow /> : undefined,
       onRefresh,
     });
     return [
       ...corePages({
-        remoteAccess:
+        access:
           conn.mode === "remote"
             ? undefined
             : { tailscaleSetup: (refresh) => <TailscaleSetup refresh={refresh} /> },
-        about: {
-          startWithComputer: conn.mode !== "managed" ? "command" : keepsRunning ? "app" : "hidden",
-          appVersion,
-        },
+        about: { appVersion },
+        managedVersions: conn.mode === "managed" ? UPDATES : undefined,
         general: {
+          startRow: conn.mode !== "managed" ? undefined : keepsRunning ? () => <KeepRunningRow /> : null,
           signOut: false,
           appRows: () => (
             <>
@@ -235,7 +248,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
     ];
   }, [conn, shown, catalog, unread, offers, extraTools, loadDevice, onRefresh, agents, keepsRunning]);
 
-  if (!conn.target || !conn.signed_in || conn.keyring_pending) {
+  if (!usable(conn) || conn.keyring_pending) {
     const kit = {
       host,
       api: api(host),
@@ -276,8 +289,14 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
           themes={themes}
           privacy={privacy}
           pages={pages}
-          status={connectionStatus(shown)}
-          switcher={<CoreSwitcher connection={shown} items={connectionMenu(shown, changed)} />}
+          status={connectionStatus(shown, masks)}
+          switcher={(link) => (
+            <CoreSwitcher
+              connection={shown}
+              items={connectionMenu(shown, changed)}
+              views={viewsOf(shown, link, changed)}
+            />
+          )}
           surface="app"
           versionActions={(mismatch) => <VersionActions connection={shown} mismatch={mismatch} />}
           extensionPages

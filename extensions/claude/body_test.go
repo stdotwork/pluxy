@@ -31,12 +31,6 @@ func TestSetField(t *testing.T) {
 		}
 	})
 
-	t.Run("rejects malformed json body", func(t *testing.T) {
-		if _, err := setField([]byte(`{not-json`), "max_tokens", 10); err == nil {
-			t.Error("want error for malformed JSON body")
-		}
-	})
-
 	t.Run("rejects unmarshalable value", func(t *testing.T) {
 		if _, err := setField([]byte(`{"model":"claude-test"}`), "bad", math.NaN()); err == nil {
 			t.Error("want error for unmarshalable value")

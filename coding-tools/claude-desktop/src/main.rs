@@ -3,9 +3,7 @@ mod files;
 use files::{Checked, File, Settings, PROFILE_ID};
 use pluxy_program::{run, Call, Error, Handler};
 use pluxy_setup::{pinned_read, targets};
-use pluxy_transactions::{
-    backup_call, data_dir, json_leaves, Pin, Selection, Target, Transactions,
-};
+use pluxy_transactions::{backup_call, data_dir, Pin, Selection, Target, Transactions};
 use serde_json::{json, Value};
 use std::ffi::OsString;
 use std::io::ErrorKind;
@@ -153,7 +151,7 @@ impl Handler for ClaudeDesktop {
         let input = &call.input;
         if call.op.starts_with("backup-") {
             let tx = Transactions::new(call, data_dir()?);
-            if let Some(r) = backup_call(call, &tx, SET, &|_, b| json_leaves(b)) {
+            if let Some(r) = backup_call(call, &tx, SET, &Checked) {
                 return r;
             }
         }
@@ -162,7 +160,7 @@ impl Handler for ClaudeDesktop {
                 let sels = selections(input)?;
                 let tx = Transactions::new(call, data_dir()?);
                 let (mut v, bytes) = pinned_read(CHANGED, || {
-                    let v = tx.preview(SET, &sels)?;
+                    let v = tx.preview(SET, &sels, &Checked)?;
                     let mut bytes: [Option<Vec<u8>>; 3] = Default::default();
                     for (b, sel) in bytes.iter_mut().zip(&sels) {
                         *b = Target::resolve(sel)?.read_now()?.1;

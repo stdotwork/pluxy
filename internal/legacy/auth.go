@@ -190,7 +190,7 @@ func readAuthFile(name, id string, b []byte, opts ImportOptions, now time.Time) 
 	}
 	typ := strings.ToLower(strings.TrimSpace(text(m, "type")))
 	f = AuthFile{File: name}
-	r := cred.Record{ID: id, State: cred.StateActive}
+	r := cred.Record{ID: id, State: cred.StateActive, FromFile: true}
 	settings := map[string]any{}
 	c := protocol.Credential{Kind: protocol.CredentialOAuth, AccessToken: text(m, "access_token"), RefreshToken: text(m, "refresh_token")}
 	if t, err := time.Parse(time.RFC3339, text(m, "expired")); err == nil {

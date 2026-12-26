@@ -3,6 +3,7 @@ package llm
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -13,7 +14,7 @@ func TestUsageLimitReply(t *testing.T) {
 		LastError: "usage_limit_reached: The usage limit has been reached", At: at}
 	b, _ := json.Marshal(u.ErrorObject())
 	want := `{"code":"model_cooldown","last_upstream_error":"usage_limit_reached: The usage limit has been reached","limit_window_minutes":300,` +
-		`"message":"All credentials for model gpt-5 are cooling down via provider codex (last error: usage_limit_reached: The usage limit has been reached)",` +
+		`"message":"Every codex account for gpt-5 has reached its 5-hour limit. It resets in 2h, at ` + u.ResetsAt.Local().Format("15:04 MST") + `",` +
 		`"model":"gpt-5","provider":"codex","reset_seconds":7200,"reset_time":"2h0m0s","resets_at":1800007199,"retryable":false,"type":"usage_limit_reached"}`
 	if string(b) != want {
 		t.Errorf("body =\n%s\nwant\n%s", b, want)
@@ -34,7 +35,7 @@ func TestUsageLimitReply(t *testing.T) {
 			t.Errorf("%s is set without a value: %v", k, o)
 		}
 	}
-	if o["message"] != "All credentials for model requested model are cooling down" || o["reset_time"] != "1s" || o["reset_seconds"] != int64(1) {
+	if o["message"] != "Every account has reached its usage limit. It resets in 1s, at "+bare.ResetsAt.Local().Format("15:04 MST") || o["reset_time"] != "1s" || o["reset_seconds"] != int64(1) {
 		t.Errorf("bare reply = %v", o)
 	}
 	if h := bare.Headers(); len(h) != 1 {
@@ -70,6 +71,26 @@ func TestUsageLimitAnthropicHeaders(t *testing.T) {
 		}
 		if h := u.AnthropicHeaders(); !slices.Equal(h, want) {
 			t.Errorf("window %d: headers = %v, want %v", tc.window, h, want)
+		}
+	}
+}
+
+func TestUsageLimitMessageSaysWhichLimitAndWhen(t *testing.T) {
+	at := time.Unix(1_800_000_000, 0)
+	for _, c := range []struct {
+		window int64
+		in     time.Duration
+		last   string
+		want   string
+	}{
+		{300, 2*time.Hour + 36*time.Minute, "rate_limit_error: later", "Every claude account for m has reached its 5-hour limit. It resets in 2h36m, at "},
+		{7 * 24 * 60, 76 * time.Hour, "", "Every claude account for m has reached its weekly limit. It resets in 3d4h, at "},
+		{0, 40 * time.Minute, "402: no credit", "Every claude account for m has reached its usage limit. It resets in 40m, at "},
+	} {
+		u := &UsageLimit{Model: "m", Provider: "claude", ResetsAt: at.Add(c.in), WindowMinutes: c.window, LastError: c.last, At: at}
+		got := u.Message()
+		if !strings.HasPrefix(got, c.want) || strings.Contains(got, "402: no credit") != (c.window == 0) || strings.Contains(got, "later") {
+			t.Errorf("Message() = %q, want %q and when it resets", got, c.want)
 		}
 	}
 }

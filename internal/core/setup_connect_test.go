@@ -20,8 +20,10 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/host"
+	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/testenv"
 	"github.com/stdotwork/pluxy/management"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const (
@@ -45,21 +47,22 @@ func clientToolPrograms(t *testing.T) string {
 		t.Skip("cargo is not on PATH, so the coding-tool add-ons cannot be built")
 	}
 	clientToolsOnce.Do(func() {
-		target := filepath.Join(os.TempDir(), "pluxy-apptools-target")
-		goEnv := exec.Command("go", "env", "GOCACHE")
-		goEnv.Env = clientToolsEnv
-		if out, err := goEnv.Output(); err == nil && strings.TrimSpace(string(out)) != "" {
-			target = filepath.Join(strings.TrimSpace(string(out)), "pluxy-apptools-target")
+		workspace, err := filepath.Abs(filepath.Join("..", "..", "coding-tools"))
+		if err != nil {
+			clientToolsErr = err
+			return
 		}
-		cmd := exec.Command("cargo", "build", "--release", "--locked", "-p", "codex-setup", "-p", "claude-code", "-p", "opencode", "-p", "pi-setup", "-p", "omp-setup", "-p", "hermes-setup", "-p", "grok-setup", "-p", "claude-desktop", "-p", "gemini-setup", "-p", "aider-setup", "-p", "crush-setup", "-p", "kilo-setup")
-		cmd.Dir = filepath.Join("..", "..", "coding-tools")
+		target := filepath.Join(workspace, "target")
+		profile := testenv.AddonProfile()
+		cmd := exec.Command("cargo", "build", "--profile", profile, "--locked", "-p", "codex-setup", "-p", "claude-code", "-p", "opencode", "-p", "pi-setup", "-p", "omp-setup", "-p", "hermes-setup", "-p", "grok-setup", "-p", "claude-desktop", "-p", "gemini-setup", "-p", "aider-setup", "-p", "crush-setup", "-p", "kilo-setup")
+		cmd.Dir = workspace
 		cmd.Env = append(clientToolsEnv, "CARGO_TARGET_DIR="+target)
 		if out, err := cmd.CombinedOutput(); err != nil {
 			clientToolsErr = err
 			clientToolsBuilt = string(out)
 			return
 		}
-		clientToolsBuilt = filepath.Join(target, "release")
+		clientToolsBuilt = filepath.Join(target, profile)
 	})
 	if clientToolsErr != nil {
 		t.Fatalf("building the coding-tool add-ons: %v\n%s", clientToolsErr, clientToolsBuilt)
@@ -205,6 +208,9 @@ func TestConnectDisconnectClaudeCode(t *testing.T) {
 	}
 	if len(reply.Files) != 1 || reply.Files[0] != (management.ClientConnectionFile{Path: displayPath("~/.claude/settings.json"), Change: management.ClientFileChanged}) {
 		t.Errorf("connect files = %+v", reply.Files)
+	}
+	if reply.Client.KeyID == "" || reply.Client.KeyID != reply.Key.ID || reply.Client.Model != reply.Model {
+		t.Errorf("connect client = %+v, want key %s and model %s", reply.Client, reply.Key.ID, reply.Model)
 	}
 	if reply.Model != "claude-sonnet-5-5" {
 		t.Errorf("connect model = %q, want the served Sonnet, which Opus takes as the nearest served tier", reply.Model)
@@ -712,10 +718,10 @@ func TestConnectedAtEveryInterface(t *testing.T) {
 			writeTestFile(t, filepath.Join(home, rest), f.Content)
 		}
 		if tool == "pi" {
-			writeTestFile(t, filepath.Join(home, ".pi", "agent", piAdapterFolder, piAdapterMarker), `{"package": "pluxy/pi-setup"}`)
+			writeTestFile(t, filepath.Join(home, ".pi", "agent", piAdapterFolder, ".pluxy-adapter.json"), `{"package": "pluxy/pi-setup"}`)
 		}
 		spec, _ := clientSpecByID(tool)
-		if _, state := c.inspectAddon(context.Background(), spec, home, core); state != stateConfigured {
+		if state := c.inspectAddon(context.Background(), spec, home, core).state; state != stateConfigured {
 			t.Errorf("%s at %s reads %q against %s", tool, reached, state, core)
 		}
 	}
@@ -813,7 +819,7 @@ func TestDetectionReadsThroughTheAddOns(t *testing.T) {
 	c, h := startConnectCore(t, servingCore)
 	state := func(tool string) string {
 		spec, _ := clientSpecByID(tool)
-		_, got := c.inspectAddon(context.Background(), spec, home, connectURL)
+		got := c.inspectAddon(context.Background(), spec, home, connectURL).state
 		return got
 	}
 	claudeEnv := func(base string) string {
@@ -838,7 +844,8 @@ func TestDetectionReadsThroughTheAddOns(t *testing.T) {
 		{"another port", claudeEnv("http://127.0.0.1:9999"), stateNeedsUpdate},
 		{"flags missing", `{"env": {"ANTHROPIC_BASE_URL": "http://127.0.0.1:8317", "ANTHROPIC_AUTH_TOKEN": "sk"}}`, stateNeedsUpdate},
 		{"not JSON", `{"env": `, stateRefused},
-		{"env not strings", `{"env": {"ANTHROPIC_BASE_URL": 1}}`, stateRefused},
+		{"a number in env", `{"env": {"ANTHROPIC_BASE_URL": "` + connectURL + `", "ANTHROPIC_AUTH_TOKEN": "sk", "CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY": 1, "CLAUDE_CODE_AUTO_MODE_SERVER": 0}}`, stateConfigured},
+		{"an object in env", `{"env": {"ANTHROPIC_BASE_URL": {}}}`, stateRefused},
 		{"not an object", `[]`, stateRefused},
 	} {
 		if step.file == "" {
@@ -924,10 +931,10 @@ func TestClientSnippetsReadThroughTheAddOns(t *testing.T) {
 				writeTestFile(t, filepath.Join(home, rest), f.Content)
 			}
 			if tc.tool == "pi" {
-				writeTestFile(t, filepath.Join(home, ".pi", "agent", piAdapterFolder, piAdapterMarker), `{"package": "pluxy/pi-setup"}`)
+				writeTestFile(t, filepath.Join(home, ".pi", "agent", piAdapterFolder, ".pluxy-adapter.json"), `{"package": "pluxy/pi-setup"}`)
 			}
 			spec, _ := clientSpecByID(tc.tool)
-			if _, got := c.inspectAddon(context.Background(), spec, home, connectURL); got != stateConfigured {
+			if got := c.inspectAddon(context.Background(), spec, home, connectURL).state; got != stateConfigured {
 				t.Errorf("%s's paste text reads %q, want %q:\n%+v", tc.tool, got, stateConfigured, snip.Files)
 			}
 		})
@@ -1102,6 +1109,10 @@ func TestConnectClaudeCodeWithNoModelServedRefusesAndWritesNothing(t *testing.T)
 	if code != http.StatusUnprocessableEntity || !strings.Contains(body, "pluxy serves no model yet, and Claude Code needs one to start with: add an account first") {
 		t.Errorf("connect with no model served = %d %s, want 422 saying to add an account", code, body)
 	}
+	rec := manageCall(t, h, http.MethodPost, "/setup/clients/claude-code/connect", `{"model":"opus"}`)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "add an account first") {
+		t.Errorf("connect with the opus alias and no model served = %d %s, want 422 saying to add an account", rec.Code, rec.Body)
+	}
 	if _, err := os.Stat(settings); !os.IsNotExist(err) {
 		t.Errorf("connect with no model served wrote %s (%v)", settings, err)
 	}
@@ -1160,9 +1171,10 @@ func TestClaudeCodeModelsAnswersWhatConnectWouldPickWithoutTheAddOn(t *testing.T
 
 	code, got, body := ask("claude-code", `{"settings":{"state":"not-configured"}}`)
 	want := management.ClaudeCodeModels{
-		Models:       map[string]string{"opus": "claude-sonnet-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-sonnet-5-5", "fable": ""},
-		StartupModel: "opus",
-		Preselected:  "claude-sonnet-5-5",
+		Models:           map[string]string{"opus": "claude-sonnet-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-sonnet-5-5", "fable": ""},
+		StartupModel:     "opus",
+		Preselected:      "claude-sonnet-5-5",
+		MaxContextTokens: 1000000,
 	}
 	if code != http.StatusOK || !reflect.DeepEqual(got, want) {
 		t.Errorf("a file Claude Code has not written = %d %s, want %+v", code, body, want)
@@ -1177,9 +1189,25 @@ func TestClaudeCodeModelsAnswersWhatConnectWouldPickWithoutTheAddOn(t *testing.T
 			{What: "opus", From: "claude-opus-5-5", To: "claude-sonnet-5-5"},
 			{What: "startup", From: "claude-opus-5-5 [1m]", To: "opus [1m]"},
 		},
+		MaxContextTokens: 1000000,
 	}
 	if code != http.StatusOK || !reflect.DeepEqual(got, want) {
 		t.Errorf("a configured file naming a model pluxy does not serve = %d %s, want %+v", code, body, want)
+	}
+
+	code, got, body = ask("claude-code", `{"settings":{"state":"needs-update","opus":"opus","sonnet":"opus","haiku":"opus","startup_model":"opus"}}`)
+	want = management.ClaudeCodeModels{
+		Models:       map[string]string{"opus": "claude-sonnet-5-5", "sonnet": "claude-sonnet-5-5", "haiku": "claude-sonnet-5-5", "fable": ""},
+		StartupModel: "opus",
+		Replaced: []management.ClientModelChange{
+			{What: "opus", From: "opus", To: "claude-sonnet-5-5"},
+			{What: "sonnet", From: "opus", To: "claude-sonnet-5-5"},
+			{What: "haiku", From: "opus", To: "claude-sonnet-5-5"},
+		},
+		MaxContextTokens: 1000000,
+	}
+	if code != http.StatusOK || !reflect.DeepEqual(got, want) {
+		t.Errorf("a file at another address whose tiers hold an alias = %d %s, want %+v", code, body, want)
 	}
 
 	if code, _, body := ask("claude-code", `{"settings":{"state":"refused","reason":"not ours"}}`); code != http.StatusUnprocessableEntity || !strings.Contains(body, "not ours") {
@@ -1190,5 +1218,62 @@ func TestClaudeCodeModelsAnswersWhatConnectWouldPickWithoutTheAddOn(t *testing.T
 	}
 	if code, _, body := ask("codex", `{"settings":{"state":"not-configured"}}`); code != http.StatusNotFound {
 		t.Errorf("another tool = %d %s, want 404", code, body)
+	}
+}
+
+func TestClaudeCodeModelsTakeTheNearestTierThePoolServes(t *testing.T) {
+	ask := func(t *testing.T, models, settings string) management.ClaudeCodeModels {
+		t.Helper()
+		h, _ := startManagementCore(t, `{"listen":"127.0.0.1:8317","client_keys":["fake-client-key-1"],"management_key":"mgmt-key","extensions":{"pluxy/fake":{"accounts":[{"id":"acc-1","models":`+
+			models+`,"credential":{"kind":"api_key","api_key":"fake-0"}}]}}}`)
+		rec := manageCall(t, h, http.MethodPost, "/setup/clients/claude-code/models", `{"settings":`+settings+`}`)
+		var got management.ClaudeCodeModels
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil {
+			t.Fatalf("models = %d %s", rec.Code, rec.Body)
+		}
+		return got
+	}
+	t.Run("a tier filled from another tier is not a served tier", func(t *testing.T) {
+		got := ask(t, `["claude-fable-5-1","claude-haiku-4-5"]`, `{"state":"needs-update","sonnet":"sonnet"}`)
+		want := management.ClaudeCodeModels{
+			Models:           map[string]string{"opus": "claude-fable-5-1", "sonnet": "claude-haiku-4-5", "haiku": "claude-haiku-4-5", "fable": "claude-fable-5-1"},
+			Replaced:         []management.ClientModelChange{{What: "sonnet", From: "sonnet", To: "claude-haiku-4-5"}},
+			Preselected:      "claude-fable-5-1",
+			MaxContextTokens: 1000000,
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("got %+v, want %+v: Haiku is one tier from Sonnet, Fable two", got, want)
+		}
+	})
+	t.Run("an alias the pool serves in another letter case", func(t *testing.T) {
+		got := ask(t, `["opus","claude-haiku-4-5"]`, `{"state":"configured","opus":"OPUS","sonnet":"OPUS","haiku":"claude-haiku-4-5","startup_model":"opus"}`)
+		want := management.ClaudeCodeModels{
+			Models:           map[string]string{"opus": "OPUS", "sonnet": "OPUS", "haiku": "claude-haiku-4-5", "fable": ""},
+			StartupModel:     "opus",
+			MaxContextTokens: 200000,
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("got %+v, want %+v: pluxy serves OPUS as opus", got, want)
+		}
+	})
+}
+
+func TestClaudeCodeTiersPassOverModelsThatDoNotAnswerChat(t *testing.T) {
+	served := []route.ServedModel{
+		{Model: protocol.Model{ID: "claude-fable-5-1", OutputModalities: []string{"audio"}}, Extension: "pluxy/fake"},
+		{Model: protocol.Model{ID: "claude-haiku-4-5"}, Extension: "pluxy/fake"},
+	}
+	ids, own := claudeCodeServed(served)
+	choice, err := claudeCodeChoice(claudeCodeFirstRun, ids, own, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range claudeRoles {
+		if m := choice.models[r]; m == "claude-fable-5-1" {
+			t.Errorf("the %s tier = %s, a model that does not answer chat", r, m)
+		}
+	}
+	if choice.models["opus"] != "claude-haiku-4-5" {
+		t.Errorf("the Opus tier = %q, want claude-haiku-4-5, the only chat model", choice.models["opus"])
 	}
 }
