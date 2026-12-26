@@ -146,3 +146,21 @@ func TestAStandInObeysWhoMayUseItsAccountsAndNeverMovesToAnotherKindOfAccount(t 
 		})
 	}
 }
+
+func TestAProvidersOutageReportsItsLatestFailureEveryTime(t *testing.T) {
+	s := NewState()
+	at := time.Unix(1_700_000_000, 0)
+	for i := range 8 {
+		id := string(rune('a' + i))
+		last := at.Add(time.Duration(i) * time.Second)
+		p := &pause{provider: claudeExt, until: last.Add(time.Minute), reason: &llm.Error{Code: llm.CodeUpstream, Status: 500 + i}}
+		p.failing.add(id, p.reason, last)
+		s.pauses[id] = p
+	}
+	for range 50 {
+		out := s.Outages(at)
+		if len(out) != 1 || out[0].Status != 507 || !out[0].LastFailed.Equal(at.Add(7*time.Second)) || !out[0].Since.Equal(at) || len(out[0].Accounts) != 8 {
+			t.Fatalf("outages %+v, want one since the first failure that reports the last", out)
+		}
+	}
+}
