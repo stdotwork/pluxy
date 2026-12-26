@@ -91,8 +91,10 @@ the scope of the error they return (`sdk/statuserror.go`):
   ([Dropped connections](../reference/protocol.md#dropped-connections)). So after a change of network
   the conversation keeps its prompt cache and the account is not rested. When that send cannot
   connect either, the request may move on. Once it has connected, a failure without an answer does
-  not move the request to another account. An answer such as a 429 or 503 still does, and a model
-  pool still goes to its next member.
+  not move the request to another account. An answer such as a 429 or 503 still does.
+- A model request whose connection was lost when the upstream may have run it (`connection_lost`)
+  ends there: no other account, stand-in or pool member gets it, so it is never paid for twice. A
+  token count, which costs nothing, still moves on.
 - Any other 5xx is not retried, because the upstream may have run the request and billed for it.
 - A 401 on a sign-in account first renews the credential and retries once.
 - A prompt over the model's context window fails that request alone and blocks nothing.

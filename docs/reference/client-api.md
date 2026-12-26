@@ -119,6 +119,12 @@ account](../user/accounts.md#who-may-use-an-account)). It never holds an upstrea
 | The same, with `routing.quota_response_mode=retryable` | A plain 429 with `Retry-After` and `X-Should-Retry: true` |
 | Every account waits, and the first to come back waits because the provider failed (a 5xx, a timeout, no connection) | 503 `model_cooldown` with `Retry-After`; the message ends with the last error |
 | The provider is paused after repeated failures | 503 `provider_paused` with `Retry-After` |
+| The connection to the provider was lost before it answered, and it may have run the request | 503 `connection_lost` with `X-Should-Retry: false`: trying again may be paid for twice |
+| The connection was lost and the provider did not run the request | pluxy sends it again itself. When that cannot connect either, 503 without `X-Should-Retry: false`: trying again is safe |
+
+On Linux pluxy can tell these two apart. On macOS and Windows it can only for a long request that was
+cut off while it was being sent, so there the first request after sleep or a change of network may end
+as `connection_lost`. Send it again yourself when paying twice does not matter.
 
 With a usage-limit reply, Codex clients also get `X-Codex-*` limit headers and Anthropic clients
 `anthropic-ratelimit-unified-*` headers, so the tool can show its own usage-limit message. A successful

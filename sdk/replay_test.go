@@ -364,8 +364,14 @@ func TestRequestTheServerMayHaveRunIsNotSentAgain(t *testing.T) {
 					} else {
 						s.Start()
 					}
-					if _, err := send(opCtx(protocol.OpGenerate, ""), s.client(t, 1), s.URL, body); err == nil || Retryable(err) || s.sent() != 1 {
-						t.Errorf("error %v, %d sends; want one failed send that is not retryable", err, s.sent())
+					ctx := context.WithValue(opCtx(protocol.OpGenerate, ""), timeoutRecordKey{}, &timeoutRecord{})
+					_, err := send(ctx, s.client(t, 1), s.URL, body)
+					if err == nil || Retryable(err) || s.sent() != 1 {
+						t.Fatalf("error %v, %d sends; want one failed send that is not retryable", err, s.sent())
+					}
+					e := retrySafeTimeout(ctx, &llm.Error{Code: llm.CodeUnavailable, Message: "upstream unreachable: " + err.Error()})
+					if e.ProviderCode != llm.ProviderConnectionLost || !strings.HasPrefix(e.Message, connectionLostWhy) {
+						t.Errorf("reported as %+v, want %s", e, llm.ProviderConnectionLost)
 					}
 				})
 			}

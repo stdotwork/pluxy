@@ -10,6 +10,11 @@ import (
 // status 400 or in a stream.
 const ProviderContextLengthExceeded = "context_length_exceeded"
 
+// ProviderConnectionLost is the provider code of an error that says the connection to the provider
+// was lost before it answered a request it may have run. Core does not send the request again, and
+// tells the client not to.
+const ProviderConnectionLost = "connection_lost"
+
 var contextOverflowMessages = []string{
 	"exceed context limit",
 	"this model's maximum context length is",

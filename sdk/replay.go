@@ -85,14 +85,17 @@ func (t replayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return body.check(b, req.ContentLength), err
 	}
 	resp, err := t.next.RoundTrip(first)
-	if err == nil || replied.Load() || body.failed.Load() || req.Context().Err() != nil || !connectionFailed(err, wroteHeaders.Load()) {
+	conn := took.Load()
+	if err == nil || conn == nil || body.failed.Load() || req.Context().Err() != nil || !connectionFailed(err, wroteHeaders.Load()) {
 		return resp, err
 	}
-	conn := took.Load()
-	if conn == nil || !conn.gotNothing() && !(conn.idle && body.cutShort(req.ContentLength)) {
-		return nil, err
+	if !replied.Load() && (conn.gotNothing() || conn.idle && body.cutShort(req.ContentLength)) {
+		return t.sendAgain(req, err)
 	}
-	return t.sendAgain(req, err)
+	if !connectionTimedOut(err) {
+		timeoutRecordFrom(req.Context()).markAnswerLost()
+	}
+	return nil, err
 }
 
 func (t replayTransport) sendAgain(req *http.Request, firstErr error) (*http.Response, error) {
@@ -103,8 +106,9 @@ func (t replayTransport) sendAgain(req *http.Request, firstErr error) (*http.Res
 	case errors.Is(err, errNotSentAgain):
 		return nil, firstErr
 	case !connected:
-		return nil, neverSentError{fmt.Errorf("%v; no new connection to send the request again: %w", firstErr, err)}
+		return nil, neverSentError{fmt.Errorf("%v; no new connection to send the request again: %w; the provider did not run it, so trying again is safe", firstErr, err)}
 	}
+	timeoutRecordFrom(req.Context()).markAnswerLost()
 	return nil, fmt.Errorf("%v; sent again on a new connection: %v", firstErr, err)
 }
 

@@ -1562,8 +1562,20 @@ func (s *Stream) ended() bool {
 	return s.broken || s.seq.Done()
 }
 
+const connectionLostWhy = "the connection to the provider was lost before it answered; the provider may have run the request, so pluxy did not try again, and trying again may be paid for twice: "
+
 func retrySafeTimeout(ctx context.Context, e *llm.Error) *llm.Error {
-	if e == nil || e.Code == llm.CodeCancelled || !timeoutRecordFrom(ctx).wasCut() {
+	record := timeoutRecordFrom(ctx)
+	if e == nil || e.Code == llm.CodeCancelled {
+		return e
+	}
+	if record.lostAnswer() && e.Code == llm.CodeUnavailable && !e.Retryable && e.ProviderCode == "" {
+		lost := *e
+		lost.ProviderCode = llm.ProviderConnectionLost
+		lost.Message = connectionLostWhy + strings.TrimPrefix(e.Message, "upstream unreachable: ")
+		return &lost
+	}
+	if !record.wasCut() {
 		return e
 	}
 	marked := *e

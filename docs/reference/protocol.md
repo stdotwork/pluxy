@@ -290,9 +290,12 @@ any reply byte and the upstream cannot have run the first send.
   request took the connection (`sdk.NewClient`), as after a change of network, or when the server had
   closed an idle connection. On every system, an idle connection failed before the whole body had
   been handed over to send.
-- **Without that evidence it is not sent again.** The request fails and is not `retryable`: the
-  upstream may have run it, and billed it. macOS and Windows do not say what was acknowledged, so a
-  short request on a connection that died while idle fails there.
+- **Without that evidence it is not sent again**, since the upstream may have run it, and billed it.
+  The request fails as `unavailable`, not `retryable`, with `provider_code` `connection_lost`. Core
+  then tries no other account or pool member, and tells the client not to retry. The SDK sets the
+  code itself, on an error the handler returns without one.
+- **macOS and Windows do not say what was acknowledged.** So a short request on a connection that
+  died while idle, as after sleep or a change of network, is sent again on Linux and fails there.
 - **One doubt is left**: an upstream that received the request while every acknowledgement of it was
   lost. So once the second send has a connection, no connection error or timeout of the request is
   reported `retryable`. An answer to it, such as a 429, is reported as usual.

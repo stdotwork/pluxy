@@ -461,6 +461,9 @@ func (s *search) attempt(t target) *llm.Event {
 	if endpointFailure(last) {
 		s.perProvider[a.upstreamKey()]++
 	}
+	if last.ProviderCode == llm.ProviderConnectionLost && !c.req.ReadOnly {
+		return &ev
+	}
 	if !retrySafe(last) && !c.searchGoesOn(last) && !(c.standIn && endpointFailure(last)) {
 		if !c.memberMovesOn(t, last, s.tried) {
 			return &ev
