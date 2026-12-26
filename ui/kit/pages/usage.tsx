@@ -1,12 +1,12 @@
 import { useLayoutEffect, useRef } from "preact/hooks";
-import type { Account, ClientKey, UsageSummary } from "../api";
+import type { Account, Device, UsageSummary } from "../api";
 import { Button, Empty, LinkButton, SegmentedControl, Skeleton } from "../base";
 import { OTHER_COLOUR, type Series, StackedBars } from "../charts";
 import { Slot } from "../extensions/slot";
 import { Icon } from "../icons";
 import { Phases, timeTaken, useNaming } from "../parts";
 import { usePrivacy } from "../privacy";
-import { usePageRefresh } from "../refresh";
+import { usePageRefresh, useSaidInHeader } from "../refresh";
 import { strings } from "../strings";
 import { dateText, daysFrom, formatTime, hourRange } from "../time";
 import { type Loaded, PageHead, useKit, useLoad, usePoll } from "../ui";
@@ -28,6 +28,7 @@ import { Spending } from "./spending";
 import { pageTitle } from "./titles";
 import { UsageBreakdown } from "./usageBreakdown";
 import { UsageMovers, UsagePaid, UsageWeek } from "./usageCards";
+import { ComputerFilter, delayedComputers, UsageDelay, useLocalComputer } from "./usageComputers";
 import { UsageHistory } from "./usageHistory";
 import {
   axisFigure,
@@ -85,6 +86,9 @@ const t = strings("usage", {
   before90d: "13 weeks earlier",
   beforeDay: "the day before",
   none: "No requests {when}.",
+  notReported: "No requests reported {when}.",
+  unknown: "Could not check computer connections. Refresh to try again.",
+  checkLocal: "Check Usage on the computer that handled the request.",
   noneText: "Send a request through pluxy to see token counts and costs here.",
   noneMatch: "No request {when} fits these filters.",
   noneMatchText: "Clear the filters, or look at a longer time.",
@@ -237,6 +241,8 @@ function UsageFacts({ u, missing: before }: { u: UsageSummary; missing?: string 
 const OTHERS = "";
 
 function UsageBody(props: {
+  linked: boolean;
+  here?: string;
   accounts?: Account[];
   read: UsageRead;
   view: UsageView;
@@ -256,9 +262,10 @@ function UsageBody(props: {
     by,
     chart.series.map((s) => ({ id: s.id, name: nameOf.unmasked(by, s.id, s.label) })),
   );
+  const restId = by === "device" && !chart.rest?.folded ? (props.here ?? OTHERS) : OTHERS;
   const series: Series[] = [
     ...named.map((s) => ({ id: s.id, name: s.name, colour: colourOf(s.id) })),
-    ...(chart.rest ? [{ id: OTHERS, name: restName(by, chart.rest.folded), colour: OTHER_COLOUR }] : []),
+    ...(chart.rest ? [{ id: restId, name: restName(by, chart.rest.folded), colour: OTHER_COLOUR }] : []),
   ];
   const now = Date.now();
   const hrefOf = (column: number, id?: string) =>
@@ -290,7 +297,7 @@ function UsageBody(props: {
   });
   const words = { measure: measureName(measure), by: lower(kindName(by)) };
   const beforeName = beforeOf(range);
-  const devices = groupsOf(u, "device").length > 0 || by === "device";
+  const devices = props.linked || groupsOf(u, "device").length > 0 || by === "device";
   const hotspot = measure === "failed" || measure === "requests" ? hotspotOf(u) : undefined;
   const same = { ...read, view: { ...read.view, measure } };
   return (
@@ -335,6 +342,7 @@ function UsageBody(props: {
       </section>
       {!read.view.day && <UsagePace accounts={props.accounts} groups={u.accounts} nameOf={nameOf} />}
       <UsageBreakdown
+        here={props.here}
         key={by}
         read={same}
         measure={measure}
@@ -396,7 +404,9 @@ function DayStepper(props: { view: UsageView; onView: (view: UsageView) => void 
 function UsageFilters(props: {
   view: UsageView;
   read?: UsageRead;
-  keys?: ClientKey[];
+  devices: readonly Device[];
+  here?: string;
+  showingDelay: boolean;
   nameOf: NameOf;
   onView: (view: UsageView) => void;
 }) {
@@ -405,8 +415,10 @@ function UsageFilters(props: {
   const box = useRef<HTMLDivElement>(null);
   const count = useRef(picked.length);
   useLayoutEffect(() => {
-    if (picked.length > count.current)
+    if (picked.length > count.current) {
+      box.current?.scrollIntoView({ block: "nearest" });
       box.current?.querySelector<HTMLElement>(".filter-chip:last-of-type")?.focus({ preventScroll: true });
+    }
     count.current = picked.length;
   }, [picked.length]);
   return (
@@ -440,6 +452,15 @@ function UsageFilters(props: {
           />
         );
       })}
+      {!(view.picks.device && props.showingDelay) && (
+        <ComputerFilter
+          here={props.here}
+          devices={props.devices}
+          selected={view.picks.device}
+          nameOf={nameOf}
+          onPick={(id) => onView(withPick(view, "device", id))}
+        />
+      )}
       {picked.length > 0 && props.read && (
         <LinkButton
           size="small"
@@ -459,15 +480,20 @@ export function UsagePage() {
   usePageRefresh();
   const [address, setAddress] = useAddressQuery("usage");
   const view = viewOf(address);
-  const usage = useUsage(view);
   const accounts = useLoad("accounts", api.accounts);
   usePoll(accounts.reload, 60_000);
   const keys = useLoad("keys", api.clientKeys);
   const devices = useLoad("devices", api.devices);
+  const usage = useUsage(view, devices.reload);
+  const devicesInHeader = useSaidInHeader(["devices"]);
+  const here = useLocalComputer(
+    !!devices.data?.devices.length || !!view.picks.device || view.by === "device",
+  );
   const naming = useNaming(accounts.data?.accounts);
   const p = usePrivacy();
   const computers = new Map(devices.data?.devices.map((d) => [d.id, d.name]));
-  for (const g of usage.read?.now.devices ?? []) if (g.label) computers.set(g.name, g.label);
+  for (const g of usage.read?.now.devices ?? [])
+    if (g.label && !computers.has(g.name)) computers.set(g.name, g.label);
   const computerNames = shownNames(
     [...computers].map(([id, name]) => ({ id, name })),
     p,
@@ -477,7 +503,8 @@ export function UsagePage() {
     keys: keys.data?.keys,
     account: naming.byId,
     mask: p.id,
-    device: (id, stored) => computerNames.get(id) ?? (p.id(stored) || id),
+    device: (id, stored) =>
+      id === here ? restName("device") : (computerNames.get(id) ?? p.id(stored || id)),
     computerOf: (key) => computerNames.get(keyComputers?.get(key) ?? ""),
   });
   const { read } = usage;
@@ -517,10 +544,26 @@ export function UsagePage() {
     );
   const picked = Object.values(view.picks).some(Boolean);
   const when = whenOf(view);
+  const linked = devices.phase === "ready" ? (devices.data?.devices ?? []) : [];
+  const current = read && isShown && !failed;
+  const delayed = current ? delayedComputers(linked, read) : [];
+  const unknown =
+    current &&
+    devices.phase === "failed" &&
+    !devicesInHeader &&
+    (devices.data?.devices.length || read.now.devices?.length || view.picks.device);
   return (
     <div class="activity usage" data-part="activity">
       {head}
-      <UsageFilters view={view} read={read} nameOf={nameOf} onView={onView} />
+      <UsageFilters
+        here={here}
+        view={view}
+        read={read}
+        devices={linked}
+        showingDelay={delayed.length > 0}
+        nameOf={nameOf}
+        onView={onView}
+      />
       <p class="usage-figures sr-only" aria-live="polite">
         {read?.now.enabled ? figuresOf(read.now, timeTaken) : ""}
       </p>
@@ -531,6 +574,13 @@ export function UsagePage() {
         </div>
       ) : (
         <div class="usage-body" data-old={read && !isShown && !failed ? "" : undefined}>
+          {unknown ? (
+            <p class="usage-soft" role="status">
+              {t("unknown")}
+            </p>
+          ) : (
+            <UsageDelay delayed={delayed} nameOf={nameOf} />
+          )}
           <Phases
             load={load}
             loading={t("loading")}
@@ -539,10 +589,10 @@ export function UsagePage() {
             empty={
               <Empty
                 icon="usage"
-                question={t(picked ? "noneMatch" : "none", { when })}
-                sentence={t(picked ? "noneMatchText" : "noneText")}
+                question={t(delayed.length ? "notReported" : picked ? "noneMatch" : "none", { when })}
+                sentence={t(delayed.length ? "checkLocal" : picked ? "noneMatchText" : "noneText")}
                 actions={
-                  picked ? (
+                  delayed.length && !picked ? undefined : picked ? (
                     <Button size="small" onClick={() => onView({ ...view, picks: {} })}>
                       {t("clear")}
                     </Button>
@@ -557,6 +607,8 @@ export function UsagePage() {
           >
             {(data) => (
               <UsageBody
+                here={here}
+                linked={linked.length > 0}
                 accounts={accounts.data?.accounts}
                 read={data}
                 view={view}

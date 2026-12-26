@@ -50,8 +50,18 @@ export const restName = (by: Picked, folded = 0): string => {
 
 type Mask = (name: string) => string;
 
-export const usageKeyName = (id: string, keys?: ClientKey[], label?: string, mask?: Mask): string =>
-  keyName(id, keys, label, mask) ?? t(keys ? "keyElsewhere" : "keyUnread", { id: id.slice(0, 6) });
+export function usageKeyName(
+  id: string,
+  keys?: ClientKey[],
+  label?: string,
+  mask?: Mask,
+  computer?: string,
+): string {
+  const name =
+    keyName(id, keys, label, mask) ??
+    t(keys && !computer ? "keyElsewhere" : "keyUnread", { id: id.slice(0, 6) });
+  return computer ? t("onComputer", { name, computer }) : name;
+}
 
 type Naming = (by: Picked, id: string, label?: string) => string;
 
@@ -71,11 +81,7 @@ export function namesOf(input: {
     (by, id, label) => {
       if (by === "provider") return providerName(id);
       if (by === "account") return input.account(id, label);
-      if (by === "key") {
-        const name = usageKeyName(id, input.keys, label, mask);
-        const computer = mask && input.computerOf?.(id);
-        return computer ? t("onComputer", { name, computer }) : name;
-      }
+      if (by === "key") return usageKeyName(id, input.keys, label, mask, mask && input.computerOf?.(id));
       return by === "device" ? input.device(id, label) : id;
     };
   return Object.assign(naming(input.mask), { unmasked: naming() });

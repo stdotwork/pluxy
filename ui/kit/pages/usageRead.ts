@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
-import { problem, type UsageSummary } from "../api";
+import { DEVICES_CHANGED, problem, type UsageSummary } from "../api";
 import { useNewestRead, useRefreshSource } from "../refresh";
 import { useCoreEvents, useKit, usePoll } from "../ui";
 import { queriesOf, readKey, spanOf, type UsageSpan, type UsageView } from "./usageView";
@@ -25,7 +25,7 @@ export interface UsageLoaded extends State {
   reload: () => void;
 }
 
-export function useUsage(view: UsageView): UsageLoaded {
+export function useUsage(view: UsageView, reloadDevices?: () => void): UsageLoaded {
   const { api, unauthorized } = useKit();
   const [state, setState] = useState<State>({});
   const [loading, setLoading] = useState(true);
@@ -61,11 +61,22 @@ export function useUsage(view: UsageView): UsageLoaded {
     setState({ read: { key, view: asked, span, now: body, before: then }, at: Date.now() });
     return true;
   };
+  const due = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // The home emits devices.changed both on reconnect and as batches of reports arrive.
+  const changed = useRef(false);
   const load = useCallback(async (): Promise<boolean> => {
+    if (changed.current) {
+      changed.current = false;
+      reloadDevices?.();
+      // Late reports can also change the comparison period.
+      compared.current = undefined;
+      clearTimeout(due.current);
+      due.current = undefined;
+    }
     const ok = await newest.start(read);
     answered(ok);
     return ok;
-  }, [api, unauthorized, newest]);
+  }, [api, unauthorized, newest, reloadDevices]);
   const answered = useRefreshSource("usage", load);
   const key = readKey(view);
   useEffect(() => {
@@ -73,14 +84,25 @@ export function useUsage(view: UsageView): UsageLoaded {
     return newest.drop;
   }, [key]);
   usePoll(load, 60_000);
-  const due = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(() => () => clearTimeout(due.current), []);
-  useCoreEvents(["request.finished"], (signal) => {
-    if (signal.kind !== "event" || due.current !== undefined || document.visibilityState !== "visible")
-      return;
+  useEffect(() => {
+    const shown = () => {
+      if (changed.current && document.visibilityState === "visible") void load();
+    };
+    if (reloadDevices) document.addEventListener("visibilitychange", shown);
+    return () => {
+      document.removeEventListener("visibilitychange", shown);
+      clearTimeout(due.current);
+    };
+  }, [load, reloadDevices]);
+  useCoreEvents(reloadDevices ? ["request.finished", DEVICES_CHANGED] : ["request.finished"], (signal) => {
+    if (signal.kind === "resync" || signal.event.type === DEVICES_CHANGED) {
+      if (!reloadDevices) return;
+      changed.current = true;
+    }
+    if (due.current !== undefined || document.visibilityState !== "visible") return;
     due.current = setTimeout(() => {
       due.current = undefined;
-      void load();
+      if (!changed.current || document.visibilityState === "visible") void load();
     }, USAGE_AFTER_MS);
   });
   const reload = useCallback(() => {

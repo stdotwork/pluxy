@@ -42,6 +42,35 @@
     gap: calc(var(--s) * 6);
   }
 
+  .usage-filter .filter-menu {
+    display: block;
+  }
+
+  .usage-delay {
+    font-size: var(--px-font-size-mono);
+    overflow-wrap: anywhere;
+    margin: 0;
+  }
+
+  .usage-delay details p {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 calc(var(--s) * 2);
+    padding-top: calc(var(--s) * 2);
+  }
+
+  .usage-delay a {
+    color: inherit;
+    font-weight: var(--px-font-weight-medium);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .usage-delay summary {
+    cursor: pointer;
+  }
+
   .usage-driver {
     display: grid;
     gap: calc(var(--s) * 2);
