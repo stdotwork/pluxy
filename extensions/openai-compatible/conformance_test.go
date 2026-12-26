@@ -11,13 +11,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 	"github.com/stdotwork/pluxy/sdk/wirecase/wirecasetest"
 )
 
 func TestConformance(t *testing.T) {
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	up := newScenarioUpstream(t)
 	conformance.Run(t, conformance.Target{
 		Manifest: manifest,

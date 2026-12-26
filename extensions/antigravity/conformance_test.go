@@ -8,12 +8,13 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/extensions/antigravity/agtest"
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func TestConformance(t *testing.T) {
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	conformance.Run(t, conformance.Target{
 		Manifest:     manifest,
 		Prepare:      prepare,

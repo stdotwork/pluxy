@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/internal/host"
-	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 	"github.com/stdotwork/pluxy/sdk/wirecase/wirecasetest"
@@ -43,7 +43,7 @@ func TestStreamFailureKeepsUsage(t *testing.T) {
 	})))
 	t.Cleanup(up.Close)
 
-	ext, err := host.Start(conformance.BuildExtension(t, "pluxy-extension.json", "."), host.Options{Log: testLog{t}})
+	ext, err := host.Start(exttest.Local(t), host.Options{Log: testLog{t}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -127,7 +128,7 @@ func TestCountTokensUserAgent(t *testing.T) {
 }
 
 func TestGenerateUserAgentAndAccountHeaders(t *testing.T) {
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	ext := conformance.NewCore().Start(t, manifest, nil)
 	up := newUserAgentUpstream(t)
 

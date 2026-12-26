@@ -7,12 +7,13 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/extensions/xai/xaitest"
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func TestConformance(t *testing.T) {
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	t.Run("api_key", func(t *testing.T) {
 		conformance.Run(t, conformance.Target{Manifest: manifest, Prepare: prepare(false), PrepareLogin: prepareLogin, PrepareLease: prepareLease(false)})
 	})

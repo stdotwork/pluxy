@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -37,7 +38,7 @@ func at(unix int64) string { return strings.TrimPrefix(resetsText(unix, fetchedA
 
 func newHarness(t *testing.T) *harness {
 	t.Helper()
-	h := &harness{t: t, core: conformance.NewCore(), manifest: conformance.BuildExtension(t, "pluxy-extension.json", ".")}
+	h := &harness{t: t, core: conformance.NewCore(), manifest: exttest.Local(t)}
 	h.core.Answer = h.answer
 	return h
 }

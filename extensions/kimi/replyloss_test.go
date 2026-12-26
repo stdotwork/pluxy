@@ -10,8 +10,8 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/extensions/kimi/kimitest"
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/internal/host"
-	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
@@ -35,7 +35,7 @@ func (b *syncBuffer) String() string {
 }
 
 func TestNonStreamNamelessToolCallLogged(t *testing.T) {
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 
 	run := func(t *testing.T, replyBody string) ([]llm.Event, string) {
 		t.Helper()
@@ -104,7 +104,7 @@ func TestNonStreamNamelessToolCallLogged(t *testing.T) {
 }
 
 func TestNonStreamResponsesReplyLossLogged(t *testing.T) {
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 
 	run := func(t *testing.T, replyBody string) ([]llm.Event, string, string) {
 		t.Helper()

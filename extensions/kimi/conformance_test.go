@@ -7,12 +7,13 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/extensions/kimi/kimitest"
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func TestConformance(t *testing.T) {
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	for _, apiKey := range []bool{false, true} {
 		name := "login"
 		if apiKey {
