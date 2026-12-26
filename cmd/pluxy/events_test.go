@@ -209,3 +209,27 @@ func TestNotificationsNamesEachPackageByItsTitle(t *testing.T) {
 		t.Fatalf("exit %d, stdout:\n%s\nwant:\n%s", code, out, want)
 	}
 }
+
+func TestEventsReadyAndLimitedProjection(t *testing.T) {
+	srv := eventsServer(t, eventsReady+packageEvent(1, `{"id":"one","extra":1}`)+packageEvent(2, `{"id":"two"}`), nil)
+	out, errOut, code := runWithTerminals(srv, false, false, nil, "events", "--json", "--ready", "--limit", "1", "--fields", "type,data.id,data.optional,lost")
+	want := `{"id":0,"type":"ready","at":"2026-12-01T10:00:00Z"}
+{"data":{"id":"one"},"type":"package.changed"}
+`
+	if code != exitOK || out != want || errOut != "" {
+		t.Errorf("exit %d: %q, %q", code, out, errOut)
+	}
+}
+
+func TestEventsFieldsOnDisconnect(t *testing.T) {
+	srv := eventsServer(t, eventsReady+packageEvent(1, `{"id":9007199254740993,"extra":"private"}`), nil)
+	out, _, code := runWithTerminals(srv, false, false, nil, "events", "--json", "--fields", "data.id")
+	if code != exitFailed || out != `{"data":{"id":9007199254740993}}`+"\n" {
+		t.Errorf("exit %d: %q", code, out)
+	}
+	for _, args := range [][]string{{"--limit", "-1"}, {"--ready"}, {"--json", "--fields", "model"}} {
+		if _, _, code := runWithTerminals(srv, false, false, nil, append([]string{"events"}, args...)...); code != exitUsage {
+			t.Errorf("%v: exit %d", args, code)
+		}
+	}
+}

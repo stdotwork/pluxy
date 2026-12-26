@@ -266,7 +266,7 @@ func TestQuotaStreamUsageAndRevocation(t *testing.T) {
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "GET", srv.URL+QuotaPath+"?usage=today", nil)
 	req.Header.Set("Authorization", "Bearer "+quotaTestQuotaKey)
-	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("Accept", "Text/Event-Stream")
 	res, err := srv.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
