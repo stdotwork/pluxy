@@ -200,6 +200,11 @@
   }
 
   .usage-card > header > p,
+  .usage-quiet {
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+  }
+
   a.usage-quiet {
     display: inline-flex;
     align-items: center;
@@ -216,11 +221,6 @@
     text-decoration: underline;
     text-underline-offset: 3px;
     cursor: pointer;
-  }
-
-  .usage-quiet {
-    color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-small);
   }
 
   .usage-movers,
