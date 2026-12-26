@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { goTo, openPanel, pageTitle, signIn, useCore } from "./support";
+import { goTo, openPanel, openSomethingElse, pageTitle, signIn, useCore } from "./support";
 
 test.setTimeout(300_000);
 const core = useCore();
@@ -20,6 +20,7 @@ const showExample = (page: Page, name: string) => examples(page).getByText(name,
 
 async function openAnotherTool(page: Page) {
   await goTo(page, "Tools");
+  await openSomethingElse(page);
   await page.locator('a[href="#/tools/other"]').first().click();
   await expect(page.getByRole("heading", { level: 1, name: "Another tool" })).toBeVisible();
 }

@@ -28,11 +28,6 @@
 
   .tools .tools-list,
   .tools .tools-section.card,
-  .tools-more {
-    display: grid;
-    gap: calc(var(--s) * 5);
-  }
-
   .tools-another {
     --under-card: var(--px-color-card);
     display: grid;
@@ -43,6 +38,11 @@
     background: var(--px-color-card);
     box-shadow: var(--px-shadow-card);
     min-width: 0;
+  }
+
+  .tools-more {
+    display: grid;
+    gap: calc(var(--s) * 5);
   }
 
   .tools-list {
