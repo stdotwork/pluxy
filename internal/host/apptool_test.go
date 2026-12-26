@@ -1235,10 +1235,14 @@ func TestAppToolRealPrograms(t *testing.T) {
 			ProgramSHA256: hex.EncodeToString(sum[:]),
 			App:           parsed.App,
 			Home:          homeDir,
+			Folders:       []string{},
 			Data:          t.TempDir(),
 			Log:           io.Discard,
 		}, homeDir
 	}
+
+	t.Setenv(toolenv.CodexHome, t.TempDir())
+	t.Setenv(toolenv.ClaudeConfigDir, t.TempDir())
 
 	t.Run("codex-setup", func(t *testing.T) {
 		tool, homeDir := loadRealTool(t, "codex", "codex-setup")

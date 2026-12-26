@@ -24,6 +24,7 @@ import { MARKER_FILE, PROFILE_FILE } from "./admission";
 import { bundledScenario } from "./bundled-steps";
 import { Launch, type Step } from "./launch";
 import { TOOL_SESSIONS, toolSession } from "./platform-tools";
+import { createWindowsProfile } from "./profile";
 import { DISPOSABLE_RUNNER, onDisposableRunner } from "./runner";
 import { SESSIONS, selectShard } from "./shards";
 import { CORE_FLAGS, expected, LIVE_MS, liveProblems } from "./tray-lines";
@@ -138,9 +139,7 @@ function makeProfile(id = identifier): Profile {
   const local = process.env.LOCALAPPDATA as string;
   const dir = join(appdata, id);
   const webview = join(local, id);
-  if (existsSync(dir))
-    throw new Error(`${dir} exists: this is not a fresh runner, and the test would write over it`);
-  mkdirSync(dir, { recursive: true });
+  createWindowsProfile(dir, webview);
   return {
     env: { ...process.env, PLUXY_TAILSCALE: join(dir, "no-tailscale") },
     dir,

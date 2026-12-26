@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { lstatSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 export function makeProfile(root: string, runtime = join(root, "runtime")) {
@@ -27,4 +27,12 @@ export function makeProfile(root: string, runtime = join(root, "runtime")) {
     APPIMAGE_EXTRACT_AND_RUN: "1",
   };
   return { dirs, env };
+}
+
+export function createWindowsProfile(dir: string, webview: string) {
+  for (const path of [dir, webview]) {
+    if (lstatSync(path, { throwIfNoEntry: false }))
+      throw new Error(`${path} exists: this is not a fresh runner, and the test would write over it`);
+  }
+  mkdirSync(dir, { recursive: true });
 }
