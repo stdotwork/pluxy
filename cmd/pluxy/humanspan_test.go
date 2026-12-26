@@ -20,8 +20,8 @@ func TestHumanSpanMatchesThePanelCountdown(t *testing.T) {
 		23*time.Hour + 59*time.Minute + 30*time.Second: "1 day",
 		25 * time.Hour: "1 day 1 hour",
 		6*24*time.Hour + 3*time.Hour + 18*time.Minute: "6 days 4 hours",
-		7 * 24 * time.Hour:                            "7 days",
-		48*time.Hour + 2*time.Hour:                    "2 days 2 hours",
+		7 * 24 * time.Hour:         "7 days",
+		48*time.Hour + 2*time.Hour: "2 days 2 hours",
 	} {
 		if got := humanSpan(d); got != want {
 			t.Errorf("humanSpan(%v) = %q, want %q", d, got, want)
