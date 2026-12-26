@@ -290,8 +290,8 @@ A 1-hour cache costs more to write. An account that is on extra usage gets `5m` 
 }
 ```
 
-`catalogue_refresh: false` stops the daily download of the models.dev catalogue, which has context
-sizes and prices.
+`catalogue_refresh: false` stops the download of the models.dev catalogue, which has context sizes and
+prices. pluxy downloads it once a day, and every hour while a model in use has no price there yet.
 
 ## `extension_pages`
 

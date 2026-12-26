@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 )
 
 type numberedSource struct {
@@ -120,3 +121,43 @@ func TestRefreshWaitingForARunningOneStopsWhenItsContextEnds(t *testing.T) {
 		}
 	})
 }
+
+func TestAModelWithoutAPriceIsLookedUpAgainWithinTheHour(t *testing.T) {
+	models := `"gpt-old":{"cost":{"input":1,"output":2}}`
+	src := roundTrip(func(req *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{}, Request: req,
+			Body: io.NopCloser(strings.NewReader(`{"openai":{"models":{` + models + `}}}`))}, nil
+	})
+	cat := New(Options{StatePath: filepath.Join(t.TempDir(), "catalogue.json"), Client: &http.Client{Transport: src}})
+	refresh := func() {
+		t.Helper()
+		if err := cat.Refresh(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refresh()
+	inAnHour := func() bool { return cat.Stale(time.Now().Add(time.Hour)) }
+	if cat.PriceFor(openaiDecl, nil, "gpt-old"); inAnHour() {
+		t.Error("a priced model makes the catalogue stale before a day is over")
+	}
+	cat.PriceFor(openaiDecl, nil, "gpt-released-today")
+	if cat.Stale(time.Now()) || !inAnHour() {
+		t.Errorf("stale now %v, in an hour %v; want only in an hour", cat.Stale(time.Now()), inAnHour())
+	}
+	refresh()
+	if !inAnHour() {
+		t.Error("the model still has no price, but the catalogue waits a day")
+	}
+	models += `,"gpt-released-today":{"cost":{"input":3,"output":4}}`
+	refresh()
+	if inAnHour() {
+		t.Error("the model has its price, but the catalogue is still looked up every hour")
+	}
+	if p, ok := cat.PriceFor(openaiDecl, nil, "gpt-released-today"); !ok || p.Input != 3 {
+		t.Errorf("price = %+v, %v", p, ok)
+	}
+}
+
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }

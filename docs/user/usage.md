@@ -29,7 +29,8 @@ Amounts marked `≈` are worked out from token prices, not read from a bill.
 
 ## What requests cost
 
-pluxy prices each request with the models.dev catalogue, refreshed once a day:
+pluxy prices each request with the models.dev catalogue, refreshed once a day, and every hour while a model you
+use has no price there yet:
 
 - `COST` is what requests on API keys cost.
 - `SUB AT API PRICES` is what requests on subscriptions would have cost at the provider's API prices.
