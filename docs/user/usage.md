@@ -53,6 +53,9 @@ Set a shared limit on the [home](devices.md). The home adds recorded costs from 
 and sends a stop to them when it sees the limit reached. Requests still running, offline or waiting
 to sync can take you over the limit. Keep all the computers updated and check their model prices.
 
+Run `pluxy spending` to check what each limit has left and when it resets. For scripts,
+`pluxy spending --json` includes the revision needed to [replace the limits](../reference/management-api.md#spend-limits).
+
 ## What requests cost
 
 pluxy prices each request with the models.dev catalogue, refreshed once a day:

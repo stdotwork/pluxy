@@ -43,6 +43,10 @@ failing or a particular linked computer going offline for five minutes.
 requests per client key in the last five minutes. Both use the [recent requests](usage.md)
 pluxy still has. Missing prices and discarded requests can make those totals too low.
 
+Run `pluxy alerts` to check each rule and the last delivery failure, or `pluxy alerts test` to
+test the saved address. For scripts, `pluxy alerts --json` includes the revision needed to
+[replace the rules](../reference/management-api.md#alerts).
+
 For daily or monthly [spend limits](usage.md#spend-limits), open **Usage**. Those alerts go to the same destinations.
 
 ## Find a setting
