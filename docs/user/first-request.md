@@ -34,7 +34,7 @@ pluxy model list
 pluxy key list
 ```
 
-Note the address after `answers at`, a model your account serves, and the ID of a client key. Client
+Note pluxy's address, a model your account serves, and the ID of a client key. Client
 keys are for requests like this one; the management key is only for the panel and `pluxy` commands.
 
 ## Send the request

@@ -45,6 +45,7 @@ type opts struct {
 	limit                                          int
 	last                                           optionalInt
 	yes, keepData, all, keep, undo                 bool
+	watch, details                                 bool
 	picks                                          stringSliceFlag
 	keyID                                          string
 	id                                             string
@@ -102,7 +103,11 @@ func init() {
 }
 
 var commands = []command{
-	{words: "status", routes: []string{"GET /status"}, summary: "core's state: config versions, extensions, build",
+	{words: "status", routes: []string{"GET /status"}, summary: "what needs you, what is left on every account and what runs now",
+		flags: func(fs *flag.FlagSet, o *opts) {
+			fs.BoolVar(&o.watch, "watch", false, "keep it on the screen and up to date, as pluxy alone does on a terminal")
+			fs.BoolVar(&o.details, "details", false, "show the versions, providers' processes, rules, hooks and routers instead")
+		},
 		run: runStatus},
 	{words: "reload", routes: []string{"POST /reload"}, summary: "reload the config file now",
 		run: runReload},
