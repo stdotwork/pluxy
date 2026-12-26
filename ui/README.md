@@ -48,6 +48,11 @@ follows are in [DESIGN.md](DESIGN.md).
 - Styles for the shell and Home go in `kit/first.css`, the base components' in `kit/last.css`, and all others
   in `kit/pages.css`, which loads later.
 - `panel/early.ts` asks for Home's data while the code still downloads. A read Home adds goes in its list too.
+- A request that finishes redraws only what it changed: keep state that follows requests in a small component
+  of its own (`WatchInUse`), and wrap what it cannot change in `Kept` (`kit/kept.tsx`), naming all it shows.
+- No CSS rule uses `:has()` on the page, its frame or its content: a row added anywhere would restyle all of
+  it. Set a mark on the root with `useRootMark` instead.
+- What moves for long moves by `transform` or `opacity`, as `kit/charts/travel.tsx` does.
 - `bun run budget` checks the sizes, in CI too.
 - `perf/measure.ts` holds the measurements: first load and page switches on a slow phone, and work per request.
 
