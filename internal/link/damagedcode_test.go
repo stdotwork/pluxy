@@ -125,6 +125,7 @@ func TestADamagedJoinCodeIsRefusedBeforeAnythingIsLookedUp(t *testing.T) {
 }
 
 func TestACodePastedAfterAPartOfItselfIsRefusedBeforeAnythingIsLookedUp(t *testing.T) {
+	t.Parallel()
 	network := &watchedNetwork{dials: refuseDial}
 	n := nodeOn(t, network)
 	for _, addresses := range []string{"my_nas.lan:9000", "office-server.lan:9000", "my_nas 192.168.1.99", "home.example.test https://home.example.test", "192.168.1.99 10.20.30.40"} {

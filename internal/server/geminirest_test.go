@@ -269,6 +269,7 @@ func TestGeminiRESTCreateIsNotSentToASecondAccountAfterATimeout(t *testing.T) {
 }
 
 func TestGeminiRESTRemembersTheAccountOfALongReply(t *testing.T) {
+	t.Parallel()
 	h, up, res := restHandler(t, map[string]string{"files/f1": "g2"})
 	up.pad = maxBoundReplyBytes
 	if w := googleRequest(h, http.MethodGet, "/v1beta/files/f1", ""); w.Code != http.StatusOK || w.Body.Len() <= maxBoundReplyBytes {

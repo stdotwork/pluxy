@@ -289,6 +289,7 @@ func TestUpstreamRefusalAfterARestartWaitsForTheBackoff(t *testing.T) {
 }
 
 func TestRenewalNoteIsKeptInMemoryWhileTheDiskIsFull(t *testing.T) {
+	t.Parallel()
 	c := &clock{t: time.Unix(1_900_000_000, 0)}
 	p := &rotatingProvider{spent: map[string]bool{}, accessIn: time.Hour, now: c.now, lose: 1}
 	dir := filepath.Join(t.TempDir(), "credentials")

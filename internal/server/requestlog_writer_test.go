@@ -178,6 +178,7 @@ func TestRequestLogWriteDoesNotWaitForTheDisk(t *testing.T) {
 }
 
 func TestRequestLogWaitReturnsOnceTheFolderIsTrimmed(t *testing.T) {
+	t.Parallel()
 	var trimmed atomic.Bool
 	l := &RequestLog{Dir: t.TempDir(), All: true, Redact: protocol.NewRedactor(), Trim: func() {
 		time.Sleep(50 * time.Millisecond)
@@ -191,6 +192,7 @@ func TestRequestLogWaitReturnsOnceTheFolderIsTrimmed(t *testing.T) {
 }
 
 func TestRequestLogWaitCoversEarlierGenerations(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	w := &LogWriter{}
 	release := make(chan struct{})
@@ -260,6 +262,7 @@ func TestRequestLogWriterSkipsAnEntryThatPanics(t *testing.T) {
 }
 
 func TestRequestLogWaitEndsWithItsContext(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{})
 	w := &LogWriter{}
 	l := &RequestLog{Dir: t.TempDir(), All: true, Redact: protocol.NewRedactor(), Writer: w, Trim: func() { <-release }}
