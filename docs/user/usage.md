@@ -52,13 +52,32 @@ Choose **Save limit**. The amount starts with priced requests still in the curre
 Daily limits reset at midnight UTC and monthly limits at midnight UTC on the first of the month.
 The reset time on the page is local. Edit the limit to change the amount or switch to **Warn**.
 
-These are estimates. Only requests with a known price count. Set missing prices below and keep usage
-recording on. A stop limit pauses paid requests on this computer if you turn recording off.
-A request can finish after the limit is reached.
+### What Stop reserves
 
-Set a shared limit on the [home](devices.md). The home adds recorded costs from linked computers
-and sends a stop to them when it sees the limit reached. Requests still running, offline or waiting
-to sync can take you over the limit. Keep all the computers updated and check their model prices.
+pluxy sets aside an estimate before sending a paid request. It checks both the account and the
+client key. In **Usage** or `pluxy spending`, **reserved** is money held for requests that have
+not settled. Each new request must fit after those holds and the recorded spend. When a reply
+reports usage, the recorded cost replaces the hold. A cancellation releases it. If a successful
+request never reports usage, or a device never gets to send its record, the estimate stays held
+until reset.
+
+For example, with $0.20 left, only two requests estimated at $0.10 each can start together.
+If they cost $0.002 each, $0.196 is available afterwards. If both cost $0.12, you go $0.04
+over. For requests started under the same limit, the overrun can be as large as the sum of
+the amounts by which actual costs exceed their reservations. There’s no fixed dollar maximum
+when a provider can charge for work it didn’t describe in advance.
+
+The estimate allows one input token per byte of the request and the requested maximum output
+per candidate, or 4,096 output tokens if omitted. pluxy uses the highest applicable cache rate.
+Web searches reserve the specified maximum number of calls or one if unspecified. Repeated
+tool calls, extra context from the provider and longer replies can cost more. Set an explicit
+output limit for tighter control. Stop refuses a paid request without a known model or tier
+price or when usage recording is off.
+
+Set a shared limit on the [home](devices.md). Once the rule has synced, the device needs the
+home’s approval before starting a covered request. Update all computers together and use the
+same prices on each one. Older devices and requests already underway when you add a limit
+can still incur charges without a reservation.
 
 Run `pluxy spending` to check what each limit has left and when it resets. For scripts,
 `pluxy spending --json` includes the revision needed to [replace the limits](../reference/management-api.md#spend-limits).
