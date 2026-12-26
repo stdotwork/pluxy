@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"errors"
@@ -34,6 +35,8 @@ func (f *eventTypesFlag) Set(v string) error {
 var eventsCommand = command{words: "events", routes: []string{"GET /events"},
 	summary: "follow core's events as they happen, until Ctrl-C",
 	flags: func(fs *flag.FlagSet, o *opts) {
+		fs.BoolVar(&o.eventReady, "ready", false, "with --json, print a ready event once core is listening")
+		fs.IntVar(&o.limit, "limit", 0, "stop after this many events, excluding ready (0 follows until interrupted)")
 		fs.Var(&o.eventTypes, "type", "only events of this `type`, such as package.changed (repeat the flag or separate types with commas; default: every type)")
 		fs.StringVar(&o.pkg, "package", "", "only events about this `package` (publisher/name), such as package.changed and package.log")
 	},
@@ -67,8 +70,42 @@ var notificationsCommand = command{words: "notifications", routes: []string{"GET
 	}}
 
 func runEvents(x *invocation) error {
-	err := x.client.EventsAbout(x.ctx, x.opts.eventTypes, x.opts.pkg, x.printEvent)
+	if x.opts.limit < 0 {
+		return usageError{"--limit must be 0 or greater"}
+	}
+	if x.opts.eventReady && !x.json {
+		return usageError{"--ready needs --json"}
+	}
+	if f := x.opts.eventFields; f != nil {
+		for _, p := range f.paths {
+			switch p[0] {
+			case "data":
+				continue
+			case "id", "type", "at", "lost":
+				if len(p) == 1 {
+					continue
+				}
+			}
+			return usageError{"--fields: events have id, type, at, lost and data (for example data.model)"}
+		}
+	}
+	done := errors.New("event limit reached")
+	count := 0
+	err := x.client.EventsAbout(x.ctx, x.opts.eventTypes, x.opts.pkg, func(ev management.Event) error {
+		if err := x.printEvent(ev); err != nil {
+			return err
+		}
+		if ev.Type != management.EventReady {
+			count++
+			if count == x.opts.limit {
+				return done
+			}
+		}
+		return nil
+	})
 	switch {
+	case err == done:
+		return nil
 	case x.ctx.Err() != nil:
 		return nil
 	case errors.Is(err, management.ErrEventsEnded):
@@ -78,7 +115,7 @@ func runEvents(x *invocation) error {
 }
 
 func (x *invocation) printEvent(ev management.Event) error {
-	if ev.Type == management.EventReady {
+	if ev.Type == management.EventReady && !x.opts.eventReady {
 		if !x.json {
 			x.eprintf("listening for events; Ctrl-C stops\n")
 		}
@@ -89,8 +126,22 @@ func (x *invocation) printEvent(ev management.Event) error {
 		if err != nil {
 			return err
 		}
-		x.printf("%s\n", b)
-		return nil
+		if f := x.opts.eventFields; f != nil && ev.Type != management.EventReady {
+			dec := json.NewDecoder(bytes.NewReader(b))
+			dec.UseNumber()
+			var doc map[string]any
+			if err := dec.Decode(&doc); err != nil {
+				return err
+			}
+			all := make([]int, len(f.paths))
+			for i := range all {
+				all[i] = i
+			}
+			sub, _ := f.project(doc, all, 0)
+			return json.NewEncoder(x.stdout).Encode(sub)
+		}
+		_, err = fmt.Fprintf(x.stdout, "%s\n", b)
+		return err
 	}
 	if ev.Lost > 0 {
 		x.eprintf("pluxy: %d events were dropped before this one because the reader fell behind; read the state again\n", ev.Lost)

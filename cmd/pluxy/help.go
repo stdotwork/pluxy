@@ -123,7 +123,7 @@ func help(w io.Writer, prefix string) {
 	fmt.Fprintln(w, "       pluxy [--json] [--verbose] [--config file | --url address --key key] <command>   (these flags also go after the command)")
 	fmt.Fprintln(w, "       pluxy version [--json]                         print the build's version, commit and build date")
 	fmt.Fprintln(w, "       pluxy completion <bash|zsh|fish|powershell>    print the script that completes pluxy in that shell")
-	fmt.Fprintln(w, "       pluxy mcp [--config file | --url address --key key]  serve pluxy's tools to a coding agent over MCP")
+	fmt.Fprintln(w, "       pluxy mcp [--allow-changes] [--config file | --url address --key key]  serve pluxy's tools to a coding agent over MCP")
 	if prefix == "" {
 		fmt.Fprintln(w)
 		fmt.Fprintln(w, "start here:")

@@ -62,6 +62,8 @@ type opts struct {
 	unverified                                     bool
 	sha256                                         digestFlag
 	eventTypes                                     eventTypesFlag
+	eventReady                                     bool
+	eventFields                                    *fieldFilter
 	kind, sdk                                      string
 	format                                         string
 	check, rollback                                bool

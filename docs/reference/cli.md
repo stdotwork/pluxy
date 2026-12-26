@@ -34,6 +34,16 @@ may also come before the command itself. An
 [extension's command](../user/extensions.md#commands-packages-add) gets everything after its name
 unchanged, so there they must come first.
 
+### Discover commands without parsing help text
+
+Ask for one command or group, such as `pluxy help account --json`, to get each command's
+positional `arguments` in order. Each has a `name`
+and, when true, `optional` or `repeatable`. Scoped help also includes management
+`routes` (method and path template). These describe possible calls, not an authorization check.
+The full index (`pluxy help --json`) includes `aliases` and skips route and argument details.
+The `events` entry lists built-in `event_types`. Extensions can add their own. See
+[following events](../user/usage.md#following-events-from-a-script).
+
 ## How a command finds core
 
 The address and the key each come from the first of:

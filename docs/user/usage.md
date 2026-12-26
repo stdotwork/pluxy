@@ -152,3 +152,18 @@ pluxy usage import usage.jsonl
 The CSV is what the panel's Export writes. The JSON lines file holds every kept record with every
 field, for moving usage history to another core; importing it again skips the records core already
 has.
+
+## Following events from a script
+
+```sh
+pluxy events --json --ready --limit 2 --type request.finished --fields type,data.id,data.model,data.status,lost
+```
+
+Wait for the first line with `"type":"ready"` before starting work. Core has subscribed at that
+point. Each subsequent line is one finished request. The command exits successfully after two.
+Omit `--limit` to keep listening. Without `--ready`, JSON output starts at the first change.
+
+`--fields` selects names from each [event](../reference/management-api.md#events) as it arrives.
+The ready line always arrives whole when requested. Other events omit missing fields and give
+`{}` if none matched. Include `lost` to detect gaps. When it appears or the stream ends, read
+the state again. A request's trace ID is `data.id`, distinct from the event's own `id`.

@@ -6,6 +6,7 @@ Guide: [usage and logs](../../../../docs/user/usage.md).
 | Entry point | Shows |
 | --- | --- |
 | `pluxy usage [--by model\|account\|key\|provider]` | Totals |
+| `pluxy events --json --ready --limit 1 --type request.finished --fields type,data.id,lost` | Wait for ready before sending a request, then match its trace ID and check exit 0 |
 | `pluxy usage events` | One row per request: model, account, key, status, tries, cost |
 | `pluxy log show`, `pluxy log errors`, `pluxy log request <trace>` | Core's log; a file per failed request; one request's log |
 | Panel: Requests | Each request, with a detail pane that tells how it was routed |

@@ -50,6 +50,7 @@ var commandExamples = map[string][]example{
 		{"pluxy request list", "the requests core is serving now, with the trace ID that pluxy request cancel takes"},
 	},
 	"events": {
+		{"pluxy events --json --ready --limit 1 --type request.finished --fields type,data.id,data.model,lost", "signal readiness, then print the next finished request and stop"},
 		{"pluxy events", "follow what core does, one line per event, until Ctrl-C"},
 		{"pluxy events --type request.finished --json", "only finished requests, one JSON object per line, for a script"},
 	},

@@ -197,8 +197,12 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 			printError(stderr, true, ferr)
 			return exitUsage
 		}
-		fw = &fieldWriter{dst: stdout, filter: filter, command: showJSONCommand(cmd, pos)}
-		stdout = fw
+		if cmd.words == "events" {
+			o.eventFields = filter
+		} else {
+			fw = &fieldWriter{dst: stdout, filter: filter, command: showJSONCommand(cmd, pos)}
+			stdout = fw
+		}
 	}
 	var urlFlagSet, keyFlagSet bool
 	fs.Visit(func(f *flag.Flag) {
