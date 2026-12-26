@@ -17,7 +17,7 @@
 
   .hr-row {
     display: grid;
-    grid-template-columns: minmax(0, 8rem) minmax(0, 1fr) minmax(0, 7.5rem) minmax(4.25rem, auto);
+    grid-template-columns: minmax(0, 13rem) minmax(0, 1fr) minmax(0, 7.5rem) minmax(4.25rem, auto);
     align-items: center;
     column-gap: calc(var(--b-s) * 3);
     min-height: 44px;
@@ -51,6 +51,12 @@
   .hr-row:focus-visible {
     outline: 2px solid var(--px-color-focus);
     outline-offset: -2px;
+  }
+
+  .on-computer {
+    color: var(--px-color-text-muted);
+    font-size: 12px;
+    font-weight: 400;
   }
 
   .hr-tool,

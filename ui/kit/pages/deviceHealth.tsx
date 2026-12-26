@@ -2,6 +2,7 @@ import type { Device, DeviceStatus } from "../api/devices";
 import { Button } from "../base";
 import { accountHref, accountStatus, ProviderMark } from "../parts";
 import { usePrivacy } from "../privacy";
+import { stateText } from "../states";
 import { strings } from "../strings";
 import { Time } from "../ui";
 import { canTest, useTests } from "./accountTest";
@@ -21,39 +22,9 @@ const t = strings("deviceHealth", {
   extensions: { one: "1 extension", other: "{count} extensions" },
   connected: "Connected",
   reconnect: "Reconnect in Tools there",
-  stopped: "Off",
-  healthy: "Serving",
-  cooling: "Cooling down",
-  exhausted: "Limit reached",
-  needs_login: "Sign in again",
-  banned: "Blocked",
-  broken: "Not working",
-  waiting_for_home: "Waiting for home",
-  no_provider: "Missing provider",
-  unknown: "Unknown",
   extra: "{count} more were left out of this report.",
   empty: "No accounts or extensions reported.",
 });
-
-function accountState(state: string) {
-  switch (state) {
-    case "ok":
-    case "ready":
-      return t("healthy");
-    case "disabled":
-      return t("stopped");
-    case "cooling":
-    case "exhausted":
-    case "needs_login":
-    case "banned":
-    case "broken":
-    case "waiting_for_home":
-    case "no_provider":
-      return t(state);
-    default:
-      return t("unknown");
-  }
-}
 
 export function DeviceHealth({
   device,
@@ -141,7 +112,7 @@ export function DeviceHealth({
                     a.disabled || a.state === "ok" || a.state === "ready" ? "dpane-end" : "device-failed"
                   }
                 >
-                  {a.disabled ? t("stopped") : accountState(a.state)}
+                  {stateText(a.disabled ? "disabled" : a.state, "account")}
                 </span>
                 {fix && (
                   <div class="device-check">
@@ -179,7 +150,7 @@ export function DeviceHealth({
                   {privacy.id(pkg.id)} {privacy.text(pkg.version)}
                   {pkg.error && !privacy.on && <span class="device-why">{pkg.error}</span>}
                 </span>
-                <span class={pkg.error ? "device-failed" : "dpane-end"}>{privacy.text(pkg.state)}</span>
+                <span class={pkg.error ? "device-failed" : "dpane-end"}>{stateText(pkg.state)}</span>
               </li>
             ))}
           </ul>

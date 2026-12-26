@@ -644,6 +644,10 @@
     white-space: nowrap;
   }
 
+  [data-size="dense"] .ha-tile:not(:has(.ha-bar)) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
   .ha-head + .ha-end {
     grid-column: 2 / -1;
   }

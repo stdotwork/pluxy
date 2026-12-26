@@ -75,10 +75,12 @@ function lacking(details: MissingProvider[]): ComputerProblem {
   return { kind, providers: details.map((p) => p.id), details };
 }
 
+const PASSES: readonly string[] = ["ok", "ready", "exhausted", "cooling"];
+
 export function faultsOf(d: Device) {
   const s = d.status;
   return (
-    (s?.accounts.filter((a) => !a.disabled && a.state !== "ok" && a.state !== "ready").length ?? 0) +
+    (s?.accounts.filter((a) => !a.disabled && !PASSES.includes(a.state)).length ?? 0) +
     (s?.packages.filter((p) => p.error || ["crashed", "quarantined", "failed"].includes(p.state)).length ??
       0) +
     (s?.tools?.filter((t) => t.state === "needs-update").length ?? 0)

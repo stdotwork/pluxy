@@ -1,12 +1,11 @@
 import { type HeatAxis, Heatmap } from "../charts";
-import { Icon } from "../icons";
-import { exactMoney } from "../parts/cost";
+import { exactMoney, money } from "../parts/cost";
 import { strings } from "../strings";
 import { formatTime, hourRange } from "../time";
 import { type Picked, requestsHref } from "./activity";
 import { changeWord, figure, KindMark, kindName, measureName, type NameOf } from "./usageNames";
 import type { UsageRead } from "./usageRead";
-import { type Measure, moversOf, paidBy, spanFilters, WEEKDAYS, weekOf } from "./usageView";
+import { type Measure, moversOf, paidBy, spanFilters, WEEKDAYS, weekOf, yesterdayCosts } from "./usageView";
 
 const t = strings("usage.cards", {
   changed: "What changed most",
@@ -17,6 +16,7 @@ const t = strings("usage.cards", {
   more: "+{amount}",
   less: "−{amount}",
   paid: "Paid and included",
+  yesterday: "Yesterday’s costs",
   perUse: "Paid per use",
   inPlan: "Covered by plans",
   perUseAbout: "Estimated charges for API accounts and paid extra usage.",
@@ -109,6 +109,11 @@ export function UsagePaid(props: { read: UsageRead; nameOf: NameOf }) {
     <section class="usage-card" data-part="usage-paid" aria-labelledby="usage-paid-title">
       <header>
         <h2 id="usage-paid-title">{t("paid")}</h2>
+        {read.view.range !== "day" && (
+          <a class="usage-quiet" href={yesterdayCosts()}>
+            {t("yesterday")}
+          </a>
+        )}
       </header>
       {all === 0 ? (
         <p class="usage-quiet">{t("noCost")}</p>
@@ -148,14 +153,14 @@ export function UsagePaid(props: { read: UsageRead; nameOf: NameOf }) {
                       {r.perUse > 0 && (
                         <span data-paid="use">
                           <i class="ch-swatch" />
-                          {exactMoney(r.perUse)}
+                          {money(r.perUse)}
                           <span class="sr-only">{t("perUse")}</span>
                         </span>
                       )}
                       {r.inPlan > 0 && (
                         <span data-paid="plan">
                           <i class="ch-swatch" />
-                          {exactMoney(r.inPlan)}
+                          {money(r.inPlan)}
                           <span class="sr-only">{t("inPlan")}</span>
                         </span>
                       )}
@@ -192,10 +197,7 @@ export function UsageWeek({ read }: { read: UsageRead }) {
   return (
     <section class="usage-card" data-part="usage-week" aria-labelledby="usage-week-title">
       <header>
-        <h2 id="usage-week-title">
-          <Icon name="clock" size={16} />
-          {t("week")}
-        </h2>
+        <h2 id="usage-week-title">{t("week")}</h2>
         <p>{t("weekAbout", { measure: measureName(measure) })}</p>
       </header>
       <Heatmap

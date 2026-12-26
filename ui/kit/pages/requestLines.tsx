@@ -34,7 +34,10 @@ export interface RequestNames {
 }
 
 function Row(props: {
-  event: Pick<UsageEvent, "key_id" | "label" | "package" | "model" | "provider" | "account" | "account_name">;
+  event: Pick<
+    UsageEvent,
+    "key_id" | "label" | "package" | "model" | "provider" | "account" | "account_name" | "device_name"
+  >;
   names: RequestNames;
   href: string;
   count?: number;
@@ -59,7 +62,10 @@ function Row(props: {
           {source && (
             <>
               <SourceMark event={e} keys={names.keys} name={source.name} kind={source.kind} />
-              <span class="hr-name">{source.name}</span>
+              <span class="hr-name">
+                {source.name}
+                {e.device_name && <span class="on-computer"> {p.id(e.device_name)}</span>}
+              </span>
             </>
           )}
         </span>

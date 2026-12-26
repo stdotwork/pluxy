@@ -1,17 +1,17 @@
-import { useEffect, useId, useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
 import type { UsageSummary } from "../api/usage";
 import { Button } from "../base";
 import { type Host, isCurrentHost } from "../host";
-import { Icon } from "../icons";
 import { usePrivacy } from "../privacy";
 import { useSave } from "../save";
 import { strings } from "../strings";
 import { Notice, type Tone, useKit } from "../ui";
+import { Fold } from "./fold";
 
 const t = strings("usage.history", {
-  title: "Your history",
-  lead: "Save all recorded requests or add a history file from another computer to your usage.",
+  title: "Save or add history",
+  lead: "Keep a copy of your requests, or add those of another computer.",
   savedTo: {
     one: "Saved {count} request to {name}.",
     other: "Saved {count} requests to {name}.",
@@ -158,7 +158,6 @@ export function UsageHistory(props: { onImported: () => void }) {
   const saved = useSave();
   const p = usePrivacy();
   const [wasSaved, setWasSaved] = useState(false);
-  const headingId = useId();
   const input = useRef<HTMLInputElement>(null);
   const live = useRef(true);
   const [saving, setSaving] = useState(false);
@@ -306,47 +305,42 @@ export function UsageHistory(props: { onImported: () => void }) {
   };
 
   return (
-    <section class="usage-history" data-part="usage-history" aria-labelledby={headingId}>
-      <div class="usage-history-copy">
-        <h2 id={headingId}>
-          <Icon name="history" />
-          {t("title")}
-        </h2>
-        <p class="usage-history-note">{t("lead")}</p>
+    <Fold part="usage-history" title={t("title")} about={t("lead")} open={busy || notice !== undefined}>
+      <div class="usage-history">
+        <div class="usage-history-actions">
+          <Button size="small" icon="download" onClick={save} busy={saving} disabled={busy}>
+            {t("save")}
+          </Button>
+          <Button
+            size="small"
+            icon="upload"
+            onClick={() => input.current?.click()}
+            busy={importView.busy}
+            disabled={busy}
+          >
+            {t("add")}
+          </Button>
+          <input
+            ref={input}
+            type="file"
+            accept=".jsonl,.json,application/json,application/x-ndjson"
+            hidden
+            onChange={(e) => {
+              const file = e.currentTarget.files?.[0];
+              e.currentTarget.value = "";
+              if (file) void importFile(file);
+            }}
+          />
+        </div>
+        {progress && (
+          <p class="usage-history-progress" role="status">
+            {progress}
+          </p>
+        )}
+        {saved.notice}
+        {wasSaved && p.on && <Notice tone="muted">{t("hidden")}</Notice>}
+        {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
       </div>
-      <div class="usage-history-actions">
-        <Button size="small" icon="download" onClick={save} busy={saving} disabled={busy}>
-          {t("save")}
-        </Button>
-        <Button
-          size="small"
-          icon="upload"
-          onClick={() => input.current?.click()}
-          busy={importView.busy}
-          disabled={busy}
-        >
-          {t("add")}
-        </Button>
-        <input
-          ref={input}
-          type="file"
-          accept=".jsonl,.json,application/json,application/x-ndjson"
-          hidden
-          onChange={(e) => {
-            const file = e.currentTarget.files?.[0];
-            e.currentTarget.value = "";
-            if (file) void importFile(file);
-          }}
-        />
-      </div>
-      {progress && (
-        <p class="usage-history-progress" role="status">
-          {progress}
-        </p>
-      )}
-      {saved.notice}
-      {wasSaved && p.on && <Notice tone="muted">{t("hidden")}</Notice>}
-      {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
-    </section>
+    </Fold>
   );
 }

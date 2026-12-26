@@ -95,6 +95,7 @@ export function outProblems(providers: readonly Provider[], now: number): OutPro
 export interface ToolsProblem {
   key: string;
   tools: FailingTool[];
+  models: string[];
 }
 
 export function toolProblems(
@@ -105,10 +106,14 @@ export function toolProblems(
   const groups = new Map<string, ToolsProblem>();
   for (const tool of failingTools(newestFirst, now)) {
     if ([tool.cause.provider, tool.newest.provider].some((p) => p !== undefined && known.has(p))) continue;
-    const key = `${failureWord(tool.cause)} ${tool.newest.model}`;
+    const key = `${failureWord(tool.cause)} ${tool.cause.provider ?? tool.newest.provider ?? ""}`;
+    const { model } = tool.newest;
     const had = groups.get(key);
-    if (had) had.tools.push(tool);
-    else groups.set(key, { key, tools: [tool] });
+    if (!had) groups.set(key, { key, tools: [tool], models: [model] });
+    else {
+      had.tools.push(tool);
+      if (!had.models.includes(model)) had.models.push(model);
+    }
   }
   return [...groups.values()];
 }

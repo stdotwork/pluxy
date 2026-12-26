@@ -3,7 +3,7 @@ import type { UsageGroup, UsageSummary } from "../api";
 import { Button } from "../base";
 import { Icon } from "../icons";
 import { timeTaken } from "../parts";
-import { exactMoney } from "../parts/cost";
+import { exactMoney, money } from "../parts/cost";
 import { strings } from "../strings";
 import { TableFrame } from "../ui";
 import { type Picked, requestsHref, shortCount } from "./activity";
@@ -72,14 +72,14 @@ const percentOf = (part: number, total: number) => {
 
 function PerUse({ group }: { group: UsageGroup }) {
   const paid = group.cost_usd ?? 0;
-  if (paid > 0) return <span title={exactMoney(paid)}>{exactMoney(paid)}</span>;
+  if (paid > 0) return <span title={exactMoney(paid)}>{money(paid)}</span>;
   return unpricedOnly(group) ? <span class="usage-soft">{t("noPrice")}</span> : <>—</>;
 }
 
 function InPlan({ group }: { group: UsageGroup }) {
   const covered = group.subscription_cost_usd ?? 0;
   if (covered === 0) return <>—</>;
-  return <span title={t("covered", { amount: exactMoney(covered) })}>{exactMoney(covered)}</span>;
+  return <span title={t("covered", { amount: exactMoney(covered) })}>{money(covered)}</span>;
 }
 
 export function UsageBreakdown(props: {

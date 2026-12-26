@@ -1,6 +1,5 @@
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { Account, ClientKey, UsageSummary } from "../api";
-import { usePageFrame } from "../appFrame";
 import { Button, Empty, LinkButton, SegmentedControl, Skeleton } from "../base";
 import { OTHER_COLOUR, type Series, StackedBars } from "../charts";
 import { Slot } from "../extensions/slot";
@@ -53,6 +52,7 @@ import {
   chartOf,
   columnFilters,
   comparable,
+  computerByKey,
   groupsOf,
   MEASURES,
   type Measure,
@@ -63,7 +63,6 @@ import {
   type UsageView,
   viewOf,
   withPick,
-  yesterdayCosts,
 } from "./usageView";
 
 const t = strings("usage", {
@@ -77,7 +76,6 @@ const t = strings("usage", {
   failed: "Could not add up the requests.",
   today: "Today",
   yesterday: "Yesterday",
-  yesterdaySpend: "Yesterday’s costs",
   dayBefore: "The day before",
   nextDay: "The day after",
   onDay: "on {day}",
@@ -401,14 +399,14 @@ function UsageFilters(props: {
       box.current?.querySelector<HTMLElement>(".filter-chip:last-of-type")?.focus({ preventScroll: true });
     count.current = picked.length;
   }, [picked.length]);
-  if (picked.length === 0 && view.range !== "day")
-    return (
-      <div class="usage-filter">
-        <a href={yesterdayCosts()}>{t("yesterdaySpend")}</a>
-      </div>
-    );
   return (
     <div class="usage-filter" ref={box}>
+      <SegmentedControl<UsageRange>
+        label={t("range")}
+        value={view.range}
+        choices={RANGES.map((value) => ({ value, label: t(value) }))}
+        onChange={(range) => onView({ ...view, range, day: undefined })}
+      />
       {view.range === "day" && <DayStepper view={view} onView={onView} />}
       {picked.map((by) => {
         const id = view.picks[by] ?? "";
@@ -464,11 +462,13 @@ export function UsagePage() {
     [...computers].map(([id, name]) => ({ id, name })),
     p,
   );
+  const keyComputers = usage.read && computerByKey(usage.read.now);
   const nameOf = namesOf({
     keys: keys.data?.keys,
     account: naming.byId,
     mask: p.id,
     device: (id, stored) => computerNames.get(id) ?? (p.id(stored) || id),
+    computerOf: (key) => computerNames.get(keyComputers?.get(key) ?? ""),
   });
   const { read } = usage;
   const shown = useRef(false);
@@ -481,18 +481,6 @@ export function UsagePage() {
     keys.reload();
   };
   const recordingOff = read && !read.now.enabled;
-  usePageFrame({
-    view: !recordingOff && (
-      <div class="usage-range">
-        <SegmentedControl<UsageRange>
-          label={t("range")}
-          value={view.range}
-          choices={RANGES.map((value) => ({ value, label: t(value) }))}
-          onChange={(range) => onView({ ...view, range, day: undefined })}
-        />
-      </div>
-    ),
-  });
   const isShown = read?.key === readKey(view);
   const failed = usage.failed;
   const load: Loaded<UsageRead> = failed

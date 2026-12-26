@@ -83,7 +83,6 @@ import { useToolUpdate } from "./toolUpdate";
 
 const t = strings("tools", {
   fromExtensions: "From extensions",
-  codingTools: "Coding tools",
   otherTools: "Not found ({count})",
   looking: "Looking for coding tools…",
   older:
@@ -1028,9 +1027,8 @@ export function ToolListView(
       <section class="tools-coding" aria-labelledby="tools-coding">
         <header class="tools-section-head" data-part="tools-scope">
           <h2 id="tools-coding" class="tools-heading">
-            {t("codingTools")}
+            {remote ? t("scopeThere") : t("scopeHere")}
           </h2>
-          <span class="tools-scope-word">{remote ? t("scopeThere") : t("scopeHere")}</span>
         </header>
         {offered && <p class="tools-lead">{t("putsBack")}</p>}
         <div class="tools-list">{body()}</div>

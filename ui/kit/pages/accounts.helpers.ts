@@ -19,7 +19,7 @@ const t = strings("accounts.words", {
   backup: "Backup {count}",
   tooLong: "Use at most 64 characters.",
   needYou: "Needs you",
-  serving: "Serving",
+  serving: "Ready",
   waiting: "Waiting",
   notChecked: "Not checked",
   aside: "Kept aside",

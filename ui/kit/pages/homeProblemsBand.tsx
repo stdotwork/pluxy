@@ -16,9 +16,11 @@ const t = strings("home.band", {
   title: "Needs you",
   failing: "Its last {count} requests for {model} failed: {reason}",
   failingMany: "Their last requests for {model} failed: {reason}",
+  failingModels: "Requests for {count} models keep failing: {reason}",
   seeWhy: "See why",
   seeWhyOf: "See why {tool} fails",
   aTool: "A coding tool",
+  onComputer: "{tool} on {computer}",
   others: { one: "{names} and 1 more", other: "{names} and {count} more" },
   more: { one: "1 more on Accounts", other: "{count} more on Accounts" },
   seeAccounts: "See the accounts",
@@ -55,17 +57,20 @@ export function HomeProblemsBand(props: {
       <ul class="home-needs-list">
         {props.outages}
         {props.broken}
-        {tools.slice(0, SHOWN).map(({ key, tools: failing }) => {
+        {tools.slice(0, SHOWN).map(({ key, tools: failing, models }) => {
           const [first] = failing;
           if (!first) return null;
           const { newest, cause, count } = first;
           const names = [
             ...new Set(
-              failing.map(
-                (x) =>
-                  requestSource({ event: x.newest, keys: props.keys, packages: props.packages, mask: p.id })
-                    ?.name ?? t("aTool"),
-              ),
+              failing.map((x) => {
+                const event = x.newest;
+                const { keys, packages } = props;
+                const tool = requestSource({ event, keys, packages, mask: p.id })?.name ?? t("aTool");
+                return event.device_name
+                  ? t("onComputer", { tool, computer: p.id(event.device_name) })
+                  : tool;
+              }),
             ),
           ];
           const at = parseTime(newest.timestamp);
@@ -78,14 +83,19 @@ export function HomeProblemsBand(props: {
               name={<span class="home-need-name">{listed(names)}</span>}
               why={
                 <>
-                  {names.length > 1 ? t("failingMany", said) : t("failing", { count, ...said })}
+                  {models.length > 1
+                    ? t("failingModels", { count: models.length, reason: said.reason })
+                    : names.length > 1
+                      ? t("failingMany", said)
+                      : t("failing", { count, ...said })}
                   {at && ` · ${clockText(at, props.now)}`}
                 </>
               }
+              under={models.length > 1 ? listed(models.map((model) => p.text(model))) : undefined}
               fix={
                 <LinkButton
                   size="small"
-                  href={requestHref(cause.id)}
+                  href={models.length > 1 ? "#/requests?failed=1" : requestHref(cause.id)}
                   label={t("seeWhyOf", { tool: listed(names) })}
                 >
                   {t("seeWhy")}

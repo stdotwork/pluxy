@@ -14,7 +14,7 @@ import {
   type Windows,
   windowName,
 } from "../parts";
-import { exactMoney } from "../parts/cost";
+import { money } from "../parts/cost";
 import { quotaPace } from "../parts/pace";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { strings } from "../strings";
@@ -134,9 +134,7 @@ function Used(props: { account: Account; requests?: number; now: number }) {
       title={t("used")}
       end={
         total && (
-          <span class="dpane-total">
-            {cost ? t("spent", { requests: total, cost: exactMoney(cost) }) : total}
-          </span>
+          <span class="dpane-total">{cost ? t("spent", { requests: total, cost: money(cost) }) : total}</span>
         )
       }
     >

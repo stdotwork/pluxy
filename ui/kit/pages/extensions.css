@@ -42,6 +42,7 @@
 
   .ext-figures {
     display: flex;
+    margin-inline-start: auto;
     flex-wrap: wrap;
     align-items: center;
     gap: calc(var(--s) * 2) calc(var(--s) * 5);
@@ -52,11 +53,6 @@
     display: inline-flex;
     align-items: center;
     gap: var(--s);
-  }
-
-  .ext-count {
-    color: var(--px-color-text);
-    font-variant-numeric: tabular-nums;
   }
 
   .ext-check {
@@ -184,7 +180,7 @@
   .ext-row {
     position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 13rem) 11rem 2.75rem;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 13rem) auto 2.75rem;
     align-items: center;
     gap: calc(var(--s) * 1.5) calc(var(--s) * 4);
     min-width: 0;

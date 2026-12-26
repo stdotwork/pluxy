@@ -116,6 +116,7 @@ export function queriesOf(view: UsageView, span: UsageSpan): { now: string; befo
       ...(span.until && { until: iso(span.until) }),
       ...both,
       split: view.by,
+      flows: "true",
       ...(span.unit === "day" && { clock: "true" }),
     }).toString(),
     before: new URLSearchParams({
@@ -124,6 +125,18 @@ export function queriesOf(view: UsageView, span: UsageSpan): { now: string; befo
       ...both,
     }).toString(),
   };
+}
+
+export function computerByKey(u: UsageSummary): Map<string, string> {
+  const seen = new Map<string, Set<string>>();
+  for (const f of u.flows ?? [])
+    if (f.key) seen.set(f.key, (seen.get(f.key) ?? new Set()).add(f.device ?? ""));
+  return new Map(
+    [...seen].flatMap(([key, devices]) => {
+      const [only] = devices;
+      return only && devices.size === 1 ? [[key, only] as const] : [];
+    }),
+  );
 }
 
 export const spanFilters = (view: UsageView, span: UsageSpan): Partial<Filters> => ({

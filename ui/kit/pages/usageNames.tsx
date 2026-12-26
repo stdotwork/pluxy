@@ -28,6 +28,7 @@ const t = strings("usage.names", {
   inPlan: "Covered by plans",
   failed: "Failed",
   about: "≈ {amount}",
+  onComputer: "{name} · {computer}",
   same: "No change",
   new: "New",
   up: "{percent}% up",
@@ -63,13 +64,18 @@ export function namesOf(input: {
   account: (id: string, stored?: string) => string;
   device: (id: string, stored?: string) => string;
   mask: Mask;
+  computerOf?: (key: string) => string | undefined;
 }): NameOf {
   const naming =
     (mask?: Mask): Naming =>
     (by, id, label) => {
       if (by === "provider") return providerName(id);
       if (by === "account") return input.account(id, label);
-      if (by === "key") return usageKeyName(id, input.keys, label, mask);
+      if (by === "key") {
+        const name = usageKeyName(id, input.keys, label, mask);
+        const computer = mask && input.computerOf?.(id);
+        return computer ? t("onComputer", { name, computer }) : name;
+      }
       return by === "device" ? input.device(id, label) : id;
     };
   return Object.assign(naming(input.mask), { unmasked: naming() });
@@ -78,7 +84,7 @@ export function namesOf(input: {
 const isMoney = (measure: Measure) => measure === "perUse" || measure === "inPlan";
 
 export function figure(value: number, measure: Measure): string {
-  if (isMoney(measure)) return value > 0 ? t("about", { amount: exactMoney(value) }) : money(0);
+  if (isMoney(measure)) return value > 0 ? t("about", { amount: money(value) }) : money(0);
   return measure === "tokens" ? shortCount(value) : value.toLocaleString();
 }
 
@@ -117,9 +123,13 @@ const ENTITY: Record<Picked, EntityKind> = {
 
 export function useSeriesColours(by: Picked, rows: readonly { id: string; name: string }[]) {
   const book = useColourBook();
-  const known = (row: { id: string; name: string }) => (by === "key" ? toolSlug(row.name) || row.id : row.id);
-  const slots = book.distinct(ENTITY[by], rows.map(known));
-  const colours = new Map(rows.map((row) => [row.id, slots.get(known(row))]));
+  const named = new Map<string, string>();
+  for (const row of rows) {
+    const slug = by === "key" && toolSlug(row.name);
+    named.set(row.id, slug && ![...named.values()].includes(slug) ? slug : row.id);
+  }
+  const slots = book.distinct(ENTITY[by], [...named.values()]);
+  const colours = new Map(rows.map((row) => [row.id, slots.get(named.get(row.id) ?? row.id)]));
   return (id: string) => {
     const slot = colours.get(id);
     return slot === undefined ? OTHER_COLOUR : slotColour(slot);
