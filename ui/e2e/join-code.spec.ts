@@ -19,7 +19,7 @@ const addIn = (page: Page) =>
     ? page.locator('[data-node="add"]')
     : page.getByRole("button", { name: "Add a computer" });
 
-const dialogOf = (page: Page) => page.getByRole("dialog", { name: "Add a computer" });
+const dialogOf = (page: Page) => page.getByRole("complementary", { name: "Add a computer" });
 
 async function shownCommand(page: Page): Promise<string> {
   const command = dialogOf(page).locator(".devices-command-line code").first();
@@ -335,7 +335,7 @@ for (const size of SIZES) {
       await expect(field).toBeFocused();
       await page.keyboard.type("http://203.0.113.5:7589");
       await page.keyboard.press("Enter");
-      await expect(modal.getByText(/^That address is not on your home network/)).toBeVisible();
+      await expect(modal.getByText(/^That address is not on your local network/)).toBeVisible();
       await field.press("ControlOrMeta+a");
       await page.keyboard.type(`pluxy link ${await joinCode(1)}`);
       await page.keyboard.press("Enter");

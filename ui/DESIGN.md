@@ -18,8 +18,9 @@ the terms mean, with themes controlling as much of the look as possible.
    its place: account order in Accounts, logs in Requests, model names in Tools. An address that moves
    keeps working (`MOVED` in `kit/nav.ts`).
 
-   A picture answers its own page's question: Home says whether all is well, what is left and until when, and what
-   needs the person; Devices says which computer does what. Two pages never draw the same picture.
+   A picture answers its own page's question: Overview says whether all is well, what is left and until when, and what
+   needs the person; Devices shows how your computers work together: who
+   is joined to whom, which tools each one runs, and where its requests go. Two pages never draw the same picture.
 
 ## One cause, one message, one button
 
@@ -140,8 +141,10 @@ Charts come from `kit/charts` (`StackedBars`, `Spark`, `Ring`, `Heatmap`, `Flow`
   numbers as text: “Show the numbers” opens a table, and a flow lists its links for a screen reader.
 - Text is never in a series colour. A swatch beside it carries the colour.
 - The previous period is a dashed grey line, never a second colour.
-- On a map, a line in colour carried requests, a thin grey one is only a connection, and
-  a round moving dot is a request running now. With reduced motion the dots stand still.
+- On the Devices map your home stands in the middle of its computers, each drawn as the machine it is
+  (`kit/pages/machine`), with its tools and its health on the machine. A name there wraps and is never cut off.
+- On a map, a line in the service's colour carried requests, thicker for more, a thin grey one is only a
+  connection, and a moving tool's mark (a dot while names are hidden) is a request running now. With reduced motion the dots stand still.
 
 ## Motion
 

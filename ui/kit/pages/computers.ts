@@ -325,34 +325,253 @@ export function groupTraffic(computers: readonly Computer[]): ComputerTraffic {
   };
 }
 
-export interface MapShape {
-  height: number;
-  rows: number[];
-  branches: { path: string; index: number }[];
+export type MapSize = "wide" | "medium" | "narrow";
+
+export interface MapRow extends Pick<Computer, "traffic"> {
+  joined?: readonly string[];
 }
 
-export const MAP_GAP = 8;
-export const MAP_INDENT = 28;
-const TRUNK = 14;
-const TURN = 8;
+export interface MapFlow extends Flow {
+  computer: number;
+  width: number;
+  path: string;
+}
 
-export function mapShape(heights: readonly number[]): MapShape {
-  let height = -MAP_GAP;
-  const rows = heights.map((h) => {
-    const top = height + MAP_GAP;
-    height = top + h;
-    return top;
+export interface MapPlace {
+  x: number;
+  y: number;
+  width: number;
+}
+
+export interface MapShape {
+  size: MapSize;
+  height: number;
+  computers: MapPlace[];
+  providers: (MapPlace & { height: number })[];
+  cables: { computer: number; path: string }[];
+  joins: { computer: number; provider: string; path: string }[];
+  flows: MapFlow[];
+}
+
+interface MapSizes {
+  indent: number;
+  computer: (width: number) => number;
+  machine: number;
+  homeMachine: number;
+  service: number;
+  serviceHeight: number;
+}
+
+export const MAP_SIZES: Record<MapSize, MapSizes> = {
+  wide: { indent: 240, computer: () => 324, machine: 96, homeMachine: 174, service: 224, serviceHeight: 54 },
+  medium: {
+    indent: 16,
+    computer: (w) => Math.min(340, Math.round(w * 0.46)),
+    machine: 96,
+    homeMachine: 132,
+    service: 196,
+    serviceHeight: 54,
+  },
+  narrow: {
+    indent: 12,
+    computer: (w) => w - 136,
+    machine: 72,
+    homeMachine: 90,
+    service: 78,
+    serviceHeight: 62,
+  },
+};
+export const MACHINE_RATIO = 64 / 96;
+export const MAP_PAD = 6;
+const HOME_WIDTH = 232;
+const HOME_SLOT = 72;
+const CABLE_LEAST = 14;
+const ARC = 44;
+const ROW_GAP = 8;
+const SERVICE_GAP = 12;
+const SCREEN_MIDDLE = 0.42;
+const MACHINE_FLOW_MOST = 0.42;
+const SERVICE_FLOW_MOST = 96;
+const FLOW_LEAST = 2;
+const FLOW_GAP = 2;
+
+export const mapSize = (width: number): MapSize =>
+  width >= 900 ? "wide" : width >= 540 ? "medium" : "narrow";
+
+const round = (n: number) => Math.round(n * 10) / 10;
+const sum = (list: readonly number[]) => list.reduce((total, n) => total + n, 0);
+
+function stacked(widths: readonly number[], middle: number): number[] {
+  let y = middle - (sum(widths) + FLOW_GAP * Math.max(0, widths.length - 1)) / 2;
+  return widths.map((w) => {
+    const at = y + w / 2;
+    y += w + FLOW_GAP;
+    return at;
   });
-  const first = heights[0] ?? 0;
-  const branches = rows.slice(1).map((top, i) => {
-    const middle = top + (heights[i + 1] ?? 0) / 2;
+}
+
+export function seats(count: number): number[] {
+  const others = Array.from({ length: Math.max(0, count - 1) }, (_, i) => i + 1);
+  const above = Math.floor(others.length / 2);
+  return count === 0 ? [] : [...others.slice(0, above), 0, ...others.slice(above)];
+}
+
+export function mapShape(input: {
+  rows: readonly MapRow[];
+  providers: readonly string[];
+  width: number;
+  heights: readonly number[];
+}): MapShape {
+  const { rows, providers, width, heights } = input;
+  const size = mapSize(width);
+  const s = MAP_SIZES[size];
+  const wide = size === "wide";
+  const machineHeight = (i: number) => (i === 0 ? s.homeMachine : s.machine) * MACHINE_RATIO;
+  const heightOf = (i: number) => heights[i] ?? machineHeight(i) + MAP_PAD * 2;
+  const order = seats(rows.length);
+
+  const tops: number[] = [];
+  let y = 0;
+  for (const i of order) {
+    if (wide && i === 0) {
+      const slot = rows.length > 1 ? HOME_SLOT : 0;
+      tops[0] = y + slot / 2 - MAP_PAD - machineHeight(0) * SCREEN_MIDDLE;
+      y += slot + (slot ? ROW_GAP : 0);
+      const next = order[order.indexOf(0) + 1];
+      if (next !== undefined) y = Math.max(y, tops[0] + heightOf(0) + CABLE_LEAST + MAP_PAD - heightOf(next));
+    } else {
+      tops[i] = y;
+      y += heightOf(i) + ROW_GAP;
+    }
+  }
+
+  const flows = rows.map((c) => flowsOf(c).filter((f) => providers.includes(f.provider)));
+  const most = (of: number[]) => Math.max(1, ...of);
+  const sent = flows.map((list) => sum(list.map((f) => f.requests)));
+  const scale = Math.min(
+    (machineHeight(0) * MACHINE_FLOW_MOST) / most(sent.slice(0, 1)),
+    (machineHeight(1) * MACHINE_FLOW_MOST) / most(sent.slice(1)),
+    SERVICE_FLOW_MOST /
+      most(providers.map((p) => sum(flows.flat().flatMap((f) => (f.provider === p ? f.requests : []))))),
+  );
+  const thick = (f: Flow) => round(Math.max(FLOW_LEAST, f.requests * scale));
+  const incoming = providers.map((p) =>
+    order.flatMap((computer) => {
+      const flow = flows[computer]?.find((f) => f.provider === p);
+      return flow ? [{ computer, width: thick(flow) }] : [];
+    }),
+  );
+  const serviceHeights = incoming.map((list) =>
+    Math.round(Math.max(s.serviceHeight, 12 + sum(list.map((f) => f.width + FLOW_GAP)))),
+  );
+
+  const top = Math.min(...tops, 0);
+  const bottom = Math.max(...tops.map((at, i) => at + heightOf(i)), 0);
+  const services = sum(serviceHeights) + SERVICE_GAP * Math.max(0, providers.length - 1);
+  const height = Math.ceil(Math.max(bottom - top, services));
+  const down = (height - (bottom - top)) / 2 - top;
+  const middle = (i: number) => (tops[i] ?? 0) + down + heightOf(i) / 2;
+  const reach = Math.max(1, ...rows.map((_, i) => Math.abs(middle(i) - middle(0)))) * 1.15;
+  const computers = rows.map((_, i): MapPlace => {
+    const at = round((tops[i] ?? 0) + down);
+    if (wide && i === 0) return { x: 0, y: at, width: HOME_WIDTH };
+    const arc = wide ? ARC * Math.sqrt(1 - ((middle(i) - middle(0)) / reach) ** 2) : 0;
+    return { x: round(s.indent + arc), y: at, width: s.computer(width) };
+  });
+
+  const from = Math.max(
+    ...computers.map((c, i) => (wide && i === 0 && rows.length > 1 ? 0 : c.x + c.width)),
+    0,
+  );
+  const to = width - s.service;
+  const machineAt = (i: number) => {
+    const c = computers[i] ?? { x: 0, y: 0, width: 0 };
+    const w = i === 0 ? s.homeMachine : s.machine;
+    const left = wide && i === 0 ? c.x + (c.width - w) / 2 : c.x + c.width - MAP_PAD - w;
+    const base = wide && i === 0 ? c.y + MAP_PAD + machineHeight(0) : c.y + heightOf(i) - MAP_PAD;
+    return { x: left + w / 2, base, screen: base - machineHeight(i) * (1 - SCREEN_MIDDLE) };
+  };
+
+  let serviceTop = (height - services) / 2;
+  const places = serviceHeights.map((h) => {
+    const at = { x: to, y: round(serviceTop), width: s.service, height: h };
+    serviceTop += h + SERVICE_GAP;
+    return at;
+  });
+  const serviceMiddle = (p: number) => (places[p]?.y ?? 0) + (places[p]?.height ?? 0) / 2;
+  const ends = incoming.map((list, p) => {
+    const at = stacked(
+      list.map((f) => f.width),
+      serviceMiddle(p),
+    );
+    return new Map(list.map((f, j) => [f.computer, at[j] ?? 0]));
+  });
+  const curve = (computer: number, y0: number, y1: number) => {
+    const bend = round(from + (to - from) / 2);
+    return `M${round(machineAt(computer).x)} ${round(y0)} H${from} C${bend} ${round(y0)} ${bend} ${round(y1)} ${to} ${round(y1)}`;
+  };
+  const drawn = flows.flatMap((list, computer) => {
+    const ordered = [...list].sort((a, b) => providers.indexOf(a.provider) - providers.indexOf(b.provider));
+    const starts = stacked(ordered.map(thick), machineAt(computer).screen);
+    return ordered.map((f, j): MapFlow => {
+      const end = ends[providers.indexOf(f.provider)]?.get(computer) ?? 0;
+      return { ...f, computer, width: thick(f), path: curve(computer, starts[j] ?? 0, end) };
+    });
+  });
+  const joins = rows.flatMap((row, computer) =>
+    (row.joined ?? []).flatMap((provider) => {
+      const p = providers.indexOf(provider);
+      if (p < 0 || flows[computer]?.some((f) => f.provider === provider)) return [];
+      return [{ computer, provider, path: curve(computer, machineAt(computer).screen, serviceMiddle(p)) }];
+    }),
+  );
+
+  const home = machineAt(0);
+  const cables = rows.slice(1).map((_, i) => {
+    const computer = i + 1;
+    const end = machineAt(computer);
+    const up = end.base < home.base;
+    const turn = (r: number) => round(end.base + (up ? r : -r));
+    if (wide) {
+      const start = up ? home.screen : (computers[0]?.y ?? 0) + heightOf(0);
+      const r = round(Math.min(32, Math.max(0, Math.abs(end.base - start))));
+      const x = round(home.x);
+      return {
+        computer,
+        path: `M${x} ${round(start)} V${turn(r)} Q${x} ${round(end.base)} ${x + r} ${round(end.base)} H${round(end.x)}`,
+      };
+    }
+    const r = 10;
+    const leave = round(home.base + (up ? -r : r));
     return {
-      index: i + 1,
-      path: `M${MAP_INDENT} ${middle} H${TRUNK + TURN} Q${TRUNK} ${middle} ${TRUNK} ${middle - TURN} V${first}`,
+      computer,
+      path: `M${round(home.x)} ${round(home.base)} H${r + 1} Q1 ${round(home.base)} 1 ${leave} V${turn(r)} Q1 ${round(end.base)} ${r + 1} ${round(end.base)} H${round(end.x)}`,
     };
   });
-  return { height: Math.max(0, height), rows, branches };
+  return { size, height, computers, providers: places, cables, joins, flows: drawn };
 }
+
+export function joinedTo(c: Computer, providers: readonly ProviderNode[]): string[] {
+  if (c.state !== "online") return [];
+  const lacks = c.problem && "providers" in c.problem ? c.problem.providers : [];
+  const mayUse = (row: LentRow): boolean => {
+    if (c.here) return true;
+    if (!c.device || !row.lent) return false;
+    return c.device.limited_to === undefined || c.device.limited_to.includes(row.id);
+  };
+  return providers.filter((n) => !lacks.includes(n.id) && n.accounts.some(mayUse)).map((n) => n.id);
+}
+
+export type MachineKind = "laptop" | "desktop" | "server";
+
+const MACHINE_WORDS: readonly [MachineKind, RegExp][] = [
+  ["laptop", /laptop|macbook|notebook|chromebook|thinkpad|ideapad|zenbook/i],
+  ["desktop", /desktop|workstation|tower|imac|mac.?mini|mac.?studio|(^|[^a-z])pc([^a-z]|$)/i],
+  ["server", /server|proxmox|homelab|raspberry|(^|[^a-z])(vps|nas|srv|pi|cloud|rack)([^a-z]|$)/i],
+];
+
+export const machineKind = (c: Pick<Computer, "name" | "os">): MachineKind =>
+  MACHINE_WORDS.find(([, words]) => words.test(c.name))?.[0] ?? (c.os === "macOS" ? "laptop" : "desktop");
 
 export interface DevicesAddress {
   pick?: string;

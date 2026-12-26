@@ -404,7 +404,7 @@ for (const { size, busy } of [
   test(`Home hides the names in every part while names are hidden, with ${size} accounts`, async ({
     page,
   }) => {
-    const elsewhere = [ON_HOME.computer, ...(busy ? [ON_HOME.unread] : [])];
+    const elsewhere = [ON_HOME.computer, ...(busy ? [ON_HOME.unread, ON_HOME.waiting] : [])];
     const people = [
       ...Object.values(ON_HOME).filter((name) => !elsewhere.includes(name)),
       busy ? RUNNING : LINKED_HOME,

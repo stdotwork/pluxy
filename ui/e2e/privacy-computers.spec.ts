@@ -11,7 +11,7 @@ const ASKING = "Marions-Studio";
 const REPLACED = "Marions-Attic";
 const NEARBY = "Marions-Kitchen";
 const PEER = "Marions-Printer";
-const RAW = /marion|homeserver|laptop|phone|studio|attic|kitchen|printer/i;
+const RAW = /marion|homeserver|(?<!data-kind=)laptop|(?<!my )phone|studio|attic|kitchen|printer/i;
 const HOME_AT = "http://marions-homeserver.tail.lab:7589";
 const LENT = [
   { id: "marions-lent-key", name: "Marions-Work-Key", why: "Marions-Work-Key is an API key" },
@@ -314,11 +314,14 @@ test("a home's pages name no computer while names are hidden, and tell two alike
   await start(page);
   await goTo(page, "Devices");
   for (const name of [HERE, ...TWINS, ASKING, REPLACED]) await expectShown(page, name);
+  const map = page.locator('[data-part="devices-map"]');
+  const mine = map.locator('[data-node="here"] .dmach');
+  await expect(mine).toHaveAttribute("data-kind", "laptop");
 
   await hideNames(page);
   await goTo(page, "Devices");
-  const map = page.locator('[data-part="devices-map"]');
   await expect(map).toContainText("Ma***ne · 1abcde");
+  await expect(mine).toHaveAttribute("data-kind", "desktop");
   await expect(map).toContainText("Ma***ne · 2abcde");
   await expectHidden(page);
   await map.locator(`[data-node="${id("1abcde")}"]`).click();

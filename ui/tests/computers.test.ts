@@ -5,6 +5,8 @@ import {
   type Computer,
   devicesAddress,
   devicesHash,
+  joinedTo,
+  machineKind,
   mapShape,
   networkOf,
   olderThan,
@@ -100,15 +102,79 @@ test("only a released version older than your home's counts as old", () => {
   expect(olderThan("1.0.0", undefined)).toBe(false);
 });
 
-test("each computer's line runs from its own row up to the home's", () => {
-  const shape = mapShape([60, 60, 80]);
-  expect(shape.rows).toEqual([0, 68, 136]);
-  expect(shape.height).toBe(216);
-  expect(shape.branches.map((b) => [b.index, b.path])).toEqual([
-    [1, "M28 98 H22 Q14 98 14 90 V60"],
-    [2, "M28 176 H22 Q14 176 14 168 V60"],
-  ]);
-  expect(mapShape([60]).branches).toEqual([]);
+const drawn = (rows: Computer[], width: number, providers = ["x", "y"]) =>
+  mapShape({ rows, providers, width, heights: rows.map(() => 76) });
+const middleOf = (shape: ReturnType<typeof drawn>, i: number) => (shape.computers[i]?.y ?? 0) + 38;
+
+test("your home stands in the middle of its computers, at every width and count", () => {
+  for (const width of [334, 700, 1108])
+    for (const count of [3, 5, 9]) {
+      const rows = Array.from({ length: count }, (_, i) => computer(`c${i}`, { x: i + 1 }));
+      const shape = drawn(rows, width);
+      const others = rows.slice(1).map((_, i) => middleOf(shape, i + 1));
+      expect(others.filter((y) => y < middleOf(shape, 0)).length).toBe((count - 1) / 2);
+      expect(shape.cables.map((c) => c.computer)).toEqual(rows.slice(1).map((_, i) => i + 1));
+      const inside = [...shape.computers, ...shape.providers].every(
+        (at) => at.x >= 0 && at.x + at.width <= width,
+      );
+      expect(inside).toBe(true);
+    }
+});
+
+test("no two computers on the map cover each other", () => {
+  const rows = Array.from({ length: 8 }, (_, i) => computer(`c${i}`, {}));
+  for (const width of [334, 700]) {
+    const tops = drawn(rows, width)
+      .computers.map((c) => c.y)
+      .sort((a, b) => a - b);
+    for (const [i, y] of tops.slice(1).entries()) expect(y - (tops[i] ?? 0)).toBeGreaterThanOrEqual(76);
+  }
+});
+
+test("a line is thicker the more requests went along it", () => {
+  const shape = drawn(
+    [computer("home", { x: 5 }), computer("a", { x: 90, y: 30 }), computer("b", { x: 1 })],
+    1108,
+  );
+  const width = (at: number, provider: string) =>
+    shape.flows.find((f) => f.computer === at && f.provider === provider)?.width ?? 0;
+  expect(width(1, "x")).toBeCloseTo(width(1, "y") * 3, 0);
+  expect(width(2, "x")).toBeGreaterThan(0);
+  expect(width(2, "x")).toBeLessThan(width(1, "y"));
+});
+
+test("a quiet computer is still joined to the services it may use, and only to those", () => {
+  const nodes = ["x", "y", "z"].map((id) => ({
+    id,
+    accounts: [{ id: `acc-${id}`, name: id, extension: id, lent: id !== "z" }],
+  }));
+  const to = (more: Partial<Computer>) => joinedTo(computer("a", {}, more), nodes);
+  expect(to({ device: device("a") })).toEqual(["x", "y"]);
+  expect(to({ device: device("a", { limited_to: ["acc-y"] }) })).toEqual(["y"]);
+  expect(to({ device: device("a"), problem: { kind: "missing", providers: ["x"] } })).toEqual(["y"]);
+  expect(to({ here: true })).toEqual(["x", "y", "z"]);
+  expect(to({ device: device("a"), state: "offline" })).toEqual([]);
+  const shape = mapShape({
+    rows: [{}, { joined: ["x", "y"], traffic: traffic("a", { x: 1 }) }],
+    providers: ["x", "y"],
+    width: 1108,
+    heights: [],
+  });
+  expect(shape.joins.map((j) => [j.computer, j.provider])).toEqual([[1, "y"]]);
+});
+
+test("a machine looks like what its name says, and otherwise like most of its system", () => {
+  const kinds = { "Marions-MacBook-Pro": "laptop", "work-laptop": "laptop", "office-pc": "desktop" };
+  const servers = {
+    "attic-nas": "server",
+    "hetzner-vps": "server",
+    "build-server-2": "server",
+    pi: "server",
+  };
+  for (const [name, kind] of Object.entries({ ...kinds, ...servers }))
+    expect(machineKind({ name })).toBe(kind as "laptop");
+  expect(machineKind({ name: "anna", os: "macOS" })).toBe("laptop");
+  expect(machineKind({ name: "pine", os: "Linux" })).toBe("desktop");
 });
 
 test("the map keeps your home, the open computer, those with a problem and then the busiest", () => {
@@ -156,12 +222,19 @@ test("the address holds the open computer and the filter, also from the old Sett
   expect(devicesAddress("#/devices?show=nonsense").filter).toBe("all");
 });
 
-test("arrow keys move through the computers, then the services they use", () => {
-  const ids = ["home", "laptop", "provider:x"];
-  expect(nextSpot(ids, "home", "ArrowDown")).toBe("laptop");
-  expect(nextSpot(ids, "laptop", "ArrowRight")).toBe("provider:x");
-  expect(nextSpot(ids, "provider:x", "ArrowDown")).toBeUndefined();
-  expect(nextSpot(ids, "home", "ArrowUp")).toBeUndefined();
-  expect(nextSpot(ids, "home", "End")).toBe("provider:x");
-  expect(nextSpot(ids, "home", "x")).toBeUndefined();
+test("arrow keys move up and down among the computers as they stand, and across to the nearest service", () => {
+  const spots = [
+    { id: "home", side: 0 as const, y: 100 },
+    { id: "laptop", side: 0 as const, y: 10 },
+    { id: "attic", side: 0 as const, y: 200 },
+    { id: "provider:x", side: 1 as const, y: 20 },
+    { id: "provider:y", side: 1 as const, y: 190 },
+  ];
+  expect(nextSpot(spots, "home", "ArrowUp")).toBe("laptop");
+  expect(nextSpot(spots, "home", "ArrowDown")).toBe("attic");
+  expect(nextSpot(spots, "attic", "ArrowRight")).toBe("provider:y");
+  expect(nextSpot(spots, "provider:x", "ArrowLeft")).toBe("laptop");
+  expect(nextSpot(spots, "home", "Home")).toBe("laptop");
+  expect(nextSpot(spots, "laptop", "ArrowUp")).toBeUndefined();
+  expect(nextSpot(spots, "home", "x")).toBeUndefined();
 });
