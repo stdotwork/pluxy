@@ -243,8 +243,15 @@
     overflow-wrap: anywhere;
   }
 
+  .ext-settings fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
   .ext-more-actions,
-  .ext-settings form {
+  .ext-settings fieldset {
     display: grid;
     gap: calc(var(--s) * 3);
   }

@@ -327,6 +327,8 @@ test("the panel draws an extension's settings form from its schema, and saves th
   await interval.fill("5000");
   await form.getByRole("button", { name: "Save" }).click();
   await expect(form.getByText(/interval.*at most 3600/)).toBeVisible();
+  await expect(greeting).toHaveValue("from the form");
+  await expect(interval).toBeEditable();
   expect((await mgmt("GET", "/extensions/test/alpha/config")).body).toEqual(before);
 
   await interval.fill("120");
@@ -356,9 +358,31 @@ test("the panel draws an extension's settings form from its schema, and saves th
   await expect(form.getByText("A value is set.")).toBeVisible();
   await shot(page, "extension-settings.png");
 
-  await form.getByRole("checkbox", { name: "Clear Export token" }).check();
+  const clear = form.getByRole("checkbox", { name: "Clear Export token" });
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/extensions/test/alpha/config", async (route) => {
+    if (route.request().method() !== "PATCH") return route.continue();
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
+  await clear.check();
   await form.getByRole("button", { name: "Save" }).click();
+  try {
+    await expect(greeting).toBeDisabled();
+    await expect(interval).toBeDisabled();
+    await expect(form.getByRole("combobox", { name: "Unit" })).toBeDisabled();
+    await expect(form.getByRole("switch", { name: "Detailed view" })).toBeDisabled();
+    await expect(token).toBeDisabled();
+    await expect(clear).toBeDisabled();
+  } finally {
+    release();
+  }
   await expect(form.getByText("Saved.")).toBeVisible();
+  await expect(greeting).toBeEditable();
   expect((await mgmt("GET", "/extensions/test/alpha/config")).body.set).toEqual([]);
 });
 

@@ -164,29 +164,31 @@ export function SettingsForm(props: { id: string }) {
             } else setMessage({ tone: "danger", text: replyProblem(r) ?? t("notSaved") });
           }}
         >
-          {Object.entries(settings.schema.properties).map(([name, f]) => (
-            <FieldInput
-              key={name}
-              name={name}
-              field={f}
-              value={draft[name] ?? ""}
-              isSet={settings.set.includes(name)}
-              clear={clear.has(name)}
-              onChange={(v) => setDraft({ ...draft, [name]: v })}
-              onClear={(c) => {
-                const next = new Set(clear);
-                if (c) next.add(name);
-                else next.delete(name);
-                setClear(next);
-              }}
-            />
-          ))}
-          {message && <Notice tone={message.tone}>{message.text}</Notice>}
-          <div class="actions">
-            <Button type="submit" variant="primary" disabled={busy}>
-              {t("saveSettings")}
-            </Button>
-          </div>
+          <fieldset disabled={busy}>
+            {Object.entries(settings.schema.properties).map(([name, f]) => (
+              <FieldInput
+                key={name}
+                name={name}
+                field={f}
+                value={draft[name] ?? ""}
+                isSet={settings.set.includes(name)}
+                clear={clear.has(name)}
+                onChange={(v) => setDraft({ ...draft, [name]: v })}
+                onClear={(c) => {
+                  const next = new Set(clear);
+                  if (c) next.add(name);
+                  else next.delete(name);
+                  setClear(next);
+                }}
+              />
+            ))}
+            {message && <Notice tone={message.tone}>{message.text}</Notice>}
+            <div class="actions">
+              <Button type="submit" variant="primary">
+                {t("saveSettings")}
+              </Button>
+            </div>
+          </fieldset>
         </form>
       )}
       {!settings && message && <Notice tone="danger">{message.text}</Notice>}
