@@ -317,7 +317,7 @@
   .hm-pips b {
     position: absolute;
     inset: auto 0 0;
-    background: color-mix(in srgb, var(--px-color-text) 70%, transparent);
+    background: var(--px-color-chart-success);
   }
 
   .hm-pips [data-tone="warn"] b {

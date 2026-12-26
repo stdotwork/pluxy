@@ -152,7 +152,6 @@
     gap: calc(var(--s) * 2);
     min-width: 0;
     margin: 0;
-    padding-inline: calc(var(--s) * 1);
     font-size: var(--px-font-size-small);
     font-weight: var(--px-font-weight-strong);
   }

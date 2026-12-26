@@ -1,6 +1,6 @@
 @layer kit {
   .b-meter {
-    --b-meter-fill: color-mix(in srgb, var(--px-color-text) 78%, transparent);
+    --b-meter-fill: var(--px-color-chart-success);
     --b-meter-track: color-mix(in srgb, var(--px-color-text) 10%, transparent);
     display: grid;
     grid-template-columns: auto minmax(0, auto) minmax(2.5rem, 1fr);
@@ -45,6 +45,9 @@
     inset: 0 auto 0 0;
     border-radius: inherit;
     background: var(--b-meter-fill);
+    transition:
+      width 600ms var(--px-motion-easing),
+      background-color var(--b-t);
   }
 
   .b-meter-value {

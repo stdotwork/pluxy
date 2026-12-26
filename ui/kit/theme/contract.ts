@@ -289,13 +289,13 @@ function lookTokens(look: Record<TierSteps, LookStep>): Partial<Record<TokenName
 }
 
 export const TOKENS = {
-  "color.bg": { light: "#fcfcfc", dark: "#0b0b0d" },
+  "color.bg": { light: "#f9f9fa", dark: "#0f0f12" },
   "color.chrome": {
     light: "color-mix(in srgb, var(--px-color-bg) 96.5%, black)",
     dark: "color-mix(in srgb, var(--px-color-bg) 53%, black)",
   },
-  "color.surface": { light: "#ffffff", dark: "#121215" },
-  "color.surface-raised": { light: "#f4f4f5", dark: "#1a1a1e" },
+  "color.surface": { light: "#ffffff", dark: "#17171b" },
+  "color.surface-raised": { light: "#f4f4f5", dark: "#212126" },
   "color.text": { light: "#18181b", dark: "#f5f5f5" },
   "color.text-muted": { light: "#65656f", dark: "#a1a1aa" },
   "color.secondary-label": { light: "var(--px-color-text-muted)" },
@@ -340,7 +340,7 @@ export const TOKENS = {
     light: "color-mix(in srgb, var(--px-color-text) 22%, var(--px-color-surface))",
   },
   "color.chart-success": {
-    light: "color-mix(in srgb, var(--px-color-text) 78%, var(--px-color-bg))",
+    light: "color-mix(in srgb, var(--px-color-text) 62%, var(--px-color-surface))",
   },
   "color.chart-failure": { light: "var(--px-color-error)" },
   "color.chart-1": { light: "#d66333", dark: "#c5562f" },
@@ -647,6 +647,7 @@ export const TOKENS = {
   "font.size-label": { light: "11px" },
   "font.size-title": { light: "15px" },
   "font.size-heading": { light: "15px" },
+  "font.size-page": { light: "20px" },
   "font.size-mono": { light: "13px" },
   "font.line-height": { light: "1.43" },
   "font.weight-medium": { light: "500" },
@@ -655,7 +656,7 @@ export const TOKENS = {
   density: { light: "1" },
   "size.nav": { light: "232px" },
   "size.rail": { light: "48px" },
-  "size.header": { light: "52px" },
+  "size.header": { light: "60px" },
   "size.topics": { light: "180px" },
   "size.row": { light: "32px" },
   "size.row-tall": { light: "40px" },
@@ -681,7 +682,7 @@ export const TOKENS = {
   "size.dialog": { light: "512px" },
   "size.scrollbar": { light: "8px" },
   "shadow.raised": { light: "0 1px 2px rgb(0 0 0 / 0.04)", dark: "none" },
-  "shadow.card": { light: "0 1px 2px rgb(0 0 0 / 0.04)", dark: "inset 0 1px rgb(255 255 255 / 0.04)" },
+  "shadow.card": { light: "0 1px 2px rgb(24 24 27 / 0.05)", dark: "inset 0 1px rgb(255 255 255 / 0.03)" },
   "shadow.control-edge": {
     light: "0 1px rgb(0 0 0 / 0.04)",
     dark: "inset 0 1px rgb(255 255 255 / 0.06)",
@@ -717,7 +718,7 @@ export const TOKENS = {
   "motion.easing": { light: "cubic-bezier(0.2, 0, 0, 1)" },
   "motion.easing-drawer": { light: "cubic-bezier(0.32, 0.72, 0, 1)" },
   "motion.press-scale": { light: "0.97" },
-  "grain.opacity": { light: "0.03", dark: "0.035" },
+  "grain.opacity": { light: "0" },
   "meter.mid-below": { light: "20" },
   "meter.low-below": { light: "5" },
 } as const satisfies Record<string, TokenDef>;

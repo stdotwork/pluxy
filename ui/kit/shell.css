@@ -854,10 +854,10 @@
     align-items: center;
     gap: calc(var(--s) * 2);
     min-width: 0;
-    font-size: var(--px-font-size-heading, 15px);
+    font-size: var(--px-font-size-page);
     font-weight: var(--px-font-weight-strong);
-    letter-spacing: -0.01em;
-    line-height: 22px;
+    letter-spacing: -0.02em;
+    line-height: 28px;
   }
 
   .frame-body > .b-header .b-header-title:focus {
@@ -1051,7 +1051,7 @@
 
   .content {
     margin-inline: auto;
-    padding: calc(var(--s) * 6) var(--gutter, calc(var(--s) * 6)) calc(var(--s) * 12);
+    padding: calc(var(--s) * 3) var(--gutter, calc(var(--s) * 6)) calc(var(--s) * 12);
     max-width: calc(var(--px-size-width-wide) + var(--gutter, calc(var(--s) * 6)) * 2);
   }
 

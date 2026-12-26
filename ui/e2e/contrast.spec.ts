@@ -154,7 +154,7 @@ for (const theme of THEMES) {
         const pages = await page
           .locator(".theme-sample .ts-page")
           .evaluateAll((elements) => elements.map((el) => getComputedStyle(el).backgroundColor));
-        expect(pages[0]).toBe(appearance === "light" ? "rgb(252, 252, 252)" : "rgb(11, 11, 13)");
+        expect(pages[0]).toBe(appearance === "light" ? "rgb(249, 249, 250)" : "rgb(15, 15, 18)");
         expect(new Set(pages).size).toBe(5);
       } finally {
         await core.mgmt("DELETE", "/themes/me/broken");

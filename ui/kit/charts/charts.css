@@ -215,7 +215,7 @@
 
   .ch-spark .ch-spark-line {
     stroke: var(--ch-colour, var(--px-color-chart-heat));
-    stroke-width: 2;
+    stroke-width: 1.75;
   }
 
   .ch-spark .ch-spark-area {
@@ -302,6 +302,7 @@
   .ch-ring-fill {
     stroke: var(--px-color-chart-success);
     stroke-linecap: round;
+    transition: stroke-dasharray var(--px-motion-duration-slow) var(--px-motion-easing);
   }
 
   .ch-ring[data-tone="warn"] .ch-ring-fill {
@@ -444,10 +445,13 @@
 
   .ch-flow-link {
     fill: none;
-    stroke: var(--ch-colour);
+    stroke: color-mix(in oklab, var(--ch-colour) var(--ch-link, 46%), var(--px-color-card));
     stroke-linecap: butt;
-    opacity: 0.42;
     transition: opacity var(--px-motion-duration) var(--px-motion-easing);
+  }
+
+  :root[data-appearance="dark"] .ch-flow-link {
+    --ch-link: 66%;
   }
 
   .ch-flow-link[data-idle] {
@@ -455,8 +459,8 @@
     opacity: 1;
   }
 
-  .ch-flow-link[data-live] {
-    opacity: 0.6;
+  .ch-flow-box .ch-flow-link[data-live] {
+    --ch-link: 88%;
   }
 
   .ch-flow-link[data-dim] {

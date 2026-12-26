@@ -32,7 +32,6 @@
     align-items: center;
     gap: calc(var(--s) * 2) calc(var(--s) * 3);
     min-height: var(--px-size-control);
-    padding-inline: calc(var(--s) * 1);
   }
 
   .routing-section-head > .btn {
@@ -49,7 +48,6 @@
   .routing-section-intro {
     max-width: 46rem;
     margin: calc(var(--s) * 0.5) 0 calc(var(--s) * 3);
-    padding-inline: calc(var(--s) * 1);
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
     line-height: 1.5;
@@ -577,10 +575,6 @@
   .rs {
     display: grid;
     gap: calc(var(--s) * 2);
-  }
-
-  .rs h2 {
-    padding-inline: calc(var(--s) * 1);
   }
 
   .rs-list {

@@ -366,7 +366,6 @@
 
   .theme-more {
     margin: 0;
-    padding-inline: calc(var(--s) * 1);
     font-size: var(--px-font-size-small);
   }
 
