@@ -80,10 +80,13 @@ the extension's [error](protocol.md#errors), such as `retryable` and `retry_afte
 | Status | Codes | Meaning |
 | --- | --- | --- |
 | 400 | `invalid_request` | The request does not parse, lacks a member, or has a field or value the call does not take |
+| 400 | `invalid_check` | The reference for confirming a remote sign-in is not 16 hexadecimal digits |
 | 400 | `file_required` | `POST /vertex/import` got no file. A file the provider refuses has the provider's own code |
 | 401 | `unauthorized` | No key, or a wrong one |
 | 403 | `remote_disabled` | From another computer while `management_allow_remote` is off |
 | 403 | `local_only` | A call only core's own computer may make |
+| 403 | `management_key_required` | A call that takes the management key, not a panel sign-in |
+| 403 | `remote_session_required` | A remote sign-in is confirmed from a signed-in browser on another device |
 | 403 | `local_key_only` | `POST /panel/codes` with a management key instead of core's local key |
 | 403 | `blocked` | Too many different wrong keys or sign-in codes from this caller; `Retry-After` says how long |
 | 404 | `not_found` | No such route or thing |
@@ -91,6 +94,7 @@ the extension's [error](protocol.md#errors), such as `retryable` and `retry_afte
 | 409 | `conflict` | The thing changed since it was read, or the change is not possible now; `message` says why |
 | 409 | `changed` | An install whose files are no longer those the person agreed to |
 | 409 | `busy` | The account is already spending a reset, or pluxy is already updating itself |
+| 409 | `restored`, `disabled` | An update the home asked for: this version was rolled back here, or permission to update was withdrawn |
 | 409 | `source_build`, `package_manager`, `desktop_app`, `container`, `supervised`, `layout` | This pluxy does not update itself; `message` says what updates it |
 | 409 | `release_refused`, `no_build`, `no_previous` | The release's checksums are not signed by pluxy's key, it has nothing for this system, or there is no earlier version to go back to |
 | 409 | `in_config` | The account is set in the config file, so it changes only there |

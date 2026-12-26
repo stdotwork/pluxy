@@ -22,7 +22,7 @@ const t = strings("deviceHealth", {
   connected: "Connected",
   reconnect: "Reconnect in Tools there",
   stopped: "Off",
-  healthy: "Ready",
+  healthy: "Serving",
   cooling: "Cooling down",
   exhausted: "Limit reached",
   needs_login: "Sign in again",

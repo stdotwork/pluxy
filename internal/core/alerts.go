@@ -8,7 +8,6 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
-	"net/netip"
 	"net/url"
 	"path/filepath"
 	"strings"
@@ -18,6 +17,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/internal/server"
+	"github.com/stdotwork/pluxy/internal/thismachine"
 	"github.com/stdotwork/pluxy/management"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
@@ -56,8 +56,7 @@ func validHook(raw string) bool {
 	if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" || len(raw) > 4096 {
 		return false
 	}
-	ip, _ := netip.ParseAddr(u.Hostname())
-	return u.Scheme == "https" || u.Scheme == "http" && ip.IsLoopback()
+	return u.Scheme == "https" || u.Scheme == "http" && thismachine.IsLoopback(u.Hostname())
 }
 
 func sendAlert(ctx context.Context, dest, message string) error {

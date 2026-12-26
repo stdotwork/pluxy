@@ -527,6 +527,21 @@ var commandExamples = map[string][]example{
 	"network setup": {
 		{"pluxy network setup", "set up access from a phone or another computer in the panel"},
 	},
+	"alerts": {
+		{"pluxy alerts", "show the alert rules and whether a webhook is connected"},
+	},
+	"alerts set": {
+		{"pluxy alerts set", "replace the alert settings with the JSON on standard input"},
+	},
+	"alerts test": {
+		{"pluxy alerts test", "send a test to the saved alert address"},
+	},
+	"spending": {
+		{"pluxy spending", "show the spend limits and what has been spent"},
+	},
+	"spending set": {
+		{"pluxy spending set", "replace the spend limits with the JSON on standard input"},
+	},
 	"panel": {
 		{"pluxy panel", "open the web panel in your browser, already signed in"},
 		{"pluxy panel --print", "print the sign-in link in place of opening it; it works once, for a minute, on this computer"},

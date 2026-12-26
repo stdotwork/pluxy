@@ -253,7 +253,7 @@ func (c *handlerCodes) walk(t *testing.T, body *ast.BlockStmt, consts, llmConsts
 				}
 			}
 		case *ast.CompositeLit:
-			if id, ok := x.Type.(*ast.Ident); ok && id.Name == "editError" && len(x.Elts) >= 2 {
+			if id, ok := x.Type.(*ast.Ident); ok && (id.Name == "editError" && len(x.Elts) >= 2 || id.Name == "updateResult" && len(x.Elts) == 3) {
 				c.add(t, x.Elts[1], consts, llmConsts, vars)
 			}
 		}

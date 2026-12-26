@@ -213,8 +213,13 @@ func prose(w io.Writer) io.Writer {
 	return w
 }
 
+func unknownFlag(err error) (string, bool) {
+	_, name, unknown := strings.Cut(err.Error(), "flag provided but not defined: -")
+	return name, unknown
+}
+
 func flagError(err error) error {
-	if _, name, unknown := strings.Cut(err.Error(), "flag provided but not defined: -"); unknown {
+	if name, unknown := unknownFlag(err); unknown {
 		return errors.New("there is no flag --" + name)
 	}
 	return err
@@ -246,7 +251,7 @@ func ownFlags(w io.Writer, fs *flag.FlagSet) {
 }
 
 func flagHint(fs *flag.FlagSet, err error) string {
-	_, name, unknown := strings.Cut(err.Error(), "flag provided but not defined: -")
+	name, unknown := unknownFlag(err)
 	if !unknown {
 		return ""
 	}

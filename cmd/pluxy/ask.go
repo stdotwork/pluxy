@@ -18,6 +18,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/internal/usage"
 	"github.com/stdotwork/pluxy/management"
+	"github.com/stdotwork/pluxy/sdk/bounded"
 )
 
 func init() {
@@ -35,7 +36,7 @@ func runAsk(x *invocation) error {
 	words := strings.TrimSpace(strings.Join(x.args, " "))
 	switch {
 	case words == "-" || words == "" && !x.prompts():
-		b, err := io.ReadAll(io.LimitReader(x.stdin, 4<<20))
+		b, err := bounded.ReadAll(x.stdin, 4<<20)
 		if err != nil {
 			return err
 		}
@@ -138,7 +139,7 @@ func (x *invocation) sendAsk(words, model, key string) error {
 	trace := resp.Header.Get(server.TraceHeader)
 	next := "pluxy why " + trace + " tells what happened"
 	if resp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		b, _ := bounded.ReadAll(resp.Body, 1<<20)
 		return withNextStep{errors.New(cmp.Or(replyError(b), "the request failed with "+resp.Status)), next}
 	}
 	if x.json {

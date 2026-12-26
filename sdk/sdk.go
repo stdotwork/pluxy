@@ -24,6 +24,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/sdk/format"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -370,7 +371,7 @@ func (ext Extension) operations() []string {
 // ServePackage runs a packaged extension with the ID and version from pluxy-extension.json
 // in the working directory core sets for the program.
 func ServePackage(ext Extension) error {
-	b, err := os.ReadFile("pluxy-extension.json")
+	b, err := private.ReadFile("pluxy-extension.json")
 	if err != nil {
 		return err
 	}
