@@ -26,6 +26,14 @@ An account's row carries `data-status`: `serving`, `cooling`, `exhausted`, `sign
 `key_refused`, `closed`, `unreadable`, `service_stopped`, `off`, `kept_aside`, `quota_only` or
 `unchecked`. `pv up -demo` has most of them.
 
+## Tags across providers
+
+On `pv up -pool`, use **Select** to pick Main and Work, then **Tags…** to add Project Atlas.
+Reload and choose Project Atlas under **All tags**. **Select › Select shown › Turn off** should
+turn off only Main and Work. Check with `pv cli tagged -- account list --tag "Project Atlas"`
+and `pv cli off -- account list --health disabled`. Team seat was already off.
+With **Hide names** on, check the rows and the open tag filter for the tag name.
+
 ## An account taken out after refusals
 
 Three refusals in a row take an account out. Core tries it again on a timer, and a new key brings it

@@ -14,6 +14,28 @@
     gap: calc(var(--b-s) * 3);
   }
 
+  .account-tagged {
+    display: grid;
+    min-width: 0;
+  }
+
+  .account-tagged small {
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .account-tag-choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: calc(var(--b-s) * 2);
+    max-height: 10rem;
+    overflow: auto;
+    padding: var(--b-s);
+  }
+
   .accounts-filter {
     display: flex;
     flex-wrap: wrap;
@@ -316,6 +338,12 @@
 
     .accounts-tools > .b-select {
       flex: 1 1 0;
+    }
+  }
+
+  @container (max-width: 620px) {
+    .accounts-tools:has(.b-select + .b-select) > .b-select {
+      flex-basis: 45%;
     }
   }
 

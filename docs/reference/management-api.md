@@ -166,6 +166,17 @@ with `"only_here"` in `POST /accounts`, an import, `POST /setup/sign-ins/{from}/
 very sign-in a person chose, add `"only_if": {"sign_in", "home"}`, with the account's `sign_in` and the
 home's core ID.
 
+### Account tags
+
+`GET /accounts` and `GET /accounts/{id}` include `tags`, an array of strings, on tagged accounts.
+`GET /accounts?tag=Work` matches the exact, case-sensitive name and combines with `extension`,
+`kind` and `health`.
+
+Send `{"add_tag":"Work"}` or `{"remove_tag":"Work"}` alone in `PATCH /accounts/{id}`.
+Each operation leaves other tags in place and can be repeated. A tag takes one line of up to
+32 characters after trimming spaces. Tags stay local to this core and have no effect on routing,
+sharing or access.
+
 ### Who may use an account
 
 `only_for` and `not_for` in `PATCH /accounts/{id}` each take a list of tool IDs (`codex`) and client key

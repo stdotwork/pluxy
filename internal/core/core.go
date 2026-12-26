@@ -163,6 +163,7 @@ type Core struct {
 	checked *checkedStore
 	lists   stateFile
 	off     *turnedOff
+	tags    *accountTags
 
 	routing  *routing
 	bindings *bindings
@@ -317,6 +318,7 @@ func Start(opts Options) (*Core, error) {
 	c.counts = daycount.Open(daycount.Options{Path: filepath.Join(StateDir(opts.ConfigPath), countersFileName), Changed: c.counterChanged})
 	c.checked = newCheckedStore(StateDir(opts.ConfigPath))
 	c.off = newTurnedOff(StateDir(opts.ConfigPath))
+	c.tags = newAccountTags(StateDir(opts.ConfigPath))
 	c.lists = newListsFile(StateDir(opts.ConfigPath))
 	c.bindings = openBindings(StateDir(opts.ConfigPath))
 	c.upkeep = newUpkeep(StateDir(opts.ConfigPath))
@@ -890,6 +892,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 				c.state.Unban(id)
 				c.state.ForgetQuota(id)
 				c.quotas.Forget(id)
+				c.tags.forget(id)
 				c.bgWG.Go(func() { c.forgetKeyAccount(id) })
 				if c.home != nil {
 					c.home.ForgetAccount(id)
@@ -1184,6 +1187,7 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 		inConfig = append(inConfig, a.ID)
 	}
 	c.off.keepOnly(inConfig)
+	c.tags.keepConfigured(inConfig)
 	c.active = Revision{Revision: next.revision, Hash: hash, At: time.Now()}
 	c.desired.Error = ""
 	var old []*host.Managed

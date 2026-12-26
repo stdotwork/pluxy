@@ -1594,6 +1594,8 @@ var accountSetJSON = map[string]bool{
 	"disabled":         true,
 	"only_here":        true,
 	"label":            false,
+	"add_tag":          false,
+	"remove_tag":       false,
 	"priority":         true,
 	"weight":           true,
 	"quota_only":       true,
@@ -1643,6 +1645,13 @@ func runAccountSet(x *invocation) error {
 			names := append(slices.Collect(maps.Keys(accountSetJSON)), "api_key")
 			slices.Sort(names)
 			return usageError{fmt.Sprintf("%q cannot be changed here: send any of %s", name, strings.Join(names, ", "))}
+		}
+		if name == "add_tag" || name == "remove_tag" {
+			if len(x.args) != 2 {
+				return usageError{"give add_tag or remove_tag on its own"}
+			}
+			body[name], _ = json.Marshal(value)
+			continue
 		}
 		if name == "only_for" || name == "not_for" {
 			body[name] = namesOrNull(value)

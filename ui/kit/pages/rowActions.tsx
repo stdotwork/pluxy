@@ -23,6 +23,7 @@ const t = strings("accounts.row", {
   itemTest: "Test it",
   itemFirst: "Use first",
   itemRename: "Rename…",
+  itemTags: "Tags…",
   itemOn: "Turn on",
   itemOff: "Turn off",
   itemOffTomorrow: "Turn off until tomorrow",
@@ -37,6 +38,7 @@ export interface RowActionSet {
   test?: (a: Account) => unknown;
   first?: (a: Account) => unknown;
   rename?: (a: Account) => unknown;
+  tags?: (a: Account) => unknown;
   turn: (a: Account, off: boolean, until?: Date) => Promise<unknown>;
   remove?: (a: Account) => unknown;
   open: (a: Account) => void;
@@ -83,6 +85,7 @@ const itemsOf = (a: Account, actions: RowActionSet, quick = false): MenuItem[] =
     ...(quick ? [] : item(t("itemTest"), "zap", actions.test)),
     ...(quick ? [] : item(t("itemFirst"), "chevronsUpDown", actions.first)),
     ...item(t("itemRename"), "pencil", actions.rename),
+    ...item(t("itemTags"), "layers", actions.tags),
     ...(quick
       ? []
       : off

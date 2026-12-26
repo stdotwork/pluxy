@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/accountview"
@@ -43,6 +44,9 @@ func runAccountShow(x *invocation) error {
 			{"QUOTA", quotaCell(a.Quota)},
 			{"PRIORITY", strconv.Itoa(a.Priority)},
 			{"ACTIVE REQUESTS", strconv.Itoa(a.ActiveRequests)},
+		}
+		if len(a.Tags) > 0 {
+			rows = append(rows, []string{"TAGS", strings.Join(a.Tags, ", ")})
 		}
 		if len(a.GoneKeys) > 0 {
 			rows = append(rows, []string{"WHO MAY USE IT", accountview.GoneKeys(a)})

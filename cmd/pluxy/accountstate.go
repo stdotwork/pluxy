@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,19 +18,31 @@ import (
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
+func (o *opts) setAccountTag(value string) error {
+	o.tag = strings.TrimSpace(value)
+	if o.tag == "" {
+		return errors.New("give a tag name")
+	}
+	return nil
+}
+
 func runAccountList(x *invocation) error {
 	var r management.AccountsReply
 	q := url.Values{}
-	for k, v := range map[string]string{"extension": x.opts.provider, "health": x.opts.health, "kind": x.opts.kind} {
+	for k, v := range map[string]string{"extension": x.opts.provider, "health": x.opts.health, "kind": x.opts.kind, "tag": x.opts.tag} {
 		if v != "" {
 			q.Set(k, v)
 		}
 	}
-	return x.call(http.MethodGet, "/accounts", q, nil, &r, func() {
+	show := func() {
 		if x.draw(func(width int) []line { return accountListLines(r.Accounts, len(q) > 0, width) }) {
 			return
 		}
 		rows := [][]string{{"ID", "NAME", "PUBLIC ID", "EXTENSION", "ACCESS", "SOURCE", "HEALTH", "QUOTA", "UNTIL", "WHY", "FIX"}}
+		tagged := slices.ContainsFunc(r.Accounts, func(a management.Account) bool { return len(a.Tags) > 0 })
+		if tagged {
+			rows[0] = append(rows[0], "TAGS")
+		}
 		for _, a := range r.Accounts {
 			health := dash(a.Health.State)
 			if a.Health.Source == management.SourceUnverified {
@@ -50,9 +63,30 @@ func runAccountList(x *invocation) error {
 			}
 			rows = append(rows, []string{a.ID, cmp.Or(a.Name, a.Label, a.ID), a.PublicID, dash(a.Extension), accountview.Access(a.Kind), accountSource(a), health, quotaCell(a.Quota), until,
 				accountWhy(a), accountview.HealthFix(a.ID, a.Extension, a.Health)})
+			if tagged {
+				rows[len(rows)-1] = append(rows[len(rows)-1], dash(strings.Join(a.Tags, ", ")))
+			}
 		}
 		x.table(rows)
-	})
+	}
+	if x.opts.tag == "" {
+		return x.call(http.MethodGet, "/accounts", q, nil, &r, show)
+	}
+	body, err := x.client.Call(x.ctx, http.MethodGet, "/accounts", q, nil, &r)
+	if err != nil {
+		return err
+	}
+	for _, a := range r.Accounts {
+		if !slices.Contains(a.Tags, x.opts.tag) {
+			return errors.New("core did not filter by tag: update core before using --tag")
+		}
+	}
+	if x.json {
+		_, err = x.stdout.Write(body)
+		return err
+	}
+	show()
+	return nil
 }
 
 const movingWords = "moving to home, refresh paused until your home confirms"

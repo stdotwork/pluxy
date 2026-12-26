@@ -38,6 +38,7 @@ func (c *Core) newManagement() *server.Management {
 
 func (c *Core) Management() *server.Management {
 	m := c.newManagement()
+	m.AccountTags, m.ChangeTag = c.tags.get, c.tags.change
 	m.AccountChanged = func(r *http.Request, before, after cred.Record) { c.accountChanged(m, r, before, after) }
 	m.KeepPanelSessions(filepath.Join(StateDir(c.opts.ConfigPath), "panel-sessions.json"))
 	manage.Register(m, c)

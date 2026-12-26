@@ -31,6 +31,9 @@ func (o *overview) accountDetail(a management.Account, width int) []line {
 		}
 	}
 	facts := [][2]string{{"Access", accessWords(a, plan)}, {"From", sourceWords(a)}, {"Order", orderWords(a)}}
+	if len(a.Tags) > 0 {
+		facts = append(facts, [2]string{"Tags", strings.Join(a.Tags, ", ")})
+	}
 	if len(a.OnlyFor) > 0 {
 		facts = append(facts, [2]string{"Only for", strings.Join(a.OnlyFor, ", ")})
 	}

@@ -80,7 +80,7 @@ type opts struct {
 	computers                                      int
 	requestID                                      string
 	session                                        string
-	ifMatch, label, errorCode, health, fields      string
+	ifMatch, label, errorCode, health, fields, tag string
 	maxAge, bucket, pkg, location, requestTrace    string
 	buckets                                        int
 	quotaOnly, onlyHere, cancel                    bool
@@ -310,7 +310,7 @@ var commands = []command{
 		summary: "move a sign-in or an API key this pluxy holds itself to its home: your home takes it (a sign-in with its refresh token) and lends it back to this pluxy; this pluxy's own copy goes only once your home has it, and a sign-in is then refreshed only by your home",
 		run:     runAccountMoveToHome},
 	{words: "account set", args: []string{"id", "name=value"}, more: true, routes: []string{"PATCH /accounts/{id}"},
-		summary: "change an account: disabled (true or false), only_here (true: it stays on this computer; false: it goes to your home), label (its name), priority, weight, quota_only (true: only show its quota), spend_paid_usage (true: use paid extra usage when the plan runs out), only_for (the only tools or client keys that may use it: codex,claude-code), not_for (tools or client keys kept out of it), disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts, settings (null sets any but disabled and only_here back), or api_key=- (reads a new API key from standard input)",
+		summary: "change an account: disabled (true or false), only_here (true: it stays on this computer; false: it goes to your home), label (its name), add_tag or remove_tag (organize locally, send alone), priority, weight, quota_only (true: only show its quota), spend_paid_usage (true: use paid extra usage when the plan runs out), only_for (the only tools or client keys that may use it: codex,claude-code), not_for (tools or client keys kept out of it), disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts, settings (null sets any but disabled and only_here back), or api_key=- (reads a new API key from standard input)",
 		run:     runAccountSet},
 	{words: "account import", args: []string{"file"}, routes: []string{"POST /accounts/import", "POST /vertex/import", "POST /codex/import"},
 		summary: "add an account from a credential file: a Google service account key (a JSON object with a private_key and a project_id) is imported as a Vertex account, a Codex auth.json (with tokens or an auth_mode) as a Codex account, any other file as a CLIProxyAPI credential file (- reads a service account key or an auth.json from standard input); to move Codex's own sign-in into pluxy, use pluxy setup use-sign-in codex",
@@ -322,6 +322,7 @@ var commands = []command{
 	{words: "account list", routes: []string{"GET /accounts"}, summary: "every account and its state",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.provider, "provider", "", "only accounts of this provider (extension ID, such as pluxy/claude)")
+			fs.Func("tag", "only accounts with this exact tag", o.setAccountTag)
 			fs.StringVar(&o.health, "health", "", "only accounts in this health state, such as healthy or needs_login")
 			fs.StringVar(&o.kind, "kind", "", "only accounts of this access: subscription (oauth), key (api_key), or a kind an extension defines")
 		},

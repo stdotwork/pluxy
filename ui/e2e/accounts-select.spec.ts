@@ -189,3 +189,37 @@ for (const list of ["table", "cards"] as const)
       await core.mgmt("PATCH", "/appearance", { layout: { list: "table" } });
     }
   });
+
+test("a tag spans providers, keeps pool status and limits actions to visible matches", async ({ page }) => {
+  await openAccounts(page);
+  const filter = page.getByRole("combobox", { name: "Tag", exact: true });
+  await expect(filter).toHaveCount(0);
+  const key = rows(page).filter({ hasText: "Gemini API key" });
+  await expect(key).toHaveAttribute("data-status", "kept_aside");
+  await select(page).press("Enter");
+  for (const name of ["Main", "Work", "Gemini API key"]) await pick(page, name).press("Space");
+  await action(page, "Tags…").press("Enter");
+  const name = page.getByLabel("Tag name");
+  await expect(name).toBeFocused();
+  await name.fill("Studio");
+  await name.press("Enter");
+  await expect(rows(page).filter({ hasText: "Studio" })).toHaveCount(4);
+  await page.reload();
+  await expect(rows(page)).toHaveCount(14);
+  await select(page).press("Enter");
+  await pick(page, "Home").press("Space");
+  await filter.press("Enter");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(rows(page)).toHaveCount(3);
+  await expect(key).toHaveAttribute("data-status", "kept_aside");
+  await expect(bar(page)).toContainText("0 selected");
+  await action(page, "Select shown").press("Enter");
+  await expect(bar(page)).toContainText("3 selected");
+  await page.getByLabel("Find an account").fill("Main");
+  await expect(bar(page)).toContainText("1 selected");
+  await action(page, "Turn off").press("Enter");
+  await expect.poll(turnedOff).toEqual(["claude-team", "codex-pro"]);
+  await action(page, "Turn on").press("Enter");
+  await expect.poll(turnedOff).toEqual(["claude-team"]);
+});

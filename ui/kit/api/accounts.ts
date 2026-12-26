@@ -22,6 +22,7 @@ export interface Account {
   reason?: string;
   name?: string;
   label?: string;
+  tags?: string[];
   version?: number;
   expires_at?: number;
   serves_until?: string;
@@ -115,6 +116,8 @@ export interface AccountModelAlias {
 }
 
 export interface AccountChange {
+  add_tag?: string;
+  remove_tag?: string;
   disabled?: boolean;
   label?: string | null;
   prefix?: string | null;

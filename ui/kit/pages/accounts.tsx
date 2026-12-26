@@ -68,6 +68,7 @@ import {
 } from "./accounts.helpers";
 import { headsOf, SectionHead } from "./accountsSection";
 import { offerUndo, readNow, turnedBy, UNDO_ABOUT, UNDO_TURN_MS } from "./accountsUndo";
+import { TagDialog } from "./accountTags";
 import { canTest, type TestState, useTests } from "./accountTest";
 import { ConfigDialog } from "./configDialog";
 import { failedReads, READ_MS, type Read, staleOf, usageQuery } from "./home.helpers";
@@ -101,6 +102,11 @@ const t = strings("accounts", {
   sortOldest: "Oldest quota first",
   select: "Select",
   selectAll: "Select all",
+  selectShown: "Select shown",
+  tags: "Tags…",
+  tag: "Tag",
+  allTags: "All tags",
+  hiddenTag: "Tag {number}",
   clearSelection: "Clear",
   selectOne: "Select {name}",
   selected: { one: "{count} selected", other: "{count} selected" },
@@ -395,6 +401,7 @@ function SectionBlock(props: {
                 key={line.account.id}
                 account={line.account}
                 name={line.name}
+                tags={p.on ? undefined : line.account.tags?.join(" · ")}
                 href={props.hrefOf(line.account.id)}
                 picked={props.pick === line.account.id}
                 status={line.status}
@@ -609,6 +616,11 @@ export function AccountsPage() {
   const running = useMemo(() => runningExtensions(status.data), [status.data]);
   const statusFailed = status.phase === "failed" && status.data === undefined;
   const [query, setQuery] = useState("");
+  const [tag, setTag] = useState("");
+  const [tagging, setTagging] = useState<Account[]>();
+  const choices = new Set(list?.flatMap((a) => a.tags ?? []));
+  if (tag) choices.add(tag);
+  const tags = [...choices].sort();
   const [address, setAddress] = useAddress();
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [asking, setAsking] = useState<Account[]>();
@@ -635,6 +647,10 @@ export function AccountsPage() {
     const target = landing.on.current ?? document.querySelector<HTMLElement>("h1");
     target?.focus({ preventScroll: !landing.scroll });
   }, [landing]);
+  const filterTag = (next: string) => {
+    setTag(next);
+    setChecked(new Set());
+  };
   const showAll = () => {
     setAddress({ sort: address.sort, pick: address.pick });
     setLanding({ on: allButton, scroll: true });
@@ -646,7 +662,7 @@ export function AccountsPage() {
   const [inUse, setInUse] = useState<ReadonlySet<string>>(NONE_IN_USE);
   usePageRefresh({ paused: selecting ? t("pausedSelecting") : undefined });
   const now = Date.now();
-  const sections = sectionsOf({
+  const pool = sectionsOf({
     accounts: list ?? [],
     windows,
     running,
@@ -658,18 +674,19 @@ export function AccountsPage() {
     turns,
     inUse: (a) => inUse.has(a.id),
   });
+  const sections = tag ? arrange(pool, { tag, query: "", sort: "order" }) : pool;
   const all = linesOf(sections);
   const provider = providerPick(sections, address.provider);
   const picked = provider?.sections ?? sections;
   const shown = arrange(picked, { query, show: address.show, sort: address.sort });
   const ordered = linesOf(shown).map((l) => l.account);
   const firstRepairId = firstNeeding(picked)?.account.id;
-  const repairs = firstNeeding(sections) !== undefined;
+  const repairs = firstNeeding(pool) !== undefined;
 
   const requests = new Map<string, number>();
   for (const g of week.data?.accounts ?? []) requests.set(g.name, g.total_requests);
   const weekCount = (id: string) => (week.data ? (requests.get(id) ?? 0) : undefined);
-  const selected = (list ?? []).filter((a) => checked.has(a.id));
+  const selected = (tag ? ordered : (list ?? [])).filter((a) => checked.has(a.id));
   const shownIds = new Set(ordered.map((a) => a.id));
   const hidden = selected.filter((a) => !shownIds.has(a.id)).length;
   const allVisibleSelected = ordered.length > 0 && ordered.every((a) => checked.has(a.id));
@@ -681,10 +698,11 @@ export function AccountsPage() {
 
   const runBatch = async (action: BatchAction, chosen: Account[] = selected, until?: Date) => {
     setAsking(undefined);
+    setTagging(undefined);
     setActing(action);
     setReport(undefined);
     await undoing.current;
-    toasts?.withdraw(UNDO_ABOUT);
+    if (typeof action === "string") toasts?.withdraw(UNDO_ABOUT);
     const turns = action === "turnOff" || action === "turnOn";
     const before = turns ? await readNow(api) : undefined;
     if (before?.kind === "unauthorized") return unauthorized();
@@ -696,11 +714,13 @@ export function AccountsPage() {
       let why: string | undefined;
       try {
         const r =
-          action === "remove"
-            ? await api.removeAccount(a.id)
-            : action === "clearCooldown"
-              ? await api.resetCooldown(a.id)
-              : await api.setDisabled(a.id, action === "turnOff", until);
+          typeof action === "object"
+            ? await api.setAccount(a.id, action)
+            : action === "remove"
+              ? await api.removeAccount(a.id)
+              : action === "clearCooldown"
+                ? await api.resetCooldown(a.id)
+                : await api.setDisabled(a.id, action === "turnOff", until);
         if (r.status === 401) {
           unauthorized();
           return;
@@ -787,6 +807,7 @@ export function AccountsPage() {
       turn: (_, off, until) => runBatch(off ? "turnOff" : "turnOn", [a], until),
       ...(canTest(a, line.status) && { test: () => tests.run([a]) }),
       ...(first !== undefined && { first: () => useFirst(a, first) }),
+      ...(!p.on && ((list?.length ?? 0) > 1 || a.tags?.length) && { tags: () => setTagging([a]) }),
       ...(own && { rename: () => setRenaming(a), remove: () => setAsking([a]) }),
     };
   };
@@ -927,6 +948,23 @@ export function AccountsPage() {
                 onShowAll={showAll}
               />
               <div class="accounts-tools">
+                {tags.length > 0 && (
+                  <Select
+                    size="small"
+                    label={t("tag")}
+                    prefix={tag ? t("tag") : undefined}
+                    disabled={busy}
+                    value={tag}
+                    onChange={filterTag}
+                    options={[
+                      { value: "", label: t("allTags") },
+                      ...tags.map((value, i) => ({
+                        value,
+                        label: p.on ? t("hiddenTag", { number: i + 1 }) : value,
+                      })),
+                    ]}
+                  />
+                )}
                 {list.length >= 2 && (
                   <Select
                     label={t("sortBy")}
@@ -951,7 +989,7 @@ export function AccountsPage() {
                     disabled={selecting}
                     onClick={() => tests.run(testable)}
                   >
-                    {t(ordered.length < all.length ? "testShown" : "testAll")}
+                    {t(tag || ordered.length < all.length ? "testShown" : "testAll")}
                   </Button>
                 )}
                 {(list.length >= 2 || selecting) && (
@@ -999,9 +1037,10 @@ export function AccountsPage() {
                       >
                         {t("clearSearch")}
                       </Button>
-                      {(address.show !== undefined || provider) && (
+                      {(tag || address.show !== undefined || provider) && (
                         <Button
                           onClick={() => {
+                            if (tag) filterTag("");
                             setAddress({ sort: address.sort });
                             focusSearch();
                           }}
@@ -1016,7 +1055,16 @@ export function AccountsPage() {
                 <Empty
                   question={t("noneShown")}
                   sentence=""
-                  actions={<Button onClick={showAll}>{t("showAll")}</Button>}
+                  actions={
+                    <Button
+                      onClick={() => {
+                        if (tag) filterTag("");
+                        showAll();
+                      }}
+                    >
+                      {t("showAll")}
+                    </Button>
+                  }
                 />
               )
             ) : (
@@ -1041,11 +1089,15 @@ export function AccountsPage() {
               </div>
             )}
 
-            {query.trim() === "" && address.show === undefined && !provider && unsigned.length > 0 && (
-              <div class="al-section">
-                <SignInLinks services={unsigned} />
-              </div>
-            )}
+            {!tag &&
+              query.trim() === "" &&
+              address.show === undefined &&
+              !provider &&
+              unsigned.length > 0 && (
+                <div class="al-section">
+                  <SignInLinks services={unsigned} />
+                </div>
+              )}
 
             {selecting && (
               <div class="accounts-batch" data-part="batch" role="toolbar" aria-label={t("actions")}>
@@ -1057,7 +1109,16 @@ export function AccountsPage() {
                 <div class="accounts-batch-actions">
                   {ordered.length > 0 && (
                     <Button variant="ghost" size="small" disabled={busy} onClick={toggleVisible}>
-                      {allVisibleSelected ? t("clearSelection") : t("selectAll")}
+                      {allVisibleSelected ? t("clearSelection") : t(tag ? "selectShown" : "selectAll")}
+                    </Button>
+                  )}
+                  {!p.on && (
+                    <Button
+                      size="small"
+                      disabled={busy || !selected.length}
+                      onClick={() => setTagging(selected)}
+                    >
+                      {t("tags")}
                     </Button>
                   )}
                   <Button size="small" {...batchButton("turnOn")} onClick={() => runBatch("turnOn")}>
@@ -1129,6 +1190,14 @@ export function AccountsPage() {
             <Button onClick={() => setAsking(undefined)}>{t("cancel")}</Button>
           </div>
         </ConfigDialog>
+      )}
+      {tagging && !p.on && (
+        <TagDialog
+          accounts={tagging}
+          tags={tags}
+          close={() => setTagging(undefined)}
+          apply={(change) => void runBatch(change, tagging)}
+        />
       )}
       {renaming && (
         <RenameDialog

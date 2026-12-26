@@ -173,6 +173,26 @@ out when the latest reading is over 30 minutes old or the result is too close to
 unless you add `--model`. A model that answers can be used again at once, if the account was resting
 for it.
 
+## Find accounts by tag
+
+In **Accounts**, choose **Select**, tick accounts from any providers and choose **Tags…**.
+Enter a name like **Work** and choose **Add tag**. For one account, use **⋯ › Tags…**.
+An account can have several tags. To take one off, choose it in **Tags…** and use **Remove tag**.
+
+Choose **Work** under **All tags** to see just those accounts. You can narrow the list further
+by name or state. **Select › Select shown** picks the visible matches. Changing the tag filter
+clears the selection.
+
+```bash
+pluxy account set main add_tag=Work
+pluxy account set studio add_tag=Work
+pluxy account list --tag Work
+pluxy account set studio remove_tag=Work
+```
+
+Tags stay on the computer running this pluxy. They have no effect on routing, sharing or who
+may use an account. **Hide names** hides tag names and turns off tag editing.
+
 ## Change an account
 
 ```bash

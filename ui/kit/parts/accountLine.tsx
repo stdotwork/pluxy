@@ -255,10 +255,11 @@ export interface LineSelect {
 }
 
 export function LineName(
-  props: Pick<LineProps, "account" | "name" | "select" | "href" | "picked"> & { class: string },
+  props: Pick<LineProps, "account" | "name" | "select" | "href" | "picked" | "tags"> & { class: string },
 ) {
-  if (props.select) return <span class={props.class}>{props.name}</span>;
-  return (
+  const name = props.select ? (
+    <span class={props.class}>{props.name}</span>
+  ) : (
     <a
       class={props.class}
       href={props.href ?? accountHref(props.account.id)}
@@ -267,6 +268,14 @@ export function LineName(
     >
       {props.name}
     </a>
+  );
+  return props.tags ? (
+    <span class="account-tagged">
+      {name}
+      <small title={props.tags}>{props.tags}</small>
+    </span>
+  ) : (
+    name
   );
 }
 
@@ -305,6 +314,7 @@ export interface LineProps {
   saidAbove?: boolean;
   run: RunFix;
   select?: LineSelect;
+  tags?: string;
   found?: ComponentChildren;
   actions?: ComponentChildren;
 }

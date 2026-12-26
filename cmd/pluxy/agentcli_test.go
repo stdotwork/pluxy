@@ -211,9 +211,18 @@ func TestKeySetLabelsAKey(t *testing.T) {
 }
 
 func TestAccountListFiltersAreAskedOfCore(t *testing.T) {
-	_, _, _, got := runRecording(t, `{"accounts":[]}`, "account", "list", "--provider", "pluxy/claude", "--health", "needs_login", "--kind", "subscription")
-	if len(got) != 1 || got[0].query.Get("extension") != "pluxy/claude" || got[0].query.Get("health") != "needs_login" || got[0].query.Get("kind") != "subscription" {
+	_, _, _, got := runRecording(t, `{"accounts":[]}`, "account", "list", "--provider", "pluxy/claude", "--health", "needs_login", "--kind", "subscription", "--tag", "Work")
+	if len(got) != 1 || got[0].query.Get("extension") != "pluxy/claude" || got[0].query.Get("health") != "needs_login" || got[0].query.Get("kind") != "subscription" || got[0].query.Get("tag") != "Work" {
 		t.Errorf("account list sent %+v", got)
+	}
+}
+
+func TestAccountTagFilterRefusesUnfilteredResults(t *testing.T) {
+	for _, tag := range []string{"Work", ""} {
+		out, _, code, _ := runRecording(t, `{"accounts":[{"id":"other"}]}`, "account", "list", "--tag", tag, "--json")
+		if code == exitOK || strings.Contains(out, "other") {
+			t.Errorf("tag %q returned an unfiltered list: %d %s", tag, code, out)
+		}
 	}
 }
 

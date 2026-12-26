@@ -314,6 +314,7 @@ var commandExamples = map[string][]example{
 	},
 	"account set": {
 		{"pluxy account set work label=\"Work laptop\" priority=10", "give an account a name and routing priority"},
+		{"pluxy account set work add_tag=Work", "tag an account on this computer (remove_tag=Work takes the tag off)"},
 		{"pluxy account set work priority=null", "null puts a setting back to its default"},
 		{"pluxy account set work only_for=codex", "only Codex may use the account; only_for=null: every tool again"},
 	},
@@ -335,6 +336,7 @@ var commandExamples = map[string][]example{
 	},
 	"account list": {
 		{"pluxy account list --health needs_login --json --fields accounts.id", "the IDs of the accounts that need a sign-in, for a script"},
+		{"pluxy account list --tag Work", "accounts tagged Work across all providers"},
 		{"pluxy account list --provider pluxy/claude --kind subscription", "only one provider's subscription accounts"},
 		{"pluxy account list", "every account with its state, why it is out of service and how to fix it"},
 	},

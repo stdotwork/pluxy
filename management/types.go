@@ -271,6 +271,7 @@ type Account struct {
 	Reason         string         `json:"reason,omitempty"`
 	Name           string         `json:"name"`
 	Label          string         `json:"label,omitempty"`
+	Tags           []string       `json:"tags,omitempty"`
 	Version        uint64         `json:"version,omitempty"`
 	SignIn         string         `json:"sign_in,omitempty"`
 	ExpiresAt      int64          `json:"expires_at,omitempty"`
@@ -372,7 +373,9 @@ type AccountReply struct {
 }
 
 type AccountPatch struct {
-	Disabled *bool `json:"disabled,omitempty"`
+	AddTag    string `json:"add_tag,omitempty"`
+	RemoveTag string `json:"remove_tag,omitempty"`
+	Disabled  *bool  `json:"disabled,omitempty"`
 	// DisabledUntil goes with Disabled set to true: core turns the account on again at that time.
 	DisabledUntil *time.Time `json:"disabled_until,omitempty"`
 	OnlyHere      *bool      `json:"only_here,omitempty"`

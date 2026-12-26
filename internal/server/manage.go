@@ -100,6 +100,8 @@ type Management struct {
 	cfg               func() *Config
 	creds             *cred.Manager
 	Check             func(id string) *AccountCheck
+	AccountTags       func(id, owner string) []string
+	ChangeTag         func(id, owner, tag string, add bool) error
 	TurnedOff         func(id string) (off bool, until *time.Time)
 	TurnOff           func(id string, off bool, until *time.Time) error
 	ConfigFileOnly    func() string
@@ -460,6 +462,9 @@ func (m *Management) view(r cred.Record) AccountView {
 	v := AccountView{ID: r.ID, Name: r.Name(), Source: source, Extension: r.Extension, Kind: r.Credential.Kind, State: r.State,
 		Disabled: r.Disabled, DisabledUntil: r.OffUntil, Reason: r.Reason, Label: r.Label, Version: r.Version, SignIn: r.SignInID(), ExpiresAt: r.Credential.ExpiresAt,
 		Refreshable: m.creds.Refreshable(r), RenewalError: m.creds.LastRenewalError(r)}
+	if m.AccountTags != nil {
+		v.Tags = m.AccountTags(r.ID, r.Registration)
+	}
 	created, updated := r.CreatedAt, r.UpdatedAt
 	v.CreatedAt, v.UpdatedAt = &created, &updated
 	if r.Moving != nil {
@@ -605,6 +610,9 @@ func (m *Management) configView(a route.Account) AccountView {
 	setFields(&v, a, m.state, hold, m.Redactor)
 	v.GoneKeys = m.goneKeys(a)
 	v.Settings, v.SettingsInexact = m.shownSettings(a)
+	if m.AccountTags != nil {
+		v.Tags = m.AccountTags(a.ID, "config:"+a.Extension)
+	}
 	v.EditInFile = m.configFileOnly()
 	v.Check = m.check(a.ID)
 	return v
@@ -668,9 +676,11 @@ func (m *Management) list(w http.ResponseWriter, r *http.Request) {
 	case protocol.AccessKey:
 		kind = protocol.CredentialAPIKey
 	}
-	if extension != "" || health != "" || kind != "" {
+	tag := strings.TrimSpace(q.Get("tag"))
+	if extension != "" || health != "" || kind != "" || q.Has("tag") {
 		views = slices.DeleteFunc(views, func(v AccountView) bool {
-			return extension != "" && v.Extension != extension || health != "" && v.Health.State != health || kind != "" && v.Kind != kind
+			return extension != "" && v.Extension != extension || health != "" && v.Health.State != health || kind != "" && v.Kind != kind ||
+				q.Has("tag") && !slices.Contains(v.Tags, tag)
 		})
 	}
 	if m.QuotaPace != nil {
@@ -996,10 +1006,46 @@ func unmarshalSet(raw json.RawMessage, v any) error {
 	return nil
 }
 
+func (m *Management) patchTag(w http.ResponseWriter, r *http.Request, req map[string]json.RawMessage) {
+	raw, add := req["add_tag"]
+	if !add {
+		raw = req["remove_tag"]
+	}
+	var tag string
+	if len(req) != 1 || json.Unmarshal(raw, &tag) != nil {
+		respond.Error(w, http.StatusBadRequest, "invalid_request", "send add_tag or remove_tag on its own with a tag name")
+		return
+	}
+	tag, err := oneLineLabel(tag, 32)
+	if err != nil || tag == "" {
+		respond.Error(w, http.StatusBadRequest, "invalid_request", "a tag needs a name on one line of up to 32 characters")
+		return
+	}
+	id := r.PathValue("id")
+	var owner string
+	if a, ok := m.configured(id); ok {
+		owner = "config:" + a.Extension
+	} else if rec, ok := m.creds.Record(id); ok {
+		owner = rec.Registration
+	} else {
+		respond.Error(w, http.StatusNotFound, "not_found", fmt.Sprintf("no readable account %q", id))
+		return
+	}
+	if m.ChangeTag == nil || m.ChangeTag(id, owner, tag, add) != nil {
+		respond.Error(w, http.StatusInternalServerError, "internal", "could not save account tags on this computer")
+		return
+	}
+	m.show(w, r)
+}
+
 func (m *Management) patch(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	var req map[string]json.RawMessage
 	if !respond.ReadJSON(w, r, &req) {
+		return
+	}
+	if req["add_tag"] != nil || req["remove_tag"] != nil {
+		m.patchTag(w, r, req)
 		return
 	}
 	cfg := m.cfg()

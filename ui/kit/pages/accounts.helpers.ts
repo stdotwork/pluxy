@@ -6,6 +6,7 @@ import { type QuotaMiss, quotaMiss, type Windows } from "../parts/hooks";
 import { quotaPace } from "../parts/pace";
 import { type AccountStatus, accountStatus } from "../parts/status";
 import { strings } from "../strings";
+import type { TagChange } from "./accountTags";
 import { type Access, glanceOf, type ProviderGlance, providersOf } from "./home.helpers";
 import { groupTiers, servingKind } from "./routing.helpers";
 import { nextOf, placesOf, type Turns } from "./turns";
@@ -33,7 +34,7 @@ export function nameProblem(name: string): string | undefined {
   return [...name.trim()].length > NAME_MAX ? t("tooLong") : undefined;
 }
 
-export type BatchAction = "turnOn" | "turnOff" | "clearCooldown" | "remove";
+export type BatchAction = "turnOn" | "turnOff" | "clearCooldown" | "remove" | TagChange;
 
 export function batchTargets(selected: Account[], action: BatchAction): Account[] {
   if (action !== "remove") return selected;
@@ -279,10 +280,12 @@ const byAge = (line: Line) => (line.miss ? 0 : (line.quotaAt ?? Number.MAX_SAFE_
 
 export function arrange(
   sections: readonly Section[],
-  pick: { query: string; show?: Show; sort: Sort },
+  pick: { query: string; tag?: string; show?: Show; sort: Sort },
 ): Section[] {
   const kept = (l: Line) =>
-    matchesSearch(l, pick.query) && (pick.show === undefined || showOf(l) === pick.show);
+    (!pick.tag || l.account.tags?.includes(pick.tag)) &&
+    matchesSearch(l, pick.query) &&
+    (pick.show === undefined || showOf(l) === pick.show);
   const rank = pick.sort === "needs" ? byNeed : pick.sort === "oldest" ? byAge : undefined;
   const order = rank ? (x: Line, y: Line) => rank(x) - rank(y) : pick.sort === "name" ? byName : undefined;
   const shown = sections
