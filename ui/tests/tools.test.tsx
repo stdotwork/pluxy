@@ -1895,14 +1895,16 @@ test("Test on a row sends one test and says who answered, or why nothing did", a
   const m = await w.mount(<ToolsPage />);
   await press(buttonIn(rowOf(m.root, "Claude Code"), "Test"));
   expect(w.calls.filter((c) => c.path === "/setup/clients/claude-code/test")).toHaveLength(1);
-  expect(rowOf(m.root, "Claude Code").textContent).toContain("Claude Code works. Work answered in");
+  expect(rowOf(m.root, "Claude Code").textContent).toContain(
+    "pluxy tested the settings for Claude Code. Work answered in",
+  );
   const see = all(m.root, "a").find((a) => a.textContent === "See the request");
   expect(see && attribute(see, "href")).toContain("r9");
   ok = false;
   await press(buttonIn(rowOf(m.root, "Claude Code"), "Test"));
   const note = withPart(m.root, "tool-note")[0] as FakeNode;
   expect(note.textContent).toContain("No answer for Claude Code. every account is resting.");
-  expect(note.textContent).not.toContain("works");
+  expect(note.textContent).not.toContain("pluxy tested the settings");
 });
 
 test("a test refused for a model nothing serves says so once and offers to connect again", async () => {

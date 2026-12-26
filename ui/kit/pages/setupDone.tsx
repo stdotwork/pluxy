@@ -45,7 +45,7 @@ const t = strings("setupDone", {
   reopen: "If a tool was already open, close it and open it again so it starts using pluxy.",
   sending: "Sending a short message as {tool}…",
   answered: "{account} answered in {time}, using {model}.",
-  toolAnswered: "{tool} works. {account} answered in {time}, using {model}.",
+  toolAnswered: "pluxy tested the settings for {tool}. {account} answered in {time}, using {model}.",
   asked: "{tool} sent its first message. {account} answered in {time}, using {model}.",
   failed: "No answer for {tool}. {message}",
   noReason: "pluxy did not say why.",

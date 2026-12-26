@@ -948,6 +948,7 @@ test("Done sends one request as each connected tool and says who answered", asyn
   expect(w.sent("POST", "/setup/clients/codex/test")).toHaveLength(1);
   expect(heading(m.root).textContent).toBe("pluxy is working");
   expect(states(m.root)).toEqual(["passed", "passed"]);
+  expect(must(proofs(m.root)[0]).textContent).toContain("pluxy tested the settings for Claude Code.");
   expect(must(proofs(m.root)[0]).textContent).toContain("Work answered in 420 ms, using model-a.");
   expect(attribute(linkIn(must(proofs(m.root)[0]), "See the request"), "href")).toContain("req-test");
   await goRail(m.root, "tools");

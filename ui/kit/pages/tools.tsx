@@ -113,7 +113,7 @@ const t = strings("tools", {
   replaced: "Its {what} model was {from}, which pluxy does not serve, so it is now {to}.",
   test: "Test",
   testName: "Test {tool}",
-  worked: "{tool} works. {account} answered in {time}, using {model}.",
+  worked: "pluxy tested the settings for {tool}. {account} answered in {time}, using {model}.",
   testFailed: "No answer for {tool}. {reason}",
   seeRequest: "See the request",
   undo: "Undo",

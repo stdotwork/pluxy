@@ -64,8 +64,15 @@ any OpenAI-compatible API. Setup installs only the ones you pick.
 
 ### Check the connection
 
-In the second terminal, send a small test request with the tool's own settings. This uses your
-account's quota. For Codex, replace `claude-code` with `codex`.
+On the panel's **Done** screen, pluxy tests the settings it saved for your tool or asks you to
+send a message yourself. A test uses your account's quota. If the panel shows an answer, you can
+skip the terminal test below.
+
+To check the whole connection, restart your coding tool if it was open and send it a message.
+[Codex may also need its background server restarted](docs/user/coding-tools.md#connect-a-coding-tool).
+
+To test the saved settings from the second terminal, run these commands. For Codex, replace
+`claude-code` with `codex`. For OpenCode, use `opencode`.
 
 ```bash
 cd ~/pluxy
