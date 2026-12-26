@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import type { ActiveRequest, ClientKey, Package } from "../api";
+import type { ClientKey, Package, RunningRequest } from "../api";
 import type { UsageEvent } from "../api/usageEvents";
 import { ProviderMark, providerName, requestHref, requestSource } from "../parts";
 import { usePrivacy } from "../privacy";
@@ -15,6 +15,8 @@ const t = strings("requestLines", {
   count: "{n} requests",
   times: "×{n}",
   running: "Running",
+  on: "On {computer}",
+  elsewhere: "On another computer",
   waitingOn: "Waiting on {provider}",
   waitingTry: "Waiting on {provider}, try {n}",
   choosing: "Choosing an account",
@@ -99,10 +101,12 @@ export interface RunningState {
   time?: string;
 }
 
-export function runningState(r: ActiveRequest, account: RequestNames["account"], now: number): RunningState {
+export function runningState(r: RunningRequest, account: RequestNames["account"], now: number): RunningState {
   const started = parseTime(r.started_at)?.getTime();
   const heard = parseTime(r.progress_at)?.getTime() ?? started;
   const time = started === undefined ? undefined : runningFor(started, now);
+  if (r.device)
+    return { words: r.computer ? t("on", { computer: r.computer }) : t("elsewhere"), slow: false, time };
   const quiet = heard !== undefined && now - heard >= QUIET_MS ? runningFor(heard, now) : undefined;
   const words = (): string => {
     if (!r.provider) return t("choosing");
@@ -119,7 +123,7 @@ export function runningState(r: ActiveRequest, account: RequestNames["account"],
   return { words: words(), slow: quiet !== undefined || waitsLong, time };
 }
 
-function RunningRow(props: { request: ActiveRequest; names: RequestNames; ofAccount?: boolean }) {
+function RunningRow(props: { request: RunningRequest; names: RequestNames; ofAccount?: boolean }) {
   const { request: r, names } = props;
   const now = useSeconds();
   const state = runningState(r, names.account, now);
@@ -141,7 +145,7 @@ function RunningRow(props: { request: ActiveRequest; names: RequestNames; ofAcco
 }
 
 export function RequestLines(props: {
-  running: ActiveRequest[];
+  running: RunningRequest[];
   events: UsageEvent[];
   names: RequestNames;
   now: number;

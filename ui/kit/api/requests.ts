@@ -18,6 +18,12 @@ export interface ActiveRequest {
   replying?: boolean;
 }
 
+export interface RunningRequest extends ActiveRequest {
+  device?: string;
+  computer?: string;
+  label?: string;
+}
+
 export interface ActiveRequestsReply {
   requests: ActiveRequest[];
 }

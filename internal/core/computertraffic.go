@@ -94,7 +94,7 @@ func (c *Core) publishRunning(computer string, requests []management.ComputerReq
 func (c *Core) computersTraffic() management.ComputersTraffic {
 	t := c.usage.Traffic(trafficHours)
 	cfg := c.Config()
-	running := c.home.Running()
+	running, names := c.home.Running(), c.home.Names()
 	out := management.ComputersTraffic{Since: t.Since, Hours: trafficHours, Computers: []management.ComputerTraffic{}}
 	at := map[string]int{}
 	add := func(id string, requests []management.ComputerRequest) {
@@ -102,7 +102,7 @@ func (c *Core) computersTraffic() management.ComputersTraffic {
 		if hourly == nil {
 			hourly = make([]int64, trafficHours)
 		}
-		computer := management.ComputerTraffic{Computer: id, Hourly: hourly, Uses: []management.ComputerUse{}, Running: requests}
+		computer := management.ComputerTraffic{Computer: id, Name: names[id], Hourly: hourly, Uses: []management.ComputerUse{}, Running: requests}
 		for _, n := range hourly {
 			computer.Requests += n
 		}
@@ -110,7 +110,6 @@ func (c *Core) computersTraffic() management.ComputersTraffic {
 		out.Computers = append(out.Computers, computer)
 	}
 	add("", c.runningHere())
-	names := c.home.Names()
 	for id := range names {
 		add(id, c.withLentAccounts(append([]management.ComputerRequest{}, running[id]...)))
 	}
