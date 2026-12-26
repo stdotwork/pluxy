@@ -145,8 +145,8 @@ nothing there. Run Tailscale with its own network interface, or give the home's 
 
 ## In the panel and the desktop app
 
-**Devices** shows your home and its computers as one live map: which are online, which providers each
-one uses, and the requests running now. The thicker a line, the more requests in the last 24 hours.
+**Devices** shows your home with its computers under it: whether each is online or needs a look, which
+coding tools it ran in the last 24 hours, and when. A dot moving to your home is a request running now.
 
 - On the home, **Add a computer** goes from start to finish. If no other computer can reach this pluxy
   yet, it offers your home network or Tailscale and sets up the one you pick. It then shows the command
@@ -156,12 +156,12 @@ one uses, and the requests running now. The thicker a line, the more requests in
 - A computer that asks to link shows on **Home** and **Devices** with its match phrase, to approve or
   decline there, and marks **Devices** in the sidebar. The page also lists the join codes still valid.
 - Select a computer to rename it, choose the accounts it may use, see its requests by tool, see what is
-  wrong and how to fix it, or unlink it. Select a provider to see which computers use it, and which of
+  wrong and how to fix it, or unlink it. Select an AI service under the picture to see which computers use it, and which of
   its accounts cannot be lent.
-- With more than eight computers, the map keeps the busiest and those with a problem, and a list below
+- With more than eight computers, the picture keeps the busiest and those with a problem, and a list below
   it holds them all, to filter by state or name.
 - On a device, **Link to a home** takes a join code or an address, and lists the homes pluxy finds. Once
-  linked, the map shows the same computers as on the home, to look at but not change, without their
+  linked, the picture shows the same computers as on the home, to look at but not change, without their
   accounts, keys or models. A home that gives a computer only chosen accounts does not show it the
   others, and an older pluxy at the home cannot. While the home cannot be reached, the page says
   what still works here and takes a new address.
@@ -389,7 +389,7 @@ lists it until you remove it there. `pluxy unlink` also withdraws a request stil
 Both computers must be on, and reach each other over `https` or an encrypted tailnet address: pluxy
 does not send sign-ins over plain `http` on a home network. In **Devices**:
 
-1. On the computer that is to be the home, select the old home on the map, then **Make this pluxy the
+1. On the computer that is to be the home, select the old home in the picture, then **Make this pluxy the
    home** and **It still works**. It unlinks and shows a join code for all your computers. If it was
    not linked, choose **Add a computer** instead.
 2. On the old home, choose **Move the home** and paste the code. pluxy first checks that the new home
