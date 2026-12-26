@@ -37,7 +37,7 @@ test("Access shows Tailscale and the management key, and Add a computer opens pl
 
   await goTo(page, "Devices");
   await page.getByRole("button", { name: "Add a computer" }).click();
-  const dialog = page.getByRole("dialog", { name: "Add a computer" });
+  const dialog = page.getByRole("complementary", { name: "Add a computer" });
   await dialog.getByRole("button", { name: "Use your local network" }).click();
   await expect(dialog.getByText(/pluxy link pxj_/)).toBeVisible();
   const moved = await core.mgmt<{ listen: string; listen_after_restart?: string }>("GET", "/settings");
