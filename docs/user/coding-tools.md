@@ -181,6 +181,11 @@ request failed, which model to use and which account a request would go to.
   step. Check the time and model before assuming it was yours. Use `request_detail` with its ID
   for individual attempts.
 
+Turn on [Alerts](settings.md#alerts) to receive warnings while a local `pluxy mcp` session is
+open. pluxy sends [MCP log messages](https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/logging)
+at the warning level. Your coding tool decides where to display them. If it hides warnings or
+connects over HTTP, ask it to check `status` for active alerts.
+
 Local tools read by default. To also allow changing a tool's starting model, pinning or unpinning
 a session and pausing accounts, explicitly start `pluxy mcp --allow-changes` with management access.
 Only give this to a trusted tool. A paused account stops serving all tools until you enable it in

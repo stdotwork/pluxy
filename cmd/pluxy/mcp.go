@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -45,11 +46,13 @@ func runMCP(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv fun
 		fmt.Fprintf(stderr, "pluxy: mcp takes no argument %q. See pluxy help mcp.\n", fs.Arg(0))
 		return exitUsage
 	}
+	core := coreOf{configFlag: configPath, urlFlag: addr, keyFlag: key, getenv: getenv}
 	server := &mcpserver.Server{
-		Management: coreOf{configFlag: configPath, urlFlag: addr, keyFlag: key, getenv: getenv},
-		Failure:    mcpFailure,
-		Now:        time.Now,
-		Getenv:     getenv,
+		Management:   core,
+		FollowAlerts: core.followAlerts,
+		Failure:      mcpFailure,
+		Now:          time.Now,
+		Getenv:       getenv,
 	}
 	if !changes {
 		server.Offer = agenttools.IsReadOnly
@@ -64,7 +67,14 @@ type coreOf struct {
 }
 
 func (c coreOf) Call(ctx context.Context, method, path string, query url.Values, in, out any) ([]byte, error) {
-	command := mcpserver.CommandOf(ctx)
+	client, err := c.client(mcpserver.CommandOf(ctx))
+	if err != nil {
+		return nil, err
+	}
+	return client.Call(ctx, method, path, query, in, out)
+}
+
+func (c coreOf) client(command mcpserver.Command) (*management.Client, error) {
 	var args []string
 	if slices.ContainsFunc(command.Args, func(a string) bool { return strings.HasPrefix(a, "-") }) {
 		args = append(args, "--")
@@ -82,8 +92,31 @@ func (c coreOf) Call(ctx context.Context, method, path string, query url.Values,
 	if err != nil {
 		return nil, err
 	}
-	client := &management.Client{URL: t.url, Key: t.key, HTTP: t.http}
-	return client.Call(ctx, method, path, query, in, out)
+	return &management.Client{URL: t.url, Key: t.key, HTTP: t.http}, nil
+}
+
+func (c coreOf) followAlerts(ctx context.Context, show func(string)) {
+	for ctx.Err() == nil {
+		client, err := c.client(mcpserver.Command{Words: "events"})
+		if err == nil {
+			err = client.Events(ctx, []string{management.EventNotification}, func(e management.Event) error {
+				var n management.Notification
+				if e.Type == management.EventNotification && json.Unmarshal(e.Data, &n) == nil && n.Alert && n.Package == "pluxy" && n.Title != "" {
+					show(n.Title)
+				}
+				return nil
+			})
+			var refused *management.APIError
+			if errors.As(err, &refused) && refused.Status >= 400 && refused.Status < 500 {
+				return
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(15 * time.Second):
+		}
+	}
 }
 
 func mcpFailure(command mcpserver.Command, err error) string {

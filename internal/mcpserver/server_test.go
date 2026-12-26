@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/agenttools"
@@ -440,4 +441,47 @@ func TestServeEndsWhenInputCloses(t *testing.T) {
 	if out.Len() != 0 {
 		t.Errorf("closed input should end the server quietly: %q", out.String())
 	}
+}
+
+func TestLocalAlertsFollowTheClientsLogLevel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		in, send := io.Pipe()
+		defer send.Close()
+		var out strings.Builder
+		emit := make(chan string)
+		s := Server{FollowAlerts: func(ctx context.Context, show func(string)) {
+			for {
+				select {
+				case msg := <-emit:
+					show(msg)
+				case <-ctx.Done():
+					return
+				}
+			}
+		}}
+		go s.Serve(t.Context(), in, &out)
+		put := func(line string) {
+			t.Helper()
+			if _, err := io.WriteString(send, line+"\n"); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+		}
+		put(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`)
+		if !strings.Contains(out.String(), `"logging":{}`) {
+			t.Fatal(out.String())
+		}
+		put(`{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+		put(`{"jsonrpc":"2.0","id":2,"method":"logging/setLevel","params":{"level":"error"}}`)
+		emit <- "quiet"
+		synctest.Wait()
+		put(`{"jsonrpc":"2.0","id":3,"method":"logging/setLevel","params":{"level":"warning"}}`)
+		emit <- "Quota is low"
+		synctest.Wait()
+		send.Close()
+		synctest.Wait()
+		if strings.Contains(out.String(), "quiet") || strings.Count(out.String(), "notifications/message") != 1 || !strings.Contains(out.String(), "Quota is low") {
+			t.Fatal(out.String())
+		}
+	})
 }

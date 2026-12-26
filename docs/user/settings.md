@@ -31,7 +31,8 @@ stay quiet when you start pluxy or save a rule.
   you close the panel. **Disconnect** removes the address.
 - For a desktop browser, turn on **Desktop notifications** and allow notifications for this site.
   Keep the panel open in a tab. The [Linux app](desktop-app.md#notifications) has its own tray alerts.
-- In a coding tool connected to pluxy over MCP, ask it to check pluxy’s `status` for active alerts.
+- Local [MCP tools](coding-tools.md#give-an-agent-pluxys-tools) can show warnings as they arrive.
+  Ask for `status` to check active alerts.
   Run `pluxy notifications` to see recent messages.
 
 Set a percentage left for **Quota running low**. pluxy warns again at zero. **Quota available
