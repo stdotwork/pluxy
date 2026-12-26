@@ -43,7 +43,9 @@ const t = strings("home.map", {
   linkedTo: "Linked to {home}",
   requests: "{count} today",
   none: "None today",
-  ready: { one: "{ready} of 1 account ready", other: "{ready} of {count} accounts ready" },
+  ready: { one: "1 account ready", other: "{count} accounts ready" },
+  waiting: "{count} waiting",
+  needs: { one: "1 needs you", other: "{count} need you" },
   offline: "Offline",
   otherTools: "Other",
   moreTools: { one: "1 more tool", other: "{count} more tools" },
@@ -432,7 +434,13 @@ export function HomeMapCard(props: {
 
   const { serving, waiting, needs } = props.counts;
   const headline = COUNTED.includes(props.verdict.kind)
-    ? t("ready", { ready: serving, count: serving + waiting + needs })
+    ? [
+        t("ready", { count: serving }),
+        waiting > 0 && t("waiting", { count: waiting }),
+        needs > 0 && t("needs", { count: needs }),
+      ]
+        .filter(Boolean)
+        .join(", ")
     : props.verdict.headline;
   const columns: FlowColumn[] = [
     { name: t("tools"), ...COLUMNS.tools, nodes: tools },

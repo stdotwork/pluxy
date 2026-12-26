@@ -17,8 +17,9 @@ const t = strings("home.accounts", {
   order: "Least left first",
   add: "Add another account",
   inUse: "In use",
-  percent: "{n}%",
+  percent: "{n}% left",
   back: "back {when}",
+  resets: "resets {when}",
   unknown: "Quota not known",
   reading: "Reading quota…",
   unused:
@@ -35,7 +36,7 @@ function When(props: { tile: AccountTile; now: number }) {
   if (at === undefined || at <= now) return <span class="ha-when">{window}</span>;
   return (
     <span class="ha-when" title={window}>
-      <span class="ha-window">{window}</span> {resetWhen(at, now)}
+      <span class="ha-window">{window}</span> {t("resets", { when: resetWhen(at, now) })}
     </span>
   );
 }
@@ -111,7 +112,6 @@ function Dense(props: TileProps) {
           <span class="ha-name" title={props.name}>
             {props.name}
           </span>
-          {props.inUse && <InUse />}
         </span>
         <span class="ha-end">
           <span class="ha-left" data-tone={left === undefined ? undefined : meterTone(left, thresholds)}>

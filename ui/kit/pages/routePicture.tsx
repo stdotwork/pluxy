@@ -82,7 +82,7 @@ const t = strings("routing.picture", {
   useAside: "Then use {name}",
   useAsideAll: "Then use your API keys",
   useAsideQuestion: {
-    one: "When the others are out, {model} requests go to {name}, which costs per use.",
+    one: "When the others are out, {model} requests go to {name}, which is paid per use.",
     other: "When the others are out, {model} requests go to your {count} API keys, which cost per use.",
   },
   useAsideNow: "Use it",
@@ -90,7 +90,7 @@ const t = strings("routing.picture", {
   change: "Change the fallback",
   putFirst: "Use first",
   putFirstFor: "Use {name} first",
-  putFirstQuestion: "{name} costs per use. It would serve first, and your subscriptions would wait aside.",
+  putFirstQuestion: "{name} is paid per use. It would serve first, and your subscriptions would wait aside.",
   weight: "Weight {n}",
   weightOf: "Change {name}'s weight",
   weightLabel: "Weight",

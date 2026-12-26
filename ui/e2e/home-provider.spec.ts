@@ -9,7 +9,7 @@ const sections = (page: Page) => page.locator('[data-part="account-provider"] h2
 const pick = (page: Page) => page.locator('[data-part="account-provider-pick"]');
 const all = (page: Page) => page.getByRole("button", { name: "All 14", exact: true });
 const find = (page: Page) => page.getByRole("searchbox", { name: "Find an account", exact: true });
-const EVERY = ["Antigravity", "ChatGPT (Codex)", "Claude", "Gemini", "Grok (xAI)"];
+const EVERY = ["ChatGPT (Codex)", "Antigravity", "Claude", "Gemini", "Grok (xAI)"];
 
 async function openHome(page: Page) {
   await openPanel(page, core);

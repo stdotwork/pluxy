@@ -610,9 +610,10 @@ test("Models: How tools name models group reads and saves force-model-prefix and
   const { root } = await w.models();
   expect(
     all(root, "h2")
-      .slice(0, 4)
-      .map((h) => h.textContent),
-  ).toEqual(["Model names", "Changes to requests", "How tools name models", "Models your tools can ask for"]);
+      .map((h) => h.textContent)
+      .filter((title) => title !== "No models yet")
+      .slice(0, 4),
+  ).toEqual(["Models your tools can ask for", "Model names", "Changes to requests", "How tools name models"]);
   const prefix = inputOf(root, "Prefixed accounts answer only prefixed names");
   const tokens = inputOf(root, "Estimate token counts");
   expect(prefix.checked).toBe(false);

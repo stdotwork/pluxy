@@ -96,7 +96,7 @@ describe("what it lists", () => {
     const views = pages.filter((c) => c.id.startsWith("view:"));
     expect(views.map((c) => [c.label, c.hint, c.href, c.kind])).toEqual([
       ["Order & fallbacks", "Accounts", "#/routing", "page"],
-      ["Failed requests", "Requests", "#/failed-requests", "page"],
+      ["Request logs", "Requests", "#/failed-requests", "page"],
       ["pluxy's log", "Requests", "#/logs", "page"],
       ["Models", "Tools", "#/models", "page"],
     ]);

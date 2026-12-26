@@ -25,7 +25,7 @@ const t = strings("home.outages", {
   sendTo: "Send its requests to…",
   sendToOf: "Send {provider}'s requests to another model until it recovers",
   choice: "{model}, {provider}",
-  paidChoice: "{model}, {provider}: costs per use",
+  paidChoice: "{model}, {provider}: paid per use",
   stop: "Stop",
   stopOf: "Send {provider}'s requests to it again",
   unreachable: "pluxy can't reach {providers}",

@@ -485,7 +485,7 @@ test("standalone offers both choices; adding a computer shows one command with a
   const w = world({ devices: standalone() });
   const m = await w.mount();
   expect(m.text()).toContain("Add another computer");
-  expect(m.text()).toContain("Link this pluxy to your home");
+  expect(m.text()).toContain("Use its accounts here");
   await w.click(add(m.root));
   expect(posts(w, "/devices/codes")).toEqual([{ address: "http://192.168.1.20:7589" }]);
   expect(posts(w, "/devices/linking")).toHaveLength(1);
@@ -812,7 +812,7 @@ test("a failed try is explained plainly, with only a technical reason kept in De
     if (reason) {
       expect(lookDetails(m.root)).toContain(reason);
       expect(m.text().replace(lookDetails(m.root), "")).not.toContain(reason);
-    } else expect(all(m.root, "details")).toHaveLength(0);
+    } else expect(all(m.root, "details").filter((d) => d.textContent.startsWith("Details"))).toHaveLength(0);
     expect(m.text()).not.toContain("sam@example.com");
     expect(m.text()).not.toContain("sam:pw");
     await m.unmount();
@@ -1717,7 +1717,7 @@ test("a request that failed after the home had it is explained plainly, its tech
     if (reason) {
       expect(lookDetails(m.root)).toContain(reason);
       expect(m.text().replace(lookDetails(m.root), "")).not.toContain(reason);
-    } else expect(all(m.root, "details")).toHaveLength(0);
+    } else expect(all(m.root, "details").filter((d) => d.textContent.startsWith("Details"))).toHaveLength(0);
     expect(m.text()).not.toContain("sam@example.com");
     expect(m.text()).not.toContain("sam:pw");
     await m.unmount();
@@ -2113,7 +2113,7 @@ test("a linked computer sees its home and itself, and its home's details open an
   expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
   await w.click(button(pane(m.root), "Yes, unlink"));
   expect(w.calls.some((c) => c.method === "DELETE" && c.path === "/link")).toBe(true);
-  expect(m.text()).toContain("Link this pluxy to your home");
+  expect(m.text()).toContain("Use its accounts here");
   expect(m.text()).not.toContain("could not be reached");
 });
 

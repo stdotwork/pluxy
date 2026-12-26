@@ -469,4 +469,43 @@
   .changed-row[data-back] .setting-name {
     color: var(--px-color-text-muted);
   }
+
+  .fold > summary {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: calc(var(--s) * 1) calc(var(--s) * 2);
+    min-height: calc(var(--px-size-control) + var(--s) * 2);
+    list-style: none;
+    cursor: pointer;
+  }
+
+  .fold > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .fold h2 {
+    margin: 0;
+    font-size: var(--px-font-size-heading);
+    font-weight: var(--px-font-weight-strong);
+  }
+
+  .fold-about {
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+  }
+
+  .fold-chevron {
+    display: inline-flex;
+    color: var(--px-color-text-muted);
+    transition: transform var(--t);
+  }
+
+  .fold[open] > summary .fold-chevron {
+    transform: rotate(90deg);
+  }
+
+  .fold-body {
+    padding-block-start: calc(var(--s) * 2);
+  }
 }

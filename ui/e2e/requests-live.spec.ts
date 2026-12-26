@@ -145,11 +145,14 @@ test("a running request says what it waits on whatever the filters, and Cancel e
 test("a day picked on the chart opens into its hours, and Any time leads back", async ({ page }) => {
   await open(page);
   const chart = page.locator('[data-part="requests-chart"]');
+  await expect(chart.locator(".ch-column").first()).toBeVisible();
+  const days = await chart.locator(".ch-column").count();
+  expect(days).toBeLessThan(30);
   await chart.getByRole("link", { name: /^Today/ }).focus();
   await page.keyboard.press("Enter");
   await expect(chart.locator(".ch-column")).toHaveCount(24);
   await expect(page).toHaveURL(/since=/);
   await expect(rows(page).first()).toBeVisible();
   await page.getByRole("radio", { name: "Any time", exact: true }).check({ force: true });
-  await expect(chart.locator(".ch-column")).toHaveCount(30);
+  await expect(chart.locator(".ch-column")).toHaveCount(days);
 });

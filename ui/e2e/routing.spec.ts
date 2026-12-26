@@ -723,7 +723,7 @@ test.describe("in a pool with accounts out", () => {
     await expect(row(page, "side-pro")).toContainText(/Limit used up, back .*\d/);
     await expect(row(page, "claude-team")).toContainText("Turned off");
     await expect(picture(page).locator('[data-part="route-aside"][data-account="claude-key"]')).toContainText(
-      "Kept aside: costs per use",
+      "Kept aside: paid per use",
     );
     await fits(page, "route-picture");
   });
@@ -733,7 +733,9 @@ test.describe("in a pool with accounts out", () => {
   }) => {
     await openPool(page, "claude-demo-haiku");
     await picture(page).getByRole("button", { name: "Then use Claude API key", exact: true }).click();
-    await expect(picture(page)).toContainText("claude-demo-haiku requests go to Claude API key, which costs");
+    await expect(picture(page)).toContainText(
+      "claude-demo-haiku requests go to Claude API key, which is paid per use",
+    );
     await picture(page).getByRole("button", { name: "Use it", exact: true }).click();
     await expect(picture(page)).toContainText("When those are out: claude-demo-haiku on Claude (API keys)");
     await expect(row(page, "claude-key")).toHaveAttribute("data-kind", "in");

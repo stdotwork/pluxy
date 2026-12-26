@@ -17,13 +17,19 @@ pluxy usage --by key --model claude-sonnet-4-6
 
 In the panel, **Usage** answers who used what, when and what it cost:
 
-- Pick a day, 7, 30 or 90 days, and what to count: requests, tokens, costs per use, what your plans
-  include, or failures. The chart breaks it down by tool, account, model, provider or computer.
+- Pick a day, 7, 30 or 90 days, and what to count: requests, tokens, **Paid per use**
+  (API keys), **Covered by plans** (what your subscriptions would have cost at API prices, not billed), or
+  failures. The chart breaks it down by tool, account, model, provider or computer.
 - The dashed line is the time before, on the same weekdays: the week before for 7 days, 5 weeks
   earlier for 30 and 13 weeks earlier for 90. **What changed most** ranks the largest moves against it.
   Both appear once pluxy has kept usage for that long; `usage.keep_days` below sets how long it keeps.
 - Click a name to show only that tool, account, model, provider or computer.
 - Click a day, a part of its column or an hour in **When you work** to see the requests behind it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/usage-dark.webp">
+  <img alt="The Usage page: requests, tokens and cost over 7 days, by tool" src="../assets/screens/usage-light.webp" width="100%">
+</picture>
 
 Amounts marked `≈` are worked out from token prices, not read from a bill.
 
@@ -61,6 +67,11 @@ to wait, when to try again.
 for how long, with **Cancel** beside it. The dot turns amber when a request has waited 20 seconds for its
 first word, or when nothing has come from the provider for 30.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/requests-dark.webp">
+  <img alt="The Requests page: a chart of answered and failed requests above the list" src="../assets/screens/requests-light.webp" width="100%">
+</picture>
+
 Below that, narrow the list to **Failed** or **Slow** requests (20 seconds or longer until the first word),
 to today, 7 or 30 days, or to one tool, computer, account, model or provider. The chart shows the same
 requests over time: press a day to see its hours, and an hour to see only its requests. **Failed** groups
@@ -71,7 +82,7 @@ Open a request to see what happened to it: each account pluxy tried, how
 long it took and what it came to, when the first word arrived, and why pluxy chose the account that
 answered.
 
-To see a logged request in full, by its trace ID:
+To see a logged request in full, open **Request logs** on Requests, or give its trace ID:
 
 ```bash
 pluxy log request <trace>
@@ -149,6 +160,6 @@ pluxy usage export --format jsonl > usage.jsonl
 pluxy usage import usage.jsonl
 ```
 
-The CSV is what the panel's Export writes. The JSON lines file holds every kept record with every
+The CSV has the same columns as **Save as spreadsheet** on Requests. The JSON lines file holds every kept record with every
 field, for moving usage history to another core; importing it again skips the records core already
 has.

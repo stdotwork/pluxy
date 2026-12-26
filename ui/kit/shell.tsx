@@ -907,6 +907,7 @@ export function Shell(props: {
               <SetupReturn
                 href={`#/${SETUP_PAGE}`}
                 left={setupLeft && pageId !== "home"}
+                quiet={pageId === "home"}
                 onWorking={setupWorks}
               />
             )}

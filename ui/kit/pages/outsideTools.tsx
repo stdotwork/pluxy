@@ -7,11 +7,13 @@ import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Notice, useCopy, useKit, useLoad } from "../ui";
 import { agentToolsProblemText } from "./agentTools";
+import { Fold } from "./fold";
 import { FreshKey, type MadeKey, NoteLine, type RowNote, ToolMark } from "./tools";
 
 const t = strings("outsideTools", {
+  about: "For an app that can read quota, such as T3 Code",
   fromHome: "From your home",
-  title: "Outside tools",
+  title: "Show quota in another app",
   connected: "Shows pluxy's quota",
   installed: "Installed on the computer pluxy runs on",
   missing: "Not found on the computer pluxy runs on",
@@ -30,8 +32,8 @@ const t = strings("outsideTools", {
   agentFailedOff: "Could not turn off agent tools for {tool}. {reason}",
   connectFailed: "Could not connect {tool}. {reason}",
   disconnectFailed: "Could not disconnect {tool}. {reason}",
-  other: "Any other tool",
-  otherHint: "Give a tool this address and a quota key.",
+  other: "Another app",
+  otherHint: "Give the app this address and a quota key.",
   otherWhere: "In T3 Code on another computer: Settings, Providers, Usage providers, Add HTTP source.",
   address: "Address",
   copy: "Copy",
@@ -369,79 +371,78 @@ export function OutsideTools() {
     keys.reload();
   };
   if (!source.data && (source.phase !== "failed" || status.current === 404)) return null;
+  const used =
+    source.phase === "failed" ||
+    source.data?.tools.some((tool) => tool.installed || tool.connected) ||
+    (keys.data?.keys.length ?? 0) > 0;
   const addMade = (key: MadeKey) => setMade((list) => [...list.filter((k) => k.id !== key.id), key]);
   return (
-    <section class="tools-list tools-outside" aria-labelledby="tools-outside" data-part="outside-tools">
-      <header class="tools-card-head">
-        <div class="tools-card-title">
-          <h2 id="tools-outside" class="tools-heading">
-            {t("title")}
-          </h2>
+    <Fold part="outside-tools" title={t("title")} about={t("about")} open={used}>
+      <div class="tools-list tools-outside">
+        <div class="tool-rows">
+          {source.data?.tools.map((tool) => (
+            <OutsideToolRow key={tool.id} tool={tool} onChanged={changed} />
+          ))}
         </div>
-      </header>
-      <div class="tool-rows">
-        {source.data?.tools.map((tool) => (
-          <OutsideToolRow key={tool.id} tool={tool} onChanged={changed} />
-        ))}
-      </div>
-      <div class="tools-card-body">
-        <div class="tools-card-title">
-          <h3 class="tools-heading">{t("other")}</h3>
-          <p class="tools-subtitle muted" title={t("otherWhere")}>
-            {t("otherHint")}
-          </p>
-        </div>
-        {source.data && <Address url={source.data.url} />}
-        {source.phase === "failed" && !source.data && <Notice tone="danger">{t("sourceFailed")}</Notice>}
-        {made.map((key) => (
-          <FreshKey
-            key={key.id}
-            value={key.value}
-            name={key.label ? p.id(key.label) : undefined}
-            onClose={() => setMade((all) => all.filter((k) => k.id !== key.id))}
-          />
-        ))}
-        {adding ? (
-          <NewQuotaKey
-            onCancel={() => setAdding(false)}
-            onMade={(key) => {
-              addMade(key);
-              setAdding(false);
-              keys.reload();
-            }}
-          />
-        ) : (
-          <div class="actions">
-            <Button size="small" onClick={() => setAdding(true)} icon="plus">
-              {t("newKey")}
-            </Button>
+        <div class="tools-card-body">
+          <div class="tools-card-title">
+            <h3 class="tools-heading">{t("other")}</h3>
+            <p class="tools-subtitle muted" title={t("otherWhere")}>
+              {t("otherHint")}
+            </p>
           </div>
-        )}
+          {source.data && <Address url={source.data.url} />}
+          {source.phase === "failed" && !source.data && <Notice tone="danger">{t("sourceFailed")}</Notice>}
+          {made.map((key) => (
+            <FreshKey
+              key={key.id}
+              value={key.value}
+              name={key.label ? p.id(key.label) : undefined}
+              onClose={() => setMade((all) => all.filter((k) => k.id !== key.id))}
+            />
+          ))}
+          {adding ? (
+            <NewQuotaKey
+              onCancel={() => setAdding(false)}
+              onMade={(key) => {
+                addMade(key);
+                setAdding(false);
+                keys.reload();
+              }}
+            />
+          ) : (
+            <div class="actions">
+              <Button size="small" onClick={() => setAdding(true)} icon="plus">
+                {t("newKey")}
+              </Button>
+            </div>
+          )}
+        </div>
+        <Phases
+          load={keys}
+          loading={t("loadingKeys")}
+          failed={{ title: t("keysFailed") }}
+          isEmpty={(data) => data.keys.length === 0}
+          empty={<p class="tools-none">{t("noKeys")}</p>}
+        >
+          {(data) => (
+            <ul class="tool-keys" aria-label={t("keys")}>
+              {data.keys.map((item) => (
+                <QuotaKeyRow
+                  key={item.id}
+                  item={item}
+                  onShown={addMade}
+                  onDeleted={(id) => {
+                    setMade((all) => all.filter((k) => k.id !== id));
+                    changed();
+                  }}
+                  onChanged={changed}
+                />
+              ))}
+            </ul>
+          )}
+        </Phases>
       </div>
-      <Phases
-        load={keys}
-        loading={t("loadingKeys")}
-        failed={{ title: t("keysFailed") }}
-        isEmpty={(data) => data.keys.length === 0}
-        empty={<p class="tools-none">{t("noKeys")}</p>}
-      >
-        {(data) => (
-          <ul class="tool-keys" aria-label={t("keys")}>
-            {data.keys.map((item) => (
-              <QuotaKeyRow
-                key={item.id}
-                item={item}
-                onShown={addMade}
-                onDeleted={(id) => {
-                  setMade((all) => all.filter((k) => k.id !== id));
-                  changed();
-                }}
-                onChanged={changed}
-              />
-            ))}
-          </ul>
-        )}
-      </Phases>
-    </section>
+    </Fold>
   );
 }

@@ -152,6 +152,11 @@ In the panel, click an account to open it beside the list: what is left of each 
 over the last day or week, which tools and models used it in the last 7 days, the models it serves, and
 what is wrong when something is. "All settings" there opens the rest.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/accounts-dark.webp">
+  <img alt="The Accounts page: each account with its plan, its state, what is left of its 5-hour and weekly limits, and when they reset" src="../assets/screens/accounts-light.webp" width="100%">
+</picture>
+
 Accounts also has these on every row: Refresh and Turn off as buttons, and Test it, Use first,
 Rename and Remove under "⋯". Turning off, putting first and renaming can be undone. "Test all" tests
 every account that can serve and shows the result on its row. The order accounts are used in, and what
@@ -178,9 +183,9 @@ Every tool that pluxy connects has its own key, so an account can be kept for so
 some:
 
 ```bash
-pluxy account set <id> only_for=codex          # nothing but Codex uses it
-pluxy account set <id> not_for=claude-code     # everything but Claude Code
-pluxy account set <id> only_for=null           # every tool again
+pluxy account set <id> only_for=codex                      # nothing but Codex uses it
+pluxy account set <id> only_for=null not_for=claude-code   # everything but Claude Code
+pluxy account set <id> only_for=null not_for=null          # every tool again
 ```
 
 Both take several names (`codex,opencode`), and the ID of any client key (`pluxy key list`). In the

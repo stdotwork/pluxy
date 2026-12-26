@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { ActiveRequest } from "../kit/api";
 import { coreFilters, filtersOf, NO_FILTERS, queryOf, SLOW_MS } from "../kit/pages/activity";
 import { runningState } from "../kit/pages/requestLines";
-import { chartView, columnWindow } from "../kit/pages/requestsChart";
+import { chartView, columnWindow, firstShown } from "../kit/pages/requestsChart";
 import { spanOf } from "../kit/pages/usageView";
 
 const NOW = new Date(2026, 11, 26, 15, 30);
@@ -50,4 +50,13 @@ test("the chart opens a picked day into its hours and stays there for a picked h
   expect(chartView({ ...NO_FILTERS, ...hour }, "", NOW).day).toBe("2026-12-24");
   expect(new Date(hour.since ?? "").getHours()).toBe(9);
   expect(chartView({ ...NO_FILTERS, since: day.since }, "", NOW).range).toBe("7d");
+});
+
+test("with no time picked, the chart starts at the first request and shows a week at least", () => {
+  const days = (first: number) => Array.from({ length: 30 }, (_, i) => (i >= first ? 2 : 0));
+  expect(firstShown(days(20), {})).toBe(20);
+  expect(firstShown(days(28), {})).toBe(23);
+  expect(firstShown(days(0), {})).toBe(0);
+  expect(firstShown(days(20), { within: "30d" })).toBe(0);
+  expect(firstShown(days(20), { since: "2026-12-01T00:00:00Z" })).toBe(0);
 });

@@ -103,7 +103,7 @@ const t = strings("routing.route", {
   "left.kept_for_others": "Kept for other tools",
   "left.other": "Left out",
   "left.back": "{why}, back {when}",
-  "aside.api_key": "Kept aside: costs per use",
+  "aside.api_key": "Kept aside: paid per use",
   "aside.oauth": "Kept aside while your {provider} API keys serve this model",
   "aside.other": "Kept aside: another provider serves this model",
   "rule.excluded": "its excluded models match {rule}",

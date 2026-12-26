@@ -382,9 +382,8 @@ test("turning file logging on shows why it failed under the button, and can be p
   expect(patches).toBe(2);
 });
 
-test("with Log every request on, Failed requests says why its list is empty and how to open a log", async () => {
-  const words =
-    "Log every request is on, so failed requests are not listed here. Open a request's log by its trace ID.";
+test("with Log every request on, Request logs says why its list is empty and how to open a log", async () => {
+  const words = "Log every request is on, so pluxy keeps too many logs to list. Open one by its trace ID.";
   const settings = (requestLog: boolean): Reply<unknown> => ({
     status: 200,
     body: { logs: { request_log: requestLog } },
@@ -401,7 +400,7 @@ test("with Log every request on, Failed requests says why its list is empty and 
   restoreDom();
   const off = world((c) => (c.path === "/settings" ? settings(false) : undefined));
   const b = await off.mount("failed");
-  expect(b.text()).toContain("No failed requests.");
+  expect(b.text()).toContain("No logs to list.");
   expect(b.text()).toContain("A request pluxy turned away itself has only a line in pluxy's log.");
   expect(b.text()).not.toContain(words);
 });
@@ -477,7 +476,7 @@ test("Clear log asks once, and afterwards the box is empty", async () => {
   });
   const m = await w.mount();
   await press(buttonIn(m.root, "Clear log"));
-  expect(m.text()).toContain("Deletes pluxy's log. Failed requests stay.");
+  expect(m.text()).toContain("Deletes pluxy's log. Request logs stay.");
   expect(calledWith(w.calls, "DELETE", "/logs")).toHaveLength(0);
   await press(buttonIn(m.root, "Cancel"));
   expect(calledWith(w.calls, "DELETE", "/logs")).toHaveLength(0);
@@ -658,9 +657,11 @@ test("a log with no bodies has no body Copy buttons", async () => {
 test("the list says when no request failed, and when it could not be read", async () => {
   const none = world();
   const a = await none.mount("failed");
-  expect(a.text()).toContain("No failed requests.");
+  expect(a.text()).toContain("No logs to list.");
   const empty = withPart(a.root, "empty")[0] as FakeNode;
-  expect(links(empty, "Open Requests").map((l) => attribute(l, "href"))).toEqual(["#/requests"]);
+  expect(links(empty, "See failed requests").map((l) => attribute(l, "href"))).toEqual([
+    "#/requests?failed=1",
+  ]);
   await a.unmount();
   unmounts.pop();
   restoreDom();
@@ -670,8 +671,8 @@ test("the list says when no request failed, and when it could not be read", asyn
     return ++reads === 1 ? { status: 500, error: { code: "internal", message: "folder gone" } } : failedList;
   });
   const b = await failing.mount("failed");
-  expect(b.text()).toContain("Could not read the failed requests");
-  expect(b.text()).not.toContain("No failed requests.");
+  expect(b.text()).toContain("Could not read the request logs");
+  expect(b.text()).not.toContain("No logs to list.");
   await press(buttonIn(b.root, "Try again"));
   expect(b.text()).toContain("v1-chat-completions");
 });
@@ -694,7 +695,7 @@ test("a malformed trace is refused before any call", async () => {
   expect(calledWith(w.calls, "GET", "/request-log-by-id")).toHaveLength(0);
 });
 
-test("the Failed requests address with a trace ID opens that trace, and the old #/logs address does not", async () => {
+test("the Request logs address with a trace ID opens that trace, and the old #/logs address does not", async () => {
   const log = (hash: string) => {
     (globalThis as { location: { hash: string } }).location.hash = hash;
     const w = world((c) =>

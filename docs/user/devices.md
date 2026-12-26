@@ -392,7 +392,7 @@ does not send sign-ins over plain `http` on a home network. In **Devices**:
 1. On the computer that is to be the home, select the old home on the map, then **Make this pluxy the
    home** and **It still works**. It unlinks and shows a join code for all your computers. If it was
    not linked, choose **Add a computer** instead.
-2. On the old home, choose **Move the home** and paste the code. pluxy first checks that the new home
+2. On the old home, open **Move, back up or restore**, choose **Move the home** and paste the code. pluxy first checks that the new home
    answers, and says what will change. Then the old home links to the new one and hands over its
    sign-ins. If linking fails, nothing changes.
 3. On every other computer, paste the same code.
@@ -418,7 +418,7 @@ on that computer, choose **Make this pluxy the home**, then:
 
 Both then show a join code for your other computers.
 
-To have a copy ready, open **Devices** on the home: **Keep a copy of the sign-ins** shows the folder to
+To have a copy ready, open **Move, back up or restore** in **Devices** on the home: **Keep a copy of the sign-ins** shows the folder to
 copy (`credentials` beside its config, unless `credentials_dir` says otherwise). Whoever has the copy
 can use your accounts.
 

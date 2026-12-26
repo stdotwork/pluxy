@@ -26,8 +26,7 @@ const t = strings("settingFields", {
   "logs.request_log": "Log every request",
   "logs.request_log.about":
     "Also keeps requests that worked, with everything your tools and the AI service sent. Turn it on only to look into a problem: the files grow fast.",
-  "logs.request_log.note":
-    "While it is on, Failed requests lists none. Open a request's log from its trace ID.",
+  "logs.request_log.note": "While it is on, Request logs lists none. Open a request's log from its trace ID.",
   "logs.error_logs_max_files": "Failed requests to keep",
   "logs.error_logs_max_files.about": "How many keep their full log, to see what went wrong. 0 keeps all.",
   "update.check": "Check for new pluxy versions every day",

@@ -1527,7 +1527,7 @@ test("the picture lists the accounts in core's order with why, then the resting 
     ["a4", "Turned off"],
   ]);
   const text = picture(page.root).textContent;
-  expect(text).toContain("Kept aside: costs per use");
+  expect(text).toContain("Kept aside: paid per use");
   expect(text).toContain("When they are all outThe request fails");
 });
 
@@ -1542,7 +1542,9 @@ test("one button sends a model to the API key once the subscriptions are out", a
     ),
   });
   await press(button(page.root, "Then use k1"));
-  expect(page.text()).toContain("When the others are out, claude-x requests go to k1, which costs per use.");
+  expect(page.text()).toContain(
+    "When the others are out, claude-x requests go to k1, which is paid per use.",
+  );
   expect(page.changes()).toEqual([]);
   await press(button(page.root, "Use it"));
   expect(page.changes().map((c) => [c.method, c.path, c.body])).toEqual([

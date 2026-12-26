@@ -58,11 +58,7 @@ test("pluxy's log follows new lines, filters, downloads and clears", async ({ pa
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Logs");
-  await expect(viewTabs(page).getByRole("tab")).toHaveText([
-    "All requests",
-    "Failed requests",
-    "pluxy's log",
-  ]);
+  await expect(viewTabs(page).getByRole("tab")).toHaveText(["All requests", "Request logs", "pluxy's log"]);
   const log = pluxyLog(page);
   await expect(log.locator('[data-part="log-line"]').first()).toBeVisible();
   await expect(log).toHaveAttribute("tabindex", "0");
@@ -142,7 +138,7 @@ test("pluxy's log follows new lines, filters, downloads and clears", async ({ pa
   await page.getByLabel("Find in log").fill("");
 
   await page.getByRole("button", { name: "Clear log", exact: true }).click();
-  await expect(page.getByText("Deletes pluxy's log. Failed requests stay.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Deletes pluxy's log. Request logs stay.", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   expect((await core.mgmt<{ lines: string[] }>("GET", "/logs")).body.lines.length).toBeGreaterThan(0);
   await page.getByRole("button", { name: "Clear log", exact: true }).click();
@@ -179,7 +175,7 @@ test("failed requests: the list, a request's log, and the log of a trace ID", as
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Logs");
-  await tab(page, "Failed requests").click();
+  await tab(page, "Request logs").click();
   const row = page.locator('[data-part="item"]').filter({ hasText: trace });
   await expect(row).toContainText("v1-chat-completions");
   await row.getByRole("button", { name: "v1-chat-completions" }).click();
@@ -212,7 +208,7 @@ test("a trace ID in the address opens that request's log, with file logging off"
   expect((await core.mgmt("PATCH", "/settings", { logs: { to_file: false } })).status).toBe(200);
   await openPanel(page, core, `/panel/#/failed-requests/${trace}`);
   await signIn(page, core);
-  await expect(tab(page, "Failed requests")).toHaveAttribute("aria-selected", "true");
+  await expect(tab(page, "Request logs")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByLabel("Trace ID", { exact: true })).toHaveValue(trace);
   await expect(page.getByRole("complementary", { name: `Details: ${trace}` })).toContainText(
     "=== REQUEST INFO ===",
@@ -322,7 +318,7 @@ for (const theme of THEMES) {
         await fits(page);
         await shot(page, "logs-clearing");
         await page.getByRole("button", { name: "Cancel", exact: true }).click();
-        await tab(page, "Failed requests").click();
+        await tab(page, "Request logs").click();
         await expect(page.locator('[data-part="item"]').filter({ hasText: trace })).toBeVisible();
         await fits(page);
         await shot(page, "logs-failed");

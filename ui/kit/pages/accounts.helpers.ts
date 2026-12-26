@@ -286,7 +286,10 @@ export function arrange(
         .filter((g) => g.lines.length > 0),
     }))
     .filter((s) => s.groups.length > 0);
-  return pick.sort === "needs" ? shown.sort((x, y) => sectionNeed(x) - sectionNeed(y)) : shown;
+  if (pick.sort === "needs") return shown.sort((x, y) => sectionNeed(x) - sectionNeed(y));
+  if (pick.sort === "name") return shown;
+  const needy = (s: Section) => s.groups.some((g) => g.lines.some((l) => showOf(l) === "needs"));
+  return [...shown.filter(needy), ...shown.filter((s) => !needy(s))];
 }
 
 export interface Address {
