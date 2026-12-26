@@ -141,8 +141,12 @@ func (x *invocation) limitReset(now time.Time) (time.Time, error) {
 	if _, err := x.client.Call(x.ctx, http.MethodGet, "/accounts", nil, nil, &r); err != nil {
 		return time.Time{}, err
 	}
+	found := matching(namedAccounts(r.Accounts), x.args[0])
+	if len(found) > 1 {
+		return time.Time{}, ambiguous(x.args[0], "accounts", found, quoteArg)
+	}
 	for _, a := range r.Accounts {
-		if a.ID != x.args[0] && a.PublicID != x.args[0] && a.Name != x.args[0] {
+		if len(found) == 0 || a.ID != found[0].id {
 			continue
 		}
 		if a.Quota != nil && a.Quota.Quota != nil {

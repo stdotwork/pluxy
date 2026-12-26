@@ -10,7 +10,6 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/internal/mcpserver"
-	"github.com/stdotwork/pluxy/internal/quotasource"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
@@ -45,7 +44,7 @@ func mcpTestHandler(t *testing.T) (http.Handler, *[]*http.Request) {
 		t.Fatal(err)
 	}
 	var callers []*http.Request
-	g := &Generation{Config: cfg, Router: router, Attempt: attempt, Quota: quotasource.Empty, AgentTools: func(caller *http.Request) mcpserver.Management {
+	g := &Generation{Config: cfg, Router: router, Attempt: attempt, AgentTools: func(caller *http.Request) mcpserver.Management {
 		callers = append(callers, caller)
 		return glanceOnly{}
 	}}
