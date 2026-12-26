@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -20,7 +19,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/configdoc"
-	"github.com/stdotwork/pluxy/internal/host"
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/internal/testenv"
 	"github.com/stdotwork/pluxy/management"
 )
@@ -131,25 +130,17 @@ func startCodexSignInCore(t *testing.T) (*Core, http.Handler) {
 	return startCodexSignInCoreWith(t, func(string) {})
 }
 
+var codexSignInExtension = exttest.Builder("../../extensions/codex", clientToolsEnv)
+
 func startCodexSignInCoreWith(t *testing.T, changeAddOn func(program string)) (*Core, http.Handler) {
 	t.Helper()
-	extension := t.TempDir()
-	build := exec.Command("go", "build", "-o", filepath.Join(extension, testenv.Exe("pluxy-codex")), "../../extensions/codex")
-	build.Env = clientToolsEnv
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("building the Codex extension: %v\n%s", err, out)
-	}
-	manifest, err := os.ReadFile(filepath.Join("..", "..", "extensions", "codex", host.ManifestFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	writeTestFile(t, filepath.Join(extension, host.ManifestFile), string(manifest))
+	manifest := codexSignInExtension(t)
 	home := connectHome(t)
 	dir := t.TempDir()
 	config, _ := json.Marshal(map[string]any{
 		"listen": "127.0.0.1:0", "client_keys": []string{connectKey}, "management_key": "mgmt-key", "credentials_dir": filepath.Join(dir, "credentials"),
 		"proxy_url": "http://127.0.0.1:9", "models": map[string]any{"catalogue_refresh": false},
-		"extension": map[string]any{"manifest": filepath.Join(extension, host.ManifestFile), "accounts": []any{}},
+		"extension": map[string]any{"manifest": manifest, "accounts": []any{}},
 	})
 	writeTestFile(t, filepath.Join(dir, "config.json"), string(config))
 	linkToAttic(t, filepath.Join(dir, "config.json"))

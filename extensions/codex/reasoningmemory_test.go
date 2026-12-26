@@ -11,9 +11,9 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/sdk"
-	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 	"github.com/stdotwork/pluxy/sdk/sdktest"
@@ -53,7 +53,7 @@ type movingConversation struct {
 
 func startConversation(t *testing.T) *movingConversation {
 	t.Helper()
-	ext, err := host.Start(conformance.BuildExtension(t, "pluxy-extension.json", "."), host.Options{Log: io.Discard})
+	ext, err := host.Start(exttest.Local(t), host.Options{Log: io.Discard})
 	if err != nil {
 		t.Fatal(err)
 	}

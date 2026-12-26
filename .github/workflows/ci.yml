@@ -119,6 +119,7 @@ jobs:
                 coding-tools/lib/program/* | coding-tools/lib/files/* | coding-tools/Cargo.toml | \
                 coding-tools/Cargo.lock)
                 run[desktop-platforms]=true ;;
+              *_test.go) ;;
               *)
                 if is_product "$path"; then
                   printf '%s\0' "$path" >> "$RUNNER_TEMP/platform-candidates"
@@ -203,7 +204,6 @@ jobs:
           echo "$(wc -l < "$RUNNER_TEMP/prefixes") package folders"
           hit=false
           while IFS= read -r -d '' path; do
-            case $path in *_test.go) continue ;; esac
             while IFS= read -r dir; do
               case $dir in
                 .) [[ "$path" != */* ]] || continue ;;

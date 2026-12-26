@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/extensions/codex/codextest"
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/internal/host"
-	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
@@ -20,7 +20,7 @@ const keyedBody = `{"model":"gpt-6.1-sol","input":"hi","temperature":0.2,"top_p"
 func sentThroughTheExtension(t *testing.T, cred func(*codextest.Server) *protocol.Credential, req llm.Request) codextest.Request {
 	t.Helper()
 	srv := codextest.New(t)
-	ext, err := host.Start(conformance.BuildExtension(t, "pluxy-extension.json", "."), host.Options{})
+	ext, err := host.Start(exttest.Local(t), host.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestAnAPIKeyAccountSendsNothingElseWhenTheClientSentLittle(t *testing.T) {
 
 func TestASubscriptionAccountRefusesToContinueAStoredResponse(t *testing.T) {
 	srv := codextest.New(t)
-	ext, err := host.Start(conformance.BuildExtension(t, "pluxy-extension.json", "."), host.Options{})
+	ext, err := host.Start(exttest.Local(t), host.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

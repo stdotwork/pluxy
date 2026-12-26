@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/extensions/codex/codextest"
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/conformance"
@@ -128,7 +129,7 @@ func TestLeaseWithoutAnAccessToken(t *testing.T) {
 }
 
 func TestSIWCLeaseGeneratesWithoutRefreshing(t *testing.T) {
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	srv := codextest.New(t)
 	access, refresh := srv.SIWCGrant()
 	account := testAccount(srv, siwcCred(access, refresh))

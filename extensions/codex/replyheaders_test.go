@@ -7,13 +7,13 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/extensions/codex/codextest"
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/internal/host"
-	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
 func TestCodexReplyHeadersReachCore(t *testing.T) {
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	ext, err := host.Start(manifest, host.Options{Log: io.Discard})
 	if err != nil {
 		t.Fatal(err)

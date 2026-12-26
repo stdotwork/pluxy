@@ -13,8 +13,8 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/extensions/xai/xaitest"
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/internal/host"
-	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 	"github.com/stdotwork/pluxy/sdk/wirecase"
@@ -50,7 +50,7 @@ func videoCall(t *testing.T, ext *host.Extension, account protocol.Account, req 
 func TestVideos(t *testing.T) {
 	fake := xaitest.New(t)
 	fake.VideoPending = 1
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	ext, err := host.Start(manifest, host.Options{Log: io.Discard})
 	if err != nil {
 		t.Fatal(err)
@@ -159,7 +159,7 @@ func TestVideoErrors(t *testing.T) {
 		}
 		return true
 	}
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	ext, err := host.Start(manifest, host.Options{Log: io.Discard})
 	if err != nil {
 		t.Fatal(err)
@@ -202,7 +202,7 @@ func TestVideoFailuresBeforeAReply(t *testing.T) {
 		}
 		return true
 	}
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	ext, err := host.Start(manifest, host.Options{Log: io.Discard})
 	if err != nil {
 		t.Fatal(err)
@@ -277,7 +277,7 @@ func openAIRESTCall(t *testing.T, ext *host.Extension, account protocol.Account,
 func TestOpenAIVideos(t *testing.T) {
 	fake := xaitest.New(t)
 	fake.VideoPending = 1
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	ext, err := host.Start(manifest, host.Options{Log: io.Discard})
 	if err != nil {
 		t.Fatal(err)
@@ -469,7 +469,7 @@ func TestOpenAIVideoRetrieveStatuses(t *testing.T) {
 		_, _ = io.WriteString(w, body)
 		return true
 	}
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	ext, err := host.Start(manifest, host.Options{Log: io.Discard})
 	if err != nil {
 		t.Fatal(err)

@@ -14,8 +14,8 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/extensions/codex/codextest"
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/internal/host"
-	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/format/sse"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -473,7 +473,7 @@ func TestSubAgentAndExclusionHeadersGoUpstream(t *testing.T) {
 }
 
 func TestRemoteCompactionThroughResponses(t *testing.T) {
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	srv := codextest.New(t)
 	acct := testAccount(srv, subscription(srv.IssueToken("text"), ""))
 	ext, err := host.Start(manifest, host.Options{Log: io.Discard})

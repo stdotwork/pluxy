@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/extensions/kimi/kimitest"
+	"github.com/stdotwork/pluxy/internal/polltest"
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
@@ -32,15 +33,13 @@ func settingsOf(t *testing.T, raw json.RawMessage) settings {
 func TestDeviceCodeExpiryStopsPolling(t *testing.T) {
 	srv := kimitest.New(t)
 	srv.CodeLifetime, srv.SlowDown = 3, true
-	start := time.Now()
-	_, err := deviceLogin(context.Background(), settingsOf(t, srv.Settings()), noPrompt{})
-	var e *llm.Error
-	if !errors.As(err, &e) || e.Code != llm.CodeAuth || e.Scope != llm.ScopeCredential {
-		t.Fatalf("err = %v, want an auth error for the expired code", err)
-	}
-	if d := time.Since(start); d > 5*time.Second {
-		t.Errorf("login took %v for a code that expired after 3s", d)
-	}
+	polltest.Run(t, &authClient, 3*time.Second, func(t *testing.T) {
+		_, err := deviceLogin(context.Background(), settingsOf(t, srv.Settings()), noPrompt{})
+		var e *llm.Error
+		if !errors.As(err, &e) || e.Code != llm.CodeAuth || e.Scope != llm.ScopeCredential {
+			t.Fatalf("err = %v, want an auth error for the expired code", err)
+		}
+	})
 }
 
 func TestRenewalTimesOut(t *testing.T) {
@@ -118,8 +117,10 @@ func TestTokenReplyWithoutAccessTokenFails(t *testing.T) {
 	if !errors.As(err, &e) || e.Code != llm.CodeUpstream || e.Scope != llm.ScopeEndpoint {
 		t.Errorf("renewal err = %v, want an upstream error", err)
 	}
-	g, err := deviceLogin(context.Background(), settingsOf(t, set), noPrompt{})
-	if g != nil || !errors.As(err, &e) || e.Code != llm.CodeUpstream {
-		t.Errorf("login = %+v, %v, want an upstream error", g, err)
-	}
+	polltest.Run(t, &authClient, 1*time.Second, func(t *testing.T) {
+		g, err := deviceLogin(context.Background(), settingsOf(t, set), noPrompt{})
+		if g != nil || !errors.As(err, &e) || e.Code != llm.CodeUpstream {
+			t.Errorf("login = %+v, %v, want an upstream error", g, err)
+		}
+	})
 }

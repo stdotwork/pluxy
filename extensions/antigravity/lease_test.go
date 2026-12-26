@@ -8,9 +8,9 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/extensions/antigravity/agtest"
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/sdk"
-	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
@@ -52,7 +52,7 @@ func TestLeaseWithoutAProjectOrAccessToken(t *testing.T) {
 }
 
 func TestLeaseCannotRefreshAndNeverReachesTheNetwork(t *testing.T) {
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	srv := agtest.New(t)
 	access, refresh := srv.Grant()
 	account := protocol.Account{ID: "conformance", Settings: srv.Settings(), Credential: signedIn(access, refresh)}

@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/extensions/xai/xaitest"
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/internal/host"
-	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
@@ -25,7 +25,7 @@ type liteRun struct {
 func newLiteRun(t *testing.T) *liteRun {
 	t.Helper()
 	srv := xaitest.New(t)
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	ext, err := host.Start(manifest, host.Options{Log: io.Discard})
 	if err != nil {
 		t.Fatal(err)

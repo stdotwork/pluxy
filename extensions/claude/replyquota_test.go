@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/extensions/claude/claudetest"
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/internal/host"
-	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
@@ -54,7 +54,7 @@ func replying(srv *claudetest.Server, status int, headers map[string]string) {
 func startReportingExtension(t *testing.T) (*host.Extension, func(*testing.T, *host.Stream) []llm.Event) {
 	t.Helper()
 	var reported *llm.Quota
-	ext, err := host.Start(conformance.BuildExtension(t, "pluxy-extension.json", "."), host.Options{
+	ext, err := host.Start(exttest.Local(t), host.Options{
 		ReplyQuota: func(_, _ string, q *protocol.Quota, _ time.Time) { reported = q }})
 	if err != nil {
 		t.Fatal(err)
@@ -132,7 +132,7 @@ func TestReplyHeadersReportTheQuotaOperationsLimits(t *testing.T) {
 
 func TestReplyQuotaIsTimedWhenTheHeadersArrive(t *testing.T) {
 	var read time.Time
-	ext, err := host.Start(conformance.BuildExtension(t, "pluxy-extension.json", "."), host.Options{
+	ext, err := host.Start(exttest.Local(t), host.Options{
 		ReplyQuota: func(_, _ string, _ *protocol.Quota, at time.Time) { read = at }})
 	if err != nil {
 		t.Fatal(err)

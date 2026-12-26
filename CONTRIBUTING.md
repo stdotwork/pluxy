@@ -64,6 +64,19 @@ and the extensions and run them on random ports in temporary folders.
 
 `make hooks` turns on an optional pre-commit hook that checks the formatting of staged files.
 
+### Shared machines
+
+On Linux with util-linux, prefix full suites and cold builds with `scripts/shared-check`.
+These include `make test`, `make test-quick`, `make check`, `make tools`, `make app-rust` and
+`make app-local`. For example, run `scripts/shared-check make test` from the repository root.
+The command waits for other wrapped checks in the same clone, including its linked worktrees.
+Separate clones and unwrapped commands run independently. Keep focused checks outside the queue.
+
+Wrap only the outer command. The wrapper preserves your build and test settings. To reduce
+parallelism on a busy host, try `CARGO_BUILD_JOBS=2 scripts/shared-check make app-rust`.
+If `/tmp` uses RAM and space is tight, point `TMPDIR` at a private folder on disk before
+running the check.
+
 ## Code style
 
 - Follow the code around you, and prefer the Go standard library. The only external Go dependencies

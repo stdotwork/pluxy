@@ -53,7 +53,8 @@ func clientToolPrograms(t *testing.T) string {
 			return
 		}
 		target := filepath.Join(workspace, "target")
-		cmd := exec.Command("cargo", "build", "--release", "--locked", "-p", "codex-setup", "-p", "claude-code", "-p", "opencode", "-p", "pi-setup", "-p", "omp-setup", "-p", "hermes-setup", "-p", "grok-setup", "-p", "claude-desktop", "-p", "gemini-setup", "-p", "aider-setup", "-p", "crush-setup", "-p", "kilo-setup")
+		profile := testenv.AddonProfile()
+		cmd := exec.Command("cargo", "build", "--profile", profile, "--locked", "-p", "codex-setup", "-p", "claude-code", "-p", "opencode", "-p", "pi-setup", "-p", "omp-setup", "-p", "hermes-setup", "-p", "grok-setup", "-p", "claude-desktop", "-p", "gemini-setup", "-p", "aider-setup", "-p", "crush-setup", "-p", "kilo-setup")
 		cmd.Dir = workspace
 		cmd.Env = append(clientToolsEnv, "CARGO_TARGET_DIR="+target)
 		if out, err := cmd.CombinedOutput(); err != nil {
@@ -61,7 +62,7 @@ func clientToolPrograms(t *testing.T) string {
 			clientToolsBuilt = string(out)
 			return
 		}
-		clientToolsBuilt = filepath.Join(target, "release")
+		clientToolsBuilt = filepath.Join(target, profile)
 	})
 	if clientToolsErr != nil {
 		t.Fatalf("building the coding-tool add-ons: %v\n%s", clientToolsErr, clientToolsBuilt)

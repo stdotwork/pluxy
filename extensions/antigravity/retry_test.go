@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/extensions/antigravity/agtest"
+	"github.com/stdotwork/pluxy/internal/polltest"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/wirecase/wirecasetest"
 )
@@ -114,6 +115,8 @@ func TestOnboardingNeverFinishingIsNotRetryable(t *testing.T) {
 	srv.NoProject, srv.OnboardPolls = true, 1000
 	access, _ := srv.Grant()
 	set, _ := readSettings(srv.Settings())
-	_, err := findProject(context.Background(), set, access)
-	wantError(t, err, llm.CodeUnavailable, false)
+	polltest.Run(t, &authClient, 8*time.Second, func(t *testing.T) {
+		_, err := findProject(context.Background(), set, access)
+		wantError(t, err, llm.CodeUnavailable, false)
+	})
 }

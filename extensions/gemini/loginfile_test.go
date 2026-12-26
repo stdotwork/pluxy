@@ -9,9 +9,9 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/sdk"
-	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
@@ -179,7 +179,7 @@ func TestLoginFileTakesOnlyTheServiceAccountMethod(t *testing.T) {
 }
 
 func TestDescribeDeclaresTheKeyFile(t *testing.T) {
-	ext, err := host.Start(conformance.BuildExtension(t, "pluxy-extension.json", "."), host.Options{Log: io.Discard})
+	ext, err := host.Start(exttest.Local(t), host.Options{Log: io.Discard})
 	if err != nil {
 		t.Fatal(err)
 	}
