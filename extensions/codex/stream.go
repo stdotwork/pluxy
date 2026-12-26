@@ -11,6 +11,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync/atomic"
 
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
@@ -159,20 +160,20 @@ type repairs struct {
 	limit             string
 	quotaOut          *sdk.Stream
 	turnState         string
-	inbandTurnState   bool
+	inbandTurnState   atomic.Bool
 }
 
 const turnStateKey = "x-codex-turn-state"
 
 func (p *repairs) frameTurnState(data []byte) {
-	if p.inbandTurnState || !bytes.Contains(data, []byte(`"response.metadata"`)) {
+	if p.inbandTurnState.Load() || !bytes.Contains(data, []byte(`"response.metadata"`)) {
 		return
 	}
 	var f struct {
 		Type string `json:"type"`
 	}
 	if json.Unmarshal(data, &f) == nil && f.Type == "response.metadata" && frameHeaders(data).Get(turnStateKey) != "" {
-		p.inbandTurnState = true
+		p.inbandTurnState.Store(true)
 	}
 }
 
@@ -185,7 +186,7 @@ func (t *turnStateSender) Send(ev llm.Event) error {
 	if err := t.eventSender.Send(ev); err != nil {
 		return err
 	}
-	if ev.Type != llm.EventResponseStart || t.rep.turnState == "" || t.rep.inbandTurnState {
+	if ev.Type != llm.EventResponseStart || t.rep.turnState == "" || t.rep.inbandTurnState.Load() {
 		return nil
 	}
 	raw, err := json.Marshal(map[string]any{"type": "response.metadata", "headers": map[string]string{turnStateKey: t.rep.turnState}})
