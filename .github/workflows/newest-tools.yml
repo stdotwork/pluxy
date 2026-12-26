@@ -47,8 +47,6 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-      - name: Build pluxy
-        run: go test -count=1 -run '^$' ./tests/e2e
       - name: Download the newest release from npm
         env:
           PACKAGE: ${{ matrix.package }}
