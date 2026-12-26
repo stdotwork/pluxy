@@ -127,6 +127,7 @@ type Node struct {
 	homeVer        string
 	homeLimits     bool
 	clockAhead     time.Duration
+	clockCompared  bool
 	ended          *management.LinkEnded
 	cancelConn     context.CancelFunc
 	onHome         func(home string)
@@ -336,6 +337,9 @@ func (n *Node) Nudge() {
 
 func (n *Node) Woke() {
 	n.woke.Store(true)
+	n.mu.Lock()
+	n.clockCompared = false
+	n.mu.Unlock()
 	n.Nudge()
 	n.LeasesAgain()
 }
@@ -352,6 +356,15 @@ func (n *Node) ClockAheadOfHome() time.Duration {
 	return n.clockAhead
 }
 
+func (n *Node) AtHome(t time.Time) time.Time {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if !n.clockCompared {
+		return t
+	}
+	return t.Add(-n.clockAhead)
+}
+
 func (n *Node) homeSays(now int64) {
 	ahead := time.Duration(0)
 	if now != 0 {
@@ -359,7 +372,7 @@ func (n *Node) homeSays(now int64) {
 	}
 	n.mu.Lock()
 	was := n.clockAhead
-	n.clockAhead = ahead
+	n.clockAhead, n.clockCompared = ahead, true
 	n.mu.Unlock()
 	if ahead != was && ahead != 0 {
 		log.Printf("link: this computer's clock and its home's differ by %s, so the times the home sends are read by the home's clock. Set both clocks right", ahead.Abs())

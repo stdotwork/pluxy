@@ -60,7 +60,11 @@ func (c *Core) shareUsage(e usage.Event) {
 		return
 	}
 	c.node.SendUsage(func() json.RawMessage {
-		s := sharedUsage{ID: e.ID, Timestamp: e.Timestamp, Endpoint: e.Endpoint, Stream: e.Stream, Model: e.Model, UpstreamModel: e.UpstreamModel,
+		if e.RetryAt != nil {
+			at := c.node.AtHome(*e.RetryAt)
+			e.RetryAt = &at
+		}
+		s := sharedUsage{ID: e.ID, Timestamp: c.node.AtHome(e.Timestamp), Endpoint: e.Endpoint, Stream: e.Stream, Model: e.Model, UpstreamModel: e.UpstreamModel,
 			ServedModel: e.ServedModel, Provider: e.Provider, Account: e.PublicID, AccountName: e.AccountName, AccountKind: e.AccountKind, ChainStep: e.ChainStep,
 			Why: e.Why, Attempts: e.Attempts, KeyID: e.KeyID, Label: e.Label, Package: e.Package, Failed: e.Failed, Status: e.Status,
 			ErrorCode: e.ErrorCode, Error: e.Error, RetryAt: e.RetryAt, LatencyMS: e.LatencyMS, TTFTMS: e.TTFTMS, Tokens: e.Tokens, CostUSD: e.CostUSD, CostMissing: e.CostMissing,

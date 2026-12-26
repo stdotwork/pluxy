@@ -340,6 +340,9 @@ func TestADeviceKnowsHowFarItsClockIsFromItsHomes(t *testing.T) {
 				mu.Lock()
 				defer mu.Unlock()
 				got = append(got, n.ClockAheadOfHome())
+				if off := n.AtHome(n.now()).Sub(time.Now()).Abs(); off > time.Minute {
+					t.Errorf("a time on a clock %s ahead is %s off once told in the home's time", tc.ahead, off)
+				}
 			})
 		})
 		p.home.Lend([]json.RawMessage{json.RawMessage(`{"id":"a"}`)}, nil, nil)
