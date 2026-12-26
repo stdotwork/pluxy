@@ -3,7 +3,7 @@ import { useId, useState } from "preact/hooks";
 import { problem, type ServedModel } from "../api";
 import { Button, SegmentedControl, Select, Tabs } from "../base";
 import { Icon, type IconName } from "../icons";
-import { baseUrlFor, ConnectionCard, ProviderMark, SPEAKS_MARK, type Speaks } from "../parts";
+import { baseUrlFor, ConnectionCard, CopyValue, ProviderMark, SPEAKS_MARK, type Speaks } from "../parts";
 import { usePrivacy } from "../privacy";
 import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
@@ -14,7 +14,7 @@ import { MODEL_PLACEHOLDER, toolKeyName, toolsAddress } from "./tools.helpers";
 
 const t = strings("anotherTool", {
   title: "Another tool",
-  lead: "Any program that can use the OpenAI, Claude or Gemini API can send its requests through pluxy. Give it pluxy's address and a key.",
+  lead: "Open your tool’s settings and choose OpenAI, Claude or Gemini. Match that choice below, then paste the address and key into the tool.",
   address: "Address",
   noAddress: "pluxy's address is not known yet.",
   thisComputer: "Only programs on this computer can reach it.",
@@ -23,9 +23,9 @@ const t = strings("anotherTool", {
   access: "Access",
   keyHeading: "Key",
   newKey: "New key",
-  newKeySub: "Name it after the program that uses it",
+  newKeySub: "Use the program’s name so you can recognize its requests",
   name: "Name",
-  namePlaceholder: "e.g. Gemini CLI on my laptop",
+  namePlaceholder: "e.g. Continue on my laptop",
   makeKey: "Make a key",
   makeFailed: "Could not make the key. {reason}",
   existingKey: "A key you have",
@@ -35,12 +35,16 @@ const t = strings("anotherTool", {
   keysFailed: "Could not read your keys. {reason}",
   modelsFailed: "Could not read the models pluxy serves, so the example has no model name. {reason}",
   tryAgain: "Try again",
+  modelHeading: "Model",
+  modelHint: "If your tool asks which AI to use, paste this name into its Model field.",
+  allModels: "See all models",
+  addAccount: "Add an account",
   examplesHeading: "Examples",
   examplesLabel: "Examples",
   geminiCli: "Gemini CLI",
   geminiNote: "Gemini CLI uses these when it starts. Its model names must be ones your accounts serve.",
   openaiApi: "OpenAI API",
-  openaiNote: "Most programs that speak the OpenAI API read these two.",
+  openaiNote: "For terminal tools that read these settings, paste both lines before starting the tool.",
   claudeApi: "Claude API",
   claudeNote: "Programs built on Anthropic's SDK read these.",
   curl: "Test with curl",
@@ -53,7 +57,7 @@ const t = strings("anotherTool", {
   copied: "Copied",
   copyFailed: "Could not copy. Select the text and copy it yourself.",
   inExamples: "The key in the examples",
-  noKeyYet: "No key yet",
+  noKeyYet: "Make or choose a key above",
   knownTools: "Coding tools pluxy knows, such as Claude Code and Codex, connect in one click on Tools.",
   backToTools: "Back to Tools",
 });
@@ -441,8 +445,33 @@ export function AnotherToolPage() {
         )}
       </section>
 
+      <section class="another-tool-step" aria-labelledby={`${id}-model`}>
+        <StepHead n={3} id={`${id}-model`} title={t("modelHeading")} />
+        {served && (
+          <>
+            <p class="another-tool-lead">
+              {t("modelHint")} <a href="#/models">{t("allModels")}</a>
+            </p>
+            <CopyValue value={served} />
+          </>
+        )}
+        {noModels && (
+          <p class="another-tool-lead">
+            {t("noModels")} <a href="#/accounts">{t("addAccount")}</a>
+          </p>
+        )}
+        {models.phase === "failed" && !models.data && (
+          <Notice tone="danger">
+            {t("modelsFailed", { reason: p.text(models.error) })}{" "}
+            <Button size="small" onClick={models.reload}>
+              {t("tryAgain")}
+            </Button>
+          </Notice>
+        )}
+      </section>
+
       <section class="another-tool-step" aria-labelledby={`${id}-examples`}>
-        <StepHead n={3} id={`${id}-examples`} title={t("examplesHeading")} />
+        <StepHead n={4} id={`${id}-examples`} title={t("examplesHeading")} />
         <div class="another-tool-code" data-part="another-tool-example" data-example={example}>
           <div class="another-tool-code-head">
             <span class="another-tool-tabs">
@@ -468,7 +497,7 @@ export function AnotherToolPage() {
               </span>
             )}
             <span class="another-tool-code-tools">
-              <CopyButton value={copyText} />
+              {activeKey && address && (example !== "curl" || served) && <CopyButton value={copyText} />}
             </span>
           </div>
           <pre
@@ -502,14 +531,6 @@ export function AnotherToolPage() {
             </span>
           </div>
         </div>
-        {example === "curl" && models.phase === "failed" && !models.data && (
-          <Notice tone="danger">
-            {t("modelsFailed", { reason: p.text(models.error) })}{" "}
-            <Button size="small" onClick={models.reload}>
-              {t("tryAgain")}
-            </Button>
-          </Notice>
-        )}
       </section>
 
       <footer class="another-tool-back">

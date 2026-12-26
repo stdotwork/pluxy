@@ -283,6 +283,8 @@ test("shows placeholder before a key is chosen, and Make a key fills every examp
     "export OPENAI_BASE_URL=http://127.0.0.1:8317/v1\nexport OPENAI_API_KEY=<your pluxy key>",
   );
 
+  const example = () => byPart(m.root, "another-tool-example")[0] as FakeNode;
+  expect(example().textContent).not.toContain("Copy");
   const nameInput = all(m.root, "input").find((n) => attribute(n, "type") === "text") as FakeNode;
   await act(async () => {
     nameInput.value = "Gemini CLI on my laptop";
@@ -303,6 +305,7 @@ test("shows placeholder before a key is chosen, and Make a key fills every examp
     "export OPENAI_BASE_URL=http://127.0.0.1:8317/v1\nexport OPENAI_API_KEY=sk-pluxy-secret-4242",
   );
 
+  expect(button(example(), "Copy")).toBeDefined();
   await pickTab(m.root, "gemini");
   expect(snippet(m.root)).toBe(
     "export GOOGLE_GEMINI_BASE_URL=http://127.0.0.1:8317\nexport GEMINI_API_KEY=sk-pluxy-secret-4242",
@@ -360,11 +363,13 @@ test("curl uses the first served model by name, and <model-id> with note when no
   const withModels = await open(
     world({ models: [model("o3-mini"), model("claude-opus-4"), model("gpt-4.1")] }),
   );
+  expect(all(withModels.root, "code").map((c) => c.textContent)).toContain("claude-opus-4");
   await pickTab(withModels.root, "curl");
   expect(snippet(withModels.root)).toContain('"model": "claude-opus-4"');
   expect(withModels.root.textContent).not.toContain("pluxy serves no models yet.");
 
   const empty = await open(world({ models: [] }));
+  expect(empty.root.textContent).toContain("Add an account");
   await pickTab(empty.root, "curl");
   expect(snippet(empty.root)).toContain('"model": "<model-id>"');
   expect(empty.root.textContent).toContain("pluxy serves no models yet.");
@@ -482,7 +487,7 @@ test("the blanks a person must fill are marked, and the key chip names the key t
     descend(m.root).find((n) => attribute(n, "title") === "The key in the examples") as FakeNode;
 
   expect(blanks()).toEqual(["<your pluxy key>"]);
-  expect(chip().textContent).toBe("The key in the examples: No key yet");
+  expect(chip().textContent).toBe("The key in the examples: Make or choose a key above");
   expect(attribute(chip(), "data-state")).toBe("none");
 
   await pickTab(m.root, "curl");

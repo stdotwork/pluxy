@@ -38,7 +38,7 @@ Amounts marked `≈` are worked out from token prices, not read from a bill.
 
 ## Check yesterday’s costs
 
-Choose **Yesterday’s costs** on Home or Usage. You’ll see the model with the largest increase
+Choose **Yesterday’s costs** on Overview or Usage. You’ll see the model with the largest increase
 in paid costs and the hour with the most spending. If spending fell or prices are missing,
 pluxy shows the model with the largest known cost instead. Choose **See the model’s requests**
 to inspect the requests for that day. Subscription estimates stay separate.

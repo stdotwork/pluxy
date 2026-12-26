@@ -41,7 +41,7 @@ In Chrome on Android choose **Install app** or **Add to Home screen** in the men
 Plain HTTP on home Wi-Fi may only give you a bookmark. Use a private device with
 a screen lock if you choose to stay signed in.
 
-The app opens on Home. Check which accounts need attention, what’s running and
+The app opens on Overview. Check which accounts need attention, what’s running and
 today’s usage. On phones that support app shortcuts, hold the icon to jump to
 Accounts, Usage or Requests.
 
