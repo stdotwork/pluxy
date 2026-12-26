@@ -21,6 +21,7 @@ const (
 )
 
 type statusMessage struct {
+	Tools        []management.DeviceTool    `json:"tools,omitempty"`
 	Type         string                     `json:"type"`
 	Accounts     []management.DeviceAccount `json:"accounts"`
 	MoreAccounts int                        `json:"more_accounts,omitempty"`
@@ -29,8 +30,20 @@ type statusMessage struct {
 }
 
 func (m statusMessage) equal(o statusMessage) bool {
-	return slices.Equal(m.Accounts, o.Accounts) && slices.Equal(m.Packages, o.Packages) &&
+	return slices.Equal(m.Tools, o.Tools) && slices.Equal(m.Accounts, o.Accounts) && slices.Equal(m.Packages, o.Packages) &&
 		m.MoreAccounts == o.MoreAccounts && m.MorePackages == o.MorePackages
+}
+
+func (n *Node) SetToolStatus(clients []management.SetupClient) {
+	var tools []management.DeviceTool
+	for _, c := range clients {
+		if c.State == management.ClientStateConfigured || c.State == management.ClientStateNeedsUpdate {
+			tools = append(tools, management.DeviceTool{ID: c.ID, Name: c.Name, State: c.State})
+		}
+	}
+	if previous := n.statusTools.Swap(&tools); previous == nil || !slices.Equal(*previous, tools) {
+		n.pokeStatus()
+	}
 }
 
 func (n *Node) SetAccountStatus(accounts []management.DeviceAccount) {
@@ -58,7 +71,11 @@ func (n *Node) sendStatus(ctx context.Context, p *peer) {
 	var sent *statusMessage
 	for {
 		n.mu.Lock()
-		cur := boundStatus(n.statusAccounts, n.statusPackages)
+		var tools []management.DeviceTool
+		if v := n.statusTools.Load(); v != nil {
+			tools = *v
+		}
+		cur := boundStatus(n.statusAccounts, n.statusPackages, tools)
 		every := n.statusEvery
 		n.mu.Unlock()
 		if sent == nil || !cur.equal(*sent) {
@@ -81,8 +98,16 @@ func (n *Node) sendStatus(ctx context.Context, p *peer) {
 	}
 }
 
-func boundStatus(accounts []management.DeviceAccount, packages []management.DevicePackage) statusMessage {
+func boundStatus(accounts []management.DeviceAccount, packages []management.DevicePackage, tools []management.DeviceTool) statusMessage {
 	m := statusMessage{Type: msgStatus, Accounts: []management.DeviceAccount{}, Packages: []management.DevicePackage{}}
+	for _, t := range tools[:min(len(tools), 24)] {
+		if t.State != management.ClientStateConfigured && t.State != management.ClientStateNeedsUpdate {
+			continue
+		}
+		if id := clean(t.ID); id != "" {
+			m.Tools = append(m.Tools, management.DeviceTool{ID: id, Name: clean(t.Name), State: t.State})
+		}
+	}
 	for _, a := range accounts {
 		if a, ok := cleanAccount(a); ok {
 			m.Accounts = append(m.Accounts, a)
@@ -143,8 +168,8 @@ func (h *Home) takeStatus(c *homeConn, device string, m statusMessage) {
 	if len(packages) > maxStatusPackages {
 		morePackages += len(packages) - maxStatusPackages
 	}
-	got := boundStatus(accounts[:min(len(accounts), maxStatusAccounts)], packages[:min(len(packages), maxStatusPackages)])
-	s := management.DeviceStatus{ReportedAt: h.stamp(), Accounts: got.Accounts, MoreAccounts: min(more+got.MoreAccounts, 1<<20),
+	got := boundStatus(accounts[:min(len(accounts), maxStatusAccounts)], packages[:min(len(packages), maxStatusPackages)], m.Tools)
+	s := management.DeviceStatus{Tools: got.Tools, ReportedAt: h.stamp(), Accounts: got.Accounts, MoreAccounts: min(more+got.MoreAccounts, 1<<20),
 		Packages: got.Packages, MorePackages: min(morePackages+got.MorePackages, 1<<20)}
 	h.mu.Lock()
 	defer h.mu.Unlock()

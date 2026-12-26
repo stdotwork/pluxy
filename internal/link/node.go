@@ -141,6 +141,7 @@ type Node struct {
 	onUpdate       func(func() bool)
 	statusOut      chan struct{}
 	statusEvery    time.Duration
+	statusTools    atomic.Pointer[[]management.DeviceTool]
 	statusAccounts []management.DeviceAccount
 	statusPackages []management.DevicePackage
 	running        []management.ComputerRequest

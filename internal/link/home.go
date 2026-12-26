@@ -425,6 +425,7 @@ func (h *Home) view(d storedDevice) management.Device {
 		v.Providers = slices.Clone(p)
 	}
 	if s, ok := h.statuses[d.ID]; ok {
+		s.Tools = slices.Clone(s.Tools)
 		s.Accounts, s.Packages = slices.Clone(s.Accounts), slices.Clone(s.Packages)
 		v.Status = &s
 	}

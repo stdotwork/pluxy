@@ -111,7 +111,14 @@ const (
 	ProviderNotRunning  = "not_running"
 )
 
+type DeviceTool struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	State string `json:"state"`
+}
+
 type DeviceStatus struct {
+	Tools        []DeviceTool    `json:"tools,omitempty"`
 	ReportedAt   time.Time       `json:"reported_at"`
 	Accounts     []DeviceAccount `json:"accounts"`
 	MoreAccounts int             `json:"more_accounts,omitempty"`

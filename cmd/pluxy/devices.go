@@ -599,6 +599,9 @@ func runDeviceShow(x *invocation) error {
 		return nil
 	}
 	x.printf("as it reported at %s:\n", s.ReportedAt.Local().Format(time.DateTime))
+	for _, tool := range s.Tools {
+		x.printf("%s: %s\n", x.cell(tool.Name), x.cell(tool.State))
+	}
 	if len(s.Accounts) == 0 && s.MoreAccounts == 0 {
 		x.printf("\nno accounts\n")
 	} else {
