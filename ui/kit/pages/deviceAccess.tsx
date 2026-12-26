@@ -1,6 +1,6 @@
 import type { ClientKey } from "../api/config";
 import { SegmentedControl } from "../base";
-import { ProviderMark } from "../parts";
+import { ProviderMark, useNow } from "../parts";
 import { accountIdentities, type Privacy, usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { useKit, useLoad } from "../ui";
@@ -8,6 +8,9 @@ import { Section } from "./detailPane";
 import type { LentRow } from "./devices.helpers";
 
 const t = strings("deviceAccess", {
+  individual: "No group",
+  review: "Choose again",
+  namedGroup: "Group “{name}”",
   accounts: "Accounts it may use",
   apiKey: "API key",
   all: "All accounts",
@@ -22,18 +25,50 @@ const t = strings("deviceAccess", {
   noKeys: "No tool keys from home.",
   newKeys: "New tool keys stay off.",
   local: "Local keys still work.",
+  loadingKeys: "Checking tool keys…",
+  unavailable: "Couldn’t check which tool keys are active.",
+  inactive: "No active tool keys from home.",
+  expiredKey: "Expired · {name}",
   missingKey: "Removed key · {id}",
 });
+
+export const individualChoice = () => t("individual");
+export const reviewChoice = () => t("review");
+
+export function groupNames(names: readonly string[], p: Privacy) {
+  const alike = new Map<string, string[]>();
+  for (const name of [...new Set(names)].sort()) {
+    const shown = p.id(name).replace(/\s+/g, " ");
+    const label =
+      shown === individualChoice() || shown === reviewChoice() ? t("namedGroup", { name: shown }) : shown;
+    const matches = alike.get(label) ?? [];
+    matches.push(name);
+    alike.set(label, matches);
+  }
+  const labels = new Map<string, string>();
+  for (const [label, matches] of alike) {
+    let n = 1;
+    for (const name of matches) {
+      while (alike.has(`${label} (${n})`)) n++;
+      labels.set(name, matches.length > 1 ? `${label} (${n++})` : label);
+    }
+  }
+  return (name: string) => labels.get(name) ?? p.id(name);
+}
 
 export const accessTitle = (): string => t("accounts");
 
 export const accessSummary = (limit: readonly string[] | undefined): string | undefined =>
   limit && (limit.length === 0 ? t("none") : t("only", { count: limit.length }));
 
-export function toolKeyName(p: Privacy, key: ClientKey | undefined, id: string) {
-  return key
-    ? [p.id(key.label), key.tools?.join(", "), p.id(key.masked)].filter(Boolean).join(" · ")
-    : t("missingKey", { id: p.id(id) });
+export function toolKeyExpired(key: ClientKey, now: number) {
+  return key.ended || (!!key.ends_at && Date.parse(key.ends_at) <= now);
+}
+
+export function toolKeyName(p: Privacy, key: ClientKey | undefined, id: string, now: number) {
+  if (!key) return t("missingKey", { id: p.id(id) });
+  const name = [p.id(key.label), key.tools?.join(", "), p.id(key.masked)].filter(Boolean).join(" · ");
+  return toolKeyExpired(key, now) ? t("expiredKey", { name }) : name;
 }
 
 export function AccountName(props: { row: LentRow }) {
@@ -56,6 +91,7 @@ export function AccountChoice(props: {
   return (
     <>
       <SegmentedControl
+        disabled={busy}
         label={t("accounts")}
         choices={[
           { value: "all", label: t("all") },
@@ -111,9 +147,21 @@ function SelectedKeys({ ids }: { ids: string[] }) {
   const { api } = useKit();
   const keys = useLoad("keys", api.clientKeys);
   const p = usePrivacy();
-  const labels = ids.map((id) => {
-    const key = keys.data?.keys.find((k) => k.id === id && k.source !== "home");
-    return keys.data ? toolKeyName(p, key, id) : p.id(id);
-  });
-  return <strong class="link-request-title">{t("someKeys", { keys: labels.join(", ") })}</strong>;
+  const now = useNow();
+  if (!keys.data) return <span>{t(keys.loading ? "loadingKeys" : "unavailable")}</span>;
+  const active: string[] = [];
+  const inactive: string[] = [];
+  for (const id of ids) {
+    const key = keys.data.keys.find((k) => k.id === id && k.source !== "home");
+    const labels = key && !toolKeyExpired(key, now) ? active : inactive;
+    labels.push(toolKeyName(p, key, id, now));
+  }
+  return (
+    <>
+      <strong class="link-request-title">
+        {active.length ? t("someKeys", { keys: active.join(", ") }) : t("inactive")}
+      </strong>
+      {inactive.length > 0 && <p class="dpane-quiet link-request-title">{inactive.join(", ")}</p>}
+    </>
+  );
 }

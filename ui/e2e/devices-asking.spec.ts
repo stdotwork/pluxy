@@ -94,8 +94,18 @@ for (const [width, place] of [
     await expect(guest).toContainText("No tool keys from home");
     await expect(guest).toContainText("New tool keys stay off");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    if (place === "Devices") await page.getByRole("button", { name: "Studio · 1" }).click();
     await approve.click();
     await expect(page.getByText("Joined Studio.")).toBeVisible();
+    if (place === "Devices") {
+      const editor = page.locator(".device-group-edit");
+      const saveGroup = editor.getByRole("button", { name: "Save group" });
+      await expect(saveGroup).toBeDisabled();
+      await editor.getByRole("button", { name: "Reload group" }).click();
+      await expect(editor.getByRole("checkbox", { name: "guest", exact: true })).toBeChecked();
+      await saveGroup.click();
+      await expect(page.getByRole("button", { name: "Studio · 2" })).toBeVisible();
+    }
     const { body } = await core.mgmt<{ devices: { id: string; name: string }[] }>("GET", "/devices");
     expect(body.devices.find((d) => d.name === "guest")).toMatchObject({
       group: "Studio",
@@ -106,3 +116,86 @@ for (const [width, place] of [
     await core.mgmt("DELETE", "/devices/linking");
   });
 }
+
+test("group choices match the editor even when group names look alike", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await core.mgmt("POST", "/devices/linking", {});
+  for (const [name, id] of [
+    ["No group", "a5"],
+    ["Home", "b5"],
+    ["Work", "c5"],
+  ] as const) {
+    const member = await ask(`computer-${id}`, id);
+    expect((await core.mgmt("POST", `/devices/requests/${member.id}/approve`, {})).status).toBe(200);
+    const result = await core.mgmt("PUT", "/devices/group", {
+      name,
+      devices: [id.repeat(16)],
+      limited_to: [],
+    });
+    expect(result.status).toBe(200);
+  }
+  await ask("newcomer", "d5");
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Devices");
+  const group = page.getByRole("combobox", { name: "Computer group" });
+  const option = (name: string) => page.getByRole("option", { name, exact: true });
+  await group.click();
+  await expect(option("No group")).toHaveCount(1);
+  await option("Group “No group”").click();
+  await expect(group).toHaveText("Group “No group”");
+  await page.evaluate(() => localStorage.setItem("pluxy.privacy", "on"));
+  await page.reload();
+  await group.click();
+  for (const name of ["*** (1)", "*** (2)"]) {
+    await expect(option(name)).toBeVisible();
+    await expect(page.getByRole("button", { name: `${name} · 1`, exact: true })).toBeVisible();
+  }
+  await option("*** (2)").click();
+  await expect(group).toHaveText("*** (2)");
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page.getByText("Joined *** (2).")).toBeVisible();
+  const { body } = await core.mgmt<{ devices: { id: string; name: string; group: string }[] }>(
+    "GET",
+    "/devices",
+  );
+  expect(body.devices.find((d) => d.name === "newcomer")?.group).toBe("Work");
+  for (const d of body.devices) await core.mgmt("DELETE", `/devices/${d.id}`);
+  await core.mgmt("DELETE", "/devices/linking");
+});
+
+test("an expired guest key stays selected but no longer counts as a working key", async ({ page }) => {
+  await core.mgmt("POST", "/devices/linking", {});
+  const member = await ask("office", "a6");
+  await core.mgmt("POST", `/devices/requests/${member.id}/approve`, {});
+  const {
+    body: { key },
+  } = await core.mgmt<{ key: { id: string } }>("POST", "/client-keys", {
+    label: "Visitor",
+    accounts: ["side-pro"],
+  });
+  const result = await core.mgmt("PUT", "/devices/group", {
+    name: "Studio",
+    devices: ["a6".repeat(16)],
+    limited_to: null,
+    client_key_ids: [key.id],
+  });
+  expect(result.status).toBe(200);
+  expect(
+    (await core.mgmt("PATCH", `/client-keys/${key.id}`, { ends_at: new Date(0).toISOString() })).status,
+  ).toBe(200);
+  await ask("newcomer", "b6");
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Devices");
+  await page.getByRole("button", { name: "Studio · 1" }).click();
+  await page.getByRole("combobox", { name: "Computer group" }).click();
+  await page.getByRole("option", { name: "Studio", exact: true }).click();
+  const request = page.getByRole("article", { name: "Link request from newcomer" });
+  await expect(request).toContainText("Expired · Visitor");
+  await expect(request).toContainText("No active tool keys from home");
+  await expect(page.getByRole("checkbox", { name: /Expired · Visitor/ })).toBeChecked();
+  await core.mgmt("DELETE", `/devices/${"a6".repeat(16)}`);
+  await core.mgmt("DELETE", "/devices/linking");
+  await core.mgmt("DELETE", `/client-keys/${key.id}`);
+});

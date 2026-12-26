@@ -62,6 +62,18 @@ func (h *Home) SetGroup(group management.DeviceGroup) (management.GroupResult, e
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if group.GroupRevision != nil {
+		var current string
+		for _, g := range h.approvalGroups() {
+			if g.Name == group.Name {
+				current = g.Revision
+				break
+			}
+		}
+		if current != *group.GroupRevision {
+			return result, ErrGroupChanged
+		}
+	}
 	keyIDs := group.ClientKeyIDs
 	if keyIDs != nil {
 		if group.AllClientKeys {

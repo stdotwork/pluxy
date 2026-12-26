@@ -354,6 +354,7 @@ export function DevicesPage() {
                   {siblings?.why === "older_home" && <p class="dnet-caption">{t("olderHome")}</p>}
                   {!linked && (
                     <DeviceGroups
+                      revisions={view.devices.group_revisions}
                       computers={network.computers}
                       rows={accountRows.filter((r) => r.lent)}
                       reload={state.reload}

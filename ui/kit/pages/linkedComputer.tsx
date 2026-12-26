@@ -35,7 +35,12 @@ function Line(props: { done?: boolean; children: ComponentChildren }) {
   );
 }
 
-export function LinkedComputer(props: { device: Device; rows: readonly LentRow[]; reload: () => void }) {
+export function LinkedComputer(props: {
+  device: Device;
+  groupName?: (name: string) => string;
+  rows: readonly LentRow[];
+  reload: () => void;
+}) {
   const p = usePrivacy();
   const { device: d } = props;
   const name = p.id(d.name);
@@ -49,7 +54,7 @@ export function LinkedComputer(props: { device: Device; rows: readonly LentRow[]
         <strong>{t("linked", { name })}</strong>
       </p>
       <ul class="joined-lines">
-        {d.group && <Line done>{t("joined", { group: p.id(d.group) })}</Line>}
+        {d.group && <Line done>{t("joined", { group: props.groupName?.(d.group) ?? p.id(d.group) })}</Line>}
         <Line done={d.online}>{t(d.online ? "connected" : "connecting")}</Line>
         <Line done>
           {lent.length > 0 ? (

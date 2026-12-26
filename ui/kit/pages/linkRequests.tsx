@@ -6,7 +6,14 @@ import { usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
 import { Notice, Time, useKit } from "../ui";
 import { Section } from "./detailPane";
-import { AccountChoice, accessTitle, ToolKeys } from "./deviceAccess";
+import {
+  AccountChoice,
+  accessTitle,
+  groupNames,
+  individualChoice,
+  reviewChoice,
+  ToolKeys,
+} from "./deviceAccess";
 import { Meta, useRun } from "./deviceParts";
 import { type LentRow, osName } from "./devices.helpers";
 import { LinkedComputer } from "./linkedComputer";
@@ -25,8 +32,6 @@ const t = strings("linkRequests", {
   all: "Gets every account this home lends.",
   older: "Update pluxy to choose accounts.",
   group: "Computer group",
-  individual: "No group",
-  review: "Choose again",
   changed: "This group changed or no longer exists. Choose again before approving.",
   follows: "This computer will follow changes to {group}.",
   futureAccounts: "Every account this home lends, including new accounts and API keys.",
@@ -45,6 +50,10 @@ export function LinkRequests(props: {
 }) {
   const { rows, reload } = props;
   const { devices, requests } = props.devices;
+  const groupName = groupNames(
+    devices.flatMap((d) => (d.group ? [d.group] : [])),
+    usePrivacy(),
+  );
   const [approved, setApproved] = useState<Device[]>([]);
   const linked = approved.map((a) => devices.find((d) => d.id === a.id) ?? a);
   if (requests.length + linked.length === 0) return null;
@@ -57,6 +66,7 @@ export function LinkRequests(props: {
               key={r.id}
               request={r}
               groups={props.devices.approval_groups ?? []}
+              groupName={groupName}
               replacing={devices.find((d) => d.id === r.core_id)}
               rows={rows}
               reload={reload}
@@ -67,7 +77,7 @@ export function LinkRequests(props: {
       )}
       {linked.map((d) => (
         <div key={d.id} class="link-requests-linked">
-          <LinkedComputer device={d} rows={rows} reload={reload} />
+          <LinkedComputer device={d} groupName={groupName} rows={rows} reload={reload} />
           <Button onClick={() => setApproved((all) => all.filter((x) => x.id !== d.id))}>{t("done")}</Button>
         </div>
       ))}
@@ -78,6 +88,7 @@ export function LinkRequests(props: {
 function RequestRow(props: {
   request: LinkRequest;
   groups: ApprovalGroup[];
+  groupName: (name: string) => string;
   replacing?: Device;
   rows: readonly LentRow[];
   reload: () => void;
@@ -138,9 +149,9 @@ function RequestRow(props: {
               label={t("group")}
               value={revision}
               options={[
-                { value: "", label: t("individual") },
-                ...(stale ? [{ value: revision, label: t("review"), disabled: true }] : []),
-                ...groups.map((g) => ({ value: g.revision, label: p.id(g.name) })),
+                { value: "", label: individualChoice() },
+                ...(stale ? [{ value: revision, label: reviewChoice(), disabled: true }] : []),
+                ...groups.map((g) => ({ value: g.revision, label: props.groupName(g.name) })),
               ]}
               onChange={(value) => {
                 clearError();
@@ -151,7 +162,9 @@ function RequestRow(props: {
               <Notice tone="warn">{t("changed")}</Notice>
             ) : (
               group && (
-                <p class="dpane-quiet link-request-title">{t("follows", { group: p.id(group.name) })}</p>
+                <p class="dpane-quiet link-request-title">
+                  {t("follows", { group: props.groupName(group.name) })}
+                </p>
               )
             )}
           </Section>

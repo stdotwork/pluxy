@@ -163,6 +163,7 @@ func (o homeOwned) only(accounts []string, providers map[string]bool) homeOwned 
 
 func (c *Core) setDeviceGroup(w http.ResponseWriter, r *http.Request) {
 	var req struct {
+		GroupRevision *string   `json:"group_revision"`
 		Name          string    `json:"name"`
 		Devices       []string  `json:"devices"`
 		ClientKeyIDs  *[]string `json:"client_key_ids"`
@@ -177,7 +178,10 @@ func (c *Core) setDeviceGroup(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
-	result, err := c.home.SetGroup(management.DeviceGroup{Name: req.Name, Devices: req.Devices, LimitedTo: accounts, ClientKeyIDs: req.ClientKeyIDs, AllClientKeys: req.AllClientKeys})
+	result, err := c.home.SetGroup(management.DeviceGroup{
+		Name: req.Name, GroupRevision: req.GroupRevision, Devices: req.Devices,
+		LimitedTo: accounts, ClientKeyIDs: req.ClientKeyIDs, AllClientKeys: req.AllClientKeys,
+	})
 	if !writeLinkError(w, err, "computer or group") {
 		respond.JSON(w, http.StatusOK, result)
 	}

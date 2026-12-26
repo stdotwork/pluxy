@@ -384,8 +384,13 @@ func (h *Home) List() (management.DevicesReply, error) {
 	defer h.mu.Unlock()
 	h.sweep()
 	out := management.DevicesReply{Linking: h.linking(), Devices: []management.Device{}, Requests: h.waiting(), Codes: h.goodCodes()}
+	groups := h.approvalGroups()
+	out.GroupRevisions = make(map[string]string, len(groups))
+	for _, g := range groups {
+		out.GroupRevisions[g.Name] = g.Revision
+	}
 	if len(out.Requests) > 0 {
-		out.ApprovalGroups = h.approvalGroups()
+		out.ApprovalGroups = groups
 	}
 	for _, d := range h.devices.list {
 		out.Devices = append(out.Devices, h.view(d))

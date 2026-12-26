@@ -303,13 +303,14 @@ type ApprovalGroup struct {
 }
 
 type DevicesReply struct {
-	ApprovalGroups []ApprovalGroup `json:"approval_groups,omitempty"`
-	RenewalPause   string          `json:"renewal_pause,omitempty"`
-	Linking        Linking         `json:"linking"`
-	Devices        []Device        `json:"devices"`
-	Requests       []LinkRequest   `json:"requests"`
-	Codes          []JoinCode      `json:"codes"`
-	Accounts       []LentAccount   `json:"accounts"`
+	GroupRevisions map[string]string `json:"group_revisions"`
+	ApprovalGroups []ApprovalGroup   `json:"approval_groups,omitempty"`
+	RenewalPause   string            `json:"renewal_pause,omitempty"`
+	Linking        Linking           `json:"linking"`
+	Devices        []Device          `json:"devices"`
+	Requests       []LinkRequest     `json:"requests"`
+	Codes          []JoinCode        `json:"codes"`
+	Accounts       []LentAccount     `json:"accounts"`
 	HomeAddresses
 
 	// SignInsFolder is where this core keeps its sign-ins: a copy of it brings them back with
@@ -383,6 +384,7 @@ type DeviceLimit struct {
 }
 
 type DeviceGroup struct {
+	GroupRevision *string   `json:"group_revision,omitempty"`
 	ClientKeyIDs  *[]string `json:"client_key_ids,omitempty"`
 	AllClientKeys bool      `json:"all_client_keys,omitempty"`
 	Name          string    `json:"name"`

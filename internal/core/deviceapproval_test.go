@@ -69,3 +69,36 @@ func TestApprovalRejectsAChangedOrMissingGroupWithoutAnswering(t *testing.T) {
 		}
 	}
 }
+
+func TestGroupDraftCannotUndoApproval(t *testing.T) {
+	setTestHome(t)
+	home := startLinkCore(t)
+	askToLink(t, home, startLinkCore(t))()
+	first := devicesOf(t, home).Devices[0].ID
+	save := func(revision, members string, want int) {
+		t.Helper()
+		body := fmt.Sprintf(`{"name":"Studio","group_revision":%q,"devices":[%s],"limited_to":[]}`, revision, members)
+		if rec := manageCall(t, home.Management(), http.MethodPut, "/devices/group", body); rec.Code != want {
+			t.Fatalf("save group: %d %s, want %d", rec.Code, rec.Body, want)
+		}
+	}
+	onlyFirst := fmt.Sprintf("%q", first)
+	save("", onlyFirst, 200)
+	askToLink(t, home, startLinkCore(t))
+	list := devicesOf(t, home)
+	revision := list.ApprovalGroups[0].Revision
+	approve := fmt.Sprintf(`{"group_revision":%q}`, revision)
+	if rec := manageCall(t, home.Management(), http.MethodPost, "/devices/requests/"+list.Requests[0].ID+"/approve", approve); rec.Code != 200 {
+		t.Fatalf("approve: %d %s", rec.Code, rec.Body)
+	}
+	save(revision, onlyFirst, 409)
+	save(revision, "", 409)
+	after := devicesOf(t, home)
+	if len(after.Devices) != 2 || after.Devices[0].Group != "Studio" || after.Devices[1].Group != "Studio" {
+		t.Fatal("saving an old draft lost a member")
+	}
+	save("", onlyFirst, 409)
+	save(after.GroupRevisions["Studio"], onlyFirst, 200)
+	save(after.GroupRevisions["Studio"], "", 409)
+	save(devicesOf(t, home).GroupRevisions["Studio"], "", 200)
+}

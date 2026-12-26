@@ -1,11 +1,12 @@
 import { useState } from "preact/hooks";
 import type { DeviceLimited } from "../api/devices";
 import { Button, Search, SegmentedControl } from "../base";
+import { useNow } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Notice, useKit, useLoad } from "../ui";
 import type { Computer } from "./computers";
-import { AccountChoice, toolKeyName } from "./deviceAccess";
+import { AccountChoice, groupNames, toolKeyExpired, toolKeyName } from "./deviceAccess";
 import { KeysLeft } from "./devicePanel";
 import { useRun } from "./deviceParts";
 import type { LentRow } from "./devices.helpers";
@@ -30,7 +31,7 @@ const t = strings("deviceGroups", {
   someKeys: "Choose keys",
   keysAbout: "Includes new keys and guest keys. Each computer still accepts its own local keys.",
   chosenKeys:
-    "Only checked keys from home will work. A key can be used by more than one app. Local keys still work.",
+    "Only checked, unexpired keys from home work. A key can be used by more than one app. Local keys still work.",
   widen: "Some selected computers accept fewer keys today. Saving will give them all keys from home.",
   noKeys: "No keys from this home will work on these computers.",
   subscriptions: "Select subscriptions only",
@@ -38,22 +39,29 @@ const t = strings("deviceGroups", {
   remove: "Dissolve group",
   cancel: "Cancel",
   duplicate: "That group already exists. Open it to change its computers.",
+  changed:
+    "This group changed. Reload it to review the latest computers and choices. Your edits will be discarded.",
+  gone: "This group no longer exists. Cancel to return to your groups.",
+  refresh: "Reload group",
   saved: "Saved {name}.",
   dissolved: "The group is gone. Each computer kept its account and key choices.",
 });
 
 interface Props {
+  revisions?: Record<string, string>;
   computers: Computer[];
   rows: LentRow[];
   reload: () => void;
 }
 
-export function DeviceGroups({ computers, rows, reload }: Props) {
+export function DeviceGroups({ computers, rows, revisions, reload }: Props) {
   const { api } = useKit();
   const p = usePrivacy();
   const devices = computers.filter((c) => c.device);
   const groups = [...new Set(devices.flatMap((c) => (c.device?.group ? [c.device.group] : [])))];
-  const [edit, setEdit] = useState<string>();
+  const groupName = groupNames(groups, p);
+  const [draft, setDraft] = useState<{ group: string; revision?: string }>();
+  const edit = draft?.group;
   const [name, setName] = useState("");
   const [find, setFind] = useState("");
   const [members, setMembers] = useState<string[]>([]);
@@ -62,12 +70,16 @@ export function DeviceGroups({ computers, rows, reload }: Props) {
   const [busy, setBusy] = useState(false);
   const [warnings, setWarnings] = useState<DeviceLimited[]>([]);
   const [saved, setSaved] = useState<string>();
-  const { run, error } = useRun(reload);
+  const { run, error, clearError } = useRun(reload);
+  const gone = !!edit && !groups.includes(edit);
+  const stale = !busy && !!edit && (gone || revisions?.[edit] !== draft?.revision);
+  const locked = busy || stale;
   if (!devices.length && !warnings.length) return null;
   const open = (group: string) => {
     const selected = devices.filter((c) => c.device?.group === group);
     setFind("");
-    setEdit(group);
+    clearError();
+    setDraft({ group, revision: revisions && (group ? revisions[group] : "") });
     setName(group);
     setMembers(selected.map((c) => c.id));
     setToolKeys(group ? (selected[0]?.device?.client_key_ids ?? null) : null);
@@ -80,13 +92,16 @@ export function DeviceGroups({ computers, rows, reload }: Props) {
   const all = shown.length > 0 && shown.every((c) => members.includes(c.id));
   const duplicate = !edit && groups.some((g) => g.toLowerCase() === name.trim().toLowerCase());
   async function save() {
+    if (locked) return;
     setBusy(true);
-    const done = await run(() => api.saveDeviceGroup(name.trim(), members, accounts, toolKeys));
+    const done = await run(() =>
+      api.saveDeviceGroup(name.trim(), members, accounts, toolKeys, draft?.revision),
+    );
     setBusy(false);
     if (!done) return;
     setWarnings(done.changed.filter((d) => d.keys?.length));
     setSaved(members.length ? name.trim() : "");
-    setEdit(undefined);
+    setDraft(undefined);
   }
   return (
     <>
@@ -94,7 +109,7 @@ export function DeviceGroups({ computers, rows, reload }: Props) {
         <div class="devices-actions">
           {groups.map((group) => (
             <Button key={group} size="small" onClick={() => open(group)}>
-              {p.id(group)} · {devices.filter((c) => c.device?.group === group).length}
+              {groupName(group)} · {devices.filter((c) => c.device?.group === group).length}
             </Button>
           ))}
           {devices.some((c) => !c.device?.group) && (
@@ -104,14 +119,14 @@ export function DeviceGroups({ computers, rows, reload }: Props) {
           )}
           {saved !== undefined && (
             <span role="status" class="devices-muted">
-              {saved ? t("saved", { name: p.id(saved) }) : t("dissolved")}
+              {saved ? t("saved", { name: groupName(saved) }) : t("dissolved")}
             </span>
           )}
         </div>
       ) : (
         <section class="device-group-edit">
           {edit ? (
-            <strong>{p.id(edit)}</strong>
+            <strong>{groupName(edit)}</strong>
           ) : (
             <label>
               {t("name")}
@@ -139,7 +154,7 @@ export function DeviceGroups({ computers, rows, reload }: Props) {
               {shown.length > 0 ? (
                 <Button
                   size="small"
-                  disabled={busy}
+                  disabled={locked}
                   onClick={() =>
                     setMembers(
                       all ? members.filter((id) => !ids.has(id)) : [...new Set([...members, ...ids])],
@@ -158,7 +173,7 @@ export function DeviceGroups({ computers, rows, reload }: Props) {
               <label key={c.id}>
                 <input
                   type="checkbox"
-                  disabled={busy}
+                  disabled={locked}
                   checked={members.includes(c.id)}
                   onChange={(e) =>
                     setMembers(
@@ -176,7 +191,7 @@ export function DeviceGroups({ computers, rows, reload }: Props) {
               <AccountChoice
                 rows={rows}
                 limit={accounts ?? undefined}
-                busy={busy}
+                busy={locked}
                 about={{ all: t("all"), chosen: t("chosen") }}
                 onChange={setAccounts}
               />
@@ -184,7 +199,7 @@ export function DeviceGroups({ computers, rows, reload }: Props) {
                 <div>
                   <Button
                     size="small"
-                    disabled={busy}
+                    disabled={locked}
                     onClick={() =>
                       setAccounts(rows.filter((r) => r.account?.kind === "oauth").map((r) => r.id))
                     }
@@ -195,19 +210,18 @@ export function DeviceGroups({ computers, rows, reload }: Props) {
               )}
               <strong>{t("toolKeys")}</strong>
               <SegmentedControl
+                disabled={locked}
                 label={t("toolKeys")}
                 choices={[
                   { value: "all", label: t("allKeys") },
                   { value: "chosen", label: t("someKeys") },
                 ]}
                 value={toolKeys ? "chosen" : "all"}
-                onChange={(v) => {
-                  if (!busy) setToolKeys(v === "all" ? null : []);
-                }}
+                onChange={(v) => setToolKeys(v === "all" ? null : [])}
               />
               <p class="dpane-quiet">{t(toolKeys ? "chosenKeys" : "keysAbout")}</p>
               {toolKeys ? (
-                <ToolKeyChoices selected={toolKeys} change={setToolKeys} busy={busy} />
+                <ToolKeyChoices selected={toolKeys} change={setToolKeys} busy={locked} />
               ) : (
                 devices.some((c) => members.includes(c.id) && c.device?.client_key_ids) && (
                   <Notice tone="warn">{t("widen")}</Notice>
@@ -216,17 +230,22 @@ export function DeviceGroups({ computers, rows, reload }: Props) {
             </>
           )}
           <p class="devices-muted">{t("about")}</p>
-          {error && <Notice tone="danger">{p.text(error, [name])}</Notice>}
+          {stale ? (
+            <Notice tone="warn">{t(gone ? "gone" : "changed")}</Notice>
+          ) : (
+            error && <Notice tone="danger">{p.text(error, [name])}</Notice>
+          )}
           <div class="devices-actions">
             <Button
               variant="primary"
               busy={busy}
-              disabled={!name.trim() || duplicate || (!edit && !members.length)}
+              disabled={locked || !name.trim() || duplicate || (!edit && !members.length)}
               onClick={save}
             >
               {t(members.length ? "save" : "remove")}
             </Button>
-            <Button disabled={busy} onClick={() => setEdit(undefined)}>
+            {stale && edit && !gone && <Button onClick={() => open(edit)}>{t("refresh")}</Button>}
+            <Button disabled={busy} onClick={() => setDraft(undefined)}>
               {t("cancel")}
             </Button>
           </div>
@@ -242,10 +261,13 @@ export function DeviceGroups({ computers, rows, reload }: Props) {
 function ToolKeyChoices(props: { selected: string[]; change: (ids: string[]) => void; busy: boolean }) {
   const { api } = useKit();
   const keys = useLoad("keys", api.clientKeys);
+  const now = useNow();
   const p = usePrivacy();
   const { selected, change, busy } = props;
   const own =
-    keys.data?.keys.filter((k) => k.source !== "home" && (!k.ended || selected.includes(k.id))) ?? [];
+    keys.data?.keys.filter(
+      (k) => k.source !== "home" && (!toolKeyExpired(k, now) || selected.includes(k.id)),
+    ) ?? [];
   const ids = new Set([...own.map((k) => k.id), ...selected]);
   return (
     <>
@@ -266,7 +288,7 @@ function ToolKeyChoices(props: { selected: string[]; change: (ids: string[]) => 
                       change(e.currentTarget.checked ? [...selected, id] : selected.filter((v) => v !== id))
                     }
                   />
-                  <span class="dpane-main">{toolKeyName(p, k, id)}</span>
+                  <span class="dpane-main">{toolKeyName(p, k, id, now)}</span>
                 </label>
               </li>
             );
