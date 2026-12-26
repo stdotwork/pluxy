@@ -196,6 +196,10 @@ pluxy never uses an account for a tool or key it is not kept for:
 - A conversation that is on the account moves to another one with its next message.
 - Naming the account in a request or pinning a session to it does not open it.
 - A tool whose key you remove, or a request sent without a key, cannot use an account with `only_for`.
+- A key has another ID on another computer. When `not_for` names a key that this pluxy does not have, because
+  you removed it or moved your config here, the account is still used. The panel's Home, the account's
+  settings, `pluxy account show` and `pluxy glance` say that it is kept from a key that no longer exists
+  here. Press **Choose again** to pick who it is kept from.
 
 `pluxy route <model> --for codex` shows what pluxy would use now for Codex.
 

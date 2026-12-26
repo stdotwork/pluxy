@@ -4,6 +4,7 @@ import type { UsageSummary } from "../api/usage";
 import { Button } from "../base";
 import { type Host, isCurrentHost } from "../host";
 import { Icon } from "../icons";
+import { usePrivacy } from "../privacy";
 import { useSave } from "../save";
 import { strings } from "../strings";
 import { Notice, type Tone, useKit } from "../ui";
@@ -15,6 +16,7 @@ const t = strings("usage.history", {
     one: "Saved {count} request to {name}.",
     other: "Saved {count} requests to {name}.",
   },
+  hidden: "Names are hidden on screen only. The saved file has them.",
   save: "Save history",
   add: "Add history from a file",
   readFailed: "Could not read the history: {reason}",
@@ -154,6 +156,8 @@ export function historyRecords(text: string): { records: unknown[] } | { error: 
 export function UsageHistory(props: { onImported: () => void }) {
   const { host, unauthorized } = useKit();
   const saved = useSave();
+  const p = usePrivacy();
+  const [wasSaved, setWasSaved] = useState(false);
   const headingId = useId();
   const input = useRef<HTMLInputElement>(null);
   const live = useRef(true);
@@ -232,6 +236,7 @@ export function UsageHistory(props: { onImported: () => void }) {
     const name = historyFileName();
     setSaveProgress(undefined);
     await saved.save(name, text, "application/x-ndjson");
+    setWasSaved(true);
     finish(host.saveFile ? undefined : { tone: "ok", text: t("savedTo", { count: events.length, name }) });
   };
 
@@ -340,6 +345,7 @@ export function UsageHistory(props: { onImported: () => void }) {
         </p>
       )}
       {saved.notice}
+      {wasSaved && p.on && <Notice tone="muted">{t("hidden")}</Notice>}
       {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
     </section>
   );

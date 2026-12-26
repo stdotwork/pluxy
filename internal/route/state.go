@@ -146,7 +146,7 @@ type State struct {
 	streaks      map[string]*streak
 	takeOutAfter int
 	pauses       map[string]*pause
-	standIns     map[string]string
+	standIns     map[string]Step
 	upstreams    map[string]string
 	turns        map[string]uint64
 }

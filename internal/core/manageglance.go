@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/accountview"
 	"github.com/stdotwork/pluxy/internal/cred"
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/manage/respond"
@@ -32,6 +33,7 @@ func (c *Core) glance(views []management.Account, now time.Time) management.Glan
 	r := buildGlance(views, installed, title, now)
 	r.Notices = append(c.stateTrouble(), c.crashingProviders(title)...)
 	r.Notices = append(r.Notices, c.offeredUpdates()...)
+	r.Notices = append(r.Notices, goneKeyNotices(views)...)
 	r.LinkRequests = c.home.Waiting()
 	return r
 }
@@ -42,6 +44,16 @@ func (c *Core) crashingProviders(title func(ext string) string) []string {
 		if e.Current && (e.State == host.StateQuarantined || e.State == host.StateCrashed && e.Crashes > 1) {
 			notices = append(notices, fmt.Sprintf("%s does not answer: %s keeps stopping (%s). pluxy starts it again by itself; pluxy log show says more",
 				title(e.ID), e.ID, cleanText(e.LastError)))
+		}
+	}
+	return notices
+}
+
+func goneKeyNotices(views []management.Account) []string {
+	var notices []string
+	for _, a := range views {
+		if len(a.GoneKeys) > 0 {
+			notices = append(notices, fmt.Sprintf("Account %s is %s", cleanText(cmp.Or(a.Name, a.ID)), accountview.GoneKeys(a)))
 		}
 	}
 	return notices

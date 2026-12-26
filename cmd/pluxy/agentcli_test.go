@@ -779,3 +779,16 @@ func TestAccountImportLocation(t *testing.T) {
 		t.Errorf("codex import --location: exit %d, err %q, want exit 2", code, errOut)
 	}
 }
+
+func TestAccountShowSaysItIsKeptFromAKeyThatIsGone(t *testing.T) {
+	for rule, fix := range map[string]string{
+		`"not_for":["0a1b"],"gone_keys":["0a1b"]`:         "pluxy account set acc_1 not_for=null",
+		`"not_for":["codex","0a1b"],"gone_keys":["0a1b"]`: "pluxy account set acc_1 not_for=codex",
+	} {
+		out, errOut, code, _ := runRecording(t, `{"account":{"id":"acc_1","name":"work",`+rule+`,"health":{"state":"healthy"}}}`, "account", "show", "acc_1")
+		if code != exitOK {
+			t.Fatalf("account show: exit %d, stderr %q", code, errOut)
+		}
+		mustContain(t, "account show", out, "kept from a key that no longer exists here", "check who may use it", fix)
+	}
+}

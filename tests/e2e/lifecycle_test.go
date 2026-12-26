@@ -202,7 +202,12 @@ func waitStatus(t *testing.T, base string, what string, ok func(coreStatus) bool
 
 func ask(t *testing.T, base, model string) (int, string) {
 	t.Helper()
-	resp := post(t, context.Background(), base, clientKey, `{"model":"`+model+`","messages":[{"role":"user","content":"hi"}]}`)
+	return askWith(t, base, model, clientKey)
+}
+
+func askWith(t *testing.T, base, model, key string) (int, string) {
+	t.Helper()
+	resp := post(t, context.Background(), base, key, `{"model":"`+model+`","messages":[{"role":"user","content":"hi"}]}`)
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, string(b)

@@ -258,34 +258,36 @@ const (
 )
 
 type Account struct {
-	ID              string             `json:"id"`
-	PublicID        string             `json:"public_id"`
-	Source          string             `json:"source"`
-	Extension       string             `json:"extension,omitempty"`
-	Kind            string             `json:"kind,omitempty"`
-	State           string             `json:"state"`
-	Disabled        bool               `json:"disabled,omitempty"`
-	DisabledUntil   *time.Time         `json:"disabled_until,omitempty"`
-	Reason          string             `json:"reason,omitempty"`
-	Name            string             `json:"name"`
-	Label           string             `json:"label,omitempty"`
-	Version         uint64             `json:"version,omitempty"`
-	SignIn          string             `json:"sign_in,omitempty"`
-	ExpiresAt       int64              `json:"expires_at,omitempty"`
-	ServesUntil     *time.Time         `json:"serves_until,omitempty"`
-	Moving          *AccountMoving     `json:"moving,omitempty"`
-	OnlyHere        *bool              `json:"only_here,omitempty"`
-	NotMoved        string             `json:"not_moved,omitempty"`
-	Refreshable     bool               `json:"refreshable"`
-	RenewalError    *llm.Error         `json:"renewal_error,omitempty"`
-	CreatedAt       *time.Time         `json:"created_at,omitempty"`
-	UpdatedAt       *time.Time         `json:"updated_at,omitempty"`
-	Priority        int                `json:"priority,omitempty"`
-	Weight          *int               `json:"weight,omitempty"`
-	QuotaOnly       bool               `json:"quota_only,omitempty"`
-	SpendPaidUsage  bool               `json:"spend_paid_usage,omitempty"`
-	OnlyFor         []string           `json:"only_for,omitempty"`
-	NotFor          []string           `json:"not_for,omitempty"`
+	ID             string         `json:"id"`
+	PublicID       string         `json:"public_id"`
+	Source         string         `json:"source"`
+	Extension      string         `json:"extension,omitempty"`
+	Kind           string         `json:"kind,omitempty"`
+	State          string         `json:"state"`
+	Disabled       bool           `json:"disabled,omitempty"`
+	DisabledUntil  *time.Time     `json:"disabled_until,omitempty"`
+	Reason         string         `json:"reason,omitempty"`
+	Name           string         `json:"name"`
+	Label          string         `json:"label,omitempty"`
+	Version        uint64         `json:"version,omitempty"`
+	SignIn         string         `json:"sign_in,omitempty"`
+	ExpiresAt      int64          `json:"expires_at,omitempty"`
+	ServesUntil    *time.Time     `json:"serves_until,omitempty"`
+	Moving         *AccountMoving `json:"moving,omitempty"`
+	OnlyHere       *bool          `json:"only_here,omitempty"`
+	NotMoved       string         `json:"not_moved,omitempty"`
+	Refreshable    bool           `json:"refreshable"`
+	RenewalError   *llm.Error     `json:"renewal_error,omitempty"`
+	CreatedAt      *time.Time     `json:"created_at,omitempty"`
+	UpdatedAt      *time.Time     `json:"updated_at,omitempty"`
+	Priority       int            `json:"priority,omitempty"`
+	Weight         *int           `json:"weight,omitempty"`
+	QuotaOnly      bool           `json:"quota_only,omitempty"`
+	SpendPaidUsage bool           `json:"spend_paid_usage,omitempty"`
+	OnlyFor        []string       `json:"only_for,omitempty"`
+	NotFor         []string       `json:"not_for,omitempty"`
+	// GoneKeys are the names in not_for that are no tool and no client key of this pluxy.
+	GoneKeys        []string           `json:"gone_keys,omitempty"`
 	DisableCooling  *bool              `json:"disable_cooling,omitempty"`
 	MaxConcurrency  int                `json:"max_concurrency,omitempty"`
 	RequestRetry    *int               `json:"request_retry,omitempty"`
@@ -1476,7 +1478,7 @@ type Outage struct {
 	OthersWork bool `json:"others_work"`
 	// StandIn is the model that answers the provider's requests until it recovers.
 	StandIn string `json:"stand_in,omitempty"`
-	// StandIns are models of other providers that can stand in, the most used first.
+	// StandIns are models of other providers that can stand in: the ones that cost per use last, then the most used first.
 	StandIns []StandIn `json:"stand_ins,omitempty"`
 }
 
@@ -1484,6 +1486,8 @@ type Outage struct {
 type StandIn struct {
 	Model    string `json:"model"`
 	Provider string `json:"provider"`
+	// CostsPerUse is true when the accounts that would answer are API keys of a paid service.
+	CostsPerUse bool `json:"costs_per_use,omitempty"`
 }
 
 // OutagesReply is returned by GET /outages.

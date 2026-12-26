@@ -64,6 +64,9 @@ export function ConfigPage() {
   const [saves, setSaves] = useState(0);
   const [refreshAsk, setRefreshAsk] = useState<{ run: () => void }>();
   const [refreshes, setRefreshes] = useState(0);
+  const [uncovered, setUncovered] = useState(false);
+  useEffect(() => setUncovered(false), [p.on]);
+  const covered = p.on && !uncovered;
   const doc = file.phase === "ready" ? file.doc : undefined;
   const dirty = !!doc && doc.content !== text;
   const dirtyRef = useRef(dirty);
@@ -192,6 +195,10 @@ export function ConfigPage() {
             details={file.error}
             primary={{ label: t("tryAgain"), onClick: () => void loadFile() }}
           />
+        ) : covered ? (
+          <Notice tone="muted">
+            {t("covered")} <Button onClick={() => setUncovered(true)}>{t("uncover")}</Button>
+          </Notice>
         ) : file.phase === "ready" ? (
           <ConfigSource
             key={refreshes}
@@ -212,7 +219,7 @@ export function ConfigPage() {
             }}
           />
         ) : null}
-        {file.phase === "ready" && (
+        {file.phase === "ready" && !covered && (
           <ConfigHistory
             version={saves}
             blocked={dirty}

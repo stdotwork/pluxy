@@ -31,7 +31,11 @@ func runOutageList(x *invocation) error {
 		x.table(rows)
 		for _, o := range r.Outages {
 			if o.StandIn == "" && len(o.StandIns) > 0 {
-				x.printf("until %s recovers, another model can answer: pluxy outage stand-in %s %s\n", x.cell(o.Provider), x.cell(o.Provider), x.cell(o.StandIns[0].Model))
+				costs := ""
+				if o.StandIns[0].CostsPerUse {
+					costs = " (costs per use)"
+				}
+				x.printf("until %s recovers, another model can answer: pluxy outage stand-in %s %s%s\n", x.cell(o.Provider), x.cell(o.Provider), x.cell(o.StandIns[0].Model), costs)
 			}
 		}
 	})
