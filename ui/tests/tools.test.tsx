@@ -1719,7 +1719,7 @@ const connectedClaude = (on: boolean): SetupClient => ({
   connected_by_pluxy: true,
   agent_tools: on ? "on" : "off",
 });
-test("a tool row has no agent tools line or checkbox, whatever its agent tools are", async () => {
+test("connected tools show agent tools status in the list and leave the controls on the detail page", async () => {
   const w = world({
     clients: [
       connectedClaude(true),
@@ -1737,6 +1737,9 @@ test("a tool row has no agent tools line or checkbox, whatever its agent tools a
     expect(agentLine(rowOf(m.root, name))).toBeUndefined();
     expect(all(rowOf(m.root, name), "input")).toHaveLength(0);
   }
+  expect(rowOf(m.root, "Claude Code").textContent).toContain("Agent tools on");
+  expect(rowOf(m.root, "Codex").textContent).toContain("Agent tools off");
+  expect(rowOf(m.root, "OpenCode").textContent).not.toContain("Agent tools");
   expect(withPart(m.root, "tool-agent-about")).toHaveLength(0);
 });
 

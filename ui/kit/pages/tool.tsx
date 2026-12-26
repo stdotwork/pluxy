@@ -50,7 +50,7 @@ const t = strings("tool", {
   checkSettings: "Check settings",
   connectDetails: "Connection error details",
   configuredOutside:
-    "{tool} already sends its requests to pluxy. It was set up outside this page, so pluxy has no copy to put back; Disconnect is not offered.",
+    "{tool} already sends its requests to pluxy. Change the model or disconnect where you set it up.",
   needsUpdate: "{tool}'s settings point at another address, not at this pluxy.",
   settingsLeft: "Connecting did not finish, and pluxy's settings are still in {tool}'s file.",
   setUpAgain: "Set it up again",
@@ -64,6 +64,7 @@ const t = strings("tool", {
   sendTest: "Send a test request",
   changesHeading: "What Connect changes",
   changedHeading: "What pluxy changed",
+  currentHeading: "Current settings",
   changesReading: "Reading settings…",
   factAddress: "Address",
   factFile: "Settings file",
@@ -310,10 +311,11 @@ function ChangesSection(props: {
   useEffect(() => {
     props.onPasteModel(paste.data?.model);
   }, [paste.data?.model]);
-  const heading = byPluxy ? t("changedHeading") : t("changesHeading");
+  const outside = !byPluxy && props.client.state === "configured";
+  const heading = outside ? t("currentHeading") : byPluxy ? t("changedHeading") : t("changesHeading");
   const data = paste.data;
   const path = shownPath(props.client.config || data?.files[0]?.path || "", p.on);
-  const activeModel = props.model ?? data?.model;
+  const activeModel = outside ? props.client.model : (props.model ?? data?.model);
   const models = data?.models ?? [];
   const groups = data?.model_groups ?? [];
   const tool = props.tool;
@@ -343,7 +345,7 @@ function ChangesSection(props: {
           </Fact>
           {activeModel ? (
             <Fact label={t("factModel")}>
-              {models.length > 1 ? (
+              {!outside && models.length > 1 ? (
                 <Select
                   label={t("modelLabel", { tool })}
                   value={activeModel}
@@ -487,11 +489,12 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
   const [pasteModel, setPasteModel] = useState<string>();
   const [configuredModel, setConfiguredModel] = useState<string>();
   const [note, setNote] = useState<RowNote>();
-  const [agentNote, setAgentNote] = useState<RowNote>();
+  const [agentNote, setAgentNote] = useState<RowNote & { state?: "on" | "off" }>();
   const [lastConnectReason, setLastConnectReason] = useState<string>();
   const test = useToolTest(props.id);
   const agentChoice = useAgentToolsChoice();
   const stepsRef = useRef<HTMLElement>(null);
+  const feedbackRef = useRef<HTMLDivElement>(null);
   usePageRefresh();
   const answered = useRefreshSource(
     "setup",
@@ -505,6 +508,11 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
   const setup = state.setup;
   const data = setup.data;
   const client = props.id ? data?.found.clients.find((c) => c.id === props.id) : undefined;
+
+  const feedback = agentNote?.state && agentNote.state !== client?.agent_tools ? undefined : agentNote;
+  useEffect(() => {
+    if (feedback) feedbackRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [feedback]);
 
   if (!client) {
     if (setup.phase === "loading" || (data?.scanning && !data.scanned_at)) {
@@ -562,6 +570,7 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
   const canConnect = Boolean(
     byPluxy || (client.can_connect && client.installed && client.state !== "configured"),
   );
+  const showSettings = canConnect || !state.checking;
   const hasSteps = hasPasteText(client);
   const appOnly = !hasSteps && !canCoreConnect;
   const chosenModel = pickedModel ?? pasteModel;
@@ -571,6 +580,7 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
 
   const onConnectDone = (next: RowNote) => {
     setNote(next);
+    setAgentNote(undefined);
     if (next.tone !== "danger") test.clear();
     if (next.tone === "danger" && next.reason) setLastConnectReason(next.reason);
     else if (next.tone === "ok") setLastConnectReason(undefined);
@@ -682,7 +692,7 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
       )}
       {test.outcome && <TestLine outcome={test.outcome} tool={name} />}
       {status === "configured" && client.key_id && <ToolPageActivity key={client.key_id} client={client} />}
-      {canCoreConnect && (
+      {canCoreConnect && showSettings && (
         <ChangesSection
           client={client}
           tool={name}
@@ -694,14 +704,21 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
           }}
         />
       )}
-      <AgentToolsSection
-        client={client}
-        choice={canConnect ? agentChoice : undefined}
-        onDone={setAgentNote}
-        onChanged={onConnectChanged}
-      >
-        {agentNote && <NoteLine note={agentNote} />}
-      </AgentToolsSection>
+      {showSettings && (
+        <AgentToolsSection
+          client={client}
+          connected={status === "configured"}
+          choice={canConnect ? agentChoice : undefined}
+          onDone={(note, state) => setAgentNote({ ...note, state })}
+          onChanged={onConnectChanged}
+        >
+          {feedback && (
+            <div class="tool-note" ref={feedbackRef}>
+              <Notice tone={feedback.tone}>{feedback.text}</Notice>
+            </div>
+          )}
+        </AgentToolsSection>
+      )}
       {hasSteps &&
         (canCoreConnect ? (
           <details class="tool-by-hand tool-card" data-part="tool-by-hand">

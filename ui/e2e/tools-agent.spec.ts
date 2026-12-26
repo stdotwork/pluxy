@@ -14,7 +14,8 @@ test.beforeEach(async ({ page }) => {
 });
 
 const row = (page: Page, tool: string) => page.locator('[data-part="tool-row"]').filter({ hasText: tool });
-const hint = "Claude Code's agent can ask pluxy about quota, models, routes and failed requests.";
+const hint =
+  "Claude Code's agent can ask pluxy about quota, models, routes and failed requests. These checks run without asking and can't change your settings.";
 
 function pluxyServer(): unknown {
   const file = join(dirname(core.config), "home", ".claude.json");
@@ -86,6 +87,7 @@ test("Connect adds agent tools by default, the switch takes them out and puts th
   const elsewhere = await core.mgmt("POST", "/setup/clients/claude-code/agent-tools", { on: false });
   expect(elsewhere.status).toBe(200);
   await expect(turned).not.toBeChecked();
+  await expect(section).not.toContainText("Agent tools are on.");
   const back = await core.mgmt("POST", "/setup/clients/claude-code/agent-tools", { on: true });
   expect(back.status).toBe(200);
   await expect(turned).toBeChecked();
@@ -97,7 +99,7 @@ test("unticking Agent tools before Connect connects the tool without them", asyn
   const section = await openToolPage(page);
   const box = section.getByRole("checkbox", { name: "Agent tools" });
   await expect(box).toBeChecked();
-  await expect(box).toHaveAccessibleDescription(hint);
+  await expect(box).toHaveAccessibleDescription(`Add when connecting ${hint}`);
   await box.uncheck();
   await page
     .locator('[data-part="tool-actions"]')
@@ -117,26 +119,47 @@ test("the tool's page explains agent tools and turns them off and on", async ({ 
   await expect(section).toContainText(hint);
   const turned = section.getByRole("switch", { name: "Agent tools" });
   await expect(turned).toBeChecked();
-  await turned.click();
+  const save = Promise.withResolvers<void>();
+  let changes = 0;
+  await page.route("**/setup/clients/claude-code/agent-tools", async (route) => {
+    changes++;
+    await save.promise;
+    await route.continue();
+  });
+  try {
+    await turned.press("Space");
+    await expect(turned).toHaveAttribute("aria-busy", "true");
+    await expect(turned).toBeFocused();
+    await page.keyboard.press("Space");
+    await expect(turned).not.toBeChecked();
+  } finally {
+    save.resolve();
+  }
   await expect(section).toContainText("Agent tools are off.");
+  expect(changes).toBe(1);
+  await expect(turned).toBeFocused();
   expect(await agentTools()).toBe("off");
   expect(pluxyServer()).toBeUndefined();
-  await turned.click();
+  await page.keyboard.press("Space");
   await expect(section).toContainText("Agent tools are on.");
+  await expect(turned).toBeFocused();
   expect(await agentTools()).toBe("on");
   expect(pluxyServer()).toMatchObject({ type: "stdio" });
   await goTo(page, "Tools");
   await disconnect(page);
 });
 
-test("a tool set up outside pluxy's Connect, as the desktop app sets it up, gets agent tools through core, and the open page follows", async ({
+test("agent tools work both ways for an external connection without replacing its settings", async ({
   page,
 }) => {
+  const install = await core.mgmt("POST", "/setup/apply", { picks: ["pluxy/claude-code"] });
+  expect(install.body).toMatchObject({ results: [{ status: "done" }] });
   const home = join(dirname(core.config), "home");
   const settings = join(home, ".claude", "settings.json");
   mkdirSync(dirname(settings), { recursive: true });
   const byTheApp = `${JSON.stringify(
     {
+      model: "fake-model",
       env: {
         ANTHROPIC_BASE_URL: core.base,
         ANTHROPIC_AUTH_TOKEN: "sk-from-the-app",
@@ -150,23 +173,19 @@ test("a tool set up outside pluxy's Connect, as the desktop app sets it up, gets
   writeFileSync(settings, byTheApp);
   const section = await openToolPage(page);
   const turned = section.getByRole("switch", { name: "Agent tools" });
-  await expect(turned).toHaveCount(0);
-
-  const on = await core.mgmt<{ client: { agent_tools?: string; connected_by_pluxy?: boolean } }>(
-    "POST",
-    "/setup/clients/claude-code/agent-tools",
-    { on: true },
-  );
-  expect(on.status).toBe(200);
-  expect(on.body.client).toMatchObject({ agent_tools: "on" });
-  expect(on.body.client.connected_by_pluxy).toBeFalsy();
-  await expect(turned).toBeChecked({ timeout: 30_000 });
+  await expect(page.getByRole("region", { name: "Current settings" })).toContainText("fake-model");
+  await expect(turned).toBeVisible();
+  await expect(turned).not.toBeChecked();
+  await turned.press("Space");
+  await expect(section).toContainText("Agent tools are on.");
+  await expect(turned).toBeFocused();
+  await expect(turned).toBeChecked();
+  expect(await claudeCode()).toMatchObject({ state: "configured", agent_tools: "on" });
+  expect((await claudeCode())?.connected_by_pluxy).toBeFalsy();
   expect(pluxyServer()).toMatchObject({ type: "stdio", args: expect.arrayContaining(["mcp"]) });
 
-  await turned.click();
-  await expect(page.getByRole("main")).toContainText(
-    "Agent tools are off. Start Claude Code again so it reads the change.",
-  );
+  await page.keyboard.press("Space");
+  await expect(section).toContainText("Agent tools are off. Start Claude Code again so it reads the change.");
   expect(await agentTools()).toBe("off");
   expect(pluxyServer()).toBeUndefined();
   expect(readFileSync(settings, "utf8")).toBe(byTheApp);
@@ -181,5 +200,10 @@ test("a tool set up outside pluxy's Connect, as the desktop app sets it up, gets
   expect(gone.body.client.connected_by_pluxy).toBeFalsy();
   expect(pluxyServer()).toBeUndefined();
   expect(readFileSync(settings, "utf8")).toBe(byTheApp);
-  await expect(turned).toHaveCount(0);
+  await expect(turned).toBeVisible();
+  await expect(turned).not.toBeChecked();
+  await goTo(page, "Tools");
+  await expect(
+    row(page, "Claude Code").getByRole("link", { name: "Claude Code" }),
+  ).toHaveAccessibleDescription(/Agent tools off/);
 });

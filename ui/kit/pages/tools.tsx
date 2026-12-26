@@ -45,7 +45,7 @@ import {
   useLoad,
   usePoll,
 } from "../ui";
-import { agentToolsProblemText, choiceFor, showsAgentTools, useAgentToolsChoice } from "./agentTools";
+import { agentToolsProblemText, choiceFor, useAgentToolsChoice } from "./agentTools";
 import { Fold } from "./fold";
 import { READ_MS } from "./home.helpers";
 import {
@@ -102,6 +102,9 @@ const t = strings("tools", {
   noAccount: "pluxy has no accounts yet, so a coding tool you set up here will get errors.",
   addAccount: "Add an account",
   setUp: "Set up",
+  details: "Details",
+  agentOn: "Agent tools on",
+  agentOff: "Agent tools off",
   connect: "Connect",
   connectAgain: "Connect again",
   disconnect: "Disconnect",
@@ -117,7 +120,8 @@ const t = strings("tools", {
   fixFile:
     "pluxy could not read or change {path}. Look for a mistake in it, such as a missing comma or quote, then choose Connect again.",
   willChange: "Connect changes {path}",
-  putsBack: "Connect adds pluxy to a tool's settings file. Undo or Disconnect puts the file back.",
+  putsBack:
+    "Connect updates the settings file and adds agent tools where available. Open a tool to choose first. Undo or Disconnect puts the file back.",
   disconnectedRestored: "Disconnected. {path} is back as it was.",
   disconnectedMerged: "Disconnected. pluxy took its settings out of {path} and kept the changes made since.",
   disconnectedRemoved: "Disconnected. pluxy removed {path}, which it had made.",
@@ -574,6 +578,7 @@ export function ToolRowItem(props: {
   extraInline?: boolean;
   link?: boolean;
   says?: string;
+  agentStatus?: string;
   below?: ComponentChildren;
   activity?: ComponentChildren;
 }) {
@@ -588,11 +593,13 @@ export function ToolRowItem(props: {
         <div class="tools-row-top">
           <span class="tool-name">{c.name}</span>
           {c.version && <span class="tool-version num">{c.version}</span>}
+          {props.link !== false && <Icon name="chevron" size={14} />}
         </div>
         <div id={statusId} class="tools-row-status" data-state={state}>
           <span class="tools-status-dot" data-tone={stateTone(state, "tool")} aria-hidden="true" />
           <span>{stateText(state, "tool")}</span>
           {props.says && <span class="tools-row-says">{props.says}</span>}
+          {props.agentStatus && <span class="tools-row-agent">{props.agentStatus}</span>}
         </div>
       </div>
     </>
@@ -1127,9 +1134,9 @@ function ToolListRow(props: {
         onDone={props.onNote}
         onChanged={props.onChanged}
       />
-    ) : !client.installed ? null : hasPasteText(client) ? (
+    ) : !client.installed ? null : connected || hasPasteText(client) ? (
       <LinkButton size="small" href={toolHref(client.id)}>
-        {t("setUp")}
+        {t(connected ? "details" : "setUp")}
       </LinkButton>
     ) : (
       <span class="muted tools-action-note">{props.fallback}</span>
@@ -1147,6 +1154,11 @@ function ToolListRow(props: {
       unchecked={isUnchecked(client) && client.installed}
       checking={props.checking}
       says={connected && !props.checking && client.model ? startsWithText(client.model) : undefined}
+      agentStatus={
+        connected && !props.checking && (client.agent_tools === "on" || client.agent_tools === "off")
+          ? t(client.agent_tools === "on" ? "agentOn" : "agentOff")
+          : undefined
+      }
       below={
         connected && client.key_id ? (
           <LastAnswer tool={tool} events={props.events} />
@@ -1220,7 +1232,7 @@ function ToolRows(props: {
     const connect =
       !hasCustom &&
       (byPluxy || (client.can_connect === true && client.installed && client.state !== "configured"));
-    return { custom, hasCustom, connect, agent: client.installed && showsAgentTools(client, connect) };
+    return { custom, hasCustom, connect };
   };
   const row = (client: SetupClient) => {
     const { custom, hasCustom, connect } = rowParts(client);

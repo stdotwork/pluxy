@@ -335,7 +335,7 @@ test("hero shows the chip word and tone for every tool state, plus version and l
 test("a tool's page says Checking… until pluxy has looked again, never the state a kept scan gave it", async () => {
   let looked = false;
   const w: ReturnType<typeof world> = world({
-    clients: [{ ...CLAUDE, state: "configured", connected_by_pluxy: false }],
+    clients: [{ ...CLAUDE, state: "configured", connected_by_pluxy: false, agent_tools: "on" }],
     setup: () => ({
       status: 200,
       body: { ...w.setup(), scanning: !looked && w.calls.some((c) => c.path === "/setup/scan") },
@@ -347,6 +347,8 @@ test("a tool's page says Checking… until pluxy has looked again, never the sta
   expect(chip()).toContain("Checking…");
   expect(m.text()).not.toContain("Connected");
   expect(m.text()).not.toContain("already sends its requests to pluxy");
+  expect(byPart(m.root, "tool-agent")).toHaveLength(0);
+  expect(m.text()).not.toContain("Current settings");
   looked = true;
   w.setClients([{ ...CLAUDE, state: "needs-update" }]);
   await w.emit({ type: "client.changed" });
@@ -443,12 +445,16 @@ test("Disconnect is offered only when connected_by_pluxy, and Test button varian
   await m1.unmount();
 
   const outside = world({
-    clients: [{ ...CLAUDE, state: "configured", connected_by_pluxy: false }],
+    clients: [{ ...CLAUDE, state: "configured", connected_by_pluxy: false, model: "from-the-file" }],
+    models: ["default", "from-the-file"],
   });
   const m2 = await open("#/tools/claude-code", outside);
   expect(byPart(m2.root, "tool-callout")[0]?.textContent).toContain(
-    "Claude Code already sends its requests to pluxy. It was set up outside this page, so pluxy has no copy to put back; Disconnect is not offered.",
+    "Claude Code already sends its requests to pluxy. Change the model or disconnect where you set it up.",
   );
+  expect(factValue(m2.root, "Model")).toBe("from-the-file");
+  expect(m2.text()).toContain("Current settings");
+  expect(m2.text()).not.toContain("What Connect changes");
   expect(buttons(m2.root).map((b) => b.textContent.trim())).not.toContain("Disconnect");
   expect(attribute(button(m2.root, "Send a test request"), "data-variant")).toBe("primary");
 });
@@ -879,13 +885,16 @@ test("a tool pluxy connected shows the agent tools switch, and turning it off sa
   expect(after.textContent).toContain("Agent tools are off. Start Claude Code again so it reads the change.");
 });
 
-test("a tool that cannot have agent tools, or one set up outside pluxy, has no agent tools section", async () => {
+test("only supported tools show agent tools, including tools set up outside pluxy", async () => {
   const cannot = world({
     clients: [{ ...CLAUDE, id: "opencode", name: "OpenCode", agent_tools: "unsupported" }],
   });
   expect(agentSection((await open("#/tools/opencode", cannot)).root)).toBeUndefined();
   const outside = world({ clients: [{ ...CLAUDE, state: "configured", agent_tools: "off" }] });
-  expect(agentSection((await open("#/tools/claude-code", outside)).root)).toBeUndefined();
+  const m = await open("#/tools/claude-code", outside);
+  expect(agentSection(m.root)).toBeDefined();
+  expect(attribute(agentSwitch(m.root), "role")).toBe("switch");
+  expect(agentSwitch(m.root).checked).toBe(false);
 });
 
 const agentSwitch = (root: FakeNode) => all(agentSection(root) as FakeNode, "input")[0] as FakeNode;
@@ -927,7 +936,7 @@ test("the agent tools switch shows on or off for each tool pluxy connected, and 
   const describedBy = (root: FakeNode, box: FakeNode) =>
     descend(root).find((n) => attribute(n, "id") === attribute(box, "aria-describedby"))?.textContent;
   expect(describedBy(claude.root, agentSwitch(claude.root))).toBe(
-    "Claude Code's agent can ask pluxy about quota, models, routes and failed requests.",
+    "Claude Code's agent can ask pluxy about quota, models, routes and failed requests. These checks run without asking and can't change your settings.",
   );
   const off = await open("#/tools/codex", w);
   expect(attribute(byPart(off.root, "tool-agent")[0] as FakeNode, "data-state")).toBe("off");
