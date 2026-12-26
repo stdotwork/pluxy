@@ -44,7 +44,7 @@ func moveToHome(t *testing.T, c linkCore, id string) (int, mgmt.MoveToHomeReply,
 
 func lendsBack(t *testing.T, home, dev linkCore, id string) {
 	t.Helper()
-	within(t, 60*time.Second, "the home lends "+id+" back to the device", func() bool {
+	within(t, 60*time.Second, "your home lends "+id+" back to the device", func() bool {
 		return home.sources(t)[id] == "login" && dev.sources(t)[id] == "home" && dev.publicID(t, id) == home.publicID(t, id)
 	})
 }
@@ -115,7 +115,7 @@ func TestAMovedAccountStaysUsableOnTheDeviceWhenTheHomeLeavesRightAfterTakingIt(
 	front.fail.Store("relay")
 	arrived, release := holdFirst(t, &front.afterMove)
 	call := moveInBackground(dev, "mine")
-	waitOn(t, arrived, "the home answers the move")
+	waitOn(t, arrived, "your home answers the move")
 	home.stop()
 	release()
 	if c := waitOn(t, call, "the move call"); c.code != http.StatusOK {
@@ -136,7 +136,7 @@ func TestAMovedAccountStaysUsableOnTheDeviceWhenTheHomeLeavesRightAfterTakingIt(
 	}
 
 	home.start(t)
-	within(t, 60*time.Second, "the home lends the account back", func() bool {
+	within(t, 60*time.Second, "your home lends the account back", func() bool {
 		return plainChat(t, dev) == http.StatusOK
 	})
 }
@@ -147,11 +147,11 @@ func TestAMoveWhileTheHomeIsAwayChangesNothing(t *testing.T) {
 	home, dev := startStoppableHome(t), oauthLinkCore(t)
 	deviceLogin(t, dev.base, srv, "mine")
 	linkDevice(t, home.linkCore, dev)
-	within(t, 10*time.Second, "the device lists the home's view of its link", func() bool {
+	within(t, 10*time.Second, "the device lists your home's view of its link", func() bool {
 		return dev.linkStatus(t).Connection == mgmt.ConnectionOnline
 	})
 	home.stop()
-	within(t, 10*time.Second, "the device notices the home is away", func() bool {
+	within(t, 10*time.Second, "the device notices your home is away", func() bool {
 		return dev.linkStatus(t).Connection != mgmt.ConnectionOnline
 	})
 
@@ -250,7 +250,7 @@ func TestAMoveOfAnAccountTheHomeAlreadyHasEndsWithTheHomesOne(t *testing.T) {
 			if n := srv.RefreshCalls() - before; n != c.renewals {
 				t.Errorf("the move renewed a sign-in %d times, want %d: only a newer one from the device is checked", n, c.renewals)
 			}
-			within(t, 60*time.Second, "the device lists the account once, as the home's work", func() bool {
+			within(t, 60*time.Second, "the device lists the account once, as your home's work", func() bool {
 				got := dev.sources(t)
 				return len(got) == 1 && got["work"] == "home"
 			})
@@ -282,7 +282,7 @@ func TestADeviceMadeTheHomeFromABackupAndAnotherDeviceLinksToIt(t *testing.T) {
 
 	a, b := oauthLinkCore(t), oauthLinkCore(t)
 	linkDevice(t, home.linkCore, a)
-	within(t, 10*time.Second, "device a lists the home's account", func() bool {
+	within(t, 10*time.Second, "device a lists your home's account", func() bool {
 		return a.sources(t)["work"] == "home"
 	})
 
@@ -306,7 +306,7 @@ func TestADeviceMadeTheHomeFromABackupAndAnotherDeviceLinksToIt(t *testing.T) {
 	}
 
 	linkDevice(t, a, b)
-	within(t, 10*time.Second, "device b lists the account from the new home", func() bool {
+	within(t, 10*time.Second, "device b lists the account from your new home", func() bool {
 		return b.sources(t)["work"] == "home"
 	})
 	if status := plainChat(t, b); status != http.StatusOK {
@@ -328,7 +328,7 @@ func TestARefusedTakeOverLeavesTheLinkAsItWas(t *testing.T) {
 	deviceLogin(t, home.base, srv, "work")
 	deviceLogin(t, dev.base, otherUser(t), "mine")
 	linkDevice(t, home.linkCore, dev)
-	within(t, 10*time.Second, "the device lists the home's account", func() bool {
+	within(t, 10*time.Second, "the device lists your home's account", func() bool {
 		return dev.sources(t)["work"] == "home"
 	})
 
@@ -573,7 +573,7 @@ func TestAMoveWhoseReplyFailsStaysPausedUntilTheHomeConfirms(t *testing.T) {
 			front.fail.Store("")
 			home.stop()
 			home.start(t)
-			within(t, 60*time.Second, "the device finishes the move once the home confirms it", func() bool {
+			within(t, 60*time.Second, "the device finishes the move once your home confirms it", func() bool {
 				return dev.sources(t)["mine"] == "home"
 			})
 			if n := len(home.sources(t)); n != 1 {
@@ -600,7 +600,7 @@ func TestAMoveTheHomeTookIsNotTakenAgainAfterItsAccountIsRemovedThere(t *testing
 		t.Fatalf("removing mine on the home: %+v", r)
 	}
 	home.restart(t)
-	within(t, 60*time.Second, "the home answers the move sent again after the account was removed there", func() bool {
+	within(t, 60*time.Second, "your home answers the move sent again after the account was removed there", func() bool {
 		return front.moves.Load() >= 3
 	})
 	if got := home.sources(t); len(got) != 0 {
@@ -683,7 +683,7 @@ func TestAMoveTheHomeTookButTheDeviceCouldNotFinishEndsOnTheNextConnect(t *testi
 	})
 
 	r := dev.cli(t, "account", "move-to-home", "mine")
-	if r.code == 0 || !strings.Contains(r.stderr, "has the account") || !strings.Contains(r.stderr, "removed the next time this pluxy connects to the home") {
+	if r.code == 0 || !strings.Contains(r.stderr, "has the account") || !strings.Contains(r.stderr, "removed the next time this pluxy connects to your home") {
 		t.Fatalf("a move the home took whose record the device could not save: %+v", r)
 	}
 	if m, refreshable := dev.moving(t, "mine"); m == nil || refreshable {
@@ -696,7 +696,7 @@ func TestAMoveTheHomeTookButTheDeviceCouldNotFinishEndsOnTheNextConnect(t *testi
 	}
 	home.stop()
 	home.start(t)
-	within(t, 60*time.Second, "the next connect removes the device's copy and the home lends the account back", func() bool {
+	within(t, 60*time.Second, "the next connect removes the device's copy and your home lends the account back", func() bool {
 		return dev.sources(t)["mine"] == "home"
 	})
 	if n := len(home.sources(t)); n != 1 {
@@ -744,10 +744,10 @@ func TestAMoveTheHomesPluxyDidNotTakeLeavesTheSignInOnTheDevice(t *testing.T) {
 			front.fail.Store(mode)
 
 			r := dev.cli(t, "account", "move-to-home", "mine")
-			if r.code == 0 || !strings.Contains(r.stderr, "the home did not take the account") || !strings.Contains(r.stderr, "stays on this pluxy") {
+			if r.code == 0 || !strings.Contains(r.stderr, "your home did not take the account") || !strings.Contains(r.stderr, "stays on this pluxy") {
 				t.Fatalf("a move the home's pluxy answered %s: %+v", mode, r)
 			}
-			if mode == "404" && !strings.Contains(r.stderr, "update pluxy on the home") {
+			if mode == "404" && !strings.Contains(r.stderr, "update pluxy on your home") {
 				t.Errorf("a 404 from the home does not say to update pluxy there: %q", r.stderr)
 			}
 			if _, held := home.sources(t)["mine"]; held {
@@ -771,7 +771,7 @@ func TestATakeOverFromABackupWithoutAPendingMoveGivesTheAccountBack(t *testing.T
 	home.stop()
 
 	r := dev.cli(t, "home", "take-over", backup)
-	if r.code != 0 || !strings.Contains(r.stdout, "with 1 sign-ins: work") || !strings.Contains(r.stdout, "moves to the old home cancelled, as the backup has no working copy from them: mine") {
+	if r.code != 0 || !strings.Contains(r.stdout, "with 1 sign-ins: work") || !strings.Contains(r.stdout, "moves to your old home cancelled, as the backup has no working copy from them: mine") {
 		t.Fatalf("a take-over from a backup that lacks the pending move: %+v", r)
 	}
 	if r := dev.cli(t, "account", "set", "work", "disabled=true"); r.code != 0 {
@@ -900,7 +900,7 @@ func TestSigningInAgainCancelsAPendingMove(t *testing.T) {
 	if n := front.sends("mine"); n != 1 {
 		t.Fatalf("the device sent mine's cancelled move %d times, want only the first", n)
 	}
-	within(t, 30*time.Second, "the home lends zz back", func() bool { return dev.sources(t)["zz"] == "home" })
+	within(t, 30*time.Second, "your home lends zz back", func() bool { return dev.sources(t)["zz"] == "home" })
 	if r := home.cli(t, "account", "remove", "zz"); r.code != 0 {
 		t.Fatalf("removing zz on the home: %+v", r)
 	}
@@ -934,7 +934,7 @@ func TestAMoveSentAgainStaysPendingUnlessTheHomeItselfRefusesIt(t *testing.T) {
 
 			front.fail.Store("")
 			home.restart(t)
-			within(t, 60*time.Second, "the device finishes both moves once the home confirms them", func() bool {
+			within(t, 60*time.Second, "the device finishes both moves once your home confirms them", func() bool {
 				got := dev.sources(t)
 				return got["mine"] == "home" && got["zz"] == "home"
 			})
@@ -1078,7 +1078,7 @@ func TestAMoveToAHomeWithoutTheProviderIsRefusedAndKept(t *testing.T) {
 	})
 
 	r := dev.cli(t, "account", "move-to-home", "mine")
-	if r.code == 0 || !strings.Contains(r.stderr, "does not run extension") || !strings.Contains(r.stderr, "install it on the home") {
+	if r.code == 0 || !strings.Contains(r.stderr, "does not run extension") || !strings.Contains(r.stderr, "install it on your home") {
 		t.Fatalf("a move to a home without the account's provider: %+v", r)
 	}
 	if n := len(home.sources(t)); n != 0 {
@@ -1155,7 +1155,7 @@ func TestAMoveOverPlainHTTPGoesOnlyToAnAddressTailscaleEncrypts(t *testing.T) {
 
 	fake.Set(tailscaletest.State{Status: tailscaletest.Running("desk", "tail.example", false).WithPeer("homebox", "linux", true, ip)})
 	var reads int
-	within(t, 15*time.Second, "the move goes once Tailscale encrypts the home's address", func() bool {
+	within(t, 15*time.Second, "the move goes once Tailscale encrypts your home's address", func() bool {
 		before := statusReads(fake)
 		code, reply, errCode := moveToHome(t, dev, "mine")
 		reads = statusReads(fake) - before

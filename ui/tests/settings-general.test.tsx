@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import type { ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../kit/api";
-import type { Feature } from "../kit/host";
+import type { Feature, Method, Reply } from "../kit/host";
 import { type GeneralOptions, GeneralPage } from "../kit/pages/general";
 import { SettingRow } from "../kit/parts";
 import { PrivacyState } from "../kit/privacy";
@@ -18,8 +18,15 @@ beforeAll(() => {
 afterAll(() => restoreSheets());
 afterEach(restoreDom);
 
-function world(features: Feature[] = ["signOut"], hidden = false) {
+type Answer = (path: string, body: unknown) => Reply<unknown> | undefined;
+
+function world(features: Feature[] = ["signOut"], hidden = false, reply?: Answer) {
   const s = setup({}, features);
+  const core = s.host.call;
+  if (reply) {
+    s.host.call = async <T,>(method: Method, path: string, body?: unknown) =>
+      (reply(path, body) as Reply<T> | undefined) ?? core<T>(method, path, body);
+  }
   const themes = s.state();
   const privacy = new PrivacyState(hidden, () => {});
   const kit = {
@@ -136,7 +143,7 @@ test("a change to Hide names says Saved beside it", async () => {
 
 test("appRows lead one This app group, and the panel calls the same group This browser", async () => {
   const without = await world().mount(<GeneralPage />);
-  expect(all(without.root, "h2").map((h) => h.textContent)).toEqual(["This pluxy", "This browser"]);
+  expect(all(without.root, "h2").map((h) => h.textContent)).toEqual(["This browser"]);
   await without.unmount();
   restoreDom();
 
@@ -144,7 +151,7 @@ test("appRows lead one This app group, and the panel calls the same group This b
     <GeneralPage
       options={{
         signOut: false,
-        startWithComputer: "hidden",
+        startRow: null,
         appRows: () => (
           <SettingRow name="Open at sign-in" description="Opens this app when you sign in.">
             {null}
@@ -170,18 +177,58 @@ test("General has no Look group and no Appearance row", async () => {
   expect(all(m.root, "input").filter((i) => attribute(i, "type") === "radio")).toHaveLength(0);
 });
 
-test("Start with the computer gives the command, leads the app to its own switch, or is left out", async () => {
-  const panel = await world().mount(<GeneralPage />);
-  expect(panel.text()).toContain("Start with the computer");
-  expect(all(panel.root, "code").map((c) => c.textContent)).toEqual(["pluxy service install"]);
-  await panel.unmount();
+const starts = (status: object, reply?: Answer) =>
+  world(
+    ["signOut"],
+    false,
+    (path, body) => reply?.(path, body) ?? (path === "/status" ? { status: 200, body: status } : undefined),
+  );
+
+test("Start with the computer is a switch, and says why a change was refused", async () => {
+  let refuse = false;
+  const sent: unknown[] = [];
+  const m = await starts({ starts_with_computer: false, can_start_with_computer: true }, (path, body) => {
+    if (path !== "/start-with-computer") return undefined;
+    sent.push(body);
+    return refuse
+      ? { status: 422, error: { code: "refused", message: "no service manager here" } }
+      : { status: 200, body };
+  }).mount(<GeneralPage />);
+  await settle();
+  expect(all(m.root, "code")).toHaveLength(0);
+  const flip = async (on: boolean) => {
+    const box = switchOf(m.root);
+    box.checked = on;
+    await change(box);
+  };
+  await flip(true);
+  expect(sent).toEqual([{ on: true }]);
+  refuse = true;
+  await flip(false);
+  expect(m.text()).toContain("no service manager here");
+});
+
+test("Start with the computer gives the command to an older pluxy's person, takes the app's own row, or is left out", async () => {
+  const old = await starts({ starts_with_computer: false, service_command: "pluxy service install" }).mount(
+    <GeneralPage />,
+  );
+  await settle();
+  expect(all(old.root, "code").map((c) => c.textContent)).toEqual(["pluxy service install"]);
+  await old.unmount();
   restoreDom();
-  const app = await world().mount(<GeneralPage options={{ startWithComputer: "app" }} />);
-  expect(app.text()).not.toContain("pluxy service install");
-  const link = all(app.root, "a").find((a) => a.textContent === "Open Where pluxy runs");
-  expect(link && attribute(link, "href")).toBe("#/settings/connection");
+  const app = await world().mount(<GeneralPage options={{ startRow: () => <p>the app's own</p> }} />);
+  expect(app.text()).toContain("the app's own");
   await app.unmount();
   restoreDom();
-  const hidden = await world().mount(<GeneralPage options={{ startWithComputer: "hidden" }} />);
-  expect(hidden.text()).not.toContain("Start with the computer");
+  for (const [status, options] of [
+    [{}, undefined],
+    [{ starts_with_computer: false }, { startRow: null }],
+  ] as const) {
+    const m = await starts(status).mount(<GeneralPage options={options} />);
+    await settle();
+    expect(m.text()).not.toContain("Start with the computer");
+    expect(m.text()).not.toContain("This pluxy");
+    await m.unmount();
+    restoreDom();
+  }
 });

@@ -19,6 +19,7 @@ test("on a phone the folder with the sign-ins fits under its explanation", async
   await openPanel(page, core);
   await signIn(page, core);
   await page.goto(`${core.base}/panel/#/devices`);
+  await page.locator('[data-part="home-care"] summary').click();
   const words = page.getByText("Keep a copy of the sign-ins", { exact: true });
   await expect(words).toBeVisible();
   const box = await words.locator("..").boundingBox();

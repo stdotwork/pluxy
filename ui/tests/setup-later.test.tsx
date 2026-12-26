@@ -179,7 +179,7 @@ test("Home keeps Continue setup available when the first read fails and shows pr
         : undefined,
   });
   const m = await w.mount(<HomePage />);
-  const card = must(withPart(m.root, "setup-later")[0], "setup reminder on Home");
+  const card = must(withPart(m.root, "setup-later")[0], "setup reminder on Overview");
   expect(card.textContent).toContain("Could not check setup progress.");
   expect(attribute(linkIn(card, "Continue setup"), "href")).toBe("#/setup");
   expect(steps(card)).toEqual([]);

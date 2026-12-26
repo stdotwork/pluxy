@@ -291,7 +291,7 @@ func TestAJoinThatReachesNoHomeSaysWhyWithoutItsAddresses(t *testing.T) {
 		"refused":          {host, refuseDial, "a connection was refused"},
 		"too slow":         {host, fails(&net.OpError{Op: "dial " + host, Err: syscall.ETIMEDOUT}), "no answer came in time"},
 		"an unknown name":  {"my_nas", refuseDial, "a name could not be looked up"},
-		"off the network":  {"203.0.113.9", refuseDial, "plain http outside a home network needs a tailnet"},
+		"off the network":  {"203.0.113.9", refuseDial, "plain http outside a local network needs a tailnet"},
 		"an error with it": {host, fails(errors.New(host + " " + printableSecret)), "no pluxy home answered"},
 		"several":          {host + " my_nas 192.168.1.98", refuseDial, "(a connection was refused; a name could not be looked up)"},
 		"no trusted one":   {sealed.URL, refuseDial, "a certificate is not one this computer trusts"},

@@ -1299,23 +1299,6 @@
     gap: calc(var(--s) * 2);
   }
 
-  .setup-command {
-    display: flex;
-    align-items: center;
-    gap: calc(var(--s) * 2);
-  }
-
-  .setup-command code {
-    min-width: 0;
-    padding: calc(var(--s) * 1) calc(var(--s) * 2);
-    border: var(--px-shape-border) solid var(--px-color-border);
-    border-radius: var(--px-shape-radius-chip);
-    background: var(--px-color-code-bg);
-    color: var(--px-color-code-text);
-    font-size: var(--px-font-size-small);
-    overflow-wrap: anywhere;
-  }
-
   @media (prefers-reduced-motion: reduce) {
     :root[data-panel-animations="on"]
       :is(.setup-turn, .setup-pool-seg, .setup-hero, .setup-looking-bar > span, .proof-line-icon) {

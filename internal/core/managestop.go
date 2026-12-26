@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"fmt"
 	"net"
 	"net/http"
@@ -39,15 +40,34 @@ func (c *Core) RestartIntoReplaced() (Restart, bool) {
 type computerStart struct {
 	starts  bool
 	command string
+	set     func(ctx context.Context, on bool) error
 }
 
-func (c *Core) SetStartsWithComputer(starts bool, command string) {
-	c.computerStart.Store(&computerStart{starts: starts, command: command})
+func (c *Core) SetStartsWithComputer(starts bool, command string, set func(ctx context.Context, on bool) error) {
+	c.computerStart.Store(&computerStart{starts: starts, command: command, set: set})
+}
+
+func (c *Core) handleStartWithComputer(w http.ResponseWriter, r *http.Request) {
+	var ask management.StartWithComputer
+	if !respond.ReadStrict(w, r, &ask) {
+		return
+	}
+	start := c.computerStart.Load()
+	if start == nil || start.set == nil {
+		respond.Error(w, http.StatusConflict, "conflict", "this pluxy cannot change whether it starts with the computer")
+		return
+	}
+	if err := start.set(r.Context(), ask.On); err != nil {
+		respond.Error(w, http.StatusUnprocessableEntity, "refused", err.Error())
+		return
+	}
+	respond.JSON(w, http.StatusOK, ask)
 }
 
 func (c *Core) SetInheritedListen(on bool) { c.inheritedListen.Store(on) }
 
 func (c *Core) handleStop(m *server.Management) {
+	m.Handle("PUT /start-with-computer", c.handleStartWithComputer)
 	m.Handle("POST /stop", func(w http.ResponseWriter, r *http.Request) {
 		if !server.FromThisMachine(r) {
 			respond.Error(w, http.StatusForbidden, "local_only", "core stops only when asked from the machine it runs on: it would have no way to start again from there")

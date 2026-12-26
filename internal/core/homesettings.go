@@ -22,7 +22,7 @@ import (
 	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
-const homeSettingsWhy = "settings from the home"
+const homeSettingsWhy = "settings from your home"
 
 type homeOwned struct {
 	Routing    route.Config              `json:"routing"`
@@ -129,7 +129,7 @@ func (c *Core) takeHomeSettings(s link.HomeSettings) bool {
 	var next *json.RawMessage
 	if len(s.Config) > 0 {
 		if _, err := parseHomeOwned(s.Config); err != nil {
-			log.Printf("error: link: the home's settings are not applied, so this pluxy keeps the ones it had: %s", cleanText(err.Error()))
+			log.Printf("error: link: your home's settings are not applied, so this pluxy keeps the ones it had: %s", cleanText(err.Error()))
 			return false
 		}
 		raw := slices.Clone(s.Config)
@@ -161,7 +161,7 @@ func (c *Core) applyHomeSettings(ctx context.Context) {
 		err := c.transactAs("home", true, homeSettingsWhy, nil, nil, nil)
 		c.reloading.Unlock()
 		if err != nil {
-			log.Printf("error: link: the settings from the home could not be applied: %v", err)
+			log.Printf("error: link: the settings from your home could not be applied: %v", err)
 		}
 		c.publishLinkChange(management.EventLinkChanged)
 	}
@@ -174,7 +174,7 @@ func (c *Core) overlayHome(cfg *server.Config) {
 	}
 	o, err := parseHomeOwned(*raw)
 	if err != nil {
-		log.Printf("error: link: the home's settings are not applied: %v", err)
+		log.Printf("error: link: your home's settings are not applied: %v", err)
 		return
 	}
 	o.apply(cfg)

@@ -28,7 +28,7 @@ import { ToolMark } from "./tools";
 const t = strings("devicesMap", {
   map: "Your computers, what each one does and how it is",
   keys: "Arrow keys move between them; Enter opens one.",
-  home: "Home",
+  home: "Your home",
   thisComputer: "This computer",
   thisPluxy: "This pluxy",
   online: "Online",

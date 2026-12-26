@@ -35,6 +35,11 @@
     min-width: 0;
   }
 
+  .tools-more {
+    display: grid;
+    gap: calc(var(--s) * 5);
+  }
+
   .tools-list {
     display: grid;
     gap: 0;

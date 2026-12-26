@@ -51,7 +51,7 @@ const (
 var (
 	ErrTooManyCodes = fmt.Errorf("this pluxy has %d join codes already: revoke one first, or wait until one runs out", maxCodes)
 	errBadCode      = &HomeError{Code: "invalid_request", Message: "that is not a whole join code: copy all of it, from " + management.JoinCodePrefix + " on"}
-	errNewerCode    = &HomeError{Code: "invalid_request", Message: "a newer pluxy made that join code: update this one, or link with the home's address"}
+	errNewerCode    = &HomeError{Code: "invalid_request", Message: "a newer pluxy made that join code: update this one, or link with your home's address"}
 	errCodeAddress  = &HomeError{Code: "invalid_request", Message: "a join code cannot hold an address of this pluxy, as no other computer could use it: give the address other computers reach it at, as http://host:port or https://host"}
 	errDeviceOnline = errors.New("a device with this computer's core id is linked and online: a copied pluxy folder gives two computers one core id, so start this one with its own")
 
@@ -209,7 +209,7 @@ type codeEndedError struct{ why string }
 
 func (e *codeEndedError) Error() string {
 	why := map[string]string{codeUsed: "linked every computer it was made for", codeExpired: "ran out", codeRevoked: "was revoked"}[e.why]
-	return "this join code " + why + ": make another on the home with pluxy device add"
+	return "this join code " + why + ": make another on your home with pluxy device add"
 }
 
 func (h *Home) goodCodes() []management.JoinCode {
@@ -412,7 +412,7 @@ func (h *Home) serveJoin(w http.ResponseWriter, r *http.Request, gate Gate) {
 		respond.Error(w, http.StatusConflict, "conflict", err.Error())
 	case err != nil:
 		log.Printf("error: %v", err)
-		respond.Error(w, http.StatusInternalServerError, "internal", "the home could not save its devices file")
+		respond.Error(w, http.StatusInternalServerError, "internal", "your home could not save its devices file")
 	default:
 		respond.JSON(w, http.StatusOK, a)
 	}
@@ -501,7 +501,7 @@ func joinTrouble(err error) string {
 	)
 	switch {
 	case errors.Is(err, errPlainRefused):
-		return "plain http outside a home network needs a tailnet: use https"
+		return "plain http outside a local network needs a tailnet: use https"
 	case errors.As(err, &another):
 		return "another pluxy answered"
 	case refused(err):
@@ -527,9 +527,9 @@ func timedOut(err error) bool {
 func joinError(err *HomeError) error {
 	switch err.Code {
 	case "unauthorized":
-		return &HomeError{Code: "invalid_request", Status: err.Status, Message: "the home does not know this join code: copy all of it, or make another on the home with pluxy device add"}
+		return &HomeError{Code: "invalid_request", Status: err.Status, Message: "your home does not know this join code: copy all of it, or make another on your home with pluxy device add"}
 	case "not_found":
-		return &HomeError{Code: "code_ended", Status: err.Status, Message: "the home takes no join codes now: make another on it with pluxy device add"}
+		return &HomeError{Code: "code_ended", Status: err.Status, Message: "your home takes no join codes now: make another on it with pluxy device add"}
 	}
 	return err
 }

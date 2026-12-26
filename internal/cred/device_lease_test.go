@@ -499,7 +499,7 @@ func TestLeasedRecordGuards(t *testing.T) {
 
 	wantConflict := func(name string, err error) {
 		t.Helper()
-		if !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "is your home's; change it on the home") {
+		if !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "is your home's; change it on your home") {
 			t.Errorf("%s: err = %v, want ErrConflict naming the home", name, err)
 		}
 	}

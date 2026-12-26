@@ -72,7 +72,7 @@ func (n *Node) sendMissing(ctx context.Context, p *peer) {
 				cur = []management.MissingProvider{}
 			}
 			if err := p.send(ctx, missingMessage{Type: msgMissing, Extensions: missingIDs(cur), Providers: cur}); err != nil {
-				log.Printf("link: telling the home which providers this device lacks: %v", err)
+				log.Printf("link: telling your home which providers this device lacks: %v", err)
 				return
 			}
 			sent = cur

@@ -28,8 +28,8 @@ others on the network could read the key, and asks whether you trust the network
 ### Look at your home from a device
 
 When the pluxy in the app is a [device](devices.md) of your home, the switcher at the top of the sidebar
-offers **This device** and **Home · \<name>**. Home shows the home's pages in the app, while this
-computer's pluxy keeps running. The app asks for the home's management key the first time. It always
+offers **This device** and **Your home, \<name>**. That shows your home's pages in the app, while this
+computer's pluxy keeps running. The app asks for your home's management key the first time. It always
 opens on This device.
 
 ## Keep it running

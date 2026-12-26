@@ -67,7 +67,7 @@ test("a device that is not linked keeps its own switcher, with no views", async 
   expect(m.text()).toContain("Where pluxy runs");
 });
 
-test("a linked device offers This device and its home in the switcher, and Home asks the app to show the home", async () => {
+test("a linked device offers This device and its home in the switcher, and Home asks the app to show your home", async () => {
   const shownHome: KeyEntryResult = { status: "signed_in", connection: home };
   const got: Connection[] = [];
   const m = await mount(
@@ -80,7 +80,7 @@ test("a linked device offers This device and its home in the switcher, and Home 
   await m.fire(button, "click");
   expect(shownRows(m.root, m.attr)).toEqual([
     ["This device", "true"],
-    ["Home · server", ""],
+    ["Your home, server", ""],
   ]);
   expect(m.text()).toContain("Where pluxy runs");
   const [, toHome] = rows(m.root);
@@ -91,19 +91,19 @@ test("a linked device offers This device and its home in the switcher, and Home 
   expect(got).toEqual([home]);
 });
 
-test("while the home is shown, the switcher names it and This device goes back without a key", async () => {
+test("while your home is shown, the switcher names it and This device goes back without a key", async () => {
   const got: Connection[] = [];
   const m = await mount(
     switcher(home, undefined, (c) => got.push(c)),
     { view_device: device },
   );
   const button = part(m.root, "core-switcher") as FakeNode;
-  expect(button.textContent).toBe("Home");
-  expect(m.attr(button, "aria-label")).toBe("Showing Home · server. Change");
+  expect(button.textContent).toBe("Your home");
+  expect(m.attr(button, "aria-label")).toBe("Showing Your home, server. Change");
   await m.fire(button, "click");
   expect(shownRows(m.root, m.attr)).toEqual([
     ["This device", ""],
-    ["Home · server", "true"],
+    ["Your home, server", "true"],
   ]);
   const [toDevice] = rows(m.root);
   await m.fire(toDevice as FakeNode, "click");
@@ -116,22 +116,22 @@ const hidden = (tree: ComponentChildren) => (
   <PrivacyContext.Provider value={privacyMasks(true)}>{tree}</PrivacyContext.Provider>
 );
 
-test("while names are hidden the switcher masks the home, and still asks the app for the real one", async () => {
+test("while names are hidden the switcher masks your home, and still asks the app for the real one", async () => {
   const m = await mount(hidden(switcher(device, linked, () => {})), {
     view_home: { status: "cancelled", connection: device },
   });
   await m.fire(part(m.root, "core-switcher") as FakeNode, "click");
-  expect(shownRows(m.root, m.attr)[1]).toEqual(["Home · s***r", ""]);
+  expect(shownRows(m.root, m.attr)[1]).toEqual(["Your home, s***r", ""]);
   await m.fire(rows(m.root)[1] as FakeNode, "click");
   expect(m.commands("view_home")).toMatchObject([{ name: "server" }]);
 });
 
-test("while names are hidden and the home is shown, neither the button nor its address names it", async () => {
+test("while names are hidden and your home is shown, neither the button nor its address names it", async () => {
   const at = "http://server.tail.lab:7589";
   const m = await mount(hidden(switcher({ ...home, target: at, url: at }, undefined, () => {})));
   const button = part(m.root, "core-switcher") as FakeNode;
-  expect(m.attr(button, "aria-label")).toBe("Showing Home · s***r. Change");
-  expect(m.attr(button, "title")).toBe("Home · s***r");
+  expect(m.attr(button, "aria-label")).toBe("Showing Your home, s***r. Change");
+  expect(m.attr(button, "title")).toBe("Your home, s***r");
   await m.fire(button, "click");
   expect(m.text()).toContain("http://s***r.tail.lab:7589");
   expect(m.text()).not.toContain("server");
@@ -158,7 +158,7 @@ test("a cancelled key entry leaves the device shown, and a refused key says so i
   expect(got).toEqual([]);
 });
 
-test("a link still waiting for the home's approval, or with no address, offers no home", () => {
+test("a link still waiting for your home's approval, or with no address, offers no home", () => {
   const waiting: CoreStatus = { state: "unknown", word: "Asked server to link", where: "Approve it there" };
   expect(viewsOf(device, waiting, () => {})).toBeUndefined();
   expect(viewsOf(device, { ...linked, address: undefined }, () => {})).toBeUndefined();
@@ -166,7 +166,7 @@ test("a link still waiting for the home's approval, or with no address, offers n
   expect(viewsOf(home, undefined, () => {})?.current).toBe("home");
 });
 
-test("while the home is shown, quitting still says whether it stops the app's own pluxy", () => {
+test("while your home is shown, quitting still says whether it stops the app's own pluxy", () => {
   expect(quitStops({ ...home, quit_stops: true })).toBe(true);
   expect(quitStops({ ...home, quit_stops: false })).toBe(false);
   expect(quitStops({ ...device, quit_stops: false })).toBe(false);

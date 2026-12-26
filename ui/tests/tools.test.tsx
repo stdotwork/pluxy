@@ -422,7 +422,7 @@ test("a pluxy that has no scan shows one line, and keys still show", async () =>
   expect(another && attribute(another, "href")).toBe("#/tools/other");
   expect(m.text()).not.toContain("Point a tool at pluxy");
   expect(keyRows(m.root)).toHaveLength(1);
-  expect(withPart(m.root, "tool-row")).toHaveLength(0);
+  expect(withPart(m.root, "tool-row").map((row) => attribute(row, "data-tool"))).toEqual(["other"]);
   expect(hasButton(m.root, "Try again")).toBe(false);
 });
 
@@ -662,11 +662,10 @@ test("a tool found but not readable reads pluxy can't see how it's set up, and i
   const m = await w.mount(
     <ToolsPage options={{ extraTools: [client("hermes", "Hermes Agent", { state: "unchecked" })] }} />,
   );
-  expect(descend(m.root).find((n) => n.localName === "details")).toBeUndefined();
   expect(m.text()).not.toContain("Not found");
   expect(rowOf(m.root, "Hermes Agent").textContent).toContain("pluxy can't see how it's set up");
   const scanned = await world({ clients: [CLAUDE, DESKTOP] }).mount(<ToolsPage />);
-  expect(descend(scanned.root).find((n) => n.localName === "details")).toBeUndefined();
+  expect(scanned.text()).not.toContain("Not found");
   expect(rowOf(scanned.root, "Claude Desktop").textContent).toContain("pluxy can't see how it's set up");
 });
 
@@ -1685,7 +1684,7 @@ test("Show key, in a key's menu, shows the key with Copy", async () => {
   expect(m.text()).toContain("Script. Copy this key into your tool's settings.sk-shown-k1");
 });
 
-test("a key from the home says so and has no actions, and the device's own key counts as its only one", async () => {
+test("a key from your home says so and has no actions, and the device's own key counts as its only one", async () => {
   const w = world({
     keys: [
       { id: "k1", masked: "sk-***11", label: "Script" },

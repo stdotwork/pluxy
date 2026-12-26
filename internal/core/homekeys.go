@@ -100,7 +100,7 @@ func (c *Core) refuseSharedKeyRemoval(w http.ResponseWriter, home []link.HomeKey
 	if i < 0 || !slices.ContainsFunc(home, func(k link.HomeKey) bool { return k.SHA256 == keySHA256(own[i]) }) {
 		return false
 	}
-	respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("key %s also comes from your home %s, and while this pluxy is linked it keeps working through the home, so removing this copy changes nothing: unlink first, then remove it here", id, c.homeName()))
+	respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("key %s also comes from your home %s, and while this pluxy is linked it keeps working through your home, so removing this copy changes nothing: unlink first, then remove it here", id, c.homeName()))
 	return true
 }
 
@@ -139,7 +139,7 @@ func (c *Core) refuseHomeOwnedEdit(cur, next []byte) error {
 	for _, k := range append(slices.Clone(hk.Client), hk.Quota...) {
 		switch {
 		case slices.Contains(ownBefore, k.SHA256) && !slices.Contains(ownAfter, k.SHA256):
-			return &editError{http.StatusConflict, "conflict", fmt.Sprintf("key %s also comes from your home %s, and while this pluxy is linked it keeps working through the home: unlink first, then remove it here", k.ID, home)}
+			return &editError{http.StatusConflict, "conflict", fmt.Sprintf("key %s also comes from your home %s, and while this pluxy is linked it keeps working through your home: unlink first, then remove it here", k.ID, home)}
 		case !slices.Contains(ownBefore, k.SHA256) && before.ClientKeyLabels[k.ID] != after.ClientKeyLabels[k.ID]:
 			return &editError{http.StatusConflict, "conflict", fmt.Sprintf("key %s comes from your home %s: change its label there", k.ID, home)}
 		}

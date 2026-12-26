@@ -11,7 +11,7 @@ From a terminal, `pluxy network setup` opens the same guide in your browser.
 Keep its sign-in link on this computer.
 
 1. Choose **My phone** to manage pluxy, or **Another computer** to connect a coding tool.
-2. Choose **Home network** for devices on the same trusted network, or **Tailscale** to
+2. Choose **Local network** for devices on the same trusted network, or **Tailscale** to
    connect from elsewhere. Opening network access lets every network this computer
    joins reach pluxy. Tailscale can leave the local listener private.
 3. Follow the prompt to open access or share. For a phone, **Allow remote sign-in**
@@ -70,7 +70,7 @@ signed in with MagicDNS on; when something is missing, the command says what.
 The share stays while core is stopped, and passes calls to whatever program then listens on core's
 port. `pluxy uninstall` ends it too.
 
-To make devices link through it, see [Home and devices](devices.md).
+To make devices link through it, see [Your home and its devices](devices.md).
 
 ## With your own certificate
 

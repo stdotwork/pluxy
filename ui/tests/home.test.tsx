@@ -657,7 +657,7 @@ describe("the page", () => {
     expect(parts(page.root, "home-provider").map((n) => attr(n, "data-provider"))).toEqual([claude]);
   });
 
-  test("coding tools set up for another address than pluxy's are named on Home, with Update tools", async () => {
+  test("coding tools set up for another address than pluxy's are named on Overview, with Update tools", async () => {
     let stale = [
       { id: "claude-code", name: "Claude Code", can_connect: true, connected_by_pluxy: true },
       { id: "opencode", name: "OpenCode", can_connect: false },
@@ -709,7 +709,7 @@ describe("the page", () => {
     expect(card()).toBe("");
   });
 
-  test("with every installed AI service signed in, Home lists none as not signed in", async () => {
+  test("with every installed AI service signed in, Overview lists none as not signed in", async () => {
     const page = await mount([good], { packages: [{ id: claude, enabled: true, kinds: ["provider"] }] });
     expect(parts(page.root, "home-provider")).toHaveLength(1);
     expect(parts(page.root, "not-signed-in")).toHaveLength(0);

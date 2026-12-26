@@ -23,7 +23,7 @@ interface Installed {
 async function openHome(page: Page) {
   await openPanel(page, core, "/panel/#/home");
   await signIn(page, core);
-  await expect(page.getByRole("heading", { level: 1, name: "Home", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Overview", exact: true })).toBeVisible();
 }
 
 async function watchForReloads(page: Page) {
@@ -164,7 +164,7 @@ test("removing Secret guard offers it in suggestions and Install fills the card 
   expect(installed).toMatchObject({ id: GUARD, enabled: true });
 });
 
-test("Suggest extensions off hides suggestions on Home and on brings them back", async ({ page }) => {
+test("Suggest extensions off hides suggestions on Overview and on brings them back", async ({ page }) => {
   await openHome(page);
   await expect(guardCard(page)).toBeVisible();
   await removeGuard();

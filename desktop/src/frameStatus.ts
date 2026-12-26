@@ -80,7 +80,7 @@ export function viewsOf(
       const result = await viewHome(home);
       if (result.status === "signed_in") onChange(result.connection);
       else if (result.status !== "cancelled")
-        throw new Error(plainError(result.connection.error) ?? "The home could not be shown.");
+        throw new Error(plainError(result.connection.error) ?? "Your home could not be shown.");
     },
   };
 }

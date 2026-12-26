@@ -30,7 +30,7 @@ const t = strings("extensions.catalog", {
   "purposeAbout.tools":
     "Tools installs one of these when you connect a coding tool, so you rarely need to do it here.",
   "purposeAbout.other": "pluxy can't tell what these do until they are installed.",
-  "slot.home.card": "Home",
+  "slot.home.card": "Overview",
   "slot.account.detail": "Account pages",
   "slot.account.glance": "Accounts",
   "slot.usage.chart": "Usage",

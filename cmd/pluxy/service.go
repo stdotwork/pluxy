@@ -163,7 +163,7 @@ func (s serviceStatus) taskDisabled() bool {
 func notAnswering(x *invocation, sd service.Manager, s serviceStatus) string {
 	if s.State == "inactive" {
 		if s.taskDisabled() {
-			return fmt.Sprintf("pluxy's sign-in task %s is disabled. Enable it in Task Scheduler, then run pluxy service start", s.Unit)
+			return fmt.Sprintf("pluxy's sign-in task %s is turned off. To turn it on again, run: pluxy service install", s.Unit)
 		}
 		return "pluxy's background service is stopped: pluxy service start starts it"
 	}
@@ -418,8 +418,12 @@ func fixedPortConfig(x *invocation, path string, src configSource) error {
 	if err != nil {
 		return core.ScrubConfigError(path, err)
 	}
-	if _, port, err := net.SplitHostPort(cfg.Listen); err != nil || port == "0" {
-		return fmt.Errorf("%s listens on %q: pluxy in the background needs a fixed port, so coding tools find it after every start. Set \"listen\" to an address with a port, such as 127.0.0.1:7589", path, cfg.Listen)
+	return needsFixedPort(path, cfg.Listen)
+}
+
+func needsFixedPort(path, listen string) error {
+	if _, port, err := net.SplitHostPort(listen); err != nil || port == "0" {
+		return fmt.Errorf("%s listens on %q: pluxy in the background needs a fixed port, so coding tools find it after every start. Set \"listen\" to an address with a port, such as 127.0.0.1:7589", path, listen)
 	}
 	return nil
 }

@@ -152,8 +152,8 @@ func (m *Management) ImportFile(ctx context.Context, name string, data []byte, g
 		if setup != nil && existing.Moving != nil && (onlyHere || existing.ToHome == "") {
 			return nil, importError(http.StatusConflict, "conflict", fmt.Sprintf(
 				"account %q is on its way to your home, which may have it already, so pluxy did not take this newer sign-in: that would cancel the move. "+
-					"The move finishes once this pluxy reaches that home and the home confirms it; then try again. "+
-					"To keep the account on this computer instead, cancel the move by signing in with pluxy account login %s, and remove the account on the home if it is there", id, id))
+					"The move finishes once this pluxy reaches that home and your home confirms it; then try again. "+
+					"To keep the account on this computer instead, cancel the move by signing in with pluxy account login %s, and remove the account on your home if it is there", id, id))
 		}
 	}
 	req := cred.LoginRequest{

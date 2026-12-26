@@ -357,7 +357,7 @@ func (c *Core) useReset(w http.ResponseWriter, r *http.Request, s *snapshot, id 
 		req.RequestID = protocol.NewResetRequestID()
 	}
 	if rec, ok := c.loginRecord(id); ok && rec.Home != "" {
-		respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is lent by its home; use the reset on the home", id))
+		respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is lent by its home; use the reset on your home", id))
 		return
 	}
 	g := s.exts[a.Extension]

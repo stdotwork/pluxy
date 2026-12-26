@@ -285,7 +285,7 @@ test("a page open at CLIProxyAPI's address is sent to pluxy's own address when i
   await expect(step).toHaveAttribute("data-state", "offer");
 });
 
-test("Leaving setup with steps left ends the first run and leaves a card on Home; Setup reopened is the wizard with a way out", async ({
+test("Leaving setup with steps left ends the first run and leaves a card on Overview; Setup reopened is the wizard with a way out", async ({
   page,
 }) => {
   const cpa = await found();
@@ -296,8 +296,8 @@ test("Leaving setup with steps left ends the first run and leaves a card on Home
   await page.goto(`${core.base}/panel/#/setup`);
   await expect(page.locator('[data-part="setup-step"]')).toBeVisible();
   await openRail(page, "done");
-  await page.getByRole("button", { name: "Go to Home", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  await page.getByRole("button", { name: "Go to Overview", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
   await expect(nav(page)).toBeVisible();
   expect((await core.mgmt<{ first_run: boolean }>("GET", "/setup")).body.first_run).toBe(false);
   const later = page.locator('[data-part="setup-later"]');
@@ -315,7 +315,7 @@ test("Leaving setup with steps left ends the first run and leaves a card on Home
   await later.getByRole("button", { name: "Hide" }).click();
   await expect(later).toHaveCount(0);
   await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
   await expect(later).toHaveCount(0);
   await goTo(page, "Setup");
   await expect(page.locator('[data-part="flow-frame"]')).toBeVisible();

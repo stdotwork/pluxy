@@ -25,10 +25,10 @@ import { SettingGroup } from "./settingGroup";
 
 const t = strings("deviceLink", {
   backToMap: "Back to the map",
-  linkTo: "Link to a home",
-  makeHome: "Make this pluxy the home",
-  recovery: "Move or replace the home",
-  makeHomeAbout: "For a new computer that is always on, or when the old home is gone.",
+  linkTo: "Link to your home",
+  makeHome: "Make this pluxy your home",
+  recovery: "Move or replace your home",
+  makeHomeAbout: "For a new computer that is always on, or when your old home is gone.",
   codeOrAddress: "Join code or address",
   codeOrAddressFrom: "On your home, choose Add a computer to get a join code.",
   codeOrAddressPlaceholder: "pxj_… or 192.168.1.20",
@@ -68,7 +68,7 @@ const t = strings("deviceLink", {
     "That pluxy is not taking link requests now. On it, open Devices, choose Add a computer, then ask again.",
   unreachable:
     "Nothing answered at that address. Check it, and that your home runs and this computer can reach it.",
-  needsHttps: "That address is not on your home network. Use your home's https:// address or a join code.",
+  needsHttps: "That address is not on your local network. Use your home's https:// address or a join code.",
   notAHome: "What answered at that address is not a pluxy home. Check the address.",
   wentWrong: "A problem in this pluxy stopped the link.",
   homeNotRunning:
@@ -107,7 +107,7 @@ const t = strings("deviceLink", {
   cancelRequest: "Cancel request",
   away: "Cannot reach {home}",
   reconnecting:
-    "Your tools here keep working with the sign-ins this computer already has. One that runs out waits until the home is back. pluxy keeps trying to reconnect.",
+    "Your tools here keep working with the sign-ins this computer already has. One that runs out waits until your home is back. pluxy keeps trying to reconnect.",
   gone: "Is it gone for good? This computer can take its place.",
   about: "About",
   address: "Address",
@@ -116,7 +116,7 @@ const t = strings("deviceLink", {
   moved: "New home or new address? Paste its join code or address",
   switchHome:
     "That code is from another home than {home}. Switch to it? This computer stops using the accounts of {home}.",
-  switchNow: "Switch to the new home",
+  switchNow: "Switch to your new home",
   useAddress: "Connect",
   needsNewAddress: "Paste the join code or the address first.",
   addresses: "Addresses of your home",
@@ -186,7 +186,7 @@ const CODE_ENDED = {
 
 export const rawError = (r: Reply<unknown>): string => r.error?.message ?? `HTTP ${r.status}`;
 
-const HOME_SAYS = "the home says: ";
+const fromTheHome = (message: string) => /^(your|the) home says: /.test(message);
 
 function explained(error: { code?: string; message: string }, joins: boolean): LinkFailure {
   const { code, message } = error;
@@ -208,7 +208,7 @@ function explained(error: { code?: string; message: string }, joins: boolean): L
     case "home_elsewhere":
       return { text: t("homeElsewhere"), details: message };
     case "home_refused":
-      if (message.startsWith(HOME_SAYS)) break;
+      if (fromTheHome(message)) break;
       return { text: t("notAHome"), details: message };
     case "invalid_request":
       if (!message.startsWith("plain http ")) break;
@@ -247,7 +247,7 @@ export function LinkError(props: { error: LinkFailure }) {
 }
 
 function explainedEnd(message = ""): LinkFailure {
-  if (message.startsWith(HOME_SAYS)) return { text: message };
+  if (fromTheHome(message)) return { text: message };
   const details = message || undefined;
   if (message.startsWith("link: saving ")) return { text: t("notSaved"), details };
   if (/ did not answer as a pluxy home: | answered with more than \d+ bytes/.test(message))

@@ -1,4 +1,4 @@
-import { type Journey, finishSetupLater, signIn } from "./lib.ts";
+import { finishSetupLater, type Journey, signIn } from "./lib.ts";
 
 export default async function (j: Journey) {
   const { page, step, expect, core } = j;
@@ -29,7 +29,9 @@ export default async function (j: Journey) {
     await expect(dialog).toHaveCount(0);
   });
   const afterAdd = await core.mgmt("GET", "/settings");
-  j.note(`after add: payload ${JSON.stringify(afterAdd.body.payload)}, token_count_estimate ${afterAdd.body.token_count_estimate}`);
+  j.note(
+    `after add: payload ${JSON.stringify(afterAdd.body.payload)}, token_count_estimate ${afterAdd.body.token_count_estimate}`,
+  );
   expect(afterAdd.body.token_count_estimate).toBe(false);
   expect(JSON.stringify(afterAdd.body.payload)).toContain("b-*");
 

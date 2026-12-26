@@ -35,6 +35,7 @@ var noCommand = []string{
 	"PUT /themes/{publisher}/{name}/{theme}",
 	"GET /extensions/{publisher}/{name}/pieces/{piece}",
 	"POST /panel/codes",
+	"PUT /start-with-computer",
 	"POST /panel/sign-in",
 }
 

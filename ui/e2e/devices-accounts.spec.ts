@@ -54,7 +54,7 @@ for (const width of [390, 1280]) {
     await signIn(page, core);
     await goTo(page, "Devices");
     await page.locator('[data-node="add"]').click();
-    const dialog = page.getByRole("dialog", { name: "Add a computer" });
+    const dialog = page.getByRole("complementary", { name: "Add a computer" });
     await dialog.getByText("Another way, such as a reverse proxy").click();
     await dialog.getByLabel(/address that leads to this pluxy/i).fill(core.base);
     await dialog.getByRole("button", { name: "Make the command" }).click();

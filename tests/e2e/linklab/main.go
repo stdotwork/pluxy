@@ -38,7 +38,7 @@ const (
 func main() {
 	prepare := flag.String("prepare", "", "only build core and the codex extension into this folder, then exit")
 	bin := flag.String("bin", "", "use the programs a -prepare run built in this folder instead of building them")
-	devices := flag.Int("devices", 2, "how many device cores to link to the home")
+	devices := flag.Int("devices", 2, "how many device cores to link to your home")
 	without := flag.String("without-codex", "", "device numbers (1 is device-1), comma separated, that get no codex extension")
 	flag.Parse()
 	var err error
@@ -415,7 +415,7 @@ func (l *lab) link(ctx context.Context, home *core, devs []*core) error {
 		if _, err := d.client().Call(ctx, http.MethodPost, "/link", nil, mgmt.LinkToHomeRequest{Address: home.base, Name: d.name}, nil); err != nil {
 			return fmt.Errorf("%s asking to link: %w", d.name, err)
 		}
-		err := poll(ctx, linkTimeout, d.name+"'s request to reach the home", func() (bool, error) {
+		err := poll(ctx, linkTimeout, d.name+"'s request to reach your home", func() (bool, error) {
 			var list mgmt.DevicesReply
 			if _, err := hc.Call(ctx, http.MethodGet, "/devices", nil, nil, &list); err != nil {
 				return false, err
@@ -509,7 +509,7 @@ func (l *lab) serveControl(home *core) (string, func(), error) {
 	})
 	mux.HandleFunc("POST /home/start", func(w http.ResponseWriter, r *http.Request) {
 		if home.pid() != 0 {
-			reply(w, http.StatusConflict, map[string]string{"error": "the home is running"})
+			reply(w, http.StatusConflict, map[string]string{"error": "your home is running"})
 			return
 		}
 		if err := home.start(); err != nil {

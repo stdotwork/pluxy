@@ -21,7 +21,7 @@ import { ToolMark } from "./tools";
 
 const t = strings("devicePanel", {
   back: "Back to the map",
-  home: "Home",
+  home: "Your home",
   online: "Online",
   onlineSince: "Online, connected {time}",
   rename: "Rename",
@@ -63,7 +63,7 @@ const t = strings("devicePanel", {
   homeAbout:
     "This pluxy keeps the sign-ins and lends them to your other computers. They send their requests straight to the providers, so they do not wait for this one.",
   homeOff:
-    "If this home is off, the others go on with the sign-ins they already have. A sign-in that runs out then waits until the home is back.",
+    "If this home is off, the others go on with the sign-ins they already have. A sign-in that runs out then waits until your home is back.",
   alone: "Your tools on this computer send their requests through this pluxy.",
   openAccounts: "Open Accounts",
   usedBy: "Used by",

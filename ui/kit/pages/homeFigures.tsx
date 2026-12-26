@@ -16,8 +16,8 @@ const t = strings("home.today", {
   usage: "Usage",
   requests: "Requests",
   tokens: "Tokens",
-  perUse: "Costs per use",
-  inPlan: "Included in plan",
+  perUse: "Paid per use",
+  inPlan: "Covered by plans",
   failed: "Failed",
   about: "≈ {amount}",
   perUseHelp: "Requests paid with an API key, estimated from the prices pluxy knows.",
@@ -28,7 +28,8 @@ const t = strings("home.today", {
   times: "{times} times yesterday",
   quiet: "None by now yesterday",
   compared: "Compared with the same time yesterday.",
-  unpriced: { one: "1 without a known price", other: "{count} without a known price" },
+  notBilled: "At API prices, not billed",
+  unpriced: { one: "1 request has no known price.", other: "{count} requests have no known price." },
   notKnown: "Not known",
   share: "{percent}% of requests",
   noFailed: "Every request went through",
@@ -183,8 +184,10 @@ export function HomeFigures(props: {
             measure="inPlan"
             name={t("inPlan")}
             value={priceValue(inPlan, unpricedPlan)}
-            note={priceNote(inPlan, unpricedPlan)}
-            help={t("inPlanHelp")}
+            note={t("notBilled")}
+            help={[t("inPlanHelp"), unpricedPlan > 0 && t("unpriced", { count: unpricedPlan })]
+              .filter(Boolean)
+              .join(" ")}
             href="#/usage"
             trend={inPlan}
           />

@@ -80,7 +80,7 @@ func (r *route) allowedStill(ctx context.Context) bool {
 type anotherPluxyError struct{ address, name string }
 
 func (e *anotherPluxyError) Error() string {
-	return fmt.Sprintf("the address %s now answers as another pluxy (%s), not the home this one linked to", e.address, e.name)
+	return fmt.Sprintf("the address %s now answers as another pluxy (%s), not your home this one linked to", e.address, e.name)
 }
 
 func (r *route) meet(ctx context.Context, homeID string) error {

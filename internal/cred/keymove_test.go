@@ -48,7 +48,7 @@ func wantKeyKeptForTheMove(t *testing.T, m *Manager, err error) {
 	if !errors.Is(err, ErrConflict) {
 		t.Fatalf("replacing the key during a pending move: %v, want a conflict", err)
 	}
-	if !strings.Contains(err.Error(), "replace the key on the home") || strings.Contains(err.Error(), "pluxy account login") {
+	if !strings.Contains(err.Error(), "replace the key on your home") || strings.Contains(err.Error(), "pluxy account login") {
 		t.Errorf("the refusal does not send the new key to the home, or offers a sign-in here instead: %v", err)
 	}
 	for _, key := range []string{oldKey, newKey} {

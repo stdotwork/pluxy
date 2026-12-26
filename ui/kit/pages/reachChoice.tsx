@@ -13,14 +13,14 @@ import { RestartCoreButton } from "./settingRows";
 
 const t = strings("reachChoice", {
   question: "Other computers cannot reach this pluxy yet. How will they connect?",
-  lan: "Home network",
+  lan: "Local network",
   lanFor: "For computers on the same Wi-Fi or cable network as this one.",
   lanMeans:
     "pluxy then answers on that network. Others on it can knock, but only a computer you link or a tool with a key gets in. What it sends is not encrypted, so choose this only on a network you trust.",
-  lanUse: "Use the home network",
+  lanUse: "Use your local network",
   lanNone: "This computer is on no network now. Connect it to one first.",
   lanHttps:
-    "This computer's addresses are not on a home network, so pluxy lends sign-ins to them only over HTTPS. Turn on Use HTTPS in {network} first.",
+    "This computer's addresses are not on a local network, so pluxy lends sign-ins to them only over HTTPS. Turn on Use HTTPS in {network} first.",
   network: "Network settings",
   lanRestart: "Saved. pluxy listens on the network once it restarts.",
   tailnet: "Tailscale",

@@ -22,7 +22,7 @@ const (
 	notedAgain    = 24 * time.Hour
 )
 
-var errWeaker = errors.New("the home gives this address over plain http on the home network, and this pluxy linked at an address that protects the link's token better, so it does not use it by itself: pluxy link <address> makes it")
+var errWeaker = errors.New("your home gives this address over plain http on your local network, and this pluxy linked at an address that protects the link's token better, so it does not use it by itself: pluxy link <address> makes it")
 
 type knownAddress struct {
 	URL      string     `json:"url"`

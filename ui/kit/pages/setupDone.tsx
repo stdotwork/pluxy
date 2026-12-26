@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import type { Account, QuotaLimit, SetupClient } from "../api";
-import { Button, CopyButton } from "../base";
+import { Button } from "../base";
 import { Icon, type IconName } from "../icons";
 import { accountHref, providerName, requestHref, timeTaken, useNaming } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
@@ -20,6 +20,7 @@ import { isSkippable, stepDone, stepsFor } from "./setup.helpers";
 import { proofState } from "./setupPicture";
 import { afterRequest, needsOwnRequest, type Proof, type ProofSum, proofOfTest } from "./setupProof";
 import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
+import { StartWithComputerRow } from "./startWithComputer";
 import { testFix } from "./toolFix";
 import { toolHref } from "./tools";
 
@@ -34,7 +35,7 @@ const t = strings("setupDone", {
   leadWaiting: "Send your tool any message. The first answer shows here.",
   leadNoAccount: "Add an AI account, so pluxy has something to answer with.",
   leadNoTool: "Your account answers. Connect a coding tool to put it to work.",
-  left: "Home reminds you of what is left.",
+  left: "Overview reminds you of what is left.",
   waiting: "Open {tool} and send it a message, such as “hi”.",
   reopen: "If a tool was already open, close it and open it again so it starts using pluxy.",
   sending: "Sending a short message as {tool}…",
@@ -53,12 +54,7 @@ const t = strings("setupDone", {
   accountFailed: "{account} did not answer: {word}. {message}",
   noModels: "{account} lists no models, so there is nothing to test it with.",
   signInAgain: "Sign in again",
-  startHere:
-    "pluxy will not start by itself after this computer restarts. To change that, run this in a terminal:",
-  startThere:
-    "pluxy will not start by itself after the computer it runs on restarts. To change that, run this in a terminal there:",
-  copyCommand: "Copy {command}",
-  home: "Go to Home",
+  home: "Go to Overview",
 });
 
 export type AccountProof =
@@ -306,20 +302,6 @@ function AccountLine(props: { account: Account; onTest: () => void }) {
   );
 }
 
-function StartWithComputer() {
-  const { serviceCommand, remote } = useSetupState();
-  if (!serviceCommand) return null;
-  return (
-    <section class="setup-start" data-part="setup-start">
-      <p class="setup-quiet">{t(remote ? "startThere" : "startHere")}</p>
-      <div class="setup-command">
-        <code class="mono">{serviceCommand}</code>
-        <CopyButton value={serviceCommand} name={t("copyCommand", { command: serviceCommand })} />
-      </div>
-    </section>
-  );
-}
-
 export function DoneStep(props: { nav: SetupNav; options?: SetupOptions }) {
   const s = useSetupState();
   const facts = {
@@ -385,7 +367,16 @@ export function DoneStep(props: { nav: SetupNav; options?: SetupOptions }) {
           <AccountLine account={single} onTest={() => void testSingle()} />
         </div>
       )}
-      {keep ?? <StartWithComputer />}
+      {keep ?? (
+        <StartWithComputerRow
+          onlyWhenOff
+          wrap={(row) => (
+            <section class="setup-start" data-part="setup-start">
+              {row}
+            </section>
+          )}
+        />
+      )}
       {left && <p class="setup-quiet">{t("left")}</p>}
     </StepScreen>
   );

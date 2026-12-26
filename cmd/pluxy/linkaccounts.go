@@ -46,7 +46,7 @@ const (
 var (
 	errNotAsked = errors.New("this pluxy was not asked to give it")
 	errRelinked = errors.New("this pluxy was unlinked and linked to that home again after it was chosen, so it was not sent: run this command again to give it")
-	errOlder    = errors.New("the core here is older than this command and cannot check that it sends the very sign-in chosen, to the home chosen, so nothing was sent")
+	errOlder    = errors.New("the core here is older than this command and cannot check that it sends the very sign-in chosen, to your home chosen, so nothing was sent")
 )
 
 const updateCore = "update the core (pluxy update, or the desktop app for the core it runs)"
@@ -273,7 +273,7 @@ func (x *invocation) olderCoreLinked(err error) error {
 		case a.Source == "home" && want != "all":
 			says = append(says, "that home already lends "+name+" to this computer")
 		case ownSignIn(a) && a.Moving != nil:
-			says = append(says, "account "+name+" is on its way to that home already, and finishes by itself once the home confirms it")
+			says = append(says, "account "+name+" is on its way to that home already, and finishes by itself once your home confirms it")
 		case ownSignIn(a) && a.OnlyHere == nil:
 			says = append(says, "account "+name+" stays on this computer, as "+errOlder.Error()+"; to give it, "+updateCore+", then run this command again")
 		}
@@ -412,7 +412,7 @@ func (x *invocation) sayGiven(given []givenAccount, own ownAccounts, linked bool
 		case unconfirmed:
 			waiting = append(waiting, g.name)
 			detail = "whether your home has account " + g.name + " is not known: " + g.why
-			elsewhere = ", and the same command on the home shows what it has"
+			elsewhere = ", and the same command on your home shows what it has"
 		}
 		details = append(details, detail)
 		if !x.json {
@@ -454,7 +454,7 @@ func checkMoveAccounts(x *invocation) error {
 		return nil
 	}
 	if x.opts.noWait {
-		return usageError{"--move-accounts needs the link to be answered, which --no-wait does not wait for: once linked, run pluxy account set <id> only_here=false for each account to give to the home"}
+		return usageError{"--move-accounts needs the link to be answered, which --no-wait does not wait for: once linked, run pluxy account set <id> only_here=false for each account to give to your home"}
 	}
 	if want == "all" {
 		return nil

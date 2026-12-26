@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { type Journey, finishSetupLater, openDestination, signIn } from "./lib.ts";
+import { finishSetupLater, type Journey, openDestination, signIn } from "./lib.ts";
 
 export default async function (j: Journey) {
   const { page, step, expect, core } = j;
@@ -13,8 +13,11 @@ export default async function (j: Journey) {
   await step("tools", () => openDestination(j, "Tools"));
   const outside = page.locator('[data-part="outside-tools"]');
   await step("outside-tools", async () => {
+    await page.locator('[data-part="tools-more"] > details > summary').click();
     await outside.scrollIntoViewIfNeeded();
-    await expect(outside.getByRole("heading", { name: "Outside tools" })).toBeVisible();
+    await expect(outside.getByRole("heading", { name: "Show quota in another app" })).toBeVisible();
+    if (!(await outside.locator("details").evaluate((el: HTMLDetailsElement) => el.open)))
+      await outside.locator("summary").click();
     await expect(outside.locator('[data-part="quota-url"]')).toContainText("/v0/quota");
   });
   const row = outside.locator('[data-tool="t3code"]');

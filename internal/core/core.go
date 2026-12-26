@@ -1516,7 +1516,7 @@ func (c *Core) Status() Status {
 		s.ListenAfterRestart = pendingListen(cur, s.Listen)
 		s.CanRestart = c.canRestart.Load()
 		if start := c.computerStart.Load(); start != nil {
-			s.StartsWithComputer, s.ServiceCommand = &start.starts, start.command
+			s.StartsWithComputer, s.ServiceCommand, s.CanStartWith = &start.starts, start.command, start.set != nil
 		}
 		var undone []string
 		if n := c.self.undoneNotice(); n != "" {

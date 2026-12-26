@@ -67,7 +67,7 @@ func (c *Core) shareUsage(e usage.Event) {
 			CostSource: e.CostSource}
 		raw, err := json.Marshal(s)
 		if err != nil {
-			log.Printf("error: link: a usage record for the home: %v", err)
+			log.Printf("error: link: a usage record for your home: %v", err)
 			return nil
 		}
 		return raw

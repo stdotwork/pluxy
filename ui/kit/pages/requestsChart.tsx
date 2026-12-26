@@ -15,6 +15,14 @@ const t = strings("requests.chart", {
 });
 
 const HEIGHT = 112;
+const FEWEST_DAYS = 7;
+
+export function firstShown(total: readonly number[], filters: Pick<Filters, "within" | "since">): number {
+  if (filters.within || filters.since) return 0;
+  const first = total.findIndex((n) => n > 0);
+  return Math.max(0, Math.min(first, total.length - FEWEST_DAYS));
+}
+
 const RANGE: Record<Within, UsageView["range"]> = { today: "day", "7d": "7d", "30d": "30d" };
 
 export function chartView(f: Filters, account: string, now = new Date()): UsageView {
@@ -82,13 +90,14 @@ export function RequestsChart(props: {
           : undefined,
     };
   });
+  const shown = columns.slice(firstShown(total, filters));
   return (
     <section class="req-chart" data-part="requests-chart" aria-label={t("label")}>
       <StackedBars
         label={t("label")}
         step={span.unit === "hour" ? t("hour") : t("day")}
         series={series}
-        columns={columns}
+        columns={shown}
         format={(n) => n.toLocaleString()}
         height={HEIGHT}
       />
