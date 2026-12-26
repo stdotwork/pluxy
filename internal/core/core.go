@@ -161,7 +161,7 @@ type Core struct {
 
 	checks  *checks
 	checked *checkedStore
-	lists   *stateFile
+	lists   stateFile
 	off     *turnedOff
 
 	routing  *routing
@@ -1173,9 +1173,11 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	if prev != nil && toolAddonsDiffer(prev.pkgs, next.pkgs) {
 		c.toolAddonsChanged()
 	}
-	c.off.forget(func(id string) bool {
-		return slices.ContainsFunc(next.Config.Accounts(), func(a route.Account) bool { return a.ID == id })
-	})
+	var inConfig []string
+	for _, a := range next.Config.Accounts() {
+		inConfig = append(inConfig, a.ID)
+	}
+	c.off.keepOnly(inConfig)
 	c.active = Revision{Revision: next.revision, Hash: hash, At: time.Now()}
 	c.desired.Error = ""
 	var old []*host.Managed

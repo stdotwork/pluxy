@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"path/filepath"
 
+	"github.com/stdotwork/pluxy/internal/keptfile"
 	"github.com/stdotwork/pluxy/internal/private"
 )
 
@@ -17,6 +18,7 @@ func (c *Core) stateTrouble() []string {
 	if c.home != nil && c.home.Restored() != "" {
 		notices = append(notices, c.home.Restored())
 	}
+	notices = append(notices, keptfile.Notices(StateDir(c.opts.ConfigPath), c.pkgDir)...)
 	if link := c.requests.UploadLink(); link != nil {
 		notices = append(notices, link.Notice)
 	}

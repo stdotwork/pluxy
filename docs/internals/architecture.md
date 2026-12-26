@@ -30,8 +30,12 @@ Topic pages: [routing](routing.md), [security](security.md), [coding-tool setup]
 
 Core keeps its state beside `config.json`: `credentials/`, `packages/`, `usage/`, `logs/` and
 `state/` ([config reference](../reference/config.md)).
-`packages/packages.json` and `state/key-id.key` each have a copy next to them (`-copy`), which core
-reads and puts back when the file is damaged.
+Small state files go through `internal/keptfile`: it writes each one aside and renames it, keeps the
+last good copy next to it (`-copy`), puts that back when the file is damaged, and keeps the damaged
+file (`-damaged`). It never writes over a file it cannot read or that a newer pluxy wrote, and
+`pluxy status` says what happened. Deleting the file starts it again. When `state/turned-off.json`
+cannot be used, every account set in the config stays off. The home's `state/devices.json`
+([home-link.md](home-link.md)) and `state/key-id.key` have a copy with rules of their own.
 
 ## Where to start reading
 

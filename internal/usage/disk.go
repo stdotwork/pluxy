@@ -129,6 +129,7 @@ func openStore(opts Options, now func() time.Time, writeLine func(day string, li
 		closeTimeout: defaultCloseTimeout,
 		flushTimeout: defaultFlushTimeout,
 		writeLine:    writeLine,
+		syncFile:     (*os.File).Sync,
 		saveSeq:      func(data []byte) error { return writeFileAtomic(opts.Dir, seqFile, data) },
 	}
 	s.keepDays.Store(int64(keepDays))
@@ -154,7 +155,7 @@ func openStore(opts Options, now func() time.Time, writeLine func(day string, li
 		s.prune()
 		s.writeSeqMark()
 		s.writeCh = make(chan *Event, queueSize)
-		s.flushCh = make(chan chan struct{}, 16)
+		s.flushCh = make(chan flushRequest, 16)
 		s.importCh = make(chan importJob)
 		s.pruneCh = make(chan struct{}, 1)
 		s.done = make(chan struct{})
@@ -449,7 +450,7 @@ func (s *Store) writerLoop(initialDay string) {
 	ticker := time.NewTicker(24 * time.Hour)
 	defer ticker.Stop()
 
-	w := &dayWriter{dir: s.dir, lastPrunedDay: initialDay, writeLine: s.writeLine, prune: s.prune}
+	w := &dayWriter{dir: s.dir, lastPrunedDay: initialDay, writeLine: s.writeLine, prune: s.prune, syncFile: func(f *os.File) error { return s.syncFile(f) }}
 	defer w.close()
 	held := &heldEvents{s: s, w: w, most: maxHeldEvents}
 	defer held.giveUp()
@@ -463,12 +464,12 @@ func (s *Store) writerLoop(initialDay string) {
 				return
 			}
 			held.add(*ev)
-		case done := <-s.flushCh:
+		case req := <-s.flushCh:
 			for draining := true; draining; {
 				select {
 				case ev, ok := <-s.writeCh:
 					if !ok {
-						close(done)
+						close(req.done)
 						return
 					}
 					held.add(*ev)
@@ -477,7 +478,10 @@ func (s *Store) writerLoop(initialDay string) {
 				}
 			}
 			held.write()
-			close(done)
+			if req.sync {
+				w.sync()
+			}
+			close(req.done)
 		case job := <-s.importCh:
 			held.write()
 			s.writeImport(w, job)
@@ -587,6 +591,34 @@ type dayWriter struct {
 	lastPrunedDay string
 	writeLine     func(day string, line []byte) error
 	prune         func()
+	unsynced      []string
+	syncFile      func(*os.File) error
+}
+
+func (w *dayWriter) sync() {
+	if len(w.unsynced) == 0 {
+		return
+	}
+	root, err := private.Dir{Path: w.dir}.OpenRoot(false)
+	if err == nil {
+		defer root.Close()
+		for _, day := range w.unsynced {
+			f, openErr := root.OpenFile(day+daySuffix, os.O_RDWR, 0)
+			if errors.Is(openErr, fs.ErrNotExist) {
+				continue
+			}
+			if openErr == nil {
+				openErr = errors.Join(w.syncFile(f), f.Close())
+			}
+			err = errors.Join(err, openErr)
+		}
+		err = errors.Join(err, private.SyncDir(root))
+	}
+	if err != nil {
+		log.Printf("error: usage: records just saved may be lost if the power fails now: %v", err)
+		return
+	}
+	w.unsynced = nil
 }
 
 func (w *dayWriter) close() {
@@ -627,6 +659,9 @@ func (w *dayWriter) append(day string, line []byte) error {
 			return err
 		}
 		return io.ErrShortWrite
+	}
+	if !slices.Contains(w.unsynced, day) {
+		w.unsynced = append(w.unsynced, day)
 	}
 	return nil
 }
@@ -737,7 +772,16 @@ func (s *Store) prune() {
 	}
 }
 
-func (s *Store) Flush() {
+type flushRequest struct {
+	done chan struct{}
+	sync bool
+}
+
+func (s *Store) Flush() { s.flush(false) }
+
+func (s *Store) Sync() { s.flush(true) }
+
+func (s *Store) flush(sync bool) {
 	if s.writeCh == nil {
 		return
 	}
@@ -759,7 +803,7 @@ func (s *Store) Flush() {
 	queued := false
 	s.awaitWriter(s.flushTimeout, func(stalled <-chan time.Time) bool {
 		select {
-		case s.flushCh <- ack:
+		case s.flushCh <- flushRequest{done: ack, sync: sync}:
 			queued = true
 			return true
 		case <-s.done:

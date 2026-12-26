@@ -1,6 +1,7 @@
 package link
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,8 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+
+	"github.com/stdotwork/pluxy/internal/keptfile"
 )
 
 type usageLog struct {
@@ -571,20 +574,50 @@ func TestAHomeThatCannotSaveStoresAResentRecordOnce(t *testing.T) {
 	}
 }
 
-func TestARecordTheOutboxCouldNotWriteDoesNotMakeAnotherCountTwice(t *testing.T) {
+func TestARecordTheOutboxCouldNotWriteIsKeptWithTheNext(t *testing.T) {
 	dir := t.TempDir()
 	o := newOutbox(dir)
 	o.load(homeID)
 	o.add(record(1))
 	path := o.records
-	o.records = filepath.Join(dir, "missing", "x")
-	if err := os.WriteFile(filepath.Join(dir, "missing"), nil, 0o600); err != nil {
+	whole, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := errors.Join(os.Remove(path), os.Mkdir(path, 0o700)); err != nil {
 		t.Fatal(err)
 	}
 	o.add(record(2))
-	o.records = path
+	if err := errors.Join(os.Remove(path), os.WriteFile(path, append(whole, `{"seq":2,"rec`...), 0o600)); err != nil {
+		t.Fatal(err)
+	}
 	o.add(record(3))
 	o.add(record(4))
+	o = newOutbox(dir)
+	o.load(homeID)
+	var got []string
+	for _, q := range o.queue {
+		got = append(got, string(q.Record))
+	}
+	if want := []string{`{"n":1}`, `{"n":2}`, `{"n":3}`, `{"n":4}`}; !slices.Equal(got, want) {
+		t.Fatalf("after a restart %v wait for the home, want %v", got, want)
+	}
+}
+
+func TestADamagedLineInTheOutboxDoesNotMakeAnotherCountTwice(t *testing.T) {
+	dir := t.TempDir()
+	o := newOutbox(dir)
+	o.load(homeID)
+	for n := 1; n <= 4; n++ {
+		o.add(record(n))
+	}
+	b, err := os.ReadFile(o.records)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(o.records, bytes.Replace(b, []byte(`{"seq":2`), []byte(`{"seq"`), 1), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
@@ -603,6 +636,54 @@ func TestARecordTheOutboxCouldNotWriteDoesNotMakeAnotherCountTwice(t *testing.T)
 	}
 	if got, want := log.got(), []string{`{"n":1}`, `{"n":3}`, `{"n":4}`}; !slices.Equal(got, want) {
 		t.Fatalf("the home stored %v, want %v", got, want)
+	}
+}
+
+func TestUsageNotSentBeforeUnlinkingReachesTheSameHomeWhenLinkedAgain(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	var got usageLog
+	p.home.OnUsage(got.take)
+	p.approve(t, p.link(t).Match)
+	p.node.SendUsage(record(1))
+	eventually(t, "the home has record 1", func() bool { return len(got.got()) == 1 })
+	p.node.usage.mu.Lock()
+	p.node.usage.awaiting = true
+	p.node.usage.mu.Unlock()
+	p.node.SendUsage(record(2))
+	p.node.SendUsage(record(3))
+	if _, err := p.node.Unlink(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	p.node.SendUsage(record(4))
+	p.node.Stop()
+	p.node = p.newNode(t)
+	p.approve(t, p.link(t).Match)
+	p.node.SendUsage(record(5))
+	eventually(t, "the home has what was not sent and what came after", func() bool { return len(got.got()) >= 4 })
+	if want := []string{`{"n":1}`, `{"n":2}`, `{"n":3}`, `{"n":5}`}; !slices.Equal(got.got(), want) {
+		t.Fatalf("the home got %q, want %q", got.got(), want)
+	}
+}
+
+func TestUsageSentButNotAcknowledgedIsNotSentAgainAfterUnlinking(t *testing.T) {
+	dir := t.TempDir()
+	o := newOutbox(dir)
+	o.load(homeID)
+	o.add(record(1))
+	if _, ok := o.batch(); !ok {
+		t.Fatal("nothing was sent")
+	}
+	o.add(record(2))
+	o.leave()
+	o.load(homeID)
+	if m, ok := o.batch(); !ok || len(m.Records) != 1 || string(m.Records[0]) != `{"n":2}` {
+		t.Fatalf("linked again it sends %+v %v, want only record 2", m, ok)
+	}
+	o.leave()
+	o.load("another-home")
+	if m, ok := o.batch(); ok {
+		t.Fatalf("another home gets %+v", m)
 	}
 }
 
@@ -642,7 +723,7 @@ func TestUsageWaitsWhileTheLinkFileCannotBeRead(t *testing.T) {
 		t.Fatal(err)
 	}
 	damage(t, path)
-	damage(t, copyPath(path))
+	damage(t, keptfile.Copy(path))
 	p.newNode(t).Stop()
 	if err := os.WriteFile(path, link, 0o600); err != nil {
 		t.Fatal(err)

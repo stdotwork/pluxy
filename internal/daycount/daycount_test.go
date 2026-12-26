@@ -189,7 +189,7 @@ func TestAFailedSaveIsTriedAgain(t *testing.T) {
 	s := Open(Options{Path: path, Now: clk.now, SaveEvery: 50 * time.Millisecond})
 	t.Cleanup(s.Close)
 	s.Add("acme/guard", "rule_matches", 3)
-	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(logged.String(), "saving"); time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(logged.String(), "tries again"); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("the save into a missing folder did not fail")
 		}
@@ -203,7 +203,7 @@ func TestAFailedSaveIsTriedAgain(t *testing.T) {
 			t.Fatal("the counts were not saved again after the failed save")
 		}
 	}
-	if n := strings.Count(logged.String(), "saving"); n != 1 {
+	if n := strings.Count(logged.String(), "tries again"); n != 1 {
 		t.Errorf("the failure was logged %d times, want once:\n%s", n, logged.String())
 	}
 }

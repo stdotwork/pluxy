@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/keptfile"
 	"github.com/stdotwork/pluxy/internal/network"
 	"github.com/stdotwork/pluxy/management"
 )
@@ -21,7 +22,7 @@ type Method struct {
 	getenv    func(string) string
 	listen    func() (string, bool)
 	dualStack bool
-	shareFile string
+	file      *keptfile.File
 	logf      func(string, ...any)
 	ended     func()
 	limit     time.Duration
@@ -54,7 +55,7 @@ type flight struct {
 }
 
 func NewMethod(o Options) *Method {
-	m := &Method{getenv: o.Getenv, listen: o.Listen, dualStack: o.DualStack, shareFile: o.ShareFile, logf: o.Logf, ended: o.ShareEnded, limit: readLimit, wake: make(chan struct{}, 1)}
+	m := &Method{getenv: o.Getenv, listen: o.Listen, dualStack: o.DualStack, file: keptfile.New(o.ShareFile, "sharing on the tailnet", "pluxy does not know whether it shared itself", checkRecord), logf: o.Logf, ended: o.ShareEnded, limit: readLimit, wake: make(chan struct{}, 1)}
 	if m.logf == nil {
 		m.logf = func(string, ...any) {}
 	}

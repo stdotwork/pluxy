@@ -1,12 +1,10 @@
 package core
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -14,7 +12,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/stdotwork/pluxy/internal/private"
+	"github.com/stdotwork/pluxy/internal/keptfile"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/scrub"
 	"github.com/stdotwork/pluxy/management"
@@ -44,13 +42,13 @@ type routing struct {
 	stop      context.CancelFunc
 	done      chan struct{}
 	refreshed chan struct{}
-	path      string
-	saved     []byte
-	bad       bool
+	file      *keptfile.File
 }
 
 func (c *Core) initRouting() {
-	r := &routing{every: defaultCheckEvery, done: make(chan struct{}), refreshed: make(chan struct{}), path: filepath.Join(StateDir(c.opts.ConfigPath), routingFile)}
+	r := &routing{every: defaultCheckEvery, done: make(chan struct{}), refreshed: make(chan struct{}),
+		file: keptfile.New(filepath.Join(StateDir(c.opts.ConfigPath), routingFile), "accounts waiting or taken out", "every account starts with no block",
+			func(b []byte) error { _, err := parseRouting(b); return err })}
 	if v := os.Getenv(checkIntervalEnv); v != "" {
 		if ms, err := strconv.ParseInt(v, 10, 64); err == nil && ms > 0 {
 			r.every = time.Duration(ms) * time.Millisecond
@@ -90,25 +88,23 @@ func (c *Core) runQuotaRefresh(ctx context.Context, r *routing) {
 	}
 }
 
-func (c *Core) loadRouting(r *routing) {
-	b, err := private.ReadFile(r.path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return
-	}
+func parseRouting(b []byte) (routingDoc, error) {
 	var doc routingDoc
-	if err == nil {
-		err = json.Unmarshal(b, &doc)
+	if err := json.Unmarshal(b, &doc); err != nil {
+		return doc, err
 	}
-	if err == nil && doc.V != routingVersion && doc.V != routingUnversioned {
-		err = fmt.Errorf("it is version %d of the file, and this core reads version %d", doc.V, routingVersion)
+	if doc.V == routingUnversioned {
+		return doc, nil
 	}
+	return doc, keptfile.Version(doc.V, routingVersion)
+}
+
+func (c *Core) loadRouting(r *routing) {
+	b, err := r.file.Load()
 	if err != nil {
-		r.bad = true
-		log.Printf("routing: %s cannot be read, so accounts start with no blocks; it is left as it is until a block must be saved, and then moved to %s: %v",
-			r.path, filepath.Base(r.path)+".bad", err)
 		return
 	}
-	r.saved = b
+	doc, _ := parseRouting(b)
 	s := c.cur.Load()
 	known := func(id string) bool {
 		_, ok := c.account(s, id)
@@ -129,7 +125,7 @@ func (c *Core) loadRouting(r *routing) {
 	c.state.Load(doc.Blocks, time.Now(), known)
 	c.state.LoadBans(doc.Bans, time.Now(), known)
 	if doc.V == routingUnversioned {
-		log.Printf("migrate: %s was written before routing.json carried a version; it is saved again as version %d", r.path, routingVersion)
+		log.Printf("migrate: %s was written before routing.json carried a version; it is saved again as version %d", r.file.Path(), routingVersion)
 		c.saveRouting(r)
 	}
 }
@@ -214,33 +210,10 @@ func (c *Core) checkRouting(ctx context.Context) {
 func (c *Core) saveRouting(r *routing) {
 	blocks := c.state.Saved(time.Now())
 	bans := c.state.SavedBans()
-	b, err := json.MarshalIndent(routingDoc{V: routingVersion, Blocks: blocks, Bans: bans}, "", "  ")
-	if err != nil || bytes.Equal(b, r.saved) || len(blocks) == 0 && len(bans) == 0 && r.saved == nil {
+	if len(blocks) == 0 && len(bans) == 0 && !r.file.Held() {
 		return
 	}
-	if r.bad {
-		aside := r.path + ".bad"
-		if err := moveAside(r.path, aside); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			log.Printf("error: routing: the blocks are not saved: moving %s, which cannot be read, aside: %v", r.path, err)
-			return
-		}
-		log.Printf("routing: moved %s, which cannot be read, to %s", r.path, aside)
-		r.bad = false
-	}
-	if err := private.WritePath(r.path, b, private.WriteOptions{}); err != nil {
-		log.Printf("error: routing: saving the blocks: %v", err)
-		return
-	}
-	r.saved = b
-}
-
-func moveAside(path, aside string) error {
-	root, err := private.Dir{Path: filepath.Dir(path)}.OpenRoot(false)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	return private.Rename(root, filepath.Base(path), filepath.Base(aside))
+	r.file.Report(r.file.SaveJSON(routingDoc{V: routingVersion, Blocks: blocks, Bans: bans}))
 }
 
 const readingTimeout = 30 * time.Second

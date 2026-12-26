@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/cred"
+	"github.com/stdotwork/pluxy/internal/keptfile"
 	"github.com/stdotwork/pluxy/internal/legacy"
 	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/sdk/bounded"
@@ -168,31 +169,33 @@ func fingerprint(access, refresh string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+func (c *Core) switchBackFile() *keptfile.File {
+	return keptfile.New(filepath.Join(StateDir(c.opts.ConfigPath), switchBackName), "sign-ins turned off in CLIProxyAPI", "pluxy no longer turns those on again",
+		func(b []byte) error {
+			var off map[string][]switchAccount
+			if err := json.Unmarshal(b, &off); err != nil {
+				return err
+			}
+			if off == nil {
+				return errors.New("it holds no list")
+			}
+			return nil
+		})
+}
+
 func (c *Core) loadTurnedOff() map[string][]switchAccount {
 	out := map[string][]switchAccount{}
-	b, err := private.ReadFile(filepath.Join(StateDir(c.opts.ConfigPath), switchBackName))
-	if err != nil || json.Unmarshal(b, &out) != nil || out == nil {
-		return map[string][]switchAccount{}
+	if b, err := c.switchBackFile().Load(); err == nil {
+		_ = json.Unmarshal(b, &out)
 	}
 	return out
 }
 
 func (c *Core) saveTurnedOff(off map[string][]switchAccount) error {
-	path := filepath.Join(StateDir(c.opts.ConfigPath), switchBackName)
 	if len(off) == 0 {
-		if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return err
-		}
-		return nil
+		return c.switchBackFile().Remove()
 	}
-	b, err := json.MarshalIndent(off, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(StateDir(c.opts.ConfigPath), 0o700); err != nil {
-		return err
-	}
-	return private.WritePath(path, append(b, '\n'), private.WriteOptions{Mode: 0o600})
+	return c.switchBackFile().SaveJSON(off)
 }
 
 func (c *Core) turnOffShared(ctx context.Context, authDir string, accounts []switchAccount) ([]string, error) {

@@ -31,8 +31,8 @@ A link token opens the link routes and nothing else. The management API answers 
 | `credentials/.kept-ids` | Device | IDs of moved accounts that kept another ID than the home's |
 | `state/link-ended.json` | Device or former device | Why the last link or request ended |
 
-Every file is mode 0600. A device deletes the `home-*` files when it unlinks, and at start deletes
-any that name a home it is no longer linked to. A standalone pluxy runs no link code and answers 404
+Every file is mode 0600. A device deletes the `home-*` files when it unlinks, except usage it had
+not sent yet, and deletes any that name another home when it links to one. A standalone pluxy runs no link code and answers 404
 under `/v0/link/`.
 
 ## Link routes
@@ -356,7 +356,7 @@ sends nothing on a connection until the first `usage.ack`. Before each batch it 
 number sent, with the number acknowledged, in `state/home-usage.json`, and drops acknowledged
 records.
 
-The home stores the records, notes the device's highest number in `state/devices.json`, then
+The home stores the records on disk (fsync), notes the device's highest number in `state/devices.json`, then
 acknowledges. A record numbered at or below that is skipped. A crash between those steps can store a
 batch at most once more. When its write queue is full, the home acknowledges only what it stored.
 After a start, the home stores nothing until its first pass over its accounts is done; earlier
@@ -377,7 +377,9 @@ acknowledges, takes the records it had sent as stored and renumbers the unsent o
 number. A home restored from an older `devices.json` may acknowledge a lower number than the device
 saw; the device ignores it, and the records in between are missing on the home unless it held them.
 
-When a device unlinks, the records already on the home stay there under its core id and name.
+When a device unlinks, the records already on the home stay there under its core id and name. Records
+it had never sent wait in case it links to the same home again; linking to another home deletes them.
+Records sent but not acknowledged are not sent again, since the home may have them.
 
 ## Addresses and transport
 
