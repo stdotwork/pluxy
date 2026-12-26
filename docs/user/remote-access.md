@@ -32,6 +32,22 @@ network access. **Share on your tailnet** controls Tailscale sharing separately.
 
 `pluxy network` shows the addresses other computers can use, and what to change when there are none.
 
+## Keep the panel on your phone
+
+Open the panel over HTTPS. In Safari on iPhone choose **Share → Add to Home Screen**.
+In Chrome on Android choose **Install app** or **Add to Home screen** in the menu.
+Plain HTTP on home Wi-Fi may only give you a bookmark. Use a private device with
+a screen lock if you choose to stay signed in.
+
+The app opens on Home. Check which accounts need attention, what’s running and
+today’s usage. On phones that support app shortcuts, hold the icon to jump to
+Accounts, Usage or Requests.
+
+When pluxy stops answering, **Offline** replaces the live indicator. The numbers on
+screen may be old. After the first online visit over HTTPS, opening the panel
+without a connection shows **Try again**. The offline page stores no accounts,
+requests or replies.
+
 ## On your local network
 
 ```bash

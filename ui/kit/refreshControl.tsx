@@ -12,6 +12,8 @@ const t = strings("refresh", {
   tipAt: "Refresh (R), last updated {time}",
   updated: "Updated {when}",
   live: "Live",
+  offline: "Offline",
+  offlineWhy: "pluxy isn’t answering. The information here may be out of date.",
   liveWhy: "This page follows pluxy and changes by itself. Last read {time}.",
   liveBare: "This page follows pluxy and changes by itself.",
   paused: "Paused",
@@ -64,7 +66,7 @@ function Freshness(props: { state: Extract<RefreshState, { offered: true }>; sho
   return at === undefined ? null : <Stamp at={at} short={props.short} failed={failed} />;
 }
 
-export function RefreshControl(props: { hub: RefreshHub; short: boolean }) {
+export function RefreshControl(props: { hub: RefreshHub; short: boolean; offline?: boolean }) {
   const { hub } = props;
   const p = usePrivacy();
   const state = useHubState(hub);
@@ -72,7 +74,13 @@ export function RefreshControl(props: { hub: RefreshHub; short: boolean }) {
   const { at, phase } = state;
   return (
     <span class="page-refresh" data-part="page-refresh" data-phase={phase}>
-      <Freshness state={state} short={props.short} />
+      {props.offline ? (
+        <span role="status" class="refresh-state" data-state="paused" title={t("offlineWhy")}>
+          {t("offline")}
+        </span>
+      ) : (
+        <Freshness state={state} short={props.short} />
+      )}
       <span class="refresh-action">
         <Button
           size="small"
