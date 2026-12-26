@@ -65,7 +65,7 @@
     gap: calc(var(--s) * 1.5);
     height: var(--px-size-control);
     padding: 0 calc(var(--s) * 2.5);
-    border: var(--px-shape-border) dashed var(--px-color-input-border);
+    border: var(--px-shape-border) dashed var(--px-color-control-border);
     border-radius: var(--px-shape-radius);
     background: none;
     color: var(--px-color-text-muted);

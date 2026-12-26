@@ -17,37 +17,39 @@
   .accounts-filter {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--b-s);
+    gap: 2px;
     min-width: 0;
     margin: 0;
-    padding: 0;
+    padding: 2px;
     border: 0;
+    border-radius: var(--px-shape-radius);
+    background: var(--px-color-segment-track);
   }
 
   .accounts-fact {
     display: inline-flex;
     align-items: center;
     gap: calc(var(--b-s) * 1.5);
-    height: 28px;
+    height: max(24px, calc(var(--px-size-control) - 4px));
     padding: 0 calc(var(--b-s) * 2);
     border: 0;
-    border-radius: var(--px-shape-radius);
+    border-radius: max(0px, calc(var(--px-shape-radius) - 2px));
     background: none;
-    color: var(--px-color-text-muted);
+    color: color-mix(in srgb, var(--px-color-text-muted) 85%, var(--px-color-text));
     font: inherit;
-    font-size: 13px;
+    font-size: var(--px-font-size-small);
+    font-weight: var(--px-font-weight-medium);
     cursor: pointer;
   }
 
   .accounts-fact:hover {
-    background: var(--px-color-row-hover);
     color: var(--px-color-text);
   }
 
   .accounts-fact[aria-pressed="true"] {
-    background: var(--px-color-surface-raised);
+    background: var(--px-color-segment-on);
+    box-shadow: var(--px-shadow-segment-on);
     color: var(--px-color-text);
-    font-weight: var(--px-font-weight-medium);
   }
 
   .accounts-fact:focus-visible {

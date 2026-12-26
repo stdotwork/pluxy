@@ -37,6 +37,11 @@
     margin-inline: auto;
   }
 
+  .content > .settings-column {
+    max-width: var(--px-size-width-narrow);
+    margin-inline: 0;
+  }
+
   .settings-column[data-width="full"],
   .sm-body > .settings-column[data-width="full"],
   .sm-body[data-section="logging"] > :not(.settings-column) {
@@ -57,7 +62,6 @@
     justify-content: space-between;
     gap: calc(var(--s) * 3);
     min-height: 24px;
-    padding-inline: calc(var(--s) * 1);
   }
 
   .setting-group-head h2 {
@@ -81,7 +85,6 @@
   .setting-group-about {
     max-width: 68ch;
     margin: calc(var(--s) * -1.5) 0 calc(var(--s) * 0.5);
-    padding-inline: calc(var(--s) * 1);
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
     line-height: 18px;

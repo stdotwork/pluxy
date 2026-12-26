@@ -15,6 +15,7 @@ import {
   type DevicesAddress,
   devicesAddress,
   devicesHash,
+  flowsOf,
   HERE,
   HOME,
   isOwnRow,
@@ -50,7 +51,7 @@ const t = strings("devices", {
   runningNow: "{count} running now",
   lastDay: "{count} requests in the last 24 hours",
   legend:
-    "The thicker a line, the more requests in the last 24 hours. A dot moving along it is a request running now.",
+    "Your home lends its sign-ins along the thin lines. Coloured lines are requests: thicker means more in the last 24 hours, and a mark moving along one is a request running now.",
   other: "Do you already use pluxy on another computer?",
   loading: "Reading devices…",
   failed: "Could not read this pluxy's devices",
@@ -258,7 +259,9 @@ export function DevicesPage() {
                       {rich(t("noAccounts"), { accounts: <a href="#/accounts">{t("accountsPlace")}</a> })}
                     </p>
                   ) : (
-                    <p class="dnet-caption">{t("legend")}</p>
+                    (!alone || network.computers.some((c) => flowsOf(c).length > 0)) && (
+                      <p class="dnet-caption">{t("legend")}</p>
+                    )
                   )}
                   {siblings?.why === "limited" && <p class="dnet-caption">{t("limited")}</p>}
                   {siblings?.why === "older_home" && <p class="dnet-caption">{t("olderHome")}</p>}

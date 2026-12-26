@@ -6,10 +6,10 @@
   "appearance": "both",
   "tokens": {
     "font.body": "\"Inter Variable\", -apple-system, BlinkMacSystemFont, \"Segoe UI\", system-ui, sans-serif",
-    "color.chrome": "#f4f4f5",
+    "color.chrome": "#f1f1f3",
     "color.nav-control": "var(--px-color-nav)"
   },
   "dark": {
-    "color.chrome": "#050506"
+    "color.chrome": "#09090b"
   }
 }

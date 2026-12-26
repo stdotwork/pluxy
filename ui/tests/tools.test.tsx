@@ -336,9 +336,8 @@ test("every tool row links to #/tools/<id> with its name, says what Connect chan
   expect(claudeLink && attribute(claudeLink, "aria-label")).toBe("Claude Code");
   expect(claudeLink && all(claudeLink, "button")).toHaveLength(0);
   expect(claudeLink?.textContent).not.toContain("~/.claude/settings.json");
-  expect(claude.textContent).toContain(
-    "Connect changes ~/.claude/settings.json, and Undo or Disconnect puts it back.",
-  );
+  expect(claude.textContent).toContain("Connect changes ~/.claude/settings.json");
+  expect(m.root.textContent?.split("Disconnect puts the file back")).toHaveLength(2);
 
   const openCode = rowOf(m.root, "OpenCode");
   const openCodeLink = all(openCode, "a").find((a) => attribute(a, "class")?.includes("tools-row-link"));

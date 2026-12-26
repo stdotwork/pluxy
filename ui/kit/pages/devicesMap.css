@@ -1,88 +1,149 @@
 @layer kit {
   .dnet {
+    --dnet-body: color-mix(in srgb, var(--px-color-text) 13%, var(--px-color-card));
+    --dnet-edge: color-mix(in srgb, var(--px-color-text) 46%, var(--px-color-card));
+    --dnet-lit: var(--px-color-surface);
     position: relative;
     min-width: 0;
   }
 
-  .dnet-wires {
+  .dnet-wires,
+  .dnet-dots {
     position: absolute;
-    inset: 0;
-    display: block;
+    top: 0;
+    left: 0;
     overflow: visible;
     pointer-events: none;
   }
 
   .dnet-wires path {
     fill: none;
-  }
-
-  .dnet-branch {
-    stroke: var(--px-color-control-border);
-    stroke-width: 1.5px;
-  }
-
-  .dnet-branch:not([data-state="online"]) {
-    stroke-dasharray: 3 4;
-  }
-
-  .dnet-flow {
-    opacity: 0.3;
     transition: opacity 160ms;
   }
 
+  .dnet-cable {
+    stroke: color-mix(in srgb, var(--px-color-text) 30%, var(--px-color-card));
+    stroke-width: 1.5px;
+  }
+
+  .dnet-cable:not([data-state="online"]) {
+    stroke-dasharray: 3 4;
+  }
+
+  .dnet-join {
+    stroke: color-mix(in srgb, var(--px-color-text) 20%, var(--px-color-card));
+    stroke-width: 1px;
+  }
+
+  :is(.dnet-cable, .dnet-join)[data-on="true"] {
+    stroke: color-mix(in srgb, var(--px-color-text) 65%, var(--px-color-card));
+  }
+
+  .dnet-flow {
+    opacity: 0.42;
+  }
+
   .dnet-flow[data-running] {
-    opacity: 0.48;
+    opacity: 0.6;
   }
 
   .dnet-flow[data-on="true"] {
-    opacity: 0.62;
+    opacity: 0.8;
   }
 
   .dnet-flow[data-on="false"] {
-    opacity: 0.1;
+    opacity: 0.08;
   }
 
-  .dnet-dots {
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
+  .dnet-cable[data-on="false"] {
+    opacity: 0.4;
   }
 
   .dnet-dot {
     position: absolute;
     top: 0;
     left: 0;
+    display: grid;
+    place-items: center;
     width: 10px;
     height: 10px;
     border: 2px solid var(--px-color-card);
     border-radius: 999px;
+    background: var(--dnet-provider, var(--px-color-text));
     offset-rotate: 0deg;
-    animation: dnet-travel 2.1s linear infinite;
+    animation: dnet-travel 2.7s linear infinite;
+  }
+
+  .dnet-dot[data-tool] {
+    width: 22px;
+    height: 22px;
+    border: 1.5px solid var(--dnet-provider);
+    border-radius: 7px;
+    background: var(--px-color-surface);
+  }
+
+  .dnet-dot .tool-mark-tile {
+    width: 18px;
+    height: 18px;
+    border: 0;
+    border-radius: 5px;
+    box-shadow: none;
   }
 
   .dnet-dot[data-once] {
-    animation: dnet-travel 1.1s ease-in-out both;
+    animation: dnet-travel 1.2s ease-in-out both;
   }
 
   .dnet-dot[data-on="false"] {
-    opacity: 0.35;
+    opacity: 0.25;
   }
 
   @keyframes dnet-travel {
     0% {
       offset-distance: 0%;
-      scale: 0.4;
+      transform: scale(0.4);
     }
 
-    8%,
+    10%,
     92% {
-      scale: 1;
+      transform: scale(1);
     }
 
     100% {
       offset-distance: 100%;
-      scale: 0.4;
+      transform: scale(0.4);
       visibility: hidden;
+    }
+  }
+
+  .dnet-computer[data-joined] {
+    animation: dnet-join 420ms var(--px-motion-easing) both 260ms;
+  }
+
+  .dnet-cable[data-joined] {
+    stroke-dasharray: 1;
+    animation: dnet-draw 420ms var(--px-motion-easing) both;
+  }
+
+  @keyframes dnet-join {
+    from {
+      opacity: 0;
+      transform: translateX(-12px);
+    }
+  }
+
+  @keyframes dnet-draw {
+    from {
+      stroke-dashoffset: 1;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+
+  @keyframes dnet-show {
+    from {
+      opacity: 0;
     }
   }
 
@@ -95,65 +156,260 @@
     .dnet-dot[data-once] {
       display: none;
     }
+
+    .dnet-cable[data-joined] {
+      animation: none;
+    }
+
+    .dnet-computer[data-joined] {
+      animation-name: dnet-show;
+    }
   }
 
   .dnet-computer,
-  .dnet-provider {
+  .dnet-service {
     position: absolute;
     box-sizing: border-box;
     margin: 0;
-    border: var(--px-shape-border) solid var(--px-color-card-border);
+    border: var(--px-shape-border) solid transparent;
     border-radius: calc(var(--px-shape-radius) * 1.25);
-    background: var(--px-color-surface);
+    background: none;
     color: var(--px-color-text);
     font: inherit;
     text-align: start;
     cursor: pointer;
     transition:
       border-color 120ms,
-      background 120ms;
+      opacity 160ms;
   }
 
-  .dnet-computer:hover,
-  .dnet-provider:hover {
-    border-color: color-mix(in srgb, var(--px-color-text) 28%, transparent);
+  .dnet-service {
+    border-color: var(--px-color-card-border);
+    background: var(--px-color-surface);
   }
 
-  .dnet-computer:focus-visible,
-  .dnet-provider:focus-visible {
+  @media (hover: hover) and (pointer: fine) {
+    :is(.dnet-computer, .dnet-service):hover {
+      border-color: color-mix(in srgb, var(--px-color-text) 28%, transparent);
+    }
+  }
+
+  :is(.dnet-computer, .dnet-service):focus-visible {
     outline: 2px solid var(--px-color-focus);
     outline-offset: 1px;
   }
 
-  .dnet-computer[aria-pressed="true"],
-  .dnet-provider[aria-pressed="true"] {
+  :is(.dnet-computer, .dnet-service)[aria-pressed="true"] {
     border-color: var(--px-color-accent);
     box-shadow: 0 0 0 1px var(--px-color-accent);
   }
 
+  :is(.dnet-computer, .dnet-service)[data-dim] {
+    opacity: 0.4;
+  }
+
   .dnet-computer {
     display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-areas:
-      "icon name figure"
-      "icon line hours";
-    align-content: center;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: end;
+    column-gap: calc(var(--s) * 2.5);
+    padding: 5px;
+  }
+
+  .dnet-text {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+    padding: 0 0 6px 4px;
+    text-align: end;
+  }
+
+  .dnet[data-size="wide"] .dnet-computer[data-centre] {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    row-gap: calc(var(--s) * 1.5);
+  }
+
+  .dnet[data-size="wide"] .dnet-computer[data-centre] .dnet-text {
+    grid-row: 2;
+    padding: 0;
+    text-align: center;
+  }
+
+  .dnet[data-size="wide"] .dnet-computer[data-centre] :is(.dnet-name, .dnet-line) {
+    justify-content: center;
+  }
+
+  .dmach {
+    position: relative;
+    display: block;
+    flex: none;
+  }
+
+  .dmach > svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+
+  .dmach-body {
+    fill: var(--dnet-body);
+    stroke: var(--dnet-edge);
+    stroke-width: 1.3;
+    stroke-linejoin: round;
+  }
+
+  .dmach-lit {
+    fill: var(--dnet-lit);
+  }
+
+  .dmach-line {
+    fill: none;
+    stroke: var(--dnet-edge);
+    stroke-width: 1.2;
+    stroke-linecap: round;
+  }
+
+  .dmach-led {
+    fill: var(--px-color-text-muted);
+  }
+
+  .dmach[data-state="online"] .dmach-led {
+    fill: var(--px-tone-good);
+  }
+
+  .dmach:is([data-state="offline"], [data-state="never"], [data-state="unknown"], [data-state="connecting"]) {
+    --dnet-body: var(--px-color-card);
+    --dnet-edge: color-mix(in srgb, var(--px-color-text) 30%, var(--px-color-card));
+    --dnet-lit: color-mix(in srgb, var(--px-color-text) 16%, var(--px-color-card));
+  }
+
+  .dmach:is([data-state="never"], [data-kind="new"]) .dmach-body {
+    stroke-dasharray: 3 2.5;
+  }
+
+  .dmach[data-state="offline"] .dmach-tools {
+    filter: grayscale(1);
+    opacity: 0.5;
+  }
+
+  .dmach-plus {
+    fill: none;
+    stroke: var(--px-color-accent);
+    stroke-width: 3;
+    stroke-linecap: round;
+  }
+
+  .dmach[data-kind="new"] {
+    --dnet-body: color-mix(in srgb, var(--px-color-accent) 9%, var(--px-color-card));
+    --dnet-edge: color-mix(in srgb, var(--px-color-accent) 60%, var(--px-color-card));
+  }
+
+  .dmach-tools {
+    --tile: clamp(15px, calc(var(--machine) * 0.19), 26px);
+    position: absolute;
+    inset: 11% 17% 25%;
+    display: flex;
     align-items: center;
-    column-gap: calc(var(--s) * 3);
-    row-gap: 5px;
+    justify-content: center;
+    gap: calc(var(--machine) * 0.025);
+  }
+
+  .dmach[data-kind="desktop"] .dmach-tools {
+    inset: 9% 11% 30%;
+  }
+
+  .dmach[data-kind="server"] .dmach-tools {
+    inset: 9% 15% 47%;
+  }
+
+  .dmach-tool {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: var(--tile);
+    height: var(--tile);
+    border-radius: 26%;
+    color: var(--px-color-text-muted);
+  }
+
+  .dmach-tool .tool-mark-tile {
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+  }
+
+  .dmach-tool .tool-mark-tile > svg,
+  .dmach-tool .tool-mark-tile .provider-mark svg {
+    width: 64%;
+    height: 64%;
+  }
+
+  .dmach-tool[data-running] {
+    outline: 1.5px solid var(--px-tone-good);
+    outline-offset: 0;
+  }
+
+  .dmach-more {
+    color: var(--px-color-text-muted);
+    font-size: calc(var(--px-font-size-small) - 1px);
+    white-space: nowrap;
+  }
+
+  .dmach-badge {
+    position: absolute;
+    top: -6px;
+    right: -2px;
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border: 2px solid var(--px-color-card);
+    border-radius: 999px;
+    background: var(--px-tone-warn);
+    color: var(--px-color-card);
+  }
+
+  .dmach-badge[data-kind="adding"] {
+    background: var(--px-color-text-muted);
+  }
+
+  .dnet-service {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--s) * 2.5);
     padding: 0 calc(var(--s) * 3);
   }
 
-  .dnet-icon {
-    grid-area: icon;
-    position: relative;
+  .dnet-service[data-idle] strong {
+    color: var(--px-color-text-muted);
+  }
+
+  .dnet-service-text {
     display: grid;
-    place-items: center;
-    width: 32px;
-    height: 32px;
-    border-radius: var(--px-shape-radius);
-    background: var(--px-color-surface-raised);
-    color: var(--px-color-text);
+    flex: 1;
+    min-width: 0;
+    line-height: 1.35;
+  }
+
+  .dnet-service-text > strong,
+  .dnet-service > b {
+    font-weight: var(--px-font-weight-strong);
+  }
+
+  .dnet[data-size="narrow"] .dnet-service {
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    padding: 0 3px;
+    font-size: var(--px-font-size-small);
+    text-align: center;
+  }
+
+  .dnet[data-size="narrow"] .dnet-service-text {
+    flex: none;
+    line-height: 1.2;
   }
 
   .dnet-state {
@@ -166,44 +422,44 @@
     box-sizing: border-box;
   }
 
-  .dnet-icon > .dnet-state {
-    position: absolute;
-    right: -3px;
-    bottom: -3px;
-    width: 10px;
-    height: 10px;
-    background: var(--px-color-surface);
-    box-shadow: 0 0 0 2px var(--px-color-surface);
-  }
-
   [data-state="online"] > .dnet-state {
     border-color: var(--px-tone-good);
     background: var(--px-tone-good);
   }
 
-  .dnet-computer:not([data-state="online"]):not(.dnet-more):not(.dnet-add) {
-    background: color-mix(in srgb, var(--px-color-surface) 60%, var(--px-color-card));
+  .dnet-is > .dnet-state {
+    display: inline-block;
+    margin-inline-end: 5px;
   }
 
-  .dnet-computer:not([data-state="online"]):not(.dnet-more):not(.dnet-add) .dnet-name strong,
-  [data-state="offline"] > .dnet-icon .icon {
-    color: var(--px-color-text-muted);
+  .dnet-line .dnet-problem {
+    display: inline;
+  }
+
+  .dnet-line .dnet-problem > .icon {
+    display: inline-block;
+    margin-inline-end: 4px;
+    vertical-align: -2px;
   }
 
   .dnet-name {
-    grid-area: name;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: calc(var(--s) * 1.5);
+    justify-content: end;
+    gap: 2px calc(var(--s) * 1.5);
     min-width: 0;
     line-height: 1.3;
   }
 
   .dnet-name > strong {
-    overflow: hidden;
+    min-width: 0;
     font-weight: var(--px-font-weight-strong);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+  }
+
+  .dnet-computer:is([data-state="offline"], [data-state="never"], [data-state="unknown"]) .dnet-name strong {
+    color: var(--px-color-text-muted);
   }
 
   .dnet-tag {
@@ -217,34 +473,15 @@
     white-space: nowrap;
   }
 
-  .dnet-figure {
-    grid-area: figure;
-    justify-self: end;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
-    line-height: 1.3;
-  }
-
-  .dnet-figure > strong {
-    font-weight: var(--px-font-weight-strong);
-  }
-
   .dnet-line {
-    grid-area: line;
     display: flex;
-    align-items: center;
-    gap: calc(var(--s) * 2);
+    flex-wrap: wrap;
+    justify-content: end;
+    gap: 0 calc(var(--s) * 2);
     min-width: 0;
-    min-height: 20px;
-    overflow: hidden;
+    color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
-    white-space: nowrap;
-  }
-
-  .dnet-line > .dnet-muted,
-  .dnet-problem > span {
-    overflow: hidden;
-    text-overflow: ellipsis;
+    line-height: 1.4;
   }
 
   .dnet-muted {
@@ -271,11 +508,6 @@
     color: var(--px-color-text);
     font-size: var(--px-font-size-small);
     font-weight: var(--px-font-weight-medium);
-  }
-
-  .dnet-old {
-    flex: none;
-    color: var(--px-color-text-muted);
   }
 
   .dnet-tools {
@@ -307,13 +539,11 @@
   }
 
   .dnet-hours {
-    grid-area: hours;
     display: flex;
-    justify-self: end;
     align-items: end;
     gap: 1px;
     width: 96px;
-    height: 18px;
+    height: 24px;
   }
 
   .dnet-hours > span {
@@ -326,92 +556,6 @@
   .dnet-hours > [data-empty] {
     min-height: 1px;
     background: color-mix(in srgb, var(--px-color-text) 16%, transparent);
-  }
-
-  .dnet-more,
-  .dnet-add {
-    border-style: dashed;
-    background: transparent;
-  }
-
-  .dnet-add {
-    border-color: color-mix(in srgb, var(--px-color-accent) 55%, transparent);
-  }
-
-  .dnet-add .dnet-icon {
-    background: color-mix(in srgb, var(--px-color-accent) 14%, transparent);
-    color: var(--px-color-accent);
-  }
-
-  .dnet-provider {
-    right: 0;
-    display: flex;
-    align-items: center;
-    gap: calc(var(--s) * 2.5);
-    padding: 0 calc(var(--s) * 3);
-    border-inline-start: 3px solid var(--dnet-provider);
-  }
-
-  .dnet-provider[data-idle] {
-    border-inline-start-color: color-mix(in srgb, var(--dnet-provider) 35%, transparent);
-  }
-
-  .dnet-provider[data-idle] strong {
-    color: var(--px-color-text-muted);
-  }
-
-  .dnet-provider-text {
-    display: grid;
-    flex: 1;
-    min-width: 0;
-    line-height: 1.35;
-  }
-
-  .dnet-provider-text > * {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .dnet-provider-text > strong,
-  .dnet-provider-count {
-    font-weight: var(--px-font-weight-strong);
-  }
-
-  .dnet-provider-count {
-    font-variant-numeric: tabular-nums;
-  }
-
-  .dnet[data-size="narrow"] .dnet-provider {
-    justify-content: center;
-    padding: 0;
-    border-inline-start-width: 2px;
-  }
-
-  .dnet:not([data-size="wide"]) .dnet-hours {
-    width: 64px;
-  }
-
-  .dnet:not([data-size="wide"]) .dnet-computer {
-    column-gap: calc(var(--s) * 2);
-    padding: 0 calc(var(--s) * 2.5);
-  }
-
-  .dnet[data-size="narrow"] .dnet-icon {
-    width: 28px;
-    height: 28px;
-  }
-
-  .dnet[data-size="narrow"] .dnet-figure > .dnet-muted {
-    display: none;
-  }
-
-  .dnet[data-size="narrow"] .dnet-hours {
-    display: none;
-  }
-
-  .dnet[data-size="narrow"] .dnet-line {
-    grid-column: 2 / -1;
   }
 
   .dnet-caption {
@@ -559,8 +703,6 @@
   }
 
   .dlist-row .dnet-hours {
-    grid-area: auto;
-    justify-self: stretch;
     width: auto;
   }
 

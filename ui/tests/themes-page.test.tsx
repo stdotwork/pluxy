@@ -266,7 +266,7 @@ test("each theme in the gallery shows the same sample in its own tokens, as it w
   }
   expect(def.textContent).toContain("62%");
   expect(samples().map((p) => attribute(p, "data-appearance"))).toEqual(["light", "dark", "light"]);
-  expect(cssOf(def)).toContain("--px-color-bg:#fcfcfc;");
+  expect(cssOf(def)).toContain("--px-color-bg:#f9f9fa;");
   expect(cssOf(def)).toContain("--px-tier-look:accent;");
   expect(cssOf(def)).toContain("--px-font-body:");
   expect(cssOf(terminal)).toContain("--px-tier-look:ink;");
@@ -276,7 +276,7 @@ test("each theme in the gallery shows the same sample in its own tokens, as it w
   w.themes.set({ appearance: "dark" });
   await settle();
   expect(samples().map((p) => attribute(p, "data-appearance"))).toEqual(["dark", "dark", "dark"]);
-  expect(cssOf(samples()[0] as FakeNode)).toContain("--px-color-bg:#0b0b0d;");
+  expect(cssOf(samples()[0] as FakeNode)).toContain("--px-color-bg:#0f0f12;");
 
   w.themes.set({ plans: "metal" });
   await settle();

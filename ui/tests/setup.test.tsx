@@ -1049,7 +1049,7 @@ test("Done without a working account says so and leads to adding one", async () 
     expect(heading(m.root).textContent).toBe("Almost there");
     expect(proofs(m.root)).toHaveLength(0);
     expect(w.calls.some((c) => c.path.endsWith("/test"))).toBe(false);
-    await press(buttonIn(screen(m.root), "Add an account"));
+    await press(buttonIn(must(withPart(m.root, "setup-map")[0]), "Add an account"));
     expect(atStep(m.root)).toBe("accounts");
   }
 });
@@ -1059,7 +1059,7 @@ test("Done with no tool connected tests the account and leads to connecting one"
   expect(w.sent("POST", "/accounts/acc_00000001/test")).toHaveLength(1);
   expect(heading(m.root).textContent).toBe("pluxy is ready");
   expect(text(m.root)).toContain("Work answered in 420 ms, using model-a.");
-  await press(buttonIn(screen(m.root), "Connect a tool"));
+  await press(buttonIn(must(withPart(m.root, "setup-map")[0]), "Connect a tool"));
   expect(atStep(m.root)).toBe("tools");
 });
 

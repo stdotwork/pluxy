@@ -237,7 +237,8 @@ export function AddComputer(props: {
   useEffect(() => {
     const at = box.current;
     if (!at || at.contains(document.activeElement)) return;
-    at.querySelector<HTMLElement>(FIRST_CONTROL[step.kind])?.focus();
+    const asking = at.querySelector<HTMLElement>("article button");
+    (asking ?? at.querySelector<HTMLElement>(FIRST_CONTROL[step.kind]))?.focus();
   }, [step.kind, made?.code.id, spare.length, devices.requests.length]);
 
   const body = () => {

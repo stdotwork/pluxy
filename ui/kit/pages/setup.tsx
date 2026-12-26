@@ -23,6 +23,7 @@ import {
 import { AccountsStep } from "./setupAccounts";
 import { type AccountProof, DoneStep } from "./setupDone";
 import { forgetLater, rememberLater } from "./setupLater";
+import { SetupPicture } from "./setupPicture";
 import type { Proofs } from "./setupProof";
 import { type SetupNav, type SetupState, SetupStateContext } from "./setupStep";
 import { SwitchStep } from "./setupSwitch";
@@ -361,6 +362,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
         disabled={switchBusy}
         onGo={go}
       />
+      {current !== "switch" && <SetupPicture at={current} go={go} />}
     </div>
   );
   return (

@@ -160,6 +160,6 @@ test("an account that is out says when it is back on Overview, and the others wh
   const tile = (name: string) =>
     page.locator('[data-part="home-account"]').filter({ has: page.locator(`[title="${name}"]`) });
   await expect(tile("Home")).toContainText(/back \S/);
-  await expect(tile("Home").getByRole("meter")).toHaveAttribute("aria-valuenow", "0");
+  await expect(tile("Home").getByRole("meter")).toHaveCount(0);
   await expect(tile("Main")).toContainText(/\d+% *\S/);
 });

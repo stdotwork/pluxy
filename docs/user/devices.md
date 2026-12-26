@@ -227,8 +227,11 @@ nothing there. Run Tailscale with its own network interface, or give your home's
 
 ## In the panel and the desktop app
 
-**Devices** shows your home and its computers as one live map: which are online, which providers each
-one uses, and the requests running now. The thicker a line, the more requests in the last 24 hours.
+**Devices** shows your home in the middle of its computers, each with the coding tools it ran in the last
+24 hours, joined to the AI services it uses. A line gets thicker with more requests, and a tool's mark moving
+along it is a request running now. A thin grey line is a connection without requests. A dark screen is a
+computer that is offline, and a warning sign on one needs a look. pluxy picks a laptop, desktop or server
+from the computer's name and system.
 
 - On your home, **Add a computer** goes from start to finish. If no other computer can reach this pluxy
   yet, it offers your local network or Tailscale and sets up the one you pick. It then shows the command
@@ -238,9 +241,9 @@ one uses, and the requests running now. The thicker a line, the more requests in
 - A computer that asks to link shows on **Overview** and **Devices** with its match phrase, to approve or
   decline there, and marks **Devices** in the sidebar. The page also lists the join codes still valid.
 - Select a computer to rename it, choose the accounts it may use, see its requests by tool, see what is
-  wrong and how to fix it, or unlink it. Select a provider to see which computers use it, and which of
+  wrong and how to fix it, or unlink it. Select an AI service to see which computers use it, and which of
   its accounts cannot be lent.
-- With more than eight computers, the map keeps the busiest and those with a problem, and a list below
+- With more than eight computers, the picture keeps the busiest and those with a problem, and a list below
   it holds them all, to filter by state or name.
 - On a device, **Link to your home** takes a join code or an address, and lists the homes pluxy finds. Once
   linked, the map shows the same computers as on your home, to look at but not change, without their
@@ -471,7 +474,7 @@ lists it until you remove it there. `pluxy unlink` also withdraws a request stil
 Both computers must be on, and reach each other over `https` or an encrypted tailnet address: pluxy
 does not send sign-ins over plain `http` on a local network. In **Devices**:
 
-1. On the computer that is to be your home, select your old home on the map, then **Make this pluxy the
+1. On the computer that is to be your home, select your old home in the picture, then **Make this pluxy the
    home** and **It still works**. It unlinks and shows a join code for all your computers. If it was
    not linked, choose **Add a computer** instead.
 2. On your old home, open **Move, back up or restore**, choose **Move your home** and paste the code. pluxy first checks that your new home

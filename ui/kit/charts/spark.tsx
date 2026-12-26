@@ -3,10 +3,19 @@ const PAD = 2;
 
 export function sparkLine(values: readonly number[], top: number, height: number): string {
   const step = values.length > 1 ? W / (values.length - 1) : 0;
-  return values
-    .map((v, i) => {
-      const y = height - PAD - (Math.max(0, v) / Math.max(top, 1e-9)) * (height - PAD * 2);
-      return `${i === 0 ? "M" : "L"}${(i * step).toFixed(2)},${y.toFixed(2)}`;
+  const at = values.map((v) => height - PAD - (Math.max(0, v) / Math.max(top, 1e-9)) * (height - PAD * 2));
+  const rise = at.map((y, i) => {
+    const before = y - (at[i - 1] ?? y);
+    const after = (at[i + 1] ?? y) - y;
+    return before * after <= 0 ? 0 : (2 * before * after) / (before + after);
+  });
+  const n = (v: number) => v.toFixed(2);
+  return at
+    .map((y, i) => {
+      if (i === 0) return `M0.00,${n(y)}`;
+      const x = i * step;
+      const from = (at[i - 1] ?? y) + (rise[i - 1] ?? 0) / 3;
+      return `C${n(x - (step * 2) / 3)},${n(from)} ${n(x - step / 3)},${n(y - (rise[i] ?? 0) / 3)} ${n(x)},${n(y)}`;
     })
     .join("");
 }
