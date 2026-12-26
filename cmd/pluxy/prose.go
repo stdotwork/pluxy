@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -32,8 +33,11 @@ func wrapProse(s string, width int) string {
 	}
 	lines := strings.SplitAfter(s, "\n")
 	for i, l := range lines {
-		if strings.HasSuffix(l, "\n") && textWidth(l) > width && !strings.ContainsRune(l, '\x1b') {
-			lines[i] = wrapRow(strings.TrimSuffix(l, "\n"), width) + "\n"
+		if bare, ended := strings.CutSuffix(l, "\n"); textWidth(bare) > width && !strings.ContainsRune(l, '\x1b') {
+			lines[i] = wrapRow(bare, width)
+			if ended {
+				lines[i] += "\n"
+			}
 		}
 	}
 	return strings.Join(lines, "")
@@ -71,7 +75,12 @@ func wrapRow(row string, width int) string {
 	return out.String()
 }
 
+var listItem = regexp.MustCompile(`^ *\d+\. +(\[.\] )?`)
+
 func hangingIndent(row string) int {
+	if item := listItem.FindString(row); item != "" {
+		return len(item)
+	}
 	body := strings.TrimLeft(row, " ")
 	indent := len(row) - len(body)
 	if indent == 0 {
@@ -114,6 +123,7 @@ var everydayHelp = []everyday{
 		{"pluxy why <number>", "what happened to a request, and what to do"},
 		{"pluxy accounts", "every account; pluxy account show <account> for one"},
 		{"pluxy models", "the models you can ask for"},
+		{"pluxy ask <words>", "send one message through pluxy and see the answer"},
 		{"pluxy route <model>", "which account a request would go to, and why"},
 	}},
 	{"Set up", []commandRow{

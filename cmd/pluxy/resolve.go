@@ -106,6 +106,7 @@ func kindOfArg(cmd *command, i int) string {
 
 func (x *invocation) runNamed(cmd *command) error {
 	if x.missing != "" {
+		x.onlyLooks = strings.HasSuffix(cmd.words, " show")
 		id, err := x.choose(x.missing, cmd.args[len(cmd.args)-1] == "provider")
 		if err != nil {
 			return err

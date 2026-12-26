@@ -33,7 +33,16 @@ func (x *invocation) choose(kind string, providers bool) (string, error) {
 		for _, p := range r.Packages {
 			if p.Enabled && slices.Contains(p.Kinds, "provider") {
 				all = append(all, named{id: p.ID, name: packageTitle(p), alias: []string{shortID(p.ID)}})
-				rows = append(rows, []line{{number()}, {swatch(slotOf("provider", p.ID), "● "), {text: packageTitle(p)}}, toned(quiet, p.Summary)})
+				rows = append(rows, []line{{number()}, {swatch(slotOf("provider", p.ID), "● "), {text: packageTitle(p)}}, toned(quiet, firstSentence(p.Summary)), toned(good, "installed")})
+			}
+		}
+		var s management.Setup
+		if _, err := x.client.Call(x.ctx, http.MethodGet, "/setup", nil, nil, &s); err == nil {
+			for _, p := range installable(s.Picks) {
+				if p.Kind == "provider" && !p.Installed {
+					all = append(all, named{id: p.ID, name: pickTitle(p), alias: []string{shortID(p.ID)}})
+					rows = append(rows, []line{{number()}, {swatch(slotOf("provider", p.ID), "● "), {text: pickTitle(p)}}, toned(quiet, firstSentence(p.Summary))})
+				}
 			}
 		}
 	case kind == "tool":
@@ -70,7 +79,10 @@ func (x *invocation) choose(kind string, providers bool) (string, error) {
 	if len(all) == 0 {
 		return "", notFoundError{"there is no " + what + " to choose from"}
 	}
-	x.grid([]column{{right: true}, {min: 14}, {drop: 1}, {}}, rows)
+	if len(all) == 1 && x.onlyLooks {
+		return all[0].id, nil
+	}
+	x.grid([]column{{right: true}, {min: 14}, {min: 20, wraps: true}, {}}, rows)
 	for {
 		said, err := x.asker()("Which " + what + "? Its number or name: ")
 		if err != nil {

@@ -36,6 +36,7 @@ type invocation struct {
 	ownVersion  string
 	ask         func(string) (string, error)
 	typed       *lineReader
+	onlyLooks   bool
 
 	namedAccounts []management.Account
 	calledAs      string

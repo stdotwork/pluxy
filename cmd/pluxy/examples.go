@@ -32,6 +32,11 @@ var commandExamples = map[string][]example{
 		{"pluxy doctor --yes", "run the safe fixes without asking"},
 		{"pluxy doctor --json", "what it found, for a script; exit 1 while something is broken"},
 	},
+	"ask": {
+		{`pluxy ask "Say hello"`, "see that pluxy works, and which account answers"},
+		{`pluxy ask --model claude-sonnet-5-5 "Name three rivers"`, "ask one model"},
+		{"pluxy ask < question.txt", "send what a file holds"},
+	},
 	"why": {
 		{"pluxy why", "the last request that failed, and what to do about it"},
 		{"pluxy why 414", "one request, by the number pluxy history shows"},

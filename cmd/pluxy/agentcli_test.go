@@ -137,7 +137,7 @@ func TestHelpJSONStatesTheGlobalFlagsOnce(t *testing.T) {
 	if serve := names["serve"]; serve.GlobalFlags == nil || *serve.GlobalFlags || !slices.ContainsFunc(serve.Flags, func(f helpFlag) bool { return f.Name == "config" }) {
 		t.Errorf("serve = %+v, want its own flags and global_flags false", serve)
 	}
-	if out.Len() > 97_000 {
+	if out.Len() > 100_000 {
 		t.Errorf("help --json is %d bytes: it repeated something", out.Len())
 	}
 }

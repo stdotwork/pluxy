@@ -30,6 +30,18 @@ below.
 In the panel, both are switches under **Settings, Access**: **Open to other computers** and **Let other
 computers manage pluxy**.
 
+## Over SSH
+
+On a server without a screen, run this in the SSH session:
+
+```bash
+pluxy open
+```
+
+It prints an `ssh -L` command to run on the computer you sit at, then a link that opens the panel in the
+browser there, signed in. While that command runs, apps on your computer can use pluxy at the same
+address too, with a client key. Nothing is opened to the network.
+
 ## Through Tailscale
 
 ```bash

@@ -97,6 +97,42 @@ func methodsFor(r management.LoginMethodsReply, id string) (*management.LoginMet
 	return nil, usageError{fmt.Sprintf("no extension %q offers a sign-in; these do: %s", id, strings.Join(have, ", "))}
 }
 
+func (x *invocation) installFor(provider string, cause error) (*management.LoginMethods, error) {
+	var s management.Setup
+	if _, err := x.client.Call(x.ctx, http.MethodGet, "/setup", nil, nil, &s); err != nil {
+		return nil, cause
+	}
+	i := slices.IndexFunc(s.Picks, func(p management.SetupPick) bool {
+		return p.Kind == "provider" && !p.Installed && (p.ID == provider || shortID(p.ID) == provider || sameName(pickTitle(p), provider))
+	})
+	if i < 0 {
+		return nil, cause
+	}
+	p := s.Picks[i]
+	title := pickTitle(p)
+	if x.json || !x.prompts() {
+		return nil, withNextStep{notFoundError{title + " is not installed yet"}, "install it with: pluxy ext install " + p.ID}
+	}
+	said, err := x.asker()(title + " is not installed yet. Install it now? [Y/n]: ")
+	if err != nil {
+		return nil, err
+	}
+	if said = strings.ToLower(strings.TrimSpace(said)); said != "" && said != "y" && said != "yes" {
+		return nil, withNextStep{errors.New("nothing was installed"), "pluxy ext available lists what can be"}
+	}
+	quietly := *x
+	quietly.stdout = io.Discard
+	if err := postSetupPicks(&quietly, []string{p.ID}); err != nil {
+		return nil, err
+	}
+	methods, err := x.loginMethods()
+	if err != nil {
+		return nil, err
+	}
+	x.missing = "package"
+	return methodsFor(methods, p.ID)
+}
+
 func pickMethod(m *management.LoginMethods, want, account string) (protocol.LoginMethod, error) {
 	if want != "" {
 		for _, method := range m.Methods {
@@ -304,6 +340,9 @@ func runAccountAdd(x *invocation) error {
 		return err
 	}
 	ext, err := methodsFor(methods, provider)
+	if err != nil {
+		ext, err = x.installFor(provider, err)
+	}
 	if err != nil {
 		return err
 	}
@@ -890,7 +929,7 @@ func (g *promptInput) ask(x *invocation) {
 		return
 	}
 	g.asked[f.Name] = true
-	x.eprintf("%s: ", x.errCell(fieldName(*f)))
+	x.askField(*f)
 }
 
 func (x *invocation) leaveAskedLine(g *promptInput) {
@@ -1107,7 +1146,11 @@ func (x *invocation) loginEnded(l management.Login, body []byte, done string) er
 	switch l.State {
 	case management.LoginDone:
 		if !x.json {
-			x.printf("account %s %s\n", x.cell(accountShown(l.Account, l.Name)), done)
+			if s := x.screen(); s.drawn() {
+				x.put(s, toned(good, "✓ ").say(strong, cmpOr(l.Name, l.Account)).say(plainTone, " "+done+"."))
+			} else {
+				x.printf("account %s %s\n", x.cell(accountShown(l.Account, l.Name)), done)
+			}
 			if l.MoveCancelled {
 				x.printf("%s\n", moveCancelled)
 			}
@@ -1147,7 +1190,11 @@ func (x *invocation) loginPrompt(l management.Login, pasteHow string) {
 		return
 	}
 	if p.Message != "" {
-		if stderrIsTerminal(x.stderr) {
+		if screenOf(x.stderr, x.getenv).drawn() {
+			for _, l := range strings.Split(strings.TrimRight(p.Message, "\n"), "\n") {
+				x.eprintf("%s\n", x.errCell(l))
+			}
+		} else if stderrIsTerminal(x.stderr) {
 			_ = writeEscaped(x.stderr, []byte(p.Message+"\n"))
 		} else {
 			x.eprintf("%s\n", p.Message)
@@ -1158,6 +1205,9 @@ func (x *invocation) loginPrompt(l management.Login, pasteHow string) {
 	}
 	if u := promptURL(p); u != "" {
 		x.eprintf("open: %s\n", x.errCell(u))
+	}
+	if p.Kind == protocol.PromptBrowser && len(p.Inputs) > 0 && l.FromThisComputer && x.prompts() && x.overSSH() {
+		x.eprintf("Open it in the browser of the computer you sit at. The page you end on will not load there: copy its whole address from the address bar and paste it here.\n")
 	}
 	if p.Kind == protocol.PromptBrowser && len(p.Inputs) > 0 && !l.FromThisComputer && pasteHow != "" {
 		x.eprintf("pluxy runs on another computer, so the page your browser ends on after you sign in will not load. Copy that page's whole address from the address bar %s\n", x.errCell(pasteHow))
@@ -1211,7 +1261,7 @@ func (x *invocation) startInputs(fields []protocol.LoginInput, in signInInputs, 
 			return nil, false, err
 		}
 		if x.prompts() {
-			x.eprintf("%s: ", x.errCell(fieldName(f)))
+			x.askField(f)
 		}
 		value := newInputValue(f)
 		var text string
@@ -1301,6 +1351,23 @@ func fieldName(f protocol.LoginInput) string {
 		return f.Label
 	}
 	return f.Name
+}
+
+func (x *invocation) askField(f protocol.LoginInput) {
+	name := fieldName(f)
+	if screenOf(x.stderr, x.getenv).drawn() {
+		short, help := promptWords(name)
+		if help != "" {
+			x.eprintf("%s\n", x.errCell(help))
+		}
+		name = short
+	}
+	x.eprintf("%s: ", x.errCell(name))
+}
+
+func promptWords(label string) (short, help string) {
+	short, help, _ = strings.Cut(label, ". ")
+	return strings.TrimSuffix(short, "."), help
 }
 
 func inputHint(f protocol.LoginInput) string {
