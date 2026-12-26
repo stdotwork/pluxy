@@ -171,13 +171,19 @@ export function useRunning(active: boolean): { requests: ActiveRequest[]; reload
   return { requests: active ? running : [], reload: loadAfter };
 }
 
-export function useInView(el: HTMLElement | null): boolean {
+export function useInView(el: HTMLElement | null): () => boolean {
+  const watched = useRef<{ el: HTMLElement | null; seen?: boolean }>({ el });
+  if (watched.current.el !== el) watched.current = { el };
   const [, setSeen] = useState(true);
   useEffect(() => {
     if (!el || typeof IntersectionObserver === "undefined") return;
-    const watch = new IntersectionObserver((entries) => setSeen(entries.at(-1)?.isIntersecting ?? true));
+    const watch = new IntersectionObserver((entries) => {
+      const seen = entries.at(-1)?.isIntersecting ?? true;
+      watched.current = { el, seen };
+      setSeen(seen);
+    });
     watch.observe(el);
     return () => watch.disconnect();
   }, [el]);
-  return isInView(el);
+  return () => watched.current.seen ?? isInView(watched.current.el);
 }

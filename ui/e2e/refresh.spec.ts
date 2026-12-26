@@ -79,7 +79,9 @@ test("R refreshes the page shown, not while typing, and not as part of G then R"
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Requests");
-  await expect(requestRows(page).or(page.locator('[data-part="state-pane"]')).first()).toBeVisible();
+  await expect(
+    requestRows(page).or(page.locator('[data-part="state-pane"]:not([data-kind="loading"])')).first(),
+  ).toBeVisible();
   let reads = 0;
   await page.route(/\/v0\/management\/usage\/events/, (route) => {
     reads++;

@@ -1168,11 +1168,11 @@
     }
 
     html[data-detail] .req-split-grid[data-open] > .req-list,
-    html[data-detail] :is(.req-top, .req-new):has(~ .req-split-grid[data-open]) {
+    html[data-detail] .activity[data-open] :is(.req-top, .req-new) {
       display: none;
     }
 
-    .activity:has(.req-split-grid[data-open]) > :not(.req-split, .notice) {
+    .activity[data-open] > :not(.req-split, .notice) {
       display: none;
     }
 
