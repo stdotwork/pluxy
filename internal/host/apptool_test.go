@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/testenv"
 	"github.com/stdotwork/pluxy/internal/toolenv"
 )
 
@@ -1176,7 +1177,8 @@ func TestAppToolRealPrograms(t *testing.T) {
 		t.Fatalf("coding-tools Cargo.toml not found at %s: %v", codingToolsDir, err)
 	}
 	targetDir := filepath.Join(codingToolsDir, "target")
-	buildCmd := exec.Command("cargo", "build", "--release", "--locked", "-p", "codex-setup", "-p", "claude-code")
+	profile := testenv.AddonProfile()
+	buildCmd := exec.Command("cargo", "build", "--profile", profile, "--locked", "-p", "codex-setup", "-p", "claude-code")
 	buildCmd.Dir = codingToolsDir
 	buildCmd.Env = append(os.Environ(), "CARGO_TARGET_DIR="+targetDir)
 	if out, err := buildCmd.CombinedOutput(); err != nil {
@@ -1215,7 +1217,7 @@ func TestAppToolRealPrograms(t *testing.T) {
 		if err := os.MkdirAll(filepath.Dir(dstProg), 0o700); err != nil {
 			t.Fatal(err)
 		}
-		srcProg := filepath.Join(targetDir, "release", binName+exeSuffix)
+		srcProg := filepath.Join(targetDir, profile, binName+exeSuffix)
 		progBytes, err := os.ReadFile(srcProg)
 		if err != nil {
 			t.Fatal(err)
