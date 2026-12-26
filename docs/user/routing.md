@@ -146,6 +146,10 @@ pluxy stops trying that account for this request.
   for up to 5 minutes if it happens again. Until it answers, pluxy uses it only for requests no other
   account can take. This comes before priority and the order of a fallback chain, so requests may go to
   a chain's next model meanwhile. It does not apply when you set `routing.transient_error_cooldown_ms`.
+- **No answer from a paid account**: the provider may still run the request and charge for it, so pluxy
+  never sends it to a second paid account. An account covered by a plan may still answer it. If none can,
+  the request fails with `paid_timeout`, and whether to send it again is up to you. API keys are paid
+  accounts, and so is a subscription with `spend_paid_usage` on unless pluxy can see room in its plan.
 - **No connection**, such as when your network drops: when a connection fails at once, the account
   rests for 2 seconds at a time and the provider is not paused, so requests work again soon after
   your network is back.

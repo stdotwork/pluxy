@@ -163,6 +163,7 @@ type search struct {
 	timedOut    map[string]int
 	last        *llm.Error
 	awaiting    map[string]targetKey
+	paidTimeout *llm.Error
 }
 
 func newSearch(c *call) *search {
@@ -201,7 +202,7 @@ type placed struct {
 
 func (s *search) placeOf(t target, now time.Time, failing *Account) placed {
 	c, r, a := s.c, s.c.r, t.a
-	if _, waiting := s.awaiting[a.ID]; waiting {
+	if _, waiting := s.awaiting[a.ID]; waiting || s.paidTimeout != nil && c.costs(t) {
 		return placed{}
 	}
 	key, failures := a.upstreamKey(), 0
@@ -255,7 +256,11 @@ func (s *search) movesOnFrom(t target) bool {
 		return cools && u.a.endpoint() == t.a.endpoint()
 	}
 	other, preferred, preferBusy := false, false, false
+	costs := c.costs(t)
 	for _, u := range c.capable {
+		if costs && c.costs(u) {
+			continue
+		}
 		switch p := s.placeOf(u, now, t.a); {
 		case p.place == placeBusy:
 			preferBusy = preferBusy || p.prefer && p.until.IsZero()
@@ -445,6 +450,9 @@ func (s *search) attempt(t target) *llm.Event {
 			delete(s.counted, a.ID)
 		}
 		return nil
+	}
+	if c.sent && last.IsTimeout() && c.costs(t) {
+		s.paidTimeout = last
 	}
 	if c.req.Once && c.sent && MayHaveRun(last) {
 		return &ev

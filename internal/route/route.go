@@ -170,6 +170,7 @@ type Request struct {
 	Only          string
 	EveryKind     bool
 	ReadOnly      bool
+	Free          bool
 	Once          bool
 	Attempt       AttemptFunc
 	Attempting    func(Attempt)
@@ -607,6 +608,7 @@ func (c *call) route() llm.Event {
 		ev = s.start()
 	}
 	if c.cur == nil {
+		ev = s.leftToThePerson(ev)
 		c.virtualEnded(ev.Error)
 	}
 	if ev.Type == llm.EventError && c.cur == nil {

@@ -132,7 +132,7 @@ func rateLimited(retryAfter time.Duration) script {
 func accts(ids ...string) []Account {
 	out := make([]Account, len(ids))
 	for i, id := range ids {
-		out[i] = Account{ID: id}
+		out[i] = Account{ID: id, Kind: protocol.CredentialOAuth}
 	}
 	return out
 }

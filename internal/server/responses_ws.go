@@ -266,7 +266,7 @@ func (s *wsSocket) sendError(e *llm.Error) error {
 		m["headers"] = h
 	} else if h := retryableReset(e); h != nil {
 		m["headers"] = h
-	} else if s.quotaStops(e) || e.ProviderCode == llm.ProviderConnectionLost {
+	} else if s.quotaStops(e) || route.PaidTwiceIfRetried(e) {
 		m["headers"] = map[string]string{"X-Should-Retry": "false"}
 	} else if !e.QuotaResetsAt.IsZero() && e.RetryAfterMS > 0 {
 		m["headers"] = map[string]string{"Retry-After": retryAfter(e.RetryAfterMS)}
