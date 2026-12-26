@@ -174,9 +174,12 @@ impl Seen {
             told("failing", "#/", failing.unwrap_or_default(), |n| {
                 format!("{n} providers are not answering")
             }),
-            told("signed-out", "#/accounts", needs.unwrap_or_default(), |n| {
-                format!("{n} accounts are signed out")
-            }),
+            told(
+                "signed-out",
+                "#/accounts?show=needs",
+                needs.unwrap_or_default(),
+                |n| format!("{n} accounts are signed out"),
+            ),
             asking,
         ]
         .into_iter()

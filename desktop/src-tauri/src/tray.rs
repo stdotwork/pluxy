@@ -22,6 +22,7 @@ const LIVE_WITHIN: Duration = Duration::from_secs(10);
 #[derive(Default)]
 pub(crate) struct Tray {
     status: Mutex<Option<MenuItem<Wry>>>,
+    reload: Mutex<Option<MenuItem<Wry>>>,
     core_actions: Mutex<Vec<MenuItem<Wry>>>,
     core_group: Mutex<CoreGroup>,
     quit_item: Mutex<Option<MenuItem<Wry>>>,
@@ -140,10 +141,14 @@ fn presentation(v: &View, busy: bool) -> (String, [bool; 3]) {
     )
 }
 
-pub(crate) fn show(app: &AppHandle, v: View) {
+fn refresh_live(app: &AppHandle) {
     if let Some(wake) = app.state::<App>().tray.wake.lock().unwrap().as_ref() {
         let _ = wake.send(());
     }
+}
+
+pub(crate) fn show(app: &AppHandle, v: View) {
+    refresh_live(app);
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         let st = handle.state::<App>();
@@ -353,6 +358,9 @@ fn apply(app: &AppHandle, shown: &Shown) {
             let _ = item.set_enabled(enabled[i]);
         }
     }
+    if let Some(reload) = st.tray.reload.lock().unwrap().as_ref() {
+        let _ = reload.set_enabled(v.signed_in);
+    }
     let quit = st.tray.quit_item.lock().unwrap();
     if let Some(item) = quit.as_ref() {
         let _ = item.set_text(quit_text(v));
@@ -415,7 +423,9 @@ fn refused(action: &str, mode: Option<Mode>, reason: &str) {
 }
 
 pub(crate) fn item_acts(id: &str, quitting: bool) -> bool {
-    !quitting || !(matches!(id, "open" | "needs" | "asking" | "quit") || id.starts_with("launch:"))
+    !quitting
+        || !(matches!(id, "open" | "refresh" | "needs" | "asking" | "quit")
+            || id.starts_with("launch:"))
 }
 
 pub(crate) fn usable(app: &AppHandle) -> Result<(), String> {
@@ -509,6 +519,7 @@ fn try_build(app: &AppHandle, panel: Panel) -> tauri::Result<()> {
         true,
         None::<&str>,
     )?;
+    let reload = MenuItem::with_id(app, "refresh", "Refresh now", false, None::<&str>)?;
     let quit_item =
         MenuItem::with_id(app, "quit", quit_text(&View::default()), true, None::<&str>)?;
     let [above_open, above_core, above_quit] = [
@@ -528,9 +539,19 @@ fn try_build(app: &AppHandle, panel: Panel) -> tauri::Result<()> {
         )
     });
     let (start, stop, restart) = (start?, stop?, restart?);
-    let menu = Menu::with_items(app, &[&status, &above_open, &open, &above_quit, &quit_item])?;
+    let menu = Menu::with_items(
+        app,
+        &[
+            &status,
+            &reload,
+            &above_open,
+            &open,
+            &above_quit,
+            &quit_item,
+        ],
+    )?;
     #[cfg(native_stack)]
-    menu.insert(&launches, 3)?;
+    menu.insert(&launches, 4)?;
     let tray = TrayIconBuilder::with_id(TRAY_ID).tooltip(DISPLAY_NAME);
     #[cfg(target_os = "linux")]
     let tray = tray.title(DISPLAY_NAME);
@@ -564,6 +585,7 @@ fn try_build(app: &AppHandle, panel: Panel) -> tauri::Result<()> {
         line: Some(above_core),
         shown: false,
     };
+    *st.tray.reload.lock().unwrap() = Some(reload);
     *st.tray.status.lock().unwrap() = Some(status);
     *st.tray.core_actions.lock().unwrap() = vec![start, stop, restart];
     *st.tray.quit_item.lock().unwrap() = Some(quit_item);
@@ -581,8 +603,9 @@ fn menu(app: &AppHandle, id: &str) {
         "open" => {
             let _ = open_window(app);
         }
+        "refresh" => refresh_live(app),
         "needs" => {
-            let _ = open_window_at(app, "#/accounts");
+            let _ = open_window_at(app, "#/accounts?show=needs");
         }
         "asking" => {
             let _ = open_window_at(app, "#/devices");
