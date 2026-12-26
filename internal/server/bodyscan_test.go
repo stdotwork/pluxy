@@ -42,6 +42,8 @@ func namedResourcesByWholeBodySearch(format string, body []byte) []binding {
 	switch {
 	case format == llm.FormatOpenAIChat:
 		ids = chatFileIDs(body)
+	case format == llm.FormatAnthropicMessages:
+		ids = messagesFileIDs(body)
 	case responses:
 		ids = responsesFileIDs(body)
 	}

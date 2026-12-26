@@ -78,6 +78,8 @@ func (a *Account) weight() int {
 	return max(*a.Weight, 0)
 }
 
+func (a Account) CredentialKind() string { return a.kind() }
+
 func (a *Account) kind() string {
 	if a.Kind == "" && a.Credential != nil {
 		return a.Credential.Kind

@@ -37,7 +37,7 @@ func declarationsError(info protocol.Info) error {
 			}
 		}
 	}
-	for name, list := range map[string][]string{"model_lists": info.ModelLists, "endpoint_formats": info.EndpointFormats} {
+	for name, list := range map[string][]string{"model_lists": info.ModelLists, "endpoint_formats": info.EndpointFormats, "key_endpoint_formats": info.KeyEndpointFormats} {
 		seen := map[string]bool{}
 		for _, l := range list {
 			if l == "" || seen[l] {

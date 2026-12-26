@@ -173,6 +173,7 @@ A provider also declares what core would otherwise have to know about it by its 
 | `catalogue` | Where core finds the context lengths, output limits and prices of the provider's models in [models.dev](https://models.dev/api.json). `providers` lists its provider keys, searched in order. `when`, a list of `{"setting", "providers"}`, replaces them for an account whose settings hold that member. `any: true` searches every provider, without prices |
 | `payload_channel` | The name [payload rules](#payload-rules) match the provider by. Default: the part of the ID after its last `/`. `gemini` also says the accounts serve the Gemini API itself: only they get `gemini.rest` and `gemini.interactions` calls, and Gemini requests that name a cache, file or interaction |
 | `endpoint_formats` | The `native.format` names of the [endpoint](#endpoint) calls the provider serves. A provider that lists none is sent every endpoint call |
+| `key_endpoint_formats` | Those of `endpoint_formats` that only an account with an API key serves (minor version 76). Core sends such a call past the provider's sign-ins, and tells a client with no key account to add one |
 | `model_lists` | The formats of client model lists the provider writes, such as [`codex.models`](#codexmodels) |
 | `keeps_lite_output` | A Codex client in Responses-lite mode gets the output of a turn's final event as the provider sent it. Otherwise core fills an empty `output` from the finished items |
 | `headers_with_reply` | The upstream may send its response headers only with the first part of a streamed reply, after the model has thought. Core then waits longer for them before it tries another account ([Timeouts](#timeouts)) |
@@ -704,6 +705,7 @@ endpoint.
 | `openai.audio.transcriptions`, `openai.audio.translations` | `POST /v1/audio/transcriptions`, `/v1/audio/translations` | An upload in [JSON form](#uploads-in-json-form). The upstream's JSON, text or event stream |
 | `openai.embeddings` | `POST /v1/embeddings` | An Embeddings request. One JSON object |
 | `openai.rest` | OpenAI's files, uploads, batches, stored responses and videos | Built by core ([OpenAI resources](#openai-resources)) |
+| `anthropic.rest` | Anthropic's files and message batches | Built by core, as `openai.rest` ([Anthropic resources](#anthropic-resources)) |
 | `gemini.embed_content`, `gemini.batch_embed_contents` | Gemini's `:embedContent`, `:batchEmbedContents` | Gemini's request and reply |
 | `gemini.interactions` | `POST /v1beta/interactions` | Gemini's request, with `model` empty when it names an agent. One JSON object, or server-sent events |
 | `gemini.rest` | Gemini's caches, files, batches, interactions and operations | Built by core ([Gemini resources](#gemini-resources)) |
@@ -733,7 +735,7 @@ endpoint.
 The pieces are the body's text, except in two cases, where they are the base64 of its bytes:
 
 - an `openai.audio.speech` reply that is not `text/event-stream`;
-- an `openai.rest` or `gemini.rest` reply whose `Content-Type` is neither JSON nor `text/*`.
+- an `openai.rest`, `anthropic.rest` or `gemini.rest` reply whose `Content-Type` is neither JSON nor `text/*`.
 
 `llm.EndpointBodyIsBase64` applies this rule.
 
@@ -771,6 +773,13 @@ An `openai.rest` body, which also carries a Responses request with `"background"
 `path` is what follows `/v1/`, with each ID one escaped segment, `query` the raw query string, and
 `body` the client's JSON or `null`. `raw` holds a body that is not JSON. Answer with the upstream's
 body, `Content-Type`, `status` and `Content-Disposition`.
+
+#### Anthropic resources
+
+An `anthropic.rest` body has the members of an `openai.rest` one, with `path` as `files/file_abc` or
+`messages/batches/msgbatch_abc/results`. The client's `anthropic-version` and `anthropic-beta` are in
+`native.headers`: they choose the shape of the reply. When every request of a new batch names one
+model, `request.model` has the account's name for it: put that in each request's `params.model`.
 
 #### Gemini resources
 
@@ -1440,7 +1449,7 @@ its own:
 
 ## Versioning
 
-The version is `major.minor`, now 0.75. The major version is in the handshake, and core and the
+The version is `major.minor`, now 0.76. The major version is in the handshake, and core and the
 program MUST share it: core refuses a program that speaks none of its own. Changes that keep every
 program working (new optional fields, operations, frames, event types and enum values) raise the
 minor version, so skip what you do not know.

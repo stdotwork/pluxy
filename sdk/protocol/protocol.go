@@ -28,7 +28,10 @@ const Version = 0
 // describe (Info.ProtocolMinor); core uses what a minor version adds only with an extension that
 // reports it. Minor 21 adds what a package is (title, summary, kind) to the manifest and registry
 // index, and changes no call.
-const Minor = 75
+const Minor = 76
+
+// KeyEndpointFormatsMinor is the minor version that adds Info.KeyEndpointFormats.
+const KeyEndpointFormatsMinor = 76
 
 // UploadMinor is the minor version that adds Reply.Upload to alive frames.
 const UploadMinor = 75
@@ -435,6 +438,9 @@ type Info struct {
 	// version 59), such as openai.images.generations: core sends an endpoint call only to
 	// accounts of extensions that list its format, or that list none.
 	EndpointFormats []string `json:"endpoint_formats,omitempty"`
+	// KeyEndpointFormats are those of EndpointFormats that only an account with an API key
+	// serves (minor version 76): core sends such a call past the provider's sign-ins.
+	KeyEndpointFormats []string `json:"key_endpoint_formats,omitempty"`
 }
 
 // CredentialShape is what a provider declares about its credentials (minor version 54).

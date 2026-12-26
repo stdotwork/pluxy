@@ -24,8 +24,11 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 	if call.Request.Native != nil {
 		format = call.Request.Native.Format
 	}
-	if format == llm.FormatOpenAIResponsesCompact {
+	switch format {
+	case llm.FormatOpenAIResponsesCompact:
 		return compact(ctx, call, out)
+	case llm.FormatAnthropicREST:
+		return rest(ctx, call, out, out.BodyWriter())
 	}
 	return &llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true,
 		Message: fmt.Sprintf("the Claude extension does not serve %q", format)}

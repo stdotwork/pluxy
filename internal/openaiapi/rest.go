@@ -23,12 +23,12 @@ import (
 func ParseREST(call sdk.Call) (llm.OpenAIREST, error) {
 	var in llm.OpenAIREST
 	if json.Unmarshal(call.Request.Native.Body, &in) != nil {
-		return in, RESTRefused("the openai.rest call is not an OpenAIREST object")
+		return in, RESTRefused("the " + call.Request.Native.Format + " call is not an OpenAIREST object")
 	}
 	switch in.Method {
 	case http.MethodGet, http.MethodPost, http.MethodDelete:
 	default:
-		return in, RESTRefused("the openai.rest call's method must be GET, POST or DELETE")
+		return in, RESTRefused("the " + call.Request.Native.Format + " call's method must be GET, POST or DELETE")
 	}
 	return in, nil
 }
@@ -38,20 +38,9 @@ func CreatesResponse(in llm.OpenAIREST) bool {
 }
 
 func (u Upstream) REST(ctx context.Context, call sdk.Call, in llm.OpenAIREST, out Sender, bw io.WriteCloser) error {
-	target, err := restURL(u.BaseURL, in.Path, in.Query)
+	req, err := RESTRequest(ctx, u.BaseURL, in, call.Request.Model)
 	if err != nil {
 		return err
-	}
-	body, contentType, err := restBody(in, call.Request.Model)
-	if err != nil {
-		return err
-	}
-	req, err := http.NewRequestWithContext(ctx, in.Method, target, body)
-	if err != nil {
-		return &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
-	}
-	if contentType != "" {
-		req.Header.Set("Content-Type", contentType)
 	}
 	if call.Request.Stream {
 		req.Header.Set("Accept", "text/event-stream")
@@ -67,13 +56,35 @@ func (u Upstream) REST(ctx context.Context, call sdk.Call, in llm.OpenAIREST, ou
 		if CreatesResponse(in) {
 			StoredNotHere(e, nil, PreviousResponseID(in.Body))
 		}
-		return restNotHere(e, in.Path)
+		return RESTNotHere(e, in.Path)
 	}
+	return RelayREST(ctx, resp, call.Request.Native.Format, out, bw)
+}
+
+func RESTRequest(ctx context.Context, baseURL string, in llm.OpenAIREST, model string) (*http.Request, error) {
+	target, err := restURL(baseURL, in.Path, in.Query)
+	if err != nil {
+		return nil, err
+	}
+	body, contentType, err := restBody(in, model)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, in.Method, target, body)
+	if err != nil {
+		return nil, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	return req, nil
+}
+
+func RelayREST(ctx context.Context, resp *http.Response, format string, out Sender, bw io.WriteCloser) error {
 	replyType := resp.Header.Get("Content-Type")
 	if replyType == "" {
 		replyType = "application/octet-stream"
 	}
-	format := call.Request.Native.Format
 	if err := out.StartReply(format, endpointReply(resp, replyType)); err != nil {
 		return err
 	}
@@ -110,14 +121,14 @@ func restURL(baseURL, p, query string) (string, error) {
 		return "", &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
 	}
 	if p == "" || strings.HasPrefix(p, "/") || strings.ContainsAny(p, "?#") {
-		return "", RESTRefused("the openai.rest call's path is empty, absolute, or holds a query")
+		return "", RESTRefused("the call's path is empty, absolute, or holds a query")
 	}
 	u, err := url.Parse(base.String() + "/" + p)
 	if err != nil || u.Scheme != base.Scheme || u.Host != base.Host {
-		return "", RESTRefused("the openai.rest call's path is not a path under base_url")
+		return "", RESTRefused("the call's path is not a path under base_url")
 	}
 	if !strings.HasPrefix(path.Clean(strings.ReplaceAll(u.Path, `\`, "/")), base.Path+"/") {
-		return "", RESTRefused("the openai.rest call's path leaves base_url")
+		return "", RESTRefused("the call's path leaves base_url")
 	}
 	u.RawQuery = query
 	return u.String(), nil
@@ -127,7 +138,7 @@ func restBody(in llm.OpenAIREST, model string) (io.Reader, string, error) {
 	if in.Raw != nil {
 		data, err := base64.StdEncoding.DecodeString(in.Raw.Data)
 		if err != nil || strings.TrimSpace(in.Raw.ContentType) == "" {
-			return nil, "", RESTRefused("the openai.rest call's raw body needs its content type and base64 data")
+			return nil, "", RESTRefused("the call's raw body needs its content type and base64 data")
 		}
 		return bytes.NewReader(withFormModel(data, in.Raw.ContentType, model)), in.Raw.ContentType, nil
 	}
@@ -193,7 +204,7 @@ func withFormModel(data []byte, contentType, model string) []byte {
 	return out.Bytes()
 }
 
-func restNotHere(e *llm.Error, p string) *llm.Error {
+func RESTNotHere(e *llm.Error, p string) *llm.Error {
 	modelRefusal := e.Code == llm.CodeNotFound && e.Retryable
 	if e.Status == http.StatusNotFound && !modelRefusal || e.Status == http.StatusMethodNotAllowed && !namesResource(p) {
 		e.Code, e.Scope, e.Retryable = llm.CodeUnsupported, llm.ScopeCredential, true
@@ -202,6 +213,7 @@ func restNotHere(e *llm.Error, p string) *llm.Error {
 }
 
 var resourceActions = map[string][]string{
+	"messages":  {"batches"},
 	"responses": {"compact", "input_tokens"},
 	"videos":    {"generations", "edits", "extensions", "characters"},
 }

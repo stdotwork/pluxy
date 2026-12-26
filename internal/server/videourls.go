@@ -16,7 +16,10 @@ type urlSpan struct {
 }
 
 func videoURLsAtCore(body []byte, base string) []byte {
-	spans := videoObjectURLs(nil, body, 0, base, true)
+	return withURLs(body, videoObjectURLs(nil, body, 0, base, true))
+}
+
+func withURLs(body []byte, spans []urlSpan) []byte {
 	if len(spans) == 0 {
 		return body
 	}

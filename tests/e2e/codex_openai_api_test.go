@@ -24,6 +24,11 @@ func TestCodexAPIKeyServesEmbeddingsAudioAndFiles(t *testing.T) {
 		"extension": map[string]any{
 			"manifest": filepath.Join(binDir, "codex", "pluxy-extension.json"),
 			"accounts": []any{map[string]any{
+				"id":         "subscription",
+				"priority":   10,
+				"settings":   map[string]any{"base_url": srv.URL},
+				"credential": map[string]any{"kind": "oauth", "access_token": srv.IssueToken("text")},
+			}, map[string]any{
 				"id":         "openai-key",
 				"settings":   map[string]any{"base_url": srv.URL},
 				"credential": map[string]any{"kind": "api_key", "api_key": key},

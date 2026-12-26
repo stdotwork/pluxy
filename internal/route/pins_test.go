@@ -308,7 +308,7 @@ func TestSessionPinIsSetAsideForARequestItsAccountsProviderCannotTake(t *testing
 	h := newHarness(t, Config{Strategy: StrategyFillFirst}, extAccts("a", "x", "b", "y")...)
 	h.r.PinSession("s1", "b")
 	req := sessionReq("m", "s1")
-	req.Extensions = func(ext string) bool { return ext != "y" }
+	req.Serves = func(ext, _ string) bool { return ext != "y" }
 	req.Only = "only provider x takes it"
 	if whys, last := h.whys(req); last.Type != llm.EventFinish || len(whys) != 1 || whys[0] == "a:"+WhyPinned || !strings.HasPrefix(whys[0], "a:") {
 		t.Errorf("attempts %v, last %+v; want a, not pinned, served", whys, last)

@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,6 +23,7 @@ import (
 )
 
 type restRoute struct {
+	format       string
 	method       string
 	path         string
 	lookup       string
@@ -29,6 +32,8 @@ type restRoute struct {
 	refusal      string
 	videoURLs    bool
 	createsVideo bool
+	modelOf      func(fields jsonObject) string
+	replyURLs    func(body []byte, base string) []byte
 }
 
 var openAIRESTRoutes = []restRoute{
@@ -64,12 +69,20 @@ func (rt restRoute) pattern() string {
 }
 
 func (rt restRoute) endpoint(bindings *resources.Store) endpoint {
-	return endpoint{format: llm.FormatOpenAIREST, modelOptional: true, lookup: rt.lookup, binds: rt.binds, bindings: bindings, videoURLs: rt.videoURLs}
+	ep := endpoint{format: cmp.Or(rt.format, llm.FormatOpenAIREST), modelOptional: true, lookup: rt.lookup, binds: rt.binds, bindings: bindings, replyURLs: rt.replyURLs,
+		listed: slices.Contains([]string{"files", "uploads", "batches", "messages/batches"}, rt.path)}
+	if rt.videoURLs {
+		ep.replyURLs = videoURLsAtCore
+	}
+	if rt.format == llm.FormatAnthropicREST {
+		ep.errorBody, ep.headers = messagesFormat.errorBody, anthropicRESTHeaders
+	}
+	return ep
 }
 
 func serveOpenAIREST(w http.ResponseWriter, r *http.Request, g *Generation, rt restRoute, ep endpoint) {
 	arrived := time.Now()
-	f := clientFormat{}
+	f := clientFormat{errorBody: ep.errorBody}
 	if g.Endpoint == nil {
 		f.writeError(w, &llm.Error{Code: llm.CodeNotFound, Status: http.StatusNotFound, Message: "this endpoint is not served"})
 		return
@@ -121,7 +134,7 @@ func backgroundRequested(body []byte) bool {
 }
 
 func routeOpenAIREST(w http.ResponseWriter, r *http.Request, g *Generation, rt restRoute, ep endpoint, in restRequest) {
-	f := clientFormat{}
+	f := clientFormat{errorBody: ep.errorBody}
 	path, id, body, arrived := in.path, in.id, in.body, in.arrived
 	var e *llm.Error
 	call := llm.OpenAIREST{Method: r.Method, Path: path, Query: r.URL.RawQuery, Body: json.RawMessage("null")}
@@ -141,6 +154,9 @@ func routeOpenAIREST(w http.ResponseWriter, r *http.Request, g *Generation, rt r
 		call.Body = body
 		fields = readObject(body)
 		model = fields.text("model")
+		if rt.modelOf != nil {
+			model = rt.modelOf(fields)
+		}
 		if rt.pinBy != nil {
 			pin = rt.pinBy(body)
 		}
@@ -155,7 +171,7 @@ func routeOpenAIREST(w http.ResponseWriter, r *http.Request, g *Generation, rt r
 		return
 	}
 	if g.Contributions != nil {
-		if r, raw, e = g.bodyPhase(r, contrib.EntryEndpoint, llm.FormatOpenAIREST, raw); e != nil {
+		if r, raw, e = g.bodyPhase(r, contrib.EntryEndpoint, ep.format, raw); e != nil {
 			f.writeError(w, e)
 			return
 		}
@@ -315,7 +331,7 @@ func namedResources(format string, body []byte) []binding {
 	case llm.FormatXAIVideosEdits, llm.FormatXAIVideosExtensions:
 		return continuedVideo(body)
 	}
-	if format != llm.FormatOpenAIChat && !isResponsesFormat(format) {
+	if format != llm.FormatOpenAIChat && format != llm.FormatAnthropicMessages && !isResponsesFormat(format) {
 		return nil
 	}
 	var refs []binding
@@ -326,8 +342,11 @@ func namedResources(format string, body []byte) []binding {
 		return refs
 	}
 	fileIDs := responsesFileIDs
-	if format == llm.FormatOpenAIChat {
+	switch format {
+	case llm.FormatOpenAIChat:
 		fileIDs = chatFileIDs
+	case llm.FormatAnthropicMessages:
+		fileIDs = messagesFileIDs
 	}
 	for _, id := range fileIDs(body) {
 		refs = append(refs, binding{kind: kindFile, id: id})

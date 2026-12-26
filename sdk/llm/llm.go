@@ -233,10 +233,14 @@ const (
 	// or whose host does not offer the resource, answers a retryable, credential-scoped
 	// unsupported error with the upstream's status (404 or 405).
 	FormatOpenAIREST = "openai.rest"
+	// FormatAnthropicREST is a call on one of Anthropic's account-bound resources (files and
+	// message batches): as FormatOpenAIREST, with an OpenAIREST body. When every request of a new
+	// batch names one model, the call's model is the account's name for it.
+	FormatAnthropicREST = "anthropic.rest"
 )
 
-// OpenAIREST is the body of an openai.rest call: the client's request on one of OpenAI's
-// account-bound resources, to send to the account's base URL.
+// OpenAIREST is the body of an openai.rest or anthropic.rest call: the client's request on one of
+// the API's account-bound resources, to send to the account's base URL.
 type OpenAIREST struct {
 	// Method is the client's HTTP method: GET, POST or DELETE.
 	Method string `json:"method"`
@@ -259,12 +263,12 @@ type OpenAIRESTRaw struct {
 
 // EndpointBodyIsBase64 reports whether the body pieces of an endpoint reply of this format and
 // content type are base64 of the body's bytes rather than its text: openai.audio.speech's audio,
-// and an openai.rest or gemini.rest reply that is neither JSON nor text.
+// and an openai.rest, anthropic.rest or gemini.rest reply that is neither JSON nor text.
 func EndpointBodyIsBase64(format, contentType string) bool {
 	switch format {
 	case FormatOpenAIAudioSpeech:
 		return !wirecase.IsEventStream(contentType)
-	case FormatOpenAIREST, FormatGeminiREST:
+	case FormatOpenAIREST, FormatAnthropicREST, FormatGeminiREST:
 		return !wirecase.IsJSON(contentType) && !wirecase.HasTopType(contentType, "text")
 	}
 	return false

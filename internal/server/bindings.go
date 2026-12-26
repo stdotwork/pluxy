@@ -26,6 +26,7 @@ const (
 	kindBatch    = "batch"
 	kindResponse = "response"
 	kindVideo    = "video"
+	kindHome     = "home"
 
 	geminiKindPrefix = "gemini."
 	kindGeminiFile   = geminiKindPrefix + "files"
@@ -44,6 +45,7 @@ var resourceLifetimes = map[string]time.Duration{
 	kindBatch:      storedThirtyDays,
 	kindResponse:   storedThirtyDays,
 	kindVideo:      videoJobLifetime,
+	kindHome:       storedThirtyDays,
 	kindGeminiFile: googleFileLifetime,
 }
 
@@ -70,6 +72,24 @@ func soleOwner(store *resources.Store, refs []binding) (resources.Owner, bool) {
 	return owner, found
 }
 
+func (g *Generation) keepToKeys(rr *route.Request, format string, named []binding) {
+	stored := map[string]string{llm.FormatAnthropicMessages: llm.FormatAnthropicREST, llm.FormatOpenAIChat: llm.FormatOpenAIREST, llm.FormatOpenAIResponses: llm.FormatOpenAIREST}[format]
+	if stored == "" || !slices.ContainsFunc(named, func(b binding) bool { return b.kind == kindFile }) {
+		return
+	}
+	also := rr.Serves
+	keyOnly := func(extension, kind string) bool {
+		return kind != "" && kind != protocol.CredentialAPIKey && slices.Contains(g.info(extension).KeyEndpointFormats, stored)
+	}
+	if !slices.ContainsFunc(g.Router.Accounts(), func(a route.Account) bool { return keyOnly(a.Extension, a.CredentialKind()) }) {
+		return
+	}
+	rr.Serves = func(extension, kind string) bool {
+		return (also == nil || also(extension, kind)) && !keyOnly(extension, kind)
+	}
+	rr.Only = cmp.Or(rr.Only, "it names an uploaded file, which only an API key account can read. Add an API key account in pluxy, or send the file in the request")
+}
+
 func (g *Generation) keepToHolders(rr *route.Request, refs []binding) {
 	if i := slices.IndexFunc(refs, func(b binding) bool { return strings.HasPrefix(b.kind, geminiKindPrefix) }); i >= 0 {
 		g.keepToGemini(rr, refs[i].id)
@@ -77,13 +97,14 @@ func (g *Generation) keepToHolders(rr *route.Request, refs []binding) {
 }
 
 func (g *Generation) keepToServers(rr *route.Request, format string) (onlyOthersServe bool) {
-	also := rr.Extensions
-	serves := func(extension string) bool {
-		formats := g.info(extension).EndpointFormats
-		return len(formats) == 0 || slices.Contains(formats, format)
+	also := rr.Serves
+	serves := func(extension, kind string) bool {
+		info := g.info(extension)
+		return (len(info.EndpointFormats) == 0 || slices.Contains(info.EndpointFormats, format)) &&
+			(kind == "" || kind == protocol.CredentialAPIKey || !slices.Contains(info.KeyEndpointFormats, format))
 	}
-	rr.Extensions = func(extension string) bool {
-		return (also == nil || also(extension)) && serves(extension)
+	rr.Serves = func(extension, kind string) bool {
+		return (also == nil || also(extension, kind)) && serves(extension, kind)
 	}
 	model := rr.LLM.Model
 	mayServe := func(a route.Account) bool {
@@ -93,15 +114,20 @@ func (g *Generation) keepToServers(rr *route.Request, format string) (onlyOthers
 		return false
 	}
 	accounts := g.Router.Accounts()
-	others := slices.ContainsFunc(accounts, func(a route.Account) bool { return !serves(a.Extension) && mayServe(a) })
+	others := slices.ContainsFunc(accounts, func(a route.Account) bool { return !serves(a.Extension, a.CredentialKind()) && mayServe(a) })
 	if rr.Only == "" && others {
 		rr.Only = "only an account whose extension serves " + format + " can serve it"
+		if slices.ContainsFunc(accounts, func(a route.Account) bool {
+			return !serves(a.Extension, a.CredentialKind()) && serves(a.Extension, protocol.CredentialAPIKey)
+		}) {
+			rr.Only = "a subscription does not include this, only an API key does. Add an API key account in pluxy"
+		}
 	}
-	return others && !slices.ContainsFunc(accounts, func(a route.Account) bool { return serves(a.Extension) && mayServe(a) })
+	return others && !slices.ContainsFunc(accounts, func(a route.Account) bool { return serves(a.Extension, a.CredentialKind()) && mayServe(a) })
 }
 
 func (g *Generation) keepToGemini(rr *route.Request, uses string) {
-	rr.Extensions = func(extension string) bool {
+	rr.Serves = func(extension, _ string) bool {
 		return host.PayloadChannel(g.info(extension), extension) == geminiChannel
 	}
 	rr.Only = "only an account that serves the Gemini API can serve it"

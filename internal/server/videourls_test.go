@@ -175,12 +175,13 @@ func TestVideoURLsAtCoreLeaveWhatTheyCannotNameAlone(t *testing.T) {
 
 func TestVideoRepliesPastTheLimitPassUnchanged(t *testing.T) {
 	t.Parallel()
-	b := newReplyBody("", "http://core.test/v1", "application/json")
+	atTest := func(body []byte) []byte { return videoURLsAtCore(body, "http://core.test/v1") }
+	b := newReplyBody("", atTest, "application/json")
 	head, tail := `{"id":"x","polling_url":"https://h.example/videos/x","pad":"`+strings.Repeat("a", replyLimit), `"}`
 	if got := string(b.add([]byte(head))) + string(b.add([]byte(tail))) + string(b.rest()); got != head+tail {
 		t.Errorf("%d bytes came out changed, want the %d that went in", len(got), len(head+tail))
 	}
-	if newReplyBody("", "http://core.test/v1", "text/event-stream") != nil || newReplyBody("", "http://core.test/v1", "video/mp4") != nil {
+	if newReplyBody("", atTest, "text/event-stream") != nil || newReplyBody("", atTest, "video/mp4") != nil {
 		t.Errorf("a stream or a binary body is held for URLs")
 	}
 }

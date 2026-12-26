@@ -166,7 +166,7 @@ type Request struct {
 	Endpoint      bool
 	Count         bool
 	AnyModel      bool
-	Extensions    func(extension string) bool
+	Serves        func(extension, kind string) bool
 	Only          string
 	EveryKind     bool
 	ReadOnly      bool
@@ -175,6 +175,10 @@ type Request struct {
 	Attempting    func(Attempt)
 	Waiting       func()
 	AttemptFailed func(llm.Tried)
+}
+
+func (r *Request) takes(a *Account) bool {
+	return r.Serves == nil || r.Serves(a.Extension, a.kind())
 }
 
 type Attempt struct {

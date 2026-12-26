@@ -75,6 +75,8 @@ type Server struct {
 	apiKeys  map[string]bool
 	requests []Request
 	renewals int
+	files    []*storedFile
+	batches  []*storedBatch
 	listings int
 	oauth    []Request
 	tokens   []http.Header
@@ -204,6 +206,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.models(w, r)
 	case strings.HasSuffix(p, "/v1/messages") && r.Method == http.MethodPost:
 		s.messages(w, r, strings.TrimSuffix(p, "/v1/messages"))
+	case p == "/v1/files" || strings.HasPrefix(p, "/v1/files/"):
+		s.storedFiles(w, r, strings.TrimPrefix(p, "/v1/files"))
+	case p == "/v1/messages/batches" || strings.HasPrefix(p, "/v1/messages/batches/"):
+		s.messageBatches(w, r, strings.TrimPrefix(p, "/v1/messages/batches"))
 	default:
 		apiError(w, http.StatusNotFound, "not_found_error", "no such endpoint: "+p)
 	}
@@ -317,9 +323,14 @@ func (s *Server) messages(w http.ResponseWriter, r *http.Request, prefix string)
 		subscription = s.access[bearer] && strings.Contains(r.Header.Get("Anthropic-Beta"), "oauth-2025-04-20")
 		ok = ok || subscription
 	}
+	missing := s.missingFileLocked(r.Header.Get("X-Api-Key"), body)
 	s.mu.Unlock()
 	if !ok {
 		apiError(w, http.StatusUnauthorized, "authentication_error", "invalid credential")
+		return
+	}
+	if missing != "" {
+		apiError(w, http.StatusNotFound, "not_found_error", "File `"+missing+"` not found.")
 		return
 	}
 	if s.ClaudeCodeOnly && subscription && firstSystemText(body) != ClaudeCodeSystem {

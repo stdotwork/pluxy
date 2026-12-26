@@ -9,6 +9,8 @@ import (
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
+var openAIAPIFormats = []string{llm.FormatOpenAIEmbeddings, llm.FormatOpenAIAudioSpeech, llm.FormatOpenAIAudioTranscriptions, llm.FormatOpenAIAudioTranslations, llm.FormatOpenAIREST}
+
 func openAIAPI(ctx context.Context, call sdk.Call, out openaiapi.BodyOut) error {
 	ctx, s, a, err := accountFor(ctx, call.Account)
 	if err != nil {

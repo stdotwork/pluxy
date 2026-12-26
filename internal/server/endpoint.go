@@ -43,8 +43,9 @@ type endpoint struct {
 	binds         func(reply []byte) []binding
 	bindings      *resources.Store
 	geminiOnly    bool
-	videoURLs     bool
+	replyURLs     func(body []byte, base string) []byte
 	creates       bool
+	listed        bool
 }
 
 var compactEndpoint = endpoint{
@@ -300,8 +301,15 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 	if boundPin {
 		rr.Pin = bound.Account
 	}
+	home := []binding{{kind: kindHome, id: ep.format + " " + tenant(r)}}
+	atHome := ep.listed && rr.Pin == ""
+	if atHome {
+		if owner, ok := soleOwner(ep.bindings, home); ok {
+			rr.Prefer = owner.Account
+		}
+	}
 	var notHere, refused, failed atomic.Pointer[llm.Error]
-	rest := ep.lookup != "" || ep.continues || ep.format == llm.FormatOpenAIREST
+	rest := ep.lookup != "" || ep.continues || storesResources(ep.format)
 	findsOwner := rest || len(pin) > 0
 	isNotHere := notHereError
 	if !rest {
@@ -321,7 +329,7 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 	rr.AnyModel = ep.modelOptional || namesJob
 	rr.EveryKind = ep.lookup != "" || namesJob
 	rr.ReadOnly = ep.lookup != "" && r.Method == http.MethodGet
-	rr.Once = c.once || ep.format == llm.FormatOpenAIREST && notIdempotent(r.Method)
+	rr.Once = c.once || storesResources(ep.format) && notIdempotent(r.Method)
 	var served atomic.Pointer[route.Attempt]
 	outcome := createOutcomeOf(r)
 	rr.Attempting = func(a route.Attempt) {
@@ -391,6 +399,9 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 				return
 			}
 			bindAll(ep.bindings, c.uses, owner)
+			if atHome {
+				bindAll(ep.bindings, home, owner)
+			}
 			if ep.binds != nil {
 				bindAll(ep.bindings, ep.binds(reply), owner)
 			}
@@ -400,18 +411,19 @@ func routeEndpoint(w http.ResponseWriter, r *http.Request, g *Generation, ep end
 	if g.Contributions != nil {
 		stream = g.replyPhase(r.Context(), r, contrib.EntryEndpoint, req.Model, stream)
 	}
-	videoBase := ""
-	if ep.videoURLs && r.Host != "" {
-		videoBase = clientOrigin(g.Config.trusted, r) + "/v1"
+	var atCore func([]byte) []byte
+	if ep.replyURLs != nil && r.Host != "" {
+		base := clientOrigin(g.Config.trusted, r) + "/v1"
+		atCore = func(body []byte) []byte { return ep.replyURLs(body, base) }
 	}
-	writeEndpointReplyFor(w, r, stream, ep, f, m, c.body, videoBase, &cannot, g.Config.TokenCountEstimateOn(), g.Config.Routing.ExplainOn())
+	writeEndpointReplyFor(w, r, stream, ep, f, m, c.body, atCore, &cannot, g.Config.TokenCountEstimateOn(), g.Config.Routing.ExplainOn())
 }
 
 func writeEndpointReply(w http.ResponseWriter, r *http.Request, stream Stream, format string, f clientFormat, m *meter, explain bool) {
-	writeEndpointReplyFor(w, r, stream, endpoint{format: format}, f, m, nil, "", nil, false, explain)
+	writeEndpointReplyFor(w, r, stream, endpoint{format: format}, f, m, nil, nil, nil, false, explain)
 }
 
-func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream, ep endpoint, f clientFormat, m *meter, body []byte, videoBase string, cannot *atomic.Bool, estimateOn, explain bool) {
+func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream, ep endpoint, f clientFormat, m *meter, body []byte, atCore func([]byte) []byte, cannot *atomic.Bool, estimateOn, explain bool) {
 	r, t := requestTrace(r)
 	defer stream.Close()
 	fail := func(e *llm.Error) {
@@ -458,7 +470,7 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 	}
 	logTranslation(r, ev.Response.Translation, nil)
 	sse := wirecase.IsEventStream(reply.ContentType)
-	comments := sse && !noBody && ep.format != llm.FormatGeminiInteractions && ep.format != llm.FormatGeminiREST && ep.format != llm.FormatOpenAIREST
+	comments := sse && !noBody && ep.format != llm.FormatGeminiInteractions && ep.format != llm.FormatGeminiREST && !storesResources(ep.format)
 	binary := llm.EndpointBodyIsBase64(ep.format, reply.ContentType)
 	var decoded base64Pieces
 	w.Header().Set("Content-Type", reply.ContentType)
@@ -473,7 +485,7 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 	if m != nil {
 		m.sent = status
 	}
-	renamed := newReplyBody(t.replyModel, videoBase, reply.ContentType)
+	renamed := newReplyBody(t.replyModel, atCore, reply.ContentType)
 	rc := http.NewResponseController(w)
 	var out io.Writer = w
 	flush := rc.Flush

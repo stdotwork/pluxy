@@ -212,12 +212,25 @@ func newHandler(src Source, bindings *resources.Store, uploads *openUploads) htt
 			logged(w, r, g, func(w http.ResponseWriter, r *http.Request) { h(w, r, g) })
 		})
 	}
+	anthropicV1 := map[string]http.HandlerFunc{}
+	for _, rt := range anthropicRESTRoutes {
+		ep := rt.endpoint(bindings)
+		h := client(clientFormat{errorBody: ep.errorBody}, func(w http.ResponseWriter, r *http.Request, g *Generation) { serveOpenAIREST(w, r, g, rt, ep) })
+		if strings.HasPrefix(rt.path, "messages/") {
+			mux.HandleFunc(rt.pattern(), h)
+			continue
+		}
+		anthropicV1[rt.pattern()] = h
+	}
 	googleV1 := map[string]http.HandlerFunc{}
 	serveClient := func(pattern string, f clientFormat, h func(w http.ResponseWriter, r *http.Request, g *Generation)) {
 		handler := client(f, h)
 		if google, ok := googleV1[pattern]; ok {
 			delete(googleV1, pattern)
 			handler = forGoogleClients(google, handler)
+		}
+		if anthropic, ok := anthropicV1[pattern]; ok {
+			handler = forAnthropicClients(anthropic, handler)
 		}
 		mux.HandleFunc(pattern, handler)
 	}
@@ -288,6 +301,16 @@ func newHandler(src Source, bindings *resources.Store, uploads *openUploads) htt
 	mux.HandleFunc("POST /api/event_logging/batch", serveClaudeCodeProbe)
 	mux.HandleFunc("GET /healthz", serveHealthz)
 	return withCORS(src, mux)
+}
+
+func forAnthropicClients(anthropic, other http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if anthropicClient(r) {
+			anthropic(w, r)
+			return
+		}
+		other(w, r)
+	}
 }
 
 func forGoogleClients(google, other http.HandlerFunc) http.HandlerFunc {
@@ -525,6 +548,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	used := usedResources(f.format, body)
 	g.keepToHolders(&rr, used)
 	named := namedResources(f.format, body)
+	g.keepToKeys(&rr, f.format, named)
 	refs := slices.Concat(named, used)
 	pinned := false
 	if rr.Pin == "" {

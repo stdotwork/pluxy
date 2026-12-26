@@ -30,23 +30,24 @@ const anthropicVersion = "2023-06-01"
 
 func main() {
 	err := sdk.Serve(sdk.Extension{
-		ID:              id,
-		Version:         version,
-		Generate:        generate,
-		LoginMethods:    loginMethods,
-		Login:           login,
-		Refresh:         refresh,
-		Lease:           lease,
-		CountTokens:     countTokens,
-		Models:          listModels,
-		Check:           check,
-		Quota:           quota,
-		UseReset:        useReset,
-		Catalogue:       &protocol.Catalogue{Providers: []string{"anthropic"}},
-		Credential:      &protocol.CredentialShape{Public: []string{"base_url"}, KeyPrefixes: []string{"sk-ant-admin01-", "sk-ant-api03-", "sk-ant-oat01-", "sk-ant-ort01-", "sk-ant-"}, TokenPrefixes: []string{oauthTokenPrefix}},
-		Endpoint:        endpoint,
-		EndpointFormats: []string{llm.FormatOpenAIResponsesCompact},
-		SendsNative:     []string{llm.FormatAnthropicMessages},
+		ID:                 id,
+		Version:            version,
+		Generate:           generate,
+		LoginMethods:       loginMethods,
+		Login:              login,
+		Refresh:            refresh,
+		Lease:              lease,
+		CountTokens:        countTokens,
+		Models:             listModels,
+		Check:              check,
+		Quota:              quota,
+		UseReset:           useReset,
+		Catalogue:          &protocol.Catalogue{Providers: []string{"anthropic"}},
+		Credential:         &protocol.CredentialShape{Public: []string{"base_url"}, KeyPrefixes: []string{"sk-ant-admin01-", "sk-ant-api03-", "sk-ant-oat01-", "sk-ant-ort01-", "sk-ant-"}, TokenPrefixes: []string{oauthTokenPrefix}},
+		Endpoint:           endpoint,
+		EndpointFormats:    []string{llm.FormatOpenAIResponsesCompact, llm.FormatAnthropicREST},
+		KeyEndpointFormats: []string{llm.FormatAnthropicREST},
+		SendsNative:        []string{llm.FormatAnthropicMessages},
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "claude:", err)
@@ -232,7 +233,7 @@ func post(ctx context.Context, call sdk.Call, s settings, path string, body []by
 			e.Scope = llm.ScopeRequest
 		}
 		refineClaudeCodeOnly(call.Account.Credential, resp.Header, e)
-		return nil, e
+		return nil, fileNotHere(e, body)
 	}
 	return resp, nil
 }
