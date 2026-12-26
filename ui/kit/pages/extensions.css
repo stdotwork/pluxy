@@ -572,7 +572,8 @@
     }
 
     .ext-tools .b-search {
-      flex: 1 1 100%;
+      flex: 1 1 0;
+      min-width: 0;
     }
 
     .ext-check {

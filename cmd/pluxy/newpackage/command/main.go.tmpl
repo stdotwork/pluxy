@@ -10,31 +10,18 @@ import (
 	"strings"
 
 	"github.com/stdotwork/pluxy/sdk"
-	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const commandName = {{printf "%q" .Command}}
 
 func main() {
-	err := sdk.Serve(sdk.Extension{
-		ID:       os.Getenv(protocol.EnvExtensionID),
-		Version:  manifestVersion(),
+	err := sdk.ServePackage(sdk.Extension{
 		Commands: map[string]sdk.CommandHandler{commandName: greet},
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, {{printf "%q" .Name}}+":", err)
 		os.Exit(1)
 	}
-}
-
-func manifestVersion() string {
-	var m struct {
-		Version string `json:"version"`
-	}
-	if b, err := os.ReadFile("pluxy-extension.json"); err == nil {
-		_ = json.Unmarshal(b, &m)
-	}
-	return m.Version
 }
 
 func greet(_ context.Context, cmd *sdk.Command) error {

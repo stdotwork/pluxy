@@ -1,0 +1,34 @@
+{
+  "manifest_version": 2,
+  "id": "pluxy/daily-summary",
+  "version": "0.1.0",
+  "title": "Top models today",
+  "summary": "See your five most requested models on Home, with failures and reported tokens since midnight.",
+  "protocol": [
+    0
+  ],
+  "programs": {
+    "linux/amd64": "daily-summary",
+    "linux/arm64": "daily-summary",
+    "darwin/amd64": "daily-summary",
+    "darwin/arm64": "daily-summary",
+    "windows/amd64": "daily-summary.exe",
+    "windows/arm64": "daily-summary.exe"
+  },
+  "permissions": [
+    "usage.read"
+  ],
+  "contributes": {
+    "pieces_version": 0,
+    "pieces": [
+      {
+        "slot": "home.card",
+        "id": "daily-summary",
+        "title": "Top models today",
+        "shape": "list",
+        "refresh_seconds": 60,
+        "summary": "From retained requests since midnight on this computer."
+      }
+    ]
+  }
+}

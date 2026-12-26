@@ -148,7 +148,7 @@ func TestExtNewUsageListsEveryKind(t *testing.T) {
 	if code := runCLI([]string{"ext", "new", "-h"}, &out, &errOut, func(string) string { return "" }); code != exitOK {
 		t.Fatalf("pluxy ext new -h: exit %d\n%s%s", code, out.String(), errOut.String())
 	}
-	if want := "what the package adds: provider, theme, rules, hook, router, command"; !strings.Contains(out.String()+errOut.String(), want) {
+	if want := "what the package adds: provider, theme, rules, hook, router, command, card"; !strings.Contains(out.String()+errOut.String(), want) {
 		t.Errorf("usage lacks %q:\n%s%s", want, out.String(), errOut.String())
 	}
 }
@@ -163,7 +163,7 @@ func TestExtNewRefusesWhatItCannotWrite(t *testing.T) {
 		want string
 	}{
 		{[]string{full, "--kind", "theme"}, "is not empty"},
-		{[]string{filepath.Join(full, "x"), "--kind", "widget"}, "--kind must be one of: provider, theme, rules, hook, router, command"},
+		{[]string{filepath.Join(full, "x"), "--kind", "widget"}, "--kind must be one of: provider, theme, rules, hook, router, command, card"},
 		{[]string{filepath.Join(full, "y"), "--kind", "theme", "--id", "Acme Themes"}, "is not a package ID"},
 		{[]string{filepath.Join(full, "z"), "--kind", "provider", "--sdk", full}, "is not the root of a pluxy checkout"},
 	} {
@@ -422,6 +422,9 @@ func TestNewCommandPackageWritesItsFiles(t *testing.T) {
 		t.Errorf("next steps warn about a name that is free:\n%s", out)
 	}
 	hidden, _ := newPackageIn(t, filepath.Join(t.TempDir(), "status"), "--kind", "command", "--sdk", sdk, "--id", "acme/status")
+	if strings.Contains(hidden, "run pluxy status") || strings.Contains(hidden, "pluxy status Ada") {
+		t.Errorf("next steps invoke the built-in command:\n%s", hidden)
+	}
 	if want := "pluxy status is one of pluxy's own commands, so the command is run with pluxy ext run acme/status status."; !strings.Contains(hidden, want) {
 		t.Errorf("next steps lack %q:\n%s", want, hidden)
 	}
@@ -454,4 +457,25 @@ func TestNewCommandPackageBuildsPassesItsTestsAndCoresInstallChecks(t *testing.T
 		t.Fatalf("core's install refuses the new command package: %v", err)
 	}
 	staged.Discard()
+}
+
+func TestNewCardQueriesUsageInItsOwnTest(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds a Go module")
+	}
+	dir := filepath.Join(t.TempDir(), "Recent failures")
+	out, _ := newPackageIn(t, dir, "--kind", "card", "--sdk", goModuleEnv(t))
+	if !strings.Contains(out, "Open Home to see Recent failures") {
+		t.Fatal(out)
+	}
+	checkGoPackage(t, dir)
+}
+
+func TestNewCardKeepsTheLocalSDKWhenGoIsMissing(t *testing.T) {
+	root := repoRoot(t)
+	t.Setenv("PATH", t.TempDir())
+	_, warning := newPackageIn(t, t.TempDir(), "--kind", "card", "--sdk", root)
+	if !strings.Contains(warning, "go mod tidy") || strings.Contains(warning, "--sdk") || strings.Contains(warning, "remove") {
+		t.Fatal(warning)
+	}
 }

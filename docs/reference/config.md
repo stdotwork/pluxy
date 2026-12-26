@@ -178,7 +178,7 @@ On a device linked to a home, the home's `routing` and model names replace the d
 | --- | --- |
 | `accounts` | [Accounts](#accounts) set in the config |
 | `model_alias`, `excluded_models` | Renames and exclusions for every account of the package |
-| `idle_stop_ms` | Stop the program after this long without requests: 10 minutes by default, `0` for never |
+| `idle_stop_ms` | Stop the program after this long without requests: 2 minutes for programs that only supply cards and charts, 10 minutes for other programs by default, `0` for never |
 | `drain_timeout_ms` | How long a replaced version may finish its requests, 10 minutes by default |
 | `restart` | How core restarts a program that crashes: `backoff_ms`, `max_backoff_ms`, `stable_ms` and `quarantine_after` |
 

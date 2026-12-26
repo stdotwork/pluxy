@@ -1147,7 +1147,7 @@ func (c *Core) publish(next, prev *snapshot, hash, why string) {
 	c.state.RetainPins(known)
 	c.quotas.Retain(known)
 	for id, g := range next.exts {
-		g.SetPolicy(policy(c.extensionConfig(next, id)))
+		g.SetPolicy(runningPolicy(c.extensionConfig(next, id), g.Manifest(), g.Info()))
 	}
 	if !c.opts.SafeMode {
 		var off []string
@@ -1446,6 +1446,14 @@ func sameJSON(a, b json.RawMessage) bool {
 	x, okx := decode(a)
 	y, oky := decode(b)
 	return okx && oky && reflect.DeepEqual(x, y)
+}
+
+func runningPolicy(x server.ExtensionConfig, m *host.Manifest, info protocol.Info) host.Policy {
+	p := policy(x)
+	if x.IdleStopMS == nil && slices.Equal(host.KindsServed(m.Kinds(), info), []string{host.KindPiece}) {
+		p.IdleStop = 2 * time.Minute
+	}
+	return p
 }
 
 func policy(x server.ExtensionConfig) host.Policy {

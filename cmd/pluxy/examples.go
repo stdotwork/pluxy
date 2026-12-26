@@ -250,6 +250,7 @@ var commandExamples = map[string][]example{
 	},
 	"ext new": {
 		{"pluxy ext new ./my-package --kind provider", "write a new package folder to start from; it needs no core"},
+		{"pluxy ext new ./recent-failures --kind card", "a Home card with a test that needs no account"},
 		{"pluxy ext new ./sunset --kind theme --id acme/sunset", "a theme package, with its own ID"},
 	},
 	"ext commands": {

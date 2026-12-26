@@ -24,15 +24,27 @@ Besides the providers:
 | Package | What it does |
 | --- | --- |
 | Secret guard (`pluxy/secret-guard`) | Removes API keys and access tokens from requests before they leave your computer |
+| Top models today (`pluxy/daily-summary`) | Home ranks your five most requested models since midnight. Pick one to see its failed requests, or all its requests if none failed |
+| Quota by provider (`pluxy/quota-pool`) | Home shows the average quota used by accounts with readings for each provider and limit, plus the next reset. Open Accounts to refresh readings |
+| Reply speed (`pluxy/reply-speed`) | Usage charts how long successful replies took to start over the last 24 hours. The median is the middle wait and 95% of waits were at or below the 95th percentile each hour |
 | Quota alerts (`pluxy/quota-alerts`) | Tells you when an account's limit is running low, used up and back |
 | Quota history (`pluxy/quota-history`) | Charts on each account's page how its limits filled and reset over the last 30 days |
 | Keep the prompt cache warm (`pluxy/cache-keeper`) | Keeps Claude chats' prompt cache from running out while you are away ([below](#keep-the-prompt-cache-warm)) |
 | Ollama Cloud (`pluxy/ollama-quota`), Z.ai (`pluxy/zai-quota`) | Show the quota of an Ollama Cloud or Z.ai GLM Coding Plan account. They serve no requests |
 
+Install these cards from **Extensions**. Top models today and Reply speed use only the recent
+requests pluxy still holds in memory. An early request may have dropped out even when it still
+counts in Usage totals. The day starts at midnight on the computer running pluxy. Missing token
+counts and missing start times are left out. Quota by provider runs no program.
+
 Setup suggests Secret guard and Keep the prompt cache warm. Packages that come with pluxy are updated
 together with it.
 
 ## Install from elsewhere
+
+In **Extensions**, choose **Add** beside search. Pick **Link**, **Folder** on the computer
+running pluxy, or **File** to upload an archive from this computer. Choose **Try it** to
+keep it only until pluxy stops, or **Install** to keep it.
 
 ```bash
 pluxy ext install acme/themes                                        # a configured registry
@@ -64,6 +76,10 @@ install it again.
 An extension is not sandboxed. Its program runs as you and can read your files, including every
 account's sign-in and the key that manages pluxy. So before installing an unverified package, pluxy
 shows what it is and what it asks for, and asks you to agree.
+
+Open **Check the SHA-256 checksum** before you agree. For a package file, compare all 64
+characters with the checksum the author shared through a channel you trust. Cancel if they
+differ. A match tells you the file is identical. You still need to trust the author.
 
 A script or agent without a terminal agrees in two runs. The first installs nothing, exits 6 and shows
 the package with its digest. If it is the package you meant, the second names that digest:

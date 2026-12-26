@@ -25,9 +25,7 @@ type script struct {
 }
 
 func main() {
-	err := sdk.Serve(sdk.Extension{
-		ID:       os.Getenv(protocol.EnvExtensionID),
-		Version:  manifestVersion(),
+	err := sdk.ServePackage(sdk.Extension{
 		Generate: generate,
 		Models:   models,
 	})
@@ -35,16 +33,6 @@ func main() {
 		fmt.Fprintln(os.Stderr, {{printf "%q" .Name}}+":", err)
 		os.Exit(1)
 	}
-}
-
-func manifestVersion() string {
-	var m struct {
-		Version string `json:"version"`
-	}
-	if b, err := os.ReadFile("pluxy-extension.json"); err == nil {
-		_ = json.Unmarshal(b, &m)
-	}
-	return m.Version
 }
 
 func models(context.Context, sdk.ModelsCall) (*protocol.ModelList, error) {

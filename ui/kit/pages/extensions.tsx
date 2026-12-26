@@ -35,6 +35,7 @@ import { copyOf, ExtensionPanel } from "./extension";
 
 const t = strings("extensions", {
   title: "Extensions",
+  addShort: "Add",
   add: "Add from a link, folder or file",
   safeMode: "pluxy was started in safe mode, so no extension runs. Start pluxy again normally to leave it.",
   loading: "Reading extensions…",
@@ -696,6 +697,9 @@ export function ExtensionsPage() {
               value={address.query}
               onInput={(q) => setAddress({ ...address, query: q })}
             />
+            <Button icon="plus" label={t("add")} title={t("add")} onClick={() => setAdding(true)}>
+              {t("addShort")}
+            </Button>
             <Tabs
               label={t("views")}
               choices={[
@@ -793,14 +797,7 @@ export function ExtensionsPage() {
   };
   return (
     <>
-      <PageHead
-        title={t("title")}
-        actions={
-          <Button size="small" icon="plus" onClick={() => setAdding(true)}>
-            {t("add")}
-          </Button>
-        }
-      />
+      <PageHead title={t("title")} />
       <RoundNotice reads={reads} unread={[]} ids={[]} onRetry={run} />
       <div class="ext-page" data-part="ext-page">
         {pane()}

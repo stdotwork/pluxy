@@ -1,0 +1,20 @@
+{
+  "manifest_version": 2,
+  "id": "pluxy/quota-pool",
+  "version": "0.1.0",
+  "title": "Quota by provider",
+  "summary": "See quota across accounts on Home, grouped by provider and limit.",
+  "contributes": {
+    "pieces_version": 0,
+    "pieces": [
+      {
+        "slot": "home.card",
+        "id": "quota-pool",
+        "title": "Quota by provider",
+        "shape": "meters",
+        "refresh_seconds": 60,
+        "source": "quota.pool"
+      }
+    ]
+  }
+}

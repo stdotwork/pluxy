@@ -7,7 +7,43 @@ a program must answer in [protocol.md](../reference/protocol.md).
 
 ## Quick start
 
-You need a pluxy core running on this computer, and Go for a package with a program.
+Start with a command. It needs no AI account and runs only when you ask. You need Go
+(the version in [go.mod](../../go.mod)), pluxy on your PATH and a local core running
+(`pluxy serve`). For this walkthrough, start in the root of a
+[pluxy checkout](https://github.com/stdotwork/pluxy). Use a fresh folder for your packages.
+
+```bash
+mkdir -p ~/my-packages
+pluxy ext new ~/my-packages/greet --kind command --sdk "$PWD"
+cd ~/my-packages/greet
+go test
+pluxy ext dev .
+```
+
+Wait for “watching”. In another terminal run `pluxy ext run local/greet greet Ada`. It should print
+`Hello, Ada!`. Change `Hello, ` to `Welcome, ` in both `main.go` and `main_test.go`.
+Wait for “reloaded”, then run `pluxy ext run local/greet greet Ada` again. Expect `Welcome, Ada!`.
+Press Ctrl-C in the first terminal to remove the trial. Test and pack from that terminal.
+
+```bash
+go test
+cd -
+go run ./cmd/pluxy-pack -dir ~/my-packages -out ~/my-registry
+```
+
+Share the `.tar.gz` for your operating system and processor from
+`~/my-registry/bundled`. Send its SHA-256 from `index.json` separately over a trusted
+channel. To try the recipient's steps, open Extensions, choose **Add** beside search, choose **File**, select the archive and click **Install**. Check the checksum
+and permissions before agreeing, then run `pluxy ext run local/greet greet Ada`. Remove it from Extensions
+when done. See [Publish](#publish) for signed releases and updates.
+
+`--sdk` uses your checkout directly. With a released pluxy you can leave it out to
+download the SDK. If Go cannot fetch pluxy, keep your work and point the module at a
+local checkout from the extension folder with
+`go mod edit -replace github.com/stdotwork/pluxy=/absolute/path/to/pluxy`, then run
+`go mod tidy`. Go still needs access to any missing dependencies.
+
+### Try a provider
 
 ```bash
 pluxy ext new ./my-provider --kind provider
@@ -18,7 +54,7 @@ pluxy ext dev .
 `pluxy ext new` writes a Go module: a provider (`main.go`) that answers one model,
 `my-provider-model`, with a fixed reply; its manifest; and a test that runs pluxy's conformance kit.
 The package's ID is `local/my-provider`; `--id acme/my-provider` gives it another. `--kind` also takes
-`theme`, `rules`, `hook`, `router` and `command`.
+`theme`, `rules`, `hook`, `router`, `command` and `card`.
 
 `pluxy ext dev .` builds the program, installs the folder as a trial and prints the program's log
 lines as it writes them. Give the provider an account in core's config:
@@ -50,6 +86,10 @@ of these:
 
 Programs are usually written in Go with [pluxy's SDK](../../sdk/README.md), but any language that can
 listen on a Unix socket and write length-prefixed JSON works.
+
+For a Go program in a package, call `sdk.ServePackage` with just the handlers.
+It reads the ID and version from the manifest in the folder where core starts it.
+Use `sdk.Serve` when you supply those fields yourself.
 
 ## The manifest
 
@@ -512,6 +552,31 @@ with a strategy and a virtual model to start from.
 
 ## UI pieces
 
+To start with a working Home card, run these commands from a pluxy checkout.
+
+```bash
+pluxy ext new ~/my-packages/recent-failures --kind card --sdk "$PWD"
+cd ~/my-packages/recent-failures
+go test
+pluxy ext dev .
+```
+
+Open Home or run `pluxy pieces home.card` in another terminal. The card counts failed
+requests in the last hour. Its test starts the program with a fake core and checks
+the count and warning colour. No account is needed. To change the time window,
+edit the query and its label in `main.go`. Press Ctrl-C to end the trial.
+
+For a card that sums usage, call `sdk.HostFrom(ctx).WalkUsage(ctx, query, visit)` in
+the piece handler. Declare `usage.read`, set `Since` and `Until` in the
+`protocol.UsageQuery` and give it a function that accepts one `protocol.UsageRecord`.
+The SDK follows pages in sequence. Check the returned error before showing any totals.
+Core can only return requests still in its recent usage record.
+
+Copy [Top models today](../../extensions/daily-summary) for a ranked list or
+[Reply speed](../../extensions/reply-speed) for a time chart. Both run on demand. For a
+card with no process at all, [Quota by provider](../../extensions/quota-pool) needs only
+a manifest with `source` set to `quota.pool`.
+
 A piece is a small part of a page, such as a card on Home, that the panel and the app draw for your
 package with their own components and theme. You declare it in the manifest and say where its data
 comes from: core, for numbers core already has (your rules' and hooks' counts, quota), or your
@@ -684,8 +749,8 @@ stops, and `pluxy serve -ext <source>` starts core with one on trial.
 
 `github.com/stdotwork/pluxy/sdk/conformance` starts your program the way core does and checks it
 against the protocol. A provider, hook or router that `pluxy ext new` writes has a test that runs it,
-as below. A new command package tests its handler directly, and a theme or rules package, which has no
-program, has no test.
+as below. A new card tests its program with a fake core and a new command tests its
+handler directly. A theme or rules package has no program or test.
 
 ```go
 func TestConformance(t *testing.T) {
