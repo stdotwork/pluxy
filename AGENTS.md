@@ -22,5 +22,9 @@ tests and fakes.
 
 ## Trying a change
 
+When several agents share a Linux machine, run full suites and cold builds through
+`scripts/shared-check` (see [CONTRIBUTING.md](CONTRIBUTING.md#shared-machines)). Give one agent
+each broad check per revision. Close your finished workers before starting another batch.
+
 The `verify-pluxy` skill in `.agents/skills/` starts a disposable core with fake providers and drives
 the CLI, the client API, the panel and the desktop app as a user would.

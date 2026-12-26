@@ -64,6 +64,21 @@ and the extensions and run them on random ports in temporary folders.
 
 `make hooks` turns on an optional pre-commit hook that checks the formatting of staged files.
 
+### Shared machines
+
+On Linux with util-linux, run a heavy check from the repository root with
+`scripts/shared-check make test` or `scripts/shared-check make app-rust`. The command waits for
+other wrapped checks in the same clone, including its linked worktrees. Separate clones and
+unwrapped commands run independently. Keep focused checks outside the queue.
+
+The wrapper defaults `GOMAXPROCS`, `CARGO_BUILD_JOBS` and `RUST_TEST_THREADS` to two each.
+Set them before the command to tune them. These are per-process settings. Child processes
+can use more than two cores in total. Wrap the outer command only, and use it for checks that
+exit, since a background process can keep the lock open.
+
+If `/tmp` uses RAM and space is tight, point `TMPDIR` at a private folder on disk before
+running the check. Keep each worktree's Cargo outputs separate.
+
 ## Code style
 
 - Follow the code around you, and prefer the Go standard library. The only external Go dependencies
