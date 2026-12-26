@@ -232,7 +232,7 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 		}
 	}
 	if err != nil {
-		printError(stderr, *jsonOut, err)
+		printCLIError(stderr, *jsonOut, cmd, pos, t, err)
 		return exitCode(err, true)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
@@ -241,7 +241,7 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 		configFlag: *configPath, getenv: getenv, urlGiven: urlGiven, notRunning: notRunning}
 	x.ownVersion, _, _ = buildinfo.Get()
 	x.client.Seen = warnOnOtherAPI(stderr, *jsonOut, t.url)
-	err = cmd.run(x)
+	err = x.runNamed(cmd)
 	if fw != nil {
 		err = fw.settle(err)
 	}
