@@ -250,8 +250,8 @@ func fakeExtension(mode string) {
 				defer conn.Close()
 			}
 		}()
-	case "serve", "slow-exit", "session":
-		ext := sdk.Extension{ID: os.Getenv(protocol.EnvExtensionID), Version: "0.0.0",
+	case "serve", "slow-exit", "session", "late-headers":
+		ext := sdk.Extension{ID: os.Getenv(protocol.EnvExtensionID), Version: "0.0.0", HeadersWithReply: mode == "late-headers",
 			Generate: func(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 				if err := out.Start(llm.ResponseInfo{ID: "r", Model: call.Request.Model}); err != nil {
 					return err

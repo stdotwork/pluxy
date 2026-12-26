@@ -34,12 +34,13 @@ type accountSet struct {
 var onExtraUsage = accountSet{ids: map[string]bool{}}
 
 func (a *accountSet) note(id string, h http.Header) {
-	if limitStatus(h, hUnifiedStatus) == "" {
+	overage := limitStatus(h, hOverageInUse)
+	if overage != "true" && overage != "false" && limitStatus(h, hUnifiedStatus) == "" {
 		return
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if limitStatus(h, hOverageInUse) == "true" {
+	if overage == "true" {
 		a.ids[id] = true
 	} else {
 		delete(a.ids, id)

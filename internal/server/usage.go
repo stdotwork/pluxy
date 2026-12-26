@@ -212,6 +212,7 @@ func (m *meter) record(e usage.Event) {
 	m.priced(&e)
 	if m.store != nil {
 		e.Seq = m.store.Add(e)
+		m.store.Flush()
 	}
 	if m.finished != nil && m.listening() {
 		m.finished(e)

@@ -17,6 +17,7 @@ type Stamp struct {
 }
 
 type Checked struct {
+	CoreMinor   int               `json:"core_minor"`
 	Fingerprint string            `json:"fingerprint"`
 	Stamps      []Stamp           `json:"stamps"`
 	UIFiles     map[string]string `json:"ui_files,omitempty"`
@@ -24,8 +25,12 @@ type Checked struct {
 	Info        *protocol.Info    `json:"info,omitempty"`
 }
 
+func (k *Checked) Current() bool {
+	return k != nil && k.CoreMinor == protocol.Minor && k.Info != nil
+}
+
 func (k *Checked) describes(c *Contents, versions []int) bool {
-	return k != nil && k.Info != nil && k.Fingerprint == c.Fingerprint && slices.Equal(k.Versions, versions) && k.Info.ID == c.Manifest.ID
+	return k.Current() && k.Fingerprint == c.Fingerprint && slices.Equal(k.Versions, versions) && k.Info.ID == c.Manifest.ID
 }
 
 func stampFiles(manifestPath string, m *Manifest, ui, themes []string) ([]Stamp, error) {

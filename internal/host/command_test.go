@@ -457,7 +457,7 @@ func TestACheckKeptFromBeforeCannotSkipTheCommandRefusal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	known := &Checked{Fingerprint: c.Fingerprint, Stamps: c.Stamps, Versions: offered(Options{}), Info: &protocol.Info{
+	known := &Checked{CoreMinor: protocol.Minor, Fingerprint: c.Fingerprint, Stamps: c.Stamps, Versions: offered(Options{}), Info: &protocol.Info{
 		ID: c.Manifest.ID, Version: "0.0.0", Protocol: protocol.Version, ProtocolMinor: protocol.Minor,
 		Operations: []string{protocol.OpGenerate, protocol.OpCommand}, Commands: slices.Clone(commandNames(c.Manifest)),
 	}}

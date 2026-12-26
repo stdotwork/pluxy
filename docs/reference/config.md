@@ -130,7 +130,7 @@ On a device linked to a home, your home's `routing` and model names replace the 
 | `max_provider_attempts` | Failed tries at one provider before a request moves on |
 | `request_retry` | Extra rounds over every account when all of them fail |
 | `max_wait_ms` | How long a request waits for an account that is resting. Unset, a new request waits only when every account rests after a server error and one is free within 3 seconds |
-| `timeouts` | `header_ms` without progress while the request uploads, then until the reply starts (unset, it [fits the request](protocol.md#timeouts)); `idle_ms` between two pieces of a streamed reply; `total_ms` for a request that is not streamed, from when it is sent; an upload that still moves never runs out of it |
+| `timeouts` | `header_ms` without progress while the request uploads, then until the reply starts (unset, it [fits the request](protocol.md#timeouts)); `idle_ms` between two pieces of a streamed reply (a provider sending only heartbeats gets three such intervals, 15 minutes by default), `total_ms` for a request that is not streamed, from when it is sent; an upload that still moves never runs out of it |
 | `disable_cooling` | `true` gives a failed account no rest |
 | `transient_error_cooldown_ms` | How long an account rests after a server error or timeout. Unset, a connection that fails at once rests it 2 seconds |
 | `pause_provider_after` | Failures in a row at one provider before pluxy pauses it. Requests cut together count like one |

@@ -27,7 +27,11 @@ func newCheckedStore(dir string) *checkedStore {
 func (k *checkedStore) get(path string) *host.Checked {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	return k.known[path]
+	check := k.known[path]
+	if !check.Current() {
+		return nil
+	}
+	return check
 }
 
 func (k *checkedStore) triedBefore(path, fingerprint string) bool {

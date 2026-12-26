@@ -227,7 +227,7 @@ func (g *Managed) Checked() *Checked {
 	stamps := g.stamps
 	g.mu.Unlock()
 	info := g.info
-	return &Checked{Fingerprint: g.fingerprint, Stamps: stamps, UIFiles: g.uiFiles, Versions: offered(g.opts), Info: &info}
+	return &Checked{CoreMinor: protocol.Minor, Fingerprint: g.fingerprint, Stamps: stamps, UIFiles: g.uiFiles, Versions: offered(g.opts), Info: &info}
 }
 
 func (g *Managed) Refused() bool {

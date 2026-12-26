@@ -78,11 +78,21 @@ func StreamFailuresAs(build func(status int, body []byte) *llm.Error) RelayOptio
 	return func(c *relayConfig) { c.failure = build }
 }
 
+// StreamReadError keeps the usage seen before a stream broke. A provider sending
+// only heartbeats has received the request, so its timeout is never retryable.
+func StreamReadError(err error, usage *llm.Usage) *llm.Error {
+	var te *timeoutError
+	if errors.As(err, &te) && te.kind == timeoutProgress {
+		return &llm.Error{Code: llm.CodeExtensionTimeout, Status: http.StatusGatewayTimeout, Scope: llm.ScopeRequest, Message: te.Error(), Usage: usage}
+	}
+	return &llm.Error{Code: llm.CodeUpstream, Message: "upstream stream broke: " + err.Error(), Scope: llm.ScopeEndpoint, Usage: usage}
+}
+
 // RelayStream reads body as SSE and sends the events dec decodes from it to send, until a
 // terminal event, the end of the body, or an error. It returns:
 //   - nil after a terminal event, or when the body ended and dec accepted that;
 //   - ctx's error when the body broke because ctx ended;
-//   - an upstream, endpoint-scoped error carrying dec's usage when the body broke otherwise;
+//   - StreamReadError with the decoder's usage when the body broke otherwise;
 //   - the error dec returns for a frame, marked with llm.MarkContextOverflow when it is the
 //     upstream refusing a prompt too long for the model, or the error dec returns at the end of
 //     the body;
@@ -123,7 +133,7 @@ func relayFrames(ctx context.Context, body io.Reader, send EventSender, dec Stre
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			return &llm.Error{Code: llm.CodeUpstream, Message: "upstream stream broke: " + err.Error(), Scope: llm.ScopeEndpoint, Usage: dec.Usage()}
+			return StreamReadError(err, dec.Usage())
 		default:
 			data := []byte(e.Data)
 			if failure != nil {
