@@ -69,6 +69,14 @@ func detailObject(raw json.RawMessage) codexError {
 	return obj
 }
 
+const newerCodex = "requires a newer version of codex"
+
+func tellNewerCodex(e *llm.Error) {
+	if strings.Contains(strings.ToLower(e.Message), newerCodex) {
+		e.Message += " This is about the Codex version pluxy sends. Send one message through pluxy from an up-to-date Codex and pluxy uses its version from then on, or set codex_client_version on the account to what `codex --version` prints."
+	}
+}
+
 func replyError(resp *http.Response, model string, modelLevelCooling bool) *llm.Error {
 	raw, _ := bounded.ReadAll(resp.Body, 1<<20)
 	return statusError(resp.StatusCode, resp.Header, raw, model, modelLevelCooling)
@@ -89,6 +97,7 @@ func statusError(status int, header http.Header, raw []byte, model string, model
 			if status == http.StatusPaymentRequired && ce.Message == "" && e.ProviderCode != "" {
 				e.Message = sdk.UpstreamText(e.ProviderCode)
 			}
+			tellNewerCodex(e)
 			switch {
 			case cloudflareChallenge(status, header, raw):
 				e.Code, e.Scope, e.Retryable, e.Status = llm.CodeUnavailable, llm.ScopeCredential, true, http.StatusServiceUnavailable
@@ -141,6 +150,7 @@ func classify(err error, model string, modelLevelCooling bool, limit string) err
 	ce := errorObject(e.Raw)
 	code := ce.code()
 	refusal, refused := llm.RefusalOf(e.Status, ce.Message, code, ce.Type)
+	tellNewerCodex(e)
 	switch {
 	case ce.Type == "usage_limit_reached" || code == "usage_limit_reached":
 		e.Code, e.Scope, e.Status, e.Retryable = llm.CodeQuota, llm.ScopeCredential, http.StatusTooManyRequests, true

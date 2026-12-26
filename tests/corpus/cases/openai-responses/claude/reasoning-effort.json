@@ -66,6 +66,22 @@
       "kind": "intended",
       "reason": "The Claude extension also sends an API key in x-api-key, as Anthropic's API defines it, beside the bearer token; today's core uses x-api-key only for api.anthropic.com.",
       "want": "sk-Cq7Vx2Np9Lw4Zr8"
+    },
+    {
+      "path": "upstream[0].body.output_config",
+      "kind": "intended",
+      "reason": "The new core sends the thinking setting for a Claude name it does not know the way the current Claude models take it: adaptive thinking at an effort. Today's core gives thinking settings only to models in its catalog.",
+      "want": {
+        "effort": "medium"
+      }
+    },
+    {
+      "path": "upstream[0].body.thinking",
+      "kind": "intended",
+      "reason": "The new core sends the thinking setting for a Claude name it does not know the way the current Claude models take it: adaptive thinking at an effort. Today's core gives thinking settings only to models in its catalog.",
+      "want": {
+        "type": "adaptive"
+      }
     }
   ],
   "recorded_old_core": {

@@ -142,7 +142,8 @@ func generate(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
 		return err
 	}
 	send := &reporting{Stream: out, tr: tr, names: replyNames(call.Request, tr), account: call.Account.ID,
-		calls: openairesponses.NewCustomCallCheck(call.Request, tr)}
+		calls:  openairesponses.NewCustomCallCheck(call.Request, tr),
+		native: call.Request.BodyReachesClient(llm.FormatAnthropicMessages, true)}
 	resp, err := postResendingWithoutSearch(ctx, call, s, "/v1/messages", body, tr, call.Request.Stream, out)
 	if err != nil {
 		return err

@@ -354,6 +354,27 @@
       ]
     },
     {
+      "id": "gemini-helium",
+      "name": "models/gemini-helium",
+      "display_name": "Gemini Helium",
+      "description": "Gemini Helium",
+      "owned_by": "google",
+      "context_length": 1048576,
+      "max_completion_tokens": 65536,
+      "input_modalities": [
+        "text",
+        "image",
+        "audio",
+        "video"
+      ],
+      "output_modalities": [
+        "text"
+      ],
+      "generation_methods": [
+        "generateContent"
+      ]
+    },
+    {
       "id": "gemini-embedding-2",
       "name": "models/gemini-embedding-2",
       "display_name": "Gemini Embedding 2",

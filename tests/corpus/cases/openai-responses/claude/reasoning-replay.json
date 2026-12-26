@@ -59,16 +59,15 @@
   "volatile": ["client.body.created_at","client.events[*].data.response.created_at"],
   "exceptions": [
     {
-      "path": "upstream[0].body.max_tokens",
-      "kind": "intended",
-      "reason": "A request that sets no output limit gets the model's own from the Claude extension's model list (64000 for claude-sonnet-4-5), as LiteLLM and today's CLIProxyAPI take theirs from their catalogs; today's core sent 32000 whatever the model.",
-      "want": 64000
-    },
-    {
       "path": "upstream[0].body.messages[0].content",
       "kind": "intended",
       "reason": "The same text: the new core writes message content as content blocks; today's core keeps a plain string.",
-      "want": [{"text":"What is the weather in Oslo?","type":"text"}]
+      "want": [
+        {
+          "text": "What is the weather in Oslo?",
+          "type": "text"
+        }
+      ]
     },
     {
       "path": "upstream[0].body.messages[1].content[0].id",
@@ -109,7 +108,14 @@
       "path": "upstream[0].body.messages[1].content[1]",
       "kind": "intended",
       "reason": "The new core replays a Claude thinking signature that a Responses client sends back in a reasoning item's encrypted_content as the thinking block before the tool call, so Claude can continue from its own thinking (with thinking on, Anthropic requires it before a tool_use it answered); today's core drops the reasoning item. claude-sonnet-4-5 takes a thinking budget (medium 8192); today's core gives thinking settings only to models in its catalog.",
-      "want": {"id":"toolu_corpus","input":{"city":"Oslo"},"name":"get_weather","type":"tool_use"}
+      "want": {
+        "id": "toolu_corpus",
+        "input": {
+          "city": "Oslo"
+        },
+        "name": "get_weather",
+        "type": "tool_use"
+      }
     },
     {
       "path": "upstream[0].body.metadata",
@@ -121,7 +127,10 @@
       "path": "upstream[0].body.thinking",
       "kind": "intended",
       "reason": "The new core replays a Claude thinking signature that a Responses client sends back in a reasoning item's encrypted_content as the thinking block before the tool call, so Claude can continue from its own thinking (with thinking on, Anthropic requires it before a tool_use it answered); today's core drops the reasoning item. claude-sonnet-4-5 takes a thinking budget (medium 8192); today's core gives thinking settings only to models in its catalog.",
-      "want": {"budget_tokens":8192,"type":"enabled"}
+      "want": {
+        "budget_tokens": 8192,
+        "type": "enabled"
+      }
     },
     {
       "path": "upstream[0].body.tools[0].description",

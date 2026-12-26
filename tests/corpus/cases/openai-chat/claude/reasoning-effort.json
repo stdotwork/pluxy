@@ -39,17 +39,15 @@
       "want": [
         {
           "data": {
-            "choices": [{"delta":{"content":"","role":"assistant"},"finish_reason":null,"index":0}],
-            "created": "(volatile)",
-            "id": "msg_corpus",
-            "model": "claude-test-upstream",
-            "object": "chat.completion.chunk"
-          }
-        },
-        {
-          "data": {
             "choices": [
-              {"delta":{"reasoning_content":"Let me think."},"finish_reason":null,"index":0}
+              {
+                "delta": {
+                  "content": "",
+                  "role": "assistant"
+                },
+                "finish_reason": null,
+                "index": 0
+              }
             ],
             "created": "(volatile)",
             "id": "msg_corpus",
@@ -59,7 +57,15 @@
         },
         {
           "data": {
-            "choices": [{"delta":{"content":"Done."},"finish_reason":null,"index":0}],
+            "choices": [
+              {
+                "delta": {
+                  "reasoning_content": "Let me think."
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
             "created": "(volatile)",
             "id": "msg_corpus",
             "model": "claude-test-upstream",
@@ -68,14 +74,39 @@
         },
         {
           "data": {
-            "choices": [{"delta":{},"finish_reason":"stop","index":0}],
+            "choices": [
+              {
+                "delta": {
+                  "content": "Done."
+                },
+                "finish_reason": null,
+                "index": 0
+              }
+            ],
             "created": "(volatile)",
             "id": "msg_corpus",
             "model": "claude-test-upstream",
             "object": "chat.completion.chunk"
           }
         },
-        {"data":"[DONE]"}
+        {
+          "data": {
+            "choices": [
+              {
+                "delta": {},
+                "finish_reason": "stop",
+                "index": 0
+              }
+            ],
+            "created": "(volatile)",
+            "id": "msg_corpus",
+            "model": "claude-test-upstream",
+            "object": "chat.completion.chunk"
+          }
+        },
+        {
+          "data": "[DONE]"
+        }
       ],
       "reason": "The new core writes a Chat stream from a Claude reply as OpenAI's API does: the model that served the reply (Claude's message.model; today's core echoes the requested name), content \"\" with the role in the first chunk, tool arguments as Claude streams them (today's core collects them and sends them whole), the finish reason in its own chunk, and usage only when the client asks for it with stream_options.include_usage (today's core always adds it to the last chunk and in an extra chunk)."
     },
@@ -90,6 +121,22 @@
       "kind": "intended",
       "reason": "The Claude extension also sends an API key in x-api-key, as Anthropic's API defines it, beside the bearer token; today's core uses x-api-key only for api.anthropic.com.",
       "want": "sk-Cq7Vx2Np9Lw4Zr8"
+    },
+    {
+      "path": "upstream[0].body.output_config",
+      "kind": "intended",
+      "reason": "The new core sends the thinking setting for a Claude name it does not know the way the current Claude models take it: adaptive thinking at an effort. Today's core gives thinking settings only to models in its catalog.",
+      "want": {
+        "effort": "high"
+      }
+    },
+    {
+      "path": "upstream[0].body.thinking",
+      "kind": "intended",
+      "reason": "The new core sends the thinking setting for a Claude name it does not know the way the current Claude models take it: adaptive thinking at an effort. Today's core gives thinking settings only to models in its catalog.",
+      "want": {
+        "type": "adaptive"
+      }
     }
   ],
   "recorded_old_core": {

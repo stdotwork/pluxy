@@ -59,7 +59,15 @@
           {
             "content": {
               "parts": [
-                {"functionCall":{"args":{"city":"Paris"},"id":"toolu_abc","name":"get_weather"}}
+                {
+                  "functionCall": {
+                    "args": {
+                      "city": "Paris"
+                    },
+                    "id": "toolu_abc",
+                    "name": "get_weather"
+                  }
+                }
               ],
               "role": "model"
             },
@@ -69,14 +77,20 @@
         ],
         "modelVersion": "claude-test-upstream",
         "responseId": "msg_corpus",
-        "usageMetadata": {"candidatesTokenCount":18,"promptTokenCount":60,"totalTokenCount":78}
+        "usageMetadata": {
+          "candidatesTokenCount": 18,
+          "promptTokenCount": 60,
+          "totalTokenCount": 78
+        }
       }
     },
     {
       "path": "upstream[0].body.messages[0].content[0].cache_control",
       "kind": "intended",
       "reason": "Today's Gemini-to-Claude translator sends the system instruction as a user message and adds $schema and additionalProperties false to tool schemas; the new core sends the system instruction as system and the client's schema as given. The cache breakpoints follow from that: the new core marks the end of the system prompt (and, without one, the last tool), today's core the last tool.",
-      "want": {"type":"ephemeral"}
+      "want": {
+        "type": "ephemeral"
+      }
     },
     {
       "path": "upstream[0].body.messages[0].content[0].text",
@@ -104,7 +118,15 @@
       "path": "upstream[0].body.system",
       "kind": "intended",
       "reason": "Today's Gemini-to-Claude translator sends the system instruction as a user message and adds $schema and additionalProperties false to tool schemas; the new core sends the system instruction as system and the client's schema as given. The cache breakpoints follow from that: the new core marks the end of the system prompt (and, without one, the last tool), today's core the last tool.",
-      "want": [{"cache_control":{"type":"ephemeral"},"text":"Be brief.","type":"text"}]
+      "want": [
+        {
+          "cache_control": {
+            "type": "ephemeral"
+          },
+          "text": "Be brief.",
+          "type": "text"
+        }
+      ]
     },
     {
       "path": "upstream[0].body.tools[0].cache_control",
@@ -139,6 +161,22 @@
       "kind": "intended",
       "reason": "The Claude extension also sends an API key in x-api-key, as Anthropic's API defines it, beside the bearer token; today's core uses x-api-key only for api.anthropic.com.",
       "want": "sk-Cq7Vx2Np9Lw4Zr8"
+    },
+    {
+      "path": "upstream[0].body.output_config",
+      "kind": "intended",
+      "reason": "The new core sends the thinking setting for a Claude name it does not know the way the current Claude models take it: adaptive thinking at an effort. Today's core gives thinking settings only to models in its catalog.",
+      "want": {
+        "effort": "medium"
+      }
+    },
+    {
+      "path": "upstream[0].body.thinking",
+      "kind": "intended",
+      "reason": "The new core sends the thinking setting for a Claude name it does not know the way the current Claude models take it: adaptive thinking at an effort. Today's core gives thinking settings only to models in its catalog.",
+      "want": {
+        "type": "adaptive"
+      }
     }
   ],
   "recorded_old_core": {

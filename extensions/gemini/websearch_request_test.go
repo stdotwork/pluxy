@@ -189,6 +189,11 @@ func TestWebSearchGeminiModelGate(t *testing.T) {
 		"gemini-robotics-er-2-preview",
 		"gemini-nano-banana-2.1",
 		"gemini-live-2.5-flash-native-audio",
+		"gemini-helium",
+		"gemini-flash-latest",
+		"gemini-4.5-krypton",
+		"gemini-5-x",
+		"gemini-radon",
 	}
 	unsupported := []string{
 		"gemini-1.5-pro",
@@ -198,7 +203,6 @@ func TestWebSearchGeminiModelGate(t *testing.T) {
 		"gemini-3.5-flash-image",
 		"gemini-2.5-pro-image",
 		"gemini-3-pro-preview",
-		"gemini-5-x",
 		"gemma-3-27b-it",
 		"gemini-embedding-001",
 		"custom-model",

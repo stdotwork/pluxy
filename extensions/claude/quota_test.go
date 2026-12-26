@@ -339,8 +339,8 @@ func TestQuotaWindowsSayWhatTheyCount(t *testing.T) {
 		}
 	}
 	families := map[string][]string{
-		"seven_day_sonnet": {"claude-sonnet-4-6", "claude-sonnet-4-5-20250929", "claude-3-7-sonnet-20250219"},
-		"seven_day_opus":   {"claude-opus-4-6", "claude-opus-4-20250514"},
+		"seven_day_sonnet": {"claude-sonnet-4-6", "claude-sonnet-5-6"},
+		"seven_day_opus":   {"claude-opus-4-6", "claude-opus-4-5-20251101"},
 		"seven_day_fable":  {"claude-fable-5"},
 	}
 	for id, some := range families {

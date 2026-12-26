@@ -156,7 +156,7 @@ func TestBuildBodyWithCacheTTLAndPost(t *testing.T) {
 	if beta := got.Header.Get("Anthropic-Beta"); beta != extendedCacheTTLBeta {
 		t.Errorf("Anthropic-Beta = %q, want %q", beta, extendedCacheTTLBeta)
 	}
-	want := `{"model":"claude-sonnet-4-6","max_tokens":64000,"stream":false,"system":[{"type":"text","text":"Be brief.","cache_control":{"type":"ephemeral","ttl":"1h"}}],"messages":[{"role":"user","content":[{"type":"text","text":"Hello","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}`
+	want := `{"model":"claude-sonnet-4-6","max_tokens":128000,"stream":false,"system":[{"type":"text","text":"Be brief.","cache_control":{"type":"ephemeral","ttl":"1h"}}],"messages":[{"role":"user","content":[{"type":"text","text":"Hello","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}`
 	if !jsonEqual(got.Body, json.RawMessage(want)) {
 		t.Errorf("upstream body:\n got %s\nwant %s", got.Body, want)
 	}
@@ -207,7 +207,7 @@ func TestChatCacheControlMapping(t *testing.T) {
 		}
 		want := `{
 			"model": "claude-sonnet-4-6",
-			"max_tokens": 64000,
+			"max_tokens": 128000,
 			"stream": false,
 			"system": [{"type": "text", "text": "Rules"}],
 			"messages": [
@@ -248,7 +248,7 @@ func TestChatCacheControlMapping(t *testing.T) {
 		}
 		want := `{
 			"model": "claude-sonnet-4-6",
-			"max_tokens": 64000,
+			"max_tokens": 128000,
 			"stream": false,
 			"tools": [{"name": "a", "input_schema": {"type": "object", "properties": {}}}],
 			"messages": [
@@ -296,7 +296,7 @@ func TestResponsesPromptCacheMapping(t *testing.T) {
 		if len(tr.Losses) != 1 || tr.Losses[0].Kind != llm.LossApproximated || tr.Losses[0].Path != "prompt_cache_retention" {
 			t.Errorf("losses = %+v, want single approximated prompt_cache_retention", tr.Losses)
 		}
-		want := `{"model":"claude-sonnet-4-6","max_tokens":64000,"stream":false,"system":[{"type":"text","text":"Be brief.","cache_control":{"type":"ephemeral","ttl":"1h"}}],"messages":[{"role":"user","content":[{"type":"text","text":"Hi","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}`
+		want := `{"model":"claude-sonnet-4-6","max_tokens":128000,"stream":false,"system":[{"type":"text","text":"Be brief.","cache_control":{"type":"ephemeral","ttl":"1h"}}],"messages":[{"role":"user","content":[{"type":"text","text":"Hi","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}`
 		if !jsonEqual(body, json.RawMessage(want)) {
 			t.Errorf("got:\n%s\nwant:\n%s", body, want)
 		}
@@ -316,7 +316,7 @@ func TestResponsesPromptCacheMapping(t *testing.T) {
 		if len(tr.Losses) != 0 {
 			t.Errorf("losses = %+v, want none", tr.Losses)
 		}
-		want := `{"model":"claude-sonnet-4-6","max_tokens":64000,"stream":false,"messages":[{"role":"user","content":[{"type":"text","text":"Hi","cache_control":{"type":"ephemeral"}}]}]}`
+		want := `{"model":"claude-sonnet-4-6","max_tokens":128000,"stream":false,"messages":[{"role":"user","content":[{"type":"text","text":"Hi","cache_control":{"type":"ephemeral"}}]}]}`
 		if !jsonEqual(body, json.RawMessage(want)) {
 			t.Errorf("got:\n%s\nwant:\n%s", body, want)
 		}
@@ -350,7 +350,7 @@ func TestResponsesPromptCacheMapping(t *testing.T) {
 		if len(tr.Losses) != 1 || tr.Losses[0].Kind != llm.LossApproximated || tr.Losses[0].Path != "prompt_cache_options.ttl" {
 			t.Errorf("losses = %+v, want single approximated prompt_cache_options.ttl", tr.Losses)
 		}
-		want := `{"model":"claude-sonnet-4-6","max_tokens":64000,"stream":false,"messages":[{"role":"user","content":[{"type":"text","text":"Hi","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}`
+		want := `{"model":"claude-sonnet-4-6","max_tokens":128000,"stream":false,"messages":[{"role":"user","content":[{"type":"text","text":"Hi","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}`
 		if !jsonEqual(body, json.RawMessage(want)) {
 			t.Errorf("got:\n%s\nwant:\n%s", body, want)
 		}
@@ -369,7 +369,7 @@ func TestResponsesPromptCacheMapping(t *testing.T) {
 		if len(tr.Losses) != 1 || tr.Losses[0].Kind != llm.LossDropped || tr.Losses[0].Path != "prompt_cache_options.ttl" {
 			t.Errorf("losses = %+v, want single dropped prompt_cache_options.ttl", tr.Losses)
 		}
-		want := `{"model":"claude-sonnet-4-6","max_tokens":64000,"stream":false,"messages":[{"role":"user","content":[{"type":"text","text":"Hi","cache_control":{"type":"ephemeral"}}]}]}`
+		want := `{"model":"claude-sonnet-4-6","max_tokens":128000,"stream":false,"messages":[{"role":"user","content":[{"type":"text","text":"Hi","cache_control":{"type":"ephemeral"}}]}]}`
 		if !jsonEqual(body, json.RawMessage(want)) {
 			t.Errorf("got:\n%s\nwant:\n%s", body, want)
 		}
@@ -413,7 +413,7 @@ func TestResponsesPromptCacheMapping(t *testing.T) {
 		if err != nil {
 			t.Fatalf("unexpected error: %v", err)
 		}
-		want := `{"model":"claude-sonnet-4-6","max_tokens":64000,"stream":false,"messages":[{"role":"user","content":[{"type":"text","text":"Hi","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}`
+		want := `{"model":"claude-sonnet-4-6","max_tokens":128000,"stream":false,"messages":[{"role":"user","content":[{"type":"text","text":"Hi","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}`
 		if !jsonEqual(body, json.RawMessage(want)) {
 			t.Errorf("got:\n%s\nwant:\n%s", body, want)
 		}
@@ -446,7 +446,7 @@ func TestResponsesPromptCacheMapping(t *testing.T) {
 		if len(tr.Losses) != 0 {
 			t.Errorf("losses = %+v, want none", tr.Losses)
 		}
-		want := `{"model":"claude-sonnet-4-6","max_tokens":64000,"stream":false,"messages":[{"role":"user","content":[{"type":"text","text":"Hi","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}`
+		want := `{"model":"claude-sonnet-4-6","max_tokens":128000,"stream":false,"messages":[{"role":"user","content":[{"type":"text","text":"Hi","cache_control":{"type":"ephemeral","ttl":"1h"}}]}]}`
 		if !jsonEqual(body, json.RawMessage(want)) {
 			t.Errorf("got:\n%s\nwant:\n%s", body, want)
 		}

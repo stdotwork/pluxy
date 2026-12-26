@@ -24,6 +24,15 @@ type thinkingRules struct {
 	boundThinking   bool
 }
 
+var newestRules = thinkingRules{
+	adaptive:        true,
+	xhigh:           true,
+	newSampling:     true,
+	thinksByDefault: true,
+	noForcedTools:   true,
+	boundThinking:   true,
+}
+
 func rulesFor(model string) (r thinkingRules, ok bool) {
 	if models.ClaudeMythosPreview(model) {
 		return thinkingRules{
@@ -43,6 +52,9 @@ func rulesFor(model string) (r thinkingRules, ok bool) {
 		return thinkingRules{budget: true, noEffort: !opus45, off: "disabled"}, true
 	}
 	from := func(ma, mi int) bool { return major > ma || (major == ma && minor >= mi) }
+	if from(5, 6) {
+		return newestRules, true
+	}
 	r = thinkingRules{adaptive: true, budget: !from(4, 7), xhigh: from(4, 7), newSampling: from(4, 7), off: "disabled"}
 	switch family {
 	case "fable", "mythos":

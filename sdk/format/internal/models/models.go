@@ -2,6 +2,7 @@ package models
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -20,10 +21,11 @@ type Caps struct {
 }
 
 var (
-	claudeModel     = regexp.MustCompile(`^claude-(?:opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d{1,2})(?:$|-)|-\d{8}(?:$|-)|-\D|$)`)
-	oldClaudeModel  = regexp.MustCompile(`^claude-(\d+)(?:-(\d))?-(?:opus|sonnet|haiku|fable|mythos)(?:$|-)`)
-	claudeFamily    = regexp.MustCompile(`^claude-(opus|sonnet|haiku|fable|mythos)-`)
-	bedrockPrefixes = []string{"global.anthropic.", "apac.anthropic.", "us.anthropic.", "eu.anthropic.", "anthropic."}
+	claudeModel       = regexp.MustCompile(`^claude-[a-z]+-(\d+)(?:-(\d{1,2})(?:$|-)|-\d{8}(?:$|-)|-\D|$)`)
+	oldClaudeModel    = regexp.MustCompile(`^claude-(\d+)(?:-(\d))?-[a-z]+(?:$|-)`)
+	claudeFamily      = regexp.MustCompile(`^claude-([a-z]+)-\d`)
+	claudeUnversioned = regexp.MustCompile(`^claude(?:-[a-z]+)+$`)
+	bedrockPrefixes   = []string{"global.anthropic.", "apac.anthropic.", "us.anthropic.", "eu.anthropic.", "anthropic."}
 )
 
 func ClaudeName(model string) string {
@@ -71,6 +73,11 @@ func mythosPreviewName(name string) bool {
 	return name == "claude-mythos-preview" || strings.HasPrefix(name, "claude-mythos-preview-")
 }
 
+func ClaudeUnversioned(model string) bool {
+	name := ClaudeName(model)
+	return claudeUnversioned.MatchString(name) && !strings.HasPrefix(name, "claude-instant") && !mythosPreviewName(name)
+}
+
 func ClaudeFamily(model string) string {
 	return claudeFamilyOf(ClaudeName(model))
 }
@@ -113,48 +120,44 @@ func Claude(model string) Caps {
 	}
 }
 
-var googleSearchModels = []string{
-	"gemini-4-carbon",
-	"gemini-4-argon",
-	"gemini-4-neon",
-	"gemini-4-hydrogen",
-	"gemini-3.8-live",
-	"gemini-3.8-flash",
-	"gemini-3.7-flash",
-	"gemini-3.6-flash",
-	"gemini-3.5-flash-lite",
-	"gemini-3.5-flash",
-	"gemini-3.1-pro",
-	"gemini-3.1-flash-lite",
-	"gemini-3.1-flash-image",
-	"gemini-3-pro-image",
-	"gemini-3-flash",
-	"gemini-2.5-pro",
-	"gemini-2.5-flash-lite",
-	"gemini-2.5-flash",
-	"gemini-live-2.5-flash-native-audio",
-	"gemini-2.0-flash",
-	"gemini-robotics-er-2",
-	"gemini-nano-banana-2.1",
+type version struct{ major, minor int }
+
+func (v version) from(major, minor int) bool {
+	return v.major > major || v.major == major && v.minor >= minor
 }
 
-var geminiCodeExecutionModels = []string{
-	"gemini-4-carbon",
-	"gemini-4-argon",
-	"gemini-4-neon",
-	"gemini-4-hydrogen",
-	"gemini-3.8-flash",
-	"gemini-3.6-flash",
-	"gemini-3.5-flash-lite",
-	"gemini-3.1-pro",
-	"gemini-3.1-flash-lite",
-	"gemini-3-pro",
-	"gemini-3-flash",
-	"gemini-2.5-pro",
-	"gemini-2.5-flash-lite",
-	"gemini-2.5-flash",
-	"gemini-2.0-flash",
-	"gemini-robotics-er-1.6",
+var (
+	geminiVersion = regexp.MustCompile(`^gemini-(?:live-)?(\d+)(?:\.(\d+))?(?:-|$)`)
+	gptVersion    = regexp.MustCompile(`^gpt-(\d+)(?:\.(\d+))?(?:-|$)`)
+)
+
+func versionIn(re *regexp.Regexp, model string) (version, bool) {
+	m := re.FindStringSubmatch(model)
+	if m == nil {
+		return version{}, false
+	}
+	major, _ := strconv.Atoi(m[1])
+	minor, _ := strconv.Atoi(m[2])
+	return version{major, minor}, true
+}
+
+func hasAny(m string, marks ...string) bool {
+	return slices.ContainsFunc(marks, func(mark string) bool { return strings.Contains(m, mark) })
+}
+
+func GeminiName(model string) string {
+	return strings.TrimPrefix(strings.ToLower(strings.TrimSpace(model)), "models/")
+}
+
+func GeminiChat(model string) bool {
+	m := GeminiName(model)
+	return strings.HasPrefix(m, "gemini-") &&
+		!hasAny(m, "embedding", "-tts", "-image", "-live", "-native-audio", "-transcribe", "-nano-banana", "-omni")
+}
+
+func geminiSince(m string, major, minor int) bool {
+	v, versioned := versionIn(geminiVersion, m)
+	return !versioned || v.from(major, minor)
 }
 
 var geminiCandidateCountModels = []string{
@@ -167,61 +170,37 @@ var geminiCandidateCountModels = []string{
 	"gemini-1.5-flash",
 }
 
-func matchesFamily(m string, families []string) bool {
-	for _, family := range families {
-		if m == family || strings.HasPrefix(m, family+"-") {
-			return true
-		}
-	}
-	return false
+func matchesFamily(m string, families ...string) bool {
+	return slices.ContainsFunc(families, func(family string) bool { return m == family || strings.HasPrefix(m, family+"-") })
 }
 
 func geminiWebSearch(m string) bool {
-	if strings.Contains(m, "embedding") || strings.Contains(m, "-tts") {
+	switch {
+	case matchesFamily(m, "gemini-3.1-flash-image", "gemini-3-pro-image", "gemini-nano-banana-2.1", "gemini-3.8-live", "gemini-live-2.5-flash-native-audio"):
+		return true
+	case matchesFamily(m, "gemini-2.0-flash-lite", "gemini-3.1-flash-lite-image", "gemini-3-pro", "gemini-robotics-er-1.6"):
 		return false
 	}
-	if strings.HasPrefix(m, "gemini-2.0-flash-lite") {
-		return false
-	}
-	if strings.Contains(m, "-image") {
-		if !strings.HasPrefix(m, "gemini-3.1-flash-image") && !strings.HasPrefix(m, "gemini-3-pro-image") {
-			return false
-		}
-	}
-	return matchesFamily(m, googleSearchModels)
+	return GeminiChat(m) && geminiSince(m, 2, 0)
 }
 
 func geminiCodeExecution(m string) bool {
-	if strings.Contains(m, "embedding") || strings.Contains(m, "-tts") || strings.Contains(m, "-image") ||
-		strings.Contains(m, "-live") || strings.Contains(m, "-native-audio") || strings.Contains(m, "-transcribe") {
+	if matchesFamily(m, "gemini-2.0-flash-lite", "gemini-3.5-flash", "gemini-3.7-flash", "gemini-robotics-er-2") && !matchesFamily(m, "gemini-3.5-flash-lite") {
 		return false
 	}
-	if strings.HasPrefix(m, "gemini-2.0-flash-lite") {
-		return false
-	}
-	return matchesFamily(m, geminiCodeExecutionModels)
+	return GeminiChat(m) && geminiSince(m, 2, 0)
 }
 
 func geminiCandidateCount(m string) bool {
-	if strings.Contains(m, "embedding") || strings.Contains(m, "-tts") || strings.Contains(m, "-image") ||
-		strings.Contains(m, "-live") || strings.Contains(m, "-native-audio") || strings.Contains(m, "-transcribe") ||
-		strings.Contains(m, "-computer-use") {
-		return false
-	}
-	return matchesFamily(m, geminiCandidateCountModels)
+	return GeminiChat(m) && !strings.Contains(m, "-computer-use") && matchesFamily(m, geminiCandidateCountModels...)
 }
 
 func geminiThreeOrLater(m string) bool {
-	for _, series := range []string{"gemini-3-", "gemini-3.", "gemini-4-", "gemini-4."} {
-		if strings.HasPrefix(m, series) {
-			return true
-		}
-	}
-	return false
+	return strings.HasPrefix(m, "gemini-") && geminiSince(m, 3, 0) && !matchesFamily(m, "gemini-nano-banana-2.1", "gemini-robotics-er-1.6", "gemini-robotics-er-2")
 }
 
 func Gemini(model string) Caps {
-	m := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(model)), "models/")
+	m := GeminiName(model)
 	return Caps{
 		WebSearch:                geminiWebSearch(m),
 		SearchWithCode:           !strings.HasPrefix(m, "gemini-2.0-"),
@@ -278,8 +257,6 @@ var openaiCodeInterpreterModels = map[string]struct{}{
 	"gpt-6-sol":                {},
 	"gpt-6.1-sol":              {},
 	"gpt-6.1-terra":            {},
-	"gpt-6.2-astra":            {},
-	"gpt-6.2-sol":              {},
 	"gpt-daybreak-blue-latest": {},
 	"gpt-daybreak-red-latest":  {},
 	"gpt-oss-120b":             {},
@@ -315,10 +292,19 @@ func inOpenAISet(m string, set map[string]struct{}) bool {
 	return false
 }
 
+func openaiCodeInterpreter(m string) bool {
+	if inOpenAISet(m, openaiCodeInterpreterModels) {
+		return true
+	}
+	v, ok := versionIn(gptVersion, m)
+	return ok && v.from(6, 2) &&
+		!hasAny(m, "-codex", "-image", "-audio", "-realtime", "-live", "-transcribe", "-tts", "-search-api", "-search-preview")
+}
+
 func OpenAI(model string) Caps {
 	m := strings.ToLower(strings.TrimSpace(model))
 	return Caps{
-		CodeExecution:  inOpenAISet(m, openaiCodeInterpreterModels),
+		CodeExecution:  openaiCodeInterpreter(m),
 		CandidateCount: inOpenAISet(m, openaiCandidateModels),
 		WebSearch:      strings.Contains(m, "-search-api") || strings.Contains(m, "-search-preview"),
 	}

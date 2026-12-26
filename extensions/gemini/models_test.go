@@ -35,6 +35,7 @@ var geminiAPIKeyModelIDs = []string{
 	"gemini-4-argon",
 	"gemini-embedding-001",
 	"gemini-embedding-2",
+	"gemini-helium",
 }
 
 var vertexModelIDs = []string{

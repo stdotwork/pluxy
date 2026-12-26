@@ -30,6 +30,7 @@ func TestParseClaudeVersion(t *testing.T) {
 		{"claude-mythos-5-2", 5, 2, true},
 		{"claude-5-fable", 5, 0, true},
 		{"claude-opus-4-7x", 0, 0, false},
+		{"claude-aria-6-1", 6, 1, true},
 		{"claude-mythos-preview", 0, 0, false},
 		{"claude-test", 0, 0, false},
 		{"my-claude-model", 0, 0, false},
@@ -84,6 +85,9 @@ func TestGeminiCaps(t *testing.T) {
 		{"gemini-2.5-flash-tts", Caps{SearchWithCode: true}},
 		{"gemini-2.5-pro-computer-use", Caps{WebSearch: true, SearchWithCode: true, CodeExecution: true}},
 		{"gemini-4-neon", Caps{WebSearch: true, SearchWithCode: true, CombinesStructuredOutput: true, CombinesFunctionTools: true, CodeExecution: true}},
+		{"gemini-helium", Caps{WebSearch: true, SearchWithCode: true, CombinesStructuredOutput: true, CombinesFunctionTools: true, CodeExecution: true}},
+		{"gemini-5-radon", Caps{WebSearch: true, SearchWithCode: true, CombinesStructuredOutput: true, CombinesFunctionTools: true, CodeExecution: true}},
+		{"gemini-transcribe-1", Caps{SearchWithCode: true, CombinesStructuredOutput: true, CombinesFunctionTools: true}},
 		{"text-embedding-004", Caps{SearchWithCode: true}},
 	} {
 		if got := Gemini(c.model); got != c.want {
@@ -121,6 +125,10 @@ func TestOpenAICapsAndStripDateSuffix(t *testing.T) {
 		{"gpt-4o-search-preview", Caps{WebSearch: true}},
 		{"o1-mini", Caps{}},
 		{"gpt-5.4-pro", Caps{}},
+		{"gpt-6.2-sol", Caps{CodeExecution: true}},
+		{"gpt-6.3-astra", Caps{CodeExecution: true}},
+		{"gpt-7-2027-02-01", Caps{CodeExecution: true}},
+		{"gpt-7-codex", Caps{}},
 	} {
 		if got := OpenAI(c.model); got != c.want {
 			t.Errorf("OpenAI(%q) = %+v, want %+v", c.model, got, c.want)

@@ -150,6 +150,9 @@ func TestCodeExecutionToGemini(t *testing.T) {
 
 func TestCodeExecutionToGeminiModelGating(t *testing.T) {
 	supported := []string{
+		"gemini-helium",
+		"gemini-pro-latest",
+		"gemini-5-x",
 		"gemini-4-carbon",
 		"gemini-4-argon",
 		"gemini-4-neon",

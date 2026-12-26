@@ -24,7 +24,7 @@ var modelLog = sdk.NewModelListLog("codex", os.Stderr)
 
 const (
 	modelsOwner        = "openai"
-	codexClientVersion = "0.177.4"
+	codexClientVersion = "0.180.0"
 	modelsTimeout      = 10 * time.Second
 	modelsMaxBody      = 8 << 20
 )

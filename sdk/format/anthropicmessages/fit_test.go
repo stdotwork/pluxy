@@ -26,6 +26,9 @@ func TestApplyEffortPerModel(t *testing.T) {
 		{"claude-opus-5", "none", `{"thinking":{"type":"disabled"}}`, nil},
 		{"claude-sonnet-5-5-20261001", "xhigh", `{"thinking":{"type":"adaptive"},"output_config":{"effort":"xhigh"}}`, nil},
 		{"claude-sonnet-5-5", "none", `{"thinking":{"type":"between_tools"}}`, []string{"approximated thinking.type"}},
+		{"claude-sonnet-5-6", "xhigh", `{"thinking":{"type":"adaptive"},"output_config":{"effort":"xhigh"}}`, nil},
+		{"claude-sonnet-5-6", "none", `{"output_config":{"effort":"low"}}`, []string{"approximated thinking"}},
+		{"claude-aria-6-1", "xhigh", `{"thinking":{"type":"adaptive"},"output_config":{"effort":"xhigh"}}`, nil},
 		{"claude-haiku-5-5", "xhigh", `{"thinking":{"type":"adaptive"},"output_config":{"effort":"xhigh"}}`, nil},
 		{"claude-haiku-5-5", "none", `{"thinking":{"type":"disabled"}}`, nil},
 		{"claude-opus-4-8", "xhigh", `{"thinking":{"type":"adaptive"},"output_config":{"effort":"xhigh"}}`, nil},
@@ -147,9 +150,17 @@ func TestFitThinkingTypes(t *testing.T) {
 	fitCase(t, "mythos preview budget unchanged", "claude-mythos-preview",
 		`{"model":"claude-mythos-preview","thinking":{"type":"enabled","budget_tokens":4000},`+userHi+`}`,
 		`{"model":"claude-mythos-preview","thinking":{"type":"enabled","budget_tokens":4000},`+userHi+`}`)
-	fitCase(t, "unplaced", "claude-unknown-preview",
-		`{"model":"claude-unknown-preview","thinking":{"type":"disabled"},`+userHi+`}`,
-		`{"model":"claude-unknown-preview","thinking":{"type":"disabled"},`+userHi+`}`)
+	for _, model := range []string{"claude-sonnet-5-6", "claude-opus-5-6", "claude-haiku-6", "claude-aria-6-1"} {
+		fitCase(t, model+" disabled", model,
+			`{"model":"m","thinking":{"type":"disabled"},`+userHi+`}`,
+			`{"model":"m","output_config":{"effort":"low"},`+userHi+`}`, "approximated thinking")
+		fitCase(t, model+" between_tools", model,
+			`{"model":"m","thinking":{"type":"between_tools"},"output_config":{"effort":"high"},`+userHi+`}`,
+			`{"model":"m","output_config":{"effort":"high"},`+userHi+`}`, "approximated thinking")
+	}
+	fitCase(t, "a gateway's own name", "claude-prod",
+		`{"model":"m","thinking":{"type":"disabled"},`+userHi+`}`,
+		`{"model":"m","thinking":{"type":"disabled"},`+userHi+`}`)
 }
 
 const oneTool = `"tools":[{"name":"w","input_schema":{"type":"object"}}]`
@@ -162,6 +173,10 @@ func TestFitThinkingToolChoiceAndTopK(t *testing.T) {
 	fitCase(t, "fable 5 any", "claude-fable-5",
 		`{"model":"claude-fable-5",`+oneTool+`,"tool_choice":{"type":"any"},`+userHi+`}`,
 		`{"model":"claude-fable-5",`+oneTool+`,"tool_choice":{"type":"any"},`+userHi+`}`)
+	fitCase(t, "sonnet 5.6 any", "claude-sonnet-5-6",
+		`{"model":"m",`+oneTool+`,"tool_choice":{"type":"any"},`+userHi+`}`,
+		`{"model":"m",`+oneTool+`,"tool_choice":{"type":"auto"},`+userHi+`}`,
+		"approximated tool_choice")
 	fitCase(t, "opus 5.5 named tool", "claude-opus-5-5",
 		`{"model":"claude-opus-5-5",`+oneTool+`,"tool_choice":{"type":"tool","name":"w"},`+userHi+`}`,
 		`{"model":"claude-opus-5-5",`+oneTool+`,"tool_choice":{"type":"auto"},`+userHi+`}`,
