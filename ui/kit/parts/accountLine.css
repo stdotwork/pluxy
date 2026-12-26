@@ -1,4 +1,16 @@
 @layer kit {
+  .quota-pace {
+    display: block;
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+    line-height: 16px;
+    overflow-wrap: anywhere;
+  }
+
+  .quota-pace[data-short] {
+    color: var(--px-tone-warn-text);
+  }
+
   .al-list {
     --acc-rule: color-mix(in srgb, var(--px-color-card-border) 70%, transparent);
     --al-who: 16rem;

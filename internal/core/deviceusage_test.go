@@ -249,6 +249,24 @@ func TestTheUsageAPITellsTwoDevicesOnceNamedTheSameApart(t *testing.T) {
 	}
 }
 
+func TestTheUsageNamesTheToolsOfALinkedComputer(t *testing.T) {
+	devices := `{"devices":[{"id":"` + laptopID + `","name":"laptop","token_sha256":"00","match":"amber-otter-maple","linked_at":"2026-12-09T00:00:00Z"}]}`
+	c := startCoreIn(t, t.TempDir(), map[string]string{devicesFile: devices})
+	if _, err := c.takeDeviceUsage(laptopID, "laptop", []json.RawMessage{
+		sharedRecord(t, sharedUsage{Timestamp: time.Now().UTC(), Model: "m", KeyID: "made-on-laptop", Label: "Claude Code"}),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var sum management.UsageReply
+	r := manageCall(t, c.Management(), http.MethodGet, "/usage?by=key", "")
+	if r.Code != http.StatusOK || json.Unmarshal(r.Body.Bytes(), &sum) != nil {
+		t.Fatalf("GET /usage?by=key = %d (%s)", r.Code, r.Body)
+	}
+	if len(sum.Breakdown) != 1 || sum.Breakdown[0].Label != "Claude Code" {
+		t.Fatalf("the usage by key is %+v, want the laptop's key named Claude Code", sum.Breakdown)
+	}
+}
+
 func TestADevicesFailureDetailReachesItsHomeCleaned(t *testing.T) {
 	devices := `{"devices":[{"id":"` + laptopID + `","name":"laptop","token_sha256":"00","match":"amber-otter-maple","linked_at":"2026-12-09T00:00:00Z"}]}`
 	c := startCoreIn(t, t.TempDir(), map[string]string{devicesFile: devices})

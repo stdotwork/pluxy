@@ -48,12 +48,16 @@ export default async function (j: Journey) {
   await step("select", async () => {
     const ids = await page
       .locator('[data-part="account-row"] a.al-name')
-      .evaluateAll((els) => els.map((e) => decodeURIComponent((e.getAttribute("href") ?? "").split("pick=").pop() ?? "")));
+      .evaluateAll((els) =>
+        els.map((e) => decodeURIComponent((e.getAttribute("href") ?? "").split("pick=").pop() ?? "")),
+      );
     picked = ids.slice(0, 2);
     expect(picked).toHaveLength(2);
     await page.getByRole("button", { name: "Select", exact: true }).click();
     const boxes = page.locator('[data-part="account-row"] input[data-part="select"]');
-    note(`row boxes: ${await boxes.count()} of ${await page.locator('[data-part="account-row"]').count()} rows`);
+    note(
+      `row boxes: ${await boxes.count()} of ${await page.locator('[data-part="account-row"]').count()} rows`,
+    );
     await boxes.nth(0).check();
     await boxes.nth(1).check();
     const bar = page.getByRole("toolbar", { name: "Actions for the selected accounts" });
@@ -61,7 +65,12 @@ export default async function (j: Journey) {
   });
   await step("turn-off", async () => {
     const before = (await core.mgmt("GET", "/accounts")).body.accounts as Account[];
-    note(`already off: ${before.filter((a) => a.disabled).map((a) => a.id).join(",")}`);
+    note(
+      `already off: ${before
+        .filter((a) => a.disabled)
+        .map((a) => a.id)
+        .join(",")}`,
+    );
     const bar = page.getByRole("toolbar", { name: "Actions for the selected accounts" });
     await bar.getByRole("button", { name: "Turn off", exact: true }).click();
     await expect
@@ -73,14 +82,14 @@ export default async function (j: Journey) {
     note(`turned off: ${picked.join(",")} (read back with GET /accounts)`);
   });
   await step("home-more-link", async () => {
-    await openDestination(j, "Home");
+    await openDestination(j, "Overview");
     const more = page.locator('[data-part="needs-band"] a.home-more');
     if ((await more.count()) === 0) {
-      note("Home lists 3 or fewer accounts that need you: no more-link on this core");
+      note("Overview lists 3 or fewer accounts that need you: no more-link on this core");
       return;
     }
     await more.click();
     await expect(page).toHaveURL(/#\/accounts\?show=needs$/);
-    note(`Home more-link landed on ${page.url().split("#")[1]} with ${await rows.count()} rows`);
+    note(`Overview more-link landed on ${page.url().split("#")[1]} with ${await rows.count()} rows`);
   });
 }

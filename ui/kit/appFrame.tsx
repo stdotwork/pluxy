@@ -481,7 +481,11 @@ export function AppFrame(props: {
             controls={props.head.controls}
             view={phone ? undefined : pageFrame?.view}
             end={props.head.end}
-            refresh={props.refresh && <RefreshControl hub={props.refresh} short={phone} />}
+            refresh={
+              props.refresh && (
+                <RefreshControl hub={props.refresh} short={phone} offline={props.status?.state === "down"} />
+              )
+            }
             action={
               <>
                 <div

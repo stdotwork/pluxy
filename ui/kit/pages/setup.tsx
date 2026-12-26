@@ -323,7 +323,6 @@ export function SetupPage(props: { options?: SetupOptions }) {
     packages: packages.data?.packages,
     running,
     used,
-    serviceCommand: status.data?.service_command,
     remote,
     tools,
     connected,

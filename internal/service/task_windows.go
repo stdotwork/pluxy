@@ -161,6 +161,35 @@ func (t *Task) Install(ctx context.Context, want Unit) (Installed, error) {
 	return res, err
 }
 
+func (t *Task) SetStarts(ctx context.Context, want Unit, on bool) error {
+	have, found, err := t.read()
+	if err != nil {
+		return err
+	}
+	if found && !SameConfig(have.Unit.Config, want.Config) {
+		return &OtherConfigError{Config: have.Unit.Config}
+	}
+	if on {
+		if found && have.Enabled {
+			return nil
+		}
+		return t.register(ctx, want)
+	}
+	if !found {
+		return nil
+	}
+	_, running, err := ReadRunState(LogsDir(want.Config))
+	if err != nil {
+		return err
+	}
+	if !running {
+		_, err := t.Remove(ctx, want.Config)
+		return err
+	}
+	_, err = t.schtasks(ctx, "/Change", "/TN", t.Name, "/DISABLE")
+	return err
+}
+
 func (t *Task) register(ctx context.Context, u Unit) error {
 	data, err := RenderTask(u, t.SID)
 	if err != nil {
@@ -255,7 +284,7 @@ func (t *Task) Control(ctx context.Context, verb string) error {
 		}
 	}
 	if !info.Enabled {
-		return fmt.Errorf("pluxy's sign-in task %s is disabled. Enable it in Task Scheduler, then run pluxy service %s again", t.Name, verb)
+		return fmt.Errorf("pluxy's sign-in task %s is turned off. To turn it on again, run: pluxy service install", t.Name)
 	}
 	if verb == "restart" {
 		if err := t.stop(ctx, info.Unit); err != nil {

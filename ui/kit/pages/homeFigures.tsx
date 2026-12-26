@@ -11,13 +11,16 @@ import { shortCount } from "./activity";
 import type { Read } from "./home.helpers";
 import { type Measure, surgeOf, type Trend, trendOf } from "./homeToday";
 
+import { yesterdayCosts } from "./usageView";
+
 const t = strings("home.today", {
   title: "Today",
   usage: "Usage",
+  yesterdaySpend: "Yesterday’s costs",
   requests: "Requests",
   tokens: "Tokens",
-  perUse: "Costs per use",
-  inPlan: "Included in plan",
+  perUse: "Paid per use",
+  inPlan: "Covered by plans",
   failed: "Failed",
   about: "≈ {amount}",
   perUseHelp: "Requests paid with an API key, estimated from the prices pluxy knows.",
@@ -28,7 +31,8 @@ const t = strings("home.today", {
   times: "{times} times yesterday",
   quiet: "None by now yesterday",
   compared: "Compared with the same time yesterday.",
-  unpriced: { one: "1 without a known price", other: "{count} without a known price" },
+  notBilled: "At API prices, not billed",
+  unpriced: { one: "1 request has no known price.", other: "{count} requests have no known price." },
   notKnown: "Not known",
   share: "{percent}% of requests",
   noFailed: "Every request went through",
@@ -136,6 +140,11 @@ export function HomeFigures(props: {
     <section class="home-today" data-part="home-today" aria-label={t("title")}>
       <header class="home-section-head">
         <h2 class="home-section-title">{t("title")}</h2>
+        {perUse.beforeSum > 0 && (
+          <a class="home-section-link" href={yesterdayCosts(new Date(now))}>
+            {t("yesterdaySpend")}
+          </a>
+        )}
         <a class="home-section-link" href="#/usage">
           {t("usage")}
           <Icon name="chevron" size={12} />
@@ -174,7 +183,7 @@ export function HomeFigures(props: {
             value={priceValue(perUse, unpricedKeys)}
             note={priceNote(perUse, unpricedKeys)}
             help={t("perUseHelp")}
-            href="#/usage"
+            href="#/usage?range=day&show=perUse"
             trend={perUse}
           />
         )}
@@ -185,7 +194,7 @@ export function HomeFigures(props: {
             value={priceValue(inPlan, unpricedPlan)}
             note={priceNote(inPlan, unpricedPlan)}
             help={t("inPlanHelp")}
-            href="#/usage"
+            href="#/usage?range=day&show=inPlan"
             trend={inPlan}
           />
         )}

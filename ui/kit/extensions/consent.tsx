@@ -1,7 +1,7 @@
 import { useState } from "preact/hooks";
 import { problem } from "../api";
 import type { Gate, Installed, Package } from "../api/packages";
-import { Button, Dialog, Group, GroupLabel, GroupRow, StateChip } from "../base";
+import { Button, CopyButton, Dialog, Group, GroupLabel, GroupRow, StateChip } from "../base";
 import { Icon } from "../icons";
 import { strings } from "../strings";
 import { useKit } from "../ui";
@@ -24,6 +24,9 @@ const t = strings("extensions.consent", {
   version: "version {version}",
   from: "from {source}",
   tryLead: "It runs until pluxy restarts, then it is gone unless you keep it.",
+  checksum: "Check the SHA-256 checksum",
+  compare: "Compare this with the checksum from a source you trust. If they differ, cancel.",
+  copy: "Copy checksum",
   canHead: "If you go ahead, it:",
   installConfirm: "Install anyway",
   tryConfirm: "Try anyway",
@@ -140,6 +143,16 @@ export function ConsentDialog(props: {
             ))}
           </Group>
         </div>
+        {g.sha256 && (
+          <details class="ext-checksum">
+            <summary>{t("checksum")}</summary>
+            <p>{t("compare")}</p>
+            <div>
+              <code>{g.sha256}</code>
+              <CopyButton value={g.sha256} name={t("copy")} />
+            </div>
+          </details>
+        )}
         {props.cannotBind && (
           <p class="ext-dialog-note" data-tone="bad" role="alert">
             <Icon name="alertCircle" size={16} />

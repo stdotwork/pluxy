@@ -135,7 +135,7 @@ func printRoute(x *invocation, r management.RouteReply) {
 		x.printf("%s picks among the first group when the request arrives; without it pluxy uses this order\n", x.cell(r.DecidedBy))
 	}
 	if r.Pin != "" {
-		x.printf("the request names account %s, so no other account is tried\n", x.cell(r.Pin))
+		x.printf("the request names account %s, so no other account is tried\n", x.cell(x.said(names, r.Pin)))
 	}
 	printSession(x, r, names)
 	if chain || decided || r.Pin != "" || r.Session != "" {
@@ -219,6 +219,10 @@ func routeHead(chain bool, cells ...string) []string {
 }
 
 func printRouteOrder(x *invocation, order []route.PlanStep, strategy string, chain bool) {
+	if x.screen().drawn() {
+		drawRouteOrder(x, order, strategy, chain)
+		return
+	}
 	ranked := slices.ContainsFunc(order, func(s route.PlanStep) bool { return s.Rank != nil })
 	noted := slices.ContainsFunc(order, func(s route.PlanStep) bool { return s.Check || s.Extension != nil })
 	head := routeHead(chain, "TRY", "NAME", "PROVIDER", "MODEL", "WHY", "QUOTA")
@@ -317,7 +321,10 @@ func printRouteLeftOut(x *invocation, r management.RouteReply, chain bool, names
 	if len(r.LeftOut) == 0 {
 		return
 	}
-	x.printf("\nleft out:\n")
+	drawn := x.screen().drawn()
+	if !drawn {
+		x.printf("\nleft out:\n")
+	}
 	rows := [][]string{routeHead(chain, "NAME", "PROVIDER", "REASON", "UNTIL", "DETAIL")}
 	var notOffering []string
 	for _, l := range r.LeftOut {
@@ -331,7 +338,9 @@ func printRouteLeftOut(x *invocation, r management.RouteReply, chain bool, names
 		}
 		rows = append(rows, stepRow(chain, l.Step, cmp.Or(l.Name, l.ID), dash(l.Provider), leftOutWord(l), until, dash(l.Why)))
 	}
-	if len(rows) > 1 {
+	if drawn {
+		drawRouteLeftOut(x, r.LeftOut, chain)
+	} else if len(rows) > 1 {
 		x.table(rows)
 	}
 	if len(notOffering) == 0 {

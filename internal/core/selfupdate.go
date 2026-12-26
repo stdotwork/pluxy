@@ -254,6 +254,7 @@ func (c *Core) selfCheckWhenDue() {
 		return
 	}
 	_, _ = u.check(c.bgCtx)
+	c.reportUpdate()
 }
 
 func (c *Core) startSelfUpdate() {
@@ -367,6 +368,7 @@ func (c *Core) handleSelfUpdate(m *server.Management) {
 			return
 		}
 		_, _ = c.self.check(r.Context())
+		c.reportUpdate()
 		respond.JSON(w, http.StatusOK, c.SelfUpdate(r.Context()))
 	})
 	m.Handle("POST /update", func(w http.ResponseWriter, r *http.Request) {
@@ -378,14 +380,27 @@ func (c *Core) handleSelfUpdate(m *server.Management) {
 }
 
 func (c *Core) startSelfUpdateTask(w http.ResponseWriter, r *http.Request, action string) {
+	result := c.beginSelfUpdate(r.Context(), action, server.ClientIP(r).String(), nil)
+	if result.code != "" {
+		respond.Error(w, result.status, result.code, result.why)
+		return
+	}
+	respond.JSON(w, result.status, c.SelfUpdate(r.Context()))
+}
+
+type updateResult struct {
+	status    int
+	code, why string
+}
+
+func (c *Core) beginSelfUpdate(ctx context.Context, action, source string, permitted func() bool) updateResult {
 	u := c.self
 	if err := selfupdate.Recover(u.program, u.version); err != nil {
 		code := "layout"
 		if errors.Is(err, selfupdate.ErrBusy) {
 			code = "busy"
 		}
-		respond.Error(w, http.StatusConflict, code, err.Error())
-		return
+		return updateResult{http.StatusConflict, code, err.Error()}
 	}
 	in, err := c.findInstall()
 	if err != nil {
@@ -406,69 +421,74 @@ func (c *Core) startSelfUpdateTask(w http.ResponseWriter, r *http.Request, actio
 				code = "supervised"
 			}
 		}
-		respond.Error(w, http.StatusConflict, code, why)
-		return
+		return updateResult{http.StatusConflict, code, why}
 	}
 	task := management.CoreUpdateTask{Action: action, From: u.version, State: management.CoreUpdateInstalling, StartedAt: time.Now().UTC()}
-	installed := u.installedNotRunning(r.Context(), in)
+	installed := u.installedNotRunning(ctx, in)
 	var release *selfupdate.Release
 	switch action {
 	case management.CoreUpdateActionUpdate:
 		if installed != "" {
-			respond.Error(w, http.StatusConflict, "busy", awaitingStart(installed))
-			return
+			return updateResult{http.StatusConflict, "busy", awaitingStart(installed)}
 		}
-		latest, err := u.check(r.Context())
+		latest, err := u.check(ctx)
 		if err != nil {
-			respond.Error(w, http.StatusBadGateway, "check_failed", "could not check for a newer pluxy: "+err.Error())
-			return
+			return updateResult{http.StatusBadGateway, "check_failed", "could not check for a newer pluxy: " + err.Error()}
 		}
 		if !newer(latest, u.version) {
-			respond.JSON(w, http.StatusOK, c.SelfUpdate(r.Context()))
-			return
+			return updateResult{status: http.StatusOK}
 		}
-		if release, err = u.client.Release(r.Context(), latest); err != nil {
+		if permitted != nil {
+			u.mu.Lock()
+			last := u.rec.Last
+			u.mu.Unlock()
+			if last != nil && last.Action == management.CoreUpdateActionRollback && last.From == latest {
+				return updateResult{http.StatusConflict, "restored", "this version was rolled back"}
+			}
+		}
+		if release, err = u.client.Release(ctx, latest); err != nil {
 			var nb *selfupdate.NoBuildError
 			var refused *selfupdate.RefusedError
 			switch {
 			case errors.As(err, &nb):
-				respond.Error(w, http.StatusConflict, "no_build", err.Error())
+				return updateResult{http.StatusConflict, "no_build", err.Error()}
 			case errors.As(err, &refused):
-				respond.Error(w, http.StatusConflict, "release_refused", err.Error())
+				return updateResult{http.StatusConflict, "release_refused", err.Error()}
 			default:
-				respond.Error(w, http.StatusBadGateway, "check_failed", "could not read pluxy's latest release: "+err.Error())
+				return updateResult{http.StatusBadGateway, "check_failed", "could not read pluxy's latest release: " + err.Error()}
 			}
-			return
 		}
 		task.To = latest
 	case management.CoreUpdateActionRollback:
-		if task.To = u.previousVersion(r.Context(), in); task.To == "" {
-			respond.Error(w, http.StatusConflict, "no_previous", selfupdate.ErrNoPrevious.Error())
-			return
+		if task.To = u.previousVersion(ctx, in); task.To == "" {
+			return updateResult{http.StatusConflict, "no_previous", selfupdate.ErrNoPrevious.Error()}
 		}
 		if installed != "" {
 			task.From = installed
 		}
 	}
+	if permitted != nil && !permitted() {
+		return updateResult{http.StatusConflict, "disabled", "permission withdrawn"}
+	}
 	if ok, why := u.begin(task); !ok {
-		respond.Error(w, http.StatusConflict, "busy", why)
-		return
+		return updateResult{http.StatusConflict, "busy", why}
 	}
 	c.bgMu.Lock()
 	if c.bgClosed {
 		c.bgMu.Unlock()
 		u.failed(errors.New("core is stopping"))
-		respond.Error(w, http.StatusConflict, "busy", "core is stopping")
-		return
+		return updateResult{http.StatusConflict, "busy", "core is stopping"}
 	}
 	c.bgWG.Add(1)
 	c.bgMu.Unlock()
-	log.Printf("pluxy update: %s from %s to %s, asked from %s", action, task.From, task.To, server.ClientIP(r))
+	c.reportUpdate()
+	log.Printf("pluxy update: %s from %s to %s, asked from %s", action, task.From, task.To, source)
 	go func() {
 		defer c.bgWG.Done()
 		c.runSelfUpdate(in, action, release)
+		c.reportUpdate()
 	}()
-	respond.JSON(w, http.StatusAccepted, c.SelfUpdate(r.Context()))
+	return updateResult{status: http.StatusAccepted}
 }
 
 func (c *Core) runSelfUpdate(in *selfupdate.Install, action string, release *selfupdate.Release) {

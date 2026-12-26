@@ -57,7 +57,7 @@ const where = (route: Route | undefined): string => {
 describe("the places", () => {
   test("seven places, in the order a person meets them, each on today's page for it", () => {
     expect(panel.places.map((p) => [p.label, p.address, p.page.id])).toEqual([
-      ["Home", "home", "home"],
+      ["Overview", "home", "home"],
       ["Accounts", "accounts", "accounts"],
       ["Devices", "devices", "devices"],
       ["Usage", "usage", "usage"],
@@ -76,7 +76,7 @@ describe("the places", () => {
     ]);
     expect(views(panel, "requests")).toEqual([
       ["All requests", "requests"],
-      ["Failed requests", "failed-requests"],
+      ["Request logs", "failed-requests"],
       ["pluxy's log", "logs"],
     ]);
     expect(views(panel, "tools")).toEqual([
@@ -131,6 +131,7 @@ describe("Settings", () => {
   test("its sections in the panel, grouped as a person thinks of them", () => {
     expect(panel.sections.map((s) => [s.group, s.label])).toEqual([
       ["top", "General"],
+      ["top", "Alerts"],
       ["top", "Appearance"],
       ["top", "Updates"],
       ["top", "About"],
@@ -160,6 +161,7 @@ describe("Settings", () => {
     const hosts = Object.fromEntries(panel.sections.map((s) => [s.id, s.views.map((v) => v.page.id)]));
     expect(hosts).toEqual({
       general: ["settings"],
+      alerts: ["alerts"],
       themes: ["themes"],
       logging: ["logging"],
       updates: ["updates"],

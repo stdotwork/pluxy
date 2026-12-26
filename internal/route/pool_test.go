@@ -339,7 +339,7 @@ func TestOverlappingPoolRequestsSendDifferentMembers(t *testing.T) {
 	if sentFirst == sentSecond {
 		t.Errorf("two overlapping requests both sent %s", sentFirst)
 	}
-	if next := r.state.poolTurn(poolKey(a, first.rotationKey(0), "pub"), false); next != 2 {
+	if next := r.state.poolTurn(a.ID, poolKey(first.rotationKey(0), "pub"), false); next != 2 {
 		t.Errorf("turn after two requests = %d, want 2", next)
 	}
 }
@@ -354,7 +354,7 @@ func TestPoolRankedAgainLaterInACallReadsTheTurnAgain(t *testing.T) {
 	c.capable, _ = split(r.targets(c.steps, accounts, r.served(context.Background(), accounts, creds, r.catalogFunc())))
 	a := c.capable[0].a
 	c.nextMember(c.capable, 0, a)
-	r.state.poolTurn(poolKey(a, c.rotationKey(0), "pub"), true)
+	r.state.poolTurn(a.ID, poolKey(c.rotationKey(0), "pub"), true)
 	ranked := c.capable[c.nextMember(c.capable, 0, a)]
 	if ranked.model != "m2" {
 		t.Errorf("ranked again by %s after another request took the first turn, want m2", ranked.model)

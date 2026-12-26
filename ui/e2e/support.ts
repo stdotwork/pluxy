@@ -179,7 +179,7 @@ type Where =
   | { flow: true }
   | { extension: string };
 
-const PLACES = ["Home", "Accounts", "Devices", "Usage", "Requests", "Tools", "Extensions"];
+const PLACES = ["Overview", "Accounts", "Devices", "Usage", "Requests", "Tools", "Extensions"];
 
 const WHERE: Record<string, Where> = {
   "Add an account": { link: "Add an account" },
@@ -192,7 +192,7 @@ const WHERE: Record<string, Where> = {
   "Settings file": { section: "Config file" },
   System: { section: "About" },
   Logs: { place: "Requests", view: "pluxy's log" },
-  "Failed requests": { place: "Requests", view: "Failed requests" },
+  "Request logs": { place: "Requests", view: "Request logs" },
   Setup: { flow: true },
 };
 
@@ -281,7 +281,7 @@ export async function goTo(page: Page, name: string) {
 }
 
 const TITLES: Record<string, string> = {
-  home: "Home",
+  home: "Overview",
   accounts: "Accounts",
   "add-account": "Add an account",
   routing: "Order & fallbacks",
@@ -366,3 +366,9 @@ export const factsShown = (page: Page) =>
     for (const hidden of copy.querySelectorAll(".sr-only")) hidden.remove();
     return copy.textContent ?? "";
   });
+
+export async function openSomethingElse(page: Page) {
+  const fold = page.locator('[data-part="tools-more"] > details');
+  await fold.waitFor();
+  if ((await fold.getAttribute("open")) === null) await fold.locator("> summary").click();
+}

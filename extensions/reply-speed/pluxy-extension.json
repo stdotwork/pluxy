@@ -1,0 +1,34 @@
+{
+  "manifest_version": 2,
+  "id": "pluxy/reply-speed",
+  "version": "0.1.0",
+  "title": "Reply speed",
+  "summary": "See how long replies took to start each hour over the last 24 hours on Usage.",
+  "protocol": [
+    0
+  ],
+  "programs": {
+    "linux/amd64": "reply-speed",
+    "linux/arm64": "reply-speed",
+    "darwin/amd64": "reply-speed",
+    "darwin/arm64": "reply-speed",
+    "windows/amd64": "reply-speed.exe",
+    "windows/arm64": "reply-speed.exe"
+  },
+  "permissions": [
+    "usage.read"
+  ],
+  "contributes": {
+    "pieces_version": 0,
+    "pieces": [
+      {
+        "slot": "usage.chart",
+        "id": "reply-speed",
+        "title": "Time to first token · Last 24 hours",
+        "shape": "chart",
+        "refresh_seconds": 60,
+        "summary": "Median and 95th percentile time to first token for successful requests with timing data."
+      }
+    ]
+  }
+}

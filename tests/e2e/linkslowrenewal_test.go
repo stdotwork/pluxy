@@ -32,14 +32,14 @@ func TestADeviceGetsAChangeWhileItsHomeWaitsForASlowRenewal(t *testing.T) {
 	home, dev := oauthLinkCore(t), oauthLinkCore(t)
 	deviceLogin(t, home.base, srv, "work")
 	linkDevice(t, home, dev)
-	within(t, 10*time.Second, "the device lists the home's account", func() bool { return dev.sources(t)["work"] == "home" })
+	within(t, 10*time.Second, "the device lists your home's account", func() bool { return dev.sources(t)["work"] == "home" })
 	if status := plainChat(t, dev); status != http.StatusOK {
 		t.Fatalf("a chat request to the device: status %d", status)
 	}
 	srv.UserID, srv.Email = "user-2", "other@example.test"
 	deviceLogin(t, home.base, srv, "other")
 	srv.UserID, srv.Email = "", ""
-	within(t, 10*time.Second, "the device lists the home's second account", func() bool { return dev.sources(t)["other"] == "home" })
+	within(t, 10*time.Second, "the device lists your home's second account", func() bool { return dev.sources(t)["other"] == "home" })
 
 	release := srv.BlockRefresh()
 	t.Cleanup(release)
@@ -47,12 +47,12 @@ func TestADeviceGetsAChangeWhileItsHomeWaitsForASlowRenewal(t *testing.T) {
 	srv.RevokeAccess(lastChatToken(t, srv))
 	answered := make(chan int, 1)
 	go func() { answered <- plainChat(t, dev) }()
-	within(t, 10*time.Second, "the home starts to renew the refused sign-in", func() bool { return srv.RefreshCalls() == refreshed+1 })
+	within(t, 10*time.Second, "your home starts to renew the refused sign-in", func() bool { return srv.RefreshCalls() == refreshed+1 })
 
 	if code := manage(t, home.base, http.MethodPatch, "/accounts/other", map[string]any{"label": "renamed"}, nil); code != http.StatusOK {
 		t.Fatalf("renaming the second account on the home: status %d", code)
 	}
-	within(t, 5*time.Second, "the device shows the new name while the home still waits for the renewal", func() bool {
+	within(t, 5*time.Second, "the device shows the new name while your home still waits for the renewal", func() bool {
 		return dev.labels(t)["other"] == "renamed"
 	})
 	release()

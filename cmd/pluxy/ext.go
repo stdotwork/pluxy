@@ -12,6 +12,9 @@ func runExtList(x *invocation) error {
 	var r management.PackagesReply
 	return x.call(http.MethodGet, "/packages", nil, nil, &r, func() {
 		defer x.printLastCheck()
+		if x.draw(func(width int) []line { return append(packageLines(r.Packages, width), nil) }) {
+			return
+		}
 		rows := [][]string{{"ID", "VERSION", "TITLE", "KINDS", "ENABLED", "STATE", "TRUST", "SOURCE"}}
 		for _, p := range r.Packages {
 			state := p.State

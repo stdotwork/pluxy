@@ -4,7 +4,7 @@ import { strings } from "../../ui/kit/strings";
 import { Button } from "../../ui/kit/ui";
 import { type Connection, coreInstall, coreVersions, type Versions } from "./host";
 
-const UPDATES = "#/settings/updates/app";
+export const UPDATES = "#/settings/updates/app";
 
 const t = strings("versionActions", {
   updateApp: "Update the app",

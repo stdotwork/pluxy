@@ -17,9 +17,9 @@ import { cameFromRequest } from "./requestsVisit";
 
 const e = strings("logs.failedEmpty", {
   whenOne:
-    "When a request fails at an account, its log shows up here, newest first. A request pluxy turned away itself has only a line in pluxy's log.",
-  byTrace: "To read any request's log, paste its trace ID above.",
-  openRequests: "Open Requests",
+    "The full text of a request that failed at an account is kept here, newest first. A request pluxy turned away itself has only a line in pluxy's log.",
+  byTrace: "Every request has a trace ID in its details. Paste it above to read its log.",
+  openRequests: "See failed requests",
 });
 
 export interface OpenTrace {
@@ -159,15 +159,16 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
                 question={t("none")}
                 sentence={e(everyRequest ? "byTrace" : "whenOne")}
                 actions={
-                  everyRequest ? (
-                    <LinkButton size="small" href={requestLogSetting}>
-                      {t("settings")}
-                    </LinkButton>
-                  ) : (
-                    <LinkButton size="small" href="#/requests">
+                  <>
+                    <LinkButton size="small" href="#/requests?failed=1">
                       {e("openRequests")}
                     </LinkButton>
-                  )
+                    {everyRequest && (
+                      <LinkButton size="small" href={requestLogSetting}>
+                        {t("settings")}
+                      </LinkButton>
+                    )}
+                  </>
                 }
               />
             }

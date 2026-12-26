@@ -343,7 +343,7 @@ function startupRow(
   );
 }
 
-export function AppStartRows(props: { managed: boolean; tray?: boolean }) {
+export function AppStartRows(props: { tray?: boolean }) {
   const s = useStartup();
   const shown = s.snap.saving !== undefined ? s.snap.pending : s.snap.view;
   const trayReason =
@@ -363,9 +363,7 @@ export function AppStartRows(props: { managed: boolean; tray?: boolean }) {
         </SettingRow>
       )}
       {shown?.registration_conflict && <Notice tone="warn">{STARTUP.conflict}</Notice>}
-      {props.managed &&
-        signIn &&
-        startupRow(s, "silent_start_enabled", STARTUP.tray, STARTUP.trayAbout, trayReason)}
+      {signIn && startupRow(s, "silent_start_enabled", STARTUP.tray, STARTUP.trayAbout, trayReason)}
     </>
   );
 }

@@ -2,7 +2,6 @@ package sdk
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
@@ -43,15 +42,20 @@ func (t upstreamTransport) reusing(info Info, to *url.URL) (http.RoundTripper, e
 	return replayTransport{next: rt, newConn: func() (http.RoundTripper, error) { return t.oneShot(info.ProxyURL) }}, nil
 }
 
-const staleShowsWithin = 2 * time.Second
-
 var (
-	silenceShowsWithin     = 45 * time.Second
 	resendConnectsWithin   = 5 * time.Second
 	resendHandshakesWithin = 10 * time.Second
 )
 
 var errResendTimedOut = errors.New("timed out")
+
+type takenConn struct {
+	net.Conn
+	idle  bool
+	acked ackedBytes
+}
+
+func (c *takenConn) gotNothing() bool { return ackedOn(c.Conn).unchangedSince(c.acked) }
 
 type replayTransport struct {
 	next    http.RoundTripper
@@ -62,72 +66,37 @@ func (t replayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Method != http.MethodPost || req.GetBody == nil {
 		return t.next.RoundTrip(req)
 	}
-	var tookIdle, http2, replied, bodyFailed atomic.Bool
-	var wroteHeaders atomic.Bool
-	var took atomic.Pointer[time.Time]
-	var ackedBefore atomic.Pointer[ackedBytes]
+	var wroteHeaders, replied atomic.Bool
+	var took atomic.Pointer[takenConn]
+	var body bodyReads
 	trace := &httptrace.ClientTrace{
-		GetConn: func(string) {
-			tookIdle.Store(false)
-			ackedBefore.Store(nil)
-		},
+		GetConn: func(string) { took.Store(nil) },
 		GotConn: func(c httptrace.GotConnInfo) {
-			now := time.Now()
-			took.Store(&now)
 			wroteHeaders.Store(false)
-			acked := ackedOn(c.Conn)
-			ackedBefore.Store(&acked)
-			http2.Store(speaksHTTP2(c.Conn))
-			tookIdle.Store(c.Reused && c.WasIdle)
+			took.Store(&takenConn{Conn: c.Conn, idle: c.Reused && c.WasIdle, acked: ackedOn(c.Conn)})
 		},
 		WroteHeaders:         func() { wroteHeaders.Store(true) },
 		GotFirstResponseByte: func() { replied.Store(true) },
 	}
 	first := req.WithContext(httptrace.WithClientTrace(req.Context(), trace))
-	first.Body = checkBody(req.Body, req.ContentLength, &bodyFailed)
+	first.Body = body.check(req.Body, req.ContentLength)
 	first.GetBody = func() (io.ReadCloser, error) {
-		body, err := req.GetBody()
-		return checkBody(body, req.ContentLength, &bodyFailed), err
+		b, err := req.GetBody()
+		return body.check(b, req.ContentLength), err
 	}
 	resp, err := t.next.RoundTrip(first)
-	if err == nil || replied.Load() || bodyFailed.Load() || req.Context().Err() != nil {
+	if err == nil || replied.Load() || body.failed.Load() || req.Context().Err() != nil || !connectionFailed(err, wroteHeaders.Load()) {
 		return resp, err
 	}
-	var unacked unackedSocketError
-	if errors.As(err, &unacked) {
-		if before := ackedBefore.Load(); before == nil || !unacked.acked.unchangedSince(*before) {
-			return nil, err
-		}
-		return t.sendUnacknowledged(req, err)
-	}
-	if !tookIdle.Load() || !connectionFailed(err, wroteHeaders.Load()) {
-		return nil, err
-	}
-	showsWithin := staleShowsWithin
-	if wentSilent(err, http2.Load()) {
-		showsWithin = silenceShowsWithin
-	}
-	if time.Since(*took.Load()) > showsWithin {
+	conn := took.Load()
+	if conn == nil || !conn.gotNothing() && !(conn.idle && body.cutShort(req.ContentLength)) {
 		return nil, err
 	}
 	return t.sendAgain(req, err)
 }
 
 func (t replayTransport) sendAgain(req *http.Request, firstErr error) (*http.Response, error) {
-	resp, connected, err := t.sendOnNewConn(req, timeoutRecordFrom(req.Context()).markSendFailed)
-	switch {
-	case err == nil:
-		return resp, nil
-	case errors.Is(err, errNotSentAgain):
-		return nil, firstErr
-	case !connected:
-		return nil, fmt.Errorf("%v; no new connection to send the request again: %v", firstErr, err)
-	}
-	return nil, fmt.Errorf("%v; sent again on a new connection: %v", firstErr, err)
-}
-
-func (t replayTransport) sendUnacknowledged(req *http.Request, firstErr error) (*http.Response, error) {
-	resp, connected, err := t.sendOnNewConn(req, func() {})
+	resp, connected, err := t.sendOnNewConn(req)
 	switch {
 	case err == nil:
 		return resp, nil
@@ -141,7 +110,7 @@ func (t replayTransport) sendUnacknowledged(req *http.Request, firstErr error) (
 
 var errNotSentAgain = errors.New("the request could not be prepared for a second send")
 
-func (t replayTransport) sendOnNewConn(req *http.Request, sending func()) (resp *http.Response, connected bool, err error) {
+func (t replayTransport) sendOnNewConn(req *http.Request) (resp *http.Response, connected bool, err error) {
 	rt, err := t.newConn()
 	if err != nil {
 		return nil, false, errNotSentAgain
@@ -150,7 +119,6 @@ func (t replayTransport) sendOnNewConn(req *http.Request, sending func()) (resp 
 	if err != nil {
 		return nil, false, errNotSentAgain
 	}
-	sending()
 	ctx, cancel := context.WithCancel(req.Context())
 	noConnection := time.AfterFunc(resendConnectsWithin, cancel)
 	var got atomic.Bool
@@ -180,39 +148,35 @@ func (t replayTransport) sendOnNewConn(req *http.Request, sending func()) (resp 
 	return resp, true, nil
 }
 
-func speaksHTTP2(c net.Conn) bool {
-	t, ok := c.(*tls.Conn)
-	return ok && t.ConnectionState().NegotiatedProtocol == "h2"
+type bodyReads struct {
+	failed, whole atomic.Bool
 }
 
-func wentSilent(err error, http2 bool) bool {
-	var op *net.OpError
-	if errors.As(err, &op) {
-		return op.Timeout()
-	}
-	return http2 && untyped(err)
-}
-
-type checkedBody struct {
-	io.ReadCloser
-	left   int64
-	sized  bool
-	failed *atomic.Bool
-}
-
-func checkBody(body io.ReadCloser, size int64, failed *atomic.Bool) io.ReadCloser {
+func (r *bodyReads) check(body io.ReadCloser, size int64) io.ReadCloser {
 	if body == nil || body == http.NoBody {
 		return body
 	}
-	return &checkedBody{ReadCloser: body, left: size, sized: size > 0, failed: failed}
+	return &checkedBody{ReadCloser: body, left: size, sized: size > 0, reads: r}
+}
+
+func (r *bodyReads) cutShort(size int64) bool { return size > 0 && !r.whole.Load() }
+
+type checkedBody struct {
+	io.ReadCloser
+	left  int64
+	sized bool
+	reads *bodyReads
 }
 
 func (b *checkedBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
 	b.left -= int64(n)
+	if b.left <= 0 || err == io.EOF {
+		b.reads.whole.Store(true)
+	}
 	wrongSize := b.sized && (b.left < 0 || err == io.EOF && b.left > 0)
 	if wrongSize || err != nil && err != io.EOF {
-		b.failed.Store(true)
+		b.reads.failed.Store(true)
 	}
 	return n, err
 }

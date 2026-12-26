@@ -3,7 +3,7 @@ import type { IconName } from "./icons";
 import { strings } from "./strings";
 
 const t = strings("nav", {
-  "place.home": "Home",
+  "place.home": "Overview",
   "place.accounts": "Accounts",
   "place.devices": "Devices",
   "place.usage": "Usage",
@@ -14,6 +14,7 @@ const t = strings("nav", {
   "group.top": "Basics",
   "group.core": "This pluxy",
   "group.bottom": "Advanced",
+  "section.alerts": "Alerts",
   "section.general": "General",
   "section.themes": "Appearance",
   "section.logging": "History & logs",
@@ -32,7 +33,7 @@ const t = strings("nav", {
   "view.device": "On this computer",
   "view.routing": "Order & fallbacks",
   "view.logs": "pluxy's log",
-  "view.failed-requests": "Failed requests",
+  "view.failed-requests": "Request logs",
   "view.updates": "Checks",
   "view.versions": "Versions",
   extensionPages: "From extensions",
@@ -71,6 +72,7 @@ export const groupLabel = (group: SettingsGroup): string => t(`group.${group}`);
 
 const SECTION_IDS = [
   "general",
+  "alerts",
   "themes",
   "updates",
   "about",
@@ -92,6 +94,7 @@ interface SectionDef {
 
 const SECTIONS: SectionDef[] = [
   { id: "general", group: "top", icon: "settings", views: [{ id: "", page: "settings" }] },
+  { id: "alerts", group: "top", icon: "bell", views: [{ id: "", page: "alerts" }] },
   { id: "themes", group: "top", icon: "appearance", views: [{ id: "", page: "themes" }] },
   {
     id: "updates",
@@ -184,6 +187,7 @@ export const TRACE_LOG_ADDRESS = "#/failed-requests/";
 export const traceLogAddress = (trace: string): string => `${TRACE_LOG_ADDRESS}${encodeURIComponent(trace)}`;
 
 const MOVED: readonly [from: string, to: string][] = [
+  ["overview", "home"],
   ["settings/routing/rules", "routing-rules"],
   ["settings/routing", "routing"],
   ["settings/models", "models"],
@@ -373,6 +377,7 @@ export function routeKey(route: Route): string {
 }
 
 export const GO_KEYS: Readonly<Record<string, GoTarget>> = {
+  o: "home",
   h: "home",
   a: "accounts",
   d: "devices",
@@ -384,7 +389,7 @@ export const GO_KEYS: Readonly<Record<string, GoTarget>> = {
 };
 
 export const GO_KEY_OF: Record<GoTarget, string> = {
-  home: "H",
+  home: "O",
   accounts: "A",
   devices: "D",
   usage: "U",

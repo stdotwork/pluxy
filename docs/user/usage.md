@@ -17,24 +17,66 @@ pluxy usage --by key --model claude-sonnet-4-6
 
 In the panel, **Usage** answers who used what, when and what it cost:
 
-- Pick a day, 7, 30 or 90 days, and what to count: requests, tokens, costs per use, what your plans
-  include, or failures. The chart breaks it down by tool, account, model, provider or computer.
+- Pick a day, 7, 30 or 90 days, and what to count: requests, tokens, **Paid per use**
+  (API keys), **Covered by plans** (what your subscriptions would have cost at API prices, not billed), or
+  failures. The chart breaks it down by tool, account, model, provider or computer.
 - The dashed line is the time before, on the same weekdays: the week before for 7 days, 5 weeks
   earlier for 30 and 13 weeks earlier for 90. **What changed most** ranks the largest moves against it.
   Both appear once pluxy has kept usage for that long; `usage.keep_days` below sets how long it keeps.
 - Click a name to show only that tool, account, model, provider or computer.
+- **Will it last until reset?** shows [estimates](accounts.md) for accounts in the results, with
+  limits likely to run out first at the top. Each estimate uses the account’s recent pace across
+  all tools, even when you filter by tool. Select a limit to see its history in Accounts.
 - Click a day, a part of its column or an hour in **When you work** to see the requests behind it.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/usage-dark.webp">
+  <img alt="The Usage page: requests, tokens and cost over 7 days, by tool" src="../assets/screens/usage-light.webp" width="100%">
+</picture>
+
 Amounts marked `≈` are worked out from token prices, not read from a bill.
+
+## Check yesterday’s costs
+
+Choose **Yesterday’s costs** on Home or Usage. You’ll see the model with the largest increase
+in paid costs and the hour with the most spending. If spending fell or prices are missing,
+pluxy shows the model with the largest known cost instead. Choose **See the model’s requests**
+to inspect the requests for that day. Subscription estimates stay separate.
+
+## Spend limits
+
+In **Usage**, choose **Add limit**. Select a client key to cover paid requests made with that key,
+or an API account to cover requests from every tool using it. Enter a US dollar amount and choose
+**Daily** or **Monthly**. You can set both for the same key or account.
+
+- **Warn** sends an [alert](settings.md#alerts) and lets requests continue.
+- **Stop** also leaves that account or key out of new paid requests. A subscription or another
+  eligible account can still serve them. If the limit prevents pluxy from serving a request, the
+  tool gets HTTP 429 with `spend_limit`.
+
+Choose **Save limit**. The amount starts with priced requests still in the current period’s history.
+Daily limits reset at midnight UTC and monthly limits at midnight UTC on the first of the month.
+The reset time on the page is local. Edit the limit to change the amount or switch to **Warn**.
+
+These are estimates. Only requests with a known price count. Set missing prices below and keep usage
+recording on. A stop limit pauses paid requests on this computer if you turn recording off.
+A request can finish after the limit is reached.
+
+Set a shared limit on the [home](devices.md). The home adds recorded costs from linked computers
+and sends a stop to them when it sees the limit reached. Requests still running, offline or waiting
+to sync can take you over the limit. Keep all the computers updated and check their model prices.
+
+Run `pluxy spending` to check what each limit has left and when it resets. For scripts,
+`pluxy spending --json` includes the revision needed to [replace the limits](../reference/management-api.md#spend-limits).
 
 ## What requests cost
 
 pluxy prices each request with the models.dev catalogue, refreshed once a day:
 
-- `COST` is what requests on API keys cost.
-- `SUB AT API PRICES` is what requests on subscriptions would have cost at the provider's API prices.
+- **Spent** (`COST` in a pipe) is what requests on API keys cost.
+- **Covered** (`SUB AT API PRICES`) is what requests on subscriptions would have cost at the provider's API prices.
   Your subscription did not charge it.
-- `no price` means pluxy has no price for the model.
+- `no known price` or `no price` means pluxy has no price for the model.
 
 To price a model the catalogue does not know, such as one on an OpenAI-compatible service, set your
 own price in US dollars per million tokens. It applies to requests recorded from then on.
@@ -48,18 +90,29 @@ pluxy settings set models.prices='{"my-model": {"input": 2, "output": 8}}'
 ## Find a request
 
 ```bash
-pluxy usage events --last 20
-pluxy usage events --failed true --last 1
+pluxy requests                 # what runs now, and the last few
+pluxy history --last 20
+pluxy why                      # the last one that failed
+pluxy why 414                  # one of them, by its number in the list
+pluxy why claude-sonnet-5-5    # the last one for a model
 pluxy usage events --error-code rate_limit --since 1h
 ```
 
-Each row has the request's trace ID (`TRACE`), the same ID that replies carry in a header and that
+`pluxy why` says which accounts a request tried and how each ended, why pluxy chose the one that
+answered, which accounts it left out, and what to do about a failure.
+
+In a pipe, each row of `usage events` (`history` for short) has the request's trace ID (`TRACE`), the same ID that replies carry in a header and that
 the panel shows. A failed request shows the error the client was sent and, when the client was told
 to wait, when to try again.
 
 **Requests** in the panel starts with what runs now: the tool, the model, what the request waits on and
 for how long, with **Cancel** beside it. The dot turns amber when a request has waited 20 seconds for its
 first word, or when nothing has come from the provider for 30.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/requests-dark.webp">
+  <img alt="The Requests page: a chart of answered and failed requests above the list" src="../assets/screens/requests-light.webp" width="100%">
+</picture>
 
 Below that, narrow the list to **Failed** or **Slow** requests (20 seconds or longer until the first word),
 to today, 7 or 30 days, or to one tool, computer, account, model or provider. The chart shows the same
@@ -71,7 +124,7 @@ Open a request to see what happened to it: each account pluxy tried, how
 long it took and what it came to, when the first word arrived, and why pluxy chose the account that
 answered.
 
-To see a logged request in full, by its trace ID:
+To see a logged request in full, open **Request logs** on Requests, or give its trace ID:
 
 ```bash
 pluxy log request <trace>
@@ -90,7 +143,7 @@ the keys and tokens it knows of before writing it.
 
 ## Watch live
 
-Home in the panel shows your tools, computers and AI services as a map, with a dot for each running
+Overview in the panel shows your tools, computers and AI services as a map, with a dot for each running
 request. The list at the bottom says what each one is doing: waiting on a provider and for how long,
 being answered by an account, or gone quiet.
 
@@ -116,8 +169,12 @@ Core logs to standard error. To also keep it in a file, `logs/main.log` beside t
 
 ```bash
 pluxy settings set logs.to_file=true
-pluxy log show --limit 100
+pluxy logs                     # the last 50 lines
+pluxy logs -f                  # and new ones as they come
+pluxy logs --problems          # only errors and warnings
 ```
+
+While pluxy is not running, `pluxy logs` reads the last lines from the file.
 
 `pluxy log errors` lists the error logs. Under the [background service](background-service.md),
 core's output also goes to the service's log.
@@ -149,6 +206,6 @@ pluxy usage export --format jsonl > usage.jsonl
 pluxy usage import usage.jsonl
 ```
 
-The CSV is what the panel's Export writes. The JSON lines file holds every kept record with every
+The CSV has the same columns as **Save as spreadsheet** on Requests. The JSON lines file holds every kept record with every
 field, for moving usage history to another core; importing it again skips the records core already
 has.

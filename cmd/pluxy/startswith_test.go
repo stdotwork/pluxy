@@ -17,10 +17,15 @@ type unitOnly struct {
 	found bool
 	read  error
 	check error
+
+	enabled string
 }
 
 func (u unitOnly) ReadUnit() (service.Unit, bool, error) { return u.unit, u.found, u.read }
-func (u unitOnly) Check(context.Context) error           { return u.check }
+func (u unitOnly) State(context.Context) (service.State, error) {
+	return service.State{Enabled: u.enabled}, nil
+}
+func (u unitOnly) Check(context.Context) error { return u.check }
 
 func TestStartsWithComputer(t *testing.T) {
 	dir := t.TempDir()
@@ -33,6 +38,7 @@ func TestStartsWithComputer(t *testing.T) {
 	}{
 		{"nothing starts it", unitOnly{}, false, false, true},
 		{"pluxy's service runs this config", unitOnly{unit: service.Unit{Config: config}, found: true}, true, true, true},
+		{"pluxy's service is turned off", unitOnly{unit: service.Unit{Config: config}, found: true, enabled: "disabled"}, true, false, true},
 		{"pluxy's service runs another config", unitOnly{unit: service.Unit{Config: other}, found: true}, false, false, false},
 		{"a unit file pluxy cannot read", unitOnly{found: true, read: errors.New("not ours")}, false, false, false},
 		{"another service manager runs it", unitOnly{}, true, false, false},

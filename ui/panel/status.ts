@@ -19,11 +19,18 @@ export class ReachWatch {
   watch(host: Host, tell: (reach: Reach) => void): () => void {
     this.watchers.add(tell);
     tell(this.last);
-    const timer = setInterval(() => {
+    const check = () => {
       if (!document.hidden && host.signedIn()) void host.call("GET", "/status");
-    }, ASK_EVERY_MS);
+    };
+    const timer = setInterval(check, ASK_EVERY_MS);
+    globalThis.addEventListener?.("offline", check);
+    globalThis.addEventListener?.("online", check);
+    globalThis.document?.addEventListener("visibilitychange", check);
     return () => {
       clearInterval(timer);
+      globalThis.removeEventListener?.("offline", check);
+      globalThis.removeEventListener?.("online", check);
+      globalThis.document?.removeEventListener("visibilitychange", check);
       this.watchers.delete(tell);
     };
   }

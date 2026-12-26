@@ -6,9 +6,7 @@ of the [extension protocol](../docs/reference/protocol.md), so a program only wr
 
 ```go
 func main() {
-	err := sdk.Serve(sdk.Extension{
-		ID:       os.Getenv(protocol.EnvExtensionID),
-		Version:  "0.1.0",
+	err := sdk.ServePackage(sdk.Extension{
 		Generate: generate,
 	})
 	if err != nil {
@@ -18,7 +16,8 @@ func main() {
 }
 ```
 
-`sdk.Serve` does the handshake, framing, cancellation and shutdown, and lists in `describe` the
+`sdk.ServePackage` reads the ID and version from the manifest before calling `sdk.Serve`.
+Use `sdk.Serve` directly to supply those fields yourself. It does the handshake, framing, cancellation and shutdown, and lists in `describe` the
 operations whose handlers `sdk.Extension` sets. `pluxy ext new <folder> --kind <kind>` writes a
 working package to start from.
 

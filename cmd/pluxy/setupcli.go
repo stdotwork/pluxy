@@ -221,7 +221,7 @@ func setupCommands() []command {
 		},
 		{
 			words:    "tool connect",
-			aliases:  []string{"client connect"},
+			aliases:  []string{"client connect", "connect"},
 			args:     []string{"tool"},
 			optional: true,
 			routes:   []string{"POST /setup/clients/{id}/connect"},
@@ -257,7 +257,7 @@ func setupCommands() []command {
 		},
 		{
 			words:   "tool disconnect",
-			aliases: []string{"client disconnect"},
+			aliases: []string{"client disconnect", "disconnect"},
 			args:    []string{"tool"},
 			routes:  []string{"POST /setup/clients/{id}/disconnect"},
 			summary: "put back a coding tool's settings as they were before pluxy tool connect",
@@ -332,6 +332,9 @@ func runClientList(x *invocation) error {
 			return err
 		}
 		x.printf("%s\n", b)
+		return nil
+	}
+	if x.draw(func(width int) []line { return toolLines(rows, width) }) {
 		return nil
 	}
 	table := [][]string{{"TOOL", "NAME", "FOUND", "CONNECTED", "MODEL", "AGENT TOOLS", "CONFIG"}}
@@ -506,6 +509,13 @@ func runClientConnect(x *invocation, verb string) error {
 		}
 		if x.opts.all {
 			return runClientConnectAll(x)
+		}
+		if len(x.args) == 0 && x.prompts() && x.screen().drawn() {
+			id, err := x.choose("tool", false)
+			if err != nil {
+				return err
+			}
+			x.args = []string{id}
 		}
 		if len(x.args) == 0 {
 			return usageError{"give a tool name, or --all to update tools pointing at an older address"}

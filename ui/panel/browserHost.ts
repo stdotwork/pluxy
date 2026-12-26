@@ -8,7 +8,8 @@ const API = "/v0/management";
 const ROTATE = "/management-key/rotate";
 const ROTATION_WAIT_MS = 10_000;
 export const HIDDEN_STREAM_MS = 5_000;
-const KEY = "pluxy.key";
+const KEY = "pluxy.session";
+const SESSIONS = "/panel/sessions";
 const PREFS = "pluxy.";
 const REPLACED_AGAIN = {
   code: "key_replaced",
@@ -75,12 +76,15 @@ export function browserHost(options?: {
 }): BrowserHost {
   const local = store("localStorage");
   const session = store("sessionStorage");
+  write(local, "pluxy.key", null);
+  write(session, "pluxy.key", null);
   let key = read(session, KEY) ?? read(local, KEY);
   let remember = read(session, KEY) === null && read(local, KEY) !== null;
   let rejectedKey: string | undefined;
   let rotatedKey: string | undefined;
   let keyChanges = 0;
   let storedKeyWrites = 0;
+  const sessionWatchers = new Set<() => void>();
   const keyWatchers = new Set<() => void>();
   function useKey(candidate: string) {
     key = candidate;
@@ -295,8 +299,12 @@ export function browserHost(options?: {
         reply = await send<T>(method, path, body, usedKey, ifMatch, signal);
       }
     }
-    if (reply.status === 401) rejectedKey = usedKey;
-    else if (reply.status !== 0) accepted(usedKey);
+    if (reply.status === 401 && usedKey === key) {
+      rejectedKey = usedKey;
+      if (path === "/status") {
+        for (const ended of sessionWatchers) ended();
+      }
+    } else if (reply.status !== 0) accepted(usedKey);
     return reply;
   }
 
@@ -402,18 +410,20 @@ export function browserHost(options?: {
     if (reply.status !== 200) return reply;
     const value = (reply.body as { value?: unknown } | undefined)?.value;
     if (typeof value !== "string" || value.length === 0) return reply;
-    const checked = await send("GET", "/status", undefined, value);
+    const checked = await send("POST", SESSIONS, { remember }, value);
+    const issued = givenKey(checked.body);
     if (key === null) return { status: 401, error: { code: "unauthorized", message: "signed out" } };
     if (checked.status === 401) return { status: 409, error: REPLACED_AGAIN };
-    if (checked.status === 200) rotatedKey = value;
+    if (checked.status === 200 && issued) rotatedKey = issued;
     if (changes() !== before) {
       const seen = changes();
       const current = checked.status === 200 ? await send("GET", "/status", undefined, key) : undefined;
       if (current?.status !== 401 || changes() !== seen || key === null)
         return { status: 409, error: REPLACED_AGAIN };
     }
-    keep(value);
-    rotatedKey = value;
+    if (!issued) return reply;
+    keep(issued);
+    rotatedKey = issued;
     return reply;
   }
 
@@ -469,19 +479,25 @@ export function browserHost(options?: {
     },
     stream,
     signedIn: () => key !== null,
+    onSessionEnded(ended) {
+      sessionWatchers.add(ended);
+      return () => sessionWatchers.delete(ended);
+    },
     async managementRefusal() {
       if (servedFromLoopback()) return undefined;
       const r = await send("GET", "/status", undefined, undefined);
       return r.status === 403 && r.error?.code === "remote_disabled" ? refusal(r.status, r.error) : undefined;
     },
     async signIn(candidate, keepOnDevice) {
-      const r = await send("GET", "/status", undefined, candidate);
+      const r = await send("POST", SESSIONS, { remember: keepOnDevice }, candidate);
       if (r.status === 401) return "This management key was not accepted.";
       if (r.status === 404) return "No pluxy answered at this address.";
       if (r.status !== 200) return r.status === 0 ? "Could not reach pluxy." : refusal(r.status, r.error);
       remember = keepOnDevice;
       rotatedKey = undefined;
-      keep(candidate);
+      const issued = givenKey(r.body);
+      if (!issued) return "Could not start a panel session.";
+      keep(issued);
       return undefined;
     },
     async signInWithCode(code) {
@@ -507,6 +523,7 @@ export function browserHost(options?: {
     },
     signOut() {
       const failed = rejectedKey ?? key;
+      if (failed && !rejectedKey) void send("DELETE", `${SESSIONS}/current`, undefined, failed);
       key = null;
       keyChanges++;
       rejectedKey = undefined;

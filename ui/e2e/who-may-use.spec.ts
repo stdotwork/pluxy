@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { openPanel, signIn, useCore } from "./support";
+import { openPanel, openSomethingElse, signIn, useCore } from "./support";
 
 const core = useCore({ pool: true });
 
@@ -79,7 +79,7 @@ test("an account's page keeps it for chosen tools, and changes nothing until one
   await expect.poll(() => rulesOf("home-max")).toEqual({ only: undefined, not: undefined });
 });
 
-test("an account kept from a key that is gone says so on Home, and one press chooses again", async ({
+test("an account kept from a key that is gone says so on Overview, and one press chooses again", async ({
   page,
 }) => {
   await core.mgmt("POST", "/client-keys", { label: "old friend" });
@@ -105,6 +105,7 @@ test("a key for a friend stops working in a day, uses one account, and can be gi
 }) => {
   await openPanel(page, core, "/panel/#/tools");
   await signIn(page, core);
+  await openSomethingElse(page);
   const section = page.locator('section[aria-labelledby="tools-keys"]');
   await section.getByRole("button", { name: "New key", exact: true }).click();
   await section.getByLabel("Name", { exact: true }).fill("sam");
@@ -126,6 +127,7 @@ test("a key for a friend stops working in a day, uses one account, and can be gi
     ends_at: new Date(Date.now() - 1000).toISOString(),
   });
   await page.reload();
+  await openSomethingElse(page);
   await expect(line).toContainText("Ended");
   await line.locator('button[aria-haspopup="menu"]').click();
   await line.getByRole("menuitem", { name: "Give it more time…" }).click();

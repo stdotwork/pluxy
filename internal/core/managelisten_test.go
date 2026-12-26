@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -80,13 +81,42 @@ func TestStatusSaysWhetherPluxyStartsWithTheComputer(t *testing.T) {
 	if body := manageCall(t, e.h, http.MethodGet, "/status", "").Body.String(); strings.Contains(body, "starts_with_computer") || strings.Contains(body, "service_command") {
 		t.Errorf("before core knows: %s", body)
 	}
-	e.c.SetStartsWithComputer(false, "pluxy stop && pluxy service install")
+	e.c.SetStartsWithComputer(false, "pluxy stop && pluxy service install", nil)
 	if st := e.status(t); st.StartsWithComputer == nil || *st.StartsWithComputer || st.ServiceCommand != "pluxy stop && pluxy service install" {
 		t.Errorf("started by hand: %+v %q", st.StartsWithComputer, st.ServiceCommand)
 	}
-	e.c.SetStartsWithComputer(true, "")
+	e.c.SetStartsWithComputer(true, "", nil)
 	if st := e.status(t); st.StartsWithComputer == nil || !*st.StartsWithComputer || st.ServiceCommand != "" {
 		t.Errorf("run by the service: %+v %q", st.StartsWithComputer, st.ServiceCommand)
+	}
+}
+
+func TestStartWithTheComputerIsSwitchedOverTheAPI(t *testing.T) {
+	e := startListenEnv(t, nil)
+	put := func(body string) (int, string) {
+		rec := manageCall(t, e.h, http.MethodPut, "/start-with-computer", body)
+		return rec.Code, rec.Body.String()
+	}
+	e.c.SetStartsWithComputer(false, "", nil)
+	if code, body := put(`{"on":true}`); code != http.StatusConflict || e.status(t).CanStartWith {
+		t.Errorf("a pluxy that cannot change it: %d %s", code, body)
+	}
+	var asked []bool
+	e.c.SetStartsWithComputer(false, "", func(_ context.Context, on bool) error {
+		asked = append(asked, on)
+		if !on {
+			return errors.New("no service manager")
+		}
+		return nil
+	})
+	if code, body := put(`{"on":true}`); code != http.StatusOK || !e.status(t).CanStartWith {
+		t.Errorf("turning it on: %d %s", code, body)
+	}
+	if code, body := put(`{"on":false}`); code != http.StatusUnprocessableEntity || !strings.Contains(body, "no service manager") {
+		t.Errorf("a refusal: %d %s", code, body)
+	}
+	if !slices.Equal(asked, []bool{true, false}) {
+		t.Errorf("asked %v", asked)
 	}
 }
 

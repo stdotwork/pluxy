@@ -1,6 +1,7 @@
 import { strings } from "./strings";
 
 const READS = {
+  alerts: "alert settings",
   accounts: "accounts",
   accountModels: "the models of this account",
   appAccess: "what extensions may do on this computer",
@@ -17,7 +18,7 @@ const READS = {
   extensionCards: "extension cards",
   extensionViews: "extension pages",
   failed: "failed requests",
-  failedFiles: "saved failed requests",
+  failedFiles: "request logs",
   keys: "API keys",
   latest: "the latest requests",
   launcher: "started programs",
@@ -26,6 +27,7 @@ const READS = {
   loginMethods: "ways to sign in",
   models: "models",
   network: "network settings",
+  panelSessions: "panel sign-ins",
   outages: "failing providers",
   packages: "extensions",
   pools: "model groups",
@@ -38,6 +40,7 @@ const READS = {
   route: "the route of a request",
   running: "running requests",
   secrets: "saved secrets",
+  spending: "spend limits",
   settings: "settings",
   settingsFile: "the settings file",
   setup: "coding tools",

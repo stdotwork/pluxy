@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
-import { problem, type UsageEvent } from "../api";
+import { problem, type UsageEvent, type UsageGroup } from "../api";
 import { usePageFrame } from "../appFrame";
 import { Button, Empty, Search, SegmentedControl, SkeletonRows } from "../base";
 import { TRACE_LOG_ADDRESS } from "../nav";
@@ -48,7 +48,7 @@ import {
   withRequest,
   withSearch,
 } from "./activity";
-import { FilterChip, type FilterChoice, FilterMenu } from "./activityChips";
+import { FilterChip, type FilterChoice, FilterMenu, type FilterOption } from "./activityChips";
 import { RecordOff, recordOffReason } from "./activityParts";
 import { groupNames } from "./computers";
 import { causesOf, RequestCauses } from "./requestCauses";
@@ -79,11 +79,13 @@ import {
   visitHere,
 } from "./requestsVisit";
 import { ToolMark } from "./tools";
+import { useRunningElsewhere } from "./useComputers";
 
 const t = strings("requests", {
   title: "Requests",
   save: "Save as spreadsheet",
   showOlder: "Show older",
+  inMonth: "{count} in 30 days",
   clearFilters: "Clear filters",
   find: "Search requests",
   clearSearch: "Clear search",
@@ -632,12 +634,28 @@ export function RequestsPage() {
   const deviceOptions = (summary.data?.devices ?? [])
     .map((d) => ({ value: d.name, label: deviceNames.get(d.name) ?? d.name }))
     .sort((a, b) => a.label.localeCompare(b.label));
+  const counted = (options: FilterOption[], groups: UsageGroup[] | undefined, idsOf = (id: string) => [id]) =>
+    options.map((o) => {
+      const ids = idsOf(o.value);
+      const count = groups?.find((g) => ids.includes(g.name))?.total_requests;
+      return count ? { ...o, hint: t("inMonth", { count: count.toLocaleString() }) } : o;
+    });
+  const accountIds = (id: string) => {
+    const known = accountList.find((a) => a.id === id)?.public_id;
+    return known ? [id, known] : [id];
+  };
+  const used = summary.data;
   const selects: Omit<FilterChoice<Picked>, "value">[] = [
-    { filter: "provider", kind: t("provider"), icon: "layers", options: providers },
-    { filter: "account", kind: t("account"), icon: "user", options: accountOptions },
-    { filter: "model", kind: t("model"), icon: "cpu", options: models },
-    { filter: "key", kind: t("keyKind"), icon: "key", options: keyOptions },
-    { filter: "device", kind: t("device"), icon: "computer", options: deviceOptions },
+    { filter: "provider", kind: t("provider"), icon: "layers", options: counted(providers, used?.providers) },
+    {
+      filter: "account",
+      kind: t("account"),
+      icon: "user",
+      options: counted(accountOptions, used?.accounts, accountIds),
+    },
+    { filter: "model", kind: t("model"), icon: "cpu", options: counted(models, used?.models) },
+    { filter: "key", kind: t("keyKind"), icon: "key", options: counted(keyOptions, used?.keys) },
+    { filter: "device", kind: t("device"), icon: "computer", options: counted(deviceOptions, used?.devices) },
   ];
   const valueFor = (filter: Picked) =>
     filter === "account" ? accountValue(filters.account, accountList) : filters[filter];
@@ -699,6 +717,7 @@ export function RequestsPage() {
     );
   const searching = search.trim() !== "";
   const running = useRunning(true);
+  const elsewhere = useRunningElsewhere();
   if ((atTop && !restoring.current) || newest.current?.key !== key)
     newest.current = shown && { key, top: shown.rows[0]?.seq ?? 0 };
   const held = atTop ? undefined : newest.current;
@@ -951,7 +970,7 @@ export function RequestsPage() {
       {saveFailed && <Notice tone="danger">{t("saveFailed")}</Notice>}
       {capped && <Notice tone="muted">{t("savedCapped", { count: SAVE_LIMIT.toLocaleString() })}</Notice>}
       {wasSaved && p.on && <Notice tone="muted">{t("hidden")}</Notice>}
-      <RunningNow requests={running.requests} names={names} reload={running.reload} />
+      <RunningNow requests={[...running.requests, ...elsewhere]} names={names} reload={running.reload} />
       {!recordOff && (
         <div class="activity-toolbar">
           <div class="activity-filters" data-part="activity-filters">

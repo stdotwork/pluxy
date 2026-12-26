@@ -154,7 +154,7 @@ fn the_tray_says_pluxy_in_each_mode() {
 
 #[test]
 fn a_quitting_app_ignores_tray_open_quit_and_launches() {
-    for id in ["open", "needs", "asking", "quit"] {
+    for id in ["open", "quick", "refresh", "needs", "asking", "quit"] {
         assert!(item_acts(id, false), "{id}");
         assert!(!item_acts(id, true), "{id} while quitting");
     }

@@ -1,4 +1,4 @@
-import { type Journey, finishSetupLater, signIn } from "./lib.ts";
+import { finishSetupLater, type Journey, signIn } from "./lib.ts";
 
 export default async function (j: Journey) {
   const { page, step, expect, core } = j;

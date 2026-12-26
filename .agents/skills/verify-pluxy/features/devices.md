@@ -1,7 +1,7 @@
 # Devices
 
-One pluxy is the home and keeps the sign-ins. Pluxy on other computers links to it and serves requests
-with the home's accounts. Guide: [devices](../../../../docs/user/devices.md).
+One pluxy is your home and keeps the sign-ins. Pluxy on other computers links to it and serves requests
+with your home's accounts. Guide: [devices](../../../../docs/user/devices.md).
 
 ## On one machine
 
@@ -12,20 +12,31 @@ extension against a fake Codex. `PV_CORE=device-1` aims a command at a device.
 | --- | --- |
 | `pv cli devices -- device list` | Both devices `online`, and which accounts are lent |
 | `PV_CORE=device-1 pv cli link -- link status` | `linked to your home` and `connection: online` |
-| `PV_CORE=device-1 pv cli accounts -- account list` | The home's account, source `from home` |
-| `PV_CORE=device-1 pv run chat -- sh -c 'curl ...'` for `gpt-6-luna` on `/v1/responses` | 200, answered by the lent account; the home's `usage events` names the device |
+| `PV_CORE=device-1 pv cli accounts -- account list` | Your home's account, source `from home` |
+| `PV_CORE=device-1 pv run chat -- sh -c 'curl ...'` for `gpt-6-luna` on `/v1/responses` | 200, answered by the lent account; your home's `usage events` names the device |
 | `pv panel journeys/devices.journey.ts` | The Devices map, a device's details, a provider's details, and the device's usage |
+
+To compare one failed request against a working sign-in, start a fresh `pv up-linked`, then run
+
+```bash
+PV_CORE=device-1 pv run missing -- sh -c 'curl -sS -o /dev/null -w "%{http_code}\n" "$PV_BASE/v1/responses" -H "Authorization: Bearer $PV_CLIENT_KEY" -H "Content-Type: application/json" -d "{\"model\":\"missing-invalid-test\",\"input\":\"hello\"}"'
+pv panel journeys/device-health.journey.ts
+```
+
+With `pv up`, run `pv panel journeys/guest.journey.ts` to try guest access and end it early.
+
+With a fresh `pv up-linked 3`, run `pv panel journeys/device-groups.journey.ts` to change accounts and tool keys for two computers at once. Check which keys remain with `PV_CORE=device-1 pv cli keys -- key list`.
 
 To test a lost connection, use the lab's control address, which `pv up-linked` prints:
 `curl -X POST <control>/home/stop`, then `/home/start`. Between the two, the device's `link status`
 says `offline` and what to check. Its requests count once after it reconnects.
 
-To prove a move or a lost home, use **Make this pluxy the home** on a device and **Move the home** on the
+To prove a move or a lost home, use **Make this pluxy your home** on a device and **Move your home** on the
 home, then paste the join code on the rest. On one computer, make the code with
 `{"address": "http://127.0.0.1:<port>"}` on `POST /devices/codes`: sign-ins do not travel over plain
 `http` to any other address.
 
-To link by hand, run `pluxy device add` on the home, then `pluxy link` on an unlinked core, and
+To link by hand, run `pluxy device add` on your home, then `pluxy link` on an unlinked core, and
 approve or decline its match phrase with `pluxy device approve` or `device decline`. Check the exit
 codes against the [CLI reference](../../../../docs/reference/cli.md), including a wrong phrase and a
 home that takes no link requests.

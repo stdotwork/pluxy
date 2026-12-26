@@ -81,12 +81,13 @@ func sameName(name, said string) bool {
 type named struct {
 	id, name, detail string
 	alias            []string
+	off              bool
 }
 
 func namedAccounts(accounts []management.Account) []named {
 	out := make([]named, len(accounts))
 	for i, a := range accounts {
-		out[i] = named{id: a.ID, name: cmpOr(a.Name, a.Label), detail: providerTitle(a.Extension), alias: []string{a.PublicID}}
+		out[i] = named{id: a.ID, name: cmpOr(a.Name, a.Label), detail: providerTitle(a.Extension), alias: []string{a.PublicID}, off: a.Disabled}
 	}
 	return out
 }

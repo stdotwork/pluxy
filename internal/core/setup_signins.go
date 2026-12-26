@@ -426,7 +426,7 @@ func (c *Core) signInNote(id, client string, onlyHere bool, tool toolState) stri
 	case !*only && tool == toolChanged:
 		return fmt.Sprintf("account %s is still set to go to your home: %s; %s", id, notMoved, keep)
 	case !*only:
-		return fmt.Sprintf("account %s is still set to go to your home, though %s is not connected: %s. Once the home has it, connect %s with pluxy tool connect %s; %s",
+		return fmt.Sprintf("account %s is still set to go to your home, though %s is not connected: %s. Once your home has it, connect %s with pluxy tool connect %s; %s",
 			id, client, notMoved, client, client, keep)
 	case onlyHere:
 		return ""

@@ -15,9 +15,14 @@ import (
 	"github.com/stdotwork/pluxy/internal/home"
 )
 
-func argsUsage(cmd *command) string {
+func argsUsage(cmd *command) string { return argsNamed(cmd, false) }
+
+func argsNamed(cmd *command, forPeople bool) string {
 	out := ""
 	for i, a := range cmd.args {
+		if kind := kindOfArg(cmd, i); forPeople && a == "id" && kind != "" {
+			a = strings.ReplaceAll(strings.TrimPrefix(kind, "quota "), "agent ", "")
+		}
 		if cmd.optional && i == len(cmd.args)-1 {
 			out += " [" + a + "]"
 			continue
@@ -72,6 +77,10 @@ func printRenamedNotes(w io.Writer, prefix string) {
 }
 
 func groupHelp(w io.Writer, prefix string) {
+	if s := drawnTo(w); s.drawn() {
+		printLines(w, s, groupLines(prefix, s.width))
+		return
+	}
 	fmt.Fprintf(w, "usage: pluxy %s<command> [flags]\n", prefix)
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	for i := range commands {
@@ -144,7 +153,8 @@ func help(w io.Writer, prefix string) {
 		fmt.Fprintln(w, "  pluxy account set <id> priority=5   change an account's routing priority")
 	}
 	fmt.Fprintln(w)
-	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
+	var table strings.Builder
+	tw := tabwriter.NewWriter(&table, 0, 0, 2, ' ', 0)
 	for i := range commands {
 		c := &commands[i]
 		if !strings.HasPrefix(c.words+" ", prefix) {
@@ -154,6 +164,7 @@ func help(w io.Writer, prefix string) {
 		fmt.Fprintf(tw, "  %s\t%s\n", line, c.summary)
 	}
 	tw.Flush()
+	io.WriteString(w, table.String())
 	printRenamedNotes(w, prefix)
 }
 
@@ -179,6 +190,21 @@ func runHelp(args []string, stdout, stderr io.Writer, getenv func(string) string
 		}
 		helpJSON(stdout, prefix)
 		return exitOK
+	}
+	if s := drawnTo(stdout); s.drawn() {
+		if len(args) == 0 {
+			printLines(stdout, s, everydayLines(s.width))
+			extensionHelp(ctx, prose(stdout), getenv)
+			return exitOK
+		}
+		if p := strings.Join(args, " "); groupPrefix(p) != "" {
+			groupHelp(stdout, p+" ")
+			return exitOK
+		}
+		stdout, stderr = prose(stdout), prose(stderr)
+	}
+	if len(args) == 1 && args[0] == "all" {
+		args = nil
 	}
 	if len(args) == 0 {
 		help(stdout, "")

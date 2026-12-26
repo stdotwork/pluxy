@@ -306,7 +306,7 @@ func TestCheckProbesAStoppedProviderWhenARequestWantedIt(t *testing.T) {
 	}
 }
 
-func TestCheckForgetsOldWants(t *testing.T) {
+func TestCheckPassesOverOldWants(t *testing.T) {
 	h, rd, rs := blockedHarness(t)
 	rs.on["x"] = false
 	h.now = h.now.Add(defaultCheckEvery)
@@ -315,12 +315,6 @@ func TestCheckForgetsOldWants(t *testing.T) {
 	h.r.Check(context.Background())
 	if len(rd.calls) != 0 {
 		t.Fatalf("readings = %v, want none: the request that wanted a was older than the check interval", rd.calls)
-	}
-	h.r.state.mu.Lock()
-	left := len(h.r.state.wanted)
-	h.r.state.mu.Unlock()
-	if left != 0 {
-		t.Fatalf("%d old wants kept after a check, want none", left)
 	}
 }
 

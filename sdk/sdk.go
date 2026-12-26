@@ -24,6 +24,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/stdotwork/pluxy/internal/private"
 	"github.com/stdotwork/pluxy/sdk/format"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -365,6 +366,27 @@ func (ext Extension) operations() []string {
 		ops = append(ops, protocol.OpCommand)
 	}
 	return ops
+}
+
+// ServePackage runs a packaged extension with the ID and version from pluxy-extension.json
+// in the working directory core sets for the program.
+func ServePackage(ext Extension) error {
+	b, err := private.ReadFile("pluxy-extension.json")
+	if err != nil {
+		return err
+	}
+	var m struct {
+		ID      string `json:"id"`
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(b, &m); err != nil {
+		return fmt.Errorf("pluxy-extension.json: %w", err)
+	}
+	if m.ID == "" || m.Version == "" {
+		return errors.New("pluxy-extension.json needs an id and version")
+	}
+	ext.ID, ext.Version = m.ID, m.Version
+	return Serve(ext)
 }
 
 // Serve runs the extension until core closes its stdin. It returns an error when the program was

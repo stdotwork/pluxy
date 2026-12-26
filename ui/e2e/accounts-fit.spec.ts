@@ -132,7 +132,7 @@ test("a long name in Home's needs list ends in dots on a phone", async ({ page }
   await page.setViewportSize({ width: 390, height: 844 });
   await openPanel(page, core);
   await signIn(page, core);
-  await goTo(page, "Home");
+  await goTo(page, "Overview");
   const band = page.locator('[data-part="needs-band"]');
   const name = band.getByRole("link", { name: LONG_NAME, exact: true });
   expect(await isCut(name)).toBe(true);

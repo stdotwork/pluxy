@@ -61,7 +61,7 @@ func TestUnshareEndsTheDeviceConnectionsThatCameThroughTheShare(t *testing.T) {
 		}
 		linkDeviceAt(t, home.linkCore, d.dev, d.address)
 	}
-	within(t, 10*time.Second, "the home shows both devices online", func() bool {
+	within(t, 10*time.Second, "your home shows both devices online", func() bool {
 		o := onlineOf(t, home.linkCore)
 		return o[sharedID] && o[directID]
 	})
@@ -71,7 +71,7 @@ func TestUnshareEndsTheDeviceConnectionsThatCameThroughTheShare(t *testing.T) {
 		t.Fatalf("pluxy network unshare tailscale: %+v", r)
 	}
 	ended := time.Now()
-	within(t, 3*time.Second, "the home shows the device that came through the share offline", func() bool {
+	within(t, 3*time.Second, "your home shows the device that came through the share offline", func() bool {
 		return !onlineOf(t, home.linkCore)[sharedID]
 	})
 	t.Logf("the home showed it offline %s after unshare", time.Since(ended).Round(10*time.Millisecond))

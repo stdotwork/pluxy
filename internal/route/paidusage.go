@@ -68,14 +68,14 @@ func (s *State) paidReadDue(a *Account, every time.Duration) time.Duration {
 		return every
 	}
 	r, ok := s.routable(a.ID)
-	if !ok || r.Quota == nil || r.Source == SourceReply || !s.servedAt[a.ID].After(r.At) {
+	if !ok || r.Quota == nil || r.Source == SourceReply || !s.peek(a.ID).servedAt.After(r.At) {
 		return every
 	}
 	if !slices.ContainsFunc(r.Quota.Limits, func(l protocol.QuotaLimit) bool { return l.Paid && paidUsageOpen(l) }) {
 		return every
 	}
 	wait := paidReadEvery
-	if tried, ok := s.read[a.ID]; ok && tried.After(r.At) {
+	if tried := s.peek(a.ID).readAt; tried.After(r.At) {
 		wait = max(wait, tried.Sub(r.At))
 	}
 	return min(wait, every)
@@ -108,10 +108,7 @@ func paidUsageOpen(l protocol.QuotaLimit) bool {
 func (s *State) served(id string, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.servedAt == nil {
-		s.servedAt = map[string]time.Time{}
-	}
-	s.servedAt[id] = now
+	s.account(id).servedAt = now
 }
 
 func (s *State) signalHold(id string, was bool, now time.Time) {

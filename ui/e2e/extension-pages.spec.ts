@@ -67,7 +67,7 @@ async function signIn(page: Page, remember = false) {
   await page.getByLabel("Management key").fill(key);
   if (remember) await page.getByLabel("Remember on this device").check();
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
 }
 
 async function shot(page: Page, name: string) {
@@ -231,9 +231,13 @@ test("a hostile extension page cannot reach the key, the panel, core or the outs
     expect(q.cookie, q.url).toBeUndefined();
     expect(q.auth, q.url).toBeUndefined();
   }
+  const session = await page.evaluate(() => localStorage.getItem("pluxy.session"));
+  expect(session).toMatch(/^pxs_/);
+  expect(JSON.stringify(r)).not.toContain(session);
   for (const q of requests.filter((x) => x.main && new URL(x.url).pathname.startsWith("/v0/management"))) {
     if (q.auth === undefined) expect(q.url).toBe(`${base}/v0/management/status`);
-    else expect(q.auth, q.url).toBe(`Bearer ${key}`);
+    else if (q.url === `${base}/v0/management/panel/sessions`) expect(q.auth).toBe(`Bearer ${key}`);
+    else expect(q.auth, q.url).toBe(`Bearer ${session}`);
   }
   expect(await mgmt("GET", "/extensions/test/hostile/config")).toEqual(before);
   test.info().annotations.push({ type: "webrtc", description: r.webrtc ?? "not tried" });

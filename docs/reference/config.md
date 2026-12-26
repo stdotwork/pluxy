@@ -7,7 +7,8 @@ Core reads one JSON file, `config.json`. You rarely edit it by hand: the panel, 
 
 ```bash
 pluxy settings list routing                    # each setting with its value, default, type and meaning
-pluxy settings set routing.max_wait_ms=30000   # change one or more, all or none
+pluxy settings list retry                      # the settings a word fits
+pluxy settings set routing.max_wait_ms=30s     # change one or more, all or none; 30000 is the same
 pluxy settings set routing.max_wait_ms=null    # go back to the default
 ```
 
@@ -22,7 +23,8 @@ pluxy config apply config.json
 ```
 
 Core keeps earlier versions of the config. `pluxy config history` lists them with who changed what,
-and `pluxy config restore <id>` puts one back, leaving keys and sign-ins as they are now.
+and `pluxy config restore <id>` puts one back, leaving keys and sign-ins as they are now. `pluxy undo`
+takes back the newest change, after saying what it was.
 
 ## Where the config is
 
@@ -112,7 +114,7 @@ the API keys that were in them; delete `state/config-history` to forget those.
 | `payload` | Rules that change request bodies sent upstream: lists named `default`, `default-raw`, `override`, `override-raw` and `filter` |
 | `pprof` | `enable` and `addr` (a loopback address) serve Go's profiling pages, in builds with `-tags pprof` |
 
-On a device linked to a home, the home's `routing` and model names replace the device's own
+On a device linked to a home, your home's `routing` and model names replace the device's own
 ([devices](../user/devices.md#settings-the-home-manages)).
 
 ## `routing`
@@ -124,7 +126,7 @@ On a device linked to a home, the home's `routing` and model names replace the d
 | `strategy` | Which free account goes first |
 | `session_affinity` | `enabled` keeps each conversation on one account; `ttl_ms` is how long a quiet one keeps it |
 | `chains` | Fallback chains ([below](#chains)) |
-| `max_attempts`, `max_accounts` | Most tries, and most accounts, per request |
+| `max_attempts`, `max_accounts` | Most tries, and most accounts, per request. Waiting for an account that is resting does not start the count again; each extra round of `request_retry` starts the count of accounts again |
 | `max_provider_attempts` | Failed tries at one provider before a request moves on |
 | `request_retry` | Extra rounds over every account when all of them fail |
 | `max_wait_ms` | How long a request waits for an account that is resting. Unset, a new request waits only when every account rests after a server error and one is free within 3 seconds |
@@ -176,7 +178,7 @@ On a device linked to a home, the home's `routing` and model names replace the d
 | --- | --- |
 | `accounts` | [Accounts](#accounts) set in the config |
 | `model_alias`, `excluded_models` | Renames and exclusions for every account of the package |
-| `idle_stop_ms` | Stop the program after this long without requests: 10 minutes by default, `0` for never |
+| `idle_stop_ms` | Stop the program after this long without requests: 2 minutes for programs that only supply cards and charts, 10 minutes for other programs by default, `0` for never |
 | `drain_timeout_ms` | How long a replaced version may finish its requests, 10 minutes by default |
 | `restart` | How core restarts a program that crashes: `backoff_ms`, `max_backoff_ms`, `stable_ms` and `quarantine_after` |
 

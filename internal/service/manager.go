@@ -14,6 +14,7 @@ type Manager interface {
 	ReadUnit() (Unit, bool, error)
 	State(ctx context.Context) (State, error)
 	Install(ctx context.Context, want Unit) (Installed, error)
+	SetStarts(ctx context.Context, want Unit, on bool) error
 	Remove(ctx context.Context, config string) (Removed, error)
 	Control(ctx context.Context, verb string) error
 	Journal(ctx context.Context, lines int) string

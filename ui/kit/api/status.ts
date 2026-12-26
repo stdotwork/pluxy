@@ -36,6 +36,8 @@ export interface Status {
   can_restart?: boolean;
   starts_with_computer?: boolean;
   service_command?: string;
+  trouble?: string[];
+  can_start_with_computer?: boolean;
   memory_bytes?: number;
 }
 
@@ -47,4 +49,5 @@ export interface RestartReply {
 export const statusApi = (host: Host) => ({
   status: () => host.call<Status>("GET", "/status"),
   restartCore: () => host.call<RestartReply>("POST", "/restart"),
+  startWithComputer: (on: boolean) => host.call<{ on: boolean }>("PUT", "/start-with-computer", { on }),
 });

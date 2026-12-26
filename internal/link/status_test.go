@@ -20,6 +20,10 @@ func TestTheHomeShowsTheAccountsAndPackagesADeviceReports(t *testing.T) {
 	t.Parallel()
 	p := newPair(t)
 	fastStatus(p.node)
+	p.node.SetToolStatus([]management.SetupClient{
+		{ID: "codex", Name: "Codex", State: "configured", Config: "private", KeyID: "private"},
+		{ID: "claude-code", Name: "Claude Code", State: "not-configured"},
+	})
 	p.node.SetAccountStatus([]management.DeviceAccount{
 		{ID: "b", Name: "Work\x07", Extension: "pluxy/codex", Source: "login", State: "cooling", Reason: "rate limited"},
 		{ID: "a", Name: "Lent", Extension: "pluxy/claude", Source: "home", State: "ok"},
@@ -33,7 +37,7 @@ func TestTheHomeShowsTheAccountsAndPackagesADeviceReports(t *testing.T) {
 	status := func() *management.DeviceStatus { return list(t, p.home).Devices[0].Status }
 	eventually(t, "the home shows what the device reported, sorted, without the entries it cannot take", func() bool {
 		s := status()
-		return s != nil && len(s.Accounts) == 2 && s.Accounts[0].ID == "a" && s.Accounts[1].Name == "Work" &&
+		return s != nil && len(s.Tools) == 1 && s.Tools[0] == (management.DeviceTool{ID: "codex", Name: "Codex", State: "configured"}) && len(s.Accounts) == 2 && s.Accounts[0].ID == "a" && s.Accounts[1].Name == "Work" &&
 			s.Accounts[1].Reason == "rate limited" && len(s.Packages) == 1 && s.Packages[0].Version == "1.2.0"
 	})
 	if s := status(); s.ReportedAt.IsZero() || s.MoreAccounts != 0 || s.MorePackages != 0 {
@@ -69,7 +73,7 @@ func TestTheDeviceStatusFitsOneMessage(t *testing.T) {
 		long := strings.Repeat("é", 500)
 		accounts = append(accounts, management.DeviceAccount{ID: fmt.Sprintf("acct-%04d", 999-i), Name: long, Label: long, Extension: long, Source: "login", State: "ok", Reason: long})
 	}
-	m := boundStatus(accounts, []management.DevicePackage{{ID: "pluxy/codex", State: "running"}})
+	m := boundStatus(accounts, []management.DevicePackage{{ID: "pluxy/codex", State: "running"}}, nil)
 	b, err := json.Marshal(m)
 	if err != nil {
 		t.Fatal(err)

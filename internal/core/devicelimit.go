@@ -121,6 +121,11 @@ func (c *Core) settingsForAccounts(s link.HomeSettings, accounts []string) link.
 
 func (o homeOwned) only(accounts []string, providers map[string]bool) homeOwned {
 	out := homeOwned{Routing: o.Routing, Extensions: map[string]homeModelRules{}}
+	for _, r := range o.Stops {
+		if r.By == "key" || slices.Contains(accounts, r.ID) {
+			out.Stops = append(out.Stops, r)
+		}
+	}
 	out.Routing.Chains = nil
 	for name, steps := range o.Routing.Chains {
 		var kept []route.Step
@@ -144,4 +149,26 @@ func (o homeOwned) only(accounts []string, providers map[string]bool) homeOwned 
 		}
 	}
 	return out
+}
+
+func (c *Core) setDeviceGroup(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Name          string    `json:"name"`
+		Devices       []string  `json:"devices"`
+		ClientKeyIDs  *[]string `json:"client_key_ids"`
+		AllClientKeys bool      `json:"all_client_keys"`
+		deviceLimit
+	}
+	if !respond.ReadStrict(w, r, &req) {
+		return
+	}
+	accounts, err := c.chosenAccounts(req.LimitedTo)
+	if err != nil {
+		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
+		return
+	}
+	result, err := c.home.SetGroup(management.DeviceGroup{Name: req.Name, Devices: req.Devices, LimitedTo: accounts, ClientKeyIDs: req.ClientKeyIDs, AllClientKeys: req.AllClientKeys})
+	if !writeLinkError(w, err, "computer or group") {
+		respond.JSON(w, http.StatusOK, result)
+	}
 }

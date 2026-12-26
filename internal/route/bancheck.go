@@ -15,7 +15,7 @@ const (
 	signInLastCheck  = 32
 )
 
-type banLevel struct {
+type endedBan struct {
 	level int
 	at    time.Time
 }
@@ -32,31 +32,33 @@ func (s *State) banCheckAfter(class string, level int) time.Duration {
 	return d
 }
 
-func (s *State) banLevelFor(id string, now time.Time) int {
-	l, ok := s.banLevels[id]
-	if !ok {
+func (s *State) nextBanLevel(a *accountState, now time.Time) int {
+	ended := a.lastBan
+	a.lastBan = nil
+	if ended == nil || now.Sub(ended.at) > banLastCheck*s.checkEvery {
 		return 0
 	}
-	delete(s.banLevels, id)
-	if now.Sub(l.at) > banLastCheck*s.checkEvery {
-		return 0
-	}
-	return l.level + 1
+	return ended.level + 1
 }
 
-func (s *State) rearmBan(id string, ban banState, level int, now time.Time) {
+func (s *State) rearmBan(ban *banState, level int, now time.Time) {
 	ban.level, ban.pass, ban.probe = level, false, 0
 	ban.check = now.Add(s.banCheckAfter(ban.class, level))
-	s.bans[id] = ban
 	s.notify()
 }
 
-func (s *State) autoUnban(id string, ban banState, how string, now time.Time) {
-	delete(s.bans, id)
-	delete(s.last, id)
-	delete(s.streaks, id)
-	s.banLevels[id] = banLevel{level: ban.level, at: now}
-	s.unbannedSeq[id] = max(s.unbannedSeq[id], s.seq, ban.mark)
+func (s *State) refusedAgain(ban *banState, class string, e *llm.Error, now time.Time) {
+	ban.class, ban.reason, ban.why = class, e, outWhy(class, e)
+	ban.count++
+	ban.last = now
+	s.rearmBan(ban, ban.level+1, now)
+}
+
+func (s *State) autoUnban(id, how string, now time.Time) {
+	a := s.account(id)
+	a.lastBan = &endedBan{level: a.ban.level, at: now}
+	a.last, a.streak = nil, nil
+	a.lift(s.seq)
 	s.notify()
 	log.Printf("routing: account %q is back: %s", id, how)
 }
@@ -66,9 +68,7 @@ func (s *State) heldByBan(id string, now time.Time) bool {
 	defer s.mu.Unlock()
 	held, due := s.banHolds(id, now)
 	if due {
-		ban := s.bans[id]
-		ban.pass = true
-		s.bans[id] = ban
+		s.account(id).ban.pass = true
 		s.notify()
 	}
 	return held
@@ -81,9 +81,9 @@ func (s *State) wouldHoldByBan(id string, now time.Time) (held, due bool) {
 }
 
 func (s *State) banHolds(id string, now time.Time) (held, due bool) {
-	ban, ok := s.bans[id]
+	ban := s.peek(id).ban
 	switch {
-	case !ok || ban.pass:
+	case ban == nil || ban.pass:
 		return false, false
 	case ban.check.IsZero() || TimeLeft(ban.check, now) > 0:
 		return true, false
@@ -93,12 +93,12 @@ func (s *State) banHolds(id string, now time.Time) (held, due bool) {
 
 func (s *State) dueBans(now time.Time, routes map[string]bool) map[string]uint64 {
 	out := map[string]uint64{}
-	for id, ban := range s.bans {
-		if !routes[id] || ban.pass || ban.check.IsZero() || TimeLeft(ban.check, now) > 0 {
+	for id, a := range s.accounts {
+		ban := a.ban
+		if ban == nil || !routes[id] || ban.pass || ban.check.IsZero() || TimeLeft(ban.check, now) > 0 {
 			continue
 		}
 		ban.check = now.Add(s.banCheckAfter(ban.class, ban.level))
-		s.bans[id] = ban
 		out[id] = ban.mark
 	}
 	return out
@@ -107,23 +107,18 @@ func (s *State) dueBans(now time.Time, routes map[string]bool) map[string]uint64
 func (s *State) checkedBan(id string, mark uint64, q *protocol.Quota, e *llm.Error, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	ban, ok := s.bans[id]
-	if !ok || ban.mark != mark {
+	ban := s.peek(id).ban
+	if ban == nil || ban.mark != mark {
 		return
 	}
 	switch {
 	case e == nil && q != nil:
-		s.autoUnban(id, ban, "a usage reading succeeded", now)
+		s.autoUnban(id, "a usage reading succeeded", now)
 	case e == nil:
 	case e.Code == llm.CodeUnsupported:
 		ban.pass = true
-		s.bans[id] = ban
 		s.notify()
 	case outClass(e) != "":
-		class := outClass(e)
-		ban.class, ban.reason, ban.why = class, e, outWhy(class, e)
-		ban.count++
-		ban.last = now
-		s.rearmBan(id, ban, ban.level+1, now)
+		s.refusedAgain(ban, outClass(e), e, now)
 	}
 }

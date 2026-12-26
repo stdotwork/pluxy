@@ -15,6 +15,7 @@ import {
   type Windows,
   windowName,
 } from "../parts";
+import { quotaPace } from "../parts/pace";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { clockText } from "../time";
@@ -318,7 +319,19 @@ export function AccountPanel(props: {
                 exhausted={s.condition.kind === "exhausted"}
                 ids={ids}
                 now={now}
-                after={(l) => <LimitHistory limit={l} readings={read.data?.readings} now={now} />}
+                after={(l) => {
+                  const pace = w.missed ? undefined : quotaPace(a, l, now);
+                  return (
+                    <>
+                      {pace && (
+                        <span class="quota-pace" data-short={pace.short || undefined}>
+                          {pace.estimate}
+                        </span>
+                      )}
+                      <LimitHistory limit={l} readings={read.data?.readings} now={now} />
+                    </>
+                  );
+                }}
                 resetDone={(quota) => {
                   if (quota) keepWindow(a.id, { status: 200, body: quota });
                   else forgetWindow(a.id);

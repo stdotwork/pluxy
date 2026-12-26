@@ -60,7 +60,7 @@ fn signed_out(account: &Value) -> bool {
             .is_some_and(|s| s == "needs_login")
 }
 
-fn provider_name(glance: &Value, extension: &str) -> String {
+pub(crate) fn provider_name(glance: &Value, extension: &str) -> String {
     list(glance, "pools")
         .find(|p| text(p, "extension") == Some(extension))
         .and_then(|p| text(p, "title"))
@@ -174,9 +174,12 @@ impl Seen {
             told("failing", "#/", failing.unwrap_or_default(), |n| {
                 format!("{n} providers are not answering")
             }),
-            told("signed-out", "#/accounts", needs.unwrap_or_default(), |n| {
-                format!("{n} accounts are signed out")
-            }),
+            told(
+                "signed-out",
+                "#/accounts?show=needs",
+                needs.unwrap_or_default(),
+                |n| format!("{n} accounts are signed out"),
+            ),
             asking,
         ]
         .into_iter()

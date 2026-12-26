@@ -23,9 +23,7 @@ type router struct {
 
 func main() {
 	r := &router{model: defaultModel}
-	err := sdk.Serve(sdk.Extension{
-		ID:            os.Getenv(protocol.EnvExtensionID),
-		Version:       manifestVersion(),
+	err := sdk.ServePackage(sdk.Extension{
 		Configure:     r.configure,
 		VirtualModels: map[string]sdk.VirtualModelHandler{"auto": r.auto},
 		Strategies:    map[string]sdk.StrategyHandler{"least-busy": leastBusy},
@@ -34,16 +32,6 @@ func main() {
 		fmt.Fprintln(os.Stderr, {{printf "%q" .Name}}+":", err)
 		os.Exit(1)
 	}
-}
-
-func manifestVersion() string {
-	var m struct {
-		Version string `json:"version"`
-	}
-	if b, err := os.ReadFile("pluxy-extension.json"); err == nil {
-		_ = json.Unmarshal(b, &m)
-	}
-	return m.Version
 }
 
 func (r *router) configure(_ context.Context, raw json.RawMessage) error {

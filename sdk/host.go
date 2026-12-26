@@ -48,7 +48,7 @@ func newHost(conn net.Conn) *Host {
 }
 
 // HostFrom returns the Host of the attach connection that ctx belongs to: the ctx that Configure,
-// Events and Attached get. It returns nil for any other ctx, and a nil Host's calls fail with
+// Events, piece handlers and Attached get. It returns nil for any other ctx, and a nil Host's calls fail with
 // code llm.CodeUnavailable.
 func HostFrom(ctx context.Context) *Host {
 	h, _ := ctx.Value(hostKey{}).(*Host)
@@ -304,4 +304,25 @@ func (h *Host) Emit(ctx context.Context, event string, data any) error {
 		em.Data = b
 	}
 	return h.Call(ctx, protocol.HostEventsEmit, em, nil)
+}
+
+// WalkUsage visits matching records in sequence order until a page has no successor.
+// Limit sets the page size. Give Until a fixed time to bound a busy stream.
+func (h *Host) WalkUsage(ctx context.Context, q protocol.UsageQuery, visit func(protocol.UsageRecord)) error {
+	for {
+		page, err := h.Usage(ctx, q)
+		if err != nil {
+			return err
+		}
+		for _, event := range page.Events {
+			visit(event)
+		}
+		if !page.More {
+			return nil
+		}
+		if page.Next <= q.After {
+			return errors.New("usage.query did not advance the cursor")
+		}
+		q.After = page.Next
+	}
 }

@@ -214,6 +214,9 @@ func runExtensionName(args, lead []string, stdout, stderr io.Writer, getenv func
 	if err != nil {
 		var ue usageError
 		if !errors.As(err, &ue) {
+			if !asJSON && drawError(stderr, nil, nil, target{}, withNextStep{fmt.Errorf("there is no command pluxy %s", name), unknownCommandNext(name)}) {
+				return exitCode(noLookup{name: name, err: err}, true)
+			}
 			err = noLookup{name: name, err: err, text: err.Error()}
 		}
 		printError(stderr, asJSON, err)
@@ -232,6 +235,9 @@ func runExtensionName(args, lead []string, stdout, stderr io.Writer, getenv func
 	}
 	var refused extensionRefusal
 	if errors.As(err, &refused) && refused.code == "invalid_request" && !asJSON {
+		if drawError(stderr, nil, nil, t, withNextStep{fmt.Errorf("there is no command pluxy %s", name), unknownCommandNext(name)}) {
+			return exitCode(err, false)
+		}
 		fmt.Fprintf(stderr, "pluxy: unknown command %q; %s\n", name, unknownCommandNext(name))
 		return exitCode(err, false)
 	}
@@ -246,7 +252,7 @@ func unknownCommandNext(name string) string {
 	}
 	var near []string
 	for word := range builtinWords() {
-		if editDistance(word, name) <= reach {
+		if groupNames[word] == "" && editDistance(word, name) <= reach {
 			near = append(near, "pluxy "+word)
 		}
 	}
@@ -287,6 +293,9 @@ func init() {
 				first, _, _ := strings.Cut(name, " ")
 				words[first] = true
 			}
+		}
+		for word := range groupNames {
+			words[word] = true
 		}
 		return words
 	})

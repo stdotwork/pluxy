@@ -12,7 +12,7 @@ func TestAnAccountTheHomeTurnsOffUntilATimeComesBackOnItsDevice(t *testing.T) {
 	addTestKeyAccount(t, home.base, "work")
 	linkDevice(t, home.linkCore, dev)
 	lent := func() bool { return dev.sources(t)["work"] == "home" }
-	within(t, 15*time.Second, "the device lists the home's account", lent)
+	within(t, 15*time.Second, "the device lists your home's account", lent)
 	until := time.Now().Add(5 * time.Second)
 	if code := manage(t, home.base, http.MethodPatch, "/accounts/work", map[string]any{"disabled": true, "disabled_until": until}, nil); code != http.StatusOK {
 		t.Fatalf("turning work off until %s: status %d", until, code)

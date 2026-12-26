@@ -13,7 +13,7 @@ func (n *Node) LookAtCode(ctx context.Context, text string) (home management.Lin
 		return home, false, err
 	}
 	if code.home == n.self.CoreID {
-		return home, false, &HomeError{Code: "conflict", Message: "this pluxy made that join code: make one on the computer that is to be the home"}
+		return home, false, &HomeError{Code: "conflict", Message: "this pluxy made that join code: make one on the computer that is to be your home"}
 	}
 	s := n.search(ctx, code.home, n.waysOf(code))
 	defer s.stop()
@@ -54,6 +54,6 @@ func (h *Home) MovedTo(name string) ([]string, error) {
 		}
 		unlinked = append(unlinked, d.Name)
 	}
-	log.Printf("link: the home moved to %s, and this pluxy let go of %d devices", name, len(unlinked))
+	log.Printf("link: your home moved to %s, and this pluxy let go of %d devices", name, len(unlinked))
 	return unlinked, nil
 }

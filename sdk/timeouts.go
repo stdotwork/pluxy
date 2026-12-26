@@ -51,7 +51,7 @@ func LogTimeout(limit, accountID string, value time.Duration) {
 }
 
 type timeoutError struct {
-	afterFailedSend atomic.Bool
+	afterResend atomic.Bool
 
 	kind      string
 	limit     time.Duration
@@ -100,14 +100,13 @@ func Retryable(err error) bool {
 		return true
 	}
 	var te *timeoutError
-	return errors.As(err, &te) && te.retryable && !te.afterFailedSend.Load()
+	return errors.As(err, &te) && te.retryable && !te.afterResend.Load()
 }
 
 type timeoutRecord struct {
 	mu         sync.Mutex
 	cut        *timeoutError
 	mayHaveRun bool
-	sendFailed bool
 }
 
 type timeoutRecordKey struct{}
@@ -124,20 +123,10 @@ func (r *timeoutRecord) note(ctx context.Context, e *timeoutError) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.mayHaveRun {
-		e.afterFailedSend.Store(true)
+		e.afterResend.Store(true)
 		return
 	}
 	r.cut = e
-}
-
-func (r *timeoutRecord) markSendFailed() {
-	if r == nil {
-		return
-	}
-	r.markSentAgain()
-	r.mu.Lock()
-	r.sendFailed = true
-	r.mu.Unlock()
 }
 
 func (r *timeoutRecord) markSentAgain() {
@@ -148,18 +137,9 @@ func (r *timeoutRecord) markSentAgain() {
 	defer r.mu.Unlock()
 	r.mayHaveRun = true
 	if r.cut != nil {
-		r.cut.afterFailedSend.Store(true)
+		r.cut.afterResend.Store(true)
 		r.cut = nil
 	}
-}
-
-func (r *timeoutRecord) didSendFail() bool {
-	if r == nil {
-		return false
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.sendFailed
 }
 
 func (r *timeoutRecord) reset() {
@@ -167,7 +147,7 @@ func (r *timeoutRecord) reset() {
 		return
 	}
 	r.mu.Lock()
-	r.cut, r.mayHaveRun, r.sendFailed = nil, false, false
+	r.cut, r.mayHaveRun = nil, false
 	r.mu.Unlock()
 }
 
@@ -353,7 +333,7 @@ func (w *headerWait) sent() { w.restart(false) }
 
 func (w *headerWait) restart(uploading bool) {
 	w.mu.Lock()
-	if !w.done && w.fired == nil && !timeoutRecordFrom(w.parentCtx).didSendFail() {
+	if !w.done && w.fired == nil {
 		w.deadline = time.Now().Add(w.limit)
 		w.uploading = uploading
 	}
@@ -680,7 +660,7 @@ func (s *totalTimeoutState) start() {
 
 func (s *totalTimeoutState) uploaded() {
 	s.mu.Lock()
-	if !s.closed && !s.headersDone && s.fired == nil && !timeoutRecordFrom(s.parentCtx).didSendFail() {
+	if !s.closed && !s.headersDone && s.fired == nil {
 		s.deadline = time.Now().Add(s.limit)
 	}
 	s.mu.Unlock()

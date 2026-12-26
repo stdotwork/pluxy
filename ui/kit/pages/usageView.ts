@@ -333,3 +333,28 @@ export const paidBy = (u: UsageSummary): Paid[] =>
     }))
     .filter((x) => x.perUse + x.inPlan > 0)
     .sort((a, b) => b.perUse + b.inPlan - (a.perUse + a.inPlan));
+
+export function yesterdayCosts(now = new Date()) {
+  const day = dayValue(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+  return `#/usage?day=${day}&by=model&show=perUse`;
+}
+
+export function costDriver(u: UsageSummary, before?: UsageSummary) {
+  if (!(u.cost_usd && u.cost_usd > 0)) return;
+  const then = new Map(before?.models.map((g) => [g.name, g.cost_usd ?? 0]));
+  const grew = before && u.cost_usd > (before.cost_usd ?? 0);
+  const candidates = u.models
+    .filter((g) => g.name && (g.cost_usd ?? 0) > 0)
+    .map((g) => {
+      const amount = g.cost_usd ?? 0;
+      const increase = amount - (then.get(g.name) ?? 0);
+      return { model: g.name, amount, increase: grew && increase > 0 ? increase : undefined };
+    });
+  const highest = candidates.sort((a, b) => (b.increase ?? 0) - (a.increase ?? 0) || b.amount - a.amount)[0];
+  if (!highest) return;
+  const peak = u.series.reduce(
+    (best, b, i) => ((b.cost_usd ?? 0) > (u.series[best]?.cost_usd ?? 0) ? i : best),
+    -1,
+  );
+  return { ...highest, peak };
+}

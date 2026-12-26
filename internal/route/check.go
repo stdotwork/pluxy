@@ -59,10 +59,8 @@ func (r *Router) Check(ctx context.Context) {
 		if banned {
 			r.state.checkedBan(a.ID, mark, q, e, r.now())
 		}
-		r.state.checked(claims, q, e, r.now())
-		r.state.noteReading(a.ID, q, e, asked, r.now())
+		r.state.checked(claims, r.state.noteReading(a.ID, q, e, asked, r.now()), e, r.now())
 	}
-	r.state.forgetWanted(now)
 }
 
 func (s *State) nextCheck(until, now time.Time) time.Time {
@@ -87,7 +85,7 @@ func (s *State) due(now time.Time, routes map[string]bool) (map[string][]claim, 
 		if k.kind == scopeEndpoint || !routes[k.id] {
 			continue
 		}
-		if _, banned := s.bans[k.id]; banned {
+		if s.peek(k.id).ban != nil {
 			continue
 		}
 		for i := range st.blocks {
@@ -132,7 +130,7 @@ func (s *State) applyReading(id string, q *protocol.Quota, asked, now time.Time)
 			continue
 		}
 		b := &st.blocks[i]
-		if !s.checkable(b, k, blockQuota) || b.since.After(asked) || !b.running(now) {
+		if !s.checkable(b, k) || b.since.After(asked) || !b.running(now) {
 			continue
 		}
 		s.readInto(b, k, i, q, now)
@@ -153,11 +151,7 @@ func (s *State) readInto(b *block, k scopeKey, i int, q *protocol.Quota, now tim
 	if until := now.Add(d); until.Equal(b.until) && source == b.source {
 		return
 	}
-	why := ""
-	if source == SourceUnverified {
-		why = unverifiedWhy
-	}
-	s.set(b, k, blockKinds[i], now.Add(d), source, why, now)
+	s.set(b, k, blockKinds[i], now.Add(d), source, now)
 	b.window = window
 	s.notify()
 }

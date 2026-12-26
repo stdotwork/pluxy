@@ -467,7 +467,11 @@ test.describe("Replace key", () => {
           ({ secret, remembered }) => {
             const kept = remembered ? localStorage : sessionStorage;
             const other = remembered ? sessionStorage : localStorage;
-            return kept.getItem("pluxy.key") === secret && other.getItem("pluxy.key") === null;
+            return (
+              kept.getItem("pluxy.session")?.startsWith("pxs_") &&
+              kept.getItem("pluxy.session") !== secret &&
+              other.getItem("pluxy.session") === null
+            );
           },
           { secret: newKey, remembered: remember },
         ),
@@ -483,7 +487,7 @@ test.describe("Replace key", () => {
       await expect(page.locator('[data-part="key-value"]')).toHaveCount(0);
       await goToId(page, "home");
       await page.reload();
-      await expect(pageTitle(page)).toHaveText("Home");
+      await expect(pageTitle(page)).toHaveText("Overview");
     });
   }
 
@@ -546,7 +550,7 @@ test.describe("Replace key", () => {
     await page.getByRole("button", { name: "Yes, replace key", exact: true }).click();
     await routed;
     await goToId(page, "home");
-    await expect(pageTitle(page)).toHaveText("Home");
+    await expect(pageTitle(page)).toHaveText("Overview");
     release();
     await fulfilled;
     await reply;
@@ -601,9 +605,7 @@ test.describe("Replace key", () => {
     await expect(page.getByRole("heading", { name: "Sign in to pluxy", exact: true })).toBeVisible();
     const alert = page.getByRole("alert");
     await expect(alert).toBeVisible();
-    await expect(alert).toHaveText(
-      "pluxy no longer accepts the management key this page was using. Sign in with the current one.",
-    );
+    await expect(alert).toHaveText("This session has ended. Sign in again with the current management key.");
     const hint = page.locator('[data-part="signin-where"]');
     await expect(hint).toBeVisible();
     await expect(hint).toHaveText(

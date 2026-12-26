@@ -81,8 +81,8 @@ func TestThePanelSignsInWithACodeFromTheApp(t *testing.T) {
 		t.Errorf("the code from another origin: %d %v, want 403", status, reply)
 	}
 	status, reply := panelCall(t, base, "/panel/sign-in", "", base, map[string]string{"code": code})
-	if status != http.StatusOK || reply["key"] != local {
-		t.Fatalf("the code from the panel's origin: %d, key given is the local key: %v; want 200 and the local key", status, reply["key"] == local)
+	if status != http.StatusOK || reply["key"] == local || reply["key"] == nil {
+		t.Fatalf("the code from the panel's origin: %d, key given is the local key: %v; want 200 and a separate session", status, reply["key"] == local)
 	}
 	if got, _ := managed(t, base, reply["key"].(string), "GET", "/status"); got != http.StatusOK {
 		t.Errorf("GET /status with the key the panel got: %d", got)

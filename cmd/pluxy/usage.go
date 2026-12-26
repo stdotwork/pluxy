@@ -50,11 +50,6 @@ func runUsage(x *invocation) error {
 	}
 	var u management.UsageReply
 	return x.call(http.MethodGet, "/usage", q, nil, &u, func() {
-		if !u.Enabled {
-			x.printf("usage is not recorded (usage.enabled is off)\n")
-		}
-		x.printf("%d requests, %d failed, %d input and %d output tokens\n", u.Requests, u.Failure, u.Tokens.Input, u.Tokens.Output)
-		x.printf("%s\n", costLine(u.Totals))
 		header := "MODEL"
 		groups := u.Models
 		switch u.By {
@@ -74,6 +69,14 @@ func runUsage(x *invocation) error {
 			header = "MODEL"
 			groups = u.Breakdown
 		}
+		if x.draw(func(width int) []line { return usageLines(u, cmp.Or(u.By, "model"), groups, x.opts.since, width) }) {
+			return
+		}
+		if !u.Enabled {
+			x.printf("usage is not recorded (usage.enabled is off)\n")
+		}
+		x.printf("%d requests, %d failed, %d input and %d output tokens\n", u.Requests, u.Failure, u.Tokens.Input, u.Tokens.Output)
+		x.printf("%s\n", costLine(u.Totals))
 		if len(groups) == 0 {
 			return
 		}
@@ -167,8 +170,15 @@ func runUsageEvents(x *invocation) error {
 		q.Set("before", "0")
 		q.Set("limit", strconv.Itoa(x.opts.last.n))
 	}
+	if x.screen().drawn() && !x.opts.last.set && x.opts.after == "" && x.opts.before == "" {
+		q.Set("before", "0")
+		q.Set("limit", strconv.Itoa(cmp.Or(x.opts.limit, eventsOnTerminal)))
+	}
 	var r management.UsageEventsReply
 	return x.call(http.MethodGet, "/usage/events", q, nil, &r, func() {
+		if x.draw(func(width int) []line { return x.around(false, true).pastRequests(r, width) }) {
+			return
+		}
 		if !r.Enabled {
 			x.printf("usage is not recorded (usage.enabled is off)\n")
 		}

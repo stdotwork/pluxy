@@ -43,8 +43,8 @@ adds no `Forwarded` or `X-Forwarded-*` header makes every caller look local, so 
   account only by its public ID.
 - **Secrets.** No reply holds a credential or a key, except the calls whose purpose is to hand one
   over: making, revealing and rotating keys, and signing the panel in.
-- **Managed by the home.** On a [linked device](../user/devices.md), a change to a key, setting,
-  account or package the home manages is a 409 that names the home.
+- **Managed by your home.** On a [linked device](../user/devices.md), a change to a key, setting,
+  account or package your home manages is a 409 that names your home.
 - **Compression.** A JSON reply of 1 KiB or more is sent as gzip when `Accept-Encoding` allows it. Its
   `ETag` is the same either way. Streams and log files are never compressed.
 - **`X-Pluxy-Client`** may say which program calls (`cli`, `panel` or `app`); config history records
@@ -80,10 +80,13 @@ the extension's [error](protocol.md#errors), such as `retryable` and `retry_afte
 | Status | Codes | Meaning |
 | --- | --- | --- |
 | 400 | `invalid_request` | The request does not parse, lacks a member, or has a field or value the call does not take |
+| 400 | `invalid_check` | The reference for confirming a remote sign-in is not 16 hexadecimal digits |
 | 400 | `file_required` | `POST /vertex/import` got no file. A file the provider refuses has the provider's own code |
 | 401 | `unauthorized` | No key, or a wrong one |
 | 403 | `remote_disabled` | From another computer while `management_allow_remote` is off |
 | 403 | `local_only` | A call only core's own computer may make |
+| 403 | `management_key_required` | A call that takes the management key, not a panel sign-in |
+| 403 | `remote_session_required` | A remote sign-in is confirmed from a signed-in browser on another device |
 | 403 | `local_key_only` | `POST /panel/codes` with a management key instead of core's local key |
 | 403 | `blocked` | Too many different wrong keys or sign-in codes from this caller; `Retry-After` says how long |
 | 404 | `not_found` | No such route or thing |
@@ -91,12 +94,13 @@ the extension's [error](protocol.md#errors), such as `retryable` and `retry_afte
 | 409 | `conflict` | The thing changed since it was read, or the change is not possible now; `message` says why |
 | 409 | `changed` | An install whose files are no longer those the person agreed to |
 | 409 | `busy` | The account is already spending a reset, or pluxy is already updating itself |
+| 409 | `restored`, `disabled` | An update the home asked for: this version was rolled back here, or permission to update was withdrawn |
 | 409 | `source_build`, `package_manager`, `desktop_app`, `container`, `supervised`, `layout` | This pluxy does not update itself; `message` says what updates it |
 | 409 | `release_refused`, `no_build`, `no_previous` | The release's checksums are not signed by pluxy's key, it has nothing for this system, or there is no earlier version to go back to |
 | 409 | `in_config` | The account is set in the config file, so it changes only there |
 | 409 | `login_running` | A sign-in for the account is already running; `error.login` is its ID |
 | 409 | `same_account` | The import is for an account core already has under another ID |
-| 409 | `link_closed`, `code_ended` | The home takes no link requests now, or the join code is used up, expired or revoked |
+| 409 | `link_closed`, `code_ended` | Your home takes no link requests now, or the join code is used up, expired or revoked |
 | 409 | `not_reachable` | No other computer can reach this pluxy, so a join code would be of no use |
 | 409 | `logging_off` | Logging to a file is off |
 | 412 | `conflict` | `If-Match` names no version the file or thing has now, or `only_if` does not hold |
@@ -111,9 +115,9 @@ the extension's [error](protocol.md#errors), such as `retryable` and `retry_afte
 | 429 | `rate_limit` | Too many commands or package uploads are running |
 | 500 | `internal` | Core's own error |
 | 502 | `fetch_failed`, `check_failed` | A registry, an archive or pluxy's release site could not be read |
-| 502 | `home_unreachable`, `home_refused` | Nothing answered at the home's address, or the home refused |
+| 502 | `home_unreachable`, `home_refused` | Nothing answered at your home's address, or your home refused |
 | 502 | `home_not_running`, `home_blocked`, `home_off`, `home_elsewhere` | Why nothing answered, where core can tell: the computer is there and its port is closed, something such as a firewall keeps it from answering, it does not answer on this network, or its addresses are on networks this computer is not on |
-| 502 | `move_pending` | A sign-in was sent to the home, which did not confirm; the move finishes on the next connect |
+| 502 | `move_pending` | A sign-in was sent to your home, which did not confirm; the move finishes on the next connect |
 | 502 | `account_closed`, `auth`, `cancelled`, `extension_crashed`, `extension_protocol`, `extension_timeout`, `extension_unavailable`, `permission`, `quota`, `upstream` | An account call ended with this error from the extension or the provider. `invalid_request`, `not_found`, `rate_limit`, `unavailable` and `unsupported` come this way too |
 | 503, 504 | `unavailable`, `extension_unavailable` | Try again: core or the extension that would answer is not ready, or did not answer in time |
 
@@ -156,9 +160,9 @@ never kept or restored: they stay as they are now.
 ## Accounts
 
 On a [linked device](../user/devices.md#accounts-you-add-on-a-device), an account of its own has
-`only_here`: `false` when it goes to the home by itself, with `not_moved` for why it has not. Set it
+`only_here`: `false` when it goes to your home by itself, with `not_moved` for why it has not. Set it
 with `"only_here"` in `POST /accounts`, an import, `POST /setup/sign-ins/{from}/use` or
-`PATCH /accounts/{id}`. The patch is a 409 for an account the home has or may have. To send only the
+`PATCH /accounts/{id}`. The patch is a 409 for an account your home has or may have. To send only the
 very sign-in a person chose, add `"only_if": {"sign_in", "home"}`, with the account's `sign_in` and the
 home's core ID.
 
@@ -191,7 +195,7 @@ of account IDs. `null` takes either off. A new key's end cannot be in the past; 
 | `needs_login` | The provider refuses the sign-in or key | After a new sign-in or key, or when a retry at `next_check` works |
 | `banned` | The provider closed, suspended or refused the account | When a check at `next_check` works, or a person turns it on again |
 | `disabled` | Turned off by a person | When turned on, or at `disabled_until` if it was turned off until a time |
-| `waiting_for_home` | A lent account whose token ended before the home sent a new one | When the home sends one |
+| `waiting_for_home` | A lent account whose token ended before your home sent a new one | When your home sends one |
 | `no_provider` | Its extension is not installed, is off or did not start | When the extension runs |
 | `broken` | Its credential file cannot be read | When the file is fixed and core restarts |
 
@@ -218,7 +222,31 @@ code, or fill in fields. Send what they enter to `POST /logins/{id}/input`, and 
 - Signing in again (`POST /accounts/{id}/login`) must reach the same upstream account, or it ends
   `failed` with `different_account` and the old credential stays.
 
+### Spend limits
+
+`GET /spending` returns `revision` and `limits`. Each rule has a target (`by` is `key` or
+`account`, with its `id`), `period` (`day` or `month`), `usd` and `action` (`warn` or `stop`).
+`spent` is the estimated cost so far and `reset` is the next UTC boundary.
+
+`PUT /spending` takes the current `revision` and a replacement list of rules without `spent` or
+`reset`. A stale revision gets 409. Send an empty list to clear the limits.
+
+### Alerts
+
+`GET /alerts` returns `revision`, `connected`, the last delivery `failure` and `rules`. The address
+is never returned. `PUT /alerts` takes the current `revision`, replacement `rules` and optionally
+`url`. Omit the address to keep it or send an empty string to disconnect. A stale revision gets
+409. `POST /alerts/test` sends a test to the supplied `url` or the saved address.
+
+In `rules`, `low` is a percentage left, `spend` is US dollars per hour and `requests` counts
+requests per key in five minutes. Zero turns each off. `login`, `back` and `outage` are switches.
+`offline` lists device IDs. `GET /glance` includes active alert messages in `alerts`.
+
 ### Quota and resets
+
+In `GET /accounts`, the optional `quota.estimated_depletion` maps limit IDs to Unix seconds.
+A time before the limit’s `resets_at` means it may run out early. A later time means it should
+last until reset at the recent pace. Missing entries mean there is no reliable estimate.
 
 `GET /accounts/{id}/quota` asks the provider each time. `max_age=120s` takes the reading core holds
 when it is no older than that; use it for anything that polls.
@@ -288,8 +316,9 @@ Served by `internal/manage/manage.go`, `managestop.go`, `manageglance.go` and `s
 
 | Route | What it does |
 | --- | --- |
-| `GET /status` | Core's live state: config revisions, extensions, versions, link requests, and whether it starts with the computer (`starts_with_computer`, left out when core cannot tell; `service_command` turns it on). `memory_bytes`, on core and on each running extension, is the memory its process holds |
+| `GET /status` | Core's live state: config revisions, extensions, versions, link requests, and whether it starts with the computer (`starts_with_computer`, left out when core cannot tell; `service_command` turns it on, and `can_start_with_computer` says `PUT /start-with-computer` can). `trouble` lists what keeps core from working well now, such as a full disk; `notices` has those and what the config file needs. `memory_bytes`, on core and on each running extension, is the memory its process holds |
 | `GET /glance` | What needs the person, and what is left of each provider's quota |
+| `PUT /start-with-computer` | `{"on":true}` or `{"on":false}`: whether pluxy's background service starts with the computer. It starts and stops nothing now. 422 `refused` says why it could not |
 | `POST /reload`, `/restart`, `/stop` | Reload the config, restart in place, stop. `/stop` only from core's computer |
 | `GET /events`, `GET /notifications` | The [event stream](#events), and the last notifications packages raised |
 | `GET /update`, `POST /update/check`, `POST /update`, `POST /update/rollback` | [Update pluxy](../user/install.md#update-pluxy) itself |
@@ -306,6 +335,10 @@ Served by `manageconfig.go`, `confighistory.go`, `managelistedkeys.go` and `trus
 | `GET`, `PATCH /settings`; `GET /settings/schema` | Single settings |
 | `GET`, `POST /client-keys`; `PATCH`, `DELETE /client-keys/{id}`; `POST /client-keys/{id}/reveal` | Client keys, with `ends_at` and `accounts` ([below](#limits-on-a-client-key)). `/quota-keys` and `/agent-keys` work the same way, without those two. Only `POST /agent-keys` accepts `allow_pause: true` to let the key pause accounts. The key view omits it when false |
 | `POST /management-key/rotate/stage`, then `…/commit` | A new management key. The old one works until the commit, so a lost reply locks nobody out; `POST /management-key/rotate` does both at once |
+| `POST /panel/sessions` | With the management key and `{"remember":false}`, issue a browser session and return its bearer token in `key` |
+| `GET /panel/sessions` | Active [browser sessions](../internals/security.md#browser-sessions) and recent failed sign-ins |
+| `POST /panel/sessions/current/confirm` | From a remote browser session, record the QR link’s 16-digit hexadecimal `check` string on that session. The reference grants no access |
+| `DELETE /panel/sessions/{id}` | Revoke a session by ID, or use `current` for this session |
 | `POST /panel/codes`, `/panel/sign-in` | [Open the panel signed in](../internals/security.md#opening-the-panel-signed-in) |
 | `GET`, `POST /trusted-keys`; `DELETE /trusted-keys/{name}` | Keys trusted to vouch for packages |
 
@@ -382,11 +415,14 @@ Served by `link.go`, `move.go` and `network.go`. How the link works is in
 | Route | What it does |
 | --- | --- |
 | `GET /devices`; `PATCH`, `DELETE /devices/{id}`; `POST`, `DELETE /devices/linking`; `POST /devices/codes`; `DELETE /devices/codes/{id}`; `POST /devices/requests/{id}/approve`, `…/decline` | On a home: its devices, join codes and link requests. `name` in a patch renames the device, `limited_to` in a patch or an approval lists the only [accounts the device gets](../user/devices.md#choose-what-a-device-gets); `null` is all. In a new join code it applies to each computer that joins, and leaving it out keeps the choice made for a computer that was linked before |
+| `PUT /devices/group` | Replace a group's membership and account choices together. Send `name`, `devices` (device IDs) and `limited_to` (account IDs or null for all). Send `client_key_ids` (an array of client key IDs, empty for none) or `all_client_keys: true` to choose the home client keys the group accepts. Omitting both keeps the group's choice, initially all. An empty device list dissolves the group. Removed members keep their choices. Returns `changed` with each affected device and any keys that may still work |
+| `POST /devices/{id}/update` | Ask an online device to install the latest signed pluxy release. 202 means sent. Follow `update.state` and `version` in `GET /devices`. 409 if offline, unsupported, busy or not allowed |
+| `PUT /link/updates` | On a device, set `{"home_id":"…","allow":true}` for the current home. Defaults to false. Returns the link including `update.allowed` and `update.state` |
 | `POST /devices/{id}/providers` | On a home: ask a connected device to install the providers it lacks now. 202 with the device; `providers` in `GET /devices` says how it gets on |
 | `GET /devices/traffic` | What this core and each device sent in the last 24 hours, by tool, account and provider, hour by hour, and the requests running on each now |
 | `GET`, `POST`, `DELETE /link`; `DELETE /link/requests/{match}`; `GET /link/homes` | On a device: its link, one waiting link request by its match phrase, and homes the network shows |
 | `POST /link/providers` | On a device: install the providers its home's accounts need and it lacks. `providers` in the answer and in `GET /link` lists them with their state; one in state `needs_ok` carries a `gate` with what to show a person, and installs once `allow` in the body, `[{"id", "sha256"}]`, repeats the `gate`'s checksum. 202; 409 when that is not the package it last showed |
-| `GET /link/computers` | On a device: its home and the home's other devices, with the last 24 hours' requests by tool and provider and the requests running now, but no account, key or model. `why` is `away` (the last list), `limited` (the home gives this device only chosen accounts, and says nothing) or `older_home` |
-| `POST /home/move` | On the home: `{"join": "pxj_...", "check": false}` moves the home to the core that made the join code. This core links to it first, then hands over its sign-ins and lets go of its devices, so a move that fails changes nothing. `check` only looks: `sign_ins_travel` is false when the two reach each other only without encryption |
-| `POST /home/take-over` | Make this pluxy the home, with the old home's sign-ins |
+| `GET /link/computers` | On a device: its home and your home's other devices, with the last 24 hours' requests by tool and provider and the requests running now, but no account, key or model. `why` is `away` (the last list), `limited` (your home gives this device only chosen accounts, and says nothing) or `older_home` |
+| `POST /home/move` | On your home: `{"join": "pxj_...", "check": false}` moves your home to the core that made the join code. This core links to it first, then hands over its sign-ins and lets go of its devices, so a move that fails changes nothing. `check` only looks: `sign_ins_travel` is false when the two reach each other only without encryption |
+| `POST /home/take-over` | Make this pluxy your home, with your old home's sign-ins |
 | `GET /network`; `POST`, `DELETE /network/{method}/share` | How other computers reach core, and sharing it over Tailscale |

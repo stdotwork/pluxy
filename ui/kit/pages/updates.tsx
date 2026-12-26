@@ -22,6 +22,7 @@ const t = strings("updates.checks", {
   checkFailed: "Could not check",
   checked: "Checked {when}",
   checkNow: "Check now",
+  versions: "Manage versions in the app",
   update: "Update to {version}",
   rollback: "Go back to {version}",
   installing: "Downloading and checking pluxy {version}…",
@@ -41,7 +42,7 @@ const t = strings("updates.checks", {
   models: "Models",
 });
 
-export function UpdatesPage() {
+export function UpdatesPage(props: { managedVersions?: string }) {
   const core = useCoreSettings();
   return (
     <>
@@ -57,7 +58,7 @@ export function UpdatesPage() {
           };
           return (
             <>
-              <PluxyVersion>
+              <PluxyVersion managedVersions={props.managedVersions}>
                 <FieldRows {...rows} fields={[settingField("update.check")]} />
               </PluxyVersion>
               <SettingGroup title={t("extensions")}>
@@ -84,7 +85,7 @@ export function UpdatesPage() {
 
 const UNDER_WAY = ["installing", "restarting"];
 
-function PluxyVersion(props: { children: ComponentChildren }) {
+function PluxyVersion(props: { children: ComponentChildren; managedVersions?: string }) {
   const { api, unauthorized } = useKit();
   const [view, setView] = useState<CoreUpdate>();
   const [error, setError] = useState<string>();
@@ -125,7 +126,7 @@ function PluxyVersion(props: { children: ComponentChildren }) {
     <Badge tone="ok">{t("upToDate")}</Badge>
   );
   const task = view.task;
-  const can = view.install.updatable && !underWay;
+  const can = !props.managedVersions && view.install.updatable && !underWay;
   const actions = (
     <>
       <Button disabled={underWay} onClick={() => api.checkCoreUpdate().then((r) => take(r))}>
@@ -186,7 +187,11 @@ function PluxyVersion(props: { children: ComponentChildren }) {
     ) : null,
     lastNotice,
   ].filter((n) => n !== null);
-  const why = !view.install.updatable && view.install.why ? sentence(view.install.why) : undefined;
+  const why = props.managedVersions ? (
+    <a href={props.managedVersions}>{t("versions")}</a>
+  ) : !view.install.updatable && view.install.why ? (
+    sentence(view.install.why)
+  ) : undefined;
   return (
     <SettingGroup title={t("pluxy")}>
       <div class="setting-row setting-piece update-hero" data-part="setting-row">
@@ -222,8 +227,8 @@ function sentence(text: string): string {
   return /[.!?]$/.test(first) ? first : `${first}.`;
 }
 
-export const updatesPage = (): PageDef => ({
+export const updatesPage = (managedVersions?: string): PageDef => ({
   id: "updates",
   title: t("title"),
-  render: () => <UpdatesPage />,
+  render: () => <UpdatesPage managedVersions={managedVersions} />,
 });

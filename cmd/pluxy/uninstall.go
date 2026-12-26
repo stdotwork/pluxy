@@ -27,7 +27,7 @@ import (
 
 var uninstallCommands = []command{
 	{words: "stop", routes: []string{"POST /stop"},
-		summary: "stop pluxy running on this computer: its background service, else its process, until pluxy serve or pluxy setup starts it again",
+		summary: "stop pluxy running on this computer: its background service, else its process, until pluxy start starts it again",
 		run:     runStop},
 	{words: "uninstall", noCore: true,
 		summary: "take pluxy off this computer: put back the coding tools' settings, stop and remove the background service, remove the extensions, then pluxy's config and sign-ins, and the program install.sh placed",
@@ -64,7 +64,7 @@ func runStop(x *invocation) error {
 	if !x.json && x.target.configFrom == fromApp {
 		x.printf("pluxy at %s, the desktop app's core, is stopped. Restart the desktop app to run it again (or, without the app: pluxy serve -config %s).\n", x.cell(x.target.url), x.cell(quoteArg(x.target.config)))
 	} else if !x.json {
-		x.printf("pluxy at %s is stopped. pluxy serve, or pluxy setup, starts it again.\n", x.cell(x.target.url))
+		x.printf("pluxy at %s is stopped. To start it again: %s\n", x.cell(x.target.url), x.cell(x.target.startCommand()))
 	}
 	return nil
 }

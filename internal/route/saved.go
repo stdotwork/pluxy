@@ -68,7 +68,7 @@ func (s *State) Saved(now time.Time) []SavedBlock {
 		if k.kind == scopeEndpoint {
 			continue
 		}
-		last := s.last[k.id]
+		last := s.peek(k.id).last
 		for i := range st.blocks {
 			b := &st.blocks[i]
 			if b.yields || TimeLeft(b.until, now) <= minSaved {
@@ -76,7 +76,7 @@ func (s *State) Saved(now time.Time) []SavedBlock {
 			}
 			sb := SavedBlock{Account: k.id, Scope: k.kind, Model: k.model, Kind: blockKinds[i], Until: b.until.UTC(),
 				Source: cmp.Or(b.source, SourceBackoff), Error: savedError(b.reason)}
-			if sb.Error != nil && last.err != nil && last.err == b.reason {
+			if sb.Error != nil && last != nil && last.err == b.reason {
 				at := last.at.UTC()
 				sb.Error.At = &at
 			}
@@ -133,7 +133,7 @@ func (s *State) Load(saved []SavedBlock, now time.Time, known func(id string) bo
 			st = s.newScope(k, now)
 		}
 		b := &st.blocks[kindIndex(kind)]
-		until, source, why := sb.Until, sb.Source, ""
+		until, source := sb.Until, sb.Source
 		switch source {
 		case SourceProvider, SourceBackoff, SourceUnverified:
 		default:
@@ -142,21 +142,18 @@ func (s *State) Load(saved []SavedBlock, now time.Time, known func(id string) bo
 		if until.Sub(now) > maxReset {
 			until, source = now.Add(2*s.checkEvery), SourceUnverified
 		}
-		if source == SourceUnverified {
-			why = unverifiedWhy
-		}
 		if !until.After(b.until) {
 			continue
 		}
-		s.set(b, k, kind, until, source, why, now)
+		s.set(b, k, kind, until, source, now)
 		if kind == blockQuota && !b.check.IsZero() {
 			b.check = now
 		}
 		switch e := sb.Error; {
 		case e != nil:
 			b.reason = &llm.Error{Code: e.Code, Status: e.Status, Scope: k.kind, Message: scrub.Text(e.Message)}
-			if l, ok := s.last[sb.Account]; e.At != nil && (!ok || e.At.After(l.at)) {
-				s.last[sb.Account] = lastFailure{at: *e.At, err: b.reason}
+			if a := s.account(sb.Account); e.At != nil && (a.last == nil || e.At.After(a.last.at)) {
+				a.last = &lastFailure{at: *e.At, err: b.reason}
 			}
 		case kind == blockQuota:
 			b.reason = &llm.Error{Code: llm.CodeQuota, Status: 429, Scope: k.kind, Message: restartedWhy}
@@ -168,11 +165,12 @@ func (s *State) Load(saved []SavedBlock, now time.Time, known func(id string) bo
 func (s *State) SavedBans() []SavedBan {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.bans) == 0 {
-		return nil
-	}
-	out := make([]SavedBan, 0, len(s.bans))
-	for id, ban := range s.bans {
+	var out []SavedBan
+	for id, a := range s.accounts {
+		ban := a.ban
+		if ban == nil {
+			continue
+		}
 		sb := SavedBan{Account: id, Why: ban.why, At: ban.at.UTC(), Checks: ban.level, Failures: ban.count, Error: savedError(ban.reason)}
 		if ban.class == outSignIn {
 			sb.Class = outSignIn
@@ -219,19 +217,15 @@ func (s *State) LoadBans(saved []SavedBan, now time.Time, known func(id string) 
 		if e := sb.Error; e != nil && outClass(&llm.Error{Code: e.Code, Scope: llm.ScopeCredential}) != "" {
 			reason = &llm.Error{Code: e.Code, Status: e.Status, Scope: llm.ScopeCredential, Message: cmp.Or(scrub.Text(e.Message), why)}
 		}
-		ban := banState{class: class, why: why, at: sb.At, reason: reason, level: max(sb.Checks, 0), check: check, count: max(sb.Failures, 0)}
+		ban := &banState{class: class, why: why, at: sb.At, reason: reason, level: max(sb.Checks, 0), check: check, count: max(sb.Failures, 0)}
 		if sb.Since != nil {
 			ban.first = *sb.Since
 		}
 		if sb.Error != nil && sb.Error.At != nil {
 			ban.last = *sb.Error.At
 		}
-		s.bans[sb.Account] = ban
-		for k := range s.scopes {
-			if k.kind != scopeEndpoint && k.id == sb.Account {
-				s.drop(k)
-			}
-		}
+		s.account(sb.Account).ban = ban
+		s.dropAccountScopes(sb.Account)
 		changed = true
 	}
 	if changed {

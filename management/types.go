@@ -58,6 +58,7 @@ type Status struct {
 	Desired            Revision                `json:"desired"`
 	Active             Revision                `json:"active"`
 	Notices            []string                `json:"notices,omitempty"`
+	Trouble            []string                `json:"trouble,omitempty"`
 	Extensions         []ExtensionStatus       `json:"extensions"`
 	Rules              []rules.SetStatus       `json:"rules,omitempty"`
 	Hooks              []hooks.PackageStatus   `json:"hooks,omitempty"`
@@ -65,6 +66,7 @@ type Status struct {
 	Strategy           *StrategyStatus         `json:"strategy,omitempty"`
 	StartsWithComputer *bool                   `json:"starts_with_computer,omitempty"`
 	ServiceCommand     string                  `json:"service_command,omitempty"`
+	CanStartWith       bool                    `json:"can_start_with_computer,omitempty"`
 	Version            string                  `json:"version"`
 	Commit             string                  `json:"commit"`
 	Built              string                  `json:"built"`
@@ -516,9 +518,10 @@ type TestReply struct {
 }
 
 type QuotaReply struct {
-	FetchedAt time.Time       `json:"fetched_at"`
-	Source    string          `json:"source,omitempty"`
-	Quota     *protocol.Quota `json:"quota"`
+	EstimatedDepletion map[string]int64 `json:"estimated_depletion,omitempty"`
+	FetchedAt          time.Time        `json:"fetched_at"`
+	Source             string           `json:"source,omitempty"`
+	Quota              *protocol.Quota  `json:"quota"`
 }
 
 type UseResetRequest struct {
@@ -1132,6 +1135,10 @@ type SetupDoneReply struct {
 	FirstRun bool `json:"first_run"`
 }
 
+type StartWithComputer struct {
+	On bool `json:"on"`
+}
+
 type StopReply struct {
 	Stopping bool `json:"stopping"`
 }
@@ -1438,7 +1445,8 @@ const MaxCommandOutput = 1 << 20
 
 // GlanceReply is the one-glance summary returned by GET /glance.
 type GlanceReply struct {
-	NeedsYou int `json:"needs_you"`
+	Alerts   []string `json:"alerts,omitempty"`
+	NeedsYou int      `json:"needs_you"`
 	// Notices say what is wrong with pluxy itself, such as a folder it cannot save in.
 	Notices []string     `json:"notices,omitempty"`
 	Pools   []GlancePool `json:"pools"`

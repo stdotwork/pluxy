@@ -1,0 +1,22 @@
+{
+  "manifest_version": 2,
+  "id": {{json .ID}},
+  "version": "0.1.0",
+  "title": {{json .Title}},
+  "summary": "Shows how many requests failed in the last hour on Home.",
+  "protocol": [{{.Protocol}}],
+  "programs": {{.Programs}},
+  "permissions": ["usage.read"],
+  "contributes": {
+    "pieces_version": 0,
+    "pieces": [
+      {
+        "slot": "home.card",
+        "id": "failures",
+        "title": {{json .Title}},
+        "shape": "stat",
+        "refresh_seconds": 60
+      }
+    ]
+  }
+}

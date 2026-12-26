@@ -12,10 +12,17 @@ pluxy tool connect claude-code
 pluxy tool test claude-code
 ```
 
-In the panel and the desktop app, **Tools** does the same. Each row says which file Connect changes.
+In the panel and the desktop app, **Tools** does the same. Each row says whether the tool is connected and
+works, and which file Connect changes. For any other program, **Connect something else** at the end of the
+page has the address, the keys and quota for other apps.
 A connected tool shows the model it starts with, the account that answered it last, and its requests
 over the last 24 hours. **Test** sends one short request as that tool, and **Undo** takes back the
 connect or disconnect you just made.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/tools-dark.webp">
+  <img alt="The Tools page: the coding tools found on this computer, each with a Connect button" src="../assets/screens/tools-light.webp" width="100%">
+</picture>
 
 Restart the tool so it reads its new settings. `pluxy tool test` sends one short request through
 pluxy with the tool's saved key and model; send a message from the tool itself to check the whole
@@ -118,7 +125,7 @@ This includes T3 Code's quota source. Programs on other computers need the new a
 ## When an edit breaks a tool
 
 pluxy looks at the settings file of each tool it connected. If an edit left the file unreadable, or took
-pluxy out of it, Home shows the tool under "Needs you". For a file it cannot read, find the missing comma
+pluxy out of it, Overview shows the tool under "Needs you". For a file it cannot read, find the missing comma
 or quote in the file it names, then choose **Check again**. For a tool that no longer uses pluxy, choose
 **Connect again**, or disconnect the tool if you meant it.
 
@@ -180,6 +187,11 @@ request failed, which model to use and which account a request would go to.
 - Ask “What failed last?” `last_failure` gives the latest recorded failure across core and a next
   step. Check the time and model before assuming it was yours. Use `request_detail` with its ID
   for individual attempts.
+
+Turn on [Alerts](settings.md#alerts) to receive warnings while a local `pluxy mcp` session is
+open. pluxy sends [MCP log messages](https://modelcontextprotocol.io/specification/2025-11-25/server/utilities/logging)
+at the warning level. Your coding tool decides where to display them. If it hides warnings or
+connects over HTTP, ask it to check `status` for active alerts.
 
 Local tools read by default. To also allow changing a tool's starting model, pinning or unpinning
 a session and pausing accounts, explicitly start `pluxy mcp --allow-changes` with management access.
@@ -259,7 +271,7 @@ server, so the agents T3 Code runs can use pluxy's tools. A session that is alre
 when it starts again. `pluxy outside-tool disconnect t3code` takes both out.
 
 For T3 Code on another computer, run `pluxy outside-tool` for the address and
-`pluxy key quota add` for a key, then in T3 Code open Settings, Providers, Usage providers, Add HTTP
+`pluxy key quota add` for a key, or **Tools › Connect something else › Show quota in another app** in the panel, then in T3 Code open Settings, Providers, Usage providers, Add HTTP
 source.
 
 ## Use Codex's existing sign-in
@@ -272,7 +284,7 @@ pluxy setup use-sign-in codex
 ```
 
 On a computer linked to a home, the sign-in then
-[goes to the home](devices.md#accounts-you-add-on-a-device) unless you add `--only-here`. If Codex
+[goes to your home](devices.md#accounts-you-add-on-a-device) unless you add `--only-here`. If Codex
 signs in to another account while the command runs, pluxy keeps the first account, leaves Codex's file
 alone and says how to go on.
 

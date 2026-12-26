@@ -1,5 +1,5 @@
 import { useState } from "preact/hooks";
-import { type ActiveRequest, problem } from "../api";
+import { problem, type RunningRequest } from "../api";
 import { Button } from "../base";
 import { ProviderMark, requestSource } from "../parts";
 import { usePrivacy } from "../privacy";
@@ -10,7 +10,6 @@ import { SourceMark, useSeconds } from "./requestsRunning";
 
 const t = strings("requests.now", {
   title: "Running now",
-  none: "Nothing is running",
   cancel: "Cancel",
   cancelName: "Cancel the request for {model}",
   failed: "Could not cancel it: {reason}",
@@ -20,7 +19,7 @@ const t = strings("requests.now", {
 
 const FIRST = 5;
 
-function NowRow(props: { request: ActiveRequest; names: RequestNames; now: number; reload: () => unknown }) {
+function NowRow(props: { request: RunningRequest; names: RequestNames; now: number; reload: () => unknown }) {
   const { request: r, names } = props;
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
@@ -59,16 +58,18 @@ function NowRow(props: { request: ActiveRequest; names: RequestNames; now: numbe
         <span>{state.words}</span>
       </span>
       <span class="now-time">{state.time}</span>
-      <Button
-        size="small"
-        variant="ghost"
-        busy={busy}
-        disabled={busy}
-        label={t("cancelName", { model: p.text(event.model) })}
-        onClick={cancel}
-      >
-        {t("cancel")}
-      </Button>
+      {!r.device && (
+        <Button
+          size="small"
+          variant="ghost"
+          busy={busy}
+          disabled={busy}
+          label={t("cancelName", { model: p.text(event.model) })}
+          onClick={cancel}
+        >
+          {t("cancel")}
+        </Button>
+      )}
       {error && (
         <p class="now-error" role="alert">
           {t("failed", { reason: p.text(error) })}
@@ -78,7 +79,7 @@ function NowRow(props: { request: ActiveRequest; names: RequestNames; now: numbe
   );
 }
 
-function NowRows(props: { requests: ActiveRequest[]; names: RequestNames; reload: () => unknown }) {
+function NowRows(props: { requests: RunningRequest[]; names: RequestNames; reload: () => unknown }) {
   const now = useSeconds();
   const [all, setAll] = useState(false);
   const sorted = [...props.requests].sort((a, b) => a.started_at.localeCompare(b.started_at));
@@ -101,15 +102,20 @@ function NowRows(props: { requests: ActiveRequest[]; names: RequestNames; reload
   );
 }
 
-export function RunningNow(props: { requests: ActiveRequest[]; names: RequestNames; reload: () => unknown }) {
+export function RunningNow(props: {
+  requests: RunningRequest[];
+  names: RequestNames;
+  reload: () => unknown;
+}) {
   const count = props.requests.length;
+  if (count === 0) return null;
   return (
     <section class="now-card" aria-labelledby="requests-now" data-part="requests-now">
       <header>
         <h2 id="requests-now">{t("title")}</h2>
-        {count > 0 ? <span class="now-count">{count.toLocaleString()}</span> : <p>{t("none")}</p>}
+        <span class="now-count">{count.toLocaleString()}</span>
       </header>
-      {count > 0 && <NowRows {...props} />}
+      <NowRows {...props} />
     </section>
   );
 }

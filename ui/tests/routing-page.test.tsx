@@ -1269,7 +1269,7 @@ const managedOnHome = (home: string) => ({
   settings: SETTINGS_SCHEMA.settings.map((s) => (s.name.startsWith("routing.") ? { ...s, home } : s)),
 });
 
-test("on a device its home manages, every rule is shown turned off, naming the home", async () => {
+test("on a device its home manages, every rule is shown turned off, naming your home", async () => {
   const page = await mountRules({ "GET /settings/schema": ok(managedOnHome("studio")) });
   const rows = all(page.root, "div").filter(
     (d) =>
@@ -1527,7 +1527,7 @@ test("the picture lists the accounts in core's order with why, then the resting 
     ["a4", "Turned off"],
   ]);
   const text = picture(page.root).textContent;
-  expect(text).toContain("Kept aside: costs per use");
+  expect(text).toContain("Kept aside: paid per use");
   expect(text).toContain("When they are all outThe request fails");
 });
 
@@ -1542,7 +1542,9 @@ test("one button sends a model to the API key once the subscriptions are out", a
     ),
   });
   await press(button(page.root, "Then use k1"));
-  expect(page.text()).toContain("When the others are out, claude-x requests go to k1, which costs per use.");
+  expect(page.text()).toContain(
+    "When the others are out, claude-x requests go to k1, which is paid per use.",
+  );
   expect(page.changes()).toEqual([]);
   await press(button(page.root, "Use it"));
   expect(page.changes().map((c) => [c.method, c.path, c.body])).toEqual([

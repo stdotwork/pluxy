@@ -43,11 +43,13 @@ const pane = (page: Page) => page.locator('[data-part="detail"]');
 const filterMenu = (page: Page) => page.getByRole("dialog", { name: "Filter requests" });
 const kindOption = (page: Page, kind: string) =>
   filterMenu(page).getByRole("option", { name: new RegExp(`^${kind}`) });
+const valueOption = (page: Page, value: string) =>
+  filterMenu(page).getByRole("option", { name: new RegExp(`^${value}\\b`) });
 const choose = async (page: Page, kind: string, option: string) => {
   const button = page.getByRole("button", { name: kind, exact: true });
   await button.click();
   await expect(filterMenu(page).getByRole("combobox", { name: kind, exact: true })).toBeFocused();
-  await filterMenu(page).getByRole("option", { name: option, exact: true }).click();
+  await valueOption(page, option).click();
   await expect(filterMenu(page)).toHaveCount(0);
   await expect(button).toBeFocused();
 };
@@ -101,10 +103,7 @@ test("Requests opens newest first; Failed, an account and a key filter it, and t
   await expect(page.getByRole("button", { name: /^Account is usage-second/ })).toBeVisible();
   await expect(page.getByRole("button", { name: /^Tool or key is Claude Code/ })).toBeVisible();
   await page.getByRole("button", { name: "Account", exact: true }).click();
-  await expect(filterMenu(page).getByRole("option", { name: "usage-second", exact: true })).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
+  await expect(valueOption(page, "usage-second")).toHaveAttribute("aria-selected", "true");
   await page.keyboard.press("Escape");
   await expect(filterMenu(page)).toHaveCount(0);
   await page.getByRole("button", { name: /^Tool or key is Claude Code/ }).click();
@@ -137,10 +136,7 @@ for (const width of [320, 375, 640]) {
     await expect(account).toHaveValue("");
     await expect(menu).toBeInViewport({ ratio: 1 });
     await page.keyboard.press("End");
-    await expect(menu.getByRole("option", { name: "usage-second", exact: true })).toHaveAttribute(
-      "data-active",
-      "",
-    );
+    await expect(valueOption(page, "usage-second")).toHaveAttribute("data-active", "");
     await page.keyboard.press("Enter");
     await expect(menu).toHaveCount(0);
     await expect(filter).toBeFocused();
@@ -349,8 +345,8 @@ test("the Usage tiles choose what the chart shows, and the address keeps it", as
   await expect(tiles.getByRole("radio")).toHaveCount(5);
   await expect(tiles.getByRole("radio", { name: /^Requests/ })).toBeChecked();
   await expect(bars(page).last()).toHaveAttribute("aria-label", /^Today: \d+\. /);
-  await tiles.getByRole("radio", { name: /^Included in plan/ }).check();
-  await expect(page.getByRole("heading", { name: "Included in plan by tool" })).toBeVisible();
+  await tiles.getByRole("radio", { name: /^Covered by plans/ }).check();
+  await expect(page.getByRole("heading", { name: "Covered by plans by tool" })).toBeVisible();
   await tiles.getByRole("radio", { name: /^Tokens/ }).check();
   await expect(page.getByRole("heading", { name: "Tokens by tool" })).toBeVisible();
   await tiles.getByRole("radio", { name: /^Tokens/ }).focus();

@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import type { ActiveRequest } from "../api";
+import type { RunningRequest } from "../api";
 import type { SetupClient } from "../api/setup";
 import type { UsageSummary } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
@@ -26,7 +26,7 @@ const ROWS = 8;
 interface RequestsProps {
   usage: Read<UsageSummary>;
   latest: Read<UsageEvent[]>;
-  running: ActiveRequest[];
+  running: RunningRequest[];
   names: RequestNames;
   clients?: SetupClient[];
   onRetry: () => unknown;

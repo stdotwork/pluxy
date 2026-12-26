@@ -119,6 +119,13 @@ func restartedClient(x *invocation) *management.Client {
 func runRequests(x *invocation) error {
 	var r management.RequestsReply
 	return x.call(http.MethodGet, "/requests", nil, nil, &r, func() {
+		if x.draw(func(width int) []line {
+			o := x.around(false, true)
+			o.recent = x.recentEvents(recentShown)
+			return o.requestLines(r, width)
+		}) {
+			return
+		}
 		now := time.Now()
 		rows := [][]string{{"AGE", "STATE", "MODEL", "ACCOUNT", "KEY", "ENDPOINT", "TRACE"}}
 		for _, q := range r.Requests {

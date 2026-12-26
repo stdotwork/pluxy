@@ -49,7 +49,7 @@ test("Settings opens as a modal on General, with its sections in three groups, a
     })),
   );
   expect(groups).toEqual([
-    { label: "Basics", links: ["General", "Appearance", "Updates", "About"] },
+    { label: "Basics", links: ["General", "Alerts", "Appearance", "Updates", "About"] },
     { label: "This pluxy", links: ["Access", "History & logs", "What you changed"] },
     { label: "Advanced", links: ["Network", "Config file"] },
   ]);

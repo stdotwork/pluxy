@@ -33,6 +33,11 @@ the next" you can put it anywhere. Under the other strategies pluxy orders the a
 you can say which one is always first or comes last. **Then use** your API key adds the fallback
 chain for that model.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/order-dark.webp">
+  <img alt="Order and fallbacks: the accounts a model goes to in turn, and how pluxy chooses between them" src="../assets/screens/order-light.webp" width="100%">
+</picture>
+
 ## Strategies
 
 The strategy decides which free account goes first:
@@ -136,11 +141,11 @@ pluxy stops trying that account for this request.
   doubling. After 5 failures in a row at one provider's server (`routing.pause_provider_after`),
   pluxy pauses that provider for 5 seconds, then lets one request through to test it. Each test that
   fails doubles the pause, up to 5 minutes.
-  Home then says that the provider is failing, since when, and whether others work. There you can send
+  Overview then says that the provider is failing, since when, and whether others work. There you can send
   its requests to another provider's model until it recovers. The same from a terminal is
   `pluxy outage list`, then `pluxy outage stand-in <provider> <model>`. It ends by itself when the
   provider answers again; `pluxy outage end <provider>` ends it now. A model whose accounts are paid API
-  keys says **costs per use** before you choose it, and one you chose on a subscription never moves to an
+  keys says **paid per use** before you choose it, and one you chose on a subscription never moves to an
   API key by itself. Accounts kept for other tools, and a key's own limits, count for it too.
 - **No answer**: after a request that times out without a reply, the account goes last for a minute, and
   for up to 5 minutes if it happens again. Until it answers, pluxy uses it only for requests no other

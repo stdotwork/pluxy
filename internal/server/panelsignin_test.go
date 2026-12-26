@@ -76,8 +76,8 @@ func signedInKey(t *testing.T, w *httptest.ResponseRecorder) string {
 func TestAPanelCodeSignsInOnce(t *testing.T) {
 	m, _ := panelManagement(t)
 	code := issuePanelCode(t, m)
-	if got := signedInKey(t, servePanel(m, panelSignInRequest(code))); got != "fake-local-key" {
-		t.Errorf("panel sign-in gave %q, want the local key", got)
+	if got := signedInKey(t, servePanel(m, panelSignInRequest(code))); !strings.HasPrefix(got, sessionPrefix) {
+		t.Errorf("panel sign-in gave %q, want a session", got)
 	}
 	if w := servePanel(m, panelSignInRequest(code)); w.Code != http.StatusUnauthorized || !strings.Contains(w.Body.String(), `"unauthorized"`) {
 		t.Errorf("the same code a second time: %d %s, want 401 unauthorized", w.Code, w.Body)
@@ -86,7 +86,7 @@ func TestAPanelCodeSignsInOnce(t *testing.T) {
 	if other == code {
 		t.Fatal("two codes were the same")
 	}
-	if got := signedInKey(t, servePanel(m, panelSignInRequest(other))); got != "fake-local-key" {
+	if got := signedInKey(t, servePanel(m, panelSignInRequest(other))); !strings.HasPrefix(got, sessionPrefix) {
 		t.Errorf("a second code gave %q", got)
 	}
 }
@@ -136,7 +136,7 @@ func TestAPanelCodeIsTakenOnlyByThePanelOnThisComputer(t *testing.T) {
 	r := panelSignInRequest(code)
 	r.Host = "localhost:7589"
 	r.Header.Set("Origin", "http://localhost:7589")
-	if got := signedInKey(t, servePanel(m, r)); got != "fake-local-key" {
+	if got := signedInKey(t, servePanel(m, r)); !strings.HasPrefix(got, sessionPrefix) {
 		t.Errorf("after the refusals, the code at localhost gave %q", got)
 	}
 }

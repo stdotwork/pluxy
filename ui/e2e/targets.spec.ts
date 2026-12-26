@@ -98,7 +98,7 @@ async function expectLargeEnough(page: Page) {
 }
 
 const PAGES = [
-  "Home",
+  "Overview",
   "Accounts",
   "Add an account",
   "Order & fallbacks",

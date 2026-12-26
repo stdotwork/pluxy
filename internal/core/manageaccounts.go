@@ -37,6 +37,9 @@ const (
 )
 
 func (c *Core) handleAccounts(m *server.Management) {
+	if c.quotas != nil {
+		m.QuotaPace = c.quotas.Pace
+	}
 	m.Handle("GET /login-methods", func(w http.ResponseWriter, r *http.Request) {
 		s, release := c.acquire()
 		defer release()
@@ -322,11 +325,10 @@ func (c *Core) accountQuota(ctx context.Context, s *snapshot, id string, maxAge 
 		if e == nil {
 			c.state.ForgetNoQuota(a.ID)
 			at := time.Now().UTC()
-			c.state.NoteQuota(a.ID, q, asked, at)
-			r := route.QuotaReading{At: at, Checked: at, Quota: q, Source: route.SourceCheck}
+			r := c.state.NoteQuota(a.ID, q, asked, at)
 			c.keepReading(a.ID, r)
 			c.publishQuota(a, r)
-			return &management.QuotaReply{FetchedAt: at, Source: route.SourceCheck, Quota: q}, nil
+			return &management.QuotaReply{FetchedAt: r.At, Source: r.Source, Quota: r.Quota}, nil
 		}
 		if e.Code == llm.CodeAuth && a.Managed && try == 0 && c.creds.Rejected(ctx, a.ID, version) {
 			continue
@@ -357,7 +359,7 @@ func (c *Core) useReset(w http.ResponseWriter, r *http.Request, s *snapshot, id 
 		req.RequestID = protocol.NewResetRequestID()
 	}
 	if rec, ok := c.loginRecord(id); ok && rec.Home != "" {
-		respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is lent by its home; use the reset on the home", id))
+		respond.Error(w, http.StatusConflict, "conflict", fmt.Sprintf("account %q is lent by its home; use the reset on your home", id))
 		return
 	}
 	g := s.exts[a.Extension]

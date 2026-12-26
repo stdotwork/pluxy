@@ -102,7 +102,7 @@ func TestNetworkStatusShowsEachMethodThroughCLIAndAPI(t *testing.T) {
 			t.Fatalf("stdout lacks %q:\n%s", want, r.stdout)
 		}
 	}
-	for _, want := range []string{"warning: Local network: pluxy listens only on this computer", "to fix: open it to other computers in Settings, Network, or run pluxy settings set listen=0.0.0.0:",
+	for _, want := range []string{"warning: Local network: pluxy listens only on this computer", "to fix: open it to other computers in Settings, Access, or run pluxy settings set listen=0.0.0.0:",
 		"note: Tailscale: HTTPS certificates are off", "to fix: to share over https"} {
 		if !strings.Contains(r.stderr, want) {
 			t.Fatalf("stderr lacks %q:\n%s", want, r.stderr)

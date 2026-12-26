@@ -579,6 +579,11 @@ type ClockHour struct {
 	SubscriptionCostUSD float64 `json:"subscription_cost_usd"`
 }
 
+type Snapshot struct {
+	Summary
+	Through uint64
+}
+
 type Summary struct {
 	Totals
 	By            string        `json:"by,omitempty"`
@@ -604,6 +609,10 @@ func (s *Store) Summarize(f Filter, bucket time.Duration, buckets int) Summary {
 }
 
 func (s *Store) SummarizeDetail(f Filter, bucket time.Duration, buckets int, detail Detail) Summary {
+	return s.Snapshot(f, bucket, buckets, detail).Summary
+}
+
+func (s *Store) Snapshot(f Filter, bucket time.Duration, buckets int, detail Detail) Snapshot {
 	for mark := s.summarizedToday(); ; mark = (todayMark{}) {
 		if sum, ok := s.summarize(f, bucket, buckets, detail, mark); ok {
 			return sum
@@ -611,7 +620,7 @@ func (s *Store) SummarizeDetail(f Filter, bucket time.Duration, buckets int, det
 	}
 }
 
-func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail Detail, mark todayMark) (Summary, bool) {
+func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail Detail, mark todayMark) (Snapshot, bool) {
 	s.mu.Lock()
 	s.expire()
 	now := s.now()
@@ -620,6 +629,7 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 	todayDay := todayStart.Format(dayLayout)
 
 	dir := s.dir
+	through := s.seq
 	evicted := s.evicted
 	incompleteToday := s.incompleteToday(todayDay)
 	readsToday := dir != "" && (f.Until.IsZero() || f.Until.After(todayStart))
@@ -657,7 +667,7 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 		defer s.todayMu.Unlock()
 		var ok bool
 		if today, ok = s.viewTodayLocked(f, snap); !ok {
-			return Summary{}, false
+			return Snapshot{}, false
 		}
 		daySummaries = append(daySummaries, today.summary)
 		todayEvents = today.unread
@@ -751,7 +761,7 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 	}
 	sum.Models, sum.Providers, sum.Accounts, sum.Keys, sum.Devices = out[0], out[1], out[2], out[3], out[4]
 	sum.Split, sum.Flows, sum.Clock = state.detail.split(out, sum.Series), state.detail.flowList(), state.detail.clockList()
-	return sum, true
+	return Snapshot{Summary: sum, Through: through}, true
 }
 
 type summaryState struct {

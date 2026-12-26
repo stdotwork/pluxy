@@ -90,7 +90,7 @@ func TestAKeyReplacedDuringAPendingMoveIsRefusedAndTheMoveFinishes(t *testing.T)
 			}
 
 			r := runCLIStdin(t, k.dev.env, k.new+"\n", "account", "set", "mine", "api_key=-", "priority=7")
-			if r.code == 0 || !strings.Contains(r.stderr, "replace the key on the home") || strings.Contains(r.stderr, "pluxy account login") {
+			if r.code == 0 || !strings.Contains(r.stderr, "replace the key on your home") || strings.Contains(r.stderr, "pluxy account login") {
 				t.Errorf("replacing the key during the move: %+v; want it refused, saying to replace it on the home once the move is confirmed", r)
 			}
 			if strings.Contains(r.stdout+r.stderr, k.new) || strings.Contains(r.stdout+r.stderr, k.old) {
@@ -117,7 +117,7 @@ func TestAKeyReplacedDuringAPendingMoveIsRefusedAndTheMoveFinishes(t *testing.T)
 			if r := runCLIStdin(t, k.home.env, k.new+"\n", "account", "set", "mine", "api_key=-"); r.code != 0 {
 				t.Fatalf("replacing the key on the home after the move: %+v", r)
 			}
-			within(t, 30*time.Second, "the home lends the account back with the new key", func() bool {
+			within(t, 30*time.Second, "your home lends the account back with the new key", func() bool {
 				return k.home.storedKey(t, "mine") == k.new && k.dev.storedKey(t, "mine") == k.new
 			})
 		})
@@ -190,7 +190,7 @@ func (k keyMove) unlinkAndRefuseTheKey(t *testing.T) {
 		t.Fatalf("pluxy unlink: %+v", r)
 	}
 	r := runCLIStdin(t, k.dev.env, k.new+"\n", "account", "set", "mine", "api_key=-")
-	if r.code == 0 || !strings.Contains(r.stderr, "no longer linked to that home") || !strings.Contains(r.stderr, "Sign in to the account again") || strings.Contains(r.stderr, "on the home") {
+	if r.code == 0 || !strings.Contains(r.stderr, "no longer linked to that home") || !strings.Contains(r.stderr, "Sign in to the account again") || strings.Contains(r.stderr, "on your home") {
 		t.Errorf("replacing the key after unlinking: %+v; want it refused, saying to sign in again", r)
 	}
 	if k.dev.storedKey(t, "mine") != k.old {

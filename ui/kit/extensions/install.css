@@ -133,6 +133,32 @@
     font-size: var(--px-font-size-small);
   }
 
+  .ext-checksum {
+    min-width: 0;
+    font-size: var(--px-font-size-small);
+  }
+
+  .ext-checksum summary {
+    cursor: pointer;
+    font-weight: var(--px-font-weight-medium);
+  }
+
+  .ext-checksum p {
+    margin-block: calc(var(--s) * 2);
+    color: var(--px-color-text-muted);
+  }
+
+  .ext-checksum > div {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--s) * 2);
+  }
+
+  .ext-checksum code {
+    overflow-wrap: anywhere;
+    user-select: all;
+  }
+
   .ext-consent-summary {
     font-weight: var(--px-font-weight-medium);
   }

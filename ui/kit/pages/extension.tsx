@@ -32,7 +32,6 @@ import { Panel, Section } from "./detailPane";
 const t = strings("extension", {
   back: "All extensions",
   actions: "Actions",
-  usesNow: "{state}, {memory} of memory",
   by: "by {publisher}",
   version: "version {version}",
   tryIt: "Try it",
@@ -59,11 +58,12 @@ const t = strings("extension", {
   adds: "What it adds",
   can: "What it can see and do",
   settings: "Settings",
-  onHome: "On Home",
+  onHome: "On Overview",
   onUsage: "On Usage",
   onPage: "On this page",
   more: "Details",
   versionRow: "Version",
+  memoryRow: "Memory it uses now",
   sourceRow: "Installed from",
   installedRow: "Installed",
   previousRow: "Previous version",
@@ -383,6 +383,7 @@ function More(props: { pkg: Package; copy?: ExtensionStatus; actions: ExtensionA
     [t("checksumRow"), <span class="mono">{p.sha256.slice(0, 16)}</span>],
     [t("idRow"), <span class="mono">{p.id}</span>],
   );
+  if (copy?.memory_bytes) rows.push([t("memoryRow"), memoryText(copy.memory_bytes)]);
   if (copy?.pid) rows.push([t("processRow"), copy.pid]);
   if (copy && copy.restarts > 0) rows.push([t("restartsRow"), copy.restarts]);
   if (copy?.last_error) rows.push([t("lastErrorRow"), priv.text(copy.last_error)]);
@@ -613,11 +614,7 @@ export function ExtensionPanel(props: {
         {e.summary && <p>{e.summary}</p>}
         <p class="ext-panel-badges">
           {run ? (
-            <StateChip tone={run.tone}>
-              {run.memory === undefined
-                ? run.word
-                : t("usesNow", { state: run.word, memory: memoryText(run.memory) })}
-            </StateChip>
+            <StateChip tone={run.tone}>{run.word}</StateChip>
           ) : (
             <StateChip tone="muted">{notInstalledWord()}</StateChip>
           )}

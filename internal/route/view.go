@@ -65,10 +65,11 @@ func (s *State) Runtime(a Account, now time.Time) Runtime {
 		}
 		return strings.Compare(x.Kind, y.Kind)
 	})
-	if l, ok := s.last[a.ID]; ok {
+	acc := s.peek(a.ID)
+	if l := acc.last; l != nil {
 		rt.LastError, rt.LastErrorAt = Brief(l.err), l.at
 	}
-	rt.Active = s.active[a.ID]
+	rt.Active = acc.active
 	return rt
 }
 
@@ -90,8 +91,8 @@ func (s *State) Reset(a Account, now time.Time) int {
 	if s.clearPause(&a) {
 		n++
 	}
-	if _, banned := s.bans[a.ID]; !banned {
-		delete(s.last, a.ID)
+	if acc := s.peek(a.ID); acc.ban == nil {
+		acc.last = nil
 	}
 	return n
 }

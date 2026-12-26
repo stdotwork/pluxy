@@ -10,7 +10,7 @@ export interface SettingWords {
 }
 
 export const PLACE_WORDS: Record<Place, string[]> = {
-  home: ["dashboard", "overview", "status", "quota management", "quota lookup", "glance"],
+  home: ["home", "dashboard", "status", "quota management", "quota lookup", "glance"],
   accounts: [
     "auth files",
     "auth files management",
@@ -121,6 +121,9 @@ export const SECTION_WORDS: Record<string, string[]> = {
     "this computer",
   ],
   access: [
+    "signed-in browsers",
+    "sessions",
+    "failed sign-ins",
     "keys & access",
     "security",
     "password",
@@ -291,7 +294,7 @@ export const SETTING_ROWS: SettingWords[] = [
   {
     section: "access",
     title: "Open to other computers",
-    keywords: ["allow lan", "lan", "wifi", "local network", "home network", "0.0.0.0", "external access"],
+    keywords: ["allow lan", "lan", "wifi", "local network", "local network", "0.0.0.0", "external access"],
   },
   {
     key: "management_allow_remote",

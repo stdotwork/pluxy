@@ -79,7 +79,7 @@ for (const [theme, appearance] of [
       await expect.soft(row).toBeInViewport({ ratio: 1 });
       if (dir) await page.screenshot({ path: join(dir, `status-row-${name}.png`), animations: "disabled" });
 
-      await expectStripHolds(page, "Home");
+      await expectStripHolds(page, "Overview");
       await goTo(page, "Accounts");
       await expect(
         page.locator('[data-part="header-actions"]').getByRole("link", { name: "Add an account" }),
@@ -163,7 +163,7 @@ test("the default frame uses its bundled font and aligns the heading with the pa
   await page.setViewportSize({ width: 1280, height: 800 });
   await openAt(page);
   const title = page.locator('[data-part="page-title"]').first();
-  await expect(title).toHaveText("Home");
+  await expect(title).toHaveText("Overview");
   const typography = await title.evaluate(async (el) => {
     await document.fonts.ready;
     return {
@@ -184,7 +184,7 @@ test("the default frame uses its bundled font and aligns the heading with the pa
         return Math.abs(left - start);
       })
       .toBeLessThan(1);
-    await expectStripHolds(page, "Home");
+    await expectStripHolds(page, "Overview");
     await goTo(page, "Accounts");
     const add = page
       .locator('[data-part="header-actions"]')
@@ -202,6 +202,6 @@ test("the default frame uses its bundled font and aligns the heading with the pa
         .poll(async () => Math.abs((await title.evaluate(center)) - (await add.evaluate(center))))
         .toBeLessThan(1);
     }
-    await goTo(page, "Home");
+    await goTo(page, "Overview");
   }
 });

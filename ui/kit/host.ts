@@ -32,6 +32,7 @@ export type Feature =
 export interface Host {
   call<T>(method: Method, path: string, body?: unknown, options?: CallOptions): Promise<Reply<T>>;
   signedIn(): boolean;
+  onSessionEnded?(ended: () => void): () => void;
   managementRefusal?(): Promise<string | undefined>;
   signIn(key: string, remember: boolean): Promise<string | undefined>;
   signOut(): void;

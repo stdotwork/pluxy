@@ -32,6 +32,7 @@ type command struct {
 	noCore        bool
 	alone         bool
 	startsCore    bool
+	offline       bool
 	flags         func(fs *flag.FlagSet, o *opts)
 	verbatimAfter int
 	run           func(x *invocation) error
@@ -46,7 +47,7 @@ type opts struct {
 	limit                                          int
 	last                                           optionalInt
 	yes, keepData, all, keep, undo                 bool
-	watch, details                                 bool
+	watch, details, follow, trouble                bool
 	picks                                          stringSliceFlag
 	keyID                                          string
 	id                                             string
@@ -72,7 +73,7 @@ type opts struct {
 	tools                                          stringSliceFlag
 	linkFor                                        time.Duration
 	linkName, linkAddress                          string
-	moveAccounts, deviceAccounts                   string
+	moveAccounts, deviceAccounts, groupKeys        string
 	keyEnds, keyAccounts, forKey                   string
 	computers                                      int
 	requestID                                      string
@@ -118,6 +119,8 @@ var commands = []command{
 		run: runRequests},
 	eventsCommand,
 	notificationsCommand,
+	alertsCommand, alertsSetCommand, alertsTestCommand,
+	spendingCommand, spendingSetCommand,
 	{words: "request cancel", args: []string{"trace"}, routes: []string{"POST /requests/{trace}/cancel"}, summary: "cancel a request core is serving, by its trace ID",
 		run: runRequestCancel},
 	{words: "config show", routes: []string{"GET /config"}, summary: "the config file, with its secrets replaced by placeholders",
@@ -133,7 +136,7 @@ var commands = []command{
 	{words: "config apply", ifMatch: true, args: []string{"file"}, routes: []string{"PUT /config"}, summary: "replace the config file with this document and apply it; - reads standard input",
 		run: runConfigApply},
 	{words: "settings list", args: []string{"group"}, optional: true, readOnly: true, routes: []string{"GET /settings/schema", "GET /settings"},
-		summary: "every setting by its config.json name, with its value, default, type and what it does; a group such as routing shows only its settings",
+		summary: "every setting by its config.json name, with its value, default, type and what it does; a group such as routing, one name or a word such as retry shows only the settings it fits",
 		run:     runSettings},
 	{words: "settings get", args: []string{"name"}, more: true, readOnly: true, routes: []string{"GET /settings/schema", "GET /settings"},
 		summary: "the value of each setting named, such as routing.max_wait_ms",
@@ -213,12 +216,16 @@ var commands = []command{
 			fs.BoolVar(&o.yes, "yes", false, "rotate without asking")
 		},
 		run: runKeyRotate},
-	{words: "log show", aliases: []string{"logs"}, routes: []string{"GET /logs"}, summary: "lines of core's log files",
+	{words: "log show", aliases: []string{"logs"}, routes: []string{"GET /logs"}, summary: "the last lines of core's log; while pluxy is not running, they are read from its file",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.after, "after", "", "only lines after this time, in `unix-seconds` as a reply's latest-timestamp gives it")
-			fs.IntVar(&o.limit, "limit", 0, "at most this many lines (default: core's, 1000)")
+			fs.IntVar(&o.limit, "limit", 0, "at most this many lines (default: 50 on a terminal, else core's, 1000)")
+			fs.BoolVar(&o.follow, "follow", false, "keep printing new lines until Ctrl-C")
+			fs.BoolVar(&o.follow, "f", false, "the same as --follow")
+			fs.BoolVar(&o.trouble, "problems", false, "only errors and warnings")
 		},
-		run: runLogLines},
+		offline: true,
+		run:     runLogLines},
 	logsErrorsCommand, logsRequestCommand, logsClearCommand,
 	{words: "ext list", routes: []string{"GET /packages", "GET /packages/updates"}, summary: "installed extension packages and their state",
 		run: runExtList},
@@ -242,11 +249,11 @@ var commands = []command{
 		},
 		run: runExtSearch},
 	{words: "ext new", args: []string{"folder"}, alone: true,
-		summary: "write a new package into an empty folder, ready for ext dev: a provider, a hook, a router or a command (Go programs on pluxy's SDK), a theme or rules",
+		summary: "write a new package into an empty folder, ready for ext dev: a provider, a hook, a router, a card or a command (Go programs on pluxy's SDK), a theme or rules",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.kind, "kind", "", "what the package adds: "+strings.Join(newKindNames(), ", "))
 			fs.StringVar(&o.id, "id", "", "the package's ID, publisher/name (default: local/ and the folder's name)")
-			fs.StringVar(&o.sdk, "sdk", "", "pluxy's checkout root, for a provider, hook, router or command to build against instead of this build's Go module version")
+			fs.StringVar(&o.sdk, "sdk", "", "pluxy's checkout root, for a provider, hook, router, card or command to build against instead of this build's Go module version")
 		},
 		run: runExtNew},
 	extCommandsCommand,
@@ -268,7 +275,7 @@ var commands = []command{
 	extSettingsCommand,
 	{words: "account methods", routes: []string{"GET /login-methods"}, summary: "how each running extension can add an account: its sign-in methods and what each asks for",
 		run: runAccountMethods},
-	{words: "account add", args: []string{"provider"}, routes: []string{"POST /accounts", "GET /logins/{id}", "POST /logins/{id}/input", "DELETE /logins/{id}", "POST /logins/{id}/update-account"},
+	{words: "account add", aliases: []string{"add"}, args: []string{"provider"}, routes: []string{"POST /accounts", "GET /logins/{id}", "POST /logins/{id}/input", "DELETE /logins/{id}", "POST /logins/{id}/update-account"},
 		summary: "add an account by signing in, following the sign-in to its end and asking for what it needs",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.id, "id", "", "the account's ID (default: a new one, acc_ and 8 hex digits)")
@@ -298,10 +305,10 @@ var commands = []command{
 	{words: "account refresh", args: []string{"id"}, routes: []string{"POST /accounts/{id}/refresh"}, summary: "renew an account's credential now",
 		run: runAccountRefresh},
 	{words: "account move-to-home", args: []string{"id"}, routes: []string{"POST /accounts/{id}/move-to-home"},
-		summary: "move a sign-in or an API key this pluxy holds itself to its home: the home takes it (a sign-in with its refresh token) and lends it back to this pluxy; this pluxy's own copy goes only once the home has it, and a sign-in is then refreshed only by the home",
+		summary: "move a sign-in or an API key this pluxy holds itself to its home: your home takes it (a sign-in with its refresh token) and lends it back to this pluxy; this pluxy's own copy goes only once your home has it, and a sign-in is then refreshed only by your home",
 		run:     runAccountMoveToHome},
 	{words: "account set", args: []string{"id", "name=value"}, more: true, routes: []string{"PATCH /accounts/{id}"},
-		summary: "change an account: disabled (true or false), only_here (true: it stays on this computer; false: it goes to the home), label (its name), priority, weight, quota_only (true: only show its quota), spend_paid_usage (true: use paid extra usage when the plan runs out), only_for (the only tools or client keys that may use it: codex,claude-code), not_for (tools or client keys kept out of it), disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts, settings (null sets any but disabled and only_here back), or api_key=- (reads a new API key from standard input)",
+		summary: "change an account: disabled (true or false), only_here (true: it stays on this computer; false: it goes to your home), label (its name), priority, weight, quota_only (true: only show its quota), spend_paid_usage (true: use paid extra usage when the plan runs out), only_for (the only tools or client keys that may use it: codex,claude-code), not_for (tools or client keys kept out of it), disable_cooling, max_concurrency, request_retry, prefix, models, excluded_models, model_alias, proxy_url, headers, timeouts, settings (null sets any but disabled and only_here back), or api_key=- (reads a new API key from standard input)",
 		run:     runAccountSet},
 	{words: "account import", args: []string{"file"}, routes: []string{"POST /accounts/import", "POST /vertex/import", "POST /codex/import"},
 		summary: "add an account from a credential file: a Google service account key (a JSON object with a private_key and a project_id) is imported as a Vertex account, a Codex auth.json (with tokens or an auth_mode) as a Codex account, any other file as a CLIProxyAPI credential file (- reads a service account key or an auth.json from standard input); to move Codex's own sign-in into pluxy, use pluxy setup use-sign-in codex",
@@ -319,7 +326,7 @@ var commands = []command{
 		run: runAccountList},
 	{words: "account show", args: []string{"id"}, routes: []string{"GET /accounts/{id}"}, summary: "one account and its state",
 		run: runAccountShow},
-	{words: "glance", routes: []string{"GET /glance"}, summary: "what needs you, and the quota left in each provider's pool",
+	{words: "glance", aliases: []string{"limits", "quota"}, routes: []string{"GET /glance"}, summary: "what needs you, and the quota left in each provider's pool",
 		run: runGlance},
 	piecesCommand,
 	routeCommand(),
@@ -398,7 +405,7 @@ var commands = []command{
 			fs.IntVar(&o.buckets, "buckets", 0, "number of time-series buckets, from 1 to 1440 (0 uses core's default)")
 		},
 		run: runUsage},
-	{words: "usage events", routes: []string{"GET /usage/events"}, summary: "recorded requests, oldest first, or newest first with --before or --last",
+	{words: "usage events", aliases: []string{"history"}, routes: []string{"GET /usage/events"}, summary: "recorded requests, oldest first, or newest first with --before or --last",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.after, "after", "", "oldest first: only events with `seq` above this")
 			fs.StringVar(&o.before, "before", "", "newest first: only events with `seq` below this (0 or no value for the latest page)")

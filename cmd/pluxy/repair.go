@@ -50,6 +50,6 @@ func runRepair(x *invocation) error {
 		x.printf("Nothing to repair: %s is fine and its port is free or pluxy's own.\n", x.cell(path))
 		return nil
 	}
-	x.printf("Start pluxy with: pluxy serve\n")
+	x.printf("Start it with: pluxy start\n")
 	return nil
 }

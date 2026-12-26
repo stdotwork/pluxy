@@ -1112,7 +1112,7 @@ pub(super) mod tests {
             e.contains(&format!("{} is not a folder", home.display())),
             "{e}"
         );
-        assert!(empty(&elsewhere), "made through the home link");
+        assert!(empty(&elsewhere), "made through your home link");
         fs::remove_file(&home).unwrap();
         home_at(&tmp);
 

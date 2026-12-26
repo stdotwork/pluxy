@@ -28,7 +28,7 @@ stops at Accounts with exit 7.
 | `pv build --bundled`, `pv up-bare` | `setup-bare`: the real providers, the first one's sign-in methods, and skipped steps |
 
 `GET /setup` reports skipped steps in `skipped`. Opening Setup again resumes at the first step that is
-neither done nor skipped. Leaving early puts a "Finish setting up pluxy" card on Home.
+neither done nor skipped. Leaving early puts a "Finish setting up pluxy" card on Overview.
 
 ## Switching from CLIProxyAPI
 

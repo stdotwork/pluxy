@@ -4,7 +4,6 @@ import type { Account, Package, Registry, Status, UI, UIExtension, UpdatesReply 
 import { problem } from "../api";
 import { usePageFrame } from "../appFrame";
 import { Button, clockText, Empty, Search, StateChip, Tabs } from "../base";
-import { Info } from "../base/info";
 import { useExtensionActions } from "../extensions/actions";
 import { AddFromDialog } from "../extensions/addFrom";
 import {
@@ -21,7 +20,7 @@ import {
   updatesOf,
 } from "../extensions/catalog";
 import { useInstaller } from "../extensions/consent";
-import { ExtMark, memoryText, PurposeHead, runOf, TrustBadge } from "../extensions/look";
+import { ExtMark, PurposeHead, runOf, TrustBadge, troubled } from "../extensions/look";
 import { Icon } from "../icons";
 import { StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
@@ -35,6 +34,7 @@ import { copyOf, ExtensionPanel } from "./extension";
 
 const t = strings("extensions", {
   title: "Extensions",
+  addShort: "Add",
   add: "Add from a link, folder or file",
   safeMode: "pluxy was started in safe mode, so no extension runs. Start pluxy again normally to leave it.",
   loading: "Reading extensions…",
@@ -46,13 +46,7 @@ const t = strings("extensions", {
   installed: "Installed",
   available: "Not installed",
   installedCount: "{count} installed",
-  runningCount: "{count} running",
-  memory: "{memory} of memory",
-  memoryWhy:
-    "An extension starts by itself when it is needed. The memory is what the running ones use now, on top of the {own} pluxy uses.",
-  memoryWhyShort:
-    "An extension starts by itself when it is needed. The memory is what the running ones use now.",
-  memoryAbout: "About running extensions",
+  troubledCount: { one: "1 does not work", other: "{count} do not work" },
   updates: { one: "1 update", other: "{count} updates" },
   updateAll: "Update all",
   updateOne: "Update",
@@ -69,7 +63,6 @@ const t = strings("extensions", {
     one: "Could not check {count} update source",
     other: "Could not check {count} update sources",
   },
-  updateTo: "Update to {version}",
   updateName: "Update {name} to {version}",
   install: "Install",
   installName: "Install {name}",
@@ -80,7 +73,6 @@ const t = strings("extensions", {
   "how.pick": "Pick it in",
   accounts: { one: "1 account", other: "{count} accounts" },
   addAccount: "Add an account",
-  version: "Version",
   fromHome: "From your home",
   slotFilter: "Shown on {place}",
   dropFilter: "Show every extension",
@@ -265,10 +257,7 @@ function InstalledRow(props: RowProps & { accounts?: number; status?: Status; vi
       <Places entry={e} accounts={props.accounts} pages={p.enabled ? (props.views?.pages ?? []) : []} />
       <span class="ext-row-run" data-part="ext-run" title={run?.why}>
         {run && <StateChip tone={run.tone}>{run.word}</StateChip>}
-        {run?.memory !== undefined && <span class="ext-memory-figure">{memoryText(run.memory)}</span>}
-      </span>
-      <span class="ext-row-version">
-        {p.update && !p.pinned && !p.home ? (
+        {p.update && !p.pinned && !p.home && (
           <Button
             size="small"
             variant="primary"
@@ -277,10 +266,8 @@ function InstalledRow(props: RowProps & { accounts?: number; status?: Status; vi
             label={t("updateName", { name: e.title, version: p.update })}
             onClick={() => actions.install("update")}
           >
-            {t("updateTo", { version: p.update })}
+            {t("updateOne")}
           </Button>
-        ) : (
-          <span title={t("version")}>{p.version}</span>
         )}
       </span>
       <span class="ext-row-end">
@@ -551,26 +538,14 @@ function CheckUpdates(props: { saved?: UpdatesReply; onChecked: () => void }) {
   );
 }
 
-function Figures(props: { installed: readonly Package[]; status?: Status; children: ComponentChildren }) {
-  const running = props.status?.extensions.filter((x) => x.pid) ?? [];
-  const memory = running.reduce((sum, x) => sum + (x.memory_bytes ?? 0), 0);
-  const own = props.status?.memory_bytes;
+function Figures(props: { installed: readonly Package[]; children: ComponentChildren }) {
+  const bad = props.installed.filter(troubled).length;
   return (
     <div class="ext-figures" data-part="ext-figures">
       <span>
         {rich(t("installedCount"), { count: <strong class="ext-count">{props.installed.length}</strong> })}
       </span>
-      {props.status && (
-        <span>{rich(t("runningCount"), { count: <strong class="ext-count">{running.length}</strong> })}</span>
-      )}
-      {memory > 0 && (
-        <span>
-          {rich(t("memory"), { memory: <strong class="ext-count">{memoryText(memory)}</strong> })}{" "}
-          <Info label={t("memoryAbout")}>
-            {own ? t("memoryWhy", { own: memoryText(own) }) : t("memoryWhyShort")}
-          </Info>
-        </span>
-      )}
+      {bad > 0 && <StateChip tone="bad">{t("troubledCount", { count: bad })}</StateChip>}
       {props.children}
     </div>
   );
@@ -686,7 +661,7 @@ export function ExtensionsPage() {
       <div class="ext-split" data-open={address.pick !== undefined ? "" : undefined}>
         <div class="ext-main dsplit-main" ref={list}>
           {status?.safe_mode && <Notice tone="warn">{t("safeMode")}</Notice>}
-          <Figures installed={installed} status={status}>
+          <Figures installed={installed}>
             <CheckUpdates saved={reads.updates.data} onChecked={again} />
           </Figures>
           <UpdatesBand entries={updatesOf(entries)} reload={changed} />
@@ -696,6 +671,9 @@ export function ExtensionsPage() {
               value={address.query}
               onInput={(q) => setAddress({ ...address, query: q })}
             />
+            <Button icon="plus" label={t("add")} title={t("add")} onClick={() => setAdding(true)}>
+              {t("addShort")}
+            </Button>
             <Tabs
               label={t("views")}
               choices={[
@@ -793,14 +771,7 @@ export function ExtensionsPage() {
   };
   return (
     <>
-      <PageHead
-        title={t("title")}
-        actions={
-          <Button size="small" icon="plus" onClick={() => setAdding(true)}>
-            {t("add")}
-          </Button>
-        }
-      />
+      <PageHead title={t("title")} />
       <RoundNotice reads={reads} unread={[]} ids={[]} onRetry={run} />
       <div class="ext-page" data-part="ext-page">
         {pane()}

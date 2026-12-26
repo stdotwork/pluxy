@@ -245,8 +245,8 @@
   }
 
   .filter-option-hint {
-    flex: 1 1 auto;
-    min-width: 0;
+    flex: 1 0 auto;
+    max-width: 60%;
     overflow: hidden;
     color: var(--px-color-text-muted);
     text-align: end;

@@ -47,9 +47,11 @@ import {
 import {
   type CoreNotification,
   createNotificationFeed,
+  desktopAlerts,
   hiddenNotificationToast,
   NOTIFICATION_EVENT,
   notificationToast,
+  showDesktopAlert,
 } from "./notifications";
 import { CopyButton } from "./pages/copyButton";
 import { SettingGroup, SettingsColumn } from "./pages/settingGroup";
@@ -87,7 +89,7 @@ const t = strings("shell", {
   key: "Management key",
   remember: "Remember on this device",
   signIn: "Sign in",
-  refused: "pluxy no longer accepts the management key this page was using. Sign in with the current one.",
+  refused: "This session has ended. Sign in again with the current management key.",
   viewerTitle: "This pluxy runs on another computer",
   viewerLead: "From this device you can use it in your coding tools.",
   viewerAddress: "Address to give your tools",
@@ -544,6 +546,10 @@ export function Shell(props: {
     setReason(t("refused"));
     setSignedIn(false);
   }, [host]);
+  useEffect(
+    () => (signedIn ? host.onSessionEnded?.(unauthorized) : undefined),
+    [signedIn, host, unauthorized],
+  );
   const extensionsChanged = useCallback(() => {
     setUiVersion((n) => n + 1);
     void themes.refresh();
@@ -569,6 +575,18 @@ export function Shell(props: {
   useEffect(() => {
     if (!signedIn) return;
     const show = async (n: CoreNotification) => {
+      if (
+        n.alert &&
+        host.prefs.get(desktopAlerts) === "yes" &&
+        typeof Notification !== "undefined" &&
+        Notification.permission === "granted"
+      ) {
+        try {
+          showDesktopAlert(n.title, n.id);
+        } catch {
+          host.prefs.set(desktopAlerts, null);
+        }
+      }
       if (!privacy.on) return toasts.show(notificationToast(n));
       const names = await knownNames(management).catch(() => undefined);
       toasts.show(hiddenNotificationToast(n, names));
@@ -907,6 +925,7 @@ export function Shell(props: {
               <SetupReturn
                 href={`#/${SETUP_PAGE}`}
                 left={setupLeft && pageId !== "home"}
+                quiet={pageId === "home"}
                 onWorking={setupWorks}
               />
             )}

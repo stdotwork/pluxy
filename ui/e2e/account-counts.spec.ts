@@ -39,7 +39,7 @@ test("Accounts and Home give the same accounts the same numbers", async ({ page 
     "This computer does not have the Gone AI service, so nothing reaches it.",
   );
 
-  await goTo(page, "Home");
+  await goTo(page, "Overview");
   const band = page.locator('[data-part="needs-band"]');
   await expect(band).toHaveAttribute("aria-label", "Needs you");
   await expect(band.getByRole("listitem")).toHaveCount(2);

@@ -11,7 +11,7 @@ against a running core. Guides: [extensions](../../../../docs/user/extensions.md
 | `pv up` | `extensions-live`: the list and the sidebar follow changes made in the CLI and the API, without a reload |
 | `pv up -store -pieces` | `extensions-store`: search, try, keep, consent, settings, update, roll back, remove, and adding from a folder, a git link and a file |
 | `pv up -store -pieces` | `extensions-look`: a screenshot of each page, changing nothing |
-| `pv up -pieces` | `pieces`: cards on Home and on an extension's page, live updates, removing and installing |
+| `pv up -pieces` | `pieces`: cards on Overview and on an extension's page, live updates, removing and installing |
 | `pv up` | `pieces-slots`: what each place for pieces shows |
 | `pv build --bundled --unstamped`, `pv up-bare` with an account | `pieces-consent`: installing an unverified suggestion asks first |
 | `pv up -commands` | `commands`: finding, running and stopping a command from the palette |
@@ -119,10 +119,15 @@ pv run dev -- sh -c 'echo $$ >"$PV_RUN/dev.pid"; exec pluxy ext dev "$PV_RUN/wor
    good build.
 5. `kill -INT "$(cat "$PV_RUN/dev.pid")"` removes the trial.
 
-`--kind` also takes `theme`, `rules`, `hook` and `command`. `ext try <folder>` runs a package until core
+`--kind` also takes `theme`, `rules`, `hook`, `router`, `command` and `card`. `ext try <folder>` runs a package until core
 stops, and `ext keep <id>` keeps it.
+
+With `--kind card`, run `go test` in the new folder and start `ext dev` there. Compare
+the failed request count on Home with `pv cli counts -- pieces home.card`. Change the
+time window and label in the handler. After “reloaded” both should reflect the edit.
+Stop the trial and check that the card disappears.
 
 ## Notes
 
-- `idle` means the program has had no request yet.
+- `idle` means the program can start on demand. A card-only program defaults to stopping after two minutes without a call.
 - `pv cli` has no terminal, so `--unverified` alone never installs anything; pass the digest.

@@ -4,6 +4,7 @@ import { accessPage } from "./access";
 import { accountPage } from "./account";
 import { accountsPage } from "./accounts";
 import { addAccountPage } from "./addAccount";
+import { alertsPage } from "./alerts";
 import { anotherToolPage } from "./anotherTool";
 import { changedSettingsPage } from "./changedSettings";
 import { configPage } from "./config";
@@ -30,6 +31,7 @@ import { usageTabPage } from "./usage";
 export interface CorePageOptions {
   about?: AboutOptions;
   general?: GeneralOptions;
+  managedVersions?: string;
   setup?: SetupOptions;
   tools?: ToolsOptions;
   tool?: ToolPageOptions;
@@ -49,12 +51,13 @@ export const corePages = (options?: CorePageOptions): PageDef[] => [
   anotherToolPage(),
   toolPage(options?.tool),
   generalPage(options?.general),
+  alertsPage(),
   themesPage(),
   networkPage(),
   accessPage(options?.access),
   devicesPage(),
   loggingPage(),
-  updatesPage(),
+  updatesPage(options?.managedVersions),
   modelsPage(),
   changedSettingsPage(),
   configPage(),

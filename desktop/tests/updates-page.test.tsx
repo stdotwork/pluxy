@@ -60,7 +60,12 @@ const updater = (over: Partial<AppUpdateView> = {}): AppUpdateView => ({
 const offer = updater({ available: true, reason: null, version: "0.2.0" });
 
 const page = (c: Connection, handlers: Record<string, unknown>) =>
-  mount(<UpdatesPage connection={c} />, { release_get: view(), app_update_get: updater(), ...handlers });
+  mount(<UpdatesPage connection={c} />, {
+    release_get: view(),
+    app_update_get: updater(),
+    core_versions: { installed: [], available: [] },
+    ...handlers,
+  });
 
 test("until both replies are in, the page says it is reading, and draws no section", async () => {
   const m = await page(managed, { release_get: never });
@@ -127,7 +132,7 @@ test("an update on offer shows Update now with the restart line of how pluxy run
 });
 
 test("the pluxy row says where its updates come from", async () => {
-  expect((await page(managed, {})).text()).toContain("Updated together with this app.");
+  expect((await page(managed, {})).text()).toContain("This app runs pluxy. Switching versions restarts it.");
   expect((await page(local, {})).text()).toContain("Runs on its own; update it where you installed it.");
   expect((await page(remote, {})).text()).toContain("Runs on pluxy.home.example:8317; update it there.");
   const away = await page({ ...managed, signed_in: false, target: undefined }, {});
@@ -263,4 +268,37 @@ test("a source that is set says so, can be changed or removed, and Remove source
   expect(m.has("Set source…")).toBe(false);
   await m.click("Remove source…");
   expect(m.commands("release_source_set")).toEqual([{ source: null }]);
+});
+
+test("Updates lets you return to an installed pluxy after a failed start, only on a computer the app manages", async () => {
+  const handlers = {
+    core_versions: {
+      installed: [
+        { id: "0.1.0", kind: "bundled" },
+        { id: "0.0.9", kind: "signed" },
+      ],
+      previous: "0.0.9",
+      failed: { version: "0.2.0", reason: "No response" },
+      available: [],
+    },
+    core_rollback: null,
+  };
+  const here = await page(managed, handlers);
+  expect(here.text()).toContain("No response");
+  await here.click("Go back to pluxy 0.0.9…");
+  expect(here.commands("core_rollback")).toEqual([{ version: "0.0.9" }]);
+  expect(here.text()).toContain("Answer the confirmation window");
+  for (const c of [local, remote]) {
+    const other = await page(c, handlers);
+    expect(other.commands("core_versions")).toHaveLength(0);
+    expect(other.text()).not.toContain("Go back to pluxy");
+  }
+});
+
+test("a download prevents switching the running pluxy until the app finishes updating", async () => {
+  const m = await page(managed, {
+    app_update_get: updater({ task: { phase: "downloading", downloaded: 10, total: 42 } }),
+    core_versions: { installed: [], available: [{ version: "0.2.0" }] },
+  });
+  expect(m.button("Install 0.2.0").disabled).toBe(true);
 });

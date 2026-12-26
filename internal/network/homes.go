@@ -153,18 +153,18 @@ func httpsOnlyNote(skipped []peerAt) *management.NetworkProblem {
 	if m.State != management.TailscaleRunning && m.Problem != nil {
 		return &management.NetworkProblem{Code: management.HomesHTTPSOnly,
 			Message: lead + "because " + m.Label + " does not encrypt yet (" + strings.TrimSuffix(m.Problem.Message, ".") + ")" + end,
-			Fix:     "look again once " + m.Label + " runs, or give the home's https:// address"}
+			Fix:     "look again once " + m.Label + " runs, or give your home's https:// address"}
 	}
 	for _, n := range m.Notes {
 		if n.Code == management.TailscaleProblemUserspace {
 			return &management.NetworkProblem{Code: management.HomesHTTPSOnly,
 				Message: lead + "because " + m.Label + " here runs in userspace networking: this computer's own connections to tailnet addresses do not go through it, so they never reach the tailnet from here and a home on it is not found",
-				Fix:     "run " + m.Label + " with its own network interface, or give an address of the home this computer reaches without " + m.Label + ", such as an https:// one"}
+				Fix:     "run " + m.Label + " with its own network interface, or give an address of your home this computer reaches without " + m.Label + ", such as an https:// one"}
 		}
 	}
 	return &management.NetworkProblem{Code: management.HomesHTTPSOnly,
 		Message: lead + "because " + m.Label + " did not say it encrypts plain http to them" + end,
-		Fix:     "look again in a moment, or give the home's https:// address"}
+		Fix:     "look again in a moment, or give your home's https:// address"}
 }
 
 func countMachines(n int) string {
@@ -226,13 +226,13 @@ func nothingToLookAt(st management.NetworkStatus) *management.NetworkProblem {
 	if len(running) > 0 {
 		return &management.NetworkProblem{Code: management.HomesNoMachines,
 			Message: "no other machine is online on " + strings.Join(running, " or ") + ", so pluxy found no home.",
-			Fix:     "turn on the computer your home runs on, or give the home's address"}
+			Fix:     "turn on the computer your home runs on, or give your home's address"}
 	}
 	for _, m := range st.Methods {
 		if reportsPeers(m) && m.Problem != nil {
 			fix := m.Problem.Fix
 			if fix == "" {
-				fix = "give the home's address"
+				fix = "give your home's address"
 			}
 			return &management.NetworkProblem{Code: management.HomesNoNetwork,
 				Message: "pluxy finds homes on the other machines " + m.Label + " sees, and " + m.Label + " does not work here: " + m.Problem.Message,
@@ -241,7 +241,7 @@ func nothingToLookAt(st management.NetworkStatus) *management.NetworkProblem {
 	}
 	return &management.NetworkProblem{Code: management.HomesNoNetwork,
 		Message: "pluxy finds homes through a network method that sees other machines, such as Tailscale, and none runs here.",
-		Fix:     "give the home's address"}
+		Fix:     "give your home's address"}
 }
 
 func peerIPs(p management.NetworkPeer) []netip.Addr {

@@ -310,7 +310,7 @@ func (c *Core) SwitchFromCPA(ctx context.Context, req management.SwitchRequest, 
 }
 
 func homeFollowed(home, why string) string {
-	return fmt.Sprintf("it is managed on your home %s while this pluxy is linked to it, and this device installs what the home has turned on; %s", home, why)
+	return fmt.Sprintf("it is managed on your home %s while this pluxy is linked to it, and this device installs what your home has turned on; %s", home, why)
 }
 
 func importCounts(imp management.ImportReport) string {

@@ -23,7 +23,7 @@ afterEach(() => {
 
 function tab(key: string | null = "k1", heard?: (answered: boolean) => void) {
   const local = new MemoryStorage();
-  if (key) local.setItem("pluxy.key", key);
+  if (key) local.setItem("pluxy.session", key);
   const window = Object.assign(new EventTarget(), {
     localStorage: local,
     sessionStorage: new MemoryStorage(),
@@ -130,6 +130,7 @@ test("a key that was rotated while it waited is tried once more", async () => {
       await host.call("POST", "/management-key/rotate");
       return new Response(null, { status: 401 });
     }
+    if (String(_url).endsWith("/panel/sessions")) return new Response(JSON.stringify({ key: "new" }));
     if (String(_url).endsWith("/management-key/rotate"))
       return new Response(JSON.stringify({ value: "new" }), { status: 200 });
     return ndjson(['{"type":"exit"}\n']);

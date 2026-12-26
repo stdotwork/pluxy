@@ -118,6 +118,9 @@ windows-sys = { version = "=0.61.2", features = [
 # (src/confirmation_windows.rs): the windows crate Tauri uses, more of its API. The key typed is
 # cleared from memory with zeroize (already here through rustls).
 windows = { version = "0.62", features = [
+  "Data_Xml_Dom",
+  "Globalization_DateTimeFormatting",
+  "UI_Notifications",
   "Win32_Foundation",
   "Win32_Graphics_Gdi",
   "Win32_Security",

@@ -38,7 +38,7 @@ import { accountsWord, type SetupNav, StepScreen, useSetupState } from "./setupS
 
 const t = strings("setupAccounts", {
   title: "Which AI accounts do you have?",
-  lead: "Add one to start. Subscriptions and API keys both work.",
+  lead: "pluxy sits between your coding tools and the accounts you pay for, and shows what each has left. Add one to start: a subscription or an API key.",
   nothing:
     "This copy of pluxy has no kinds of AI account to offer. Extensions lists where pluxy looks for them.",
   openExtensions: "Open Extensions",

@@ -42,13 +42,24 @@ type editError struct {
 func (e *editError) Error() string { return e.msg }
 
 func (c *Core) WriteConfig(why string, edit func(cur []byte) ([]byte, error)) error {
-	return c.writeConfigAs("", why, edit)
+	return c.writeConfig("", nil, why, edit)
 }
 
-func (c *Core) writeConfigAs(who, why string, edit func(cur []byte) ([]byte, error)) error {
+func (c *Core) writeConfigFor(r *http.Request, why string, edit func(cur []byte) ([]byte, error)) error {
+	return c.writeConfig(clientOf(r), c.ifMatchCheck(r), why, edit)
+}
+
+func (c *Core) writeConfig(who string, check versionCheck, why string, edit func(cur []byte) ([]byte, error)) error {
 	c.reloading.Lock()
 	defer c.reloading.Unlock()
-	return c.transactAs(who, true, why, nil, nil, edit)
+	return c.editConfig(who, why, func(cur []byte) ([]byte, error) {
+		if check != nil {
+			if err := check(cur); err != nil {
+				return nil, err
+			}
+		}
+		return edit(cur)
+	})
 }
 
 func writeFileAtomic(path string, b []byte) error {
@@ -434,26 +445,6 @@ func (c *Core) checkOnDisk(check versionCheck) error {
 		return &editError{http.StatusInternalServerError, "internal", "reading the config file: " + err.Error()}
 	}
 	return check(cur)
-}
-
-func (c *Core) writeConfigIf(check versionCheck, why string, edit func(cur []byte) ([]byte, error)) error {
-	return c.writeConfigIfAs("", check, why, edit)
-}
-
-func (c *Core) writeConfigIfAs(who string, check versionCheck, why string, edit func(cur []byte) ([]byte, error)) error {
-	if check == nil {
-		return c.writeConfigAs(who, why, edit)
-	}
-	return c.writeConfigAs(who, why, func(cur []byte) ([]byte, error) {
-		if err := check(cur); err != nil {
-			return nil, err
-		}
-		return edit(cur)
-	})
-}
-
-func (c *Core) writeConfigFor(r *http.Request, why string, edit func(cur []byte) ([]byte, error)) error {
-	return c.writeConfigIfAs(clientOf(r), c.ifMatchCheck(r), why, edit)
 }
 
 func docTLS(d *configdoc.Doc) server.TLSFiles {

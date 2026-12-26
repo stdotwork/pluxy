@@ -5,7 +5,9 @@ export default async function (j: Journey) {
   const ok = await core.chat("fake-model", "verify request");
   expect(ok.status, ok.body).toBe(200);
   const bad = await core.chat("server-error", "verify failure");
-  j.note(`sent fake-model -> ${ok.status} trace ${ok.trace}; server-error -> ${bad.status} trace ${bad.trace}`);
+  j.note(
+    `sent fake-model -> ${ok.status} trace ${ok.trace}; server-error -> ${bad.status} trace ${bad.trace}`,
+  );
   await step("sign-in", () => signIn(j));
   await step("requests", async () => {
     await openDestination(j, "Requests");

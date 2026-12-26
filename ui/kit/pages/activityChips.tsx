@@ -52,6 +52,7 @@ export interface FilterOption {
   value: string;
   label: string;
   mark?: ComponentChildren;
+  hint?: string;
 }
 
 export interface FilterChoice<K extends string> {
@@ -94,7 +95,7 @@ export function rowsFor<K extends string>(
   if (step !== undefined) {
     const c = choices.find((x) => x.filter === step);
     if (!c) return [];
-    return c.options.filter((o) => q === "" || has(o.label, q)).map((o) => valueRow(c, o));
+    return c.options.filter((o) => q === "" || has(o.label, q)).map((o) => valueRow(c, o, o.hint));
   }
   const kinds: Row<K>[] = choices
     .filter((c) => q === "" || has(c.kind, q))

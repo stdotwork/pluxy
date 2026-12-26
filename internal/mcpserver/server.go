@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/agenttools"
@@ -64,6 +65,9 @@ func CommandOf(ctx context.Context) Command {
 }
 
 type Server struct {
+	FollowAlerts func(context.Context, func(string))
+	muteWarnings atomic.Bool
+
 	Management Management
 	Offer      func(tool string) bool
 	Remote     bool
@@ -141,13 +145,39 @@ func (s *Server) offers(name string) bool {
 }
 
 func (s *Server) Serve(ctx context.Context, in io.Reader, out io.Writer) {
+	ctx, cancel := context.WithCancel(ctx)
+	var following sync.WaitGroup
+	defer func() { cancel(); following.Wait() }()
+	var mu sync.Mutex
 	w := bufio.NewWriter(out)
+	write := func(b []byte) {
+		mu.Lock()
+		defer mu.Unlock()
+		w.Write(append(b, '\n'))
+		if w.Flush() != nil {
+			cancel()
+		}
+	}
+	var started bool
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 64<<10), 4<<20)
 	for sc.Scan() {
 		if b := s.Answer(ctx, sc.Bytes()); b != nil {
-			w.Write(append(b, '\n'))
-			w.Flush()
+			write(b)
+		} else if !started && s.FollowAlerts != nil {
+			var r request
+			if json.Unmarshal(sc.Bytes(), &r) == nil && r.Method == "notifications/initialized" {
+				started = true
+				following.Go(func() {
+					s.FollowAlerts(ctx, func(text string) {
+						if s.muteWarnings.Load() || ctx.Err() != nil {
+							return
+						}
+						b, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "method": "notifications/message", "params": map[string]string{"level": "warning", "logger": "pluxy", "data": text}})
+						write(b)
+					})
+				})
+			}
 		}
 	}
 }
@@ -181,6 +211,7 @@ func (s *Server) answer(ctx context.Context, req request) reply {
 	var params struct {
 		Meta            map[string]json.RawMessage `json:"_meta"`
 		ProtocolVersion string                     `json:"protocolVersion"`
+		Level           string                     `json:"level"`
 		Name            string                     `json:"name"`
 		Arguments       arguments                  `json:"arguments"`
 		ClientInfo      clientInfo                 `json:"clientInfo"`
@@ -220,12 +251,29 @@ func (s *Server) answer(ctx context.Context, req request) reply {
 		if slices.Contains(legacyVersions, params.ProtocolVersion) {
 			v = params.ProtocolVersion
 		}
+		capabilities := map[string]any{"tools": map[string]any{"listChanged": false}}
+		if s.FollowAlerts != nil {
+			capabilities["logging"] = map[string]any{}
+		}
 		result = map[string]any{
 			"protocolVersion": v,
-			"capabilities":    map[string]any{"tools": map[string]any{"listChanged": false}},
+			"capabilities":    capabilities,
 			"serverInfo":      map[string]any{"name": "pluxy", "title": "pluxy", "version": version},
 			"instructions":    s.instructions(),
 		}
+	case "logging/setLevel":
+		if s.FollowAlerts == nil {
+			return reply{ID: req.ID, Error: &rpcError{Code: -32601, Message: "method not found: logging/setLevel"}}
+		}
+		switch params.Level {
+		case "debug", "info", "notice", "warning":
+			s.muteWarnings.Store(false)
+		case "error", "critical", "alert", "emergency":
+			s.muteWarnings.Store(true)
+		default:
+			return reply{ID: req.ID, Error: &rpcError{Code: -32602, Message: "invalid logging level"}}
+		}
+		result = map[string]any{}
 	case "ping":
 		result = map[string]any{}
 	case "tools/list":

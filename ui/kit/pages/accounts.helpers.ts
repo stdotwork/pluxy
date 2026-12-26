@@ -1,8 +1,9 @@
 import type { Account, Chain, Package } from "../api";
 import type { PlanLook } from "../base/tiers";
-import { providerName } from "../parts/account";
+import { providerName, rowWindows } from "../parts/account";
 import type { LineWindow, Turn, WindowsState } from "../parts/accountLine";
 import { type QuotaMiss, quotaMiss, type Windows } from "../parts/hooks";
+import { quotaPace } from "../parts/pace";
 import { type AccountStatus, accountStatus } from "../parts/status";
 import { strings } from "../strings";
 import { type Access, glanceOf, type ProviderGlance, providersOf } from "./home.helpers";
@@ -167,16 +168,24 @@ export function sectionsOf(input: SectionInput): Section[] {
             limits,
           );
           const turn = turnOf(m.account, status);
+          const shown = limits && !m.windows?.missed ? rowWindows(limits) : [];
           return {
             account: m.account,
             name: m.name,
             status,
             plan: m.plan,
-            windows: pool.windows.map((w) => ({
-              seconds: w.seconds,
-              label: w.label,
-              member: w.members.find((x) => x.id === m.account.id),
-            })),
+            windows: pool.windows.map((w) => {
+              const member = w.members.find((x) => x.id === m.account.id);
+              const limit = shown.find((l) => l.window_seconds === w.seconds);
+              const pace =
+                limit && member?.usedPercent !== undefined ? quotaPace(m.account, limit, now) : undefined;
+              return {
+                seconds: w.seconds,
+                label: w.label,
+                member,
+                warning: pace?.short ? pace.estimate : undefined,
+              };
+            }),
             windowsState: windowsState(m.windows),
             miss: quotaMiss(m.windows),
             ...(turn && { turn }),
@@ -286,7 +295,10 @@ export function arrange(
         .filter((g) => g.lines.length > 0),
     }))
     .filter((s) => s.groups.length > 0);
-  return pick.sort === "needs" ? shown.sort((x, y) => sectionNeed(x) - sectionNeed(y)) : shown;
+  if (pick.sort === "needs") return shown.sort((x, y) => sectionNeed(x) - sectionNeed(y));
+  if (pick.sort === "name") return shown;
+  const needy = (s: Section) => s.groups.some((g) => g.lines.some((l) => showOf(l) === "needs"));
+  return [...shown.filter(needy), ...shown.filter((s) => !needy(s))];
 }
 
 export interface Address {

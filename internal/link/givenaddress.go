@@ -131,7 +131,7 @@ func withoutName(address string, err error) error {
 	case errors.Is(err, errPlainRefused):
 		return err
 	case errors.As(err, &he) && he.Shaped:
-		return &HomeError{Code: he.Code, Status: he.Status, Shaped: true, Message: "the home says: " + refusalOf(he)}
+		return &HomeError{Code: he.Code, Status: he.Status, Shaped: true, Message: "your home says: " + refusalOf(he)}
 	case errors.As(err, &he) && he.Status != 0:
 		return &HomeError{Code: he.Code, Status: he.Status, Message: fmt.Sprintf("that address did not answer as a pluxy home: HTTP %d", he.Status)}
 	case errors.As(err, &he):
@@ -166,11 +166,11 @@ func whyUnreachable(err error) string {
 	)
 	switch {
 	case errors.As(err, &lookup) && lookup.IsNotFound:
-		return "no computer has that name. Check it, or give the home's IP address"
+		return "no computer has that name. Check it, or give your home's IP address"
 	case errors.As(err, &lookup) && lookup.IsTimeout:
 		return "looking up that name took too long"
 	case errors.As(err, &lookup):
-		return "that name could not be looked up. Check it, or give the home's IP address"
+		return "that name could not be looked up. Check it, or give your home's IP address"
 	case errors.As(err, &otherName):
 		return "the certificate there is for another name"
 	case errors.As(err, &unknown):

@@ -26,6 +26,8 @@ const t = strings("extensions.pieces", {
   stale: "Showing the last reading. {reason}",
   used: "{n}% used",
   usedOf: "{used} of {limit}",
+  noQuota: "No quota readings yet.",
+  checkAccounts: "Check accounts",
   nothing: "Nothing to show yet.",
   chartLabel: "{title}: {series}",
   chartSeries: "{label}, {n} points, last {last}",
@@ -480,7 +482,14 @@ export function PieceCard(props: {
           </>
         )}
       </header>
-      {view.kind === "ok" && <Body data={view.data} title={piece.title} now={props.now} />}
+      {view.kind === "ok" &&
+        (piece.source === "quota.pool" && view.data.shape === "meters" && !view.data.data.items.length ? (
+          <p class="pc-nothing">
+            {t("noQuota")} <a href="#/accounts">{t("checkAccounts")}</a>
+          </p>
+        ) : (
+          <Body data={view.data} title={piece.title} now={props.now} />
+        ))}
       {view.kind === "ok" && view.note && <p class="pc-note-line">{view.note}</p>}
       {view.kind === "bad" &&
         (props.detail ? (

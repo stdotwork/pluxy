@@ -161,7 +161,7 @@ func (h *homeBound) sendAgain(ctx context.Context, r cred.Record, home managemen
 		return
 	}
 	if _, err := h.c.sendMove(ctx, r.ID, r.Moving.Move, home, link.HomeDeclinedMove); err != nil {
-		log.Printf("link: account %s: sending its move to the home again: %v", route.LogName(r.ID, r.Name()), err)
+		log.Printf("link: account %s: sending its move to your home again: %v", route.LogName(r.ID, r.Name()), err)
 	}
 }
 
@@ -240,7 +240,7 @@ func (h *homeBound) note(id string, err error, retry time.Duration) {
 	}
 	h.mu.Unlock()
 	if err != nil && why != was {
-		log.Printf("link: account %s did not go to the home: %v", route.LogName(id, r.Name()), err)
+		log.Printf("link: account %s did not go to your home: %v", route.LogName(id, r.Name()), err)
 	}
 }
 
@@ -317,7 +317,7 @@ func (h *homeBound) here(r cred.Record) (a management.AccountHere, linked bool) 
 	if r.ToHome == "" {
 		a.OnlyHere = true
 		if lent, ok := h.c.creds.LentToo(r); ok {
-			a.NotMoved = fmt.Sprintf("your home lends this same account too, as %s, so it is here twice: give this one to the home (pluxy account set %s only_here=false), which keeps one of them, or remove it here", lent.ID, r.ID)
+			a.NotMoved = fmt.Sprintf("your home lends this same account too, as %s, so it is here twice: give this one to your home (pluxy account set %s only_here=false), which keeps one of them, or remove it here", lent.ID, r.ID)
 		}
 		return a, true
 	}
@@ -326,7 +326,7 @@ func (h *homeBound) here(r cred.Record) (a management.AccountHere, linked bool) 
 	h.mu.Unlock()
 	switch {
 	case s.Connection != management.ConnectionOnline:
-		a.NotMoved = fmt.Sprintf("your home %s cannot be reached now: the account works here, and goes to the home by itself once it is back", s.Home.Name)
+		a.NotMoved = fmt.Sprintf("your home %s cannot be reached now: the account works here, and goes to your home by itself once it is back", s.Home.Name)
 	case stays.version == r.Version:
 		going, a.NotMoved = !time.Now().Before(stays.until), stays.why
 	default:

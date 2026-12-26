@@ -519,8 +519,13 @@ func TestOutcomesUnderRace(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	if len(st.running) != 0 || len(st.active) != 0 || st.oldest() != 0 {
-		t.Errorf("after every attempt ended: running %d, active %v, oldest %d", len(st.running), st.active, st.oldest())
+	if len(st.running) != 0 || st.oldest() != 0 {
+		t.Errorf("after every attempt ended: running %d, oldest %d", len(st.running), st.oldest())
+	}
+	for id, a := range st.accounts {
+		if a.active != 0 {
+			t.Errorf("after every attempt ended: %d still active on %s", a.active, id)
+		}
 	}
 }
 

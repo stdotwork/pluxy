@@ -9,7 +9,7 @@ export default async function (j: Journey) {
 
   await step("sign-in", () => signIn(j));
   await step("home", async () => {
-    await expect(page.getByRole("heading", { level: 1, name: "Home", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Overview", exact: true })).toBeVisible();
     await expect(card).toBeVisible({ timeout: 20000 });
   });
   await step("readings", async () => {
@@ -29,6 +29,9 @@ export default async function (j: Journey) {
   await step("card", async () => {
     await card.scrollIntoViewIfNeeded();
   });
-  const notes = (await core.mgmt("GET", "/notifications")) as { body: { notifications: { package: string; title: string; body: string }[] } };
-  for (const n of notes.body.notifications.filter((n) => n.package === PKG)) note(`notification: ${n.title}: ${n.body}`);
+  const notes = (await core.mgmt("GET", "/notifications")) as {
+    body: { notifications: { package: string; title: string; body: string }[] };
+  };
+  for (const n of notes.body.notifications.filter((n) => n.package === PKG))
+    note(`notification: ${n.title}: ${n.body}`);
 }

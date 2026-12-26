@@ -11,6 +11,9 @@ import (
 func runOutageList(x *invocation) error {
 	var r management.OutagesReply
 	return x.call(http.MethodGet, "/outages", nil, nil, &r, func() {
+		if x.draw(func(width int) []line { return x.around(false, false).outageLines(r, width) }) {
+			return
+		}
 		if len(r.Outages) == 0 {
 			x.printf("no provider is failing\n")
 			return

@@ -59,6 +59,8 @@ func errorLines(cmd *command, pos []string, t target, err error, width int) []li
 		return problemLines([]problem{{tone: bad, title: "pluxy is not set up on this computer yet", why: "To use one on another computer, set PLUXY_URL and PLUXY_MANAGEMENT_KEY. To start here:", fix: []string{"setup"}, about: "starts it, adds accounts, connects your coding tools"}}, width)
 	case errors.As(err, &unreach) && t.urlFrom == fromConfig && t.configFrom == fromHome:
 		return problemLines([]problem{{tone: bad, title: "pluxy is not running", why: "Nothing answers at " + unreach.URL + ".", fix: []string{"start"}, about: "starts it in the background"}}, width)
+	case t.notStarted && t.urlFrom == fromConfig && t.configFrom == fromHome:
+		return problemLines([]problem{{tone: bad, title: "pluxy is not running", why: "It is stopped, or has not been started yet.", fix: []string{"start"}, about: "starts it in the background"}}, width)
 	case errors.As(err, &unreach) && t.urlFrom == fromConfig && t.configFrom == fromApp:
 		return problemLines([]problem{{tone: bad, title: "pluxy is not running", why: "Open the pluxy app: it runs pluxy for you."}}, width)
 	case errors.As(err, &hint):
@@ -66,6 +68,9 @@ func errorLines(cmd *command, pos []string, t target, err error, width int) []li
 	default:
 		said := strings.Split(formatHumanError(cmd, pos, t, err), "\n")
 		what, next = said[0], said[1:]
+	}
+	if t.url == "" && t.config != "" && t.configFrom != fromFlag && !errors.As(err, new(usageError)) {
+		next = append(next, "pluxy doctor finds what is wrong and can put it right")
 	}
 	var out []line
 	for i, l := range text(what).wrap(width - 2) {
@@ -94,11 +99,11 @@ func formatHumanError(cmd *command, pos []string, t target, err error) string {
 	if errors.As(err, &unreach) {
 		switch {
 		case t.urlFrom == fromConfig && t.configFrom == fromHome:
-			return fmt.Sprintf("no core is listening at %s, the address in %s. Start it with: pluxy serve, or check --url", unreach.URL, t.configName())
+			return fmt.Sprintf("no core is listening at %s, the address in %s. Start it with: pluxy start, or check --url", unreach.URL, t.configName())
 		case t.urlFrom == fromConfig && t.configFrom == fromApp:
 			return fmt.Sprintf("no core is listening at %s, the address in the desktop app's config %s. Start the desktop app, which runs that core (or, without the app: pluxy serve -config %s), or check --url", unreach.URL, quoteArg(configPath), quoteArg(configPath))
 		case t.urlFrom == fromConfig:
-			return fmt.Sprintf("no core is listening at %s. Start one with: pluxy serve -config %s, or check --url", unreach.URL, quoteArg(configPath))
+			return fmt.Sprintf("no core is listening at %s. Start one with: %s, or check --url", unreach.URL, t.startCommand())
 		}
 		return fmt.Sprintf("no core is listening at %s (from %s). Start one with: pluxy serve, or check --url", unreach.URL, t.urlFrom)
 	}

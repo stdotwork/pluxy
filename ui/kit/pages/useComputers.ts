@@ -10,7 +10,9 @@ import {
   LINK_CHANGED,
   type LinkStatus,
 } from "../api/devices";
+import type { RunningRequest } from "../api/requests";
 import type { Reply } from "../host";
+import { usePrivacy } from "../privacy";
 import { useCoreEvents, useKit, useLoad, usePoll } from "../ui";
 import { withRunning } from "./computers";
 
@@ -78,6 +80,13 @@ export function useTraffic(): ComputersTraffic | undefined {
   return [...changes.values()]
     .filter((c) => c.at >= countedAt.current)
     .reduce((traffic, c) => withRunning(traffic, c.change), state.data);
+}
+
+export function useRunningElsewhere(): RunningRequest[] {
+  const p = usePrivacy();
+  return (useTraffic()?.computers ?? [])
+    .filter((c) => c.computer !== "")
+    .flatMap((c) => c.running.map((r) => ({ ...r, device: c.computer, computer: c.name && p.id(c.name) })));
 }
 
 const NO_SIBLINGS: HomeComputers = { since: "", hours: 0, computers: [] };

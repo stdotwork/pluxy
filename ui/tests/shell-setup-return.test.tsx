@@ -101,6 +101,8 @@ test("leaving Setup for another page while it is unfinished shows the strip, and
   await goTo("#/setup");
   expect(m.text()).toContain("Setup body");
   await goTo("#/home");
+  expect(strip(m.root)).toHaveLength(0);
+  await goTo("#/accounts");
   expect(strip(m.root)).toHaveLength(1);
 });
 

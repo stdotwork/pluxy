@@ -186,13 +186,13 @@ type walkFacts struct {
 	serviceCommand string
 }
 
-type providerWords struct{ title, phrase, account string }
+type providerWords struct{ title, phrase, account, ask string }
 
 var providerWordsByID = map[string]providerWords{
-	"pluxy/claude":            {"Claude", "Claude", "Claude account"},
-	"pluxy/codex":             {"ChatGPT (Codex)", "ChatGPT (Codex)", "ChatGPT (Codex) account"},
-	"pluxy/gemini":            {"Gemini", "Gemini", "Gemini account"},
-	"pluxy/openai-compatible": {"Other service", "another service", "account for another service"},
+	"pluxy/claude":            {"Claude", "Claude", "Claude account", ""},
+	"pluxy/codex":             {"ChatGPT (Codex)", "ChatGPT (Codex)", "ChatGPT (Codex) account", ""},
+	"pluxy/gemini":            {"Gemini", "Gemini", "Gemini account", ""},
+	"pluxy/openai-compatible": {"Other service", "another service", "service", "Add a service by its address and key now?"},
 }
 
 func providerNamed(id, title string) providerWords {
@@ -205,7 +205,7 @@ func providerNamed(id, title string) providerWords {
 			title = id
 		}
 	}
-	return providerWords{title, title, title + " account"}
+	return providerWords{title, title, title + " account", ""}
 }
 
 func (f walkFacts) providerWords(id string) providerWords {
@@ -502,8 +502,8 @@ func (w *setupWalk) ensureRunning() error {
 
 const wherePluxyRuns = `Where should pluxy run?
   1. On this computer
-  2. On another computer: pluxy already runs on a server or another computer, and this one reaches it
-  3. On this computer, as a device of my home: another computer of yours runs pluxy as your home and keeps the sign-ins; pluxy runs here too and uses them
+  2. On another computer: pluxy already runs there, and this one reaches it
+  3. On this computer, as a device of my home: another computer of yours keeps the sign-ins, and pluxy here uses them
 `
 
 const onAnotherComputer = `This command reaches pluxy on another computer when you give it that pluxy's address and management key:
@@ -790,11 +790,15 @@ func (w *setupWalk) installStep(f walkFacts) error {
 	for _, p := range picks {
 		ticked[p.ID] = (p.Suggested || f.waitingFor(p.ID) > 0) && !p.Installed
 	}
-	w.say("Tick the AI accounts you pay for. pluxy installs only what you tick, and you can add or remove any of them later.\n")
+	w.say("Tick the AI accounts you pay for. You can add or remove any of them later.\n")
 	list := true
 	for {
 		if list {
+			w.x.sayPicks(picks, ticked, f)
 			for i, p := range picks {
+				if w.x.screen().drawn() {
+					break
+				}
 				box, why := "[ ]", cmpOr(p.Because, cmpOr(f.waitingText(p.ID), p.Summary))
 				switch {
 				case p.Installed:
@@ -849,6 +853,43 @@ func (w *setupWalk) installStep(f walkFacts) error {
 			}
 		}
 	}
+}
+
+func (x *invocation) sayPicks(picks []management.SetupPick, ticked map[string]bool, f walkFacts) {
+	x.draw(func(width int) []line {
+		var out []line
+		var rows [][]line
+		flush := func() {
+			out = append(out, fitGrid([]column{{right: true}, {}, {min: 16}, {min: 24, wraps: true}}, rows, width)...)
+			rows = nil
+		}
+		extras := false
+		for i, p := range picks {
+			if p.Kind != "provider" && !extras {
+				extras = true
+				flush()
+				out = append(out, nil, toned(strong, "Not accounts, but useful"))
+			}
+			box, note := toned(quiet, "[ ]"), toned(quiet, cmpOr(f.waitingText(p.ID), firstSentence(p.Summary)))
+			if p.Because != "" {
+				note = toned(plainTone, p.Because)
+			}
+			switch {
+			case p.Installed:
+				box, note = toned(good, "[✓]"), toned(good, "installed")
+			case ticked[p.ID]:
+				box = toned(accent, "[x]")
+			}
+			rows = append(rows, []line{toned(accent, strconv.Itoa(i+1)), box, text(pickTitle(p)), note})
+		}
+		flush()
+		return append(out, nil)
+	})
+}
+
+func firstSentence(s string) string {
+	first, _, _ := strings.Cut(s, ". ")
+	return strings.TrimSuffix(first, ".")
 }
 
 func (w *setupWalk) toggle(answer string, picks []management.SetupPick, ticked map[string]bool) (bool, string) {
@@ -933,7 +974,7 @@ func (w *setupWalk) accountsStep(f walkFacts) error {
 func (w *setupWalk) signInTo(p management.SetupPick) (bool, error) {
 	words := providerNamed(p.ID, p.Title)
 	for {
-		a, err := w.choose(fmt.Sprintf("Sign in to %s now? [Y/n/s]: ", w.x.errCell(words.phrase)), "y", "yns")
+		a, err := w.choose(w.x.errCell(cmpOr(words.ask, "Sign in to "+words.phrase+" now?"))+" [Y/n/s]: ", "y", "yns")
 		if err != nil {
 			return false, err
 		}
@@ -974,6 +1015,9 @@ func (w *setupWalk) addAccount(provider string, words providerWords) (id string,
 		w.say("How do you sign in to %s?\n", w.x.cell(words.phrase))
 		for i, m := range ext.Methods {
 			w.say("  %d. %s\n", i+1, w.x.cell(cmpOr(m.Label, m.Method)))
+			if m.About != "" {
+				w.say("     %s\n", w.x.cell(m.About))
+			}
 		}
 		for {
 			raw, err := w.ask(fmt.Sprintf("Number [1-%d, Enter for 1]: ", len(ext.Methods)))
@@ -1138,8 +1182,17 @@ func (w *setupWalk) finish(f walkFacts) error {
 
 func (w *setupWalk) tryTool(f walkFacts) error {
 	tools := connectedTools(f.setup)
-	if len(tools) == 0 || !f.done("accounts") {
+	if !f.done("accounts") {
 		return nil
+	}
+	if len(tools) == 0 {
+		a, err := w.choose("Send one short message through pluxy now, to see that it works? [Y/n]: ", "y", "yn")
+		if err != nil || a == "n" {
+			return err
+		}
+		err = w.sub([]string{"Say hello in one short sentence."}, nil, runAsk)
+		w.answered = err == nil
+		return w.attempt(err)
 	}
 	name := cmpOr(tools[0].Name, tools[0].ID)
 	a, err := w.choose(fmt.Sprintf("Send one short message through pluxy now, as %s would, to see that it works? [Y/n]: ", w.x.errCell(name)), "y", "yn")
@@ -1176,6 +1229,14 @@ func (w *setupWalk) nextSteps(f walkFacts, used []string) {
 	if len(tools) > 0 && f.done("accounts") && !w.answered {
 		w.say("pluxy tool test %s sends one short message through pluxy, as %s would.\n", w.x.cell(tools[0].ID), w.x.cell(cmpOr(tools[0].Name, tools[0].ID)))
 	}
-	w.say("pluxy usage events lists the requests your tools send through pluxy.\n")
+	if len(used) == 0 && f.done("accounts") && !w.device {
+		w.say("\nAny app that speaks to OpenAI, Claude or Gemini can use pluxy:\n")
+		w.say("  address  %s\n", w.x.cell(strings.TrimSuffix(w.x.client.URL, "/")))
+		w.say("  key      pluxy key show%s\n", w.x.firstKey())
+	}
+	w.say("\npluxy shows what is going on, and pluxy help the everyday commands.\n")
+	if w.x.overSSH() {
+		w.say("pluxy open shows how to see it in the browser of the computer you sit at.\n")
+	}
 	w.x.sayStartsWithComputer(f.serviceCommand)
 }

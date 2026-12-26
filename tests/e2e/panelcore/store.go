@@ -124,7 +124,7 @@ var testRegistryPackages = []storePackage{
 	},
 	{
 		id: "acme/pool-forecast", title: "Quota forecast", versions: []string{"1.0.0"},
-		summary: "A card on Home that shows how much of each provider's quota is left across all your accounts.",
+		summary: "A card on Overview that shows how much of each provider's quota is left across all your accounts.",
 		manifest: map[string]any{
 			"manifest_version": 2, "id": "acme/pool-forecast",
 			"contributes": map[string]any{"pieces_version": 0, "pieces": []any{map[string]any{

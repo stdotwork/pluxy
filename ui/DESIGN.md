@@ -112,6 +112,8 @@ pages use the names.
   it. The one repair a state calls for is a button with words, before them.
 - **Settings:** grouped rows; the label on the left, the control on the right, and under the label one
   plain line on what it changes when the label cannot say it.
+- **Rare tasks:** what people do once a year, such as moving the home, or need only with another app, stands
+  folded at the end of its page under `Fold`, with a name that says what is inside.
 - **Empty and error states:** one line and one action.
 
 ## Charts

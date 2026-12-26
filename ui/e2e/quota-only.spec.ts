@@ -105,7 +105,7 @@ test("Home's provider stays serving with a quota-only account beside its pool, a
   await addAlpha("watch-2", true);
   await openPanel(page, core);
   await signIn(page, core);
-  await goTo(page, "Home");
+  await goTo(page, "Overview");
   const alpha = page
     .locator('[data-part="home-provider"]')
     .filter({ has: page.locator(".hm-name", { hasText: "Alpha" }) });

@@ -34,6 +34,7 @@ func (c *Core) glance(views []management.Account, now time.Time) management.Glan
 	r.Notices = append(c.stateTrouble(), c.crashingProviders(title)...)
 	r.Notices = append(r.Notices, c.offeredUpdates()...)
 	r.Notices = append(r.Notices, goneKeyNotices(views)...)
+	r.Alerts = c.alerts.active()
 	r.LinkRequests = c.home.Waiting()
 	return r
 }
