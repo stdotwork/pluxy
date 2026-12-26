@@ -134,7 +134,7 @@ export function AppRows(props: { connection: Connection }) {
   const window = useWindowPrefs();
   return (
     <>
-      <AppStartRows managed={props.connection.mode === "managed"} tray={window.prefs?.tray} />
+      <AppStartRows tray={window.prefs?.tray} />
       <CloseRow quitStops={quitStops(props.connection)} window={window} />
       <NotificationsRow window={window} />
     </>

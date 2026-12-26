@@ -3705,11 +3705,11 @@ pub fn run() {
             };
             show_status(&handle, &v);
             recovery::schedule(handle.clone(), plan);
-            let managed = handle.state::<App>().conn.grab().mode() == Some(Mode::Managed);
+            let configured = v.mode.is_some();
             let silent = startup::wants_silent(
                 preferences,
                 std::env::args_os().any(|a| a == "--autostart"),
-                managed,
+                configured,
             );
             let usable_tray = silent
                 && handle.state::<App>().tray.built()

@@ -1059,7 +1059,11 @@ test("for a pluxy the app only connects to, Starting pluxy is not drawn, and its
   expect(local.text()).toContain("It runs on its own; the app only connects to it.");
   expect(local.text()).not.toContain("Starting pluxy");
   const generalRemote = await mount(appRows(remote), settings());
-  expect(rows(generalRemote).map((r) => r.name)).toEqual(["Open at sign-in", "When you close the window"]);
+  expect(rows(generalRemote).map((r) => r.name)).toEqual([
+    "Open at sign-in",
+    "Start in the tray",
+    "When you close the window",
+  ]);
   expect(generalRemote.text()).toContain(
     "pluxy keeps running either way; this only decides whether the app stays in the tray.",
   );
