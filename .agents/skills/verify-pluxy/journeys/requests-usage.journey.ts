@@ -140,6 +140,7 @@ export default async function (j: Journey) {
   await step("history-save-and-add", async () => {
     const history = page.locator('[data-part="usage-history"]');
     await history.scrollIntoViewIfNeeded();
+    await history.locator("summary").click();
     const [download] = await Promise.all([
       page.waitForEvent("download"),
       history.getByRole("button", { name: "Save history" }).click(),
