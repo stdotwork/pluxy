@@ -104,6 +104,7 @@ type Management struct {
 	TurnOff           func(id string, off bool, until *time.Time) error
 	ConfigFileOnly    func() string
 	EditConfigAccount func(w http.ResponseWriter, read *Config, id string, fields map[string]json.RawMessage) bool
+	QuotaPace         func(string, time.Time) map[string]int64
 	ReadsOnlyQuota    func(extension string) bool
 	CheckCallerNames  func(names []string) error
 	ProviderGap       func(extension string, lent bool) (why, action string)
@@ -653,6 +654,13 @@ func (m *Management) list(w http.ResponseWriter, r *http.Request) {
 		views = slices.DeleteFunc(views, func(v AccountView) bool {
 			return extension != "" && v.Extension != extension || health != "" && v.Health.State != health || kind != "" && v.Kind != kind
 		})
+	}
+	if m.QuotaPace != nil {
+		for _, v := range views {
+			if !v.Disabled && v.Quota != nil {
+				v.Quota.EstimatedDepletion = m.QuotaPace(v.ID, v.Quota.FetchedAt)
+			}
+		}
 	}
 	respond.JSON(w, http.StatusOK, management.AccountsReply{Accounts: views})
 }

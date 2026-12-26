@@ -220,6 +220,10 @@ code, or fill in fields. Send what they enter to `POST /logins/{id}/input`, and 
 
 ### Quota and resets
 
+In `GET /accounts`, the optional `quota.estimated_depletion` maps limit IDs to Unix seconds.
+A time before the limit’s `resets_at` means it may run out early. A later time means it should
+last until reset at the recent pace. Missing entries mean there is no reliable estimate.
+
 `GET /accounts/{id}/quota` asks the provider each time. `max_age=120s` takes the reading core holds
 when it is no older than that; use it for anything that polls.
 

@@ -516,9 +516,10 @@ type TestReply struct {
 }
 
 type QuotaReply struct {
-	FetchedAt time.Time       `json:"fetched_at"`
-	Source    string          `json:"source,omitempty"`
-	Quota     *protocol.Quota `json:"quota"`
+	EstimatedDepletion map[string]int64 `json:"estimated_depletion,omitempty"`
+	FetchedAt          time.Time        `json:"fetched_at"`
+	Source             string           `json:"source,omitempty"`
+	Quota              *protocol.Quota  `json:"quota"`
 }
 
 type UseResetRequest struct {
