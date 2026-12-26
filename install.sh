@@ -437,15 +437,25 @@ main() {
     printf 'pluxy runs as a background service: restart it to use this version with pluxy service restart\n'
   fi
 
-  case ":$PATH:" in
-    *":$bin_dir:"*) next=pluxy ;;
-    *)
-      next=$bin_dir/pluxy
-      printf '\n%s is not on your PATH. To add it, put this line in your shell startup file (this script changes none):\n' "$bin_dir"
-      # shellcheck disable=SC2016
-      printf '  export PATH="%s:$PATH"\n' "$bin_dir"
-      ;;
-  esac
+  found=$(command -v pluxy || true)
+  if [ "$found" = "$bin_dir/pluxy" ]; then
+    next=pluxy
+  else
+    quoted_bin=$(printf '%s\n' "$bin_dir" | sed "s/'/'\\\\''/g")
+    next="'$quoted_bin/pluxy'"
+    if [ -n "$found" ]; then
+      printf '\nThe pluxy command still runs %s. Use the full path below for this install.\n' "$found"
+    else
+      printf '\n%s is not on your PATH.\n' "$bin_dir"
+    fi
+    case $bin_dir in
+      *:*) printf 'A folder with a colon in its name cannot go on PATH. Use the full path below.\n' ;;
+      *)
+        printf 'To use this pluxy in new terminals, add this line to your shell startup file (this script changes none):\n'
+        printf "  export PATH='%s':\"\$PATH\"\n" "$quoted_bin"
+        ;;
+    esac
+  fi
   printf '\nNext: run  %s setup\n' "$next"
   exit "$status"
 }
