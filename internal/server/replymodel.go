@@ -51,7 +51,7 @@ func (b *replyBody) add(piece []byte) []byte {
 		return piece
 	}
 	b.held = append(b.held, piece...)
-	if len(b.held) > MaxResponseBody {
+	if len(b.held) > replyLimit {
 		held := b.held
 		b.held, b.past = nil, true
 		return held

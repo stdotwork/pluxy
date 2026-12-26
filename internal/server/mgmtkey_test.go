@@ -66,6 +66,7 @@ func TestLabelIsHashedKey(t *testing.T) {
 }
 
 func TestBcryptLookalikeKeyIsRefused(t *testing.T) {
+	t.Parallel()
 	hash := testHash(t, "fake-right-key")
 	salt := "abcdefghijklmnopqrstuuAbCdEfGhIjKlMnOpQrStUvWxYz01234"
 	for _, bad := range []string{
@@ -206,6 +207,7 @@ func TestKeyCheckClearKeys(t *testing.T) {
 }
 
 func TestHashKey(t *testing.T) {
+	t.Parallel()
 	hash, err := HashKey("fake-new-key")
 	if err != nil || !IsKeyHash(hash) || bcrypt.CompareHashAndPassword([]byte(hash), []byte("fake-new-key")) != nil {
 		t.Fatalf("HashKey: %q %v", hash, err)

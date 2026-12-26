@@ -174,8 +174,9 @@ func TestVideoURLsAtCoreLeaveWhatTheyCannotNameAlone(t *testing.T) {
 }
 
 func TestVideoRepliesPastTheLimitPassUnchanged(t *testing.T) {
+	t.Parallel()
 	b := newReplyBody("", "http://core.test/v1", "application/json")
-	head, tail := `{"id":"x","polling_url":"https://h.example/videos/x","pad":"`+strings.Repeat("a", MaxResponseBody), `"}`
+	head, tail := `{"id":"x","polling_url":"https://h.example/videos/x","pad":"`+strings.Repeat("a", replyLimit), `"}`
 	if got := string(b.add([]byte(head))) + string(b.add([]byte(tail))) + string(b.rest()); got != head+tail {
 		t.Errorf("%d bytes came out changed, want the %d that went in", len(got), len(head+tail))
 	}

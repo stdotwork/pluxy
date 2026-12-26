@@ -161,6 +161,7 @@ func TestAStandaloneCoreAnswersNothingAndWritesNothing(t *testing.T) {
 }
 
 func TestLinkApproveAndRemove(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	s := p.link(t)
 	if d := p.home.Descriptor(); d.Link != management.LinkOpen || d.Name != "server-x" {
@@ -233,6 +234,7 @@ func TestDeclinedRequestEndsTheAttempt(t *testing.T) {
 }
 
 func TestDeviceUnlinkTellsTheHome(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	r, err := p.node.Unlink(context.Background())
@@ -249,6 +251,7 @@ func TestDeviceUnlinkTellsTheHome(t *testing.T) {
 }
 
 func TestLinkSurvivesRestartOfBoth(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	p.home.Close()
@@ -274,6 +277,7 @@ func restartHome(p *pair) {
 }
 
 func TestAHomeTakesLinkRequestsAsLongAsItSaidThroughARestart(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	opened, err := p.home.Open(2 * time.Second)
 	if err != nil {
@@ -486,6 +490,7 @@ func cannotBeRead(t *testing.T, path string) {
 }
 
 func TestAnUnreadableDevicesFileKeepsDevicesLinked(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	path := filepath.Join(p.homeDir, "devices.json")
@@ -557,6 +562,7 @@ func TestARequestFromALinkedCoreIDSaysWhatItReplaces(t *testing.T) {
 }
 
 func TestAHostileHomeCannotRushOrSpoofTheDevice(t *testing.T) {
+	t.Parallel()
 	var gets atomic.Int32
 	match := "amber-otter-maple"
 	mux := http.NewServeMux()
@@ -665,6 +671,7 @@ func TestCleaningDropsLineAndParagraphSeparators(t *testing.T) {
 }
 
 func TestUnlinkWhileWaitingSaysItWasWithdrawn(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	for i := range 20 {
 		p.link(t)
@@ -750,6 +757,7 @@ func TestADeviceIsOfflineSinceItLostItsHomeNotSinceItsLastTry(t *testing.T) {
 }
 
 func TestDeviceKeepsTheHomesReasonThroughARefusedRetry(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	var refused atomic.Bool
 	dial := p.node.dialIP
@@ -793,6 +801,7 @@ func TestDeviceExplainsARefusedConnectionToItsHome(t *testing.T) {
 }
 
 func TestACloseFromTheHomeKeepsTheDeviceLinked(t *testing.T) {
+	t.Parallel()
 	for _, code := range []websocket.StatusCode{websocket.StatusPolicyViolation, websocket.StatusNormalClosure, websocket.StatusGoingAway} {
 		t.Run(code.String(), func(t *testing.T) {
 			mux := http.NewServeMux()
@@ -1000,6 +1009,7 @@ func TestADeviceDropsAMessageOfTheWrongShapeAndStaysLinked(t *testing.T) {
 }
 
 func TestWhyTheLinkEndedSurvivesARestart(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	if _, err := p.home.Remove(nodeID); err != nil {
@@ -1119,6 +1129,7 @@ func TestAHomeWhoseDevicesFileCannotBeReadStillSharesItsSignIns(t *testing.T) {
 }
 
 func TestTheDeviceSaysWhichHomeItIsLinkedTo(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name   string
 		unlink func(*pair) error
@@ -1153,6 +1164,7 @@ func TestTheDeviceSaysWhichHomeItIsLinkedTo(t *testing.T) {
 func acceptAnyConfig(json.RawMessage) error { return nil }
 
 func TestAHomeListsADeviceBehindAProxyOnThisMachineAtTheProxysAddressNotTheOneItsHeaderNames(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		root bool

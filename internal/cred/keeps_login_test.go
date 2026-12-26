@@ -67,6 +67,7 @@ func eventually(t *testing.T, what string, ok func() bool) {
 }
 
 func TestRotatedTokenIsKeptWhenSavingItFails(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "credentials")
 	b := &failingBackend{Backend: FileBackend{Dir: dir}}
 	store := seed(t, b, time.Minute)

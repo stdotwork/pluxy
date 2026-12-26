@@ -129,6 +129,7 @@ func checkBodyScans(t *testing.T, body []byte) (named, sessions int) {
 }
 
 func TestBodyScansMatchAWholeBodySearch(t *testing.T) {
+	t.Parallel()
 	r := rand.New(rand.NewPCG(1, 2))
 	named, sessions := 0, 0
 	for range 20000 {
@@ -153,6 +154,7 @@ func FuzzBodyScansMatchAWholeBodySearch(f *testing.F) {
 }
 
 func TestReadRequestBodyDoesNotRelyOnTheContentLength(t *testing.T) {
+	t.Parallel()
 	boom := errors.New("boom")
 	big := strings.Repeat("x", MaxRequestBody)
 	for _, size := range []int{0, 1, 511, 512, 4096, 1<<20 - 1, 1 << 20, 1<<20 + 1, 3 << 20} {

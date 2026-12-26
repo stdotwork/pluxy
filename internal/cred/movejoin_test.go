@@ -32,6 +32,7 @@ func homeWithJane(t *testing.T) *Manager {
 }
 
 func TestAMoveOfAnAccountTheHomeHasKeepsTheSignInThatWorks(t *testing.T) {
+	t.Parallel()
 	used := func(p *fakeProvider) { p.used = map[string]bool{"refresh-device": true} }
 	for name, c := range map[string]struct {
 		home, device func(*Record)
@@ -167,6 +168,7 @@ func homesCopyAfter(t *testing.T, moves ...string) Record {
 }
 
 func TestATakeOverEndsAPendingMoveOnlyWhenTheBackupShowsItWasTaken(t *testing.T) {
+	t.Parallel()
 	joined := homesCopyAfter(t, "move-a")
 	off := joined
 	off.Disabled = true
@@ -300,6 +302,7 @@ func TestATakeOverMatchesAPausedMoveOfAnAccountThatNamesNoUser(t *testing.T) {
 }
 
 func TestTheMovesAnAccountTookOutliveARestart(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "credentials")
 	m := managerIn(t, FileBackend{Dir: dir})
 	if _, err := m.Create(signInOf("work", "refresh-home", time.Now())); err != nil {

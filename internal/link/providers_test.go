@@ -12,6 +12,7 @@ import (
 )
 
 func TestTheHomeShowsHowADeviceGetsOnWithEachProviderAndCanAskItToInstallThem(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	var asked atomic.Int32
 	p.node.OnInstall(func() { asked.Add(1) })
