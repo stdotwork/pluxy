@@ -97,7 +97,7 @@ func ownHome(dir string) error {
 }
 
 func build(dir string) error {
-	for _, b := range []struct{ out, pkg string }{
+	fixtures := []struct{ out, pkg string }{
 		{"pluxy", "../../cmd/pluxy"},
 		{"openai-compatible", "../../extensions/openai-compatible"},
 		{filepath.Join("oauth", "oauth"), "../../examples/oauth"},
@@ -115,12 +115,31 @@ func build(dir string) error {
 		{filepath.Join("testlistener", "testlistener"), "./testlistener"},
 		{"frametap", "./frametap"},
 		{"cli-proxy-api", "./fakecpa"},
-	} {
-		cmd := exec.Command("go", "build", "-buildvcs=false", "-o", filepath.Join(dir, testenv.Exe(b.out)), b.pkg)
-		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
-		if err := cmd.Run(); err != nil {
-			return fmt.Errorf("building %s: %w", b.pkg, err)
+	}
+	stage := filepath.Join(dir, "build")
+	if err := os.Mkdir(stage, 0o700); err != nil {
+		return err
+	}
+	args := []string{"build", "-buildvcs=false", "-p=1", "-o", stage}
+	for _, b := range fixtures {
+		args = append(args, b.pkg)
+	}
+	cmd := exec.Command("go", args...)
+	cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("building e2e programs: %w", err)
+	}
+	for _, b := range fixtures {
+		dst := filepath.Join(dir, testenv.Exe(b.out))
+		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
 		}
+		if err := os.Rename(filepath.Join(stage, testenv.Exe(filepath.Base(b.pkg))), dst); err != nil {
+			return err
+		}
+	}
+	if err := os.Remove(stage); err != nil {
+		return err
 	}
 	hookManifest, err := os.ReadFile(filepath.Join("testhook", "pluxy-extension.json"))
 	if err != nil {
