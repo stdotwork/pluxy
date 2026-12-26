@@ -161,7 +161,7 @@ pub(crate) fn show(app: &AppHandle, v: View) {
 
 #[derive(Default)]
 struct Told {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     seen: crate::alerts::Seen,
 }
 
@@ -175,16 +175,16 @@ fn read_live(app: &AppHandle, told: &mut Told) -> Live {
         (r.status == 200).then_some(r.body).flatten()
     };
     let glance = body("/glance");
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", windows))]
     if let Some(glance) = &glance {
         told.tell(app, glance, body);
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", windows)))]
     let _ = told;
     Live::read(glance.as_ref(), body("/pieces?slot=tray").as_ref())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", windows))]
 impl Told {
     fn tell(
         &mut self,
