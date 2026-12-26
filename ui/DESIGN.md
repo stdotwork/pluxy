@@ -121,8 +121,9 @@ pages use the names.
   when unread. An empty bar only means none left. No pace ticks, segments or legends.
   In a row, a reset or a return is a clock time or a day, “resets Mon”, “back 04:34”, not a countdown.
   Quota shows what the provider reports: never an estimate of when it will run out.
-- **Account row:** Refresh and Turn off stand on the row, the rest is in its "⋯" menu, on phones all of
-  it. The one repair a state calls for is a button with words, before them.
+- **Account row:** Check quota shows the age of the reading and asks for just that account’s limits.
+  Keep it on the row at every width. Turn off stands beside it and moves into “⋯” on phones.
+  The one repair a state calls for is a button with words.
 - **Settings:** grouped rows; the label on the left, the control on the right, and under the label one
   plain line on what it changes when the label cannot say it.
 - **State words:** an account is Ready (In use, Next), Kept aside, Paused, Limit used up, Turned off, or

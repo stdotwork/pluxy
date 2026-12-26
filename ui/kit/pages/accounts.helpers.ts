@@ -67,6 +67,7 @@ export interface Line {
   windows: LineWindow[];
   windowsState: WindowsState;
   miss?: QuotaMiss;
+  quotaAt?: number;
   turn?: Turn;
 }
 
@@ -188,6 +189,7 @@ export function sectionsOf(input: SectionInput): Section[] {
             }),
             windowsState: windowsState(m.windows),
             miss: quotaMiss(m.windows),
+            quotaAt: limits ? m.windows?.fetchedAt : undefined,
             ...(turn && { turn }),
           };
         });
@@ -254,7 +256,7 @@ export function factsLine(input: { lines: readonly Line[]; showing?: Show }): Fa
   }));
 }
 
-export const SORTS = ["order", "name", "needs"] as const;
+export const SORTS = ["order", "name", "needs", "oldest"] as const;
 
 export type Sort = (typeof SORTS)[number];
 
@@ -272,10 +274,8 @@ const NEED_RANK: Record<Show, number> = {
 
 const byName = (x: Line, y: Line) => x.name.localeCompare(y.name) || x.account.id.localeCompare(y.account.id);
 
-const byNeed = (x: Line, y: Line) => NEED_RANK[showOf(x)] - NEED_RANK[showOf(y)];
-
-const sectionNeed = (s: Section) =>
-  Math.min(...s.groups.flatMap((g) => g.lines.map((l) => NEED_RANK[showOf(l)])));
+const byNeed = (line: Line) => NEED_RANK[showOf(line)];
+const byAge = (line: Line) => (line.miss ? 0 : (line.quotaAt ?? Number.MAX_SAFE_INTEGER));
 
 export function arrange(
   sections: readonly Section[],
@@ -283,7 +283,8 @@ export function arrange(
 ): Section[] {
   const kept = (l: Line) =>
     matchesSearch(l, pick.query) && (pick.show === undefined || showOf(l) === pick.show);
-  const order = pick.sort === "name" ? byName : pick.sort === "needs" ? byNeed : undefined;
+  const rank = pick.sort === "needs" ? byNeed : pick.sort === "oldest" ? byAge : undefined;
+  const order = rank ? (x: Line, y: Line) => rank(x) - rank(y) : pick.sort === "name" ? byName : undefined;
   const shown = sections
     .map((s) => ({
       ...s,
@@ -295,7 +296,10 @@ export function arrange(
         .filter((g) => g.lines.length > 0),
     }))
     .filter((s) => s.groups.length > 0);
-  if (pick.sort === "needs") return shown.sort((x, y) => sectionNeed(x) - sectionNeed(y));
+  if (rank) {
+    const first = (s: Section) => Math.min(...s.groups.flatMap((g) => g.lines.map(rank)));
+    return shown.sort((x, y) => first(x) - first(y));
+  }
   if (pick.sort === "name") return shown;
   const needy = (s: Section) => s.groups.some((g) => g.lines.some((l) => showOf(l) === "needs"));
   return [...shown.filter(needy), ...shown.filter((s) => !needy(s))];

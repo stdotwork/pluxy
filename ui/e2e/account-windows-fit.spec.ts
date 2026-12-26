@@ -194,9 +194,10 @@ for (const view of WIDTHS) {
           }
 
           await goTo(page, "Overview");
-          await expect(page.locator('[data-part="home-account"] .ha-when').first()).toBeVisible();
+          await expect(page.locator('[data-part="home-account"] .b-meter-reset').first()).toBeVisible();
+          await expectWhole(page, "Overview");
           const cut = await page
-            .locator('[data-part="home-account"] :is(.ha-left, .ha-when, .ha-end)')
+            .locator('[data-part="home-account"] :is(.ha-word, .ha-when, .b-meter-value, .b-meter-reset)')
             .evaluateAll((ends) =>
               ends.filter((end) => end.scrollWidth > end.clientWidth).map((end) => end.textContent),
             );

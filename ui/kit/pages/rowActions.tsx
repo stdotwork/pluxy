@@ -1,19 +1,28 @@
+import { useEffect, useId, useState } from "preact/hooks";
 import type { Account } from "../api";
 import { Button, MenuButton, type MenuItem } from "../base";
 import { Icon } from "../icons";
+import { quotaMiss, type useQuotaRead, type Windows } from "../parts/hooks";
 import { offChoices } from "../parts/turnOff";
+import { accountIdentities, usePrivacy } from "../privacy";
 import { strings } from "../strings";
+import { fullTime, relativeTime } from "../time";
+import { useKit } from "../ui";
 import type { TestState } from "./accountTest";
 
 const t = strings("accounts.row", {
-  refresh: "Refresh {name}",
-  refreshTip: "Read its quota again now",
+  check: "Check quota",
+  checkFor: "Check quota for {name}",
+  checked: "Quota checked for {name}",
+  failed: "Could not check quota for {name}",
+  unavailable: "No quota reported for {name}",
+  read: "Read {when}",
+  checkTip: "Ask for this account’s limits without sending a test request",
   turnOff: "Turn off {name}",
   turnOffTip: "Turn off",
   turnOn: "Turn on {name}",
   more: "More for {name}",
   open: "Open details",
-  itemRefresh: "Refresh",
   itemTest: "Test it",
   itemFirst: "Use first",
   itemRename: "Rename…",
@@ -26,7 +35,8 @@ const t = strings("accounts.row", {
 });
 
 export interface RowActionSet {
-  refresh?: (a: Account) => Promise<unknown>;
+  quota?: Windows;
+  readQuota?: ReturnType<typeof useQuotaRead>;
   test?: (a: Account) => unknown;
   first?: (a: Account) => unknown;
   rename?: (a: Account) => unknown;
@@ -73,7 +83,6 @@ const itemsOf = (a: Account, actions: RowActionSet, quick = false): MenuItem[] =
     act ? [{ label, icon, danger, onSelect: () => act(a) }] : [];
   return [
     ...(quick ? [] : item(t("open"), "arrow", actions.open)),
-    ...(quick && !off ? item(t("itemRefresh"), "refresh", actions.refresh) : []),
     ...(quick ? [] : item(t("itemTest"), "zap", actions.test)),
     ...(quick ? [] : item(t("itemFirst"), "chevronsUpDown", actions.first)),
     ...item(t("itemRename"), "pencil", actions.rename),
@@ -86,12 +95,68 @@ const itemsOf = (a: Account, actions: RowActionSet, quick = false): MenuItem[] =
   ];
 };
 
+export function QuotaButton(props: {
+  account: Account;
+  name: string;
+  actions: Pick<RowActionSet, "quota" | "readQuota">;
+}) {
+  const { toasts } = useKit();
+  const {
+    account,
+    name,
+    actions: { quota, readQuota },
+  } = props;
+  const privacy = usePrivacy();
+  const stamp = useId();
+  const [checked, setChecked] = useState<Windows>();
+  useEffect(() => {
+    if (!toasts || !checked || checked !== quota) return;
+    const failed = quotaMiss(checked);
+    const empty = checked.state === "none";
+    const notice = toasts.show({
+      kind: "note",
+      tone: failed ? "bad" : empty ? "info" : "good",
+      body: privacy.text(failed?.error, [...accountIdentities(account), account.id]),
+      title: t(failed ? "failed" : empty ? "unavailable" : "checked", { name }),
+    });
+    return () => toasts.dismiss(notice);
+  }, [checked, quota, name, privacy.on, toasts]);
+  if (!readQuota || !quota || quota.unsupported || account.no_quota || account.disabled) return null;
+  const at =
+    quota.state === "read" && !quota.missed && quota.fetchedAt !== undefined
+      ? new Date(quota.fetchedAt)
+      : undefined;
+  const check = async () => {
+    setChecked(undefined);
+    setChecked(await readQuota(account.id));
+  };
+  return (
+    <Button
+      variant="ghost"
+      size="small"
+      icon="gauge"
+      label={t("checkFor", { name })}
+      describedBy={at ? stamp : undefined}
+      title={t("checkTip")}
+      onClick={check}
+    >
+      {t("check")}
+      {at && (
+        <time id={stamp} class="al-read" dateTime={at.toISOString()} title={fullTime(at)}>
+          {t("read", { when: relativeTime(at, Date.now()) })}
+        </time>
+      )}
+    </Button>
+  );
+}
+
 export function PanelActions(props: { account: Account; name: string; actions: RowActionSet }) {
   const { account: a, name, actions } = props;
   const off = !!a.disabled;
   const items = itemsOf(a, actions, true);
   return (
     <span class="ap-actions">
+      <QuotaButton {...props} />
       {actions.test && (
         <Button size="small" icon="zap" onClick={() => actions.test?.(a)}>
           {t("itemTest")}
@@ -132,16 +197,7 @@ export function RowActions(props: { account: Account; name: string; actions: Row
     <span class="al-more" data-part="row-actions">
       {!off && (
         <>
-          {actions.refresh && (
-            <Button
-              variant="ghost"
-              size="small"
-              icon="refresh"
-              label={t("refresh", { name })}
-              title={t("refreshTip")}
-              onClick={() => actions.refresh?.(a)}
-            />
-          )}
+          <QuotaButton {...props} />
           <span class="al-turn-off">
             <TurnOffButton
               account={a}

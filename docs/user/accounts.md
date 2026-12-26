@@ -160,6 +160,11 @@ pluxy account test <id>
 `pluxy account quota` reads the account's usage windows from the provider now. pluxy shows quota as the
 share left ("63% left") everywhere. `quota-history` shows the readings of the last 30 days.
 
+In **Accounts**, choose **Check quota** to read one account’s limits without sending a test
+request. The time under the button tells you when pluxy got the reading. **Refresh** at the top
+updates the whole page, including accounts hidden by a search, and can reuse recent readings.
+Choose **Sort › Oldest quota first** to find failed checks and older readings.
+
 **Accounts** flags limits that may run out early. Open an account to see the estimate beside
 each limit and compare it with the chart. pluxy needs at least four readings over half an hour
 in the same window, with a steady rise of at least three percentage points. It leaves the estimate
@@ -186,9 +191,11 @@ what is wrong when something is. "All settings" there opens the rest.
   <img alt="The Accounts page: each account with its plan, its state, what is left of its 5-hour and weekly limits, and when they reset" src="../assets/screens/accounts-light.webp" width="100%">
 </picture>
 
-Accounts also has these on every row: Refresh and Turn off as buttons, and Test it, Use first,
-Rename and Remove under "⋯". Turning off, putting first and renaming can be undone. "Test all" tests
-every account that can serve and shows the result on its row. The order accounts are used in, and what
+Choose **Turn off** on the row or open **⋯** for more actions, including **Test it**, **Use first**,
+**Rename** and **Remove**. You can undo turning off, putting first and renaming an account.
+**Test all** tests every available account and shows each result on its row. When a search or
+filter hides accounts, **Test shown** tests only the ones you see. Providers may charge for test
+requests. The order accounts are used in, and what
 pluxy tries when they run out, are under Accounts › Order & fallbacks.
 
 `pluxy account set` changes the account's name, priority, weight, models, proxy, headers, timeouts

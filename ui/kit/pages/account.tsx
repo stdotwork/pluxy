@@ -32,6 +32,7 @@ import {
   tryAgainWord,
   useFix,
   useNaming,
+  useQuotaRead,
   useShownAfter,
   useWindows,
   windowsGeneration,
@@ -54,7 +55,7 @@ import { planOf } from "./home.helpers";
 import { RenameDialog } from "./renameDialog";
 import { RequestLines } from "./requestLines";
 import { servingKind } from "./routing.helpers";
-import { TurnOffButton } from "./rowActions";
+import { QuotaButton, TurnOffButton } from "./rowActions";
 import { pageTitle } from "./titles";
 import { useInUse, useTurns } from "./turns";
 import { WhoMayUse, whoTitle } from "./whoMayUse";
@@ -299,6 +300,7 @@ function Loaded(props: {
   const [refreshed, setRefreshed] = useState(0);
   const one = useMemo(() => [a], [a]);
   const w = useWindows(one, running, refreshed).get(a.id);
+  const readQuota = useQuotaRead();
   const s = accountStatus(
     a,
     {
@@ -466,6 +468,9 @@ function Loaded(props: {
               <section class="account-section account-limits-card" aria-labelledby="account-limits">
                 <div class="account-section-head">
                   <h2 id="account-limits">{t("limits")}</h2>
+                  {s.kind !== "exhausted" && !s.shared && (
+                    <QuotaButton account={a} name={props.name} actions={{ quota: w, readQuota }} />
+                  )}
                 </div>
                 <LimitList
                   w={w}

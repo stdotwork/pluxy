@@ -299,7 +299,7 @@
     }
 
     .accounts-page[data-selecting] .al-row {
-      grid-template-columns: [pick] 32px [who] minmax(0, 1fr) [state] auto [body act];
+      grid-template-columns: [pick] 32px [who state] minmax(0, 1fr) [body act];
     }
   }
 

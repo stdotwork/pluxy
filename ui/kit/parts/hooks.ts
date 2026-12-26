@@ -42,6 +42,7 @@ export interface Windows {
   endsAt?: number;
   error?: string;
   at?: number;
+  fetchedAt?: number;
   unsupported?: boolean;
   missed?: { at: number; error?: string };
 }
@@ -53,7 +54,7 @@ export interface QuotaMiss {
 
 export function quotaMiss(w: Windows | undefined): QuotaMiss | undefined {
   if (w?.state === "failed") return { error: w.error };
-  return w?.missed && { readAt: w.at, error: w.missed.error };
+  return w?.missed && { readAt: w.fetchedAt ?? w.at, error: w.missed.error };
 }
 
 export const WINDOWS_KEEP_MS = 30 * 60_000;
@@ -100,7 +101,9 @@ export function forgetWindow(id: string) {
 }
 
 export function keepWindow(id: string, r: Reply<QuotaReply>) {
-  kept.set(id, windowsOf(r, Date.now()));
+  const next = windowsOf(r, Date.now());
+  if (next.state === "failed") return missWindow(id, next.error);
+  kept.set(id, next);
   asked.delete(id);
 }
 
@@ -171,6 +174,21 @@ const slowLast = (ids: readonly string[]) => [
   ...ids.filter((id) => slow.has(id)),
 ];
 
+export function useQuotaRead() {
+  const { api, unauthorized } = useKit();
+  const [, bump] = useState(0);
+  return async (id: string) => {
+    const read = await readWindowWithin(id, (signal) => api.quota(id, undefined, signal));
+    if (read === "left") return;
+    if (read === "refused") {
+      unauthorized();
+      return;
+    }
+    bump((n) => n + 1);
+    return kept.get(id);
+  };
+}
+
 export function windowsOf(r: Reply<QuotaReply>, at: number): Windows {
   if (r.status === 422) return { state: "none", limits: [], at, unsupported: true };
   const why = problem(r);
@@ -181,7 +199,9 @@ export function windowsOf(r: Reply<QuotaReply>, at: number): Windows {
   const resets = quota?.resets?.length ? quota.resets : undefined;
   const endsAt = quota?.plan_ends_at || undefined;
   const tier = quota?.plan_tier || undefined;
-  return { state: limits.length > 0 ? "read" : "none", limits, plan, tier, resets, endsAt, at };
+  const fetched = Date.parse(r.body?.fetched_at ?? "");
+  const fetchedAt = Number.isFinite(fetched) ? fetched : undefined;
+  return { state: limits.length > 0 ? "read" : "none", limits, plan, tier, resets, endsAt, at, fetchedAt };
 }
 
 export function windowsFresh(w: Windows, now: number): boolean {

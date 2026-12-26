@@ -1,8 +1,7 @@
 import { useLayoutEffect, useRef } from "preact/hooks";
 import type { Account } from "../api";
-import { Meter, resetWhen } from "../base/meter";
+import { Meter } from "../base/meter";
 import { Icon } from "../icons";
-import { meterTone, useThresholds } from "../meter";
 import { accountHref, billingOf, billingWord, ProviderMark, QuotaMissed, quotaMiss } from "../parts";
 import type { Windows } from "../parts/hooks";
 import { accountIdentities } from "../privacy";
@@ -16,15 +15,12 @@ import { SignInLinks } from "./notSignedIn";
 import { ServingWords } from "./servingWords";
 
 const t = strings("home.accounts", {
-  title: "What is left",
+  title: "Quota left",
+  lowest: "Lowest quota left",
   all: "All accounts",
   add: "Add an account",
   inUse: "In use",
-  percent: "{n}%",
-  left: "{window}: {n}% left",
   back: "back {when}",
-  resets: "resets {when}",
-  limit: "{window} limit",
   unknown: "Quota not known",
   reading: "Reading quota…",
   more: { one: "1 more account", other: "{count} more accounts" },
@@ -33,20 +29,6 @@ const t = strings("home.accounts", {
 });
 
 const backText = (at: number, now: number) => t("back", { when: clockText(at, now) });
-
-function When(props: { tile: AccountTile; now: number }) {
-  const { tile, now } = props;
-  if (tile.back !== undefined) return <span class="ha-when">{backText(tile.back, now)}</span>;
-  const at = tile.tightest?.resetsAt;
-  const window = tile.tightest?.label;
-  return (
-    <span class="ha-when" title={window}>
-      {at !== undefined && at > now
-        ? t("resets", { when: resetWhen(at, now) })
-        : window && t("limit", { window })}
-    </span>
-  );
-}
 
 function wordOf(tile: AccountTile, windows: Windows | undefined): string {
   if (tile.status.group !== "serving") return tile.status.word;
@@ -88,58 +70,29 @@ const Name = (props: TileProps) => (
   </span>
 );
 
-function Roomy(props: TileProps) {
+function Tile(props: TileProps & { roomy: boolean }) {
   const { tile, now } = props;
+  const limits = !props.roomy && tile.tightest ? [tile.tightest] : tile.windows;
   return (
     <a class="ha-tile" {...attrsOf(props)}>
       <Name {...props} />
-      {isMeasured(tile) && tile.windows.length > 0 ? (
+      {isMeasured(tile) && limits.length > 0 ? (
         <span class="ha-meters">
-          {tile.windows.map((w) => (
+          {limits.map((w) => (
             <Meter key={w.seconds} stacked label={w.label} left={w.left} resetsAt={w.resetsAt} now={now} />
           ))}
         </span>
       ) : (
         <span class="ha-word">
           <span>{wordOf(tile, props.windows)}</span>
-          {tile.back !== undefined && <span>{backText(tile.back, now)}</span>}
+          {tile.back !== undefined && <span class="ha-when">{backText(tile.back, now)}</span>}
         </span>
       )}
-      <QuotaMissed miss={quotaMiss(props.windows)} now={now} ids={accountIdentities(tile.account)} />
-    </a>
-  );
-}
-
-function Dense(props: TileProps) {
-  const thresholds = useThresholds();
-  const { tile, now } = props;
-  const measured = isMeasured(tile);
-  const left = measured ? tile.tightest?.left : undefined;
-  const tone = left === undefined ? undefined : (meterTone(left, thresholds) ?? "ok");
-  return (
-    <a class="ha-tile" {...attrsOf(props)}>
-      <Name {...props} />
-      {left !== undefined && (
-        <span class="b-meter ha-bar" data-part="meter" data-tone={tone}>
-          {/* biome-ignore lint/a11y/useSemanticElements: <meter> cannot be styled the same in every webview the app runs in */}
-          <span
-            class="b-meter-bar"
-            role="meter"
-            aria-label={t("left", { window: tile.tightest?.label ?? "", n: left })}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={left}
-          >
-            {left > 0 && <i style={{ width: `${left}%` }} />}
-          </span>
-        </span>
-      )}
-      <span class="ha-end">
-        <span class="ha-left" data-tone={tone}>
-          {left !== undefined ? t("percent", { n: left }) : wordOf(tile, props.windows)}
-        </span>
-        {(measured ? left !== undefined : tile.back !== undefined) && <When tile={tile} now={now} />}
-      </span>
+      <QuotaMissed
+        miss={quotaMiss(props.windows)}
+        now={now}
+        ids={[...accountIdentities(tile.account), tile.account.id]}
+      />
     </a>
   );
 }
@@ -158,15 +111,15 @@ export function HomeServices(props: {
   const box = useRef<HTMLElement>(null);
   useLayoutEffect(() => (box.current ? keepHomePlace(box.current) : undefined), []);
   const roomy = tiles.length <= ROOMY_UP_TO;
-  const Tile = roomy ? Roomy : Dense;
+  const title = t(roomy ? "title" : "lowest");
   const unused = unusedSoon(tiles, now);
   const needy = (provider: Provider) =>
     tiles.some((x) => (x.account.extension ?? "") === provider.extension && x.status.group === "needs");
   const providers = [...props.providers].sort((a, b) => Number(needy(b)) - Number(needy(a)));
   return (
-    <section class="home-quota" data-part="home-quota" aria-label={t("title")} ref={box}>
+    <section class="home-quota" data-part="home-quota" aria-label={title} ref={box}>
       <header class="home-section-head">
-        <h2 class="home-section-title">{t("title")}</h2>
+        <h2 class="home-section-title">{title}</h2>
         <span class="home-section-links">
           <a class="home-section-link" href="#/add-account">
             <Icon name="plus" size={12} />
@@ -217,6 +170,7 @@ export function HomeServices(props: {
                 {shown.map((tile) => (
                   <li key={tile.account.id}>
                     <Tile
+                      roomy={roomy}
                       tile={tile}
                       name={props.name(tile.account)}
                       inUse={props.inUse(tile.account)}

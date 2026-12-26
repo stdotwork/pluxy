@@ -74,9 +74,11 @@ request logs and `state/routing.json` for them: core shows `[redacted]` instead.
 
 ## Quota
 
-- On a 390 px phone with `pv up -pool`, search Accounts for **Main**. Tap the refresh arrow on
-  its row. Only Main’s quota should be read and the search should stay in place. The refresh
-  arrow at the top reads all accounts, including those hidden by the search.
+- On a 390 px phone with `pv up -pool`, search Accounts for **Main**. Tap **Check quota** on
+  its row. Only Main’s quota should be read and the search should stay in place. **Refresh**
+  at the top reads all accounts, including those hidden by the search.
+- When one check fails, **Sort › Oldest quota first** brings its service to the top. The row and
+  its Overview tile show when pluxy last read the quota. Check it again to clear the warning.
 - `reply-quota` on `pv up` adds an account whose replies carry quota, and checks that the reading
   moves with each reply and that the panel does not ask the provider for it.
 - `quota-history` on `pv up -pool` installs Quota history and reads its ranges. Compare with

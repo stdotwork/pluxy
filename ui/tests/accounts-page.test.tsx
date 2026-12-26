@@ -1016,3 +1016,46 @@ test("Test all shows a plain result on every row it asked, and leaves out those 
   expect(page.changes().sort()).toEqual(["POST /accounts/a/test", "POST /accounts/b/test"]);
   expect(page.text().split("pluxy sent back no result. Test it again.")).toHaveLength(3);
 });
+
+test("testing a filtered list sends no requests to hidden accounts", async () => {
+  const page = await mount([
+    reply(
+      ...["work1", "work2", "home", "a", "b", "c", "d"].map((id) =>
+        account(id, { extension: "pluxy/gemini", kind: "api_key" }),
+      ),
+    ),
+  ]);
+  const input = search(page.root);
+  if (!input) throw new Error("missing search");
+  await type(input, "work");
+  expect(rowNames(page.root)).toEqual(["work1", "work2"]);
+  await click(button(page.root, "Test shown"));
+  await settle();
+  expect(page.changes().sort()).toEqual(["POST /accounts/work1/test", "POST /accounts/work2/test"]);
+});
+
+test("Oldest quota first uses the time core read each quota, not when the page opened", async () => {
+  place.hash = "#/accounts?sort=oldest";
+  const reading = (minutes: number) => ({
+    fetched_at: new Date(Date.now() - minutes * 60_000).toISOString(),
+    quota: { limits: [{ id: "5h", window_seconds: 18000, used_percent: 75 }] },
+  });
+  const page = await mount(
+    [
+      reply(
+        account("newer", { priority: 10 }),
+        account("older"),
+        account("none", { no_quota: "unsupported" }),
+      ),
+    ],
+    {
+      get: {
+        "/accounts/newer/quota?max_age=120s": reading(1),
+        "/accounts/older/quota?max_age=120s": reading(7),
+      },
+    },
+  );
+  expect(rowNames(page.root)).toEqual(["older", "newer", "none"]);
+  expect(rows(page.root)[0]?.textContent).toContain("Read 7m ago");
+  expect(rows(page.root)[2]?.textContent).not.toContain("Check quota");
+});

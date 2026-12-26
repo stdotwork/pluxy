@@ -9,7 +9,6 @@ import {
   billingOf,
   FixButton,
   groupedIds,
-  keepWindow,
   LineBodyText,
   LineName,
   LinePick,
@@ -30,6 +29,7 @@ import {
   tryAgainWord,
   useFix,
   useNaming,
+  useQuotaRead,
   useShownAfter,
   useWindows,
 } from "../parts";
@@ -98,6 +98,7 @@ const t = strings("accounts", {
   sortOrder: "Order pluxy uses",
   sortName: "Name",
   sortNeeds: "Needs you first",
+  sortOldest: "Oldest quota first",
   select: "Select",
   selectAll: "Select all",
   clearSelection: "Clear",
@@ -131,11 +132,11 @@ const t = strings("accounts", {
   pausedSelecting:
     "The list holds still while you select accounts. It follows pluxy again when you are done.",
   testAll: "Test all",
-  testAllTip: "Sends one small request through each account that can serve, and shows the result on its row",
+  testShown: "Test shown",
+  testAllTip: "Tests each available account in this list. Providers may charge for test requests.",
   usedFirst: "{name} is used first for {provider}",
   orderBack: "The order is back as it was",
   renamed: "Renamed to {name}",
-  notRefreshed: "Could not refresh {name}",
   notDone: "Could not change {name}",
   included: "Covered by your plan",
   costs: "Paid per use",
@@ -616,6 +617,7 @@ export function AccountsPage() {
   const view: View = themes?.resolved?.layout?.list === "cards" ? "cards" : "list";
   const fix = useFix(again);
   const tests = useTests(again);
+  const readQuota = useQuotaRead();
 
   useEffect(() => {
     if (!list) return;
@@ -745,16 +747,6 @@ export function AccountsPage() {
     await again();
     return why === undefined;
   };
-  const refreshOne = async (a: Account) => {
-    if (!a.no_quota) {
-      const r = await api.quota(a.id).catch(unreachable);
-      if (r.status === 401) return unauthorized();
-      const why = r.status === 422 ? undefined : problem(r);
-      if (why === undefined) keepWindow(a.id, r);
-      else failedToast(t("notRefreshed", { name: naming.of(a) }), why, a);
-    }
-    await again();
-  };
   const useFirst = async (a: Account, priority: number) => {
     if (!(await change(a, { priority }))) return;
     toasts?.show({
@@ -775,9 +767,14 @@ export function AccountsPage() {
     setAddress({ ...address, pick: undefined });
     requestAnimationFrame(() => name?.focus({ preventScroll: true }));
   };
-  const actionsFor = (line: Line): RowActionSet => {
+  const actionsFor = (line: Line, panel = false): RowActionSet => {
     const a = line.account;
     const own = a.source === "login";
+    const fix = line.status.fix;
+    const hasCheck =
+      fix?.kind === "run" &&
+      fix.run === "checkQuota" &&
+      (panel || lineBody(line.status, line.windows) !== "windows");
     const first =
       own && (line.status.group === "serving" || line.status.group === "waiting")
         ? dropOf(list ?? [], a.id, { edge: "first" })
@@ -786,7 +783,7 @@ export function AccountsPage() {
       open: () => {
         location.hash = openHash(a.id);
       },
-      ...(!line.status.shared && { refresh: refreshOne }),
+      ...(!line.status.shared && !hasCheck && { quota: windows.get(a.id), readQuota }),
       turn: (_, off, until) => runBatch(off ? "turnOff" : "turnOn", [a], until),
       ...(canTest(a, line.status) && { test: () => tests.run([a]) }),
       ...(first !== undefined && { first: () => useFirst(a, first) }),
@@ -893,7 +890,9 @@ export function AccountsPage() {
   ].filter(Boolean);
   const problems = sharedProblems(all);
   const saidAbove = groupedIds(problems);
-  const testable = all.filter((l) => canTest(l.account, l.status)).map((l) => l.account);
+  const testable = linesOf(shown)
+    .filter((l) => canTest(l.account, l.status))
+    .map((l) => l.account);
   const facts = factsLine({ lines: all, showing: address.show });
   const select = selecting
     ? { checked, busy, tick, label: (name: string) => t("selectOne", { name }) }
@@ -939,6 +938,7 @@ export function AccountsPage() {
                       { value: "order", label: t("sortOrder") },
                       { value: "name", label: t("sortName") },
                       { value: "needs", label: t("sortNeeds") },
+                      { value: "oldest", label: t("sortOldest") },
                     ]}
                   />
                 )}
@@ -951,7 +951,7 @@ export function AccountsPage() {
                     disabled={selecting}
                     onClick={() => tests.run(testable)}
                   >
-                    {t("testAll")}
+                    {t(ordered.length < all.length ? "testShown" : "testAll")}
                   </Button>
                 )}
                 {(list.length >= 2 || selecting) && (
@@ -1103,7 +1103,7 @@ export function AccountsPage() {
               now={now}
               requests={weekCount(opened.account.id)}
               test={tests.results.get(opened.account.id)}
-              actions={actionsFor(opened)}
+              actions={actionsFor(opened, true)}
               run={fix}
               reread={() => void again()}
               close={closePanel}

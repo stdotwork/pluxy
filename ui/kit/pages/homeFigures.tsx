@@ -30,6 +30,7 @@ const t = strings("home.today", {
   same: "Same as yesterday",
   times: "{times} times yesterday",
   quiet: "None by now yesterday",
+  key: "Dashed lines show yesterday’s hourly totals. Changes compare the same time of day.",
   compared: "Compared with the same time yesterday.",
   notBilled: "At API prices, not billed",
   unpriced: { one: "1 request has no known price.", other: "{count} requests have no known price." },
@@ -161,6 +162,7 @@ export function HomeFigures(props: {
           </span>
         </p>
       )}
+      {requests.beforeSum > 0 && <div class="ht-key">{t("key")}</div>}
       <div class="ht-strip">
         <Figure
           measure="requests"

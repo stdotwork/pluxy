@@ -122,7 +122,8 @@ for (const plan of ["", LONG_PLAN])
         expect(await isCut(name)).toBe(false);
         const chip = await box(row.getByText("From your home", { exact: true }));
         const state = await box(row.locator('[data-part="account-status"]'));
-        expect(chip.x + chip.width <= state.x || chip.y >= state.y + state.height).toBe(true);
+        if (width === 390) expect(chip.y + chip.height).toBeLessThanOrEqual(state.y);
+        else expect(chip.x + chip.width <= state.x || chip.y >= state.y + state.height).toBe(true);
       }
       expect(await heights()).toEqual(idle);
       await page.getByRole("button", { name: "Done", exact: true }).click();
@@ -151,22 +152,29 @@ test("a long name in Home's needs list ends in dots on a phone", async ({ page }
 test.describe("account actions on a phone", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
-  test("one tap refreshes an account from the list and keeps the search", async ({ page }) => {
+  test("one tap checks only this account’s quota and keeps the search", async ({ page }) => {
     await openPanel(page, core);
     await signIn(page, core);
     await goTo(page, "Accounts");
     const search = page.getByRole("searchbox", { name: "Find an account" });
     await search.fill("Main");
-    const refresh = page.getByRole("button", { name: "Refresh Main", exact: true });
+    const refresh = page.getByRole("button", { name: "Check quota for Main", exact: true });
     await expect(refresh).toBeVisible();
     const more = page.getByRole("button", { name: "More for Main" });
     for (const action of [refresh, more]) {
       const { width, height } = await box(action);
       expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);
     }
+    const reads: string[] = [];
+    page.on("request", (r) => {
+      const path = new URL(r.url()).pathname;
+      if (path.endsWith("/quota") || path.endsWith("/test")) reads.push(path);
+    });
     const quota = page.waitForResponse("**/v0/management/accounts/codex-pro/quota");
     await refresh.tap();
     expect((await quota).ok()).toBe(true);
+    await expect(page.getByText("Quota checked for Main", { exact: true })).toBeVisible();
+    expect(reads).toEqual(["/v0/management/accounts/codex-pro/quota"]);
     await expect(search).toHaveValue("Main");
     await expect(page.getByRole("link", { name: "Main", exact: true })).toBeVisible();
     await more.tap();
@@ -174,4 +182,41 @@ test.describe("account actions on a phone", () => {
     await expect(turnOff).toBeInViewport({ ratio: 1 });
     await expect.poll(async () => (await box(turnOff)).height).toBeGreaterThanOrEqual(44);
   });
+});
+
+test("a failed quota check marks the last reading in Accounts and Overview until a retry succeeds", async ({
+  page,
+}) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Accounts");
+  const row = page.locator('[data-part="account-row"]').filter({ hasText: "Main" });
+  const meter = row.getByRole("meter").first();
+  await expect(meter).toHaveAttribute("aria-valuenow", "88");
+  await page.route(
+    "**/accounts/codex-pro/quota",
+    (route) =>
+      route.fulfill({
+        status: 502,
+        json: { error: { code: "unavailable", message: "Provider unavailable" } },
+      }),
+    { times: 1 },
+  );
+  const check = row.getByRole("button", { name: "Check quota for Main" });
+  await check.click();
+  const warning = row.locator('[data-part="quota-missed"]');
+  await expect(warning).toContainText("Not refreshed, read");
+  await expect(meter).toHaveAttribute("aria-valuenow", "88");
+  await goTo(page, "Overview");
+  const tile = page.locator('[data-part="home-account"]').filter({ hasText: "Main" });
+  await expect(tile).toContainText("Not refreshed, read");
+  await expect(tile).toContainText("60% left");
+  await expect(tile).toContainText("Weekly resets");
+  await goTo(page, "Accounts");
+  await page.getByRole("combobox", { name: "Sort" }).click();
+  await page.getByRole("option", { name: "Oldest quota first" }).click();
+  await expect(page.locator('[data-part="account-row"]').first()).toContainText("Main");
+  await check.click();
+  await expect(warning).toHaveCount(0);
+  await expect(meter).toHaveAttribute("aria-valuenow", "88");
 });

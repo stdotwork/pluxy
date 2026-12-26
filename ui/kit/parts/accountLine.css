@@ -15,8 +15,8 @@
     --acc-rule: color-mix(in srgb, var(--px-color-card-border) 70%, transparent);
     --al-who: 16rem;
     --al-state: 9.5rem;
-    --al-act: 8rem;
-    --al-more: 6rem;
+    --al-act: 2rem;
+    --al-more: 12rem;
     container-type: inline-size;
   }
 
@@ -297,6 +297,23 @@
     color: var(--px-color-text);
   }
 
+  .al-read {
+    display: block;
+    color: var(--px-color-text-muted);
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 16px;
+    white-space: normal;
+  }
+
+  :is(.al-more, .ap-actions, .account-section-head) .b-button:has(.al-read) {
+    height: auto;
+    min-height: 44px;
+    margin-block: -6px;
+    max-width: 8rem;
+    color: var(--px-color-text);
+  }
+
   .al-turn-off {
     display: flex;
   }
@@ -423,20 +440,32 @@
     }
 
     .al-row {
-      grid-template-columns: [pick] 0 [who] minmax(0, 1fr) [state] auto [more] auto;
-      grid-template-rows: minmax(var(--px-size-control), auto);
+      grid-template-columns: [pick] 0 [who state] minmax(0, 1fr) [more] auto;
+      grid-template-rows: auto auto;
       column-gap: 0;
-      row-gap: calc(var(--b-s) * 2);
+      row-gap: var(--b-s);
       padding-block: calc(var(--b-s) * 3);
     }
 
     .al-row .al-state {
-      padding-inline-start: calc(var(--b-s) * 3);
+      grid-row: 2;
+    }
+
+    .al-row .al-body {
+      margin-top: var(--b-s);
+    }
+
+    .al-row .al-pick {
+      grid-row: 1 / 3;
     }
 
     .al-more {
-      grid-row: 1;
+      grid-row: 1 / 3;
       margin-inline-end: calc(var(--b-s) * -2);
+    }
+
+    .al-more > .b-button {
+      min-height: 44px;
     }
 
     .al-more > .b-button[data-icon-only] {
@@ -517,6 +546,10 @@
   }
 
   @container (max-width: 340px) {
+    .al-more > .b-button:not([data-icon-only]) .icon {
+      display: none;
+    }
+
     .al-row {
       padding-inline: calc(var(--b-s) * 2);
     }
