@@ -238,6 +238,33 @@ interface Release {
 
 type Suite = "window" | "window-no-tray" | "privacy" | "setup" | "access";
 
+const managedFixtures = [
+  "admission",
+  "program",
+  "routing",
+  "vault",
+  "spawn",
+  "sessions",
+  "transactions",
+  "usage",
+  "launcher",
+  "claude-code",
+  "open",
+  "codex",
+  "save",
+  "claude-desktop",
+  "opencode",
+  "omp",
+  "grok",
+  "hermes",
+  "pi",
+] as const;
+
+type ManagedScenario =
+  | { core: CoreSource }
+  | { release: Release; fixture?: (typeof managedFixtures)[number] }
+  | { earlyExit: true };
+
 interface Rotation {
   coreConfig?: string;
   root?: string;
@@ -255,33 +282,35 @@ async function runApp(
   key?: string,
   suite?: Suite,
   rotation: Rotation = {},
-  admission = false,
-  program = false,
-  earlyExit = false,
-  routing = false,
-  vault = false,
-  core?: CoreSource,
-  release?: Release,
-  spawnCheck = false,
-  reader = false,
-  usage = false,
-  launcherCheck = false,
-  transactions = false,
-  claudeCode = false,
-  openCheck = false,
-  codex = false,
-  save = false,
-  claudeDesktop = false,
-  opencode = false,
-  omp = false,
-  grok = false,
-  hermes = false,
-  pi = false,
+  scenario?: ManagedScenario,
 ): Promise<string[]> {
   if (currentSession === undefined)
     throw new Error(
       "runApp ran outside a session this run runs: name it in native/shards.ts and ask runsSession first",
     );
+  const core = scenario && "core" in scenario ? scenario.core : undefined;
+  const release = scenario && "release" in scenario ? scenario.release : undefined;
+  const earlyExit = scenario !== undefined && "earlyExit" in scenario;
+  const fixture = scenario && "fixture" in scenario ? scenario.fixture : undefined;
+  const admission = fixture === "admission";
+  const program = fixture === "program";
+  const routing = fixture === "routing";
+  const vault = fixture === "vault";
+  const spawnCheck = fixture === "spawn";
+  const reader = fixture === "sessions";
+  const transactions = fixture === "transactions";
+  const usage = fixture === "usage";
+  const launcherCheck = fixture === "launcher";
+  const claudeCode = fixture === "claude-code";
+  const openCheck = fixture === "open";
+  const codex = fixture === "codex";
+  const save = fixture === "save";
+  const claudeDesktop = fixture === "claude-desktop";
+  const opencode = fixture === "opencode";
+  const omp = fixture === "omp";
+  const grok = fixture === "grok";
+  const hermes = fixture === "hermes";
+  const pi = fixture === "pi";
   const { label, bin } = artifact;
   const root = rotation.root ?? mkdtempSync(join(tmpdir(), `pluxy-app-native-${mode}-`));
   const problems: string[] = [];
@@ -354,29 +383,7 @@ async function runApp(
       } catch {}
     }, 100);
     const device =
-      mode === "managed" &&
-      !admission &&
-      !program &&
-      !routing &&
-      !vault &&
-      !core &&
-      !spawnCheck &&
-      !launcherCheck &&
-      !openCheck &&
-      !reader &&
-      !transactions &&
-      !claudeCode &&
-      !codex &&
-      !claudeDesktop &&
-      !opencode &&
-      !omp &&
-      !grok &&
-      !hermes &&
-      !pi &&
-      !usage &&
-      !save &&
-      suite !== "access" &&
-      suite !== "setup"
+      mode === "managed" && !fixture && !core && suite !== "access" && suite !== "setup"
         ? join(root, "device")
         : undefined;
     const access = suite === "access" ? join(root, "access") : undefined;
@@ -717,27 +724,7 @@ async function runApp(
       );
     } else if (rotation.restart) {
       nonce = JSON.parse(readFileSync(join(dirs.home, MARKER_FILE), "utf8")).nonce;
-    } else if (
-      !programDir &&
-      !routingDir &&
-      !vaultDir &&
-      !spawnDir &&
-      !sessionsDir &&
-      !launcherDir &&
-      !openDir &&
-      !usageDir &&
-      !transactionsDir &&
-      !saveDir &&
-      !claudeCodeDir &&
-      !codexDir &&
-      !claudeDesktopDir &&
-      !opencodeDir &&
-      !ompDir &&
-      !grokDir &&
-      !hermesDir &&
-      !piDir &&
-      !setupDir
-    ) {
+    } else if (!fixture && !setupDir) {
       try {
         nonce = /^nonce=([0-9a-f]{64})$/m.exec(run(probe, ["trust-marker", dirs.home], app))?.[1] ?? "";
         if (!nonce) throw new Error("it printed no nonce");
@@ -2040,12 +2027,7 @@ async function main(): Promise<number> {
             undefined,
             undefined,
             {},
-            false,
-            false,
-            false,
-            false,
-            false,
-            source,
+            { core: source },
           );
           c.push(...(await sentinelProblems(sentinel, console.log)));
           problems.push(...c.map((x) => `managed, core steps: ${x}`));
@@ -2070,20 +2052,15 @@ async function main(): Promise<number> {
             undefined,
             undefined,
             {},
-            false,
-            false,
-            false,
-            false,
-            false,
-            undefined,
-            release,
+            { release },
           )),
         );
       if (runsSession("startup")) {
         p.push(...(await runApp("managed", dev("managed"), updaterKey, adopted, undefined, true)));
         p.push(...(await runApp("managed", dev("managed"), updaterKey, adopted, undefined, true, true)));
       }
-      if (runsSession("admission"))
+      for (const fixture of managedFixtures) {
+        if (!runsSession(fixture)) continue;
         p.push(
           ...(await runApp(
             "managed",
@@ -2096,531 +2073,10 @@ async function main(): Promise<number> {
             undefined,
             undefined,
             {},
-            true,
-            false,
-            false,
-            false,
-            false,
-            undefined,
-            release,
+            { fixture, release },
           )),
         );
-      if (runsSession("program"))
-        p.push(
-          ...(await runApp(
-            "managed",
-            trusted,
-            updaterKey,
-            managed,
-            undefined,
-            false,
-            false,
-            undefined,
-            undefined,
-            {},
-            false,
-            true,
-            false,
-            false,
-            false,
-            undefined,
-            release,
-          )),
-        );
-      if (runsSession("routing"))
-        p.push(
-          ...(await runApp(
-            "managed",
-            trusted,
-            updaterKey,
-            managed,
-            undefined,
-            false,
-            false,
-            undefined,
-            undefined,
-            {},
-            false,
-            false,
-            false,
-            true,
-            false,
-            undefined,
-            release,
-          )),
-        );
-      if (runsSession("vault"))
-        p.push(
-          ...(await runApp(
-            "managed",
-            trusted,
-            updaterKey,
-            managed,
-            undefined,
-            false,
-            false,
-            undefined,
-            undefined,
-            {},
-            false,
-            false,
-            false,
-            false,
-            true,
-            undefined,
-            release,
-          )),
-        );
-      if (runsSession("spawn"))
-        p.push(
-          ...(await runApp(
-            "managed",
-            trusted,
-            updaterKey,
-            managed,
-            undefined,
-            false,
-            false,
-            undefined,
-            undefined,
-            {},
-            false,
-            false,
-            false,
-            false,
-            false,
-            undefined,
-            release,
-            true,
-          )),
-        );
-      if (runsSession("sessions"))
-        p.push(
-          ...(await runApp(
-            "managed",
-            trusted,
-            updaterKey,
-            managed,
-            undefined,
-            false,
-            false,
-            undefined,
-            undefined,
-            {},
-            false,
-            false,
-            false,
-            false,
-            false,
-            undefined,
-            release,
-            false,
-            true,
-          )),
-        );
-      if (runsSession("transactions"))
-        p.push(
-          ...(await runApp(
-            "managed",
-            trusted,
-            updaterKey,
-            managed,
-            undefined,
-            false,
-            false,
-            undefined,
-            undefined,
-            {},
-            false,
-            false,
-            false,
-            false,
-            false,
-            undefined,
-            release,
-            false,
-            false,
-            false,
-            false,
-            true,
-          )),
-        );
-      if (runsSession("usage"))
-        p.push(
-          ...(await runApp(
-            "managed",
-            trusted,
-            updaterKey,
-            managed,
-            undefined,
-            false,
-            false,
-            undefined,
-            undefined,
-            {},
-            false,
-            false,
-            false,
-            false,
-            false,
-            undefined,
-            release,
-            false,
-            false,
-            true,
-          )),
-        );
-      if (runsSession("launcher"))
-        p.push(
-          ...(await runApp(
-            "managed",
-            trusted,
-            updaterKey,
-            managed,
-            undefined,
-            false,
-            false,
-            undefined,
-            undefined,
-            {},
-            false,
-            false,
-            false,
-            false,
-            false,
-            undefined,
-            release,
-            false,
-            false,
-            false,
-            true,
-          )),
-        );
-      if (runsSession("claude-code"))
-        p.push(
-          ...(await runApp(
-            "managed",
-            trusted,
-            updaterKey,
-            managed,
-            undefined,
-            false,
-            false,
-            undefined,
-            undefined,
-            {},
-            false,
-            false,
-            false,
-            false,
-            false,
-            undefined,
-            release,
-            false,
-            false,
-            false,
-            false,
-            false,
-            true,
-          )),
-        );
-      if (runsSession("open"))
-        p.push(
-          ...(await runApp(
-            "managed",
-            trusted,
-            updaterKey,
-            managed,
-            undefined,
-            false,
-            false,
-            undefined,
-            undefined,
-            {},
-            false,
-            false,
-            false,
-            false,
-            false,
-            undefined,
-            release,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            true,
-          )),
-        );
-      if (runsSession("codex"))
-        p.push(
-          ...(await runApp(
-            "managed",
-            trusted,
-            updaterKey,
-            managed,
-            undefined,
-            false,
-            false,
-            undefined,
-            undefined,
-            {},
-            false,
-            false,
-            false,
-            false,
-            false,
-            undefined,
-            release,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            true,
-          )),
-        );
-      if (runsSession("save"))
-        p.push(
-          ...(await runApp(
-            "managed",
-            trusted,
-            updaterKey,
-            managed,
-            undefined,
-            false,
-            false,
-            undefined,
-            undefined,
-            {},
-            false,
-            false,
-            false,
-            false,
-            false,
-            undefined,
-            release,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            true,
-          )),
-        );
-      if (runsSession("claude-desktop"))
-        p.push(
-          ...(await runApp(
-            "managed",
-            trusted,
-            updaterKey,
-            managed,
-            undefined,
-            false,
-            false,
-            undefined,
-            undefined,
-            {},
-            false,
-            false,
-            false,
-            false,
-            false,
-            undefined,
-            release,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            true,
-          )),
-        );
-      if (runsSession("opencode"))
-        p.push(
-          ...(await runApp(
-            "managed",
-            trusted,
-            updaterKey,
-            managed,
-            undefined,
-            false,
-            false,
-            undefined,
-            undefined,
-            {},
-            false,
-            false,
-            false,
-            false,
-            false,
-            undefined,
-            release,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            true,
-          )),
-        );
-      if (runsSession("omp"))
-        p.push(
-          ...(await runApp(
-            "managed",
-            trusted,
-            updaterKey,
-            managed,
-            undefined,
-            false,
-            false,
-            undefined,
-            undefined,
-            {},
-            false,
-            false,
-            false,
-            false,
-            false,
-            undefined,
-            release,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            true,
-          )),
-        );
-      if (runsSession("grok"))
-        p.push(
-          ...(await runApp(
-            "managed",
-            trusted,
-            updaterKey,
-            managed,
-            undefined,
-            false,
-            false,
-            undefined,
-            undefined,
-            {},
-            false,
-            false,
-            false,
-            false,
-            false,
-            undefined,
-            release,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            true,
-          )),
-        );
-      if (runsSession("hermes"))
-        p.push(
-          ...(await runApp(
-            "managed",
-            trusted,
-            updaterKey,
-            managed,
-            undefined,
-            false,
-            false,
-            undefined,
-            undefined,
-            {},
-            false,
-            false,
-            false,
-            false,
-            false,
-            undefined,
-            release,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            true,
-          )),
-        );
-      if (runsSession("pi"))
-        p.push(
-          ...(await runApp(
-            "managed",
-            trusted,
-            updaterKey,
-            managed,
-            undefined,
-            false,
-            false,
-            undefined,
-            undefined,
-            {},
-            false,
-            false,
-            false,
-            false,
-            false,
-            undefined,
-            release,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            false,
-            true,
-          )),
-        );
+      }
       for (const suite of ["window", "window-no-tray", "privacy", "access"] as const)
         if (runsSession(suite))
           p.push(
@@ -2635,13 +2091,7 @@ async function main(): Promise<number> {
               undefined,
               suite,
               {},
-              false,
-              false,
-              false,
-              false,
-              false,
-              undefined,
-              release,
+              { release },
             )),
           );
       if (runsSession("setup")) {
@@ -2658,13 +2108,7 @@ async function main(): Promise<number> {
             undefined,
             "setup",
             {},
-            false,
-            false,
-            false,
-            false,
-            false,
-            undefined,
-            { from: firstRun, version: "2.0.0" },
+            { release: { from: firstRun, version: "2.0.0" } },
           )),
         );
       }
@@ -2741,9 +2185,7 @@ func main() {
           undefined,
           undefined,
           {},
-          false,
-          false,
-          true,
+          { earlyExit: true },
         );
         problems.push(...e.map((x) => `managed, early exit: ${x}`));
       }
