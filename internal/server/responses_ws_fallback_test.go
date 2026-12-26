@@ -364,3 +364,90 @@ func TestReplayedTurnWhoseReasoningTheSessionRefusesGoesOverHTTP(t *testing.T) {
 		})
 	}
 }
+
+func TestHTTPContinuationRejectsAnotherResponseID(t *testing.T) {
+	f := newFallbackCore(t, func(int64) Stream { return refusedUpgrade() })
+	f.wantAnswered(t, 1)
+	text, err := f.send(t, `{"type":"response.create","previous_response_id":"different-response","input":[]}`)
+	if err != nil || !strings.Contains(text, openairesponses.CodePreviousResponseNotFound) || len(f.sentOverHTTP()) != 1 {
+		t.Fatalf("stale continuation: %s (%v), %d HTTP requests", text, err, len(f.sentOverHTTP()))
+	}
+	text, err = f.send(t, `{"type":"response.create","previous_response_id":"r1","input":[]}`)
+	if err != nil || !strings.Contains(text, `"response.completed"`) || len(f.sentOverHTTP()) != 2 {
+		t.Fatalf("matching continuation: %s (%v)", text, err)
+	}
+}
+
+func TestEndedSessionReplaysOnlyMatchingHistory(t *testing.T) {
+	f := newFallbackCore(t, func(turn int64) Stream {
+		if turn == 1 {
+			return answered()
+		}
+		return refusedUpgrade()
+	})
+	if text, err := f.send(t, `{"type":"response.create","model":"m1","input":[{"role":"user","content":"one"}]}`); err != nil || !strings.Contains(text, `"response.completed"`) {
+		t.Fatalf("first turn: %s (%v)", text, err)
+	}
+	f.sess.Close()
+	text, err := f.send(t, `{"type":"response.create","previous_response_id":"different-response","input":[]}`)
+	if err != nil || !strings.Contains(text, openairesponses.CodePreviousResponseNotFound) || f.opened.Load() != 1 {
+		t.Fatalf("stale continuation: %s (%v)", text, err)
+	}
+	text, err = f.send(t, `{"type":"response.create","previous_response_id":"r1","input":[{"role":"user","content":"two"}]}`)
+	bodies := f.sentOverHTTP()
+	if err != nil || !strings.Contains(text, `"response.completed"`) || len(bodies) != 1 || f.opened.Load() != 2 {
+		t.Fatalf("matching continuation: %s (%v), HTTP bodies %v, sessions %d", text, err, bodies, f.opened.Load())
+	}
+	if got := strings.Join(inputTexts(t, bodies[0]), "|"); got != "one|first last|two" || strings.Contains(bodies[0], "previous_response_id") {
+		t.Fatalf("replayed %s", bodies[0])
+	}
+}
+
+func TestHTTPInterruptOnlyCancelsTheActiveResponseID(t *testing.T) {
+	f := newFallbackCore(t, func(int64) Stream { return refusedUpgrade() })
+	h := f.holding(replyStart, replyEnd)
+	defer close(h.release)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	send := func(body string) {
+		t.Helper()
+		if err := f.conn.Write(ctx, websocket.MessageText, []byte(body)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	send(`{"type":"response.create","model":"m1","input":[]}`)
+	select {
+	case <-h.entered:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	send(`{"type":"response.interrupt","response_id":"some-old-id"}`)
+	for {
+		_, data, err := f.conn.Read(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var frame struct {
+			Type     string
+			Status   int
+			Response struct{ ID string }
+		}
+		if err := json.Unmarshal(data, &frame); err != nil {
+			t.Fatal(err)
+		}
+		switch frame.Type {
+		case "response.incomplete":
+			t.Fatalf("stale interrupt cancelled active turn: %s", data)
+		case "error":
+			if frame.Status != 400 {
+				t.Fatalf("interrupt error: %s", data)
+			}
+			send(`{"type":"response.interrupt","response_id":"r1"}`)
+			_, data, err = f.conn.Read(ctx)
+			if err != nil || json.Unmarshal(data, &frame) != nil || frame.Type != "response.incomplete" || frame.Response.ID != "r1" {
+				t.Fatalf("matching interrupt: %s (%v)", data, err)
+			}
+			return
+		}
+	}
+}

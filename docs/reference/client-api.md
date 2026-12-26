@@ -124,6 +124,13 @@ With a usage-limit reply, Codex clients also get `X-Codex-*` limit headers and A
 `anthropic-ratelimit-unified-*` headers, so the tool can show its own usage-limit message. A successful
 reply carries the serving account's own rate-limit headers.
 
+On a Responses WebSocket, pluxy can replay the conversation over HTTP or after an extension
+session ends. If you send `previous_response_id`, it must match the last response saved on that
+socket for replay. A mismatch or missing history returns 409 `previous_response_not_found`.
+Resend the full conversation without the ID. To interrupt a turn over HTTP, send
+`response.interrupt` with the active `response_id` from `response.created`. A stale ID returns
+400 and leaves the turn running.
+
 On a Responses WebSocket, a turn that fails gets a `response.failed` event (`rate_limit_exceeded` or
 `server_error`, which Codex retries) and the socket closes with 1011. A failure the client should not
 retry comes as an `error` message with `X-Should-Retry` in its `headers`.

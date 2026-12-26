@@ -415,6 +415,11 @@ func (t *socketTurn) send(typ string, data []byte) error {
 	case "response.completed", "response.incomplete":
 		if json.Unmarshal(data, &d) == nil {
 			t.completed = d.Response.Output
+			if d.Response.ID != "" {
+				t.s.mu.Lock()
+				t.live.responseID = d.Response.ID
+				t.s.mu.Unlock()
+			}
 		}
 		t.s.setTurn(nil)
 	case "response.failed":
@@ -517,6 +522,6 @@ func (t *socketTurn) settle(last llm.Event) {
 	case kept.Warmup:
 		s.transcript.Warmup(kept.Body, warmupID(last))
 	default:
-		s.transcript.Commit(kept.Body, t.completed)
+		s.transcript.CommitResponse(kept.Body, t.completed, t.live.responseID)
 	}
 }

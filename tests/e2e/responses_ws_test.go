@@ -462,9 +462,20 @@ func TestResponsesWebSocketSessionAcrossReload(t *testing.T) {
 	}
 	waitStatus(t, base, "only the new extension", func(s coreStatus) bool { return len(s.Extensions) == 1 })
 
-	refused := wsTurn(t, c, wsCreate("two", responseID(one)))
+	refused := wsTurn(t, c, wsCreate("wrong thread", "different-response"))
 	if e, _ := refused["error"].(map[string]any); refused["type"] != "error" || e["code"] != "previous_response_not_found" {
-		t.Fatalf("continuation after the reload: %v; want previous_response_not_found", refused)
+		t.Fatalf("stale continuation after the reload: %v; want previous_response_not_found", refused)
+	}
+	if m := wsTurn(t, c, wsCreate("two", responseID(one))); m["type"] != "response.completed" {
+		t.Fatalf("matching continuation after the reload ended with %v", m)
+	}
+	conns := u.connections()
+	if len(conns) != 2 || len(conns[1].messages) != 1 {
+		t.Fatalf("want one request on the new socket, got %+v", conns)
+	}
+	opening := conns[1].messages[0]
+	if got := inputTexts(opening); !slices.Equal(got, []string{"one", "reply 1", "two"}) || opening["previous_response_id"] != nil {
+		t.Fatalf("replayed %v, want the whole conversation without a previous response ID", opening)
 	}
 	if m := wsTurn(t, c, wsCreate("three", "")); m["type"] != "response.completed" {
 		t.Fatalf("full turn after the reload ended with %v", m)
