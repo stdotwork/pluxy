@@ -39,6 +39,7 @@ test("Devices makes this pluxy the home from a backup folder, after a confirmati
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Devices");
+  await page.locator('[data-part="home-care"] summary').click();
   await page.getByRole("button", { name: "Restore the sign-ins" }).click();
   await expect(
     page.getByText("Choose your copy of the folder the old home kept its sign-ins in"),

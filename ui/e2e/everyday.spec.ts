@@ -160,8 +160,11 @@ for (const { way, viewport, keyboard } of ways) {
         await expect(line).toBeInViewport();
         await press(page, line.getByRole("button", { name: /^Check/ }));
         await expect(line).toContainText("Still not readable");
+        const check = line.getByRole("button", { name: /^Check/ });
+        if (keyboard) await tabTo(page, check);
         writeFileSync(file, good);
-        await press(page, line.getByRole("button", { name: /^Check/ }));
+        if (keyboard) await page.keyboard.press("Enter");
+        else await check.click();
         await expect(line).toHaveCount(0);
 
         writeFileSync(file, "{}\n");
