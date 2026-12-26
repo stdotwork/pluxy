@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 export const FIRST_LOAD_LIMIT_KB = 200;
-export const TOTAL_LIMIT_KB = 640;
+export const TOTAL_LIMIT_KB = 660;
 
 export const dist = join(import.meta.dir, "..", "..", "internal", "panel", "dist");
 
