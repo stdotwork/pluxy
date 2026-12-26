@@ -234,6 +234,7 @@ func TestOnlyALeaseThatRanOutNudgesTheHome(t *testing.T) {
 }
 
 func TestARequestWaitsForTheLeaseItsHomeIsAboutToSend(t *testing.T) {
+	t.Parallel()
 	m, _ := linkedManager(t, "home-1", &fakeProvider{}, Options{})
 	now := fixedClock(m)
 	if _, err := m.PutLeased("home-1", lease("work", "token-1", now.Add(time.Minute))); err != nil {
@@ -258,6 +259,7 @@ func TestARequestWaitsForTheLeaseItsHomeIsAboutToSend(t *testing.T) {
 }
 
 func TestARequestStopsWaitingOnceTheHomeCannotAnswer(t *testing.T) {
+	t.Parallel()
 	m, _ := linkedManager(t, "home-1", &fakeProvider{}, Options{})
 	now := fixedClock(m)
 	if _, err := m.PutLeased("home-1", lease("work", "token-1", now.Add(time.Minute))); err != nil {

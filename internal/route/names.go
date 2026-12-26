@@ -103,7 +103,7 @@ func (a *Account) Names(catalog []string, forcePrefix bool) []Name {
 }
 
 func (a *Account) names(catalog []string, forcePrefix bool) []Name {
-	return a.prefixed(a.baseNames(catalog), forcePrefix)
+	return a.prefixed(a.nameIndex(catalog).names, forcePrefix)
 }
 
 func (a *Account) baseNames(catalog []string) []Name {
@@ -181,21 +181,6 @@ func nameIs(configured, model, thinking string) bool {
 	return SameModel(suffix, thinking) && SameModel(base, model)
 }
 
-func named(names []Name, model, thinking string) []Name {
-	for _, suffix := range spellings(thinking) {
-		var out []Name
-		for _, n := range names {
-			if nameIs(n.Public, model, suffix) {
-				out = append(out, n)
-			}
-		}
-		if len(out) > 0 {
-			return out
-		}
-	}
-	return nil
-}
-
 func (n Name) reply() string {
 	return replyModel(n.Public, n.forceMapped)
 }
@@ -245,7 +230,7 @@ func (a *Account) lookup(model, thinking string, forcePrefix bool, catalog []str
 		via.Prefix = a.Prefix
 	}
 	if len(a.Models) > 0 || catalog != nil {
-		if found := named(a.baseNames(catalog), name, thinking); len(found) > 0 {
+		if found := a.nameIndex(catalog).named(name, thinking); len(found) > 0 {
 			if n := found[0]; n.Base != n.Public {
 				via.Alias = n.Base
 			}

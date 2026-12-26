@@ -87,6 +87,7 @@ func TestSettleReturnsAtOnceWithNoRenewalInFlight(t *testing.T) {
 }
 
 func TestSettleWaitsForARenewalInFlight(t *testing.T) {
+	t.Parallel()
 	p := &fakeProvider{gate: make(chan struct{}), started: make(chan struct{}, 1)}
 	m, _ := newManager(t, p, -time.Minute)
 	renewed := make(chan struct{})
@@ -122,6 +123,7 @@ func TestSettleWaitsForARenewalInFlight(t *testing.T) {
 }
 
 func TestSettleGivesUpWhenItsContextEnds(t *testing.T) {
+	t.Parallel()
 	p := &fakeProvider{gate: make(chan struct{}), started: make(chan struct{}, 1)}
 	m, _ := newManager(t, p, -time.Minute)
 	go m.Credential(context.Background(), provID, "acct")

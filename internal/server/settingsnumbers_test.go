@@ -40,6 +40,7 @@ func TestInexactSettingsNumbers(t *testing.T) {
 }
 
 func TestInexactSettingsNumbersIsFast(t *testing.T) {
+	t.Parallel()
 	bound := 50 * time.Millisecond
 	if raceDetector {
 		bound *= 10
