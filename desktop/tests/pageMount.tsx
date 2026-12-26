@@ -8,7 +8,12 @@ export type Handlers = Record<string, Handler>;
 
 export const never = () => new Promise<never>(() => {});
 
-export async function mount(tree: ComponentChildren, handlers: Handlers = {}) {
+export async function mount(
+  tree: ComponentChildren,
+  handlers: Handlers = {},
+  mode: "default" | "connection" = "default",
+) {
+  const connection = mode === "connection";
   const document = installDocument();
   Object.defineProperty(globalThis, "location", { configurable: true, value: { hash: "" } });
   const calls: { cmd: string; args: Record<string, unknown> | undefined }[] = [];
@@ -16,21 +21,22 @@ export async function mount(tree: ComponentChildren, handlers: Handlers = {}) {
   const listeners: { event: string; cb: (e: unknown) => void }[] = [];
   let next = 0;
   Object.assign((globalThis as unknown as { window: object }).window, {
-    __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
+    ...(!connection && { __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} } }),
     __TAURI_INTERNALS__: {
       invoke: (cmd: string, args?: Record<string, unknown>) => {
-        if (cmd === "plugin:event|listen") {
+        if (!connection && cmd === "plugin:event|listen") {
           const cb = callbacks.get(args?.handler as number);
           if (cb) listeners.push({ event: args?.event as string, cb });
           return Promise.resolve(listeners.length);
         }
-        if (cmd.startsWith("plugin:event|")) return Promise.resolve();
+        if (!connection && cmd.startsWith("plugin:event|")) return Promise.resolve();
         calls.push({ cmd, args });
         if (!(cmd in handlers)) return Promise.reject(`not answered by this test: ${cmd}`);
         const h = handlers[cmd];
         return Promise.resolve().then(() => (typeof h === "function" ? h(args) : h));
       },
       transformCallback: (cb: (e: unknown) => void) => {
+        if (connection) return 1;
         callbacks.set(++next, cb);
         return next;
       },
@@ -40,7 +46,9 @@ export async function mount(tree: ComponentChildren, handlers: Handlers = {}) {
   document.body.appendChild(root);
   const kit = {
     host: { features: new Set<string>(), signOut: () => {} },
-    themes: { subscribe: () => () => {}, resolved: { layout: { list: "table" } } },
+    ...(!connection && {
+      themes: { subscribe: () => () => {}, resolved: { layout: { list: "table" } } },
+    }),
     unauthorized: () => {},
   } as unknown as Kit;
   const show = async (next: ComponentChildren) => {
@@ -64,13 +72,11 @@ export async function mount(tree: ComponentChildren, handlers: Handlers = {}) {
     ),
   ];
   const button = (label: string) => {
-    const b = buttons().find((b) => b.textContent === label);
-    if (!b)
-      throw new Error(
-        `no button ${label}: ${buttons()
-          .map((b) => b.textContent)
-          .join(" | ")}`,
-      );
+    const candidates = buttons();
+    const b =
+      candidates.find((b) => b.textContent === label) ??
+      (connection && candidates.find((b) => b.textContent.startsWith(label)));
+    if (!b) throw new Error(`no button ${label}: ${candidates.map((b) => b.textContent).join(" | ")}`);
     return b;
   };
   return {

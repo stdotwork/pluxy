@@ -91,6 +91,14 @@ export class FakeNode {
     this.attributes = this.attributes.filter((attribute) => attribute.name !== name);
   }
 
+  showModal() {
+    this.open = true;
+  }
+
+  close() {
+    this.open = false;
+  }
+
   addEventListener(name: string, listener: (event: Event) => void) {
     const listeners = this.listeners.get(name) ?? [];
     listeners.push(listener);
@@ -392,8 +400,8 @@ export function channel(o: ChannelOptions = {}) {
 
 export type Channel = ReturnType<typeof channel>;
 
-export async function settle() {
-  for (let round = 0; round < 6; round++) {
+export async function settle(rounds = 6) {
+  for (let round = 0; round < rounds; round++) {
     await act(async () => {
       for (let i = 0; i < 20; i++) await Promise.resolve();
     });

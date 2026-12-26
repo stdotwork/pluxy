@@ -1,9 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
-import { type ComponentChildren, render } from "preact";
+import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import type { ThemeState } from "../../ui/kit/theme/state";
-import { type Kit, KitContext } from "../../ui/kit/ui";
 import { ConnectionPage } from "../src/connection";
 import { addressKind, fullAddress, paneOf } from "../src/connectionCopy";
 import { FirstLaunch, NotRunning, NotRunningPane } from "../src/firstLaunch";
@@ -23,88 +22,19 @@ import {
   StartupStoreContext,
 } from "../src/startup";
 import { AppRows } from "../src/window";
-import { all, FakeNode, installDocument, openInfo, restoreDom, settle } from "./fakeDom";
+import { all, FakeNode, openInfo, restoreDom, settle } from "./fakeDom";
+import { type Handlers, mount as mountPage, never } from "./pageMount";
 
 afterEach(() => {
   restoreDom();
   Reflect.deleteProperty(globalThis, "location");
 });
 
-type Handler = unknown | ((args: Record<string, unknown> | undefined) => unknown);
-type Handlers = Record<string, Handler>;
-
 async function mount(tree: ComponentChildren, handlers: Handlers = {}) {
-  const document = installDocument();
-  Object.defineProperty(globalThis, "location", { configurable: true, value: { hash: "" } });
-  const calls: { cmd: string; args: Record<string, unknown> | undefined }[] = [];
-  Object.assign((globalThis as unknown as { window: object }).window, {
-    __TAURI_INTERNALS__: {
-      invoke: (cmd: string, args?: Record<string, unknown>) => {
-        calls.push({ cmd, args });
-        if (!(cmd in handlers)) return Promise.reject(`not answered by this test: ${cmd}`);
-        const h = handlers[cmd];
-        return Promise.resolve().then(() => (typeof h === "function" ? h(args) : h));
-      },
-      transformCallback: () => 1,
-    },
-  });
-  const root = document.createElement("main");
-  document.body.appendChild(root);
-  const kit = {
-    host: { features: new Set<string>(), signOut: () => {} },
-    unauthorized: () => {},
-  } as unknown as Kit;
-  const show = async (next: ComponentChildren) => {
-    await act(async () => {
-      render(<KitContext.Provider value={kit}>{next}</KitContext.Provider>, root as unknown as Element);
-    });
-    await settle();
-  };
-  await show(tree);
-  const attr = (n: FakeNode, name: string) => n.attributes.find((a) => a.name === name)?.value;
-  const fire = async (node: FakeNode, type: string) => {
-    await act(async () => {
-      node.dispatchEvent(new Event(type, { cancelable: true }));
-    });
-    await settle();
-  };
-  const buttons = () => [
-    ...all(root, "button").filter((b) => attr(b, "data-part") !== "info"),
-    ...all(root, "a").filter((a) =>
-      (attr(a, "class") ?? "").split(" ").some((c) => c === "btn" || c === "b-button"),
-    ),
-  ];
-  const button = (label: string) => {
-    const b =
-      buttons().find((b) => b.textContent === label) ??
-      buttons().find((b) => b.textContent.startsWith(label));
-    if (!b)
-      throw new Error(
-        `no button ${label}: ${buttons()
-          .map((b) => b.textContent)
-          .join(" | ")}`,
-      );
-    return b;
-  };
+  const page = await mountPage(tree, handlers, "connection");
   return {
-    root,
-    calls,
-    show,
-    attr,
-    text: () => root.textContent,
-    labels: () => buttons().map((b) => b.textContent),
-    button,
-    click: (label: string) => fire(button(label), "click"),
-    fire,
-    input: async (label: string, value: string) => {
-      const name = all(root, "label").find((l) => l.textContent === label);
-      const input = name?.parentNode && all(name.parentNode, "input")[0];
-      if (!input) throw new Error(`no field ${label}`);
-      input.value = value;
-      await fire(input, "input");
-    },
-    submit: () => fire(all(root, "form")[0] as FakeNode, "submit"),
-    commands: (cmd: string) => calls.filter((c) => c.cmd === cmd).map((c) => c.args),
+    ...page,
+    submit: () => page.fire(all(page.root, "form")[0] as FakeNode, "submit"),
   };
 }
 
@@ -114,7 +44,6 @@ const view = (over: Partial<Connection> = {}): Connection => ({
   ...over,
 });
 const noop = () => {};
-const never = () => new Promise<never>(() => {});
 
 const choices = (m: Awaited<ReturnType<typeof mount>>) =>
   all(m.root, "button").filter((b) => m.attr(b, "data-part") === "first-choice");
