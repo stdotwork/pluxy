@@ -457,22 +457,6 @@
     container-type: inline-size;
   }
 
-  .tool-line {
-    display: grid;
-    grid-template-columns: minmax(10em, 1fr) 28ch minmax(0, 1.2fr) max(14em, 27ch);
-    align-items: center;
-    gap: calc(var(--s) * 3);
-    min-height: var(--px-size-row);
-    padding: var(--s) calc(var(--s) * 2);
-  }
-
-  .tool-who {
-    display: flex;
-    align-items: baseline;
-    gap: calc(var(--s) * 2);
-    min-width: 0;
-  }
-
   .tool-name {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -514,17 +498,6 @@
   }
 
   @container (max-width: 54em) {
-    .tool-line {
-      grid-template-columns: minmax(0, 1fr) auto;
-      row-gap: 0;
-      padding-block: var(--s);
-    }
-
-    .tool-state {
-      grid-row: 2;
-      grid-column: 1;
-    }
-
     .tool-action {
       grid-row: 1 / span 2;
       grid-column: 2;
@@ -595,29 +568,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: calc(var(--s) * 2);
-  }
-
-  .placeholder {
-    align-self: stretch;
-  }
-
-  .placeholder i {
-    display: flex;
-    align-items: center;
-    height: var(--px-size-row);
-    border-bottom: var(--px-shape-border) solid var(--px-color-border);
-  }
-
-  .placeholder i::before {
-    content: "";
-    width: 40%;
-    height: calc(var(--s) * 2);
-    border-radius: var(--r-chip);
-    background: var(--px-color-surface-raised);
-  }
-
-  .placeholder i:nth-child(2n)::before {
-    width: 55%;
   }
 
   .stale-notice .notice {

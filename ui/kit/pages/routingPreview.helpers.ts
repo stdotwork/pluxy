@@ -13,44 +13,10 @@ export const OUT_REASONS = [
   "quota_only",
 ] as const;
 
-export const RULE_REASONS = [
-  "not_pinned",
-  "excluded",
-  "alias",
-  "prefix",
-  "other_pool",
-  "not_in_step",
-  "weight_zero",
-  "kept_for_others",
-] as const;
-
 export type OutReason = (typeof OUT_REASONS)[number];
-export type RuleReason = (typeof RULE_REASONS)[number];
-export type LeftReason = OutReason | RuleReason | "not_offered";
-
-const LEFT_ORDER: readonly LeftReason[] = [...OUT_REASONS, ...RULE_REASONS, "not_offered"];
-
-export const isLeftReason = (reason: string): reason is LeftReason =>
-  (LEFT_ORDER as readonly string[]).includes(reason);
 
 export const isOutReason = (reason: string): reason is OutReason =>
   (OUT_REASONS as readonly string[]).includes(reason);
-
-export interface LeftGroup {
-  reason: string;
-  rows: RouteLeftOut[];
-}
-
-const rankOf = (reason: string) =>
-  isLeftReason(reason) ? LEFT_ORDER.indexOf(reason) : LEFT_ORDER.length - 1.5;
-
-export function leftGroups(left: readonly RouteLeftOut[]): LeftGroup[] {
-  const groups = new Map<string, RouteLeftOut[]>();
-  for (const row of left) groups.set(row.reason, [...(groups.get(row.reason) ?? []), row]);
-  return [...groups.entries()]
-    .map(([reason, rows]) => ({ reason, rows }))
-    .sort((a, b) => rankOf(a.reason) - rankOf(b.reason));
-}
 
 export const triesOf = (plan: RoutePlan): number =>
   plan.tries_at_most ? Math.min(plan.order.length, plan.tries_at_most) : plan.order.length;
@@ -121,15 +87,4 @@ export function blocksOf(plan: RoutePlan): StepBlock[] {
     chain,
     rows: placed.filter((p) => p.entry.step === i + 1),
   }));
-}
-
-export function groupSize(plan: RoutePlan, entry: RouteStep): number {
-  return plan.order.filter((e) => e.step === entry.step && e.priority === entry.priority).length;
-}
-
-export function groupNumber(plan: RoutePlan, entry: RouteStep): number {
-  const priorities = [
-    ...new Set(plan.order.filter((e) => e.step === entry.step).map((e) => e.priority)),
-  ].sort((a, b) => b - a);
-  return priorities.indexOf(entry.priority) + 1;
 }
