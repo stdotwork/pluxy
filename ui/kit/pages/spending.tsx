@@ -1,7 +1,8 @@
 import { useState } from "preact/hooks";
 import { type Account, type ClientKey, problem } from "../api";
 import { Button, Select, StateChip } from "../base";
-import { billingOf, money } from "../parts";
+import { billingOf } from "../parts";
+import { exactMoney } from "../parts/cost";
 import { strings } from "../strings";
 import { clockText } from "../time";
 import { Notice, useKit, useLoad, usePoll } from "../ui";
@@ -28,10 +29,11 @@ const t = strings("spending", {
   warned: "Limit reached",
   helps: "Warn about estimated API costs or stop new paid requests. Limits reset at midnight UTC.",
   counts:
-    "Only priced requests count. Requests already running or still syncing from linked computers can take you over the limit.",
+    "Stop reserves estimated costs first and refuses requests without a price. Actual charges can exceed estimates.",
   delivery: "Choose how to get alerts",
   currency: "USD",
   used: "{cost} of {limit}",
+  reserved: "{amount} reserved",
   resets: "Resets {when}",
   empty: "No API accounts or client keys yet.",
   read: "Could not read spend limits.",
@@ -48,6 +50,7 @@ interface Limit {
 }
 interface Rule extends Limit {
   spent: number;
+  reserved?: number;
   reset: string;
 }
 interface Settings {
@@ -76,7 +79,7 @@ export function Spending(props: { accounts?: Account[]; keys?: ClientKey[]; name
     ) : null;
   const targets: Pick<Limit, "by" | "id">[] = [
     ...(props.accounts ?? [])
-      .filter((a) => billingOf(a) === "paid")
+      .filter((a) => billingOf(a) === "paid" || a.spend_paid_usage)
       .map((a) => ({ by: "account" as const, id: a.id })),
     ...(props.keys ?? []).map((k) => ({ by: "key" as const, id: k.id })),
   ];
@@ -212,7 +215,8 @@ export function Spending(props: { accounts?: Account[]; keys?: ClientKey[]; name
             </span>
           </span>
           <span class="usage-mover-name">
-            <strong>{t("used", { cost: money(r.spent), limit: money(r.usd) })}</strong>
+            <strong>{t("used", { cost: exactMoney(r.spent), limit: exactMoney(r.usd) })}</strong>
+            {!!r.reserved && <span>{t("reserved", { amount: exactMoney(r.reserved) })}</span>}
             <span>{t("resets", { when: clockText(Date.parse(r.reset), Date.now()) })}</span>
           </span>
           {r.spent >= r.usd && (

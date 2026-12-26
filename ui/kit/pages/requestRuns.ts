@@ -19,6 +19,7 @@ const kindOf = (e: UsageEvent) =>
     e.model,
     e.account ?? "",
     e.account_kind ?? "",
+    e.paid_extra ?? false,
     e.provider ?? "",
     e.failed ? [e.error_code, e.status] : "",
     detourOf(e) ?? "",

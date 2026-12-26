@@ -146,6 +146,9 @@ export interface AccountCooldown {
 }
 
 export interface AccountModel {
+  price?: import("./usageEvents").AppliedPrice;
+  price_missing?: string;
+  price_tiers?: (import("./usageEvents").PriceRates & { above_tokens: number })[];
   id: string;
   names: string[] | null;
   excluded?: boolean;

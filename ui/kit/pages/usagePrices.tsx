@@ -28,6 +28,7 @@ const t = strings("usage.prices", {
   output: "Output",
   cacheRead: "Cached input",
   cacheWrite: "Cache writes",
+  cacheHour: "One-hour writes",
   thinking: "Thinking output",
   optional: "optional",
   save: "Save price",
@@ -53,10 +54,11 @@ const FIELD_NAME: Record<Exclude<PriceField, "model">, string> = {
   output: t("output"),
   cache_read: t("cacheRead"),
   cache_write: t("cacheWrite"),
+  cache_write_1h: t("cacheHour"),
   reasoning: t("thinking"),
 };
 
-const rates = ["input", "output", "cache_read", "cache_write", "reasoning"] as const;
+const rates = ["input", "output", "cache_read", "cache_write", "cache_write_1h", "reasoning"] as const;
 
 function Rates({ price }: { price: ModelPrice }) {
   return (

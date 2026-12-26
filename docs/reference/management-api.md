@@ -226,10 +226,11 @@ code, or fill in fields. Send what they enter to `POST /logins/{id}/input`, and 
 
 `GET /spending` returns `revision` and `limits`. Each rule has a target (`by` is `key` or
 `account`, with its `id`), `period` (`day` or `month`), `usd` and `action` (`warn` or `stop`).
-`spent` is the estimated cost so far and `reset` is the next UTC boundary.
+`spent` is the recorded cost so far, `reserved` is the sum of pending estimates (omitted at
+zero), and `reset` is the next UTC boundary.
 
-`PUT /spending` takes the current `revision` and a replacement list of rules without `spent` or
-`reset`. A stale revision gets 409. Send an empty list to clear the limits.
+`PUT /spending` takes the current `revision` and a replacement list of rules without `spent`,
+`reserved` or `reset`. A stale revision gets 409. Send an empty list to clear the limits.
 
 ### Alerts
 

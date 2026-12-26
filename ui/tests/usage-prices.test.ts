@@ -72,6 +72,7 @@ test("editing a price fills the form with its rates", () => {
     output: "8",
     cache_read: "",
     cache_write: "2.5",
+    cache_write_1h: "",
     reasoning: "",
   });
 });

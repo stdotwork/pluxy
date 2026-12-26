@@ -16,6 +16,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/server"
+	"github.com/stdotwork/pluxy/internal/usage"
 	"github.com/stdotwork/pluxy/management"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
@@ -260,7 +261,22 @@ func (c *Core) accountModels(ctx context.Context, s *snapshot, id string) (manag
 			names = []string{}
 		}
 		m.Native = nil
-		out = append(out, AccountModel{Model: m, Names: names, Excluded: len(names) == 0})
+		row := AccountModel{Model: m, Names: names, Excluded: len(names) == 0}
+		price, found := usage.EnteredPrice(s.Config.Models.Prices, m.ID)
+		if !found && s.Price != nil {
+			price, found = s.Price(a.Extension, a.Settings, m.ID)
+		}
+		if found {
+			row.Price = &usage.AppliedPrice{Model: price.Model, Source: price.Source, Rates: price.Rates}
+			row.PriceTiers = price.Tiers
+		} else {
+			row.PriceMissing = "No rate for this model in the provider catalogue."
+			decl := catalogueOf(s.exts, a.Extension)
+			if decl == nil || decl.Any {
+				row.PriceMissing = "No provider rate sheet. Set a price in Usage or use the cost reported in the reply."
+			}
+		}
+		out = append(out, row)
 	}
 	return management.AccountModelsReply{Models: out, From: from}, nil
 }

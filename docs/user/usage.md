@@ -58,26 +58,60 @@ Choose **Save limit**. The amount starts with priced requests still in the curre
 Daily limits reset at midnight UTC and monthly limits at midnight UTC on the first of the month.
 The reset time on the page is local. Edit the limit to change the amount or switch to **Warn**.
 
-These are estimates. Only requests with a known price count. Set missing prices below and keep usage
-recording on. A stop limit pauses paid requests on this computer if you turn recording off.
-A request can finish after the limit is reached.
+### What Stop reserves
 
-Set a shared limit on the [home](devices.md). The home adds recorded costs from linked computers
-and sends a stop to them when it sees the limit reached. Requests still running, offline or waiting
-to sync can take you over the limit. Keep all the computers updated and check their model prices.
+pluxy sets aside an estimate before sending a paid request. It checks both the account and the
+client key. In **Usage** or `pluxy spending`, **reserved** is money held for requests that have
+not settled. Each new request must fit after those holds and the recorded spend. When a reply
+reports usage, the recorded cost replaces the hold. A cancellation releases it. If a successful
+request never reports usage, or a device never gets to send its record, the estimate stays held
+until reset.
+
+For example, with $0.20 left, only two requests estimated at $0.10 each can start together.
+If they cost $0.002 each, $0.196 is available afterwards. If both cost $0.12, you go $0.04
+over. For requests started under the same limit, the overrun can be as large as the sum of
+the amounts by which actual costs exceed their reservations. There’s no fixed dollar maximum
+when a provider can charge for work it didn’t describe in advance.
+
+The estimate allows one input token per byte of the request and the requested maximum output
+per candidate, or 4,096 output tokens if omitted. pluxy uses the highest applicable cache rate.
+Web searches reserve the specified maximum number of calls or one if unspecified. Repeated
+tool calls, extra context from the provider and longer replies can cost more. Set an explicit
+output limit for tighter control. Stop refuses a paid request without a known model or tier
+price or when usage recording is off.
+
+Set a shared limit on the [home](devices.md). Once the rule has synced, the device needs the
+home’s approval before starting a covered request. Update all computers together and use the
+same prices on each one. Older devices and requests already underway when you add a limit
+can still incur charges without a reservation.
 
 Run `pluxy spending` to check what each limit has left and when it resets. For scripts,
 `pluxy spending --json` includes the revision needed to [replace the limits](../reference/management-api.md#spend-limits).
 
 ## What requests cost
 
-pluxy prices each request with the models.dev catalogue, refreshed once a day, and every hour while a model you
-use has no price there yet:
+In **Accounts**, open an account and look under **Models it serves**. Each model lists the
+input and output prices per million tokens, any separate rates and the source, or why there’s no
+price. For a local model you know is free, set both prices to zero.
 
-- **Spent** (`COST` in a pipe) is what requests on API keys cost.
+A cost reported by the provider takes precedence. Otherwise pluxy uses a price you set, then the
+models.dev catalogue, refreshed once a day, and every hour while a model you use has no price there yet.
+An OpenAI-compatible endpoint may charge a different price from OpenAI for the same name, so it
+needs a reported cost or your own rates.
+
+- **Spent** (`COST` in a pipe) includes API keys, Vertex service accounts and paid extra usage when the provider’s quota reading shows the plan has run out.
 - **Covered** (`SUB AT API PRICES`) is what requests on subscriptions would have cost at the provider's API prices.
   Your subscription did not charge it.
 - `no known price` or `no price` means pluxy has no price for the model.
+
+Open a request for the applied rates. For example, a Claude Sonnet 4.6 request with 4,000
+ordinary input tokens, 10,000 cache reads, 4,000 five-minute writes, 2,000 one-hour writes,
+1,000 output tokens and two web searches costs an estimated $0.077. The [provider
+rates](https://platform.claude.com/docs/en/about-claude/pricing) give $0.012 + $0.003 +
+$0.015 + $0.012 + $0.015 + $0.020. The 2,000 long writes are part of the 6,000 writes.
+
+The [pricing checks](../internals/pricing.md) list the other examples and where an estimate
+can be incomplete.
 
 To price a model the catalogue does not know, such as one on an OpenAI-compatible service, set your
 own price in US dollars per million tokens. It applies to requests recorded from then on.

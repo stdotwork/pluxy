@@ -260,7 +260,7 @@
   }
 
   .usage-paid-rows a {
-    grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1.2fr) 5em;
+    grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1.2fr) minmax(5em, auto);
     min-height: 36px;
   }
 
@@ -377,6 +377,12 @@
     background: var(--ch-colour);
   }
 
+  .usage-paid-amount > span {
+    display: flex;
+    align-items: center;
+    justify-content: end;
+    gap: var(--s);
+  }
   .usage-paid-amount {
     text-align: end;
     font-variant-numeric: tabular-nums;
@@ -882,7 +888,7 @@
     }
 
     .usage-paid-rows a {
-      grid-template-columns: 24px minmax(0, 1fr) minmax(0, 0.8fr) 4.5em;
+      grid-template-columns: 24px minmax(0, 1fr) minmax(0, 0.8fr) minmax(4.5em, auto);
     }
 
     .usage-by-head .b-segmented {

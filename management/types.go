@@ -542,6 +542,9 @@ type QuotaHistoryReply struct {
 }
 
 type AccountModel struct {
+	Price        *usage.AppliedPrice `json:"price,omitempty"`
+	PriceMissing string              `json:"price_missing,omitempty"`
+	PriceTiers   []usage.Tier        `json:"price_tiers,omitempty"`
 	protocol.Model
 	Names    []string `json:"names"`
 	Excluded bool     `json:"excluded,omitempty"`

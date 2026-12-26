@@ -1396,7 +1396,7 @@ may come in any order. A program may have 16 calls waiting, and each has a time 
 | `quota.get` | `quota.read` | `account` (optional) | `readings`: the last one core holds of each account, with `account`, `public_id`, `label`, `provider`, `fetched_at`, `source` (`check` or `reply`) and `quota` |
 | `quota.refresh` | `quota.read` | `account` | One reading, read from the provider now |
 | `quota.history` | `quota.read` | `account`; `since`, `until` (Unix seconds) | `readings`, oldest first |
-| `usage.query` | `usage.read` | `since`, `until` (RFC 3339), `model`, `provider`, `account`, `key_id`, `failed`, `after`, `limit` (100 by default, at most 1000) | `events`, one usage record for each request (`protocol.UsageRecord` in `sdk/protocol/host.go`), `next` and `more` |
+| `usage.query` | `usage.read` | `since`, `until` (RFC 3339), `model`, `provider`, `account`, `key_id`, `failed`, `after`, `limit` (100 by default, at most 1000) | `events`, one usage record for each request (`protocol.UsageRecord` in `sdk/protocol/host.go`, including optional `paid_extra`, `service_tier`, `cost_reason` and the applied price’s `multiplier`, `tools_usd` and `media_usd`), `next` and `more` |
 | `notify` | `notify` | `title` (one line, at most 120 characters), `body` (at most 1000), `tone` (`info`, `good`, `warn`, `bad`), `account` | `id` |
 | `generate` | `generate` | `request` (a [request](#the-request)), `account` (optional, to use only that one) | `account`, `provider`, `model`, `text`, `finish` and `usage` |
 | `routing.reset` | `routing.write` | `account` | `cleared`: how many cooldowns core lifted. It does not turn an account on |

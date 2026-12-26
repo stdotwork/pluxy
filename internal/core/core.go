@@ -871,6 +871,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 		router.UseCatalog(catalog(next.exts))
 	}
 	router.SpendBlocked = c.spendBlocked
+	router.ReserveSpend = c.reserveSpend
 	next.Router = router
 	if c.creds == nil {
 		store, err := cred.Open(cred.FileBackend{Dir: cfg.CredentialsDir})

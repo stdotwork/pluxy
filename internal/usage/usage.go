@@ -76,6 +76,11 @@ func deref(p *int64) int64 {
 }
 
 type Event struct {
+	SpendID       string `json:"-"`
+	bill          billable
+	ServiceTier   string        `json:"service_tier,omitempty"`
+	CostReason    string        `json:"cost_reason,omitempty"`
+	PaidExtra     bool          `json:"paid_extra,omitempty"`
 	Seq           uint64        `json:"seq"`
 	ID            string        `json:"id,omitempty"`
 	Timestamp     time.Time     `json:"timestamp"`

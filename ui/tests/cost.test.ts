@@ -160,3 +160,11 @@ test("a request costed by the upstream's own figure says so where a price would 
   );
   expect(priceLine({})).toBeUndefined();
 });
+
+test("paid overage and Vertex service accounts stay out of subscription totals", () => {
+  expect(requestCost({ account_kind: "oauth", paid_extra: true, cost_usd: 2 })).toEqual({
+    kind: "charged",
+    usd: 2,
+  });
+  expect(requestCost({ account_kind: "service_account", cost_usd: 3 })).toEqual({ kind: "charged", usd: 3 });
+});

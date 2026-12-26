@@ -187,6 +187,19 @@ func (c *Catalogue) price(providers []string, key string) (usage.Price, bool) {
 				return p, true
 			}
 		}
+		if provider == "openai" {
+			p := usage.Price{Model: key, Source: "OpenAI", Provider: provider}
+			switch key {
+			case "gpt-audio":
+				p.Input, p.Output = 2.5, 10
+			case "gpt-image-1":
+				cached := 1.25
+				p.Input, p.Output, p.CacheRead = 5, 40, &cached
+			default:
+				continue
+			}
+			return p, true
+		}
 	}
 	return usage.Price{}, false
 }
@@ -397,11 +410,12 @@ type rawModel struct {
 }
 
 type rawRates struct {
-	Input      *float64 `json:"input,omitempty"`
-	Output     *float64 `json:"output,omitempty"`
-	CacheRead  *float64 `json:"cache_read,omitempty"`
-	CacheWrite *float64 `json:"cache_write,omitempty"`
-	Reasoning  *float64 `json:"reasoning,omitempty"`
+	Input        *float64 `json:"input,omitempty"`
+	Output       *float64 `json:"output,omitempty"`
+	CacheRead    *float64 `json:"cache_read,omitempty"`
+	CacheWrite   *float64 `json:"cache_write,omitempty"`
+	CacheWrite1h *float64 `json:"cache_write_1h,omitempty"`
+	Reasoning    *float64 `json:"reasoning,omitempty"`
 }
 
 type rawCost struct {
@@ -484,6 +498,7 @@ func parseCatalogueJSON(raw []byte, keep []string) (models map[string]map[string
 			keptMap[id] = rm
 			pm := toProtocolModel(id, rm)
 			price, priced := toPrice(id, rm.Cost)
+			price.Provider = p
 			if priced && p == anthropicProvider {
 				price = withHourWrite(price)
 			}
@@ -518,12 +533,12 @@ const (
 )
 
 func withHourWrite(p usage.Price) usage.Price {
-	if p.CacheWrite != nil {
+	if p.CacheWrite != nil && p.CacheWrite1h == nil {
 		hour := p.Input * hourWriteTimesInput
 		p.CacheWrite1h = &hour
 	}
 	for i := range p.Tiers {
-		if p.Tiers[i].CacheWrite != nil {
+		if p.Tiers[i].CacheWrite != nil && p.Tiers[i].CacheWrite1h == nil {
 			hour := p.Tiers[i].Input * hourWriteTimesInput
 			p.Tiers[i].CacheWrite1h = &hour
 		}
@@ -554,10 +569,10 @@ func (c *rawCost) rates() rawRates {
 
 func toRates(r rawRates) (usage.Rates, bool) {
 	valid := func(v *float64) bool { return v == nil || (*v >= 0 && !math.IsInf(*v, 0) && !math.IsNaN(*v)) }
-	if r.Input == nil || r.Output == nil || !valid(r.Input) || !valid(r.Output) || !valid(r.CacheRead) || !valid(r.CacheWrite) || !valid(r.Reasoning) {
+	if r.Input == nil || r.Output == nil || !valid(r.Input) || !valid(r.Output) || !valid(r.CacheRead) || !valid(r.CacheWrite) || !valid(r.CacheWrite1h) || !valid(r.Reasoning) {
 		return usage.Rates{}, false
 	}
-	return usage.Rates{Input: *r.Input, Output: *r.Output, CacheRead: r.CacheRead, CacheWrite: r.CacheWrite, Reasoning: r.Reasoning}, true
+	return usage.Rates{Input: *r.Input, Output: *r.Output, CacheRead: r.CacheRead, CacheWrite: r.CacheWrite, CacheWrite1h: r.CacheWrite1h, Reasoning: r.Reasoning}, true
 }
 
 func attachMeta(trimmed []byte, meta stateMeta) []byte {

@@ -73,6 +73,7 @@ type Home struct {
 	onAsked   func(management.LinkRequest)
 	onRunning func(device string, requests []management.ComputerRequest)
 
+	onSpend        func(string, SpendRequest) bool
 	onComputersAsk func() management.HomeComputers
 	computersMu    sync.Mutex
 	sharedMap      management.HomeComputers

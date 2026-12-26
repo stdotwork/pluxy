@@ -138,7 +138,11 @@ export const accountHref = (id: string, under?: string) =>
 export type Billing = "paid" | "local";
 
 export const billingOf = (a: Pick<Account, "kind" | "endpoint">): Billing | undefined =>
-  a.kind !== "api_key" ? undefined : isLocalUrl(a.endpoint) ? "local" : "paid";
+  a.kind !== "api_key" && a.kind !== "service_account"
+    ? undefined
+    : isLocalUrl(a.endpoint)
+      ? "local"
+      : "paid";
 
 export const billingWord = (billing: Billing) => t(billing === "local" ? "runsLocally" : "paidPerUse");
 

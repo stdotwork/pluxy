@@ -1,6 +1,6 @@
 import { type HeatAxis, Heatmap } from "../charts";
 import { Icon } from "../icons";
-import { exactMoney, money } from "../parts/cost";
+import { exactMoney } from "../parts/cost";
 import { strings } from "../strings";
 import { formatTime, hourRange } from "../time";
 import { type Picked, requestsHref } from "./activity";
@@ -19,7 +19,7 @@ const t = strings("usage.cards", {
   paid: "Paid and included",
   perUse: "Paid per use",
   inPlan: "Covered by plans",
-  perUseAbout: "Paid with an API key, estimated from the prices pluxy knows.",
+  perUseAbout: "Estimated charges for API accounts and paid extra usage.",
   inPlanAbout: "What your subscriptions covered, at API prices. You do not pay this.",
   noCost: "No request in this time has a known price.",
   others: { one: "and 1 other account", other: "and {count} other accounts" },
@@ -145,8 +145,20 @@ export function UsagePaid(props: { read: UsageRead; nameOf: NameOf }) {
                       )}
                     </span>
                     <span class="usage-paid-amount">
-                      {money(r.perUse + r.inPlan)}
-                      <span class="sr-only"> {t(r.perUse > r.inPlan ? "perUse" : "inPlan")}</span>
+                      {r.perUse > 0 && (
+                        <span data-paid="use">
+                          <i class="ch-swatch" />
+                          {exactMoney(r.perUse)}
+                          <span class="sr-only">{t("perUse")}</span>
+                        </span>
+                      )}
+                      {r.inPlan > 0 && (
+                        <span data-paid="plan">
+                          <i class="ch-swatch" />
+                          {exactMoney(r.inPlan)}
+                          <span class="sr-only">{t("inPlan")}</span>
+                        </span>
+                      )}
                     </span>
                   </a>
                 </li>

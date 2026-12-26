@@ -7,7 +7,6 @@ import {
   accountHref,
   forgetWindow,
   keepWindow,
-  money,
   Placeholder,
   ProviderMark,
   type RunFix,
@@ -15,6 +14,7 @@ import {
   type Windows,
   windowName,
 } from "../parts";
+import { exactMoney } from "../parts/cost";
 import { quotaPace } from "../parts/pace";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { strings } from "../strings";
@@ -24,7 +24,7 @@ import { DAY_MS, historySpan, limitHistory, WEEK_MS, weekBars } from "./accountP
 import { Callout, kindIcon, kindLine, LimitList } from "./accountParts";
 import type { Line } from "./accounts.helpers";
 import type { TestState } from "./accountTest";
-import { clientNames } from "./accountTools";
+import { clientNames, ModelRate } from "./accountTools";
 import { Panel, Section } from "./detailPane";
 import { count, Hours } from "./devicesMap";
 import { slug } from "./requestsRunning";
@@ -124,7 +124,7 @@ function Used(props: { account: Account; requests?: number; now: number }) {
   useAgain(usage.reload, String(props.requests));
   const ids = accountIdentities(a);
   const u = usage.data;
-  const cost = a.kind === "api_key" ? u?.cost_usd : undefined;
+  const cost = u?.cost_usd;
   const total = u && u.total_requests > 0 ? t("requests", { count: u.total_requests }) : undefined;
   const bars = weekBars(u?.series ?? [], now);
   const top = Math.max(1, ...bars);
@@ -134,7 +134,9 @@ function Used(props: { account: Account; requests?: number; now: number }) {
       title={t("used")}
       end={
         total && (
-          <span class="dpane-total">{cost ? t("spent", { requests: total, cost: money(cost) }) : total}</span>
+          <span class="dpane-total">
+            {cost ? t("spent", { requests: total, cost: exactMoney(cost) }) : total}
+          </span>
         )
       }
     >
@@ -220,7 +222,8 @@ function Models(props: { account: Account }) {
   useAgain(models.reload, `${a.version ?? ""}/${a.updated_at ?? ""}`);
   const [all, setAll] = useState(false);
   const ids = accountIdentities(a);
-  const names = clientNames((models.data?.models ?? []).filter((m) => !m.excluded)).map((n) => n.name);
+  const served = (models.data?.models ?? []).filter((m) => !m.excluded);
+  const names = clientNames(served);
   const shown = all ? names : names.slice(0, MODELS_SHOWN);
   return (
     <Section title={t("models")} end={names.length > 0 && <span class="dpane-total">{names.length}</span>}>
@@ -237,9 +240,10 @@ function Models(props: { account: Account }) {
       ) : (
         <>
           <ul class="ap-models">
-            {shown.map((name) => (
-              <li key={name} class="mono">
-                {p.text(name, ids)}
+            {shown.map(({ name, members }) => (
+              <li key={name}>
+                <span class="mono">{p.text(name, ids)}</span>
+                <ModelRate models={served} members={members} />
               </li>
             ))}
           </ul>
