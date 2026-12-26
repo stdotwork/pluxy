@@ -624,7 +624,7 @@ func (n *Node) approved(a *attempt, ans answer, others []string) error {
 		return errors.New("the link request was withdrawn")
 	}
 	if err := n.file.SaveJSON(*l); err != nil {
-		return err
+		return fmt.Errorf("link: %w", err)
 	}
 	n.attempt = nil
 	n.setEnded(nil)
