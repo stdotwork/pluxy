@@ -42,8 +42,32 @@
     {
       "path": "client.body.error.code",
       "kind": "intended",
-      "reason": "The new core keeps the upstream's error code (token_expired) in the error body it builds; today's core replaces it with its own auth_unavailable.",
-      "want": "token_expired"
+      "reason": "When every account's key or sign-in was refused, the new core answers 503 account_signed_out, names the account and says the client's own key is fine, with X-Should-Retry false; today's core passes the provider's 401 through, which reads as if the client's key were wrong.",
+      "want": "account_signed_out"
+    },
+    {
+      "path": "client.body.error.message",
+      "kind": "intended",
+      "reason": "When every account's key or sign-in was refused, the new core answers 503 account_signed_out, names the account and says the client's own key is fine, with X-Should-Retry false; today's core passes the provider's 401 through, which reads as if the client's key were wrong.",
+      "want": "The provider refused the sign-in or key that pluxy has for account acc_9615285f (pluxy/codex). Sign in to it again or enter a new key in pluxy; your tool's own key is fine. The provider said: Your authentication token has expired."
+    },
+    {
+      "path": "client.body.error.type",
+      "kind": "intended",
+      "reason": "When every account's key or sign-in was refused, the new core answers 503 account_signed_out, names the account and says the client's own key is fine, with X-Should-Retry false; today's core passes the provider's 401 through, which reads as if the client's key were wrong.",
+      "want": "server_error"
+    },
+    {
+      "path": "client.headers.X-Should-Retry",
+      "kind": "intended",
+      "reason": "When every account's key or sign-in was refused, the new core answers 503 account_signed_out, names the account and says the client's own key is fine, with X-Should-Retry false; today's core passes the provider's 401 through, which reads as if the client's key were wrong.",
+      "want": "false"
+    },
+    {
+      "path": "client.status",
+      "kind": "intended",
+      "reason": "When every account's key or sign-in was refused, the new core answers 503 account_signed_out, names the account and says the client's own key is fine, with X-Should-Retry false; today's core passes the provider's 401 through, which reads as if the client's key were wrong.",
+      "want": 503
     }
   ],
   "recorded_old_core": {
