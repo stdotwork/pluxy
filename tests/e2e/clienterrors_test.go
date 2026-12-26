@@ -277,11 +277,10 @@ func TestAnOutageIsNotReportedAsARateLimit(t *testing.T) {
 					io.WriteString(w, `{"error":{"message":"upstream overloaded","type":"server_error"}}`)
 				}
 				cause := "upstream overloaded"
-				base := startExplainCore(t, u, nil, explainAccount{id: "acct-a", key: "sk-a"})
 				if !reachable {
-					u.Close()
-					cause = "upstream unreachable"
+					u.URL, cause = "http://127.0.0.1:1", "upstream unreachable"
 				}
+				base := startExplainCore(t, u, nil, explainAccount{id: "acct-a", key: "sk-a"})
 				postPath(t, context.Background(), base, c.path, clientKey, c.body).Body.Close()
 				resp := postPath(t, context.Background(), base, c.path, clientKey, c.body)
 				r := readLeakReply(t, resp)
