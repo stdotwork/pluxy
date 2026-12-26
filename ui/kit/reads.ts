@@ -39,6 +39,7 @@ const READS = {
   route: "the route of a request",
   running: "running requests",
   secrets: "saved secrets",
+  spending: "spend limits",
   settings: "settings",
   settingsFile: "the settings file",
   setup: "coding tools",

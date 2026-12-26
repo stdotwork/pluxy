@@ -25,6 +25,7 @@ import {
 import { FilterChip } from "./activityChips";
 import { RecordOff } from "./activityParts";
 import { shownNames } from "./computers";
+import { Spending } from "./spending";
 import { UsageBreakdown } from "./usageBreakdown";
 import { UsageMovers, UsagePaid, UsageWeek } from "./usageCards";
 import { UsageHistory } from "./usageHistory";
@@ -499,11 +500,13 @@ export function UsagePage() {
       ? { phase: "ready", what: "usage", data: read, loading: usage.loading, reload: usage.reload }
       : { phase: "loading", what: "usage", loading: true, reload: usage.reload };
   const head = <PageHead title={t("title")} />;
+  const spending = <Spending accounts={accounts.data?.accounts} keys={keys.data?.keys} nameOf={nameOf} />;
   if (recordingOff)
     return (
       <div class="activity usage" data-part="activity">
         {head}
         <RecordOff />
+        {spending}
       </div>
     );
   const picked = Object.values(view.picks).some(Boolean);
@@ -559,6 +562,7 @@ export function UsagePage() {
           </Phases>
         </div>
       )}
+      {shown.current && spending}
       {shown.current && (
         <UsagePrices
           unpriced={(read?.now.models ?? []).filter((g) => (g.unpriced_requests ?? 0) > 0).map((g) => g.name)}

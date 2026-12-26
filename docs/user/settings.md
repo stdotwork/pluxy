@@ -42,6 +42,8 @@ failing or a particular linked computer going offline for five minutes.
 requests per client key in the last five minutes. Both use the [recent requests](usage.md)
 pluxy still has. Missing prices and discarded requests can make those totals too low.
 
+For daily or monthly [spend limits](usage.md#spend-limits), open **Usage**. Those alerts go to the same destinations.
+
 ## Find a setting
 
 The search box at the top finds a setting by what you want, not only by its name: `dark`, `port`,

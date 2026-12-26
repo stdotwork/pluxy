@@ -30,6 +30,29 @@ In the panel, **Usage** answers who used what, when and what it cost:
 
 Amounts marked `≈` are worked out from token prices, not read from a bill.
 
+## Spend limits
+
+In **Usage**, choose **Add limit**. Select a client key to cover paid requests made with that key,
+or an API account to cover requests from every tool using it. Enter a US dollar amount and choose
+**Daily** or **Monthly**. You can set both for the same key or account.
+
+- **Warn** sends an [alert](settings.md#alerts) and lets requests continue.
+- **Stop** also leaves that account or key out of new paid requests. A subscription or another
+  eligible account can still serve them. If the limit prevents pluxy from serving a request, the
+  tool gets HTTP 429 with `spend_limit`.
+
+Choose **Save limit**. The amount starts with priced requests still in the current period’s history.
+Daily limits reset at midnight UTC and monthly limits at midnight UTC on the first of the month.
+The reset time on the page is local. Edit the limit to change the amount or switch to **Warn**.
+
+These are estimates. Only requests with a known price count. Set missing prices below and keep usage
+recording on. A stop limit pauses paid requests on this computer if you turn recording off.
+A request can finish after the limit is reached.
+
+Set a shared limit on the [home](devices.md). The home adds recorded costs from linked computers
+and sends a stop to them when it sees the limit reached. Requests still running, offline or waiting
+to sync can take you over the limit. Keep all the computers updated and check their model prices.
+
 ## What requests cost
 
 pluxy prices each request with the models.dev catalogue, refreshed once a day:
