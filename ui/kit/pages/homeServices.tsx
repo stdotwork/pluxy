@@ -88,6 +88,11 @@ function Tile(props: TileProps & { roomy: boolean }) {
           {tile.back !== undefined && <span class="ha-when">{backText(tile.back, now)}</span>}
         </span>
       )}
+      {props.windows?.checking && props.windows.state !== "reading" && (
+        <span class="ha-word" role="status">
+          {t("reading")}
+        </span>
+      )}
       <QuotaMissed
         miss={quotaMiss(props.windows)}
         now={now}

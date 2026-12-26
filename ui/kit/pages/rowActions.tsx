@@ -1,21 +1,18 @@
-import { useEffect, useId, useState } from "preact/hooks";
+import { useId } from "preact/hooks";
 import type { Account } from "../api";
 import { Button, MenuButton, type MenuItem } from "../base";
 import { Icon } from "../icons";
-import { quotaMiss, type useQuotaRead, type Windows } from "../parts/hooks";
+import type { useQuotaRead, Windows } from "../parts/hooks";
 import { offChoices } from "../parts/turnOff";
-import { accountIdentities, usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { fullTime, relativeTime } from "../time";
-import { useKit } from "../ui";
 import type { TestState } from "./accountTest";
 
 const t = strings("accounts.row", {
   check: "Check quota",
   checkFor: "Check quota for {name}",
-  checked: "Quota checked for {name}",
-  failed: "Could not check quota for {name}",
-  unavailable: "No quota reported for {name}",
+  checking: "Checking…",
+  checkingFor: "Checking quota for {name}",
   read: "Read {when}",
   checkTip: "Ask for this account’s limits without sending a test request",
   turnOff: "Turn off {name}",
@@ -100,53 +97,37 @@ export function QuotaButton(props: {
   name: string;
   actions: Pick<RowActionSet, "quota" | "readQuota">;
 }) {
-  const { toasts } = useKit();
   const {
     account,
     name,
     actions: { quota, readQuota },
   } = props;
-  const privacy = usePrivacy();
   const stamp = useId();
-  const [checked, setChecked] = useState<Windows>();
-  useEffect(() => {
-    if (!toasts || !checked || checked !== quota) return;
-    const failed = quotaMiss(checked);
-    const empty = checked.state === "none";
-    const notice = toasts.show({
-      kind: "note",
-      tone: failed ? "bad" : empty ? "info" : "good",
-      body: privacy.text(failed?.error, [...accountIdentities(account), account.id]),
-      title: t(failed ? "failed" : empty ? "unavailable" : "checked", { name }),
-    });
-    return () => toasts.dismiss(notice);
-  }, [checked, quota, name, privacy.on, toasts]);
   if (!readQuota || !quota || quota.unsupported || account.no_quota || account.disabled) return null;
   const at =
     quota.state === "read" && !quota.missed && quota.fetchedAt !== undefined
       ? new Date(quota.fetchedAt)
       : undefined;
-  const check = async () => {
-    setChecked(undefined);
-    setChecked(await readQuota(account.id));
-  };
   return (
-    <Button
-      variant="ghost"
-      size="small"
-      icon="gauge"
-      label={t("checkFor", { name })}
-      describedBy={at ? stamp : undefined}
-      title={t("checkTip")}
-      onClick={check}
-    >
-      {t("check")}
-      {at && (
-        <time id={stamp} class="al-read" dateTime={at.toISOString()} title={fullTime(at)}>
-          {t("read", { when: relativeTime(at, Date.now()) })}
-        </time>
-      )}
-    </Button>
+    <span class="refresh-action">
+      <Button
+        variant="ghost"
+        size="small"
+        icon="gauge"
+        busy={quota.checking}
+        label={t(quota.checking ? "checkingFor" : "checkFor", { name })}
+        describedBy={at ? stamp : undefined}
+        title={t("checkTip")}
+        onClick={() => readQuota(account.id)}
+      >
+        {t(quota.checking ? "checking" : "check")}
+        {at && (
+          <time id={stamp} class="al-read" dateTime={at.toISOString()} title={fullTime(at)}>
+            {t("read", { when: relativeTime(at, Date.now()) })}
+          </time>
+        )}
+      </Button>
+    </span>
   );
 }
 
