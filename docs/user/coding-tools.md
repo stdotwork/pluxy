@@ -144,9 +144,25 @@ pluxy tool show opencode
 When only part of those settings are in place, or they name another address, `pluxy tool list` shows the
 tool as `partly or elsewhere`. `pluxy tool connect` completes them.
 
-For any other client, use core's address and a client key from `pluxy key add`. pluxy serves the
-OpenAI, Anthropic and Gemini APIs; [client-api.md](../reference/client-api.md) lists the endpoints. For
-a tool on another computer, core must be [reachable from there](remote-access.md).
+### If your tool is missing from Tools
+
+Open **Tools → Another tool** in the panel. In your tool, find the settings for the AI service.
+You need a tool that lets you change the server address.
+
+1. Choose the same service in both places. For **OpenAI-compatible**, choose **OpenAI** in pluxy.
+   Copy **Base URL** into the tool, including the ending `/v1` if shown.
+2. In pluxy, enter the tool's name and choose **Make a key**. Paste the new key into the tool's
+   **API key** field. Keep it private. The key lets the tool use your accounts.
+3. If asked for a **Model**, copy the name from pluxy. This tells the tool which AI to ask.
+4. Send a message in your tool. Open **Requests** in pluxy and look for the tool's name.
+
+For example, in a Continue configuration, set `provider` to `openai` and paste those three values
+into `apiBase`, `apiKey` and `model`. Save your old settings first. When you connect by hand,
+you also need to put the old settings back by hand.
+
+From a terminal, `pluxy key add` makes a client key and `pluxy model list` shows model names.
+See the [API addresses](../reference/client-api.md). For a tool on another computer, core must
+be [reachable from there](remote-access.md).
 
 ## When core runs as a service
 

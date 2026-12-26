@@ -79,6 +79,11 @@ test("Copy puts an address and a model's name on the clipboard", async ({ page, 
   await openAnotherTool(page);
   await address(page).getByRole("button", { name: "Copy", exact: true }).click();
   await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain(core.base);
+  await page
+    .getByRole("region", { name: "Model", exact: true })
+    .getByRole("button", { name: "Copy" })
+    .click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe("alpha-model");
   await goTo(page, "Models");
   await page.getByRole("button", { name: "Copy alpha-model", exact: true }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("alpha-model");
