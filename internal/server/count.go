@@ -13,6 +13,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/resources"
 	"github.com/stdotwork/pluxy/internal/route"
+	"github.com/stdotwork/pluxy/internal/tokenest"
 	"github.com/stdotwork/pluxy/sdk/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/sdk/format/geminigenerate"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -163,7 +164,7 @@ func serveCount(w http.ResponseWriter, r *http.Request, g *Generation, f countFo
 	if ev.Type == llm.EventError {
 		if (cannot.Load() || isCannotCount(ev.Error)) && g.Config.TokenCountEstimateOn() {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write(f.reply(estimateInputTokens(req)))
+			_, _ = w.Write(f.reply(tokenest.Request(req)))
 			return
 		}
 		logFailure(r, ev.Error)

@@ -45,10 +45,10 @@ func TestEstimateInputTokens(t *testing.T) {
 			"sys\nuser\nq\nassistant\nhmm\ntoolu_1\nlook\n" + `{"a":1}` + "\nuser\ntoolu_1\nfound\ntool\nlook", 0, 0},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got := estimateText(c.req); got != c.text {
+			if got := tokenest.RequestText(c.req); got != c.text {
 				t.Errorf("text = %q, want %q", got, c.text)
 			}
-			got := estimateInputTokens(c.req)
+			got := tokenest.Request(c.req)
 			if c.est != 0 && got != c.est {
 				t.Errorf("estimate = %d, want %d (today's core: %d)", got, c.est, c.want)
 			}
@@ -61,10 +61,10 @@ func TestEstimateInputTokensIgnoresNonText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := estimateInputTokens(req), tokenest.Estimate("user"); got != want {
+	if got, want := tokenest.Request(req), tokenest.Estimate("user"); got != want {
 		t.Errorf("estimate = %d, want %d", got, want)
 	}
-	if got := estimateInputTokens(llm.Request{}); got != 0 {
+	if got := tokenest.Request(llm.Request{}); got != 0 {
 		t.Errorf("estimate of nothing = %d", got)
 	}
 }

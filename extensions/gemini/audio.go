@@ -186,10 +186,6 @@ func (r *geminiAudioReply) usage() *llm.Usage {
 	return u
 }
 
-func audioSpeech(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
-	return audioSpeechTo(ctx, call, out)
-}
-
 func audioSpeechTo(ctx context.Context, call sdk.Call, out sender) (err error) {
 	req, err := readSpeechRequest(call.Request)
 	if err != nil {
@@ -244,10 +240,6 @@ func audioSpeechTo(ctx context.Context, call sdk.Call, out sender) (err error) {
 		return err
 	}
 	return send.Finish(llm.Finish{Reason: llm.FinishStop}, reply.usage())
-}
-
-func audioTranscriptions(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
-	return audioTranscriptionsTo(ctx, call, out)
 }
 
 func audioTranscriptionsTo(ctx context.Context, call sdk.Call, out sender) (err error) {

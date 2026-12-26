@@ -31,14 +31,6 @@ type vertexPredictEmbedRequest struct {
 	Parameters *vertexEmbedParams           `json:"parameters,omitempty"`
 }
 
-func geminiEmbedContent(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
-	return geminiEmbedTo(ctx, call, out, llm.FormatGeminiEmbedContent)
-}
-
-func geminiBatchEmbedContents(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
-	return geminiEmbedTo(ctx, call, out, llm.FormatGeminiBatchEmbedContents)
-}
-
 func geminiEmbedTo(ctx context.Context, call sdk.Call, out sender, format string) (err error) {
 	if call.Request.Options.ThinkingSuffix != "" {
 		return badEmbeddingRequest("a thinking suffix on the model name is not supported for embeddings")

@@ -98,10 +98,6 @@ func vertexPredictBatchSize(model string) int {
 	return maxVertexPredictBatch
 }
 
-func embeddings(ctx context.Context, call sdk.Call, out *sdk.Stream) error {
-	return embeddingsTo(ctx, call, out)
-}
-
 func embeddingsTo(ctx context.Context, call sdk.Call, out sender) (err error) {
 	req, err := readEmbeddingsRequest(call.Request)
 	if err != nil {

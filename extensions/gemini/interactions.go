@@ -26,19 +26,17 @@ func endpoint(ctx context.Context, call sdk.Call, out *sdk.Stream) (err error) {
 	}
 	switch format {
 	case llm.FormatOpenAIEmbeddings:
-		return embeddings(ctx, call, out)
-	case llm.FormatGeminiEmbedContent:
-		return geminiEmbedContent(ctx, call, out)
-	case llm.FormatGeminiBatchEmbedContents:
-		return geminiBatchEmbedContents(ctx, call, out)
+		return embeddingsTo(ctx, call, out)
+	case llm.FormatGeminiEmbedContent, llm.FormatGeminiBatchEmbedContents:
+		return geminiEmbedTo(ctx, call, out, format)
 	case llm.FormatOpenAIImagesGenerations, llm.FormatOpenAIImagesEdits:
 		return images(ctx, call, out)
 	case llm.FormatOpenAIAudioSpeech:
-		return audioSpeech(ctx, call, out)
+		return audioSpeechTo(ctx, call, out)
 	case llm.FormatOpenAIAudioTranscriptions, llm.FormatOpenAIAudioTranslations:
-		return audioTranscriptions(ctx, call, out)
+		return audioTranscriptionsTo(ctx, call, out)
 	case llm.FormatOpenAIResponsesCompact:
-		return compact(ctx, call, out)
+		return compactTo(ctx, call, out)
 	case llm.FormatGeminiREST:
 		return geminiREST(ctx, call, out)
 	case llm.FormatGeminiInteractions:

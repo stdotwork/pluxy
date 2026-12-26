@@ -17,6 +17,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/resources"
 	"github.com/stdotwork/pluxy/internal/route"
+	"github.com/stdotwork/pluxy/internal/tokenest"
 	"github.com/stdotwork/pluxy/sdk/format/geminigenerate"
 	"github.com/stdotwork/pluxy/sdk/format/openaichat"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
@@ -92,7 +93,7 @@ var inputTokensEndpoint = endpoint{
 		if err != nil {
 			return nil, asLLMError(err)
 		}
-		n := estimateInputTokens(req)
+		n := tokenest.Request(req)
 		reply, err := json.Marshal(map[string]any{
 			"object":       "response.input_tokens",
 			"input_tokens": n,
