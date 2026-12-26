@@ -449,7 +449,7 @@ func (f clientFormat) writeError(w http.ResponseWriter, e *llm.Error) int {
 		for _, h := range headers {
 			w.Header().Set(h[0], h[1])
 		}
-	case e == errClientKey || e.ProviderCode == KeyEndedCode:
+	case e == errClientKey || e.ProviderCode == KeyEndedCode || e.ProviderCode == route.AccountSignedOut:
 		w.Header().Set("X-Should-Retry", "false")
 	case retry != nil:
 		for k, v := range retry {

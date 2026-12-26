@@ -559,7 +559,7 @@ test("failureWord names every code core sends, from a code alone and from a requ
     quota: "Limit used up",
     rate_limit: "Rate limited",
     auth: "Sign-in refused",
-    permission: "Sign-in refused",
+    permission: "Account refused",
     account_closed: "Account closed",
     upstream: "Provider error",
     unavailable: "Provider unavailable",

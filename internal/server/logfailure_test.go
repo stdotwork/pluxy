@@ -96,7 +96,7 @@ func TestFailureLineSaysWhatRoutingDid(t *testing.T) {
 				}
 			}
 			if !strings.HasPrefix(line[strings.Index(line, "POST"):], "POST /v1/chat/completions") ||
-				!strings.Contains(line, "]: auth: SECRET-UPSTREAM auth words model=gpt-x tried=[") {
+				!strings.Contains(line, "]: auth: The provider refused the sign-in or key that pluxy has for account "+pub("beta")+" (openai). Sign in to it again or enter a new key in pluxy; your tool's own key is fine. The provider said: SECRET-UPSTREAM auth words model=gpt-x tried=[") {
 				t.Errorf("log line does not keep its prefix and message before the summary:\n%s", line)
 			}
 			if strings.Contains(out.String(), "rate words") || strings.Contains(out.String(), "SECRET-RAW") {

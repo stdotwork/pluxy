@@ -28,6 +28,8 @@ func statusError(status int, header http.Header, raw []byte, model, format strin
 				e.Code, e.Scope, e.Retryable, e.Status = llm.CodeUnavailable, llm.ScopeEndpoint, true, http.StatusServiceUnavailable
 				e.Message = cloudflareChallengeMessage
 				e.RetryAfterMS = sdk.RetryAfter(header.Get("Retry-After"), time.Now())
+			case status == http.StatusTooManyRequests && e.Code == llm.CodeQuota && model != "":
+				e.Scope = llm.ScopeModel
 			case status == http.StatusForbidden && flaggedRequest(raw, e.Message):
 				e.Code, e.Scope, e.Retryable = llm.CodeInvalidRequest, llm.ScopeRequest, false
 			}

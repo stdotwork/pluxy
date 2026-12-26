@@ -192,7 +192,7 @@ func TestStatusError(t *testing.T) {
 			name: "429 insufficient_quota", status: 429, header: retryAfter(" 12 "),
 			body: `{"error":{"message":"You exceeded your current quota","type":"insufficient_quota","code":"insufficient_quota"}}`,
 			opts: StatusOptions{Model: "gpt-6.1-sol"},
-			want: want{code: llm.CodeQuota, scope: llm.ScopeModel, provider: "insufficient_quota", message: "You exceeded your current quota", status: 429, retryable: true, retryAfterMS: 12000, raw: true},
+			want: want{code: llm.CodeQuota, scope: llm.ScopeCredential, provider: "insufficient_quota", message: "You exceeded your current quota", status: 429, retryable: true, retryAfterMS: 12000, raw: true},
 		},
 		{
 			name: "429 without a model is credential-wide", status: 429,
@@ -252,7 +252,7 @@ func TestStatusError(t *testing.T) {
 			name: "429 insufficient_quota code beats a rate limit sentence", status: 429,
 			body: `{"error":{"message":"Rate limit reached","code":"insufficient_quota"}}`,
 			opts: StatusOptions{Model: "m"},
-			want: want{code: llm.CodeQuota, scope: llm.ScopeModel, provider: "insufficient_quota", message: "Rate limit reached", status: 429, retryable: true, raw: true},
+			want: want{code: llm.CodeQuota, scope: llm.ScopeCredential, provider: "insufficient_quota", message: "Rate limit reached", status: 429, retryable: true, raw: true},
 		},
 		{
 			name: "402 is the account's", status: 402,
@@ -290,7 +290,7 @@ func TestStatusError(t *testing.T) {
 			},
 			body: `{"error":{"message":"You exceeded your current quota","code":"insufficient_quota"}}`,
 			opts: StatusOptions{Model: "gpt-4o"},
-			want: want{code: llm.CodeQuota, scope: llm.ScopeModel, provider: "insufficient_quota", message: "You exceeded your current quota", status: 429, retryable: true, raw: true},
+			want: want{code: llm.CodeQuota, scope: llm.ScopeCredential, provider: "insufficient_quota", message: "You exceeded your current quota", status: 429, retryable: true, raw: true},
 		},
 		{
 			name: "503 ignores rate-limit reset headers", status: 503,

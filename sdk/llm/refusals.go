@@ -56,6 +56,32 @@ var refusals = []struct {
 		phrases:  []string{"model is not supported when using codex with a chatgpt account"},
 	},
 	{
+		Refusal:  Refusal{NamedError{CodePermission, ScopeModel, http.StatusForbidden}, true},
+		statuses: []int{http.StatusBadRequest, http.StatusForbidden},
+		phrases:  []string{"workspace must have data retention enabled"},
+	},
+	{
+		Refusal:  Refusal{NamedError{CodeUnsupported, ScopeCredential, http.StatusForbidden}, true},
+		statuses: []int{http.StatusBadRequest, http.StatusForbidden},
+		phrases:  []string{"must be verified to stream this model"},
+	},
+	{
+		Refusal:  Refusal{NamedError{CodePermission, ScopeCredential, http.StatusForbidden}, true},
+		statuses: []int{http.StatusBadRequest, http.StatusForbidden},
+		phrases:  []string{"user location is not supported"},
+	},
+	{
+		Refusal:  Refusal{NamedError{CodeAuth, ScopeCredential, http.StatusUnauthorized}, true},
+		statuses: []int{http.StatusBadRequest},
+		phrases:  []string{"incorrect api key provided"},
+	},
+	{
+		Refusal:  Refusal{NamedError{CodeQuota, ScopeCredential, http.StatusTooManyRequests}, true},
+		codes:    []string{"insufficient_quota", "billing_hard_limit_reached"},
+		statuses: []int{http.StatusPaymentRequired, http.StatusTooManyRequests},
+		phrases:  []string{"prepayment credits are depleted", "used all available credits or reached its monthly spending limit"},
+	},
+	{
 		Refusal: Refusal{NamedError{CodeInvalidRequest, ScopeRequest, http.StatusForbidden}, false},
 		codes: []string{
 			"content_policy_violation",

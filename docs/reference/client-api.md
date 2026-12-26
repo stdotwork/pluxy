@@ -118,6 +118,8 @@ account](../user/accounts.md#who-may-use-an-account)). It never holds an upstrea
 | Every account is out of quota until a known reset | `resets_at` (Unix seconds) and `reset_seconds` in the error. When the reset is over 5 minutes away: 429, `X-Should-Retry: false`, code `model_cooldown`, type `usage_limit_reached` (`rate_limit_error` for Anthropic clients). Gemini clients get Google's own shape: code 429, status `RESOURCE_EXHAUSTED` and a `RetryInfo` detail, which makes Gemini CLI stop at once |
 | The same, with `routing.quota_response_mode=retryable` | A plain 429 with `Retry-After` and `X-Should-Retry: true` |
 | Every account waits, and the first to come back waits because the provider failed (a 5xx, a timeout, no connection) | 503 `model_cooldown` with `Retry-After`; the message ends with the last error |
+| The provider refused the account's own key or sign-in | 503 `account_signed_out` with `X-Should-Retry: false`. The message names the account and says the tool's own key is fine |
+| Every account has run out of credit | 429 `model_cooldown`; the message holds what the provider said |
 | The provider is paused after repeated failures | 503 `provider_paused` with `Retry-After` |
 
 With a usage-limit reply, Codex clients also get `X-Codex-*` limit headers and Anthropic clients

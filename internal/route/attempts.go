@@ -19,7 +19,11 @@ func (c *call) attempts() llm.Event {
 	if len(c.capable) == 0 {
 		return errorEvent(c.noTarget(accounts))
 	}
-	return newSearch(c).run()
+	ev := newSearch(c).run()
+	if ev.Type == llm.EventError && credentialRefused(ev.Error) && len(c.tried) > 0 {
+		return errorEvent(c.keyRefused(ev.Error))
+	}
+	return ev
 }
 
 func (c *call) findTargets(accounts []*Account) *llm.Event {

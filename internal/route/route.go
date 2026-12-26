@@ -1181,6 +1181,10 @@ func credentialRefused(e *llm.Error) bool {
 	return e != nil && e.Code == llm.CodeAuth && (e.Scope == "" || e.Scope == llm.ScopeCredential)
 }
 
+func outOfCredit(e *llm.Error) bool {
+	return e != nil && e.Code == llm.CodeQuota && (e.Scope == llm.ScopeCredential || e.ProviderCode == "insufficient_quota") && e.RetryAfterMS == 0 && e.Message != "" && e.ProviderCode != providerPaidUsage
+}
+
 func coolingError(model string, wait time.Duration, reason *llm.Error) *llm.Error {
 	if reason != nil && reason.ProviderCode == ProviderPaused {
 		paused := *reason
@@ -1188,6 +1192,11 @@ func coolingError(model string, wait time.Duration, reason *llm.Error) *llm.Erro
 	}
 	if wait <= 0 {
 		wait = time.Second
+	}
+	if outOfCredit(reason) {
+		return &llm.Error{Code: llm.CodeQuota, Status: http.StatusTooManyRequests, ProviderCode: "model_cooldown",
+			Message:      fmt.Sprintf("every account for model %q has run out of credit. The provider said: %s", model, reason.Message),
+			RetryAfterMS: (wait + time.Millisecond - 1).Milliseconds()}
 	}
 	what := "is cooling down"
 	if reason != nil && reason.ProviderCode == providerPaidUsage {
@@ -1413,6 +1422,16 @@ func WaitingForHomeError(msg string) *llm.Error {
 		ProviderCode: providerWaitingForHome, Message: msg, RetryAfterMS: waitingForHomeRetry.Milliseconds()}
 }
 
+func (c *call) keyRefused(e *llm.Error) *llm.Error {
+	last, out := c.tried[len(c.tried)-1], *e
+	out.Raw, out.Status, out.ProviderCode = nil, http.StatusServiceUnavailable, AccountSignedOut
+	out.Message = fmt.Sprintf("The provider refused the sign-in or key that pluxy has for account %s (%s). Sign in to it again or enter a new key in pluxy; your tool's own key is fine. The provider said: %s",
+		last.Account, last.Provider, e.Message)
+	return &out
+}
+
+const AccountSignedOut = "account_signed_out"
+
 func signedOutError(model, pin string, retry, now time.Time) *llm.Error {
 	msg := noAccountServes(model, pin) + ": its provider refused the sign-in or key of every account that serves it"
 	if pin != "" {
@@ -1422,7 +1441,7 @@ func signedOutError(model, pin string, retry, now time.Time) *llm.Error {
 	if left := TimeLeft(retry, now); left > 0 {
 		msg += fmt.Sprintf(" (pluxy tries again in %s)", llm.WholeSeconds(left))
 	}
-	return &llm.Error{Code: llm.CodeUnavailable, Status: http.StatusServiceUnavailable, ProviderCode: "account_signed_out", Message: msg}
+	return &llm.Error{Code: llm.CodeUnavailable, Status: http.StatusServiceUnavailable, ProviderCode: AccountSignedOut, Message: msg}
 }
 
 func (c *call) noAccountEvent(last *llm.Error) llm.Event {

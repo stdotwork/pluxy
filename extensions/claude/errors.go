@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -36,7 +37,13 @@ func statusOptions(status int, model string, modelLevelCooling bool) sdk.StatusO
 			if e.Code == llm.CodeNotFound {
 				e.Retryable = sdk.NamesModel(e.Message, model)
 			}
+			if says := whatToDo(status, e); says != "" {
+				defer func() { e.Message = strings.TrimSpace(strings.TrimSuffix(e.Message, "Overloaded") + " " + says) }()
+			}
 			switch {
+			case spendLimitReached(e.Message):
+				e.Code, e.Scope, e.Retryable = llm.CodeQuota, llm.ScopeCredential, true
+				e.RetryAfterMS, e.QuotaWindowMinutes = regainsAccess(e.Message, time.Now()), monthMinutes
 			case cloudflareChallenge(status, body.Header, body.Raw):
 				e.Code, e.Scope, e.Retryable, e.Status = llm.CodeUnavailable, llm.ScopeCredential, true, http.StatusServiceUnavailable
 				e.Message, e.RetryAfterMS = cloudflareChallengeMessage, 0
@@ -111,6 +118,43 @@ func cloudflareChallenge(status int, h http.Header, body []byte) bool {
 
 func creditBalanceTooLow(status int, msg string) bool {
 	return status == http.StatusBadRequest && strings.HasPrefix(strings.ToLower(strings.TrimSpace(msg)), "your credit balance is too low")
+}
+
+const monthMinutes = 31 * 24 * 60
+
+func spendLimitReached(msg string) bool {
+	msg = strings.ToLower(msg)
+	return strings.HasPrefix(msg, "you have reached your ") && strings.Contains(msg, "api usage limits")
+}
+
+var regainAt = regexp.MustCompile(`regain access on (\d{4}-\d{2}-\d{2}) at (\d{2}:\d{2}) UTC`)
+
+func regainsAccess(msg string, now time.Time) int64 {
+	m := regainAt.FindStringSubmatch(msg)
+	if m == nil {
+		return 0
+	}
+	at, err := time.Parse("2006-01-02 15:04", m[1]+" "+m[2])
+	if err != nil {
+		return 0
+	}
+	return max(at.Sub(now), 0).Milliseconds()
+}
+
+func whatToDo(status int, e *llm.Error) string {
+	switch {
+	case spendLimitReached(e.Message):
+		return "To go on sooner, raise the limit in the Claude Console, or use another account."
+	case e.Code == llm.CodePermission && strings.Contains(e.Message, "must have data retention enabled"):
+		return "Turn it on in the Claude Console, or pick a model that does not need it, such as claude-opus-5-5."
+	case status == http.StatusPaymentRequired:
+		return "Check the payment details in the Claude Console."
+	case status == http.StatusForbidden && e.Message == "Request not allowed":
+		return "Anthropic may not serve the country or network pluxy connects from."
+	case e.ProviderCode == "overloaded_error" && e.Message == "Overloaded":
+		return "Anthropic is overloaded right now. Try again in a moment, or use another model."
+	}
+	return ""
 }
 
 func anthropicErrorType(raw []byte) string {

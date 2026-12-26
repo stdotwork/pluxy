@@ -152,7 +152,7 @@ func TestCountTokensEstimateKeepsRealErrors(t *testing.T) {
 		want int
 	}{
 		{"an upstream refusal", llm.Error{Code: llm.CodeInvalidRequest, Status: 400, Scope: llm.ScopeRequest, Message: "messages: Input should be a valid list"}, http.StatusBadRequest},
-		{"a rejected key", llm.Error{Code: llm.CodeAuth, Status: 401, Scope: llm.ScopeCredential, Message: "invalid x-api-key"}, http.StatusUnauthorized},
+		{"a rejected key", llm.Error{Code: llm.CodeAuth, Status: 401, Scope: llm.ScopeCredential, Message: "invalid x-api-key"}, http.StatusServiceUnavailable},
 		{"a rate limit", llm.Error{Code: llm.CodeRateLimit, Status: 429, Scope: llm.ScopeCredential, Message: "slow down"}, http.StatusTooManyRequests},
 		{"a request an extension refuses", llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeRequest, Message: "cannot carry an item"}, http.StatusBadRequest},
 	} {

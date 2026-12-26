@@ -59,9 +59,10 @@ const failed = (error_code: string, extra: Partial<UsageEvent> = {}): UsageEvent
 });
 
 test("failure reasons group error codes the way their words do, and count each group", () => {
-  expect(failureGroupOf("permission")).toBe("auth");
+  expect(failureGroupOf("permission")).toBe("refused");
   expect(failureGroupOf("toString")).toBeUndefined();
-  expect(failureGroupCodes("auth")).toEqual(["auth", "permission"]);
+  expect(failureGroupCodes("auth")).toEqual(["auth"]);
+  expect(failureGroupCodes("refused")).toEqual(["permission"]);
   expect(failureReason(failed("auth"))).toBe("keyRefused");
   expect(failureReason(failed("auth", { account: "a" }))).toBe("auth");
   expect(failureWord(failed("upstream", { status: 529, account: "a" }))).toBe("Overloaded");

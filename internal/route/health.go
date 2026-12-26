@@ -218,6 +218,9 @@ func blockWhy(b *block, k scopeKey, i int) string {
 		switch blockKinds[i] {
 		case blockQuota:
 			why = "usage window used up"
+			if outOfCredit(b.reason) {
+				why = strings.TrimSpace(b.reason.Message)
+			}
 		case blockRateLimit:
 			why = "rate limited"
 		default:

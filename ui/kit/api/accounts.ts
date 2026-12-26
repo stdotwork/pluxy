@@ -7,6 +7,7 @@ export interface AccountError {
   message: string;
   status?: number;
   provider_code?: string;
+  scope?: string;
 }
 
 export interface Account {

@@ -64,6 +64,10 @@ const t = strings("parts.status", {
   closedBy: "{provider} closed or suspended it.",
   heldBy: "{provider} put it on hold. Appeal it with {provider}, then sign in again.",
   refusedBy: "{provider} refused the account.",
+  refusedLast: "{provider} refused its last request: {said}",
+  saidWhy: "It said: {said}",
+  outOfCredit: "{provider} says: {said}",
+  noCredit: "Out of credit",
   refusedTimes: "It was refused {count} times in a row.",
   checksAgainAt: "pluxy checks again {clock}.",
   triesAgainAt: "pluxy tries it again {clock}.",
@@ -212,6 +216,15 @@ const join = (...parts: (string | undefined)[]) => parts.filter(Boolean).join(" 
 function refusedTimes(a: Account): string | undefined {
   const count = a.health?.failures?.count ?? 0;
   return count > 1 ? t("refusedTimes", { count }) : undefined;
+}
+
+const sentence = (said: string) => (/[.!?…]$/.test(said) ? said : `${said}.`);
+
+function outOfCredit(a: Account): string | undefined {
+  const e = a.last_error;
+  return a.health?.source === "backoff" && e?.code === "quota" && e.scope === "credential" && e.message
+    ? sentence(e.message)
+    : undefined;
 }
 
 function usedUpWindow(limits: readonly QuotaLimit[] | undefined): QuotaLimit | undefined {
@@ -444,12 +457,14 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
           primary: false,
         });
       const next = ms(a.health?.next_check);
+      const said = a.health?.failures?.said;
       const closedByProvider = (a.health?.failures?.code ?? "account_closed") === "account_closed";
       return make(
         "closed",
         t(closedByProvider ? "closed" : "refused"),
         join(
           t(closedByProvider ? "closedBy" : "refusedBy", { provider }),
+          said && t("saidWhy", { said: sentence(said) }),
           refusedTimes(a),
           next !== undefined && next > now
             ? t("checksAgainAt", { clock: clockAt(next, now) })
@@ -492,6 +507,15 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
       c.until,
     );
   }
+
+  const credit = c.kind === "exhausted" ? outOfCredit(a) : undefined;
+  if (credit)
+    return make("exhausted", t("noCredit"), t("outOfCredit", { provider, said: credit }), {
+      kind: "run",
+      label: t("tryNow"),
+      run: "clearCooldown",
+      primary: false,
+    });
 
   if (c.kind === "exhausted") {
     const w = usedUpWindow(limits);
@@ -568,5 +592,6 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
       until,
     );
   }
-  return make("serving", t("serving"));
+  const said = a.health?.failures?.said;
+  return make("serving", t("serving"), said && t("refusedLast", { provider, said: sentence(said) }));
 }
