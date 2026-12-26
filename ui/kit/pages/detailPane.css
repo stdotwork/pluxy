@@ -232,11 +232,26 @@
     font-size: var(--px-font-size-small);
   }
 
+  .dpane-list > .dpane-flow {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+
+  .dpane-flow .dpane-links {
+    align-items: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .dpane-flow .dpane-links a,
   .dpane-user {
-    display: grid;
-    flex: 1;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 3px calc(var(--s) * 2);
+    min-height: 32px;
+  }
+
+  .dpane-user {
+    display: flex;
+    align-items: center;
+    flex: 1 1 6em;
+    gap: var(--s);
     min-width: 0;
     padding: var(--s) 0;
     border: 0;
@@ -245,6 +260,10 @@
     font: inherit;
     text-align: start;
     cursor: pointer;
+  }
+
+  .dpane-user .dpane-main {
+    flex: 0 1 auto;
   }
 
   .dpane-user:hover .dpane-main {
@@ -258,7 +277,7 @@
   }
 
   .dpane-bar {
-    grid-column: 1 / -1;
+    flex-basis: 100%;
     height: 4px;
     overflow: hidden;
     border-radius: 2px;

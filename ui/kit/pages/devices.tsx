@@ -497,7 +497,17 @@ function Picked(props: {
   const close = () => props.onPick(undefined);
   const provider = pickedProvider(props.pick);
   const node = network.providers.find((n) => n.id === provider);
-  if (node) return <ProviderPanel node={node} network={network} pick={props.onPick} close={close} />;
+  if (node)
+    return (
+      <ProviderPanel
+        node={node}
+        network={network}
+        since={props.since}
+        hereFilter={view.link.core_id}
+        pick={props.onPick}
+        close={close}
+      />
+    );
   const computer = network.computers.find((c) => c.id === props.pick);
   if (!computer) return null;
   if (computer.id === HOME)

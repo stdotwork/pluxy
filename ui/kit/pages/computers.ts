@@ -247,6 +247,7 @@ function providerNodes(input: NetworkInput, computers: readonly Computer[]): Pro
 }
 
 export interface Flow {
+  failed: number;
   provider: string;
   requests: number;
   running: ComputerRequest[];
@@ -255,11 +256,16 @@ export interface Flow {
 export function flowsOf(c: Pick<Computer, "traffic">): Flow[] {
   const flows = new Map<string, Flow>();
   const at = (provider: string) => {
-    const known = flows.get(provider) ?? { provider, requests: 0, running: [] };
+    const known = flows.get(provider) ?? { provider, requests: 0, failed: 0, running: [] };
     flows.set(provider, known);
     return known;
   };
-  for (const u of c.traffic?.uses ?? []) if (u.provider) at(u.provider).requests += u.requests;
+  for (const u of c.traffic?.uses ?? []) {
+    if (!u.provider) continue;
+    const flow = at(u.provider);
+    flow.requests += u.requests;
+    flow.failed += u.failed ?? 0;
+  }
   for (const r of c.traffic?.running ?? []) if (r.provider) at(r.provider).running.push(r);
   return [...flows.values()];
 }

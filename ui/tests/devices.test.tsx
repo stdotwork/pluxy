@@ -170,6 +170,7 @@ function world(opts: {
   nearby?: HomesNearby | (() => Promise<Reply<HomesNearby>>);
   hash?: string;
   traffic?: ComputersTraffic;
+  recording?: boolean;
   taken?: string;
   limitKeys?: LentKey[];
   tailscale?: NetworkMethod;
@@ -235,7 +236,11 @@ function world(opts: {
       if (method === "GET" && path === "/network" && opts.tailscale)
         return reply<T>(200, { methods: [opts.tailscale] });
       if (method === "GET" && path === "/settings")
-        return reply<T>(200, { listen: "127.0.0.1:7589", hash: "h1" });
+        return reply<T>(200, {
+          listen: "127.0.0.1:7589",
+          hash: "h1",
+          usage: { enabled: opts.recording ?? true },
+        });
       if (method === "PATCH" && path === "/settings") {
         if (opts.listensLater) return reply<T>(200, { listen_after_restart: "0.0.0.0:7589" });
         state.devices = { ...state.devices, ...standalone(), why: undefined };
@@ -2133,6 +2138,41 @@ test("a provider's details list who used it, and which accounts stay on your hom
   expect(pane(m.root).textContent).toContain("Work CodexStays here: it needs a new sign-in here");
 });
 
+const requestLinks = (root: FakeNode) =>
+  all(pane(root), "a").filter((a) => attr(a, "href")?.startsWith("#/requests?"));
+
+test("a provider links to the computer's requests and failures since the start of the chart", async () => {
+  const w = world({
+    devices: home(laptop),
+    traffic: dayOf(
+      trafficOf({
+        uses: [
+          { provider: "pluxy/codex", key_id: "k1", requests: 8, failed: 1 },
+          { provider: "pluxy/codex", key_id: "k2", requests: 12, failed: 2 },
+          { provider: "pluxy/claude", requests: 10, failed: 4 },
+        ],
+      }),
+    ),
+  });
+  const m = await w.mount();
+  await w.click(nodeOf(m.root, "provider:pluxy/codex"));
+  const scope = `provider=pluxy%2Fcodex&device=${laptop.id}&since=${encodeURIComponent(EARLIER)}`;
+  expect(requestLinks(m.root).map((a) => [a.textContent, attr(a, "href")])).toEqual([
+    ["20 requests", `#/requests?${scope}`],
+    ["3 failed", `#/requests?failed=1&${scope}`],
+  ]);
+  await w.click(button(pane(m.root), laptop.name));
+  expect(location.hash).toBe(`#/devices/${laptop.id}`);
+});
+
+test("a provider keeps its counts without request links while recording is off", async () => {
+  const w = world({ devices: home(laptop), traffic: dayOf(trafficOf()), recording: false });
+  const m = await w.mount();
+  await w.click(nodeOf(m.root, "provider:pluxy/codex"));
+  expect(pane(m.root).textContent).toContain("20 requests");
+  expect(requestLinks(m.root)).toEqual([]);
+});
+
 test("keys the removed computer was lent are listed to replace", async () => {
   const w = world({
     devices: home(laptop),
@@ -2310,6 +2350,27 @@ const told = (more: Partial<HomeComputers> = {}): HomeComputers => ({
   hours: 24,
   computers: [{ ...attic, id: server.core_id, name: "server", home: true, traffic: trafficOf() }, attic],
   ...more,
+});
+
+test("only this computer's provider counts open Requests when home reports the others", async () => {
+  const w = world({
+    devices: standalone(),
+    link: linked,
+    siblings: told(),
+    traffic: { ...dayOf(), computers: [trafficOf({ computer: "" })] },
+  });
+  const m = await w.mountTree(
+    <PrivacyContext.Provider value={privacyMasks(true)}>
+      <DevicesPage />
+    </PrivacyContext.Provider>,
+  );
+  await w.click(nodeOf(m.root, "provider:pluxy/codex"));
+  const links = requestLinks(m.root);
+  expect(links.map((a) => attr(a, "href"))).toEqual([
+    `#/requests?provider=pluxy%2Fcodex&device=${linked.core_id}&since=${encodeURIComponent(EARLIER)}`,
+  ]);
+  expect(links.map((a) => attr(a, "aria-label"))).toEqual(["20 requests from l***p to ChatGPT (Codex)"]);
+  expect(pane(m.root).textContent).toContain("7 requests");
 });
 
 test("a linked computer sees its siblings with their traffic, and can change nothing on them", async () => {

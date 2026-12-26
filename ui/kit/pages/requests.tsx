@@ -81,6 +81,8 @@ import {
 } from "./requestsVisit";
 import { pageTitle } from "./titles";
 import { ToolMark } from "./toolMark";
+import { useLocalComputer } from "./usageComputers";
+import { restName } from "./usageNames";
 import { useRunningElsewhere } from "./useComputers";
 
 const t = strings("requests", {
@@ -201,6 +203,7 @@ export function RequestsPage() {
   const devices = useLoad("devices", api.devices);
   useCoreEvents([DEVICES_CHANGED], devices.reload);
   const linked = shownNames(devices.phase === "ready" ? (devices.data?.devices ?? []) : [], p);
+  const here = useLocalComputer(!!filters.device && !linked.has(filters.device));
   const keys = useLoad("keys", api.clientKeys);
   const packages = useLoad("packages", api.packages);
   const settings = useLoad("settings", api.coreSettings);
@@ -404,10 +407,10 @@ export function RequestsPage() {
     if (!event) return;
     if (
       everyFailed &&
-      matchesFilters(event, coreFilters({ ...filters, reason: undefined }, accounts.data?.accounts))
+      matchesFilters(event, coreFilters({ ...filters, reason: undefined }, accounts.data?.accounts), here)
     )
       setFailedSeen((s) => (s?.key === everyFailed ? { ...s, events: withNewer(s.events, [event]) } : s));
-    if (!matchesFilters(event, coreFilter())) return;
+    if (!matchesFilters(event, coreFilter(), here)) return;
     arrived.current?.push(event);
     const free = inView.measure() && open === undefined;
     setList((l) => {
@@ -648,6 +651,7 @@ export function RequestsPage() {
   const deviceOptions = (summary.data?.devices ?? [])
     .map((d) => ({ value: d.name, label: deviceNames.get(d.name) ?? d.name }))
     .sort((a, b) => a.label.localeCompare(b.label));
+  if (here && filters.device === here) deviceOptions.unshift({ value: here, label: restName("device") });
   const counted = (options: FilterOption[], groups: UsageGroup[] | undefined, idsOf = (id: string) => [id]) =>
     options.map((o) => {
       const ids = idsOf(o.value);
@@ -989,7 +993,9 @@ export function RequestsPage() {
       {wasSaved && p.on && <Notice tone="muted">{t("hidden")}</Notice>}
       <Running names={names} />
       {!recordOff && (
-        <Kept by={[visit, p, accounts.data, keys.data, summary.data, !!shown && shown.rows.length === 0]}>
+        <Kept
+          by={[visit, p, accounts.data, keys.data, summary.data, here, !!shown && shown.rows.length === 0]}
+        >
           {() => (
             <div class="activity-toolbar">
               <div class="activity-filters" data-part="activity-filters">

@@ -46,14 +46,17 @@ function inWindow(e: UsageEvent, f: UsageFilters): boolean {
   );
 }
 
-export function matchesFilters(e: UsageEvent, f: UsageFilters): boolean {
+export function matchesFilters(e: UsageEvent, f: UsageFilters, here?: string): boolean {
   return (
     inWindow(e, f) &&
     (!f.model || e.model === f.model) &&
     (!f.provider || e.provider === f.provider) &&
     (!f.account || e.account === f.account) &&
     (!f.key_id || e.key_id === f.key_id) &&
-    (!f.device || (!!e.device && (e.device === f.device || e.device_name === f.device))) &&
+    (!f.device ||
+      (f.device === here
+        ? !e.device
+        : !!e.device && (e.device === f.device || e.device_name === f.device))) &&
     (!f.failed || String(e.failed) === f.failed) &&
     (!f.min_wait_ms || (e.ttft_ms ?? e.latency_ms) >= Number(f.min_wait_ms)) &&
     (!f.error_code || (!!e.error_code && f.error_code.split(",").includes(e.error_code)))

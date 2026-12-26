@@ -102,6 +102,21 @@ test("Requests reads the key names and settings again on a change, and when its 
   expect(followed()).toEqual(FOLLOWED);
 });
 
+test("a local computer filter names this computer and keeps following only its requests", async () => {
+  const here = "c".repeat(32);
+  location.hash = `#/requests?device=${here}&provider=test%2Flocal`;
+  const page = await mountWith(<RequestsPage />, (path) =>
+    path === "/link" ? ok({ core_id: here, state: "none", name: "server" }) : requestsAnswer(path),
+  );
+  expect(page.root.textContent).toContain("This computer");
+  expect(page.root.textContent).not.toContain(here);
+  const next = { ...finished, provider: "test/local" };
+  await page.hear("request.finished", { ...next, seq: 8, model: "elsewhere", device: "d" });
+  await page.hear("request.finished", { ...next, seq: 9, model: "local-model" });
+  expect(page.root.textContent).toContain("local-model");
+  expect(page.root.textContent).not.toContain("elsewhere");
+});
+
 test("a setting changed during the first read shows once the stream opens, whatever the first read says", async () => {
   location.hash = "#/requests?seq=7";
   const old = Promise.withResolvers<Answer>();

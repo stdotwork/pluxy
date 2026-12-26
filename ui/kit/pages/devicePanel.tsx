@@ -8,9 +8,18 @@ import { accountHref, ProviderMark, providerColour, providerName } from "../part
 import { usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
 import { clockText } from "../time";
-import { ConfirmButton, Facts, Notice, Time, useKit } from "../ui";
+import { ConfirmButton, Facts, Notice, Time, useCoreEvents, useKit, useLoad } from "../ui";
+import { requestsHref } from "./activity";
 import { CommandLine } from "./commandLine";
-import { type Computer, flowsOf, isOwnRow, type Network, type ProviderNode, toolsOf } from "./computers";
+import {
+  type Computer,
+  type Flow,
+  flowsOf,
+  isOwnRow,
+  type Network,
+  type ProviderNode,
+  toolsOf,
+} from "./computers";
 import { Panel, Section } from "./detailPane";
 import { AccountChoice, AccountName, accessTitle } from "./deviceAccess";
 import { DeviceHealth } from "./deviceHealth";
@@ -76,6 +85,8 @@ const t = strings("devicePanel", {
   alone: "Your tools on this computer send their requests through this pluxy.",
   openAccounts: "Open Accounts",
   usedBy: "Used by",
+  fromTo: "{total} from {computer} to {provider}",
+  failedRequests: { one: "{count} failed request", other: "{count} failed requests" },
   notUsed: "Not used in the last 24 hours.",
   yours: "Accounts",
   noOwn: "No account here uses it now.",
@@ -489,11 +500,16 @@ export function ComputerPanel(props: {
 
 export function ProviderPanel(props: {
   node: ProviderNode;
+  since?: string;
+  hereFilter: string;
   network: Network;
   pick: (id: string) => void;
   close: () => void;
 }) {
-  const { node, network } = props;
+  const { node, network, since } = props;
+  const { api } = useKit();
+  const settings = useLoad("settings", api.coreSettings);
+  useCoreEvents(["config.changed"], settings.reload);
   const lends = network.computers.some((c) => c.here && c.isHome) && network.computers.length > 1;
   const users = network.computers
     .flatMap((c) => {
@@ -502,6 +518,27 @@ export function ProviderPanel(props: {
     })
     .sort((a, b) => b.flow.requests - a.flow.requests);
   const most = Math.max(1, ...users.map((u) => u.flow.requests));
+  const total = (c: Computer, flow: Flow, failed: boolean) => {
+    const device = c.here ? props.hereFilter : c.device?.id;
+    const label = failed ? t("failed", { count: flow.failed }) : t("requests", { count: flow.requests });
+    const className = failed ? "device-failed" : undefined;
+    if (!device || !since || !flow.requests || settings.phase !== "ready" || !settings.data?.usage.enabled)
+      return <span class={className}>{label}</span>;
+    return (
+      <a
+        class={className}
+        href={requestsHref({ provider: node.id, device, since, failed })}
+        aria-label={t("fromTo", {
+          total: failed ? t("failedRequests", { count: flow.failed }) : label,
+          computer: c.shown,
+          provider: providerName(node.id),
+        })}
+      >
+        {label}
+        <Icon name="arrowUpRight" size={13} />
+      </a>
+    );
+  };
   return (
     <Panel
       back={t("back")}
@@ -517,20 +554,24 @@ export function ProviderPanel(props: {
         </>
       }
     >
-      <Section title={t("usedBy")}>
+      <Section title={t("usedBy")} end={<span class="dpane-total">{t("day")}</span>}>
         {users.length === 0 ? (
           <p class="dpane-quiet">{t("notUsed")}</p>
         ) : (
           <ul class="dpane-list" style={{ "--dnet-provider": providerColour(node.id) }}>
             {users.map(({ c, flow }) => (
-              <li key={c.id}>
+              <li key={c.id} class="dpane-flow">
                 <button type="button" class="dpane-user" onClick={() => props.pick(c.id)}>
                   <span class="dpane-main">{c.shown}</span>
-                  <span class="dpane-end">{count(flow.requests)}</span>
-                  <span class="dpane-bar" aria-hidden="true">
-                    <span style={{ width: `${(flow.requests / most) * 100}%` }} />
-                  </span>
+                  <Icon name="chevron" size={13} />
                 </button>
+                <span class="dpane-links">
+                  {total(c, flow, false)}
+                  {flow.failed > 0 && total(c, flow, true)}
+                </span>
+                <span class="dpane-bar" aria-hidden="true">
+                  <span style={{ width: `${(flow.requests / most) * 100}%` }} />
+                </span>
               </li>
             ))}
           </ul>
