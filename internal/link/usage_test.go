@@ -571,6 +571,41 @@ func TestAHomeThatCannotSaveStoresAResentRecordOnce(t *testing.T) {
 	}
 }
 
+func TestARecordTheOutboxCouldNotWriteDoesNotMakeAnotherCountTwice(t *testing.T) {
+	dir := t.TempDir()
+	o := newOutbox(dir)
+	o.load(homeID)
+	o.add(record(1))
+	path := o.records
+	o.records = filepath.Join(dir, "missing", "x")
+	if err := os.WriteFile(filepath.Join(dir, "missing"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	o.add(record(2))
+	o.records = path
+	o.add(record(3))
+	o.add(record(4))
+
+	p := newPair(t)
+	p.approve(t, p.link(t).Match)
+	p.node.Stop()
+	var log usageLog
+	p.home.OnUsage(log.take)
+	o = newOutbox(dir)
+	o.load(homeID)
+	for range 5 {
+		m, ok := o.batch()
+		if !ok {
+			break
+		}
+		seq, _ := p.home.storeUsage(nodeID, m)
+		o.ack(seq)
+	}
+	if got, want := log.got(), []string{`{"n":1}`, `{"n":3}`, `{"n":4}`}; !slices.Equal(got, want) {
+		t.Fatalf("the home stored %v, want %v", got, want)
+	}
+}
+
 func TestRecordsMadeAfterAPowerCutAreNotTakenForTheOnesSentBefore(t *testing.T) {
 	dir := t.TempDir()
 	o := newOutbox(dir)
