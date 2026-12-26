@@ -16,6 +16,8 @@ extension against a fake Codex. `PV_CORE=device-1` aims a command at a device.
 | `PV_CORE=device-1 pv run chat -- sh -c 'curl ...'` for `gpt-6-luna` on `/v1/responses` | 200, answered by the lent account; the home's `usage events` names the device |
 | `pv panel journeys/devices.journey.ts` | The Devices map, a device's details, a provider's details, and the device's usage |
 
+With `pv up`, run `pv panel journeys/guest.journey.ts` to try guest access and end it early.
+
 With a fresh `pv up-linked 3`, run `pv panel journeys/device-groups.journey.ts` to change accounts for two computers at once.
 
 To test a lost connection, use the lab's control address, which `pv up-linked` prints:

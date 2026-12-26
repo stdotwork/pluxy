@@ -14,6 +14,23 @@ A linked device:
 
 Each device keeps the rest of its own settings, such as its address, logs and updates.
 
+## Give a guest temporary access
+
+On the home, open **Devices** and choose **Guest access** (under **More actions** on a phone).
+Enter a name, choose a duration from one hour to one week and tick the accounts to share.
+Choose **Create guest key**. Give the guest the key privately and the address of your pluxy
+over [HTTPS or Tailscale](remote-access.md). They use both in their coding tool. Their requests
+go through your pluxy. There is no need to link their computer or give them a provider sign-in.
+
+Anyone holding the key can use the selected accounts until it expires. Usage counts against your
+plan and may cost money. There is no spending cap. For a shorter visit, choose **End access** beside
+the key. That stops new requests here. Running requests can finish, and an offline linked computer
+may still accept the key until it reconnects or the key expires.
+
+The list includes temporary keys with selected accounts created in **Tools** too. Use the name
+and masked key to tell them apart. See [A key for someone else](accounts.md#a-key-for-someone-else)
+for command-line controls and how to extend access.
+
 ## Update linked computers
 
 On each computer you want to update from home, open **Devices** and choose **Allow updates from home**
