@@ -11,6 +11,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/quotasource"
 	"github.com/stdotwork/pluxy/internal/usage"
 	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
 const QuotaPath = "/v0/quota"
@@ -42,7 +43,7 @@ func serveQuota(mux *http.ServeMux, src Source, keys *throttle) {
 		release()
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Add("Vary", "Accept")
-		if r.Method == http.MethodGet && r.Header.Get("Accept") == "text/event-stream" {
+		if r.Method == http.MethodGet && wirecase.IsEventStream(r.Header.Get("Accept")) {
 			cache.stream(w, r, src, details, body)
 			return
 		}
