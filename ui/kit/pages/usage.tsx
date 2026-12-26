@@ -25,6 +25,7 @@ import {
 import { FilterChip } from "./activityChips";
 import { RecordOff } from "./activityParts";
 import { shownNames } from "./computers";
+import { CostDriver } from "./costDriver";
 import { Spending } from "./spending";
 import { UsageBreakdown } from "./usageBreakdown";
 import { UsageMovers, UsagePaid, UsageWeek } from "./usageCards";
@@ -62,6 +63,7 @@ import {
   type UsageView,
   viewOf,
   withPick,
+  yesterdayCosts,
 } from "./usageView";
 
 const t = strings("usage", {
@@ -76,6 +78,7 @@ const t = strings("usage", {
   failed: "Could not add up the requests.",
   today: "Today",
   yesterday: "Yesterday",
+  yesterdaySpend: "Yesterday’s costs",
   dayBefore: "The day before",
   nextDay: "The day after",
   onDay: "on {day}",
@@ -292,6 +295,7 @@ function UsageBody(props: {
           compared={compared}
           onMeasure={(next) => props.onView({ ...view, measure: next })}
         />
+        {read.view.day && measure === "perUse" && <CostDriver read={same} compared={compared} />}
         <div class="usage-main">
           <div class="usage-by-head">
             <h2>{t("chartTitle", words)}</h2>
@@ -398,7 +402,12 @@ function UsageFilters(props: {
       box.current?.querySelector<HTMLElement>(".filter-chip:last-of-type")?.focus({ preventScroll: true });
     count.current = picked.length;
   }, [picked.length]);
-  if (picked.length === 0 && view.range !== "day") return null;
+  if (picked.length === 0 && view.range !== "day")
+    return (
+      <div class="usage-filter">
+        <a href={yesterdayCosts()}>{t("yesterdaySpend")}</a>
+      </div>
+    );
   return (
     <div class="usage-filter" ref={box}>
       {view.range === "day" && <DayStepper view={view} onView={onView} />}

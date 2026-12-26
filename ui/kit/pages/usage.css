@@ -42,6 +42,22 @@
     gap: calc(var(--s) * 6);
   }
 
+  .usage-driver {
+    display: grid;
+    gap: calc(var(--s) * 2);
+    padding: calc(var(--s) * 4) var(--usage-pad);
+    border-bottom: var(--usage-line);
+    font-size: var(--px-font-size-mono);
+    overflow-wrap: anywhere;
+  }
+  .usage-driver p {
+    max-width: 65ch;
+  }
+  .usage-driver a,
+  .usage-filter > a {
+    justify-self: start;
+    font-size: var(--px-font-size-mono);
+  }
   .usage-range,
   .usage-range .b-segmented {
     display: flex;

@@ -11,9 +11,12 @@ import { shortCount } from "./activity";
 import type { Read } from "./home.helpers";
 import { type Measure, surgeOf, type Trend, trendOf } from "./homeToday";
 
+import { yesterdayCosts } from "./usageView";
+
 const t = strings("home.today", {
   title: "Today",
   usage: "Usage",
+  yesterdaySpend: "Yesterday’s costs",
   requests: "Requests",
   tokens: "Tokens",
   perUse: "Costs per use",
@@ -136,6 +139,11 @@ export function HomeFigures(props: {
     <section class="home-today" data-part="home-today" aria-label={t("title")}>
       <header class="home-section-head">
         <h2 class="home-section-title">{t("title")}</h2>
+        {perUse.beforeSum > 0 && (
+          <a class="home-section-link" href={yesterdayCosts(new Date(now))}>
+            {t("yesterdaySpend")}
+          </a>
+        )}
         <a class="home-section-link" href="#/usage">
           {t("usage")}
           <Icon name="chevron" size={12} />
@@ -174,7 +182,7 @@ export function HomeFigures(props: {
             value={priceValue(perUse, unpricedKeys)}
             note={priceNote(perUse, unpricedKeys)}
             help={t("perUseHelp")}
-            href="#/usage"
+            href="#/usage?range=day&show=perUse"
             trend={perUse}
           />
         )}
@@ -185,7 +193,7 @@ export function HomeFigures(props: {
             value={priceValue(inPlan, unpricedPlan)}
             note={priceNote(inPlan, unpricedPlan)}
             help={t("inPlanHelp")}
-            href="#/usage"
+            href="#/usage?range=day&show=inPlan"
             trend={inPlan}
           />
         )}

@@ -7,6 +7,7 @@ import {
   chartOf,
   columnFilters,
   comparable,
+  costDriver,
   movedBy,
   moversOf,
   queriesOf,
@@ -14,6 +15,7 @@ import {
   viewOf,
   weekOf,
   withPick,
+  yesterdayCosts,
 } from "../kit/pages/usageView";
 
 const zone = process.env.TZ;
@@ -241,4 +243,24 @@ test("a request that arrives while a window is open joins the list only inside i
   expect(matchesFilters(e, { hour: "15" })).toBe(false);
   expect(matchesFilters(e, { until: "2026-12-21T14:20:00Z" })).toBe(false);
   expect(matchesFilters(e, { since: "2026-12-21T14:20:00Z" })).toBe(true);
+});
+
+test("yesterday's cost explanation separates the biggest increase from the biggest total", () => {
+  const u = summary({
+    cost_usd: 13,
+    models: [
+      { ...group("flat", 100), cost_usd: 9 },
+      { ...group("new", 2), cost_usd: 4 },
+      { ...group("plan", 10), subscription_cost_usd: 200 },
+    ],
+    series: [
+      bucket("2026-12-24T12:00:00Z", 1, { cost_usd: 1 }),
+      bucket("2026-12-24T13:00:00Z", 3, { cost_usd: 12 }),
+    ],
+  });
+  const before = summary({ cost_usd: 10, models: [{ ...group("flat", 100), cost_usd: 10 }] });
+  expect(costDriver(u, before)).toMatchObject({ model: "new", amount: 4, increase: 4, peak: 1 });
+  expect(costDriver(u)).toMatchObject({ model: "flat", amount: 9, peak: 1 });
+  expect(costDriver(summary({ subscription_cost_usd: 41 }))).toBeUndefined();
+  expect(yesterdayCosts(new Date(2027, 0, 1, 1))).toBe("#/usage?day=2026-12-31&by=model&show=perUse");
 });
