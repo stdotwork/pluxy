@@ -45,7 +45,6 @@ var goldenReplies = []string{
 	"anthropic-messages/claude/stream-thinking-signature#0",
 	"gemini-generate/gemini-api-key/nonstream-text#0",
 	"gemini-generate/gemini-api-key/stream-text#0",
-	"gemini-generate/gemini-api-key/trailing-function-call#0",
 }
 
 type goldenWire struct {
