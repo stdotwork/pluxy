@@ -170,9 +170,9 @@ test("the offer explains what CLIProxyAPI is, says whether it runs, and has two 
   expect(card(m.root, "switch").textContent).toContain(
     "pluxy brings across its accounts, keys and settings, stops CLIProxyAPI and answers at 127.0.0.1:8317 instead. Tools set up for CLIProxyAPI keep working with no change. You can switch back.",
   );
-  expect(card(m.root, "copy").textContent).toContain("Only copy its accounts");
+  expect(card(m.root, "copy").textContent).toContain("Copy accounts, keys and settings");
   expect(card(m.root, "copy").textContent).toContain(
-    "CLIProxyAPI keeps running as it is. pluxy gets copies of its accounts, keys and settings. Where both use the same sign-in, both renew it, and one signs the other out.",
+    "CLIProxyAPI keeps running unchanged. If both programs renew the same sign-in, one can sign the other out.",
   );
   expect(checked(m.root)).toEqual([]);
   expect(footButtons(m.root)).toEqual(["Skip for now"]);
