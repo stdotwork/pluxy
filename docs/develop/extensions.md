@@ -87,6 +87,10 @@ of these:
 Programs are usually written in Go with [pluxy's SDK](../../sdk/README.md), but any language that can
 listen on a Unix socket and write length-prefixed JSON works.
 
+For a Go program in a package, call `sdk.ServePackage` with just the handlers.
+It reads the ID and version from the manifest in the folder where core starts it.
+Use `sdk.Serve` when you supply those fields yourself.
+
 ## The manifest
 
 ```json
@@ -547,6 +551,12 @@ VirtualModels: map[string]sdk.VirtualModelHandler{
 with a strategy and a virtual model to start from.
 
 ## UI pieces
+
+For a card that sums usage, call `sdk.HostFrom(ctx).WalkUsage(ctx, query, visit)` in
+the piece handler. Declare `usage.read`, set `Since` and `Until` in the
+`protocol.UsageQuery` and give it a function that accepts one `protocol.UsageRecord`.
+The SDK follows pages in sequence. Check the returned error before showing any totals.
+Core can only return requests still in its recent usage record.
 
 A piece is a small part of a page, such as a card on Home, that the panel and the app draw for your
 package with their own components and theme. You declare it in the manifest and say where its data

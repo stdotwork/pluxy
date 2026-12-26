@@ -9,7 +9,6 @@ import (
 
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/llm"
-	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 const (
@@ -18,25 +17,13 @@ const (
 )
 
 func main() {
-	err := sdk.Serve(sdk.Extension{
-		ID:      os.Getenv(protocol.EnvExtensionID),
-		Version: manifestVersion(),
-		Hooks:   map[string]sdk.HookHandler{"blocked-word": blockedWordHook},
+	err := sdk.ServePackage(sdk.Extension{
+		Hooks: map[string]sdk.HookHandler{"blocked-word": blockedWordHook},
 	})
 	if err != nil {
 		fmt.Fprintln(os.Stderr, {{printf "%q" .Name}}+":", err)
 		os.Exit(1)
 	}
-}
-
-func manifestVersion() string {
-	var m struct {
-		Version string `json:"version"`
-	}
-	if b, err := os.ReadFile("pluxy-extension.json"); err == nil {
-		_ = json.Unmarshal(b, &m)
-	}
-	return m.Version
 }
 
 func blockedWordHook(ctx context.Context, call *sdk.HookCall) (*sdk.HookResult, error) {

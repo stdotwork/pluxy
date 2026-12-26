@@ -655,3 +655,34 @@ func TestADroppedEventsOwnLostCountCarriesOver(t *testing.T) {
 		t.Errorf("the event after a dropped one that reported 5 lost: %+v, want lost 6", last)
 	}
 }
+
+func TestWalkUsageKeepsFiltersAndStopsAtAStuckCursor(t *testing.T) {
+	r := newHostRecorder()
+	core, _ := attachCore(t, listenerExt(r, nil))
+	h, _ := r.host(t)
+	done := make(chan error, 1)
+	var got []uint64
+	go func() {
+		done <- h.WalkUsage(t.Context(), protocol.UsageQuery{Account: "a", Limit: 1}, func(e protocol.UsageRecord) { got = append(got, e.Seq) })
+	}()
+	for _, after := range []uint64{0, 5} {
+		f := core.nextHost()
+		var q protocol.UsageQuery
+		if json.Unmarshal(f.Params, &q) != nil || q.After != after || q.Account != "a" || q.Limit != 1 {
+			t.Fatal(string(f.Params))
+		}
+		page := protocol.UsagePage{Next: 5, More: true}
+		if after == 0 {
+			page.Events = []protocol.UsageRecord{{Seq: 5}}
+		}
+		core.answer(f.ID, page, nil)
+	}
+	select {
+	case err := <-done:
+		if err == nil || len(got) != 1 || got[0] != 5 {
+			t.Fatalf("%v: %v", got, err)
+		}
+	case <-time.After(stepWait):
+		t.Fatal("kept paging")
+	}
+}
