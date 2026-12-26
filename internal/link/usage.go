@@ -93,6 +93,7 @@ func (o *outbox) load(home string) {
 		found, p = false, usagePosition{}
 	}
 	o.acked, o.sent, o.last = p.Acked, p.Sent, p.Acked
+	defer func() { o.last = max(o.last, o.sent) }()
 	if !found {
 		o.savePosition()
 	}

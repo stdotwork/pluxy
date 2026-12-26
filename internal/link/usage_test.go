@@ -570,3 +570,26 @@ func TestAHomeThatCannotSaveStoresAResentRecordOnce(t *testing.T) {
 		t.Fatalf("the next record: acknowledged %d (%v), %d stored", seq, ok, stored)
 	}
 }
+
+func TestRecordsMadeAfterAPowerCutAreNotTakenForTheOnesSentBefore(t *testing.T) {
+	dir := t.TempDir()
+	o := newOutbox(dir)
+	o.load(homeID)
+	for n := 1; n <= 3; n++ {
+		o.add(record(n))
+	}
+	if _, ok := o.batch(); !ok {
+		t.Fatal("nothing was sent")
+	}
+	if err := os.Remove(o.records); err != nil {
+		t.Fatal(err)
+	}
+	o = newOutbox(dir)
+	o.load(homeID)
+	o.add(record(4))
+	o.online()
+	o.ack(3)
+	if m, ok := o.batch(); !ok || m.Seq != 4 || len(m.Records) != 1 || string(m.Records[0]) != `{"n":4}` {
+		t.Fatalf("after the home has 3: %+v %v, want record 4, numbered 4", m, ok)
+	}
+}
