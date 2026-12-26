@@ -73,20 +73,26 @@ Use these values only. They live as tokens in `kit/theme/contract.ts`; themes ch
 pages use the names.
 
 - **Type:** 12 (meta: times, counts, captions), 13 (secondary text, table cells, nav), 14 (body, row
-  titles), 15 semibold (page and section titles), 24 semibold tabular (key figures). Weights 400, 500
+  titles), 15 semibold (section titles), 20 semibold (the page's title, `font.size-page`), 24 semibold tabular
+  (key figures). One thing on a page is the largest: its title, then its key figures. Weights 400, 500
   for row titles and labels, 600 for titles and figures. Numbers are always `tabular-nums`; mono only
   for model IDs, keys, paths and code.
 - **Space:** 4, 8, 12, 16, 24, 32, 48. Inside a row 8–12; between rows a hairline, no gap; between
   sections 24 (32 on wide pages); page padding 24 (16 on phones).
+- **Depth:** three steps, in light and dark: the window (`color.chrome`), the page (`color.bg`), the card
+  (`color.surface`). A card inside a card has a hairline and no fill of its own.
+- **Edges:** a section's title starts at the same x as the card under it, and a page's first content 12 px under the
+  header.
 - **Colour roles a page uses:** text, muted text, hairline, surface, accent. Plus status (ok, warn,
   danger) only on a status. No gradients, glows or sheens outside the brand mark and plan tiers.
-- **Shape:** controls 8, cards 12, dialogs 16; hairline borders, no shadows on cards.
+- **Shape:** controls 8, cards 12, dialogs 16; hairline borders, and on a card in light only the
+  faintest shadow (`shadow.card`).
 - **Widths:** wide pages 1200, reading pages 720. Lists use the full card width; text never runs wider
   than 65ch.
 
 ## Components
 
-- **Page:** a header (icon, title, actions on the right, Refresh last) and sections. A section is a 15 px title and
+- **Page:** a header (title, actions on the right, Refresh last; the sidebar carries the icon) and sections. A section is a 15 px title and
   its content; a trailing link if the full view lives elsewhere.
 - **List:** one card, rows split by hairlines, 44–52 px rows, hover tint, the whole row is the link.
   Identity first (mark, name, plan), facts in fixed columns, actions last. A list that grows by itself
@@ -103,7 +109,7 @@ pages use the names.
   core's answer leaves it open, or a service has one account, say neither.
 - **Meter:** a 6 px bar filled with what is left, and under it “19% left” and “resets Mon”. The number never
   stands without “left”, nor the time without “resets”. The limit's name is beside the bar on an account's page, above it in a details
-  panel, in the column heading in a table, and otherwise before “resets”: “Weekly resets Mon”. Fill is neutral; amber
+  panel, in the column heading in a table, and otherwise before “resets”: “Weekly resets Mon”. Fill is a quiet neutral (`color.chart-success`), so that amber and red are what the eye finds; amber
   under 20 %, red under 5 % (theme tokens `meter.mid-below`, `meter.low-below`); “Not read” over a hatched bar
   when unread. An empty bar only means none left. No pace ticks, segments or legends.
   In a row, a reset or a return is a clock time or a day, “resets Mon”, “back 04:34”, not a countdown.
