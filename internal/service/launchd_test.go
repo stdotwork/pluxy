@@ -25,6 +25,7 @@ type fakeLaunchctl struct {
 	mu          sync.Mutex
 	calls       []string
 	loaded      map[string]bool
+	off         bool
 	cancel      context.CancelFunc
 	done        chan error
 	ending      bool
@@ -98,6 +99,13 @@ func (f *fakeLaunchctl) crash() {
 func (f *fakeLaunchctl) run(_ context.Context, name string, args ...string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if name == "launchctl" && len(args) == 2 && args[0] == "print-disabled" {
+		state := "enabled"
+		if f.off {
+			state = "disabled"
+		}
+		return []byte("disabled services = {\n\t\"com.example.other\" => disabled\n\t\"" + AgentLabel + "\" => " + state + "\n}\n"), nil
+	}
 	f.calls = append(f.calls, strings.Join(args, " "))
 	if name != "launchctl" || len(args) < 2 {
 		return nil, fmt.Errorf("unexpected %s %v", name, args)
@@ -121,7 +129,8 @@ func (f *fakeLaunchctl) run(_ context.Context, name string, args ...string) ([]b
 			return nil, fmt.Errorf("Could not find service %q in domain for port", label)
 		}
 		return []byte(target + " = {\n}\n"), nil
-	case args[0] == "enable" && label != "":
+	case (args[0] == "enable" || args[0] == "disable") && label != "":
+		f.off = args[0] == "disable"
 		return nil, nil
 	case args[0] == "bootstrap" && label == "" && len(args) == 3:
 		if f.loaded[domain] {
@@ -305,6 +314,45 @@ func TestLaunchdInstallStatusStopRemove(t *testing.T) {
 	checkCalls(t, "after remove", f.take())
 	if len(f.signals) != 0 {
 		t.Errorf("signalled %v while launchd ran the supervisor", f.signals)
+	}
+}
+
+func TestLaunchdStartsWithTheComputerWithoutTouchingWhatRuns(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(fakeCoreEnv, dir)
+	f, ctx := newFakeLaunchctl(t), context.Background()
+	want := Unit{Program: os.Args[0], Config: filepath.Join(dir, "config.json")}
+	if err := f.l.SetStarts(ctx, want, true); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := f.l.State(ctx); err != nil || st.Enabled != "enabled" || st.Running() {
+		t.Fatalf("turned on beside a pluxy started by hand: %+v, %v", st, err)
+	}
+	if err := f.l.SetStarts(ctx, want, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := f.l.ReadUnit(); found || err != nil {
+		t.Fatalf("turned off with nothing running: found %v, %v", found, err)
+	}
+	if _, err := f.l.Install(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	before := waitAgentState(t, f.l, "core running", func(s State) bool { return s.PID != 0 })
+	if err := f.l.SetStarts(ctx, want, false); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := f.l.State(ctx); err != nil || st.Enabled != "disabled" || st.PID != before.PID {
+		t.Fatalf("turned off while the service runs: %+v, %v", st, err)
+	}
+	if _, err := f.l.Install(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := f.l.State(ctx); err != nil || st.Enabled != "enabled" {
+		t.Fatalf("installed again: %+v, %v", st, err)
+	}
+	var other *OtherConfigError
+	if err := f.l.SetStarts(ctx, Unit{Program: os.Args[0], Config: filepath.Join(dir, "other.json")}, true); !errors.As(err, &other) {
+		t.Fatalf("another config: %v", err)
 	}
 }
 

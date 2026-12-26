@@ -918,7 +918,7 @@ test("Sort orders each group by name or puts what needs you first, and the addre
   expect(place.replaced.at(-1)).toBe("#/accounts");
 });
 
-test("an account lent by the home is marked From your home in its row; the others are not", async () => {
+test("an account lent by your home is marked From your home in its row; the others are not", async () => {
   const page = await mount([reply(account("own"), account("lent", { source: "home" }))]);
   const marked = rows(page.root).filter((r) => r.textContent.includes("From your home"));
   expect(marked).toHaveLength(1);
@@ -927,7 +927,7 @@ test("an account lent by the home is marked From your home in its row; the other
 
 const EARLIER_MOVE = "2026-12-01T10:00:00Z";
 
-test("an account with a move pending says it is not refreshed until the home confirms; the others do not", async () => {
+test("an account with a move pending says it is not refreshed until your home confirms; the others do not", async () => {
   const page = await mount([
     reply(account("own"), account("moving", { moving: { home: "0".repeat(32), since: EARLIER_MOVE } })),
   ]);
@@ -936,7 +936,7 @@ test("an account with a move pending says it is not refreshed until the home con
   expect(marked[0]?.textContent).toContain("moving");
 });
 
-test("an API key with a move pending says it waits for the home, not that it is not refreshed", async () => {
+test("an API key with a move pending says it waits for your home, not that it is not refreshed", async () => {
   const page = await mount([
     reply(account("key", { kind: "api_key", moving: { home: "0".repeat(32), since: EARLIER_MOVE } })),
   ]);

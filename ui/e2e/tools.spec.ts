@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { goTo, openPanel, signIn, useCore } from "./support";
+import { goTo, openPanel, openSomethingElse, signIn, useCore } from "./support";
 
 test.setTimeout(300_000);
 const core = useCore({ firstRun: true });
@@ -12,6 +12,7 @@ test.beforeEach(async ({ page, context }) => {
   await openPanel(page, core, "/panel/#/tools");
   await signIn(page, core);
   await goTo(page, "Tools");
+  await openSomethingElse(page);
 });
 
 const row = (page: Page, tool: string) => page.locator('[data-part="tool-row"]').filter({ hasText: tool });
@@ -236,6 +237,7 @@ test("Make key on the tool page puts a real key in the text and names it in Keys
   );
 
   await goTo(page, "Tools");
+  await openSomethingElse(page);
   await expect(keys(page).locator('[data-part="tool-key"]')).toHaveCount(2);
   const shown = keyRow(page, "Claude Code");
   await expect(shown).toBeVisible();

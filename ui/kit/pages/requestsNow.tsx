@@ -10,7 +10,6 @@ import { SourceMark, useSeconds } from "./requestsRunning";
 
 const t = strings("requests.now", {
   title: "Running now",
-  none: "Nothing is running",
   cancel: "Cancel",
   cancelName: "Cancel the request for {model}",
   failed: "Could not cancel it: {reason}",
@@ -109,13 +108,14 @@ export function RunningNow(props: {
   reload: () => unknown;
 }) {
   const count = props.requests.length;
+  if (count === 0) return null;
   return (
     <section class="now-card" aria-labelledby="requests-now" data-part="requests-now">
       <header>
         <h2 id="requests-now">{t("title")}</h2>
-        {count > 0 ? <span class="now-count">{count.toLocaleString()}</span> : <p>{t("none")}</p>}
+        <span class="now-count">{count.toLocaleString()}</span>
       </header>
-      {count > 0 && <NowRows {...props} />}
+      <NowRows {...props} />
     </section>
   );
 }

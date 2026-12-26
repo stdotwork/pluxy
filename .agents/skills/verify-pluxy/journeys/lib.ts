@@ -8,7 +8,11 @@ export interface Core {
   mgmt(method: string, path: string, body?: unknown): Promise<{ status: number; body: any }>;
   cli(...args: string[]): { exit: number; out: string };
   addFakeAccount(id: string, settings: object, fields?: object): Promise<void>;
-  chat(model: string, text: string, stream?: boolean): Promise<{ status: number; trace: string; body: string }>;
+  chat(
+    model: string,
+    text: string,
+    stream?: boolean,
+  ): Promise<{ status: number; trace: string; body: string }>;
 }
 
 export interface Journey {
@@ -43,7 +47,7 @@ export async function finishSetupLater(page: Page) {
   const done = page.locator('[data-part="setup-rail"] li[data-step="done"] button');
   if (!(await done.count())) return;
   await done.click();
-  await page.getByRole("button", { name: "Go to Home", exact: true }).click();
+  await page.getByRole("button", { name: "Go to Overview", exact: true }).click();
   await mainNav(page).waitFor();
 }
 

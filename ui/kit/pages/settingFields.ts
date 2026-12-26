@@ -10,7 +10,7 @@ const t = strings("settingFields", {
   automatic: "automatic",
   "usage.enabled": "Keep a record of requests",
   "usage.enabled.about":
-    "Home, Usage and Requests are built from this record. While it is off, nothing new is counted.",
+    "Overview, Usage and Requests are built from this record. While it is off, nothing new is counted.",
   "usage.keep_days": "Keep history for (days)",
   "usage.keep_days.about": "Older days are deleted. 0 keeps everything.",
   "usage.max_events": "Recent requests kept in memory",
@@ -26,8 +26,7 @@ const t = strings("settingFields", {
   "logs.request_log": "Log every request",
   "logs.request_log.about":
     "Also keeps requests that worked, with everything your tools and the AI service sent. Turn it on only to look into a problem: the files grow fast.",
-  "logs.request_log.note":
-    "While it is on, Failed requests lists none. Open a request's log from its trace ID.",
+  "logs.request_log.note": "While it is on, Request logs lists none. Open a request's log from its trace ID.",
   "logs.error_logs_max_files": "Failed requests to keep",
   "logs.error_logs_max_files.about": "How many keep their full log, to see what went wrong. 0 keeps all.",
   "update.check": "Check for new pluxy versions every day",

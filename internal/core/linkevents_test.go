@@ -118,7 +118,7 @@ func TestDevicesAndLinkChangedFollowALinkFromAskToRemove(t *testing.T) {
 		t.Fatalf("DELETE /devices = %d %s", rec.Code, rec.Body)
 	}
 	awaitChange(t, homeSub, management.EventDevicesChanged, "the device was removed", func() bool { return len(devicesOf(t, home).Devices) == 0 })
-	awaitChange(t, deviceSub, management.EventLinkChanged, "the home unlinked the device", func() bool {
+	awaitChange(t, deviceSub, management.EventLinkChanged, "your home unlinked the device", func() bool {
 		s := linkOf(t, device)
 		return s.State == management.LinkNone && s.Ended != nil && s.Ended.Why == management.EndedUnlinkedByHome
 	})
@@ -141,7 +141,7 @@ func TestLinkChangedWhenALinkStartsAndFailsBeforeTheHomeHasIt(t *testing.T) {
 	go func() {
 		linked <- manageCall(t, device.Management(), http.MethodPost, "/link", `{"address":"`+slow.URL+`"}`)
 	}()
-	awaitChange(t, sub, management.EventLinkChanged, "the home is asked", func() bool {
+	awaitChange(t, sub, management.EventLinkChanged, "your home is asked", func() bool {
 		a := linkOf(t, device).Attempt
 		return a != nil && a.EndedAt == nil && a.Address == slow.URL
 	})

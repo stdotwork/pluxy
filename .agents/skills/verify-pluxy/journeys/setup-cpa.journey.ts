@@ -23,10 +23,14 @@ export default async function (j: Journey) {
     await expect(sw).toHaveAttribute("data-state", /done/, { timeout: 30000 });
   });
   const accounts = await core.mgmt("GET", "/accounts");
-  j.note(`GET /accounts: ${accounts.body.accounts.map((a: { name?: string; id: string; extension?: string }) => `${a.name ?? a.id} (${a.extension})`).join(", ")}`);
+  j.note(
+    `GET /accounts: ${accounts.body.accounts.map((a: { name?: string; id: string; extension?: string }) => `${a.name ?? a.id} (${a.extension})`).join(", ")}`,
+  );
   await step("next", async () => {
     await primary().click();
     await expect(screen("accounts")).toBeVisible();
-    await expect(page.locator('[data-part="setup-provider"][data-provider="claude"]')).toContainText("2 accounts");
+    await expect(page.locator('[data-part="setup-provider"][data-provider="claude"]')).toContainText(
+      "2 accounts",
+    );
   });
 }

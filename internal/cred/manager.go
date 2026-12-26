@@ -976,7 +976,7 @@ func (m *Manager) Settle(ctx context.Context, id string) error {
 }
 
 func leasedError(id string) error {
-	return fmt.Errorf("%w: account %q is your home's; change it on the home", ErrConflict, id)
+	return fmt.Errorf("%w: account %q is your home's; change it on your home", ErrConflict, id)
 }
 
 func (m *Manager) Adopt(id string, c protocol.Credential) (Record, error) {

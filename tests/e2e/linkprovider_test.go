@@ -77,7 +77,7 @@ func TestADeviceInstallsTheBundledProviderOfAnAccountItsHomeLends(t *testing.T) 
 	}
 
 	linkDevice(t, home, dev)
-	within(t, 30*time.Second, "the device serves the home's account", func() bool {
+	within(t, 30*time.Second, "the device serves your home's account", func() bool {
 		return plainChat(t, dev) == http.StatusOK
 	})
 	pkgs := installedPackages(t, dev.base)
@@ -87,7 +87,7 @@ func TestADeviceInstallsTheBundledProviderOfAnAccountItsHomeLends(t *testing.T) 
 	if state, _, why := dev.healthOf(t, "work"); state != "ok" {
 		t.Errorf("the lent account's health is %q (%s), want ok", state, why)
 	}
-	within(t, 10*time.Second, "the home lists no missing provider, and the provider among the device's packages", func() bool {
+	within(t, 10*time.Second, "your home lists no missing provider, and the provider among the device's packages", func() bool {
 		d := home.devices(t).Devices
 		return len(d) == 1 && d[0].Online && len(d[0].MissingProviders) == 0 && d[0].Status != nil &&
 			slices.ContainsFunc(d[0].Status.Packages, func(p mgmt.DevicePackage) bool { return p.ID == oauthProvider })
@@ -134,7 +134,7 @@ func TestADeviceThatCannotInstallALentProviderSaysSoAndTheHomeKnows(t *testing.T
 		t.Errorf("the device's reply: %d %s, want 404 naming account work and pluxy ext install %s", status, reply, oauthProvider)
 	}
 
-	within(t, 10*time.Second, "the home lists the provider the device lacks", func() bool {
+	within(t, 10*time.Second, "your home lists the provider the device lacks", func() bool {
 		d := home.devices(t).Devices
 		return len(d) == 1 && slices.Equal(d[0].MissingProviders, []string{oauthProvider})
 	})
@@ -148,7 +148,7 @@ func TestADeviceThatCannotInstallALentProviderSaysSoAndTheHomeKnows(t *testing.T
 	within(t, 20*time.Second, "the device serves the account once the person installed the provider", func() bool {
 		return plainChat(t, dev) == http.StatusOK
 	})
-	within(t, 10*time.Second, "the home lists no missing provider any more", func() bool {
+	within(t, 10*time.Second, "your home lists no missing provider any more", func() bool {
 		d := home.devices(t).Devices
 		return len(d) == 1 && len(d[0].MissingProviders) == 0
 	})

@@ -5,6 +5,10 @@ background service for your own user. This needs no administrator rights. `pluxy
 `install.sh` offer to do it for you, and `pluxy start` does it when pluxy is not running (or runs it
 until the computer restarts, where no service can run).
 
+Without a terminal, turn on **Start with the computer** in the panel (**Settings › General**, and at the
+end of the setup). The pluxy you are using keeps running, and the service takes over the next time the
+computer starts.
+
 ```bash
 pluxy service install
 pluxy service status
@@ -42,8 +46,8 @@ Use `pluxy restart` while coding tools are working: running requests finish firs
 and new ones wait instead of failing. `pluxy service restart` refuses new requests at once and ends the
 running ones after 10 seconds.
 
-On Windows, a sign-in task disabled in Task Scheduler can be stopped but not started or restarted.
-Enable the task `pluxy service status` names, then try again.
+On Windows, a sign-in task that is turned off can be stopped but not started or restarted;
+`pluxy service install` turns it on again.
 
 `pluxy status` says whether pluxy starts with the computer, and the command that turns that on. It says
 nothing when it cannot tell, such as under a service manager of your own.

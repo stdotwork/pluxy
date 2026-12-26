@@ -129,17 +129,17 @@ func TestAMovedAccountWhoseHomeIDIsAnotherAccountHereGoesOnUnderItsOwn(t *testin
 	c.moveMineAsWork(t, &lease)
 
 	c.homeLends(t, 0, nil, leaseOf("work", "home-1st", jane))
-	c.has(t, "after the home's first lease", map[string]string{"mine": "home-1st", "work": "access-work"})
+	c.has(t, "after your home's first lease", map[string]string{"mine": "home-1st", "work": "access-work"})
 	c.now = c.now.Add(HandoverWait + time.Second)
 	c.homeLends(t, 0, nil, leaseOf("work", "home-2nd", jane))
-	c.has(t, "after the wait for the home's lease", map[string]string{"mine": "home-2nd", "work": "access-work"})
+	c.has(t, "after the wait for your home's lease", map[string]string{"mine": "home-2nd", "work": "access-work"})
 
 	c.m.Close()
 	c.start(t, Options{})
 	c.homeLends(t, 0, []string{"work"})
-	c.has(t, "after a restart while the home cannot make a lease", map[string]string{"mine": "home-2nd", "work": "access-work"})
+	c.has(t, "after a restart while your home cannot make a lease", map[string]string{"mine": "home-2nd", "work": "access-work"})
 	c.homeLends(t, 0, nil, leaseOf("work", "home-3rd", jane))
-	c.has(t, "after the home's next lease", map[string]string{"mine": "home-3rd", "work": "access-work"})
+	c.has(t, "after your home's next lease", map[string]string{"mine": "home-3rd", "work": "access-work"})
 
 	var asked []string
 	c.m.OnLeaseRefused(func(id string) bool { asked = append(asked, id); return false })
@@ -154,7 +154,7 @@ func TestAMovedAccountWhoseHomeIDIsAnotherAccountHereGoesOnUnderItsOwn(t *testin
 		t.Fatalf("the device's own work was changed: %+v, was %+v", now, own)
 	}
 	c.homeLends(t, 0, nil)
-	c.has(t, "after the home stopped lending it", map[string]string{"work": "access-work"})
+	c.has(t, "after your home stopped lending it", map[string]string{"work": "access-work"})
 }
 
 func TestAMovedAccountTakesTheHomesIDOnceThatIsFreeAndStaysTurnedOff(t *testing.T) {
@@ -185,7 +185,7 @@ func TestAMovedAccountGoesOnWhereTheConfigHasTheHomesID(t *testing.T) {
 	c.moveMineAsWork(t, &lease)
 	c.now = c.now.Add(HandoverWait + time.Second)
 	c.homeLends(t, 0, nil, leaseOf("work", "home-1st", jane))
-	c.has(t, "after the home's lease", map[string]string{"mine": "home-1st"})
+	c.has(t, "after your home's lease", map[string]string{"mine": "home-1st"})
 }
 
 func TestAMovedAccountTheDeviceCannotLeaseWaitsForItsHomeUnderItsOwnID(t *testing.T) {
@@ -199,7 +199,7 @@ func TestAMovedAccountTheDeviceCannotLeaseWaitsForItsHomeUnderItsOwnID(t *testin
 	c.m.Close()
 	c.start(t, Options{})
 	c.homeLends(t, 0, nil, leaseOf("work", "home-1st", jane))
-	c.has(t, "after the home's lease", map[string]string{"mine": "home-1st", "work": "access-work"})
+	c.has(t, "after your home's lease", map[string]string{"mine": "home-1st", "work": "access-work"})
 }
 
 func TestAMovedAccountComesBackUnderItsOwnIDWhenTheHomeLendsItAgain(t *testing.T) {
@@ -209,18 +209,18 @@ func TestAMovedAccountComesBackUnderItsOwnIDWhenTheHomeLendsItAgain(t *testing.T
 	c.moveMineAsWork(t, &lease)
 	c.homeLends(t, 0, nil, leaseOf("work", "home-1st", jane))
 	c.homeLends(t, 0, nil)
-	c.has(t, "while the home does not lend it", map[string]string{"work": "access-work"})
+	c.has(t, "while your home does not lend it", map[string]string{"work": "access-work"})
 	c.m.Close()
 	c.start(t, Options{})
 	c.homeLends(t, 1, nil, leaseOf("work", "home-other", map[string]string{"email": "ann@example.test"}))
-	c.has(t, "after the home lent another user's account of that ID", map[string]string{"work": "access-work"})
+	c.has(t, "after your home lent another user's account of that ID", map[string]string{"work": "access-work"})
 	c.homeLends(t, 0, nil, leaseOf("work", "home-2nd", jane))
-	c.has(t, "after the home lent it again", map[string]string{"mine": "home-2nd", "work": "access-work"})
+	c.has(t, "after your home lent it again", map[string]string{"mine": "home-2nd", "work": "access-work"})
 	c.homeLends(t, 0, nil)
 
 	c.homeLends(t, 0, nil, leaseOf("mine", "home-joe", joe))
 	c.homeLends(t, 1, nil, leaseOf("mine", "home-joe", joe), leaseOf("work", "home-3rd", jane))
-	c.has(t, "after the home gave its old ID here to another account", map[string]string{"mine": "home-joe", "work": "access-work"})
+	c.has(t, "after your home gave its old ID here to another account", map[string]string{"mine": "home-joe", "work": "access-work"})
 
 	if err := c.m.SetLeaseHome(""); err != nil {
 		t.Fatal(err)
@@ -245,7 +245,7 @@ func TestTwoAccountsMovedIntoOneOfTheHomesEndAsOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.homeLends(t, 0, nil, leaseOf("work", "home-1st", jane))
-	c.has(t, "after the home's lease", map[string]string{"mine": "home-1st", "work": "access-work"})
+	c.has(t, "after your home's lease", map[string]string{"mine": "home-1st", "work": "access-work"})
 }
 
 func TestTheHomesAccountOfTheMovedOnesIDArrivesOnceTheMovedOneEnds(t *testing.T) {
@@ -255,7 +255,7 @@ func TestTheHomesAccountOfTheMovedOnesIDArrivesOnceTheMovedOneEnds(t *testing.T)
 	c.moveMineAsWork(t, &lease)
 	c.homeLends(t, 0, nil, leaseOf("work", "home-jane", jane))
 	c.homeLends(t, 0, nil, leaseOf("mine", "home-joe", joe))
-	c.has(t, "after the home removed work and lent its own mine", map[string]string{"mine": "home-joe", "work": "access-work"})
+	c.has(t, "after your home removed work and lent its own mine", map[string]string{"mine": "home-joe", "work": "access-work"})
 }
 
 func TestAMoveIntoAnAccountLentHereKeepsItOnWhenEitherWasOn(t *testing.T) {
@@ -281,7 +281,7 @@ func TestAMoveIntoAnAccountLentHereKeepsItOnWhenEitherWasOn(t *testing.T) {
 			r.isOff(t, "after the move", "work", c.want)
 			r.turn(t, "work", !c.want)
 			r.homeLends(t, 0, nil, leaseOf("work", "home-2nd", jane), leaseOf("other", "home-joe", joe))
-			r.isOff(t, "after a later choice here and the home's next lease", "work", !c.want)
+			r.isOff(t, "after a later choice here and your home's next lease", "work", !c.want)
 			r.isOff(t, "after all of it", "other", true)
 		})
 	}

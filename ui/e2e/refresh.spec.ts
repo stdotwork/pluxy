@@ -37,7 +37,7 @@ for (const { name, size, least } of VIEWS) {
     await openPanel(page, core);
     await signIn(page, core);
     const places = new Set<string>();
-    for (const where of ["Home", "Accounts", "Devices", "Usage", "Requests", "Tools", "Extensions"]) {
+    for (const where of ["Overview", "Accounts", "Devices", "Usage", "Requests", "Tools", "Extensions"]) {
       await goTo(page, where);
       await expect(refresh(page)).toHaveCount(1);
       await expect(refresh(page)).toBeInViewport({ ratio: 1 });
@@ -95,7 +95,7 @@ test("R refreshes the page shown, not while typing, and not as part of G then R"
   await expect(said(page)).toHaveText("Page refreshed");
   expect(reads).toBe(1);
   await expect(find).toHaveValue("r");
-  await goTo(page, "Home");
+  await goTo(page, "Overview");
   await page.keyboard.press("g");
   await page.keyboard.press("r");
   await expect(page).toHaveURL(/#\/requests/);

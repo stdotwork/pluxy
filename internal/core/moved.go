@@ -426,7 +426,7 @@ func (c *Core) readyMovedPackage(ctx context.Context, m movedSetting, hash strin
 		return false, nil
 	}
 	if home := c.homeOfPackage(m.pkg); home != "" {
-		c.logMoveOnce(m, hash, "config: %s is kept but not read: %s now comes in package %s, which is managed on your home %s while this pluxy is linked to it; once the home has it turned on, this device does too and core moves the setting into it",
+		c.logMoveOnce(m, hash, "config: %s is kept but not read: %s now comes in package %s, which is managed on your home %s while this pluxy is linked to it; once your home has it turned on, this device does too and core moves the setting into it",
 			m.key(), m.what, m.pkg, home)
 		return false, errMoveWaits
 	}

@@ -464,6 +464,41 @@ export function ModelsPage() {
               : undefined;
           return (
             <>
+              <SettingGroup
+                title={t("models")}
+                card={false}
+                actions={
+                  models.data && models.data.models.length > 0 ? (
+                    <span class="models-total">{t("modelCount", { count: models.data.models.length })}</span>
+                  ) : undefined
+                }
+              >
+                <Phases
+                  load={models}
+                  loading={t("loadingModels")}
+                  failed={{ title: t("modelsFailed"), help: t("modelsFailedHelp") }}
+                  isEmpty={(d) => d.models.length === 0}
+                  empty={
+                    <StatePane
+                      kind="empty"
+                      title={t("noModels")}
+                      primary={{ label: t("openAccounts"), href: "#/accounts" }}
+                      secondary={{ label: t("openExtensions"), href: "#/extensions" }}
+                    >
+                      {t("noModelsText")}
+                    </StatePane>
+                  }
+                >
+                  {(d) => (
+                    <ServedModels
+                      models={d.models}
+                      pools={pools.data}
+                      accountName={(id) => naming.byId(id)}
+                    />
+                  )}
+                </Phases>
+              </SettingGroup>
+
               <SettingGroup title={t("modelNames")} about={t("modelNamesAbout")}>
                 {services.length === 0 && packages.phase === "loading" ? (
                   <StatePane kind="loading" title={t("loadingServices")} />
@@ -564,41 +599,6 @@ export function ModelsPage() {
                   change={core.change}
                   reload={core.reload}
                 />
-              </SettingGroup>
-
-              <SettingGroup
-                title={t("models")}
-                card={false}
-                actions={
-                  models.data && models.data.models.length > 0 ? (
-                    <span class="models-total">{t("modelCount", { count: models.data.models.length })}</span>
-                  ) : undefined
-                }
-              >
-                <Phases
-                  load={models}
-                  loading={t("loadingModels")}
-                  failed={{ title: t("modelsFailed"), help: t("modelsFailedHelp") }}
-                  isEmpty={(d) => d.models.length === 0}
-                  empty={
-                    <StatePane
-                      kind="empty"
-                      title={t("noModels")}
-                      primary={{ label: t("openAccounts"), href: "#/accounts" }}
-                      secondary={{ label: t("openExtensions"), href: "#/extensions" }}
-                    >
-                      {t("noModelsText")}
-                    </StatePane>
-                  }
-                >
-                  {(d) => (
-                    <ServedModels
-                      models={d.models}
-                      pools={pools.data}
-                      accountName={(id) => naming.byId(id)}
-                    />
-                  )}
-                </Phases>
               </SettingGroup>
 
               {editingService && (

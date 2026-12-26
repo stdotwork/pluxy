@@ -1,4 +1,4 @@
-import { type Journey, finishSetupLater, setHeight, signIn } from "./lib.ts";
+import { finishSetupLater, type Journey, setHeight, signIn } from "./lib.ts";
 
 const GUARD = "pluxy/secret-guard";
 
@@ -14,11 +14,20 @@ export default async function (j: Journey) {
   await finishSetupLater(page);
   await page.mouse.move(2, 2);
   await step("home", async () => {
-    await expect(page.getByRole("heading", { level: 1, name: "Home", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Overview", exact: true })).toBeVisible();
     await page.waitForTimeout(1500);
   });
-  note(`home text: ${(await page.locator("main").innerText().catch(() => "")).replace(/\s+/g, " ").slice(0, 600)}`);
-  note(`offers on Home: ${await offer.count()}`);
+  note(
+    `home text: ${(
+      await page
+        .locator("main")
+        .innerText()
+        .catch(() => "")
+    )
+      .replace(/\s+/g, " ")
+      .slice(0, 600)}`,
+  );
+  note(`offers on Overview: ${await offer.count()}`);
   await step("greyed-unverified", async () => {
     await expect(offer).toBeVisible();
     await expect(offer).toContainText("Unverified");
@@ -44,7 +53,9 @@ export default async function (j: Journey) {
     await expect(card).toBeVisible({ timeout: 20000 });
     await expect(offer).toHaveCount(0);
     const p = await installed();
-    note(`installed: ${JSON.stringify({ id: p?.id, enabled: p?.enabled, state: p?.state, tier: p?.tier })}; card: ${(await card.innerText()).replace(/\s+/g, " ")}`);
+    note(
+      `installed: ${JSON.stringify({ id: p?.id, enabled: p?.enabled, state: p?.state, tier: p?.tier })}; card: ${(await card.innerText()).replace(/\s+/g, " ")}`,
+    );
     expect(p?.enabled).toBe(true);
   });
 }

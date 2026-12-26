@@ -1,4 +1,4 @@
-import { type Journey, finishSetupLater, signIn } from "./lib.ts";
+import { finishSetupLater, type Journey, signIn } from "./lib.ts";
 
 const DEVICE = process.env.PV_DEVICE ?? "device-1";
 

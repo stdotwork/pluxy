@@ -184,7 +184,7 @@
   .ext-row {
     position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 13rem) 9.5rem 7.5rem 2.75rem;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 13rem) 11rem 2.75rem;
     align-items: center;
     gap: calc(var(--s) * 1.5) calc(var(--s) * 4);
     min-width: 0;
@@ -275,7 +275,6 @@
 
   .ext-row-places,
   .ext-row-run,
-  .ext-row-version,
   .ext-row-by,
   .ext-row-note,
   .ext-checked {
@@ -334,18 +333,13 @@
     white-space: normal;
   }
 
-  .ext-memory-figure,
-  .ext-row-version {
-    font-variant-numeric: tabular-nums;
-  }
-
-  .ext-row-version > .b-button,
+  .ext-row-run > .b-button,
   .ext-row-end > .switch {
     position: relative;
     z-index: 1;
   }
 
-  .ext-row-version > .b-button {
+  .ext-row-run > .b-button {
     height: auto;
     min-height: var(--px-size-control);
     white-space: normal;
@@ -542,11 +536,6 @@
     .ext-row-run {
       grid-column: 2;
     }
-
-    .ext-row-version {
-      grid-column: 3;
-      justify-self: end;
-    }
   }
 
   @container extension-list (max-width: 520px) {
@@ -561,10 +550,6 @@
     .ext-row-run {
       grid-column: 1;
       padding-inline-start: calc(28px + var(--s) * 3);
-    }
-
-    .ext-row-version {
-      grid-column: 2 / -1;
     }
 
     .ext-tools .b-tabs {

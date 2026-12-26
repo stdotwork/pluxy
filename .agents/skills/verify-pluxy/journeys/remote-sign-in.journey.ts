@@ -10,17 +10,23 @@ export default async function (j: Journey) {
   });
   let started: Promise<any>;
   await step("start Claude subscription (remote viewer)", async () => {
-    started = page.waitForResponse((r) => r.request().method() === "POST" && r.url().endsWith("/accounts/claude-fake/login"));
+    started = page.waitForResponse(
+      (r) => r.request().method() === "POST" && r.url().endsWith("/accounts/claude-fake/login"),
+    );
     await page.getByRole("button", { name: "Start: Claude subscription", exact: true }).click();
     await expect(page.getByText("Copy that page's whole address", { exact: false })).toBeVisible();
   });
   const login = (await (await started!).json()).login;
-  note(`login ${login.id} from_this_computer=${login.from_this_computer} input optional=${login.prompt.inputs[0].optional}`);
+  note(
+    `login ${login.id} from_this_computer=${login.from_this_computer} input optional=${login.prompt.inputs[0].optional}`,
+  );
   const back = await fetch(login.prompt.url, { redirect: "manual" });
   const address = back.headers.get("location") ?? "";
   note(`the browser would end on ${address.split("?")[0]} (unreachable from the viewer's computer)`);
   await step("paste another sign-in's address", async () => {
-    await page.getByRole("textbox", { name: /Address of the page/ }).fill("http://localhost:54545/callback?code=old&state=not-this-one");
+    await page
+      .getByRole("textbox", { name: /Address of the page/ })
+      .fill("http://localhost:54545/callback?code=old&state=not-this-one");
     await page.getByRole("button", { name: "Finish sign-in", exact: true }).click();
     await expect(page.getByText("That address is from another sign-in", { exact: false })).toBeVisible();
   });

@@ -30,7 +30,7 @@ test("Claude subscription checks read limits during setup and on the account pag
   const made = await core.mgmt<{ accounts: { id: string; kind: string }[] }>("GET", "/accounts");
   const subscription = made.body.accounts.find((a) => a.kind === "oauth");
   if (!subscription) throw new Error("setup did not add the Claude subscription");
-  await page.getByRole("button", { name: "Go to Home", exact: true }).click();
+  await page.getByRole("button", { name: "Go to Overview", exact: true }).click();
   await openAccount(page, subscription.id);
   const tools = page.locator('[data-part="account-more"]');
   await tools.locator("summary").click();

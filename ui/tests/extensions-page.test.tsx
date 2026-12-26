@@ -48,7 +48,7 @@ const search = (root: FakeNode) => {
 };
 const stateOf = (root: FakeNode, id: string) => withPart(rowOf(root, id), "state-chip")[0]?.textContent;
 const trustOf = (root: FakeNode, id: string) => withPart(rowOf(root, id), "ext-trust")[0];
-const FINE = ["On", "Running"];
+const FINE = ["On"];
 const fine = (root: FakeNode, id: string) => [
   attribute(rowOf(root, id), "data-state"),
   FINE.includes(stateOf(root, id) ?? "") ? "fine" : stateOf(root, id),
@@ -58,7 +58,7 @@ const isOn = (n: FakeNode) => attribute(n, "aria-selected") === "true";
 const posts = (w: ReturnType<typeof world>) =>
   w.sent("POST", "/packages").filter((c) => c.path === "/packages");
 
-test("extensions are grouped by what they do, each saying what it adds, where it shows, its state, memory and version", async () => {
+test("extensions are grouped by what they do, each saying what it adds, where it shows and its state", async () => {
   const w = world({
     registries: [registry("official", [gemini])],
     copies: [copy("pluxy/claude", { memory_bytes: 25 * 1024 * 1024 })],
@@ -68,16 +68,16 @@ test("extensions are grouped by what they do, each saying what it adds, where it
   expect(all(groupOf(m.root, "providers"), "h2")[0]?.textContent).toBe("Use a provider");
   const claude = rowOf(m.root, "pluxy/claude");
   expect(attribute(all(claude, "a")[0] as FakeNode, "href")).toBe("#/extensions/pluxy/claude");
-  expect(claude.textContent).toContain("1.4.0");
-  expect(claude.textContent).toContain("25 MB");
+  expect(claude.textContent).not.toContain("1.4.0");
+  expect(claude.textContent).not.toContain("25 MB");
   expect(attribute(linkNamed(claude, "Add an account"), "href")).toBe(
     "#/add-account?provider=pluxy%2Fclaude",
   );
-  expect(stateOf(m.root, "pluxy/claude")).toBe("Running");
+  expect(stateOf(m.root, "pluxy/claude")).toBe("On");
   expect(stateOf(m.root, "pluxy/codex")).toBe("Turned off");
   expect(trustOf(m.root, "pluxy/gemini")?.textContent).toBe("Comes with pluxy");
   expect(attribute(rowOf(m.root, "pluxy/gemini"), "data-state")).toBe("available");
-  expect(withPart(m.root, "ext-figures")[0]?.textContent).toContain("2 installed1 running25 MB of memory");
+  expect(withPart(m.root, "ext-figures")[0]?.textContent).toContain("2 installed");
   expect(m.text()).toContain("pluxy reads 1 list: official.");
 });
 
@@ -155,7 +155,7 @@ test("an address with a place or a purpose narrows the list, and one press shows
   const w = world({ hash: "#/extensions?slot=home.card", registries: lists });
   const m = await w.mount(<ExtensionsPage />);
   expect(rowIds(m.root)).toEqual(["acme/home-clock"]);
-  expect(buttonNamed(m.root, "Show every extension").textContent).toBe("Shown on Home");
+  expect(buttonNamed(m.root, "Show every extension").textContent).toBe("Shown on Overview");
   await press(buttonNamed(m.root, "Show every extension"));
   expect(rowIds(m.root)).toHaveLength(4);
 

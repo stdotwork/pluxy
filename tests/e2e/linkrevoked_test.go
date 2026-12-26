@@ -189,5 +189,5 @@ func TestADeviceKeepsAPinnedRevokedAddOnUntilUnpinned(t *testing.T) {
 	if r := p.dev.cli(t, "ext", "unpin", claudeCodeAddOn); r.code != 0 {
 		t.Fatalf("pluxy ext unpin %s on the device: %s", claudeCodeAddOn, r)
 	}
-	within(t, 60*time.Second, "the device follows the home once unpinned", func() bool { return p.deviceVersion() == "0.2.0" })
+	within(t, 60*time.Second, "the device follows your home once unpinned", func() bool { return p.deviceVersion() == "0.2.0" })
 }

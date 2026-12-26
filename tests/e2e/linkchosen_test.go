@@ -73,7 +73,7 @@ func TestADeviceGetsOnlyTheAccountsTheHomeChose(t *testing.T) {
 
 	deviceLogin(t, home.base, user(t, 3), "hidden-later")
 	deviceLogin(t, dev.base, user(t, 2), "own")
-	within(t, 30*time.Second, "the home takes no account from the device", func() bool {
+	within(t, 30*time.Second, "your home takes no account from the device", func() bool {
 		return strings.Contains(dev.account(t, "own").NotMoved, "only chosen accounts")
 	})
 	if got := dev.sources(t); len(got) != 2 || got["own"] != "login" || got["work"] != "home" {

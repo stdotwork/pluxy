@@ -218,7 +218,7 @@ test("a linked device's sidebar says it shows This device, and its menu offers i
   expect(here?.textContent).toBe("This device");
   const home = withPart(menu, "view-home")[0] as FakeNode;
   expect(home.localName).toBe("a");
-  expect(home.textContent).toBe("Home · server");
+  expect(home.textContent).toBe("Your home, server");
   expect(attribute(home, "href")).toBe("http://192.168.1.20:7589/panel/");
 
   await click(button);

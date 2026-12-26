@@ -65,6 +65,19 @@ func (f *fakeScheduler) run(_ context.Context, name string, args ...string) ([]b
 		}
 		settings, rest, _ := strings.Cut(text, "<Settings>")
 		return nil, os.WriteFile(stored, utf16File(settings+"<Settings>"+strings.Replace(rest, "<Enabled>true</Enabled>", "", 1)), 0o600)
+	case "/Change":
+		data, err := os.ReadFile(stored)
+		if err != nil {
+			return nil, err
+		}
+		text, err := decodeTaskText(data)
+		if err != nil {
+			return nil, err
+		}
+		if args[3] != "/DISABLE" {
+			return nil, fmt.Errorf("unexpected schtasks %v", args)
+		}
+		return nil, os.WriteFile(stored, utf16File(strings.Replace(text, "<Settings>", "<Settings><Enabled>false</Enabled>", 1)), 0o600)
 	case "/Delete":
 		return nil, os.Remove(stored)
 	case "/Run":
@@ -187,6 +200,41 @@ func TestTaskInstallStatusStopRemove(t *testing.T) {
 	}
 }
 
+func TestTaskStartsWithTheComputerWithoutTouchingWhatRuns(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv(fakeCoreEnv, dir)
+	f := newFakeScheduler(t)
+	task, ctx := f.task, context.Background()
+	want := Unit{Program: os.Args[0], Config: filepath.Join(dir, "config.json")}
+	if err := task.SetStarts(ctx, want, true); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := task.State(ctx); err != nil || st.Enabled != "enabled" || st.Running() {
+		t.Fatalf("turned on beside a pluxy started by hand: %+v, %v", st, err)
+	}
+	if err := task.SetStarts(ctx, want, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, found, err := task.ReadUnit(); found || err != nil {
+		t.Fatalf("turned off with nothing running: found %v, %v", found, err)
+	}
+	if _, err := task.Install(ctx, want); err != nil {
+		t.Fatal(err)
+	}
+	before := waitState(t, task, "core running", func(s State) bool { return s.PID != 0 && s.Restarts == 1 })
+	for _, on := range []bool{false, true} {
+		if err := task.SetStarts(ctx, want, on); err != nil {
+			t.Fatal(err)
+		}
+		if st, err := task.State(ctx); err != nil || (st.Enabled == "enabled") != on || st.PID != before.PID {
+			t.Fatalf("set to %v while the service runs: %+v, %v", on, st, err)
+		}
+	}
+	if err := task.Control(ctx, "stop"); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestDisabledTaskKeepsRunningUntilStopped(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv(fakeCoreEnv, dir)
@@ -210,7 +258,7 @@ func TestDisabledTaskKeepsRunningUntilStopped(t *testing.T) {
 	if err := os.WriteFile(path, utf16File(disabled), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := task.Control(ctx, "restart"); err == nil || !strings.Contains(err.Error(), "Task Scheduler") {
+	if err := task.Control(ctx, "restart"); err == nil || !strings.Contains(err.Error(), "pluxy service install") {
 		t.Fatalf("restart of disabled task: %v", err)
 	}
 	if st, err := task.State(ctx); err != nil || st.PID != before.PID || st.Enabled != "disabled" {

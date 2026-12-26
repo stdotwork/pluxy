@@ -16,6 +16,7 @@ export default async function (j: Journey) {
     await expect(row("Claude Code")).toBeVisible({ timeout: 20000 });
     await expect(row("Codex")).toBeVisible();
     await expect(row("Claude Code").getByRole("button", { name: "Connect" })).toBeVisible();
+    await page.locator('[data-part="tools-more"] > details > summary').click();
     await expect(page.getByRole("link", { name: /Another tool/ })).toBeVisible();
   });
   j.note(`before: claude-code ${await clientState("claude-code")}`);
@@ -58,7 +59,8 @@ export default async function (j: Journey) {
     const setup = await core.mgmt("GET", "/setup");
     if (setup.body.found.core.reachable_from_network) {
       await expect(page.getByRole("link", { name: "Access", exact: true })).toHaveAttribute(
-        "href", "#/settings/access",
+        "href",
+        "#/settings/access",
       );
     } else {
       await expect(page.getByText("Only programs on this computer can reach it.")).toBeVisible();
@@ -67,5 +69,7 @@ export default async function (j: Journey) {
     await expect(page.getByText(/OPENAI_API_KEY=/)).toBeVisible();
   });
   const keys = await core.mgmt("GET", "/client-keys");
-  j.note(`keys: ${keys.body.keys.map((k: { label?: string; masked: string }) => k.label ?? k.masked).join(", ")}`);
+  j.note(
+    `keys: ${keys.body.keys.map((k: { label?: string; masked: string }) => k.label ?? k.masked).join(", ")}`,
+  );
 }

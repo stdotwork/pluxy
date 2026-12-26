@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { goTo, nav, openPanel, signIn, useCore } from "./support";
+import { goTo, nav, openPanel, openSomethingElse, signIn, useCore } from "./support";
 
 const quota = (page: Page) => page.locator('[data-part="home-quota"]');
 const map = (page: Page) => page.locator('[data-part="home-map"]');
@@ -15,11 +15,11 @@ test.describe("a new install", () => {
   test("asks which account to use and offers the next step, with no quota or requests", async ({ page }) => {
     await openPanel(page, core, "/panel/#/home");
     await signIn(page, core);
-    await expect(page.getByRole("heading", { level: 1, name: "Home", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Overview", exact: true })).toBeVisible();
     await expect(page.getByText("Which AI account should pluxy use?")).toBeVisible();
     await expect(
       page.getByText(
-        "Add the account you pay for, such as Claude, ChatGPT or Gemini. Your coding tools then use it through pluxy, and Home shows what is left.",
+        "Add the account you pay for, such as Claude, ChatGPT or Gemini. Your coding tools then use it through pluxy, and Overview shows what is left.",
       ),
     ).toBeVisible();
     await expect(page.getByRole("link", { name: "Guided setup", exact: true })).toHaveAttribute(
@@ -36,7 +36,7 @@ test.describe("a new install", () => {
     await expect(page.getByText("0 requests")).toHaveCount(0);
   });
 
-  test("a service on Home opens Add an account on that AI service, installing it first when it is missing", async ({
+  test("a service on Overview opens Add an account on that AI service, installing it first when it is missing", async ({
     page,
   }) => {
     await openPanel(page, core, "/panel/#/home");
@@ -152,7 +152,7 @@ test.describe("a core with accounts and requests", () => {
     await withLimits(page);
     await openPanel(page, core, "/panel/#/home");
     await signIn(page, core);
-    await expect(page.getByRole("heading", { level: 1, name: "Home", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Overview", exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Reload config" })).toHaveCount(0);
 
     const alpha = map(page).locator('[data-part="home-provider"]').filter({ hasText: "Alpha" });
@@ -350,6 +350,7 @@ test.describe("a core with accounts and requests", () => {
     await expect(page.getByRole("button", { name: "Copy", exact: true })).toHaveCount(0);
     await nav(page).getByRole("link", { name: "Tools", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Tools" })).toBeVisible();
+    await openSomethingElse(page);
     await page.getByRole("link", { name: "Another tool", exact: true }).click();
     await expect(page.locator('[data-part="connection-card"]')).toContainText(`${core.base}/v1`);
   });
@@ -404,7 +405,7 @@ test.describe("a core with accounts and requests", () => {
     await page.clock.install();
     await openPanel(page, core);
     await signIn(page, core);
-    await goTo(page, "Home");
+    await goTo(page, "Overview");
     await expect.poll(() => reads.length).toBe(1);
 
     await page.clock.fastForward(61_000);

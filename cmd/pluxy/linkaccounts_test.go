@@ -114,7 +114,7 @@ func TestLinkReportsWhatBecameOfTheAccountsItGave(t *testing.T) {
 		elsewhere = `{"state":"linked","name":"laptop","connection":"online","home":{"core_id":"h2","name":"other"}}`
 	)
 	mine, sent := here(false, true, ""), here(true, false, "it was sent to your home, which has not confirmed it yet")
-	refused := here(false, false, "the home does not run extension pluxy/codex")
+	refused := here(false, false, "your home does not run extension pluxy/codex")
 	patched := []cannedReply{{http.StatusOK, `{"account":{"id":"mine"}}`}}
 	changed := []cannedReply{{http.StatusPreconditionFailed, apiError("conflict", "it changed since it was read")}}
 	notFound := []cannedReply{{http.StatusNotFound, apiError("not_found", `no account "mine"`)}}
@@ -128,20 +128,20 @@ func TestLinkReportsWhatBecameOfTheAccountsItGave(t *testing.T) {
 		never    string
 	}{
 		{"it went once the link was up", patched, []cannedReply{listed(own), listed(own), listed(own), listed(own), listed(lent)}, []cannedReply{linkedWith(connecting, refused), linkedWith(online, sent), linkedWith(online)}, exitOK, "your home has this account now: me@example.test (mine)", "stays"},
-		{"the home keeps it under another ID", patched, []cannedReply{listed(own), listed(own), listed()}, []cannedReply{linkedWith(online, mine), {http.StatusOK, took}}, exitOK, "your home has this account now: me@example.test (mine)", "stays"},
-		{"it is gone and the home never said it took it", patched, []cannedReply{listed(own), listed(own), listed()}, []cannedReply{linkedWith(online, sent), linkedWith(online)}, exitWaiting, "it is no longer on this computer, and your home has not confirmed that it has it", "your home has this"},
+		{"your home keeps it under another ID", patched, []cannedReply{listed(own), listed(own), listed()}, []cannedReply{linkedWith(online, mine), {http.StatusOK, took}}, exitOK, "your home has this account now: me@example.test (mine)", "stays"},
+		{"it is gone and your home never said it took it", patched, []cannedReply{listed(own), listed(own), listed()}, []cannedReply{linkedWith(online, sent), linkedWith(online)}, exitWaiting, "it is no longer on this computer, and your home has not confirmed that it has it", "your home has this"},
 		{"it was deleted before it was asked for", notFound, []cannedReply{listed(own), listed(own), listed()}, []cannedReply{linkedWith(online, mine), linkedWith(online)}, exitWaiting, "it is no longer on this computer, and your home has not confirmed that it has it", "your home has this"},
-		{"the home refused it", patched, []cannedReply{listed(own)}, []cannedReply{linkedWith(online, sent), linkedWith(online, refused)}, exitChange, "account me@example.test (mine) stays on this computer: the home does not run extension pluxy/codex", "your home has"},
-		{"the home has not confirmed it", patched, []cannedReply{listed(own)}, []cannedReply{linkedWith(online, sent)}, exitWaiting, "account me@example.test (mine) is still on its way: it was sent to your home", "your home has this"},
+		{"your home refused it", patched, []cannedReply{listed(own)}, []cannedReply{linkedWith(online, sent), linkedWith(online, refused)}, exitChange, "account me@example.test (mine) stays on this computer: your home does not run extension pluxy/codex", "your home has"},
+		{"your home has not confirmed it", patched, []cannedReply{listed(own)}, []cannedReply{linkedWith(online, sent)}, exitWaiting, "account me@example.test (mine) is still on its way: it was sent to your home", "your home has this"},
 		{"this pluxy refused to send it", []cannedReply{{http.StatusConflict, apiError("conflict", "account mine stays here")}}, []cannedReply{listed(own)}, []cannedReply{linkedWith(online, mine)}, exitChange, "stays on this computer: account mine stays here", "your home has"},
 		{"the answer was lost but the account went", []cannedReply{{0, ""}}, []cannedReply{listed(own), listed(own), listed(own), listed(lent)}, []cannedReply{linkedWith(online, sent), linkedWith(online, sent), linkedWith(online)}, exitOK, "your home has this account now: me@example.test (mine)", "stays"},
 		{"the request was lost", []cannedReply{{0, ""}}, []cannedReply{listed(own)}, []cannedReply{linkedWith(online, mine)}, exitChange, "stays on this computer: asking this pluxy to give it failed", "your home has"},
 		{"the link ended meanwhile", patched, []cannedReply{listed(own)}, []cannedReply{linkedWith(online, mine), {http.StatusOK, `{"state":"none"}`}}, exitChange, "stays on this computer: the link to your home ended meanwhile", "this pluxy is linked"},
 		{"the link ended with the account gone", patched, []cannedReply{listed(own), listed(own), listed()}, []cannedReply{linkedWith(online, mine), {http.StatusOK, `{"state":"none"}`}}, exitWaiting, "the link ended before your home confirmed that it has it", "this pluxy is linked"},
 		{"another home took it", patched, []cannedReply{listed(own), listed(own), listed(lent)}, []cannedReply{linkedWith(online, mine), {http.StatusOK, elsewhere}}, exitWaiting, "the link ended before your home confirmed that it has it", "your home has this"},
-		{"it is gone and the home lends another of its ID", patched, []cannedReply{listed(own), listed(own), listed(another)}, []cannedReply{linkedWith(online, mine), linkedWith(online)}, exitWaiting, "your home lends you@example.test (mine) to this computer under that ID, and nothing shows that it is the account chosen here", "your home has this"},
-		{"it is gone and the home lends another of its ID and name", patched, []cannedReply{listed(own), listed(own), listed(sameName)}, []cannedReply{linkedWith(online, mine), linkedWith(online)}, exitWaiting, "nothing shows that it is the account chosen here", "your home has this"},
-		{"it is gone and the home took a later one of its ID", patched, []cannedReply{listed(own), listed(own), listed()}, []cannedReply{linkedWith(online, mine), {http.StatusOK, tookOther}}, exitWaiting, "your home has not confirmed that it has it", "your home has this"},
+		{"it is gone and your home lends another of its ID", patched, []cannedReply{listed(own), listed(own), listed(another)}, []cannedReply{linkedWith(online, mine), linkedWith(online)}, exitWaiting, "your home lends you@example.test (mine) to this computer under that ID, and nothing shows that it is the account chosen here", "your home has this"},
+		{"it is gone and your home lends another of its ID and name", patched, []cannedReply{listed(own), listed(own), listed(sameName)}, []cannedReply{linkedWith(online, mine), linkedWith(online)}, exitWaiting, "nothing shows that it is the account chosen here", "your home has this"},
+		{"it is gone and your home took a later one of its ID", patched, []cannedReply{listed(own), listed(own), listed()}, []cannedReply{linkedWith(online, mine), {http.StatusOK, tookOther}}, exitWaiting, "your home has not confirmed that it has it", "your home has this"},
 		{"the core says only that an account of its ID went", patched, []cannedReply{listed(own), listed(own), listed()}, []cannedReply{linkedWith(online, mine), {http.StatusOK, tookIDs}}, exitWaiting, "your home has not confirmed that it has it", "your home has this"},
 		{"the receipt is another home's", patched, []cannedReply{listed(own), listed(own), listed()}, []cannedReply{linkedWith(online, mine), {http.StatusOK, tookThere}}, exitWaiting, "your home has not confirmed that it has it", "your home has this"},
 		{"it was signed in again just before it was sent", changed, []cannedReply{listed(own), listed(own), listed(again)}, []cannedReply{linkedWith(online, mine)}, exitChange, "it was signed in again here after it was chosen, so it was not sent", "your home has this"},
@@ -246,7 +246,7 @@ const (
 
 func TestACoreThatCannotCheckTheSignInIsGivenNoAccountToSend(t *testing.T) {
 	shortLinkWaits(t)
-	const stays, update = "cannot check that it sends the very sign-in chosen, to the home chosen, so nothing was sent", "update the core (pluxy update, or the desktop app for the core it runs), then pluxy link http://127.0.0.1:"
+	const stays, update = "cannot check that it sends the very sign-in chosen, to your home chosen, so nothing was sent", "update the core (pluxy update, or the desktop app for the core it runs), then pluxy link http://127.0.0.1:"
 	listing := strings.TrimSuffix(undecidedLinked, "}") + `,"accounts_here":[{"id":"off","name":"off@example.test","only_here":true,"going":false},{"id":"two","name":"two@example.test","only_here":true,"going":false}]}`
 	for core, c := range map[string]struct{ linked, accounts string }{
 		"without only_here":            {olderLinked, olderAccounts},

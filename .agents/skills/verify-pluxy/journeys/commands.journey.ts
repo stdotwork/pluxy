@@ -25,11 +25,16 @@ export default async function (j: Journey) {
     const field = menu.getByRole("combobox");
     await expect(field).toBeFocused();
     await field.fill("count");
-    await expect(menu.getByRole("group", { name: "From extensions" }).getByRole("option", { name: /example-count/ })).toBeVisible();
+    await expect(
+      menu.getByRole("group", { name: "From extensions" }).getByRole("option", { name: /example-count/ }),
+    ).toBeVisible();
   });
 
   await step("choose-example-count", async () => {
-    await menu.getByRole("group", { name: "From extensions" }).getByRole("option", { name: /example-count/ }).click();
+    await menu
+      .getByRole("group", { name: "From extensions" })
+      .getByRole("option", { name: /example-count/ })
+      .click();
     await expect(run).toBeVisible();
     await expect(run).toContainText("Example count");
     await expect(args).toHaveAttribute("placeholder", "[--slow] [--json] [n]");
@@ -56,7 +61,8 @@ export default async function (j: Journey) {
   });
 
   await step("core-log-cancel", async () => {
-    const fresh = () => /.*example-count: cancelled after \d+ of 30.*/.exec(coreLog().slice(logStart))?.[0] ?? "";
+    const fresh = () =>
+      /.*example-count: cancelled after \d+ of 30.*/.exec(coreLog().slice(logStart))?.[0] ?? "";
     await expect.poll(fresh, { timeout: 5000 }).not.toBe("");
     note(`core.log (this run only): ${fresh()}`);
   });

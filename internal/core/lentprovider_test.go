@@ -80,7 +80,7 @@ func TestADeviceInstallsTheBundledPackageOfAnAccountItIsLent(t *testing.T) {
 		t.Errorf("installed as %q, want the bundled tier", p.Tier)
 	}
 	waitUntil(t, "the log to say the device installed it", func() bool {
-		return strings.Contains(logged.String(), "link: installed the "+lentPackage+" extension for the accounts the home lends")
+		return strings.Contains(logged.String(), "link: installed the "+lentPackage+" extension for the accounts your home lends")
 	})
 }
 
@@ -220,7 +220,7 @@ func TestADeviceStopsInstallingAProviderWhoseLeaseIsGone(t *testing.T) {
 	lendTo(t, h.c)
 	waitUntil(t, "the device to stop the download whose lease is gone", func() bool { return downloads.seen(&downloads.cancelled, lentPackage) })
 	waitUntil(t, "the device to say it stopped", func() bool {
-		return strings.Contains(logged.String(), "link: the home no longer lends accounts of the "+lentPackage+" extension nor has it turned on, so this device stops installing it")
+		return strings.Contains(logged.String(), "link: your home no longer lends accounts of the "+lentPackage+" extension nor has it turned on, so this device stops installing it")
 	})
 	if _, ok := h.c.cur.Load().pkgs[lentPackage]; ok {
 		t.Fatal("the device installed a package whose lease is gone")

@@ -78,7 +78,7 @@ fn shows(app: &AppHandle, main: &Webview, base: &str, label: &str) -> Result<Vie
     })?;
     wait_for(&format!("the switcher to say {label}"), || {
         let _ = main.eval(
-            "location.hash.startsWith('#/setup') && ([...document.querySelectorAll('.flow-close, [data-part=setup-step][data-step=done] button')].find(b => b.classList.contains('flow-close') || b.textContent === 'Go to Home') ?? document.querySelector('[data-part=setup-rail] li[data-step=done] button'))?.click()",
+            "location.hash.startsWith('#/setup') && ([...document.querySelectorAll('.flow-close, [data-part=setup-step][data-step=done] button')].find(b => b.classList.contains('flow-close') || b.textContent === 'Go to Overview') ?? document.querySelector('[data-part=setup-rail] li[data-step=done] button'))?.click()",
         );
         (switcher_says(main)?.as_str() == label).then_some(())
     })?;
@@ -149,7 +149,7 @@ pub(super) fn run(app: &AppHandle, main: &Webview, input: &Path) -> Result<(), S
         .or(linked["body"]["home"]["address"].as_str())
         .unwrap_or_default()
         .to_string();
-    let home_label = format!("Home · {name}");
+    let home_label = format!("Your home, {name}");
     open_menu(main)?;
     let rows = menu_rows(main);
     check(
@@ -167,7 +167,7 @@ pub(super) fn run(app: &AppHandle, main: &Webview, input: &Path) -> Result<(), S
                 "Shows {home_label} in this app. This device's pluxy keeps running."
             ))
             && ui::secret_hidden(app, text::MANAGEMENT_TITLE)?,
-        format!("the key window did not name the home with hidden entry: {asked}"),
+        format!("the key window did not name your home with hidden entry: {asked}"),
     )?;
     hold("key_window", json!(asked));
     ui::type_text(app, text::MANAGEMENT_TITLE, &lab.home.key)?;
@@ -176,15 +176,15 @@ pub(super) fn run(app: &AppHandle, main: &Webview, input: &Path) -> Result<(), S
     ui::wait_shown(app, NOTICE_TITLE)?;
     let notice = ui::texts(app, NOTICE_TITLE)?.join("\n");
     check(
-        notice.contains("The app keeps the home's management key in")
+        notice.contains("The app keeps your home's management key in")
             && notice.contains("a file only you can read"),
-        format!("the notice did not say where the home's key is kept: {notice}"),
+        format!("the notice did not say where your home's key is kept: {notice}"),
     )?;
     ui::press(app, NOTICE_TITLE, Key::Access('c'))?;
     wait_for("the notice to close", || {
         (!ui::shown(app, NOTICE_TITLE)).then_some(())
     })?;
-    let home = shows(app, main, &lab.home.base, "Home")?;
+    let home = shows(app, main, &lab.home.base, "Your home")?;
     check(
         home.home.as_deref() == Some(name.as_str()),
         format!("the app shows {home:?}"),
@@ -192,24 +192,24 @@ pub(super) fn run(app: &AppHandle, main: &Webview, input: &Path) -> Result<(), S
     let reached = link_state(main, home.connection.as_deref())?;
     check(
         reached["status"] == 200 && reached["body"]["state"] == "none",
-        format!("the window's calls did not reach the home: {reached}"),
+        format!("the window's calls did not reach your home: {reached}"),
     )?;
     let refused = link_state(main, device.connection.as_deref())?;
     check(
         refused["status"] == 409 && refused["error"]["code"] == "core_changed",
-        format!("a call made for the device was not refused while the home is shown: {refused}"),
+        format!("a call made for the device was not refused while your home is shown: {refused}"),
     )?;
     let kept = settings(app)?;
     check(
         kept.home.as_ref().and_then(|h| h.key.as_deref()) == Some(lab.home.key.as_str())
             && kept.key.as_deref() == Some(lab.device.key.as_str()),
-        "the device's and the home's keys are not both kept",
+        "the device's and your home's keys are not both kept",
     )?;
     open_menu(main)?;
     let rows = menu_rows(main);
     check(
         rows == json!([["This device", false], [home_label, true]]),
-        format!("the home's menu offers {rows}"),
+        format!("your home's menu offers {rows}"),
     )?;
     hold("home_menu", rows);
 
@@ -229,7 +229,7 @@ pub(super) fn run(app: &AppHandle, main: &Webview, input: &Path) -> Result<(), S
     asks_no_key(app, || {
         shown(app).target.as_deref() == Some(lab.home.base.as_str())
     })?;
-    shows(app, main, &lab.home.base, "Home")?;
+    shows(app, main, &lab.home.base, "Your home")?;
     hold("home_again", json!(switcher_says(main)));
 
     main.eval("location.hash = '#/settings/connection'")
@@ -250,7 +250,7 @@ pub(super) fn run(app: &AppHandle, main: &Webview, input: &Path) -> Result<(), S
     check(
         left.home.as_ref().is_some_and(|h| h.key.is_none())
             && left.key.as_deref() == Some(lab.device.key.as_str()),
-        "signing out of the home did not remove only the home's key",
+        "signing out of your home did not remove only your home's key",
     )?;
 
     pick(main, "home")?;

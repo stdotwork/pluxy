@@ -18,7 +18,7 @@ const READS = {
   extensionCards: "extension cards",
   extensionViews: "extension pages",
   failed: "failed requests",
-  failedFiles: "saved failed requests",
+  failedFiles: "request logs",
   keys: "API keys",
   latest: "the latest requests",
   launcher: "started programs",

@@ -19,7 +19,7 @@ var (
 	ErrIsNode     = errors.New("this pluxy is linked to a home, so devices cannot link to it; pluxy unlink makes it standalone first")
 	ErrIsHome     = errors.New("this pluxy is a home: devices are linked to it, or it takes link requests or has a join code; pluxy device remove and pluxy device close make it standalone first")
 	ErrClosed     = errors.New("this pluxy is not taking link requests now: run pluxy device add on it, then ask again")
-	ErrTooMany    = errors.New("too many link requests are waiting; approve or decline them on the home first")
+	ErrTooMany    = errors.New("too many link requests are waiting; approve or decline them on your home first")
 	ErrNotPending = errors.New("the link request was already answered")
 	ErrBroken     = errors.New("this pluxy's devices file cannot be read")
 )

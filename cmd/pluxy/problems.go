@@ -146,7 +146,7 @@ func accountProblem(a management.Account, name string) problem {
 	case management.ActionCheckHome:
 		p.tone = warn
 		p.title += "waits for your home"
-		p.fix, p.about = []string{"link", "status"}, "shows whether the home is online"
+		p.fix, p.about = []string{"link", "status"}, "shows whether your home is online"
 	default:
 		_, state := accountState(a, time.Now())
 		p.title += "cannot serve: " + state

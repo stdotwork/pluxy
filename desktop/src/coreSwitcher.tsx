@@ -17,8 +17,8 @@ const t = strings("coreSwitcher", {
   view: "Showing {view}. Change",
   views: "Views",
   thisDevice: "This device",
-  homeView: "Home",
-  homeOf: "Home · {name}",
+  homeView: "Your home",
+  homeOf: "Your home, {name}",
 });
 
 function Address(props: { value: string; home?: string }) {

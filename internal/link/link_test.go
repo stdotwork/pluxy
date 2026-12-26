@@ -854,7 +854,7 @@ func TestACloseFromTheHomeKeepsTheDeviceLinked(t *testing.T) {
 			if s := n.Status(); s.State != management.LinkLinked {
 				t.Fatalf("after close %s, device state is %+v, want linked", code, s)
 			}
-			if s := n.Status(); code == websocket.StatusGoingAway && s.LastError != "the connection to the home ended" {
+			if s := n.Status(); code == websocket.StatusGoingAway && s.LastError != "the connection to your home ended" {
 				t.Errorf("last error after the home stopped: %q", s.LastError)
 			}
 			if _, err := os.Stat(path); err != nil {
@@ -1134,7 +1134,7 @@ func TestTheDeviceSaysWhichHomeItIsLinkedTo(t *testing.T) {
 		name   string
 		unlink func(*pair) error
 	}{
-		{"the home removes the device", func(p *pair) error { _, err := p.home.Remove(nodeID); return err }},
+		{"your home removes the device", func(p *pair) error { _, err := p.home.Remove(nodeID); return err }},
 		{"the device unlinks", func(p *pair) error { _, err := p.node.Unlink(context.Background()); return err }},
 	} {
 		t.Run(c.name, func(t *testing.T) {

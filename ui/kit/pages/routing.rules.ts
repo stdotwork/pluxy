@@ -38,7 +38,7 @@ const t = strings("routing.rules", {
   limitResets: "Show tools when a limit resets",
   quotaRefresh: "Read each account's limits again after (minutes)",
   quotaRefreshAbout:
-    "How old an account's usage reading may get before pluxy asks the AI service again, so Home and the choice of account stay current. 0 never reads it.",
+    "How old an account's usage reading may get before pluxy asks the AI service again, so Overview and the choice of account stay current. 0 never reads it.",
   explain: "Say in replies how pluxy routed them",
   explainAbout:
     "Adds the X-Pluxy-* headers (the account, provider and tries) and pluxy's part of error replies. Off, replies look as the AI service sent them.",

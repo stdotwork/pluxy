@@ -70,7 +70,7 @@ func TestASignInWhileTheHomeIsAwayWorksHereAndGoesHomeOnceItIsBack(t *testing.T)
 	linkDevice(t, home.linkCore, dev.linkCore)
 	online(t, dev.linkCore)
 	home.stop()
-	within(t, 30*time.Second, "the device sees that the home is away", func() bool {
+	within(t, 30*time.Second, "the device sees that your home is away", func() bool {
 		return dev.linkStatus(t).Connection != mgmt.ConnectionOnline
 	})
 
@@ -126,11 +126,11 @@ func TestANewSignInTheHomeRefusesStaysAndSaysWhatWouldFixIt(t *testing.T) {
 	if r := home.cli(t, "account", "disable", "mine"); r.code != 0 {
 		t.Fatalf("pluxy account disable: %+v", r)
 	}
-	within(t, 30*time.Second, "the device no longer has the home's account", func() bool { return dev.sources(t)["mine"] == "" })
+	within(t, 30*time.Second, "the device no longer has your home's account", func() bool { return dev.sources(t)["mine"] == "" })
 
 	srv := user(t, 2)
 	deviceLogin(t, dev.base, srv, "mine")
-	within(t, 30*time.Second, "the device says why its account is not at the home", func() bool {
+	within(t, 30*time.Second, "the device says why its account is not at your home", func() bool {
 		return strings.Contains(dev.account(t, "mine").NotMoved, "with an ID of its own")
 	})
 	if a := dev.account(t, "mine"); a.Source != "login" || !a.Refreshable || a.Moving != nil {
@@ -156,7 +156,7 @@ func TestLinkingLeavesTheAccountsAlreadyHereAndSaysSo(t *testing.T) {
 	deviceLogin(t, dev.base, srv, "mine")
 	deviceLogin(t, dev.base, user(t, 2), "other")
 	linkDevice(t, home, dev)
-	within(t, 30*time.Second, "the device says the home lends the same account", func() bool {
+	within(t, 30*time.Second, "the device says your home lends the same account", func() bool {
 		return dev.sources(t)["work"] == "home" && strings.Contains(dev.account(t, "mine").NotMoved, "lends this same account too, as work")
 	})
 	here := dev.linkStatus(t).AccountsHere

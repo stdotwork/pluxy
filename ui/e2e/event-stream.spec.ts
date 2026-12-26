@@ -25,7 +25,7 @@ test("the panel opens one event stream, and going from page to page opens no oth
     "Extensions",
     "Devices",
     "Settings",
-    "Home",
+    "Overview",
   ]) {
     await goTo(page, name);
     await page.waitForTimeout(500);

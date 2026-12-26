@@ -230,7 +230,7 @@ func TestAMoveToTheHomeSurvivesACrashAtEachStep(t *testing.T) {
 		r.front.fail.Store("cut")
 		arrived, release := holdFirst(t, &r.front.afterMove)
 		call := moveInBackground(r.dev.linkCore, "mine")
-		waitOn(t, arrived, "the home answers the move")
+		waitOn(t, arrived, "your home answers the move")
 		r.home.crash(t)
 		release()
 		if c := waitOn(t, call, "the move call"); c.code != http.StatusBadGateway || c.errCode != "move_pending" {
@@ -253,7 +253,7 @@ func TestAMoveToTheHomeSurvivesACrashAtEachStep(t *testing.T) {
 		r.front.fail.Store("relay")
 		arrived, release := holdFirst(t, &r.front.afterMove)
 		call := moveInBackground(r.dev.linkCore, "mine")
-		waitOn(t, arrived, "the home answers the move")
+		waitOn(t, arrived, "your home answers the move")
 		r.dev.crash(t)
 		release()
 		waitOn(t, call, "the move call ends with the device")
@@ -276,7 +276,7 @@ func TestAMoveToTheHomeSurvivesACrashAtEachStep(t *testing.T) {
 		r.front.fail.Store("relay")
 		arrived, release := holdFirst(t, &r.front.afterMove)
 		call := moveInBackground(r.dev.linkCore, "mine")
-		waitOn(t, arrived, "the home answers the move")
+		waitOn(t, arrived, "your home answers the move")
 		r.front.cutLinks()
 		release()
 		within(t, 10*time.Second, "the device hands its own copy over", func() bool {

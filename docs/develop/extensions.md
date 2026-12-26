@@ -552,7 +552,7 @@ with a strategy and a virtual model to start from.
 
 ## UI pieces
 
-To start with a working Home card, run these commands from a pluxy checkout.
+To start with a working Overview card, run these commands from a pluxy checkout.
 
 ```bash
 pluxy ext new ~/my-packages/recent-failures --kind card --sdk "$PWD"
@@ -561,7 +561,7 @@ go test
 pluxy ext dev .
 ```
 
-Open Home or run `pluxy pieces home.card` in another terminal. The card counts failed
+Open Overview or run `pluxy pieces home.card` in another terminal. The card counts failed
 requests in the last hour. Its test starts the program with a fake core and checks
 the count and warning colour. No account is needed. To change the time window,
 edit the query and its label in `main.go`. Press Ctrl-C to end the trial.
@@ -577,10 +577,10 @@ Copy [Top models today](../../extensions/daily-summary) for a ranked list or
 card with no process at all, [Quota by provider](../../extensions/quota-pool) needs only
 a manifest with `source` set to `quota.pool`.
 
-A piece is a small part of a page, such as a card on Home, that the panel and the app draw for your
+A piece is a small part of a page, such as a card on Overview, that the panel and the app draw for your
 package with their own components and theme. You declare it in the manifest and say where its data
 comes from: core, for numbers core already has (your rules' and hooks' counts, quota), or your
-program. [`examples/pieces`](../../examples/pieces) is a program with one card on Home:
+program. [`examples/pieces`](../../examples/pieces) is a program with one card on Overview:
 
 ```json
 "contributes": {

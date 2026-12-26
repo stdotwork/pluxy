@@ -82,7 +82,7 @@ test("a pluxy the app only connects to is Connected, not Running: the app does n
   expect(connectionMenu(local).map((i) => i.kind)).toEqual(["address", "link"]);
 });
 
-test("while names are hidden the status masks the home's name in its address", () => {
+test("while names are hidden the status masks your home's name in its address", () => {
   const at = "http://server.tail.lab:7589";
   const c: Connection = { ...base, mode: "remote", target: at, signed_in: true, home: "server" };
   const s = connectionStatus(c, privacyMasks(true));

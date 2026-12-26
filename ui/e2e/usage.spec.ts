@@ -349,8 +349,8 @@ test("the Usage tiles choose what the chart shows, and the address keeps it", as
   await expect(tiles.getByRole("radio")).toHaveCount(5);
   await expect(tiles.getByRole("radio", { name: /^Requests/ })).toBeChecked();
   await expect(bars(page).last()).toHaveAttribute("aria-label", /^Today: \d+\. /);
-  await tiles.getByRole("radio", { name: /^Included in plan/ }).check();
-  await expect(page.getByRole("heading", { name: "Included in plan by tool" })).toBeVisible();
+  await tiles.getByRole("radio", { name: /^Covered by plans/ }).check();
+  await expect(page.getByRole("heading", { name: "Covered by plans by tool" })).toBeVisible();
   await tiles.getByRole("radio", { name: /^Tokens/ }).check();
   await expect(page.getByRole("heading", { name: "Tokens by tool" })).toBeVisible();
   await tiles.getByRole("radio", { name: /^Tokens/ }).focus();

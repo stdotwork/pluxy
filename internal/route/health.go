@@ -52,7 +52,7 @@ var (
 	exhaustedFrom     = 5 * time.Minute
 )
 
-const waitingForHomeWhy = "its sign-in is on your home, and the home has not sent a new one yet"
+const waitingForHomeWhy = "its sign-in is on your home, and your home has not sent a new one yet"
 
 const limitWhy = "its limit at the provider is used up; pluxy keeps trying it, in case it opens sooner"
 

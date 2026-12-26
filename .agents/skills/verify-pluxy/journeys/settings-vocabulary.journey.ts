@@ -1,4 +1,4 @@
-import { type Journey, finishSetupLater, signIn } from "./lib.ts";
+import { finishSetupLater, type Journey, signIn } from "./lib.ts";
 
 export default async function (j: Journey) {
   const { page, step, expect, core, note } = j;
@@ -14,8 +14,12 @@ export default async function (j: Journey) {
     await page.goto(`${core.base}/panel/#/routing-rules`);
     const wait = page.getByRole("spinbutton", { name: "Longest wait for a free account (seconds)" });
     await expect(wait).toHaveValue("45");
-    await expect(page.getByRole("spinbutton", { name: "Read each account's limits again after (minutes)" })).toHaveValue("10");
-    await expect(page.getByRole("switch", { name: "Say in replies how pluxy routed them" })).not.toBeChecked();
+    await expect(
+      page.getByRole("spinbutton", { name: "Read each account's limits again after (minutes)" }),
+    ).toHaveValue("10");
+    await expect(
+      page.getByRole("switch", { name: "Say in replies how pluxy routed them" }),
+    ).not.toBeChecked();
   });
 
   await step("logs-and-history", async () => {

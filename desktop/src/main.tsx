@@ -222,7 +222,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
         about: { appVersion },
         managedVersions: conn.mode === "managed" ? UPDATES : undefined,
         general: {
-          startWithComputer: conn.mode !== "managed" ? "command" : keepsRunning ? "app" : "hidden",
+          startRow: conn.mode !== "managed" ? undefined : keepsRunning ? () => <KeepRunningRow /> : null,
           signOut: false,
           appRows: () => (
             <>

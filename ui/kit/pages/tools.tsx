@@ -49,6 +49,7 @@ import {
   usePoll,
 } from "../ui";
 import { agentToolsProblemText, choiceFor, showsAgentTools, useAgentToolsChoice } from "./agentTools";
+import { Fold } from "./fold";
 import { READ_MS } from "./home.helpers";
 import {
   draftOfKey,
@@ -128,6 +129,12 @@ const t = strings("tools", {
   disconnectFailed: "Could not disconnect {tool}. {reason}",
   fromApp: "In the desktop app",
   needsAddOn: "Needs its add-on",
+  more: "Connect something else",
+  moreAbout: "Any other program, with an address and a key",
+  moreKeys: {
+    one: "Any other program, with an address and a key. 1 key made",
+    other: "Any other program, with an address and a key. {count} keys made",
+  },
   anotherTool: "Another tool",
   anotherToolStatus: "Any program that speaks the OpenAI, Claude or Gemini API",
 
@@ -984,9 +991,6 @@ export function ToolListView(
     state: ToolsState;
     onKeysChanged?: () => void;
     primaryConnect?: boolean;
-    address?: string;
-    keys?: ClientKey[];
-    owners?: ReadonlyMap<string, string>;
     usage?: UsageSummary;
     onUsed?: () => void;
   },
@@ -1091,7 +1095,6 @@ export function ToolListView(
         </header>
         <div class="tools-list">{body()}</div>
       </section>
-      {groups && <AnotherToolCard address={props.address} keys={props.keys} owners={props.owners} />}
     </div>
   );
 }
@@ -2112,6 +2115,8 @@ export function ToolsPage(props: { options?: ToolsOptions }) {
   const made = useMadeKeys();
   const owners = useOwners(options?.keyOwners, keys.data);
   const [addingKey, setAddingKey] = useState(false);
+  const needsMore = useRef(false);
+  needsMore.current ||= addingKey || made.list.length > 0;
   const remote = options?.isRemote === true || !onThisMachine(host.address);
   usePageRefresh();
   const answered = useRefreshSource(
@@ -2130,9 +2135,12 @@ export function ToolsPage(props: { options?: ToolsOptions }) {
     keys.reload();
     usage.reload();
   };
+  const address = toolsAddress(host.address, state.setup.data);
   const clients = state.setup.data?.scanned_at
     ? groupTools(state.setup.data.found.clients, options?.extraTools)
     : undefined;
+  const toolKeys = new Set(clients?.connected.flatMap((c) => (c.key_id ? [c.key_id] : [])));
+  const madeKeys = (keys.data?.keys ?? []).filter((k) => !toolKeys.has(k.id)).length;
   return (
     <>
       <PageHead title={t("title")} />
@@ -2147,23 +2155,30 @@ export function ToolsPage(props: { options?: ToolsOptions }) {
           state={state}
           onKeysChanged={changed}
           primaryConnect={!addingKey}
-          address={toolsAddress(host.address, state.setup.data)}
-          keys={keys.data?.keys}
-          owners={owners}
           usage={usage.data}
           onUsed={usage.reload}
         />
-        <KeysSection
-          keys={keys}
-          week={usage.data ? requestsByKey(usage.data.keys) : undefined}
-          made={made}
-          owners={owners}
-          adding={addingKey}
-          setAdding={setAddingKey}
-          ofTools={new Set(clients?.connected.flatMap((c) => (c.key_id ? [c.key_id] : [])))}
-          onChanged={changed}
-        />
-        <OutsideTools />
+        <Fold
+          part="tools-more"
+          title={t("more")}
+          about={madeKeys > 0 ? t("moreKeys", { count: madeKeys }) : t("moreAbout")}
+          open={needsMore.current || undefined}
+        >
+          <div class="tools-more">
+            <AnotherToolCard address={address} keys={keys.data?.keys} owners={owners} />
+            <KeysSection
+              keys={keys}
+              week={usage.data ? requestsByKey(usage.data.keys) : undefined}
+              made={made}
+              owners={owners}
+              adding={addingKey}
+              setAdding={setAddingKey}
+              ofTools={toolKeys}
+              onChanged={changed}
+            />
+            <OutsideTools />
+          </div>
+        </Fold>
         <Slot slot="tools.connection" title={t("fromExtensions")} layout="stack" />
       </div>
     </>

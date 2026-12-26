@@ -2,11 +2,14 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/core"
+	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/internal/service"
 )
 
@@ -20,13 +23,47 @@ func reportStartsWithComputer(ctx context.Context, c *core.Core, getenv func(str
 	ctx, cancel := context.WithTimeout(ctx, startCheckWait)
 	defer cancel()
 	starts, known := startsWithComputer(ctx, sd, config, service.RunByAnotherManager(getenv))
-	switch {
-	case !known:
-	case starts:
-		c.SetStartsWithComputer(true, "")
-	default:
-		c.SetStartsWithComputer(false, serviceCommand(runtime.GOOS, getenv, config))
+	if !known {
+		return
 	}
+	var tell func(starts bool)
+	var one sync.Mutex
+	set := func(ctx context.Context, on bool) error {
+		one.Lock()
+		defer one.Unlock()
+		if err := setStartsWithComputer(ctx, sd, config, getenv, on); err != nil {
+			return err
+		}
+		tell(on)
+		return nil
+	}
+	tell = func(starts bool) {
+		command := ""
+		if !starts {
+			command = serviceCommand(runtime.GOOS, getenv, config)
+		}
+		c.SetStartsWithComputer(starts, command, set)
+	}
+	tell(starts)
+}
+
+func setStartsWithComputer(ctx context.Context, sd service.Manager, config string, getenv func(string) string, on bool) error {
+	want := service.Unit{Config: config, Path: filepath.SplitList(getenv("PATH"))}
+	if on {
+		program, err := serviceProgram()
+		if err != nil {
+			return err
+		}
+		want.Program = program
+		cfg, err := server.LoadConfig(config)
+		if err != nil {
+			return core.ScrubConfigError(config, err)
+		}
+		if err := needsFixedPort(config, cfg.Listen); err != nil {
+			return err
+		}
+	}
+	return sd.SetStarts(ctx, want, on)
 }
 
 func startsWithComputer(ctx context.Context, sd service.Manager, config string, runByAnother bool) (starts, known bool) {
@@ -35,8 +72,11 @@ func startsWithComputer(ctx context.Context, sd service.Manager, config string, 
 	case err != nil:
 		return false, false
 	case found:
-		same := service.SameConfig(unit.Config, config)
-		return same, same
+		if !service.SameConfig(unit.Config, config) {
+			return false, false
+		}
+		st, err := sd.State(ctx)
+		return err == nil && st.Enabled != "disabled", err == nil
 	case runByAnother:
 		return false, false
 	}

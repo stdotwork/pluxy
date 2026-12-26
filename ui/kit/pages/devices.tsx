@@ -55,8 +55,8 @@ const t = strings("devices", {
   loading: "Reading devices…",
   failed: "Could not read this pluxy's devices",
   tryAgain: "Try again",
-  becomeDevice: "Link this pluxy to your home",
-  becomeDeviceAbout: "Use accounts from another computer and sign in only there.",
+  becomeDevice: "Use its accounts here",
+  becomeDeviceAbout: "This computer then needs no sign-ins of its own.",
   addComputer: "Add a computer",
   guests: "Guest access",
   linking: "Linking",
@@ -145,6 +145,13 @@ export function DevicesPage() {
   const alone = network?.computers.length === 1;
   const linking = view !== undefined && linkingNow(view.link);
 
+  const beside =
+    adding !== undefined ||
+    (address.pick === undefined &&
+      view !== undefined &&
+      view.devices.requests.length + (view.devices.codes?.length ?? 0) + (view.devices.linking.open ? 1 : 0) >
+        0);
+
   const go = (next: Partial<DevicesAddress>, how: "push" | "replace") => {
     const to = { ...address, ...next };
     setAddress(to);
@@ -211,10 +218,6 @@ export function DevicesPage() {
             {view.link.ended && view.link.state === "none" && !isHome(view.devices) && (
               <EndedNotice ended={view.link.ended} />
             )}
-            {!adding && (
-              <LinkRequests devices={view.devices} rows={accountRows} reload={state.reload} follow />
-            )}
-            <LinkingGroup devices={view.devices} reload={state.reload} />
             {waiting && <Waiting link={view.link} reload={state.reload} />}
             {linked && (
               <HomeTrouble link={view.link} reload={state.reload} makeHome={() => setFlow("become")} />
@@ -222,68 +225,89 @@ export function DevicesPage() {
             {linked && <StillHere link={view.link} />}
             {!linked && !adding && <SignInAgain />}
             {linked && address.pick !== HERE && <LacksHere network={network} reload={state.reload} />}
-            <div class="devices-split dsplit" data-open={address.pick !== undefined ? "" : undefined}>
-              <div class="devices-overview dsplit-main" ref={map}>
-                <Overview network={network} linked={linked} />
-                {linked ? (
-                  <UpdatePermission link={view.link} reload={state.reload} />
-                ) : (
-                  <DeviceUpdates computers={network.computers} reload={state.reload} pick={pick} />
-                )}
-                {!linked && (
-                  <DeviceGroups
-                    computers={network.computers}
-                    rows={accountRows.filter((r) => r.lent)}
-                    reload={state.reload}
-                  />
-                )}
-                <DevicesMap
-                  network={network}
-                  pick={address.pick}
-                  onPick={pick}
-                  onMore={() => {
-                    go({ pick: undefined }, "replace");
-                    list.current?.scrollIntoView?.({ block: "start" });
-                    list.current?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
-                  }}
-                  onAdd={!linked && !waiting && !linking ? add : undefined}
-                  alone={alone}
-                />
-                {network.providers.length === 0 && accounts.data ? (
-                  <p class="dnet-caption">
-                    {rich(t("noAccounts"), { accounts: <a href="#/accounts">{t("accountsPlace")}</a> })}
-                  </p>
-                ) : (
-                  <p class="dnet-caption">{t("legend")}</p>
-                )}
-                {siblings?.why === "limited" && <p class="dnet-caption">{t("limited")}</p>}
-                {siblings?.why === "older_home" && <p class="dnet-caption">{t("olderHome")}</p>}
-                {network.computers.length > MOST_ON_MAP && (
-                  <div ref={list}>
-                    <ComputerList
+            <div class="devices-row" data-beside={beside ? "" : undefined}>
+              <div class="devices-split dsplit" data-open={address.pick !== undefined ? "" : undefined}>
+                <div class="devices-overview dsplit-main" ref={map}>
+                  <Overview network={network} linked={linked} />
+                  {linked ? (
+                    <UpdatePermission link={view.link} reload={state.reload} />
+                  ) : (
+                    <DeviceUpdates computers={network.computers} reload={state.reload} pick={pick} />
+                  )}
+                  {!linked && (
+                    <DeviceGroups
                       computers={network.computers}
-                      filter={address.filter}
-                      find={address.find}
-                      pick={address.pick}
-                      show={(change) => go(change, "replace")}
-                      onPick={pick}
+                      rows={accountRows.filter((r) => r.lent)}
+                      reload={state.reload}
                     />
-                  </div>
-                )}
+                  )}
+                  <DevicesMap
+                    network={network}
+                    pick={address.pick}
+                    onPick={pick}
+                    onMore={() => {
+                      go({ pick: undefined }, "replace");
+                      list.current?.scrollIntoView?.({ block: "start" });
+                      list.current?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
+                    }}
+                    onAdd={!linked && !waiting && !linking ? add : undefined}
+                    alone={alone}
+                  />
+                  {network.providers.length === 0 && accounts.data ? (
+                    <p class="dnet-caption">
+                      {rich(t("noAccounts"), { accounts: <a href="#/accounts">{t("accountsPlace")}</a> })}
+                    </p>
+                  ) : (
+                    <p class="dnet-caption">{t("legend")}</p>
+                  )}
+                  {siblings?.why === "limited" && <p class="dnet-caption">{t("limited")}</p>}
+                  {siblings?.why === "older_home" && <p class="dnet-caption">{t("olderHome")}</p>}
+                  {network.computers.length > MOST_ON_MAP && (
+                    <div ref={list}>
+                      <ComputerList
+                        computers={network.computers}
+                        filter={address.filter}
+                        find={address.find}
+                        pick={address.pick}
+                        show={(change) => go(change, "replace")}
+                        onPick={pick}
+                      />
+                    </div>
+                  )}
+                </div>
+                <Picked
+                  key={address.pick}
+                  pick={address.pick}
+                  network={network}
+                  view={view}
+                  since={traffic?.since}
+                  version={status.data?.version}
+                  reload={state.reload}
+                  removed={onRemoved}
+                  notTold={setNotTold}
+                  makeHome={() => setFlow("become")}
+                  onPick={pick}
+                />
               </div>
-              <Picked
-                key={address.pick}
-                pick={address.pick}
-                network={network}
-                view={view}
-                since={traffic?.since}
-                version={status.data?.version}
-                reload={state.reload}
-                removed={onRemoved}
-                notTold={setNotTold}
-                makeHome={() => setFlow("become")}
-                onPick={pick}
-              />
+              {adding ? (
+                <AddComputer
+                  devices={view.devices}
+                  rows={accountRows}
+                  os={view.link.os}
+                  reload={state.reload}
+                  close={() => setAdding(undefined)}
+                  start={adding.start}
+                  how={adding.how}
+                  title={adding.title}
+                >
+                  <LinkRequests devices={view.devices} rows={accountRows} reload={state.reload} />
+                </AddComputer>
+              ) : (
+                <div class="devices-side devices-incoming">
+                  <LinkRequests devices={view.devices} rows={accountRows} reload={state.reload} follow />
+                  <LinkingGroup devices={view.devices} reload={state.reload} />
+                </div>
+              )}
             </div>
             {alone && !waiting && (
               <Alone
@@ -302,20 +326,6 @@ export function DevicesPage() {
               />
             )}
           </>
-        )}
-        {view && adding && (
-          <AddComputer
-            devices={view.devices}
-            rows={accountRows}
-            os={view.link.os}
-            reload={state.reload}
-            close={() => setAdding(undefined)}
-            start={adding.start}
-            how={adding.how}
-            title={adding.title}
-          >
-            <LinkRequests devices={view.devices} rows={accountRows} reload={state.reload} />
-          </AddComputer>
         )}
         {view && flow === "move" && (
           <MoveHome

@@ -9,7 +9,7 @@ const t = strings("setupReturn", {
   back: "Back to setup",
 });
 
-export function SetupReturn(props: { href: string; left: boolean; onWorking: () => void }) {
+export function SetupReturn(props: { href: string; left: boolean; quiet: boolean; onWorking: () => void }) {
   const { api } = useKit();
   const steps = useLoad("setup", async () => {
     const facts = await readSetupFacts(api);
@@ -25,7 +25,7 @@ export function SetupReturn(props: { href: string; left: boolean; onWorking: () 
   useEffect(() => {
     if (working) onWorking();
   }, [working, onWorking]);
-  if (working || steps.phase === "loading") return null;
+  if (props.quiet || working || steps.phase === "loading") return null;
   return (
     <div class="back-to-setup" data-part="back-to-setup">
       <Notice tone="muted">

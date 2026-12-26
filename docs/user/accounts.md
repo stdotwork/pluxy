@@ -60,7 +60,7 @@ For a local server that needs no key, leave the API key blank. `--label` gives t
 and `--quota-only` adds an account only to show its quota, never to serve requests.
 
 On a computer linked to a home, a new account
-[goes to the home](devices.md#accounts-you-add-on-a-device); `--only-here` keeps it on this computer.
+[goes to your home](devices.md#accounts-you-add-on-a-device); `--only-here` keeps it on this computer.
 
 If the sign-in is for an account pluxy already has, pluxy adds nothing and prints the command that
 puts the new sign-in on the existing account (`--update-existing`).
@@ -181,6 +181,11 @@ In the panel, click an account to open it beside the list: what is left of each 
 over the last day or week, which tools and models used it in the last 7 days, the models it serves, and
 what is wrong when something is. "All settings" there opens the rest.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/accounts-dark.webp">
+  <img alt="The Accounts page: each account with its plan, its state, what is left of its 5-hour and weekly limits, and when they reset" src="../assets/screens/accounts-light.webp" width="100%">
+</picture>
+
 Accounts also has these on every row: Refresh and Turn off as buttons, and Test it, Use first,
 Rename and Remove under "⋯". Turning off, putting first and renaming can be undone. "Test all" tests
 every account that can serve and shows the result on its row. The order accounts are used in, and what
@@ -207,9 +212,9 @@ Every tool that pluxy connects has its own key, so an account can be kept for so
 some:
 
 ```bash
-pluxy account set <id> only_for=codex          # nothing but Codex uses it
-pluxy account set <id> not_for=claude-code     # everything but Claude Code
-pluxy account set <id> only_for=null           # every tool again
+pluxy account set <id> only_for=codex                      # nothing but Codex uses it
+pluxy account set <id> only_for=null not_for=claude-code   # everything but Claude Code
+pluxy account set <id> only_for=null not_for=null          # every tool again
 ```
 
 Both take several names (`codex,opencode`), and the ID of any client key (`pluxy key list`). In the
@@ -226,7 +231,7 @@ pluxy never uses an account for a tool or key it is not kept for:
 - Naming the account in a request or pinning a session to it does not open it.
 - A tool whose key you remove, or a request sent without a key, cannot use an account with `only_for`.
 - A key has another ID on another computer. When `not_for` names a key that this pluxy does not have, because
-  you removed it or moved your config here, the account is still used. The panel's Home, the account's
+  you removed it or moved your config here, the account is still used. The panel's Overview, the account's
   settings, `pluxy account show` and `pluxy glance` say that it is kept from a key that no longer exists
   here. Press **Choose again** to pick who it is kept from.
 

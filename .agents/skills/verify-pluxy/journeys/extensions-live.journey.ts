@@ -11,7 +11,8 @@ export default async function (j: Journey) {
   await step("sign-in", () => signIn(j));
   await mainNav(page).getByRole("link", { name: "Extensions", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Extensions" })).toBeVisible();
-  const row = (id: string) => page.locator(`[data-part="ext-row"][data-package="${id}"]:not([data-state="available"])`);
+  const row = (id: string) =>
+    page.locator(`[data-part="ext-row"][data-package="${id}"]:not([data-state="available"])`);
   const beta = row("test/beta");
   const alpha = row("test/alpha");
   const sidebarPages = mainNav(page).getByRole("group", { name: "From extensions" });
@@ -31,7 +32,9 @@ export default async function (j: Journey) {
   expect(registry).toBeDefined();
 
   await step("start", async () => {
-    note(`sidebar group before: ${(await sidebarPages.innerText().catch(() => "(none)")).replace(/\n/g, " | ")}`);
+    note(
+      `sidebar group before: ${(await sidebarPages.innerText().catch(() => "(none)")).replace(/\n/g, " | ")}`,
+    );
   });
 
   await step("cli-enable-beta", async () => {
@@ -65,7 +68,9 @@ export default async function (j: Journey) {
     pluxy("ext", "disable", "test/alpha");
     await expect(alpha).toContainText("Turned off");
     await expect(sidebarPages.getByRole("link")).toHaveCount(before - 1);
-    note(`sidebar group with alpha off: ${(await sidebarPages.innerText().catch(() => "(none)")).replace(/\n/g, " | ")}`);
+    note(
+      `sidebar group with alpha off: ${(await sidebarPages.innerText().catch(() => "(none)")).replace(/\n/g, " | ")}`,
+    );
   });
   await step("cli-enable-alpha", async () => {
     pluxy("ext", "enable", "test/alpha");
@@ -74,7 +79,11 @@ export default async function (j: Journey) {
     note(`sidebar group with alpha back: ${(await sidebarPages.innerText()).replace(/\n/g, " | ")}`);
   });
 
-  expect(await page.evaluate(() => (window as unknown as { sameDocument?: boolean }).sameDocument)).toBe(true);
+  expect(await page.evaluate(() => (window as unknown as { sameDocument?: boolean }).sameDocument)).toBe(
+    true,
+  );
   expect(navigations).toEqual([]);
-  note("no reload: the window marker survived and the page never left the panel (tab clicks only change the hash)");
+  note(
+    "no reload: the window marker survived and the page never left the panel (tab clicks only change the hash)",
+  );
 }

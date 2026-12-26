@@ -62,7 +62,7 @@ test("Point any tool at pluxy leaves Setup with a way back, and the way back is 
   await strip.getByRole("link", { name: "Back to setup" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Set up pluxy" })).toBeVisible();
   await page.locator('[data-part="setup-rail"] li[data-step="done"] button').click();
-  await page.getByRole("button", { name: "Go to Home", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  await page.getByRole("button", { name: "Go to Overview", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
   await expect(strip).toHaveCount(0);
 });
