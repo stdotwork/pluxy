@@ -31,28 +31,45 @@ type computersAnswer struct {
 }
 
 func (h *Home) OnComputersAsk(f func() management.HomeComputers) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
+	h.computersMu.Lock()
+	defer h.computersMu.Unlock()
 	h.onComputersAsk = f
+	h.mapAt = time.Time{}
+}
+
+func (h *Home) mapFor(device string) management.HomeComputers {
+	h.computersMu.Lock()
+	defer h.computersMu.Unlock()
+	if h.onComputersAsk == nil {
+		return management.HomeComputers{Computers: []management.HomeComputer{}}
+	}
+	if time.Since(h.mapAt) >= computersEvery {
+		h.sharedMap = boundComputers(h.onComputersAsk())
+		h.mapAt = time.Now()
+	}
+	out := h.sharedMap
+	out.Computers = slices.DeleteFunc(slices.Clone(out.Computers), func(c management.HomeComputer) bool { return c.ID == device })
+	return out
 }
 
 func (h *Home) tellComputers(ctx context.Context, c *homeConn, device string) error {
 	h.mu.Lock()
-	f, now := h.onComputersAsk, time.Now()
+	now := time.Now()
 	tooSoon := now.Sub(c.toldComputers) < computersEvery/2
 	if !tooSoon {
 		c.toldComputers = now
 	}
 	h.mu.Unlock()
 	limit, linked := h.LimitOf(device)
-	if f == nil || !linked || tooSoon {
+	if !linked || tooSoon {
 		return nil
 	}
 	out := management.HomeComputers{Computers: []management.HomeComputer{}, Why: management.HomeComputersLimited}
 	if limit == nil {
-		out = f()
-		out.Computers = slices.DeleteFunc(out.Computers, func(o management.HomeComputer) bool { return o.ID == device })
-		out = boundComputers(out)
+		snapshot := h.mapFor(device)
+		if latest, stillLinked := h.LimitOf(device); stillLinked && latest == nil {
+			out = snapshot
+		}
 	}
 	return c.send(ctx, computersMessage{Type: msgComputers, HomeComputers: out})
 }

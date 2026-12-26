@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"slices"
+	"sort"
 	"strings"
 	"time"
 
@@ -122,20 +123,28 @@ func boundStatus(accounts []management.DeviceAccount, packages []management.Devi
 	slices.SortFunc(m.Packages, func(a, b management.DevicePackage) int { return strings.Compare(a.ID, b.ID) })
 	m.Accounts, m.MoreAccounts = keepFirst(m.Accounts, maxStatusAccounts)
 	m.Packages, m.MorePackages = keepFirst(m.Packages, maxStatusPackages)
-	for {
-		b, err := json.Marshal(m)
-		if err == nil && len(b) <= maxStatusBytes {
-			return m
-		}
-		switch {
-		case len(m.Accounts) > 0:
-			m.Accounts, m.MoreAccounts = m.Accounts[:len(m.Accounts)-1], m.MoreAccounts+1
-		case len(m.Packages) > 0:
-			m.Packages, m.MorePackages = m.Packages[:len(m.Packages)-1], m.MorePackages+1
-		default:
-			return m
-		}
+	fits := func(report statusMessage) bool {
+		b, err := json.Marshal(report)
+		return err == nil && len(b) <= maxStatusBytes
 	}
+	if fits(m) {
+		return m
+	}
+	trim := func(drop int) statusMessage {
+		report := m
+		accounts := min(drop, len(m.Accounts))
+		packages := drop - accounts
+		report.Accounts = m.Accounts[:len(m.Accounts)-accounts]
+		report.MoreAccounts += accounts
+		report.Packages = m.Packages[:len(m.Packages)-packages]
+		report.MorePackages += packages
+		return report
+	}
+	drop := sort.Search(len(m.Accounts)+len(m.Packages), func(drop int) bool { return fits(trim(drop)) })
+	out := trim(drop)
+	out.Accounts = slices.Clone(out.Accounts)
+	out.Packages = slices.Clone(out.Packages)
+	return out
 }
 
 func keepFirst[T any](list []T, most int) ([]T, int) {

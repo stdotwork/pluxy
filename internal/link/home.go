@@ -73,6 +73,9 @@ type Home struct {
 	onRunning func(device string, requests []management.ComputerRequest)
 
 	onComputersAsk func() management.HomeComputers
+	computersMu    sync.Mutex
+	sharedMap      management.HomeComputers
+	mapAt          time.Time
 
 	onLimited func(s HomeSettings, accounts []string) HomeSettings
 
