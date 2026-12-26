@@ -356,6 +356,8 @@ func Start(opts Options) (*Core, error) {
 	inUse := len(start.pkgs) > 0 || len(start.Config.Accounts()) > 0 || len(c.creds.Records()) > 0 || len(c.creds.Broken()) > 0
 	c.setup = newSetupManager(filepath.Join(StateDir(opts.ConfigPath), setupFileName), c.setupCoreTarget, inUse)
 	c.setup.onRecord = c.lender.poke
+	c.setup.onClients = c.node.SetToolStatus
+	c.node.SetToolStatus(c.setup.found.Clients)
 	c.setup.inspectAddon = c.inspectAddon
 	c.setup.toolEnv = c.toolEnv
 	c.cpaCtl = systemCPA{}

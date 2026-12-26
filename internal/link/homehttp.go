@@ -17,6 +17,7 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/internal/server"
+	"github.com/stdotwork/pluxy/management"
 	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
@@ -185,6 +186,7 @@ type homeConn struct {
 	wake    chan struct{}
 	again   chan struct{}
 
+	update   *management.DeviceUpdate
 	installs bool
 	limits   bool
 
@@ -201,7 +203,7 @@ func (c *homeConn) poke() {
 
 func (h *Home) sendShared(ctx context.Context, c *homeConn, device, sentName string) {
 	var sentLeases, sentKeys, sentSettings, sentAddresses uint64
-	var sentLimit *[]string
+	var sentLimit, sentClientKeys *[]string
 	for {
 		select {
 		case <-ctx.Done():
@@ -210,14 +212,17 @@ func (h *Home) sendShared(ctx context.Context, c *homeConn, device, sentName str
 		case <-c.again:
 			sentLeases = 0
 		}
-		limit, linked := h.LimitOf(device)
+		limit, clientKeys, linked := h.limitsOf(device)
 		if !linked {
 			return
 		}
 		if limit != sentLimit {
 			sentLimit, sentLeases, sentKeys, sentSettings = limit, 0, 0, 0
 		}
-		err := sendCopy(ctx, h, c, &h.sharedKeys, &sentKeys, keysFor(limit, c.limits))
+		if sentClientKeys != clientKeys {
+			sentClientKeys, sentKeys = clientKeys, 0
+		}
+		err := sendCopy(ctx, h, c, &h.sharedKeys, &sentKeys, keysFor(limit, clientKeys, c.limits))
 		if err == nil {
 			err = sendCopy(ctx, h, c, &h.sharedSettings, &sentSettings, h.settingsFor(limit))
 		}
@@ -333,7 +338,8 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 
 func (h *Home) fromDevice(c *homeConn, device string) handlers {
 	return handlers{
-		msgPing: func(ctx context.Context, _ json.RawMessage) error { return c.send(ctx, message{Type: msgPong}) },
+		msgPing:         func(ctx context.Context, _ json.RawMessage) error { return c.send(ctx, message{Type: msgPong}) },
+		msgUpdateStatus: on(func(_ context.Context, u management.DeviceUpdate) error { h.takeUpdate(c, device, u); return nil }),
 		msgMissing: on(func(_ context.Context, m missingMessage) error {
 			h.takeMissing(c, device, m)
 			return nil

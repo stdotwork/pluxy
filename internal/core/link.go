@@ -77,6 +77,8 @@ func (c *Core) startLink() {
 		c.homeBound.again()
 		c.lentProviders.online()
 	})
+	c.node.OnUpdate(c.updateFromHome)
+	c.reportUpdate()
 	c.node.OnInstall(func() {
 		log.Printf("link: the home asks this device to install the providers it lacks now")
 		_ = c.lentProviders.installNow(nil, false)
@@ -248,7 +250,21 @@ func (c *Core) handleLink(m *server.Management) {
 		}
 		respond.JSON(w, http.StatusOK, d)
 	})
+	m.Handle("PUT /devices/group", c.setDeviceGroup)
 	m.Handle("PATCH /devices/{id}", c.changeDevice)
+	m.Handle("POST /devices/{id}/update", func(w http.ResponseWriter, r *http.Request) {
+		if writeLinkError(w, c.home.AskToUpdate(r.Context(), r.PathValue("id")), "device") {
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+	})
+	m.Handle("PUT /link/updates", func(w http.ResponseWriter, r *http.Request) {
+		var req management.UpdatePermission
+		if !respond.ReadJSON(w, r, &req) || writeLinkError(w, c.node.AllowUpdates(req), "") {
+			return
+		}
+		respond.JSON(w, http.StatusOK, c.linkStatus(c.node.Status()))
+	})
 	m.Handle("POST /devices/{id}/providers", func(w http.ResponseWriter, r *http.Request) {
 		d, err := c.home.AskToInstall(r.Context(), r.PathValue("id"))
 		if writeLinkError(w, err, "device") {
@@ -331,10 +347,10 @@ func writeLinkError(w http.ResponseWriter, err error, what string) bool {
 		respond.Error(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 	case errors.Is(err, link.ErrNotFound):
 		respond.Error(w, http.StatusNotFound, "not_found", "no such "+what)
-	case errors.Is(err, link.ErrNoName):
+	case errors.Is(err, link.ErrGroupKeys), errors.Is(err, link.ErrGroup), errors.Is(err, link.ErrNoName):
 		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 	case errors.Is(err, link.ErrNameTaken), errors.Is(err, link.ErrNotPending), errors.Is(err, link.ErrIsHome), errors.Is(err, link.ErrIsNode),
-		errors.Is(err, link.ErrLinked), errors.Is(err, link.ErrWaiting), errors.Is(err, link.ErrAsking), errors.Is(err, link.ErrNotLinked), errors.Is(err, link.ErrDeviceAway), errors.Is(err, link.ErrDeviceOld), errors.Is(err, link.ErrTooManyCodes):
+		errors.Is(err, link.ErrLinked), errors.Is(err, link.ErrWaiting), errors.Is(err, link.ErrAsking), errors.Is(err, link.ErrNotLinked), errors.Is(err, link.ErrDeviceAway), errors.Is(err, link.ErrDeviceOld), errors.Is(err, link.ErrUpdateUnavailable), errors.Is(err, link.ErrTooManyCodes):
 		respond.Error(w, http.StatusConflict, "conflict", err.Error())
 	case errors.As(err, &he):
 		switch he.Code {

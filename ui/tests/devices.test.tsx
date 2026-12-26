@@ -2068,6 +2068,17 @@ test("keys the removed computer was lent are listed to replace", async () => {
   expect(m.text()).not.toContain("Claude key");
 });
 
+test("group controls appear with the fourth computer, counting the home", async () => {
+  const small = world({ devices: home(deviceN(1), deviceN(2)) });
+  expect((await small.mount()).text()).not.toContain("New group");
+  const large = world({ devices: home(deviceN(1), deviceN(2), deviceN(3)) });
+  const m = await large.mount();
+  await large.click(button(m.root, "New group"));
+  expect(m.text()).toContain("Accounts for this group");
+  expect(m.text()).toContain("Tool keys from home");
+  expect(m.text()).toContain("Only checked accounts");
+});
+
 test("past eight computers the map groups the quiet ones, and a list with filters in the address holds all", async () => {
   const boxes = Array.from({ length: 12 }, (_, i) => deviceN(i + 1, i === 4 ? { online: false } : {}));
   const w = world({ devices: home(...boxes, lackingBox) });
@@ -2344,4 +2355,53 @@ test("a device of a lost home switches to the new one with its join code, after 
     "DELETE",
     "POST",
   ]);
+});
+
+test("a failed request offers a test only for an account actually lent by this home", async () => {
+  for (const [source, extension, allowed] of [
+    ["home", "pluxy/codex", true],
+    ["login", "pluxy/codex", false],
+    ["home", "pluxy/other", false],
+  ] as const) {
+    const d = {
+      ...laptop,
+      status: {
+        reported_at: EARLIER,
+        packages: [],
+        accounts: [{ source, id: "acc-1", extension, name: "Work", state: "ok" }],
+      },
+    };
+    const w = world({
+      devices: home(d),
+      traffic: dayOf(trafficOf({ uses: [{ requests: 1, failed: 1 }] })),
+      accounts: [codexAccount],
+    });
+    const m = await w.mount();
+    await w.click(nodeOf(m.root, laptop.id));
+    expect(pane(m.root).textContent.includes("Test from home")).toBe(allowed);
+    expect(
+      all(pane(m.root), "a").some((a) => a.textContent === "Work" && attr(a, "href") === "#/accounts/acc-1"),
+    ).toBe(allowed);
+  }
+});
+
+test("a sign-in that needs attention at home opens its own sign-in flow", async () => {
+  const d = {
+    ...laptop,
+    status: {
+      reported_at: EARLIER,
+      packages: [],
+      accounts: [
+        { source: "home", id: "acc-1", extension: "pluxy/codex", name: "Work", state: "needs_login" },
+      ],
+    },
+  };
+  const w = world({
+    devices: home(d),
+    accounts: [{ ...codexAccount, kind: "oauth", health: { state: "needs_login", action: "sign_in" } }],
+  });
+  const m = await w.mount();
+  await w.click(nodeOf(m.root, laptop.id));
+  expect(pane(m.root).textContent).not.toContain("Test from home");
+  expect(all(pane(m.root), "a").some((a) => attr(a, "href") === "#/accounts/acc-1/sign-in")).toBe(true);
 });

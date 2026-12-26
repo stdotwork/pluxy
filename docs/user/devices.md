@@ -7,12 +7,94 @@ A linked device:
 
 - uses the home's sign-ins and API keys, and sends its requests straight to the providers, not
   through the home;
-- accepts the home's client keys, so a coding tool set up with one key works on every computer;
+- accepts the home's client keys by default, so a coding tool can use one key across computers;
 - routes the way the home does: the home's routing settings, fallback chains, model names and
   extensions apply on every device;
 - sends the home a usage record of each request, so the home's usage covers every computer.
 
 Each device keeps the rest of its own settings, such as its address, logs and updates.
+
+## Give a guest temporary access
+
+On the home, open **Devices** and choose **Guest access** (under **More actions** on a phone).
+Enter a name, choose a duration from one hour to one week and tick the accounts to share.
+Choose **Create guest key**. Give the guest the key privately and the address of your pluxy
+over [HTTPS or Tailscale](remote-access.md). They use both in their coding tool. Their requests
+go through your pluxy. There is no need to link their computer or give them a provider sign-in.
+
+Anyone holding the key can use the selected accounts until it expires. Usage counts against your
+plan and may cost money. There is no spending cap. For a shorter visit, choose **End access** beside
+the key. That stops new requests here. Running requests can finish, and an offline linked computer
+may still accept the key until it reconnects or the key expires.
+
+The list includes temporary keys with selected accounts created in **Tools** too. Use the name
+and masked key to tell them apart. See [A key for someone else](accounts.md#a-key-for-someone-else)
+for command-line controls and how to extend access.
+
+## Update linked computers
+
+On each computer you want to update from home, open **Devices** and choose **Allow updates from home**
+or run `pluxy link updates allow`. This applies to the current link only. Choose **Stop updates from
+home** or run `pluxy link updates deny` to refuse future requests. Computers that use the desktop app,
+a package manager or a container still update the way you installed them.
+
+On the home, open **Devices** and expand the count of computers behind to see versions and what each
+one needs. Choose a computer and **Update pluxy**, or use **Update all** for the online computers
+that are ready. From the command line, use `pluxy device update laptop` and check progress with
+`pluxy device show laptop`. An offline computer gets no queued update.
+
+Each computer checks the latest release itself, verifies the signature and download, then restarts
+after requests finish. If the new version exits during its first minute, pluxy restores the previous
+version on the next start. A service starts it again automatically. If you run pluxy by hand, start
+it again yourself. Check **Updates** there before retrying a version that went back.
+
+## Check a computer
+
+Select a computer in **Devices**. **Last report** shows the account and extension states it last
+sent, including why an account stopped working. A tool found pointing to pluxy reports its name,
+identifier and connection state. Tool settings, paths and key values stay on that computer.
+A connected tool may still fail to send a request. **Last 24 hours** shows failures by client key
+label. **See failed requests** opens just that computer’s failures in Requests.
+
+If a request failed, expand the account count under **Last report**. Open a linked account by
+name to manage it on the home. When a sign-in has expired there, follow the sign-in link. Choose
+**Test from home** to check whether the home can use the account. A check can use quota or
+cost money. If it works here, look at **See failed requests** for the model or tool that failed
+on the other computer. Accounts managed on that computer need attention there.
+
+If a provider is missing, use **Try again now** when offered. An unverified extension needs someone
+at the computer to review it. A tool pointing to an old address needs reconnecting in Tools there.
+
+## Choose accounts for a group
+
+With four computers including the home, **Devices** shows **New group**. Name the group, select
+the computers and tick the accounts they can use. A new group starts with none. If you have API
+keys, **Select subscriptions only** picks the current subscriptions. **All accounts** includes
+API keys and future additions. Saving replaces the choices on every selected computer.
+
+Under **Tool keys from home**, **All keys** includes new and guest keys. Pick **Choose keys** and
+tick only the ones you want accepted on these computers. Leave them all off to accept no client
+keys from home. Give each tool its own key in **Tools** if you want to choose them separately.
+Anyone with a key can use it from another app. Local keys and quota keys are unaffected.
+
+For a large group, search by computer name and select all shown. Clearing the search keeps your
+choices. In the full computer list, search for the group name to see its members.
+
+Open the group to change its members or accounts. A computer belongs to at most one group. Uncheck
+it or change its own accounts to take it out. Uncheck everyone to dissolve the group. Computers
+leaving the group keep their last account and tool key choices. Offline computers catch up when they reconnect.
+
+On the home, give the complete member list and account list each time. For example,
+`pluxy device group work laptop,office work-claude,work-codex` puts two computers in **work**.
+Use `none` or `all` instead of account IDs to lend none or all. Use `pluxy device group work - none`
+to dissolve the group. Check each member with `pluxy device show laptop`.
+
+Add `--tool-keys none`, `--tool-keys all` or `--tool-keys id,id` with IDs from `pluxy key list`.
+Omit it to keep the group's current key choices. When adding a computer that already accepts
+only selected keys, make the choice explicit. A group can have just one computer.
+
+These rules control lending. They cannot revoke a key already copied or limit direct access to
+the home through a separate client key.
 
 ## Roles
 
@@ -237,12 +319,12 @@ Such a device also gets no trace of the other accounts: only the fallback chain 
 provider extensions that go with its accounts, and the home's keys without their labels. The home takes
 no accounts from it.
 
-The choice covers what the home sends. A client key of the home still opens the home itself, with every
-account, to anyone who can reach it. Give the tools on that computer a key made there (`pluxy key add`).
+The choice covers what the home sends. A home key still works on the home itself, subject to
+its own limits, for anyone who can reach the home. Give the tools on that computer a key made there (`pluxy key add`).
 
 ### Keys
 
-The device accepts the home's client keys and quota keys as well as its own. The home sends only a
+The device accepts the home's allowed client keys and quota keys as well as its own. The home sends only a
 hash of each key, so the device cannot show the key itself. `pluxy key list` on the device lists the
 home's keys as `from home`. Rename or remove them on the home; the device refuses to.
 

@@ -25,22 +25,24 @@ var (
 )
 
 type storedDevice struct {
-	ID          string     `json:"id"`
-	Name        string     `json:"name"`
-	Renamed     bool       `json:"renamed,omitempty"`
-	OS          string     `json:"os,omitempty"`
-	Version     string     `json:"version,omitempty"`
-	TokenSHA256 string     `json:"token_sha256"`
-	Match       string     `json:"match"`
-	Code        string     `json:"code,omitempty"`
-	LinkedAt    time.Time  `json:"linked_at"`
-	LastSeen    *time.Time `json:"last_seen,omitempty"`
-	Address     string     `json:"address,omitempty"`
-	Keys        []LentKey  `json:"keys,omitempty"`
-	Missing     []string   `json:"missing,omitempty"`
-	MissingAt   *time.Time `json:"missing_at,omitempty"`
-	UsageSeq    uint64     `json:"usage_seq,omitempty"`
-	LimitedTo   *[]string  `json:"limited_to,omitempty"`
+	Group        string     `json:"group,omitempty"`
+	ClientKeyIDs *[]string  `json:"client_key_ids,omitempty"`
+	ID           string     `json:"id"`
+	Name         string     `json:"name"`
+	Renamed      bool       `json:"renamed,omitempty"`
+	OS           string     `json:"os,omitempty"`
+	Version      string     `json:"version,omitempty"`
+	TokenSHA256  string     `json:"token_sha256"`
+	Match        string     `json:"match"`
+	Code         string     `json:"code,omitempty"`
+	LinkedAt     time.Time  `json:"linked_at"`
+	LastSeen     *time.Time `json:"last_seen,omitempty"`
+	Address      string     `json:"address,omitempty"`
+	Keys         []LentKey  `json:"keys,omitempty"`
+	Missing      []string   `json:"missing,omitempty"`
+	MissingAt    *time.Time `json:"missing_at,omitempty"`
+	UsageSeq     uint64     `json:"usage_seq,omitempty"`
+	LimitedTo    *[]string  `json:"limited_to,omitempty"`
 }
 
 type devicesFile struct {
@@ -72,6 +74,9 @@ type Home struct {
 	onRunning func(device string, requests []management.ComputerRequest)
 
 	onComputersAsk func() management.HomeComputers
+	computersMu    sync.Mutex
+	sharedMap      management.HomeComputers
+	mapAt          time.Time
 
 	onLimited func(s HomeSettings, accounts []string) HomeSettings
 
@@ -409,17 +414,22 @@ func (h *Home) requestView(r *request) management.LinkRequest {
 }
 
 func (h *Home) view(d storedDevice) management.Device {
-	v := management.Device{ID: d.ID, Name: d.Name, OS: d.OS, Version: d.Version, Match: d.Match, Code: d.Code, LinkedAt: d.LinkedAt,
+	v := management.Device{Group: d.Group, ClientKeyIDs: d.ClientKeyIDs, ID: d.ID, Name: d.Name, OS: d.OS, Version: d.Version, Match: d.Match, Code: d.Code, LinkedAt: d.LinkedAt,
 		LastSeen: d.LastSeen, Address: d.Address, LimitedTo: d.LimitedTo}
 	if c := h.conns[d.ID]; c != nil {
+		if c.update != nil {
+			u := *c.update
+			v.Update = &u
+		}
 		since, seen := c.since, c.seen()
-		v.Online, v.Since, v.LastSeen, v.HeldBack = true, &since, &seen, h.heldBack(c, d.LimitedTo)
+		v.Online, v.Since, v.LastSeen, v.HeldBack = true, &since, &seen, h.heldBack(c, d.LimitedTo, d.ClientKeyIDs)
 	}
 	v.MissingProviders, v.MissingReportedAt = slices.Clone(d.Missing), d.MissingAt
 	if p := h.missing[d.ID]; len(p) > 0 && p[0].State != "" {
 		v.Providers = slices.Clone(p)
 	}
 	if s, ok := h.statuses[d.ID]; ok {
+		s.Tools = slices.Clone(s.Tools)
 		s.Accounts, s.Packages = slices.Clone(s.Accounts), slices.Clone(s.Packages)
 		v.Status = &s
 	}
@@ -566,6 +576,9 @@ func (h *Home) approve(id string, limit func(before *[]string) *[]string) (manag
 		Match: r.view.Match, LinkedAt: h.stamp(), Address: r.view.Address}
 	d.Name, d.Renamed = h.nameFor(d.ID, d.Name)
 	d.LimitedTo = limit(h.devices.limitOf(d.ID))
+	if i := h.devices.index(d.ID); i >= 0 {
+		d.ClientKeyIDs = h.devices.list[i].ClientKeyIDs
+	}
 	if err := h.putDevices(append(h.devices.without(d.ID), d)); err != nil {
 		return management.Device{}, err
 	}

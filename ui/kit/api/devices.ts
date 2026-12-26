@@ -7,7 +7,16 @@ export interface Linking {
   until?: string;
 }
 
+export interface DeviceUpdate {
+  allowed: boolean;
+  state: string;
+  latest?: string;
+}
+
 export interface Device {
+  group?: string;
+  client_key_ids?: string[];
+  update?: DeviceUpdate;
   id: string;
   name: string;
   os?: string;
@@ -55,6 +64,7 @@ export interface ProviderConsent {
 }
 
 export interface DeviceStatus {
+  tools?: { id: string; name: string; state: string }[];
   reported_at: string;
   accounts: DeviceAccount[];
   more_accounts?: number;
@@ -239,6 +249,7 @@ export interface LinkAttempt {
 }
 
 export interface LinkStatus {
+  update?: DeviceUpdate;
   state: LinkState;
   core_id: string;
   name: string;
@@ -363,6 +374,25 @@ export const devicesApi = (host: Host) => ({
   limitDevice: (id: string, accounts: string[] | null) =>
     host.call<DeviceLimited>("PATCH", `/devices/${one(id)}`, { limited_to: accounts }),
   removeDevice: (id: string) => host.call<DeviceRemoved>("DELETE", `/devices/${one(id)}`),
+  saveDeviceGroup: (
+    name: string,
+    devices: string[],
+    limited_to: string[] | null,
+    clientKeys: string[] | null,
+  ) =>
+    host.call<{ changed: DeviceLimited[] }>("PUT", "/devices/group", {
+      name,
+      devices,
+      limited_to,
+      ...(devices.length
+        ? clientKeys === null
+          ? { all_client_keys: true }
+          : { client_key_ids: clientKeys }
+        : {}),
+    }),
+  updateDevice: (id: string) => host.call<undefined>("POST", `/devices/${one(id)}/update`),
+  allowDeviceUpdates: (home_id: string, allow: boolean) =>
+    host.call<LinkStatus>("PUT", "/link/updates", { home_id, allow }),
   installOnDevice: (id: string) => host.call<{ device: Device }>("POST", `/devices/${one(id)}/providers`),
   installHere: (allow?: ProviderConsent[]) =>
     host.call<LinkStatus>("POST", "/link/providers", allow ? { allow } : {}),

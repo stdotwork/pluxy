@@ -63,6 +63,8 @@ func (e *HomeError) Error() string { return e.Message }
 func (e *HomeError) Unwrap() error { return e.Cause }
 
 type homeLink struct {
+	AllowUpdates bool `json:"allow_updates,omitempty"`
+
 	HomeID   string    `json:"home_id"`
 	HomeName string    `json:"home_name"`
 	Name     string    `json:"name"`
@@ -135,8 +137,12 @@ type Node struct {
 	online         *peer
 	missing        []management.MissingProvider
 	missingOut     chan struct{}
+	updateOut      chan struct{}
+	update         management.DeviceUpdate
+	onUpdate       func(func() bool)
 	statusOut      chan struct{}
 	statusEvery    time.Duration
+	statusTools    atomic.Pointer[[]management.DeviceTool]
 	statusAccounts []management.DeviceAccount
 	statusPackages []management.DevicePackage
 	running        []management.ComputerRequest
@@ -156,7 +162,7 @@ func NewNode(path, endedPath string, self Self, validConfig func(json.RawMessage
 	ctx, stop := context.WithCancel(context.Background())
 	n := &Node{file: linkFile{path: path}, ends: jsonFile[management.LinkEnded]{path: endedPath},
 		keys: newKeptKeys(filepath.Join(filepath.Dir(path), HomeKeysFile)), settings: newKeptSettings(filepath.Join(filepath.Dir(path), HomeSettingsFile), validConfig),
-		usage: newOutbox(filepath.Dir(path)), self: self, now: time.Now, ctx: ctx, stop: stop, missingOut: make(chan struct{}, 1), statusOut: make(chan struct{}, 1), runningOut: make(chan struct{}, 1), statusEvery: statusEvery, ping: pingEvery,
+		usage: newOutbox(filepath.Dir(path)), self: self, now: time.Now, ctx: ctx, stop: stop, missingOut: make(chan struct{}, 1), updateOut: make(chan struct{}, 1), statusOut: make(chan struct{}, 1), runningOut: make(chan struct{}, 1), statusEvery: statusEvery, ping: pingEvery,
 		pong: pongWithin, answered: pingAnswered, settle: settleFor, nudges: nudgeEvery, nudge: make(chan struct{}, 1)}
 	started := time.Now()
 	n.awake = func() time.Duration { return time.Since(started) }
@@ -441,6 +447,10 @@ func (n *Node) Status() management.LinkStatus {
 		s.Home = &management.LinkHome{CoreID: n.link.HomeID, Name: n.link.HomeName, Address: n.link.Address, Version: n.homeVer}
 		s.Connection, s.Since, s.LastError = n.connection, &since, n.lastErr
 		s.Addresses = n.addressViews(n.link)
+		if n.onUpdate != nil {
+			u := n.updateView()
+			s.Update = &u
+		}
 	case n.attempt == nil:
 		s.Attempt = n.failed
 	case n.attempt.id == "":
@@ -960,6 +970,7 @@ func (n *Node) stay(ctx context.Context, l *homeLink, r *route, ws *websocket.Co
 	log.Printf("link: connected to %s (%s)", l.HomeName, r.address)
 	go n.sendMissing(sctx, p)
 	go n.sendStatus(sctx, p)
+	go n.sendUpdates(sctx, p, l)
 	go n.sendRunning(sctx, p)
 	if online != nil {
 		online()
@@ -1073,6 +1084,7 @@ func (n *Node) fromHome(p *peer, l *homeLink) handlers {
 			n.tookComputers(l, m)
 			return nil
 		}),
+		msgUpdate: func(context.Context, json.RawMessage) error { n.requestUpdate(l, p); return nil },
 		msgInstall: func(context.Context, json.RawMessage) error {
 			n.mu.Lock()
 			f := n.onInstall

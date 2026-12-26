@@ -6,6 +6,7 @@ import type { LentRow } from "./devices.helpers";
 
 const t = strings("deviceAccess", {
   accounts: "Accounts it may use",
+  apiKey: "API key",
   all: "All accounts",
   chosen: "Only chosen",
   allAbout: "Uses every account this home lends, and each one you add later.",
@@ -68,6 +69,7 @@ export function AccountChoice(props: {
                 <ProviderMark extension={row.extension} size="small" named />
                 <span class="dpane-main">
                   <AccountName row={row} />
+                  {row.account?.kind === "api_key" && <span class="devices-muted"> · {t("apiKey")}</span>}
                 </span>
               </label>
             </li>

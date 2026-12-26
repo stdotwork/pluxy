@@ -13,9 +13,11 @@ import { CommandLine } from "./commandLine";
 import { type Computer, flowsOf, isOwnRow, type Network, type ProviderNode, toolsOf } from "./computers";
 import { Panel, Section } from "./detailPane";
 import { AccountChoice, AccountName, accessTitle } from "./deviceAccess";
+import { DeviceHealth } from "./deviceHealth";
 import { MissingProviders } from "./deviceProviders";
 import type { LentRow } from "./devices.helpers";
 import { count, HereTag, Hours, providerAccounts, StateLine } from "./devicesMap";
+import { UpdateOne } from "./deviceUpdates";
 import { runningFor, slug, useSeconds } from "./requestsRunning";
 import { ToolMark } from "./tools";
 
@@ -42,10 +44,15 @@ const t = strings("devicePanel", {
   hoursFrom: "{time}",
   hoursNow: "now",
   otherKey: "Another key",
+  failed: "{count} failed",
+  seeFailed: "See failed requests",
   seeRequests: "See its requests",
   seeUsage: "See its usage",
   keysLeft: "{name} had keys that keep working there until you replace them where they were made:",
   about: "About",
+  toolKeys: "Tool keys from home · {keys}",
+  noKeys: "No tool keys from home.",
+  group: "In {group}. Changing accounts here takes this computer out of the group.",
   system: "System",
   version: "pluxy",
   versionOld: "{version}, older than your home's {home}",
@@ -244,7 +251,12 @@ export function Day(props: { computer: Computer; since?: string; filter?: string
                     <ProviderMark key={id} extension={id} size="small" named />
                   ))}
                 </span>
-                <span class="dpane-end">{count(tool.requests)}</span>
+                <span class="dpane-end">
+                  {tool.failed > 0 && (
+                    <span class="device-failed">{t("failed", { count: tool.failed })} / </span>
+                  )}
+                  {count(tool.requests)}
+                </span>
               </li>
             ))}
           </ul>
@@ -252,6 +264,12 @@ export function Day(props: { computer: Computer; since?: string; filter?: string
       )}
       {props.filter && (
         <p class="dpane-links">
+          {tools.some((tool) => tool.failed > 0) && (
+            <a class="device-failed" href={`#/requests?failed=1&device=${encodeURIComponent(props.filter)}`}>
+              {t("seeFailed")}
+              <Icon name="arrowUpRight" size={13} />
+            </a>
+          )}
           <a href={`#/requests?device=${encodeURIComponent(props.filter)}`}>
             {t("seeRequests")}
             <Icon name="arrowUpRight" size={13} />
@@ -266,7 +284,7 @@ export function Day(props: { computer: Computer; since?: string; filter?: string
   );
 }
 
-function KeysLeft(props: { name: string; keys: readonly LentKey[] }) {
+export function KeysLeft(props: { name: string; keys: readonly LentKey[] }) {
   const p = usePrivacy();
   return (
     <div class="notice" data-tone="warn" role="status">
@@ -285,6 +303,7 @@ function KeysLeft(props: { name: string; keys: readonly LentKey[] }) {
 function Access(props: { device: Device; name: string; rows: readonly LentRow[]; reload: () => void }) {
   const { api } = useKit();
   const { device: d } = props;
+  const privacy = usePrivacy();
   const { error, busy, act } = useAct(props.reload);
   const [keys, setKeys] = useState<LentKey[]>([]);
   const set = async (accounts: string[] | null) => {
@@ -293,6 +312,14 @@ function Access(props: { device: Device; name: string; rows: readonly LentRow[];
   };
   return (
     <Section title={accessTitle()}>
+      {d.client_key_ids && (
+        <p class="dpane-quiet">
+          {d.client_key_ids.length
+            ? t("toolKeys", { keys: d.client_key_ids.map((id) => privacy.id(id)).join(", ") })
+            : t("noKeys")}
+        </p>
+      )}
+      {d.group && <p class="dpane-quiet">{t("group", { group: privacy.id(d.group) })}</p>}
       <AccountChoice
         rows={props.rows}
         limit={d.limited_to}
@@ -324,7 +351,7 @@ function Trouble(props: { computer: Computer; reload: () => void }) {
         reload={props.reload}
       />
       {c.problem?.kind === "noAccounts" && <Notice tone="warn">{t("noAccounts")}</Notice>}
-      {c.outdated && <Notice tone="muted">{t("old")}</Notice>}
+      {c.outdated && !c.device && <Notice tone="muted">{t("old")}</Notice>}
       {held && (
         <Notice tone="warn">
           {[
@@ -411,6 +438,7 @@ export function ComputerPanel(props: {
       }
     >
       {sibling ? <p class="dpane-quiet">{t("sibling")}</p> : <Trouble computer={c} reload={props.reload} />}
+      {d && <UpdateOne computer={c} reload={props.reload} />}
       {props.children}
       {c.here && !linked && <p class="dpane-quiet">{t("alone")}</p>}
       {c.here && c.isHome && linked && (
@@ -425,6 +453,16 @@ export function ComputerPanel(props: {
         </Section>
       )}
       <Day computer={c} since={props.since} filter={c.here ? props.hereFilter : d?.id} />
+      {d?.status && (
+        <DeviceHealth
+          key={d.id}
+          device={d}
+          status={d.status}
+          rows={props.rows}
+          failed={!!c.traffic?.uses.some((u) => u.failed)}
+          reload={props.reload}
+        />
+      )}
       {d && <Access device={d} name={c.shown} rows={props.rows} reload={props.reload} />}
       {facts.length > 0 && (
         <Section title={t("about")}>

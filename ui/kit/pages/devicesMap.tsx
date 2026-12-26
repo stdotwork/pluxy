@@ -45,6 +45,8 @@ const t = strings("devicesMap", {
   adding: "Adding {providers}",
   addingMany: "Adding {count} providers",
   noAccounts: "Gets no accounts",
+  failures: "{count} failed in 24 h",
+  health: { one: "1 issue", other: "{count} issues" },
   outdated: "Older pluxy",
   keepsSignIns: "Keeps the sign-ins",
   accounts: { one: "{count} account", other: "{count} accounts" },
@@ -104,6 +106,9 @@ export function problemText(c: Computer): string | undefined {
       return p.providers.length > 2
         ? t("addingMany", { count: p.providers.length })
         : t("adding", { providers: p.providers.map((id) => providerName(id)).join(", ") });
+    case "failures":
+    case "health":
+      return t(p.kind, { count: p.count });
     case "noAccounts":
       return t("noAccounts");
     default: {

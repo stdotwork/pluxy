@@ -67,7 +67,7 @@ func TestAJoinCodeLinksAComputerWithNothingToApprove(t *testing.T) {
 
 func TestOneJoinCodeLinksManyComputersAtOnce(t *testing.T) {
 	t.Parallel()
-	const computers = 3 * maxPending
+	const computers = 100
 	p := newPair(t)
 	made := madeCode(t, p, computers)
 	var wg sync.WaitGroup

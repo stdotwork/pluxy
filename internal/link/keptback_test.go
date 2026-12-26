@@ -32,7 +32,7 @@ func TestAnOlderDeviceGetsNoAccountWithARuleAndNoKeyWithALimit(t *testing.T) {
 
 	for _, limits := range []bool{false, true} {
 		lent, keep, lentKeys, _ := p.home.lending(nil, limits)
-		sent := keysFor(nil, limits)(keys).(keysMessage).HomeKeys
+		sent := keysFor(nil, nil, limits)(keys).(keysMessage).HomeKeys
 		wantAccounts, wantKeys, wantKeep := []string{"open"}, []string{"plain"}, 0
 		if limits {
 			wantAccounts, wantKeys, wantKeep = []string{"open", "ruled"}, []string{"plain", "limited"}, 1
@@ -45,10 +45,10 @@ func TestAnOlderDeviceGetsNoAccountWithARuleAndNoKeyWithALimit(t *testing.T) {
 		}
 	}
 
-	if got := p.home.heldBack(&homeConn{}, nil); got == nil || *got != (management.DeviceHeldBack{Accounts: 2, Keys: 1}) {
+	if got := p.home.heldBack(&homeConn{}, nil, nil); got == nil || *got != (management.DeviceHeldBack{Accounts: 2, Keys: 1}) {
 		t.Errorf("held back from an older device = %+v", got)
 	}
-	if got := p.home.heldBack(&homeConn{limits: true}, nil); got != nil {
+	if got := p.home.heldBack(&homeConn{limits: true}, nil, nil); got != nil {
 		t.Errorf("held back from a device that follows the rules = %+v", got)
 	}
 }

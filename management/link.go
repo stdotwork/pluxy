@@ -20,9 +20,23 @@ const (
 	LinkClosed = "closed"
 )
 
+type DeviceUpdate struct {
+	Allowed bool   `json:"allowed"`
+	State   string `json:"state"`
+	Latest  string `json:"latest,omitempty"`
+}
+
+type UpdatePermission struct {
+	HomeID string `json:"home_id"`
+	Allow  bool   `json:"allow"`
+}
+
 // Device is a core linked to this one, its home. Match is the phrase a person approved it by, and
 // empty for one that joined with a join code, whose ID is then Code.
 type Device struct {
+	Group  string        `json:"group,omitempty"`
+	Update *DeviceUpdate `json:"update,omitempty"`
+
 	ID       string     `json:"id"`
 	Name     string     `json:"name"`
 	OS       string     `json:"os,omitempty"`
@@ -42,7 +56,8 @@ type Device struct {
 
 	// LimitedTo are the only accounts the home lends the device; it is left out for a device that
 	// gets every account.
-	LimitedTo *[]string `json:"limited_to,omitempty"`
+	LimitedTo    *[]string `json:"limited_to,omitempty"`
+	ClientKeyIDs *[]string `json:"client_key_ids,omitempty"`
 
 	// Providers says how the device gets on with each of MissingProviders. It is left out until the
 	// device reports it, which one with an older pluxy never does.
@@ -97,7 +112,14 @@ const (
 	ProviderNotRunning  = "not_running"
 )
 
+type DeviceTool struct {
+	ID    string `json:"id"`
+	Name  string `json:"name"`
+	State string `json:"state"`
+}
+
 type DeviceStatus struct {
+	Tools        []DeviceTool    `json:"tools,omitempty"`
 	ReportedAt   time.Time       `json:"reported_at"`
 	Accounts     []DeviceAccount `json:"accounts"`
 	MoreAccounts int             `json:"more_accounts,omitempty"`
@@ -348,6 +370,18 @@ type DeviceLimit struct {
 	LimitedTo *[]string `json:"limited_to"`
 }
 
+type DeviceGroup struct {
+	ClientKeyIDs  *[]string `json:"client_key_ids,omitempty"`
+	AllClientKeys bool      `json:"all_client_keys,omitempty"`
+	Name          string    `json:"name"`
+	Devices       []string  `json:"devices"`
+	LimitedTo     *[]string `json:"limited_to"`
+}
+
+type GroupResult struct {
+	Changed []DeviceLimited `json:"changed"`
+}
+
 type DeviceLimited struct {
 	Device Device    `json:"device"`
 	Keys   []LentKey `json:"keys"`
@@ -432,6 +466,8 @@ const LinkAskerLeft = "asker_left"
 // LinkStatus is this core's link to a home. Home's address is the one last connected through.
 // Attempt is set only while State is LinkNone.
 type LinkStatus struct {
+	Update *DeviceUpdate `json:"update,omitempty"`
+
 	State      string       `json:"state"`
 	CoreID     string       `json:"core_id"`
 	Name       string       `json:"name"`

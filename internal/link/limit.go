@@ -34,6 +34,7 @@ func (h *Home) Limit(device string, accounts *[]string) (management.DeviceLimite
 		return management.DeviceLimited{}, ErrNotFound
 	}
 	devices := slices.Clone(h.devices.list)
+	devices[i].Group = ""
 	devices[i].LimitedTo = accounts
 	if err := h.saveLimits(devices, h.devices.codes); err != nil {
 		return management.DeviceLimited{}, err
@@ -84,13 +85,18 @@ func (h *Home) ForgetAccount(id string) {
 }
 
 func (h *Home) LimitOf(device string) (accounts *[]string, linked bool) {
+	accounts, _, linked = h.limitsOf(device)
+	return accounts, linked
+}
+
+func (h *Home) limitsOf(device string) (accounts, clientKeys *[]string, linked bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	i := h.devices.index(device)
 	if i < 0 {
-		return nil, false
+		return nil, nil, false
 	}
-	return h.devices.list[i].LimitedTo, true
+	return h.devices.list[i].LimitedTo, h.devices.list[i].ClientKeyIDs, true
 }
 
 func (h *Home) settingsFor(limit *[]string) func(HomeSettings) any {
@@ -105,10 +111,10 @@ func (h *Home) settingsFor(limit *[]string) func(HomeSettings) any {
 	}
 }
 
-func keysFor(limit *[]string, limits bool) func(HomeKeys) any {
+func keysFor(limit, clientKeys *[]string, limits bool) func(HomeKeys) any {
 	return func(k HomeKeys) any {
-		if !limits {
-			k.Client = slices.DeleteFunc(slices.Clone(k.Client), func(k HomeKey) bool { return k.Limit != nil })
+		if !limits || clientKeys != nil {
+			k.Client = slices.DeleteFunc(slices.Clone(k.Client), func(k HomeKey) bool { return !limits && k.Limit != nil || !gets(clientKeys, k.ID) })
 		}
 		if limit != nil {
 			k = HomeKeys{Client: forDevice(k.Client, limit), Quota: forDevice(k.Quota, limit)}

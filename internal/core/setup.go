@@ -71,6 +71,7 @@ type setupManager struct {
 	recordsMu sync.Mutex
 	keyTools  atomic.Pointer[map[string][]string]
 	onRecord  func()
+	onClients func([]management.SetupClient)
 
 	offersMu sync.Mutex
 	offers   map[string]management.ClientUpdate
@@ -151,6 +152,9 @@ func (m *setupManager) load() {
 }
 
 func (m *setupManager) saveLocked() error {
+	if m.onClients != nil {
+		m.onClients(m.found.Clients)
+	}
 	b, err := json.MarshalIndent(setupStateFile{
 		Format:    setupFileFormat,
 		FirstRun:  m.firstRun,
