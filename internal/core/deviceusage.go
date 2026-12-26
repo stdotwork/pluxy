@@ -119,7 +119,7 @@ func (c *Core) takeDeviceUsage(device, name string, records []json.RawMessage) (
 	if refused > 0 {
 		log.Printf("link: %d usage records from %s (%s) were not stored: they are not usage records this home reads", refused, name, device)
 	}
-	c.usage.Flush()
+	c.usage.Sync()
 	if taken == 0 && len(records) > 0 {
 		return 0, errUsageNotSaved
 	}

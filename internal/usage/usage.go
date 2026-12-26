@@ -2,6 +2,7 @@ package usage
 
 import (
 	"cmp"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -195,7 +196,7 @@ type Store struct {
 	writeErrs       atomic.Uint64
 	unwritten       atomic.Uint64
 	writeCh         chan *Event
-	flushCh         chan chan struct{}
+	flushCh         chan flushRequest
 	importCh        chan importJob
 	importMu        sync.Mutex
 	pruneCh         chan struct{}
@@ -204,6 +205,7 @@ type Store struct {
 	closeTimeout    time.Duration
 	flushTimeout    time.Duration
 	writeLine       func(day string, line []byte) error
+	syncFile        func(*os.File) error
 	saveSeq         func(data []byte) error
 	onReadRaw       func(day string)
 	rawReadMu       sync.Mutex
