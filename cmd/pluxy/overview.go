@@ -403,17 +403,5 @@ func (o *overview) headLine(url string) line {
 	if !s.StartedAt.IsZero() {
 		facts = append(facts, "up "+shortSpan(o.at.Sub(s.StartedAt)))
 	}
-	if h := o.link; h != nil && h.Home != nil {
-		facts = append(facts, "linked to "+h.Home.Name)
-	}
-	if n := len(o.devices); n > 0 {
-		online := 0
-		for _, d := range o.devices {
-			if d.Online {
-				online++
-			}
-		}
-		facts = append(facts, fmt.Sprintf("home of %s, %d online", countOf(n, "computer", "computers"), online))
-	}
 	return l.say(quiet, "  "+strings.Join(facts, " · "))
 }

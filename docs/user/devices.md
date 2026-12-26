@@ -50,6 +50,14 @@ it again yourself. Check **Updates** there before retrying a version that went b
 
 ## Check a computer
 
+In a terminal, run `pluxy` and press `d` for **Devices**. On your home, you can see which
+computers are online and how many requests each made in the last hour and today. On a linked
+computer, you can check its connection to your home and see which accounts it gets from home.
+
+The view updates every two seconds. Press `r` to check again now, or use the up and down arrow
+keys to scroll a long list. Press Esc to return to your accounts. There, `r` asks providers for
+fresh limits.
+
 Select a computer in **Devices**. **Last report** shows the account and extension states it last
 sent, including why an account stopped working. A tool found pointing to pluxy reports its name,
 identifier and connection state. Tool settings, paths and key values stay on that computer.

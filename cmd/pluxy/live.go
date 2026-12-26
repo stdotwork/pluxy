@@ -34,7 +34,7 @@ func (x *invocation) showOverview(s screen) error {
 }
 
 func (o *overview) lines(width int, url string) []line {
-	out := []line{o.headLine(url).cut(width), nil}
+	out := o.heading(url, width, false)
 	if p := o.problems(); len(p) > 0 {
 		out = append(append(out, problemLines(p, width)...), nil)
 	}
@@ -49,22 +49,27 @@ func (o *overview) lines(width int, url string) []line {
 }
 
 type live struct {
-	x        *invocation
-	mu       sync.Mutex
-	seen     *overview
-	lost     error
-	lostAt   time.Time
-	said     line
-	saidAt   time.Time
-	chosen   string
-	open     bool
-	helping  bool
-	loading  bool
-	reading  bool
-	wake     chan struct{}
-	drawn    []string
-	lastSize screen
-	fixing   *problem
+	x         *invocation
+	mu        sync.Mutex
+	seen      *overview
+	lost      error
+	lostAt    time.Time
+	said      line
+	saidAt    time.Time
+	chosen    string
+	open      bool
+	helping   bool
+	devices   bool
+	offset    int
+	canScroll bool
+	checked   time.Time
+	loading   bool
+	manual    bool
+	reading   bool
+	wake      chan struct{}
+	drawn     []string
+	lastSize  screen
+	fixing    *problem
 }
 
 func (v *live) poke() {
@@ -92,10 +97,10 @@ func (v *live) load() {
 	go func() {
 		o, err := v.x.loadOverview(time.Now())
 		v.mu.Lock()
-		v.loading = false
+		v.loading, v.manual = false, false
 		switch {
 		case err == nil:
-			v.seen, v.lost = o, nil
+			v.seen, v.lost, v.checked = o, nil, time.Now()
 		case v.lost == nil:
 			v.lost, v.lostAt = err, time.Now()
 		default:
@@ -163,7 +168,7 @@ func (x *invocation) watch() error {
 		restore()
 	}
 	defer func() { leave() }()
-	v := &live{x: x, seen: first, wake: make(chan struct{}, 1)}
+	v := &live{x: x, seen: first, checked: time.Now(), wake: make(chan struct{}, 1)}
 	keys, more := make(chan []string), make(chan struct{}, 1)
 	go readKeys(in, keys, more)
 	resized := make(chan os.Signal, 1)
@@ -208,6 +213,16 @@ func (v *live) press(key string) (quit bool) {
 	v.mu.Lock()
 	wasHelping := v.helping
 	v.helping = false
+	if key == "d" || key == "D" {
+		v.devices = !v.devices && v.lost == nil && v.seen.hasDevices()
+		v.offset = 0
+		v.mu.Unlock()
+		return false
+	}
+	if v.devices {
+		v.mu.Unlock()
+		return v.deviceKey(key)
+	}
 	v.mu.Unlock()
 	switch key {
 	case "q", "Q", "\x03", "\x04":
@@ -480,9 +495,15 @@ func (v *live) draw() {
 }
 
 func (v *live) foot(s screen, now time.Time) []line {
+	if v.devices {
+		return v.deviceFoot()
+	}
 	var keys line
 	key := func(k, does string) {
-		keys = keys.with(span{text: k, tone: strong}, span{text: " " + does + "   ", tone: quiet})
+		if len(keys) > 0 {
+			keys = keys.say(quiet, "  ")
+		}
+		keys = keys.with(span{text: k, tone: strong}, span{text: " " + does, tone: quiet})
 	}
 	key("q", "quit")
 	if v.fixNow() != nil {
@@ -495,7 +516,9 @@ func (v *live) foot(s screen, now time.Time) []line {
 		key("space", "on/off")
 		key("enter", "details")
 	}
-	key("o", "panel")
+	if keys.width()+len("  o panel  ? help") <= s.width {
+		key("o", "panel")
+	}
 	key("?", "help")
 	said := line(nil)
 	if now.Sub(v.saidAt) < liveSaysFor {
@@ -506,9 +529,12 @@ func (v *live) foot(s screen, now time.Time) []line {
 
 func (v *live) body(s screen) []line {
 	o, width := v.seen, s.width
-	out := []line{o.headLine(v.x.client.URL), nil}
+	if v.devices {
+		return v.deviceBody(s)
+	}
+	out := o.heading(v.x.client.URL, width, true)
 	if v.lost != nil {
-		out[0] = line{{text: "● ", tone: bad}, {text: "pluxy does not answer", tone: strong}, {text: "  " + v.x.client.URL, tone: quiet}}
+		out = []line{toned(bad, "● ").say(strong, "pluxy does not answer").say(quiet, "  "+v.x.client.URL), nil}
 	}
 	if v.helping {
 		return append(out, helpLines(width)...)
@@ -548,7 +574,7 @@ func helpLines(width int) []line {
 		}
 	}
 	out = append(out, nil, toned(strong, "Keys"))
-	for _, k := range [][2]string{{"↑ ↓", "choose an account"}, {"enter", "everything about it"}, {"space", "turn it off or on"}, {"f", "run the first fix shown"}, {"r", "ask the providers what is left, now"}, {"o", "open the web panel, signed in"}, {"esc", "go back"}, {"q", "quit; pluxy keeps running"}} {
+	for _, k := range [][2]string{{"↑ ↓", "choose an account"}, {"enter", "everything about it"}, {"space", "turn it off or on"}, {"f", "run the first fix shown"}, {"r", "ask the providers what is left, now"}, {"d", "show devices when linked"}, {"o", "open the web panel, signed in"}, {"esc", "go back"}, {"q", "quit; pluxy keeps running"}} {
 		out = append(out, line{{text: "  "}, {text: k[0] + strings.Repeat(" ", 8-textWidth(k[0])), tone: strong}, {text: k[1]}})
 	}
 	return append(out, nil, toned(strong, "Commands"), text("  pluxy help          every common command"), text("  pluxy doctor        finds what is wrong and offers to fix it"), text("  pluxy status        this once, without the live view"))

@@ -32,3 +32,96 @@ func TestLiveViewOffersToStartAStoppedPluxy(t *testing.T) {
 		t.Errorf("another config starts with %q", got)
 	}
 }
+
+func TestLiveDevicesFromHome(t *testing.T) {
+	now := time.Now()
+	last := now.Add(-15 * time.Minute)
+	o := &overview{at: now, devices: []management.Device{
+		{Name: "Laptop", Online: true, Address: "private-address", Match: "private-phrase", Requests: &management.DeviceRequests{LastHour: 7, Today: 32}},
+		{Name: "Studio", LastSeen: &last},
+	}}
+	o.keep([]management.Account{person("a", "Work", "codex")})
+	v := &live{x: &invocation{client: &management.Client{URL: "http://127.0.0.1:7589"}}, seen: o}
+	s := screen{width: 60, height: 18}
+	v.press("j")
+	top := v.body(s)
+	if got := plainLines([]line{top[0].cut(s.width), top[1].cut(s.width)}); !strings.Contains(got, "d Devices") || !strings.Contains(got, "1 of 2 online") {
+		t.Errorf("device shortcut and online count missing at 60 columns:\n%s", got)
+	}
+	v.press("d")
+	got := plainLines(v.body(s))
+	for _, want := range []string{"Laptop", "Studio", "offline", "15m", "Last hour", "Requests today", "7", "32", "pluxy device show"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("device view lacks %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "private-") {
+		t.Errorf("device view leaked private fields:\n%s", got)
+	}
+	if v.press("\x1b") || !strings.Contains(plainLines(v.body(s)), "› Work") {
+		t.Error("Esc did not return to the selected account")
+	}
+}
+
+func TestLiveDevicesFromLinkedComputer(t *testing.T) {
+	h := &management.LinkStatus{State: management.LinkLinked, Name: "Laptop", Home: &management.LinkHome{Name: "Studio", Address: "private-address"}, Connection: management.ConnectionOffline}
+	o := &overview{at: time.Now(), link: h}
+	o.keep([]management.Account{person("a", "Borrowed", "codex", func(a *management.Account) { a.Source = "home" }), person("b", "Local", "codex")})
+	v := &live{x: &invocation{client: &management.Client{}}, seen: o}
+	s := screen{width: 60, height: 18}
+	v.press("d")
+	got := plainLines(v.body(s))
+	if !strings.Contains(got, "Laptop") || !strings.Contains(got, "Studio") || !strings.Contains(got, "offline") || !strings.Contains(got, "Borrowed") || strings.Contains(got, "Local") || strings.Contains(got, "private-address") || !strings.Contains(got, "pluxy link status") {
+		t.Fatalf("linked computer does not show its home and borrowed accounts:\n%s", got)
+	}
+	h.Connection = management.ConnectionOnline
+	if got := plainLines(v.body(s)); !strings.Contains(got, "online") || strings.Contains(got, "offline") {
+		t.Fatalf("stale after reconnect:\n%s", got)
+	}
+}
+
+func TestLiveDeviceRefreshReadsOnlyCoreState(t *testing.T) {
+	srv, calls := fakeConfigCore(t, map[string]string{
+		"GET /status":   `{}`,
+		"GET /accounts": `{"accounts":[{"id":"a","name":"Work","extension":"pluxy/codex","kind":"oauth"}]}`,
+		"GET /devices":  `{"devices":[{"id":"d","name":"Laptop","online":true}]}`,
+	})
+	x := &invocation{ctx: t.Context(), client: &management.Client{URL: srv.URL, HTTP: srv.Client()}}
+	o := &overview{at: time.Now(), devices: []management.Device{{ID: "d", Name: "Laptop"}}}
+	o.keep([]management.Account{person("a", "Work", "codex")})
+	v := &live{x: x, seen: o, wake: make(chan struct{}, 1)}
+	v.press("j")
+	v.press("d")
+	v.press("r")
+	select {
+	case <-v.wake:
+	case <-time.After(5 * time.Second):
+		t.Fatal("refresh did not update the screen")
+	}
+	if got := plainLines(v.body(screen{width: 60, height: 18})); !strings.Contains(got, "1 of 1 online") {
+		t.Fatalf("refresh did not pick up the new connection:\n%s", got)
+	}
+	for _, c := range calls() {
+		if c.method != "GET" || strings.HasSuffix(c.path, "/quota") {
+			t.Errorf("device refresh called %s %s", c.method, c.path)
+		}
+	}
+}
+
+func TestLiveDevicesScrollAndResize(t *testing.T) {
+	o := &overview{devices: []management.Device{{Name: "One"}, {Name: "Two"}, {Name: "Three"}, {Name: "Four"}}}
+	v := &live{seen: o, x: &invocation{client: &management.Client{}}}
+	v.press("d")
+	s := screen{width: 40, height: 8}
+	if got := plainLines(v.body(s)); !strings.Contains(got, "One") || strings.Contains(got, "Four") || !strings.Contains(plainLines(v.foot(s, time.Now())), "scroll") {
+		t.Fatalf("short screen did not offer scrolling:\n%s", got)
+	}
+	v.press("\x1b[B")
+	if got := plainLines(v.body(s)); strings.Contains(got, "One") || !strings.Contains(got, "Four") || !strings.Contains(got, "Connection") {
+		t.Fatalf("scroll lost the heading or the last device:\n%s", got)
+	}
+	s.height = 24
+	if got := plainLines(v.body(s)); !strings.Contains(got, "One") || !strings.Contains(got, "Four") {
+		t.Fatalf("resize left devices out of sight:\n%s", got)
+	}
+}

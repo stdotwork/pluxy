@@ -6,6 +6,17 @@ import (
 	"github.com/stdotwork/pluxy/management"
 )
 
+func (o *overview) deviceConnection(d management.Device) line {
+	if d.Online {
+		return toned(good, "online")
+	}
+	state := toned(quiet, "offline")
+	if d.LastSeen != nil {
+		state = state.say(quiet, " for "+shortSpan(o.at.Sub(*d.LastSeen)))
+	}
+	return state
+}
+
 func (o *overview) deviceLines(r management.DevicesReply, width int) []line {
 	var out []line
 	for _, q := range r.Requests {
@@ -23,13 +34,7 @@ func (o *overview) deviceLines(r management.DevicesReply, width int) []line {
 		var rows [][]line
 		var notes []problem
 		for _, d := range r.Devices {
-			now := toned(good, "online")
-			if !d.Online {
-				now = toned(quiet, "offline")
-				if d.LastSeen != nil {
-					now = now.say(quiet, " for "+shortSpan(o.at.Sub(*d.LastSeen)))
-				}
-			}
+			now := o.deviceConnection(d)
 			uses := "every account"
 			if d.LimitedTo != nil {
 				uses = cmpOr(o.accountNames(*d.LimitedTo), "no account")
