@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 	"weak"
@@ -42,7 +43,7 @@ func serveQuota(mux *http.ServeMux, src Source, keys *throttle) {
 		release()
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Add("Vary", "Accept")
-		if r.Method == http.MethodGet && r.Header.Get("Accept") == "text/event-stream" {
+		if r.Method == http.MethodGet && strings.EqualFold(strings.TrimSpace(r.Header.Get("Accept")), "text/event-stream") {
 			cache.stream(w, r, src, details, body)
 			return
 		}
