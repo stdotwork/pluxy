@@ -7,7 +7,10 @@ if (( $# == 0 )); then
 fi
 
 common=$(git rev-parse --path-format=absolute --git-common-dir)
-export GOMAXPROCS=${GOMAXPROCS:-2}
-export CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS:-2}
-export RUST_TEST_THREADS=${RUST_TEST_THREADS:-2}
-exec flock --no-fork "$common/pluxy-check.lock" "$@"
+if [[ ${shared_check_root:-} == "$common" ]]; then
+  echo "wrap only the outer check with scripts/shared-check" >&2
+  exit 2
+fi
+export shared_check_root="$common"
+echo "Waiting for the shared check lock in $common" >&2
+exec flock --close "$common/pluxy-check.lock" "$@"
