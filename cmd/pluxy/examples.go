@@ -509,6 +509,12 @@ var commandExamples = map[string][]example{
 		{"pluxy panel", "open the web panel in your browser, already signed in"},
 		{"pluxy panel --print", "print the sign-in link in place of opening it; it works once, for a minute, on this computer"},
 	},
+	"panel sessions": {
+		{"pluxy panel sessions", "see signed-in browsers and recent failed sign-ins"},
+	},
+	"panel sign-out": {
+		{"pluxy panel sign-out ABCDEFGHIJKLMNOPQRSTUVWXYZ", "end one browser session using its ID from pluxy panel sessions"},
+	},
 	"repair": {
 		{"pluxy repair", "put back the last settings that worked, or leave a port another program took, so pluxy can start"},
 		{"pluxy repair --json", "the same, with what changed as JSON"},
