@@ -293,7 +293,22 @@ restore_previous() {
   fi
 }
 
+check_contents() {
+  [ -d "$install_dir" ] || return 0
+  [ -r "$install_dir" ] || die "cannot check the files in $install_dir: nothing was installed"
+  for entry in "$install_dir"/* "$install_dir"/.[!.]* "$install_dir"/..?*; do
+    [ -e "$entry" ] || [ -L "$entry" ] || continue
+    case ${entry##*/} in
+      pluxy | install.json | THIRD_PARTY_NOTICES.md | .pluxy-pending.json) [ -f "$entry" ] && continue ;;
+      bundled) [ -f "$entry/index.json" ] && continue ;;
+      previous) [ -f "$entry/pluxy" ] && continue ;;
+    esac
+    die "updating would delete $entry. Move it outside $install_dir and run the installer again. Nothing was changed."
+  done
+}
+
 put_in_place() {
+  check_contents
   swap=$(mktemp -d "$data_dir/.pluxy-core.XXXXXX")
   staging=$swap/new
   mv "$unpacked" "$staging"
