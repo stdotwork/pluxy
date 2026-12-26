@@ -12,7 +12,7 @@ import { Notice, PageHead, useKit, useLoad } from "../ui";
 import { AgentToolsSection, choiceFor, useAgentToolsChoice } from "./agentTools";
 import { onThisMachine } from "./setup.helpers";
 import { pageTitle } from "./titles";
-import { refusedTest, testFix } from "./toolFix";
+import { RECONNECT_CODES, refusedTest, testFix } from "./toolFix";
 import { ToolMark } from "./toolMark";
 import { ToolPageActivity } from "./toolRowParts";
 import {
@@ -47,6 +47,8 @@ const t = strings("tool", {
   stateNotInstalled: "Not installed",
   stateUnchecked: "Not checked",
   stateChecking: "Checking…",
+  checkSettings: "Check settings",
+  connectDetails: "Connection error details",
   configuredOutside:
     "{tool} already sends its requests to pluxy. It was set up outside this page, so pluxy has no copy to put back; Disconnect is not offered.",
   needsUpdate: "{tool}'s settings point at another address, not at this pluxy.",
@@ -139,11 +141,19 @@ export function useToolTest(id: string, body?: () => { key_id?: string; model?: 
   const p = usePrivacy();
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<TestOutcome>();
+  const generation = useRef(0);
+  const clear = () => {
+    generation.current++;
+    setOutcome(undefined);
+    setBusy(false);
+  };
   const run = async () => {
     if (busy) return;
+    const current = generation.current;
     setBusy(true);
     setOutcome(undefined);
     const reply = await api.testClient(id, body?.());
+    if (current !== generation.current) return;
     setBusy(false);
     if (reply.status === 401) return unauthorized();
     const why = problem(reply);
@@ -157,7 +167,7 @@ export function useToolTest(id: string, body?: () => { key_id?: string; model?: 
     }
     setOutcome({ kind: "result", result: reply.body.result });
   };
-  return { busy, outcome, run, clear: () => setOutcome(undefined) };
+  return { busy, outcome, run, clear };
 }
 
 export const sendTestWord = () => t("sendTest");
@@ -388,6 +398,7 @@ function ToolCallout(props: {
   canConnect: boolean;
   hasSteps: boolean;
   refusedReason?: string;
+  connectError?: string;
   scanBusy: boolean;
   onScan: () => void;
   onScrollSteps: () => void;
@@ -398,7 +409,15 @@ function ToolCallout(props: {
   if (settingsLeft(client)) {
     return (
       <Callout tone="warn" actions={props.canConnect && props.connectActions}>
-        <p class="tool-callout-sentence">{settingsLeftLine(tool)}</p>
+        <p class="tool-callout-sentence" role="alert">
+          {settingsLeftLine(tool)}
+        </p>
+        {props.connectError && (
+          <details class="tool-callout-reason">
+            <summary>{t("connectDetails")}</summary>
+            <p>{props.connectError}</p>
+          </details>
+        )}
       </Callout>
     );
   }
@@ -526,7 +545,6 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
 
   const name = client.name;
   const status = state.checking ? "checking" : toolState(client, isUnchecked(client) && client.installed);
-  const chip = toolStateChip(status);
   const remote = !onThisMachine(host.address);
   const where = remote ? t("placePluxy") : t("placeThis");
   const path = client.config ? shownPath(client.config, p.on) : "";
@@ -534,6 +552,12 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
   const stale = lookedAt !== undefined && (setup.phase === "failed" || Boolean(state.scanError));
   const noAccount = state.accounts.phase === "ready" && state.accounts.data?.accounts.length === 0;
   const byPluxy = client.connected_by_pluxy === true;
+  const repair =
+    byPluxy &&
+    (status === "configured" || status === "needs-update") &&
+    test.outcome?.kind === "error" &&
+    RECONNECT_CODES.has(test.outcome.code);
+  const chip = repair ? { tone: "warn" as const, word: t("checkSettings") } : toolStateChip(status);
   const canCoreConnect = Boolean(client.can_connect || byPluxy);
   const canConnect = Boolean(
     byPluxy || (client.can_connect && client.installed && client.state !== "configured"),
@@ -541,10 +565,13 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
   const hasSteps = hasPasteText(client);
   const appOnly = !hasSteps && !canCoreConnect;
   const chosenModel = pickedModel ?? pasteModel;
-  const connectInCallout = (status === "needs-update" || settingsLeft(client)) && canConnect;
+  const connectInCallout = !repair && (status === "needs-update" || settingsLeft(client)) && canConnect;
+  const partialError =
+    settingsLeft(client) && note?.tone === "danger" && note.verb === "connect" ? note.reason : undefined;
 
   const onConnectDone = (next: RowNote) => {
     setNote(next);
+    if (next.tone !== "danger") test.clear();
     if (next.tone === "danger" && next.reason) setLastConnectReason(next.reason);
     else if (next.tone === "ok") setLastConnectReason(undefined);
     if (next.tone === "ok" && next.verb === "connect") setPickedModel(undefined);
@@ -554,14 +581,14 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
     setup.reload();
   };
 
-  const modelChanged = byPluxy && pickedModel !== undefined && pickedModel !== configuredModel;
+  const reconnect = repair || (byPluxy && pickedModel !== undefined && pickedModel !== configuredModel);
   const connectButtons = (
     <ConnectButtons
       client={client}
       model={chosenModel}
       agentTools={canConnect ? choiceFor(client, agentChoice) : undefined}
-      changed={modelChanged}
-      primary={!byPluxy || status === "needs-update" || modelChanged}
+      changed={reconnect}
+      primary={!byPluxy || connectInCallout || reconnect}
       dangerDisconnect
       onDone={onConnectDone}
       onChanged={onConnectChanged}
@@ -578,7 +605,10 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
       variant={byPluxy ? "secondary" : "primary"}
       icon="zap"
       busy={test.busy}
-      onClick={() => void test.run()}
+      onClick={() => {
+        if (note?.tone === "ok") setNote(undefined);
+        void test.run();
+      }}
     >
       {t("sendTest")}
     </Button>
@@ -628,22 +658,25 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
           </div>
         )}
       </header>
-      <ToolCallout
-        client={client}
-        tool={name}
-        state={status}
-        tone={chip.tone}
-        path={path}
-        where={where}
-        canConnect={canConnect}
-        hasSteps={hasSteps}
-        refusedReason={lastConnectReason}
-        scanBusy={state.scanBusy}
-        onScan={() => void state.scan()}
-        onScrollSteps={scrollToSteps}
-        connectActions={connectInCallout ? connectButtons : undefined}
-      />
-      {note && <NoteLine note={note} />}
+      {!repair && (
+        <ToolCallout
+          client={client}
+          tool={name}
+          state={status}
+          tone={chip.tone}
+          path={path}
+          where={where}
+          canConnect={canConnect}
+          hasSteps={hasSteps}
+          refusedReason={lastConnectReason}
+          connectError={partialError}
+          scanBusy={state.scanBusy}
+          onScan={() => void state.scan()}
+          onScrollSteps={scrollToSteps}
+          connectActions={connectInCallout ? connectButtons : undefined}
+        />
+      )}
+      {note && !partialError && <NoteLine note={note} />}
       {client.update && (
         <ToolUpdateCard key={client.id} client={client} onNote={setNote} onChanged={onConnectChanged} />
       )}

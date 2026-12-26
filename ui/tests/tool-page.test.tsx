@@ -456,6 +456,10 @@ test("Disconnect is offered only when connected_by_pluxy, and Test button varian
 test("Send a test request shows the ok line with reply and link to Requests", async () => {
   const w = world({
     clients: [{ ...CLAUDE, state: "configured", connected_by_pluxy: true }],
+    connect: () => {
+      w.setClients([CLAUDE]);
+      return { status: 200, body: { client: CLAUDE, files: [] } };
+    },
     test: () => ({
       status: 200,
       body: {
@@ -490,6 +494,33 @@ test("Send a test request shows the ok line with reply and link to Requests", as
   expect(testFact(line, "Reply")).toBe("“Hello from pluxy”");
   const reqLink = all(line, "a").find((a) => a.textContent === "See it in Requests") as FakeNode;
   expect(attribute(reqLink, "href")).toBe("#/requests?trace=trace-42");
+  await click(button(m.root, "Disconnect"));
+  expect(m.root.textContent).toContain("Disconnected.");
+  expect(byPart(m.root, "tool-test-line")).toHaveLength(0);
+});
+
+test("a saved connection that fails its check can be repaired without changing the model", async () => {
+  const connected = { ...CLAUDE, state: "configured" as const, connected_by_pluxy: true };
+  const w = world({
+    clients: [connected],
+    models: ["claude-sonnet-4-5"],
+    test: () => ({
+      status: 422,
+      error: { code: "needs_connect", message: "the saved client key does not match" },
+    }),
+    connect: () => ({ status: 200, body: { client: connected, files: [] } }),
+  });
+  const m = await open("#/tools/claude-code", w);
+  await click(button(m.root, "Send a test request"));
+  expect(m.root.textContent).toContain("Connect it again");
+  const retry = button(m.root, "Connect again");
+  expect(attribute(retry, "data-variant")).toBe("primary");
+  expect(byPart(m.root, "state-chip")[0]?.textContent).toBe("Check settings");
+  await click(retry);
+  expect(w.calls.filter((c) => c.path === "/setup/clients/claude-code/connect")).toHaveLength(1);
+  expect(byPart(m.root, "tool-test-line")).toHaveLength(0);
+  expect(byPart(m.root, "state-chip")[0]?.textContent).toBe("Connected");
+  expect(buttons(m.root).map((b) => b.textContent.trim())).not.toContain("Connect again");
 });
 
 test("with privacy on, the test line masks the account's name", async () => {
@@ -677,6 +708,7 @@ test("a connect that did not finish says its settings are still in the file and 
   const labels = buttons(m.root).map((b) => b.textContent.trim());
   expect(labels.filter((l) => l === "Remove pluxy's settings").length).toBe(1);
   expect(labels).not.toContain("Disconnect");
+  expect(attribute(button(m.root, "Connect again"), "data-variant")).toBe("primary");
   await m.unmount();
 
   const by = world({ clients: [{ ...CLAUDE, state: "not-configured", settings_left: true }] });
