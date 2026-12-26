@@ -1682,7 +1682,7 @@ func TestCLIClientList(t *testing.T) {
 			w.Write([]byte(`{"scanning":false,"found":{"clients":[` +
 				`{"id":"claude-code","name":"Claude Code","installed":true,"config":"~/.claude/settings.json","state":"configured","can_connect":true,"connected_by_pluxy":true,"agent_tools":"on"},` +
 				`{"id":"codex","name":"Codex","installed":true,"config":"~/.codex/config.toml","state":"needs-update","can_connect":true,"agent_tools":"off"},` +
-				`{"id":"opencode","name":"OpenCode","installed":true,"config":"~/.config/opencode/opencode.jsonc","state":"configured","agent_tools":"unsupported"},` +
+				`{"id":"opencode","name":"OpenCode","installed":true,"config":"~/.config/opencode/opencode.jsonc","state":"configured","model":"from-file","agent_tools":"unsupported"},` +
 				`{"id":"aider","name":"Aider","installed":false,"config":"~/.aider.conf.yml","state":"not-configured","can_connect":true}` +
 				`],"sign_ins":[],"imports":[],"core":{"listen":"127.0.0.1:8317"}},"picks":[]}`))
 		case "GET /v0/management/setup/clients/claude-code/paste":
@@ -1705,7 +1705,7 @@ func TestCLIClientList(t *testing.T) {
 		"TOOL         NAME         FOUND  CONNECTED            MODEL              AGENT TOOLS  CONFIG\n",
 		"claude-code  Claude Code  yes    yes                  claude-sonnet-5-5  on           ~/.claude/settings.json\n",
 		"codex        Codex        yes    partly or elsewhere  -                  off          ~/.codex/config.toml\n",
-		"opencode     OpenCode     yes    yes, set up by hand  -                  -            ~/.config/opencode/opencode.jsonc\n",
+		"opencode     OpenCode     yes    yes, set up by hand  from-file          -            ~/.config/opencode/opencode.jsonc\n",
 		"aider        Aider        no     no                   -                  -            ~/.aider.conf.yml\n",
 	} {
 		if !strings.Contains(out.String(), want) {
@@ -1734,6 +1734,9 @@ func TestCLIClientList(t *testing.T) {
 	}
 	if c := reply.Clients[1]; c["agent_tools"] != "off" {
 		t.Errorf("tool list --json's tool with agent tools off = %v", c)
+	}
+	if c := reply.Clients[2]; c["model"] != "from-file" || c["connected_by_pluxy"] != false {
+		t.Errorf("tool list --json's externally configured tool = %v", c)
 	}
 	if c := reply.Clients[3]; c["found"] != false || c["connected"] != false || c["model"] != nil || c["agent_tools"] != "unsupported" {
 		t.Errorf("tool list --json's tool that is not found = %v", c)

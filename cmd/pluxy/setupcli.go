@@ -323,6 +323,8 @@ func runClientList(x *invocation) error {
 				return err
 			}
 			row.Model = p.Model
+		} else if row.Connected {
+			row.Model = c.Model
 		}
 		rows = append(rows, row)
 	}
