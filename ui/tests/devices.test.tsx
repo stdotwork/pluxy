@@ -118,6 +118,7 @@ const linked: LinkStatus = {
 };
 
 const request = {
+  limited_to: null,
   id: "req1",
   core_id: "e".repeat(32),
   name: "desk",
@@ -277,7 +278,12 @@ function world(opts: {
         return reply<T>(204);
       }
       if (method === "POST" && path.endsWith("/approve")) {
-        state.devices = { ...state.devices, requests: [], devices: [{ ...laptop, name: "desk" }] };
+        const limit =
+          body && typeof body === "object" && "limited_to" in body
+            ? body.limited_to
+            : state.devices.requests[0]?.limited_to;
+        const device = { ...laptop, name: "desk", limited_to: Array.isArray(limit) ? limit : undefined };
+        state.devices = { ...state.devices, requests: [], devices: [device] };
         return reply<T>(200, { device: state.devices.devices[0] });
       }
       if (method === "POST" && path.endsWith("/decline")) {
@@ -1184,17 +1190,83 @@ test("a computer that asks gets every account, unless some are chosen before App
 
 test("a computer that asks again shows the accounts it was given before, and keeps them", async () => {
   const back = { ...laptop, id: request.core_id, name: "desk", limited_to: ["acc-2"] };
-  const w = world(asking({ devices: [back] }));
+  const replacement = {
+    devices: [back],
+    requests: [{ ...request, replaces: back.name, limited_to: ["acc-2"] }],
+  };
+  const w = world(asking(replacement));
   const m = await w.mount();
   expect(ticks(m.root).map((i) => i.checked)).toEqual([false, true]);
   await w.click(button(m.root, "Approve"));
   expect(approvals(w)).toEqual([undefined]);
 
-  const freed = world(asking({ devices: [back] }));
+  const freed = world(asking(replacement));
   const all = await freed.mount();
   await change(radio(all.root, "all"));
   await freed.click(button(all.root, "Approve"));
   expect(approvals(freed)).toEqual([{ limited_to: null }]);
+});
+
+test("approval shows the request’s own limit and keeps a deliberate choice across mode changes", async () => {
+  const w = world(asking({ requests: [{ ...request, replaces: "studio", limited_to: ["acc-2"] }] }));
+  const m = await w.mount();
+  expect(ticks(m.root).map((i) => i.checked)).toEqual([false, true]);
+  await change(ticks(m.root)[1], false);
+  expect(m.text()).toContain("Gets no accounts");
+  await change(radio(m.root, "all"));
+  await change(radio(m.root, "chosen"));
+  expect(ticks(m.root).map((i) => i.checked)).toEqual([false, false]);
+  await w.click(button(m.root, "Approve"));
+  expect(approvals(w)).toEqual([{ limited_to: [] }]);
+  expect(m.text()).toContain("No accounts were chosen");
+  expect(m.text()).not.toContain("Add an account to share");
+});
+
+test("approval drops a selected account removed while the request waits", async () => {
+  const opts = asking();
+  const w = world(opts);
+  const m = await w.mount();
+  await change(radio(m.root, "chosen"));
+  await change(ticks(m.root)[0], false);
+  opts.accounts = opts.accounts.filter((a) => a.id !== "acc-2");
+  await w.emit("account.changed");
+  expect(ticks(m.root)).toHaveLength(1);
+  expect(m.text()).toContain("Gets no accounts");
+  await w.click(button(m.root, "Approve"));
+  expect(approvals(w)).toEqual([{ limited_to: [] }]);
+});
+
+test("approval distinguishes accounts with the same name", async () => {
+  const w = world({
+    ...asking({ requests: [{ ...request, limited_to: ["acc-2"] }] }),
+    accounts: [codexAccount, { ...codexAccount, id: "acc-2" }],
+  });
+  const m = await w.mount();
+  expect(m.text()).toContain("Work Codex (acc-1)");
+  expect(m.text()).toContain("Gets only Work Codex (acc-2)");
+});
+
+test("before the first account exists, approval can exclude future accounts too", async () => {
+  const w = world({ ...asking(), accounts: [] });
+  const m = await w.mount();
+  expect(m.text()).toContain("Uses every account this home lends");
+  await change(radio(m.root, "chosen"));
+  expect(m.text()).toContain("Gets no accounts");
+  await w.click(button(m.root, "Approve"));
+  expect(approvals(w)).toEqual([{ limited_to: [] }]);
+});
+
+test("an older home shows inherited access without promising a choice it may ignore", async () => {
+  const back = { ...laptop, id: request.core_id, limited_to: ["acc-2"] };
+  const w = world(
+    asking({ devices: [back], requests: [{ ...request, replaces: back.name, limited_to: undefined }] }),
+  );
+  const m = await w.mount();
+  expect(m.text()).toContain("Gets only Spare");
+  expect(m.text()).toContain("Update pluxy");
+  expect(radio(m.root, "chosen")).toBeUndefined();
+  await w.click(button(m.root, "Approve"));
+  expect(approvals(w)).toEqual([undefined]);
 });
 
 test("Decline turns a request down", async () => {

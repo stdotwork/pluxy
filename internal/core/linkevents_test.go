@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -250,10 +251,13 @@ func TestADeviceThatAsksToLinkIsAnnounced(t *testing.T) {
 		t.Fatalf("POST /link = %d %s", rec.Code, rec.Body)
 	}
 	want := devicesOf(t, home).Requests[0]
+	if want.DeviceLimit == nil || want.LimitedTo != nil {
+		t.Fatalf("a new request should show every account by default, got %+v", want.DeviceLimit)
+	}
 	select {
 	case ev := <-sub.Events():
 		var asked management.LinkRequest
-		if ev.Type != management.EventDeviceAsked || json.Unmarshal(ev.Data, &asked) != nil || asked != want {
+		if ev.Type != management.EventDeviceAsked || json.Unmarshal(ev.Data, &asked) != nil || !reflect.DeepEqual(asked, want) {
 			t.Fatalf("event %s %s, want %s with %+v", ev.Type, ev.Data, management.EventDeviceAsked, want)
 		}
 	case <-time.After(10 * time.Second):
@@ -270,7 +274,7 @@ func TestADeviceThatAsksToLinkIsAnnounced(t *testing.T) {
 		return [2][]management.LinkRequest{status.LinkRequests, glance.LinkRequests}
 	}
 	for _, got := range waiting() {
-		if len(got) != 1 || got[0] != want {
+		if len(got) != 1 || !reflect.DeepEqual(got[0], want) {
 			t.Errorf("the requests waiting are %+v, want %+v", got, want)
 		}
 	}

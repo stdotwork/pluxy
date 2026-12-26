@@ -72,7 +72,7 @@ const t = strings("addComputer", {
   givesNone: "It gives no accounts.",
   someAccounts: "Only some accounts",
   olderHome:
-    "This pluxy is too old to make a join code for chosen accounts. Update it, or let the computer ask without a code and choose its accounts then.",
+    "This pluxy is too old to make a join code for chosen accounts. Update it before linking this computer.",
   several: "Several computers",
   computers: "Computers",
   badComputers: "Give a number from 1 to 1000.",

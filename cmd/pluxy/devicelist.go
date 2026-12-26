@@ -67,7 +67,22 @@ func (o *overview) deviceLines(r management.DevicesReply, width int) []line {
 	return append(append(out, nil), hint("Link another: ", "pluxy device add").say(quiet, "   One computer: ").say(accent, "pluxy device show <name>").wrap(width)...)
 }
 
+func approvalAccounts(q management.LinkRequest) string {
+	if q.DeviceLimit == nil {
+		return "keeps the home’s default account choice"
+	}
+	return accountAccess(q.LimitedTo)
+}
+
+func approvalEffect(q management.LinkRequest) string {
+	effect := q.Name + " " + approvalAccounts(q) + "."
+	if q.Replaces != "" {
+		return "Approval unlinks " + q.Replaces + ". " + effect
+	}
+	return effect
+}
+
 func linkProblem(q management.LinkRequest) problem {
-	return problem{tone: warn, title: q.Name + " asks to link to this pluxy", why: "Approve it only if it shows the words " + q.Match + ".",
+	return problem{tone: warn, title: q.Name + " asks to link to this pluxy", why: "Approve it only if it shows the words " + q.Match + ". " + approvalEffect(q),
 		fix: []string{"device", "approve", q.Match}, ask: "Does " + q.Name + " show " + q.Match + " now?"}
 }

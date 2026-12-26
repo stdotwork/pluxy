@@ -410,8 +410,10 @@ func (h *Home) waiting() []management.LinkRequest {
 
 func (h *Home) requestView(r *request) management.LinkRequest {
 	v := r.view
+	v.DeviceLimit = &management.DeviceLimit{}
 	if i := h.devices.index(v.CoreID); i >= 0 {
 		v.Replaces = h.devices.list[i].Name
+		v.LimitedTo = h.devices.list[i].LimitedTo
 	}
 	return v
 }

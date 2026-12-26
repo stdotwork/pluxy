@@ -38,3 +38,47 @@ func TestDeviceAccountsChoosesWhatADeviceGets(t *testing.T) {
 		}
 	}
 }
+
+func TestEmptyDeviceAccountsNeverOpensOrApproves(t *testing.T) {
+	for _, args := range [][]string{
+		{"add", "--accounts="}, {"add", "--accounts=,"}, {"add", "--accounts=work, "},
+		{"approve", "desk", "--accounts", ""}, {"approve", "desk", "--accounts=  "},
+	} {
+		srv, calls := fakeConfigCore(t, map[string]string{
+			"GET /devices":                      `{"requests":[{"id":"r1","name":"desk","limited_to":null}]}`,
+			"POST /devices/requests/r1/approve": `{"device":{"id":"c1","name":"desk"}}`,
+			"POST /devices/linking":             windowReply, "POST /devices/codes": codeFor("1"),
+		})
+		_, errOut, code := runLogs(srv, false, append([]string{"device"}, args...)...)
+		if code != 2 || !strings.Contains(errOut, "all, none or account IDs") || len(calls()) != 0 {
+			t.Errorf("device %q: exit %d, %d calls, %s", args, code, len(calls()), errOut)
+		}
+	}
+}
+
+func TestDeviceApprovalShowsAndRespectsTheChoice(t *testing.T) {
+	const old = `{"requests":[{"id":"r1","name":"desk","match":"amber-otter-maple"}]}`
+	const current = `{"requests":[{"id":"r1","name":"desk","match":"amber-otter-maple","limited_to":null}]}`
+	const replaced = `{"requests":[{"id":"r1","name":"desk","match":"amber-otter-maple","replaces":"studio","limited_to":["work"]}]}`
+	const all = `{"device":{"id":"c1","name":"desk","match":"amber-otter-maple"}}`
+	for _, c := range []struct{ devices, choice, sent, reply, says string }{
+		{old, "", "", all, "desk is linked"},
+		{current, "none", `{"limited_to":[]}`, `{"device":{"id":"c1","name":"desk","limited_to":[]}}`, "desk gets no accounts"},
+		{replaced, "", "", `{"device":{"id":"c1","name":"desk","limited_to":["work"]}}`, "desk gets only work"},
+		{replaced, "all", `{"limited_to":null}`, all, "desk gets every account this pluxy lends"},
+	} {
+		srv, calls := fakeConfigCore(t, map[string]string{"GET /devices": c.devices, "POST /devices/requests/r1/approve": c.reply})
+		args := []string{"device", "approve", "amber-otter-maple"}
+		if c.choice != "" {
+			args = append(args, "--accounts", c.choice)
+		}
+		out, errOut, code := runLogs(srv, false, args...)
+		if got := calls(); code != 0 || len(got) != 2 || got[1].method != "POST" || got[1].body != c.sent || !strings.Contains(out, c.says) {
+			t.Errorf("%v: exit %d, calls %+v, %s%s", args, code, got, out, errOut)
+		}
+	}
+	srv, calls := fakeConfigCore(t, map[string]string{"GET /devices": old, "POST /devices/requests/r1/approve": all})
+	if _, errOut, code := runLogs(srv, false, "device", "approve", "desk", "--accounts", "work"); code != 1 || !strings.Contains(errOut, "nothing was approved") || len(calls()) != 1 {
+		t.Errorf("unconfirmed support for account choices: exit %d, %d calls, %s", code, len(calls()), errOut)
+	}
+}

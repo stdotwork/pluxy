@@ -71,6 +71,9 @@ func TestDeviceAddEndsACodeThatGivesMoreThanItWasAskedFor(t *testing.T) {
 	if code == 0 || strings.Contains(out, "pxj_") || !strings.Contains(errOut, "older than join codes for chosen accounts") {
 		t.Fatalf("device add --accounts on a pluxy that ignores them: %d %q %q", code, out, errOut)
 	}
+	if strings.Contains(errOut, "device approve") {
+		t.Errorf("suggests choosing accounts on a home that may ignore the choice: %s", errOut)
+	}
 	if got := calls(); len(got) != 3 || got[2].method != http.MethodDelete || got[2].path != "/devices/codes/3f9a1c07" {
 		t.Errorf("device add sent %+v, want the code for every account ended", got)
 	}
@@ -101,6 +104,9 @@ func TestDeviceAddOnAnOlderPluxyStillTakesRequests(t *testing.T) {
 	}
 	if _, errOut, code := runLogs(srv, false, "device", "add", "--computers", "2"); code != 1 || !strings.Contains(errOut, "older than join codes") {
 		t.Errorf("device add --computers 2 on a core without join codes: %d %q, want an error that says so", code, errOut)
+	}
+	if _, errOut, code := runLogs(srv, false, "device", "add", "--accounts", "none"); code != 1 || strings.Contains(errOut, "pluxy device add") {
+		t.Errorf("device add --accounts none must not suggest starting over without the limit: %d %q", code, errOut)
 	}
 }
 

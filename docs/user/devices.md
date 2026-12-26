@@ -318,8 +318,11 @@ pluxy device accounts laptop all                                # every account 
 
 An account the device loses is removed there at once, or when it next connects. The command lists the
 keys it had that keep working until you replace them at the provider. An account you add to your home
-later is not among the chosen ones until you name it. The choice stays when the device links again,
-unless you removed the device in between or it joins with another code that has its own list.
+later is not among the chosen ones until you name it. Before approving, check **Devices** or run
+`pluxy device list` to see which accounts the computer will get. If it replaces a linked computer,
+approval keeps that computer's choice unless you change it. Use `--accounts all` to give it every
+account your home lends or `--accounts none` to give it none. Removing the computer forgets its choice.
+A new join code can also give it a different list.
 
 Such a device also gets no trace of the other accounts: only the fallback chain steps, model names and
 provider extensions that go with its accounts, and your home's keys without their labels. Your home takes

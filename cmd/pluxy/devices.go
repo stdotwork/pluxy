@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,6 +24,8 @@ import (
 )
 
 var linkWait = time.Second
+
+var deviceArg = regexp.MustCompile(`^\w[\w.-]*$`)
 
 func init() {
 	commands = append(commands, deviceCommands()...)
@@ -64,6 +67,16 @@ func init() {
 	}
 }
 
+func (o *opts) setDeviceAccounts(v string) error {
+	for id := range strings.SplitSeq(v, ",") {
+		if strings.TrimSpace(id) == "" {
+			return errors.New("name all, none or account IDs")
+		}
+	}
+	o.deviceAccounts = v
+	return nil
+}
+
 func deviceCommands() []command {
 	return []command{
 		{words: "device list", aliases: []string{"devices"}, routes: []string{"GET /devices"}, summary: "the devices linked to this pluxy, its home, and the link requests waiting for an answer",
@@ -74,7 +87,7 @@ func deviceCommands() []command {
 				fs.DurationVar(&o.linkFor, "for", 0, "how long, such as 30m (default 10m, or 1h for several computers; at most 720h, and past 1h only the code links)")
 				fs.IntVar(&o.computers, "computers", 1, "how many computers the join code links, at most 1000")
 				fs.StringVar(&o.linkAddress, "address", "", "one more address of this pluxy for the join code, such as https://pluxy.example.com")
-				fs.StringVar(&o.deviceAccounts, "accounts", "", "the accounts a computer that joins with the code gets: all, none or IDs (id,id); with all (the default), one linked before keeps the choice made for it")
+				fs.Func("accounts", "the accounts a computer that joins with the code gets: all, none or IDs (id,id); with all (the default), one linked before keeps the choice made for it", o.setDeviceAccounts)
 			},
 			run: runDevicesAdd},
 		{words: "device code revoke", args: []string{"code"}, routes: []string{"DELETE /devices/codes/{id}"}, summary: "end a join code, named by its ID; the computers it linked stay linked",
@@ -94,7 +107,7 @@ func deviceCommands() []command {
 		{words: "device approve", aliases: []string{"devices approve"}, args: []string{"match"}, routes: []string{"GET /devices", "POST /devices/requests/{id}/approve"},
 			summary: "approve a link request, named by the match phrase the device shows (or its name or request ID): the device links to this pluxy",
 			flags: func(fs *flag.FlagSet, o *opts) {
-				fs.StringVar(&o.deviceAccounts, "accounts", "", "the accounts it gets: all, none or IDs (id,id) (default: all, or what it got before)")
+				fs.Func("accounts", "the accounts it gets: all, none or IDs (id,id) (default: all, or what it got before)", o.setDeviceAccounts)
 			},
 			run: func(x *invocation) error { return runAnswer(x, "approve") }},
 		{words: "device decline", aliases: []string{"devices decline"}, args: []string{"match"}, routes: []string{"GET /devices", "POST /devices/requests/{id}/decline"},
@@ -232,9 +245,9 @@ func runDevices(x *invocation) error {
 				x.printf("\n")
 			}
 			x.printf("waiting for an answer (pluxy device approve <match>):\n")
-			rows := [][]string{{"MATCH", "NAME", "OS", "FROM", "ASKED", "REPLACES"}}
+			rows := [][]string{{"MATCH", "NAME", "OS", "FROM", "ASKED", "REPLACES", "ON APPROVAL"}}
 			for _, q := range r.Requests {
-				rows = append(rows, []string{q.Match, x.cell(q.Name), dash(x.cell(osName(q.OS))), dash(q.Address), q.AskedAt.Local().Format(time.DateTime), dash(x.cell(q.Replaces))})
+				rows = append(rows, []string{q.Match, x.cell(q.Name), dash(x.cell(osName(q.OS))), dash(q.Address), q.AskedAt.Local().Format(time.DateTime), dash(x.cell(q.Replaces)), x.cell(approvalAccounts(q))})
 			}
 			x.table(rows)
 		}
@@ -281,12 +294,16 @@ func runDevicesAdd(x *invocation) error {
 	var made management.JoinCodeReply
 	_, err := x.client.Call(x.ctx, http.MethodPost, "/devices/codes", nil, ask, &made)
 	if err == nil && ask.LimitedTo != nil && made.Code.LimitedTo == nil {
-		return x.dropUnlimitedCode(made.Code.ID)
+		_, _ = x.client.Call(x.ctx, http.MethodDelete, management.JoinCodePath(made.Code.ID), nil, nil, nil)
+		return x.chosenCodeUnsupported()
 	}
 	var refused *management.APIError
 	errors.As(err, &refused)
 	older := refused != nil && (refused.Status == http.StatusNotFound || refused.Status == http.StatusMethodNotAllowed)
 	if older {
+		if ask.LimitedTo != nil {
+			return x.chosenCodeUnsupported()
+		}
 		err = fmt.Errorf("the pluxy at %s is older than join codes. Update it, or link without a code: pluxy device add", x.target.url)
 	}
 	switch {
@@ -321,9 +338,8 @@ func runDevicesAdd(x *invocation) error {
 	return nil
 }
 
-func (x *invocation) dropUnlimitedCode(id string) error {
-	_, _ = x.client.Call(x.ctx, http.MethodDelete, management.JoinCodePath(id), nil, nil, nil)
-	return fmt.Errorf("the pluxy at %s is older than join codes for chosen accounts. Update it, or link without a code: pluxy device approve <match> --accounts %s", x.target.url, x.opts.deviceAccounts)
+func (x *invocation) chosenCodeUnsupported() error {
+	return fmt.Errorf("the pluxy at %s is older than join codes for chosen accounts. Update it before linking this computer", x.target.url)
 }
 
 func printLinking(x *invocation, l management.LinkingReply) {
@@ -429,6 +445,9 @@ func runAnswer(x *invocation, verb string) error {
 	}
 	var body any
 	if x.opts.deviceAccounts != "" {
+		if q.DeviceLimit == nil {
+			return fmt.Errorf("the pluxy at %s does not confirm it can apply your account choice, so nothing was approved. Update it and try again", x.target.url)
+		}
 		body = chosenLimit(x.opts.deviceAccounts)
 	}
 	var d management.DeviceReply
@@ -437,8 +456,13 @@ func runAnswer(x *invocation, verb string) error {
 		if q.Replaces != "" {
 			x.printf("it took the place of %s, which is unlinked\n", x.cell(q.Replaces))
 		}
-		if d.Device.LimitedTo != nil {
-			x.printf("%s\n", deviceGets(x, d.Device))
+		x.printf("%s\n", deviceGets(x, d.Device))
+		if q.DeviceLimit != nil {
+			arg := d.Device.ID
+			if deviceArg.MatchString(d.Device.Name) {
+				arg = d.Device.Name
+			}
+			x.printf("to change its accounts, run pluxy device accounts %s <all|none|ids>\n", x.cell(arg))
 		}
 	})
 }
@@ -545,13 +569,17 @@ func deviceGets(x *invocation, d management.Device) string {
 }
 
 func (x *invocation) gets(who string, accounts *[]string) string {
+	return who + " " + x.cell(accountAccess(accounts))
+}
+
+func accountAccess(accounts *[]string) string {
 	switch {
 	case accounts == nil:
-		return who + " gets every account this pluxy lends"
+		return "gets every account this pluxy lends"
 	case len(*accounts) == 0:
-		return who + " gets no accounts"
+		return "gets no accounts"
 	}
-	return who + " gets only " + x.cell(joinNames(*accounts))
+	return "gets only " + joinNames(*accounts)
 }
 
 func findDevice(r management.DevicesReply, key string) (management.Device, error) {
@@ -966,6 +994,7 @@ func printLinkRequests(x *invocation, requests []management.LinkRequest) {
 			name += " (" + x.cell(osName(r.OS)) + ")"
 		}
 		x.printf("%s asks to link to this pluxy, match phrase %s: when the device shows the same, run pluxy device approve %s\n", name, r.Match, r.Match)
+		x.printf("  %s\n", x.cell(approvalEffect(r)))
 	}
 }
 

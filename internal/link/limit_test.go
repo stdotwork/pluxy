@@ -108,7 +108,7 @@ func TestALimitedDeviceGetsOnlyTheAccountsChosenForIt(t *testing.T) {
 func TestALimitedDeviceThatLinksAgainStaysLimited(t *testing.T) {
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
-	if _, err := p.home.Limit(nodeID, &[]string{}); err != nil {
+	if _, err := p.home.Limit(nodeID, &[]string{"work"}); err != nil {
 		t.Fatal(err)
 	}
 	p.node.Stop()
@@ -123,6 +123,15 @@ func TestALimitedDeviceThatLinksAgainStaysLimited(t *testing.T) {
 		t.Fatal(err)
 	}
 	q, _ := p.home.Find(s.Match)
+	if q.DeviceLimit == nil || q.LimitedTo == nil || !slices.Equal(*q.LimitedTo, []string{"work"}) {
+		t.Fatalf("the replacement should get only work, got %+v", q.DeviceLimit)
+	}
+	if _, err := p.home.Limit(nodeID, &[]string{}); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := json.Marshal(p.home.Waiting()); err != nil || !strings.Contains(string(b), `"limited_to":[]`) {
+		t.Fatalf("the pending replacement should keep no accounts, got %s, %v", b, err)
+	}
 	d, err := p.home.Approve(q.ID)
 	if err != nil {
 		t.Fatal(err)

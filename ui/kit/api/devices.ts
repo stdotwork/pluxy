@@ -104,6 +104,7 @@ export interface LinkRequest {
   match: string;
   address?: string;
   replaces?: string;
+  limited_to?: string[] | null;
   asked_at: string;
   expires_at: string;
 }

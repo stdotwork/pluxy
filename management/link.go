@@ -230,6 +230,7 @@ const (
 
 // LinkRequest is a device asking to link, waiting for a person on the home.
 type LinkRequest struct {
+	*DeviceLimit
 	ID        string    `json:"id"`
 	CoreID    string    `json:"core_id"`
 	Name      string    `json:"name"`

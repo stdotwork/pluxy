@@ -6,8 +6,9 @@ import (
 )
 
 func TestStatusAndGlanceNameADeviceThatAsksToLink(t *testing.T) {
-	const asks = `"link_requests":[{"id":"r1","name":"laptop","os":"darwin","match":"amber-otter-maple"}]`
-	const line = "laptop (macOS) asks to link to this pluxy, match phrase amber-otter-maple: when the device shows the same, run pluxy device approve amber-otter-maple\n"
+	const asks = `"link_requests":[{"id":"r1","name":"laptop","os":"darwin","limited_to":["work"],"replaces":"studio","match":"amber-otter-maple"}]`
+	const line = "laptop (macOS) asks to link to this pluxy, match phrase amber-otter-maple: when the device shows the same, run pluxy device approve amber-otter-maple\n" +
+		"  Approval unlinks studio. laptop gets only work.\n"
 	srv, _ := fakeConfigCore(t, map[string]string{
 		"GET /status": `{"version":"dev",` + asks + `}`,
 		"GET /glance": `{"needs_you":0,"pools":[],` + asks + `}`,

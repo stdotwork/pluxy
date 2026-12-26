@@ -3,7 +3,7 @@ import type { Device } from "../api/devices";
 import { Icon } from "../icons";
 import { ProviderMark } from "../parts";
 import { usePrivacy } from "../privacy";
-import { rich, strings } from "../strings";
+import { strings } from "../strings";
 import { CommandLine } from "./commandLine";
 import { problemOf } from "./computers";
 import { MissingProviders } from "./deviceProviders";
@@ -14,8 +14,9 @@ const t = strings("linkedComputer", {
   connecting: "It connects now…",
   connected: "It is connected.",
   uses: { one: "It can use one account of this pluxy:", other: "It can use {count} accounts of this pluxy:" },
-  usesNone: "It gets no accounts yet. Add one in {accounts}, and it can use it at once.",
-  accounts: "Accounts",
+  chosenNone: "No accounts were chosen.",
+  unavailable: "Chosen accounts unavailable.",
+  usesNone: "Add an account to share",
   own: {
     one: "One account was on it already and stays there: {names}. To use it on all your computers, open it there and choose Move to your home.",
     other:
@@ -56,8 +57,10 @@ export function LinkedComputer(props: { device: Device; rows: readonly LentRow[]
                 <ProviderMark key={id} extension={id} size="small" named />
               ))}
             </span>
+          ) : d.limited_to ? (
+            t(d.limited_to.length ? "unavailable" : "chosenNone")
           ) : (
-            rich(t("usesNone"), { accounts: <a href="#/accounts">{t("accounts")}</a> })
+            <a href="#/accounts">{t("usesNone")}</a>
           )}
         </Line>
         {own.length > 0 && (
