@@ -189,9 +189,11 @@ func NewNode(path, endedPath string, self Self, validConfig func(json.RawMessage
 	if n.link != nil {
 		home = n.link.HomeID
 	}
-	n.keys.load(home)
-	n.settings.load(home)
-	n.usage.load(home)
+	if err == nil {
+		n.keys.load(home)
+		n.settings.load(home)
+		n.usage.load(home)
+	}
 	return n
 }
 

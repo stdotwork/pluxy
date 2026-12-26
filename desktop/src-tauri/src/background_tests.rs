@@ -570,6 +570,38 @@ fn a_version_switch_while_on_moves_the_service_and_keeps_the_program_it_runs() {
 }
 
 #[test]
+fn a_switch_the_app_did_not_see_end_keeps_what_the_service_saved_since() {
+    let p = place();
+    let a = p.version(1);
+    p.select(&a);
+    let sd = Fake::default();
+    let mut c = p.open(&sd, false);
+    c.set_background(true).unwrap();
+    let before = fs::read(p.config()).unwrap();
+    let b = p.version(2);
+    c.apply(CoreChange::Rollback(b.clone())).unwrap();
+    drop(c);
+    let mut cut = p.store.state().unwrap();
+    (cut.selected, cut.previous, cut.candidate) = (Some(a.clone()), None, Some(b.clone()));
+    p.store.save_state(&cut).unwrap();
+    fs::write(p.config(), &before).unwrap();
+    cores::ConfigSnapshot::take(&p.store, &p.config()).unwrap();
+    let mut cfg: Value = serde_json::from_slice(&before).unwrap();
+    cfg["client_keys"] = serde_json::json!(["added-while-the-app-was-closed"]);
+    let since = serde_json::to_vec(&cfg).unwrap();
+    fs::write(p.config(), &since).unwrap();
+
+    let mut c = p.open(&sd, true);
+    assert_eq!(fs::read(p.config()).unwrap(), since);
+    assert_eq!(core_of(&mut c).version.as_deref(), Some(b.as_str()));
+    let st = p.store.state().unwrap();
+    assert_eq!(
+        (st.selected, st.previous, st.candidate),
+        (Some(b), Some(a), None)
+    );
+}
+
+#[test]
 fn the_tray_stops_starts_and_restarts_the_service_itself() {
     let p = place();
     let a = p.version(1);

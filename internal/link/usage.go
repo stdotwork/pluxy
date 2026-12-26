@@ -93,6 +93,7 @@ func (o *outbox) load(home string) {
 		found, p = false, usagePosition{}
 	}
 	o.acked, o.sent, o.last = p.Acked, p.Sent, p.Acked
+	defer func() { o.last = max(o.last, o.sent) }()
 	if !found {
 		o.savePosition()
 	}
@@ -204,8 +205,8 @@ func (o *outbox) batch() (usageMessage, bool) {
 	}
 	m := usageMessage{Type: msgUsage, Seq: o.queue[0].Seq}
 	size := 0
-	for _, q := range o.queue {
-		if len(m.Records) == MaxUsageBatch || (len(m.Records) > 0 && size+len(q.Record)+1 > maxUsageBytes) {
+	for i, q := range o.queue {
+		if q.Seq != m.Seq+uint64(i) || len(m.Records) == MaxUsageBatch || (len(m.Records) > 0 && size+len(q.Record)+1 > maxUsageBytes) {
 			break
 		}
 		m.Records = append(m.Records, q.Record)

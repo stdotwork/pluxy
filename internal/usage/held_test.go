@@ -76,3 +76,30 @@ func TestHeldEventsKeepTheNewestAndCountTheRest(t *testing.T) {
 		t.Errorf("held %+v, %d lost, %d waiting; want b and c, 1 and 2", h.events, s.writeErrs.Load(), s.unwritten.Load())
 	}
 }
+
+func TestAStoreThatCannotWriteTakesNoRecordTheSenderCanKeep(t *testing.T) {
+	log.SetOutput(io.Discard)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	var full atomic.Bool
+	s, err := openStore(Options{Dir: t.TempDir()}, nil, func(string, []byte) error {
+		if full.Load() {
+			return errors.New("no space left on device")
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	full.Store(true)
+	s.Add(Event{Timestamp: time.Now(), Model: "own"})
+	s.Flush()
+	if _, ok := s.Keep(Event{Timestamp: time.Now(), Model: "from a device"}); ok {
+		t.Fatal("a store that cannot write took a record that is lost if it stops now")
+	}
+	full.Store(false)
+	s.Flush()
+	if _, ok := s.Keep(Event{Timestamp: time.Now(), Model: "from a device"}); !ok {
+		t.Fatal("the store takes no records though it can write again")
+	}
+}

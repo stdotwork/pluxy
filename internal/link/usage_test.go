@@ -570,3 +570,85 @@ func TestAHomeThatCannotSaveStoresAResentRecordOnce(t *testing.T) {
 		t.Fatalf("the next record: acknowledged %d (%v), %d stored", seq, ok, stored)
 	}
 }
+
+func TestARecordTheOutboxCouldNotWriteDoesNotMakeAnotherCountTwice(t *testing.T) {
+	dir := t.TempDir()
+	o := newOutbox(dir)
+	o.load(homeID)
+	o.add(record(1))
+	path := o.records
+	o.records = filepath.Join(dir, "missing", "x")
+	if err := os.WriteFile(filepath.Join(dir, "missing"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	o.add(record(2))
+	o.records = path
+	o.add(record(3))
+	o.add(record(4))
+
+	p := newPair(t)
+	p.approve(t, p.link(t).Match)
+	p.node.Stop()
+	var log usageLog
+	p.home.OnUsage(log.take)
+	o = newOutbox(dir)
+	o.load(homeID)
+	for range 5 {
+		m, ok := o.batch()
+		if !ok {
+			break
+		}
+		seq, _ := p.home.storeUsage(nodeID, m)
+		o.ack(seq)
+	}
+	if got, want := log.got(), []string{`{"n":1}`, `{"n":3}`, `{"n":4}`}; !slices.Equal(got, want) {
+		t.Fatalf("the home stored %v, want %v", got, want)
+	}
+}
+
+func TestRecordsMadeAfterAPowerCutAreNotTakenForTheOnesSentBefore(t *testing.T) {
+	dir := t.TempDir()
+	o := newOutbox(dir)
+	o.load(homeID)
+	for n := 1; n <= 3; n++ {
+		o.add(record(n))
+	}
+	if _, ok := o.batch(); !ok {
+		t.Fatal("nothing was sent")
+	}
+	if err := os.Remove(o.records); err != nil {
+		t.Fatal(err)
+	}
+	o = newOutbox(dir)
+	o.load(homeID)
+	o.add(record(4))
+	o.online()
+	o.ack(3)
+	if m, ok := o.batch(); !ok || m.Seq != 4 || len(m.Records) != 1 || string(m.Records[0]) != `{"n":4}` {
+		t.Fatalf("after the home has 3: %+v %v, want record 4, numbered 4", m, ok)
+	}
+}
+
+func TestUsageWaitsWhileTheLinkFileCannotBeRead(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.approve(t, p.link(t).Match)
+	p.home.Stop()
+	p.node.SendUsage(record(1))
+	p.node.Stop()
+	path := filepath.Join(p.nodeDir, "home-link.json")
+	link, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	damage(t, path)
+	damage(t, copyPath(path))
+	p.newNode(t).Stop()
+	if err := os.WriteFile(path, link, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p.node = p.newNode(t)
+	if got := p.node.usage.queue; len(got) != 1 || string(got[0].Record) != string(record(1)()) {
+		t.Fatalf("once the link file is back, %d records wait for the home, want record 1", len(got))
+	}
+}

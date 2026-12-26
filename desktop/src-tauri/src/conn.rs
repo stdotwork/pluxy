@@ -1814,8 +1814,19 @@ impl Connection {
             }
         });
         let st = store.state()?;
-        self.background = self.probe(&store).is_some();
+        let service = self.probe(&store).map(|(_, status)| status);
+        self.background = service.is_some();
         if let Some(c) = st.candidate.clone() {
+            let runs = service.filter(|s| {
+                let program = store.folder(&c).join(cores::PROGRAM);
+                s.answering && s.program.as_deref().is_some_and(|p| p == program)
+            });
+            if runs.is_some_and(|s| self.attach_service(&store, &c, &s).is_ok()) {
+                let mut done = ended(&store, &st, None, Some(&c));
+                done.chosen_by = st.chosen_by;
+                done.failed = None;
+                return store.save_state(&done);
+            }
             if let Some(kept) = ConfigSnapshot::kept(&store, &self.config_path())? {
                 kept.restore()?;
             }

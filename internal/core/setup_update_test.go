@@ -171,6 +171,20 @@ func TestClaudeCodeIsBroughtUpToDateByItselfAndUndoPutsItBack(t *testing.T) {
 	if code, _, body := updateCall(t, h, "claude-code", "/seen", ""); code != http.StatusConflict {
 		t.Errorf("seen after undo = %d %s", code, body)
 	}
+	rec, err := c.setup.record("claude-code")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec.Build = "an earlier pluxy"
+	if err := c.setup.saveRecord("claude-code", rec); err != nil {
+		t.Fatal(err)
+	}
+	if !c.bringToolUpToDate(context.Background(), "claude-code") || readFileOr(settings) != earlier {
+		t.Error("the next pluxy made the undone update again by itself")
+	}
+	if u := updateShown(c, "claude-code"); u == nil || u.State != management.ClientUpdateOffered {
+		t.Errorf("the next pluxy shows %+v, want an offer", u)
+	}
 	if code, _, body := connectCall(t, h, "disconnect", "claude-code"); code != http.StatusOK || readFileOr(settings) != original {
 		t.Errorf("disconnect = %d %s, file:\n%s", code, body, readFileOr(settings))
 	}
