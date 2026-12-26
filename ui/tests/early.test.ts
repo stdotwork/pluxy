@@ -48,3 +48,14 @@ test("an early reply is not used with another key, when it is old, or after a wr
   forgetEarly();
   expect(takeEarly("/accounts", "k", NOW)).toBeUndefined();
 });
+
+test("a read that failed early is asked again", async () => {
+  const answers = [Promise.reject(new Error("refused")), Promise.resolve(new Response("", { status: 503 }))];
+  const fails = (() => answers.shift() ?? Promise.resolve(new Response("{}"))) as unknown as typeof fetch;
+  Object.assign(globalThis, { [EARLY]: readEarly("", "k", NOW, fails) });
+  await new Promise((done) => setTimeout(done, 0));
+  const [first = "", second = "", third = ""] = homeReads(NOW);
+  expect(takeEarly(first, "k", NOW)).toBeUndefined();
+  expect(takeEarly(second, "k", NOW)).toBeUndefined();
+  expect(takeEarly(third, "k", NOW)).toBeDefined();
+});

@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { useLayoutEffect, useRef } from "preact/hooks";
 import { later, loadQuietly, shownLater, waitForStyles } from "../kit/later";
 import { corePages, loadCorePages } from "../kit/pages/core";
 import { all, mountIn, restoreDom } from "./fakeDom";
@@ -68,4 +69,27 @@ test("every page of core's own names a component its code has", async () => {
     };
     if (from && pick) expect([page.id, typeof pick(await from.load())]).toEqual([page.id, "function"]);
   }
+});
+
+test("a page that takes the focus as it appears gives it back to a dialog opened meanwhile", async () => {
+  const Asks = () => {
+    const field = useRef<HTMLInputElement>(null);
+    useLayoutEffect(() => field.current?.focus(), []);
+    return <input ref={field} name="page" />;
+  };
+  let arrive = () => {};
+  const from = later(() => new Promise<{ Asks: typeof Asks }>((done) => (arrive = () => done({ Asks }))));
+  const { root } = await mountIn(
+    <>
+      <input name="search" />
+      {shownLater(from, (m) => m.Asks, {})}
+    </>,
+  );
+  const search = all(root, "input")[0] as unknown as HTMLInputElement;
+  search.closest = () => search;
+  search.focus();
+  arrive();
+  await settle();
+  expect(all(root, "input")).toHaveLength(2);
+  expect(document.activeElement === search).toBe(true);
 });

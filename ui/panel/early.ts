@@ -39,8 +39,9 @@ export function readEarly(hash: string, key: string | null, now: number, ask: ty
       redirect: "error",
       referrerPolicy: "no-referrer",
     });
-    reply.catch(() => {});
     replies.set(path, reply);
+    const drop = () => replies.delete(path);
+    reply.then((r) => r.ok || drop(), drop);
   }
   return { key, at: now, replies };
 }

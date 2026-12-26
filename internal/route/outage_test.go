@@ -146,3 +146,23 @@ func TestAStandInObeysWhoMayUseItsAccountsAndNeverMovesToAnotherKindOfAccount(t 
 		})
 	}
 }
+
+func TestTheFirstAnswerFromAnotherProviderIsAnnounced(t *testing.T) {
+	h := newHarness(t, noBlocks(Config{}), outageAccounts()...)
+	h.on("g1", ok())
+	h.ask("gpt")
+	h.now = h.now.Add(time.Second)
+	h.down(5, serverError)
+	told := 0
+	h.r.state.OnChange(func() { told++ })
+	for i, want := range []int{1, 1} {
+		h.on("g1", ok())
+		h.ask("gpt")
+		if told != want {
+			t.Fatalf("after answer %d from another provider: told %d times, want %d", i+1, told, want)
+		}
+	}
+	if out := h.r.state.Outages(h.now); len(out) != 1 || !out[0].OthersWork {
+		t.Fatalf("outages %+v", out)
+	}
+}

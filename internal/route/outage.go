@@ -69,6 +69,15 @@ func (s *State) Outages(now time.Time) []Outage {
 	return slices.SortedFunc(maps.Values(found), func(a, b Outage) int { return cmp.Compare(a.Provider, b.Provider) })
 }
 
+func (s *State) tellFirstAnswer(key string, before time.Time) {
+	for other, p := range s.pauses {
+		if other != key && !p.until.IsZero() && p.failing.accounts != nil && before.Before(p.failing.first) {
+			s.notify()
+			return
+		}
+	}
+}
+
 func (s *State) AnsweredSince(provider string, t time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -1,5 +1,5 @@
 import type { ComponentType, VNode } from "preact";
-import { useContext, useEffect, useState } from "preact/hooks";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { StatePane } from "./parts/statePane";
 import { strings } from "./strings";
 import { KitContext } from "./ui";
@@ -62,12 +62,23 @@ function useLater<M>(from: Later<M>): { module?: M; failed: boolean } {
   return { module, failed };
 }
 
+function focusInDialog(): HTMLElement | null {
+  const at = typeof document === "undefined" ? null : document.activeElement;
+  return at instanceof HTMLElement && at.closest('[aria-modal="true"]') ? at : null;
+}
+
 function LaterPage<M, P extends object>(props: {
   from: Later<M>;
   pick: (module: M) => ComponentType<P>;
   given: P;
 }) {
   const { module, failed } = useLater(props.from);
+  const inDialog = useRef<HTMLElement | null | undefined>(undefined);
+  if (module && inDialog.current === undefined) inDialog.current = focusInDialog();
+  useLayoutEffect(() => {
+    if (module && inDialog.current?.isConnected) inDialog.current.focus();
+    if (module) inDialog.current = null;
+  }, [module]);
   if (module) {
     const Page = props.pick(module);
     return <Page {...props.given} />;
