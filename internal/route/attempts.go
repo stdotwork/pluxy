@@ -157,6 +157,7 @@ type search struct {
 	timeouts    int
 	tried       map[targetKey]bool
 	used        map[string]bool
+	counted     map[string]bool
 	limited     map[string]time.Time
 	perProvider map[string]int
 	timedOut    map[string]int
@@ -166,7 +167,7 @@ type search struct {
 
 func newSearch(c *call) *search {
 	return &search{c: c,
-		tried: map[targetKey]bool{}, used: map[string]bool{}, limited: map[string]time.Time{}, perProvider: map[string]int{}, timedOut: map[string]int{}}
+		tried: map[targetKey]bool{}, used: map[string]bool{}, counted: map[string]bool{}, limited: map[string]time.Time{}, perProvider: map[string]int{}, timedOut: map[string]int{}}
 }
 
 func (s *search) roundsOf(a *Account) int {
@@ -219,12 +220,15 @@ func (s *search) placeOf(t target, now time.Time, failing *Account) placed {
 	}
 	p.prefer = c.req.Prefer != "" && c.prefers(a) && !s.used[a.ID] && !r.state.yields(a, t.model, now)
 	providerCap := r.cfg.ProviderAttempts()
+	beyondAccounts := r.cfg.MaxAccounts > 0 && len(s.counted) >= r.cfg.MaxAccounts && !s.counted[a.ID]
 	switch {
+	case beyondAccounts && !s.rounded && (st.busy || !p.until.IsZero()):
+		return placed{}
 	case st.busy:
 		p.place = placeBusy
 	case !p.until.IsZero():
 		p.place = placeWaiting
-	case s.tried[t.key()] || r.cfg.MaxAccounts > 0 && len(s.used) >= r.cfg.MaxAccounts && !s.used[a.ID] ||
+	case s.tried[t.key()] || beyondAccounts ||
 		providerCap > 0 && s.perProvider[key]+failures >= providerCap:
 		p.place, p.until = placeSpent, now
 	default:
@@ -371,6 +375,9 @@ func (s *search) run() llm.Event {
 		s.rounds++
 		clear(s.tried)
 		clear(s.used)
+		if s.rounded {
+			clear(s.counted)
+		}
 		clear(s.perProvider)
 	}
 }
@@ -401,9 +408,9 @@ func (s *search) attempt(t target) *llm.Event {
 	if !ok {
 		return nil
 	}
-	usedBefore := s.used[a.ID]
+	usedBefore, countedBefore := s.used[a.ID], s.counted[a.ID]
 	s.attempts++
-	s.tried[t.key()], s.used[a.ID] = true, true
+	s.tried[t.key()], s.used[a.ID], s.counted[a.ID] = true, true, true
 	c.last = !s.movesOnFrom(t)
 	ev, started := c.try(t, seq)
 	if started {
@@ -433,6 +440,9 @@ func (s *search) attempt(t target) *llm.Event {
 		s.attempts--
 		if !usedBefore {
 			delete(s.used, a.ID)
+		}
+		if !countedBefore {
+			delete(s.counted, a.ID)
 		}
 		return nil
 	}

@@ -124,7 +124,7 @@ On a device linked to a home, the home's `routing` and model names replace the d
 | `strategy` | Which free account goes first |
 | `session_affinity` | `enabled` keeps each conversation on one account; `ttl_ms` is how long a quiet one keeps it |
 | `chains` | Fallback chains ([below](#chains)) |
-| `max_attempts`, `max_accounts` | Most tries, and most accounts, per request |
+| `max_attempts`, `max_accounts` | Most tries, and most accounts, per request. Waiting for an account that is resting does not start the count again; each extra round of `request_retry` starts the count of accounts again |
 | `max_provider_attempts` | Failed tries at one provider before a request moves on |
 | `request_retry` | Extra rounds over every account when all of them fail |
 | `max_wait_ms` | How long a request waits for an account that is resting. Unset, a new request waits only when every account rests after a server error and one is free within 3 seconds |
