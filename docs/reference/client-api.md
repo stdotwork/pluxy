@@ -164,6 +164,31 @@ asking a provider, in T3 Code's
   there when it is in the future.
 - The reply stays under 1 MiB; accounts past that are left out.
 
+### Today's usage and live changes
+
+Add `?usage=today` for each account's `provider` ID and `fetchedAt` (UTC, when known), and a
+top-level `today` object with totals across all accounts recorded by this core since midnight UTC.
+These totals include accounts without a quota reading. If recording is off, `enabled` is false
+and the zero counts mean unavailable. Token counts depend on what providers report.
+
+```json
+{"date":"2026-12-13","enabled":true,"requests":18,"failed":1,"tokens":23700}
+```
+
+Both shapes use version 1. Ignore extra fields. Reads share a snapshot for up to a second.
+Poll every 30 seconds for a status bar, or send `Accept: text/event-stream` for an immediate
+snapshot and another full JSON snapshot on each change, checked once per second.
+
+```sh
+curl -N -H "Authorization: Bearer $QUOTA_KEY" -H 'Accept: text/event-stream' \
+  'http://127.0.0.1:7589/v0/quota?usage=today'
+```
+
+Read the `data:` field of each message. Ignore keepalive comments. Reconnect with backoff on
+disconnect and replace the whole view. A removed key closes its streams at the next check.
+Stop on 401 and respect Retry-After on 429.
+See [status lines and desktop examples](../../examples/statusline/README.md).
+
 ## Agent tools over HTTP
 
 `POST /mcp` serves the read-only tools of

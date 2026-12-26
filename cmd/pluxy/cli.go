@@ -152,9 +152,9 @@ var commands = []command{
 		run:     runKeyShow},
 	{words: "key remove", ifMatch: true, args: []string{"id"}, routes: []string{"DELETE /client-keys/{id}"}, summary: "remove a client key",
 		run: runKeyRemove},
-	{words: "key quota list", routes: []string{"GET /quota-keys"}, summary: "the quota keys, masked: keys that read pluxy's quota and nothing else",
+	{words: "key quota list", routes: []string{"GET /quota-keys"}, summary: "the quota keys, masked: keys that read quota and today's usage totals",
 		run: runQuotaKeyList},
-	{words: "key quota add", ifMatch: true, routes: []string{"POST /quota-keys"}, summary: "add a key that can only read pluxy's quota, for an outside tool, and print it",
+	{words: "key quota add", ifMatch: true, routes: []string{"POST /quota-keys"}, summary: "add a key that can only read quota and today's usage totals, for an outside tool, and print it",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.label, "label", "", "a name for the key, such as the tool that reads with it")
 		},

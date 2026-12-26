@@ -219,6 +219,12 @@ server to `~/.t3/userdata/settings.json`:
 Other tools take the address as a streamable HTTP server with the header
 `Authorization: Bearer <agent key>`.
 
+## Show quota while you work
+
+Use the [Claude Code, Codex, Waybar and macOS examples](../../examples/statusline/README.md)
+to see what's left and today's token count. Each display needs only a quota key. Scripts can
+[poll or follow changes live](../reference/client-api.md#todays-usage-and-live-changes).
+
 ## Show quota in T3 Code
 
 T3 Code can show pluxy's quota. On core's computer:

@@ -376,7 +376,7 @@ func runQuotaKeyAdd(x *invocation) error {
 	var r management.NewClientKeyReply
 	return x.call(http.MethodPost, "/quota-keys", nil, body, &r, func() {
 		x.printf("%s\n", r.Value)
-		x.eprintf("It reads pluxy's quota and nothing else. pluxy key quota show %s prints it again; pluxy outside-tool shows the address to give with it.\n", r.Key.ID)
+		x.eprintf("It reads quota and today's usage totals. pluxy key quota show %s prints it again; pluxy outside-tool shows the address to give with it.\n", r.Key.ID)
 	})
 }
 

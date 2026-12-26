@@ -9,7 +9,7 @@ The trust boundaries in pluxy and the reasons behind them.
 | Client key | `client_keys` | The [client API](../reference/client-api.md): model requests, model lists, files and the like |
 | Management key | `management_key`, as a bcrypt hash | The [management API](../reference/management-api.md); from another computer only with `management_allow_remote` |
 | Core's local key | `state/local-management-key`, written at each start | The management API, from this computer only. The CLI and the desktop app use it, so a person on core's computer needs no key |
-| Quota key | `quota_keys` | `GET /v0/quota` and nothing else |
+| Quota key | `quota_keys` | `GET /v0/quota` (limits and optional daily totals, including live updates) |
 | Agent key | `agent_keys` | `POST /mcp` and nothing else |
 
 Every route answers any other key with 401. The table assumes distinct keys: a client, quota or agent
