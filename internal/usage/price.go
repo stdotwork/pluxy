@@ -40,7 +40,8 @@ func (r Rates) Check() error {
 	for _, f := range []struct {
 		name string
 		v    *float64
-	}{{"input", &r.Input}, {"output", &r.Output}, {"cache_read", r.CacheRead}, {"cache_write", r.CacheWrite}, {"reasoning", r.Reasoning}} {
+	}{{"input", &r.Input}, {"output", &r.Output}, {"cache_read", r.CacheRead}, {"cache_write", r.CacheWrite},
+		{"cache_write_1h", r.CacheWrite1h}, {"reasoning", r.Reasoning}} {
 		if f.v != nil && (math.IsNaN(*f.v) || *f.v < 0 || *f.v > MaxRate) {
 			return fmt.Errorf("%s must be between 0 and %g US dollars per million tokens", f.name, MaxRate)
 		}
