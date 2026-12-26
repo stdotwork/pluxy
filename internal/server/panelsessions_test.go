@@ -1,9 +1,13 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -111,5 +115,120 @@ func TestPanelSessionCheck(t *testing.T) {
 	listed := sessionCall(m, "GET", sessionPath, second)
 	if json.Unmarshal(listed.Body.Bytes(), &data) != nil || len(data.Sessions) != 2 || data.Sessions[0].Check != "" || data.Sessions[1].Check != check {
 		t.Fatal(listed.Body.String())
+	}
+}
+
+func restartedPanel(t *testing.T, path, managementKey string) *Management {
+	t.Helper()
+	m, _ := panelManagement(t)
+	m.cfg().ManagementKey = managementKey
+	m.KeepPanelSessions(path)
+	return m
+}
+
+func TestPanelSessionsAcrossRestarts(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state", "panel-sessions.json")
+	before := restartedPanel(t, path, "right-key")
+	stays := signedInKey(t, sessionCall(before, "POST", sessionPath, "right-key"))
+	leaves := signedInKey(t, sessionCall(before, "POST", sessionPath, "right-key"))
+	if got := sessionCall(before, "DELETE", sessionPath+"/current", leaves); got.Code != 204 {
+		t.Fatal(got.Code, got.Body)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256([]byte("right-key"))
+	for _, secret := range []string{stays, leaves, "right-key", hex.EncodeToString(digest[:])} {
+		if strings.Contains(string(b), secret) {
+			t.Fatal("the file holds a token, the key or a digest that lets the key be guessed fast")
+		}
+	}
+
+	after := restartedPanel(t, path, "right-key")
+	if got := sessionCall(after, "GET", "/ping", stays); got.Code != 204 {
+		t.Fatalf("a restart ended a session: %d", got.Code)
+	}
+	if got := sessionCall(after, "GET", "/ping", leaves); got.Code != 401 {
+		t.Fatalf("a restart brought back a signed-out session: %d", got.Code)
+	}
+
+	rekeyed := restartedPanel(t, path, "changed-while-stopped")
+	if got := sessionCall(rekeyed, "GET", "/ping", stays); got.Code != 401 {
+		t.Fatalf("a session outlived a key changed while pluxy was stopped: %d", got.Code)
+	}
+	if got := sessionCall(restartedPanel(t, path, "right-key"), "GET", "/ping", stays); got.Code != 401 {
+		t.Fatalf("putting the old key back revived a session: %d", got.Code)
+	}
+}
+
+func TestAKeyReplacedAndPutBackDoesNotReviveSessions(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "panel-sessions.json")
+	m := restartedPanel(t, path, "right-key")
+	token := signedInKey(t, sessionCall(m, "POST", sessionPath, "right-key"))
+	m.cfg().ManagementKey = "replacement"
+	if got := sessionCall(m, "GET", "/ping", token); got.Code != 401 {
+		t.Fatal(got.Code)
+	}
+	if got := sessionCall(restartedPanel(t, path, "right-key"), "GET", "/ping", token); got.Code != 401 {
+		t.Fatalf("putting the old key back revived a session: %d", got.Code)
+	}
+}
+
+func TestExpiredPanelSessionsAreDroppedOnLoad(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "panel-sessions.json")
+	token := signedInKey(t, sessionCall(restartedPanel(t, path, "right-key"), "POST", sessionPath, "right-key"))
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept keptPanelSessions
+	if err := json.Unmarshal(b, &kept); err != nil {
+		t.Fatal(err)
+	}
+	kept.Sessions[0].View.Expires = time.Now().Add(-time.Minute)
+	if b, err = json.Marshal(kept); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := restartedPanel(t, path, "right-key")
+	if got := sessionCall(m, "GET", "/ping", token); got.Code != 401 || len(m.sessions.active) != 0 {
+		t.Fatalf("an expired session came back: %d", got.Code)
+	}
+}
+
+func TestADamagedPanelSessionsFileOnlySignsOut(t *testing.T) {
+	for name, content := range map[string]string{"cut short": `{"v":1,"sess`, "empty": "", "newer": `{"v":99}`, "bad token": `{"v":1,"sessions":[{"token":"zz"}]}`} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "panel-sessions.json")
+			if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			m := restartedPanel(t, path, "right-key")
+			if got := sessionCall(m, "GET", "/ping", sessionPrefix+strings.Repeat("A", 26)); got.Code != 401 {
+				t.Fatal(got.Code)
+			}
+			token := signedInKey(t, sessionCall(m, "POST", sessionPath, "right-key"))
+			if got := sessionCall(restartedPanel(t, path, "right-key"), "GET", "/ping", token); got.Code != 204 {
+				t.Fatalf("signing in again was not kept: %d", got.Code)
+			}
+		})
+	}
+}
+
+func TestASignOutThatCannotBeSavedIsNotConfirmed(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "panel-sessions.json")
+	if err := os.MkdirAll(filepath.Join(path, "in-the-way"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m := restartedPanel(t, path, "right-key")
+	token := signedInKey(t, sessionCall(m, "POST", sessionPath, "right-key"))
+	if got := sessionCall(m, "DELETE", sessionPath+"/current", token); got.Code != 500 {
+		t.Fatalf("sign-out confirmed though nothing was saved: %d", got.Code)
+	}
+	if got := sessionCall(m, "GET", "/ping", token); got.Code != 401 {
+		t.Fatalf("the session still works: %d", got.Code)
 	}
 }

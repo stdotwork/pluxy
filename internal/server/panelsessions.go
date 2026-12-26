@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"log"
 	"net/http"
 	"slices"
 	"strings"
@@ -32,7 +33,10 @@ type panelSession struct {
 }
 
 type panelSessions struct {
+	path   string
 	mu     sync.Mutex
+	loaded bool
+	keptBy panelSessionsKey
 	active []*panelSession
 	failed []management.PanelFailure
 }
@@ -66,13 +70,25 @@ func (s *panelSessions) failure(r *http.Request, why string) {
 }
 
 func (s *panelSessions) prune(key [sha256.Size]byte) {
+	s.load(key)
+	rekeyed := false
 	s.active = slices.DeleteFunc(s.active, func(p *panelSession) bool {
 		if p.generation == key && p.lifetime.Err() == nil {
 			return false
 		}
+		rekeyed = rekeyed || p.generation != key
 		p.end()
 		return true
 	})
+	if rekeyed {
+		s.saveOrLog(key)
+	}
+}
+
+func newPanelSession(view management.PanelSession, token, generation [sha256.Size]byte, local bool) *panelSession {
+	p := &panelSession{view: view, token: token, generation: generation, local: local}
+	p.lifetime, p.end = context.WithDeadline(context.Background(), view.Expires)
+	return p
 }
 
 func (s *panelSessions) issue(r *http.Request, generation [sha256.Size]byte, local, remember bool) string {
@@ -82,8 +98,8 @@ func (s *panelSessions) issue(r *http.Request, generation [sha256.Size]byte, loc
 		duration = 30 * 24 * time.Hour
 	}
 	now := time.Now().UTC()
-	p := &panelSession{view: management.PanelSession{ID: rand.Text(), Device: panelDevice(r), Address: ClientIP(r).String(), Since: now, LastSeen: now, Expires: now.Add(duration)}, token: sha256.Sum256([]byte(token)), generation: generation, local: local}
-	p.lifetime, p.end = context.WithTimeout(context.Background(), duration)
+	view := management.PanelSession{ID: rand.Text(), Device: panelDevice(r), Address: ClientIP(r).String(), Since: now, LastSeen: now, Expires: now.Add(duration)}
+	p := newPanelSession(view, sha256.Sum256([]byte(token)), generation, local)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.prune(generation)
@@ -92,6 +108,7 @@ func (s *panelSessions) issue(r *http.Request, generation [sha256.Size]byte, loc
 		s.active = s.active[1:]
 	}
 	s.active = append(s.active, p)
+	s.saveOrLog(generation)
 	return token
 }
 
@@ -192,7 +209,9 @@ func (m *Management) endSession(w http.ResponseWriter, r *http.Request) {
 	token, _ := wirecase.Bearer(r.Header.Get("Authorization"))
 	digest := sha256.Sum256([]byte(token))
 	s := &m.sessions
+	key := m.cfg().managementKeyDigest()
 	s.mu.Lock()
+	s.prune(key)
 	s.active = slices.DeleteFunc(s.active, func(p *panelSession) bool {
 		if p.view.ID != id && !(id == "current" && p.token == digest) {
 			return false
@@ -200,6 +219,12 @@ func (m *Management) endSession(w http.ResponseWriter, r *http.Request) {
 		p.end()
 		return true
 	})
+	err := s.save(key)
 	s.mu.Unlock()
+	if err != nil {
+		log.Printf("panel sessions: %v", err)
+		respond.Error(w, http.StatusInternalServerError, "internal", "signed out for now, but pluxy could not save that, so the session may return when pluxy restarts; free up disk space, then sign in once more to finish it")
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
