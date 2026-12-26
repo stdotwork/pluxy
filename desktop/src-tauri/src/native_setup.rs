@@ -537,7 +537,7 @@ fn consent(c: &mut Checks, app: &AppHandle) {
         until(
             app,
             30,
-            "(() => { const b = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Add from a link, folder or file'); if (!b || b.disabled) return false; b.click(); return true; })()",
+            "(() => { const b = [...document.querySelectorAll('button')].find((b) => b.title === 'Add from a link, folder or file'); if (!b || b.disabled) return false; b.click(); return true; })()",
         ),
         format!("Extensions has \"Add from a link, folder or file\", pressed ({})", page(app)),
     ) {

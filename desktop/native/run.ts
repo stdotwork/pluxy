@@ -1638,7 +1638,7 @@ function checkRelease(
   const sc = release.scrolled ?? {};
   const partly = sc.partly?.geometry;
   check(
-    sc.unscrolled?.placed &&
+    sc.whole?.placed &&
       sc.back?.placed &&
       sc.partly?.placed &&
       partly &&

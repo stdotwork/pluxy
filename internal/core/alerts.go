@@ -59,25 +59,25 @@ func validHook(raw string) bool {
 	return u.Scheme == "https" || u.Scheme == "http" && thismachine.IsLoopback(u.Hostname())
 }
 
-func sendAlert(ctx context.Context, dest, message string) error {
+func sendAlert(ctx context.Context, dest, message string) (problem string) {
 	if !validHook(dest) {
-		return errors.New("Enter an HTTPS webhook or ntfy topic URL.")
+		return "Enter an HTTPS webhook or ntfy topic URL."
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, dest, strings.NewReader(message))
 	if err != nil {
-		return errors.New("Check the alert address.")
+		return "Check the alert address."
 	}
 	req.Header.Set("Content-Type", "text/plain; charset=utf-8")
 	client := http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	res, err := client.Do(req)
 	if err != nil {
-		return errors.New("Could not reach the alert address. Check the URL and connection.")
+		return "Could not reach the alert address. Check the URL and connection."
 	}
 	defer res.Body.Close()
 	if res.StatusCode/100 != 2 {
-		return fmt.Errorf("The receiver returned HTTP %d. Check the address and its permissions.", res.StatusCode)
+		return fmt.Sprintf("The receiver returned HTTP %d. Check the address and its permissions.", res.StatusCode)
 	}
-	return nil
+	return ""
 }
 
 func (c *Core) handleAlerts(m *server.Management) {
@@ -150,8 +150,8 @@ func (c *Core) handleAlerts(m *server.Management) {
 			respond.Error(w, 400, "invalid_request", "Enter an alert address first.")
 			return
 		}
-		if err := sendAlert(r.Context(), dest, "This is a test alert from pluxy."); err != nil {
-			respond.Error(w, 502, "upstream", err.Error())
+		if problem := sendAlert(r.Context(), dest, "This is a test alert from pluxy."); problem != "" {
+			respond.Error(w, 502, "upstream", problem)
 			return
 		}
 		respond.JSON(w, 200, map[string]bool{"sent": true})
@@ -209,13 +209,10 @@ func (c *Core) checkAlerts(now time.Time) {
 		if !same {
 			return
 		}
-		err := sendAlert(c.bgCtx, cfg.URL, "pluxy · "+change)
+		problem := sendAlert(c.bgCtx, cfg.URL, "pluxy · "+change)
 		a.mu.Lock()
 		if a.saved.Revision == cfg.Revision {
-			a.failed = ""
-			if err != nil {
-				a.failed = err.Error()
-			}
+			a.failed = problem
 		}
 		a.mu.Unlock()
 	}
