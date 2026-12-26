@@ -181,3 +181,36 @@ func TestAnEditThatKeepsSizeModTimeAndInodeIsStillHashed(t *testing.T) {
 		t.Fatal("Inspect kept the old fingerprint for a manifest edited with its size, mtime and inode restored")
 	}
 }
+
+func TestFirstCallAfterCoreLearnsANewDescribeField(t *testing.T) {
+	old, dir := prepareFake(t, "late-headers", 0)
+	check := old.Checked()
+	old.Stop()
+	info := *check.Info
+	info.HeadersWithReply = false
+	legacy := &Checked{Fingerprint: check.Fingerprint, Stamps: check.Stamps, Versions: check.Versions, Info: &info}
+	c, err := Inspect(filepath.Join(dir, ManifestFile), legacy)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := Options{Log: io.Discard}
+	g, ok := Ready(c, legacy, 1, DefaultPolicy(), opts)
+	if !ok {
+		g, err = Check(c, 1, DefaultPolicy(), opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.Park()
+	}
+	t.Cleanup(g.Stop)
+	if !g.Acquire() {
+		t.Fatal("Acquire failed")
+	}
+	defer g.Release()
+	if ev := generateOnce(g); ev.Type == llm.EventError {
+		t.Fatalf("first call after upgrade failed: %s", ev.Error.Message)
+	}
+	if !g.Info().HeadersWithReply {
+		t.Fatal("the new core kept the old core's incomplete description")
+	}
+}
