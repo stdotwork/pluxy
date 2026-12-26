@@ -27,6 +27,7 @@ const READS = {
   loginMethods: "ways to sign in",
   models: "models",
   network: "network settings",
+  panelSessions: "panel sign-ins",
   outages: "failing providers",
   packages: "extensions",
   pools: "model groups",

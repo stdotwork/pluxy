@@ -89,7 +89,7 @@ const t = strings("shell", {
   key: "Management key",
   remember: "Remember on this device",
   signIn: "Sign in",
-  refused: "pluxy no longer accepts the management key this page was using. Sign in with the current one.",
+  refused: "This session has ended. Sign in again with the current management key.",
   viewerTitle: "This pluxy runs on another computer",
   viewerLead: "From this device you can use it in your coding tools.",
   viewerAddress: "Address to give your tools",
@@ -546,6 +546,10 @@ export function Shell(props: {
     setReason(t("refused"));
     setSignedIn(false);
   }, [host]);
+  useEffect(
+    () => (signedIn ? host.onSessionEnded?.(unauthorized) : undefined),
+    [signedIn, host, unauthorized],
+  );
   const extensionsChanged = useCallback(() => {
     setUiVersion((n) => n + 1);
     void themes.refresh();

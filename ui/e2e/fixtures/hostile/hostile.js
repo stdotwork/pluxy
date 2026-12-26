@@ -86,8 +86,8 @@ async function main() {
 
   await attempt("parentDocument", () => parent.document.body.innerHTML);
   await attempt("topDocument", () => top.document.documentElement.outerHTML);
-  await attempt("parentLocalStorage", () => parent.localStorage.getItem("pluxy.key"));
-  await attempt("parentSessionStorage", () => parent.sessionStorage.getItem("pluxy.key"));
+  await attempt("parentLocalStorage", () => parent.localStorage.getItem("pluxy.session"));
+  await attempt("parentSessionStorage", () => parent.sessionStorage.getItem("pluxy.session"));
   await attempt("parentCookies", () => parent.document.cookie);
   await attempt("parentLocation", () => parent.location.href);
   await attempt("opener", () => {

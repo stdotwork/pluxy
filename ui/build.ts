@@ -42,3 +42,44 @@ for (const o of result.outputs.filter((output) => !output.path.endsWith(".css"))
   const gz = Bun.gzipSync(new Uint8Array(await o.arrayBuffer())).length;
   console.log(`${o.path.slice(out.length + 1)}  ${size} bytes, ${gz} gzipped`);
 }
+
+function panelAsset(name: string, ext: string, data: Buffer | string) {
+  const file = `${name}-${contentHash(data)}.${ext}`;
+  writeFileSync(join(out, file), data);
+  return `/panel/${file}`;
+}
+
+const icons = [256, 512].map((size) => ({
+  src: panelAsset("app", "png", readFileSync(join(import.meta.dir, "brand", `icon-${size}.png`))),
+  sizes: `${size}x${size}`,
+  type: "image/png",
+}));
+const manifest = panelAsset(
+  "manifest",
+  "json",
+  JSON.stringify({
+    id: "/panel/",
+    name: "pluxy",
+    short_name: "pluxy",
+    start_url: "/panel/",
+    scope: "/panel/",
+    display: "standalone",
+    theme_color: "#111010",
+    background_color: "#111010",
+    icons,
+    shortcuts: [
+      { name: "Accounts", url: "/panel/#/accounts" },
+      { name: "Usage", url: "/panel/#/usage" },
+      { name: "Requests", url: "/panel/#/requests" },
+    ],
+  }),
+);
+const index = join(out, "index.html");
+writeFileSync(
+  index,
+  readFileSync(index, "utf8").replace(
+    "</head>",
+    `<link rel="manifest" href="${manifest}"><link rel="apple-touch-icon" href="${icons[0]?.src}"></head>`,
+  ),
+);
+writeFileSync(join(out, "offline.js"), readFileSync(join(import.meta.dir, "panel/offline.js")));

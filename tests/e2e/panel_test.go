@@ -19,7 +19,7 @@ import (
 )
 
 const panelCSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self' data:; " +
-	"connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; frame-src http://localhost:"
+	"connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; frame-src http://localhost:"
 
 func isPanelCSP(csp string) bool {
 	port, ok := strings.CutPrefix(csp, panelCSP)

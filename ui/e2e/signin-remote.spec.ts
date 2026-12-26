@@ -28,7 +28,7 @@ const fromElsewhere = (address: string) => {
 };
 
 const keptKey = (page: Page) =>
-  page.evaluate(() => sessionStorage.getItem("pluxy.key") ?? localStorage.getItem("pluxy.key"));
+  page.evaluate(() => sessionStorage.getItem("pluxy.session") ?? localStorage.getItem("pluxy.session"));
 
 test.describe("from another address", () => {
   test.use({

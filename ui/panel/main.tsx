@@ -13,6 +13,10 @@ import { browserHost, watchPref } from "./browserHost";
 import { readSignInLink, signInReason } from "./signInLink";
 import { panelStatus, type Reach, ReachWatch } from "./status";
 
+if ("serviceWorker" in navigator) {
+  void navigator.serviceWorker.register("/panel/offline.js").catch(() => {});
+}
+
 const reached = new ReachWatch();
 const host = browserHost({ heard: reached.heard });
 const themes = new ThemeState(host, document, [defaultTheme, atelier, midnight, terminal, paper]);

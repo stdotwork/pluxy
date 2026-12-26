@@ -121,6 +121,9 @@ export const SECTION_WORDS: Record<string, string[]> = {
     "this computer",
   ],
   access: [
+    "signed-in browsers",
+    "sessions",
+    "failed sign-ins",
     "keys & access",
     "security",
     "password",

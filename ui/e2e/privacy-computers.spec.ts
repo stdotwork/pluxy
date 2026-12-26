@@ -6,12 +6,12 @@ const core = useCore();
 
 const HOME = "Marions-Homeserver";
 const HERE = "Marions-Laptop";
-const TWINS = ["Marions-Phone", "Marions-Gramophone"];
+const TWINS = ["Marions-Pine", "Marions-Alpine"];
 const ASKING = "Marions-Studio";
 const REPLACED = "Marions-Attic";
 const NEARBY = "Marions-Kitchen";
 const PEER = "Marions-Printer";
-const RAW = /marion|homeserver|laptop|phone|studio|attic|kitchen|printer/i;
+const RAW = /marion|homeserver|laptop|pine|studio|attic|kitchen|printer/i;
 const HOME_AT = "http://marions-homeserver.tail.lab:7589";
 const LENT = [
   { id: "marions-lent-key", name: "Marions-Work-Key", why: "Marions-Work-Key is an API key" },

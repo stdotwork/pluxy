@@ -150,7 +150,7 @@ same address. The Rust side answers 409 `core_changed` to a call made for any ot
 
 The app and `pluxy panel` open the panel of the core on this computer without asking for a key. They get
 a code from `POST /panel/codes` and open `/panel/#sign-in=<code>`, and the panel trades the code for
-core's local key, which it keeps for that tab only. The code is after `#`, so the browser never sends it in a request, and
+a session limited to this computer, which it keeps for that tab only. The code is after `#`, so the browser never sends it in a request, and
 it works once, within a minute.
 
 - Core gives a code only to a call that uses its local key. The local key outlives a rotation of the
@@ -158,6 +158,18 @@ it works once, within a minute.
 - `POST /panel/sign-in` takes no key, so core checks the caller instead: it comes from a loopback
   address, names a loopback `Host`, has core's own address as `Origin`, and its connection belongs to
   the user core runs as (`panelSignInRefusal` in `internal/server/manage.go`).
+
+### Browser sessions
+
+The panel trades a management key for an independent bearer token with
+`POST /panel/sessions`. On first load it removes the management key older panels
+saved in browser storage. A new session goes into session storage, or local
+storage when remembered. Treat its token as a secret until expiry or sign-out.
+Core stores only the token digest in memory. It keeps up to 64 sessions, ending
+the oldest when full. Each is bound to the management key generation. Signing
+out cancels the session’s active requests. A session cannot issue another session
+or a local sign-in code. Failed sign-ins keep the time, device type, reason and
+client address in memory, never the attempted key.
 
 ## Who counts as this computer
 
