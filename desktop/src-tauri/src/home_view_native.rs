@@ -164,7 +164,7 @@ pub(super) fn run(app: &AppHandle, main: &Webview, input: &Path) -> Result<(), S
     check(
         asked.contains(&format!("Key for {}", lab.home.base))
             && asked.contains(&format!(
-                "Shows {home_label} in this app. This device's pluxy keeps running."
+                "Shows your home, {name}, in this app. This device's pluxy keeps running."
             ))
             && ui::secret_hidden(app, text::MANAGEMENT_TITLE)?,
         format!("the key window did not name your home with hidden entry: {asked}"),

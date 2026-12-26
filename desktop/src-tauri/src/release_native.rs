@@ -523,16 +523,18 @@ pub(crate) fn run(
         })
         .map_err(|e| format!("{e}: {last}"))
     };
-    let unscrolled = scrolled(0.0)?;
-    let top = unscrolled["geometry"]["top"].as_f64().unwrap_or(0.0);
-    let nav = unscrolled["geometry"]["nav"].as_f64().unwrap_or(0.0);
-    let partly = scrolled((top - nav + 100.0).max(0.0))?;
-    let hidden = scrolled(top + 1000.0)?;
-    let back = scrolled(0.0)?;
+    let top_of_page = scrolled(0.0)?;
+    let from_page_top = top_of_page["geometry"]["top"].as_f64().unwrap_or(0.0)
+        - top_of_page["geometry"]["nav"].as_f64().unwrap_or(0.0);
+    let in_view = (from_page_top - 100.0).max(0.0);
+    let whole = scrolled(in_view)?;
+    let partly = scrolled((from_page_top + 100.0).max(0.0))?;
+    let hidden = scrolled(from_page_top + 1000.0)?;
+    let back = scrolled(in_view)?;
     main.eval("{ const m = document.querySelector('[data-part=release-notes][data-product=app]').closest('[data-pane]'); m.style.paddingBottom = ''; m.scrollTo(0, 0); }")
         .map_err(|e| e.to_string())?;
     evidence["scrolled"] = json!({
-        "unscrolled": unscrolled, "partly": partly, "hidden": hidden, "back": back,
+        "whole": whole, "partly": partly, "hidden": hidden, "back": back,
     });
 
     fs::write(&offline, b"").map_err(|e| e.to_string())?;
@@ -555,6 +557,9 @@ pub(crate) fn run(
         "offline",
         "true",
     )?;
+    let area_after = area(main, "app");
+    main.eval("document.querySelector('[data-part=release-notes][data-product=app]').scrollIntoView({block: 'center'})")
+        .map_err(|e| e.to_string())?;
     let mut last = json!(null);
     let under_notice = wait_for("the notes webview over its area under the notice", || {
         let want = eval(main, shown)?;
@@ -563,7 +568,6 @@ pub(crate) fn run(
         near(&want, &got).then(|| last.clone())
     })
     .map_err(|e| format!("{e}: {last}"))?;
-    let area_after = area(main, "app");
     evidence["offline"] = json!({
         "kept": attr(main, app_card, "latest") == "0.3.0-preview.1",
         "same_time": attr(main, "[data-part=release-checked]", "at") == checked,
