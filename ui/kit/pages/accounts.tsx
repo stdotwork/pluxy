@@ -807,7 +807,7 @@ export function AccountsPage() {
       turn: (_, off, until) => runBatch(off ? "turnOff" : "turnOn", [a], until),
       ...(canTest(a, line.status) && { test: () => tests.run([a]) }),
       ...(first !== undefined && { first: () => useFirst(a, first) }),
-      ...(!p.on && ((list?.length ?? 0) > 1 || a.tags?.length) && { tags: () => setTagging([a]) }),
+      ...(!p.on && { tags: () => setTagging([a]) }),
       ...(own && { rename: () => setRenaming(a), remove: () => setAsking([a]) }),
     };
   };

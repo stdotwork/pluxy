@@ -971,6 +971,13 @@ test("accounts whose service is not installed share one message and one button, 
   expect(page.changes()).toHaveLength(1);
 });
 
+test("the only account can get its first tag from the row menu", async () => {
+  const page = await mount([reply(account("main"))]);
+  await pickFrom(page.root, "main", "Tags…");
+  expect(page.text()).toContain("Tag one account");
+  expect(page.changes()).toEqual([]);
+});
+
 test("a row's menu puts the account first without opening it", async () => {
   const page = await mount([
     reply(account("a", { priority: 5 }), account("b", { priority: 5 }), account("c", { priority: 1 })),
