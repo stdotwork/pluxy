@@ -63,6 +63,23 @@ func TestSplitAndFlowsAddUpToTheTotals(t *testing.T) {
 			if plain := s.Summarize(f, time.Hour, 0); plain.Split != nil || plain.Flows != nil {
 				t.Fatal("a plain summary carries details nobody asked for")
 			}
+
+			retry := events[0]
+			retry.Failed = true
+			retry.Tokens.Total = i64(3)
+			s.Add(retry)
+			updated := s.SummarizeDetail(f, time.Hour, 0, Detail{Split: ByKey, Flows: true})
+			wantFlow := Flow{Key: "k1", Provider: "p/a", Requests: 2, Failure: 1, Tokens: 13}
+			if len(updated.Flows) != 5 || updated.Flows[0] != wantFlow {
+				t.Fatalf("flows after another request: %+v, want %v first", updated.Flows, wantFlow)
+			}
+			wantSeries := []Bucket{
+				{Start: now.Truncate(time.Hour).Add(-49 * time.Hour), Requests: 1, Tokens: 10},
+				{Start: now.Truncate(time.Hour), Requests: 2, Failure: 1, Tokens: 13},
+			}
+			if len(updated.Split) != 2 || updated.Split[0].Name != "k1" || !slices.Equal(updated.Split[0].Series, wantSeries) {
+				t.Fatalf("split after another request: %+v, want k1 with %v first", updated.Split, wantSeries)
+			}
 		})
 	}
 }

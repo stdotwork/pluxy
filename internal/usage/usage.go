@@ -757,7 +757,7 @@ func (s *Store) summarize(f Filter, bucket time.Duration, buckets int, detail De
 	}
 	out := [5][]Group{}
 	for g := range state.groups {
-		out[g] = []Group{}
+		out[g] = make([]Group, 0, len(state.groups[g]))
 		for _, grp := range state.groups[g] {
 			grp.finish()
 			out[g] = append(out[g], *grp)

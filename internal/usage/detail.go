@@ -37,13 +37,17 @@ func (d *detailState) addSplit(names [5]string, at int, part Bucket) {
 		return
 	}
 	name := names[d.by]
-	if d.series[name] == nil {
-		d.series[name] = map[int]*Bucket{}
+	series := d.series[name]
+	if series == nil {
+		series = map[int]*Bucket{}
+		d.series[name] = series
 	}
-	if d.series[name][at] == nil {
-		d.series[name][at] = &Bucket{}
+	b := series[at]
+	if b == nil {
+		b = &Bucket{}
+		series[at] = b
 	}
-	d.series[name][at].add(part)
+	b.add(part)
 }
 
 func (d *detailState) addFlow(names [5]string, part Bucket) {
@@ -51,12 +55,14 @@ func (d *detailState) addFlow(names [5]string, part Bucket) {
 		return
 	}
 	k := flowKey{device: names[4], key: names[3], provider: names[1]}
-	if d.flows[k] == nil {
-		d.flows[k] = &Flow{Device: k.device, Key: k.key, Provider: k.provider}
+	flow := d.flows[k]
+	if flow == nil {
+		flow = &Flow{Device: k.device, Key: k.key, Provider: k.provider}
+		d.flows[k] = flow
 	}
-	d.flows[k].Requests += part.Requests
-	d.flows[k].Failure += part.Failure
-	d.flows[k].Tokens += part.Tokens
+	flow.Requests += part.Requests
+	flow.Failure += part.Failure
+	flow.Tokens += part.Tokens
 }
 
 func (d *detailState) addClock(at time.Time, part Bucket) {
@@ -86,14 +92,15 @@ func (d *detailState) split(groups [5][]Group, starts []Bucket) []SplitSeries {
 	if d.series == nil {
 		return nil
 	}
-	out := []SplitSeries{}
+	out := make([]SplitSeries, 0, min(len(groups[d.by]), maxSplit))
 	for _, g := range groups[d.by] {
 		if len(out) == maxSplit {
 			break
 		}
-		s := SplitSeries{Name: g.Name, Label: g.Label, Provider: g.Provider, Series: []Bucket{}}
+		series := d.series[g.Name]
+		s := SplitSeries{Name: g.Name, Label: g.Label, Provider: g.Provider, Series: make([]Bucket, 0, len(series))}
 		for at := range starts {
-			if b := d.series[g.Name][at]; b != nil {
+			if b := series[at]; b != nil {
 				b.Start = starts[at].Start
 				b.CostUSD, b.SubscriptionCostUSD = roundUSD(b.CostUSD), roundUSD(b.SubscriptionCostUSD)
 				s.Series = append(s.Series, *b)
