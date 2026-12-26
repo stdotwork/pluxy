@@ -122,12 +122,12 @@ func (s *State) noteReading(id string, q *protocol.Quota, e *llm.Error, asked, n
 	defer s.mu.Unlock()
 	switch {
 	case e != nil && e.Code == llm.CodeUnsupported:
-		s.distrust(id)
+		s.peek(id).distrust()
 	case e != nil || q == nil:
 	default:
 		held := s.readingHolds(id, now)
 		defer s.signalHold(id, held, now)
-		r := s.readings[id].QuotaReading
+		r, _ := s.lastQuota(id)
 		if r.Quota == nil || r.At.Before(asked) {
 			kept := *q
 			kept.Limits, kept.Resets = slices.Clone(q.Limits), cloneResets(q.Resets)
@@ -136,7 +136,7 @@ func (s *State) noteReading(id string, q *protocol.Quota, e *llm.Error, asked, n
 				r.Checked, r.Source = now, SourceCheck
 			}
 		}
-		s.readings[id] = accountReading{QuotaReading: r, routable: true}
+		s.account(id).reading = &accountReading{QuotaReading: r, routable: true}
 		s.applyReading(id, q, asked, now)
 	}
 }

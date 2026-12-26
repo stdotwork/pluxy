@@ -62,7 +62,6 @@ func (r *Router) Check(ctx context.Context) {
 		r.state.checked(claims, q, e, r.now())
 		r.state.noteReading(a.ID, q, e, asked, r.now())
 	}
-	r.state.forgetWanted(now)
 }
 
 func (s *State) nextCheck(until, now time.Time) time.Time {
@@ -87,7 +86,7 @@ func (s *State) due(now time.Time, routes map[string]bool) (map[string][]claim, 
 		if k.kind == scopeEndpoint || !routes[k.id] {
 			continue
 		}
-		if _, banned := s.bans[k.id]; banned {
+		if s.peek(k.id).ban != nil {
 			continue
 		}
 		for i := range st.blocks {

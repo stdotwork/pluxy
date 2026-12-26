@@ -75,16 +75,18 @@ func repeatsAccount(targets []target, i int) bool {
 	return false
 }
 
-func poolKey(a *Account, rotation, model string) string {
-	return a.ID + "\x00" + rotation + "\x00" + modelKey(model)
-}
+func poolKey(rotation, model string) string { return rotation + "\x00" + modelKey(model) }
 
-func (s *State) poolTurn(key string, advance bool) uint64 {
+func (s *State) poolTurn(id, key string, advance bool) uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	turn := s.turns[key]
+	a := s.account(id)
+	turn := a.turns[key]
 	if advance {
-		s.turns[key] = turn + 1
+		if a.turns == nil {
+			a.turns = map[string]uint64{}
+		}
+		a.turns[key] = turn + 1
 	}
 	return turn
 }
@@ -137,17 +139,17 @@ func memberFrom(cands, members []target, start int) int {
 }
 
 func (c *call) poolStart(a *Account, step, n int, claim bool) int {
-	key := poolKey(a, c.rotationKey(step), c.name)
+	key := poolKey(c.rotationKey(step), c.name)
 	for i := range c.starts {
 		s := &c.starts[i]
 		if s.a == a && s.step == step {
 			if s.peeked {
-				s.start, s.peeked = int(c.r.state.poolTurn(key, claim)%uint64(n)), !claim
+				s.start, s.peeked = int(c.r.state.poolTurn(a.ID, key, claim)%uint64(n)), !claim
 			}
 			return s.start
 		}
 	}
-	start := int(c.r.state.poolTurn(key, claim) % uint64(n))
+	start := int(c.r.state.poolTurn(a.ID, key, claim) % uint64(n))
 	c.starts = append(c.starts, poolStart{a: a, step: step, start: start, peeked: !claim})
 	return start
 }
@@ -177,7 +179,7 @@ func (r *Router) planMembers(capable, free []target, step int, a *Account, model
 	members := membersOf(capable, step, a)
 	start := 0
 	if a.pooled {
-		start = int(r.state.poolTurn(poolKey(a, key, model), false) % uint64(len(members)))
+		start = int(r.state.poolTurn(a.ID, poolKey(key, model), false) % uint64(len(members)))
 	}
 	var out []target
 	for k := range members {

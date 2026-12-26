@@ -104,7 +104,8 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if ban, ok := s.bans[a.ID]; ok {
+	acc := s.peek(a.ID)
+	if ban := acc.ban; ban != nil {
 		out := Health{State: HealthBanned, Why: cmp.Or(ban.why, "the provider closed or suspended the account"), Source: SourceProvider,
 			Failures: ban.failures(), Action: ActionCheckProvider}
 		if ban.class == outSignIn {
@@ -168,7 +169,7 @@ func (s *State) Health(a Account, now time.Time, h Hold) Health {
 		return out
 	}
 	if top == nil {
-		out := Health{State: HealthOK, Failures: s.streaks[a.ID].failures()}
+		out := Health{State: HealthOK, Failures: acc.streak.failures()}
 		if !limitReset.IsZero() && out.Failures == nil {
 			out.Model = limited
 			out.Why, out.Source, out.Until, out.Action = "model "+limited+": "+limitWhy, SourceProvider, &limitReset, ActionWait

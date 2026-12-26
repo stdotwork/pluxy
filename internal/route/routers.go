@@ -156,7 +156,7 @@ func (r *Router) candidates(step int, best []*Account, public []string, capable 
 		if t := slices.IndexFunc(capable, func(t target) bool { return t.a == a && t.step == step }); t >= 0 {
 			cand.Model = capable[t].model
 		}
-		if q, ok := r.state.reading(a.ID); ok {
+		if q, ok := r.state.LastQuota(a.ID); ok {
 			cand.Plan, cand.PlanTier, cand.Limits, cand.QuotaAt = q.Quota.Plan, q.Quota.PlanTier, q.Quota.Limits, q.At.Unix()
 		}
 		out = append(out, cand)
@@ -211,13 +211,6 @@ func (r *Router) previewOrder(ctx context.Context, s Strategy, model, key string
 		return nil
 	}
 	return inOrder(order, public, best)
-}
-
-func (s *State) reading(id string) (QuotaReading, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	r, ok := s.readings[id]
-	return r.QuotaReading, ok
 }
 
 const (
