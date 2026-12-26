@@ -169,7 +169,8 @@ test("panel shows core, switches layout and theme live, and recovers from custom
   expect(keyed.length).toBeGreaterThan(0);
   for (const r of keyed) {
     expect(r.url.startsWith(`${core.base}/v0/management/`), r.url).toBe(true);
-    expect(r.auth).toBe(`Bearer ${core.key}`);
+    if (r.url.endsWith("/panel/sessions")) expect(r.auth).toBe(`Bearer ${core.key}`);
+    else expect(r.auth, r.url).toMatch(/^Bearer pxs_/);
   }
   for (const r of requests) {
     if (r.url !== outside) expect(new URL(r.url).origin, r.url).toBe(core.base);
