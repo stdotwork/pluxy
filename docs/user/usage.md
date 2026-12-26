@@ -109,7 +109,8 @@ its reply, and `quiet 40s` that nothing has come from it for that long. A provid
 its reply is given up after a minute when another account can take the request, or after 3 when it is
 one that answers only once it has thought, such as Gemini. When no other account can, pluxy waits 5
 minutes. That includes a paid account with only other paid accounts beside it
-([no answer from a paid account](routing.md#when-an-account-fails)). Large requests get up to a few minutes more. `routing.timeouts.header_ms` sets one limit for all.
+([no answer from a paid account](routing.md#when-an-account-fails)). Large requests get up to a few
+minutes more. `routing.timeouts.header_ms` sets one limit for all.
 
 ## Core's log
 
