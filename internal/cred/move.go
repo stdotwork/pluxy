@@ -435,11 +435,19 @@ func (m *Manager) renewMoved(id string, r *Record) (movedSignIn, error) {
 	if !slices.Contains(p.Info().Operations, protocol.OpRefresh) {
 		return movedRefused, nil
 	}
+	if m.guard != nil && r.Credential.RefreshToken != "" {
+		finish, why := m.guard.BeginRenewal(held.SignInOrigin())
+		if why != "" {
+			return movedUnchecked, fmt.Errorf("%w: %s", ErrMoveLater, why)
+		}
+		defer finish()
+	}
 	c, perr := m.refresh(p, protocol.Account{ID: held.ID, Settings: held.Account.Settings, Credential: &r.Credential,
 		ProxyURL: held.Account.ProxyURL, Headers: held.Account.Headers}, &flight{reason: protocol.RefreshManual})
 	switch {
 	case perr == nil && !keyless(*c):
-		r.Credential, r.IssuedAt, r.FromFile = *c, m.now().UTC(), false
+		r.renewed(*c)
+		r.IssuedAt, r.FromFile = m.now().UTC(), false
 		return movedRenews, nil
 	case perr == nil, rejectedGrant(perr), heldGrant(perr):
 		return movedRefused, nil
@@ -505,6 +513,8 @@ func (r Record) mayReplace(held Record) bool {
 		return false
 	case held.Credential.RefreshToken == "":
 		return true
+	case r.Origin != "" && r.Origin == held.SignInOrigin() && r.Rotations != held.Rotations:
+		return r.Rotations > held.Rotations
 	case r.FromFile != held.FromFile:
 		return held.FromFile
 	case r.FromFile:
@@ -533,6 +543,7 @@ func (m *Manager) joinMove(device, move, id string, r Record, state movedSignIn)
 			x.takeMove(MovedFrom{Device: device, Move: move, At: m.now().UTC()})
 			if take {
 				x.take(&protocol.Grant{Credential: &r.Credential, Identity: r.Identity, Label: r.ProviderLabel})
+				x.Origin, x.Rotations = r.Origin, r.Rotations
 				x.IssuedAt, x.FromFile = r.IssuedAt, r.FromFile
 			}
 		})
@@ -632,6 +643,16 @@ func (m *Manager) PlanTakeOver(recs []Record, lentGo bool) (*TakeOverPlan, error
 		p.steps = append(p.steps, step)
 	}
 	return p, nil
+}
+
+func (p *TakeOverPlan) Restoring() []string {
+	var ids []string
+	for _, s := range p.steps {
+		if s.kind != takeHeld && s.rec.Credential.RefreshToken != "" {
+			ids = append(ids, s.rec.SignInOrigin())
+		}
+	}
+	return ids
 }
 
 func (m *Manager) TakeOver(p *TakeOverPlan) ([]string, error) {

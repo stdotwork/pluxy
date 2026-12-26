@@ -56,6 +56,7 @@ func init() {
 	commandExamples["device update"] = []example{{"pluxy device update nas", "ask nas to install the latest signed release"}}
 	commandExamples["device providers"] = []example{{"pluxy device providers nas", "ask the device named nas to install the providers it lacks"}}
 	commandExamples["unlink"] = []example{{"pluxy unlink", "unlink from your home, or withdraw a request still waiting"}}
+	commandExamples["home keep"] = []example{{"pluxy home keep", "resume sign-in renewals here after checking that no other computer has taken over"}}
 	commandExamples["home move"] = []example{{"pluxy home move pxj_...", "hand your home over to the computer that made the join code"}}
 	commandExamples["home take-over"] = []example{{"pluxy home take-over ./backup/credentials", "make this pluxy your home: unlink from the old one and take the sign-ins in its credentials folder copy"}}
 	for _, words := range []string{"device approve", "device decline", "device show", "device rename", "device remove", "device accounts", "device providers", "device update"} {
@@ -144,6 +145,10 @@ func deviceCommands() []command {
 				consentFlags(fs, o, "allow unverified providers after showing what each asks for")
 			},
 			run: runLinkProviders},
+		{words: "home keep", routes: []string{"POST /home/keep"}, summary: "confirm this is still your only home and resume sign-in renewals here. Run only if no other computer has taken over",
+			run: func(x *invocation) error {
+				return x.call(http.MethodPost, "/home/keep", nil, nil, nil, func() { x.printf("this computer is still your home. Sign-in renewals resumed.\n") })
+			}},
 		{words: "home move", args: []string{"code"}, routes: []string{"POST /home/move"},
 			summary: "move your home to the computer whose join code this is: it takes the sign-ins, and this home's devices link there with the same code",
 			run:     runHomeMove},
@@ -170,6 +175,9 @@ func deviceCommands() []command {
 func runDevices(x *invocation) error {
 	var r management.DevicesReply
 	return x.call(http.MethodGet, "/devices", nil, nil, &r, func() {
+		if r.RenewalPause != "" {
+			x.printf("%s %s\n", x.cell(r.RenewalPause), management.RenewalChoices)
+		}
 		if x.draw(func(width int) []line { return x.around(true, false).deviceLines(r, width) }) {
 			return
 		}
@@ -1086,10 +1094,13 @@ func runHomeTakeOver(x *invocation) error {
 	return x.call(http.MethodPost, "/home/take-over", nil, management.TakeOverRequest{Accounts: accounts}, &r, func() {
 		if r.Unlinked {
 			if r.HomeTold {
-				x.printf("unlinked from your old home\n")
+				x.printf("the old home paused sign-in renewals\n")
 			} else {
-				x.printf("unlinked from your old home, which could not be told\n")
+				x.printf("the old home did not answer. After you confirm this home, pluxy will keep trying to tell the old one to stop renewing. Update pluxy there before starting it\n")
 			}
+		}
+		if r.RenewalPause != "" {
+			x.printf("%s %s\n", x.cell(r.RenewalPause), management.RenewalChoices)
 		}
 		x.printf("this pluxy is now a home, with %d sign-ins: %s\n", len(r.Accounts), strings.Join(r.Accounts, ", "))
 		if len(r.MovesCancelled) > 0 {

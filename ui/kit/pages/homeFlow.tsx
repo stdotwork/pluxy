@@ -100,7 +100,7 @@ const t = strings("homeFlow", {
     "The account records in that folder total more than 1 MiB, the most pluxy takes at once. Pick a folder that holds a copy of your old home's account files.",
   folderNone: "That folder holds no account records.",
   onlyIfGone:
-    "Do this only if your old home never comes back. Two homes that renew the same sign-in sign each other out.",
+    "Restore this copy on one computer only. Keep your old home off until it has a version of pluxy that can pause renewals. Two homes renewing the same sign-in can sign each other out.",
   noneHow: "This pluxy lets go of {home} and its accounts. Sign in again here to:",
   noneNothing: "This pluxy lets go of {home}. Then add your accounts here.",
   becomeNow: "Make this pluxy your home",

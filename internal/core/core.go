@@ -880,7 +880,12 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 			return nil, err
 		}
 		store.UseShapes(c.shapeOf)
-		c.creds = cred.NewManager(store, providers{c}, cred.Options{Reserved: c.reserved, PublicID: c.state.PublicID, Taken: c.takenByConfig,
+		for _, r := range store.List() {
+			if r.Home == "" && r.Restored && r.Credential.RefreshToken != "" {
+				c.home.CheckRestore(r.SignInOrigin())
+			}
+		}
+		c.creds = cred.NewManager(store, providers{c}, cred.Options{Renewals: c.home, Reserved: c.reserved, PublicID: c.state.PublicID, Taken: c.takenByConfig,
 			OnReauth: func(id string) { c.state.Unban(id); c.checks.forget(id) }, OnRemove: func(id string) {
 				c.state.Unban(id)
 				c.state.ForgetQuota(id)

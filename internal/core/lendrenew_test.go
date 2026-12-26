@@ -77,6 +77,9 @@ func TestTheHomeLendsAChangeWhileAnotherSignInIsBeingRenewedOnce(t *testing.T) {
 	t.Cleanup(func() { askedEvery = every })
 	r := startLendingCore(t, signIn("work"), signIn("other"))
 	c := r.core
+	if err := c.home.Keep(); err != nil {
+		t.Fatal(err)
+	}
 	eventually(t, 10*time.Second, "the home lends both accounts", func() bool { return c.lender.lends("work") && c.lender.lends("other") })
 	hold := filepath.Join(r.dir, holdRenewals)
 	if err := os.WriteFile(hold, nil, 0o644); err != nil {
@@ -112,4 +115,20 @@ func TestTheHomeLendsAChangeWhileAnotherSignInIsBeingRenewedOnce(t *testing.T) {
 	if got, want := r.renewals(), []string{"started refresh-work", "ended"}; !slices.Equal(got, want) {
 		t.Errorf("renewals at the provider = %q, want %q", got, want)
 	}
+}
+
+func TestAReturningHomeWaitsBeforeAScheduledRenewal(t *testing.T) {
+	due := signIn("work")
+	due.Credential.RefreshAt = time.Now().Add(-time.Minute).Unix()
+	r := startLendingCore(t, due)
+	eventually(t, 10*time.Second, "the home lends the current access token", func() bool { return r.core.lender.lends("work") })
+	time.Sleep(500 * time.Millisecond)
+	if len(r.renewals()) != 0 {
+		t.Fatal("the returning home renewed in the background without checking whether it was replaced")
+	}
+	if err := r.core.home.Keep(); err != nil {
+		t.Fatal(err)
+	}
+	r.core.creds.RenewSharedNow()
+	eventually(t, 10*time.Second, "the scheduled renewal resumes", func() bool { return len(r.renewals()) == 2 })
 }

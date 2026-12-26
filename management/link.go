@@ -292,12 +292,15 @@ type JoinCodeReply struct {
 	Join string   `json:"join"`
 }
 
+const RenewalChoices = "If another computer took over, run pluxy home move <join code>. Only if this is the only home, run pluxy home keep."
+
 type DevicesReply struct {
-	Linking  Linking       `json:"linking"`
-	Devices  []Device      `json:"devices"`
-	Requests []LinkRequest `json:"requests"`
-	Codes    []JoinCode    `json:"codes"`
-	Accounts []LentAccount `json:"accounts"`
+	RenewalPause string        `json:"renewal_pause,omitempty"`
+	Linking      Linking       `json:"linking"`
+	Devices      []Device      `json:"devices"`
+	Requests     []LinkRequest `json:"requests"`
+	Codes        []JoinCode    `json:"codes"`
+	Accounts     []LentAccount `json:"accounts"`
 	HomeAddresses
 
 	// SignInsFolder is where this core keeps its sign-ins: a copy of it brings them back with
@@ -550,6 +553,7 @@ type TakeOverRequest struct {
 }
 
 type TakeOverReply struct {
+	RenewalPause   string   `json:"renewal_pause,omitempty"`
 	Accounts       []string `json:"accounts"`
 	MovesCancelled []string `json:"moves_cancelled,omitempty"`
 	Unlinked       bool     `json:"unlinked"`

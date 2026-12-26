@@ -42,6 +42,10 @@ import { type DevicesView, useDevices, useSiblings, useTraffic } from "./useComp
 
 const t = strings("devices", {
   title: "Devices",
+  moveToNew: "Use the new home",
+  keepHome: "Keep this home",
+  keepQuestion:
+    "Is this the only home? If another computer is renewing these sign-ins, continuing here can sign you out on both.",
   intro:
     "Your home keeps the sign-ins and lends them to your other computers. Each computer sends its requests straight to the providers.",
   how: "How it works",
@@ -216,6 +220,26 @@ export function DevicesPage() {
           </div>
         ) : (
           <>
+            {!linked && view.devices.renewal_pause && (
+              <section class="devices-away" role="alert">
+                <div class="devices-away-text">
+                  <h2>
+                    {p.text(
+                      view.devices.renewal_pause,
+                      view.devices.devices.map((d) => d.name),
+                    )}
+                  </h2>
+                </div>
+                <div class="actions">
+                  <Button variant="primary" onClick={() => setFlow("move")}>
+                    {t("moveToNew")}
+                  </Button>
+                  <ConfirmButton question={t("keepQuestion")} onConfirm={() => opening.run(api.keepHome)}>
+                    {t("keepHome")}
+                  </ConfirmButton>
+                </div>
+              </section>
+            )}
             {view.link.ended && view.link.state === "none" && !isHome(view.devices) && (
               <EndedNotice ended={view.link.ended} />
             )}

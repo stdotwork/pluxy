@@ -502,7 +502,10 @@ on that computer, choose **Make this pluxy your home**, then:
 - **It is gone, and I have no copy:** pluxy unlinks, and **Devices** lists the accounts to sign in to
   again.
 
-Both then show a join code for your other computers.
+Restore the backup on just one computer. If the old home cannot answer, the new one waits for
+you to choose **Keep this home** (`pluxy home keep`) before renewing the restored sign-ins.
+Keep the old one off until you have updated pluxy there. Once you have chosen a home, use its
+join code on the other computers.
 
 To have a copy ready, open **Move, back up or restore** in **Devices** on your home: **Keep a copy of the sign-ins** shows the folder to
 copy (`credentials` beside its config, unless `credentials_dir` says otherwise). Whoever has the copy
@@ -517,10 +520,26 @@ can use your accounts.
 | It was off while your home moved | That your old home unlinked it, once it is back on | Paste your new home's join code |
 | Your home is gone and another took its place | **Cannot reach** your old home | Paste your new home's join code there, then **Switch to your new home** |
 
-If a home that was gone comes back after another took its place, both hold the same sign-ins, and a
-provider can sign an account out when both renew it. On the old home, choose **Move the home** and paste
-the new home's join code (`pluxy home move <code>`) before you use it again: the new home keeps the newer
-sign-in of each account, and the old one becomes one of its computers.
+## When the old home comes back
+
+A linked computer that takes over tells the old home to stop renewing sign-ins. If the old home is
+off, the new one keeps trying after you confirm the choice. You can still use an access token that
+works while renewals are paused.
+
+After a restart, the old home waits for the computers that had access to all its accounts to check
+in. It also asks if one has been out of touch for 15 minutes or its clock looks wrong. A computer
+with a restored backup and no such devices asks again after a restart. Check **Devices** or
+`pluxy status` on the computer that paused.
+
+- **Use the new home** if another computer took over. Paste its join code here
+  (`pluxy home move <code>`). The new home keeps the more recent sign-in and lends it back.
+- **Keep this home** (`pluxy home keep`) only if this is the one computer that should renew these
+  sign-ins. Make sure any other copy stays stopped. Two disconnected copies cannot check each
+  other's choice, and renewing on both can sign you out.
+
+Update both computers before restoring. An older version may be unable to pause, or leave the home
+without saying whether it took over. In that case pluxy may ask you to confirm the home even after
+an ordinary unlink.
 
 Settings, client keys, usage and [which accounts each device gets](#choose-what-a-device-gets) do not
 move with your home. Your new home keeps its own, and lends every device every account until you choose
