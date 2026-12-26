@@ -260,7 +260,7 @@ func TestFindHomesSaysWhyNothingWasLookedAt(t *testing.T) {
 		says    []string
 	}{
 		{"Tailscale not installed", tailscaletest.State{}, "/nonexistent/tailscale", mgmt.HomesNoNetwork, []string{"Tailscale does not work here", "to fix: set PLUXY_TAILSCALE"}},
-		{"no other machine online", tailscaletest.State{Status: tailscaletest.Running("device", "tail.example", false).WithPeer("server", "linux", false, "100.64.0.9")}, "", mgmt.HomesNoMachines, []string{"no other machine is online on Tailscale", "give the home's address"}},
+		{"no other machine online", tailscaletest.State{Status: tailscaletest.Running("device", "tail.example", false).WithPeer("server", "linux", false, "100.64.0.9")}, "", mgmt.HomesNoMachines, []string{"no other machine is online on Tailscale", "give your home's address"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dev := startNetworkCore(t, tc.st, tc.program)
