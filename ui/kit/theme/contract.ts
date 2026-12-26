@@ -947,7 +947,6 @@ export const PARTS = [
   "group",
   "group-row",
   "skeleton",
-  "header-more",
   "tabbar",
   "tabbar-more",
   "nav-sheet",

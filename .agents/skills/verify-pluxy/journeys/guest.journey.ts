@@ -9,10 +9,8 @@ export default async function (j: Journey) {
   const dialog = page.getByRole("dialog", { name: "Guest access" });
   const create = dialog.getByRole("button", { name: "Create guest key" });
   await step("choose", async () => {
-    const more = page.getByRole("button", { name: "More actions" });
     await expect(page.getByRole("heading", { name: "Devices", exact: true })).toBeVisible();
     await page.getByText("Guest access", { exact: true }).first().waitFor({ state: "attached" });
-    if (await more.isVisible()) await more.click({ timeout: 5000 });
     await guest.click({ timeout: 5000 });
     await dialog.getByLabel("Guest name").fill("Sam");
     await expect(create).toBeDisabled();

@@ -420,6 +420,13 @@ test("a narrow window shows the sidebar as a rail of icons and a phone a tab bar
   await expect(nav(page).getByRole("button", { name: "More", exact: true })).toBeFocused();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
 
+  await goTo(page, "Requests");
+  await expect(pageTitle(page)).toBeFocused();
+  await more.press("Enter");
+  await sheet.getByRole("link", { name: "Requests", exact: true }).press("Enter");
+  await expect(sheet).toHaveCount(0);
+  await expect(more).toBeFocused();
+
   await goTo(page, "About");
   await expect(page).toHaveURL(/#\/settings\/about$/);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);

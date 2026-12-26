@@ -345,6 +345,27 @@
     transition: color var(--t);
   }
 
+  .sb-hint::after {
+    content: attr(data-hint);
+  }
+
+  .sb-hint {
+    display: none;
+    white-space: nowrap;
+    font-size: var(--px-font-size-small);
+    color: var(--px-color-nav-muted);
+  }
+
+  .shell[data-frame="sidebar"] .sb-row:focus-visible .sb-hint {
+    display: inline;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .shell[data-frame="sidebar"] .sb-row:hover .sb-hint {
+      display: inline;
+    }
+  }
+
   .sb-glyph {
     display: inline-grid;
     flex: none;
@@ -397,7 +418,7 @@
 
   .sb-row[aria-current="page"] > .icon,
   .sm-link[aria-current="page"] > .icon {
-    color: var(--px-color-nav-text);
+    color: var(--px-tone-info-text);
   }
 
   .sb-row[aria-current="page"] > .sb-glyph {
@@ -479,6 +500,7 @@
   }
 
   .sb-keys kbd,
+  .page-refresh .b-button::after,
   .command kbd,
   .shortcuts kbd {
     display: inline-flex;
@@ -496,6 +518,12 @@
     font-weight: var(--px-font-weight-medium);
     line-height: 1;
     white-space: nowrap;
+  }
+
+  @media (min-width: 1100px) and (hover: hover) and (pointer: fine) {
+    .page-refresh .b-button::after {
+      content: attr(aria-keyshortcuts);
+    }
   }
 
   .sb-group {
@@ -987,6 +1015,7 @@
     gap: calc(var(--s) * 1.5);
   }
 
+  .b-header-end:empty,
   .b-header-controls:empty,
   .frame-actions:empty,
   .b-header-action:has(> .frame-actions:empty) {
@@ -1031,13 +1060,21 @@
       color var(--t);
   }
 
-  .strip-button:hover {
-    background: var(--px-color-surface-raised);
-    color: var(--px-color-text);
+  .privacy[aria-pressed="true"] {
+    background: var(--px-tone-info-surface);
+    color: var(--px-tone-info-text);
+    font-weight: var(--px-font-weight-medium);
   }
 
-  .privacy[aria-pressed="true"] {
-    color: var(--px-color-accent-text);
+  .privacy:focus-visible {
+    outline: 2px solid var(--px-color-focus);
+    outline-offset: 1px;
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .privacy:hover {
+      box-shadow: inset 0 0 0 1px currentColor;
+    }
   }
 
   .main {
@@ -1747,7 +1784,8 @@
   }
 
   .tabbar-item:is([aria-current="page"], [data-current]) .tabbar-icon {
-    background: color-mix(in srgb, var(--px-color-nav-text) 9%, transparent);
+    background: var(--px-tone-info-surface);
+    color: var(--px-tone-info-text);
   }
 
   .tabbar-item:active .tabbar-icon {
@@ -1831,14 +1869,17 @@
     padding-inline-end: 40px;
   }
 
-  .nav-sheet-close,
-  .frame-more {
+  .nav-sheet .sb-row {
+    min-height: 44px;
+  }
+
+  .nav-sheet-close {
     display: inline-flex;
     flex: none;
     align-items: center;
     justify-content: center;
-    width: 32px;
-    height: 32px;
+    width: 44px;
+    height: 44px;
     padding: 0;
     border: 0;
     border-radius: var(--px-shape-radius);
@@ -1848,28 +1889,24 @@
     transition:
       background var(--t),
       color var(--t);
-  }
-
-  .nav-sheet-close {
     position: absolute;
     top: calc(env(safe-area-inset-top, 0px) + var(--s) * 2);
     inset-inline-end: calc(var(--s) * 2);
   }
 
-  :is(.nav-sheet-close, .frame-more):hover,
-  .frame-more[aria-expanded="true"] {
+  .nav-sheet-close:hover {
     background: var(--px-color-nav-hover);
     color: var(--px-color-text);
   }
 
-  :is(.nav-sheet-close, .frame-more):focus-visible {
+  .nav-sheet-close:focus-visible {
     outline: 2px solid var(--px-color-focus);
     outline-offset: -2px;
   }
 
   @media (max-width: 639.98px) {
     .frame-body > .b-header {
-      gap: calc(var(--s) * 2);
+      gap: calc(var(--s) * 2) calc(var(--s) * 1.5);
     }
 
     .frame-body[data-controls] > .b-header {
@@ -1879,75 +1916,67 @@
 
     .frame-body > .b-header .b-header-left {
       flex: 1 1 0;
-      min-width: 6.75rem;
     }
 
     .frame-body > .b-header .b-header-right {
-      flex: 0 1 auto;
-      flex-wrap: nowrap;
-      gap: calc(var(--s) * 1);
-      min-width: 0;
-      max-width: calc(100% - 6.75rem - var(--s) * 2);
+      display: contents;
     }
 
-    .frame-body > .b-header .b-header-action {
-      position: relative;
-      display: inline-flex;
-      align-items: center;
-      gap: calc(var(--s) * 1);
-      min-width: 0;
-    }
-
-    .b-header-action:not(:has(.frame-actions > :not([data-icon-only], .frame-keep))) .frame-more {
+    .b-header .b-header-icon {
       display: none;
     }
 
-    .frame-actions:not([data-open]) {
-      flex-wrap: nowrap;
+    .frame-body > .b-header[data-crumbs] .b-header-action,
+    .b-header-action:has(.frame-actions > :nth-child(2)) {
+      order: 1;
+      flex-basis: 100%;
     }
 
-    .frame-actions:not([data-open]) > :not([data-icon-only], .frame-keep) {
-      display: none;
+    .b-header .frame-actions .b-button,
+    .b-header .privacy {
+      min-height: 44px;
     }
 
-    .frame-more {
-      width: 44px;
-      height: 44px;
+    .b-header .privacy {
+      padding-inline: var(--s);
+      gap: var(--s);
+    }
+  }
+
+  /* Compact a single action only when its label would crowd out the page title. */
+  @media (max-width: 519.98px) {
+    :root[data-privacy="on"] .b-header {
+      --compact-action: 44px;
+      --action-label: absolute;
+      --action-clip: inset(50%);
     }
 
-    .frame-actions[data-open] {
-      position: absolute;
-      top: calc(100% + var(--s) * 1.5);
-      inset-inline-end: 0;
-      z-index: 30;
-      flex-direction: column;
-      flex-wrap: nowrap;
-      align-items: stretch;
-      gap: 2px;
-      width: max-content;
-      min-width: 208px;
-      max-width: calc(100vw - var(--s) * 8);
-      padding: calc(var(--s) * 1.5);
-      border-radius: var(--px-shape-radius-card);
-      box-shadow: var(--px-shadow-overlay);
+    .b-header:not([data-crumbs]) .frame-actions > :only-child .b-button:has(.icon) {
+      width: var(--compact-action, auto);
     }
 
-    .frame-actions[data-open] > * {
+    .b-header:not([data-crumbs]) .frame-actions > :only-child .b-button .icon + .b-button-text {
+      position: var(--action-label, static);
       max-width: 100%;
+      clip-path: var(--action-clip, none);
+    }
+  }
+
+  @media (max-width: 389.98px) {
+    .b-header {
+      --compact-action: 44px;
+      --action-label: absolute;
+      --action-clip: inset(50%);
     }
 
-    .frame-actions[data-open] :is(.b-button, .btn, a.b-button) {
-      width: 100%;
-      justify-content: flex-start;
+    .b-header .privacy {
+      width: 52px;
+      white-space: normal;
+      line-height: 16px;
     }
 
-    .frame-actions[data-open] > .b-button[data-icon-only] {
-      gap: calc(var(--s) * 1.5);
-      padding-inline: calc(var(--s) * 2.5);
-    }
-
-    .frame-actions[data-open] > .b-button[data-icon-only]::after {
-      content: attr(aria-label);
+    .b-header .privacy .icon {
+      display: none;
     }
   }
 
