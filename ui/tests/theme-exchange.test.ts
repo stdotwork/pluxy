@@ -189,10 +189,10 @@ describe("export", () => {
 
   test("the default theme's colours are the literal values of its tokens", () => {
     const file = exportTheme(read(builtIns.find((b) => b.id === "pluxy/default")));
-    expectSameColour(file.colors.canvas, "#f9f9fa");
-    expectSameColour(file.colors.text, "#18181b");
-    expectSameColour(file.variants?.dark?.canvas, "#0f0f12");
-    expectSameColour(file.colors.muted, "rgb(24 24 27 / 0.07)");
+    expectSameColour(file.colors.canvas, "#fbfaf7");
+    expectSameColour(file.colors.text, "#191816");
+    expectSameColour(file.variants?.dark?.canvas, "#181716");
+    expectSameColour(file.colors.muted, "rgb(25 24 22 / 0.07)");
   });
 
   test("a T3 Code theme keeps its own colours through an export", () => {

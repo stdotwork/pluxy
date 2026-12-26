@@ -1,6 +1,6 @@
 import { type ComponentChildren, createContext } from "preact";
 import { useContext } from "preact/hooks";
-import { BrandMark } from "./brand";
+import { BrandLockup } from "./brand";
 import { strings } from "./strings";
 
 const t = strings("focus", {
@@ -14,8 +14,7 @@ export const FocusBarContext = createContext<ComponentChildren>(null);
 export function FocusBrand() {
   return (
     <span class="focus-brand" data-part="focus-brand">
-      <BrandMark />
-      <span>pluxy</span>
+      <BrandLockup label="pluxy" />
     </span>
   );
 }

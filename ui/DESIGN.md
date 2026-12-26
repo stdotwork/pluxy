@@ -69,20 +69,20 @@ the terms mean, with themes controlling as much of the look as possible.
     events, "Paused" while it holds still on purpose, or "Updated 2m ago" when it does neither or has
     lost its connection. Its tooltip says why and when the page was last read. Never show an age on a
     page that is live.
-16. **Colour is for information.** The page is neutral; the one accent marks the main action; green,
-    amber and red appear only on a state: serving, waiting, needs you. Provider colour lives in the
-    provider mark only.
+16. **Colour is for information.** The default theme uses gold for the current place in navigation
+    and blue for actions. On the page, green means serving, amber means waiting and red means
+    something needs you. Provider colour lives in the provider mark only.
 
 ## Scales
 
 Use these values only. They live as tokens in `kit/theme/contract.ts`; themes change the values,
 pages use the names.
 
-- **Type:** 12 (meta: times, counts, captions), 13 (secondary text, table cells, nav), 14 (body, row
-  titles), 15 semibold (section titles), 20 semibold (the page's title, `font.size-page`), 24 semibold tabular
-  (key figures). One thing on a page is the largest: its title, then its key figures. Weights 400, 500
-  for row titles and labels, 600 for titles and figures. Numbers are always `tabular-nums`; mono only
-  for model IDs, keys, paths and code.
+- **Type:** 12 (meta: times, counts, captions), 13 (secondary text, table cells), 14 (body, sidebar
+  links, row titles), 15 semibold (section titles), 20 semibold (the page's title, `font.size-page`),
+  24 semibold tabular (key figures). One thing on a page is the largest: its title, then its key
+  figures. Weights 400, 500 for row titles and labels, 600 for titles and figures. Numbers are always
+  `tabular-nums`. Use mono only for model IDs, keys, paths and code.
 - **Space:** 4, 8, 12, 16, 24, 32, 48. Inside a row 8–12; between rows a hairline, no gap; between
   sections 24 (32 on wide pages); page padding 24 (16 on phones).
 - **Depth:** three steps, in light and dark: the window (`color.chrome`), the page (`color.bg`), the card

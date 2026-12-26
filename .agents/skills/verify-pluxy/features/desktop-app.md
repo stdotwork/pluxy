@@ -44,8 +44,8 @@ Run A, `pv up`, is the upstream.
 4. **Send a request** with `curl` to the app's core. Its client key is `client_keys[0]` in
    `<build>/home/.local/share/dev.pluxy.desktop.local/core/config.json`. The answer has
    `X-Pluxy-Provider: pluxy/openai-compatible`, and Requests lists it.
-5. **Another core.** The switcher beside the brand, then "Where pluxy runs": connect to a second run's
-   core by its address. The app asks for the management key in a window of its own.
+5. **Another core.** Open the switcher at the top of the sidebar, then "Where pluxy runs". Connect
+   to a second run's core by its address. The app asks for the management key in a window of its own.
 6. **Add-ons.** Connect a coding tool on Tools. The add-ons in the build read "Comes with pluxy".
 
 To test what Setup finds, put stand-in tools in a folder at the front of `PATH` before

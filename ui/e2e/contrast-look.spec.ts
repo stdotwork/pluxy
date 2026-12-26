@@ -136,9 +136,9 @@ for (const theme of THEMES) {
       await addSamples(page);
       const parts = page.locator(
         [
-          '[data-part="nav-item"] .nav-label',
-          ".status-text b",
-          ".status-text span",
+          '[data-part="nav-item"] .sb-label',
+          ".sb-status-text b",
+          ".sb-status-text span",
           '[data-part="page-title"]',
           "#look-samples .notice",
           "#look-samples thead th",

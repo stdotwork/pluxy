@@ -14,8 +14,8 @@ command palette and the keyboard shortcuts.
 Check by hand at 390 px: the section picker in Settings opens with Enter, Escape closes it and returns
 focus to it, and choosing a section moves focus to that section's heading.
 
-In the app, also check the switcher beside the brand: the address, restarting pluxy, and where pluxy
-runs ([desktop app](desktop-app.md)).
+In the app, open the switcher at the top of the sidebar. Check the address, restarting pluxy and
+where pluxy runs ([desktop app](desktop-app.md)).
 
 For **Access**, run `pv cli access -- network setup --print` and open the link locally.
 Check **My phone** and **Another computer** with **Tailscale** missing. On an isolated

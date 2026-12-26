@@ -87,6 +87,11 @@ for (const theme of THEMES) {
       await expect(page.locator('[data-part="home-status"][data-verdict="nothing-serving"]')).toBeVisible();
       await expect(page.locator('[data-part="home-requests"]')).toBeVisible();
       await expect(page.locator('[data-part="home-quota"]')).toBeVisible();
+      if (theme === "") {
+        const badge = page.locator('[data-part="nav-badge"]');
+        await expect(badge).toBeVisible();
+        expect((await measureContrast(badge))[0]?.ratio).toBeGreaterThanOrEqual(AA);
+      }
       const parts = page.locator(
         [
           '[data-part="home-status"] .notice',
@@ -154,7 +159,7 @@ for (const theme of THEMES) {
         const pages = await page
           .locator(".theme-sample .ts-page")
           .evaluateAll((elements) => elements.map((el) => getComputedStyle(el).backgroundColor));
-        expect(pages[0]).toBe(appearance === "light" ? "rgb(249, 249, 250)" : "rgb(15, 15, 18)");
+        expect(pages[0]).toBe(appearance === "light" ? "rgb(251, 250, 247)" : "rgb(24, 23, 22)");
         expect(new Set(pages).size).toBe(5);
       } finally {
         await core.mgmt("DELETE", "/themes/me/broken");
