@@ -11,6 +11,7 @@ import (
 	"github.com/stdotwork/pluxy/sdk/format/internal/models"
 	"github.com/stdotwork/pluxy/sdk/format/internal/rawjson"
 	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 var budgets = map[string]int{
@@ -101,6 +102,14 @@ func ThinkingOf(model string) (levels []string, minBudget, maxBudget int, zero, 
 		levels = []string{"minimal", "low", "medium", "high"}
 	}
 	return levels, 0, 0, false, true
+}
+
+func Capabilities(model string) *protocol.ModelCapabilities {
+	levels, _, _, _, ok := ThinkingOf(model)
+	if !ok || levels == nil || !models.GeminiChat(model) {
+		return nil
+	}
+	return &protocol.ModelCapabilities{Tools: true, StructuredOutput: true, Vision: true, PDF: true, Reasoning: true, ReasoningLevels: levels}
 }
 
 func nearestLevel(want string, levels []string) string {

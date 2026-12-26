@@ -18,6 +18,7 @@ import (
 
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/bounded"
+	"github.com/stdotwork/pluxy/sdk/format/geminigenerate"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
@@ -146,6 +147,13 @@ func generateNotFound(err error, m protocol.Model) error {
 	return err
 }
 
+func listedCapabilities(id string, methods []string) *protocol.ModelCapabilities {
+	if !slices.Contains(methods, "generateContent") {
+		return nil
+	}
+	return geminigenerate.Capabilities(id)
+}
+
 func fetchGeminiModels(ctx context.Context, accountID, baseURL string, cred *protocol.Credential) ([]protocol.Model, bool) {
 	if cred == nil || cred.Kind != protocol.CredentialAPIKey || cred.APIKey == "" {
 		return nil, false
@@ -204,6 +212,7 @@ func fetchGeminiModels(ctx context.Context, accountID, baseURL string, cred *pro
 				InputTokenLimit:     inLimit,
 				OutputTokenLimit:    outLimit,
 				GenerationMethods:   item.SupportedGenerationMethods,
+				Capabilities:        listedCapabilities(id, item.SupportedGenerationMethods),
 			})
 		}
 		return page.NextPageToken, nil
@@ -276,7 +285,7 @@ func fetchVertexModels(ctx context.Context, accountID string, s settings, cred *
 				continue
 			}
 			seen[id] = true
-			m := protocol.Model{ID: id, Name: "models/" + id, OwnedBy: "google"}
+			m := protocol.Model{ID: id, Name: "models/" + id, OwnedBy: "google", Capabilities: geminigenerate.Capabilities(id)}
 			if i := slices.IndexFunc(builtin, func(b protocol.Model) bool { return b.ID == id }); i >= 0 {
 				m = builtin[i]
 			} else if embedding {

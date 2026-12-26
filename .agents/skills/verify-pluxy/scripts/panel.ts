@@ -71,7 +71,7 @@ const note = (line: string) => {
   console.log(`panel ${name}: ${line}`);
 };
 
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, executablePath: process.env.PV_CHROMIUM });
 const context = await browser.newContext({ viewport: { width, height: 800 }, colorScheme });
 const page = await context.newPage();
 page.on("console", (m: { type(): string; text(): string }) => {

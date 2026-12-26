@@ -3,6 +3,7 @@ package geminigenerate
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -381,5 +382,21 @@ func TestApplySummary(t *testing.T) {
 				t.Errorf("thinkingConfig = %s, want %s", got.GenerationConfig.ThinkingConfig, c.wantTC)
 			}
 		})
+	}
+}
+
+func TestCapabilities(t *testing.T) {
+	for model, want := range map[string]string{
+		"gemini-radon":                   "low medium high",
+		"gemini-helium":                  "minimal low medium high xhigh",
+		"gemini-2.5-pro":                 "",
+		"gemini-3.1-flash-image-preview": "",
+		"gemini-transcribe-1":            "",
+		"text-embedding-004":             "",
+	} {
+		c := Capabilities(model)
+		if (c != nil) != (want != "") || c != nil && (!c.Tools || !c.Reasoning || strings.Join(c.ReasoningLevels, " ") != want) {
+			t.Errorf("Capabilities(%q) = %+v, want levels %q", model, c, want)
+		}
 	}
 }
