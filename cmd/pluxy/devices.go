@@ -45,16 +45,16 @@ func init() {
 	commandExamples["link"] = []example{
 		{"pluxy link", "look for homes on the machines your networks see, such as your tailnet, and offer to link to one"},
 		{"pluxy link http://192.168.1.20:7589", "ask the pluxy at that address to be this computer's home, and wait for the answer; on a computer linked already, the address its home moved to"},
-		{"pluxy link pxj_...", "link with the join code pluxy device add printed on the home"},
+		{"pluxy link pxj_...", "link with the join code pluxy device add printed on your home"},
 		{"pluxy link server-x --no-wait --json", "ask the pluxy at server-x port 7589, print the request as JSON and stop"},
 	}
 	commandExamples["device accounts"] = []example{{"pluxy device accounts laptop work-claude,work-codex", "lend the laptop only these two accounts"}}
-	commandExamples["link status"] = []example{{"pluxy link status", "the home this pluxy is linked to, and whether it is online"}}
-	commandExamples["link providers"] = []example{{"pluxy link providers", "install the providers the home's accounts need and this device lacks"}}
+	commandExamples["link status"] = []example{{"pluxy link status", "your home this pluxy is linked to, and whether it is online"}}
+	commandExamples["link providers"] = []example{{"pluxy link providers", "install the providers your home's accounts need and this device lacks"}}
 	commandExamples["device providers"] = []example{{"pluxy device providers nas", "ask the device named nas to install the providers it lacks"}}
-	commandExamples["unlink"] = []example{{"pluxy unlink", "unlink from the home, or withdraw a request still waiting"}}
-	commandExamples["home move"] = []example{{"pluxy home move pxj_...", "hand the home over to the computer that made the join code"}}
-	commandExamples["home take-over"] = []example{{"pluxy home take-over ./backup/credentials", "make this pluxy the home: unlink from the old one and take the sign-ins in its credentials folder copy"}}
+	commandExamples["unlink"] = []example{{"pluxy unlink", "unlink from your home, or withdraw a request still waiting"}}
+	commandExamples["home move"] = []example{{"pluxy home move pxj_...", "hand your home over to the computer that made the join code"}}
+	commandExamples["home take-over"] = []example{{"pluxy home take-over ./backup/credentials", "make this pluxy your home: unlink from the old one and take the sign-ins in its credentials folder copy"}}
 	for _, words := range []string{"device approve", "device decline", "device show", "device rename", "device remove", "device accounts", "device providers"} {
 		listingSteps[words] = listingStep{status: http.StatusNotFound, next: "pluxy device list shows the devices and the link requests"}
 	}
@@ -112,11 +112,11 @@ func deviceCommands() []command {
 			summary: "unlink a device, named by its name or ID: its link token stops working, and a device online is told at once",
 			run:     runDevicesRemove},
 		{words: "link", args: []string{"home"}, optional: true, routes: []string{"GET /link/homes", "POST /link", "GET /link", "DELETE /link/requests/{match}", "DELETE /link"},
-			summary: "link this pluxy to your home, the pluxy at the address given (http://host:port, https://host, or host[:port] for http on port 7589), or with no address one found on the machines your networks see: prints a match phrase to approve on the home, then waits until it is answered. A join code made on the home, or - to read one from standard input, links at once. On a pluxy linked already, the new address of its home: the link stays",
+			summary: "link this pluxy to your home, the pluxy at the address given (http://host:port, https://host, or host[:port] for http on port 7589), or with no address one found on the machines your networks see: prints a match phrase to approve on your home, then waits until it is answered. A join code made on your home, or - to read one from standard input, links at once. On a pluxy linked already, the new address of its home: the link stays",
 			flags: func(fs *flag.FlagSet, o *opts) {
-				fs.StringVar(&o.linkName, "name", "", "the name the home shows for this computer (default: its host name)")
-				fs.BoolVar(&o.noWait, "no-wait", false, "print the match phrase and stop (exit 7), leaving the request to be answered on the home; pluxy link status shows the result")
-				fs.StringVar(&o.moveAccounts, "move-accounts", "", "which accounts already here go to the home: all, none or IDs (id,id), also on a pluxy linked already; without it you are asked on a terminal as you link, and elsewhere they stay here")
+				fs.StringVar(&o.linkName, "name", "", "the name your home shows for this computer (default: its host name)")
+				fs.BoolVar(&o.noWait, "no-wait", false, "print the match phrase and stop (exit 7), leaving the request to be answered on your home; pluxy link status shows the result")
+				fs.StringVar(&o.moveAccounts, "move-accounts", "", "which accounts already here go to your home: all, none or IDs (id,id), also on a pluxy linked already; without it you are asked on a terminal as you link, and elsewhere they stay here")
 			},
 			run: runLink},
 		{words: "link status", routes: []string{"GET /link"}, summary: "whether this pluxy is linked to a home, and its connection to it",
@@ -131,12 +131,12 @@ func deviceCommands() []command {
 			},
 			run: runLinkProviders},
 		{words: "home move", args: []string{"code"}, routes: []string{"POST /home/move"},
-			summary: "move the home to the computer whose join code this is: it takes the sign-ins, and this home's devices link there with the same code",
+			summary: "move your home to the computer whose join code this is: it takes the sign-ins, and this home's devices link there with the same code",
 			run:     runHomeMove},
 		{words: "home take-over", args: []string{"backup"}, routes: []string{"POST /home/take-over"},
-			summary: "make this pluxy the home after its old home is gone for good: unlink from the old home, and take the sign-ins in the backup folder (a copy of the old home's credentials folder) as this pluxy's own; then other devices run pluxy unlink and pluxy link to this pluxy",
+			summary: "make this pluxy your home after its old home is gone for good: unlink from your old home, and take the sign-ins in the backup folder (a copy of your old home's credentials folder) as this pluxy's own; then other devices run pluxy unlink and pluxy link to this pluxy",
 			run:     runHomeTakeOver},
-		{words: "unlink", routes: []string{"DELETE /link"}, summary: "unlink this pluxy from its home, or withdraw a link request still waiting; the home is told when it can be reached",
+		{words: "unlink", routes: []string{"DELETE /link"}, summary: "unlink this pluxy from its home, or withdraw a link request still waiting; your home is told when it can be reached",
 			run: func(x *invocation) error {
 				var r management.UnlinkReply
 				return x.call(http.MethodDelete, "/link", nil, nil, &r, func() {
@@ -146,7 +146,7 @@ func deviceCommands() []command {
 					}
 					x.printf("unlinked from %s\n", x.cell(r.Ended.Home.Name))
 					if !r.HomeTold {
-						x.eprintf("the home could not be reached, so it still lists this computer: remove it there with pluxy device remove %s\n", x.errCell(r.Name))
+						x.eprintf("your home could not be reached, so it still lists this computer: remove it there with pluxy device remove %s\n", x.errCell(r.Name))
 					}
 				})
 			}},
@@ -332,7 +332,7 @@ func addressKindName(kind string) string {
 	case management.AddressTailnet:
 		return "tailnet"
 	case management.AddressHome:
-		return "home network"
+		return "local network"
 	}
 	return "other network"
 }
@@ -343,9 +343,9 @@ func noAddressWarning(why string, note *management.NetworkProblem) string {
 		return "this pluxy listens only on this computer, so no other computer can reach it, and no device can link"
 	case management.WhyNeedsHTTPS:
 		if note != nil {
-			return "this pluxy's addresses are on no home network, so a device links to them over plain http only through a network that encrypts them. " + note.Message
+			return "this pluxy's addresses are on no local network, so a device links to them over plain http only through a network that encrypts them. " + note.Message
 		}
-		return "this pluxy's addresses are on no home network or tailnet, and a device links to those over plain http only when they are: serve https (Settings, Network, Use HTTPS in the panel) so the addresses are https ones"
+		return "this pluxy's addresses are on no local network or tailnet, and a device links to those over plain http only when they are: serve https (Settings, Network, Use HTTPS in the panel) so the addresses are https ones"
 	}
 	return "this computer has no network address a device could reach this pluxy at, so no device can link"
 }
@@ -599,7 +599,7 @@ func runDeviceShow(x *invocation) error {
 			}
 			from := "this device"
 			if a.Source == "home" {
-				from = "the home"
+				from = "your home"
 			}
 			rows = append(rows, []string{x.cell(a.ID), x.cell(a.Name), dash(x.cell(a.Extension)), from, x.cell(st), dash(x.cell(a.Reason))})
 		}
@@ -871,20 +871,20 @@ func linkTo(x *invocation, address string) error {
 		return x.settleAccounts(s, body)
 	}
 	if s.State == management.LinkWaiting {
-		home := "the home"
+		home := "your home"
 		if s.Home != nil {
 			home = fmt.Sprintf("%s (%s)", x.errCell(s.Home.Name), s.Home.Address)
 		}
 		x.eprintf("asked %s to link this pluxy\n", home)
 		x.eprintf("match phrase: %s\n", s.Match)
-		x.eprintf("on the home, check that it shows the same phrase, then run: pluxy device approve %s\n", s.Match)
+		x.eprintf("on your home, check that it shows the same phrase, then run: pluxy device approve %s\n", s.Match)
 		if x.opts.noWait {
 			if x.json {
 				if err := x.writeBody(body); err != nil {
 					return err
 				}
 			}
-			return waitingError{"waiting for the home to answer the link request: pluxy link status shows the result"}
+			return waitingError{"waiting for your home to answer the link request: pluxy link status shows the result"}
 		}
 	}
 	if s.State == management.LinkWaiting {
@@ -982,8 +982,8 @@ func printLinkStatus(x *invocation, s management.LinkStatus) {
 			case a.Address != "":
 				with = "to " + x.cell(a.Address)
 			}
-			x.printf("linking %s now, since %s: the home has not answered yet\n", with, a.StartedAt.Local().Format(time.DateTime))
-			x.printf("this cannot be cancelled until the home answers or pluxy stops waiting for it; run pluxy link status again for the result\n")
+			x.printf("linking %s now, since %s: your home has not answered yet\n", with, a.StartedAt.Local().Format(time.DateTime))
+			x.printf("this cannot be cancelled until your home answers or pluxy stops waiting for it; run pluxy link status again for the result\n")
 			break
 		}
 		x.printf("not linked to a home\n")
@@ -991,7 +991,7 @@ func printLinkStatus(x *invocation, s management.LinkStatus) {
 			x.printf("the last try to link failed at %s: %s\n", a.EndedAt.Local().Format(time.DateTime), x.cell(a.Error))
 		}
 		if e := s.Ended; e != nil {
-			home := "the home"
+			home := "your home"
 			if e.Home != nil && e.Home.Name != "" {
 				home = x.cell(e.Home.Name)
 			}
@@ -1014,7 +1014,7 @@ func homeAddressLine(x *invocation, a management.LinkAddress) string {
 	line := x.cell(a.URL)
 	switch a.Kind {
 	case management.AddressHome:
-		line += " (home network)"
+		line += " (local network)"
 	case management.AddressTailnet:
 		line += " (Tailscale)"
 	}
@@ -1030,9 +1030,9 @@ func homeAddressLine(x *invocation, a management.LinkAddress) string {
 func runHomeMove(x *invocation) error {
 	var r management.MoveHomeReply
 	return x.call(http.MethodPost, "/home/move", nil, management.MoveHomeRequest{Join: x.args[0]}, &r, func() {
-		x.printf("the home is %s now, and this pluxy is linked to it\n", x.cell(r.Home.Name))
+		x.printf("your home is %s now, and this pluxy is linked to it\n", x.cell(r.Home.Name))
 		if !r.SignInsTravel {
-			x.printf("this pluxy reaches it only without encryption, so its sign-ins stay here: sign in on the new home, or link through Tailscale and run pluxy link --move-accounts all\n")
+			x.printf("this pluxy reaches it only without encryption, so its sign-ins stay here: sign in on your new home, or link through Tailscale and run pluxy link --move-accounts all\n")
 		} else if len(r.SignIns) > 0 {
 			x.printf("sign-ins on their way to it: %s; pluxy link status shows any that stay\n", strings.Join(r.SignIns, ", "))
 		}
@@ -1051,14 +1051,14 @@ func runHomeTakeOver(x *invocation) error {
 	return x.call(http.MethodPost, "/home/take-over", nil, management.TakeOverRequest{Accounts: accounts}, &r, func() {
 		if r.Unlinked {
 			if r.HomeTold {
-				x.printf("unlinked from the old home\n")
+				x.printf("unlinked from your old home\n")
 			} else {
-				x.printf("unlinked from the old home, which could not be told\n")
+				x.printf("unlinked from your old home, which could not be told\n")
 			}
 		}
 		x.printf("this pluxy is now a home, with %d sign-ins: %s\n", len(r.Accounts), strings.Join(r.Accounts, ", "))
 		if len(r.MovesCancelled) > 0 {
-			x.printf("moves to the old home cancelled, as the backup has no working copy from them: %s; this pluxy keeps and refreshes them\n", strings.Join(r.MovesCancelled, ", "))
+			x.printf("moves to your old home cancelled, as the backup has no working copy from them: %s; this pluxy keeps and refreshes them\n", strings.Join(r.MovesCancelled, ", "))
 		}
 		x.printf("other devices: run pluxy unlink, then pluxy link to this pluxy's address\n")
 	})
@@ -1074,7 +1074,7 @@ func readBackupAccounts(dir string) ([]json.RawMessage, error) {
 	if err != nil {
 		return nil, fmt.Errorf("the backup folder cannot be read: %w", err)
 	}
-	tooLarge := fmt.Errorf("the account records in %s total more than %d bytes, the most pluxy takes in one request: check that this is a copy of the home's credentials folder", dir, respond.MaxBody)
+	tooLarge := fmt.Errorf("the account records in %s total more than %d bytes, the most pluxy takes in one request: check that this is a copy of your home's credentials folder", dir, respond.MaxBody)
 	var out []json.RawMessage
 	left := int64(respond.MaxBody)
 	for _, e := range entries {

@@ -11,7 +11,7 @@ against a running core. Guides: [extensions](../../../../docs/user/extensions.md
 | `pv up` | `extensions-live`: the list and the sidebar follow changes made in the CLI and the API, without a reload |
 | `pv up -store -pieces` | `extensions-store`: search, try, keep, consent, settings, update, roll back, remove, and adding from a folder, a git link and a file |
 | `pv up -store -pieces` | `extensions-look`: a screenshot of each page, changing nothing |
-| `pv up -pieces` | `pieces`: cards on Home and on an extension's page, live updates, removing and installing |
+| `pv up -pieces` | `pieces`: cards on Overview and on an extension's page, live updates, removing and installing |
 | `pv up` | `pieces-slots`: what each place for pieces shows |
 | `pv build --bundled --unstamped`, `pv up-bare` with an account | `pieces-consent`: installing an unverified suggestion asks first |
 | `pv up -commands` | `commands`: finding, running and stopping a command from the palette |

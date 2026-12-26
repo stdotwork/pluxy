@@ -103,7 +103,7 @@ for (const { way, viewport, keyboard } of ways) {
     test(`${way}: Home says Claude is failing, and another model answers until it recovers`, async ({
       page,
     }) => {
-      await goTo(page, "Home");
+      await goTo(page, "Overview");
       const line = page.locator('[data-part="home-outage"]');
       expect(await ask("gpt-demo-mini")).toBe(200);
       await expect(line).toHaveCount(0);
@@ -154,7 +154,7 @@ for (const { way, viewport, keyboard } of ways) {
       const line = page.locator('[data-part="home-broken-tool"]');
       try {
         writeFileSync(file, good.replace("{", "{,"));
-        await goTo(page, "Home");
+        await goTo(page, "Overview");
         await page.reload();
         await expect(line).toContainText("can't read its settings file");
         await expect(line).toBeInViewport();

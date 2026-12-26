@@ -160,13 +160,13 @@ test("no page of a linked device names its home or itself while names are hidden
   );
 
   await page.locator('[data-part="view-switch"]').click();
-  await expect(page.locator('[data-part="view-home"]')).toHaveText("Home · Ma***er");
+  await expect(page.locator('[data-part="view-home"]')).toHaveText("Your home, Ma***er");
   await expect(page.locator('[data-part="view-home"]')).toHaveAttribute("href", `${HOME_AT}/panel/`);
   await expectHidden(page);
   await page.keyboard.press("Escape");
 
   for (const place of [
-    "Home",
+    "Overview",
     "Accounts",
     "Devices",
     "Usage",
@@ -197,7 +197,7 @@ test("no page of a linked device names its home or itself while names are hidden
   await expectHidden(page);
   await open(page, "#/accounts/alpha-2");
   await page.locator('[data-part="account-more"] summary').click();
-  await page.getByRole("button", { name: "Move to home", exact: true }).click();
+  await page.getByRole("button", { name: "Move to your home", exact: true }).click();
   await expect(page.getByRole("dialog")).toContainText("Ma***er takes this");
   await expectHidden(page);
   const packages = (await core.mgmt<{ packages: { id: string }[] }>("GET", "/packages")).body.packages;
@@ -247,7 +247,7 @@ test("a home that is away, asked, or gone stays unnamed while names are hidden",
   for (const why of ["unlinked_by_home", "unlinked", "declined", "expired", "failed"] as const) {
     link = {
       ...none,
-      ended: { why, at: now(), home: homeAt, message: `the home says: ${HOME} is full` },
+      ended: { why, at: now(), home: homeAt, message: `your home says: ${HOME} is full` },
     };
     await seen(/Ma\*\*\*er/);
   }
@@ -280,7 +280,7 @@ test("the form that links to a home names no computer while names are hidden", a
   await start(page);
   await hideNames(page);
   await goTo(page, "Devices");
-  await page.getByRole("button", { name: "Link to a home" }).click();
+  await page.getByRole("button", { name: "Link to your home" }).click();
   await page.locator('[data-part="nearby-home"]').click();
   await expect(page.getByText("Ma***en is not taking link requests now", { exact: false })).toBeVisible();
   await expect(page.getByLabel("Name for this computer")).toHaveAttribute("placeholder", "Ma***op");
@@ -347,7 +347,7 @@ test("a home's pages name no computer while names are hidden, and tell two alike
   await expect(page.locator(".devices-removed .devices-keys a")).toHaveText(["Ma***ey", "ma***ey"]);
   await expectHidden(page);
 
-  await goTo(page, "Home");
+  await goTo(page, "Overview");
   await expect(page.locator('[data-part="home-computer"]').nth(1)).toContainText(/Ma\*\*\*ne · [12]abcde/);
   await expectHidden(page);
 

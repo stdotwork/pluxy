@@ -184,10 +184,10 @@ func TestADeviceKeepsAHomeKeyItsConfigHoldsAndRefusesEditsThatWouldDropIt(t *tes
 		what string
 		edit func(m map[string]any)
 	}{
-		{"removing the device's copy of the home's key", func(m map[string]any) {
+		{"removing the device's copy of your home's key", func(m map[string]any) {
 			m["client_keys"] = []any{"fake-client-key-1"}
 		}},
-		{"relabelling a key only the home has", func(m map[string]any) {
+		{"relabelling a key only your home has", func(m map[string]any) {
 			m["client_key_labels"] = map[string]any{quota.Key.ID: "mine"}
 		}},
 	} {

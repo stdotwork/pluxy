@@ -116,7 +116,7 @@ func TestAccountListAndShowMarkAPendingMove(t *testing.T) {
 		if code := runCLI(args, &out, &errOut, env); code != 0 {
 			t.Fatalf("%v: code=%d err=%q", args, code, errOut.String())
 		}
-		if !strings.Contains(out.String(), "moving to home, refresh paused until the home confirms") {
+		if !strings.Contains(out.String(), "moving to home, refresh paused until your home confirms") {
 			t.Errorf("%v does not mark the pending move:\n%s", args, out.String())
 		}
 	}

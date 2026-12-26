@@ -51,6 +51,9 @@ whichever provider reports it and however the provider words it.
 | Temporary local block after errors (noun) | `cooldown` | `cooling` |
 | The same, as a state | `cooling down` | `cooling` |
 | Clear that block | `Clear cooldown` | |
+| The first page | `Overview` | `Home` |
+| The computer that holds the sign-ins | `your home`, with its name where there is room: `your home, office-pc` | `Home` alone, `the home` |
+| The network a person's computers share | `your local network` | `home network` |
 | Fill a secret input from a file on this computer (a key a person saved in a file) | `Load from file` | |
 | Sign-in action | `Sign in` (owner to confirm) | `Log in`, `Login` |
 

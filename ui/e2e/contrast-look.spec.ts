@@ -23,7 +23,7 @@ async function open(page: Page, theme: string, appearance: (typeof APPEARANCES)[
   await page.emulateMedia({ colorScheme: appearance });
   await openPanel(page, core);
   await signIn(page, core);
-  await goTo(page, "Home");
+  await goTo(page, "Overview");
 }
 
 async function addSamples(page: Page) {

@@ -166,7 +166,7 @@ test("until the account identities load, privacy mode hides text that may name a
   );
 });
 
-test("a refusal that names the home is masked, and the same word elsewhere is not", () => {
+test("a refusal that names your home is masked, and the same word elsewhere is not", () => {
   const refusal = "routing is managed on your home mini while this pluxy is linked to it";
   expect(privacyMasks(true, "mini").text(refusal)).toBe(refusal.replace("home mini", "home ***"));
   expect(privacyMasks(true, "mini").text("gpt-5-mini failed")).toBe("gpt-5-mini failed");

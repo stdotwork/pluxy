@@ -17,7 +17,7 @@ import (
 
 func (c *Core) borrow(home string, raws []json.RawMessage, keep []string) {
 	if len(raws) > link.MaxLentAccounts {
-		log.Printf("error: link: the home sent %d accounts, more than the %d a device takes; none of them were changed", len(raws), link.MaxLentAccounts)
+		log.Printf("error: link: your home sent %d accounts, more than the %d a device takes; none of them were changed", len(raws), link.MaxLentAccounts)
 		return
 	}
 	ahead := c.node.ClockAheadOfHome()
@@ -25,7 +25,7 @@ func (c *Core) borrow(home string, raws []json.RawMessage, keep []string) {
 	for i, raw := range raws {
 		r, err := lentRecord(raw)
 		if err != nil {
-			log.Printf("error: link: the home's account %d is not used: %s", i+1, cleanText(err.Error()))
+			log.Printf("error: link: your home's account %d is not used: %s", i+1, cleanText(err.Error()))
 			continue
 		}
 		r.Credential.ExpiresAt = expiryHere(r.Credential.ExpiresAt, ahead)

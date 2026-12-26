@@ -77,7 +77,7 @@ func (c *Core) startLink() {
 		c.lentProviders.online()
 	})
 	c.node.OnInstall(func() {
-		log.Printf("link: the home asks this device to install the providers it lacks now")
+		log.Printf("link: your home asks this device to install the providers it lacks now")
 		_ = c.lentProviders.installNow(nil, false)
 	})
 	c.home.OnMove(c.homeAcceptsMove)

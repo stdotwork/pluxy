@@ -1181,7 +1181,7 @@ test("a sign-in another client starts after a restart through a proxy is not can
   expect(page.text()).toContain("A sign-in for this account is already running.");
 });
 
-test("an account lent by the home says so and where it is managed, offers Turn off, and no edit or remove", async () => {
+test("an account lent by your home says so and where it is managed, offers Turn off, and no edit or remove", async () => {
   const a = account({ source: "home", kind: "api_key", label: "Team key" });
   const page = await open(a, `#/accounts/${a.id}`, {
     reply: (call) =>
@@ -1225,7 +1225,7 @@ const moveText = (root: FakeNode) => parts(root, "account-move")[0]?.textContent
 async function askToMove(a: Account) {
   const page = await open(a, undefined, { reply: linkedHome });
   await painted();
-  await click(controls(page.root, "Move to home")[0] as FakeNode);
+  await click(controls(page.root, "Move to your home")[0] as FakeNode);
   return page;
 }
 
@@ -1260,7 +1260,7 @@ test("an API-key account with a move pending does not say it is not refreshed", 
   expect(moveText(page.root)).not.toMatch(/refresh/i);
 });
 
-test("after a move the page waits for the account to come back from the home, and shows it, with no reload", async () => {
+test("after a move the page waits for the account to come back from your home, and shows it, with no reload", async () => {
   jest.useFakeTimers();
   const own = account({ kind: "api_key" });
   const lent = account({ kind: "api_key", source: "home" });
@@ -1280,7 +1280,7 @@ test("after a move the page waits for the account to come back from the home, an
     },
   });
   await settle();
-  await click(controls(page.root, "Move to home")[0] as FakeNode);
+  await click(controls(page.root, "Move to your home")[0] as FakeNode);
   await click(controls(page.root, "Move the API key")[0] as FakeNode);
   await settle();
   expect(page.text()).not.toContain("This account is not in pluxy.");
@@ -1311,7 +1311,7 @@ test("an account that never comes back after a move is reported as not in pluxy 
     },
   });
   await settle();
-  await click(controls(page.root, "Move to home")[0] as FakeNode);
+  await click(controls(page.root, "Move to your home")[0] as FakeNode);
   await click(controls(page.root, "Move the API key")[0] as FakeNode);
   await settle();
   expect(page.text()).toContain("Moving to your home…");

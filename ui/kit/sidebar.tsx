@@ -17,8 +17,8 @@ const t = strings("sidebar", {
   view: "Showing {view}. Change",
   views: "Views",
   thisDevice: "This device",
-  homeView: "Home",
-  homeOf: "Home · {name}",
+  homeView: "Your home",
+  homeOf: "Your home, {name}",
   current: "Showing",
 });
 

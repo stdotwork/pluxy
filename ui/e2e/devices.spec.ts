@@ -15,10 +15,10 @@ test("Add a computer on a core that listens only on loopback says no other compu
   const recovery = main.getByRole("region", { name: "Move, back up or restore" });
   await recovery.locator("summary").click();
   await expect(recovery.getByRole("button", { name: "Restore the sign-ins" })).toBeVisible();
-  await expect(main.getByRole("button", { name: "Link to a home" })).toBeVisible();
+  await expect(main.getByRole("button", { name: "Link to your home" })).toBeVisible();
   await main.getByRole("button", { name: "Add a computer", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Add a computer" });
-  await expect(dialog.getByRole("button", { name: "Use the home network" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Use your local network" })).toBeVisible();
   await expect(dialog.getByText(/pluxy link/)).toHaveCount(0);
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).toHaveCount(0);
@@ -27,7 +27,7 @@ test("Add a computer on a core that listens only on loopback says no other compu
 
   await core.mgmt("POST", "/devices/linking", {});
   await expect(main.getByText("Taking link requests")).toBeVisible();
-  await expect(main.getByRole("button", { name: "Use the home network" })).toBeVisible();
+  await expect(main.getByRole("button", { name: "Use your local network" })).toBeVisible();
   await expect(main.getByText(/pluxy link http/)).toHaveCount(0);
   await main.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(main.getByRole("button", { name: "Add another computer" })).toBeVisible();
@@ -35,12 +35,12 @@ test("Add a computer on a core that listens only on loopback says no other compu
   expect((closed.body as { linking: { open: boolean } }).linking.open).toBe(false);
 });
 
-test("Link to a home says in plain words when nothing answers at the address", async ({ page }) => {
+test("Link to your home says in plain words when nothing answers at the address", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Devices");
   const main = page.locator("body");
-  await main.getByRole("button", { name: "Link to a home" }).click();
+  await main.getByRole("button", { name: "Link to your home" }).click();
   await main.getByLabel("Join code or address").fill("http://127.0.0.1:1");
   await main.getByRole("button", { name: "Ask to link" }).click();
   await expect(

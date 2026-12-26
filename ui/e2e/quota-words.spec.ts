@@ -137,7 +137,9 @@ async function settingsOf(id: string): Promise<Record<string, unknown>> {
   return reply.body.account.settings;
 }
 
-test("an account that is out says when it is back on Home, and the others what is left", async ({ page }) => {
+test("an account that is out says when it is back on Overview, and the others what is left", async ({
+  page,
+}) => {
   await page.route("**/v0/management/accounts", async (route) => {
     const reply = await route.fetch();
     const body: { accounts: { id: string }[] } = await reply.json();

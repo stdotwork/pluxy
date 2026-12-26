@@ -14,11 +14,11 @@ export default async function (j: Journey) {
   await finishSetupLater(page);
   await page.mouse.move(2, 2);
   await step("home", async () => {
-    await expect(page.getByRole("heading", { level: 1, name: "Home", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Overview", exact: true })).toBeVisible();
     await page.waitForTimeout(1500);
   });
   note(`home text: ${(await page.locator("main").innerText().catch(() => "")).replace(/\s+/g, " ").slice(0, 600)}`);
-  note(`offers on Home: ${await offer.count()}`);
+  note(`offers on Overview: ${await offer.count()}`);
   await step("greyed-unverified", async () => {
     await expect(offer).toBeVisible();
     await expect(offer).toContainText("Unverified");

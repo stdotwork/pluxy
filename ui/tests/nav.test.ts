@@ -57,7 +57,7 @@ const where = (route: Route | undefined): string => {
 describe("the places", () => {
   test("seven places, in the order a person meets them, each on today's page for it", () => {
     expect(panel.places.map((p) => [p.label, p.address, p.page.id])).toEqual([
-      ["Home", "home", "home"],
+      ["Overview", "home", "home"],
       ["Accounts", "accounts", "accounts"],
       ["Devices", "devices", "devices"],
       ["Usage", "usage", "usage"],

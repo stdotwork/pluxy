@@ -248,7 +248,7 @@ func TestAHomeAndADeviceOfAnOlderPluxyKeepEverythingWhenUpdated(t *testing.T) {
 	if code := chatWithBody(t, device.base, p.value("home-client-3"), `{"model":"claude-opus-5-5","messages":[{"role":"user","content":"hi"}]}`); code != http.StatusOK {
 		t.Errorf("the home's key on the device: status %d", code)
 	}
-	within(t, 20*time.Second, "the home has the device's new requests", func() bool { return requests(home) == "13" && requests(device) == "7" })
+	within(t, 20*time.Second, "your home has the device's new requests", func() bool { return requests(home) == "13" && requests(device) == "7" })
 
 	home.stop()
 	device.stop()

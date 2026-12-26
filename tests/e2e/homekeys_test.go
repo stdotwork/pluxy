@@ -108,7 +108,7 @@ func TestADeviceTakesItsHomesClientKeysUntilItIsUnlinked(t *testing.T) {
 		t.Fatalf("the home's client key on a device not linked yet: %d, want 401", status)
 	}
 	linkDevice(t, home.linkCore, dev.linkCore)
-	within(t, 10*time.Second, "the device takes the home's client key", func() bool {
+	within(t, 10*time.Second, "the device takes your home's client key", func() bool {
 		return chatWith(t, dev.base, homeClientKey) == http.StatusOK
 	})
 	if status := chatWith(t, dev.base, clientKey); status != http.StatusOK {

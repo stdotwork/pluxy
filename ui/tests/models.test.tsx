@@ -1926,7 +1926,7 @@ test("Refuse a request pluxy cannot pass on whole reads and sends drop_policy", 
   expect(w.patches()).toContainEqual(expect.objectContaining({ drop_policy: "report" }));
 });
 
-test("on a device its home manages, Model names are shown turned off, naming the home, and Changes to requests stay open", async () => {
+test("on a device its home manages, Model names are shown turned off, naming your home, and Changes to requests stay open", async () => {
   const schema = {
     ...SETTINGS_SCHEMA,
     settings: SETTINGS_SCHEMA.settings.map((s) =>

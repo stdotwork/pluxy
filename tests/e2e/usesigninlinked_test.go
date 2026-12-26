@@ -134,7 +134,7 @@ func linkedSignInCoresWithTheHomeAway(t *testing.T) (home, dev *linkedSignInCore
 	t.Helper()
 	home, dev = linkedSignInCores(t)
 	home.stop()
-	within(t, 30*time.Second, "the device sees that the home is away", func() bool {
+	within(t, 30*time.Second, "the device sees that your home is away", func() bool {
 		return dev.linkStatus(t).Connection != mgmt.ConnectionOnline
 	})
 	return home, dev
@@ -150,11 +150,11 @@ func TestUsingANewerSignInKeepsWhereItsAccountWasGoing(t *testing.T) {
 
 	dev.writeNewerAuth(t, "second")
 	dev.takesWithNote(t, "")
-	dev.wantOnlyHere(t, false, "a newer sign-in to an account waiting for the home")
+	dev.wantOnlyHere(t, false, "a newer sign-in to an account waiting for your home")
 
 	dev.writeNewerAuth(t, "third")
 	dev.failsToConnect(t, false)
-	dev.wantOnlyHere(t, false, "a newer sign-in to an account waiting for the home, with Codex not connected")
+	dev.wantOnlyHere(t, false, "a newer sign-in to an account waiting for your home, with Codex not connected")
 
 	if r := dev.cli(t, "account", "set", usedSignInAccount, "only_here=true"); r.code != 0 {
 		t.Fatalf("pluxy account set only_here=true: %+v", r)
@@ -208,7 +208,7 @@ func TestUsingASignInOnlyHereKeepsItsAccountOnThisComputer(t *testing.T) {
 	if got := home.sources(t)[usedSignInAccount]; got != "" {
 		t.Fatalf("the home has the account kept on the device, as %q", got)
 	}
-	dev.wantOnlyHere(t, true, "after the home came back")
+	dev.wantOnlyHere(t, true, "after your home came back")
 
 	dev.writeOlderAuth(t, codexAuthJSONOf(otherSignInEmail, "older"))
 	if code, out, refused := dev.useSignIn(t, true); code != http.StatusConflict || !strings.Contains(refused, "is your home's already") {

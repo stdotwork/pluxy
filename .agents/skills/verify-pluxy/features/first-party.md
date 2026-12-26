@@ -21,7 +21,7 @@ does not expire. It leaves out chats with the 5-minute cache.
    block with `"cache_control": {"type": "ephemeral", "ttl": "1h"}` in one and no `ttl` in the other.
 4. About 90 seconds later, `pluxy usage events` has a row with KEY `package pluxy/cache-keeper` and
    WHY `pinned`.
-5. `cache-keeper` checks the "Chats kept warm" card on Home: one chat, with no prompt text.
+5. `cache-keeper` checks the "Chats kept warm" card on Overview: one chat, with no prompt text.
    `package-requests` checks that Requests names the package.
 
 ### Starting usage windows early

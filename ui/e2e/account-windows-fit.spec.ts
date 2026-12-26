@@ -193,7 +193,7 @@ for (const view of WIDTHS) {
             await core.mgmt("PATCH", "/appearance", { layout: { list: "table" } });
           }
 
-          await goTo(page, "Home");
+          await goTo(page, "Overview");
           await expect(page.locator('[data-part="home-account"] .ha-when').first()).toBeVisible();
           const cut = await page
             .locator('[data-part="home-account"] :is(.ha-left, .ha-when, .ha-end)')

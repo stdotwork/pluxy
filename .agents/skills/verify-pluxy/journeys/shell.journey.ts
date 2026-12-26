@@ -3,7 +3,7 @@ import { type Journey, mainNav, signIn } from "./lib.ts";
 export default async function (j: Journey) {
   const { page, step, expect } = j;
   await step("sign-in", () => signIn(j));
-  for (const name of ["Home", "Accounts", "Usage", "Requests", "Tools", "Extensions"]) {
+  for (const name of ["Overview", "Accounts", "Usage", "Requests", "Tools", "Extensions"]) {
     await step(`place-${name}`, async () => {
       await mainNav(page).getByRole("link", { name, exact: true }).click();
       await page.waitForTimeout(800);

@@ -33,21 +33,21 @@ import { SettingGroup } from "./settingGroup";
 
 const t = strings("homeFlow", {
   care: "Move, back up or restore",
-  move: "Move the home to another computer",
+  move: "Move your home to another computer",
   moveAbout: "The other computer takes the sign-ins, and this one keeps working as one of its computers.",
-  moveButton: "Move the home",
+  moveButton: "Move your home",
   copy: "Keep a copy of the sign-ins",
   copyAbout:
     "If this computer breaks, a copy of this folder saves signing in again. Whoever has the copy can use your accounts, so keep it somewhere safe.",
   copyFolder: "Copy the folder's address",
-  restore: "Replace a lost home",
-  restoreAbout: "Bring back the sign-ins from a copy of the old home's folder.",
+  restore: "Replace your lost home",
+  restoreAbout: "Bring back the sign-ins from a copy of your old home's folder.",
   restoreButton: "Restore the sign-ins",
-  codeStepOpen: "On the computer that is to be the home, open pluxy and choose Devices.",
+  codeStepOpen: "On the computer that is to be your home, open pluxy and choose Devices.",
   codeStepLinked:
-    "If it is linked to this one, choose this computer on its map, then Make this pluxy the home. If not, choose Add a computer.",
+    "If it is linked to this one, choose this computer on its map, then Make this pluxy your home. If not, choose Add a computer.",
   codeStepPaste: "Paste the join code it shows here.",
-  code: "Join code from the new home",
+  code: "Join code from your new home",
   codeMissing: "Paste the join code first.",
   check: "Continue",
   cancel: "Cancel",
@@ -57,7 +57,7 @@ const t = strings("homeFlow", {
   cannotReach:
     "The new computer does not answer. Check that pluxy runs there and that both computers are on the same network, or run Tailscale on both.",
   codeOver: "That join code no longer works. Make another on the new computer.",
-  found: "{home} answers and can be the home. When you move it:",
+  found: "{home} answers and can be your home. When you move it:",
   willHand: {
     one: "{home} takes the sign-in here. This computer goes on using it.",
     other: "{home} takes the {count} sign-ins here. This computer goes on using them.",
@@ -68,17 +68,17 @@ const t = strings("homeFlow", {
     other: "{names} lose their link until you paste the same code there.",
   },
   willKeys:
-    "Tools that use a key made here need one from the new home, unless they run on this computer. Settings, usage and which accounts each computer may use stay here too.",
+    "Tools that use a key made here need one from your new home, unless they run on this computer. Settings, usage and which accounts each computer may use stay here too.",
   notSafe:
     "The two computers reach each other without encryption, so pluxy will not send the sign-ins. Run Tailscale on both, make a new join code on {home} and paste that one. Or go on, and sign in again on {home}.",
-  moveNow: "Move the home to {home}",
+  moveNow: "Move your home to {home}",
   moveAnyway: "Move without the sign-ins",
-  moved: "{home} is the home now, and this computer is linked to it.",
+  moved: "{home} is your home now, and this computer is linked to it.",
   handing: { one: "Handing over the sign-in…", other: "Handing over {count} sign-ins…" },
   handed: "{home} has all the sign-ins.",
   stays: "Still on this computer:",
-  nextCode: "On {names}, open pluxy, choose Devices, then Link to a home, and paste this:",
-  become: "Make this pluxy the home",
+  nextCode: "On {names}, open pluxy, choose Devices, then Link to your home, and paste this:",
+  become: "Make this pluxy your home",
   becomeAsk: "What about {home}, your home until now?",
   works: "It still works",
   worksAbout: "It hands its sign-ins to this computer. You do not sign in again.",
@@ -92,31 +92,31 @@ const t = strings("homeFlow", {
   worksPaste: "You paste the code on {home}, then on your other computers.",
   worksNow: "Let go of {home} and make the code",
   copyHow:
-    "Choose your copy of the folder the old home kept its sign-ins in. This pluxy then holds those sign-ins itself. One the old home renewed after the copy was made asks you to sign in again.",
+    "Choose your copy of the folder your old home kept its sign-ins in. This pluxy then holds those sign-ins itself. One your old home renewed after the copy was made asks you to sign in again.",
   folder: "Copied folder",
   picked: { one: "{folder}: 1 sign-in", other: "{folder}: {count} sign-ins" },
   folderBad: "A file in that folder is not an account record.",
   folderTooLarge:
-    "The account records in that folder total more than 1 MiB, the most pluxy takes at once. Pick a folder that holds a copy of the old home's account files.",
+    "The account records in that folder total more than 1 MiB, the most pluxy takes at once. Pick a folder that holds a copy of your old home's account files.",
   folderNone: "That folder holds no account records.",
   onlyIfGone:
-    "Do this only if the old home never comes back. Two homes that renew the same sign-in sign each other out.",
+    "Do this only if your old home never comes back. Two homes that renew the same sign-in sign each other out.",
   noneHow: "This pluxy lets go of {home} and its accounts. Sign in again here to:",
   noneNothing: "This pluxy lets go of {home}. Then add your accounts here.",
-  becomeNow: "Make this pluxy the home",
+  becomeNow: "Make this pluxy your home",
   madeHome: {
-    one: "This pluxy is the home now, with 1 sign-in.",
-    other: "This pluxy is the home now, with {count} sign-ins.",
+    one: "This pluxy is your home now, with 1 sign-in.",
+    other: "This pluxy is your home now, with {count} sign-ins.",
   },
-  madeHomeEmpty: "This pluxy is the home now.",
+  madeHomeEmpty: "This pluxy is your home now.",
   movesCancelled:
-    "Moves to the old home cancelled, as the copy has no working sign-in from them: {accounts}. This pluxy keeps them.",
-  joinOld: "On {home}, open pluxy and choose Devices, then Move the home. Paste this code there.",
+    "Moves to your old home cancelled, as the copy has no working sign-in from them: {accounts}. This pluxy keeps them.",
+  joinOld: "On {home}, open pluxy and choose Devices, then Move your home. Paste this code there.",
   connect: "Connect your computers",
   joinOthers:
-    "On each other computer, open pluxy and choose Devices. Paste this code where it says it cannot reach the old home, or in Link to a home.",
+    "On each other computer, open pluxy and choose Devices. Paste this code where it says it cannot reach your old home, or in Link to your home.",
   joinOthersToo:
-    "On each other computer, open pluxy and choose Devices, then Link to a home. Paste the same code.",
+    "On each other computer, open pluxy and choose Devices, then Link to your home. Paste the same code.",
   worksPlain:
     "Your computers reach this one only without encryption, and pluxy does not send sign-ins that way. Run Tailscale on both computers first, or you sign in again here.",
   again: "Sign in again to finish",

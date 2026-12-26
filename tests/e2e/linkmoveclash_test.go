@@ -37,17 +37,17 @@ func TestAMovedAccountGoesOnWhereTheHomesIDIsAnotherAccountOfTheDevice(t *testin
 			t.Fatalf("%s the device has %v, want %v", when, got, both)
 		}
 	}
-	within(t, 20*time.Second, "the home's own lease reaches the moved account", func() bool {
+	within(t, 20*time.Second, "your home's own lease reaches the moved account", func() bool {
 		return dev.publicID(t, "mine") == home.publicID(t, "work")
 	})
 	for wait := time.Now().Add(35 * time.Second); time.Now().Before(wait); time.Sleep(time.Second) {
-		keepsBoth("while the home may still not have lent it")
+		keepsBoth("while your home may still not have lent it")
 	}
 	if r := home.cli(t, "account", "set", "work", "priority=3"); r.code != 0 {
 		t.Fatalf("changing the home's account: %+v", r)
 	}
 	time.Sleep(2 * time.Second)
-	keepsBoth("after the home lent its accounts again")
+	keepsBoth("after your home lent its accounts again")
 
 	if r := dev.cli(t, "account", "set", "work", "disabled=true"); r.code != 0 {
 		t.Fatalf("turning the device's own work off, so chats go to mine: %+v", r)
@@ -85,7 +85,7 @@ func TestAMovedAccountGoesOnWhereTheHomesIDIsAnotherAccountOfTheDevice(t *testin
 		if r := home.cli(t, "account", "set", "work", fmt.Sprintf("disabled=%v", i == 0)); r.code != 0 {
 			t.Fatalf("turning the home's account off and on: %+v", r)
 		}
-		within(t, 20*time.Second, "the device follows the home turning the account off, then on", func() bool {
+		within(t, 20*time.Second, "the device follows your home turning the account off, then on", func() bool {
 			return maps.Equal(dev.sources(t), want)
 		})
 	}
@@ -99,7 +99,7 @@ func TestAMovedAccountGoesOnWhereTheHomesIDIsAnotherAccountOfTheDevice(t *testin
 	if r := home.cli(t, "account", "set", "work", "priority=4"); r.code != 0 {
 		t.Fatalf("changing the home's account: %+v", r)
 	}
-	within(t, 20*time.Second, "the account takes the home's ID once it is free", func() bool {
+	within(t, 20*time.Second, "the account takes your home's ID once it is free", func() bool {
 		return maps.Equal(dev.sources(t), map[string]string{"work": "home"})
 	})
 	if status := plainChat(t, dev.linkCore); status != http.StatusOK {
@@ -115,7 +115,7 @@ func TestMovingAnAccountIntoItsTurnedOffDuplicateKeepsItInUse(t *testing.T) {
 	deviceLogin(t, home.base, srv, "work")
 	deviceLogin(t, home.base, otherUser(t), "other")
 	linkDevice(t, home.linkCore, dev.linkCore)
-	within(t, 20*time.Second, "the device has its own account and the home's", func() bool { return len(dev.sources(t)) == 3 })
+	within(t, 20*time.Second, "the device has its own account and your home's", func() bool { return len(dev.sources(t)) == 3 })
 	turn := func(id string, off bool) {
 		t.Helper()
 		if r := dev.cli(t, "account", "set", id, fmt.Sprintf("disabled=%v", off)); r.code != 0 {
@@ -308,7 +308,7 @@ func TestANewSignInGoesHomeByItselfWhereTheHomesIDIsAnotherAccountOfTheDevice(t 
 			return got["mine"] == "home" && got["work"] == "login" && dev.publicID(t, "mine") == home.publicID(t, "work")
 		})
 	}
-	goesHomeAsMine("the new sign-in goes to the home and keeps its ID here")
+	goesHomeAsMine("the new sign-in goes to your home and keeps its ID here")
 	dev.stop()
 	dev.start(t)
 	goesHomeAsMine("and it is there again after the device restarted")

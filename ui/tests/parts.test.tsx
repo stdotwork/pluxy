@@ -112,7 +112,7 @@ const CASES: {
     fix: { label: "See what to do", variant: "primary", href: "#/accounts/acc_1234abcd" },
   },
   {
-    name: "needs sign-in, lent by the home",
+    name: "needs sign-in, lent by your home",
     a: account({ source: "home", health: { state: "needs_login" } }),
     group: "needs",
     word: "Needs sign-in",
@@ -122,7 +122,7 @@ const CASES: {
     name: "waiting for its home",
     a: account({ source: "home", health: { state: "waiting_for_home", action: "check_home" } }),
     group: "waiting",
-    word: "Waiting for home",
+    word: "Waiting for your home",
   },
   {
     name: "closed by provider",

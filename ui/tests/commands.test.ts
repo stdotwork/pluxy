@@ -49,7 +49,7 @@ describe("what it lists", () => {
   test("every place opens with its G shortcut, then Settings, its sections and its views", () => {
     const places = pages.filter((c) => c.id.startsWith("place:"));
     expect(labels(places)).toEqual([
-      "Home",
+      "Overview",
       "Accounts",
       "Devices",
       "Usage",
@@ -67,7 +67,7 @@ describe("what it lists", () => {
       "#/extensions",
     ]);
     expect(places.map((c) => c.shortcut?.join(" "))).toEqual([
-      "G H",
+      "G O",
       "G A",
       "G D",
       "G U",
@@ -202,7 +202,7 @@ describe("what the menu shows", () => {
     const groups = arrange("", all, []);
     expect(groups.map((g) => g.id)).toEqual(["pages", "actions"]);
     expect(labels(groups[0]?.items ?? [])).toEqual([
-      "Home",
+      "Overview",
       "Accounts",
       "Devices",
       "Usage",
@@ -218,7 +218,7 @@ describe("what the menu shows", () => {
   test("with nothing typed, the recents come first, once, in the order they were last used", () => {
     const groups = arrange("", all, ["account:studio-max", "view:routing", "page:gone", "place:home"]);
     expect(groups.map((g) => g.id)).toEqual(["recent", "pages", "actions"]);
-    expect(labels(groups[0]?.items ?? [])).toEqual(["Studio Max", "Order & fallbacks", "Home"]);
+    expect(labels(groups[0]?.items ?? [])).toEqual(["Studio Max", "Order & fallbacks", "Overview"]);
     expect(labels(groups[1]?.items ?? [])).toEqual([
       "Accounts",
       "Devices",
@@ -265,7 +265,7 @@ describe("what the menu shows", () => {
     for (const query of ["disable cooling", "retry", "advanced rules"])
       expect(first(query)?.href).toBe("#/routing-rules");
     const quota = arrange("quota management", all, []).flatMap((g) => g.items);
-    expect(labels(quota).slice(0, 2)).toEqual(["Home", "Accounts"]);
+    expect(labels(quota).slice(0, 2)).toEqual(["Overview", "Accounts"]);
   });
 
   test("a match on a synonym shows the synonym beside the name, and a match on the name shows none", () => {

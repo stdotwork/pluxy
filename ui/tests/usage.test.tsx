@@ -308,7 +308,7 @@ test("a request no account could take lists each account left out, and why", () 
     `u: its AI service is paused, back ${back}`,
     "borealis: needs sign-in",
     "cirrus: limit used up",
-    "u: waiting for home",
+    "u: waiting for your home",
     "y: closed by provider",
     "z: busy with other requests",
     "w: not reached before the request gave up",

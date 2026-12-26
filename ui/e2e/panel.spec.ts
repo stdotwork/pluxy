@@ -51,7 +51,7 @@ test("panel shows core, switches layout and theme live, and recovers from custom
   await signIn(page, core);
 
   await expect(nav(page).locator('[data-part="nav-item"]')).toHaveText([
-    "Home",
+    "Overview",
     "Accounts",
     "Devices",
     "Usage",
@@ -62,11 +62,11 @@ test("panel shows core, switches layout and theme live, and recovers from custom
     "Hostile",
     "Settings",
   ]);
-  await expect(nav(page).getByRole("link", { name: "Home", exact: true })).toHaveAttribute(
+  await expect(nav(page).getByRole("link", { name: "Overview", exact: true })).toHaveAttribute(
     "aria-current",
     "page",
   );
-  await expect(pageTitle(page)).toHaveText("Home");
+  await expect(pageTitle(page)).toHaveText("Overview");
 
   for (const [provider, ids] of [
     ["Local", ["local-1"]],
@@ -368,7 +368,7 @@ test("a narrow window shows the sidebar as a rail of icons and a phone a tab bar
   const frame = page.locator('[data-part="shell"]');
   await expect(frame).toHaveAttribute("data-frame", "sidebar");
   const entries = [
-    ["Home", "H"],
+    ["Overview", "O"],
     ["Accounts", "A"],
     ["Devices", "D"],
     ["Usage", "U"],
@@ -395,7 +395,7 @@ test("a narrow window shows the sidebar as a rail of icons and a phone a tab bar
   await expect(root(page)).toHaveAttribute("data-nav", "sidebar");
   const bar = await nav(page).boundingBox();
   expect(bar && bar.width === 500 && bar.y + bar.height === 800 && bar.height >= 56).toBe(true);
-  await expect(nav(page).getByRole("link")).toHaveText(["Home", "Accounts", "Requests", "Tools"]);
+  await expect(nav(page).getByRole("link")).toHaveText(["Overview", "Accounts", "Requests", "Tools"]);
   const more = nav(page).getByRole("button", { name: "More", exact: true });
   await expect(more).toHaveAttribute("aria-expanded", "false");
   await more.click();
@@ -407,7 +407,7 @@ test("a narrow window shows the sidebar as a rail of icons and a phone a tab bar
     await expect(entry).toBeVisible();
     await expect(entry).toHaveAttribute("title", `G then ${key}`);
   }
-  await expect(sheet.getByRole("link", { name: "Home", exact: true })).toBeFocused();
+  await expect(sheet.getByRole("link", { name: "Overview", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(sheet).toHaveCount(0);
   await expect(nav(page).getByRole("button", { name: "More", exact: true })).toBeFocused();
@@ -424,7 +424,7 @@ test("the header names the place, shows its one action, and the way back from a 
   await open(page);
   await signIn(page, core);
   const header = page.locator('[data-part="page-header"]');
-  for (const name of ["Home", "Accounts", "Devices", "Usage", "Requests", "Tools", "Extensions"]) {
+  for (const name of ["Overview", "Accounts", "Devices", "Usage", "Requests", "Tools", "Extensions"]) {
     await goTo(page, name);
     await expect(page.getByRole("heading", { level: 1 })).toHaveCount(1);
     await expect(header.getByRole("heading", { level: 1 })).toHaveText(name);
@@ -495,7 +495,7 @@ test("a change of page opens the new page at its top; a change inside a page kee
     await expect(page.locator('[data-part="status"]')).toBeInViewport({ ratio: 1 });
   };
 
-  await expect(page.getByRole("heading", { name: "Home", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Overview", level: 1 })).toBeVisible();
   await scrollDown();
   await page.evaluate(() => {
     location.hash = "#/home";
@@ -506,7 +506,7 @@ test("a change of page opens the new page at its top; a change inside a page kee
   await goTo(page, "Accounts");
   await expect(page.getByRole("heading", { name: "Accounts", level: 1 })).toBeInViewport();
   expect(await scrolled()).toBe(0);
-  await goTo(page, "Home");
+  await goTo(page, "Overview");
   await scrollDown();
   await goTo(page, "Tools");
   await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeInViewport();

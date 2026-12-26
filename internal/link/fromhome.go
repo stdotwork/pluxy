@@ -25,13 +25,13 @@ func (k *keptCopy[T]) load(homeID string) {
 	f, found, err := k.file.load()
 	switch {
 	case err != nil:
-		log.Printf("error: link: %s cannot be read, so the home's %s apply here only once it connects again: %v", k.file.path, k.what, err)
+		log.Printf("error: link: %s cannot be read, so your home's %s apply here only once it connects again: %v", k.file.path, k.what, err)
 	case !found:
 		return
 	case homeID != "" && f.HomeID == homeID:
 		if k.reject != nil {
 			if err := k.reject(f.Value); err != nil {
-				log.Printf("error: link: the home's %s this pluxy kept do not check, so they are not applied: %v", k.what, err)
+				log.Printf("error: link: your home's %s this pluxy kept do not check, so they are not applied: %v", k.what, err)
 				return
 			}
 		}
@@ -46,7 +46,7 @@ func (k *keptCopy[T]) load(homeID string) {
 func (k *keptCopy[T]) set(homeID string, v T) {
 	if k.reject != nil {
 		if err := k.reject(v); err != nil {
-			log.Printf("error: link: the home's %s do not check, so this pluxy keeps the ones it had: %v", k.what, err)
+			log.Printf("error: link: your home's %s do not check, so this pluxy keeps the ones it had: %v", k.what, err)
 			return
 		}
 	}
@@ -55,7 +55,7 @@ func (k *keptCopy[T]) set(homeID string, v T) {
 		return
 	}
 	if err := k.file.save(homeCopy[T]{HomeID: homeID, Value: v}); err != nil {
-		log.Printf("error: link: the home's %s apply until this pluxy stops, but not after a restart while the home is away: %v", k.what, err)
+		log.Printf("error: link: your home's %s apply until this pluxy stops, but not after a restart while your home is away: %v", k.what, err)
 	}
 	k.value = v
 	if k.on != nil {

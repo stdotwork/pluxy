@@ -44,7 +44,7 @@ func stillWorking(sent, lent []LentKey, now time.Time) []management.LentKey {
 		case k.fixed() && k.Print != "" && current >= 0 && lent[current].Print != k.Print:
 			continue
 		case current < 0 && k.fixed():
-			why = "its account was removed from the home or is turned off there, but this key may still work at the provider"
+			why = "its account was removed from your home or is turned off there, but this key may still work at the provider"
 		case k.Kind == protocol.CredentialAPIKey:
 			why = "an API key does not expire"
 		case k.ExpiresAt == 0:

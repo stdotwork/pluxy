@@ -83,8 +83,8 @@ pluxy status
 | 3 | No core answered at the address. |
 | 4 | Core refused the key or the caller. |
 | 5 | Not found: an ID, name or model core does not have, or no config or key to call core with. |
-| 6 | The change was refused: it conflicts with core's state, the file already exists, an unverified package was not agreed to, or an account `pluxy link` was to give to the home stays here. |
-| 7 | Not finished yet: a sign-in or link request waits for a person, the home has not confirmed an account it was given, or core has not come back from a restart. |
+| 6 | The change was refused: it conflicts with core's state, the file already exists, an unverified package was not agreed to, or an account `pluxy link` was to give to your home stays here. |
+| 7 | Not finished yet: a sign-in or link request waits for a person, your home has not confirmed an account it was given, or core has not come back from a restart. |
 | 130 | Ctrl-C, `SIGTERM` or `SIGHUP` ended the command. |
 
 An extension's command exits with a code of its own.

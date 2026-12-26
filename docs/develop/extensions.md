@@ -512,10 +512,10 @@ with a strategy and a virtual model to start from.
 
 ## UI pieces
 
-A piece is a small part of a page, such as a card on Home, that the panel and the app draw for your
+A piece is a small part of a page, such as a card on Overview, that the panel and the app draw for your
 package with their own components and theme. You declare it in the manifest and say where its data
 comes from: core, for numbers core already has (your rules' and hooks' counts, quota), or your
-program. [`examples/pieces`](../../examples/pieces) is a program with one card on Home:
+program. [`examples/pieces`](../../examples/pieces) is a program with one card on Overview:
 
 ```json
 "contributes": {

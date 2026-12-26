@@ -101,7 +101,7 @@ the keys and tokens it knows of before writing it.
 
 ## Watch live
 
-Home in the panel shows your tools, computers and AI services as a map, with a dot for each running
+Overview in the panel shows your tools, computers and AI services as a map, with a dot for each running
 request. The list at the bottom says what each one is doing: waiting on a provider and for how long,
 being answered by an account, or gone quiet.
 

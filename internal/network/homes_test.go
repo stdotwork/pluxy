@@ -47,7 +47,7 @@ func TestHomeProbesSendPlainHTTPOnlyWhereTheLinkWouldAllowIt(t *testing.T) {
 			[]string{"https://server.tail.example", "https://server.tail.example:8443"}},
 		{"a carrier-grade NAT address that is no tailnet machine", []string{"server.example.net", "100.80.0.9"}, tailscale, "100.80.0.9",
 			[]string{"https://server.example.net", "https://server.example.net:8443"}},
-		{"a home network machine on a computer without any method that encrypts", []string{"server.lan", "192.168.1.20"}, nil, "192.168.1.20",
+		{"a local network machine on a computer without any method that encrypts", []string{"server.lan", "192.168.1.20"}, nil, "192.168.1.20",
 			[]string{"https://server.lan", "https://server.lan:8443", "http://server.lan:80", "http://server.lan:8080", "http://192.168.1.20:7589"}},
 		{"a public address no method encrypts", []string{"server.example.net", "203.0.113.9"}, tailscale, "203.0.113.9",
 			[]string{"https://server.example.net", "https://server.example.net:8443"}},

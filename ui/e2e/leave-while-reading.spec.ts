@@ -5,7 +5,7 @@ const core = useCore({ pool: true });
 
 const READ_TAKES_MS = 1000;
 
-for (const where of ["Usage", "Accounts", "Home", "Order & fallbacks"]) {
+for (const where of ["Usage", "Accounts", "Overview", "Order & fallbacks"]) {
   test(`leaving ${where} while it reads throws nothing`, async ({ page }) => {
     const thrown: string[] = [];
     page.on("pageerror", (error) => thrown.push(error.message));
@@ -20,7 +20,9 @@ for (const where of ["Usage", "Accounts", "Home", "Order & fallbacks"]) {
       reading--;
     });
     for (let visit = 0; visit < 2; visit++) {
-      const reads = page.waitForRequest(where === "Usage" || where === "Home" ? /\/usage\?/ : /\/route\b/);
+      const reads = page.waitForRequest(
+        where === "Usage" || where === "Overview" ? /\/usage\?/ : /\/route\b/,
+      );
       await goTo(page, where);
       await reads;
       await goTo(page, "Extensions");

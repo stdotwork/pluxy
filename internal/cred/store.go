@@ -289,7 +289,7 @@ func load(b Backend) (*Store, error) {
 		log.Printf("error: %v; until it is fixed or removed, this pluxy takes no account its devices move to it and removes none they moved here", err)
 	}
 	if s.keptIDs, err = b.LoadKeptIDs(); err != nil {
-		log.Printf("error: %v; a moved account whose ID on the home is another account's here may not come back once the home stops lending it", err)
+		log.Printf("error: %v; a moved account whose ID on your home is another account's here may not come back once your home stops lending it", err)
 	}
 	return s, nil
 }

@@ -66,7 +66,7 @@ test("an account its provider closed shows Closed with its reason, and Turn back
   expect(await health("shut-out-1")).toBe("ok");
 
   await refuseThreeTimes("shut-out-1");
-  await goTo(page, "Home");
+  await goTo(page, "Overview");
   const homeNeeds = page.getByRole("region", { name: "Needs you", exact: true });
   const entry = homeNeeds
     .getByRole("listitem")

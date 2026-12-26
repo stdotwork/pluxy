@@ -50,7 +50,7 @@ func (n *Node) sendRunning(ctx context.Context, p *peer) {
 		n.mu.Unlock()
 		if !slices.Equal(cur, sent) {
 			if err := p.send(ctx, runningMessage{Type: msgRunning, Requests: cur}); err != nil {
-				log.Printf("link: telling the home which requests run here: %v", err)
+				log.Printf("link: telling your home which requests run here: %v", err)
 				return
 			}
 			sent = cur

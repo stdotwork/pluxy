@@ -9,7 +9,7 @@ export default async function (j: Journey) {
 
   await step("sign-in", () => signIn(j));
   await step("home", async () => {
-    await expect(page.getByRole("heading", { level: 1, name: "Home", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Overview", exact: true })).toBeVisible();
     await expect(card).toBeVisible({ timeout: 20000 });
   });
   await step("readings", async () => {

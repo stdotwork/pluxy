@@ -43,8 +43,8 @@ adds no `Forwarded` or `X-Forwarded-*` header makes every caller look local, so 
   account only by its public ID.
 - **Secrets.** No reply holds a credential or a key, except the calls whose purpose is to hand one
   over: making, revealing and rotating keys, and signing the panel in.
-- **Managed by the home.** On a [linked device](../user/devices.md), a change to a key, setting,
-  account or package the home manages is a 409 that names the home.
+- **Managed by your home.** On a [linked device](../user/devices.md), a change to a key, setting,
+  account or package your home manages is a 409 that names your home.
 - **Compression.** A JSON reply of 1 KiB or more is sent as gzip when `Accept-Encoding` allows it. Its
   `ETag` is the same either way. Streams and log files are never compressed.
 - **`X-Pluxy-Client`** may say which program calls (`cli`, `panel` or `app`); config history records
@@ -96,7 +96,7 @@ the extension's [error](protocol.md#errors), such as `retryable` and `retry_afte
 | 409 | `in_config` | The account is set in the config file, so it changes only there |
 | 409 | `login_running` | A sign-in for the account is already running; `error.login` is its ID |
 | 409 | `same_account` | The import is for an account core already has under another ID |
-| 409 | `link_closed`, `code_ended` | The home takes no link requests now, or the join code is used up, expired or revoked |
+| 409 | `link_closed`, `code_ended` | Your home takes no link requests now, or the join code is used up, expired or revoked |
 | 409 | `not_reachable` | No other computer can reach this pluxy, so a join code would be of no use |
 | 409 | `logging_off` | Logging to a file is off |
 | 412 | `conflict` | `If-Match` names no version the file or thing has now, or `only_if` does not hold |
@@ -111,9 +111,9 @@ the extension's [error](protocol.md#errors), such as `retryable` and `retry_afte
 | 429 | `rate_limit` | Too many commands or package uploads are running |
 | 500 | `internal` | Core's own error |
 | 502 | `fetch_failed`, `check_failed` | A registry, an archive or pluxy's release site could not be read |
-| 502 | `home_unreachable`, `home_refused` | Nothing answered at the home's address, or the home refused |
+| 502 | `home_unreachable`, `home_refused` | Nothing answered at your home's address, or your home refused |
 | 502 | `home_not_running`, `home_blocked`, `home_off`, `home_elsewhere` | Why nothing answered, where core can tell: the computer is there and its port is closed, something such as a firewall keeps it from answering, it does not answer on this network, or its addresses are on networks this computer is not on |
-| 502 | `move_pending` | A sign-in was sent to the home, which did not confirm; the move finishes on the next connect |
+| 502 | `move_pending` | A sign-in was sent to your home, which did not confirm; the move finishes on the next connect |
 | 502 | `account_closed`, `auth`, `cancelled`, `extension_crashed`, `extension_protocol`, `extension_timeout`, `extension_unavailable`, `permission`, `quota`, `upstream` | An account call ended with this error from the extension or the provider. `invalid_request`, `not_found`, `rate_limit`, `unavailable` and `unsupported` come this way too |
 | 503, 504 | `unavailable`, `extension_unavailable` | Try again: core or the extension that would answer is not ready, or did not answer in time |
 
@@ -156,9 +156,9 @@ never kept or restored: they stay as they are now.
 ## Accounts
 
 On a [linked device](../user/devices.md#accounts-you-add-on-a-device), an account of its own has
-`only_here`: `false` when it goes to the home by itself, with `not_moved` for why it has not. Set it
+`only_here`: `false` when it goes to your home by itself, with `not_moved` for why it has not. Set it
 with `"only_here"` in `POST /accounts`, an import, `POST /setup/sign-ins/{from}/use` or
-`PATCH /accounts/{id}`. The patch is a 409 for an account the home has or may have. To send only the
+`PATCH /accounts/{id}`. The patch is a 409 for an account your home has or may have. To send only the
 very sign-in a person chose, add `"only_if": {"sign_in", "home"}`, with the account's `sign_in` and the
 home's core ID.
 
@@ -191,7 +191,7 @@ of account IDs. `null` takes either off. A new key's end cannot be in the past; 
 | `needs_login` | The provider refuses the sign-in or key | After a new sign-in or key, or when a retry at `next_check` works |
 | `banned` | The provider closed, suspended or refused the account | When a check at `next_check` works, or a person turns it on again |
 | `disabled` | Turned off by a person | When turned on, or at `disabled_until` if it was turned off until a time |
-| `waiting_for_home` | A lent account whose token ended before the home sent a new one | When the home sends one |
+| `waiting_for_home` | A lent account whose token ended before your home sent a new one | When your home sends one |
 | `no_provider` | Its extension is not installed, is off or did not start | When the extension runs |
 | `broken` | Its credential file cannot be read | When the file is fixed and core restarts |
 
@@ -386,7 +386,7 @@ Served by `link.go`, `move.go` and `network.go`. How the link works is in
 | `GET /devices/traffic` | What this core and each device sent in the last 24 hours, by tool, account and provider, hour by hour, and the requests running on each now |
 | `GET`, `POST`, `DELETE /link`; `DELETE /link/requests/{match}`; `GET /link/homes` | On a device: its link, one waiting link request by its match phrase, and homes the network shows |
 | `POST /link/providers` | On a device: install the providers its home's accounts need and it lacks. `providers` in the answer and in `GET /link` lists them with their state; one in state `needs_ok` carries a `gate` with what to show a person, and installs once `allow` in the body, `[{"id", "sha256"}]`, repeats the `gate`'s checksum. 202; 409 when that is not the package it last showed |
-| `GET /link/computers` | On a device: its home and the home's other devices, with the last 24 hours' requests by tool and provider and the requests running now, but no account, key or model. `why` is `away` (the last list), `limited` (the home gives this device only chosen accounts, and says nothing) or `older_home` |
-| `POST /home/move` | On the home: `{"join": "pxj_...", "check": false}` moves the home to the core that made the join code. This core links to it first, then hands over its sign-ins and lets go of its devices, so a move that fails changes nothing. `check` only looks: `sign_ins_travel` is false when the two reach each other only without encryption |
-| `POST /home/take-over` | Make this pluxy the home, with the old home's sign-ins |
+| `GET /link/computers` | On a device: its home and your home's other devices, with the last 24 hours' requests by tool and provider and the requests running now, but no account, key or model. `why` is `away` (the last list), `limited` (your home gives this device only chosen accounts, and says nothing) or `older_home` |
+| `POST /home/move` | On your home: `{"join": "pxj_...", "check": false}` moves your home to the core that made the join code. This core links to it first, then hands over its sign-ins and lets go of its devices, so a move that fails changes nothing. `check` only looks: `sign_ins_travel` is false when the two reach each other only without encryption |
+| `POST /home/take-over` | Make this pluxy your home, with your old home's sign-ins |
 | `GET /network`; `POST`, `DELETE /network/{method}/share` | How other computers reach core, and sharing it over Tailscale |

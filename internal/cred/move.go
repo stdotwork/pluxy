@@ -178,9 +178,9 @@ func (m *Manager) setToHome(id, home string, chosen bool, allowed func(Record) e
 		}
 		switch {
 		case cur.Home != "":
-			return cur, fmt.Errorf("%w: account %q is your home's already, which lends it to this pluxy: to have it on this computer only, remove it on the home, then sign in to it here and keep it here (only_here)", ErrConflict, id)
+			return cur, fmt.Errorf("%w: account %q is your home's already, which lends it to this pluxy: to have it on this computer only, remove it on your home, then sign in to it here and keep it here (only_here)", ErrConflict, id)
 		case cur.Moving != nil && home == "" && cur.Moving.Home == m.leaseHome:
-			return cur, fmt.Errorf("%w: account %q is on its way to your home, which may have it already; it finishes when the home confirms it", ErrConflict, id)
+			return cur, fmt.Errorf("%w: account %q is on its way to your home, which may have it already; it finishes when your home confirms it", ErrConflict, id)
 		case cur.ToHome == home && (chosen || !cur.ToHomeChosen):
 			return cur, nil
 		}
@@ -199,7 +199,7 @@ func (m *Manager) setToHome(id, home string, chosen bool, allowed func(Record) e
 var ErrMoveEnded = errors.New("its move was cancelled here")
 
 func moveEnded(id string) error {
-	return fmt.Errorf("%w: account %q is no longer moving to the home: %w, by a new sign-in or credential, or this pluxy linking to another home or becoming one", ErrConflict, id, ErrMoveEnded)
+	return fmt.Errorf("%w: account %q is no longer moving to your home: %w, by a new sign-in or credential, or this pluxy linking to another home or becoming one", ErrConflict, id, ErrMoveEnded)
 }
 
 func (m *Manager) keyMovingError(r Record) error {
@@ -209,7 +209,7 @@ func (m *Manager) keyMovingError(r Record) error {
 	if !linked {
 		return fmt.Errorf("%w: account %q is still moving to a home, so its key cannot be replaced. Nothing was changed. This pluxy is no longer linked to that home. Sign in to the account again here to use the new key", ErrConflict, r.ID)
 	}
-	return fmt.Errorf("%w: account %q is moving to the home, so its key cannot be replaced yet. Nothing was changed. Once this pluxy has connected to the home and the move is done, replace the key on the home. If you sign in again here instead, the new key may still go to the home", ErrConflict, r.ID)
+	return fmt.Errorf("%w: account %q is moving to your home, so its key cannot be replaced yet. Nothing was changed. Once this pluxy has connected to your home and the move is done, replace the key on your home. If you sign in again here instead, the new key may still go to your home", ErrConflict, r.ID)
 }
 
 func (m *Manager) InMove(id, home, move string) (Record, error) {
@@ -461,7 +461,7 @@ func (m *Manager) acceptMove(device, move string, r Record, state movedSignIn) (
 		return "", false, fmt.Errorf("%w: account ID %q is not valid", ErrInvalid, r.ID)
 	}
 	if m.provs.Provider(r.Extension) == nil {
-		return "", false, fmt.Errorf("%w: this home does not run extension %s, so it could neither lend nor refresh account %q: install it on the home or turn it on there, then move the account again", ErrConflict, r.Extension, r.ID)
+		return "", false, fmt.Errorf("%w: this home does not run extension %s, so it could neither lend nor refresh account %q: install it on your home or turn it on there, then move the account again", ErrConflict, r.Extension, r.ID)
 	}
 	a := r.Account
 	a.ID, a.Credential = r.ID, nil

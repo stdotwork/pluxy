@@ -443,7 +443,7 @@ test("lent accounts are named from the account list, and fall back to their ID",
   const rows = lentRows(
     [
       { id: "acc-1", lent: true },
-      { id: "acc-2", lent: false, why: "it needs signing in again on the home" },
+      { id: "acc-2", lent: false, why: "it needs signing in again on your home" },
     ],
     [
       {
@@ -471,7 +471,7 @@ test("lent accounts are named from the account list, and fall back to their ID",
       extension: undefined,
       account: undefined,
       lent: false,
-      why: "it needs signing in again on the home",
+      why: "it needs signing in again on your home",
     },
   ]);
 });
@@ -671,7 +671,7 @@ test("a code for several computers revokes the first one only when asked", async
   expect(inDialog(m.root)).not.toContain("still works");
 });
 
-test("while the home is asked, the link form says so and Cancel waits for the answer", async () => {
+test("while your home is asked, the link form says so and Cancel waits for the answer", async () => {
   let answer = () => {};
   const homeAnswers = new Promise<void>((resolve) => {
     answer = resolve;
@@ -682,7 +682,7 @@ test("while the home is asked, the link form says so and Cancel waits for the an
     linkError: { status: 502, code: "home_unreachable", message: "no answer" },
   });
   const m = await w.mount();
-  await w.click(button(m.root, "Link to a home"));
+  await w.click(button(m.root, "Link to your home"));
   const form = all(m.root, "form")[0] as FakeNode;
   await w.type(all(form, "input")[0] as FakeNode, JOIN);
   await w.submit(form);
@@ -713,7 +713,7 @@ test("the page opened while core links says so, offers no second try, and then s
   expect(m.text()).toContain("This cannot be cancelled until your home answers");
   expect(all(m.root, "form")).toHaveLength(0);
   const offers = () => all(m.root, "button").map((b) => b.textContent);
-  expect(offers()).not.toContain("Link to a home");
+  expect(offers()).not.toContain("Link to your home");
   expect(offers()).not.toContain("Add a computer");
   expect(m.text()).not.toContain("Add another computer");
   w.state.link = underWay({ address: "http://192.168.1.20:7589" });
@@ -731,7 +731,7 @@ test("the page opened while core links says so, offers no second try, and then s
   expect(m.text()).toContain("Linking failed 5m ago: That pluxy is not taking link requests now.");
   expect(m.text()).not.toContain(refused);
   expect(offers()).toContain("Add a computer");
-  await w.click(button(m.root, "Link to a home"));
+  await w.click(button(m.root, "Link to your home"));
   expect(all(m.root, "form")).toHaveLength(1);
 
   w.state.link = linked;
@@ -742,7 +742,7 @@ test("the page opened while core links says so, offers no second try, and then s
 test("a failed try is explained plainly, with only a technical reason kept in Details and masked", async () => {
   const at = "http://192.168.1.20:7589";
   const dial =
-    "the home cannot be reached: Get http://sam:pw@192.168.1.20:7589: dial tcp: refused for sam@example.com";
+    "your home cannot be reached: Get http://sam:pw@192.168.1.20:7589: dial tcp: refused for sam@example.com";
   const cases: [Partial<LinkAttempt>, string, string?][] = [
     [
       { code: "asker_left", error: "the page or command that started it closed" },
@@ -750,12 +750,12 @@ test("a failed try is explained plainly, with only a technical reason kept in De
     ],
     [{ code: "code_ended", error: "this code ran out" }, "Linking failed 5m ago: This join code ran out."],
     [
-      { code: "invalid_request", error: "the home does not know this join code: copy all of it" },
-      "Linking failed 5m ago: the home does not know this join code: copy all of it",
+      { code: "invalid_request", error: "your home does not know this join code: copy all of it" },
+      "Linking failed 5m ago: your home does not know this join code: copy all of it",
     ],
     [
-      { code: "home_refused", error: "the home says: 16 requests wait already" },
-      "Linking failed 5m ago: the home says: 16 requests wait already",
+      { code: "home_refused", error: "your home says: 16 requests wait already" },
+      "Linking failed 5m ago: your home says: 16 requests wait already",
     ],
     [
       { join_code: true, code: "home_unreachable", error: dial },
@@ -773,7 +773,7 @@ test("a failed try is explained plainly, with only a technical reason kept in De
       "no answer came in time",
     ],
     [
-      { code: "home_unreachable", error: "the home cannot be reached: no computer has that name" },
+      { code: "home_unreachable", error: "your home cannot be reached: no computer has that name" },
       "Linking failed 5m ago: Nothing answered at that address.",
       "no computer has that name",
     ],
@@ -789,7 +789,7 @@ test("a failed try is explained plainly, with only a technical reason kept in De
     ],
     [
       { address: at, code: "invalid_request", error: "plain http carries the link's token" },
-      `Linking to ${at} failed 5m ago: That address is not on your home network.`,
+      `Linking to ${at} failed 5m ago: That address is not on your local network.`,
       "carries the link's token",
     ],
     [
@@ -827,7 +827,7 @@ test("a form that asked keeps its fields while core says it is linking, and says
   const linkError = { status: 409, code: "link_closed", message: refused };
   const w = world({ devices: standalone(), homeAnswers, linkError });
   const m = await w.mount();
-  await w.click(button(m.root, "Link to a home"));
+  await w.click(button(m.root, "Link to your home"));
   const form = all(m.root, "form")[0] as FakeNode;
   await w.type(all(form, "input")[0] as FakeNode, "192.168.1.20");
   await w.submit(form);
@@ -845,7 +845,7 @@ test("a form that asked keeps its fields while core says it is linking, and says
   expect(m.text()).not.toContain("Linking failed");
   await w.click(button(m.root, "Cancel"));
   expect(m.text()).not.toContain("Linking failed");
-  expect(button(m.root, "Link to a home")).toBeDefined();
+  expect(button(m.root, "Link to your home")).toBeDefined();
 });
 
 test("a join code that cannot be made says why, and can be tried again", async () => {
@@ -891,12 +891,12 @@ const tailscale = (state: string, detail = {}): NetworkMethod => ({
 const closed = (): DevicesReply => ({ ...standalone(), ...closedHome("loopback") });
 const atHere = "http://127.0.0.1:7589";
 
-test("a pluxy nobody reaches opens to the home network from the same dialog, then makes the code", async () => {
+test("a pluxy nobody reaches opens to your local network from the same dialog, then makes the code", async () => {
   const w = world({ devices: closed(), address: atHere, tailscale: tailscale("not_installed") });
   const m = await w.mount();
   await w.click(add(m.root));
   expect(inDialog(m.root)).toContain("Install Tailscale on this computer and sign in.");
-  await w.click(button(m.root, "Use the home network"));
+  await w.click(button(m.root, "Use your local network"));
   await settle();
   expect(w.calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([
     { listen: "0.0.0.0:7589", base_hash: "h1" },
@@ -908,7 +908,7 @@ test("a pluxy that listens on the network only after a restart says so", async (
   const w = world({ devices: closed(), address: atHere, listensLater: true });
   const m = await w.mount();
   await w.click(add(m.root));
-  await w.click(button(m.root, "Use the home network"));
+  await w.click(button(m.root, "Use your local network"));
   expect(inDialog(m.root)).toContain("pluxy listens on the network once it restarts");
   expect(posts(w, "/devices/codes")).toHaveLength(0);
 });
@@ -1046,7 +1046,7 @@ test("the other addresses can be chosen, and the command follows the choice", as
   const w = world({ devices: { ...standalone(), linking: { open: true, until: LATER } } });
   const m = await w.mount();
   expect(m.text()).toContain("Tailnet 100.100.7.7:7589");
-  expect(m.text()).toContain("Home network 192.168.1.20:7589");
+  expect(m.text()).toContain("Local network 192.168.1.20:7589");
   const other = all(m.root, "input").find((i) => i.value === "http://192.168.1.20:7589");
   expect(other).toBeDefined();
   await act(async () => {
@@ -1086,7 +1086,7 @@ test("a home that only listens on this computer offers the ways in where it says
   const m = await w.mount();
   expect(m.text()).toContain("Other computers cannot reach this pluxy yet.");
   expect(m.text()).not.toContain("pluxy link http");
-  expect(button(m.root, "Use the home network")).toBeDefined();
+  expect(button(m.root, "Use your local network")).toBeDefined();
   const proxied = world({
     devices: { ...standalone(), ...closedHome("loopback"), linking: { open: true, until: LATER } },
     address: "https://pluxy.example.com",
@@ -1211,7 +1211,7 @@ test("devices.changed and link.changed read the page again", async () => {
 test("linking to a home asks with the address and name, then shows the phrase while it waits", async () => {
   const w = world({ devices: standalone(), link: { ...none, name: "laptop" } });
   const m = await w.mount();
-  await w.click(button(m.root, "Link to a home"));
+  await w.click(button(m.root, "Link to your home"));
   const [address, name] = all(m.root, "input");
   await w.submit(all(m.root, "form")[0] as FakeNode);
   expect(m.text()).toContain("Paste a join code or address.");
@@ -1235,26 +1235,26 @@ test("linking to a home asks with the address and name, then shows the phrase wh
 test("a join code links at once, also when the whole command is pasted", async () => {
   const w = world({ devices: standalone(), link: { ...none, name: "laptop" } });
   const m = await w.mount();
-  await w.click(button(m.root, "Link to a home"));
+  await w.click(button(m.root, "Link to your home"));
   await w.type(all(m.root, "input")[0] as FakeNode, `pluxy link ${JOIN}`);
   await w.submit(all(m.root, "form")[0] as FakeNode);
   expect(posts(w, "/link")).toEqual([{ address: JOIN, name: undefined }]);
-  expect(nodeOf(m.root, "home").textContent).toContain("Home");
+  expect(nodeOf(m.root, "home").textContent).toContain("Your home");
   expect(m.text()).not.toContain(JOIN);
 });
 
-test("a join code that ended says how, and what to do on the home", async () => {
-  const core = (why: string) => `this join code ${why}: make another on the home with pluxy device add`;
+test("a join code that ended says how, and what to do on your home", async () => {
+  const core = (why: string) => `this join code ${why}: make another on your home with pluxy device add`;
   expect(codeEnd(core("linked every computer it was made for"))).toBe("used");
   for (const [message, says] of [
     [core("linked every computer it was made for"), "This join code is used up."],
     [core("ran out"), "This join code ran out."],
     [core("was revoked"), "This join code was revoked."],
-    ["the home takes no join codes now", "This join code no longer works."],
+    ["your home takes no join codes now", "This join code no longer works."],
   ] as const) {
     const w = world({ devices: standalone(), linkError: { status: 409, code: "code_ended", message } });
     const m = await w.mount();
-    await w.click(button(m.root, "Link to a home"));
+    await w.click(button(m.root, "Link to your home"));
     await w.type(all(m.root, "input")[0] as FakeNode, JOIN);
     await w.submit(all(m.root, "form")[0] as FakeNode);
     expect(m.text()).toContain(`${says} On your home, choose Add a computer for a new one.`);
@@ -1269,14 +1269,14 @@ test("a join code whose addresses do not answer says so, with what core tried fo
     linkError: { status: 502, code: "home_unreachable", message: tried },
   });
   const m = await w.mount();
-  await w.click(button(m.root, "Link to a home"));
+  await w.click(button(m.root, "Link to your home"));
   await w.type(all(m.root, "input")[0] as FakeNode, JOIN);
   await w.submit(all(m.root, "form")[0] as FakeNode);
   expect(m.text()).toContain("Your home did not answer at any address in this join code.");
   expect(all(m.root, "details").some((d) => d.textContent === `Details${tried}`)).toBe(true);
 });
 
-test("while the home cannot be reached, its new address can be given, also between two tries", async () => {
+test("while your home cannot be reached, its new address can be given, also between two tries", async () => {
   const w = world({ devices: standalone(), link: { ...linked, connection: "offline" } });
   const m = await w.mount();
   expect(m.text()).toContain("New home or new address");
@@ -1296,7 +1296,7 @@ test("a home that takes no requests, or that nothing answers at, is said in plai
   for (const [code, says] of [
     ["link_closed", "That pluxy is not taking link requests now."],
     ["home_unreachable", "Nothing answered at that address."],
-    ["invalid_request", "That address is not on your home network."],
+    ["invalid_request", "That address is not on your local network."],
   ] as const) {
     const w = world({
       devices: standalone(),
@@ -1307,7 +1307,7 @@ test("a home that takes no requests, or that nothing answers at, is said in plai
       },
     });
     const m = await w.mount();
-    await w.click(button(m.root, "Link to a home"));
+    await w.click(button(m.root, "Link to your home"));
     await w.type(all(m.root, "input")[0] as FakeNode, "example.com");
     await w.submit(all(m.root, "form")[0] as FakeNode);
     expect(m.text()).toContain(says);
@@ -1351,7 +1351,7 @@ const homesFound = found([
 test("the link form asks core for the homes on the machines its networks see, and shows each one's machine, method and whether it takes link requests", async () => {
   const w = world({ devices: standalone(), nearby: homesFound });
   const m = await w.mount();
-  await w.click(button(m.root, "Link to a home"));
+  await w.click(button(m.root, "Link to your home"));
   expect(w.calls.filter((c) => c.method === "GET" && c.path === "/link/homes")).toHaveLength(1);
   expect(m.text()).toContain("Nearby homes");
   expect(m.text()).toContain("serverfound through TailscaleTaking link requests");
@@ -1372,7 +1372,7 @@ test("a home on a machine its network method gives no name is shown by its own n
     nearby: found([tailscaleHome("server", "", "http://100.90.1.3:7589", "open")]),
   });
   const m = await w.mount();
-  await w.click(button(m.root, "Link to a home"));
+  await w.click(button(m.root, "Link to your home"));
   expect(m.text()).toContain("serverfound through TailscaleTaking link requests");
   expect(m.text()).not.toContain("on found");
 });
@@ -1380,7 +1380,7 @@ test("a home on a machine its network method gives no name is shown by its own n
 test("picking a home that takes no link requests says what to do on it", async () => {
   const w = world({ devices: standalone(), nearby: homesFound });
   const m = await w.mount();
-  await w.click(button(m.root, "Link to a home"));
+  await w.click(button(m.root, "Link to your home"));
   await w.click(homeButton(m.root, "Attic home"));
   expect(all(m.root, "input")[0]?.value).toBe("http://100.90.1.9:7589");
   expect(m.text()).toContain(
@@ -1398,7 +1398,7 @@ test("looking again after a home opens drops the warning that it takes no link r
     }),
   });
   const m = await w.mount();
-  await w.click(button(m.root, "Link to a home"));
+  await w.click(button(m.root, "Link to your home"));
   await w.click(homeButton(m.root, "server"));
   expect(m.text()).toContain("server is not taking link requests now.");
   open = true;
@@ -1418,7 +1418,7 @@ test("while it looks it says so, and with none found or no network to look on it
     },
   });
   const m = await w.mount();
-  await w.click(button(m.root, "Link to a home"));
+  await w.click(button(m.root, "Link to your home"));
   expect(m.text()).toContain("Looking for nearby homes…");
   expect(attr(button(m.root, "Look again"), "aria-busy")).toBe("true");
   await w.settle(async () => answer({ status: 200, body: found([]) }));
@@ -1451,7 +1451,7 @@ test("while it looks it says so, and with none found or no network to look on it
 test("the code or address comes first, and a look that never ends holds up neither it nor linking", async () => {
   const w = world({ devices: standalone(), nearby: () => new Promise<Reply<HomesNearby>>(() => {}) });
   const m = await w.mount();
-  await w.click(button(m.root, "Link to a home"));
+  await w.click(button(m.root, "Link to your home"));
   const form = all(m.root, "form")[0] as FakeNode;
   const text = form.textContent;
   expect(text.indexOf("Join code or address")).toBe(0);
@@ -1459,7 +1459,7 @@ test("the code or address comes first, and a look that never ends holds up neith
   await w.type(all(form, "input")[0] as FakeNode, `pluxy link ${JOIN}`);
   await w.submit(form);
   expect(w.calls.find((c) => c.method === "POST" && c.path === "/link")?.body).toEqual({ address: JOIN });
-  expect(nodeOf(m.root, "home").textContent).toContain("Home");
+  expect(nodeOf(m.root, "home").textContent).toContain("Your home");
 });
 
 test("picking another home drops what the last try said", async () => {
@@ -1469,7 +1469,7 @@ test("picking another home drops what the last try said", async () => {
     linkError: { status: 502, code: "home_unreachable", message: "dial tcp: connection refused" },
   });
   const m = await w.mount();
-  await w.click(button(m.root, "Link to a home"));
+  await w.click(button(m.root, "Link to your home"));
   await w.click(homeButton(m.root, "server"));
   await w.submit(all(m.root, "form")[0] as FakeNode);
   expect(m.text()).toContain("Nothing answered at that address.");
@@ -1485,7 +1485,7 @@ test("a look that ran out of time says how far it got, and a refused look says w
     nearby: found([], { online: 120, checked: 100, complete: false }),
   });
   const m = await w.mount();
-  await w.click(button(m.root, "Link to a home"));
+  await w.click(button(m.root, "Link to your home"));
   expect(nearbyStatus(m.root).textContent).toBe(
     "pluxy looked at 100 of 120 computers. If your home is not here, use its join code or address.",
   );
@@ -1500,7 +1500,7 @@ test("a look that ran out of time says how far it got, and a refused look says w
     }),
   });
   const n = await refused.mount();
-  await refused.click(button(n.root, "Link to a home"));
+  await refused.click(button(n.root, "Link to your home"));
   expect(nearbyStatus(n.root).textContent).toBe(
     "pluxy could not look for homes. A join code or address still works.",
   );
@@ -1511,7 +1511,7 @@ test("a look some machines did not answer in time says so instead of saying no h
   let reply = found([], { unanswered: 3, complete: false });
   const w = world({ devices: standalone(), nearby: async () => ({ status: 200, body: reply }) });
   const m = await w.mount();
-  await w.click(button(m.root, "Link to a home"));
+  await w.click(button(m.root, "Link to your home"));
   expect(nearbyStatus(m.root).textContent).toBe(
     "None of the 3 computers online answered. Look again, or use a join code or address.",
   );
@@ -1536,19 +1536,19 @@ test("a look that tried only https says it can miss a home, and why in its detai
         code: "https_only",
         message:
           "pluxy tried only https at 3 machines, not plain http, because Tailscale here runs in userspace networking, so a home that serves plain http is not found",
-        fix: "run Tailscale with its own network interface, or give the home's https:// address",
+        fix: "run Tailscale with its own network interface, or give your home's https:// address",
       },
     }),
   });
   const m = await w.mount();
-  await w.click(button(m.root, "Link to a home"));
+  await w.click(button(m.root, "Link to your home"));
   expect(nearbyStatus(m.root).textContent).toBe(
     "No home found, but this search can miss one. A join code or address still works.",
   );
   const text = lookDetails(m.root);
   expect(text).toContain("because Tailscale here runs in userspace networking");
   expect(text).toContain(
-    "To fix: run Tailscale with its own network interface, or give the home's https:// address.",
+    "To fix: run Tailscale with its own network interface, or give your home's https:// address.",
   );
 });
 
@@ -1606,7 +1606,7 @@ test("what the look finds is said in a polite live region: looking, the homes fo
     nearby: () => new Promise<Reply<HomesNearby>>((resolve) => (answer = resolve)),
   });
   const m = await w.mount();
-  await w.click(button(m.root, "Link to a home"));
+  await w.click(button(m.root, "Link to your home"));
   const status = nearbyStatus(m.root);
   expect(attr(status, "role")).toBe("status");
   expect(attr(status, "aria-live")).toBe("polite");
@@ -1626,7 +1626,7 @@ test("two machines that claim to be the same home are both listed, each saying t
     nearby: found([copy, { ...copy, machine: "intruder", address: "http://100.90.1.66:7589" }]),
   });
   const m = await w.mount();
-  await w.click(button(m.root, "Link to a home"));
+  await w.click(button(m.root, "Link to your home"));
   const rows = all(m.root, "button").filter((b) => attr(b, "data-part") === "nearby-home");
   expect(rows.map((r) => r.textContent)).toEqual([
     "serverfound through TailscaleAnother machine claims to be this same home: check which one is yours.Taking link requests",
@@ -1677,7 +1677,7 @@ test("why the last link ended is said on a standalone pluxy", () => {
   });
 });
 
-test("a request that failed after the home had it is explained plainly, its technical reason folded and masked", async () => {
+test("a request that failed after your home had it is explained plainly, its technical reason folded and masked", async () => {
   const cases: [string | undefined, string, string?][] = [
     [
       "link: saving /srv/sam@example.com/state/home-link.json: permission denied",
@@ -1685,7 +1685,7 @@ test("a request that failed after the home had it is explained plainly, its tech
       "permission denied",
     ],
     [
-      "the home's approval names another pluxy than the one asked",
+      "your home's approval names another pluxy than the one asked",
       "This pluxy could not finish the link.",
       "names another pluxy",
     ],
@@ -1700,8 +1700,8 @@ test("a request that failed after the home had it is explained plainly, its tech
       "1048576 bytes",
     ],
     [
-      "the home says: this home cannot read its devices file; its owner has to fix it",
-      "the home says: this home cannot read its devices file; its owner has to fix it",
+      "your home says: this home cannot read its devices file; its owner has to fix it",
+      "your home says: this home cannot read its devices file; its owner has to fix it",
     ],
     [undefined, "This pluxy could not finish the link."],
   ];
@@ -1733,7 +1733,7 @@ test("a standalone pluxy that a home declined shows it", async () => {
   expect(m.text()).toContain("server declined the link request 5m ago.");
 });
 
-test("while names are hidden the sidebar's words mask the home, and the switch still gets the real name", () => {
+test("while names are hidden the sidebar's words mask your home, and the switch still gets the real name", () => {
   const hidden = privacyMasks(true);
   expect(homeLinkStatus(linked, hidden)).toMatchObject({
     word: "Device of s***r",
@@ -1826,7 +1826,7 @@ const pane = (root: FakeNode) => {
   return found;
 };
 
-test("the map shows the home, each computer under it with its state, and what it sent to each provider", async () => {
+test("the map shows your home, each computer under it with its state, and what it sent to each provider", async () => {
   const w = world({
     devices: home(laptop, offlineBox, neverBox),
     traffic: dayOf(trafficOf()),
@@ -1834,7 +1834,7 @@ test("the map shows the home, each computer under it with its state, and what it
   });
   const m = await w.mount();
   expect(nodes(m.root).map((n) => attr(n, "aria-label"))).toEqual([
-    "server, Online. 0 requests in the last 24 hours, 0 running now. Home, This pluxy.",
+    "server, Online. 0 requests in the last 24 hours, 0 running now. Your home, This pluxy.",
     "work laptop, Online. 30 requests in the last 24 hours, 0 running now.",
     "attic, Offline",
     "garage, Not connected yet",
@@ -2031,7 +2031,7 @@ test("on a linked computer one button shows each provider nobody vouches for, an
   expect(all(m.root, "button").some((b) => b.textContent === "Install anyway")).toBe(false);
 });
 
-test("a provider's details list who used it, and which accounts stay on the home and why", async () => {
+test("a provider's details list who used it, and which accounts stay on your home and why", async () => {
   const w = world({
     devices: {
       ...home(laptop),
@@ -2099,13 +2099,13 @@ test("a linked computer sees its home and itself, and its home's details open an
     },
   });
   const m = await w.mount();
-  expect(nodeOf(m.root, "home").textContent).toContain("serverHome");
+  expect(nodeOf(m.root, "home").textContent).toContain("serverYour home");
   expect(nodeOf(m.root, "here").textContent).toContain("laptopThis pluxy");
   expect(all(m.root, "button").some((b) => b.textContent === "Add a computer")).toBe(false);
   await w.click(nodeOf(m.root, "home"));
   expect(all(pane(m.root), "a").map((a) => attr(a, "href"))).toEqual(["http://192.168.1.20:7589/panel/"]);
   expect(all(pane(m.root), "li").map((n) => n.textContent)).toEqual([
-    "http://192.168.1.20:7589in use · Home network",
+    "http://192.168.1.20:7589in use · Local network",
     "http://100.100.7.7:7589Tailnet · connection refused",
     "https://pluxy.example.comgiven by you",
   ]);
@@ -2117,17 +2117,17 @@ test("a linked computer sees its home and itself, and its home's details open an
   expect(m.text()).not.toContain("could not be reached");
 });
 
-test("a computer whose home is away says what still works, and an unlink the home did not hear", async () => {
+test("a computer whose home is away says what still works, and an unlink your home did not hear", async () => {
   const w = world({
     devices: standalone(),
-    link: { ...linked, connection: "offline", last_error: "the home cannot be reached: connection refused" },
+    link: { ...linked, connection: "offline", last_error: "your home cannot be reached: connection refused" },
     homeTold: false,
     hash: "#/devices/home",
   });
   const m = await w.mount();
   expect(m.text()).toContain("Cannot reach server");
   expect(m.text()).toContain("keep working with the sign-ins this computer already has");
-  expect(m.text()).toContain("the home cannot be reached: connection refused");
+  expect(m.text()).toContain("your home cannot be reached: connection refused");
   await w.click(button(m.root, "Unlink"));
   await w.click(button(m.root, "Yes, unlink"));
   expect(m.text()).toContain("server could not be reached, so it still lists this pluxy");
@@ -2226,7 +2226,7 @@ test("a linked computer sees its siblings with their traffic, and can change not
   expect(all(pane(m.root), "a")).toEqual([]);
 });
 
-test("siblings read as not known while the home is away, and an older or limiting home says why there are none", async () => {
+test("siblings read as not known while your home is away, and an older or limiting home says why there are none", async () => {
   const away = world({
     devices: standalone(),
     link: { ...linked, connection: "offline" },
@@ -2248,27 +2248,27 @@ test("siblings read as not known while the home is away, and an older or limitin
   expect(nodes((await older.mount()).root).length).toBe(2);
 });
 
-test("a home moves with the new home's join code: it is checked first, then says what is left to do", async () => {
+test("a home moves with your new home's join code: it is checked first, then says what is left to do", async () => {
   const w = world({ devices: { ...standalone(), devices: [laptop] }, accounts: [codexAccount] });
   const m = await w.mount();
-  await w.click(button(m.root, "Move the home"));
+  await w.click(button(m.root, "Move your home"));
   await w.type(first(dialog(m.root), "input"), `pluxy link ${JOIN}`);
   await w.submit(first(dialog(m.root), "form"));
   expect(w.calls.filter((c) => c.path === "/home/move").map((c) => c.body)).toEqual([
     { join: JOIN, check: true },
   ]);
-  expect(dialog(m.root).textContent).toContain("server answers and can be the home");
+  expect(dialog(m.root).textContent).toContain("server answers and can be your home");
   expect(dialog(m.root).textContent).toContain("work laptop loses its link");
-  await w.click(button(dialog(m.root), "Move the home to server"));
+  await w.click(button(dialog(m.root), "Move your home to server"));
   expect(w.calls.filter((c) => c.path === "/home/move").at(-1)?.body).toEqual({ join: JOIN, check: false });
-  expect(dialog(m.root).textContent).toContain("server is the home now");
+  expect(dialog(m.root).textContent).toContain("server is your home now");
   expect(dialog(m.root).textContent).toContain(`pluxy link ${JOIN}`);
 });
 
 test("a home that would send its sign-ins without encryption says so before anything moves", async () => {
   const w = world({ devices: standalone(), accounts: [codexAccount], unsafeMove: true });
   const m = await w.mount();
-  await w.click(button(m.root, "Move the home"));
+  await w.click(button(m.root, "Move your home"));
   await w.type(first(dialog(m.root), "input"), JOIN);
   await w.submit(first(dialog(m.root), "form"));
   expect(dialog(m.root).textContent).toContain("without encryption");
@@ -2276,10 +2276,10 @@ test("a home that would send its sign-ins without encryption says so before anyt
   expect(w.calls.filter((c) => c.path === "/home/move").length).toBe(1);
 });
 
-test("a linked computer becomes the home while the old one works: it lets go, then shows one code for all", async () => {
+test("a linked computer becomes your home while the old one works: it lets go, then shows one code for all", async () => {
   const w = world({ devices: standalone(), link: linked, siblings: told(), hash: "#/devices/home" });
   const m = await w.mount();
-  await w.click(button(m.root, "Make this pluxy the home"));
+  await w.click(button(m.root, "Make this pluxy your home"));
   await w.click(buttonWith(dialog(m.root), "It still works"));
   expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
   await w.click(button(dialog(m.root), "Let go of server and make the code"));
@@ -2289,7 +2289,7 @@ test("a linked computer becomes the home while the old one works: it lets go, th
     seconds: 43_200,
   });
   expect(dialog(m.root).textContent).toContain(
-    "On server, open pluxy and choose Devices, then Move the home",
+    "On server, open pluxy and choose Devices, then Move your home",
   );
 });
 
@@ -2301,9 +2301,9 @@ test("without a copy of a lost home, the accounts to sign in again to stay liste
     siblings: told({ why: "away" }),
   });
   const m = await w.mount();
-  await w.click(button(m.root, "Make this pluxy the home"));
+  await w.click(button(m.root, "Make this pluxy your home"));
   await w.click(buttonWith(dialog(m.root), "I have no copy"));
-  await w.click(button(dialog(m.root), "Make this pluxy the home"));
+  await w.click(button(dialog(m.root), "Make this pluxy your home"));
   await w.click(button(dialog(m.root), "Close"));
   expect(m.text()).toContain("Sign in again to finish");
   await w.click(button(m.root, "Dismiss"));
@@ -2332,7 +2332,7 @@ test("a device of a lost home switches to the new one with its join code, after 
   await w.submit(form);
   expect(m.text()).toContain("That code is from another home than server");
   expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
-  await w.click(button(m.root, "Switch to the new home"));
+  await w.click(button(m.root, "Switch to your new home"));
   expect(w.calls.filter((c) => c.path === "/link" && c.method !== "GET").map((c) => c.method)).toEqual([
     "POST",
     "DELETE",

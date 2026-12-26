@@ -1040,7 +1040,7 @@ func (x *invocation) writeBody(body []byte) error {
 }
 
 func onlyHereFlag(fs *flag.FlagSet, o *opts) {
-	fs.BoolVar(&o.onlyHere, "only-here", false, "on a linked computer: keep the account here, off the home")
+	fs.BoolVar(&o.onlyHere, "only-here", false, "on a linked computer: keep the account here, off your home")
 }
 
 func updateExistingFlag(fs *flag.FlagSet, o *opts) {

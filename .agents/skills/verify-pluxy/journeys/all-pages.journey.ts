@@ -97,7 +97,7 @@ export default async function (j: Journey) {
     results.push({ n: 0, label: "sign-in", hash: await hashNow(), ok: true, why: "" });
   });
 
-  const places = ["Home", "Accounts", "Usage", "Requests", "Tools", "Extensions"];
+  const places = ["Overview", "Accounts", "Usage", "Requests", "Tools", "Extensions"];
   for (const name of places) {
     await visit(`place-${name}`, () => mainNav(page).getByRole("link", { name, exact: true }).click());
     const tabs = await tabNames(mainRegion());
@@ -262,7 +262,7 @@ export default async function (j: Journey) {
       }
     }
     await closeSettings();
-    await gotoHash(e.label === "Refresh this page" || e.label === "Home" ? "#/accounts" : "#/home");
+    await gotoHash(e.label === "Refresh this page" || e.label === "Overview" ? "#/accounts" : "#/home");
     await page.waitForTimeout(300);
     const start = await hashNow();
     await visit(`palette-${tag}`, async () => {

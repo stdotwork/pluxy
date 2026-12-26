@@ -28,7 +28,7 @@ for (const [size, viewport] of [
     await page.setViewportSize(viewport);
     await openPanel(page, core);
     await signIn(page, core);
-    await goTo(page, "Home");
+    await goTo(page, "Overview");
     await expect(page.locator('[data-part="home-quota"]')).toBeVisible();
     await expect(line(page)).toHaveCount(0);
 

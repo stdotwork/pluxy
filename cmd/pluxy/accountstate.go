@@ -52,7 +52,7 @@ func runAccountList(x *invocation) error {
 	})
 }
 
-const movingWords = "moving to home, refresh paused until the home confirms"
+const movingWords = "moving to home, refresh paused until your home confirms"
 
 func accountWhy(a management.Account) string {
 	if why := accountview.HealthWhy(a.Health); why != "-" || a.NotMoved == "" {

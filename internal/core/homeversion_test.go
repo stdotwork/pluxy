@@ -56,12 +56,12 @@ func TestADeviceInstallsTheVersionItsHomeRuns(t *testing.T) {
 	h := trustedRegistryCore(t, "1.1.0", "1.0.0")
 	logged := captureCoreLog(t)
 	c := restartLinked(t, h.c, homeAt("1.0.0"))
-	waitUntil(t, "the device to install the home's extension", func() bool { _, ok := c.cur.Load().pkgs[themesID]; return ok })
+	waitUntil(t, "the device to install your home's extension", func() bool { _, ok := c.cur.Load().pkgs[themesID]; return ok })
 	if v := themesVersion(c); v != "1.0.0" {
 		t.Errorf("the device installed %s, want 1.0.0 as the home runs", v)
 	}
 	waitUntil(t, "the log to say the device installed it", func() bool {
-		return strings.Contains(logged.String(), "link: installed the "+themesID+" extension the home has installed")
+		return strings.Contains(logged.String(), "link: installed the "+themesID+" extension your home has installed")
 	})
 }
 
@@ -70,15 +70,15 @@ func TestADeviceMovesToTheVersionItsHomeRunsDownAndUp(t *testing.T) {
 	h.installThemes(t, "1.1.0")
 	logged := captureCoreLog(t)
 	c := restartLinked(t, h.c, homeAt("1.0.0"))
-	waitUntil(t, "the device to move down to the home's version", func() bool { return themesVersion(c) == "1.0.0" })
+	waitUntil(t, "the device to move down to your home's version", func() bool { return themesVersion(c) == "1.0.0" })
 	waitUntil(t, "the log to say the device moved", func() bool {
-		return strings.Contains(logged.String(), "link: this device now runs the "+themesID+" extension 1.0.0, as the home does (it ran 1.1.0)")
+		return strings.Contains(logged.String(), "link: this device now runs the "+themesID+" extension 1.0.0, as your home does (it ran 1.1.0)")
 	})
 	if p := c.cur.Load().pkgs[themesID]; !p.Enabled || p.Tier != packages.TierVerified {
 		t.Errorf("after the move the package is %+v, want it on and verified", p)
 	}
 	c = restartLinked(t, c, homeAt("1.1.0"))
-	waitUntil(t, "the device to move up to the home's version", func() bool { return themesVersion(c) == "1.1.0" })
+	waitUntil(t, "the device to move up to your home's version", func() bool { return themesVersion(c) == "1.1.0" })
 }
 
 func TestAPinOnTheDeviceWinsOverTheHomesVersionUntilUnpinned(t *testing.T) {
@@ -100,7 +100,7 @@ func TestAPinOnTheDeviceWinsOverTheHomesVersionUntilUnpinned(t *testing.T) {
 	if _, err := c.Unpin(themesID); err != nil {
 		t.Fatal(err)
 	}
-	waitUntil(t, "the device to follow the home once unpinned", func() bool { return themesVersion(c) == "1.0.0" })
+	waitUntil(t, "the device to follow your home once unpinned", func() bool { return themesVersion(c) == "1.0.0" })
 }
 
 func (l *lentProviders) failedAt(ext string) time.Time {
@@ -123,7 +123,7 @@ func TestADeviceKeepsItsVersionWhileNoRegistryOffersTheHomesAndSaysSoOnce(t *tes
 	if v := themesVersion(c); v != "1.1.0" {
 		t.Fatalf("the device runs %s, want it to keep 1.1.0", v)
 	}
-	if n := strings.Count(logged.String(), "error: link: the home runs the "+themesID+" extension 2.0.0, and this device keeps 1.1.0: no registry this device uses offers"); n != 1 {
+	if n := strings.Count(logged.String(), "error: link: your home runs the "+themesID+" extension 2.0.0, and this device keeps 1.1.0: no registry this device uses offers"); n != 1 {
 		t.Errorf("the device logged %d times why it keeps its version, want once:\n%s", n, logged.String())
 	}
 	if strings.Contains(logged.String(), "comes with pluxy") {
@@ -148,8 +148,8 @@ func TestADeviceWithAPackageThatComesWithPluxySaysToMatchThePluxyVersions(t *tes
 	if v := themesVersion(c); v != before {
 		t.Fatalf("the device runs %s, want it to keep %s", v, before)
 	}
-	const line = "error: link: the home runs the " + themesID + " extension 9.9.9, and this device keeps "
-	for _, want := range []string{"no registry this device uses offers the " + themesID + " extension 9.9.9", "it comes with pluxy", "update pluxy on this device or on the home so both run the same version", "pluxy link status"} {
+	const line = "error: link: your home runs the " + themesID + " extension 9.9.9, and this device keeps "
+	for _, want := range []string{"no registry this device uses offers the " + themesID + " extension 9.9.9", "it comes with pluxy", "update pluxy on this device or on your home so both run the same version", "pluxy link status"} {
 		if !strings.Contains(logged.String(), want) {
 			t.Errorf("the log lacks %q:\n%s", want, logged.String())
 		}
@@ -171,7 +171,7 @@ func TestADeviceDoesNotMoveToAVersionPluxyDoesNotVouchFor(t *testing.T) {
 		t.Errorf("the device moved to %s from a registry it does not trust", v)
 	}
 	waitUntil(t, "the log to say why the device keeps its version", func() bool {
-		return strings.Contains(logged.String(), "error: link: the home runs the "+themesID+" extension 1.0.0, and this device keeps 1.1.0")
+		return strings.Contains(logged.String(), "error: link: your home runs the "+themesID+" extension 1.0.0, and this device keeps 1.1.0")
 	})
 }
 
@@ -186,7 +186,7 @@ func TestADeviceOfAHomeThatSendsNoVersionsKeepsWhatItRuns(t *testing.T) {
 
 	fresh := trustedRegistryCore(t, "1.1.0", "1.0.0")
 	d := restartLinked(t, fresh.c, homePackage(themesID, true))
-	waitUntil(t, "the device to install the home's extension", func() bool { _, ok := d.cur.Load().pkgs[themesID]; return ok })
+	waitUntil(t, "the device to install your home's extension", func() bool { _, ok := d.cur.Load().pkgs[themesID]; return ok })
 	if v := themesVersion(d); v != "1.1.0" {
 		t.Errorf("the device installed %s, want the newest its registry offers when the home names no version", v)
 	}

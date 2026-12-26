@@ -170,16 +170,16 @@ func (l *lentProviders) versionMoves(s *snapshot, home map[string]link.HomePacka
 		why := ""
 		switch {
 		case p.Pinned:
-			why = fmt.Sprintf("because it is pinned here; pluxy ext unpin %s lets it follow the home", id)
+			why = fmt.Sprintf("because it is pinned here; pluxy ext unpin %s lets it follow your home", id)
 		case p.RolledBack != nil && p.RolledBack.From == want:
-			why = fmt.Sprintf("because this device rolled %s back: %s; it follows the home again once the home runs another version", want, cleanText(p.RolledBack.Reason))
+			why = fmt.Sprintf("because this device rolled %s back: %s; it follows your home again once your home runs another version", want, cleanText(p.RolledBack.Reason))
 		default:
 			out = append(out, id)
 			continue
 		}
 		held[id] = want
 		if l.heldSeen[id] != want {
-			log.Printf("link: the home runs the %s extension %s, and this device keeps %s %s", id, want, p.Version, why)
+			log.Printf("link: your home runs the %s extension %s, and this device keeps %s %s", id, want, p.Version, why)
 		}
 	}
 	l.heldSeen = held
@@ -224,10 +224,10 @@ func (l *lentProviders) followHome(s *snapshot, home map[string]link.HomePackage
 		}
 		if p, installed := s.pkgs[id]; installed && p.Enabled && !l.servesOwn(s, id) && !isToolAddon(id) {
 			if _, err := l.c.setEnabledFromCore(id, false); err != nil {
-				log.Printf("error: link: the home removed the %s extension, and this device could not turn it off: %v", id, err)
+				log.Printf("error: link: your home removed the %s extension, and this device could not turn it off: %v", id, err)
 				continue
 			}
-			log.Printf("link: the home removed the %s extension, so this device turns it off; it stays installed as this device's own", id)
+			log.Printf("link: your home removed the %s extension, so this device turns it off; it stays installed as this device's own", id)
 		}
 	}
 	for _, id := range slices.Sorted(maps.Keys(home)) {
@@ -241,10 +241,10 @@ func (l *lentProviders) followHome(s *snapshot, home map[string]link.HomePackage
 			state = "turned on"
 		}
 		if _, err := l.c.setEnabledFromCore(id, on); err != nil {
-			log.Printf("error: link: the home has the %s extension %s, and this device could not do the same: %v", id, state, err)
+			log.Printf("error: link: your home has the %s extension %s, and this device could not do the same: %v", id, state, err)
 			continue
 		}
-		log.Printf("link: the home has the %s extension %s, so this device does the same", id, state)
+		log.Printf("link: your home has the %s extension %s, so this device does the same", id, state)
 	}
 	l.homeSeen = maps.Clone(home)
 }
@@ -366,9 +366,9 @@ func (l *lentProviders) online() {
 }
 
 func (l *lentProviders) install(ctx context.Context, ext string, lent bool, version string) (installed bool) {
-	why, done := "the home lends accounts of", "for the accounts the home lends"
+	why, done := "your home lends accounts of", "for the accounts your home lends"
 	if !lent {
-		why, done = "the home has installed", "the home has installed"
+		why, done = "your home has installed", "your home has installed"
 	}
 	log.Printf("link: %s the %s extension, which this device does not have; installing it from the packages pluxy vouches for", why, ext)
 	l.mu.Lock()
@@ -399,7 +399,7 @@ func (l *lentProviders) install(ctx context.Context, ext string, lent bool, vers
 		v, err = l.c.installPackage(ictx, req, false)
 		if err == nil && missed != nil {
 			why := l.homeVersionMissed(ext, version, missed)
-			log.Printf("link: installed the %s extension %s, not %s as the home runs, because %s; it tries %s again in %s", ext, v.Version, version, why, version, lentInstallRetry)
+			log.Printf("link: installed the %s extension %s, not %s as your home runs, because %s; it tries %s again in %s", ext, v.Version, version, why, version, lentInstallRetry)
 			l.done(ext, &lentFailure{state: management.ProviderNeedsUpdate, why: why, version: version, at: time.Now()})
 			return true
 		}
@@ -416,7 +416,7 @@ func (l *lentProviders) install(ctx context.Context, ext string, lent bool, vers
 		return true
 	}
 	if gone() {
-		log.Printf("link: the home no longer lends accounts of the %s extension nor has it turned on, so this device stops installing it", ext)
+		log.Printf("link: your home no longer lends accounts of the %s extension nor has it turned on, so this device stops installing it", ext)
 		l.done(ext, nil)
 		return false
 	}
@@ -436,7 +436,7 @@ func (l *lentProviders) install(ctx context.Context, ext string, lent bool, vers
 		}
 	case !errors.Is(err, packages.ErrNotFound):
 	case elsewhere:
-		f.state, f.why = management.ProviderNeedsOK, fmt.Sprintf("the home installed the %s extension from %s, which this device does not use", ext, from.String())
+		f.state, f.why = management.ProviderNeedsOK, fmt.Sprintf("your home installed the %s extension from %s, which this device does not use", ext, from.String())
 	case comesWith && l.c.opts.Bundled != "":
 		f.state = management.ProviderNeedsUpdate
 	default:
@@ -453,7 +453,7 @@ func (l *lentProviders) homeVersionMissed(ext, version string, err error) string
 	}
 	why := fmt.Sprintf("no registry this device uses offers the %s extension %s", ext, version)
 	if p, installed := l.c.cur.Load().pkgs[ext]; installed && fromBundled(p) {
-		why += ", and it comes with pluxy, so the home most likely runs another pluxy version than this device: update pluxy on this device or on the home so both run the same version (pluxy link status shows the home's version)"
+		why += ", and it comes with pluxy, so your home most likely runs another pluxy version than this device: update pluxy on this device or on your home so both run the same version (pluxy link status shows your home's version)"
 	}
 	return why
 }
@@ -463,7 +463,7 @@ func (l *lentProviders) move(ctx context.Context, ext, from, version string) {
 	before, retry := l.failed[ext]
 	l.mu.Unlock()
 	if !retry {
-		log.Printf("link: the home runs the %s extension %s and this device runs %s; installing %s from the packages pluxy vouches for", ext, version, from, version)
+		log.Printf("link: your home runs the %s extension %s and this device runs %s; installing %s from the packages pluxy vouches for", ext, version, from, version)
 	}
 	ictx, cancel := context.WithTimeout(ctx, lentInstallTimeout)
 	defer cancel()
@@ -472,15 +472,15 @@ func (l *lentProviders) move(ctx context.Context, ext, from, version string) {
 	_, err := l.c.installHomeVersion(ictx, ext, version)
 	switch {
 	case err == nil:
-		log.Printf("link: this device now runs the %s extension %s, as the home does (it ran %s)", ext, version, from)
+		log.Printf("link: this device now runs the %s extension %s, as your home does (it ran %s)", ext, version, from)
 		l.done(ext, nil)
 	case gone():
-		log.Printf("link: the home no longer runs the %s extension %s, so this device stops installing it", ext, version)
+		log.Printf("link: your home no longer runs the %s extension %s, so this device stops installing it", ext, version)
 		l.done(ext, nil)
 	default:
 		why := l.homeVersionMissed(ext, version, err)
 		if !retry || before.why != why {
-			log.Printf("error: link: the home runs the %s extension %s, and this device keeps %s: %s; it tries again every %s and says so again only if the reason changes", ext, version, from, why, lentInstallRetry)
+			log.Printf("error: link: your home runs the %s extension %s, and this device keeps %s: %s; it tries again every %s and says so again only if the reason changes", ext, version, from, why, lentInstallRetry)
 		}
 		l.done(ext, &lentFailure{state: management.ProviderNeedsUpdate, why: why, version: version, at: time.Now()})
 	}

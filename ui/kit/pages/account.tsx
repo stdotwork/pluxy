@@ -77,7 +77,7 @@ const t = strings("account", {
     "Your home takes the account and lends it back to this pluxy. This page shows it as soon as it arrives.",
   back: "Back to accounts",
   fromHome: "From your home",
-  moveToHome: "Move to home",
+  moveToHome: "Move to your home",
   moveAbout:
     "Your home keeps this sign-in and lends it back to this pluxy. This pluxy then stops refreshing it, and only your home refreshes it.",
   moveAboutKey: "Your home keeps this API key and lends it back to this pluxy.",

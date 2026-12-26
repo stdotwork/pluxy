@@ -16,7 +16,7 @@ const t = strings("devicesList", {
   running: "{count} running",
   day: "in 24 h",
   version: "pluxy {version}",
-  home: "Home",
+  home: "Your home",
 });
 
 export function ComputerList(props: {

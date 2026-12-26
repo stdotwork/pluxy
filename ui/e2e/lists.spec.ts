@@ -358,7 +358,7 @@ test("Requests: no request leads to a tool, filters with no match can be cleared
       },
     }),
   );
-  await goTo(page, "Home");
+  await goTo(page, "Overview");
   await goTo(page, "Requests");
   const none = page.locator('[data-part="state-pane"]');
   await expect(none).toContainText("No recent requests.");

@@ -1009,7 +1009,7 @@ func (c *Core) homeAddonConflict(name, pkg string) error {
 	home, on := c.homePackageState(pkg)
 	next := "turn it on there, and this device installs it and turns it on too"
 	if on {
-		next = "the home has it turned on, so this device installs it and turns it on by itself: connect again once it has (pluxy ext list)"
+		next = "your home has it turned on, so this device installs it and turns it on by itself: connect again once it has (pluxy ext list)"
 	}
 	return &editError{http.StatusConflict, "conflict", fmt.Sprintf(
 		"pluxy connects %s with its add-on %s, which is managed on your home %s while this pluxy is linked to it: %s", name, pkg, home, next)}
@@ -1017,9 +1017,9 @@ func (c *Core) homeAddonConflict(name, pkg string) error {
 
 func (c *Core) homeAddonMissing(tool, name, pkg string, use addonUse) error {
 	home, on := c.homePackageState(pkg)
-	next := fmt.Sprintf("the home has it turned off, so this device does not install it: turn it on there and this device installs it, then %s, or %s", use.again(), c.byHand(use, tool, name))
+	next := fmt.Sprintf("your home has it turned off, so this device does not install it: turn it on there and this device installs it, then %s, or %s", use.again(), c.byHand(use, tool, name))
 	if on {
-		next = fmt.Sprintf("the home has it turned on, so this device installs it by itself: %s once it has (pluxy ext list)", use.again())
+		next = fmt.Sprintf("your home has it turned on, so this device installs it by itself: %s once it has (pluxy ext list)", use.again())
 	}
 	return &editError{http.StatusConflict, "conflict", fmt.Sprintf(
 		"pluxy %s with its add-on %s, which this device does not have and which is managed on your home %s while this pluxy is linked to it: %s", use.does(name), pkg, home, next)}
@@ -1033,11 +1033,11 @@ func (c *Core) revokedAddon(tool, name, pkg string, in packages.Installed, use a
 	var next string
 	switch {
 	case onHome.Version == "":
-		next = fmt.Sprintf("the home has not told this device which version it runs (a home on an older pluxy does not, nor does one that runs it as a trial), so this device cannot follow it: remove the add-on on the home (pluxy ext remove %s there), after which this device keeps its copy as its own and can update it (pluxy ext update --check looks for an update)", pkg)
+		next = fmt.Sprintf("your home has not told this device which version it runs (a home on an older pluxy does not, nor does one that runs it as a trial), so this device cannot follow it: remove the add-on on your home (pluxy ext remove %s there), after which this device keeps its copy as its own and can update it (pluxy ext update --check looks for an update)", pkg)
 	case onHome.Version == in.Version:
-		next = fmt.Sprintf("update it on the home (pluxy ext update %s there): this device then installs the version the home runs", pkg)
+		next = fmt.Sprintf("update it on your home (pluxy ext update %s there): this device then installs the version your home runs", pkg)
 	default:
-		next = fmt.Sprintf("the home runs %s, which this device installs once a registry this device uses offers it (core's log says why it has not)", onHome.Version)
+		next = fmt.Sprintf("your home runs %s, which this device installs once a registry this device uses offers it (core's log says why it has not)", onHome.Version)
 	}
 	if in.Pinned && onHome.Version != "" {
 		next = fmt.Sprintf("this device keeps it because it is pinned here: pluxy ext unpin %s lets this device follow its home, and %s", pkg, next)

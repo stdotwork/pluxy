@@ -52,7 +52,7 @@ func TestTwoDevicesRefusedAtOnceCostTheirHomeOneCodexRefresh(t *testing.T) {
 
 	for _, dev := range devices {
 		linkDevice(t, home, dev)
-		within(t, 10*time.Second, "the device lists the home's account", func() bool {
+		within(t, 10*time.Second, "the device lists your home's account", func() bool {
 			return dev.sources(t)["chatgpt"] == "home"
 		})
 	}

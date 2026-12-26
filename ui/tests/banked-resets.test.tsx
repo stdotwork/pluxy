@@ -181,7 +181,7 @@ test("a request id is made without crypto.randomUUID, which plain-HTTP pages lac
   }
 });
 
-test("an account the home lends has no Use: its resets are used on the home", async () => {
+test("an account your home lends has no Use: its resets are used on your home", async () => {
   const page = await open([reply({})], [full], { ...account, source: "home" });
   expect(page.text()).toContain("Use it on your home pluxy");
   const uses = all(page.root, "button").filter((b) => b.textContent === "Use");

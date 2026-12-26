@@ -134,7 +134,7 @@ less than `keep_hours` old, it sends the chat's last request again every `interv
 one token of output, so the cache is read and its hour starts again.
 
 It keeps only Claude chats that use the 1-hour cache, as Claude Code does on a subscription, and leaves
-out subagents and chats with a fixed thinking budget. Its Home card lists the chats it keeps, without their prompts. The requests it
+out subagents and chats with a fixed thinking budget. Its card on Overview lists the chats it keeps, without their prompts. The requests it
 sends count toward your quota, and show in Usage under the package's name.
 
 It can also start an account's next 5-hour usage window as soon as the last one resets, so the window

@@ -41,7 +41,7 @@ test("Home's needs list opens Accounts on those that need you; the facts line fi
   await serve(page);
   await openPanel(page, core);
   await signIn(page, core);
-  await goTo(page, "Home");
+  await goTo(page, "Overview");
   const band = page.locator('[data-part="needs-band"]');
   await band.getByRole("link", { name: /^See the accounts/ }).click();
   await expect(page).toHaveURL(/#\/accounts\?show=needs$/);

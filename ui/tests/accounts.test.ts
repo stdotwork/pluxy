@@ -369,7 +369,7 @@ test("Find an account matches the public ID, the provider's name, the name, the 
   expect(matchesSearch(failing, "serving")).toBe(false);
 });
 
-test("Remove leaves out accounts set in the settings file or lent by the home; Turn off, Turn on and Clear cooldown reach every one", () => {
+test("Remove leaves out accounts set in the settings file or lent by your home; Turn off, Turn on and Clear cooldown reach every one", () => {
   const selected = [
     account("login-1"),
     account("config-1", { source: "config" }),
@@ -522,7 +522,7 @@ test("an account pluxy took out says how often it was refused and when pluxy tri
   expect([away.kind, away.group, away.word, away.fix]).toEqual([
     "waiting_for_home",
     "waiting",
-    "Waiting for home",
+    "Waiting for your home",
     undefined,
   ]);
   expect(away.sentence).toBe(

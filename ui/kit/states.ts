@@ -7,7 +7,7 @@ const t = strings("states", {
   limitUsedUp: "Limit used up",
   needsSignIn: "Needs sign-in",
   onHold: "On hold",
-  waitingForHome: "Waiting for home",
+  waitingForHome: "Waiting for your home",
   closedByProvider: "Closed by provider",
   cannotBeRead: "Cannot be read",
   providerStopped: "Provider stopped",

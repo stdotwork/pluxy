@@ -117,7 +117,7 @@ func TestAPersonOnALinkedDeviceCanInstallAnExtensionTheHomeRunsAndTheDeviceLacks
 func linkedDeviceRunningTheHomesThemes(t *testing.T) *Core {
 	t.Helper()
 	c := restartLinked(t, startBundledDevice(t, "acme/themes"), homePackage("acme/themes", true))
-	waitUntil(t, "the device installed the home's extension by itself", func() bool { return c.cur.Load().pkgs["acme/themes"].Enabled })
+	waitUntil(t, "the device installed your home's extension by itself", func() bool { return c.cur.Load().pkgs["acme/themes"].Enabled })
 	return c
 }
 
@@ -308,7 +308,7 @@ func connectedWithItsAddOn(t *testing.T, then func(h http.Handler)) (*Core, stri
 
 func TestDisconnectingAToolWhoseAddOnIsTurnedOffStillPutsItsFilesBack(t *testing.T) {
 	addon := clientPackages["claude-code"]
-	for name, linked := range map[string]bool{"on its own": false, "linked, off on the home": true} {
+	for name, linked := range map[string]bool{"on its own": false, "linked, off on your home": true} {
 		t.Run(name, func(t *testing.T) {
 			c, settings, original := connectedWithItsAddOn(t, func(h http.Handler) {
 				if rec := manageCall(t, h, http.MethodPost, "/packages/pluxy/claude-code/disable", ""); rec.Code != http.StatusOK {
@@ -366,7 +366,7 @@ func TestDisconnectingAToolWhoseAddOnTheHomeHasAndTheDeviceLacksSaysWhatToDo(t *
 
 func TestTakingAToolsAgentToolsOutWhoseAddOnIsTurnedOffStillWorks(t *testing.T) {
 	addon := clientPackages["claude-code"]
-	for name, linked := range map[string]bool{"on its own": false, "linked, off on the home": true} {
+	for name, linked := range map[string]bool{"on its own": false, "linked, off on your home": true} {
 		t.Run(name, func(t *testing.T) {
 			c, settings, _ := connectedWithItsAddOn(t, func(h http.Handler) {
 				if rec := manageCall(t, h, http.MethodPost, "/packages/pluxy/claude-code/disable", ""); rec.Code != http.StatusOK {
@@ -436,13 +436,13 @@ func TestARevokedAddOnSaysWhatAPersonCanDoWhereItsHomeManagesIt(t *testing.T) {
 		want, deny []string
 	}{
 		{name: "on its own", want: []string{"update it to "}, deny: []string{"managed on your home"}},
-		{name: "the home runs the same version", linked: true, homeRuns: "0.1.0",
-			want: []string{"managed on your home " + atticName, "this device cannot update it itself", "pluxy ext update " + addon + " there", "installs the version the home runs"},
+		{name: "your home runs the same version", linked: true, homeRuns: "0.1.0",
+			want: []string{"managed on your home " + atticName, "this device cannot update it itself", "pluxy ext update " + addon + " there", "installs the version your home runs"},
 			deny: []string{"update it to ", "ext remove", "unpin"}},
-		{name: "the home runs another version", linked: true, homeRuns: "0.2.0",
-			want: []string{"managed on your home " + atticName, "the home runs 0.2.0", "once a registry this device uses offers it"},
+		{name: "your home runs another version", linked: true, homeRuns: "0.2.0",
+			want: []string{"managed on your home " + atticName, "your home runs 0.2.0", "once a registry this device uses offers it"},
 			deny: []string{"update it to ", "ext remove", "unpin", "pluxy ext update"}},
-		{name: "the home does not say which version", linked: true, homeRuns: "",
+		{name: "your home does not say which version", linked: true, homeRuns: "",
 			want: []string{"managed on your home " + atticName, "has not told this device which version it runs", "pluxy ext remove " + addon + " there"},
 			deny: []string{"update it to ", "unpin"}},
 		{name: "pinned here", linked: true, homeRuns: "0.1.0", pinned: true,

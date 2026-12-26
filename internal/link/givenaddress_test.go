@@ -278,12 +278,12 @@ func TestANameIsNotShownWhileAskedOrWhenAskingFails(t *testing.T) {
 		"a value of the wrong kind": {handler: echo(200, `{"core_id":["HOST"]}`), says: "did not answer as a pluxy home", code: "unexpected"},
 		"a core id that is not one": {handler: echo(200, `{"core_id":"HOST"}`), says: "did not answer as a pluxy home", code: "unexpected"},
 		"too long an answer":        {handler: echo(200, strings.Repeat(" ", maxMessage+1)), says: "did not answer as a pluxy home", code: "unexpected"},
-		"an error in pluxy's shape": {handler: echo(404, `{"error":{"code":"no_site","message":"no site HOST"}}`), says: "the home says: it refused, with HTTP 404", linked: "did not answer as a pluxy home", code: "no_site"},
+		"an error in pluxy's shape": {handler: echo(404, `{"error":{"code":"no_site","message":"no site HOST"}}`), says: "your home says: it refused, with HTTP 404", linked: "did not answer as a pluxy home", code: "no_site"},
 		"a dropped connection":      {handler: drop, says: "the connection closed"},
 		"an answer cut short":       {handler: cut, says: "the connection closed"},
 		"a home that takes none":    {handler: homeRefusing(403, "link_closed"), says: "is not taking link requests", linked: "still", code: "link_closed"},
-		"a home with too many":      {handler: homeRefusing(429, "too_many_requests"), says: "the home says: too many link requests", linked: "still", code: "too_many_requests"},
-		"a home that fails":         {handler: homeRefusing(500, "internal"), says: "the home says: it refused, with HTTP 500", linked: "still", code: "internal"},
+		"a home with too many":      {handler: homeRefusing(429, "too_many_requests"), says: "your home says: too many link requests", linked: "still", code: "too_many_requests"},
+		"a home that fails":         {handler: homeRefusing(500, "internal"), says: "your home says: it refused, with HTTP 500", linked: "still", code: "internal"},
 		"a closed home": {handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_ = json.NewEncoder(w).Encode(management.Descriptor{CoreID: strings.Repeat("e", 32), Name: "other", Link: management.LinkClosed})
 		}), says: "the pluxy at that address is not taking link requests", linked: "another pluxy", code: "link_closed"},

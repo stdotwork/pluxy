@@ -132,7 +132,7 @@ pub(crate) const CORE_CHANGED: &str =
 
 const CHANGED: &str = "The connection changed. Open key entry again.";
 
-const ANOTHER_HOME: &str = "Another pluxy answers at the home's address, so the app sent it no key. Check the home's address on this device's Devices page.";
+const ANOTHER_HOME: &str = "Another pluxy answers at your home's address, so the app sent it no key. Check your home's address on this device's Devices page.";
 
 fn same_home(client: &Client, id: &str) -> Result<(), String> {
     match client.core_id() {
@@ -140,7 +140,7 @@ fn same_home(client: &Client, id: &str) -> Result<(), String> {
         Ok(_) => Err(ANOTHER_HOME.into()),
         Err(why) if why == OTHER_CORE => Err(ANOTHER_HOME.into()),
         Err(why) => Err(format!(
-            "The app could not check that the home answers at its address ({why}), so it sent no key."
+            "The app could not check that your home answers at its address ({why}), so it sent no key."
         )),
     }
 }
@@ -919,7 +919,7 @@ impl KeyTarget {
                 }
                 summary.push_str("\nOver plain http: anyone on this network can read the key and what the app sends.");
                 if self.asks_trust() {
-                    summary.push_str("\nGo on only if you trust this network, such as your home network. Otherwise cancel, and use its https address, or its Tailscale address with Tailscale on here.");
+                    summary.push_str("\nGo on only if you trust this network, such as your local network. Otherwise cancel, and use its https address, or its Tailscale address with Tailscale on here.");
                 }
             }
             _ => {}
@@ -931,7 +931,7 @@ impl KeyTarget {
                 home.name.clone()
             };
             summary.push_str(&format!(
-                "\nShows Home · {} in this app. This device's pluxy keeps running.",
+                "\nShows your home, {}, in this app. This device's pluxy keeps running.",
                 shown_path(&name)
             ));
         } else if self.previous.as_deref() != Some(base) {
@@ -2738,20 +2738,20 @@ impl Connection {
         key: &str,
         remember: bool,
     ) -> Result<(), String> {
-        let mode = target.settings.mode.ok_or("the home has no mode")?;
+        let mode = target.settings.mode.ok_or("your home has no mode")?;
         let mut next = HomeSettings {
             url: target
                 .settings
                 .url
                 .clone()
-                .ok_or("the home has no address")?,
+                .ok_or("your home has no address")?,
             id: home.id.clone(),
             trust_network: target.settings.trust_network,
             ..HomeSettings::default()
         };
         let kept = if remember {
             Some(self.keep_at(&next.account(), key)
-                .map_err(|why| format!("{NOT_KEPT}: {why}. Switch to Home again and allow the keyring, or leave \"Keep the key on this device\" unticked to use the key until the app quits."))?)
+                .map_err(|why| format!("{NOT_KEPT}: {why}. Switch to your home again and allow the keyring, or leave \"Keep the key on this device\" unticked to use the key until the app quits."))?)
         } else {
             None
         };
@@ -2786,7 +2786,7 @@ impl Connection {
         self.revision += 1;
         if let Some(KeptIn::File(file, refusal)) = kept {
             self.notices.push(format!(
-                "The app keeps the home's management key in {}, a file only you can read, {}.",
+                "The app keeps your home's management key in {}, a file only you can read, {}.",
                 shown_path(&file.display().to_string()),
                 kept_in_file_because(&refusal)
             ));
@@ -2932,7 +2932,7 @@ impl Connection {
         self.retry_keyring_removals();
         self.settings
             .save(&self.dirs.settings())
-            .map_err(|e| format!("the home's kept key could not be removed: {e}"))?;
+            .map_err(|e| format!("your home's kept key could not be removed: {e}"))?;
         self.home_left = false;
         Ok(())
     }
@@ -2955,7 +2955,7 @@ impl Connection {
             }
             Err(refusal) => {
                 eprintln!(
-                    "pluxy-app: the home's kept management key could not be read from the keyring: {}",
+                    "pluxy-app: your home's kept management key could not be read from the keyring: {}",
                     refusal.reason()
                 );
                 None
@@ -3017,9 +3017,9 @@ impl Connection {
         }
         if let Err(e) = next.save(&self.dirs.settings()) {
             if was.key.is_some() || refused.is_some() || self.home_left {
-                return Err(format!("the home's kept key could not be removed: {e}"));
+                return Err(format!("your home's kept key could not be removed: {e}"));
             }
-            eprintln!("pluxy-app: the home's key is out of the keyring, but {e}");
+            eprintln!("pluxy-app: your home's key is out of the keyring, but {e}");
         }
         self.settings = next;
         self.home_left = false;
@@ -4917,7 +4917,7 @@ mod tests {
         assert!(!without.client.tailscale_only());
         assert_eq!(
             without.summary(),
-            "Key for http://100.92.228.112:8317\nTailscale does not carry the connection to this address from this computer, so it goes over plain http.\nOver plain http: anyone on this network can read the key and what the app sends.\nGo on only if you trust this network, such as your home network. Otherwise cancel, and use its https address, or its Tailscale address with Tailscale on here.\nConnects this app to http://100.92.228.112:8317"
+            "Key for http://100.92.228.112:8317\nTailscale does not carry the connection to this address from this computer, so it goes over plain http.\nOver plain http: anyone on this network can read the key and what the app sends.\nGo on only if you trust this network, such as your local network. Otherwise cancel, and use its https address, or its Tailscale address with Tailscale on here.\nConnects this app to http://100.92.228.112:8317"
         );
         let with = target(ts).route_at(Some(peer), &tailnet());
         assert_eq!(with.link, Some(Link::Tailscale));
@@ -7882,7 +7882,7 @@ mod tests {
         assert!(
             summary.contains(&format!("Key for {}", l.home))
                 && summary.contains(
-                    "Shows Home · server in this app. This device's pluxy keeps running."
+                    "Shows your home, server, in this app. This device's pluxy keeps running."
                 )
                 && !summary.contains("Switches from"),
             "{summary}"
@@ -8046,7 +8046,7 @@ mod tests {
         assert_eq!(
             l.conn.grab().take_keyring_notices(),
             [format!(
-                "The app keeps the home's management key in {}, a file only you can read, because this computer has no keyring the app can use.",
+                "The app keeps your home's management key in {}, a file only you can read, because this computer has no keyring the app can use.",
                 l.dirs.settings().display()
             )]
         );
@@ -8070,7 +8070,7 @@ mod tests {
         };
         assert!(
             why.starts_with(
-                "The key was not kept: the unlock prompt was closed. Switch to Home again"
+                "The key was not kept: the unlock prompt was closed. Switch to your home again"
             ),
             "{why}"
         );
@@ -8082,7 +8082,7 @@ mod tests {
         let asked = std::cell::Cell::new(false);
         let (entry, view) = l.show_home(|_, _| {
             asked.set(true);
-            Ok(Some(("not the home's key".to_owned(), true)))
+            Ok(Some(("not your home's key".to_owned(), true)))
         });
         assert!(
             asked.get(),
@@ -8167,7 +8167,7 @@ mod tests {
         fs::set_permissions(&l.dirs.config, fs::Permissions::from_mode(0o700)).unwrap();
         let why = out.unwrap_err();
         assert!(
-            why.starts_with("the home's kept key could not be removed"),
+            why.starts_with("your home's kept key could not be removed"),
             "{why}"
         );
         assert_eq!(l.saved().home.and_then(|h| h.key), Some(l.home_key.clone()));
@@ -8192,12 +8192,12 @@ mod tests {
         fs::set_permissions(&l.dirs.config, fs::Permissions::from_mode(0o700)).unwrap();
         let why = out.unwrap_err();
         assert!(
-            why.starts_with("the home's kept key could not be removed"),
+            why.starts_with("your home's kept key could not be removed"),
             "{why}"
         );
         assert!(
             view.home.is_none(),
-            "the home view went on after its sign-out"
+            "your home view went on after its sign-out"
         );
         assert!(l.conn.grab().take_keyring_notices().is_empty());
         assert_eq!(l.home_entry(), Some(l.home_key.clone()));
@@ -8317,7 +8317,7 @@ mod tests {
         assert_eq!(
             asked.get(),
             2,
-            "the key typed for the home was used to connect the app"
+            "the key typed for your home was used to connect the app"
         );
     }
 
@@ -8454,7 +8454,7 @@ mod tests {
             panic!("{entry:?}")
         };
         assert!(
-            why.starts_with("the home's kept key could not be removed"),
+            why.starts_with("your home's kept key could not be removed"),
             "{why}"
         );
         let asked = std::cell::Cell::new(false);
@@ -8478,7 +8478,7 @@ mod tests {
         assert_eq!(
             l.saved().home.and_then(|h| h.key),
             None,
-            "sign-out left the home's key"
+            "sign-out left your home's key"
         );
     }
 
@@ -8502,7 +8502,7 @@ mod tests {
             panic!("{entry:?}")
         };
         assert!(
-            why.starts_with("the home's kept key could not be removed"),
+            why.starts_with("your home's kept key could not be removed"),
             "{why}"
         );
         assert_eq!(l.home_entry(), Some(l.home_key.clone()));
@@ -8522,7 +8522,7 @@ mod tests {
         assert_eq!(
             l.home_entry(),
             None,
-            "sign-out left the home's key in the keyring"
+            "sign-out left your home's key in the keyring"
         );
         assert!(!l.saved().home.unwrap().keeps_key());
     }
@@ -8672,9 +8672,9 @@ mod tests {
             .unwrap();
         assert!(target
             .summary()
-            .contains("Shows Home · server in this app."));
+            .contains("Shows your home, server, in this app."));
         target = target.route_with_names_hidden().unwrap();
-        assert!(target.summary().contains("Shows Home · s***r in this app."));
+        assert!(target.summary().contains("Shows your home, s***r, in this app."));
         fs::remove_dir_all(dir).ok();
     }
 
@@ -8694,7 +8694,7 @@ mod tests {
             summary.lines().collect::<Vec<_>>(),
             [
                 "Key for http://127.0.0.1:7589",
-                "Shows Home · server\\u{a}Key for https://elsewhere in this app. This device's pluxy keeps running.",
+                "Shows your home, server\\u{a}Key for https://elsewhere, in this app. This device's pluxy keeps running.",
             ]
         );
         fs::remove_dir_all(dir).ok();

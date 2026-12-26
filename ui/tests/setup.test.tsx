@@ -164,7 +164,7 @@ test("no step offers more than one way back and one way past it", async () => {
   const { m } = await mount({ imports: [CPA] });
   for (const step of railSteps(m.root)) {
     await goRail(m.root, must(step));
-    const out = footLabels(m.root).filter((label) => label !== "Go to Home");
+    const out = footLabels(m.root).filter((label) => label !== "Go to Overview");
     expect([step, out]).toEqual([
       step,
       step === "switch" ? ["Skip for now"] : step === "done" ? ["Back"] : ["Back", "Skip for now"],
@@ -386,7 +386,7 @@ test("someone with pluxy on another computer is led to linking until there is an
   expect(withPart(some.m.root, "setup-link")).toHaveLength(0);
 });
 
-test("someone back from linking is told where the link to the home stands", async () => {
+test("someone back from linking is told where the link to your home stands", async () => {
   const home = { core_id: "h", name: "Desk" };
   const cases: [Record<string, unknown>, Account[], string][] = [
     [{ state: "waiting", home }, [], "Waiting for Desk to approve this computer."],
@@ -1135,18 +1135,18 @@ test("Done says when pluxy will not start with the computer and gives core's com
   }
 });
 
-test("Done says Home reminds the person while steps are left", async () => {
+test("Done says Overview reminds the person while steps are left", async () => {
   const { m } = await mount({ picks: [CLAUDE_RUNS], accounts: [WORK], skipped: ["tools"] });
-  expect(text(m.root)).toContain("Home reminds you of what is left.");
+  expect(text(m.root)).toContain("Overview reminds you of what is left.");
   restoreDom();
   const none = await mount(READY);
-  expect(text(none.m.root)).not.toContain("Home reminds you");
+  expect(text(none.m.root)).not.toContain("Overview reminds you");
 });
 
-test("Go to Home finishes setup, tells the host and goes Home", async () => {
+test("Go to Overview finishes setup, tells the host and goes Home", async () => {
   let finished = 0;
   const { w, m } = await mount(READY, { onFinish: () => finished++ });
-  expect(footLabels(m.root)).toEqual(["Back", "Go to Home"]);
+  expect(footLabels(m.root)).toEqual(["Back", "Go to Overview"]);
   await press(primaryOf(m.root));
   expect(w.sent("POST", "/setup/done")).toHaveLength(1);
   expect(finished).toBe(1);
@@ -1155,7 +1155,7 @@ test("Go to Home finishes setup, tells the host and goes Home", async () => {
   expect(w.prefs.get("setup-later")).toBeUndefined();
 });
 
-test("Go to Home with steps left keeps the reminder, and with all done leaves none", async () => {
+test("Go to Overview with steps left keeps the reminder, and with all done leaves none", async () => {
   const left = await mount({ picks: [CLAUDE_RUNS], accounts: [WORK], skipped: ["tools"] });
   await press(primaryOf(left.m.root));
   expect(left.w.sent("POST", "/setup/done")).toHaveLength(1);
@@ -1225,7 +1225,7 @@ test("reopened once all is done, Setup says pluxy is ready and Home is a click a
     </FocusedContext.Provider>,
   );
   expect(atStep(m.root)).toBe("done");
-  expect(footLabels(m.root)).toEqual(["Back", "Go to Home"]);
+  expect(footLabels(m.root)).toEqual(["Back", "Go to Overview"]);
   expect(withPart(m.root, "setup-flow")).toHaveLength(1);
   expect(rail(m.root).map((r) => r.state)).toEqual(["done", "done", "now"]);
 });

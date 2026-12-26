@@ -483,7 +483,7 @@ test.describe("Replace key", () => {
       await expect(page.locator('[data-part="key-value"]')).toHaveCount(0);
       await goToId(page, "home");
       await page.reload();
-      await expect(pageTitle(page)).toHaveText("Home");
+      await expect(pageTitle(page)).toHaveText("Overview");
     });
   }
 
@@ -546,7 +546,7 @@ test.describe("Replace key", () => {
     await page.getByRole("button", { name: "Yes, replace key", exact: true }).click();
     await routed;
     await goToId(page, "home");
-    await expect(pageTitle(page)).toHaveText("Home");
+    await expect(pageTitle(page)).toHaveText("Overview");
     release();
     await fulfilled;
     await reply;

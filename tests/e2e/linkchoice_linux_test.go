@@ -152,7 +152,7 @@ func TestAnAccountTheTransportKeepsHereSaysTheWholeFixAndGoesWhenAskedAgain(t *t
 		t.Fatalf("pluxy account set only_here=false: %+v", r)
 	}
 	within(t, 30*time.Second, "pluxy link status says all of what would fix it", func() bool {
-		return strings.Contains(dev.cli(t, "link", "status").stdout, "elsewhere, link to the home's https:// address")
+		return strings.Contains(dev.cli(t, "link", "status").stdout, "elsewhere, link to your home's https:// address")
 	})
 	if here := dev.linkStatus(t).AccountsHere; len(here) != 1 || here[0].Going == nil || *here[0].Going || here[0].OnlyHere {
 		t.Fatalf("accounts this computer holds itself: %+v, want mine, neither on its way nor kept here on purpose", here)
@@ -175,7 +175,7 @@ func TestLinkOverPlainHTTPSaysWhyAChosenAccountStaysAndTakesItOnARetry(t *testin
 	approveShown(t, home, r)
 	r.expect(whichOnes)
 	r.send("all\n")
-	r.expect(`(?s)account [^\n]*mine[^\n]* stays on this computer: .*link to the home's https:// address`)
+	r.expect(`(?s)account [^\n]*mine[^\n]* stays on this computer: .*link to your home's https:// address`)
 	r.exitsWith(6)
 	if strings.Contains(r.text(), "your home has") || strings.Contains(r.text(), "goes to your home now") {
 		t.Errorf("pluxy link claims a move its transport refused:\n%s", r.text())
@@ -186,7 +186,7 @@ func TestLinkOverPlainHTTPSaysWhyAChosenAccountStaysAndTakesItOnARetry(t *testin
 	if a := dev.account(t, "mine"); a.Source != "login" || !a.Refreshable || a.Moving != nil {
 		t.Fatalf("the refused account is %+v, want this device's own, renewed here", a)
 	}
-	if s := dev.cli(t, "link", "status"); !strings.Contains(s.stdout, "elsewhere, link to the home's https:// address") {
+	if s := dev.cli(t, "link", "status"); !strings.Contains(s.stdout, "elsewhere, link to your home's https:// address") {
 		t.Errorf("pluxy link status cuts off what would fix it:\n%s", s.stdout)
 	}
 
@@ -200,7 +200,7 @@ func TestLinkOverPlainHTTPSaysWhyAChosenAccountStaysAndTakesItOnARetry(t *testin
 	}
 
 	fake.Set(tailscaletest.State{Status: tailscaletest.Running("desk", "tail.example", false).WithPeer("homebox", "linux", true, ip)})
-	within(t, 60*time.Second, "a retry gives the account once Tailscale encrypts the home's address", func() bool {
+	within(t, 60*time.Second, "a retry gives the account once Tailscale encrypts your home's address", func() bool {
 		return dev.cli(t, "link", home.base, "--move-accounts", "mine").code == 0
 	})
 	lendsBack(t, home, dev, "mine")
@@ -277,7 +277,7 @@ func TestLinkTellsAnAccountOfTheHomesFromTheChosenOneOfTheSameIDAndName(t *testi
 		t.Fatalf("pluxy account remove: %+v", c)
 	}
 	deviceLogin(t, home.base, user(t, 3), "other")
-	within(t, 30*time.Second, "the home lends its own mine", func() bool { return dev.sources(t)["mine"] == "home" })
+	within(t, 30*time.Second, "your home lends its own mine", func() bool { return dev.sources(t)["mine"] == "home" })
 	r.send("all\n")
 	r.exitsWith(7)
 	if strings.Contains(r.text(), "your home has this") || !strings.Contains(r.text(), "nothing shows that it is the account chosen here") {

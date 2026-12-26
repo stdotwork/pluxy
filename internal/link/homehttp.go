@@ -22,8 +22,8 @@ import (
 
 const (
 	EndedByHome = "unlinked by home"
-	idChanged   = "this device's core id changed since it linked: remove it on the home, then link it again"
-	shareEnded  = "the home stopped sharing core"
+	idChanged   = "this device's core id changed since it linked: remove it on your home, then link it again"
+	shareEnded  = "your home stopped sharing core"
 )
 
 type Gate interface {
@@ -139,7 +139,7 @@ func (h *Home) serveWithdraw(w http.ResponseWriter, r *http.Request, gate Gate) 
 	}
 	if err := h.withdraw(req); err != nil {
 		log.Printf("error: %v", err)
-		respond.Error(w, http.StatusInternalServerError, "internal", "the home could not save its devices file")
+		respond.Error(w, http.StatusInternalServerError, "internal", "your home could not save its devices file")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -166,7 +166,7 @@ func (h *Home) serveLeave(w http.ResponseWriter, r *http.Request, gate Gate) {
 	}
 	if _, err := h.Remove(d.ID); err != nil && !errors.Is(err, ErrNotFound) {
 		log.Printf("error: %v", err)
-		respond.Error(w, http.StatusInternalServerError, "internal", "the home could not save its devices file")
+		respond.Error(w, http.StatusInternalServerError, "internal", "your home could not save its devices file")
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

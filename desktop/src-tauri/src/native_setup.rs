@@ -318,8 +318,8 @@ fn first(c: &mut Checks, app: &AppHandle) {
     );
 
     if !c.check(
-        go_step(app, "done") && press(app, "done", "Go to Home"),
-        "\"Go to Home\" on Done is there, enabled, and pressed",
+        go_step(app, "done") && press(app, "done", "Go to Overview"),
+        "\"Go to Overview\" on Done is there, enabled, and pressed",
     ) {
         return;
     }
@@ -327,13 +327,13 @@ fn first(c: &mut Checks, app: &AppHandle) {
         until(
             app,
             30,
-            "location.hash !== '#/setup' && document.querySelector('[data-part=page-title]')?.textContent === 'Home' && document.querySelector('[data-part=nav]') !== null",
+            "location.hash !== '#/setup' && document.querySelector('[data-part=page-title]')?.textContent === 'Overview' && document.querySelector('[data-part=nav]') !== null",
         ),
-        format!("Go to Home lands on Home, in the frame ({})", page(app)),
+        format!("Go to Overview lands on Overview, in the frame ({})", page(app)),
     );
     c.check(
         until(app, 15, LATER_CARD),
-        "Home has the \"Finish setting up pluxy\" card, with Continue setup",
+        "Overview has the \"Finish setting up pluxy\" card, with Continue setup",
     );
     c.check(
         main_eval(app, LATER_STEPS)
@@ -366,20 +366,20 @@ fn second(c: &mut Checks, app: &AppHandle) {
     let dashboard = until(
         app,
         30,
-        "document.querySelector('[data-part=page-title]')?.textContent === 'Home'",
+        "document.querySelector('[data-part=page-title]')?.textContent === 'Overview'",
     );
     std::thread::sleep(Duration::from_secs(3));
     let stayed = main_eval(
         app,
-        "location.hash !== '#/setup' && document.querySelector('[data-part=page-title]')?.textContent === 'Home'",
+        "location.hash !== '#/setup' && document.querySelector('[data-part=page-title]')?.textContent === 'Overview'",
     ) == Some(json!(true));
     c.check(
         dashboard && stayed,
-        format!("the next launch opens on Home, not Setup ({})", page(app)),
+        format!("the next launch opens on Overview, not Setup ({})", page(app)),
     );
     c.check(
         until(app, 15, LATER_CARD),
-        "the next launch's Home still has the \"Finish setting up pluxy\" card",
+        "the next launch's Overview still has the \"Finish setting up pluxy\" card",
     );
 
     let _ = main_eval(app, "(location.hash = '#/setup', true)");

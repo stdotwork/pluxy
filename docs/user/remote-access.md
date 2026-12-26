@@ -44,7 +44,7 @@ signed in with MagicDNS on; when something is missing, the command says what.
 The share stays while core is stopped, and passes calls to whatever program then listens on core's
 port. `pluxy uninstall` ends it too.
 
-To make devices link through it, see [Home and devices](devices.md).
+To make devices link through it, see [Your home and its devices](devices.md).
 
 ## With your own certificate
 

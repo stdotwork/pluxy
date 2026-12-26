@@ -133,7 +133,7 @@ func TestADeviceFollowsItsHomesRoutingModelNamesAndExtensions(t *testing.T) {
 	}
 
 	linkDevice(t, home.linkCore, dev.linkCore)
-	within(t, 30*time.Second, "the device lists the home's chain", func() bool {
+	within(t, 30*time.Second, "the device lists your home's chain", func() bool {
 		return slices.Equal(dev.chainNames(t), []string{"smart"})
 	})
 	if got := dev.setting(t, alias); !strings.Contains(got, `"fast"`) || strings.Contains(got, `"mine"`) {
@@ -142,7 +142,7 @@ func TestADeviceFollowsItsHomesRoutingModelNamesAndExtensions(t *testing.T) {
 	if got := dev.setting(t, "routing.max_attempts"); got != "3" {
 		t.Errorf("routing.max_attempts on the device = %s, want the home's 3", got)
 	}
-	within(t, 30*time.Second, "the device routes the home's chain and alias", func() bool {
+	within(t, 30*time.Second, "the device routes your home's chain and alias", func() bool {
 		return chatModel(t, dev.linkCore, "smart") == http.StatusOK && chatModel(t, dev.linkCore, "fast") == http.StatusOK
 	})
 	within(t, 30*time.Second, "the device installs the extensions its home has turned on", func() bool {

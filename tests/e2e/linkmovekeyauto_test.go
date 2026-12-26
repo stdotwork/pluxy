@@ -21,7 +21,7 @@ func pendingKeyMoveByItself(t *testing.T, mode string) keyMove {
 	k.front.fail.Store(mode)
 	addKeyAccount(t, k.dev.base, k.srv, "mine")
 	k.old, k.new = k.dev.storedKey(t, "mine"), k.srv.IssueToken("text")
-	within(t, 10*time.Second, "the account is sent to the home by itself", func() bool {
+	within(t, 10*time.Second, "the account is sent to your home by itself", func() bool {
 		m, _ := k.dev.moving(t, "mine")
 		return m != nil && k.front.sends("mine") == 1
 	})
@@ -38,7 +38,7 @@ func TestAKeyOfAnAccountGoingHomeByItselfIsReplacedOnTheHomeOnceItHasIt(t *testi
 				t.Fatalf("GET /accounts/mine: %d", code)
 			}
 			r := runCLIStdin(t, k.dev.env, k.new+"\n", "account", "set", "mine", "api_key=-")
-			if r.code == 0 || !strings.Contains(r.stderr, "replace the key on the home") || strings.Contains(r.stderr, "pluxy account login") {
+			if r.code == 0 || !strings.Contains(r.stderr, "replace the key on your home") || strings.Contains(r.stderr, "pluxy account login") {
 				t.Errorf("replacing the key during the move: %+v; want it refused, saying to replace it on the home once the move is done", r)
 			}
 
@@ -55,7 +55,7 @@ func TestAKeyOfAnAccountGoingHomeByItselfIsReplacedOnTheHomeOnceItHasIt(t *testi
 			if r := runCLIStdin(t, k.home.env, k.new+"\n", "account", "set", "mine", "api_key=-"); r.code != 0 {
 				t.Fatalf("replacing the key on the home: %+v", r)
 			}
-			within(t, 30*time.Second, "the home lends the account back with the new key", func() bool {
+			within(t, 30*time.Second, "your home lends the account back with the new key", func() bool {
 				return k.home.storedKey(t, "mine") == k.new && k.dev.storedKey(t, "mine") == k.new
 			})
 		})

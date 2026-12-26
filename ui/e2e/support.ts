@@ -179,7 +179,7 @@ type Where =
   | { flow: true }
   | { extension: string };
 
-const PLACES = ["Home", "Accounts", "Devices", "Usage", "Requests", "Tools", "Extensions"];
+const PLACES = ["Overview", "Accounts", "Devices", "Usage", "Requests", "Tools", "Extensions"];
 
 const WHERE: Record<string, Where> = {
   "Add an account": { link: "Add an account" },
@@ -281,7 +281,7 @@ export async function goTo(page: Page, name: string) {
 }
 
 const TITLES: Record<string, string> = {
-  home: "Home",
+  home: "Overview",
   accounts: "Accounts",
   "add-account": "Add an account",
   routing: "Order & fallbacks",

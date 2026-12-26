@@ -11,7 +11,7 @@ runs out, and shows the quota and usage of every account in one place.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/home-dark.webp">
-  <img alt="Home in pluxy: what needs you, which tool uses which AI service, today's requests and cost, and what each account has left" src="docs/assets/screens/home-light.webp" width="100%">
+  <img alt="Overview in pluxy: what needs you, which tool uses which AI service, today's requests and cost, and what each account has left" src="docs/assets/screens/home-light.webp" width="100%">
 </picture>
 
 When a subscription runs out, pluxy tries another subscription for the same provider and model. It

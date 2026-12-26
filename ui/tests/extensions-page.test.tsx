@@ -155,7 +155,7 @@ test("an address with a place or a purpose narrows the list, and one press shows
   const w = world({ hash: "#/extensions?slot=home.card", registries: lists });
   const m = await w.mount(<ExtensionsPage />);
   expect(rowIds(m.root)).toEqual(["acme/home-clock"]);
-  expect(buttonNamed(m.root, "Show every extension").textContent).toBe("Shown on Home");
+  expect(buttonNamed(m.root, "Show every extension").textContent).toBe("Shown on Overview");
   await press(buttonNamed(m.root, "Show every extension"));
   expect(rowIds(m.root)).toHaveLength(4);
 

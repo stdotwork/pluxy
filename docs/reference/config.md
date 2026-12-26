@@ -111,7 +111,7 @@ the API keys that were in them; delete `state/config-history` to forget those.
 | `payload` | Rules that change request bodies sent upstream: lists named `default`, `default-raw`, `override`, `override-raw` and `filter` |
 | `pprof` | `enable` and `addr` (a loopback address) serve Go's profiling pages, in builds with `-tags pprof` |
 
-On a device linked to a home, the home's `routing` and model names replace the device's own
+On a device linked to a home, your home's `routing` and model names replace the device's own
 ([devices](../user/devices.md#settings-the-home-manages)).
 
 ## `routing`

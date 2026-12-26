@@ -42,7 +42,7 @@ func TestADevicesRequestsShowInItsHomesUsage(t *testing.T) {
 	home, dev := oauthLinkCore(t), oauthLinkCore(t)
 	deviceLogin(t, home.base, srv, "work")
 	linkDevice(t, home, dev)
-	within(t, 10*time.Second, "the device lists the home's account", func() bool { return dev.sources(t)["work"] == "home" })
+	within(t, 10*time.Second, "the device lists your home's account", func() bool { return dev.sources(t)["work"] == "home" })
 	if pub := home.publicID(t, "work"); dev.publicID(t, "work") != pub {
 		t.Fatalf("the lent account's public ID is %s on the device and %s on the home, want one", dev.publicID(t, "work"), pub)
 	}
@@ -57,7 +57,7 @@ func TestADevicesRequestsShowInItsHomesUsage(t *testing.T) {
 	}
 	name := home.devices(t).Devices[0].Name
 	var events mgmt.UsageEventsReply
-	within(t, 10*time.Second, "the home lists the device's two requests", func() bool {
+	within(t, 10*time.Second, "your home lists the device's two requests", func() bool {
 		events = home.usageEvents(t, "--device", name)
 		return len(events.Events) == 2
 	})
@@ -84,12 +84,12 @@ func TestRequestsThroughADeviceWhileItsHomeIsAwayArriveOnce(t *testing.T) {
 	home, dev := startStoppableHome(t), oauthLinkCore(t)
 	deviceLogin(t, home.base, srv, "work")
 	linkDevice(t, home.linkCore, dev)
-	within(t, 10*time.Second, "the device lists the home's account", func() bool { return dev.sources(t)["work"] == "home" })
+	within(t, 10*time.Second, "the device lists your home's account", func() bool { return dev.sources(t)["work"] == "home" })
 	if status := plainChat(t, dev); status != http.StatusOK {
 		t.Fatalf("a chat request to the device: status %d", status)
 	}
 	name := home.devices(t).Devices[0].Name
-	within(t, 10*time.Second, "the home has the first request", func() bool { return len(home.usageEvents(t, "--device", name).Events) == 1 })
+	within(t, 10*time.Second, "your home has the first request", func() bool { return len(home.usageEvents(t, "--device", name).Events) == 1 })
 
 	home.stop()
 	within(t, 10*time.Second, "the device sees its home go", func() bool { return dev.linkStatus(t).Connection != mgmt.ConnectionOnline })
@@ -99,7 +99,7 @@ func TestRequestsThroughADeviceWhileItsHomeIsAwayArriveOnce(t *testing.T) {
 		}
 	}
 	home.start(t)
-	within(t, 90*time.Second, "the home has the requests made while it was away", func() bool {
+	within(t, 90*time.Second, "your home has the requests made while it was away", func() bool {
 		return len(home.usageEvents(t, "--device", name).Events) >= 4
 	})
 	time.Sleep(2 * time.Second)

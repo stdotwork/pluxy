@@ -130,7 +130,7 @@ function world(
     events: createEventHub(host),
   } as Kit;
   const mount = async (
-    tree: ComponentChildren = <Slot slot="home.card" title="From extensions" offerTitle="Add to Home" />,
+    tree: ComponentChildren = <Slot slot="home.card" title="From extensions" offerTitle="Add to Overview" />,
   ) => {
     const m = await mountIn(<KitContext.Provider value={kit}>{tree}</KitContext.Provider>);
     unmounts.push(m.unmount);
@@ -311,7 +311,7 @@ test("a suggestion installs from its registry at the version shown, and the slot
     { slot: "home.card", pieces: [piece()], suggestions: [] },
   ]);
   const m = await w.mount();
-  expect(m.text()).toContain("Add to Home");
+  expect(m.text()).toContain("Add to Overview");
   expect(m.text()).toContain("Comes with pluxy");
   expect(m.text()).toContain("2 more in Extensions");
   await w.click(button(m.root, "Install"));

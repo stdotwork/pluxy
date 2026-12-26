@@ -22,7 +22,7 @@ import { ReachChoice, TailscaleChoice } from "./reachChoice";
 
 const t = strings("addComputer", {
   title: "Add a computer",
-  run: "On the other computer, open its pluxy, choose Devices, then Link to a home, and paste this. Or run it in a terminal there.",
+  run: "On the other computer, open its pluxy, choose Devices, then Link to your home, and paste this. Or run it in a terminal there.",
   onNetwork: "That computer has to be on the same network as this one.",
   onTailnet: "That computer has to run Tailscale, signed in to the same account as here.",
   onEither:
@@ -92,7 +92,7 @@ const t = strings("addComputer", {
   onDevice: "On the device, run:",
   addressChoice: "Address of this computer",
   tailnet: "Tailnet",
-  homeNetwork: "Home network",
+  homeNetwork: "Local network",
   otherNetwork: "Other",
 });
 

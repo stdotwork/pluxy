@@ -184,14 +184,14 @@ test("a first run opens Setup, and its steps lead from an account to a tool to H
   await expect(page.getByRole("heading", { level: 2, name: "pluxy is working" })).toBeVisible();
   await expect(screen("done").locator('[data-part="setup-map"]')).toContainText("Claude Code");
 
-  await page.getByRole("button", { name: "Go to Home", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  await page.getByRole("button", { name: "Go to Overview", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
   await expect(page).toHaveURL(/#\/$/);
   const setup = await core.mgmt<{ first_run: boolean }>("GET", "/setup");
   expect(setup.body.first_run).toBe(false);
   await expect(page.locator('[data-part="setup-later"]')).toHaveCount(0);
   await openPanel(page, core);
   await expect(nav(page)).toBeVisible();
-  await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 1, name: "Set up pluxy" })).toBeHidden();
 });

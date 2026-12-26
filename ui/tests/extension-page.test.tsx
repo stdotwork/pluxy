@@ -680,7 +680,7 @@ test("without a matching scheduled retry the extension keeps its manual recovery
   }
 });
 
-test("a failure managed on the home respects privacy and offers no local recovery steps", async () => {
+test("a failure managed on your home respects privacy and offers no local recovery steps", async () => {
   const error = "Could not start for reader@example.invalid";
   const w = world({
     hash: CLAUDE,
@@ -919,7 +919,7 @@ test("what it adds is told for each kind: routing choices, commands, models, car
     "1 rule that edits requests",
     "3 checks on each request",
     "Works in the background as things happen in pluxy",
-    "2 cards, shown on Home and Usage",
+    "2 cards, shown on Overview and Usage",
     "1 theme",
     "Sets up a coding tool on this computer",
     "Reads quota for its accounts",
@@ -985,7 +985,7 @@ test("before an extension is installed, what it adds says what kind it is withou
   });
   const m = await openPanel(w);
   const text = region(m.root, "What it adds").textContent;
-  expect(text).toContain("Cards for pluxy's pages, shown on Home");
+  expect(text).toContain("Cards for pluxy's pages, shown on Overview");
   expect(text).toContain("Rules that edit your requests before they leave this computer");
   expect(all(region(m.root, "What it adds"), "a")).toHaveLength(0);
 });

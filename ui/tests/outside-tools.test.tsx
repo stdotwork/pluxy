@@ -191,7 +191,7 @@ test("a disconnect that removed no key does not say it did, and a settings probl
   await m.unmount();
 });
 
-test("a quota key from the home says so and offers no Show key or Delete", async () => {
+test("a quota key from your home says so and offers no Show key or Delete", async () => {
   const w = world();
   w.keys.push({ id: "q-home", masked: "pq***hh", label: "Home quota", source: "home" });
   const m = await w.mount();

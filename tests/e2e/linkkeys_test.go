@@ -51,7 +51,7 @@ func TestRemovingADeviceListsTheAPIKeysItWasLent(t *testing.T) {
 			})
 			if offline {
 				dev.stop()
-				within(t, 10*time.Second, "the home sees the device go", func() bool { return !home.devices(t).Devices[0].Online })
+				within(t, 10*time.Second, "your home sees the device go", func() bool { return !home.devices(t).Devices[0].Online })
 			}
 
 			device := home.devices(t).Devices[0]
@@ -129,12 +129,12 @@ func TestAKeyReplacedOnTheHomeIsListedOnceAsTheNewOne(t *testing.T) {
 	addKeyAccount(t, home.base, srv, "work-key")
 	linkDevice(t, home, dev)
 	var first string
-	within(t, 10*time.Second, "the home records the key it sent", func() bool {
+	within(t, 10*time.Second, "your home records the key it sent", func() bool {
 		first = sentPrint(t, home, "work-key")
 		return first != ""
 	})
 	replaceKey(t, home, srv, "work-key")
-	within(t, 10*time.Second, "the home records the new key it sent", func() bool {
+	within(t, 10*time.Second, "your home records the new key it sent", func() bool {
 		now := sentPrint(t, home, "work-key")
 		return now != "" && now != first
 	})
@@ -151,9 +151,9 @@ func TestAKeyReplacedWhileTheDeviceWasOfflineIsNotListed(t *testing.T) {
 	dev := startStoppableHome(t)
 	addKeyAccount(t, home.base, srv, "work-key")
 	linkDevice(t, home, dev.linkCore)
-	within(t, 10*time.Second, "the home records the key it sent", func() bool { return sentPrint(t, home, "work-key") != "" })
+	within(t, 10*time.Second, "your home records the key it sent", func() bool { return sentPrint(t, home, "work-key") != "" })
 	dev.stop()
-	within(t, 10*time.Second, "the home sees the device go", func() bool { return !home.devices(t).Devices[0].Online })
+	within(t, 10*time.Second, "your home sees the device go", func() bool { return !home.devices(t).Devices[0].Online })
 	sent := sentPrint(t, home, "work-key")
 	replaceKey(t, home, srv, "work-key")
 	time.Sleep(2 * time.Second)
@@ -173,13 +173,13 @@ func TestTheKeyOfAnAccountRemovedFromTheHomeIsStillListed(t *testing.T) {
 	addKeyAccount(t, home.base, srv, "work-key")
 	linkDevice(t, home, dev)
 	within(t, 10*time.Second, "the device lists the key account", func() bool { return dev.sources(t)["work-key"] == "home" })
-	within(t, 10*time.Second, "the home records the key it sent", func() bool { return sentPrint(t, home, "work-key") != "" })
+	within(t, 10*time.Second, "your home records the key it sent", func() bool { return sentPrint(t, home, "work-key") != "" })
 	if r := home.cli(t, "account", "remove", "work-key"); r.code != 0 {
 		t.Fatalf("pluxy account remove: %+v", r)
 	}
 	within(t, 10*time.Second, "the device drops the account", func() bool { return dev.sources(t)["work-key"] == "" })
 	got := removeDevice(t, home)
-	if len(got.Keys) != 1 || got.Keys[0].ID != "work-key" || !strings.Contains(got.Keys[0].Why, "removed from the home") {
+	if len(got.Keys) != 1 || got.Keys[0].ID != "work-key" || !strings.Contains(got.Keys[0].Why, "removed from your home") {
 		t.Fatalf("keys = %+v, want the key, with why it says its account was removed from the home", got.Keys)
 	}
 }

@@ -69,7 +69,7 @@ func localProblem(why, listen string) *management.NetworkProblem {
 			Fix:     "open it to other computers in Settings, Network, or run pluxy settings set listen=0.0.0.0:" + port + " (it says when pluxy restart is needed)"}
 	case management.LocalNeedsHTTPS:
 		return &management.NetworkProblem{Code: why,
-			Message: "pluxy's addresses are on no home network or tailnet, and other computers reach those only over https.",
+			Message: "pluxy's addresses are on no local network or tailnet, and other computers reach those only over https.",
 			Fix:     "turn on Use HTTPS in Settings, Network, so pluxy's addresses are https ones"}
 	}
 	return &management.NetworkProblem{Code: management.LocalNoAddress,

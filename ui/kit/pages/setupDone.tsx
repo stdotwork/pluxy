@@ -34,7 +34,7 @@ const t = strings("setupDone", {
   leadWaiting: "Send your tool any message. The first answer shows here.",
   leadNoAccount: "Add an AI account, so pluxy has something to answer with.",
   leadNoTool: "Your account answers. Connect a coding tool to put it to work.",
-  left: "Home reminds you of what is left.",
+  left: "Overview reminds you of what is left.",
   map: "What sends requests through pluxy, and what answers them",
   tools: "Your tools",
   accounts: "Your accounts",
@@ -64,7 +64,7 @@ const t = strings("setupDone", {
   startThere:
     "pluxy will not start by itself after the computer it runs on restarts. To change that, run this in a terminal there:",
   copyCommand: "Copy {command}",
-  home: "Go to Home",
+  home: "Go to Overview",
 });
 
 export type AccountProof =

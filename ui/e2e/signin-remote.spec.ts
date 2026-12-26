@@ -112,7 +112,7 @@ test("a sign-in link from the app opens the panel signed in once, and the same l
   const first = await context.newPage();
   await first.goto(link);
   await expect(nav(first)).toBeVisible();
-  await expect(first.getByRole("heading", { name: "Home", level: 1 }).first()).toBeVisible();
+  await expect(first.getByRole("heading", { name: "Overview", level: 1 }).first()).toBeVisible();
   expect(new URL(first.url()).hash).not.toContain("sign-in");
   expect(await keptKey(first)).not.toBeNull();
 

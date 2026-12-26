@@ -123,7 +123,7 @@ This includes T3 Code's quota source. Programs on other computers need the new a
 ## When an edit breaks a tool
 
 pluxy looks at the settings file of each tool it connected. If an edit left the file unreadable, or took
-pluxy out of it, Home shows the tool under "Needs you". For a file it cannot read, find the missing comma
+pluxy out of it, Overview shows the tool under "Needs you". For a file it cannot read, find the missing comma
 or quote in the file it names, then choose **Check again**. For a tool that no longer uses pluxy, choose
 **Connect again**, or disconnect the tool if you meant it.
 
@@ -250,7 +250,7 @@ pluxy setup use-sign-in codex
 ```
 
 On a computer linked to a home, the sign-in then
-[goes to the home](devices.md#accounts-you-add-on-a-device) unless you add `--only-here`. If Codex
+[goes to your home](devices.md#accounts-you-add-on-a-device) unless you add `--only-here`. If Codex
 signs in to another account while the command runs, pluxy keeps the first account, leaves Codex's file
 alone and says how to go on.
 

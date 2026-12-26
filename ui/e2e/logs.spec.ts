@@ -213,7 +213,7 @@ test("a trace ID in the address opens that request's log, with file logging off"
   await expect(page.getByRole("complementary", { name: `Details: ${trace}` })).toContainText(
     "=== REQUEST INFO ===",
   );
-  await goTo(page, "Home");
+  await goTo(page, "Overview");
   await page.evaluate((id) => {
     location.hash = `#/logs/${id}`;
   }, trace);

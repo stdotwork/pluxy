@@ -101,7 +101,7 @@ func (o *outbox) load(home string) {
 		return
 	}
 	if err != nil {
-		log.Printf("error: link: %s cannot be read, so the usage records in it are not sent to the home: %v", o.records, err)
+		log.Printf("error: link: %s cannot be read, so the usage records in it are not sent to your home: %v", o.records, err)
 		return
 	}
 	defer f.Close()
@@ -130,7 +130,7 @@ func (o *outbox) load(home string) {
 		o.queue = o.queue[over:]
 	}
 	if trimmed > 0 {
-		log.Printf("link: %d usage records waiting for the home are more than the %d a device keeps for it; the oldest %d are not sent, and stay in this device's usage", len(o.queue)+trimmed, o.most, trimmed)
+		log.Printf("link: %d usage records waiting for your home are more than the %d a device keeps for it; the oldest %d are not sent, and stay in this device's usage", len(o.queue)+trimmed, o.most, trimmed)
 	}
 	if o.lines > len(o.queue) {
 		o.rewrite()
@@ -164,7 +164,7 @@ func (o *outbox) add(build func() json.RawMessage) {
 	o.queue = append(o.queue, q)
 	if len(o.queue) > o.most {
 		if !o.dropping {
-			log.Printf("link: more than %d usage records wait for the home; the oldest are not sent to it, and stay in this device's usage", o.most)
+			log.Printf("link: more than %d usage records wait for your home; the oldest are not sent to it, and stay in this device's usage", o.most)
 		}
 		o.dropping = true
 		o.queue = o.queue[len(o.queue)-o.most:]
@@ -174,7 +174,7 @@ func (o *outbox) add(build func() json.RawMessage) {
 		err = appendLine(o.records, append(line, '\n'))
 	}
 	if err != nil {
-		log.Printf("error: link: keeping a usage record for the home in %s: %v; it is sent while this pluxy runs, but not after a restart", o.records, err)
+		log.Printf("error: link: keeping a usage record for your home in %s: %v; it is sent while this pluxy runs, but not after a restart", o.records, err)
 	} else {
 		o.lines++
 		o.compact()

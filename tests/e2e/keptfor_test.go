@@ -103,7 +103,7 @@ func TestAnAccountKeptForAKeyIsNeverUsedForOthersOnAnyLinkedComputer(t *testing.
 	within(t, 30*time.Second, "the device follows both changes", func() bool {
 		return slices.Equal(dev.account(t, "work").OnlyFor, []string{id}) && dev.sources(t)["play"] == ""
 	})
-	for name, c := range map[string]linkCore{"the home": home, "the device": dev} {
+	for name, c := range map[string]linkCore{"your home": home, "the device": dev} {
 		if status, _, reply := chatAs(t, c, mine, ""); status != http.StatusOK {
 			t.Errorf("on %s the key it is kept for gets status %d, %s", name, status, reply)
 		}

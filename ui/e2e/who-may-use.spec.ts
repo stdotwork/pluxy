@@ -79,7 +79,7 @@ test("an account's page keeps it for chosen tools, and changes nothing until one
   await expect.poll(() => rulesOf("home-max")).toEqual({ only: undefined, not: undefined });
 });
 
-test("an account kept from a key that is gone says so on Home, and one press chooses again", async ({
+test("an account kept from a key that is gone says so on Overview, and one press chooses again", async ({
   page,
 }) => {
   await core.mgmt("POST", "/client-keys", { label: "old friend" });

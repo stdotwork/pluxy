@@ -73,14 +73,14 @@ export default async function (j: Journey) {
     note(`turned off: ${picked.join(",")} (read back with GET /accounts)`);
   });
   await step("home-more-link", async () => {
-    await openDestination(j, "Home");
+    await openDestination(j, "Overview");
     const more = page.locator('[data-part="needs-band"] a.home-more');
     if ((await more.count()) === 0) {
-      note("Home lists 3 or fewer accounts that need you: no more-link on this core");
+      note("Overview lists 3 or fewer accounts that need you: no more-link on this core");
       return;
     }
     await more.click();
     await expect(page).toHaveURL(/#\/accounts\?show=needs$/);
-    note(`Home more-link landed on ${page.url().split("#")[1]} with ${await rows.count()} rows`);
+    note(`Overview more-link landed on ${page.url().split("#")[1]} with ${await rows.count()} rows`);
   });
 }

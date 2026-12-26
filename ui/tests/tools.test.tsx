@@ -1686,7 +1686,7 @@ test("Show key, in a key's menu, shows the key with Copy", async () => {
   expect(m.text()).toContain("Script. Copy this key into your tool's settings.sk-shown-k1");
 });
 
-test("a key from the home says so and has no actions, and the device's own key counts as its only one", async () => {
+test("a key from your home says so and has no actions, and the device's own key counts as its only one", async () => {
   const w = world({
     keys: [
       { id: "k1", masked: "sk-***11", label: "Script" },

@@ -17,9 +17,9 @@ const t = strings("linkedComputer", {
   usesNone: "It gets no accounts yet. Add one in {accounts}, and it can use it at once.",
   accounts: "Accounts",
   own: {
-    one: "One account was on it already and stays there: {names}. To use it on all your computers, open it there and choose Move to home.",
+    one: "One account was on it already and stays there: {names}. To use it on all your computers, open it there and choose Move to your home.",
     other:
-      "{count} accounts were on it already and stay there: {names}. To use one on all your computers, open it there and choose Move to home.",
+      "{count} accounts were on it already and stay there: {names}. To use one on all your computers, open it there and choose Move to your home.",
   },
   tools: "Last step: connect its coding tools. Open Tools in its pluxy, or run this there:",
 });

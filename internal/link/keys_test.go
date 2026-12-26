@@ -141,7 +141,7 @@ func TestAKeyOfAnAccountRemovedFromTheHomeIsStillListed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Keys) != 1 || got.Keys[0].ID != "openai-1" || !strings.Contains(got.Keys[0].Why, "removed from the home") {
+	if len(got.Keys) != 1 || got.Keys[0].ID != "openai-1" || !strings.Contains(got.Keys[0].Why, "removed from your home") {
 		t.Fatalf("Remove listed %+v, want the key, with why it says the account was removed from the home", got.Keys)
 	}
 }

@@ -37,7 +37,7 @@ test("every account and health state core can send has plain words", () => {
   expect(words("cooling")).toEqual(["Cooling down", "warn"]);
   expect(words("exhausted")).toEqual(["Limit used up", "warn"]);
   expect(words("needs_login")).toEqual(["Needs sign-in", "danger"]);
-  expect(words("waiting_for_home")).toEqual(["Waiting for home", "warn"]);
+  expect(words("waiting_for_home")).toEqual(["Waiting for your home", "warn"]);
   expect(words("banned")).toEqual(["Closed by provider", "danger"]);
   expect(words("disabled")).toEqual(["Turned off", "muted"]);
   expect(words("broken")).toEqual(["Cannot be read", "danger"]);

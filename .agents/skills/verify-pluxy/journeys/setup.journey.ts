@@ -61,8 +61,8 @@ export default async function (j: Journey) {
     await expect(page.getByRole("heading", { level: 2, name: "pluxy is working" })).toBeVisible();
   });
   await step("home", async () => {
-    await page.getByRole("button", { name: "Go to Home" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
+    await page.getByRole("button", { name: "Go to Overview" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
   });
   const after = await core.mgmt("GET", "/setup");
   j.note(`after: first_run=${after.body.first_run} clients=${after.body.found.clients.filter((c: { state: string }) => c.state === "configured").map((c: { id: string }) => c.id).join(",")}`);

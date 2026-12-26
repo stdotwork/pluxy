@@ -43,7 +43,7 @@ func TestTheHomeKeepsAnAccountItCouldNotLeaseYetOnItsDevices(t *testing.T) {
 	if _, has := l.lentPublicIDs()[c.state.PublicID("c")]; has {
 		t.Error("the public ID of c, an account the home does not lend, maps to an account")
 	}
-	want := []management.LentAccount{{ID: "a", Lent: true}, {ID: "b", Why: "the home could not make a lease of it yet: the extension is starting"},
+	want := []management.LentAccount{{ID: "a", Lent: true}, {ID: "b", Why: "your home could not make a lease of it yet: the extension is starting"},
 		{ID: "c", Why: "it needs a new sign-in here"}}
 	if got := l.accounts(); !slices.Equal(got, want) {
 		t.Errorf("accounts = %+v, want %+v", got, want)

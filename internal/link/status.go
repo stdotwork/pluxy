@@ -63,7 +63,7 @@ func (n *Node) sendStatus(ctx context.Context, p *peer) {
 		n.mu.Unlock()
 		if sent == nil || !cur.equal(*sent) {
 			if err := p.send(ctx, cur); err != nil {
-				log.Printf("link: telling the home this device's accounts and packages: %v", err)
+				log.Printf("link: telling your home this device's accounts and packages: %v", err)
 				return
 			}
 			sent = &cur

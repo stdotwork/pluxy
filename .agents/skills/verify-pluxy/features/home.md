@@ -8,7 +8,7 @@ cards from extensions.
 | --- | --- |
 | `pv up -pool` | `home`: the populated page and its links |
 | `pv up -first-run` | `home`: the empty page and where its account tiles lead |
-| `pv up -pieces` | `pieces`: cards from extensions, on Home and elsewhere ([extensions](extensions.md)) |
+| `pv up -pieces` | `pieces`: cards from extensions, on Overview and elsewhere ([extensions](extensions.md)) |
 
 Compare the page with `GET /accounts`, `GET /accounts/<id>/quota`, `GET /requests` and `GET /usage`:
 the map uses `flows=true` since midnight, the figures `bucket=1h&split=key` since yesterday.

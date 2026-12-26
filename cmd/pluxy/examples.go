@@ -287,7 +287,7 @@ var commandExamples = map[string][]example{
 		{"pluxy glance", "how many accounts need you, and the quota left in each provider's pool"},
 	},
 	"pieces": {
-		{"pluxy pieces home.card", "pieces extensions contribute to the home cards, and suggested packages"},
+		{"pluxy pieces home.card", "pieces extensions contribute to your home cards, and suggested packages"},
 		{"pluxy pieces account.detail --account acc_3f2a9c1b --json", "pieces for one account as JSON"},
 	},
 	"account list": {

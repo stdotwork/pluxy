@@ -146,7 +146,7 @@ test("with nothing typed it offers the destinations and the actions", async ({ p
   await expect(rows(page).first()).toBeVisible();
   const names = await rows(page).locator(".command-label").allInnerTexts();
   expect(names).toEqual([
-    "Home",
+    "Overview",
     "Accounts",
     "Devices",
     "Usage",
@@ -168,7 +168,7 @@ test("arrow keys move through the rows and round the ends, and Enter opens the o
   page,
 }) => {
   await page.keyboard.press("Control+k");
-  await expect(active(page)).toHaveText(/Home/);
+  await expect(active(page)).toHaveText(/Overview/);
   await page.keyboard.press("ArrowDown");
   await expect(active(page)).toHaveText(/Accounts/);
   await expect(input(page)).toHaveAttribute(
@@ -179,7 +179,7 @@ test("arrow keys move through the rows and round the ends, and Enter opens the o
   await page.keyboard.press("ArrowUp");
   await expect(active(page)).toHaveText(/Switch to dark appearance/);
   await page.keyboard.press("ArrowDown");
-  await expect(active(page)).toHaveText(/Home/);
+  await expect(active(page)).toHaveText(/Overview/);
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");

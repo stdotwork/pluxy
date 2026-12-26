@@ -23,7 +23,7 @@ test("Access opens pluxy to other computers at once, and closes it again", async
   await expect.poll(listen).toMatch(/^127\.0\.0\.1:\d+$/);
 });
 
-test("Access shows Tailscale and the management key, and Add a computer opens pluxy to the home network", async ({
+test("Access shows Tailscale and the management key, and Add a computer opens pluxy to your local network", async ({
   page,
 }) => {
   const { listen } = (await core.mgmt<{ listen: string }>("GET", "/settings")).body;
@@ -38,7 +38,7 @@ test("Access shows Tailscale and the management key, and Add a computer opens pl
   await goTo(page, "Devices");
   await page.getByRole("button", { name: "Add a computer" }).click();
   const dialog = page.getByRole("dialog", { name: "Add a computer" });
-  await dialog.getByRole("button", { name: "Use the home network" }).click();
+  await dialog.getByRole("button", { name: "Use your local network" }).click();
   await expect(dialog.getByText(/pluxy link pxj_/)).toBeVisible();
   const moved = await core.mgmt<{ listen: string; listen_after_restart?: string }>("GET", "/settings");
   expect(moved.body.listen).toMatch(/^0\.0\.0\.0:\d+$/);

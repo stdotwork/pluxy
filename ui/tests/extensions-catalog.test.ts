@@ -526,7 +526,7 @@ describe("words for kinds, places and sources", () => {
   });
 
   test("places have labels, and one pluxy has not met is shown as it is", () => {
-    expect(slotLabel("home.card")).toBe("Home");
+    expect(slotLabel("home.card")).toBe("Overview");
     expect(slotLabel("slot.palette".slice(5))).toBe("Command palette");
     expect(slotLabel("extension.detail")).toBe("Its details");
     expect(slotLabel("mystery.place")).toBe("mystery.place");
@@ -643,7 +643,7 @@ describe("finding and grouping", () => {
       ),
     ).toEqual([
       { how: "on", label: "Accounts", href: "#/accounts" },
-      { how: "on", label: "Home", href: "#/" },
+      { how: "on", label: "Overview", href: "#/" },
     ]);
     expect(shownOn(entry("a/b", { kinds: ["listener"], slots: [] }))).toEqual([
       { how: "works", label: "Works in the background", href: undefined },

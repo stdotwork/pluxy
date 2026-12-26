@@ -8,7 +8,7 @@ for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await openPanel(page, core);
     await signIn(page, core);
-    await goTo(page, "Home");
+    await goTo(page, "Overview");
     await core.mgmt("POST", "/devices/linking", {});
     const ask = async (name: string, id: string) => {
       const r = await fetch(`${core.base}/v0/link/requests`, {

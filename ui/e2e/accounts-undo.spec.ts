@@ -112,7 +112,7 @@ test("a second action takes the first Undo with it, and Remove and Try again now
   await expect(notice(page, "Turned off Home")).toBeVisible();
   await pick(page, "Work").check();
   await action(page, "Turn on").click();
-  await expect(notice(page, "Turned on Home")).toBeVisible();
+  await expect(notice(page, "Turned on Overview")).toBeVisible();
   await expect(undo(page)).toHaveCount(1);
   await action(page, "Try again now").click();
   await expect(undo(page)).toHaveCount(0);

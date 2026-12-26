@@ -94,7 +94,7 @@ test("Tab goes through the frame in reading order: the places, the extension pag
     "Skip to main content",
     "pluxy",
     "Search",
-    "Home",
+    "Overview",
     "Accounts",
     "Devices",
     "Usage",
@@ -257,7 +257,7 @@ test("Home's map, accounts and request rows take focus, and the log text scrolls
 }) => {
   await openPanel(page, core);
   await signIn(page, core);
-  await goTo(page, "Home");
+  await goTo(page, "Overview");
   const provider = page.locator('[data-part="home-map"] [data-part="home-provider"]').first();
   await provider.focus();
   await expect(provider).toBeFocused();

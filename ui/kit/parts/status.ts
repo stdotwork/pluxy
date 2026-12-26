@@ -22,7 +22,7 @@ const t = strings("parts.status", {
   paidHeld: "Held: would cost money",
   signedOut: "Needs sign-in",
   keyRefused: "Key refused",
-  waitingForHome: "Waiting for home",
+  waitingForHome: "Waiting for your home",
   closed: "Closed by provider",
   onHold: "On hold",
   refused: "Refused",

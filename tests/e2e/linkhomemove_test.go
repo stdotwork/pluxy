@@ -46,7 +46,7 @@ func TestAHomeMovesToAnotherComputerWithItsSignInsAndDevicesFollow(t *testing.T)
 		t.Fatalf("the move: status %d, %+v", status, moved)
 	}
 	lendsBack(t, next, old, "mine")
-	within(t, 30*time.Second, "the device hears that the home moved", func() bool {
+	within(t, 30*time.Second, "the device hears that your home moved", func() bool {
 		s := dev.linkStatus(t)
 		return s.State == mgmt.LinkNone && s.Ended != nil && s.Ended.MovedTo == moved.Home.Name
 	})
@@ -54,7 +54,7 @@ func TestAHomeMovesToAnotherComputerWithItsSignInsAndDevicesFollow(t *testing.T)
 	if status := manage(t, dev.base, http.MethodPost, "/link", mgmt.LinkToHomeRequest{Address: join}, nil); status != http.StatusOK {
 		t.Fatalf("the device joins the new home with the same code: status %d", status)
 	}
-	within(t, 60*time.Second, "the new home lends the sign-in to the device", func() bool { return dev.sources(t)["mine"] == "home" })
+	within(t, 60*time.Second, "your new home lends the sign-in to the device", func() bool { return dev.sources(t)["mine"] == "home" })
 	if status := plainChat(t, dev); status != http.StatusOK {
 		t.Fatalf("a chat through the device after the home moved: status %d", status)
 	}

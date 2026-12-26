@@ -24,7 +24,7 @@ const t = strings("remoteAccess", {
   tryAddress: "Use one of these on the other computer. If none answers, a firewall may be in the way.",
   copy: "Copy {url}",
   tailnet: "Tailnet",
-  homeNetwork: "Home network",
+  homeNetwork: "Local network",
   otherNetwork: "Other",
   unavailable: "Status unavailable",
   connected: "Connected",

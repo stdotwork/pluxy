@@ -49,10 +49,10 @@ func checkedKeys(in []HomeKey) []HomeKey {
 		sum, err := hex.DecodeString(k.SHA256)
 		switch {
 		case len(out) >= maxHomeKeys:
-			log.Printf("error: link: the home sent more than %d keys of one kind; the rest are not used", maxHomeKeys)
+			log.Printf("error: link: your home sent more than %d keys of one kind; the rest are not used", maxHomeKeys)
 			return out
 		case !wordy(k.ID, maxName) || err != nil || len(sum) != 32 || slices.ContainsFunc(out, func(o HomeKey) bool { return o.ID == k.ID }):
-			log.Printf("error: link: a key the home sent names no valid ID or hash, so it is not used")
+			log.Printf("error: link: a key your home sent names no valid ID or hash, so it is not used")
 			continue
 		}
 		out = append(out, HomeKey{ID: k.ID, SHA256: hex.EncodeToString(sum), Masked: cleanTo(k.Masked, maxMasked), Label: clean(k.Label), Limit: k.Limit, Tools: k.Tools})

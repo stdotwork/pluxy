@@ -169,7 +169,7 @@ func TestLinkTwoCoresThroughTheCLI(t *testing.T) {
 	}
 
 	linkDevice(t, home, dev)
-	within(t, 5*time.Second, "the home shows the device online", func() bool {
+	within(t, 5*time.Second, "your home shows the device online", func() bool {
 		l := home.devices(t).Devices
 		return len(l) == 1 && l[0].Online && l[0].Version != ""
 	})

@@ -56,7 +56,7 @@ For a local server that needs no key, leave the API key blank. `--label` gives t
 and `--quota-only` adds an account only to show its quota, never to serve requests.
 
 On a computer linked to a home, a new account
-[goes to the home](devices.md#accounts-you-add-on-a-device); `--only-here` keeps it on this computer.
+[goes to your home](devices.md#accounts-you-add-on-a-device); `--only-here` keeps it on this computer.
 
 If the sign-in is for an account pluxy already has, pluxy adds nothing and prints the command that
 puts the new sign-in on the existing account (`--update-existing`).
@@ -202,7 +202,7 @@ pluxy never uses an account for a tool or key it is not kept for:
 - Naming the account in a request or pinning a session to it does not open it.
 - A tool whose key you remove, or a request sent without a key, cannot use an account with `only_for`.
 - A key has another ID on another computer. When `not_for` names a key that this pluxy does not have, because
-  you removed it or moved your config here, the account is still used. The panel's Home, the account's
+  you removed it or moved your config here, the account is still used. The panel's Overview, the account's
   settings, `pluxy account show` and `pluxy glance` say that it is kept from a key that no longer exists
   here. Press **Choose again** to pick who it is kept from.
 

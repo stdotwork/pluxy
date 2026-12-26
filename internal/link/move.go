@@ -23,7 +23,7 @@ const (
 	msgLeasesAgain = "leases.again"
 )
 
-var ErrMoveUnsafe = errors.New("a move sends the account's secret (its refresh token or API key), so over plain http it goes only to this computer or to an address a network such as Tailscale encrypts: on a tailnet without HTTPS certificates, link to the home at its Tailscale share or tailnet address, with Tailscale running here on its own network interface, not in userspace networking; elsewhere, link to the home's https:// address")
+var ErrMoveUnsafe = errors.New("a move sends the account's secret (its refresh token or API key), so over plain http it goes only to this computer or to an address a network such as Tailscale encrypts: on a tailnet without HTTPS certificates, link to your home at its Tailscale share or tailnet address, with Tailscale running here on its own network interface, not in userspace networking; elsewhere, link to your home's https:// address")
 
 type Refusal struct {
 	Status  int
@@ -309,7 +309,7 @@ func (n *Node) LeasesAgain() {
 	}
 	go func() {
 		if err := p.send(n.ctx, leasesAgain{Type: msgLeasesAgain}); err != nil {
-			log.Printf("link: asking the home for the accounts it lends again: %v", err)
+			log.Printf("link: asking your home for the accounts it lends again: %v", err)
 		}
 	}()
 }

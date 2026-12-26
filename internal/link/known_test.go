@@ -133,7 +133,7 @@ func troubleAt(n *Node, address string) string {
 
 func TestADeviceMovesOnWhenItsHomesAddressStopsWorking(t *testing.T) {
 	t.Parallel()
-	for name, other := range map[string]string{"to the tailnet": onTailnet, "to another home network address": movedTo} {
+	for name, other := range map[string]string{"to the tailnet": onTailnet, "to another local network address": movedTo} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			p, m, _ := linkedThrough(t, atHome, other)

@@ -14,7 +14,7 @@ const EVERY = ["ChatGPT (Codex)", "Antigravity", "Claude", "Gemini", "Grok (xAI)
 async function openHome(page: Page) {
   await openPanel(page, core);
   await signIn(page, core);
-  await goTo(page, "Home");
+  await goTo(page, "Overview");
   await expect(homeRow(page, "xai")).toBeVisible();
 }
 
@@ -22,7 +22,7 @@ for (const [size, viewport] of [
   ["desktop", { width: 1440, height: 900 }],
   ["phone", { width: 390, height: 844 }],
 ] as const)
-  test(`a provider on Home opens its own accounts, and Back returns to it, on a ${size}`, async ({
+  test(`a provider on Overview opens its own accounts, and Back returns to it, on a ${size}`, async ({
     page,
   }) => {
     await page.setViewportSize(viewport);
@@ -105,7 +105,7 @@ test("Accounts opened from the menu or All accounts shows every provider", async
   await expect(sections(page)).toHaveText(["Claude"]);
   await goTo(page, "Accounts");
   await expect(sections(page)).toHaveText(EVERY);
-  await goTo(page, "Home");
+  await goTo(page, "Overview");
   await expect(page.locator("h1")).toBeFocused();
   await page.getByRole("link", { name: "All accounts", exact: true }).click();
   await expect(sections(page)).toHaveText(EVERY);
@@ -135,7 +135,7 @@ test("a provider picked among accounts that all serve goes too, and one with non
   await expect(sections(page)).toHaveText(["Claude", "Gemini"]);
 });
 
-test("Back returns to the same place on Home while the figures below are still being read", async ({
+test("Back returns to the same place on Overview while the figures below are still being read", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });

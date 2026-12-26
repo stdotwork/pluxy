@@ -68,7 +68,7 @@ test("hidden names that look the same get the start of the computer's ID, and sh
   expect([...shownNames(computers, privacyMasks(false)).values()]).toEqual(computers.map((c) => c.name));
 });
 
-test("the home comes first, then the computers that are online, by name with numbers in order", () => {
+test("your home comes first, then the computers that are online, by name with numbers in order", () => {
   const n = networkOf({
     link,
     version: "1.2.0",
@@ -92,7 +92,7 @@ test("a pluxy with no linked computer is not called a home", () => {
   expect(networkOf({ link, devices: reply([]) }).computers.map((c) => c.isHome)).toEqual([false]);
 });
 
-test("only a released version older than the home's counts as old", () => {
+test("only a released version older than your home's counts as old", () => {
   expect(olderThan("1.9.0", "1.10.0")).toBe(true);
   expect(olderThan("1.10.0", "1.10.0")).toBe(false);
   expect(olderThan("2.0.0", "1.10.0")).toBe(false);
@@ -121,7 +121,7 @@ test("a narrow map leaves room for the lines between the computers and the provi
   expect(shape.computerWidth + shape.providerWidth).toBeLessThan(330 - 50);
 });
 
-test("the map keeps the home, the open computer, those with a problem and then the busiest", () => {
+test("the map keeps your home, the open computer, those with a problem and then the busiest", () => {
   const many = Array.from({ length: 12 }, (_, i) => computer(`c${i}`, { x: i }));
   many[0] = computer("c0", {}, { isHome: true, here: true });
   many[1] = computer("c1", {}, { problem: { kind: "noAccounts" } });

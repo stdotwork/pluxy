@@ -11,7 +11,7 @@ export default async function (j: Journey) {
     note(`${where}: ${await page.locator('[data-part="slot"]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.slot + " => " + (e as HTMLElement).innerText.replace(/\s+/g, " ").slice(0, 300)).join(" || ") || "(no slot drawn)")}`);
   };
   await step("home", async () => {
-    await mainNav(page).getByRole("link", { name: "Home", exact: true }).click();
+    await mainNav(page).getByRole("link", { name: "Overview", exact: true }).click();
     await page.mouse.move(2, 2);
     await slots("home");
   });

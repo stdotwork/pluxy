@@ -43,7 +43,7 @@ export async function finishSetupLater(page: Page) {
   const done = page.locator('[data-part="setup-rail"] li[data-step="done"] button');
   if (!(await done.count())) return;
   await done.click();
-  await page.getByRole("button", { name: "Go to Home", exact: true }).click();
+  await page.getByRole("button", { name: "Go to Overview", exact: true }).click();
   await mainNav(page).waitFor();
 }
 

@@ -252,7 +252,7 @@ func (l *lender) pass(ctx context.Context) time.Duration {
 			l.refuse(rec, e.Message)
 			continue
 		case e != nil:
-			log.Printf("link: account %s: the home could not make a lease for its devices: %s", route.LogName(rec.ID, rec.Name()), e.Message)
+			log.Printf("link: account %s: your home could not make a lease for its devices: %s", route.LogName(rec.ID, rec.Name()), e.Message)
 			delete(l.notLent, rec.ID)
 			l.failing[rec.ID] = e.Message
 			l.retry[rec.ID] = now.Add(relendRetry)
@@ -373,7 +373,7 @@ func (l *lender) publish() {
 	for _, id := range slices.Sorted(maps.Keys(l.loans)) {
 		raw := l.loans[id].raw
 		if size += len(raw) + 1; size > link.MaxLent || len(out) >= link.MaxLentAccounts {
-			view = append(view, management.LentAccount{ID: id, Why: "the home lends more accounts than one message to a device holds"})
+			view = append(view, management.LentAccount{ID: id, Why: "your home lends more accounts than one message to a device holds"})
 			continue
 		}
 		out = append(out, raw)
@@ -395,7 +395,7 @@ func (l *lender) publish() {
 				kept = append(kept, id)
 			}
 			publics[l.c.state.PublicID(id)] = id
-			view = append(view, management.LentAccount{ID: id, Why: "the home could not make a lease of it yet: " + l.failing[id]})
+			view = append(view, management.LentAccount{ID: id, Why: "your home could not make a lease of it yet: " + l.failing[id]})
 		}
 	}
 	slices.SortStableFunc(view, func(a, b management.LentAccount) int { return strings.Compare(a.ID, b.ID) })

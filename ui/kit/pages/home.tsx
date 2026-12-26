@@ -66,7 +66,7 @@ import { useInUse } from "./turns";
 const HOME_KINDS = 4;
 
 const t = strings("home", {
-  title: "Home",
+  title: "Overview",
   checking: "Checking pluxy…",
   readLate: "pluxy did not answer in time.",
   noReply: "pluxy sent an empty reply.",
@@ -75,13 +75,13 @@ const t = strings("home", {
   noList: "pluxy could not list its accounts.",
   emptyQuestion: "Which AI account should pluxy use?",
   emptySentence:
-    "Add the account you pay for, such as Claude, ChatGPT or Gemini. Your coding tools then use it through pluxy, and Home shows what is left.",
+    "Add the account you pay for, such as Claude, ChatGPT or Gemini. Your coding tools then use it through pluxy, and Overview shows what is left.",
   guidedSetup: "Guided setup",
   moreKinds: "More",
   refused: "pluxy refused the last change to its settings: {error}. The settings from {time} still serve.",
   noReason: "no reason given",
   openConfig: "Open the settings file",
-  addTitle: "Add to Home",
+  addTitle: "Add to Overview",
   extensionsTitle: "From extensions",
 });
 

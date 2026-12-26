@@ -25,7 +25,7 @@ export default async function (j: Journey) {
   page.on("load", () => loads.push(page.url()));
 
   await step("home-cards", async () => {
-    await expect(page.getByRole("heading", { level: 1, name: "Home", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Overview", exact: true })).toBeVisible();
     await expect(guardCard).toHaveAttribute("data-state", "ok");
     await expect(guardCard.locator(".pc-stat-number")).toHaveText("0");
     await expect(guardCard.locator(".pc-stat-label")).toHaveText("keys removed today");
@@ -98,7 +98,7 @@ export default async function (j: Journey) {
     note(`routing slots: ${await page.locator('[data-part="slot"]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.slot + ": " + (e as HTMLElement).innerText.replace(/\s+/g, " ").slice(0, 200)).join(" | "))}`);
   });
   await softStep("back-home", async () => {
-    await mainNav(page).getByRole("link", { name: "Home", exact: true }).click();
+    await mainNav(page).getByRole("link", { name: "Overview", exact: true }).click();
     await expect(guardCard).toBeVisible();
   });
 
@@ -150,7 +150,7 @@ export default async function (j: Journey) {
   });
   await softStep("suggest-off-after-reload", async () => {
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Home", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Overview", exact: true })).toBeVisible();
     await page.waitForTimeout(1500);
     await expect(offer).toHaveCount(0);
     note("after reload with Suggest extensions off: no greyed card");
@@ -180,9 +180,9 @@ export default async function (j: Journey) {
   await softStep("hide-suggestions-button", async () => {
     await page.getByRole("button", { name: "Hide suggestions" }).or(page.getByRole("link", { name: "Hide suggestions" })).first().click();
     await expect(offer).toHaveCount(0);
-    note("Hide suggestions on Home hid the greyed card");
+    note("Hide suggestions on Overview hid the greyed card");
     await page.reload();
-    await expect(page.getByRole("heading", { level: 1, name: "Home", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Overview", exact: true })).toBeVisible();
     await page.waitForTimeout(1500);
     await expect(offer).toHaveCount(0);
     note("after reload: still hidden");

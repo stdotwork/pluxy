@@ -238,11 +238,11 @@ test("the panel's other tabs follow hiding names", async ({ page, context }) => 
 test("Home hides the failed request's names while names are hidden", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
-  await goTo(page, "Home");
+  await goTo(page, "Overview");
   const latest = page.getByRole("region", { name: "Latest requests" });
   await expect(latest).toContainText("server-error");
   await hideNames(page, true);
-  await goTo(page, "Home");
+  await goTo(page, "Overview");
   await expect(latest).toBeVisible();
   await expect(latest).toContainText("server-error");
   await expect(hidden(page)).toHaveAttribute("aria-pressed", "true");
@@ -408,7 +408,7 @@ for (const { size, busy } of [
     await serveNamedHome(page, busy);
     await openPanel(page, core);
     await signIn(page, core);
-    await goTo(page, "Home");
+    await goTo(page, "Overview");
     const parts = {
       band: page.locator('[data-part="needs-band"]'),
       asks: page.locator('[data-part="link-requests"]'),
@@ -440,10 +440,10 @@ for (const { size, busy } of [
       await expect(missed).toHaveAttribute("title", `no quota for ${ON_HOME.unread}`);
     }
     const open = await shown(page, HOME);
-    for (const name of people) expect(open, `"${name}" is on Home`).toContain(name);
+    for (const name of people) expect(open, `"${name}" is on Overview`).toContain(name);
 
     await hideNames(page, true);
-    await goTo(page, "Home");
+    await goTo(page, "Overview");
     await expect(hidden(page)).toHaveAttribute("aria-pressed", "true");
     await allShown();
     const masked = await shown(page, HOME);

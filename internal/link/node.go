@@ -31,12 +31,12 @@ import (
 )
 
 var (
-	ErrLinked    = errors.New("this pluxy is already linked to a home: pluxy link <address> tells it the home's new address; to link to another home, run pluxy unlink first")
+	ErrLinked    = errors.New("this pluxy is already linked to a home: pluxy link <address> tells it your home's new address; to link to another home, run pluxy unlink first")
 	ErrWaiting   = errors.New("this pluxy is already waiting for a home to approve it; pluxy unlink cancels that")
-	ErrAsking    = errors.New("this pluxy is asking a home to link right now, and that cannot be cancelled: wait until the home answers or pluxy stops waiting for it; pluxy link status shows the result")
+	ErrAsking    = errors.New("this pluxy is asking a home to link right now, and that cannot be cancelled: wait until your home answers or pluxy stops waiting for it; pluxy link status shows the result")
 	ErrNotLinked = errors.New("this pluxy is not linked to a home")
 
-	errAskerLeft = errors.New("the page or command that started it closed before the home answered: link again, with the same join code if you used one")
+	errAskerLeft = errors.New("the page or command that started it closed before your home answered: link again, with the same join code if you used one")
 )
 
 type busyLinkingError string
@@ -46,7 +46,7 @@ func (e busyLinkingError) Error() string { return string(e) }
 func (e busyLinkingError) Is(target error) bool { return target == ErrIsNode }
 
 const (
-	errNodeAsking  busyLinkingError = "this pluxy is asking a home to link right now, so devices cannot link to it, and that cannot be cancelled: wait until the home answers or pluxy stops waiting for it; pluxy link status shows the result"
+	errNodeAsking  busyLinkingError = "this pluxy is asking a home to link right now, so devices cannot link to it, and that cannot be cancelled: wait until your home answers or pluxy stops waiting for it; pluxy link status shows the result"
 	errNodeWaiting busyLinkingError = "this pluxy is waiting for a home to approve its link request, so devices cannot link to it; pluxy unlink cancels the request"
 )
 
@@ -207,7 +207,7 @@ func (f linkFile) readCopy(damage error) (homeLink, bool, error) {
 	if err != nil || !found {
 		return homeLink{}, false, damage
 	}
-	log.Printf("link: %s: %v; the link to the home is taken from its copy, %s", f.path, damage, f.copy().path)
+	log.Printf("link: %s: %v; the link to your home is taken from its copy, %s", f.path, damage, f.copy().path)
 	if err := jsonFile[homeLink](f).save(l); err != nil {
 		log.Printf("error: %v", err)
 	}
@@ -311,7 +311,7 @@ func (n *Node) Ask(id string) bool {
 	}
 	go func() {
 		if err := p.send(n.ctx, leaseAsk{Type: msgLeaseAsk, ID: id}); err != nil {
-			log.Printf("link: asking the home for a new lease of account %s: %v", id, err)
+			log.Printf("link: asking your home for a new lease of account %s: %v", id, err)
 		}
 	}()
 	return true
@@ -362,7 +362,7 @@ func (n *Node) homeSays(now int64) {
 	n.clockAhead = ahead
 	n.mu.Unlock()
 	if ahead != was && ahead != 0 {
-		log.Printf("link: this computer's clock and its home's differ by %s, so the times the home sends are read by the home's clock. Set both clocks right", ahead.Abs())
+		log.Printf("link: this computer's clock and its home's differ by %s, so the times your home sends are read by your home's clock. Set both clocks right", ahead.Abs())
 	}
 }
 
@@ -564,7 +564,7 @@ func (n *Node) await(ctx context.Context, a *attempt) {
 		var he *HomeError
 		switch {
 		case ctx.Err() != nil:
-			n.endAttempt(a, management.EndedExpired, "the home did not answer before the request expired")
+			n.endAttempt(a, management.EndedExpired, "your home did not answer before the request expired")
 			return
 		case errors.As(err, &he) && he.Code == "not_found":
 			n.endAttempt(a, management.EndedExpired, "the link request expired before anyone approved it")
@@ -589,7 +589,7 @@ func (n *Node) await(ctx context.Context, a *attempt) {
 			}
 			continue
 		case answerDeclined:
-			n.endAttempt(a, management.EndedDeclined, "the home declined the link request")
+			n.endAttempt(a, management.EndedDeclined, "your home declined the link request")
 			return
 		case answerApproved:
 			if err := n.approved(a, ans, nil); err != nil {
@@ -597,7 +597,7 @@ func (n *Node) await(ctx context.Context, a *attempt) {
 			}
 			return
 		default:
-			n.endAttempt(a, management.EndedFailed, fmt.Sprintf("the home answered %q, which this pluxy does not know", ans.State))
+			n.endAttempt(a, management.EndedFailed, fmt.Sprintf("your home answered %q, which this pluxy does not know", ans.State))
 			return
 		}
 	}
@@ -618,7 +618,7 @@ func (n *Node) endAttempt(a *attempt, why, msg string) {
 
 func (n *Node) approved(a *attempt, ans answer, others []string) error {
 	if ans.CoreID != a.home.CoreID || !strings.HasPrefix(ans.Token, "pxd_") || !wordy(strings.TrimPrefix(ans.Token, "pxd_"), 64) {
-		return errors.New("the home's approval names another pluxy than the one asked")
+		return errors.New("your home's approval names another pluxy than the one asked")
 	}
 	l := &homeLink{HomeID: a.home.CoreID, HomeName: cmpOr(clean(ans.Name), a.home.Name), Address: a.home.Address, Token: ans.Token,
 		Name: a.name, CoreID: n.self.CoreID, Match: a.match, LinkedAt: second(n.now())}
@@ -787,7 +787,7 @@ func (n *Node) connect() {
 
 func (n *Node) saveLink(l *homeLink) {
 	if err := n.file.save(*l); err != nil {
-		log.Printf("error: link: the addresses of the home apply until this pluxy stops: %v", err)
+		log.Printf("error: link: the addresses of your home apply until this pluxy stops: %v", err)
 	}
 }
 
@@ -827,18 +827,18 @@ func (n *Node) run(ctx context.Context, l *homeLink) {
 			backoff = time.Second
 			reason = ""
 		}
-		msg := "the connection to the home ended"
+		msg := "the connection to your home ended"
 		var closed websocket.CloseError
 		switch {
 		case errors.As(err, &closed):
 			reason = cleanTo(closed.Reason, maxReason)
 			if reason != "" {
-				msg = "the home closed the connection: " + reason
+				msg = "your home closed the connection: " + reason
 			}
 		case err != nil:
 			msg = err.Error()
 			if reason != "" && errors.Is(err, errHomeRefused) {
-				msg = fmt.Sprintf("%s. The home reported %q", msg, reason)
+				msg = fmt.Sprintf("%s. Your home reported %q", msg, reason)
 			}
 		}
 		n.setConnection(l, management.ConnectionOffline, msg)
@@ -856,7 +856,7 @@ func (n *Node) run(ctx context.Context, l *homeLink) {
 	}
 }
 
-var errHomeSilent = errors.New("the home did not answer when this pluxy checked the connection")
+var errHomeSilent = errors.New("your home did not answer when this pluxy checked the connection")
 
 type goneError struct{ why, movedTo string }
 
@@ -902,7 +902,7 @@ func (n *Node) greet(ctx context.Context, l *homeLink, r *route) (*websocket.Con
 				} `json:"error"`
 			}
 			if json.NewDecoder(resp.Body).Decode(&refusal) == nil && refusal.Error.Message != "" {
-				return nil, message{}, homeUnreachable(errors.New("the home says: " + refusal.Error.Message))
+				return nil, message{}, homeUnreachable(errors.New("your home says: " + refusal.Error.Message))
 			}
 		}
 		return nil, message{}, connectError(err)
@@ -919,7 +919,7 @@ func (n *Node) greet(ctx context.Context, l *homeLink, r *route) (*websocket.Con
 	case hello.Type == msgUnlinked:
 		err = &goneError{why: cmpOr(clean(hello.Reason), EndedByHome), movedTo: clean(hello.MovedTo)}
 	case hello.Type != msgHello || hello.CoreID != l.HomeID:
-		err = errors.New("the address answers as another pluxy than the home this one linked to")
+		err = errors.New("the address answers as another pluxy than your home this one linked to")
 	}
 	if err != nil {
 		_ = ws.CloseNow()
@@ -1027,7 +1027,7 @@ func (n *Node) fromHome(p *peer, l *homeLink) handlers {
 		msgLeases: func(_ context.Context, raw json.RawMessage) error {
 			var m leasesMessage
 			if err := json.Unmarshal(raw, &m); err != nil {
-				log.Printf("error: link: the home's accounts message cannot be read, so the accounts it lends stay as they were: %v", err)
+				log.Printf("error: link: your home's accounts message cannot be read, so the accounts it lends stay as they were: %v", err)
 				return nil
 			}
 			n.homeSays(m.Now)
@@ -1050,7 +1050,7 @@ func (n *Node) fromHome(p *peer, l *homeLink) handlers {
 		msgSettings: func(_ context.Context, raw json.RawMessage) error {
 			var m settingsMessage
 			if err := json.Unmarshal(raw, &m); err != nil || m.Format != SettingsFormat {
-				log.Printf("error: link: the home's settings message cannot be read (format %d, this pluxy reads %d), so the settings it applies stay as they were: %v", m.Format, SettingsFormat, err)
+				log.Printf("error: link: your home's settings message cannot be read (format %d, this pluxy reads %d), so the settings it applies stay as they were: %v", m.Format, SettingsFormat, err)
 				return nil
 			}
 			n.keep(l, func() { n.settings.set(l.HomeID, m.HomeSettings) })
@@ -1103,7 +1103,7 @@ func forgotten(ctx context.Context, l *homeLink, r *route, dialErr error) error 
 	return &goneError{why: EndedByHome}
 }
 
-var ErrUnreachable = errors.New("the home cannot be reached")
+var ErrUnreachable = errors.New("your home cannot be reached")
 
 var errHomeRefused = errors.New("the connection to your home was refused. Check that pluxy is running there")
 
@@ -1130,10 +1130,10 @@ func NormalizeAddress(s string) (string, error) {
 	}
 	u, err := url.Parse(s)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return "", &HomeError{Code: "invalid_request", Message: "enter the home address as http://host:port or https://host"}
+		return "", &HomeError{Code: "invalid_request", Message: "enter your home address as http://host:port or https://host"}
 	}
 	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || strings.Trim(u.Path, "/") != "" {
-		return "", &HomeError{Code: "invalid_request", Message: "enter only the scheme, host and port of the home address"}
+		return "", &HomeError{Code: "invalid_request", Message: "enter only the scheme, host and port of your home address"}
 	}
 	if slices.ContainsFunc(strings.Split(u.Hostname(), "."), func(label string) bool { return len(label) > longestLabel }) {
 		return "", errNoSuchName
@@ -1145,7 +1145,7 @@ func NormalizeAddress(s string) (string, error) {
 	return u.Scheme + "://" + host, nil
 }
 
-var errPlainRefused = errors.New("plain http carries the link's token, so it goes only to this computer, a home network or an address a network such as Tailscale encrypts: link to the home's tailnet address with Tailscale here on its own network interface, not in userspace networking, or give the home's https:// address")
+var errPlainRefused = errors.New("plain http carries the link's token, so it goes only to this computer, a local network or an address a network such as Tailscale encrypts: link to your home's tailnet address with Tailscale here on its own network interface, not in userspace networking, or give your home's https:// address")
 
 func PlainAllowed(ctx context.Context, a netip.Addr, encrypts func(context.Context, netip.Addr) bool) bool {
 	return onHomeNetwork(a) || encrypts != nil && encrypts(ctx, a.Unmap())
@@ -1230,7 +1230,7 @@ func callWith(ctx context.Context, client *http.Client, method, u, token string,
 		if !wordy(code, maxName) {
 			code = "unexpected"
 		}
-		return &HomeError{Code: code, Status: resp.StatusCode, Shaped: true, Message: "the home says: " + cleanTo(e.Error.Message, maxReason)}
+		return &HomeError{Code: code, Status: resp.StatusCode, Shaped: true, Message: "your home says: " + cleanTo(e.Error.Message, maxReason)}
 	}
 	if out == nil {
 		return nil

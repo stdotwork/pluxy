@@ -66,7 +66,7 @@ test("the badge counts one missing service once, and each ended sign-in by itsel
   ).toBe(3);
 });
 
-test("a provider turned off here can be turned on here, and one the home turned off cannot", () => {
+test("a provider turned off here can be turned on here, and one your home turned off cannot", () => {
   const off = line("a", "pluxy/codex", { state: "no_provider" }).status;
   expect([off.shared, off.fix?.kind === "run" && off.fix.run]).toEqual(["off", "enableService"]);
   const account = line("a", "pluxy/codex", { state: "no_provider" }).account;

@@ -4,7 +4,7 @@ export default async function (j: Journey) {
   const { page, expect, step, core } = j;
   await step("sign-in", () => signIn(j));
   await step("main-nav", async () => {
-    for (const name of ["Home", "Accounts", "Usage", "Requests", "Tools", "Extensions", "Settings"])
+    for (const name of ["Overview", "Accounts", "Usage", "Requests", "Tools", "Extensions", "Settings"])
       await expect(mainNav(page).getByRole("link", { name, exact: true })).toBeVisible();
   });
   await step("accounts", async () => {

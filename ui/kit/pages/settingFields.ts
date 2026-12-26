@@ -10,7 +10,7 @@ const t = strings("settingFields", {
   automatic: "automatic",
   "usage.enabled": "Keep a record of requests",
   "usage.enabled.about":
-    "Home, Usage and Requests are built from this record. While it is off, nothing new is counted.",
+    "Overview, Usage and Requests are built from this record. While it is off, nothing new is counted.",
   "usage.keep_days": "Keep history for (days)",
   "usage.keep_days.about": "Older days are deleted. 0 keeps everything.",
   "usage.max_events": "Recent requests kept in memory",

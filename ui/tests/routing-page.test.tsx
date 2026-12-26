@@ -1269,7 +1269,7 @@ const managedOnHome = (home: string) => ({
   settings: SETTINGS_SCHEMA.settings.map((s) => (s.name.startsWith("routing.") ? { ...s, home } : s)),
 });
 
-test("on a device its home manages, every rule is shown turned off, naming the home", async () => {
+test("on a device its home manages, every rule is shown turned off, naming your home", async () => {
   const page = await mountRules({ "GET /settings/schema": ok(managedOnHome("studio")) });
   const rows = all(page.root, "div").filter(
     (d) =>

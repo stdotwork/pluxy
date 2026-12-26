@@ -161,12 +161,12 @@ func TestAPluxyThatIsLinkingSaysWhyDevicesCannotLinkToIt(t *testing.T) {
 		}
 	}
 	done := h.start(t.Context(), h.srv.URL)
-	refused("while the home is asked", "cannot be cancelled", "pluxy unlink")
+	refused("while your home is asked", "cannot be cancelled", "pluxy unlink")
 	h.answer()
 	if err := <-done; err != nil {
 		t.Fatal(err)
 	}
-	refused("while the home decides", "pluxy unlink cancels the request", "is linked to a home")
+	refused("while your home decides", "pluxy unlink cancels the request", "is linked to a home")
 	h.approve(t, h.node.Status().Match)
 	refused("once linked", "is linked to a home", "")
 	if _, err := h.node.Unlink(t.Context()); err != nil {
