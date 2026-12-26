@@ -306,6 +306,9 @@ Served by `manageconfig.go`, `confighistory.go`, `managelistedkeys.go` and `trus
 | `GET`, `PATCH /settings`; `GET /settings/schema` | Single settings |
 | `GET`, `POST /client-keys`; `PATCH`, `DELETE /client-keys/{id}`; `POST /client-keys/{id}/reveal` | Client keys, with `ends_at` and `accounts` ([below](#limits-on-a-client-key)). `/quota-keys` and `/agent-keys` work the same way, without those two |
 | `POST /management-key/rotate/stage`, then `…/commit` | A new management key. The old one works until the commit, so a lost reply locks nobody out; `POST /management-key/rotate` does both at once |
+| `POST /panel/sessions` | With the management key and `{"remember":false}`, issue a browser session and return its bearer token in `key` |
+| `GET /panel/sessions` | Active [browser sessions](../internals/security.md#browser-sessions) and recent failed sign-ins |
+| `DELETE /panel/sessions/{id}` | Revoke a session by ID, or use `current` for this session |
 | `POST /panel/codes`, `/panel/sign-in` | [Open the panel signed in](../internals/security.md#opening-the-panel-signed-in) |
 | `GET`, `POST /trusted-keys`; `DELETE /trusted-keys/{name}` | Keys trusted to vouch for packages |
 

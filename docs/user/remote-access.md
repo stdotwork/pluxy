@@ -48,6 +48,22 @@ screen may be old. After the first online visit over HTTPS, opening the panel
 without a connection shows **Try again**. The offline page stores no accounts,
 requests or replies.
 
+## See who signed in
+
+Open **Settings → Access → Signed-in browsers**. Each entry shows the device type
+reported by the browser, the address it signed in from, when it signed in and its
+last contact. A proxy can hide the address. People use the same management key,
+so a device name cannot tell you which person signed in.
+
+Choose **Sign out** to end that session, including other tabs sharing it. If someone
+else knows your key, replace it under **Signing in**. **Failed sign-ins** shows the
+last 20 refused attempts since startup. The CLI equivalents are `pluxy panel sessions`
+and `pluxy panel sign-out <id>`.
+
+A tab keeps a session for up to 12 hours. **Remember on this device** keeps one
+for up to 30 days. Restarting pluxy or replacing the management key ends sessions.
+Closing the browser can leave a session in the list until it expires.
+
 ## On your local network
 
 ```bash

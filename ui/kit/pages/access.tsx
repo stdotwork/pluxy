@@ -11,6 +11,7 @@ import { accessWarning, parseListen, type Reach, type Warning } from "./configAc
 import { ManagementKey, useReplaceKey } from "./configKeys";
 import { type ChangeSetting, CoreSettingsFrame, useCoreSettings } from "./coreSettings";
 import { ListenNotices, useListenChange } from "./listenNotices";
+import { BrowserSessions } from "./panelSessions";
 import { ReachGuide } from "./reachGuide";
 import { type AccessOptions, LocalReach, OtherMethods, useNetwork } from "./remoteAccess";
 import { settingField } from "./settingFields";
@@ -140,6 +141,7 @@ export function AccessPage(props: { options?: AccessOptions }) {
                 />
               </SettingGroup>
               <OtherMethods load={network} status={status} changed={changed} options={props.options} />
+              <BrowserSessions />
               <SettingGroup title={t("signIn")}>
                 <ManagementKey
                   state={keys}

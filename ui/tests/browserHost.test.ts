@@ -38,7 +38,7 @@ function tab(localStorage = new MemoryStorage(), rotationWaitMs?: number, signIn
 }
 function storageEvent(window: EventTarget, storage: MemoryStorage, oldValue: string, newValue: string) {
   window.dispatchEvent(
-    Object.assign(new Event("storage"), { key: "pluxy.key", storageArea: storage, oldValue, newValue }),
+    Object.assign(new Event("storage"), { key: "pluxy.session", storageArea: storage, oldValue, newValue }),
   );
 }
 
@@ -48,7 +48,7 @@ test("its address is the origin that served the panel", () => {
 
 test("a call sends If-Match when given one, and the reply carries its ETag whatever the status", async () => {
   const local = new MemoryStorage();
-  local.setItem("pluxy.key", crypto.randomUUID());
+  local.setItem("pluxy.session", crypto.randomUUID());
   const { host } = tab(local);
   const sent: (string | null)[] = [];
   globalThis.fetch = (async (_url, init) => {
@@ -74,13 +74,13 @@ test("a call that is retried with another key sends the same If-Match again", as
   const old = crypto.randomUUID();
   const next = crypto.randomUUID();
   const local = new MemoryStorage();
-  local.setItem("pluxy.key", old);
+  local.setItem("pluxy.session", old);
   const { host } = tab(local);
   const seen: { authorization: string | null; ifMatch: string | null }[] = [];
   globalThis.fetch = (async (url, init) => {
     const headers = new Headers(init?.headers);
     if (String(url).endsWith("/management-key/rotate")) return response(200, { value: next });
-    if (!String(url).endsWith("/client-keys/a")) return response(200, {});
+    if (!String(url).endsWith("/client-keys/a")) return response(200, { key: next });
     seen.push({ authorization: headers.get("Authorization"), ifMatch: headers.get("If-Match") });
     return seen.length === 1 ? response(401) : response(200, {});
   }) as typeof fetch;
@@ -97,12 +97,13 @@ test("an old-key 401 after rotation retries with the new key", async () => {
   const old = crypto.randomUUID();
   const next = crypto.randomUUID();
   const local = new MemoryStorage();
-  local.setItem("pluxy.key", old);
+  local.setItem("pluxy.session", old);
   const { host } = tab(local);
   let finish!: (response: Response) => void;
   const authorizations: string[] = [];
   globalThis.fetch = (async (url, init) => {
     authorizations.push(new Headers(init?.headers).get("Authorization") ?? "");
+    if (String(url).endsWith("/panel/sessions")) return response(200, { key: next });
     if (String(url).endsWith("/management-key/rotate")) return response(200, { value: next });
     if (authorizations.length === 1)
       return new Promise<Response>((resolve) => {
@@ -116,14 +117,14 @@ test("an old-key 401 after rotation retries with the new key", async () => {
   expect((await pending).status).toBe(200);
   expect(authorizations.at(-1) === `Bearer ${next}`).toBe(true);
   expect(host.signedIn()).toBe(true);
-  expect(local.getItem("pluxy.key") === next).toBe(true);
+  expect(local.getItem("pluxy.session") === next).toBe(true);
 });
 
 test("an old-key 401 that comes back before the rotation's reply waits for it and retries with the new key", async () => {
   const old = crypto.randomUUID();
   const next = crypto.randomUUID();
   const local = new MemoryStorage();
-  local.setItem("pluxy.key", old);
+  local.setItem("pluxy.session", old);
   const { host } = tab(local);
   let rotated!: (response: Response) => void;
   const authorizations: string[] = [];
@@ -134,7 +135,7 @@ test("an old-key 401 that comes back before the rotation's reply waits for it an
         rotated = resolve;
       });
     authorizations.push(authorization);
-    return response(authorization === `Bearer ${next}` ? 200 : 401, {});
+    return response(authorization === `Bearer ${next}` ? 200 : 401, { key: next });
   }) as typeof fetch;
   const rotation = host.call("POST", "/management-key/rotate");
   const pending = host.call("GET", "/status");
@@ -148,7 +149,7 @@ test("an old-key 401 that comes back before the rotation's reply waits for it an
 
 test("an old-key 401 during a rotation that fails stays a 401", async () => {
   const local = new MemoryStorage();
-  local.setItem("pluxy.key", crypto.randomUUID());
+  local.setItem("pluxy.session", crypto.randomUUID());
   const { host } = tab(local);
   let rotated!: (response: Response) => void;
   globalThis.fetch = (async (url: RequestInfo | URL) => {
@@ -168,7 +169,7 @@ test("an old-key 401 during a rotation that fails stays a 401", async () => {
 
 test("an old-key 401 waits for a rotation that does not answer only so long", async () => {
   const local = new MemoryStorage();
-  local.setItem("pluxy.key", crypto.randomUUID());
+  local.setItem("pluxy.session", crypto.randomUUID());
   const { host } = tab(local, 50);
   globalThis.fetch = (async (url: RequestInfo | URL) => {
     if (String(url).endsWith("/management-key/rotate")) return new Promise<Response>(() => {});
@@ -184,7 +185,7 @@ test("another remembered tab adopts rotation and retries its in-flight old-key c
   const old = crypto.randomUUID();
   const next = crypto.randomUUID();
   const local = new MemoryStorage();
-  local.setItem("pluxy.key", old);
+  local.setItem("pluxy.session", old);
   const first = tab(local);
   const second = tab(local);
   let finish!: (response: Response) => void;
@@ -195,7 +196,9 @@ test("another remembered tab adopts rotation and retries its in-flight old-key c
       return new Promise<Response>((resolve) => {
         finish = resolve;
       });
-    return response(new Headers(init?.headers).get("Authorization") === `Bearer ${next}` ? 200 : 401, {});
+    return response(new Headers(init?.headers).get("Authorization") === `Bearer ${next}` ? 200 : 401, {
+      key: next,
+    });
   }) as typeof fetch;
   const pending = second.host.call("GET", "/status");
   await first.host.call("POST", "/management-key/rotate");
@@ -203,31 +206,31 @@ test("another remembered tab adopts rotation and retries its in-flight old-key c
   finish(response(401));
   expect((await pending).status).toBe(200);
   expect((await second.host.call("GET", "/status")).status).toBe(200);
-  expect(local.getItem("pluxy.key") === next).toBe(true);
+  expect(local.getItem("pluxy.session") === next).toBe(true);
 });
 
 test("signOut after a 401 cannot erase a newer stored key before its storage event", async () => {
   const old = crypto.randomUUID();
   const next = crypto.randomUUID();
   const local = new MemoryStorage();
-  local.setItem("pluxy.key", old);
+  local.setItem("pluxy.session", old);
   const { host } = tab(local);
   globalThis.fetch = (async () => response(401)) as unknown as typeof fetch;
   expect((await host.call("GET", "/status")).status).toBe(401);
-  local.setItem("pluxy.key", next);
+  local.setItem("pluxy.session", next);
   host.signOut();
-  expect(local.getItem("pluxy.key") === next).toBe(true);
+  expect(local.getItem("pluxy.session") === next).toBe(true);
 });
 
 test("a normal 401 still signs out and clears its rejected stored key", async () => {
   const local = new MemoryStorage();
-  local.setItem("pluxy.key", crypto.randomUUID());
+  local.setItem("pluxy.session", crypto.randomUUID());
   const { host } = tab(local);
   globalThis.fetch = (async () => response(401)) as unknown as typeof fetch;
   expect((await host.call("GET", "/status")).status).toBe(401);
   host.signOut();
   expect(host.signedIn()).toBe(false);
-  expect(local.getItem("pluxy.key")).toBeNull();
+  expect(local.getItem("pluxy.session")).toBeNull();
 });
 
 test("sign-in says why core refused it, and keeps the words for the cases it already named", async () => {
@@ -254,12 +257,13 @@ test("sign-in says why core refused it, and keeps the words for the cases it alr
     "This management key was not accepted.",
   );
   expect(await asked(404)).toBe("No pluxy answered at this address.");
-  expect(await asked(200, {})).toBeUndefined();
+  expect(await asked(200, { key: "session" })).toBeUndefined();
+  expect(await asked(200, {})).toContain("session");
 });
 
 test("a sign-in code from the app signs this tab in with the key core gives, and leaves a remembered key alone", async () => {
   const local = new MemoryStorage();
-  local.setItem("pluxy.key", "remembered-key");
+  local.setItem("pluxy.session", "remembered-key");
   const { window, host } = tab(local);
   const sent: { url: string; method?: string; authorization: string | null; body?: unknown }[] = [];
   globalThis.fetch = (async (url, init) => {
@@ -274,8 +278,8 @@ test("a sign-in code from the app signs this tab in with the key core gives, and
   }) as typeof fetch;
   expect(await host.signInWithCode("ABCDEFGHIJKLMNOPQRSTUVWXYZ")).toBeUndefined();
   expect(host.signedIn()).toBe(true);
-  expect(window.sessionStorage.getItem("pluxy.key")).toBe("given-key");
-  expect(local.getItem("pluxy.key")).toBe("remembered-key");
+  expect(window.sessionStorage.getItem("pluxy.session")).toBe("given-key");
+  expect(local.getItem("pluxy.session")).toBe("remembered-key");
   await host.call("GET", "/status");
   expect(sent).toEqual([
     {
@@ -405,7 +409,7 @@ async function eventsOf(host: ReturnType<typeof browserHost>, types: string[] = 
 
 test("events reads the stream with the key in the header, across split chunks and CRLF", async () => {
   const local = new MemoryStorage();
-  local.setItem("pluxy.key", "k1");
+  local.setItem("pluxy.session", "k1");
   const { host } = tab(local);
   const seen: { url: string; authorization: string | null }[] = [];
   const whole = `${eventLine("ready", 0)}: keep-alive\n\n${eventLine("package.changed", 7)}`.replaceAll(
@@ -428,7 +432,7 @@ test("events reads the stream with the key in the header, across split chunks an
 
 test("events ends as unsupported on a 404 and with the status otherwise, without reading", async () => {
   const local = new MemoryStorage();
-  local.setItem("pluxy.key", "k1");
+  local.setItem("pluxy.session", "k1");
   const { host } = tab(local);
   for (const [status, why] of [
     [404, "unsupported"],
@@ -450,12 +454,14 @@ const tick = () => new Promise((r) => setTimeout(r, 5));
 
 test("a 401 stream waits for a new key, then ends so it can reopen with it", async () => {
   const local = new MemoryStorage();
-  local.setItem("pluxy.key", "old");
+  local.setItem("pluxy.session", "old");
   const { host } = tab(local);
   const auth: (string | null)[] = [];
   globalThis.fetch = (async (url: RequestInfo | URL, init?: RequestInit) => {
     auth.push(new Headers(init?.headers).get("Authorization"));
     if (String(url).endsWith("/management-key/rotate")) return response(200, { value: "rotated" });
+    if (String(url).endsWith("/panel/sessions"))
+      return response(200, { key: new Headers(init?.headers).get("Authorization")?.slice(7) });
     if (String(url).endsWith("/status")) return response(200, {});
     return response(401);
   }) as unknown as typeof fetch;
@@ -479,7 +485,7 @@ test("a 401 stream waits for a new key, then ends so it can reopen with it", asy
 
 test("a key another tab stored wakes a waiting stream when the key is remembered", async () => {
   const local = new MemoryStorage();
-  local.setItem("pluxy.key", "old");
+  local.setItem("pluxy.session", "old");
   const { host, window } = tab(local);
   globalThis.fetch = (async () => response(401)) as unknown as typeof fetch;
   const run = await eventsOf(host);
@@ -491,7 +497,7 @@ test("a key another tab stored wakes a waiting stream when the key is remembered
 
 test("after another tab's rotation, signing out removes the key that replaced the rejected one", async () => {
   const local = new MemoryStorage();
-  local.setItem("pluxy.key", "A");
+  local.setItem("pluxy.session", "A");
   const { host, window } = tab(local);
   globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) =>
     new Headers(init?.headers).get("Authorization") === "Bearer B"
@@ -499,20 +505,20 @@ test("after another tab's rotation, signing out removes the key that replaced th
       : response(401)) as unknown as typeof fetch;
   const parked = await eventsOf(host);
   await tick();
-  local.setItem("pluxy.key", "B");
+  local.setItem("pluxy.session", "B");
   storageEvent(window, local, "A", "B");
   await parked.ended;
   const reopened = await eventsOf(host);
   await reopened.ended;
   expect(reopened.got).toEqual(["ready"]);
   host.signOut();
-  expect(local.getItem("pluxy.key")).toBeNull();
+  expect(local.getItem("pluxy.session")).toBeNull();
   expect(tab(local).host.signedIn()).toBe(false);
 });
 
 test("a call that succeeds with an adopted key lets sign-out remove it", async () => {
   const local = new MemoryStorage();
-  local.setItem("pluxy.key", "A");
+  local.setItem("pluxy.session", "A");
   const { host, window } = tab(local);
   globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) =>
     response(
@@ -520,28 +526,28 @@ test("a call that succeeds with an adopted key lets sign-out remove it", async (
       {},
     )) as unknown as typeof fetch;
   expect((await host.call("GET", "/status")).status).toBe(401);
-  local.setItem("pluxy.key", "B");
+  local.setItem("pluxy.session", "B");
   storageEvent(window, local, "A", "B");
   expect((await host.call("GET", "/status")).status).toBe(200);
   host.signOut();
-  expect(local.getItem("pluxy.key")).toBeNull();
+  expect(local.getItem("pluxy.session")).toBeNull();
 });
 
 test("signing out right after adopting another tab's key removes that key", async () => {
   const local = new MemoryStorage();
-  local.setItem("pluxy.key", "A");
+  local.setItem("pluxy.session", "A");
   const { host, window } = tab(local);
   globalThis.fetch = (async () => response(401)) as unknown as typeof fetch;
   expect((await host.call("GET", "/status")).status).toBe(401);
-  local.setItem("pluxy.key", "B");
+  local.setItem("pluxy.session", "B");
   storageEvent(window, local, "A", "B");
   host.signOut();
-  expect(local.getItem("pluxy.key")).toBeNull();
+  expect(local.getItem("pluxy.session")).toBeNull();
 });
 
 test("stopping a stream that waits for a new key reports nothing", async () => {
   const local = new MemoryStorage();
-  local.setItem("pluxy.key", "old");
+  local.setItem("pluxy.session", "old");
   const { host, window } = tab(local);
   globalThis.fetch = (async () => response(401)) as unknown as typeof fetch;
   const ends: (string | undefined)[] = [];
@@ -572,7 +578,7 @@ test("events without a key ends as unauthorized and sends nothing", async () => 
 
 test("events retries once with a key another tab rotated to", async () => {
   const local = new MemoryStorage();
-  local.setItem("pluxy.key", "old");
+  local.setItem("pluxy.session", "old");
   const { host, window } = tab(local);
   const auth: (string | null)[] = [];
   globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
@@ -591,7 +597,7 @@ test("events retries once with a key another tab rotated to", async () => {
 
 test("stopping aborts the request, and nothing is reported afterwards", async () => {
   const local = new MemoryStorage();
-  local.setItem("pluxy.key", "k1");
+  local.setItem("pluxy.session", "k1");
   const { host } = tab(local);
   let aborted = false;
   globalThis.fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
@@ -622,7 +628,7 @@ test("stopping aborts the request, and nothing is reported afterwards", async ()
 
 test("a stream cut by the network ends without a reason, and an unreachable core as unreachable", async () => {
   const local = new MemoryStorage();
-  local.setItem("pluxy.key", "k1");
+  local.setItem("pluxy.session", "k1");
   const { host } = tab(local);
   globalThis.fetch = (async () =>
     new Response(
@@ -705,14 +711,14 @@ function core(first: string) {
     }
     state.checked.push(bearer);
     if (String(url).endsWith("/events")) return accepted ? sse([eventLine("ready", 0)]) : response(401);
-    return response(accepted ? 200 : 401, {});
+    return response(accepted ? 200 : 401, { key: state.current });
   }) as unknown as typeof fetch;
   return { state, fetcher };
 }
 
 test("two tabs replacing the key at once, with the replies out of order, end on the key core accepts", async () => {
   const world = device();
-  world.shared.set("pluxy.key", "K0");
+  world.shared.set("pluxy.session", "K0");
   const first = world.open().host;
   const second = world.open().host;
   const fake = core("K0");
@@ -736,7 +742,7 @@ test("two tabs replacing the key at once, with the replies out of order, end on 
   expect(late.body).toBeUndefined();
   expect(late.error?.code).toBe("key_replaced");
   expect(late.error?.message).toContain("replaced again");
-  expect(world.shared.get("pluxy.key")).toBe("K2");
+  expect(world.shared.get("pluxy.session")).toBe("K2");
   for (const host of [first, second]) {
     expect(host.signedIn()).toBe(true);
     expect((await host.call("GET", "/status")).status).toBe(200);
@@ -745,7 +751,7 @@ test("two tabs replacing the key at once, with the replies out of order, end on 
 
 test("a replaced key is checked with core before a tab keeps it", async () => {
   const world = device();
-  world.shared.set("pluxy.key", "K0");
+  world.shared.set("pluxy.session", "K0");
   const { host } = world.open();
   const fake = core("K0");
   globalThis.fetch = fake.fetcher;
@@ -753,12 +759,12 @@ test("a replaced key is checked with core before a tab keeps it", async () => {
   expect(reply.status).toBe(200);
   expect(reply.body?.value).toBe("K1");
   expect(fake.state.checked).toEqual(["Bearer K1"]);
-  expect(world.shared.get("pluxy.key")).toBe("K1");
+  expect(world.shared.get("pluxy.session")).toBe("K1");
 });
 
-test("a rotation whose new key cannot be checked keeps it, since core answered the rotation", async () => {
+test("a rotation with no session reply shows the new key once without storing it", async () => {
   const world = device();
-  world.shared.set("pluxy.key", "K0");
+  world.shared.set("pluxy.session", "K0");
   const { host } = world.open();
   globalThis.fetch = (async (url: RequestInfo | URL) => {
     if (String(url).endsWith("/management-key/rotate")) return response(200, { value: "K1" });
@@ -767,7 +773,7 @@ test("a rotation whose new key cannot be checked keeps it, since core answered t
   const reply = await host.call<{ value?: string }>("POST", "/management-key/rotate");
   expect(reply.status).toBe(200);
   expect(reply.body?.value).toBe("K1");
-  expect(world.shared.get("pluxy.key")).toBe("K1");
+  expect(world.shared.get("pluxy.session")).not.toBe("K1");
 });
 
 function heldCheck(newKey: string) {
@@ -790,24 +796,24 @@ function heldCheck(newKey: string) {
 
 test("a key another tab kept while this tab's check was answered late is not overwritten", async () => {
   const world = device();
-  world.shared.set("pluxy.key", "K0");
+  world.shared.set("pluxy.session", "K0");
   const first = world.open();
   const second = world.open();
   const check = heldCheck("K1");
   globalThis.fetch = check.fetcher;
   const rotation = first.host.call<{ value?: string }>("POST", "/management-key/rotate");
   await check.started;
-  second.local.setItem("pluxy.key", "K2");
+  second.local.setItem("pluxy.session", "K2");
   check.release();
   const reply = await rotation;
   expect(reply.status).toBe(409);
   expect(reply.error?.code).toBe("key_replaced");
-  expect(world.shared.get("pluxy.key")).toBe("K2");
+  expect(world.shared.get("pluxy.session")).toBe("K2");
 });
 
 test("signing out while a rotation's key is being checked keeps the tab signed out", async () => {
   const world = device();
-  world.shared.set("pluxy.key", "K0");
+  world.shared.set("pluxy.session", "K0");
   const { host } = world.open();
   const check = heldCheck("K1");
   globalThis.fetch = check.fetcher;
@@ -817,37 +823,37 @@ test("signing out while a rotation's key is being checked keeps the tab signed o
   check.release();
   expect((await rotation).status).toBe(401);
   expect(host.signedIn()).toBe(false);
-  expect(world.shared.get("pluxy.key")).toBeUndefined();
+  expect(world.shared.get("pluxy.session")).toBeUndefined();
 });
 
 test("a tab that adopted a key core refuses goes back to the key it rotated to and checked", async () => {
   const world = device();
-  world.shared.set("pluxy.key", "K0");
+  world.shared.set("pluxy.session", "K0");
   const first = world.open();
   const second = world.open();
   const fake = core("K0");
   globalThis.fetch = fake.fetcher;
   expect((await first.host.call("POST", "/management-key/rotate")).status).toBe(200);
-  second.local.setItem("pluxy.key", "stale");
-  expect(world.shared.get("pluxy.key")).toBe("stale");
+  second.local.setItem("pluxy.session", "stale");
+  expect(world.shared.get("pluxy.session")).toBe("stale");
   expect((await first.host.call("GET", "/status")).status).toBe(200);
-  expect(world.shared.get("pluxy.key")).toBe("K1");
+  expect(world.shared.get("pluxy.session")).toBe("K1");
   expect(first.host.signedIn()).toBe(true);
   expect((await second.host.call("GET", "/status")).status).toBe(200);
 });
 
 test("a stream that the adopted key does not open ends so it can reopen with the key this tab checked", async () => {
   const world = device();
-  world.shared.set("pluxy.key", "K0");
+  world.shared.set("pluxy.session", "K0");
   const first = world.open();
   const second = world.open();
   globalThis.fetch = core("K0").fetcher;
   expect((await first.host.call("POST", "/management-key/rotate")).status).toBe(200);
-  second.local.setItem("pluxy.key", "stale");
+  second.local.setItem("pluxy.session", "stale");
   const run = await eventsOf(first.host);
   await run.ended;
   expect(run.ends).toEqual(["key_changed"]);
-  expect(world.shared.get("pluxy.key")).toBe("K1");
+  expect(world.shared.get("pluxy.session")).toBe("K1");
   const reopened = await eventsOf(first.host);
   await reopened.ended;
   expect(reopened.got).toEqual(["ready"]);
@@ -855,7 +861,7 @@ test("a stream that the adopted key does not open ends so it can reopen with the
 
 test("a tab whose own checked key core has replaced since still ends up signed out", async () => {
   const world = device();
-  world.shared.set("pluxy.key", "K0");
+  world.shared.set("pluxy.session", "K0");
   const first = world.open();
   const fake = core("K0");
   globalThis.fetch = fake.fetcher;
@@ -866,7 +872,7 @@ test("a tab whose own checked key core has replaced since still ends up signed o
   expect(fake.state.checked).toEqual(["Bearer K1", "Bearer K1", "Bearer K1"]);
   first.host.signOut();
   expect(first.host.signedIn()).toBe(false);
-  expect(world.shared.has("pluxy.key")).toBe(false);
+  expect(world.shared.has("pluxy.session")).toBe(false);
 });
 
 function heldRotation(newKey: string, check: () => Response | Promise<Response>, current?: () => string) {
@@ -894,7 +900,7 @@ function heldRotation(newKey: string, check: () => Response | Promise<Response>,
 
 test("a key another tab kept while this tab's rotation was out is not overwritten when the new key cannot be checked", async () => {
   const world = device();
-  world.shared.set("pluxy.key", "K0");
+  world.shared.set("pluxy.session", "K0");
   const first = world.open();
   const second = world.open();
   const rotation = heldRotation("K1", () => {
@@ -903,18 +909,18 @@ test("a key another tab kept while this tab's rotation was out is not overwritte
   globalThis.fetch = rotation.fetcher;
   const pending = first.host.call("POST", "/management-key/rotate");
   await rotation.started;
-  second.local.setItem("pluxy.key", "K2");
+  second.local.setItem("pluxy.session", "K2");
   rotation.release();
   const reply = await pending;
   expect(reply.status).toBe(409);
-  expect(world.shared.get("pluxy.key")).toBe("K2");
+  expect(world.shared.get("pluxy.session")).toBe("K2");
 });
 
 test("a tab that keeps its key for this tab only does not erase a key another tab remembered meanwhile", async () => {
   const world = device();
   const remembered = world.open();
   const sessionOnly = world.open();
-  globalThis.fetch = (async () => response(200, {})) as unknown as typeof fetch;
+  globalThis.fetch = (async () => response(200, { key: "K0" })) as unknown as typeof fetch;
   expect(await sessionOnly.host.signIn("K0", false)).toBeUndefined();
   const rotation = heldRotation("K1", () => {
     throw new TypeError("offline");
@@ -922,36 +928,36 @@ test("a tab that keeps its key for this tab only does not erase a key another ta
   globalThis.fetch = rotation.fetcher;
   const pending = sessionOnly.host.call("POST", "/management-key/rotate");
   await rotation.started;
-  remembered.local.setItem("pluxy.key", "K2");
+  remembered.local.setItem("pluxy.session", "K2");
   rotation.release();
   expect((await pending).status).toBe(409);
-  expect(world.shared.get("pluxy.key")).toBe("K2");
+  expect(world.shared.get("pluxy.session")).toBe("K2");
 });
 
 test("a rotation that core answered after another tab's keeps its own key when the other tab's key no longer works", async () => {
   const world = device();
-  world.shared.set("pluxy.key", "K0");
+  world.shared.set("pluxy.session", "K0");
   const first = world.open();
   const second = world.open();
   const rotation = heldRotation(
     "K2",
-    () => response(200, {}),
+    () => response(200, { key: "K2" }),
     () => "K2",
   );
   globalThis.fetch = rotation.fetcher;
   const pending = first.host.call<{ value?: string }>("POST", "/management-key/rotate");
   await rotation.started;
-  second.local.setItem("pluxy.key", "K1");
+  second.local.setItem("pluxy.session", "K1");
   rotation.release();
   const reply = await pending;
   expect(reply.status).toBe(200);
   expect(reply.body?.value).toBe("K2");
-  expect(world.shared.get("pluxy.key")).toBe("K2");
+  expect(world.shared.get("pluxy.session")).toBe("K2");
 });
 
 test("another tab removing a stale key while this tab checks its own rotated key does not lose it", async () => {
   const world = device();
-  world.shared.set("pluxy.key", "K0");
+  world.shared.set("pluxy.session", "K0");
   const first = world.open();
   const second = world.open();
   let current = "K0";
@@ -970,10 +976,10 @@ test("another tab removing a stale key while this tab checks its own rotated key
       checking();
       await held;
     }
-    return response(bearer === `Bearer ${current}` ? 200 : 401, {});
+    return response(bearer === `Bearer ${current}` ? 200 : 401, { key: current });
   }) as unknown as typeof fetch;
   expect((await first.host.call("POST", "/management-key/rotate")).status).toBe(200);
-  second.local.setItem("pluxy.key", "stale");
+  second.local.setItem("pluxy.session", "stale");
   holding = true;
   held = new Promise<void>((r) => {
     release = r;
@@ -983,15 +989,15 @@ test("another tab removing a stale key while this tab checks its own rotated key
   });
   const pending = first.host.call("GET", "/status");
   await started;
-  second.local.removeItem("pluxy.key");
+  second.local.removeItem("pluxy.session");
   release();
   expect((await pending).status).toBe(200);
-  expect(world.shared.get("pluxy.key")).toBe("K1");
+  expect(world.shared.get("pluxy.session")).toBe("K1");
 });
 
 test("a rotated key core accepted is recovered after the check of another tab's key could not be made", async () => {
   const world = device();
-  world.shared.set("pluxy.key", "K0");
+  world.shared.set("pluxy.session", "K0");
   const first = world.open();
   const second = world.open();
   let stage = "rotating";
@@ -1010,25 +1016,25 @@ test("a rotated key core accepted is recovered after the check of another tab's 
       await held;
       return response(200, { value: "K1" });
     }
-    if (bearer === "Bearer K1") return response(200, {});
+    if (bearer === "Bearer K1") return response(200, { key: "K1" });
     if (stage === "offline") throw new TypeError("offline");
     return response(401, {});
   }) as unknown as typeof fetch;
   const pending = first.host.call("POST", "/management-key/rotate");
   await started;
-  second.local.setItem("pluxy.key", "stale");
+  second.local.setItem("pluxy.session", "stale");
   stage = "offline";
   release();
   expect((await pending).status).toBe(409);
   stage = "online";
   expect((await first.host.call("GET", "/status")).status).toBe(200);
   expect(first.host.signedIn()).toBe(true);
-  expect(world.shared.get("pluxy.key")).toBe("K1");
+  expect(world.shared.get("pluxy.session")).toBe("K1");
 });
 
 test("a call given an abort signal stops its fetch when aborted, and that is not counted as core not answering", async () => {
   const local = new MemoryStorage();
-  local.setItem("pluxy.key", crypto.randomUUID());
+  local.setItem("pluxy.session", crypto.randomUUID());
   Object.defineProperty(globalThis, "window", {
     configurable: true,
     value: Object.assign(new EventTarget(), {
