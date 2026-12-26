@@ -628,3 +628,27 @@ func TestRecordsMadeAfterAPowerCutAreNotTakenForTheOnesSentBefore(t *testing.T) 
 		t.Fatalf("after the home has 3: %+v %v, want record 4, numbered 4", m, ok)
 	}
 }
+
+func TestUsageWaitsWhileTheLinkFileCannotBeRead(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	p.approve(t, p.link(t).Match)
+	p.home.Stop()
+	p.node.SendUsage(record(1))
+	p.node.Stop()
+	path := filepath.Join(p.nodeDir, "home-link.json")
+	link, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	damage(t, path)
+	damage(t, copyPath(path))
+	p.newNode(t).Stop()
+	if err := os.WriteFile(path, link, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p.node = p.newNode(t)
+	if got := p.node.usage.queue; len(got) != 1 || string(got[0].Record) != string(record(1)()) {
+		t.Fatalf("once the link file is back, %d records wait for the home, want record 1", len(got))
+	}
+}
