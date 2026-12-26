@@ -65,7 +65,9 @@ last 20 refused attempts since startup. The CLI equivalents are `pluxy panel ses
 and `pluxy panel sign-out <id>`.
 
 A tab keeps a session for up to 12 hours. **Remember on this device** keeps one
-for up to 30 days. Restarting pluxy or replacing the management key ends sessions.
+for up to 30 days. Sessions carry on when pluxy restarts or updates. Replacing the
+management key ends all of them, also when you change it in the settings file while
+pluxy is stopped.
 Closing the browser can leave a session in the list until it expires.
 
 ## On your local network

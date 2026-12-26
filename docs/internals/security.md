@@ -165,9 +165,13 @@ The panel trades a management key for an independent bearer token with
 `POST /panel/sessions`. On first load it removes the management key older panels
 saved in browser storage. A new session goes into session storage, or local
 storage when remembered. Treat its token as a secret until expiry or sign-out.
-Core stores only the token digest in memory. It keeps up to 64 sessions, ending
-the oldest when full. Each is bound to the management key generation. Signing
-out cancels the session’s active requests. A session cannot issue another session
+Core keeps up to 64 sessions, ending the oldest when full, in memory and in
+`state/panel-sessions.json`, readable only by its user, so they outlive a restart.
+The file has each token’s SHA-256 digest, expiry and device details, and a bcrypt
+hash that ties them to the management key: sessions of another key, and expired
+ones, are dropped on load, and a file that cannot be read means signing in again.
+Signing out cancels the session’s active requests and is saved before it is
+confirmed. A session cannot issue another session
 or a local sign-in code. Failed sign-ins keep the time, device type, reason and
 client address in memory, never the attempted key.
 
