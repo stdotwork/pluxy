@@ -12,7 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/packages"
+	"github.com/stdotwork/pluxy/internal/route"
+	"github.com/stdotwork/pluxy/internal/usage"
 	"github.com/stdotwork/pluxy/management"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func onTerminal(t *testing.T, width int) {
@@ -245,6 +249,75 @@ func TestErrorsOnATerminalSayWhatToRun(t *testing.T) {
 		}
 		if !strings.HasPrefix(got.String(), c.want) {
 			t.Errorf("%v shows\n%swant\n%s", c.err, got.String(), c.want)
+		}
+	}
+}
+
+func TestListsFitTheTerminal(t *testing.T) {
+	now := time.Now()
+	long := strings.Repeat("家のアカウント🚀", 9)
+	ended := now.Add(-time.Hour)
+	o := &overview{at: now}
+	o.keep([]management.Account{person("a", long, "claude"), person("b", strings.Repeat("x", 90), "codex")})
+	lent := []string{"a", "b"}
+	views := map[string]func(int) []line{
+		"accounts": func(w int) []line { return accountListLines(o.accounts, false, w) },
+		"models": func(w int) []line {
+			return o.modelLines(management.ModelsReply{Models: []route.ServedModel{{Model: protocol.Model{ID: strings.Repeat("model-", 20)}, Extension: "pluxy/claude", Upstream: "up", Accounts: lent}}}, w)
+		},
+		"keys": func(w int) []line {
+			return o.keyLines([]management.ClientKey{{ID: strings.Repeat("f", 32), Label: long, Masked: "ab******cd", EndsAt: &ended, Ended: true, Accounts: &lent, Tools: []string{"codex"}}}, w)
+		},
+		"tools": func(w int) []line {
+			return toolLines([]clientListRow{{ID: "codex", Name: "Codex", Found: true, Config: strings.Repeat("/folder", 20)}, {ID: "x", Name: long, Found: true, Connected: true, ConnectedByPluxy: true, Model: long}, {ID: "y", Name: "Away"}}, w)
+		},
+		"packages": func(w int) []line {
+			return packageLines([]management.Package{{Installed: packages.Installed{ID: "pluxy/claude", Version: "1.0.0", Enabled: true}, Kinds: []string{"provider"}, Error: long}}, w)
+		},
+		"usage": func(w int) []line {
+			g := usage.Group{Name: long, Provider: "pluxy/claude", Totals: usage.Totals{Requests: 1 << 40, Failure: 9, CostUSD: 12345.6, TTFTRequests: 1, AverageTTFTMS: 90000}}
+			return usageLines(management.UsageReply{Enabled: true, Summary: usage.Summary{Totals: g.Totals}}, "account", []usage.Group{g}, "24h", w)
+		},
+		"devices": func(w int) []line {
+			return o.deviceLines(management.DevicesReply{Devices: []management.Device{{ID: "d", Name: long, LimitedTo: &lent, MissingProviders: []string{"pluxy/claude"}}},
+				Requests: []management.LinkRequest{{Name: long, Match: "one-two-three"}}, Accounts: []management.LentAccount{{ID: "a", Why: long}}}, w)
+		},
+	}
+	for name, view := range views {
+		for width := 40; width <= 140; width++ {
+			for _, l := range view(width) {
+				if l.width() > width {
+					t.Fatalf("%s at %d columns: a line takes %d: %q", name, width, l.width(), l.plain())
+				}
+			}
+		}
+	}
+}
+
+func TestProseWrapsAtWords(t *testing.T) {
+	for _, c := range []struct{ said, want string }{
+		{"short\n", "short\n"},
+		{"one two three four five six\n", "one two three four\nfive six\n"},
+		{"  --as    long words that go on here\n", "  --as    long words\n          that go on\n          here\n"},
+		{"it stopped: pluxy start --as process\n", "it stopped:\npluxy start --as process\n"},
+		{"/a/path/that/is/longer/than/the/line\n", "/a/path/that/is/longer/than/the/line\n"},
+	} {
+		if got := wrapProse(c.said, 20); got != c.want {
+			t.Errorf("%q wraps to %q, want %q", c.said, got, c.want)
+		}
+	}
+}
+
+func TestPluralsNameTheirGroup(t *testing.T) {
+	for said, want := range map[string]string{"accounts": "account list", "accounts --json": "account list", "accounts show x": "account show", "models": "model list", "keys add": "key add", "computers": "device list", "devices add": "device add", "extensions": "ext list", "sessions": "session pins"} {
+		cmd, _ := find(strings.Fields(said))
+		if cmd == nil || cmd.words != want {
+			t.Errorf("pluxy %s runs %v, want %s", said, cmd, want)
+		}
+	}
+	for word := range groupNames {
+		if !isBuiltinWord(word) {
+			t.Errorf("an extension could take the word %q", word)
 		}
 	}
 }

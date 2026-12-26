@@ -15,6 +15,9 @@ func runAccountShow(x *invocation) error {
 	var r management.AccountReply
 	return x.call(http.MethodGet, accountPath(x.args[0]), nil, nil, &r, func() {
 		a := r.Account
+		if x.draw(func(width int) []line { return x.around(true, false).accountDetail(a, width) }) {
+			return
+		}
 		health := dash(a.Health.State)
 		if a.Health.Source == management.SourceUnverified {
 			health += " (unverified)"
@@ -68,6 +71,9 @@ func printNotices(x *invocation, notices []string) {
 
 func runGlance(x *invocation) error {
 	var r management.GlanceReply
+	if s := x.screen(); s.drawn() {
+		return x.showOverview(s)
+	}
 	return x.call(http.MethodGet, "/glance", nil, nil, &r, func() {
 		switch {
 		case r.NeedsYou == 1:

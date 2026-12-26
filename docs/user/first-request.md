@@ -34,19 +34,19 @@ pluxy model list
 pluxy key list
 ```
 
-Note pluxy's address, a model your account serves, and the ID of a client key. Client
+Note pluxy's address, a model your account serves, and the name of a client key. Client
 keys are for requests like this one; the management key is only for the panel and `pluxy` commands.
 
 ## Send the request
 
-Replace `<key-id>` and `<model-id>`, and the address if `status` showed another one (for
+Replace `<key>` and `<model-id>`, and the address if `status` showed another one (for
 `0.0.0.0`, use `127.0.0.1` with the same port). The pipe passes the key to curl without putting
 it in your shell history.
 
 ```bash
 address=127.0.0.1:7589
-key_id='<key-id>'
-printf 'Authorization: Bearer %s\n' "$(pluxy key show "$key_id")" |
+key='<key>'
+printf 'Authorization: Bearer %s\n' "$(pluxy key show "$key")" |
   curl -sS -H @- -H 'Content-Type: application/json' \
     "http://$address/v1/chat/completions" \
     -d '{"model":"<model-id>","messages":[{"role":"user","content":"Say hello"}]}'
@@ -61,5 +61,5 @@ that served it and its status.
 | --- | --- |
 | No models | `pluxy account list` for the sign-in, then `pluxy model refresh`. A quota-only account serves no requests. |
 | Connection refused | That core is still running and `address` matches its address and port. |
-| 401 | That `key_id` is in the ID column of `pluxy key list`. |
+| 401 | That `key` is a name or ID `pluxy key list` shows. |
 | Model not found | Copy the name from `pluxy model list`; `pluxy route <model>` shows which accounts can serve it. |

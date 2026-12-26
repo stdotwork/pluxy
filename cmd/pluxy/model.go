@@ -11,6 +11,9 @@ import (
 func runModelList(x *invocation) error {
 	var r management.ModelsReply
 	return x.call(http.MethodGet, "/models", nil, nil, &r, func() {
+		if x.draw(func(width int) []line { return x.around(true, false).modelLines(r, width) }) {
+			return
+		}
 		rows := [][]string{{"MODEL", "EXTENSION", "UPSTREAM", "CONTEXT", "MAX OUTPUT", "CAPABILITIES", "FROM", "ACCOUNTS"}}
 		for _, m := range r.Models {
 			ctxStr, outStr := "-", "-"

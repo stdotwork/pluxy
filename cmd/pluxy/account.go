@@ -135,7 +135,7 @@ func pickMethod(m *management.LoginMethods, want, account string) (protocol.Logi
 }
 
 func (x *invocation) pickMethod(m *management.LoginMethods, account string) (protocol.LoginMethod, error) {
-	if x.opts.method != "" || len(m.Methods) < 2 || !x.prompts() || x.typed != nil {
+	if x.opts.method != "" || len(m.Methods) < 2 || !x.prompts() || x.typed != nil && x.missing == "" {
 		return pickMethod(m, x.opts.method, account)
 	}
 	x.eprintf("How do you want to sign in to %s?\n", x.errCell(providerTitle(m.Extension)))

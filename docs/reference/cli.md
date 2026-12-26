@@ -62,7 +62,11 @@ pluxy status
 
 Where a command takes an account, a key or a package, give its name or its ID: `pluxy off "Side project"`
 and `pluxy off side-project` are the same. When two share a name, the command lists their IDs and
-changes nothing.
+changes nothing. On a terminal you can leave the name out and choose from a list.
+
+`pluxy accounts`, `pluxy models`, `pluxy tools`, `pluxy keys` and `pluxy devices` list each kind, and
+`pluxy add`, `pluxy connect` and `pluxy history` are short for `account add`, `tool connect` and
+`usage events`. `pluxy help` shows the everyday commands and `pluxy help all` every one.
 
 ## Output and prompts
 

@@ -31,10 +31,10 @@ Amounts marked `≈` are worked out from token prices, not read from a bill.
 
 pluxy prices each request with the models.dev catalogue, refreshed once a day:
 
-- `COST` is what requests on API keys cost.
-- `SUB AT API PRICES` is what requests on subscriptions would have cost at the provider's API prices.
+- **Spent** (`COST` in a pipe) is what requests on API keys cost.
+- **Covered** (`SUB AT API PRICES`) is what requests on subscriptions would have cost at the provider's API prices.
   Your subscription did not charge it.
-- `no price` means pluxy has no price for the model.
+- `no known price` or `no price` means pluxy has no price for the model.
 
 To price a model the catalogue does not know, such as one on an OpenAI-compatible service, set your
 own price in US dollars per million tokens. It applies to requests recorded from then on.
@@ -48,12 +48,13 @@ pluxy settings set models.prices='{"my-model": {"input": 2, "output": 8}}'
 ## Find a request
 
 ```bash
+pluxy requests                 # what runs now, and the last few
 pluxy usage events --last 20
 pluxy usage events --failed true --last 1
 pluxy usage events --error-code rate_limit --since 1h
 ```
 
-Each row has the request's trace ID (`TRACE`), the same ID that replies carry in a header and that
+In a pipe, each row has the request's trace ID (`TRACE`), the same ID that replies carry in a header and that
 the panel shows. A failed request shows the error the client was sent and, when the client was told
 to wait, when to try again.
 

@@ -266,7 +266,7 @@ var commands = []command{
 	extSettingsCommand,
 	{words: "account methods", routes: []string{"GET /login-methods"}, summary: "how each running extension can add an account: its sign-in methods and what each asks for",
 		run: runAccountMethods},
-	{words: "account add", args: []string{"provider"}, routes: []string{"POST /accounts", "GET /logins/{id}", "POST /logins/{id}/input", "DELETE /logins/{id}", "POST /logins/{id}/update-account"},
+	{words: "account add", aliases: []string{"add"}, args: []string{"provider"}, routes: []string{"POST /accounts", "GET /logins/{id}", "POST /logins/{id}/input", "DELETE /logins/{id}", "POST /logins/{id}/update-account"},
 		summary: "add an account by signing in, following the sign-in to its end and asking for what it needs",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.id, "id", "", "the account's ID (default: a new one, acc_ and 8 hex digits)")
@@ -317,7 +317,7 @@ var commands = []command{
 		run: runAccountList},
 	{words: "account show", args: []string{"id"}, routes: []string{"GET /accounts/{id}"}, summary: "one account and its state",
 		run: runAccountShow},
-	{words: "glance", routes: []string{"GET /glance"}, summary: "what needs you, and the quota left in each provider's pool",
+	{words: "glance", aliases: []string{"limits", "quota"}, routes: []string{"GET /glance"}, summary: "what needs you, and the quota left in each provider's pool",
 		run: runGlance},
 	piecesCommand,
 	routeCommand(),
@@ -396,7 +396,7 @@ var commands = []command{
 			fs.IntVar(&o.buckets, "buckets", 0, "number of time-series buckets, from 1 to 1440 (0 uses core's default)")
 		},
 		run: runUsage},
-	{words: "usage events", routes: []string{"GET /usage/events"}, summary: "recorded requests, oldest first, or newest first with --before or --last",
+	{words: "usage events", aliases: []string{"history"}, routes: []string{"GET /usage/events"}, summary: "recorded requests, oldest first, or newest first with --before or --last",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.after, "after", "", "oldest first: only events with `seq` above this")
 			fs.StringVar(&o.before, "before", "", "newest first: only events with `seq` below this (0 or no value for the latest page)")

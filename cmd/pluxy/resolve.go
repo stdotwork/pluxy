@@ -105,6 +105,13 @@ func kindOfArg(cmd *command, i int) string {
 }
 
 func (x *invocation) runNamed(cmd *command) error {
+	if x.missing != "" {
+		id, err := x.choose(x.missing, cmd.args[len(cmd.args)-1] == "provider")
+		if err != nil {
+			return err
+		}
+		x.args = append(slices.Clone(x.args), id)
+	}
 	if err := x.resolveFlags(); err != nil {
 		return err
 	}

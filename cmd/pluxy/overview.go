@@ -60,10 +60,9 @@ func (x *invocation) loadOverview(now time.Time) (*overview, error) {
 	if err := cmp.Or(errs[0], errs[1]); err != nil {
 		return nil, err
 	}
-	o.accounts, o.running, o.outages, o.devices = accounts.Accounts, running.Requests, outages.Outages, devices.Devices
-	for _, k := range keys.Keys {
-		o.keys[k.ID] = cmpOr(k.Label, k.Masked)
-	}
+	o.keep(accounts.Accounts)
+	o.running, o.outages, o.devices = running.Requests, outages.Outages, devices.Devices
+	o.keepKeys(keys.Keys)
 	if errs[6] == nil && used.Enabled {
 		o.usage = &used
 	}
@@ -73,10 +72,6 @@ func (x *invocation) loadOverview(now time.Time) (*overview, error) {
 	if errs[8] == nil && linked.State == management.LinkLinked {
 		o.link = &linked
 	}
-	o.handles = namedAccounts(o.accounts)
-	slices.SortStableFunc(o.accounts, func(a, b management.Account) int {
-		return cmp.Or(cmp.Compare(providerTitle(a.Extension), providerTitle(b.Extension)), cmp.Compare(standing(a), standing(b)), cmp.Compare(shownName(a), shownName(b)))
-	})
 	return o, nil
 }
 

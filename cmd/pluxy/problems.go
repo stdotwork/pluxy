@@ -42,7 +42,7 @@ func (o *overview) problems() []problem {
 		add(problem{tone: bad, title: "The settings file has a mistake", why: s.Desired.Error + ". pluxy keeps using the settings from before.", fix: []string{"config", "history"}, about: "shows the versions to go back to"})
 	}
 	for _, r := range s.LinkRequests {
-		add(problem{tone: warn, title: r.Name + " asks to link to this pluxy", why: "Approve it only if it shows the words " + r.Match + ".", fix: []string{"device", "approve", r.Match}, ask: "Does " + r.Name + " show " + r.Match + " now?"})
+		add(linkProblem(r))
 	}
 	out = append(out, o.accountProblems()...)
 	for _, n := range s.Notices {

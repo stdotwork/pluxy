@@ -273,26 +273,26 @@ var commandExamples = map[string][]example{
 		{"printf '%s\\n' \"$OPENROUTER_API_KEY\" | pluxy account add pluxy/openai-compatible --input base_url=https://openrouter.ai/api/v1", "add a service that speaks the OpenAI API; --input gives a value that is not a secret"},
 	},
 	"account login": {
-		{"pluxy account login acc_3f2a9c1b", "sign in again to an account whose sign-in ran out"},
-		{"pluxy account login acc_3f2a9c1b --no-wait", "print the address to open and stop; the sign-in finishes in core (exit 7)"},
+		{"pluxy account login work", "sign in again to an account whose sign-in ran out"},
+		{"pluxy account login work --no-wait", "print the address to open and stop; the sign-in finishes in core (exit 7)"},
 	},
 	"account finish": {
 		{"pluxy account finish login-3 --input redirect_url=\"http://localhost:1455/auth/callback?code=...&state=...\"", "finish a browser sign-in that --no-wait left running, with the address the browser ended on"},
 		{"pluxy account finish login-3 --no-wait", "read a sign-in once: exit 0 when it is done, 7 while it still waits"},
 	},
 	"account remove": {
-		{"pluxy account remove acc_3f2a9c1b", "delete an account and its credential"},
+		{"pluxy account remove work", "delete an account and its credential"},
 	},
 	"account refresh": {
-		{"pluxy account refresh acc_3f2a9c1b", "renew an account's credential now"},
+		{"pluxy account refresh work", "renew an account's credential now"},
 	},
 	"account move-to-home": {
-		{"pluxy account move-to-home acc_3f2a9c1b", "move this pluxy's own sign-in to its home, which lends it back here"},
+		{"pluxy account move-to-home work", "move this pluxy's own sign-in to its home, which lends it back here"},
 	},
 	"account set": {
-		{"pluxy account set acc_3f2a9c1b label=work priority=10", "give an account a name and routing priority"},
-		{"pluxy account set acc_3f2a9c1b priority=null", "null puts a setting back to its default"},
-		{"pluxy account set acc_3f2a9c1b only_for=codex", "only Codex may use the account; only_for=null: every tool again"},
+		{"pluxy account set work label=\"Work laptop\" priority=10", "give an account a name and routing priority"},
+		{"pluxy account set work priority=null", "null puts a setting back to its default"},
+		{"pluxy account set work only_for=codex", "only Codex may use the account; only_for=null: every tool again"},
 	},
 	"account import": {
 		{"pluxy account import ./vertex-key.json", "add an account from a Google service account key or a CLIProxyAPI credential file"},
@@ -300,8 +300,8 @@ var commandExamples = map[string][]example{
 		{"pluxy account import ./auth.json", "add a copy of a Codex sign-in (Codex keeps renewing its own)"},
 	},
 	"account show": {
-		{"pluxy account show acc_3f2a9c1b", "one account's name, access, health, quota and what to do about it"},
-		{"pluxy account show acc_3f2a9c1b --json --fields account.health.state", "just its health state, for a script"},
+		{"pluxy account show work", "one account's name, access, health, quota and what to do about it"},
+		{"pluxy account show work --json --fields account.health.state", "just its health state, for a script"},
 	},
 	"glance": {
 		{"pluxy glance", "how many accounts need you, and the quota left in each provider's pool"},
@@ -349,32 +349,32 @@ var commandExamples = map[string][]example{
 		{"pluxy session unpin \"$CLAUDE_CODE_SESSION_ID\"", "let routing choose this session's account again"},
 	},
 	"account enable": {
-		{"pluxy account enable acc_3f2a9c1b", "turn an account on"},
+		{"pluxy account enable work", "turn an account on"},
 	},
 	"account disable": {
-		{"pluxy account disable acc_3f2a9c1b", "turn an account off so requests skip it"},
-		{"pluxy account disable acc_3f2a9c1b --until tomorrow", "turn it off for today; it is on again by itself tomorrow"},
+		{"pluxy account disable work", "turn an account off so requests skip it"},
+		{"pluxy account disable work --until tomorrow", "turn it off for today; it is on again by itself tomorrow"},
 	},
 	"account clear": {
-		{"pluxy account clear acc_3f2a9c1b", "forget a cooldown or refusal routing holds against an account"},
+		{"pluxy account clear work", "forget a cooldown or refusal routing holds against an account"},
 	},
 	"account test": {
-		{"pluxy account test acc_3f2a9c1b", "send one small request through an account to see if it works"},
-		{"pluxy account test acc_3f2a9c1b --model gpt-6.1", "ask a particular model"},
+		{"pluxy account test work", "send one small request through an account to see if it works"},
+		{"pluxy account test work --model gpt-6.1", "ask a particular model"},
 	},
 	"account quota": {
-		{"pluxy account quota acc_3f2a9c1b", "how much of its limits an account has used, as its provider reports"},
+		{"pluxy account quota work", "how much of its limits an account has used, as its provider reports"},
 	},
 	"account use-reset": {
-		{"pluxy account use-reset acc_3f2a9c1b 3f6c1a9e", "spend a banked reset after being asked; the id is the one account quota lists"},
-		{"pluxy account use-reset acc_3f2a9c1b 3f6c1a9e --yes --request-id 0b1c2d3e4f5a", "retry an attempt whose outcome was unknown, without asking"},
+		{"pluxy account use-reset work 3f6c1a9e", "spend a banked reset after being asked; the id is the one account quota lists"},
+		{"pluxy account use-reset work 3f6c1a9e --yes --request-id 0b1c2d3e4f5a", "retry an attempt whose outcome was unknown, without asking"},
 	},
 	"account quota-history": {
-		{"pluxy account quota-history acc_3f2a9c1b", "the quota readings pluxy kept of an account, oldest first"},
-		{"pluxy account quota-history acc_3f2a9c1b --since 24h", "only the last day's readings"},
+		{"pluxy account quota-history work", "the quota readings pluxy kept of an account, oldest first"},
+		{"pluxy account quota-history work --since 24h", "only the last day's readings"},
 	},
 	"account models": {
-		{"pluxy account models acc_3f2a9c1b", "the models an account serves"},
+		{"pluxy account models work", "the models an account serves"},
 	},
 	"model list": {
 		{"pluxy model list", "every model clients can ask for, and the accounts that serve it"},
@@ -384,7 +384,7 @@ var commandExamples = map[string][]example{
 	},
 	"model refresh": {
 		{"pluxy model refresh", "ask every provider for its model list again now"},
-		{"pluxy model refresh --account acc_3f2a9c1b", "ask for one account's list only"},
+		{"pluxy model refresh --account work", "ask for one account's list only"},
 	},
 	"usage": {
 		{"pluxy usage", "request and token totals per model"},

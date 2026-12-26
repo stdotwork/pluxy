@@ -26,6 +26,9 @@ func runAccountList(x *invocation) error {
 		}
 	}
 	return x.call(http.MethodGet, "/accounts", q, nil, &r, func() {
+		if x.draw(func(width int) []line { return accountListLines(r.Accounts, len(q) > 0, width) }) {
+			return
+		}
 		rows := [][]string{{"ID", "NAME", "PUBLIC ID", "EXTENSION", "ACCESS", "SOURCE", "HEALTH", "QUOTA", "UNTIL", "WHY", "FIX"}}
 		for _, a := range r.Accounts {
 			health := dash(a.Health.State)

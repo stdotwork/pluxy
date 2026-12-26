@@ -156,6 +156,9 @@ func deviceCommands() []command {
 func runDevices(x *invocation) error {
 	var r management.DevicesReply
 	return x.call(http.MethodGet, "/devices", nil, nil, &r, func() {
+		if x.draw(func(width int) []line { return x.around(true, false).deviceLines(r, width) }) {
+			return
+		}
 		if r.Linking.Open && r.Linking.Until != nil {
 			x.printf("link requests are taken until %s\n", r.Linking.Until.Local().Format(time.DateTime))
 		}

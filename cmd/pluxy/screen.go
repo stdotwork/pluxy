@@ -205,7 +205,11 @@ func (l line) wrap(width int) []line {
 		}
 	}
 	for _, s := range l {
-		for _, word := range breakable(escapeTableCell(s.text)) {
+		words := breakable(escapeTableCell(s.text))
+		if s.tone == accent && textWidth(s.text) <= width {
+			words = []string{escapeTableCell(s.text)}
+		}
+		for _, word := range words {
 			put(word, s)
 		}
 	}
