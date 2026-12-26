@@ -135,6 +135,11 @@ pluxy account test <id>
 
 `pluxy account quota` reads the account's usage windows from the provider now. pluxy shows quota as the
 share left ("63% left") everywhere. `quota-history` shows the readings of the last 30 days.
+
+**Accounts** flags limits that may run out early. Open an account to see the estimate beside
+each limit and compare it with the chart. pluxy needs at least four readings over half an hour
+in the same window, with a steady rise of at least three percentage points. It leaves the estimate
+out when the latest reading is over 30 minutes old or the result is too close to call.
 `pluxy account test` sends one small request; for a Claude subscription it only reads usage limits,
 unless you add `--model`. A model that answers can be used again at once, if the account was resting
 for it.

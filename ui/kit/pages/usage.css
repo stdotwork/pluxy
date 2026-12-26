@@ -187,6 +187,22 @@
     cursor: pointer;
   }
 
+  .usage-pace.usage-paid-rows a {
+    grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr);
+    padding-block: calc(var(--s) * 2);
+  }
+
+  @container usage (max-width: 640px) {
+    .usage-pace.usage-paid-rows a {
+      grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr);
+      row-gap: var(--s);
+    }
+
+    .usage-pace .quota-pace {
+      grid-column: 2 / -1;
+    }
+  }
+
   .usage-movers button {
     grid-template-columns: 28px minmax(0, 1.2fr) minmax(0, 1fr) 7.5em;
   }

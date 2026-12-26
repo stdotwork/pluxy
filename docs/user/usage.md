@@ -23,6 +23,9 @@ In the panel, **Usage** answers who used what, when and what it cost:
   earlier for 30 and 13 weeks earlier for 90. **What changed most** ranks the largest moves against it.
   Both appear once pluxy has kept usage for that long; `usage.keep_days` below sets how long it keeps.
 - Click a name to show only that tool, account, model, provider or computer.
+- **Will it last until reset?** shows [estimates](accounts.md) for accounts in the results, with
+  limits likely to run out first at the top. Each estimate uses the account’s recent pace across
+  all tools, even when you filter by tool. Select a limit to see its history in Accounts.
 - Click a day, a part of its column or an hour in **When you work** to see the requests behind it.
 
 Amounts marked `≈` are worked out from token prices, not read from a bill.

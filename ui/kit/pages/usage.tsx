@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "preact/hooks";
-import type { ClientKey, UsageSummary } from "../api";
+import type { Account, ClientKey, UsageSummary } from "../api";
 import { usePageFrame } from "../appFrame";
 import { Button, Empty, LinkButton, SegmentedControl, Skeleton } from "../base";
 import { OTHER_COLOUR, type Series, StackedBars } from "../charts";
@@ -11,7 +11,7 @@ import { usePageRefresh } from "../refresh";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { dateText, daysFrom, formatTime, hourRange } from "../time";
-import { type Loaded, PageHead, useKit, useLoad } from "../ui";
+import { type Loaded, PageHead, useKit, useLoad, usePoll } from "../ui";
 import {
   dayFrom,
   dayValue,
@@ -42,6 +42,7 @@ import {
   restName,
   useSeriesColours,
 } from "./usageNames";
+import { UsagePace } from "./usagePace";
 import { UsagePrices } from "./usagePrices";
 import { type UsageRead, useUsage } from "./usageRead";
 import {
@@ -225,6 +226,7 @@ function UsageFacts({ u, missing: before }: { u: UsageSummary; missing?: string 
 const OTHERS = "";
 
 function UsageBody(props: {
+  accounts?: Account[];
   read: UsageRead;
   view: UsageView;
   nameOf: NameOf;
@@ -319,6 +321,7 @@ function UsageBody(props: {
         </div>
         <UsageFacts u={u} missing={compared ? undefined : beforeName} />
       </section>
+      {!read.view.day && <UsagePace accounts={props.accounts} groups={u.accounts} nameOf={nameOf} />}
       <UsageBreakdown
         key={by}
         read={same}
@@ -441,6 +444,7 @@ export function UsagePage() {
   const view = viewOf(address);
   const usage = useUsage(view);
   const accounts = useLoad("accounts", api.accounts);
+  usePoll(accounts.reload, 60_000);
   const keys = useLoad("keys", api.clientKeys);
   const devices = useLoad("devices", api.devices);
   const naming = useNaming(accounts.data?.accounts);
@@ -542,7 +546,16 @@ export function UsagePage() {
               />
             }
           >
-            {(data) => <UsageBody read={data} view={view} nameOf={nameOf} onView={onView} onPick={onPick} />}
+            {(data) => (
+              <UsageBody
+                accounts={accounts.data?.accounts}
+                read={data}
+                view={view}
+                nameOf={nameOf}
+                onView={onView}
+                onPick={onPick}
+              />
+            )}
           </Phases>
         </div>
       )}

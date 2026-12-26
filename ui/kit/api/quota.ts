@@ -37,6 +37,7 @@ export interface Quota {
 }
 
 export interface QuotaReply {
+  estimated_depletion?: Record<string, number>;
   quota: Quota;
   fetched_at: string;
 }

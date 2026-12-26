@@ -150,18 +150,24 @@ export function StatusMark(props: { group: AccountStatus["group"] }) {
   );
 }
 
-export function MiniWindow(props: { label?: string; member?: PoolMember; now: number }) {
+export function MiniWindow(props: { warning?: string; label?: string; member?: PoolMember; now: number }) {
   const m = props.member;
   const left = m?.usedPercent === undefined ? undefined : 100 - m.usedPercent;
   const at = m?.resetsAt !== undefined && m.resetsAt > props.now ? m.resetsAt : undefined;
   return (
     <span class="al-window" data-part="account-window" data-unread={left === undefined ? "" : undefined}>
       <Meter stacked label={props.label} left={left} resetsAt={at} now={props.now} />
+      {props.warning && (
+        <span class="quota-pace" data-short="true">
+          {props.warning}
+        </span>
+      )}
     </span>
   );
 }
 
 export interface LineWindow {
+  warning?: string;
   seconds: number;
   label: string;
   member?: PoolMember;
@@ -310,7 +316,7 @@ export function LineBodyText(props: LineProps & { body: LineBody; ids: readonly 
       {body === "windows" ? (
         <span class="al-windows">
           {props.windows.map((w) => (
-            <MiniWindow key={w.seconds} label={w.label} member={w.member} now={now} />
+            <MiniWindow key={w.seconds} label={w.label} member={w.member} now={now} warning={w.warning} />
           ))}
         </span>
       ) : body === "plain" ? (
