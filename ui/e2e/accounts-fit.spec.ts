@@ -31,6 +31,10 @@ for (const width of [1440, 1280, 1024, 768, 600, 390, 320])
     const find = await box(page.getByRole("searchbox", { name: "Find an account" }));
     const sort = await box(page.getByRole("combobox", { name: "Sort", exact: true }));
     const select = await box(page.getByRole("button", { name: "Select", exact: true }));
+    const header = page.getByRole("banner");
+    const add = await box(header.getByRole("link", { name: "Add an account" }));
+    const live = await box(header.getByText("Live", { exact: true }));
+    expect(add.x + add.width).toBeLessThanOrEqual(live.x);
     expect(select.x + select.width).toBeCloseTo(list.x + list.width, 0);
     expect(select.y).toBe(sort.y);
     const first = find.y === sort.y ? find : sort;

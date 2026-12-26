@@ -1777,7 +1777,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 44px;
+    width: 100%;
+    max-width: 44px;
     height: 26px;
     border-radius: 999px;
     transition: background var(--t);
@@ -1963,6 +1964,11 @@
   }
 
   @media (max-width: 389.98px) {
+    .tabbar-list > li {
+      flex-basis: auto;
+      min-width: min(44px, 16%);
+    }
+
     .b-header {
       --compact-action: 44px;
       --action-label: absolute;

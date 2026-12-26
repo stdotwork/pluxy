@@ -405,6 +405,22 @@ test("a narrow window shows the sidebar as a rail of icons and a phone a tab bar
   ]);
   const more = nav(page).getByRole("button", { name: "More", exact: true });
   await expect(more).toHaveAttribute("aria-expanded", "false");
+  await page.setViewportSize({ width: 320, height: 800 });
+  const labels = await nav(page)
+    .locator(".tabbar-label")
+    .evaluateAll(async (items) => {
+      await document.fonts.ready;
+      return items.map((item) => {
+        const { left, right } = item.getBoundingClientRect();
+        return { left, right, clipped: item.scrollWidth > item.clientWidth };
+      });
+    });
+  expect(labels).toHaveLength(6);
+  for (const [i, label] of labels.entries()) {
+    expect(label.clipped).toBe(false);
+    const previous = labels[i - 1];
+    if (previous) expect(label.left - previous.right).toBeGreaterThanOrEqual(6);
+  }
   await more.click();
   const sheet = page.getByRole("dialog", { name: "Menu" });
   await expect(sheet).toBeVisible();
