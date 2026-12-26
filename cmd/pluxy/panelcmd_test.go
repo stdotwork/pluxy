@@ -30,13 +30,15 @@ func TestPanelOpensSignedInWithoutTheManagementKey(t *testing.T) {
 	defer func() { openInBrowser = was }()
 	signedIn := srv.URL + "/panel/#sign-in=ABCDEFGHIJKLMNOP1234"
 	for _, c := range []struct {
-		name, key   string
-		o           opts
-		json        bool
-		noBrowser   bool
-		opens, out  string
-		errContains string
+		name, key, destination string
+		o                      opts
+		json                   bool
+		noBrowser              bool
+		opens, out             string
+		errContains            string
 	}{
+		{name: "access", key: "local", destination: "?access", opens: strings.Replace(signedIn, "#", "?access#", 1), errContains: "signed in"},
+		{name: "access without local key", key: "management", destination: "?access", opens: srv.URL + "/panel/?access", errContains: "management key"},
 		{name: "opens signed in", key: "local", opens: signedIn, errContains: "signed in"},
 		{name: "prints the link", key: "local", o: opts{print: true}, out: signedIn + "\n"},
 		{name: "no desktop", key: "local", noBrowser: true, opens: signedIn, out: signedIn + "\n", errContains: "works once"},
@@ -54,7 +56,7 @@ func TestPanelOpensSignedInWithoutTheManagementKey(t *testing.T) {
 				return nil
 			}
 			x := &invocation{ctx: t.Context(), client: &management.Client{URL: srv.URL, Key: c.key}, opts: c.o, json: c.json, stdout: &out, stderr: &errOut, getenv: noEnv}
-			if err := runPanel(x); err != nil {
+			if err := openPanelAt(x, c.destination); err != nil {
 				t.Fatal(err)
 			}
 			if opened != c.opens || out.String() != c.out || !strings.Contains(errOut.String(), c.errContains) {

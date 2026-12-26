@@ -32,13 +32,24 @@ const (
 
 type Reply struct {
 	Version  int       `json:"version"`
+	Today    *Usage    `json:"today,omitempty"`
 	Accounts []Account `json:"accounts"`
 }
 
+type Usage struct {
+	Date     string `json:"date"`
+	Enabled  bool   `json:"enabled"`
+	Requests int64  `json:"requests"`
+	Failed   int64  `json:"failed"`
+	Tokens   int64  `json:"tokens"`
+}
+
 type Account struct {
-	ID      string   `json:"id"`
-	Label   string   `json:"label"`
-	Windows []Window `json:"windows"`
+	Provider  string    `json:"provider,omitempty"`
+	FetchedAt time.Time `json:"fetchedAt,omitzero"`
+	ID        string    `json:"id"`
+	Label     string    `json:"label"`
+	Windows   []Window  `json:"windows"`
 }
 
 type Window struct {
@@ -52,6 +63,10 @@ type Window struct {
 func Empty() Reply { return Reply{Version: Version, Accounts: []Account{}} }
 
 func Build(views []management.Account, title func(extension string) string, now time.Time) Reply {
+	return Snapshot(views, title, now, false)
+}
+
+func Snapshot(views []management.Account, title func(string) string, now time.Time, details bool) Reply {
 	reply := Empty()
 	for _, a := range views {
 		if a.Disabled || a.Quota == nil || a.Quota.Quota == nil {
@@ -65,12 +80,20 @@ func Build(views []management.Account, title func(extension string) string, now 
 		if len(windows) == 0 {
 			continue
 		}
-		reply.Accounts = append(reply.Accounts, Account{ID: id, Label: accountLabel(a, title), Windows: windows})
+		account := Account{ID: id, Label: accountLabel(a, title), Windows: windows}
+		if details {
+			account.Provider = text(a.Extension)
+			account.FetchedAt = a.Quota.FetchedAt.UTC()
+		}
+		reply.Accounts = append(reply.Accounts, account)
 	}
 	slices.SortStableFunc(reply.Accounts, func(x, y Account) int {
 		return cmp.Or(strings.Compare(x.Label, y.Label), strings.Compare(x.ID, y.ID))
 	})
 	size := len(`{"version":1,"accounts":[]}`)
+	if details {
+		size += 256
+	}
 	for i, a := range reply.Accounts {
 		b, _ := json.Marshal(a)
 		if size += len(b) + 1; size > MaxBytes {

@@ -299,11 +299,14 @@ func TestCheckPricesRefusesWhatCannotBeAPrice(t *testing.T) {
 	t.Parallel()
 	neg, huge := -1.0, MaxRate+1
 	cases := map[string]map[string]Rates{
-		"a negative input":   {"m": {Input: neg, Output: 1}},
-		"an output too high": {"m": {Input: 1, Output: huge}},
-		"a negative cache":   {"m": {Input: 1, Output: 1, CacheRead: &neg}},
-		"no name":            {" ": {Input: 1, Output: 1}},
-		"a name twice":       {"m": {Input: 1, Output: 1}, "M": {Input: 1, Output: 1}},
+		"a negative input":          {"m": {Input: neg, Output: 1}},
+		"an output too high":        {"m": {Input: 1, Output: huge}},
+		"a negative cache":          {"m": {Input: 1, Output: 1, CacheRead: &neg}},
+		"negative one-hour write":   {"m": {Input: 1, Output: 1, CacheWrite1h: &neg}},
+		"one-hour write too high":   {"m": {Input: 1, Output: 1, CacheWrite1h: &huge}},
+		"non-finite one-hour write": {"m": {Input: 1, Output: 1, CacheWrite1h: f64(math.NaN())}},
+		"no name":                   {" ": {Input: 1, Output: 1}},
+		"a name twice":              {"m": {Input: 1, Output: 1}, "M": {Input: 1, Output: 1}},
 	}
 	for name, prices := range cases {
 		if err := CheckPrices(prices); err == nil {
@@ -318,7 +321,7 @@ func TestCheckPricesRefusesWhatCannotBeAPrice(t *testing.T) {
 		t.Error("more than MaxPrices accepted")
 	}
 	free := 0.0
-	if err := CheckPrices(map[string]Rates{"m": {Input: 0, Output: MaxRate, CacheRead: &free}}); err != nil {
+	if err := CheckPrices(map[string]Rates{"m": {Input: 0, Output: MaxRate, CacheRead: &free, CacheWrite1h: &free}}); err != nil {
 		t.Errorf("the limits themselves: %v", err)
 	}
 }

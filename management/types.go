@@ -565,10 +565,11 @@ type RefreshModelsReply struct {
 }
 
 type ClientKey struct {
-	ID     string `json:"id"`
-	Masked string `json:"masked"`
-	Label  string `json:"label,omitempty"`
-	Source string `json:"source,omitempty"`
+	AllowPause bool   `json:"allow_pause,omitempty"`
+	ID         string `json:"id"`
+	Masked     string `json:"masked"`
+	Label      string `json:"label,omitempty"`
+	Source     string `json:"source,omitempty"`
 
 	Tools    []string   `json:"tools,omitempty"`
 	EndsAt   *time.Time `json:"ends_at,omitempty"`
