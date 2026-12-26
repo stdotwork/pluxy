@@ -60,7 +60,7 @@ fn signed_out(account: &Value) -> bool {
             .is_some_and(|s| s == "needs_login")
 }
 
-fn provider_name(glance: &Value, extension: &str) -> String {
+pub(crate) fn provider_name(glance: &Value, extension: &str) -> String {
     list(glance, "pools")
         .find(|p| text(p, "extension") == Some(extension))
         .and_then(|p| text(p, "title"))

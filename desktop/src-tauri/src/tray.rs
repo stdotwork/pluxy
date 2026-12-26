@@ -141,7 +141,7 @@ fn presentation(v: &View, busy: bool) -> (String, [bool; 3]) {
     )
 }
 
-fn refresh_live(app: &AppHandle) {
+pub(crate) fn refresh_live(app: &AppHandle) {
     if let Some(wake) = app.state::<App>().tray.wake.lock().unwrap().as_ref() {
         let _ = wake.send(());
     }
@@ -424,8 +424,10 @@ fn refused(action: &str, mode: Option<Mode>, reason: &str) {
 
 pub(crate) fn item_acts(id: &str, quitting: bool) -> bool {
     !quitting
-        || !(matches!(id, "open" | "refresh" | "needs" | "asking" | "quit")
-            || id.starts_with("launch:"))
+        || !(matches!(
+            id,
+            "open" | "quick" | "refresh" | "needs" | "asking" | "quit"
+        ) || id.starts_with("launch:"))
 }
 
 pub(crate) fn usable(app: &AppHandle) -> Result<(), String> {
@@ -552,6 +554,11 @@ fn try_build(app: &AppHandle, panel: Panel) -> tauri::Result<()> {
     )?;
     #[cfg(native_stack)]
     menu.insert(&launches, 4)?;
+    #[cfg(target_os = "linux")]
+    menu.insert(
+        &MenuItem::with_id(app, "quick", "Quick view", true, None::<&str>)?,
+        1,
+    )?;
     let tray = TrayIconBuilder::with_id(TRAY_ID).tooltip(DISPLAY_NAME);
     #[cfg(target_os = "linux")]
     let tray = tray.title(DISPLAY_NAME);
@@ -603,6 +610,8 @@ fn menu(app: &AppHandle, id: &str) {
         "open" => {
             let _ = open_window(app);
         }
+        #[cfg(target_os = "linux")]
+        "quick" => crate::quick::open(app),
         "refresh" => refresh_live(app),
         "needs" => {
             let _ = open_window_at(app, "#/accounts?show=needs");

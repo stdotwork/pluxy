@@ -68,6 +68,8 @@ mod private_macos;
 mod private_windows;
 #[cfg_attr(not(native_stack), allow(dead_code))]
 pub mod program;
+#[cfg(target_os = "linux")]
+mod quick;
 pub mod recovery;
 pub mod release;
 #[cfg(debug_assertions)]
