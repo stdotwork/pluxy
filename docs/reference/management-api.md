@@ -304,7 +304,7 @@ Served by `manageconfig.go`, `confighistory.go`, `managelistedkeys.go` and `trus
 | `GET`, `PUT /config`; `POST /config/validate` | The whole config file; check one without writing it |
 | `GET /config/history`, `/config/history/{id}`; `POST /config/history/{id}/restore` | Earlier versions |
 | `GET`, `PATCH /settings`; `GET /settings/schema` | Single settings |
-| `GET`, `POST /client-keys`; `PATCH`, `DELETE /client-keys/{id}`; `POST /client-keys/{id}/reveal` | Client keys, with `ends_at` and `accounts` ([below](#limits-on-a-client-key)). `/quota-keys` and `/agent-keys` work the same way, without those two |
+| `GET`, `POST /client-keys`; `PATCH`, `DELETE /client-keys/{id}`; `POST /client-keys/{id}/reveal` | Client keys, with `ends_at` and `accounts` ([below](#limits-on-a-client-key)). `/quota-keys` and `/agent-keys` work the same way, without those two. Only `POST /agent-keys` accepts `allow_pause: true` to let the key pause accounts. The key view omits it when false |
 | `POST /management-key/rotate/stage`, then `…/commit` | A new management key. The old one works until the commit, so a lost reply locks nobody out; `POST /management-key/rotate` does both at once |
 | `POST /panel/sessions` | With the management key and `{"remember":false}`, issue a browser session and return its bearer token in `key` |
 | `GET /panel/sessions` | Active [browser sessions](../internals/security.md#browser-sessions) and recent failed sign-ins |

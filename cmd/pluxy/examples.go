@@ -37,8 +37,28 @@ var commandExamples = map[string][]example{
 		{"pluxy serve -ext ./my-package", "run core and try a package folder for this run only"},
 	},
 	"status": {
-		{"pluxy status", "core's version, config revision and the extensions that run"},
-		{"pluxy status --json", "the same as JSON, for a script"},
+		{"pluxy status", "what needs you, what is left on every account and what runs now"},
+		{"pluxy status --details", "versions, the providers' processes, rules, hooks and routers"},
+		{"pluxy status --json", "core's state as JSON, for a script"},
+	},
+	"on": {
+		{"pluxy on work", "requests can use the account named Work again"},
+	},
+	"off": {
+		{"pluxy off work", "no request uses the account named Work until pluxy on work"},
+		{"pluxy off work --until reset", "leave it alone until its limit starts again"},
+	},
+	"use": {
+		{"pluxy use work", "Work goes first; its provider's other accounts take over when it is used up"},
+		{"pluxy use", "the order the accounts are used in"},
+	},
+	"refresh": {
+		{"pluxy refresh", "read what is left on every account from the providers now"},
+		{"pluxy refresh work", "only on the account named Work"},
+	},
+	"start": {
+		{"pluxy start", "run pluxy in the background, and again after a restart of the computer where that works"},
+		{"pluxy start --as process", "run it only until the computer restarts"},
 	},
 	"reload": {
 		{"pluxy reload", "read the config file again after you edited it"},
@@ -119,7 +139,7 @@ var commandExamples = map[string][]example{
 		{"pluxy key remove <id>", "delete a client key so tools that use it stop working; <id> is from pluxy key list"},
 	},
 	"key quota list": {
-		{"pluxy key quota list", "the keys that only read pluxy's quota, masked, with their IDs"},
+		{"pluxy key quota list", "the keys that only read quota and today's usage totals, masked, with their IDs"},
 	},
 	"key quota add": {
 		{"pluxy key quota add --label \"T3 Code on my laptop\"", "make a key an outside tool reads pluxy's quota with, and print it"},
@@ -481,6 +501,9 @@ var commandExamples = map[string][]example{
 	},
 	"ext unpin": {
 		{"pluxy ext unpin acme/themes", "let a pinned package be offered updates again"},
+	},
+	"network setup": {
+		{"pluxy network setup", "set up access from a phone or another computer in the panel"},
 	},
 	"panel": {
 		{"pluxy panel", "open the web panel in your browser, already signed in"},

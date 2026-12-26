@@ -14,7 +14,7 @@ import (
 )
 
 func init() {
-	panelCommand := command{words: "panel", routes: []string{"POST /panel/codes"},
+	panelCommand := command{words: "panel", aliases: []string{"open"}, routes: []string{"POST /panel/codes"},
 		summary: "open the web panel in your browser, signed in; no management key to type",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.BoolVar(&o.print, "print", false, "only print the sign-in link, which works once, for a minute, in a browser on this computer")
@@ -22,6 +22,7 @@ func init() {
 		run: runPanel}
 	setup := panelCommand
 	setup.words = "network setup"
+	setup.aliases = nil
 	setup.summary = "open Access to set up a phone or another computer over your home network or Tailscale"
 	setup.run = func(x *invocation) error { return openPanelAt(x, "?access") }
 	commands = append(commands, panelCommand, setup)
