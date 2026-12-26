@@ -1181,6 +1181,47 @@ test("a sign-in another client starts after a restart through a proxy is not can
   expect(page.text()).toContain("A sign-in for this account is already running.");
 });
 
+test("account sharing separates each computer's selection from its report", async () => {
+  const a = account({ only_for: ["codex"] });
+  const fromHome = { id: a.id, name: "Team", extension: a.extension, source: "home", state: "ok" };
+  const status = { accounts: [fromHome], packages: [], reported_at: "2026-12-25T12:00:00Z" };
+  const device = { online: true, status, linked_at: status.reported_at, match: "sea-star" };
+  const devices = [
+    { ...device, id: "a", name: "Studio", group: "Work", limited_to: [a.id] },
+    { ...device, id: "b", name: "Travel", online: false, limited_to: [] },
+    { ...device, id: "c", name: "Desk", limited_to: ["another"] },
+    { ...device, id: "d", name: "Old", held_back: { accounts: 1 } },
+    { ...device, id: "e", name: "Lab", missing_providers: ["pluxy/claude"] },
+    {
+      ...device,
+      id: "f",
+      name: "Local",
+      status: { ...status, accounts: [{ ...fromHome, source: "login" }] },
+    },
+  ];
+  const page = await open(a, undefined, {
+    reply: ({ path }) =>
+      path === "/devices"
+        ? { status: 200, body: { devices, accounts: [{ id: a.id, lent: true }] } }
+        : undefined,
+  });
+  await painted();
+  expect(page.text()).toContain("4 of 6 set to receive it");
+  await click(button(page.root, "Show all 6 computers"));
+  const row = (id: string) =>
+    all(page.root, "a").find((n) => attr(n, "href") === `#/devices/${id}`)?.textContent;
+  expect(row("a")).toContain("Work");
+  expect(row("a")).toContain("Ready");
+  expect(row("b")).toContain("No accounts");
+  expect(row("b")).toContain("Offline");
+  expect(row("b")).not.toContain("Ready");
+  expect(row("c")).toContain("Not selected");
+  expect(row("d")).toContain("Update pluxy");
+  expect(row("e")).toContain("Provider unavailable");
+  expect(row("f")).toContain("No report for this account");
+  expect(page.calls.filter((c) => c.path === "/devices")).toHaveLength(1);
+});
+
 test("an account lent by your home says so and where it is managed, offers Turn off, and no edit or remove", async () => {
   const a = account({ source: "home", kind: "api_key", label: "Team key" });
   const page = await open(a, `#/accounts/${a.id}`, {
@@ -1200,6 +1241,10 @@ test("an account lent by your home says so and where it is managed, offers Turn 
   await painted();
   expect(page.text()).toContain("From your home");
   expect(page.text()).toContain("Managed on your home server.");
+  expect(all(page.root, "a").find((n) => attr(n, "href") === "#/devices/home")?.textContent).toContain(
+    "server",
+  );
+  expect(page.calls.some((c) => c.path === "/devices")).toBe(false);
   expect(controls(page.root, "Turn off")).toHaveLength(1);
   expect(controls(page.root, "Edit settings")).toHaveLength(0);
   expect(controls(page.root, "Remove…")).toHaveLength(0);

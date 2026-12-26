@@ -20,6 +20,7 @@ import { accountIdentities, usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { clockText } from "../time";
 import { Button, useKit, useLoad } from "../ui";
+import { AccountComputers, ManagedOnHome } from "./accountComputers";
 import { DAY_MS, historySpan, limitHistory, WEEK_MS, weekBars } from "./accountPanel.helpers";
 import { Callout, kindIcon, kindLine, LimitList } from "./accountParts";
 import type { Line } from "./accounts.helpers";
@@ -307,6 +308,7 @@ export function AccountPanel(props: {
             <Icon name={kindIcon(a)} size={13} />
             <span>{kindLine(a)}</span>
           </p>
+          {a.source === "home" && <ManagedOnHome compact />}
         </>
       }
     >
@@ -320,6 +322,7 @@ export function AccountPanel(props: {
         <PanelActions account={a} name={line.name} actions={props.actions} />
         <RowTest state={props.test} mask={(text) => p.text(text, ids)} />
       </div>
+      {a.source !== "home" && <AccountComputers account={a} compact />}
       {!broken && (
         <>
           {w && (

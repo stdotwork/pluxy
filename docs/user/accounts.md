@@ -186,6 +186,11 @@ In the panel, click an account to open it beside the list: what is left of each 
 over the last day or week, which tools and models used it in the last 7 days, the models it serves, and
 what is wrong when something is. "All settings" there opens the rest.
 
+On your home, **Linked computers** shows which computers are set to receive the account. A computer
+can still have it turned off. Check its last report, or select its name to
+[change what it gets](devices.md#choose-what-a-device-gets). To see actual requests, open **Usage**.
+On a device, select the home named on the account to check the connection.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/accounts-dark.webp">
   <img alt="The Accounts page: each account with its plan, its state, what is left of its 5-hour and weekly limits, and when they reset" src="../assets/screens/accounts-light.webp" width="100%">

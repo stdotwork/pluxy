@@ -41,6 +41,7 @@ import { accountIdentities, usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
 import { rich, strings } from "../strings";
 import { BUSY_SHOWS_AFTER_MS, Button, Facts, Notice, PageHead, useKit, useLoad, usePoll, when } from "../ui";
+import { AccountComputers, ManagedOnHome } from "./accountComputers";
 import { Callout, kindIcon, kindLine, LimitList, useRun } from "./accountParts";
 import { AccountEdit, AccountSettings } from "./accountSettings";
 import { type Reads, RoundNotice } from "./accounts";
@@ -96,10 +97,6 @@ const t = strings("account", {
     "This sign-in is moving to your home. This pluxy does not refresh it until your home confirms the move, which happens when they next connect.",
   movePendingKey:
     "This API key is moving to your home. Your home has not confirmed the move yet, which happens when they next connect.",
-  managedOnHome:
-    "Managed on your home {home}. Sign in again, change or remove it there; here you can turn it off and on.",
-  managedOnYourHome:
-    "Managed on your home. Sign in again, change or remove it there; here you can turn it off and on.",
   openSettingsFile: "Open the settings file",
   use: "How pluxy uses it",
   useChoice: "What pluxy does with it",
@@ -452,6 +449,7 @@ function Loaded(props: {
           onItsPage
           run={fix}
         />
+        {a.source !== "home" && <AccountComputers account={a} />}
         {signingIn && (
           <SignInAgain
             account={a}
@@ -709,17 +707,6 @@ function MoveToHome(props: { account: Account; name: string; reload: () => void;
         </ConfigDialog>
       )}
     </section>
-  );
-}
-
-function ManagedOnHome() {
-  const { api } = useKit();
-  const link = useLoad("link", api.linkStatus);
-  const home = usePrivacy().id(homeName(link.data?.home));
-  return (
-    <p class="muted account-managed" data-part="account-managed">
-      {home ? t("managedOnHome", { home }) : t("managedOnYourHome")}
-    </p>
   );
 }
 

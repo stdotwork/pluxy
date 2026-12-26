@@ -43,7 +43,6 @@ const t = strings("account.parts", {
   apiKey: "{provider} API key, paid per use",
   otherKind: "{provider} account",
   inFile: "Set in pluxy's settings file",
-  fromHome: "From your home",
   noLimit: "No limit",
   subscriptionEnds: "Subscription ends {date}",
   notRead: "pluxy reads its quota while it can take requests.",
@@ -81,7 +80,6 @@ export const kindLine = (a: Account) => {
         ? t("apiKey", { provider })
         : t("otherKind", { provider });
   if (a.source === "config") return `${kind} · ${t("inFile")}`;
-  if (a.source === "home") return `${kind} · ${t("fromHome")}`;
   return kind;
 };
 

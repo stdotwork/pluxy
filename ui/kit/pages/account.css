@@ -81,7 +81,57 @@
     filter: grayscale(1);
   }
 
+  .account-computers {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+
+  .account-computers.account-card {
+    padding-inline: calc(var(--s) * 4);
+  }
+
+  .account-computers a {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.2fr) auto;
+    gap: calc(var(--s) * 2);
+    align-items: center;
+    min-height: 44px;
+    padding-block: var(--s);
+    overflow-wrap: anywhere;
+  }
+
+  .account-computers li + li {
+    border-top: var(--px-shape-border) solid var(--px-color-border);
+  }
+
+  .account-selection {
+    text-align: end;
+    font-size: var(--px-font-size-small);
+    color: var(--px-color-text-muted);
+  }
+
+  .account-selection[data-selected] {
+    color: var(--px-color-text);
+    font-weight: var(--px-font-weight-strong);
+  }
+
+  .account-computers span > span {
+    font-weight: normal;
+    display: block;
+  }
+
+  .account-managed a {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s);
+    min-height: 24px;
+  }
+
   .account-managed {
+    display: grid;
+    justify-items: start;
+    overflow-wrap: anywhere;
     margin: 0;
     font-size: var(--px-font-size-small);
   }
