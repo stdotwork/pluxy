@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { AppFrame } from "../../ui/kit/appFrame";
 import { Info } from "../../ui/kit/base";
 import { Focus } from "../../ui/kit/focus";
@@ -11,37 +11,17 @@ import { rich } from "../../ui/kit/strings";
 import type { ThemeState } from "../../ui/kit/theme/state";
 import { Button, Notice } from "../../ui/kit/ui";
 import { useConnect } from "./connectForm";
-import { ConnectionPage } from "./connection";
-import {
-  ACTIONS,
-  type Act,
-  FIRST,
-  FORM,
-  PANE,
-  paneOf,
-  plainError,
-  plainReason,
-  WHERE,
-} from "./connectionCopy";
+import { ConnectionPage, useConnectionActions } from "./connection";
+import { ACTIONS, type Act, FIRST, FORM, PANE, paneOf, plainError, WHERE } from "./connectionCopy";
 import { connectionStatus } from "./frameStatus";
-import {
-  type Connection,
-  connectionSet,
-  coreAdopt,
-  coreAskAgain,
-  coreRepair,
-  coreRestart,
-  coreStart,
-  keyEntry,
-  viewDevice,
-} from "./host";
+import { type Connection, connectionSet } from "./host";
 
 function Option(props: {
   title: string;
   about?: string;
   tag?: string;
   picked?: boolean;
-  expands?: boolean;
+  buttonRef?: preact.Ref<HTMLButtonElement>;
   disabled: boolean;
   onPick: () => void;
 }) {
@@ -50,8 +30,8 @@ function Option(props: {
       type="button"
       class="first-option"
       data-part="first-choice"
-      data-picked={props.picked ? "" : undefined}
-      aria-expanded={props.expands ? (props.picked ? "true" : "false") : undefined}
+      ref={props.buttonRef}
+      aria-expanded={props.picked}
       disabled={props.disabled}
       onClick={props.onPick}
     >
@@ -62,11 +42,12 @@ function Option(props: {
         </span>
         {props.about && <small>{props.about}</small>}
       </span>
-      {!props.expands && (
-        <span class="first-option-go" aria-hidden="true">
-          <Icon name="arrow" size={16} />
-        </span>
-      )}
+      <span class="first-option-go" aria-hidden="true">
+        <Icon
+          name={props.picked === undefined ? "arrow" : props.picked ? "chevronDown" : "chevron"}
+          size={16}
+        />
+      </span>
     </button>
   );
 }
@@ -94,6 +75,14 @@ type Have = "closed" | "open" | "there";
 
 export function FirstLaunch(props: { connection: Connection; onChange: (c: Connection) => void }) {
   const [have, setHave] = useState<Have>("closed");
+  const connectButton = useRef<HTMLButtonElement>(null);
+  const returning = useRef(false);
+  useEffect(() => {
+    if (returning.current) {
+      connectButton.current?.focus();
+      returning.current = false;
+    }
+  }, [have]);
   const [starting, setStarting] = useState(false);
   const [problem, setProblem] = useState<string>();
   const connect = useConnect(props.connection, props.onChange, true);
@@ -124,7 +113,47 @@ export function FirstLaunch(props: { connection: Connection; onChange: (c: Conne
     );
   }
   const busy = connect.busy;
-  const open = have !== "closed";
+  if (have === "there") {
+    return (
+      <Focus part="first-launch" width="wide" above={<FirstRail />}>
+        <form
+          class="first-form setup-screen"
+          aria-labelledby="first-heading"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void connect.submit();
+          }}
+        >
+          <div class="setup-head">
+            <h1 id="first-heading">{FIRST.there.title}</h1>
+            <p class="setup-lead">{FIRST.connectLead}</p>
+          </div>
+          <div class="first-there">
+            {connect.fields}
+            {connect.problem && <Notice tone="danger">{connect.problem}</Notice>}
+            <p class="first-note">
+              {connect.note} <Info label={FORM.keyAbout}>{FORM.keyWhere}</Info>
+            </p>
+          </div>
+          <div class="first-there-foot">
+            <Button
+              disabled={busy}
+              onClick={() => {
+                returning.current = true;
+                setHave("open");
+              }}
+            >
+              {FIRST.back}
+            </Button>
+            <Button type="submit" variant="primary" disabled={busy || !connect.ready}>
+              {busy ? FORM.waiting : FORM.connect}
+            </Button>
+          </div>
+        </form>
+      </Focus>
+    );
+  }
+  const open = have === "open";
   return (
     <Focus part="first-launch" width="wide" above={<FirstRail />}>
       <section class="first-form setup-screen" aria-labelledby="first-heading">
@@ -147,7 +176,6 @@ export function FirstLaunch(props: { connection: Connection; onChange: (c: Conne
               title={FIRST.have.title}
               about={FIRST.have.about}
               picked={open}
-              expands
               disabled={busy}
               onPick={() => setHave(open ? "closed" : "open")}
             />
@@ -159,37 +187,13 @@ export function FirstLaunch(props: { connection: Connection; onChange: (c: Conne
                   disabled={busy}
                   onPick={() => void here("device")}
                 />
-                <div class="first-option-group" data-picked={have === "there" ? "" : undefined}>
-                  <Option
-                    title={FIRST.there.title}
-                    about={FIRST.there.about}
-                    picked={have === "there"}
-                    expands
-                    disabled={busy}
-                    onPick={() => setHave(have === "there" ? "open" : "there")}
-                  />
-                  {have === "there" && (
-                    <form
-                      class="first-there"
-                      aria-label={FIRST.there.title}
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        void connect.submit();
-                      }}
-                    >
-                      {connect.fields}
-                      {connect.problem && <Notice tone="danger">{connect.problem}</Notice>}
-                      <p class="first-note">
-                        {connect.note} <Info label={FORM.keyAbout}>{FORM.keyWhere}</Info>
-                      </p>
-                      <div class="first-there-foot">
-                        <Button type="submit" variant="primary" disabled={busy || !connect.ready}>
-                          {busy ? FORM.waiting : FORM.connect}
-                        </Button>
-                      </div>
-                    </form>
-                  )}
-                </div>
+                <Option
+                  title={FIRST.there.title}
+                  about={FIRST.there.about}
+                  buttonRef={connectButton}
+                  disabled={busy}
+                  onPick={() => setHave("there")}
+                />
               </div>
             )}
           </div>
@@ -206,52 +210,15 @@ export function NotRunningPane(props: {
 }) {
   const c = props.connection;
   const pane = paneOf(c);
-  const [busy, setBusy] = useState<Act>();
-  const [problem, setProblem] = useState<string>();
-  const [asked, setAsked] = useState(false);
-  useEffect(() => setAsked(false), [c]);
+  const { busy, asked, problem, run, label } = useConnectionActions(props);
   if (!pane) return null;
-  async function run(act: Act) {
-    setBusy(act);
-    setProblem(undefined);
-    try {
-      if (act === "adopt") {
-        await coreAdopt();
-        setAsked(true);
-      } else if (act === "key") {
-        const result = await keyEntry();
-        if (result.status === "signed_in") props.onChange(result.connection);
-        else if (result.status === "wrong_key")
-          setProblem(plainReason("This management key was not accepted."));
-        else if (result.status === "error") setProblem(plainError(result.connection.error, c.ca_file));
-      } else {
-        const next = await (act === "ask-again"
-          ? coreAskAgain(c)
-          : act === "device"
-            ? viewDevice()
-            : act === "restart"
-              ? coreRestart()
-              : act.startsWith("repair")
-                ? coreRepair()
-                : coreStart());
-        if (next.error) setProblem(plainError(next.error, c.ca_file));
-        props.onChange(next);
-      }
-    } catch (e) {
-      setProblem(plainError(String(e), c.ca_file));
-    } finally {
-      setBusy(undefined);
-    }
-  }
   const button = (act: Act) => {
-    const label = ACTIONS[act].label;
-    if (act === "connect" || act === "where") return { label, href: "#/settings/connection" };
-    const waiting = act === "adopt" && asked;
-    const working = busy === act || waiting;
+    if (act === "connect" || act === "where")
+      return { label: ACTIONS[act].label, href: "#/settings/connection" };
     return {
-      label: working ? (ACTIONS[act].busy ?? label) : label,
+      label: label(act),
       onClick: () => run(act),
-      disabled: busy !== undefined || waiting,
+      disabled: busy !== undefined || (act === "adopt" && asked),
     };
   };
   const failed = pane.tone === "danger";

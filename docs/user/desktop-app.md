@@ -15,12 +15,13 @@ On first launch, the app asks where pluxy should run:
   account, connects your coding tools and sends a test message through each. It does not send test
   messages on a Claude subscription by itself: for those, setup waits for your first message from the
   tool, or for you to press **Send a test for me**.
-- **I already have pluxy on another computer.** Then choose one:
-  - **Use its accounts on this computer** links this computer to [that home](devices.md), so your tools
+- **I already use pluxy.** Choose how you want to use it.
+  - **Use accounts from another computer** links this computer to [that home](devices.md), so your tools
     here use its accounts.
-  - **Only manage it from here** connects with that core's address and its management key. That core must
-    allow [management from other computers](remote-access.md). The app can look for one on your Tailscale
-    network, and takes the certificate authority file of a certificate you made yourself.
+  - **Connect by address** lets you manage pluxy on this computer or another one. Enter its address,
+    such as `localhost:7589`, or look on your Tailscale network. The app asks for a management key
+    if it needs one. A different computer must allow [remote management](remote-access.md). If you
+    made the certificate yourself, you can choose the certificate authority file here.
 
 Change it later in Settings. Over plain `http` that Tailscale does not carry, the app warns that
 others on the network could read the key, and asks whether you trust the network.
@@ -76,6 +77,9 @@ there is no other pluxy, `pluxy` commands use it.
 
 If the app's pluxy cannot read its settings or another program took its port, the app says which, with
 one button that [repairs it](background-service.md#when-pluxy-does-not-start).
+
+If you connect to a separate pluxy and it stops answering, check the address and start pluxy
+where it runs. Select **Try again** to reconnect. Choose **Change where pluxy runs** if it moved.
 
 ## Your management key
 

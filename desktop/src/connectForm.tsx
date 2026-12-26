@@ -172,6 +172,10 @@ export function useConnect(c: Connection, onChange: (c: Connection) => void, foc
       setBusy(false);
     }
   }
+  function editAddress(value: string) {
+    setProblem(undefined);
+    setAddress(value);
+  }
   const fields = (
     <>
       <Field
@@ -182,9 +186,9 @@ export function useConnect(c: Connection, onChange: (c: Connection) => void, foc
         placeholder={HINT.example}
         hint={kind.hint}
         bad={!!address.trim() && !kind.ok}
-        onInput={setAddress}
+        onInput={editAddress}
       />
-      <Nearby disabled={busy} onPick={setAddress} />
+      <Nearby disabled={busy} onPick={editAddress} />
       {secure && (
         <details class="connect-certificate" open={!!certificate.trim()}>
           <summary>{FORM.certificate}</summary>
@@ -193,7 +197,10 @@ export function useConnect(c: Connection, onChange: (c: Connection) => void, foc
             value={certificate}
             disabled={busy}
             about={FORM.certificateHint}
-            onInput={setCertificate}
+            onInput={(value) => {
+              setProblem(undefined);
+              setCertificate(value);
+            }}
           />
           {canChooseFiles() && (
             <Button onClick={choose} disabled={busy}>

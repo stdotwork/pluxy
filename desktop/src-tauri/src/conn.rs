@@ -1713,8 +1713,12 @@ impl Connection {
                     let kept = self.read_kept_key()?;
                     let client = Client::new(&base, None)
                         .checked(s.core_id.clone().filter(|_| kept.is_some()));
-                    self.key = kept.or_else(|| self.local_cores().key_for(&client));
+                    let key = match kept {
+                        Some(key) => Ok(Some(key)),
+                        None => self.local_cores().sign_in(&client),
+                    };
                     self.client = Some(client);
+                    self.key = key?;
                     Ok(())
                 }),
             Some(Mode::Remote) => s
@@ -4056,7 +4060,7 @@ fn enter_key_for<K: AsRef<str>>(
     let asks_trust = target.asks_trust();
     let held_key = held.take(&origin, ca_file.as_deref(), home.as_deref(), asks_trust);
     if held_key.is_none() && home.is_none() && target.settings.mode == Some(Mode::Local) {
-        if let Some(key) = local_cores.key_for(&target.client) {
+        if let Ok(Some(key)) = local_cores.sign_in(&target.client) {
             let (result, view, plan) = commit_local_key_unlocked(conn, target, key);
             let entry = match result {
                 Ok(()) => Entry::SignedIn,
@@ -4226,20 +4230,31 @@ pub(crate) struct LocalCores {
 }
 
 impl LocalCores {
-    fn key_for(&self, client: &Client) -> Option<ManagementKey> {
-        let base = client.base();
+    fn sign_in(&self, client: &Client) -> Result<Option<ManagementKey>, String> {
+        let Some(config) = self.config_for(client.base()) else {
+            return Ok(None);
+        };
+        let Ok(key) = ManagementKey::of_core(&config) else {
+            reach(client, Some(Duration::from_secs(2)))?;
+            return Ok(None);
+        };
+        key.send(
+            |k| check_key(client, k),
+            |r| r.as_ref().is_err_and(|why| why == KEY_REFUSED),
+        )?;
+        Ok(Some(key))
+    }
+
+    fn config_for(&self, base: &str) -> Option<PathBuf> {
         if let Some(home) = self
             .home
-            .as_deref()
+            .as_ref()
             .filter(|h| crate::local_core::serves(h, base))
         {
-            return core_key(client, home);
+            return Some(home.clone());
         }
-        let config = self.service_config()?;
-        if !crate::local_core::serves(&config, base) {
-            return None;
-        }
-        core_key(client, &config)
+        self.service_config()
+            .filter(|config| crate::local_core::serves(config, base))
     }
 
     fn service_config(&self) -> Option<PathBuf> {
@@ -4250,16 +4265,6 @@ impl LocalCores {
         let (_, status) = service_status(&self.service, &store, &self.config).ok()?;
         status.config.filter(|_| status.installed)
     }
-}
-
-fn core_key(client: &Client, config: &Path) -> Option<ManagementKey> {
-    let key = ManagementKey::of_core(config).ok()?;
-    key.send(
-        |k| check_key(client, k),
-        |r| r.as_ref().is_err_and(|why| why == KEY_REFUSED),
-    )
-    .ok()?;
-    Some(key)
 }
 
 fn service_status(
@@ -5886,6 +5891,37 @@ mod tests {
         .unwrap();
         let c = Connection::open(dirs.clone(), None);
         (dir, dirs, c)
+    }
+
+    #[test]
+    fn reopening_with_a_local_config_reports_a_stopped_server_before_asking_for_a_key() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let listen = listener.local_addr().unwrap();
+        let base = format!("http://{listen}");
+        let (dir, _, mut c) = confirmed_local(&base, Mode::Local);
+        let config = dir.join("config.json");
+        c.home_config = Some(config.clone());
+        drop(listener);
+        for key in [
+            format!("$2{}", crate::managed::random_key()),
+            crate::managed::random_key(),
+        ] {
+            fs::write(
+                &config,
+                serde_json::json!({"listen": listen.to_string(), "management_key": key})
+                    .to_string(),
+            )
+            .unwrap();
+            c.connect();
+            let view = c.view();
+            assert_eq!(view.target.as_deref(), Some(base.as_str()));
+            assert!(!view.signed_in);
+            assert_eq!(
+                view.error.as_deref(),
+                Some("The connection to pluxy failed (I/O).")
+            );
+        }
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

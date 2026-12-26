@@ -119,8 +119,8 @@ const choices = (m: Awaited<ReturnType<typeof mount>>) =>
   all(m.root, "button").filter((b) => m.attr(b, "data-part") === "first-choice");
 
 const HERE = "Set up pluxy on this computer";
-const HAVE = "I already have pluxy on another computer";
-const THERE = "Only manage it from here";
+const HAVE = "I already use pluxy";
+const THERE = "Connect by address";
 
 async function openThere(m: Awaited<ReturnType<typeof mount>>) {
   await m.click(HAVE);
@@ -129,14 +129,14 @@ async function openThere(m: Awaited<ReturnType<typeof mount>>) {
 
 async function openDevice(m: Awaited<ReturnType<typeof mount>>) {
   await m.click(HAVE);
-  await m.click("Use its accounts on this computer");
+  await m.click("Use accounts from another computer");
 }
 
 test("the first launch screen says what pluxy is and offers two ways on, the recommended one first, with no fields", async () => {
   const m = await mount(<FirstLaunch connection={view()} onChange={noop} />);
   expect(choices(m).map((b) => b.textContent)).toEqual([
-    `${HERE}Most people pick thisNext, add an AI account and connect your coding tools.`,
-    `${HAVE}A server, or your other laptop.`,
+    `${HERE}RecommendedNext, add an AI account and connect your coding tools.`,
+    `${HAVE}Connect to pluxy on this computer or another one.`,
   ]);
   expect(m.labels()).toEqual(choices(m).map((b) => b.textContent));
   expect(choices(m).map((b) => m.attr(b, "aria-expanded"))).toEqual([undefined, "false"]);
@@ -313,9 +313,10 @@ async function connectStep(handlers: Handlers = {}) {
   return { m, changed };
 }
 
-test("On another computer grows the address under it, warns only about plain http and what is not an address, and folds again when pressed again", async () => {
+test("Connect by address opens a separate step and Back preserves the address", async () => {
   const { m } = await connectStep();
-  expect(choices(m).map((b) => m.attr(b, "aria-expanded"))).toEqual([undefined, "true", undefined, "true"]);
+  expect(choices(m)).toHaveLength(0);
+  expect(m.labels()).toContain("Back");
   expect(m.commands("connection_set")).toEqual([]);
   const address = () => all(m.root, "input")[0] as FakeNode;
   const hints = () => all(m.root, "small").filter((s) => m.attr(s, "class") === "hint");
@@ -329,9 +330,7 @@ test("On another computer grows the address under it, warns only about plain htt
   expect((m.button("Connect") as FakeNode).disabled).toBe(true);
   await m.input("Address", "http://127.0.0.1:8317");
   expect(hints()).toEqual([]);
-  expect(m.text()).toContain(
-    "The app signs in by itself when it finds this pluxy's config on this computer.",
-  );
+  expect(m.text()).toContain("The app signs you in automatically if it finds the settings on this computer.");
   expect(m.text()).not.toContain("Next, a window asks for its management key.");
   expect((m.button("Connect") as FakeNode).disabled).toBe(false);
   expect(m.text()).not.toContain("It uses a certificate I made myself");
@@ -342,11 +341,18 @@ test("On another computer grows the address under it, warns only about plain htt
   await m.input("Address", "http://pluxy.example");
   expect(m.text()).toContain("On another computer, over plain http.");
   expect((m.button("Connect") as FakeNode).disabled).toBe(false);
-  await m.click(THERE);
-  expect(choices(m).map((b) => m.attr(b, "aria-expanded"))).toEqual([undefined, "true", undefined, "false"]);
+  await m.click("Back");
+  expect(choices(m).map((b) => m.attr(b, "aria-expanded"))).toEqual([
+    undefined,
+    "true",
+    undefined,
+    undefined,
+  ]);
   expect(all(m.root, "input")).toEqual([]);
   expect(m.text()).not.toContain("Next, a window asks for its management key.");
   expect(m.labels()).not.toContain("Connect");
+  await m.click(THERE);
+  expect(address().value).toBe("http://pluxy.example");
   expect(m.commands("connection_set")).toEqual([]);
 });
 
@@ -389,6 +395,9 @@ test("a refused key or an unreachable address says why above the buttons and kee
   await m.submit();
   expect(m.text()).toContain("It did not answer in time.");
   expect(m.text()).not.toContain("That pluxy refused the key");
+  await m.input("Address", "localhost");
+  expect(m.text()).not.toContain("It did not answer in time.");
+  await m.input("Address", "https://pluxy.example");
   result = {
     status: "error",
     connection: view({
@@ -415,8 +424,8 @@ test("an accepted key hands the new connection over; while the key window is ope
   });
   await m.input("Address", "https://pluxy.example");
   await m.submit();
-  expect(m.labels()).toContain("Waiting for the key…");
-  expect((m.button("Waiting for the key…") as FakeNode).disabled).toBe(true);
+  expect(m.labels()).toContain("Connecting…");
+  expect((m.button("Connecting…") as FakeNode).disabled).toBe(true);
   const connection = view({ mode: "remote", target: "https://pluxy.example", signed_in: true });
   await act(async () => answer({ status: "signed_in", connection }));
   await settle();
@@ -704,7 +713,7 @@ const cases: Case[] = [
       error: "The connection to pluxy timed out.",
     }),
     heading: "pluxy at pluxy.example is not answering",
-    buttons: ["Enter management key", "Change where pluxy runs"],
+    buttons: ["Try again", "Change where pluxy runs"],
     says: ["https://pluxy.example", "It did not answer in time."],
     not: ["The connection to pluxy timed out."],
   },
@@ -717,8 +726,8 @@ const cases: Case[] = [
       error: "Could not reach pluxy, or could not read its reply.",
     }),
     heading: "pluxy on this computer is not answering",
-    buttons: ["Enter management key", "Change where pluxy runs"],
-    says: ["It could not be reached."],
+    buttons: ["Try again", "Change where pluxy runs"],
+    says: ["Check that pluxy is running"],
   },
   {
     name: "cannot connect",
@@ -811,6 +820,25 @@ test("the pane's buttons send what they say, show their failure in the pane and 
   expect(changed).toEqual([failed]);
   expect(m.labels()).toContain("Start pluxy");
   expect(m.text()).toContain("exited with status 1");
+});
+
+test("Try again checks the saved address and can sign in from the local config", async () => {
+  const url = "http://127.0.0.1:8317";
+  const offline = view({ mode: "local", url, target: url, error: "The connection to pluxy failed (I/O)." });
+  const online = view({ mode: "local", url, target: url, signed_in: true, local_key: true });
+  const changed: Connection[] = [];
+  let result: KeyEntryResult = { status: "error", connection: offline };
+  const m = await mount(<NotRunningPane connection={offline} onChange={(c) => changed.push(c)} />, {
+    key_entry: (): KeyEntryResult => result,
+  });
+  expect(m.text()).not.toContain("management key");
+  await m.click("Try again");
+  expect(m.text()).toContain("pluxy still isn’t answering.");
+  expect(changed).toEqual([]);
+  result = { status: "signed_in", connection: online };
+  await m.click("Try again");
+  expect(m.commands("key_entry")).toEqual([{ change: null }, { change: null }]);
+  expect(changed).toEqual([online]);
 });
 
 test("Enter management key opens the native key window and sends no change; a refused key says so in the pane", async () => {
@@ -1784,12 +1812,21 @@ test("a start stopped by a damaged settings file or a taken address says so plai
     "repair-address",
   ]);
   expect(paneOf(stopped())?.primary).toBe("start");
-  const changed: Connection[] = [];
-  const m = await mount(<NotRunningPane connection={taken} onChange={(c) => changed.push(c)} />, {
-    core_repair: () => running,
-  });
-  await m.click("Use a free address");
-  expect(m.commands("core_repair")).toEqual([{}]);
-  expect(m.commands("core_start")).toEqual([]);
-  expect(changed).toEqual([running]);
+  for (const Screen of [NotRunningPane, ConnectionPage]) {
+    for (const [connection, label] of [
+      [taken, "Use a free address"],
+      [damaged, "Put back the last settings"],
+    ] as const) {
+      const changed: Connection[] = [];
+      const m = await mount(
+        <Screen connection={connection} onChange={(c) => changed.push(c)} />,
+        settings({ core_repair: running }),
+      );
+      await m.click(label);
+      expect(m.commands("core_start")).toEqual([]);
+      expect(m.commands("core_repair")).toEqual([{}]);
+      expect(changed).toEqual([running]);
+      restoreDom();
+    }
+  }
 });

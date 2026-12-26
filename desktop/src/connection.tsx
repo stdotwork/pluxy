@@ -10,6 +10,7 @@ import {
   type Act,
   leaves,
   needsSeparateProgram,
+  PANE,
   paneOf,
   plainError,
   stateHeading,
@@ -22,6 +23,7 @@ import {
   coreAdopt,
   coreAskAgain,
   coreInstall,
+  coreRepair,
   coreRestart,
   coreRollback,
   coreStart,
@@ -101,29 +103,26 @@ function Address(props: { value: string }) {
   );
 }
 
-function Now(props: { connection: Connection; onChange: (c: Connection) => void }) {
+type Command = Exclude<Act, "connect" | "where">;
+
+const recovery = {
+  "ask-again": coreAskAgain,
+  device: viewDevice,
+  restart: coreRestart,
+  "repair-address": coreRepair,
+  "repair-settings": coreRepair,
+  start: coreStart,
+  "start-now": coreStart,
+};
+
+export function useConnectionActions(props: { connection: Connection; onChange: (c: Connection) => void }) {
   const c = props.connection;
   const { host } = useKit();
-  const pane = paneOf(c);
-  const [busy, setBusy] = useState<Act | "sign-out" | "panel">();
+  const [busy, setBusy] = useState<Command | "sign-out" | "panel">();
   const [problem, setProblem] = useState<string>();
   const [asked, setAsked] = useState(false);
   useEffect(() => setAsked(false), [c]);
-  const opensPanel =
-    c.mode === "managed" && !pane && c.signed_in && Boolean(c.local_key) && c.core?.state === "running";
-  const address = c.target ?? (c.mode === "managed" ? undefined : c.url);
-  const version = c.mode === "managed" ? c.core?.version : undefined;
-  const who = whoRuns(c);
-  const tailscaleOff = c.link === "tailscale_off";
-  const tone = pane?.tone ?? (tailscaleOff ? "warn" : c.mode ? "good" : "neutral");
-  const chip = tone === "danger" ? "bad" : tone === "neutral" ? "muted" : tone;
-
-  let act: Act | "sign-out" | undefined;
-  if (pane) act = pane.primary === "connect" || pane.primary === "where" ? undefined : pane.primary;
-  else if (c.mode === "managed") act = "restart";
-  else if (host.features.has("signOut")) act = "sign-out";
-
-  async function run(what: Act | "sign-out" | "panel") {
+  async function run(what: Command | "sign-out" | "panel") {
     setBusy(what);
     setProblem(undefined);
     try {
@@ -132,20 +131,19 @@ function Now(props: { connection: Connection; onChange: (c: Connection) => void 
       else if (what === "adopt") {
         await coreAdopt();
         setAsked(true);
-      } else if (what === "key") {
+      } else if (what === "key" || what === "reconnect") {
         const result = await keyEntry();
         if (result.status === "signed_in") props.onChange(result.connection);
         else if (result.status === "wrong_key")
           setProblem(plainError("This management key was not accepted."));
-        else if (result.status === "error") setProblem(plainError(result.connection.error, c.ca_file));
+        else if (result.status === "error") {
+          const reason = plainError(result.connection.error, c.ca_file);
+          setProblem(
+            what === "reconnect" && reason === plainError(c.error, c.ca_file) ? PANE.stillOffline : reason,
+          );
+        }
       } else {
-        const next = await (what === "ask-again"
-          ? coreAskAgain(c)
-          : what === "device"
-            ? viewDevice()
-            : what === "restart"
-              ? coreRestart()
-              : coreStart());
+        const next = await recovery[what](c);
         if (next.error) setProblem(plainError(next.error, c.ca_file));
         props.onChange(next);
       }
@@ -155,11 +153,33 @@ function Now(props: { connection: Connection; onChange: (c: Connection) => void 
       setBusy(undefined);
     }
   }
-  const label = (what: Act | "sign-out") => {
+  const label = (what: Command | "sign-out") => {
     if (what === "sign-out") return WHERE.signOut;
     const waiting = what === "adopt" && asked;
     return busy === what || waiting ? (ACTIONS[what].busy ?? ACTIONS[what].label) : ACTIONS[what].label;
   };
+  return { busy, asked, problem, run, label };
+}
+
+function Now(props: { connection: Connection; onChange: (c: Connection) => void }) {
+  const c = props.connection;
+  const { host } = useKit();
+  const pane = paneOf(c);
+  const { busy, asked, problem, run, label } = useConnectionActions(props);
+  const opensPanel =
+    c.mode === "managed" && !pane && c.signed_in && Boolean(c.local_key) && c.core?.state === "running";
+  const address = c.target ?? (c.mode === "managed" ? undefined : c.url);
+  const version = c.mode === "managed" ? c.core?.version : undefined;
+  const who = whoRuns(c);
+  const tailscaleOff = c.link === "tailscale_off";
+  const tone = pane?.tone ?? (tailscaleOff ? "warn" : c.mode ? "good" : "neutral");
+  const chip = tone === "danger" ? "bad" : tone === "neutral" ? "muted" : tone;
+
+  let act: Command | "sign-out" | undefined;
+  if (pane) act = pane.primary === "connect" || pane.primary === "where" ? undefined : pane.primary;
+  else if (c.mode === "managed") act = "restart";
+  else if (host.features.has("signOut")) act = "sign-out";
+
   const message = problem ?? (pane ? undefined : plainError(c.error, c.ca_file));
   return (
     <section class="where-section" aria-labelledby="where-now">

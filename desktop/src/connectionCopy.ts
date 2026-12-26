@@ -4,23 +4,25 @@ import { type Connection, type Mode, usable } from "./host";
 export const FIRST = {
   heading: "Welcome to pluxy",
   lead: "pluxy keeps your AI subscriptions and API keys in one place. Claude Code, Codex and your other coding tools send their requests through it, and it picks an account that can answer.",
-  recommended: "Most people pick this",
+  recommended: "Recommended",
   here: {
     title: "Set up pluxy on this computer",
     about: "Next, add an AI account and connect your coding tools.",
   },
   have: {
-    title: "I already have pluxy on another computer",
-    about: "A server, or your other laptop.",
+    title: "I already use pluxy",
+    about: "Connect to pluxy on this computer or another one.",
   },
   device: {
-    title: "Use its accounts on this computer",
-    about: "Coding tools here share the accounts you already added there.",
+    title: "Use accounts from another computer",
+    about: "Link this computer so your coding tools can share those accounts.",
   },
   there: {
-    title: "Only manage it from here",
-    about: "This app shows that pluxy. Nothing is set up for the tools on this computer.",
+    title: "Connect by address",
+    about: "Manage pluxy without changing your coding tools.",
   },
+  connectLead: "Enter the address where pluxy is running, such as localhost:7589 or my-server.",
+  back: "Back",
   steps: "Setup steps",
   rail: ["Where it runs", "Accounts", "Tools", "Done"],
   startingHeading: "Setting up pluxy on this computer…",
@@ -41,10 +43,10 @@ export const FORM = {
   choose: "Choose…",
   connect: "Connect",
   connected: "Connected",
-  waiting: "Waiting for the key…",
+  waiting: "Connecting…",
   note: "Next, a window asks for its management key.",
   noteHere:
-    "The app signs in by itself when it finds this pluxy's config on this computer. Otherwise a window asks for its management key.",
+    "The app signs you in automatically if it finds the settings on this computer. Otherwise, it asks for a management key.",
   keyAbout: "Where to find the key",
   keyWhere:
     "pluxy shows it once, in the terminal where it first starts. If you no longer have it, run pluxy key rotate-management --show-key on the computer pluxy runs on: it makes a new one and shows it once.",
@@ -108,14 +110,16 @@ export function addressKind(text: string, certificateFile?: string): AddressKind
 
 const TLS = "TLS verification or handshake failed; check the certificate authority";
 
+const UNREACHABLE = "Check that pluxy is running and the address is correct, then try again.";
+
 const NO_ANSWER: Record<string, string> = {
   [TLS]:
     'Its certificate could not be checked. If you made it yourself, open "It uses a certificate I made myself" and give the file of the certificate authority that signed it.',
   "The connection to pluxy timed out.": "It did not answer in time.",
   "The host name could not be resolved.": "Its name could not be found.",
-  "The connection to pluxy failed (I/O).": "The connection to it failed.",
+  "The connection to pluxy failed (I/O).": UNREACHABLE,
   "The reply from pluxy was not a valid HTTP response.": "Something answered, but not as pluxy does.",
-  "Could not reach pluxy, or could not read its reply.": "It could not be reached.",
+  "Could not reach pluxy, or could not read its reply.": UNREACHABLE,
   "No pluxy answered at this address.": "No pluxy answered at this address.",
 };
 
@@ -181,6 +185,7 @@ export const PANE = {
   signedOutHere: "Not signed in to pluxy on this computer",
   signedOut: "Not signed in to pluxy at {host}",
   signedOutAbout: "The app needs its management key.",
+  stillOffline: "pluxy still isn’t answering.",
   silentHere: "pluxy on this computer is not answering",
   silent: "pluxy at {host} is not answering",
   cannotHere: "Cannot connect to pluxy on this computer",
@@ -205,6 +210,7 @@ export type Act =
   | "start"
   | "start-now"
   | "restart"
+  | "reconnect"
   | "ask-again"
   | "device"
   | "adopt"
@@ -218,6 +224,7 @@ export const ACTIONS: Record<Act, { label: string; busy?: string }> = {
   start: { label: "Start pluxy", busy: "Starting…" },
   "start-now": { label: "Start now", busy: "Starting…" },
   restart: { label: "Restart pluxy", busy: "Restarting…" },
+  reconnect: { label: "Try again", busy: "Connecting…" },
   "ask-again": { label: "Try again", busy: "Checking…" },
   device: { label: "Show this computer", busy: "Switching…" },
   adopt: { label: "Use this program", busy: "Answer the confirmation window…" },
@@ -453,7 +460,7 @@ function connectedPane(c: Connection): Pane {
       heading: named(PANE.silentHere, PANE.silent, "pluxy is not answering"),
       lines: reason ? [reason] : [],
       mono: address,
-      primary: "key",
+      primary: "reconnect",
       secondary: "where",
     };
   return {
