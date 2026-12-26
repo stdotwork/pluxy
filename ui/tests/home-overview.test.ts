@@ -47,6 +47,10 @@ test("a service with many accounts shows four, the ones in use among them, and c
   const { shown, more } = shownOf(tiles, (a) => a.id === "a8");
   expect(shown.map((x) => x.account.id)).toEqual(["a0", "a1", "a2", "a8"]);
   expect(more).toBe(5);
+  const [first, ...others] = tiles;
+  if (!first) throw new Error("no accounts");
+  const lapsed = { ...first, status: { ...first.status, group: "needs" as const } };
+  expect(shownOf([lapsed, ...others], () => false).shown).toEqual(others.slice(0, 4));
   expect(shownOf(tiles.slice(0, 5), () => false)).toEqual({ shown: tiles.slice(0, 5), more: 0 });
 });
 

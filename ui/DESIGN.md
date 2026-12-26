@@ -107,7 +107,8 @@ pages use the names.
 - **Details panel:** one frame for every kind (`kit/pages/detailPane`): what it is, its state in a dot and a word,
   its actions, then small headed sections. On a phone it takes the page's place, filters and charts included,
   with “Back to …” at the top instead of a close button.
-- **Finding rows:** the search comes first, then the filters, then sorting and actions at the right end.
+- **Finding rows:** the search comes first, then the filters, then sorting and actions at the right end. Picking one of a
+  few is always the grey track with the raised choice, with counts where they help; a dashed button adds a filter.
 - **Account in use:** “In use” and “Next” come only from requests core reports and its own route answer. When
   core's answer leaves it open, or a service has one account, say neither.
 - **Meter:** a 6 px bar filled with what is left, and under it “19% left” and “resets Mon”. The number never

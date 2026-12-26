@@ -108,13 +108,24 @@ export function unusedSoon(
 }
 
 const SHOWN = 4;
+const WORTH: Record<AccountStatus["group"], number> = {
+  serving: 0,
+  waiting: 1,
+  unchecked: 2,
+  needs: 3,
+  aside: 4,
+  off: 5,
+};
 
 export function shownOf(
   tiles: readonly AccountTile[],
   inUse: (a: Account) => boolean,
 ): { shown: AccountTile[]; more: number } {
   if (tiles.length <= SHOWN + 1) return { shown: [...tiles], more: 0 };
-  const first = [...tiles].sort((a, b) => Number(inUse(b.account)) - Number(inUse(a.account)));
+  const first = [...tiles].sort(
+    (a, b) =>
+      Number(inUse(b.account)) - Number(inUse(a.account)) || WORTH[a.status.group] - WORTH[b.status.group],
+  );
   const kept = new Set(first.slice(0, SHOWN));
   return { shown: tiles.filter((x) => kept.has(x)), more: tiles.length - SHOWN };
 }
