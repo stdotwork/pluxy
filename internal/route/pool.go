@@ -31,7 +31,7 @@ func (a *Account) members(model, thinking string, forcePrefix bool) []Name {
 	if !ok {
 		return nil
 	}
-	return named(a.baseNames(nil), name, thinking)
+	return a.nameIndex(nil).named(name, thinking)
 }
 
 func newTarget(a *Account, n Name, step int) target {

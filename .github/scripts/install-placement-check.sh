@@ -11,6 +11,7 @@ sed -n '
   /^previous=/p
   /^warn() {$/,/^}$/p
   /^die() {$/,/^}$/p
+  /^check_contents() {$/,/^}$/p
   /^check_link() {$/,/^}$/p
   /^top_level_names() {$/,/^}$/p
   /^write_receipt() {$/,/^}$/p
@@ -69,6 +70,9 @@ check() {
   cp "$active/install.json" "$base/receipt"
   mkdir -p "$other"
   echo keep >"$other/file"
+  mkdir "$active/previous"
+  cp "$active/pluxy" "$active/previous/pluxy"
+  touch "$active/.pluxy-pending.json" "$active/THIRD_PARTY_NOTICES.md"
   case $mode in *-link) bin=$base/other-bin ;; esac
   "${run[@]}" "$mode" 2.0.0 "$bin" "$root/placement" 2>"$base/log" || rc=$?
   if [ "$rc" != "$expected" ]; then
@@ -119,3 +123,36 @@ check fail-link 1 2.0.0
 check before-link 143 2.0.0
 check after-link 143 2.0.0
 check fail-restore 1 1.0.0
+
+check_extra() {
+  local name=$1 base="$root/extra $1"
+  local active=$base/data/pluxy-core bin=$base/bin
+  local run=("${shell[@]}" "$root/run" "$base" normal)
+  "${run[@]}" 1.0.0 "$bin" "$root/placement"
+  if [ "$name" = "saved-link" ]; then
+    ln -s missing "$active/$name"
+  else
+    mkdir "$active/$name"
+    echo keep >"$active/$name/file"
+  fi
+  if "${run[@]}" 2.0.0 "$bin" "$root/placement" 2>"$base/log"; then
+    echo "installer replaced a folder containing $name" >&2
+    exit 1
+  fi
+  grep -Fq "$active/$name" "$base/log"
+  [ "$(cat "$bin/pluxy")" = 1.0.0 ]
+  if [ "$name" = "saved-link" ]; then
+    [ "$(readlink "$active/$name")" = missing ]
+  else
+    [ "$(cat "$active/$name/file")" = keep ]
+  fi
+  mv "$active/$name" "$base/saved"
+  "${run[@]}" 2.0.0 "$bin" "$root/placement"
+  [ "$(cat "$bin/pluxy")" = 2.0.0 ]
+}
+
+check_extra 'my files'
+check_extra .settings
+check_extra ..backup
+check_extra saved-link
+check_extra previous
