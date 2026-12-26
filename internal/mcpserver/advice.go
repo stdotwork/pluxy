@@ -181,13 +181,10 @@ func depletion(readings []management.QuotaReply, l llm.QuotaLimit) (time.Time, b
 	return time.Time{}, false
 }
 
-func lastFailure(c *session, _ arguments) (any, error) {
-	var r struct {
-		Enabled bool             `json:"enabled"`
-		Events  []map[string]any `json:"events"`
-	}
-	cmd := Command{Words: "usage events", Flags: []string{"--before", "0", "--limit", "1", "--failed", "true"}}
-	if _, err := c.get(cmd, "/usage/events", url.Values{"before": {"0"}, "limit": {"1"}, "failed": {"true"}}, &r); err != nil {
+func lastFailure(c *session, a arguments) (any, error) {
+	failed := true
+	r, err := readRequests(c, a, 1, &failed)
+	if err != nil {
 		return nil, err
 	}
 	if len(r.Events) == 0 {
@@ -195,7 +192,7 @@ func lastFailure(c *session, _ arguments) (any, error) {
 	}
 	event := r.Events[0]
 	out := map[string]any{}
-	for _, k := range []string{"id", "timestamp", "model", "account", "provider", "status", "error_code", "error", "retry_at"} {
+	for _, k := range []string{"id", "timestamp", "model", "label", "account", "provider", "status", "error_code", "error", "retry_at"} {
 		if v, ok := event[k]; ok {
 			out[k] = v
 		}

@@ -1,6 +1,8 @@
 package mcpserver
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -39,6 +41,26 @@ func TestForecast(t *testing.T) {
 		got := forecast([]management.QuotaReply{tc.old, tc.last}, "m", now, time.Hour)
 		if got.Risk != tc.want {
 			t.Errorf("%s: %+v", tc.name, got)
+		}
+	}
+}
+
+func TestFailureScope(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v0/management/usage/events" || r.URL.RawQuery != "account=main&before=0&failed=true&limit=1&model=one%2Btwo&provider=demo%2Fcodex&since=5m" {
+			t.Errorf("wrong scope: %s", r.URL)
+		}
+		w.Write([]byte(`{"enabled":true,"events":[{"id":"first","model":"one+two","status":429,"client_ip":"private"}]}`))
+	}))
+	defer srv.Close()
+	got := exchange(t, "k", srv, callLine(1, "last_failure", `{"account":"main","model":"one+two","provider":"demo/codex","since":"5m"}`), callLine(2, "last_failure", `{"model":42}`), callLine(3, "recent_requests", `{"failed":"yes"}`), callLine(4, "pause_account", `{"account":"main","minutes":30}`))
+	text := resultOf(t, got[0]).Content[0].Text
+	if !strings.Contains(text, "first") || strings.Contains(text, "private") {
+		t.Error(text)
+	}
+	for _, r := range got[1:] {
+		if !resultOf(t, r).IsError {
+			t.Errorf("accepted invalid arguments: %v", r)
 		}
 	}
 }

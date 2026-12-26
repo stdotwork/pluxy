@@ -270,6 +270,14 @@ type clientInfo struct {
 }
 
 func (s *Server) call(ctx context.Context, t tool, a arguments, meta map[string]json.RawMessage) map[string]any {
+	for key := range a {
+		if _, ok := t.properties[key]; !ok {
+			if t.name == "request_detail" && key == "include_bodies" && s.Remote {
+				return failed(errBodiesHere)
+			}
+			return failed(fmt.Errorf("%s does not accept %q", t.name, key))
+		}
+	}
 	v, err := t.run(&session{ctx: ctx, server: s, meta: meta}, a)
 	if err != nil {
 		return failed(err)
