@@ -2075,6 +2075,7 @@ test("group controls appear with the fourth computer, counting the home", async 
   const m = await large.mount();
   await large.click(button(m.root, "New group"));
   expect(m.text()).toContain("Accounts for this group");
+  expect(m.text()).toContain("Tool keys from home");
   expect(m.text()).toContain("Only checked accounts");
 });
 

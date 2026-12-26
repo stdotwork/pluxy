@@ -7,7 +7,7 @@ A linked device:
 
 - uses the home's sign-ins and API keys, and sends its requests straight to the providers, not
   through the home;
-- accepts the home's client keys, so a coding tool set up with one key works on every computer;
+- accepts the home's client keys by default, so a coding tool can use one key across computers;
 - routes the way the home does: the home's routing settings, fallback chains, model names and
   extensions apply on every device;
 - sends the home a usage record of each request, so the home's usage covers every computer.
@@ -66,17 +66,26 @@ the computers and tick the accounts they can use. A new group starts with none. 
 keys, **Select subscriptions only** picks the current subscriptions. **All accounts** includes
 API keys and future additions. Saving replaces the choices on every selected computer.
 
+Under **Tool keys from home**, **All keys** includes new and guest keys. Pick **Choose keys** and
+tick only the ones you want accepted on these computers. Leave them all off to accept no client
+keys from home. Give each tool its own key in **Tools** if you want to choose them separately.
+Anyone with a key can use it from another app. Local keys and quota keys are unaffected.
+
 For a large group, search by computer name and select all shown. Clearing the search keeps your
 choices. In the full computer list, search for the group name to see its members.
 
 Open the group to change its members or accounts. A computer belongs to at most one group. Uncheck
 it or change its own accounts to take it out. Uncheck everyone to dissolve the group. Computers
-leaving the group keep their last account choices. Offline computers catch up when they reconnect.
+leaving the group keep their last account and tool key choices. Offline computers catch up when they reconnect.
 
 On the home, give the complete member list and account list each time. For example,
 `pluxy device group work laptop,office work-claude,work-codex` puts two computers in **work**.
 Use `none` or `all` instead of account IDs to lend none or all. Use `pluxy device group work - none`
 to dissolve the group. Check each member with `pluxy device show laptop`.
+
+Add `--tool-keys none`, `--tool-keys all` or `--tool-keys id,id` with IDs from `pluxy key list`.
+Omit it to keep the group's current key choices. When adding a computer that already accepts
+only selected keys, make the choice explicit. A group can have just one computer.
 
 These rules control lending. They cannot revoke a key already copied or limit direct access to
 the home through a separate client key.
@@ -304,12 +313,12 @@ Such a device also gets no trace of the other accounts: only the fallback chain 
 provider extensions that go with its accounts, and the home's keys without their labels. The home takes
 no accounts from it.
 
-The choice covers what the home sends. A client key of the home still opens the home itself, with every
-account, to anyone who can reach it. Give the tools on that computer a key made there (`pluxy key add`).
+The choice covers what the home sends. A home key still works on the home itself, subject to
+its own limits, for anyone who can reach the home. Give the tools on that computer a key made there (`pluxy key add`).
 
 ### Keys
 
-The device accepts the home's client keys and quota keys as well as its own. The home sends only a
+The device accepts the home's allowed client keys and quota keys as well as its own. The home sends only a
 hash of each key, so the device cannot show the key itself. `pluxy key list` on the device lists the
 home's keys as `from home`. Rename or remove them on the home; the device refuses to.
 

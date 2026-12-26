@@ -18,7 +18,7 @@ extension against a fake Codex. `PV_CORE=device-1` aims a command at a device.
 
 With `pv up`, run `pv panel journeys/guest.journey.ts` to try guest access and end it early.
 
-With a fresh `pv up-linked 3`, run `pv panel journeys/device-groups.journey.ts` to change accounts for two computers at once.
+With a fresh `pv up-linked 3`, run `pv panel journeys/device-groups.journey.ts` to change accounts and tool keys for two computers at once. Check which keys remain with `PV_CORE=device-1 pv cli keys -- key list`.
 
 To test a lost connection, use the lab's control address, which `pv up-linked` prints:
 `curl -X POST <control>/home/stop`, then `/home/start`. Between the two, the device's `link status`

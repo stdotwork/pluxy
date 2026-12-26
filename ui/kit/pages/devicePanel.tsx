@@ -50,6 +50,8 @@ const t = strings("devicePanel", {
   seeUsage: "See its usage",
   keysLeft: "{name} had keys that keep working there until you replace them where they were made:",
   about: "About",
+  toolKeys: "Tool keys from home · {keys}",
+  noKeys: "No tool keys from home.",
   group: "In {group}. Changing accounts here takes this computer out of the group.",
   system: "System",
   version: "pluxy",
@@ -310,6 +312,13 @@ function Access(props: { device: Device; name: string; rows: readonly LentRow[];
   };
   return (
     <Section title={accessTitle()}>
+      {d.client_key_ids && (
+        <p class="dpane-quiet">
+          {d.client_key_ids.length
+            ? t("toolKeys", { keys: d.client_key_ids.map((id) => privacy.id(id)).join(", ") })
+            : t("noKeys")}
+        </p>
+      )}
       {d.group && <p class="dpane-quiet">{t("group", { group: privacy.id(d.group) })}</p>}
       <AccountChoice
         rows={props.rows}
