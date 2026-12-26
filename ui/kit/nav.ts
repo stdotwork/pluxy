@@ -14,6 +14,7 @@ const t = strings("nav", {
   "group.top": "Basics",
   "group.core": "This pluxy",
   "group.bottom": "Advanced",
+  "section.alerts": "Alerts",
   "section.general": "General",
   "section.themes": "Appearance",
   "section.logging": "History & logs",
@@ -71,6 +72,7 @@ export const groupLabel = (group: SettingsGroup): string => t(`group.${group}`);
 
 const SECTION_IDS = [
   "general",
+  "alerts",
   "themes",
   "updates",
   "about",
@@ -92,6 +94,7 @@ interface SectionDef {
 
 const SECTIONS: SectionDef[] = [
   { id: "general", group: "top", icon: "settings", views: [{ id: "", page: "settings" }] },
+  { id: "alerts", group: "top", icon: "bell", views: [{ id: "", page: "alerts" }] },
   { id: "themes", group: "top", icon: "appearance", views: [{ id: "", page: "themes" }] },
   {
     id: "updates",

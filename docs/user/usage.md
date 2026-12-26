@@ -23,9 +23,38 @@ In the panel, **Usage** answers who used what, when and what it cost:
   earlier for 30 and 13 weeks earlier for 90. **What changed most** ranks the largest moves against it.
   Both appear once pluxy has kept usage for that long; `usage.keep_days` below sets how long it keeps.
 - Click a name to show only that tool, account, model, provider or computer.
+- **Will it last until reset?** shows [estimates](accounts.md) for accounts in the results, with
+  limits likely to run out first at the top. Each estimate uses the account’s recent pace across
+  all tools, even when you filter by tool. Select a limit to see its history in Accounts.
 - Click a day, a part of its column or an hour in **When you work** to see the requests behind it.
 
 Amounts marked `≈` are worked out from token prices, not read from a bill.
+
+## Spend limits
+
+In **Usage**, choose **Add limit**. Select a client key to cover paid requests made with that key,
+or an API account to cover requests from every tool using it. Enter a US dollar amount and choose
+**Daily** or **Monthly**. You can set both for the same key or account.
+
+- **Warn** sends an [alert](settings.md#alerts) and lets requests continue.
+- **Stop** also leaves that account or key out of new paid requests. A subscription or another
+  eligible account can still serve them. If the limit prevents pluxy from serving a request, the
+  tool gets HTTP 429 with `spend_limit`.
+
+Choose **Save limit**. The amount starts with priced requests still in the current period’s history.
+Daily limits reset at midnight UTC and monthly limits at midnight UTC on the first of the month.
+The reset time on the page is local. Edit the limit to change the amount or switch to **Warn**.
+
+These are estimates. Only requests with a known price count. Set missing prices below and keep usage
+recording on. A stop limit pauses paid requests on this computer if you turn recording off.
+A request can finish after the limit is reached.
+
+Set a shared limit on the [home](devices.md). The home adds recorded costs from linked computers
+and sends a stop to them when it sees the limit reached. Requests still running, offline or waiting
+to sync can take you over the limit. Keep all the computers updated and check their model prices.
+
+Run `pluxy spending` to check what each limit has left and when it resets. For scripts,
+`pluxy spending --json` includes the revision needed to [replace the limits](../reference/management-api.md#spend-limits).
 
 ## What requests cost
 

@@ -17,6 +17,7 @@ import (
 	"github.com/stdotwork/pluxy/internal/link"
 	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/internal/server"
+	"github.com/stdotwork/pluxy/internal/usage"
 	"github.com/stdotwork/pluxy/management"
 )
 
@@ -93,7 +94,7 @@ func (c *Core) startLink() {
 	c.home.OnUsage(c.takeDeviceUsage)
 	c.home.OnRunning(c.deviceRunning)
 	c.home.OnComputersAsk(c.computersForDevices)
-	c.usage.OnAdd(c.shareUsage)
+	c.usage.OnAdd(func(e usage.Event) { c.noteSpending(e); c.shareUsage(e) })
 	c.home.OnChange(func() { c.publishLinkChange(management.EventDevicesChanged) })
 	c.home.OnAsked(func(r management.LinkRequest) { c.publishLinkEvent(management.EventDeviceAsked, r) })
 	c.node.OnChange(func() { c.publishLinkChange(management.EventLinkChanged) })

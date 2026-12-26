@@ -1,4 +1,40 @@
 @layer kit {
+  .spend-line,
+  .spend-edit {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--s) * 3);
+    flex-wrap: wrap;
+    min-width: 0;
+    padding-block: calc(var(--s) * 2);
+    border-top: var(--usage-line);
+  }
+  .spend-line .usage-mover-name {
+    flex: 1 1 10rem;
+    font-size: var(--px-font-size-mono);
+  }
+  .spend-amount {
+    display: flex;
+    align-items: center;
+    gap: var(--s);
+    font-size: var(--px-font-size-small);
+  }
+  .spend-amount input {
+    width: 7rem;
+  }
+  .spend-edit > :first-child {
+    flex: 1 1 16rem;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .spend-edit p {
+    flex-basis: 100%;
+  }
+  :is(.spend-line, .spend-edit) .actions {
+    display: flex;
+    gap: calc(var(--s) * 2);
+  }
+
   .activity.usage {
     --usage-line: var(--px-shape-border) solid color-mix(in srgb, var(--px-color-border) 75%, transparent);
     --usage-pad: calc(var(--s) * 5);
@@ -185,6 +221,22 @@
     text-align: start;
     text-decoration: none;
     cursor: pointer;
+  }
+
+  .usage-pace.usage-paid-rows a {
+    grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1fr);
+    padding-block: calc(var(--s) * 2);
+  }
+
+  @container usage (max-width: 640px) {
+    .usage-pace.usage-paid-rows a {
+      grid-template-columns: 24px minmax(0, 1fr) minmax(0, 1fr);
+      row-gap: var(--s);
+    }
+
+    .usage-pace .quota-pace {
+      grid-column: 2 / -1;
+    }
   }
 
   .usage-movers button {

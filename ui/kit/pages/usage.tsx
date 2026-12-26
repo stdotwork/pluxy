@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from "preact/hooks";
-import type { ClientKey, UsageSummary } from "../api";
+import type { Account, ClientKey, UsageSummary } from "../api";
 import { usePageFrame } from "../appFrame";
 import { Button, Empty, LinkButton, SegmentedControl, Skeleton } from "../base";
 import { OTHER_COLOUR, type Series, StackedBars } from "../charts";
@@ -11,7 +11,7 @@ import { usePageRefresh } from "../refresh";
 import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { dateText, daysFrom, formatTime, hourRange } from "../time";
-import { type Loaded, PageHead, useKit, useLoad } from "../ui";
+import { type Loaded, PageHead, useKit, useLoad, usePoll } from "../ui";
 import {
   dayFrom,
   dayValue,
@@ -25,6 +25,7 @@ import {
 import { FilterChip } from "./activityChips";
 import { RecordOff } from "./activityParts";
 import { shownNames } from "./computers";
+import { Spending } from "./spending";
 import { UsageBreakdown } from "./usageBreakdown";
 import { UsageMovers, UsagePaid, UsageWeek } from "./usageCards";
 import { UsageHistory } from "./usageHistory";
@@ -42,6 +43,7 @@ import {
   restName,
   useSeriesColours,
 } from "./usageNames";
+import { UsagePace } from "./usagePace";
 import { UsagePrices } from "./usagePrices";
 import { type UsageRead, useUsage } from "./usageRead";
 import {
@@ -225,6 +227,7 @@ function UsageFacts({ u, missing: before }: { u: UsageSummary; missing?: string 
 const OTHERS = "";
 
 function UsageBody(props: {
+  accounts?: Account[];
   read: UsageRead;
   view: UsageView;
   nameOf: NameOf;
@@ -319,6 +322,7 @@ function UsageBody(props: {
         </div>
         <UsageFacts u={u} missing={compared ? undefined : beforeName} />
       </section>
+      {!read.view.day && <UsagePace accounts={props.accounts} groups={u.accounts} nameOf={nameOf} />}
       <UsageBreakdown
         key={by}
         read={same}
@@ -441,6 +445,7 @@ export function UsagePage() {
   const view = viewOf(address);
   const usage = useUsage(view);
   const accounts = useLoad("accounts", api.accounts);
+  usePoll(accounts.reload, 60_000);
   const keys = useLoad("keys", api.clientKeys);
   const devices = useLoad("devices", api.devices);
   const naming = useNaming(accounts.data?.accounts);
@@ -495,11 +500,13 @@ export function UsagePage() {
       ? { phase: "ready", what: "usage", data: read, loading: usage.loading, reload: usage.reload }
       : { phase: "loading", what: "usage", loading: true, reload: usage.reload };
   const head = <PageHead title={t("title")} />;
+  const spending = <Spending accounts={accounts.data?.accounts} keys={keys.data?.keys} nameOf={nameOf} />;
   if (recordingOff)
     return (
       <div class="activity usage" data-part="activity">
         {head}
         <RecordOff />
+        {spending}
       </div>
     );
   const picked = Object.values(view.picks).some(Boolean);
@@ -542,10 +549,20 @@ export function UsagePage() {
               />
             }
           >
-            {(data) => <UsageBody read={data} view={view} nameOf={nameOf} onView={onView} onPick={onPick} />}
+            {(data) => (
+              <UsageBody
+                accounts={accounts.data?.accounts}
+                read={data}
+                view={view}
+                nameOf={nameOf}
+                onView={onView}
+                onPick={onPick}
+              />
+            )}
           </Phases>
         </div>
       )}
+      {shown.current && spending}
       {shown.current && (
         <UsagePrices
           unpriced={(read?.now.models ?? []).filter((g) => (g.unpriced_requests ?? 0) > 0).map((g) => g.name)}

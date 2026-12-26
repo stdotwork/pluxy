@@ -112,6 +112,7 @@ type ConfigChanged struct {
 }
 
 type Notification struct {
+	Alert        bool      `json:"alert,omitempty"`
 	ID           string    `json:"id"`
 	Package      string    `json:"package"`
 	PackageTitle string    `json:"package_title,omitempty"`

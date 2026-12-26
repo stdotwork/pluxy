@@ -37,6 +37,9 @@ const (
 )
 
 func (c *Core) handleAccounts(m *server.Management) {
+	if c.quotas != nil {
+		m.QuotaPace = c.quotas.Pace
+	}
 	m.Handle("GET /login-methods", func(w http.ResponseWriter, r *http.Request) {
 		s, release := c.acquire()
 		defer release()

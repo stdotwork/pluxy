@@ -205,6 +205,8 @@ type Credentials interface {
 }
 
 type Router struct {
+	SpendBlocked func(*Account, []string, time.Time) bool
+
 	cfg      Config
 	attempt  AttemptFunc
 	state    *State

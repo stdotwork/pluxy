@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/agenttools"
@@ -30,7 +31,7 @@ func fakeCore(t *testing.T) *httptest.Server {
 		}
 		switch r.Method + " " + r.URL.Path {
 		case "GET /v0/management/glance":
-			w.Write([]byte(`{"needs_you":1,"pools":[{"extension":"pluxy/claude","title":"Claude","accounts":2,"limits":[{"id":"five_hour","label":"5-hour limit","left_percent":27,"resets_at":1800000000}]}]}`))
+			w.Write([]byte(`{"needs_you":1,"alerts":["A quota limit is used up."],"pools":[{"extension":"pluxy/claude","title":"Claude","accounts":2,"limits":[{"id":"five_hour","label":"5-hour limit","left_percent":27,"resets_at":1800000000}]}]}`))
 		case "GET /v0/management/accounts":
 			if r.URL.Query().Get("extension") == "pluxy/none" {
 				w.Write([]byte(`{"accounts":[]}`))
@@ -278,7 +279,7 @@ func TestToolsAnswerFromCore(t *testing.T) {
 	if status.IsError || status.ResultType != "complete" || string(status.Structured) != status.Content[0].Text {
 		t.Fatalf("status: %+v", status)
 	}
-	for _, want := range []string{`"resets_at":"2027-01-15T08:00:00Z"`, `"resets_in":"2h0m0s"`, `"left_percent":27`, `"id":"home"`, `"fix":"sign in again: pluxy account login home"`} {
+	for _, want := range []string{`"alerts":["A quota limit is used up."]`, `"resets_at":"2027-01-15T08:00:00Z"`, `"resets_in":"2h0m0s"`, `"left_percent":27`, `"id":"home"`, `"fix":"sign in again: pluxy account login home"`} {
 		if !strings.Contains(status.Content[0].Text, want) {
 			t.Errorf("status lacks %s: %s", want, status.Content[0].Text)
 		}
@@ -440,4 +441,47 @@ func TestServeEndsWhenInputCloses(t *testing.T) {
 	if out.Len() != 0 {
 		t.Errorf("closed input should end the server quietly: %q", out.String())
 	}
+}
+
+func TestLocalAlertsFollowTheClientsLogLevel(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		in, send := io.Pipe()
+		defer send.Close()
+		var out strings.Builder
+		emit := make(chan string)
+		s := Server{FollowAlerts: func(ctx context.Context, show func(string)) {
+			for {
+				select {
+				case msg := <-emit:
+					show(msg)
+				case <-ctx.Done():
+					return
+				}
+			}
+		}}
+		go s.Serve(t.Context(), in, &out)
+		put := func(line string) {
+			t.Helper()
+			if _, err := io.WriteString(send, line+"\n"); err != nil {
+				t.Fatal(err)
+			}
+			synctest.Wait()
+		}
+		put(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25"}}`)
+		if !strings.Contains(out.String(), `"logging":{}`) {
+			t.Fatal(out.String())
+		}
+		put(`{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+		put(`{"jsonrpc":"2.0","id":2,"method":"logging/setLevel","params":{"level":"error"}}`)
+		emit <- "quiet"
+		synctest.Wait()
+		put(`{"jsonrpc":"2.0","id":3,"method":"logging/setLevel","params":{"level":"warning"}}`)
+		emit <- "Quota is low"
+		synctest.Wait()
+		send.Close()
+		synctest.Wait()
+		if strings.Contains(out.String(), "quiet") || strings.Count(out.String(), "notifications/message") != 1 || !strings.Contains(out.String(), "Quota is low") {
+			t.Fatal(out.String())
+		}
+	})
 }
