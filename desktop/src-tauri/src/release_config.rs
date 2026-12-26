@@ -73,7 +73,13 @@ pub fn validate_with_trust(inputs: &ReleaseInputs, compiled_trust: &[u8]) -> Res
                 .map(|v| v.as_str().ok_or("resource path must be a string"))
                 .collect::<Result<_, _>>()?
         } else if let Some(o) = resources.as_object() {
-            o.keys().map(String::as_str).collect()
+            let (carried, trust): (Vec<_>, Vec<_>) = o
+                .iter()
+                .partition(|(_, to)| to.as_str().is_some_and(|to| CARRIED.contains(&to)));
+            for (from, _) in carried {
+                scan_carried(&Path::new(env!("CARGO_MANIFEST_DIR")).join(from))?;
+            }
+            trust.into_iter().map(|(from, _)| from.as_str()).collect()
         } else {
             return Err("invalid bundle resources".into());
         };
@@ -201,6 +207,26 @@ fn check_release_trust(bytes: &[u8], expected_updater: Option<&[u8]>) -> Result<
         return Err("release trust updater key differs from compiled trust".into());
     }
     Ok(())
+}
+
+const CARRIED: [&str; 2] = ["core/bundled", "app-tools"];
+
+fn scan_carried(path: &Path) -> Result<(), String> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    if name.contains("-test") || name.contains(".test") {
+        return Err("a test package in what the app carries".into());
+    }
+    let meta = fs::symlink_metadata(path).map_err(|e| e.to_string())?;
+    if meta.is_dir() {
+        for entry in fs::read_dir(path).map_err(|e| e.to_string())? {
+            scan_carried(&entry.map_err(|e| e.to_string())?.path())?;
+        }
+        Ok(())
+    } else if meta.is_file() {
+        Ok(())
+    } else {
+        Err("the packages an app carries may be only files and folders".into())
+    }
 }
 
 fn scan_trust(path: &Path, expected_updater: Option<&[u8]>) -> Result<(), String> {
@@ -896,6 +922,63 @@ struct Budget {
     bytes: u64,
 }
 
+fn carried_package(root: &Path, path: &Path) -> bool {
+    path.to_string_lossy().ends_with(".tar.gz") && in_carried(root, path)
+}
+
+fn in_carried(root: &Path, path: &Path) -> bool {
+    path.parent()
+        .and_then(|p| p.strip_prefix(root.join("usr/lib/pluxy")).ok())
+        .is_some_and(|p| CARRIED.iter().any(|c| p == Path::new(c)))
+}
+
+fn unpack_package(
+    root: &Path,
+    path: &Path,
+    what: &str,
+    budget: &Budget,
+) -> Result<PathBuf, String> {
+    let failed = |e: std::io::Error| format!("{what}: {e}");
+    let unpacked = root
+        .with_file_name("packages")
+        .join(budget.entries.to_string());
+    fs::create_dir_all(&unpacked).map_err(failed)?;
+    let packed = fs::File::open(path).map_err(failed)?;
+    let left = UNPACKED_BYTES_MAX - budget.bytes;
+    let mut archive =
+        tar::Archive::new(flate2::read::MultiGzDecoder::new(packed).take(left.saturating_add(1)));
+    let mut entries = budget.entries;
+    for entry in archive.entries().map_err(failed)? {
+        let mut entry = entry.map_err(failed)?;
+        entries += 1;
+        if entries > UNPACKED_ENTRIES_MAX {
+            return Err(format!("{what}: too many entries to unpack"));
+        }
+        let kind = entry.header().entry_type();
+        if !(kind.is_file() || kind.is_dir()) {
+            return Err(format!("{what}: holds more than files and folders"));
+        }
+        if !entry.unpack_in(&unpacked).map_err(failed)? {
+            return Err(format!("{what}: a path outside the package"));
+        }
+    }
+    let mut rest = archive.into_inner();
+    let mut buffer = [0; 8192];
+    loop {
+        let n = rest.read(&mut buffer).map_err(failed)?;
+        if n == 0 {
+            break;
+        }
+        if buffer[..n].iter().any(|b| *b != 0) {
+            return Err(format!("{what}: data after its files"));
+        }
+    }
+    if rest.limit() == 0 {
+        return Err(format!("{what}: too large to unpack"));
+    }
+    Ok(unpacked)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn scan_tree(
     root: &Path,
@@ -958,7 +1041,22 @@ fn scan_tree(
                 .take(HEAD)
                 .read_to_end(&mut head)
                 .map_err(|e| format!("{what}: {e}"))?;
-            if let Some(kind) = container(&head) {
+            let kind = container(&head);
+            if kind == Some("gzip") && carried_package(root, &path) {
+                let unpacked = unpack_package(root, &path, &what, budget)?;
+                scan_tree(
+                    &unpacked,
+                    &unpacked,
+                    (Path::new(""), app.1),
+                    &what,
+                    depth + 1,
+                    budget,
+                    receipt,
+                    allowed_updater_key,
+                )?;
+                continue;
+            }
+            if let Some(kind) = kind {
                 return Err(format!(
                     "{what}: compressed or archive file ({kind}) cannot be checked"
                 ));
@@ -972,7 +1070,15 @@ fn scan_tree(
             }
             check_json(
                 &path,
-                name.ends_with(".json"),
+                if app.0 == Path::new("") && path == root.join(MANIFEST) {
+                    Json::Manifest
+                } else if name == "index.json" && in_carried(root, &path) {
+                    Json::Index
+                } else if name.ends_with(".json") {
+                    Json::Named
+                } else {
+                    Json::Unnamed
+                },
                 first,
                 meta.len(),
                 &what,
@@ -1109,14 +1215,55 @@ fn container(head: &[u8]) -> Option<&'static str> {
     None
 }
 
+const MANIFEST: &str = "pluxy-extension.json";
+
+#[derive(Clone, Copy, PartialEq)]
+enum Json {
+    Manifest,
+    Index,
+    Named,
+    Unnamed,
+}
+
+fn names_to_values(index: &mut Value) {
+    if let Some(Value::Object(packages)) = index.get_mut("packages").map(Value::take) {
+        index["packages"] = packages
+            .into_iter()
+            .map(|(name, package)| {
+                if name.to_ascii_lowercase().contains("test") {
+                    serde_json::json!({ name: package })
+                } else {
+                    package
+                }
+            })
+            .collect();
+    }
+}
+
+fn drop_declared_secrets(manifest: &mut Value) {
+    let operations = manifest
+        .pointer_mut("/app/operations")
+        .and_then(Value::as_array_mut);
+    for operation in operations.into_iter().flatten() {
+        let declared = operation
+            .get("secrets")
+            .and_then(Value::as_object)
+            .is_some_and(|s| s.values().all(|v| v == "value" || v == "reference"));
+        if let (true, Some(o)) = (declared, operation.as_object_mut()) {
+            o.remove("secrets");
+        }
+    }
+}
+
 fn check_json(
     path: &Path,
-    named: bool,
+    kind: Json,
     first: Option<u8>,
     len: u64,
     what: &str,
     allowed_updater_key: Option<&[u8]>,
 ) -> Result<(), String> {
+    let named = kind != Json::Unnamed;
     if !named && first != Some(b'{') {
         return Ok(());
     }
@@ -1124,7 +1271,7 @@ fn check_json(
         return Err(format!("{what}: JSON too large to check"));
     }
     let bytes = fs::read(path).map_err(|e| format!("{what}: {e}"))?;
-    let value: Value = match serde_json::from_slice(&bytes) {
+    let mut value: Value = match serde_json::from_slice(&bytes) {
         Ok(value) => value,
         Err(_) if named => return Err(format!("{what}: invalid JSON")),
         Err(_) => {
@@ -1139,6 +1286,11 @@ fn check_json(
             return Err(format!("{what}: updater key or signature in artifact"));
         }
         return Ok(());
+    }
+    match kind {
+        Json::Manifest => drop_declared_secrets(&mut value),
+        Json::Index => names_to_values(&mut value),
+        Json::Named | Json::Unnamed => {}
     }
     reject_test(&value).map_err(|e| format!("{what}: {e}"))
 }
@@ -1285,5 +1437,17 @@ mod tests {
                 assert!(err.contains("test build marker/identity"), "{err}");
             }
         }
+    }
+
+    #[test]
+    fn the_packages_an_app_carries_are_plain_files_and_no_test_ones() {
+        let dir = std::env::temp_dir().join(format!("carried-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(dir.join("packs")).unwrap();
+        fs::write(dir.join("packs/pluxy-secret-guard-0.1.0.tar.gz"), "x").unwrap();
+        assert_eq!(scan_carried(&dir), Ok(()));
+        fs::write(dir.join("packs/thing-test.tar.gz"), "x").unwrap();
+        assert!(scan_carried(&dir).is_err());
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

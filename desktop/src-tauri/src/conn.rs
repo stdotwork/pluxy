@@ -270,6 +270,8 @@ pub struct View {
     pub remembered: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub keyring_pending: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub starting: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub key_file: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -310,6 +312,7 @@ impl PartialEq for View {
             local_key,
             remembered,
             keyring_pending,
+            starting,
             key_file,
             key_refused,
             key_save_failed,
@@ -333,6 +336,7 @@ impl PartialEq for View {
                 local_key,
                 remembered,
                 keyring_pending,
+                starting,
                 key_file,
                 key_refused,
                 key_save_failed,
@@ -352,6 +356,7 @@ impl PartialEq for View {
                 &other.local_key,
                 &other.remembered,
                 &other.keyring_pending,
+                &other.starting,
                 &other.key_file,
                 &other.key_refused,
                 &other.key_save_failed,
@@ -637,6 +642,7 @@ pub struct Connection {
     notices: Vec<String>,
     file_key_reason: Option<FileKeyReason>,
     keyring_pending: bool,
+    starting: bool,
     home_config: Option<PathBuf>,
     home: Option<Home>,
     shows_home: bool,
@@ -1279,19 +1285,12 @@ impl Connection {
         service: Runner,
         keyring: Keys,
     ) -> Connection {
-        let mut c = Self::open_waiting_for_keyring(
-            dirs,
-            on_core_exit,
-            start_core,
-            bundled,
-            service,
-            keyring,
-        );
-        c.settle_keyring_at_start();
+        let mut c = Self::open_unsettled(dirs, on_core_exit, start_core, bundled, service, keyring);
+        c.settle_at_start();
         c
     }
 
-    pub fn open_waiting_for_keyring(
+    pub fn open_unsettled(
         dirs: Dirs,
         on_core_exit: Option<OnExit>,
         start_core: bool,
@@ -1330,6 +1329,7 @@ impl Connection {
             notices: Vec::new(),
             file_key_reason: None,
             keyring_pending: false,
+            starting: false,
             #[cfg(not(test))]
             home_config: crate::local_core::home_config(std::env::consts::OS, |name| {
                 std::env::var(name).ok()
@@ -1348,10 +1348,10 @@ impl Connection {
             if c.kept_key_waits() {
                 return c;
             }
-            if start_core || c.settings.mode != Some(Mode::Managed) {
-                c.connect();
-            } else {
-                c.join_background();
+            match (c.settings.mode, start_core) {
+                (Some(Mode::Managed), true) => c.starting = true,
+                (Some(Mode::Managed), false) => c.join_background(),
+                _ => c.connect(),
             }
         }
         c
@@ -1361,20 +1361,24 @@ impl Connection {
         self.settings.keyring_account().is_some() && self.settings.keeps_key()
     }
 
-    pub fn settle_keyring_at_start(&mut self) {
-        if !std::mem::take(&mut self.keyring_pending) {
-            return;
-        }
-        if self.kept_key_waits() && self.key.is_none() {
+    pub fn settle_at_start(&mut self) {
+        let keyring = std::mem::take(&mut self.keyring_pending);
+        let starting = std::mem::take(&mut self.starting);
+        if keyring && self.kept_key_waits() && self.key.is_none() {
             self.move_file_key_to_keyring();
             self.connect();
-        } else {
+            return;
+        }
+        if keyring {
             self.retry_keyring_removals();
+        }
+        if starting {
+            self.connect();
         }
     }
 
-    pub fn keyring_pending(&self) -> bool {
-        self.keyring_pending
+    pub fn unsettled(&self) -> bool {
+        self.keyring_pending || self.starting
     }
 
     fn join_background(&mut self) {
@@ -1705,6 +1709,7 @@ impl Connection {
             notices: Vec::new(),
             file_key_reason: self.file_key_reason.clone(),
             keyring_pending: self.keyring_pending,
+            starting: self.starting,
             home_config: self.home_config.clone(),
             home: self.home.clone(),
             shows_home: self.shows_home,
@@ -3634,6 +3639,7 @@ impl Connection {
             local_key: self.holds_local_key(),
             remembered: self.settings.keeps_key(),
             keyring_pending: self.keyring_pending,
+            starting: self.starting,
             key_file: self
                 .settings
                 .key
@@ -3680,6 +3686,7 @@ impl Connection {
             local_key: false,
             remembered: kept.is_some_and(HomeSettings::keeps_key),
             keyring_pending: self.keyring_pending,
+            starting: self.starting,
             key_file: kept
                 .and_then(|h| h.key.as_ref())
                 .map(|_| self.dirs.settings().display().to_string()),
@@ -6767,7 +6774,7 @@ mod tests {
             loads: AtomicU64::new(0),
             gate: Mutex::new(gate),
         });
-        let c = Connection::open_waiting_for_keyring(
+        let c = Connection::open_unsettled(
             dirs.clone(),
             None,
             true,
@@ -6784,7 +6791,7 @@ mod tests {
         );
         let settling = {
             let shared = Arc::clone(&shared);
-            std::thread::spawn(move || shared.long(Connection::settle_keyring_at_start).map(|_| ()))
+            std::thread::spawn(move || shared.long(Connection::settle_at_start).map(|_| ()))
         };
         for _ in 0..500 {
             if keyring.loads.load(Ordering::SeqCst) > 0 {
@@ -6820,7 +6827,7 @@ mod tests {
         .unwrap();
         let keyring = crate::kept_key::MemoryKeyring::shared();
         keyring.store_key(&format!("local:{base}"), &key).unwrap();
-        let mut c = Connection::open_waiting_for_keyring(
+        let mut c = Connection::open_unsettled(
             dirs.clone(),
             None,
             true,
@@ -6830,7 +6837,7 @@ mod tests {
         );
         assert!(c.view().keyring_pending);
         c.change(local(&base)).unwrap();
-        c.settle_keyring_at_start();
+        c.settle_at_start();
         let v = c.view();
         assert!(
             !v.keyring_pending && v.signed_in && v.remembered && v.error.is_none(),
@@ -6858,7 +6865,7 @@ mod tests {
         keyring.refuse_with(Some(KeyringRefusal::Locked(
             "the keyring's unlock prompt was closed".into(),
         )));
-        let mut c = Connection::open_waiting_for_keyring(
+        let mut c = Connection::open_unsettled(
             dirs.clone(),
             None,
             true,
@@ -6867,7 +6874,7 @@ mod tests {
             keyring.clone(),
         );
         assert!(c.view().keyring_pending);
-        c.settle_keyring_at_start();
+        c.settle_at_start();
         let v = c.view();
         assert!(!v.keyring_pending && !v.signed_in && v.remembered, "{v:?}");
         assert_eq!(
@@ -6884,7 +6891,7 @@ mod tests {
         }
         .save(&dirs.settings())
         .unwrap();
-        let mut c = Connection::open_waiting_for_keyring(
+        let mut c = Connection::open_unsettled(
             dirs.clone(),
             None,
             true,
@@ -6894,6 +6901,31 @@ mod tests {
         );
         let v = c.view();
         assert!(!v.keyring_pending && v.target.is_some(), "{v:?}");
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_pluxy_the_app_runs_is_started_only_once_the_window_can_open() {
+        let (dir, dirs) = keyring_dirs("starts-after-window");
+        Settings {
+            mode: Some(Mode::Managed),
+            ..Settings::default()
+        }
+        .save(&dirs.settings())
+        .unwrap();
+        let mut c = Connection::open_unsettled(
+            dirs.clone(),
+            None,
+            true,
+            None,
+            background::runner(),
+            Arc::new(crate::kept_key::MemoryKeyring::default()),
+        );
+        let v = c.view();
+        assert!(v.starting && v.error.is_none() && c.unsettled(), "{v:?}");
+        c.settle_at_start();
+        let v = c.view();
+        assert!(!v.starting && !c.unsettled(), "{v:?}");
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -7494,7 +7526,7 @@ mod tests {
         let keyring = crate::kept_key::MemoryKeyring::shared();
         keyring.store_key(account, "newer").unwrap();
         let mut c = open_keyring(&dirs, &keyring);
-        c.settle_keyring_at_start();
+        c.settle_at_start();
         drop(c);
         assert_eq!(keyring.entry_for(account), Some("newer".into()));
         assert!(removals(&dirs).is_empty());

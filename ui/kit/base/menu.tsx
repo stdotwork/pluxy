@@ -130,15 +130,9 @@ export function MenuButton(props: {
           openAt(e.key === "ArrowUp" ? "last" : "first");
         }}
       >
-        {props.text ? (
-          <>
-            {props.icon && <Icon name={props.icon} size={14} />}
-            <span class="b-button-text">{props.text}</span>
-            {!props.icon && <Icon name="chevronDown" size={12} />}
-          </>
-        ) : (
-          <Icon name={props.icon ?? "more"} size={16} />
-        )}
+        {(props.icon || !props.text) && <Icon name={props.icon ?? "more"} size={props.text ? 14 : 16} />}
+        {props.text && <span class="b-button-text">{props.text}</span>}
+        {props.text && !props.icon && !props.busy && <Icon name="chevronDown" size={12} />}
         {props.busy && <span class="b-button-spinner" aria-hidden="true" />}
       </button>
       {open && (

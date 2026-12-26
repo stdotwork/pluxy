@@ -8,6 +8,7 @@ pub(crate) const MAX_TOOLTIP: usize = 127;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Live {
     pub needs_you: Option<u64>,
+    pub asking: Option<String>,
     pub pools: Vec<String>,
     pub pieces: Vec<String>,
 }
@@ -16,6 +17,9 @@ impl Live {
     pub(crate) fn read(glance: Option<&Value>, pieces: Option<&Value>) -> Live {
         Live {
             needs_you: glance.and_then(|g| g.get("needs_you")?.as_u64()),
+            asking: glance
+                .and_then(|g| g.get("link_requests")?.as_array())
+                .and_then(|a| asking_line(a)),
             pools: glance
                 .and_then(|g| g.get("pools")?.as_array())
                 .into_iter()
@@ -34,7 +38,8 @@ impl Live {
     }
 
     pub(crate) fn needs_line(&self) -> Option<String> {
-        self.needs_you.map(|n| match n {
+        let quiet = self.needs_you == Some(0) && self.asking.is_some();
+        self.needs_you.filter(|_| !quiet).map(|n| match n {
             0 => "Nothing needs you".into(),
             1 => "1 account needs you".into(),
             n => format!("{n} accounts need you"),
@@ -44,6 +49,7 @@ impl Live {
     pub(crate) fn lines(&self) -> Vec<String> {
         self.needs_line()
             .into_iter()
+            .chain(self.asking.clone())
             .chain(self.pools.iter().cloned())
             .chain(self.pieces.iter().cloned())
             .collect()
@@ -62,6 +68,18 @@ fn one_line(s: &str) -> String {
     let mut cut: String = s.chars().take(MAX_LINE - 1).collect();
     cut.push('…');
     cut
+}
+
+fn asking_line(requests: &[Value]) -> Option<String> {
+    match requests {
+        [] => None,
+        [one] => {
+            let name = one.get("name").and_then(Value::as_str).map(str::trim);
+            let name = name.filter(|n| !n.is_empty()).unwrap_or("A computer");
+            Some(one_line(&format!("{name} wants to link")))
+        }
+        many => Some(format!("{} computers want to link", many.len())),
+    }
 }
 
 fn pool_line(pool: &Value) -> Option<String> {
@@ -107,6 +125,7 @@ fn piece_line(piece: &Value) -> Option<String> {
 pub(crate) fn tooltip(status: &str, live: &Live) -> String {
     let mut lines = vec![status.to_string()];
     lines.extend(live.needs_line().filter(|_| live.needs_you != Some(0)));
+    lines.extend(live.asking.clone());
     lines.extend(live.pools.iter().cloned());
     let mut text = String::new();
     for line in lines {

@@ -589,6 +589,96 @@ fn release_config_checks_inside_appimages() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+#[cfg(target_os = "linux")]
+fn package(files: &[(&str, &[u8])]) -> Vec<u8> {
+    let mut tar = tar::Builder::new(Vec::new());
+    for (name, bytes) in files {
+        let mut header = tar::Header::new_gnu();
+        header.set_size(bytes.len() as u64);
+        header.set_mode(0o644);
+        tar.append_data(&mut header, name, *bytes).unwrap();
+    }
+    tar.into_inner().unwrap()
+}
+
+#[test]
+#[cfg(target_os = "linux")]
+fn release_config_checks_inside_the_packages_an_appimage_carries() {
+    let Some(t) = Images::new() else { return };
+    let mut wrong = Vec::new();
+    let mut case = |name: &str, path: &str, bytes: &[u8], reason| {
+        let result = t.check(&[(path, Entry::File(bytes))], b"runtime", 2);
+        expect(&mut wrong, name, result, reason);
+    };
+    let tool = "usr/lib/pluxy/app-tools/pluxy-a-1.0.0-linux-amd64.tar.gz";
+    let provider = "usr/lib/pluxy/core/bundled/pluxy-b-1.0.0-linux-amd64.tar.gz";
+    let clean = package(&[("pluxy-extension.json", b"{}"), ("bin/tool", b"program")]);
+    case("a clean tool", tool, &gzip(&clean), None);
+    case("a clean provider", provider, &gzip(&clean), None);
+    let declares = |kind: &str| {
+        let manifest = json!({"app": {"operations": [{"secrets": {"key": kind}}]}});
+        gzip(&package(&[(
+            "pluxy-extension.json",
+            manifest.to_string().as_bytes(),
+        )]))
+    };
+    case("a tool that asks for a key", tool, &declares("value"), None);
+    case(
+        "a manifest that holds a secret",
+        tool,
+        &declares("hunter2"),
+        Some("test/private/key input"),
+    );
+    let index = "usr/lib/pluxy/core/bundled/index.json";
+    case(
+        "a list naming Secret guard",
+        index,
+        br#"{"packages":{"pluxy/secret-guard":{"title":"Secret guard"}}}"#,
+        None,
+    );
+    case(
+        "a list naming a test package",
+        index,
+        br#"{"packages":{"test/probe":{}}}"#,
+        Some("test/private/key input"),
+    );
+    case(
+        "a list holding a private key",
+        index,
+        br#"{"packages":{"pluxy/a":{"private_key":"x"}}}"#,
+        Some("test/private/key input"),
+    );
+    let marked = package(&[("bin/tool", b"..PLUXY_TEST_BUILD_DO_NOT_RELEASE..")]);
+    case(
+        "a marked program",
+        tool,
+        &gzip(&marked),
+        Some("app-tools/pluxy-a-1.0.0-linux-amd64.tar.gz!bin/tool: test build marker/identity"),
+    );
+    let nested = package(&[("inner.tar.gz", &gzip(&marked))]);
+    case(
+        "an archive in a package",
+        provider,
+        &gzip(&nested),
+        Some("inner.tar.gz: compressed or archive file (gzip) cannot be checked"),
+    );
+    let mut trailing = clean.clone();
+    trailing.extend_from_slice(b"..PLUXY_TEST_BUILD_DO_NOT_RELEASE..");
+    case(
+        "data after the files",
+        tool,
+        &gzip(&trailing),
+        Some("data after its files"),
+    );
+    case(
+        "a package anywhere else",
+        "usr/lib/other/pluxy-a-1.0.0-linux-amd64.tar.gz",
+        &gzip(&clean),
+        Some("cannot be checked"),
+    );
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
 #[test]
 #[cfg(target_os = "linux")]
 fn release_config_refuses_unsupported_artifact_formats() {

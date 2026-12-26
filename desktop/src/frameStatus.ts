@@ -90,6 +90,7 @@ export function connectionStatus(c: Connection, p: Privacy = privacyMasks(false)
   const address = p.text(c.target ?? c.url, [c.home]);
   if (c.keyring_pending)
     return { state: "unknown", word: "Waiting for the keyring", where: at, address, href: OPEN };
+  if (c.starting) return { state: "unknown", word: "Starting", where: at, address, href: OPEN };
   if (c.other_core) return { state: "down", word: "Different pluxy", where: at, address, href: OPEN };
   if (c.target && c.signed_in)
     return c.mode === "managed"

@@ -1,5 +1,3 @@
-#[cfg(any(target_os = "linux", windows, target_os = "macos"))]
-use crate::confirmation;
 use crate::conn::{Mode, View};
 #[cfg(native_stack)]
 use crate::launcher;
@@ -7,7 +5,7 @@ use crate::launcher;
 use crate::native_test;
 use crate::panel::{self, Panel};
 use crate::tray_lines::{self, Live};
-use crate::{long_conn, open_window, quit, App, DISPLAY_NAME, MAIN};
+use crate::{long_conn, open_window, open_window_at, quit, App, DISPLAY_NAME, MAIN};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::Mutex;
@@ -25,6 +23,7 @@ const LIVE_WITHIN: Duration = Duration::from_secs(10);
 pub(crate) struct Tray {
     status: Mutex<Option<MenuItem<Wry>>>,
     core_actions: Mutex<Vec<MenuItem<Wry>>>,
+    core_group: Mutex<CoreGroup>,
     quit_item: Mutex<Option<MenuItem<Wry>>>,
     menu: Mutex<Option<Menu<Wry>>>,
     live_items: Mutex<Vec<MenuItem<Wry>>>,
@@ -35,6 +34,12 @@ pub(crate) struct Tray {
     shown: Mutex<Shown>,
     busy: AtomicBool,
     built: AtomicBool,
+}
+
+#[derive(Default)]
+struct CoreGroup {
+    line: Option<PredefinedMenuItem<Wry>>,
+    shown: bool,
 }
 
 fn icon(panel: Panel) -> Image<'static> {
@@ -53,6 +58,9 @@ impl Tray {
 fn status_text(v: &View) -> String {
     if v.keyring_pending {
         return "pluxy: Waiting for the keyring".into();
+    }
+    if v.starting {
+        return "pluxy: Starting…".into();
     }
     match (v.mode, &v.target, &v.core) {
         (Some(Mode::Managed), Some(t), Some(c)) if c.state == "running" => {
@@ -146,7 +154,13 @@ pub(crate) fn show(app: &AppHandle, v: View) {
     });
 }
 
-fn read_live(app: &AppHandle) -> Live {
+#[derive(Default)]
+struct Told {
+    #[cfg(target_os = "linux")]
+    seen: crate::alerts::Seen,
+}
+
+fn read_live(app: &AppHandle, told: &mut Told) -> Live {
     let caller = app.state::<App>().conn.grab().caller();
     if !caller.signed_in() {
         return Live::default();
@@ -155,15 +169,54 @@ fn read_live(app: &AppHandle) -> Live {
         let r = caller.call_within("GET", path, LIVE_WITHIN);
         (r.status == 200).then_some(r.body).flatten()
     };
-    Live::read(body("/glance").as_ref(), body("/pieces?slot=tray").as_ref())
+    let glance = body("/glance");
+    #[cfg(target_os = "linux")]
+    if let Some(glance) = &glance {
+        told.tell(app, glance, body);
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = told;
+    Live::read(glance.as_ref(), body("/pieces?slot=tray").as_ref())
+}
+
+#[cfg(target_os = "linux")]
+impl Told {
+    fn tell(
+        &mut self,
+        app: &AppHandle,
+        glance: &serde_json::Value,
+        body: impl Fn(&str) -> Option<serde_json::Value>,
+    ) {
+        let st = app.state::<App>();
+        let core = st.conn.read().connection.unwrap_or_default();
+        let nobody_needs = glance.get("needs_you").and_then(serde_json::Value::as_u64) == Some(0);
+        let accounts = if nobody_needs {
+            Some(serde_json::json!({ "accounts": [] }))
+        } else {
+            body("/accounts")
+        };
+        let alerts = self.seen.read(
+            &crate::alerts::Reading {
+                core: &core,
+                glance,
+                accounts: accounts.as_ref(),
+                outages: body("/outages").as_ref(),
+            },
+            crate::notify::clock,
+        );
+        if !alerts.is_empty() && st.window.lock().unwrap().prefs.notifications {
+            crate::notify::tell(app, alerts);
+        }
+    }
 }
 
 fn follow_live(app: AppHandle, wake: mpsc::Receiver<()>) {
+    let mut told = Told::default();
     loop {
         if app.state::<App>().quitting.load(Ordering::SeqCst) {
             return;
         }
-        let live = read_live(&app);
+        let live = read_live(&app, &mut told);
         crate::follow_other_core(&app);
         let st = app.state::<App>();
         let changed = std::mem::replace(&mut *st.tray.live.lock().unwrap(), live.clone()) != live;
@@ -209,9 +262,12 @@ fn place_live(app: &AppHandle, live: &Live) -> bool {
         let _ = menu.remove(&item);
     }
     let needs = live.needs_line().as_deref().map(menu_text);
+    let asking = live.asking.as_deref().map(menu_text);
     for (at, line) in lines.iter().enumerate() {
         let (id, acts) = if at == 0 && needs.as_ref() == Some(line) {
             ("needs".to_string(), live.needs_you.unwrap_or(0) > 0)
+        } else if asking.as_ref() == Some(line) {
+            ("asking".to_string(), true)
         } else {
             (format!("live:{at}"), false)
         };
@@ -222,6 +278,32 @@ fn place_live(app: &AppHandle, live: &Live) -> bool {
         }
     }
     true
+}
+
+fn place_core_group(app: &AppHandle, wanted: bool) {
+    let st = app.state::<App>();
+    let mut group = st.tray.core_group.lock().unwrap();
+    if group.shown == wanted {
+        return;
+    }
+    let menu = st.tray.menu.lock().unwrap();
+    let (Some(menu), Some(line)) = (menu.as_ref(), group.line.as_ref()) else {
+        return;
+    };
+    let actions = st.tray.core_actions.lock().unwrap();
+    if wanted {
+        let before_quit = menu.items().map_or(0, |i| i.len().saturating_sub(2));
+        let _ = menu.insert(line, before_quit);
+        for (at, item) in actions.iter().enumerate() {
+            let _ = menu.insert(item, before_quit + 1 + at);
+        }
+    } else {
+        for item in actions.iter() {
+            let _ = menu.remove(item);
+        }
+        let _ = menu.remove(line);
+    }
+    group.shown = wanted;
 }
 
 fn place_tooltip(app: &AppHandle, text: String) -> bool {
@@ -262,6 +344,7 @@ fn apply(app: &AppHandle, shown: &Shown) {
             serde_json::json!({ "tooltip": tooltip, "lines": live.lines() }),
         );
     }
+    place_core_group(app, v.mode == Some(Mode::Managed));
     if let Some(item) = st.tray.status.lock().unwrap().as_ref() {
         let _ = item.set_text(text);
     }
@@ -332,9 +415,7 @@ fn refused(action: &str, mode: Option<Mode>, reason: &str) {
 }
 
 pub(crate) fn item_acts(id: &str, quitting: bool) -> bool {
-    !quitting
-        || !(matches!(id, "open" | "needs" | "quit" | "launch-settings")
-            || id.starts_with("launch:"))
+    !quitting || !(matches!(id, "open" | "needs" | "asking" | "quit") || id.starts_with("launch:"))
 }
 
 pub(crate) fn usable(app: &AppHandle) -> Result<(), String> {
@@ -430,14 +511,11 @@ fn try_build(app: &AppHandle, panel: Panel) -> tauri::Result<()> {
     )?;
     let quit_item =
         MenuItem::with_id(app, "quit", quit_text(&View::default()), true, None::<&str>)?;
-    let access = MenuItem::with_id(
-        app,
-        "launch-settings",
-        "Remembered launches…",
-        cfg!(any(target_os = "linux", windows, target_os = "macos")),
-        None::<&str>,
-    )?;
-    let sep = PredefinedMenuItem::separator(app)?;
+    let [above_open, above_core, above_quit] = [
+        PredefinedMenuItem::separator(app)?,
+        PredefinedMenuItem::separator(app)?,
+        PredefinedMenuItem::separator(app)?,
+    ];
     #[cfg(native_stack)]
     let launches = launcher::tray_menu(app)?;
     let [start, stop, restart] = [0, 1, 2].map(|i| {
@@ -450,14 +528,9 @@ fn try_build(app: &AppHandle, panel: Panel) -> tauri::Result<()> {
         )
     });
     let (start, stop, restart) = (start?, stop?, restart?);
-    let menu = Menu::with_items(
-        app,
-        &[
-            &status, &start, &stop, &restart, &sep, &open, &access, &quit_item,
-        ],
-    )?;
+    let menu = Menu::with_items(app, &[&status, &above_open, &open, &above_quit, &quit_item])?;
     #[cfg(native_stack)]
-    menu.insert(&launches, 6)?;
+    menu.insert(&launches, 3)?;
     let tray = TrayIconBuilder::with_id(TRAY_ID).tooltip(DISPLAY_NAME);
     #[cfg(target_os = "linux")]
     let tray = tray.title(DISPLAY_NAME);
@@ -487,6 +560,10 @@ fn try_build(app: &AppHandle, panel: Panel) -> tauri::Result<()> {
     tray.build(app)?;
     let st = app.state::<App>();
     *st.tray.menu.lock().unwrap() = Some(menu);
+    *st.tray.core_group.lock().unwrap() = CoreGroup {
+        line: Some(above_core),
+        shown: false,
+    };
     *st.tray.status.lock().unwrap() = Some(status);
     *st.tray.core_actions.lock().unwrap() = vec![start, stop, restart];
     *st.tray.quit_item.lock().unwrap() = Some(quit_item);
@@ -501,15 +578,17 @@ pub(crate) fn menu_event(app: &AppHandle, id: &str) {
 
 fn menu(app: &AppHandle, id: &str) {
     match id {
-        "open" | "needs" => {
+        "open" => {
             let _ = open_window(app);
+        }
+        "needs" => {
+            let _ = open_window_at(app, "#/accounts");
+        }
+        "asking" => {
+            let _ = open_window_at(app, "#/devices");
         }
         "core-start" | "core-stop" | "core-restart" => core_action(app, id),
         "quit" => quit(app),
-        #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
-        "launch-settings" => {
-            let _ = confirmation::settings(app);
-        }
         #[cfg(native_stack)]
         id if id.starts_with("launch:") => launcher::tray_start(app, id),
         _ => {}

@@ -165,7 +165,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
   useEffect(() => {
     const refresh = () => connectionGet().then(refreshed, () => {});
     const off = listen("pluxy-connection", refresh);
-    if (props.initial.keyring_pending) off.then(refresh, refresh);
+    if (props.initial.keyring_pending || props.initial.starting) off.then(refresh, refresh);
     return () => {
       off.then(
         (f) => f(),

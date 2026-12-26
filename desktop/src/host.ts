@@ -15,6 +15,7 @@ export interface Connection {
   local_key?: boolean;
   remembered: boolean;
   keyring_pending?: boolean;
+  starting?: boolean;
   key_file?: string;
   key_refused?: string;
   key_save_failed?: string;
@@ -121,7 +122,8 @@ export function sameCore(a: Connection, b: Connection): boolean {
     a.connection === b.connection &&
     Boolean(a.other_core) === Boolean(b.other_core) &&
     a.signed_in === b.signed_in &&
-    Boolean(a.keyring_pending) === Boolean(b.keyring_pending)
+    Boolean(a.keyring_pending) === Boolean(b.keyring_pending) &&
+    Boolean(a.starting) === Boolean(b.starting)
   );
 }
 
@@ -293,8 +295,9 @@ export function appHost(
 
 export const privacyGet = () => invoke<boolean>("privacy_get");
 export const privacySet = (on: boolean) => invoke<boolean>("privacy_set", { on });
-export const appearanceSet = (dark: boolean, followsSystem: boolean) =>
-  invoke<void>("appearance_set", { dark, followsSystem });
+export type Rgb = [number, number, number];
+export const appearanceSet = (dark: boolean, followsSystem: boolean, page: Rgb) =>
+  invoke<void>("appearance_set", { dark, followsSystem, page });
 
 export interface StartupPreferences {
   autostart_enabled: boolean;
@@ -343,10 +346,12 @@ export interface WindowPreferences {
   close_behavior: CloseBehavior;
   tray: boolean;
   ask_without_tray: boolean;
+  notifications?: boolean;
 }
 export const windowGet = () => invoke<WindowPreferences>("window_get");
 export const windowSet = (closeBehavior: CloseBehavior) =>
   invoke<WindowPreferences>("window_set", { closeBehavior });
+export const notificationsSet = (on: boolean) => invoke<WindowPreferences>("notifications_set", { on });
 export type ClosePromptKind = "ask" | "no-tray";
 export const windowClose = (
   action: Exclude<CloseBehavior, "ask">,
