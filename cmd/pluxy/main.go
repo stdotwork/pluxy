@@ -60,7 +60,7 @@ func main() {
 	case args[0] == "mcp":
 		os.Exit(runMCP(args[1:], os.Stdin, os.Stdout, os.Stderr, os.Getenv))
 	case args[0] == completeWord:
-		os.Exit(runComplete(args[1:], os.Stdout))
+		os.Exit(runComplete(args[1:], os.Stdout, os.Getenv))
 	default:
 		os.Exit(runCLI(args, os.Stdout, os.Stderr, os.Getenv))
 	}

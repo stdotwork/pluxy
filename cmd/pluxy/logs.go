@@ -215,30 +215,3 @@ func (e *escapeWriter) flush() error {
 }
 
 const usageImportBatch = 500
-
-func runLogLines(x *invocation) error {
-	if x.opts.limit < 0 {
-		return usageError{"--limit must be 0 or greater (0 uses core's default of 1000)"}
-	}
-	q := url.Values{}
-	if x.opts.after != "" {
-		q.Set("after", x.opts.after)
-	}
-	if x.opts.limit > 0 {
-		q.Set("limit", strconv.Itoa(x.opts.limit))
-	}
-	var l management.LogLines
-	return x.call(http.MethodGet, "/logs", q, nil, &l, func() {
-		if !stdoutIsTerminal(x.stdout) {
-			for _, line := range l.Lines {
-				x.printf("%s\n", line)
-			}
-			return
-		}
-		w := &escapeWriter{w: x.stdout}
-		for _, line := range l.Lines {
-			fmt.Fprintf(w, "%s\n", line)
-		}
-		_ = w.flush()
-	})
-}

@@ -257,6 +257,9 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 		if err != nil && cmd.startsCore && !urlGiven && (errors.As(err, new(noConfigError)) || t.notStarted) {
 			notRunning, err = err, nil
 		}
+		if err != nil && cmd.offline && !urlGiven && !errors.As(err, new(usageError)) {
+			notRunning, err = err, nil
+		}
 	}
 	if *verbose && err == nil && notRunning == nil && !cmd.local {
 		if *jsonOut {

@@ -393,8 +393,8 @@ func TestCompletionOffersCommandsAndFlags(t *testing.T) {
 			}
 		}
 	}
-	if got := completions("pluxy logs"); slices.Contains(got, "logs") {
-		t.Errorf("a hidden alias is offered: %v", got)
+	if got := completions("pluxy log"); !slices.Equal(got, []string{"log", "logs"}) {
+		t.Errorf("completions of log = %v", got)
 	}
 	for _, shell := range shells {
 		var out, errOut bytes.Buffer

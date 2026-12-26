@@ -107,7 +107,7 @@ func (o *overview) requestLines(r management.RequestsReply, width int) []line {
 	if o.recent != nil && len(o.recent.Events) > 0 {
 		out = append(append(out, nil), o.eventLines(o.recent.Events, width)...)
 		out = append(out, nil)
-		out = append(out, hint("More: ", "pluxy usage events").wrap(width)...)
+		out = append(out, hint("More: ", "pluxy history").say(quiet, "   What happened to one: ").say(accent, "pluxy why <number>").wrap(width)...)
 	}
 	return out
 }
@@ -133,7 +133,7 @@ func (o *overview) pastRequests(r management.UsageEventsReply, width int) []line
 	events := slices.Clone(r.Events)
 	slices.SortStableFunc(events, func(a, b usage.Event) int { return cmp.Compare(a.Seq, b.Seq) })
 	out := append(o.eventLines(events, width), nil)
-	return append(out, hint("Everything about each: ", "pluxy usage events --json").wrap(width)...)
+	return append(out, hint("What happened to one, and why: ", "pluxy why <number>").wrap(width)...)
 }
 
 var groupTitles = map[string]string{"account": "Account", "key": "Key", "provider": "Provider", "device": "Computer", "model": "Model"}

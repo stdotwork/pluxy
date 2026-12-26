@@ -18,6 +18,7 @@ type problem struct {
 	about string
 	safe  bool
 	ask   string
+	looks bool
 }
 
 func (p problem) command() string {

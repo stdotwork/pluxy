@@ -97,6 +97,7 @@ func notRunningHere(w io.Writer, getenv func(string) string, t target) {
 	for _, l := range commandLines([]commandRow{
 		{"pluxy start", "start it in the background"},
 		{"pluxy setup", "start it, and see what is left to set up"},
+		{"pluxy doctor", "find out why it stopped"},
 		{"pluxy serve", "run it in this terminal until Ctrl-C"},
 	}, s.width) {
 		say(l)

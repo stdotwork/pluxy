@@ -111,6 +111,7 @@ var everydayHelp = []everyday{
 	{"Look closer", []commandRow{
 		{"pluxy usage", "requests, tokens and cost"},
 		{"pluxy requests", "what runs now, and the last requests"},
+		{"pluxy why <number>", "what happened to a request, and what to do"},
 		{"pluxy accounts", "every account; pluxy account show <account> for one"},
 		{"pluxy models", "the models you can ask for"},
 		{"pluxy route <model>", "which account a request would go to, and why"},
@@ -125,7 +126,8 @@ var everydayHelp = []everyday{
 	{"Run it", []commandRow{
 		{"pluxy start", "start it in the background; stop and restart too"},
 		{"pluxy update", "get the newest version"},
-		{"pluxy repair", "put right what keeps it from starting"},
+		{"pluxy doctor", "find what is wrong and fix it"},
+		{"pluxy logs", "what pluxy did; -f follows, --problems shows only errors"},
 	}},
 }
 

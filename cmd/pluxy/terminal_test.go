@@ -241,6 +241,7 @@ func TestErrorsOnATerminalSayWhatToRun(t *testing.T) {
 	}{
 		{target{}, noConfigError{"p", "long words"}, "✗ pluxy is not set up on this computer yet\n"},
 		{target{urlFrom: fromConfig, configFrom: fromHome}, &management.UnreachableError{URL: "http://h"}, "✗ pluxy is not running\n  Nothing answers at http://h.\n  → pluxy start  starts it in the background\n"},
+		{target{urlFrom: fromConfig, configFrom: fromHome, notStarted: true}, notFoundError{"no management key"}, "✗ pluxy is not running\n  It has not started on this computer yet.\n  → pluxy start  starts it in the background\n"},
 		{target{}, withNextStep{notFoundError{"no account x"}, "did you mean y?"}, "✗ no account x\n  did you mean y?\n"},
 	} {
 		var got strings.Builder

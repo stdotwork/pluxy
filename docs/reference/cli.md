@@ -14,7 +14,9 @@ guide covers which command.
 | `pluxy account add -h` | One command's usage, examples and flags |
 | `pluxy help --json` | Every built-in command, flag and example as JSON, for scripts and agents |
 
-`pluxy completion <shell>` prints a completion script for `bash`, `zsh`, `fish` or `powershell`.
+`pluxy completion` says how to turn on completion with Tab in your shell: `bash`, `zsh`, `fish` or
+`powershell`. It completes commands and flags and, while pluxy runs, the names of your accounts, coding
+tools, computers, keys, models and settings.
 
 ## Shared flags
 
@@ -90,7 +92,7 @@ changes nothing. On a terminal you can leave the name out and choose from a list
 | Code | Meaning |
 | --- | --- |
 | 0 | Done. |
-| 1 | Failed for a reason not listed here. |
+| 1 | Failed for a reason not listed here, or `pluxy doctor` found something broken. |
 | 2 | The command line is wrong, or core found the request invalid. |
 | 3 | No core answered at the address. |
 | 4 | Core refused the key or the caller. |
@@ -110,6 +112,7 @@ An extension's command exits with a code of its own.
 | `pluxy start` | Start pluxy in the background | [Background service](../user/background-service.md) |
 | `pluxy use`, `pluxy on`, `pluxy off`, `pluxy refresh` | Choose the account that goes first, turn accounts on and off, read what is left now | [Accounts](../user/accounts.md#everyday-changes) |
 | `pluxy panel`, `pluxy open` | Open the web panel in your browser, signed in | [Install](../user/install.md#open-the-web-panel) |
+| `pluxy doctor` | Find what is wrong and offer to fix it | [Background service](../user/background-service.md#when-pluxy-does-not-start) |
 | `pluxy repair` | Put right settings or a taken port that keep pluxy from starting | [Background service](../user/background-service.md#when-pluxy-does-not-start) |
 | `pluxy init`, `pluxy serve` | Write a first config; run core in the foreground | [Configuration](config.md#a-first-config) |
 | `pluxy service`, `pluxy stop`, `pluxy restart` | Keep core running, stop it, restart it | [Background service](../user/background-service.md) |
@@ -122,6 +125,7 @@ An extension's command exits with a code of its own.
 | `pluxy key` | Client, quota and agent keys, and the management key | [What each key reaches](../internals/security.md#keys-and-what-each-reaches) |
 | `pluxy model`, `pluxy route` | What clients can ask for; which account a request would use | [Routing](../user/routing.md) |
 | `pluxy strategy`, `pluxy chain`, `pluxy session`, `pluxy outage` | Strategies, fallback chains, session pins, and what answers while a provider fails | [Routing](../user/routing.md#strategies) |
+| `pluxy why` | What happened to one request, and what to do | [Usage](../user/usage.md#find-a-request) |
 | `pluxy usage`, `pluxy log`, `pluxy events`, `pluxy request` | Totals and past requests, logs, live events, running requests | [Usage](../user/usage.md) |
 | `pluxy ext`, `pluxy notifications`, `pluxy pieces` | Install and manage packages; what they report and show | [Extensions](../user/extensions.md), [writing one](../develop/extensions.md) |
 | `pluxy theme`, `pluxy appearance` | The look of the panel and the app | |

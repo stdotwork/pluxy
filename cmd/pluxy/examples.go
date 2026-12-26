@@ -27,6 +27,16 @@ var commandExamples = map[string][]example{
 		{"codex mcp add pluxy -- pluxy mcp", "the same for Codex"},
 		{"pluxy mcp --url https://home.example:7589", "serve the tools of a core on another computer; the key comes from $PLUXY_MANAGEMENT_KEY"},
 	},
+	"doctor": {
+		{"pluxy doctor", "find what is wrong and offer to fix it"},
+		{"pluxy doctor --yes", "run the safe fixes without asking"},
+		{"pluxy doctor --json", "what it found, for a script; exit 1 while something is broken"},
+	},
+	"why": {
+		{"pluxy why", "the last request that failed, and what to do about it"},
+		{"pluxy why 414", "one request, by the number pluxy history shows"},
+		{"pluxy why claude-sonnet-5-5", "the last request for a model, and why that account answered it"},
+	},
 	"init": {
 		{"pluxy init", "write a first config with a new client key and management key, without starting core"},
 		{"pluxy init -config ./config.json -port 9000", "write the config to this file, with core listening on port 9000"},

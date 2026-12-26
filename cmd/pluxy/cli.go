@@ -32,6 +32,7 @@ type command struct {
 	noCore        bool
 	alone         bool
 	startsCore    bool
+	offline       bool
 	flags         func(fs *flag.FlagSet, o *opts)
 	verbatimAfter int
 	run           func(x *invocation) error
@@ -45,7 +46,7 @@ type opts struct {
 	limit                                          int
 	last                                           optionalInt
 	yes, keepData, all, keep, undo                 bool
-	watch, details                                 bool
+	watch, details, follow, trouble                bool
 	picks                                          stringSliceFlag
 	keyID                                          string
 	id                                             string
@@ -211,12 +212,16 @@ var commands = []command{
 			fs.BoolVar(&o.yes, "yes", false, "rotate without asking")
 		},
 		run: runKeyRotate},
-	{words: "log show", aliases: []string{"logs"}, routes: []string{"GET /logs"}, summary: "lines of core's log files",
+	{words: "log show", aliases: []string{"logs"}, routes: []string{"GET /logs"}, summary: "the last lines of core's log; while pluxy is not running, they are read from its file",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.after, "after", "", "only lines after this time, in `unix-seconds` as a reply's latest-timestamp gives it")
-			fs.IntVar(&o.limit, "limit", 0, "at most this many lines (default: core's, 1000)")
+			fs.IntVar(&o.limit, "limit", 0, "at most this many lines (default: 50 on a terminal, else core's, 1000)")
+			fs.BoolVar(&o.follow, "follow", false, "keep printing new lines until Ctrl-C")
+			fs.BoolVar(&o.follow, "f", false, "the same as --follow")
+			fs.BoolVar(&o.trouble, "problems", false, "only errors and warnings")
 		},
-		run: runLogLines},
+		offline: true,
+		run:     runLogLines},
 	logsErrorsCommand, logsRequestCommand, logsClearCommand,
 	{words: "ext list", routes: []string{"GET /packages", "GET /packages/updates"}, summary: "installed extension packages and their state",
 		run: runExtList},
