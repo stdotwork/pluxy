@@ -971,6 +971,75 @@ func TestSetupPersistenceAndApplyValidation(t *testing.T) {
 	}
 }
 
+func TestSetupWriteFailureKeepsDecisions(t *testing.T) {
+	home := setTestHome(t)
+	path := filepath.Join(t.TempDir(), setupFileName)
+	config := filepath.Join(home, "config.yaml")
+	open := func() *setupManager {
+		m := newSetupManager(path, nil, false)
+		t.Cleanup(m.stop)
+		return m
+	}
+	m := open()
+	m.found.Imports = []management.SetupImport{{Config: config}}
+	if err := m.recordImport(config, management.SetupLastImport{Brought: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.recordDeclined([]string{"pluxy/claude"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	check := func(m *setupManager, done bool, declined string, brought int) {
+		t.Helper()
+		first, _, _, found := m.snapshot()
+		if first == done || m.updateCheckAnswered() != done {
+			t.Errorf("first run = %v, update check answered = %v, want %v and %v", first, m.updateCheckAnswered(), !done, done)
+		}
+		if got := m.declinedSet(); !maps.Equal(got, map[string]bool{declined: true}) {
+			t.Errorf("declined = %v, want just %s", got, declined)
+		}
+		if len(found.Imports) != 1 || found.Imports[0].LastImport == nil {
+			t.Fatalf("missing last import in %+v", found.Imports)
+		}
+		if got := found.Imports[0].LastImport.Brought; got != brought {
+			t.Errorf("last import brought %d, want %d", got, brought)
+		}
+	}
+	save := func(wantError bool) {
+		t.Helper()
+		for name, err := range map[string]error{
+			"done":         m.markDone(),
+			"update check": m.answerUpdateCheck(),
+			"declined":     m.recordDeclined([]string{"pluxy/gemini"}, []string{"pluxy/claude"}),
+			"import":       m.recordImport(config, management.SetupLastImport{Brought: 2}),
+		} {
+			if (err != nil) != wantError {
+				t.Errorf("%s = %v, want error = %v", name, err, wantError)
+			}
+		}
+	}
+	if err := os.Rename(path, path+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	save(true)
+	check(m, false, "pluxy/claude", 1)
+	save(true)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path+".saved", path); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.skipStep("tools"); err != nil {
+		t.Fatal(err)
+	}
+	check(open(), false, "pluxy/claude", 1)
+	save(false)
+	check(open(), true, "pluxy/gemini", 2)
+}
+
 func TestSetupSkip(t *testing.T) {
 	setTestHome(t)
 	h, cfgPath := startManagementCore(t, managementTestConfig)
