@@ -248,7 +248,11 @@ func (v *live) press(key string) (quit bool) {
 		}
 		v.mu.Unlock()
 	case " ":
-		go v.toggle()
+		if a, ok := v.account(); ok {
+			go v.toggle(a)
+		} else {
+			v.say(quiet, "Choose an account with the arrow keys first.")
+		}
 	case "r", "R":
 		go v.refresh()
 	case "f", "F":
@@ -365,12 +369,7 @@ func (x *invocation) rerun(args []string) error {
 	return child.Run()
 }
 
-func (v *live) toggle() {
-	a, ok := v.account()
-	if !ok {
-		v.say(quiet, "Choose an account with the arrow keys first.")
-		return
-	}
+func (v *live) toggle(a management.Account) {
 	off := !a.Disabled
 	if _, err := v.x.client.Call(v.x.ctx, http.MethodPatch, accountPath(a.ID), nil, management.AccountPatch{Disabled: &off}, nil); err != nil {
 		v.say(bad, "%s", sentence(err.Error()))

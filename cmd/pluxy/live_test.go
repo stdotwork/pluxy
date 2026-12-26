@@ -125,3 +125,43 @@ func TestLiveDevicesScrollAndResize(t *testing.T) {
 		t.Fatalf("resize left devices out of sight:\n%s", got)
 	}
 }
+
+func TestLiveSpaceUsesSelectionBeforeMoving(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		selectFirst bool
+		wantPath    string
+	}{
+		{"move from Alpha to Beta", true, "/accounts/a"},
+		{"move from no selection to Alpha", false, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, calls := fakeConfigCore(t, map[string]string{
+				"PATCH /accounts/a": `{}`,
+				"PATCH /accounts/b": `{}`,
+			})
+			x := &invocation{ctx: t.Context(), client: &management.Client{URL: srv.URL, HTTP: srv.Client()}}
+			o := &overview{at: time.Now()}
+			o.keep([]management.Account{person("a", "Alpha", "codex"), person("b", "Beta", "codex")})
+			v := &live{x: x, seen: o, loading: true, wake: make(chan struct{}, 1)}
+			if tc.selectFirst {
+				v.press("j")
+			}
+			v.press(" ")
+			v.press("j")
+			select {
+			case <-v.wake:
+			case <-time.After(5 * time.Second):
+				t.Fatal("Space did not update the screen")
+			}
+			got := calls()
+			if tc.wantPath == "" {
+				if len(got) != 0 {
+					t.Fatalf("Space without a selection sent %v", got)
+				}
+			} else if len(got) != 1 || got[0].method != "PATCH" || got[0].path != tc.wantPath {
+				t.Fatalf("Space followed by j sent %v, want PATCH %s", got, tc.wantPath)
+			}
+		})
+	}
+}
