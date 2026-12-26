@@ -260,7 +260,6 @@ function NavSheet(props: { onClose: () => void; children: ComponentChildren }) {
         aria-label={t("menu")}
         tabIndex={-1}
         onClick={(e) => {
-          // Choosing the current destination won't fire hashchange.
           const link = e.target instanceof Element && e.target.closest("a");
           if (link && link.href === location.href) onClose();
         }}

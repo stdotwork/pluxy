@@ -1944,7 +1944,6 @@
     }
   }
 
-  /* Compact a single action only when its label would crowd out the page title. */
   @media (max-width: 519.98px) {
     :root[data-privacy="on"] .b-header {
       --compact-action: 44px;

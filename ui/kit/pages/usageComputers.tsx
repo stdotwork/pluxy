@@ -21,7 +21,6 @@ const t = strings("usage.computers", {
   seen: "Last seen {time}",
 });
 
-// Usage groups omit local requests. The device filter takes this core's ID.
 export function useLocalComputer(needed: boolean) {
   const { api } = useKit();
   const [id, setId] = useState<string>();
@@ -85,7 +84,6 @@ export function delayedComputers(devices: readonly Device[], read: UsageRead) {
   const end = read.span.until?.getTime() ?? Date.now();
   return devices.flatMap((d) => {
     if (d.online !== false || (device && d.id !== device)) return [];
-    // The home cannot tell which tools or accounts an offline computer is using.
     if (filtered && !read.now.devices?.some((g) => g.name === d.id)) return [];
     const seen = parseTime(d.last_seen);
     return seen && seen.getTime() < end ? [{ id: d.id, seen }] : [];

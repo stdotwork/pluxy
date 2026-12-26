@@ -62,13 +62,11 @@ export function useUsage(view: UsageView, reloadDevices?: () => void): UsageLoad
     return true;
   };
   const due = useRef<ReturnType<typeof setTimeout>>(undefined);
-  // The home emits devices.changed both on reconnect and as batches of reports arrive.
   const changed = useRef(false);
   const load = useCallback(async (): Promise<boolean> => {
     if (changed.current) {
       changed.current = false;
       reloadDevices?.();
-      // Late reports can also change the comparison period.
       compared.current = undefined;
       clearTimeout(due.current);
       due.current = undefined;
