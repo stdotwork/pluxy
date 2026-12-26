@@ -45,6 +45,8 @@ follows are in [DESIGN.md](DESIGN.md).
   Home is up. What the shell or Home shows only sometimes also comes later: wrap it with `appearsLater`
   (`kit/later.tsx`). Before importing from another page into the shell or Home, move what you need to a small
   file of its own, as `kit/pages/toolMark.tsx` is.
+- Bun can skip unused kit imports and combine small shared chunks. If a module needs to run just because
+  it was imported, list it under `sideEffects` in `kit/package.json` alongside the stylesheets.
 - Styles for the shell and Home go in `kit/first.css`, the base components' in `kit/last.css`, and all others
   in `kit/pages.css`, which loads later.
 - `panel/early.ts` asks for Home's data while the code still downloads. A read Home adds goes in its list too.

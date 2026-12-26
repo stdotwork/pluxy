@@ -1,5 +1,5 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { dist as out, report } from "./perf/budget";
 
 const PREFIX = "/panel/";
@@ -21,7 +21,7 @@ const built = await Bun.build({
   outdir: out,
   minify: true,
   splitting: true,
-  metafile: true,
+  minChunkSize: 16 * 1024,
   define: { "process.env.NODE_ENV": JSON.stringify("production") },
   publicPath: PREFIX,
   naming: { entry: "[name].[ext]", chunk: "[name]-[hash].[ext]", asset: "[name]-[hash].[ext]" },
@@ -51,11 +51,12 @@ function panelAsset(name: string, ext: string, data: Buffer | string) {
   return `${PREFIX}${file}`;
 }
 
-const icons = [256, 512].map((size) => ({
-  src: panelAsset("app", "png", readFileSync(join(ui, "brand", `icon-${size}.png`))),
-  sizes: `${size}x${size}`,
-  type: "image/png",
-}));
+function appIcon(size: number, format: "png" | "webp") {
+  const data = readFileSync(join(ui, "brand", `icon-${size}.${format}`));
+  return { src: panelAsset("app", format, data), sizes: `${size}x${size}`, type: `image/${format}` };
+}
+
+const touchIcon = appIcon(256, "png");
 const manifest = panelAsset(
   "manifest",
   "json",
@@ -68,7 +69,7 @@ const manifest = panelAsset(
     display: "standalone",
     theme_color: "#111010",
     background_color: "#111010",
-    icons,
+    icons: [touchIcon, appIcon(512, "webp")],
     shortcuts: [
       { name: "Accounts", url: "/panel/#/accounts" },
       { name: "Usage", url: "/panel/#/usage" },
@@ -86,31 +87,17 @@ if (!early.success || !earlyScript) failed(early.logs);
 const earlyName = `early-${contentHash(earlyScript)}.js`;
 writeFileSync(join(out, earlyName), earlyScript);
 
-const chunks = built.metafile?.outputs ?? {};
-const chunkOf = (path: string) => Object.keys(chunks).find((name) => basename(name) === basename(path));
 const page = join(out, "index.html");
 const html = readFileSync(page, "utf8");
-const entry = /src="[^"]*\/([^"/]+\.js)"/.exec(html)?.[1];
-if (!entry) failed(["index.html names no script"]);
-const eager = new Set<string>();
-const follow = (path: string) => {
-  const name = chunkOf(path);
-  if (!name || eager.has(basename(name))) return;
-  eager.add(basename(name));
-  for (const used of chunks[name]?.imports ?? []) if (used.kind === "import-statement") follow(used.path);
-};
-follow(entry);
+if (!/src="[^"]*\/[^"/]+\.js"/.test(html)) failed(["index.html names no script"]);
 
 const links = [
   `<script async src="${PREFIX}${earlyName}"></script>`,
   `<link rel="stylesheet" href="${PREFIX}${first}">`,
   `<link rel="stylesheet" data-later="${PREFIX}${pages}">`,
   `<link rel="stylesheet" href="${PREFIX}${last}">`,
-  ...[...eager]
-    .filter((name) => name !== entry)
-    .map((name) => `<link rel="modulepreload" href="${PREFIX}${name}">`),
   `<link rel="manifest" href="${manifest}">`,
-  `<link rel="apple-touch-icon" href="${icons[0]?.src}">`,
+  `<link rel="apple-touch-icon" href="${touchIcon.src}">`,
 ];
 writeFileSync(page, html.replace("</title>", `</title>${links.join("")}`));
 

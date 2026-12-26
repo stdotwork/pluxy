@@ -13,6 +13,8 @@ test("a phone can install the panel and recover from an offline launch without c
   const manifest = await page.locator('link[rel="manifest"]').evaluate(async (link) => {
     const data = await (await fetch((link as HTMLLinkElement).href)).json();
     for (const icon of data.icons) {
+      const response = await fetch(icon.src, { method: "HEAD" });
+      if (response.headers.get("content-type") !== icon.type) throw new Error("Wrong icon type");
       const img = new Image();
       img.src = icon.src;
       await img.decode();
@@ -22,7 +24,14 @@ test("a phone can install the panel and recover from an offline launch without c
     return data;
   });
   expect(manifest).toMatchObject({ display: "standalone", start_url: "/panel/", scope: "/panel/" });
+  const touch = await page.locator('link[rel="apple-touch-icon"]').getAttribute("href");
   expect(manifest.icons).toHaveLength(2);
+  expect(manifest.icons).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ sizes: "256x256", src: touch, type: "image/png" }),
+      expect.objectContaining({ sizes: "512x512" }),
+    ]),
+  );
   await page.reload();
   await expect(nav(page)).toBeVisible();
   await context.setOffline(true);

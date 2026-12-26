@@ -1,0 +1,8 @@
+{
+  "name": "pluxy-kit",
+  "private": true,
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ]
+}
