@@ -294,6 +294,10 @@
   }
 
   @container (max-width: 620px) {
+    .accounts-page[data-selecting] .al-row .al-more {
+      display: none;
+    }
+
     .accounts-page[data-selecting] .al-row {
       grid-template-columns: [pick] 32px [who] minmax(0, 1fr) [state] auto [body act];
     }

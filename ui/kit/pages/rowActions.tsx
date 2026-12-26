@@ -73,7 +73,7 @@ const itemsOf = (a: Account, actions: RowActionSet, quick = false): MenuItem[] =
     act ? [{ label, icon, danger, onSelect: () => act(a) }] : [];
   return [
     ...(quick ? [] : item(t("open"), "arrow", actions.open)),
-    ...(off ? [] : item(t("itemRefresh"), "refresh", actions.refresh)),
+    ...(quick && !off ? item(t("itemRefresh"), "refresh", actions.refresh) : []),
     ...(quick ? [] : item(t("itemTest"), "zap", actions.test)),
     ...(quick ? [] : item(t("itemFirst"), "chevronsUpDown", actions.first)),
     ...item(t("itemRename"), "pencil", actions.rename),
@@ -131,7 +131,7 @@ export function RowActions(props: { account: Account; name: string; actions: Row
   return (
     <span class="al-more" data-part="row-actions">
       {!off && (
-        <span class="al-quick">
+        <>
           {actions.refresh && (
             <Button
               variant="ghost"
@@ -142,13 +142,15 @@ export function RowActions(props: { account: Account; name: string; actions: Row
               onClick={() => actions.refresh?.(a)}
             />
           )}
-          <TurnOffButton
-            account={a}
-            label={t("turnOff", { name })}
-            title={t("turnOffTip")}
-            turnOff={(until) => actions.turn(a, true, until)}
-          />
-        </span>
+          <span class="al-turn-off">
+            <TurnOffButton
+              account={a}
+              label={t("turnOff", { name })}
+              title={t("turnOffTip")}
+              turnOff={(until) => actions.turn(a, true, until)}
+            />
+          </span>
+        </>
       )}
       <MenuButton label={t("more", { name })} items={items} />
     </span>
