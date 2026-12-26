@@ -78,9 +78,16 @@ var newKinds = []newKind{
 			"go test tries the handler.",
 		}
 		if isBuiltinWord(p.Command) {
-			lines = append([]string{fmt.Sprintf("pluxy %s is one of pluxy's own commands, so the command is run with pluxy ext run %s %s.", p.Command, p.ID, p.Command)}, lines...)
+			lines[0] = fmt.Sprintf("pluxy %s is one of pluxy's own commands, so the command is run with pluxy ext run %s %s.", p.Command, p.ID, p.Command)
+			lines[1] = "pluxy ext commands lists it."
 		}
 		return lines
+	}},
+	{name: "card", goModule: true, next: func(p newPackage) []string {
+		return []string{
+			"Open Home to see " + p.Title + ", or run pluxy pieces home.card in another terminal.",
+			"go test checks the card against two failed requests in a fake core.",
+		}
 	}},
 }
 
@@ -161,8 +168,11 @@ func runExtNew(x *invocation) error {
 	var warnings []string
 	if kind.goModule {
 		if err := tidy(x.ctx, abs); err != nil {
-			warnings = append(warnings, err.Error(),
-				fmt.Sprintf("run go mod tidy in %s once Go can reach %s, or remove the folder and run pluxy ext new again with --sdk <pluxy's checkout root>", dir, sdkModule))
+			retry := fmt.Sprintf("keep the files in %s. Run go mod tidy there once Go and the dependencies are available.", dir)
+			if x.opts.sdk == "" {
+				retry += " To use a local pluxy checkout, first run go mod edit -replace " + sdkModule + "=/absolute/path/to/pluxy in that folder."
+			}
+			warnings = []string{err.Error(), retry}
 			if !x.json {
 				x.eprintf("pluxy: %s\npluxy: %s\n", warnings[0], warnings[1])
 			}

@@ -119,10 +119,15 @@ pv run dev -- sh -c 'echo $$ >"$PV_RUN/dev.pid"; exec pluxy ext dev "$PV_RUN/wor
    good build.
 5. `kill -INT "$(cat "$PV_RUN/dev.pid")"` removes the trial.
 
-`--kind` also takes `theme`, `rules`, `hook` and `command`. `ext try <folder>` runs a package until core
+`--kind` also takes `theme`, `rules`, `hook`, `router`, `command` and `card`. `ext try <folder>` runs a package until core
 stops, and `ext keep <id>` keeps it.
+
+With `--kind card`, run `go test` in the new folder and start `ext dev` there. Compare
+the failed request count on Home with `pv cli counts -- pieces home.card`. Change the
+time window and label in the handler. After “reloaded” both should reflect the edit.
+Stop the trial and check that the card disappears.
 
 ## Notes
 
-- `idle` means the program has had no request yet.
+- `idle` means the program can start on demand. A card-only program defaults to stopping after two minutes without a call.
 - `pv cli` has no terminal, so `--unverified` alone never installs anything; pass the digest.

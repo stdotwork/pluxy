@@ -235,11 +235,11 @@ var commands = []command{
 		},
 		run: runExtSearch},
 	{words: "ext new", args: []string{"folder"}, alone: true,
-		summary: "write a new package into an empty folder, ready for ext dev: a provider, a hook, a router or a command (Go programs on pluxy's SDK), a theme or rules",
+		summary: "write a new package into an empty folder, ready for ext dev: a provider, a hook, a router, a card or a command (Go programs on pluxy's SDK), a theme or rules",
 		flags: func(fs *flag.FlagSet, o *opts) {
 			fs.StringVar(&o.kind, "kind", "", "what the package adds: "+strings.Join(newKindNames(), ", "))
 			fs.StringVar(&o.id, "id", "", "the package's ID, publisher/name (default: local/ and the folder's name)")
-			fs.StringVar(&o.sdk, "sdk", "", "pluxy's checkout root, for a provider, hook, router or command to build against instead of this build's Go module version")
+			fs.StringVar(&o.sdk, "sdk", "", "pluxy's checkout root, for a provider, hook, router, card or command to build against instead of this build's Go module version")
 		},
 		run: runExtNew},
 	extCommandsCommand,

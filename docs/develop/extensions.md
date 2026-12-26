@@ -54,7 +54,7 @@ pluxy ext dev .
 `pluxy ext new` writes a Go module: a provider (`main.go`) that answers one model,
 `my-provider-model`, with a fixed reply; its manifest; and a test that runs pluxy's conformance kit.
 The package's ID is `local/my-provider`; `--id acme/my-provider` gives it another. `--kind` also takes
-`theme`, `rules`, `hook`, `router` and `command`.
+`theme`, `rules`, `hook`, `router`, `command` and `card`.
 
 `pluxy ext dev .` builds the program, installs the folder as a trial and prints the program's log
 lines as it writes them. Give the provider an account in core's config:
@@ -552,6 +552,20 @@ with a strategy and a virtual model to start from.
 
 ## UI pieces
 
+To start with a working Home card, run these commands from a pluxy checkout.
+
+```bash
+pluxy ext new ~/my-packages/recent-failures --kind card --sdk "$PWD"
+cd ~/my-packages/recent-failures
+go test
+pluxy ext dev .
+```
+
+Open Home or run `pluxy pieces home.card` in another terminal. The card counts failed
+requests in the last hour. Its test starts the program with a fake core and checks
+the count and warning colour. No account is needed. To change the time window,
+edit the query and its label in `main.go`. Press Ctrl-C to end the trial.
+
 For a card that sums usage, call `sdk.HostFrom(ctx).WalkUsage(ctx, query, visit)` in
 the piece handler. Declare `usage.read`, set `Since` and `Until` in the
 `protocol.UsageQuery` and give it a function that accepts one `protocol.UsageRecord`.
@@ -735,8 +749,8 @@ stops, and `pluxy serve -ext <source>` starts core with one on trial.
 
 `github.com/stdotwork/pluxy/sdk/conformance` starts your program the way core does and checks it
 against the protocol. A provider, hook or router that `pluxy ext new` writes has a test that runs it,
-as below. A new command package tests its handler directly, and a theme or rules package, which has no
-program, has no test.
+as below. A new card tests its program with a fake core and a new command tests its
+handler directly. A theme or rules package has no program or test.
 
 ```go
 func TestConformance(t *testing.T) {

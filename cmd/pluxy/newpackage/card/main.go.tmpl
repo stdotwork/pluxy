@@ -1,0 +1,39 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/stdotwork/pluxy/sdk"
+	"github.com/stdotwork/pluxy/sdk/protocol"
+)
+
+func main() {
+	err := sdk.ServePackage(sdk.Extension{Pieces: map[string]sdk.PieceHandler{"failures": failures}})
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func failures(ctx context.Context, _ *sdk.PieceCall) (protocol.PieceData, error) {
+	now := time.Now()
+	query := protocol.UsageQuery{
+		Since:  now.Add(-time.Hour).Format(time.RFC3339Nano),
+		Until:  now.Format(time.RFC3339Nano),
+		Failed: new(true),
+	}
+	stat := protocol.Stat{Label: "Failed requests in the last hour"}
+	err := sdk.HostFrom(ctx).WalkUsage(ctx, query, func(protocol.UsageRecord) {
+		stat.Value++
+	})
+	if err != nil {
+		return nil, err
+	}
+	if stat.Value > 0 {
+		stat.Tone = protocol.ToneWarn
+	}
+	return stat, nil
+}
