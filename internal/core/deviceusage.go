@@ -22,6 +22,8 @@ const (
 	usageTokensMost  = 1_000_000_000
 )
 
+var errUsageNotSaved = errors.New("this home cannot save usage records now")
+
 var errLenderNotReady = errors.New("this home is still working out which accounts it lends")
 
 type sharedUsage struct {
@@ -117,10 +119,13 @@ func (c *Core) takeDeviceUsage(device, name string, records []json.RawMessage) (
 	if refused > 0 {
 		log.Printf("link: %d usage records from %s (%s) were not stored: they are not usage records this home reads", refused, name, device)
 	}
-	if taken < len(records) {
-		log.Printf("link: the usage records from %s (%s) are stored up to %d of %d: the write queue is full, and the rest are sent again", name, device, taken, len(records))
-	}
 	c.usage.Flush()
+	if taken == 0 && len(records) > 0 {
+		return 0, errUsageNotSaved
+	}
+	if taken < len(records) {
+		log.Printf("link: the usage records from %s (%s) are stored up to %d of %d: this home cannot save more now, and the rest are sent again", name, device, taken, len(records))
+	}
 	c.deviceUsageArrived()
 	return taken, nil
 }

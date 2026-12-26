@@ -293,7 +293,7 @@ func (s *Store) add(e Event, keep bool) (uint64, Event, func(Event), bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.expire()
-	if keep && s.writeCh != nil && (s.closed || len(s.writeCh) == cap(s.writeCh)) {
+	if keep && s.writeCh != nil && (s.closed || s.unwritten.Load() > 0 || len(s.writeCh) == cap(s.writeCh)) {
 		return 0, e, nil, false
 	}
 	s.seq++
