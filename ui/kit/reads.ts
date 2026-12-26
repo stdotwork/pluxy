@@ -1,6 +1,7 @@
 import { strings } from "./strings";
 
 const READS = {
+  alerts: "alert settings",
   accounts: "accounts",
   accountModels: "the models of this account",
   appAccess: "what extensions may do on this computer",

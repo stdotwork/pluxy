@@ -131,6 +131,7 @@ describe("Settings", () => {
   test("its sections in the panel, grouped as a person thinks of them", () => {
     expect(panel.sections.map((s) => [s.group, s.label])).toEqual([
       ["top", "General"],
+      ["top", "Alerts"],
       ["top", "Appearance"],
       ["top", "Updates"],
       ["top", "About"],
@@ -160,6 +161,7 @@ describe("Settings", () => {
     const hosts = Object.fromEntries(panel.sections.map((s) => [s.id, s.views.map((v) => v.page.id)]));
     expect(hosts).toEqual({
       general: ["settings"],
+      alerts: ["alerts"],
       themes: ["themes"],
       logging: ["logging"],
       updates: ["updates"],

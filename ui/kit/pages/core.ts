@@ -4,6 +4,7 @@ import { accessPage } from "./access";
 import { accountPage } from "./account";
 import { accountsPage } from "./accounts";
 import { addAccountPage } from "./addAccount";
+import { alertsPage } from "./alerts";
 import { anotherToolPage } from "./anotherTool";
 import { changedSettingsPage } from "./changedSettings";
 import { configPage } from "./config";
@@ -49,6 +50,7 @@ export const corePages = (options?: CorePageOptions): PageDef[] => [
   anotherToolPage(),
   toolPage(options?.tool),
   generalPage(options?.general),
+  alertsPage(),
   themesPage(),
   networkPage(),
   accessPage(options?.access),

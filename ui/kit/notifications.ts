@@ -12,6 +12,7 @@ const t = strings("notifications", {
 export const NOTIFICATION_EVENT = "notification";
 
 export interface CoreNotification {
+  alert?: boolean;
   id: string;
   package: string;
   packageTitle?: string;
@@ -44,6 +45,7 @@ export function parseNotification(data: unknown): CoreNotification | undefined {
     return undefined;
   }
   return {
+    ...(d.alert === true && { alert: true }),
     id: d.id,
     package: d.package,
     packageTitle: optionalString(d.package_title),
@@ -141,5 +143,15 @@ export function createNotificationFeed(options: {
     stop() {
       live = false;
     },
+  };
+}
+
+export const desktopAlerts = "desktop-alerts";
+
+export function showDesktopAlert(title: string, tag: string) {
+  const notification = new Notification("pluxy", { body: title, tag, silent: true });
+  notification.onclick = () => {
+    window.focus();
+    notification.close();
   };
 }

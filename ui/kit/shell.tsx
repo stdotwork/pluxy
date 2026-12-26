@@ -47,9 +47,11 @@ import {
 import {
   type CoreNotification,
   createNotificationFeed,
+  desktopAlerts,
   hiddenNotificationToast,
   NOTIFICATION_EVENT,
   notificationToast,
+  showDesktopAlert,
 } from "./notifications";
 import { CopyButton } from "./pages/copyButton";
 import { SettingGroup, SettingsColumn } from "./pages/settingGroup";
@@ -569,6 +571,18 @@ export function Shell(props: {
   useEffect(() => {
     if (!signedIn) return;
     const show = async (n: CoreNotification) => {
+      if (
+        n.alert &&
+        host.prefs.get(desktopAlerts) === "yes" &&
+        typeof Notification !== "undefined" &&
+        Notification.permission === "granted"
+      ) {
+        try {
+          showDesktopAlert(n.title, n.id);
+        } catch {
+          host.prefs.set(desktopAlerts, null);
+        }
+      }
       if (!privacy.on) return toasts.show(notificationToast(n));
       const names = await knownNames(management).catch(() => undefined);
       toasts.show(hiddenNotificationToast(n, names));
