@@ -3,7 +3,6 @@ package route
 import (
 	"cmp"
 	"math"
-	"slices"
 	"time"
 
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -117,28 +116,16 @@ func spentFirst(l, than *protocol.QuotaLimit) bool {
 	return l.ResetsAt > than.ResetsAt
 }
 
-func (s *State) noteReading(id string, q *protocol.Quota, e *llm.Error, asked, now time.Time) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *State) noteReading(id string, q *protocol.Quota, e *llm.Error, asked, now time.Time) *protocol.Quota {
 	switch {
 	case e != nil && e.Code == llm.CodeUnsupported:
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		s.peek(id).distrust()
-	case e != nil || q == nil:
-	default:
-		held := s.readingHolds(id, now)
-		defer s.signalHold(id, held, now)
-		r, _ := s.lastQuota(id)
-		if r.Quota == nil || r.At.Before(asked) {
-			kept := *q
-			kept.Limits, kept.Resets = slices.Clone(q.Limits), cloneResets(q.Resets)
-			r.At, r.Quota = now, &kept
-			if r.Checked.IsZero() {
-				r.Checked, r.Source = now, SourceCheck
-			}
-		}
-		s.account(id).reading = &accountReading{QuotaReading: r, routable: true}
-		s.applyReading(id, q, asked, now)
+	case e == nil && q != nil:
+		return s.NoteQuota(id, q, asked, now).Quota
 	}
+	return nil
 }
 
 func (s *State) rank(a *Account, model string, now time.Time) Rank {

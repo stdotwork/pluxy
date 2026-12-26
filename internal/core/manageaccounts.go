@@ -322,11 +322,10 @@ func (c *Core) accountQuota(ctx context.Context, s *snapshot, id string, maxAge 
 		if e == nil {
 			c.state.ForgetNoQuota(a.ID)
 			at := time.Now().UTC()
-			c.state.NoteQuota(a.ID, q, asked, at)
-			r := route.QuotaReading{At: at, Checked: at, Quota: q, Source: route.SourceCheck}
+			r := c.state.NoteQuota(a.ID, q, asked, at)
 			c.keepReading(a.ID, r)
 			c.publishQuota(a, r)
-			return &management.QuotaReply{FetchedAt: at, Source: route.SourceCheck, Quota: q}, nil
+			return &management.QuotaReply{FetchedAt: r.At, Source: r.Source, Quota: r.Quota}, nil
 		}
 		if e.Code == llm.CodeAuth && a.Managed && try == 0 && c.creds.Rejected(ctx, a.ID, version) {
 			continue
