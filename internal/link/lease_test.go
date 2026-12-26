@@ -41,6 +41,7 @@ func (l *leaseLog) last() ([]string, int) {
 }
 
 func TestTheHomeSendsWhatItLendsOnConnectAndOnEachChange(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	var got leaseLog
 	p.node.OnLeases(got.record)
@@ -95,6 +96,7 @@ func lacks(ids ...string) []management.MissingProvider {
 }
 
 func TestTheHomeListsTheProvidersADeviceSaysItLacks(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	p.node.SetMissing(lacks("pluxy/kimi", "pluxy/codex", "pluxy/codex", "bad\x07", ""))
 	p.approve(t, p.link(t).Match)
@@ -109,6 +111,7 @@ func TestTheHomeListsTheProvidersADeviceSaysItLacks(t *testing.T) {
 }
 
 func TestTheHomeEndsWithTheLatestListWhenTheDeviceChangesItQuickly(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	for i := range 200 {
@@ -141,6 +144,7 @@ func TestTheDeviceSendsAtMostSixtyFourProvidersInOrder(t *testing.T) {
 }
 
 func TestTheHomeAnnouncesAChangeInWhatADeviceLacks(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	var changes atomic.Int32
 	p.home.OnChange(func() { changes.Add(1) })
@@ -163,6 +167,7 @@ func TestTheHomeAnnouncesAChangeInWhatADeviceLacks(t *testing.T) {
 }
 
 func TestTheHomeKeepsWhatADeviceLackedWhileItIsOffline(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	p.node.SetMissing(lacks("pluxy/kimi"))
 	p.approve(t, p.link(t).Match)

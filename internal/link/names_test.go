@@ -9,6 +9,7 @@ import (
 )
 
 func TestARenamedDeviceKeepsItsNameAndLearnsIt(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	if _, err := p.home.Rename(nodeID, "Server-X"); !errors.Is(err, ErrNameTaken) {
@@ -66,6 +67,7 @@ func TestComputersWithOneHostNameGetNamesOfTheirOwn(t *testing.T) {
 }
 
 func TestTheHomeShowsWhatADeviceIsServingWhileItIsOnline(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	p.node.SetRunning([]management.ComputerRequest{{ID: "r1", Model: "m", Label: "Claude\u202e Code"}})

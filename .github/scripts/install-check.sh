@@ -114,6 +114,34 @@ check_recipe Latest 1.2.2 1.2.2
 check_recipe beta 1.2.3-beta.1 1.2.2
 check_recipe unpromoted 1.2.3 1.2.2
 check_recipe no-latest 1.2.3-beta.1 ''
+
+check_commands() {
+  local label=$1 bin=$2 path=$3 home="$work/$1" next add_path
+  mkdir "$home"
+  env -i HOME="$home" TMPDIR="$home" PATH="$path" sh "$repo/install.sh" --version 1.2.3 --no-service \
+    --bin-dir "$bin" --data-dir "$home/data" --public-key "$work/release.pub" \
+    --base-url "file://$work/releases/download/v1.2.3" >"$home/output"
+  next=$(sed -n 's/^Next: run  //p' "$home/output")
+  add_path=$(sed -n '/^  export PATH=/p' "$home/output")
+  [ "${next% setup}" != "$next" ] || fail "$label has no setup command"
+  [ "$(env -i HOME="$home" PATH="$path" sh -eu -c "$next")" = 'pluxy 1.2.3' ] || fail "$label setup ran the wrong command"
+  if [ "$label" = current ]; then
+    [ "$next" = "pluxy setup" ] || fail "already on PATH but got a full path"
+    [ -z "$add_path" ] || fail "already on PATH but got extra instructions"
+  elif [[ "$bin" == *:* ]]; then
+    [ -z "$add_path" ] || fail "a folder with a colon cannot go on PATH"
+  else
+    [ "$(env -i HOME="$home" PATH="$path" sh -eu -c "$add_path; command -v pluxy")" = "$bin/pluxy" ] || fail "$label PATH did not find pluxy"
+  fi
+}
+
+mkdir "$work/old"
+ln -s "$work/Latest/bin/pluxy" "$work/old/pluxy"
+check_commands current "$work/current/bin" "$work/current/bin:$PATH"
+check_commands shadowed "$work/shadowed/bin" "$work/old:$work/shadowed/bin:$PATH"
+check_commands quoted "$work/quoted/Work team's \$tools" "$PATH"
+check_commands colon "$work/colon/my:tools" "$PATH"
+
 mkdir "$work/invalid"
 for invalid in v1.2.3 0.01.0 1.2.3-rc.01 1.2.3-rc..1; do
   if env -i HOME="$work/invalid" PATH="$work/bin:$PATH" sh "$repo/install.sh" \
@@ -198,7 +226,7 @@ install_dir=$(cd "$home/.local/share" && pwd -P)/pluxy-core
 link=$home/.local/bin/pluxy
 [ "$(readlink "$link")" = "$install_dir/pluxy" ] || fail "the link is not $install_dir/pluxy"
 grep -q "Installed pluxy $version" "$work/install.out" || fail "install.sh did not say it installed $version"
-grep -q "is not on your PATH" "$work/install.out" || fail "install.sh did not say ~/.local/bin is off the PATH"
+grep -Eq "is not on your PATH|command still runs" "$work/install.out" || fail "install.sh did not explain why pluxy needs a full path"
 [ "$("$link" --version | cut -d ' ' -f 1,2)" = "pluxy $version" ] || fail "the installed program reports another version"
 [ -f "$install_dir/bundled/index.json" ] || fail "the bundled registry is not beside the program"
 jq -e --arg v "$version" --arg d "$install_dir" --arg l "$link" \

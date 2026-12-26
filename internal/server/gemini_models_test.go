@@ -12,6 +12,7 @@ import (
 )
 
 func TestGeminiModelListPages(t *testing.T) {
+	t.Parallel()
 	var names []string
 	for i := range 1005 {
 		names = append(names, fmt.Sprintf("gemini-%04d", i))

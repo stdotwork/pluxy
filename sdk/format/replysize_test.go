@@ -8,7 +8,6 @@ import (
 	"testing"
 	"unicode/utf8"
 
-	"github.com/stdotwork/pluxy/internal/testenv"
 	"github.com/stdotwork/pluxy/sdk/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/sdk/format/geminigenerate"
 	"github.com/stdotwork/pluxy/sdk/format/openaichat"
@@ -429,10 +428,12 @@ func TestSameFormatGeminiStreamKeepsLongCitedText(t *testing.T) {
 }
 
 func TestNativeGeminiReplySizeCountedOnce(t *testing.T) {
-	testenv.SkipUnderRace(t)
 	t.Parallel()
-	halfPlus := llm.MaxNonStreamedReplyBytes/2 + 4<<20
-	overLimit := llm.MaxNonStreamedReplyBytes + 1<<20
+	const (
+		limit     = 1 << 20
+		halfPlus  = limit/2 + 32<<10
+		overLimit = limit + 8<<10
+	)
 
 	t.Run("single response under limit", func(t *testing.T) {
 		body := `{"responseId":"g","modelVersion":"gemini","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"` +
@@ -444,16 +445,16 @@ func TestNativeGeminiReplySizeCountedOnce(t *testing.T) {
 		a := geminigenerate.NewAggregator()
 		for _, ev := range evs {
 			a.Add(ev)
-			if got := a.Size(); got > llm.MaxNonStreamedReplyBytes {
-				t.Fatalf("after %s: Size = %d, exceeds limit %d for a %d-byte reply", ev.Type, got, llm.MaxNonStreamedReplyBytes, len(body))
+			if got := a.Size(); got > limit {
+				t.Fatalf("after %s: Size = %d, exceeds limit %d for a %d-byte reply", ev.Type, got, limit, len(body))
 			}
 		}
 		out, err := a.Response()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := a.Size(); got > llm.MaxNonStreamedReplyBytes {
-			t.Fatalf("after Response: Size = %d, exceeds limit %d", got, llm.MaxNonStreamedReplyBytes)
+		if got := a.Size(); got > limit {
+			t.Fatalf("after Response: Size = %d, exceeds limit %d", got, limit)
 		}
 		if string(out) != body {
 			t.Errorf("Response length = %d, want exact raw body length %d", len(out), len(body))
@@ -475,16 +476,16 @@ func TestNativeGeminiReplySizeCountedOnce(t *testing.T) {
 		a := geminigenerate.NewAggregator()
 		for _, ev := range append(evs, end...) {
 			a.Add(ev)
-			if got := a.Size(); got > llm.MaxNonStreamedReplyBytes {
-				t.Fatalf("after %s: Size = %d, exceeds limit %d for a %d-byte streamed reply", ev.Type, got, llm.MaxNonStreamedReplyBytes, len(part)*2)
+			if got := a.Size(); got > limit {
+				t.Fatalf("after %s: Size = %d, exceeds limit %d for a %d-byte streamed reply", ev.Type, got, limit, len(part)*2)
 			}
 		}
 		out, err := a.Response()
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := a.Size(); got > llm.MaxNonStreamedReplyBytes {
-			t.Fatalf("after Response: Size = %d, exceeds limit %d", got, llm.MaxNonStreamedReplyBytes)
+		if got := a.Size(); got > limit {
+			t.Fatalf("after Response: Size = %d, exceeds limit %d", got, limit)
 		}
 		if len(out) < len(part)*2 {
 			t.Errorf("Response length = %d, want at least %d", len(out), len(part)*2)
@@ -502,13 +503,13 @@ func TestNativeGeminiReplySizeCountedOnce(t *testing.T) {
 		for _, ev := range evs {
 			a.Add(ev)
 		}
-		if got := a.Size(); got <= llm.MaxNonStreamedReplyBytes {
-			t.Errorf("Size = %d, want > %d for a %d-byte reply", got, llm.MaxNonStreamedReplyBytes, len(body))
+		if got := a.Size(); got <= limit {
+			t.Errorf("Size = %d, want > %d for a %d-byte reply", got, limit, len(body))
 		}
 	})
 
 	t.Run("streamed chunks over limit", func(t *testing.T) {
-		part := strings.Repeat("b", llm.MaxNonStreamedReplyBytes/2+1<<20)
+		part := strings.Repeat("b", limit/2+8<<10)
 		d := geminigenerate.NewStreamDecoder()
 		chunks := []string{
 			`{"responseId":"g","modelVersion":"gemini","candidates":[{"index":0,"content":{"role":"model","parts":[{"text":"` + part + `"}]}}]}`,
@@ -523,8 +524,8 @@ func TestNativeGeminiReplySizeCountedOnce(t *testing.T) {
 		for _, ev := range append(evs, end...) {
 			a.Add(ev)
 		}
-		if got := a.Size(); got <= llm.MaxNonStreamedReplyBytes {
-			t.Errorf("Size = %d, want > %d for a %d-byte streamed reply", got, llm.MaxNonStreamedReplyBytes, len(part)*2)
+		if got := a.Size(); got <= limit {
+			t.Errorf("Size = %d, want > %d for a %d-byte streamed reply", got, limit, len(part)*2)
 		}
 	})
 
@@ -539,8 +540,8 @@ func TestNativeGeminiReplySizeCountedOnce(t *testing.T) {
 		} {
 			a.Add(ev)
 		}
-		if got := a.Size(); got <= llm.MaxNonStreamedReplyBytes {
-			t.Errorf("Size = %d, want > %d for rawless native text over the limit", got, llm.MaxNonStreamedReplyBytes)
+		if got := a.Size(); got <= limit {
+			t.Errorf("Size = %d, want > %d for rawless native text over the limit", got, limit)
 		}
 	})
 }

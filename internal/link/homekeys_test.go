@@ -42,6 +42,7 @@ func clientIDs(k HomeKeys) []string {
 }
 
 func TestTheHomeSendsItsKeysAndTheDeviceKeepsThemUntilTheLinkEnds(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	var got keysLog
 	p.node.OnKeys(got.record)

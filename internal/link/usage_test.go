@@ -81,6 +81,7 @@ func storedUsageSeq(t *testing.T, dir string) uint64 {
 }
 
 func TestADeviceSendsItsUsageToItsHomeOnce(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	var got usageLog
 	p.home.OnUsage(got.take)
@@ -124,6 +125,7 @@ func TestADeviceSendsItsUsageToItsHomeOnce(t *testing.T) {
 }
 
 func TestUsageMadeWhileTheHomeIsAwayArrivesOnceAfterBothRestart(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	var got usageLog
 	p.home.OnUsage(got.take)
@@ -380,6 +382,7 @@ func TestADeviceRestoredFromAnOlderCopySendsWhatItMadeAfterTheHomesNumber(t *tes
 }
 
 func TestAHomeRestoredFromAnOlderCopyStoresWhatTheDeviceSendsAfterItOnce(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	var got usageLog
 	p.home.OnUsage(got.take)
