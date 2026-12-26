@@ -217,6 +217,8 @@ func TestAModelsOwnLimitSaysWhenItResets(t *testing.T) {
 		{"the account's own window", map[string]string{"Retry-After": "546534", hUnifiedStatus: "rejected", h5hStatus: "allowed", h7dStatus: "rejected", h7dReset: at, h7dOIStatus: "rejected", h7dOIReset: at}, "claude-test", time.Time{}},
 		{"a short limit", map[string]string{"Retry-After": "30", hUnifiedStatus: "allowed", h5hStatus: "allowed", h7dStatus: "allowed"}, "claude-test", time.Time{}},
 		{"a short limit with extra usage off", map[string]string{"Retry-After": "30", hUnifiedStatus: "rejected", h5hStatus: "allowed", h7dStatus: "allowed", hOverageStatus: "rejected", hOverageReason: "org_level_disabled"}, "claude-test", time.Time{}},
+		{"expired model reset with Retry-After", map[string]string{h5hStatus: "allowed", h7dStatus: "allowed", h7dOIStatus: "rejected", h7dOIReset: "1000000000", "Retry-After": "120"}, "claude-test", now.Add(120 * time.Second)},
+		{"model reset beyond the limit with Retry-After", map[string]string{h5hStatus: "allowed", h7dStatus: "allowed", h7dOIStatus: "rejected", h7dOIReset: strconv.FormatInt(now.Add(10*24*time.Hour).Unix(), 10), "Retry-After": "120"}, "claude-test", now.Add(120 * time.Second)},
 		{"a reset in the past", map[string]string{hUnifiedStatus: "rejected", h5hStatus: "allowed", h7dStatus: "allowed", h7dOIStatus: "rejected", h7dOIReset: "1000000000"}, "claude-test", time.Time{}},
 	} {
 		h := http.Header{}
