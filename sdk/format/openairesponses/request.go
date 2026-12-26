@@ -59,13 +59,13 @@ var requestFields = []string{"model", "input", "instructions", "stream", "max_ou
 func ParseRequest(body []byte) (llm.Request, error) {
 	body = ReplayOwnItems(body)
 	var in request
-	if err := jsonscan.Unmarshal(body, &in); err != nil {
+	top, err := rawjson.DecodeObject(body, &in)
+	if err != nil {
 		return llm.Request{}, invalid("request body is not valid JSON: %v", err)
 	}
 	if in.Model == "" {
 		return llm.Request{}, invalid("model is required")
 	}
-	top := rawjson.Object(body)
 	req := llm.Request{
 		Model:  in.Model,
 		Stream: in.Stream,
@@ -138,18 +138,17 @@ func ParseRequest(body []byte) (llm.Request, error) {
 		return req, nil
 	}
 	var s string
-	if jsonscan.Unmarshal(in.Input, &s) == nil {
+	if jsonscan.IsString(in.Input) && jsonscan.UnmarshalValid(in.Input, &s) == nil {
 		req.Items = append(req.Items, llm.Item{Type: llm.ItemTypeMessage, Role: llm.RoleUser, TextContent: true,
 			Content: []llm.Part{{Type: llm.PartText, Text: s}}, Origin: &llm.Origin{Format: format, Path: "input"}})
 		return req, nil
 	}
 	var items []json.RawMessage
-	err := jsonscan.Unmarshal(in.Input, &items)
-	if err != nil {
+	if err := jsonscan.UnmarshalValid(in.Input, &items); err != nil {
 		return llm.Request{}, invalid("input must be a string or a list of items")
 	}
 	for i, raw := range items {
-		it, err := parseItem(raw, fmt.Sprintf("input[%d]", i))
+		it, err := parseValidItem(raw, fmt.Sprintf("input[%d]", i))
 		if err != nil {
 			return llm.Request{}, invalid("input[%d]: %v", i, err)
 		}
@@ -466,17 +465,16 @@ func parseTextFormat(raw json.RawMessage) *llm.ResponseFormat {
 
 var itemBookkeeping = []string{"type", "id", "status"}
 
-func parseItem(raw json.RawMessage, path string) (llm.Item, error) {
-	m := rawjson.Object(raw)
-	if m == nil {
-		return llm.Item{}, fmt.Errorf("item must be an object")
-	}
+func parseValidItem(raw json.RawMessage, path string) (llm.Item, error) {
 	var head struct {
 		Type string `json:"type"`
 		Role string `json:"role"`
 		ID   string `json:"id"`
 	}
-	_ = jsonscan.Unmarshal(raw, &head)
+	m, _ := rawjson.DecodeValidObject(raw, &head)
+	if m == nil {
+		return llm.Item{}, fmt.Errorf("item must be an object")
+	}
 	if head.Type == "" && head.Role != "" {
 		head.Type = "message"
 	}
@@ -506,7 +504,7 @@ func parseItem(raw json.RawMessage, path string) (llm.Item, error) {
 			Name      string `json:"name"`
 			Arguments string `json:"arguments"`
 		}
-		if err := jsonscan.Unmarshal(raw, &c); err != nil {
+		if err := jsonscan.UnmarshalValid(raw, &c); err != nil {
 			return llm.Item{}, err
 		}
 		return llm.Item{Type: llm.ItemTypeToolCall, ID: head.ID, CallID: c.CallID, Name: c.Name, Arguments: c.Arguments,
@@ -515,7 +513,7 @@ func parseItem(raw json.RawMessage, path string) (llm.Item, error) {
 		var o struct {
 			CallID string `json:"call_id"`
 		}
-		if err := jsonscan.Unmarshal(raw, &o); err != nil {
+		if err := jsonscan.UnmarshalValid(raw, &o); err != nil {
 			return llm.Item{}, err
 		}
 		it := llm.Item{Type: llm.ItemTypeToolResult, ID: head.ID, CallID: o.CallID}
@@ -532,7 +530,7 @@ func parseItem(raw json.RawMessage, path string) (llm.Item, error) {
 				Text string `json:"text"`
 			} `json:"summary"`
 		}
-		if err := jsonscan.Unmarshal(raw, &r); err != nil {
+		if err := jsonscan.UnmarshalValid(raw, &r); err != nil {
 			return llm.Item{}, err
 		}
 		var text strings.Builder

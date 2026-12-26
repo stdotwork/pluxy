@@ -1,10 +1,26 @@
 package openairesponses
 
 import (
+	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
+
+func TestParseRequestChecksTheWholeToolOutput(t *testing.T) {
+	text := strings.Repeat("line\n", 10000)
+	body := []byte(`{"model":"m","input":[{"type":"function_call_output","call_id":"c","output":"` +
+		strings.Repeat(`line\n`, 10000) + `"}]}`)
+	req, err := ParseRequest(body)
+	if err != nil || len(req.Items) != 1 || req.Items[0].Output != text {
+		t.Fatalf("large tool result did not decode: %v", err)
+	}
+	body[bytes.LastIndexByte(body, '\\')+1] = 'q'
+	if _, err := ParseRequest(body); err == nil {
+		t.Fatal("accepted an invalid escape at the end of a tool result")
+	}
+}
 
 func TestParseFunctionCallOutputParts(t *testing.T) {
 	req, err := ParseRequest([]byte(`{"model":"m","input":[
