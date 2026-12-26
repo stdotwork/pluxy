@@ -30,6 +30,7 @@ import { usageTabPage } from "./usage";
 export interface CorePageOptions {
   about?: AboutOptions;
   general?: GeneralOptions;
+  managedVersions?: string;
   setup?: SetupOptions;
   tools?: ToolsOptions;
   tool?: ToolPageOptions;
@@ -54,7 +55,7 @@ export const corePages = (options?: CorePageOptions): PageDef[] => [
   accessPage(options?.access),
   devicesPage(),
   loggingPage(),
-  updatesPage(),
+  updatesPage(options?.managedVersions),
   modelsPage(),
   changedSettingsPage(),
   configPage(),

@@ -99,7 +99,7 @@ const t = strings("updates", {
   local: "Runs on its own; update it where you installed it.",
   remote: "Runs on {host}; update it there.",
   notConnected: "Not connected",
-  cannotUpdate: "This copy of the app cannot update itself.",
+  cannotUpdate: "This copy of the app cannot update itself. Install the new package to update it.",
   appUpdate: "App update",
   ready: "Version {version} is ready to install.",
   updateNow: "Update now",
