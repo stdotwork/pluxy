@@ -2320,6 +2320,12 @@ test("a device whose home moved is told where, with the field for the new code o
   expect(m.text()).toContain("Join code or address");
 });
 
+test("a pluxy that became the home no longer says it was unlinked from the old one", async () => {
+  const link: LinkStatus = { ...none, ended: { why: "unlinked", at: EARLIER, home: server } };
+  const m = await world({ devices: home(laptop), link }).mount();
+  expect(m.text()).not.toContain("was unlinked from");
+});
+
 test("a device of a lost home switches to the new one with its join code, after a question", async () => {
   const w = world({
     devices: standalone(),
