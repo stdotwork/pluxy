@@ -34,6 +34,10 @@ together with it.
 
 ## Install from elsewhere
 
+In **Extensions**, choose **Add** beside search. Pick **Link**, **Folder** on the computer
+running pluxy, or **File** to upload an archive from this computer. Choose **Try it** to
+keep it only until pluxy stops, or **Install** to keep it.
+
 ```bash
 pluxy ext install acme/themes                                        # a configured registry
 pluxy ext install acme/themes@1.0.0                                  # one release of it

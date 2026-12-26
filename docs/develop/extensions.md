@@ -33,8 +33,7 @@ go run ./cmd/pluxy-pack -dir ~/my-packages -out ~/my-registry
 
 Share the `.tar.gz` for your operating system and processor from
 `~/my-registry/bundled`. Send its SHA-256 from `index.json` separately over a trusted
-channel. To try the recipient's steps, open Extensions, choose **Add from a link, folder
-or file**, choose **File**, select the archive and click **Install**. Check the checksum
+channel. To try the recipient's steps, open Extensions, choose **Add** beside search, choose **File**, select the archive and click **Install**. Check the checksum
 and permissions before agreeing, then run `pluxy ext run local/greet greet Ada`. Remove it from Extensions
 when done. See [Publish](#publish) for signed releases and updates.
 
