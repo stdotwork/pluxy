@@ -41,7 +41,7 @@ test("an account taken out says why", () => {
   });
   expect(s.word).toBe("Refused");
   expect(s.sentence).toStartWith(
-    "Claude refused the account. It said: This organization has been disabled. It was refused 3 times in a row.",
+    "Claude says: This organization has been disabled. It was refused 3 times in a row.",
   );
 });
 
@@ -52,6 +52,8 @@ test("an account out of credit is not waiting for a reset", () => {
   const s = status({ health, last_error, cooldowns });
   expect(s.word).toBe("Out of credit");
   expect(s.sentence).toBe("Claude says: Your prepayment credits are depleted.");
+  const between = status({ health: { state: "ok" }, last_error });
+  expect(between.sentence).toBe("Claude refused its last request: Your prepayment credits are depleted.");
   expect(status({ health: { ...health, source: "provider" }, last_error, cooldowns }).word).toBe(
     "Limit used up",
   );
@@ -60,4 +62,15 @@ test("an account out of credit is not waiting for a reset", () => {
 test("a refused account is not called a refused sign-in", () => {
   const group = failureGroupOf("permission");
   expect(group && failureGroupWord(group)).toBe("Account refused");
+});
+
+test("a model the provider refuses says why", () => {
+  const error = { code: "permission", message: "The free tier does not include opus" };
+  const s = status({
+    health: { state: "ok" },
+    cooldowns: [{ scope: "model", model: "opus", kind: "cooldown", until: at(30), error }],
+  });
+  expect(s.sentence).toBe(
+    "Claude refuses opus: The free tier does not include opus. Its other models still work.",
+  );
 });

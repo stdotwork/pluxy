@@ -66,6 +66,9 @@ test("failure reasons group error codes the way their words do, and count each g
   expect(failureReason(failed("auth"))).toBe("keyRefused");
   expect(failureReason(failed("auth", { account: "a" }))).toBe("auth");
   expect(failureWord(failed("upstream", { status: 529, account: "a" }))).toBe("Overloaded");
+  expect(failureReason(failed("permission", { left_out: [{ account: "a", state: "cooling" }] }))).toBe(
+    "refused",
+  );
   const out = (...states: string[]) => ({ left_out: states.map((state) => ({ account: state, state })) });
   expect(failureWord(failed("unavailable", out("needs_login", "disabled", "other_pool")))).toBe(
     "Needs sign-in",
@@ -88,7 +91,8 @@ test("failure reasons group error codes the way their words do, and count each g
     ]).map(({ group, count }) => ({ group, count })),
   ).toEqual([
     { group: "rate_limit", count: 3 },
-    { group: "auth", count: 2 },
+    { group: "auth", count: 1 },
+    { group: "refused", count: 1 },
   ]);
 });
 

@@ -36,6 +36,7 @@ const t = strings("parts.status", {
   notChecked: "Not checked",
   back: "Back {clock}, in {duration}.",
   modelPaused: "{model} is paused until {clock}. Its other models still work.",
+  modelRefused: "{provider} refuses {model}: {said} Its other models still work.",
   modelsPaused: {
     one: "{count} model is paused until {clock}.",
     other: "{count} models are paused until {clock}. The others still work.",
@@ -65,8 +66,7 @@ const t = strings("parts.status", {
   heldBy: "{provider} put it on hold. Appeal it with {provider}, then sign in again.",
   refusedBy: "{provider} refused the account.",
   refusedLast: "{provider} refused its last request: {said}",
-  saidWhy: "It said: {said}",
-  outOfCredit: "{provider} says: {said}",
+  says: "{provider} says: {said}",
   noCredit: "Out of credit",
   refusedTimes: "It was refused {count} times in a row.",
   checksAgainAt: "pluxy checks again {clock}.",
@@ -226,6 +226,11 @@ function outOfCredit(a: Account): string | undefined {
     ? sentence(e.message)
     : undefined;
 }
+
+const spentKey = (a: Account): string | undefined =>
+  a.kind === "api_key" && a.last_error?.code === "quota" && a.last_error.scope === "credential"
+    ? a.last_error.message
+    : undefined;
 
 function usedUpWindow(limits: readonly QuotaLimit[] | undefined): QuotaLimit | undefined {
   return limits?.find(
@@ -463,8 +468,9 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
         "closed",
         t(closedByProvider ? "closed" : "refused"),
         join(
-          t(closedByProvider ? "closedBy" : "refusedBy", { provider }),
-          said && t("saidWhy", { said: sentence(said) }),
+          said && !closedByProvider
+            ? t("says", { provider, said: sentence(said) })
+            : t(closedByProvider ? "closedBy" : "refusedBy", { provider }),
           refusedTimes(a),
           next !== undefined && next > now
             ? t("checksAgainAt", { clock: clockAt(next, now) })
@@ -510,7 +516,7 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
 
   const credit = c.kind === "exhausted" ? outOfCredit(a) : undefined;
   if (credit)
-    return make("exhausted", t("noCredit"), t("outOfCredit", { provider, said: credit }), {
+    return make("exhausted", t("noCredit"), t("says", { provider, said: credit }), {
       kind: "run",
       label: t("tryNow"),
       run: "clearCooldown",
@@ -585,13 +591,15 @@ export function accountStatus(a: Account, ctx: StatusContext, limits?: readonly 
     return make(
       "serving",
       t("serving"),
-      c.resting.length === 1
-        ? t("modelPaused", { model: first.model, clock })
-        : t("modelsPaused", { count: c.resting.length, clock }),
+      c.resting.length === 1 && first.said
+        ? t("modelRefused", { provider, model: first.model, said: sentence(first.said) })
+        : c.resting.length === 1
+          ? t("modelPaused", { model: first.model, clock })
+          : t("modelsPaused", { count: c.resting.length, clock }),
       tryNow,
       until,
     );
   }
-  const said = a.health?.failures?.said;
+  const said = a.health?.failures?.said ?? spentKey(a);
   return make("serving", t("serving"), said && t("refusedLast", { provider, said: sentence(said) }));
 }

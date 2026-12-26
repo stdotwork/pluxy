@@ -150,7 +150,7 @@ func whatToDo(status int, e *llm.Error) string {
 	case status == http.StatusPaymentRequired:
 		return "Check the payment details in the Claude Console."
 	case status == http.StatusForbidden && e.Message == "Request not allowed":
-		return "Anthropic may not serve the country or network pluxy connects from."
+		return "(Anthropic may not serve the country or network pluxy connects from.)"
 	case e.ProviderCode == "overloaded_error" && e.Message == "Overloaded":
 		return "Anthropic is overloaded right now. Try again in a moment, or use another model."
 	}

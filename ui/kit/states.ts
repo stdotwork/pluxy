@@ -178,7 +178,7 @@ export function failureReason(
   if (from !== undefined && typeof from === "object") {
     const tried = !!from.account || (from.tried?.length ?? 0) > 0;
     const code = from.error_code;
-    if (!tried && (code === "auth" || code === "permission")) return "keyRefused";
+    if (!tried && !from.left_out?.length && (code === "auth" || code === "permission")) return "keyRefused";
     if (!tried && code === "unavailable" && allNeedSignIn(from.left_out)) return "needsSignIn";
     return failureReason(code, from.status);
   }
