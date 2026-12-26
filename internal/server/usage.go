@@ -17,18 +17,19 @@ import (
 type PriceFunc func(extension string, settings json.RawMessage, model string) (usage.Price, bool)
 
 type meter struct {
-	store     *usage.Store
-	started   func(management.RequestStarted)
-	finished  func(usage.Event)
-	listening func() bool
-	price     PriceFunc
-	entered   map[string]usage.Rates
-	ev        usage.Event
-	start     time.Time
-	sent      int
-	settings  json.RawMessage
-	untimed   bool
-	socket    bool
+	cancelSpend func()
+	store       *usage.Store
+	started     func(management.RequestStarted)
+	finished    func(usage.Event)
+	listening   func() bool
+	price       PriceFunc
+	entered     map[string]usage.Rates
+	ev          usage.Event
+	start       time.Time
+	sent        int
+	settings    json.RawMessage
+	untimed     bool
+	socket      bool
 
 	attempts int
 	open     bool
@@ -113,6 +114,8 @@ func (m *meter) attempt(a route.Attempt, trace string) {
 	}
 	m.ev.ID, m.ev.Provider, m.ev.Account, m.ev.AccountName, m.ev.ChainStep, m.ev.Why = trace, a.Extension, a.Account, a.Name, a.Step, a.Why
 	m.ev.PublicID, m.ev.AccountKind, m.settings = a.Public, a.Kind, a.Settings
+	m.cancelSpend = a.CancelSpend
+	m.ev.SpendID = a.SpendID
 	m.ev.PaidExtra = a.PaidExtra
 	m.ev.UpstreamModel = ""
 	if a.Model != m.ev.Model {
@@ -226,7 +229,10 @@ func leftOut(l []llm.LeftOut) []llm.LeftOut {
 }
 
 func (m *meter) drop() {
-	if m != nil {
+	if m != nil && !m.done {
+		if m.cancelSpend != nil {
+			m.cancelSpend()
+		}
 		m.done = true
 	}
 }

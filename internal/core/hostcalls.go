@@ -476,7 +476,7 @@ func (h *hostCalls) usageQuery(pkg string, params json.RawMessage) (any, *llm.Er
 }
 
 func usageRecord(e usage.Event) protocol.UsageRecord {
-	return protocol.UsageRecord{Seq: e.Seq, ID: e.ID, Timestamp: e.Timestamp, Endpoint: e.Endpoint, Stream: e.Stream, Model: e.Model,
+	return protocol.UsageRecord{ServiceTier: e.ServiceTier, CostReason: e.CostReason, PaidExtra: e.PaidExtra, Seq: e.Seq, ID: e.ID, Timestamp: e.Timestamp, Endpoint: e.Endpoint, Stream: e.Stream, Model: e.Model,
 		UpstreamModel: e.UpstreamModel, ServedModel: e.ServedModel, Provider: e.Provider, Account: e.Account, ChainStep: e.ChainStep, Why: e.Why,
 		Attempts: e.Attempts, Tried: e.Tried, LeftOut: e.LeftOut, KeyID: e.KeyID, Label: e.Label, Package: e.Package, Device: e.Device, ClientIP: e.ClientIP,
 		Failed: e.Failed, Status: e.Status, ErrorCode: e.ErrorCode, RetryAt: e.RetryAt, LatencyMS: e.LatencyMS, TTFTMS: e.TTFTMS, AccountKind: e.AccountKind,
@@ -488,7 +488,7 @@ func usagePrice(p *usage.AppliedPrice) *protocol.UsagePrice {
 		return nil
 	}
 	return &protocol.UsagePrice{Model: p.Model, Source: p.Source, Input: p.Input, Output: p.Output, CacheRead: p.CacheRead,
-		CacheWrite: p.CacheWrite, CacheWrite1h: p.CacheWrite1h, Reasoning: p.Reasoning, Above: p.Above}
+		CacheWrite: p.CacheWrite, CacheWrite1h: p.CacheWrite1h, Reasoning: p.Reasoning, Above: p.Above, Multiplier: p.Multiplier, ToolsUSD: p.ToolsUSD, MediaUSD: p.MediaUSD}
 }
 
 func oneLine(s string) bool {
@@ -706,6 +706,7 @@ func (g *generation) attempt(a route.Attempt) {
 	g.rec.Provider, g.rec.Account, g.rec.ChainStep, g.rec.Why = a.Extension, a.Account, a.Step, a.Why
 	g.rec.PublicID, g.rec.AccountKind, g.settings = a.Public, a.Kind, a.Settings
 	g.model = a.Model
+	g.rec.SpendID = a.SpendID
 	g.rec.PaidExtra = a.PaidExtra
 	g.rec.UpstreamModel = ""
 	if a.Model != g.rec.Model {

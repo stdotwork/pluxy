@@ -116,6 +116,7 @@ type peer struct {
 	ws      *websocket.Conn
 	writeMu sync.Mutex
 
+	spend          bool
 	tellsComputers bool
 }
 

@@ -286,6 +286,9 @@ type UsageQuery struct {
 
 // UsageRecord is one request's usage record, as request.finished and usage.query carry it.
 type UsageRecord struct {
+	ServiceTier   string        `json:"service_tier,omitempty"`
+	CostReason    string        `json:"cost_reason,omitempty"`
+	PaidExtra     bool          `json:"paid_extra,omitempty"`
 	Seq           uint64        `json:"seq"`
 	ID            string        `json:"id,omitempty"`
 	Timestamp     time.Time     `json:"timestamp"`
@@ -330,6 +333,9 @@ type UsagePrice struct {
 	CacheWrite1h *float64 `json:"cache_write_1h,omitempty"`
 	Reasoning    *float64 `json:"reasoning,omitempty"`
 	Above        int64    `json:"above_tokens,omitempty"`
+	Multiplier   float64  `json:"multiplier,omitempty"`
+	ToolsUSD     float64  `json:"tools_usd,omitempty"`
+	MediaUSD     float64  `json:"media_usd,omitempty"`
 }
 
 type UsageTokens struct {

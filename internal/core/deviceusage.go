@@ -25,6 +25,7 @@ const (
 var errLenderNotReady = errors.New("this home is still working out which accounts it lends")
 
 type sharedUsage struct {
+	SpendID       string       `json:"spend_id,omitempty"`
 	PaidExtra     bool         `json:"paid_extra,omitempty"`
 	ServiceTier   string       `json:"service_tier,omitempty"`
 	CostReason    string       `json:"cost_reason,omitempty"`
@@ -63,7 +64,7 @@ func (c *Core) shareUsage(e usage.Event) {
 		return
 	}
 	c.node.SendUsage(func() json.RawMessage {
-		s := sharedUsage{PaidExtra: e.PaidExtra, ServiceTier: e.ServiceTier, CostReason: e.CostReason, ID: e.ID, Timestamp: e.Timestamp, Endpoint: e.Endpoint, Stream: e.Stream, Model: e.Model, UpstreamModel: e.UpstreamModel,
+		s := sharedUsage{SpendID: e.SpendID, PaidExtra: e.PaidExtra, ServiceTier: e.ServiceTier, CostReason: e.CostReason, ID: e.ID, Timestamp: e.Timestamp, Endpoint: e.Endpoint, Stream: e.Stream, Model: e.Model, UpstreamModel: e.UpstreamModel,
 			ServedModel: e.ServedModel, Provider: e.Provider, Account: e.PublicID, AccountName: e.AccountName, AccountKind: e.AccountKind, ChainStep: e.ChainStep,
 			Why: e.Why, Attempts: e.Attempts, KeyID: e.KeyID, Label: e.Label, Package: e.Package, Failed: e.Failed, Status: e.Status,
 			ErrorCode: e.ErrorCode, Error: e.Error, RetryAt: e.RetryAt, LatencyMS: e.LatencyMS, TTFTMS: e.TTFTMS, Tokens: e.Tokens, CostUSD: e.CostUSD, CostMissing: e.CostMissing,
@@ -139,7 +140,7 @@ func (s sharedUsage) event(now time.Time) (usage.Event, error) {
 		s.Attempts < 0 || s.ChainStep < 0 || impossibleTokens(s.Tokens):
 		return usage.Event{}, errors.New("a negative, non-finite or implausible number")
 	}
-	return usage.Event{PaidExtra: s.PaidExtra, ServiceTier: sharedText(s.ServiceTier), CostReason: sharedText(s.CostReason), ID: sharedText(s.ID), Timestamp: s.Timestamp.UTC(), Endpoint: sharedText(s.Endpoint), Stream: s.Stream, Model: sharedText(s.Model),
+	return usage.Event{SpendID: sharedText(s.SpendID), PaidExtra: s.PaidExtra, ServiceTier: sharedText(s.ServiceTier), CostReason: sharedText(s.CostReason), ID: sharedText(s.ID), Timestamp: s.Timestamp.UTC(), Endpoint: sharedText(s.Endpoint), Stream: s.Stream, Model: sharedText(s.Model),
 		UpstreamModel: sharedText(s.UpstreamModel), ServedModel: sharedText(s.ServedModel), Provider: sharedText(s.Provider), Account: sharedText(s.Account),
 		AccountName: sharedText(s.AccountName), AccountKind: sharedText(s.AccountKind), ChainStep: s.ChainStep, Why: sharedText(s.Why),
 		Attempts: s.Attempts, KeyID: sharedText(s.KeyID), Label: sharedText(s.Label), Package: sharedText(s.Package), Failed: s.Failed,

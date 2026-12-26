@@ -178,6 +178,8 @@ type Request struct {
 }
 
 type Attempt struct {
+	CancelSpend        func() `json:"-"`
+	SpendID            string
 	PaidExtra          bool
 	Account, Extension string
 	Name               string
@@ -207,6 +209,7 @@ type Credentials interface {
 
 type Router struct {
 	SpendBlocked func(*Account, []string, time.Time) bool
+	ReserveSpend func(context.Context, *Account, []string, llm.Request) (string, func(), string)
 
 	cfg      Config
 	attempt  AttemptFunc
@@ -1019,11 +1022,11 @@ func (c *call) affinityTarget(cands []target, now time.Time) (target, bool) {
 	return target{}, false
 }
 
-func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
+func (c *call) try(t target, seq uint64, spendID string, cancelSpend func()) (ev llm.Event, started bool) {
 	r, a := c.r, t.a
 	c.sent = false
 	if c.req.Attempting != nil {
-		c.req.Attempting(Attempt{PaidExtra: r.state.PaidExtra(a, t.model, r.now()), Account: a.ID, Name: cmp.Or(a.Name, a.ID), Extension: a.Extension, Public: r.state.PublicID(a.ID), Kind: a.kind(), Settings: a.Settings, Model: t.model, ReplyModel: t.reply, Step: c.stepNumber(t), Why: c.why, LastChance: c.last})
+		c.req.Attempting(Attempt{CancelSpend: cancelSpend, SpendID: spendID, PaidExtra: r.state.PaidExtra(a, t.model, r.now()), Account: a.ID, Name: cmp.Or(a.Name, a.ID), Extension: a.Extension, Public: r.state.PublicID(a.ID), Kind: a.kind(), Settings: a.Settings, Model: t.model, ReplyModel: t.reply, Step: c.stepNumber(t), Why: c.why, LastChance: c.last})
 	}
 	call := a.call()
 	var version uint64

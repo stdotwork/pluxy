@@ -142,6 +142,7 @@ type Node struct {
 	runningOut     chan struct{}
 	computers      computersAnswer
 	computersCame  chan struct{}
+	spendReplies   map[string]chan bool
 	onOnline       func()
 	onInstall      func()
 	onChange       func()
@@ -933,7 +934,7 @@ func (n *Node) stay(ctx context.Context, l *homeLink, r *route, ws *websocket.Co
 	defer sending.Wait()
 	defer waitUntilDone(ctx, func() { _ = ws.CloseNow() })
 	n.arrived(l, r)
-	p := &peer{ws: ws, tellsComputers: slices.Contains(hello.Tells, msgComputers)}
+	p := &peer{ws: ws, spend: slices.Contains(hello.Tells, msgSpend), tellsComputers: slices.Contains(hello.Tells, msgComputers)}
 	sctx, scancel := context.WithCancelCause(ctx)
 	defer scancel(nil)
 	n.mu.Lock()
@@ -1056,6 +1057,7 @@ func (n *Node) fromHome(p *peer, l *homeLink) handlers {
 			n.keep(l, func() { n.settings.set(l.HomeID, m.HomeSettings) })
 			return nil
 		},
+		msgSpendAnswer: on(func(_ context.Context, m spendAnswer) error { n.spendAnswer(p, m); return nil }),
 		msgComputers: on(func(_ context.Context, m computersMessage) error {
 			n.tookComputers(l, m)
 			return nil

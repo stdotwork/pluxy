@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,7 +18,9 @@ import (
 func TestSpendingStopsPaidRequests(t *testing.T) {
 	for _, by := range []string{"account", "key"} {
 		t.Run(by, func(t *testing.T) {
-			r := startRulesCore(t)
+			r := startEchoCore(t, func(doc map[string]any) {
+				doc["models"] = map[string]any{"prices": map[string]any{"m": map[string]any{"input": 1, "output": 2}}}
+			})
 			c := r.core
 			key := c.keyID(c.Config().ClientKeys[0])
 			id := "a"
@@ -109,4 +112,59 @@ func TestSpendPeriod(t *testing.T) {
 			t.Errorf("%s period %s - %s", period, start, end)
 		}
 	}
+}
+
+func TestSimultaneousHoldsShareOneBudget(t *testing.T) {
+	c := startRulesCore(t).core
+	m := c.Management()
+	put := manageCall(t, m, "PUT", "/spending", `{"revision":0,"limits":[{"by":"account","id":"a","period":"day","action":"stop","usd":1}]}`)
+	if put.Code != 200 {
+		t.Fatal(put.Body.String())
+	}
+	var wg sync.WaitGroup
+	admitted := make(chan link.SpendRequest, 32)
+	for i := range 32 {
+		wg.Go(func() {
+			q := link.SpendRequest{Account: "a", ID: fmt.Sprint(i), USD: .20}
+			if c.holdSpend("device", q) {
+				admitted <- q
+			}
+		})
+	}
+	wg.Wait()
+	close(admitted)
+	if len(admitted) != 5 {
+		t.Fatalf("reserved %d of 32, want 5", len(admitted))
+	}
+	q := <-admitted
+	check := func(spent, held float64) {
+		t.Helper()
+		var reply spendSettings
+		got := manageCall(t, m, "GET", "/spending", "")
+		if err := json.Unmarshal(got.Body.Bytes(), &reply); err != nil || len(reply.Limits) != 1 || reply.Limits[0].Spent != spent || reply.Limits[0].Reserved != held || len(reply.Holds) != 0 {
+			t.Fatalf("got %s, want %v spent %v held", got.Body, spent, held)
+		}
+	}
+	check(0, 1)
+	c.holdSpend("other", link.SpendRequest{Cancel: true, ID: q.ID})
+	check(0, 1)
+	cost := .03
+	c.usage.Add(usage.Event{Timestamp: time.Now(), Account: "a", AccountKind: "api_key", Device: "device", SpendID: q.ID, CostUSD: &cost})
+	check(.03, .8)
+	var reloaded spending
+	if err := reloaded.open(StateDir(c.opts.ConfigPath)); err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.held(reloaded.saved.Limits[0], time.Now()) != .8 {
+		t.Fatal("outstanding reservations were lost")
+	}
+	if c.holdSpend("", link.SpendRequest{Account: "a", ID: "large", USD: .18}) {
+		t.Fatal("accepted above the remaining 17 cents")
+	}
+	if !c.holdSpend("", link.SpendRequest{Account: "a", ID: "fits", USD: .17}) {
+		t.Fatal("exact remainder refused")
+	}
+	check(.03, .97)
+	c.holdSpend("", link.SpendRequest{Cancel: true, ID: "fits"})
+	check(.03, .8)
 }

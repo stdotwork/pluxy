@@ -305,7 +305,7 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 	}
 	c.limits = slices.Contains(hello.Tells, tellsLimits)
 	hello.Name, hello.Version, hello.OS = clean(hello.Name), clean(hello.Version), clean(hello.OS)
-	if err := c.send(ctx, message{Type: msgHello, CoreID: h.self.CoreID, Name: h.self.Name, Version: h.self.Version, OS: h.self.OS, Tells: []string{msgComputers, tellsLimits}}); err != nil {
+	if err := c.send(ctx, message{Type: msgHello, CoreID: h.self.CoreID, Name: h.self.Name, Version: h.self.Version, OS: h.self.OS, Tells: []string{msgComputers, tellsLimits, msgSpend}}); err != nil {
 		_ = ws.CloseNow()
 		return
 	}
@@ -338,6 +338,7 @@ func (h *Home) fromDevice(c *homeConn, device string) handlers {
 			h.takeMissing(c, device, m)
 			return nil
 		}),
+		msgSpend: on(func(ctx context.Context, m SpendRequest) error { return h.answerSpend(ctx, c, device, m) }),
 		msgUsage: on(func(ctx context.Context, m usageMessage) error { return h.takeUsage(ctx, c, device, m) }),
 		msgStatus: on(func(_ context.Context, m statusMessage) error {
 			h.takeStatus(c, device, m)

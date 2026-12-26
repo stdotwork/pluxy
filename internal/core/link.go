@@ -92,6 +92,7 @@ func (c *Core) startLink() {
 	c.node.OnSettings(c.homeSettingsChanged)
 	c.home.OnAsk(c.lender.ask)
 	c.home.OnUsage(c.takeDeviceUsage)
+	c.home.OnSpend(c.holdSpend)
 	c.home.OnRunning(c.deviceRunning)
 	c.home.OnComputersAsk(c.computersForDevices)
 	c.usage.OnAdd(func(e usage.Event) { c.noteSpending(e); c.shareUsage(e) })

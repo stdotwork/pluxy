@@ -150,6 +150,7 @@ func serverFault(e *llm.Error) bool {
 }
 
 type search struct {
+	refused     map[targetKey]string
 	c           *call
 	rounded     bool
 	rounds      int
@@ -271,10 +272,14 @@ func (s *search) run() llm.Event {
 		var next, nextRound time.Time
 		var nextReason *llm.Error
 		busy, preferBusy, more := false, false, false
-		stopped := false
+		stopped := ""
 		for _, t := range c.capable {
+			if why := s.refused[t.key()]; why != "" {
+				stopped = why
+				continue
+			}
 			if r.SpendBlocked != nil && r.SpendBlocked(t.a, c.req.Caller.Keys, now) {
-				stopped = true
+				stopped = "A spend limit has stopped paid requests. Check Usage in pluxy."
 				continue
 			}
 			p := s.placeOf(t, now, nil)
@@ -339,8 +344,8 @@ func (s *search) run() llm.Event {
 				return errorEvent(&llm.Error{Code: llm.CodeRateLimit, Status: 429, ProviderCode: "accounts_busy",
 					Message: fmt.Sprintf("every account for model %q is at its concurrency limit", model)})
 			}
-			if stopped {
-				return errorEvent(&llm.Error{Code: llm.CodeRateLimit, Status: 429, ProviderCode: "spend_limit", Message: "A spend limit has stopped paid requests. Check Usage in pluxy."})
+			if stopped != "" {
+				return errorEvent(&llm.Error{Code: llm.CodeRateLimit, Status: 429, ProviderCode: "spend_limit", Message: stopped})
 			}
 			if e := c.banned(); e != nil {
 				return errorEvent(e)
@@ -409,13 +414,30 @@ func (s *search) attempt(t target) *llm.Event {
 	if !ok {
 		return nil
 	}
+	var spendID string
+	var release func()
+	if r.ReserveSpend != nil && !c.req.Count && !c.req.ReadOnly {
+		var why string
+		spendID, release, why = r.ReserveSpend(c.ctx, a, c.req.Caller.Keys, SentAs(c.req.LLM, t.upstream))
+		if why != "" {
+			r.state.end(a, seq)
+			if s.refused == nil {
+				s.refused = map[targetKey]string{}
+			}
+			s.refused[t.key()] = why
+			return nil
+		}
+	}
 	usedBefore := s.used[a.ID]
 	s.attempts++
 	s.tried[t.key()], s.used[a.ID] = true, true
 	c.last = !s.movesOnFrom(t)
-	ev, started := c.try(t, seq)
+	ev, started := c.try(t, seq, spendID, release)
 	if started {
 		return &ev
+	}
+	if release != nil {
+		release()
 	}
 	last := ev.Error
 	s.last = last
