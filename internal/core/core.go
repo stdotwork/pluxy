@@ -524,11 +524,7 @@ func (c *Core) loadConfig(who string, force bool, why string) error {
 	if err == nil {
 		return nil
 	}
-	return c.notApplied(seen, hash, why, b, err)
-}
-
-func (c *Core) notApplied(seen Revision, hash, why string, content []byte, err error) error {
-	err = c.scrubbed(err, content)
+	err = c.scrubbed(err, b)
 	failed := Revision{Revision: seen.Revision + 1, Hash: hash, At: time.Now(), Error: err.Error()}
 	c.mu.Lock()
 	c.desired = failed
@@ -543,12 +539,9 @@ func (c *Core) changePackages(why string, change func(packages.State), strict ma
 	if c.stopped {
 		return errStopping
 	}
-	c.mu.Lock()
-	seen := c.desired
-	c.mu.Unlock()
 	b, err := private.ReadFile(c.opts.ConfigPath)
 	if err == nil && len(bytes.TrimSpace(b)) == 0 {
-		b, err = nil, errors.New("config file is empty")
+		err = errors.New("config file is empty")
 	}
 	if err == nil {
 		pkgs := c.packageState().Clone()
@@ -561,13 +554,10 @@ func (c *Core) changePackages(why string, change func(packages.State), strict ma
 		}})
 	}
 	if err != nil {
-		hash := ""
-		if b != nil {
-			hash = fileHash(b)
-		}
-		return c.notApplied(seen, hash, why, b, err)
+		err = c.scrubbed(err, b)
+		log.Printf("error: package change (%s) refused; the active revision stays: %v", why, err)
 	}
-	return nil
+	return err
 }
 
 func (c *Core) editConfig(who, why string, edit func([]byte) ([]byte, error)) error {
