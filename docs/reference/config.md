@@ -282,11 +282,13 @@ A 1-hour cache costs more to write. An account that is on extra usage gets `5m` 
 
 ## `models`
 
-`prices` sets your own prices in US dollars per million tokens. `input` and `output` are required:
+`prices` sets your own prices in US dollars per million tokens. Each rate must be between
+0 and 1,000,000 inclusive. Only `input` and `output` are required. For one-hour cache writes,
+pluxy uses `cache_write_1h` if set, then `cache_write`, then `input`.
 
 ```json
 "models": {
-  "prices": {"my-model": {"input": 2, "output": 8, "cache_read": 0.5, "cache_write": 2.5, "reasoning": 8}}
+  "prices": {"my-model": {"input": 2, "output": 8, "cache_read": 0.5, "cache_write": 2.5, "cache_write_1h": 4, "reasoning": 8}}
 }
 ```
 
