@@ -32,6 +32,8 @@ export const configText = strings("config", {
   notInUse:
     "pluxy is not using the latest version of its settings file: {error}. It keeps working with the version before.",
 
+  covered: "Names are hidden, and this file and its history have the real ones.",
+  uncover: "Show the file",
   loadingFile: "Loading the settings file…",
   fileFailed: "Could not read the settings file",
   hint: "Passwords and keys show as placeholders. Leave a placeholder as it is to keep what it stands for.",

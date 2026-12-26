@@ -88,8 +88,8 @@ func TestAnotherModelAnswersUntilAFailingProviderRecovers(t *testing.T) {
 	if got.Provider != "test/failing" || len(got.Accounts) != 2 || got.FailedRequests != asked+1 || got.Status != http.StatusServiceUnavailable || got.Unreached || !got.OthersWork {
 		t.Fatalf("outage %+v, want test/failing with %d failed requests on both accounts, others working", got, asked+1)
 	}
-	if len(got.StandIns) != 1 || got.StandIns[0].Model != "second" || got.StandIns[0].Provider != "test/working" {
-		t.Fatalf("stand-ins %+v, want only second", got.StandIns)
+	if len(got.StandIns) != 1 || got.StandIns[0].Model != "second" || got.StandIns[0].Provider != "test/working" || !got.StandIns[0].CostsPerUse {
+		t.Fatalf("stand-ins %+v, want only second, said to cost per use", got.StandIns)
 	}
 	for model, want := range map[string]int{"first": 422, "nothing": 422, "": 422, "second": 204} {
 		if code := manage(t, o.base, http.MethodPut, standIn, mgmt.StandInRequest{Model: model}, nil); code != want {
@@ -99,6 +99,13 @@ func TestAnotherModelAnswersUntilAFailingProviderRecovers(t *testing.T) {
 	o.want("first", http.StatusOK)
 	if out := o.outages(); len(out) != 1 || out[0].StandIn != "second" {
 		t.Fatalf("with a stand-in: %+v", out)
+	}
+	var limited mgmt.NewClientKeyReply
+	if code := manage(t, o.base, http.MethodPost, "/client-keys", map[string]any{"accounts": []string{"first-1"}}, &limited); code != http.StatusCreated {
+		t.Fatalf("a limited key: %d", code)
+	}
+	if code, body := askWith(t, o.base, "first", limited.Value); code == http.StatusOK {
+		t.Fatalf("a key limited to the failing provider was answered by the stand-in: %s", body)
 	}
 	if code := manage(t, o.base, http.MethodDelete, standIn, nil, nil); code != http.StatusNoContent {
 		t.Fatalf("DELETE stand-in: %d", code)

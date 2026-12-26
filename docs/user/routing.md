@@ -134,7 +134,9 @@ models, whose router picks a real model for each request; `pluxy model list` mar
   Home then says that the provider is failing, since when, and whether others work. There you can send
   its requests to another provider's model until it recovers. The same from a terminal is
   `pluxy outage list`, then `pluxy outage stand-in <provider> <model>`. It ends by itself when the
-  provider answers again; `pluxy outage end <provider>` ends it now.
+  provider answers again; `pluxy outage end <provider>` ends it now. A model whose accounts are paid API
+  keys says **costs per use** before you choose it, and one you chose on a subscription never moves to an
+  API key by itself. Accounts kept for other tools, and a key's own limits, count for it too.
 - **No answer**: after a request that times out without a reply, the account goes last for a minute, and
   for up to 5 minutes if it happens again. Until it answers, pluxy uses it only for requests no other
   account can take. This comes before priority and the order of a fallback chain, so requests may go to

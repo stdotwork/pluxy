@@ -36,6 +36,19 @@ async function covered(control: Locator) {
   });
 }
 
+async function resetJustAfterMidnight(page: Page) {
+  const at = new Date();
+  at.setHours(24, 11, 0, 0);
+  await page.route(/\/v0\/management\/accounts$/, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { accounts: Account[] };
+    for (const a of body.accounts)
+      for (const limit of a.quota?.quota?.limits ?? []) limit.resets_at = Math.floor(at.getTime() / 1000);
+    await route.fulfill({ response, json: body });
+  });
+  await page.reload();
+}
+
 const ways = [
   { way: "desktop", viewport: { width: 1440, height: 900 }, keyboard: false },
   { way: "phone", viewport: { width: 390, height: 844 }, keyboard: false },
@@ -60,12 +73,14 @@ for (const { way, viewport, keyboard } of ways) {
     test(`${way}: an account is turned off until tomorrow, and the notice covers no button`, async ({
       page,
     }) => {
+      await resetJustAfterMidnight(page);
       await goTo(page, "Accounts");
       const row = page.locator('[data-part="account-row"]').filter({ hasText: "Work" }).first();
       if (way === "phone") await press(page, row.getByRole("button", { name: /^More/ }));
       else await press(page, row.getByRole("button", { name: /^Turn off/ }));
-      const choice = page.getByRole("menuitem", { name: /tomorrow/i });
+      const choice = page.getByRole("menuitem", { name: /until tomorrow$/i });
       await expect(choice).toBeVisible();
+      await expect(page.getByRole("menuitem", { name: /until its limit resets/i })).toBeVisible();
       if (keyboard) await page.keyboard.press("Enter");
       else await choice.click();
       const notice = page.getByRole("region", { name: "Notifications" }).getByRole("status");

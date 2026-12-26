@@ -1,10 +1,13 @@
 package route
 
 import (
+	"errors"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/stdotwork/pluxy/sdk/llm"
+	"github.com/stdotwork/pluxy/sdk/protocol"
 )
 
 func outageAccounts() []Account {
@@ -37,7 +40,7 @@ func TestAStandInAnswersWhileAProviderFailsAndEndsWhenItAnswers(t *testing.T) {
 	h := newHarness(t, noBlocks(Config{}), outageAccounts()...)
 	h.on("g1", ok())
 	h.ask("gpt")
-	if h.r.state.StandIn(claudeExt, "gpt") {
+	if err := h.r.StandIn(t.Context(), claudeExt, "gpt"); !errors.Is(err, ErrNotFailing) {
 		t.Fatal("a provider that works took a stand-in")
 	}
 	h.down(5, serverError)
@@ -45,8 +48,8 @@ func TestAStandInAnswersWhileAProviderFailsAndEndsWhenItAnswers(t *testing.T) {
 	if len(out) != 1 || out[0].Provider != claudeExt || len(out[0].Accounts) != 2 || out[0].Unreached || out[0].Status != 500 {
 		t.Fatalf("outages %+v, want Claude's on both accounts", out)
 	}
-	if !h.r.state.StandIn(claudeExt, "gpt") {
-		t.Fatal("no stand-in taken")
+	if err := h.r.StandIn(t.Context(), claudeExt, "gpt"); err != nil {
+		t.Fatal(err)
 	}
 	h.attempts = nil
 	h.on("g1", ok())
@@ -68,7 +71,7 @@ func TestAStandInAnswersWhileAProviderFailsAndEndsWhenItAnswers(t *testing.T) {
 	if out := h.r.state.Outages(h.now); len(out) != 0 {
 		t.Fatalf("after Claude answered: %+v", out)
 	}
-	if h.r.state.StandIn(claudeExt, "") {
+	if h.r.state.EndStandIn(claudeExt) {
 		t.Error("the stand-in outlived the outage")
 	}
 }
@@ -103,5 +106,43 @@ func TestLimitsAndSignInsAreNoOutage(t *testing.T) {
 		if out := h.r.state.Outages(h.now); len(out) != 0 {
 			t.Errorf("%s: %+v", e.Code, out)
 		}
+	}
+}
+
+func TestAStandInObeysWhoMayUseItsAccountsAndNeverMovesToAnotherKindOfAccount(t *testing.T) {
+	plan := Account{ID: "g1", Extension: codexExt, Kind: protocol.CredentialOAuth, Models: []ModelEntry{{Name: "gpt"}}}
+	paid := Account{ID: "g2", Extension: codexExt, Kind: protocol.CredentialAPIKey, Models: []ModelEntry{{Name: "gpt"}}}
+	keptFor, keptFrom := plan, plan
+	keptFor.OnlyFor, keptFrom.NotFor = []string{"codex"}, []string{"claude-code"}
+	claude := outageAccounts()[:2]
+	for name, tc := range map[string]struct {
+		accounts []Account
+		caller   Caller
+		answers  []string
+	}{
+		"kept for another tool":                     {[]Account{keptFor, paid}, claudeKey, nil},
+		"kept from this tool":                       {[]Account{keptFrom, paid}, claudeKey, nil},
+		"kept for this tool":                        {[]Account{keptFor, paid}, codexKey, []string{"g1"}},
+		"not on the key's list":                     {[]Account{plan}, friendKey("c1", "c2"), nil},
+		"only the paid one is on the key's list":    {[]Account{plan, paid}, friendKey("c1", "c2", "g2"), nil},
+		"on the key's list":                         {[]Account{plan, paid}, friendKey("c1", "g1"), []string{"g1"}},
+		"the subscription is gone since the choice": {[]Account{paid}, claudeKey, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t, noBlocks(Config{}), append(slices.Clone(claude), plan, paid)...)
+			h.down(5, serverError)
+			if err := h.r.StandIn(t.Context(), claudeExt, "gpt"); err != nil {
+				t.Fatal(err)
+			}
+			h.setAccounts(append(slices.Clone(claude), tc.accounts...)...)
+			h.attempts = nil
+			h.on("g1", ok())
+			h.on("g2", ok())
+			evs := h.as(tc.caller, "claude")
+			h.wantAttempts(tc.answers...)
+			if served := evs[len(evs)-1].Type != llm.EventError; served != (tc.answers != nil) {
+				t.Errorf("answered: %v", served)
+			}
+		})
 	}
 }

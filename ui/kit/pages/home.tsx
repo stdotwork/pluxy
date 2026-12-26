@@ -31,6 +31,7 @@ import { strings } from "../strings";
 import { formatTime } from "../time";
 import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
 import { lentRows } from "./devices.helpers";
+import { GoneKeysNotice } from "./goneKeysNotice";
 import {
   failedReads,
   glanceOf,
@@ -533,6 +534,7 @@ export function HomePage() {
         )}
         {linkRequests}
         {staleTools}
+        <GoneKeysNotice accounts={list} name={naming.of} />
         <Alert verdict={verdict} />
         <ProblemList problems={shared} now={now} run={fix} />
         <HomeProblemsBand

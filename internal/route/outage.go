@@ -47,7 +47,7 @@ func (s *State) Outages(now time.Time) []Outage {
 			continue
 		}
 		o := Outage{Provider: p.provider, Since: p.failing.first, LastFailed: p.failing.last, NextTry: p.until,
-			Accounts: slices.Sorted(maps.Keys(p.failing.accounts)), Unreached: p.failing.unreached, StandIn: s.standIns[p.provider]}
+			Accounts: slices.Sorted(maps.Keys(p.failing.accounts)), Unreached: p.failing.unreached, StandIn: s.standIns[p.provider].Model}
 		if p.reason != nil {
 			o.Status, o.Code = p.reason.Status, p.reason.Code
 		}
@@ -80,22 +80,26 @@ func (s *State) AnsweredSince(provider string, t time.Time) bool {
 	return false
 }
 
-func (s *State) StandIn(provider, model string) bool {
+func (s *State) EndStandIn(provider string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	defer s.notify()
-	if model == "" {
-		_, had := s.standIns[provider]
-		delete(s.standIns, provider)
-		return had
-	}
+	_, had := s.standIns[provider]
+	delete(s.standIns, provider)
+	return had
+}
+
+func (s *State) standInWith(provider string, step Step) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	defer s.notify()
 	if !s.failingLocked(provider) {
 		return false
 	}
 	if s.standIns == nil {
-		s.standIns = map[string]string{}
+		s.standIns = map[string]Step{}
 	}
-	s.standIns[provider] = model
+	s.standIns[provider] = step
 	return true
 }
 
@@ -108,16 +112,17 @@ func (s *State) failingLocked(provider string) bool {
 	return false
 }
 
-func (s *State) standInFor(a *Account) string {
+func (s *State) standInFor(a *Account) (step Step, chosen bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if len(s.standIns) == 0 {
-		return ""
+		return Step{}, false
 	}
 	if p := s.pauses[s.upstreamOf(a)]; p == nil || p.until.IsZero() {
-		return ""
+		return Step{}, false
 	}
-	return s.standIns[a.Extension]
+	step, chosen = s.standIns[a.Extension]
+	return step, chosen
 }
 
 func (s *State) dropStandInLocked(provider string) {
@@ -131,11 +136,11 @@ func (r *Router) withStandIn(steps []Step, accounts []*Account, served map[strin
 		return steps, false
 	}
 	for _, t := range r.targets(steps, accounts, served) {
-		model := r.state.standInFor(t.a)
-		if model == "" || slices.ContainsFunc(steps, func(s Step) bool { return SameModel(s.Model, model) }) {
+		standIn, chosen := r.state.standInFor(t.a)
+		if !chosen || slices.ContainsFunc(steps, func(s Step) bool { return SameModel(s.Model, standIn.Model) }) {
 			continue
 		}
-		return append(slices.Clone(steps), Step{Model: model}), true
+		return append(slices.Clone(steps), standIn), true
 	}
 	return steps, false
 }

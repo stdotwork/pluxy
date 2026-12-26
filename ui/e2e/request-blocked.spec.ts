@@ -70,8 +70,10 @@ test("a request with every limit used up says which account is back first", asyn
   await signIn(page, core);
   const detail = await openNewest(page, "claude-demo-sonnet");
   await expect(detail.locator(".req-pane-status strong")).toHaveText("Limit used up");
-  await expect(detail).toContainText("No account could take it. Work is back first, at ");
-  await expect(detail.locator(".request-left-out li").first()).toContainText("Work: limit used up, back at");
+  await expect(detail).toContainText(/No account could take it\. Work is back first, (at|tomorrow) /);
+  await expect(detail.locator(".request-left-out li").first()).toContainText(
+    /Work: limit used up, back (at|tomorrow)/,
+  );
   await expect(detail.getByRole("link", { name: "Open its log" })).toHaveAttribute(
     "data-variant",
     "secondary",

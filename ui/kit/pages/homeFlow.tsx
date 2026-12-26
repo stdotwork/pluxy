@@ -625,6 +625,7 @@ function Choice(props: { name: string; about: string; pick: () => void }) {
 
 function FromCopy(props: { reload: () => void; back: ComponentChildren; done: () => void }) {
   const { api, toasts } = useKit();
+  const p = usePrivacy();
   const [read, setRead] = useState<BackupRead>();
   const act = useLinkRun(props.reload);
   const confirm = async () => {
@@ -637,7 +638,9 @@ function FromCopy(props: { reload: () => void; back: ComponentChildren; done: ()
       kind: "note",
       tone: "good",
       title: t("madeHome", { count: body?.accounts.length ?? 0 }),
-      ...(cancelled.length > 0 ? { body: t("movesCancelled", { accounts: cancelled.join(", ") }) } : {}),
+      ...(cancelled.length > 0
+        ? { body: t("movesCancelled", { accounts: cancelled.map(p.id).join(", ") }) }
+        : {}),
     });
     props.done();
   };

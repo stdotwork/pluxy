@@ -188,3 +188,28 @@ func TestPanelcorePoolUsage(t *testing.T) {
 		}
 	}
 }
+
+func TestSeededRequestsOfTheLastHourAllWorkedAtAnyTimeOfDay(t *testing.T) {
+	day := time.Date(2026, 12, 25, 0, 10, 0, 0, time.UTC)
+	for now := day; now.Before(day.Add(24 * time.Hour)); now = now.Add(20 * time.Minute) {
+		dir := t.TempDir()
+		if err := writePoolUsage(dir, &demoSetup{now: now, keys: []string{"key-a", "key-b", "key-c"}, pool: true}); err != nil {
+			t.Fatal(err)
+		}
+		for _, back := range []time.Duration{0, 24 * time.Hour} {
+			b, err := os.ReadFile(filepath.Join(dir, "usage", now.Add(-back).Format("2006-01-02")+".jsonl"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for line := range strings.Lines(string(b)) {
+				var e usage.Event
+				if err := json.Unmarshal([]byte(line), &e); err != nil {
+					t.Fatal(err)
+				}
+				if e.Failed && now.Sub(e.Timestamp) < time.Hour {
+					t.Errorf("seeded at %s, %s failed %s earlier, so Home may say a tool is failing", now.Format("15:04"), e.Model, now.Sub(e.Timestamp))
+				}
+			}
+		}
+	}
+}

@@ -474,3 +474,28 @@ test("with names hidden, Requests and Logs say that a saved file holds the real 
   await hidden(page).click();
   await expect(logs).toHaveCount(0);
 });
+
+test("with names hidden, the config file stays covered until asked for, and a saved history says it has the names", async ({
+  page,
+}) => {
+  await core.mgmt("POST", "/client-keys", { label: "Frau Meyer" });
+  const file = page.locator('textarea[data-part="code"]');
+  const show = page.getByRole("button", { name: "Show the file", exact: true });
+  await openPanel(page, core);
+  await signIn(page, core);
+  await hideNames(page, true);
+  await page.goto(`${core.base}/panel/#/settings/config-file`);
+  await expect(show).toBeVisible();
+  await expect(file).toHaveCount(0);
+  await expect(page.locator('[data-part="history-row"]')).toHaveCount(0);
+  expect(await page.locator("body").textContent()).not.toContain("Meyer");
+  await show.click();
+  await expect(file).toHaveValue(/Frau Meyer/);
+  await page.goto(`${core.base}/panel/#/usage`);
+  const saved = page.getByText("Names are hidden on screen only. The saved file has them.");
+  await expect(saved).toHaveCount(0);
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save history", exact: true }).click();
+  await download;
+  await expect(saved).toBeVisible();
+});

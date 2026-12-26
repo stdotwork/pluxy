@@ -25,6 +25,7 @@ const t = strings("home.outages", {
   sendTo: "Send its requests to…",
   sendToOf: "Send {provider}'s requests to another model until it recovers",
   choice: "{model}, {provider}",
+  paidChoice: "{model}, {provider}: costs per use",
   stop: "Stop",
   stopOf: "Send {provider}'s requests to it again",
   unreachable: "pluxy can't reach {providers}",
@@ -51,7 +52,10 @@ function OutageLine(props: { outage: Outage; reload: () => void; now: number }) 
     props.reload();
   };
   const choices = (o.stand_ins ?? []).slice(0, CHOICES).map((s) => ({
-    label: t("choice", { model: p.text(s.model), provider: providerName(s.provider) }),
+    label: t(s.costs_per_use ? "paidChoice" : "choice", {
+      model: p.text(s.model),
+      provider: providerName(s.provider),
+    }),
     onSelect: () => void act(api.standIn(o.provider, s.model)),
   }));
   return (
