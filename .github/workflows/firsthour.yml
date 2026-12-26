@@ -1,35 +1,23 @@
-name: First hour Windows
+name: First hour cold boots
 on:
   push:
     branches: [work/firsthour]
-    paths: [.github/workflows/firsthour.yml, .github/scripts/firsthour-platform*]
+    paths: [.github/workflows/firsthour.yml, .github/scripts/firsthour-platform.sh]
 permissions:
   contents: read
+  actions: read
 jobs:
-  package:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+  boot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 27
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          go-version-file: go.mod
-          cache: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
-        with:
-          bun-version: '1.4.3'
-      - shell: bash
-        run: |
-          set -euo pipefail
-          go generate ./internal/panel
-          go build -o pack.exe ./cmd/pluxy-pack
-          ./pack.exe -out release -core -core-archive 0.0.1 -extensions openai-compatible
-          cp .agents/skills/verify-pluxy/scripts/fake-upstream.py release/
-      - shell: pwsh
-        run: ./.github/scripts/firsthour-platform.ps1
+          name: test-linux
+          path: trial
+          run-id: 51879309016
+          github-token: ${{ github.token }}
+      - run: bash .github/scripts/firsthour-platform.sh

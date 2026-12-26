@@ -4,15 +4,19 @@ sudo apt-get install -qy --no-install-recommends qemu-system-x86 linux-image-vir
 kernel=$(ls /boot/vmlinuz-*-generic | sort -V | tail -1)
 version=${kernel#/boot/vmlinuz-}
 sudo mkinitramfs -o /tmp/initramfs "$version"
+boot_guest() (
+set -eu -o pipefail
+echo "Trying $1"
+trap 'if mountpoint -q /guest; then sudo umount /guest; fi; docker rm -f guest || true; sudo rm -f /tmp/drive' EXIT
 case "$1" in
-  fedora*) packages="dnf install -y systemd passwd shadow-utils tar gzip openssl python3 jq dbus-daemon" ;;
+  fedora*) packages="dnf install -y systemd shadow-utils tar gzip openssl python3 jq dbus-daemon" ;;
   arch*) packages="pacman -Syu --noconfirm systemd dbus python jq curl tar openssl" ;;
   *) packages="apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y systemd-sysv dbus-user-session curl openssl python3 jq" ;;
 esac
 docker run --name guest "$1" bash -ec "$packages && useradd -m -s /bin/bash tester" > /tmp/pkg.log || { tail -20 /tmp/pkg.log; exit 1; }
 truncate -s 5G /tmp/drive
 mkfs.ext4 -q /tmp/drive
-sudo mkdir /guest
+sudo mkdir -p /guest
 sudo mount -o loop /tmp/drive /guest
 docker export guest | sudo tar -xf - -C /guest
 sudo rm -f /guest/etc/machine-id
@@ -77,6 +81,17 @@ fi
 CHECK
 sudo umount /guest
 for attempt in 1 2; do
-  sudo timeout 210 qemu-system-x86_64 -machine accel=kvm:tcg -smp 2 -m 2048 -no-reboot -display none -serial stdio -nic none -kernel "$kernel" -initrd /tmp/initramfs -drive file=/tmp/drive,if=virtio,format=raw -append "root=/dev/vda rw console=ttyS0 quiet systemd.unit=multi-user.target panic=5" | tee "/tmp/boot$attempt"
+  sudo timeout 210 qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 2048 -no-reboot -display none -serial stdio -nic none -vga none -kernel "$kernel" -initrd /tmp/initramfs -drive file=/tmp/drive,if=virtio,format=raw -append "root=/dev/vda rw console=ttyS0 quiet systemd.show_status=error systemd.unit=multi-user.target panic=5" | tee "/tmp/boot$attempt"
   if [[ $attempt == 1 ]]; then grep 'First answer after' /tmp/boot1; else grep 'Cold boot and uninstall passed' /tmp/boot2; fi
 done
+ )
+errors=0
+for distro in archlinux:latest debian:stable fedora:latest; do
+  set +e
+  boot_guest "$distro"
+  rc=$?
+  set -e
+  echo "$distro exited with $rc"
+  if [[ $rc != 0 ]]; then errors=1; fi
+done
+exit "$errors"
