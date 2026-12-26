@@ -88,7 +88,7 @@ func (s *State) upstreamOf(a *Account) string {
 	if a.upstream != "" {
 		return a.upstream
 	}
-	if key, ok := s.upstreams[a.ID]; ok {
+	if key := s.peek(a.ID).upstream; key != "" {
 		return key
 	}
 	return upstreamOf(a)
@@ -98,7 +98,7 @@ func (s *State) knowUpstreams(accounts []*Account) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, a := range accounts {
-		s.upstreams[a.ID] = a.upstream
+		s.account(a.ID).upstream = a.upstream
 	}
 }
 

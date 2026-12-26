@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -42,7 +43,11 @@ func (s *State) Outages(now time.Time) []Outage {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	found := map[string]Outage{}
-	for key, p := range s.pauses {
+	oldestFailureFirst := func(a, b string) int {
+		return cmp.Or(s.pauses[a].failing.last.Compare(s.pauses[b].failing.last), strings.Compare(a, b))
+	}
+	for _, key := range slices.SortedFunc(maps.Keys(s.pauses), oldestFailureFirst) {
+		p := s.pauses[key]
 		if p.until.IsZero() || p.failing.accounts == nil {
 			continue
 		}

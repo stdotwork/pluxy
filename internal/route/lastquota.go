@@ -25,14 +25,16 @@ type accountReading struct {
 }
 
 func (s *State) routable(id string) (QuotaReading, bool) {
-	r, ok := s.readings[id]
-	return r.QuotaReading, ok && r.routable
+	r := s.peek(id).reading
+	if r == nil {
+		return QuotaReading{}, false
+	}
+	return r.QuotaReading, r.routable
 }
 
-func (s *State) distrust(id string) {
-	if r, ok := s.readings[id]; ok && r.routable {
-		r.routable = false
-		s.readings[id] = r
+func (a *accountState) distrust() {
+	if a.reading != nil {
+		a.reading.routable = false
 	}
 }
 
@@ -50,8 +52,7 @@ func (s *State) NoteQuota(id string, q *protocol.Quota, asked, at time.Time) {
 func (s *State) NoteReplyQuota(id string, q *protocol.Quota, asked, at time.Time) (r QuotaReading, kept, changed bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	held, had := s.readings[id]
-	prev := held.QuotaReading
+	prev, had := s.lastQuota(id)
 	if had && prev.At.After(asked) {
 		return prev, false, false
 	}
@@ -70,8 +71,9 @@ func (s *State) NoteReplyQuota(id string, q *protocol.Quota, asked, at time.Time
 func (s *State) keepReading(id string, r QuotaReading, asked, now time.Time) {
 	held := s.readingHolds(id, now)
 	defer s.signalHold(id, held, now)
-	s.readings[id] = accountReading{QuotaReading: r, routable: true}
-	if _, banned := s.bans[id]; !banned {
+	a := s.account(id)
+	a.reading = &accountReading{QuotaReading: r, routable: true}
+	if a.ban == nil {
 		s.applyReading(id, r.Quota, asked, now)
 	}
 }
@@ -133,43 +135,48 @@ func sameAmount(a, b *float64) bool {
 func (s *State) LastQuota(id string) (QuotaReading, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r, ok := s.readings[id]
-	return r.QuotaReading, ok
+	return s.lastQuota(id)
+}
+
+func (s *State) lastQuota(id string) (QuotaReading, bool) {
+	if r := s.peek(id).reading; r != nil {
+		return r.QuotaReading, true
+	}
+	return QuotaReading{}, false
 }
 
 func (s *State) FreshQuota(id string, now time.Time, maxAge time.Duration) (QuotaReading, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	r, ok := s.readings[id]
+	r, ok := s.lastQuota(id)
 	if !ok || r.Quota == nil || now.Sub(r.At) >= maxAge || resetBetween(r.Quota, r.At, now) {
 		return QuotaReading{}, false
 	}
-	return r.QuotaReading, true
+	return r, true
 }
 
 func (s *State) RestoreReadings(readings map[string]QuotaReading) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, r := range readings {
-		if _, ok := s.readings[id]; ok || r.Quota == nil {
-			continue
+		if a := s.account(id); a.reading == nil && r.Quota != nil {
+			a.reading = &accountReading{QuotaReading: r, routable: true}
 		}
-		s.readings[id] = accountReading{QuotaReading: r, routable: true}
 	}
 }
 
 func (s *State) ForgetQuota(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	delete(s.readings, id)
+	s.peek(id).reading = nil
 }
 
 func (s *State) RetainQuotas(known func(id string) bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for id := range s.readings {
-		if !known(id) {
-			delete(s.readings, id)
+	for id, a := range s.accounts {
+		if a.reading != nil && !known(id) {
+			a.reading = nil
 		}
 	}
 }

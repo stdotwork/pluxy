@@ -95,17 +95,8 @@ func outWhy(class string, e *llm.Error) string {
 	return "the provider refused the account"
 }
 
-func (s *State) streakFor(id string) *streak {
-	st := s.streaks[id]
-	if st == nil {
-		st = &streak{}
-		s.streaks[id] = st
-	}
-	return st
-}
-
-func (s *State) streakOK(id string, seq uint64) {
-	st := s.streaks[id]
+func (s *State) streakOK(a *accountState, seq uint64) {
+	st := a.streak
 	if st == nil {
 		return
 	}
@@ -119,19 +110,20 @@ func (s *State) streakOK(id string, seq uint64) {
 func (s *State) accountFailure(a *Account, class string, seq uint64, e *llm.Error, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.stale(scopeKey{kind: scopeCredential, id: a.ID}, a) || (seq > 0 && seq <= s.unbannedSeq[a.ID]) {
+	acc := s.account(a.ID)
+	if s.stale(scopeCredential, a) || (seq > 0 && seq <= acc.liftedSeq) {
 		return
 	}
-	if ban, banned := s.bans[a.ID]; banned {
-		if seq > 0 && ban.probe == seq {
-			ban.class, ban.reason, ban.why = class, e, outWhy(class, e)
-			ban.count++
-			ban.last = now
-			s.rearmBan(a.ID, ban, ban.level+1, now)
+	if acc.ban != nil {
+		if seq > 0 && acc.ban.probe == seq {
+			s.refusedAgain(acc.ban, class, e, now)
 		}
 		return
 	}
-	st := s.streakFor(a.ID)
+	if acc.streak == nil {
+		acc.streak = &streak{}
+	}
+	st := acc.streak
 	if seq > 0 && seq < st.won {
 		return
 	}
@@ -140,22 +132,18 @@ func (s *State) accountFailure(a *Account, class string, seq uint64, e *llm.Erro
 	}
 	st.count++
 	st.last, st.err, st.mark = now, e, max(st.mark, seq)
-	s.last[a.ID] = lastFailure{at: now, mark: seq, err: e}
+	acc.last = &lastFailure{at: now, mark: seq, err: e}
 	if st.count < s.takeOutAfter {
 		s.notify()
 		return
 	}
 	why := outWhy(class, e)
-	level := s.banLevelFor(a.ID, now)
-	s.bans[a.ID] = banState{class: class, why: why, mark: seq, at: now.UTC(), reason: e, level: level,
+	level := s.nextBanLevel(acc, now)
+	acc.ban = &banState{class: class, why: why, mark: seq, at: now.UTC(), reason: e, level: level,
 		check: now.Add(s.banCheckAfter(class, level)), count: st.count, first: st.first, last: now}
 	count := st.count
 	st.count, st.err = 0, nil
-	for k := range s.scopes {
-		if k.kind != scopeEndpoint && k.id == a.ID {
-			s.drop(k)
-		}
-	}
+	s.dropAccountScopes(a.ID)
 	s.notify()
 	log.Printf("error: routing: account %s taken out after %d failures in a row: %s", LogName(a.ID, a.Name), count, why)
 }
@@ -167,7 +155,7 @@ func (s *State) Answered(a Account, model string) bool {
 	model, _ = llm.SplitThinkingSuffix(model)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if _, banned := s.bans[a.ID]; banned {
+	if s.peek(a.ID).ban != nil {
 		return false
 	}
 	for _, k := range keysFor(&a, model) {
@@ -179,15 +167,14 @@ func (s *State) Answered(a Account, model string) bool {
 func (s *State) liftSignInBan(id, how string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	ban, ok := s.bans[id]
-	if !ok || ban.class != outSignIn {
+	if ban := s.peek(id).ban; ban == nil || ban.class != outSignIn {
 		return false
 	}
-	s.autoUnban(id, ban, how, time.Now())
+	s.autoUnban(id, how, time.Now())
 	return true
 }
 
-func (b banState) failures() *Failures {
+func (b *banState) failures() *Failures {
 	f := &Failures{Count: b.count, Since: b.first.UTC(), Last: b.last.UTC()}
 	if f.Count == 0 {
 		f.Count, f.Since, f.Last = 1, b.at.UTC(), b.at.UTC()

@@ -304,7 +304,7 @@ func (c *Core) commit(staged *packages.Staged, req InstallRequest, checkHome boo
 			if old.Tier != staged.Tier || old.Signer != staged.Signer {
 				old.Tier, old.Signer = staged.Tier, staged.Signer
 				c.reloading.Lock()
-				err := c.transact(true, "recording the trust of "+id, func(st packages.State) { st[id] = old }, nil, nil)
+				err := c.changePackages("recording the trust of "+id, func(st packages.State) { st[id] = old }, nil)
 				c.reloading.Unlock()
 				if err != nil {
 					return PackageView{}, fmt.Errorf("%w: %v", manage.ErrNotStarted, err)
@@ -333,11 +333,11 @@ func (c *Core) commit(staged *packages.Staged, req InstallRequest, checkHome boo
 	}
 	strict := map[string]bool{id: p.Enabled}
 	c.reloading.Lock()
-	err = c.transact(true, "installing "+id+" "+p.Version, func(st packages.State) { st[id] = p }, strict, nil)
+	err = c.changePackages("installing "+id+" "+p.Version, func(st packages.State) { st[id] = p }, strict)
 	recorded, disabled := err == nil, false
 	if err != nil && !had && p.Enabled {
 		p.Enabled = false
-		recorded = c.transact(true, "installing "+id+" "+p.Version+" disabled", func(st packages.State) { st[id] = p }, nil, nil) == nil
+		recorded = c.changePackages("installing "+id+" "+p.Version+" disabled", func(st packages.State) { st[id] = p }, nil) == nil
 		disabled = recorded
 	}
 	c.reloading.Unlock()
@@ -390,7 +390,7 @@ func (c *Core) Keep(id string) (PackageView, error) {
 		return PackageView{}, err
 	}
 	c.reloading.Lock()
-	err = c.transact(true, "keeping "+id+" "+p.Version, func(st packages.State) { st[id] = p }, map[string]bool{id: p.Enabled}, nil)
+	err = c.changePackages("keeping "+id+" "+p.Version, func(st packages.State) { st[id] = p }, map[string]bool{id: p.Enabled})
 	c.reloading.Unlock()
 	if err != nil {
 		staged.Discard()
@@ -431,7 +431,7 @@ func (c *Core) setEnabled(id string, enabled bool) (PackageView, error) {
 		p.Enabled = enabled
 		verb := map[bool]string{true: "enabling ", false: "disabling "}[enabled]
 		c.reloading.Lock()
-		err := c.transact(true, verb+id, func(st packages.State) { st[id] = p }, map[string]bool{id: enabled}, nil)
+		err := c.changePackages(verb+id, func(st packages.State) { st[id] = p }, map[string]bool{id: enabled})
 		c.reloading.Unlock()
 		if err != nil {
 			return PackageView{}, fmt.Errorf("%w: %v", manage.ErrNotStarted, err)
@@ -478,7 +478,7 @@ func (c *Core) removePackage(id string, onlyTrial, checkHome bool) error {
 		return fmt.Errorf("%w: package %s is no longer on trial, so it stays installed", packages.ErrConflict, id)
 	}
 	c.reloading.Lock()
-	err := c.transact(true, "removing "+id, func(st packages.State) { delete(st, id) }, nil, nil)
+	err := c.changePackages("removing "+id, func(st packages.State) { delete(st, id) }, nil)
 	c.reloading.Unlock()
 	if err != nil {
 		return fmt.Errorf("%w: %v", manage.ErrNotStarted, err)

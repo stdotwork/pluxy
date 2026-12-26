@@ -167,7 +167,7 @@ func (c *Core) applyHomeSettings(ctx context.Context) {
 		case <-c.homeApply:
 		}
 		c.reloading.Lock()
-		err := c.transactAs("home", true, homeSettingsWhy, nil, nil, nil)
+		err := c.loadConfig("home", true, homeSettingsWhy)
 		c.reloading.Unlock()
 		if err != nil {
 			log.Printf("error: link: the settings from the home could not be applied: %v", err)
