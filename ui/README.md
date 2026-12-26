@@ -53,6 +53,8 @@ follows are in [DESIGN.md](DESIGN.md).
 - No CSS rule uses `:has()` on the page, its frame or its content: a row added anywhere would restyle all of
   it. Set a mark on the root with `useRootMark` instead.
 - What moves for long moves by `transform` or `opacity`, as `kit/charts/travel.tsx` does.
+- A long list draws only what is read: `kit/pages/logWindow.ts` draws the log's last 200 lines, and older ones
+  as they are scrolled to.
 - `bun run budget` checks the sizes, in CI too.
 - `perf/measure.ts` holds the measurements: first load and page switches on a slow phone, and work per request.
 
