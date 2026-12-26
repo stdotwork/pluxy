@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -120,5 +121,45 @@ func TestClientMetadataTurnStateBecomesTheHTTPHeader(t *testing.T) {
 	setHeaders(h, req, ur, settings{}, account{})
 	if got := h.Get("X-Codex-Turn-State"); got != "ts-header" {
 		t.Fatalf("x-codex-turn-state header %q, want the client's own header to win", got)
+	}
+}
+
+type startingEvents struct {
+	collected
+	started chan struct{}
+}
+
+func (s *startingEvents) Send(ev llm.Event) error {
+	if ev.Type == llm.EventResponseStart {
+		close(s.started)
+	}
+	return s.collected.Send(ev)
+}
+
+func TestTurnStateMetadataAsBootstrapExpires(t *testing.T) {
+	out := &startingEvents{started: make(chan struct{})}
+	rep := newRepairs()
+	rep.turnState = "header"
+	b := holdBootstrap(&turnStateSender{eventSender: out, rep: rep})
+	if err := b.Send(llm.Event{Type: llm.EventResponseStart}); err != nil {
+		t.Fatal(err)
+	}
+	b.timer.Reset(0)
+	select {
+	case <-out.started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("bootstrap did not release the start")
+	}
+	rep.frameTurnState([]byte(inbandMetadataFrame))
+	if err := b.end(nil); err != nil {
+		t.Fatal(err)
+	}
+	next := &collected{}
+	sender := turnStateSender{eventSender: next, rep: rep}
+	if err := sender.Send(llm.Event{Type: llm.EventResponseStart}); err != nil {
+		t.Fatal(err)
+	}
+	if got := metadataTurnStates(next.events); len(got) != 0 {
+		t.Fatalf("sent header after in-band metadata: %v", got)
 	}
 }

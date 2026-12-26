@@ -321,14 +321,13 @@ func (s *wsSocket) interrupt(data []byte) {
 		s.mu.Unlock()
 		_ = s.sendError(clientError(http.StatusBadRequest, "no active upstream websocket for response.interrupt"))
 		return
+	case t.responseID != id && (t.responseID != "" || t.mode != wsModeSession):
+		s.mu.Unlock()
+		_ = s.sendError(clientError(http.StatusBadRequest, "response.interrupt does not target the active upstream response"))
+		return
 	case t.mode == wsModeSession:
-		known := t.responseID
 		sess := t.session
 		s.mu.Unlock()
-		if known != "" && known != id {
-			_ = s.sendError(clientError(http.StatusBadRequest, "response.interrupt does not target the active upstream response"))
-			return
-		}
 		sess.Interrupt(data)
 		return
 	default:
@@ -378,10 +377,12 @@ func (s *wsSocket) handle(data []byte) bool {
 	}
 
 	if continues && s.lastMode == wsModeSession {
-		if s.session == nil || s.session.Ended() {
+		if s.session != nil && !s.session.Ended() {
+			return s.runTurn(g, msg, model, wsModeSession)
+		}
+		if !s.transcript.Started() {
 			return refuse(openairesponses.PreviousResponseNotFound())
 		}
-		return s.runTurn(g, msg, model, wsModeSession)
 	}
 	if continues {
 		return s.runTurn(g, msg, model, wsModeHTTP)

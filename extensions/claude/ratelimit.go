@@ -87,7 +87,7 @@ func modelLimitReset(h http.Header, now time.Time) int64 {
 		return 0
 	}
 	reset, ok := parseReset(h.Get(h7dOIReset))
-	if !ok {
+	if !ok || !reset.After(now) || reset.Sub(now) > maxLimitWait {
 		reset, ok = parseRetryAfter(h.Get("Retry-After"), now)
 	}
 	if !ok || !reset.After(now) || reset.Sub(now) > maxLimitWait {

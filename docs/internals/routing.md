@@ -70,6 +70,9 @@ the scope of the error they return (`sdk/statuserror.go`):
 
 - A 503 or 529 (an overloaded upstream) is safe to retry on every provider.
 - A rate limit or used-up quota moves on, and blocks the account or model until its reset.
+  Codex treats `usage_limit_reached` in either `code` or `type` as a quota limit on both HTTP
+  and streams. Reset times can also come from `detail`. For a Claude model-only limit, pluxy
+  uses `Retry-After` if the model reset is missing, expired or too far away to trust.
 - A refusal is sorted by its error code and words, since one status covers many cases (`llm.RefusalOf` in
   `sdk/llm/refusals.go`). A refusal of what this request needs, such as a 402 that asks for fewer
   `max_tokens` or a 429 for a long context, tries another account and blocks nothing. A policy refusal

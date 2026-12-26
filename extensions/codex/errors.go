@@ -29,6 +29,10 @@ func (c codexError) code() string {
 	return ""
 }
 
+func (c codexError) usageLimit() bool {
+	return c.Type == "usage_limit_reached" || c.code() == "usage_limit_reached"
+}
+
 func errorObject(raw []byte) codexError {
 	var b struct {
 		codexError
@@ -55,6 +59,12 @@ func errorObject(raw []byte) codexError {
 	}
 	if top.Type == "" {
 		top.Type = d.Type
+	}
+	if top.ResetsAt == 0 {
+		top.ResetsAt = d.ResetsAt
+	}
+	if top.ResetsInSeconds == 0 {
+		top.ResetsInSeconds = d.ResetsInSeconds
 	}
 	return top
 }
@@ -93,7 +103,7 @@ func statusError(status int, header http.Header, raw []byte, model string, model
 			case cloudflareChallenge(status, header, raw):
 				e.Code, e.Scope, e.Retryable, e.Status = llm.CodeUnavailable, llm.ScopeCredential, true, http.StatusServiceUnavailable
 				e.Message, e.RetryAfterMS = cloudflareChallengeMessage, 0
-			case ce.Type == "usage_limit_reached":
+			case ce.usageLimit():
 				limit := activeLimit(header)
 				e.Code, e.Scope, e.Retryable, e.Status = llm.CodeQuota, llm.ScopeCredential, true, http.StatusTooManyRequests
 				if model != "" && (modelLevelCooling || limit != sharedLimit) {
@@ -142,7 +152,7 @@ func classify(err error, model string, modelLevelCooling bool, limit string) err
 	code := ce.code()
 	refusal, refused := llm.RefusalOf(e.Status, ce.Message, code, ce.Type)
 	switch {
-	case ce.Type == "usage_limit_reached" || code == "usage_limit_reached":
+	case ce.usageLimit():
 		e.Code, e.Scope, e.Status, e.Retryable = llm.CodeQuota, llm.ScopeCredential, http.StatusTooManyRequests, true
 		if model != "" && (modelLevelCooling || limit != "" && limit != sharedLimit) {
 			e.Scope = llm.ScopeModel
@@ -201,7 +211,7 @@ func refusedToRun(e *llm.Error) bool {
 	ce := errorObject(e.Raw)
 	code := ce.code()
 	return capacityRefusal(e.Raw) || rateLimited(ce) || overloaded(ce) || insufficientQuota(ce) ||
-		ce.Type == "usage_limit_reached" || code == "usage_limit_reached" || code == creditBalanceExhausted
+		ce.usageLimit() || code == creditBalanceExhausted
 }
 
 func rateLimited(ce codexError) bool {

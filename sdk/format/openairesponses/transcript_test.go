@@ -95,7 +95,7 @@ func trStarted(t *testing.T) *Transcript {
 	if e != nil {
 		t.Fatalf("first create: %s %q", e.Code, e.Message)
 	}
-	tr.Commit(turn.Body, json.RawMessage(trFirstOutput))
+	tr.CommitResponse(turn.Body, json.RawMessage(trFirstOutput), "resp_1")
 	return tr
 }
 
@@ -284,7 +284,7 @@ func TestTranscriptCompactionItems(t *testing.T) {
 		if e != nil {
 			t.Fatalf("first create: %s %q", e.Code, e.Message)
 		}
-		tr.Commit(turn.Body, json.RawMessage(`[{"type":"compaction","id":"cmp-1","encrypted_content":"enc"},{"type":"message","role":"assistant","id":"a1","content":"hi"}]`))
+		tr.CommitResponse(turn.Body, json.RawMessage(`[{"type":"compaction","id":"cmp-1","encrypted_content":"enc"},{"type":"message","role":"assistant","id":"a1","content":"hi"}]`), "resp_1")
 		m := trNext(t, tr, `{"type":"response.create","previous_response_id":"resp_1","input":[{"type":"message","role":"user","id":"u2","content":"more"}]}`)
 		trWantIDs(t, m, "u1", "cmp-1", "a1", "u2")
 	})
@@ -297,7 +297,7 @@ func TestTranscriptDedupe(t *testing.T) {
 		if e != nil {
 			t.Fatalf("first create: %s %q", e.Code, e.Message)
 		}
-		tr.Commit(turn.Body, json.RawMessage(`[{"type":"function_call","id":"fc-1","call_id":"c1","name":"f","arguments":"{}"}]`))
+		tr.CommitResponse(turn.Body, json.RawMessage(`[{"type":"function_call","id":"fc-1","call_id":"c1","name":"f","arguments":"{}"}]`), "resp_1")
 		m := trNext(t, tr, `{"type":"response.create","previous_response_id":"resp_1","input":[{"type":"message","role":"user","id":"m2","content":"next"}]}`)
 		trWantIDs(t, m, "fc-1", "o1", "m2")
 	})
@@ -308,7 +308,7 @@ func TestTranscriptDedupe(t *testing.T) {
 		if e != nil {
 			t.Fatalf("first create: %s %q", e.Code, e.Message)
 		}
-		tr.Commit(turn.Body, json.RawMessage(`[]`))
+		tr.CommitResponse(turn.Body, json.RawMessage(`[]`), "resp_1")
 		m := trNext(t, tr, `{"type":"response.create","previous_response_id":"resp_1","input":[{"type":"message","role":"user","id":"m1","content":"new"}]}`)
 		trWantIDs(t, m, "m1")
 		list := m["input"].([]any)
@@ -323,7 +323,7 @@ func TestTranscriptDedupe(t *testing.T) {
 		if e != nil {
 			t.Fatalf("first create: %s %q", e.Code, e.Message)
 		}
-		tr.Commit(turn.Body, json.RawMessage(`[]`))
+		tr.CommitResponse(turn.Body, json.RawMessage(`[]`), "resp_1")
 		m := trNext(t, tr, `{"type":"response.create","previous_response_id":"resp_1","input":[{"type":"message","role":"user","id":"X","content":"x"}]}`)
 		trWantIDs(t, m, "X", "o1")
 		if got := m["input"].([]any)[0].(map[string]any)["type"]; got != "function_call" {
@@ -337,7 +337,7 @@ func TestTranscriptDedupe(t *testing.T) {
 		if e != nil {
 			t.Fatalf("first create: %s %q", e.Code, e.Message)
 		}
-		tr.Commit(turn.Body, json.RawMessage(`[{"type":"function_call","id":"X","call_id":"c1","name":"f","arguments":"{}"}]`))
+		tr.CommitResponse(turn.Body, json.RawMessage(`[{"type":"function_call","id":"X","call_id":"c1","name":"f","arguments":"{}"}]`), "resp_1")
 		m := trNext(t, tr, `{"type":"response.create","previous_response_id":"resp_1","input":[{"type":"function_call_output","id":"o1","call_id":"c1","output":"ok"}]}`)
 		trWantIDs(t, m, "X", "o1")
 		if got := m["input"].([]any)[0].(map[string]any)["type"]; got != "function_call" {
@@ -352,12 +352,12 @@ func TestTranscriptTokenCountsInReplay(t *testing.T) {
 	if e != nil {
 		t.Fatalf("first create: %s %q", e.Code, e.Message)
 	}
-	tr.Commit(turn.Body, json.RawMessage(`[
+	tr.CommitResponse(turn.Body, json.RawMessage(`[
 		{"type":"message","role":"assistant","id":"a1","internal_chat_message_metadata_passthrough":{"turn_id":"t1","content_token_count":64},"content":"hi"},
 		{"type":"message","role":"assistant","id":"a2","internal_chat_message_metadata_passthrough":{"content_token_count":3},"content":"only count"},
 		{"type":"message","role":"assistant","id":"a3","internal_chat_message_metadata_passthrough":{"turn_id":"t3"},"content":"no count"},
 		{"type":"function_call","id":"fc-1","call_id":"c1","name":"f","arguments":"{}","internal_chat_message_metadata_passthrough":{"turn_id":"t1","content_token_count":5}}
-	]`))
+	]`), "resp_1")
 	m := trNext(t, tr, `{"type":"response.create","previous_response_id":"resp_1","input":[{"type":"message","role":"user","id":"u2","content":"more"}]}`)
 	trWantIDs(t, m, "u1", "a1", "a2", "a3", "fc-1", "u2")
 	list := m["input"].([]any)
@@ -698,11 +698,24 @@ func TestTranscriptTokenCountsEscapedKey(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	tr.Commit(turn.Body, json.RawMessage(`[{"type":"message","role":"assistant","id":"a1","content":"hi","internal\u005fchat_message_metadata_passthrough":{"content_token_count":42}}]`))
+	tr.CommitResponse(turn.Body, json.RawMessage(`[{"type":"message","role":"assistant","id":"a1","content":"hi","internal\u005fchat_message_metadata_passthrough":{"content_token_count":42}}]`), "resp_1")
 	m := trNext(t, tr, `{"type":"response.create","previous_response_id":"resp_1","input":[]}`)
 	for _, it := range m["input"].([]any) {
 		if _, ok := it.(map[string]any)["internal_chat_message_metadata_passthrough"]; ok {
 			t.Errorf("replayed item kept the output-only field: %v", it)
+		}
+	}
+}
+
+func TestTranscriptOnlyContinuesItsLastResponse(t *testing.T) {
+	tr := trStarted(t)
+	for _, id := range []string{"resp_2", ""} {
+		tr.CommitResponse([]byte(`{"model":"m1","input":[]}`), nil, id)
+		for _, kind := range []string{MessageCreate, MessageAppend} {
+			_, e := tr.Next(map[string]json.RawMessage{"type": raw(kind), "previous_response_id": raw("resp_1"), "input": raw([]string{})})
+			if e == nil || e.ProviderCode != CodePreviousResponseNotFound {
+				t.Fatalf("%s after %q: got %v for stale id", kind, id, e)
+			}
 		}
 	}
 }
