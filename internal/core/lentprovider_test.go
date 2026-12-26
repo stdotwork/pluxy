@@ -132,6 +132,26 @@ func TestAnInstalledProviderThatDidNotStartIsSaidSo(t *testing.T) {
 	}
 }
 
+func TestReconnectRetriesAFailedProviderWithoutWaitingForBackoff(t *testing.T) {
+	c := &Core{}
+	c.cur.Store(&snapshot{})
+	l := newLentProviders(c)
+	l.done(lentPackage, &lentFailure{
+		state: management.ProviderFailed, tries: 2, at: time.Now().Add(-lentFirstRetry - time.Second),
+	})
+	if l.backoff(lentPackage) <= 0 {
+		t.Fatal("second failure should still be in backoff")
+	}
+
+	l.online()
+	if delay := l.backoff(lentPackage); delay != 0 {
+		t.Fatalf("retry after reconnect delayed by %s", delay)
+	}
+	if why, action := l.gap(lentPackage, true); action != route.ActionWait {
+		t.Fatalf("gap = %q, %q; want wait for the immediate retry", why, action)
+	}
+}
+
 func TestADeviceTriesToInstallAProviderAgainAfterTheRetryWait(t *testing.T) {
 	restore := lentInstallRetry
 	t.Cleanup(func() { lentInstallRetry = restore })

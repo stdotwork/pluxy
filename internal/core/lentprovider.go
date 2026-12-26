@@ -54,6 +54,9 @@ type lentFailure struct {
 }
 
 func (f lentFailure) again() time.Time {
+	if f.at.IsZero() {
+		return time.Time{}
+	}
 	wait := lentInstallRetry
 	if f.state == management.ProviderFailed {
 		wait = min(wait, lentFirstRetry<<min(2*(f.tries-1), 10))
