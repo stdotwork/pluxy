@@ -139,7 +139,7 @@ var commandExamples = map[string][]example{
 		{"pluxy key remove <id>", "delete a client key so tools that use it stop working; <id> is from pluxy key list"},
 	},
 	"key quota list": {
-		{"pluxy key quota list", "the keys that only read pluxy's quota, masked, with their IDs"},
+		{"pluxy key quota list", "the keys that only read quota and today's usage totals, masked, with their IDs"},
 	},
 	"key quota add": {
 		{"pluxy key quota add --label \"T3 Code on my laptop\"", "make a key an outside tool reads pluxy's quota with, and print it"},
