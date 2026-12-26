@@ -529,9 +529,17 @@
   }
 
   @container (max-width: 340px) {
+    .al-row {
+      padding-inline: calc(var(--b-s) * 2);
+    }
+
     .al-who {
-      flex-wrap: wrap;
-      row-gap: var(--b-s);
+      gap: var(--b-s);
+    }
+
+    .al-row > .al-body,
+    .al-row[data-body="windows"] .al-body {
+      grid-column: pick / -1;
     }
   }
 }
