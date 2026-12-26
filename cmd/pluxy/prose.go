@@ -114,6 +114,7 @@ var everydayHelp = []everyday{
 		{"pluxy", "what is going on now, live; ? there shows its keys"},
 		{"pluxy use <account>", "use an account before its provider's others"},
 		{"pluxy off <account>", "stop using an account; on brings it back"},
+		{"pluxy undo", "take back the newest change"},
 		{"pluxy refresh", "read what is left on every account now"},
 		{"pluxy open", "open the web panel"},
 	}},

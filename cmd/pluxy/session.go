@@ -11,6 +11,9 @@ import (
 func runSessionPins(x *invocation) error {
 	var r management.SessionPinsReply
 	return x.call(http.MethodGet, "/session-pins", nil, nil, &r, func() {
+		if x.draw(func(width int) []line { return x.around(true, false).pinLines(r.Pins, width) }) {
+			return
+		}
 		if len(r.Pins) == 0 {
 			x.printf("no session is pinned\n")
 			return

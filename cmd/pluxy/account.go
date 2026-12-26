@@ -1874,7 +1874,11 @@ func runAccountQuota(x *invocation) error {
 		q = url.Values{"max_age": {x.opts.maxAge}}
 	}
 	var r management.QuotaReply
-	err := x.call(http.MethodGet, accountPath(x.args[0])+"/quota", q, nil, &r, func() { printQuota(x, r) })
+	err := x.call(http.MethodGet, accountPath(x.args[0])+"/quota", q, nil, &r, func() {
+		if !x.draw(func(width int) []line { return x.around(true, false).quotaLines(x.args[0], r, width) }) {
+			printQuota(x, r)
+		}
+	})
 	var ae *management.APIError
 	if errors.As(err, &ae) && ae.Status == http.StatusUnprocessableEntity && ae.Code == "unsupported" {
 		if x.json {

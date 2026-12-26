@@ -122,7 +122,11 @@ func deviceCommands() []command {
 		{words: "link status", routes: []string{"GET /link"}, summary: "whether this pluxy is linked to a home, and its connection to it",
 			run: func(x *invocation) error {
 				var s management.LinkStatus
-				return x.call(http.MethodGet, "/link", nil, nil, &s, func() { printLinkStatus(x, s) })
+				return x.call(http.MethodGet, "/link", nil, nil, &s, func() {
+					if !x.draw(func(width int) []line { return x.around(false, false).linkLines(s, width) }) {
+						printLinkStatus(x, s)
+					}
+				})
 			}},
 		{words: "link providers", routes: []string{"POST /link/providers", "GET /link"},
 			summary: "install the providers this device lacks and its home's accounts need; one that no key pluxy trusts has verified is shown first and needs your OK",
@@ -567,6 +571,9 @@ func runDeviceShow(x *invocation) error {
 			return err
 		}
 		return x.emit("%s\n", b)
+	}
+	if x.draw(func(width int) []line { return x.around(true, false).deviceDetail(d, width) }) {
+		return nil
 	}
 	state := "offline"
 	if d.Online {

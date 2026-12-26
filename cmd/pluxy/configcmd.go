@@ -16,6 +16,9 @@ import (
 func runConfigHistory(x *invocation) error {
 	var h management.ConfigHistory
 	return x.call(http.MethodGet, "/config/history", nil, nil, &h, func() {
+		if len(h.Entries) > 0 && x.draw(func(width int) []line { return x.around(true, false).historyLines(h.Entries, width) }) {
+			return
+		}
 		if len(h.Entries) == 0 {
 			x.printf("No config revisions are kept yet.\n")
 			return

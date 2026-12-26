@@ -125,6 +125,7 @@ An extension's command exits with a code of its own.
 | `pluxy key` | Client, quota and agent keys, and the management key | [What each key reaches](../internals/security.md#keys-and-what-each-reaches) |
 | `pluxy model`, `pluxy route` | What clients can ask for; which account a request would use | [Routing](../user/routing.md) |
 | `pluxy strategy`, `pluxy chain`, `pluxy session`, `pluxy outage` | Strategies, fallback chains, session pins, and what answers while a provider fails | [Routing](../user/routing.md#strategies) |
+| `pluxy undo` | Take back the newest change to the settings, an account or the appearance | [Settings](config.md) |
 | `pluxy ask` | Send one message through pluxy and print the answer | [First request](../user/first-request.md) |
 | `pluxy why` | What happened to one request, and what to do | [Usage](../user/usage.md#find-a-request) |
 | `pluxy usage`, `pluxy log`, `pluxy events`, `pluxy request` | Totals and past requests, logs, live events, running requests | [Usage](../user/usage.md) |

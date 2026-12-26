@@ -36,6 +36,9 @@ func runModelList(x *invocation) error {
 func runStrategyList(x *invocation) error {
 	var r management.StrategiesReply
 	return x.call(http.MethodGet, "/routing/strategies", nil, nil, &r, func() {
+		if x.draw(func(width int) []line { return strategyLines(r, width) }) {
+			return
+		}
 		rows := [][]string{{"STRATEGY", "TITLE", "FROM", "SELECTED", "ABOUT"}}
 		for _, st := range r.Strategies {
 			from := "core"

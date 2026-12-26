@@ -160,8 +160,9 @@ func sentence(s string) string {
 	if s == "" {
 		return ""
 	}
-	first := []rune(s)
-	s = strings.ToUpper(string(first[0])) + string(first[1:])
+	if first := []rune(s); !strings.HasPrefix(s, "pluxy") {
+		s = strings.ToUpper(string(first[0])) + string(first[1:])
+	}
 	if strings.ContainsAny(s[len(s)-1:], ".!?") {
 		return s
 	}

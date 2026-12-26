@@ -22,7 +22,8 @@ pluxy config apply config.json
 ```
 
 Core keeps earlier versions of the config. `pluxy config history` lists them with who changed what,
-and `pluxy config restore <id>` puts one back, leaving keys and sign-ins as they are now.
+and `pluxy config restore <id>` puts one back, leaving keys and sign-ins as they are now. `pluxy undo`
+takes back the newest change, after saying what it was.
 
 ## Where the config is
 
