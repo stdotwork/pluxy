@@ -250,8 +250,8 @@ and no new key: on core's computer it uses core's local key as the CLI does, so 
 config never holds a secret. And an agent gains nothing it could not already do by running `pluxy`.
 
 The tool set is small on purpose, because each tool's description costs the agent context. Agents
-may read, read quota again, change the model a coding tool starts with, and pin their own session to
-an account. Turning accounts off, settings, keys and extensions stay with the person.
+read by default. Local management access with `--allow-changes` also permits changing the starting
+model, session pins and pausing accounts. A remote agent key can opt into pauses alone.
 
 ## Rules that span components
 
