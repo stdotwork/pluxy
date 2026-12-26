@@ -295,7 +295,7 @@ func (c *Core) bringToolUpToDate(ctx context.Context, id string) (settled bool) 
 			log.Printf("error: setup: noting that %s is up to date: %v", client.Name, err)
 		}
 		return true
-	case plan.Safe:
+	case plan.Safe && (rec.Update == nil || !rec.Update.Undone):
 		if _, err = c.connectClientLocked(ctx, id, client, connectRequest{renew: &approved}); err == nil {
 			log.Printf("setup: %s now has the settings this pluxy writes (%s); pluxy tool update %s --undo puts the earlier ones back", client.Name, countedChanges(len(approved.changes)+approved.more), id)
 			return true

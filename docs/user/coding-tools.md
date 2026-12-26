@@ -101,7 +101,8 @@ pluxy tool update claude-code --undo
 The first shows what would change, or what the last update changed. `--yes` makes the changes,
 `--keep` leaves your settings and stops the offer until the next pluxy, and `--undo` puts the settings
 back as they were before the last update, with your later edits kept. Pi's plugin from pluxy follows
-pluxy and is not put back. `--undo` works until you connect the tool again or the next update.
+pluxy and is not put back. `--undo` works until you connect the tool again or the next update. After an undo, a
+newer pluxy offers its update and waits for you.
 
 ## After changing pluxy's address
 
