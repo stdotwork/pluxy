@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/examples/oauth/oauthtest"
+	"github.com/stdotwork/pluxy/internal/polltest"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 	"github.com/stdotwork/pluxy/sdk/sdktest"
@@ -27,21 +28,23 @@ func (a *approver) Prompt(p protocol.Prompt) error {
 }
 
 func TestDeviceLoginPollsAgainAfterTransientReplies(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
 	srv := oauthtest.New(t)
 	srv.DevicePolls = []int{429, 503, 502}
-	user := &approver{srv: srv}
-	g, err := deviceLogin(ctx, srv.URL, user)
-	if err != nil {
-		t.Fatalf("a 429, a 503 and a 502 on the poll ended the login: %v", err)
-	}
-	if g.Credential.AccessToken == "" {
-		t.Errorf("grant %+v has no access token", g)
-	}
-	if user.shown.ExpiresIn <= 0 || user.shown.ExpiresIn > int64(24*time.Hour/time.Second) {
-		t.Errorf("the prompt says the code lives %d seconds", user.shown.ExpiresIn)
-	}
+	polltest.Run(t, &tokenClient, 4*time.Second, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		user := &approver{srv: srv}
+		g, err := deviceLogin(ctx, srv.URL, user)
+		if err != nil {
+			t.Fatalf("a 429, a 503 and a 502 on the poll ended the login: %v", err)
+		}
+		if g.Credential.AccessToken == "" {
+			t.Errorf("grant %+v has no access token", g)
+		}
+		if user.shown.ExpiresIn <= 0 || user.shown.ExpiresIn > int64(24*time.Hour/time.Second) {
+			t.Errorf("the prompt says the code lives %d seconds", user.shown.ExpiresIn)
+		}
+	})
 }
 
 func TestAPIKeyLoginChecksTheKey(t *testing.T) {

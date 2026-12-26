@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/extensions/antigravity/agtest"
+	"github.com/stdotwork/pluxy/internal/polltest"
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
@@ -20,23 +22,25 @@ func TestFindProjectOnboards(t *testing.T) {
 	srv.NoProject, srv.OnboardPolls = true, 1
 	access, _ := srv.Grant()
 	set, _ := readSettings(srv.Settings())
-	p, err := findProject(context.Background(), set, access)
-	if err != nil || p != agtest.Project {
-		t.Fatalf("project %q, err %v; want %q", p, err, agtest.Project)
-	}
-	var onboard struct {
-		TierID string `json:"tier_id"`
-	}
-	var polls int
-	for _, r := range srv.Requests() {
-		if r.Path == "/v1internal:onboardUser" {
-			polls++
-			_ = json.Unmarshal(r.Body, &onboard)
+	polltest.Run(t, &authClient, 2*time.Second, func(t *testing.T) {
+		p, err := findProject(context.Background(), set, access)
+		if err != nil || p != agtest.Project {
+			t.Fatalf("project %q, err %v; want %q", p, err, agtest.Project)
 		}
-	}
-	if polls != 2 || onboard.TierID != "standard-tier" {
-		t.Errorf("onboardUser polled %d times with tier %q, want 2 polls on the default tier standard-tier", polls, onboard.TierID)
-	}
+		var onboard struct {
+			TierID string `json:"tier_id"`
+		}
+		var polls int
+		for _, r := range srv.Requests() {
+			if r.Path == "/v1internal:onboardUser" {
+				polls++
+				_ = json.Unmarshal(r.Body, &onboard)
+			}
+		}
+		if polls != 2 || onboard.TierID != "standard-tier" {
+			t.Errorf("onboardUser polled %d times with tier %q, want 2 polls on the default tier standard-tier", polls, onboard.TierID)
+		}
+	})
 }
 
 func TestRefreshKeepsLogin(t *testing.T) {

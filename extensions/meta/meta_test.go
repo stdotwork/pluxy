@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/extensions/meta/metatest"
+	"github.com/stdotwork/pluxy/internal/polltest"
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
@@ -167,11 +168,13 @@ func TestLoginErrorsHideTokens(t *testing.T) {
 		return true
 	}
 	set2, _ := readSettings(srv2.Settings())
-	var code string
-	_, err = deviceLogin(context.Background(), set2, promptFunc(func(p protocol.Prompt) { code = p.UserCode }))
-	if err == nil || code == "" || strings.Contains(err.Error(), "metatest-device-") || !strings.Contains(err.Error(), "server_error") {
-		t.Errorf("poll error %v: want server_error without the device code", err)
-	}
+	polltest.Run(t, &authClient, 1*time.Second, func(t *testing.T) {
+		var code string
+		_, err = deviceLogin(context.Background(), set2, promptFunc(func(p protocol.Prompt) { code = p.UserCode }))
+		if err == nil || code == "" || strings.Contains(err.Error(), "metatest-device-") || !strings.Contains(err.Error(), "server_error") {
+			t.Errorf("poll error %v: want server_error without the device code", err)
+		}
+	})
 }
 
 type promptFunc func(protocol.Prompt)
@@ -257,11 +260,13 @@ func TestPollEndsWhenTheCodeExpires(t *testing.T) {
 		return true
 	}
 	set, _ := readSettings(srv.Settings())
-	_, err := deviceLogin(context.Background(), set, promptFunc(func(protocol.Prompt) {}))
-	var e *llm.Error
-	if !errors.As(err, &e) || e.Code != llm.CodeAuth || !strings.Contains(e.Message, "expired") {
-		t.Fatalf("err = %v, want the code-expired refusal after the 1 second Meta gave", err)
-	}
+	polltest.Run(t, &authClient, 1*time.Second, func(t *testing.T) {
+		_, err := deviceLogin(context.Background(), set, promptFunc(func(protocol.Prompt) {}))
+		var e *llm.Error
+		if !errors.As(err, &e) || e.Code != llm.CodeAuth || !strings.Contains(e.Message, "expired") {
+			t.Fatalf("err = %v, want the code-expired refusal after the 1 second Meta gave", err)
+		}
+	})
 }
 
 func TestPollEndsOnAnUnknownAnswer(t *testing.T) {
@@ -276,11 +281,13 @@ func TestPollEndsOnAnUnknownAnswer(t *testing.T) {
 		return true
 	}
 	set, _ := readSettings(srv.Settings())
-	_, err := deviceLogin(context.Background(), set, promptFunc(func(p protocol.Prompt) { srv.Approve(p.UserCode) }))
-	sdktest.WantError(t, err, llm.CodeUpstream, false)
-	if polls.Load() != 1 {
-		t.Errorf("%d polls reached Meta after a 404, want 1", polls.Load())
-	}
+	polltest.Run(t, &authClient, 1*time.Second, func(t *testing.T) {
+		_, err := deviceLogin(context.Background(), set, promptFunc(func(p protocol.Prompt) { srv.Approve(p.UserCode) }))
+		sdktest.WantError(t, err, llm.CodeUpstream, false)
+		if polls.Load() != 1 {
+			t.Errorf("%d polls reached Meta after a 404, want 1", polls.Load())
+		}
+	})
 }
 
 func TestRefreshKeepsBaseURL(t *testing.T) {
