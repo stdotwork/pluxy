@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"slices"
 	"strings"
@@ -138,6 +139,34 @@ func (m *Management) startSession(w http.ResponseWriter, r *http.Request) {
 	}
 	token := m.sessions.issue(r, generation, false, input.Remember)
 	respond.JSON(w, http.StatusOK, management.PanelSignInReply{Key: token})
+}
+
+func (m *Management) confirmSession(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Check string `json:"check"`
+	}
+	if !respond.ReadStrict(w, r, &input) {
+		return
+	}
+	if _, err := hex.DecodeString(input.Check); len(input.Check) != 16 || err != nil {
+		respond.Error(w, http.StatusBadRequest, "invalid_check", "expected a 16 digit hexadecimal reference")
+		return
+	}
+	if !FromThisMachine(r) {
+		token, _ := wirecase.Bearer(r.Header.Get("Authorization"))
+		digest := sha256.Sum256([]byte(token))
+		s := &m.sessions
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		for _, p := range s.active {
+			if p.token == digest {
+				p.view.Check = input.Check
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+		}
+	}
+	respond.Error(w, http.StatusForbidden, "remote_session_required", "confirm from a signed-in browser on another device")
 }
 
 func (m *Management) listSessions(w http.ResponseWriter, r *http.Request) {

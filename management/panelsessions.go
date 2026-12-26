@@ -9,6 +9,7 @@ type PanelSession struct {
 	Since    time.Time `json:"since"`
 	LastSeen time.Time `json:"last_seen"`
 	Expires  time.Time `json:"expires"`
+	Check    string    `json:"check,omitempty"`
 	Current  bool      `json:"current,omitempty"`
 }
 

@@ -88,3 +88,28 @@ func TestPanelSessionsRespectScopeAndKeyChanges(t *testing.T) {
 		t.Fatal("session survived rotation")
 	}
 }
+
+func TestPanelSessionCheck(t *testing.T) {
+	m, _ := panelManagement(t)
+	first := signedInKey(t, sessionCall(m, "POST", sessionPath, "right-key"))
+	second := signedInKey(t, sessionCall(m, "POST", sessionPath, "right-key"))
+	confirm := func(key, address, check string) int {
+		r := httptest.NewRequest("POST", ManagementPrefix+sessionPath+"/current/confirm", strings.NewReader(`{"check":"`+check+`"}`))
+		r.Header.Set("Authorization", "Bearer "+key)
+		r.Header.Set("Content-Type", "application/json")
+		r.RemoteAddr = address
+		return servePanel(m, r).Code
+	}
+	const remote, local, check = "192.0.2.24:4001", "127.0.0.1:4001", "abcde01234567890"
+	if confirm(first, local, check) != 403 || confirm("right-key", remote, check) != 403 || confirm(first, remote, "invalid") != 400 {
+		t.Fatal("expected only a remote session with a valid reference to confirm")
+	}
+	if got := confirm(first, remote, check); got != 204 {
+		t.Fatal(got)
+	}
+	var data management.PanelSessions
+	listed := sessionCall(m, "GET", sessionPath, second)
+	if json.Unmarshal(listed.Body.Bytes(), &data) != nil || len(data.Sessions) != 2 || data.Sessions[0].Check != "" || data.Sessions[1].Check != check {
+		t.Fatal(listed.Body.String())
+	}
+}
