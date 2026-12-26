@@ -68,7 +68,7 @@ const region = (root: FakeNode, name: string) => {
   return found;
 };
 const stateOf = (root: FakeNode) => withPart(root, "state-chip")[0]?.textContent;
-const FINE = ["On", "Running"];
+const FINE = ["On"];
 const fine = (root: FakeNode) => [
   attribute(withPart(root, "ext-detail")[0] as FakeNode, "data-state"),
   FINE.includes(stateOf(root) ?? "") ? "fine" : stateOf(root),

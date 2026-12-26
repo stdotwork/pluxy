@@ -121,7 +121,7 @@ func TestServiceStatusForDisabledWindowsTask(t *testing.T) {
 	}
 	code, out, errOut := runService(t, "service", "status")
 	if code != exitUnreachable || !strings.Contains(out, "disabled") || strings.Contains(out, "only when started by hand") ||
-		!strings.Contains(errOut, "Task Scheduler") || !strings.Contains(errOut, "pluxy-test") || strings.Contains(errOut, "service start starts it") {
+		!strings.Contains(errOut, "pluxy service install") || !strings.Contains(errOut, "pluxy-test") || strings.Contains(errOut, "service start starts it") {
 		t.Errorf("status exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
 	}
 	code, out, errOut = runService(t, "service", "stop")

@@ -366,3 +366,9 @@ export const factsShown = (page: Page) =>
     for (const hidden of copy.querySelectorAll(".sr-only")) hidden.remove();
     return copy.textContent ?? "";
   });
+
+export async function openSomethingElse(page: Page) {
+  const fold = page.locator('[data-part="tools-more"] > details');
+  await fold.waitFor();
+  if ((await fold.getAttribute("open")) === null) await fold.locator("> summary").click();
+}

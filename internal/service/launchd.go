@@ -13,6 +13,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -133,7 +134,7 @@ func (l *Launchd) write(u Unit) (bool, error) {
 	return true, private.WritePath(l.PlistPath(), data, private.WriteOptions{Mode: 0o644})
 }
 
-func (l *Launchd) State(context.Context) (State, error) {
+func (l *Launchd) State(ctx context.Context) (State, error) {
 	u, found, err := l.ReadUnit()
 	if err != nil {
 		return State{}, err
@@ -142,6 +143,9 @@ func (l *Launchd) State(context.Context) (State, error) {
 		return State{Load: "not-found", Active: "inactive", Sub: "dead"}, nil
 	}
 	st := State{Load: "loaded", Fragment: l.PlistPath(), Enabled: "enabled", Active: "inactive", Sub: "dead"}
+	if l.disabled(ctx) {
+		st.Enabled = "disabled"
+	}
 	run, running, err := ReadRunState(LogsDir(u.Config))
 	if err != nil || !running {
 		return st, err
@@ -173,6 +177,11 @@ func (l *Launchd) Install(ctx context.Context, want Unit) (Installed, error) {
 	if res.Written, err = l.write(want); err != nil {
 		return res, err
 	}
+	if l.disabled(ctx) {
+		if err := l.enable(ctx, true); err != nil {
+			return res, err
+		}
+	}
 	loaded := len(l.loaded(ctx)) > 0
 	_, running, err := ReadRunState(LogsDir(want.Config))
 	if err != nil {
@@ -193,6 +202,64 @@ func (l *Launchd) Install(ctx context.Context, want Unit) (Installed, error) {
 		res.Started = err == nil
 	}
 	return res, err
+}
+
+func (l *Launchd) disabled(ctx context.Context) bool {
+	d, err := l.target(ctx)
+	if err != nil {
+		return false
+	}
+	out, err := l.launchctl(ctx, "print-disabled", d)
+	if err != nil {
+		return false
+	}
+	for line := range strings.Lines(string(out)) {
+		name, state, ok := strings.Cut(strings.TrimSpace(line), " => ")
+		if ok && name == strconv.Quote(AgentLabel) {
+			return state == "disabled" || state == "true"
+		}
+	}
+	return false
+}
+
+func (l *Launchd) enable(ctx context.Context, on bool) error {
+	d, err := l.target(ctx)
+	if err != nil {
+		return err
+	}
+	verb := "disable"
+	if on {
+		verb = "enable"
+	}
+	_, err = l.launchctl(ctx, verb, d+"/"+AgentLabel)
+	return err
+}
+
+func (l *Launchd) SetStarts(ctx context.Context, want Unit, on bool) error {
+	have, found, err := l.ReadUnit()
+	if err != nil {
+		return err
+	}
+	if found && !SameConfig(have.Config, want.Config) {
+		return &OtherConfigError{Config: have.Config}
+	}
+	if on {
+		if !found {
+			if _, err := l.write(want); err != nil {
+				return err
+			}
+		}
+		return l.enable(ctx, true)
+	}
+	_, running, err := ReadRunState(LogsDir(want.Config))
+	if err != nil {
+		return err
+	}
+	if !running {
+		_, err := l.Remove(ctx, want.Config)
+		return err
+	}
+	return l.enable(ctx, false)
 }
 
 func (l *Launchd) bootstrap(ctx context.Context) error {

@@ -18,7 +18,9 @@ export default async function (j: Journey) {
     await expect(kind.locator('[data-part="method"]').first()).toBeVisible({ timeout: 20000 });
   });
   const packages = await core.mgmt("GET", "/packages");
-  j.note(`GET /packages: ${packages.body.packages.map((p: { id: string; enabled: boolean }) => `${p.id} enabled=${p.enabled}`).join(", ")}`);
+  j.note(
+    `GET /packages: ${packages.body.packages.map((p: { id: string; enabled: boolean }) => `${p.id} enabled=${p.enabled}`).join(", ")}`,
+  );
 
   const addKey = async (key: string) => {
     await page
@@ -27,7 +29,10 @@ export default async function (j: Journey) {
       .getByRole("button", { name: /Start/ })
       .click();
     await page.getByLabel("API key", { exact: true }).fill(key);
-    await page.getByRole("list", { name: "Ways to add it" }).getByRole("button", { name: "Continue" }).click();
+    await page
+      .getByRole("list", { name: "Ways to add it" })
+      .getByRole("button", { name: "Continue" })
+      .click();
   };
   await step("one-account", async () => {
     await addKey("test-good-key");
@@ -42,7 +47,9 @@ export default async function (j: Journey) {
     await expect(page.locator('[data-part="setup-pooled"]')).toBeVisible({ timeout: 15000 });
   });
   const accounts = await core.mgmt("GET", "/accounts");
-  j.note(`GET /accounts: ${accounts.body.accounts.map((a: { name?: string; id: string }) => a.name ?? a.id).join(", ")}`);
+  j.note(
+    `GET /accounts: ${accounts.body.accounts.map((a: { name?: string; id: string }) => a.name ?? a.id).join(", ")}`,
+  );
   const setup = await core.mgmt("GET", "/setup");
   j.note(`GET /setup pools: ${JSON.stringify(setup.body.pools)}`);
 
@@ -57,7 +64,11 @@ export default async function (j: Journey) {
   });
   await step("proven", async () => {
     await primary().click();
-    await expect(screen("done").locator('[data-part="setup-proof"]')).toHaveAttribute("data-state", "passed", { timeout: 20000 });
+    await expect(screen("done").locator('[data-part="setup-proof"]')).toHaveAttribute(
+      "data-state",
+      "passed",
+      { timeout: 20000 },
+    );
     await expect(page.getByRole("heading", { level: 2, name: "pluxy is working" })).toBeVisible();
   });
   await step("home", async () => {
@@ -65,5 +76,10 @@ export default async function (j: Journey) {
     await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
   });
   const after = await core.mgmt("GET", "/setup");
-  j.note(`after: first_run=${after.body.first_run} clients=${after.body.found.clients.filter((c: { state: string }) => c.state === "configured").map((c: { id: string }) => c.id).join(",")}`);
+  j.note(
+    `after: first_run=${after.body.first_run} clients=${after.body.found.clients
+      .filter((c: { state: string }) => c.state === "configured")
+      .map((c: { id: string }) => c.id)
+      .join(",")}`,
+  );
 }

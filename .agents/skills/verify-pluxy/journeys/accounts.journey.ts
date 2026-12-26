@@ -14,5 +14,7 @@ export default async function (j: Journey) {
       await expect(page.locator(`a[href$="pick=${id}"]`).first()).toBeVisible();
   });
   const listed = await core.mgmt("GET", "/accounts");
-  j.note(`GET /accounts: ${listed.status}, ids ${listed.body.accounts.map((a: { id: string }) => a.id).join(",")}`);
+  j.note(
+    `GET /accounts: ${listed.status}, ids ${listed.body.accounts.map((a: { id: string }) => a.id).join(",")}`,
+  );
 }

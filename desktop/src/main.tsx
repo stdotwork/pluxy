@@ -221,7 +221,7 @@ function App(props: { initial: Connection; privacy: PrivacyState }) {
             : { tailscaleSetup: (refresh) => <TailscaleSetup refresh={refresh} /> },
         about: { appVersion },
         general: {
-          startWithComputer: conn.mode !== "managed" ? "command" : keepsRunning ? "app" : "hidden",
+          startRow: conn.mode !== "managed" ? undefined : keepsRunning ? () => <KeepRunningRow /> : null,
           signOut: false,
           appRows: () => (
             <>

@@ -8,7 +8,11 @@ export interface Core {
   mgmt(method: string, path: string, body?: unknown): Promise<{ status: number; body: any }>;
   cli(...args: string[]): { exit: number; out: string };
   addFakeAccount(id: string, settings: object, fields?: object): Promise<void>;
-  chat(model: string, text: string, stream?: boolean): Promise<{ status: number; trace: string; body: string }>;
+  chat(
+    model: string,
+    text: string,
+    stream?: boolean,
+  ): Promise<{ status: number; trace: string; body: string }>;
 }
 
 export interface Journey {

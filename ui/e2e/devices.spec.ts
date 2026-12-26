@@ -17,7 +17,7 @@ test("Add a computer on a core that listens only on loopback says no other compu
   await expect(recovery.getByRole("button", { name: "Restore the sign-ins" })).toBeVisible();
   await expect(main.getByRole("button", { name: "Link to your home" })).toBeVisible();
   await main.getByRole("button", { name: "Add a computer", exact: true }).click();
-  const dialog = page.getByRole("dialog", { name: "Add a computer" });
+  const dialog = page.getByRole("complementary", { name: "Add a computer" });
   await expect(dialog.getByRole("button", { name: "Use your local network" })).toBeVisible();
   await expect(dialog.getByText(/pluxy link/)).toHaveCount(0);
   await dialog.getByRole("button", { name: "Close" }).click();

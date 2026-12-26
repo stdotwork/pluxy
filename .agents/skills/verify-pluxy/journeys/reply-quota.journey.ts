@@ -15,7 +15,11 @@ export default async function (j: Journey) {
     return a.quota.quota.limits.find((l: { id: string }) => l.id === "five_hour").used_percent as number;
   };
   const inTwoHours = Math.floor(Date.now() / 1000) + 7200;
-  await core.addFakeAccount(ID, { reply_quota: true, five_hour_percent: 40, five_hour_resets_at: inTwoHours }, { models: [MODEL] });
+  await core.addFakeAccount(
+    ID,
+    { reply_quota: true, five_hour_percent: 40, five_hour_resets_at: inTwoHours },
+    { models: [MODEL] },
+  );
   await core.mgmt("GET", `/accounts/${ID}/quota`);
   await step("sign-in", () => signIn(j));
   const before = await used();

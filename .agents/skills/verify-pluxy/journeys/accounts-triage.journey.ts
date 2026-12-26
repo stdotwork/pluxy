@@ -48,12 +48,16 @@ export default async function (j: Journey) {
   await step("select", async () => {
     const ids = await page
       .locator('[data-part="account-row"] a.al-name')
-      .evaluateAll((els) => els.map((e) => decodeURIComponent((e.getAttribute("href") ?? "").split("pick=").pop() ?? "")));
+      .evaluateAll((els) =>
+        els.map((e) => decodeURIComponent((e.getAttribute("href") ?? "").split("pick=").pop() ?? "")),
+      );
     picked = ids.slice(0, 2);
     expect(picked).toHaveLength(2);
     await page.getByRole("button", { name: "Select", exact: true }).click();
     const boxes = page.locator('[data-part="account-row"] input[data-part="select"]');
-    note(`row boxes: ${await boxes.count()} of ${await page.locator('[data-part="account-row"]').count()} rows`);
+    note(
+      `row boxes: ${await boxes.count()} of ${await page.locator('[data-part="account-row"]').count()} rows`,
+    );
     await boxes.nth(0).check();
     await boxes.nth(1).check();
     const bar = page.getByRole("toolbar", { name: "Actions for the selected accounts" });
@@ -61,7 +65,12 @@ export default async function (j: Journey) {
   });
   await step("turn-off", async () => {
     const before = (await core.mgmt("GET", "/accounts")).body.accounts as Account[];
-    note(`already off: ${before.filter((a) => a.disabled).map((a) => a.id).join(",")}`);
+    note(
+      `already off: ${before
+        .filter((a) => a.disabled)
+        .map((a) => a.id)
+        .join(",")}`,
+    );
     const bar = page.getByRole("toolbar", { name: "Actions for the selected accounts" });
     await bar.getByRole("button", { name: "Turn off", exact: true }).click();
     await expect

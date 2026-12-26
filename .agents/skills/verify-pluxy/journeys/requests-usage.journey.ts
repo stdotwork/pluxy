@@ -43,11 +43,16 @@ export default async function (j: Journey) {
     const fromCore = await core.mgmt("GET", `/usage/events?before=0&limit=1000&failed=true`);
     const shown = await rows.count();
     const words = await rows.locator('[data-result="failed"]').allInnerTexts();
-    j.note(`reason ${reason} (${label}): ${shown} rows, words ${[...new Set(words)].join(", ")}; core has ${fromCore.body.events.length} failed`);
+    j.note(
+      `reason ${reason} (${label}): ${shown} rows, words ${[...new Set(words)].join(", ")}; core has ${fromCore.body.events.length} failed`,
+    );
     expect(shown).toBeGreaterThan(0);
     expect([...new Set(words)]).toEqual([label]);
     const pressed = await chip.evaluate((el) => getComputedStyle(el).backgroundColor);
-    const every = await reasons.locator("[data-reason][aria-pressed=false]").first().evaluate((el) => getComputedStyle(el).backgroundColor);
+    const every = await reasons
+      .locator("[data-reason][aria-pressed=false]")
+      .first()
+      .evaluate((el) => getComputedStyle(el).backgroundColor);
     j.note(`pressed chip background ${pressed}, unpressed ${every}`);
     expect(pressed).not.toBe(every);
     for (let i = 0; i < 6 && (await page.getByRole("button", { name: "Show older" }).count()) > 0; i++)
@@ -67,7 +72,9 @@ export default async function (j: Journey) {
 
   await step("extension-row", async () => {
     await page.keyboard.press("Escape");
-    const fromExtension = rows.filter({ has: page.locator('[data-part="request-source"]').getByText("Alpha", { exact: true }) });
+    const fromExtension = rows.filter({
+      has: page.locator('[data-part="request-source"]').getByText("Alpha", { exact: true }),
+    });
     for (let i = 0; i < 6 && (await fromExtension.count()) === 0; i++) {
       const older = page.getByRole("button", { name: "Show older" });
       if ((await older.count()) === 0) break;
@@ -75,7 +82,10 @@ export default async function (j: Journey) {
     }
     await fromExtension.first().click();
     const detail = page.locator('[data-part="detail"]');
-    await expect(detail.getByRole("link", { name: /, an extension$/ })).toHaveAttribute("href", /^#\/extensions\//);
+    await expect(detail.getByRole("link", { name: /, an extension$/ })).toHaveAttribute(
+      "href",
+      /^#\/extensions\//,
+    );
     j.note(`extension detail: ${(await detail.innerText()).replace(/\s+/g, " ")}`);
   });
 
@@ -95,8 +105,13 @@ export default async function (j: Journey) {
     const tiles = page.locator('[data-part="usage-tiles"]');
     await expect(tiles.getByText("Paid per use", { exact: true })).toBeVisible();
     j.note(`tiles: ${(await tiles.innerText()).replace(/\s+/g, " ")}`);
-    const u = await core.mgmt("GET", `/usage?since=${encodeURIComponent(new Date(Date.now() - 6 * 864e5).toISOString())}`);
-    j.note(`core totals: requests ${u.body.total_requests}, cost ${u.body.cost_usd}, subscription ${u.body.subscription_cost_usd}, unpriced ${u.body.unpriced_requests}`);
+    const u = await core.mgmt(
+      "GET",
+      `/usage?since=${encodeURIComponent(new Date(Date.now() - 6 * 864e5).toISOString())}`,
+    );
+    j.note(
+      `core totals: requests ${u.body.total_requests}, cost ${u.body.cost_usd}, subscription ${u.body.subscription_cost_usd}, unpriced ${u.body.unpriced_requests}`,
+    );
   });
 
   await step("usage-spend-chart", async () => {
@@ -107,9 +122,18 @@ export default async function (j: Journey) {
 
   await step("breakdown-adds-up", async () => {
     const table = page.locator('[data-part="usage-breakdown"]');
-    const counts = (await table.locator("tbody tr td[data-label='Requests']").allInnerTexts()).map((s) => Number(s.replace(/,/g, "")));
-    const total = Number(((await page.locator('[data-metric="requests"] .usage-tile-value').innerText()) || "0").replace(/,/g, ""));
-    j.note(`breakdown rows ${counts.join(" + ")} = ${counts.reduce((a, b) => a + b, 0)}, total tile ${total}`);
+    const counts = (await table.locator("tbody tr td[data-label='Requests']").allInnerTexts()).map((s) =>
+      Number(s.replace(/,/g, "")),
+    );
+    const total = Number(
+      ((await page.locator('[data-metric="requests"] .usage-tile-value').innerText()) || "0").replace(
+        /,/g,
+        "",
+      ),
+    );
+    j.note(
+      `breakdown rows ${counts.join(" + ")} = ${counts.reduce((a, b) => a + b, 0)}, total tile ${total}`,
+    );
     expect(counts.reduce((a, b) => a + b, 0)).toBe(total);
   });
 

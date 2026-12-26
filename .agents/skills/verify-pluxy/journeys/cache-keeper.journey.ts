@@ -1,4 +1,4 @@
-import { type Journey, finishSetupLater, setHeight, signIn } from "./lib.ts";
+import { finishSetupLater, type Journey, setHeight, signIn } from "./lib.ts";
 
 const PKG = "pluxy/cache-keeper";
 

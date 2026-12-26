@@ -64,7 +64,10 @@ export default async function (j: Journey) {
     note(`table rows: ${await rows.count()}`);
     note(`first row: ${(await rows.first().innerText()).replace(/\s+/g, " ")}`);
   });
-  const hist = (await core.mgmt("GET", `/accounts/${encodeURIComponent(account)}/quota/history?since=30d`)) as {
+  const hist = (await core.mgmt(
+    "GET",
+    `/accounts/${encodeURIComponent(account)}/quota/history?since=30d`,
+  )) as {
     body: { readings: unknown[] };
   };
   note(`stored readings (API, capped at 5000): ${hist.body.readings.length}`);

@@ -19,7 +19,9 @@ export default async function (j: Journey) {
     await expect(kinds.first().locator('[data-part="method"]').first()).toBeVisible({ timeout: 60000 });
   });
   const pkgs = await core.mgmt("GET", "/packages");
-  j.note(`GET /packages: ${pkgs.body.packages.map((p: { id: string; state: string }) => `${p.id} ${p.state}`).join(", ")}`);
+  j.note(
+    `GET /packages: ${pkgs.body.packages.map((p: { id: string; state: string }) => `${p.id} ${p.state}`).join(", ")}`,
+  );
   expect(pkgs.body.packages).toHaveLength(1);
   await step("accounts-skipped", async () => {
     await skip().click();

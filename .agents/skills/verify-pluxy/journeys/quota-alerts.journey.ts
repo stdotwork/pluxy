@@ -29,6 +29,9 @@ export default async function (j: Journey) {
   await step("card", async () => {
     await card.scrollIntoViewIfNeeded();
   });
-  const notes = (await core.mgmt("GET", "/notifications")) as { body: { notifications: { package: string; title: string; body: string }[] } };
-  for (const n of notes.body.notifications.filter((n) => n.package === PKG)) note(`notification: ${n.title}: ${n.body}`);
+  const notes = (await core.mgmt("GET", "/notifications")) as {
+    body: { notifications: { package: string; title: string; body: string }[] };
+  };
+  for (const n of notes.body.notifications.filter((n) => n.package === PKG))
+    note(`notification: ${n.title}: ${n.body}`);
 }

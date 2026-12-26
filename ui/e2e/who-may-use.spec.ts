@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { openPanel, signIn, useCore } from "./support";
+import { openPanel, openSomethingElse, signIn, useCore } from "./support";
 
 const core = useCore({ pool: true });
 
@@ -105,6 +105,7 @@ test("a key for a friend stops working in a day, uses one account, and can be gi
 }) => {
   await openPanel(page, core, "/panel/#/tools");
   await signIn(page, core);
+  await openSomethingElse(page);
   const section = page.locator('section[aria-labelledby="tools-keys"]');
   await section.getByRole("button", { name: "New key", exact: true }).click();
   await section.getByLabel("Name", { exact: true }).fill("sam");

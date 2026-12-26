@@ -1104,34 +1104,25 @@ test("the host can put its own keep-running setting where the command would be",
   expect(rows(m.root, "setup-start")).toHaveLength(0);
 });
 
-test("Done says when pluxy will not start with the computer and gives core's command to copy, and says nothing otherwise", async () => {
-  const command = "pluxy stop && pluxy service install";
-  const done = async (status: object, address?: string) => {
+test("Done offers to start pluxy with the computer while it is off, and says nothing otherwise", async () => {
+  const done = async (status: object) => {
     restoreDom();
     const { m } = await mount({
       ...READY,
-      address,
       reply: (c) =>
         c.path === "/status"
           ? { status: 200, body: { extensions: [{ id: "pluxy/claude" }], ...status } }
           : undefined,
     });
     expect(atStep(m.root)).toBe("done");
-    return m;
+    return text(m.root);
   };
-  const here = await done({ starts_with_computer: false, service_command: command });
-  const note = must(rows(here.root, "setup-start")[0]);
-  expect(note.textContent).toContain(
-    "pluxy will not start by itself after this computer restarts. To change that, run this in a terminal:",
-  );
-  expect(must(all(note, "code")[0]).textContent).toBe(command);
-  expect(all(note, "button")).toHaveLength(1);
-  const there = await done({ starts_with_computer: false, service_command: command }, THERE);
-  expect(must(rows(there.root, "setup-start")[0]).textContent).toContain(
-    "pluxy will not start by itself after the computer it runs on restarts. To change that, run this in a terminal there:",
-  );
-  for (const status of [{}, { starts_with_computer: true }]) {
-    expect(rows((await done(status)).root, "setup-start")).toHaveLength(0);
+  const row = "Start with the computer";
+  expect(await done({ starts_with_computer: false, can_start_with_computer: true })).toContain(row);
+  const command = "pluxy stop && pluxy service install";
+  expect(await done({ starts_with_computer: false, service_command: command })).toContain(command);
+  for (const status of [{}, { starts_with_computer: true, can_start_with_computer: true }]) {
+    expect(await done(status)).not.toContain(row);
   }
 });
 

@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { goTo, nav, openPanel, signIn, useCore } from "./support";
+import { goTo, nav, openPanel, openSomethingElse, signIn, useCore } from "./support";
 
 const quota = (page: Page) => page.locator('[data-part="home-quota"]');
 const map = (page: Page) => page.locator('[data-part="home-map"]');
@@ -350,6 +350,7 @@ test.describe("a core with accounts and requests", () => {
     await expect(page.getByRole("button", { name: "Copy", exact: true })).toHaveCount(0);
     await nav(page).getByRole("link", { name: "Tools", exact: true }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Tools" })).toBeVisible();
+    await openSomethingElse(page);
     await page.getByRole("link", { name: "Another tool", exact: true }).click();
     await expect(page.locator('[data-part="connection-card"]')).toContainText(`${core.base}/v1`);
   });

@@ -1,4 +1,4 @@
-import { type Journey, finishSetupLater, openDestination, signIn } from "./lib.ts";
+import { finishSetupLater, type Journey, openDestination, signIn } from "./lib.ts";
 
 export default async function (j: Journey) {
   const { page, expect, step, note } = j;
@@ -9,7 +9,8 @@ export default async function (j: Journey) {
   await finishSetupLater(page);
   const run = page.locator('[data-part="request-run"]').filter({ hasText: title }).first();
   const row = page
-    .locator('[data-part="request-row"]').filter({ hasText: title })
+    .locator('[data-part="request-row"]')
+    .filter({ hasText: title })
     .or(page.locator('[data-in-run] [data-part="request-row"]'))
     .first();
   await step("requests", async () => {
@@ -19,12 +20,17 @@ export default async function (j: Journey) {
     await expect(row).toBeVisible();
   });
   note(`warm-up row: ${(await row.innerText()).replace(/\s+/g, " ")}`);
-  const own = page.locator('[data-part="request-row"], [data-part="request-run"]').filter({ hasNotText: title }).first();
+  const own = page
+    .locator('[data-part="request-row"], [data-part="request-run"]')
+    .filter({ hasNotText: title })
+    .first();
   await expect(own).toBeVisible();
   note(`client row: ${(await own.innerText()).replace(/\s+/g, " ")}`);
   await step("pane", async () => {
     await row.click();
     await expect(page.getByText(`${title}, an extension`).first()).toBeVisible();
   });
-  note(`pane: ${(await page.locator('[data-part="detail"]').first().innerText()).replace(/\s+/g, " ").slice(0, 600)}`);
+  note(
+    `pane: ${(await page.locator('[data-part="detail"]').first().innerText()).replace(/\s+/g, " ").slice(0, 600)}`,
+  );
 }

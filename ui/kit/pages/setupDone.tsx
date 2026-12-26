@@ -1,7 +1,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useRef } from "preact/hooks";
 import type { Account, QuotaLimit, SetupClient } from "../api";
-import { Button, CopyButton } from "../base";
+import { Button } from "../base";
 import { BrandMark } from "../brand";
 import { Icon, type IconName } from "../icons";
 import { accountHref, ProviderMark, providerName, requestHref, timeTaken, useNaming } from "../parts";
@@ -20,6 +20,7 @@ import type { SetupOptions } from "./setup";
 import { defaultTestAccount, isSkippable, stepDone, stepsFor, workingAccounts } from "./setup.helpers";
 import { afterRequest, needsOwnRequest, type Proof, type ProofSum, proofOfTest, sumOf } from "./setupProof";
 import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
+import { StartWithComputerRow } from "./startWithComputer";
 import { testFix } from "./toolFix";
 import { ToolMark, toolHref } from "./tools";
 
@@ -59,11 +60,6 @@ const t = strings("setupDone", {
   accountFailed: "{account} did not answer: {word}. {message}",
   noModels: "{account} lists no models, so there is nothing to test it with.",
   signInAgain: "Sign in again",
-  startHere:
-    "pluxy will not start by itself after this computer restarts. To change that, run this in a terminal:",
-  startThere:
-    "pluxy will not start by itself after the computer it runs on restarts. To change that, run this in a terminal there:",
-  copyCommand: "Copy {command}",
   home: "Go to Overview",
 });
 
@@ -374,20 +370,6 @@ function SetupMap(props: {
   );
 }
 
-function StartWithComputer() {
-  const { serviceCommand, remote } = useSetupState();
-  if (!serviceCommand) return null;
-  return (
-    <section class="setup-start" data-part="setup-start">
-      <p class="setup-quiet">{t(remote ? "startThere" : "startHere")}</p>
-      <div class="setup-command">
-        <code class="mono">{serviceCommand}</code>
-        <CopyButton value={serviceCommand} name={t("copyCommand", { command: serviceCommand })} />
-      </div>
-    </section>
-  );
-}
-
 export function DoneStep(props: { nav: SetupNav; options?: SetupOptions }) {
   const s = useSetupState();
   const facts = {
@@ -485,7 +467,16 @@ export function DoneStep(props: { nav: SetupNav; options?: SetupOptions }) {
           <AccountLine account={single} onTest={() => void testSingle()} />
         </div>
       )}
-      {keep ?? <StartWithComputer />}
+      {keep ?? (
+        <StartWithComputerRow
+          onlyWhenOff
+          wrap={(row) => (
+            <section class="setup-start" data-part="setup-start">
+              {row}
+            </section>
+          )}
+        />
+      )}
       {left && <p class="setup-quiet">{t("left")}</p>}
     </StepScreen>
   );

@@ -288,8 +288,9 @@ Served by `internal/manage/manage.go`, `managestop.go`, `manageglance.go` and `s
 
 | Route | What it does |
 | --- | --- |
-| `GET /status` | Core's live state: config revisions, extensions, versions, link requests, and whether it starts with the computer (`starts_with_computer`, left out when core cannot tell; `service_command` turns it on). `memory_bytes`, on core and on each running extension, is the memory its process holds |
+| `GET /status` | Core's live state: config revisions, extensions, versions, link requests, and whether it starts with the computer (`starts_with_computer`, left out when core cannot tell; `service_command` turns it on, and `can_start_with_computer` says `PUT /start-with-computer` can). `memory_bytes`, on core and on each running extension, is the memory its process holds |
 | `GET /glance` | What needs the person, and what is left of each provider's quota |
+| `PUT /start-with-computer` | `{"on":true}` or `{"on":false}`: whether pluxy's background service starts with the computer. It starts and stops nothing now. 422 `refused` says why it could not |
 | `POST /reload`, `/restart`, `/stop` | Reload the config, restart in place, stop. `/stop` only from core's computer |
 | `GET /events`, `GET /notifications` | The [event stream](#events), and the last notifications packages raised |
 | `GET /update`, `POST /update/check`, `POST /update`, `POST /update/rollback` | [Update pluxy](../user/install.md#update-pluxy) itself |

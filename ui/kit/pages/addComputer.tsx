@@ -5,7 +5,6 @@ import { Button, SegmentedControl } from "../base";
 import { rich, strings } from "../strings";
 import { ConfirmButton, Notice, Time, useKit } from "../ui";
 import { CommandLine } from "./commandLine";
-import { ConfigDialog } from "./configDialog";
 import { AccountChoice, accessTitle } from "./deviceAccess";
 import {
   approvedSince,
@@ -17,6 +16,7 @@ import {
   linkCommand,
   pageAddress,
 } from "./devices.helpers";
+import { DevicesSide } from "./devicesSide";
 import { LinkedComputer } from "./linkedComputer";
 import { ReachChoice, TailscaleChoice } from "./reachChoice";
 
@@ -67,7 +67,6 @@ const t = strings("addComputer", {
   revokeQuestion: "Revoke this join code? Its command stops working.",
   makeAgain: "Make another",
   done: "Done",
-  close: "Close",
   tryAgain: "Try again",
   gives: { one: "It gives one account only.", other: "It gives {count} accounts only." },
   givesNone: "It gives no accounts.",
@@ -251,12 +250,9 @@ export function AddComputer(props: {
               <summary>{t("otherWay")}</summary>
               <OwnAddress address={own} change={setOwn} busy={busy} error={error} make={make} />
             </details>
-            <div class="actions">
-              <Button onClick={close}>{t("close")}</Button>
-            </div>
           </>
         ) : (
-          <Making error={error} busy={busy} make={make} close={close} />
+          <Making error={error} busy={busy} make={make} />
         );
       case "several":
       case "accounts":
@@ -285,7 +281,6 @@ export function AddComputer(props: {
             busy={busy}
             error={error}
             reload={reload}
-            close={close}
           />
         );
       case "linked":
@@ -314,7 +309,6 @@ export function AddComputer(props: {
               <Button variant="primary" busy={busy} onClick={() => make()}>
                 {t("makeAgain")}
               </Button>
-              <Button onClick={close}>{t("close")}</Button>
             </div>
           </>
         );
@@ -326,7 +320,7 @@ export function AddComputer(props: {
   };
 
   return (
-    <ConfigDialog title={props.title ?? t("title")} close={close}>
+    <DevicesSide title={props.title ?? t("title")} close={close}>
       <div class="devices-add" ref={box}>
         {props.children}
         {body()}
@@ -334,11 +328,11 @@ export function AddComputer(props: {
           <SpareCode key={code.id} code={code} reload={reload} />
         ))}
       </div>
-    </ConfigDialog>
+    </DevicesSide>
   );
 }
 
-function Making(props: { error?: string; busy: boolean; make: () => Promise<void>; close: () => void }) {
+function Making(props: { error?: string; busy: boolean; make: () => Promise<void> }) {
   return (
     <>
       {props.error ? (
@@ -348,14 +342,13 @@ function Making(props: { error?: string; busy: boolean; make: () => Promise<void
           {t("making")}
         </p>
       )}
-      <div class="actions">
-        {props.error && (
+      {props.error && (
+        <div class="actions">
           <Button variant="primary" busy={props.busy} onClick={() => props.make()}>
             {t("tryAgain")}
           </Button>
-        )}
-        <Button onClick={props.close}>{t("close")}</Button>
-      </div>
+        </div>
+      )}
     </>
   );
 }
@@ -380,7 +373,6 @@ function Command(props: {
   busy: boolean;
   error?: string;
   reload: () => void;
-  close: () => void;
 }) {
   const { code, command } = props.made;
   const { address } = props;
@@ -414,7 +406,6 @@ function Command(props: {
       </div>
       {props.error && <Notice tone="danger">{props.error}</Notice>}
       <div class="actions">
-        <Button onClick={props.close}>{t("close")}</Button>
         {one && (
           <Button variant="ghost" onClick={() => props.choose("several")}>
             {t("several")}

@@ -375,7 +375,10 @@ fn second(c: &mut Checks, app: &AppHandle) {
     ) == Some(json!(true));
     c.check(
         dashboard && stayed,
-        format!("the next launch opens on Overview, not Setup ({})", page(app)),
+        format!(
+            "the next launch opens on Overview, not Setup ({})",
+            page(app)
+        ),
     );
     c.check(
         until(app, 15, LATER_CARD),

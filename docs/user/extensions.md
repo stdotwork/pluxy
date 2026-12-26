@@ -11,7 +11,8 @@ pluxy ext list                      # what is installed, and its state
 ```
 
 **Extensions** in the panel groups them by what they do for you. Each one you have shows where it
-appears, whether it runs, how much memory it uses and its version, with a switch to turn it off. The
+appears and whether it works, with a switch to turn it off. Its version and the memory it uses are
+on its own page. The
 ones you can add are below them with **Install** and who vouches for them. Press one for what it adds,
 what it can see and do, its settings, updates and **Remove**. Providers are covered in [Accounts](accounts.md) and
 coding-tool add-ons in [Connect a coding tool](coding-tools.md). To make a package of your own, see

@@ -1,4 +1,4 @@
-import { type Journey, finishSetupLater, mainNav, setHeight, signIn } from "./lib.ts";
+import { finishSetupLater, type Journey, mainNav, setHeight, signIn } from "./lib.ts";
 
 export default async function (j: Journey) {
   const { page, core, expect, step, note } = j;
@@ -8,7 +8,9 @@ export default async function (j: Journey) {
   await core.chat("fake-model", "hello");
   const slots = async (where: string) => {
     await page.waitForTimeout(1500);
-    note(`${where}: ${await page.locator('[data-part="slot"]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.slot + " => " + (e as HTMLElement).innerText.replace(/\s+/g, " ").slice(0, 300)).join(" || ") || "(no slot drawn)")}`);
+    note(
+      `${where}: ${await page.locator('[data-part="slot"]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.slot + " => " + (e as HTMLElement).innerText.replace(/\s+/g, " ").slice(0, 300)).join(" || ") || "(no slot drawn)")}`,
+    );
   };
   await step("home", async () => {
     await mainNav(page).getByRole("link", { name: "Overview", exact: true }).click();

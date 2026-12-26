@@ -1,4 +1,4 @@
-import { type Journey, finishSetupLater, setHeight, signIn } from "./lib.ts";
+import { finishSetupLater, type Journey, setHeight, signIn } from "./lib.ts";
 
 export default async function (j: Journey) {
   const { page, core, expect, step, note } = j;
@@ -11,7 +11,13 @@ export default async function (j: Journey) {
     await page.waitForTimeout(1200);
   });
   note(`list: ${(await page.locator("main").innerText()).replace(/\s+/g, " ").slice(0, 1500)}`);
-  for (const id of ["acme/quota-pacing", "jo/low-quota-ping", "acme/sunset-themes", "pluxy/quota-alerts", "acme/auto-model"]) {
+  for (const id of [
+    "acme/quota-pacing",
+    "jo/low-quota-ping",
+    "acme/sunset-themes",
+    "pluxy/quota-alerts",
+    "acme/auto-model",
+  ]) {
     await step(`detail-${id.replace("/", "-")}`, async () => {
       await page.goto(`${core.base}/panel/#/extensions/${id}`);
       await expect(page.locator('[data-part="ext-detail"]')).toBeVisible();

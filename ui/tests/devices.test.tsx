@@ -479,7 +479,12 @@ test("lent accounts are named from the account list, and fall back to their ID",
 const posts = (w: { calls: Call[] }, path: string) =>
   w.calls.filter((c) => c.method === "POST" && c.path === path).map((c) => c.body);
 const add = (root: FakeNode) => button(root, "Add a computer");
-const inDialog = (root: FakeNode) => parts(root, "dialog")[0]?.textContent ?? "";
+const closeSide = (root: FakeNode) =>
+  all(parts(root, "devices-side")[0] as FakeNode, "button").find((b) =>
+    b.attributes.some((a) => a.name === "aria-label" && a.value === "Close"),
+  ) as FakeNode;
+const inDialog = (root: FakeNode) =>
+  (parts(root, "devices-side")[0] ?? parts(root, "dialog")[0])?.textContent ?? "";
 
 test("standalone offers both choices; adding a computer shows one command with a join code", async () => {
   const w = world({ devices: standalone() });
@@ -496,7 +501,7 @@ test("standalone offers both choices; adding a computer shows one command with a
   expect(dialog).toContain("on the same network as this one, or run Tailscale signed in to the same account");
   expect(dialog).toContain("It has no pluxy yet");
   expect(dialog).toContain("Waiting for it to join…");
-  expect(parts(parts(m.root, "dialog")[0] as FakeNode, "copy-button").length).toBeGreaterThan(0);
+  expect(parts(parts(m.root, "devices-side")[0] as FakeNode, "copy-button").length).toBeGreaterThan(0);
   expect(
     all(m.root, "input").some((i) => i.attributes.some((a) => a.name === "type" && a.value === "number")),
   ).toBe(false);
@@ -507,7 +512,7 @@ test("a join code is gone from the page once the dialog closes, and is kept nowh
   const m = await w.mount();
   await w.click(add(m.root));
   expect(m.text()).toContain(JOIN);
-  await w.click(button(parts(m.root, "dialog")[0] as FakeNode, "Close"));
+  await w.click(closeSide(m.root));
   expect(m.text()).not.toContain(JOIN);
   expect(m.text()).toContain("Join code for one computer");
   expect(m.text()).toContain("Not used yet");
@@ -578,14 +583,14 @@ test("a join code for chosen accounts says how many it gives, and lists it", asy
   const m = await w.mount();
   await w.click(add(m.root));
   await w.click(button(m.root, "Only some accounts"));
-  const dialog = () => parts(m.root, "dialog")[0] as FakeNode;
+  const dialog = () => parts(m.root, "devices-side")[0] as FakeNode;
   expect(ticks(dialog()).length).toBe(2);
   await change(ticks(dialog())[1] as FakeNode, false);
   await w.submit(all(dialog(), "form")[0] as FakeNode);
   expect(posts(w, "/devices/codes")[1]).toMatchObject({ computers: 1, limited_to: ["acc-1"] });
   expect(inDialog(m.root)).toContain("It gives one account only.");
   expect(w.calls.filter((c) => c.method === "DELETE").map((c) => c.path)).toEqual(["/devices/codes/made1"]);
-  await w.click(button(dialog(), "Close"));
+  await w.click(closeSide(m.root));
   expect(m.text()).toContain("Only one account");
 });
 
@@ -594,7 +599,7 @@ test("a pluxy that ignores the chosen accounts has its join code ended, and it i
   const m = await w.mount();
   await w.click(add(m.root));
   await w.click(button(m.root, "Only some accounts"));
-  await w.submit(all(parts(m.root, "dialog")[0] as FakeNode, "form")[0] as FakeNode);
+  await w.submit(all(parts(m.root, "devices-side")[0] as FakeNode, "form")[0] as FakeNode);
   expect(inDialog(m.root)).toContain("This pluxy is too old to make a join code for chosen accounts.");
   expect(m.text()).not.toContain(`${JOIN}2`);
   expect(w.calls.filter((c) => c.method === "DELETE").map((c) => c.path)).toEqual(["/devices/codes/made2"]);
@@ -621,7 +626,7 @@ test("a computer that asks without a code shows in the open dialog as soon as it
   w.state.devices = { ...w.state.devices, requests: [request] };
   await w.emit("device.asked");
   expect(inDialog(m.root)).toContain("prairie-dune-quill");
-  await w.click(button(parts(m.root, "dialog")[0] as FakeNode, "Approve"));
+  await w.click(button(parts(m.root, "devices-side")[0] as FakeNode, "Approve"));
   expect(inDialog(m.root)).toContain("desk is linked.");
 });
 
@@ -639,7 +644,7 @@ test("an approval says the unused code still works, and Add another shows its co
   const w = world({ devices: standalone() });
   const m = await w.mount();
   await w.click(add(m.root));
-  const dialog = () => parts(m.root, "dialog")[0] as FakeNode;
+  const dialog = () => parts(m.root, "devices-side")[0] as FakeNode;
   expect(inDialog(m.root)).not.toContain("still works");
   w.state.devices = { ...w.state.devices, requests: [request] };
   await w.emit("device.asked");
@@ -658,7 +663,9 @@ test("a code for several computers revokes the first one only when asked", async
   await w.click(add(m.root));
   await w.click(button(m.root, "Several computers"));
   expect(inDialog(m.root)).not.toContain("still works");
-  await w.submit(all(parts(m.root, "dialog")[0] as FakeNode, "form")[0] as FakeNode);
+  await w.submit(
+    all((parts(m.root, "devices-side")[0] ?? parts(m.root, "dialog")[0]) as FakeNode, "form")[0] as FakeNode,
+  );
   const revoked = () => w.calls.filter((c) => c.method === "DELETE").map((c) => c.path);
   expect(inDialog(m.root)).toContain(`pluxy link ${JOIN}2`);
   expect(inDialog(m.root)).toContain("one computer you made here still works");
@@ -870,7 +877,10 @@ test("a pluxy no other computer reaches makes no code until it has an address th
   await w.click(add(m.root));
   expect(inDialog(m.root)).toContain("Other computers cannot reach this pluxy yet.");
   expect(posts(w, "/devices/codes")).toHaveLength(0);
-  const form = all(parts(m.root, "dialog")[0] as FakeNode, "form")[0] as FakeNode;
+  const form = all(
+    (parts(m.root, "devices-side")[0] ?? parts(m.root, "dialog")[0]) as FakeNode,
+    "form",
+  )[0] as FakeNode;
   await w.submit(form);
   expect(inDialog(m.root)).toContain("Give the address other computers reach this pluxy at.");
   await w.type(all(form, "input")[0] as FakeNode, " https://pluxy.example.com ");
@@ -2191,6 +2201,7 @@ test("a backup folder reads only its own .json files, and says when it has none"
 });
 
 const dialog = (root: FakeNode) => parts(root, "dialog")[0] as FakeNode;
+const side = (root: FakeNode) => parts(root, "devices-side")[0] as FakeNode;
 const buttonWith = (root: FakeNode, text: string) =>
   all(root, "button").find((b) => b.textContent.includes(text)) as FakeNode;
 const first = (root: FakeNode, tag: string) => all(root, tag)[0] as FakeNode;
@@ -2288,9 +2299,7 @@ test("a linked computer becomes your home while the old one works: it lets go, t
     computers: 2,
     seconds: 43_200,
   });
-  expect(dialog(m.root).textContent).toContain(
-    "On server, open pluxy and choose Devices, then Move your home",
-  );
+  expect(inDialog(m.root)).toContain("On server, open pluxy and choose Devices, then Move your home");
 });
 
 test("without a copy of a lost home, the accounts to sign in again to stay listed", async () => {
@@ -2304,7 +2313,7 @@ test("without a copy of a lost home, the accounts to sign in again to stay liste
   await w.click(button(m.root, "Make this pluxy your home"));
   await w.click(buttonWith(dialog(m.root), "I have no copy"));
   await w.click(button(dialog(m.root), "Make this pluxy your home"));
-  await w.click(button(dialog(m.root), "Close"));
+  await w.click(closeSide(m.root));
   expect(m.text()).toContain("Sign in again to finish");
   await w.click(button(m.root, "Dismiss"));
   expect(m.text()).not.toContain("Sign in again to finish");

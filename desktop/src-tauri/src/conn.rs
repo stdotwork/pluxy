@@ -8674,7 +8674,9 @@ mod tests {
             .summary()
             .contains("Shows your home, server, in this app."));
         target = target.route_with_names_hidden().unwrap();
-        assert!(target.summary().contains("Shows your home, s***r, in this app."));
+        assert!(target
+            .summary()
+            .contains("Shows your home, s***r, in this app."));
         fs::remove_dir_all(dir).ok();
     }
 

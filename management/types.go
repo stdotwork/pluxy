@@ -65,6 +65,7 @@ type Status struct {
 	Strategy           *StrategyStatus         `json:"strategy,omitempty"`
 	StartsWithComputer *bool                   `json:"starts_with_computer,omitempty"`
 	ServiceCommand     string                  `json:"service_command,omitempty"`
+	CanStartWith       bool                    `json:"can_start_with_computer,omitempty"`
 	Version            string                  `json:"version"`
 	Commit             string                  `json:"commit"`
 	Built              string                  `json:"built"`
@@ -1129,6 +1130,10 @@ type ImportNeed struct {
 
 type SetupDoneReply struct {
 	FirstRun bool `json:"first_run"`
+}
+
+type StartWithComputer struct {
+	On bool `json:"on"`
 }
 
 type StopReply struct {

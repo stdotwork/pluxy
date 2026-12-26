@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { type Journey, finishSetupLater, signIn } from "./lib.ts";
+import { finishSetupLater, type Journey, signIn } from "./lib.ts";
 
 const MODEL = process.env.PV_MODEL ?? "fake-model";
 const PIN = process.env.PV_ACCOUNT ?? "";
@@ -25,7 +25,8 @@ export default async function (j: Journey) {
   };
 
   await step("preview-any-account", async () => {
-    for (const width of [1280, 420]) for (const scheme of ["light", "dark"] as const) await shoot("any", width, scheme);
+    for (const width of [1280, 420])
+      for (const scheme of ["light", "dark"] as const) await shoot("any", width, scheme);
   });
 
   if (PIN) {
@@ -37,11 +38,14 @@ export default async function (j: Journey) {
       await preview.getByRole("combobox", { name: "Account" }).click();
       await page.getByRole("option", { name: pinned?.label || pinned?.name || PIN, exact: true }).click();
       await expect(preview.locator('[data-part="route-result"]')).toBeVisible();
-      for (const width of [1280, 420]) for (const scheme of ["light", "dark"] as const) await shoot("pinned", width, scheme);
+      for (const width of [1280, 420])
+        for (const scheme of ["light", "dark"] as const) await shoot("pinned", width, scheme);
     });
   }
   const text = await preview.innerText();
   note(`preview text: ${text.replace(/\s+/g, " ").slice(0, 1500)}`);
   const after = await core.mgmt("GET", "/usage/events");
-  note(`usage events after: ${Array.isArray(after.body?.events) ? after.body.events.length : -1} (status ${after.status})`);
+  note(
+    `usage events after: ${Array.isArray(after.body?.events) ? after.body.events.length : -1} (status ${after.status})`,
+  );
 }

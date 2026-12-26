@@ -10,14 +10,20 @@ export default async function (j: Journey) {
     });
   }
   const exts = await page.locator('[data-part="nav-group"] a').all();
-  if (exts[0]) await step("ext-page", async () => { await exts[0].click(); await page.waitForTimeout(800); });
+  if (exts[0])
+    await step("ext-page", async () => {
+      await exts[0].click();
+      await page.waitForTimeout(800);
+    });
   await step("settings", async () => {
     await mainNav(page).getByRole("link", { name: "Settings", exact: true }).click();
     await page.waitForTimeout(800);
   });
   for (const s of ["themes", "routing", "access", "logging", "config-file", "network", "about"]) {
     await step(`settings-${s}`, async () => {
-      await page.evaluate((h) => { location.hash = h; }, `#/settings/${s}`);
+      await page.evaluate((h) => {
+        location.hash = h;
+      }, `#/settings/${s}`);
       await page.waitForTimeout(800);
     });
   }
@@ -38,9 +44,18 @@ export default async function (j: Journey) {
     await expect(picker).toHaveAttribute("aria-expanded", "false");
   });
   await page.setViewportSize({ width: 1280, height: 800 });
-  await step("close-settings", async () => { await page.keyboard.press("Escape"); await page.waitForTimeout(400); });
-  await step("palette", async () => { await page.keyboard.press("Control+k"); await page.waitForTimeout(500); });
-  await step("palette-typed", async () => { await page.keyboard.type("auth"); await page.waitForTimeout(500); });
+  await step("close-settings", async () => {
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(400);
+  });
+  await step("palette", async () => {
+    await page.keyboard.press("Control+k");
+    await page.waitForTimeout(500);
+  });
+  await step("palette-typed", async () => {
+    await page.keyboard.type("auth");
+    await page.waitForTimeout(500);
+  });
   await page.keyboard.press("Escape");
   await step("resized", async () => {
     const h = page.getByRole("separator", { name: "Sidebar width" });
@@ -52,5 +67,8 @@ export default async function (j: Journey) {
     await page.mouse.up();
     await page.waitForTimeout(300);
   });
-  await step("narrow", async () => { await page.setViewportSize({ width: 760, height: 800 }); await page.waitForTimeout(600); });
+  await step("narrow", async () => {
+    await page.setViewportSize({ width: 760, height: 800 });
+    await page.waitForTimeout(600);
+  });
 }
