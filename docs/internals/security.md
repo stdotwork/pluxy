@@ -28,8 +28,9 @@ needs no `management_allow_remote`. It answers from readings core already holds 
 provider.
 
 **Agent keys** let a coding agent on another computer, or in a sandbox that cannot run
-`pluxy mcp`, use the agent tools over HTTP. They reach only the tools that read accounts and
-requests (`Remote` in `internal/agenttools`). `set_client_model` and `clients` are left out because
+`pluxy mcp`, use the agent tools over HTTP. By default they reach only tools that read accounts and
+requests. A key made with `--allow-pause` can also disable accounts across all tools. It cannot
+enable accounts or change other settings. `set_client_model` and `clients` are left out because
 they change or scan core's computer. `request_detail` leaves out request and reply bodies, the
 client's address and its headers. `refresh_quota` reuses a reading less than a minute old, so an
 agent cannot make core call a provider on every call. `/mcp` keeps no session and opens no stream.

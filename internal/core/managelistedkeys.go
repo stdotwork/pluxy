@@ -56,7 +56,8 @@ func (c *Core) handleKeys(m *server.Management, kind keyKind) {
 
 	m.Handle("POST "+kind.path, func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Label string `json:"label"`
+			AllowPause bool   `json:"allow_pause"`
+			Label      string `json:"label"`
 		}
 		if !respond.ReadOptional(w, r, &req) {
 			return
@@ -65,7 +66,11 @@ func (c *Core) handleKeys(m *server.Management, kind keyKind) {
 		if !ok {
 			return
 		}
-		key, err := c.addListedKey(r, kind, label)
+		if req.AllowPause && kind.path != agentKeys.path {
+			respond.Error(w, http.StatusBadRequest, "invalid_request", "only agent keys can pause accounts")
+			return
+		}
+		key, err := c.addListedKey(r, kind, label, req.AllowPause)
 		if err != nil {
 			c.writeChangeError(w, err)
 			return
@@ -156,11 +161,16 @@ func (c *Core) listedKey(kind keyKind, id string) (string, bool) {
 	return keys[i], true
 }
 
-func (c *Core) addListedKey(r *http.Request, kind keyKind, label string) (string, error) {
+func (c *Core) addListedKey(r *http.Request, kind keyKind, label string, allowPause bool) (string, error) {
 	key := kind.prefix + newKey()
 	return key, c.writeConfigFor(r, "added "+kind.aNoun, c.edit(func(d *configdoc.Doc) error {
 		if err := kind.add(d, key); err != nil {
 			return err
+		}
+		if allowPause {
+			if err := d.Set(configdoc.Bool(true), "agent_pause", c.keyID(key)); err != nil {
+				return err
+			}
 		}
 		if label == "" {
 			return nil
@@ -182,6 +192,9 @@ func (c *Core) removeListedKey(r *http.Request, kind keyKind, id string) error {
 			return err
 		case !found:
 			return &editError{http.StatusNotFound, "not_found", fmt.Sprintf("no %s %q", kind.noun, id)}
+		}
+		if kind.path == agentKeys.path {
+			d.Delete("agent_pause", id)
 		}
 		d.RemoveClientKeyLabel(id)
 		return nil

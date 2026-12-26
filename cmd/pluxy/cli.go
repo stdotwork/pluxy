@@ -38,6 +38,7 @@ type command struct {
 }
 
 type opts struct {
+	allowPause                                     bool
 	model, version, registry                       string
 	since, until, by, account, provider, clientKey string
 	device                                         string
@@ -169,8 +170,9 @@ var commands = []command{
 		run: runQuotaKeyRemove},
 	{words: "key agent list", routes: []string{"GET /agent-keys"}, summary: "the agent keys, masked: keys a coding agent on another computer reaches pluxy's agent tools with, over HTTP at /mcp",
 		run: runAgentKeyList},
-	{words: "key agent add", ifMatch: true, routes: []string{"POST /agent-keys"}, summary: "add a key that reaches pluxy's read-only agent tools at /mcp and nothing else, and print it",
+	{words: "key agent add", ifMatch: true, routes: []string{"POST /agent-keys"}, summary: "add a key for /mcp and print it (read-only unless --allow-pause is given)",
 		flags: func(fs *flag.FlagSet, o *opts) {
+			fs.BoolVar(&o.allowPause, "allow-pause", false, "let the agent turn off accounts until a person enables them again")
 			fs.StringVar(&o.label, "label", "", "a name for the key, such as the agent or computer that uses it")
 		},
 		run: runAgentKeyAdd},

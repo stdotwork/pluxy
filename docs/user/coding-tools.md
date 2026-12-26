@@ -166,8 +166,25 @@ If you run OpenCode or Kilo CLI from a VS Code terminal, check that the `CONFIG`
 ## Give an agent pluxy's tools
 
 `pluxy mcp` is an MCP server that lets a coding agent ask pluxy how much quota is left, why a
-request failed, which model to use and which account a request would go to. It can also change the
-tool's starting model and pin the conversation to one account.
+request failed, which model to use and which account a request would go to.
+
+- Ask “Which model has room right now?” `recommend_model` checks up to 12 chat routes, comparing
+  the first account on each by its tightest remaining limit. Give a provider ID or one model name
+  to narrow it down. Check `partial` for a longer catalogue. The comparison uses the session when
+  known, without client key restrictions. It makes no claims about price or model quality.
+- Ask “Will this model last 45 minutes?” Pass `minutes: 45` with the model. The estimate uses
+  rising usage over at least five minutes of the last two hours on the first account. It compares
+  readings within each window, with the latest at most 15 minutes old. A reset during the task,
+  flat usage or missing data can make the outlook unknown. A high risk includes the estimated
+  time that a limit runs out at the recent pace. Other accounts may still serve the request.
+- Ask “What failed last?” `last_failure` gives the latest recorded failure across core and a next
+  step. Check the time and model before assuming it was yours. Use `request_detail` with its ID
+  for individual attempts.
+
+Local tools read by default. To also allow changing a tool's starting model, pinning or unpinning
+a session and pausing accounts, explicitly start `pluxy mcp --allow-changes` with management access.
+Only give this to a trusted tool. A paused account stops serving all tools until you enable it in
+Accounts or run `pluxy account enable <id>`. An already paused account keeps its existing timer.
 
 `pluxy tool connect` adds it to Claude Code, Codex, OpenCode, Pi, Gemini CLI and Kilo CLI, with the
 read-only tools allowed to run without asking (Pi has no such setting, so it runs every tool). The
@@ -194,6 +211,10 @@ over HTTP at core's `/mcp`, with an agent key. An agent key opens nothing else. 
 ```bash
 pluxy key agent add --label laptop
 ```
+
+To let an agent pause any account, make a separate key with
+`pluxy key agent add --allow-pause --label operator`. This adds only `pause_account`.
+Check access with `pluxy key agent list`. Remove the key with `pluxy key agent remove <id>`.
 
 Then, on the agent's computer, with core's address as that computer reaches it:
 

@@ -191,10 +191,11 @@ See [status lines and desktop examples](../../examples/statusline/README.md).
 
 ## Agent tools over HTTP
 
-`POST /mcp` serves the read-only tools of
+`POST /mcp` serves the read-only tools by default from
 [`pluxy mcp`](../user/coding-tools.md#give-an-agent-pluxys-tools) over MCP's Streamable HTTP transport.
 It takes only an agent key (`pluxy key agent add`), which opens nothing else; there is no OAuth server.
 
+- A key made with `pluxy key agent add --allow-pause` also offers `pause_account` with an `account` ID.
 - `clients`, `set_client_model`, `pin_session` and `unpin_session` are not offered.
 - `request_detail` gives each body's size instead of the body, and leaves out the client's address and
   headers. `refresh_quota` asks the provider only when the reading is over a minute old.
