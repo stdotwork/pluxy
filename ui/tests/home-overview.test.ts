@@ -178,6 +178,13 @@ describe("one cause, one line", () => {
     expect(toolProblems(stopped, new Set([claude]), NOW)).toEqual([]);
   });
 
+  test("one tool failing for one reason on many models is one line that counts them", () => {
+    const events = [9, 8, 7, 6].map((seq) => ({ ...failed(seq, "cc"), model: seq > 7 ? "opus" : "haiku" }));
+    const [line, ...others] = toolProblems(events, new Set(), NOW);
+    expect(others).toEqual([]);
+    expect(line?.models).toEqual(["opus", "haiku"]);
+  });
+
   test("an AI service whose accounts are all used up is out; one signed out is said by its accounts", () => {
     const of = (accounts: Account[]) =>
       outProblems(

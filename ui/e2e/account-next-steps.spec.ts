@@ -43,12 +43,12 @@ test("Home with every account out says so and leads to each fix", async ({ page 
   await openPanel(page, core);
   await signIn(page, core);
   const status = page.locator('[data-part="home-status"][data-verdict="nothing-serving"]');
-  await expect(status).toContainText("Nothing is serving.");
+  await expect(status).toContainText("No account is ready.");
   const band = page.getByRole("region", { name: "Needs you", exact: true });
   await expect(band.getByRole("listitem")).toHaveCount(2);
   const entry = (id: string) =>
     band.getByRole("listitem").filter({ has: page.getByRole("link", { name: id, exact: true }) });
-  await expect(page.locator('[data-part="home-quota"]')).toContainText("None serving");
+  await expect(page.locator('[data-part="home-quota"]')).toContainText("None ready");
   await expect(entry("a").getByRole("button", { name: "Turn back on: a", exact: true })).toBeVisible();
   const signInAgain = entry("b").getByRole("link", { name: "Sign in again: b", exact: true });
   await expect(signInAgain).toHaveAttribute("href", "#/accounts/b/sign-in");

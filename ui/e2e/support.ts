@@ -321,7 +321,14 @@ export function extensionRow(scope: Page | Locator, id: string) {
 
 export const openDetails = (page: Page) => page.locator('[data-part="ext-more"] summary').click();
 
-export const extensionState = (row: Locator) => row.locator('[data-part="state-chip"]');
+export const expectSwitch = (row: Locator, on: boolean) =>
+  expect(row.getByRole("switch")).toBeChecked({ checked: on });
+
+export const openFold = async (page: Page, name: string) => {
+  const fold = page.getByRole("region", { name, exact: true });
+  await fold.locator("summary").first().click();
+  return fold;
+};
 
 export async function packageById<T extends { id: string }>(core: Core, id: string): Promise<T | undefined> {
   const r = await core.mgmt<{ packages: T[] }>("GET", "/packages");

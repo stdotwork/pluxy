@@ -11,6 +11,7 @@ import {
   goTo,
   goToId,
   openAdvanced,
+  openFold,
   openPanel,
   pageTitle,
   signIn,
@@ -258,6 +259,7 @@ test("the outbound proxy saves on Enter, keeps its password while its address st
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Network");
+  await openFold(page, "Proxies and web apps");
   const proxy = page.getByRole("textbox", { name: "Outbound proxy", exact: true });
   await expect(proxy).toHaveValue("");
   await expect(proxy).toHaveAttribute("placeholder", "socks5://user:pass@host:1080");
@@ -352,6 +354,7 @@ test("leaving a field before its Enter save is answered does not save it again",
   await openPanel(page, core);
   await signIn(page, core);
   await goTo(page, "Network");
+  await openFold(page, "Proxies and web apps");
   const proxy = page.getByRole("textbox", { name: "Outbound proxy", exact: true });
   await proxy.fill("socks5://alice:s3cretpass@127.0.0.1:1080/");
   await proxy.press("Enter");

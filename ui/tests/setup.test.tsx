@@ -461,7 +461,7 @@ test("a key beside a signed-out subscription counts as working only when core se
   const used = await beside([{ accounts: [KEY.id] }]);
   expect(heading(used.m.root).textContent).toBe("pluxy is working");
   await goRail(used.m.root, "accounts");
-  expect(text(used.m.root)).toContain("Paid keyServing");
+  expect(text(used.m.root)).toContain("Paid keyReady");
   expect(text(used.m.root)).not.toContain("Kept aside");
   expect(text(used.m.root)).not.toContain("Claude requests use your");
 });
@@ -684,7 +684,7 @@ test("a second pool of API keys is shown kept aside from the subscriptions", asy
   expect(claude.textContent).toContain("API key, paid per use");
   expect(claude.textContent).toContain("1 account · 1 kept aside");
   expect(withPart(claude, "setup-pool").map((p) => all(p, "li")[0]?.textContent)).toEqual([
-    "WorkServing",
+    "WorkReady",
     "Paid keyKept aside",
   ]);
   expect(claude.textContent).toContain(

@@ -108,7 +108,7 @@ test("a closed account set in the settings file can be turned on from its row, i
   );
   await expect(main.locator('[data-part="account-opening"]')).toContainText("Closed");
   await main.getByRole("button", { name: "Turn back on: local-1", exact: true }).click();
-  await expect(main.locator('[data-part="account-opening"]')).toContainText("Serving");
+  await expect(main.locator('[data-part="account-opening"]')).toContainText("Ready");
   await expect(main.locator('[data-part="account-callout"]')).toHaveCount(0);
   expect(enabled).toEqual([{ disabled: false }]);
 

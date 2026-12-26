@@ -69,6 +69,19 @@
       --px-size-control-main: 40px;
     }
 
+    body
+      :is(
+        .home-section-link,
+        .hn-running,
+        .ch-legend-item,
+        .al-section-add,
+        .sign-in-link,
+        .usage-open,
+        .ext-row-places a
+      ) {
+      min-height: 36px;
+    }
+
     :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) {
       font-size: 16px;
     }

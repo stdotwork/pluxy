@@ -29,7 +29,7 @@
   }
 
   .hr-list[data-of-account] .hr-row {
-    grid-template-columns: minmax(0, 8rem) minmax(0, 1fr) auto auto;
+    grid-template-columns: minmax(0, 12rem) minmax(0, 1fr) auto auto;
   }
 
   .hr-list[data-of-account] .hr-time {

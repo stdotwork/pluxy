@@ -58,7 +58,7 @@ async function refuseLastChange(page: Page) {
 const locales = [
   {
     locale: "en-US",
-    request: "2:05:09 PM",
+    request: "2:05 PM",
     line: "2:05 PM",
     end: "back to 2:05 PM today.",
     settings: "The settings from 2:05 PM still serve.",
@@ -66,7 +66,7 @@ const locales = [
   },
   {
     locale: "en-GB",
-    request: "14:05:09",
+    request: "14:05",
     line: "14:05",
     end: "back to 14:05 today.",
     settings: "The settings from 14:05 still serve.",

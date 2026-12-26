@@ -83,7 +83,7 @@ test("an account's page: a model cooling down, the models it serves, a test requ
     "#/accounts",
   );
   await expect(header.getByRole("heading", { level: 1 })).toHaveText("tools-key");
-  await expect(hero(page).getByText("Serving", { exact: true })).toBeVisible();
+  await expect(hero(page).getByText("Ready", { exact: true })).toBeVisible();
   await expect(callout(page)).toContainText("rate-limited is paused until");
   await expect(callout(page)).toContainText("Its other models still work.");
   const tools = await more(page);
@@ -106,7 +106,7 @@ test("an account's page: a model cooling down, the models it serves, a test requ
   await expect(result).toContainText(/[0-9]+ ms/);
   await callout(page).getByRole("button", { name: "Try again now: tools-key", exact: true }).click();
   await expect(callout(page)).toHaveCount(0);
-  await expect(hero(page).getByText("Serving", { exact: true })).toBeVisible();
+  await expect(hero(page).getByText("Ready", { exact: true })).toBeVisible();
   const r = await core.mgmt<{ accounts: { id: string; cooldowns?: unknown[] }[] }>("GET", "/accounts");
   expect(r.body.accounts.find((a) => a.id === "tools-key")?.cooldowns ?? []).toEqual([]);
   await tools.getByRole("combobox", { name: "Test with", exact: true }).click();

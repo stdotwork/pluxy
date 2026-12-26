@@ -611,13 +611,10 @@ test("Refresh scans again, then reads the keys and the week's use again, and tel
 test("the section head says the tools were found on the computer pluxy runs on when it runs elsewhere", async () => {
   const w = world();
   const here = await w.mount(<ToolsPage />);
-  const scope = (root: FakeNode) => withPart(root, "tools-scope")[0] as FakeNode;
-  const word = (root: FakeNode) =>
-    descend(scope(root)).find((n) => attribute(n, "class") === "tools-scope-word")?.textContent;
-  expect(all(scope(here.root), "h2")[0]?.textContent).toBe("Coding tools");
-  expect(word(here.root)).toBe("This computer");
+  const heading = (root: FakeNode) => all(withPart(root, "tools-scope")[0] as FakeNode, "h2")[0]?.textContent;
+  expect(heading(here.root)).toBe("This computer");
   const away = await w.mount(<ToolsPage options={{ isRemote: true }} />);
-  expect(word(away.root)).toBe("The computer pluxy runs on");
+  expect(heading(away.root)).toBe("The computer pluxy runs on");
 });
 
 test("no account: a warning with a link to add one", async () => {

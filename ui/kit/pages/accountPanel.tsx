@@ -110,6 +110,16 @@ function LimitHistory(props: {
   );
 }
 
+function byTool(keys: readonly UsageGroup[]): UsageGroup[] {
+  const tools = new Map<string, UsageGroup>();
+  for (const k of keys) {
+    const label = k.label?.trim() ?? "";
+    const had = tools.get(label);
+    tools.set(label, had ? { ...had, total_requests: had.total_requests + k.total_requests } : k);
+  }
+  return [...tools.values()];
+}
+
 const ranked = (groups: readonly UsageGroup[]) =>
   groups
     .filter((g) => g.total_requests > 0)
@@ -158,7 +168,7 @@ function Used(props: { account: Account; requests?: number; now: number }) {
             </span>
           </div>
           <ul class="dpane-list" aria-label={t("tools")}>
-            {ranked(u.keys).map((k) => {
+            {ranked(byTool(u.keys)).map((k) => {
               const label = k.label?.trim();
               return (
                 <li key={k.name}>

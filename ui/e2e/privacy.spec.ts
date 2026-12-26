@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page, test } from "@playwright/test";
 import type { Account } from "../kit/api/accounts";
-import { accountRow, closeSettings, goTo, openPanel, pageTitle, signIn, useCore } from "./support";
+import { accountRow, closeSettings, goTo, openFold, openPanel, pageTitle, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -497,6 +497,7 @@ test("with names hidden, the config file stays covered until asked for, and a sa
   const saved = page.getByText("Names are hidden on screen only. The saved file has them.");
   await expect(saved).toHaveCount(0);
   const download = page.waitForEvent("download");
+  await openFold(page, "Save or add history");
   await page.getByRole("button", { name: "Save history", exact: true }).click();
   await download;
   await expect(saved).toBeVisible();

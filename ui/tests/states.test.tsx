@@ -30,11 +30,11 @@ test("every account and health state core can send has plain words", () => {
     ].sort(),
   );
   const words = (state: string) => [stateText(state, "account"), stateTone(state, "account")];
-  expect(words("active")).toEqual(["Serving", "ok"]);
+  expect(words("active")).toEqual(["Ready", "ok"]);
   expect(words("reauth_required")).toEqual(["Needs sign-in", "danger"]);
   expect(words("on_hold")).toEqual(["On hold", "danger"]);
-  expect(words("ok")).toEqual(["Serving", "ok"]);
-  expect(words("cooling")).toEqual(["Cooling down", "warn"]);
+  expect(words("ok")).toEqual(["Ready", "ok"]);
+  expect(words("cooling")).toEqual(["Paused", "warn"]);
   expect(words("exhausted")).toEqual(["Limit used up", "warn"]);
   expect(words("needs_login")).toEqual(["Needs sign-in", "danger"]);
   expect(words("waiting_for_home")).toEqual(["Waiting for your home", "warn"]);
@@ -82,18 +82,18 @@ test("an account's condition word: turned off first, then what keeps requests aw
   const badge = (fields: Partial<Account>, running?: ReadonlySet<string>) =>
     conditionWord(accountCondition(account(fields), running));
   const later = new Date(Date.now() + 3_600_000).toISOString();
-  expect(badge({})).toBe("Serving");
-  expect(badge({ cooldowns: [{ scope: "account", kind: "rate_limit", until: later }] })).toBe("Cooling down");
-  expect(badge({ health: { state: "cooling", until: later } })).toBe("Cooling down");
+  expect(badge({})).toBe("Ready");
+  expect(badge({ cooldowns: [{ scope: "account", kind: "rate_limit", until: later }] })).toBe("Paused");
+  expect(badge({ health: { state: "cooling", until: later } })).toBe("Paused");
   expect(badge({ cooldowns: [{ scope: "model", model: "m", kind: "rate_limit", until: later }] })).toBe(
-    "Serving",
+    "Ready",
   );
   expect(
     badge({
       health: { state: "cooling", until: later },
       cooldowns: [{ scope: "model", model: "m", kind: "rate_limit", until: later }],
     }),
-  ).toBe("Serving");
+  ).toBe("Ready");
   expect(badge({ state: "reauth_required" })).toBe("Needs sign-in");
   expect(badge({ health: { state: "needs_login" } })).toBe("Needs sign-in");
   expect(badge({ health: { state: "exhausted" } })).toBe("Limit used up");

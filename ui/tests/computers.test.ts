@@ -269,6 +269,17 @@ test("only older computers that are online, ready and willing join Update all", 
   expect(updateState(computer("older", {}, { outdated: true, device: device("older") }))).toBe("local");
 });
 
+test("an account waiting for its limit is no fault of the computer that borrows it; one signed out is", () => {
+  const status = (state: string) => ({
+    reported_at: "",
+    accounts: [{ id: "a", name: "a", source: "home", state }],
+    packages: [],
+  });
+  for (const state of ["ok", "exhausted", "cooling"])
+    expect(problemOf(device("d", { status: status(state) }))).toBeUndefined();
+  expect(problemOf(device("d", { status: status("needs_login") }))).toEqual({ kind: "health", count: 1 });
+});
+
 test("device attention distinguishes last report faults from past request failures", () => {
   const status = {
     reported_at: "",

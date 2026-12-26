@@ -52,15 +52,6 @@
     min-width: 0;
   }
 
-  .account-hero-name {
-    margin: 0;
-    font-size: 22px;
-    font-weight: var(--px-font-weight-strong);
-    line-height: 28px;
-    letter-spacing: -0.015em;
-    overflow-wrap: anywhere;
-  }
-
   .account-hero-chips {
     display: flex;
     flex-wrap: wrap;
@@ -83,10 +74,6 @@
     flex: none;
     margin-top: 2px;
     color: var(--px-color-icon-muted);
-  }
-
-  .account-page[data-group="off"] .account-hero-name {
-    color: var(--px-color-text-muted);
   }
 
   .account-page[data-group="off"] .account-hero > .provider-mark,

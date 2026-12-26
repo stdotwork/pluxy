@@ -412,9 +412,9 @@ test("an account not in pluxy says so and leads back to the list", async () => {
   expect(controls(page.root, "Back to accounts")).toHaveLength(1);
 });
 
-test("when the status cannot be read, the hero does not say Serving: it says Not checked, and the page says why", async () => {
+test("when the status cannot be read, the hero does not say Ready: it says Not checked, and the page says why", async () => {
   const page = await open(account(), undefined, { status: [hiccup] });
-  expect(page.text()).not.toContain("Serving");
+  expect(page.text()).not.toContain("Ready");
   const chip = parts(page.root, "state-chip")[0];
   expect(chip?.textContent).toBe("Not checked");
   expect(page.text()).toContain("pluxy couldn't check whether the Claude AI service is running.");
@@ -454,7 +454,7 @@ test("an account's page says In use while its requests run, like Accounts, and f
   ]);
   await busy.unmount();
   const idle = await opened(Date.now() - 3_600_000);
-  expect(heroOf(idle)).toBe("Serving");
+  expect(heroOf(idle)).toBe("Ready");
 });
 
 test("an account's page says Next by every account's requests, like Accounts, not by its own", async () => {
@@ -685,7 +685,7 @@ test("the page renders the header mark, plan pill, full-width limits with resets
   expect(pill?.attributes.find((a) => a.name === "data-tier")?.value).toBe("200");
   const hero = parts(page.root, "account-opening")[0];
   expect(hero && parts(hero, "plan-pill")).toHaveLength(1);
-  expect(hero && parts(hero, "state-chip")[0]?.textContent).toBe("Serving");
+  expect(hero && parts(hero, "state-chip")[0]?.textContent).toBe("Ready");
   expect(parts(page.root, "account-callout")).toHaveLength(0);
   expect(all(page.root, "h2").map((h) => h.textContent)).toEqual(
     expect.arrayContaining(["How pluxy uses it", "Quota", "This week"]),

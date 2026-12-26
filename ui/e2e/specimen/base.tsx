@@ -149,8 +149,8 @@ function Base() {
             <ProviderPlanPill provider="pluxy/gemini" plan="free" />
           </div>
           <div class="sb-line">
-            <StateChip tone="good">Serving</StateChip>
-            <StateChip tone="warn">Cooling down</StateChip>
+            <StateChip tone="good">Ready</StateChip>
+            <StateChip tone="warn">Paused</StateChip>
             <StateChip tone="bad">Needs sign-in</StateChip>
             <StateChip tone="info">Update available</StateChip>
             <StateChip tone="muted">Turned off</StateChip>
@@ -302,8 +302,8 @@ function Base() {
             <Group label="Claude accounts">
               <GroupRow
                 title="work@example.com"
-                sub="Serving · 5-hour 78% left"
-                lead={<StateChip tone="good">Serving</StateChip>}
+                sub="Ready · 5-hour 78% left"
+                lead={<StateChip tone="good">Ready</StateChip>}
                 end={
                   <>
                     <PlanPill name="Max 20x" step="500" />
@@ -315,7 +315,7 @@ function Base() {
                 current
                 title="home@example.com"
                 sub="Limit used up · back in 48 min"
-                lead={<StateChip tone="warn">Cooling down</StateChip>}
+                lead={<StateChip tone="warn">Paused</StateChip>}
                 end={<PlanPill name="Max" step="100" />}
               />
               <GroupRow

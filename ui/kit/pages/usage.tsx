@@ -191,6 +191,14 @@ function UsageTiles(props: {
   );
 }
 
+function showPrices() {
+  const prices = document.querySelector<HTMLDetailsElement>('[data-part="usage-prices"] > details');
+  if (!prices) return;
+  prices.open = true;
+  prices.scrollIntoView({ block: "start" });
+  prices.querySelector("summary")?.focus({ preventScroll: true });
+}
+
 function UsageFacts({ u, missing: before }: { u: UsageSummary; missing?: string }) {
   const missing = u.unpriced_requests ?? 0;
   if (!u.average_latency_ms && !u.average_ttft_ms && !missing && !before) return null;
@@ -217,7 +225,9 @@ function UsageFacts({ u, missing: before }: { u: UsageSummary; missing?: string 
       {missing > 0 && (
         <span data-part="usage-unpriced">
           <Icon name="info" size={14} />
-          {t("unpriced", { count: missing, shown: missing.toLocaleString() })}
+          <button type="button" onClick={showPrices}>
+            {t("unpriced", { count: missing, shown: missing.toLocaleString() })}
+          </button>
         </span>
       )}
     </div>

@@ -47,9 +47,9 @@ whichever provider reports it and however the provider words it.
 | A CLIProxyAPI sign-in file that Add an account imports, in body text | `auth file` | `credential file`, `OAuth file` |
 | The record the proxy routes requests through | `credential` | |
 | The upstream identity | `account` | |
-| An account's condition, and the groups a list sorts accounts into | `Serving`, `Cooling down`, `Limit used up`, `Needs sign-in`, `Closed by provider`, `Cannot be read`, `Provider stopped`, `Turned off`; groups `Needs you`, `Waiting`, `Serving`, `Turned off` | `Active`, `Ready` |
+| An account's condition, and the groups a list sorts accounts into | `Ready`, `Paused`, `Limit used up`, `Needs sign-in`, `Closed by provider`, `Cannot be read`, `Provider stopped`, `Turned off`; groups `Needs you`, `Waiting`, `Ready`, `Turned off` | `Active`, `Serving` |
 | Temporary local block after errors (noun) | `cooldown` | `cooling` |
-| The same, as a state | `cooling down` | `cooling` |
+| The same, as a state | `paused` | `cooling` |
 | Clear that block | `Clear cooldown` | |
 | The first page | `Overview` | |
 | The computer that holds the sign-ins | `your home`, with its name where there is room: `your home, office-pc` | |

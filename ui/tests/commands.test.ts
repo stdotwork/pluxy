@@ -142,9 +142,9 @@ describe("what it lists", () => {
 
   test("an account is listed by the name pages show, opens its page, and says its provider and condition", () => {
     expect(accounts.map((c) => [c.label, c.hint, c.href])).toEqual([
-      ["Studio Max", "Claude · Serving", "#/accounts/studio-max"],
+      ["Studio Max", "Claude · Ready", "#/accounts/studio-max"],
       ["pro-main", "ChatGPT (Codex) · Turned off", "#/accounts/pro-main"],
-      ["wo***@e***.com", "Claude · Serving", "#/accounts/work%40example.com"],
+      ["wo***@e***.com", "Claude · Ready", "#/accounts/work%40example.com"],
     ]);
   });
 });
@@ -161,7 +161,7 @@ describe("how a query finds things", () => {
     expect(rank("acc", c("Accounts"))).toBe(0);
     expect(rank("acc", c("Add an account"))).toBe(1);
     expect(rank("ount", c("Accounts"))).toBe(2);
-    expect(rank("claude", c("Studio Max", { hint: "Claude · Serving" }))).toBe(3);
+    expect(rank("claude", c("Studio Max", { hint: "Claude · Ready" }))).toBe(3);
     expect(rank("add acc", c("Add an account"))).toBe(1);
     expect(rank("add xyz", c("Add an account"))).toBeUndefined();
     expect(rank("", c("Accounts"))).toBe(0);

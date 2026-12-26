@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { extensionRow, extensionState, goTo, nav, openPanel, signIn, useCore } from "./support";
+import { expectSwitch, extensionRow, goTo, nav, openPanel, signIn, useCore } from "./support";
 
 const core = useCore();
 
@@ -49,13 +49,11 @@ test("a change made after a page was read but before its stream opened still sho
   await signIn(page, core);
   await expect(nav(page)).toBeVisible();
   const row = extensionRow(page, "test/beta");
-  const state = extensionState(row);
-  await expect(state).toHaveText("Turned off");
+  await expectSwitch(row, false);
   expect((await core.mgmt("POST", "/packages/test/beta/enable")).status).toBe(200);
   await page.waitForTimeout(1_000);
-  await expect(state).toHaveText("Turned off");
+  await expectSwitch(row, false);
   release();
-  await expect(state).not.toHaveText("Turned off");
-  await expect(state).toHaveText("On");
+  await expectSwitch(row, true);
   await expect(row).toBeVisible();
 });

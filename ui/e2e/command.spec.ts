@@ -218,7 +218,7 @@ test("an account is found by name and opens its page", async ({ page }) => {
   await page.keyboard.type(name);
   await expect(menu(page).getByRole("group", { name: "Accounts" })).toBeVisible();
   const row = rows(page).filter({ hasText: name }).first();
-  await expect(row).toContainText("Serving");
+  await expect(row).toContainText("Ready");
   await row.click();
   await expect(menu(page)).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`#/accounts/${encodeURIComponent(first?.id as string)}$`));

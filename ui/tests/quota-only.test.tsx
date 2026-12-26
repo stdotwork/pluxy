@@ -45,7 +45,7 @@ test("an account line says Quota only for a quota-only account alone", () => {
     );
   const watched = line(account("w", { quota_only: true }));
   expect(watched).toContain(">Quota only<");
-  expect(watched).not.toContain(">Serving<");
+  expect(watched).not.toContain(">Ready<");
   expect(line(account("p"))).not.toContain("Quota only");
 });
 
@@ -119,7 +119,7 @@ test("the Accounts page counts quota-only accounts apart from those serving, and
     mask: (name) => name,
   });
   expect(factsLine({ lines: linesOf(sections) }).map((f) => [f.text, f.count])).toEqual([
-    ["Serving", 1],
+    ["Ready", 1],
     ["Quota only", 1],
   ]);
   expect(sections[0]?.groups.map((g) => [g.key, g.lines.map((l) => l.account.id)])).toEqual([

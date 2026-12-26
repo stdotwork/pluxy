@@ -426,7 +426,7 @@ function Loaded(props: {
         <header class="account-hero" data-part="account-opening">
           <ProviderMark extension={a.extension} />
           <div class="account-hero-text">
-            <h2 class="account-hero-name">{props.name}</h2>
+            <h2 class="sr-only">{props.name}</h2>
             <div class="account-hero-chips">
               <StateWord status={s} turn={line?.turn} model={sections[0]?.model} ids={ids} />
               {plan && <PlanPill name={plan.name} step={plan.step} about={plan.about} />}

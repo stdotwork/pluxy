@@ -88,7 +88,6 @@ for (const theme of THEMES) {
       const parts = page.locator(
         [
           '.account-hero [data-part="state-chip"]',
-          ".account-hero-name",
           ".account-hero-kind",
           ".account-use-line",
           ".account-limit .b-meter-label",

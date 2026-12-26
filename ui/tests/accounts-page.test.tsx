@@ -304,7 +304,7 @@ test("one section per AI service, the serving rows first, and the facts line lea
   ]);
   expect(headings(page.root)).toEqual(["Claude"]);
   expect(rowNames(page.root)).toEqual(["zeta", "alpha", "cooling", "signed-out"]);
-  expect(factsText(page.root)).toBe("All 4 · Needs you 1 · Serving 2 · Waiting 1");
+  expect(factsText(page.root)).toBe("All 4 · Needs you 1 · Ready 2 · Waiting 1");
   expect(page.text()).not.toContain("turned off");
   expect(button(page.root, "Select")).toBeDefined();
   expect(search(page.root)).toBeUndefined();
@@ -319,9 +319,9 @@ test("each AI service gets its own section, with its own way to add an account, 
     ),
   ]);
   expect(headings(page.root)).toEqual(["Claude", "Gemini"]);
-  expect(factsText(page.root)).toBe("All 3 · Needs you 1 · Serving 2");
+  expect(factsText(page.root)).toBe("All 3 · Needs you 1 · Ready 2");
   const f = facts(page.root);
-  expect(f && all(f, "button").map(heard)).toEqual(["All3", "Needs you1", "Serving2"]);
+  expect(f && all(f, "button").map(heard)).toEqual(["All3", "Needs you1", "Ready2"]);
   const sections = all(page.root, "section").filter((n) => attr(n, "data-part") === "account-provider");
   expect(sections.map((n) => rowNames(n))).toEqual([["claude-ok", "claude-bad"], ["gemini-ok"]]);
   const adds = all(page.root, "a")
@@ -343,8 +343,8 @@ test("the accounts that share the work come first, then the ones kept aside, the
     ),
   ]);
   expect(rowStates(page.root)).toEqual([
-    ["sub-1", "Serving"],
-    ["sub-2", "Serving"],
+    ["sub-1", "Ready"],
+    ["sub-2", "Ready"],
     ["key-1", "Kept aside"],
     ["watch", "Quota only"],
   ]);
@@ -353,7 +353,7 @@ test("the accounts that share the work come first, then the ones kept aside, the
     "Claude requests use your subscriptions. It is used only if you add it to a fallback in Order & fallbacks: a list of what to try once your subscriptions are out.",
   );
   expect(page.text()).not.toContain("Claude requests use your subscriptions");
-  expect(factsText(page.root)).toBe("All 4 · Serving 2 · Kept aside 1 · Quota only 1");
+  expect(factsText(page.root)).toBe("All 4 · Ready 2 · Kept aside 1 · Quota only 1");
 });
 
 test("the row of the account that just answered says In use, the one core would pick after it Next, in core's order", async () => {
@@ -405,7 +405,7 @@ test("the row of the account that just answered says In use, the one core would 
   expect(rowStates(page.root)).toEqual([
     ["c", "In use"],
     ["b", "Next"],
-    ["a", "Serving"],
+    ["a", "Ready"],
   ]);
   const next = rows(page.root)[1];
   expect(next && attr(state(next) as FakeNode, "title")).toBe("Next for opus");
@@ -597,10 +597,10 @@ test("once the test's document is gone, nothing the page started still runs", as
   expect(() => jest.advanceTimersByTime(120_000)).not.toThrow();
 });
 
-test("when the status cannot be read, no account reads Serving: they are Not checked, and the page says why", async () => {
+test("when the status cannot be read, no account reads Ready: they are Not checked, and the page says why", async () => {
   const page = await mount([reply(account("a"), account("b", { disabled: true }))], { status: [hiccup] });
   expect(rows(page.root).map((n) => attr(n, "data-status"))).toEqual(["unchecked", "off"]);
-  expect(page.text()).not.toContain("Serving");
+  expect(page.text()).not.toContain("Ready");
   expect(page.text()).toContain("Not checked");
   expect(factsText(page.root)).toBe("All 2 · Not checked 1 · Turned off 1");
   expect(page.text()).toContain("Could not check which AI services are running.");
@@ -862,9 +862,9 @@ test("a count in the facts line shows only those accounts, keeps it in the addre
   expect(headings(page.root)).toEqual(["Claude", "Gemini"]);
   expect(attr(fact(page.root, "Needs you", 2), "aria-pressed")).toBe("true");
   expect(place.replaced.at(-1)).toBe("#/accounts?show=needs");
-  await click(fact(page.root, "Serving", 2));
+  await click(fact(page.root, "Ready", 2));
   expect(rowNames(page.root)).toEqual(["fine", "gem"]);
-  await click(fact(page.root, "Serving", 2));
+  await click(fact(page.root, "Ready", 2));
   expect(rowNames(page.root)).toHaveLength(4);
   expect(place.replaced.at(-1)).toBe("#/accounts");
 });
@@ -879,7 +879,7 @@ test("opened from Home's needs list, the page shows those that need you, and say
   expect(rowNames(page.root)).toEqual(["signed-out"]);
   await advance(10_000);
   expect(rowNames(page.root)).toEqual([]);
-  expect(factsText(page.root)).toBe("All 2 · Needs you 0 · Serving 2");
+  expect(factsText(page.root)).toBe("All 2 · Needs you 0 · Ready 2");
   expect(page.text()).toContain("No account is in this list now.");
   await click(button(page.root, "Show all accounts"));
   expect(rowNames(page.root)).toEqual(["fine", "signed-out"]);

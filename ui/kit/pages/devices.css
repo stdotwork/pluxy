@@ -171,6 +171,7 @@
   }
 
   .device-health summary {
+    color: var(--px-color-text-muted);
     cursor: pointer;
   }
 

@@ -21,6 +21,7 @@ const t = strings("home.band", {
   seeWhyOf: "See why {tool} fails",
   aTool: "A coding tool",
   onComputer: "{tool} on {computer}",
+  onComputers: "{tool} on {count} computers",
   others: { one: "{names} and 1 more", other: "{names} and {count} more" },
   more: { one: "1 more on Accounts", other: "{count} more on Accounts" },
   seeAccounts: "See the accounts",
@@ -61,18 +62,22 @@ export function HomeProblemsBand(props: {
           const [first] = failing;
           if (!first) return null;
           const { newest, cause, count } = first;
+          const { keys, packages } = props;
           const names = [
             ...new Set(
-              failing.map((x) => {
-                const event = x.newest;
-                const { keys, packages } = props;
-                const tool = requestSource({ event, keys, packages, mask: p.id })?.name ?? t("aTool");
-                return event.device_name
-                  ? t("onComputer", { tool, computer: p.id(event.device_name) })
-                  : tool;
-              }),
+              failing.map(
+                (x) => requestSource({ event: x.newest, keys, packages, mask: p.id })?.name ?? t("aTool"),
+              ),
             ),
           ];
+          const computers = new Set(failing.map((x) => x.newest.device_name ?? ""));
+          const [computer] = computers;
+          const who =
+            computers.size > 1
+              ? t("onComputers", { tool: listed(names), count: computers.size })
+              : computer
+                ? t("onComputer", { tool: listed(names), computer: p.id(computer) })
+                : listed(names);
           const at = parseTime(newest.timestamp);
           const said = { model: p.text(newest.model), reason: lower(failureWord(cause)) };
           return (
@@ -80,7 +85,7 @@ export function HomeProblemsBand(props: {
               key={key}
               part="home-failing"
               mark={<SourceMark event={newest} keys={props.keys} name={names[0] ?? ""} kind="key" />}
-              name={<span class="home-need-name">{listed(names)}</span>}
+              name={<span class="home-need-name">{who}</span>}
               why={
                 <>
                   {models.length > 1
@@ -96,7 +101,7 @@ export function HomeProblemsBand(props: {
                 <LinkButton
                   size="small"
                   href={models.length > 1 ? "#/requests?failed=1" : requestHref(cause.id)}
-                  label={t("seeWhyOf", { tool: listed(names) })}
+                  label={t("seeWhyOf", { tool: who })}
                 >
                   {t("seeWhy")}
                 </LinkButton>
