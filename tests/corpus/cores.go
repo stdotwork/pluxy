@@ -45,90 +45,52 @@ type Provider struct {
 	PlatformAt     []string
 }
 
+func apiKeyCore(extension string, settings func(string) map[string]any) func(string, []string, []string) (string, []any) {
+	return func(upstreamURL string, models, keys []string) (string, []any) {
+		var accounts []any
+		for i, k := range keys {
+			id := "corpus"
+			if i > 0 {
+				id = fmt.Sprintf("corpus-%d", i+1)
+			}
+			acct := map[string]any{
+				"id":         id,
+				"settings":   settings(upstreamURL),
+				"credential": map[string]any{"kind": "api_key", "api_key": k},
+			}
+			if len(models) > 0 {
+				acct["models"] = models
+			}
+			accounts = append(accounts, acct)
+		}
+		return extension, accounts
+	}
+}
+
+func baseURLSettings(url string) map[string]any {
+	return map[string]any{"base_url": url}
+}
+
+func v1Settings(url string) map[string]any {
+	return baseURLSettings(url + "/v1")
+}
+
 var Providers = map[string]Provider{
 	"openai-compatible": {
-		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
-			var accounts []any
-			for i, k := range keys {
-				id := "corpus"
-				if i > 0 {
-					id = fmt.Sprintf("corpus-%d", i+1)
-				}
-				acct := map[string]any{
-					"id":         id,
-					"settings":   map[string]any{"base_url": upstreamURL + "/v1"},
-					"credential": map[string]any{"kind": "api_key", "api_key": k},
-				}
-				if len(models) > 0 {
-					acct["models"] = models
-				}
-				accounts = append(accounts, acct)
-			}
-			return "openai-compatible", accounts
-		},
+		NewCore: apiKeyCore("openai-compatible", v1Settings),
 	},
 	"openai-responses": {
-		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
-			var accounts []any
-			for i, k := range keys {
-				id := "corpus"
-				if i > 0 {
-					id = fmt.Sprintf("corpus-%d", i+1)
-				}
-				acct := map[string]any{
-					"id":         id,
-					"settings":   map[string]any{"base_url": upstreamURL + "/v1", "wire_api": "responses"},
-					"credential": map[string]any{"kind": "api_key", "api_key": k},
-				}
-				if len(models) > 0 {
-					acct["models"] = models
-				}
-				accounts = append(accounts, acct)
-			}
-			return "openai-compatible", accounts
-		},
+		NewCore: apiKeyCore("openai-compatible", func(url string) map[string]any {
+			return map[string]any{"base_url": url + "/v1", "wire_api": "responses"}
+		}),
 	},
 	"codex": {
-		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
-			var accounts []any
-			for i, k := range keys {
-				id := "corpus"
-				if i > 0 {
-					id = fmt.Sprintf("corpus-%d", i+1)
-				}
-				acct := map[string]any{
-					"id":         id,
-					"settings":   map[string]any{"base_url": upstreamURL + "/v1"},
-					"credential": map[string]any{"kind": "api_key", "api_key": k},
-				}
-				if len(models) > 0 {
-					acct["models"] = models
-				}
-				accounts = append(accounts, acct)
-			}
-			return "codex", accounts
-		},
+		NewCore: apiKeyCore("codex", v1Settings),
 	},
 	"codex-ws": {
-		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
-			var accounts []any
-			for i, k := range keys {
-				id := "corpus"
-				if i > 0 {
-					id = fmt.Sprintf("corpus-%d", i+1)
-				}
-				acct := map[string]any{
-					"id":         id,
-					"settings":   map[string]any{"base_url": upstreamURL + "/v1", "websockets": true},
-					"credential": map[string]any{"kind": "api_key", "api_key": k},
-				}
-				if len(models) > 0 {
-					acct["models"] = models
-				}
-				accounts = append(accounts, acct)
-			}
-			return "codex", accounts
-		},
+		NewCore: apiKeyCore("codex", func(url string) map[string]any {
+			return map[string]any{"base_url": url + "/v1", "websockets": true}
+		}),
 	},
 	"codex-oauth": {
 		CatalogModels: true,
@@ -181,47 +143,13 @@ var Providers = map[string]Provider{
 		},
 	},
 	"anthropic": {
-		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
-			var accounts []any
-			for i, k := range keys {
-				id := "corpus"
-				if i > 0 {
-					id = fmt.Sprintf("corpus-%d", i+1)
-				}
-				acct := map[string]any{
-					"id":         id,
-					"settings":   map[string]any{"base_url": upstreamURL + "/v1", "wire_api": "messages"},
-					"credential": map[string]any{"kind": "api_key", "api_key": k},
-				}
-				if len(models) > 0 {
-					acct["models"] = models
-				}
-				accounts = append(accounts, acct)
-			}
-			return "openai-compatible", accounts
-		},
+		NewCore: apiKeyCore("openai-compatible", func(url string) map[string]any {
+			return map[string]any{"base_url": url + "/v1", "wire_api": "messages"}
+		}),
 	},
 	"claude": {
-		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
-			var accounts []any
-			for i, k := range keys {
-				id := "corpus"
-				if i > 0 {
-					id = fmt.Sprintf("corpus-%d", i+1)
-				}
-				acct := map[string]any{
-					"id":         id,
-					"settings":   map[string]any{"base_url": upstreamURL},
-					"credential": map[string]any{"kind": "api_key", "api_key": k},
-				}
-				if len(models) > 0 {
-					acct["models"] = models
-				}
-				accounts = append(accounts, acct)
-			}
-			return "claude", accounts
-		},
-		Aside: anthropicListUnreadable,
+		NewCore: apiKeyCore("claude", baseURLSettings),
+		Aside:   anthropicListUnreadable,
 	},
 	"claude-oauth": {
 		CatalogModels: true,
@@ -248,88 +176,22 @@ var Providers = map[string]Provider{
 		Aside: anthropicListUnreadable,
 	},
 	"gemini": {
-		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
-			var accounts []any
-			for i, k := range keys {
-				id := "corpus"
-				if i > 0 {
-					id = fmt.Sprintf("corpus-%d", i+1)
-				}
-				acct := map[string]any{
-					"id":         id,
-					"settings":   map[string]any{"base_url": upstreamURL + "/v1beta", "wire_api": "gemini"},
-					"credential": map[string]any{"kind": "api_key", "api_key": k},
-				}
-				if len(models) > 0 {
-					acct["models"] = models
-				}
-				accounts = append(accounts, acct)
-			}
-			return "openai-compatible", accounts
-		},
+		NewCore: apiKeyCore("openai-compatible", func(url string) map[string]any {
+			return map[string]any{"base_url": url + "/v1beta", "wire_api": "gemini"}
+		}),
 	},
 	"gemini-api-key": {
-		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
-			var accounts []any
-			for i, k := range keys {
-				id := "corpus"
-				if i > 0 {
-					id = fmt.Sprintf("corpus-%d", i+1)
-				}
-				acct := map[string]any{
-					"id":         id,
-					"settings":   map[string]any{"base_url": upstreamURL},
-					"credential": map[string]any{"kind": "api_key", "api_key": k},
-				}
-				if len(models) > 0 {
-					acct["models"] = models
-				}
-				accounts = append(accounts, acct)
-			}
-			return "gemini", accounts
-		},
+		NewCore: apiKeyCore("gemini", baseURLSettings),
 	},
 	"interactions": {
-		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
-			var accounts []any
-			for i, k := range keys {
-				id := "corpus"
-				if i > 0 {
-					id = fmt.Sprintf("corpus-%d", i+1)
-				}
-				acct := map[string]any{
-					"id":         id,
-					"settings":   map[string]any{"base_url": upstreamURL, "interactions": true},
-					"credential": map[string]any{"kind": "api_key", "api_key": k},
-				}
-				if len(models) > 0 {
-					acct["models"] = models
-				}
-				accounts = append(accounts, acct)
-			}
-			return "gemini", accounts
-		},
+		NewCore: apiKeyCore("gemini", func(url string) map[string]any {
+			return map[string]any{"base_url": url, "interactions": true}
+		}),
 	},
 	"vertex-api-key": {
-		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
-			var accounts []any
-			for i, k := range keys {
-				id := "corpus"
-				if i > 0 {
-					id = fmt.Sprintf("corpus-%d", i+1)
-				}
-				acct := map[string]any{
-					"id":         id,
-					"settings":   map[string]any{"base_url": upstreamURL, "vertex": map[string]any{}},
-					"credential": map[string]any{"kind": "api_key", "api_key": k},
-				}
-				if len(models) > 0 {
-					acct["models"] = models
-				}
-				accounts = append(accounts, acct)
-			}
-			return "gemini", accounts
-		},
+		NewCore: apiKeyCore("gemini", func(url string) map[string]any {
+			return map[string]any{"base_url": url, "vertex": map[string]any{}}
+		}),
 	},
 	"vertex": {
 		CatalogModels:  true,
@@ -437,50 +299,14 @@ var Providers = map[string]Provider{
 	"devin": {
 		CatalogModels: true,
 		PlatformAt:    []string{"upstream[*].body.1.5"},
-		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
-			var accounts []any
-			for i, k := range keys {
-				id := "corpus"
-				if i > 0 {
-					id = fmt.Sprintf("corpus-%d", i+1)
-				}
-				acct := map[string]any{
-					"id":         id,
-					"settings":   map[string]any{"base_url": upstreamURL},
-					"credential": map[string]any{"kind": "api_key", "api_key": k},
-				}
-				if len(models) > 0 {
-					acct["models"] = models
-				}
-				accounts = append(accounts, acct)
-			}
-			return "devin", accounts
-		},
+		NewCore:       apiKeyCore("devin", baseURLSettings),
 		Proto: &ProtoSchema{
 			Messages: []string{"1", "3", "3.6", "3.10", "8", "10", "15"},
 			Repeated: []string{"3", "3.6", "3.10", "10"},
 		},
 	},
 	"meta-api-key": {
-		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
-			var accounts []any
-			for i, k := range keys {
-				id := "corpus"
-				if i > 0 {
-					id = fmt.Sprintf("corpus-%d", i+1)
-				}
-				acct := map[string]any{
-					"id":         id,
-					"settings":   map[string]any{"base_url": upstreamURL + "/v1"},
-					"credential": map[string]any{"kind": "api_key", "api_key": k},
-				}
-				if len(models) > 0 {
-					acct["models"] = models
-				}
-				accounts = append(accounts, acct)
-			}
-			return "meta", accounts
-		},
+		NewCore: apiKeyCore("meta", v1Settings),
 	},
 	"xai-cli": {
 		CatalogModels: true,
@@ -505,25 +331,7 @@ var Providers = map[string]Provider{
 		},
 	},
 	"xai": {
-		NewCore: func(upstreamURL string, models, keys []string) (string, []any) {
-			var accounts []any
-			for i, k := range keys {
-				id := "corpus"
-				if i > 0 {
-					id = fmt.Sprintf("corpus-%d", i+1)
-				}
-				acct := map[string]any{
-					"id":         id,
-					"settings":   map[string]any{"base_url": upstreamURL + "/v1"},
-					"credential": map[string]any{"kind": "api_key", "api_key": k},
-				}
-				if len(models) > 0 {
-					acct["models"] = models
-				}
-				accounts = append(accounts, acct)
-			}
-			return "xai", accounts
-		},
+		NewCore: apiKeyCore("xai", v1Settings),
 	},
 }
 
