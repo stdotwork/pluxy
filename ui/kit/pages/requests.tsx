@@ -1,6 +1,7 @@
 import type { ComponentProps } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { problem, type UsageEvent, type UsageGroup } from "../api";
+import { DEVICES_CHANGED } from "../api/devices";
 import { usePageFrame } from "../appFrame";
 import { Button, Empty, Search, SegmentedControl, SkeletonRows } from "../base";
 import { Kept } from "../kept";
@@ -50,7 +51,7 @@ import {
 } from "./activity";
 import { FilterChip, type FilterChoice, FilterMenu, type FilterOption } from "./activityChips";
 import { RecordOff, recordOffReason } from "./activityParts";
-import { groupNames } from "./computers";
+import { groupNames, shownNames } from "./computers";
 import { causesOf, RequestCauses } from "./requestCauses";
 import { RequestPane } from "./requestPane";
 import type { Run } from "./requestRuns";
@@ -197,6 +198,9 @@ export function RequestsPage() {
   const search = searchOf(query);
   const key = queryOf(filters);
   const accounts = useLoad("accounts", api.accounts);
+  const devices = useLoad("devices", api.devices);
+  useCoreEvents([DEVICES_CHANGED], devices.reload);
+  const linked = shownNames(devices.phase === "ready" ? (devices.data?.devices ?? []) : [], p);
   const keys = useLoad("keys", api.clientKeys);
   const packages = useLoad("packages", api.packages);
   const settings = useLoad("settings", api.coreSettings);
@@ -552,6 +556,7 @@ export function RequestsPage() {
   const refresh = () => {
     next();
     accounts.reload();
+    devices.reload();
     keys.reload();
     settings.reload();
     summary.reload();
@@ -686,7 +691,7 @@ export function RequestsPage() {
   const lost = (summary.data?.dropped ?? 0) + (summary.data?.write_errors ?? 0);
   const accountFor = (id: string) => accountList.find((a) => a.id === id || a.public_id === id);
   const idOf = (id: string) => accountFor(id)?.id ?? id;
-  const editable = (id: string) => accountFor(id)?.source !== "config";
+  const editable = (id: string) => accountFor(id)?.source === "login";
   const signIn = (id: string) => {
     const account = accountFor(id);
     const status = account && accountStatus(account, { now: Date.now() });
@@ -926,6 +931,7 @@ export function RequestsPage() {
               <RequestPane
                 key={opened.seq}
                 event={opened}
+                linked={linked}
                 name={naming.byId}
                 choiceName={choiceName}
                 idOf={idOf}
@@ -1070,6 +1076,7 @@ export function RequestsPage() {
       {!recordOff && filters.failed && causes.length > 0 && (
         <RequestCauses
           causes={causes}
+          linked={linked}
           picked={filters.reason}
           counted={seen?.length ?? 0}
           capped={(seen?.length ?? 0) >= FIND_PAGE}

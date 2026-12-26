@@ -155,9 +155,14 @@ requests over time: press a day to see its hours, and an hour to see only its re
 the failures by cause, and says what to do about each. The arrow keys or `J` and `K` move through the
 list, and `Enter` opens a request beside it.
 
-Open a request to see what happened to it: each account pluxy tried, how
-long it took and what it came to, when the first word arrived, and why pluxy chose the account that
-answered.
+Open a request to see its outcome. On the computer that handled it, you can see each account pluxy
+tried, how long it took, when the first word arrived and why pluxy chose the account that answered.
+Your home can show the number of attempts on another computer without the individual results.
+
+If you see **Model not served**, open **Tools** → **Models** on the computer that handled the request.
+Its list can differ from your home’s. In **Requests** on your home, choose **View in Devices** to
+check which accounts you share with that computer now. If a group includes several computers, open
+an individual request first. The accounts available when it ran may have changed.
 
 Request logs stay on the computer that handled the request. For a [linked computer](devices.md#usage),
 copy the trace ID from **Requests** on your home. On the computer that handled the request, paste the

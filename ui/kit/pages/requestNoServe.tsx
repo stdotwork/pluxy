@@ -14,6 +14,7 @@ const t = strings("requests.noServe", {
   open: "Open",
   fix: "To make this request work, set the tool's model to one of these ({tools} has the text for each tool), or add a model alias to an account: an alias makes {model} go to one of that account's models.",
   tools: "Tools",
+  pick: "Choose one of these models in your tool. {tools} shows where to set it.",
   none: "pluxy serves no models yet. Add an account, and then set the tool's model to one of its models.",
   addAccount: "Add an account",
 });
@@ -91,7 +92,12 @@ export function NoServeHelp(props: {
         </>
       )}
       <p class="request-next">
-        {rich(t("fix", { model: props.model }), { tools: <a href="#/tools">{t("tools")}</a> })}
+        {rich(
+          rows.length && !rows.some((r) => props.editable(props.idOf(r.account)))
+            ? t("pick")
+            : t("fix", { model: props.model }),
+          { tools: <a href="#/tools">{t("tools")}</a> },
+        )}
       </p>
     </>
   );

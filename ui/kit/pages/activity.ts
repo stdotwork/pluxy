@@ -32,6 +32,10 @@ const t = strings("activity", {
   paused:
     "pluxy paused this AI service after it kept failing, so it sent the request to none of its accounts.",
   noServe: "No account serves {model}.",
+  remoteModel:
+    "This model was unavailable on that computer when the request ran. Open Tools → Models there to see what’s available now.",
+  attempts: { one: "1 attempt", other: "{count} attempts" },
+  status: "HTTP {code}",
   keyRefused: "pluxy did not accept the key this request came with.",
   couldNotSend: "pluxy could not send it to any account: {word}.",
   coolingBack: "paused, back {when}",
@@ -470,6 +474,12 @@ export function whyOf(e: UsageEvent, name: (account: string) => string, now = Da
     }
   } else if (tried.length > 1) {
     lines.push(t("failedEvery"));
+  } else if (e.account || e.attempts) {
+    const facts = [];
+    if (e.attempts) facts.push(t("attempts", { count: e.attempts }));
+    if (e.status) facts.push(t("status", { code: e.status }));
+    if (facts.length) say(facts.join(" · "));
+    if (e.error_code !== "cancelled") story.given = e.error;
   } else if (paused) {
     say(t("paused"));
   } else if (leftOut.length > 0) {
@@ -482,8 +492,11 @@ export function whyOf(e: UsageEvent, name: (account: string) => string, now = Da
         : t("noAccount"),
     );
   } else if (e.error_code === "not_found") {
-    say(t("noServe", { model: e.model }));
-    story.noServe = true;
+    if (onAnotherComputer(e)) say(t("remoteModel"));
+    else {
+      say(t("noServe", { model: e.model }));
+      story.noServe = true;
+    }
   } else if (e.error_code === "auth" || e.error_code === "permission") {
     say(t("keyRefused"));
   } else {

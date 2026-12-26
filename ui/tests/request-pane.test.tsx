@@ -40,6 +40,7 @@ const hidden = (tree: ComponentChildren) =>
 function Pane(props: {
   e: UsageEvent;
   trace?: "link" | "text";
+  linked?: ReadonlyMap<string, string>;
   signIn?: (account: string) => SignIn | undefined;
   identities?: string[];
 }) {
@@ -47,6 +48,7 @@ function Pane(props: {
     <KitContext.Provider value={KIT}>
       <RequestPane
         event={props.e}
+        linked={props.linked}
         name={nameOf}
         choiceName={nameOf}
         idOf={(id) => id}
@@ -242,25 +244,96 @@ test("linked requests keep the trace copyable and point to the computer that han
   expect(unnamed).not.toContain("#/failed-requests/");
 });
 
+const linked = new Map([
+  ["computer-id", "Study laptop"],
+  ["another-id", "Desktop"],
+]);
+const reasons = (...events: UsageEvent[]) =>
+  renderToString(
+    <RequestCauses
+      causes={causesOf(events)}
+      linked={linked}
+      counted={events.length}
+      capped={false}
+      now={NOW}
+      accountName={nameOf}
+      modelName={nameOf}
+      idOf={nameOf}
+      onPick={() => {}}
+    />,
+  );
+
+test("a model unavailable on a linked computer leads to its current accounts only while still linked", () => {
+  const missing = untried({
+    device: "computer-id",
+    device_name: "Study laptop",
+    error_code: "not_found",
+    status: 404,
+    error: "no account serves opus-5. Add a model alias.",
+  });
+  const pane = renderToString(<Pane e={missing} linked={linked} />);
+  expect(plain(pane)).toContain("Tools → Models");
+  expect(plain(pane)).toContain("when the request ran");
+  expect(plain(pane)).not.toMatch(/no account serves|alias|reading the models/i);
+  expect(pane).toContain('href="#/devices/computer-id"');
+  for (const e of [
+    { ...missing, device: "removed-id" },
+    { ...missing, device: undefined },
+  ]) {
+    const gone = renderToString(<Pane e={e} linked={linked} />);
+    expect(gone).not.toContain("#/devices/");
+    expect(plain(gone)).toContain("Tools → Models");
+    expect(reasons(e)).not.toContain("#/devices/");
+  }
+});
+
+test("model guidance only points to a computer shared by every failure in the group", () => {
+  const local = untried({ error_code: "not_found", status: 404 });
+  const laptop = { ...local, device: "computer-id", device_name: "Study laptop" };
+  const desktop = { ...local, device: "another-id", device_name: "Desktop" };
+  expect(reasons(local)).toContain('href="#/models"');
+  const single = reasons(laptop, { ...laptop, seq: 2 });
+  expect(single).toContain('href="#/devices/computer-id"');
+  expect(plain(single)).toContain("Study laptop");
+  expect(single).not.toContain("#/models");
+  for (const events of [
+    [local, laptop],
+    [laptop, local],
+    [desktop, laptop],
+    [laptop, { ...laptop, device: undefined }],
+  ]) {
+    const mixed = reasons(...events);
+    expect(mixed).not.toMatch(/#\/(models|devices)|no account has/);
+    expect(plain(mixed)).toContain("Open a request");
+  }
+});
+
+test("a reported attempt still counts when the computer did not send the list of attempts", () => {
+  const failed = event({
+    device: "computer-id",
+    failed: true,
+    error_code: "upstream",
+    status: 500,
+    attempts: 1,
+    tokens: {},
+    error: "The provider failed.",
+  });
+  const html = renderToString(<Pane e={failed} />);
+  expect(plain(html)).not.toContain("could not send");
+  expect(plain(html)).toContain("1 attempt");
+  expect(plain(html)).toContain("HTTP 500");
+  expect(plain(html)).toContain("The provider failed.");
+  expect(plain(renderToString(<Pane e={{ ...failed, attempts: 2, account: undefined }} />))).toContain(
+    "2 attempts",
+  );
+});
+
 test("a group with failures on other computers does not send everyone to this computer's log", () => {
   const local = untried({ error_code: "internal" });
   const remote = { ...local, device: "computer-id" };
-  const render = (...events: UsageEvent[]) =>
-    renderToString(
-      <RequestCauses
-        causes={causesOf(events)}
-        counted={events.length}
-        capped={false}
-        now={NOW}
-        accountName={nameOf}
-        modelName={nameOf}
-        idOf={nameOf}
-        onPick={() => {}}
-      />,
-    );
-  expect(render(local)).toContain('href="#/logs"');
+  expect(reasons(local)).toContain('href="#/logs"');
   for (const events of [[remote], [local, remote], [remote, local]]) {
-    const html = render(...events);
+    const html = reasons(...events);
     expect(html).not.toContain('href="#/logs"');
     expect(plain(html)).toContain("computer");
   }

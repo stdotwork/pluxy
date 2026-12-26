@@ -14,6 +14,7 @@ import { strings } from "../strings";
 import { formatTime, fullTime, parseTime } from "../time";
 import { Facts } from "../ui";
 import { decisionOf, shortCount, type traceMode, whyOf } from "./activity";
+import { devicesHash } from "./computers";
 import { entryHref } from "./extensions";
 import { NoServeHelp } from "./requestNoServe";
 import { RequestTimeline } from "./requestTimeline";
@@ -70,6 +71,7 @@ const t = strings("requests.pane", {
   handled: "Ran on {computer}",
   elsewhere: "Ran on another computer",
   checkThere: "On that computer, open Requests → Request logs and paste this trace ID.",
+  checkAccounts: "Check current accounts for {computer}",
   given: "Reason given: {reason}",
   signIn: "{fix}: {account}",
 });
@@ -134,6 +136,7 @@ export interface SignIn {
 
 export function RequestPane(props: {
   event: UsageEvent;
+  linked?: ReadonlyMap<string, string>;
   name: (account: string, stored?: string) => string;
   choiceName: (account: string) => string;
   idOf: (account: string) => string;
@@ -152,6 +155,7 @@ export function RequestPane(props: {
   const reasonGiven = p.masker(props.identities);
   const ref = useRef<HTMLElement>(null);
   const e = props.event;
+  const computer = e.device && props.linked?.get(e.device);
   const logHref = e.id && props.trace === "link" ? traceLogAddress(e.id) : undefined;
   const name = props.name;
   const story = whyOf(e, name);
@@ -258,6 +262,11 @@ export function RequestPane(props: {
         {story.given && <p class="request-reason">{t("given", { reason: reasonGiven(story.given) })}</p>}
         {story.noServe && (
           <NoServeHelp model={e.model} name={props.choiceName} idOf={props.idOf} editable={props.editable} />
+        )}
+        {computer && e.error_code === "not_found" && (
+          <p>
+            <a href={devicesHash({ pick: e.device })}>{t("checkAccounts", { computer })}</a>
+          </p>
         )}
         {story.leftOut.length > 0 && tried.length > 0 && <p>{t("notTried")}</p>}
         {story.leftOut.length > 0 && (

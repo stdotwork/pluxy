@@ -6,6 +6,7 @@ import { FAILURE_GROUPS, type FailureGroup, failureGroupOf, failureGroupWord } f
 import { strings } from "../strings";
 import { clockText, parseTime } from "../time";
 import { onAnotherComputer } from "./activity";
+import { devicesHash } from "./computers";
 
 const t = strings("requests.causes", {
   title: "Why they failed",
@@ -14,7 +15,11 @@ const t = strings("requests.causes", {
   last: "last {time}",
   accounts: { one: "{names}", other: "{count} accounts" },
   models: { one: "{names}", other: "{count} models" },
-  "do.not_found": "The tool asked for a model no account has. Pick another model in the tool.",
+  "do.not_found": "The model was unavailable here at the time. Check which models are available now.",
+  onDevice: "The model was unavailable on {computer} at the time. Check Tools → Models there.",
+  acrossComputers:
+    "The model was unavailable where the request ran. Open a request to see which computer to check.",
+  checkDevice: "View in Devices",
   "do.quota": "The account has nothing left. Wait for its reset, top it up, or add another account.",
   "do.rate_limit": "The provider slowed the account down. pluxy tries it again by itself.",
   "do.auth": "A key or a sign-in was refused. Sign in to the account again, or connect the tool again.",
@@ -44,6 +49,7 @@ export interface Cause {
   count: number;
   newest?: UsageEvent;
   remote?: boolean;
+  device?: string;
   accounts: string[];
   models: string[];
 }
@@ -53,9 +59,17 @@ export function causesOf(events: readonly UsageEvent[]): Cause[] {
   for (const e of events) {
     const group = e.failed ? failureGroupOf(e.error_code) : undefined;
     if (!group) continue;
-    const cause = causes.get(group) ?? { group, count: 0, newest: e, accounts: [], models: [] };
+    const cause = causes.get(group) ?? {
+      group,
+      count: 0,
+      newest: e,
+      device: e.device,
+      accounts: [],
+      models: [],
+    };
     cause.count++;
     if (onAnotherComputer(e)) cause.remote = true;
+    if (cause.device !== e.device) cause.device = undefined;
     if (e.account && !cause.accounts.includes(e.account)) cause.accounts.push(e.account);
     if (e.model && !cause.models.includes(e.model)) cause.models.push(e.model);
     causes.set(group, cause);
@@ -83,9 +97,13 @@ const PLACES = {
   accounts: { label: "openAccounts", href: "#/accounts" },
 } as const;
 
-function wayOut(cause: Cause, idOf: (account: string) => string) {
+function wayOut(cause: Cause, idOf: (account: string) => string, computer?: string) {
   const where = WHERE[cause.group];
-  if (!where || (where === "logs" && cause.remote)) return undefined;
+  if (!where || !cause.count) return undefined;
+  if (cause.remote)
+    return computer && where !== "logs"
+      ? { label: t("checkDevice"), href: devicesHash({ pick: cause.device }) }
+      : undefined;
   const [only, second] = cause.accounts;
   if (where === "accounts" && only !== undefined && second === undefined)
     return { label: t("openAccount"), href: `#/accounts/${encodeURIComponent(idOf(only))}` };
@@ -94,6 +112,7 @@ function wayOut(cause: Cause, idOf: (account: string) => string) {
 
 export function RequestCauses(props: {
   causes: readonly Cause[];
+  linked?: ReadonlyMap<string, string>;
   picked?: FailureGroup;
   counted: number;
   capped: boolean;
@@ -112,7 +131,14 @@ export function RequestCauses(props: {
       <ul>
         {shown.map((cause) => {
           const on = props.picked === cause.group;
-          const out = wayOut(cause, props.idOf);
+          const computer = cause.device && props.linked?.get(cause.device);
+          const out = wayOut(cause, props.idOf, computer);
+          const help =
+            cause.group === "not_found" && cause.remote
+              ? computer
+                ? t("onDevice", { computer })
+                : t("acrossComputers")
+              : t(`do.${cause.group}`);
           const at = cause.newest && parseTime(cause.newest.timestamp);
           const names = cause.accounts.length > 0 ? cause.accounts : cause.models;
           const who =
@@ -135,7 +161,7 @@ export function RequestCauses(props: {
                   <span class="cause-name">
                     {cause.group === "auth" ? t("auth") : failureGroupWord(cause.group)}
                   </span>
-                  <span class="cause-do">{t(`do.${cause.group}`)}</span>
+                  <span class="cause-do">{help}</span>
                 </span>
                 <span class="cause-facts">
                   {who && <span>{who}</span>}
