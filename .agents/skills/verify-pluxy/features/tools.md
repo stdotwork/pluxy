@@ -31,4 +31,4 @@ Tools page; `pluxy outside-tool`, `outside-tool connect t3code` and `outside-too
 
 `outside-tools` on `pv up -tools claude,codex` sets up a T3 Code folder in the core's own home,
 connects it, reads its settings and disconnects it. Also check that the quota key reads
-`GET /v0/quota` and gets 401 on `/v1/*` and `/v0/management/*`.
+`GET /v0/quota` and `?usage=today`, follows changes with `Accept: text/event-stream`, and gets 401 on `/v1/*` and `/v0/management/*`.
