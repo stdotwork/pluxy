@@ -8,6 +8,7 @@ import type { UsageSummary } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
 import { Empty, LinkButton } from "../base";
 import { answerWithin, type Reply } from "../host";
+import { Kept } from "../kept";
 import { appearsLater, later } from "../later";
 import {
   accountStatus,
@@ -565,23 +566,36 @@ export function HomePage() {
           link={link.data}
           now={now}
         />
-        <HomeFigures
-          usage={usage}
-          today={today.data}
-          keys={keys}
-          subscriptions={list.some((a) => a.kind === "oauth")}
-          perUse={list.some((a) => billingOf(a) === "paid")}
-          onRetry={again}
-          now={now}
-        />
-        <HomeAccountGrid
-          tiles={accountTiles({ accounts: list, windows, context, name: naming.of })}
-          windows={windows}
-          name={naming.of}
-          inUse={using.has}
-          unsigned={notSignedIn(packages, list)}
-          now={now}
-        />
+        <Kept by={[usage, today.data, keys, list, again, now]}>
+          {() => (
+            <HomeFigures
+              usage={usage}
+              today={today.data}
+              keys={keys}
+              subscriptions={list.some((a) => a.kind === "oauth")}
+              perUse={list.some((a) => billingOf(a) === "paid")}
+              onRetry={again}
+              now={now}
+            />
+          )}
+        </Kept>
+        <Kept
+          by={[
+            ...[list, status, packages, p, now],
+            ...list.flatMap((a) => [windows.get(a.id), using.has(a)]),
+          ]}
+        >
+          {() => (
+            <HomeAccountGrid
+              tiles={accountTiles({ accounts: list, windows, context, name: naming.of })}
+              windows={windows}
+              name={naming.of}
+              inUse={using.has}
+              unsigned={notSignedIn(packages, list)}
+              now={now}
+            />
+          )}
+        </Kept>
         <HomeRequests
           usage={usage}
           latest={latest}
@@ -591,7 +605,9 @@ export function HomePage() {
           onRetry={again}
           now={now}
         />
-        <Slot slot="home.card" title={t("extensionsTitle")} offerTitle={t("addTitle")} />
+        <Kept by={[]}>
+          {() => <Slot slot="home.card" title={t("extensionsTitle")} offerTitle={t("addTitle")} />}
+        </Kept>
       </div>
     </>
   );

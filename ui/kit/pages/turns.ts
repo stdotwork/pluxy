@@ -134,6 +134,16 @@ export function useInUse(active: boolean, recent: readonly UsageEvent[] = []): I
 
 const LATELY_READ = 50;
 
+export function WatchInUse(props: {
+  accounts: readonly Account[];
+  tell: (ids: ReadonlySet<string>) => void;
+}) {
+  const inUse = useInUse(props.accounts.length > 0, useLately());
+  const ids = props.accounts.filter(inUse.has).map((a) => a.id);
+  useEffect(() => props.tell(new Set(ids)), [ids.join("\n"), props.tell]);
+  return null;
+}
+
 export function useLately(): UsageEvent[] {
   const { api } = useKit();
   const [events, setEvents] = useState<UsageEvent[]>([]);

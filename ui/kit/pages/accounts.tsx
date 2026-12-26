@@ -43,6 +43,7 @@ import {
   useRefreshSource,
   useSaidInHeader,
 } from "../refresh";
+import { useRootMark } from "../rootMark";
 import { strings } from "../strings";
 import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useCoreEvents, useKit, usePoll, useThemeState } from "../ui";
 import { AccountPanel } from "./accountPanel";
@@ -75,7 +76,7 @@ import { RenameDialog } from "./renameDialog";
 import { dropOf } from "./routing.helpers";
 import { type RowActionSet, RowActions, RowTest } from "./rowActions";
 import { pageTitle } from "./titles";
-import { useInUse, useLately, useTurns } from "./turns";
+import { useTurns, WatchInUse } from "./turns";
 
 const t = strings("accounts", {
   add: "Add an account",
@@ -516,6 +517,8 @@ function Facts(props: {
   );
 }
 
+const NONE_IN_USE: ReadonlySet<string> = new Set();
+
 const SNAPSHOT_MS = 60_000;
 const LIST_EVENTS = [
   "account.changed",
@@ -595,6 +598,7 @@ export function AccountsPage() {
   const themes = useThemeState();
   const p = usePrivacy();
   const [selecting, setSelecting] = useState(false);
+  useRootMark("selecting", selecting);
   const [acting, setActing] = useState<BatchAction>();
   const busy = acting !== undefined;
   const { reads, run, again } = useAccountList(!selecting && !busy);
@@ -637,7 +641,7 @@ export function AccountsPage() {
 
   const windows = useWindows(list, running);
   const turns = useTurns(week.data?.models, list);
-  const inUse = useInUse(!!list?.length, useLately());
+  const [inUse, setInUse] = useState<ReadonlySet<string>>(NONE_IN_USE);
   usePageRefresh({ paused: selecting ? t("pausedSelecting") : undefined });
   const now = Date.now();
   const sections = sectionsOf({
@@ -650,7 +654,7 @@ export function AccountsPage() {
     now,
     mask: (_, a) => naming.of(a),
     turns,
-    inUse: inUse.has,
+    inUse: (a) => inUse.has(a.id),
   });
   const all = linesOf(sections);
   const provider = providerPick(sections, address.provider);
@@ -898,6 +902,7 @@ export function AccountsPage() {
   return (
     <>
       {head}
+      <WatchInUse accounts={list} tell={setInUse} />
       <RoundNotice reads={snapshots} unread={unread} ids={list.flatMap(accountIdentities)} onRetry={run} />
       <div class="dsplit-host">
         <div class="dsplit" data-apart="" data-open={opened ? "" : undefined}>

@@ -8,6 +8,7 @@ import { type PulseTarget, usePulse } from "./pulse";
 import { RefreshContext, type RefreshHub } from "./refresh";
 import { RefreshControl } from "./refreshControl";
 import { RefreshNotice } from "./refreshNotice";
+import { useRootMark } from "./rootMark";
 import { type CoreStatus, type NavLink, type SearchButton, Sidebar, type Switcher, TabBar } from "./sidebar";
 import { strings } from "./strings";
 import type { ThemeState } from "./theme/state";
@@ -366,6 +367,7 @@ export function AppFrame(props: {
   const [, bump] = useState(0);
   useEffect(() => themes.subscribe(() => bump((n) => n + 1)), [themes]);
   const phone = useMedia(PHONE);
+  useRootMark("phone", phone);
   const narrow = useMedia(NARROW);
   const crowded = useMedia(CROWDED);
   const shown = phone ? "phone" : narrow ? "rail" : themes.resolved.layout.nav;
@@ -470,7 +472,11 @@ export function AppFrame(props: {
             sidebar={() => frame.current?.querySelector<HTMLElement>("[data-slot=sidebar]") ?? null}
           />
         )}
-        <div class="frame-body" data-scrolled={scrolled ? "" : undefined}>
+        <div
+          class="frame-body"
+          data-scrolled={scrolled ? "" : undefined}
+          data-controls={props.head.controls ? "" : undefined}
+        >
           <PageHeader
             title={title}
             icon={props.head.icon}

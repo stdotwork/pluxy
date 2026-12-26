@@ -472,29 +472,7 @@
     border: 2px solid var(--px-color-card);
     border-radius: 999px;
     background: var(--ch-colour);
-    offset-rotate: 0deg;
-    animation: ch-flow-run linear infinite;
     pointer-events: none;
-  }
-
-  @keyframes ch-flow-run {
-    from {
-      offset-distance: 0%;
-    }
-    to {
-      offset-distance: 100%;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .ch-flow-dot {
-      offset-distance: 50%;
-      animation: none;
-    }
-
-    .ch-flow-dot ~ .ch-flow-dot {
-      offset-distance: 62%;
-    }
   }
 
   @media (forced-colors: active) {

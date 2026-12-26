@@ -232,7 +232,7 @@
     margin-inline-start: auto;
   }
 
-  .main:has(.accounts-page[data-selecting]) {
+  :root[data-selecting] .main {
     scroll-padding-bottom: calc(var(--s) * 24);
   }
 

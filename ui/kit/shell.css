@@ -874,7 +874,7 @@
       flex: 1 0 100%;
     }
 
-    .shell .frame-body:has(> .b-header > .b-header-controls) .main {
+    .shell .frame-body[data-controls] .main {
       --stick: calc(var(--px-size-header) * 2 + var(--s) * 4);
     }
   }
@@ -1865,7 +1865,7 @@
       gap: calc(var(--s) * 2);
     }
 
-    .frame-body > .b-header:has(> .b-header-controls) {
+    .frame-body[data-controls] > .b-header {
       row-gap: 0;
       padding-block-end: 0;
     }

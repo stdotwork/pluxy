@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { TravellingDot } from "../charts";
 import { Icon } from "../icons";
 import { ProviderMark, providerColour, providerName } from "../parts";
 import { usePrivacy } from "../privacy";
@@ -65,6 +66,8 @@ const t = strings("devicesMap", {
 });
 
 const DOTS_MOST = 3;
+const RUN_MS = 2_100;
+const ONCE_MS = 1_100;
 const TOOLS_MOST = 5;
 
 export const count = (n: number) => n.toLocaleString("en");
@@ -283,28 +286,21 @@ function Wires(props: { shape: MapShape; shown: readonly Computer[]; pick?: stri
       <div class="dnet-dots" aria-hidden="true">
         {shape.flows.flatMap((f) => {
           const key = `${idOf(f.computer)}:${f.provider}`;
-          const style = { offsetPath: `path("${f.path}")`, background: providerColour(f.provider) };
+          const dot = {
+            class: "dnet-dot",
+            "data-on": chosen(f),
+            style: { background: providerColour(f.provider) },
+            path: f.path,
+            grows: true,
+          };
           const running = f.running
             .slice(0, DOTS_MOST)
             .map((r, i) => (
-              <span
-                key={`${key}:${r.id}`}
-                class="dnet-dot"
-                data-on={chosen(f)}
-                style={{ ...style, animationDelay: `${i * -0.7}s` }}
-              />
+              <TravellingDot key={`${key}:${r.id}`} {...dot} ms={RUN_MS} part={i / DOTS_MOST} />
             ));
           const pulse = pulses.get(key);
           return pulse && running.length === 0
-            ? [
-                <span
-                  key={`${key}#${pulse}`}
-                  class="dnet-dot"
-                  data-once=""
-                  data-on={chosen(f)}
-                  style={style}
-                />,
-              ]
+            ? [<TravellingDot key={`${key}#${pulse}`} {...dot} ms={ONCE_MS} once />]
             : running;
         })}
       </div>

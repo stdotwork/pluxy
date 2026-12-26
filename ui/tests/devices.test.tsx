@@ -1852,7 +1852,7 @@ test("a request a computer starts shows on the map at once, and is gone when it 
   const running = [
     { id: "r1", started_at: EARLIER, model: "gpt-5", provider: "pluxy/codex", label: "Codex" },
   ];
-  const dots = () => all(m.root, "span").filter((s) => attr(s, "class") === "dnet-dot").length;
+  const dots = () => all(m.root, "i").filter((s) => attr(s, "class") === "dnet-dot").length;
   expect(dots()).toBe(0);
   await w.emit("computers.running", { computer: laptop.id, running });
   expect(nodeOf(m.root, laptop.id).textContent).toContain("1 running");

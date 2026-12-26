@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { useWidth } from "./frame";
 import { type Box, bracket, curve, portsOn, stackedY } from "./scale";
+import { TravellingDot } from "./travel";
 
 export interface FlowNode {
   id: string;
@@ -137,16 +138,13 @@ export function Flow(props: { label: string; columns: readonly FlowColumn[]; lin
         </svg>
         {paths.flatMap(({ link, d }) =>
           Array.from({ length: Math.min(DOTS, link.live ?? 0) }, (_, i) => (
-            <i
+            <TravellingDot
               key={`${link.id}:${i}`}
               class="ch-flow-dot"
-              aria-hidden="true"
-              style={{
-                "--ch-colour": link.colour,
-                offsetPath: `path("${d}")`,
-                animationDelay: `${(-i * RUN_MS) / Math.min(DOTS, link.live ?? 1)}ms`,
-                animationDuration: `${RUN_MS}ms`,
-              }}
+              style={{ "--ch-colour": link.colour }}
+              path={d}
+              ms={RUN_MS}
+              part={i / Math.min(DOTS, link.live ?? 1)}
             />
           )),
         )}
