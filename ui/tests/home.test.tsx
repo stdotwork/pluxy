@@ -490,6 +490,7 @@ async function mount(
     settings?: () => Reply<unknown>;
     devices?: (calls: readonly string[]) => unknown;
     traffic?: unknown;
+    link?: () => Reply<unknown>;
   } = {},
 ) {
   let round = -1;
@@ -528,7 +529,8 @@ async function mount(
           })
         );
       if (method === "GET" && path === "/devices" && once.devices) return ok(once.devices(calls));
-      if (path === "/devices/traffic" && once.traffic) return ok(once.traffic);
+      if (path === "/link") return once.link?.() ?? ok({ name: "Studio", core_id: "studio", state: "none" });
+      if (path === "/devices/traffic") return once.traffic ? ok(once.traffic) : hiccup;
       if (path === "/devices/requests/req1/approve") return ok({ device: desk });
       if (method === "PATCH") return once.patch ?? ok({});
       if (method === "POST" && path === "/setup/clients/claude-code/connect")
@@ -713,6 +715,94 @@ describe("the page", () => {
     });
     expect(page.text()).toContain("1 request running");
     expect(page.text()).toContain("On desk");
+  });
+
+  test("Overview compares reported requests and links straight to each computer", async () => {
+    const computers = [
+      desk,
+      { ...desk, id: "d2", name: "Travel", online: false, last_seen: "2026-12-01T01:00:00Z" },
+    ];
+    const day = { hourly: Array(24).fill(0), uses: [], running: [] };
+    const page = await mount([good], {
+      devices: () => ({ linking: { open: false }, devices: computers, requests: [], accounts: [] }),
+      traffic: {
+        since: "2026-12-01T00:00:00Z",
+        hours: 24,
+        computers: [
+          { ...day, computer: "", requests: 2 },
+          { ...day, computer: "d1", requests: 5 },
+          { ...day, computer: "d2", requests: 1 },
+        ],
+      },
+    });
+    const row = (id: string) =>
+      all(page.root, "a").find((a) => attr(a, "href") === `#/devices/${id}`)?.textContent;
+    expect(row("here")).toContain("Studio");
+    expect(row("here")).toContain("Viewing your home");
+    expect(row("d1")).toContain("5 requests");
+    expect(row("d2")).toContain("Offline");
+    expect(row("d2")).toContain("1 request");
+    expect(page.calls.filter((c) => c === "GET /devices/traffic")).toHaveLength(1);
+    expect(page.calls).not.toContain("GET /link/computers");
+  });
+
+  test("a large home keeps running computers in view and leaves offline activity in the past", async () => {
+    const devices = [
+      desk,
+      { ...desk, id: "d2", name: "Kitchen", online: false, last_seen: "2026-12-01T01:00:00Z" },
+      { ...desk, id: "d3", name: "Laptop" },
+    ];
+    const running = [{ id: "t1", started_at: new Date().toISOString(), provider: claude }];
+    const page = await mount([good], {
+      devices: () => ({ linking: { open: false }, devices, requests: [], accounts: [] }),
+      traffic: {
+        since: "2026-12-01T00:00:00Z",
+        hours: 24,
+        computers: devices.map((d, i) => ({
+          computer: d.id,
+          name: d.name,
+          running: d.online ? [] : running,
+          requests: 10 - i,
+          hourly: [...Array(23).fill(0), 10 - i],
+          uses: [],
+        })),
+      },
+    });
+    const links = () => all(page.root, "a").filter((a) => attr(a, "href")?.startsWith("#/devices/"));
+    expect(links()).toHaveLength(3);
+    expect(links().some((a) => a.textContent.includes("Kitchen"))).toBe(true);
+    expect(page.text()).not.toContain("On Kitchen");
+    expect(page.text()).not.toContain("1 request running");
+    expect(all(page.root, "a").find((a) => attr(a, "href") === "#/devices?view=list")?.textContent).toContain(
+      "3 of 4 online",
+    );
+    await page.emit({ type: "computers.running", data: { computer: "d3", running } });
+    expect(links().find((a) => attr(a, "href") === "#/devices/d3")?.textContent).toContain("1 running");
+    expect(page.text()).toContain("On Laptop");
+  });
+
+  test("a linked Overview follows loss of home and never presents a cached link as online", async () => {
+    const linked = {
+      state: "linked",
+      core_id: "lap",
+      name: "Laptop",
+      home: { core_id: "studio", name: "Studio", address: "https://studio.test" },
+    };
+    let reply = ok({ ...linked, connection: "online" });
+    const page = await mount([good], { link: () => reply });
+    const home = () => all(page.root, "a").find((a) => attr(a, "href") === "#/devices/home")?.textContent;
+    expect(page.text()).toContain("Viewing Laptop");
+    expect(home()).toContain("Studio");
+    expect(home()).toContain("Online");
+    reply = hiccup;
+    await page.emit({ type: "link.changed", data: {} });
+    expect(home()).not.toContain("Online");
+    expect(home()).toContain("Unknown");
+    reply = ok({ ...linked, connection: "offline" });
+    await page.emit({ type: "link.changed", data: {} });
+    expect(home()).toContain("Unreachable");
+    expect(home()).toContain("Check connection");
+    expect(page.calls).not.toContain("GET /link/computers");
   });
 
   test("a computer that wants to link is approved from Home, which then says what it can use", async () => {

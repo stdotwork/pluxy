@@ -1,9 +1,9 @@
+import type { ComponentChildren } from "preact";
 import { useRef } from "preact/hooks";
 import type { SetupClient } from "../api/setup";
 import type { UsageEvent } from "../api/usageEvents";
-import { DEVICES_ADDRESS } from "../homeLink";
 import { Icon } from "../icons";
-import { rich, strings } from "../strings";
+import { strings } from "../strings";
 import { clockText } from "../time";
 import { type Counts, toolToConnect, type Verdict, type VerdictKind } from "./home.helpers";
 
@@ -11,6 +11,7 @@ const t = strings("home.now", {
   title: "Right now",
   running: { one: "1 request running", other: "{count} requests running" },
   idle: "Nothing is running",
+  quiet: "No running requests reported",
   ready: { one: "{ready} of 1 account ready", other: "{ready} of {count} accounts ready" },
   back: "The next one is back {when}.",
   noTool: "No coding tool uses pluxy yet.",
@@ -18,7 +19,6 @@ const t = strings("home.now", {
   firstAny: "Your first request went through.",
   connect: "Connect {tool}",
   connectTool: "Connect a tool",
-  linked: "Uses the accounts of {home}.",
 });
 
 const COUNTED: readonly VerdictKind[] = ["needs-you", "waiting", "provider-out", "nothing-serving"];
@@ -27,7 +27,7 @@ export function HomeNow(props: {
   verdict: Verdict;
   counts: Counts;
   firstBack?: number;
-  home?: string;
+  computers: ComponentChildren;
   running: number;
   quiet: boolean;
   clients?: SetupClient[];
@@ -55,9 +55,6 @@ export function HomeNow(props: {
         {props.firstBack !== undefined && props.firstBack > now && (
           <span>{t("back", { when: clockText(props.firstBack, now) })}</span>
         )}
-        {props.home !== undefined && (
-          <span>{rich(t("linked"), { home: <a href={DEVICES_ADDRESS}>{props.home}</a> })}</span>
-        )}
         {first && (
           <span class="hn-first" role="status">
             <Icon name="check" size={14} />
@@ -75,9 +72,10 @@ export function HomeNow(props: {
         <span class="hn-lane" aria-hidden="true">
           <i />
         </span>
-        {props.running > 0 ? t("running", { count: props.running }) : t("idle")}
+        {props.running > 0 ? t("running", { count: props.running }) : t(props.computers ? "quiet" : "idle")}
         <Icon name="chevron" size={12} />
       </a>
+      {props.computers}
     </section>
   );
 }

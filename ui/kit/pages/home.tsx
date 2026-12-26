@@ -61,9 +61,10 @@ import { installOrder, kindTitle } from "./setup.helpers";
 import { laterPending, SetupLaterCard } from "./setupLater";
 import { pageTitle } from "./titles";
 import { useInUse } from "./turns";
-import { useRunningElsewhere } from "./useComputers";
+import { runningElsewhere, useTrafficRead } from "./useComputers";
 
 export const homeMore = later(() => import("./groups/homeMore"));
+const HomeComputers = appearsLater(homeMore, (m) => m.HomeComputers);
 const Slot = appearsLater(homeMore, (m) => m.Slot);
 const LinkRequests = appearsLater(homeMore, (m) => m.LinkRequests);
 
@@ -381,7 +382,10 @@ export function HomePage() {
   const { accounts, status, usage, today, latest } = round;
   const list = accounts.data;
   const using = useInUse(!!list?.length, latest.data);
-  const elsewhere = useRunningElsewhere();
+  const { traffic, staleAt } = useTrafficRead();
+  const elsewhere = runningElsewhere(staleAt === undefined ? traffic : undefined, p).filter(
+    (r) => devices.phase === "ready" && devices.data?.devices?.some((d) => d.id === r.device && d.online),
+  );
   const inFlight = [...using.running, ...elsewhere];
   const running = runningExtensions(status.data);
   const statusFailed = status.phase === "failed" && status.data === undefined;
@@ -441,6 +445,37 @@ export function HomePage() {
       onUpdated={readSettings}
     />
   );
+  const linked = link.data;
+  const counted = usage.phase === "ready" && !!usage.data?.enabled;
+  const computers = linked && (linked.state === "linked" || !!devices.data?.devices?.length) && (
+    <Kept
+      by={[
+        linked,
+        link.phase,
+        devices.data,
+        devices.phase,
+        traffic,
+        counted,
+        staleAt,
+        using.running.length,
+        now,
+      ]}
+    >
+      {() => (
+        <HomeComputers
+          link={linked}
+          devices={devices.data?.devices ?? []}
+          staleLink={link.phase === "failed"}
+          staleDevices={devices.phase === "failed"}
+          traffic={traffic}
+          counted={counted}
+          staleAt={staleAt}
+          localRunning={using.running.length}
+          now={now}
+        />
+      )}
+    </Kept>
+  );
   const linkRequests = devices.data?.requests && (
     <LinkRequests
       devices={devices.data}
@@ -455,6 +490,7 @@ export function HomePage() {
         {head}
         <SetupLaterCard />
         <div class="home" data-empty="">
+          {computers}
           {linkRequests}
           {staleTools}
           <NoAccounts setup={setup} />
@@ -506,7 +542,6 @@ export function HomePage() {
     setup?.found.clients ?? [],
     new Set((settings?.stale_clients ?? []).map((c) => c.id)),
   );
-  const linkedHome = link.data?.state === "linked" ? link.data.home?.name : undefined;
   const reads = { accounts, status, usage, today, latest };
   const stale = staleOf(Object.values(reads));
   const config = status.data;
@@ -543,7 +578,7 @@ export function HomePage() {
           verdict={verdict}
           counts={grouped.counts}
           firstBack={grouped.firstBack}
-          home={linkedHome === undefined ? undefined : p.id(linkedHome)}
+          computers={computers}
           running={inFlight.length}
           quiet={inFlight.length === 0 && latest.data?.length === 0 && usage.data?.total_requests === 0}
           clients={setup?.found.clients}

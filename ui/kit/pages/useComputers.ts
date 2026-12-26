@@ -12,7 +12,7 @@ import {
 } from "../api/devices";
 import type { RunningRequest } from "../api/requests";
 import type { Reply } from "../host";
-import { usePrivacy } from "../privacy";
+import { type Privacy, usePrivacy } from "../privacy";
 import { useCoreEvents, useKit, useLoad, usePoll } from "../ui";
 import { withRunning } from "./computers";
 
@@ -52,6 +52,10 @@ const isRunning = (data: unknown): data is ComputersRunning =>
   Array.isArray(data.running);
 
 export function useTraffic(): ComputersTraffic | undefined {
+  return useTrafficRead().traffic;
+}
+
+export function useTrafficRead() {
   const { api } = useKit();
   const [changes, setChanges] = useState<ReadonlyMap<string, { at: number; change: ComputersRunning }>>(
     new Map(),
@@ -76,15 +80,20 @@ export function useTraffic(): ComputersTraffic | undefined {
     }, COUNT_AFTER_MS);
   });
   usePoll(state.reload, followed ? TRAFFIC_MS : TRAFFIC_POLL_MS, !state.loading);
-  if (!state.data) return undefined;
-  return [...changes.values()]
-    .filter((c) => c.at >= countedAt.current)
-    .reduce((traffic, c) => withRunning(traffic, c.change), state.data);
+  const traffic =
+    state.data &&
+    [...changes.values()]
+      .filter((c) => c.at >= countedAt.current)
+      .reduce((traffic, c) => withRunning(traffic, c.change), state.data);
+  return { traffic, staleAt: state.phase === "failed" ? state.at : undefined };
 }
 
 export function useRunningElsewhere(): RunningRequest[] {
-  const p = usePrivacy();
-  return (useTraffic()?.computers ?? [])
+  return runningElsewhere(useTraffic(), usePrivacy());
+}
+
+export function runningElsewhere(traffic: ComputersTraffic | undefined, p: Privacy): RunningRequest[] {
+  return (traffic?.computers ?? [])
     .filter((c) => c.computer !== "")
     .flatMap((c) => c.running.map((r) => ({ ...r, device: c.computer, computer: c.name && p.id(c.name) })));
 }
