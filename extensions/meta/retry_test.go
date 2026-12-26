@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/extensions/meta/metatest"
+	"github.com/stdotwork/pluxy/internal/polltest"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 	"github.com/stdotwork/pluxy/sdk/sdktest"
@@ -82,11 +83,13 @@ func TestPollStopsAfterSendFailure(t *testing.T) {
 		return true
 	}
 	set, _ := readSettings(srv.Settings())
-	_, err := deviceLogin(context.Background(), set, promptFunc(func(p protocol.Prompt) { srv.Approve(p.UserCode) }))
-	sdktest.WantError(t, err, llm.CodeUnavailable, false)
-	if polls.Load() != 1 {
-		t.Errorf("%d polls reached Meta, want 1", polls.Load())
-	}
+	polltest.Run(t, &authClient, 1*time.Second, func(t *testing.T) {
+		_, err := deviceLogin(context.Background(), set, promptFunc(func(p protocol.Prompt) { srv.Approve(p.UserCode) }))
+		sdktest.WantError(t, err, llm.CodeUnavailable, false)
+		if polls.Load() != 1 {
+			t.Errorf("%d polls reached Meta, want 1", polls.Load())
+		}
+	})
 }
 
 func TestPollContinuesWhenNotSent(t *testing.T) {
