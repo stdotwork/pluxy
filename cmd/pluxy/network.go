@@ -16,6 +16,7 @@ func init() {
 	commands = append(commands, networkCommands()...)
 	commandExamples["network"] = []example{
 		{"pluxy network", "how other computers can reach core: on the local network and through Tailscale, with what to fix for each"},
+		{"pluxy network setup", "set up access from a phone or another computer in the panel"},
 		{"pluxy network status --json", "the same, as GET /network replies"},
 	}
 	commandExamples["network share"] = []example{{"pluxy network share tailscale", "serve core on your tailnet, at https://<this computer>.<tailnet>.ts.net when the tailnet has HTTPS certificates"}}
