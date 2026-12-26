@@ -7,10 +7,16 @@ import (
 	"path/filepath"
 
 	"github.com/stdotwork/pluxy/internal/private"
+	"github.com/stdotwork/pluxy/management"
 )
 
 func (c *Core) stateTrouble() []string {
 	notices := c.cannotSave()
+	if c.home != nil && c.creds != nil {
+		if why := c.renewalPause(); why != "" {
+			notices = append(notices, why+" "+management.RenewalChoices)
+		}
+	}
 	if c.home != nil && c.home.Broken() != nil {
 		notices = append(notices, "Linked devices cannot connect: "+cleanText(c.home.Broken().Error()))
 	}

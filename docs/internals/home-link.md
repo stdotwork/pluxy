@@ -346,6 +346,31 @@ home it was sent to.
 setting holding an address that names this computer is refused: loopback, `localhost`, `0.0.0.0`,
 `[::]`, one of its own IP addresses, its host name or `<host name>.local`.
 
+## Replacing a lost home
+
+A linked device taking over a backup sends `POST /v0/link/replacement` with a fresh claim ID. The
+bearer is a digest derived from the link token's digest, valid only for this notice. The home
+checks that the device still has access to all accounts, waits for renewals in flight, and saves
+`state/home-replaced.json` before acknowledging. A retry with the same claim succeeds. Another
+claim, even from a copy of the same linked disk, gets 409.
+
+When the old home is away, the device keeps the notice in `state/tell-old-home.json` and drops the
+link. After the owner chooses this computer, delivery retries across restarts. An unconfirmed
+restore cannot renew the backup. A rejected claim pauses the sender. A device leaving voluntarily
+uses `DELETE /v0/link/device?reason=unlink`. An older device sends the same request for both an
+unlink and a takeover, so a home losing an unrestricted device that way asks for confirmation.
+
+The credential manager checks ownership before claiming a renewal, including one requested by a
+device, triggered by a provider refusal or due in the background. A returning home needs a fresh
+connection from each unrestricted device or an explicit choice. A choice for an absent device
+lasts until it returns or the home restarts. A recorded replacement survives both. Moving scopes
+the pause to the sign-ins being handed over and clears it as each leaves.
+
+A backup and a move carry the sign-in's original ID and a count of refresh token rotations. When
+the IDs match, the count takes precedence over issue times. Changing a computer's clock cannot
+make a spent token win a move against its successor. Independent sign-ins still use the usual
+move rules.
+
 ## Usage records
 
 The device numbers each record, appends it to `state/home-usage.jsonl`, and sends them in `usage`

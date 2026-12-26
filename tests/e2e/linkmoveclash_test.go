@@ -273,6 +273,11 @@ func TestATakeOverEndsAPausedMoveOnlyWithABackupThatShowsItWasTaken(t *testing.T
 			if got := dev.sources(t); !maps.Equal(got, c.want) {
 				t.Fatalf("after the take-over this pluxy has %v, want %v", got, c.want)
 			}
+			if strings.Contains(r.stdout, "home keep") {
+				if r := dev.cli(t, "home", "keep"); r.code != 0 {
+					t.Fatalf("confirming the replacement: %+v", r)
+				}
+			}
 			keeps := "mine"
 			if !c.oldBackup {
 				keeps = c.id

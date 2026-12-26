@@ -215,7 +215,7 @@ func (c *Core) sendMove(ctx context.Context, id, move string, home management.Li
 	}
 	acct := rec.Account
 	acct.ID, acct.Credential = rec.ID, nil
-	raw, err := json.Marshal(lentAccount{ID: rec.ID, Extension: rec.Extension, Label: rec.Label, Named: rec.Named,
+	raw, err := json.Marshal(lentAccount{Origin: rec.SignInOrigin(), Rotations: rec.Rotations, ID: rec.ID, Extension: rec.Extension, Label: rec.Label, Named: rec.Named,
 		ProviderLabel: rec.ProviderLabel, Identity: rec.Identity, Account: acct, Credential: rec.Credential, IssuedAgo: issuedAgo(rec, time.Now()), FromFile: rec.FromFile})
 	if err != nil {
 		c.abortMove(id, move, rec.Name())
@@ -246,6 +246,7 @@ func (c *Core) sendMove(ctx context.Context, id, move string, home management.Li
 		return management.MoveToHomeReply{}, fmt.Errorf("the home %s has the account as %s, but this pluxy could not remove its own copy (%w); that copy stays paused and is removed the next time this pluxy connects to the home", home.Name, homeID, err)
 	}
 	c.node.LeasesAgain()
+	c.home.HandedOver(rec.SignInOrigin())
 	time.AfterFunc(cred.HandoverWait, c.node.LeasesAgain)
 	log.Printf("link: account %s moved to home %s as %s", name, home.Name, homeID)
 	return management.MoveToHomeReply{Account: homeID, AccountHere: here, Home: home}, nil
@@ -291,7 +292,7 @@ func issuedAgo(r cred.Record, now time.Time) *int64 {
 
 func moveRecord(a lentAccount) (cred.Record, error) {
 	a.Account.ID, a.Account.Credential = a.ID, nil
-	r := cred.Record{ID: a.ID, Extension: a.Extension, Label: a.Label, Named: a.Named, ProviderLabel: a.ProviderLabel,
+	r := cred.Record{Origin: a.Origin, Rotations: a.Rotations, ID: a.ID, Extension: a.Extension, Label: a.Label, Named: a.Named, ProviderLabel: a.ProviderLabel,
 		Identity: a.Identity, Account: a.Account, Credential: a.Credential, FromFile: a.FromFile}
 	if a.IssuedAgo != nil {
 		r.IssuedAt = time.Unix(time.Now().Unix()-max(0, *a.IssuedAgo), 0)
@@ -303,6 +304,9 @@ func moveRecord(a lentAccount) (cred.Record, error) {
 }
 
 func checkSignIn(r cred.Record) error {
+	if r.Origin != "" && !link.ValidCoreID(r.Origin) {
+		return fmt.Errorf("invalid sign-in origin")
+	}
 	if !cred.ValidID(r.ID) {
 		return fmt.Errorf("its ID %q is not a valid account ID", r.ID)
 	}
@@ -340,6 +344,7 @@ func backupRecord(n int, raw json.RawMessage) (cred.Record, error) {
 	if err := checkSignIn(r); err != nil {
 		return cred.Record{}, fmt.Errorf("%w: backup account %d: %v", cred.ErrInvalid, n, err)
 	}
+	r.Origin, r.Restored = r.SignInOrigin(), true
 	r.Renewing, r.Moving = nil, nil
 	return r, nil
 }
@@ -363,11 +368,14 @@ func (c *Core) takeOver(ctx context.Context, raws []json.RawMessage) (management
 		return reply, err
 	}
 	if unlink {
-		u, err := c.node.Unlink(ctx)
+		told, err := c.node.Replace(ctx)
 		if err != nil {
 			return reply, err
 		}
-		reply.Unlinked, reply.HomeTold = true, u.HomeTold
+		reply.Unlinked, reply.HomeTold = true, told
+	}
+	if !reply.HomeTold {
+		c.home.CheckRestore(plan.Restoring()...)
 	}
 	ids, err := c.creds.TakeOver(plan)
 	if err != nil {
@@ -377,6 +385,7 @@ func (c *Core) takeOver(ctx context.Context, raws []json.RawMessage) (management
 		return reply, err
 	}
 	reply.Accounts = ids
+	reply.RenewalPause = c.renewalPause()
 	cancelled, err := c.creds.AbortMoves("", "this pluxy is a home now")
 	if err != nil {
 		log.Printf("error: link: after the take-over, some pending moves could not be cancelled: %v", err)
@@ -384,6 +393,25 @@ func (c *Core) takeOver(ctx context.Context, raws []json.RawMessage) (management
 	reply.MovesCancelled = cancelled
 	log.Printf("link: this pluxy is now a home, with %d sign-ins taken from its backup", len(ids))
 	return reply, nil
+}
+
+func (c *Core) renewableSignIns() []string {
+	var ids []string
+	for _, r := range c.creds.Records() {
+		if r.Home == "" && r.Credential.RefreshToken != "" {
+			ids = append(ids, r.SignInOrigin())
+		}
+	}
+	return ids
+}
+
+func (c *Core) renewalPause() string {
+	for _, id := range c.renewableSignIns() {
+		if why := c.home.RenewalPause(id); why != "" {
+			return why
+		}
+	}
+	return ""
 }
 
 func (c *Core) moveHome(ctx context.Context, req management.MoveHomeRequest) (management.MoveHomeReply, error) {
@@ -404,6 +432,9 @@ func (c *Core) moveHome(ctx context.Context, req management.MoveHomeRequest) (ma
 		reply.Home = *s.Home
 	}
 	reply.Moved = true
+	if err := c.home.MovingTo(reply.Home, c.renewableSignIns()); err != nil {
+		return reply, fmt.Errorf("linked to %s, but could not keep sign-in renewals paused: %w", reply.Home.Name, err)
+	}
 	if reply.Unlinked, err = c.home.MovedTo(reply.Home.Name); err != nil {
 		return reply, fmt.Errorf("this pluxy is linked to %s now, but could not let go of its own devices: %w; try again with the same join code", reply.Home.Name, err)
 	}
@@ -422,6 +453,24 @@ func (c *Core) moveHome(ctx context.Context, req management.MoveHomeRequest) (ma
 }
 
 func (c *Core) handleMoves(m *server.Management) {
+	m.Handle("POST /home/keep", func(w http.ResponseWriter, r *http.Request) {
+		if c.renewalPause() == "" || c.node.Busy() {
+			respond.Error(w, http.StatusConflict, "conflict", "this pluxy has no paused home to keep")
+			return
+		}
+		retry, err := c.node.ConfirmReplacement(r.Context())
+		if writeLinkError(w, err, "home") {
+			return
+		}
+		if err := c.home.Keep(); writeLinkError(w, err, "home") {
+			return
+		}
+		if retry {
+			c.bgWG.Go(func() { c.node.RetryReplacement(c.bgCtx, c.home) })
+		}
+		c.creds.RenewSharedNow()
+		respond.JSON(w, http.StatusOK, struct{}{})
+	})
 	m.Handle("POST /home/move", func(w http.ResponseWriter, r *http.Request) {
 		var req management.MoveHomeRequest
 		if !respond.ReadJSON(w, r, &req) {

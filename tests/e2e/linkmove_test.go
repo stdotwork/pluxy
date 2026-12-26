@@ -291,6 +291,12 @@ func TestADeviceMadeTheHomeFromABackupAndAnotherDeviceLinksToIt(t *testing.T) {
 	if r.code != 0 || !strings.Contains(r.stdout, "this pluxy is now a home, with 1 sign-ins") {
 		t.Fatalf("pluxy home take-over: %+v", r)
 	}
+	if r := a.cli(t, "account", "refresh", "work"); r.code == 0 || !strings.Contains(r.stderr, "home keep") {
+		t.Fatalf("restoring while the old home was offline allowed renewal without a choice: %+v", r)
+	}
+	if r := a.cli(t, "home", "keep"); r.code != 0 {
+		t.Fatalf("choosing the replacement: %+v", r)
+	}
 	if got := a.sources(t)["work"]; got != "login" {
 		t.Fatalf("after the take-over device a holds the account as %q, want its own login", got)
 	}
@@ -311,6 +317,18 @@ func TestADeviceMadeTheHomeFromABackupAndAnotherDeviceLinksToIt(t *testing.T) {
 	})
 	if status := plainChat(t, b); status != http.StatusOK {
 		t.Fatalf("a chat through device b after the take-over: status %d", status)
+	}
+	home.start(t)
+	before := srv.RefreshCalls()
+	r = home.cli(t, "account", "refresh", "work")
+	if n := srv.RefreshCalls() - before; n != 0 {
+		t.Fatalf("the returning home tried to renew the restored sign-in %d times", n)
+	}
+	if r.code == 0 || !strings.Contains(r.stderr, "home") {
+		t.Fatalf("the returning home did not explain why renewal stopped: %+v", r)
+	}
+	if r := a.cli(t, "account", "refresh", "work"); r.code != 0 {
+		t.Fatalf("the new home lost its sign-in: %+v", r)
 	}
 }
 
@@ -630,6 +648,12 @@ func TestATakeOverEndsAPendingMoveWithTheHomesCopy(t *testing.T) {
 	r := dev.cli(t, "home", "take-over", backup)
 	if r.code != 0 || !strings.Contains(r.stdout, "with 1 sign-ins: mine") {
 		t.Fatalf("a take-over from the home that took the pending move: %+v", r)
+	}
+	if r := dev.cli(t, "account", "refresh", "mine"); r.code == 0 || !strings.Contains(r.stderr, "home keep") {
+		t.Fatalf("restoring while the old home was offline allowed renewal without a choice: %+v", r)
+	}
+	if r := dev.cli(t, "home", "keep"); r.code != 0 {
+		t.Fatalf("choosing the replacement: %+v", r)
 	}
 	if s := dev.linkStatus(t); s.State == mgmt.LinkLinked {
 		t.Fatalf("after the take-over the device is still linked")
@@ -1175,5 +1199,156 @@ func TestAMoveOverPlainHTTPGoesOnlyToAnAddressTailscaleEncrypts(t *testing.T) {
 	}
 	if status := plainChat(t, dev); status != http.StatusOK {
 		t.Fatalf("a chat through the device after the move: status %d", status)
+	}
+}
+
+func TestOnlyOneLinkedComputerCanTakeTheSameBackupWhileTheHomeAnswers(t *testing.T) {
+	t.Parallel()
+	srv := oauthtest.New(t)
+	old := startStoppableHome(t)
+	deviceLogin(t, old.base, srv, "work")
+	backup := filepath.Join(t.TempDir(), "backup")
+	copyCredentials(t, old.credentials(), backup)
+	a, b := oauthLinkCore(t), oauthLinkCore(t)
+	linkDevice(t, old.linkCore, a)
+	linkDevice(t, old.linkCore, b)
+	if r := a.cli(t, "home", "take-over", backup); r.code != 0 {
+		t.Fatalf("first take-over: %+v", r)
+	}
+	if r := b.cli(t, "home", "take-over", backup); r.code == 0 || !strings.Contains(r.stderr, "already replaced") {
+		t.Fatalf("a second computer took the same backup: %+v", r)
+	}
+	if b.linkStatus(t).State != mgmt.LinkLinked {
+		t.Fatal("the refused take-over lost its link")
+	}
+	old.restart(t)
+	if r := old.cli(t, "status"); r.code != 0 || !strings.Contains(r.stdout, "took over as home") {
+		t.Fatalf("the old home forgot the replacement: %+v", r)
+	}
+	if status := plainChat(t, old.linkCore); status != http.StatusOK {
+		t.Fatalf("existing token: %d", status)
+	}
+	srv.RevokeAccess(lastChatToken(t, srv))
+	before := srv.RefreshCalls()
+	if status := plainChat(t, old.linkCore); status == http.StatusOK {
+		t.Fatal("the old home renewed after the provider refused its access token")
+	}
+	if n := srv.RefreshCalls() - before; n != 0 {
+		t.Fatalf("the old home made %d renewals after a 401", n)
+	}
+	if status := plainChat(t, a); status != http.StatusOK || srv.RefreshCalls() != before+1 {
+		t.Fatalf("new home after a 401: status %d, %d renewals", status, srv.RefreshCalls()-before)
+	}
+}
+
+func TestAnIsolatedReturningHomeAsksBeforeRenewingAndCanStayHome(t *testing.T) {
+	t.Parallel()
+	srv := oauthtest.New(t)
+	old, dev := startStoppableHome(t), startStoppableHome(t)
+	deviceLogin(t, old.base, srv, "work")
+	linkDevice(t, old.linkCore, dev.linkCore)
+	dev.stop()
+	old.restart(t)
+	before := srv.RefreshCalls()
+	if r := old.cli(t, "account", "refresh", "work"); r.code == 0 || !strings.Contains(r.stderr, "home keep") || !strings.Contains(r.stderr, "home move") || srv.RefreshCalls() != before {
+		t.Fatalf("the isolated home did not ask before renewal: %+v, %d renewals", r, srv.RefreshCalls()-before)
+	}
+	if r := old.cli(t, "home", "keep"); r.code != 0 {
+		t.Fatalf("confirming the only home: %+v", r)
+	}
+	if r := old.cli(t, "account", "refresh", "work"); r.code != 0 || srv.RefreshCalls() != before+1 {
+		t.Fatalf("after confirmation: %+v, %d renewals", r, srv.RefreshCalls()-before)
+	}
+	old.restart(t)
+	if r := old.cli(t, "account", "refresh", "work"); r.code == 0 || srv.RefreshCalls() != before+1 {
+		t.Fatalf("a subsequent restart reused stale confirmation: %+v", r)
+	}
+	dev.start(t)
+	within(t, 30*time.Second, "the known device confirms the returning home", func() bool { return dev.linkStatus(t).Connection == mgmt.ConnectionOnline })
+	if r := old.cli(t, "account", "refresh", "work"); r.code != 0 || srv.RefreshCalls() != before+2 {
+		t.Fatalf("after reconnection: %+v, %d renewals", r, srv.RefreshCalls()-before)
+	}
+}
+
+func TestReturningHomeWithAFastClockDoesNotSpendAnOldGrantDuringTheMove(t *testing.T) {
+	t.Parallel()
+	srv := oauthtest.New(t)
+	old, next := startStoppableHome(t), startStoppableHome(t)
+	deviceLogin(t, old.base, srv, "work")
+	linkDevice(t, old.linkCore, next.linkCore)
+	old.stop()
+	backup := filepath.Join(t.TempDir(), "backup")
+	copyCredentials(t, old.credentials(), backup)
+	if r := next.cli(t, "home", "take-over", backup); r.code != 0 {
+		t.Fatalf("taking over: %+v", r)
+	}
+	if r := next.cli(t, "account", "refresh", "work"); r.code == 0 || !strings.Contains(r.stderr, "home keep") {
+		t.Fatalf("restoring while the old home was offline allowed renewal without a choice: %+v", r)
+	}
+	if r := next.cli(t, "home", "keep"); r.code != 0 {
+		t.Fatalf("choosing the replacement: %+v", r)
+	}
+	if r := next.cli(t, "account", "refresh", "work"); r.code != 0 {
+		t.Fatalf("renewing the new home's sign-in: %+v", r)
+	}
+	path := filepath.Join(old.credentials(), "work.json")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved map[string]json.RawMessage
+	if err := json.Unmarshal(b, &saved); err != nil {
+		t.Fatal(err)
+	}
+	saved["issued_at"], _ = json.Marshal(time.Now().Add(time.Hour))
+	b, err = json.Marshal(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * time.Second)
+	old.start(t)
+	before := srv.RefreshCalls()
+	join := joinCodeOf(t, next.linkCore, 1)
+	if r := old.cli(t, "home", "move", join); r.code != 0 {
+		t.Fatalf("joining the new home: %+v", r)
+	}
+	lendsBack(t, next.linkCore, old.linkCore, "work")
+	if n := srv.RefreshCalls() - before; n != 0 {
+		t.Fatalf("the move spent the old home's grant %d times because its clock was ahead", n)
+	}
+	if r := next.cli(t, "account", "refresh", "work"); r.code != 0 {
+		t.Fatalf("after the move: %+v", r)
+	}
+}
+
+func TestTwoUnlinkedRestoresWaitForAnOwnerBeforeRenewing(t *testing.T) {
+	t.Parallel()
+	srv := oauthtest.New(t)
+	old := startStoppableHome(t)
+	deviceLogin(t, old.base, srv, "work")
+	old.stop()
+	backup := filepath.Join(t.TempDir(), "backup")
+	copyCredentials(t, old.credentials(), backup)
+	a, b := startStoppableHome(t), startStoppableHome(t)
+	for _, c := range []*stoppableHome{a, b} {
+		if r := c.cli(t, "home", "take-over", backup); r.code != 0 {
+			t.Fatalf("taking over: %+v", r)
+		}
+	}
+	b.restart(t)
+	before := srv.RefreshCalls()
+	for _, c := range []*stoppableHome{a, b} {
+		if r := c.cli(t, "account", "refresh", "work"); r.code == 0 || !strings.Contains(r.stderr, "home keep") || srv.RefreshCalls() != before {
+			t.Fatalf("an unlinked restore spent the backup without asking: %+v", r)
+		}
+	}
+	if r := a.cli(t, "home", "keep"); r.code != 0 {
+		t.Fatalf("selecting the only home: %+v", r)
+	}
+	if r := a.cli(t, "account", "refresh", "work"); r.code != 0 || srv.RefreshCalls() != before+1 {
+		t.Fatalf("the chosen home: %+v", r)
 	}
 }

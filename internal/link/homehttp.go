@@ -40,6 +40,7 @@ func (h *Home) Handler(gate Gate) http.Handler {
 	mux.HandleFunc("POST "+joinPath, func(w http.ResponseWriter, r *http.Request) { h.serveJoin(w, r, gate) })
 	mux.HandleFunc("GET "+connectPath, func(w http.ResponseWriter, r *http.Request) { h.serveConnect(w, r, gate) })
 	mux.HandleFunc("DELETE "+devicePath, func(w http.ResponseWriter, r *http.Request) { h.serveLeave(w, r, gate) })
+	mux.HandleFunc("POST "+replacedPath, func(w http.ResponseWriter, r *http.Request) { h.serveReplacement(w, r, gate) })
 	mux.HandleFunc("POST "+movesPath, func(w http.ResponseWriter, r *http.Request) { h.serveMove(w, r, gate) })
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !h.Active() {
@@ -163,6 +164,12 @@ func (h *Home) serveLeave(w http.ResponseWriter, r *http.Request, gate Gate) {
 	d, ok := h.deviceOf(w, r, gate)
 	if !ok {
 		return
+	}
+	if r.URL.Query().Get("reason") != "unlink" {
+		if err := h.olderDeviceLeft(d); err != nil {
+			respond.Error(w, http.StatusInternalServerError, "internal", "the home could not pause renewals")
+			return
+		}
 	}
 	if _, err := h.Remove(d.ID); err != nil && !errors.Is(err, ErrNotFound) {
 		log.Printf("error: %v", err)

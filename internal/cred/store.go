@@ -39,6 +39,9 @@ type Record struct {
 	PublicID      string              `json:"public_id,omitempty"`
 	Registration  string              `json:"registration"`
 	SignIn        string              `json:"sign_in,omitempty"`
+	Origin        string              `json:"origin,omitempty"`
+	Rotations     uint64              `json:"rotations,omitempty"`
+	Restored      bool                `json:"restored,omitempty"`
 	Version       uint64              `json:"version"`
 	State         string              `json:"state"`
 	Disabled      bool                `json:"disabled,omitempty"`
@@ -129,7 +132,22 @@ func (r Record) SignInID() string {
 	return hex.EncodeToString(sum[:16])
 }
 
+func (r Record) SignInOrigin() string {
+	if r.Origin != "" {
+		return r.Origin
+	}
+	return r.SignInID()
+}
+
+func (r *Record) renewed(c protocol.Credential) {
+	if r.Credential.RefreshToken != "" && r.Credential.RefreshToken != c.RefreshToken {
+		r.Rotations++
+	}
+	r.Credential = c
+}
+
 func (r *Record) newSignIn(sameUpstream bool) {
+	r.Origin, r.Rotations, r.Restored = "", 0, false
 	r.SignIn = newRegistration()
 	if r.ToHomeChosen && !sameUpstream {
 		r.ToHome, r.ToHomeChosen = "", false

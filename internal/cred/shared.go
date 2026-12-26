@@ -99,6 +99,10 @@ func (m *Manager) renewShared() {
 	}
 }
 
+func (m *Manager) paused(r Record) bool {
+	return m.guard != nil && r.Credential.RefreshToken != "" && m.guard.RenewalPause(r.SignInOrigin()) != ""
+}
+
 func (m *Manager) renewDueShared() (time.Duration, bool) {
 	if !m.Sharing() {
 		return 0, false
@@ -111,7 +115,7 @@ func (m *Manager) renewDueShared() (time.Duration, bool) {
 	}
 	var started []string
 	for _, rec := range shared {
-		if !rec.Usable() || !m.due(rec) {
+		if !rec.Usable() || !m.due(rec) || m.paused(rec) {
 			continue
 		}
 		log.Printf("credentials: account %s: renewing the sign-in it shares with devices in the background (expires %s)",
@@ -134,7 +138,7 @@ func (m *Manager) renewDueShared() (time.Duration, bool) {
 
 func (m *Manager) nextSharedRenewal(id string, now time.Time) (time.Time, bool) {
 	rec, ok := m.store.Get(id)
-	if !ok || !rec.Usable() || !m.Refreshable(rec) {
+	if !ok || !rec.Usable() || !m.Refreshable(rec) || m.paused(rec) {
 		return time.Time{}, false
 	}
 	at := now

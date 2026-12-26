@@ -134,6 +134,7 @@ export interface JoinCodeMade {
 }
 
 export interface DevicesReply {
+  renewal_pause?: string;
   linking: Linking;
   devices: Device[];
   requests: LinkRequest[];
@@ -299,6 +300,7 @@ export interface UnlinkReply extends LinkStatus {
 }
 
 export interface TakeOverReply {
+  renewal_pause?: string;
   accounts: string[];
   moves_cancelled?: string[];
   unlinked: boolean;
@@ -356,6 +358,7 @@ export const devicesApi = (host: Host) => ({
     ),
   declineRequest: (id: string) => host.call<undefined>("POST", `/devices/requests/${one(id)}/decline`),
   homeComputers: () => host.call<HomeComputers>("GET", "/link/computers"),
+  keepHome: () => host.call("POST", "/home/keep"),
   moveHome: (join: string, check: boolean) => host.call<MoveHomeReply>("POST", "/home/move", { join, check }),
   computersTraffic: () => host.call<ComputersTraffic>("GET", "/devices/traffic"),
   renameDevice: (id: string, name: string) =>

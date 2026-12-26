@@ -27,6 +27,8 @@ var (
 )
 
 type lentAccount struct {
+	Origin        string              `json:"origin,omitempty"`
+	Rotations     uint64              `json:"rotations,omitempty"`
 	ID            string              `json:"id"`
 	PublicID      string              `json:"public_id,omitempty"`
 	Extension     string              `json:"extension"`

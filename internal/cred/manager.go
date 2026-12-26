@@ -63,7 +63,13 @@ var (
 	ErrIdentity = errors.New("the login signed in to a different account")
 )
 
+type RenewalGuard interface {
+	BeginRenewal(signIn string) (func(), string)
+	RenewalPause(signIn string) string
+}
+
 type Manager struct {
+	guard    RenewalGuard
 	store    *Store
 	provs    Providers
 	reserved func(id string) bool
@@ -130,6 +136,7 @@ type renewal struct {
 }
 
 type Options struct {
+	Renewals RenewalGuard
 	Reserved func(id string) bool
 	PublicID func(id string) string
 	Taken    func(id string) bool
@@ -139,7 +146,7 @@ type Options struct {
 
 func NewManager(store *Store, provs Providers, opts Options) *Manager {
 	ctx, cancel := context.WithCancel(context.Background())
-	m := &Manager{store: store, provs: provs, reserved: opts.Reserved, publicID: opts.PublicID, taken: opts.Taken,
+	m := &Manager{guard: opts.Renewals, store: store, provs: provs, reserved: opts.Reserved, publicID: opts.PublicID, taken: opts.Taken,
 		onReauth: opts.OnReauth, onRemove: opts.OnRemove, now: time.Now, random: rand.Reader, ctx: ctx, cancel: cancel,
 		flights: map[string]*flight{}, renewals: map[string]*renewal{}, saving: map[string]bool{}, logins: map[string]*login{},
 		refused: map[string]refusal{}, leaseCh: make(chan struct{}), lapsing: map[string]chan struct{}{}, spent: map[string]spentToken{}, handed: map[string]handover{}, held: map[string]heldSignIn{}}
@@ -673,6 +680,14 @@ func (m *Manager) runRenewal(seen Record, f *flight) {
 			rec, e = cur, credentialError(llm.CodeExtensionUnavailable, fmt.Sprintf("extension %s does not run", cur.Extension))
 			break
 		}
+		if m.guard != nil && cur.Credential.RefreshToken != "" {
+			finish, why := m.guard.BeginRenewal(cur.SignInOrigin())
+			if why != "" {
+				rec, e = cur, credentialError(llm.CodeUnavailable, why)
+				break
+			}
+			defer finish()
+		}
 		earlier := cur.Renewing
 		claimed, err := m.claim(cur)
 		var unsaved *UnsavedError
@@ -771,7 +786,7 @@ func (m *Manager) apply(cur Record, earlier *Renewing, cred *protocol.Credential
 	switch {
 	case perr == nil:
 		next, err := m.updateRenewed(m.store.Keep, cur, false, func(r *Record) {
-			r.Credential = *cred
+			r.renewed(*cred)
 			r.State, r.Reason, r.Renewing = StateActive, "", nil
 		})
 		var unsaved *UnsavedError

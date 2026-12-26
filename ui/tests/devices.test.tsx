@@ -201,6 +201,10 @@ function world(opts: {
       if (method === "GET" && path === "/devices/traffic" && opts.traffic) return reply<T>(200, opts.traffic);
       if (method === "GET" && path === "/link/computers" && opts.siblings)
         return reply<T>(200, opts.siblings);
+      if (method === "POST" && path === "/home/keep") {
+        delete state.devices.renewal_pause;
+        return reply<T>(200, {});
+      }
       if (method === "POST" && path === "/home/move") {
         const moved = !(body as { check: boolean }).check;
         const unlinked = moved ? state.devices.devices.map((d) => d.name) : [];
@@ -2344,4 +2348,22 @@ test("a device of a lost home switches to the new one with its join code, after 
     "DELETE",
     "POST",
   ]);
+});
+
+test("a returning home offers to move or to resume renewals after confirmation", async () => {
+  const reason = "Is this still your home? Sign-in renewals are paused.";
+  const w = world({
+    devices: { ...standalone(), devices: [laptop], renewal_pause: reason },
+    accounts: [codexAccount],
+  });
+  const m = await w.mount();
+  expect(m.text()).toContain(reason);
+  await w.click(button(m.root, "Use the new home"));
+  expect(dialog(m.root).textContent).toContain("Join code from the new home");
+  await w.click(button(dialog(m.root), "Cancel"));
+  await w.click(button(m.root, "Keep this home"));
+  expect(posts(w, "/home/keep")).toHaveLength(0);
+  await w.click(button(m.root, "Yes, keep this home"));
+  expect(posts(w, "/home/keep")).toHaveLength(1);
+  expect(m.text()).not.toContain(reason);
 });

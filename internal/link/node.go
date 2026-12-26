@@ -95,6 +95,7 @@ func (a *attempt) refusal() error {
 }
 
 type Node struct {
+	notices  sync.Mutex
 	file     linkFile
 	ends     jsonFile[management.LinkEnded]
 	self     Self
@@ -737,7 +738,7 @@ func (n *Node) leave(ctx context.Context, l *homeLink) error {
 		return s.failed(n.lastAddress(l))
 	}
 	defer r.close()
-	return callWith(ctx, r.client, http.MethodDelete, r.address+devicePath, l.Token, nil, nil)
+	return callWith(ctx, r.client, http.MethodDelete, r.address+devicePath+"?reason=unlink", l.Token, nil, nil)
 }
 
 func (n *Node) drop(l *homeLink, ended management.LinkEnded) error {
