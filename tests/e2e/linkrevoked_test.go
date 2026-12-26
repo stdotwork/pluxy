@@ -31,7 +31,7 @@ func writeAddOnRegistry(t *testing.T, pack, keyBase string, versions ...string) 
 	var doc map[string]any
 	_ = json.Unmarshal(raw, &doc)
 	program := manifest.App.Programs[platform]
-	body, err := os.ReadFile(filepath.Join(clientAddOnPrograms(t), filepath.Base(program)))
+	body, err := os.ReadFile(filepath.Join(clientAddOnPrograms(t, "claude-code"), filepath.Base(program)))
 	if err != nil {
 		t.Fatal(err)
 	}
