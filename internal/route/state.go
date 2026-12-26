@@ -45,24 +45,28 @@ func kindIndex(kind string) int {
 }
 
 type block struct {
-	until     time.Time
-	level     int
-	mark      uint64
-	prior     uint64
-	reason    *llm.Error
-	told      bool
-	window    int64
-	source    string
-	exhausted bool
-	check     time.Time
-	pass      bool
-	yields    bool
-	why       string
-	since     time.Time
-	rest      rest
+	kind   string
+	until  time.Time
+	level  int
+	mark   uint64
+	prior  uint64
+	reason *llm.Error
+	window int64
+	source string
+	check  time.Time
+	pass   bool
+	yields bool
+	since  time.Time
+	rest   rest
 }
 
 func (b *block) running(now time.Time) bool { return TimeLeft(b.until, now) > 0 }
+
+func (b *block) told() bool { return b.kind == blockQuota && b.source == SourceProvider }
+
+func (b *block) exhausted() bool {
+	return b.kind == blockQuota && (b.source == SourceUnverified || b.until.Sub(b.since) >= exhaustedFrom)
+}
 
 func (b *block) live(now time.Time) bool { return b.running(now) && !b.pass && !b.yields }
 
@@ -388,7 +392,7 @@ func (s *State) Unban(id string) bool {
 		return false
 	}
 	a.lift(s.seq)
-	a.lastBan, a.last, a.streak = nil, nil, nil
+	a.last, a.streak = nil, nil
 	s.dropAccountScopes(id)
 	s.notify()
 	log.Printf("routing: account %q unbanned", id)
@@ -497,7 +501,6 @@ func (s *State) dropSignInBan(id string) bool {
 		return false
 	}
 	a.lift(s.seq)
-	a.lastBan = nil
 	return true
 }
 
@@ -609,7 +612,6 @@ type holdBack struct {
 	until time.Time
 	block *block
 	key   scopeKey
-	kind  int
 	pause *pause
 	extra bool
 }
@@ -624,7 +626,7 @@ func (s *State) hold(a *Account, model string, now time.Time) holdBack {
 		for i := range st.blocks {
 			if b := &st.blocks[i]; b.live(now) {
 				if until := wallEnd(b.until, now); until.After(h.until) {
-					h.until, h.block, h.key, h.kind = until, b, k, i
+					h.until, h.block, h.key = until, b, k
 				}
 			}
 		}
@@ -674,7 +676,7 @@ func (s *State) heldBack(a *Account, model string, now time.Time) HeldBack {
 	case h.pause != nil:
 		out.Why, out.Paused = h.pause.why(), true
 	case h.block != nil:
-		out.Why, out.Exhausted = blockWhy(h.block, h.key, h.kind), h.block.exhausted
+		out.Why, out.Exhausted = blockWhy(h.block, h.key), h.block.exhausted()
 	case h.extra:
 		out.Why, out.PaidUsage = paidUsageWhy, true
 	}
@@ -753,14 +755,11 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 		*b = block{}
 	}
 	var until time.Time
-	source, why, word := SourceBackoff, "", false
+	source, word := SourceBackoff, false
 	switch {
 	case e.RetryAfterMS > 0:
 		var d time.Duration
 		d, source = s.resetFor(e.RetryAfterMS, e.QuotaWindowMinutes)
-		if source == SourceUnverified {
-			why = unverifiedWhy
-		}
 		until, word = now.Add(d), true
 	case fixed > 0:
 		until = now.Add(fixed)
@@ -785,7 +784,7 @@ func (s *State) failure(a *Account, model string, seq uint64, e *llm.Error, now 
 		}
 	}
 	if word && seq >= b.mark || TimeLeft(until, now) > TimeLeft(b.until, now) {
-		s.set(b, key, kind, until, source, why, now)
+		s.set(b, key, kind, until, source, now)
 		b.window, b.yields = e.QuotaWindowMinutes, yields
 	}
 	if seq >= b.mark {
@@ -816,11 +815,11 @@ func (s *State) quotaLast(keys []scopeKey, now time.Time) (last block, other tim
 		if st == nil {
 			continue
 		}
-		for i, b := range st.blocks {
+		for _, b := range st.blocks {
 			b.until = wallEnd(b.until, now)
 			switch {
 			case !b.live(now):
-			case i == kindIndex(blockQuota) && b.told:
+			case b.told():
 				if b.until.After(last.until) {
 					last = b
 				}

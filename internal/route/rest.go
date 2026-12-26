@@ -77,7 +77,7 @@ func (s *State) restHealth(a *Account, now time.Time) (Health, bool) {
 		return Health{}, false
 	}
 	out := Health{State: HealthOK, Source: SourceBackoff, Failures: s.peek(a.ID).streak.failures(), Action: ActionWait,
-		Why: "it did not answer, so other accounts go first: " + blockWhy(b, k, kindIndex(blockCooldown))}
+		Why: "it did not answer, so other accounts go first: " + blockWhy(b, k)}
 	if TimeLeft(b.rest.until, now) > 0 {
 		until := wallEnd(b.rest.until, now)
 		out.Until = &until

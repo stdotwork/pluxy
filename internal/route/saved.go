@@ -133,7 +133,7 @@ func (s *State) Load(saved []SavedBlock, now time.Time, known func(id string) bo
 			st = s.newScope(k, now)
 		}
 		b := &st.blocks[kindIndex(kind)]
-		until, source, why := sb.Until, sb.Source, ""
+		until, source := sb.Until, sb.Source
 		switch source {
 		case SourceProvider, SourceBackoff, SourceUnverified:
 		default:
@@ -142,13 +142,10 @@ func (s *State) Load(saved []SavedBlock, now time.Time, known func(id string) bo
 		if until.Sub(now) > maxReset {
 			until, source = now.Add(2*s.checkEvery), SourceUnverified
 		}
-		if source == SourceUnverified {
-			why = unverifiedWhy
-		}
 		if !until.After(b.until) {
 			continue
 		}
-		s.set(b, k, kind, until, source, why, now)
+		s.set(b, k, kind, until, source, now)
 		if kind == blockQuota && !b.check.IsZero() {
 			b.check = now
 		}
