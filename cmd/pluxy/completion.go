@@ -449,7 +449,7 @@ func flagCandidates(prior []string) []candidate {
 		defineVersionFlags(fs)
 	case len(prior) > 0 && prior[0] == "mcp":
 		fs = flag.NewFlagSet("mcp", flag.ContinueOnError)
-		defineMCPFlags(fs, new(string), new(string), new(string))
+		defineMCPFlags(fs, new(string), new(string), new(string), new(bool))
 	default:
 		cmd, _ := find(prior)
 		if cmd == nil {

@@ -132,5 +132,6 @@ An extension's command exits with a code of its own.
 | `pluxy ext`, `pluxy notifications`, `pluxy pieces` | Install and manage packages; what they report and show | [Extensions](../user/extensions.md), [writing one](../develop/extensions.md) |
 | `pluxy theme`, `pluxy appearance` | The look of the panel and the app | |
 | `pluxy device`, `pluxy link`, `pluxy unlink`, `pluxy home` | Link a home and its devices | [Devices](../user/devices.md) |
-| `pluxy network` | Share core with other computers | [Remote access](../user/remote-access.md) |
+| `pluxy network setup` | Open the phone and computer setup guide in the panel | [Remote access](../user/remote-access.md) |
+| `pluxy network` | Check how other computers can reach pluxy | [Remote access](../user/remote-access.md) |
 | `pluxy import`, `pluxy switch` | Bring a CLIProxyAPI setup across | [Switch from CLIProxyAPI](../user/switching-from-cliproxyapi.md) |

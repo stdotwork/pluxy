@@ -526,7 +526,6 @@ type call struct {
 	again    *target
 	why      string
 	missing  *llm.Error
-	awaiting []string
 	vm       VirtualModel
 	vmName   string
 	stay     target
@@ -595,16 +594,17 @@ func (c *call) anyModel() bool {
 
 func (c *call) route() llm.Event {
 	unpinned := c.req
-	ev := c.attempts()
+	s := newSearch(c)
+	ev := s.start()
 	if c.pinMissed {
 		*c = call{r: c.r, ctx: c.ctx, req: unpinned, conv: c.conv, derived: c.derived, started: true, answer: c.answer}
-		ev = c.attempts()
+		ev = s.start()
 	}
-	if c.leaseArrives(ev) {
+	if s.resumeAfterLease(ev) {
 		c.virtualEnded(ev.Error)
-		*c = call{r: c.r, ctx: c.ctx, req: c.req, conv: c.conv, derived: c.derived, started: true, answer: c.answer, tried: c.tried,
+		*c = call{r: c.r, ctx: c.ctx, req: c.req, conv: c.conv, derived: c.derived, started: true, answer: c.answer, tried: c.tried, renewed: c.renewed,
 			pinnedTo: c.pinnedTo, pinSession: c.pinSession}
-		ev = c.attempts()
+		ev = s.start()
 	}
 	if c.cur == nil {
 		c.virtualEnded(ev.Error)
@@ -704,8 +704,9 @@ func (c *call) wantLeases() {
 	}
 }
 
-func (c *call) leaseArrives(ev llm.Event) bool {
-	if c.cur != nil || ev.Error == nil || ev.Error.ProviderCode != providerWaitingForHome || c.req.Once {
+func (s *search) resumeAfterLease(ev llm.Event) bool {
+	c := s.c
+	if s.attemptsSpent() || c.cur != nil || ev.Error == nil || ev.Error.ProviderCode != providerWaitingForHome || c.req.Once {
 		return false
 	}
 	creds, ok := c.creds.(interface {
@@ -714,13 +715,27 @@ func (c *call) leaseArrives(ev llm.Event) bool {
 	if !ok {
 		return false
 	}
-	ids := c.awaiting
+	var ids []string
+	for id := range s.awaiting {
+		if !c.renewed[id] {
+			ids = append(ids, id)
+		}
+	}
 	for _, t := range c.held {
 		if t.a.Held == HealthWaitingForHome {
 			ids = append(ids, t.a.ID)
 		}
 	}
-	return creds.AwaitLease(c.ctx, ids)
+	if len(ids) == 0 || !creds.AwaitLease(c.ctx, ids) {
+		return false
+	}
+	for _, id := range ids {
+		if key, ok := s.awaiting[id]; ok {
+			delete(s.awaiting, id)
+			delete(s.tried, key)
+		}
+	}
+	return true
 }
 
 func (c *call) quotaOutUntil(e *llm.Error, now time.Time) (reset time.Time, window int64, cause *llm.Error, provider string, ok bool) {
@@ -1062,12 +1077,12 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 		} else {
 			c.upstreamOutcome(a, seq, ev.Error)
 		}
-		if a.Managed && c.creds != nil && credentialRefused(ev.Error) && !c.renewed[a.ID] {
+		if _, asked := c.renewed[a.ID]; a.Managed && c.creds != nil && credentialRefused(ev.Error) && !asked {
 			if c.renewed == nil {
 				c.renewed = map[string]bool{}
 			}
-			c.renewed[a.ID] = true
-			if c.creds.Rejected(c.ctx, a.ID, version) {
+			c.renewed[a.ID] = c.creds.Rejected(c.ctx, a.ID, version)
+			if c.renewed[a.ID] {
 				c.fresh = true
 				r.state.end(a, seq)
 				return ev, false

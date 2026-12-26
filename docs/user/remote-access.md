@@ -1,8 +1,34 @@
-# Reach pluxy from other computers
+# Use pluxy from a phone or another computer
 
 A new pluxy answers only on its own computer. This page covers opening it to your network or
 tailnet, HTTPS, and running it behind a reverse proxy. To share your accounts with a pluxy on each
 computer instead, [link devices](devices.md).
+
+## Set up another device
+
+On the computer running pluxy, open **Settings → Access** in the panel or desktop app.
+From a terminal, `pluxy network setup` opens the same guide in your browser.
+Keep its sign-in link on this computer.
+
+1. Choose **My phone** to manage pluxy, or **Another computer** to connect a coding tool.
+2. Choose **Home network** for devices on the same trusted network, or **Tailscale** to
+   connect from elsewhere. Opening network access lets every network this computer
+   joins reach pluxy. Tailscale can leave the local listener private.
+3. Follow the prompt to open access or share. For a phone, **Allow remote sign-in**
+   lets anyone who can reach pluxy at *any* address manage it with the management key.
+   Without HTTPS, keys and requests on your home network travel in plain text.
+4. On a phone, scan the code with the camera. It contains only the address. Sign in
+   with the management key and look for **Remote sign-in confirmed**. If the computer
+   has several addresses, **Try another address** changes the code.
+   For a [coding tool](coding-tools.md#set-up-a-tool-by-hand), use the server address and
+   a client key. Send a request and check **Requests** here.
+
+If the page won’t open, wake the computer, check both devices are on the same network
+and check its firewall allows pluxy on your private network. Guest Wi-Fi may isolate devices.
+
+To undo, turn off the switches you enabled in **Access**. **Let other computers manage pluxy**
+controls remote sign-in across all networks. **Open to other computers** controls direct
+network access. **Share on your tailnet** controls Tailscale sharing separately.
 
 `pluxy network` shows the addresses other computers can use, and what to change when there are none.
 

@@ -52,6 +52,10 @@ Other values go in `--input name=value`, such as a service's address:
 pluxy account add pluxy/openai-compatible --input base_url=https://openrouter.ai/api/v1
 ```
 
+In Setup, choose **Other service** for an OpenAI-compatible server. Enter its API base address.
+For example, if your proxy accepts requests at `https://proxy.example.com/v1/chat/completions`,
+enter `https://proxy.example.com/v1`. pluxy adds the rest of the path for each request.
+
 For a local server that needs no key, leave the API key blank. `--label` gives the account a name,
 and `--quota-only` adds an account only to show its quota, never to serve requests.
 
