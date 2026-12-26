@@ -20,6 +20,18 @@ func paidUsageError() *llm.Error {
 	return &llm.Error{Code: llm.CodeQuota, Status: 429, ProviderCode: providerPaidUsage, Scope: llm.ScopeCredential, Message: paidUsageWhy}
 }
 
+func (s *State) PaidExtra(a *Account, model string, now time.Time) bool {
+	if !a.SpendPaidUsage {
+		return false
+	}
+	r, ok := s.LastQuota(a.ID)
+	if !ok || r.Quota == nil {
+		return false
+	}
+	_, _, paid := paidHold(r.Quota, model, now)
+	return paid
+}
+
 func (s *State) paidUsageHold(a *Account, model string, now time.Time) (until time.Time, windowMinutes int64, held bool) {
 	if a.SpendPaidUsage {
 		return time.Time{}, 0, false

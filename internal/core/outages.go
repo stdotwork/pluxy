@@ -104,7 +104,7 @@ func costsPerUse(a route.Account) bool {
 	if a.Credential != nil {
 		kind = a.Credential.Kind
 	}
-	if kind != protocol.CredentialAPIKey {
+	if kind != protocol.CredentialAPIKey && kind != "service_account" {
 		return false
 	}
 	u, err := url.Parse(a.Endpoint)

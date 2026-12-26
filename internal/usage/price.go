@@ -122,8 +122,9 @@ type Tier struct {
 }
 
 type Price struct {
-	Model  string
-	Source string
+	Provider string
+	Model    string
+	Source   string
 	Rates
 	Tiers []Tier
 }
@@ -132,7 +133,10 @@ type AppliedPrice struct {
 	Model  string `json:"model"`
 	Source string `json:"source"`
 	Rates
-	Above int64 `json:"above_tokens,omitempty"`
+	Above      int64   `json:"above_tokens,omitempty"`
+	Multiplier float64 `json:"multiplier,omitempty"`
+	ToolsUSD   float64 `json:"tools_usd,omitempty"`
+	MediaUSD   float64 `json:"media_usd,omitempty"`
 }
 
 func (p Price) Cost(t Tokens) (float64, AppliedPrice, bool) {
@@ -146,7 +150,7 @@ func (p Price) Cost(t Tokens) (float64, AppliedPrice, bool) {
 	applied := AppliedPrice{Model: p.Model, Source: p.Source, Rates: p.Rates}
 	tiers := slices.SortedFunc(slices.Values(p.Tiers), func(a, b Tier) int { return cmp.Compare(a.Above, b.Above) })
 	for _, tier := range tiers {
-		if in > tier.Above {
+		if in > tier.Above || p.Provider == "xai" && in == tier.Above {
 			applied.Rates, applied.Above = tier.Rates, tier.Above
 		}
 	}
@@ -183,6 +187,7 @@ func ReportedCost(u *llm.Usage) *float64 {
 }
 
 func (e *Event) PriceWith(find func(model string) (Price, bool), entered map[string]Rates) {
+	e.CostReason = ""
 	if e.Account == "" {
 		e.Priced(Price{}, false)
 		return
@@ -223,11 +228,16 @@ func (e *Event) Priced(p Price, found bool) {
 		return
 	}
 	usd, applied, _ := p.Cost(e.Tokens)
+	usd, why := e.vendorCost(p, usd, &applied)
+	if why != "" {
+		e.CostMissing, e.CostReason = MissingPrice, why
+		return
+	}
 	e.CostUSD, e.Price = &usd, &applied
 }
 
 func (e *Event) Subscription() bool {
-	return e.AccountKind == KindSubscription
+	return e.AccountKind == KindSubscription && !e.PaidExtra
 }
 
 func FirstOutput(eventType string) bool {

@@ -178,6 +178,7 @@ type Request struct {
 }
 
 type Attempt struct {
+	PaidExtra          bool
 	Account, Extension string
 	Name               string
 	Public             string
@@ -1022,7 +1023,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	r, a := c.r, t.a
 	c.sent = false
 	if c.req.Attempting != nil {
-		c.req.Attempting(Attempt{Account: a.ID, Name: cmp.Or(a.Name, a.ID), Extension: a.Extension, Public: r.state.PublicID(a.ID), Kind: a.kind(), Settings: a.Settings, Model: t.model, ReplyModel: t.reply, Step: c.stepNumber(t), Why: c.why, LastChance: c.last})
+		c.req.Attempting(Attempt{PaidExtra: r.state.PaidExtra(a, t.model, r.now()), Account: a.ID, Name: cmp.Or(a.Name, a.ID), Extension: a.Extension, Public: r.state.PublicID(a.ID), Kind: a.kind(), Settings: a.Settings, Model: t.model, ReplyModel: t.reply, Step: c.stepNumber(t), Why: c.why, LastChance: c.last})
 	}
 	call := a.call()
 	var version uint64

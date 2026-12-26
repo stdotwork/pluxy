@@ -247,7 +247,7 @@ func (c *Core) handleSpending(m *server.Management) {
 				valid := false
 				if l.By == "account" {
 					a, ok := m.View(l.ID)
-					valid = ok && a.Kind == protocol.CredentialAPIKey
+					valid = ok && (a.Kind == protocol.CredentialAPIKey || a.Kind == "service_account" || a.SpendPaidUsage)
 				} else {
 					_, _, valid = c.Config().CallerWithKey(l.ID)
 				}

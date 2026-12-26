@@ -599,7 +599,7 @@ func (h *hostCalls) generate(ctx context.Context, pkg string, params json.RawMes
 	}
 	req.Caller = ""
 	start := time.Now()
-	g := generation{rec: usage.Event{Timestamp: start.UTC(), Endpoint: PackageEndpoint, Stream: req.Stream, Model: req.Model, Package: pkg}, start: start}
+	g := generation{rec: usage.Event{ServiceTier: req.Options.ServiceTier, Timestamp: start.UTC(), Endpoint: PackageEndpoint, Stream: req.Stream, Model: req.Model, Package: pkg}, start: start}
 	var caller route.Caller
 	if p.Account != "" {
 		caller = route.Everyone
@@ -706,6 +706,7 @@ func (g *generation) attempt(a route.Attempt) {
 	g.rec.Provider, g.rec.Account, g.rec.ChainStep, g.rec.Why = a.Extension, a.Account, a.Step, a.Why
 	g.rec.PublicID, g.rec.AccountKind, g.settings = a.Public, a.Kind, a.Settings
 	g.model = a.Model
+	g.rec.PaidExtra = a.PaidExtra
 	g.rec.UpstreamModel = ""
 	if a.Model != g.rec.Model {
 		g.rec.UpstreamModel = a.Model
@@ -751,6 +752,7 @@ func (g *generation) collect(stream route.Stream) (protocol.Generated, *llm.Erro
 				out.Finish = ev.Finish.Reason
 			}
 			out.Usage = ev.Usage
+			g.rec.NoteCharges(ev.Usage, ev.Raw)
 		case llm.EventError:
 			if ev.Error == nil {
 				return out, &llm.Error{Code: llm.CodeInternal, Message: "the request failed without an error"}

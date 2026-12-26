@@ -51,7 +51,7 @@ func (g *Generation) newMeter(r *http.Request, start time.Time, req llm.Request,
 	if g.Finished != nil && g.Listening != nil {
 		m.started, m.finished, m.listening = g.Started, g.Finished, g.Listening
 	}
-	m.ev = usage.Event{Timestamp: start.UTC(), Endpoint: r.URL.Path, Stream: req.Stream, Model: askedModel(req)}
+	m.ev = usage.Event{ServiceTier: req.Options.ServiceTier, Timestamp: start.UTC(), Endpoint: r.URL.Path, Stream: req.Stream, Model: askedModel(req)}
 	if t := traceOf(r); t != nil {
 		m.running, m.ev.ID = t.running, t.id
 	}
@@ -113,6 +113,7 @@ func (m *meter) attempt(a route.Attempt, trace string) {
 	}
 	m.ev.ID, m.ev.Provider, m.ev.Account, m.ev.AccountName, m.ev.ChainStep, m.ev.Why = trace, a.Extension, a.Account, a.Name, a.Step, a.Why
 	m.ev.PublicID, m.ev.AccountKind, m.settings = a.Public, a.Kind, a.Settings
+	m.ev.PaidExtra = a.PaidExtra
 	m.ev.UpstreamModel = ""
 	if a.Model != m.ev.Model {
 		m.ev.UpstreamModel = a.Model
@@ -145,6 +146,7 @@ func (m *meter) finish(ev llm.Event) {
 	}
 	e := m.event(cmp.Or(m.sent, http.StatusOK), "ok")
 	e.Tokens, e.Reported = usage.TokensOf(ev.Usage), usage.ReportedCost(ev.Usage)
+	e.NoteCharges(ev.Usage, ev.Raw)
 	m.record(e)
 }
 
@@ -156,6 +158,7 @@ func (m *meter) fail(e *llm.Error, status int) {
 		status = m.sent
 	}
 	ev := m.event(status, route.ResultCode(e))
+	ev.NoteCharges(e.Usage, nil)
 	ev.Failed, ev.ErrorCode, ev.Tokens, ev.Reported = true, route.UsageCode(e), usage.TokensOf(e.Usage), usage.ReportedCost(e.Usage)
 	if e.Routed != nil {
 		ev.LeftOut = leftOut(e.Routed.LeftOut)
