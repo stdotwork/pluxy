@@ -17,6 +17,7 @@ import (
 
 	"github.com/stdotwork/pluxy/internal/manage/respond"
 	"github.com/stdotwork/pluxy/internal/server"
+	"github.com/stdotwork/pluxy/management"
 	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
@@ -185,6 +186,7 @@ type homeConn struct {
 	wake    chan struct{}
 	again   chan struct{}
 
+	update   *management.DeviceUpdate
 	installs bool
 	limits   bool
 
@@ -333,7 +335,8 @@ func (h *Home) serveConnect(w http.ResponseWriter, r *http.Request, gate Gate) {
 
 func (h *Home) fromDevice(c *homeConn, device string) handlers {
 	return handlers{
-		msgPing: func(ctx context.Context, _ json.RawMessage) error { return c.send(ctx, message{Type: msgPong}) },
+		msgPing:         func(ctx context.Context, _ json.RawMessage) error { return c.send(ctx, message{Type: msgPong}) },
+		msgUpdateStatus: on(func(_ context.Context, u management.DeviceUpdate) error { h.takeUpdate(c, device, u); return nil }),
 		msgMissing: on(func(_ context.Context, m missingMessage) error {
 			h.takeMissing(c, device, m)
 			return nil

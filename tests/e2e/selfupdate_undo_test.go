@@ -149,15 +149,8 @@ func checkUndone(t *testing.T, in coreInstall, base string, cli []string, update
 	}
 }
 
-func TestSelfUpdateToAVersionThatExitsAfterItStartsGoesBackUnderTheService(t *testing.T) {
-	t.Parallel()
-	s := fakeReleases(t)
-	s.buildExitsAfterStart(t)
-	in := installRelease(t, s, "1.0.0")
-	s.publish(t, exitsAfterStart, s.archive(t, exitsAfterStart), s.key)
-	config, base := undoConfig(t)
-	env := append(outsideContainer(), testHomeEnv(t.TempDir())...)
-
+func startUpdateService(t *testing.T, in coreInstall, config, base string, env []string) {
+	t.Helper()
 	sup := exec.Command(in.link, "service", "run", "--config", config)
 	sup.Env = env
 	if err := sup.Start(); err != nil {
@@ -178,6 +171,18 @@ func TestSelfUpdateToAVersionThatExitsAfterItStartsGoesBackUnderTheService(t *te
 		}
 	})
 	answersAs(t, base, "1.0.0", time.Minute)
+}
+
+func TestSelfUpdateToAVersionThatExitsAfterItStartsGoesBackUnderTheService(t *testing.T) {
+	t.Parallel()
+	s := fakeReleases(t)
+	s.buildExitsAfterStart(t)
+	in := installRelease(t, s, "1.0.0")
+	s.publish(t, exitsAfterStart, s.archive(t, exitsAfterStart), s.key)
+	config, base := undoConfig(t)
+	env := append(outsideContainer(), testHomeEnv(t.TempDir())...)
+
+	startUpdateService(t, in, config, base, env)
 	cli := append(slices.Clone(env), "PLUXY_URL="+base, "PLUXY_MANAGEMENT_KEY="+managementKey)
 
 	update := runInstalledCLI(t, cli, in.link, "update")

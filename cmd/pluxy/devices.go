@@ -51,11 +51,13 @@ func init() {
 	commandExamples["device accounts"] = []example{{"pluxy device accounts laptop work-claude,work-codex", "lend the laptop only these two accounts"}}
 	commandExamples["link status"] = []example{{"pluxy link status", "the home this pluxy is linked to, and whether it is online"}}
 	commandExamples["link providers"] = []example{{"pluxy link providers", "install the providers the home's accounts need and this device lacks"}}
+	commandExamples["link updates"] = []example{{"pluxy link updates allow", "let this home ask for signed pluxy updates on this computer"}, {"pluxy link updates deny", "keep updates under local control"}}
+	commandExamples["device update"] = []example{{"pluxy device update nas", "ask nas to install the latest signed release"}}
 	commandExamples["device providers"] = []example{{"pluxy device providers nas", "ask the device named nas to install the providers it lacks"}}
 	commandExamples["unlink"] = []example{{"pluxy unlink", "unlink from the home, or withdraw a request still waiting"}}
 	commandExamples["home move"] = []example{{"pluxy home move pxj_...", "hand the home over to the computer that made the join code"}}
 	commandExamples["home take-over"] = []example{{"pluxy home take-over ./backup/credentials", "make this pluxy the home: unlink from the old one and take the sign-ins in its credentials folder copy"}}
-	for _, words := range []string{"device approve", "device decline", "device show", "device rename", "device remove", "device accounts", "device providers"} {
+	for _, words := range []string{"device approve", "device decline", "device show", "device rename", "device remove", "device accounts", "device providers", "device update"} {
 		listingSteps[words] = listingStep{status: http.StatusNotFound, next: "pluxy device list shows the devices and the link requests"}
 	}
 }
@@ -105,6 +107,8 @@ func deviceCommands() []command {
 		{words: "device rename", aliases: []string{"devices rename"}, args: []string{"device", "name"}, routes: []string{"GET /devices", "PATCH /devices/{id}"},
 			summary: "give a linked device, named by its name or ID, another name; no two computers of a home have the same one",
 			run:     runDeviceRename},
+		{words: "device update", aliases: []string{"devices update"}, args: []string{"device"}, routes: []string{"GET /devices", "POST /devices/{id}/update"}, summary: "ask a linked computer to install the latest signed pluxy release and restart after requests finish", run: runDeviceUpdate},
+		{words: "link updates", args: []string{"allow|deny"}, routes: []string{"GET /link", "PUT /link/updates"}, summary: "choose whether your current home may ask this computer to install signed pluxy releases and restart", run: runLinkUpdates},
 		{words: "device providers", aliases: []string{"devices providers"}, args: []string{"device"}, routes: []string{"GET /devices", "POST /devices/{id}/providers"},
 			summary: "ask a linked device, named by its name or ID, to install the providers it lacks now rather than when it next tries by itself",
 			run:     runDeviceProviders},
@@ -570,6 +574,7 @@ func runDeviceShow(x *invocation) error {
 		state = "online"
 	}
 	x.printf("%s (%s), %s, pluxy %s on %s\n", x.cell(d.Name), d.ID, state, dash(x.cell(d.Version)), dash(x.cell(osName(d.OS))))
+	printUpdatePermission(x, d.Update)
 	if d.LimitedTo != nil {
 		x.printf("%s\n", deviceGets(x, d))
 	}
@@ -937,6 +942,7 @@ func printLinkStatus(x *invocation, s management.LinkStatus) {
 	switch s.State {
 	case management.LinkLinked:
 		x.printf("linked to your home, %s (%s)\n", x.cell(s.Home.Name), s.Home.Address)
+		printUpdatePermission(x, s.Update)
 		line := "connection: " + s.Connection
 		if s.Since != nil {
 			line += " since " + s.Since.Local().Format(time.DateTime)

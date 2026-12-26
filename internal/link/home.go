@@ -412,6 +412,10 @@ func (h *Home) view(d storedDevice) management.Device {
 	v := management.Device{ID: d.ID, Name: d.Name, OS: d.OS, Version: d.Version, Match: d.Match, Code: d.Code, LinkedAt: d.LinkedAt,
 		LastSeen: d.LastSeen, Address: d.Address, LimitedTo: d.LimitedTo}
 	if c := h.conns[d.ID]; c != nil {
+		if c.update != nil {
+			u := *c.update
+			v.Update = &u
+		}
 		since, seen := c.since, c.seen()
 		v.Online, v.Since, v.LastSeen, v.HeldBack = true, &since, &seen, h.heldBack(c, d.LimitedTo)
 	}

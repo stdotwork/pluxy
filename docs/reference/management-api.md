@@ -382,6 +382,8 @@ Served by `link.go`, `move.go` and `network.go`. How the link works is in
 | Route | What it does |
 | --- | --- |
 | `GET /devices`; `PATCH`, `DELETE /devices/{id}`; `POST`, `DELETE /devices/linking`; `POST /devices/codes`; `DELETE /devices/codes/{id}`; `POST /devices/requests/{id}/approve`, `…/decline` | On a home: its devices, join codes and link requests. `name` in a patch renames the device, `limited_to` in a patch or an approval lists the only [accounts the device gets](../user/devices.md#choose-what-a-device-gets); `null` is all. In a new join code it applies to each computer that joins, and leaving it out keeps the choice made for a computer that was linked before |
+| `POST /devices/{id}/update` | Ask an online device to install the latest signed pluxy release. 202 means sent. Follow `update.state` and `version` in `GET /devices`. 409 if offline, unsupported, busy or not allowed |
+| `PUT /link/updates` | On a device, set `{"home_id":"…","allow":true}` for the current home. Defaults to false. Returns the link including `update.allowed` and `update.state` |
 | `POST /devices/{id}/providers` | On a home: ask a connected device to install the providers it lacks now. 202 with the device; `providers` in `GET /devices` says how it gets on |
 | `GET /devices/traffic` | What this core and each device sent in the last 24 hours, by tool, account and provider, hour by hour, and the requests running on each now |
 | `GET`, `POST`, `DELETE /link`; `DELETE /link/requests/{match}`; `GET /link/homes` | On a device: its link, one waiting link request by its match phrase, and homes the network shows |

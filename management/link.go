@@ -20,9 +20,22 @@ const (
 	LinkClosed = "closed"
 )
 
+type DeviceUpdate struct {
+	Allowed bool   `json:"allowed"`
+	State   string `json:"state"`
+	Latest  string `json:"latest,omitempty"`
+}
+
+type UpdatePermission struct {
+	HomeID string `json:"home_id"`
+	Allow  bool   `json:"allow"`
+}
+
 // Device is a core linked to this one, its home. Match is the phrase a person approved it by, and
 // empty for one that joined with a join code, whose ID is then Code.
 type Device struct {
+	Update *DeviceUpdate `json:"update,omitempty"`
+
 	ID       string     `json:"id"`
 	Name     string     `json:"name"`
 	OS       string     `json:"os,omitempty"`
@@ -431,6 +444,8 @@ const LinkAskerLeft = "asker_left"
 // LinkStatus is this core's link to a home. Home's address is the one last connected through.
 // Attempt is set only while State is LinkNone.
 type LinkStatus struct {
+	Update *DeviceUpdate `json:"update,omitempty"`
+
 	State      string       `json:"state"`
 	CoreID     string       `json:"core_id"`
 	Name       string       `json:"name"`
