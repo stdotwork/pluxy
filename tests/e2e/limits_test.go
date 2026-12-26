@@ -31,8 +31,8 @@ func TestUpstreamErrorDoesNotLeakCredential(t *testing.T) {
 		name, body string
 		status     int
 	}{
-		{"before reply", `{"model":"refused","stream":true,"messages":[{"role":"user","content":"hi"}]}`, http.StatusUnauthorized},
-		{"before reply, unstreamed", `{"model":"refused","messages":[{"role":"user","content":"hi"}]}`, http.StatusUnauthorized},
+		{"before reply", `{"model":"refused","stream":true,"messages":[{"role":"user","content":"hi"}]}`, http.StatusServiceUnavailable},
+		{"before reply, unstreamed", `{"model":"refused","messages":[{"role":"user","content":"hi"}]}`, http.StatusServiceUnavailable},
 		{"mid-stream", `{"model":"midway","stream":true,"messages":[{"role":"user","content":"hi"}]}`, http.StatusOK},
 	} {
 		t.Run(c.name, func(t *testing.T) {

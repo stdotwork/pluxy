@@ -170,24 +170,25 @@ func TestVerifyCodexHTTPErrorStatusesThroughProxy(t *testing.T) {
 		status int
 		body   string
 		retry  string
+		want   int
 	}{
 		{"401 expired token", http.StatusUnauthorized,
-			`{"error":{"message":"Your access token could not be refreshed because your refresh token was revoked.","type":"invalid_request_error","code":"token_expired"}}`, ""},
+			`{"error":{"message":"Your access token could not be refreshed because your refresh token was revoked.","type":"invalid_request_error","code":"token_expired"}}`, "", http.StatusServiceUnavailable},
 		{"404 unknown model", http.StatusNotFound,
-			`{"error":{"message":"The model gpt-5.5-codex does not exist or you do not have access to it.","type":"invalid_request_error","code":"model_not_found"}}`, ""},
+			`{"error":{"message":"The model gpt-5.5-codex does not exist or you do not have access to it.","type":"invalid_request_error","code":"model_not_found"}}`, "", http.StatusNotFound},
 		{"429 rate limited", http.StatusTooManyRequests,
-			`{"error":{"message":"Rate limit reached for gpt-5.5-codex. Please try again in 20s.","type":"rate_limit_error","code":"rate_limit_exceeded"}}`, "20"},
+			`{"error":{"message":"Rate limit reached for gpt-5.5-codex. Please try again in 20s.","type":"rate_limit_error","code":"rate_limit_exceeded"}}`, "20", http.StatusTooManyRequests},
 		{"502 gateway page", http.StatusBadGateway,
-			`<html><head><title>502 Bad Gateway</title></head><body><h1>502 Bad Gateway</h1></body></html>`, ""},
+			`<html><head><title>502 Bad Gateway</title></head><body><h1>502 Bad Gateway</h1></body></html>`, "", http.StatusBadGateway},
 		{"503 service unavailable", http.StatusServiceUnavailable,
-			`{"error":{"message":"Service Unavailable","type":"server_error","code":"server_error"}}`, ""},
+			`{"error":{"message":"Service Unavailable","type":"server_error","code":"server_error"}}`, "", http.StatusServiceUnavailable},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			up := newCodexErrorUpstream(t, &codexErrorUpstream{status: tc.status, body: tc.body, retry: tc.retry})
 			base := startCodexErrorCore(t, up.URL)
 			r := postCodexCLI(t, base)
-			checkCodexErrorReply(t, tc.name, r, tc.status)
+			checkCodexErrorReply(t, tc.name, r, tc.want)
 			up.mu.Lock()
 			hits, path, auth := up.hits, up.path, up.auth
 			up.mu.Unlock()
