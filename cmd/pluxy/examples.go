@@ -502,6 +502,9 @@ var commandExamples = map[string][]example{
 	"ext unpin": {
 		{"pluxy ext unpin acme/themes", "let a pinned package be offered updates again"},
 	},
+	"network setup": {
+		{"pluxy network setup", "set up access from a phone or another computer in the panel"},
+	},
 	"panel": {
 		{"pluxy panel", "open the web panel in your browser, already signed in"},
 		{"pluxy panel --print", "print the sign-in link in place of opening it; it works once, for a minute, on this computer"},
