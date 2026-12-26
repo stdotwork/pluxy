@@ -1,6 +1,7 @@
 package route
 
 import (
+	"cmp"
 	"slices"
 	"time"
 
@@ -22,6 +23,15 @@ type QuotaReading struct {
 type accountReading struct {
 	QuotaReading
 	routable bool
+	asked    time.Time
+	limits   map[string]time.Time
+}
+
+func (r *accountReading) limitAsked(id string) time.Time {
+	if at, ok := r.limits[id]; ok {
+		return at
+	}
+	return r.asked
 }
 
 func (s *State) routable(id string) (QuotaReading, bool) {
@@ -38,66 +48,95 @@ func (a *accountState) distrust() {
 	}
 }
 
-func (s *State) NoteQuota(id string, q *protocol.Quota, asked, at time.Time) {
-	if q == nil {
-		return
-	}
-	kept := *q
-	kept.Limits, kept.Resets = slices.Clone(q.Limits), cloneResets(q.Resets)
+func (s *State) NoteQuota(id string, q *protocol.Quota, asked, at time.Time) QuotaReading {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.keepReading(id, QuotaReading{At: at, Checked: at, Quota: &kept, Source: SourceCheck}, asked, at)
+	if q == nil {
+		r, _ := s.lastQuota(id)
+		return r
+	}
+	next := &accountReading{asked: asked, limits: map[string]time.Time{},
+		QuotaReading: QuotaReading{At: at, Checked: at, Source: SourceCheck, Quota: cloneQuota(q)}}
+	if prev := s.peek(id).reading; prev != nil && prev.Quota != nil && prev.asked.After(asked) {
+		next.asked = prev.asked
+		for _, l := range next.Quota.Limits {
+			next.limits[l.ID] = asked
+		}
+		for _, l := range prev.Quota.Limits {
+			if said := prev.limitAsked(l.ID); said.After(asked) {
+				next.Quota.Limits = withLimit(next.Quota.Limits, l)
+				next.limits[l.ID] = said
+				next.At, next.Source = prev.At, prev.Source
+			}
+		}
+	}
+	s.keepReading(id, next, asked, at)
+	return next.QuotaReading
 }
 
 func (s *State) NoteReplyQuota(id string, q *protocol.Quota, asked, at time.Time) (r QuotaReading, kept, changed bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	prev, had := s.lastQuota(id)
-	if had && prev.At.After(asked) {
-		return prev, false, false
+	prev := s.peek(id).reading
+	if prev == nil || prev.Quota == nil {
+		next := &accountReading{asked: asked, QuotaReading: QuotaReading{At: asked, Quota: cloneQuota(q), Source: SourceReply}}
+		s.keepReading(id, next, asked, at)
+		return next.QuotaReading, true, true
 	}
-	var merged protocol.Quota
-	if had {
-		merged = mergedQuota(prev.Quota, q)
-	} else {
-		merged = *q
-		merged.Limits, merged.Resets = slices.Clone(q.Limits), cloneResets(q.Resets)
+	newest := !prev.asked.After(asked)
+	next := &accountReading{asked: prev.asked, limits: map[string]time.Time{},
+		QuotaReading: QuotaReading{At: prev.At, Checked: prev.Checked, Source: SourceReply, Quota: cloneQuota(prev.Quota)}}
+	next.Quota.Raw = nil
+	for _, l := range prev.Quota.Limits {
+		next.limits[l.ID] = prev.limitAsked(l.ID)
 	}
-	r = QuotaReading{At: asked, Checked: prev.Checked, Quota: &merged, Source: SourceReply}
-	s.keepReading(id, r, asked, at)
-	return r, true, !had || !sameQuota(prev.Quota, &merged)
+	if newest {
+		next.asked = asked
+		next.Quota.Plan = cmp.Or(q.Plan, prev.Quota.Plan)
+		next.Quota.PlanTier = cmp.Or(q.PlanTier, prev.Quota.PlanTier)
+		next.Quota.PlanEndsAt = cmp.Or(q.PlanEndsAt, prev.Quota.PlanEndsAt)
+	}
+	taken := newest
+	for _, l := range q.Limits {
+		if said, ok := next.limits[l.ID]; ok && said.After(asked) {
+			continue
+		}
+		next.Quota.Limits = withLimit(next.Quota.Limits, l)
+		next.limits[l.ID], taken = asked, true
+	}
+	if !taken {
+		return prev.QuotaReading, false, false
+	}
+	if asked.After(next.At) {
+		next.At = asked
+	}
+	s.keepReading(id, next, asked, at)
+	return next.QuotaReading, true, !sameQuota(prev.Quota, next.Quota)
 }
 
-func (s *State) keepReading(id string, r QuotaReading, asked, now time.Time) {
+func (s *State) keepReading(id string, r *accountReading, asked, now time.Time) {
 	held := s.readingHolds(id, now)
 	defer s.signalHold(id, held, now)
 	a := s.account(id)
-	a.reading = &accountReading{QuotaReading: r, routable: true}
+	r.routable = true
+	a.reading = r
 	if a.ban == nil {
 		s.applyReading(id, r.Quota, asked, now)
 	}
 }
 
-func mergedQuota(prev, q *protocol.Quota) protocol.Quota {
-	out := *prev
-	out.Limits, out.Resets, out.Raw = slices.Clone(prev.Limits), cloneResets(prev.Resets), nil
-	if q.Plan != "" {
-		out.Plan = q.Plan
+func withLimit(limits []protocol.QuotaLimit, l protocol.QuotaLimit) []protocol.QuotaLimit {
+	if i := slices.IndexFunc(limits, func(o protocol.QuotaLimit) bool { return o.ID == l.ID }); i >= 0 {
+		limits[i] = l
+		return limits
 	}
-	if q.PlanTier != "" {
-		out.PlanTier = q.PlanTier
-	}
-	if q.PlanEndsAt != 0 {
-		out.PlanEndsAt = q.PlanEndsAt
-	}
-	for _, l := range q.Limits {
-		if i := slices.IndexFunc(out.Limits, func(o protocol.QuotaLimit) bool { return o.ID == l.ID }); i >= 0 {
-			out.Limits[i] = l
-		} else {
-			out.Limits = append(out.Limits, l)
-		}
-	}
-	return out
+	return append(limits, l)
+}
+
+func cloneQuota(q *protocol.Quota) *protocol.Quota {
+	out := *q
+	out.Limits, out.Resets = slices.Clone(q.Limits), cloneResets(q.Resets)
+	return &out
 }
 
 func cloneResets(resets []protocol.QuotaReset) []protocol.QuotaReset {
@@ -160,7 +199,7 @@ func (s *State) RestoreReadings(readings map[string]QuotaReading) {
 	defer s.mu.Unlock()
 	for id, r := range readings {
 		if a := s.account(id); a.reading == nil && r.Quota != nil {
-			a.reading = &accountReading{QuotaReading: r, routable: true}
+			a.reading = &accountReading{QuotaReading: r, routable: true, asked: r.At}
 		}
 	}
 }

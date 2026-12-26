@@ -82,15 +82,47 @@ func newDroppingServer(t *testing.T) *droppingServer {
 
 func (s *droppingServer) client(t *testing.T, conns int) *http.Client {
 	t.Helper()
+	base := s.transport(t)
+	base.DialContext = dialUpstream
+	c := &http.Client{Transport: Upstream(base)}
+	s.warm(t, c, context.Background(), conns)
+	return c
+}
+
+func (s *droppingServer) transport(t *testing.T) *http.Transport {
 	base := &http.Transport{MaxIdleConns: 100}
 	if s.TLS != nil {
 		base = s.Client().Transport.(*http.Transport).Clone()
 	}
 	t.Cleanup(base.CloseIdleConnections)
+	return base
+}
+
+func (s *droppingServer) clientOnDeadConns(t *testing.T, conns int, ctx context.Context) *http.Client {
+	t.Helper()
+	base := s.transport(t)
+	var mu sync.Mutex
+	var made []*dyingConn
+	base.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+		mu.Lock()
+		defer mu.Unlock()
+		if err != nil || len(made) == conns {
+			return conn, err
+		}
+		dying := &dyingConn{Conn: conn, err: errConnReset}
+		made = append(made, dying)
+		return unreachedConn(dying), nil
+	}
 	c := &http.Client{Transport: Upstream(base)}
-	s.warm(t, c, context.Background(), conns)
+	s.warm(t, c, ctx, conns)
+	for _, dying := range made {
+		dying.dead.Store(true)
+	}
 	return c
 }
+
+var errConnReset = &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ECONNRESET)}
 
 func (s *droppingServer) warm(t *testing.T, c *http.Client, ctx context.Context, conns int) {
 	t.Helper()
@@ -154,12 +186,12 @@ func TestModelRequestOnADroppedConnectionIsSentOnceMore(t *testing.T) {
 						s.Start()
 					}
 					body := strings.Repeat("x", size)
-					got, err := send(opCtx(protocol.OpGenerate, ""), s.client(t, idle), s.URL, body)
+					got, err := send(opCtx(protocol.OpGenerate, ""), s.clientOnDeadConns(t, idle, t.Context()), s.URL, body)
 					if err != nil || got != "answered" {
 						t.Fatalf("reply %q, error %v; want it answered on a new connection", got, err)
 					}
-					if s.sent() != 2 || len(s.bodies) != 1 || s.bodies[0] != body {
-						t.Errorf("the server got the request %d times and answered %d; want 2 sends, the second with the whole body", s.sent(), len(s.bodies))
+					if s.sent() != 1 || s.bodies[0] != body {
+						t.Errorf("the server got the request %d times; want the second send alone, with the whole body", s.sent())
 					}
 				})
 			}
@@ -172,27 +204,27 @@ func TestWhichCallsAreSentOnceMore(t *testing.T) {
 		op, format string
 		want       int
 	}{
-		{protocol.OpGenerate, llm.FormatOpenAIChat, 2},
-		{protocol.OpCountTokens, "", 2},
-		{protocol.TypeSessionTurn, "", 2},
-		{protocol.OpEndpoint, llm.FormatOpenAIResponsesCompact, 2},
-		{protocol.OpEndpoint, llm.FormatOpenAIEmbeddings, 2},
-		{protocol.OpEndpoint, "openai.images.generations", 1},
-		{protocol.OpEndpoint, "xai.videos.generations", 1},
-		{protocol.OpEndpoint, "openai.rest", 1},
-		{protocol.OpEndpoint, "gemini.rest", 1},
-		{protocol.OpEndpoint, "gemini.interactions", 1},
-		{protocol.OpLogin, "", 1},
-		{protocol.OpRefresh, "", 1},
-		{protocol.OpUseReset, "", 1},
-		{"", "", 1},
+		{protocol.OpGenerate, llm.FormatOpenAIChat, 1},
+		{protocol.OpCountTokens, "", 1},
+		{protocol.TypeSessionTurn, "", 1},
+		{protocol.OpEndpoint, llm.FormatOpenAIResponsesCompact, 1},
+		{protocol.OpEndpoint, llm.FormatOpenAIEmbeddings, 1},
+		{protocol.OpEndpoint, "openai.images.generations", 0},
+		{protocol.OpEndpoint, "xai.videos.generations", 0},
+		{protocol.OpEndpoint, "openai.rest", 0},
+		{protocol.OpEndpoint, "gemini.rest", 0},
+		{protocol.OpEndpoint, "gemini.interactions", 0},
+		{protocol.OpLogin, "", 0},
+		{protocol.OpRefresh, "", 0},
+		{protocol.OpUseReset, "", 0},
+		{"", "", 0},
 	} {
 		t.Run(c.op+" "+c.format, func(t *testing.T) {
 			s := newDroppingServer(t)
 			s.Start()
-			_, err := send(opCtx(c.op, c.format), s.client(t, 1), s.URL, "{}")
-			if s.sent() != c.want || (err == nil) != (c.want == 2) {
-				t.Errorf("sent %d times, error %v; want %d sends", s.sent(), err, c.want)
+			_, err := send(opCtx(c.op, c.format), s.clientOnDeadConns(t, 1, t.Context()), s.URL, "{}")
+			if s.sent() != c.want || (err == nil) != (c.want == 1) {
+				t.Errorf("%d sends reached the server, error %v; want %d", s.sent(), err, c.want)
 			}
 		})
 	}
@@ -220,8 +252,8 @@ func TestRequestThatMustNotBeSentAgainIsNot(t *testing.T) {
 		s := newDroppingServer(t)
 		s.Start()
 		req, _ := http.NewRequestWithContext(opCtx(protocol.OpGenerate, ""), http.MethodPost, s.URL, io.MultiReader(strings.NewReader("{}")))
-		if _, err := do(s.client(t, 1), req); err == nil || s.sent() != 1 {
-			t.Errorf("error %v, %d sends; want one failed send", err, s.sent())
+		if _, err := do(s.clientOnDeadConns(t, 1, t.Context()), req); err == nil || s.sent() != 0 {
+			t.Errorf("error %v, %d sends; want none to reach the server", err, s.sent())
 		}
 	})
 	t.Run("after a reply byte", func(t *testing.T) {
@@ -313,15 +345,39 @@ func TestRequestWhoseOwnBodyFailsIsNotSentAgain(t *testing.T) {
 	}
 }
 
-func TestModelRequestOnAConnectionClosedWithoutAReplyIsSentOnceMore(t *testing.T) {
-	s := newDroppingServer(t)
-	s.drop = func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
+func TestRequestTheServerMayHaveRunIsNotSentAgain(t *testing.T) {
+	closed := func(w http.ResponseWriter, _ *http.Request) {
 		c, _, _ := http.NewResponseController(w).Hijack()
 		c.Close()
 	}
+	for name, end := range map[string]func(http.ResponseWriter, *http.Request){"closed": closed, "reset": reset} {
+		for _, tls := range []bool{false, true} {
+			for size, body := range map[string]string{"short": "{}", "long": strings.Repeat("x", 4<<20)} {
+				t.Run(fmt.Sprintf("%s after a %s body, TLS %v", name, size, tls), func(t *testing.T) {
+					s := newDroppingServer(t)
+					s.drop = func(w http.ResponseWriter, r *http.Request) {
+						_, _ = io.Copy(io.Discard, r.Body)
+						end(w, r)
+					}
+					if tls {
+						s.StartTLS()
+					} else {
+						s.Start()
+					}
+					if _, err := send(opCtx(protocol.OpGenerate, ""), s.client(t, 1), s.URL, body); err == nil || Retryable(err) || s.sent() != 1 {
+						t.Errorf("error %v, %d sends; want one failed send that is not retryable", err, s.sent())
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestBodyCutShortOnAnIdleConnectionIsSentOnceMore(t *testing.T) {
+	s := newDroppingServer(t)
 	s.Start()
-	if got, err := send(opCtx(protocol.OpGenerate, ""), s.client(t, 1), s.URL, "{}"); err != nil || got != "answered" || s.sent() != 2 {
+	body := strings.Repeat("x", 64<<20)
+	if got, err := send(opCtx(protocol.OpGenerate, ""), s.client(t, 1), s.URL, body); err != nil || got != "answered" || s.sent() != 2 {
 		t.Errorf("reply %q, error %v, %d sends; want it answered by the second", got, err, s.sent())
 	}
 }
@@ -388,6 +444,7 @@ func startH2FrameServer(t *testing.T, second func(stream uint32) []byte) (*http.
 	}()
 	base := certs.Client().Transport.(*http.Transport).Clone()
 	base.ForceAttemptHTTP2 = true
+	base.DialContext = dialUpstream
 	t.Cleanup(base.CloseIdleConnections)
 	return &http.Client{Transport: Upstream(base), Timeout: 10 * time.Second}, "https://" + l.Addr().String(), &requests
 }
@@ -405,9 +462,9 @@ func TestHTTP2ConnectionTheServerEnded(t *testing.T) {
 		{"GOAWAY that covers the request", func(s uint32) []byte { return last(s, 0) }, 2},
 		{"GOAWAY with an error that covers the request", func(s uint32) []byte { return last(s, enhanceYourCalm) }, 2},
 		{"GOAWAY from before the request", func(s uint32) []byte { return last(s-2, 0) }, 3},
-		{"no GOAWAY", func(uint32) []byte { return nil }, 3},
+		{"no GOAWAY", func(uint32) []byte { return nil }, 2},
 		{"a frame that breaks the protocol", func(uint32) []byte { return h2Frame(protocolViolation, 0, 0, 1) }, 2},
-		{"a frame that is too large", func(uint32) []byte { return []byte{0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 1} }, 3},
+		{"a frame that is too large", func(uint32) []byte { return []byte{0xff, 0xff, 0xff, 0, 0, 0, 0, 0, 1} }, 2},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			client, url, requests := startH2FrameServer(t, c.second)
@@ -426,71 +483,47 @@ func TestHTTP2ConnectionTheServerEnded(t *testing.T) {
 
 func TestRequestsWaitingOnABusyConnectionAreNotSentAgain(t *testing.T) {
 	const waiting = 30
-	for _, c := range []struct {
-		name  string
-		after time.Duration
-		sends int
-	}{
-		{"reset at once", 0, waiting + 1},
-		{"reset while the server works", staleShowsWithin + 500*time.Millisecond, waiting},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			s := newDroppingServer(t)
-			arrived := make(chan struct{}, waiting)
-			s.drop = func(_ http.ResponseWriter, r *http.Request) {
-				_, _ = io.Copy(io.Discard, r.Body)
-				arrived <- struct{}{}
-				<-r.Context().Done()
-			}
-			s.EnableHTTP2 = true
-			s.StartTLS()
-			base := s.Client().Transport.(*http.Transport).Clone()
-			base.ForceAttemptHTTP2 = true
-			first := &dyingConn{err: &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ECONNRESET)}}
-			base.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-				conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
-				if err != nil || first.Conn != nil {
-					return conn, err
-				}
-				first.Conn = conn
-				return first, nil
-			}
-			t.Cleanup(base.CloseIdleConnections)
-			client := &http.Client{Transport: Upstream(base), Timeout: 10 * time.Second}
-			s.warm(t, client, context.Background(), 1)
-			errs := make(chan error, waiting)
-			for range waiting {
-				go func() {
-					_, err := send(opCtx(protocol.OpGenerate, ""), client, s.URL, "{}")
-					errs <- err
-				}()
-				<-arrived
-			}
-			time.Sleep(c.after)
-			first.dead.Store(true)
-			_ = first.SetReadDeadline(time.Unix(1, 0))
-			failed := 0
-			for range waiting {
-				if <-errs != nil {
-					failed++
-				}
-			}
-			if want := 2*waiting - c.sends; failed != want || s.sent() != c.sends {
-				t.Errorf("%d requests failed, %d sends; want %d and %d", failed, s.sent(), want, c.sends)
-			}
-		})
-	}
-}
-
-func TestLateResetIsNotSentAgain(t *testing.T) {
 	s := newDroppingServer(t)
-	s.drop = func(w http.ResponseWriter, r *http.Request) {
-		time.Sleep(3 * time.Second)
-		reset(w, r)
+	arrived := make(chan struct{}, waiting)
+	s.drop = func(_ http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		arrived <- struct{}{}
+		<-r.Context().Done()
 	}
-	s.Start()
-	if _, err := send(opCtx(protocol.OpGenerate, ""), s.client(t, 1), s.URL, "{}"); err == nil || s.sent() != 1 {
-		t.Errorf("error %v, %d sends; want one failed send", err, s.sent())
+	s.EnableHTTP2 = true
+	s.StartTLS()
+	base := s.Client().Transport.(*http.Transport).Clone()
+	base.ForceAttemptHTTP2 = true
+	first := &dyingConn{err: &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ECONNRESET)}}
+	base.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+		if err != nil || first.Conn != nil {
+			return conn, err
+		}
+		first.Conn = conn
+		return first, nil
+	}
+	t.Cleanup(base.CloseIdleConnections)
+	client := &http.Client{Transport: Upstream(base), Timeout: 10 * time.Second}
+	s.warm(t, client, context.Background(), 1)
+	errs := make(chan error, waiting)
+	for range waiting {
+		go func() {
+			_, err := send(opCtx(protocol.OpGenerate, ""), client, s.URL, "{}")
+			errs <- err
+		}()
+		<-arrived
+	}
+	first.dead.Store(true)
+	_ = first.SetReadDeadline(time.Unix(1, 0))
+	failed := 0
+	for range waiting {
+		if <-errs != nil {
+			failed++
+		}
+	}
+	if failed != waiting || s.sent() != waiting {
+		t.Errorf("%d requests failed, %d sends; want %d of each", failed, s.sent(), waiting)
 	}
 }
 
@@ -500,21 +533,20 @@ func TestTimeoutOfTheSecondSendIsNotRetryable(t *testing.T) {
 		"no headers": func(http.ResponseWriter) {},
 		"no body":    func(w http.ResponseWriter) { w.(http.Flusher).Flush() },
 	} {
-		for resent, idle := range map[bool]int{true: 1, false: 0} {
+		for _, resent := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%s, sent again %v", name, resent), func(t *testing.T) {
 				s := newDroppingServer(t)
 				s.dropNew = true
 				s.drop = func(w http.ResponseWriter, r *http.Request) {
-					if resent && s.sent() == 1 {
-						reset(w, r)
-						return
-					}
 					_, _ = io.Copy(io.Discard, r.Body)
 					answer(w)
 					<-r.Context().Done()
 				}
 				s.Start()
-				c := s.client(t, idle)
+				c := s.client(t, 0)
+				if resent {
+					c = s.clientOnDeadConns(t, 1, t.Context())
+				}
 				ctx := context.WithValue(context.Background(), timeoutRecordKey{}, &timeoutRecord{})
 				ctx = context.WithValue(ctx, upstreamInfoKey{}, Info{Operation: protocol.OpGenerate, Stream: true,
 					Timeouts: &protocol.Timeouts{HeaderMS: msPtr(200), IdleMS: msPtr(200)}})
@@ -528,14 +560,17 @@ func TestTimeoutOfTheSecondSendIsNotRetryable(t *testing.T) {
 	}
 }
 
-func TestTimeoutWhileTheSecondSendConnectsIsNotRetryable(t *testing.T) {
+func TestTimeoutWhileTheSecondSendConnectsIsRetryable(t *testing.T) {
 	captureTimeoutLogs(t)
 	s := newDroppingServer(t)
 	s.Start()
+	first := &dyingConn{err: errConnReset}
 	var dials atomic.Int32
 	base := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if dials.Add(1) == 1 {
-			return (&net.Dialer{}).DialContext(ctx, network, addr)
+			conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+			first.Conn = conn
+			return unreachedConn(first), err
 		}
 		<-ctx.Done()
 		return nil, ctx.Err()
@@ -543,49 +578,14 @@ func TestTimeoutWhileTheSecondSendConnectsIsNotRetryable(t *testing.T) {
 	t.Cleanup(base.CloseIdleConnections)
 	client := &http.Client{Transport: Upstream(base)}
 	s.warm(t, client, context.Background(), 1)
+	first.dead.Store(true)
 	ctx := context.WithValue(context.Background(), timeoutRecordKey{}, &timeoutRecord{})
 	ctx = context.WithValue(ctx, upstreamInfoKey{}, Info{Operation: protocol.OpGenerate, Stream: true,
 		Timeouts: &protocol.Timeouts{HeaderMS: msPtr(200)}})
 	_, err := send(ctx, client, s.URL, "{}")
 	e := retrySafeTimeout(ctx, &llm.Error{Code: llm.CodeUnavailable, Retryable: Retryable(err)})
-	if err == nil || e.Retryable || s.sent() != 1 || dials.Load() != 2 {
+	if err == nil || !e.Retryable || s.sent() != 0 || dials.Load() != 2 {
 		t.Errorf("error %v, retryable %v after %d sends and %d dials", err, e.Retryable, s.sent(), dials.Load())
-	}
-}
-
-func TestLateSilenceIsNotSentAgain(t *testing.T) {
-	limit := silenceShowsWithin
-	silenceShowsWithin = 100 * time.Millisecond
-	t.Cleanup(func() { silenceShowsWithin = limit })
-	s := newDroppingServer(t)
-	arrived := make(chan struct{})
-	s.drop = func(_ http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
-		close(arrived)
-		<-r.Context().Done()
-	}
-	s.Start()
-	base := &http.Transport{}
-	first := &dyingConn{err: &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ETIMEDOUT)}}
-	base.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
-		conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
-		if err != nil || first.Conn != nil {
-			return conn, err
-		}
-		first.Conn = conn
-		return first, nil
-	}
-	t.Cleanup(base.CloseIdleConnections)
-	client := &http.Client{Transport: Upstream(base), Timeout: 10 * time.Second}
-	s.warm(t, client, context.Background(), 1)
-	go func() {
-		<-arrived
-		time.Sleep(2 * silenceShowsWithin)
-		first.dead.Store(true)
-		_ = first.SetReadDeadline(time.Unix(1, 0))
-	}()
-	if _, err := send(opCtx(protocol.OpGenerate, ""), client, s.URL, "{}"); err == nil || s.sent() != 1 {
-		t.Errorf("error %v, %d sends; want one failed send", err, s.sent())
 	}
 }
 
@@ -631,10 +631,13 @@ func TestSecondSendGivesUpWithoutAConnection(t *testing.T) {
 			s := newDroppingServer(t)
 			s.StartTLS()
 			base := s.Client().Transport.(*http.Transport).Clone()
+			first := &dyingConn{err: errConnReset}
 			var dials atomic.Int32
 			base.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 				if dials.Add(1) == 1 {
-					return (&net.Dialer{}).DialContext(ctx, network, addr)
+					conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+					first.Conn = conn
+					return unreachedConn(first), err
 				}
 				return c.dial(ctx, addr)
 			}
@@ -647,10 +650,11 @@ func TestSecondSendGivesUpWithoutAConnection(t *testing.T) {
 			ctx := context.WithValue(context.Background(), upstreamInfoKey{}, info)
 			client := &http.Client{Transport: Upstream(base)}
 			s.warm(t, client, ctx, 1)
+			first.dead.Store(true)
 			start := time.Now()
 			_, err := send(ctx, client, s.URL, "{}")
-			if took := time.Since(start); err == nil || Retryable(err) || errors.Is(err, context.Canceled) || took > c.within || s.sent() != 1 || dials.Load() != 2 {
-				t.Errorf("error %v after %v, %d sends, %d dials; want an error that is not retryable within %v", err, took, s.sent(), dials.Load(), c.within)
+			if took := time.Since(start); err == nil || !Retryable(err) || errors.Is(err, context.Canceled) || took > c.within || s.sent() != 0 || dials.Load() != 2 {
+				t.Errorf("error %v after %v, %d sends, %d dials; want a retryable error within %v", err, took, s.sent(), dials.Load(), c.within)
 			}
 		})
 	}
@@ -662,23 +666,29 @@ func TestSecondSendWaitsForASlowHandshakeAndReply(t *testing.T) {
 	s.StartTLS()
 	answer := s.Config.Handler
 	s.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/warm" && s.sent() == 1 {
+		if r.URL.Path != "/warm" {
 			time.Sleep(900 * time.Millisecond)
 		}
 		answer.ServeHTTP(w, r)
 	})
 	base := s.Client().Transport.(*http.Transport).Clone()
+	first := &dyingConn{err: errConnReset}
 	var dials atomic.Int32
 	base.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		c, err := (&net.Dialer{}).DialContext(ctx, network, addr)
-		if err != nil || dials.Add(1) == 1 {
-			return c, err
+		if err != nil {
+			return nil, err
+		}
+		if dials.Add(1) == 1 {
+			first.Conn = c
+			return unreachedConn(first), nil
 		}
 		return &slowConn{c, 400 * time.Millisecond}, nil
 	}
 	t.Cleanup(base.CloseIdleConnections)
 	client := &http.Client{Transport: Upstream(base)}
 	s.warm(t, client, context.Background(), 1)
+	first.dead.Store(true)
 	if got, err := send(opCtx(protocol.OpGenerate, ""), client, s.URL, "{}"); err != nil || got != "answered" {
 		t.Errorf("reply %q, error %v; want the second send to be answered", got, err)
 	}
@@ -687,6 +697,7 @@ func TestSecondSendWaitsForASlowHandshakeAndReply(t *testing.T) {
 type dyingConn struct {
 	net.Conn
 	dead     atomic.Bool
+	lost     atomic.Bool
 	err      error
 	dieAfter time.Duration
 }
@@ -695,6 +706,7 @@ func (c *dyingConn) Write(p []byte) (int, error) {
 	if !c.dead.Load() {
 		return c.Conn.Write(p)
 	}
+	c.lost.Store(true)
 	if c.err != nil {
 		_ = c.SetReadDeadline(time.Now().Add(c.dieAfter))
 	}
@@ -730,7 +742,7 @@ func TestModelRequestOnADeadConnectionIsSentOnceMore(t *testing.T) {
 			s.StartTLS()
 			base := s.Client().Transport.(*http.Transport).Clone()
 			base.ForceAttemptHTTP2 = c.http2
-			base.HTTP2 = &http.HTTP2Config{SendPingTimeout: staleShowsWithin, PingTimeout: 200 * time.Millisecond}
+			base.HTTP2 = &http.HTTP2Config{SendPingTimeout: 2 * time.Second, PingTimeout: 200 * time.Millisecond}
 			first := &dyingConn{err: c.err}
 			var dials atomic.Int32
 			base.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -739,7 +751,7 @@ func TestModelRequestOnADeadConnectionIsSentOnceMore(t *testing.T) {
 					return conn, err
 				}
 				first.Conn = conn
-				return first, nil
+				return unreachedConn(first), nil
 			}
 			t.Cleanup(base.CloseIdleConnections)
 			client := &http.Client{Transport: Upstream(base), Timeout: 10 * time.Second}
@@ -755,10 +767,19 @@ func TestModelRequestOnADeadConnectionIsSentOnceMore(t *testing.T) {
 
 type ackCountingConn struct {
 	*dyingConn
-	acked ackedBytes
+	alive, atDeath ackedBytes
 }
 
-func (c ackCountingConn) ackedBytes() ackedBytes { return c.acked }
+func (c ackCountingConn) ackedBytes() ackedBytes {
+	if c.lost.Load() {
+		return c.atDeath
+	}
+	return c.alive
+}
+
+func unreachedConn(c *dyingConn) net.Conn {
+	return ackCountingConn{c, ackedBytes{known: true}, ackedBytes{known: true}}
+}
 
 func TestUnacknowledgedRequestIsSentOnceMoreOnlyWhenNoByteWasAcknowledged(t *testing.T) {
 	taken, later, unknown := ackedBytes{count: 7, known: true}, ackedBytes{count: 8, known: true}, ackedBytes{}
@@ -780,7 +801,7 @@ func TestUnacknowledgedRequestIsSentOnceMoreOnlyWhenNoByteWasAcknowledged(t *tes
 			s.StartTLS()
 			base := s.Client().Transport.(*http.Transport).Clone()
 			base.ForceAttemptHTTP2 = c.http2
-			first := &dyingConn{err: &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", unackedSocketError{syscall.ETIMEDOUT, c.dead})}, dieAfter: 100 * time.Millisecond}
+			first := &dyingConn{err: &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ETIMEDOUT)}, dieAfter: 100 * time.Millisecond}
 			var dials atomic.Int32
 			base.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
 				conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
@@ -788,7 +809,7 @@ func TestUnacknowledgedRequestIsSentOnceMoreOnlyWhenNoByteWasAcknowledged(t *tes
 					return conn, err
 				}
 				first.Conn = conn
-				return ackCountingConn{first, taken}, nil
+				return ackCountingConn{first, taken, c.dead}, nil
 			}
 			t.Cleanup(base.CloseIdleConnections)
 			client := &http.Client{Transport: Upstream(base), Timeout: 10 * time.Second}
@@ -811,7 +832,7 @@ type transportFunc func(*http.Request) (*http.Response, error)
 func (f transportFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 func TestUnacknowledgedHandshakeIsNotSentAgain(t *testing.T) {
-	failed := &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", unackedSocketError{syscall.ETIMEDOUT, ackedBytes{known: true}})}
+	failed := &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ETIMEDOUT)}
 	for name, earlier := range map[string]bool{"no connection": false, "after an earlier connection": true} {
 		t.Run(name, func(t *testing.T) {
 			next := transportFunc(func(req *http.Request) (*http.Response, error) {
@@ -821,7 +842,7 @@ func TestUnacknowledgedHandshakeIsNotSentAgain(t *testing.T) {
 					defer near.Close()
 					defer far.Close()
 					trace.GetConn("upstream.test:443")
-					trace.GotConn(httptrace.GotConnInfo{Conn: ackCountingConn{&dyingConn{Conn: near}, ackedBytes{known: true}}})
+					trace.GotConn(httptrace.GotConnInfo{Conn: unreachedConn(&dyingConn{Conn: near})})
 				}
 				trace.GetConn("upstream.test:443")
 				return nil, failed
@@ -850,7 +871,6 @@ func TestResendAfterMissingAcknowledgementsHasItsOwnHeaderLimit(t *testing.T) {
 		}
 		answer.ServeHTTP(w, r)
 	})
-	acked := ackedBytes{known: true}
 	first := &dyingConn{}
 	var dials atomic.Int32
 	base := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -859,12 +879,12 @@ func TestResendAfterMissingAcknowledgementsHasItsOwnHeaderLimit(t *testing.T) {
 			return conn, err
 		}
 		first.Conn = conn
-		return ackCountingConn{first, acked}, nil
+		return unreachedConn(first), nil
 	}}
 	t.Cleanup(base.CloseIdleConnections)
 	client := &http.Client{Transport: Upstream(base)}
 	s.warm(t, client, context.Background(), 1)
-	first.err = &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", unackedSocketError{syscall.ETIMEDOUT, acked})}
+	first.err = &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ETIMEDOUT)}
 	first.dieAfter = limit * 2 / 3
 	first.dead.Store(true)
 	ctx, _ := withUpstreamInfo(context.Background(), protocol.Call{Op: protocol.OpGenerate, Request: &llm.Request{Stream: true},
@@ -904,8 +924,7 @@ func TestTimeoutThatMeetsTheSecondConnectionIsNotRetryable(t *testing.T) {
 		<-r.Context().Done()
 	}
 	s.Start()
-	acked := ackedBytes{known: true}
-	first := &dyingConn{err: &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", unackedSocketError{syscall.ETIMEDOUT, acked})}}
+	first := &dyingConn{err: &net.OpError{Op: "read", Net: "tcp", Err: os.NewSyscallError("read", syscall.ETIMEDOUT)}}
 	base := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if first.Conn != nil {
 			<-log.fired
@@ -913,7 +932,7 @@ func TestTimeoutThatMeetsTheSecondConnectionIsNotRetryable(t *testing.T) {
 		}
 		conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
 		first.Conn = conn
-		return ackCountingConn{first, acked}, err
+		return unreachedConn(first), err
 	}}
 	t.Cleanup(base.CloseIdleConnections)
 	client := &http.Client{Transport: Upstream(base)}
@@ -925,37 +944,6 @@ func TestTimeoutThatMeetsTheSecondConnectionIsNotRetryable(t *testing.T) {
 	e := retrySafeTimeout(ctx, &llm.Error{Code: llm.CodeUnavailable, Retryable: Retryable(err)})
 	if err == nil || e.Retryable || s.sent() != 1 {
 		t.Errorf("error %v, retryable %v after the second send reached the server %d times", err, e.Retryable, s.sent())
-	}
-}
-
-func TestBothSendsShareOneHeaderLimit(t *testing.T) {
-	logs := captureTimeoutLogs(t)
-	s := newDroppingServer(t)
-	s.dropNew = true
-	const limit = 600 * time.Millisecond
-	first := true
-	s.drop = func(w http.ResponseWriter, r *http.Request) {
-		if first {
-			first = false
-			time.Sleep(limit / 2)
-			reset(w, r)
-			return
-		}
-		_, _ = io.Copy(io.Discard, r.Body)
-		<-r.Context().Done()
-	}
-	s.Start()
-	c := s.client(t, 1)
-	ctx := context.WithValue(context.Background(), timeoutRecordKey{}, &timeoutRecord{})
-	ctx = context.WithValue(ctx, upstreamInfoKey{}, Info{Operation: protocol.OpGenerate, Stream: true,
-		Timeouts: &protocol.Timeouts{HeaderMS: msPtr(limit.Milliseconds())}})
-	start := time.Now()
-	_, err := send(ctx, c, s.URL, "{}")
-	if took := time.Since(start); err == nil || Retryable(err) || s.sent() != 2 || took < limit || took >= limit*3/2 {
-		t.Errorf("error %v after %v and %d sends; want both sends cut together after %v", err, took, s.sent(), limit)
-	}
-	if n := strings.Count(logs.String(), "header limit"); n != 1 {
-		t.Errorf("%d timeouts logged, want 1: %s", n, logs)
 	}
 }
 
@@ -972,7 +960,7 @@ func TestErrorAfterTwoSendsIsNeverRetryable(t *testing.T) {
 			return conn, err
 		}
 		first.Conn = conn
-		return first, nil
+		return unreachedConn(first), nil
 	}
 	t.Cleanup(base.CloseIdleConnections)
 	client := &http.Client{Transport: Upstream(base)}
@@ -992,10 +980,9 @@ func TestSecondSendGoesThroughTheProxyWithTheSameHeaders(t *testing.T) {
 	scheme, addr, proxyConns := startHTTPProxy(t, "pw")
 	s := newDroppingServer(t)
 	s.StartTLS()
-	c := s.client(t, 0)
 	ctx := context.WithValue(context.Background(), upstreamInfoKey{}, Info{Operation: protocol.OpGenerate,
 		ProxyURL: scheme + "://alice:pw@" + addr, Headers: map[string]string{"X-Account": "a"}})
-	s.warm(t, c, ctx, 1)
+	c := s.clientOnDeadConns(t, 1, ctx)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, s.URL, strings.NewReader("{}"))
 	req.Header.Set("Idempotency-Key", "own")
 	if got, err := do(c, req); err != nil || got != "answered" {
@@ -1019,7 +1006,7 @@ func TestCaptureShowsTheSendThatWasAnswered(t *testing.T) {
 	sink := &aliveSink{}
 	sink.set(out)
 	ctx := context.WithValue(context.Background(), upstreamInfoKey{}, Info{Operation: protocol.OpGenerate, capture: log})
-	if _, err := send(withAlive(ctx, sink), s.client(t, 1), s.URL, "the body"); err != nil {
+	if _, err := send(withAlive(ctx, sink), s.clientOnDeadConns(t, 1, t.Context()), s.URL, "the body"); err != nil {
 		t.Fatal(err)
 	}
 	d := log.take()

@@ -86,16 +86,13 @@ the scope of the error they return (`sdk/statuserror.go`):
 - A 200 stream whose first event is an error is handled as the same HTTP status would be.
   `sdk.RelayStream` and the Codex extension hold a stream's start and keep-alive events until the
   first content, so such an error comes first and the client sees nothing twice.
-- A model request that took a dead idle connection is sent once more by the SDK, inside one attempt
-  ([Dropped connections](../reference/protocol.md#dropped-connections)). When that fails too, it is
-  not safe to retry. A model pool still moves to its next member, so each member can add a second
-  send.
-- A model request of which the upstream acknowledged nothing, because the path under a warm
-  connection had died, is also sent once more on the same account, so the conversation keeps its
-  prompt cache and the account is not rested. When that send cannot connect either, the request may
-  move on. Once it has connected, a failure without an answer does not move the request to another
-  account, since the upstream may have run the first send when only its replies were lost. An answer
-  such as a 429 or 503 still does, and a model pool still goes to its next member.
+- A model request whose connection failed is sent once more by the SDK, inside one attempt and on the
+  same account, only when the upstream cannot have run the first send
+  ([Dropped connections](../reference/protocol.md#dropped-connections)). So after a change of network
+  the conversation keeps its prompt cache and the account is not rested. When that send cannot
+  connect either, the request may move on. Once it has connected, a failure without an answer does
+  not move the request to another account. An answer such as a 429 or 503 still does, and a model
+  pool still goes to its next member.
 - Any other 5xx is not retried, because the upstream may have run the request and billed for it.
 - A 401 on a sign-in account first renews the credential and retries once.
 - A prompt over the model's context window fails that request alone and blocks nothing.

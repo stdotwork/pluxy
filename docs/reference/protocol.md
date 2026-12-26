@@ -283,28 +283,27 @@ to `total_ms`. A `header_ms` the user set, on the account or for all, is always 
 
 ### Dropped connections
 
-The Go SDK sends a model request once more, on a new connection, when the idle upstream connection
-it took turns out to be dead: reset or closed within 2 seconds, or silent (an HTTP/2 ping or TCP
-that times out) within 45, and in both cases before any reply byte.
+The Go SDK sends a model request once more, on a new connection, when its connection failed before
+any reply byte and the upstream cannot have run the first send.
 
-- **The upstream may run, and bill, the request twice.** Having seen no reply byte does not prove
-  that it did not run the first send. So once that send failed, no connection error or timeout of
-  the request is reported `retryable`. An answer to the second send, such as a 429, is reported as
-  usual.
+- **What shows that it cannot have run.** On Linux, the upstream acknowledged no byte sent since the
+  request took the connection (`sdk.NewClient`), as after a change of network, or when the server had
+  closed an idle connection. On every system, an idle connection failed before the whole body had
+  been handed over to send.
+- **Without that evidence it is not sent again.** The request fails and is not `retryable`: the
+  upstream may have run it, and billed it. macOS and Windows do not say what was acknowledged, so a
+  short request on a connection that died while idle fails there.
+- **One doubt is left**: an upstream that received the request while every acknowledgement of it was
+  lost. So once the second send has a connection, no connection error or timeout of the request is
+  reported `retryable`. An answer to it, such as a 429, is reported as usual.
 - **It covers calls that only ask a model something**: `generate`, `count_tokens`, session turns,
   and `endpoint` calls that compact, count input tokens or embed. Calls that create something
   upstream, other operations and requests sent through `sdk.TrackSend` are never sent again.
-- **An answer from the server is not a dropped connection**: a reset HTTP/2 stream or a GOAWAY that
-  covers the request is not sent again. The SDK cannot see one that is followed by silence, or that
-  is lost because the server refused a large body early.
-- **On Linux the SDK also sends a request once more when the upstream acknowledged no byte of it**
-  (`sdk.NewClient`), as after a change of network, whether or not the connection was idle. It can
-  tell only for data sent after about 2 quiet seconds on the connection; otherwise only the rule at
-  the top of this section applies. The upstream may have run it all the same, when only its replies
-  were lost. Such a failure is `retryable` only until the second send has a connection.
-- The second send has 5 seconds to connect and 10 more for the TLS handshake. It shares the call's
-  `timeouts`, except that after missing acknowledgements `header_ms` starts anew once the second
-  send has a connection. Upstream capture shows the two as one exchange.
+- **An answer from the server is not a dropped connection**: a reset HTTP/2 stream is not sent
+  again.
+- The second send has 5 seconds to connect and 10 more for the TLS handshake. When it gets no
+  connection the failure is `retryable`. It shares the call's `timeouts`, except that `header_ms`
+  starts anew once it has a connection. Upstream capture shows the two as one exchange.
 - The request needs a `GetBody` that returns a new reader of the whole body each time.
 
 ## The request
