@@ -108,6 +108,7 @@ An extension's command exits with a code of its own.
 | `pluxy model`, `pluxy route` | What clients can ask for; which account a request would use | [Routing](../user/routing.md) |
 | `pluxy strategy`, `pluxy chain`, `pluxy session`, `pluxy outage` | Strategies, fallback chains, session pins, and what answers while a provider fails | [Routing](../user/routing.md#strategies) |
 | `pluxy usage`, `pluxy log`, `pluxy events`, `pluxy request` | Totals and past requests, logs, live events, running requests | [Usage](../user/usage.md) |
+| `pluxy alerts`, `pluxy alerts set`, `pluxy alerts test` | Read the rules, replace them with [JSON from standard input](management-api.md#alerts) or test the saved address | [Alerts](../user/settings.md#alerts) |
 | `pluxy ext`, `pluxy notifications`, `pluxy pieces` | Install and manage packages; what they report and show | [Extensions](../user/extensions.md), [writing one](../develop/extensions.md) |
 | `pluxy theme`, `pluxy appearance` | The look of the panel and the app | |
 | `pluxy device`, `pluxy link`, `pluxy unlink`, `pluxy home` | Link a home and its devices | [Devices](../user/devices.md) |

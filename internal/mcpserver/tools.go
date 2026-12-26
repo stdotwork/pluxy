@@ -313,10 +313,11 @@ func status(c *session, _ arguments) (any, error) {
 		accountHealth
 	}
 	out := struct {
+		Alerts    []string    `json:"alerts,omitempty"`
 		NeedsYou  int         `json:"needs_you"`
 		Providers []pool      `json:"providers"`
 		Attention []attention `json:"attention"`
-	}{NeedsYou: g.NeedsYou, Providers: []pool{}, Attention: []attention{}}
+	}{Alerts: g.Alerts, NeedsYou: g.NeedsYou, Providers: []pool{}, Attention: []attention{}}
 	for _, p := range g.Pools {
 		lim := []limit{}
 		for _, l := range p.Limits {

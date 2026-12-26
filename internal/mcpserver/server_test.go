@@ -30,7 +30,7 @@ func fakeCore(t *testing.T) *httptest.Server {
 		}
 		switch r.Method + " " + r.URL.Path {
 		case "GET /v0/management/glance":
-			w.Write([]byte(`{"needs_you":1,"pools":[{"extension":"pluxy/claude","title":"Claude","accounts":2,"limits":[{"id":"five_hour","label":"5-hour limit","left_percent":27,"resets_at":1800000000}]}]}`))
+			w.Write([]byte(`{"needs_you":1,"alerts":["A quota limit is used up."],"pools":[{"extension":"pluxy/claude","title":"Claude","accounts":2,"limits":[{"id":"five_hour","label":"5-hour limit","left_percent":27,"resets_at":1800000000}]}]}`))
 		case "GET /v0/management/accounts":
 			if r.URL.Query().Get("extension") == "pluxy/none" {
 				w.Write([]byte(`{"accounts":[]}`))
@@ -278,7 +278,7 @@ func TestToolsAnswerFromCore(t *testing.T) {
 	if status.IsError || status.ResultType != "complete" || string(status.Structured) != status.Content[0].Text {
 		t.Fatalf("status: %+v", status)
 	}
-	for _, want := range []string{`"resets_at":"2027-01-15T08:00:00Z"`, `"resets_in":"2h0m0s"`, `"left_percent":27`, `"id":"home"`, `"fix":"sign in again: pluxy account login home"`} {
+	for _, want := range []string{`"alerts":["A quota limit is used up."]`, `"resets_at":"2027-01-15T08:00:00Z"`, `"resets_in":"2h0m0s"`, `"left_percent":27`, `"id":"home"`, `"fix":"sign in again: pluxy account login home"`} {
 		if !strings.Contains(status.Content[0].Text, want) {
 			t.Errorf("status lacks %s: %s", want, status.Content[0].Text)
 		}

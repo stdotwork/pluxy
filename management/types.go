@@ -1438,7 +1438,8 @@ const MaxCommandOutput = 1 << 20
 
 // GlanceReply is the one-glance summary returned by GET /glance.
 type GlanceReply struct {
-	NeedsYou int `json:"needs_you"`
+	Alerts   []string `json:"alerts,omitempty"`
+	NeedsYou int      `json:"needs_you"`
 	// Notices say what is wrong with pluxy itself, such as a folder it cannot save in.
 	Notices []string     `json:"notices,omitempty"`
 	Pools   []GlancePool `json:"pools"`

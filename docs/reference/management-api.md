@@ -218,6 +218,17 @@ code, or fill in fields. Send what they enter to `POST /logins/{id}/input`, and 
 - Signing in again (`POST /accounts/{id}/login`) must reach the same upstream account, or it ends
   `failed` with `different_account` and the old credential stays.
 
+### Alerts
+
+`GET /alerts` returns `revision`, `connected`, the last delivery `failure` and `rules`. The address
+is never returned. `PUT /alerts` takes the current `revision`, replacement `rules` and optionally
+`url`. Omit the address to keep it or send an empty string to disconnect. A stale revision gets
+409. `POST /alerts/test` sends a test to the supplied `url` or the saved address.
+
+In `rules`, `low` is a percentage left, `spend` is US dollars per hour and `requests` counts
+requests per key in five minutes. Zero turns each off. `login`, `back` and `outage` are switches.
+`offline` lists device IDs. `GET /glance` includes active alert messages in `alerts`.
+
 ### Quota and resets
 
 In `GET /accounts`, the optional `quota.estimated_depletion` maps limit IDs to Unix seconds.

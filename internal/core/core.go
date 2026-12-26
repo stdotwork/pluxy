@@ -172,6 +172,7 @@ type Core struct {
 	gateUploads  atomic.Int32
 	gateClones   atomic.Int32
 
+	alerts       alertStore
 	usage        *usage.Store
 	logs         *logfile.Files
 	themes       *themeStore
@@ -370,6 +371,7 @@ func Start(opts Options) (*Core, error) {
 	c.startMovedSettings()
 	c.startNetwork()
 	c.startLink()
+	c.startAlerts()
 	c.publishCoreStarted(management.CoreStartReasonStart)
 	return c, nil
 }

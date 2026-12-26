@@ -112,6 +112,7 @@ var commands = []command{
 		run: runRequests},
 	eventsCommand,
 	notificationsCommand,
+	alertsCommand, alertsSetCommand, alertsTestCommand,
 	{words: "request cancel", args: []string{"trace"}, routes: []string{"POST /requests/{trace}/cancel"}, summary: "cancel a request core is serving, by its trace ID",
 		run: runRequestCancel},
 	{words: "config show", routes: []string{"GET /config"}, summary: "the config file, with its secrets replaced by placeholders",
