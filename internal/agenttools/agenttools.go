@@ -11,6 +11,8 @@ type Tool struct {
 }
 
 var Tools = []Tool{
+	{Name: "recommend_model", ReadOnly: true, Remote: true},
+	{Name: "last_failure", ReadOnly: true, Remote: true},
 	{Name: "status", ReadOnly: true, Remote: true},
 	{Name: "quota", ReadOnly: true, Remote: true},
 	{Name: "refresh_quota", ReadOnly: true, Remote: true},
@@ -22,6 +24,7 @@ var Tools = []Tool{
 	{Name: "set_client_model"},
 	{Name: "pin_session"},
 	{Name: "unpin_session"},
+	{Name: "pause_account"},
 }
 
 func ReadOnly() []string {
