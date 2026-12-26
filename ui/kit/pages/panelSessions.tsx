@@ -21,17 +21,22 @@ const t = strings("panelSessions", {
     "Browsers share one management key. Signing out ends that session. Replace the key if someone else knows it.",
 });
 type Browser = { device: string; address: string };
-interface PanelSessions {
-  sessions: (Browser & { id: string; since: string; last_seen: string; current?: boolean })[];
+export interface PanelSessions {
+  sessions: (Browser & { id: string; since: string; last_seen: string; current?: boolean; check?: string })[];
   failures: (Browser & { reason: string; at: string })[];
 }
 
-export function BrowserSessions() {
+export function usePanelSessions() {
+  const { host } = useKit();
+  const load = useLoad("panelSessions", () => host.call<PanelSessions>("GET", "/panel/sessions"));
+  usePoll(load.reload, 5000, !load.loading);
+  return load;
+}
+
+export function BrowserSessions({ load }: { load: ReturnType<typeof usePanelSessions> }) {
   const { host, unauthorized } = useKit();
   const p = usePrivacy();
   const [error, setError] = useState<string>();
-  const load = useLoad("panelSessions", () => host.call<PanelSessions>("GET", "/panel/sessions"));
-  usePoll(load.reload, 10000, !load.loading);
   const end = async (id: string, current?: boolean) => {
     if (current) return host.signOut();
     setError(undefined);

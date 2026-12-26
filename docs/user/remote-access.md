@@ -17,8 +17,10 @@ Keep its sign-in link on this computer.
 3. Follow the prompt to open access or share. For a phone, **Allow remote sign-in**
    lets anyone who can reach pluxy at *any* address manage it with the management key.
    Without HTTPS, keys and requests on your home network travel in plain text.
-4. On a phone, scan the code with the camera. It contains only the address. Sign in
-   with the management key and look for **Remote sign-in confirmed**. If the computer
+4. On a phone, scan the code with the camera. It contains the address and a check
+   number, never a key. Sign in with the management key. Look for **Remote sign-in
+   confirmed** on the phone and the device type in place of the code on the computer.
+   Choose **Connect another phone** to show a fresh code. If the computer
    has several addresses, **Try another address** changes the code.
    For a [coding tool](coding-tools.md#set-up-a-tool-by-hand), use the server address and
    a client key. Send a request and check **Requests** here.

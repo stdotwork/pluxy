@@ -11,7 +11,7 @@ import { accessWarning, parseListen, type Reach, type Warning } from "./configAc
 import { ManagementKey, useReplaceKey } from "./configKeys";
 import { type ChangeSetting, CoreSettingsFrame, useCoreSettings } from "./coreSettings";
 import { ListenNotices, useListenChange } from "./listenNotices";
-import { BrowserSessions } from "./panelSessions";
+import { BrowserSessions, usePanelSessions } from "./panelSessions";
 import { ReachGuide } from "./reachGuide";
 import { type AccessOptions, LocalReach, OtherMethods, useNetwork } from "./remoteAccess";
 import { settingField } from "./settingFields";
@@ -77,6 +77,7 @@ const managementKeyFile: Record<ConfigDocument["format"], string> = {
 export function AccessPage(props: { options?: AccessOptions }) {
   const { host } = useKit();
   const network = useNetwork();
+  const browsers = usePanelSessions();
   const [answered, setAnswered] = useState<{ over?: NetworkStatus; status: NetworkStatus }>();
   const status = answered && answered.over === network.data ? answered.status : network.data;
   const local = status?.methods.find((m) => m.id === "local");
@@ -108,6 +109,7 @@ export function AccessPage(props: { options?: AccessOptions }) {
             <>
               <ReachGuide
                 settings={settings}
+                sessions={browsers.data?.sessions}
                 network={network.phase === "failed" ? undefined : status}
                 core={core}
                 changed={changed}
@@ -141,7 +143,7 @@ export function AccessPage(props: { options?: AccessOptions }) {
                 />
               </SettingGroup>
               <OtherMethods load={network} status={status} changed={changed} options={props.options} />
-              <BrowserSessions />
+              <BrowserSessions load={browsers} />
               <SettingGroup title={t("signIn")}>
                 <ManagementKey
                   state={keys}

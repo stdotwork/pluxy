@@ -1,14 +1,16 @@
-import { useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useState } from "preact/hooks";
 import { renderSVG } from "uqr";
 import { problem } from "../api";
 import type { NetworkMethod, NetworkStatus, TailscaleDetail } from "../api/network";
 import type { CoreSettings } from "../api/settings";
 import { Button, LinkButton, StateChip } from "../base";
+import { splitHash } from "../nav";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Notice, useKit } from "../ui";
 import { CopyButton } from "./copyButton";
 import type { CoreSettingsState } from "./coreSettings";
+import type { PanelSessions } from "./panelSessions";
 import { type Destination, type Path, reachStep } from "./reachGuide.rules";
 import { SettingGroup } from "./settingGroup";
 import { RestartCoreButton } from "./settingRows";
@@ -36,7 +38,7 @@ const t = strings("reachGuide", {
   missing: "Install Tailscale on both devices and sign in to the same network.",
   download: "Get Tailscale",
   trouble: "Check Tailscale below and refresh.",
-  scan: "Scan with your camera and sign in. The code contains only the panel address.",
+  scan: "Scan and sign in. This code contains no key. You’ll see the device here when it connects.",
   qr: "QR code for the panel address",
   private: "Turn off privacy mode to show the QR code.",
   use: "Use this server address and a client key from Tools. Send a request and look for it in Requests.",
@@ -50,6 +52,8 @@ const t = strings("reachGuide", {
   closeTail: "To stop, switch off Share on your tailnet below.",
   closePanel: "To stop remote sign-ins on all networks, turn off Let other computers manage pluxy.",
   verified: "Remote sign-in confirmed",
+  confirmed: "{device} connected",
+  another: "Connect another phone",
   goHome: "Go to Home",
 });
 
@@ -61,12 +65,41 @@ function Code({ url }: { url: string }) {
   return <img src={src} width={180} height={180} alt={t("qr")} />;
 }
 
-function DestinationAddress({ phone, origins }: { phone: boolean; origins: string[] }) {
+function newCheck() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, "0")).join(
+    "",
+  );
+}
+
+type Sessions = PanelSessions["sessions"];
+
+function DestinationAddress({
+  phone,
+  origins,
+  sessions,
+}: {
+  phone: boolean;
+  origins: string[];
+  sessions?: Sessions;
+}) {
   const [chosen, setChosen] = useState(0);
   const p = usePrivacy();
   const origin = origins[chosen] ?? origins[0];
+  const [round, setRound] = useState(0);
+  const check = useMemo(newCheck, [origin, round, phone]);
   if (!origin) return null;
-  const url = phone ? `${origin}/panel/#/settings/access` : origin;
+  const connected = phone && sessions?.find((s) => s.check === check && !s.current);
+  if (connected)
+    return (
+      <div class="actions" role="status">
+        <StateChip tone="good">{t("confirmed", { device: connected.device })}</StateChip>
+        <span class="remote-address">{p.id(connected.address)}</span>
+        <Button size="small" onClick={() => setRound(round + 1)}>
+          {t("another")}
+        </Button>
+      </div>
+    );
+  const url = phone ? `${origin}/panel/#/settings/access?check=${check}` : origin;
   return (
     <>
       <span class="setting-name">{phone ? t("scan") : t("use")}</span>
@@ -87,16 +120,24 @@ function DestinationAddress({ phone, origins }: { phone: boolean; origins: strin
 export function ReachGuide(props: {
   settings: CoreSettings;
   core: CoreSettingsState;
+  sessions?: Sessions;
   network?: NetworkStatus;
   changed: (m?: NetworkMethod) => void;
 }) {
   const { settings, network, core, changed } = props;
-  const { api, unauthorized } = useKit();
+  const { api, unauthorized, host } = useKit();
   const [destination, setDestination] = useState<Destination>();
   const [path, setPath] = useState<Path>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
-  if (settings.from_this_computer === false)
+  const remote = settings.from_this_computer === false;
+  useEffect(() => {
+    if (!remote) return;
+    const check = new URLSearchParams(splitHash(location.hash).query).get("check");
+    if (!check || !/^[0-9a-f]{16}$/.test(check)) return;
+    void host.call("POST", "/panel/sessions/current/confirm", { check });
+  }, [remote, host]);
+  if (remote)
     return (
       <SettingGroup>
         <div class="setting-piece network-identity">
@@ -212,7 +253,7 @@ export function ReachGuide(props: {
                 {step.kind === "manage" && <span>{t("scope")}</span>}
                 {step.kind === "ready" ? (
                   <>
-                    <DestinationAddress phone={phone} origins={step.origins} />
+                    <DestinationAddress phone={phone} origins={step.origins} sessions={props.sessions} />
                     <details>
                       <summary>{t("help")}</summary>
                       {t(home ? "wifi" : "vpn")} {t("firewall")}

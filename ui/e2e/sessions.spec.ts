@@ -36,3 +36,26 @@ test("Access shows a refused sign-in and can end one remembered browser session"
     await phone.close();
   }
 });
+
+test("a phone confirms the scanned address after sign-in and on a return visit", async ({ page }) => {
+  await page.setExtraHTTPHeaders({ "X-Forwarded-For": "192.0.2.22" });
+  await core.mgmt("PATCH", "/settings", { management_allow_remote: true });
+  const visit = (check: string) => openPanel(page, core, `/panel/#/settings/access?check=${check}`);
+  const checks = async () => {
+    const result = await core.mgmt<{ sessions: { check?: string }[] }>("GET", "/panel/sessions");
+    return result.body.sessions.flatMap((s) => (s.check ? [s.check] : []));
+  };
+  try {
+    await visit("abcdef0123456789");
+    await expect(page.getByLabel("Management key")).toBeVisible();
+    expect(await checks()).toEqual([]);
+    await signIn(page, core);
+    await expect(page.getByText("Remote sign-in confirmed")).toBeVisible();
+    await expect.poll(checks).toEqual(["abcdef0123456789"]);
+    await visit("0000000000000001");
+    await page.reload();
+    await expect.poll(checks).toEqual(["0000000000000001"]);
+  } finally {
+    await core.mgmt("PATCH", "/settings", { management_allow_remote: false });
+  }
+});
