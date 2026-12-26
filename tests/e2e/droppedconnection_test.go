@@ -139,7 +139,7 @@ func TestSendsOfOneRequest(t *testing.T) {
 		{"reset, one account", [][]string{reset}, 1, []int{1}, http.StatusServiceUnavailable, 10, true},
 		{"reset during a large upload", [][]string{{"cut"}, nil}, 1, []int{2, 0}, http.StatusOK, 2 << 20, false},
 		{"reset during a large upload, one account", [][]string{{"cut"}}, 1, []int{2}, http.StatusOK, 2 << 20, false},
-		{"silence until the header limit", [][]string{{"silent"}, nil}, 1, []int{1, 1}, http.StatusOK, 10, false},
+		{"silence until the header limit", [][]string{{"silent"}, nil}, 1, []int{1, 0}, http.StatusGatewayTimeout, 10, false},
 		{"header limit after the resend", [][]string{cutThenSilent, cutThenSilent}, 1, []int{2, 0}, http.StatusServiceUnavailable, 2 << 20, true},
 		{"reset of the resend", [][]string{cutThenReset, cutThenReset}, 1, []int{2, 0}, http.StatusServiceUnavailable, 2 << 20, true},
 		{"no new connection", [][]string{gone, nil}, 1, []int{1, 0}, http.StatusServiceUnavailable, 10, true},
@@ -213,8 +213,9 @@ func TestSendsOfOneRequest(t *testing.T) {
 				t.Errorf("sent %v times to the accounts, status %d, body %.400s; want %v and %d", sends, status, body, c.sends, c.status)
 			}
 			lost := strings.Contains(body, `"connection_lost"`) && strings.Contains(body, "may be paid for twice")
-			if may := header.Get("X-Should-Retry") != "false"; may == lost || lost != c.lost {
-				t.Errorf("connection_lost %v, a client may retry %v, body %.400s; want lost %v and a retry only when it is not", lost, may, body, c.lost)
+			paidTwice := lost || strings.Contains(body, `"paid_timeout"`)
+			if may := header.Get("X-Should-Retry") != "false"; may == paidTwice || lost != c.lost {
+				t.Errorf("connection_lost %v, a client may retry %v, body %.400s; want lost %v and a retry only when it cannot be paid for twice", lost, may, body, c.lost)
 			}
 		})
 	}

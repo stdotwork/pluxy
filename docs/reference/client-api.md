@@ -127,6 +127,10 @@ On Linux pluxy can tell these two apart. On macOS and Windows it can only for a 
 cut off while it was being sent, so there the first request after sleep or a change of network may end
 as `connection_lost`. Send it again yourself when paying twice does not matter.
 
+Codex 0.180 ignores `X-Should-Retry` and sends a 503 or 504 again up to 30 times. So Codex gets
+`connection_lost` and `paid_timeout` as a 400 with code `invalid_prompt`, which it shows and does not
+send again. The message is the same.
+
 With a usage-limit reply, Codex clients also get `X-Codex-*` limit headers and Anthropic clients
 `anthropic-ratelimit-unified-*` headers, so the tool can show its own usage-limit message. A successful
 reply carries the serving account's own rate-limit headers.

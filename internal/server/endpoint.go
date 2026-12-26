@@ -418,7 +418,7 @@ func writeEndpointReplyFor(w http.ResponseWriter, r *http.Request, stream Stream
 	fail := func(e *llm.Error) {
 		createOutcomeOf(r).failed(e)
 		logFailure(r, e)
-		m.fail(e, f.writeError(w, t.explained(e)))
+		m.fail(e, f.writeError(w, stopsCodex(r, t.explained(e))))
 	}
 
 	ev := stream.Next()

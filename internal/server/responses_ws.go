@@ -104,6 +104,17 @@ func (s *wsSocket) waitRoom(n int) bool {
 	return true
 }
 
+const codexNeverRetries = "invalid_prompt"
+
+func stopsCodex(r *http.Request, e *llm.Error) *llm.Error {
+	if !route.PaidTwiceIfRetried(e) || !isCodexClient(r) {
+		return e
+	}
+	x := *e
+	x.Code, x.Status, x.ProviderCode, x.Raw = llm.CodeInvalidRequest, http.StatusBadRequest, codexNeverRetries, nil
+	return &x
+}
+
 func isCodexClient(r *http.Request) bool {
 	ua := strings.TrimSpace(r.Header.Get("User-Agent"))
 	if strings.HasPrefix(ua, "Codex Desktop/") || strings.HasPrefix(ua, "codex-tui/") || ua == "codex_cli_rs" ||
@@ -497,6 +508,7 @@ func (s *wsSocket) turnFailed(r *http.Request, e *llm.Error, sw *openairesponses
 		return false
 	}
 	logFailure(r, e)
+	e = stopsCodex(s.r, e)
 	switch e.ProviderCode {
 	case openairesponses.CodeUpstreamWebsocketLost, openairesponses.CodePreviousResponseNotFound:
 		if e.Code != llm.CodeInvalidRequest || e.ProviderCode == openairesponses.CodePreviousResponseNotFound {
@@ -506,7 +518,7 @@ func (s *wsSocket) turnFailed(r *http.Request, e *llm.Error, sw *openairesponses
 		_ = s.conn.Close(websocket.StatusMessageTooBig, cutReason(e.Message))
 		return false
 	}
-	if exposed(e) || !e.QuotaResetsAt.IsZero() || retryableReset(e) != nil || s.quotaStops(e) {
+	if exposed(e) || !e.QuotaResetsAt.IsZero() || retryableReset(e) != nil || s.quotaStops(e) || route.PaidTwiceIfRetried(e) {
 		_ = s.sendError(e)
 		return false
 	}

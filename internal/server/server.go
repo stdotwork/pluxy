@@ -582,7 +582,7 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 	defer stream.Close()
 	fail := func(e *llm.Error) {
 		logFailure(r, e)
-		status := f.writeError(w, t.explained(e))
+		status := f.writeError(w, stopsCodex(r, t.explained(e)))
 		if open.sentOK() {
 			status = http.StatusOK
 			if m != nil {
@@ -685,7 +685,11 @@ func serve(w http.ResponseWriter, r *http.Request, g *Generation, f clientFormat
 		if ev.Terminal() && ka != nil {
 			ka.finish()
 		}
-		if err := sw.Write(ev); err != nil {
+		sent := ev
+		if ev.Type == llm.EventError {
+			sent.Error = stopsCodex(r, ev.Error)
+		}
+		if err := sw.Write(sent); err != nil {
 			if e := (*llm.Error)(nil); errors.As(err, &e) {
 				logFailure(r, e)
 				m.fail(e, http.StatusOK)

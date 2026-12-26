@@ -75,80 +75,37 @@ func hasTimeoutLog(logs *coreLog, parts ...string) bool {
 	}
 }
 
-func TestUpstreamTimeoutHeaderRotates(t *testing.T) {
-	t.Run("rotates to second account", func(t *testing.T) {
-		u := newUpstream(t)
-		release := make(chan struct{})
-		t.Cleanup(func() { close(release) })
-		u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
-			if keyOf(r) == "sk-secret-a" {
-				select {
-				case <-r.Context().Done():
-				case <-release:
-				}
-				return
-			}
-			w.Header().Set("Content-Type", "text/event-stream")
-			f := w.(http.Flusher)
-			const head = `"id":"chatcmpl-b","object":"chat.completion.chunk","created":1700000000,"model":"gpt-test"`
-			io.WriteString(w, `data: {`+head+`,"choices":[{"index":0,"delta":{"role":"assistant","content":"from-b"},"finish_reason":"stop"}]}`+"\n\n")
-			io.WriteString(w, "data: [DONE]\n\n")
-			f.Flush()
+func TestAHeaderTimeoutOnAPaidKeyGoesToNoOtherKey(t *testing.T) {
+	u := newUpstream(t)
+	u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
+		if keyOf(r) == "sk-secret-a" {
+			silentUntilCancelled(r)
+			return
 		}
-		base, logs := startTimeoutCore(t, u,
-			map[string]any{"timeouts": map[string]any{"header_ms": 200}},
-			timeoutAccount(u, "acct-a", "sk-secret-a", nil),
-			timeoutAccount(u, "acct-b", "sk-secret-b", nil),
-		)
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		resp := post(t, ctx, base, clientKey, `{"model":"gpt-test","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
-		defer resp.Body.Close()
-		body, err := io.ReadAll(resp.Body)
-		if err != nil {
-			t.Fatalf("reading reply: %v", err)
-		}
-		if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "from-b") {
-			t.Fatalf("status=%d body=%s, want 200 from second account", resp.StatusCode, body)
-		}
-		if got := usedKeys(u); !slices.Equal(got, []string{"sk-secret-a", "sk-secret-b"}) {
-			t.Errorf("upstream keys = %v, want [sk-secret-a sk-secret-b]", got)
-		}
-		if !hasTimeoutLog(logs, "header", "acct-a", "200ms") {
-			t.Errorf("expected timeout log line naming header, acct-a, and 200ms; got:\n%s", strings.Join(logs.lines, "\n"))
-		}
-	})
-
-	t.Run("all accounts hang on headers", func(t *testing.T) {
-		u := newUpstream(t)
-		release := make(chan struct{})
-		t.Cleanup(func() { close(release) })
-		u.respond = func(w http.ResponseWriter, r *http.Request, _ []byte) {
-			select {
-			case <-r.Context().Done():
-			case <-release:
-			}
-		}
-		base, logs := startTimeoutCore(t, u,
-			map[string]any{"timeouts": map[string]any{"header_ms": 150}},
-			timeoutAccount(u, "acct-a", "sk-secret-a", nil),
-			timeoutAccount(u, "acct-b", "sk-secret-b", nil),
-		)
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		resp := post(t, ctx, base, clientKey, `{"model":"gpt-test","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
-		defer resp.Body.Close()
-		_, _ = io.ReadAll(resp.Body)
-		if resp.StatusCode == http.StatusOK {
-			t.Fatalf("status=200, want failure when both accounts hang")
-		}
-		if got := usedKeys(u); !slices.Equal(got, []string{"sk-secret-a", "sk-secret-b"}) {
-			t.Errorf("upstream keys = %v, want [sk-secret-a sk-secret-b]", got)
-		}
-		if !hasTimeoutLog(logs, "header", "acct-a", "150ms") || !hasTimeoutLog(logs, "header", "acct-b", "150ms") {
-			t.Errorf("expected timeout logs for both acct-a and acct-b; got:\n%s", strings.Join(logs.lines, "\n"))
-		}
-	})
+		okReply(w)
+	}
+	base, logs := startTimeoutCore(t, u,
+		map[string]any{"timeouts": map[string]any{"header_ms": 200}},
+		timeoutAccount(u, "acct-a", "sk-secret-a", nil),
+		timeoutAccount(u, "acct-b", "sk-secret-b", nil),
+	)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	resp := post(t, ctx, base, clientKey, `{"model":"gpt-test","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("reading reply: %v", err)
+	}
+	if resp.StatusCode != http.StatusGatewayTimeout || resp.Header.Get("X-Should-Retry") != "false" || !strings.Contains(string(body), "paid_timeout") {
+		t.Errorf("status %d, X-Should-Retry %q, body %s; want 504 paid_timeout and false", resp.StatusCode, resp.Header.Get("X-Should-Retry"), body)
+	}
+	if got := usedKeys(u); !slices.Equal(got, []string{"sk-secret-a"}) {
+		t.Errorf("upstream keys = %v, want sk-secret-a alone", got)
+	}
+	if !hasTimeoutLog(logs, "header", "acct-a", "200ms") {
+		t.Errorf("expected timeout log line naming header, acct-a, and 200ms; got:\n%s", strings.Join(logs.lines, "\n"))
+	}
 }
 
 func TestUpstreamTimeoutStreamIdle(t *testing.T) {

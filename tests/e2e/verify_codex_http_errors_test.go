@@ -220,7 +220,7 @@ func TestVerifyCodexUpstreamConnectionFailureThroughProxy(t *testing.T) {
 		up := newCodexErrorUpstream(t, &codexErrorUpstream{status: 0})
 		base := startCodexErrorCore(t, up.URL)
 		r := postCodexCLI(t, base)
-		checkCodexErrorReply(t, "dropped before the reply", r, http.StatusServiceUnavailable)
+		checkCodexErrorReply(t, "dropped before the reply", r, http.StatusBadRequest)
 	})
 	t.Run("200 then an empty stream", func(t *testing.T) {
 		up := newCodexErrorUpstream(t, &codexErrorUpstream{status: http.StatusOK, dropOpen: true})
