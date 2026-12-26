@@ -34,6 +34,7 @@ type UpdatePermission struct {
 // Device is a core linked to this one, its home. Match is the phrase a person approved it by, and
 // empty for one that joined with a join code, whose ID is then Code.
 type Device struct {
+	Group  string        `json:"group,omitempty"`
 	Update *DeviceUpdate `json:"update,omitempty"`
 
 	ID       string     `json:"id"`
@@ -358,6 +359,16 @@ type RenameDevice struct {
 
 type DeviceLimit struct {
 	LimitedTo *[]string `json:"limited_to"`
+}
+
+type DeviceGroup struct {
+	Name      string    `json:"name"`
+	Devices   []string  `json:"devices"`
+	LimitedTo *[]string `json:"limited_to"`
+}
+
+type GroupResult struct {
+	Changed []DeviceLimited `json:"changed"`
 }
 
 type DeviceLimited struct {

@@ -34,6 +34,7 @@ func (h *Home) Limit(device string, accounts *[]string) (management.DeviceLimite
 		return management.DeviceLimited{}, ErrNotFound
 	}
 	devices := slices.Clone(h.devices.list)
+	devices[i].Group = ""
 	devices[i].LimitedTo = accounts
 	if err := h.saveLimits(devices, h.devices.codes); err != nil {
 		return management.DeviceLimited{}, err

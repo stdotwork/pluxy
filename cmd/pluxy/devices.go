@@ -52,6 +52,7 @@ func init() {
 	commandExamples["link status"] = []example{{"pluxy link status", "the home this pluxy is linked to, and whether it is online"}}
 	commandExamples["link providers"] = []example{{"pluxy link providers", "install the providers the home's accounts need and this device lacks"}}
 	commandExamples["link updates"] = []example{{"pluxy link updates allow", "let this home ask for signed pluxy updates on this computer"}, {"pluxy link updates deny", "keep updates under local control"}}
+	commandExamples["device group"] = []example{{"pluxy device group work laptop,office work-claude", "let just the laptop and office computers use the work group's account"}}
 	commandExamples["device update"] = []example{{"pluxy device update nas", "ask nas to install the latest signed release"}}
 	commandExamples["device providers"] = []example{{"pluxy device providers nas", "ask the device named nas to install the providers it lacks"}}
 	commandExamples["unlink"] = []example{{"pluxy unlink", "unlink from the home, or withdraw a request still waiting"}}
@@ -107,6 +108,9 @@ func deviceCommands() []command {
 		{words: "device rename", aliases: []string{"devices rename"}, args: []string{"device", "name"}, routes: []string{"GET /devices", "PATCH /devices/{id}"},
 			summary: "give a linked device, named by its name or ID, another name; no two computers of a home have the same one",
 			run:     runDeviceRename},
+		{words: "device group", aliases: []string{"devices group"}, args: []string{"name", "devices", "all|none|ids"}, routes: []string{"GET /devices", "PUT /devices/group"},
+			summary: "replace the computers in a group (comma-separated names or IDs, or - to dissolve it) and choose the accounts they may use",
+			run:     runDeviceGroup},
 		{words: "device update", aliases: []string{"devices update"}, args: []string{"device"}, routes: []string{"GET /devices", "POST /devices/{id}/update"}, summary: "ask a linked computer to install the latest signed pluxy release and restart after requests finish", run: runDeviceUpdate},
 		{words: "link updates", args: []string{"allow|deny"}, routes: []string{"GET /link", "PUT /link/updates"}, summary: "choose whether your current home may ask this computer to install signed pluxy releases and restart", run: runLinkUpdates},
 		{words: "device providers", aliases: []string{"devices providers"}, args: []string{"device"}, routes: []string{"GET /devices", "POST /devices/{id}/providers"},
@@ -574,6 +578,9 @@ func runDeviceShow(x *invocation) error {
 		state = "online"
 	}
 	x.printf("%s (%s), %s, pluxy %s on %s\n", x.cell(d.Name), d.ID, state, dash(x.cell(d.Version)), dash(x.cell(osName(d.OS))))
+	if d.Group != "" {
+		x.printf("group: %s\n", x.cell(d.Group))
+	}
 	printUpdatePermission(x, d.Update)
 	if d.LimitedTo != nil {
 		x.printf("%s\n", deviceGets(x, d))
