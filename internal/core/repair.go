@@ -66,6 +66,7 @@ func RepairConfig(path string, runsNow func() bool) (Repair, error) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return r, err
 	}
+	unread := err != nil
 	var cfg *server.Config
 	if err == nil {
 		cfg, err = server.ParseConfig(b, path)
@@ -79,13 +80,22 @@ func RepairConfig(path string, runsNow func() bool) (Repair, error) {
 		if cfg, err = server.ParseConfig(kept, path); err != nil {
 			return r, ErrNoLastGood
 		}
-		if len(b) > 0 {
+		if unread || len(b) > 0 {
 			r.Damaged = fmt.Sprintf("%s.damaged-%s", path, time.Now().UTC().Format("20060102-150405"))
-			if err := private.WritePath(r.Damaged, b, private.WriteOptions{}); err != nil {
+			if unread {
+				err = renameBeside(path, r.Damaged)
+			} else {
+				err = private.WritePath(r.Damaged, b, private.WriteOptions{})
+			}
+			if err != nil {
 				return r, fmt.Errorf("keeping the damaged file: %w", err)
 			}
 		}
-		if err := writeFileAtomic(path, kept); err != nil {
+		if unread {
+			if err := private.WritePath(path, kept, private.WriteOptions{}); err != nil {
+				return r, errors.Join(err, renameBeside(r.Damaged, path))
+			}
+		} else if err := writeFileAtomic(path, kept); err != nil {
 			return r, err
 		}
 		b, r.Restored = kept, true
@@ -95,6 +105,15 @@ func RepairConfig(path string, runsNow func() bool) (Repair, error) {
 		return r, nil
 	}
 	return r, r.leaveTakenPort(b, path)
+}
+
+func renameBeside(from, to string) error {
+	root, err := os.OpenRoot(filepath.Dir(from))
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return private.Rename(root, filepath.Base(from), filepath.Base(to))
 }
 
 func (r *Repair) leaveTakenPort(b []byte, path string) error {
