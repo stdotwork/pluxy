@@ -69,6 +69,8 @@ export function createEventHub(host: Host, always: readonly string[] = []): Even
   let live = false;
   let streamTypes: readonly string[] | undefined;
   let widen = false;
+  let connected = false;
+  let catchUp: ReturnType<typeof setTimeout> | undefined;
 
   const wanted = (): string[] => {
     const all = new Set<string>(always);
@@ -99,6 +101,7 @@ export function createEventHub(host: Host, always: readonly string[] = []): Even
     run++;
     clearTimeout(retry);
     clearTimeout(stable);
+    clearTimeout(catchUp);
     retry = undefined;
     stable = undefined;
     const s = stop;
@@ -134,7 +137,9 @@ export function createEventHub(host: Host, always: readonly string[] = []): Even
             delay = FIRST_RETRY_MS;
           }, STABLE_MS);
           setLive(true);
-          tell({ kind: "resync" });
+          if (connected || !host.catchUpAfterMs) return tell({ kind: "resync" });
+          connected = true;
+          catchUp = setTimeout(() => tell({ kind: "resync" }), host.catchUpAfterMs);
           return;
         }
         if (event.lost) tell({ kind: "resync" });

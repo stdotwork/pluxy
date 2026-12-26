@@ -1,4 +1,3 @@
-import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { PageHead } from "../ui";
 import { CoreSettingsFrame, useCoreSettings } from "./coreSettings";
@@ -6,9 +5,9 @@ import { ruleDef, settingAt } from "./routing.rules";
 import { ruleField } from "./settingFields";
 import { SettingGroup } from "./settingGroup";
 import { FieldRows, MoreFieldRows } from "./settingRows";
+import { pageTitle } from "./titles";
 
 const t = strings("routing.rulesPage", {
-  title: "Advanced rules",
   about: "Most people never need these. The account order and how pluxy chooses are on {order}.",
   order: "Order & fallbacks",
   loading: "Loading the rules…",
@@ -24,7 +23,7 @@ export function RoutingRulesPage() {
   const core = useCoreSettings();
   return (
     <>
-      <PageHead title={t("title")} />
+      <PageHead title={pageTitle("routingRules")} />
       <CoreSettingsFrame state={core} loadingTitle={t("loading")} failedTitle={t("failed")}>
         {(data) => {
           const rows = {
@@ -74,10 +73,3 @@ export function RoutingRulesPage() {
     </>
   );
 }
-
-export const routingRulesPage = (): PageDef => ({
-  id: "routing-rules",
-  under: "accounts",
-  title: t("title"),
-  render: () => <RoutingRulesPage />,
-});

@@ -1,6 +1,7 @@
 import { render } from "preact";
 import { useEffect, useState } from "preact/hooks";
-import { corePages } from "../kit/pages/core";
+import { waitForStyles } from "../kit/later";
+import { corePages, loadCorePages } from "../kit/pages/core";
 import { prefsPrivacy } from "../kit/privacy";
 import { Shell } from "../kit/shell";
 import { ThemeState } from "../kit/theme/state";
@@ -10,8 +11,13 @@ import midnight from "../themes/midnight.json";
 import paper from "../themes/paper.json";
 import terminal from "../themes/terminal.json";
 import { browserHost, watchPref } from "./browserHost";
+import { pageStyles } from "./pageStyles";
 import { readSignInLink, signInReason } from "./signInLink";
 import { panelStatus, type Reach, ReachWatch } from "./status";
+
+const PAGES_AFTER_MS = 1_500;
+
+waitForStyles(pageStyles(document));
 
 const reached = new ReachWatch();
 const host = browserHost({ heard: reached.heard });
@@ -45,4 +51,7 @@ function Panel(props: { signInReason?: string }) {
   );
 }
 
-signInReason(link, host).then((reason) => render(<Panel signInReason={reason} />, document.body));
+signInReason(link, host).then((reason) => {
+  render(<Panel signInReason={reason} />, document.body);
+  setTimeout(loadCorePages, PAGES_AFTER_MS);
+});

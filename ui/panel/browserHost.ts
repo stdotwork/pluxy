@@ -2,13 +2,12 @@ import { type CoreEvent, isCoreEvent } from "../kit/events";
 import type { CallOptions, Feature, Host, Method, Reply, ReplyError, StreamEnd } from "../kit/host";
 import { isLoopbackHost } from "../kit/loopback";
 import { ndjsonParser } from "./ndjson";
+import { API, CATCH_UP_AFTER_MS, forgetEarly, hasEarly, KEY, takeEarly } from "./places";
 import { sseParser } from "./sse";
 
-const API = "/v0/management";
 const ROTATE = "/management-key/rotate";
 const ROTATION_WAIT_MS = 10_000;
 export const HIDDEN_STREAM_MS = 5_000;
-const KEY = "pluxy.key";
 const PREFS = "pluxy.";
 const REPLACED_AGAIN = {
   code: "key_replaced",
@@ -140,18 +139,21 @@ export function browserHost(options?: {
     if (ifMatch !== undefined) headers["If-Match"] = ifMatch;
     if (raw) headers["Content-Type"] = "application/gzip";
     else if (body !== undefined) headers["Content-Type"] = "application/json";
+    if (method !== "GET") forgetEarly();
+    const early = method === "GET" && ifMatch === undefined && !signal ? takeEarly(path, withKey) : undefined;
     let resp: Response;
     try {
-      resp = await fetch(API + path, {
-        method,
-        headers,
-        body: raw ? body : body === undefined ? undefined : JSON.stringify(body),
-        credentials: "omit",
-        cache: "no-store",
-        redirect: "error",
-        referrerPolicy: "no-referrer",
-        signal,
-      });
+      resp = await (early ??
+        fetch(API + path, {
+          method,
+          headers,
+          body: raw ? body : body === undefined ? undefined : JSON.stringify(body),
+          credentials: "omit",
+          cache: "no-store",
+          redirect: "error",
+          referrerPolicy: "no-referrer",
+          signal,
+        }));
     } catch {
       if (!signal?.aborted) options?.heard?.(false);
       return { status: 0 };
@@ -246,7 +248,9 @@ export function browserHost(options?: {
       } catch {
         return;
       }
-      if (isCoreEvent(parsed)) on(parsed);
+      if (!isCoreEvent(parsed)) return;
+      if (parsed.type !== "ready") forgetEarly();
+      on(parsed);
     });
     const reader = resp.body.pipeThrough(new TextDecoderStream()).getReader();
     try {
@@ -418,6 +422,7 @@ export function browserHost(options?: {
   }
 
   const host: BrowserHost = {
+    catchUpAfterMs: hasEarly() ? CATCH_UP_AFTER_MS : 0,
     events(types, on, ended) {
       let stream: AbortController | undefined;
       let hiding: ReturnType<typeof setTimeout> | undefined;

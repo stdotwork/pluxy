@@ -95,69 +95,6 @@
     white-space: pre;
   }
 
-  .setup-later-card {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: calc(var(--s) * 3) calc(var(--s) * 6);
-    margin-bottom: calc(var(--s) * 5);
-  }
-
-  .setup-later-text {
-    display: grid;
-    gap: calc(var(--s) * 0.5);
-  }
-
-  .setup-later-text h2,
-  .setup-later-text p {
-    margin: 0;
-  }
-
-  .setup-later-text h2 {
-    font-size: var(--px-font-size-title);
-    font-weight: var(--px-font-weight-strong);
-  }
-
-  .setup-later-steps {
-    display: flex;
-    flex-wrap: wrap;
-    gap: calc(var(--s) * 2) calc(var(--s) * 4);
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    flex: 1 1 auto;
-  }
-
-  .setup-later-steps > li {
-    display: inline-flex;
-    align-items: center;
-    gap: calc(var(--s) * 1.5);
-    color: var(--px-color-text-muted);
-  }
-
-  .setup-later-steps > li[data-state="done"] {
-    color: var(--px-color-text);
-  }
-
-  .setup-later-mark {
-    display: grid;
-    place-items: center;
-    box-sizing: border-box;
-    width: 20px;
-    height: 20px;
-    border: 1.5px solid var(--px-color-text-muted);
-    border-radius: 50%;
-    font-size: 11px;
-    font-weight: var(--px-font-weight-strong);
-    font-variant-numeric: tabular-nums;
-  }
-
-  [data-state="done"] > .setup-later-mark {
-    border-color: var(--px-color-message-action);
-    background: var(--px-color-message-action);
-    color: var(--px-color-message-action-foreground);
-  }
-
   .setup-switch-cards {
     display: grid;
     gap: calc(var(--s) * 2);

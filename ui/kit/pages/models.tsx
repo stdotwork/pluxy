@@ -7,7 +7,6 @@ import { Icon, type IconName } from "../icons";
 import { Phases, ProviderMark, providerName, StatePane, tryAgainWord, useNaming } from "../parts";
 import { usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
-import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { Button, Notice, PageHead, useCopy, useKit, useLoad } from "../ui";
 import { modelRow, servedNames } from "./accountSettings.helpers";
@@ -40,9 +39,9 @@ import {
 import { settingField } from "./settingFields";
 import { SettingGroup } from "./settingGroup";
 import { FieldRows } from "./settingRows";
+import { pageTitle } from "./titles";
 
 const t = strings("models", {
-  title: "Models",
   modelNames: "Model names",
   modelNamesAbout: "Rename models, show the new names in replies, or hide models, for an AI service.",
   renamedCount: { one: "{count} renamed", other: "{count} renamed" },
@@ -405,7 +404,7 @@ export function ModelsPage() {
 
   return (
     <>
-      <PageHead title={t("title")} />
+      <PageHead title={pageTitle("models")} />
       <CoreSettingsFrame state={core}>
         {(settings) => {
           const services = modelServices(models.data?.models, settings.extensions, packages.data?.packages);
@@ -647,9 +646,3 @@ export function ModelsPage() {
     </>
   );
 }
-
-export const modelsPage = (): PageDef => ({
-  id: "models",
-  title: t("title"),
-  render: () => <ModelsPage />,
-});

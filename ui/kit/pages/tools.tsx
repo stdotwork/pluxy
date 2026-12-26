@@ -12,14 +12,12 @@ import {
   type UsageSummary,
 } from "../api";
 import { Button, LinkButton, Select, type SelectOption, StateChip } from "../base";
-import { useColourBook } from "../charts";
 import { Slot } from "../extensions/slot";
 import { answerWithin, type Reply, type Tagged } from "../host";
 import { Icon } from "../icons";
 import {
   baseUrlFor,
   Phases,
-  ProviderMark,
   providerName,
   requestHref,
   StaleNotice,
@@ -33,7 +31,6 @@ import {
 import { usePrivacy } from "../privacy";
 import { REFRESH_WAIT_MS, usePageRefresh, useRefreshSource } from "../refresh";
 import { shownPath } from "../save";
-import type { PageDef } from "../shell";
 import { stateText, stateTone } from "../states";
 import { rich, strings } from "../strings";
 import {
@@ -63,8 +60,10 @@ import {
 import { OutsideTools } from "./outsideTools";
 import { sendOnVersion } from "./settingsWrite.rules";
 import { onThisMachine } from "./setup.helpers";
+import { pageTitle } from "./titles";
 import { ACTIVITY_QUERY, activityOf, type ToolActivity, useToolRequests } from "./toolActivity";
 import { RECONNECT_CODES, refusedTest, testFix } from "./toolFix";
+import { ToolMark, toolHref } from "./toolMark";
 import { LastAnswer, startsWithText, ToolActivityChart } from "./toolRowParts";
 import {
   groupTools,
@@ -76,7 +75,6 @@ import {
   settingsLeft,
   type ToolGroups,
   toolKeyName,
-  toolMarkKind,
   toolsAddress,
   withKey,
 } from "./tools.helpers";
@@ -84,7 +82,6 @@ import { useToolUpdate } from "./toolUpdate";
 
 const t = strings("tools", {
   fromExtensions: "From extensions",
-  title: "Tools",
   codingTools: "Coding tools",
   otherTools: "Not found ({count})",
   looking: "Looking for coding tools…",
@@ -204,65 +201,6 @@ export interface ToolsOptions {
 }
 
 export type ToolNotes = (clients: SetupClient[]) => { above?: ComponentChildren; below?: ComponentChildren };
-
-export function ToolMark(props: { id: string; name?: string; size?: "medium" | "large" }) {
-  const mark = toolMarkKind(props.id, props.name);
-  const colours = useColourBook();
-  const size = props.size ?? "medium";
-  if (mark.kind === "provider") {
-    return (
-      <span class="tool-mark-tile" data-tool-mark={props.id} data-size={size} aria-hidden="true">
-        <ProviderMark extension={mark.extension} size="medium" />
-      </span>
-    );
-  }
-  if (mark.kind === "opencode") {
-    return (
-      <span class="tool-mark-tile" data-tool-mark="opencode" data-size={size} aria-hidden="true">
-        <svg viewBox="0 0 24 24" focusable="false" aria-hidden="true">
-          <rect
-            x="5"
-            y="4"
-            width="14"
-            height="16"
-            rx="2.5"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="3"
-          />
-          <rect x="9.5" y="9" width="5" height="6" rx="0.75" fill="currentColor" opacity="0.28" />
-        </svg>
-      </span>
-    );
-  }
-  if (mark.kind === "pi") {
-    return (
-      <span class="tool-mark-tile" data-tool-mark={props.id} data-size={size} aria-hidden="true">
-        <svg viewBox="0 0 24 24" focusable="false" aria-hidden="true">
-          <path
-            d="M5 7h14M9.5 7v10.5M14.5 7v8.5c0 1.2.8 2 2 2"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2.4"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-          />
-        </svg>
-      </span>
-    );
-  }
-  return (
-    <span
-      class="tool-mark-tile tool-mark-initial"
-      data-tool-mark={props.id}
-      data-size={size}
-      data-series={colours.slotOf("tool", props.id)}
-      aria-hidden="true"
-    >
-      {mark.letter}
-    </span>
-  );
-}
 
 function EllipsisIcon() {
   return (
@@ -618,8 +556,6 @@ export function Steps(props: {
     </ol>
   );
 }
-
-export const toolHref = (id: string) => `#/tools/${encodeURIComponent(id)}`;
 
 export function ToolRowItem(props: {
   client: SetupClient;
@@ -2135,7 +2071,7 @@ export function ToolsPage(props: { options?: ToolsOptions }) {
     : undefined;
   return (
     <>
-      <PageHead title={t("title")} />
+      <PageHead title={pageTitle("tools")} />
       <div class="tools">
         <ToolListView
           toolAction={options?.toolAction}
@@ -2169,9 +2105,3 @@ export function ToolsPage(props: { options?: ToolsOptions }) {
     </>
   );
 }
-
-export const toolsPage = (options?: ToolsOptions): PageDef => ({
-  id: "tools",
-  title: t("title"),
-  render: () => <ToolsPage options={options} />,
-});

@@ -41,6 +41,7 @@ export interface Host {
   };
   features: ReadonlySet<Feature>;
   address?: string;
+  catchUpAfterMs?: number;
   restartCore?(): Promise<void>;
   saveFile?(name: string, text: string): Promise<string>;
   upload?<T>(path: string, data: Blob): Promise<Reply<T>>;

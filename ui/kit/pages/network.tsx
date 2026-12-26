@@ -1,5 +1,4 @@
 import type { CoreSettings } from "../api/settings";
-import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { PageHead, useKit } from "../ui";
 import { accessWarning, type Reach } from "./configAccess.rules";
@@ -9,9 +8,9 @@ import { useNetwork } from "./remoteAccess";
 import { settingField } from "./settingFields";
 import { SettingGroup } from "./settingGroup";
 import { FieldRows, useWarningDialog } from "./settingRows";
+import { pageTitle } from "./titles";
 
 const t = strings("network", {
-  title: "Network",
   address: "Where pluxy answers",
   goingOut: "Going out",
   special: "Special setups",
@@ -46,7 +45,7 @@ export function NetworkPage() {
   const { ask, dialog } = useWarningDialog();
   return (
     <>
-      <PageHead title={t("title")} />
+      <PageHead title={pageTitle("network")} />
       <CoreSettingsFrame state={core}>
         {(settings) => {
           const reach: Reach = {
@@ -95,9 +94,3 @@ export function NetworkPage() {
     </>
   );
 }
-
-export const networkPage = (): PageDef => ({
-  id: "network",
-  title: t("title"),
-  render: () => <NetworkPage />,
-});

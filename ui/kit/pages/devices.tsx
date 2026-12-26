@@ -7,7 +7,6 @@ import { Icon } from "../icons";
 import { accountHref, StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
-import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { ConfirmButton, Notice, PageHead, Time, useCoreEvents, useKit, useLoad } from "../ui";
 import { AddComputer, LinkHowTo, WithoutCode } from "./addComputer";
@@ -34,10 +33,10 @@ import { count, DevicesMap } from "./devicesMap";
 import { BecomeHome, HomeCare, MoveHome, type NextCode, SignInAgain, StillHere } from "./homeFlow";
 import { LinkRequests } from "./linkRequests";
 import { SettingGroup } from "./settingGroup";
+import { pageTitle } from "./titles";
 import { type DevicesView, useDevices, useSiblings, useTraffic } from "./useComputers";
 
 const t = strings("devices", {
-  title: "Devices",
   intro:
     "Your home keeps the sign-ins and lends them to your other computers. Each computer sends its requests straight to the providers.",
   how: "How it works",
@@ -162,7 +161,7 @@ export function DevicesPage() {
   return (
     <>
       <PageHead
-        title={t("title")}
+        title={pageTitle("devices")}
         actions={
           view && !linked && !waiting && !linking ? (
             <Button variant="primary" icon="plus" buttonRef={addButton} onClick={add}>
@@ -503,9 +502,3 @@ function RemovedNotice(props: { removed: DeviceRemoved; dismiss: () => void }) {
     </div>
   );
 }
-
-export const devicesPage = (): PageDef => ({
-  id: "devices",
-  title: t("title"),
-  render: () => <DevicesPage />,
-});

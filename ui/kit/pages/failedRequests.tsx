@@ -6,7 +6,6 @@ import { Phases } from "../parts";
 import { useKnownNames, usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
 import { useSave } from "../save";
-import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { Detail, List, MasterDetail, Notice, PageHead, Time, useKit, useLoad } from "../ui";
 import { CopyButton } from "./copyButton";
@@ -14,6 +13,7 @@ import { requestLogSetting } from "./logging";
 import { bodiesOf, failedRequest, fileSize, TRACE_EXAMPLE, TRACE_SHAPE } from "./logs.helpers";
 import { t } from "./logsStrings";
 import { cameFromRequest } from "./requestsVisit";
+import { pageTitle } from "./titles";
 
 const e = strings("logs.failedEmpty", {
   whenOne:
@@ -174,7 +174,7 @@ export function FailedRequests(props: { save: (name: string, content: string) =>
           >
             {(d) => (
               <List<ErrorLogFile>
-                label={t("tabFailed")}
+                label={pageTitle("failedRequests")}
                 items={d.files}
                 id={(f) => f.name}
                 selected={selected}
@@ -282,16 +282,10 @@ export function FailedRequestsPage() {
   }, []);
   return (
     <>
-      <PageHead title={t("tabFailed")} />
+      <PageHead title={pageTitle("failedRequests")} />
       {saved.notice}
       {privacy.on && <Notice tone="muted">{t("hidden")}</Notice>}
       <FailedRequests save={save} open={open} />
     </>
   );
 }
-
-export const failedRequestsPage = (): PageDef => ({
-  id: "failed-requests",
-  title: t("tabFailed"),
-  render: () => <FailedRequestsPage />,
-});

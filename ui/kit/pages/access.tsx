@@ -4,7 +4,6 @@ import type { NetworkMethod, NetworkStatus } from "../api/network";
 import type { CoreSettings } from "../api/settings";
 import { isLoopbackHost } from "../loopback";
 import { SettingRow, useSetting } from "../parts";
-import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { PageHead, Switch, useKit } from "../ui";
 import { accessWarning, parseListen, type Reach, type Warning } from "./configAccess.rules";
@@ -15,9 +14,9 @@ import { type AccessOptions, LocalReach, OtherMethods, useNetwork } from "./remo
 import { settingField } from "./settingFields";
 import { SettingGroup } from "./settingGroup";
 import { FieldRows, listenNote, RestartCoreButton, useWarningDialog } from "./settingRows";
+import { pageTitle } from "./titles";
 
 const t = strings("access", {
-  title: "Access",
   others: "Other computers",
   signIn: "Signing in",
   openToOthers: "Open to other computers",
@@ -94,7 +93,7 @@ export function AccessPage(props: { options?: AccessOptions }) {
   useEffect(() => () => left.current(), []);
   return (
     <>
-      <PageHead title={t("title")} />
+      <PageHead title={pageTitle("access")} />
       <CoreSettingsFrame state={core} class="access-settings">
         {(settings) => {
           const reach: Reach = {
@@ -148,9 +147,3 @@ export function AccessPage(props: { options?: AccessOptions }) {
     </>
   );
 }
-
-export const accessPage = (options?: AccessOptions): PageDef => ({
-  id: "access",
-  title: t("title"),
-  render: () => <AccessPage options={options} />,
-});

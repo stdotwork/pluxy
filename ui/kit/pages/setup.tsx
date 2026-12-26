@@ -4,7 +4,6 @@ import { problem, runningExtensions, type SetupClient } from "../api";
 import { Focus, FocusedContext } from "../focus";
 import { Icon } from "../icons";
 import { StatePane, tryAgainWord } from "../parts";
-import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { Notice, useCoreEvents, useKit, useLoad } from "../ui";
 import {
@@ -27,11 +26,11 @@ import type { Proofs } from "./setupProof";
 import { type SetupNav, type SetupState, SetupStateContext } from "./setupStep";
 import { SwitchStep } from "./setupSwitch";
 import { ToolsStep } from "./setupTools";
+import { pageTitle } from "./titles";
 import { type ToolsOptions, useToolsState } from "./tools";
 
 const t = strings("setup", {
   title: "Set up pluxy",
-  titleLater: "Setup",
   loading: "Checking what pluxy already has…",
   failed: "Could not read setup.",
   steps: "Setup steps",
@@ -352,7 +351,7 @@ export function SetupPage(props: { options?: SetupOptions }) {
   const rail = (
     <div class="focus-above setup-top">
       <h1 class="sr-only" data-part="page-title" tabIndex={-1}>
-        {setup.first_run ? t("title") : t("titleLater")}
+        {setup.first_run ? t("title") : pageTitle("setup")}
       </h1>
       <Rail
         steps={steps}
@@ -375,9 +374,3 @@ export function SetupPage(props: { options?: SetupOptions }) {
     </SetupStateContext.Provider>
   );
 }
-
-export const setupPage = (options?: SetupOptions): PageDef => ({
-  id: "setup",
-  title: t("titleLater"),
-  render: () => <SetupPage options={options} />,
-});

@@ -70,6 +70,9 @@ jobs:
         run: bun run test
       - name: Build the panel core embeds
         run: go generate ./internal/panel
+      - name: Panel size budget
+        working-directory: ui
+        run: bun run budget
       - name: Format
         run: |
           unformatted="$(gofmt -l .)"

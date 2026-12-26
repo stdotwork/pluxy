@@ -7,7 +7,7 @@ import { shownPath } from "../save";
 import { strings } from "../strings";
 import { useKit } from "../ui";
 import { NeedLine } from "./homeNeedLine";
-import { ToolMark, toolHref } from "./tools";
+import { ToolMark, toolHref } from "./toolMark";
 
 const t = strings("home.tools", {
   unreadable:

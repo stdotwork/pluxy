@@ -43,7 +43,6 @@ import {
   useRefreshSource,
   useSaidInHeader,
 } from "../refresh";
-import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useCoreEvents, useKit, usePoll, useThemeState } from "../ui";
 import { AccountPanel } from "./accountPanel";
@@ -75,11 +74,10 @@ import { NotSignedIn, notSignedIn, SignInLinks } from "./notSignedIn";
 import { RenameDialog } from "./renameDialog";
 import { dropOf } from "./routing.helpers";
 import { type RowActionSet, RowActions, RowTest } from "./rowActions";
+import { pageTitle } from "./titles";
 import { useInUse, useLately, useTurns } from "./turns";
 
 const t = strings("accounts", {
-  title: "Accounts",
-  tab: "All accounts",
   add: "Add an account",
   loading: "Loading accounts…",
   failed: "Could not read the accounts.",
@@ -822,7 +820,7 @@ export function AccountsPage() {
   const hasAccounts = !!list && list.length > 0;
   const head = (
     <PageHead
-      title={t("title")}
+      title={pageTitle("accounts")}
       actions={
         <span class="frame-keep">
           <LinkButton
@@ -1146,10 +1144,3 @@ export function AccountsPage() {
     </>
   );
 }
-
-export const accountsPage = (): PageDef => ({
-  id: "accounts",
-  title: t("title"),
-  label: t("tab"),
-  render: () => <AccountsPage />,
-});

@@ -26,15 +26,14 @@ import { Icon } from "../icons";
 import { StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
-import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { Notice, PageHead, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
 import { RoundNotice, useRound } from "./accounts";
 import { Panel } from "./detailPane";
 import { copyOf, ExtensionPanel } from "./extension";
+import { pageTitle } from "./titles";
 
 const t = strings("extensions", {
-  title: "Extensions",
   add: "Add from a link, folder or file",
   safeMode: "pluxy was started in safe mode, so no extension runs. Start pluxy again normally to leave it.",
   loading: "Reading extensions…",
@@ -794,7 +793,7 @@ export function ExtensionsPage() {
   return (
     <>
       <PageHead
-        title={t("title")}
+        title={pageTitle("extensions")}
         actions={
           <Button size="small" icon="plus" onClick={() => setAdding(true)}>
             {t("add")}
@@ -818,10 +817,3 @@ export function ExtensionsPage() {
     </>
   );
 }
-
-export const extensionsPage = (): PageDef => ({
-  id: "extensions",
-  title: t("title"),
-  addresses: ["extensions/"],
-  render: () => <ExtensionsPage />,
-});

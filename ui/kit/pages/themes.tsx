@@ -6,7 +6,6 @@ import { dollars, planAbout, TIER_STEPS, type TierStep } from "../base/tiers";
 import { Icon, type IconName } from "../icons";
 import { packageTitle, SettingRow, tryAgainWord, useSavedTick } from "../parts";
 import { useSave } from "../save";
-import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import {
   type Layout,
@@ -33,9 +32,9 @@ import {
 import { entryHref, extensionsHash } from "./extensions";
 import { SettingGroup, SettingsColumn } from "./settingGroup";
 import { ThemeSample } from "./themePreview";
+import { pageTitle } from "./titles";
 
 const t = strings("themes", {
-  title: "Appearance",
   lightDark: "Light and dark",
   appearance: "Appearance",
   appearanceAbout: "Light, dark, or whatever your system uses.",
@@ -785,7 +784,7 @@ export function ThemesPage() {
 
   return (
     <>
-      <PageHead title={t("title")} />
+      <PageHead title={pageTitle("themes")} />
       <SettingsColumn class="theme-sections">
         <SettingGroup title={t("lightDark")}>
           <LightDark />
@@ -915,9 +914,3 @@ export function ThemesPage() {
     </>
   );
 }
-
-export const themesPage = (): PageDef => ({
-  id: "themes",
-  title: t("title"),
-  render: () => <ThemesPage />,
-});

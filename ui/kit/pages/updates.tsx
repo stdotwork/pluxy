@@ -3,7 +3,6 @@ import { useCallback, useEffect, useState } from "preact/hooks";
 import { type CoreUpdate, problem } from "../api";
 import { BrandMark } from "../brand";
 import type { Reply } from "../host";
-import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { when } from "../time";
 import { Badge, Button, Notice, PageHead, useKit } from "../ui";
@@ -11,9 +10,9 @@ import { CoreSettingsFrame, useCoreSettings } from "./coreSettings";
 import { settingField } from "./settingFields";
 import { SettingGroup } from "./settingGroup";
 import { FieldRows } from "./settingRows";
+import { pageTitle } from "./titles";
 
 const t = strings("updates.checks", {
-  title: "Updates",
   pluxy: "pluxy",
   running: "This pluxy",
   upToDate: "Up to date",
@@ -45,7 +44,7 @@ export function UpdatesPage() {
   const core = useCoreSettings();
   return (
     <>
-      <PageHead title={t("title")} />
+      <PageHead title={pageTitle("updates")} />
       <CoreSettingsFrame state={core}>
         {(settings) => {
           const rows = {
@@ -221,9 +220,3 @@ function sentence(text: string): string {
   const first = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
   return /[.!?]$/.test(first) ? first : `${first}.`;
 }
-
-export const updatesPage = (): PageDef => ({
-  id: "updates",
-  title: t("title"),
-  render: () => <UpdatesPage />,
-});

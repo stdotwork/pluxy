@@ -28,7 +28,7 @@ import { Panel, Section } from "./detailPane";
 import { count, Hours } from "./devicesMap";
 import { slug } from "./requestsRunning";
 import { PanelActions, type RowActionSet, RowTest } from "./rowActions";
-import { ToolMark } from "./tools";
+import { ToolMark } from "./toolMark";
 import { WhoMayUse, whoTitle } from "./whoMayUse";
 import { canRule, ruleOf } from "./whoMayUse.helpers";
 

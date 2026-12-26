@@ -16,7 +16,6 @@ import {
 import { accountIdentities, usePrivacy } from "../privacy";
 import type { ReadName } from "../reads";
 import { usePageRefresh, useTurnedSource } from "../refresh";
-import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { BUSY_SHOWS_AFTER_MS, type Loaded, PageHead, useCoreEvents, useKit, useLoad } from "../ui";
 import { linesOf, sectionsOf } from "./accounts.helpers";
@@ -28,12 +27,11 @@ import { Fallbacks } from "./routingFallbacks";
 import { SettingsColumn } from "./settingGroup";
 import { SettingsSchemaContext } from "./settingsSchema";
 import { KeepConversations, StrategyChoice } from "./strategyChoice";
+import { pageTitle } from "./titles";
 import { ruleSentence } from "./whoMayUse";
 import { callerOfKey, callersOf, changeOf, livingRule, type UseRule } from "./whoMayUse.helpers";
 
 const t = strings("routing", {
-  title: "Order & fallbacks",
-  tab: "Order & fallbacks",
   loading: "Loading the order…",
   failed: "Could not read the order.",
   orderHeading: "Account order",
@@ -385,7 +383,7 @@ export function RoutingPage() {
   };
   return (
     <SettingsSchemaContext.Provider value={schema.data?.settings}>
-      <PageHead title={t("title")} />
+      <PageHead title={pageTitle("routing")} />
       {nothingYet ? (
         <>
           <StatePane kind="loading" title={t("loading")} rows={0} />
@@ -446,10 +444,3 @@ export function RoutingPage() {
     </SettingsSchemaContext.Provider>
   );
 }
-
-export const routingPage = (): PageDef => ({
-  id: "routing",
-  label: t("tab"),
-  title: t("title"),
-  render: () => <RoutingPage />,
-});

@@ -2,15 +2,14 @@ import type { ComponentChildren } from "preact";
 import { useSuggestionsShown } from "../extensions/slot";
 import { SettingRow, useSavedTick } from "../parts";
 import { usePrivacyOn } from "../privacy";
-import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { ConfirmButton, PageHead, Switch, useKit } from "../ui";
 import { CopyButton } from "./copyButton";
 import { SettingGroup, SettingsColumn } from "./settingGroup";
 import { LinkRow } from "./settingRows";
+import { pageTitle } from "./titles";
 
 const t = strings("general", {
-  title: "General",
   thisPluxy: "This pluxy",
   thisApp: "This app",
   thisBrowser: "This browser",
@@ -65,7 +64,7 @@ export function GeneralPage(props: { options?: GeneralOptions }) {
   const start = props.options?.startWithComputer ?? "command";
   return (
     <>
-      <PageHead title={t("title")} />
+      <PageHead title={pageTitle("general")} />
       <SettingsColumn>
         {start !== "hidden" && (
           <SettingGroup title={t("thisPluxy")}>
@@ -106,9 +105,3 @@ export function GeneralPage(props: { options?: GeneralOptions }) {
     </>
   );
 }
-
-export const generalPage = (options?: GeneralOptions): PageDef => ({
-  id: "settings",
-  title: t("title"),
-  render: () => <GeneralPage options={options} />,
-});

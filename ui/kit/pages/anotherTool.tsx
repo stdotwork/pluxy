@@ -5,15 +5,14 @@ import { Button, SegmentedControl, Select, Tabs } from "../base";
 import { Icon, type IconName } from "../icons";
 import { baseUrlFor, ConnectionCard, ProviderMark, SPEAKS_MARK, type Speaks } from "../parts";
 import { usePrivacy } from "../privacy";
-import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { Notice, PageHead, useCopy, useKit, useLoad } from "../ui";
 import { onThisMachine } from "./setup.helpers";
+import { pageTitle } from "./titles";
 import { FreshKey, type MadeKey } from "./tools";
 import { MODEL_PLACEHOLDER, toolKeyName, toolsAddress } from "./tools.helpers";
 
 const t = strings("anotherTool", {
-  title: "Another tool",
   lead: "Any program that can use the OpenAI, Claude or Gemini API can send its requests through pluxy. Give it pluxy's address and a key.",
   address: "Address",
   noAddress: "pluxy's address is not known yet.",
@@ -338,7 +337,7 @@ export function AnotherToolPage() {
     ) : null;
   return (
     <article class="another-tool-page" data-part="another-tool-page">
-      <PageHead title={t("title")} />
+      <PageHead title={pageTitle("anotherTool")} />
       <header class="another-tool-intro">
         <span class="another-tool-marks" aria-hidden="true">
           {(["openai", "claude", "gemini"] as const).map((s) => (
@@ -523,11 +522,3 @@ export function AnotherToolPage() {
     </article>
   );
 }
-
-export const anotherToolPage = (): PageDef => ({
-  id: "another-tool",
-  under: "tools",
-  title: t("title"),
-  addresses: ["tools/other"],
-  render: () => <AnotherToolPage />,
-});

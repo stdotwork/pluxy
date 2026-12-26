@@ -815,28 +815,6 @@
     white-space: nowrap;
   }
 
-  .req-mark {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    justify-content: center;
-    width: 16px;
-    height: 16px;
-    color: var(--px-color-icon-muted);
-  }
-
-  .req-mark .tool-mark-tile {
-    width: 16px;
-    height: 16px;
-    border-radius: 4px;
-    font-size: 9px;
-  }
-
-  .req-mark .tool-mark-tile > svg {
-    width: 11px;
-    height: 11px;
-  }
-
   .req-model-name {
     font-weight: var(--px-font-weight-medium);
   }

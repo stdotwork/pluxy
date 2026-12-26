@@ -5,18 +5,7 @@ import type { Command as ExtensionCommand } from "./api/extensions";
 import { AppFrame, FlowFrame, type FrameHead, type PageWidth } from "./appFrame";
 import { useAsking, useNeedsYou } from "./attention";
 import { Button, Tabs, ToastStack, Toasts } from "./base";
-import { CommandMenu } from "./command";
-import { CommandRun } from "./commandRun";
-import {
-  type Command,
-  isApple,
-  openKeys,
-  opensMenu,
-  opensShortcuts,
-  pageCommands,
-  refreshesPage,
-  shortcutRows,
-} from "./commands";
+import type { Command } from "./commands";
 import { type Mismatch, needsNewerPluxy, type Surface } from "./compat";
 import type { PageDef } from "./destinations";
 import { createEventHub, PAGE_EVENTS } from "./events";
@@ -25,6 +14,8 @@ import { Focus, FocusBarContext, FocusedContext, FocusGround } from "./focus";
 import { useHomeLink } from "./homeLink";
 import { type Host, markCurrentHost, type Reply } from "./host";
 import { Icon } from "./icons";
+import { isApple, openKeys, opensMenu, opensShortcuts, refreshesPage } from "./keys";
+import { appearsLater, later } from "./later";
 import { programOrigin } from "./loopback";
 import {
   buildNav,
@@ -67,9 +58,7 @@ import {
 } from "./privacy";
 import type { PulseTarget } from "./pulse";
 import { createRefreshHub } from "./refresh";
-import { SettingsModal } from "./settingsModal";
 import { withSharedReads } from "./sharedReads";
-import { ShortcutsDialog } from "./shortcuts";
 import type { CoreStatus, NavBadge, NavLink, Switcher } from "./sidebar";
 import { rich, strings } from "./strings";
 import type { ThemeState } from "./theme/state";
@@ -79,6 +68,12 @@ import { useMismatch, VersionNotice } from "./versionNotice";
 export type { PageDef } from "./destinations";
 export { SETUP_PAGE } from "./nav";
 export type { CoreStatus } from "./sidebar";
+
+export const overlays = later(() => import("./overlays"));
+const Search = appearsLater(overlays, (m) => m.Search);
+const Settings = appearsLater(overlays, (m) => m.Settings);
+const Shortcuts = appearsLater(overlays, (m) => m.Shortcuts);
+const CommandRun = appearsLater(overlays, (m) => m.CommandRun);
 
 const t = strings("shell", {
   signInTitle: "Sign in to pluxy",
@@ -795,7 +790,6 @@ export function Shell(props: {
     return () => document.removeEventListener("keydown", onKey);
   }, [signedIn, framed]);
 
-  const commands = useMemo(() => pageCommands(nav), [nav]);
   const [target, setTarget] = useState<PulseTarget>();
   const targets = useRef(0);
   const go = useCallback((c: Command) => {
@@ -803,8 +797,6 @@ export function Shell(props: {
     setTarget(c.target ? { title: c.target, n: targets.current } : undefined);
     if (c.href) location.hash = c.href.slice(1);
   }, []);
-  const shortcutList = useMemo(() => shortcutRows(commands), [commands]);
-  const settingsCommands = useMemo(() => commands.filter((c) => c.kind === "setting"), [commands]);
 
   if (!signedIn) {
     return (
@@ -933,11 +925,10 @@ export function Shell(props: {
         announced={announced}
         overlay={
           settingsOpen && (
-            <SettingsModal
+            <Settings
               key="settings"
               nav={nav}
               route={settingsOpen}
-              commands={settingsCommands}
               target={target}
               onGo={go}
               onClose={() => {
@@ -958,17 +949,16 @@ export function Shell(props: {
               <Fragment key={`${settingsOpen.section.id}/${settingsOpen.view.id}`}>
                 {settingsOpen.view.page.render()}
               </Fragment>
-            </SettingsModal>
+            </Settings>
           )
         }
       >
         {shownPageDef && <Fragment key={shownPageDef.id}>{shownPageDef.render()}</Fragment>}
       </AppFrame>
       {menu && (
-        <CommandMenu
+        <Search
           by={menu}
           nav={nav}
-          commands={commands}
           page={pageId}
           address={programOrigin(host.address)}
           onRefresh={shownRefresh.state().offered ? refreshPage : undefined}
@@ -978,7 +968,7 @@ export function Shell(props: {
           onClose={() => setMenu(undefined)}
         />
       )}
-      {shortcuts && <ShortcutsDialog rows={shortcutList} onClose={() => setShortcuts(false)} />}
+      {shortcuts && <Shortcuts nav={nav} onClose={() => setShortcuts(false)} />}
       {running && <CommandRun command={running} onClose={() => setRunning(undefined)} />}
     </>,
   );

@@ -6,7 +6,7 @@ import { splitHash } from "../nav";
 import { StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
 import { usePageRefresh, useRefreshSource } from "../refresh";
-import { guardLeave, type PageDef } from "../shell";
+import { guardLeave } from "../shell";
 import { Button, Notice, PageHead, useKit } from "../ui";
 import { ConfigDialog } from "./configDialog";
 import { ConfigHistory } from "./configHistory";
@@ -14,6 +14,7 @@ import { ConfigSource } from "./configSource";
 import { shownContent } from "./configSource.helpers";
 import { fileError, configText as t } from "./configStrings";
 import { SettingsColumn } from "./settingGroup";
+import { pageTitle } from "./titles";
 
 function PaneCard(props: Parameters<typeof StatePane>[0]) {
   return (
@@ -175,7 +176,7 @@ export function ConfigPage() {
   const tryAgain = () => void loadAll();
   return (
     <>
-      <PageHead title={t("title")} />
+      <PageHead title={pageTitle("config")} />
       <SettingsColumn class="config-page">
         {file.phase === "broken" && (
           <Notice tone="danger">
@@ -270,9 +271,3 @@ export function ConfigPage() {
     </>
   );
 }
-
-export const configPage = (): PageDef => ({
-  id: "config",
-  title: t("title"),
-  render: () => <ConfigPage />,
-});

@@ -22,7 +22,7 @@ import {
 } from "./computers";
 import { onThisComputer } from "./devices.helpers";
 import { slug } from "./requestsRunning";
-import { ToolMark } from "./tools";
+import { ToolMark } from "./toolMark";
 
 const t = strings("devicesMap", {
   map: "Your computers and the providers they use",

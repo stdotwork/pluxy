@@ -4,7 +4,7 @@ import { Icon } from "../icons";
 import { timeTaken } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
-import { ToolMark } from "./tools";
+import { ToolMark } from "./toolMark";
 
 const t = strings("requests.running", {
   seconds: "{count} s",

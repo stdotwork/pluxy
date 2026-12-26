@@ -6,12 +6,12 @@ import { StatePane, tryAgainWord } from "../parts";
 import { useKnownNames, usePrivacy } from "../privacy";
 import { useFollowing, usePageRefresh, useRefreshSource } from "../refresh";
 import { useSave } from "../save";
-import type { PageDef } from "../shell";
 import { dateText } from "../time";
 import { ConfirmButton, Notice, PageHead, Switch, useKit, usePoll } from "../ui";
 import { READ_MS } from "./home.helpers";
 import { LOG_CAP, type LogLevel, logDay, logLevel, logParts } from "./logs.helpers";
 import { t } from "./logsStrings";
+import { pageTitle } from "./titles";
 
 const LEVEL_WORD: Record<LogLevel, (() => string) | undefined> = {
   info: undefined,
@@ -326,16 +326,10 @@ export function LogsPage() {
   const save = (name: string, content: string) => saved.save(name, content, "text/plain;charset=utf-8");
   return (
     <>
-      <PageHead title={t("title")} />
+      <PageHead title={pageTitle("logs")} />
       {saved.notice}
       {privacy.on && <Notice tone="muted">{t("hidden")}</Notice>}
       <PluxyLog save={save} />
     </>
   );
 }
-
-export const logsPage = (): PageDef => ({
-  id: "logs",
-  title: t("title"),
-  render: () => <LogsPage />,
-});

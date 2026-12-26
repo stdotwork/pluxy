@@ -7,7 +7,8 @@ import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Notice, useCopy, useKit, useLoad } from "../ui";
 import { agentToolsProblemText } from "./agentTools";
-import { FreshKey, type MadeKey, NoteLine, type RowNote, ToolMark } from "./tools";
+import { ToolMark } from "./toolMark";
+import { FreshKey, type MadeKey, NoteLine, type RowNote } from "./tools";
 
 const t = strings("outsideTools", {
   fromHome: "From your home",

@@ -10,7 +10,8 @@ import { choiceFor, useAgentToolsChoice } from "./agentTools";
 import type { SetupOptions } from "./setup";
 import { workingAccounts } from "./setup.helpers";
 import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
-import { ConnectButtons, NoteLine, ToolRowItem, toolHref, useRowNote } from "./tools";
+import { toolHref } from "./toolMark";
+import { ConnectButtons, NoteLine, ToolRowItem, useRowNote } from "./tools";
 import { isUnchecked } from "./tools.helpers";
 
 const t = strings("setupTools", {

@@ -194,7 +194,7 @@ func TestPanelAndManagementRepliesAreGzippedForClientsThatAcceptIt(t *testing.T)
 	base := startCore(t, answeringUpstream(t), func(cfg map[string]any) { cfg["management_key"] = managementKeyHash })
 
 	_, page := get(t, "GET", base+"/panel/")
-	script := regexp.MustCompile(`src="(/panel/[^"]+\.js)"`).FindStringSubmatch(page)
+	script := regexp.MustCompile(`type="module"[^>]* src="(/panel/[^"]+\.js)"`).FindStringSubmatch(page)
 	if script == nil {
 		t.Fatalf("the page loads no script: %s", page)
 	}

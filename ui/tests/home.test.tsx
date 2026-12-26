@@ -6,7 +6,14 @@ import type { SetupClient } from "../kit/api/setup";
 import type { UsageEvent } from "../kit/api/usageEvents";
 import { type CoreEvent, createEventHub } from "../kit/events";
 import type { Host, Method, Reply } from "../kit/host";
-import { COUNTS_AFTER_MS, EVENT_SETTLE_MS, HOME_POLL_MS, HomePage, QUOTA_AFTER_MS } from "../kit/pages/home";
+import {
+  COUNTS_AFTER_MS,
+  EVENT_SETTLE_MS,
+  HOME_POLL_MS,
+  HomePage,
+  homeMore,
+  QUOTA_AFTER_MS,
+} from "../kit/pages/home";
 import {
   type Counts,
   failingTools,
@@ -24,6 +31,8 @@ import { accountStatus } from "../kit/parts/status";
 import { clockText, formatTime } from "../kit/time";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
+
+beforeAll(() => homeMore.load());
 
 const counts = (c: Partial<Counts>): Counts => {
   const n = { needs: 0, waiting: 0, serving: 0, off: 0, ...c };

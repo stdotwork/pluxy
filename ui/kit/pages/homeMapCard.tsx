@@ -30,7 +30,7 @@ import {
 import { keepHomePlace, leaveHomeAt } from "./homeVisit";
 import { finishedEvent } from "./requestsLive";
 import { ServingWords } from "./servingWords";
-import { ToolMark, toolHref } from "./tools";
+import { ToolMark, toolHref } from "./toolMark";
 
 const t = strings("home.map", {
   title: "Right now",

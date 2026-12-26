@@ -7,14 +7,13 @@ import { Icon } from "../icons";
 import { Phases } from "../parts";
 import { usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
-import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { Facts, Notice, PageHead, useKit, useLoad, when } from "../ui";
 import { CopyButton } from "./copyButton";
 import { SettingGroup, SettingsColumn } from "./settingGroup";
+import { pageTitle } from "./titles";
 
 const t = strings("about", {
-  title: "About",
   safeMode:
     "pluxy was started in safe mode, so no extension runs and every request fails. Start pluxy again normally to leave it.",
   version: "Version",
@@ -74,7 +73,7 @@ export function AboutPage(props: { options?: AboutOptions }) {
   const app = useLoad("version", appVersionLoad(props.options?.appVersion)).data?.version;
   return (
     <>
-      <PageHead title={t("title")} />
+      <PageHead title={pageTitle("about")} />
       <SettingsColumn>
         <div class="about-brand">
           <BrandLockup label="pluxy" />
@@ -136,9 +135,3 @@ export function AboutPage(props: { options?: AboutOptions }) {
     </>
   );
 }
-
-export const aboutPage = (options?: AboutOptions): PageDef => ({
-  id: "about",
-  title: t("title"),
-  render: () => <AboutPage options={options} />,
-});

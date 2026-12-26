@@ -8,7 +8,6 @@ import { Icon } from "../icons";
 import { Phases, timeTaken, useNaming } from "../parts";
 import { usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
-import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { dateText, daysFrom, formatTime, hourRange } from "../time";
 import { type Loaded, PageHead, useKit, useLoad } from "../ui";
@@ -25,6 +24,7 @@ import {
 import { FilterChip } from "./activityChips";
 import { RecordOff } from "./activityParts";
 import { shownNames } from "./computers";
+import { pageTitle } from "./titles";
 import { UsageBreakdown } from "./usageBreakdown";
 import { UsageMovers, UsagePaid, UsageWeek } from "./usageCards";
 import { UsageHistory } from "./usageHistory";
@@ -64,7 +64,6 @@ import {
 
 const t = strings("usage", {
   fromExtensions: "From extensions",
-  title: "Usage",
   range: "Range",
   day: "Day",
   "7d": "7 days",
@@ -494,7 +493,7 @@ export function UsagePage() {
     : read
       ? { phase: "ready", what: "usage", data: read, loading: usage.loading, reload: usage.reload }
       : { phase: "loading", what: "usage", loading: true, reload: usage.reload };
-  const head = <PageHead title={t("title")} />;
+  const head = <PageHead title={pageTitle("usage")} />;
   if (recordingOff)
     return (
       <div class="activity usage" data-part="activity">
@@ -556,10 +555,3 @@ export function UsagePage() {
     </div>
   );
 }
-
-export const usageTabPage = (): PageDef => ({
-  id: "usage",
-  title: t("title"),
-  label: t("title"),
-  render: () => <UsagePage />,
-});

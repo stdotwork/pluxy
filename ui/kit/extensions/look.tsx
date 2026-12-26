@@ -2,7 +2,7 @@ import type { Package } from "../api/packages";
 import type { ExtensionStatus } from "../api/status";
 import type { Tone } from "../base";
 import { Icon, type IconName } from "../icons";
-import { ToolMark } from "../pages/tools";
+import { ToolMark } from "../pages/toolMark";
 import { hasMark, ProviderMark, seriesOf } from "../parts";
 import { strings } from "../strings";
 import {

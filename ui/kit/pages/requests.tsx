@@ -18,7 +18,6 @@ import { accountIdentities, usePrivacy } from "../privacy";
 import { isUnanswered, usePageRefresh, useRefreshSource, useSettling, useTurned } from "../refresh";
 import { useSave } from "../save";
 import { isInView } from "../scroll";
-import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { clockText, daysFrom, formatTime } from "../time";
 import { Notice, PageHead, TableFrame, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
@@ -78,10 +77,10 @@ import {
   type Visit,
   visitHere,
 } from "./requestsVisit";
-import { ToolMark } from "./tools";
+import { pageTitle } from "./titles";
+import { ToolMark } from "./toolMark";
 
 const t = strings("requests", {
-  title: "Requests",
   save: "Save as spreadsheet",
   showOlder: "Show older",
   clearFilters: "Clear filters",
@@ -927,7 +926,7 @@ export function RequestsPage() {
       onClickCapture={noteLogOpened}
     >
       <PageHead
-        title={t("title")}
+        title={pageTitle("requests")}
         actions={
           <span title={recordOff ? recordOffReason() : undefined}>
             <Button
@@ -1044,10 +1043,3 @@ export function RequestsPage() {
     </div>
   );
 }
-
-export const requestsPage = (): PageDef => ({
-  id: "requests",
-  title: t("title"),
-  label: t("title"),
-  render: () => <RequestsPage />,
-});

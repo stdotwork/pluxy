@@ -21,7 +21,7 @@ import { defaultTestAccount, isSkippable, stepDone, stepsFor, workingAccounts } 
 import { afterRequest, needsOwnRequest, type Proof, type ProofSum, proofOfTest, sumOf } from "./setupProof";
 import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
 import { testFix } from "./toolFix";
-import { ToolMark, toolHref } from "./tools";
+import { ToolMark, toolHref } from "./toolMark";
 
 const t = strings("setupDone", {
   works: "pluxy is working",

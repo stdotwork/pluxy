@@ -7,8 +7,8 @@ import type { Setup } from "../api/setup";
 import type { UsageSummary } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
 import { Empty, LinkButton } from "../base";
-import { Slot } from "../extensions/slot";
 import { answerWithin, type Reply } from "../host";
+import { appearsLater, later } from "../later";
 import {
   accountStatus,
   billingOf,
@@ -26,7 +26,6 @@ import {
 } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { type RefreshOutcome, unreadParts, usePageRefresh, useRefreshSource } from "../refresh";
-import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { formatTime } from "../time";
 import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
@@ -55,18 +54,21 @@ import { HomeProblemsBand } from "./homeProblemsBand";
 import { HomeRequests } from "./homeRequests";
 import { flowsQuery, trendQuery } from "./homeToday";
 import { BrokenToolLine, brokenTools } from "./homeTools";
-import { LinkRequests } from "./linkRequests";
 import { StaleToolsNotice } from "./listenNotices";
 import { notSignedIn } from "./notSignedIn";
 import { finishedEvent, withNewer } from "./requestsLive";
 import { installOrder, kindTitle } from "./setup.helpers";
 import { laterPending, SetupLaterCard } from "./setupLater";
+import { pageTitle } from "./titles";
 import { useInUse } from "./turns";
+
+export const homeMore = later(() => import("./groups/homeMore"));
+const Slot = appearsLater(homeMore, (m) => m.Slot);
+const LinkRequests = appearsLater(homeMore, (m) => m.LinkRequests);
 
 const HOME_KINDS = 4;
 
 const t = strings("home", {
-  title: "Home",
   checking: "Checking pluxy…",
   readLate: "pluxy did not answer in time.",
   noReply: "pluxy sent an empty reply.",
@@ -394,7 +396,7 @@ export function HomePage() {
   });
 
   const hasAccounts = !!list && list.length > 0;
-  const head = <PageHead title={t("title")} />;
+  const head = <PageHead title={pageTitle("home")} />;
 
   if (accounts.phase === "loading" || (hasAccounts && status.phase === "loading")) {
     return (
@@ -594,9 +596,3 @@ export function HomePage() {
     </>
   );
 }
-
-export const homePage = (): PageDef => ({
-  id: "home",
-  title: t("title"),
-  render: () => <HomePage />,
-});

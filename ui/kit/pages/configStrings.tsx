@@ -1,7 +1,6 @@
 import { strings } from "../strings";
 
 export const configText = strings("config", {
-  title: "Config file",
   tryAgain: "Try again",
   cancel: "Cancel",
 

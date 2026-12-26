@@ -106,7 +106,7 @@ describe("locales", () => {
 
     expect(render()).toContain('<h1 data-part="page-title">Accounts</h1>');
 
-    setLocale({ lang: "de", texts: { "accounts.title": "Konten" } });
+    setLocale({ lang: "de", texts: { "pages.accounts": "Konten" } });
     const html = render();
     expect(html).toContain('<h1 data-part="page-title">Konten</h1>');
     expect(html).not.toContain('<h1 data-part="page-title">Accounts</h1>');

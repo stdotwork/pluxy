@@ -1,12 +1,15 @@
 import type { Account } from "./api/accounts";
 import type { Command as ExtensionCommand } from "./api/extensions";
 import type { IconName } from "./icons";
+import { isApple, openKeys, REFRESH_KEY, SHORTCUTS_KEY } from "./keys";
 import { GO_KEY_OF, type Nav, settingsLabel } from "./nav";
 import { settingName, settingPlace } from "./pages/settingFields";
 import { accountCondition, accountHref, accountName, conditionWord, providerName } from "./parts/account";
 import { offChoices } from "./parts/turnOff";
 import { PLACE_WORDS, SECTION_WORDS, SETTING_ROWS, type SettingWords, VIEW_WORDS } from "./searchWords";
 import { strings } from "./strings";
+
+export * from "./keys";
 
 const t = strings("commands", {
   goTo: "Go to {place}",
@@ -385,38 +388,7 @@ export function pushRecent(recents: string[], id: string): string[] {
   return [id, ...recents.filter((r) => r !== id)].slice(0, MAX_RECENTS);
 }
 
-export function isApple(nav: { platform?: string; userAgent?: string } = navigator): boolean {
-  return /Mac|iPhone|iPad/i.test(nav.platform || nav.userAgent || "");
-}
-
-export function openKeys(apple = isApple()): string[] {
-  return apple ? ["⌘", "K"] : ["Ctrl", "K"];
-}
-
-export function opensMenu(
-  e: { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean; shiftKey: boolean },
-  apple = isApple(),
-): boolean {
-  if (e.key.toLowerCase() !== "k" || e.altKey || e.shiftKey) return false;
-  return apple ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-}
-
-export const REFRESH_KEY = "R";
-
-export const refreshesPage = (e: {
-  key: string;
-  ctrlKey: boolean;
-  metaKey: boolean;
-  altKey: boolean;
-  shiftKey: boolean;
-}) => e.key.toUpperCase() === REFRESH_KEY && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
-
 export const refreshLabel = (): string => t("refreshPage");
-
-export const SHORTCUTS_KEY = "?";
-
-export const opensShortcuts = (e: { key: string; ctrlKey: boolean; metaKey: boolean; altKey: boolean }) =>
-  e.key === SHORTCUTS_KEY && !e.ctrlKey && !e.metaKey && !e.altKey;
 
 export const shortcutsLabel = (): string => t("showShortcuts");
 

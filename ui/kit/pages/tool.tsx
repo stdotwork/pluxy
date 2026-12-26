@@ -7,12 +7,13 @@ import { requestHref, StaleNotice, StatePane, toolState, tryAgainWord } from "..
 import { usePrivacy } from "../privacy";
 import { usePageRefresh, useRefreshSource } from "../refresh";
 import { shownPath } from "../save";
-import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { Notice, PageHead, useKit, useLoad } from "../ui";
 import { AgentToolsSection, choiceFor, useAgentToolsChoice } from "./agentTools";
 import { onThisMachine } from "./setup.helpers";
+import { pageTitle } from "./titles";
 import { refusedTest, testFix } from "./toolFix";
+import { ToolMark } from "./toolMark";
 import { ToolPageActivity } from "./toolRowParts";
 import {
   ConnectButtons,
@@ -21,7 +22,6 @@ import {
   type RowNote,
   Steps,
   scannedAt,
-  ToolMark,
   useMadeKeys,
   useToolsState,
 } from "./tools";
@@ -29,7 +29,6 @@ import { hasPasteText, isUnchecked, settingsLeft } from "./tools.helpers";
 import { ToolUpdateCard } from "./toolUpdate";
 
 const t = strings("tool", {
-  title: "Tool",
   loading: "Looking for coding tools…",
   failed: "Could not read the coding tools.",
   notFound: "No tool called {id}.",
@@ -492,7 +491,7 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
     if (setup.phase === "loading" || (data?.scanning && !data.scanned_at)) {
       return (
         <>
-          <PageHead title={t("title")} />
+          <PageHead title={pageTitle("tool")} />
           <StatePane kind="loading" title={t("loading")} />
         </>
       );
@@ -500,7 +499,7 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
     if (!data) {
       return (
         <>
-          <PageHead title={t("title")} />
+          <PageHead title={pageTitle("tool")} />
           <StatePane
             kind="failed"
             title={t("failed")}
@@ -512,7 +511,7 @@ function ToolView(props: { id: string; options?: ToolPageOptions }) {
     }
     return (
       <>
-        <PageHead title={t("title")} />
+        <PageHead title={pageTitle("tool")} />
         <StatePane
           kind="empty"
           title={props.id ? t("notFound", { id: props.id }) : t("notFoundUnnamed")}
@@ -715,11 +714,3 @@ export function ToolPage(props: { options?: ToolPageOptions }) {
   const id = useAddress();
   return <ToolView key={id} id={id} options={props.options} />;
 }
-
-export const toolPage = (options?: ToolPageOptions): PageDef => ({
-  id: "tool",
-  under: "tools",
-  title: t("title"),
-  addresses: ["tools/"],
-  render: () => <ToolPage options={options} />,
-});

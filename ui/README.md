@@ -18,10 +18,10 @@ follows are in [DESIGN.md](DESIGN.md).
 
 ## Rules for kit code
 
-- A page lives in `kit/pages/<page>.tsx`, exports a `PageDef`, and is listed once in `corePages()`
-  (`kit/pages/core.ts`). Its management calls go in `kit/api/<area>.ts`, wired in
-  `kit/api/index.ts`; its styles in `kit/pages/<page>.css` inside `@layer kit`, imported at the end
-  of `kit/kit.css`.
+- A page lives in `kit/pages/<page>.tsx` and exports its component. Its title goes in `kit/pages/titles.ts`,
+  its component in one of `kit/pages/groups/`, and its entry in `corePages()` (`kit/pages/core.tsx`). Its
+  management calls go in `kit/api/<area>.ts`, wired in `kit/api/index.ts`; its styles in
+  `kit/pages/<page>.css` inside `@layer kit`, imported in `kit/pages.css`.
 - Every text goes through `strings(namespace, {...})` (`kit/strings.ts`); only English ships.
 - Use `useLoad` to read and `usePoll` to refresh; do not write a timer in a page.
 - A page that shows what core holds calls `usePageRefresh()` (`kit/refresh.ts`), which puts Refresh in the
@@ -39,6 +39,18 @@ follows are in [DESIGN.md](DESIGN.md).
 - A page gets a browser test in `e2e/<page>.spec.ts` and unit tests in `tests/`; `tests/fakeDom.ts`
   mounts a page without a browser.
 
+## Keeping it fast
+
+- The panel loads the shell and Home first, and the other pages by group (`kit/pages/groups/`), quietly, once
+  Home is up. What the shell or Home shows only sometimes also comes later: wrap it with `appearsLater`
+  (`kit/later.tsx`). Before importing from another page into the shell or Home, move what you need to a small
+  file of its own, as `kit/pages/toolMark.tsx` is.
+- Styles for the shell and Home go in `kit/first.css`, the base components' in `kit/last.css`, and all others
+  in `kit/pages.css`, which loads later.
+- `panel/early.ts` asks for Home's data while the code still downloads. A read Home adds goes in its list too.
+- `bun run budget` checks the sizes, in CI too.
+- `perf/measure.ts` holds the measurements: first load and page switches on a slow phone, and work per request.
+
 ## Build and test
 
 Bun `1.4.3`. From this folder:
@@ -49,6 +61,7 @@ bun run check          # tsc --noEmit
 bun run lint           # Biome: lint and format check
 bun run test           # unit tests
 bun run build          # writes the panel to ../internal/panel/dist
+bun run budget         # checks the size of that build
 bun run test:browser   # builds, then runs the browser tests
 ```
 

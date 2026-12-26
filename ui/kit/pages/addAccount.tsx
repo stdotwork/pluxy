@@ -27,7 +27,6 @@ import {
   useWindows,
 } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
-import type { PageDef } from "../shell";
 import { rich, strings } from "../strings";
 import { Button, Notice, PageHead, useKit, useLoad, usePoll } from "../ui";
 import { nameProblem } from "./accounts.helpers";
@@ -35,11 +34,11 @@ import { recommendedWay, splitKinds } from "./addAccount.helpers";
 import { AuthImport } from "./authImport";
 import { servingKind } from "./routing.helpers";
 import { installAttempt, kindTitle, MAIN_KINDS, providerPicks } from "./setup.helpers";
+import { pageTitle } from "./titles";
 
 const CHECK_ASKS = 10;
 
 const t = strings("addAccount", {
-  title: "Add an account",
   loading: "Loading sign-in methods…",
   failed: "Could not read the sign-in methods.",
   empty: "There is no AI service to sign in with yet.",
@@ -788,7 +787,7 @@ export function AddAccountPage(
   const have = (extension: string) => others.filter((a) => a.extension === extension).length;
   return (
     <>
-      {!props.embedded && <PageHead title={t("title")} />}
+      {!props.embedded && <PageHead title={pageTitle("addAccount")} />}
       <div class="add-account stack" ref={root}>
         {added !== undefined ? (
           <Added
@@ -1069,10 +1068,3 @@ export function AddAccountPage(
     </>
   );
 }
-
-export const addAccountPage = (): PageDef => ({
-  id: "add-account",
-  under: "accounts",
-  title: t("title"),
-  render: () => <AddAccountPage />,
-});
