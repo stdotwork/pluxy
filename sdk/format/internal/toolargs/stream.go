@@ -16,9 +16,6 @@ const (
 	verbatim
 )
 
-// Stream repairs the arguments of one call while they arrive. The text of an argument that is a plain
-// string passes at once, the others when they are whole, and those under a name the schema does not
-// have at the end.
 type Stream struct {
 	schema  *Schema
 	shape   shape
@@ -57,7 +54,6 @@ func (s *Stream) Write(delta string) string {
 	return out.String()
 }
 
-// Close returns what is still held back of a call that ended before its arguments did.
 func (s *Stream) Close() string {
 	if s.state == verbatim {
 		return ""

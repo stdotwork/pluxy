@@ -15,8 +15,6 @@ type member struct {
 	val json.RawMessage
 }
 
-// Repair returns args with every value the schema refuses put right where only one reading of it is
-// possible. It returns args itself when there is nothing to change.
 func (s *Schema) Repair(args []byte) []byte {
 	args = bytes.TrimSpace(args)
 	if s == nil || !json.Valid(args) {
@@ -182,8 +180,6 @@ func (s *Schema) fixMember(sh shape, m member) (v json.RawMessage, keep, changed
 	return v, true, changed
 }
 
-// settle names the members the schema does not declare as it does, when one declared name is clearly
-// meant, and says which of the others to leave out.
 func (s *Schema) settle(sh shape, present map[string]bool, unknown []member) ([]member, []bool) {
 	out, keep := slices.Clone(unknown), make([]bool, len(unknown))
 	rename := func(means func(from, to string) bool, open bool) {

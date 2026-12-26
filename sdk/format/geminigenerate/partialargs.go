@@ -10,7 +10,6 @@ import (
 	"github.com/stdotwork/pluxy/sdk/llm"
 )
 
-// openCall is a function call whose arguments Vertex AI is still sending, in the pieces of partialArgs.
 type openCall struct {
 	id, name string
 	item     int
@@ -56,7 +55,6 @@ func (fc functionCall) whole() (string, bool) {
 	return buf.String(), true
 }
 
-// callEvents writes one candidate's calls: the first has items of the reply, the others events of their own.
 type callEvents struct {
 	start func(fc functionCall, out []llm.Event) (int, []llm.Event)
 	delta func(item int, text string) llm.Event
@@ -128,8 +126,6 @@ func (d *StreamDecoder) takeCall(open **openCall, fc functionCall, to callEvents
 	return out
 }
 
-// endCall leaves the arguments unfinished when the reply was cut off in them, so that no client runs
-// the call with half a file.
 func (d *StreamDecoder) endCall(open **openCall, complete bool, to callEvents, out []llm.Event) []llm.Event {
 	o := *open
 	if o == nil {
@@ -152,7 +148,6 @@ func (o *openCall) continues(fc functionCall) bool {
 	return fc.Name == "" || fc.Name == o.name && len(fc.PartialArgs) > 0
 }
 
-// argWriter turns partialArgs, which arrive in the order of the JSON document, into its text.
 type argWriter struct {
 	started bool
 	broken  string
@@ -350,7 +345,6 @@ func plainValue(v any) any {
 
 const maxArgDepth = 100
 
-// argPath reads the part of RFC 9535 that names one place: $.a.b[0]['c d'].
 func argPath(path string) ([]any, bool) {
 	rest, ok := strings.CutPrefix(path, "$")
 	if !ok {

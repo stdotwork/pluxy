@@ -1,5 +1,3 @@
-// Package toolargs makes the arguments a model wrote for a tool fit the schema the client gave for it,
-// where what the model meant is certain. Everything else goes to the client as it came.
 package toolargs
 
 import (
