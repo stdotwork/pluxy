@@ -442,6 +442,14 @@
     color: var(--px-color-accent);
   }
 
+  .dnet[data-size="medium"] .dnet-computer {
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.2fr) auto;
+  }
+
+  .dnet[data-size="medium"] .dnet-computer > .dnet-hours {
+    display: none;
+  }
+
   .dnet[data-size="narrow"] .dnet-computer {
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-content: center;

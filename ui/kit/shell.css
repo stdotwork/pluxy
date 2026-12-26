@@ -1059,6 +1059,10 @@
     max-width: var(--px-size-width-narrow);
   }
 
+  html[data-width="narrow"] .frame-body:not([data-width="full"]) {
+    --page-edge: max(var(--gutter), calc((100% - var(--px-size-width-narrow)) / 2));
+  }
+
   .flow-content {
     --page-edge: max(calc(var(--s) * 6), calc((100% - var(--px-size-width-narrow)) / 2));
   }

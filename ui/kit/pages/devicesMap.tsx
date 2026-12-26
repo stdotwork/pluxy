@@ -70,6 +70,7 @@ const DOTS_MOST = 3;
 const TOOLS_MOST = 5;
 const DOING_MOST = 3;
 const NARROW = 620;
+const MEDIUM = 900;
 const ROW = 68;
 const ROW_NARROW = 104;
 const ROW_NARROW_IDLE = 64;
@@ -395,7 +396,7 @@ export function DevicesMap(props: {
       ref={box}
       class="dnet"
       data-part="devices-map"
-      data-size={narrow ? "narrow" : "wide"}
+      data-size={narrow ? "narrow" : width < MEDIUM ? "medium" : "wide"}
       role="group"
       aria-label={t("map")}
       aria-describedby={keysId}
