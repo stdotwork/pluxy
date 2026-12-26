@@ -63,6 +63,7 @@ func TestARequestAfterAShortOutageRenewsAtOnce(t *testing.T) {
 }
 
 func TestAnOutageThatLastsIsTriedOnceAMinute(t *testing.T) {
+	t.Parallel()
 	m, _, p, c, _ := unansweredSetup(t, -time.Minute)
 	const many = 1_000_000
 	p.failUnsent(many)
@@ -101,6 +102,7 @@ func TestAnOutageThatLastsIsTriedOnceAMinute(t *testing.T) {
 }
 
 func TestOnlyARenewalThatNeverReachedTheProviderIsTriedAgainSoon(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		fail llm.Error
 		want time.Duration

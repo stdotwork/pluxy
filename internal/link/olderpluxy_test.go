@@ -36,6 +36,7 @@ func rewrittenByAnOlderPluxy(t *testing.T, path string, name string) {
 }
 
 func TestGoingBackToAnOlderPluxyAndForwardKeepsWhatItDoesNotKnow(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	if _, err := p.home.Limit(nodeID, &[]string{"work"}); err != nil {

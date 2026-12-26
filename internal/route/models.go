@@ -514,7 +514,7 @@ func servedBy(accounts []*Account, lists []listRead) map[string][]string {
 		if len(a.Models) > 0 {
 			continue
 		}
-		if ids := lists[i].ids(); ids != nil {
+		if ids := a.listedIDs(lists[i]); ids != nil {
 			out[a.ID] = ids
 		}
 	}

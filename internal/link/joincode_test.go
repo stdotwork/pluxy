@@ -66,6 +66,7 @@ func TestAJoinCodeLinksAComputerWithNothingToApprove(t *testing.T) {
 }
 
 func TestOneJoinCodeLinksManyComputersAtOnce(t *testing.T) {
+	t.Parallel()
 	const computers = 3 * maxPending
 	p := newPair(t)
 	made := madeCode(t, p, computers)
@@ -89,6 +90,7 @@ func TestOneJoinCodeLinksManyComputersAtOnce(t *testing.T) {
 }
 
 func TestAJoinCodeThatEndedSaysSoAndNeverLocksAnAddressOut(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	ran, revoked := madeCode(t, p, 1), madeCode(t, p, 1)
 	stays := madeCode(t, p, 1)
@@ -263,6 +265,7 @@ func TestClosingEndsEveryJoinCode(t *testing.T) {
 }
 
 func TestAJoinCodeGivesADeviceItsHomesNewAddress(t *testing.T) {
+	t.Parallel()
 	p, m, at := linkedThrough(t, atHome)
 	m.lose(atHome)
 	eventually(t, "the device is offline", func() bool { return p.node.Status().Connection == management.ConnectionOffline })
@@ -323,6 +326,7 @@ func TestJoinCodesThatAreNotWhole(t *testing.T) {
 }
 
 func TestThereAreLimitsOnJoinCodes(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	for _, c := range []struct {
 		computers int
