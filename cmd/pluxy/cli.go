@@ -134,7 +134,7 @@ var commands = []command{
 	{words: "config apply", ifMatch: true, args: []string{"file"}, routes: []string{"PUT /config"}, summary: "replace the config file with this document and apply it; - reads standard input",
 		run: runConfigApply},
 	{words: "settings list", args: []string{"group"}, optional: true, readOnly: true, routes: []string{"GET /settings/schema", "GET /settings"},
-		summary: "every setting by its config.json name, with its value, default, type and what it does; a group such as routing shows only its settings",
+		summary: "every setting by its config.json name, with its value, default, type and what it does; a group such as routing, one name or a word such as retry shows only the settings it fits",
 		run:     runSettings},
 	{words: "settings get", args: []string{"name"}, more: true, readOnly: true, routes: []string{"GET /settings/schema", "GET /settings"},
 		summary: "the value of each setting named, such as routing.max_wait_ms",

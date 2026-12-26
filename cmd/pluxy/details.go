@@ -436,3 +436,46 @@ func strategyLines(r management.StrategiesReply, width int) []line {
 	}
 	return append(out, hint("Use another: ", "pluxy settings set routing.strategy=<name>").cut(width))
 }
+
+func (o *overview) chainLines(chains []management.Chain, width int) []line {
+	if len(chains) == 0 {
+		out := toned(plainTone, "No chains. A chain is a name that tries one model after another, so work goes on when the first has nothing left.").wrap(width)
+		return append(append(out, nil), hint("Make one: ", "pluxy chain set <name> <model> <model>").cut(width))
+	}
+	var out []line
+	for _, c := range chains {
+		out = append(out, toned(strong, c.Name).cut(width))
+		var rows [][]line
+		for i, s := range c.Steps {
+			limits := ""
+			if s.Provider != "" {
+				limits = "from " + providerTitle(s.Provider)
+			}
+			if len(s.Accounts) > 0 {
+				limits = "with " + o.accountNames(s.Accounts)
+			}
+			if s.Kind != "" {
+				limits = strings.TrimSpace(limits + ", " + accountview.Access(s.Kind) + " only")
+			}
+			rows = append(rows, []line{toned(quiet, "  "+itoa(i+1)), text(s.Model), toned(quiet, strings.TrimPrefix(limits, ", "))})
+		}
+		out = append(append(out, fitGrid([]column{{}, {min: 16}, {min: 14, wraps: true}}, rows, width)...), nil)
+	}
+	return append(out, hint("See who would answer: ", "pluxy route <name>").cut(width))
+}
+
+func otherKeyLines(keys []management.ClientKey, none, group string, width int) []line {
+	if len(keys) == 0 {
+		return append(append(toned(plainTone, none).wrap(width), nil), hint("Make one: ", group+" add --label <name>").cut(width))
+	}
+	var rows [][]line
+	for _, k := range keys {
+		can := "only reads"
+		if k.AllowPause {
+			can = "reads, and can pause accounts"
+		}
+		rows = append(rows, []line{text(cmpOr(k.Label, "no name")), toned(quiet, k.Masked), text(can), toned(quiet, k.ID)})
+	}
+	out := append(fitGrid([]column{{head: "Key", min: 12}, {head: "Value", drop: 1}, {head: "Can", min: 10}, {head: "ID", drop: 2}}, rows, width), nil)
+	return append(out, hint("The whole key: ", group+" show <name>").cut(width))
+}

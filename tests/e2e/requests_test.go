@@ -198,6 +198,7 @@ func TestRunningRequests(t *testing.T) {
 	})
 
 	t.Run("a WebSocket turn whose reply has started is replying", func(t *testing.T) {
+		before := c.gate.abandoned.Load()
 		conn, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(c.base, "http")+"/v1/responses",
 			&websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + clientKey}}})
 		if err != nil {
@@ -217,6 +218,9 @@ func TestRunningRequests(t *testing.T) {
 		}
 		_ = conn.CloseNow()
 		c.waitListed(t, 0)
+		for deadline := time.Now().Add(10 * time.Second); c.gate.abandoned.Load() == before && time.Now().Before(deadline); {
+			time.Sleep(10 * time.Millisecond)
+		}
 	})
 
 	t.Run("cancelling a trace nobody is serving is not found", func(t *testing.T) {

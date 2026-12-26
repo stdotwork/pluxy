@@ -128,6 +128,7 @@ var commandExamples = map[string][]example{
 	"settings list": {
 		{"pluxy settings list", "every setting with its name, value, default and what it does"},
 		{"pluxy settings list routing", "only the routing settings"},
+		{"pluxy settings list retry", "the settings about retries"},
 	},
 	"settings get": {
 		{"pluxy settings get routing.max_wait_ms", "one setting's value, ready for a script"},
@@ -135,6 +136,7 @@ var commandExamples = map[string][]example{
 	"settings set": {
 		{"pluxy settings set routing.strategy=round-robin", "change one setting, by the name pluxy settings list prints"},
 		{"pluxy settings set logs.to_file=true routing.request_retry=3", "change several settings in one go; all change or none"},
+		{"pluxy settings set routing.max_wait_ms=30s logs.to_file=on", "a time and a switch in plain words"},
 		{"pluxy settings set routing.max_wait_ms=null", "put a setting back to its default"},
 	},
 	"key list": {

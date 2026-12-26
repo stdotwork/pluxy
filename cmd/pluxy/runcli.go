@@ -101,6 +101,19 @@ func runCLI(args []string, stdout, stderr io.Writer, getenv func(string) string)
 	return runCLIWithInput(args, os.Stdin, stdout, stderr, getenv, isInteractive(os.Stdin))
 }
 
+func listOfGroup(group string, tail []string, stdout io.Writer) []string {
+	list := append(strings.Fields(group), "list")
+	switch {
+	case !slices.ContainsFunc(commands, func(c command) bool { return c.words == group+" list" }):
+		return nil
+	case len(tail) == 0 && drawnTo(stdout).drawn():
+		return list
+	case group == "settings" && len(tail) > 0 && !strings.HasPrefix(tail[0], "-") && !slices.ContainsFunc(tail, isHelpFlag):
+		return append(list, tail...)
+	}
+	return nil
+}
+
 func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, getenv func(string) string, tty bool) int {
 	if args[0] == "help" {
 		return runHelp(args[1:], stdout, stderr, getenv)
@@ -113,6 +126,13 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 		}
 		if prefix := groupPrefix(group); prefix != "" {
 			group = strings.TrimSuffix(prefix, " ")
+			if listed := listOfGroup(group, tail, stdout); listed != nil {
+				code := runCLIWithInput(listed, stdin, stdout, stderr, getenv, tty)
+				if s := drawnTo(stdout); code == exitOK && len(tail) == 0 {
+					printLines(stdout, s, []line{hint("All it can do: ", "pluxy help "+group)})
+				}
+				return code
+			}
 			switch {
 			case len(tail) == 0 || isHelpFlag(tail[0]):
 				groupHelp(stdout, prefix)
