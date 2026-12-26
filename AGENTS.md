@@ -22,5 +22,9 @@ tests and fakes.
 
 ## Trying a change
 
+On Linux with util-linux, run full suites and cold builds through
+`scripts/shared-check` (see [CONTRIBUTING.md](CONTRIBUTING.md#shared-machines)). Assign each
+full suite to one agent per revision. Close finished workers to free memory between batches.
+
 The `verify-pluxy` skill in `.agents/skills/` starts a disposable core with fake providers and drives
 the CLI, the client API, the panel and the desktop app as a user would.

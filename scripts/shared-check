@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if (( $# == 0 )); then
+  echo "usage: scripts/shared-check command [args...]" >&2
+  exit 2
+fi
+
+common=$(git rev-parse --path-format=absolute --git-common-dir)
+if [[ ${shared_check_root:-} == "$common" ]]; then
+  echo "wrap only the outer check with scripts/shared-check" >&2
+  exit 2
+fi
+export shared_check_root="$common"
+echo "Waiting for the shared check lock in $common" >&2
+exec flock --close "$common/pluxy-check.lock" setpriv --pdeathsig TERM -- "$@"
