@@ -7,7 +7,7 @@ use pluxy_program::{run, Call, Error, Handler};
 use pluxy_secret::Secret;
 use pluxy_setup::{check_base_url, check_key, pinned_read, targets, Base};
 use pluxy_transactions::{
-    backup_call, data_dir, Folder, Id, Pin, Renewal, Selection, Target, Transactions, Vault,
+    backup_call, data_dir, Folder, Id, Part, Pin, Renewal, Selection, Target, Transactions, Vault,
 };
 use serde_json::{json, Map, Value};
 use std::ffi::OsString;
@@ -530,7 +530,7 @@ fn apply_in(
         let (pins, agent, names) = pins(input)?;
         let s = settings(input, &key(input)?)?;
         return match names {
-            Names::Now => connect(vault, data, pins, &agent, &s),
+            Names::Now => connect(vault, data, &pins, &agent, &s, None),
             Names::Old if vault.renewal() == Some(Renewal::Plan) => {
                 Ok(json!({"outcome": "planned", "known": false}))
             }
@@ -582,7 +582,7 @@ fn apply_in(
                 pins.push(p);
             }
             let pins: [Pin; 3] = pins.try_into().expect("three files");
-            connect(vault, data, pins, &u.agent, &s)
+            connect(vault, data, &pins, &u.agent, &s, None)
         });
     if r.is_err() {
         if made && real_folder(&u.agent) {
@@ -598,9 +598,10 @@ fn apply_in(
 fn connect(
     vault: &dyn Vault,
     data: PathBuf,
-    pins: [Pin; 3],
+    pins: &[Pin; 3],
     agent: &Path,
     s: &Settings,
+    old: Option<&[Pin; 3]>,
 ) -> Result<Value, Error> {
     let (_, config) = Target::open(&pins[0])?.read_now()?;
     let provider = pi::provider_of(config.as_deref())?;
@@ -611,17 +612,20 @@ fn connect(
     } else {
         adapter::ensure(&tx, agent)?
     };
-    let r = tx.apply(
-        SET,
-        &pins,
-        &|i, _, before| match i {
+    let part = Part {
+        set: SET,
+        pins,
+        image: &|i, _, before| match i {
             0 => pi::apply_config(before, s).map(Some),
             1 => pi::apply_settings(before, s, &provider).map(Some),
             _ => Ok(None),
         },
-        &PiMerge,
-        &mut |_| {},
-    );
+        merge: &PiMerge,
+    };
+    let r = match old {
+        Some(old) => tx.migrate(old, &part, &mut |_| {}),
+        None => tx.apply_all(&[part], &mut |_| {}),
+    };
     after_files();
     match r {
         Ok(mut v) => {
@@ -649,28 +653,15 @@ fn move_connection(
     s: &Settings,
 ) -> Result<Value, Error> {
     checked(&old, Names::Old)?;
-    if adapter::state(agent) == adapter::State::Foreign {
-        return Err(adapter::foreign(agent));
+    let pins = [
+        Target::resolve(&renamed(&old[0].selection, FILES[0]))?.pin,
+        old[1].clone(),
+        Target::resolve(&renamed(&old[2].selection, FILES[2]))?.pin,
+    ];
+    let mut v = connect(vault, data.clone(), &pins, agent, s, Some(&old))?;
+    if let Err(e) = tidy(&Transactions::new(vault, data), &old, None) {
+        v["warning"] = json!(e.message);
     }
-    let tx = Transactions::new(vault, data.clone());
-    let cleared = tx.clear(SET, &old, &PiMerge, &mut |_| {})?;
-    after_files();
-    tidy(&tx, &old, None)?;
-    let sels = old.each_ref().map(|p| p.selection.clone());
-    let mut pins = Vec::new();
-    for sel in named(&sels, Names::Now) {
-        pins.push(Target::resolve(&sel)?.pin);
-    }
-    let pins: [Pin; 3] = pins.try_into().expect("three files");
-    let mut v = connect(vault, data, pins.clone(), agent, s)?;
-    let mut changed: Vec<Value> = cleared["changed"].as_array().cloned().unwrap_or_default();
-    for c in v["changed"].as_array().into_iter().flatten() {
-        if !changed.contains(c) {
-            changed.push(c.clone());
-        }
-    }
-    v["outcome"] = json!("applied");
-    v["changed"] = Value::Array(changed);
     v["targets"] = json!(pins.iter().map(Pin::to_json).collect::<Vec<_>>());
     Ok(v)
 }

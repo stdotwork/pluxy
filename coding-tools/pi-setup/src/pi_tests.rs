@@ -809,6 +809,7 @@ fn the_recipe_starts_the_installers_pi_where_this_system_runs_it_else_the_one_on
 
 #[derive(Default)]
 struct Mem {
+    edit_on_write: std::cell::RefCell<Option<PathBuf>>,
     backups: std::cell::RefCell<std::collections::BTreeMap<String, (String, String)>>,
     journals:
         std::cell::RefCell<std::collections::BTreeMap<String, (serde_json::Value, Option<String>)>>,
@@ -875,6 +876,15 @@ impl pluxy_transactions::Vault for Mem {
             "journal.begin" => {
                 if !self.open().is_empty() {
                     return Err(Error::unavailable("a journal is open"));
+                }
+                if let Some(path) = self.edit_on_write.borrow().as_ref() {
+                    if f["intent"]["files"].as_array().is_some_and(|files| {
+                        files
+                            .iter()
+                            .any(|file| file["pin"]["target"] == json!(path))
+                    }) {
+                        std::fs::write(path, "updated cache").unwrap();
+                    }
                 }
                 let id = id("j");
                 self.journals
@@ -2191,4 +2201,84 @@ fn moving_refuses_before_it_changes_anything_when_a_file_pi_would_not_take_is_th
     assert_eq!(tree(&agent), before);
     std::fs::remove_dir_all(&home).unwrap();
     std::fs::remove_dir_all(&data).unwrap();
+}
+
+#[test]
+fn moving_refuses_a_malformed_destination_without_disconnect() {
+    let (vault, data, home, agent) = old_connection("move-malformed");
+    std::fs::write(agent.join("pluxy.json"), "{").unwrap();
+    let (input, secrets) = connect_input(&preview_at(&vault, &data, &home));
+    let before = tree(&agent);
+    let e = crate::apply(&vault, data.clone(), &input, &secrets).unwrap_err();
+    assert!(e.message.contains("pluxy.json"), "{e}");
+    assert_eq!(tree(&agent), before);
+    assert_eq!(preview_at(&vault, &data, &home)["applied"], true);
+    std::fs::remove_dir_all(home).unwrap();
+    std::fs::remove_dir_all(data).unwrap();
+}
+
+#[test]
+fn a_destination_edited_during_install_keeps_the_edit_and_the_old_connection() {
+    let (vault, data, home, agent) = old_connection("move-late");
+    let (input, secrets) = connect_input(&preview_at(&vault, &data, &home));
+    let mut before = tree(&agent);
+    let dest = agent.join("pluxy.json");
+    hook(Some(Box::new(move |step| {
+        if step == Step::Placed {
+            std::fs::write(&dest, "{\"mine\":true}").unwrap();
+        }
+        false
+    })));
+    let result = crate::apply(&vault, data.clone(), &input, &secrets);
+    hook(None);
+    let e = result.unwrap_err();
+    before.push("pluxy.json: {\"mine\":true}".into());
+    before.sort();
+    assert!(e.message.contains("pluxy.json"), "{e}");
+    assert_eq!(tree(&agent), before);
+    assert_eq!(preview_at(&vault, &data, &home)["applied"], true);
+    assert!(vault.open().is_empty());
+    std::fs::remove_dir_all(home).unwrap();
+    std::fs::remove_dir_all(data).unwrap();
+}
+
+#[test]
+fn a_failed_move_rolls_back_the_files_already_written_and_can_be_retried() {
+    let (vault, data, home, agent) = old_connection("move-rollback");
+    let settings = agent.join("settings.json");
+    let edited = text(std::fs::read(&settings).unwrap()).replace("dark", "light");
+    std::fs::write(&settings, edited).unwrap();
+    let cache = pluxy_files::canonicalize(&agent)
+        .unwrap()
+        .join("pluxy-models.json");
+    std::fs::write(&cache, "original cache").unwrap();
+    let (input, secrets) = connect_input(&preview_at(&vault, &data, &home));
+    let before = tree(&agent);
+    *vault.edit_on_write.borrow_mut() = Some(cache.clone());
+    let e = crate::apply(&vault, data.clone(), &input, &secrets).unwrap_err();
+    vault.edit_on_write.take();
+    assert!(e.message.contains("rolled back"), "{e}");
+    assert_eq!(std::fs::read_to_string(&cache).unwrap(), "updated cache");
+    let expected = before
+        .into_iter()
+        .map(|s| s.replace("original cache", "updated cache"))
+        .collect::<Vec<_>>();
+    assert_eq!(tree(&agent), expected);
+    assert!(vault.open().is_empty());
+
+    let p = preview_at(&vault, &data, &home);
+    assert_eq!(p["pi"]["migrate"], true);
+    let (input, secrets) = connect_input(&p);
+    crate::apply(&vault, data.clone(), &input, &secrets).unwrap();
+    let p = preview_at(&vault, &data, &home);
+    assert_eq!(p["pi"]["state"], "configured");
+    crate::clear(&vault, data.clone(), &p).unwrap();
+    assert_eq!(std::fs::read_to_string(cache).unwrap(), "updated cache");
+    assert_eq!(
+        std::fs::read_to_string(settings).unwrap(),
+        USERS_SETTINGS.replace("dark", "light")
+    );
+    assert!(vault.open().is_empty());
+    std::fs::remove_dir_all(home).unwrap();
+    std::fs::remove_dir_all(data).unwrap();
 }
