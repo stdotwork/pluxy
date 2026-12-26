@@ -31,6 +31,7 @@ func lendWorkAndPlay(h *Home) {
 }
 
 func TestALimitedDeviceGetsOnlyTheAccountsChosenForIt(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	var leases leaseLog
 	var keys atomic.Pointer[HomeKeys]
@@ -135,6 +136,7 @@ func TestALimitedDeviceThatLinksAgainStaysLimited(t *testing.T) {
 }
 
 func TestALimitedDeviceThatJoinsAgainWithACodeStaysLimited(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	lendWorkAndPlay(p.home)
 	p.approve(t, p.link(t).Match)
@@ -190,6 +192,7 @@ func TestAComputerGetsOnlyTheAccountsChosenForItsJoinCode(t *testing.T) {
 }
 
 func TestAJoinCodeWithChosenAccountsReplacesAnEarlierChoice(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	lendWorkAndPlay(p.home)
 	p.approve(t, p.link(t).Match)
@@ -214,6 +217,7 @@ func TestAJoinCodeWithChosenAccountsReplacesAnEarlierChoice(t *testing.T) {
 }
 
 func TestADeviceRemovedWhileItIsSentAccountsIsLetGo(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	lendWorkAndPlay(p.home)
 	p.approve(t, p.link(t).Match)
@@ -238,6 +242,7 @@ func TestADeviceRemovedWhileItIsSentAccountsIsLetGo(t *testing.T) {
 }
 
 func TestAJoinCodeForSomeAccountsGivesNoMoreToWhoeverTakesAComputersPlace(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	lendWorkAndPlay(p.home)
 	made, err := p.home.NewCode(3, 0, []string{p.srv.URL}, &[]string{"play"})

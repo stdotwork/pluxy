@@ -38,6 +38,7 @@ func TestClientKeyCheckMatchesClientKeys(t *testing.T) {
 }
 
 func TestClientKeyCheckDoesNotShowKeyLength(t *testing.T) {
+	t.Parallel()
 	prepared := func(n int) *Config {
 		pad := strings.Repeat("k", n-1)
 		cfg := &Config{ClientKeys: []string{pad + "1", pad + "2", pad + "3", pad + "4"}}

@@ -24,6 +24,7 @@ func (e *endless) Read(p []byte) (int, error) {
 }
 
 func TestAClientThatSendsTooMuchStillGetsItsAnswer(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(WithBodyStall(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, e, ok := readRequestBody(w, r); ok && e != nil {
 			http.Error(w, e.Message, e.Status)

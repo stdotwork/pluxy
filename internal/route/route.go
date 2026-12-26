@@ -276,6 +276,7 @@ func accountList(accounts []Account, gen uint64, state *State) ([]*Account, erro
 		a.gen, a.rev = gen, state.revision(a.ID)
 		a.upstream = upstreamOf(&a)
 		a.pooled = a.hasPool()
+		a.table = new(nameTable)
 		out = append(out, &a)
 	}
 	state.knowUpstreams(out)
