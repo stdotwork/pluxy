@@ -148,6 +148,7 @@ func TestAReplacedConnectionCannotOverwriteWhatTheNewOneReported(t *testing.T) {
 }
 
 func TestUsageSentAgainOnANewConnectionIsStoredOnceWhileTheOldOneStillStoresIt(t *testing.T) {
+	t.Parallel()
 	for name, leave := range map[string]func(*Home){
 		"replaced by the new one": func(*Home) {},
 		"dropped before the new one": func(h *Home) {
@@ -227,6 +228,7 @@ func TestAConnectionWhoseFirstAcknowledgementFailsIsNotKept(t *testing.T) {
 }
 
 func TestStopDoesNotWaitForAnOldConnectionThatIsStillEnding(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	token := approvedToken(t, p)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
@@ -256,6 +258,7 @@ func TestStopDoesNotWaitForAnOldConnectionThatIsStillEnding(t *testing.T) {
 }
 
 func TestStopDoesNotWaitForADeviceThatNeverAnswersTheClose(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		hello message
 		sent  string
@@ -289,6 +292,7 @@ func TestStopDoesNotWaitForADeviceThatNeverAnswersTheClose(t *testing.T) {
 }
 
 func TestStopTellsConnectedDevicesThatTheHomeGoesAway(t *testing.T) {
+	t.Parallel()
 	for range 30 {
 		p := newPair(t)
 		token := approvedToken(t, p)
@@ -309,6 +313,7 @@ func TestStopTellsConnectedDevicesThatTheHomeGoesAway(t *testing.T) {
 }
 
 func TestDeviceStopDoesNotWaitForAHomeThatNeverAnswersTheClose(t *testing.T) {
+	t.Parallel()
 	sent, release := make(chan struct{}), make(chan struct{})
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+WellKnown, func(w http.ResponseWriter, _ *http.Request) {
@@ -349,6 +354,7 @@ func TestDeviceStopDoesNotWaitForAHomeThatNeverAnswersTheClose(t *testing.T) {
 }
 
 func TestStopWaitsUntilNothingIsSharedWithADeviceAnymore(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	token := approvedToken(t, p)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
@@ -379,6 +385,7 @@ func TestStopWaitsUntilNothingIsSharedWithADeviceAnymore(t *testing.T) {
 }
 
 func TestStopDoesNotWaitForADeviceThatStoppedReading(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	token := approvedToken(t, p)
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
@@ -412,6 +419,7 @@ func TestStopDoesNotWaitForADeviceThatStoppedReading(t *testing.T) {
 }
 
 func TestADeviceThatMissedUnlinkedBecauseTheHomeStoppedDropsTheHomeWhenItConnectsAgain(t *testing.T) {
+	t.Parallel()
 	for name, others := range map[string]bool{"the only device": false, "one of two devices": true} {
 		t.Run(name, func(t *testing.T) {
 			p := newPair(t)
@@ -454,6 +462,7 @@ func TestADeviceThatMissedUnlinkedBecauseTheHomeStoppedDropsTheHomeWhenItConnect
 }
 
 func TestADeviceWritesNothingAfterStop(t *testing.T) {
+	t.Parallel()
 	p := newPair(t)
 	p.approve(t, p.link(t).Match)
 	o := p.node.usage

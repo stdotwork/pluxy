@@ -56,6 +56,7 @@ func checkHeldLimitFailure(t *testing.T, stream *overflowStream, events []usage.
 }
 
 func TestStreamPastTheHeldLimitFailsTheRequest(t *testing.T) {
+	t.Parallel()
 	stream := &overflowStream{evs: []llm.Event{
 		{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "c1", Model: "up", Format: llm.FormatOpenAIChat}},
 		{Type: llm.EventItemStart, Index: 0, Item: &llm.ItemStart{Kind: llm.ItemMessage}},
@@ -81,6 +82,7 @@ func TestStreamPastTheHeldLimitFailsTheRequest(t *testing.T) {
 }
 
 func TestWebSocketTurnPastTheHeldLimitFails(t *testing.T) {
+	t.Parallel()
 	stream := &overflowStream{evs: []llm.Event{
 		{Type: llm.EventResponseStart, Response: &llm.ResponseInfo{ID: "r1", Model: "gpt-test"}},
 		{Type: llm.EventItemStart, Index: 0, Item: &llm.ItemStart{Kind: llm.ItemMessage}},

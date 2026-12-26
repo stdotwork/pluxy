@@ -103,6 +103,7 @@ func TestAMoveIsSentOnlyToTheHomeItWasStartedFor(t *testing.T) {
 }
 
 func TestAMoveGoesOverPlainHTTPOnlyToThisComputerOrAnAddressANetworkEncrypts(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		host     string
 		peers    []string
@@ -267,6 +268,7 @@ func answersOnlyWhoItIs(ctx context.Context, network, _ string) (net.Conn, error
 }
 
 func TestAMoveThatSentNothingIsRefusedAndOneThatReachedTheHomeIsNot(t *testing.T) {
+	t.Parallel()
 	refused := errors.New("connect: connection refused")
 	for name, c := range map[string]struct {
 		host    string
