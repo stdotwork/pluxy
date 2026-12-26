@@ -48,27 +48,22 @@ import (
 // reports them to core before the call's terminal event; a response body is recorded as it is
 // read, its start and end only.
 //
-// A model request that took an idle connection which then failed before any reply byte is sent
-// once more, on a connection of its own made as for a tracked request: the server or something on
-// the way had usually dropped the idle connection. A reset or a closed connection counts only
-// within 2 seconds, silence (an HTTP/2 ping that goes unanswered, a TCP timeout) within 45. Having
-// seen no reply byte does not prove that the provider did not run the request, so it may run it,
-// and bill it, twice. This covers a POST with GetBody in a generate, count or session turn call
-// and in an endpoint call that compacts, counts input tokens or embeds. It never covers a request
-// that joined others on a busy HTTP/2 connection, a tracked request, one that one of the call's
-// timeouts ended, one that was cancelled, one whose body could not be read or did not match its
-// ContentLength, or an HTTP/2 request whose stream the server reset or whose connection it closed
-// after a GOAWAY that covers the request. GetBody must return a new reader of the whole body each
+// A model request whose connection failed before any reply byte is sent once more, on a connection
+// of its own made as for a tracked request, but only when the upstream cannot have run the first
+// send: on Linux because it had acknowledged no byte sent since the request took the connection
+// (see NewClient), and on every system because the connection was idle and failed before the last
+// of the body was read for sending. Otherwise the request fails and is not retryable, since the
+// upstream may have run it, and billed it. The one doubt left is a peer that received the request
+// while every acknowledgement of it was lost. This covers a POST with GetBody in a generate, count
+// or session turn call and in an endpoint call that compacts, counts input tokens or embeds. It
+// never covers a tracked request, one that one of the call's timeouts ended, one that was
+// cancelled, one whose body could not be read or did not match its ContentLength, or an HTTP/2
+// request whose stream the server reset. GetBody must return a new reader of the whole body each
 // time. Both sends share one entry in the call's capture and its timeouts, except that the header
-// timeout starts anew once a request sent again for missing acknowledgements has its second
-// connection. The second one has 5 seconds to connect and 10 more for the TLS handshake; when it
-// gets no connection the request fails, naming both failures. Once the first send failed, no error
-// and no timeout of the request is retryable, since the first send may have run. The one exception
-// is a connection closed because the peer acknowledged nothing sent after a quiet spell (see
-// NewClient): a request of which no byte was acknowledged since it took the connection is sent
-// once more in the same way, whether or not the connection was idle. The peer may still have
-// received and run it, when only its replies were lost, so its failure stays retryable only until
-// the second send has a connection. This adds at most one send per attempt on an account.
+// timeout starts anew once the second send has its connection. That send has 5 seconds to connect
+// and 10 more for the TLS handshake; when it gets no connection the request fails, naming both
+// failures, and is retryable. Once it has a connection, no error and no timeout of the request is
+// retryable. This adds at most one send per attempt on an account.
 //
 // Use the handler's context on requests so the transport can
 // access UpstreamInfo and core's cancellation: a request without it uses no proxy, no headers

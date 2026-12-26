@@ -447,7 +447,7 @@ func unacknowledgedRequests(t *testing.T) {
 		{name: "no new connection", size: 5, cut: cutRequests, staysDead: true, retryable: true},
 		{name: "resend fails", size: 5, cut: cutRequests, resendFails: true, sends: 1, whole: 1},
 		{name: "resend gets no reply, replies lost", size: 5, cut: cutReplies, resendSilent: true, sends: 2, whole: 2},
-		{name: "partly acknowledged upload", size: large, cut: cutRequests, partlyAcked: true, retryable: true, sends: 1},
+		{name: "partly acknowledged upload", size: large, cut: cutRequests, partlyAcked: true, answered: true, sends: 2, whole: 1},
 		{name: "already with the server", size: 5, cut: cutRequests, alreadyWaiting: true, retryable: true, sends: 1, whole: 1},
 	} {
 		for _, http2 := range []bool{false, true} {

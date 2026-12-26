@@ -3,6 +3,7 @@
 package sdk
 
 import (
+	"errors"
 	"net"
 	"os"
 	"sync"
@@ -27,16 +28,16 @@ func limitUnacked(c net.Conn, limit time.Duration) net.Conn {
 	if err != nil {
 		return c
 	}
-	return &unackedConn{Conn: c, raw: raw, limit: limit, active: time.Now()}
+	return &unackedConn{Conn: c, tcp: tcp, raw: raw, limit: limit, active: time.Now()}
 }
 
 type unackedConn struct {
 	net.Conn
+	tcp   *net.TCPConn
 	raw   syscall.RawConn
 	limit time.Duration
 	dead  atomic.Bool
-
-	ackedAtDeath ackedBytes
+	ended atomic.Pointer[ackedBytes]
 
 	mu          sync.Mutex
 	active      time.Time
@@ -71,10 +72,16 @@ func (c *unackedConn) Write(p []byte) (int, error) {
 }
 
 func (c *unackedConn) orTimedOut(op string, err error) error {
-	if err == nil || !c.dead.Load() {
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, os.ErrDeadlineExceeded) {
+		c.noteEnd()
+	}
+	if !c.dead.Load() {
 		return err
 	}
-	return &net.OpError{Op: op, Net: "tcp", Source: c.LocalAddr(), Addr: c.RemoteAddr(), Err: os.NewSyscallError(op, unackedSocketError{syscall.ETIMEDOUT, c.ackedAtDeath})}
+	return &net.OpError{Op: op, Net: "tcp", Source: c.LocalAddr(), Addr: c.RemoteAddr(), Err: os.NewSyscallError(op, syscall.ETIMEDOUT)}
 }
 
 func (c *unackedConn) guardIfQuiet() {
@@ -117,8 +124,9 @@ func (c *unackedConn) check() {
 		return
 	}
 	if waited := time.Since(c.since); waited >= 2*c.limit || waited >= c.limit && resentEnough(c.raw) {
-		c.ackedAtDeath = c.ackedBytes()
+		c.noteEnd()
 		c.dead.Store(true)
+		_ = c.tcp.SetLinger(0)
 		c.Conn.Close()
 		return
 	}
@@ -162,6 +170,14 @@ func resentEnough(raw syscall.RawConn) bool {
 }
 
 func (c *unackedConn) ackedBytes() ackedBytes {
+	if ended := c.ended.Load(); ended != nil {
+		return *ended
+	}
 	info, size := readTCPInfo(c.raw)
 	return ackedBytes{count: info.bytesAcked, known: size >= unsafe.Sizeof(info)}
+}
+
+func (c *unackedConn) noteEnd() {
+	acked := c.ackedBytes()
+	c.ended.CompareAndSwap(nil, &acked)
 }

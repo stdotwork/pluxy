@@ -125,7 +125,7 @@ func (u *scriptedUpstream) sentAfterWarmUp() int {
 
 func TestSendsOfOneRequest(t *testing.T) {
 	t.Parallel()
-	reset, resetTwice, gone := []string{"reset"}, []string{"reset", "reset"}, []string{"gone"}
+	reset, cutThenReset, cutThenSilent, gone := []string{"reset"}, []string{"cut", "reset"}, []string{"cut", "silent"}, []string{"gone"}
 	for _, c := range []struct {
 		name     string
 		accounts [][]string
@@ -134,16 +134,16 @@ func TestSendsOfOneRequest(t *testing.T) {
 		status   int
 		size     int
 	}{
-		{"reset", [][]string{reset, nil}, 1, []int{2, 0}, http.StatusOK, 10},
-		{"reset, one account", [][]string{reset}, 1, []int{2}, http.StatusOK, 10},
+		{"reset", [][]string{reset, nil}, 1, []int{1, 0}, http.StatusServiceUnavailable, 10},
+		{"reset, one account", [][]string{reset}, 1, []int{1}, http.StatusServiceUnavailable, 10},
 		{"reset during a large upload", [][]string{{"cut"}, nil}, 1, []int{2, 0}, http.StatusOK, 2 << 20},
 		{"reset during a large upload, one account", [][]string{{"cut"}}, 1, []int{2}, http.StatusOK, 2 << 20},
 		{"silence until the header limit", [][]string{{"silent"}, nil}, 1, []int{1, 1}, http.StatusOK, 10},
-		{"header limit after the resend", [][]string{{"reset", "silent"}, {"reset", "silent"}}, 1, []int{2, 0}, http.StatusServiceUnavailable, 10},
-		{"reset of the resend", [][]string{resetTwice, resetTwice}, 1, []int{2, 0}, http.StatusServiceUnavailable, 10},
+		{"header limit after the resend", [][]string{cutThenSilent, cutThenSilent}, 1, []int{2, 0}, http.StatusServiceUnavailable, 2 << 20},
+		{"reset of the resend", [][]string{cutThenReset, cutThenReset}, 1, []int{2, 0}, http.StatusServiceUnavailable, 2 << 20},
 		{"no new connection", [][]string{gone, nil}, 1, []int{1, 0}, http.StatusServiceUnavailable, 10},
 		{"no new connection, three accounts", [][]string{gone, gone, gone}, 1, []int{1, 0, 0}, http.StatusServiceUnavailable, 10},
-		{"model pool, reset of each resend", [][]string{slices.Repeat(reset, 6)}, 3, []int{6}, http.StatusServiceUnavailable, 10},
+		{"model pool, reset of each resend", [][]string{slices.Repeat(cutThenReset, 3)}, 3, []int{6}, http.StatusServiceUnavailable, 2 << 20},
 		{"model pool, no new connection, other idle ones alive", [][]string{gone}, 3, []int{2}, http.StatusOK, 10},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -13,11 +13,6 @@ import (
 
 const timeoutAcknowledgement = "acknowledgement"
 
-type unackedSocketError struct {
-	syscall.Errno
-	acked ackedBytes
-}
-
 type ackedBytes struct {
 	count uint64
 	known bool
@@ -40,8 +35,6 @@ func ackedOn(c net.Conn) ackedBytes {
 	}
 	return ackedBytes{}
 }
-
-func (e unackedSocketError) Unwrap() error { return e.Errno }
 
 type unackedError struct{ cause error }
 
