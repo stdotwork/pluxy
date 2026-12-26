@@ -17,6 +17,11 @@ A connected tool shows the model it starts with, the account that answered it la
 over the last 24 hours. **Test** sends one short request as that tool, and **Undo** takes back the
 connect or disconnect you just made.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/tools-dark.webp">
+  <img alt="The Tools page: the coding tools found on this computer, each with a Connect button" src="../assets/screens/tools-light.webp" width="100%">
+</picture>
+
 Restart the tool so it reads its new settings. `pluxy tool test` sends one short request through
 pluxy with the tool's saved key and model; send a message from the tool itself to check the whole
 path.

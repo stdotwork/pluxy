@@ -33,6 +33,11 @@ the next" you can put it anywhere. Under the other strategies pluxy orders the a
 you can say which one is always first or comes last. **Then use** your API key adds the fallback
 chain for that model.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/order-dark.webp">
+  <img alt="Order and fallbacks: the accounts a model goes to in turn, and how pluxy chooses between them" src="../assets/screens/order-light.webp" width="100%">
+</picture>
+
 ## Strategies
 
 The strategy decides which free account goes first:

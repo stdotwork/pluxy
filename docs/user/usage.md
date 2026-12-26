@@ -26,6 +26,11 @@ In the panel, **Usage** answers who used what, when and what it cost:
 - Click a name to show only that tool, account, model, provider or computer.
 - Click a day, a part of its column or an hour in **When you work** to see the requests behind it.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/usage-dark.webp">
+  <img alt="The Usage page: requests, tokens and cost over 7 days, by tool" src="../assets/screens/usage-light.webp" width="100%">
+</picture>
+
 Amounts marked `≈` are worked out from token prices, not read from a bill.
 
 ## What requests cost
@@ -61,6 +66,11 @@ to wait, when to try again.
 **Requests** in the panel starts with what runs now: the tool, the model, what the request waits on and
 for how long, with **Cancel** beside it. The dot turns amber when a request has waited 20 seconds for its
 first word, or when nothing has come from the provider for 30.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/requests-dark.webp">
+  <img alt="The Requests page: a chart of answered and failed requests above the list" src="../assets/screens/requests-light.webp" width="100%">
+</picture>
 
 Below that, narrow the list to **Failed** or **Slow** requests (20 seconds or longer until the first word),
 to today, 7 or 30 days, or to one tool, computer, account, model or provider. The chart shows the same
