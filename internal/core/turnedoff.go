@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/stdotwork/pluxy/internal/private"
+	"github.com/stdotwork/pluxy/internal/keptfile"
 )
 
 const (
@@ -31,41 +31,38 @@ type offTimes map[string]time.Time
 type offAccounts map[string]*time.Time
 
 type turnedOff struct {
-	path string
+	file *keptfile.File
 
-	mu  sync.Mutex
-	ids offAccounts
+	mu     sync.Mutex
+	ids    offAccounts
+	unsure error
 }
 
 func newTurnedOff(stateDir string) *turnedOff {
-	t := &turnedOff{path: filepath.Join(stateDir, turnedOffFileName), ids: offAccounts{}}
-	ids, err := readTurnedOff(t.path)
-	if err != nil {
-		log.Printf("error: accounts turned off: %v, so every account set in the config is on", err)
-		return t
+	t := &turnedOff{ids: offAccounts{}, file: keptfile.New(filepath.Join(stateDir, turnedOffFileName), "accounts turned off",
+		"every account set in the config is off until you turn it on", func(b []byte) error { _, err := parseTurnedOff(b); return err })}
+	b, err := t.file.Load()
+	switch {
+	case err == nil:
+		t.ids, _ = parseTurnedOff(b)
+	case !errors.Is(err, fs.ErrNotExist):
+		t.unsure = err
 	}
-	t.ids = ids
 	return t
 }
 
-func readTurnedOff(path string) (offAccounts, error) {
-	ids := offAccounts{}
-	b, err := private.ReadFile(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return ids, nil
-	}
+func parseTurnedOff(b []byte) (offAccounts, error) {
 	var f turnedOffFile
-	if err == nil {
-		err = json.Unmarshal(b, &f)
+	if err := json.Unmarshal(b, &f); err != nil {
+		return nil, err
 	}
-	switch {
-	case err != nil:
-		return nil, fmt.Errorf("%s cannot be read: %w", path, err)
-	case f.Format == nil:
-		return nil, fmt.Errorf("%s has no format", path)
-	case *f.Format != turnedOffFileFormat:
-		return nil, fmt.Errorf("%s has format %d, and this core reads format %d", path, *f.Format, turnedOffFileFormat)
+	if f.Format == nil {
+		return nil, errors.New("it has no format")
 	}
+	if err := keptfile.Version(*f.Format, turnedOffFileFormat); err != nil {
+		return nil, err
+	}
+	ids := offAccounts{}
 	for _, id := range f.Accounts {
 		ids[id] = nil
 		if until, timed := f.Until[id]; timed {
@@ -83,6 +80,9 @@ func (t *turnedOff) has(id string) bool {
 func (t *turnedOff) when(id string) (off bool, until *time.Time) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if t.unsure != nil {
+		return true, nil
+	}
 	until, off = t.ids[id]
 	return off, until
 }
@@ -105,6 +105,9 @@ func (t *turnedOff) set(id string, off bool, until *time.Time, exists func(id st
 	if off && !exists(id) {
 		return fmt.Errorf("the config has no account %q", id)
 	}
+	if t.unsure != nil {
+		return t.unsure
+	}
 	next := offAccounts{}
 	for k, v := range t.ids {
 		if exists(k) {
@@ -119,12 +122,16 @@ func (t *turnedOff) set(id string, off bool, until *time.Time, exists func(id st
 	return t.save(next)
 }
 
-func (t *turnedOff) forget(exists func(id string) bool) {
+func (t *turnedOff) keepOnly(accounts []string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	next := maps.Clone(t.ids)
-	maps.DeleteFunc(next, func(id string, _ *time.Time) bool { return !exists(id) })
-	if len(next) == len(t.ids) {
+	maps.DeleteFunc(next, func(id string, _ *time.Time) bool { return !slices.Contains(accounts, id) })
+	if t.unsure != nil {
+		for _, id := range accounts {
+			next[id] = nil
+		}
+	} else if len(next) == len(t.ids) {
 		return
 	}
 	if err := t.save(next); err != nil {
@@ -141,16 +148,12 @@ func (t *turnedOff) save(next offAccounts) error {
 			times[id] = *until
 		}
 	}
-	b, err := json.MarshalIndent(turnedOffFile{Format: &format, Accounts: ids, Until: times}, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := private.WritePath(t.path, append(b, '\n'), private.WriteOptions{Mode: 0o600}); err != nil {
-		if ids, readErr := readTurnedOff(t.path); readErr == nil {
-			t.ids = ids
+	if err := t.file.SaveJSON(turnedOffFile{Format: &format, Accounts: ids, Until: times}); err != nil {
+		if b, readErr := t.file.Peek(); readErr == nil && t.unsure == nil {
+			t.ids, _ = parseTurnedOff(b)
 		}
 		return err
 	}
-	t.ids = next
+	t.ids, t.unsure = next, nil
 	return nil
 }
