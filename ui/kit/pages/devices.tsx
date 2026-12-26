@@ -269,7 +269,15 @@ export function DevicesPage() {
             {linked && address.pick !== HERE && <LacksHere network={network} reload={state.reload} />}
             <div class="devices-row" data-beside={beside ? "" : undefined}>
               <div class="devices-split dsplit" data-open={address.pick !== undefined ? "" : undefined}>
-                <div class="devices-overview dsplit-main" ref={map}>
+                <div
+                  class="devices-overview dsplit-main"
+                  ref={map}
+                  onFocusOut={(e) => {
+                    const main = e.currentTarget;
+                    if (e.relatedTarget || main.getClientRects().length) return;
+                    main.parentElement?.querySelector<HTMLElement>(":scope > .dpane")?.focus();
+                  }}
+                >
                   <div class="devices-toolbar">
                     <Overview network={network} linked={linked} />
                     {(!alone || showList) && (

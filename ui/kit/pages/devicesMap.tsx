@@ -438,10 +438,10 @@ export function DevicesMap(props: {
   );
   const before = useRef(pick);
   useLayoutEffect(() => {
-    if (before.current !== undefined && pick === undefined && document.activeElement === document.body)
-      box.current
-        ?.querySelector<HTMLElement>(`[data-node="${CSS.escape(before.current)}"]`)
-        ?.focus({ preventScroll: true });
+    if (before.current !== undefined && pick === undefined && document.activeElement === document.body) {
+      const id = rest.some((c) => c.id === before.current) ? MORE : before.current;
+      box.current?.querySelector<HTMLElement>(`[data-node="${CSS.escape(id)}"]`)?.focus();
+    }
     before.current = pick;
   }, [pick]);
   const onKeyDown = (e: KeyboardEvent) => {

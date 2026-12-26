@@ -216,6 +216,16 @@ test("with many computers the map stays short, the list has them all, and the fi
   await page.reload();
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText("machine-07");
+  await page.getByRole("radio", { name: "All 21" }).check();
+  await page.getByRole("searchbox", { name: "Find a computer or group" }).fill("machine-19");
+  await rows.press("Enter");
+  const details = page.getByLabel("Details: machine-19");
+  await expect(details).toBeVisible();
+  await page.getByRole("radio", { name: "Map", exact: true }).check();
+  await expect(map.getByRole("button", { name: /^machine-19/ })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await details.getByRole("button", { name: "Back to the map" }).click();
+  await expect(map.getByRole("button", { name: /^14 more computers/ })).toBeFocused();
 });
 
 test("a computer's details lead to its usage, by name also with no requests", async ({ page }) => {
@@ -259,8 +269,19 @@ test("a small home can find a device, switch views and return to the same filter
     await page.getByRole("radio", { name: "Map", exact: true }).check();
     await expect(page.locator(`[data-node="${id}"]`)).toHaveAttribute("aria-pressed", "true");
     await expect(details).toBeVisible();
-    await list.check();
+    const rename = details.getByRole("button", { name: "Rename studio" });
+    await rename.focus();
     await page.setViewportSize({ width: 360, height: 740 });
+    await expect(rename).toBeFocused();
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await list.check();
+    await row.focus();
+    await page.setViewportSize({ width: 360, height: 740 });
+    await expect(details).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(row).toBeFocused();
+    await row.press("Enter");
+    await expect(details).toBeVisible();
     await page.reload();
     await details.getByRole("button", { name: "Back to the list" }).click();
     await expect(row).toBeFocused();
