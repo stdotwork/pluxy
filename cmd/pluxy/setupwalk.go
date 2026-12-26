@@ -544,7 +544,12 @@ func (w *setupWalk) linkStep() error {
 		if err == nil || w.stops(err) {
 			return err
 		}
-		if errors.As(err, new(afterLinkError)) {
+		var after afterLinkError
+		if errors.As(err, &after) {
+			if after.stopSetup {
+				w.x.eprintf("setup stopped: pluxy link status shows the current link\n")
+				return err
+			}
 			printCLIError(w.x.stderr, false, nil, nil, w.x.target, err)
 			return nil
 		}

@@ -18,7 +18,10 @@ var (
 	givePoll = 200 * time.Millisecond
 )
 
-type afterLinkError struct{ err error }
+type afterLinkError struct {
+	err       error
+	stopSetup bool
+}
 
 func (e afterLinkError) Error() string { return e.err.Error() }
 
@@ -141,11 +144,11 @@ func (x *invocation) settleAccounts(s management.LinkStatus, body []byte) error 
 		return x.showLink(body)
 	}
 	if err != nil {
-		return afterLinkError{fmt.Errorf("this pluxy is linked, but its accounts cannot be read: %w", err)}
+		return afterLinkError{err: fmt.Errorf("this pluxy is linked, but its accounts cannot be read: %w", err)}
 	}
 	give, err := x.accountsToGive(own)
 	if err != nil {
-		return afterLinkError{err}
+		return err
 	}
 	if len(give) == 0 {
 		if x.opts.moveAccounts == "all" {
@@ -159,16 +162,17 @@ func (x *invocation) settleAccounts(s management.LinkStatus, body []byte) error 
 	}
 	given, seen, err := x.sendHome(give, own)
 	if x.ctx.Err() != nil {
-		return afterLinkError{errors.New("stopped waiting: this pluxy is linked, and " + own.whereListed() + " shows the accounts that are still here")}
+		return afterLinkError{err: errors.New("stopped waiting: this pluxy is linked, and " + own.whereListed() + " shows the accounts that are still here")}
 	}
 	if err != nil {
-		return afterLinkError{fmt.Errorf("this pluxy is linked, but which accounts went to your home is not known: %w", err)}
+		return afterLinkError{err: fmt.Errorf("this pluxy is linked, but which accounts went to your home is not known: %w", err)}
 	}
 	if err := x.showLink(seen.body); err != nil {
 		return err
 	}
-	if err := x.sayGiven(given, own, seen.linkedTo(own.home)); err != nil {
-		return afterLinkError{err}
+	linked := seen.linkedTo(own.home)
+	if err := x.sayGiven(given, own, linked); err != nil {
+		return afterLinkError{err: err, stopSetup: !linked || !own.link.is(seen.link)}
 	}
 	return nil
 }
@@ -360,6 +364,9 @@ func outcomeOf(a management.AccountHere, own ownAccounts, seen accountsSeen, ask
 		g.outcome, g.why = staysHere, "it cannot be read here: "+listed.Health.Why
 	case !linked && (!held || *now.Going):
 		g.outcome, g.why = unconfirmed, "the link ended before your home confirmed that it has it"
+		if held && listed.Moving != nil && listed.Moving.Home == own.home && seen.link.State == management.LinkNone {
+			g.why += ". Refresh is paused here. To finish the move, link to the same home again"
+		}
 	case !held && isListed && listed.Source == "home":
 		g.outcome, g.why = unconfirmed, "your home lends "+accountShown(listed.ID, listed.Name)+" to this computer under that ID, and nothing shows that it is the account chosen here"
 	case !held && sameRecord(chosen, listed) && listed.Source == "login" && !sameAccount(chosen, listed) && notSent && chosen.Moving == nil && (chosen.OnlyHere == nil || *chosen.OnlyHere):
@@ -499,16 +506,27 @@ func (x *invocation) accountsToGive(own ownAccounts) ([]management.AccountHere, 
 	for {
 		a, err := x.asker()("Which ones? [all, none, or numbers such as 1,3] (none): ")
 		if x.ctx.Err() != nil {
-			return nil, errors.New("stopped: this pluxy is linked, and its accounts stay on this computer: " + own.howToGive() + " gives one to your home")
+			return nil, afterLinkError{err: errors.New("stopped: this pluxy is linked, and its accounts stay on this computer: " + own.howToGive() + " gives one to your home")}
+		}
+		picked, ok := pickAccounts(a, here)
+		if err == nil && !ok {
+			x.eprintf("Answer all, none, or numbers from 1 to %d.\n", len(here))
+			continue
+		}
+		if err == nil && len(picked) > 0 {
+			return picked, nil
+		}
+		var now management.LinkStatus
+		if _, err := x.client.Call(x.ctx, http.MethodGet, "/link", nil, nil, &now); err != nil {
+			return nil, afterLinkError{err: err, stopSetup: true}
+		}
+		if now.State != management.LinkLinked || !own.link.is(now) {
+			return nil, afterLinkError{err: changeRefused{"the link to your home ended or was replaced while you were choosing accounts"}, stopSetup: true}
 		}
 		if err != nil {
 			x.sayAccountsStay(here, own)
-			return nil, nil
 		}
-		if picked, ok := pickAccounts(a, here); ok {
-			return picked, nil
-		}
-		x.eprintf("Answer all, none, or numbers from 1 to %d.\n", len(here))
+		return nil, nil
 	}
 }
 

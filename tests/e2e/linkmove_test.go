@@ -1352,3 +1352,25 @@ func TestTwoUnlinkedRestoresWaitForAnOwnerBeforeRenewing(t *testing.T) {
 		t.Fatalf("the chosen home: %+v", r)
 	}
 }
+
+func TestUnlinkDuringAMoveSaysHowToResumeIt(t *testing.T) {
+	t.Parallel()
+	home, dev, front := behindAFront(t, oauthtest.New(t))
+	front.fail.Store("unsent")
+	unlink := sync.OnceFunc(func() {
+		if r := dev.cli(t, "unlink"); r.code != 0 {
+			t.Errorf("pluxy unlink: %s", r)
+		}
+	})
+	front.onMove.Store(func(string) { unlink() })
+	r := dev.cli(t, "link", front.URL, "--move-accounts", "mine")
+	if r.code != 7 || !strings.Contains(r.stderr, "link to the same home again") {
+		t.Errorf("pluxy link: %s, want exit 7 and how to resume the move", r)
+	}
+	if m, refreshable := dev.moving(t, "mine"); m == nil || refreshable || len(home.sources(t)) != 0 || dev.linkStatus(t).State != mgmt.LinkNone {
+		t.Fatal("want the unconfirmed move paused here, with the home still empty and the link ended")
+	}
+	front.fail.Store("")
+	linkDeviceAt(t, home.linkCore, dev, front.URL)
+	lendsBack(t, home.linkCore, dev, "mine")
+}

@@ -189,3 +189,28 @@ func TestAnAccountChosenBeforeTheLinkWasReplacedIsNotSent(t *testing.T) {
 		})
 	}
 }
+
+func TestSetupStopsIfTheLinkChangesWhileChoosingAccounts(t *testing.T) {
+	shortLinkWaits(t)
+	for name, now := range map[string]string{
+		"unlinked":                      `{"state":"none"}`,
+		"another home":                  linkedOther,
+		"another link to the same home": linkedAgain,
+	} {
+		for _, choice := range []string{"all", "none"} {
+			t.Run(name+"/"+choice, func(t *testing.T) {
+				srv, calls := scriptedCore(t, map[string][]cannedReply{
+					"GET /link/homes": {ok(homesFound)},
+					"POST /link":      {{http.StatusAccepted, waitingHere}},
+					"GET /link":       {ok(linkedHere), ok(now)},
+					"GET /accounts":   {listed(chosenOne)},
+				})
+				w, _ := setupAt(srv.URL, "y\n"+choice+"\n")
+				err := w.linkStep()
+				if err == nil || exitCode(err, false) != exitChange || !strings.Contains(err.Error(), "link") || slices.ContainsFunc(calls(), changesAnything) {
+					t.Fatalf("setup returned %v after %v, want it stopped with no account sent", err, calls())
+				}
+			})
+		}
+	}
+}
