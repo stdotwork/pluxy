@@ -23,9 +23,9 @@ Check the change in two places: the tool's `state` in `GET /setup`, and the tool
 bare core writes under `$PV_RUN/home`; a `pv up` core under `home/` beside the config that
 `core.json` names.
 
-## Outside tools
+## Show quota in another app
 
-T3 Code and other programs read pluxy's quota with a quota key. Entry points: "Outside tools" on the
+T3 Code and other programs read pluxy's quota with a quota key. Entry points: "Show quota in another app" on the
 Tools page; `pluxy outside-tool`, `outside-tool connect t3code` and `outside-tool disconnect t3code`;
 `pluxy key quota`.
 

@@ -232,7 +232,7 @@ server, so the agents T3 Code runs can use pluxy's tools. A session that is alre
 when it starts again. `pluxy outside-tool disconnect t3code` takes both out.
 
 For T3 Code on another computer, run `pluxy outside-tool` for the address and
-`pluxy key quota add` for a key, then in T3 Code open Settings, Providers, Usage providers, Add HTTP
+`pluxy key quota add` for a key, or **Tools › Show quota in another app** in the panel, then in T3 Code open Settings, Providers, Usage providers, Add HTTP
 source.
 
 ## Use Codex's existing sign-in
