@@ -118,6 +118,7 @@ type Management struct {
 	Keys              *KeyCheck
 	LocalKey          string
 	panelCodes        *panelCodes
+	sessions          panelSessions
 }
 
 type AccountRedactor interface {
@@ -151,6 +152,9 @@ func NewManagement(cfg func() *Config, creds *cred.Manager, state *route.State) 
 	m.Handle("POST /vertex/import", m.importFile("vertex"))
 	m.Handle("POST /codex/import", m.importFile("codex"))
 	m.Handle("POST /accounts/import", m.importAuthFile)
+	m.Handle("POST "+sessionPath, m.startSession)
+	m.Handle("GET "+sessionPath, m.listSessions)
+	m.Handle("DELETE "+sessionPath+"/{id}", m.endSession)
 	m.Handle("POST "+panelCodesPath, m.panelCode)
 	m.Handle("POST "+panelSignInPath, m.panelSignIn)
 	return m
@@ -171,6 +175,7 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg := m.cfg()
 	if !cfg.ManagementAllowRemote && !FromThisMachine(r) {
+		m.sessions.failure(r, "Remote sign-in off")
 		respond.Error(w, http.StatusForbidden, "remote_disabled",
 			"remote management is off: the management API answers only this machine (management_allow_remote turns on other machines)")
 		return
@@ -181,6 +186,10 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	here := FromThisMachine(r)
+	if strings.HasPrefix(token, sessionPrefix) && len(token) == len(sessionPrefix)+26 {
+		m.sessionRequest(w, r, token, cfg, here)
+		return
+	}
 	if here && m.isLocalKey(token) {
 		w.Header().Set("Cache-Control", "no-store")
 		m.route(w, r)
@@ -194,6 +203,7 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g = m.throttle.tailscaleGate(r)
 	}
 	if left := g.blocked(); left > 0 {
+		m.sessions.failure(r, "Blocked")
 		writeBlocked(w, left, "management keys")
 		return
 	}
@@ -205,12 +215,17 @@ func (m *Management) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if left := g.record(key, right, "management keys"); left > 0 {
+		m.sessions.failure(r, "Blocked")
 		writeBlocked(w, left, "management keys")
 		return
 	}
 	if !right {
+		m.sessions.failure(r, "Wrong key")
 		respond.Error(w, http.StatusUnauthorized, "unauthorized", "invalid management key")
 		return
+	}
+	if r.Method == http.MethodPost && r.URL.Path == ManagementPrefix+sessionPath {
+		r = r.WithContext(context.WithValue(r.Context(), loginGeneration{}, key.against))
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	m.route(w, r)
@@ -327,6 +342,7 @@ func (m *Management) panelCode(w http.ResponseWriter, r *http.Request) {
 
 func (m *Management) panelSignIn(w http.ResponseWriter, r *http.Request) {
 	if why := panelSignInRefusal(r); why != "" {
+		m.sessions.failure(r, "Local link refused")
 		respond.Error(w, http.StatusForbidden, "local_only", why)
 		return
 	}
@@ -353,11 +369,12 @@ func (m *Management) panelSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !right {
+		m.sessions.failure(r, "Invalid or expired link")
 		respond.Error(w, http.StatusUnauthorized, "unauthorized", "this sign-in code is wrong, already used or expired")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	respond.JSON(w, http.StatusOK, management.PanelSignInReply{Key: m.LocalKey})
+	respond.JSON(w, http.StatusOK, management.PanelSignInReply{Key: m.sessions.issue(r, m.cfg().managementKeyDigest(), true, false)})
 }
 
 const panelHere = "a panel sign-in code is taken only by pluxy's panel, opened at a loopback address in a browser on the computer pluxy runs on"

@@ -36,6 +36,7 @@ var noCommand = []string{
 	"GET /extensions/{publisher}/{name}/pieces/{piece}",
 	"POST /panel/codes",
 	"POST /panel/sign-in",
+	"POST /panel/sessions",
 }
 
 func TestEveryRouteHasACommand(t *testing.T) {
