@@ -151,6 +151,51 @@ test("pluxy's log follows new lines, filters, downloads and clears", async ({ pa
   expect((await core.mgmt<{ lines: string[] }>("GET", "/logs")).body.lines).toEqual([]);
 });
 
+test("a long log draws older lines as they are scrolled to, without moving the one being read", async ({
+  page,
+}) => {
+  const line = (n: number) =>
+    `[2026-12-01 10:00:00.000] [info ] line ${n} ${"word ".repeat(n % 7 === 0 ? 60 : 3)}`;
+  let next = 3000;
+  await page.route(/\/v0\/management\/logs(\?|$)/, (route) => {
+    const first = !route.request().url().includes("after=");
+    const lines = first ? Array.from({ length: next }, (_, i) => line(i)) : [line(next++)];
+    return route.fulfill({ json: { lines, "line-count": lines.length, "latest-timestamp": next } });
+  });
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Logs");
+  const log = pluxyLog(page);
+  const rows = log.locator('[data-part="log-line"]');
+  await expect(rows.last()).toContainText(/line 30\d\d/);
+  expect(await rows.count()).toBeLessThan(250);
+  const atEnd = () => log.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+  await expect.poll(atEnd).toBeLessThan(2);
+
+  const drawn = await rows.count();
+  const middle = await log.evaluate((el) => {
+    el.scrollTop = 40;
+    const box = el.getBoundingClientRect();
+    const row = [...el.children].find((x) => x.getBoundingClientRect().top >= box.top) as HTMLElement;
+    row.id = "read-here";
+    return row.getBoundingClientRect().top;
+  });
+  await expect.poll(() => rows.count()).toBeGreaterThan(drawn + 100);
+  const here = page.locator("#read-here");
+  expect(Math.abs(((await here.boundingBox())?.y ?? -99) - middle)).toBeLessThan(2);
+  const count = await rows.count();
+  await expect.poll(() => rows.count(), { timeout: 8000 }).toBeGreaterThan(count);
+  expect(Math.abs(((await here.boundingBox())?.y ?? -99) - middle)).toBeLessThan(2);
+
+  await log.focus();
+  await page.keyboard.press("Home");
+  await expect(rows.first()).toContainText("line 0 ");
+  await expect.poll(() => log.evaluate((el) => el.scrollTop)).toBe(0);
+  await page.keyboard.press("End");
+  await expect.poll(atEnd).toBeLessThan(2);
+  await expect.poll(() => rows.count()).toBeLessThan(250);
+});
+
 test("a log that is not written to a file leads to the setting, or turns it on", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);

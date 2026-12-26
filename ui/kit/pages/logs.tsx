@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
 import { Button, Empty, Search, SegmentedControl, SkeletonRows } from "../base";
 import { answerWithin } from "../host";
@@ -11,6 +11,7 @@ import { ConfirmButton, Notice, PageHead, Switch, useKit, usePoll } from "../ui"
 import { READ_MS } from "./home.helpers";
 import { LOG_CAP, type LogLevel, logDay, logLevel, logParts } from "./logs.helpers";
 import { t } from "./logsStrings";
+import { useLogWindow } from "./logWindow";
 import { pageTitle } from "./titles";
 
 const LEVEL_WORD: Record<LogLevel, (() => string) | undefined> = {
@@ -40,8 +41,6 @@ export function LogLine({ text, today }: { text: string; today: string }) {
 
 const isOff = (r: { error?: { code: string } }) => r.error?.code === "logging_off";
 
-const AT_END_PX = 32;
-
 type Show = "all" | "warn" | "error";
 
 const number = (n: number) => n.toLocaleString();
@@ -54,7 +53,7 @@ const fromOtherDay = (line: string, today: string) => {
 function PluxyLog(props: { save: (name: string, content: string) => void }) {
   const { api, unauthorized } = useKit();
   const privacy = usePrivacy();
-  const [lines, setLines] = useState<string[]>([]);
+  const [{ first, lines }, setLog] = useState<{ first: number; lines: string[] }>({ first: 0, lines: [] });
   const labels = useKnownNames(lines);
   const mask = useMemo(() => privacy.masker(labels), [privacy, labels]);
   const [phase, setPhase] = useState<"loading" | "ready" | "off">("loading");
@@ -70,8 +69,6 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
   const inFlight = useRef<Promise<boolean>>(undefined);
   const latest = useRef<number | undefined>(undefined);
   const epoch = useRef(0);
-  const box = useRef<HTMLElement>(null);
-  const atEnd = useRef(true);
 
   const read = (append: boolean): Promise<boolean> => {
     if (inFlight.current) return inFlight.current;
@@ -98,7 +95,7 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
     if (isOff(r)) {
       setPhase("off");
       setReadError(undefined);
-      setLines([]);
+      setLog({ first: 0, lines: [] });
       latest.current = undefined;
       return true;
     }
@@ -111,12 +108,13 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
     setPhase("ready");
     latest.current = r.body["latest-timestamp"];
     const incoming = r.body.lines;
-    setLines((old) => {
+    setLog((old) => {
       if (append && incoming.length === 0) return old;
-      const next = append ? [...old, ...incoming] : incoming;
+      const next = append ? [...old.lines, ...incoming] : incoming;
       if (next.length > LOG_CAP) setCapped(true);
       else if (!append) setCapped(false);
-      return next.slice(-LOG_CAP);
+      const dropped = Math.max(0, next.length - LOG_CAP);
+      return { first: (append ? old.first : 0) + dropped, lines: next.slice(dropped) };
     });
     return true;
   };
@@ -153,23 +151,28 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
     const failure = problem(r);
     if (failure !== undefined) return setClearError(t("clearFailed", { error: mask(failure) }));
     epoch.current++;
-    setLines([]);
+    setLog({ first: 0, lines: [] });
     setCapped(false);
     latest.current = undefined;
   };
 
   const today = logDay(new Date());
-  const masked = useMemo(() => lines.map(mask), [lines, mask]);
   const levels = useMemo(() => lines.map(logLevel), [lines]);
   const query = find.toLocaleLowerCase();
-  const shownAt = lines.flatMap((line, i) =>
-    (level === "all" || levels[i] === level) && line.toLocaleLowerCase().includes(query) ? [i] : [],
+  const shown = useMemo(
+    () =>
+      lines.flatMap((line, i) =>
+        (level === "all" || levels[i] === level) && line.toLocaleLowerCase().includes(query)
+          ? [first + i]
+          : [],
+      ),
+    [first, lines, levels, level, query],
   );
-  const shown = shownAt.map((i) => lines[i] as string);
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (el && follow && atEnd.current) el.scrollTop = el.scrollHeight;
-  }, [shown.length, follow, wrap]);
+  const older = useMemo(
+    () => shown.some((id) => fromOtherDay(lines[id - first] ?? "", today)),
+    [shown, today],
+  );
+  const { box, start, onScroll, onKeyDown, toEnd } = useLogWindow(shown, follow, wrap);
 
   if (phase === "off") {
     return (
@@ -231,7 +234,7 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
           <Button
             variant="ghost"
             disabled={shown.length === 0}
-            onClick={() => props.save("pluxy-log.txt", shown.join("\n"))}
+            onClick={() => props.save("pluxy-log.txt", shown.map((id) => lines[id - first]).join("\n"))}
             icon="download"
           >
             {t("download")}
@@ -253,18 +256,16 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
         class="logs-text logs-core"
         data-wrap={wrap ? "" : undefined}
         data-empty={shown.length === 0 ? "" : undefined}
-        data-older={shownAt.some((i) => fromOtherDay(lines[i] ?? "", today)) ? "" : undefined}
-        onScroll={() => {
-          const el = box.current;
-          if (el) atEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < AT_END_PX;
-        }}
+        data-older={older ? "" : undefined}
+        onScroll={onScroll}
+        onKeyDown={onKeyDown}
         // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region must take focus for the keyboard to scroll it
         tabIndex={0}
       >
         {shown.length > 0 ? (
-          shownAt.map((i) => (
-            <div key={i} data-part="log-line" data-level={levels[i]}>
-              <LogLine text={masked[i] as string} today={today} />
+          shown.slice(start).map((id) => (
+            <div key={id} data-part="log-line" data-level={levels[id - first]}>
+              <LogLine text={mask(lines[id - first] as string)} today={today} />
             </div>
           ))
         ) : filtered ? (
@@ -308,7 +309,7 @@ function PluxyLog(props: { save: (name: string, content: string) => void }) {
             label={t("follow")}
             checked={follow}
             onChange={(on) => {
-              atEnd.current = true;
+              toEnd();
               setFollow(on);
             }}
           />

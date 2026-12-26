@@ -5,6 +5,7 @@ import type { Host, Method, Reply } from "../kit/host";
 import { FailedRequestsPage } from "../kit/pages/failedRequests";
 import { LogsPage } from "../kit/pages/logs";
 import { bodiesOf, failedRequest, fileSize, logParts } from "../kit/pages/logs.helpers";
+import { drawnFrom, LINES_DRAWN } from "../kit/pages/logWindow";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
@@ -438,7 +439,32 @@ test("more than 10,000 lines show the cap notice, and 10,000 do not", async () =
   expect(notices(b.root)).toEqual([
     "Showing the latest 10,000 lines. Older lines are left out of Find and Download.",
   ]);
-  expect(withPart(b.root, "log-line")).toHaveLength(10000);
+  expect(b.text()).toContain("10,000 lines");
+});
+
+test("only the latest lines are drawn, while the count, Find and Download cover them all", async () => {
+  const many = Array.from({ length: 1000 }, (_, i) => line(i));
+  const at = world((c) => (c.path.startsWith("/logs") ? logs(many) : undefined));
+  const m = await at.mount();
+  const drawn = () => withPart(m.root, "log-line").map((l) => l.textContent);
+  expect(drawn()).toHaveLength(LINES_DRAWN);
+  expect(drawn().at(-1)).toContain("something happened 999");
+  expect(m.text()).toContain("1,000 lines");
+  await press(buttonIn(m.root, "Download"));
+  expect(at.saved[0]?.text).toBe(many.join("\n"));
+  await type(control(m.root, "Find in log", "input"), "happened 7");
+  expect(drawn()[0]).toMatch(/something happened 7$/);
+});
+
+test("the first line drawn stays put as lines arrive, and lines a filter leaves above it are drawn", () => {
+  const ids = Array.from({ length: 1000 }, (_, i) => 50 + i);
+  expect(drawnFrom(ids, undefined)).toBe(800);
+  expect(drawnFrom(ids, 450)).toBe(400);
+  expect(drawnFrom([...ids, 1050, 1051], 450)).toBe(400);
+  expect(drawnFrom(ids.slice(100), 450)).toBe(300);
+  expect(drawnFrom(ids, 10)).toBe(0);
+  expect(drawnFrom([60, 70, 900], 450)).toBe(0);
+  expect(drawnFrom([], 450)).toBe(0);
 });
 
 test("with names hidden the screen is masked and a download keeps the real text", async () => {
