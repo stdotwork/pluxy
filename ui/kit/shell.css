@@ -796,6 +796,7 @@
 
   .frame-body {
     --gutter: calc(var(--s) * 6);
+    --page-edge: max(var(--gutter), calc((100% - var(--px-size-width-wide)) / 2));
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -823,7 +824,7 @@
     gap: calc(var(--s) * 2) calc(var(--s) * 3);
     min-height: var(--px-size-header);
     padding-block: calc(var(--s) * 2);
-    padding-inline: var(--gutter);
+    padding-inline: var(--page-edge);
     flex-wrap: wrap;
     border-bottom: 0;
     background: transparent;
@@ -957,7 +958,7 @@
     align-items: center;
     justify-content: space-between;
     gap: calc(var(--s) * 2) calc(var(--s) * 4);
-    margin: 0 var(--gutter) calc(var(--s) * 2);
+    margin: 0 var(--page-edge) calc(var(--s) * 2);
     border-radius: var(--px-shape-radius-card);
     padding-block: calc(var(--s) * 2.5);
     padding-inline: calc(var(--s) * 3.5);
@@ -976,7 +977,7 @@
   }
 
   .back-to-setup {
-    padding: 0 var(--gutter) calc(var(--s) * 2);
+    padding: 0 var(--page-edge) calc(var(--s) * 2);
   }
 
   .frame-actions {
@@ -1050,19 +1051,21 @@
   }
 
   .content {
-    margin-inline: auto;
-    padding: calc(var(--s) * 3) var(--gutter, calc(var(--s) * 6)) calc(var(--s) * 12);
-    max-width: calc(var(--px-size-width-wide) + var(--gutter, calc(var(--s) * 6)) * 2);
+    padding: calc(var(--s) * 3) var(--page-edge, calc(var(--s) * 6)) calc(var(--s) * 12);
   }
 
-  .content[data-width="reading"],
-  html[data-width="narrow"] .content:not([data-width="full"]) {
-    max-width: calc(var(--px-size-width-narrow) + var(--gutter, calc(var(--s) * 6)) * 2);
+  .content[data-width="reading"] > *,
+  html[data-width="narrow"] .content:not([data-width="full"]) > * {
+    max-width: var(--px-size-width-narrow);
   }
 
-  .content[data-width="full"],
-  html[data-width="full"] .content {
-    max-width: none;
+  .flow-content {
+    --page-edge: max(calc(var(--s) * 6), calc((100% - var(--px-size-width-narrow)) / 2));
+  }
+
+  .frame-body[data-width="full"],
+  html[data-width="full"] .frame-body {
+    --page-edge: var(--gutter);
   }
 
   .shell[data-frame="rail"] .frame-body {

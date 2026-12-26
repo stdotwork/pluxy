@@ -12,6 +12,11 @@
     margin-inline: auto;
   }
 
+  .content > .settings-column {
+    max-width: var(--px-size-width-narrow);
+    margin-inline: 0;
+  }
+
   .settings-column[data-width="full"],
   .sm-body > .settings-column[data-width="full"],
   .sm-body[data-section="logging"] > :not(.settings-column) {

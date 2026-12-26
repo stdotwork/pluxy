@@ -470,7 +470,7 @@ export function AppFrame(props: {
             sidebar={() => frame.current?.querySelector<HTMLElement>("[data-slot=sidebar]") ?? null}
           />
         )}
-        <div class="frame-body" data-scrolled={scrolled ? "" : undefined}>
+        <div class="frame-body" data-scrolled={scrolled ? "" : undefined} data-width={pageWidth}>
           <PageHeader
             title={title}
             icon={props.head.icon}

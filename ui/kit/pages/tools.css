@@ -1,8 +1,4 @@
 @layer kit {
-  html[data-page="tools"] .content {
-    padding-block: calc(var(--s) * 5) calc(var(--s) * 6);
-  }
-
   .tools {
     --tools-pad: calc(var(--s) * 3.5);
     --tools-hair: color-mix(in srgb, var(--px-color-border) 60%, transparent);
@@ -10,7 +6,6 @@
     display: grid;
     gap: calc(var(--s) * 6);
     width: 100%;
-    margin-inline: auto;
     min-width: 0;
   }
 
@@ -62,6 +57,13 @@
     align-items: baseline;
     gap: calc(var(--s) * 2);
     min-height: var(--px-size-control);
+  }
+
+  .tools-lead {
+    margin: calc(var(--s) * -2) 0 0;
+    color: var(--px-color-text-muted);
+    font-size: 13px;
+    line-height: 20px;
   }
 
   .tools-scope-word {

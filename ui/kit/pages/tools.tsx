@@ -119,7 +119,8 @@ const t = strings("tools", {
   undo: "Undo",
   fixFile:
     "pluxy could not read or change {path}. Look for a mistake in it, such as a missing comma or quote, then choose Connect again.",
-  willChange: "Connect changes {path}, and Undo or Disconnect puts it back.",
+  willChange: "Connect changes {path}",
+  putsBack: "Connect adds pluxy to a tool's settings file. Undo or Disconnect puts the file back.",
   disconnectedRestored: "Disconnected. {path} is back as it was.",
   disconnectedMerged: "Disconnected. pluxy took its settings out of {path} and kept the changes made since.",
   disconnectedRemoved: "Disconnected. pluxy removed {path}, which it had made.",
@@ -1030,6 +1031,8 @@ export function ToolListView(
   const stale = Boolean(data?.scanned_at) && (setup.phase === "failed" || Boolean(state.scanError));
   const groups = data?.scanned_at ? groupTools(data.found.clients, props.extraTools) : undefined;
 
+  const offered = data?.found.clients.some((c) => c.installed && c.can_connect && c.state !== "configured");
+
   const body = () => {
     if ((setup.phase === "failed" && !data) || (data && !data.scanned_at && state.scanError)) {
       return (
@@ -1089,6 +1092,7 @@ export function ToolListView(
           </h2>
           <span class="tools-scope-word">{remote ? t("scopeThere") : t("scopeHere")}</span>
         </header>
+        {offered && <p class="tools-lead">{t("putsBack")}</p>}
         <div class="tools-list">{body()}</div>
       </section>
       {groups && <AnotherToolCard address={props.address} keys={props.keys} owners={props.owners} />}

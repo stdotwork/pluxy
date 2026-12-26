@@ -84,13 +84,13 @@ pages use the names.
   sections 24 (32 on wide pages); page padding 24 (16 on phones).
 - **Depth:** three steps, in light and dark: the window (`color.chrome`), the page (`color.bg`), the card
   (`color.surface`). A card inside a card has a hairline and no fill of its own.
-- **Edges:** a section's title starts at the same x as the card under it, and a page's first content 12 px under the
-  header.
+- **Edges:** the page title, section titles and cards share one left edge (`--page-edge`) at every window width; a
+  narrower page ends sooner, it is not centred. A page's first content starts 12 px under the header.
 - **Colour roles a page uses:** text, muted text, hairline, surface, accent. Plus status (ok, warn,
   danger) only on a status. No gradients, glows or sheens outside the brand mark and plan tiers.
 - **Shape:** controls 8, cards 12, dialogs 16; hairline borders, and on a card in light only the
   faintest shadow (`shadow.card`).
-- **Widths:** wide pages 1200, reading pages 720. Lists use the full card width; text never runs wider
+- **Widths:** wide pages 1200, reading pages 880, settings 720. Lists use the full card width; text never runs wider
   than 65ch.
 
 ## Components
