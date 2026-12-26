@@ -38,7 +38,7 @@ func statusOptions(status int, model string, modelLevelCooling bool) sdk.StatusO
 				e.Retryable = sdk.NamesModel(e.Message, model)
 			}
 			if says := whatToDo(status, e); says != "" {
-				defer func() { e.Message = strings.TrimSpace(strings.TrimSuffix(e.Message, "Overloaded") + " " + says) }()
+				defer func() { e.Message = withAdvice(e.Message, says) }()
 			}
 			switch {
 			case spendLimitReached(e.Message):
@@ -141,16 +141,29 @@ func regainsAccess(msg string, now time.Time) int64 {
 	return max(at.Sub(now), 0).Milliseconds()
 }
 
+func withAdvice(msg, says string) string {
+	msg = strings.TrimSpace(msg)
+	switch {
+	case msg == "Overloaded" || strings.HasPrefix(msg, "model: "):
+		return says
+	case msg != "" && !strings.HasSuffix(msg, "."):
+		msg += "."
+	}
+	return strings.TrimSpace(msg + " " + says)
+}
+
 func whatToDo(status int, e *llm.Error) string {
 	switch {
 	case spendLimitReached(e.Message):
 		return "To go on sooner, raise the limit in the Claude Console, or use another account."
 	case e.Code == llm.CodePermission && strings.Contains(e.Message, "must have data retention enabled"):
 		return "Turn it on in the Claude Console, or pick a model that does not need it, such as claude-opus-5-5."
+	case status == http.StatusNotFound && strings.HasPrefix(e.Message, "model: "):
+		return "Anthropic does not offer " + e.Message[len("model: "):] + " to this account. It may be retired, or the name may be wrong. Pick another model."
 	case status == http.StatusPaymentRequired:
 		return "Check the payment details in the Claude Console."
 	case status == http.StatusForbidden && e.Message == "Request not allowed":
-		return "(Anthropic may not serve the country or network pluxy connects from.)"
+		return "Anthropic may not serve the country or network pluxy connects from."
 	case e.ProviderCode == "overloaded_error" && e.Message == "Overloaded":
 		return "Anthropic is overloaded right now. Try again in a moment, or use another model."
 	}

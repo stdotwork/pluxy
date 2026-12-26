@@ -22,6 +22,7 @@ func TestRefusalSaysWhatToDo(t *testing.T) {
 		{"tier cap", "rate_limit_error", "You have reached your API usage limits: your organization has crossed its monthly API usage threshold. You will regain access on " + regain.Format("2006-01-02 at 15:04 UTC") + ".", llm.CodeQuota, llm.ScopeCredential, "use another account", 429},
 		{"zero data retention", "invalid_request_error", "In order to access this model, your organization or workspace must have data retention enabled.", llm.CodePermission, llm.ScopeModel, "claude-opus-5-5", 400},
 		{"billing", "billing_error", "There is an issue with your organization's billing or payment information.", llm.CodePermission, llm.ScopeCredential, "payment details", 402},
+		{"no such model", "not_found_error", "model: claude-opus-5-6", llm.CodeNotFound, llm.ScopeModel, "Anthropic does not offer claude-opus-5-6 to this account.", 404},
 		{"overloaded", "overloaded_error", "Overloaded", llm.CodeUnavailable, llm.ScopeEndpoint, "Anthropic is overloaded right now.", 529},
 	} {
 		t.Run(c.name, func(t *testing.T) {
