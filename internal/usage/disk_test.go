@@ -1206,3 +1206,18 @@ func TestALateRecordKeepsTheTotalsOfADayWhoseFileIsGone(t *testing.T) {
 		t.Fatalf("after a restart: %d requests and %d tokens, want 3 and 150", got.Requests, got.Tokens.Total)
 	}
 }
+
+func TestADayNobodyLookedAtKeepsItsTotalsWhenItsRecordsAreRemoved(t *testing.T) {
+	dir := t.TempDir()
+	c := &clock{t: time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)}
+	old := c.t.AddDate(0, 0, -10)
+	appendEvents(t, filepath.Join(dir, old.Format(dayLayout)+daySuffix), Event{Seq: 1, Timestamp: old, Model: "m"})
+	s, err := openStore(Options{Dir: dir, KeepDays: intPtr(3)}, c.now, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if got := s.Summarize(Filter{Since: c.t.AddDate(0, 0, -30)}, 0, 0); got.Requests != 1 {
+		t.Fatalf("%d requests, want 1", got.Requests)
+	}
+}

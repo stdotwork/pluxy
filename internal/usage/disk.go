@@ -149,9 +149,9 @@ func openStore(opts Options, now func() time.Time, writeLine func(day string, li
 		if err := s.refill(); err != nil {
 			return nil, err
 		}
+		s.summaries = map[string]*daySummaryFile{}
 		s.prune()
 		s.writeSeqMark()
-		s.summaries = map[string]*daySummaryFile{}
 		s.writeCh = make(chan *Event, queueSize)
 		s.flushCh = make(chan chan struct{}, 16)
 		s.importCh = make(chan importJob)
@@ -688,8 +688,12 @@ func (s *Store) prune() {
 		if err != nil {
 			continue
 		}
-		if day.Before(cutoff) {
-			_ = os.Remove(filepath.Join(s.dir, name))
+		if !day.Before(cutoff) {
+			continue
+		}
+		s.loadDaySummaries([]string{stem})
+		if rawPath := filepath.Join(s.dir, name); readSummaryFile(filepath.Join(s.dir, summarySubdir, stem+summarySuffix), stem, rawPath) != nil {
+			_ = os.Remove(rawPath)
 		}
 	}
 }
