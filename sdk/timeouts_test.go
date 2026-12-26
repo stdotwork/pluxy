@@ -860,3 +860,49 @@ func TestAFailedWriteIsNotTheRequestSent(t *testing.T) {
 		t.Fatalf("RoundTrip = %v, want an upload stall: a write that failed did not send the request", err)
 	}
 }
+
+func TestStreamProgressWhileThinking(t *testing.T) {
+	for _, tc := range []struct {
+		name, frame string
+		idle        int64
+		wantTimeout bool
+	}{
+		{"comments", ": keep-alive\n\n", 120, true},
+		{"ping", "event: ping\r\ndata: {}\r\n\r\n", 120, true},
+		{"keepalive", "data: {\"type\": \"keepalive\"}\n\n", 120, true},
+		{"thinking", "data: {\"type\":\"response.in_progress\"}\n\n", 120, false},
+		{"unknown event", "data: {\"type\":\"new_event\"}\n\n", 120, false},
+		{"disabled", ": heartbeat\n\n", 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				for range 30 {
+					io.WriteString(w, tc.frame)
+					w.(http.Flusher).Flush()
+					select {
+					case <-r.Context().Done():
+						return
+					case <-time.After(20 * time.Millisecond):
+					}
+				}
+			}))
+			defer srv.Close()
+			c := &http.Client{Transport: Upstream(&http.Transport{})}
+			req, _ := http.NewRequestWithContext(callCtx("thinking", true, &protocol.Timeouts{IdleMS: msPtr(tc.idle)}), http.MethodPost, srv.URL, nil)
+			resp, err := c.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			_, err = io.Copy(io.Discard, resp.Body)
+			if tc.wantTimeout {
+				if err == nil || !strings.Contains(err.Error(), "no progress") || Retryable(err) {
+					t.Fatalf("read: %v, want a non-retryable progress timeout", err)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}

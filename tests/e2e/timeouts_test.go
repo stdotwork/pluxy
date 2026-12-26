@@ -368,3 +368,44 @@ func TestUpstreamTimeoutCodexWebSocketIdle(t *testing.T) {
 		t.Errorf("expected timeout log line naming idle, acct-ws, and 200ms; got:\n%s", strings.Join(logs.lines, "\n"))
 	}
 }
+
+func TestHeartbeatsAloneReleaseTheSlotWithoutResending(t *testing.T) {
+	u := newUpstream(t)
+	u.respond = func(w http.ResponseWriter, r *http.Request, body []byte) {
+		if !strings.Contains(string(body), "waiting") {
+			okReply(w)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		tick := time.NewTicker(20 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			io.WriteString(w, ": keep-alive\n\n")
+			w.(http.Flusher).Flush()
+			select {
+			case <-r.Context().Done():
+				return
+			case <-tick.C:
+			}
+		}
+	}
+	first := timeoutAccount(u, "first", upstreamKey, map[string]any{"idle_ms": 150})
+	first["max_concurrency"] = 1
+	first["disable_cooling"] = true
+	base, logs := startTimeoutCore(t, u, map[string]any{"strategy": "fill-first"},
+		first, timeoutAccount(u, "second", clientKey, nil))
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	resp := post(t, ctx, base, clientKey, `{"model":"gpt-test","stream":true,"messages":[{"role":"user","content":"waiting"}]}`)
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil || !strings.Contains(string(body), "no progress") || !hasTimeoutLog(logs, "progress", "first", "450ms") {
+		t.Fatalf("want a progress timeout, got %d %.500s (%v)", resp.StatusCode, body, err)
+	}
+	if keys := usedKeys(u); !slices.Equal(keys, []string{upstreamKey}) {
+		t.Fatalf("the stalled request was sent %d times", len(keys))
+	}
+	if code := pinnedChat(t, base, "first"); code != http.StatusOK {
+		t.Fatalf("next request on the same slot got %d", code)
+	}
+}

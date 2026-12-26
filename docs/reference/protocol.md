@@ -253,6 +253,11 @@ provider. The extension MUST send them on every upstream request `proxy_url` cov
 | `idle_ms` | 300000 | On a streamed request: the gap between body bytes, or between WebSocket messages |
 | `total_ms` | 600000 | On a request that is not streamed: the wait for the whole answer once the request is sent, and until then each wait for the upload to make progress |
 
+For SSE and Codex WebSocket replies, the provider also has three idle intervals (15 minutes by
+default) to send an event other than a heartbeat. Any such event restarts that wait, including
+a thinking update. SSE comments and pings keep the connection alive but do not restart the wait.
+If it runs out, the request ends without a retry. Setting `idle_ms` to zero disables both limits.
+
 The defaults are what an extension uses when a call names no limit. For a `header_ms` the user has not
 set, core sends one that fits the call:
 

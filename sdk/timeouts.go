@@ -14,7 +14,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/streamprogress"
 	"github.com/stdotwork/pluxy/sdk/protocol"
+	"github.com/stdotwork/pluxy/sdk/wirecase"
 )
 
 const (
@@ -24,9 +26,10 @@ const (
 )
 
 const (
-	timeoutHeader = "header"
-	timeoutIdle   = "idle"
-	timeoutTotal  = "total"
+	timeoutHeader   = "header"
+	timeoutIdle     = "idle"
+	timeoutProgress = "progress"
+	timeoutTotal    = "total"
 )
 
 var (
@@ -34,7 +37,7 @@ var (
 	timeoutLog   io.Writer = os.Stderr
 )
 
-// LogTimeout writes a log line naming which timeout limit fired (header, idle, total or
+// LogTimeout writes a log line naming which timeout limit fired (header, idle, progress, total or
 // acknowledgement), the account, and the limit's value.
 func LogTimeout(limit, accountID string, value time.Duration) {
 	timeoutLogMu.Lock()
@@ -67,6 +70,8 @@ func (e *timeoutError) Error() string {
 			return fmt.Sprintf("upstream request upload stalled for %s", e.limit)
 		}
 		return fmt.Sprintf("upstream response header timeout after %s", e.limit)
+	case timeoutProgress:
+		return streamprogress.Message(e.limit)
 	case timeoutIdle:
 		return fmt.Sprintf("upstream stream idle timeout after %s", e.limit)
 	default:
@@ -466,7 +471,7 @@ func (t timeoutTransport) roundTripStreamed(req *http.Request, headerLimit, idle
 	if idleLimit > 0 {
 		parentCtx := req.Context()
 		wrapNormal = func(rc io.ReadCloser) io.ReadCloser {
-			return newIdleTimeoutBody(rc, parentCtx, rtCtx, rtCancel, idleLimit, t.info.AccountID, timeoutRecordFrom(parentCtx))
+			return newIdleTimeoutBody(rc, parentCtx, rtCtx, rtCancel, idleLimit, t.info.AccountID, wirecase.IsEventStream(resp.Header.Get("Content-Type")))
 		}
 	}
 	return wrapResponseBody(resp, func() { rtCancel(nil) }, wrapNormal), nil
@@ -552,13 +557,15 @@ func (b cancelOnCloseRWBody) Close() error {
 }
 
 type idleTimeoutBody struct {
-	rc        io.ReadCloser
-	parentCtx context.Context
-	rtCtx     context.Context
-	cancel    context.CancelCauseFunc
-	limit     time.Duration
-	accountID string
-	record    *timeoutRecord
+	rc                 io.ReadCloser
+	parentCtx          context.Context
+	rtCtx              context.Context
+	cancel             context.CancelCauseFunc
+	limit              time.Duration
+	accountID          string
+	events             streamprogress.SSE
+	progressBy         time.Time
+	waitingForProgress bool
 
 	mu     sync.Mutex
 	timer  *time.Timer
@@ -568,7 +575,7 @@ type idleTimeoutBody struct {
 	fired  *timeoutError
 }
 
-func newIdleTimeoutBody(rc io.ReadCloser, parentCtx, rtCtx context.Context, cancel context.CancelCauseFunc, limit time.Duration, accountID string, record *timeoutRecord) *idleTimeoutBody {
+func newIdleTimeoutBody(rc io.ReadCloser, parentCtx, rtCtx context.Context, cancel context.CancelCauseFunc, limit time.Duration, accountID string, events bool) *idleTimeoutBody {
 	b := &idleTimeoutBody{
 		rc:        rc,
 		parentCtx: parentCtx,
@@ -576,7 +583,9 @@ func newIdleTimeoutBody(rc io.ReadCloser, parentCtx, rtCtx context.Context, canc
 		cancel:    cancel,
 		limit:     limit,
 		accountID: accountID,
-		record:    record,
+	}
+	if events {
+		b.progressBy = time.Now().Add(streamprogress.Limit(limit))
 	}
 	b.mu.Lock()
 	b.armLocked()
@@ -590,22 +599,32 @@ func (b *idleTimeoutBody) armLocked() {
 	if b.timer != nil {
 		b.timer.Stop()
 	}
-	b.timer = time.AfterFunc(b.limit, func() {
-		b.fire(g)
+	wait := b.limit
+	kind := timeoutIdle
+	if remaining := time.Until(b.progressBy); !b.progressBy.IsZero() && remaining <= wait {
+		kind, wait = timeoutProgress, remaining
+	}
+	b.waitingForProgress = kind == timeoutProgress
+	b.timer = time.AfterFunc(wait, func() {
+		b.fire(g, kind)
 	})
 }
 
-func (b *idleTimeoutBody) fire(g uint64) {
+func (b *idleTimeoutBody) fire(g uint64, kind string) {
 	b.mu.Lock()
 	if b.closed || b.gen != g || b.fired != nil || b.parentCtx.Err() != nil {
 		b.mu.Unlock()
 		return
 	}
-	te := &timeoutError{kind: timeoutIdle, limit: b.limit, account: b.accountID, retryable: !b.read}
+	limit := b.limit
+	if kind == timeoutProgress {
+		limit = streamprogress.Limit(limit)
+	}
+	te := &timeoutError{kind: kind, limit: limit, account: b.accountID, retryable: !b.read}
 	b.fired = te
 	b.mu.Unlock()
-	b.record.note(b.parentCtx, te)
-	LogTimeout(timeoutIdle, b.accountID, b.limit)
+	timeoutRecordFrom(b.parentCtx).note(b.parentCtx, te)
+	LogTimeout(kind, b.accountID, limit)
 	b.cancel(te)
 }
 
@@ -623,6 +642,11 @@ func (b *idleTimeoutBody) Read(p []byte) (int, error) {
 		}
 		b.gen++
 	case n > 0 && err == nil && fired == nil && !b.closed:
+		if !b.progressBy.IsZero() && b.events.Progress(p[:n]) {
+			b.progressBy = time.Now().Add(streamprogress.Limit(b.limit))
+		} else if b.waitingForProgress {
+			break
+		}
 		b.armLocked()
 	}
 	b.mu.Unlock()

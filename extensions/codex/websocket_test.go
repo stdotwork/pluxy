@@ -1033,3 +1033,23 @@ func TestSocketTurnLeavesOutReasoningOfAnotherAccount(t *testing.T) {
 		})
 	}
 }
+
+func TestSocketHeartbeatsDoNotKeepATurnOpen(t *testing.T) {
+	oldIdle := wsIdleTimeout
+	wsIdleTimeout = 120 * time.Millisecond
+	t.Cleanup(func() { wsIdleTimeout = oldIdle })
+	f := newFakeWS(t)
+	f.replies = func(c *websocket.Conn, _ []byte) {
+		for range 50 {
+			if err := c.Write(context.Background(), websocket.MessageText, []byte(`{"type":"keepalive"}`)); err != nil {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	s, err := silentSocketTurn(t, f)
+	var e *llm.Error
+	if !errors.As(err, &e) || e.Retryable || !strings.Contains(e.Message, "no progress") || s.current() != nil {
+		t.Fatalf("relay: %v, want a non-retryable progress timeout and a dropped socket", err)
+	}
+}

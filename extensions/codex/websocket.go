@@ -17,6 +17,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/stdotwork/pluxy/internal/jsonscan"
+	"github.com/stdotwork/pluxy/internal/streamprogress"
 	"github.com/stdotwork/pluxy/sdk"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -433,6 +434,8 @@ func (s *wsSession) relayFrames(ctx context.Context, c *wsConn, out eventSender,
 		accountID = info.AccountID
 	}
 	heard, start := false, time.Now()
+	var progressBy time.Time
+	var waitingForProgress bool
 	for {
 		var data []byte
 		select {
@@ -442,6 +445,11 @@ func (s *wsSession) relayFrames(ctx context.Context, c *wsConn, out eventSender,
 			s.drop(c)
 			if !heard {
 				return sdk.SilentBeforeReply(ctx, firstName, firstLimit)
+			}
+			if waitingForProgress {
+				limit := streamprogress.Limit(idleLimit)
+				sdk.LogTimeout("progress", accountID, limit)
+				return &llm.Error{Code: llm.CodeUpstream, Status: http.StatusGatewayTimeout, Scope: llm.ScopeRequest, Message: streamprogress.Message(limit)}
 			}
 			sdk.LogTimeout("idle", accountID, idleLimit)
 			return openairesponses.UpstreamWebsocketLost()
@@ -457,7 +465,14 @@ func (s *wsSession) relayFrames(ctx context.Context, c *wsConn, out eventSender,
 		switch {
 		case timer == nil:
 		case idleLimit > 0:
-			timer.Reset(idleLimit)
+			if progressBy.IsZero() || !streamprogress.Heartbeat(data) {
+				progressBy = time.Now().Add(streamprogress.Limit(idleLimit))
+			} else if waitingForProgress {
+				break
+			}
+			remaining := time.Until(progressBy)
+			waitingForProgress = remaining <= idleLimit
+			timer.Reset(min(idleLimit, remaining))
 		default:
 			timer.Stop()
 			timerC = nil
