@@ -148,8 +148,10 @@ func (o homeOwned) only(accounts []string, providers map[string]bool) homeOwned 
 
 func (c *Core) setDeviceGroup(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Name    string   `json:"name"`
-		Devices []string `json:"devices"`
+		Name          string    `json:"name"`
+		Devices       []string  `json:"devices"`
+		ClientKeyIDs  *[]string `json:"client_key_ids"`
+		AllClientKeys bool      `json:"all_client_keys"`
 		deviceLimit
 	}
 	if !respond.ReadStrict(w, r, &req) {
@@ -160,7 +162,7 @@ func (c *Core) setDeviceGroup(w http.ResponseWriter, r *http.Request) {
 		respond.Error(w, http.StatusBadRequest, "invalid_request", err.Error())
 		return
 	}
-	result, err := c.home.SetGroup(management.DeviceGroup{Name: req.Name, Devices: req.Devices, LimitedTo: accounts})
+	result, err := c.home.SetGroup(management.DeviceGroup{Name: req.Name, Devices: req.Devices, LimitedTo: accounts, ClientKeyIDs: req.ClientKeyIDs, AllClientKeys: req.AllClientKeys})
 	if !writeLinkError(w, err, "computer or group") {
 		respond.JSON(w, http.StatusOK, result)
 	}

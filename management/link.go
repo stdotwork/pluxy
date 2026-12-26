@@ -56,7 +56,8 @@ type Device struct {
 
 	// LimitedTo are the only accounts the home lends the device; it is left out for a device that
 	// gets every account.
-	LimitedTo *[]string `json:"limited_to,omitempty"`
+	LimitedTo    *[]string `json:"limited_to,omitempty"`
+	ClientKeyIDs *[]string `json:"client_key_ids,omitempty"`
 
 	// Providers says how the device gets on with each of MissingProviders. It is left out until the
 	// device reports it, which one with an older pluxy never does.
@@ -369,9 +370,11 @@ type DeviceLimit struct {
 }
 
 type DeviceGroup struct {
-	Name      string    `json:"name"`
-	Devices   []string  `json:"devices"`
-	LimitedTo *[]string `json:"limited_to"`
+	ClientKeyIDs  *[]string `json:"client_key_ids,omitempty"`
+	AllClientKeys bool      `json:"all_client_keys,omitempty"`
+	Name          string    `json:"name"`
+	Devices       []string  `json:"devices"`
+	LimitedTo     *[]string `json:"limited_to"`
 }
 
 type GroupResult struct {

@@ -181,6 +181,9 @@ func (f devicesFile) withDroppedFrom(before devicesFile) devicesFile {
 			continue
 		}
 		b := before.Devices[j]
+		if d.ClientKeyIDs == nil {
+			d.ClientKeyIDs = b.ClientKeyIDs
+		}
 		if d.LimitedTo == nil {
 			d.LimitedTo = b.LimitedTo
 		}

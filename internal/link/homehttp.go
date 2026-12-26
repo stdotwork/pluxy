@@ -203,7 +203,7 @@ func (c *homeConn) poke() {
 
 func (h *Home) sendShared(ctx context.Context, c *homeConn, device, sentName string) {
 	var sentLeases, sentKeys, sentSettings, sentAddresses uint64
-	var sentLimit *[]string
+	var sentLimit, sentClientKeys *[]string
 	for {
 		select {
 		case <-ctx.Done():
@@ -212,14 +212,17 @@ func (h *Home) sendShared(ctx context.Context, c *homeConn, device, sentName str
 		case <-c.again:
 			sentLeases = 0
 		}
-		limit, linked := h.LimitOf(device)
+		limit, clientKeys, linked := h.limitsOf(device)
 		if !linked {
 			return
 		}
 		if limit != sentLimit {
 			sentLimit, sentLeases, sentKeys, sentSettings = limit, 0, 0, 0
 		}
-		err := sendCopy(ctx, h, c, &h.sharedKeys, &sentKeys, keysFor(limit, c.limits))
+		if sentClientKeys != clientKeys {
+			sentClientKeys, sentKeys = clientKeys, 0
+		}
+		err := sendCopy(ctx, h, c, &h.sharedKeys, &sentKeys, keysFor(limit, clientKeys, c.limits))
 		if err == nil {
 			err = sendCopy(ctx, h, c, &h.sharedSettings, &sentSettings, h.settingsFor(limit))
 		}

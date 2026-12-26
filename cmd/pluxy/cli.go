@@ -72,7 +72,7 @@ type opts struct {
 	tools                                          stringSliceFlag
 	linkFor                                        time.Duration
 	linkName, linkAddress                          string
-	moveAccounts, deviceAccounts                   string
+	moveAccounts, deviceAccounts, groupKeys        string
 	keyEnds, keyAccounts, forKey                   string
 	computers                                      int
 	requestID                                      string

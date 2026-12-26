@@ -110,7 +110,9 @@ func deviceCommands() []command {
 			run:     runDeviceRename},
 		{words: "device group", aliases: []string{"devices group"}, args: []string{"name", "devices", "all|none|ids"}, routes: []string{"GET /devices", "PUT /devices/group"},
 			summary: "replace the computers in a group (comma-separated names or IDs, or - to dissolve it) and choose the accounts they may use",
-			run:     runDeviceGroup},
+			flags: func(fs *flag.FlagSet, o *opts) {
+				fs.StringVar(&o.groupKeys, "tool-keys", "", "client keys from this home to accept: all, none or comma-separated key IDs (default: keep the group’s choice)")
+			}, run: runDeviceGroup},
 		{words: "device update", aliases: []string{"devices update"}, args: []string{"device"}, routes: []string{"GET /devices", "POST /devices/{id}/update"}, summary: "ask a linked computer to install the latest signed pluxy release and restart after requests finish", run: runDeviceUpdate},
 		{words: "link updates", args: []string{"allow|deny"}, routes: []string{"GET /link", "PUT /link/updates"}, summary: "choose whether your current home may ask this computer to install signed pluxy releases and restart", run: runLinkUpdates},
 		{words: "device providers", aliases: []string{"devices providers"}, args: []string{"device"}, routes: []string{"GET /devices", "POST /devices/{id}/providers"},
@@ -581,6 +583,7 @@ func runDeviceShow(x *invocation) error {
 	if d.Group != "" {
 		x.printf("group: %s\n", x.cell(d.Group))
 	}
+	printDeviceKeys(x, d)
 	printUpdatePermission(x, d.Update)
 	if d.LimitedTo != nil {
 		x.printf("%s\n", deviceGets(x, d))

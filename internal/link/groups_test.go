@@ -49,3 +49,55 @@ func TestGroupAppliesTogetherAndLeavingNeverAddsAnAccount(t *testing.T) {
 		t.Fatalf("individual change: %+v %v", d, err)
 	}
 }
+
+func TestGroupToolKeysApplyLiveAndStayLimitedOutsideGroup(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	keys := HomeKeys{Client: []HomeKey{{ID: "work", SHA256: sumA}, {ID: "play", SHA256: sumA}}, Quota: []HomeKey{{ID: "quota", SHA256: sumA}}}
+	p.home.ShareKeys(keys)
+	p.approve(t, p.link(t).Match)
+	check := func(want ...string) {
+		t.Helper()
+		eventually(t, "only chosen tool keys, quota keys unchanged", func() bool {
+			got := p.node.HomeKeys()
+			return slices.Equal(clientIDs(got), want) && len(got.Quota) == 1
+		})
+	}
+	check("work", "play")
+	g := management.DeviceGroup{Name: "work", Devices: []string{nodeID}, ClientKeyIDs: &[]string{"work"}}
+	save := func() {
+		t.Helper()
+		if _, err := p.home.SetGroup(g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save()
+	check("work")
+	g.ClientKeyIDs = nil
+	save()
+	keys.Client = append(keys.Client, HomeKey{ID: "new", SHA256: sumA})
+	p.home.ShareKeys(keys)
+	g.ClientKeyIDs = &[]string{"missing"}
+	if _, err := p.home.SetGroup(g); !errors.Is(err, ErrGroupKeys) {
+		t.Fatal(err)
+	}
+	if d := list(t, p.home).Devices[0]; d.ClientKeyIDs == nil || !slices.Equal(*d.ClientKeyIDs, []string{"work"}) {
+		t.Fatal("lost selection")
+	}
+	g.ClientKeyIDs = &[]string{}
+	save()
+	check()
+	g.Devices = []string{}
+	save()
+	if d := list(t, p.home).Devices[0]; d.Group != "" || d.ClientKeyIDs == nil || len(*d.ClientKeyIDs) != 0 {
+		t.Fatal("dissolving group restored keys")
+	}
+	g.Devices = []string{nodeID}
+	g.ClientKeyIDs = nil
+	if _, err := p.home.SetGroup(g); !errors.Is(err, ErrGroupKeys) {
+		t.Fatal(err)
+	}
+	g.AllClientKeys = true
+	save()
+	check("work", "play", "new")
+}

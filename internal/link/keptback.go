@@ -40,7 +40,7 @@ func (h *Home) lendable(limit *[]string, limits bool) func(id string) bool {
 	return func(id string) bool { return gets(limit, id) && (limits || !slices.Contains(ruled, id)) }
 }
 
-func (h *Home) heldBack(c *homeConn, limit *[]string) *management.DeviceHeldBack {
+func (h *Home) heldBack(c *homeConn, limit, clientKeys *[]string) *management.DeviceHeldBack {
 	if c.limits {
 		return nil
 	}
@@ -51,7 +51,7 @@ func (h *Home) heldBack(c *homeConn, limit *[]string) *management.DeviceHeldBack
 		}
 	}
 	for _, k := range h.sharedKeys.value.Client {
-		if k.Limit != nil {
+		if k.Limit != nil && gets(clientKeys, k.ID) {
 			out.Keys++
 		}
 	}
