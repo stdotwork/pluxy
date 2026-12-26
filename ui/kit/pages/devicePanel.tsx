@@ -19,7 +19,7 @@ import type { LentRow } from "./devices.helpers";
 import { count, HereTag, Hours, providerAccounts, StateLine } from "./devicesMap";
 import { UpdateOne } from "./deviceUpdates";
 import { runningFor, slug, useSeconds } from "./requestsRunning";
-import { ToolMark } from "./tools";
+import { ToolMark } from "./toolMark";
 
 const t = strings("devicePanel", {
   back: "Back to the map",

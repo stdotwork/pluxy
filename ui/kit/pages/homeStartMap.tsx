@@ -5,7 +5,7 @@ import { Flow, type FlowNode, OTHER_COLOUR } from "../charts";
 import { Icon } from "../icons";
 import { ProviderMark } from "../parts";
 import { strings } from "../strings";
-import { ToolMark, toolHref } from "./tools";
+import { ToolMark, toolHref } from "./toolMark";
 
 const t = strings("home.start", {
   title: "How requests will travel",

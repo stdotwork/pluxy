@@ -7,8 +7,9 @@ import type { Setup } from "../api/setup";
 import type { UsageSummary } from "../api/usage";
 import type { UsageEvent } from "../api/usageEvents";
 import { Empty, LinkButton } from "../base";
-import { Slot } from "../extensions/slot";
 import { answerWithin, type Reply } from "../host";
+import { Kept } from "../kept";
+import { appearsLater, later } from "../later";
 import {
   accountStatus,
   billingOf,
@@ -26,7 +27,6 @@ import {
 } from "../parts";
 import { accountIdentities, usePrivacy } from "../privacy";
 import { type RefreshOutcome, unreadParts, usePageRefresh, useRefreshSource } from "../refresh";
-import type { PageDef } from "../shell";
 import { strings } from "../strings";
 import { formatTime } from "../time";
 import { BUSY_SHOWS_AFTER_MS, Notice, PageHead, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
@@ -54,19 +54,22 @@ import { HomeServices } from "./homeServices";
 import { HomeStartMap } from "./homeStartMap";
 import { flowsQuery, trendQuery } from "./homeToday";
 import { BrokenToolLine, brokenTools } from "./homeTools";
-import { LinkRequests } from "./linkRequests";
 import { StaleToolsNotice } from "./listenNotices";
 import { notSignedIn } from "./notSignedIn";
 import { finishedEvent, withNewer } from "./requestsLive";
 import { installOrder, kindTitle } from "./setup.helpers";
 import { laterPending, SetupLaterCard } from "./setupLater";
+import { pageTitle } from "./titles";
 import { useInUse } from "./turns";
 import { useRunningElsewhere } from "./useComputers";
+
+export const homeMore = later(() => import("./groups/homeMore"));
+const Slot = appearsLater(homeMore, (m) => m.Slot);
+const LinkRequests = appearsLater(homeMore, (m) => m.LinkRequests);
 
 const HOME_KINDS = 4;
 
 const t = strings("home", {
-  title: "Overview",
   checking: "Checking pluxy…",
   readLate: "pluxy did not answer in time.",
   noReply: "pluxy sent an empty reply.",
@@ -402,7 +405,7 @@ export function HomePage() {
   });
 
   const hasAccounts = !!list && list.length > 0;
-  const head = <PageHead title={t("title")} />;
+  const head = <PageHead title={pageTitle("home")} />;
 
   if (accounts.phase === "loading" || (hasAccounts && status.phase === "loading")) {
     return (
@@ -581,15 +584,19 @@ export function HomePage() {
           unsigned={notSignedIn(packages, list)}
           now={now}
         />
-        <HomeFigures
-          usage={usage}
-          today={today.data}
-          keys={keys}
-          subscriptions={list.some((a) => a.kind === "oauth")}
-          perUse={list.some((a) => billingOf(a) === "paid")}
-          onRetry={again}
-          now={now}
-        />
+        <Kept by={[usage, today.data, keys, list, again, now]}>
+          {() => (
+            <HomeFigures
+              usage={usage}
+              today={today.data}
+              keys={keys}
+              subscriptions={list.some((a) => a.kind === "oauth")}
+              perUse={list.some((a) => billingOf(a) === "paid")}
+              onRetry={again}
+              now={now}
+            />
+          )}
+        </Kept>
         <HomeRequests
           usage={usage}
           latest={latest}
@@ -598,14 +605,10 @@ export function HomePage() {
           onRetry={again}
           now={now}
         />
-        <Slot slot="home.card" title={t("extensionsTitle")} offerTitle={t("addTitle")} />
+        <Kept by={[]}>
+          {() => <Slot slot="home.card" title={t("extensionsTitle")} offerTitle={t("addTitle")} />}
+        </Kept>
       </div>
     </>
   );
 }
-
-export const homePage = (): PageDef => ({
-  id: "home",
-  title: t("title"),
-  render: () => <HomePage />,
-});

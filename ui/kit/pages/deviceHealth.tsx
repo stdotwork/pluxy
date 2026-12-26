@@ -8,7 +8,7 @@ import { canTest, useTests } from "./accountTest";
 import { faultsOf } from "./computers";
 import { Section } from "./detailPane";
 import type { LentRow } from "./devices.helpers";
-import { ToolMark } from "./tools";
+import { ToolMark } from "./toolMark";
 
 const t = strings("deviceHealth", {
   title: "Last report",

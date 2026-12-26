@@ -6,7 +6,7 @@ import { keyName, ProviderMark, providerName } from "../parts";
 import { exactMoney, money } from "../parts/cost";
 import { strings } from "../strings";
 import { type Picked, shortCount } from "./activity";
-import { ToolMark } from "./tools";
+import { ToolMark } from "./toolMark";
 import { type Measure, type Moved, movedBy } from "./usageView";
 
 const t = strings("usage.names", {

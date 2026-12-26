@@ -6,7 +6,7 @@ import { type CoreEvent, createEventHub } from "../kit/events";
 import type { Host, Method, Reply } from "../kit/host";
 import { traceLogAddress } from "../kit/nav";
 import { RequestsPage } from "../kit/pages/requests";
-import { useRunning } from "../kit/pages/requestsLive";
+import { RUNNING_SETTLE_MS, useRunning } from "../kit/pages/requestsLive";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, mountIn, restoreDom, settle } from "./fakeDom";
@@ -34,14 +34,14 @@ const ok = (body: unknown): Answer => ({ status: 200, body });
 
 async function mountWith(tree: ComponentChildren, answers: (path: string) => Answer | Promise<Answer>) {
   const reads: string[] = [];
-  let send: (type: string) => void = () => {};
+  let send: (type: string, data?: unknown) => void = () => {};
   const host = {
     call: async (_method: Method, path: string) => {
       reads.push(path);
       return answers(path);
     },
     events: (_types: readonly string[], on: (event: CoreEvent) => void) => {
-      send = (type) => on({ id: 1, type, at: "2026-12-01T10:00:00Z" });
+      send = (type, data) => on({ id: 1, type, at: "2026-12-01T10:00:00Z", data });
       return () => {};
     },
     signedIn: () => true,
@@ -62,9 +62,9 @@ async function mountWith(tree: ComponentChildren, answers: (path: string) => Ans
     </KitContext.Provider>,
   );
   await settle();
-  const hear = async (type: string) => {
+  const hear = async (type: string, data?: unknown) => {
     reads.length = 0;
-    await act(async () => send(type));
+    await act(async () => send(type, data));
     await settle();
   };
   return { root, reads, hear };
@@ -120,6 +120,26 @@ test("a setting changed during the first read shows once the stream opens, whate
   old.resolve(logging(false));
   await settle();
   expect(links()).toHaveLength(1);
+});
+
+test("requests that finish at once are not asked about, and one still running is", async () => {
+  let reads = 0;
+  const Running = () => <p>{useRunning(true).requests.map((r) => r.id)}</p>;
+  const page = await mountWith(<Running />, () => {
+    reads++;
+    return ok({ requests: reads > 1 ? [{ id: "slow", started_at: "2026-12-01T10:00:00Z" }] : [] });
+  });
+  const first = reads;
+  await page.hear("request.started", { id: "quick", started_at: "2026-12-01T10:00:00Z" });
+  await page.hear("request.finished", { id: "quick" });
+  await act(() => Bun.sleep(RUNNING_SETTLE_MS + 50));
+  await settle();
+  expect(reads).toBe(first);
+  await page.hear("request.started", { id: "slow", started_at: "2026-12-01T10:00:00Z" });
+  await act(() => Bun.sleep(RUNNING_SETTLE_MS + 50));
+  await settle();
+  expect(reads).toBe(first + 1);
+  expect(page.root.textContent).toBe("slow");
 });
 
 test("a request that started during an old read of what is running appears once the stream opens", async () => {

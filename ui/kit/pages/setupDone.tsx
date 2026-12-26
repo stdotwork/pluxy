@@ -22,7 +22,7 @@ import { afterRequest, needsOwnRequest, type Proof, type ProofSum, proofOfTest }
 import { type SetupNav, StepScreen, useSetupState } from "./setupStep";
 import { StartWithComputerRow } from "./startWithComputer";
 import { testFix } from "./toolFix";
-import { toolHref } from "./tools";
+import { toolHref } from "./toolMark";
 
 const t = strings("setupDone", {
   works: "pluxy is working",

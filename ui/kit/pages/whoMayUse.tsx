@@ -7,7 +7,7 @@ import { accountIdentities, usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Button, Notice, useKit, useLoad } from "../ui";
 import { slug } from "./requestsRunning";
-import { ToolMark } from "./tools";
+import { ToolMark } from "./toolMark";
 import {
   type Caller,
   callersOf,

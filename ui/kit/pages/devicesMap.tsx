@@ -1,4 +1,5 @@
 import { useId, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { TravellingDot } from "../charts";
 import { Icon } from "../icons";
 import { ProviderMark, providerColour, providerName } from "../parts";
 import { usePrivacy } from "../privacy";
@@ -26,7 +27,7 @@ import {
 import { onThisComputer } from "./devices.helpers";
 import { Machine, MachineStack } from "./machine";
 import { slug } from "./requestsRunning";
-import { ToolMark } from "./tools";
+import { ToolMark } from "./toolMark";
 
 const t = strings("devicesMap", {
   map: "Your home, its computers and the AI services they use",
@@ -69,6 +70,9 @@ const t = strings("devicesMap", {
 });
 
 const DOTS_MOST = 3;
+const RUN_MS = 2_700;
+const ONCE_MS = 1_200;
+const TOOL_DOT = 22;
 const TOOLS_MOST = 5;
 
 export const count = (n: number) => n.toLocaleString("en");
@@ -297,24 +301,31 @@ function Wires(props: {
         {shape.flows.flatMap((f) => {
           const key = `${idOf(f.computer)}:${f.provider}`;
           const on = lit(f.computer, f.provider);
-          const style = { offsetPath: `path("${f.path}")`, "--dnet-provider": providerColour(f.provider) };
+          const dot = {
+            class: "dnet-dot",
+            "data-on": on,
+            style: { "--dnet-provider": providerColour(f.provider) },
+            path: f.path,
+            grows: true,
+          };
           const running = f.running.slice(0, DOTS_MOST).map((r, i) => {
             const tool = p.on ? undefined : r.label?.trim();
             return (
-              <span
+              <TravellingDot
                 key={`${key}:${r.id}`}
-                class="dnet-dot"
+                {...dot}
                 data-tool={tool ? "" : undefined}
-                data-on={on}
-                style={{ ...style, animationDelay: `${i * -0.9}s` }}
+                size={tool ? TOOL_DOT : undefined}
+                ms={RUN_MS}
+                part={i / DOTS_MOST}
               >
                 {tool && <ToolMark id={slug(tool)} name={tool} />}
-              </span>
+              </TravellingDot>
             );
           });
           const pulse = pulses.get(key);
           return pulse && running.length === 0
-            ? [<span key={`${key}#${pulse}`} class="dnet-dot" data-once="" data-on={on} style={style} />]
+            ? [<TravellingDot key={`${key}#${pulse}`} {...dot} ms={ONCE_MS} once />]
             : running;
         })}
       </div>

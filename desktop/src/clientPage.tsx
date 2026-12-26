@@ -17,7 +17,8 @@ import {
   toolStateChip,
   useToolTest,
 } from "../../ui/kit/pages/tool";
-import { NoteLine, type RowNote, removeSettingsWord, ToolMark } from "../../ui/kit/pages/tools";
+import { ToolMark } from "../../ui/kit/pages/toolMark";
+import { NoteLine, type RowNote, removeSettingsWord } from "../../ui/kit/pages/tools";
 import { ToolUpdateCard } from "../../ui/kit/pages/toolUpdate";
 import { providerName } from "../../ui/kit/parts";
 import { SettingRow } from "../../ui/kit/parts/settingRow";

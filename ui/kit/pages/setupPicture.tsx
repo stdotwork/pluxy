@@ -6,7 +6,7 @@ import { strings } from "../strings";
 import { defaultTestAccount, type StepId, workingAccounts } from "./setup.helpers";
 import { type ProofSum, sumOf } from "./setupProof";
 import { type SetupState, useSetupState } from "./setupStep";
-import { ToolMark } from "./tools";
+import { ToolMark } from "./toolMark";
 
 const t = strings("setupPicture", {
   map: "What sends requests through pluxy, and what answers them",

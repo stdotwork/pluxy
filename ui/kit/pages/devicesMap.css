@@ -70,8 +70,10 @@
     border: 2px solid var(--px-color-card);
     border-radius: 999px;
     background: var(--dnet-provider, var(--px-color-text));
-    offset-rotate: 0deg;
-    animation: dnet-travel 2.7s linear infinite;
+  }
+
+  .dnet-dot[hidden] {
+    display: none;
   }
 
   .dnet-dot[data-tool] {
@@ -90,30 +92,8 @@
     box-shadow: none;
   }
 
-  .dnet-dot[data-once] {
-    animation: dnet-travel 1.2s ease-in-out both;
-  }
-
   .dnet-dot[data-on="false"] {
     opacity: 0.25;
-  }
-
-  @keyframes dnet-travel {
-    0% {
-      offset-distance: 0%;
-      transform: scale(0.4);
-    }
-
-    10%,
-    92% {
-      transform: scale(1);
-    }
-
-    100% {
-      offset-distance: 100%;
-      transform: scale(0.4);
-      visibility: hidden;
-    }
   }
 
   .dnet-computer[data-joined] {
@@ -148,15 +128,6 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .dnet-dot {
-      offset-distance: 50%;
-      animation: none;
-    }
-
-    .dnet-dot[data-once] {
-      display: none;
-    }
-
     .dnet-cable[data-joined] {
       animation: none;
     }

@@ -2,7 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { problem } from "../api";
 import type { HomeAddress } from "../api/devices";
-import type { LocalDetail, NetworkMethod, NetworkProblem, NetworkShare, NetworkStatus } from "../api/network";
+import type { NetworkMethod, NetworkProblem, NetworkShare, NetworkStatus } from "../api/network";
 import { Group, GroupRow, LinkButton, SkeletonRows, StateChip, type Tone } from "../base";
 import { Icon } from "../icons";
 import { SettingRow, StatePane } from "../parts";
@@ -113,12 +113,6 @@ export function useNetwork(): Loaded<NetworkStatus> {
   const load = useLoad("network", api.network);
   usePoll(load.reload, POLL_MS, !load.loading);
   return load;
-}
-
-export function addressesAt(listen: string, status?: NetworkStatus): string[] {
-  const local = status?.methods.find((m) => m.id === "local");
-  const at = (local?.detail as LocalDetail | undefined)?.listen;
-  return at === listen ? (local?.addresses ?? []).map((a) => a.url) : [];
 }
 
 function ProblemNote(props: { problem: NetworkProblem; tone: "warn" | "danger" }) {

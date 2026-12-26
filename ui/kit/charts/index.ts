@@ -15,3 +15,4 @@ export { HistoryLine, type HistoryPoint, heldAt, historyPath } from "./history";
 export { Ring } from "./ring";
 export { changeOf } from "./scale";
 export { Spark } from "./spark";
+export { TravellingDot } from "./travel";

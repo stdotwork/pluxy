@@ -2,7 +2,7 @@ import { Icon } from "../icons";
 import { usePrivacy } from "../privacy";
 import { type Computer, MACHINE_RATIO, type MachineKind, machineKind, toolsOf } from "./computers";
 import { slug } from "./requestsRunning";
-import { ToolMark } from "./tools";
+import { ToolMark } from "./toolMark";
 
 const TOOLS_ON_SCREEN = 3;
 const TOOLS_ON_HOME = 4;
