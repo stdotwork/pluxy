@@ -22,15 +22,30 @@ function Check-Reply {
 try {
   & $exe init -port 0 | Out-Null
   $address = (Get-Content "$env:PLUXY_HOME/config.json" -Raw | ConvertFrom-Json).listen
-  & $exe service install
-  Start-Sleep -Seconds 3
+  $managed = $false
+  try {
+    & $exe service install
+    $managed = $true
+  } catch {
+    Write-Output "Task registration failed on this runner. Checking the foreground program too. $_"
+    $process = Start-Process $exe -ArgumentList 'serve' -PassThru
+  }
+  Start-Sleep -Seconds 4
   & $exe setup apply --pick pluxy/openai-compatible
   [guid]::NewGuid().ToString() | & $exe account add pluxy/openai-compatible --input base_url=http://127.0.0.1:49191/v1
   Check-Reply
-  & $exe service stop
-  & $exe service start
+  if ($managed) {
+    & $exe service status
+    & $exe service stop
+    & $exe service start
+  } else {
+    & $exe stop
+    $process.WaitForExit(10000)
+    $process = Start-Process $exe -ArgumentList 'serve' -PassThru
+  }
   Check-Reply
   & $exe uninstall --yes
+  if (!$managed) { throw 'No sign-in task, only foreground restart succeeded' }
   if (Test-Path "$env:PLUXY_HOME/config.json") { throw 'config remained' }
 } finally {
   Stop-Process -Id $fake.Id -ErrorAction SilentlyContinue
