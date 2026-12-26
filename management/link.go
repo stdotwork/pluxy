@@ -156,6 +156,7 @@ type ComputersTraffic struct {
 
 type ComputerTraffic struct {
 	Computer string            `json:"computer"`
+	Name     string            `json:"name,omitempty"`
 	Requests int64             `json:"requests"`
 	Hourly   []int64           `json:"hourly"`
 	Uses     []ComputerUse     `json:"uses"`

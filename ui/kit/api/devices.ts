@@ -189,6 +189,7 @@ export interface ComputerUse {
 
 export interface ComputerTraffic {
   computer: string;
+  name?: string;
   requests: number;
   hourly: number[];
   uses: ComputerUse[];

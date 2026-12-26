@@ -28,7 +28,7 @@ import { EndedNotice, HomePanel, HomeTrouble, LinkToHome, NotToldNotice, Waiting
 import { ComputerPanel, Day, ProviderPanel, Running } from "./devicePanel";
 import { Meta, useRun } from "./deviceParts";
 import { MissingProviders } from "./deviceProviders";
-import { type LentRow, linkAddress, linkingNow } from "./devices.helpers";
+import { isHome, type LentRow, linkAddress, linkingNow } from "./devices.helpers";
 import { ComputerList } from "./devicesList";
 import { count, DevicesMap } from "./devicesMap";
 import { BecomeHome, HomeCare, MoveHome, type NextCode, SignInAgain, StillHere } from "./homeFlow";
@@ -192,7 +192,9 @@ export function DevicesPage() {
           </div>
         ) : (
           <>
-            {view.link.ended && view.link.state === "none" && <EndedNotice ended={view.link.ended} />}
+            {view.link.ended && view.link.state === "none" && !isHome(view.devices) && (
+              <EndedNotice ended={view.link.ended} />
+            )}
             {!adding && (
               <LinkRequests devices={view.devices} rows={accountRows} reload={state.reload} follow />
             )}

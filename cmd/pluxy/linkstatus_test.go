@@ -61,3 +61,10 @@ func TestLinkStatusSaysALinkIsUnderWayOrWhyItFailed(t *testing.T) {
 		}
 	}
 }
+
+func TestLinkStatusSaysWhereTheHomeMoved(t *testing.T) {
+	srv, _ := fakeConfigCore(t, map[string]string{"GET /link": `{"state":"none","core_id":"d","name":"laptop","ended":{"why":"unlinked_by_home","at":"2026-12-24T14:02:08Z","home":{"name":"server"},"moved_to":"attic"}}`})
+	if out, _, _ := runLogs(srv, false, "link", "status"); !strings.Contains(out, "your home moved from server to attic at ") || !strings.Contains(out, "run pluxy device add on attic") {
+		t.Errorf("link status after the home moved does not say where, and what to do:\n%s", out)
+	}
+}

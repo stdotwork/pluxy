@@ -26,6 +26,22 @@ func (s *Store) Traffic(hours int) Traffic {
 	}
 }
 
+func (s *Store) KeyLabels() map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.keyLabels()
+}
+
+func (s *Store) keyLabels() map[string]string {
+	labels := map[string]string{}
+	for i := range s.n {
+		if e := &s.ring[(s.head+i)%len(s.ring)]; e.KeyID != "" && e.Label != "" {
+			labels[e.KeyID] = e.Label
+		}
+	}
+	return labels
+}
+
 func (s *Store) traffic(hours int, mark todayMark) (Traffic, bool) {
 	s.mu.Lock()
 	s.expire()
@@ -34,12 +50,7 @@ func (s *Store) traffic(hours int, mark todayMark) (Traffic, bool) {
 	start := now.Truncate(24 * time.Hour)
 	day := start.Format(dayLayout)
 	incomplete := s.incompleteToday(day)
-	labels := map[string]string{}
-	for i := range s.n {
-		if e := &s.ring[(s.head+i)%len(s.ring)]; e.KeyID != "" && e.Label != "" {
-			labels[e.KeyID] = e.Label
-		}
-	}
+	labels := s.keyLabels()
 	var events []Event
 	var snap ringSnapshot
 	if s.dir == "" {

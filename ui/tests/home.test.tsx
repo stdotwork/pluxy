@@ -480,6 +480,7 @@ async function mount(
     unauthorized?: () => void;
     settings?: () => Reply<unknown>;
     devices?: (calls: readonly string[]) => unknown;
+    traffic?: unknown;
   } = {},
 ) {
   let round = -1;
@@ -518,6 +519,7 @@ async function mount(
           })
         );
       if (method === "GET" && path === "/devices" && once.devices) return ok(once.devices(calls));
+      if (path === "/devices/traffic" && once.traffic) return ok(once.traffic);
       if (path === "/devices/requests/req1/approve") return ok({ device: desk });
       if (method === "PATCH") return once.patch ?? ok({});
       if (method === "POST" && path === "/setup/clients/claude-code/connect")
@@ -676,6 +678,32 @@ describe("the page", () => {
     expect(page.calls.filter((c) => c === "GET /settings")).toHaveLength(2);
     expect(page.text()).toContain("Updated Claude Code. Start each tool again if it is open.");
     expect(page.text()).toContain("These tools are not set up for 127.0.0.1:39139: OpenCode.");
+  });
+
+  test("Home says when pluxy cannot save, such as on a full disk", async () => {
+    const trouble = "pluxy cannot save in /home/me/.local/share/pluxy: no space left on device";
+    const page = await mount([{ ...good, status: ok({ ...statusBody, trouble: [trouble] }) }]);
+    expect(page.text()).toContain(trouble);
+  });
+
+  test("a request running on a linked computer shows on Home, with where it runs", async () => {
+    const running = [
+      { id: "t1", started_at: new Date().toISOString(), provider: claude, label: "Claude Code" },
+    ];
+    const day = { requests: 0, hourly: [], uses: [] };
+    const page = await mount([good], {
+      devices: () => ({ linking: { open: false }, devices: [desk], requests: [], accounts: [] }),
+      traffic: {
+        since: "2026-12-26T00:00:00Z",
+        hours: 24,
+        computers: [
+          { ...day, computer: "", running: [] },
+          { ...day, computer: desk.id, name: desk.name, running },
+        ],
+      },
+    });
+    expect(page.text()).toContain("1 request running");
+    expect(page.text()).toContain("On desk");
   });
 
   test("a computer that wants to link is approved from Home, which then says what it can use", async () => {

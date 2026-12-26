@@ -79,6 +79,7 @@ import {
   visitHere,
 } from "./requestsVisit";
 import { ToolMark } from "./tools";
+import { useRunningElsewhere } from "./useComputers";
 
 const t = strings("requests", {
   title: "Requests",
@@ -699,6 +700,7 @@ export function RequestsPage() {
     );
   const searching = search.trim() !== "";
   const running = useRunning(true);
+  const elsewhere = useRunningElsewhere();
   if ((atTop && !restoring.current) || newest.current?.key !== key)
     newest.current = shown && { key, top: shown.rows[0]?.seq ?? 0 };
   const held = atTop ? undefined : newest.current;
@@ -951,7 +953,7 @@ export function RequestsPage() {
       {saveFailed && <Notice tone="danger">{t("saveFailed")}</Notice>}
       {capped && <Notice tone="muted">{t("savedCapped", { count: SAVE_LIMIT.toLocaleString() })}</Notice>}
       {wasSaved && p.on && <Notice tone="muted">{t("hidden")}</Notice>}
-      <RunningNow requests={running.requests} names={names} reload={running.reload} />
+      <RunningNow requests={[...running.requests, ...elsewhere]} names={names} reload={running.reload} />
       {!recordOff && (
         <div class="activity-toolbar">
           <div class="activity-filters" data-part="activity-filters">

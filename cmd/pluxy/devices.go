@@ -997,6 +997,12 @@ func printLinkStatus(x *invocation, s management.LinkStatus) {
 			}
 			switch e.Why {
 			case management.EndedUnlinkedByHome:
+				if e.MovedTo != "" {
+					to := x.cell(e.MovedTo)
+					x.printf("your home moved from %s to %s at %s\n", home, to, e.At.Local().Format(time.DateTime))
+					x.printf("to use its accounts again, run pluxy device add on %s, then the pluxy link line it prints here\n", to)
+					break
+				}
 				x.printf("unlinked by home %s at %s\n", home, e.At.Local().Format(time.DateTime))
 			case management.EndedUnlinked:
 				x.printf("unlinked here from %s at %s\n", home, e.At.Local().Format(time.DateTime))
