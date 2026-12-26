@@ -13,8 +13,8 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/stdotwork/pluxy/extensions/codex/codextest"
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/internal/host"
-	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 	"github.com/stdotwork/pluxy/sdk/wirecase/wirecasetest"
@@ -97,7 +97,7 @@ type quotaHost struct {
 func startCodex(t *testing.T) *quotaHost {
 	t.Helper()
 	h := &quotaHost{}
-	ext, err := host.Start(conformance.BuildExtension(t, "pluxy-extension.json", "."), host.Options{Log: io.Discard,
+	ext, err := host.Start(exttest.Local(t), host.Options{Log: io.Discard,
 		ReplyQuota: func(_, _ string, q *protocol.Quota, _ time.Time) { h.reported = q }})
 	if err != nil {
 		t.Fatal(err)

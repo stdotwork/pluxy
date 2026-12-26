@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/extensions/xai/xaitest"
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/internal/host"
-	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
@@ -28,7 +28,7 @@ type mediaRig struct {
 
 func newMediaRig(t *testing.T) *mediaRig {
 	t.Helper()
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	ext, err := host.Start(manifest, host.Options{Log: io.Discard})
 	if err != nil {
 		t.Fatal(err)

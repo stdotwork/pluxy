@@ -13,8 +13,8 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/extensions/gemini/geminitest"
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/internal/host"
-	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
@@ -22,7 +22,7 @@ import (
 func imageTestExtension(t *testing.T) (*host.Extension, *geminitest.Server, protocol.Account) {
 	t.Helper()
 	srv := geminitest.New(t)
-	ext, err := host.Start(conformance.BuildExtension(t, "pluxy-extension.json", "."), host.Options{Log: io.Discard})
+	ext, err := host.Start(exttest.Local(t), host.Options{Log: io.Discard})
 	if err != nil {
 		t.Fatal(err)
 	}

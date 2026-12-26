@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/extensions/gemini/geminitest"
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
@@ -42,7 +43,7 @@ func madeUpServiceAccountKey(t *testing.T) string {
 }
 
 func TestConformance(t *testing.T) {
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	files := map[string]map[string]string{"service_account": {"service_account": madeUpServiceAccountKey(t), "location": "us-east1"}}
 	for _, kind := range []string{kindGemini, kindVertexSA, kindVertexKey} {
 		t.Run(kind, func(t *testing.T) {

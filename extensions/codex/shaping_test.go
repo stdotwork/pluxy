@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/stdotwork/pluxy/extensions/codex/codextest"
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/internal/host"
-	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
@@ -358,7 +358,7 @@ func TestPromptCacheRetentionSetting(t *testing.T) {
 }
 
 func TestShapingThroughTheExtension(t *testing.T) {
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 	srv := codextest.New(t)
 	settingsJSON, _ := json.Marshal(map[string]any{
 		"base_url": srv.URL + "/backend-api/codex", "auth_base_url": srv.URL, "callback_listen": false,

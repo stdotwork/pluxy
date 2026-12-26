@@ -11,8 +11,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stdotwork/pluxy/internal/exttest"
 	"github.com/stdotwork/pluxy/internal/host"
-	"github.com/stdotwork/pluxy/sdk/conformance"
 	"github.com/stdotwork/pluxy/sdk/format/geminigenerate"
 	"github.com/stdotwork/pluxy/sdk/format/openairesponses"
 	"github.com/stdotwork/pluxy/sdk/llm"
@@ -79,7 +79,7 @@ func TestReplyLossLoggedOnlyWhenTheClientLosesTheCitations(t *testing.T) {
 	})))
 	t.Cleanup(up.Close)
 
-	manifest := conformance.BuildExtension(t, "pluxy-extension.json", ".")
+	manifest := exttest.Local(t)
 
 	geminiClient := func(stream bool) llm.Request {
 		req, err := geminigenerate.ParseRequest("m", stream, []byte(`{"contents":[{"role":"user","parts":[{"text":"hi"}]}]}`))
