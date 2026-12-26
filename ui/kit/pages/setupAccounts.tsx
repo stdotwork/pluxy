@@ -38,7 +38,7 @@ import { accountsWord, type SetupNav, StepScreen, useSetupState } from "./setupS
 
 const t = strings("setupAccounts", {
   title: "Which AI accounts do you have?",
-  lead: "Add one to start. Subscriptions and API keys both work.",
+  lead: "Choose a service you already use. Sign in with your subscription, or use an API key, a secret code from that service.",
   nothing:
     "This copy of pluxy has no kinds of AI account to offer. Extensions lists where pluxy looks for them.",
   openExtensions: "Open Extensions",
@@ -57,8 +57,9 @@ const t = strings("setupAccounts", {
   using: "Taking the sign-in…",
   useFailed: "pluxy could not take the sign-in: {error}",
   moved: "pluxy took the sign-in and Codex now goes through pluxy.",
-  one: "Add another {account} and pluxy pools them: it shares the work and moves on when one runs out.",
-  otherService: "OpenRouter, Ollama, or any service with an API address.",
+  one: "If you add another {account}, pluxy can switch to it when one reaches its limit.",
+  otherService:
+    "Choose this for OpenRouter, Ollama or an OpenAI-compatible service that gave you a web address.",
   pooled: "Pooled: pluxy shares {provider} requests between {names}, and moves on when one runs out.",
   aside: "Kept aside",
   apiKey: "API key, paid per use",

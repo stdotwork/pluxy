@@ -14,7 +14,10 @@ import type { ToolsState } from "./tools";
 const t = strings("setupStep", {
   back: "Back",
   skip: "Skip for now",
-  continue: "Continue",
+  "next.switch": "Continue",
+  "next.accounts": "Choose tools",
+  "next.tools": "Check connection",
+  "next.done": "Continue",
   accounts: { one: "{count} account", other: "{count} accounts" },
   pooled: { one: "{count} account", other: "{count} accounts, pooled" },
   aside: "{count} kept aside",
@@ -147,7 +150,7 @@ export function StepScreen(props: {
               )}
               {props.primary === undefined ? (
                 <Button size="small" variant="primary" buttonRef={props.primaryRef} onClick={props.nav.next}>
-                  {t("continue")}
+                  {t(`next.${props.step}`)}
                 </Button>
               ) : (
                 props.primary

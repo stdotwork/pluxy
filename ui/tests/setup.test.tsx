@@ -142,11 +142,11 @@ test("opening resumes at the first step neither done nor skipped", async () => {
   expect(seen).toEqual(cases.map(([name, , step]) => [name, step]));
 });
 
-test("Continue and Back move between steps and focus the heading; a rail button opens its step", async () => {
+test("Choose tools and Back move between steps and focus the heading; a rail button opens its step", async () => {
   const { m } = await mount({ picks: [CLAUDE_RUNS], accounts: [WORK], skipped: ["tools"] });
   await goRail(m.root, "accounts");
-  expect(footLabels(m.root)).toEqual(["Continue"]);
-  await press(buttonIn(foot(m.root), "Continue"));
+  expect(footLabels(m.root)).toEqual(["Choose tools"]);
+  await press(buttonIn(foot(m.root), "Choose tools"));
   expect(atStep(m.root)).toBe("tools");
   expect(m.document.activeElement).toBe(heading(m.root));
   await press(buttonIn(foot(m.root), "Back"));
@@ -178,7 +178,7 @@ test("the browser's Back and Forward move between the steps, and a reload stays 
   const { m } = await mount(init);
   expect(atStep(m.root)).toBe("tools");
   await goRail(m.root, "accounts");
-  await press(buttonIn(foot(m.root), "Continue"));
+  await press(buttonIn(foot(m.root), "Choose tools"));
   await goRail(m.root, "tools");
   expect(fakeHistory().length).toBe(3);
   await travel(-1);
@@ -306,7 +306,7 @@ test("accounts whose kind is not installed offer to turn it on, and then serve",
   await press(buttonIn(kindRow(m.root, "claude"), "Turn on"));
   expect(w.sent("POST", "/setup/apply").map((c) => c.body)).toEqual([{ picks: ["pluxy/claude"] }]);
   expect(hasButton(kindRow(m.root, "claude"), "Turn on")).toBe(false);
-  expect(footLabels(m.root)).toEqual(["Continue"]);
+  expect(footLabels(m.root)).toEqual(["Choose tools"]);
 });
 
 test("picking an account installs what it needs without a question and opens its sign-in", async () => {
@@ -319,7 +319,7 @@ test("picking an account installs what it needs without a question and opens its
   expect(withPart(kindRow(m.root, "codex"), "method")).toHaveLength(1);
   await press(buttonIn(kindRow(m.root, "codex"), "Start"));
   expect(w.changed.times).toBeGreaterThan(0);
-  expect(footLabels(m.root)).toEqual(["Continue"]);
+  expect(footLabels(m.root)).toEqual(["Choose tools"]);
 });
 
 test("while an account's kind gets ready, its row says so", async () => {
@@ -373,7 +373,9 @@ test("one kind of account beyond the usual ones is shown, not folded", async () 
 test("Other service says what it is for, without standing out", async () => {
   const { m } = await mount({ picks: [CLAUDE_PICK, pick("pluxy/openai-compatible", "OpenAI Compatible")] });
   const other = kindRow(m.root, "openai-compatible");
-  expect(other.textContent).toContain("OpenRouter, Ollama, or any service with an API address.");
+  expect(other.textContent).toContain(
+    "Choose this for OpenRouter, Ollama or an OpenAI-compatible service that gave you a web address.",
+  );
   expect(attribute(buttonIn(other, "Add"), "data-variant")).toBe("secondary");
 });
 
@@ -640,7 +642,7 @@ test("one account says Add another pools them; two serving say they are pooled, 
   expect(withPart(claude, "setup-pool")[0]?.textContent).toContain("Work");
   expect(claude.textContent).toContain("1 account");
   expect(claude.textContent).toContain(
-    "Add another Claude account and pluxy pools them: it shares the work and moves on when one runs out.",
+    "If you add another Claude account, pluxy can switch to it when one reaches its limit.",
   );
   expect(withPart(claude, "setup-pooled")).toHaveLength(0);
   expect(hasButton(claude, "Add another")).toBe(true);
@@ -691,24 +693,24 @@ test("a second pool of API keys is shown kept aside from the subscriptions", asy
   expect(withPart(claude, "setup-pooled")).toHaveLength(0);
 });
 
-test("Continue waits while a sign-in form is open and comes back once it is closed", async () => {
+test("Choose tools waits while a sign-in form is open and comes back once it is closed", async () => {
   const { m } = await mount({ picks: [CLAUDE_RUNS], accounts: [WORK], skipped: ["accounts"] });
   await goRail(m.root, "accounts");
-  expect(footLabels(m.root)).toEqual(["Continue"]);
+  expect(footLabels(m.root)).toEqual(["Choose tools"]);
   await press(buttonIn(screen(m.root), "Add another"));
   expect(withPart(m.root, "setup-foot")).toHaveLength(0);
   expect(withPart(m.root, "method").length).toBeGreaterThan(0);
   await press(buttonIn(screen(m.root), "Close"));
-  expect(footLabels(m.root)).toEqual(["Continue"]);
+  expect(footLabels(m.root)).toEqual(["Choose tools"]);
 });
 
-test("an added account asks nothing more: Continue has the focus, and Add another opens the ways again", async () => {
+test("an added account asks nothing more: Choose tools has the focus, and Add another opens the ways again", async () => {
   const { m } = await mount({ picks: [CLAUDE_RUNS] });
   expect(footLabels(m.root)).toEqual(["Skip for now"]);
   await press(buttonIn(must(withPart(m.root, "method")[0]), "Start"));
   expect(withPart(m.root, "setup-pool")).toHaveLength(1);
-  expect(footLabels(m.root)).toEqual(["Continue"]);
-  expect(m.document.activeElement).toBe(buttonIn(foot(m.root), "Continue"));
+  expect(footLabels(m.root)).toEqual(["Choose tools"]);
+  expect(m.document.activeElement).toBe(buttonIn(foot(m.root), "Choose tools"));
   const claude = kindRow(m.root, "claude");
   expect(withPart(claude, "account-added")).toHaveLength(1);
   expect(hasButton(claude, "Save name")).toBe(false);
@@ -718,7 +720,7 @@ test("an added account asks nothing more: Continue has the focus, and Add anothe
   expect(withPart(claude, "method").length).toBeGreaterThan(0);
   expect(withPart(m.root, "setup-foot")).toHaveLength(0);
   await press(buttonIn(claude, "Close"));
-  await press(buttonIn(foot(m.root), "Continue"));
+  await press(buttonIn(foot(m.root), "Choose tools"));
   expect(attribute(screen(m.root), "data-step")).toBe("tools");
 });
 
@@ -748,11 +750,12 @@ test("Tools lists only the installed tools and Connect asks core to connect one"
   expect(w.sent("POST", "/setup/clients/claude-code/connect")).toHaveLength(1);
   expect(must(rows(m.root, "tool-row")[0]).textContent).toContain("Connected");
   expect(rows(m.root, "tool-note")).toHaveLength(0);
-  expect(footLabels(m.root)).toEqual(["Back", "Continue"]);
+  expect(text(m.root)).toContain("A test message can use your account’s allowance or cost money.");
+  expect(footLabels(m.root)).toEqual(["Back", "Check connection"]);
 });
 
 test("Tools says what connecting changes and that Disconnect puts it back, only where pluxy can connect a tool", async () => {
-  const says = "Disconnect puts the file back as it was.";
+  const says = "Disconnect restores its previous settings.";
   const init = { accounts: [WORK], picks: [CLAUDE_RUNS], skipped: ["tools"] };
   const { m } = await mount({
     ...init,
@@ -767,7 +770,7 @@ test("Tools says what connecting changes and that Disconnect puts it back, only 
     restoreDom();
     const none = await mount({ ...init, clients });
     await goRail(none.m.root, "tools");
-    expect(text(none.m.root)).not.toContain("Disconnect puts the file back");
+    expect(text(none.m.root)).not.toContain("Disconnect restores");
   }
   restoreDom();
   const host = await mount(
@@ -808,7 +811,7 @@ test("a tool core cannot connect points to its page on Tools, and the host's too
   const by = await mount({ ...init, clients: [client("claude-code", "Claude Code")] });
   await goRail(by.m.root, "tools");
   expect(attribute(linkIn(screen(by.m.root), "Set up on Tools"), "href")).toBe("#/tools/claude-code");
-  expect(attribute(linkIn(screen(by.m.root), "Point any tool at pluxy"), "href")).toBe("#/tools/other");
+  expect(attribute(linkIn(screen(by.m.root), "Set up another tool by hand"), "href")).toBe("#/tools/other");
   restoreDom();
   const host = await mount(
     { ...init, clients: [client("claude-code", "Claude Code", { can_connect: true })] },
@@ -828,7 +831,7 @@ test("the host's own tools are listed with the installed ones", async () => {
   await goRail(m.root, "tools");
   expect(text(m.root)).toContain("Hermes Agent");
   expect(rows(m.root, "tool-row")).toHaveLength(2);
-  expect(footLabels(m.root)).toEqual(["Back", "Continue"]);
+  expect(footLabels(m.root)).toEqual(["Back", "Check connection"]);
 });
 
 test("Tools shows the host's notes above and below the tools, and its links to set up tools on this computer", async () => {
@@ -935,7 +938,7 @@ test("Tools with several to connect connects them all with one button, and says 
   expect(must(codex).textContent).toContain("Could not connect Codex. its file is a link");
   expect(must(rows(m.root, "setup-connect-all")[0]).textContent).toContain("1 connected.");
   expect(hasButton(screen(m.root), "Connect all 1")).toBe(false);
-  expect(footLabels(m.root)).toEqual(["Back", "Continue"]);
+  expect(footLabels(m.root)).toEqual(["Back", "Check connection"]);
 });
 
 test("Done sends one request as each connected tool and says who answered", async () => {
@@ -1123,13 +1126,13 @@ test("Done says when pluxy will not start with the computer and gives core's com
   const here = await done({ starts_with_computer: false, service_command: command });
   const note = must(rows(here.root, "setup-start")[0]);
   expect(note.textContent).toContain(
-    "pluxy will not start by itself after this computer restarts. To change that, run this in a terminal:",
+    "After a restart, you’ll need to open pluxy again. To start it automatically, copy this command into a terminal and press Enter.",
   );
   expect(must(all(note, "code")[0]).textContent).toBe(command);
   expect(all(note, "button")).toHaveLength(1);
   const there = await done({ starts_with_computer: false, service_command: command }, THERE);
   expect(must(rows(there.root, "setup-start")[0]).textContent).toContain(
-    "pluxy will not start by itself after the computer it runs on restarts. To change that, run this in a terminal there:",
+    "After the other computer restarts, you’ll need to start pluxy again. To start it automatically, run this command in a terminal on that computer.",
   );
   for (const status of [{}, { starts_with_computer: true }]) {
     expect(rows((await done(status)).root, "setup-start")).toHaveLength(0);
@@ -1268,7 +1271,7 @@ test("opening the page asks core to look at the tools again, and coming back to 
   fakeWindow().dispatch("focus");
   await flush();
   expect(w.sent("POST", "/setup/scan")).toHaveLength(2);
-  expect(footLabels(m.root)).toEqual(["Back", "Continue"]);
+  expect(footLabels(m.root)).toEqual(["Back", "Check connection"]);
 });
 
 test("the pure helpers agree with the screens: steps, done marks and where to resume", () => {

@@ -7,7 +7,7 @@ import { Notice } from "./ui";
 const t = strings("loginProxy", {
   title: "Sign in through a proxy",
   address: "Proxy address",
-  help: "Only needed when your network reaches the service through a proxy. It is used to sign in and is not saved. Enter direct to use no proxy.",
+  help: "Leave this blank unless your network requires a proxy. Paste the address your administrator gave you, or enter direct to sign in without a proxy. By default, pluxy uses it only for this sign-in.",
   invalid: "Use an http, https, socks5 or socks5h address, such as socks5://127.0.0.1:1080",
   keep: "Keep using it for this account's requests",
 });

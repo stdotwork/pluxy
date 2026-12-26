@@ -140,7 +140,7 @@ test("a first run opens Setup, and its steps lead from an account to a tool to H
   );
   await expect(accounts.getByLabel("Name", { exact: true })).toHaveCount(0);
   await expect(primary).toBeFocused();
-  await expect(accounts).toContainText("Add another Claude account and pluxy pools them");
+  await expect(accounts).toContainText("If you add another Claude account, pluxy can switch to it");
   await accounts.getByRole("button", { name: "Add another", exact: true }).click();
   await addKey("test-good-key-2");
   await expect(accounts.locator('[data-part="setup-pool"] li')).toHaveCount(2);
@@ -155,7 +155,7 @@ test("a first run opens Setup, and its steps lead from an account to a tool to H
   await expect(screen("tools")).toBeVisible();
   await expect(page.getByRole("heading", { level: 2, name: "Connect your coding tools" })).toBeFocused();
   await expect(screen("tools")).toContainText(
-    "pluxy changes each tool's settings file so its requests go through pluxy. Disconnect puts the file back as it was.",
+    "Connect changes a tool’s settings so it uses your accounts through pluxy. Disconnect restores its previous settings.",
   );
   const row = screen("tools").locator('[data-part="tool-row"]').filter({ hasText: "Claude Code" });
   await row.getByRole("button", { name: "Connect", exact: true }).click();
@@ -174,7 +174,7 @@ test("a first run opens Setup, and its steps lead from an account to a tool to H
   expect(served.body.models.map((m) => m.id)).toContain(opus);
   expect(written.env?.ANTHROPIC_DEFAULT_SONNET_MODEL).toBe(opus);
   expect(written.env?.ANTHROPIC_DEFAULT_HAIKU_MODEL).toBe(opus);
-  await expect(primary).toHaveText("Continue");
+  await expect(primary).toHaveText("Check connection");
   await primary.click();
 
   await expect(screen("done")).toBeVisible();

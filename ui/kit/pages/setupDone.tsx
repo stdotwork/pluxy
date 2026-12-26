@@ -60,9 +60,9 @@ const t = strings("setupDone", {
   noModels: "{account} lists no models, so there is nothing to test it with.",
   signInAgain: "Sign in again",
   startHere:
-    "pluxy will not start by itself after this computer restarts. To change that, run this in a terminal:",
+    "After a restart, you’ll need to open pluxy again. To start it automatically, copy this command into a terminal and press Enter.",
   startThere:
-    "pluxy will not start by itself after the computer it runs on restarts. To change that, run this in a terminal there:",
+    "After the other computer restarts, you’ll need to start pluxy again. To start it automatically, run this command in a terminal on that computer.",
   copyCommand: "Copy {command}",
   home: "Go to Home",
 });

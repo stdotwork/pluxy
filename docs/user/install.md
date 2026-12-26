@@ -27,8 +27,7 @@ signature. macOS's own `openssl` cannot check it, so install minisign first
 Install the release GitHub marks as **Latest**:
 
 ```bash
-curl -fsSL https://github.com/stdotwork/pluxy/releases/latest/download/install.sh -o install.sh &&
-  sh install.sh
+curl -fsSL https://github.com/stdotwork/pluxy/releases/latest/download/install.sh -o install.sh && sh install.sh
 ```
 
 To install a prerelease or another version, set `version` to its tag without the leading `v`
@@ -105,9 +104,12 @@ Answer `s` to skip a step for good. Running `pluxy setup` again continues where 
 pluxy panel
 ```
 
-This opens the panel in your browser, already signed in, and setup there has the same steps. Without a
-desktop, or with `--print`, it prints the sign-in link instead. The link works once, for a minute, in a
-browser on the same computer.
+This opens the panel in your browser, already signed in. Without a desktop, or with `--print`, it
+prints the sign-in link instead. The link works once, for a minute, in a browser on the same computer.
+
+In **Setup**, choose **Add** beside the service you use. Once you’ve signed in, select **Choose tools**,
+then **Connect** beside your coding tool. You can connect more than one. **Check connection** sends
+a short test message or asks you to send one from your tool. Your service may charge for a test.
 
 To [open the panel from another computer](remote-access.md), you need the management key. pluxy prints
 it once, the first time core starts on a terminal. `pluxy key rotate-management --show-key` makes a new
