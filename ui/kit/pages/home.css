@@ -545,8 +545,8 @@
 
   .ha-meters {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
-    gap: calc(var(--b-s) * 2) calc(var(--b-s) * 5);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+    gap: calc(var(--b-s) * 2.5) calc(var(--b-s) * 6);
   }
 
   .b-meter.ha-bar {

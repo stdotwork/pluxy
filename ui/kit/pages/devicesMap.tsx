@@ -168,10 +168,10 @@ export function Tools(props: { computer: Pick<Computer, "traffic"> }) {
 function Doing(props: { computer: Pick<Computer, "traffic"> }) {
   const p = usePrivacy();
   const colours = useColours();
-  const tools = toolsOf(props.computer).filter((tool) => tool.label !== "" && tool.requests > 0);
-  if (tools.length === 0) return <Tools computer={props.computer} />;
-  const shown = tools.slice(0, tools.length > DOING_MOST ? DOING_MOST - 1 : DOING_MOST);
-  const rest = tools.slice(shown.length).reduce((sum, tool) => sum + tool.requests, 0);
+  const used = toolsOf(props.computer).filter((tool) => tool.requests > 0);
+  const named = used.filter((tool) => tool.label !== "");
+  const shown = named.slice(0, used.length > DOING_MOST ? DOING_MOST - 1 : DOING_MOST);
+  const rest = used.filter((tool) => !shown.includes(tool)).reduce((sum, tool) => sum + tool.requests, 0);
   const parts = [
     ...shown.map((tool) => ({
       key: tool.label,

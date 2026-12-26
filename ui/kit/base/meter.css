@@ -43,6 +43,7 @@
   .b-meter-bar > i {
     position: absolute;
     inset: 0 auto 0 0;
+    overflow: hidden;
     border-radius: inherit;
     background: var(--b-meter-fill);
     transition:

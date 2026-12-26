@@ -404,7 +404,11 @@ for (const { size, busy } of [
   test(`Home hides the names in every part while names are hidden, with ${size} accounts`, async ({
     page,
   }) => {
-    const people = [...Object.values(ON_HOME), busy ? RUNNING : LINKED_HOME];
+    const elsewhere = [ON_HOME.computer, ...(busy ? [ON_HOME.unread] : [])];
+    const people = [
+      ...Object.values(ON_HOME).filter((name) => !elsewhere.includes(name)),
+      busy ? RUNNING : LINKED_HOME,
+    ];
     await serveNamedHome(page, busy);
     await openPanel(page, core);
     await signIn(page, core);

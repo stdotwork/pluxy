@@ -24,6 +24,7 @@ const t = strings("home.accounts", {
   left: "{window}: {n}% left",
   back: "back {when}",
   resets: "resets {when}",
+  limit: "{window} limit",
   unknown: "Quota not known",
   reading: "Reading quota…",
   more: { one: "1 more account", other: "{count} more accounts" },
@@ -40,7 +41,9 @@ function When(props: { tile: AccountTile; now: number }) {
   const window = tile.tightest?.label;
   return (
     <span class="ha-when" title={window}>
-      {at !== undefined && at > now ? t("resets", { when: resetWhen(at, now) }) : window}
+      {at !== undefined && at > now
+        ? t("resets", { when: resetWhen(at, now) })
+        : window && t("limit", { window })}
     </span>
   );
 }
