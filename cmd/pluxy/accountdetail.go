@@ -22,22 +22,8 @@ func (o *overview) accountDetail(a management.Account, width int) []line {
 	var plan string
 	if a.Quota != nil && a.Quota.Quota != nil {
 		plan = a.Quota.Quota.Plan
-		var rows [][]line
-		for _, l := range a.Quota.Quota.Limits {
-			left, ok := accountview.LeftPercent(l)
-			row := []line{text("  " + quotaLabel(l)), nil, nil}
-			if ok {
-				row[1] = meter(left, 14).with(span{text: " " + quotaLeft(l)})
-			} else {
-				row[1] = toned(quiet, cmpOr(quotaAmount(l), "no share given"))
-			}
-			if at := time.Unix(l.ResetsAt, 0); l.ResetsAt > 0 && at.After(now) {
-				row[2] = toned(quiet, "resets "+clock(at, now)+", in "+shortSpan(at.Sub(now)))
-			}
-			rows = append(rows, row)
-		}
-		if len(rows) > 0 {
-			out = append(out, fitGrid([]column{{head: "Limits", min: 16}, {}, {drop: 1}}, rows, width)...)
+		if limits := limitLines(a.Quota.Quota.Limits, now, width); limits != nil {
+			out = append(out, limits...)
 			if at := a.Quota.FetchedAt; !at.IsZero() {
 				out = append(out, toned(quiet, "  read "+shortSpan(now.Sub(at))+" ago"))
 			}
@@ -65,11 +51,7 @@ func (o *overview) accountDetail(a management.Account, width int) []line {
 		facts = append(facts, [2]string{"Last error", e.Message + when})
 	}
 	facts = append(facts, [2]string{"ID", a.ID})
-	var rows [][]line
-	for _, f := range facts {
-		rows = append(rows, []line{toned(quiet, f[0]), text(f[1])})
-	}
-	out = append(append(out, fitGrid([]column{{}, {min: 20, wraps: true}}, rows, width)...), nil)
+	out = append(append(out, factLines(facts, width)...), nil)
 	verb := "off"
 	if a.Disabled {
 		verb = "on"
@@ -117,7 +99,7 @@ func orderWords(a management.Account) string {
 }
 
 func (o *overview) eventLines(events []usage.Event, width int) []line {
-	cols := []column{{head: "When"}, {head: "Model", min: 14}, {head: "Account", min: 8}, {head: "From", min: 8, drop: 1}, {head: "Result", min: 8, wraps: false}, {head: "Took", right: true, drop: 3}, {head: "Tokens", right: true, drop: 2}}
+	cols := []column{{head: "No.", right: true, drop: 4}, {head: "When"}, {head: "Model", min: 14}, {head: "Account", min: 8}, {head: "From", min: 8, drop: 1}, {head: "Result", min: 8, wraps: false}, {head: "Took", right: true, drop: 3}, {head: "Tokens", right: true, drop: 2}}
 	var rows [][]line
 	for _, e := range events {
 		result := toned(good, "ok")
@@ -137,7 +119,7 @@ func (o *overview) eventLines(events []usage.Event, width int) []line {
 		if e.DeviceName != "" {
 			from = strings.TrimPrefix(from+" on "+e.DeviceName, " on ")
 		}
-		rows = append(rows, []line{toned(quiet, clock(e.Timestamp, o.at)), {swatch(slotOf("provider", cmpOr(e.Provider, "?")), "● "), {text: cmpOr(e.Model, e.Endpoint)}},
+		rows = append(rows, []line{toned(quiet, strconv.FormatUint(e.Seq, 10)), toned(quiet, clock(e.Timestamp, o.at)), {swatch(slotOf("provider", cmpOr(e.Provider, "?")), "● "), {text: cmpOr(e.Model, e.Endpoint)}},
 			text(cmpOr(e.AccountName, e.Account)), text(from), result, text(tookWords(e.LatencyMS)), text(tokens)})
 	}
 	return fitGrid(cols, rows, width)
@@ -181,16 +163,19 @@ var failureNames = map[string]string{
 const statusOverloaded = 529
 
 func failureWords(e usage.Event) string {
-	tried := e.Account != "" || len(e.Tried) > 0
+	return failureWord(e.ErrorCode, e.Status, e.Account != "" || len(e.Tried) > 0)
+}
+
+func failureWord(code string, status int, tried bool) string {
 	switch {
-	case !tried && (e.ErrorCode == "auth" || e.ErrorCode == "permission"):
+	case !tried && (code == "auth" || code == "permission"):
 		return "Key refused"
-	case e.ErrorCode == "upstream" && e.Status == statusOverloaded:
+	case code == "upstream" && status == statusOverloaded:
 		return "Overloaded"
-	case failureNames[e.ErrorCode] != "":
-		return failureNames[e.ErrorCode]
-	case e.Status > 0:
-		return "Failed " + itoa(e.Status)
+	case failureNames[code] != "":
+		return failureNames[code]
+	case status > 0:
+		return "Failed " + itoa(status)
 	}
 	return "Failed"
 }

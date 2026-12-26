@@ -313,7 +313,7 @@ func TestSetupWalkAsksBeforeInstallingAnUnverifiedPickAndSendsItsDigest(t *testi
 
 func TestSetupWalkPoolsASecondAccount(t *testing.T) {
 	f := freshWalk(t)
-	out, _, code := f.walk("\n\ny\ns\n\n")
+	out, _, code := f.walk("\n\ny\ns\n\nn\n")
 	if code != 0 {
 		t.Fatalf("exit %d\n%s", code, out)
 	}
@@ -329,7 +329,7 @@ func TestSetupWalkAsksWhichSignInWhenThereAreSeveral(t *testing.T) {
 		map[string]any{"method": "subscription", "kind": "browser", "label": "Claude subscription"},
 		map[string]any{"method": "setup_token", "kind": "api_key", "label": "Setup token"},
 	}
-	out, errOut, code := f.walk("\n\n2\nn\ns\n\n")
+	out, errOut, code := f.walk("\n\n2\nn\ns\n\nn\n")
 	if code != 0 {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
@@ -414,7 +414,7 @@ func TestSetupWalkResumeSkipsStepsThatAreDoneOrSkipped(t *testing.T) {
 	f.picks[0]["installed"] = true
 	f.accounts = []map[string]any{{"id": "a1", "name": "Work", "extension": "pluxy/claude", "state": "active", "health": map[string]any{"state": "ok"}}}
 	f.skipped = []string{"tools"}
-	out, errOut, code := f.walk("\n")
+	out, errOut, code := f.walk("n\n\n")
 	if code != 0 {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
@@ -520,7 +520,7 @@ func TestSetupWalkConnectsOnlyWhatCanBeConnected(t *testing.T) {
 		walkClient("claude-code", "Claude Code", "2.1.0", "not-configured", true),
 		walkClient("opencode", "OpenCode", "0.5", "not-configured", false),
 	}
-	out, errOut, code := f.walk("n\n\n")
+	out, errOut, code := f.walk("n\n\nn\n")
 	if code != 0 {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}

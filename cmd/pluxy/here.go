@@ -42,14 +42,19 @@ func commandLines(rows []commandRow, width int) []line {
 	for _, r := range rows {
 		wide = max(wide, textWidth(r.command))
 	}
+	return commandRowLines(rows, wide, width)
+}
+
+func commandRowLines(rows []commandRow, wide, width int) []line {
 	var out []line
 	for _, r := range rows {
-		for i, l := range text(r.does).wrap(width - wide - 5) {
-			name := r.command
-			if i > 0 {
-				name = ""
-			}
-			out = append(out, append(toned(accent, "  "+name).say(plainTone, strings.Repeat(" ", wide-textWidth(name)+3)), l...))
+		name := toned(accent, "  "+r.command)
+		if textWidth(r.command) > wide {
+			out, name = append(out, name.cut(width)), nil
+		}
+		for _, l := range text(r.does).wrap(max(20, width-wide-5)) {
+			out = append(out, append(name.say(plainTone, strings.Repeat(" ", wide+5-name.width())), l...))
+			name = nil
 		}
 	}
 	return out
@@ -92,6 +97,7 @@ func notRunningHere(w io.Writer, getenv func(string) string, t target) {
 	for _, l := range commandLines([]commandRow{
 		{"pluxy start", "start it in the background"},
 		{"pluxy setup", "start it, and see what is left to set up"},
+		{"pluxy doctor", "find out why it stopped"},
 		{"pluxy serve", "run it in this terminal until Ctrl-C"},
 	}, s.width) {
 		say(l)

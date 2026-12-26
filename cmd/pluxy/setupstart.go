@@ -104,7 +104,7 @@ func (p *startPlan) explain() string {
 	if p.noUnit != nil {
 		why = " It cannot start at boot here, as there is no background service manager pluxy can use."
 	}
-	return "pluxy is not running on this computer. Setup can start it in the background, where it runs until this computer restarts (pluxy serve starts it again)." + why
+	return "pluxy is not running on this computer. Setup can start it in the background, where it runs until this computer restarts (pluxy start starts it again)." + why
 }
 
 func (x *invocation) startCore(p *startPlan) (coreStart, error) {

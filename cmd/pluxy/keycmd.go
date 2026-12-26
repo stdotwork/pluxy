@@ -208,6 +208,9 @@ func absPath(path string) string {
 func runKeyList(x *invocation) error {
 	var r management.ClientKeysReply
 	return x.call(http.MethodGet, "/client-keys", nil, nil, &r, func() {
+		if x.draw(func(width int) []line { return x.around(true, false).keyLines(r.Keys, width) }) {
+			return
+		}
 		rows := keyRows(r.Keys)
 		if slices.ContainsFunc(r.Keys, func(k management.ClientKey) bool { return k.EndsAt != nil || k.Accounts != nil }) {
 			rows[0] = append(rows[0], "ENDS", "ACCOUNTS")
@@ -364,6 +367,11 @@ func setKeyLabel(x *invocation, kind, path string) error {
 func runQuotaKeyList(x *invocation) error {
 	var r management.ClientKeysReply
 	return x.call(http.MethodGet, "/quota-keys", nil, nil, &r, func() {
+		if x.draw(func(width int) []line {
+			return otherKeyLines(r.Keys, "No quota key: with one, another program can read what is left on your accounts and today's totals, and nothing else.", "pluxy key quota", width)
+		}) {
+			return
+		}
 		x.table(keyRows(r.Keys))
 	})
 }
@@ -400,6 +408,11 @@ func runAgentKeySet(x *invocation) error {
 func runAgentKeyList(x *invocation) error {
 	var r management.ClientKeysReply
 	return x.call(http.MethodGet, "/agent-keys", nil, nil, &r, func() {
+		if x.draw(func(width int) []line {
+			return otherKeyLines(r.Keys, "No agent key: with one, a coding agent on another computer can ask pluxy how it is doing.", "pluxy key agent", width)
+		}) {
+			return
+		}
 		rows := keyRows(r.Keys)
 		rows[0] = append(rows[0], "ACCESS")
 		for i, k := range r.Keys {

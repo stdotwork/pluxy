@@ -54,10 +54,13 @@ is installed. `--brief` prints one line without paths, addresses or logs, which 
 ## When pluxy does not start
 
 ```bash
-pluxy repair
+pluxy doctor
 ```
 
-When pluxy cannot read its config file, this puts back the last one that worked and keeps the damaged
+This looks for what is wrong, whether pluxy runs or not, says what it means and offers each fix. `--yes`
+runs the fixes that need no answer from you.
+
+`pluxy repair` is the fix for two of them. When pluxy cannot read its config file, it puts back the last one that worked and keeps the damaged
 one beside it. When another program took pluxy's port, it moves pluxy to the next free port. Then start
 pluxy again. The desktop app offers the same repair as a button, and points your connected tools at the
 new port.

@@ -16,6 +16,9 @@ func runChainList(x *invocation) error {
 		if r.Home != "" {
 			x.eprintf("managed on your home %s: change them there\n", r.Home)
 		}
+		if x.draw(func(width int) []line { return x.around(true, false).chainLines(r.Chains, width) }) {
+			return
+		}
 		if len(r.Chains) == 0 {
 			x.printf("no chains: each model is served by the accounts of one provider\n")
 			return

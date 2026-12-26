@@ -26,6 +26,9 @@ func runAccountList(x *invocation) error {
 		}
 	}
 	return x.call(http.MethodGet, "/accounts", q, nil, &r, func() {
+		if x.draw(func(width int) []line { return accountListLines(r.Accounts, len(q) > 0, width) }) {
+			return
+		}
 		rows := [][]string{{"ID", "NAME", "PUBLIC ID", "EXTENSION", "ACCESS", "SOURCE", "HEALTH", "QUOTA", "UNTIL", "WHY", "FIX"}}
 		for _, a := range r.Accounts {
 			health := dash(a.Health.State)
@@ -203,6 +206,9 @@ func runAccountTest(x *invocation) error {
 func runAccountModels(x *invocation) error {
 	var r management.AccountModelsReply
 	return x.call(http.MethodGet, accountPath(x.args[0])+"/models", nil, nil, &r, func() {
+		if x.draw(func(width int) []line { return x.around(true, false).accountModelLines(x.args[0], r, width) }) {
+			return
+		}
 		if r.From != "" {
 			x.printf("from: %s\n", x.cell(r.From))
 		}

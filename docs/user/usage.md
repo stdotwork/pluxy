@@ -60,10 +60,10 @@ Run `pluxy spending` to check what each limit has left and when it resets. For s
 
 pluxy prices each request with the models.dev catalogue, refreshed once a day:
 
-- `COST` is what requests on API keys cost.
-- `SUB AT API PRICES` is what requests on subscriptions would have cost at the provider's API prices.
+- **Spent** (`COST` in a pipe) is what requests on API keys cost.
+- **Covered** (`SUB AT API PRICES`) is what requests on subscriptions would have cost at the provider's API prices.
   Your subscription did not charge it.
-- `no price` means pluxy has no price for the model.
+- `no known price` or `no price` means pluxy has no price for the model.
 
 To price a model the catalogue does not know, such as one on an OpenAI-compatible service, set your
 own price in US dollars per million tokens. It applies to requests recorded from then on.
@@ -77,12 +77,18 @@ pluxy settings set models.prices='{"my-model": {"input": 2, "output": 8}}'
 ## Find a request
 
 ```bash
-pluxy usage events --last 20
-pluxy usage events --failed true --last 1
+pluxy requests                 # what runs now, and the last few
+pluxy history --last 20
+pluxy why                      # the last one that failed
+pluxy why 414                  # one of them, by its number in the list
+pluxy why claude-sonnet-5-5    # the last one for a model
 pluxy usage events --error-code rate_limit --since 1h
 ```
 
-Each row has the request's trace ID (`TRACE`), the same ID that replies carry in a header and that
+`pluxy why` says which accounts a request tried and how each ended, why pluxy chose the one that
+answered, which accounts it left out, and what to do about a failure.
+
+In a pipe, each row of `usage events` (`history` for short) has the request's trace ID (`TRACE`), the same ID that replies carry in a header and that
 the panel shows. A failed request shows the error the client was sent and, when the client was told
 to wait, when to try again.
 
@@ -145,8 +151,12 @@ Core logs to standard error. To also keep it in a file, `logs/main.log` beside t
 
 ```bash
 pluxy settings set logs.to_file=true
-pluxy log show --limit 100
+pluxy logs                     # the last 50 lines
+pluxy logs -f                  # and new ones as they come
+pluxy logs --problems          # only errors and warnings
 ```
+
+While pluxy is not running, `pluxy logs` reads the last lines from the file.
 
 `pluxy log errors` lists the error logs. Under the [background service](background-service.md),
 core's output also goes to the service's log.

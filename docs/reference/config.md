@@ -7,7 +7,8 @@ Core reads one JSON file, `config.json`. You rarely edit it by hand: the panel, 
 
 ```bash
 pluxy settings list routing                    # each setting with its value, default, type and meaning
-pluxy settings set routing.max_wait_ms=30000   # change one or more, all or none
+pluxy settings list retry                      # the settings a word fits
+pluxy settings set routing.max_wait_ms=30s     # change one or more, all or none; 30000 is the same
 pluxy settings set routing.max_wait_ms=null    # go back to the default
 ```
 
@@ -22,7 +23,8 @@ pluxy config apply config.json
 ```
 
 Core keeps earlier versions of the config. `pluxy config history` lists them with who changed what,
-and `pluxy config restore <id>` puts one back, leaving keys and sign-ins as they are now.
+and `pluxy config restore <id>` puts one back, leaving keys and sign-ins as they are now. `pluxy undo`
+takes back the newest change, after saying what it was.
 
 ## Where the config is
 

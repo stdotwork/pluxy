@@ -285,7 +285,25 @@ func (o *overview) account(id string) (management.Account, bool) {
 func (v *live) fixable() *problem {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.seen.fixable(v.chosen)
+	return v.fixNow()
+}
+
+func (v *live) fixNow() *problem {
+	if v.lost == nil {
+		return v.seen.fixable(v.chosen)
+	}
+	if p := v.stopped(); p.command() != "" {
+		return &p
+	}
+	return nil
+}
+
+func (v *live) stopped() problem {
+	p := problem{tone: bad, title: "pluxy stopped answering at " + clock(v.lostAt, v.seen.at), why: "Below is what it said last. This page goes on by itself once pluxy is back."}
+	if !v.x.urlGiven && v.x.coreDown(v.lost) {
+		p.fix, p.about = []string{"start"}, "starts it again"
+	}
+	return p
 }
 
 func (o *overview) fixable(chosen string) *problem {
@@ -467,7 +485,7 @@ func (v *live) foot(s screen, now time.Time) []line {
 		keys = keys.with(span{text: k, tone: strong}, span{text: " " + does + "   ", tone: quiet})
 	}
 	key("q", "quit")
-	if v.seen.fixable(v.chosen) != nil {
+	if v.fixNow() != nil {
 		key("f", "fix")
 	}
 	key("r", "refresh limits")
@@ -480,10 +498,7 @@ func (v *live) foot(s screen, now time.Time) []line {
 	key("o", "panel")
 	key("?", "help")
 	said := line(nil)
-	switch {
-	case v.lost != nil:
-		said = toned(bad, fmt.Sprintf("pluxy stopped answering %s ago. This is what it last said; trying again…", shortSpan(now.Sub(v.lostAt))))
-	case now.Sub(v.saidAt) < liveSaysFor:
+	if now.Sub(v.saidAt) < liveSaysFor {
 		said = v.said
 	}
 	return []line{said, keys}
@@ -501,8 +516,12 @@ func (v *live) body(s screen) []line {
 	if a, ok := o.account(v.chosen); ok && v.open {
 		return append(out, o.accountDetail(a, width)...)
 	}
-	if p := o.problems(); len(p) > 0 {
-		out = append(append(out, problemLines(p, width)...), nil)
+	problems := o.problems()
+	if v.lost != nil {
+		problems = []problem{v.stopped()}
+	}
+	if len(problems) > 0 {
+		out = append(append(out, problemLines(problems, width)...), nil)
 	}
 	if len(o.accounts) > 0 {
 		out = append(append(out, o.accountLines(width, v.chosen)...), nil)

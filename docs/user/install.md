@@ -95,7 +95,7 @@ through these steps, asking at each:
 3. **Install**: the providers to install, with the suggested ones ticked.
 4. **Accounts**: a sign-in for each installed provider. See [Accounts](accounts.md).
 5. **Tools**: connecting each coding tool it found. See [Coding tools](coding-tools.md).
-6. **Done**: a summary and what to do next.
+6. **Done**: a summary, a first message through pluxy to see that it works, and what to do next.
 
 Answer `s` to skip a step for good. Running `pluxy setup` again continues where it stopped.
 
@@ -107,7 +107,8 @@ pluxy panel
 
 This opens the panel in your browser, already signed in, and setup there has the same steps. Without a
 desktop, or with `--print`, it prints the sign-in link instead. The link works once, for a minute, in a
-browser on the same computer.
+browser on the same computer. On a server you reach over SSH, it first shows
+[the command that brings the panel to your own browser](remote-access.md#over-ssh).
 
 To [open the panel from another computer](remote-access.md), you need the management key. pluxy prints
 it once, the first time core starts on a terminal. `pluxy key rotate-management --show-key` makes a new

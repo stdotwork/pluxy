@@ -18,6 +18,7 @@ type problem struct {
 	about string
 	safe  bool
 	ask   string
+	looks bool
 }
 
 func (p problem) command() string {
@@ -42,7 +43,7 @@ func (o *overview) problems() []problem {
 		add(problem{tone: bad, title: "The settings file has a mistake", why: s.Desired.Error + ". pluxy keeps using the settings from before.", fix: []string{"config", "history"}, about: "shows the versions to go back to"})
 	}
 	for _, r := range s.LinkRequests {
-		add(problem{tone: warn, title: r.Name + " asks to link to this pluxy", why: "Approve it only if it shows the words " + r.Match + ".", fix: []string{"device", "approve", r.Match}, ask: "Does " + r.Name + " show " + r.Match + " now?"})
+		add(linkProblem(r))
 	}
 	out = append(out, o.accountProblems()...)
 	for _, n := range s.Notices {
@@ -159,8 +160,9 @@ func sentence(s string) string {
 	if s == "" {
 		return ""
 	}
-	first := []rune(s)
-	s = strings.ToUpper(string(first[0])) + string(first[1:])
+	if first := []rune(s); !strings.HasPrefix(s, "pluxy") {
+		s = strings.ToUpper(string(first[0])) + string(first[1:])
+	}
 	if strings.ContainsAny(s[len(s)-1:], ".!?") {
 		return s
 	}
