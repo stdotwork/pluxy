@@ -431,6 +431,11 @@ can use your accounts.
 | It was off while the home moved | That the old home unlinked it, once it is back on | Paste the new home's join code |
 | The home is gone and another took its place | **Cannot reach** the old home | Paste the new home's join code there, then **Switch to the new home** |
 
+If a home that was gone comes back after another took its place, both hold the same sign-ins, and a
+provider can sign an account out when both renew it. On the old home, choose **Move the home** and paste
+the new home's join code (`pluxy home move <code>`) before you use it again: the new home keeps the newer
+sign-in of each account, and the old one becomes one of its computers.
+
 Settings, client keys, usage and [which accounts each device gets](#choose-what-a-device-gets) do not
 move with the home. The new home keeps its own, and lends every device every account until you choose
 again. A tool that used a key made on the old home needs one from the new home, unless it runs on the
