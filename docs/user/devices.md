@@ -56,6 +56,12 @@ identifier and connection state. Tool settings, paths and key values stay on tha
 A connected tool may still fail to send a request. **Last 24 hours** shows failures by client key
 label. **See failed requests** opens just that computer’s failures in Requests.
 
+If a request failed, expand the account count under **Last report**. Open a linked account by
+name to manage it on the home. When a sign-in has expired there, follow the sign-in link. Choose
+**Test from home** to check whether the home can use the account. A check can use quota or
+cost money. If it works here, look at **See failed requests** for the model or tool that failed
+on the other computer. Accounts managed on that computer need attention there.
+
 If a provider is missing, use **Try again now** when offered. An unverified extension needs someone
 at the computer to review it. A tool pointing to an old address needs reconnecting in Tools there.
 

@@ -16,6 +16,13 @@ extension against a fake Codex. `PV_CORE=device-1` aims a command at a device.
 | `PV_CORE=device-1 pv run chat -- sh -c 'curl ...'` for `gpt-6-luna` on `/v1/responses` | 200, answered by the lent account; the home's `usage events` names the device |
 | `pv panel journeys/devices.journey.ts` | The Devices map, a device's details, a provider's details, and the device's usage |
 
+To compare one failed request against a working sign-in, start a fresh `pv up-linked`, then run
+
+```bash
+PV_CORE=device-1 pv run missing -- sh -c 'curl -sS -o /dev/null -w "%{http_code}\n" "$PV_BASE/v1/responses" -H "Authorization: Bearer $PV_CLIENT_KEY" -H "Content-Type: application/json" -d "{\"model\":\"missing-invalid-test\",\"input\":\"hello\"}"'
+pv panel journeys/device-health.journey.ts
+```
+
 With `pv up`, run `pv panel journeys/guest.journey.ts` to try guest access and end it early.
 
 With a fresh `pv up-linked 3`, run `pv panel journeys/device-groups.journey.ts` to change accounts and tool keys for two computers at once. Check which keys remain with `PV_CORE=device-1 pv cli keys -- key list`.
