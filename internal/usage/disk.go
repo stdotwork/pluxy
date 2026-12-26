@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/private"
@@ -250,12 +251,14 @@ func (s *Store) refill() error {
 				return
 			}
 			e.recorded = rec
-			e.share()
 			s.appendRing(e, false)
 		})
 		if err != nil {
 			return err
 		}
+	}
+	for i := range s.ring {
+		s.ring[i].share()
 	}
 	if s.seq == 0 {
 		if err := s.refillSeqFromOlderDays(days[0]); err != nil {
@@ -376,13 +379,23 @@ func readDayFileLines(path string, keep func([]byte) bool, fn func(Event)) error
 	return readDayRecords(f, keep, fn)
 }
 
+const recordBatch = 4096
+
 func readDayRecords(f io.Reader, keep func([]byte) bool, fn func(Event)) error {
 	r := bufio.NewReaderSize(f, 64<<10)
+	lines := make([][]byte, 0, 64)
 	for {
-		line, err := r.ReadBytes('\n')
-		if keep == nil || keep(line) {
-			if e, ok := decodeRecord(line); ok {
-				fn(e)
+		lines = lines[:0]
+		var err error
+		for err == nil && len(lines) < recordBatch {
+			var line []byte
+			if line, err = r.ReadBytes('\n'); keep == nil || keep(line) {
+				lines = append(lines, line)
+			}
+		}
+		for _, e := range decodeRecords(lines) {
+			if e.V == recordVersion {
+				fn(e.Event)
 			}
 		}
 		if errors.Is(err, io.EOF) {
@@ -392,6 +405,32 @@ func readDayRecords(f io.Reader, keep func([]byte) bool, fn func(Event)) error {
 			return err
 		}
 	}
+}
+
+func decodeRecords(lines [][]byte) []diskEvent {
+	out := make([]diskEvent, len(lines))
+	const each = 128
+	var next atomic.Int64
+	decode := func() {
+		for {
+			end := int(next.Add(each))
+			for i := end - each; i < min(end, len(lines)); i++ {
+				if e, ok := decodeRecord(lines[i]); ok {
+					out[i] = diskEvent{V: recordVersion, Event: e}
+				}
+			}
+			if end >= len(lines) {
+				return
+			}
+		}
+	}
+	var wg sync.WaitGroup
+	for range min(runtime.GOMAXPROCS(0), 8, (len(lines)-1)/each) {
+		wg.Go(decode)
+	}
+	decode()
+	wg.Wait()
+	return out
 }
 
 func decodeRecord(line []byte) (Event, bool) {
