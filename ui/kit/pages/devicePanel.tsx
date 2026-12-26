@@ -386,6 +386,7 @@ export function StatusLine(props: { computer: Computer }) {
 }
 
 export function ComputerPanel(props: {
+  back: string;
   computer: Computer;
   network: Network;
   rows: readonly LentRow[];
@@ -427,7 +428,7 @@ export function ComputerPanel(props: {
   }
   return (
     <Panel
-      back={t("back")}
+      back={props.back}
       name={c.shown}
       close={props.close}
       head={

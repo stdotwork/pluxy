@@ -67,10 +67,11 @@ at the computer to review it. A tool pointing to an old address needs reconnecti
 
 ## Choose accounts for a group
 
-With four computers including the home, **Devices** shows **New group**. Name the group, select
-the computers and tick the accounts they can use. A new group starts with none. If you have API
-keys, **Select subscriptions only** picks the current subscriptions. **All accounts** includes
-API keys and future additions. Saving replaces the choices on every selected computer.
+Once you have linked a computer, open **Devices** on your home and choose **New group**.
+Name the group, select one or more linked computers and tick the accounts they can use.
+A new group starts with none. If you have API keys, **Select subscriptions only** picks
+the current subscriptions. **All accounts** includes API keys and future additions.
+Saving replaces the choices on every selected computer.
 
 Under **Tool keys from home**, **All keys** includes new and guest keys. Pick **Choose keys** and
 tick only the ones you want accepted on these computers. Leave them all off to accept no client
@@ -78,7 +79,7 @@ keys from home. Give each tool its own key in **Tools** if you want to choose th
 Anyone with a key can use it from another app. Local keys and quota keys are unaffected.
 
 For a large group, search by computer name and select all shown. Clearing the search keeps your
-choices. In the full computer list, search for the group name to see its members.
+choices. Choose **List** and search for the group name to see its members.
 
 Open the group to change its members or accounts. A computer belongs to at most one group. Uncheck
 it or change its own accounts to take it out. Uncheck everyone to dissolve the group. Computers
@@ -243,8 +244,10 @@ from the computer's name and system.
 - Select a computer to rename it, choose the accounts it may use, see its requests by tool, see what is
   wrong and how to fix it, or unlink it. Select an AI service to see which computers use it, and which of
   its accounts cannot be lent.
-- With more than eight computers, the picture keeps the busiest and those with a problem, and a list below
-  it holds them all, to filter by state or name.
+- Choose **List** to find a computer or group by name, filter by status and see which computers
+  have limits on the accounts they can use. The address keeps your search and filters. Switch to
+  **Map** to see the selected computer's connections. With more than eight computers, the map
+  groups quieter ones together. Select that group to open the full list.
 - On a device, **Link to your home** takes a join code or an address, and lists the homes pluxy finds. Once
   linked, the map shows the same computers as on your home, to look at but not change, without their
   accounts, keys or models. A home that gives a computer only chosen accounts does not show it the

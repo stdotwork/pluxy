@@ -217,16 +217,26 @@ test("the list finds a group by name", () => {
 test("filters find what is offline and what needs a look", () => {
   const off = computer("attic", {}, { state: "offline" });
   const old = computer("desk", {}, { outdated: true });
-  expect([off, old].filter((c) => passes(c, "offline"))).toEqual([off]);
+  const unknown = computer("work", {}, { state: "unknown" });
+  const connecting = computer("laptop", {}, { state: "connecting" });
+  expect([off, old, unknown, connecting].filter((c) => passes(c, "offline"))).toEqual([off]);
   expect([off, old].filter((c) => passes(c, "attention"))).toEqual([old]);
   expect([off, old].filter((c) => passes(c, "all", " ATT"))).toEqual([off]);
 });
 
 test("the address holds the open computer and the filter, also from the old Settings address", () => {
-  const at = { pick: "provider:pluxy/codex", filter: "offline" as const, find: "a b" };
+  const at = { view: "map", pick: "provider:pluxy/codex", filter: "offline", find: "a b" } as const;
   expect(devicesAddress(devicesHash(at))).toEqual(at);
   expect(devicesHash({ filter: "all", find: "" })).toBe("#/devices");
-  expect(devicesAddress("#/settings/devices")).toEqual({ pick: undefined, filter: "all", find: "" });
+  expect(devicesAddress("#/settings/devices")).toEqual({
+    view: "map",
+    pick: undefined,
+    filter: "all",
+    find: "",
+  });
+  expect(devicesAddress("#/devices?show=offline").view).toBe("list");
+  expect(devicesAddress("#/devices?find=desk").view).toBe("list");
+  expect(devicesAddress(devicesHash({ view: "list" })).view).toBe("list");
   expect(devicesAddress("#/devices?show=nonsense").filter).toBe("all");
 });
 

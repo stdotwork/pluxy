@@ -207,6 +207,8 @@ test("with many computers the map stays short, the list has them all, and the fi
   await expect(map.getByRole("button", { name: /^14 more computers/ })).toBeVisible();
   await node.click();
   await expect(page.getByLabel("Details: machine-01")).toContainText("pluxy ext install pluxy/codex");
+  await map.getByRole("button", { name: /^14 more computers/ }).click();
+  await expect(page.getByRole("heading", { name: "All computers" })).toBeFocused();
   const rows = page.locator(".dlist-row");
   await expect(rows).toHaveCount(21);
   await page.getByRole("radio", { name: /^Offline/ }).check();
@@ -226,6 +228,66 @@ test("a computer's details lead to its usage, by name also with no requests", as
     await details.getByRole("link", { name: /usage/i }).click();
     await expect(page).toHaveURL(`${core.base}/panel/#/usage?device=${id}`);
     await expect(page.locator('[data-part="usage-chip"]')).toContainText("Computer is studio");
+  } finally {
+    await core.mgmt("DELETE", `/devices/${id}`);
+  }
+});
+
+test("a small home can find a device, switch views and return to the same filtered list on a phone", async ({
+  page,
+}) => {
+  const id = await linkStudio();
+  try {
+    await openPanel(page, core);
+    await signIn(page, core);
+    await goTo(page, "Devices");
+    const list = page.getByRole("radio", { name: "List", exact: true });
+    await list.check();
+    const search = page.getByRole("searchbox", { name: "Find a computer or group" });
+    await search.fill("stud");
+    const row = page.locator(".dlist-row");
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("studio");
+    await row.press("Enter");
+    const details = page.getByLabel("Details: studio");
+    await expect(details).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(details).toBeHidden();
+    await expect(row).toBeFocused();
+    await row.press("Enter");
+    await expect(details).toBeVisible();
+    await page.getByRole("radio", { name: "Map", exact: true }).check();
+    await expect(page.locator(`[data-node="${id}"]`)).toHaveAttribute("aria-pressed", "true");
+    await expect(details).toBeVisible();
+    await list.check();
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.reload();
+    await details.getByRole("button", { name: "Back to the list" }).click();
+    await expect(row).toBeFocused();
+    await expect(search).toHaveValue("stud");
+    await expect(row).toHaveCount(1);
+    await row.press("Enter");
+    await expect(details).toBeVisible();
+    await page.goBack();
+    await expect(row).toBeFocused();
+    await expect(page.getByRole("radio", { name: /Needs attention/ })).toBeInViewport();
+    await search.clear();
+    await expect(row).toHaveCount(2);
+    await page.reload();
+    await expect(list).toBeChecked();
+    const group = "International development and support workstations";
+    await page.getByRole("button", { name: "New group" }).click();
+    await page.getByLabel("Group name").fill(group);
+    await page.getByRole("checkbox", { name: "studio" }).check();
+    await page.getByRole("button", { name: "Save group" }).click();
+    const edit = page.getByRole("button", { name: `${group} · 1` });
+    await expect(edit).toBeVisible();
+    expect(await edit.evaluate((b) => b.getBoundingClientRect().right)).toBeLessThanOrEqual(360);
+    await search.fill("support");
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText(group);
+    await expect(row).toContainText("Gets no accounts");
+    await expect(page.getByRole("radio", { name: "All 1", exact: true })).toBeChecked();
   } finally {
     await core.mgmt("DELETE", `/devices/${id}`);
   }

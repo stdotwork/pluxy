@@ -24,7 +24,6 @@ import { codeEnd, homeName, readLinkInput } from "./devices.helpers";
 import { SettingGroup } from "./settingGroup";
 
 const t = strings("deviceLink", {
-  backToMap: "Back to the map",
   linkTo: "Link to your home",
   makeHome: "Make this pluxy your home",
   recovery: "Move or replace your home",
@@ -679,6 +678,7 @@ export function HomeTrouble(props: { link: LinkStatus; reload: () => void; makeH
 }
 
 export function HomePanel(props: {
+  back: string;
   computer: Computer;
   link: LinkStatus;
   reload: () => void;
@@ -702,7 +702,7 @@ export function HomePanel(props: {
   if (l.linked_at) facts.push([t("linked"), <Time value={l.linked_at} />]);
   return (
     <Panel
-      back={t("backToMap")}
+      back={props.back}
       name={props.computer.shown}
       close={props.close}
       head={

@@ -649,8 +649,8 @@
     align-items: center;
     gap: calc(var(--s) * 3);
     width: 100%;
-    min-height: 40px;
-    padding: 0 calc(var(--s) * 2);
+    min-height: 56px;
+    padding: var(--s) calc(var(--s) * 2);
     border: 0;
     border-radius: var(--px-shape-radius);
     background: none;
@@ -677,6 +677,13 @@
     width: auto;
   }
 
+  .dlist-identity,
+  .dlist-status {
+    display: grid;
+    min-width: 0;
+    gap: 2px;
+  }
+
   .dlist-name {
     display: flex;
     align-items: center;
@@ -691,16 +698,21 @@
     white-space: nowrap;
   }
 
-  .dlist-status,
   .dlist-version {
     overflow: hidden;
-    font-size: var(--px-font-size-small);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
+  .dlist-access,
   .dlist-version {
     color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+  }
+
+  .dlist-access,
+  .dlist-status {
+    overflow-wrap: anywhere;
   }
 
   .dlist-count {
@@ -715,12 +727,11 @@
 
   @container dlist (max-width: 820px) {
     .dlist-row {
-      grid-template-columns: 8px minmax(0, 1.2fr) minmax(0, 1fr) 120px 72px;
+      grid-template-columns: 8px minmax(0, 1.2fr) minmax(0, 1fr) auto auto;
     }
 
     .dlist-row > .dlist-version,
-    .dlist-row > .dnet-hours,
-    .dlist-count > .dnet-muted {
+    .dlist-row > .dnet-hours {
       display: none;
     }
   }
@@ -732,8 +743,9 @@
         "dot name count"
         ". status status";
       gap: 0 calc(var(--s) * 2.5);
-      min-height: 52px;
+      min-height: 60px;
       align-content: center;
+      padding-block: calc(var(--s) * 2);
     }
 
     .dlist-row > .dlist-tools {
@@ -744,8 +756,35 @@
       grid-area: status;
     }
 
+    .dlist-head .b-segmented {
+      min-width: 0;
+      max-width: 100%;
+      flex-wrap: wrap;
+    }
+
+    .dlist-count {
+      display: grid;
+      justify-items: end;
+    }
+
     .dlist-head > .b-search {
       flex: 1 1 100%;
+    }
+  }
+
+  @container dlist (max-width: 390px) {
+    .dlist-head .b-segmented {
+      display: grid;
+      width: 100%;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .dlist-head .b-segment {
+      justify-content: center;
+      height: auto;
+      min-height: 32px;
+      text-align: center;
+      white-space: normal;
     }
   }
 }

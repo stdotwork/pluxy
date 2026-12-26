@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { DeviceRemoved, DevicesReply, JoinCode, LinkStatus } from "../api/devices";
-import { Button, StateChip } from "../base";
+import { Button, SegmentedControl, StateChip } from "../base";
 import { Info } from "../base/info";
 import { forgetLinkForm, linkFormAsked } from "../homeLink";
 import { Icon } from "../icons";
@@ -18,7 +18,6 @@ import {
   HERE,
   HOME,
   isOwnRow,
-  MOST_ON_MAP,
   type Network,
   networkOf,
   pickedProvider,
@@ -48,6 +47,11 @@ const t = strings("devices", {
   intro:
     "Your home keeps the sign-ins and lends them to your other computers. Each computer sends its requests straight to the providers.",
   how: "How it works",
+  view: "Device view",
+  map: "Map",
+  list: "List",
+  backList: "Back to the list",
+  backMap: "Back to the map",
   introLinked:
     "Your home keeps the sign-ins and lends them to this computer. Your tools here send their requests straight to the providers.",
   onlineOf: "{online} of {count} computers online",
@@ -101,7 +105,9 @@ export function DevicesPage() {
   const [adding, setAdding] = useState<Partial<NextCode>>();
   const [flow, setFlow] = useState<"move" | "restore" | "become">();
   const addButton = useRef<HTMLButtonElement>(null);
-  const list = useRef<HTMLDivElement>(null);
+  const showList = address.view === "list";
+  const focusList = useRef(false);
+  const previousPick = useRef(address.pick);
   const map = useRef<HTMLDivElement>(null);
   const opening = useRun(state.reload);
   useEffect(() => {
@@ -122,11 +128,21 @@ export function DevicesPage() {
   const was = useRef<LinkStatus["state"] | undefined>(undefined);
   const focused = document.activeElement;
   useEffect(() => {
+    const last = previousPick.current;
+    previousPick.current = address.pick;
+    if (focusList.current && showList) {
+      focusList.current = false;
+      map.current?.querySelector<HTMLElement>(".dlist-head h2")?.focus();
+    }
     const before = was.current;
     was.current = link;
     if (document.activeElement !== document.body) return;
     const node = (at: string) => map.current?.querySelector<HTMLElement>(at);
     if (linked && before !== undefined && before !== link) return node(`[data-node="${HOME}"]`)?.focus();
+    if (showList && last && !address.pick) {
+      const row = node(`[data-computer="${CSS.escape(last)}"]`);
+      return (row ?? node(".dlist-head h2"))?.focus();
+    }
     if (!focused || focused.isConnected) return;
     const button = addButton.current?.getClientRects().length ? addButton.current : undefined;
     (button ?? node('[data-node="add"]') ?? node('[tabindex="0"]'))?.focus();
@@ -163,6 +179,8 @@ export function DevicesPage() {
     else history.replaceState(history.state, "", devicesHash(to));
   };
   const pick = (id: string | undefined) => go({ pick: id }, id === undefined ? "replace" : "push");
+  const switchView = (view: DevicesAddress["view"]) =>
+    go({ view, pick: pickedProvider(address.pick) ? undefined : address.pick }, "replace");
   const add = () => {
     if (!view) return;
     if (view.devices.codes) setAdding({});
@@ -252,29 +270,53 @@ export function DevicesPage() {
             <div class="devices-row" data-beside={beside ? "" : undefined}>
               <div class="devices-split dsplit" data-open={address.pick !== undefined ? "" : undefined}>
                 <div class="devices-overview dsplit-main" ref={map}>
-                  <Overview network={network} linked={linked} />
+                  <div class="devices-toolbar">
+                    <Overview network={network} linked={linked} />
+                    {(!alone || showList) && (
+                      <SegmentedControl
+                        label={t("view")}
+                        value={address.view}
+                        choices={[
+                          { value: "map", label: t("map"), mark: "devices" },
+                          { value: "list", label: t("list"), mark: "list" },
+                        ]}
+                        onChange={switchView}
+                      />
+                    )}
+                  </div>
                   {linked ? (
                     <UpdatePermission link={view.link} reload={state.reload} />
                   ) : (
                     <DeviceUpdates computers={network.computers} reload={state.reload} pick={pick} />
                   )}
-                  <DevicesMap
-                    network={network}
-                    pick={address.pick}
-                    onPick={pick}
-                    onMore={() => {
-                      go({ pick: undefined }, "replace");
-                      list.current?.scrollIntoView?.({ block: "start" });
-                      list.current?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
-                    }}
-                    onAdd={!linked && !waiting && !linking ? add : undefined}
-                    alone={alone}
-                  />
+                  {showList ? (
+                    <ComputerList
+                      computers={network.computers}
+                      filter={address.filter}
+                      find={address.find}
+                      pick={address.pick}
+                      show={(change) => go(change, "replace")}
+                      onPick={pick}
+                    />
+                  ) : (
+                    <DevicesMap
+                      network={network}
+                      pick={address.pick}
+                      onPick={pick}
+                      onMore={() => {
+                        focusList.current = true;
+                        go({ view: "list", pick: undefined, filter: "all", find: "" }, "replace");
+                      }}
+                      onAdd={!linked && !waiting && !linking ? add : undefined}
+                      alone={alone}
+                    />
+                  )}
                   {network.providers.length === 0 && accounts.data ? (
                     <p class="dnet-caption">
                       {rich(t("noAccounts"), { accounts: <a href="#/accounts">{t("accountsPlace")}</a> })}
                     </p>
                   ) : (
+                    !showList &&
                     (!alone || network.computers.some((c) => flowsOf(c).length > 0)) && (
                       <p class="dnet-caption">{t("legend")}</p>
                     )
@@ -288,20 +330,9 @@ export function DevicesPage() {
                       reload={state.reload}
                     />
                   )}
-                  {network.computers.length > MOST_ON_MAP && (
-                    <div ref={list}>
-                      <ComputerList
-                        computers={network.computers}
-                        filter={address.filter}
-                        find={address.find}
-                        pick={address.pick}
-                        show={(change) => go(change, "replace")}
-                        onPick={pick}
-                      />
-                    </div>
-                  )}
                 </div>
                 <Picked
+                  back={t(showList ? "backList" : "backMap")}
                   key={address.pick}
                   pick={address.pick}
                   network={network}
@@ -412,6 +443,7 @@ const ownAccounts = (network: Network, own = true): LentRow[] =>
   network.providers.flatMap((n) => n.accounts).filter((row) => isOwnRow(row) === own);
 
 function Picked(props: {
+  back: string;
   pick?: string;
   network: Network;
   view: DevicesView;
@@ -433,6 +465,7 @@ function Picked(props: {
   if (computer.id === HOME)
     return (
       <HomePanel
+        back={props.back}
         computer={computer}
         link={view.link}
         reload={props.reload}
@@ -450,6 +483,7 @@ function Picked(props: {
     );
   return (
     <ComputerPanel
+      back={props.back}
       computer={computer}
       network={network}
       rows={ownAccounts(network).filter((r) => r.lent)}

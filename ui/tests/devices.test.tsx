@@ -2082,12 +2082,12 @@ test("keys the removed computer was lent are listed to replace", async () => {
   expect(m.text()).not.toContain("Claude key");
 });
 
-test("group controls appear with the fourth computer, counting the home", async () => {
-  const small = world({ devices: home(deviceN(1), deviceN(2)) });
-  expect((await small.mount()).text()).not.toContain("New group");
-  const large = world({ devices: home(deviceN(1), deviceN(2), deviceN(3)) });
-  const m = await large.mount();
-  await large.click(button(m.root, "New group"));
+test("even one linked computer can get a group with its own choice of tool keys", async () => {
+  const alone = world({ devices: standalone() });
+  expect((await alone.mount()).text()).not.toContain("New group");
+  const small = world({ devices: home(deviceN(1)) });
+  const m = await small.mount();
+  await small.click(button(m.root, "New group"));
   expect(m.text()).toContain("Accounts for this group");
   expect(m.text()).toContain("Tool keys from home");
   expect(m.text()).toContain("Only checked accounts");
@@ -2101,6 +2101,7 @@ test("past eight computers the map groups the quiet ones, and a list with filter
   expect(nodes(m.root).length).toBe(8);
   expect(nodeOf(m.root, "more").textContent).toContain("7 more computers");
   expect(nodeOf(m.root, lackingBox.id)).toBeDefined();
+  await w.click(nodeOf(m.root, "more"));
   expect(rows().length).toBe(14);
   const offline = all(m.root, "input").find((i) => i.value === "offline") as FakeNode;
   await act(async () => void offline.dispatchEvent(new Event("change")));

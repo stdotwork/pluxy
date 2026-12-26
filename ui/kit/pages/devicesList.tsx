@@ -1,7 +1,9 @@
 import { type Choice, Search, SegmentedControl } from "../base";
+import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { COMPUTER_FILTERS, type Computer, type ComputerFilter, passes } from "./computers";
-import { count, HereTag, Hours, Problem, problemText, StateLine, Tools } from "./devicesMap";
+import { accessSummary } from "./deviceAccess";
+import { count, HereTag, Hours, Problem, StateLine, Tools } from "./devicesMap";
 
 const t = strings("devicesList", {
   title: "All computers",
@@ -10,7 +12,8 @@ const t = strings("devicesList", {
   online: "Online",
   offline: "Offline",
   attention: "Needs attention",
-  find: "Find a computer",
+  find: "Find a computer or group",
+  allAccounts: "All shared accounts",
   none: "No computer matches.",
   showAll: "Show all",
   running: "{count} running",
@@ -28,12 +31,14 @@ export function ComputerList(props: {
   onPick: (id: string | undefined) => void;
 }) {
   const { computers, filter, find } = props;
-  const rows = computers.filter((c) => passes(c, filter, find));
+  const privacy = usePrivacy();
+  const matches = computers.filter((c) => passes(c, "all", find));
+  const rows = matches.filter((c) => passes(c, filter));
   const top = Math.max(1, ...computers.flatMap((c) => c.traffic?.hourly ?? []));
   const choices = COMPUTER_FILTERS.map(
     (value): Choice<ComputerFilter> => ({
       value,
-      label: `${t(value)} ${computers.filter((c) => passes(c, value)).length}`,
+      label: `${t(value)} ${matches.filter((c) => passes(c, value)).length}`,
     }),
   );
   return (
@@ -59,32 +64,48 @@ export function ComputerList(props: {
         <ul class="dlist-rows">
           {rows.map((c) => {
             const running = c.traffic?.running.length ?? 0;
-            const problem = problemText(c);
+            const group = c.device?.group;
+            const access =
+              c.device && c.problem?.kind !== "noAccounts"
+                ? (accessSummary(c.device.limited_to) ?? t("allAccounts"))
+                : undefined;
             return (
               <li key={c.id}>
                 <button
                   type="button"
                   class="dlist-row"
                   data-state={c.state}
+                  data-computer={c.id}
                   aria-pressed={c.id === props.pick}
                   onClick={() => props.onPick(c.id === props.pick ? undefined : c.id)}
+                  onKeyDown={(e) => {
+                    if (e.key !== "Escape" || !props.pick || e.defaultPrevented) return;
+                    e.preventDefault();
+                    props.onPick(undefined);
+                  }}
                 >
                   <span class="dnet-state" />
-                  <span class="dlist-name">
-                    <strong>{c.shown}</strong>
-                    {c.isHome && <span class="dnet-tag">{t("home")}</span>}
-                    {c.here && !c.isHome && <HereTag />}
+                  <span class="dlist-identity">
+                    <span class="dlist-name">
+                      <strong>{c.shown}</strong>
+                      {c.isHome && <span class="dnet-tag">{t("home")}</span>}
+                      {c.here && !c.isHome && <HereTag />}
+                    </span>
+                    {(group || access) && (
+                      <span class="dlist-access">
+                        {[group && privacy.id(group), access].filter(Boolean).join(" · ")}
+                      </span>
+                    )}
                   </span>
                   <span class="dlist-status">
-                    {problem ? (
+                    <span class="dnet-muted">
+                      <StateLine computer={c} />
+                    </span>
+                    {c.problem ? (
                       <Problem computer={c} />
                     ) : running > 0 ? (
                       <span class="dnet-running">{t("running", { count: running })}</span>
-                    ) : (
-                      <span class="dnet-muted">
-                        <StateLine computer={c} />
-                      </span>
-                    )}
+                    ) : null}
                   </span>
                   <span class="dlist-tools">
                     <Tools computer={c} />
@@ -92,7 +113,7 @@ export function ComputerList(props: {
                   <span class="dlist-version" data-old={c.outdated ? "" : undefined}>
                     {c.version && t("version", { version: c.version })}
                   </span>
-                  {c.traffic ? <Hours hourly={c.traffic.hourly} top={top} /> : <span />}
+                  {c.traffic ? <Hours hourly={c.traffic.hourly} top={top} /> : <span class="dnet-hours" />}
                   <span class="dlist-count">
                     {c.traffic && (
                       <>

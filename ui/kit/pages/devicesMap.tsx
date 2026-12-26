@@ -56,7 +56,7 @@ const t = strings("devicesMap", {
   noAccount: "No account here",
   notLent: "{held} of {count} not lent",
   more: { one: "{count} more computer", other: "{count} more computers" },
-  moreIn: "All of them are in the list below",
+  moreIn: "Show all computers",
   add: "Add a computer",
   addFirst: "Add another computer",
   addAbout: "Uses your accounts, no sign-in there",

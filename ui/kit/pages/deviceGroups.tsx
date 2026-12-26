@@ -64,8 +64,7 @@ export function DeviceGroups({ computers, rows, reload }: Props) {
   const [warnings, setWarnings] = useState<DeviceLimited[]>([]);
   const [saved, setSaved] = useState<string>();
   const { run, error } = useRun(reload);
-  if (computers.length < 4 && groups.length === 0 && !saved && !devices.some((c) => c.device?.client_key_ids))
-    return null;
+  if (!devices.length && !warnings.length) return null;
   const open = (group: string) => {
     const selected = devices.filter((c) => c.device?.group === group);
     setFind("");

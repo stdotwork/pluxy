@@ -29,6 +29,15 @@
     margin-inline-start: calc(var(--s) * -2.5);
   }
 
+  .devices-overview > .devices-actions > .b-button {
+    max-width: 100%;
+    height: auto;
+    min-height: var(--b-button-h);
+    padding-block: var(--s);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .devices-overview {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
@@ -83,6 +92,14 @@
     .devices-row[data-beside] {
       grid-template-columns: minmax(0, 1fr) minmax(0, 25rem);
     }
+  }
+
+  .devices-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: calc(var(--s) * 3);
   }
 
   .devices-figures {

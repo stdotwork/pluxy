@@ -312,7 +312,7 @@ export function passes(c: Computer, filter: ComputerFilter, find = ""): boolean 
     case "online":
       return c.state === "online";
     case "offline":
-      return c.state !== "online";
+      return c.state === "offline" || c.state === "never";
     case "attention":
       return (c.problem !== undefined && c.problem.kind !== "adding") || c.outdated;
     default: {
@@ -601,6 +601,7 @@ export const machineKind = (c: Pick<Computer, "name" | "os">): MachineKind =>
   MACHINE_WORDS.find(([, words]) => words.test(c.name))?.[0] ?? (c.os === "macOS" ? "laptop" : "desktop");
 
 export interface DevicesAddress {
+  view: "map" | "list";
   pick?: string;
   filter: ComputerFilter;
   find: string;
@@ -615,13 +616,17 @@ export function devicesAddress(hash: string): DevicesAddress {
   try {
     id = pick && decodeURIComponent(pick);
   } catch {}
-  return { pick: id, filter, find: q.get("find") ?? "" };
+  const find = q.get("find") ?? "";
+  const view = q.get("view") ?? (find || filter !== "all" ? "list" : "map");
+  return { view: view === "list" ? "list" : "map", pick: id, filter, find };
 }
 
 export function devicesHash(a: Partial<DevicesAddress>): string {
   const q = new URLSearchParams();
   if (a.filter && a.filter !== "all") q.set("show", a.filter);
   if (a.find) q.set("find", a.find);
+  if (a.view === "list" && !q.size) q.set("view", "list");
+  if (a.view === "map" && q.size) q.set("view", "map");
   const query = q.toString();
   return `#/devices${a.pick ? `/${encodeURIComponent(a.pick)}` : ""}${query ? `?${query}` : ""}`;
 }
