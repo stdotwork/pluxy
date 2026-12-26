@@ -519,11 +519,20 @@ func (s *Store) writeEvent(w *dayWriter, e Event) error {
 		return err
 	}
 	b = append(b, '\n')
-	if err := w.append(day, b); err != nil {
-		return err
+	closed := day < s.now().UTC().Format(dayLayout)
+	counted := false
+	if closed && e.Seq != 0 {
+		if counted, err = s.addToOnlySummary(day, &e); err != nil {
+			return err
+		}
 	}
-	if day < s.now().UTC().Format(dayLayout) {
-		s.invalidateClosedSummary(day)
+	if !counted {
+		if err := w.append(day, b); err != nil {
+			return err
+		}
+		if closed {
+			s.invalidateClosedSummary(day)
+		}
 	}
 	if e.Seq > s.writtenSeq.Load() {
 		s.writtenSeq.Store(e.Seq)
@@ -757,6 +766,45 @@ func (s *Store) invalidateClosedSummary(day string) {
 	_ = os.Remove(filepath.Join(s.dir, summarySubdir, day+summarySuffix))
 }
 
+func (s *Store) onlySummary(day string) bool {
+	rawPath := filepath.Join(s.dir, day+daySuffix)
+	if _, err := os.Lstat(rawPath); !errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	return readSummaryFile(filepath.Join(s.dir, summarySubdir, day+summarySuffix), day, rawPath) != nil
+}
+
+func (s *Store) addToOnlySummary(day string, e *Event) (bool, error) {
+	rawPath := filepath.Join(s.dir, day+daySuffix)
+	if _, err := os.Lstat(rawPath); !errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	s.sumMu.Lock()
+	defer s.sumMu.Unlock()
+	sumPath := filepath.Join(s.dir, summarySubdir, day+summarySuffix)
+	kept := readSummaryFile(sumPath, day, rawPath)
+	if kept == nil {
+		return false, nil
+	}
+	var one hourRows
+	one.add(e, e.Timestamp.UTC().Hour())
+	i := slices.IndexFunc(kept.Rows, func(r summaryRow) bool { return r.summaryKey == one.rows[0].summaryKey })
+	if i < 0 {
+		kept.Rows = append(kept.Rows, one.rows[0])
+		slices.SortFunc(kept.Rows, compareRows)
+	} else {
+		kept.Rows[i].add(e)
+	}
+	if one.oldest != nil && (kept.Oldest == nil || one.oldest.Before(*kept.Oldest)) {
+		kept.Oldest = one.oldest
+	}
+	if err := writeSummaryFileAtomic(filepath.Dir(sumPath), sumPath, kept); err != nil {
+		return false, err
+	}
+	s.summaries[day] = kept
+	return true, nil
+}
+
 func (s *Store) listClosedDays(f Filter, todayDay string) []string {
 	daySet := map[string]struct{}{}
 	addFromDir := func(dir, suffix string) {
@@ -855,12 +903,8 @@ func (s *Store) loadDaySummaries(days []string) []*daySummaryFile {
 
 func (s *Store) readDaySummary(day, rawPath string) *daySummaryFile {
 	sumPath := filepath.Join(s.dir, summarySubdir, day+summarySuffix)
-	if raw, err := private.ReadFile(sumPath); err == nil {
-		var ds daySummaryFile
-		if uerr := json.Unmarshal(raw, &ds); uerr == nil && ds.V == summaryVersion && ds.Day == day && ds.Rows != nil &&
-			summaryFitsDayFile(&ds, rawPath) {
-			return &ds
-		}
+	if ds := readSummaryFile(sumPath, day, rawPath); ds != nil {
+		return ds
 	}
 	rawFile, err := os.Lstat(rawPath)
 	if err != nil {
@@ -877,23 +921,37 @@ func (s *Store) readDaySummary(day, rawPath string) *daySummaryFile {
 		return nil
 	}
 	rows := append([]summaryRow{}, hours.rows...)
-	slices.SortFunc(rows, func(a, b summaryRow) int {
-		return cmp.Or(
-			cmp.Compare(a.Hour, b.Hour),
-			cmp.Compare(a.Model, b.Model),
-			cmp.Compare(a.Provider, b.Provider),
-			cmp.Compare(a.Account, b.Account),
-			cmp.Compare(a.KeyID, b.KeyID),
-			cmp.Compare(a.Device, b.Device),
-			cmp.Compare(a.DeviceName, b.DeviceName),
-			cmp.Compare(boolInt(a.Failed), boolInt(b.Failed)),
-		)
-	})
+	slices.SortFunc(rows, compareRows)
 	ds := &daySummaryFile{V: summaryVersion, Day: day, RawBytes: rawBytes, Oldest: hours.oldest, Rows: rows}
 	if err := writeSummaryFileAtomic(filepath.Join(s.dir, summarySubdir), sumPath, ds); err != nil {
 		log.Printf("error: usage: writing the summary of %s failed: %v", day, err)
 	}
 	return ds
+}
+
+func readSummaryFile(sumPath, day, rawPath string) *daySummaryFile {
+	raw, err := private.ReadFile(sumPath)
+	if err != nil {
+		return nil
+	}
+	var ds daySummaryFile
+	if json.Unmarshal(raw, &ds) != nil || ds.V != summaryVersion || ds.Day != day || ds.Rows == nil || !summaryFitsDayFile(&ds, rawPath) {
+		return nil
+	}
+	return &ds
+}
+
+func compareRows(a, b summaryRow) int {
+	return cmp.Or(
+		cmp.Compare(a.Hour, b.Hour),
+		cmp.Compare(a.Model, b.Model),
+		cmp.Compare(a.Provider, b.Provider),
+		cmp.Compare(a.Account, b.Account),
+		cmp.Compare(a.KeyID, b.KeyID),
+		cmp.Compare(a.Device, b.Device),
+		cmp.Compare(a.DeviceName, b.DeviceName),
+		cmp.Compare(boolInt(a.Failed), boolInt(b.Failed)),
+	)
 }
 
 func summaryFitsDayFile(ds *daySummaryFile, rawPath string) bool {
