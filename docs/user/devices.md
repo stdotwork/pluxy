@@ -49,6 +49,9 @@ the computers and tick the accounts they can use. A new group starts with none. 
 keys, **Select subscriptions only** picks the current subscriptions. **All accounts** includes
 API keys and future additions. Saving replaces the choices on every selected computer.
 
+For a large group, search by computer name and select all shown. Clearing the search keeps your
+choices. In the full computer list, search for the group name to see its members.
+
 Open the group to change its members or accounts. A computer belongs to at most one group. Uncheck
 it or change its own accounts to take it out. Uncheck everyone to dissolve the group. Computers
 leaving the group keep their last account choices. Offline computers catch up when they reconnect.

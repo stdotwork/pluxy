@@ -301,7 +301,9 @@ export const COMPUTER_FILTERS = ["all", "online", "offline", "attention"] as con
 export type ComputerFilter = (typeof COMPUTER_FILTERS)[number];
 
 export function passes(c: Computer, filter: ComputerFilter, find = ""): boolean {
-  if (find && !c.name.toLowerCase().includes(find.trim().toLowerCase())) return false;
+  const query = find.trim().toLowerCase();
+  if (query && !c.name.toLowerCase().includes(query) && !c.device?.group?.toLowerCase().includes(query))
+    return false;
   switch (filter) {
     case "all":
       return true;

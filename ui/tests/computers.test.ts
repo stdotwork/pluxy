@@ -152,6 +152,12 @@ test("what runs on one computer replaces only that computer's requests", () => {
   expect(now.computers.map((c) => c.running.length)).toEqual([0, 1]);
 });
 
+test("the list finds a group by name", () => {
+  const c = computer("box", {}, { device: device("box", { group: "Build servers" }) });
+  expect(passes(c, "all", "  BUILD ")).toBe(true);
+  expect(passes(c, "all", "laptops")).toBe(false);
+});
+
 test("filters find what is offline and what needs a look", () => {
   const off = computer("attic", {}, { state: "offline" });
   const old = computer("desk", {}, { outdated: true });

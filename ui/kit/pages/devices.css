@@ -50,6 +50,12 @@
     border-radius: var(--r-card);
   }
 
+  .device-group-members {
+    max-height: 14rem;
+    overflow-y: auto;
+    padding: var(--s);
+  }
+
   .device-group-edit label {
     display: flex;
     align-items: center;

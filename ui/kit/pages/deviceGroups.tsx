@@ -1,6 +1,6 @@
 import { useState } from "preact/hooks";
 import type { DeviceLimited } from "../api/devices";
-import { Button } from "../base";
+import { Button, Search } from "../base";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { Notice, useKit } from "../ui";
@@ -13,6 +13,11 @@ import type { LentRow } from "./devices.helpers";
 const t = strings("deviceGroups", {
   newGroup: "New group",
   members: "Computers",
+  find: "Find computers for this group",
+  selected: "{count} selected",
+  select: "Select all shown ({count})",
+  clear: "Clear shown",
+  none: "No matching computers.",
   name: "Group name",
   hint: "Work or servers",
   about:
@@ -42,6 +47,7 @@ export function DeviceGroups({ computers, rows, reload }: Props) {
   const groups = [...new Set(devices.flatMap((c) => (c.device?.group ? [c.device.group] : [])))];
   const [edit, setEdit] = useState<string>();
   const [name, setName] = useState("");
+  const [find, setFind] = useState("");
   const [members, setMembers] = useState<string[]>([]);
   const [accounts, setAccounts] = useState<string[] | null>([]);
   const [busy, setBusy] = useState(false);
@@ -51,12 +57,17 @@ export function DeviceGroups({ computers, rows, reload }: Props) {
   if (computers.length < 4 && groups.length === 0 && !saved) return null;
   const open = (group: string) => {
     const selected = devices.filter((c) => c.device?.group === group);
+    setFind("");
     setEdit(group);
     setName(group);
     setMembers(selected.map((c) => c.id));
     setAccounts(group ? (selected[0]?.device?.limited_to ?? null) : []);
     setSaved(undefined);
   };
+  const available = devices.filter((c) => !c.device?.group || c.device.group === edit);
+  const shown = available.filter((c) => c.shown.toLowerCase().includes(find.trim().toLowerCase()));
+  const ids = new Set(shown.map((c) => c.id));
+  const all = shown.length > 0 && shown.every((c) => members.includes(c.id));
   const duplicate = !edit && groups.some((g) => g.toLowerCase() === name.trim().toLowerCase());
   async function save() {
     setBusy(true);
@@ -106,25 +117,48 @@ export function DeviceGroups({ computers, rows, reload }: Props) {
             </label>
           )}
           {duplicate && <Notice tone="warn">{t("duplicate")}</Notice>}
-          <strong>{t("members")}</strong>
-          <div class="devices-actions">
-            {devices
-              .filter((c) => !c.device?.group || c.device.group === edit)
-              .map((c) => (
-                <label key={c.id}>
-                  <input
-                    type="checkbox"
-                    disabled={busy}
-                    checked={members.includes(c.id)}
-                    onChange={(e) =>
-                      setMembers(
-                        e.currentTarget.checked ? [...members, c.id] : members.filter((id) => id !== c.id),
-                      )
-                    }
-                  />
-                  {c.shown}
-                </label>
-              ))}
+          <div class="devices-open-head">
+            <strong>{t("members")}</strong>
+            {available.length > 8 && (
+              <span class="devices-muted">{t("selected", { count: members.length })}</span>
+            )}
+          </div>
+          {available.length > 8 && (
+            <div class="devices-actions">
+              <Search label={t("find")} value={find} onInput={setFind} />
+              {shown.length > 0 ? (
+                <Button
+                  size="small"
+                  disabled={busy}
+                  onClick={() =>
+                    setMembers(
+                      all ? members.filter((id) => !ids.has(id)) : [...new Set([...members, ...ids])],
+                    )
+                  }
+                >
+                  {all ? t("clear") : t("select", { count: shown.length })}
+                </Button>
+              ) : (
+                <span class="devices-muted">{t("none")}</span>
+              )}
+            </div>
+          )}
+          <div class="devices-actions device-group-members">
+            {shown.map((c) => (
+              <label key={c.id}>
+                <input
+                  type="checkbox"
+                  disabled={busy}
+                  checked={members.includes(c.id)}
+                  onChange={(e) =>
+                    setMembers(
+                      e.currentTarget.checked ? [...members, c.id] : members.filter((id) => id !== c.id),
+                    )
+                  }
+                />
+                {c.shown}
+              </label>
+            ))}
           </div>
           {(!edit || members.length > 0) && (
             <>
