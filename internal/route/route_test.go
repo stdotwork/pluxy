@@ -334,6 +334,18 @@ func TestRequestErrorLeavesAccountAlone(t *testing.T) {
 	h.wantAttempts("a", "a")
 }
 
+func TestAnEndpointRequestReportsWhatAnAccountDidNotHave(t *testing.T) {
+	h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a", "b")...)
+	h.on("a", fail(llm.Error{Code: llm.CodeUnsupported, Status: http.StatusNotFound, Scope: llm.ScopeCredential, Retryable: true, Message: "no such job"}))
+	h.on("b", fail(llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Message: "other format"}))
+	req := h.req("m")
+	req.Endpoint = true
+	if e := h.run(req)[0].Error; e == nil || e.Message != "no such job" {
+		t.Errorf("got %+v, want what the first account did not have", e)
+	}
+	h.wantAttempts("a", "b")
+}
+
 func TestUnsupportedAccountPassesRequestOn(t *testing.T) {
 	refuse := fail(llm.Error{Code: llm.CodeUnsupported, Scope: llm.ScopeCredential, Retryable: true, Message: "other format"})
 	h := newHarness(t, Config{Strategy: StrategyFillFirst}, accts("a", "b", "c")...)

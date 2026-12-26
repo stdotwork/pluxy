@@ -168,11 +168,11 @@ func (c *call) startAt(t target) {
 	}
 }
 
-func (c *call) stayed(cands []target) int {
-	if c.stay.a == nil {
+func (c *call) stayed(cands []target, stay target) int {
+	if stay.a == nil {
 		return -1
 	}
-	return c.member(cands, c.stay.step, c.stay.a)
+	return c.member(cands, stay.step, stay.a)
 }
 
 func (r *Router) planMembers(capable, free []target, step int, a *Account, model, key string) []target {

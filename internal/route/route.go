@@ -519,20 +519,11 @@ type call struct {
 	quotaOnly []target
 	ended     bool
 
-	creds    Credentials
-	renewed  map[string]bool
-	fresh    bool
-	skipped  bool
-	sent     bool
-	again    *target
-	why      string
-	missing  *llm.Error
-	vm       VirtualModel
-	vmName   string
-	stay     target
-	poolOnly *llm.Event
-	starts   []poolStart
-	last     bool
+	creds   Credentials
+	renewed map[string]bool
+	vm      VirtualModel
+	vmName  string
+	starts  []poolStart
 
 	failedUpstream map[string]bool
 	cuts           map[string]cut
@@ -1018,11 +1009,25 @@ func (c *call) affinityTarget(cands []target, now time.Time) (target, bool) {
 	return target{}, false
 }
 
-func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
+type result int
+
+const (
+	replied result = iota
+	failed
+	signInRenewed
+	noSignIn
+	notSent
+)
+
+type outcome struct {
+	result
+	ev llm.Event
+}
+
+func (c *call) try(t target, seq uint64, why string, lastChance bool) outcome {
 	r, a := c.r, t.a
-	c.sent = false
 	if c.req.Attempting != nil {
-		c.req.Attempting(Attempt{Account: a.ID, Name: cmp.Or(a.Name, a.ID), Extension: a.Extension, Public: r.state.PublicID(a.ID), Kind: a.kind(), Settings: a.Settings, Model: t.model, ReplyModel: t.reply, Step: c.stepNumber(t), Why: c.why, LastChance: c.last})
+		c.req.Attempting(Attempt{Account: a.ID, Name: cmp.Or(a.Name, a.ID), Extension: a.Extension, Public: r.state.PublicID(a.ID), Kind: a.kind(), Settings: a.Settings, Model: t.model, ReplyModel: t.reply, Step: c.stepNumber(t), Why: why, LastChance: lastChance})
 	}
 	call := a.call()
 	var version uint64
@@ -1037,8 +1042,10 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 			if !a.Lent {
 				r.failure(a, t.model, seq, e, r.cfg.TransientErrorCooldown())
 			}
-			r.state.end(a, seq)
-			return errorEvent(e), false
+			if e.ProviderCode == providerWaitingForHome {
+				return outcome{notSent, errorEvent(e)}
+			}
+			return outcome{noSignIn, errorEvent(e)}
 		}
 	}
 	attempt := r.attempt
@@ -1047,28 +1054,23 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 	}
 	req := SentAs(c.req.LLM, t.upstream)
 	req.Caller = caller(a.Extension, c.req.Tenant)
-	req.MayMoveOn = !c.last
+	req.MayMoveOn = !lastChance
 	var lost []llm.Loss
 	if takesNoImages(r.inputModalities(a, t.upstream)) {
 		if req, lost = withoutImages(req, t.upstream); len(lost) > 0 && req.DropPolicy == llm.DropReject {
-			c.skipped = true
-			r.state.end(a, seq)
-			return errorEvent(refuseImages(t.upstream, lost)), false
+			return outcome{notSent, errorEvent(refuseImages(t.upstream, lost))}
 		}
 	}
 	if r.contrib != nil {
 		at := contrib.Attempt{Account: a.ID, Public: r.state.PublicID(a.ID), Extension: a.Extension, Model: t.model, LLM: &req, Headers: maps.Clone(call.Headers)}
 		if e := r.contrib.Attempt(c.ctx, &at); e != nil {
-			c.skipped = true
-			r.state.end(a, seq)
-			return errorEvent(e), false
+			return outcome{notSent, errorEvent(e)}
 		}
 		call.Headers = at.Headers
 	}
-	c.sent = true
 	began := r.now()
 	s := attempt(c.ctx, a.Extension, call, req)
-	ev = s.Next()
+	ev := s.Next()
 	if ev.Type == llm.EventError {
 		s.Close()
 		transient := r.cfg.TransientErrorCooldown()
@@ -1085,18 +1087,14 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 			}
 			c.renewed[a.ID] = c.creds.Rejected(c.ctx, a.ID, version)
 			if c.renewed[a.ID] {
-				c.fresh = true
-				r.state.end(a, seq)
-				return ev, false
+				return outcome{signInRenewed, ev}
 			}
 		}
 		if a.Lent && credentialRefused(ev.Error) {
-			r.state.end(a, seq)
-			return errorEvent(WaitingForHomeError("the provider refused the account's token and your home has not sent a new sign-in; waiting for your home to send one")), false
+			return outcome{failed, errorEvent(WaitingForHomeError("the provider refused the account's token and your home has not sent a new sign-in; waiting for your home to send one"))}
 		}
 		r.failure(a, t.model, seq, c.memberFailure(t, ev.Error), transient)
-		r.state.end(a, seq)
-		return ev, false
+		return outcome{failed, ev}
 	}
 	ev = withLosses(ev, lost)
 	c.upstreamOutcome(a, seq, nil)
@@ -1118,7 +1116,7 @@ func (c *call) try(t target, seq uint64) (ev llm.Event, started bool) {
 		c.r.state.success(a, t.model, seq, r.now())
 		c.release()
 	}
-	return ev, true
+	return outcome{replied, ev}
 }
 
 const roundRateLimitFloor = 10 * time.Second
@@ -1443,13 +1441,13 @@ func signedOutError(model, pin string, retry, now time.Time) *llm.Error {
 	return &llm.Error{Code: llm.CodeUnavailable, Status: http.StatusServiceUnavailable, ProviderCode: "account_signed_out", Message: msg}
 }
 
-func (c *call) noAccountEvent(last *llm.Error) llm.Event {
+func (c *call) noAccountEvent(last, missing *llm.Error) llm.Event {
 	if !c.req.Endpoint || last == nil || last.Code != llm.CodeUnsupported || last.Scope == "" || last.Scope == llm.ScopeRequest ||
 		slices.Contains([]int{http.StatusBadRequest, http.StatusPaymentRequired, http.StatusTooManyRequests}, last.Status) || missingHere(last) {
 		return errorEvent(last)
 	}
-	if c.missing != nil {
-		return errorEvent(c.missing)
+	if missing != nil {
+		return errorEvent(missing)
 	}
 	return errorEvent(&llm.Error{
 		Code:         llm.CodeUnavailable,
