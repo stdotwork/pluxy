@@ -756,18 +756,80 @@ func TestRecoverFinishesOrUndoesACutOffRollback(t *testing.T) {
 
 func updatedInstall(t *testing.T) installed {
 	t.Helper()
-	s := newSite(t)
-	s.publish(t, "1.1.0", tarGz(t, releaseEntries("1.1.0")))
 	in := installerInstall(t, "1.0.0")
-	c := s.client()
-	rel, err := c.Release(context.Background(), "1.1.0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := c.Install(context.Background(), find(t, in.link, "1.0.0"), rel); err != nil {
+	if err := installVersion(t, find(t, in.link, "1.0.0"), "1.1.0"); err != nil {
 		t.Fatal(err)
 	}
 	return in
+}
+
+func installVersion(t *testing.T, in *Install, version string) error {
+	t.Helper()
+	s := newSite(t)
+	s.publish(t, version, tarGz(t, releaseEntries(version)))
+	c := s.client()
+	rel, err := c.Release(t.Context(), version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c.Install(t.Context(), in, rel)
+}
+
+func TestRecoverRetriesSavingTheReplacedVersion(t *testing.T) {
+	for _, tc := range []struct {
+		name, blocked, version string
+		rollback               bool
+	}{
+		{"update moving previous aside", "replaced", "1.2.0", false},
+		{"update saving previous", PreviousName, "1.2.0", false},
+		{"rollback saving previous", PreviousName, "1.0.0", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := updatedInstall(t)
+			inst := find(t, in.link, "1.1.0")
+			realRename := rename
+			t.Cleanup(func() { rename = realRename })
+			rename = func(root *os.Root, from, to string) error {
+				if filepath.Base(to) == tc.blocked {
+					return &os.LinkError{Op: "rename", Old: from, New: to, Err: os.ErrPermission}
+				}
+				return realRename(root, from, to)
+			}
+			var err error
+			if tc.rollback {
+				_, err = Rollback(t.Context(), inst)
+			} else {
+				err = installVersion(t, inst, tc.version)
+			}
+			if !errors.Is(err, os.ErrPermission) {
+				t.Fatalf("saving the replaced version: %v, want permission denied", err)
+			}
+			if !strings.Contains(err.Error(), tc.version) {
+				t.Errorf("error does not say which version was installed: %v", err)
+			}
+			if got := runs(t, in.link); got != tc.version {
+				t.Fatalf("after the failed move the link runs %s, want %s", got, tc.version)
+			}
+			if err := Recover(in.link, tc.version); !errors.Is(err, os.ErrPermission) {
+				t.Errorf("recovery while the move is blocked: %v, want permission denied", err)
+			}
+			rename = realRename
+			if err := Recover(in.link, tc.version); err != nil {
+				t.Fatal(err)
+			}
+			noStages(t, in.dir)
+			wantPending := !tc.rollback
+			if p, ok := pendingOf(t, in.dir); ok != wantPending || ok && p.To != tc.version {
+				t.Errorf("after recovery of %s, pending update = %+v (%v)", tc.version, p, ok)
+			}
+			if got := runs(t, filepath.Join(inst.Previous(), progName)); got != "1.1.0" {
+				t.Fatalf("after recovery previous/ runs %s, want 1.1.0", got)
+			}
+			if to, err := Rollback(t.Context(), find(t, in.link, tc.version)); err != nil || to != "1.1.0" {
+				t.Fatalf("rollback after recovery = %q, %v", to, err)
+			}
+		})
+	}
 }
 
 func TestALeftoverThatCannotBeDeletedDoesNotBlockTheNextUpdate(t *testing.T) {

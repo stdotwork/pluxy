@@ -93,10 +93,10 @@ func Start(ctx context.Context, program, version string) (*Trial, *Undone, error
 	if errors.Is(err, ErrNoPrevious) {
 		err = errors.Join(err, clearPending(dir))
 	}
-	if err != nil {
+	if err != nil && to == "" {
 		return nil, nil, fmt.Errorf("pluxy %s did not keep running after the update, and the earlier version cannot go back in place: %w", version, err)
 	}
-	return nil, &Undone{From: version, To: to, At: time.Now().UTC()}, nil
+	return nil, &Undone{From: version, To: to, At: time.Now().UTC()}, err
 }
 
 func (t *Trial) Confirm() error {
