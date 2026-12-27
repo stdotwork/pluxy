@@ -122,19 +122,7 @@ export function TimeChart(props: { data: ChartData; title: string; now: number }
       .join(", ");
   const latest = stops.at(-1);
   const summary =
-    latest === undefined
-      ? ""
-      : t("latest", {
-          time: whenText(latest),
-          values: series
-            .map((s) => {
-              const last = s.points.at(-1);
-              return last
-                ? t("value", { label: s.label, value: withUnit(last[1]) })
-                : t("noValue", { label: s.label });
-            })
-            .join(", "),
-        });
+    latest === undefined ? "" : t("latest", { time: whenText(latest), values: valuesAt(latest) });
   const readout =
     active === undefined ? summary : t("at", { time: whenText(active), values: valuesAt(active) });
 

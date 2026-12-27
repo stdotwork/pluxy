@@ -81,8 +81,10 @@ for (const theme of ["default", "terminal"]) {
     for (const id of ["bulk-03", "alpha-2"])
       await page.getByRole("checkbox", { name: `Select ${id}`, exact: true }).check();
     await bar.getByRole("button", { name: "Remove…", exact: true }).click();
-    const dialog = page.getByRole("dialog", { name: "Remove 5 accounts?" });
-    await expect(dialog).toContainText("pluxy deletes its saved sign-in. To use it again, add it again.");
+    const dialog = page.getByRole("dialog", { name: "Remove 3 accounts?" });
+    await expect(dialog).toContainText(
+      "pluxy deletes their saved sign-ins. To use them again, add them again.",
+    );
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(dialog).toHaveCount(0);
     expect((await listed()).length).toBe(11);

@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -50,6 +51,14 @@ func runLogLines(x *invocation) error {
 	}
 	var l management.LogLines
 	err := x.notRunning
+	if err == nil && x.json && x.opts.trouble {
+		if _, err := x.client.Call(x.ctx, http.MethodGet, "/logs", q, nil, &l); err != nil {
+			return err
+		}
+		l.Lines = show.problemLines(l.Lines, limit)
+		l.Count = len(l.Lines)
+		return json.NewEncoder(x.stdout).Encode(l)
+	}
 	if err == nil {
 		err = x.call(http.MethodGet, "/logs", q, nil, &l, func() { show.lines(l.Lines, limit) })
 	}
@@ -181,19 +190,24 @@ type logView struct {
 	keep bool
 }
 
+func (v *logView) problemLines(lines []string, limit int) []string {
+	lines = slices.DeleteFunc(slices.Clone(lines), func(l string) bool {
+		e := readLogLine(l)
+		if e.level == "" {
+			return !v.keep
+		}
+		v.keep = e.level != "info" && e.level != "debug"
+		return !v.keep
+	})
+	if limit > 0 && len(lines) > limit {
+		lines = lines[len(lines)-limit:]
+	}
+	return lines
+}
+
 func (v *logView) lines(lines []string, limit int) {
 	if v.x.opts.trouble {
-		lines = slices.DeleteFunc(slices.Clone(lines), func(l string) bool {
-			e := readLogLine(l)
-			if e.level == "" {
-				return !v.keep
-			}
-			v.keep = e.level != "info" && e.level != "debug"
-			return !v.keep
-		})
-		if limit > 0 && len(lines) > limit {
-			lines = lines[len(lines)-limit:]
-		}
+		lines = v.problemLines(lines, limit)
 	}
 	for _, l := range lines {
 		if !v.s.drawn() {

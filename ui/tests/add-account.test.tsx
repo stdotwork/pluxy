@@ -654,6 +654,10 @@ const quotaOnlyBox = (root: FakeNode) =>
 
 test("Only show its quota is offered unticked, and a ticked box adds the account as quota only", async () => {
   const w = world({
+    accounts: [
+      account({ id: "peer", kind: "api_key", label: "Work" }),
+      account({ kind: "api_key", quota_only: true }),
+    ],
     reply: (c) =>
       c.method === "POST" && c.path === "/accounts"
         ? ok({ login: login("done", { method: "api_key" }) })
@@ -669,12 +673,15 @@ test("Only show its quota is offered unticked, and a ticked box adds the account
   await act(async () => {
     box.dispatchEvent(new Event("change"));
   });
+  expect(page.text()).not.toContain("in one pool");
   await click(start(page.root, "API key"));
   await type(field(page.root, "API key"), "sk-test-1");
   await submit(must(all(page.root, "form")[0], "form"));
   expect(w.posts().map((p) => p.body)).toEqual([
     { extension: "pluxy/claude", method: "api_key", input: { api_key: "sk-test-1" }, quota_only: true },
   ]);
+  expect(page.text()).toContain("pluxy shows the account's quota and sends it no requests.");
+  expect(page.text()).not.toContain("pools it with");
 });
 
 test("a quota reader's provider says its accounts only show their quota, with no box to tick", async () => {
@@ -1503,6 +1510,69 @@ test("with privacy on, another failure's reason hides the ID of the account that
 const loginDone = (c: Call) =>
   c.method === "POST" && c.path === "/accounts" ? ok({ login: login("done") }) : undefined;
 
+test("a new subscription kept aside by a higher-priority API key says which goes first", async () => {
+  const w = world({
+    accounts: [account({ id: "key", kind: "api_key", priority: 1 }), account({ kind: "oauth" })],
+    reply: loginDone,
+  });
+  const page = await w.mount(<AddAccountPage />);
+  await begin(page.root, "Claude subscription");
+  expect(page.text()).toContain("Kept aside. Your API keys have priority.");
+  expect(withAttr(page.root, "href", "#/routing")[0]?.textContent).toBe("Order & fallbacks");
+});
+
+test("a new key is kept aside when a subscription has equal priority", async () => {
+  const w = world({
+    accounts: [account({ id: "sub", kind: "oauth" }), account({ kind: "api_key" })],
+    reply: (c) =>
+      c.method === "POST" && c.path === "/accounts"
+        ? ok({ login: login("done", { method: "api_key" }) })
+        : undefined,
+  });
+  const page = await w.mount(<AddAccountPage />);
+  await begin(page.root, "API key");
+  await type(field(page.root, "API key"), "sk-test-1");
+  await submit(must(all(page.root, "form")[0], "form"));
+  expect(page.text()).toContain("Kept aside. Your subscriptions have priority.");
+});
+
+test("an unfamiliar priority group is not described as subscriptions or API keys", async () => {
+  const w = world({
+    accounts: [account({ id: "peer", kind: "other", priority: 2 }), account({ kind: "oauth" })],
+    reply: loginDone,
+  });
+  const page = await w.mount(<AddAccountPage />);
+  await begin(page.root, "Claude subscription");
+  expect(page.text()).toContain("pluxy keeps this account aside.");
+  expect(page.text()).not.toMatch(/subscriptions|API keys/);
+});
+
+test("a pooled account keeps its peer's name hidden in privacy mode", async () => {
+  const w = world({
+    accounts: [account({ id: "peer", kind: "oauth", label: "work@example.com" }), account({ kind: "oauth" })],
+    privacy: true,
+    reply: loginDone,
+  });
+  const page = await w.mount(<AddAccountPage />);
+  await begin(page.root, "Claude subscription");
+  expect(page.text()).toContain("pluxy pools it with ");
+  expect(page.text()).not.toContain("work@example.com");
+});
+
+test("a turned-off account on the success page does not join the pool", async () => {
+  const w = world({
+    accounts: [
+      account({ id: "peer", kind: "oauth", label: "Work" }),
+      account({ kind: "oauth", disabled: true }),
+    ],
+    reply: loginDone,
+  });
+  const page = await w.mount(<AddAccountPage />);
+  await begin(page.root, "Claude subscription");
+  expect(page.text()).toContain("This account is turned off.");
+  expect(page.text()).not.toContain("pools it with");
+});
+
 test("a new account says pluxy checked it with the service, once the check has passed", async () => {
   const w = world({
     accounts: [account({ check: { state: "ok", detail: "the upstream lists 2 models" } })],
@@ -1782,8 +1852,8 @@ test("a subscription is said to be kept aside only when API keys are set to go f
   const hint = (kind: "subscription" | "key", accounts: Account[]) =>
     poolHint(kind, "pluxy/claude", "Claude", accounts)?.line;
   expect(hint("subscription", [key])).toBeUndefined();
-  expect(hint("subscription", [{ ...key, priority: 1 }])).toBe("Kept aside: your API keys serve first.");
+  expect(hint("subscription", [{ ...key, priority: 1 }])).toBe("Kept aside. Your API keys have priority.");
   expect(hint("subscription", [sub])).toContain("It joins your Claude subscription in one pool");
-  expect(hint("key", [sub])).toBe("Kept aside: your subscriptions serve first.");
+  expect(hint("key", [sub])).toBe("Kept aside. Your subscriptions have priority.");
   expect(hint("key", [key])).toBe("It joins your Claude API key in one pool.");
 });

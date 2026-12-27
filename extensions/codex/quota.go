@@ -86,8 +86,8 @@ func usageBase(s settings) string {
 	return strings.TrimSuffix(strings.TrimRight(base, "/"), "/codex")
 }
 
-func readUsage(ctx context.Context, base string, s settings, a account) ([]byte, usagePayload, error) {
-	var u usagePayload
+func readUsage(ctx context.Context, base string, s settings, a account) ([]byte, *usagePayload, error) {
+	var u *usagePayload
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+usagePath, nil)
 	if err != nil {
 		return nil, u, &llm.Error{Code: llm.CodeInvalidRequest, Message: "bad base_url: " + err.Error(), Scope: llm.ScopeCredential}
@@ -120,8 +120,8 @@ func readUsage(ctx context.Context, base string, s settings, a account) ([]byte,
 		}
 		return nil, u, &llm.Error{Code: llm.CodeUnavailable, Message: "reading the usage reply: " + err.Error(), Scope: llm.ScopeEndpoint, Retryable: true}
 	}
-	if err := json.Unmarshal(body, &u); err != nil {
-		return nil, u, &llm.Error{Code: llm.CodeUpstream, Message: "the usage reply is not valid JSON", Scope: llm.ScopeEndpoint, Status: resp.StatusCode}
+	if json.Unmarshal(body, &u) != nil || u == nil {
+		return nil, nil, &llm.Error{Code: llm.CodeUpstream, Message: "the usage reply is not a valid JSON object", Scope: llm.ScopeEndpoint, Status: resp.StatusCode}
 	}
 	return body, u, nil
 }

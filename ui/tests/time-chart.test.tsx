@@ -219,3 +219,38 @@ test("a pool with no readings links to Accounts", async () => {
   expect(m.text()).toContain("No quota readings yet.");
   expect(all(m.root, "a").some((a) => attr(a, "href") === "#/accounts")).toBe(true);
 });
+
+test("Latest shows only readings present at the newest time", async () => {
+  const m = await mount(
+    chartPiece([
+      { label: "5-hour", points: [[NOW, 42]] },
+      { label: "Weekly", points: [[NOW - HOUR, 17]] },
+    ]),
+  );
+  const svg = all(m.root, "svg").find((n) => attr(n, "role") === "group");
+  const caption = all(m.root, "p").find((n) => attr(n, "aria-hidden") === "true");
+  const live = all(m.root, "p").find((n) => attr(n, "aria-live") === "polite");
+  if (!svg || !caption) throw new Error("no chart or caption");
+  const latest = caption.textContent;
+  const press = async (key: string) => {
+    await act(async () => {
+      svg.dispatchEvent(Object.assign(new Event("keydown"), { key }));
+    });
+    await settle();
+  };
+  await press("ArrowLeft");
+  expect(caption.textContent).toContain("5-hour no reading, Weekly 17%");
+  expect(live?.textContent).toBe(caption.textContent);
+  await press("End");
+  expect(caption.textContent).toContain("5-hour 42%, Weekly no reading");
+  expect(live?.textContent).toBe(caption.textContent);
+  await act(async () => {
+    button(m.root, "Show the numbers").dispatchEvent(new Event("click"));
+  });
+  await settle();
+  expect(all(m.root, "td").map((cell) => cell.textContent)).toEqual(["42%", "—", "—", "17%"]);
+  expect(latest).toBe(`Latest, ${caption.textContent}`);
+  expect(attr(svg, "aria-label")).toContain(latest);
+  await press("Escape");
+  expect(caption.textContent).toBe(latest);
+});

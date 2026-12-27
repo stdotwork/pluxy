@@ -193,29 +193,45 @@ func (o *overview) outProblems() []problem {
 		}
 		byProvider[a.Extension] = append(byProvider[a.Extension], a)
 	}
+providers:
 	for _, provider := range order {
 		if slices.ContainsFunc(o.outages, func(g management.Outage) bool { return g.Provider == provider }) {
 			continue
 		}
-		waits := false
+		accounts := byProvider[provider]
+		var exhausted []string
 		var back time.Time
-		if slices.ContainsFunc(byProvider[provider], func(a management.Account) bool {
-			state := a.Health.State
-			if state == management.HealthExhausted {
-				waits = true
+		for _, a := range accounts {
+			switch a.Health.State {
+			case management.HealthOK, "", management.HealthCooling:
+				continue providers
+			case management.HealthExhausted:
+				exhausted = append(exhausted, shownName(a))
 				if t := a.Health.Until; t != nil && (back.IsZero() || t.Before(back)) {
 					back = *t
 				}
 			}
-			return state == management.HealthOK || state == "" || state == management.HealthCooling
-		}) || !waits {
+		}
+		if len(exhausted) == 0 {
 			continue
 		}
-		why := "Every account has used up its limit."
-		if back.After(o.at) {
-			why += " The first is back " + clock(back, o.at) + ", in " + shortSpan(back.Sub(o.at)) + "."
+		p := problem{tone: warn, title: providerTitle(provider) + " has no available accounts"}
+		firstBack := "The first"
+		switch {
+		case len(exhausted) == len(accounts):
+			p.title = providerTitle(provider) + " is used up"
+			p.why = "Every account has used up its limit."
+			p.fix, p.about = []string{"account", "add", provider}, "adds another account"
+		case len(exhausted) == 1:
+			p.why = exhausted[0] + " has used up its limit."
+			firstBack = "It"
+		default:
+			p.why = joinNames(exhausted) + " have used up their limits."
 		}
-		out = append(out, problem{tone: warn, title: providerTitle(provider) + " is used up", why: why, fix: []string{"account", "add", provider}, about: "adds another account"})
+		if back.After(o.at) {
+			p.why += " " + firstBack + " is back " + clock(back, o.at) + ", in " + shortSpan(back.Sub(o.at)) + "."
+		}
+		out = append(out, p)
 	}
 	return out
 }

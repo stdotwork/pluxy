@@ -114,7 +114,14 @@ const t = strings("accounts", {
   cancel: "Cancel",
   removeOne: "Remove {name}?",
   removeMany: { one: "Remove {count} account?", other: "Remove {count} accounts?" },
-  removeText: "pluxy deletes its saved sign-in. To use it again, add it again.",
+  removeText: {
+    one: "pluxy deletes its saved sign-in. To use it again, add it again.",
+    other: "pluxy deletes their saved sign-ins. To use them again, add them again.",
+  },
+  skippedHome: {
+    one: "Skipped {count} account lent by your home.",
+    other: "Skipped {count} accounts lent by your home.",
+  },
   skipped: {
     one: "Skipped {count} account set in pluxy's settings file.",
     other: "Skipped {count} accounts set in pluxy's settings file.",
@@ -158,8 +165,17 @@ function AccountsSkeleton() {
 }
 
 interface Report {
-  skipped: number;
+  skipped: string[];
   errors: string[];
+}
+
+function skippedRemoval(chosen: Account[]): string[] {
+  const config = chosen.filter((a) => a.source === "config").length;
+  const home = chosen.filter((a) => a.source === "home").length;
+  const messages: string[] = [];
+  if (config) messages.push(t("skipped", { count: config }));
+  if (home) messages.push(t("skippedHome", { count: home }));
+  return messages;
 }
 
 function AccountCard(props: LineProps) {
@@ -501,7 +517,7 @@ export function AccountsPage() {
   const tags = [...choices].sort();
   const [address, setAddress] = useAddress();
   const [checked, setChecked] = useState<Set<string>>(new Set());
-  const [asking, setAsking] = useState<Account[]>();
+  const [asking, setAsking] = useState<{ chosen: Account[]; targets: Account[] }>();
   const [renaming, setRenaming] = useState<Account>();
   const [report, setReport] = useState<Report>();
   const view: View = themes?.resolved?.layout?.list === "cards" ? "cards" : "list";
@@ -575,6 +591,12 @@ export function AccountsPage() {
   const failure = (why: string, a?: Account) =>
     a ? p.text(t("failure", { name: naming.of(a), error: why }), accountIdentities(a)) : why;
 
+  const askRemoval = (chosen: Account[]) => {
+    const targets = batchTargets(chosen, "remove");
+    if (targets.length) setAsking({ chosen, targets });
+    else setReport({ skipped: skippedRemoval(chosen), errors: [] });
+  };
+
   const runBatch = async (action: BatchAction, chosen: Account[] = selected, until?: Date) => {
     setAsking(undefined);
     setTagging(undefined);
@@ -622,7 +644,7 @@ export function AccountsPage() {
     setChecked((old) => new Set([...old].filter((id) => !removed.has(id))));
     if (turns && !selecting && toasts && errors[0]) {
       toasts.show({ kind: "note", tone: "bad", title: errors[0] });
-    } else setReport({ skipped: chosen.length - targets.length, errors });
+    } else setReport({ skipped: action === "remove" ? skippedRemoval(chosen) : [], errors });
     setActing(undefined);
     refocus();
     if (!toasts || !before) return;
@@ -710,7 +732,7 @@ export function AccountsPage() {
       ...(canTest(a, line.status) && { test: () => tests.run([a]) }),
       ...(first !== undefined && { first: () => useFirst(a, first) }),
       ...(!p.on && { tags: () => setTagging([a]) }),
-      ...(own && { rename: () => setRenaming(a), remove: () => setAsking([a]) }),
+      ...(own && { rename: () => setRenaming(a), remove: () => askRemoval([a]) }),
     };
   };
 
@@ -915,11 +937,13 @@ export function AccountsPage() {
               </div>
             </div>
 
-            {report && (report.skipped > 0 || report.errors.length > 0) && (
+            {report && (report.skipped.length > 0 || report.errors.length > 0) && (
               <div class="accounts-report">
-                {report.skipped > 0 && (
-                  <Notice tone="muted">{t("skipped", { count: report.skipped })}</Notice>
-                )}
+                {report.skipped.map((message) => (
+                  <Notice key={message} tone="muted">
+                    {message}
+                  </Notice>
+                ))}
                 {report.errors.map((error) => (
                   <Notice key={error} tone="danger">
                     {error}
@@ -1044,7 +1068,7 @@ export function AccountsPage() {
                     size="small"
                     variant="danger"
                     {...batchButton("remove")}
-                    onClick={() => setAsking(selected)}
+                    onClick={() => askRemoval(selected)}
                   >
                     {t("remove")}
                   </Button>
@@ -1081,15 +1105,15 @@ export function AccountsPage() {
       {asking && (
         <ConfigDialog
           title={
-            asking.length === 1 && asking[0]
-              ? t("removeOne", { name: naming.of(asking[0]) })
-              : t("removeMany", { count: asking.length })
+            asking.targets.length === 1 && asking.targets[0]
+              ? t("removeOne", { name: naming.of(asking.targets[0]) })
+              : t("removeMany", { count: asking.targets.length })
           }
           close={() => setAsking(undefined)}
         >
-          <p>{t("removeText")}</p>
+          <p>{t("removeText", { count: asking.targets.length })}</p>
           <div class="actions">
-            <Button variant="danger" onClick={() => runBatch("remove", asking)}>
+            <Button variant="danger" onClick={() => runBatch("remove", asking.chosen)}>
               {t("removeNow")}
             </Button>
             <Button onClick={() => setAsking(undefined)}>{t("cancel")}</Button>

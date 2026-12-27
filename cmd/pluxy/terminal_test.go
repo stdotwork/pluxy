@@ -237,6 +237,27 @@ func TestOneCauseIsOneProblem(t *testing.T) {
 	}
 }
 
+func TestMixedAccountProblemsKeepTheSignInFix(t *testing.T) {
+	now := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	back := now.Add(90 * time.Minute)
+	o := &overview{at: now, accounts: []management.Account{
+		person("a", "Work", "claude", func(a *management.Account) {
+			a.Health = management.Health{State: management.HealthExhausted, Until: &back}
+		}),
+		person("b", "Home", "claude", in(management.HealthNeedsLogin, management.ActionSignIn)),
+	}}
+	o.handles = namedAccounts(o.accounts)
+	var report strings.Builder
+	for _, l := range problemLines(o.problems(), 100) {
+		report.WriteString(l.plain() + "\n")
+	}
+	got := report.String()
+	if !strings.Contains(got, "pluxy account login home") || !strings.Contains(got, "Work") || !strings.Contains(got, "in 1h 30m") ||
+		strings.Contains(got, "Every account") || strings.Contains(got, "Claude is used up") || strings.Contains(got, "pluxy account add") {
+		t.Errorf("mixed accounts:\n%s", got)
+	}
+}
+
 func TestEveryFixIsACommand(t *testing.T) {
 	var out []problem
 	for _, action := range []string{management.ActionSignIn, management.ActionNewKey, management.ActionEditConfig, management.ActionCheckProvider, management.ActionInstallExtension,

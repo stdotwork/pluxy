@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -11,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stdotwork/pluxy/management"
 )
 
 func runAgainst(srv *httptest.Server, terminal bool, stdout io.Writer, args ...string) (string, int) {
@@ -165,6 +168,22 @@ func TestLogsTerminalEscaping(t *testing.T) {
 	defer srv2.Close()
 	if out, _, code := runLogs(srv2, true, "logs", "request", "trace-1"); code != 0 || out != "a\\xc3" {
 		t.Errorf("a file ending inside a character on a terminal: %d %q, want a\\xc3", code, out)
+	}
+}
+
+func TestLogsJSONFiltersBeforeLimitingAndKeepsCursor(t *testing.T) {
+	const warning = "[2026-12-25 10:00:01.000] [warn ] retrying"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != mgmt+"/logs" || r.URL.RawQuery != "after=123" {
+			t.Errorf("unexpected request: %s", r.URL)
+		}
+		io.WriteString(w, `{"lines":["[2026-12-25 10:00:00.000] [error] full","`+warning+`","[2026-12-25 10:00:02.000] [info ] done"],"line-count":3,"latest-timestamp":1798192802.5}`)
+	}))
+	defer srv.Close()
+	out, errOut, code := runLogs(srv, false, "log", "show", "--json", "--problems", "--after", "123", "--limit", "1")
+	var got management.LogLines
+	if code != 0 || errOut != "" || json.Unmarshal([]byte(out), &got) != nil || got.Count != 1 || len(got.Lines) != 1 || got.Lines[0] != warning || got.Latest != 1798192802.5 {
+		t.Errorf("filtered logs: exit %d, %s%s", code, out, errOut)
 	}
 }
 

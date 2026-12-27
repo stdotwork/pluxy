@@ -450,7 +450,7 @@ test("Select's Remove… skips accounts set in the settings file and says so; Tu
   expect(page.text()).not.toContain("Skipped");
 
   await click(button(page.root, "Remove…"));
-  expect(page.text()).toContain("Remove 2 accounts?");
+  expect(page.text()).toContain("Remove mine?");
   expect(page.text()).toContain("pluxy deletes its saved sign-in. To use it again, add it again.");
   expect(page.changes()).toEqual(["PATCH /accounts/mine", "PATCH /accounts/from-file"]);
   await click(button(page.root, "Remove"));
@@ -463,6 +463,32 @@ test("Select's Remove… skips accounts set in the settings file and says so; Tu
 
   await click(button(page.root, "Turn on"));
   expect(page.changes().slice(3)).toEqual(["PATCH /accounts/from-file"]);
+});
+
+test("Remove explains both skipped sources and leaves their accounts selected", async () => {
+  const page = await mount([
+    reply(account("mine"), account("file", { source: "config" }), account("lent", { source: "home" })),
+  ]);
+  await click(button(page.root, "Select"));
+  await click(button(page.root, "Select all"));
+  await click(button(page.root, "Remove…"));
+  expect(page.text()).toContain("Remove mine?");
+  await click(button(page.root, "Remove"));
+  expect(page.changes()).toEqual(["DELETE /accounts/mine"]);
+  expect(page.text()).toContain("Skipped 1 account set in pluxy's settings file.");
+  expect(page.text()).toContain("Skipped 1 account lent by your home.");
+  expect(page.text()).toContain("2 selected");
+});
+
+test("Remove on home accounts explains why they stay without asking to delete anything", async () => {
+  const page = await mount([reply(account("a", { source: "home" }), account("b", { source: "home" }))]);
+  await click(button(page.root, "Select"));
+  await click(button(page.root, "Select all"));
+  await click(button(page.root, "Remove…"));
+  expect(page.text()).toContain("Skipped 2 accounts lent by your home.");
+  expect(page.text()).not.toContain("settings file");
+  expect(page.text()).not.toContain("Remove 2 accounts?");
+  expect(page.changes()).toEqual([]);
 });
 
 test("without events the list is read every 10 seconds, but not while Select is on", async () => {
