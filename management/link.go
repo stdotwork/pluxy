@@ -505,6 +505,10 @@ type LinkStatus struct {
 	// since this core started. An ID can be another account's since: MoveReceipts tells them apart.
 	AccountsMoved []string      `json:"accounts_moved,omitempty"`
 	MoveReceipts  []MoveReceipt `json:"move_receipts,omitempty"`
+
+	// UsagePending counts records this computer still holds for its home, including those
+	// sent but unconfirmed. Zero does not guarantee the home has a complete history.
+	UsagePending *int `json:"usage_pending,omitempty"`
 }
 
 // MoveReceipt says that the home with core ID Home confirmed it took the sign-in SignIn, which this

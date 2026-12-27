@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/private"
@@ -43,9 +44,30 @@ type usageAck struct {
 }
 
 type usagePosition struct {
-	HomeID string `json:"home_id"`
-	Acked  uint64 `json:"acked"`
-	Sent   uint64 `json:"sent"`
+	HomeID    string `json:"home_id"`
+	Acked     uint64 `json:"acked"`
+	Sent      uint64 `json:"sent"`
+	Uncertain bool   `json:"uncertain,omitempty"`
+}
+
+func (p *usagePosition) UnmarshalJSON(b []byte) error {
+	var saved struct {
+		HomeID    string  `json:"home_id"`
+		Acked     *uint64 `json:"acked"`
+		Sent      *uint64 `json:"sent"`
+		Uncertain bool    `json:"uncertain"`
+	}
+	if err := json.Unmarshal(b, &saved); err != nil {
+		return err
+	}
+	*p = usagePosition{HomeID: saved.HomeID, Uncertain: saved.Uncertain || saved.Acked == nil || saved.Sent == nil}
+	if saved.Acked != nil {
+		p.Acked = *saved.Acked
+	}
+	if saved.Sent != nil {
+		p.Sent = *saved.Sent
+	}
+	return nil
 }
 
 type queuedUsage struct {
@@ -60,9 +82,11 @@ type outbox struct {
 	now     func() time.Time
 	wake    chan struct{}
 
+	count      atomic.Int64
 	mu         sync.Mutex
 	home       string
 	unread     bool
+	uncertain  bool
 	pendingAck uint64
 	acked      uint64
 	sent       uint64
@@ -81,12 +105,30 @@ func newOutbox(dir string) *outbox {
 		most: MaxUsageBacklog, now: time.Now, wake: make(chan struct{}, 1)}
 }
 
+func (o *outbox) pending() *int {
+	count := int(o.count.Load())
+	if count < 0 {
+		return nil
+	}
+	return &count
+}
+
+func (o *outbox) unlock() {
+	if o.home == "" || o.unread || o.uncertain || o.torn || o.pendingAck > o.acked {
+		o.count.Store(-1)
+	} else {
+		o.count.Store(int64(len(o.queue)))
+	}
+	o.mu.Unlock()
+}
+
 func (o *outbox) load(home string) {
 	o.mu.Lock()
-	defer o.mu.Unlock()
+	defer o.unlock()
 	o.unread, o.pendingAck = false, 0
 	o.home, o.acked, o.sent, o.last, o.queue, o.lines, o.inFlight, o.torn = home, 0, 0, 0, nil, 0, 0, false
 	p, found, err := o.pos.load()
+	o.uncertain = err != nil || found && p.HomeID == ""
 	if err != nil {
 		log.Printf("error: link: %s cannot be read, so the usage records this device has not sent its home yet are sent again: %v", o.pos.path, err)
 	}
@@ -97,8 +139,12 @@ func (o *outbox) load(home string) {
 		o.removeFiles()
 		found, p = false, usagePosition{}
 	}
+	o.uncertain = o.uncertain || p.Uncertain || p.Acked > p.Sent
 	o.acked, o.sent = p.Acked, p.Sent
 	if !found {
+		if _, err := os.Lstat(o.records); !errors.Is(err, fs.ErrNotExist) {
+			o.uncertain = true
+		}
 		o.savePosition()
 	}
 	o.restore()
@@ -116,6 +162,9 @@ func (o *outbox) restore() {
 		return
 	}
 	o.unread = false
+	if o.last < o.sent {
+		o.uncertain = true
+	}
 	o.last = max(o.last, o.sent)
 	for _, q := range pending {
 		o.enqueue(q.Record)
@@ -149,7 +198,12 @@ func (o *outbox) readRecords() (unterminated bool, err error) {
 		if t := bytes.TrimSpace(line); len(t) > 0 {
 			o.lines++
 			var q queuedUsage
-			if json.Unmarshal(t, &q) == nil && q.Seq > o.last && len(q.Record) > 0 {
+			if json.Unmarshal(t, &q) != nil || q.Seq == 0 || len(q.Record) == 0 || q.Seq > o.acked && q.Seq <= o.last {
+				o.uncertain = true
+			} else if q.Seq > o.last {
+				if q.Record[0] != '{' {
+					o.uncertain = true
+				}
 				o.last = q.Seq
 				o.queue = append(o.queue, q)
 				if len(o.queue) > 2*o.most {
@@ -180,7 +234,8 @@ func (o *outbox) compact() {
 }
 
 func (o *outbox) savePosition() {
-	if err := o.pos.save(usagePosition{HomeID: o.home, Acked: o.acked, Sent: o.sent}); err != nil {
+	if err := o.pos.save(usagePosition{HomeID: o.home, Acked: o.acked, Sent: o.sent, Uncertain: o.uncertain}); err != nil {
+		o.uncertain = true
 		log.Printf("error: %v", err)
 	}
 }
@@ -201,7 +256,7 @@ func (o *outbox) enqueue(record json.RawMessage) queuedUsage {
 
 func (o *outbox) add(build func() json.RawMessage) {
 	o.mu.Lock()
-	defer o.mu.Unlock()
+	defer o.unlock()
 	if o.home == "" {
 		return
 	}
@@ -240,13 +295,13 @@ func (o *outbox) online() {
 		o.restore()
 	}
 	o.inFlight, o.awaiting = 0, true
-	o.mu.Unlock()
+	o.unlock()
 	o.poke()
 }
 
 func (o *outbox) batch() (usageMessage, bool) {
 	o.mu.Lock()
-	defer o.mu.Unlock()
+	defer o.unlock()
 	if o.home == "" || o.awaiting {
 		return usageMessage{}, false
 	}
@@ -279,7 +334,7 @@ func (o *outbox) batch() (usageMessage, bool) {
 
 func (o *outbox) ack(seq uint64) {
 	o.mu.Lock()
-	defer o.mu.Unlock()
+	defer o.unlock()
 	if o.home == "" {
 		return
 	}
@@ -293,6 +348,7 @@ func (o *outbox) ack(seq uint64) {
 }
 
 func (o *outbox) applyAck(seq uint64) {
+	o.pendingAck = 0
 	switch {
 	case seq > o.sent:
 		var rest []queuedUsage
@@ -324,6 +380,9 @@ func (o *outbox) applyAck(seq uint64) {
 		}
 	default:
 		return
+	}
+	if len(o.queue) == 0 && !o.torn {
+		o.uncertain = false
 	}
 	o.savePosition()
 }
@@ -359,7 +418,7 @@ func (o *outbox) rewrite() {
 
 func (o *outbox) leave() {
 	o.mu.Lock()
-	defer o.mu.Unlock()
+	defer o.unlock()
 	if o.unread {
 		o.restore()
 	}

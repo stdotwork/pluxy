@@ -131,7 +131,7 @@ type Node struct {
 	homeVer        string
 	homeLimits     bool
 	clockAhead     time.Duration
-	clockCompared  bool
+	usageAhead     atomic.Int64
 	ended          *management.LinkEnded
 	cancelConn     context.CancelFunc
 	onHome         func(home string)
@@ -315,7 +315,7 @@ func (n *Node) Nudge() {
 func (n *Node) Woke() {
 	n.woke.Store(true)
 	n.mu.Lock()
-	n.clockCompared = false
+	n.usageAhead.Store(0)
 	n.mu.Unlock()
 	n.Nudge()
 	n.LeasesAgain()
@@ -334,12 +334,7 @@ func (n *Node) ClockAheadOfHome() time.Duration {
 }
 
 func (n *Node) AtHome(t time.Time) time.Time {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if !n.clockCompared {
-		return t
-	}
-	return t.Add(-n.clockAhead)
+	return t.Add(-time.Duration(n.usageAhead.Load()))
 }
 
 func (n *Node) tookLeases(l *homeLink, m leasesMessage) {
@@ -353,7 +348,8 @@ func (n *Node) tookLeases(l *homeLink, m leasesMessage) {
 		return
 	}
 	f, was := n.onLeases, n.clockAhead
-	n.clockAhead, n.clockCompared = ahead, true
+	n.clockAhead = ahead
+	n.usageAhead.Store(int64(ahead))
 	n.mu.Unlock()
 	if ahead != was && ahead != 0 {
 		log.Printf("link: this computer's clock and its home's differ by %s, so the times your home sends are read by your home's clock. Set both clocks right", ahead.Abs())
@@ -425,6 +421,7 @@ func (n *Node) Status() management.LinkStatus {
 		s.Home = &management.LinkHome{CoreID: n.link.HomeID, Name: n.link.HomeName, Address: n.link.Address, Version: n.homeVer}
 		s.Connection, s.Since, s.LastError = n.connection, &since, n.lastErr
 		s.Addresses = n.addressViews(n.link)
+		s.UsagePending = n.usage.pending()
 		if n.onUpdate != nil {
 			u := n.updateView()
 			s.Update = &u
@@ -743,7 +740,8 @@ func (n *Node) drop(l *homeLink, ended management.LinkEnded) error {
 		n.cancelConn = nil
 	}
 	n.link, n.connection, n.lastErr, n.homeVer, n.trouble = nil, "", "", "", nil
-	n.clockAhead, n.clockCompared = 0, false
+	n.clockAhead = 0
+	n.usageAhead.Store(0)
 	n.online = nil
 	n.finishComputers()
 	n.computers = computersAnswer{}
