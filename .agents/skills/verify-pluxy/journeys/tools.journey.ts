@@ -16,8 +16,7 @@ export default async function (j: Journey) {
     await expect(row("Claude Code")).toBeVisible({ timeout: 20000 });
     await expect(row("Codex")).toBeVisible();
     await expect(row("Claude Code").getByRole("button", { name: "Connect" })).toBeVisible();
-    await page.locator('[data-part="tools-more"] > details > summary').click();
-    await expect(page.getByRole("link", { name: /Another tool/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Setup guide" })).toBeVisible();
   });
   j.note(`before: claude-code ${await clientState("claude-code")}`);
 
