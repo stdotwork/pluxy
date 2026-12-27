@@ -2,6 +2,7 @@ import { useState } from "preact/hooks";
 import type { Account } from "../api";
 import { Button } from "../base";
 import { strings } from "../strings";
+import { Notice } from "../ui";
 import { ConfigDialog } from "./configDialog";
 
 const t = strings("accounts.tags", {
@@ -9,6 +10,7 @@ const t = strings("accounts.tags", {
   about: "Tags help you find accounts on this computer. They don’t change routing or access.",
   name: "Tag name",
   example: "Work or Personal",
+  tooLong: "Use at most 32 characters.",
   add: "Add tag",
   remove: "Remove tag",
   cancel: "Cancel",
@@ -24,8 +26,9 @@ export function TagDialog(props: {
 }) {
   const [value, setValue] = useState("");
   const tag = value.trim();
+  const tooLong = [...tag].length > 32;
   const has = (a: Account) => a.tags?.includes(tag);
-  const canAdd = tag !== "" && !props.accounts.every(has);
+  const canAdd = tag !== "" && !tooLong && !props.accounts.every(has);
   return (
     <ConfigDialog title={t("title", { count: props.accounts.length })} close={props.close}>
       <form
@@ -42,12 +45,13 @@ export function TagDialog(props: {
             data-slot="input"
             type="text"
             autocomplete="off"
-            maxLength={32}
+            aria-invalid={tooLong || undefined}
             placeholder={t("example")}
             value={value}
             onInput={(e) => setValue(e.currentTarget.value)}
           />
         </label>
+        {tooLong && <Notice tone="danger">{t("tooLong")}</Notice>}
         {props.tags.length > 0 && (
           <div class="account-tag-choices">
             {props.tags.map((name) => (

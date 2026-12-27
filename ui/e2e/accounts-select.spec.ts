@@ -226,3 +226,19 @@ test("a tag spans providers, keeps pool status and limits actions to visible mat
   await action(page, "Turn on").press("Enter");
   await expect.poll(turnedOff).toEqual(["claude-team"]);
 });
+
+test("tags count trimmed Unicode characters and never truncate the name", async ({ page }) => {
+  await openAccounts(page);
+  await select(page).click();
+  await pick(page, "Main").press("Space");
+  await action(page, "Tags…").click();
+  const name = page.getByLabel("Tag name");
+  const tag = "🪐".repeat(32);
+  await name.fill(`${tag}x`);
+  await expect(name).toHaveValue(`${tag}x`);
+  await expect(page.getByRole("alert")).toContainText("32 characters");
+  await expect(page.getByRole("button", { name: "Add tag" })).toBeDisabled();
+  await name.fill(`  ${tag}  `);
+  await name.press("Enter");
+  await expect.poll(async () => (await listed()).find((a) => a.id === "codex-pro")?.tags).toContain(tag);
+});

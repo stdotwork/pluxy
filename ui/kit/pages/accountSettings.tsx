@@ -11,6 +11,7 @@ import {
   codexWebSocketsOn,
   draftChanged,
   draftOf,
+  exactNumbers,
   type InvalidField,
   type ModelDraft,
   modelRow,
@@ -171,6 +172,15 @@ const excludedText = (patterns: Account["excluded_models"]) =>
     ? patterns.map((x) => (x.trim() === HIDE_ALL ? t("everyModel") : x)).join(", ")
     : undefined;
 
+function offersPaidUsage(a: Account): boolean {
+  return (
+    a.spend_paid_usage !== undefined ||
+    a.health?.action === "allow_paid_usage" ||
+    !!a.quota?.quota?.limits?.some((limit) => limit.paid) ||
+    (a.kind === "oauth" && ["pluxy/claude", "pluxy/codex", "pluxy/xai"].includes(a.extension ?? ""))
+  );
+}
+
 export function AccountSettings(props: { account: Account }) {
   const a = props.account;
   const p = usePrivacy();
@@ -199,13 +209,7 @@ export function AccountSettings(props: { account: Account }) {
           [t("priority"), a.priority ?? 0],
           [t("weight"), a.weight],
           [t("disableCooling"), flag(a.disable_cooling)],
-          [
-            t("spendPaidUsage"),
-            flag(
-              a.spend_paid_usage ??
-                (a.kind === "oauth" && a.extension === "pluxy/claude" ? false : undefined),
-            ),
-          ],
+          [t("spendPaidUsage"), offersPaidUsage(a) ? flag(a.spend_paid_usage ?? false) : undefined],
           [t("retry"), a.request_retry ?? t("inherit")],
           [t("maxConcurrency"), a.max_concurrency || t("noLimit")],
           [t("models"), p.text(modelText(a.models), ids)],
@@ -251,12 +255,15 @@ export function AccountEdit(props: {
   onChanged: () => void;
   disabled?: boolean;
 }) {
-  const [alias] = useState(aliasInAddress);
+  const [alias, setAlias] = useState(aliasInAddress);
   const inFileOnly = !!props.account.edit_in_file;
   const [open, setOpen] = useState(alias !== undefined && !inFileOnly);
   const close = () => {
     setOpen(false);
-    if (alias !== undefined) forgetAlias();
+    if (alias !== undefined) {
+      forgetAlias();
+      setAlias(undefined);
+    }
   };
   return (
     <>
@@ -427,7 +434,7 @@ function EditForm(props: {
             checked={draft.disableCooling}
             onChange={(v) => set("disableCooling", v)}
           />
-          {a.kind === "oauth" && a.extension === "pluxy/claude" && (
+          {offersPaidUsage(a) && (
             <Switch
               label={t("spendPaidUsage")}
               hint={t("spendPaidUsageHint")}
@@ -442,6 +449,8 @@ function EditForm(props: {
               checked={settings !== undefined && codexWebSocketsOn(settings)}
               onChange={(v) => {
                 if (settings === undefined) return setInvalid({ field: "settings" });
+                if (a.settings_inexact || !exactNumbers(draft.settings))
+                  return setInvalid({ field: "settingsNumber" });
                 set("settings", JSON.stringify({ ...settings, websockets: v }, null, 2));
               }}
             />

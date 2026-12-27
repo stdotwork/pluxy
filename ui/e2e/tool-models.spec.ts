@@ -121,4 +121,7 @@ test("a request for a model no account serves says what is served and leads to a
   await page.getByRole("button", { name: "Discard changes", exact: true }).click();
   await expect(form).toHaveCount(0);
   expect(page.url()).not.toContain("alias=");
+  await page.getByRole("button", { name: "Edit settings", exact: true }).click();
+  await expect(aliases).toBeVisible();
+  await expect(aliases.getByLabel("Alias", { exact: true })).toHaveCount(0);
 });

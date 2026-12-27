@@ -337,6 +337,17 @@ test("the Codex WebSocket switch reads on for OpenAI's own hosts unless turned o
   }
 });
 
+test("paid usage starts off on supported sign-ins and is absent on unrelated accounts", () => {
+  const summary = (more: Partial<Account>) =>
+    renderToString(h(AccountSettings, { account: { ...plain, ...more } }));
+  for (const extension of ["pluxy/claude", "pluxy/codex", "pluxy/xai"]) {
+    expect(summary({ kind: "oauth", extension })).toMatch(/spend_paid_usage.*>Off</);
+    expect(summary({ kind: "api_key", extension })).not.toContain("spend_paid_usage");
+  }
+  expect(summary({ kind: "oauth", extension: "pluxy/gemini" })).not.toContain("spend_paid_usage");
+  expect(summary({ spend_paid_usage: true })).toMatch(/spend_paid_usage.*>On</);
+});
+
 test("spend_paid_usage is a switch that is written only when it changes", () => {
   const a = account(`{}`);
   expect(draftOf(a).spendPaidUsage).toBe(false);

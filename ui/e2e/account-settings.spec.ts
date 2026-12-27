@@ -15,6 +15,7 @@ interface Listed {
   proxy_url?: string;
   headers?: Record<string, string>;
   settings?: Record<string, unknown>;
+  spend_paid_usage?: boolean;
 }
 
 async function addAccount(id: string, method: string, input: Record<string, string>) {
@@ -185,6 +186,56 @@ test("settings show a placeholder for a secret, and saving keeps the secret", as
   await expect(form).toHaveCount(0);
   expect(await page.content()).not.toContain(secret);
   expect(await echoed()).toEqual({ base_url: "https://two.example/v1", api_key: secret });
+});
+
+test("the Codex WebSockets switch refuses to round an edited number", async ({ page }) => {
+  const id = "settings-codex";
+  await addAccount(id, "api_key", { api_key: id });
+  await page.route("**/v0/management/accounts", async (route) => {
+    const { body } = await core.mgmt<{ accounts: Listed[] }>("GET", "/accounts");
+    const accounts = body.accounts.map((a) => (a.id === id ? { ...a, extension: "pluxy/codex" } : a));
+    await route.fulfill({ json: { accounts } });
+  });
+  await openPanel(page, core);
+  await signIn(page, core);
+  const detail = await openAccount(page, id);
+  await detail.getByRole("button", { name: "Edit settings" }).click();
+  const form = page.getByRole("dialog");
+  const text = form.getByLabel("Settings (settings)");
+  const toggle = form.getByRole("switch", { name: /^WebSockets/ });
+  const raw = '{"n":9007199254740993}';
+  await text.fill(raw);
+  await toggle.press("Space");
+  await expect(text).toHaveValue(raw);
+  await expect(toggle).toBeChecked();
+  await expect(form.getByRole("alert")).toContainText("cannot edit accurately");
+  await text.fill('{"n":12}');
+  await toggle.press("Space");
+  await form.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(form).toHaveCount(0);
+  expect((await listed(id))?.settings).toEqual({ n: 12, websockets: false });
+  expect((await core.mgmt("DELETE", `/accounts/${id}`)).status).toBe(204);
+});
+
+test("an account reporting paid credits only spends them by explicit choice", async ({ page }) => {
+  const id = "settings-paid";
+  await addAccount(id, "settings", { settings: '{"paid_balance":50}' });
+  expect((await core.mgmt("GET", `/accounts/${id}/quota`)).status).toBe(200);
+  await openPanel(page, core);
+  await signIn(page, core);
+  const detail = await openAccount(page, id);
+  const form = page.getByRole("dialog");
+  const toggle = form.getByRole("switch", { name: /^Use paid extra usage/ });
+  for (const on of [true, false]) {
+    await detail.getByRole("button", { name: "Edit settings" }).click();
+    await expect(toggle).toBeChecked({ checked: !on });
+    await toggle.press("Space");
+    await form.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(form).toHaveCount(0);
+    const account = await listed(id);
+    expect(account && (account.spend_paid_usage ?? false)).toBe(on);
+  }
+  expect((await core.mgmt("DELETE", `/accounts/${id}`)).status).toBe(204);
 });
 
 test("a config account's settings are edited on its page and saved into the settings file", async ({
