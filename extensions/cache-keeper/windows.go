@@ -313,7 +313,13 @@ func (s *starter) piece(account string) protocol.List {
 		}
 		return one("Not started: "+notRouted[a.State], "No usage window is started on it until core can send it requests again"+why+".", protocol.ToneWarn)
 	case !cfg.AccountOn(a.ID, a.Provider):
-		return one("Not in scope", "\"Providers and accounts to start windows for\" names neither this account nor its provider, so none of its windows is started early.", protocol.ToneNeutral)
+		detail := "The package's window settings do not select this account or its provider."
+		if cfg.Accounts[a.ID].Enabled != nil {
+			detail = "The window_choices setting turns off early starts for this account. Account settings take priority over provider settings."
+		} else if cfg.Extensions[a.Provider].Enabled != nil {
+			detail = "The window_choices setting turns off early starts for this provider."
+		}
+		return one("Not in scope", detail, protocol.ToneNeutral)
 	}
 	v := s.planner.View(a.ID)
 	switch {

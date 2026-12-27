@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stdotwork/pluxy/sdk/format/anthropicmessages"
 	"github.com/stdotwork/pluxy/sdk/llm"
 	"github.com/stdotwork/pluxy/sdk/protocol"
 )
@@ -81,28 +82,24 @@ func subagent(headers map[string]string, b chatBody) bool {
 }
 
 func asksHourCache(body json.RawMessage) bool {
-	var v any
-	if json.Unmarshal(body, &v) != nil {
-		return false
+	automatic, marked, ok := anthropicmessages.CacheBreakpoints(body)
+	if !ok {
+		var decoded map[string]any
+		if json.Unmarshal(body, &decoded) != nil {
+			return false
+		}
+		normalized, err := json.Marshal(decoded)
+		if err != nil {
+			return false
+		}
+		automatic, marked, ok = anthropicmessages.CacheBreakpoints(normalized)
 	}
-	return marksHour(v)
+	return ok && (marksHour(automatic) || slices.ContainsFunc(marked, marksHour))
 }
 
-func marksHour(v any) bool {
-	switch v := v.(type) {
-	case map[string]any:
-		if cc, ok := v["cache_control"].(map[string]any); ok && cc["ttl"] == hourCacheTTL {
-			return true
-		}
-		for _, x := range v {
-			if marksHour(x) {
-				return true
-			}
-		}
-	case []any:
-		return slices.ContainsFunc(v, marksHour)
-	}
-	return false
+func marksHour(control json.RawMessage) bool {
+	var policy map[string]any
+	return len(control) > 0 && json.Unmarshal(control, &policy) == nil && policy["ttl"] == hourCacheTTL
 }
 
 func sessionKey(headers map[string]string, b chatBody, model string) string {

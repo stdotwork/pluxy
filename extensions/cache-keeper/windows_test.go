@@ -177,6 +177,14 @@ func TestThePieceSaysWhyAnAccountHasNoWindows(t *testing.T) {
 	if items := s.piece("c1").Items; len(items) != 1 || items[0].Title != "Not in scope" || len(core.refreshed) != 0 {
 		t.Fatalf("out of scope: %+v, read %v", items, core.refreshed)
 	}
+	s, _ = noonStarter(t, `{"start_windows":true,"window_choices":"{\"extensions\":{\"pluxy/claude\":{},\"pluxy/codex\":{\"enabled\":false}},\"accounts\":{\"c1\":{\"enabled\":false}}}"}`)
+	core.accounts = append(core.accounts, protocol.HostAccount{ID: "c2", Provider: "pluxy/codex", State: "ok"})
+	s.round(t.Context(), core)
+	for id, scope := range map[string]string{"c1": "account", "c2": "provider"} {
+		if items := s.piece(id).Items; len(items) != 1 || items[0].Title != "Not in scope" || !strings.Contains(items[0].Detail, "turns off early starts for this "+scope) || len(core.refreshed) != 0 {
+			t.Errorf("%s opted out: %+v, read %v", scope, items, core.refreshed)
+		}
+	}
 	s, _ = noonStarter(t, `{"start_windows":true}`)
 	core = &fakeCore{accounts: []protocol.HostAccount{{ID: "k1", PublicID: "acc_k1", Provider: "pluxy/kimi", State: "ok"}},
 		quota: map[string]*protocol.Quota{"k1": {Limits: []protocol.QuotaLimit{{ID: "weekly", WindowSeconds: 7 * 86400}}}}}
