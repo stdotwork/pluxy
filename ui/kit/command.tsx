@@ -119,7 +119,6 @@ export function CommandMenu(props: CommandMenuProps) {
     const back = from.current;
     if (back instanceof HTMLElement && back.isConnected && back !== document.body) back.focus();
     else {
-      // On phones the sheet containing Search has already closed.
       document
         .querySelector<HTMLButtonElement>('button[data-part="search"], [data-part="tabbar-more"]')
         ?.focus();
@@ -359,7 +358,6 @@ export function CommandMenu(props: CommandMenuProps) {
       class="command-backdrop"
       data-part="command-backdrop"
       onClick={(e) => {
-        // Removing the backdrop on pointerdown lets the tap click through to the page.
         if (e.target === e.currentTarget) close();
       }}
     >
