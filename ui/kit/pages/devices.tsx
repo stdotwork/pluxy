@@ -102,7 +102,7 @@ export function DevicesPage() {
   const p = usePrivacy();
   const { toasts, api } = useKit();
   const state = useDevices();
-  const traffic = useTraffic();
+  const traffic = useTraffic(state.phase === "ready" ? state.data?.devices.devices : undefined);
   const accounts = useLoad("accounts", api.accounts);
   useCoreEvents(["account.changed"], () => accounts.reload());
   const status = useLoad("status", api.status);

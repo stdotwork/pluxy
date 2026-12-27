@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import {
   COMPUTERS_RUNNING,
   type ComputersRunning,
@@ -122,10 +122,6 @@ const isRunning = (data: unknown): data is ComputersRunning =>
   "running" in data &&
   Array.isArray(data.running);
 
-export function useTraffic(): ComputersTraffic | undefined {
-  return useTrafficRead().traffic;
-}
-
 export function useTrafficRead() {
   const { api } = useKit();
   const [changes, setChanges] = useState<ReadonlyMap<string, { at: number; change: ComputersRunning }>>(
@@ -152,6 +148,17 @@ export function useTrafficRead() {
     countSoon();
   });
   usePoll(state.reload, followed ? TRAFFIC_MS : TRAFFIC_POLL_MS, !state.loading);
+  const reloadConnections = useCallback(
+    (joined: string[]) => {
+      setChanges((all) => {
+        const current = new Map(all);
+        for (const id of joined) current.delete(id);
+        return current;
+      });
+      state.reload();
+    },
+    [state.reload],
+  );
   const snapshot = state.data;
   const traffic =
     snapshot &&
@@ -163,13 +170,12 @@ export function useTrafficRead() {
     staleAt: state.phase === "failed" ? state.at : undefined,
     countSoon,
     snapshot,
-    reload: state.reload,
+    reloadConnections,
   };
 }
 
-export function useRunningElsewhere(devices: readonly Device[] | undefined): RunningRequest[] {
-  const { traffic, staleAt, snapshot, reload } = useTrafficRead();
-  const p = usePrivacy();
+export function useTraffic(devices: readonly Device[] | undefined): ComputersTraffic | undefined {
+  const { traffic, staleAt, snapshot, reloadConnections } = useTrafficRead();
   const previous = useRef<Map<string, string | undefined>>(undefined);
   const [waiting, setWaiting] = useState<Set<string>>();
   const online = new Map(devices?.filter((d) => d.online).map((d) => [d.id, d.since]));
@@ -184,12 +190,21 @@ export function useRunningElsewhere(devices: readonly Device[] | undefined): Run
     const joined = [...online.keys()].filter((id) => !before.has(id) || before.get(id) !== online.get(id));
     if (!joined.length) return;
     setWaiting((ids) => new Set([...(ids ?? []), ...joined]));
-    reload();
-  }, [devices, reload]);
-  if (!devices || staleAt !== undefined) return [];
-  return runningElsewhere(traffic, p).filter(
-    (r) => r.device && online.has(r.device) && !waiting?.has(r.device),
-  );
+    reloadConnections(joined);
+  }, [devices, reloadConnections]);
+  if (!traffic?.computers?.length) return traffic;
+  return {
+    ...traffic,
+    computers: traffic.computers.map((c) => {
+      if (!c.computer || !c.running.length) return c;
+      if (staleAt === undefined && online.has(c.computer) && !waiting?.has(c.computer)) return c;
+      return { ...c, running: [] };
+    }),
+  };
+}
+
+export function useRunningElsewhere(devices: readonly Device[] | undefined): RunningRequest[] {
+  return runningElsewhere(useTraffic(devices), usePrivacy());
 }
 
 export function runningElsewhere(traffic: ComputersTraffic | undefined, p: Privacy): RunningRequest[] {

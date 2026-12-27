@@ -2286,6 +2286,60 @@ test("a request a computer starts shows on the map at once, and is gone when it 
   expect(pane(m.root).textContent).toContain("Nothing is running");
 });
 
+async function busyLaptop() {
+  jest.useFakeTimers();
+  const remote = { id: "there", started_at: EARLIER, model: "laptop-model", provider: "pluxy/codex" };
+  const local = { ...remote, id: "here", model: "home-model" };
+  const traffic = dayOf(trafficOf());
+  const w = world({ devices: home(laptop), traffic, accounts: [codexAccount] });
+  const m = await w.mount();
+  await w.emit("computers.running", { computer: "", running: [local] });
+  await w.emit("computers.running", { computer: laptop.id, running: [remote] });
+  await w.click(nodeOf(m.root, laptop.id));
+  const activity = () => attr(nodeOf(m.root, laptop.id), "aria-label");
+  const provider = () => nodeOf(m.root, "provider:pluxy/codex").textContent;
+  expect(pane(m.root).textContent).toContain("laptop-model");
+  expect(m.text()).toContain("2 running now");
+  expect(provider()).toContain("2 running");
+  w.state.devices = home({ ...laptop, online: false, since: undefined });
+  await w.emit("devices.changed", {});
+  return { w, m, remote, local, activity, provider };
+}
+
+test("an offline laptop loses its running work but keeps its request history and the home's work", async () => {
+  const { m, activity, provider } = await busyLaptop();
+  expect(activity()).toContain("Offline");
+  expect(activity()).toContain("30 requests");
+  expect(activity()).toContain("0 running now");
+  expect(pane(m.root).textContent).not.toContain("laptop-model");
+  expect(pane(m.root).textContent).toContain("30 requests");
+  expect(m.text()).toContain("1 running now");
+  expect(nodeOf(m.root, "here").textContent).toContain("1 running");
+  expect(provider()).toContain("1 running");
+  expect(provider()).toContain("20 requests");
+});
+
+test("a returning laptop cannot replay the old running list before or after a new report", async () => {
+  const { w, m, remote, local } = await busyLaptop();
+  const fresh = Promise.withResolvers<ComputersTraffic>();
+  w.trafficReads.push(fresh.promise);
+  w.state.devices = home({ ...laptop, since: new Date().toISOString() });
+  await w.emit("devices.changed", {});
+  expect(pane(m.root).textContent).not.toContain("laptop-model");
+  expect(m.text()).toContain("1 running now");
+  fresh.resolve({
+    ...dayOf(),
+    computers: [
+      trafficOf({ computer: "", running: [local], uses: [], requests: 0, hourly: Array(24).fill(0) }),
+      trafficOf({ running: [{ ...remote, id: "another", model: "fresh-model" }] }),
+    ],
+  });
+  await settle();
+  expect(pane(m.root).textContent).not.toContain("laptop-model");
+  expect(pane(m.root).textContent).toContain("fresh-model");
+  expect(m.text()).toContain("2 running now");
+});
+
 test("a failed traffic recount cannot bring back a finished request", async () => {
   jest.useFakeTimers();
   const running = [
