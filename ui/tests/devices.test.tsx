@@ -160,7 +160,8 @@ interface Call {
 
 function world(opts: {
   devices: DevicesReply;
-  update?: (path: string) => number;
+  update?: (path: string) => number | Promise<number>;
+  devicesRead?: () => Promise<number> | undefined;
   link?: LinkStatus;
   address?: string;
   removed?: DeviceRemoved;
@@ -209,7 +210,11 @@ function world(opts: {
     call: async <T,>(method: Method, path: string, body?: unknown) => {
       calls.push({ method, path, body });
       if (method === "GET" && path === "/client-keys" && opts.keys) return reply<T>(200, { keys: opts.keys });
-      if (method === "GET" && path === "/devices") return reply<T>(200, state.devices);
+      if (method === "GET" && path === "/devices") {
+        const snapshot = state.devices;
+        const read = opts.devicesRead?.();
+        return reply<T>(read ? await read : 200, snapshot);
+      }
       if (method === "GET" && path === "/link") return reply<T>(200, state.link);
       if (method === "GET" && path === "/devices/traffic" && opts.traffic) return reply<T>(200, opts.traffic);
       if (method === "GET" && path === "/link/computers" && opts.siblings)
@@ -326,7 +331,8 @@ function world(opts: {
         };
         return reply<T>(202, state.link);
       }
-      if (method === "POST" && path.endsWith("/update") && opts.update) return reply<T>(opts.update(path));
+      if (method === "POST" && path.endsWith("/update") && opts.update)
+        return reply<T>(await opts.update(path));
       if (method === "POST" && path.endsWith("/providers")) {
         if (answer.providerError)
           return { status: 409, error: { code: "conflict", message: "studio went offline" } } as Reply<T>;
@@ -1949,6 +1955,117 @@ const pane = (root: FakeNode) => {
 
 const updating = (i: number, state = "failed", latest = "1.5.0") =>
   deviceN(i, { update: { allowed: true, state, latest } });
+
+test("retry reserves the whole batch before the first reply, including devices open in details", async () => {
+  const one = updating(1);
+  const two = updating(2);
+  const delayed = Promise.withResolvers<number>();
+  const sent: string[] = [];
+  const w = world({
+    devices: home(one, two),
+    update: (path) => {
+      sent.push(path);
+      return path.includes(one.id) ? delayed.promise : 202;
+    },
+  });
+  const m = await w.mount();
+  await w.click(nodeOf(m.root, two.id));
+  await w.click(button(m.root, "Retry failed (2)"));
+  const retry = button(pane(m.root), "Try again");
+  await w.click(retry);
+  expect(sent).toEqual([`/devices/${one.id}/update`]);
+  await w.settle(async () => delayed.resolve(202));
+  expect(sent).toEqual([`/devices/${one.id}/update`, `/devices/${two.id}/update`]);
+  expect(pane(m.root).textContent).toContain("Requested · box-02");
+  expect(pane(m.root).textContent).not.toContain("Try again");
+});
+
+test("a missing update reply needs a successful status check before another attempt", async () => {
+  const one = updating(1);
+  const sent: string[] = [];
+  let read = 200;
+  const w = world({
+    devices: home(one),
+    devicesRead: () => Promise.resolve(read),
+    update: (path) => {
+      sent.push(path);
+      return sent.length === 1 ? 0 : 202;
+    },
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Retry box-01"));
+  await w.click(nodeOf(m.root, one.id));
+  expect(m.text()).toContain("Not confirmed · box-01");
+  expect(m.text()).not.toContain("Not sent");
+  expect(m.text()).not.toContain("Retry box-01");
+  expect(pane(m.root).textContent).not.toContain("Try again");
+  read = 0;
+  await w.click(button(pane(m.root), "Check status"));
+  expect(m.text()).toContain("Could not check");
+  expect(pane(m.root).textContent).not.toContain("Try again");
+  read = 200;
+  await w.click(button(pane(m.root), "Check status"));
+  expect(sent).toHaveLength(1);
+  await w.click(button(pane(m.root), "Try again"));
+  expect(sent).toHaveLength(2);
+  expect(m.text()).toContain("Requested · box-01");
+  expect(m.text()).not.toContain("Not confirmed");
+});
+
+test("a new failure after checking replaces the previous request result", async () => {
+  const one = updating(1);
+  const w = world({ devices: home(one), update: () => 202 });
+  const m = await w.mount();
+  await w.click(button(m.root, "Retry box-01"));
+  expect(m.text()).toContain("Requested · box-01");
+  w.state.devices = home(updating(1, "checking"));
+  await w.emit("devices.changed");
+  expect(m.text()).not.toContain("Requested");
+  w.state.devices = home(one);
+  await w.emit("devices.changed");
+  expect(m.text()).toContain("Retry box-01");
+});
+
+test("a delayed lost reply does not offer a second attempt after installation starts", async () => {
+  const delayed = Promise.withResolvers<number>();
+  const w = world({ devices: home(updating(1)), update: () => delayed.promise });
+  const m = await w.mount();
+  await w.click(button(m.root, "Retry box-01"));
+  w.state.devices = home(updating(1, "installing"));
+  await w.emit("devices.changed");
+  await w.settle(async () => delayed.resolve(0));
+  expect(m.text()).toContain("Updating…");
+  expect(m.text()).not.toContain("Retry box-01");
+  expect(m.text()).not.toContain("Not confirmed");
+  expect(w.calls.filter((c) => c.method === "POST")).toHaveLength(1);
+});
+
+test("a late preflight cannot override a newer refusal, even for queued retries", async () => {
+  const delayed = Promise.withResolvers<number>();
+  let hold = false;
+  const one = updating(1);
+  const two = updating(2);
+  const sent: string[] = [];
+  const w = world({
+    devices: home(one, two),
+    devicesRead: () => (hold ? delayed.promise : undefined),
+    update: (path) => {
+      sent.push(path);
+      return 202;
+    },
+  });
+  const m = await w.mount();
+  hold = true;
+  await w.click(button(m.root, "Retry failed (2)"));
+  hold = false;
+  w.state.devices = home(updating(1, "refused", "1.6.0"), updating(2, "refused", "1.6.0"));
+  await w.emit("devices.changed");
+  expect(m.text()).toContain("could not verify");
+  w.state.devices = home(one, two);
+  await w.settle(async () => delayed.resolve(200));
+  expect(sent).toEqual([]);
+  expect(m.text()).not.toContain("Requested");
+});
 
 test("retry sends only the failures still eligible when each request goes out", async () => {
   const first = updating(1);

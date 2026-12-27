@@ -1,4 +1,5 @@
-import { useRef, useState } from "preact/hooks";
+import { type ComponentChildren, createContext } from "preact";
+import { useContext, useLayoutEffect, useRef, useState } from "preact/hooks";
 import type { Device, LinkStatus } from "../api/devices";
 import { Button } from "../base";
 import { strings } from "../strings";
@@ -31,6 +32,10 @@ const t = strings("deviceUpdates", {
   requested: "Requested · {name}",
   unsent: "Not sent · {name}",
   skipped: "Skipped · {name}",
+  unconfirmed: "Not confirmed · {name}. Check its status before trying again.",
+  checkFailed: "Could not check {name}. The update request is still unconfirmed.",
+  checked: "Still eligible for an update · {name}",
+  check: "Check status",
   dismiss: "Dismiss",
 });
 
@@ -79,6 +84,7 @@ function sameTarget(c: Computer, d?: Device) {
     d.update?.allowed &&
     d.name === c.name &&
     d.version === c.version &&
+    d.since === c.device?.since &&
     d.linked_at === c.device?.linked_at &&
     d.update.latest === c.device?.update?.latest &&
     d.update.state === c.device?.update?.state
@@ -86,8 +92,79 @@ function sameTarget(c: Computer, d?: Device) {
 }
 
 type Action = "ready" | "retry";
-type Result = { computer: Computer; outcome: "requested" | "unsent" | "skipped" };
-const sending = new Set<string>();
+type Outcome = "requested" | "unsent" | "skipped" | "unconfirmed" | "checkFailed" | "checked";
+type Result = { computer: Computer; outcome: Outcome };
+
+function useRequests(devices?: Device[]) {
+  const { api, unauthorized } = useKit();
+  const latest = useRef(new Map<string, Device>());
+  const active = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [results, setResults] = useState(new Map<string, Result>());
+  useLayoutEffect(() => {
+    latest.current = new Map(devices?.map((device) => [device.id, device]));
+    return () => latest.current.clear();
+  }, [devices]);
+  useLayoutEffect(() => {
+    if (results.size) {
+      const kept = new Map(results);
+      for (const [id, result] of results) {
+        const device = latest.current.get(id);
+        if (!device || (result.outcome !== "skipped" && !sameTarget(result.computer, device)))
+          kept.delete(id);
+      }
+      if (kept.size !== results.size) setResults(kept);
+    }
+  }, [devices, results]);
+  const current = (c: Computer) => sameTarget(c, latest.current.get(c.id));
+  async function request(c: Computer, check: boolean): Promise<Outcome | undefined> {
+    if (!current(c)) return "skipped";
+    const list = await api.devices();
+    if (list.status === 401) return;
+    if (list.status !== 200 || !list.body) return check ? "checkFailed" : "unsent";
+    const device = list.body.devices.find((d) => d.id === c.id);
+    if (!current(c) || !sameTarget(c, device)) return "skipped";
+    if (check) return "checked";
+    const r = await api.updateDevice(c.id);
+    if (r.status === 401) return;
+    if (r.status === 0) return "unconfirmed";
+    return r.status === 202 ? "requested" : "unsent";
+  }
+  async function send(targets: Computer[], check: boolean) {
+    if (active.current) return false;
+    active.current = true;
+    setBusy(true);
+    try {
+      const next = new Map(results);
+      for (const c of targets) {
+        const outcome = await request(c, check);
+        if (!outcome) {
+          unauthorized();
+          return false;
+        }
+        next.set(c.id, { computer: c, outcome });
+      }
+      setResults(next);
+      return true;
+    } finally {
+      active.current = false;
+      setBusy(false);
+    }
+  }
+  function clear(computers: Computer[]) {
+    const next = new Map(results);
+    for (const c of computers) next.delete(c.id);
+    setResults(next);
+  }
+  return { busy, results, send, clear };
+}
+
+const Requests = createContext<ReturnType<typeof useRequests> | undefined>(undefined);
+
+export function UpdateScope(props: { devices?: Device[]; children: ComponentChildren }) {
+  const requests = useRequests(props.devices);
+  return <Requests.Provider value={requests}>{props.children}</Requests.Provider>;
+}
 
 function UpdateActions({
   computers,
@@ -98,62 +175,41 @@ function UpdateActions({
   reload: () => void;
   single?: boolean;
 }) {
-  const { api, unauthorized } = useKit();
-  const [busy, setBusy] = useState<Action>();
-  const [results, setResults] = useState(new Map<string, Result>());
+  const requests = useContext(Requests);
   const feedback = useRef<HTMLDivElement>(null);
+  if (!requests) return null;
+  const { busy, results, send, clear } = requests;
   const ready: Computer[] = [];
   const failed: Computer[] = [];
-  for (const c of computers) {
-    if (results.size) {
-      const r = results.get(c.id);
-      if (r?.outcome === "unsent" && sameTarget(r.computer, c.device)) failed.push(c);
+  const uncertain: Computer[] = [];
+  const shown = computers.filter((c) => {
+    const r = results.get(c.id);
+    return r && (!single || r.outcome !== "skipped");
+  });
+  for (const c of shown.length ? shown : computers) {
+    const result = results.get(c.id);
+    if (shown.length && result) {
+      if (result.outcome === "unsent" || result.outcome === "checked") failed.push(c);
+      if (result.outcome === "unconfirmed" || result.outcome === "checkFailed") uncertain.push(c);
       continue;
     }
     const state = updateState(c);
     if (state === "ready") ready.push(c);
     if (state === "failed" && c.device?.update?.latest) failed.push(c);
   }
-  async function request(c: Computer) {
-    if (sending.has(c.id)) return "skipped";
-    sending.add(c.id);
-    try {
-      const list = await api.devices();
-      if (list.status === 401) return;
-      if (list.status !== 200) return "unsent";
-      const device = list.body?.devices.find((d) => d.id === c.id);
-      if (!sameTarget(c, device)) return "skipped";
-      const r = await api.updateDevice(c.id);
-      if (r.status === 401) return;
-      return r.status === 202 ? "requested" : "unsent";
-    } finally {
-      sending.delete(c.id);
-    }
-  }
-  async function ask(targets: Computer[], kind: Action) {
-    setBusy(kind);
+  async function ask(targets: Computer[], check = false) {
     const button = document.activeElement;
-    const next = new Map(results);
-    for (const c of targets) {
-      const outcome = await request(c);
-      if (!outcome) {
-        setBusy(undefined);
-        return unauthorized();
-      }
-      next.set(c.id, { computer: c, outcome });
-    }
-    setResults(next);
+    if (!(await send(targets, check))) return;
     if (document.activeElement === button && button !== document.body)
       queueMicrotask(() => {
         feedback.current?.focus();
         feedback.current?.scrollIntoView?.({ block: "nearest" });
       });
-    setBusy(undefined);
     reload();
   }
   function dismiss() {
     const section = feedback.current?.parentElement?.parentElement;
-    setResults(new Map());
+    clear(shown);
     queueMicrotask(() => section?.querySelector<HTMLElement>("summary,button")?.focus());
   }
   function action(targets: Computer[], kind: Action) {
@@ -161,11 +217,7 @@ function UpdateActions({
     const first = targets[0];
     if (!first) return null;
     return (
-      <Button
-        disabled={busy !== undefined && busy !== kind}
-        onClick={() => ask(targets, kind)}
-        title={targets.map((c) => c.shown).join(", ")}
-      >
+      <Button disabled={busy} onClick={() => ask(targets)} title={targets.map((c) => c.shown).join(", ")}>
         {single
           ? t(retry ? "retry" : "update")
           : targets.length === 1
@@ -178,10 +230,10 @@ function UpdateActions({
     <>
       {action(ready, "ready")}
       {action(failed, "retry")}
-      {results.size > 0 && (
+      {shown.length > 0 && (
         <div class="devices-actions" style={{ flexBasis: "100%" }}>
           <div ref={feedback} role="status" tabIndex={-1} class="devices-muted">
-            {computers.map((c) => {
+            {shown.map((c) => {
               const result = results.get(c.id);
               if (!result) return null;
               return (
@@ -191,9 +243,15 @@ function UpdateActions({
               );
             })}
           </div>
-          <Button size="small" variant="ghost" disabled={busy !== undefined} onClick={dismiss}>
-            {t("dismiss")}
-          </Button>
+          {uncertain.length ? (
+            <Button size="small" disabled={busy} onClick={() => ask(uncertain, true)}>
+              {t("check")}
+            </Button>
+          ) : (
+            <Button size="small" variant="ghost" disabled={busy} onClick={dismiss}>
+              {t("dismiss")}
+            </Button>
+          )}
         </div>
       )}
     </>

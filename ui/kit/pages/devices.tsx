@@ -32,7 +32,7 @@ import { MissingProviders } from "./deviceProviders";
 import { isHome, type LentRow, linkAddress, linkingNow } from "./devices.helpers";
 import { ComputerList } from "./devicesList";
 import { count, DevicesMap } from "./devicesMap";
-import { DeviceUpdates, UpdatePermission } from "./deviceUpdates";
+import { DeviceUpdates, UpdatePermission, UpdateScope } from "./deviceUpdates";
 import { GuestAccess } from "./guestAccess";
 import { BecomeHome, HomeCare, MoveHome, type NextCode, SignInAgain, StillHere } from "./homeFlow";
 import { LinkRequests } from "./linkRequests";
@@ -202,7 +202,7 @@ export function DevicesPage() {
   };
 
   return (
-    <>
+    <UpdateScope devices={view?.devices.devices}>
       <PageHead
         title={pageTitle("devices")}
         actions={
@@ -433,7 +433,7 @@ export function DevicesPage() {
           />
         )}
       </div>
-    </>
+    </UpdateScope>
   );
 }
 
