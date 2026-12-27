@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { goTo, openPanel, openSomethingElse, signIn, useCore } from "./support";
+import { goTo, openPanel, signIn, useCore } from "./support";
 
 test.setTimeout(300_000);
 const core = useCore({ firstRun: true });
@@ -12,11 +12,10 @@ test.beforeEach(async ({ page, context }) => {
   await openPanel(page, core, "/panel/#/tools");
   await signIn(page, core);
   await goTo(page, "Tools");
-  await openSomethingElse(page);
 });
 
 const row = (page: Page, tool: string) => page.locator('[data-part="tool-row"]').filter({ hasText: tool });
-const keys = (page: Page) => page.getByRole("region", { name: /^(Other keys|Keys)$/ });
+const keys = (page: Page) => page.getByRole("region", { name: "Keys", exact: true });
 const keyRow = (page: Page, name: string) => page.locator('[data-part="tool-key"]').filter({ hasText: name });
 const openKeyMenu = async (item: Locator) => {
   await item.locator('button[aria-haspopup="menu"]').click();
@@ -49,13 +48,10 @@ test("lists the tools pluxy found, with their state, and warns that there is no 
     await expect(row(page, name)).toContainText("Not installed");
     await expect(row(page, name).getByRole("button")).toHaveCount(0);
   }
-  const another = row(page, "Another tool");
-  await expect(another).toContainText("Any program that speaks the OpenAI, Claude or Gemini API");
-  await expect(another.getByRole("link", { name: "Another tool", exact: true })).toHaveAttribute(
-    "href",
-    "#/tools/other",
-  );
-  await expect(another.getByRole("button")).toHaveCount(0);
+  const manual = page.getByRole("region", { name: "Manual setup" });
+  await expect(manual.getByRole("link", { name: "Setup guide" })).toHaveAttribute("href", "#/tools/other");
+  await expect(manual).toContainText(`${core.base}/v1`);
+  await expect(keys(page)).toBeVisible();
   await expect(page.getByRole("link", { name: "Tools", exact: true })).toBeVisible();
 });
 
@@ -160,6 +156,10 @@ test("a tool whose settings moved since pluxy last looked is never called connec
     await expect(row(page, "Claude Code").locator(".tools-row-status")).toHaveText(
       "Points at another address",
     );
+    const review = row(page, "Claude Code").getByRole("link", { name: "Review settings" });
+    await expect(review).toHaveAttribute("href", "#/tools/claude-code");
+    await review.press("Enter");
+    await expect(page.locator('[data-part="tool-hero"]')).toContainText("Points elsewhere");
     expect(readFileSync(settings, "utf8")).toBe(moved);
   } finally {
     await core.mgmt("POST", "/setup/clients/claude-code/disconnect");
@@ -237,19 +237,20 @@ test("Make key on the tool page puts a real key in the text and names it in Keys
   );
 
   await goTo(page, "Tools");
-  await openSomethingElse(page);
   await expect(keys(page).locator('[data-part="tool-key"]')).toHaveCount(2);
   const shown = keyRow(page, "Claude Code");
   await expect(shown).toBeVisible();
-  await openKeyMenu(shown);
-  await shown.getByRole("menuitem", { name: "Show key", exact: true }).click();
+  const show = shown.getByRole("button", { name: "Show key", exact: true });
+  await show.press("Enter");
   const value = keys(page).locator('[data-part="key-value"]');
   await expect(value).toHaveText(key);
+  await expect(shown.getByRole("button", { name: "Hide key", exact: true })).toBeVisible();
   await expect(keys(page).locator('[data-part="key-notice"]')).toBeFocused();
   await keys(page).getByRole("button", { name: "Copy", exact: true }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(key);
   await keys(page).getByRole("button", { name: "Close", exact: true }).click();
   await expect(value).toHaveCount(0);
+  await expect(show).toBeFocused();
   await page.goto(`${core.base}/panel/#/home`);
   await goTo(page, "Tools");
   await expect(page.locator('[data-part="key-value"]')).toHaveCount(0);
@@ -366,8 +367,6 @@ test("key row menu supports Arrow keys, closes when focus leaves, and Cancel ret
 
   await trigger.focus();
   await page.keyboard.press("Enter");
-  await expect(row.getByRole("menuitem", { name: "Show key", exact: true })).toBeFocused();
-  await page.keyboard.press("ArrowDown");
   await expect(row.getByRole("menuitem", { name: "Rename", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(row.getByRole("menuitem", { name: "End and accounts…", exact: true })).toBeFocused();
@@ -380,7 +379,7 @@ test("key row menu supports Arrow keys, closes when focus leaves, and Cancel ret
   await expect(trigger).toBeFocused();
 
   await page.keyboard.press("ArrowDown");
-  await expect(row.getByRole("menuitem", { name: "Show key", exact: true })).toBeFocused();
+  await expect(row.getByRole("menuitem", { name: "Rename", exact: true })).toBeFocused();
   await page.keyboard.press("Escape");
   await page.keyboard.press("ArrowUp");
   await expect(row.getByRole("menuitem", { name: "Delete", exact: true })).toBeFocused();
@@ -389,7 +388,6 @@ test("key row menu supports Arrow keys, closes when focus leaves, and Cancel ret
   await expect(row.getByRole("menu")).toHaveCount(0);
 
   await trigger.focus();
-  await page.keyboard.press("ArrowDown");
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
   await expect(row.getByLabel("Name", { exact: true })).toBeFocused();
@@ -440,4 +438,31 @@ test("Refresh scans again", async ({ page }) => {
   await page.getByRole("button", { name: "Refresh", exact: true }).click();
   expect((await scan).status()).toBe(200);
   await expect(row(page, "Claude Code")).toBeVisible();
+});
+
+test("manual setup and keys are reachable by keyboard without creating or revealing a key", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.getByRole("button", { name: "Manual setup" }).press("Enter");
+  const manual = page.getByRole("region", { name: "Manual setup" });
+  await expect(manual.getByRole("heading", { name: "Manual setup" })).toBeFocused();
+  await manual.getByText("Claude", { exact: true }).click();
+  await expect(manual.locator("code")).toHaveText(core.base);
+  await manual.getByRole("button", { name: "Copy", exact: true }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(core.base);
+  await page.getByRole("button", { name: "Manage keys" }).press("Enter");
+  await expect(keys(page).getByRole("heading", { name: "Keys" })).toBeFocused();
+  const add = keys(page).getByRole("button", { name: "New key" });
+  await page.keyboard.press("Tab");
+  await expect(add).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(keys(page).getByLabel("Name", { exact: true })).toBeFocused();
+  await keys(page).getByRole("button", { name: "Cancel" }).click();
+  await expect(add).toBeFocused();
+  await expect(keys(page).locator('[data-part="key-value"]')).toHaveCount(0);
+  await expect(keys(page).locator('[data-part="tool-key"]')).toHaveCount(1);
+  await manual.getByRole("link", { name: "Setup guide" }).click();
+  await expect(page.locator('[data-part="another-tool-example"]')).toHaveAttribute("data-example", "claude");
+  await expect(page.getByRole("region", { name: "Address" }).locator("code")).toHaveText(core.base);
 });

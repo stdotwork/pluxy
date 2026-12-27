@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { openPanel, openSomethingElse, signIn, useCore } from "./support";
+import { openPanel, signIn, useCore } from "./support";
 
 const core = useCore({ pool: true });
 
@@ -105,7 +105,6 @@ test("a key for a friend stops working in a day, uses one account, and can be gi
 }) => {
   await openPanel(page, core, "/panel/#/tools");
   await signIn(page, core);
-  await openSomethingElse(page);
   const section = page.locator('section[aria-labelledby="tools-keys"]');
   await section.getByRole("button", { name: "New key", exact: true }).click();
   await section.getByLabel("Name", { exact: true }).fill("sam");
@@ -127,7 +126,6 @@ test("a key for a friend stops working in a day, uses one account, and can be gi
     ends_at: new Date(Date.now() - 1000).toISOString(),
   });
   await page.reload();
-  await openSomethingElse(page);
   await expect(line).toContainText("Ended");
   await line.locator('button[aria-haspopup="menu"]').click();
   await line.getByRole("menuitem", { name: "Give it more time…" }).click();

@@ -323,7 +323,7 @@ test("the rows are connected tools first, then installed ones; the others wait u
   const names = withPart(m.root, "tool-row").map(
     (r) => descend(r).find((n) => attribute(n, "class") === "tool-name")?.textContent,
   );
-  expect(names).toEqual(["Pi", "Claude Code", "Codex", "OpenCode", "Another tool"]);
+  expect(names).toEqual(["Pi", "Claude Code", "Codex", "OpenCode"]);
   const other = descend(m.root).find((n) => n.localName === "details");
   expect(other?.textContent).toContain("Not found (1)");
   expect(other && attribute(other, "open")).toBeUndefined();
@@ -354,17 +354,16 @@ test("every tool row links to #/tools/<id> with its name, says what Connect chan
   expect(openCode.textContent).not.toContain("~/.config/opencode/opencode.json");
 });
 
-test("Another tool is the last row in the card, links to #/tools/other, and has no action button", async () => {
+test("manual setup offers the guide and all three APIs without making or revealing a key", async () => {
   const w = world();
   const m = await w.mount(<ToolsPage />);
-  const rows = withPart(m.root, "tool-row");
-  const last = rows[rows.length - 1] as FakeNode;
-  expect(last.textContent).toContain("Another tool");
-  expect(last.textContent).toContain("Any program that speaks the OpenAI, Claude or Gemini API");
-  const link = all(last, "a")[0] as FakeNode;
-  expect(attribute(link, "href")).toBe("#/tools/other");
-  expect(attribute(link, "aria-label")).toBe("Another tool");
-  expect(all(last, "button")).toHaveLength(0);
+  const manual = withPart(m.root, "tools-another")[0] as FakeNode;
+  expect(manual.textContent).toContain("Manual setup");
+  expect(manual.textContent).toContain("http://127.0.0.1:8317/v1");
+  for (const api of ["OpenAI", "Claude", "Gemini"]) expect(manual.textContent).toContain(api);
+  const guide = all(manual, "a").find((a) => a.textContent === "Setup guide");
+  expect(guide && attribute(guide, "href")).toBe("#/tools/other");
+  expect(w.calls.filter((c) => c.method === "POST" && c.path.startsWith("/client-keys"))).toHaveLength(0);
 });
 
 test("every state shows its short status sentence and tone dot", async () => {
@@ -386,6 +385,7 @@ test("every state shows its short status sentence and tone dot", async () => {
     expect(dot && attribute(dot, "data-tone")).toBe(tone);
   };
   check("Pi", "Connected", "ok");
+  expect(rowOf(m.root, "Pi").textContent).toContain("Managed outside pluxy");
   check("Claude Code", "Not connected", "muted");
   check("Codex", "Points at another address", "warn");
   check("Oh My Pi", "pluxy can't change its settings", "danger");
@@ -396,12 +396,13 @@ test("every state shows its short status sentence and tone dot", async () => {
   check("Claude Desktop", "pluxy can't see how it's set up", "muted");
 });
 
-test("with no tool installed it says so and opens Not found", async () => {
+test("with no tool installed it keeps Not found closed and offers manual setup", async () => {
   const w = world({ clients: [GONE] });
   const m = await w.mount(<ToolsPage />);
   expect(m.text()).toContain("No coding tools found.");
   const other = descend(m.root).find((n) => n.localName === "details");
-  expect(other && attribute(other, "open")).not.toBeUndefined();
+  expect(other && attribute(other, "open")).toBeUndefined();
+  expect(m.text()).toContain("Manual setup");
   expect(other?.textContent).toContain("Not found (1)");
 });
 
@@ -430,7 +431,7 @@ test("a pluxy that has no scan shows one line, and keys still show", async () =>
   expect(another && attribute(another, "href")).toBe("#/tools/other");
   expect(m.text()).not.toContain("Point a tool at pluxy");
   expect(keyRows(m.root)).toHaveLength(1);
-  expect(withPart(m.root, "tool-row").map((row) => attribute(row, "data-tool"))).toEqual(["other"]);
+  expect(withPart(m.root, "tool-row")).toHaveLength(0);
   expect(hasButton(m.root, "Try again")).toBe(false);
 });
 
@@ -1093,7 +1094,7 @@ test("the key's value is never given to the host's prefs", async () => {
   const w = world();
   const m = await w.mount(<ToolsPage />);
   await press(buttonIn(buttonScope(m.root), "New key"));
-  const name = all(m.root, "input")[0] as FakeNode;
+  const name = all(buttonScope(m.root), "input")[0] as FakeNode;
   await type(name, "Laptop");
   await submit(all(m.root, "form")[0] as FakeNode);
   expect(m.text()).toContain("sk-secret-1");
@@ -1111,7 +1112,7 @@ test("New key asks for a name, sends it, and shows the key", async () => {
   const w = world();
   const m = await w.mount(<ToolsPage />);
   await press(buttonIn(buttonScope(m.root), "New key"));
-  const input = all(m.root, "input")[0] as FakeNode;
+  const input = all(buttonScope(m.root), "input")[0] as FakeNode;
   expect(attribute(input, "placeholder")).toBe("e.g. Script on my laptop");
   await type(input, "Script on my laptop");
   await submit(all(m.root, "form")[0] as FakeNode);
@@ -1142,7 +1143,7 @@ test("a New key can stop working in a day", async () => {
   const w = world();
   const m = await w.mount(<ToolsPage />);
   await press(buttonIn(buttonScope(m.root), "New key"));
-  await type(all(m.root, "input")[0] as FakeNode, "sam");
+  await type(all(buttonScope(m.root), "input")[0] as FakeNode, "sam");
   await pick(m.root, "Stops working", "In 1 day");
   const before = Date.now();
   await submit(all(m.root, "form")[0] as FakeNode);
@@ -1187,10 +1188,10 @@ test("a New key that fails keeps the name in the form and says why", async () =>
   });
   const m = await w.mount(<ToolsPage />);
   await press(buttonIn(buttonScope(m.root), "New key"));
-  await type(all(m.root, "input")[0] as FakeNode, "Two\nlines");
+  await type(all(buttonScope(m.root), "input")[0] as FakeNode, "Two\nlines");
   await submit(all(m.root, "form")[0] as FakeNode);
   expect(m.text()).toContain("Could not make the key. label must be one line");
-  expect((all(m.root, "input")[0] as FakeNode).value).toBe("Two\nlines");
+  expect((all(buttonScope(m.root), "input")[0] as FakeNode).value).toBe("Two\nlines");
   expect(withPart(m.root, "key-value")).toHaveLength(0);
   await press(buttonIn(buttonScope(m.root), "Cancel"));
   expect(all(m.root, "form")).toHaveLength(0);
@@ -1510,13 +1511,6 @@ test("while the keys are read, and when they cannot be, the section says so and 
   expect(m.text()).toContain("No keys.");
 });
 
-test("the address card is not on the Tools page", async () => {
-  const w = world();
-  const m = await w.mount(<ToolsPage />);
-  expect(withPart(m.root, "connection-card")).toHaveLength(0);
-  expect(m.text()).not.toContain("Point a tool at pluxy");
-});
-
 test("every tool row renders a mark beside its name, and the key row menu toggles cleanly", async () => {
   const w = world({
     clients: [CLAUDE, CODEX, GONE, client("pi", "Pi"), client("hermes", "Hermes Agent")],
@@ -1557,9 +1551,7 @@ test("opening the key menu focuses the first item, Arrow keys move in it, and Ca
   };
 
   await openKeyMenu(first);
-  expect(m.document.activeElement).toBe(buttonIn(first, "Show key"));
   const menu = descend(first).find((n) => attribute(n, "role") === "menu") as FakeNode;
-  await keyDown(menu, "ArrowDown");
   expect(m.document.activeElement).toBe(buttonIn(first, "Rename"));
   await keyDown(menu, "ArrowDown");
   expect(m.document.activeElement).toBe(buttonIn(first, "End and accounts…"));
@@ -1580,8 +1572,6 @@ test("opening the key menu focuses the first item, Arrow keys move in it, and Ca
   expect(m.document.activeElement).toBe(keyMenuButton(first));
 
   await keyDown(keyMenuButton(first), "ArrowDown");
-  expect(m.document.activeElement).toBe(buttonIn(first, "Show key"));
-  await keyDown(descend(first).find((n) => attribute(n, "role") === "menu") as FakeNode, "ArrowDown");
   expect(m.document.activeElement).toBe(buttonIn(first, "Rename"));
   await press(buttonIn(first, "Rename"));
   expect(m.document.activeElement).toBe(all(first, "input")[0] as FakeNode);
@@ -1679,11 +1669,11 @@ test("Steps names each model's provider when multiple providers serve models", a
   ]);
 });
 
-test("Show key, in a key's menu, shows the key with Copy", async () => {
+test("Show key on the row reveals the key with Copy", async () => {
   const w = world({ keys: [{ id: "k1", masked: "sk-***11", label: "Script" }] });
   const m = await w.mount(<ToolsPage />);
   const first = keyRows(m.root)[0] as FakeNode;
-  await openKeyMenu(first);
+  expect(withPart(m.root, "key-value")).toHaveLength(0);
   await press(buttonIn(first, "Show key"));
   expect(w.calls.some((c) => c.method === "POST" && c.path === "/client-keys/k1/reveal")).toBe(true);
   expect(m.text()).toContain("Script. Copy this key into your tool's settings.sk-shown-k1");
@@ -1953,6 +1943,7 @@ test("a test refused for a model nothing serves says so once and offers to conne
   );
   await press(buttonIn(rowOf(m.root, "Claude Code"), "Test"));
   const note = withPart(m.root, "tool-note")[0] as FakeNode;
+  expect(rowOf(m.root, "Claude Code").textContent).toContain("Test failed");
   expect(note.textContent).toContain("No working account serves the model Claude Code starts with.");
   expect(note.textContent).not.toContain("pluxy tool connect");
   await press(buttonIn(note, "Connect again"));
@@ -2037,9 +2028,43 @@ test("keys of connected tools are folded away from the keys a person made", asyn
     ],
   });
   const m = await w.mount(<ToolsPage />);
-  expect(m.text()).toContain("Other keys");
+  expect(buttonScope(m.root).textContent).toContain("Keys");
   const folded = withPart(m.root, "tool-keys-connected")[0] as FakeNode;
   expect(folded.textContent).toContain("Keys of connected tools (1)");
   expect(keyRows(folded).map((r) => r.textContent.includes("sk-***11"))).toEqual([true]);
   expect(keyRows(m.root)).toHaveLength(2);
 });
+
+for (const delayed of [false, true]) {
+  const when = delayed ? "after reopening" : "before closing";
+  test(`folding connected tools hides only their keys, even if the reply comes ${when}`, async () => {
+    const w = world({ clients: [CONNECTED], keys: KEYS });
+    const pending = Promise.withResolvers<void>();
+    const call = w.host.call;
+    w.host.call = async (method, path, body, options) => {
+      if (delayed && path === "/client-keys/k1/reveal") await pending.promise;
+      return call(method, path, body, options);
+    };
+    const m = await w.mount(<ToolsPage />);
+    const group = withPart(m.root, "tool-keys-connected")[0] as FakeNode;
+    const toggle = (open: boolean) =>
+      act(async () => {
+        Object.assign(group, { open });
+        group.dispatchEvent(new Event("toggle"));
+      });
+    const values = () => withPart(m.root, "key-value").map((node) => node.textContent);
+    const show = () => press(buttonIn(group, "Show key"));
+    await press(buttonIn(keyRows(m.root)[0] as FakeNode, "Show key"));
+    await toggle(true);
+    await show();
+    expect(values()).toEqual(delayed ? ["sk-shown-k2"] : ["sk-shown-k2", "sk-shown-k1"]);
+    await toggle(false);
+    expect(values()).toEqual(["sk-shown-k2"]);
+    await toggle(true);
+    pending.resolve();
+    await settle();
+    expect(values()).toEqual(["sk-shown-k2"]);
+    await show();
+    expect(values()).toEqual(["sk-shown-k2", "sk-shown-k1"]);
+  });
+}

@@ -277,12 +277,15 @@ Give a friend a key of their own, with an end and only the accounts you choose:
 pluxy key add --label sam --ends 1d --accounts work,play
 ```
 
-`--ends` takes a length (`12h`, `1d`, `1w`), a day (its end) or a time. In the panel, this is
-**Tools › New key**. For a short visit, [Devices › Guest access](devices.md#give-a-guest-temporary-access)
-requires both an end and a choice of accounts. The key sees only its own accounts and their models. An account you add later is not
-among them. When the key ends, its requests are refused with a message that says when it ended, and it
-stays in the list so you can give it more time with `pluxy key set <id> ends=1d`. A request that is
-already running finishes.
+`--ends` takes a length (`12h`, `1d`, `1w`), a day (its end) or a time. In the panel, open
+**Tools › Manage keys** and choose **New key**. Set **Stops working**, select **Only chosen**,
+tick the accounts your friend can use and choose **Make key**.
+
+For a short visit, [Devices › Guest access](devices.md#give-a-guest-temporary-access)
+requires both an end and a choice of accounts. The key sees only its own accounts and their models.
+An account you add later is not among them. When the key ends, its requests are refused with a
+message that says when it ended, and it stays in the list so you can give it more time with
+`pluxy key set <id> ends=1d`. A request that is already running finishes.
 
 A key's accounts and an account's rule both count: `accounts` does not open an account that is kept for
 something else. Both also apply on [linked computers](devices.md#accounts-and-keys-with-a-limit).

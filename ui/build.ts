@@ -1,5 +1,6 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { version as oxcVersion } from "oxc-minify/package.json";
 import { dist as out, report } from "./perf/budget";
 
 const PREFIX = "/panel/";
@@ -16,17 +17,28 @@ function failed(logs: unknown[]): never {
 
 const contentHash = (data: string | Uint8Array) => Bun.hash(data).toString(36).padStart(8, "0").slice(-8);
 
+const minify = process.argv.includes("--dev") ? undefined : (await import("oxc-minify")).minify;
+const options = { module: true, compress: false, mangle: true };
+const revision = minify ? `${contentHash(JSON.stringify([oxcVersion, options]))}-` : "";
+
 const built = await Bun.build({
   entrypoints: [join(ui, "panel", "index.html")],
-  outdir: out,
   minify: true,
   splitting: true,
   minChunkSize: 16 * 1024,
   define: { "process.env.NODE_ENV": JSON.stringify("production") },
   publicPath: PREFIX,
-  naming: { entry: "[name].[ext]", chunk: "[name]-[hash].[ext]", asset: "[name]-[hash].[ext]" },
+  naming: { entry: "[name].[ext]", chunk: `[name]-${revision}[hash].[ext]`, asset: "[name]-[hash].[ext]" },
 });
 if (!built.success) failed(built.logs);
+
+async function writeOutput(file: Bun.BuildArtifact) {
+  const path = join(out, file.path);
+  if (!minify || !path.endsWith(".js")) return Bun.write(path, file);
+  const { code, errors } = await minify(file.path, await file.text(), options);
+  if (errors.length) failed(errors);
+  return Bun.write(path, code);
+}
 
 const EMBEDDED_FONT = /url\("?data:font\/woff2;base64,([A-Za-z0-9+/=]+)"?\)/g;
 
@@ -79,7 +91,12 @@ const manifest = panelAsset(
 );
 writeFileSync(join(out, "offline.js"), readFileSync(join(ui, "panel", "offline.js")));
 
-const [first, pages, last] = await Promise.all(["first", "pages", "last"].map(stylesheet));
+const [first, pages, last] = await Promise.all([
+  stylesheet("first"),
+  stylesheet("pages"),
+  stylesheet("last"),
+  ...built.outputs.map(writeOutput),
+]);
 
 const early = await Bun.build({ entrypoints: [join(ui, "panel", "early.ts")], minify: true, format: "iife" });
 const earlyScript = await early.outputs[0]?.text();

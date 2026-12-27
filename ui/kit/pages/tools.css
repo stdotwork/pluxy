@@ -22,8 +22,7 @@
   }
 
   .tools .tools-list,
-  .tools .tools-section.card,
-  .tools-another {
+  .tools .tools-manual.card {
     --under-card: var(--px-color-card);
     display: grid;
     gap: 0;
@@ -35,11 +34,6 @@
     min-width: 0;
   }
 
-  .tools-more {
-    display: grid;
-    gap: calc(var(--s) * 5);
-  }
-
   .tools-list {
     display: grid;
     gap: 0;
@@ -47,6 +41,7 @@
   }
 
   .tools-list p,
+  .tools-another p,
   .tools-section p {
     margin: 0;
   }
@@ -59,8 +54,9 @@
 
   .tools-section-head {
     display: flex;
-    align-items: baseline;
-    gap: calc(var(--s) * 2);
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--s) calc(var(--s) * 3);
     min-height: var(--px-size-control);
   }
 
@@ -71,114 +67,74 @@
     line-height: 20px;
   }
 
-  .tools-section-head .tools-heading {
-    font-size: var(--px-font-size-title);
-  }
-
-  .tools-another {
-    overflow: hidden;
-  }
-
-  .tools-another .tools-row-status > span:last-child {
-    white-space: normal;
-  }
-
-  .tools-another .tools-row-link {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-  }
-
-  .tools-another-go {
-    display: inline-flex;
+  .tools-count {
+    font-size: var(--px-font-size-small);
     color: var(--px-color-text-muted);
   }
 
-  .tools-another-fields {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
-    gap: calc(var(--s) * 3);
-    padding: calc(var(--s) * 3) var(--tools-pad) var(--tools-pad);
-    border-top: var(--px-shape-border) solid var(--tools-hair);
-  }
-
-  .tools-field {
-    display: grid;
-    gap: calc(var(--s) * 1.5);
-    min-width: 0;
-  }
-
-  .tools-field-label {
+  .tools-shortcuts {
     display: flex;
-    align-items: baseline;
-    gap: calc(var(--s) * 2);
-    min-width: 0;
-    color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-label);
-    font-weight: var(--px-font-weight-medium);
-  }
-
-  .tools-field-note {
-    color: var(--px-color-text-subtle);
-    font-weight: normal;
-  }
-
-  .tools-field-value {
-    display: flex;
-    align-items: center;
+    flex-wrap: wrap;
     gap: var(--s);
+    margin-inline-start: auto;
+  }
+
+  .tools-manual > section {
     min-width: 0;
-    min-height: var(--px-size-control);
-    padding-inline: calc(var(--s) * 2.5) var(--s);
-    border: var(--px-shape-border) solid var(--px-color-border);
-    border-radius: var(--r-small);
-    background: var(--px-color-code-bg);
   }
 
-  .tools-field-value > code {
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    color: var(--px-color-code-text);
-    font-size: var(--px-font-size-small);
+  .tools-manual .tools-heading {
+    scroll-margin-block-start: var(--tools-pad);
+  }
+
+  .tools-manual .tools-section {
+    border-top: var(--px-shape-border) solid var(--px-color-border);
+  }
+
+  .tools-another .connection-card {
+    border: none;
+    box-shadow: none;
     background: transparent;
-    padding: 0;
+    border-radius: 0;
   }
 
-  .tools-field-copy {
-    display: inline-grid;
-    place-items: center;
-    flex: none;
-    width: 26px;
-    height: 26px;
-    padding: 0;
-    border: 0;
-    border-radius: var(--r-small);
-    background: transparent;
-    color: var(--px-color-text-muted);
-    cursor: pointer;
-    transition:
-      background var(--t),
-      color var(--t);
+  .tools-another .connection-body {
+    padding: 0 var(--tools-pad) var(--tools-pad);
+    gap: calc(var(--s) * 2);
   }
 
-  .tools-field-copy:hover {
-    background: var(--px-color-row-hover);
-    color: var(--px-color-text);
+  @container (min-width: 43em) {
+    .tools-another .connection-body {
+      grid-template-columns: minmax(19rem, 2fr) minmax(0, 3fr);
+      align-items: center;
+      gap: var(--tools-pad);
+    }
+
+    .tools-another .connection-field {
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: center;
+      gap: calc(var(--s) * 2.5);
+    }
+
+    .tools-another .connection-label {
+      display: grid;
+      gap: 0;
+    }
   }
 
-  .tools-field-copy:focus-visible {
-    outline: 2px solid var(--px-color-focus);
-    outline-offset: 1px;
-  }
+  @container (max-width: 34em) {
+    .tools-shortcuts {
+      margin-inline-start: 0;
+      flex-basis: 100%;
+    }
 
-  .tools-field-copy[data-state="copied"] {
-    color: var(--px-tone-good-text);
-  }
+    .tools-count {
+      margin-inline-start: auto;
+    }
 
-  .tools-field-failed {
-    color: var(--px-tone-bad-text);
-    font-size: var(--px-font-size-small);
+    .tools-manual .tools-card-title {
+      flex-basis: 9em;
+    }
   }
 
   .tools-card-head {
@@ -247,17 +203,12 @@
     color: var(--px-color-text-muted);
   }
 
-  .tool-mark-other {
-    color: var(--px-color-text-muted);
-  }
-
   .tool-rows {
     padding: var(--s);
   }
 
   .tools-list .tool-row,
-  .setup-tools .tool-row,
-  .tools-another .tool-row {
+  .setup-tools .tool-row {
     container-type: inline-size;
     position: relative;
   }
@@ -409,10 +360,6 @@
     text-decoration: none;
   }
 
-  .tools-row-link-full {
-    grid-column: 1 / -1;
-  }
-
   a.tools-row-link:hover {
     text-decoration: none;
   }
@@ -471,6 +418,63 @@
     min-width: 0;
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
+  }
+
+  .tools-coding .tools-status-dot:not([data-tone="muted"]) + span {
+    font-weight: var(--px-font-weight-strong);
+  }
+
+  .tools-coding .tools-status-dot[data-tone="ok"] + span {
+    color: var(--px-tone-good-text);
+  }
+
+  .tools-coding .tools-status-dot[data-tone="warn"] + span {
+    color: var(--px-tone-warn-text);
+  }
+
+  .tools-coding .tools-status-dot[data-tone="danger"] + span {
+    color: var(--px-tone-bad-text);
+  }
+
+  .tools-coding
+    .tool-row:has(
+      .tools-status-dot:is([data-tone="warn"], [data-tone="danger"]),
+      .tool-update[data-state="offered"]
+    ) {
+    background: color-mix(in srgb, var(--px-tone-warn) 6%, transparent);
+    border-radius: calc(var(--r-card) - var(--s));
+  }
+
+  .tools-coding .tool-last {
+    overflow-wrap: anywhere;
+  }
+
+  .tools-coding .tool-last .tools-review {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--px-size-control);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  .tools .tools-row-status > span:last-child {
+    white-space: normal;
+  }
+
+  .tools-coding .tool-activity[data-quiet] .ch-spark {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+  }
+
+  .tools-coding .tool-note .setup-link,
+  .tools-coding .tool-note a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--px-size-control);
+    padding-inline: var(--s);
+    text-decoration: underline;
   }
 
   .tools-row-agent {
@@ -677,7 +681,15 @@
 
     .tools-list .tool-row[data-active] .tools-row-line > .tool-activity {
       grid-row: 3;
-      padding-inline-start: calc(var(--s) * 5.5 + 28px);
+      padding-inline-start: calc(var(--s) * 2.5);
+    }
+
+    .tools-coding .tool-row[data-state="refused"] .tools-row-below {
+      grid-column: 1 / -1;
+    }
+
+    .tools-coding .tool-row[data-state="refused"] .tools-row-line:has(> .tools-row-below) > .tool-action {
+      grid-row: 3;
     }
 
     span.tools-row-extra {
@@ -933,11 +945,11 @@
     white-space: pre;
   }
 
-  .tools a:not(.btn):not(.b-button):not(.tools-row-link):not(.tool-chip) {
+  .tools a:where(:not(.btn, .b-button, .tools-row-link, .tool-chip)) {
     text-decoration: none;
   }
 
-  .tools a:not(.btn):not(.b-button):not(.tools-row-link):not(.tool-chip):hover {
+  .tools a:where(:not(.btn, .b-button, .tools-row-link, .tool-chip)):hover {
     text-decoration: underline;
   }
 
@@ -1130,6 +1142,26 @@
     flex: none;
     align-items: center;
     margin-inline-start: auto;
+  }
+
+  @container (max-width: 40em) {
+    .tools-manual .tool-key-name {
+      flex-basis: calc(100% - 26px - var(--s) * 3);
+    }
+
+    .tools-manual .tool-key-used {
+      white-space: normal;
+      flex: 1 1 6em;
+    }
+
+    .tools-manual .tool-key-used > span:last-child {
+      min-inline-size: 0;
+      text-align: start;
+    }
+
+    .tools-manual .tool-key-bar {
+      display: none;
+    }
   }
 
   .tool-key-menu-btn {
