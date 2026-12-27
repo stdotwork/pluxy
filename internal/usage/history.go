@@ -126,8 +126,9 @@ func firstSeq(path string) (seq uint64) {
 	for r := bufio.NewReaderSize(f, 4<<10); seq == 0 && err == nil; {
 		var line []byte
 		line, err = r.ReadBytes('\n')
-		e, _ := decodeRecord(line)
-		seq = e.Seq
+		if e, ok := decodeRecord(line); ok {
+			seq = e.Seq
+		}
 	}
 	return seq
 }

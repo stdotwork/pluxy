@@ -1,5 +1,6 @@
-use crate::config::{apply, leaves, parse, read_back, Checked, Model, Settings};
+use crate::config::{apply, leaves, parse, read_back, Checked};
 use crate::config_in;
+use pluxy_setup::opencode::{Model, Settings};
 use pluxy_transactions::Merge;
 use serde_json::json;
 

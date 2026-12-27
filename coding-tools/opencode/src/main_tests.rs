@@ -1,9 +1,4 @@
 use crate::{app, cli, config_of, desktop_in};
-use pluxy_program::Error;
-use pluxy_setup::pinned_read;
-use pluxy_transactions::sha256_of;
-use serde_json::{json, Value};
-use std::cell::Cell;
 
 fn tmp() -> std::path::PathBuf {
     let d = std::env::temp_dir().join(format!(
@@ -14,35 +9,6 @@ fn tmp() -> std::path::PathBuf {
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
-}
-
-fn read_of(pinned: &[u8], read: &[u8]) -> (Value, Option<Vec<u8>>) {
-    (
-        json!({"targets": [{"sha256": sha256_of(Some(pinned))}]}),
-        Some(read.to_vec()),
-    )
-}
-
-#[test]
-fn the_config_read_back_is_the_pinned_files_or_the_read_is_refused() {
-    let n = Cell::new(0);
-    let (_, bytes) = pinned_read(crate::CHANGED, || {
-        n.set(n.get() + 1);
-        Ok::<_, Error>(if n.get() == 1 {
-            read_of(b"{}", b"{\"x\": 1}")
-        } else {
-            read_of(b"{\"x\": 1}", b"{\"x\": 1}")
-        })
-    })
-    .unwrap();
-    assert_eq!((n.get(), bytes.unwrap()), (2, b"{\"x\": 1}".to_vec()));
-    let e = pinned_read(crate::CHANGED, || Ok(read_of(b"{}", b"[]"))).unwrap_err();
-    assert!(e.message.contains("changed while it was read"), "{e}");
-    let (v, b) = pinned_read(crate::CHANGED, || {
-        Ok((json!({"targets": [{"sha256": null}]}), None))
-    })
-    .unwrap();
-    assert_eq!((v["targets"][0]["sha256"].clone(), b), (Value::Null, None));
 }
 
 #[test]

@@ -204,13 +204,9 @@ func (s *Store) Import(events []Event) (ImportResult, error) {
 		s.mu.Unlock()
 		return res, ErrStoreClosed
 	}
-	for _, e := range fresh {
-		if e.Timestamp.UTC().Format(dayLayout) == today {
-			if s.incompleteDay == nil {
-				s.incompleteDay = map[string]bool{}
-			}
-			s.incompleteDay[today] = true
-			break
+	for day := range byDay {
+		if day >= today {
+			s.markIncompleteDay(day)
 		}
 	}
 	s.mu.Unlock()

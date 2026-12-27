@@ -126,17 +126,22 @@ func (s *State) failingLocked(provider string) bool {
 	return false
 }
 
-func (s *State) standInFor(a *Account) (step Step, chosen bool) {
+func (r *Router) standInFor(a *Account) (Step, bool) {
+	s := r.state
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.standIns) == 0 {
+	step, chosen := s.standIns[a.Extension]
+	if !chosen {
 		return Step{}, false
 	}
-	if p := s.pauses[s.upstreamOf(a)]; p == nil || p.until.IsZero() {
+	p := s.pauses[s.upstreamOf(a)]
+	if p == nil || p.until.IsZero() {
 		return Step{}, false
 	}
-	step, chosen = s.standIns[a.Extension]
-	return step, chosen
+	if cutoff, due := s.sweepCutoff(r.now()); due && p.idle(cutoff, s.oldest()) {
+		return Step{}, false
+	}
+	return step, true
 }
 
 func (s *State) dropStandInLocked(provider string) {
@@ -150,7 +155,7 @@ func (r *Router) withStandIn(steps []Step, accounts []*Account, served map[strin
 		return steps, false
 	}
 	for _, t := range r.targets(steps, accounts, served) {
-		standIn, chosen := r.state.standInFor(t.a)
+		standIn, chosen := r.standInFor(t.a)
 		if !chosen || slices.ContainsFunc(steps, func(s Step) bool { return SameModel(s.Model, standIn.Model) }) {
 			continue
 		}

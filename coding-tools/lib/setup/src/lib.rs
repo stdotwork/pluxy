@@ -2,6 +2,8 @@ mod agent;
 mod base;
 mod checks;
 mod folder;
+#[cfg(feature = "opencode")]
+pub mod opencode;
 mod pins;
 mod sdk;
 #[cfg(feature = "manifest-shape")]
