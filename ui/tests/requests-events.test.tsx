@@ -375,6 +375,33 @@ function requestPage(rows: (typeof finished)[], query: URLSearchParams) {
   });
 }
 
+test("Requests catches up once when queued usage arrives after the device reconnects", async () => {
+  jest.useFakeTimers();
+  const device = "d".repeat(32);
+  const rows: Array<typeof finished & { device: string }> = [];
+  let reads = 0;
+  const page = await mountWith(<RequestsPage />, (path) => {
+    if (!path.startsWith("/usage/events")) return requestsAnswer(path);
+    reads++;
+    return requestPage(rows, new URL(path, "http://localhost").searchParams);
+  });
+  await page.hear("ready");
+  const before = reads;
+  await page.hear("devices.changed", {});
+  await advance(2000);
+  expect(reads).toBe(before);
+  expect(page.root.textContent).toContain("No recent requests");
+  for (let i = 1; i <= 5; i++) {
+    rows.unshift({ ...finished, device, seq: 7 + i, id: `trace-${7 + i}`, model: `queued-${i}` });
+    await page.hear("devices.changed", { usage: true });
+  }
+  await advance(2000);
+  expect(page.root.textContent).toContain("queued-5");
+  expect(page.root.textContent).toContain("queued-1");
+  expect(page.reads).not.toContain("/devices");
+  expect(reads).toBe(before + 1);
+});
+
 for (const action of ["Refresh", "reconnect", "Show older"]) {
   test(`Try again after ${action} repeats the failed read with the same filters`, async () => {
     location.hash = "#/requests?provider=test%2Flocal";
@@ -486,6 +513,37 @@ const causeCounts = ({ root }: Awaited<ReturnType<typeof mountWith>>) =>
   all(root, "button").flatMap((b) =>
     b.attributes.filter((a) => a.name === "data-reason").map((a) => [a.value, b.firstChild?.textContent]),
   );
+
+test("queued usage during a slow failed-requests read needs just one follow-up for the rows and counts", async () => {
+  jest.useFakeTimers();
+  location.hash = "#/requests?failed=1";
+  let data: Answer | Promise<Answer> = failures(failed(7));
+  let reads = 0;
+  const page = await mountWith(<RequestsPage />, (path) => {
+    if (!path.startsWith("/usage/events")) return requestsAnswer(path);
+    reads++;
+    return data;
+  });
+  await page.hear("ready");
+  const first = reads;
+  const pending = Promise.withResolvers<Answer>();
+  data = pending.promise;
+  await page.hear("devices.changed", { usage: true });
+  await advance(2000);
+  expect(reads).toBe(first + 1);
+  data = failures(failed(9), failed(8), failed(7));
+  for (let i = 0; i < 3; i++) {
+    await page.hear("devices.changed", { usage: true });
+    await advance(2000);
+  }
+  expect(reads).toBe(first + 1);
+  pending.resolve(failures(failed(8), failed(7)));
+  await settle();
+  await advance(2000);
+  expect(reads).toBe(first + 2);
+  expect(page.root.textContent).toContain("model-9");
+  expect(causeCounts(page)).toEqual([["rate_limit", "3"]]);
+});
 
 test("the local filter counts a failure that finished before this computer was identified", async () => {
   const here = "c".repeat(32);

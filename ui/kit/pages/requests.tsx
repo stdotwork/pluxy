@@ -86,7 +86,7 @@ import { pageTitle } from "./titles";
 import { ToolMark } from "./toolMark";
 import { useLocalComputer } from "./usageComputers";
 import { restName } from "./usageNames";
-import { useRunningElsewhere } from "./useComputers";
+import { deviceUsageArrived, useRunningElsewhere } from "./useComputers";
 
 const t = strings("requests", {
   save: "Save as spreadsheet",
@@ -150,6 +150,7 @@ const t = strings("requests", {
 const NEARBY_MS = 5 * 60_000;
 const SHOW = 50;
 const DEVICE_POLL_MS = 5_000;
+const DEVICE_USAGE_MS = 500;
 const DAY_MS = 86_400_000;
 const PANE_ALONE = 760;
 const PANE_MOTION_MS = 160;
@@ -218,7 +219,12 @@ export function RequestsPage() {
   const key = queryOf(filters);
   const accounts = useLoad("accounts", api.accounts);
   const devices = useLoad("devices", api.devices);
-  const followingDevices = useCoreEvents([DEVICES_CHANGED], devices.reload);
+  const [delivered, setDelivered] = useState(false);
+  const [syncingDelivery, setSyncingDelivery] = useState(false);
+  const followingDevices = useCoreEvents([DEVICES_CHANGED], (signal) => {
+    if (deviceUsageArrived(signal)) setDelivered(true);
+    else devices.reload();
+  });
   usePoll(
     devices.reload,
     DEVICE_POLL_MS,
@@ -473,6 +479,21 @@ export function RequestsPage() {
     if (everyFailed) readFailures();
     return catchUp();
   };
+  const syncDelivery = useRef(sync);
+  syncDelivery.current = sync;
+  useEffect(() => {
+    if (!delivered || reading || syncingDelivery) return;
+    const timer = setTimeout(async () => {
+      setDelivered(false);
+      setSyncingDelivery(true);
+      try {
+        await syncDelivery.current();
+      } finally {
+        setSyncingDelivery(false);
+      }
+    }, DEVICE_USAGE_MS);
+    return () => clearTimeout(timer);
+  }, [delivered, reading, syncingDelivery]);
   const addFinished = (events: UsageEvent[]) => {
     const selected = coreFilter();
     const all = selected.error_code ? { ...selected, error_code: "" } : selected;

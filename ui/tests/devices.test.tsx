@@ -2340,6 +2340,63 @@ test("a returning laptop cannot replay the old running list before or after a ne
   expect(m.text()).toContain("2 running now");
 });
 
+test("Devices recounts a burst of queued usage delivered after reconnect without another request", async () => {
+  jest.useFakeTimers();
+  const w = world({ devices: home({ ...laptop, online: false }), traffic: dayOf(trafficOf()) });
+  const m = await w.mount();
+  await w.emit("ready");
+  w.state.devices = home(laptop);
+  await w.emit("devices.changed", {});
+  expect(m.text()).toContain("30 requests since");
+  const reads = w.reads("/devices/traffic");
+  const status = w.reads("/devices");
+  w.trafficReads.push(
+    Promise.resolve(
+      dayOf(
+        trafficOf({
+          requests: 35,
+          hourly: [...Array(23).fill(0), 35],
+          uses: [{ provider: "pluxy/codex", requests: 35 }],
+        }),
+      ),
+    ),
+  );
+  for (let i = 0; i < 5; i++) await w.emit("devices.changed", { usage: true });
+  await w.settle(async () => {
+    jest.advanceTimersByTime(2000);
+  });
+  expect(m.text()).toContain("35 requests since");
+  expect(w.reads("/devices")).toBe(status);
+  expect(w.reads("/devices/traffic")).toBe(reads + 1);
+});
+
+test("queued usage during a slow traffic read waits for it before recounting once", async () => {
+  jest.useFakeTimers();
+  const w = world({ devices: home(laptop), traffic: dayOf(trafficOf()) });
+  const m = await w.mount();
+  await w.emit("ready");
+  const first = w.reads("/devices/traffic");
+  const pending = Promise.withResolvers<ComputersTraffic>();
+  w.trafficReads.push(pending.promise, Promise.resolve(dayOf(trafficOf({ requests: 33 }))));
+  const advance = () =>
+    w.settle(async () => {
+      jest.advanceTimersByTime(2000);
+    });
+  await w.emit("devices.changed", { usage: true });
+  await advance();
+  expect(w.reads("/devices/traffic")).toBe(first + 1);
+  for (let i = 0; i < 3; i++) {
+    await w.emit("devices.changed", { usage: true });
+    await advance();
+  }
+  expect(w.reads("/devices/traffic")).toBe(first + 1);
+  pending.resolve(dayOf(trafficOf({ requests: 31 })));
+  await settle();
+  await advance();
+  expect(w.reads("/devices/traffic")).toBe(first + 2);
+  expect(m.text()).toContain("33 requests since");
+});
+
 test("a failed traffic recount cannot bring back a finished request", async () => {
   jest.useFakeTimers();
   const running = [
