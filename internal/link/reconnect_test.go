@@ -424,6 +424,7 @@ func TestADeviceThatMissedUnlinkedBecauseTheHomeStoppedDropsTheHomeWhenItConnect
 		t.Run(name, func(t *testing.T) {
 			p := newPair(t)
 			p.approve(t, p.link(t).Match)
+			eventually(t, "the home has read the device's first report", func() bool { return list(t, p.home).Devices[0].Status != nil })
 			if others {
 				other := newNodeIn(t.TempDir(), Self{CoreID: strings.Repeat("3", 32), Name: "other"})
 				if _, err := other.Link(t.Context(), madeCode(t, p, 1).Join, ""); err != nil {
