@@ -17,11 +17,8 @@ function failed(logs: unknown[]): never {
 
 const contentHash = (data: string | Uint8Array) => Bun.hash(data).toString(36).padStart(8, "0").slice(-8);
 
-// Bun names bindings across the split bundle. Reuse short names within each module
-// without rewriting expressions or renaming properties shared with themes and extensions.
 const minify = process.argv.includes("--dev") ? undefined : (await import("oxc-minify")).minify;
 const options = { module: true, compress: false, mangle: true };
-// Bun hashes the input to this pass. Include the pass itself in immutable chunk URLs.
 const revision = minify ? `${contentHash(JSON.stringify([oxcVersion, options]))}-` : "";
 
 const built = await Bun.build({
