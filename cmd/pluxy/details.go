@@ -283,6 +283,13 @@ func (o *overview) linkLines(s management.LinkStatus, width int) []line {
 		when := clock(e.At, o.at)
 		switch e.Why {
 		case management.EndedUnlinkedByHome:
+			if e.MovedTo != "" {
+				say(quiet, "Your home moved from "+home+" to "+e.MovedTo+", "+when+".")
+				out = append(out, nil)
+				say(plainTone, "Run pluxy device add on "+e.MovedTo+".")
+				say(plainTone, "On this computer, run the pluxy link command it prints.")
+				return out
+			}
 			say(quiet, home+" removed it, "+when+".")
 		case management.EndedUnlinked:
 			say(quiet, "It was unlinked from "+home+" here, "+when+".")

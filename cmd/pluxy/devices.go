@@ -411,19 +411,20 @@ func listenPort(core string) string {
 }
 
 func homeAddressHint(core string) string {
+	const placeholder = "<this computer's address>"
 	u, err := url.Parse(core)
 	if err != nil || u.Host == "" {
-		return "<this computer's address>"
+		return placeholder
 	}
 	host := u.Hostname()
 	if ip, err := netip.ParseAddr(host); thismachine.IsLoopback(host) || err == nil && ip.IsUnspecified() {
-		host = "<this computer's address>"
+		hint := u.Scheme + "://" + placeholder
+		if port := u.Port(); port != "" {
+			hint += ":" + port
+		}
+		return hint
 	}
-	port := u.Port()
-	if port == "" {
-		return u.Scheme + "://" + host
-	}
-	return u.Scheme + "://" + host + ":" + port
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host}).String()
 }
 
 func runAnswer(x *invocation, verb string) error {

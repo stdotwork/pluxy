@@ -67,6 +67,12 @@ func TestLinkStatusSaysWhereTheHomeMoved(t *testing.T) {
 	if out, _, _ := runLogs(srv, false, "link", "status"); !strings.Contains(out, "your home moved from server to attic at ") || !strings.Contains(out, "run pluxy device add on attic") {
 		t.Errorf("link status after the home moved does not say where, and what to do:\n%s", out)
 	}
+	onTerminal(t, 60)
+	out, errOut, code := runLogs(srv, true, "link", "status")
+	if code != 0 || errOut != "" || strings.Contains(out, "removed") {
+		t.Fatalf("link status on a terminal: %d %q %q", code, out, errOut)
+	}
+	mustContain(t, "link status on a terminal", out, "moved from server to attic", "pluxy device add", "on attic", "pluxy link")
 }
 
 func TestLocalUpdatesDoNotMeanAComputerIsBehind(t *testing.T) {

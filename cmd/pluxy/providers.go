@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/stdotwork/pluxy/management"
@@ -33,7 +34,7 @@ func runDeviceProviders(x *invocation) error {
 }
 
 func runLinkProviders(x *invocation) error {
-	s, err := settleProviders(x, management.InstallProvidersRequest{})
+	s, err := settleProviders(x, management.InstallProvidersRequest{}, nil)
 	if err != nil {
 		return err
 	}
@@ -50,7 +51,8 @@ func runLinkProviders(x *invocation) error {
 		allow = append(allow, management.ProviderConsent{ID: p.ID, SHA256: p.Gate.SHA256})
 	}
 	if len(allow) > 0 {
-		if s, err = settleProviders(x, management.InstallProvidersRequest{Allow: allow}); err != nil {
+		link := pinLink(s)
+		if s, err = settleProviders(x, management.InstallProvidersRequest{Allow: allow}, &link); err != nil {
 			return err
 		}
 	}
@@ -68,17 +70,41 @@ func runLinkProviders(x *invocation) error {
 	if refused != nil {
 		return refused
 	}
+	if providersBusy(s.Providers) {
+		return waitingError{"provider installation has not finished yet. Run pluxy link status to check progress"}
+	}
 	if len(s.Providers) > 0 {
 		return fmt.Errorf("this device still lacks %s its home's accounts need", countOf(len(s.Providers), "provider", "providers"))
 	}
 	return nil
 }
 
-func settleProviders(x *invocation, req management.InstallProvidersRequest) (management.LinkStatus, error) {
+func providersBusy(providers []management.MissingProvider) bool {
+	return slices.ContainsFunc(providers, func(p management.MissingProvider) bool {
+		return p.State == management.ProviderQueued || p.State == management.ProviderInstalling
+	})
+}
+
+func checkProviderLink(s management.LinkStatus, link *pinnedLink) error {
+	const next = ". Check pluxy link status before retrying pluxy link providers"
+	if s.State != management.LinkLinked {
+		return changeRefused{"could not confirm provider installation because this device is no longer linked to its home" + next}
+	}
+	if link != nil && !link.is(s) {
+		return changeRefused{"could not confirm provider installation because the link to your home changed" + next}
+	}
+	return nil
+}
+
+func settleProviders(x *invocation, req management.InstallProvidersRequest, link *pinnedLink) (management.LinkStatus, error) {
 	var s management.LinkStatus
 	if _, err := x.client.Call(x.ctx, http.MethodPost, "/link/providers", nil, req, &s); err != nil {
 		return s, err
 	}
+	if err := checkProviderLink(s, link); err != nil {
+		return s, err
+	}
+	pinned := pinLink(s)
 	for until := time.Now().Add(providersSettle); time.Now().Before(until); {
 		select {
 		case <-x.ctx.Done():
@@ -89,11 +115,10 @@ func settleProviders(x *invocation, req management.InstallProvidersRequest) (man
 		if _, err := x.client.Call(x.ctx, http.MethodGet, "/link", nil, nil, &s); err != nil {
 			return s, err
 		}
-		busy := false
-		for _, p := range s.Providers {
-			busy = busy || p.State == management.ProviderQueued || p.State == management.ProviderInstalling
+		if err := checkProviderLink(s, &pinned); err != nil {
+			return s, err
 		}
-		if !busy {
+		if !providersBusy(s.Providers) {
 			break
 		}
 	}
