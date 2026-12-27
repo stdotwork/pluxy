@@ -84,7 +84,7 @@ function makeChildEnv(homeDir: string, goEnv: Record<string, string>): Record<st
 }
 
 async function runPanelBuild(): Promise<{ ok: boolean; output: string }> {
-  const proc = Bun.spawn([process.execPath, join(uiDir, "build.ts")], {
+  const proc = Bun.spawn([process.execPath, join(uiDir, "build.ts"), "--dev"], {
     cwd: uiDir,
     stdout: "pipe",
     stderr: "pipe",
