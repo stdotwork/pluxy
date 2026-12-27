@@ -150,29 +150,31 @@ impl ClaudeCodesLockFolder {
         let mut name = real.clone().into_os_string();
         name.push(".lock");
         let path = PathBuf::from(name);
+        let unavailable = |e| Error::unavailable(format!("{}: {e}", path.display()));
         let start = Instant::now();
         loop {
             match std::fs::create_dir(&path) {
                 Ok(()) => return Ok(ClaudeCodesLockFolder(path)),
                 Err(e) if e.kind() == ErrorKind::AlreadyExists => {
-                    let left = std::fs::metadata(&path)
-                        .and_then(|m| m.modified())
-                        .is_ok_and(|t| t.elapsed().unwrap_or_default() > PROPER_LOCKFILE_STALE);
-                    if left {
-                        let _ = std::fs::remove_dir(&path);
-                        continue;
-                    }
                     if start.elapsed() > WAIT_FOR_CLAUDE_CODE {
                         return Err(Error::unavailable(format!(
                             "Claude Code is writing {}: try again once it is done",
                             real.display()
                         )));
                     }
+                    let stale = std::fs::metadata(&path)
+                        .and_then(|m| m.modified())
+                        .is_ok_and(|t| t.elapsed().unwrap_or_default() > PROPER_LOCKFILE_STALE);
+                    if stale {
+                        match std::fs::remove_dir(&path) {
+                            Ok(()) => continue,
+                            Err(e) if e.kind() == ErrorKind::NotFound => {}
+                            Err(e) => return Err(unavailable(e)),
+                        }
+                    }
                     std::thread::sleep(LOCK_RETRY_EVERY);
                 }
-                Err(e) => {
-                    return Err(Error::unavailable(format!("{}: {e}", path.display())));
-                }
+                Err(e) => return Err(unavailable(e)),
             }
         }
     }

@@ -212,6 +212,32 @@ fn apply_waits_for_claude_codes_lock_and_takes_over_one_left_behind() {
     assert!(!lock.exists());
 }
 
+#[test]
+fn apply_refuses_a_stale_nonempty_lock_without_touching_the_user_files() {
+    let (home, data) = home("nonempty-lock");
+    let user = home.join(".claude.json");
+    std::fs::write(&user, USER).unwrap();
+    let lock = home.join(".claude.json.lock");
+    std::fs::create_dir(&lock).unwrap();
+    let contents = lock.join("owner");
+    std::fs::write(&contents, "still here").unwrap();
+    age(&lock);
+    let user_home = base(&home);
+    let (send, receive) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let result = apply(&Mem::default(), data, &input(), user_home);
+        send.send(result).unwrap();
+    });
+    let err = receive
+        .recv_timeout(Duration::from_secs(2))
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(err.code, "unavailable");
+    assert_eq!(read(&contents).as_deref(), Some("still here"));
+    assert_eq!(read(&user).as_deref(), Some(USER));
+    assert!(!home.join(".claude/settings.json").exists());
+}
+
 fn age(dir: &Path) {
     let mut open = std::fs::OpenOptions::new();
     #[cfg(windows)]
