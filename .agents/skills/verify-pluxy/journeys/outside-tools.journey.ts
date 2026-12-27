@@ -13,7 +13,6 @@ export default async function (j: Journey) {
   await step("tools", () => openDestination(j, "Tools"));
   const outside = page.locator('[data-part="outside-tools"]');
   await step("outside-tools", async () => {
-    await page.locator('[data-part="tools-more"] > details > summary').click();
     await outside.scrollIntoViewIfNeeded();
     await expect(outside.getByRole("heading", { name: "Show quota in another app" })).toBeVisible();
     if (!(await outside.locator("details").evaluate((el: HTMLDetailsElement) => el.open)))

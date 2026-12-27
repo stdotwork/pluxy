@@ -3,6 +3,7 @@ import { useId, useState } from "preact/hooks";
 import { problem, type ServedModel } from "../api";
 import { Button, SegmentedControl, Select, Tabs } from "../base";
 import { Icon, type IconName } from "../icons";
+import { splitHash } from "../nav";
 import { baseUrlFor, ConnectionCard, CopyValue, ProviderMark, SPEAKS_MARK, type Speaks } from "../parts";
 import { usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
@@ -267,8 +268,11 @@ export function AnotherToolPage() {
   const [revealError, setRevealError] = useState<string>();
 
   const [activeKey, setActiveKey] = useState<{ value: string; name: string }>();
-  const [speaks, setSpeaks] = useState<Speaks>("openai");
-  const [example, setExample] = useState<ExampleId>("openai");
+  const [speaks, setSpeaks] = useState<Speaks>(() => {
+    const selected = new URLSearchParams(splitHash(globalThis.location?.hash ?? "").query).get("api");
+    return selected === "claude" || selected === "gemini" ? selected : "openai";
+  });
+  const [example, setExample] = useState<ExampleId>(speaks);
   const [windowsShell, setWindowsShell] = useState<Exclude<Shell, "posix">>("powershell");
 
   const found = setup.data;
