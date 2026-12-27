@@ -35,7 +35,9 @@ import {
   hasWindow,
   isWanted,
   matchesSearch,
+  NO_FILTERS,
   NO_WINDOW,
+  onAnotherComputer,
   type Picked,
   queryOf,
   readDownTo,
@@ -88,6 +90,9 @@ import { useRunningElsewhere } from "./useComputers";
 const t = strings("requests", {
   save: "Save as spreadsheet",
   showOlder: "Show older",
+  original: "Back to original request",
+  around: "5 minutes before and after {time}",
+  alone: "No other requests were recorded in these 10 minutes.",
   inMonth: "{count} in 30 days",
   clearFilters: "Clear filters",
   find: "Search requests",
@@ -139,6 +144,7 @@ const t = strings("requests", {
   when: "When",
 });
 
+const NEARBY_MS = 5 * 60_000;
 const SHOW = 50;
 const DAY_MS = 86_400_000;
 const PANE_ALONE = 760;
@@ -193,7 +199,7 @@ export function RequestsPage() {
     () => visitHere() ?? { query: new URLSearchParams(), view: newView(), pushed: false },
   );
   const memory = keptView(host, visit.view);
-  const { query } = visit;
+  const { query, nearby } = visit;
   const filters = filtersOf(query);
   const wanted = wantedOf(query);
   const want = wanted ? `${wanted.seq ?? ""}/${wanted.trace}` : "";
@@ -203,7 +209,6 @@ export function RequestsPage() {
   const devices = useLoad("devices", api.devices);
   useCoreEvents([DEVICES_CHANGED], devices.reload);
   const linked = shownNames(devices.phase === "ready" ? (devices.data?.devices ?? []) : [], p);
-  const here = useLocalComputer(!!filters.device && !linked.has(filters.device));
   const keys = useLoad("keys", api.clientKeys);
   const packages = useLoad("packages", api.packages);
   const settings = useLoad("settings", api.coreSettings);
@@ -247,6 +252,9 @@ export function RequestsPage() {
   const opened =
     wanted && shown?.rows.find((e) => (answer?.seq ? e.seq === answer.seq : isWanted(e, wanted)));
   const open = opened?.seq;
+  const local = opened && !onAnotherComputer(opened);
+  const here = useLocalComputer((!!filters.device && !linked.has(filters.device)) || (!!local && !nearby));
+  const computer = local ? here : opened?.device;
   const gone = answer !== undefined && answer.seq === undefined;
   const seek = opened || gone ? "" : want;
 
@@ -322,12 +330,19 @@ export function RequestsPage() {
       let more: boolean;
       let answered: List["answer"];
       let enabled: boolean | undefined;
-      if (wanted) {
-        const r = await readDownTo(wanted, SHOW, async (before, limit) => {
-          const reply = await read(before, limit);
-          if (reply.body?.enabled === false) enabled = false;
-          return reply;
-        });
+      // A reload with a neighbour open needs both rows, even when the original is older.
+      const target = nearby ? { seq: Math.min(nearby.seq, wanted?.seq ?? nearby.seq), trace: "" } : wanted;
+      if (target) {
+        const r = await readDownTo(
+          target,
+          SHOW,
+          async (before, limit) => {
+            const reply = await read(before, limit);
+            if (reply.body?.enabled === false) enabled = false;
+            return reply;
+          },
+          nearby ? SHOW : 0,
+        );
         if (mine !== run.current) return;
         if ("unauthorized" in r) return unauthorized();
         if ("error" in r) {
@@ -338,7 +353,14 @@ export function RequestsPage() {
           return;
         }
         ({ rows, more } = r);
-        answered = { want, seq: r.found ? rows[rows.length - 1]?.seq : undefined };
+        if (wanted) {
+          const seq = nearby
+            ? rows.find((e) => isWanted(e, wanted))?.seq
+            : r.found
+              ? rows[rows.length - 1]?.seq
+              : undefined;
+          answered = { want, seq };
+        }
       } else {
         const r = await read(0, SHOW);
         if (mine !== run.current) return;
@@ -416,7 +438,7 @@ export function RequestsPage() {
     setList((l) => {
       if (l?.key !== key) return l;
       const next = { ...l, rows: withNewer(l.rows, [event]), at: Date.now() };
-      return free && !l.older && !l.answer?.seq ? trimmed(next) : next;
+      return free && !nearby && !l.older && !l.answer?.seq ? trimmed(next) : next;
     });
   });
   usePoll(catchUp, FOLLOW_POLL_MS, !following);
@@ -518,9 +540,12 @@ export function RequestsPage() {
   });
 
   useEffect(() => {
-    const seq = list?.answer?.seq;
+    const seq = list?.answer?.seq ?? nearby?.seq;
     if (seq === undefined || stamp === 0) return;
-    focusFirst([rowOf(seq), root.current?.querySelector<HTMLElement>('[data-part="detail"]')], "center");
+    focusFirst(
+      [rowOf(seq), root.current?.querySelector<HTMLElement>('[data-part="detail"]')],
+      open && listHides() ? "start" : "center",
+    );
   }, [stamp]);
 
   const pick = (seq: number, take: boolean) => {
@@ -532,7 +557,21 @@ export function RequestsPage() {
     grab.current = take;
     const next = new URLSearchParams(withRequest(query.toString(), event));
     if (opened) return go({ ...visit, query: next }, "replace");
-    go({ query: next, view: visit.view, pushed: true }, "push");
+    go({ ...visit, query: next, pushed: true }, "push");
+  };
+  const seeNearby = (device: string, event: UsageEvent) => {
+    readScroll();
+    const at = Date.parse(event.timestamp);
+    const query = queryOf({
+      ...NO_FILTERS,
+      device,
+      since: new Date(at - NEARBY_MS).toISOString(),
+      until: new Date(at + NEARBY_MS).toISOString(),
+    });
+    go(
+      { query: new URLSearchParams(query), view: newView(), pushed: false, nearby: { seq: event.seq, at } },
+      "push",
+    );
   };
   const closePane = () => {
     if (closing.current) return;
@@ -744,7 +783,8 @@ export function RequestsPage() {
   const newer = matches.length - matching.length;
   const priced = matching.some(isPriced);
 
-  const days = dayRuns(matching);
+  if (nearby) matching.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp));
+  const days = dayRuns(matching, undefined, !!nearby);
   const listed = days.flatMap((d) => d.runs.flatMap((r) => r.events));
   const isExpanded = (run: Run) => run.events.some((e) => e.seq === open || expanded.has(e.seq));
   const expand = (run: Run, now: boolean) => {
@@ -770,6 +810,22 @@ export function RequestsPage() {
   };
 
   const names = { account: naming.byId, keys: keys.data?.keys, packages: packages.data?.packages };
+  const backToOriginal = () => {
+    clearTimeout(leave.current);
+    history.go(visit.pushed ? -2 : -1);
+  };
+  const nearbyHeader = nearby && (
+    <div class="req-nearby">
+      <Button icon="arrowLeft" size="small" onClick={backToOriginal}>
+        {t("original")}
+      </Button>
+      <span>
+        {linked.get(filters.device) ??
+          (filters.device === here ? restName("device") : deviceNames.get(filters.device))}
+      </span>
+      <span>{t("around", { time: formatTime(nearby.at, "moment") })}</span>
+    </div>
+  );
   const table = (
     <TableFrame>
       <RequestsTable
@@ -779,9 +835,10 @@ export function RequestsPage() {
         open={open}
         isExpanded={isExpanded}
         keys={{
+          nearby,
           onStep: (by) => step(by, "row"),
           onEnter: focusPane,
-          onEscape: open === undefined ? undefined : closePane,
+          onEscape: opened ? closePane : nearby ? backToOriginal : undefined,
         }}
         onOpen={(seq, now) => (now ? pick(seq, listHides()) : closePane())}
         onExpand={expand}
@@ -905,6 +962,7 @@ export function RequestsPage() {
           )}
           <div class="req-split-grid" data-open={opened ? "" : undefined}>
             <div class="activity-list req-list">
+              {nearbyHeader}
               <div class="req-card">{table}</div>
               {searching && shown.more && (
                 <p class="req-cost-note">{t("searchLoaded", { count: shown.rows.length })}</p>
@@ -914,6 +972,8 @@ export function RequestsPage() {
                   <Button size="small" variant="ghost" onClick={showOlder} busy={older}>
                     {t("showOlder")}
                   </Button>
+                ) : nearby && shown.rows.length === 1 && last?.seq === nearby.seq ? (
+                  <p>{t("alone")}</p>
                 ) : (
                   last && (
                     <p>
@@ -947,6 +1007,7 @@ export function RequestsPage() {
                 trace={traceMode(opened, requestLog)}
                 grab={grab.current}
                 leaving={leaving}
+                onNearby={computer && !nearby ? () => seeNearby(computer, opened) : undefined}
                 onClose={closePane}
                 onStep={(by) => step(by, "pane")}
               />
@@ -991,8 +1052,9 @@ export function RequestsPage() {
       {saveFailed && <Notice tone="danger">{t("saveFailed")}</Notice>}
       {capped && <Notice tone="muted">{t("savedCapped", { count: SAVE_LIMIT.toLocaleString() })}</Notice>}
       {wasSaved && p.on && <Notice tone="muted">{t("hidden")}</Notice>}
-      <Running names={names} />
-      {!recordOff && (
+      {!nearby && <Running names={names} />}
+      {(recordOff || !shown?.rows.length) && nearbyHeader}
+      {!nearby && !recordOff && (
         <Kept
           by={[visit, p, accounts.data, keys.data, summary.data, here, !!shown && shown.rows.length === 0]}
         >
@@ -1068,7 +1130,7 @@ export function RequestsPage() {
       {!recordOff && filters.slow && (
         <p class="req-cost-note">{t("slowNote", { seconds: SLOW_MS / 1_000 })}</p>
       )}
-      {!recordOff && !filters.slow && (
+      {!nearby && !recordOff && !filters.slow && (
         <Kept by={[visit, accounts.data]}>
           {() => (
             <RequestsChart

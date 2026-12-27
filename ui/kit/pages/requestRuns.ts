@@ -25,7 +25,10 @@ const kindOf = (e: UsageEvent) =>
     detourOf(e) ?? "",
   ]);
 
-export function runsOf(events: readonly UsageEvent[]): Run[] {
+const one = (e: UsageEvent): Run => ({ key: e.seq, events: [e], newest: e, oldest: e });
+
+export function runsOf(events: readonly UsageEvent[], separate = false): Run[] {
+  if (separate) return events.map(one);
   const runs: Run[] = [];
   const latest = new Map<string, Run>();
   for (const e of events) {
@@ -36,7 +39,7 @@ export function runsOf(events: readonly UsageEvent[]): Run[] {
       run.oldest = e;
       run.key = e.seq;
     } else {
-      const fresh: Run = { key: e.seq, events: [e], newest: e, oldest: e };
+      const fresh = one(e);
       runs.push(fresh);
       latest.set(kind, fresh);
     }

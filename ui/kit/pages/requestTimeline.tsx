@@ -5,7 +5,8 @@ import { failureWord } from "../states";
 import { strings } from "../strings";
 
 const t = strings("requests.timeline", {
-  title: "What happened",
+  title: "Account attempts",
+  total: "Request time",
   succeeded: "Succeeded",
   first: "First word after {time}",
   replied: "Replied for {time}",
@@ -26,25 +27,32 @@ export interface Attempt {
 
 export function attemptsOf(e: UsageEvent): Attempt[] {
   const tried = e.tried ?? [];
+  // Core rounds an attempt up to 1 ms even when the whole request took less.
   const list: Attempt[] = tried.map((x) => ({
     account: x.account,
     provider: x.provider,
     model: x.model,
     result: x.result,
-    ...(x.took_ms ? { start: x.start_ms ?? 0, took: x.took_ms } : {}),
+    ...(e.latency_ms > 0 && x.took_ms && x.took_ms > 0 ? { start: x.start_ms ?? 0, took: x.took_ms } : {}),
   }));
-  if (list.length === 0 && e.account && !e.failed)
+  if (!list.length && e.account && !e.failed && (e.attempts ?? 1) === 1 && e.latency_ms > 0)
     list.push({
       account: e.account,
       provider: e.provider ?? "",
       model: e.upstream_model,
       result: "ok",
+      start: 0,
+      took: e.latency_ms,
     });
-  const [only] = list;
-  if (list.length === 1 && only && only.took === undefined && e.latency_ms > 0)
-    Object.assign(only, { start: 0, took: e.latency_ms });
   const last = list[list.length - 1];
-  if (last && e.ttft_ms !== undefined && last.start !== undefined && e.ttft_ms >= last.start)
+  if (
+    last &&
+    e.ttft_ms !== undefined &&
+    last.start !== undefined &&
+    last.took !== undefined &&
+    e.ttft_ms >= last.start &&
+    e.ttft_ms < last.start + last.took
+  )
     last.first = e.ttft_ms;
   return list;
 }
@@ -78,39 +86,49 @@ export function RequestTimeline(props: {
 }) {
   const { event: e, name } = props;
   const attempts = attemptsOf(e);
-  if (attempts.length === 0) return null;
+  if (!attempts.length) return props.why ? <p class="request-next">{props.why}</p> : null;
   const timed = attempts.every((x) => x.took !== undefined);
   const total = Math.max(1, e.latency_ms, ...attempts.map((x) => (x.start ?? 0) + (x.took ?? 0)));
   const otherModel = attempts.some((x) => x.model && x.model !== e.model);
   const lead = attempts[0]?.start ?? 0;
   return (
     <section class="request-attempts" data-part="request-timeline" data-timed={timed ? "" : undefined}>
-      <h3>{t("title")}</h3>
+      <h3>{t(e.tried?.length ? "title" : "total")}</h3>
+      {props.why && <p class="attempt-why">{props.why}</p>}
       {timed && lead >= 50 && <p>{t("before", { time: timeTaken(lead) })}</p>}
+      {timed && attempts.length > 1 && total > 1 && (
+        <div class="attempt-scale" aria-hidden="true">
+          <span>0</span>
+          <span>{timeTaken(total / 2)}</span>
+          <span>{timeTaken(total)}</span>
+        </div>
+      )}
       <ol>
         {attempts.map((x, i) => {
           const ok = x.result === "ok";
           const word = ok ? t("succeeded") : failureWord(x.result, e.status);
           return (
             <li key={i} data-result={ok ? "ok" : "failed"}>
-              <span class="attempt-row">
-                <ProviderMark extension={x.provider} size="small" />
-                <span class="attempt-who">
-                  <a href={accountHref(props.idOf(x.account))}>{name(x.account)}</a>
-                  <span class="request-attempt-provider">
-                    {providerName(x.provider)}
-                    {otherModel && x.model && (
-                      <>
-                        {" · "}
-                        <span class="request-attempt-model mono">{props.shownModel(x.model)}</span>
-                      </>
-                    )}
+              {e.tried?.length ? (
+                <span class="attempt-row">
+                  <ProviderMark extension={x.provider} size="small" />
+                  <span class="attempt-who">
+                    <a href={accountHref(props.idOf(x.account))}>{name(x.account)}</a>
+                    <span class="request-attempt-provider">
+                      {providerName(x.provider)}
+                      {otherModel && x.model && (
+                        <>
+                          {" · "}
+                          <span class="request-attempt-model mono">{props.shownModel(x.model)}</span>
+                        </>
+                      )}
+                    </span>
+                  </span>
+                  <span class="request-attempt-result" data-result={ok ? "ok" : "failed"}>
+                    {x.took === undefined ? word : t("between", { result: word, time: timeTaken(x.took) })}
                   </span>
                 </span>
-                <span class="request-attempt-result" data-result={ok ? "ok" : "failed"}>
-                  {x.took === undefined ? word : t("between", { result: word, time: timeTaken(x.took) })}
-                </span>
-              </span>
+              ) : null}
               {timed && <Track of={x} total={total} />}
               {timed && x.first !== undefined && (
                 <span class="attempt-notes">
@@ -122,8 +140,7 @@ export function RequestTimeline(props: {
           );
         })}
       </ol>
-      {!timed && <p>{t("untimed")}</p>}
-      {props.why && <p class="attempt-why">{props.why}</p>}
+      {!timed && e.latency_ms > 0 && <p>{t("untimed")}</p>}
     </section>
   );
 }

@@ -507,6 +507,8 @@ export function whyOf(e: UsageEvent, name: (account: string) => string, now = Da
   story.leftOut = leftOut.map((l) => ({ account: name(l.account), text: leftOutText(l, now) }));
   const last = tried[tried.length - 1];
   const signedOut = leftOut.filter((l) => l.state === "needs_login").map((l) => l.account);
+  const account = e.account || last?.account;
+  if (account && (last || e.attempts)) story.reason = reasonOf(e, name(account));
   if (last) story.next = { kind: "account", account: last.account };
   else if (signedOut.length > 0) story.next = { kind: "signIn", accounts: signedOut };
   else story.next = { kind: "log" };
@@ -664,13 +666,14 @@ export async function readDownTo(
   wanted: Wanted,
   show: number,
   read: (before: number, limit: number) => Promise<Reply<UsageEventsReply>>,
+  older = 0,
 ): Promise<Found> {
   const all: UsageEvent[] = [];
   let before = 0;
   let more = false;
   const downTo = (at: number): Found => ({
-    rows: all.slice(0, at + 1),
-    more: more || at < all.length - 1,
+    rows: all.slice(0, at + 1 + older),
+    more: more || at + older < all.length - 1,
     found: true,
   });
   for (let page = 0; page < FIND_PAGES; page++) {

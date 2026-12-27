@@ -166,9 +166,14 @@ requests over time: press a day to see its hours, and an hour to see only its re
 the failures by cause, and says what to do about each. The arrow keys or `J` and `K` move through the
 list, and `Enter` opens a request beside it.
 
-Open a request to see its outcome. On the computer that handled it, you can see each account pluxy
-tried, how long it took, when the first word arrived and why pluxy chose the account that answered.
+Open a request to see which accounts pluxy tried and why it chose the last one. When pluxy recorded
+the timings, the bars show where each attempt fell within the request and when the first word arrived.
 Your home can show the number of attempts on another computer without the individual results.
+
+Choose **Nearby requests** to see what else ran on the same computer in the five minutes before and
+after the request. The list includes successes even if you filtered by **Failed**. Times with a minus
+sign are earlier than **Original**, and times with a plus sign are later. A later success may be a
+different task. Choose **Back to original request** to restore the details, filters and search.
 
 If you see **Model not served**, open **Tools** → **Models** on the computer that handled the request.
 Its list can differ from your home’s. In **Requests** on your home, choose **View in Devices** to

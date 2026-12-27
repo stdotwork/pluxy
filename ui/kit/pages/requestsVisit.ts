@@ -8,6 +8,7 @@ export const KEPT_VIEWS = 8;
 interface Mark {
   view: string;
   pushed: boolean;
+  nearby?: { seq: number; at: number };
 }
 
 export interface Visit extends Mark {
@@ -45,13 +46,21 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 function markOf(state: unknown): Mark | undefined {
   const mark = isRecord(state) ? state[ADDRESS] : undefined;
   if (!isRecord(mark) || typeof mark.view !== "string") return undefined;
-  return { view: mark.view, pushed: mark.pushed === true };
+  const { nearby } = mark;
+  return {
+    view: mark.view,
+    pushed: mark.pushed === true,
+    nearby:
+      isRecord(nearby) && typeof nearby.seq === "number" && typeof nearby.at === "number"
+        ? { seq: nearby.seq, at: nearby.at }
+        : undefined,
+  };
 }
 
 let made = 0;
 export const newView = (): string => `${performance.timeOrigin}-${++made}`;
 
-const stateOf = ({ view, pushed }: Mark) => ({ [ADDRESS]: { view, pushed } });
+const stateOf = ({ view, pushed, nearby }: Mark) => ({ [ADDRESS]: { view, pushed, nearby } });
 
 export function visitHere(last?: Visit): Visit | undefined {
   const { path, query: raw } = splitHash(location.hash);

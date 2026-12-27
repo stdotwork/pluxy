@@ -68,6 +68,7 @@ const t = strings("requests.pane", {
   openAccount: "Open account",
   openAccountTitle: "Open {account}",
   openLog: "Open its log",
+  nearby: "Nearby requests",
   handled: "Ran on {computer}",
   elsewhere: "Ran on another computer",
   checkThere: "On that computer, open Requests → Request logs and paste this trace ID.",
@@ -148,6 +149,7 @@ export function RequestPane(props: {
   trace: ReturnType<typeof traceMode>;
   grab?: boolean;
   leaving?: boolean;
+  onNearby?: () => void;
   onClose: () => void;
   onStep?: (by: -1 | 1) => void;
 }) {
@@ -182,7 +184,7 @@ export function RequestPane(props: {
     if (!pane) return;
     if (props.grab) pane.focus({ preventScroll: true });
     const top = pane.getBoundingClientRect().top;
-    if (top < 0 || top > window.innerHeight) pane.scrollIntoView?.({ block: "start" });
+    if (top < 0 || top > window.innerHeight / 2) pane.scrollIntoView?.({ block: "start" });
   }, [e.seq]);
   return (
     <aside
@@ -219,7 +221,7 @@ export function RequestPane(props: {
           <ResultMark failed={e.failed} />
           <strong>{e.failed ? failureWord(e) : t("succeeded")}</strong>
           <time dateTime={e.timestamp} title={full}>
-            {when ? formatTime(when, "clockSeconds") : e.timestamp}
+            {when ? formatTime(when, "moment") : e.timestamp}
           </time>
         </p>
         <Button variant="ghost" size="small" icon="close" label={t("closeDetails")} onClick={props.onClose} />
@@ -257,12 +259,9 @@ export function RequestPane(props: {
       <div class="request-story" data-part="request-story">
         {decision && <p class="request-decision">{decision}</p>}
         {lines.map((line) => (
-          <p key={line}>{line}</p>
+          <p key={line}>{p.text(line)}</p>
         ))}
         {story.given && <p class="request-reason">{t("given", { reason: reasonGiven(story.given) })}</p>}
-        {story.noServe && (
-          <NoServeHelp model={e.model} name={props.choiceName} idOf={props.idOf} editable={props.editable} />
-        )}
         {computer && e.error_code === "not_found" && (
           <p>
             <a href={devicesHash({ pick: e.device })}>{t("checkAccounts", { computer })}</a>
@@ -279,8 +278,8 @@ export function RequestPane(props: {
           </ul>
         )}
       </div>
-      {story.next?.kind === "account" && (
-        <p class="request-next">
+      <div class="request-actions">
+        {story.next?.kind === "account" && (
           <LinkButton
             size="small"
             variant="primary"
@@ -289,22 +288,45 @@ export function RequestPane(props: {
           >
             {t("openAccount")}
           </LinkButton>
-        </p>
-      )}
-      {signIn && signedOut && (
-        <p class="request-next">
+        )}
+        {signIn && signedOut && (
           <LinkButton size="small" variant="primary" href={signIn.href}>
             {t("signIn", { fix: signIn.label, account: name(signedOut) })}
           </LinkButton>
-        </p>
-      )}
-      {(story.next?.kind === "log" || (story.next?.kind === "signIn" && !signIn)) && logHref && (
-        <p class="request-next">
+        )}
+        {(story.next?.kind === "log" || (story.next?.kind === "signIn" && !signIn)) && logHref && (
           <LinkButton size="small" href={logHref}>
             {t("openLog")}
           </LinkButton>
-        </p>
+        )}
+        {when && props.onNearby && (
+          <Button icon="clock" size="small" onClick={props.onNearby}>
+            {t("nearby")}
+          </Button>
+        )}
+      </div>
+      {story.noServe && (
+        <NoServeHelp model={e.model} name={props.choiceName} idOf={props.idOf} editable={props.editable} />
       )}
+      <RequestTimeline
+        event={e}
+        name={name}
+        idOf={props.idOf}
+        shownModel={(shownModel) => p.text(shownModel)}
+        why={
+          story.reason && (
+            <>
+              {p.text(story.reason.text)}
+              {story.reason.order && (
+                <>
+                  {" "}
+                  <a href="#/routing">{t("order")}</a>
+                </>
+              )}
+            </>
+          )
+        }
+      />
       {(e.account || reported) && (
         <dl class="request-tiles" aria-label={t("tiles")}>
           <div>
@@ -350,25 +372,6 @@ export function RequestPane(props: {
           </div>
         </dl>
       )}
-      <RequestTimeline
-        event={e}
-        name={name}
-        idOf={props.idOf}
-        shownModel={(shownModel) => p.text(shownModel)}
-        why={
-          story.reason && (
-            <>
-              {story.reason.text}
-              {story.reason.order && (
-                <>
-                  {" "}
-                  <a href="#/routing">{t("order")}</a>
-                </>
-              )}
-            </>
-          )
-        }
-      />
       <Facts
         rows={[
           [t("when"), full],

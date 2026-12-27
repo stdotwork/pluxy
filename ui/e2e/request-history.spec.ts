@@ -294,3 +294,48 @@ test("turns that share one trace ID, and a request without one, each open and re
   await page.goto(`${core.base}/panel/#/requests?trace=shared`);
   await expect(detail(page).locator(".req-pane-title")).toHaveText("turn-new");
 });
+
+for (const shape of SHAPES) {
+  test(`on ${shape.name}, nearby requests include successes and Back restores the failed search`, async ({
+    page,
+  }) => {
+    await page.setViewportSize(shape);
+    expect(await send("claude-demo-sonnet")).toBe(200);
+    const model = `nearby-missing-${shape.width}`;
+    expect(await send(model)).toBe(404);
+    expect(await send("claude-demo-sonnet")).toBe(200);
+    await openRequests(page, `?failed=1&q=${model}`);
+    const original = rowButtons(page).first();
+    await original.click();
+    const opened = hash(page);
+    const nearby = page.getByRole("button", { name: "Nearby requests" });
+    await expect(nearby).toBeVisible();
+    await nearby.focus();
+    await page.keyboard.press("Enter");
+    const marker = page.getByRole("button", { name: /Original/ });
+    await expect(marker).toBeFocused();
+    expect(hash(page)).toMatch(/device=.+&since=.+&until=/);
+    expect(hash(page)).not.toMatch(/failed=|q=/);
+    await page.keyboard.press("j");
+    await expect(page.locator(".req-open:focus")).toHaveAccessibleName(/Succeeded/);
+    await page.keyboard.press("k");
+    await expect(marker).toBeFocused();
+    await page.keyboard.press("k");
+    await page.keyboard.press("Enter");
+    await expect(detail(page)).toContainText("Succeeded");
+    await expect(detail(page)).toContainText("claude-demo-sonnet");
+    if (shape.listHides) {
+      await page.reload();
+      await expect(detail(page)).toContainText("Succeeded");
+      await page.keyboard.press("Escape");
+      await expect(marker).toBeVisible();
+    }
+    await page.getByRole("button", { name: "Back to original request" }).click();
+    await expect(detail(page)).toContainText(model);
+    expect(hash(page)).toBe(opened);
+    await page.keyboard.press("Escape");
+    await expect(original).toBeFocused();
+    await expect(failedOnly(page)).toBeChecked();
+    await expect(page.getByRole("searchbox", { name: "Search requests" })).toHaveValue(model);
+  });
+}
