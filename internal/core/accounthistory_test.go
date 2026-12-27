@@ -368,7 +368,7 @@ func TestAnOlderPluxyWritesItsConfigVersionsBesideTheOtherEntriesAndChangesNoneO
 			t.Errorf("ID %d is listed twice", e.ID)
 		}
 		got[e.ID] = e.Kind
-		if _, ok := again.get(e.ID); !ok {
+		if _, err := again.get(e.ID); err != nil {
 			t.Errorf("entry %d (%s) is listed but cannot be read", e.ID, e.Kind)
 		}
 	}
@@ -378,7 +378,7 @@ func TestAnOlderPluxyWritesItsConfigVersionsBesideTheOtherEntriesAndChangesNoneO
 		}
 	}
 	for _, id := range []uint64{next, next + 1, next + 2} {
-		if f, ok := again.get(id); !ok || f.Why != fmt.Sprint("marker older ", id) {
+		if f, err := again.get(id); err != nil || f.Why != fmt.Sprint("marker older ", id) {
 			t.Errorf("version %d = %+v, want the one the older pluxy wrote", id, f)
 		}
 	}
@@ -503,8 +503,8 @@ func lookEntries(h *configHistory) []management.ConfigHistoryEntry {
 
 func setAt(t *testing.T, h *configHistory, id uint64, at time.Time) {
 	t.Helper()
-	f, ok := h.get(id)
-	if !ok {
+	f, err := h.get(id)
+	if err != nil {
 		t.Fatalf("entry %d is not kept", id)
 	}
 	f.At = at
@@ -542,8 +542,8 @@ func TestAClockGoingBackwardChangesNoIDAndPruningGoesByID(t *testing.T) {
 	if want := []uint64{settingsIDBase + 3, settingsIDBase + 5, settingsIDBase + 4, settingsIDBase + 2, settingsIDBase + 1}; !slices.Equal(ids, want) {
 		t.Errorf("listed %v, want %v: newest first by time, IDs as they were made", ids, want)
 	}
-	restored, ok := again.get(settingsIDBase + 5)
-	if f, found := again.get(settingsIDBase + 3); !ok || !found || restored.Why != fmt.Sprint("restored revision ", f.ID) {
+	restored, err := again.get(settingsIDBase + 5)
+	if f, readErr := again.get(settingsIDBase + 3); err != nil || readErr != nil || restored.Why != fmt.Sprint("restored revision ", f.ID) {
 		t.Errorf("%q no longer names the entry it restored", restored.Why)
 	}
 

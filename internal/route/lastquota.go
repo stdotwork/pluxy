@@ -160,6 +160,7 @@ func sameQuota(a, b *protocol.Quota) bool {
 	for i := range a.Limits {
 		x, y := &a.Limits[i], &b.Limits[i]
 		if x.ID != y.ID || x.ResetsAt != y.ResetsAt || x.Unlimited != y.Unlimited || x.WindowSeconds != y.WindowSeconds ||
+			x.Feature != y.Feature || x.Paid != y.Paid || !slices.Equal(x.Models, y.Models) ||
 			!sameAmount(x.UsedPercent, y.UsedPercent) || !sameAmount(x.Used, y.Used) || !sameAmount(x.Limit, y.Limit) || !sameAmount(x.Remaining, y.Remaining) {
 			return false
 		}

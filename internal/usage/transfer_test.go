@@ -640,3 +640,51 @@ func TestUsageExportRejectsDirectoryEntryThatPointsNowhere(t *testing.T) {
 		}
 	}
 }
+
+func TestImportJustAheadOfMidnightCountsOnTheNextDay(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		name := "running"
+		if restart {
+			name = "reopened before midnight"
+		}
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			c := &clock{t: time.Date(2026, 11, 19, 23, 59, 0, 0, time.UTC)}
+			open := func() *Store {
+				s, err := openStore(Options{Dir: dir}, c.now, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return s
+			}
+			s := open()
+			defer func() { s.Close() }()
+			events := []Event{transferUnpriced(c.now(), "today"), transferUnpriced(c.now().Add(2*time.Minute), "tomorrow")}
+			if res, err := s.Import(events); err != nil || res.Imported != 2 {
+				t.Fatalf("import %+v, %v", res, err)
+			}
+			if got := transferTotals(s, dayFilter(0)); got.Requests != 1 {
+				t.Fatalf("before midnight got %d requests, want one", got.Requests)
+			}
+			if restart {
+				if err := s.Close(); err != nil {
+					t.Fatal(err)
+				}
+				s = open()
+			}
+			c.add(3 * time.Minute)
+			f := dayFilter(1)
+			if got := decodeLines(t, exportLines(t, s, f)); len(got) != 1 || got[0].Seq != 0 {
+				t.Fatalf("export %+v, want one unnumbered record", got)
+			}
+			for _, bucket := range []time.Duration{time.Minute, time.Hour} {
+				if got := s.Summarize(f, bucket, 0); got.Requests != 1 || got.Tokens.Total != 20 {
+					t.Errorf("after midnight (%v) got %d requests, %d tokens, want one request and 20 tokens", bucket, got.Requests, got.Tokens.Total)
+				}
+			}
+			if p := s.EventsBefore(f, 0, 10); len(p.Events) != 0 {
+				t.Errorf("import appeared in history: %+v", p.Events)
+			}
+		})
+	}
+}

@@ -1,8 +1,9 @@
 mod agent;
 mod config;
 
-use config::{Checked, Settings};
+use config::Checked;
 use pluxy_program::{run, Call, Error, Handler};
+use pluxy_setup::opencode::Settings;
 use pluxy_setup::{make_folder, one_target, pinned_read, require_folder, Base};
 use pluxy_transactions::{backup_call, data_dir, Pin, Selection, Target, Transactions};
 use serde_json::{json, Value};

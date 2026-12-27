@@ -24,6 +24,13 @@ type computersMessage struct {
 	management.HomeComputers
 }
 
+type computersAsk struct {
+	done    chan struct{}
+	retryAt time.Time
+	waiters int
+	reply   management.HomeComputers
+}
+
 type computersAnswer struct {
 	home  string
 	reply management.HomeComputers
@@ -118,9 +125,16 @@ func (n *Node) tookComputers(l *homeLink, m computersMessage) {
 	}
 	n.computers = computersAnswer{home: l.HomeID, reply: boundComputers(m.HomeComputers), got: n.now()}
 	n.computers.reply.At = n.computers.got.UTC()
-	if n.computersCame != nil {
-		close(n.computersCame)
-		n.computersCame = nil
+	if n.computersAsk != nil {
+		n.computersAsk.reply = n.computers.reply
+		n.finishComputers()
+	}
+}
+
+func (n *Node) finishComputers() {
+	if n.computersAsk != nil {
+		close(n.computersAsk.done)
+		n.computersAsk = nil
 	}
 }
 
@@ -147,38 +161,50 @@ func (n *Node) Computers(ctx context.Context) (management.HomeComputers, error) 
 		n.mu.Unlock()
 		return last.reply, nil
 	}
-	came, asked := n.computersCame, n.computersCame != nil
-	if !asked {
-		came = make(chan struct{})
-		n.computersCame = came
-	}
-	n.mu.Unlock()
-	ctx, cancel := context.WithTimeout(ctx, computersWithin)
-	defer cancel()
-	if !asked {
-		if err := p.send(ctx, message{Type: msgComputersAsk}); err != nil {
-			n.forgetAsk(came)
-			last.reply.Why = management.HomeComputersAway
-			return last.reply, nil
-		}
-	}
-	select {
-	case <-came:
-		n.mu.Lock()
-		defer n.mu.Unlock()
-		return n.computers.reply, nil
-	case <-ctx.Done():
-		n.forgetAsk(came)
-		last.reply.Why = management.HomeComputersAway
+	last.reply.Why = management.HomeComputersAway
+	if ctx.Err() != nil {
+		n.mu.Unlock()
 		return last.reply, nil
 	}
-}
+	ask := n.computersAsk
+	if ask == nil {
+		ask = &computersAsk{done: make(chan struct{}), reply: last.reply}
+		n.computersAsk = ask
+	}
+	ask.waiters++
+	now := time.Now()
+	deadline := now.Add(computersWithin)
+	send := !now.Before(ask.retryAt)
+	if send {
+		ask.retryAt = deadline
+	}
+	n.mu.Unlock()
 
-func (n *Node) forgetAsk(came chan struct{}) {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if n.computersCame == came {
-		n.computersCame = nil
+	if send {
+		write, cancel := context.WithDeadline(n.ctx, deadline)
+		err := p.send(write, message{Type: msgComputersAsk})
+		cancel()
+		if err != nil {
+			n.mu.Lock()
+			if n.computersAsk == ask {
+				n.finishComputers()
+			}
+			n.mu.Unlock()
+		}
+	}
+	ctx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+	select {
+	case <-ask.done:
+		return ask.reply, nil
+	case <-ctx.Done():
+		n.mu.Lock()
+		ask.waiters--
+		if ask.waiters == 0 && n.computersAsk == ask {
+			n.finishComputers()
+		}
+		n.mu.Unlock()
+		return last.reply, nil
 	}
 }
 

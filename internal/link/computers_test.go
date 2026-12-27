@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"log"
+	"sync"
 	"testing"
 	"time"
 
@@ -112,5 +113,143 @@ func TestADeviceNeverAsksAHomeThatDoesNotSayItAnswers(t *testing.T) {
 func TestAnUnlinkedPluxyHasNoSiblings(t *testing.T) {
 	if _, err := newPair(t).node.Computers(context.Background()); err != ErrNotLinked {
 		t.Errorf("got %v, want ErrNotLinked", err)
+	}
+}
+
+func slowComputers(t *testing.T) (*Node, <-chan struct{}, func()) {
+	t.Helper()
+	p := newPair(t)
+	asked, answer := make(chan struct{}, 1), make(chan struct{})
+	reply := sync.OnceFunc(func() { close(answer) })
+	t.Cleanup(reply)
+	p.home.OnComputersAsk(func() management.HomeComputers {
+		asked <- struct{}{}
+		<-answer
+		return everyComputer()
+	})
+	p.approve(t, p.link(t).Match)
+	return p.node, asked, reply
+}
+
+func askComputers(t *testing.T, n *Node, ctx context.Context) <-chan management.HomeComputers {
+	t.Helper()
+	result := make(chan management.HomeComputers, 1)
+	go func() {
+		got, err := n.Computers(ctx)
+		if err != nil {
+			t.Error(err)
+		}
+		result <- got
+	}()
+	return result
+}
+
+type waitingForComputers struct {
+	context.Context
+	waiting func()
+}
+
+func (c waitingForComputers) Done() <-chan struct{} {
+	c.waiting()
+	return c.Context.Done()
+}
+
+func TestComputersStillAnswersTheRemainingCaller(t *testing.T) {
+	for _, tc := range []struct {
+		name                  string
+		cancelSecond, timeout bool
+	}{
+		{name: "sender cancels"},
+		{name: "second caller cancels", cancelSecond: true},
+		{name: "sender times out", timeout: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			n, asked, reply := slowComputers(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			a, b := ctx, t.Context()
+			if tc.cancelSecond {
+				a, b = b, a
+			}
+			one := askComputers(t, n, a)
+			select {
+			case <-asked:
+			case <-time.After(2 * time.Second):
+				t.Fatal("home never got the request")
+			}
+			if tc.timeout {
+				time.Sleep(time.Second)
+			}
+			waiting := make(chan struct{})
+			two := askComputers(t, n, waitingForComputers{b, sync.OnceFunc(func() { close(waiting) })})
+			select {
+			case <-waiting:
+			case <-time.After(2 * time.Second):
+				t.Fatal("second caller never waited")
+			}
+			if !tc.timeout {
+				cancel()
+			}
+			if tc.cancelSecond {
+				one, two = two, one
+			}
+			if got := <-one; got.Why != management.HomeComputersAway {
+				t.Errorf("caller that stopped waiting saw %q, want away", got.Why)
+			}
+			reply()
+			if got := <-two; got.Why != "" || len(got.Computers) != 2 {
+				t.Errorf("the home replied but the other caller saw %q and %d computers", got.Why, len(got.Computers))
+			}
+		})
+	}
+}
+
+func TestComputersKeepsALateReplyAfterTimeout(t *testing.T) {
+	n, asked, reply := slowComputers(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	got, err := n.Computers(ctx)
+	if err != nil || ctx.Err() != context.DeadlineExceeded || got.Why != management.HomeComputersAway {
+		t.Fatalf("waiting for a slow home: %q, %v, context %v", got.Why, err, ctx.Err())
+	}
+	select {
+	case <-asked:
+	case <-time.After(2 * time.Second):
+		t.Fatal("home did not get the request")
+	}
+	n.mu.Lock()
+	pending := n.computersAsk != nil
+	n.mu.Unlock()
+	if pending {
+		t.Error("the last caller timed out but the request is still pending")
+	}
+	reply()
+	eventually(t, "the late reply reaches the device", func() bool {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		return !n.computers.got.IsZero()
+	})
+	if got := siblings(t, n); got.Why != "" || len(got.Computers) != 2 {
+		t.Errorf("after the late reply the device saw %q and %d computers", got.Why, len(got.Computers))
+	}
+}
+
+func TestComputersStopsWaitingWhenTheConnectionCloses(t *testing.T) {
+	n, asked, _ := slowComputers(t)
+	result := askComputers(t, n, t.Context())
+	select {
+	case <-asked:
+	case <-time.After(2 * time.Second):
+		t.Fatal("home never got the request")
+	}
+	n.Stop()
+	select {
+	case got := <-result:
+		if got.Why != management.HomeComputersAway {
+			t.Errorf("after disconnect the device saw %q, want away", got.Why)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("still waiting for a reply on a closed connection")
 	}
 }

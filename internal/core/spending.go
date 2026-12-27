@@ -205,9 +205,7 @@ func (s *spending) conditions(out map[string]string, now time.Time) {
 
 func (c *Core) handleSpending(m *server.Management) {
 	s := &c.spending
-	m.Handle("GET /spending", func(w http.ResponseWriter, r *http.Request) {
-		s.mu.RLock()
-		defer s.mu.RUnlock()
+	reply := func(w http.ResponseWriter) {
 		out := spendSettings{Revision: s.saved.Revision, Limits: slices.Clone(s.saved.Limits)}
 		now := time.Now()
 		for i, rule := range out.Limits {
@@ -218,6 +216,11 @@ func (c *Core) handleSpending(m *server.Management) {
 			}
 		}
 		respond.JSON(w, 200, out)
+	}
+	m.Handle("GET /spending", func(w http.ResponseWriter, r *http.Request) {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		reply(w)
 	})
 	m.Handle("PUT /spending", func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
@@ -297,6 +300,6 @@ func (c *Core) handleSpending(m *server.Management) {
 		s.saved = next
 		s.broken = false
 		c.lender.poke()
-		respond.JSON(w, 200, spendSettings{Revision: next.Revision, Limits: next.Limits})
+		reply(w)
 	})
 }

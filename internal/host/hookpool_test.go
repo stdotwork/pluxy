@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/hooks"
@@ -334,6 +335,72 @@ func TestHookCallPastItsBudgetTimesOutAndItsConnectionIsClosedAndReplaced(t *tes
 	}
 	if open, idle, _ := ext.hooks.stats(); open != 1 || idle != 1 {
 		t.Errorf("pool at rest: open %d idle %d", open, idle)
+	}
+}
+
+type delayedCancelConn struct{ net.Conn }
+
+func (c delayedCancelConn) SetDeadline(d time.Time) error {
+	if !d.IsZero() && d.Before(time.Now()) {
+		time.Sleep(time.Millisecond)
+	}
+	return c.Conn.SetDeadline(d)
+}
+
+func TestHookConnectionCancellationCannotInterruptNextCall(t *testing.T) {
+	for _, first := range []string{protocol.TypeHookCall, protocol.TypeRouteCall} {
+		t.Run(first, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) { cancelDuringReply(t, first) })
+		})
+	}
+}
+
+func cancelDuringReply(t *testing.T, first string) {
+	client, server := net.Pipe()
+	ext := &Extension{}
+	ext.hooks = newHookPool(ext)
+	ext.hooks.open = 1
+	ext.hooks.put(&hookConn{conn: delayedCancelConn{client}}, true)
+	defer ext.hooks.close()
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	defer server.Close()
+	wg.Go(func() {
+		var call struct{ Type, ID string }
+		if err := protocol.ReadFrame(server, &call); err != nil || call.Type != first {
+			t.Errorf("received %q, want %q: %v", call.Type, first, err)
+			return
+		}
+		cancel()
+		if first == protocol.TypeRouteCall {
+			_ = protocol.WriteFrame(server, protocol.RouteResult{Type: protocol.TypeRouteResult, ID: call.ID})
+		} else {
+			_ = protocol.WriteFrame(server, protocol.HookResult{Type: protocol.TypeHookResult, ID: call.ID, Action: protocol.HookContinue})
+		}
+		var next protocol.HookCall
+		if err := protocol.ReadFrame(server, &next); err != nil || next.Request.ID != "next" {
+			t.Errorf("expected the next hook on the same connection, got %q: %v", next.Request.ID, err)
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+		(&serverConn{Conn: server}).answer(next)
+	})
+
+	var err *hooks.Error
+	if first == protocol.TypeRouteCall {
+		_, err = ext.Route(ctx, time.Second, protocol.RouteCall{Router: "pick", Kind: protocol.RouterStrategy})
+	} else {
+		_, _, err = ext.Hook(ctx, time.Second, hookCall("first"), nil)
+	}
+	if err != nil {
+		t.Fatalf("completed reply during cancellation: %v", err)
+	}
+	res, _, err := ext.Hook(t.Context(), time.Second, hookCall("next"), nil)
+	if err != nil || res.Action != protocol.HookContinue {
+		t.Fatalf("independent call on the same connection: %q, %v", res.Action, err)
 	}
 }
 

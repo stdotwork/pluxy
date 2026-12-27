@@ -135,6 +135,7 @@ test("config history requires a fresh review after another save", async ({ page 
   const restore = preview.getByRole("button", { name: "Restore" });
   await review.click();
   await expect(preview).toContainText(/"error_logs_max_files":\s*12/);
+  await expect(preview.locator('[data-part="diff-line"][data-change="add"]').first()).toBeInViewport();
   await save(13);
   await restore.click();
   await expect(preview).toBeHidden();
@@ -209,6 +210,73 @@ test("the settings file: edit, check, review and save; a save over a newer file 
   await expect(editor(page)).toHaveValue(draft);
   await page.getByRole("button", { name: "Discard edits", exact: true }).click();
   await expect(editor(page)).toHaveValue(edited);
+});
+
+test("an invalid file reported during typing protects the draft through navigation and retry", async ({
+  page,
+}) => {
+  await openPanel(page, core, "/panel/#/settings/config-file");
+  await signIn(page, core);
+  const field = editor(page);
+  await expect(field).not.toHaveValue("");
+  const draft = `${await field.inputValue()} `;
+  const held = Promise.withResolvers<void>();
+  const path = "**/v0/management/config";
+  await page.route(path, async (route) => {
+    await held.promise;
+    await unparsed(route);
+  });
+  const read = page.waitForRequest(path);
+  const refresh = page.getByRole("button", { name: "Refresh", exact: true });
+  await refresh.press("Enter");
+  await read;
+  await field.press("Control+End");
+  await field.press("Space");
+  await expect(field).toHaveValue(draft);
+  held.resolve();
+  const retry = page.getByRole("button", { name: "Try again", exact: true });
+  await expect(retry).toBeVisible();
+  await page.evaluate(() => {
+    location.hash = "#/settings/themes";
+  });
+  await expect(leaveQuestion(page)).toBeVisible();
+  await page.getByRole("button", { name: "Stay", exact: true }).press("Enter");
+  await expect(field).toHaveValue(draft);
+  const save = page.getByRole("button", { name: "Review and save" });
+  await expect(save).toBeDisabled();
+  await page.unroute(path);
+  await retry.press("Enter");
+  await expect(retry).toBeHidden();
+  await expect(field).toHaveValue(draft);
+  await expect(save).toBeEnabled();
+
+  await refresh.press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(refresh).toBeFocused();
+  await expect(leaveQuestion(page)).toHaveCount(0);
+  await expect(field).toHaveValue(draft);
+});
+
+test("Find in file keeps literal matches aligned after a dotted capital I", async ({ page }) => {
+  await openPanel(page, core, "/panel/#/settings/config-file");
+  await signIn(page, core);
+  await expect(editor(page)).not.toHaveValue("");
+  await editor(page).fill('{"city":"İzmir","a.b":"axb","again":"A.B"}');
+  const find = page.getByRole("searchbox", { name: "Find in file" });
+  await find.fill("a.b");
+  for (const [key, text] of [
+    ["Enter", "a.b"],
+    ["Enter", "A.B"],
+    ["Shift+Enter", "a.b"],
+  ] as const) {
+    await find.press(key);
+    await expect(page.locator('[data-mark="current"]')).toHaveText(text);
+    expect(
+      await editor(page).evaluate((e: HTMLTextAreaElement) =>
+        e.value.slice(e.selectionStart, e.selectionEnd),
+      ),
+    ).toBe(text);
+  }
 });
 
 test("leaving with edits in the file asks on a link, Back, a typed address and another section", async ({

@@ -375,10 +375,14 @@ func (s *Store) markIncomplete(e Event) {
 	if t.IsZero() {
 		return
 	}
+	s.markIncompleteDay(t.UTC().Format(dayLayout))
+}
+
+func (s *Store) markIncompleteDay(day string) {
 	if s.incompleteDay == nil {
 		s.incompleteDay = map[string]bool{}
 	}
-	s.incompleteDay[t.UTC().Format(dayLayout)] = true
+	s.incompleteDay[day] = true
 }
 
 func (s *Store) incompleteToday(day string) bool {

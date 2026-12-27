@@ -206,9 +206,11 @@ func TestRestoreSkipsBadAndHeldBindings(t *testing.T) {
 	}
 }
 
-func TestChangesSignalAddsMovesAndRemovals(t *testing.T) {
+func TestChangesSignalAddsMovesExpiriesAndRemovals(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	s := storeAt(1, nil, &now)
+	owner := Owner{Account: "a"}
+	expires := now.Add(time.Hour)
 	signalled := func() bool {
 		select {
 		case <-s.Changes():
@@ -222,8 +224,13 @@ func TestChangesSignalAddsMovesAndRemovals(t *testing.T) {
 		do   func()
 		want bool
 	}{
-		{"add", func() { s.Bind("file", "f", Owner{Account: "a"}) }, true},
-		{"bind again to the same owner", func() { s.Bind("file", "f", Owner{Account: "a"}) }, false},
+		{"add", func() { s.Bind("file", "f", owner) }, true},
+		{"bind again to the same owner", func() { s.Bind("file", "f", owner) }, false},
+		{"add expiry", func() { s.BindUntil("file", "f", owner, expires) }, true},
+		{"same expiry", func() { s.BindUntil("file", "f", owner, expires.UTC()) }, false},
+		{"extend expiry", func() { s.BindUntil("file", "f", owner, expires.Add(time.Hour)) }, true},
+		{"shorten expiry", func() { s.BindUntil("file", "f", owner, expires) }, true},
+		{"remove expiry", func() { s.Bind("file", "f", owner) }, true},
 		{"look up", func() { s.Lookup("file", "f") }, false},
 		{"move to another owner", func() { s.Bind("file", "f", Owner{Account: "b"}) }, true},
 		{"evict by adding past the limit", func() { s.Bind("file", "g", Owner{Account: "a"}) }, true},

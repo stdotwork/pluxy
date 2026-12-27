@@ -270,13 +270,19 @@ func (s *State) sweep(cutoff time.Time) {
 	}
 }
 
-func (s *State) maybeSweep(now time.Time) {
+func (s *State) sweepCutoff(now time.Time) (time.Time, bool) {
 	if now.Sub(s.lastSweep) < sweepEvery {
-		return
+		return time.Time{}, false
 	}
-	s.lastSweep = now
-	s.sweep(now.Add(-stateIdle))
-	s.prunePauses(now.Add(-stateIdle))
+	return now.Add(-stateIdle), true
+}
+
+func (s *State) maybeSweep(now time.Time) {
+	if cutoff, due := s.sweepCutoff(now); due {
+		s.lastSweep = now
+		s.sweep(cutoff)
+		s.prunePauses(cutoff)
+	}
 }
 
 func (s *State) reserve(a *Account, model string, now time.Time) (uint64, bool) {

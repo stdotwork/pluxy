@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 )
 
 func stopped() bool { return false }
@@ -117,4 +118,73 @@ func TestRepairLeavesAPortAnotherProgramTook(t *testing.T) {
 		t.Fatalf("the new address is not free: %v", err)
 	}
 	free.Close()
+}
+
+func TestRepairKeepsEachDamagedFileInTheSameSecond(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.MkdirAll(filepath.Dir(lastGoodPath(path)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, lastGoodPath(path), `{"listen":"127.0.0.1:0","client_keys":["earlier"],"management_key":"k"}`)
+	synctest.Test(t, func(t *testing.T) {
+		damaged := []string{`{"listen":`, `{"client_keys":[`, ""}
+		var backups []string
+		for _, data := range damaged {
+			writeTestFile(t, path, data)
+			r, err := RepairConfig(path, func() bool { return true })
+			if err != nil || !r.Restored {
+				t.Fatalf("repair = %+v, %v", r, err)
+			}
+			backups = append(backups, r.Damaged)
+		}
+		for i, backup := range backups {
+			if got, err := os.ReadFile(backup); err != nil || string(got) != damaged[i] {
+				t.Errorf("backup %d at %s = %q, %v, want %q", i, backup, got, err, damaged[i])
+			}
+		}
+	})
+}
+
+func TestRepairKeepsAnEditMadeWhileRestoring(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.MkdirAll(filepath.Dir(lastGoodPath(path)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, lastGoodPath(path), `{"listen":"127.0.0.1:0","client_keys":["earlier"],"management_key":"k"}`)
+	writeTestFile(t, path, "{")
+	beforeConfigRename = func() { writeTestFile(t, path, "new edit") }
+	t.Cleanup(func() { beforeConfigRename = func() {} })
+	r, err := RepairConfig(path, stopped)
+	if !errors.Is(err, errFileChanged) || r.Restored {
+		t.Errorf("repair = %+v, %v, want to stop when the file changed", r, err)
+	}
+	for name, want := range map[string]string{path: "new edit", r.Damaged: "{"} {
+		if got, err := os.ReadFile(name); err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v, want %q", name, got, err, want)
+		}
+	}
+}
+
+func TestRepairKeepsAnEditMadeWhileCheckingWhoHoldsThePort(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	path := filepath.Join(t.TempDir(), "config.json")
+	original := strings.Replace(servingCore, "127.0.0.1:8317", ln.Addr().String(), 1)
+	writeTestFile(t, path, original)
+	edited := strings.Replace(original, ln.Addr().String(), "127.0.0.1:0", 1)
+	checked := false
+	_, err = RepairConfig(path, func() bool {
+		checked = true
+		writeTestFile(t, path, edited)
+		return false
+	})
+	if !checked || !errors.Is(err, errFileChanged) {
+		t.Errorf("checked port = %v, repair = %v, want the concurrent edit reported", checked, err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != edited {
+		t.Errorf("repair lost the edit made during the port check: %v", err)
+	}
 }

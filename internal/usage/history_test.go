@@ -2,6 +2,7 @@ package usage
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -96,5 +97,20 @@ func TestARequestThatRanPastMidnightKeepsItsPlaceInTheList(t *testing.T) {
 	}
 	if p = s.EventsBefore(Filter{}, p.Next, 5); len(p.Events) != 3 || p.Events[0].Seq != 3 || p.More {
 		t.Fatalf("second page %+v, want requests 3, 2 and 1", p)
+	}
+}
+
+func TestHistoryIgnoresUnknownRecordVersionBeforeValidRequests(t *testing.T) {
+	dir := t.TempDir()
+	at := transferDay(-4, 12)
+	path := filepath.Join(dir, at.Format(dayLayout)+daySuffix)
+	if err := os.WriteFile(path, []byte("{\"v\":2,\"seq\":99}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	appendEvents(t, path, Event{Seq: 1, Timestamp: at, Model: "m"})
+	s := openTransferStore(t, dir, nil)
+	p := s.EventsBefore(Filter{}, 2, 10)
+	if len(p.Events) != 1 || p.Events[0].Seq != 1 {
+		t.Fatalf("history before 2: %+v, want request 1", p)
 	}
 }

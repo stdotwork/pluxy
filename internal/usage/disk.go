@@ -225,6 +225,12 @@ func (s *Store) refill() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if ahead := nowUTC.Add(maxFutureSkew); ahead.Day() != nowUTC.Day() {
+		day := ahead.Format(dayLayout)
+		if _, err := os.Lstat(filepath.Join(s.dir, day+daySuffix)); err == nil {
+			s.markIncompleteDay(day)
+		}
+	}
 	var prevRec time.Time
 	for _, day := range days {
 		path := filepath.Join(s.dir, day+daySuffix)
@@ -692,7 +698,9 @@ func openAppendFile(dir, name string) (*os.File, *os.Root, error) {
 	if errors.Is(err, fs.ErrExist) {
 		f, err = root.OpenFile(name, os.O_RDWR|os.O_APPEND, 0)
 		if err == nil && runtime.GOOS != "windows" {
-			err = f.Chmod(private.FileMode)
+			if err = f.Chmod(private.FileMode); err != nil {
+				f.Close()
+			}
 		}
 	}
 	if err != nil {

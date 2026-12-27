@@ -14,7 +14,7 @@ fn operation(id: &str) -> Value {
 #[test]
 fn apply_takes_at_most_the_models_the_tool_writes() {
     let models = &operation("apply")["input_schema"]["properties"]["models"];
-    assert_eq!(models["maxItems"], json!(crate::config::MODELS_MAX));
+    assert_eq!(models["maxItems"], json!(pluxy_setup::opencode::MODELS_MAX));
 }
 
 #[test]

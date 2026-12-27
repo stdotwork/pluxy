@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -352,5 +353,85 @@ func TestADeviceKnowsHowFarItsClockIsFromItsHomes(t *testing.T) {
 			t.Errorf("a clock %s ahead read as %s ahead, want %s", tc.ahead, got[0], tc.want)
 		}
 		mu.Unlock()
+	}
+}
+
+func deviceAnHourAhead(t *testing.T) *pair {
+	t.Helper()
+	p := newPair(t)
+	n := p.node
+	n.now = func() time.Time { return time.Now().Add(time.Hour) }
+	p.approve(t, p.link(t).Match)
+	p.home.Lend(nil, nil, nil)
+	eventually(t, "the device learns its home's clock", func() bool {
+		return n.ClockAheadOfHome() == time.Hour
+	})
+	return p
+}
+
+func TestUnlinkForgetsTheHomesClock(t *testing.T) {
+	p := deviceAnHourAhead(t)
+	n := p.node
+	check := func(when string, want time.Duration) {
+		t.Helper()
+		now := n.now()
+		if got, shift := n.ClockAheadOfHome(), n.AtHome(now).Sub(now); got != want || shift != -want {
+			t.Errorf("%s: ahead by %s, timestamps shift by %s, want %s and %s", when, got, shift, want, -want)
+		}
+	}
+
+	restartHome(p)
+	eventually(t, "the device reconnects to the same home", func() bool {
+		return online(n) && list(t, p.home).Devices[0].Online
+	})
+	check("reconnected before fresh leases", time.Hour)
+	n.mu.Lock()
+	old := n.fromHome(n.online, n.link)[msgLeases]
+	n.mu.Unlock()
+	if _, err := n.Unlink(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	check("unlinked", 0)
+
+	p.home.Stop()
+	p.home = NewHome(filepath.Join(t.TempDir(), "devices.json"), Self{CoreID: otherID, Name: "new home"})
+	p.home.now = func() time.Time { return time.Now().Add(2 * time.Hour) }
+	p.serveHome()
+	if _, err := p.home.Open(0); err != nil {
+		t.Fatal(err)
+	}
+	s, err := n.Link(t.Context(), p.srv.URL, "laptop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.approve(t, s.Match)
+	check("linked to another home before its first leases", 0)
+	late, err := json.Marshal(leasesMessage{Type: msgLeases, Now: time.Now().Add(-time.Hour).Unix()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := old(t.Context(), late); err != nil {
+		t.Fatal(err)
+	}
+	check("late leases from the previous home", 0)
+	p.home.Lend(nil, nil, nil)
+	eventually(t, "the device learns its new home's clock", func() bool {
+		return n.ClockAheadOfHome() == -time.Hour
+	})
+	check("after the new home's leases", -time.Hour)
+}
+
+func TestFailedUnlinkKeepsTheHomesClock(t *testing.T) {
+	p := deviceAnHourAhead(t)
+	n := p.node
+	n.mu.Lock()
+	n.file = newLinkFile(filepath.Join(p.nodeDir, "home-link.json", "blocked"))
+	n.mu.Unlock()
+	if _, err := n.Unlink(t.Context()); err == nil {
+		t.Fatal("unlink succeeded despite an invalid link path")
+	}
+	now := n.now()
+	if n.Status().State != management.LinkLinked || n.ClockAheadOfHome() != time.Hour || !n.AtHome(now).Equal(now.Add(-time.Hour)) {
+		t.Error("failed unlink lost the link or the home's clock")
 	}
 }

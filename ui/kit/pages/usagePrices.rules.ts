@@ -68,6 +68,11 @@ const key = (model: string) =>
     .toLowerCase()
     .replace(/^models\//, "");
 
+export function missingPrices(prices: Record<string, ModelPrice>, models: readonly string[]) {
+  const priced = new Set(Object.keys(prices).map(key));
+  return models.filter((model) => !priced.has(key(model)));
+}
+
 export function withPrice(
   prices: Record<string, ModelPrice>,
   model: string,

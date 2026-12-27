@@ -268,3 +268,26 @@ func TestSameQuotaSeesAResetSpent(t *testing.T) {
 		t.Error("sameQuota did not tell a reading with a reset fewer from the one before")
 	}
 }
+
+func TestAReplyChangesWhichRequestsALimitCovers(t *testing.T) {
+	s := NewState()
+	now := time.Unix(1_800_000_000, 0)
+	reply := func(l protocol.QuotaLimit, wantChange bool) {
+		t.Helper()
+		now = now.Add(time.Second)
+		l.ID, l.UsedPercent = "five_hour", pct(42)
+		q := &protocol.Quota{Limits: []protocol.QuotaLimit{l}}
+		if _, kept, changed := s.NoteReplyQuota("a", q, now, now); !kept || changed != wantChange {
+			t.Errorf("limit %+v: kept %v, changed %v, want kept and changed %v", l, kept, changed, wantChange)
+		}
+	}
+	reply(protocol.QuotaLimit{Models: []string{"m"}}, true)
+	reply(protocol.QuotaLimit{Models: []string{"n"}}, true)
+	reply(protocol.QuotaLimit{Models: []string{"n"}}, false)
+	reply(protocol.QuotaLimit{}, true)
+	reply(protocol.QuotaLimit{Models: []string{}}, false)
+	reply(protocol.QuotaLimit{Feature: true}, true)
+	reply(protocol.QuotaLimit{}, true)
+	reply(protocol.QuotaLimit{Paid: true}, true)
+	reply(protocol.QuotaLimit{Paid: true}, false)
+}
