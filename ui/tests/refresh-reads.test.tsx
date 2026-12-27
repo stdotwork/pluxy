@@ -90,11 +90,11 @@ const accounts = (count: number): Account[] =>
     (_, i) => ({ id: `a${i}`, extension: "pluxy/claude", kind: "oauth" }) as Account,
   );
 
-const quota = (used: number): Reply<unknown> => ({
+const quota = (used: number, fetchedAt = new Date().toISOString()): Reply<unknown> => ({
   status: 200,
   body: {
     quota: { limits: [{ id: "five", window_seconds: 18000, used_percent: used }] },
-    fetched_at: new Date().toISOString(),
+    fetched_at: fetchedAt,
   },
 });
 
@@ -172,14 +172,17 @@ const unreadOf = (hub: RefreshHub) => {
 test("a quota read that fails keeps its numbers, says when they are from, and names its account", async () => {
   const list = accounts(3);
   const probe = windowsPage(list);
+  const fetchedAt = "2025-07-10T09:15:00.000Z";
   let broken = false;
-  const page = await mountPage((path) => (broken && path.includes("/a1/") ? down : quota(10)), probe.page);
+  const page = await mountPage(
+    (path) => (broken && path.includes("/a1/") ? down : quota(10, fetchedAt)),
+    probe.page,
+  );
   await settle();
-  const before = probe.window("a1")?.at;
   broken = true;
   await page.refresh();
   expect(unreadOf(page.hub)).toEqual(["quota a1"]);
-  expect(quotaMiss(probe.window("a1"))).toEqual({ readAt: before, error: "down" });
+  expect(quotaMiss(probe.window("a1"))).toEqual({ readAt: Date.parse(fetchedAt), error: "down" });
   expect(probe.used("a1")).toBe(10);
   expect(list.map((a) => quotaMiss(probe.window(a.id)) !== undefined)).toEqual([false, true, false]);
   broken = false;
