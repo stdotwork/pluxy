@@ -223,6 +223,11 @@ test("an address typed without http:// gets the one pluxy most likely answers at
   for (const [typed, full] of [
     ["my-server", "http://my-server:7589"],
     ["my-server:8317", "http://my-server:8317"],
+    ["my-server:80", "http://my-server:80"],
+    ["pluxy.example:80", "http://pluxy.example:80"],
+    ["[::1]:80", "http://[::1]:80"],
+    ["pluxy.example:80/", "http://pluxy.example:80/"],
+    ["https://pluxy.example:80", "https://pluxy.example:80"],
     ["192.168.1.20", "http://192.168.1.20:7589"],
     ["localhost", "http://localhost:7589"],
     ["home-server.tail1234.ts.net", "http://home-server.tail1234.ts.net:7589"],
@@ -311,6 +316,12 @@ test("Connect sends only the mode, the address and the certificate file; no key 
   await m.submit();
   expect(m.commands("key_entry")[1]).toEqual({
     change: { mode: "local", url: "http://127.0.0.1:8317", ca_file: undefined },
+  });
+  await m.input("Address", "my-server:80");
+  expect(m.text()).toContain("Connects to http://my-server:80.");
+  await m.submit();
+  expect(m.commands("key_entry")[2]).toEqual({
+    change: { mode: "remote", url: "http://my-server:80", ca_file: undefined },
   });
 });
 
@@ -803,6 +814,17 @@ test("Enter management key opens the native key window and sends no change; a re
   await m.click("Enter management key");
   expect(m.commands("key_entry")).toEqual([{ change: null }]);
   expect(m.text()).toContain("That pluxy refused the key. Check it and try again.");
+});
+
+test("the start screen and Where pluxy runs name the program the app can use", async () => {
+  const adopt = "/opt/My {tools}/pluxy";
+  const missing = managed({ state: "missing", adopt, detail: MISSING, background: false });
+  for (const Screen of [NotRunningPane, ConnectionPage]) {
+    const m = await mount(<Screen connection={missing} onChange={noop} />, settings());
+    expect(m.text()).toContain(`There is a pluxy program at ${adopt}. The app can copy it in and run it.`);
+    expect(m.text()).not.toContain("{path}");
+    restoreDom();
+  }
 });
 
 test("Use this program asks the native side, then waits for its confirmation window to end", async () => {

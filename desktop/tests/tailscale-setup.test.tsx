@@ -1,10 +1,11 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, jest, test } from "bun:test";
 import type { TailscaleActionPlan, TailscaleStatus } from "../src/host";
 import { TailscaleSetup } from "../src/tailscaleSetup";
-import { all, type FakeNode, restoreDom } from "./fakeDom";
+import { all, type FakeNode, restoreDom, settle } from "./fakeDom";
 import { type Handlers, mount } from "./pageMount";
 
 afterEach(() => {
+  jest.useRealTimers();
   restoreDom();
   Reflect.deleteProperty(globalThis, "location");
 });
@@ -58,7 +59,9 @@ test("a Tailscale action shows what it will do and runs only after the confirm, 
     login_url: "https://login.tailscale.com/a/abc",
     next: undefined,
   };
-  const m = await open(stopped, { tailscale_action_preview: plan, tailscale_action_run: signedOut });
+  jest.useFakeTimers();
+  let status = stopped;
+  const m = await open(() => status, { tailscale_action_preview: plan, tailscale_action_run: signedOut });
   await m.click("Sign in");
   expect(m.commands("tailscale_action_preview")).toEqual([{ action: "sign_in" }]);
   expect(m.commands("tailscale_action_run")).toEqual([]);
@@ -73,6 +76,16 @@ test("a Tailscale action shows what it will do and runs only after the confirm, 
   expect(m.refreshed()).toBe(1);
   const link = all(m.root, "a").find((a) => a.textContent === "Sign in") as FakeNode;
   expect(m.attr(link, "href")).toBe("https://login.tailscale.com/a/abc");
+  status = { ...stopped, state: "running", message: "Tailscale is running.", next: undefined };
+  jest.advanceTimersByTime(5000);
+  await settle();
+  expect(m.commands("tailscale_status")).toHaveLength(3);
+  expect(m.text()).toBe("");
+  status = stopped;
+  jest.advanceTimersByTime(5000);
+  await settle();
+  expect(m.has("Sign in")).toBe(true);
+  expect(all(m.root, "a")).toHaveLength(0);
 });
 
 test("a problem from running the action is shown with its next step", async () => {

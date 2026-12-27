@@ -14,6 +14,9 @@ const t = strings("versionActions", {
   remote: "pluxy runs on {host}. Update it there.",
   own: "This pluxy is not run by the app. Update it where you installed it.",
   failed: "Could not start the update: {reason}",
+  cancelled: "Update cancelled.",
+  updateFailed: "Update failed.",
+  updateFailedReason: "Update failed: {reason}",
 });
 
 function parts(version: string): number[] {
@@ -43,42 +46,64 @@ const goToUpdates = () => {
   location.hash = UPDATES;
 };
 
+type Update = { kind: "waiting"; version: string; seq: number } | { kind: "message"; text: string };
+
+function settleUpdate(update: Update | undefined, outcome: Versions["outcome"]): Update | undefined {
+  if (
+    update?.kind !== "waiting" ||
+    outcome?.action !== "install" ||
+    outcome.version !== update.version ||
+    outcome.seq <= update.seq
+  )
+    return update;
+  if (outcome.result === "done") return undefined;
+  if (outcome.result === "cancelled") return { kind: "message", text: t("cancelled") };
+  return {
+    kind: "message",
+    text: outcome.detail ? t("updateFailedReason", { reason: outcome.detail }) : t("updateFailed"),
+  };
+}
+
 function UpdatePluxy(props: { connection: Connection }) {
-  const [offer, setOffer] = useState<string>();
-  const [asked, setAsked] = useState(false);
-  const [failed, setFailed] = useState<string>();
-  const running = props.connection.core?.version;
+  const [versions, setVersions] = useState<Versions>();
+  const [update, setUpdate] = useState<Update>();
   useEffect(() => {
     let live = true;
     coreVersions().then(
-      (v) => live && setOffer(newerOffer(v, running)),
+      (v) => {
+        if (!live) return;
+        setVersions(v);
+        setUpdate((current) => settleUpdate(current, v.outcome));
+      },
       () => {},
     );
     return () => {
       live = false;
     };
-  }, [running]);
-  if (offer === undefined) return <Button onClick={goToUpdates}>{t("seeUpdates")}</Button>;
+  }, [props.connection]);
+  const asked = update?.kind === "waiting";
+  const offer = asked ? update.version : versions && newerOffer(versions, props.connection.core?.version);
   return (
     <>
-      <Button
-        variant="primary"
-        disabled={asked}
-        onClick={async () => {
-          setFailed(undefined);
-          setAsked(true);
-          try {
-            await coreInstall(offer);
-          } catch (e) {
-            setAsked(false);
-            setFailed(t("failed", { reason: String(e) }));
-          }
-        }}
-      >
-        {t("updatePluxy", { version: offer })}
-      </Button>
-      {asked && <span class="muted">{t("waiting")}</span>}
-      {failed && <span class="muted">{failed}</span>}
+      {offer === undefined ? (
+        <Button onClick={goToUpdates}>{t("seeUpdates")}</Button>
+      ) : (
+        <Button
+          variant="primary"
+          disabled={asked}
+          onClick={async () => {
+            setUpdate({ kind: "waiting", version: offer, seq: versions?.outcome?.seq ?? 0 });
+            try {
+              await coreInstall(offer);
+            } catch (e) {
+              setUpdate({ kind: "message", text: t("failed", { reason: String(e) }) });
+            }
+          }}
+        >
+          {t("updatePluxy", { version: offer })}
+        </Button>
+      )}
+      {update && <span class="muted">{asked ? t("waiting") : update.text}</span>}
     </>
   );
 }

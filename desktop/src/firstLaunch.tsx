@@ -7,11 +7,10 @@ import { LINK_FORM_ADDRESS } from "../../ui/kit/homeLink";
 import { Icon } from "../../ui/kit/icons";
 import { extensionPagesLabel, PLACE_ICONS, PLACES, placeLabel } from "../../ui/kit/nav";
 import { StatePane } from "../../ui/kit/parts";
-import { rich } from "../../ui/kit/strings";
 import type { ThemeState } from "../../ui/kit/theme/state";
 import { Button, Notice } from "../../ui/kit/ui";
 import { useConnect } from "./connectForm";
-import { ConnectionPage, useConnectionActions } from "./connection";
+import { ConnectionPage, paneLines, useConnectionActions } from "./connection";
 import { ACTIONS, type Act, FIRST, FORM, PANE, paneOf, plainError, WHERE } from "./connectionCopy";
 import { connectionStatus } from "./frameStatus";
 import { type Connection, connectionSet } from "./host";
@@ -223,13 +222,6 @@ export function NotRunningPane(props: {
   };
   const failed = pane.tone === "danger";
   const mark = pane.working ? "refresh" : failed ? undefined : pane.key === "signed-out" ? "needsYou" : "off";
-  const lines = pane.lines.map((line) =>
-    pane.key === "missing" && pane.mono && line === PANE.missingWithProgram ? (
-      <p key={line}>{rich(line, { path: <code class="mono">{pane.mono}</code> })}</p>
-    ) : (
-      <p key={line}>{line}</p>
-    ),
-  );
   return (
     <div
       class="not-running"
@@ -251,7 +243,7 @@ export function NotRunningPane(props: {
           </p>
         )}
         {pane.about && <p>{pane.about}</p>}
-        {lines}
+        {paneLines(pane)}
         {problem && problem !== pane.details && <Notice tone="danger">{problem}</Notice>}
       </StatePane>
       {props.safeMode && (

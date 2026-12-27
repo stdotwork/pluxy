@@ -32,22 +32,21 @@ interface Plan {
   commands: string[];
 }
 
-function useTailscaleAction(done: () => void) {
+function useTailscaleAction(done: (status?: TailscaleStatus) => void) {
   const [plan, setPlan] = useState<Plan>();
   const [problem, setProblem] = useState<TailscaleProblem>();
-  const [ran, setRan] = useState<TailscaleStatus>();
   const [busy, setBusy] = useState(false);
   const run = async (action: TailscaleAction, id: string) => {
     setPlan(undefined);
     setBusy(true);
+    let status: TailscaleStatus | undefined;
     try {
-      const status = await tailscaleActionRun(action, id);
-      setRan(status);
+      status = await tailscaleActionRun(action, id);
     } catch (e) {
       setProblem(tailscaleProblemOf(e));
     } finally {
       setBusy(false);
-      done();
+      done(status);
     }
   };
   const start = async (next: Extract<TailscaleNext, { kind: "action" }>) => {
@@ -77,7 +76,6 @@ function useTailscaleAction(done: () => void) {
   return {
     plan,
     problem,
-    ran,
     busy,
     start,
     confirm: () => plan && run(plan.action, plan.id),
@@ -179,28 +177,35 @@ function PlanConfirm(props: { plan: Plan; actions: Actions }) {
 
 function useStatus() {
   const [status, setStatus] = useState<TailscaleStatus>();
+  const [login, setLogin] = useState<TailscaleStatus>();
   const load = useCallback(
     () =>
-      tailscaleStatus().then(setStatus, () => {
-        setStatus(undefined);
-      }),
+      tailscaleStatus().then(
+        (next) => {
+          if (next.state !== "logged_out" || next.login_url) setLogin(undefined);
+          setStatus(next);
+        },
+        () => setStatus(undefined),
+      ),
     [],
   );
   usePoll(load, RECHECK_MS);
   useEffect(() => {
     load();
   }, [load]);
-  return { status, load };
+  return { status: login ?? status, load, setLogin };
 }
 
 export function TailscaleSetup(props: { refresh: () => void }) {
-  const { status, load } = useStatus();
+  const { status: shown, load, setLogin } = useStatus();
   const refresh = () => {
     load();
     props.refresh();
   };
-  const actions = useTailscaleAction(refresh);
-  const shown = actions.ran?.login_url && !status?.login_url ? actions.ran : status;
+  const actions = useTailscaleAction((result) => {
+    if (result?.login_url) setLogin(result);
+    refresh();
+  });
   const next = shown && shown.state !== "running" ? nextOf(shown) : undefined;
   if (!shown || (!next && !actions.plan && !actions.problem)) return null;
   return (
