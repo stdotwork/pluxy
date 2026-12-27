@@ -1,5 +1,5 @@
-import { useState } from "preact/hooks";
-import type { LinkStatus } from "../api/devices";
+import { useRef, useState } from "preact/hooks";
+import type { Device, LinkStatus } from "../api/devices";
 import { Button } from "../base";
 import { strings } from "../strings";
 import { Notice, useKit } from "../ui";
@@ -26,7 +26,12 @@ const t = strings("deviceUpdates", {
   offline: "Connect this computer to update it.",
   ready: "Installs the latest signed release and restarts after requests finish.",
   retry: "Try again",
-  problem: "Could not reach {name}. Refresh and try again.",
+  again: "Retry {name}",
+  failedCount: "Retry failed ({count})",
+  requested: "Requested · {name}",
+  unsent: "Not sent · {name}",
+  skipped: "Skipped · {name}",
+  dismiss: "Dismiss",
 });
 
 export function UpdatePermission({ link, reload }: { link: LinkStatus; reload: () => void }) {
@@ -60,7 +65,7 @@ export function updateState(c: Computer) {
   if (u?.state === "checking" || u?.state === "installing") return "working";
   if (u?.state === "restarting") return "waiting";
   if (u?.state === "restored") return "restored";
-  if (!c.outdated && !olderThan(c.version, u?.latest)) return;
+  if (u?.latest ? !olderThan(c.version, u.latest) : !c.outdated) return;
   if (!c.device.online) return "offline";
   if (!u || u.state === "local") return "local";
   if (!u.allowed) return "disabled";
@@ -68,48 +73,129 @@ export function updateState(c: Computer) {
   return "local";
 }
 
-function UpdateButton({
-  targets,
+function sameTarget(c: Computer, d?: Device) {
+  return (
+    d?.online &&
+    d.update?.allowed &&
+    d.name === c.name &&
+    d.version === c.version &&
+    d.linked_at === c.device?.linked_at &&
+    d.update.latest === c.device?.update?.latest &&
+    d.update.state === c.device?.update?.state
+  );
+}
+
+type Action = "ready" | "retry";
+type Result = { computer: Computer; outcome: "requested" | "unsent" | "skipped" };
+const sending = new Set<string>();
+
+function UpdateActions({
+  computers,
   reload,
   single,
 }: {
-  targets: Computer[];
+  computers: Computer[];
   reload: () => void;
   single?: boolean;
 }) {
   const { api, unauthorized } = useKit();
-  const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState<string[]>([]);
-  const first = targets[0];
-  async function ask() {
-    setBusy(true);
-    const errors: string[] = [];
-    for (const c of targets) {
-      const r = await api.updateDevice(c.id);
-      if (r.status === 401) {
-        unauthorized();
-        break;
-      }
-      if (r.status !== 202) errors.push(c.shown);
+  const [busy, setBusy] = useState<Action>();
+  const [results, setResults] = useState(new Map<string, Result>());
+  const feedback = useRef<HTMLDivElement>(null);
+  const ready: Computer[] = [];
+  const failed: Computer[] = [];
+  for (const c of computers) {
+    if (results.size) {
+      const r = results.get(c.id);
+      if (r?.outcome === "unsent" && sameTarget(r.computer, c.device)) failed.push(c);
+      continue;
     }
-    setFailed(errors);
-    setBusy(false);
+    const state = updateState(c);
+    if (state === "ready") ready.push(c);
+    if (state === "failed" && c.device?.update?.latest) failed.push(c);
+  }
+  async function request(c: Computer) {
+    if (sending.has(c.id)) return "skipped";
+    sending.add(c.id);
+    try {
+      const list = await api.devices();
+      if (list.status === 401) return;
+      if (list.status !== 200) return "unsent";
+      const device = list.body?.devices.find((d) => d.id === c.id);
+      if (!sameTarget(c, device)) return "skipped";
+      const r = await api.updateDevice(c.id);
+      if (r.status === 401) return;
+      return r.status === 202 ? "requested" : "unsent";
+    } finally {
+      sending.delete(c.id);
+    }
+  }
+  async function ask(targets: Computer[], kind: Action) {
+    setBusy(kind);
+    const button = document.activeElement;
+    const next = new Map(results);
+    for (const c of targets) {
+      const outcome = await request(c);
+      if (!outcome) {
+        setBusy(undefined);
+        return unauthorized();
+      }
+      next.set(c.id, { computer: c, outcome });
+    }
+    setResults(next);
+    if (document.activeElement === button && button !== document.body)
+      queueMicrotask(() => {
+        feedback.current?.focus();
+        feedback.current?.scrollIntoView?.({ block: "nearest" });
+      });
+    setBusy(undefined);
     reload();
+  }
+  function dismiss() {
+    const section = feedback.current?.parentElement?.parentElement;
+    setResults(new Map());
+    queueMicrotask(() => section?.querySelector<HTMLElement>("summary,button")?.focus());
+  }
+  function action(targets: Computer[], kind: Action) {
+    const retry = kind === "retry";
+    const first = targets[0];
+    if (!first) return null;
+    return (
+      <Button
+        disabled={busy !== undefined && busy !== kind}
+        onClick={() => ask(targets, kind)}
+        title={targets.map((c) => c.shown).join(", ")}
+      >
+        {single
+          ? t(retry ? "retry" : "update")
+          : targets.length === 1
+            ? t(retry ? "again" : "one", { name: first.shown })
+            : t(retry ? "failedCount" : "all", { count: targets.length })}
+      </Button>
+    );
   }
   return (
     <>
-      {first && (
-        <Button disabled={busy} onClick={ask}>
-          {busy
-            ? t("working")
-            : single
-              ? t(updateState(first) === "ready" ? "update" : "retry")
-              : targets.length === 1
-                ? t("one", { name: first.shown })
-                : t("all", { count: targets.length })}
-        </Button>
+      {action(ready, "ready")}
+      {action(failed, "retry")}
+      {results.size > 0 && (
+        <div class="devices-actions" style={{ flexBasis: "100%" }}>
+          <div ref={feedback} role="status" tabIndex={-1} class="devices-muted">
+            {computers.map((c) => {
+              const result = results.get(c.id);
+              if (!result) return null;
+              return (
+                <div key={c.id} class={result.outcome === "unsent" ? "device-failed" : undefined}>
+                  {t(result.outcome, { name: c.shown })}
+                </div>
+              );
+            })}
+          </div>
+          <Button size="small" variant="ghost" disabled={busy !== undefined} onClick={dismiss}>
+            {t("dismiss")}
+          </Button>
+        </div>
       )}
-      {failed.length > 0 && <Notice tone="danger">{t("problem", { name: failed.join(", ") })}</Notice>}
     </>
   );
 }
@@ -120,9 +206,7 @@ export function UpdateOne({ computer, reload }: { computer: Computer; reload: ()
   return (
     <div class="devices-actions">
       <span class="devices-muted">{t(state)}</span>
-      {(state === "ready" || state === "refused" || state === "failed") && (
-        <UpdateButton single targets={[computer]} reload={reload} />
-      )}
+      <UpdateActions key={state} single computers={[computer]} reload={reload} />
     </div>
   );
 }
@@ -164,7 +248,7 @@ export function DeviceUpdates({
           </div>
         ))}
       </details>
-      <UpdateButton targets={groups.get("ready") ?? []} reload={reload} />
+      <UpdateActions computers={computers} reload={reload} />
     </div>
   );
 }

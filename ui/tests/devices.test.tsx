@@ -160,6 +160,7 @@ interface Call {
 
 function world(opts: {
   devices: DevicesReply;
+  update?: (path: string) => number;
   link?: LinkStatus;
   address?: string;
   removed?: DeviceRemoved;
@@ -196,7 +197,12 @@ function world(opts: {
   let made = 0;
   const prefs = new Map<string, string>();
   const state = { devices: opts.devices, link: opts.link ?? none };
-  const answer = { shareError: opts.shareError, linkError: opts.linkError, unlinkOffline: false };
+  const answer = {
+    providerError: false,
+    shareError: opts.shareError,
+    linkError: opts.linkError,
+    unlinkOffline: false,
+  };
   const stream: { on?: (e: CoreEvent) => void } = {};
   const reply = <T,>(status: number, body?: unknown) => ({ status, body }) as Reply<T>;
   const host: Host = {
@@ -320,7 +326,10 @@ function world(opts: {
         };
         return reply<T>(202, state.link);
       }
+      if (method === "POST" && path.endsWith("/update") && opts.update) return reply<T>(opts.update(path));
       if (method === "POST" && path.endsWith("/providers")) {
+        if (answer.providerError)
+          return { status: 409, error: { code: "conflict", message: "studio went offline" } } as Reply<T>;
         if (path !== "/link/providers") return reply<T>(202, { device: state.devices.devices[0] });
         const allow = (body as { allow?: { id: string }[] }).allow;
         const providers = (state.link.providers ?? []).filter((p) => !allow?.some((a) => a.id === p.id));
@@ -1938,6 +1947,97 @@ const pane = (root: FakeNode) => {
   return found;
 };
 
+const updating = (i: number, state = "failed", latest = "1.5.0") =>
+  deviceN(i, { update: { allowed: true, state, latest } });
+
+test("retry sends only the failures still eligible when each request goes out", async () => {
+  const first = updating(1);
+  const second = updating(2);
+  const third = updating(3);
+  const devices = home(
+    first,
+    second,
+    third,
+    updating(4, "ready"),
+    updating(5, "refused"),
+    updating(6, "restored"),
+    updating(7, "checking"),
+    updating(8, "installing"),
+    updating(9, "restarting"),
+    updating(10, "failed", "1.4.0"),
+    { ...updating(11), online: false },
+    deviceN(12, { update: { allowed: false, state: "failed", latest: "1.5.0" } }),
+  );
+  const sent: string[] = [];
+  const w = world({
+    devices,
+    update: (path) => {
+      sent.push(path);
+      devices.devices[2] = updating(3, "failed", "1.6.0");
+      return sent.length === 2 ? 409 : 202;
+    },
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Retry failed (3)"));
+  const a = `/devices/${first.id}/update`;
+  const b = `/devices/${second.id}/update`;
+  expect(sent).toEqual([a, b]);
+  expect(m.text()).toContain("Requested · box-01");
+  expect(m.text()).toContain("Not sent · box-02");
+  expect(m.text()).toContain("Skipped · box-03");
+  await w.click(button(m.root, "Retry box-02"));
+  expect(sent).toEqual([a, b, b]);
+  expect(m.text()).toContain("Requested · box-02");
+  expect(m.text()).not.toContain("Not sent");
+});
+
+test("retry after Update all stays with the unsent requests and checks permission again", async () => {
+  const ready = [1, 2, 3].map((i) => updating(i, "ready"));
+  const w = world({
+    devices: home(...ready, updating(4)),
+    update: (path) => (path.includes(deviceN(1).id) ? 202 : 409),
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Update all (3)"));
+  w.state.devices = home(
+    updating(1, "checking"),
+    updating(2, "ready"),
+    updating(3, "installing"),
+    updating(4),
+  );
+  await w.emit("devices.changed");
+  w.state.devices = home(
+    deviceN(2, { update: { state: "ready", allowed: false, latest: "1.5.0" } }),
+    updating(4),
+  );
+  await w.click(button(m.root, "Retry box-02"));
+  await settle();
+  expect(w.calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual(
+    ready.map((d) => `/devices/${d.id}/update`),
+  );
+  expect(m.text()).toContain("Skipped · box-02");
+  await w.click(button(m.root, "Dismiss"));
+  expect(m.text()).toContain("Retry box-04");
+});
+
+test("one failed update can be retried in details, and a change since opening stops the request", async () => {
+  const d = updating(1);
+  const w = world({ devices: home(d), update: () => 202 });
+  const m = await w.mount();
+  await w.click(nodeOf(m.root, d.id));
+  w.state.devices = home(updating(1, "refused"));
+  await w.click(button(pane(m.root), "Try again"));
+  await settle();
+  expect(w.calls.filter((c) => c.method === "POST")).toEqual([]);
+  expect(pane(m.root).textContent).toContain("could not verify");
+  expect(pane(m.root).textContent).not.toContain("Try again");
+  w.state.devices = home(d);
+  await w.emit("devices.changed");
+  await w.click(button(pane(m.root), "Try again"));
+  expect(w.calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([`/devices/${d.id}/update`]);
+  expect(pane(m.root).textContent).toContain("Requested · box-01");
+});
+
 test("the map shows your home, each computer under it with its state, and what it sent to each provider", async () => {
   const w = world({
     devices: home(laptop, offlineBox, neverBox),
@@ -2154,6 +2254,10 @@ test("a computer adding its providers says which, and one that needs a person sa
     `/devices/${lackingBox.id}/providers`,
   ]);
   expect(pane(m.root).textContent).toContain("studio is trying again.");
+  w.answer.providerError = true;
+  await w.click(button(pane(m.root), "Try again now"));
+  expect(pane(m.root).textContent).toContain("studio went offline");
+  expect(pane(m.root).textContent).not.toContain("studio is trying again.");
 });
 
 test("on a linked computer one button shows each provider nobody vouches for, and installs those a person accepts", async () => {
