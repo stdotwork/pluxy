@@ -16,6 +16,7 @@ import { Icon, type IconName } from "../icons";
 import { LoginFlow, needsForm } from "../loginFlow";
 import { LoginProxy, useLoginProxy } from "../loginProxy";
 import {
+  isQuotaOnly,
   keptAside,
   Phases,
   ProviderMark,
@@ -72,15 +73,16 @@ const t = strings("addAccount", {
   },
   keyAside:
     "{provider} requests keep using your subscriptions, so pluxy keeps a key aside. It is used only if you add it to a fallback in Accounts › Order & fallbacks: a list of what to try once your subscriptions are out.",
-  keyAsideShort: "Kept aside: your subscriptions serve first.",
+  keyAsideShort: "Kept aside. Your subscriptions have priority.",
   subAside:
     "{provider} requests use your API keys first, so pluxy keeps a subscription aside. Change the order in Accounts › Order & fallbacks.",
-  subAsideShort: "Kept aside: your API keys serve first.",
+  subAsideShort: "Kept aside. Your API keys have priority.",
   whyAside: "Why it is kept aside",
   haveCount: { one: "{count} account", other: "{count} accounts" },
   pooledWith: "pluxy pools it with {names}.",
-  keptAsideAdded:
-    "pluxy keeps it aside: {provider} requests use your subscriptions. It is used only if you add it to a fallback in Accounts › Order & fallbacks: a list of what to try once your subscriptions are out.",
+  keptAsideAdded: "pluxy keeps this account aside.",
+  turnedOff: "This account is turned off.",
+  quotaOnlyAdded: "pluxy shows the account's quota and sends it no requests.",
   methods: "Ways to add it",
   recommended: "Recommended",
   otherWays: { one: "{count} other way", other: "{count} other ways" },
@@ -514,15 +516,24 @@ function PoolHint(props: { hint: Hint }) {
 function PoolLine(props: { account: Account; accounts: Account[] }) {
   const naming = useNaming(props.accounts);
   const a = props.account;
+  if (a.disabled) return <p class="muted">{t("turnedOff")}</p>;
+  if (isQuotaOnly(a)) return <p class="muted">{t("quotaOnlyAdded")}</p>;
   if (!providerPools(a.extension)) return null;
   const mine = props.accounts.filter((x) => x.extension === a.extension);
-  const provider = providerName(a.extension);
-  if (keptAside(a, servingKind(mine)))
+  const serving = servingKind(mine);
+  if (keptAside(a, serving)) {
+    const reason =
+      a.kind === "oauth" && serving === "api_key"
+        ? t("subAsideShort")
+        : a.kind === "api_key" && serving === "oauth"
+          ? t("keyAsideShort")
+          : t("keptAsideAdded");
     return (
       <p class="muted" data-part="account-pool-line">
-        {t("keptAsideAdded", { provider })}
+        {reason} <a href="#/routing">{pageTitle("routing")}</a>
       </p>
     );
+  }
   const names = mine
     .filter((x) => x.id !== a.id && !x.disabled && !x.quota_only && (x.kind ?? "") === (a.kind ?? ""))
     .map(naming.of);
@@ -1007,7 +1018,9 @@ export function AddAccountPage(
                           };
                           const kinds = new Set(group.rows.map((row) => payKind(row.method)));
                           const hint =
-                            chosen === undefined ? poolHint(pay, group.extension, title, others) : undefined;
+                            chosen === undefined && !quotaOnly && !readers.has(group.extension)
+                              ? poolHint(pay, group.extension, title, others)
+                              : undefined;
                           return (
                             <div key={pay} class="method-pay" data-part="method-pay" data-pay={pay}>
                               {kinds.size > 1 && chosen === undefined && (
