@@ -28,7 +28,7 @@ import {
   useNow,
   useShownAfter,
 } from "../parts";
-import { usePrivacy } from "../privacy";
+import { type Privacy, usePrivacy } from "../privacy";
 import { REFRESH_WAIT_MS, usePageRefresh, useRefreshSource } from "../refresh";
 import { shownPath } from "../save";
 import { stateText, stateTone } from "../states";
@@ -666,6 +666,19 @@ function disconnectedText(reply?: ClientConnection): string {
   return t("disconnected");
 }
 
+function connectionNote(
+  p: Privacy,
+  tool: string,
+  verb: "connect" | "disconnect",
+  reply?: ClientConnection,
+): RowNote {
+  const text = verb === "connect" ? connectedText(tool, reply) : disconnectedText(reply);
+  const why = reply?.agent_tools_problem;
+  return why
+    ? { tone: "warn", text: `${text} ${agentToolsProblemText(p.text(why), verb)}` }
+    : { tone: "ok", text };
+}
+
 export const removeSettingsWord = () => t("removeSettings");
 
 export function ConnectButtons(props: {
@@ -687,20 +700,8 @@ export function ConnectButtons(props: {
   const reply = useRef<ClientConnection | undefined>(undefined);
   const [running, setRunning] = useState<"connect" | "disconnect">();
   const action = useAction(() => {
-    const r = reply.current;
-    const toolsProblem = r?.agent_tools_problem;
     props.onDone({
-      tone: toolsProblem ? "warn" : "ok",
-      text:
-        verb.current === "connect" || !r
-          ? [
-              connectedText(tool, r),
-              ...(toolsProblem ? [agentToolsProblemText(p.text(toolsProblem))] : []),
-            ].join(" ")
-          : [
-              disconnectedText(r),
-              ...(toolsProblem ? [agentToolsProblemText(p.text(toolsProblem), "disconnect")] : []),
-            ].join(" "),
+      ...connectionNote(p, tool, verb.current, reply.current),
       verb: verb.current,
       model: props.client.model,
     });
@@ -720,10 +721,10 @@ export function ConnectButtons(props: {
     });
     props.onChanged();
   }, [action.error]);
-  const run = (which: "connect" | "disconnect") => {
-    verb.current = which;
-    setRunning(which);
-    return action.run(async () => {
+  const run = (which: "connect" | "disconnect") =>
+    action.run(async () => {
+      verb.current = which;
+      setRunning(which);
       const r =
         which === "connect"
           ? await api.connectClient(props.client.id, {
@@ -735,7 +736,6 @@ export function ConnectButtons(props: {
       reply.current = r.body;
       return r;
     });
-  };
   const busy = (which: "connect" | "disconnect") => action.busy && running === which;
   const showConnect = !byPluxy || props.client.state !== "configured" || props.changed === true;
   const showDisconnect = byPluxy && (!props.single || !showConnect);
@@ -1111,12 +1111,7 @@ function ToolListRow(props: {
     if (reply.status === 401) return unauthorized();
     const why = problem(reply);
     props.onNote(
-      why !== undefined
-        ? { tone: "danger", text: p.text(why) }
-        : {
-            tone: "ok",
-            text: verb === "disconnect" ? disconnectedText(reply.body) : connectedText(tool, reply.body),
-          },
+      why !== undefined ? { tone: "danger", text: p.text(why) } : connectionNote(p, tool, verb, reply.body),
     );
     props.onChanged();
   };

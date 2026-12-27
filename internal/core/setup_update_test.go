@@ -265,6 +265,77 @@ func TestAToolThePersonEditedGetsAnOfferThatSaysWhatChanges(t *testing.T) {
 	}
 }
 
+func TestFailedRenewalSave(t *testing.T) {
+	t.Run("keeps the earlier connection due", func(t *testing.T) { failRenewalSave(t, false) })
+	t.Run("reports a failed restore", func(t *testing.T) { failRenewalSave(t, true) })
+}
+
+func failRenewalSave(t *testing.T, failRestore bool) {
+	const id = "claude-code"
+	home := connectHome(t)
+	c, h := startConnectCore(t, servingCore)
+	installClientTools(t, h)
+	if code, _, body := connectWith(t, h, id, `{"agent_tools":false}`); code != http.StatusOK {
+		t.Fatalf("connect = %d %s", code, body)
+	}
+	asAnEarlierPluxyWroteIt(t, c, id, func(input map[string]any) { input["picker"] = []map[string]any{} })
+	settings := filepath.Join(home, ".claude", "settings.json")
+	path := filepath.Join(c.setup.toolsDir().Path, id+".json")
+	earlier, record := readFileOr(settings), readFileOr(path)
+	rec, err := c.setup.record(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	plan, _, err := c.planToolUpdate(ctx, management.SetupClient{ID: id, Name: "Claude Code"}, rec, neverWait)
+	if err != nil || plan == nil || !plan.Safe || !plan.Due {
+		t.Fatalf("want a safe update: %v, %v", plan, err)
+	}
+	c.offerUpdate(ctx, id, plan.update(home))
+	onRecord := c.setup.onRecord
+	writes := 0
+	c.setup.onRecord = func() {
+		writes++
+		switch writes {
+		case 1:
+			if err := os.Rename(path, path+".saved"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(path, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		case 2:
+			if failRestore {
+				return
+			}
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(path+".saved", path); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	code, _, body := updateCall(t, h, id, "", `{"plan":"`+plan.id()+`"}`)
+	c.setup.onRecord = onRecord
+	if writes < 2 || code == http.StatusOK || readFileOr(settings) != earlier {
+		t.Fatalf("want a failed renewal save before apply, got %d writes and %d %s", writes, code, body)
+	}
+	if failRestore {
+		if !strings.Contains(body, "could not restore the previous connection record") {
+			t.Errorf("missing recovery failure: %d %s", code, body)
+		}
+		return
+	}
+	if readFileOr(path) != record {
+		t.Error("the failed renewal replaced the earlier connection record")
+	}
+	c.setup.forgetOffer(id)
+	if !c.bringToolUpToDate(ctx, id) || readFileOr(settings) == earlier {
+		t.Error("the next update check skipped the failed renewal")
+	}
+}
+
 func TestAnUpdateWaitsWhileTheFileIsBeingWrittenOrModelsAreMissing(t *testing.T) {
 	home := connectHome(t)
 	c, h := startConnectCore(t, servingCore)
