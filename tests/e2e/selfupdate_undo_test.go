@@ -71,7 +71,10 @@ func (s *releaseSite) buildExitsAfterStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	overlay, _ := json.Marshal(map[string]any{"Replace": map[string]string{filepath.Join(pkg, "zz_exits_after_start.go"): src}})
+	overlay, _ := json.Marshal(map[string]any{"Replace": map[string]string{
+		filepath.Join(pkg, "zz_exits_after_start.go"):                        src,
+		filepath.Join(pkg, "../../internal/selfupdate/zz_block_previous.go"): "testdata/block_previous.go",
+	}})
 	if err := os.WriteFile(filepath.Join(dir, "overlay.json"), overlay, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +223,13 @@ func TestSelfUpdateToAVersionThatExitsAfterItStartsGoesBackOnTheNextStart(t *tes
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	again := startInstalledCore(t, env, in.link, config)
+	again := startInstalledCore(t, append(env, "PLUXY_TEST_BLOCK_PREVIOUS=1"), in.link, config)
+	if !again.logs.contains("blocked saving previous") {
+		t.Fatal("the restart did not report the failed move to previous/")
+	}
+	if got := again.version(t); got != "1.0.0" {
+		t.Fatalf("after the failed move to previous/ core serves %s, want the restored 1.0.0", got)
+	}
 	again.logs.waitFor(t, "warning: pluxy "+exitsAfterStart+" stopped before it had run for 1 minute after the update, so pluxy put 1.0.0 back in place and starts it")
 	answersAs(t, base, "1.0.0", time.Minute)
 	checkUndone(t, in, base, cli, <-updated)

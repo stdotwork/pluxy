@@ -288,10 +288,7 @@ func Rollback(ctx context.Context, in *Install) (string, error) {
 		}
 		return putBack(err)
 	}
-	if err := s.finish(in.Dir, version); err != nil {
-		return "", errors.Join(err, clearPending(in.Dir))
-	}
-	return version, clearPending(in.Dir)
+	return version, errors.Join(s.finish(in.Dir, version), clearPending(in.Dir))
 }
 
 var ErrNoPrevious = errors.New("no earlier version is kept to go back to")

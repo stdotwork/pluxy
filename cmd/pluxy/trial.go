@@ -39,7 +39,6 @@ func startUpdateTrial(o serveOptions) (*updateTrial, error) {
 	trial, undone, err := selfupdate.Start(context.Background(), program, version)
 	if err != nil {
 		log.Printf("pluxy update: %v", err)
-		return nil, nil
 	}
 	if undone == nil {
 		if trial == nil {
