@@ -1,5 +1,5 @@
 import type { ComponentProps } from "preact";
-import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem, type UsageEvent, type UsageGroup } from "../api";
 import { DEVICES_CHANGED, type Device } from "../api/devices";
 import { usePageFrame } from "../appFrame";
@@ -149,6 +149,7 @@ const t = strings("requests", {
 
 const NEARBY_MS = 5 * 60_000;
 const SHOW = 50;
+const DEVICE_POLL_MS = 5_000;
 const DAY_MS = 86_400_000;
 const PANE_ALONE = 760;
 const PANE_MOTION_MS = 160;
@@ -191,6 +192,11 @@ export function withOlder(newest: Rows, shown: Rows): Rows {
   return older.length === 0 ? newest : { rows: [...newest.rows, ...older], more: shown.more };
 }
 
+function recentEvents(events: UsageEvent[], arrived: UsageEvent[]) {
+  const rows = withNewer(events, arrived);
+  return rows.length > FIND_PAGE ? rows.slice(0, FIND_PAGE) : rows;
+}
+
 function Running(props: { names: ComponentProps<typeof RunningNow>["names"]; devices?: readonly Device[] }) {
   const { requests, reload } = useRunning(true);
   const elsewhere = useRunningElsewhere(props.devices);
@@ -212,7 +218,12 @@ export function RequestsPage() {
   const key = queryOf(filters);
   const accounts = useLoad("accounts", api.accounts);
   const devices = useLoad("devices", api.devices);
-  useCoreEvents([DEVICES_CHANGED], devices.reload);
+  const followingDevices = useCoreEvents([DEVICES_CHANGED], devices.reload);
+  usePoll(
+    devices.reload,
+    DEVICE_POLL_MS,
+    !devices.loading && (!followingDevices || devices.phase === "failed"),
+  );
   const currentDevices = devices.phase === "ready" ? devices.data?.devices : undefined;
   const linked = shownNames(currentDevices ?? [], p);
   const keys = useLoad("keys", api.clientKeys);
@@ -252,6 +263,11 @@ export function RequestsPage() {
   const coreFilter = () => coreFilters(filters, accounts.data?.accounts);
   const everyFailed = filters.failed ? queryOf({ ...filters, reason: undefined }) : "";
   const [failedSeen, setFailedSeen] = useState(memory.failed);
+  const pendingFailures = useRef<{
+    read: ReturnType<typeof api.usageEventsBefore>;
+    arrived: UsageEvent[];
+  }>(undefined);
+  const pendingLocal = useRef<UsageEvent[]>([]);
   const shown = list?.key === key ? list : undefined;
   const answer = shown?.answer?.want === want ? shown.answer : undefined;
   const opened =
@@ -299,21 +315,35 @@ export function RequestsPage() {
     show(next);
   };
 
+  const readFailures = () => {
+    const all = coreFilters({ ...filters, reason: undefined }, accounts.data?.accounts);
+    const read = api.usageEventsBefore(all, 0, FIND_PAGE);
+    pendingFailures.current = { read, arrived: [] };
+    void read.then((r) => {
+      const pending = pendingFailures.current;
+      if (pending?.read !== read) return;
+      if (r.status === 200 && r.body)
+        setFailedSeen({ key: everyFailed, events: recentEvents(r.body.events, pending.arrived) });
+      pendingFailures.current = undefined;
+      reasonsRead.settle(turn, !isUnanswered(r));
+    });
+  };
   useEffect(() => {
     if (accounts.phase === "loading") return;
     if (!everyFailed) return reasonsRead.settle(turn, true);
-    let live = true;
-    const all = coreFilters({ ...filters, reason: undefined }, accounts.data?.accounts);
-    void api.usageEventsBefore(all, 0, FIND_PAGE).then((r) => {
-      if (!live) return;
-      if (r.body) setFailedSeen({ key: everyFailed, events: r.body.events });
-      reasonsRead.settle(turn, !isUnanswered(r));
-    });
+    readFailures();
     return () => {
-      live = false;
+      pendingFailures.current = undefined;
     };
   }, [everyFailed, turn, accounts.phase, reasonsRead]);
 
+  const read = async (before: number, limit: number) => {
+    const shared = !before && everyFailed && everyFailed === key && pendingFailures.current;
+    if (!shared) return api.usageEventsBefore(coreFilter(), before, limit);
+    const r = await shared.read;
+    if (r.status !== 200 || !r.body || r.body.events.length <= limit) return r;
+    return { ...r, body: { ...r.body, events: r.body.events.slice(0, limit), more: true } };
+  };
   useEffect(() => {
     if (accounts.phase === "loading") return;
     setOlder(false);
@@ -329,7 +359,6 @@ export function RequestsPage() {
     arrived.current = [];
     setReading(true);
     setFailure(undefined);
-    const read = (before: number, limit: number) => api.usageEventsBefore(coreFilter(), before, limit);
     void (async () => {
       let rows: UsageEvent[];
       let more: boolean;
@@ -414,11 +443,13 @@ export function RequestsPage() {
 
   const inView = useInView(listTop);
   const atTop = inView.known();
+  const catchingUp = useRef(0);
   const catchUp = async () => {
     if (arrived.current || list?.key !== key) return;
     const mine = run.current;
-    const r = await api.usageEventsBefore(coreFilter(), 0, SHOW);
-    if (mine !== run.current) return;
+    const attempt = ++catchingUp.current;
+    const r = await read(0, SHOW);
+    if (mine !== run.current || attempt !== catchingUp.current) return;
     if (r.status === 401) return unauthorized();
     const why = problem(r);
     const { body } = r;
@@ -428,31 +459,59 @@ export function RequestsPage() {
     inView.measure();
     setList((l) => {
       if (l?.key !== key) return l;
+      const top = list.rows[0]?.seq;
       const next = nearby
-        ? nearbyPage(l, { rows: body.events, more: body.more }, list.rows[0]?.seq)
-        : caughtUp(l, body);
+        ? nearbyPage(l, { rows: body.events, more: body.more }, top)
+        : l.rows[0]?.seq === top
+          ? caughtUp(l, body)
+          : withOlder({ rows: withNewer(body.events, l.rows), more: body.more }, l);
       return { ...l, ...next, stale: false, at: Date.now() };
     });
   };
-  const following = useCoreEvents(["request.finished"], (signal) => {
-    if (signal.kind === "resync") return void catchUp();
-    const event = finishedEvent(signal.event);
-    if (!event) return;
-    if (
-      everyFailed &&
-      matchesFilters(event, coreFilters({ ...filters, reason: undefined }, accounts.data?.accounts), here)
-    )
-      setFailedSeen((s) => (s?.key === everyFailed ? { ...s, events: withNewer(s.events, [event]) } : s));
-    if (!matchesFilters(event, coreFilter(), here)) return;
-    arrived.current?.push(event);
+  const sync = () => {
+    if (arrived.current || !shown) return;
+    if (everyFailed) readFailures();
+    return catchUp();
+  };
+  const addFinished = (events: UsageEvent[]) => {
+    const selected = coreFilter();
+    const all = selected.error_code ? { ...selected, error_code: "" } : selected;
+    const matching = events.filter((e) => matchesFilters(e, all, here));
+    if (!matching.length) return;
+    if (everyFailed) {
+      const pending = pendingFailures.current;
+      if (pending) pending.arrived = recentEvents(pending.arrived, matching);
+      setFailedSeen((s) => (s?.key === everyFailed ? { ...s, events: recentEvents(s.events, matching) } : s));
+    }
+    const rows = selected.error_code ? matching.filter((e) => matchesFilters(e, selected, here)) : matching;
+    if (!rows.length) return;
+    arrived.current?.push(...rows);
     const free = inView.measure() && open === undefined;
     setList((l) => {
       if (l?.key !== key) return l;
-      const next = { ...l, rows: withNewer(l.rows, [event]), at: Date.now() };
+      const next = { ...l, rows: withNewer(l.rows, rows), at: Date.now() };
       return free && !nearby && !l.older && !l.answer?.seq ? trimmed(next) : next;
     });
+  };
+  useLayoutEffect(() => {
+    if (here && pendingLocal.current.length) addFinished(pendingLocal.current);
+    pendingLocal.current = [];
+  }, [here, filters.device]);
+  const following = useCoreEvents(["request.finished"], (signal) => {
+    if (signal.kind === "resync") {
+      if (arrived.current || !shown) return void next();
+      return void sync();
+    }
+    const event = finishedEvent(signal.event);
+    if (!event) return;
+    if (!event.device && !here && filters.device && !linked.has(filters.device)) {
+      if (matchesFilters(event, { ...coreFilter(), device: "", error_code: "" }))
+        pendingLocal.current = recentEvents(pendingLocal.current, [event]);
+      return;
+    }
+    addFinished([event]);
   });
-  usePoll(catchUp, FOLLOW_POLL_MS, !following);
+  usePoll(sync, FOLLOW_POLL_MS, !following);
   useCoreEvents(["config.changed"], () => {
     settings.reload();
     keys.reload();
@@ -764,9 +823,12 @@ export function RequestsPage() {
     !!last && !hasFilters(filters) && !Number.isNaN(oldest) && oldest + DAY_MS < Date.parse(last.timestamp);
   usePageFrame({ width: opened ? "full" : undefined });
   const seen = failedSeen && failedSeen.key === everyFailed ? failedSeen.events : undefined;
-  const causes = causesOf(seen ?? []);
-  if (filters.reason && !causes.some((c) => c.group === filters.reason))
-    causes.push({ group: filters.reason, count: 0, accounts: [], models: [] });
+  const causes = useMemo(() => {
+    const groups = causesOf(seen ?? []);
+    if (filters.reason && !groups.some((c) => c.group === filters.reason))
+      groups.push({ group: filters.reason, count: 0, accounts: [], models: [] });
+    return groups;
+  }, [seen, filters.reason]);
   const found = (e: UsageEvent) =>
     matchesSearch(
       e,
@@ -890,7 +952,7 @@ export function RequestsPage() {
         of={[{ what: "requests" }]}
         at={shown.at}
         error={failure.error}
-        onRetry={{ refresh, catchUp, showOlder }[failure.retry]}
+        onRetry={{ refresh, catchUp: sync, showOlder }[failure.retry]}
       />
     );
     if (shown.rows.length === 0) {
