@@ -89,11 +89,11 @@ export function Select<V extends string>(props: {
   useLayoutEffect(() => {
     if (!open) return;
     list.current?.showPopover?.();
-    const measure = () => {
+    const measure = (event?: Event) => {
+      if (event?.target === list.current) return;
       const a = trigger.current?.getBoundingClientRect?.();
       const l = list.current;
       if (!a || !l?.getBoundingClientRect) return;
-      l.style.maxHeight = "";
       const box = l.getBoundingClientRect();
       setAt(
         placeList(

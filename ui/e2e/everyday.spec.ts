@@ -49,6 +49,26 @@ async function resetJustAfterMidnight(page: Page) {
   await page.reload();
 }
 
+test("the model list stays inside a short window when scrolled to the last option", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 480 });
+  await openPanel(page, core, "/panel/#/tools/opencode");
+  await signIn(page, core);
+  await page.locator('[data-part="tool-by-hand"] summary').click();
+  const picker = page.locator('[data-part="tool-steps"]').getByRole("combobox");
+  await picker.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await picker.press("Home");
+  const list = page.getByRole("listbox");
+  await expect(list).toBeVisible();
+  await list.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  const last = list.getByRole("option").last();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  const model = await last.locator(".b-select-label").innerText();
+  await last.click();
+  await expect(picker).toHaveText(model);
+});
+
 const ways = [
   { way: "desktop", viewport: { width: 1440, height: 900 }, keyboard: false },
   { way: "phone", viewport: { width: 390, height: 844 }, keyboard: false },
