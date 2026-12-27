@@ -495,7 +495,7 @@ func (c *Core) runSelfUpdate(in *selfupdate.Install, action string, release *sel
 	u := c.self
 	ctx := c.bgCtx
 	if action == management.CoreUpdateActionRollback {
-		to, err := selfupdate.Rollback(ctx, in)
+		to, err := rollbackProgram(ctx, in)
 		if err != nil {
 			u.failed(err)
 			return
@@ -504,11 +504,24 @@ func (c *Core) runSelfUpdate(in *selfupdate.Install, action string, release *sel
 		return
 	}
 	if err := u.client.Install(ctx, in, release); err != nil {
-		u.failed(err)
-		return
+		var backup *selfupdate.BackupError
+		if !errors.As(err, &backup) {
+			u.failed(err)
+			return
+		}
+		log.Printf("warning: pluxy update: %v", err)
 	}
 	c.installed(action, in.Program, release.Version, func() error {
-		_, err := selfupdate.Rollback(context.Background(), in)
+		_, err := rollbackProgram(context.Background(), in)
 		return err
 	})
+}
+
+func rollbackProgram(ctx context.Context, in *selfupdate.Install) (string, error) {
+	to, err := selfupdate.Rollback(ctx, in)
+	if to != "" && err != nil {
+		log.Printf("warning: pluxy rolled back to %s, but cleanup failed: %v", to, err)
+		return to, nil
+	}
+	return to, err
 }

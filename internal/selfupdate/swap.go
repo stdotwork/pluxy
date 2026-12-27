@@ -161,10 +161,21 @@ func (s *stage) release() {
 	}
 }
 
+type BackupError struct {
+	Version string
+	Err     error
+}
+
+func (e *BackupError) Error() string {
+	return fmt.Sprintf("pluxy %s is installed, but saving the previous version failed: %v. The next update or rollback will retry this step", e.Version, e.Err)
+}
+
+func (e *BackupError) Unwrap() error { return e.Err }
+
 func (s *stage) finish(dir, version string) error {
 	if err := savePrevious(dir, s.dir); err != nil {
 		s.kept = true
-		return fmt.Errorf("pluxy %s is installed, but saving the previous version failed: %w. The next update or rollback will retry this step", version, err)
+		return &BackupError{Version: version, Err: err}
 	}
 	return nil
 }
