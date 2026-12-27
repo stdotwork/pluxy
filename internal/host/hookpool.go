@@ -34,6 +34,21 @@ type hookConn struct {
 	conn net.Conn
 }
 
+func (c *hookConn) setCallDeadline(ctx context.Context, budget time.Duration) func() {
+	_ = c.conn.SetDeadline(time.Now().Add(budget))
+	expired := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() {
+		_ = c.conn.SetDeadline(time.Unix(1, 0))
+		close(expired)
+	})
+	return func() {
+		if !stop() {
+			<-expired
+		}
+		_ = c.conn.SetDeadline(time.Time{})
+	}
+}
+
 func (c *hookConn) quiet() bool {
 	sc, ok := c.conn.(syscall.Conn)
 	if !ok {
@@ -272,9 +287,7 @@ func (e *Extension) Hook(ctx context.Context, budget time.Duration, call protoco
 }
 
 func (e *Extension) hookOn(ctx context.Context, c *hookConn, budget time.Duration, call protocol.HookCall, body []byte) (protocol.HookResult, []byte, error) {
-	_ = c.conn.SetDeadline(time.Now().Add(budget))
-	stop := context.AfterFunc(ctx, func() { _ = c.conn.SetDeadline(time.Unix(1, 0)) })
-	defer stop()
+	defer c.setCallDeadline(ctx, budget)()
 	call.Type, call.ID, call.BodyBytes, call.BudgetMS = protocol.TypeHookCall, e.nextID(), len(body), budget.Milliseconds()
 	if err := protocol.WriteFrame(c.conn, call); err != nil {
 		return protocol.HookResult{}, nil, unsent{err}
@@ -302,7 +315,6 @@ func (e *Extension) hookOn(ctx context.Context, c *hookConn, budget time.Duratio
 		}
 		out = b
 	}
-	_ = c.conn.SetDeadline(time.Time{})
 	res.Message = e.held.String(res.Message)
 	return res, out, nil
 }
@@ -342,9 +354,7 @@ func (e *Extension) Route(ctx context.Context, budget time.Duration, call protoc
 }
 
 func (e *Extension) routeOn(ctx context.Context, c *hookConn, budget time.Duration, call protocol.RouteCall) (protocol.RouteResult, error) {
-	_ = c.conn.SetDeadline(time.Now().Add(budget))
-	stop := context.AfterFunc(ctx, func() { _ = c.conn.SetDeadline(time.Unix(1, 0)) })
-	defer stop()
+	defer c.setCallDeadline(ctx, budget)()
 	call.Type, call.ID, call.BudgetMS = protocol.TypeRouteCall, e.nextID(), budget.Milliseconds()
 	if err := protocol.WriteFrame(c.conn, call); err != nil {
 		return protocol.RouteResult{}, unsent{err}
@@ -356,7 +366,6 @@ func (e *Extension) routeOn(ctx context.Context, c *hookConn, budget time.Durati
 	if res.Type != protocol.TypeRouteResult || res.ID != call.ID {
 		return res, fmt.Errorf("the program answered a route call with a %q frame for call %q", res.Type, res.ID)
 	}
-	_ = c.conn.SetDeadline(time.Time{})
 	res.Error = e.held.String(res.Error)
 	return res, nil
 }
