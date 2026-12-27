@@ -312,10 +312,18 @@ func (s *State) clearPause(a *Account) bool {
 
 func (s *State) prunePauses(cutoff time.Time) {
 	o := s.oldest()
+	changed := false
 	for key, p := range s.pauses {
 		if p.probe == 0 && p.seen.Before(cutoff) && p.until.Before(cutoff) && (o == 0 || o > max(p.last, p.answered)) {
 			delete(s.pauses, key)
+			changed = changed || !p.until.IsZero()
 		}
+	}
+	if changed {
+		for provider := range s.standIns {
+			s.dropStandInLocked(provider)
+		}
+		s.notify()
 	}
 }
 

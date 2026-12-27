@@ -184,3 +184,44 @@ func TestTheFirstAnswerFromAnotherProviderIsAnnounced(t *testing.T) {
 		t.Fatalf("outages %+v", out)
 	}
 }
+
+func TestAnIdleOutageEndsBeforeTheNextOne(t *testing.T) {
+	h := newHarness(t, noBlocks(Config{}), outageAccounts()...)
+	h.down(5, serverError)
+	if err := h.r.StandIn(t.Context(), claudeExt, "gpt"); err != nil {
+		t.Fatal(err)
+	}
+	h.now = h.now.Add(stateIdle + 2*sweepEvery)
+	told := 0
+	h.r.state.OnChange(func() { told++ })
+	h.runOK("gpt")
+	if out := h.r.state.Outages(h.now); len(out) != 0 || told != 1 {
+		t.Errorf("after idle: outages %+v, notifications %d, want the end of the outage announced", out, told)
+	}
+	if h.r.state.AnsweredSince(claudeExt, h.now.Add(-2*stateIdle)) {
+		t.Error("idle cleanup counted as an answer from Claude")
+	}
+	h.down(5, serverError)
+	if out := h.r.state.Outages(h.now); len(out) != 1 || out[0].StandIn != "" {
+		t.Errorf("new outage %+v, want no stand-in", out)
+	}
+	h.attempts = nil
+	wantPaused(t, h.run(h.req("claude")))
+	h.wantAttempts()
+}
+
+func TestAStandInRemainsWhileAnotherEndpointIsPaused(t *testing.T) {
+	s, now := NewState(), time.Unix(1_700_000_000, 0)
+	first := &Account{ID: "c1", Extension: claudeExt, upstream: "first"}
+	second := &Account{ID: "c2", Extension: claudeExt, upstream: "second"}
+	upstreamFails(t, s, first, now, defaultPauseAfter, upstream500)
+	if !s.standInWith(claudeExt, Step{Model: "gpt"}) {
+		t.Fatal("no stand-in for the first outage")
+	}
+	upstreamFails(t, s, second, now.Add(stateIdle/2), defaultPauseAfter, upstream500)
+	now = now.Add(stateIdle + 2*sweepEvery)
+	upstreamFails(t, s, &Account{ID: "other", upstream: "other"}, now, 1, upstream500)
+	if out := s.Outages(now); len(out) != 1 || !slices.Equal(out[0].Accounts, []string{"c2"}) || out[0].StandIn != "gpt" {
+		t.Fatalf("outages %+v, want only the second endpoint with its stand-in", out)
+	}
+}
