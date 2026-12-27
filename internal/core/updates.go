@@ -96,7 +96,7 @@ func (c *Core) Updates() management.UpdatesReply {
 		reply.Errors = []string{}
 	}
 	for _, p := range c.cur.Load().pkgs.Sorted() {
-		if o, ok := c.offer(p); ok {
+		if o, ok := last.Packages[p.ID]; ok && stillOffered(p, o) {
 			reply.Updates = append(reply.Updates, o.PackageUpdate)
 		}
 	}
