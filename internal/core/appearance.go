@@ -151,6 +151,26 @@ func (c *Core) currentTheme() string {
 	return reply.Current
 }
 
+func (c *Core) applyAppearance(p appearancePatch) error {
+	if p.Theme == nil {
+		return c.appearance.apply(p)
+	}
+	previous, err := c.themes.list()
+	if err != nil {
+		return err
+	}
+	if err := c.themes.setCurrent(*p.Theme); err != nil {
+		return err
+	}
+	err = c.appearance.apply(p)
+	if err != nil && previous.Current != *p.Theme {
+		if undo := c.themes.setCurrent(previous.Current); undo != nil {
+			return fmt.Errorf("%w; restoring the previous theme failed: %v", err, undo)
+		}
+	}
+	return err
+}
+
 func (c *Core) handleAppearance(m *server.Management) {
 	m.Handle("GET /appearance", func(w http.ResponseWriter, r *http.Request) {
 		respond.JSON(w, http.StatusOK, c.appearance.view(c.currentTheme()))
@@ -169,18 +189,16 @@ func (c *Core) handleAppearance(m *server.Management) {
 		defer c.appearance.changing.Unlock()
 		before := c.keptAppearance()
 		defer c.recordAppearance(r, before, "")
-		if p.Theme != nil {
-			if *p.Theme != "" && !selectableThemeID(*p.Theme) {
-				respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("theme ID %q is not valid", *p.Theme))
-				return
-			}
-			if err := c.themes.setCurrent(*p.Theme); err != nil {
-				c.themeError(w, *p.Theme, err)
-				return
-			}
+		if p.Theme != nil && *p.Theme != "" && !selectableThemeID(*p.Theme) {
+			respond.Error(w, http.StatusBadRequest, "invalid_request", fmt.Sprintf("theme ID %q is not valid", *p.Theme))
+			return
 		}
-		if err := c.appearance.apply(p); err != nil {
-			respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
+		if err := c.applyAppearance(p); err != nil {
+			if p.Theme != nil {
+				c.themeError(w, *p.Theme, err)
+			} else {
+				respond.Error(w, http.StatusInternalServerError, "internal", err.Error())
+			}
 			return
 		}
 		respond.JSON(w, http.StatusOK, c.appearance.view(c.currentTheme()))
@@ -234,14 +252,14 @@ func (c *Core) restoreAppearance(r *http.Request, f historyFile) (management.Con
 		return out, &editError{http.StatusPreconditionFailed, "conflict", "the appearance " + errChangedSinceRead.Error()}
 	}
 	if kept.Theme != c.currentTheme() {
-		switch err := c.themes.setCurrent(kept.Theme); {
-		case errors.Is(err, errNoSuchTheme):
-			out.Notes = append(out.Notes, fmt.Sprintf("theme %s is not installed now, so the theme stays as it is", kept.Theme))
-		case err != nil:
-			return out, err
-		}
+		p.Theme = &kept.Theme
 	}
-	if err := c.appearance.apply(p); err != nil {
+	err := c.applyAppearance(p)
+	if errors.Is(err, errNoSuchTheme) {
+		out.Notes = append(out.Notes, fmt.Sprintf("theme %s is not installed now, so the theme stays as it is", kept.Theme))
+		err = c.appearance.apply(p)
+	}
+	if err != nil {
 		return out, err
 	}
 	after := c.keptAppearance()
