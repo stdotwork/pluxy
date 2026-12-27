@@ -749,10 +749,7 @@ func (c *Core) connectClientLocked(ctx context.Context, id string, client manage
 		if made {
 			c.removeClientKey(keyID, true)
 		}
-		if restoreErr != nil {
-			return fmt.Errorf("%w; could not restore the previous connection record for %s: %w", cause, client.Name, restoreErr)
-		}
-		return cause
+		return connectionFailure(client.Name, cause, restoreErr)
 	}
 	if made {
 		label := cmp.Or(req.label, client.Name)
@@ -842,6 +839,23 @@ func (c *Core) recordedKey(rec *toolRecord) string {
 		return keys[i]
 	}
 	return ""
+}
+
+func connectionFailure(tool string, cause, restoreErr error) error {
+	if restoreErr == nil {
+		return cause
+	}
+	reason := "the connection failed"
+	if errors.Is(cause, errPlanChanged) {
+		reason = errPlanChanged.msg
+	}
+	msg := reason + ". pluxy could not restore the previous connection record for " + tool
+	combined := errors.Join(cause, restoreErr)
+	var edit *editError
+	if errors.As(cause, &edit) {
+		combined = errors.Join(&editError{edit.status, edit.code, msg}, combined)
+	}
+	return &scrubbedError{msg, combined}
 }
 
 func (c *Core) mayConnect(ctx context.Context, prog *host.AppTool, req connectRequest, targets []toolTarget, input map[string]any, key string) error {
