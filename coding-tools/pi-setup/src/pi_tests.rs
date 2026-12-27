@@ -2283,13 +2283,21 @@ fn a_failed_move_rolls_back_the_files_already_written_and_can_be_retried() {
     std::fs::remove_dir_all(data).unwrap();
 }
 
+enum MigrationEdit {
+    Interrupt,
+    Theme(PathBuf, bool),
+}
+
 thread_local! {
-    static MIGRATION_EDIT: std::cell::RefCell<Option<(PathBuf, bool)>> = const { std::cell::RefCell::new(None) };
+    static MIGRATION_EDIT: std::cell::RefCell<Option<MigrationEdit>> = const { std::cell::RefCell::new(None) };
 }
 
 pub(super) fn after_migration_write() {
     MIGRATION_EDIT.with_borrow_mut(|edit| {
-        if let Some((path, interrupt)) = edit {
+        if matches!(edit, Some(MigrationEdit::Interrupt)) {
+            panic!("interrupted after first write");
+        }
+        if let Some(MigrationEdit::Theme(path, interrupt)) = edit {
             let bytes = std::fs::read_to_string(&*path).unwrap();
             if bytes.contains("\"defaultProvider\": \"pluxy\"") {
                 let mut changed = bytes.replace("dark", "light");
@@ -2307,6 +2315,45 @@ pub(super) fn after_migration_write() {
     });
 }
 
+#[test]
+fn recovery_keeps_a_plugin_removed_before_migration_wrote_the_settings() {
+    for replace in [false, true] {
+        let (vault, data, home, agent) = old_connection(&format!("move-interrupt-first-{replace}"));
+        let (input, secrets) = connect_input(&preview_at(&vault, &data, &home));
+        let settings = agent.join("settings.json");
+        let before = std::fs::read_to_string(&settings).unwrap();
+        MIGRATION_EDIT.set(Some(MigrationEdit::Interrupt));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            crate::apply(&vault, data.clone(), &input, &secrets)
+        }));
+        MIGRATION_EDIT.set(None);
+        assert!(result.is_err());
+        assert!(agent.join(pi::CONFIG).is_file());
+        assert_eq!(std::fs::read_to_string(&settings).unwrap(), before);
+        let edited = before.replace("./pluxy-cliproxyapi-provider", "npm:mine");
+        assert_ne!(before, edited);
+        if replace {
+            let temp = agent.join("saved.json");
+            std::fs::write(&temp, &edited).unwrap();
+            std::fs::rename(temp, &settings).unwrap();
+        } else {
+            std::fs::write(&settings, &edited).unwrap();
+        }
+        let tx = crate::migration_tx(&vault, data.clone());
+        let reports = tx.reconcile(&vault.open()).unwrap();
+        assert_eq!(reports[0]["outcome"], "rolled_back");
+        assert_eq!(reports[0]["conflicts"], serde_json::json!([]));
+        assert_eq!(std::fs::read_to_string(&settings).unwrap(), edited);
+        if !replace {
+            assert_eq!(reports[0]["restored"].as_array().unwrap().len(), 1);
+        }
+        assert!(!agent.join(pi::CONFIG).exists());
+        assert!(vault.open().is_empty());
+        std::fs::remove_dir_all(home).unwrap();
+        std::fs::remove_dir_all(data).unwrap();
+    }
+}
+
 fn move_during_theme_change(interrupt: bool) {
     let (vault, data, home, agent) = old_connection(&format!("move-theme-{interrupt}"));
     let (input, secrets) = connect_input(&preview_at(&vault, &data, &home));
@@ -2320,7 +2367,7 @@ fn move_during_theme_change(interrupt: bool) {
             "\"npm:mine\",\n    \"./pluxy-cliproxyapi-provider\"",
         );
     }
-    MIGRATION_EDIT.set(Some((settings.clone(), interrupt)));
+    MIGRATION_EDIT.set(Some(MigrationEdit::Theme(settings.clone(), interrupt)));
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         crate::apply(&vault, data.clone(), &input, &secrets)
     }));

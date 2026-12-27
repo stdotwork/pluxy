@@ -297,7 +297,11 @@ impl Merge for UndoMigration {
         let Some(mut merged) = merge_value(Some(&before), Some(&written), Some(&now)) else {
             return Ok(None);
         };
-        if let Some(packages) = merged.get_mut("packages").and_then(Value::as_array_mut) {
+        if let Some(packages) = merged
+            .get_mut("packages")
+            .and_then(Value::as_array_mut)
+            .filter(|packages| packages.iter().any(|entry| names(entry, FOLDER)))
+        {
             let old = before["packages"]
                 .as_array()
                 .map(Vec::as_slice)

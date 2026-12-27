@@ -1309,7 +1309,8 @@ impl<'a> Transactions<'a> {
                         continue;
                     };
                     let sha = json!(t.pin.sha256);
-                    if sha == f["before"] {
+                    let not_replaced = intent["op"] == "migrate" && pin.file_id == t.pin.file_id;
+                    if sha == f["before"] || not_replaced {
                         continue;
                     }
                     if sha != f["after"] {
