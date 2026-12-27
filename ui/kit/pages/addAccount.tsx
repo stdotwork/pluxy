@@ -33,9 +33,12 @@ import { Button, Notice, PageHead, useKit, useLoad, usePoll } from "../ui";
 import { nameProblem } from "./accounts.helpers";
 import { recommendedWay, splitKinds } from "./addAccount.helpers";
 import { AuthImport } from "./authImport";
+import { devicesHash, HOME } from "./computers";
+import { selectsAccount } from "./devices.helpers";
 import { servingKind } from "./routing.helpers";
 import { installAttempt, kindTitle, MAIN_KINDS, providerPicks } from "./setup.helpers";
 import { pageTitle } from "./titles";
+import { useDevices } from "./useComputers";
 
 const CHECK_ASKS = 10;
 
@@ -46,6 +49,19 @@ const t = strings("addAccount", {
   emptyHelp: "An AI service is what pluxy talks to, such as Claude or ChatGPT. Add one in Extensions.",
   openExtensions: "Open Extensions",
   providers: "AI services",
+  checkingSharing: "Checking account sharing…",
+  proceed: "Continue without checking",
+  oneReceives: "Your linked computer is set to receive new accounts.",
+  sharingFailed: "Could not check account sharing.",
+  receiveNew: {
+    one: "{count} of {total} linked computers is set to receive new accounts.",
+    other: "{count} of {total} linked computers are set to receive new accounts.",
+  },
+  noneReceive: "No linked computer is set to receive new accounts.",
+  allIncludes: "“All accounts” includes new accounts pluxy can share, even when kept aside.",
+  manageSharing: "Manage sharing",
+  sendHome: "This computer sends new accounts to your home when it can. Manage sharing there.",
+  homeDetails: "Home details",
   back: "All AI services",
   notInstalled: "Not installed yet: pluxy installs it first",
   installTitle: "Install {service}?",
@@ -716,10 +732,60 @@ function Added(props: {
   );
 }
 
+function SharingPreview({ state }: { state: ReturnType<typeof useDevices> }) {
+  const privacy = usePrivacy();
+  if (state.phase === "loading") return null;
+  if (state.phase === "failed" || !state.data)
+    return (
+      <p role="status">
+        {t("sharingFailed")}{" "}
+        <button type="button" class="link" disabled={state.loading} onClick={state.reload}>
+          {tryAgainWord()}
+        </button>
+      </p>
+    );
+  const {
+    link,
+    devices: { devices },
+  } = state.data;
+  const linked = link.state === "linked";
+  if (!linked && !devices.length) return null;
+  const recipients = devices.filter((d) => selectsAccount(d, undefined));
+  const count = recipients.length;
+  const showNames = !privacy.on && count > 0;
+  const summary = !count
+    ? t("noneReceive")
+    : devices.length === 1
+      ? t("oneReceives")
+      : t("receiveNew", { count, total: devices.length });
+  return (
+    <div class="sharing-preview" data-part="sharing-preview" role="status">
+      <Icon name="devices" size={18} />
+      <div>
+        {linked ? (
+          t("sendHome")
+        ) : (
+          <>
+            <strong>{summary}</strong>
+            {showNames && <div>{recipients.map((d) => d.name).join(", ")}</div>}
+            {count > 0 && <div class="muted">{t("allIncludes")}</div>}
+          </>
+        )}
+      </div>
+      <a href={linked ? devicesHash({ pick: HOME }) : devicesHash({ view: "list" })}>
+        {t(linked ? "homeDetails" : "manageSharing")}
+      </a>
+    </div>
+  );
+}
+
 export function AddAccountPage(
   props: { onSuccess?: (accountId: string) => void; embedded?: boolean; providers?: ProviderChoice[] } = {},
 ) {
   const { api } = useKit();
+  const sharing = useDevices();
+  const [proceed, setProceed] = useState(false);
+  const waiting = sharing.phase === "loading" && !proceed;
   const methods = useLoad("loginMethods", api.loginMethods);
   const packages = useLoad("packages", api.packages);
   const readers = quotaReaders(packages.data?.packages ?? []);
@@ -800,6 +866,17 @@ export function AddAccountPage(
     <>
       {!props.embedded && <PageHead title={pageTitle("addAccount")} />}
       <div class="add-account stack" ref={root}>
+        {!added && sharing.phase === "loading" && (
+          <p role="status">
+            {t("checkingSharing")}{" "}
+            {waiting && methods.phase === "ready" && (
+              <button type="button" class="link" onClick={() => setProceed(true)}>
+                {t("proceed")}
+              </button>
+            )}
+          </p>
+        )}
+        {!added && <SharingPreview state={sharing} />}
         {added !== undefined ? (
           <Added
             id={added.id}
@@ -808,7 +885,7 @@ export function AddAccountPage(
             embedded={props.embedded}
             onAnother={another}
           />
-        ) : (
+        ) : waiting ? null : (
           <Phases
             load={methods}
             loading={t("loading")}
@@ -1072,7 +1149,7 @@ export function AddAccountPage(
             }}
           </Phases>
         )}
-        {!props.embedded && (
+        {!props.embedded && !waiting && (
           <div hidden={chosen !== undefined || added !== undefined}>
             <AuthImport />
           </div>

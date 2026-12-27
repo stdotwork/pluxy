@@ -18,8 +18,8 @@ const t = strings("deviceSharing", {
   selected: "{count} of {total} set to receive it",
 });
 
-export function selectsAccount(device: Device, id: string): boolean {
-  return !device.limited_to || device.limited_to.includes(id);
+export function selectsAccount(device: Device, id: string | undefined): boolean {
+  return !device.limited_to || (id !== undefined && device.limited_to.includes(id));
 }
 
 export function recipientSummary(devices: readonly Device[], id: string): string {
