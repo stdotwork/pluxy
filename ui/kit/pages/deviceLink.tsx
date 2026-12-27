@@ -16,12 +16,13 @@ import type { Reply } from "../host";
 import { Icon } from "../icons";
 import { usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
-import { ConfirmButton, Facts, Notice, Time, useKit } from "../ui";
+import { ConfirmButton, Facts, Notice, Time, useKit, when } from "../ui";
 import { kindName } from "./addComputer";
 import { type Computer, shownNames } from "./computers";
 import { Panel, Section } from "./detailPane";
 import { StatusLine } from "./devicePanel";
 import { codeEnd, homeName, readLinkInput } from "./devices.helpers";
+import { useHere } from "./devicesMap";
 import { SettingGroup } from "./settingGroup";
 
 const t = strings("deviceLink", {
@@ -106,10 +107,8 @@ const t = strings("deviceLink", {
   expires: "Expires {time}",
   cancelRequest: "Cancel request",
   away: "Cannot reach {home}",
-  reconnecting:
-    "Your tools here keep working with the sign-ins this computer already has. One that runs out waits until your home is back. pluxy keeps trying to reconnect.",
-  checkHome:
-    "pluxy keeps trying to reconnect. Check that your home is running and both computers can reach each other.",
+  reconnecting: "Existing sign-ins may work until they expire. pluxy keeps trying to reconnect.",
+  checkHome: "Check that pluxy is running at home and both computers can reach each other.",
   checkSince: "Trying to connect since",
   gone: "Is it gone for good? This computer can take its place.",
   about: "About",
@@ -125,7 +124,23 @@ const t = strings("deviceLink", {
   addresses: "Addresses of your home",
   inUse: "in use",
   given: "given by you",
-  usesAccounts: "This computer uses your home's accounts and sends its requests straight to the providers.",
+  machine: "{role} · {name}",
+  atHome: "At home",
+  direct: "Requests go straight to providers. Your home manages shared sign-ins.",
+  accounts: "Accounts",
+  ready: "{count} ready",
+  usage: "Usage",
+  pending: { one: "1 record awaiting confirmation", other: "{count} records awaiting confirmation" },
+  noneQueued: "None queued",
+  routing: "Home routing",
+  lastApplied: "Last applied this session",
+  applied: "Applied this session",
+  missing: "Not reported",
+  unknown: "Unknown",
+  applying: "Applying new routing…",
+  incompatible: "Incompatible routing. Check pluxy versions on both computers.",
+  failed: "Couldn’t apply new routing.",
+  config: "Open Config file",
   openHome: "Open your home",
   unlink: "Unlink",
   unlinkQuestion: "Unlink from {home}? This pluxy stops using its accounts at once.",
@@ -660,8 +675,8 @@ export function HomeTrouble(props: { link: LinkStatus; reload: () => void; makeH
   const p = usePrivacy();
   const l = props.link;
   const away = useRef(false);
-  if (l.connection !== "connecting") away.current = l.connection !== "online";
-  if (l.connection === "online" || (!away.current && !l.last_error)) return null;
+  if (l.connection !== "connecting") away.current = l.connection === "offline";
+  if (!l.connection || l.connection === "online" || (!away.current && !l.last_error)) return null;
   const home = homeName(l.home);
   const title = t("away", { home: p.id(home) });
   return (
@@ -672,9 +687,8 @@ export function HomeTrouble(props: { link: LinkStatus; reload: () => void; makeH
           {title}
         </h2>
         <p>{t("reconnecting")}</p>
-        {l.last_error && <FailureDetails home={home}>{l.last_error}</FailureDetails>}
       </div>
-      <HomeMoved key={`${l.home?.core_id}:${l.linked_at}`} home={p.id(home)} reload={props.reload} />
+      <HomeMoved home={p.id(home)} reload={props.reload} />
       <div class="devices-gone">
         <span class="devices-muted">{t("gone")}</span>
         <Button onClick={props.makeHome}>{t("makeHome")}</Button>
@@ -683,7 +697,28 @@ export function HomeTrouble(props: { link: LinkStatus; reload: () => void; makeH
   );
 }
 
+function usageQueue(count?: number) {
+  if (count === 0) return t("noneQueued");
+  return count && count > 0 && Number.isSafeInteger(count) ? t("pending", { count }) : t("unknown");
+}
+
+function routingStatus(sync: LinkStatus["routing_sync"]) {
+  if (!sync) return t("missing");
+  const last = when(sync.last_applied_at, "exact");
+  const applying = sync.state === "applying" && t("applying");
+  if (!last) return applying || t(sync.state === "applied" ? "applied" : "unknown");
+  return (
+    <>
+      {applying && <div>{applying}</div>}
+      {t("lastApplied")}
+      <br />
+      {last}
+    </>
+  );
+}
+
 export function HomePanel(props: {
+  ready?: number;
   back: string;
   computer: Computer;
   link: LinkStatus;
@@ -698,6 +733,8 @@ export function HomePanel(props: {
   const act = useLinkRun(props.reload);
   const l = props.link;
   const home = homeName(l.home);
+  const here = useHere();
+  const routing = l.routing_sync?.state;
   const unlink = async () => {
     const r = await act.run(() => api.unlink());
     if (r && r.status < 300 && isUnlinkReply(r.body) && !r.body.home_told) props.notTold(home);
@@ -715,13 +752,31 @@ export function HomePanel(props: {
       close={props.close}
       head={
         <>
-          <h2>{props.computer.shown}</h2>
+          <h2>
+            <span>{props.computer.shown}</span>
+          </h2>
           <StatusLine computer={props.computer} />
         </>
       }
     >
-      <p class="dpane-quiet">{t(l.connection === "online" ? "usesAccounts" : "checkHome")}</p>
-      {props.children}
+      <Section title={t("machine", { role: here, name: p.id(l.name) })}>
+        <p class="dpane-quiet">{t("direct")}</p>
+        <Facts
+          rows={[
+            [t("accounts"), props.ready === undefined ? t("unknown") : t("ready", { count: props.ready })],
+            [t("usage"), usageQueue(l.usage_pending)],
+            [t("routing"), routingStatus(l.routing_sync)],
+          ]}
+        />
+        {routing === "incompatible" && <Notice tone="warn">{t("incompatible")}</Notice>}
+        {(routing === "failed" || routing === "rejected") && (
+          <Notice tone="warn">
+            {t("failed")} <a href="#/settings/config-file">{t("config")}</a>
+          </Notice>
+        )}
+        {l.connection === "offline" && <p class="dpane-quiet">{t("checkHome")}</p>}
+      </Section>
+      {props.children && <Section title={t("atHome")}>{props.children}</Section>}
       {l.connection === "online" && l.home?.address && (
         <p class="dpane-links">
           <a href={homePanel(l.home.address)}>

@@ -12,7 +12,7 @@ const t = strings("home.computers", {
   title: "Computers",
   since: "Reported since {time}",
   manage: "Manage devices",
-  delay: "Offline computers report when they reconnect.",
+  delay: "Usage may be incomplete. Check the offline computers.",
   missing: "No report",
   on: "Requests on {computer} since {time}",
   all: "All {count} computers",
@@ -25,7 +25,9 @@ const t = strings("home.computers", {
   localCount: { one: "1 request since {time}", other: "{count} requests since {time}" },
   share: "Manage shared accounts",
   offline: "Offline",
-  away: "Unreachable",
+  away: "Unreachable · Retrying",
+  direct: "Requests go straight to providers.",
+  existing: "Existing sign-ins may work until they expire.",
   check: "Check connection",
   connecting: "Connecting…",
   online: "Online",
@@ -69,6 +71,7 @@ export function HomeComputers(props: {
               {time && here ? t("localCount", { count: here.requests, time }) : t("local")}
               {time && last && <> · {last}</>}
             </span>
+            {state === "offline" && <span>{t("direct")}</span>}
           </span>
           <Icon name="chevron" size={12} />
         </a>
@@ -80,9 +83,14 @@ export function HomeComputers(props: {
               <StateChip tone={state === "online" ? "good" : "warn"}>
                 {t(state === "offline" ? "away" : state)}
               </StateChip>
-              {" · "}
-              {state === "online" ? t("share") : t("check")}
+              {state !== "offline" && <> · {state === "online" ? t("share") : t("check")}</>}
             </span>
+            {state === "offline" && (
+              <>
+                <span>{t("existing")}</span>
+                <span class="hc-check">{t("check")}</span>
+              </>
+            )}
           </span>
           <Icon name="chevron" size={12} />
         </a>

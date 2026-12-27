@@ -101,22 +101,21 @@ export function runningElsewhere(traffic: ComputersTraffic | undefined, p: Priva
     .flatMap((c) => c.running.map((r) => ({ ...r, device: c.computer, computer: c.name && p.id(c.name) })));
 }
 
-const NO_SIBLINGS: HomeComputers = { since: "", hours: 0, computers: [] };
-
 export function useSiblings(
-  linked: boolean,
+  session: string | undefined,
   connection: LinkStatus["connection"],
 ): HomeComputers | undefined {
   const { api } = useKit();
-  const state = useLoad(
-    "homeComputers",
-    async (): Promise<Reply<HomeComputers>> =>
-      linked ? api.homeComputers() : { status: 200, body: NO_SIBLINGS },
-  );
+  const state = useLoad("homeComputers", async () => {
+    if (!session) return { status: 200, body: undefined };
+    const r = await api.homeComputers();
+    return { ...r, body: r.body && { ...r.body, session } };
+  });
   useEffect(() => {
-    if (linked) state.reload();
-  }, [linked, connection]);
-  usePoll(state.reload, SIBLINGS_MS, linked && connection === "online" && !state.loading);
-  if (!linked) return undefined;
-  return state.phase === "failed" ? { ...(state.data ?? NO_SIBLINGS), why: "away" } : state.data;
+    if (session) state.reload();
+  }, [session, connection]);
+  usePoll(state.reload, SIBLINGS_MS, !!session && connection === "online" && !state.loading);
+  if (!session) return undefined;
+  const current = state.data?.session === session ? state.data : undefined;
+  return state.phase === "failed" ? { since: "", hours: 0, computers: [], ...current, why: "away" } : current;
 }

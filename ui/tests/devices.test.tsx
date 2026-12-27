@@ -168,6 +168,7 @@ function world(opts: {
   address?: string;
   removed?: DeviceRemoved;
   accounts?: Account[];
+  safeMode?: boolean;
   linkError?: { status: number; code: string; message: string };
   homeAnswers?: Promise<void>;
   linkOffline?: boolean;
@@ -280,6 +281,8 @@ function world(opts: {
         if (typeof opts.nearby === "function") return (await opts.nearby()) as Reply<T>;
         return reply<T>(200, opts.nearby ?? noHomes);
       }
+      if (method === "GET" && path === "/status" && opts.safeMode !== undefined)
+        return reply<T>(200, { safe_mode: opts.safeMode, extensions: [{ id: "pluxy/codex" }] });
       if (method === "GET" && path === "/accounts") return reply<T>(200, { accounts: opts.accounts ?? [] });
       if (method === "POST" && path === "/devices/linking") {
         state.devices = { ...state.devices, linking: { open: true, until: LATER } };
@@ -2355,7 +2358,9 @@ test("a computer uses every account until only some are chosen, one tick at a ti
   const m = await w.mount();
   const boxes = () => ticks(pane(m.root));
   expect(boxes()).toEqual([]);
+  expect(pane(m.root).textContent).toContain("Accounts selected at home");
   await change(radio(pane(m.root), "chosen"));
+  expect(pane(m.root).textContent).toContain("Saved here");
   expect(boxes().length).toBe(2);
   await change(boxes()[1], false);
   expect(pane(m.root).textContent).toContain("had keys that keep working there");
@@ -2765,6 +2770,74 @@ test("a linked computer sees its home and itself, and its home's details open an
   expect(m.text()).not.toContain("could not be reached");
 });
 
+test("Home separates local readiness, usage and routing from contact, even after a failed read", async () => {
+  const last = "2026-05-02T03:04:05Z";
+  let read = 200;
+  const w = world({
+    devices: standalone(),
+    devicesRead: async () => read,
+    link: { ...linked, usage_pending: 4, routing_sync: { state: "applying", last_applied_at: last } },
+    accounts: [{ ...codexAccount, source: "home" }],
+    safeMode: false,
+    hash: "#/devices/home",
+  });
+  const m = await w.mountTree(
+    <PrivacyContext.Provider value={privacyMasks(true)}>
+      <DevicesPage />
+    </PrivacyContext.Provider>,
+  );
+  const text = () => pane(m.root).textContent;
+  const times = () => all(pane(m.root), "time").map((n) => attr(n, "dateTime"));
+  expect(text()).toContain("This pluxy · l***p");
+  expect(text()).toContain("1 ready");
+  expect(text()).toContain("4 records awaiting confirmation");
+  expect(text()).toContain("Applying");
+  expect(text()).toContain("Last applied this session");
+  expect(times()).toContain(last);
+  for (const state of ["rejected", "failed", "incompatible"] as const) {
+    w.state.link = { ...linked, usage_pending: 1, routing_sync: { state, last_applied_at: last } };
+    await w.emit("link.changed");
+    expect(text()).toContain("1 record awaiting confirmation");
+    expect(text()).toContain(state === "incompatible" ? "versions" : "Config file");
+    expect(times()).toContain(last);
+  }
+  read = 503;
+  await w.emit("link.changed");
+  expect(text()).toContain("Unknown");
+  expect(text()).not.toContain("Online");
+  expect(text()).not.toContain("awaiting confirmation");
+  expect(times()).not.toContain(last);
+  read = 200;
+  w.state.link = { ...linked, usage_pending: 0, routing_sync: { state: "applied", last_applied_at: last } };
+  await w.emit("link.changed");
+  expect(text()).toContain("None queued");
+  expect(times()).toContain(last);
+  expect(text()).not.toContain("versions");
+  w.state.link = { ...linked, linked_at: LATER };
+  await w.emit("link.changed");
+  expect(times()).not.toContain(last);
+  expect(text()).not.toContain("None queued");
+  expect(text()).toContain("UsageUnknown");
+  expect(text()).toContain("Home routingNot reported");
+  w.state.link = { ...linked, routing_sync: { state: "applied" } };
+  await w.emit("link.changed");
+  expect(text()).toContain("Applied this session");
+  expect(times()).not.toContain(last);
+});
+
+test("Home never counts a safe-mode account as ready or treats a missing time as a success", async () => {
+  const w = world({
+    devices: standalone(),
+    link: { ...linked, routing_sync: { state: "unknown" } },
+    accounts: [codexAccount],
+    safeMode: true,
+    hash: "#/devices/home",
+  });
+  const m = await w.mount();
+  expect(pane(m.root).textContent).toContain("0 ready");
+  expect(pane(m.root).textContent).not.toContain("Last applied");
+});
+
 test("a computer whose home is away says what still works, and an unlink your home did not hear", async () => {
   const w = world({
     devices: standalone(),
@@ -2774,8 +2847,9 @@ test("a computer whose home is away says what still works, and an unlink your ho
   });
   const m = await w.mount();
   expect(m.text()).toContain("Cannot reach server");
-  expect(m.text()).toContain("keep working with the sign-ins this computer already has");
-  expect(m.text()).toContain("your home cannot be reached: connection refused");
+  expect(m.text()).toContain("Existing sign-ins may work until they expire.");
+  expect(m.text()).not.toContain("connection refused");
+  expect(pane(m.root).textContent).toContain("Check that pluxy is running at home");
   await w.click(button(m.root, "Unlink"));
   await w.click(button(m.root, "Yes, unlink"));
   expect(m.text()).toContain("server could not be reached, so it still lists this pluxy");
@@ -2930,6 +3004,22 @@ test("a linked computer sees its siblings with their traffic, and can change not
   expect(pane(m.root).textContent).toContain("Only your home can change this computer");
   expect(all(pane(m.root), "button").map((b) => b.textContent)).not.toContain("Unlink");
   expect(all(pane(m.root), "a")).toEqual([]);
+});
+
+test("an unreadable sibling list after a home change cannot show the previous home's computers", async () => {
+  const opts: Parameters<typeof world>[0] = { devices: standalone(), link: linked, siblings: told() };
+  const w = world(opts);
+  const m = await w.mount();
+  expect(m.text()).toContain("attic");
+  const reads = w.reads("/link/computers");
+  w.state.link = { ...linked, usage_pending: 1 };
+  await w.emit("link.changed");
+  expect(w.reads("/link/computers")).toBe(reads);
+  delete opts.siblings;
+  w.state.link = { ...linked, home: { ...server, core_id: "a".repeat(32), name: "kitchen" } };
+  await w.emit("link.changed");
+  expect(m.text()).toContain("kitchen");
+  expect(m.text()).not.toContain("attic");
 });
 
 test("while reconnecting, the list distinguishes the home link from computers it cannot report on", async () => {
@@ -3274,6 +3364,7 @@ test("reconnecting leaves the previous report readable until a new one confirms 
   const since = "2026-12-20T00:00:00Z";
   const status = {
     reported_at: "2026-12-19T23:59:00Z",
+    tools: [{ id: "codex", name: "Codex", state: "configured" }],
     accounts: [],
     packages: [{ id: "test/local", state: "crashed", error: "Extension stopped" }],
   };
@@ -3281,6 +3372,8 @@ test("reconnecting leaves the previous report readable until a new one confirms 
   const w = world({ devices: home(d), hash: `#/devices/${d.id}?view=list` });
   const m = await w.mount();
   expect(pane(m.root).textContent).toContain("Before reconnect");
+  expect(pane(m.root).textContent).toContain("Configured");
+  expect(pane(m.root).textContent).not.toContain("Home routing");
   expect(pane(m.root).textContent).toContain("Extension stopped");
   expect(m.text()).toContain("Needs attention 0");
   w.state.devices = home({ ...d, status: { ...status, reported_at: since } });

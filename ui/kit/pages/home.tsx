@@ -603,6 +603,7 @@ export function HomePage() {
             </Notice>
           ))}
         <HomeNow
+          linked={linked?.state === "linked"}
           verdict={verdict}
           counts={grouped.counts}
           firstBack={grouped.firstBack}

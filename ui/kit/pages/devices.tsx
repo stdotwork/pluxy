@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
+import { runningExtensions } from "../api";
 import type { DeviceRemoved, DevicesReply, JoinCode, LinkStatus } from "../api/devices";
 import { Button, SegmentedControl, StateChip } from "../base";
 import { Info } from "../base/info";
@@ -34,6 +35,7 @@ import { ComputerList } from "./devicesList";
 import { count, DevicesMap } from "./devicesMap";
 import { DeviceUpdates, UpdatePermission, UpdateScope } from "./deviceUpdates";
 import { GuestAccess } from "./guestAccess";
+import { groupAccounts } from "./home.helpers";
 import { BecomeHome, HomeCare, MoveHome, type NextCode, SignInAgain, StillHere } from "./homeFlow";
 import { LinkRequests } from "./linkRequests";
 import { SettingGroup } from "./settingGroup";
@@ -65,7 +67,7 @@ const t = strings("devices", {
   hereOnly: "Activity shows this computer only.",
   lastUpdate: "Last update from home {time}.",
   checkAgain: "Refresh to check for an update.",
-  catchesUp: "Requests made offline appear when those computers reconnect.",
+  catchesUp: "Usage may be incomplete. Check the offline computers.",
   other: "Do you already use pluxy on another computer?",
   loading: "Reading devices…",
   failed: "Could not read this pluxy's devices",
@@ -128,9 +130,23 @@ export function DevicesPage() {
     return () => window.removeEventListener("hashchange", read);
   }, [formAsked]);
 
-  const view = state.data;
+  const saved = state.data;
+  const view =
+    state.phase === "failed" && saved?.link.state === "linked"
+      ? {
+          ...saved,
+          link: {
+            ...saved.link,
+            connection: undefined,
+            since: undefined,
+            usage_pending: undefined,
+            routing_sync: undefined,
+          },
+        }
+      : saved;
   const linked = view?.link.state === "linked";
-  const siblings = useSiblings(linked, view?.link.connection);
+  const session = linked ? `${view.link.home?.core_id}:${view.link.linked_at}` : undefined;
+  const siblings = useSiblings(session, view?.link.connection);
   const link = view?.link.state;
   const was = useRef<LinkStatus["state"] | undefined>(undefined);
   const focused = document.activeElement;
@@ -166,6 +182,17 @@ export function DevicesPage() {
       },
       p,
     );
+  let ready: number | undefined;
+  if (
+    address.pick === HOME &&
+    accounts.phase === "ready" &&
+    status.phase === "ready" &&
+    accounts.data &&
+    status.data
+  )
+    ready = status.data.safe_mode
+      ? 0
+      : groupAccounts(accounts.data.accounts ?? [], runningExtensions(status.data)).counts.serving;
   const accountRows = network ? ownAccounts(network).filter((r) => r.account?.source === "login") : [];
   const fromHome = network ? ownAccounts(network, false) : [];
   const waiting = view?.link.state === "waiting";
@@ -270,7 +297,12 @@ export function DevicesPage() {
             )}
             {waiting && <Waiting link={view.link} reload={state.reload} />}
             {linked && (
-              <HomeTrouble link={view.link} reload={state.reload} makeHome={() => setFlow("become")} />
+              <HomeTrouble
+                key={session}
+                link={view.link}
+                reload={state.reload}
+                makeHome={() => setFlow("become")}
+              />
             )}
             {linked && <StillHere link={view.link} />}
             {!linked && !adding && <SignInAgain />}
@@ -362,7 +394,8 @@ export function DevicesPage() {
                 </div>
                 <Picked
                   back={t(showList ? "backList" : "backMap")}
-                  key={address.pick}
+                  key={`${address.pick}:${session}`}
+                  ready={ready}
                   pick={address.pick}
                   network={network}
                   view={view}
@@ -493,6 +526,7 @@ function Picked(props: {
   pick?: string;
   network: Network;
   view: DevicesView;
+  ready?: number;
   version?: string;
   reload: () => void;
   removed: (r: DeviceRemoved) => void;
@@ -519,6 +553,7 @@ function Picked(props: {
   if (computer.id === HOME)
     return (
       <HomePanel
+        ready={props.ready}
         back={props.back}
         computer={computer}
         link={view.link}

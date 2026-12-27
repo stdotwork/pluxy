@@ -260,6 +260,11 @@ export interface LinkAttempt {
 }
 
 export interface LinkStatus {
+  usage_pending?: number;
+  routing_sync?: {
+    state: "unknown" | "applying" | "applied" | "rejected" | "incompatible" | "failed";
+    last_applied_at?: string;
+  };
   update?: DeviceUpdate;
   state: LinkState;
   core_id: string;
