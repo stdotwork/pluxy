@@ -13,6 +13,7 @@
     "verify": "bun run check && bun run lint && bun run test && bun run build"
   },
   "dependencies": {
+    "oxc-minify": "0.161.0",
     "preact": "11.3.0",
     "uqr": "0.1.3"
   },

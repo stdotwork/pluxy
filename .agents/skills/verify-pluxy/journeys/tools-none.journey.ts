@@ -6,8 +6,7 @@ export default async function (j: Journey) {
     await signIn(j);
     await page.goto(`${core.base}/panel/#/tools`);
     await expect(page.getByText("No coding tools found.")).toBeVisible({ timeout: 20000 });
-    await page.locator('[data-part="tools-more"] > details > summary').click();
-    await expect(page.getByRole("link", { name: /Another tool/ })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Setup guide" })).toBeVisible();
   });
   const s = await core.mgmt("GET", "/setup");
   j.note(
