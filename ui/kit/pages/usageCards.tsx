@@ -5,7 +5,16 @@ import { formatTime, hourRange } from "../time";
 import { type Picked, requestsHref } from "./activity";
 import { changeWord, figure, KindMark, kindName, measureName, type NameOf } from "./usageNames";
 import type { UsageRead } from "./usageRead";
-import { type Measure, moversOf, paidBy, spanFilters, WEEKDAYS, weekOf, yesterdayCosts } from "./usageView";
+import {
+  type Measure,
+  moversOf,
+  paidBy,
+  shiftedStarts,
+  spanFilters,
+  WEEKDAYS,
+  weekOf,
+  yesterdayCosts,
+} from "./usageView";
 
 const t = strings("usage.cards", {
   changed: "What changed most",
@@ -26,6 +35,11 @@ const t = strings("usage.cards", {
   week: "When you work",
   weekAbout: "{measure} by hour of the week",
   weekDay: "Day",
+  approximate: "About {hours}",
+  shiftedExample:
+    "Select a shaded cell for the exact local hour in Requests. For example, {counted} opens {exact}.",
+  shiftedHours:
+    "Counts use whole UTC hours. Select a cell to see requests for the exact local hour. The numbers may differ.",
   weekHour: "Hour",
 });
 
@@ -180,18 +194,20 @@ export function UsagePaid(props: { read: UsageRead; nameOf: NameOf }) {
 }
 
 const SUNDAY = new Date(2026, 1, 1);
-const dayAt = (weekday: number, hour = 0) =>
-  new Date(SUNDAY.getFullYear(), SUNDAY.getMonth(), SUNDAY.getDate() + weekday, hour);
+const dayAt = (weekday: number, hour = 0, minutes = 0) =>
+  new Date(SUNDAY.getFullYear(), SUNDAY.getMonth(), SUNDAY.getDate() + weekday, hour, minutes);
 
 export function UsageWeek({ read }: { read: UsageRead }) {
   const { measure } = read.view;
+  const [first, second] = shiftedStarts(read.span);
+  const offset = first?.getMinutes() ?? 0;
   const rows: HeatAxis[] = WEEKDAYS.map((day) => ({
     key: String(day),
     name: formatTime(dayAt(day), "weekday"),
   }));
   const columns: HeatAxis[] = Array.from({ length: 24 }, (_, hour) => ({
     key: String(hour),
-    name: hourRange(dayAt(0, hour)),
+    name: second ? t("approximate", { hours: hourRange(dayAt(0, hour)) }) : hourRange(dayAt(0, hour, offset)),
     tick: hour % 3 === 0 ? formatTime(dayAt(0, hour), "hour") : undefined,
   }));
   return (
@@ -200,6 +216,16 @@ export function UsageWeek({ read }: { read: UsageRead }) {
         <h2 id="usage-week-title">{t("week")}</h2>
         <p>{t("weekAbout", { measure: measureName(measure) })}</p>
       </header>
+      {first && (
+        <p class="usage-quiet">
+          {second
+            ? t("shiftedHours")
+            : t("shiftedExample", {
+                counted: hourRange(dayAt(0, 9, offset)),
+                exact: hourRange(dayAt(0, 9)),
+              })}
+        </p>
+      )}
       <Heatmap
         label={measureName(measure)}
         corner={t("weekHour")}
