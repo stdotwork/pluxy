@@ -901,6 +901,11 @@
     gap: calc(var(--b-s) * 6);
   }
 
+  .home-empty [data-part="setup-link"] {
+    width: min(100%, 30rem);
+    margin-inline: auto;
+  }
+
   .home-empty .b-empty {
     max-width: 34rem;
     padding: 0;

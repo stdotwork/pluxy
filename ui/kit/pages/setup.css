@@ -565,54 +565,14 @@
     min-width: 112px;
   }
 
-  .setup-quiet {
-    margin: 0;
-    color: var(--px-color-text-muted);
-    font-size: var(--px-font-size-small);
-    line-height: 1.5;
-  }
-
   .setup-agent-tools {
     align-items: flex-start;
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
   }
 
-  .setup-choice {
-    position: relative;
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: calc(var(--s) * 3);
-    padding: calc(var(--s) * 3) calc(var(--s) * 4);
-    border: var(--px-shape-border) solid var(--px-color-card-border);
-    border-radius: var(--setup-radius);
-    background: var(--px-color-surface-raised);
-    color: var(--px-color-message-action);
-    overflow-wrap: anywhere;
-  }
-
   .setup-body :is(a, button, input) {
     scroll-margin-block-end: calc(var(--s) * 20);
-  }
-
-  .setup-choice a {
-    font-weight: var(--px-font-weight-medium);
-  }
-
-  .setup-choice a::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-  }
-
-  .setup-choice:hover,
-  .setup-choice:focus-within {
-    border-color: currentColor;
-  }
-
-  .setup-choice .setup-quiet {
-    margin-top: calc(var(--s) * 1);
   }
 
   .setup-scan-error {

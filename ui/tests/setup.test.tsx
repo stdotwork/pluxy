@@ -390,6 +390,18 @@ test("someone with pluxy on another computer is led to linking until there is an
   expect(withPart(some.m.root, "setup-link")).toHaveLength(0);
 });
 
+test("setup omits the invitation when it cannot check the link or devices", async () => {
+  for (const unavailable of ["/link", "/devices"]) {
+    const { m } = await mount({
+      picks: [CLAUDE_PICK],
+      reply: ({ path }) => (path === unavailable ? { status: 404 } : undefined),
+    });
+    expect(withPart(m.root, "setup-link")).toHaveLength(0);
+    expect(kindIds(m.root)).toEqual(["claude"]);
+    restoreDom();
+  }
+});
+
 test("someone back from linking is told where the link to your home stands", async () => {
   const home = { core_id: "h", name: "Desk" };
   const cases: [Record<string, unknown>, Account[], string][] = [
@@ -420,7 +432,7 @@ test("someone back from linking is told where the link to your home stands", asy
     await goRail(m.root, "accounts");
     const line = must(withPart(m.root, "setup-link")[0]);
     expect(line.textContent).toContain(says);
-    expect(line.textContent).not.toContain("Enter a join code");
+    expect(line.textContent).not.toContain("Use accounts from another computer");
     expect(attribute(linkIn(line, "Open the link"), "href")).toBe("#/devices");
   }
 });

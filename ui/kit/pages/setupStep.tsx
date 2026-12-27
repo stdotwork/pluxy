@@ -1,6 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { createContext, type Ref } from "preact";
-import { useContext, useEffect, useId, useRef } from "preact/hooks";
+import { useContext, useEffect, useRef } from "preact/hooks";
 import type { Account, Package, ServedModel, Setup, SetupClient } from "../api";
 import { Button } from "../base";
 import { Icon, type IconName } from "../icons";
@@ -86,24 +86,6 @@ export const STEP_ICONS: Record<StepId, IconName> = {
   tools: "plug",
   done: "check",
 };
-
-export function SetupChoice(props: { icon: IconName; href: string; label: string; detail: string }) {
-  const detail = useId();
-  return (
-    <div class="setup-choice">
-      <Icon name={props.icon} size={18} />
-      <div>
-        <a href={props.href} aria-describedby={detail}>
-          {props.label}
-        </a>
-        <p id={detail} class="setup-quiet">
-          {props.detail}
-        </p>
-      </div>
-      <Icon name="chevron" size={16} />
-    </div>
-  );
-}
 
 export function StepHero(props: { icon: IconName; tone?: "ok" | "warn"; busy?: boolean }) {
   return (

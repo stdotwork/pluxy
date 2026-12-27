@@ -1,3 +1,4 @@
+import type { ComponentChildren } from "preact";
 import { useCallback, useEffect, useRef, useState } from "preact/hooks";
 import { type Account, type ClientKey, type Package, problem, runningExtensions, type Status } from "../api";
 import { DEVICE_ASKED, DEVICES_CHANGED, LINK_CHANGED } from "../api/devices";
@@ -57,6 +58,7 @@ import { StaleToolsNotice } from "./listenNotices";
 import { notSignedIn } from "./notSignedIn";
 import { finishedEvent, withNewer } from "./requestsLive";
 import { installOrder, kindTitle } from "./setup.helpers";
+import { LinkChoice } from "./setupChoice";
 import { laterPending, SetupLaterCard } from "./setupLater";
 import { pageTitle } from "./titles";
 import { useInUse } from "./turns";
@@ -336,7 +338,7 @@ function Skeleton() {
   );
 }
 
-function NoAccounts(props: { setup?: Setup }) {
+function NoAccounts(props: { setup?: Setup; children: ComponentChildren }) {
   const { host } = useKit();
   const reminded = laterPending(host);
   const tools = props.setup?.found.clients.filter((c) => c.installed && c.state !== "unchecked") ?? [];
@@ -357,6 +359,7 @@ function NoAccounts(props: { setup?: Setup }) {
           )
         }
       />
+      {props.children}
       <HomeStartMap
         tools={tools}
         starts={[
@@ -503,7 +506,9 @@ export function HomePage() {
           {computers}
           {linkRequests}
           {staleTools}
-          <NoAccounts setup={setup} />
+          <NoAccounts setup={setup}>
+            <LinkChoice link={link} devices={devices} />
+          </NoAccounts>
         </div>
       </>
     );

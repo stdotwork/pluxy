@@ -33,6 +33,21 @@ test.describe("a new install", () => {
     await expect(page.getByText("0 requests")).toHaveCount(0);
   });
 
+  test("on a phone, linking from empty Overview opens the join field and Back restores sign-in choices", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openPanel(page, core, "/panel/#/home");
+    await signIn(page, core);
+    const link = page.getByRole("link", { name: "Use accounts from another computer" });
+    await expect(link).toBeInViewport();
+    await link.click();
+    await expect(page.getByLabel("Join code or address")).toBeFocused();
+    await page.goBack();
+    await expect(link).toBeInViewport();
+    await expect(page.getByRole("link", { name: "Claude Sign in" })).toBeInViewport();
+  });
+
   test("a service on Overview opens Add an account on that AI service, installing it first when it is missing", async ({
     page,
   }) => {

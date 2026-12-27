@@ -1,4 +1,44 @@
 @layer kit {
+  .setup-quiet {
+    margin: 0;
+    color: var(--px-color-text-muted);
+    font-size: var(--px-font-size-small);
+    line-height: 1.5;
+  }
+
+  .setup-choice {
+    position: relative;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: calc(var(--s) * 3);
+    padding: calc(var(--s) * 3) calc(var(--s) * 4);
+    border: var(--px-shape-border) solid var(--px-color-card-border);
+    border-radius: var(--setup-radius, var(--r-card));
+    background: var(--px-color-surface-raised);
+    color: var(--px-color-message-action);
+    overflow-wrap: anywhere;
+  }
+
+  .setup-choice a {
+    font-weight: var(--px-font-weight-medium);
+  }
+
+  .setup-choice a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+  }
+
+  .setup-choice:hover,
+  .setup-choice:focus-within {
+    border-color: currentColor;
+  }
+
+  .setup-choice .setup-quiet {
+    margin-top: calc(var(--s) * 1);
+  }
+
   .setup-later-card {
     display: flex;
     align-items: center;
