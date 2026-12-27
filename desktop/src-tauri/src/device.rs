@@ -175,7 +175,6 @@ impl Dirs {
         let mut aside = self.root.join(format!("{ASIDE}{at}"));
         let mut n = 0;
         loop {
-            // Reserve the name exclusively. A plain rename can replace an earlier backup.
             let reserved = if directory {
                 fs::create_dir(&aside)
             } else {
@@ -190,7 +189,6 @@ impl Dirs {
                 Err(e) => return Err(e),
             }
         }
-        // A directory in place of catalog.json cannot replace a file or, on Windows, a folder.
         let dest = if directory {
             aside.join("catalog.json")
         } else {
@@ -706,7 +704,6 @@ impl Catalog {
             version: if native { NATIVE_CATALOG } else { 0 },
             packages: self.packages.clone(),
         };
-        // Only publish changes to other packages' choices once the catalog is saved.
         if let Some(id) = target {
             saved.drop_consents_naming(id);
         }

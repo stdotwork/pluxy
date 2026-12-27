@@ -2843,7 +2843,6 @@ fn failed_catalog_changes_keep_import_choices_through_the_next_save() {
     };
     check(&c);
     let mut fail_save = |change: &dyn Fn(&mut Catalog) -> Result<(), String>| {
-        // A directory in the destination makes the final rename fail, even as root.
         let saved = root.join("saved.json");
         fs::rename(d.catalog(), &saved).unwrap();
         fs::create_dir(d.catalog()).unwrap();
