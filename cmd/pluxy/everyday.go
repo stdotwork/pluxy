@@ -208,7 +208,7 @@ func printUseOrder(x *invocation, accounts []management.Account) {
 		t, state := accountState(a, now)
 		rows = append(rows, []line{order, text(shownName(a)), toned(t, state), toned(quiet, "pluxy use "+quoteArg(handle(names, a.ID)))})
 	}
-	x.grid([]column{{}, {min: 10}, {}, {drop: 1}}, rows)
+	x.grid([]column{{}, {min: 10, wraps: true}, {}, {drop: 1}}, rows)
 	x.printf("%s\n", s.render(toned(quiet, "Accounts with the same number share the requests.")))
 }
 
