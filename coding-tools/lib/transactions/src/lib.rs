@@ -271,12 +271,22 @@ fn kept(
 pub struct Transactions<'a> {
     vault: &'a dyn Vault,
     data: PathBuf,
+    migration_merge: Option<&'a dyn Merge>,
 }
 
 impl<'a> Transactions<'a> {
     pub fn new(vault: &'a dyn Vault, data: impl Into<PathBuf>) -> Transactions<'a> {
         let data: PathBuf = data.into().components().collect();
-        Transactions { vault, data }
+        Transactions {
+            vault,
+            data,
+            migration_merge: None,
+        }
+    }
+
+    pub fn with_migration_merge(mut self, merge: &'a dyn Merge) -> Self {
+        self.migration_merge = Some(merge);
+        self
     }
 
     fn data_folder(&self, make: bool) -> Result<Option<Dir>, Error> {
@@ -1103,6 +1113,36 @@ impl<'a> Transactions<'a> {
         Ok((intent, journal))
     }
 
+    fn undo_migration_edit(&self, intent: &Value, file: &Value, target: &Target) -> Option<()> {
+        if intent["op"] != "migrate" || file["intended"].is_null() {
+            return None;
+        }
+        let merge = self.migration_merge?;
+        let index = intent["record"]["targets"]
+            .as_array()?
+            .iter()
+            .position(|t| t["target"] == file["pin"]["target"])?;
+        target.check_place().ok()?;
+        let (id, now) = target.read_now().ok()?;
+        let before = self.get(&file["backup"]).ok()?;
+        let written = self.get(&file["intended"]).ok()?;
+        let merged = merge
+            .merge(index, before.as_deref(), written.as_deref(), now.as_deref())
+            .ok()?;
+        if merged != now {
+            target
+                .replace(
+                    Some(id),
+                    &sha256_of(now.as_deref()),
+                    merged.as_deref(),
+                    Mode::from_json(&file["mode"]).as_ref(),
+                    WriteMode::TakeOut,
+                )
+                .ok()?;
+        }
+        Some(())
+    }
+
     fn roll_back(
         &self,
         journal: &Value,
@@ -1123,6 +1163,9 @@ impl<'a> Transactions<'a> {
                     .read_now()
                     .is_ok_and(|(now, b)| now == *id && sha256_of(b.as_deref()) == after);
             if !ours {
+                if self.undo_migration_edit(intent, f, &c.target).is_some() {
+                    continue;
+                }
                 kept_at.push(c.target.pin.target.display().to_string());
                 if let Some(state) = state.as_mut() {
                     let k = kept(
@@ -1270,7 +1313,11 @@ impl<'a> Transactions<'a> {
                         continue;
                     }
                     if sha != f["after"] {
-                        keep();
+                        if self.undo_migration_edit(intent, f, t).is_some() {
+                            restored.push(at);
+                        } else {
+                            keep();
+                        }
                         continue;
                     }
                     let before = match self.get(&f["backup"]) {

@@ -282,9 +282,10 @@ fn plugin_pin(input: &Value, agent: &Path) -> Result<Option<Pin>, Error> {
 fn plugin_folder(agent: &Path, plugin: Option<&Pin>) -> Result<Option<Folder>, Error> {
     match plugin {
         Some(p) => adapter::pinned(agent, p).map(Some),
-        None if matches!(adapter::state(agent), adapter::State::Installed(_)) => Err(
-            adapter::changed(agent, "pluxy's copy is there now; the preview found none"),
-        ),
+        None if adapter::state(agent).owned() => Err(adapter::changed(
+            agent,
+            "pluxy's copy is there now; the preview found none",
+        )),
         None => Ok(None),
     }
 }
@@ -452,9 +453,10 @@ fn preview_in(
         read["migrate"] = json!(true);
     }
     read["adapter"] = state.to_json();
-    read["adapter"]["pin"] = match state {
-        adapter::State::Installed(_) => Target::resolve(&adapter::selection(&agent))?.pin.to_json(),
-        _ => Value::Null,
+    read["adapter"]["pin"] = if state.owned() {
+        Target::resolve(&adapter::selection(&agent))?.pin.to_json()
+    } else {
+        Value::Null
     };
     v["pi"] = read;
     Ok(v)
@@ -595,6 +597,10 @@ fn apply_in(
     r
 }
 
+fn migration_tx(vault: &dyn Vault, data: PathBuf) -> Transactions<'_> {
+    Transactions::new(vault, data).with_migration_merge(&pi::UndoMigration)
+}
+
 fn connect(
     vault: &dyn Vault,
     data: PathBuf,
@@ -605,7 +611,7 @@ fn connect(
 ) -> Result<Value, Error> {
     let (_, config) = Target::open(&pins[0])?.read_now()?;
     let provider = pi::provider_of(config.as_deref())?;
-    let tx = Transactions::new(vault, data);
+    let tx = migration_tx(vault, data);
     let planning = vault.renewal() == Some(Renewal::Plan);
     let installed = if planning {
         None
@@ -623,7 +629,10 @@ fn connect(
         merge: &PiMerge,
     };
     let r = match old {
-        Some(old) => tx.migrate(old, &part, &mut |_| {}),
+        Some(old) => tx.migrate(old, &part, &mut |_| {
+            #[cfg(test)]
+            pi_tests::after_migration_write();
+        }),
         None => tx.apply_all(&[part], &mut |_| {}),
     };
     after_files();
@@ -713,7 +722,7 @@ impl Handler for Pi {
     }
 
     fn reconcile(&self, call: &Call, _unknown: &[Value], journals: &[Value]) -> Result<(), Error> {
-        Transactions::new(call, data_dir()?)
+        migration_tx(call, data_dir()?)
             .reconcile(journals)
             .map(|_| ())
     }

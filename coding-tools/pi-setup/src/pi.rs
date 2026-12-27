@@ -277,3 +277,45 @@ impl Merge for PiMerge {
         Json::render(&merged).map(Some)
     }
 }
+
+pub struct UndoMigration;
+
+impl Merge for UndoMigration {
+    fn merge(
+        &self,
+        target: usize,
+        original: Option<&[u8]>,
+        applied: Option<&[u8]>,
+        current: Option<&[u8]>,
+    ) -> Result<Option<Vec<u8>>, Error> {
+        if target != 1 || current.is_none() {
+            return Json.merge(target, original, applied, current);
+        }
+        let before = Value::Object(settings_object(original)?);
+        let written = Value::Object(settings_object(applied)?);
+        let now = Value::Object(settings_object(current)?);
+        let Some(mut merged) = merge_value(Some(&before), Some(&written), Some(&now)) else {
+            return Ok(None);
+        };
+        if let Some(packages) = merged.get_mut("packages").and_then(Value::as_array_mut) {
+            let old = before["packages"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            let new = written["packages"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            packages.retain(|e| !new.contains(e) || old.contains(e));
+            for e in old {
+                if !new.contains(e) && !packages.contains(e) {
+                    packages.push(e.clone());
+                }
+            }
+        }
+        if merged == now {
+            return Ok(current.map(<[u8]>::to_vec));
+        }
+        Json::render_like(&merged, current).map(Some)
+    }
+}
