@@ -184,20 +184,24 @@ async function advance(ms: number) {
   await settle();
 }
 
-test("requests that finish at once are not asked about, and one still running is", async () => {
+test("a quick request skips its own read and stays gone if the next read still lists it", async () => {
   jest.useFakeTimers();
+  const started_at = new Date().toISOString();
+  const quick = { id: "quick", started_at };
+  const slow = { id: "slow", started_at };
   let reads = 0;
   const Running = () => <p>{useRunning(true).requests.map((r) => r.id)}</p>;
   const page = await mountWith(<Running />, () => {
     reads++;
-    return ok({ requests: reads > 1 ? [{ id: "slow", started_at: "2026-12-01T10:00:00Z" }] : [] });
+    return ok({ requests: reads > 1 ? [quick, slow] : [] });
   });
   const first = reads;
-  await page.hear("request.started", { id: "quick", started_at: "2026-12-01T10:00:00Z" });
-  await page.hear("request.finished", { id: "quick" });
+  await page.hear("request.started", quick);
+  await page.hear("request.finished", { id: quick.id });
   await advance(RUNNING_SETTLE_MS);
   expect(reads).toBe(first);
-  await page.hear("request.started", { id: "slow", started_at: "2026-12-01T10:00:00Z" });
+  expect(page.root.textContent).toBe("");
+  await page.hear("request.started", slow);
   await advance(RUNNING_SETTLE_MS);
   expect(reads).toBe(first + 1);
   expect(page.root.textContent).toBe("slow");
