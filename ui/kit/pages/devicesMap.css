@@ -216,7 +216,7 @@
 
   .dnet-add {
     border-style: dashed;
-    color: var(--px-color-accent);
+    color: color-mix(in srgb, var(--px-color-accent) 75%, var(--px-color-text));
     background: var(--px-color-surface);
   }
 
@@ -465,7 +465,7 @@
   }
 
   .dnet-tag[data-here] {
-    color: var(--px-color-accent);
+    color: color-mix(in srgb, var(--px-color-accent) 75%, var(--px-color-text));
     background: var(--px-color-selected);
     font-weight: var(--px-font-weight-medium);
   }

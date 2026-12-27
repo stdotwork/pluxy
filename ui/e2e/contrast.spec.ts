@@ -30,6 +30,17 @@ async function open(page: Page, theme: string, appearance: (typeof APPEARANCES)[
 for (const theme of THEMES) {
   for (const appearance of APPEARANCES) {
     const name = `${theme || "pluxy/default"} in ${appearance}`;
+    test(`the current computer and the add action stand out on the Devices map: ${name}`, async ({
+      page,
+    }) => {
+      await open(page, theme, appearance);
+      await goTo(page, "Devices");
+      const labels = page.locator(".dnet-tag[data-here], .dnet-add strong");
+      await expect(labels).toHaveCount(2);
+      const measured = await measureContrast(labels);
+      expect(measured.filter((m) => m.ratio < AA)).toEqual([]);
+    });
+
     test(`badge text is readable on every surface: ${name}`, async ({ page }) => {
       await open(page, theme, appearance);
       await page.evaluate(
