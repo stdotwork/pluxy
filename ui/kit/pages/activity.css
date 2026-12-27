@@ -839,16 +839,14 @@
     transform: rotate(90deg);
   }
 
-  .requests-table td.req-account {
-    overflow: hidden;
-  }
-
-  .req-account-name:not(:last-child) {
-    min-width: 2.5rem;
+  .req-account-copy {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: calc(var(--s) * 2);
+    min-width: 0;
   }
 
   .req-detour {
-    flex: none;
     color: var(--px-color-text-muted);
     font-size: var(--px-font-size-small);
   }
@@ -1011,7 +1009,7 @@
       justify-self: start;
     }
 
-    .req-row:not([data-failed]) > .req-account > .req-none,
+    .req-row:not([data-failed]) > .req-account .req-none,
     .req-none-short,
     .requests-table .req-in-run {
       display: none;

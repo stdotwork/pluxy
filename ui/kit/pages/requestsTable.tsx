@@ -130,21 +130,23 @@ function AskedCells(props: {
       </td>
       <td class="req-account">
         {(account || e.provider) && <ProviderMark extension={e.provider} size="small" />}
-        {account ? (
-          <span class="req-account-name" title={account}>
-            {account}
-          </span>
-        ) : (
-          <span class="req-none" title={t("noneTook")}>
-            <span class="req-none-short">{t("none")}</span>
-            <span class="req-none-full">{t("noneTook")}</span>
-          </span>
-        )}
-        {props.detour && (
-          <span class="req-detour" title={props.note}>
-            {props.detour}
-          </span>
-        )}
+        <span class="req-account-copy">
+          {account ? (
+            <span class="req-account-name" title={account}>
+              {account}
+            </span>
+          ) : (
+            <span class="req-none" title={t("noneTook")}>
+              <span class="req-none-short">{t("none")}</span>
+              <span class="req-none-full">{t("noneTook")}</span>
+            </span>
+          )}
+          {props.detour && (
+            <span class="req-detour" title={props.note}>
+              {props.detour}
+            </span>
+          )}
+        </span>
       </td>
     </>
   );
