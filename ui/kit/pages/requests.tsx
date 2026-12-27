@@ -91,7 +91,7 @@ import { useRunningElsewhere } from "./useComputers";
 const t = strings("requests", {
   save: "Save as spreadsheet",
   showOlder: "Show older",
-  fillGap: "Load missing requests",
+  fillGap: "Show missing requests",
   original: "Back to original request",
   around: "5 minutes before and after {time}",
   alone: "No other requests were recorded in these 10 minutes.",
