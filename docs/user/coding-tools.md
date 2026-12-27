@@ -12,21 +12,27 @@ pluxy tool connect claude-code
 pluxy tool test claude-code
 ```
 
-In the panel and the desktop app, **Tools** does the same. Each row says whether the tool is connected and
-works, and which file Connect changes. For any other program, **Connect something else** at the end of the
-page has the address, the keys and quota for other apps.
-A connected tool shows the model it starts with, the account that answered it last, and its requests
-over the last 24 hours. **Test** sends one short request as that tool, and **Undo** takes back the
-connect or disconnect you just made.
+In the panel or desktop app, open **Tools**. Find your tool and check which file **Connect** will
+change. Select the tool's name first if you want to choose its model or whether to add agent tools.
+Choose **Connect**, then restart the tool so it reads its new settings. **Undo** takes back a
+connection or disconnection you just made.
+
+If your tool isn't listed, choose [**Manual setup**](#if-your-tool-is-missing-from-tools).
+**Manage keys** takes you straight to the keys on the same page.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/tools-dark.webp">
-  <img alt="The Tools page shows a Connect button and the settings file it changes for Claude Code, Codex and OpenCode." src="../assets/screens/tools-light.webp" width="100%">
+  <img alt="Claude Code is connected. Codex and OpenCode have Connect buttons. Below them, Manual setup shows the base URL and three keys with their values hidden." src="../assets/screens/tools-light.webp" width="100%">
 </picture>
 
-Restart the tool so it reads its new settings. `pluxy tool test` sends one short request through
-pluxy with the tool's saved key and model; send a message from the tool itself to check the whole
-path.
+Choose **Test** or run `pluxy tool test <tool>` to send one short request with the tool's saved key
+and model. Then send a message from the tool itself. Its row shows the model it starts with,
+the account that answered last and the number of requests in the last 24 hours.
+
+**Connected · Test failed** means the tool points at pluxy but the test didn't get an answer.
+Read the reason below the row. If no working account serves the model, choose **Check accounts**
+to turn one on or **Connect again** to let pluxy pick another model. Run **Test** again to
+check the change.
 
 Codex 0.157 and later keep a server running in the background with the sign-in it started with. After
 you connect or disconnect Codex, run `codex app-server daemon restart`. This can interrupt Codex work in
@@ -125,6 +131,11 @@ This includes T3 Code's quota source. Programs on other computers need the new a
 
 ## When an edit breaks a tool
 
+On **Tools**, choose **Review settings** to see which file and address pluxy would use.
+If the row says **Points at another address** and you want to use this pluxy, choose
+**Connect again**. For a tool marked **Managed outside pluxy**, change its model or disconnect
+it where you set it up.
+
 pluxy looks at the settings file of each tool it connected. If an edit left the file unreadable, or took
 pluxy out of it, Overview shows the tool under "Needs you". For a file it cannot read, find the missing comma
 or quote in the file it names, then choose **Check again**. For a tool that no longer uses pluxy, choose
@@ -154,19 +165,21 @@ tool as `partly or elsewhere`. `pluxy tool connect` completes them.
 
 ### If your tool is missing from Tools
 
-Open **Tools → Another tool** in the panel. In your tool, find the settings for the AI service.
-You need a tool that lets you change the server address.
+Your tool must let you change its server address. Save its current settings first.
 
-1. Choose the same service in both places. For **OpenAI-compatible**, choose **OpenAI** in pluxy.
-   Copy **Base URL** into the tool, including the ending `/v1` if shown.
-2. In pluxy, enter the tool's name and choose **Make a key**. Paste the new key into the tool's
-   **API key** field. Keep it private. The key lets the tool use your accounts.
-3. If asked for a **Model**, copy the name from pluxy. This tells the tool which AI to ask.
-4. Send a message in your tool. Open **Requests** in pluxy and look for the tool's name.
+1. Open **Tools** and choose **Manual setup**. Select the API your tool uses. For an
+   OpenAI-compatible tool, choose **OpenAI**. Copy **Base URL** into your tool, including
+   the ending `/v1` if shown.
+2. Under **Keys**, choose **New key**, enter the tool's name and choose **Make key**.
+   If you already have a key for this tool, choose **Show key** beside its name instead.
+   Choose **Copy**, paste the key into the tool's **API key** field, then choose **Close** in pluxy.
+   Keep the key private. It lets the tool use your accounts.
+3. If the tool asks for a **Model**, open **Setup guide** and copy the model name.
+   The guide also shows examples for the API you selected.
+4. Send a message in your tool. Open **Requests** in pluxy and look for the name you gave the key.
 
 For example, in a Continue configuration, set `provider` to `openai` and paste those three values
-into `apiBase`, `apiKey` and `model`. Save your old settings first. When you connect by hand,
-you also need to put the old settings back by hand.
+into `apiBase`, `apiKey` and `model`. To disconnect, put the old settings back by hand.
 
 From a terminal, `pluxy key add` makes a client key and `pluxy model list` shows model names.
 See the [API addresses](../reference/client-api.md). For a tool on another computer, core must
@@ -292,9 +305,12 @@ This writes a quota source with a quota key into T3 Code's settings and adds `pl
 server, so the agents T3 Code runs can use pluxy's tools. A session that is already open picks it up
 when it starts again. `pluxy outside-tool disconnect t3code` takes both out.
 
-For T3 Code on another computer, run `pluxy outside-tool` for the address and
-`pluxy key quota add` for a key, or **Tools › Connect something else › Show quota in another app** in the panel, then in T3 Code open Settings, Providers, Usage providers, Add HTTP
-source.
+For T3 Code on another computer, open **Settings › Providers › Usage providers › Add HTTP source**
+in T3 Code. In pluxy, open **Tools › Show quota in another app**. Under **Another app**, copy the
+address into T3 Code. Choose **New quota key**, name it and choose **Make key**. Copy the key into
+T3 Code, then choose **Close** in pluxy.
+
+From a terminal, use `pluxy outside-tool` for the address and `pluxy key quota add` for the key.
 
 ## Use Codex's existing sign-in
 
