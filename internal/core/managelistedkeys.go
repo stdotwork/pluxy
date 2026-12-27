@@ -115,7 +115,7 @@ func (c *Core) handleKeys(m *server.Management, kind keyKind) {
 				return
 			}
 		}
-		var masked string
+		var key string
 		err := c.writeConfigFor(r, "renamed "+kind.aNoun, c.edit(func(d *configdoc.Doc) error {
 			keys, err := kind.list(d)
 			if err != nil {
@@ -125,14 +125,14 @@ func (c *Core) handleKeys(m *server.Management, kind keyKind) {
 			if i < 0 {
 				return &editError{http.StatusNotFound, "not_found", fmt.Sprintf("no %s %q", kind.noun, id)}
 			}
-			masked = maskKey(keys[i])
+			key = keys[i]
 			return d.SetClientKeyLabel(id, label)
 		}))
 		if err != nil {
 			c.writeChangeError(w, err)
 			return
 		}
-		respond.JSON(w, http.StatusOK, clientKeyView{ID: id, Masked: masked, Label: c.Config().ClientKeyLabels[id]})
+		respond.JSON(w, http.StatusOK, c.keyView(key))
 	})
 
 	m.Handle("DELETE "+kind.path+"/{id}", func(w http.ResponseWriter, r *http.Request) {

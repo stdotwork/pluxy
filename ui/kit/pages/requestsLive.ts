@@ -108,20 +108,24 @@ export function nearbyPage(
   return { rows, more, gap: { before, through } };
 }
 
+function forgetFinished(finished: Map<string, number>, now: number) {
+  for (const [id, at] of finished) {
+    if (at >= now - FINISHED_MEMORY_MS) break;
+    finished.delete(id);
+  }
+}
+
 export function useRunning(active: boolean): { requests: ActiveRequest[]; reload: () => Promise<boolean> } {
   const { api, unauthorized } = useKit();
   const [running, setRunning] = useState<ActiveRequest[]>([]);
   const finished = useRef(new Map<string, number>());
-  const during = useRef<ActiveRequest[]>([]);
+  const starts = useRef(new Map<string, ActiveRequest>());
   const reading = useRef<Promise<boolean>>(undefined);
   const soon = useRef<ReturnType<typeof setTimeout>>(undefined);
   const live = useRef(true);
-  const forgetFinished = () => {
-    const since = Date.now() - FINISHED_MEMORY_MS;
-    for (const [id, at] of finished.current) if (at < since) finished.current.delete(id);
-  };
   const readRunning = useCallback(async (): Promise<boolean> => {
-    during.current = [];
+    starts.current.clear();
+    forgetFinished(finished.current, Date.now());
     const control = new AbortController();
     try {
       const r = await answerWithin(api.requestsNow(control.signal), READ_MS, t("readLate"));
@@ -132,17 +136,14 @@ export function useRunning(active: boolean): { requests: ActiveRequest[]; reload
       }
       const list = r.body?.requests;
       if (problem(r) !== undefined || !Array.isArray(list)) return !isUnanswered(r);
-      forgetFinished();
       const known = new Set(list.map((x) => x.id));
-      setRunning(
-        [...list, ...during.current.filter((x) => !known.has(x.id))].filter(
-          (x) => !finished.current.has(x.id),
-        ),
-      );
+      const started = [...starts.current.values()].filter((x) => !known.has(x.id));
+      setRunning([...list, ...started].filter((x) => !finished.current.has(x.id)));
       return true;
     } catch {
       return false;
     } finally {
+      forgetFinished(finished.current, Date.now());
       control.abort();
     }
   }, [api, unauthorized]);
@@ -176,9 +177,7 @@ export function useRunning(active: boolean): { requests: ActiveRequest[]; reload
     if (soon.current !== undefined) return;
     soon.current = setTimeout(() => {
       soon.current = undefined;
-      during.current = during.current.filter((x) => !finished.current.has(x.id));
-      if (during.current.length > 0) return void load();
-      forgetFinished();
+      if (starts.current.size > 0) void load();
     }, RUNNING_SETTLE_MS);
   };
   const following = useCoreEvents(["request.started", "request.finished"], (signal: EventSignal) => {
@@ -186,7 +185,7 @@ export function useRunning(active: boolean): { requests: ActiveRequest[]; reload
     if (signal.kind === "resync") return void loadAfter();
     const started = startedRequest(signal.event);
     if (started) {
-      during.current.push(started);
+      starts.current.set(started.id, started);
       setRunning((now) => (now.some((x) => x.id === started.id) ? now : [...now, started]));
       readSoon();
       return;
@@ -194,7 +193,11 @@ export function useRunning(active: boolean): { requests: ActiveRequest[]; reload
     const { data } = signal.event;
     const id = isRecord(data) ? data.id : undefined;
     if (!isText(id)) return;
-    finished.current.set(id, Date.now());
+    starts.current.delete(id);
+    const at = Date.now();
+    if (!reading.current) forgetFinished(finished.current, at);
+    finished.current.delete(id);
+    finished.current.set(id, at);
     setRunning((now) => (now.some((x) => x.id === id) ? now.filter((x) => x.id !== id) : now));
   });
   const waiting = running.some((x) => !x.replying);

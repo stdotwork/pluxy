@@ -117,6 +117,7 @@ export function FilterMenu<K extends string>(props: {
   choices: FilterChoice<K>[];
   onPick: (filter: K, value: string) => void;
   only?: K;
+  dialogLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<K | undefined>(props.only);
@@ -261,7 +262,7 @@ export function FilterMenu<K extends string>(props: {
           class="filter-panel b-glass"
           data-part="filter-panel"
           role="dialog"
-          aria-label={t("filterRequests")}
+          aria-label={props.dialogLabel ?? t("filterRequests")}
           popover="manual"
           data-side={at?.side}
           data-placed={at ? "" : undefined}

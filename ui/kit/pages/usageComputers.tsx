@@ -78,6 +78,7 @@ export function ComputerFilter(props: {
   return (
     <FilterMenu
       only="device"
+      dialogLabel={t("filter")}
       choices={[{ filter: "device", kind: t("filter"), icon: "computer", options, value: "" }]}
       onPick={(_, id) => props.onPick(id)}
     />

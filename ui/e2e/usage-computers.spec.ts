@@ -37,9 +37,10 @@ test("Refresh restores This computer after Usage could not read the local ID", a
   await page.setViewportSize({ width: 320, height: 800 });
   await goTo(page, "Usage");
   const filter = page.getByRole("button", { name: "Filter by computer" });
-  const here = page.getByRole("option", { name: "This computer" });
+  const menu = page.getByRole("dialog", { name: "Filter by computer" });
+  const here = menu.getByRole("option", { name: "This computer" });
   await filter.press("Enter");
-  await expect(page.getByRole("option", { name: /Desk/ })).toBeVisible();
+  await expect(menu.getByRole("option", { name: /Desk/ })).toBeVisible();
   await expect(here).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(filter).toBeFocused();

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, jest, test } from "bun:test";
 import type { ComponentChildren } from "preact";
 import { act } from "preact/test-utils";
 import { api } from "../kit/api";
@@ -26,6 +26,7 @@ afterEach(() => {
     else Reflect.deleteProperty(globalThis, name);
   }
   restoreDom();
+  if (jest.isFakeTimers()) jest.useRealTimers();
 });
 
 const FOLLOWED = ["/client-keys", "/settings"];
@@ -176,24 +177,61 @@ test("a setting changed during the first read shows once the stream opens, whate
   expect(links()).toHaveLength(1);
 });
 
-test("requests that finish at once are not asked about, and one still running is", async () => {
+async function advance(ms: number) {
+  await act(async () => {
+    jest.advanceTimersByTime(ms);
+  });
+  await settle();
+}
+
+test("a quick request skips its own read and stays gone if the next read still lists it", async () => {
+  jest.useFakeTimers();
+  const started_at = new Date().toISOString();
+  const quick = { id: "quick", started_at };
+  const slow = { id: "slow", started_at };
   let reads = 0;
   const Running = () => <p>{useRunning(true).requests.map((r) => r.id)}</p>;
   const page = await mountWith(<Running />, () => {
     reads++;
-    return ok({ requests: reads > 1 ? [{ id: "slow", started_at: "2026-12-01T10:00:00Z" }] : [] });
+    return ok({ requests: reads > 1 ? [quick, slow] : [] });
   });
   const first = reads;
-  await page.hear("request.started", { id: "quick", started_at: "2026-12-01T10:00:00Z" });
-  await page.hear("request.finished", { id: "quick" });
-  await act(() => Bun.sleep(RUNNING_SETTLE_MS + 50));
-  await settle();
+  await page.hear("request.started", quick);
+  await page.hear("request.finished", { id: quick.id });
+  await advance(RUNNING_SETTLE_MS);
   expect(reads).toBe(first);
-  await page.hear("request.started", { id: "slow", started_at: "2026-12-01T10:00:00Z" });
-  await act(() => Bun.sleep(RUNNING_SETTLE_MS + 50));
-  await settle();
+  expect(page.root.textContent).toBe("");
+  await page.hear("request.started", slow);
+  await advance(RUNNING_SETTLE_MS);
   expect(reads).toBe(first + 1);
   expect(page.root.textContent).toBe("slow");
+});
+
+test("a slow running snapshot cannot restore a request that finished during the read", async () => {
+  jest.useFakeTimers();
+  const pending = Promise.withResolvers<Answer>();
+  const page = await mountWith(<RequestsPage />, (path) =>
+    path === "/requests" ? pending.promise : requestsAnswer(path),
+  );
+  expect(page.reads).toContain("/requests");
+  const started_at = new Date().toISOString();
+  await page.hear("request.finished", { id: "done" });
+  await page.hear("request.started", { id: "new", model: "new-model", started_at });
+  await advance(11_000);
+  pending.resolve(
+    ok({
+      requests: [
+        { id: "done", model: "finished-model", started_at },
+        { id: "live", model: "live-model", started_at },
+      ],
+    }),
+  );
+  await settle();
+  expect(page.root.textContent).toContain("live-model");
+  expect(page.root.textContent).toContain("new-model");
+  expect(page.root.textContent).not.toContain("finished-model");
+  await page.hear("request.finished", { id: "live" });
+  expect(page.root.textContent).not.toContain("live-model");
 });
 
 test("a request that started during an old read of what is running appears once the stream opens", async () => {

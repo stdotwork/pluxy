@@ -49,7 +49,10 @@ const t = strings("addComputer", {
   otherNetworkHow: "Connect both computers to the same Wi-Fi or router, and not to its guest network.",
   otherNetworkTailnet: "Or connect them through Tailscale, which works from anywhere:",
   codeOver: "It says the code ran out or is used up",
-  codeOverHow: "A code works once, and only until it ends.",
+  codeOverHow: {
+    one: "This code expires {time} or when one computer joins, whichever comes first.",
+    other: "This code expires {time} or when {count} computers have joined, whichever comes first.",
+  },
   newCode: "Make another code",
   withoutCode: "Link without a join code",
   asksHere: "It then asks here, and you approve it.",
@@ -400,7 +403,7 @@ function Command(props: {
           <summary>{t("noPluxy")}</summary>
           <p>{t("noPluxyHow")}</p>
         </details>
-        <Trouble address={address} os={props.os} renew={props.renew} busy={props.busy} />
+        <Trouble code={code} address={address} os={props.os} renew={props.renew} busy={props.busy} />
         {one && props.asking && address.kind !== "closed" && (
           <WithoutCode address={address} reload={props.reload} />
         )}
@@ -438,7 +441,13 @@ function Firewall(props: { os?: string; port: number }) {
   );
 }
 
-function Trouble(props: { address: LinkAddress; os?: string; renew: () => Promise<void>; busy: boolean }) {
+function Trouble(props: {
+  code: JoinCode;
+  address: LinkAddress;
+  os?: string;
+  renew: () => Promise<void>;
+  busy: boolean;
+}) {
   const listed = props.address.kind === "listed" ? props.address.addresses : [];
   const local = listed.find((a) => a.kind === "home");
   const port = Number(local && new URL(local.url).port) || 7589;
@@ -468,7 +477,11 @@ function Trouble(props: { address: LinkAddress; os?: string; renew: () => Promis
       )}
       <section>
         <h3>{t("codeOver")}</h3>
-        <p>{t("codeOverHow")}</p>
+        <p>
+          {rich(t("codeOverHow", { count: props.code.computers }), {
+            time: <Time value={props.code.expires_at} />,
+          })}
+        </p>
         <Button size="small" busy={props.busy} onClick={() => props.renew()}>
           {t("newCode")}
         </Button>

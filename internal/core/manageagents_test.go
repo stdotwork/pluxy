@@ -100,6 +100,41 @@ func TestManagementShowAccountAndFilters(t *testing.T) {
 	}
 }
 
+func TestRenamingAKeyPreservesAllowPause(t *testing.T) {
+	setTestHome(t)
+	for _, tc := range []struct {
+		name string
+		path string
+		body string
+		want bool
+	}{
+		{"allowed", "/agent-keys", `{"label":"old","allow_pause":true}`, true},
+		{"ordinary", "/agent-keys", `{"label":"old"}`, false},
+		{"quota", "/quota-keys", `{"label":"old"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := startCoreWith(t, managementTestConfig)
+			key := sendKey(t, c, http.MethodPost, tc.path, tc.body, http.StatusCreated)
+			if key.AllowPause != tc.want {
+				t.Fatalf("POST allow_pause = %t, want %t", key.AllowPause, tc.want)
+			}
+			renamed := sendKey(t, c, http.MethodPatch, tc.path+"/"+key.ID, `{"label":"new"}`, http.StatusOK)
+			list := keysOf(t, c, tc.path)
+			if len(list) != 1 {
+				t.Fatalf("GET returned %d keys, want 1", len(list))
+			}
+			for method, got := range map[string]management.ClientKey{"PATCH": renamed, "GET": list[0]} {
+				if got.ID != key.ID || got.Masked != key.Masked || got.Label != "new" {
+					t.Errorf("%s did not return the same key labelled new", method)
+				}
+				if got.AllowPause != tc.want {
+					t.Errorf("%s allow_pause = %t, want %t", method, got.AllowPause, tc.want)
+				}
+			}
+		})
+	}
+}
+
 func TestUsageNamesClientKeys(t *testing.T) {
 	c, h := startCoreWithAccount(t)
 	var keys management.ClientKeysReply

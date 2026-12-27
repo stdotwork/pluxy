@@ -297,7 +297,8 @@ function ServedModels(props: {
   pools: PoolMembers | undefined;
   accountName: (id: string) => string;
 }) {
-  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<string>();
+  const query = filter ?? "";
   const groups = groupModels(props.models, props.pools);
   const shown = groups
     .map((g) => ({
@@ -308,9 +309,9 @@ function ServedModels(props: {
   const asked = query.trim();
   return (
     <div class="models-served">
-      {props.models.length >= FILTER_FROM && (
+      {(props.models.length >= FILTER_FROM || filter !== undefined) && (
         <div class="models-filter">
-          <Search label={t("filter")} value={query} onInput={setQuery} />
+          <Search label={t("filter")} value={query} onInput={setFilter} />
         </div>
       )}
       {shown.map((g) => {
