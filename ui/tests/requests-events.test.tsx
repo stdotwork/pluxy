@@ -208,7 +208,7 @@ test("Nearby keeps the original request when more than a page arrived during a d
   await page.hear("ready");
   const loadGap = async () => {
     await act(async () => {
-      button(page.root, "Load missing requests").dispatchEvent(new Event("click"));
+      button(page.root, "Show missing requests").dispatchEvent(new Event("click"));
     });
     await settle();
   };
@@ -221,7 +221,7 @@ test("Nearby keeps the original request when more than a page arrived during a d
   await page.hear("ready");
   rows.length = 50;
   await loadGap();
-  expect(page.root.textContent).not.toContain("Load missing requests");
+  expect(page.root.textContent).not.toContain("Show missing requests");
   expect(page.root.textContent).not.toContain("Original");
   expect(page.root.textContent).toContain("model-110");
   rows.length = 0;
