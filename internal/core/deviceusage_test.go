@@ -270,12 +270,18 @@ func TestTheUsageNamesTheToolsOfALinkedComputer(t *testing.T) {
 func TestADevicesFailureDetailReachesItsHomeCleaned(t *testing.T) {
 	devices := `{"devices":[{"id":"` + laptopID + `","name":"laptop","token_sha256":"00","match":"amber-otter-maple","linked_at":"2026-12-09T00:00:00Z"}]}`
 	c := startCoreIn(t, t.TempDir(), map[string]string{devicesFile: devices})
+	sub := c.Events().Subscribe([]string{management.EventDevicesChanged}, "")
+	defer sub.Close()
 	now := time.Now().UTC().Truncate(time.Second)
 	retry := now.Add(time.Hour)
 	sent := sharedUsage{Timestamp: now, Model: "m", Failed: true, Status: 429, ErrorCode: "rate_limit",
 		Error: "slow down\n" + strings.Repeat("x", 400), RetryAt: &retry}
 	if n, err := c.takeDeviceUsage(laptopID, "laptop", []json.RawMessage{sharedRecord(t, sent)}); err != nil || n != 1 {
 		t.Fatalf("takeDeviceUsage = %d, %v", n, err)
+	}
+	change, _ := awaitEvent[map[string]any](t, sub, management.EventDevicesChanged)
+	if len(change) != 1 || change["usage"] != true {
+		t.Fatalf("devices.changed = %v, want only the usage flag", change)
 	}
 	var events management.UsageEventsReply
 	r := manageCall(t, c.Management(), http.MethodGet, "/usage/events?device="+laptopID, "")

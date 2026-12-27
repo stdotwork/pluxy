@@ -40,6 +40,10 @@ type Event = protocol.Event
 
 type PiecesChanged = protocol.PiecesChanged
 
+type DevicesChanged struct {
+	Usage bool `json:"usage,omitempty"`
+}
+
 type ClientChanged struct {
 	ID               string `json:"id"`
 	Name             string `json:"name"`

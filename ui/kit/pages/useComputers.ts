@@ -69,15 +69,18 @@ export function useTrafficRead() {
   });
   const counting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(counting.current), []);
+  const countSoon = () => {
+    counting.current ??= setTimeout(() => {
+      counting.current = undefined;
+      state.reload();
+    }, COUNT_AFTER_MS);
+  };
   const followed = useCoreEvents([COMPUTERS_RUNNING], (signal) => {
     if (signal.kind === "resync") return state.reload();
     const change = signal.event.data;
     if (!isRunning(change)) return;
     setChanges((all) => new Map(all).set(change.computer, { at: Date.now(), change }));
-    counting.current ??= setTimeout(() => {
-      counting.current = undefined;
-      state.reload();
-    }, COUNT_AFTER_MS);
+    countSoon();
   });
   usePoll(state.reload, followed ? TRAFFIC_MS : TRAFFIC_POLL_MS, !state.loading);
   const traffic =
@@ -85,7 +88,7 @@ export function useTrafficRead() {
     [...changes.values()]
       .filter((c) => c.at >= countedAt.current)
       .reduce((traffic, c) => withRunning(traffic, c.change), state.data);
-  return { traffic, staleAt: state.phase === "failed" ? state.at : undefined };
+  return { traffic, staleAt: state.phase === "failed" ? state.at : undefined, countSoon };
 }
 
 export function useRunningElsewhere(): RunningRequest[] {

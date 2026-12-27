@@ -310,7 +310,7 @@ data: {"id":7,"type":"package.changed","at":"2026-12-01T10:00:02.5Z","data":{"id
 | `ext.<package>.<event>` | A package sent [an event of its own](protocol.md#host-calls) |
 | `pieces.changed` | The pieces in the listed `slots` changed |
 | `client.changed` | A coding tool was connected or disconnected, its agent tools changed, an update of its settings was made or offered, or an edit of its settings file changed whether it uses pluxy |
-| `device.asked`, `devices.changed` | On a home: a device asked to link, or what `GET /devices` shows changed |
+| `device.asked`, `devices.changed` | A device asked to link or the home's `GET /devices` reply changed. When the home saves usage from a device, it sends `devices.changed` with `usage: true`. One event can cover several requests. |
 | `computers.running` | The requests running on this core, or on one of its devices, changed. Holds them whole |
 | `link.changed` | On a device: what `GET /link` shows changed |
 

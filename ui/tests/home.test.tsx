@@ -1300,6 +1300,51 @@ describe("the page", () => {
     expect(requestRows(page.root).map(([text]) => text?.startsWith("haiku"))).toEqual([true, false]);
   });
 
+  test("a device reporting usage refreshes Today, Latest requests and Computers together", async () => {
+    jest.useFakeTimers();
+    try {
+      const round = { ...good, usage: summary(4, 1), events: eventsOf(request(4)) };
+      const page = await mount([round]);
+      const calls = (path: string) => page.calls.filter((c) => c.startsWith(`GET /${path}`)).length;
+      const advance = async (ms: number) => {
+        await act(async () => {
+          jest.advanceTimersByTime(ms);
+        });
+        await settle();
+      };
+      await page.emit({ type: "ready" });
+      const traffic = calls("devices/traffic");
+      await page.emit({ type: "devices.changed", data: {} });
+      await advance(COUNTS_AFTER_MS);
+      expect(calls("usage?")).toBe(2);
+      expect(calls("usage/events")).toBe(1);
+      round.usage = summary(7, 2);
+      round.events = eventsOf(request(7, { device: desk.id, device_name: desk.name }));
+      for (let i = 0; i < 5; i++) await page.emit({ type: "devices.changed", data: { usage: true } });
+      await advance(2_000);
+      expect(figure(page.root, "requests")?.[0]).toBe("7");
+      expect(figure(page.root, "failed")?.[0]).toBe("2");
+      expect(requestRows(page.root)[0]?.[1]).toBe("#/requests?trace=r7");
+      expect(calls("devices/traffic")).toBe(traffic + 1);
+      expect(calls("usage?")).toBe(4);
+      expect(calls("usage/events")).toBe(2);
+      expect(calls("status")).toBe(1);
+      await page.emit({ type: "request.finished", data: request(8) });
+      await page.emit({ type: "devices.changed", data: { usage: true } });
+      round.usage = summary(9, 2);
+      round.events = eventsOf(request(9, { device: desk.id, device_name: desk.name }), request(8));
+      await advance(2_000);
+      expect(calls("usage?")).toBe(4);
+      await advance(COUNTS_AFTER_MS);
+      expect(calls("usage?")).toBe(6);
+      expect(calls("usage/events")).toBe(3);
+      expect(figure(page.root, "requests")?.[0]).toBe("9");
+      expect(requestRows(page.root)[0]?.[1]).toBe("#/requests?trace=r9");
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test("a tool failing now is named above the accounts, and its next answer clears it without a reload", async () => {
     const now = (seq: number, more: Partial<UsageEvent> = {}) =>
       request(seq, { timestamp: new Date().toISOString(), ...more });
