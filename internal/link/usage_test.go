@@ -604,6 +604,87 @@ func TestARecordTheOutboxCouldNotWriteIsKeptWithTheNext(t *testing.T) {
 	}
 }
 
+func TestUsageAppendedAfterAnInterruptedWriteSurvivesAnotherRestart(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		cut  int64
+		want []string
+	}{
+		{"complete", 0, records(1, 3)},
+		{"missing newline", 1, records(1, 3)},
+		{"torn record", 2, []string{`{"n":1}`, `{"n":3}`}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			o := newOutbox(dir)
+			o.load(homeID)
+			o.add(record(1))
+			o.add(record(2))
+			info, err := os.Stat(o.records)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Truncate(o.records, info.Size()-tc.cut); err != nil {
+				t.Fatal(err)
+			}
+
+			o = newOutbox(dir)
+			o.load(homeID)
+			o.add(record(3))
+			o = newOutbox(dir)
+			o.load(homeID)
+			m, ok := o.batch()
+			var got []string
+			for _, r := range m.Records {
+				got = append(got, string(r))
+			}
+			if !ok || m.Seq != 1 || !slices.Equal(got, tc.want) {
+				t.Fatalf("after two restarts got %v from %d, want %v from 1", got, m.Seq, tc.want)
+			}
+		})
+	}
+}
+
+func TestAnAcknowledgementCannotEraseUsageTheDeviceCouldNotRead(t *testing.T) {
+	dir := t.TempDir()
+	o := newOutbox(dir)
+	o.load(homeID)
+	o.add(record(1))
+	if _, ok := o.batch(); !ok {
+		t.Fatal("nothing was sent")
+	}
+	o.add(record(2))
+	saved := o.records + ".saved"
+	if err := os.Rename(o.records, saved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(o.records, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	o = newOutbox(dir)
+	o.load(homeID)
+	o.online()
+	o.add(record(3))
+	if err := os.Remove(o.records); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(saved, o.records); err != nil {
+		t.Fatal(err)
+	}
+	o.ack(1)
+	if n := countUsageLines(t, o.records); n != 2 {
+		t.Fatalf("the acknowledgement left %d records on disk, want both until the device can read them", n)
+	}
+
+	o.online()
+	o.ack(1)
+	o = newOutbox(dir)
+	o.load(homeID)
+	if m, ok := o.batch(); !ok || m.Seq != 2 || len(m.Records) != 2 || string(m.Records[0]) != `{"n":2}` || string(m.Records[1]) != `{"n":3}` {
+		t.Fatalf("after recovery got %s from %d, want records 2 and 3 from 2", m.Records, m.Seq)
+	}
+}
+
 func TestADamagedLineInTheOutboxDoesNotMakeAnotherCountTwice(t *testing.T) {
 	dir := t.TempDir()
 	o := newOutbox(dir)

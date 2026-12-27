@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"log"
 	"os"
@@ -61,6 +62,7 @@ type outbox struct {
 
 	mu       sync.Mutex
 	home     string
+	unread   bool
 	acked    uint64
 	sent     uint64
 	last     uint64
@@ -81,6 +83,7 @@ func newOutbox(dir string) *outbox {
 func (o *outbox) load(home string) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	o.unread = false
 	o.home, o.acked, o.sent, o.last, o.queue, o.lines, o.inFlight, o.torn = home, 0, 0, 0, nil, 0, 0, false
 	p, found, err := o.pos.load()
 	if err != nil {
@@ -93,24 +96,53 @@ func (o *outbox) load(home string) {
 		o.removeFiles()
 		found, p = false, usagePosition{}
 	}
-	o.acked, o.sent, o.last = p.Acked, p.Sent, p.Acked
-	defer func() { o.last = max(o.last, o.sent) }()
+	o.acked, o.sent = p.Acked, p.Sent
 	if !found {
 		o.savePosition()
 	}
-	f, err := private.Open(o.records)
-	if errors.Is(err, fs.ErrNotExist) {
+	o.restore()
+}
+
+func (o *outbox) restore() {
+	pending := o.queue
+	o.queue, o.last, o.lines = nil, o.acked, 0
+	unterminated, err := o.readRecords()
+	if err != nil {
+		log.Printf("error: link: %s cannot be read, so usage stays on this device until it reconnects and can read the file: %v", o.records, err)
+		o.unread, o.queue = true, pending
 		return
 	}
+	o.unread = false
+	o.last = max(o.last, o.sent)
+	for _, q := range pending {
+		o.enqueue(q.Record)
+	}
+	if len(pending) > 0 || o.lines > len(o.queue) {
+		o.rewrite()
+	} else if unterminated {
+		if err := appendLine(o.records, []byte{'\n'}); err != nil {
+			log.Printf("error: link: finishing the last usage record in %s: %v", o.records, err)
+			o.torn = true
+		}
+	}
+}
+
+func (o *outbox) readRecords() (unterminated bool, err error) {
+	f, err := private.Open(o.records)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
 	if err != nil {
-		log.Printf("error: link: %s cannot be read, so the usage records in it are not sent to your home: %v", o.records, err)
-		return
+		return false, err
 	}
 	defer f.Close()
 	trimmed := 0
 	r := bufio.NewReaderSize(f, 64<<10)
 	for {
 		line, err := r.ReadBytes('\n')
+		if err != nil && err != io.EOF {
+			return false, err
+		}
 		if t := bytes.TrimSpace(line); len(t) > 0 {
 			o.lines++
 			var q queuedUsage
@@ -123,7 +155,8 @@ func (o *outbox) load(home string) {
 				}
 			}
 		}
-		if err != nil {
+		if err == io.EOF {
+			unterminated = len(line) > 0
 			break
 		}
 	}
@@ -134,9 +167,7 @@ func (o *outbox) load(home string) {
 	if trimmed > 0 {
 		log.Printf("link: %d usage records waiting for your home are more than the %d a device keeps for it; the oldest %d are not sent, and stay in this device's usage", len(o.queue)+trimmed, o.most, trimmed)
 	}
-	if o.lines > len(o.queue) {
-		o.rewrite()
-	}
+	return unterminated, nil
 }
 
 func (o *outbox) compact() {
@@ -151,6 +182,20 @@ func (o *outbox) savePosition() {
 	}
 }
 
+func (o *outbox) enqueue(record json.RawMessage) queuedUsage {
+	o.last++
+	q := queuedUsage{Seq: o.last, Record: record}
+	o.queue = append(o.queue, q)
+	if len(o.queue) > o.most {
+		if !o.dropping {
+			log.Printf("link: more than %d usage records wait for your home; the oldest are not sent to it, and stay in this device's usage", o.most)
+		}
+		o.dropping = true
+		o.queue = o.queue[len(o.queue)-o.most:]
+	}
+	return q
+}
+
 func (o *outbox) add(build func() json.RawMessage) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -161,15 +206,9 @@ func (o *outbox) add(build func() json.RawMessage) {
 	if len(record) == 0 || len(record) > maxUsageBytes {
 		return
 	}
-	o.last++
-	q := queuedUsage{Seq: o.last, Record: record}
-	o.queue = append(o.queue, q)
-	if len(o.queue) > o.most {
-		if !o.dropping {
-			log.Printf("link: more than %d usage records wait for your home; the oldest are not sent to it, and stay in this device's usage", o.most)
-		}
-		o.dropping = true
-		o.queue = o.queue[len(o.queue)-o.most:]
+	q := o.enqueue(record)
+	if o.unread {
+		return
 	}
 	if o.torn {
 		o.rewrite()
@@ -194,6 +233,9 @@ func (o *outbox) poke() {
 
 func (o *outbox) online() {
 	o.mu.Lock()
+	if o.unread {
+		o.restore()
+	}
 	o.inFlight, o.awaiting = 0, true
 	o.mu.Unlock()
 	o.poke()
@@ -202,7 +244,7 @@ func (o *outbox) online() {
 func (o *outbox) batch() (usageMessage, bool) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.home == "" || o.awaiting || len(o.queue) == 0 || (o.inFlight != 0 && o.now().Sub(o.sentAt) < usageResend) {
+	if o.home == "" || o.unread || o.awaiting || len(o.queue) == 0 || (o.inFlight != 0 && o.now().Sub(o.sentAt) < usageResend) {
 		return usageMessage{}, false
 	}
 	m := usageMessage{Type: msgUsage, Seq: o.queue[0].Seq}
@@ -225,7 +267,7 @@ func (o *outbox) batch() (usageMessage, bool) {
 func (o *outbox) ack(seq uint64) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.home == "" {
+	if o.home == "" || o.unread {
 		return
 	}
 	o.inFlight, o.awaiting = 0, false
@@ -270,6 +312,8 @@ func (o *outbox) rewrite() {
 	if len(o.queue) == 0 {
 		if err := os.Remove(o.records); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			log.Printf("error: link: removing %s: %v", o.records, err)
+			o.torn = true
+			return
 		}
 		o.lines, o.torn = 0, false
 		return
@@ -296,7 +340,7 @@ func (o *outbox) rewrite() {
 func (o *outbox) leave() {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if o.home != "" {
+	if o.home != "" && !o.unread {
 		o.queue = slices.DeleteFunc(o.queue, func(q queuedUsage) bool { return q.Seq <= o.sent })
 		o.acked = o.sent
 		if len(o.queue) == 0 {
@@ -306,6 +350,7 @@ func (o *outbox) leave() {
 			o.rewrite()
 		}
 	}
+	o.unread = false
 	o.home, o.acked, o.sent, o.last, o.queue, o.lines, o.inFlight, o.dropping, o.torn = "", 0, 0, 0, nil, 0, 0, false, false
 }
 
