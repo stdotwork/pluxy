@@ -72,6 +72,7 @@ const daysBack = (at: Date, days: number) => {
 };
 
 export interface UsageSpan {
+  asOf: Date;
   unit: "hour" | "day";
   since: Date;
   until?: Date;
@@ -90,6 +91,7 @@ export function spanOf(view: Pick<UsageView, "range" | "day">, now = new Date())
     const starts: Date[] = [];
     for (let at = since.getTime(); at < until.getTime(); at += HOUR_MS) starts.push(new Date(at));
     return {
+      asOf: now,
       unit: "hour",
       since,
       until: today ? undefined : until,
@@ -102,6 +104,7 @@ export function spanOf(view: Pick<UsageView, "range" | "day">, now = new Date())
   const back = COMPARED_BACK[view.range];
   const first = midnight(now, 1 - days);
   return {
+    asOf: now,
     unit: "day",
     since: ceilHour(first),
     starts: Array.from({ length: days }, (_, i) => midnight(first, i)),

@@ -1068,7 +1068,16 @@ export function RequestsPage() {
       {(recordOff || !shown?.rows.length) && nearbyHeader}
       {!nearby && !recordOff && (
         <Kept
-          by={[visit, p, accounts.data, keys.data, summary.data, here, !!shown && shown.rows.length === 0]}
+          by={[
+            visit,
+            p,
+            accounts.data,
+            keys.data,
+            summary.data,
+            here,
+            span,
+            !!shown && shown.rows.length === 0,
+          ]}
         >
           {() => (
             <div class="activity-toolbar">

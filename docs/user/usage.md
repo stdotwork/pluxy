@@ -28,12 +28,16 @@ In the panel, **Usage** answers who used what, when and what it cost:
   limits likely to run out first at the top. Each estimate uses the account’s recent pace across
   all tools, even when you filter by tool. Select a limit to see its history in Accounts.
 - Select a day or part of its column to open Requests for the same time range.
-- Select a cell in **When you work** to open Requests for that local hour of the week.
+- Select a cell in **When you work** to open Requests for that hour of the week.
 
 Usage groups requests into whole UTC hours. Where those hours start partway through a local hour,
 the panel shows when daily totals start. For example, in Kolkata a day runs from 00:30 to 00:30
-the next day. A request at 00:15 counts toward the previous day. **When you work** shows approximate
-local hours in these time zones. Requests checks each timestamp, so its count can differ.
+the next day. A request at 00:15 counts toward the previous day. In **When you work**, selecting
+Saturday 00:30–01:30 opens that same interval each Saturday. If the clocks change during the period
+and UTC hours start partway through a local hour, the chart marks the times as approximate.
+For example, selecting a cell marked “About 00:00–01:00” opens 00:00–01:00 local time.
+Counts can differ for requests still being saved. Requests only shows individual requests
+that pluxy recorded and still keeps.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/usage-dark.webp">
