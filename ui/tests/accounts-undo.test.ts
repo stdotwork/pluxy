@@ -96,7 +96,7 @@ test("an account turned on again or removed since is left alone, and Undo says s
   await s.undo();
   expect(s.world.sent).toEqual(["c on"]);
   expect(said(s.toasts.list)).toEqual([
-    ["note", "Turned 1 account back on", "2 were changed or removed since."],
+    ["note", "Turned 1 account back on", "Skipped 2 accounts that changed or whose pauses ended."],
   ]);
 });
 
@@ -105,7 +105,9 @@ test("when every account changed since, Undo changes nothing and says so", async
   s.world.accounts = [];
   await s.undo();
   expect(s.world.sent).toEqual([]);
-  expect(said(s.toasts.list)).toEqual([["note", "Nothing left to undo", "1 was changed or removed since."]]);
+  expect(said(s.toasts.list)).toEqual([
+    ["note", "Nothing left to undo", "Skipped 1 account that changed or whose pause ended."],
+  ]);
 });
 
 test("an Undo that fails for some accounts is offered again for those alone", async () => {
@@ -135,4 +137,13 @@ test("an Undo that cannot read the accounts changes nothing and is offered again
 test("without a read of the accounts before the action, there is no Undo to get wrong", () => {
   const turned = turnedBy({ kind: "failed", error: "down" }, { off: true, accounts: [account("a")] });
   expect(turned.accounts).toEqual([]);
+});
+
+test("Undo leaves a more recent pause in place", async () => {
+  const a = account("a");
+  const s = await turnedOff(["a"], [a]);
+  a.disabled_until = new Date(Date.now() + 60_000).toISOString();
+  await s.undo();
+  expect(s.world.sent).toEqual([]);
+  expect(off(s.world.accounts)).toEqual(["a"]);
 });

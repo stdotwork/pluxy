@@ -67,6 +67,45 @@ test("Undo after Turn on turns off only what was off", async ({ page }) => {
   expect(await turnedOff()).toEqual(["claude-team"]);
 });
 
+test("Undo restores each pause as it stood at Turn on, except those that have ended", async ({ page }) => {
+  await picking(page);
+  for (const name of ["Team seat", "Work", "Home", "Main"]) await pick(page, name).check();
+  const now = Date.now();
+  const until = new Date(now + 3_600_000).toISOString().replace("Z", "123456Z");
+  const pause = async (id: string, deadline: string) =>
+    core.mgmt("PATCH", `/accounts/${id}`, { disabled: true, disabled_until: deadline });
+  expect((await pause("work-max", until)).status).toBe(200);
+  expect((await pause("home-max", new Date(now + 60_000).toISOString())).status).toBe(200);
+  await action(page, "Turn on").click();
+  await expect(notice(page, "Turned on 3 accounts")).toBeVisible();
+  expect(await turnedOff()).toEqual([]);
+  await page.clock.setFixedTime(new Date(now + 120_000));
+  await undo(page).click();
+  await expect(undo(page)).toHaveCount(0);
+  await expect(notices(page)).toContainText("back off");
+  expect(await turnedOff()).toEqual(["claude-team", "work-max"]);
+  const restored = (await core.mgmt<{ accounts: Account[] }>("GET", "/accounts")).body.accounts;
+  expect(restored.find((a) => a.id === "work-max")?.disabled_until).toBe(until);
+  expect(restored.find((a) => a.id === "claude-team")?.disabled_until).toBeUndefined();
+});
+
+test("Turn on in the row offers Undo for the remaining pause", async ({ page }) => {
+  const until = Date.now() + 3_600_000;
+  await core.mgmt("PATCH", "/accounts/work-max", {
+    disabled: true,
+    disabled_until: new Date(until).toISOString(),
+  });
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Accounts");
+  await page.getByRole("button", { name: "Turn on: Work" }).press("Enter");
+  await expect(notice(page, "Turned on Work")).toBeVisible();
+  await undo(page).click();
+  await expect(notice(page, "Turned 1 account back off")).toBeVisible();
+  const work = await core.mgmt<{ account: Account }>("GET", "/accounts/work-max");
+  expect(Date.parse(work.body.account.disabled_until ?? "")).toBe(until);
+});
+
 test("an account someone else turned off before the action stays off after Undo", async ({ page }) => {
   await picking(page);
   await pick(page, "Work").check();

@@ -140,7 +140,6 @@ export function PanelActions(props: { account: Account; name: string; actions: R
   const items = itemsOf(a, actions, true);
   return (
     <span class="ap-actions">
-      <QuotaButton {...props} />
       {actions.test && (
         <Button size="small" icon="zap" onClick={() => actions.test?.(a)}>
           {t("itemTest")}

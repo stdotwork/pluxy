@@ -23,8 +23,8 @@ const t = strings("accounts.undo", {
   backItself: "On again by itself {when}.",
   nothing: "Nothing left to undo",
   changedSince: {
-    one: "{count} was changed or removed since.",
-    other: "{count} were changed or removed since.",
+    one: "Skipped {count} account that changed or whose pause ended.",
+    other: "Skipped {count} accounts that changed or whose pauses ended.",
   },
   readLate: "pluxy did not answer in time.",
 });
@@ -58,10 +58,12 @@ export interface Turned {
 }
 
 export function turnedBy(before: Snapshot, done: Turned): Turned {
-  const other = new Set(
-    before.kind === "read" ? before.accounts.filter((a) => !!a.disabled !== done.off).map((a) => a.id) : [],
-  );
-  return { ...done, accounts: done.accounts.filter((a) => other.has(a.id)) };
+  const changed = new Set(done.accounts.map((a) => a.id));
+  const accounts =
+    before.kind === "read"
+      ? before.accounts.filter((a) => changed.has(a.id) && !!a.disabled !== done.off)
+      : [];
+  return { ...done, accounts };
 }
 
 export type PutBack =
@@ -73,19 +75,28 @@ export async function putBack(from: Api, turned: Turned): Promise<PutBack> {
   if (now.kind === "unauthorized") return now;
   if (now.kind === "failed")
     return { kind: "done", back: 0, since: 0, left: turned, error: { why: now.error } };
-  const still = new Set(now.accounts.filter((a) => !!a.disabled === turned.off).map((a) => a.id));
+  const still = new Set(
+    now.accounts
+      .filter(
+        (a) =>
+          !!a.disabled === turned.off &&
+          (a.disabled_until ? Date.parse(a.disabled_until) : undefined) === turned.until?.getTime(),
+      )
+      .map((a) => a.id),
+  );
   const failed: Account[] = [];
   let since = 0;
   let back = 0;
   let error: { account: Account; why: string } | undefined;
   for (const account of turned.accounts) {
-    if (!still.has(account.id)) {
+    const until = turned.off ? undefined : account.disabled_until;
+    if (!still.has(account.id) || (until !== undefined && !(Date.parse(until) > Date.now()))) {
       since++;
       continue;
     }
     let why: string | undefined;
     try {
-      const reply = await from.setDisabled(account.id, !turned.off);
+      const reply = await from.setDisabled(account.id, !turned.off, until);
       if (reply.status === 401) return { kind: "unauthorized" };
       if (reply.status === 404) {
         since++;
@@ -101,7 +112,7 @@ export async function putBack(from: Api, turned: Turned): Promise<PutBack> {
       error ??= { account, why };
     }
   }
-  return { kind: "done", back, since, left: { off: turned.off, accounts: failed }, error };
+  return { kind: "done", back, since, left: { ...turned, accounts: failed }, error };
 }
 
 export interface UndoDeps {

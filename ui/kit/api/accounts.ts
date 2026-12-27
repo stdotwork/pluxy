@@ -183,10 +183,10 @@ export const accountsApi = (host: Host) => ({
   accounts: () => host.call<{ accounts: Account[] }>("GET", "/accounts"),
   changeAccountRouting: (id: string, change: { priority?: number; weight?: number | null }) =>
     host.call<{ account: Account }>("PATCH", `/accounts/${one(id)}`, change),
-  setDisabled: (id: string, disabled: boolean, until?: Date) =>
+  setDisabled: (id: string, disabled: boolean, until?: Date | string) =>
     host.call<{ account: Account }>("PATCH", `/accounts/${one(id)}`, {
       disabled,
-      ...(until && { disabled_until: until.toISOString() }),
+      ...(until && { disabled_until: until instanceof Date ? until.toISOString() : until }),
     }),
   setAccount: (id: string, change: AccountChange) =>
     host.call<{ account: Account }>("PATCH", `/accounts/${one(id)}`, change),

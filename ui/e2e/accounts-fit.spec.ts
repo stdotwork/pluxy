@@ -43,6 +43,19 @@ for (const width of [1440, 1280, 1024, 768, 600, 390, 320])
     expect(await overflow(page)).toBe(0);
   });
 
+test("the quota sort stays readable next to Test shown on a small phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await openPanel(page, core);
+  await signIn(page, core);
+  await goTo(page, "Accounts");
+  await page.getByRole("searchbox", { name: "Find an account" }).fill("Claude");
+  const sort = page.getByRole("combobox", { name: "Sort", exact: true });
+  await sort.click();
+  await page.getByRole("option", { name: "Oldest quota first" }).click();
+  await expect(page.getByRole("button", { name: "Test shown" })).toBeVisible();
+  expect(await isCut(sort.locator(".b-select-value"))).toBe(false);
+});
+
 for (const list of ["table", "cards"] as const)
   test(`a long plan is cut short before it hides the account's name or state, in ${list}`, async ({
     page,
