@@ -4,7 +4,6 @@ import { useEffect, useId, useLayoutEffect, useRef } from "preact/hooks";
 export function ConfigDialog(props: { title: string; close: () => void; children: ComponentChildren }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
-  // Escape must reach this dialog before the surrounding Settings panel can handle it.
   useLayoutEffect(() => {
     const dialog = ref.current;
     const opener = document.activeElement;

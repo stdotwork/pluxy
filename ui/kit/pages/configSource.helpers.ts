@@ -16,7 +16,6 @@ const escapePattern = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$
 
 export function findMatches(text: string, query: string): number[] {
   if (!query) return [];
-  // Lowercasing the file can expand characters such as İ and shift every later offset.
   const pattern = new RegExp(escapePattern(query), "giu");
   return Array.from(text.matchAll(pattern), (match) => match.index);
 }

@@ -96,7 +96,6 @@ export function ConfigPage() {
     }
     if (r.status === 422 || r.error?.code === "invalid_config") {
       const error = fileError(r.error?.message ?? "");
-      // The loaded document anchors both the leave guard and the version checked on save.
       if (file.phase === "ready" && dirtyRef.current)
         setFile({ ...file, blocked: t("draftBroken", { error }) });
       else setFile({ phase: "broken", error });
@@ -105,7 +104,6 @@ export function ConfigPage() {
     if (how === "refresh" && doc && textRef.current !== asked) return r.body?.hash === doc.hash;
     if (r.status >= 200 && r.status < 300 && r.body) {
       if (how === "keepEdits" && file.phase === "ready" && dirtyRef.current) {
-        // Retrying must never rebase a draft onto a file changed during repair.
         if (file.blocked)
           setFile({ ...file, blocked: r.body.hash === file.doc.hash ? undefined : t("conflict") });
         return true;
