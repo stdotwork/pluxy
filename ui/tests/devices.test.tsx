@@ -165,6 +165,7 @@ function world(opts: {
   accounts?: Account[];
   linkError?: { status: number; code: string; message: string };
   homeAnswers?: Promise<void>;
+  linkOffline?: boolean;
   olderCodes?: boolean;
   codeError?: { status: number; code: string; message: string };
   homeTold?: boolean;
@@ -300,6 +301,7 @@ function world(opts: {
       }
       if (method === "POST" && path === "/link") {
         if (opts.homeAnswers) await opts.homeAnswers;
+        if (opts.linkOffline) return reply<T>(0);
         if (answer.linkError) {
           const e = answer.linkError;
           return { status: e.status, error: { code: e.code, message: e.message } } as Reply<T>;
@@ -1325,6 +1327,20 @@ test("linking to a home asks with the address and name, then shows the phrase wh
   await w.click(button(m.root, "Cancel request"));
   expect(w.calls.some((c) => c.method === "DELETE" && c.path === "/link")).toBe(true);
   expect(m.text()).toContain("This pluxy was unlinked from server");
+});
+
+test("losing the connection while linking keeps the form and the code for a retry", async () => {
+  const w = world({ devices: standalone(), linkOffline: true });
+  const m = await w.mount();
+  await w.click(button(m.root, "Link to your home"));
+  const form = first(m.root, "form");
+  await w.type(first(form, "input"), JOIN);
+  await w.submit(form);
+  expect(posts(w, "/link")).toEqual([{ address: JOIN }]);
+  expect(m.text()).toContain("cannot reach pluxy");
+  expect(m.text()).not.toContain("Linking…");
+  expect(button(m.root, "Cancel").disabled).toBe(false);
+  expect(first(first(m.root, "form"), "input").value).toBe(JOIN);
 });
 
 test("a join code links at once, also when the whole command is pasted", async () => {
@@ -2785,6 +2801,19 @@ test("a late new home conflict cannot restore the question after an edit, even i
   expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
 });
 
+test("a switch question cannot unlink a different home connected elsewhere", async () => {
+  const { w, m } = await tryNewHome();
+  expect(m.text()).toContain("Switch to your new home");
+  w.state.link = {
+    ...linked,
+    connection: "offline",
+    home: { ...server, core_id: "f".repeat(32), name: "studio" },
+  };
+  await w.emit("link.changed");
+  expect(m.text()).toContain("Cannot reach studio");
+  expect(m.text()).not.toContain("Switch to your new home");
+});
+
 test("switching to a new home waits for a successful unlink before trying the code again", async () => {
   const { w, m } = await tryNewHome();
   w.answer.linkError = undefined;
@@ -2793,6 +2822,7 @@ test("switching to a new home waits for a successful unlink before trying the co
   expect(w.calls.filter((c) => c.method === "DELETE" && c.path === "/link")).toHaveLength(1);
   expect(posts(w, "/link")).toHaveLength(1);
   expect(w.state.link.state).toBe("linked");
+  expect(m.text()).toContain("cannot reach pluxy");
   w.answer.unlinkOffline = false;
   await w.click(button(m.root, "Switch to your new home"));
   expect(posts(w, "/link")).toEqual([{ address: JOIN }, { address: JOIN }]);

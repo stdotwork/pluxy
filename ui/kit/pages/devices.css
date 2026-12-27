@@ -795,6 +795,11 @@
     color: var(--px-tone-info-text);
   }
 
+  .link-request .dpane-main {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
   .link-request-title {
     overflow-wrap: anywhere;
   }
