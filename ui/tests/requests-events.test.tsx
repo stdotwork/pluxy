@@ -275,6 +275,7 @@ async function linkedRequests(online = true) {
     </RefreshFrame>,
     (path) => {
       if (path === state.failed) return unavailable;
+      if (path === "/link") return ok({ core_id: "c".repeat(32), state: "none", name: "server" });
       if (path === "/requests") return ok({ requests: [local] });
       if (path === "/devices")
         return ok({ linking: { open: false }, devices: state.devices, requests: [], accounts: [] });
@@ -298,6 +299,46 @@ async function linkedRequests(online = true) {
   expect(text()).toContain("local-model");
   return { ...page, text, state, desk, remote };
 }
+
+test("Requests offers this computer and follows linked computers before their first request", async () => {
+  const page = await linkedRequests();
+  await page.click("Computer");
+  const choices = () =>
+    all(page.root, "div")
+      .filter((el) => el.attributes.some((a) => a.name === "role" && a.value === "option"))
+      .map((el) => el.textContent);
+  expect(choices()).toEqual(["This computer", "desk"]);
+  page.state.devices = [{ ...page.desk, name: "studio" }];
+  await page.hear("devices.changed");
+  expect(choices()).toEqual(["This computer", "studio"]);
+});
+
+test("Requests keeps a former computer selectable with its name hidden", async () => {
+  const id = "d".repeat(32);
+  const link = Promise.withResolvers<Answer>();
+  const page = await mountWith(
+    <RequestsPage />,
+    (path) => {
+      if (path === "/link") return link.promise;
+      if (path.startsWith("/usage?"))
+        return ok({
+          enabled: true,
+          models: [],
+          series: [],
+          devices: [{ name: id, label: "Old laptop", total_requests: 5 }],
+        });
+      return requestsAnswer(path);
+    },
+    true,
+  );
+  await page.click("Computer");
+  expect(page.root.textContent).toContain("O***p");
+  expect(page.root.textContent).not.toContain("Old laptop");
+  expect(page.root.textContent).not.toContain(id);
+  link.resolve(ok({ core_id: "c".repeat(32), state: "none", name: "server" }));
+  await settle();
+  expect(page.root.textContent).toContain("This computer");
+});
 
 test("Requests discovers a computer coming online without a live event stream", async () => {
   const page = await linkedRequests(false);

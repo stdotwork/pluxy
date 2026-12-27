@@ -53,7 +53,7 @@ import {
 } from "./activity";
 import { FilterChip, type FilterChoice, FilterMenu, type FilterOption } from "./activityChips";
 import { RecordOff, recordOffReason } from "./activityParts";
-import { groupNames, shownNames } from "./computers";
+import { activityComputerNames, shownNames } from "./computers";
 import { causesOf, RequestCauses } from "./requestCauses";
 import { RequestPane } from "./requestPane";
 import type { Run } from "./requestRuns";
@@ -280,7 +280,8 @@ export function RequestsPage() {
     wanted && shown?.rows.find((e) => (answer?.seq ? e.seq === answer.seq : isWanted(e, wanted)));
   const open = opened?.seq;
   const local = opened && !onAnotherComputer(opened);
-  const here = useLocalComputer((!!filters.device && !linked.has(filters.device)) || (!!local && !nearby));
+  const deviceNames = activityComputerNames(currentDevices, summary.data?.devices, p);
+  const here = useLocalComputer(deviceNames.size > 0 || !!filters.device || (!!local && !nearby));
   const computer = local ? here : opened?.device;
   const gone = answer !== undefined && answer.seq === undefined;
   const seek = opened || gone ? "" : want;
@@ -777,11 +778,10 @@ export function RequestsPage() {
       };
     })
     .sort((a, b) => a.label.localeCompare(b.label));
-  const deviceNames = groupNames(summary.data?.devices, p);
-  const deviceOptions = (summary.data?.devices ?? [])
-    .map((d) => ({ value: d.name, label: deviceNames.get(d.name) ?? d.name }))
-    .sort((a, b) => a.label.localeCompare(b.label));
-  if (here && filters.device === here) deviceOptions.unshift({ value: here, label: restName("device") });
+  const deviceOptions = Array.from(deviceNames, ([value, label]) => ({ value, label }))
+    .filter((d) => d.value !== here)
+    .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+  if (here) deviceOptions.unshift({ value: here, label: restName("device") });
   const counted = (options: FilterOption[], groups: UsageGroup[] | undefined, idsOf = (id: string) => [id]) =>
     options.map((o) => {
       const ids = idsOf(o.value);
@@ -808,11 +808,15 @@ export function RequestsPage() {
   const valueFor = (filter: Picked) =>
     filter === "account" ? accountValue(filters.account, accountList) : filters[filter];
   const offered: FilterChoice<Picked>[] = selects
-    .filter((s) => s.options.length >= 2 || filters[s.filter] !== "")
+    .filter(
+      (s) =>
+        filters[s.filter] !== "" || (s.filter === "device" ? deviceNames.size > 0 : s.options.length >= 2),
+    )
     .map((s) => {
       const value = valueFor(s.filter);
       const known = s.options.some((o) => o.value === value);
-      const options = value && !known ? [...s.options, { value, label: value }] : s.options;
+      const label = s.filter === "device" ? p.id(value) : value;
+      const options = value && !known ? [...s.options, { value, label }] : s.options;
       return { ...s, options, value };
     });
   const applied = offered.filter((s) => s.value !== "");
@@ -913,10 +917,7 @@ export function RequestsPage() {
       <Button icon="arrowLeft" size="small" onClick={backToOriginal}>
         {t("original")}
       </Button>
-      <span>
-        {linked.get(filters.device) ??
-          (filters.device === here ? restName("device") : deviceNames.get(filters.device))}
-      </span>
+      <span>{filters.device === here ? restName("device") : deviceNames.get(filters.device)}</span>
       <span>{t("around", { time: formatTime(nearby.at, "moment") })}</span>
     </div>
   );
@@ -1158,6 +1159,7 @@ export function RequestsPage() {
             accounts.data,
             keys.data,
             summary.data,
+            currentDevices,
             here,
             span,
             !!shown && shown.rows.length === 0,

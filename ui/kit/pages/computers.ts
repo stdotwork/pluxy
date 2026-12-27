@@ -130,11 +130,18 @@ export function shownNames(
   );
 }
 
-export const groupNames = (groups: readonly UsageGroup[] | undefined, p: Privacy): Map<string, string> =>
-  shownNames(
-    (groups ?? []).map((g) => ({ id: g.name, name: g.label || g.name })),
+export function activityComputerNames(
+  devices: readonly Device[] | undefined,
+  groups: readonly UsageGroup[] | undefined,
+  p: Privacy,
+) {
+  const names = new Map(groups?.map((g) => [g.name, g.label || g.name]));
+  for (const d of devices ?? []) names.set(d.id, d.name);
+  return shownNames(
+    [...names].map(([id, name]) => ({ id, name })),
     p,
   );
+}
 
 type Unshown = Omit<Computer, "shown">;
 
