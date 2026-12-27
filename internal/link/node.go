@@ -864,7 +864,6 @@ func (n *Node) run(ctx context.Context, l *homeLink) {
 		}
 		var gone *goneError
 		if errors.As(err, &gone) {
-			_ = n.drop(l, management.LinkEnded{Why: management.EndedUnlinkedByHome, Message: gone.why, MovedTo: gone.movedTo})
 			return
 		}
 		if online {
@@ -915,11 +914,26 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 		n.cancelSearch = cancel
 	}
 	n.mu.Unlock()
-	s := n.search(dial, l.HomeID, n.waysHome(l))
+	online, err := n.tryHome(dial, l)
+	var gone *goneError
+	if errors.As(err, &gone) {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		if cause := context.Cause(dial); cause != nil {
+			return false, cause
+		}
+		_ = n.dropLocked(l, management.LinkEnded{Why: management.EndedUnlinkedByHome, Message: gone.why, MovedTo: gone.movedTo})
+	}
+	return online, err
+}
+
+func (n *Node) tryHome(ctx context.Context, l *homeLink) (bool, error) {
+	s := n.search(ctx, l.HomeID, n.waysHome(l))
 	defer s.stop()
 	for r := s.next(); r != nil; r = s.next() {
-		ws, hello, err := n.greet(dial, l, r)
+		ws, hello, err := n.greet(ctx, l, r)
 		if gone := (*goneError)(nil); errors.As(err, &gone) {
+			r.close()
 			return false, err
 		}
 		if err != nil {
@@ -928,7 +942,7 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 			continue
 		}
 		s.stop()
-		if err := n.finishSearch(dial, l, s.errs); err != nil {
+		if err := n.finishSearch(ctx, l, s.errs); err != nil {
 			_ = ws.CloseNow()
 			return false, err
 		}
@@ -937,7 +951,7 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 	for address, err := range s.errs {
 		s.errs[address] = connectError(err)
 	}
-	if err := n.finishSearch(dial, l, s.errs); err != nil {
+	if err := n.finishSearch(ctx, l, s.errs); err != nil {
 		return false, err
 	}
 	return false, s.failed(n.lastAddress(l))
