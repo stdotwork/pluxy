@@ -439,6 +439,32 @@ test("light or dark, plan badges, density and layout follow core, so a second wi
   expect(second.choices).toEqual(themes.choices);
 });
 
+test("choices made while reading appearance survive in this window and on core", async () => {
+  const s = setup();
+  Object.assign(s.core.appearance, { saved: true, mode: "dark", layout: { list: "table" } });
+  const started = Promise.withResolvers<void>();
+  const read = Promise.withResolvers<void>();
+  const call = s.host.call;
+  s.host.call = async (method, path, body) => {
+    if (method === "GET" && path === "/appearance") {
+      started.resolve();
+      await read.promise;
+    }
+    return call(method, path, body);
+  };
+  const themes = s.state();
+  themes.connect();
+  await started.promise;
+  themes.set({ appearance: "light" });
+  themes.setLayout("list", "cards");
+  read.resolve();
+  await until(() => s.core.patches.length === 2);
+  expect(s.core.appearance.mode).toBe("light");
+  expect(s.core.appearance.layout).toEqual({ list: "cards" });
+  expect(themes.choices.appearance).toBe("light");
+  expect(themes.choices.layout).toEqual({ list: "cards" });
+});
+
 test("a change is sent to core, and CSS stays in this window", async () => {
   const s = setup();
   const themes = s.state();

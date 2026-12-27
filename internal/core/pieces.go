@@ -479,6 +479,7 @@ func (pc *pieceCache) read(ctx context.Context, k pieceKey, ttl time.Duration, a
 	if a.data != nil {
 		e.good, e.goodAt = a.data, a.at
 	}
+	pc.evictLocked()
 	close(done)
 	return e.result()
 }

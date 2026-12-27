@@ -744,11 +744,12 @@ func (c *Core) connectClientLocked(ctx context.Context, id string, client manage
 	if err := c.setup.saveRecord(id, next); err != nil {
 		return management.ClientConnection{}, err
 	}
-	undo := func() {
-		_ = c.setup.saveRecord(id, rec)
+	undo := func(cause error) error {
+		restoreErr := c.setup.saveRecord(id, rec)
 		if made {
 			c.removeClientKey(keyID, true)
 		}
+		return connectionFailure(client.Name, cause, restoreErr)
 	}
 	if made {
 		label := cmp.Or(req.label, client.Name)
@@ -766,23 +767,21 @@ func (c *Core) connectClientLocked(ctx context.Context, id string, client manage
 	input["targets"] = p.Targets
 	input["base_url"] = baseURL
 	if err := c.mayConnect(ctx, prog, req, p.Targets, input, key); err != nil {
-		undo()
-		return management.ClientConnection{}, err
+		return management.ClientConnection{}, undo(err)
 	}
 	if req.renew != nil {
 		input["renewal"] = renewalRenew
 		next.At = rec.At
 		next.Update = &toolUpdateRecord{At: time.Now().UTC(), Summary: req.renew.summary, Changes: req.renew.changes, More: req.renew.more, Seen: req.renew.asked}
 		if err := c.setup.saveRecord(id, next); err != nil {
-			return management.ClientConnection{}, err
+			return management.ClientConnection{}, undo(err)
 		}
 	}
 	out, err := callTool(ctx, prog, "apply", input, map[string]string{"key": key})
 	keep = err == nil || !knownRefusal(err)
 	if err != nil {
 		if knownRefusal(err) {
-			undo()
-			return management.ClientConnection{}, fileError(err)
+			return management.ClientConnection{}, undo(fileError(err))
 		}
 		c.showClientNow(context.WithoutCancel(ctx), id, home, coreAddress(listen, tlsEnable))
 		var te *host.AppToolError
@@ -840,6 +839,23 @@ func (c *Core) recordedKey(rec *toolRecord) string {
 		return keys[i]
 	}
 	return ""
+}
+
+func connectionFailure(tool string, cause, restoreErr error) error {
+	if restoreErr == nil {
+		return cause
+	}
+	reason := "the connection failed"
+	if errors.Is(cause, errPlanChanged) {
+		reason = errPlanChanged.msg
+	}
+	msg := reason + ". pluxy could not restore the previous connection record for " + tool
+	combined := errors.Join(cause, restoreErr)
+	var edit *editError
+	if errors.As(cause, &edit) {
+		combined = errors.Join(&editError{edit.status, edit.code, msg}, combined)
+	}
+	return &scrubbedError{msg, combined}
 }
 
 func (c *Core) mayConnect(ctx context.Context, prog *host.AppTool, req connectRequest, targets []toolTarget, input map[string]any, key string) error {

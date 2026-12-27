@@ -140,7 +140,7 @@ func TestAnAppearanceThatCannotBeSavedIsRefusedAndNamed(t *testing.T) {
 	patch := func(body string) *httptest.ResponseRecorder {
 		return manageCall(t, h, http.MethodPatch, "/appearance", body)
 	}
-	if rec := patch(`{"mode":"dark","layout":{"list":"cards"}}`); rec.Code != http.StatusOK {
+	if rec := patch(`{"theme":"pluxy/paper","mode":"dark","layout":{"list":"cards"}}`); rec.Code != http.StatusOK {
 		t.Fatalf("PATCH /appearance = %d (%s)", rec.Code, rec.Body)
 	}
 	state := StateDir(c.opts.ConfigPath)
@@ -151,8 +151,11 @@ func TestAnAppearanceThatCannotBeSavedIsRefusedAndNamed(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(file, "in-the-way"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if rec := patch(`{"mode":"light","layout":{"list":null}}`); rec.Code != http.StatusInternalServerError {
+	if rec := patch(`{"theme":"pluxy/terminal","mode":"light","layout":{"list":null}}`); rec.Code != http.StatusInternalServerError {
 		t.Errorf("a change that could not be saved = %d (%s), want 500", rec.Code, rec.Body)
+	}
+	if b, err := os.ReadFile(filepath.Join(state, "themes", themeCurrentFile)); err != nil || strings.TrimSpace(string(b)) != "pluxy/paper" {
+		t.Errorf("saved theme after failed change = %q, %v, want pluxy/paper", b, err)
 	}
 	if a := c.appearance.view(""); a.Mode != "dark" || a.Layout["list"] != "cards" {
 		t.Errorf("a change that could not be saved is shown: %+v", a)
