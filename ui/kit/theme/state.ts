@@ -257,7 +257,7 @@ export class ThemeState {
   private async readAppearance(): Promise<void> {
     if (this.unsent > 0) return;
     const r = await this.api.appearance();
-    if (!ok(r) || !r.body) return;
+    if (this.unsent > 0 || !ok(r) || !r.body) return;
     if (!r.body.saved) {
       const mine = this.choices;
       if (mine.appearance !== "system" || mine.density || mine.plans || Object.keys(mine.layout).length > 0)
