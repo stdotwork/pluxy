@@ -692,7 +692,9 @@ func openAppendFile(dir, name string) (*os.File, *os.Root, error) {
 	if errors.Is(err, fs.ErrExist) {
 		f, err = root.OpenFile(name, os.O_RDWR|os.O_APPEND, 0)
 		if err == nil && runtime.GOOS != "windows" {
-			err = f.Chmod(private.FileMode)
+			if err = f.Chmod(private.FileMode); err != nil {
+				f.Close()
+			}
 		}
 	}
 	if err != nil {
