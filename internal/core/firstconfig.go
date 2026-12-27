@@ -43,7 +43,7 @@ func WriteFirstConfigOn(path, host string, port int, pagesListen string) (FirstC
 	if port < -1 || port > 65535 {
 		return FirstConfig{}, fmt.Errorf("port %d is not a port", port)
 	}
-	if port, err = pickPort(port, DefaultPort); err != nil {
+	if port, err = pickPort("127.0.0.1", port, DefaultPort); err != nil {
 		return FirstConfig{}, fmt.Errorf("finding a free port: %w", err)
 	}
 	listen := net.JoinHostPort(host, strconv.Itoa(port))
@@ -81,58 +81,43 @@ func WriteFirstConfigOn(path, host string, port int, pagesListen string) (FirstC
 	return FirstConfig{Path: abs, Listen: listen, ManagementKey: key}, nil
 }
 
-const preferredTries = 64
+const (
+	preferredTries = 64
+	pickFrom       = 20000
+	pickTo         = 32768
+	pickTries      = 64
+)
 
-func pickPort(port, preferred int) (int, error) {
+func pickPort(host string, port, preferred int) (int, error) {
+	if port > 0 {
+		return port, nil
+	}
 	if port == -1 {
 		for offset := range preferredTries {
 			p := preferred + offset
 			if p > 65535 {
 				break
 			}
-			if portFree(p) {
-				return p, nil
+			if chosen, err := probePort(host, p); err == nil {
+				return chosen, nil
 			}
 		}
-		port = 0
 	}
-	if port == 0 {
-		return freePort()
-	}
-	return port, nil
-}
-
-func portFree(port int) bool {
-	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
-	if err != nil {
-		return false
-	}
-	ln.Close()
-	return true
-}
-
-const (
-	pickFrom  = 20000
-	pickTo    = 32768
-	pickTries = 64
-)
-
-func freePort() (int, error) {
 	lo, hi := ephemeralPorts()
-	return freePortOutside(lo, hi)
+	return freePortOutside(host, lo, hi)
 }
 
-func freePortOutside(lo, hi int) (int, error) {
+func freePortOutside(host string, lo, hi int) (int, error) {
 	for range pickTries {
 		p := pickFrom + mrand.IntN(pickTo-pickFrom)
 		if p >= lo && p <= hi {
 			continue
 		}
-		if portFree(p) {
-			return p, nil
+		if chosen, err := probePort(host, p); err == nil {
+			return chosen, nil
 		}
 	}
-	return anyFreePort()
+	return probePort(host, 0)
 }
 
 func ephemeralPorts() (lo, hi int) {
@@ -147,13 +132,12 @@ func ephemeralPorts() (lo, hi int) {
 	return 49152, 65535
 }
 
-func anyFreePort() (int, error) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+func probePort(host string, port int) (int, error) {
+	ln, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 	if err != nil {
 		return 0, err
 	}
-	defer ln.Close()
-	return ln.Addr().(*net.TCPAddr).Port, nil
+	return ln.Addr().(*net.TCPAddr).Port, ln.Close()
 }
 
 type ConfigError struct{ Err error }

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
-	"math/rand/v2"
 	"net"
 	"os"
 	"path/filepath"
@@ -153,7 +152,7 @@ func (r *Repair) leaveTakenPort(b []byte, path string) error {
 	if !PortInUse(err) {
 		return nil
 	}
-	free, err := repairPort(host, n+1)
+	free, err := pickPort(host, -1, n+1)
 	if err != nil {
 		return fmt.Errorf("finding a free port: %w", err)
 	}
@@ -177,30 +176,4 @@ func (r *Repair) leaveTakenPort(b []byte, path string) error {
 	}
 	r.ListenFrom, r.Listen = r.Listen, to
 	return nil
-}
-
-func repairPort(host string, first int) (int, error) {
-	try := func(port int) (int, error) {
-		ln, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
-		if err != nil {
-			return 0, err
-		}
-		return ln.Addr().(*net.TCPAddr).Port, ln.Close()
-	}
-	for p := first; p < first+preferredTries && p <= 65535; p++ {
-		if port, err := try(p); err == nil {
-			return port, nil
-		}
-	}
-	lo, hi := ephemeralPorts()
-	for range pickTries {
-		p := pickFrom + rand.IntN(pickTo-pickFrom)
-		if p >= lo && p <= hi {
-			continue
-		}
-		if port, err := try(p); err == nil {
-			return port, nil
-		}
-	}
-	return try(0)
 }

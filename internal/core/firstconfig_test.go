@@ -62,23 +62,23 @@ func TestPickPortFallsBackWhenTaken(t *testing.T) {
 		t.Fatal(err)
 	}
 	taken := held.Addr().(*net.TCPAddr).Port
-	nextFree := taken < 65535 && portFree(taken+1)
-	got, err := pickPort(-1, taken)
+	_, nextErr := probePort("127.0.0.1", taken+1)
+	got, err := pickPort("127.0.0.1", -1, taken)
 	held.Close()
 	if err != nil || got == taken || got <= 0 {
 		t.Errorf("preferred port %d held: picked %d, %v; want another free port", taken, got, err)
 	}
-	if nextFree && got != taken+1 {
+	if nextErr == nil && got != taken+1 {
 		t.Errorf("preferred port %d held with %d free: picked %d, want %d", taken, taken+1, got, taken+1)
 	}
-	free, err := freePort()
+	free, err := pickPort("127.0.0.1", -1, 65536)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, err := pickPort(-1, free); err != nil || got != free {
+	if got, err := pickPort("127.0.0.1", -1, free); err != nil || got != free {
 		t.Errorf("preferred port %d free: picked %d, %v; want it", free, got, err)
 	}
-	if got, err := pickPort(18556, free); err != nil || got != 18556 {
+	if got, err := pickPort("127.0.0.1", 18556, free); err != nil || got != 18556 {
 		t.Errorf("a chosen port: picked %d, %v; want 18556", got, err)
 	}
 }
@@ -86,23 +86,26 @@ func TestPickPortFallsBackWhenTaken(t *testing.T) {
 func TestFreePortIsOutsideTheRangeTheSystemHandsOut(t *testing.T) {
 	lo, hi := ephemeralPorts()
 	for range 20 {
-		p, err := freePort()
+		p, err := pickPort("127.0.0.1", 0, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if p >= lo && p <= hi || p < pickFrom || p >= pickTo {
 			t.Fatalf("free port %d: want one from %d to %d outside the system's %d to %d", p, pickFrom, pickTo-1, lo, hi)
 		}
-		if !portFree(p) {
+		if _, err := probePort("127.0.0.1", p); err != nil {
 			t.Fatalf("free port %d is taken", p)
 		}
 	}
 }
 
 func TestFreePortFallsBackToAnyPortWhenTheRangeCoversItsChoices(t *testing.T) {
-	p, err := freePortOutside(1, 65535)
-	if err != nil || p <= 0 || !portFree(p) {
+	p, err := freePortOutside("127.0.0.1", 1, 65535)
+	if err != nil || p <= 0 {
 		t.Fatalf("freePortOutside(1, 65535) = %d, %v; want a free port the system picked", p, err)
+	}
+	if _, err := probePort("127.0.0.1", p); err != nil {
+		t.Fatal(err)
 	}
 }
 
