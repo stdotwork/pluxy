@@ -25,6 +25,8 @@ type plan struct {
 	Rollback bool     `json:"rollback,omitempty"`
 }
 
+var rename = private.Rename
+
 func move(dir, from, to string) error {
 	rf, err := filepath.Rel(dir, from)
 	if err != nil {
@@ -39,7 +41,7 @@ func move(dir, from, to string) error {
 		return err
 	}
 	defer root.Close()
-	return private.Rename(root, rf, rt)
+	return rename(root, rf, rt)
 }
 
 func exists(p string) bool {
@@ -159,6 +161,25 @@ func (s *stage) release() {
 	}
 }
 
+type BackupError struct {
+	Version string
+	Err     error
+}
+
+func (e *BackupError) Error() string {
+	return fmt.Sprintf("pluxy %s is installed, but saving the previous version failed: %v. The next update or rollback will retry this step", e.Version, e.Err)
+}
+
+func (e *BackupError) Unwrap() error { return e.Err }
+
+func (s *stage) finish(dir, version string) error {
+	if err := savePrevious(dir, s.dir); err != nil {
+		s.kept = true
+		return &BackupError{Version: version, Err: err}
+	}
+	return nil
+}
+
 func writePlan(st string, p plan) error {
 	body, err := json.Marshal(p)
 	if err != nil {
@@ -217,7 +238,7 @@ func (c *Client) Install(ctx context.Context, in *Install, r *Release) error {
 		}
 		return errors.Join(err, clearPending(in.Dir))
 	}
-	return finish(in.Dir, st)
+	return s.finish(in.Dir, r.Version)
 }
 
 func checkProgram(ctx context.Context, program, want string) error {
@@ -278,10 +299,7 @@ func Rollback(ctx context.Context, in *Install) (string, error) {
 		}
 		return putBack(err)
 	}
-	if err := finish(in.Dir, st); err != nil {
-		return "", err
-	}
-	return version, clearPending(in.Dir)
+	return version, errors.Join(s.finish(in.Dir, version), clearPending(in.Dir))
 }
 
 var ErrNoPrevious = errors.New("no earlier version is kept to go back to")
@@ -358,7 +376,7 @@ func undo(dir, st string, p plan) error {
 	return errors.Join(errs...)
 }
 
-func finish(dir, st string) error {
+func savePrevious(dir, st string) error {
 	oldDir, prev := filepath.Join(st, "old"), filepath.Join(dir, PreviousName)
 	if exists(oldDir) {
 		if exists(prev) {
@@ -414,7 +432,7 @@ func recoverStage(dir, st string) error {
 	}
 	newDir := filepath.Join(st, "new")
 	if !exists(filepath.Join(newDir, p.Program)) {
-		if err := finish(dir, st); err != nil {
+		if err := savePrevious(dir, st); err != nil {
 			return err
 		}
 		discard(st, lock)

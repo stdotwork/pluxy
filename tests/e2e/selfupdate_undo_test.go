@@ -59,32 +59,43 @@ func init() {
 
 func (s *releaseSite) buildExitsAfterStart(t *testing.T) {
 	t.Helper()
-	dir := filepath.Join(s.dir, exitsAfterStart)
-	src := filepath.Join(dir, "exits.go")
+	s.buildWithBlockedPrevious(t, exitsAfterStart, exitsAfterStartSource)
+}
+
+func (s *releaseSite) buildWithBlockedPrevious(t *testing.T, version, extra string) {
+	t.Helper()
+	dir := filepath.Join(s.dir, version)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(src, []byte(exitsAfterStartSource), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	pkg, err := filepath.Abs("../../cmd/pluxy")
 	if err != nil {
 		t.Fatal(err)
 	}
-	overlay, _ := json.Marshal(map[string]any{"Replace": map[string]string{filepath.Join(pkg, "zz_exits_after_start.go"): src}})
+	replace := map[string]string{
+		filepath.Join(pkg, "../../internal/selfupdate/zz_block_previous.go"): "testdata/block_previous.go",
+	}
+	if extra != "" {
+		src := filepath.Join(dir, "exits.go")
+		if err := os.WriteFile(src, []byte(extra), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		replace[filepath.Join(pkg, "zz_exits_after_start.go")] = src
+	}
+	overlay, _ := json.Marshal(map[string]any{"Replace": replace})
 	if err := os.WriteFile(filepath.Join(dir, "overlay.json"), overlay, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	_, public, _ := strings.Cut(strings.TrimSpace(s.key.Public), "\n")
 	out := filepath.Join(dir, "pluxy")
-	ldflags := "-X github.com/stdotwork/pluxy/internal/buildinfo.Version=" + exitsAfterStart +
+	ldflags := "-X github.com/stdotwork/pluxy/internal/buildinfo.Version=" + version +
 		" -X github.com/stdotwork/pluxy/internal/selfupdate.Site=" + s.URL + "/o/pluxy" +
 		" -X github.com/stdotwork/pluxy/internal/selfupdate.ReleaseKey=" + public
 	if b, err := exec.Command("go", "build", "-buildvcs=false", "-overlay", filepath.Join(dir, "overlay.json"), "-ldflags", ldflags, "-o", out, "../../cmd/pluxy").CombinedOutput(); err != nil {
-		t.Fatalf("building pluxy %s: %v\n%s", exitsAfterStart, err, b)
+		t.Fatalf("building pluxy %s: %v\n%s", version, err, b)
 	}
 	s.mu.Lock()
-	s.builds[exitsAfterStart] = out
+	s.builds[version] = out
 	s.mu.Unlock()
 }
 
@@ -220,7 +231,13 @@ func TestSelfUpdateToAVersionThatExitsAfterItStartsGoesBackOnTheNextStart(t *tes
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	again := startInstalledCore(t, env, in.link, config)
+	again := startInstalledCore(t, append(env, "PLUXY_TEST_BLOCK_PREVIOUS=1"), in.link, config)
+	if !again.logs.contains("blocked saving previous") {
+		t.Fatal("the restart did not report the failed move to previous/")
+	}
+	if got := again.version(t); got != "1.0.0" {
+		t.Fatalf("after the failed move to previous/ core serves %s, want the restored 1.0.0", got)
+	}
 	again.logs.waitFor(t, "warning: pluxy "+exitsAfterStart+" stopped before it had run for 1 minute after the update, so pluxy put 1.0.0 back in place and starts it")
 	answersAs(t, base, "1.0.0", time.Minute)
 	checkUndone(t, in, base, cli, <-updated)
@@ -251,5 +268,45 @@ func TestRollbackRunWithTheKeptVersionPutsItBack(t *testing.T) {
 	}
 	if got := programSays(t, filepath.Join(in.dir, "previous", "pluxy")); got != "pluxy 1.1.0" {
 		t.Errorf("previous/ holds %q after the rollback, want pluxy 1.1.0", got)
+	}
+}
+
+func TestSelfUpdateRestartsAfterSavingPreviousFails(t *testing.T) {
+	t.Parallel()
+	s := fakeReleases(t)
+	const from = "1.0.1"
+	s.buildWithBlockedPrevious(t, from, "")
+	s.publish(t, "1.1.0", s.archive(t, "1.1.0"), s.key)
+	for _, tc := range []struct{ action, to string }{
+		{"update", "1.1.0"},
+		{"rollback", "1.0.0"},
+	} {
+		t.Run(tc.action, func(t *testing.T) {
+			in := installRelease(t, s, from)
+			args := []string{"update"}
+			if tc.action == "rollback" {
+				previous := installRelease(t, s, tc.to)
+				if err := os.Rename(previous.dir, filepath.Join(in.dir, "previous")); err != nil {
+					t.Fatal(err)
+				}
+				args = append(args, "--rollback")
+			}
+			config, _ := undoConfig(t)
+			env := append(outsideContainer(), testHomeEnv(t.TempDir())...)
+			core := startInstalledCore(t, append(env, "PLUXY_TEST_BLOCK_PREVIOUS=1"), in.link, config)
+			cli := append(env, "PLUXY_URL="+core.base, "PLUXY_MANAGEMENT_KEY="+managementKey)
+			r := runInstalledCLI(t, cli, in.link, args...)
+			var v mgmt.CoreUpdate
+			core.get(t, "/update", &v)
+			if !core.logs.contains("blocked saving previous") {
+				t.Fatal("the core did not report the failed move to previous/")
+			}
+			if got := programSays(t, in.program); got != "pluxy "+tc.to || v.Version != tc.to || r.code != 0 {
+				t.Fatalf("exit %d, installed %q, serving %s, last %+v, task %+v", r.code, got, v.Version, v.Last, v.Task)
+			}
+			if v.Task != nil || v.Last == nil || v.Last.Action != tc.action || v.Last.From != from || v.Last.To != tc.to || v.Previous != from {
+				t.Fatalf("after %s, task %+v, last %+v, previous %q", tc.action, v.Task, v.Last, v.Previous)
+			}
+		})
 	}
 }

@@ -110,6 +110,52 @@ func TestAStartThatFindsTheUpdateStillPendingPutsTheEarlierVersionBack(t *testin
 	noStages(t, in.dir)
 }
 
+func TestStartReportsWhetherRollbackReplacedTheProgramOnError(t *testing.T) {
+	for _, tc := range []struct {
+		name, blocked, want string
+	}{
+		{"replacing the program", progName, "1.1.0"},
+		{"saving the previous version", PreviousName, "1.0.0"},
+		{"clearing the pending update", PendingName, "1.0.0"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := installedUpdate(t)
+			if trial, _, err := Start(t.Context(), in.link, "1.1.0"); err != nil || trial == nil {
+				t.Fatalf("the first start: %v, %v", trial, err)
+			}
+			realRename := rename
+			t.Cleanup(func() { rename = realRename })
+			rename = func(root *os.Root, from, to string) error {
+				if to == tc.blocked {
+					rename = realRename
+					return os.ErrPermission
+				}
+				if to == PreviousName && tc.blocked == PendingName {
+					if err := root.Remove(PendingName); err != nil {
+						t.Fatal(err)
+					}
+					writeTree(t, in.dir, map[string]string{PendingName + "/block": "keep"})
+				}
+				return realRename(root, from, to)
+			}
+			trial, undone, err := Start(t.Context(), in.link, "1.1.0")
+			if trial != nil || err == nil {
+				t.Fatalf("the second start: trial %v, error %v", trial, err)
+			}
+			if got := runs(t, in.link); got != tc.want {
+				t.Fatalf("the link runs %s, want %s", got, tc.want)
+			}
+			if tc.want == "1.1.0" {
+				if undone != nil {
+					t.Errorf("reported a rollback despite the failed swap: %+v", undone)
+				}
+			} else if undone == nil || undone.From != "1.1.0" || undone.To != tc.want || undone.At.IsZero() {
+				t.Errorf("rollback missing after the swap: %+v, %v", undone, err)
+			}
+		})
+	}
+}
+
 func TestAStartThatEndsWhenAskedTriesTheNewVersionAgain(t *testing.T) {
 	in := installedUpdate(t)
 	ctx := context.Background()
