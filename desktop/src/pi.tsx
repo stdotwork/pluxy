@@ -3,7 +3,6 @@ import { SettingRow } from "../../ui/kit/parts/settingRow";
 import { strings } from "../../ui/kit/strings";
 import { Button, ConfirmButton, Notice, PageHead } from "../../ui/kit/ui";
 import type { AgentPage } from "./addonItems";
-import { Backups } from "./backups";
 import {
   DefaultModel,
   FileChoice,
@@ -232,17 +231,6 @@ export function PiPage() {
                 />
               )}
             </FileChoice>
-          }
-          backups={
-            s.preview && (
-              <Backups
-                pkg={PACKAGE}
-                pins={async () => s.preview?.targets}
-                disabled={!s.writable}
-                onBusy={s.setOutside}
-                onChange={s.load}
-              />
-            )
           }
         />
       )}

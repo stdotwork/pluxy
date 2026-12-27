@@ -4,7 +4,6 @@ import { SettingRow } from "../../ui/kit/parts/settingRow";
 import { strings } from "../../ui/kit/strings";
 import { Notice, PageHead, Switch, useKit } from "../../ui/kit/ui";
 import type { AgentPage } from "./addonItems";
-import { Backups } from "./backups";
 import {
   CLIENT,
   connectInput,
@@ -390,18 +389,6 @@ export function ClaudeCodePage() {
                 </>
               )}
             </FileChoice>
-          }
-          backups={
-            s.preview && (
-              <Backups
-                pkg={PACKAGE}
-                pins={async () => s.preview?.targets}
-                disabled={!s.writable}
-                onBusy={s.setOutside}
-                onChange={s.load}
-                environment={env.selection}
-              />
-            )
           }
         />
       )}

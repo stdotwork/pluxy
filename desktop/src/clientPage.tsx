@@ -27,13 +27,14 @@ import { usePrivacy } from "../../ui/kit/privacy";
 import { strings } from "../../ui/kit/strings";
 import { Button, Choices, Notice, useAction, useCoreEvents, useKit, useLoad } from "../../ui/kit/ui";
 import { LAUNCHER } from "./addonItems";
+import { Backups } from "./backups";
 import { folderWait } from "./clientHelp";
 import { type DeviceCatalog, device } from "./device";
 import { historyKey } from "./environment";
 import { type Environment, PathText, plainPath } from "./environmentBlock";
 import { type Connection, connectionGet, reply } from "./host";
 import { keptTerminal, launcherProblem, useDeviceChanged } from "./startCli";
-import { nativeReply, plainReply, useShown } from "./toolWords";
+import { cancelled, nativeReply, plainReply, useShown } from "./toolWords";
 
 const t = strings("toolPage", {
   onThisComputer: "On this computer",
@@ -158,8 +159,6 @@ export function keyFor(
 }
 
 export const keyMadeFor = (key: Secret, tool: string) => !!key.client_key && key.label === tool;
-
-export const cancelled = (e: string | undefined) => !!e && (e === "cancelled" || e.startsWith("cancelled:"));
 
 export const answeredNo = (e: string | undefined) =>
   cancelled(e) || !!e?.startsWith("native enable cancelled;");
@@ -1449,7 +1448,6 @@ export function FileKeyBackups(props: {
   start?: Start;
   program?: string;
   files: ComponentChildren;
-  backups: ComponentChildren;
 }) {
   const { s, start } = props;
   const shown = useShown();
@@ -1534,7 +1532,14 @@ export function FileKeyBackups(props: {
       {s.preview && (
         <div class="tool-backups">
           <h3>{t("backups")}</h3>
-          {props.backups}
+          <Backups
+            pkg={s.pkg}
+            pins={async () => s.preview?.targets}
+            disabled={!s.writable}
+            onBusy={s.setOutside}
+            onChange={s.load}
+            environment={s.env?.selection}
+          />
         </div>
       )}
     </details>
