@@ -30,10 +30,10 @@ type updateTrial struct {
 	ended     bool
 }
 
-func startUpdateTrial(o serveOptions) (*updateTrial, error) {
+func startUpdateTrial(o serveOptions) (trialToWatch *updateTrial, restoredProgram string) {
 	program, err := os.Executable()
 	if err != nil {
-		return nil, nil
+		return nil, ""
 	}
 	version, _, _ := buildinfo.Get()
 	trial, undone, err := selfupdate.Start(context.Background(), program, version)
@@ -42,14 +42,14 @@ func startUpdateTrial(o serveOptions) (*updateTrial, error) {
 	}
 	if undone == nil {
 		if trial == nil {
-			return nil, nil
+			return nil, ""
 		}
-		return &updateTrial{trial: trial, version: version}, nil
+		return &updateTrial{trial: trial, version: version}, ""
 	}
 	reason := fmt.Sprintf("pluxy %s stopped before it had run for %s after the update", undone.From, humanSpan(trialSettle))
 	log.Printf("warning: %s, so pluxy put %s back in place and starts it", reason, undone.To)
 	core.RecordUndone(o.configPath, *undone, reason)
-	return nil, relaunch(program, o.configPath)
+	return nil, program
 }
 
 func (u *updateTrial) serving(addr string, secure bool) {
