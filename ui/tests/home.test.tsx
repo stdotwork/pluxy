@@ -1,4 +1,14 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, jest, test } from "bun:test";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  jest,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { act } from "preact/test-utils";
 import { type Account, api } from "../kit/api";
 import type { Package } from "../kit/api/packages";
@@ -909,6 +919,37 @@ describe("the page", () => {
     expect(page.text()).not.toContain("None ready");
     expect(parts(page.root, "home-need")[0]?.textContent).toContain("lapsed");
   });
+
+  for (const [zone, first] of [
+    ["Asia/Kolkata", 30],
+    ["Asia/Kathmandu", 45],
+  ] as const) {
+    test(`the first hourly total and its request links agree in ${zone}`, async () => {
+      const previous = process.env.TZ;
+      try {
+        process.env.TZ = zone;
+        const start = new Date(2026, 11, 27, 0, first);
+        const time = formatTime(start, "clock");
+        setSystemTime(new Date(2026, 11, 27, 0, 10));
+        const early = await mount([{ ...good, usage: summary(1) }]);
+        expect(figure(early.root, "requests")).toBeUndefined();
+        expect(early.text()).toContain(`Hourly totals start at ${time}`);
+        expect(all(early.root, "a").some((a) => attr(a, "href") === "#/requests?when=today")).toBe(true);
+        await early.unmount();
+        setSystemTime(new Date(2026, 11, 27, 0, 50));
+        const later = await mount([{ ...good, usage: summary(3, 1) }]);
+        expect(later.text()).toContain(`Today from ${time}`);
+        const since = encodeURIComponent(start.toISOString());
+        expect(figure(later.root, "requests")).toEqual(["3", `#/requests?since=${since}`]);
+        expect(figure(later.root, "failed")).toEqual(["1", `#/requests?failed=1&since=${since}`]);
+        expect(later.calls.filter((c) => c.startsWith("GET /usage?"))).toHaveLength(2);
+      } finally {
+        setSystemTime();
+        if (previous === undefined) Reflect.deleteProperty(process.env, "TZ");
+        else process.env.TZ = previous;
+      }
+    });
+  }
 
   test("a slow usage summary holds back neither the accounts nor the requests", async () => {
     const usage = Promise.withResolvers<Reply<unknown>>();

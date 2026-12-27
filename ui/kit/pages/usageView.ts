@@ -61,7 +61,7 @@ export function withPick(view: UsageView, by: Picked, value?: string): UsageView
 }
 
 const HOUR_MS = 3_600_000;
-const ceilHour = (at: Date) => new Date(Math.ceil(at.getTime() / HOUR_MS) * HOUR_MS);
+export const ceilHour = (at: Date) => new Date(Math.ceil(at.getTime() / HOUR_MS) * HOUR_MS);
 const nearHour = (at: Date) => new Date(Math.round(at.getTime() / HOUR_MS) * HOUR_MS);
 const iso = (at: Date) => at.toISOString().replace(".000Z", "Z");
 const midnight = (at: Date, days = 0) => new Date(at.getFullYear(), at.getMonth(), at.getDate() + days);

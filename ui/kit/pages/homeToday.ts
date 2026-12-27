@@ -1,4 +1,5 @@
 import type { UsageBucket, UsageSplit } from "../api/usage";
+import { ceilHour } from "./usageView";
 
 const HOUR_MS = 3_600_000;
 
@@ -7,14 +8,12 @@ export interface Days {
   before: number;
 }
 
-const wholeHour = (at: Date) => Math.floor(at.getTime() / HOUR_MS) * HOUR_MS;
-
 export function daysAt(now: number): Days {
   const day = new Date(now);
   day.setHours(0, 0, 0, 0);
   const before = new Date(day);
   before.setDate(before.getDate() - 1);
-  return { today: wholeHour(day), before: wholeHour(before) };
+  return { today: ceilHour(day).getTime(), before: ceilHour(before).getTime() };
 }
 
 const sinceOf = (at: number) => new Date(at).toISOString().replace(".000Z", "Z");

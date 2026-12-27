@@ -9,13 +9,16 @@ import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { formatTime, hourRange } from "../time";
 import { Button } from "../ui";
-import { requestsHref, shortCount } from "./activity";
+import { type Filters, requestsHref, shortCount } from "./activity";
 import type { Read } from "./home.helpers";
 import { daysAt, type Measure, surgeOf, type Trend, trendOf } from "./homeToday";
 import { yesterdayCosts } from "./usageView";
 
 const t = strings("home.today", {
   title: "Today",
+  from: "Today from {time}",
+  starts: "Hourly totals start at {time}.",
+  sinceMidnight: "See requests since midnight",
   costs: "Tokens and costs",
   usage: "Usage",
   yesterdaySpend: "Yesterday’s costs",
@@ -110,7 +113,7 @@ function Hours({ requests, failed, now }: { requests: Trend; failed: Trend; now:
     return {
       key: since,
       name: hourRange(start),
-      tick: formatTime(start, "hour"),
+      tick: formatTime(start, new Date(start).getMinutes() ? "clock" : "hour"),
       values: [total - bad, bad],
       before: requests.beforeSum > 0 ? requests.before[i] : undefined,
       href: total ? requestsHref({ since, until: new Date(start + 3_600_000).toISOString() }) : undefined,
@@ -159,6 +162,17 @@ export function HomeFigures(props: {
         {t("recordOff")} <a href="#/settings/logging">{t("recordOn")}</a>
       </p>
     );
+  const start = new Date(daysAt(now).today);
+  const time = formatTime(start, "clock");
+  if (now < start.getTime())
+    return (
+      <p class="home-card home-quiet" data-part="home-today">
+        {t("starts", { time })} <a href={requestsHref({ within: "today" })}>{t("sinceMidnight")}</a>
+      </p>
+    );
+  const shifted = start.getMinutes() !== 0;
+  const title = shifted ? t("from", { time }) : t("title");
+  const range: Partial<Filters> = shifted ? { since: start.toISOString() } : { within: "today" };
   const of = (measure: Measure) => trendOf(summary.series, measure, now);
   const requests = of("requests");
   const tokens = of("tokens");
@@ -207,9 +221,9 @@ export function HomeFigures(props: {
     </div>
   );
   return (
-    <section class="home-today" data-part="home-today" aria-label={t("title")}>
+    <section class="home-today" data-part="home-today" aria-label={title}>
       <header class="home-section-head">
-        <h2 class="home-section-title">{t("title")}</h2>
+        <h2 class="home-section-title">{title}</h2>
         <span class="home-section-links">
           {perUse.beforeSum > 0 && (
             <a class="home-section-link" href={yesterdayCosts(new Date(now))}>
@@ -227,7 +241,7 @@ export function HomeFigures(props: {
           <Icon name="usage" size={14} />
           <span>
             {t("surge", { tool: surging ?? "", count: surge.requests.toLocaleString(), times: surge.times })}{" "}
-            <a href={requestsHref({ key: surge.key, within: "today" })}>{t("see")}</a>
+            <a href={requestsHref({ ...range, key: surge.key })}>{t("see")}</a>
           </span>
         </p>
       )}
@@ -238,7 +252,7 @@ export function HomeFigures(props: {
             name={t("requests")}
             value={requests.sum.toLocaleString()}
             note={change(requests)}
-            href={requestsHref({ within: "today" })}
+            href={requestsHref(range)}
           />
           <Figure
             measure="failed"
@@ -255,7 +269,7 @@ export function HomeFigures(props: {
                       ),
                     })
             }
-            href={requestsHref({ failed: true, within: "today" })}
+            href={requestsHref({ ...range, failed: true })}
           />
         </div>
         {(requests.sum > 0 || requests.beforeSum > 0) && (

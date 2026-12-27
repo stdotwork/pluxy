@@ -70,11 +70,14 @@ describe("today against yesterday", () => {
     total_tokens: 0,
   });
 
-  test("a day starts at midnight where the person is, on a whole hour core can answer from", () => {
+  test("a day starts at the first whole bucket at or after local midnight", () => {
     expect(new URLSearchParams(flowsQuery(NOW)).get("since")).toBe("2026-12-09T13:00:00Z");
     expect(new URLSearchParams(trendQuery(NOW)).get("since")).toBe("2026-12-08T13:00:00Z");
     process.env.TZ = "Asia/Kolkata";
-    expect(new URLSearchParams(flowsQuery(NOW)).get("since")).toBe("2026-12-09T18:00:00Z");
+    expect(new URLSearchParams(flowsQuery(NOW)).get("since")).toBe("2026-12-09T19:00:00Z");
+    expect(new URLSearchParams(trendQuery(NOW)).get("since")).toBe("2026-12-08T19:00:00Z");
+    const first = Date.parse("2026-12-09T19:00:00Z");
+    expect(trendOf([bucket(first - HOUR, 1), bucket(first, 3)], "requests", NOW).sum).toBe(3);
     process.env.TZ = "Australia/Sydney";
   });
 
