@@ -63,6 +63,7 @@ import {
   FOLLOW_POLL_MS,
   finishedEvent,
   matchesFilters,
+  nearbyPage,
   trimmed,
   useInView,
   useRunning,
@@ -90,6 +91,7 @@ import { useRunningElsewhere } from "./useComputers";
 const t = strings("requests", {
   save: "Save as spreadsheet",
   showOlder: "Show older",
+  fillGap: "Load missing requests",
   original: "Back to original request",
   around: "5 minutes before and after {time}",
   alone: "No other requests were recorded in these 10 minutes.",
@@ -157,6 +159,8 @@ export function endWhen(time: string, now: number = Date.now(), locale?: string)
     ? t("endToday", { time: formatTime(at, "clock", locale) })
     : clockText(at, now, locale);
 }
+
+const olderCursor = (list: List) => list.gap?.before ?? list.rows.at(-1)?.seq;
 
 const restoredList = (view: KeptView, revision: number): List | undefined =>
   view.list && { ...view.list, revision, stale: true };
@@ -380,10 +384,11 @@ export function RequestsPage() {
       const again = before?.key === key ? before : undefined;
       setOff(enabled === false);
       const newest = { rows: withNewer(rows, arrived.current ?? []), more };
+      const combined = !again ? newest : nearby ? nearbyPage(again, newest) : withOlder(newest, again);
       arrived.current = undefined;
       setList({
         key,
-        ...(again ? withOlder(newest, again) : newest),
+        ...combined,
         at: Date.now(),
         revision: turn,
         answer: answered,
@@ -420,7 +425,13 @@ export function RequestsPage() {
     setFailure(undefined);
     setOff(body.enabled === false);
     inView.measure();
-    setList((l) => (l?.key === key ? { ...l, ...caughtUp(l, body), stale: false, at: Date.now() } : l));
+    setList((l) => {
+      if (l?.key !== key) return l;
+      const next = nearby
+        ? nearbyPage(l, { rows: body.events, more: body.more }, list.rows[0]?.seq)
+        : caughtUp(l, body);
+      return { ...l, ...next, stale: false, at: Date.now() };
+    });
   };
   const following = useCoreEvents(["request.finished"], (signal) => {
     if (signal.kind === "resync") return void catchUp();
@@ -612,11 +623,11 @@ export function RequestsPage() {
 
   const showOlder = async () => {
     if (!shown) return;
-    const last = shown.rows[shown.rows.length - 1];
-    if (!last) return;
+    const before = olderCursor(shown);
+    if (!before) return;
     const mine = run.current;
     setOlder(true);
-    const r = await api.usageEventsBefore(coreFilter(), last.seq, SHOW);
+    const r = await api.usageEventsBefore(coreFilter(), before, SHOW);
     if (mine !== run.current) return;
     setOlder(false);
     if (r.status === 401) return unauthorized();
@@ -627,11 +638,13 @@ export function RequestsPage() {
     }
     setFailure(undefined);
     const body = r.body;
-    setList((l) =>
-      l?.key === key && l.rows[l.rows.length - 1]?.seq === last.seq
-        ? { ...l, rows: [...l.rows, ...body.events], more: body.more, older: true, at: Date.now() }
-        : l,
-    );
+    setList((l) => {
+      if (l?.key !== key || olderCursor(l) !== before) return l;
+      const next = l.gap
+        ? nearbyPage(l, { rows: body.events, more: body.more })
+        : { rows: [...l.rows, ...body.events], more: body.more };
+      return { ...l, ...next, older: true, at: Date.now() };
+    });
   };
 
   const save = async () => {
@@ -967,9 +980,9 @@ export function RequestsPage() {
                 <p class="req-cost-note">{t("searchLoaded", { count: shown.rows.length })}</p>
               )}
               <div class="activity-end">
-                {shown.more ? (
+                {shown.gap || shown.more ? (
                   <Button size="small" variant="ghost" onClick={showOlder} busy={older}>
-                    {t("showOlder")}
+                    {t(shown.gap ? "fillGap" : "showOlder")}
                   </Button>
                 ) : nearby && shown.rows.length === 1 && last?.seq === nearby.seq ? (
                   <p>{t("alone")}</p>
