@@ -204,7 +204,7 @@ func (o *overview) linkLines(s management.LinkStatus, width int) []line {
 	}
 	switch s.State {
 	case management.LinkLinked:
-		head := toned(strong, "This computer uses the accounts of "+home)
+		head := toned(strong, "Linked to "+home)
 		since := ""
 		if s.Since != nil {
 			since = " for " + shortSpan(o.at.Sub(*s.Since))
@@ -241,6 +241,7 @@ func (o *overview) linkLines(s management.LinkStatus, width int) []line {
 			}
 		}
 		facts := [][2]string{{"Home", s.Home.Address}, {"This computer", s.Name}, {"Stays here", joinNames(only)}}
+		facts = append(facts, linkHealthFacts(s, func(t time.Time) string { return clock(t, o.at) })...)
 		if s.LinkedAt != nil {
 			facts = append(facts, [2]string{"Linked", clock(*s.LinkedAt, o.at)})
 		}

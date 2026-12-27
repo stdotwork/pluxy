@@ -441,3 +441,14 @@ Served by `link.go`, `move.go` and `network.go`. How the link works is in
 | `POST /home/take-over` | Restore your old home's sign-ins. `home_told` means the old home acknowledged the pause. `renewal_pause` here and in `GET /devices` explains when sign-ins are waiting for confirmation |
 | `POST /home/keep` | Confirm this is the only home that should renew the paused sign-ins. Returns 409 when there is no paused home to keep |
 | `GET /network`; `POST`, `DELETE /network/{method}/share` | How other computers reach core, and sharing it over Tailscale |
+
+On a linked device, `GET /link` reports two optional fields independently of `connection`.
+Treat a missing field as unknown, including on older cores.
+
+- `usage_pending` counts usage records held on this device awaiting home confirmation, including
+  records in flight. Zero means none are pending here. Confirmation does not guarantee a complete
+  history at home.
+- `routing_sync.state` is `unknown`, `applying`, `applied`, `rejected`, `incompatible` (unsupported
+  format) or `failed` (could not apply). The optional `routing_sync.last_applied_at` records the
+  last time this device successfully applied home routing on this link since startup. It excludes
+  settings restored from disk and can remain present after a later failure.
