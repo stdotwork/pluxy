@@ -729,6 +729,7 @@ func (h *Home) connected(d storedDevice, c *homeConn, hello message) bool {
 	}
 	old := h.conns[d.ID]
 	h.conns[d.ID] = c
+	delete(h.running, d.ID)
 	delete(h.owner.unseen, d.ID)
 	delete(h.owner.confirmed, d.ID)
 	devices := slices.Clone(h.devices.list)
