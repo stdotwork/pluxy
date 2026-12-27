@@ -281,3 +281,89 @@ func TestARateLimitedReadingWaitsItsRetryAfterAndTheOtherAccountsGoOn(t *testing
 		t.Fatalf("not read again once its retry_after_ms passed: %v", core.refreshed)
 	}
 }
+
+type delayedStart struct {
+	*fakeCore
+	started, release chan struct{}
+	quotaWait        bool
+}
+
+func (h *delayedStart) RefreshQuota(ctx context.Context, account string) (protocol.QuotaReading, error) {
+	if h.quotaWait {
+		close(h.started)
+		<-h.release
+	}
+	return h.fakeCore.RefreshQuota(ctx, account)
+}
+
+func (h *delayedStart) AccountModels(ctx context.Context, account string) ([]protocol.AccountModel, error) {
+	if !h.quotaWait {
+		close(h.started)
+		<-h.release
+	}
+	return h.fakeCore.AccountModels(ctx, account)
+}
+
+func TestWindowStartsRecheckEligibilityAfterSlowLookups(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change windowstart.Config
+	}{
+		{"disabled", windowstart.Config{}},
+		{"disabled during quota", windowstart.Config{}},
+		{"enabled again", windowstart.Config{}},
+		{"account opted out", windowstart.Config{Enabled: true, Chosen: true, Extensions: map[string]windowstart.Extension{"test/ext": {}}, Accounts: map[string]windowstart.Account{"c1": {Enabled: new(false)}}}},
+		{"provider opted out", windowstart.Config{Enabled: true, Chosen: true, Extensions: map[string]windowstart.Extension{"test/ext": {Enabled: new(false)}}}},
+		{"window removed", windowstart.Config{Enabled: true, Chosen: true, Extensions: map[string]windowstart.Extension{"test/ext": {Windows: map[string]string{"weekly": ""}}}}},
+		{"account changed", windowstart.Config{Enabled: true}},
+		{"hours ended", windowstart.Config{Enabled: true}},
+		{"unchanged", windowstart.Config{Enabled: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, now := noonStarter(t, `{"start_windows":true}`)
+			host := &fakeCore{
+				accounts: []protocol.HostAccount{{ID: "c1", Provider: "test/ext", State: "ok"}},
+				quota:    map[string]*protocol.Quota{"c1": fiveHourQuota(0, 0)},
+				models:   []protocol.AccountModel{{Model: protocol.Model{ID: "starter"}}},
+			}
+			h := &delayedStart{fakeCore: host, started: make(chan struct{}), release: make(chan struct{}), quotaWait: tc.name == "disabled during quota"}
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				s.round(t.Context(), h)
+			}()
+			select {
+			case <-h.started:
+			case <-done:
+				t.Fatal("lookup did not run")
+			}
+			s.configure(tc.change)
+			switch tc.name {
+			case "enabled again":
+				s.configure(windowstart.Config{Enabled: true})
+			case "account changed":
+				s.accountsChanged()
+			case "hours ended":
+				*now = now.Add(11 * time.Hour)
+			}
+			close(h.release)
+			<-done
+			if tc.name == "unchanged" {
+				if len(host.calls) != 1 {
+					t.Fatal("an unchanged window should start")
+				}
+				return
+			}
+			if len(host.calls) != 0 {
+				t.Fatal("dispatched a stale window start")
+			}
+			if tc.name == "enabled again" {
+				host.models[0].ID = "fresh"
+				s.round(t.Context(), host)
+				if len(host.refreshed) != 2 || len(host.calls) != 1 || host.calls[0].Request.Model != "fresh" {
+					t.Fatal("expected a fresh quota and model check before starting again")
+				}
+			}
+		})
+	}
+}

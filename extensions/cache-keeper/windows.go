@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -45,20 +46,22 @@ type starter struct {
 	planner *windowstart.Planner
 
 	mu       sync.Mutex
-	cfg      windowstart.Config
+	cfg      *windowstart.Config
 	accounts []protocol.HostAccount
 	listed   time.Time
 	stale    bool
 }
 
 func newStarter(now func() time.Time) *starter {
-	return &starter{now: now, planner: windowstart.NewPlanner(), cfg: defaultSettings.windows}
+	return &starter{now: now, planner: windowstart.NewPlanner(), cfg: &defaultSettings.windows}
 }
 
 func (s *starter) configure(c windowstart.Config) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.cfg = c
+	if !reflect.DeepEqual(*s.cfg, c) {
+		s.cfg = &c
+	}
 }
 
 func (s *starter) accountsChanged() {
@@ -67,7 +70,13 @@ func (s *starter) accountsChanged() {
 	s.stale = true
 }
 
-func (s *starter) config() windowstart.Config {
+func (s *starter) current(cfg *windowstart.Config) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return cfg == s.cfg && !s.stale
+}
+
+func (s *starter) config() *windowstart.Config {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.cfg
@@ -95,20 +104,20 @@ func (s *starter) round(ctx context.Context, h windowHost) {
 	if s.listDue(s.now()) && !s.list(ctx, h) {
 		return
 	}
-	s.planner.Set(&cfg, s.refs(), s.now())
+	s.planner.Set(cfg, s.refs(), s.now())
 	if len(s.planner.Due(s.now())) == 0 {
 		return
 	}
 	if !s.list(ctx, h) {
 		return
 	}
-	s.planner.Set(&cfg, s.refs(), s.now())
+	s.planner.Set(cfg, s.refs(), s.now())
 	for _, id := range s.planner.Due(s.now()) {
 		a, ok := s.account(id)
 		if !ok {
 			continue
 		}
-		if ctx.Err() != nil || !s.start(ctx, h, a) {
+		if ctx.Err() != nil || !s.current(cfg) || !s.start(ctx, h, a, cfg) {
 			return
 		}
 	}
@@ -161,11 +170,11 @@ func (s *starter) account(id string) (protocol.HostAccount, bool) {
 	return protocol.HostAccount{}, false
 }
 
-func (s *starter) start(ctx context.Context, h windowHost, a protocol.HostAccount) bool {
+func (s *starter) start(ctx context.Context, h windowHost, a protocol.HostAccount, cfg *windowstart.Config) bool {
 	reading, err := h.RefreshQuota(ctx, a.ID)
 	now := s.now()
 	switch {
-	case ctx.Err() != nil:
+	case ctx.Err() != nil || !s.current(cfg):
 		return false
 	case hostCode(err) == llm.CodeUnsupported:
 		s.planner.NoReading(a.ID, errText(err))
@@ -185,31 +194,37 @@ func (s *starter) start(ctx context.Context, h windowHost, a protocol.HostAccoun
 		health.Until = *a.Until
 	}
 	for _, f := range s.planner.Plan(a.ID, reading.Quota, health, now) {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || !s.current(cfg) || !s.fire(ctx, h, a.ID, f, cfg) {
+			s.planner.Wait(a.ID, s.now())
 			return false
 		}
-		model, fail := s.fire(ctx, h, a.ID, f)
-		s.planner.Done(a.ID, f.Window.ID, model, fail, s.now())
 	}
 	return true
 }
 
-func (s *starter) fire(ctx context.Context, h windowHost, account string, f windowstart.Fire) (string, *windowstart.Failure) {
+func (s *starter) fire(ctx context.Context, h windowHost, account string, f windowstart.Fire, cfg *windowstart.Config) bool {
 	ctx, cancel := context.WithTimeout(ctx, startTimeout)
 	defer cancel()
 	model, fail := startModel(ctx, h, account, f)
+	now := s.now()
+	if ctx.Err() != nil || !s.current(cfg) || cfg.InHours(now).After(now) {
+		return false
+	}
 	if fail != nil {
-		return "", fail
+		s.planner.Done(account, f.Window.ID, "", fail, now)
+		return true
 	}
 	maxTokens := startMaxTokens
 	req := llm.Request{Model: model, Items: []llm.Item{{Type: llm.ItemMessage, Role: llm.RoleUser,
 		Content: []llm.Part{{Type: llm.PartText, Text: startPrompt}}}}, Options: llm.Options{MaxOutputTokens: &maxTokens}}
 	if _, err := h.Generate(ctx, protocol.GenerateCall{Account: account, Request: req}); err != nil {
 		logf("account %s: window %s: the request with %s failed: %s", account, f.Window.ID, model, errText(err))
-		return model, &windowstart.Failure{Message: errText(err), Hard: hardFailure(err)}
+		fail = &windowstart.Failure{Message: errText(err), Hard: hardFailure(err)}
+	} else {
+		logf("account %s: sent the request that starts window %s, with %s", account, f.Window.ID, model)
 	}
-	logf("account %s: sent the request that starts window %s, with %s", account, f.Window.ID, model)
-	return model, nil
+	s.planner.Done(account, f.Window.ID, model, fail, s.now())
+	return true
 }
 
 func startModel(ctx context.Context, h windowHost, account string, f windowstart.Fire) (string, *windowstart.Failure) {
