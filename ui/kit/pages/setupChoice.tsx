@@ -17,7 +17,7 @@ export function SetupChoice(props: { icon: IconName; href: string; label: string
     <div class="setup-choice">
       <Icon name={props.icon} size={18} />
       <div>
-        <a href={props.href} aria-describedby={detail}>
+        <a class="setup-choice-link" href={props.href} aria-describedby={detail}>
           {props.label}
         </a>
         <p id={detail} class="setup-quiet">

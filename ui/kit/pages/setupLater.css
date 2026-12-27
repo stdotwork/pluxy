@@ -20,11 +20,11 @@
     overflow-wrap: anywhere;
   }
 
-  .setup-choice a {
+  .setup-choice-link {
     font-weight: var(--px-font-weight-medium);
   }
 
-  .setup-choice a::after {
+  .setup-choice-link::after {
     content: "";
     position: absolute;
     inset: 0;
