@@ -26,7 +26,6 @@
   }
 
   @container devices (width > 860px) {
-    /* Fill short cards, but leave room for the pane to stick down to the last row. */
     .devices-split > .dpane {
       align-self: stretch;
       min-height: 0;
