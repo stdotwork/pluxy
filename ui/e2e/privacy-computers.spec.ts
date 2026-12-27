@@ -133,6 +133,36 @@ const open = async (page: Page, hash: string) => {
   await page.reload();
 };
 
+test("browser tabs name the linked computer until names are hidden or the session ends", async ({ page }) => {
+  await asDevice(page, linked);
+  await openPanel(page, core);
+  await expect(page).toHaveTitle("pluxy");
+  await signIn(page, core);
+  await expect(page).toHaveTitle(`Overview · ${HERE} · pluxy`);
+  await goTo(page, "Requests");
+  await expect(page).toHaveTitle(`Requests · ${HERE} · pluxy`);
+  await hideNames(page);
+  await expect(page).toHaveTitle("Requests · Device · pluxy");
+  await goTo(page, "General");
+  await expect(page).toHaveTitle("General · Device · pluxy");
+  await page.getByRole("switch", { name: "Hide names" }).uncheck();
+  await expect(page).toHaveTitle(`General · ${HERE} · pluxy`);
+  await page.getByRole("button", { name: "Sign out", exact: true }).click();
+  await page.getByRole("button", { name: "Yes, sign out", exact: true }).click();
+  await expect(page).toHaveTitle("pluxy");
+});
+
+test("browser tabs keep addresses, route parameters and extension names out of the title", async ({
+  page,
+}) => {
+  await asDevice(page, { ...linked, name: `${HOME_AT}/panel/?tab=details` });
+  await start(page);
+  await open(page, "#/accounts/alpha-1?from=private");
+  await expect(page).toHaveTitle("Account · Device · pluxy");
+  await goTo(page, "Alpha usage");
+  await expect(page).toHaveTitle("Extensions · Device · pluxy");
+});
+
 test("no page of a linked device names its home or itself while names are hidden", async ({ page }) => {
   await asDevice(page, linked);
   await answer(page, "/chains", (body) => ({ ...body, home: HOME }));
@@ -313,6 +343,7 @@ test("a home's pages name no computer while names are hidden, and tell two alike
   }));
   await start(page);
   await goTo(page, "Devices");
+  await expect(page).toHaveTitle("Devices · Home · pluxy");
   for (const name of [HERE, ...TWINS, ASKING, REPLACED]) await expectShown(page, name);
   const map = page.locator('[data-part="devices-map"]');
   const mine = map.locator('[data-node="here"] .dmach');

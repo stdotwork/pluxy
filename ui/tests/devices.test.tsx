@@ -24,7 +24,7 @@ import {
 import type { ClientKey } from "../kit/api/config";
 import type { NetworkMethod } from "../kit/api/network";
 import type { Gate } from "../kit/api/packages";
-import { useAsking } from "../kit/attention";
+import { useDeviceSummary } from "../kit/attention";
 import { Toasts } from "../kit/base/toasts";
 import { type CoreEvent, createEventHub } from "../kit/events";
 import { homeLinkStatus } from "../kit/homeLink";
@@ -488,7 +488,7 @@ for (const signedOut of [false, true]) {
     });
     const Badge = () => {
       const [active, setActive] = useState(true);
-      const count = useAsking(w.api, w.events, active);
+      const { asking: count } = useDeviceSummary(w.api, w.events, active);
       return (
         <button type="button" onClick={() => setActive(false)}>
           {count}

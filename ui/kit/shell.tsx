@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { api } from "./api";
 import type { Command as ExtensionCommand } from "./api/extensions";
 import { AppFrame, FlowFrame, type FrameHead, type PageWidth } from "./appFrame";
-import { useAsking, useNeedsYou } from "./attention";
+import { useDeviceSummary, useNeedsYou } from "./attention";
 import { Button, Tabs, ToastStack, Toasts } from "./base";
 import type { Command } from "./commands";
 import { type Mismatch, needsNewerPluxy, type Surface } from "./compat";
@@ -11,7 +11,7 @@ import type { PageDef } from "./destinations";
 import { createEventHub, PAGE_EVENTS } from "./events";
 import { ExtensionPage, type ExtensionPageProps } from "./extensions/page";
 import { Focus, FocusBarContext, FocusedContext, FocusGround } from "./focus";
-import { useHomeLink } from "./homeLink";
+import { homeLinkStatus, useHomeLink } from "./homeLink";
 import { type Host, markCurrentHost, type Reply } from "./host";
 import { Icon } from "./icons";
 import { isApple, openKeys, opensMenu, opensShortcuts, refreshesPage } from "./keys";
@@ -47,6 +47,7 @@ import {
 import { CopyButton } from "./pages/copyButton";
 import { SettingGroup, SettingsColumn } from "./pages/settingGroup";
 import { SetupReturn } from "./pages/setupReturn";
+import { pageTitle } from "./pages/titles";
 import { SettingRow } from "./parts";
 import { answeredAgain, answeringToast } from "./parts/outages";
 import { backOnToast, turnedBackOn } from "./parts/turnOff";
@@ -94,6 +95,8 @@ const t = strings("shell", {
   viewerManage: "Managing pluxy is done on the computer it runs on.",
   viewerOwner: "I run pluxy on that computer",
   safeAddress: "Page blank or unreadable? Add ?safe to the end of the address.",
+  tabHome: "Home",
+  tabDevice: "Device",
   namesHidden: "Names hidden",
   showNames: "Show names again",
   views: "{place} views",
@@ -438,6 +441,10 @@ function frameHead(route: Route, privacy: PrivacyState): FrameHead {
   }
 }
 
+function deviceTitle(name: string, hidden: boolean): string {
+  return !hidden && /^[\p{L}\p{N}\p{M} _.'’()-]{1,64}$/u.test(name) ? name : t("tabDevice");
+}
+
 function titleOf(route: Route): string {
   switch (route.kind) {
     case "place":
@@ -531,7 +538,8 @@ export function Shell(props: {
   const [uiVersion, setUiVersion] = useState(0);
   const [toasts] = useState(() => new Toasts());
   const events = useMemo(() => createEventHub(host, PAGE_EVENTS), [host]);
-  const homeLink = useHomeLink(host, events, signedIn, privacyOn);
+  const link = useHomeLink(host, events, signedIn);
+  const homeLink = homeLinkStatus(link, privacyMasks(privacyOn));
   const home = homeLink?.home?.name;
   const masks = useMemo(() => privacyMasks(privacyOn, home), [privacyOn, home]);
   const management = useMemo(() => api(host), [host]);
@@ -728,10 +736,17 @@ export function Shell(props: {
   const focusedSetup = flow && gate.first === true;
   const framed = !ground && !flow;
   const needsYou = useNeedsYou(management, events, signedIn && framed);
-  const asking = useAsking(management, events, signedIn && framed);
+  const { asking, hasDevices } = useDeviceSummary(management, events, signedIn && framed);
   const brand = props.brand ?? "pluxy";
   const shownTitle = route ? titleOf(route) : "";
   const title = route && signedIn ? `${shownTitle} · ${brand}` : brand;
+  const computer =
+    link?.state === "linked" ? deviceTitle(link.name, privacyOn) : hasDevices ? t("tabHome") : "";
+  const tabPage = route?.kind === "extension" ? pageTitle("extensions") : shownTitle;
+  const tabTitle =
+    !signedIn || !route || props.surface === "app"
+      ? title
+      : [tabPage, computer, brand].filter(Boolean).join(" · ");
   const lastPage = useRef("");
   useEffect(() => {
     if (pageId === SETUP_PAGE) {
@@ -740,10 +755,10 @@ export function Shell(props: {
     } else if (lastPage.current === SETUP_PAGE && !setupDone.current) setSetupLeft(true);
     lastPage.current = pageId;
   }, [pageId]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.dataset.page = signedIn ? pageId : "signin";
-    document.title = title;
-  }, [pageId, signedIn, title]);
+    document.title = tabTitle;
+  }, [pageId, signedIn, tabTitle]);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const [announced, setAnnounced] = useState("");
