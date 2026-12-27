@@ -543,3 +543,54 @@ func TestSetupStopsWhenStatusIsUnavailable(t *testing.T) {
 		}
 	}
 }
+
+func TestSetupYesKeepsExplicitTarget(t *testing.T) {
+	for _, mode := range []string{"url", "config", "unsafe URL"} {
+		t.Run(mode, func(t *testing.T) {
+			f := freshWalk(t)
+			key := newAccountID()
+			cfg := filepath.Join(t.TempDir(), "work setup", "config.json")
+			writeConfig(t, cfg, f.srv.Listener.Addr().(*net.TCPAddr).Port, key)
+			flags := []string{"--config", cfg}
+			if mode != "config" {
+				address := f.srv.URL
+				if mode == "unsafe URL" {
+					address = strings.Replace(address, "://", "://test:"+key+"@", 1)
+				}
+				flags = []string{"--url", address, "--key", key}
+			}
+			out, errOut, code := runFresh(noEnv, append([]string{"setup", "--yes", "--json", "--start", "no"}, flags...)...)
+			var rep setupReport
+			if code != exitWaiting || json.Unmarshal([]byte(out), &rep) != nil || len(rep.Next) < 2 {
+				t.Fatalf("exit %d, %d next commands", code, len(rep.Next))
+			}
+			if strings.Contains(out+errOut, key) {
+				t.Error("setup echoed a credential")
+			}
+			if mode == "unsafe URL" && rep.Core.URL != "" {
+				t.Error("unsafe URL in report")
+			}
+			for _, cmd := range rep.Next {
+				args, err := examplePluxyArgs(cmd)
+				if err != nil {
+					t.Fatal(err)
+				}
+				index := slices.Index(args, flags[0])
+				want := flags[1]
+				if mode == "unsafe URL" {
+					want = "<core address>"
+				}
+				if index < 0 || index+1 >= len(args) || args[index+1] != want {
+					t.Fatalf("missing target in %s command", args[0])
+				}
+				if args[0] == "setup" && mode == "config" {
+					before := f.called("GET /setup")
+					_, _, code := runFresh(noEnv, args...)
+					if code != exitWaiting || f.called("GET /setup") == before {
+						t.Fatalf("retry missed the selected core, exit %d", code)
+					}
+				}
+			}
+		})
+	}
+}

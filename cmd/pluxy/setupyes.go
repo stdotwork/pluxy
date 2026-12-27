@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -129,7 +130,7 @@ func (r *setupRun) ensureCore() error {
 	if cause == nil {
 		_, err := x.client.Status(x.ctx)
 		if !x.coreDown(err) {
-			r.rep.Core = coreStart{URL: x.target.url, Config: x.target.config}
+			r.rep.Core = coreStart{URL: setupAddress.FindString(x.target.url), Config: x.target.config}
 			return nil
 		}
 		cause = err
@@ -177,6 +178,9 @@ func (r *setupRun) settled() (walkFacts, error) {
 }
 
 func (r *setupRun) add(st setupStep) {
+	for i, command := range st.Next {
+		st.Next[i] = r.onTarget(command)
+	}
 	r.rep.Steps = append(r.rep.Steps, st)
 	if r.x.json {
 		return
@@ -278,7 +282,7 @@ func (r *setupRun) switchStep(f walkFacts, cpa *management.SetupImport) setupSte
 	}
 	return setupStep{Step: "switch", State: stepOpen,
 		Text: "a CLIProxyAPI setup" + accountsPart(cpa.Accounts) + " is on this computer (" + cpa.Config + "); left as it is",
-		Next: []string{r.resume(r.x.opts.picks) + " --cpa switch", r.resume(r.x.opts.picks) + " --cpa copy"}}
+		Next: []string{r.setupCommand(r.x.opts.picks) + " --cpa switch", r.setupCommand(r.x.opts.picks) + " --cpa copy"}}
 }
 
 func providerIDs(picks []management.SetupPick) []string {
@@ -322,7 +326,7 @@ func (r *setupRun) installStep(f walkFacts) setupStep {
 		text := "nothing is suggested to install, and no kind of AI account is installed"
 		if len(ids) > 0 {
 			text += "; pick one of " + strings.Join(ids, ", ")
-			next = []string{r.resume([]string{ids[0]})}
+			next = []string{r.setupCommand([]string{ids[0]})}
 		}
 		return setupStep{Step: "install", State: stepWaiting, Text: text, Next: next}
 	}
@@ -339,7 +343,7 @@ func (r *setupRun) installStep(f walkFacts) setupStep {
 					if len(r.x.opts.picks) > 0 {
 						picks = []string{res.ID}
 					}
-					st.Next = append(st.Next, r.resume(picks)+" --sha256 "+res.Gate.SHA256)
+					st.Next = append(st.Next, r.setupCommand(picks)+" --sha256 "+res.Gate.SHA256)
 					st.Text += fmt.Sprintf("; %s is unverified, and is installed only once you agree to its digest %s", res.ID, res.Gate.SHA256)
 				case res.Status == management.SetupApplyDone:
 					st.Did = append(st.Did, res.ID)
@@ -393,7 +397,7 @@ func (r *setupRun) accountsStep(f walkFacts) setupStep {
 		return setupStep{Step: "accounts", State: stepWaiting, Text: "waiting for an installed provider to be ready", Next: []string{"pluxy ext list"}}
 	}
 	if len(next) == 0 {
-		return setupStep{Step: "accounts", State: stepWaiting, Text: "install a provider before signing in. For example, if your service uses a base URL and an API key, run pluxy setup --yes --pick pluxy/openai-compatible", Next: []string{"pluxy setup"}}
+		return setupStep{Step: "accounts", State: stepWaiting, Text: "install a provider before signing in. For example, if your service uses a base URL and an API key, run " + r.onTarget(r.setupCommand([]string{"pluxy/openai-compatible"})), Next: []string{"pluxy setup"}}
 	}
 	return setupStep{Step: "accounts", State: stepWaiting,
 		Text: fmt.Sprintf("waiting for a sign-in to %s, which needs you: pluxy account add prints an address to open or asks for a key (pluxy account methods lists the ways to sign in and what each value is)%s", joinOr(names), secretNote(asksSecret)),
@@ -506,7 +510,27 @@ func clientNames(cs []management.SetupClient) []string {
 	return out
 }
 
-func (r *setupRun) resume(picks []string) string {
+var setupAddress = regexp.MustCompile(`(?i)^https?://[a-z0-9.:_\[\]-]+/?$`)
+
+func (r *setupRun) onTarget(cmd string) string {
+	x := r.x
+	if x.configFlag != "" {
+		cmd += " --config " + quoteArg(x.configFlag)
+	}
+	if x.target.urlFrom == "--url" {
+		cmd += " --url " + quoteArg(cmpOr(r.rep.Core.URL, "<core address>"))
+	}
+	if x.target.keyFrom == "--key" {
+		cmd += ` --key "<your management key>"`
+	}
+	return cmd
+}
+
+func (r *setupRun) resume() string {
+	return r.onTarget(r.setupCommand(r.x.opts.picks))
+}
+
+func (r *setupRun) setupCommand(picks []string) string {
 	cmd := "pluxy setup --yes"
 	for _, id := range picks {
 		cmd += " --pick " + quoteArg(id)
@@ -531,7 +555,7 @@ func (r *setupRun) doneStep(f walkFacts) setupStep {
 		}
 	}
 	if len(open) > 0 {
-		return setupStep{Step: "done", State: stepOpen, Text: "not finished yet: " + joinNames(slices.Compact(open)) + " still to do; run " + r.resume(r.x.opts.picks) + " again after that"}
+		return setupStep{Step: "done", State: stepOpen, Text: "not finished yet: " + joinNames(slices.Compact(open)) + " still to do; run " + r.resume() + " again after that"}
 	}
 	if !f.setup.FirstRun {
 		return setupStep{Step: "done", State: stepDone, Text: "setup was finished already"}
@@ -559,10 +583,10 @@ func (r *setupRun) end() error {
 	last := rep.Steps[len(rep.Steps)-1]
 	rep.Finished = last.Step == "done" && last.State == stepDone
 	if waiting || failed {
-		rep.Next = append(rep.Next, r.resume(r.x.opts.picks))
+		rep.Next = append(rep.Next, r.resume())
 	} else if f, err := r.load(); err == nil {
 		for _, c := range connectedTools(f.setup) {
-			rep.Next = append(rep.Next, "pluxy tool test "+c.ID)
+			rep.Next = append(rep.Next, r.onTarget("pluxy tool test "+c.ID))
 			break
 		}
 	}
@@ -579,7 +603,7 @@ func (r *setupRun) end() error {
 			return err
 		}
 	} else if waiting || failed {
-		r.x.printf("Setup is not finished: do what the steps above say, then run %s again.\n", r.x.cell(r.resume(r.x.opts.picks)))
+		r.x.printf("Setup is not finished: do what the steps above say, then run %s again.\n", r.x.cell(r.resume()))
 	} else {
 		if len(rep.Next) > 0 {
 			r.x.printf("Try it: %s sends one short message through pluxy, as that tool would.\n", r.x.cell(rep.Next[0]))
