@@ -64,6 +64,18 @@ func TestQuotaListsBankedResets(t *testing.T) {
 	}
 }
 
+func TestQuotaResetDistinguishesSuffixedWindows(t *testing.T) {
+	resets := readResets(t, `{"groups":[{"displayName":"Group","buckets":[
+		{"bucketId":"a","window":"x","remainingFraction":0.1},
+		{"bucketId":"b","window":"x","remainingFraction":0.2},
+		{"bucketId":"c","window":"x_2","remainingFraction":0.3}]}],
+		"bankedResets":[{"resetId":"refill","claimable":true,"bucketIds":["a","b","c"]}]}`)
+	want := []string{"group_x", "group_x_2", "group_x_2_2"}
+	if len(resets) != 1 || !reflect.DeepEqual(resets[0].Clears, want) {
+		t.Errorf("resets = %+v, want one reset clearing %v", resets, want)
+	}
+}
+
 func TestQuotaSkipsBankedResetsItCannotOffer(t *testing.T) {
 	long := strings.Repeat("x", protocol.MaxResetIDBytes+1)
 	got := readResets(t, summaryWith(

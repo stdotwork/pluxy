@@ -92,6 +92,7 @@ func unusableReason(b resetProgramBlock, g resetGrant, starts, ends, cooldown, n
 		}
 		return "cooling down"
 	}
+	reason := sdk.UpstreamText(strings.ReplaceAll(g.UnavailableReason, "_", " "))
 	needsLimit := g.UseRequiresLimit && b.AtLimit != nil && !*b.AtLimit
 	switch {
 	case !b.Eligible:
@@ -107,8 +108,8 @@ func unusableReason(b resetProgramBlock, g resetGrant, starts, ends, cooldown, n
 		return "only once a limit is reached"
 	case strings.HasPrefix(g.UnavailableReason, "blocked_"):
 		return "blocked by another limit"
-	case g.UnavailableReason != "" && g.UnavailableReason != "unavailable":
-		return sdk.UpstreamText(strings.ReplaceAll(g.UnavailableReason, "_", " "))
+	case reason != "" && g.UnavailableReason != "unavailable":
+		return reason
 	case starts > now:
 		return "not started yet"
 	case ends > 0 && ends <= now:

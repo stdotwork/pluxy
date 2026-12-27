@@ -235,7 +235,7 @@ func TestQuotaErrors(t *testing.T) {
 }
 
 func TestQuotaBadReplies(t *testing.T) {
-	for name, body := range map[string]string{"not JSON": `<html>`, "not an object": `[1]`} {
+	for name, body := range map[string]string{"not JSON": `<html>`, "not an object": `[1]`, "null": `null`} {
 		srv := codextest.New(t)
 		srv.Usage = body
 		if _, e := readQuota(t, testAccount(srv, subscription(srv.IssueToken("text"), ""))); e == nil || e.Code != llm.CodeUpstream {

@@ -443,11 +443,15 @@ func parseOpenRouterQuota(body []byte) (*protocol.Quota, error) {
 			r := math.Max(0, f.Limit.v-*lim.Used)
 			lim.Remaining = &r
 		}
+		total := f.Limit.v
+		if !f.Limit.ok && f.Used.ok && f.Remaining.ok {
+			total = f.Used.v + f.Remaining.v
+		}
 		switch {
-		case f.Limit.ok && f.Limit.v > 0 && lim.Used != nil:
-			p := sdk.ClampPercent(*lim.Used / f.Limit.v * 100)
+		case total > 0 && lim.Used != nil:
+			p := sdk.ClampPercent(*lim.Used / total * 100)
 			lim.UsedPercent = &p
-		case lim.Used != nil && *lim.Used > 0:
+		case f.Limit.ok && lim.Used != nil && *lim.Used > 0:
 			p := 100.0
 			lim.UsedPercent = &p
 		}

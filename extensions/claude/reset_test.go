@@ -105,6 +105,8 @@ func TestResetUsability(t *testing.T) {
 		"not eligible why":      {`{"eligible": false, "grants": [` + grant("") + `]}`, false, "not eligible"},
 		"paused":                {`{"eligible": true, "grants": [` + grant(`, "paused": true`) + `]}`, false, "paused"},
 		"not usable now":        {`{"eligible": true, "grants": [{"id": "g", "resets_left": 1, "usable_now": false}]}`, false, "not available now"},
+		"blank reason":          {`{"eligible": true, "grants": [{"id": "g", "resets_left": 1, "usable_now": false, "unavailable_reason": " "}]}`, false, "not available now"},
+		"empty after cleanup":   {`{"eligible": true, "grants": [{"id": "g", "resets_left": 1, "usable_now": false, "unavailable_reason": "___"}]}`, false, "not available now"},
 		"needs a limit":         {`{"eligible": true, "at_limit": false, "grants": [` + grant(`, "use_requires_limit": true`) + `]}`, false, "only once a limit is reached"},
 		"needs a limit, unsaid": {`{"eligible": true, "grants": [` + grant(`, "use_requires_limit": true`) + `]}`, true, ""},
 		"odd grant beside":      {`{"eligible": true, "grants": [{"id": "x", "paused": "yes"}, ` + grant("") + `]}`, true, ""},
