@@ -121,7 +121,6 @@ function askedInAddress(): string {
 }
 
 export function RoutingPage() {
-  usePageRefresh();
   const { api, toasts, unauthorized } = useKit();
   const p = usePrivacy();
   const accounts = useTimedLoad("accounts", api.accounts);
@@ -310,6 +309,7 @@ export function RoutingPage() {
           error: staleReads[0]?.error,
         }
       : undefined;
+  usePageRefresh({ stale: stale !== undefined || routeError !== undefined });
   const isYaml = yaml || config.data?.format === "yaml";
   const routing = settings.data?.routing;
   const picture = () => {

@@ -48,7 +48,7 @@ function Stamp(props: { at: number; short: boolean; failed: boolean }) {
 
 function Freshness(props: { state: Extract<RefreshState, { offered: true }>; short: boolean }) {
   const { at, live, paused, phase } = props.state;
-  const failed = phase === "failed";
+  const failed = phase === "failed" || props.state.stale === true;
   if (paused !== undefined || (live && !failed)) {
     const title =
       paused ?? (at === undefined ? t("liveBare") : t("liveWhy", { time: fullTime(new Date(at)) }));

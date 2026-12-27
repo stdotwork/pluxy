@@ -308,7 +308,6 @@ export function Fallbacks(props: {
     .sort((a, b) => providerName(a).localeCompare(providerName(b)));
 
   const stepsNow = (list: Chain[] | undefined, name: string) => list?.find((c) => c.name === name)?.steps;
-  // The editor can change or close while a write or its version check is in flight.
   const revision = useRef(0);
   const edit = (next?: FallbackDraft) => {
     revision.current++;

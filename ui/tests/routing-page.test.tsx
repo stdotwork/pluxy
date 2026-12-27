@@ -3,6 +3,7 @@ import { act } from "preact/test-utils";
 import { type Account, api, type RouteLeftOut, type RoutePlan, type RouteStep } from "../kit/api";
 import type { CoreSettings } from "../kit/api/settings";
 import { resetWhen } from "../kit/base/meter";
+import type { EventHub } from "../kit/events";
 import type { CallOptions, Host, Method, Reply } from "../kit/host";
 import { RoutingPage } from "../kit/pages/routing";
 import { RoutingRulesPage } from "../kit/pages/routingRulesPage";
@@ -80,7 +81,7 @@ interface Call {
   ifMatch?: string;
 }
 
-async function mount(answers: Answers = {}, view: "order" | "rules" = "order") {
+async function mount(answers: Answers = {}, view: "order" | "rules" = "order", events?: EventHub) {
   const calls: Call[] = [];
   const base: Answers = {
     "GET /accounts": ok({
@@ -114,6 +115,7 @@ async function mount(answers: Answers = {}, view: "order" | "rules" = "order") {
   } as unknown as Host;
   const kit = {
     host,
+    events,
     api: api(host),
     themes: { resolved: { layout: { tabs: "top" } }, subscribe: () => () => {} },
     unauthorized: () => {},
@@ -1666,7 +1668,14 @@ test("choosing a strategy saves it, and one a home manages cannot be changed her
 test("a failed order refresh identifies the last result and lets me retry it", async () => {
   jest.useFakeTimers();
   let reply = ok(plan({ order: [step("a1")] }));
-  const page = await mount({ ...SERVED, "GET /route?model=claude-x": () => reply });
+  const page = await mount({ ...SERVED, "GET /route?model=claude-x": () => reply }, "order", {
+    subscribe: (_types, _on, following) => {
+      following?.(true);
+      return () => {};
+    },
+  });
+  const live = () => all(page.root, "span").some((n) => attr(n, "data-state") === "live");
+  expect(live()).toBe(true);
   expect(rows(page.root).map(([id]) => id)).toEqual(["a1"]);
   reply = hiccup;
   await act(async () => {
@@ -1677,11 +1686,14 @@ test("a failed order refresh identifies the last result and lets me retry it", a
   expect(routeCalls(page.calls)).toHaveLength(2);
   expect(picture(page.root).textContent).toContain("Could not refresh. Showing what pluxy said at ");
   expect(picture(page.root).textContent).not.toContain("at ?");
+  expect(live()).toBe(false);
+  expect(page.text()).toContain("Last updated");
   reply = ok(plan({ order: [step("a2")] }));
   await press(button(page.root, "Try again"));
   await settle();
   expect(rows(page.root).map(([id]) => id)).toEqual(["a2"]);
   expect(page.text()).not.toContain("Could not refresh");
+  expect(live()).toBe(true);
 });
 
 test("a negative fraction cannot set the rest after a service error", async () => {
