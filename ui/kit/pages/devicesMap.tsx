@@ -18,6 +18,7 @@ import {
   mapShape,
   mapSize,
   type Network,
+  needsUpdate,
   type ProviderNode,
   passes,
   pickedProvider,
@@ -61,6 +62,9 @@ const t = strings("devicesMap", {
   failures: "{count} failed",
   health: { one: "1 issue", other: "{count} issues" },
   outdated: "Older pluxy",
+  tool: "Reconnect a tool",
+  extension: "Check extension",
+  account: "Check account",
   accounts: { one: "{count} account", other: "{count} accounts" },
   noAccount: "No account here",
   notLent: "{held} of {count} not lent",
@@ -127,7 +131,7 @@ export function problemText(c: Computer): string | undefined {
         ? t("addingMany", { count: p.providers.length })
         : t("adding", { providers: p.providers.map((id) => providerName(id)).join(", ") });
     case "health":
-      return t(p.kind, { count: p.count });
+      return p.count === 1 ? t(p.area) : t(p.kind, { count: p.count });
     case "noAccounts":
       return t("noAccounts");
     default: {
@@ -185,6 +189,7 @@ export function Tools(props: { computer: Pick<Computer, "traffic"> }) {
 function ComputerText({ computer: c }: { computer: Computer }) {
   const running = c.traffic?.running.length ?? 0;
   const requests = c.traffic?.requests ?? 0;
+  const failed = failedText(c);
   const problem = c.state !== "offline" && c.problem !== undefined;
   return (
     <span class="dnet-text">
@@ -198,7 +203,7 @@ function ComputerText({ computer: c }: { computer: Computer }) {
           <StateLine computer={c} />
         </span>
         {requests > 0 && <span class="b-num">{requestCount(requests)}</span>}
-        {failedText(c)}
+        {failed && <span class="device-failed">{failed}</span>}
         {running > 0 && (
           <strong class="dnet-running">
             <Icon name="pulse" size={14} />
@@ -206,7 +211,7 @@ function ComputerText({ computer: c }: { computer: Computer }) {
           </strong>
         )}
         {problem && <Problem computer={c} />}
-        {c.outdated && <span>{t("outdated")}</span>}
+        {needsUpdate(c) && <span class="dnet-problem">{t("outdated")}</span>}
       </span>
     </span>
   );
@@ -239,7 +244,7 @@ export function ComputerTags({ computer }: { computer: Computer }) {
 function aboutComputer(c: Computer, here: string): string {
   const state = t(c.isHome && c.state === "offline" ? "linkDown" : c.state);
   const problem = c.state !== "offline" && problemText(c);
-  const status = [state, problem, c.outdated && t("outdated")].filter(Boolean).join(", ");
+  const status = [state, problem, needsUpdate(c) && t("outdated")].filter(Boolean).join(", ");
   const text = c.traffic
     ? t("about", {
         name: c.shown,
@@ -424,7 +429,7 @@ export function DevicesMap(props: {
   const keysId = useId();
   const here = useHere();
   const joined = useJoined(network.computers);
-  const { shown, rest } = busiest(network.computers, pick);
+  const { shown, rest } = busiest(network.computers, pick, focus);
   const more = rest.length > 0 ? { traffic: groupTraffic(rest) } : undefined;
   const size = mapSize(width);
   const onAdd = props.alone || size === "narrow" ? props.onAdd : undefined;
@@ -500,7 +505,10 @@ export function DevicesMap(props: {
       if (!act && e.currentTarget instanceof HTMLElement && e.currentTarget.matches(":focus-visible"))
         setHighlight(id);
     },
-    onBlur: () => setHighlight(undefined),
+    onBlur: () => {
+      setHighlight(undefined);
+      setFocus(undefined);
+    },
     onPointerEnter: (e: PointerEvent) => {
       if (!act && e.pointerType === "mouse") setHighlight(id);
     },
@@ -557,6 +565,7 @@ export function DevicesMap(props: {
             data-centre={c.isHome ? "" : undefined}
             data-here={c.here ? "" : undefined}
             data-state={c.state}
+            data-attention={passes(c, "attention") ? "" : undefined}
             data-dim={uses(i) ? undefined : ""}
             data-joined={joined(c.id) ? "" : undefined}
             aria-label={aboutComputer(c, here)}
@@ -615,14 +624,16 @@ export function DevicesMap(props: {
           const flows = shape.flows.filter((f) => f.provider === n.id);
           const requests = flows.reduce((sum, f) => sum + f.requests, 0);
           const running = flows.reduce((sum, f) => sum + f.running.length, 0);
+          const failed = flows.reduce((sum, f) => sum + f.failed, 0);
           const activity = running > 0 ? t("running", { count: running }) : undefined;
+          const errors = failed > 0 ? t("failures", { count: count(failed) }) : undefined;
           const on = pick === undefined || provider === n.id || (pickedRow >= 0 && related(pickedRow, n.id));
           return (
             <button
               key={n.id}
               class="dnet-service"
               data-dim={on ? undefined : ""}
-              aria-label={`${t("provider", { name: providerName(n.id), accounts: providerAccounts(n) })}. ${requestCount(requests)}${activity ? `, ${activity}` : ""}`}
+              aria-label={`${t("provider", { name: providerName(n.id), accounts: providerAccounts(n) })}. ${requestCount(requests)}${activity ? `, ${activity}` : ""}${errors ? `, ${errors}` : ""}`}
               style={{
                 left: `${at?.x ?? 0}px`,
                 top: `${at?.y ?? 0}px`,
@@ -637,6 +648,7 @@ export function DevicesMap(props: {
                 {size !== "narrow" && <span class="dnet-muted">{providerAccounts(n)}</span>}
                 {activity && <span class="dnet-running">{activity}</span>}
                 {requests > 0 && <span class="dnet-total b-num">{requestCount(requests)}</span>}
+                {errors && <span class="device-failed">{errors}</span>}
               </span>
             </button>
           );

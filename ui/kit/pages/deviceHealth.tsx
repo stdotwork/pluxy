@@ -6,7 +6,7 @@ import { stateText } from "../states";
 import { strings } from "../strings";
 import { Time } from "../ui";
 import { canTest, useTests } from "./accountTest";
-import { faultsOf, reportTiming } from "./computers";
+import { reportFaults, reportTiming } from "./computers";
 import { Section } from "./detailPane";
 import type { LentRow } from "./devices.helpers";
 import { ToolMark } from "./toolMark";
@@ -24,7 +24,8 @@ const t = strings("deviceHealth", {
   accounts: { one: "1 account", other: "{count} accounts" },
   extensions: { one: "1 extension", other: "{count} extensions" },
   configured: "Configured",
-  reconnect: "Reconnect in Tools there",
+  reconnect: "Reconnect in Tools on {name}",
+  wasDisconnected: "Needed reconnecting",
   extra: "{count} more were left out of this report.",
   empty: "No accounts or extensions reported.",
 });
@@ -69,7 +70,8 @@ export function DeviceHealth({
   });
   const privacy = usePrivacy();
   const more = (s.more_accounts ?? 0) + (s.more_packages ?? 0);
-  const faults = faultsOf(device);
+  const faults = reportFaults(device);
+  const expand = faults.accounts + faults.extensions > 0;
   const timing = reportTiming(device);
   return (
     <Section title={t("title")} end={<Time value={s.reported_at} />}>
@@ -81,14 +83,18 @@ export function DeviceHealth({
               <ToolMark id={tool.id} name={tool.name} />
               <span class="dpane-main">{privacy.id(tool.name)}</span>
               <span class={tool.state === "configured" ? "dpane-end" : "device-failed"}>
-                {t(tool.state === "configured" ? "configured" : "reconnect")}
+                {tool.state === "configured"
+                  ? t("configured")
+                  : timing === "previous" || timing === "offline"
+                    ? t("wasDisconnected")
+                    : t("reconnect", { name: privacy.id(device.name) })}
               </span>
             </li>
           ))}
         </ul>
       ) : null}
       {s.accounts.length + s.packages.length > 0 ? (
-        <details class="device-health" key={device.id + String(faults > 0)} open={faults > 0}>
+        <details class="device-health" key={device.id + String(expand)} open={expand}>
           <summary>
             {t("accounts", { count: s.accounts.length })} · {t("extensions", { count: s.packages.length })}
           </summary>

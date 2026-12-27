@@ -203,6 +203,34 @@ test("the map keeps your home, the open computer, those with a problem and then 
   expect(busiest(many.slice(0, 8)).rest).toEqual([]);
 });
 
+test("quiet computers needing help and live requests stay on a busy map", () => {
+  const n = networkOf({
+    link,
+    devices: reply([
+      device("away", { online: false, last_seen: "2026-12-02T00:00:00Z" }),
+      device("old", { version: "1.0.0", update: { allowed: true, state: "ready", latest: "1.1.0" } }),
+      device("busy"),
+      device("failed"),
+      ...Array.from({ length: 8 }, (_, i) => device(`box${i}`)),
+    ]),
+    traffic: {
+      hours: 24,
+      since: "2026-12-01T00:00:00Z",
+      computers: [
+        ...Array.from({ length: 8 }, (_, i) => traffic(`box${i}`, { x: 100 })),
+        { ...traffic("busy", {}), running: [{ id: "r", started_at: "2026-12-01T23:59:00Z" }] },
+        { ...traffic("failed", { x: 1 }), uses: [{ provider: "x", requests: 1, failed: 1 }] },
+      ],
+    },
+  });
+  const shown = busiest(n.computers).shown.map((c) => c.id);
+  expect(shown.slice(0, 3)).toEqual(["here", "old", "away"]);
+  expect(shown).toEqual(expect.arrayContaining(["busy", "failed"]));
+  const pinned = busiest(n.computers, "box6", "box7").shown.map((c) => c.id);
+  expect(pinned).toEqual(expect.arrayContaining(["here", "box6", "box7"]));
+  expect(n.computers.filter((c) => passes(c, "attention")).map((c) => c.id)).toEqual(["old"]);
+});
+
 test("the tools of a computer add up over its accounts, busiest first", () => {
   const uses = [
     { label: "Codex", provider: "x", requests: 2 },
@@ -306,7 +334,11 @@ test("an account waiting for its limit is no fault of the computer that borrows 
   });
   for (const state of ["ok", "exhausted", "cooling"])
     expect(problemOf(device("d", { status: status(state) }))).toBeUndefined();
-  expect(problemOf(device("d", { status: status("needs_login") }))).toEqual({ kind: "health", count: 1 });
+  expect(problemOf(device("d", { status: status("needs_login") }))).toEqual({
+    kind: "health",
+    count: 1,
+    area: "account",
+  });
 });
 
 test("device attention distinguishes last report faults from past request failures", () => {
