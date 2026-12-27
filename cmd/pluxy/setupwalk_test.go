@@ -39,6 +39,7 @@ type fakeWalk struct {
 	extensions     []map[string]any
 	dropImports    bool
 	updateError    bool
+	statusError    bool
 	serviceCommand string
 }
 
@@ -174,9 +175,19 @@ func (f *fakeWalk) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		write(map[string]any{"client": client, "files": []any{map[string]any{"path": "~/." + id + "/settings.json", "change": "created"}}, "model": "fake-model"})
-	case call == "GET /status" && (f.running != nil || f.extensions != nil):
-		exts := f.extensions
-		for _, id := range f.running {
+	case call == "GET /status" && f.statusError:
+		w.WriteHeader(http.StatusServiceUnavailable)
+		write(map[string]any{"error": map[string]any{"code": "unavailable", "message": "status unavailable"}})
+	case call == "GET /status":
+		exts, running := f.extensions, f.running
+		if running == nil && exts == nil {
+			for _, p := range f.picks {
+				if p["installed"] == true {
+					running = append(running, p["id"].(string))
+				}
+			}
+		}
+		for _, id := range running {
 			exts = append(exts, map[string]any{"id": id, "state": "active", "current": true})
 		}
 		st := map[string]any{"extensions": exts}

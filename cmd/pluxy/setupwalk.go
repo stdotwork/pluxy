@@ -357,14 +357,14 @@ func (w *setupWalk) load() (walkFacts, error) {
 	if err != nil {
 		return walkFacts{}, err
 	}
-	f := walkFacts{setup: s, accounts: accounts}
-	if st, err := w.x.client.Status(w.x.ctx); err == nil {
-		f.serviceCommand = st.ServiceCommand
-		f.running = make(map[string]bool, len(st.Extensions))
-		for _, e := range st.Extensions {
-			if e.Current && (e.State == host.StateActive || e.State == host.StateIdle) {
-				f.running[e.ID] = true
-			}
+	st, err := w.x.client.Status(w.x.ctx)
+	if err != nil {
+		return walkFacts{}, fmt.Errorf("checking provider status: %w", err)
+	}
+	f := walkFacts{setup: s, accounts: accounts, serviceCommand: st.ServiceCommand, running: make(map[string]bool, len(st.Extensions))}
+	for _, e := range st.Extensions {
+		if e.Current && (e.State == host.StateActive || e.State == host.StateIdle) {
+			f.running[e.ID] = true
 		}
 	}
 	return f, nil

@@ -524,3 +524,22 @@ func TestSetupYesWhenCPAIsRescanned(t *testing.T) {
 		t.Errorf("%s %s calls %v", out, errOut, f.calls)
 	}
 }
+
+func TestSetupStopsWhenStatusIsUnavailable(t *testing.T) {
+	for _, interactive := range []bool{true, false} {
+		f := freshWalk(t)
+		f.pick("pluxy/claude")["installed"] = true
+		f.accounts = []map[string]any{{"id": "a1", "name": "Work", "extension": "pluxy/claude", "state": "active", "health": map[string]any{"state": "ok"}}}
+		f.statusError = true
+		var code int
+		var out, errOut string
+		if interactive {
+			out, errOut, code = f.walk("\n\n\n\n")
+		} else {
+			_, out, errOut, code = f.yes()
+		}
+		if code == exitOK || !strings.Contains(out+errOut, "status unavailable") || f.called("POST /setup/clients/claude-code/connect") != 0 || f.called("POST /setup/done") != 0 {
+			t.Errorf("interactive %v: exit %d %s %s calls %v", interactive, code, out, errOut, f.calls)
+		}
+	}
+}
