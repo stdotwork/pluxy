@@ -330,7 +330,6 @@ export function RequestsPage() {
       let more: boolean;
       let answered: List["answer"];
       let enabled: boolean | undefined;
-      // A reload with a neighbour open needs both rows, even when the original is older.
       const target = nearby ? { seq: Math.min(nearby.seq, wanted?.seq ?? nearby.seq), trace: "" } : wanted;
       if (target) {
         const r = await readDownTo(

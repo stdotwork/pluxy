@@ -27,7 +27,6 @@ export interface Attempt {
 
 export function attemptsOf(e: UsageEvent): Attempt[] {
   const tried = e.tried ?? [];
-  // Core rounds an attempt up to 1 ms even when the whole request took less.
   const list: Attempt[] = tried.map((x) => ({
     account: x.account,
     provider: x.provider,
