@@ -42,6 +42,7 @@ import {
 } from "../kit/pages/devices.helpers";
 import { MAX_BACKUP_BYTES, readBackup } from "../kit/pages/homeFlow";
 import { PrivacyContext, PrivacyState, privacyMasks } from "../kit/privacy";
+import { clockText } from "../kit/time";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
 
@@ -1945,16 +1946,16 @@ test("the map shows your home, each computer under it with its state, and what i
   });
   const m = await w.mount();
   expect(nodes(m.root).map((n) => attr(n, "aria-label"))).toEqual([
-    "server, Online. 0 requests in the last 24 hours, 0 running now. Your home, This pluxy.",
-    "work laptop, Online. 30 requests in the last 24 hours, 0 running now.",
+    "server, Online. 0 requests, 0 running now. Your home, This pluxy.",
+    "work laptop, Online. 30 requests, 0 running now.",
     "attic, Offline",
     "garage, Not connected yet",
-    "ChatGPT (Codex): 1 account. 20 requests in the last 24 hours",
-    "Claude: No account here. 10 requests in the last 24 hours",
+    "ChatGPT (Codex): 1 account. 20 requests",
+    "Claude: No account here. 10 requests",
   ]);
   expect(nodeOf(m.root, offlineBox.id).textContent).toContain("Offline, seen 5m ago");
   expect(m.text()).toContain("2 of 4 computers online");
-  expect(m.text()).toContain("30 requests in the last 24 hours");
+  expect(m.text()).toContain("30 requests since");
 });
 
 test("provider totals keep past requests when sharing stops and explain missing providers", async () => {
@@ -1971,10 +1972,10 @@ test("provider totals keep past requests when sharing stops and explain missing 
     ),
   });
   const m = await w.mount();
-  expect(m.text()).toContain("30 requests in the last 24 hours");
+  expect(m.text()).toContain("30 requests since");
   expect(m.text()).toContain("1 request with no provider shown");
   expect(nodeOf(m.root, laptop.id).textContent).toContain("Gets no accounts");
-  expect(nodeOf(m.root, "provider:pluxy/codex").textContent).toContain("29 in 24 h");
+  expect(nodeOf(m.root, "provider:pluxy/codex").textContent).toContain("29 requests");
 });
 
 test("a request a computer starts shows on the map at once, and is gone when it ends", async () => {
@@ -2626,7 +2627,7 @@ test("while reconnecting, the list distinguishes the home link from computers it
   expect(m.text()).toContain("Connecting 1");
   expect(m.text()).toContain("Offline 0");
   expect(m.text()).toContain("Unknown 1");
-  expect(m.text()).toContain("0 requests in the last 24 hours");
+  expect(m.text()).toContain("0 requests since");
   const row = buttonWith(m.root, "attic");
   await away.click(row);
   expect(pane(m.root).textContent).toContain("Unknown");
@@ -2645,7 +2646,7 @@ test("a missing home connection status leaves both home and peers unknown, never
   const m = await w.mount();
   expect(nodeOf(m.root, "home").textContent).toContain("Unknown");
   expect(nodeOf(m.root, attic.id).textContent).toContain("Unknown");
-  expect(nodeOf(m.root, attic.id).textContent).not.toContain("7 in 24 h");
+  expect(nodeOf(m.root, attic.id).textContent).not.toContain("7 requests");
   expect(m.text()).toContain("2 unknown");
 });
 
@@ -2935,4 +2936,61 @@ test("reconnecting leaves the previous report readable until a new one confirms 
   await w.emit("devices.changed");
   expect(pane(m.root).textContent).toContain("Report timing unknown");
   expect(m.text()).toContain("Needs attention 1");
+});
+
+test("the failure filter includes healthy and faulty computers and keeps their request links", async () => {
+  const d = { ...laptop, limited_to: [] };
+  const w = world({
+    devices: home(d, offlineBox),
+    traffic: dayOf(
+      trafficOf({ uses: [{ requests: 30, failed: 1 }] }),
+      trafficOf({ computer: offlineBox.id, uses: [{ requests: 30, failed: 2 }] }),
+    ),
+    hash: `#/devices/${d.id}?show=failed`,
+  });
+  const m = await w.mount();
+  expect(m.text()).toContain("Needs attention 1");
+  expect(m.text()).toContain("Failed requests 2");
+  const rows = () => all(m.root, "button").filter((b) => attr(b, "class") === "dlist-row");
+  expect(rows().map((r) => r.textContent)).toEqual([
+    expect.stringContaining("1 failed"),
+    expect.stringContaining("2 failed"),
+  ]);
+  expect(rows()[0]?.textContent).toContain("Gets no accounts");
+  expect(requestLinks(m.root).map((a) => attr(a, "href"))).toContain(
+    `#/requests?failed=1&device=${d.id}&since=${encodeURIComponent(EARLIER)}`,
+  );
+  w.state.devices = home(laptop, offlineBox);
+  await w.emit("devices.changed");
+  expect(m.text()).toContain("Needs attention 0");
+  expect(m.text()).toContain("Failed requests 2");
+});
+
+test("a sibling's chart starts at the time home sent even when local history differs", async () => {
+  const start = new Date(Date.now() - 2 * 3600000);
+  const w = world({
+    devices: standalone(),
+    link: linked,
+    traffic: dayOf(),
+    siblings: told({
+      since: start.toISOString(),
+      hours: 3,
+      computers: [{ ...attic, traffic: { ...attic.traffic, hourly: [0, 0, 7] } }],
+    }),
+  });
+  const m = await w.mount();
+  await w.click(nodeOf(m.root, attic.id));
+  expect(pane(m.root).textContent).toContain(clockText(start, Date.now()));
+  expect(m.text()).not.toContain("24 h");
+});
+
+test("a saved failure filter with a removed computer and no history can be cleared", async () => {
+  const w = world({ devices: home(laptop), hash: "#/devices/gone?show=failed" });
+  const m = await w.mount();
+  expect(parts(m.root, "detail")).toEqual([]);
+  expect(m.text()).toContain("Failed requests —");
+  expect(m.text()).toContain("Request history unavailable");
+  await w.click(button(m.root, "Show all"));
+  expect(location.hash).toBe("#/devices?view=list");
+  expect(buttonWith(m.root, "work laptop")).toBeDefined();
 });

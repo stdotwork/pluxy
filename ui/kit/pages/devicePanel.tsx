@@ -7,13 +7,14 @@ import { Icon } from "../icons";
 import { accountHref, ProviderMark, providerColour, providerName } from "../parts";
 import { usePrivacy } from "../privacy";
 import { rich, strings } from "../strings";
-import { clockText } from "../time";
+import { clockText, parseTime } from "../time";
 import { ConfirmButton, Facts, Notice, Time, useCoreEvents, useKit, useLoad } from "../ui";
 import { requestsHref } from "./activity";
 import { CommandLine } from "./commandLine";
 import {
   type Computer,
   type Flow,
+  failures,
   flowsOf,
   isOwnRow,
   type Network,
@@ -48,11 +49,11 @@ const t = strings("devicePanel", {
   unknown:
     "Your home last reported this computer. Its status and activity will update when your home replies.",
   never: "This computer has not connected yet. Run this command on it to check the link.",
-  day: "Last 24 hours",
+  day: "Recent requests",
   requests: { one: "{count} request", other: "{count} requests" },
-  noRequests: "No requests reported in the last 24 hours.",
+  noRequests: "No recent requests reported.",
   hours: "Requests in each hour, from {from} to now. The most in one hour was {most}.",
-  hoursFrom: "{time}",
+  unknownStart: "Unknown start",
   hoursNow: "now",
   otherKey: "Another key",
   failed: "{count} failed",
@@ -87,7 +88,6 @@ const t = strings("devicePanel", {
   usedBy: "Used by",
   fromTo: "{total} from {computer} to {provider}",
   failedRequests: { one: "{count} failed request", other: "{count} failed requests" },
-  notUsed: "Not used in the last 24 hours.",
   yours: "Accounts",
   noOwn: "No account here uses it now.",
   fromHome: "from your home",
@@ -224,13 +224,15 @@ export function Running(props: { computer: Pick<Computer, "traffic">; told: bool
   );
 }
 
-export function Day(props: { computer: Computer; since?: string; filter?: string }) {
+export function Day(props: { computer: Computer; filter?: string }) {
   const p = usePrivacy();
   const traffic = props.computer.traffic;
   if (!traffic) return null;
   const tools = toolsOf(props.computer).filter((tool) => tool.requests > 0);
   const top = Math.max(1, ...traffic.hourly);
-  const from = props.since ? clockText(Date.parse(props.since), Date.now()) : "";
+  const since = props.computer.trafficSince;
+  const start = parseTime(since);
+  const from = start ? clockText(start, Date.now()) : t("unknownStart");
   return (
     <Section
       title={t("day")}
@@ -276,8 +278,8 @@ export function Day(props: { computer: Computer; since?: string; filter?: string
       )}
       {props.filter && (
         <p class="dpane-links">
-          {tools.some((tool) => tool.failed > 0) && (
-            <a class="device-failed" href={`#/requests?failed=1&device=${encodeURIComponent(props.filter)}`}>
+          {failures(props.computer) > 0 && (
+            <a class="device-failed" href={requestsHref({ device: props.filter, failed: true, since })}>
               {t("seeFailed")}
               <Icon name="arrowUpRight" size={13} />
             </a>
@@ -402,7 +404,6 @@ export function ComputerPanel(props: {
   network: Network;
   rows: readonly LentRow[];
   homeVersion?: string;
-  since?: string;
   hereFilter?: string;
   reload: () => void;
   removed: (r: DeviceRemoved) => void;
@@ -468,14 +469,14 @@ export function ComputerPanel(props: {
           <Running computer={c} told={sibling} />
         </Section>
       )}
-      <Day computer={c} since={props.since} filter={c.here ? props.hereFilter : d?.id} />
+      <Day computer={c} filter={c.here ? props.hereFilter : d?.id} />
       {d?.status && (
         <DeviceHealth
           key={d.id}
           device={d}
           status={d.status}
           rows={props.rows}
-          failed={!!c.traffic?.uses.some((u) => u.failed)}
+          failed={failures(c) > 0}
           reload={props.reload}
         />
       )}
@@ -499,13 +500,12 @@ export function ComputerPanel(props: {
 
 export function ProviderPanel(props: {
   node: ProviderNode;
-  since?: string;
   hereFilter: string;
   network: Network;
   pick: (id: string) => void;
   close: () => void;
 }) {
-  const { node, network, since } = props;
+  const { node, network } = props;
   const { api } = useKit();
   const settings = useLoad("settings", api.coreSettings);
   useCoreEvents(["config.changed"], settings.reload);
@@ -525,6 +525,7 @@ export function ProviderPanel(props: {
     .sort((a, b) => b.flow.requests - a.flow.requests);
   const most = Math.max(1, ...users.map((u) => u.flow.requests));
   const total = (c: Computer, flow: Flow, failed: boolean) => {
+    const since = c.trafficSince;
     const device = c.here ? props.hereFilter : c.device?.id;
     const label = failed ? t("failed", { count: flow.failed }) : t("requests", { count: flow.requests });
     const className = failed ? "device-failed" : undefined;
@@ -562,7 +563,7 @@ export function ProviderPanel(props: {
     >
       <Section title={t("usedBy")} end={<span class="dpane-total">{t("day")}</span>}>
         {users.length === 0 ? (
-          <p class="dpane-quiet">{t("notUsed")}</p>
+          <p class="dpane-quiet">{t("noRequests")}</p>
         ) : (
           <ul class="dpane-list" style={{ "--dnet-provider": providerColour(node.id) }}>
             {users.map(({ c, flow }) => (

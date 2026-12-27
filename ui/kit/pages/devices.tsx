@@ -8,6 +8,7 @@ import { accountHref, StatePane } from "../parts";
 import { usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
 import { rich, strings } from "../strings";
+import { clockText, parseTime } from "../time";
 import { ConfirmButton, Notice, PageHead, Time, useCoreEvents, useKit, useLoad } from "../ui";
 import { AddComputer, LinkHowTo, WithoutCode } from "./addComputer";
 import {
@@ -19,6 +20,7 @@ import {
   isOwnRow,
   type Network,
   networkOf,
+  passes,
   pickedProvider,
 } from "./computers";
 import { accessSummary } from "./deviceAccess";
@@ -55,7 +57,9 @@ const t = strings("devices", {
     "Your home keeps the sign-ins and lends them to this computer. Your tools here send their requests straight to the providers.",
   onlineOf: "{online} of {count} computers online",
   runningNow: "{count} running now",
-  lastDay: { one: "{total} request in the last 24 hours", other: "{total} requests in the last 24 hours" },
+  recent: { one: "{total} recent request", other: "{total} recent requests" },
+  since: { one: "{total} request since {time}", other: "{total} requests since {time}" },
+  unavailable: "Activity unavailable",
   unknown: "{count} unknown",
   connecting: "{count} connecting",
   hereOnly: "Activity shows this computer only.",
@@ -318,7 +322,13 @@ export function DevicesPage() {
                       filter={address.filter}
                       find={address.find}
                       pick={address.pick}
-                      show={(change) => go(change, "replace")}
+                      show={(change) => {
+                        const selected = network.computers.find((c) => c.id === address.pick);
+                        const keep =
+                          selected &&
+                          passes(selected, change.filter ?? address.filter, change.find ?? address.find);
+                        go({ ...change, pick: keep ? address.pick : undefined }, "replace");
+                      }}
                       onPick={pick}
                     />
                   ) : (
@@ -356,7 +366,6 @@ export function DevicesPage() {
                   pick={address.pick}
                   network={network}
                   view={view}
-                  since={traffic?.since}
                   version={status.data?.version}
                   reload={state.reload}
                   removed={onRemoved}
@@ -440,6 +449,9 @@ function Overview(props: { network: Network; linked: boolean }) {
   const unknown = computers.filter((c) => c.state === "unknown").length;
   const connecting = computers.filter((c) => c.state === "connecting").length;
   const running = computers.reduce((sum, c) => sum + (c.traffic?.running.length ?? 0), 0);
+  const history = computers.filter((c) => c.traffic);
+  const start = history[0]?.trafficSince;
+  const since = history.every((c) => c.trafficSince === start) && parseTime(start);
   const requests = computers.reduce((sum, c) => sum + (c.traffic?.requests ?? 0), 0);
   return (
     <div class="devices-figures" data-part="devices-figures">
@@ -453,14 +465,21 @@ function Overview(props: { network: Network; linked: boolean }) {
       )}
       {unknown > 0 && <span>{t("unknown", { count: unknown })}</span>}
       {connecting > 0 && <span>{t("connecting", { count: connecting })}</span>}
-      <span data-running={running > 0 ? "" : undefined}>
-        {rich(t("runningNow"), { count: <strong class="devices-count">{running}</strong> })}
-      </span>
-      <span>
-        {rich(t("lastDay", { count: requests }), {
-          total: <strong class="devices-count">{count(requests)}</strong>,
-        })}
-      </span>
+      {history.length ? (
+        <>
+          <span data-running={running > 0 ? "" : undefined}>
+            {rich(t("runningNow"), { count: <strong class="devices-count">{running}</strong> })}
+          </span>
+          <span>
+            {rich(t(since ? "since" : "recent", { count: requests }), {
+              time: since && clockText(since, Date.now()),
+              total: <strong class="devices-count">{count(requests)}</strong>,
+            })}
+          </span>
+        </>
+      ) : (
+        <span>{t("unavailable")}</span>
+      )}
       <Info label={t("how")}>{t(props.linked ? "introLinked" : "intro")}</Info>
     </div>
   );
@@ -474,7 +493,6 @@ function Picked(props: {
   pick?: string;
   network: Network;
   view: DevicesView;
-  since?: string;
   version?: string;
   reload: () => void;
   removed: (r: DeviceRemoved) => void;
@@ -491,7 +509,6 @@ function Picked(props: {
       <ProviderPanel
         node={node}
         network={network}
-        since={props.since}
         hereFilter={view.link.core_id}
         pick={props.onPick}
         close={close}
@@ -513,7 +530,7 @@ function Picked(props: {
         {computer.traffic && (
           <>
             <Running computer={computer} told />
-            <Day computer={computer} since={props.since} />
+            <Day computer={computer} />
           </>
         )}
       </HomePanel>
@@ -525,7 +542,6 @@ function Picked(props: {
       network={network}
       rows={ownAccounts(network).filter((r) => r.lent)}
       homeVersion={view.link.state === "linked" ? view.link.home?.version : props.version}
-      since={props.since}
       hereFilter={view.link.core_id}
       reload={props.reload}
       removed={props.removed}

@@ -744,6 +744,8 @@
   }
 
   .dlist-count {
+    display: grid;
+    justify-items: end;
     justify-self: end;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -790,11 +792,6 @@
       grid-area: status;
     }
 
-    .dlist-count {
-      display: grid;
-      justify-items: end;
-    }
-
     .dlist-head > .b-search {
       flex: 1 1 100%;
     }
@@ -805,6 +802,10 @@
       display: grid;
       width: 100%;
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .dlist-head .b-segment:last-child:nth-of-type(odd) {
+      grid-column: 1 / -1;
     }
 
     .dlist-head .b-segment {

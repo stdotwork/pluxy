@@ -8,6 +8,7 @@ import { Time, useKit } from "../ui";
 import {
   busiest,
   type Computer,
+  failures,
   groupTraffic,
   isOwnRow,
   joinedTo,
@@ -43,7 +44,7 @@ const t = strings("devicesMap", {
   unknown: "Unknown",
   homeLink: "Home link",
   access: "Account access",
-  traffic: "Requests · last 24 h",
+  traffic: "Recent requests",
   without: {
     one: "1 request with no provider shown",
     other: "{count} requests with no provider shown",
@@ -51,7 +52,6 @@ const t = strings("devicesMap", {
   moreOnline: "{count} online",
   moreUnknown: "{count} unknown",
   moreProblems: { one: "1 needs attention", other: "{count} need attention" },
-  day: "{count} in 24 h",
   running: "{count} running",
   missing: "Cannot use {providers}",
   missingMany: "Cannot use {count} providers",
@@ -70,10 +70,7 @@ const t = strings("devicesMap", {
   addFirst: "Add another computer",
   addAbout: "Uses your accounts, no sign-in there",
   about: "{name}, {state}. {requests}, {running}.",
-  aboutRequests: {
-    one: "{count} request in the last 24 hours",
-    other: "{count} requests in the last 24 hours",
-  },
+  requests: { one: "{total} request", other: "{total} requests" },
   aboutRunning: "{count} running now",
   provider: "{name}: {accounts}",
 });
@@ -85,6 +82,13 @@ const TOOL_DOT = 22;
 const TOOLS_MOST = 5;
 
 export const count = (n: number) => n.toLocaleString("en");
+
+export const requestCount = (n: number) => t("requests", { count: n, total: count(n) });
+
+export function failedText(c: Pick<Computer, "traffic">) {
+  const n = failures(c);
+  return n ? t("failures", { count: count(n) }) : undefined;
+}
 
 export function useWidth<T extends HTMLElement>(first: number) {
   const box = useRef<T>(null);
@@ -122,7 +126,6 @@ export function problemText(c: Computer): string | undefined {
       return p.providers.length > 2
         ? t("addingMany", { count: p.providers.length })
         : t("adding", { providers: p.providers.map((id) => providerName(id)).join(", ") });
-    case "failures":
     case "health":
       return t(p.kind, { count: p.count });
     case "noAccounts":
@@ -194,7 +197,8 @@ function ComputerText({ computer: c }: { computer: Computer }) {
           <span class="dnet-state" />
           <StateLine computer={c} />
         </span>
-        {requests > 0 && <span class="b-num">{t("day", { count: count(requests) })}</span>}
+        {requests > 0 && <span class="b-num">{requestCount(requests)}</span>}
+        {failedText(c)}
         {running > 0 && (
           <strong class="dnet-running">
             <Icon name="pulse" size={14} />
@@ -240,7 +244,7 @@ function aboutComputer(c: Computer, here: string): string {
     ? t("about", {
         name: c.shown,
         state: status,
-        requests: t("aboutRequests", { count: c.traffic.requests }),
+        requests: [requestCount(c.traffic.requests), failedText(c)].filter(Boolean).join(", "),
         running: t("aboutRunning", { count: c.traffic.running.length }),
       })
     : `${c.shown}, ${status}`;
@@ -585,9 +589,8 @@ export function DevicesMap(props: {
                 {more.traffic.running.length > 0 && (
                   <span class="dnet-running">{t("running", { count: more.traffic.running.length })}</span>
                 )}
-                {more.traffic.requests > 0 && (
-                  <span>{t("day", { count: count(more.traffic.requests) })}</span>
-                )}
+                {more.traffic.requests > 0 && <span>{requestCount(more.traffic.requests)}</span>}
+                {failedText(more)}
                 <span>{t("moreIn")}</span>
               </span>
             </span>
@@ -619,7 +622,7 @@ export function DevicesMap(props: {
               key={n.id}
               class="dnet-service"
               data-dim={on ? undefined : ""}
-              aria-label={`${t("provider", { name: providerName(n.id), accounts: providerAccounts(n) })}. ${t("aboutRequests", { count: requests })}${activity ? `, ${activity}` : ""}`}
+              aria-label={`${t("provider", { name: providerName(n.id), accounts: providerAccounts(n) })}. ${requestCount(requests)}${activity ? `, ${activity}` : ""}`}
               style={{
                 left: `${at?.x ?? 0}px`,
                 top: `${at?.y ?? 0}px`,
@@ -633,7 +636,7 @@ export function DevicesMap(props: {
                 <strong>{providerName(n.id)}</strong>
                 {size !== "narrow" && <span class="dnet-muted">{providerAccounts(n)}</span>}
                 {activity && <span class="dnet-running">{activity}</span>}
-                {requests > 0 && <span class="dnet-total b-num">{t("day", { count: count(requests) })}</span>}
+                {requests > 0 && <span class="dnet-total b-num">{requestCount(requests)}</span>}
               </span>
             </button>
           );

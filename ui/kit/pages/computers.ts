@@ -27,7 +27,6 @@ export type ComputerProblem =
   | { kind: "missing"; providers: string[]; details?: MissingProvider[] }
   | { kind: "adding"; providers: string[]; details: MissingProvider[] }
   | { kind: "noAccounts" }
-  | { kind: "failures"; count: number }
   | { kind: "health"; count: number };
 
 export interface Computer {
@@ -43,6 +42,7 @@ export interface Computer {
   problem?: ComputerProblem;
   outdated: boolean;
   traffic?: ComputerTraffic;
+  trafficSince?: string;
   device?: Device;
 }
 
@@ -96,15 +96,17 @@ export function faultsOf(d: Device) {
   );
 }
 
-export function problemOf(d: Device, traffic?: ComputerTraffic): ComputerProblem | undefined {
+export function failures(c: Pick<Computer, "traffic">): number {
+  return c.traffic?.uses.reduce((n, u) => n + (u.failed ?? 0), 0) ?? 0;
+}
+
+export function problemOf(d: Device): ComputerProblem | undefined {
   if (d.online && d.providers?.length) return lacking(d.providers);
   if (d.missing_providers?.length) return { kind: "missing", providers: d.missing_providers };
   if (d.limited_to?.length === 0) return { kind: "noAccounts" };
   if (d.online) {
     const faults = faultsOf(d);
     if (faults && reportTiming(d) !== "previous") return { kind: "health", count: faults };
-    const count = traffic?.uses.reduce((n, u) => n + (u.failed ?? 0), 0) ?? 0;
-    if (count) return { kind: "failures", count };
   }
   return undefined;
 }
@@ -146,7 +148,7 @@ function deviceComputer(
     since: state === "online" ? d.since : state === "offline" ? d.last_seen : d.linked_at,
     version: d.version,
     os: osName(d.os),
-    problem: problemOf(d, traffic),
+    problem: problemOf(d),
     outdated: olderThan(d.version, homeVersion),
     traffic,
     device: d,
@@ -222,7 +224,13 @@ export function networkOf(input: NetworkInput, p: Privacy = privacyMasks(false))
     : undefined;
   const all = home ? [home, here, ...others] : [here, ...others];
   const names = shownNames(all, p);
-  const computers = all.map((c): Computer => ({ ...c, shown: names.get(c.id) ?? "" }));
+  const computers = all.map(
+    (c): Computer => ({
+      ...c,
+      shown: names.get(c.id) ?? "",
+      trafficSince: (c.here || c.device ? input.traffic : input.siblings)?.since,
+    }),
+  );
   return { computers, providers: providerNodes(input, computers) };
 }
 
@@ -322,6 +330,7 @@ export const COMPUTER_FILTERS = [
   "unknown",
   "never",
   "attention",
+  "failed",
 ] as const;
 export type ComputerFilter = (typeof COMPUTER_FILTERS)[number];
 
@@ -338,6 +347,8 @@ export function passes(c: Computer, filter: ComputerFilter, find = ""): boolean 
     case "unknown":
     case "never":
       return c.state === filter;
+    case "failed":
+      return failures(c) > 0;
     case "attention":
       return (c.problem !== undefined && c.problem.kind !== "adding") || c.outdated;
     default: {
