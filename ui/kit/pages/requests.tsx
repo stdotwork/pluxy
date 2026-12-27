@@ -221,7 +221,7 @@ export function RequestsPage() {
   const naming = useNaming(accounts.data?.accounts);
   const requestLog = settings.data?.logs.request_log;
   const [list, setList] = useState(() => restoredList(memory, 0));
-  const [failure, setFailure] = useState<string>();
+  const [failure, setFailure] = useState<{ error: string; retry: "refresh" | "catchUp" | "showOlder" }>();
   const [reading, setReading] = useState(true);
   const [older, setOlder] = useState(false);
   const [off, setOff] = useState(false);
@@ -350,7 +350,7 @@ export function RequestsPage() {
         if ("unauthorized" in r) return unauthorized();
         if ("error" in r) {
           arrived.current = undefined;
-          setFailure(r.error);
+          setFailure({ error: r.error, retry: "refresh" });
           setReading(false);
           settle(turn, false);
           return;
@@ -371,7 +371,7 @@ export function RequestsPage() {
         const why = problem(r);
         if (why !== undefined || !r.body) {
           arrived.current = undefined;
-          setFailure(why ?? "");
+          setFailure({ error: why ?? "", retry: "refresh" });
           setReading(false);
           settle(turn, false);
           return;
@@ -421,7 +421,7 @@ export function RequestsPage() {
     if (r.status === 401) return unauthorized();
     const why = problem(r);
     const { body } = r;
-    if (why !== undefined || !body) return setFailure(why ?? "");
+    if (why !== undefined || !body) return setFailure({ error: why ?? "", retry: "catchUp" });
     setFailure(undefined);
     setOff(body.enabled === false);
     inView.measure();
@@ -633,7 +633,7 @@ export function RequestsPage() {
     if (r.status === 401) return unauthorized();
     const why = problem(r);
     if (why !== undefined || !r.body) {
-      setFailure(why ?? "");
+      setFailure({ error: why ?? "", retry: "showOlder" });
       return;
     }
     setFailure(undefined);
@@ -879,7 +879,7 @@ export function RequestsPage() {
         <StatePane
           kind="failed"
           title={t("failedTitle")}
-          details={failure}
+          details={failure?.error}
           primary={{ label: tryAgainWord(), onClick: refresh }}
         />
       );
@@ -888,8 +888,8 @@ export function RequestsPage() {
       <StaleNotice
         of={[{ what: "requests" }]}
         at={shown.at}
-        error={failure}
-        onRetry={seek || older || shown.rows.length === 0 ? refresh : showOlder}
+        error={failure.error}
+        onRetry={{ refresh, catchUp, showOlder }[failure.retry]}
       />
     );
     if (shown.rows.length === 0) {
