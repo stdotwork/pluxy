@@ -468,6 +468,9 @@ func firstServiceConfig(x *invocation, path string, src configSource) error {
 func portFree(x *invocation, path, listen string) error {
 	ln, err := net.Listen("tcp", listen)
 	if err != nil {
+		if !core.PortInUse(err) {
+			return fmt.Errorf("pluxy could not listen on %s: %w", listen, err)
+		}
 		return portTaken(x, path, listen, x.runAgain(), err)
 	}
 	return ln.Close()

@@ -204,6 +204,40 @@ func offers(r management.UpdatesReply) string {
 	return strings.Join(s, ", ")
 }
 
+func TestUpdatesReportsOneCheckAtATime(t *testing.T) {
+	first, second := time.Unix(1, 0).UTC(), time.Unix(2, 0).UTC()
+	const id = "acme/themes"
+	update := management.PackageUpdate{ID: id, Installed: "1.0.0", Version: "1.1.0"}
+	ok := updateCheck{CheckedAt: &first, Packages: map[string]offer{id: {PackageUpdate: update}}}
+	failed := updateCheck{CheckedAt: &second, Errors: []string{"registry unavailable"}}
+	c := &Core{upkeep: &upkeep{last: ok}}
+	c.cur.Store(&snapshot{pkgs: packages.State{id: {ID: id, Version: "1.0.0"}}})
+
+	started := make(chan struct{})
+	var wg sync.WaitGroup
+	t.Cleanup(wg.Wait)
+	wg.Go(func() {
+		next := failed
+		close(started)
+		for t.Context().Err() == nil {
+			c.upkeep.mu.Lock()
+			c.upkeep.last, next = next, c.upkeep.last
+			c.upkeep.mu.Unlock()
+		}
+	})
+	<-started
+	for range 200 {
+		r := c.Updates()
+		if r.CheckedAt.Equal(first) && len(r.Errors) == 0 && slices.Equal(r.Updates, []management.PackageUpdate{update}) {
+			continue
+		}
+		if r.CheckedAt.Equal(second) && slices.Equal(r.Errors, failed.Errors) && len(r.Updates) == 0 {
+			continue
+		}
+		t.Fatalf("mixed update checks: %+v", r)
+	}
+}
+
 func TestUpdateCheckOffersOnlyAReleaseListedBeforeTheInstalledOne(t *testing.T) {
 	reg := newVersionedRegistry(t)
 	reg.publish("1.0.0")

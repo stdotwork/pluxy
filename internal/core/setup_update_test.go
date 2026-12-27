@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -262,6 +263,105 @@ func TestAToolThePersonEditedGetsAnOfferThatSaysWhatChanges(t *testing.T) {
 	}
 	if !c.bringToolUpToDate(context.Background(), "claude-code") || updateShown(c, "claude-code") != nil || readFileOr(settings) != edited {
 		t.Error("kept settings are offered again by the same pluxy")
+	}
+}
+
+func TestFailedRenewalSave(t *testing.T) {
+	t.Run("keeps the earlier connection due", func(t *testing.T) { failRenewalSave(t, false, false) })
+	t.Run("reports a failed restore", func(t *testing.T) { failRenewalSave(t, true, false) })
+	t.Run("reports a failed restore after the plan changed", func(t *testing.T) { failRenewalSave(t, true, true) })
+}
+
+func failRenewalSave(t *testing.T, failRestore, stale bool) {
+	const id = "claude-code"
+	home := connectHome(t)
+	c, h := startConnectCore(t, servingCore)
+	installClientTools(t, h)
+	if code, _, body := connectWith(t, h, id, `{"agent_tools":false}`); code != http.StatusOK {
+		t.Fatalf("connect = %d %s", code, body)
+	}
+	asAnEarlierPluxyWroteIt(t, c, id, func(input map[string]any) { input["picker"] = []map[string]any{} })
+	settings := filepath.Join(home, ".claude", "settings.json")
+	path := filepath.Join(c.setup.toolsDir().Path, id+".json")
+	earlier, record := readFileOr(settings), readFileOr(path)
+	rec, err := c.setup.record(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	plan, _, err := c.planToolUpdate(ctx, management.SetupClient{ID: id, Name: "Claude Code"}, rec, neverWait)
+	if err != nil || plan == nil || !plan.Safe || !plan.Due {
+		t.Fatalf("want a safe update: %v, %v", plan, err)
+	}
+	offer := plan.update(home)
+	if stale {
+		offer.plan = "obsolete"
+	}
+	c.offerUpdate(ctx, id, offer)
+	onRecord := c.setup.onRecord
+	writes := 0
+	c.setup.onRecord = func() {
+		writes++
+		switch writes {
+		case 1:
+			if err := os.Rename(path, path+".saved"); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(path, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		case 2:
+			if failRestore {
+				return
+			}
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Rename(path+".saved", path); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	response := manageCall(t, h, http.MethodPost, "/setup/clients/"+id+"/update", `{"plan":"`+offer.plan+`"}`)
+	c.setup.onRecord = onRecord
+	code, body := response.Code, response.Body.String()
+	if stale && (code != http.StatusConflict || errorCodeOf(t, response) != "conflict" || !strings.Contains(body, errPlanChanged.msg)) {
+		t.Errorf("lost the plan conflict: %d %s", code, body)
+	}
+	if writes < 2 || code == http.StatusOK || readFileOr(settings) != earlier {
+		t.Fatalf("want a failed renewal save before apply, got %d writes and %d %s", writes, code, body)
+	}
+	if failRestore {
+		if !strings.Contains(body, "could not restore the previous connection record") || strings.Contains(body, id+".json") {
+			t.Errorf("want a recovery warning without the local path: %d %s", code, body)
+		}
+		return
+	}
+	if readFileOr(path) != record {
+		t.Error("the failed renewal replaced the earlier connection record")
+	}
+	c.setup.forgetOffer(id)
+	if !c.bringToolUpToDate(ctx, id) || readFileOr(settings) == earlier {
+		t.Error("the next update check skipped the failed renewal")
+	}
+}
+
+func TestConnectionRestoreError(t *testing.T) {
+	restore := errors.New("private restore details")
+	refused := &editError{http.StatusUnprocessableEntity, "refused", "private refusal details"}
+	if got := connectionFailure("Claude Code", refused, nil); got != refused {
+		t.Fatalf("ordinary refusal changed: %v", got)
+	}
+	for _, cause := range []*editError{errPlanChanged, refused} {
+		err := connectionFailure("Claude Code", cause, restore)
+		var public *editError
+		if !errors.Is(err, cause) || !errors.Is(err, restore) || !errors.As(err, &public) {
+			t.Fatalf("lost cause or restore error: %v", err)
+		}
+		if public.status != cause.status || public.code != cause.code || public.msg != err.Error() ||
+			!strings.Contains(public.msg, "could not restore") || strings.Contains(public.msg, "private") {
+			t.Errorf("unexpected recovery error: %+v", public)
+		}
 	}
 }
 

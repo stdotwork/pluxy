@@ -152,7 +152,7 @@ func (r *Repair) leaveTakenPort(b []byte, path string) error {
 	if !PortInUse(err) {
 		return nil
 	}
-	free, err := pickPort(-1, n+1)
+	free, err := pickPort(host, -1, n+1)
 	if err != nil {
 		return fmt.Errorf("finding a free port: %w", err)
 	}

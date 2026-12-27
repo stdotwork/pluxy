@@ -4,8 +4,16 @@ import { act } from "preact/test-utils";
 import { api, type ClientKey, type Setup, type SetupClient } from "../kit/api";
 import { type CoreEvent, createEventHub } from "../kit/events";
 import type { CallOptions, Feature, Host, Method, Reply } from "../kit/host";
-import { ROW_NOTE_MS, Steps, type ToolsOptions, ToolsPage, useMadeKeys } from "../kit/pages/tools";
+import {
+  ConnectButtons,
+  ROW_NOTE_MS,
+  Steps,
+  type ToolsOptions,
+  ToolsPage,
+  useMadeKeys,
+} from "../kit/pages/tools";
 import { agentToolsOf, toolKeyName } from "../kit/pages/tools.helpers";
+import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { REFRESH_WAIT_MS } from "../kit/refresh";
 import { clockText } from "../kit/time";
 import { type Kit, KitContext } from "../kit/ui";
@@ -1905,6 +1913,27 @@ test("Test on a row sends one test and says who answered, or why nothing did", a
   expect(note.textContent).not.toContain("pluxy tested the settings");
 });
 
+test("a second click cannot rename the connection in progress", async () => {
+  const w = world({
+    connect: () => ({ status: 200, body: { client: CONNECTED, files: [] } }),
+  });
+  const notes: string[] = [];
+  const m = await w.mount(
+    <ConnectButtons
+      client={CONNECTED}
+      changed
+      onDone={(note) => notes.push(note.text)}
+      onChanged={() => {}}
+    />,
+  );
+  await act(async () => {
+    buttonIn(m.root, "Connect again").dispatchEvent(new Event("click"));
+    buttonIn(m.root, "Disconnect").dispatchEvent(new Event("click"));
+  });
+  expect(w.calls.map((c) => c.path)).toEqual(["/setup/clients/claude-code/connect"]);
+  expect(notes).toEqual(["Connected. Start Claude Code again so it reads the new settings."]);
+});
+
 test("a test refused for a model nothing serves says so once and offers to connect again", async () => {
   const w = world({
     clients: [CONNECTED],
@@ -1912,27 +1941,42 @@ test("a test refused for a model nothing serves says so once and offers to conne
       status: 422,
       error: { code: "unserved", message: "Claude Code: no account can serve opus. Run pluxy tool connect" },
     }),
-    connect: () => ({ status: 200, body: { client: CONNECTED, files: [] } }),
+    connect: () => ({
+      status: 200,
+      body: { client: CONNECTED, files: [], agent_tools_problem: "failed for person@example.org" },
+    }),
   });
-  const m = await w.mount(<ToolsPage />);
+  const m = await w.mount(
+    <PrivacyContext.Provider value={privacyMasks(true)}>
+      <ToolsPage />
+    </PrivacyContext.Provider>,
+  );
   await press(buttonIn(rowOf(m.root, "Claude Code"), "Test"));
   const note = withPart(m.root, "tool-note")[0] as FakeNode;
   expect(note.textContent).toContain("No working account serves the model Claude Code starts with.");
   expect(note.textContent).not.toContain("pluxy tool connect");
   await press(buttonIn(note, "Connect again"));
   expect(w.calls.some((c) => c.path === "/setup/clients/claude-code/connect")).toBe(true);
-  expect(rowOf(m.root, "Claude Code").textContent).toContain("Connected. Start Claude Code again");
+  const result = rowOf(m.root, "Claude Code").textContent;
+  expect(result).toContain("Connected. Start Claude Code again");
+  expect(result).toContain("Its agent tools could not be added: failed for pe***@e***.org");
+  expect(result).not.toContain("person@example.org");
 });
 
 test("Undo takes back what the row just did, in both directions", async () => {
   let connected = false;
+  let problem: string | undefined;
   const now = () => (connected ? CONNECTED : { ...CAN, state: "not-configured" as const });
   const w = world({
     connect: (call) => {
       connected = call.path.endsWith("/connect");
       return {
         status: 200,
-        body: { client: now(), files: [{ path: "~/.claude/settings.json", change: "restored" }] },
+        body: {
+          client: now(),
+          files: [{ path: "~/.claude/settings.json", change: "restored" }],
+          agent_tools_problem: problem,
+        },
       };
     },
     setup: () => ({
@@ -1956,13 +2000,18 @@ test("Undo takes back what the row just did, in both directions", async () => {
     w.calls.filter((c) => c.method === "POST" && c.path.startsWith("/setup/clients/")).map((c) => c.path);
   await press(buttonIn(rowOf(m.root, "Claude Code"), "Connect"));
   await settle();
+  problem = "settings file is too large";
   await press(buttonIn(rowOf(m.root, "Claude Code"), "Undo"));
   await settle();
   expect(connected).toBe(false);
   expect(rowOf(m.root, "Claude Code").textContent).toContain(
     "Disconnected. ~/.claude/settings.json is back as it was.",
   );
+  const note = withPart(m.root, "tool-note")[0] as FakeNode;
+  expect(note.textContent).toContain("Its agent tools could not be taken out: settings file is too large");
+  expect(attribute(all(note, "p")[0] as FakeNode, "data-tone")).toBe("warn");
   expect(hasButton(rowOf(m.root, "Claude Code"), "Undo")).toBe(false);
+  problem = undefined;
   await press(buttonIn(rowOf(m.root, "Claude Code"), "Connect"));
   await settle();
   await press(buttonIn(rowOf(m.root, "Claude Code"), "Disconnect"));
