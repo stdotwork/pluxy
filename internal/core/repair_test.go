@@ -188,3 +188,34 @@ func TestRepairKeepsAnEditMadeWhileCheckingWhoHoldsThePort(t *testing.T) {
 		t.Errorf("repair lost the edit made during the port check: %v", err)
 	}
 }
+
+func TestRepairSkipsPortsTakenOnlyOnIPv6(t *testing.T) {
+	held, err := net.Listen("tcp6", "[::1]:0")
+	if err != nil {
+		t.Skipf("IPv6 loopback unavailable: %v", err)
+	}
+	defer held.Close()
+	next := held.Addr().(*net.TCPAddr).Port + 1
+	blocked, err := net.Listen("tcp6", net.JoinHostPort("::1", strconv.Itoa(next)))
+	if err != nil {
+		t.Skipf("cannot reserve adjacent port: %v", err)
+	}
+	defer blocked.Close()
+	v4, err := net.Listen("tcp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(next)))
+	if err != nil {
+		t.Skipf("adjacent port unavailable on IPv4: %v", err)
+	}
+	v4.Close()
+
+	path := filepath.Join(t.TempDir(), "config.json")
+	writeTestFile(t, path, strings.Replace(servingCore, "127.0.0.1:8317", held.Addr().String(), 1))
+	r, err := RepairConfig(path, stopped)
+	if err != nil || r.ListenFrom != held.Addr().String() || !strings.HasPrefix(r.Listen, "[::1]:") {
+		t.Fatalf("repair = %+v, %v", r, err)
+	}
+	free, err := net.Listen("tcp6", r.Listen)
+	if err != nil {
+		t.Fatalf("the new address is not free: %v", err)
+	}
+	free.Close()
+}
