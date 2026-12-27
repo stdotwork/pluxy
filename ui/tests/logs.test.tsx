@@ -610,6 +610,42 @@ test("a failed request opens its log, which can be downloaded and its trace copi
   expect(w.saved).toEqual([{ name: FAILED, text: "=== REQUEST INFO ===\nTrace ID: x" }]);
 });
 
+for (const outcome of ["success", "failure", "switch"]) {
+  test(`a late request log cannot reopen or replace the current detail (${outcome})`, async () => {
+    const pending = Promise.withResolvers<Reply<unknown>>();
+    const w = world((c) => {
+      if (c.path === "/request-error-logs") return failedList;
+      if (c.path === `/request-error-logs/${FAILED}?format=json`) return pending.promise;
+      if (c.path.startsWith("/request-log-by-id/"))
+        return { status: 200, body: { name: "second.log", size: 6, content: "second" } };
+      return undefined;
+    });
+    const m = await w.mount("failed");
+    await press(buttonIn(m.root, "v1-chat-completions"));
+    expect(withPart(m.root, "detail")).toHaveLength(1);
+    if (outcome === "switch") {
+      await type(control(m.root, "Trace ID", "input"), "20261125220610-0123456789abcdef");
+      const form = all(m.root, "form")[0];
+      if (!form) throw new Error("missing trace form");
+      await submit(form);
+      expect(box(m.root).textContent).toBe("second");
+    } else {
+      const close = all(m.root, "button").find((b) => attribute(b, "aria-label") === "Close details");
+      if (!close) throw new Error("missing Close details");
+      await press(close);
+      expect(withPart(m.root, "detail")).toHaveLength(0);
+    }
+    pending.resolve(
+      outcome === "failure"
+        ? { status: 500, error: { code: "internal", message: "disk error" } }
+        : { status: 200, body: { name: FAILED, size: 5, content: "first" } },
+    );
+    await settle();
+    if (outcome === "switch") expect(box(m.root).textContent).toBe("second");
+    else expect(withPart(m.root, "detail")).toHaveLength(0);
+  });
+}
+
 const FULL_LOG = [
   "=== REQUEST INFO ===",
   "URL: /v1/chat/completions",
