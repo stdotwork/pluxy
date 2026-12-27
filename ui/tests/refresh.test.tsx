@@ -84,6 +84,58 @@ test("a source that fails, throws or never answers makes the refresh fail, not h
   }
 });
 
+test("a late answer counts while another read makes progress, without hiding failures", async () => {
+  jest.useFakeTimers();
+  for (const failed of [undefined, "devices", "quota"] as const) {
+    const hub = offered();
+    const devices = Promise.withResolvers<boolean>();
+    const quota = Promise.withResolvers<boolean>();
+    const removed = {};
+    hub.setSource(removed, { what: "link", read: async () => false });
+    hub.setSource({}, { what: "devices", read: () => devices.promise });
+    hub.setSource(
+      {},
+      {
+        what: "quota",
+        read: (progress) => {
+          setTimeout(progress, REFRESH_WAIT_MS / 2);
+          return quota.promise;
+        },
+      },
+    );
+    const refreshing = hub.refresh();
+    jest.advanceTimersByTime(REFRESH_WAIT_MS + 1);
+    await flush();
+    expect(phaseOf(hub)).toBe("running");
+    hub.dropSource(removed);
+    devices.resolve(failed !== "devices");
+    await flush();
+    expect(phaseOf(hub)).toBe("running");
+    quota.resolve(failed !== "quota");
+    await refreshing;
+    const state = hub.state();
+    expect(state.offered && state.unread).toEqual(failed ? [{ what: failed }] : []);
+    expect(phaseOf(hub)).toBe(failed ? "failed" : "done");
+  }
+});
+
+test("a late answer from a previous refresh cannot clear a new failure", async () => {
+  jest.useFakeTimers();
+  const hub = offered();
+  const first = Promise.withResolvers<boolean>();
+  const key = {};
+  hub.setSource(key, { what: "devices", read: () => first.promise });
+  const refreshing = hub.refresh();
+  jest.advanceTimersByTime(REFRESH_WAIT_MS);
+  await refreshing;
+  expect(phaseOf(hub)).toBe("failed");
+  hub.setSource(key, { what: "devices", read: async () => false });
+  await hub.refresh();
+  first.resolve(true);
+  await flush();
+  expect(phaseOf(hub)).toBe("failed");
+});
+
 test("a refresh of a page that was left does not report on the next page", async () => {
   const hub = offered();
   const slow = Promise.withResolvers<boolean>();

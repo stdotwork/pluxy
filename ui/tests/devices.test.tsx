@@ -1,5 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import type { ComponentChildren } from "preact";
+import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import {
   type Account,
@@ -23,6 +24,7 @@ import {
 import type { ClientKey } from "../kit/api/config";
 import type { NetworkMethod } from "../kit/api/network";
 import type { Gate } from "../kit/api/packages";
+import { useAsking } from "../kit/attention";
 import { Toasts } from "../kit/base/toasts";
 import { type CoreEvent, createEventHub } from "../kit/events";
 import { homeLinkStatus } from "../kit/homeLink";
@@ -382,6 +384,7 @@ function world(opts: {
     },
   };
   const toasts = new Toasts({ set: () => 0, clear: () => {}, now: () => 0 });
+  const events = createEventHub(host);
   const kit = {
     toasts,
     host,
@@ -389,7 +392,7 @@ function world(opts: {
     privacy: new PrivacyState(false, () => {}),
     unauthorized: () => {},
     extensionsChanged: () => {},
-    events: createEventHub(host),
+    events,
   } as Kit;
   const mountTree = async (tree: ComponentChildren) => {
     const m = await mountIn(<KitContext.Provider value={kit}>{tree}</KitContext.Provider>);
@@ -427,6 +430,8 @@ function world(opts: {
     await settle();
   };
   return {
+    api: kit.api,
+    events,
     calls,
     state,
     answer,
@@ -441,6 +446,39 @@ function world(opts: {
     submit,
     settle: settleAfter,
   };
+}
+
+for (const signedOut of [false, true]) {
+  const after = signedOut ? "signing out" : "a newer answer";
+  test(`the Devices badge ignores an older answer after ${after}`, async () => {
+    const first = Promise.withResolvers<number>();
+    const asking = { ...standalone(), requests: [request] };
+    let hold = true;
+    const w = world({
+      devices: signedOut ? asking : standalone(),
+      devicesRead: () => (hold ? first.promise : undefined),
+    });
+    const Badge = () => {
+      const [active, setActive] = useState(true);
+      const count = useAsking(w.api, w.events, active);
+      return (
+        <button type="button" onClick={() => setActive(false)}>
+          {count}
+        </button>
+      );
+    };
+    const m = await w.mountTree(<Badge />);
+    expect(w.reads("/devices")).toBe(1);
+    hold = false;
+    w.state.devices = asking;
+    if (signedOut) await w.click(button(m.root, "0"));
+    else await w.emit("device.asked");
+    expect(m.text()).toBe(signedOut ? "0" : "1");
+    first.resolve(200);
+    await settle();
+    expect(m.text()).toBe(signedOut ? "0" : "1");
+    expect(w.reads("/devices")).toBe(signedOut ? 1 : 2);
+  });
 }
 
 test("the command takes the best address core lists, and the browser's address only when core lists none", () => {

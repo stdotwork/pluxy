@@ -60,21 +60,21 @@ const sameRead = (a: Unread, b: Unread) => a.what === b.what && a.account?.id ==
 const unreadOf = (what: ReadName, outcome: RefreshOutcome): readonly Unread[] =>
   outcome === true ? NOTHING_UNREAD : outcome === false ? [{ what }] : outcome;
 
-const settledWithin = (reading: (progress: () => void) => Promise<RefreshOutcome>, ms: number) =>
-  new Promise<RefreshOutcome>((resolve) => {
+const waitForRead = (reading: (progress: () => void) => Promise<void>, ms: number) =>
+  new Promise<void>((resolve) => {
     let late: ReturnType<typeof setTimeout>;
     let ended = false;
-    const end = (outcome: RefreshOutcome) => {
+    const end = () => {
       ended = true;
       clearTimeout(late);
-      resolve(outcome);
+      resolve();
     };
     const progress = () => {
       clearTimeout(late);
-      if (!ended) late = setTimeout(() => end(false), ms);
+      if (!ended) late = setTimeout(end, ms);
     };
     progress();
-    reading(progress).then(end, () => end(false));
+    reading(progress).then(end, end);
   });
 
 export const unreadParts = <W extends ReadName>(parts: Partial<Record<W, boolean>>): Unread[] =>
@@ -131,17 +131,19 @@ export function createRefreshHub(): RefreshHub {
     const mine = ++turn;
     enter("running");
     const reads = [...sources].map(async ([key, { what, read }]) => {
-      const reading = async (progress: () => void) => {
+      const result = { key, left: unreadOf(what, false) };
+      await waitForRead(async (progress) => {
         const outcome = await read(progress);
-        if (mine === turn) answered(key, outcome);
-        return outcome;
-      };
-      return [key, unreadOf(what, await settledWithin(reading, REFRESH_WAIT_MS))] as const;
+        if (mine !== turn) return;
+        if (phase === "running") result.left = unreadOf(what, outcome);
+        else answered(key, outcome);
+      }, REFRESH_WAIT_MS);
+      return result;
     });
     const read = await Promise.all(reads);
     if (mine !== turn) return;
     failed.clear();
-    for (const [key, left] of read) if (left.length > 0 && sources.has(key)) failed.set(key, left);
+    for (const { key, left } of read) if (left.length > 0 && sources.has(key)) failed.set(key, left);
     count();
     enter(unread.length > 0 ? "failed" : "done");
   };

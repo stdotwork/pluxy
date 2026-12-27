@@ -51,12 +51,17 @@ export function useNeedsYou(api: Api, events: EventHub, active: boolean): number
 export function useAsking(api: Api, events: EventHub, active: boolean): number {
   const [count, setCount] = useState(0);
   const [following, setFollowing] = useState(false);
+  const asked = useRef(0);
   const read = useCallback(async () => {
+    const n = ++asked.current;
     const r = await api.devices();
-    if (r.body) setCount(r.body.requests?.length ?? 0);
+    if (n === asked.current && r.body) setCount(r.body.requests?.length ?? 0);
   }, [api]);
   useEffect(() => {
-    if (!active) return setCount(0);
+    if (!active) {
+      asked.current++;
+      return setCount(0);
+    }
     void read();
     return events.subscribe([DEVICE_ASKED, DEVICES_CHANGED], () => void read(), setFollowing);
   }, [active, events, read]);
