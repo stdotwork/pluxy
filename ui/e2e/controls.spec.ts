@@ -35,17 +35,21 @@ function heights(scope: Locator) {
     ]
       .filter((el) => el.getBoundingClientRect().height > 0)
       .map((el) => ({
-        main: !!el.closest('[data-part="header-actions"]') && el.dataset.variant === "primary",
+        header: !!el.closest('[data-part="header-actions"], [data-part="page-refresh"]'),
+        primary: el.dataset.variant === "primary",
+        timedQuota: !!el.querySelector("time.al-read"),
         height: Math.round(el.getBoundingClientRect().height),
       })),
   );
 }
 
 for (const [theme, control, main] of [
-  ["", 28, 32],
+  ["", 32, 32],
   ["pluxy/terminal", 24, 28],
 ] as const) {
-  test(`buttons, inputs and selects are size.control high: ${theme || "pluxy/default"}`, async ({ page }) => {
+  test(`account controls, header actions and quota checks use their theme heights: ${theme || "pluxy/default"}`, async ({
+    page,
+  }) => {
     await core.mgmt("PUT", "/theme", { id: theme });
     await openAccounts(page);
     const list = await heights(page.locator("body"));
@@ -58,9 +62,14 @@ for (const [theme, control, main] of [
     await page.locator('[data-part="account-more"] summary').click();
     await expect(page.getByRole("button", { name: "Send a test request", exact: true })).toBeVisible();
     const all = [...list, ...beside, ...(await heights(page.locator("body")))];
-    expect(all.filter((c) => !c.main).length).toBeGreaterThan(5);
-    expect(new Set(all.filter((c) => !c.main).map((c) => c.height))).toEqual(new Set([control]));
-    expect(all.filter((c) => c.main).map((c) => c.height)).toEqual([main]);
+    const ordinary = all.filter((c) => !c.header && !c.timedQuota);
+    const header = all.filter((c) => c.header);
+    const quota = all.filter((c) => c.timedQuota);
+    expect(ordinary.length).toBeGreaterThan(5);
+    expect(new Set(ordinary.map((c) => c.height))).toEqual(new Set([control]));
+    expect(header.filter((c) => c.primary)).toHaveLength(1);
+    expect(new Set(header.map((c) => c.height))).toEqual(new Set([main]));
+    expect(new Set(quota.map((c) => c.height))).toEqual(new Set([44]));
   });
 }
 
