@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Account } from "../kit/api";
 import {
+  accountSearch,
   accountsAddress,
   accountsHash,
   arrange,
@@ -8,7 +9,6 @@ import {
   factsLine,
   firstNeeding,
   linesOf,
-  matchesSearch,
   nameProblem,
   orderWord,
   providerAccountsHash,
@@ -357,16 +357,16 @@ test("Find an account matches the public ID, the provider's name, the name, the 
     account("work-01", { public_id: "acc_1a2b3c4d", label: "me@example.com", extension: "pluxy/codex" }),
   ];
   const line = lineOf(list, "work-01");
-  expect(matchesSearch(line, "acc_1A2B")).toBe(true);
-  expect(matchesSearch(line, "codex")).toBe(true);
-  expect(matchesSearch(line, "EXAMPLE")).toBe(true);
-  expect(matchesSearch(line, "work-01")).toBe(true);
-  expect(matchesSearch(line, "ready")).toBe(true);
-  expect(matchesSearch(line, "gemini")).toBe(false);
-  expect(matchesSearch(line, "   ")).toBe(true);
+  expect(accountSearch("acc_1A2B")(line)).toBe(true);
+  expect(accountSearch("codex")(line)).toBe(true);
+  expect(accountSearch("EXAMPLE")(line)).toBe(true);
+  expect(accountSearch("work-01")(line)).toBe(true);
+  expect(accountSearch("ready")(line)).toBe(true);
+  expect(accountSearch("gemini")(line)).toBe(false);
+  expect(accountSearch("   ")(line)).toBe(true);
   const failing = lineOf([account("x", { state: "reauth_required", kind: "oauth" })], "x");
-  expect(matchesSearch(failing, "needs sign-in")).toBe(true);
-  expect(matchesSearch(failing, "ready")).toBe(false);
+  expect(accountSearch("needs sign-in")(failing)).toBe(true);
+  expect(accountSearch("ready")(failing)).toBe(false);
 });
 
 test("Remove leaves out accounts set in the settings file or lent by your home; Turn off, Turn on and Clear cooldown reach every one", () => {

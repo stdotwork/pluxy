@@ -114,14 +114,17 @@
     min-width: 0;
   }
 
-  .accounts-tools .b-select:first-child:has(~ .b-select) {
-    max-width: 14rem;
-  }
-
   .accounts-find {
+    display: flex;
+    align-items: center;
+    gap: calc(var(--b-s) * 2);
     flex: 1 1 17rem;
     max-width: 26rem;
     min-width: 0;
+  }
+
+  .accounts-find > .b-search + .b-select {
+    max-width: 38%;
   }
 
   .accounts-find > .b-search,
@@ -370,11 +373,7 @@
       grid-column: span 2;
     }
 
-    .accounts-tools:has(.b-select ~ .b-select) > .b-select:first-child {
-      flex-basis: 100%;
-      max-width: none;
-    }
-
+    .accounts-find > .b-select,
     .accounts-tools > :is(.b-select, .b-button),
     .accounts-find input[type="search"] {
       min-height: 36px;
@@ -383,7 +382,7 @@
 
   @container (max-width: 375px) {
     .accounts-tools > .b-button > .icon,
-    .accounts-tools .b-select-prefix {
+    .accounts-top .b-select-prefix {
       display: none;
     }
 
@@ -391,7 +390,7 @@
       gap: var(--b-s);
     }
 
-    .accounts-tools > :is(.b-button, .b-select)[data-size] {
+    .accounts-top :is(.b-button, .b-select)[data-size] {
       padding-inline: calc(var(--b-s) * 1.5);
       font-size: var(--px-font-size-small);
     }

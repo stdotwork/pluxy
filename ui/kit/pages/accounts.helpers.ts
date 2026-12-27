@@ -292,12 +292,13 @@ const byQuota = (line: Line) =>
 
 export function arrange(
   sections: readonly Section[],
-  pick: { query: string; tag?: string; show?: Show; sort: Sort },
+  pick: { query: string; tag?: string; hideTags?: boolean; show?: Show; sort: Sort },
 ): Section[] {
+  const matches = accountSearch(pick.query, pick.hideTags);
   const kept = (l: Line) =>
     (!pick.tag || l.account.tags?.includes(pick.tag)) &&
-    matchesSearch(l, pick.query) &&
-    (pick.show === undefined || showOf(l) === pick.show);
+    (pick.show === undefined || showOf(l) === pick.show) &&
+    matches(l);
   const rank = { order: undefined, name: undefined, needs: byNeed, oldest: byAge, least: byQuota }[pick.sort];
   const order = rank ? (x: Line, y: Line) => rank(x) - rank(y) : pick.sort === "name" ? byName : undefined;
   const shown = sections
@@ -369,22 +370,26 @@ export function providerPick(sections: readonly Section[], extension?: string): 
   return { extension, name: own[0]?.name ?? providerName(extension), sections: own };
 }
 
-export function matchesSearch(line: Line, query: string): boolean {
-  const q = query.trim().toLowerCase();
-  if (!q) return true;
-  const a = line.account;
-  return [
-    line.name,
-    a.label,
-    a.id,
-    a.public_id,
-    providerName(a.extension),
-    a.extension,
-    line.plan?.name,
-    line.status.word,
-  ]
-    .filter((s): s is string => !!s)
-    .some((s) => s.toLowerCase().includes(q));
+export function accountSearch(query: string, hideTags = false) {
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return () => true;
+  return (line: Line) => {
+    const a = line.account;
+    const text = [
+      line.name,
+      a.label,
+      a.id,
+      a.public_id,
+      providerName(a.extension),
+      a.extension,
+      line.plan?.name,
+      line.status.word,
+      hideTags ? undefined : a.tags?.join("\n"),
+    ]
+      .join("\n")
+      .toLowerCase();
+    return terms.every((term) => text.includes(term));
+  };
 }
 
 export function linesOf(sections: readonly Section[]): Line[] {

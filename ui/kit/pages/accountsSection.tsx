@@ -1,7 +1,10 @@
 import type { ComponentChildren } from "preact";
 import { type LineWindow, ProviderMark } from "../parts";
+import { strings } from "../strings";
 import type { Line, Section } from "./accounts.helpers";
 import { ServingWords } from "./servingWords";
+
+const t = strings("accounts.section", { shown: "{count} of {total} shown" });
 
 const HEADED_WINDOWS = 2;
 
@@ -13,7 +16,7 @@ export function headsOf(lines: readonly Line[]): LineWindow[] {
 }
 
 export function SectionHead(props: {
-  section: Pick<Section, "extension" | "name" | "glance">;
+  section: Section;
   heads: readonly LineWindow[];
   now: number;
   id?: string;
@@ -21,6 +24,8 @@ export function SectionHead(props: {
   children?: ComponentChildren;
 }) {
   const { section: s, heads } = props;
+  const count = s.groups.reduce((n, group) => n + group.lines.length, 0);
+  const total = s.glance.provider.pools.reduce((n, pool) => n + pool.members.length, 0);
   const Title = props.level === 3 ? "h3" : "h2";
   return (
     <header class="al-section-head">
@@ -29,7 +34,11 @@ export function SectionHead(props: {
         <Title class="al-section-name" id={props.id}>
           {s.name}
         </Title>
-        <ServingWords glance={s.glance} now={props.now} />
+        {count < total ? (
+          <span class="serving-words">{t("shown", { count, total })}</span>
+        ) : (
+          <ServingWords glance={s.glance} now={props.now} />
+        )}
       </span>
       {heads.length > 0 && (
         <span class="al-head" aria-hidden="true">
