@@ -89,6 +89,14 @@ test("Control K opens it from anywhere, and the same keys close it with focus ba
   await expect(accounts).toBeFocused();
 });
 
+test("dismissing Search on the backdrop returns focus to its opener", async ({ page }) => {
+  await field(page).click();
+  await expect(input(page)).toBeFocused();
+  await page.locator('[data-part="command-backdrop"]').click({ position: { x: 4, y: 4 } });
+  await expect(menu(page)).toHaveCount(0);
+  await expect(field(page)).toBeFocused();
+});
+
 test("a click on a heading or the footer leaves focus in the field, so Escape still closes it", async ({
   page,
 }) => {
@@ -453,6 +461,41 @@ test("at 800 pixels wide the Search field is an icon with a name, and it opens t
   await page.keyboard.type("themes");
   await page.keyboard.press("Enter");
   await expect(pageTitle(page)).toHaveText("Appearance");
+});
+
+test.describe("Search on a phone", () => {
+  test.use({ viewport: { width: 390, height: 668 }, hasTouch: true });
+
+  test("tapping outside dismisses Search without activating the tab underneath", async ({ page }) => {
+    const devices = nav(page).getByRole("link", { name: "Devices", exact: true });
+    const more = nav(page).getByRole("button", { name: "More", exact: true });
+    await more.tap();
+    await field(page).tap();
+    await expect(input(page)).toBeFocused();
+    const tab = await devices.boundingBox();
+    if (!tab) throw new Error("Devices tab missing");
+    await page.touchscreen.tap(tab.x + tab.width / 2, tab.y + tab.height / 2);
+    await expect(menu(page)).toHaveCount(0);
+    await expect(pageTitle(page)).toHaveText("Overview");
+    await expect(more).toBeFocused();
+  });
+
+  test("cancelling Search or refreshing from it returns focus to More", async ({ page }) => {
+    await goTo(page, "Accounts");
+    const more = nav(page).getByRole("button", { name: "More", exact: true });
+    await more.press("Enter");
+    await field(page).press("Enter");
+    await expect(input(page)).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(more).toBeFocused();
+
+    await page.keyboard.press("Enter");
+    await field(page).press("Enter");
+    await input(page).fill("refresh this page");
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("banner").getByRole("status")).toHaveText("Page refreshed");
+    await expect(more).toBeFocused();
+  });
 });
 
 test("at 540 pixels wide the Search field is under More, and it opens the menu in place of the sheet", async ({
