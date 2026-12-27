@@ -27,7 +27,7 @@ export type ComputerProblem =
   | { kind: "missing"; providers: string[]; details?: MissingProvider[] }
   | { kind: "adding"; providers: string[]; details: MissingProvider[] }
   | { kind: "noAccounts" }
-  | { kind: "health"; count: number };
+  | { kind: "health"; count: number; area: "account" | "extension" | "tool" };
 
 export interface Computer {
   id: string;
@@ -86,14 +86,18 @@ export function reportTiming(d: Device) {
   return reported < since ? "previous" : "current";
 }
 
-export function faultsOf(d: Device) {
+export function needsUpdate(c: Computer) {
+  const latest = c.device?.update?.latest;
+  return latest ? olderThan(c.version, latest) : c.outdated;
+}
+
+export function reportFaults(d: Device) {
   const s = d.status;
-  return (
-    (s?.accounts.filter((a) => !a.disabled && !PASSES.includes(a.state)).length ?? 0) +
-    (s?.packages.filter((p) => p.error || ["crashed", "quarantined", "failed"].includes(p.state)).length ??
-      0) +
-    (s?.tools?.filter((t) => t.state === "needs-update").length ?? 0)
-  );
+  const accounts = s?.accounts.filter((a) => !a.disabled && !PASSES.includes(a.state)).length ?? 0;
+  const extensions =
+    s?.packages.filter((p) => p.error || ["crashed", "quarantined", "failed"].includes(p.state)).length ?? 0;
+  const tools = s?.tools?.filter((t) => t.state === "needs-update").length ?? 0;
+  return { accounts, extensions, tools };
 }
 
 export function failures(c: Pick<Computer, "traffic">): number {
@@ -104,9 +108,10 @@ export function problemOf(d: Device): ComputerProblem | undefined {
   if (d.online && d.providers?.length) return lacking(d.providers);
   if (d.missing_providers?.length) return { kind: "missing", providers: d.missing_providers };
   if (d.limited_to?.length === 0) return { kind: "noAccounts" };
-  if (d.online) {
-    const faults = faultsOf(d);
-    if (faults && reportTiming(d) !== "previous") return { kind: "health", count: faults };
+  if (d.online && reportTiming(d) !== "previous") {
+    const { accounts, extensions, tools } = reportFaults(d);
+    const count = accounts + extensions + tools;
+    if (count) return { kind: "health", count, area: tools ? "tool" : extensions ? "extension" : "account" };
   }
   return undefined;
 }
@@ -331,6 +336,7 @@ export const COMPUTER_FILTERS = [
   "never",
   "attention",
   "failed",
+  "running",
 ] as const;
 export type ComputerFilter = (typeof COMPUTER_FILTERS)[number];
 
@@ -347,10 +353,12 @@ export function passes(c: Computer, filter: ComputerFilter, find = ""): boolean 
     case "unknown":
     case "never":
       return c.state === filter;
+    case "running":
+      return !!c.traffic?.running.length;
     case "failed":
       return failures(c) > 0;
     case "attention":
-      return (c.problem !== undefined && c.problem.kind !== "adding") || c.outdated;
+      return (c.problem !== undefined && c.problem.kind !== "adding") || needsUpdate(c);
     default: {
       const _exhaustive: never = filter;
       return _exhaustive;
@@ -363,16 +371,28 @@ export interface MapGroup {
   rest: Computer[];
 }
 
-export function busiest(computers: readonly Computer[], picked?: string): MapGroup {
+export function busiest(computers: readonly Computer[], picked?: string, focused?: string): MapGroup {
   if (computers.length <= MOST_ON_MAP) return { shown: [...computers], rest: [] };
-  const rank = (c: Computer) =>
-    c.isHome || c.here || c.id === picked
-      ? Number.POSITIVE_INFINITY
-      : c.problem
-        ? Number.MAX_SAFE_INTEGER
-        : (c.traffic?.requests ?? 0);
-  const kept = new Set([...computers].sort((a, b) => rank(b) - rank(a)).slice(0, MOST_ON_MAP - 1));
-  return { shown: computers.filter((c) => kept.has(c)), rest: computers.filter((c) => !kept.has(c)) };
+  const rank = (c: Computer) => {
+    if (c.isHome || c.here) return 5;
+    if (passes(c, "attention")) return 4;
+    if (c.state === "offline" || c.state === "never") return 3;
+    if (passes(c, "running")) return 2;
+    if (passes(c, "failed") || c.problem) return 1;
+    return 0;
+  };
+  const ranked = computers.map((c) => {
+    const priority = rank(c);
+    return { c, priority, keep: c.id === picked || c.id === focused ? 6 : priority };
+  });
+  const best = [...ranked].sort(
+    (a, b) => b.keep - a.keep || (b.c.traffic?.requests ?? 0) - (a.c.traffic?.requests ?? 0),
+  );
+  const kept = new Set(best.slice(0, MOST_ON_MAP - 1));
+  const shown = ranked
+    .filter((row) => kept.has(row))
+    .sort((a, b) => Math.max(2, b.priority) - Math.max(2, a.priority));
+  return { shown: shown.map(({ c }) => c), rest: ranked.filter((row) => !kept.has(row)).map(({ c }) => c) };
 }
 
 export function groupTraffic(computers: readonly Computer[]): ComputerTraffic {

@@ -13,6 +13,7 @@ import { clockText, parseTime } from "../time";
 import { ConfirmButton, Notice, PageHead, Time, useCoreEvents, useKit, useLoad } from "../ui";
 import { AddComputer, LinkHowTo, WithoutCode } from "./addComputer";
 import {
+  type ComputerFilter,
   type DevicesAddress,
   devicesAddress,
   devicesHash,
@@ -67,7 +68,11 @@ const t = strings("devices", {
   hereOnly: "Activity shows this computer only.",
   lastUpdate: "Last update from home {time}.",
   checkAgain: "Refresh to check for an update.",
-  catchesUp: "Usage may be incomplete. Check the offline computers.",
+  catchesUp: "Usage may be incomplete while computers are offline.",
+  offline: "{count} offline",
+  never: "{count} not connected yet",
+  attention: { one: "1 needs attention", other: "{count} need attention" },
+  failures: { one: "1 computer with failures", other: "{count} computers with failures" },
   other: "Do you already use pluxy on another computer?",
   loading: "Reading devices…",
   failed: "Could not read this pluxy's devices",
@@ -116,7 +121,7 @@ export function DevicesPage() {
   const addButton = useRef<HTMLButtonElement>(null);
   const showList = address.view === "list";
   const focusList = useRef(false);
-  const previousPick = useRef(address.pick);
+  const previousPick = useRef<string | undefined>(undefined);
   const map = useRef<HTMLDivElement>(null);
   const opening = useRun(state.reload);
   useEffect(() => {
@@ -150,15 +155,19 @@ export function DevicesPage() {
   const link = view?.link.state;
   const was = useRef<LinkStatus["state"] | undefined>(undefined);
   const focused = document.activeElement;
+  const inPane = focused?.closest?.(".dpane");
   useEffect(() => {
     const last = previousPick.current;
-    previousPick.current = address.pick;
+    const pane = map.current?.parentElement?.querySelector<HTMLElement>(":scope > .dpane");
+    previousPick.current = pane ? address.pick : undefined;
     if (focusList.current && showList) {
       focusList.current = false;
       map.current?.querySelector<HTMLElement>(".dlist-head h2")?.focus();
     }
     const before = was.current;
     was.current = link;
+    if (pane && last !== address.pick && !pane.contains(document.activeElement))
+      pane.focus({ preventScroll: true });
     if (document.activeElement !== document.body) return;
     const node = (at: string) => map.current?.querySelector<HTMLElement>(at);
     if (linked && before !== undefined && before !== link) return node(`[data-node="${HOME}"]`)?.focus();
@@ -167,6 +176,8 @@ export function DevicesPage() {
       return (row ?? node(".dlist-head h2"))?.focus();
     }
     if (!focused || focused.isConnected) return;
+    if (pane && inPane) return pane.focus({ preventScroll: true });
+    if (showList) return node(".dlist-head h2")?.focus();
     const button = addButton.current?.getClientRects().length ? addButton.current : undefined;
     (button ?? node('[data-node="add"]') ?? node('[tabindex="0"]'))?.focus();
   });
@@ -210,10 +221,20 @@ export function DevicesPage() {
   const go = (next: Partial<DevicesAddress>, how: "push" | "replace") => {
     const to = { ...address, ...next };
     setAddress(to);
-    if (how === "push") location.hash = devicesHash(to);
+    if (how === "push") history.pushState({ devicesFrom: location.hash }, "", devicesHash(to));
     else history.replaceState(history.state, "", devicesHash(to));
   };
-  const pick = (id: string | undefined) => go({ pick: id }, id === undefined ? "replace" : "push");
+  const pick = (id: string | undefined) => {
+    if (!id && history.state?.devicesFrom === devicesHash({ ...address, pick: undefined }))
+      return history.back();
+    go({ pick: id }, !id || address.pick ? "replace" : "push");
+  };
+  const show = (filter: ComputerFilter) => {
+    const matches = network?.computers.filter((c) => passes(c, filter));
+    if (filter !== "all" && matches?.length === 1) return pick(matches[0]?.id);
+    focusList.current = true;
+    go({ view: "list", pick: undefined, filter, find: "" }, address.pick ? "replace" : "push");
+  };
   const switchView = (view: DevicesAddress["view"]) =>
     go({ view, pick: pickedProvider(address.pick) ? undefined : address.pick }, "replace");
   const add = () => {
@@ -319,7 +340,7 @@ export function DevicesPage() {
                   }}
                 >
                   <div class="devices-toolbar">
-                    <Overview network={network} linked={linked} />
+                    <Overview network={network} linked={linked} show={showList ? undefined : show} />
                     {(!alone || showList) && (
                       <SegmentedControl
                         label={t("view")}
@@ -332,17 +353,20 @@ export function DevicesPage() {
                       />
                     )}
                   </div>
-                  {localOnly ? (
-                    <p class="dnet-caption">
-                      {t("hereOnly")}{" "}
-                      {siblings?.at && rich(t("lastUpdate"), { time: <Time value={siblings.at} /> })}{" "}
-                      {view.link.connection === "online" && siblings?.why === "away" && t("checkAgain")}
-                    </p>
-                  ) : (
-                    network.computers.some((c) => c.state === "offline") && (
-                      <p class="dnet-caption">{t("catchesUp")}</p>
-                    )
-                  )}
+                  <div class="device-shortcuts">
+                    {!showList && <MapActions network={network} show={show} />}
+                    {localOnly ? (
+                      <p class="dnet-caption">
+                        {t("hereOnly")}{" "}
+                        {siblings?.at && rich(t("lastUpdate"), { time: <Time value={siblings.at} /> })}{" "}
+                        {view.link.connection === "online" && siblings?.why === "away" && t("checkAgain")}
+                      </p>
+                    ) : (
+                      network.computers.some((c) => c.state === "offline") && (
+                        <p class="dnet-caption">{t("catchesUp")}</p>
+                      )
+                    )}
+                  </div>
                   {linked ? (
                     <UpdatePermission link={view.link} reload={state.reload} />
                   ) : (
@@ -368,10 +392,7 @@ export function DevicesPage() {
                       network={network}
                       pick={address.pick}
                       onPick={pick}
-                      onMore={() => {
-                        focusList.current = true;
-                        go({ view: "list", pick: undefined, filter: "all", find: "" }, "replace");
-                      }}
+                      onMore={() => show("all")}
                       onAdd={!linked && !waiting && !linking ? add : undefined}
                       alone={alone}
                     />
@@ -476,12 +497,28 @@ function LacksHere(props: { network: Network; reload: () => void }) {
   return <MissingProviders name={here.shown} problem={here.problem} online reload={props.reload} />;
 }
 
-function Overview(props: { network: Network; linked: boolean }) {
+function MapActions(props: { network: Network; show: (filter: ComputerFilter) => void }) {
+  const computers = props.network.computers;
+  return (["offline", "never", "attention", "failed"] as const).map((filter) => {
+    const matches = computers.filter((c) => passes(c, filter));
+    if (!matches.length) return null;
+    return (
+      <Button key={filter} size="small" onClick={() => props.show(filter)}>
+        {t(filter === "failed" ? "failures" : filter, { count: matches.length })}
+        {matches.length === 1 && <span> · {matches[0]?.shown}</span>}
+        <Icon name="chevron" size={13} />
+      </Button>
+    );
+  });
+}
+
+function Overview(props: { network: Network; linked: boolean; show?: (filter: ComputerFilter) => void }) {
   const { computers } = props.network;
   const online = computers.filter((c) => c.state === "online").length;
   const unknown = computers.filter((c) => c.state === "unknown").length;
   const connecting = computers.filter((c) => c.state === "connecting").length;
   const running = computers.reduce((sum, c) => sum + (c.traffic?.running.length ?? 0), 0);
+  const runningNow = rich(t("runningNow"), { count: <strong class="devices-count">{running}</strong> });
   const history = computers.filter((c) => c.traffic);
   const start = history[0]?.trafficSince;
   const since = history.every((c) => c.trafficSince === start) && parseTime(start);
@@ -501,7 +538,14 @@ function Overview(props: { network: Network; linked: boolean }) {
       {history.length ? (
         <>
           <span data-running={running > 0 ? "" : undefined}>
-            {rich(t("runningNow"), { count: <strong class="devices-count">{running}</strong> })}
+            {running && props.show ? (
+              <button class="device-running" type="button" onClick={() => props.show?.("running")}>
+                {runningNow}
+                <Icon name="chevron" size={13} />
+              </button>
+            ) : (
+              runningNow
+            )}
           </span>
           <span>
             {rich(t(since ? "since" : "recent", { count: requests }), {
@@ -542,6 +586,7 @@ function Picked(props: {
     return (
       <ProviderPanel
         node={node}
+        back={props.back}
         network={network}
         hereFilter={view.link.core_id}
         pick={props.onPick}
@@ -578,6 +623,7 @@ function Picked(props: {
       rows={ownAccounts(network).filter((r) => r.lent)}
       homeVersion={view.link.state === "linked" ? view.link.home?.version : props.version}
       hereFilter={view.link.core_id}
+      pick={props.onPick}
       reload={props.reload}
       removed={props.removed}
       close={close}

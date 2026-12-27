@@ -4,7 +4,7 @@ import type { Device, LinkStatus } from "../api/devices";
 import { Button } from "../base";
 import { strings } from "../strings";
 import { Notice, useKit } from "../ui";
-import { type Computer, olderThan } from "./computers";
+import { type Computer, needsUpdate } from "./computers";
 import { useRun } from "./deviceParts";
 
 const t = strings("deviceUpdates", {
@@ -15,6 +15,8 @@ const t = strings("deviceUpdates", {
   off: "Only you can update pluxy here. Allow your home to install signed releases and restart pluxy after requests finish.",
   behind: { one: "One computer is behind", other: "{count} computers are behind" },
   update: "Update pluxy",
+  available: "pluxy {version} → {latest}",
+  installed: "pluxy {version}",
   all: "Update all ({count})",
   one: "Update {name}",
   working: "Updating…",
@@ -70,7 +72,7 @@ export function updateState(c: Computer) {
   if (u?.state === "checking" || u?.state === "installing") return "working";
   if (u?.state === "restarting") return "waiting";
   if (u?.state === "restored") return "restored";
-  if (u?.latest ? !olderThan(c.version, u.latest) : !c.outdated) return;
+  if (!needsUpdate(c)) return;
   if (!c.device.online) return "offline";
   if (!u || u.state === "local") return "local";
   if (!u.allowed) return "disabled";
@@ -261,8 +263,17 @@ function UpdateActions({
 export function UpdateOne({ computer, reload }: { computer: Computer; reload: () => void }) {
   const state = updateState(computer);
   if (!state) return null;
+  const latest = computer.device?.update?.latest;
+  const version = computer.version;
   return (
-    <div class="devices-actions">
+    <div class="device-update-one">
+      {version && (
+        <strong>
+          {latest && needsUpdate(computer)
+            ? t("available", { version, latest })
+            : t("installed", { version })}
+        </strong>
+      )}
       <span class="devices-muted">{t(state)}</span>
       <UpdateActions key={state} single computers={[computer]} reload={reload} />
     </div>

@@ -192,13 +192,12 @@ function world(opts: {
   unlink?: Promise<void>;
 }) {
   Object.defineProperty(globalThis, "location", { configurable: true, value: { hash: opts.hash ?? "" } });
+  const navigate = (_: unknown, __: string, url: string) => {
+    location.hash = url;
+  };
   Object.defineProperty(globalThis, "history", {
     configurable: true,
-    value: {
-      replaceState: (_: unknown, __: string, url: string) => {
-        location.hash = url;
-      },
-    },
+    value: { replaceState: navigate, pushState: navigate },
   });
   const calls: Call[] = [];
   const linkReads: Promise<LinkStatus | undefined>[] = [];
@@ -2279,11 +2278,38 @@ test("a request a computer starts shows on the map at once, and is gone when it 
   expect(nodeOf(m.root, laptop.id).textContent).toContain("1 running");
   expect(dots()).toBe(1);
   expect(nodeOf(m.root, "provider:pluxy/codex").textContent).toContain("1 running");
-  await w.click(nodeOf(m.root, laptop.id));
+  await w.click(button(m.root, "1 running now"));
+  expect(location.hash).toBe(`#/devices/${laptop.id}`);
   expect(pane(m.root).textContent).toContain("gpt-5");
   await w.emit("computers.running", { computer: laptop.id, running: [] });
   expect(nodeOf(m.root, laptop.id).textContent).not.toContain("running");
   expect(pane(m.root).textContent).toContain("Nothing is running");
+});
+
+test("running requests open a live list when they span computers", async () => {
+  const second = deviceN(2);
+  const w = world({
+    devices: home(laptop, second),
+    traffic: dayOf(trafficOf(), trafficOf({ computer: second.id })),
+  });
+  const m = await w.mount();
+  for (const computer of [laptop.id, second.id])
+    await w.emit("computers.running", {
+      computer,
+      running: [{ id: "r", started_at: EARLIER, provider: "pluxy/codex" }],
+    });
+  await w.click(button(m.root, "2 running now"));
+  expect(location.hash).toBe("#/devices?show=running");
+  const rows = () =>
+    all(m.root, "button")
+      .filter((b) => attr(b, "class") === "dlist-row")
+      .map((r) => attr(r, "data-computer"));
+  expect(rows()).toEqual([second.id, laptop.id]);
+  await w.emit("computers.running", { computer: second.id, running: [] });
+  expect(rows()).toEqual([laptop.id]);
+  await w.emit("computers.running", { computer: laptop.id, running: [] });
+  expect(rows()).toEqual([]);
+  expect(m.text()).toContain("Running now 0");
 });
 
 test("a failed traffic recount cannot bring back a finished request", async () => {
@@ -2392,6 +2418,8 @@ test("opening a computer keeps it in the address, and its details hold the every
   ])
     expect(text).toContain(part);
   expect(all(pane(m.root), "a").map((a) => attr(a, "href"))).toEqual([
+    `#/requests?provider=pluxy%2Fcodex&device=${laptop.id}&since=${encodeURIComponent(EARLIER)}`,
+    `#/requests?provider=pluxy%2Fclaude&device=${laptop.id}&since=${encodeURIComponent(EARLIER)}`,
     `#/requests?device=${laptop.id}`,
     `#/usage?device=${laptop.id}`,
   ]);
@@ -2613,6 +2641,14 @@ test("a provider links to the computer's requests and failures since the start o
     ),
   });
   const m = await w.mount();
+  await w.click(nodeOf(m.root, laptop.id));
+  const fromComputer = requestLinks(m.root).map((a) => attr(a, "href"));
+  expect(fromComputer).toContain(
+    `#/requests?failed=1&provider=pluxy%2Fcodex&device=${laptop.id}&since=${encodeURIComponent(EARLIER)}`,
+  );
+  expect(fromComputer).toContain(
+    `#/requests?provider=pluxy%2Fclaude&device=${laptop.id}&since=${encodeURIComponent(EARLIER)}`,
+  );
   await w.click(nodeOf(m.root, "provider:pluxy/codex"));
   const scope = `provider=pluxy%2Fcodex&device=${laptop.id}&since=${encodeURIComponent(EARLIER)}`;
   expect(requestLinks(m.root).map((a) => [a.textContent, attr(a, "href")])).toEqual([
@@ -2806,7 +2842,8 @@ test("past eight computers the map groups the quiet ones, and a list with filter
   const rows = () => all(m.root, "button").filter((b) => attr(b, "class") === "dlist-row");
   expect(nodes(m.root).length).toBe(8);
   expect(nodeOf(m.root, "more").textContent).toContain("7 more computers");
-  expect(nodeOf(m.root, "more").textContent).toContain("6 online");
+  expect(nodeOf(m.root, "more").textContent).toContain("7 online");
+  expect(nodeOf(m.root, deviceN(5).id).textContent).toContain("Offline");
   expect(nodeOf(m.root, lackingBox.id)).toBeDefined();
   await w.click(nodeOf(m.root, "more"));
   expect(rows().length).toBe(14);
@@ -3635,6 +3672,7 @@ test("reconnecting leaves the previous report readable until a new one confirms 
   w.state.devices = home({ ...d, status: { ...status, reported_at: since } });
   await w.emit("devices.changed");
   expect(pane(m.root).textContent).not.toContain("Before reconnect");
+  expect(m.text()).toContain("Check extension");
   expect(m.text()).toContain("Needs attention 1");
   w.state.devices = home({ ...d, online: false, since: undefined });
   await w.emit("devices.changed");

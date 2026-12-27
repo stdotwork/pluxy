@@ -194,6 +194,8 @@ test("with many computers the map stays short, the list has them all, and the fi
     since: new Date().toISOString(),
     match: "one-two-three",
     missing_providers: i === 1 ? ["pluxy/codex"] : undefined,
+    version: "1.4.0",
+    update: i === 16 ? { state: "ready", allowed: true, latest: "1.5.0" } : undefined,
   }));
   await page.route("**/v0/management/devices", async (route) => {
     const reply = await route.fetch();
@@ -206,6 +208,24 @@ test("with many computers the map stays short, the list has them all, and the fi
   const node = map.getByRole("button", { name: /^machine-01/ });
   await expect(node).toContainText("Cannot use ChatGPT (Codex)");
   await expect(map.getByRole("button", { name: /^14 more computers/ })).toBeVisible();
+  await page.getByRole("button", { name: /1 offline.*machine-07/ }).press("Enter");
+  const offline = page.getByLabel("Details: machine-07");
+  await expect(offline).toBeFocused();
+  await expect(offline).toContainText("pluxy link status");
+  await page.goBack();
+  await expect(map.getByRole("button", { name: /^machine-07/ })).toBeFocused();
+  await page.getByRole("button", { name: "2 need attention" }).click();
+  await expect(page.getByRole("radio", { name: "Needs attention 2" })).toBeChecked();
+  await expect(page.locator(".dlist-row")).toHaveCount(2);
+  const old = page.locator(".dlist-row").filter({ hasText: "machine-16" });
+  await expect(old).toContainText("Older pluxy");
+  await old.press("Enter");
+  const update = page.getByLabel("Details: machine-16");
+  await expect(update).toContainText("1.4.0 → 1.5.0");
+  await expect(update.getByRole("button", { name: "Update pluxy" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(old).toBeFocused();
+  await page.goBack();
   await node.click();
   await expect(page.getByLabel("Details: machine-01")).toContainText("pluxy ext install pluxy/codex");
   await map.getByRole("button", { name: /^14 more computers/ }).click();
@@ -331,6 +351,58 @@ test("a small home can find a device, switch views and return to the same filter
         }),
       )
       .toBe(true);
+  } finally {
+    await core.mgmt("DELETE", `/devices/${id}`);
+  }
+});
+
+test("a phone follows a computer to its provider and back to filtered history", async ({ page }) => {
+  const id = await linkStudio();
+  const since = new Date(Date.now() - 3600000).toISOString();
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.route("**/v0/management/devices/traffic", async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      await route.fulfill({
+        response,
+        json: {
+          ...body,
+          since,
+          computers: body.computers.map((c: { computer: string }) =>
+            c.computer === id
+              ? {
+                  ...c,
+                  requests: 4,
+                  hourly: [4],
+                  uses: [{ provider: "test/local", requests: 4, failed: 2 }],
+                }
+              : c,
+          ),
+        },
+      });
+    });
+    await openPanel(page, core);
+    await signIn(page, core);
+    await goTo(page, "Devices");
+    await page.getByRole("button", { name: /1 computer with failures.*studio/ }).click();
+    const details = page.getByLabel("Details: studio");
+    const providers = details.getByRole("region", { name: "Providers" });
+    const failed = providers.getByRole("link", { name: /2 failed requests from studio/ });
+    await expect(failed).toBeInViewport();
+    await providers.getByRole("button").press("Enter");
+    const provider = page.getByRole("complementary", { name: /^Details:/ });
+    await provider.getByRole("button", { name: "studio" }).press("Enter");
+    await expect(details).toBeFocused();
+    await failed.click();
+    await expect(page.getByRole("heading", { level: 1, name: "Requests" })).toBeVisible();
+    await expect(page).toHaveURL(
+      `${core.base}/panel/#/requests?failed=1&provider=test%2Flocal&device=${id}&since=${encodeURIComponent(since)}`,
+    );
+    await page.goBack();
+    await expect(details).toBeFocused();
+    await page.goBack();
+    await expect(page.locator(`[data-node="${id}"]`)).toBeFocused();
   } finally {
     await core.mgmt("DELETE", `/devices/${id}`);
   }

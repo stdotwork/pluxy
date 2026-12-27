@@ -209,6 +209,16 @@
     background: color-mix(in srgb, var(--px-color-accent) 5%, var(--px-color-card));
   }
 
+  .dnet-computer[data-attention]:not([aria-pressed="true"], :hover, :focus-visible) {
+    border-color: color-mix(in srgb, var(--px-tone-warn-text) 48%, var(--px-color-card-border));
+  }
+
+  .dnet-computer[data-state="offline"] .dnet-is,
+  .dnet-service-text .device-failed {
+    color: var(--px-tone-warn-text);
+    font-size: var(--px-font-size-small);
+  }
+
   .dnet-computer[data-here] .dmach,
   .dnet-computer[data-centre] .dmach {
     color: var(--px-color-accent);
