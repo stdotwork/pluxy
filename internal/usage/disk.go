@@ -225,6 +225,12 @@ func (s *Store) refill() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if ahead := nowUTC.Add(maxFutureSkew); ahead.Day() != nowUTC.Day() {
+		day := ahead.Format(dayLayout)
+		if _, err := os.Lstat(filepath.Join(s.dir, day+daySuffix)); err == nil {
+			s.markIncompleteDay(day)
+		}
+	}
 	var prevRec time.Time
 	for _, day := range days {
 		path := filepath.Join(s.dir, day+daySuffix)
