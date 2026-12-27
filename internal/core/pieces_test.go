@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 	"unicode/utf8"
 
@@ -505,6 +506,40 @@ func TestASilentProgramPieceIsUnavailable(t *testing.T) {
 	if p.Error == nil || p.Error.Code != llm.CodeUnavailable || p.Data != nil {
 		t.Errorf("a piece whose program never answers = %+v, error %+v; want unavailable", p, p.Error)
 	}
+}
+
+func TestPieceCacheShrinksAsConcurrentMissesFinish(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		pc := newPieceCache()
+		pc.max = 2
+		var release [4]chan struct{}
+		for i := range release {
+			release[i] = make(chan struct{})
+			key := pieceKey{pkg: "a/b", piece: strconv.Itoa(i)}
+			go pc.read(t.Context(), key, time.Minute, func() pieceAnswer {
+				<-release[i]
+				return pieceAnswer{data: json.RawMessage(key.piece)}
+			})
+		}
+		synctest.Wait()
+		go func() {
+			got := pc.read(t.Context(), pieceKey{pkg: "a/b", piece: "0"}, time.Minute, func() pieceAnswer {
+				t.Error("asked twice for the same piece")
+				return pieceAnswer{}
+			})
+			if string(got.data) != "0" {
+				t.Errorf("waiter got %s, want 0", got.data)
+			}
+		}()
+		synctest.Wait()
+		for i, want := range []int{3, 2, 2, 2} {
+			close(release[i])
+			synctest.Wait()
+			if got := len(pc.entries); got != want {
+				t.Errorf("finished %d reads: %d entries, want %d", i+1, got, want)
+			}
+		}
+	})
 }
 
 func TestPieceCacheEvictsTheOldest(t *testing.T) {
