@@ -558,7 +558,7 @@ async function mount(
       if (path === "/packages") return once.packages ? ok({ packages: once.packages }) : hiccup;
       if (path === "/settings") return once.settings ? once.settings() : hiccup;
       return ok({
-        found: { clients: once.clients ?? [] },
+        found: { clients: once.clients ?? [], imports: [] },
         picks: ["claude", "codex", "gemini", "openai-compatible", "xai", "antigravity"].map((id) => ({
           id: `pluxy/${id}`,
           kind: "provider",
@@ -1067,6 +1067,44 @@ describe("the page", () => {
     expect(reads(readAgain.calls).every((c) => c.endsWith("?max_age=120s"))).toBe(true);
     forgetWindows();
   });
+
+  for (const linked of [false, true]) {
+    test(`the setup reminder follows the last ${linked ? "shared" : "local"} account on Overview`, async () => {
+      jest.useFakeTimers();
+      try {
+        const one = list(account("work", { extension: claude, kind: "oauth" }));
+        const round = { ...good, accounts: linked ? one : list() };
+        const shared = ok({
+          state: "linked",
+          core_id: "lap",
+          name: "Laptop",
+          connection: "online",
+          home: { core_id: "studio", name: "Studio", address: "https://studio.test" },
+        });
+        const page = await mount([round], {
+          prefs: new Map([["setup-later", "http://127.0.0.1:8318"]]),
+          link: linked ? () => shared : undefined,
+        });
+        const progress = () => parts(page.root, "setup-later")[0]?.textContent;
+        const reads = (path: string) => page.calls.filter((c) => c === `GET /${path}`).length;
+        const before = ["accounts", "status", "setup", "models"].map(reads);
+        expect(progress()).toContain(linked ? "1 step left." : "2 steps left.");
+        for (const active of [!linked, linked]) {
+          round.accounts = active ? one : list();
+          for (let i = 0; i < 5; i++) await page.emit({ type: "account.changed" });
+          await page.refresh();
+          expect(page.text().includes("Which AI account should pluxy use?")).toBe(!active);
+          expect(progress()).toContain(active ? "1 step left." : "2 steps left.");
+          expect(progress()).toContain(active ? "Accounts (done)" : "Accounts (to do)");
+          expect(progress()).toContain("Coding tools (to do)");
+        }
+        const extra = ["accounts", "status", "setup", "models"].map((p, i) => reads(p) - (before[i] ?? 0));
+        expect(extra).toEqual([2, 2, 0, 0]);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+  }
 
   test("with no accounts it offers sign-in, guided setup and accounts from another computer", async () => {
     const page = await mount([{ ...good, accounts: list() }], {
