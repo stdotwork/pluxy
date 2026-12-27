@@ -361,9 +361,11 @@ function world(opts: {
         };
         return reply<T>(202, state.link);
       }
-      if (method === "DELETE" && path === "/link") {
+      if (method === "DELETE" && (path === "/link" || path.startsWith("/link/switch/"))) {
         if (opts.unlink) await opts.unlink;
         if (answer.unlinkOffline) return reply<T>(0);
+        if (path !== "/link" && path !== `/link/switch/${state.link.switch_revision}`)
+          return { status: 409, error: { code: "conflict", message: "link changed" } };
         const was = state.link;
         state.link = {
           state: "none",
@@ -3212,12 +3214,15 @@ test("a pluxy that became the home no longer says it was unlinked from the old o
   expect(m.text()).not.toContain("was unlinked from");
 });
 
-async function tryNewHome(homeAnswers?: Promise<void>) {
+async function tryNewHome(
+  opts: { homeAnswers?: Promise<void>; older?: boolean; unlink?: Promise<void> } = {},
+) {
   const w = world({
     devices: standalone(),
-    link: { ...linked, connection: "offline" },
+    link: { ...linked, connection: "offline", switch_revision: opts.older ? undefined : "first" },
+    unlink: opts.unlink,
     linkError: { status: 409, code: "conflict", message: "already linked", reason: "already_linked" },
-    homeAnswers,
+    homeAnswers: opts.homeAnswers,
   });
   const m = await w.mount();
   const form = all(m.root, "form").find((f) => f.textContent.includes("New home"));
@@ -3231,7 +3236,7 @@ async function tryNewHome(homeAnswers?: Promise<void>) {
 test("a stale reconnect or an older core's conflict leaves the link alone and allows a retry", async () => {
   for (const message of ["this pluxy is not linked to a home", "already linked"]) {
     const { promise, resolve } = Promise.withResolvers<void>();
-    const { w, m, form } = await tryNewHome(promise);
+    const { w, m, form } = await tryNewHome({ homeAnswers: promise });
     w.answer.linkError = { status: 409, code: "conflict", message };
     await w.settle(async () => resolve());
     expect(m.text()).not.toContain("Switch to your new home");
@@ -3243,11 +3248,37 @@ test("a stale reconnect or an older core's conflict leaves the link alone and al
   }
 });
 
+test("even an identified conflict needs a core that supports conditional unlink", async () => {
+  const { w, m } = await tryNewHome({ older: true });
+  expect(m.text()).not.toContain("Switch to your new home");
+  expect(m.text()).toContain("already linked");
+  expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
+});
+
+test("a relink to the same home in the same second can refuse a switch at DELETE", async () => {
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const { w, m } = await tryNewHome({ unlink: promise });
+  await w.click(button(m.root, "Switch to your new home"));
+  expect(w.calls.filter((c) => c.method === "DELETE").map((c) => c.path)).toEqual(["/link/switch/first"]);
+  w.state.link = { ...w.state.link, switch_revision: "second" };
+  await w.settle(async () => resolve());
+  await settle();
+  expect(w.state.link.switch_revision).toBe("second");
+  expect(posts(w, "/link")).toHaveLength(1);
+  expect(m.text()).not.toContain("Switch to your new home");
+});
+
 test("confirming before the change event arrives cannot unlink a new or restored connection", async () => {
   for (const link of [
-    linked,
-    { ...linked, connection: "offline", linked_at: LATER },
-    { ...linked, connection: "offline", home: { ...server, core_id: "f".repeat(32), name: "studio" } },
+    { ...linked, switch_revision: "first" },
+    { ...linked, connection: "offline", switch_revision: "second" },
+    { ...linked, connection: "offline", linked_at: LATER, switch_revision: "first" },
+    {
+      ...linked,
+      connection: "offline",
+      switch_revision: "first",
+      home: { ...server, core_id: "f".repeat(32), name: "studio" },
+    },
   ] satisfies LinkStatus[]) {
     const { w, m } = await tryNewHome();
     w.state.link = link;
@@ -3290,7 +3321,7 @@ for (const replacement of ["http://192.168.1.99:7589", ""]) {
 
 test("a late new home conflict cannot restore the question after an edit, even if undone", async () => {
   const { promise, resolve } = Promise.withResolvers<void>();
-  const { w, m, form, input } = await tryNewHome(promise);
+  const { w, m, form, input } = await tryNewHome({ homeAnswers: promise });
   await w.type(input, "");
   await w.type(input, JOIN);
   await w.submit(form);
@@ -3320,7 +3351,7 @@ test("switching to a new home waits for a successful unlink before trying the co
   w.answer.linkError = undefined;
   w.answer.unlinkOffline = true;
   await w.click(button(m.root, "Switch to your new home"));
-  expect(w.calls.filter((c) => c.method === "DELETE" && c.path === "/link")).toHaveLength(1);
+  expect(w.calls.filter((c) => c.method === "DELETE" && c.path === "/link/switch/first")).toHaveLength(1);
   expect(posts(w, "/link")).toHaveLength(1);
   expect(w.state.link.state).toBe("linked");
   expect(m.text()).toContain("cannot reach pluxy");
@@ -3338,10 +3369,10 @@ test("a device of a lost home switches to the new one with its join code, after 
   expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
   w.answer.linkError = undefined;
   await w.click(button(m.root, "Switch to your new home"));
-  expect(w.calls.filter((c) => c.path === "/link" && c.method !== "GET").map((c) => c.method)).toEqual([
-    "POST",
-    "DELETE",
-    "POST",
+  expect(w.calls.filter((c) => c.method !== "GET").map((c) => [c.method, c.path])).toEqual([
+    ["POST", "/link"],
+    ["DELETE", "/link/switch/first"],
+    ["POST", "/link"],
   ]);
   expect(w.state.link.connection).toBe("online");
 });

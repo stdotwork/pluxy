@@ -317,3 +317,44 @@ func TestADeviceThatAsksToLinkIsAnnounced(t *testing.T) {
 		}
 	}
 }
+
+func TestSwitchUnlinksOnlyTheOfflineLinkShownToThePanel(t *testing.T) {
+	setTestHome(t)
+	home, device := startLinkCore(t), startLinkCore(t)
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET "+link.WellKnown, home.ServeDescriptor)
+	mux.Handle("POST "+link.Prefix, home.LinkHandler(home.Management()))
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	code, err := home.home.NewCode(1, 0, []string{srv.URL}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := device.Management()
+	if rec := manageCall(t, h, http.MethodPost, "/link", `{"address":"`+code.Join+`"}`); rec.Code != http.StatusOK {
+		t.Fatalf("join = %d", rec.Code)
+	}
+	waitFor(t, "joined but offline", func() bool { return linkOf(t, device).Connection == management.ConnectionOffline })
+	revision := linkOf(t, device).SwitchRevision
+	if revision == "" {
+		t.Fatal("no revision for the offline link")
+	}
+	path := "/link/switch/" + revision
+	if rec := manageCall(t, h, http.MethodDelete, path, ""); rec.Code != http.StatusOK || linkOf(t, device).State != management.LinkNone {
+		t.Fatalf("confirmed switch = %d, want unlinked", rec.Code)
+	}
+
+	approve := askToLink(t, home, device)
+	for _, want := range []string{management.LinkWaiting, management.LinkLinked} {
+		rec := manageCall(t, h, http.MethodDelete, path, "")
+		if rec.Code != http.StatusConflict || errorCodeOf(t, rec) != "conflict" || linkOf(t, device).State != want {
+			t.Fatalf("stale switch = %d, want conflict and still %s", rec.Code, want)
+		}
+		if want == management.LinkWaiting {
+			approve()
+		}
+	}
+	if rec := manageCall(t, h, http.MethodDelete, "/link", ""); rec.Code != http.StatusOK || linkOf(t, device).State != management.LinkNone {
+		t.Fatalf("manual unlink = %d, want unlinked", rec.Code)
+	}
+}

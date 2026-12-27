@@ -671,7 +671,7 @@ export function Waiting(props: { link: LinkStatus; reload: () => void }) {
   );
 }
 
-const linkKey = (l: LinkStatus) => `${l.home?.core_id}:${l.linked_at}`;
+const linkKey = (l: LinkStatus) => `${l.home?.core_id}:${l.linked_at}:${l.switch_revision}`;
 
 export function HomeTrouble(props: { link: LinkStatus; reload: () => void; makeHome: () => void }) {
   const p = usePrivacy();
@@ -809,6 +809,7 @@ export function HomePanel(props: {
 
 function HomeMoved(props: { link: LinkStatus; reload: () => void }) {
   const home = usePrivacy().id(homeName(props.link.home));
+  const revisionToLeave = props.link.switch_revision;
   const { api } = useKit();
   const [address, setAddress] = useState("");
   const [missing, setMissing] = useState(false);
@@ -828,6 +829,7 @@ function HomeMoved(props: { link: LinkStatus; reload: () => void }) {
     const d = r?.details;
     if (
       input.joins &&
+      revisionToLeave &&
       r?.status === 409 &&
       r.error?.code === "conflict" &&
       typeof d === "object" &&
@@ -840,7 +842,7 @@ function HomeMoved(props: { link: LinkStatus; reload: () => void }) {
     }
   };
   const switchHome = () => {
-    if (!conflictingCode || act.busy) return;
+    if (!conflictingCode || !revisionToLeave || act.busy) return;
     const submitted = revision.current;
     return act.run(async () => {
       const r = await api.linkStatus();
@@ -855,7 +857,7 @@ function HomeMoved(props: { link: LinkStatus; reload: () => void }) {
         setConflictingCode(undefined);
         return r;
       }
-      const left = await api.unlink();
+      const left = await api.unlinkForSwitch(revisionToLeave);
       if (left.status < 200 || left.status >= 300) return left;
       setConflictingCode(undefined);
       return api.linkToHome(conflictingCode);
