@@ -40,7 +40,7 @@ import { BecomeHome, HomeCare, MoveHome, type NextCode, SignInAgain, StillHere }
 import { LinkRequests } from "./linkRequests";
 import { SettingGroup } from "./settingGroup";
 import { pageTitle } from "./titles";
-import { type DevicesView, useDevices, useSiblings, useTraffic } from "./useComputers";
+import { type DevicesView, linkSession, useDevices, useSiblings, useTraffic } from "./useComputers";
 
 const t = strings("devices", {
   moveToNew: "Use the new home",
@@ -145,7 +145,7 @@ export function DevicesPage() {
         }
       : saved;
   const linked = view?.link.state === "linked";
-  const session = linked ? `${view.link.home?.core_id}:${view.link.linked_at}` : undefined;
+  const session = view && linkSession(view.link);
   const siblings = useSiblings(session, view?.link.connection);
   const link = view?.link.state;
   const was = useRef<LinkStatus["state"] | undefined>(undefined);

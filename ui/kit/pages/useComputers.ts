@@ -23,11 +23,75 @@ const TRAFFIC_POLL_MS = 3_000;
 const COUNT_AFTER_MS = 1_500;
 const SIBLINGS_MS = 3_000;
 
-const DEVICE_EVENTS = [DEVICE_ASKED, DEVICES_CHANGED, LINK_CHANGED];
+const DEVICE_EVENTS = [DEVICE_ASKED, DEVICES_CHANGED, LINK_CHANGED, "request.finished"];
 
 export interface DevicesView {
   devices: DevicesReply;
   link: LinkStatus;
+}
+
+export const linkSession = (link: LinkStatus) =>
+  link.state === "linked" ? `${link.home?.core_id}:${link.linked_at}` : undefined;
+
+function usePendingUsage(view: DevicesView | undefined, loading: boolean) {
+  const { api, unauthorized } = useKit();
+  const [sample, setSample] = useState<{ view: DevicesView; count?: number }>();
+  const changed = useRef(false);
+  const wake = useRef<() => void>(undefined);
+  useEffect(() => {
+    if (loading) return;
+    if (view?.link.state !== "linked" || view.link.usage_pending === undefined) {
+      changed.current = false;
+      return;
+    }
+    let live = true;
+    let reading = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let delay = COUNT_AFTER_MS;
+    let follow = view.link.connection === "online" && view.link.usage_pending > 0;
+    const schedule = () => {
+      if (reading || document.hidden || (!changed.current && !follow)) return;
+      if (changed.current && delay > COUNT_AFTER_MS) {
+        clearTimeout(timer);
+        timer = undefined;
+        delay = COUNT_AFTER_MS;
+      }
+      timer ??= setTimeout(read, delay);
+    };
+    const read = async () => {
+      timer = undefined;
+      if (document.hidden) return;
+      reading = true;
+      changed.current = false;
+      const r = await api.linkStatus();
+      if (!live) return;
+      reading = false;
+      if (r.status === 401) return unauthorized();
+      const link = r.status === 200 ? r.body : undefined;
+      const count = link && linkSession(link) === linkSession(view.link) ? link.usage_pending : undefined;
+      setSample({ view, count });
+      delay *= 2;
+      follow =
+        delay < REFRESH_MS && (!link || (link.connection === "online" && count !== undefined && count > 0));
+      schedule();
+    };
+    wake.current = schedule;
+    document.addEventListener("visibilitychange", schedule);
+    schedule();
+    return () => {
+      live = false;
+      wake.current = undefined;
+      changed.current = false;
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", schedule);
+    };
+  }, [view, loading, api, unauthorized]);
+  const finished = () => {
+    if (!loading && view?.link.usage_pending === undefined) return;
+    changed.current = true;
+    wake.current?.();
+  };
+  return { count: sample && sample.view === view ? sample.count : view?.link.usage_pending, finished };
 }
 
 export function useDevices() {
@@ -38,9 +102,15 @@ export function useDevices() {
     if (!link.body || link.status >= 300) return { ...link, body: undefined };
     return { status: 200, body: { devices: devices.body, link: link.body } };
   });
-  const followed = useCoreEvents(DEVICE_EVENTS, () => state.reload());
+  const data = state.data;
+  const pending = usePendingUsage(state.phase === "ready" ? data : undefined, state.loading);
+  const followed = useCoreEvents(DEVICE_EVENTS, (signal) => {
+    if (signal.kind === "event" && signal.event.type === "request.finished") pending.finished();
+    else state.reload();
+  });
   usePoll(state.reload, followed ? REFRESH_MS : POLL_MS, !state.loading);
-  return state;
+  if (!data || pending.count === data.link.usage_pending) return state;
+  return { ...state, data: { ...data, link: { ...data.link, usage_pending: pending.count } } };
 }
 
 const isRunning = (data: unknown): data is ComputersRunning =>

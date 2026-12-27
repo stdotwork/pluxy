@@ -1,4 +1,4 @@
-import { afterEach, expect, spyOn, test } from "bun:test";
+import { afterEach, expect, jest, spyOn, test } from "bun:test";
 import type { ComponentChildren } from "preact";
 import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
@@ -65,6 +65,7 @@ afterEach(async () => {
   else Reflect.deleteProperty(globalThis, "history");
   for (const u of unmounts.splice(0)) await u();
   restoreDom();
+  if (jest.isFakeTimers()) jest.useRealTimers();
 });
 
 const LATER = new Date(Date.now() + 9 * 60_000).toISOString();
@@ -200,7 +201,7 @@ function world(opts: {
     },
   });
   const calls: Call[] = [];
-  const linkReads: Promise<LinkStatus>[] = [];
+  const linkReads: Promise<LinkStatus | undefined>[] = [];
   let made = 0;
   const prefs = new Map<string, string>();
   const state = { devices: opts.devices, link: opts.link ?? none };
@@ -223,7 +224,8 @@ function world(opts: {
       }
       if (method === "GET" && path === "/link") {
         const read = linkReads.shift();
-        return reply<T>(200, read ? await read : state.link);
+        const link = read ? await read : state.link;
+        return reply<T>(link ? 200 : 503, link);
       }
       if (method === "GET" && path === "/devices/traffic" && opts.traffic) return reply<T>(200, opts.traffic);
       if (method === "GET" && path === "/link/computers" && opts.siblings)
@@ -2776,6 +2778,106 @@ test("a linked computer sees its home and itself, and its home's details open an
   expect(w.calls.some((c) => c.method === "DELETE" && c.path === "/link")).toBe(true);
   expect(m.text()).toContain("Use its accounts here");
   expect(m.text()).not.toContain("could not be reached");
+});
+
+async function liveHome(link: LinkStatus) {
+  jest.useFakeTimers();
+  const w = world({ devices: standalone(), link, hash: "#/devices/home" });
+  const m = await w.mount();
+  await w.emit("ready");
+  const advance = (ms: number) =>
+    w.settle(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+  return { w, m, advance, text: () => pane(m.root).textContent };
+}
+
+test("Home catches up with offline usage after a burst of requests", async () => {
+  const link: LinkStatus = { ...linked, connection: "offline", usage_pending: 0 };
+  const { w, text, advance } = await liveHome(link);
+  expect(text()).toContain("None queued");
+  const reads = w.reads("/link");
+  const devices = w.reads("/devices");
+  for (let i = 1; i <= 20; i++) {
+    w.state.link = { ...link, usage_pending: i };
+    await w.emit("request.finished", {});
+  }
+  await advance(2000);
+  expect(text()).toContain("20 records awaiting confirmation");
+  await advance(10000);
+  expect(w.reads("/link")).toBe(reads + 1);
+  expect(w.reads("/devices")).toBe(devices);
+});
+
+test("Home follows delayed confirmations after reconnect and stops when the queue drains", async () => {
+  const { w, text, advance } = await liveHome({ ...linked, connection: "offline", usage_pending: 2 });
+  w.state.link = { ...linked, usage_pending: 2 };
+  await w.emit("link.changed");
+  const reads = w.reads("/link");
+  expect(text()).toContain("2 records awaiting confirmation");
+  w.linkReads.push(Promise.resolve(undefined));
+  await advance(2000);
+  expect(text()).toContain("UsageUnknown");
+  w.state.link = { ...linked, usage_pending: 1 };
+  await advance(3000);
+  expect(text()).toContain("1 record awaiting confirmation");
+  w.state.link = { ...linked, usage_pending: 0 };
+  await advance(6000);
+  expect(text()).toContain("None queued");
+  await advance(30000);
+  expect(w.reads("/link")).toBe(reads + 3);
+});
+
+test("Home defers hidden changes and discards a late queue answer across a switch", async () => {
+  const { w, m, text, advance } = await liveHome({ ...linked, usage_pending: 0 });
+  const reads = w.reads("/link");
+  const late = Promise.withResolvers<LinkStatus>();
+  w.linkReads.push(late.promise);
+  await w.emit("request.finished");
+  m.document.visibilityState = "hidden";
+  m.document.dispatch("visibilitychange");
+  await advance(3000);
+  expect(w.reads("/link")).toBe(reads);
+  m.document.visibilityState = "visible";
+  m.document.dispatch("visibilitychange");
+  await advance(2000);
+  expect(w.reads("/link")).toBe(reads + 1);
+  w.state.link = { ...linked, linked_at: LATER, usage_pending: 0 };
+  await w.emit("link.changed");
+  await w.settle(async () => late.resolve({ ...linked, usage_pending: 8 }));
+  expect(text()).toContain("None queued");
+  await advance(3000);
+  expect(w.reads("/link")).toBe(reads + 2);
+  w.state.link = linked;
+  await w.emit("link.changed");
+  await w.emit("request.finished");
+  await advance(3000);
+  expect(text()).toContain("UsageUnknown");
+  expect(w.reads("/link")).toBe(reads + 3);
+});
+
+test("Home coalesces completions during a slow read and drops work on unlink", async () => {
+  const link: LinkStatus = { ...linked, connection: "offline", usage_pending: 0 };
+  const { w, text, advance } = await liveHome(link);
+  const reads = w.reads("/link");
+  const slow = Promise.withResolvers<LinkStatus>();
+  w.linkReads.push(slow.promise);
+  await w.emit("request.finished");
+  await advance(2000);
+  w.state.link = { ...link, usage_pending: 3 };
+  await w.emit("request.finished");
+  await w.emit("request.finished");
+  await advance(5000);
+  expect(w.reads("/link")).toBe(reads + 1);
+  await w.settle(async () => slow.resolve({ ...link, usage_pending: 1 }));
+  await advance(2000);
+  expect(text()).toContain("3 records awaiting confirmation");
+  await w.emit("request.finished");
+  w.state.link = none;
+  await w.emit("link.changed");
+  await w.emit("request.finished");
+  await advance(3000);
+  expect(w.reads("/link")).toBe(reads + 3);
 });
 
 test("Home separates local readiness, usage and routing from contact, even after a failed read", async () => {
