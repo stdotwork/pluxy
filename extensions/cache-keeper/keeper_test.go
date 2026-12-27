@@ -450,6 +450,89 @@ func TestTurningKeepingOffForgetsChatsAndCapturesNothing(t *testing.T) {
 	h.wantEmptyCard()
 }
 
+func TestDisablingKeepingStopsQueuedWarmups(t *testing.T) {
+	for _, reenable := range []bool{false, true} {
+		t.Run(fmt.Sprintf("reenable_before_reply=%t", reenable), func(t *testing.T) {
+			h := newHarness(t, `{}`)
+			h.send(sessionTurn("s-1", "first"))
+			h.wait(time.Second)
+			h.send(sessionTurn("s-2", "queued"))
+			h.wait(50 * time.Minute)
+			started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+			g := &generator{usage: hit}
+			go func() {
+				defer close(done)
+				h.k.warm(t.Context(), func(ctx context.Context, c protocol.GenerateCall) (protocol.Generated, error) {
+					reply, err := g.generate(ctx, c)
+					if len(g.calls) == 1 {
+						close(started)
+						<-release
+					}
+					return reply, err
+				})
+			}()
+			select {
+			case <-started:
+			case <-done:
+				t.Fatal("no warm-up started")
+			}
+			if err := h.k.configure(t.Context(), json.RawMessage(`{"keep_chats_warm":false}`)); err != nil {
+				t.Error(err)
+			}
+			if reenable {
+				if err := h.k.configure(t.Context(), json.RawMessage(`{}`)); err != nil {
+					t.Error(err)
+				}
+				h.send(sessionTurn("s-2", "new message"))
+				h.wait(50 * time.Minute)
+			}
+			close(release)
+			<-done
+			if len(g.calls) != 1 || !strings.Contains(string(g.calls[0].Request.Native.Body), "first") {
+				t.Fatalf("%d warm-ups from the old batch, want only the first", len(g.calls))
+			}
+			if reenable {
+				if n := h.warm(g); n != 1 || !strings.Contains(string(g.calls[1].Request.Native.Body), "new message") {
+					t.Fatalf("after re-enabling, got %d warm-ups, want only the new message", n)
+				}
+			}
+		})
+	}
+}
+
+func TestOnlyClaudeCacheBreakpointsRequestAnHour(t *testing.T) {
+	const policy = `"cache_control":{"type":"ephemeral","ttl":"1h"}`
+	const tool = `"type":"tool_use","id":"t1","name":"set","input":{` + policy + `}`
+	for _, tc := range []struct {
+		name, fields string
+		want         int
+	}{
+		{"tool input", `"messages":[{"role":"assistant","content":[{` + tool + `}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"ok"}]}]`, 0},
+		{"tool schema", `"tools":[{"name":"set","input_schema":{"type":"object","example":{` + policy + `}}}]`, 0},
+		{"metadata", `"metadata":{` + policy + `}`, 0},
+		{"automatic", policy, 1},
+		{"escaped key", `"cache\u005fcontrol":{"type":"ephemeral","ttl":"1h"}`, 1},
+		{"tool", `"tools":[{"name":"set","input_schema":{"type":"object"},` + policy + `}]`, 1},
+		{"message block", `"messages":[{"role":"user","content":[{"type":"text","text":"hi",` + policy + `}]}]`, 1},
+		{"tool result block", `"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":[{"type":"text","text":"ok",` + policy + `}]}]}]`, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, `{}`)
+			tr := sessionTurn("s-1", "hi")
+			fields := tc.fields
+			if !strings.HasPrefix(fields, `"messages"`) {
+				fields += `,"messages":[{"role":"user","content":"hi"}]`
+			}
+			tr.body = `{"model":"claude-test","max_tokens":100,` + fields + `}`
+			h.send(tr)
+			h.wait(50 * time.Minute)
+			if n := h.warm(&generator{usage: hit}); n != tc.want {
+				t.Fatalf("%d warm-ups, want %d", n, tc.want)
+			}
+		})
+	}
+}
+
 func TestAtMostFiveWarmupsRunEachTickOldestFirst(t *testing.T) {
 	h := newHarness(t, `{"max_chats":6}`)
 	for i := range 6 {

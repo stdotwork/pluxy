@@ -47,6 +47,10 @@ func (c *chat) nextWarmup(interval time.Duration) time.Time {
 	return later(c.lastMessage, c.lastWarmup).Add(interval)
 }
 
+func (c *chat) due(now time.Time, s settings) bool {
+	return !c.paused && now.Sub(c.lastMessage) < s.keepFor && !now.Before(c.nextWarmup(s.interval))
+}
+
 type warmup struct {
 	key  string
 	seq  uint64
@@ -214,7 +218,7 @@ func (k *keeper) due() []warmup {
 	k.sweep(now)
 	var ready []*chat
 	for _, c := range k.chats {
-		if !c.paused && !now.Before(c.nextWarmup(k.set.interval)) {
+		if c.due(now, k.set) {
 			ready = append(ready, c)
 		}
 	}
@@ -227,8 +231,18 @@ func (k *keeper) due() []warmup {
 	return out
 }
 
+func (k *keeper) stillDue(w warmup) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	c := k.chats[w.key]
+	return k.set.keepWarm && c != nil && c.seq == w.seq && c.due(k.now(), k.set)
+}
+
 func (k *keeper) warm(ctx context.Context, generate func(context.Context, protocol.GenerateCall) (protocol.Generated, error)) {
 	for _, w := range k.due() {
+		if !k.stillDue(w) {
+			continue
+		}
 		g, err := generate(ctx, w.call)
 		if ctx.Err() != nil {
 			return

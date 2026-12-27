@@ -8,6 +8,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -508,6 +509,33 @@ func TestParseOpenRouterQuota(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestOpenRouterDailyRequestPercent(t *testing.T) {
+	for _, tc := range []struct {
+		daily   string
+		percent *float64
+	}{
+		{`{"used":2,"remaining":8}`, new(20.0)},
+		{`{"used":-1,"remaining":8}`, nil},
+		{`{"used":8,"remaining":-1}`, nil},
+		{`{"used":1e308,"remaining":1e308}`, nil},
+		{`{"used":0,"remaining":8,"limit":null}`, new(0.0)},
+		{`{"used":2,"remaining":0}`, new(100.0)},
+		{`{"used":2}`, nil},
+		{`{"used":0,"remaining":0}`, nil},
+		{`{"used":2,"limit":0}`, new(100.0)},
+	} {
+		q, err := parseOpenRouterQuota([]byte(`{"data":{"free_model_daily_requests":` + tc.daily + `}}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(q.Limits) != 1 || !reflect.DeepEqual(q.Limits[0].UsedPercent, tc.percent) {
+			got, _ := json.Marshal(q.Limits)
+			want, _ := json.Marshal(tc.percent)
+			t.Errorf("%s: limits = %s, want used percent %s", tc.daily, got, want)
+		}
+	}
 }
 
 func TestParseDeepSeekQuota(t *testing.T) {

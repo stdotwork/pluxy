@@ -258,6 +258,13 @@ function offerOf(reg: Registry, p: RegistryPackage): Offer {
   };
 }
 
+function betterOffer(entry: Entry, current: Entry): boolean {
+  const runs = entry.offer?.newest !== undefined;
+  const currentRuns = current.offer?.newest !== undefined;
+  if (runs !== currentRuns) return runs;
+  return TRUST_RANK[entry.trust.tier] < TRUST_RANK[current.trust.tier];
+}
+
 export function catalog(registries: readonly Registry[], installed: readonly Package[]): Entry[] {
   const byId = new Map<string, Entry>();
   for (const reg of registries) {
@@ -276,11 +283,7 @@ export function catalog(registries: readonly Registry[], installed: readonly Pac
         offer: offerOf(reg, p),
       };
       const had = byId.get(p.id);
-      const better =
-        !had ||
-        (had.offer?.newest === undefined && entry.offer?.newest !== undefined) ||
-        TRUST_RANK[entry.trust.tier] < TRUST_RANK[had.trust.tier];
-      if (better) byId.set(p.id, entry);
+      if (!had || betterOffer(entry, had)) byId.set(p.id, entry);
     }
   }
   for (const p of installed) {

@@ -258,7 +258,7 @@ func slug(s string) string {
 func (qs *quotaSummary) limits() ([]protocol.QuotaLimit, map[string][]string) {
 	var out []protocol.QuotaLimit
 	buckets := map[string][]string{}
-	seen := map[string]int{}
+	lastSuffix := map[string]int{}
 	for gi, g := range qs.Groups {
 		group := sdk.FirstNonBlank(g.DisplayName, g.DisplayName2)
 		if group == "" {
@@ -342,10 +342,11 @@ func (qs *quotaSummary) limits() ([]protocol.QuotaLimit, map[string][]string) {
 		})
 		for _, it := range items {
 			l := it.limit
-			if n := seen[l.ID]; n > 0 {
-				l.ID += "_" + strconv.Itoa(n+1)
+			for lastSuffix[l.ID] != 0 {
+				lastSuffix[it.limit.ID]++
+				l.ID = it.limit.ID + "_" + strconv.Itoa(lastSuffix[it.limit.ID])
 			}
-			seen[it.limit.ID]++
+			lastSuffix[l.ID] = 1
 			if it.bucketID != "" {
 				buckets[it.bucketID] = append(buckets[it.bucketID], l.ID)
 			}
