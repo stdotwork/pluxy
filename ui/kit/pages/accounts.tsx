@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { type Account, type AccountChange, problem, runningExtensions } from "../api";
 import { Button, Empty, LinkButton, PlanPill, Search, Select, StateChip } from "../base";
 import { Icon } from "../icons";
+import { Kept } from "../kept";
 import {
   AccountLine,
   billingOf,
@@ -79,6 +80,8 @@ const t = strings("accounts", {
   emptySentence:
     "Add a subscription or an API key. pluxy pools your accounts and moves on when one runs out.",
   find: "Find an account",
+  findTagged: "Name, tag or service",
+  shown: { one: "1 account shown", other: "{count} accounts shown" },
   show: "Show",
   all: "All",
   noMatch: 'No account matches "{search}".',
@@ -495,26 +498,60 @@ interface Landing {
 
 const isFocusLost = () => document.activeElement === null || document.activeElement === document.body;
 
-export function AccountsPage() {
-  const { api, toasts, unauthorized } = useKit();
-  const themes = useThemeState();
-  const p = usePrivacy();
+function useAccountPool() {
   const [selecting, setSelecting] = useState(false);
   useRootMark("selecting", selecting);
   const [acting, setActing] = useState<BatchAction>();
-  const busy = acting !== undefined;
-  const { reads, run, again } = useAccountList(!selecting && !busy);
-  const { accounts, status, week, chains, packages } = reads;
+  const round = useAccountList(!selecting && acting === undefined);
+  const { accounts, status, week, chains, packages } = round.reads;
   const list = accounts.data?.accounts;
   const naming = useNaming(list);
   const running = useMemo(() => runningExtensions(status.data), [status.data]);
   const statusFailed = status.phase === "failed" && status.data === undefined;
+  const windows = useWindows(list, running);
+  const turns = useTurns(week.data?.models, list);
+  const [inUse, setInUse] = useState<ReadonlySet<string>>(NONE_IN_USE);
+  usePageRefresh({ paused: selecting ? t("pausedSelecting") : undefined });
+  const now = Date.now();
+  const pool = sectionsOf({
+    accounts: list ?? [],
+    windows,
+    running,
+    statusFailed,
+    chains: chains.data?.chains,
+    packages: packages.data?.packages,
+    now,
+    mask: (_, a) => naming.of(a),
+    turns,
+    inUse: (a) => inUse.has(a.id),
+  });
+  const batch = { selecting, setSelecting, acting, setActing };
+  return { round, naming, statusFailed, windows, now, pool, setInUse, batch };
+}
+
+export function AccountsPage() {
+  const data = useAccountPool();
+  return <AccountList data={data} />;
+}
+
+function AccountList({ data }: { data: ReturnType<typeof useAccountPool> }) {
+  const { round, naming, statusFailed, windows, now, pool, setInUse, batch } = data;
+  const { selecting, setSelecting, acting, setActing } = batch;
+  const { reads, run, again } = round;
+  const { accounts, status, week, chains, packages } = reads;
+  const list = accounts.data?.accounts;
+  const busy = acting !== undefined;
+  const { api, toasts, unauthorized } = useKit();
+  const themes = useThemeState();
+  const p = usePrivacy();
   const [query, setQuery] = useState("");
   const [tag, setTag] = useState("");
   const [tagging, setTagging] = useState<Account[]>();
-  const choices = new Set(list?.flatMap((a) => a.tags ?? []));
-  if (tag) choices.add(tag);
-  const tags = [...choices].sort();
+  const tags = useMemo(() => {
+    const choices = new Set(list?.flatMap((a) => a.tags ?? []));
+    if (tag) choices.add(tag);
+    return [...choices].sort();
+  }, [list, tag]);
   const [address, setAddress] = useAddress();
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [asking, setAsking] = useState<{ chosen: Account[]; targets: Account[] }>();
@@ -549,24 +586,7 @@ export function AccountsPage() {
   };
   const focusSearch = () => find.current?.querySelector("input")?.focus();
 
-  const windows = useWindows(list, running);
-  const turns = useTurns(week.data?.models, list);
-  const [inUse, setInUse] = useState<ReadonlySet<string>>(NONE_IN_USE);
-  usePageRefresh({ paused: selecting ? t("pausedSelecting") : undefined });
-  const now = Date.now();
-  const pool = sectionsOf({
-    accounts: list ?? [],
-    windows,
-    running,
-    statusFailed,
-    chains: chains.data?.chains,
-    packages: packages.data?.packages,
-    now,
-    mask: (_, a) => naming.of(a),
-    turns,
-    inUse: (a) => inUse.has(a.id),
-  });
-  const sections = tag || query ? arrange(pool, { tag, query, sort: "order" }) : pool;
+  const sections = tag || query ? arrange(pool, { tag, query, hideTags: p.on, sort: "order" }) : pool;
   const all = linesOf(sections);
   const provider = providerPick(sections, address.provider);
   const picked = provider?.sections ?? sections;
@@ -828,6 +848,7 @@ export function AccountsPage() {
   const problems = sharedProblems(visible);
   const saidAbove = groupedIds(problems);
   const testable = visible.filter((l) => canTest(l.account, l.status)).map((l) => l.account);
+  const searchable = list.length > SEARCH_ABOVE || query !== "";
   const facts = factsLine({
     lines: all,
     showing: address.show,
@@ -860,40 +881,46 @@ export function AccountsPage() {
                 onShow={(show) => setAddress({ show, sort: address.sort, pick: address.pick })}
                 onShowAll={showAll}
               />
-              {(list.length > SEARCH_ABOVE || query !== "") && (
+              {(searchable || tags.length > 0) && (
                 <span class="accounts-find" ref={find}>
-                  <Search
-                    label={t("find")}
-                    value={query}
-                    onInput={(value) => {
-                      setQuery(value);
-                      if (address.pick) setAddress({ ...address, pick: undefined });
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.isComposing && !selecting && ordered[0])
-                        location.hash = openHash(ordered[0].id);
-                    }}
-                  />
+                  {searchable && (
+                    <Search
+                      label={t("find")}
+                      placeholder={tags.length && !p.on ? t("findTagged") : undefined}
+                      value={query}
+                      onInput={(value) => {
+                        setQuery(value);
+                        if (address.pick) setAddress({ ...address, pick: undefined });
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.isComposing && !selecting && ordered[0])
+                          location.hash = openHash(ordered[0].id);
+                      }}
+                    />
+                  )}
+                  {tags.length > 0 && (
+                    <Select
+                      size="small"
+                      label={t("tag")}
+                      prefix={tag ? t("tag") : undefined}
+                      disabled={busy}
+                      value={tag}
+                      onChange={filterTag}
+                      options={[
+                        { value: "", label: t("allTags") },
+                        ...tags.map((value, i) => ({
+                          value,
+                          label: p.on ? t("hiddenTag", { number: i + 1 }) : value,
+                        })),
+                      ]}
+                    />
+                  )}
+                  <span class="sr-only" role="status">
+                    {t("shown", { count: visible.length })}
+                  </span>
                 </span>
               )}
               <div class="accounts-tools">
-                {tags.length > 0 && (
-                  <Select
-                    size="small"
-                    label={t("tag")}
-                    prefix={tag ? t("tag") : undefined}
-                    disabled={busy}
-                    value={tag}
-                    onChange={filterTag}
-                    options={[
-                      { value: "", label: t("allTags") },
-                      ...tags.map((value, i) => ({
-                        value,
-                        label: p.on ? t("hiddenTag", { number: i + 1 }) : value,
-                      })),
-                    ]}
-                  />
-                )}
                 {list.length >= 2 && (
                   <Select
                     label={t("sortBy")}
@@ -1000,25 +1027,29 @@ export function AccountsPage() {
                 />
               )
             ) : (
-              <div class="al-sections">
-                {shown.map((section) => (
-                  <SectionBlock
-                    key={section.extension}
-                    section={section}
-                    view={view}
-                    now={now}
-                    requests={weekCount}
-                    quietFix={(id) => firstRepairId !== undefined && id !== firstRepairId}
-                    run={fix}
-                    select={select}
-                    saidAbove={saidAbove}
-                    tests={tests.results}
-                    actions={actionsFor}
-                    pick={opened?.account.id}
-                    hrefOf={openHash}
-                  />
-                ))}
-              </div>
+              <Kept by={[data, p, address, view, checked, tests.results, ...visible]}>
+                {() => (
+                  <div class="al-sections">
+                    {shown.map((section) => (
+                      <SectionBlock
+                        key={section.extension}
+                        section={section}
+                        view={view}
+                        now={now}
+                        requests={weekCount}
+                        quietFix={(id) => firstRepairId !== undefined && id !== firstRepairId}
+                        run={fix}
+                        select={select}
+                        saidAbove={saidAbove}
+                        tests={tests.results}
+                        actions={actionsFor}
+                        pick={opened?.account.id}
+                        hrefOf={openHash}
+                      />
+                    ))}
+                  </div>
+                )}
+              </Kept>
             )}
 
             {!tag &&
