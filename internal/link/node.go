@@ -158,6 +158,7 @@ type Node struct {
 	encrypts       func(ctx context.Context, addr netip.Addr) bool
 	keys           keptCopy[HomeKeys]
 	settings       keptCopy[HomeSettings]
+	routing        routingSync
 	usage          *outbox
 }
 
@@ -415,6 +416,7 @@ func (n *Node) Status() management.LinkStatus {
 	s := management.LinkStatus{State: management.LinkNone, CoreID: n.self.CoreID, Name: n.self.Name, OS: n.self.OS, Ended: n.ended}
 	switch {
 	case n.link != nil:
+		s.RoutingSync = n.routing.status()
 		s.Name = cmpOr(n.link.Name, s.Name)
 		at, since := n.link.LinkedAt, second(n.since)
 		s.State, s.LinkedAt, s.Match = management.LinkLinked, &at, n.link.Match
@@ -747,6 +749,7 @@ func (n *Node) drop(l *homeLink, ended management.LinkEnded) error {
 	n.computers = computersAnswer{}
 	n.keys.drop()
 	n.settings.drop()
+	n.routing = routingSync{}
 	n.usage.leave()
 	home := management.LinkHome{CoreID: l.HomeID, Name: l.HomeName, Address: l.Address}
 	ended.At, ended.Home = second(n.now()), &home
@@ -1047,12 +1050,7 @@ func (n *Node) fromHome(p *peer, l *homeLink) handlers {
 			return nil
 		}),
 		msgSettings: func(_ context.Context, raw json.RawMessage) error {
-			var m settingsMessage
-			if err := json.Unmarshal(raw, &m); err != nil || m.Format != SettingsFormat {
-				log.Printf("error: link: your home's settings message cannot be read (format %d, this pluxy reads %d), so the settings it applies stay as they were: %v", m.Format, SettingsFormat, err)
-				return nil
-			}
-			n.keep(l, func() { n.settings.set(l.HomeID, m.HomeSettings) })
+			n.receiveSettings(l, raw)
 			return nil
 		},
 		msgSpendAnswer: on(func(_ context.Context, m spendAnswer) error { n.spendAnswer(p, m); return nil }),

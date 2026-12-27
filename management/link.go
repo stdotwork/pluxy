@@ -477,10 +477,27 @@ const (
 // LinkAskerLeft is the Code of a LinkAttempt whose POST /link closed before the home answered.
 const LinkAskerLeft = "asker_left"
 
+const (
+	RoutingUnknown      = "unknown"
+	RoutingApplying     = "applying"
+	RoutingApplied      = "applied"
+	RoutingRejected     = "rejected"
+	RoutingIncompatible = "incompatible"
+	RoutingFailed       = "failed"
+)
+
+// RoutingSync describes home routing on this computer during the current link
+// since startup. LastAppliedAt excludes settings restored from disk.
+type RoutingSync struct {
+	State         string     `json:"state"`
+	LastAppliedAt *time.Time `json:"last_applied_at,omitempty"`
+}
+
 // LinkStatus is this core's link to a home. Home's address is the one last connected through.
 // Attempt is set only while State is LinkNone.
 type LinkStatus struct {
-	Update *DeviceUpdate `json:"update,omitempty"`
+	RoutingSync *RoutingSync  `json:"routing_sync,omitempty"`
+	Update      *DeviceUpdate `json:"update,omitempty"`
 
 	State      string       `json:"state"`
 	CoreID     string       `json:"core_id"`

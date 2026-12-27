@@ -43,16 +43,16 @@ func (k *keptCopy[T]) load(homeID string) {
 	}
 }
 
-func (k *keptCopy[T]) set(homeID string, v T) {
+func (k *keptCopy[T]) set(homeID string, v T) (accepted bool) {
 	if k.reject != nil {
 		if err := k.reject(v); err != nil {
 			log.Printf("error: link: your home's %s do not check, so this pluxy keeps the ones it had: %v", k.what, err)
-			return
+			return false
 		}
 	}
 	v = k.check(v)
 	if k.equal(k.value, v) {
-		return
+		return true
 	}
 	if err := k.file.save(homeCopy[T]{HomeID: homeID, Value: v}); err != nil {
 		log.Printf("error: link: your home's %s apply until this pluxy stops, but not after a restart while your home is away: %v", k.what, err)
@@ -61,6 +61,7 @@ func (k *keptCopy[T]) set(homeID string, v T) {
 	if k.on != nil {
 		k.on(v)
 	}
+	return true
 }
 
 func (k *keptCopy[T]) drop() {

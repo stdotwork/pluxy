@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/packages"
+	"github.com/stdotwork/pluxy/management"
 )
 
 const (
@@ -98,10 +101,83 @@ func (n *Node) HomeSettings() HomeSettings {
 	return n.settings.value
 }
 
-func (n *Node) OnSettings(f func(HomeSettings)) {
+func (n *Node) OnSettings(take func(HomeSettings) (newOverlay *json.RawMessage)) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.settings.on = f
+	n.settings.on = func(s HomeSettings) {
+		if overlay := take(s); overlay != nil {
+			n.routing.pending = overlay
+			n.routing.state = management.RoutingApplying
+		}
+	}
+}
+
+type routingSync struct {
+	pending        *json.RawMessage
+	state, refusal string
+	last           time.Time
+}
+
+func (r routingSync) stateNow() string {
+	if r.refusal != "" {
+		return r.refusal
+	}
+	return cmpOr(r.state, management.RoutingUnknown)
+}
+
+func (r routingSync) status() *management.RoutingSync {
+	s := &management.RoutingSync{State: r.stateNow()}
+	if !r.last.IsZero() {
+		at := r.last
+		s.LastAppliedAt = &at
+	}
+	return s
+}
+
+func (n *Node) receiveSettings(l *homeLink, raw json.RawMessage) {
+	var m settingsMessage
+	err := json.Unmarshal(raw, &m)
+	n.mu.Lock()
+	defer n.finishRoutingChange(n.routing)
+	if n.link != l {
+		return
+	}
+	switch {
+	case err != nil || m.Format != SettingsFormat:
+		log.Printf("error: link: your home's settings message cannot be read (format %d, this pluxy reads %d), so the settings it applies stay as they were: %v", m.Format, SettingsFormat, err)
+		n.routing.refusal = management.RoutingIncompatible
+		if err != nil || m.Format == 0 {
+			n.routing.refusal = management.RoutingRejected
+		}
+	case !n.settings.set(l.HomeID, m.HomeSettings):
+		n.routing.refusal = management.RoutingRejected
+	default:
+		n.routing.refusal = ""
+	}
+}
+
+func (n *Node) RoutingResult(overlay *json.RawMessage, applied bool) {
+	n.mu.Lock()
+	defer n.finishRoutingChange(n.routing)
+	if overlay == nil || n.routing.pending != overlay {
+		return
+	}
+	if !applied {
+		n.routing.state = management.RoutingFailed
+		return
+	}
+	n.routing.pending = nil
+	n.routing.state = management.RoutingApplied
+	n.routing.last = n.now().UTC()
+}
+
+func (n *Node) finishRoutingChange(was routingSync) {
+	changed := was.stateNow() != n.routing.stateNow() || was.last != n.routing.last
+	f := n.onChange
+	n.mu.Unlock()
+	if changed && f != nil {
+		f()
+	}
 }
 
 func newKeptSettings(path string, validConfig func(json.RawMessage) error) keptCopy[HomeSettings] {
