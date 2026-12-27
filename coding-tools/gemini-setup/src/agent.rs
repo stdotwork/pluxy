@@ -4,7 +4,7 @@ use pluxy_program::Error;
 use pluxy_setup::{
     apply_agent_tools, clear_agent_tools, make_folder, require_folder, with_folder, AgentTools,
 };
-use pluxy_transactions::{merge_lists, Merge, Pin, Vault};
+use pluxy_transactions::{jsonc, merge_lists, Merge, Pin, Vault};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
@@ -79,24 +79,14 @@ impl Merge for Lists {
                 current.map(<[u8]>::to_vec)
             });
         }
-        let doc = current.map(|c| settings::parse(Some(c))).transpose()?;
-        if current == applied {
-            return Ok(original.map(<[u8]>::to_vec));
-        }
-        let Some(doc) = doc else {
-            return Ok(None);
-        };
-        let value = |b: Option<&[u8]>| -> Result<Option<Value>, Error> {
-            b.map(|b| settings::parse(Some(b)).map(|d| Value::Object(d.value)))
-                .transpose()
-        };
-        let (o, a) = (value(original)?, value(applied)?);
-        let c = Value::Object(doc.value.clone());
-        match merge_lists(o.as_ref(), a.as_ref(), Some(&c)) {
-            None => Ok(None),
-            Some(Value::Object(want)) => Ok(Some(doc.edit(&want))),
-            Some(_) => Err(Error::internal("the merged settings are not an object")),
-        }
+        jsonc::merge(
+            settings::parse,
+            merge_lists,
+            "the merged settings are not an object",
+            original,
+            applied,
+            current,
+        )
     }
 }
 

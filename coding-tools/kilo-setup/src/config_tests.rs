@@ -93,6 +93,10 @@ fn s(b: &[u8]) -> String {
 fn apply_keeps_comments_formatting_and_other_settings_in_place() {
     let out = apply(Some(PERSON.as_bytes()), &settings()).unwrap();
     assert_eq!(s(&out), APPLIED);
+
+    let crlf = |text: &str| text.trim_end_matches('\n').replace('\n', "\r\n");
+    let out = apply(Some(crlf(PERSON).as_bytes()), &settings()).unwrap();
+    assert_eq!(s(&out), crlf(APPLIED));
 }
 
 #[test]
