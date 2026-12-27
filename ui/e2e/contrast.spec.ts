@@ -38,6 +38,13 @@ for (const theme of THEMES) {
       const labels = page.locator(".dnet-tag[data-here], .dnet-add strong");
       await expect(labels).toHaveCount(2);
       const measured = await measureContrast(labels);
+      const add = page.getByRole("button", { name: "Add a computer", exact: true });
+      await expect(add).toBeVisible();
+      measured.push(...(await measureContrast(add)));
+      await page.locator(".dnet-computer[data-here]").click();
+      const links = page.locator(".dpane-links a");
+      await expect(links).toHaveCount(2);
+      measured.push(...(await measureContrast(links)));
       expect(measured.filter((m) => m.ratio < AA)).toEqual([]);
     });
 

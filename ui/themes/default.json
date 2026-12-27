@@ -27,6 +27,8 @@
     "color.text-muted": "#b6b0a6",
     "color.text-subtle": "#a8a298",
     "color.border": "#393633",
+    "color.accent": "#628eff",
+    "color.message-action": "color-mix(in srgb, var(--px-color-accent) 78%, black)",
     "color.nav-selected": "#302b23",
     "color.nav-indicator": "var(--px-color-brand-accent)"
   }
