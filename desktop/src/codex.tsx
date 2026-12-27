@@ -112,7 +112,10 @@ const toggle = (list: string[], v: string, on: boolean, order: readonly string[]
 
 function ModelEditor(props: { m: Model; onChange: (m: Model) => void; onRemove: () => void }) {
   const { m } = props;
-  const set = (patch: Partial<Model>) => props.onChange({ ...m, ...patch });
+  const set = (patch: Partial<Model>) => {
+    const edited = m.edited && [...new Set([...m.edited, ...Object.keys(patch)])];
+    props.onChange({ ...m, ...patch, edited });
+  };
   return (
     <details class="tool-model-row">
       <summary>
@@ -269,7 +272,9 @@ export function CodexPage() {
             ],
           }
         : {};
+  const imports = useAction(() => {});
   const s = useToolSetup<Preview>({
+    importing: imports.busy,
     pkg: PACKAGE,
     name: t("title"),
     scan: "codex",
@@ -295,16 +300,18 @@ export function CodexPage() {
     setForm((f) => ({ ...f, ...patch }));
   };
   const setAgents = (patch: Partial<Agents>) => edit({ agents: { ...form.agents, ...patch } });
-  const imports = useAction(() => {});
   const doImport = () =>
     imports.run(async () => {
       const account = plainReply(await api.codexModels());
+      if (!s.current()) return { status: 200 };
       if (!account.body) return account;
       const { models } = account.body;
       const r = await s.call<{ models: Model[]; missing: string[] }>("import", { models });
-      if (r.body) {
-        edit({ models: withAccountModels(form, r.body.models, models).models });
-        setMissing(r.body.missing);
+      if (s.current() && r.body) {
+        const imported = r.body;
+        s.setDone(false);
+        setForm((current) => withAccountModels(current, imported.models, models));
+        setMissing(imported.missing);
       }
       return r;
     });
@@ -437,7 +444,7 @@ export function CodexPage() {
             </SettingRow>
           </details>
           <SettingRow name={t("catalog")} description={t("catalogNote")}>
-            <Button busy={imports.busy} onClick={doImport} disabled={s.busy || imports.busy || !s.core}>
+            <Button busy={imports.busy} onClick={doImport} disabled={s.busy || !s.core}>
               {t("importModels")}
             </Button>
           </SettingRow>
