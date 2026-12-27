@@ -3,6 +3,7 @@ import { isInView, scrollParent } from "../scroll";
 export interface LeftAt {
   provider: string;
   top: number;
+  expanded: boolean;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
@@ -10,12 +11,12 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "obj
 export function leftAt(state: unknown): LeftAt | undefined {
   const mark = isRecord(state) ? state.home : undefined;
   if (!isRecord(mark) || typeof mark.provider !== "string" || typeof mark.top !== "number") return undefined;
-  return { provider: mark.provider, top: mark.top };
+  return { provider: mark.provider, top: mark.top, expanded: mark.expanded === true };
 }
 
-export function leaveHomeAt(row: HTMLElement, provider: string): void {
+export function leaveHomeAt(row: HTMLElement, provider: string, expanded: boolean): void {
   const kept = isRecord(history.state) ? history.state : {};
-  const home: LeftAt = { provider, top: row.getBoundingClientRect().top };
+  const home: LeftAt = { provider, expanded, top: row.getBoundingClientRect().top };
   history.replaceState({ ...kept, home }, "");
 }
 

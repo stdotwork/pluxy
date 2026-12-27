@@ -17,7 +17,7 @@ const t = strings("home.start", {
   connectNote: "So its requests go through pluxy",
   found: "Found here",
   signIn: "Sign in",
-  otherServices: "Other AI services",
+  otherServices: "AI services",
 });
 
 const NODE = 44;

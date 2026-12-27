@@ -1,20 +1,22 @@
 import type { ClientKey } from "../api/config";
 import type { UsageSummary } from "../api/usage";
-import { Spark } from "../charts";
+import { useMedia } from "../appFrame";
+import { Spark, StackedBars } from "../charts";
 import { Icon } from "../icons";
 import { keyName, tryAgainWord } from "../parts";
 import { money } from "../parts/cost";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
+import { formatTime, hourRange } from "../time";
 import { Button } from "../ui";
-import { shortCount } from "./activity";
+import { requestsHref, shortCount } from "./activity";
 import type { Read } from "./home.helpers";
-import { type Measure, surgeOf, type Trend, trendOf } from "./homeToday";
-
+import { daysAt, type Measure, surgeOf, type Trend, trendOf } from "./homeToday";
 import { yesterdayCosts } from "./usageView";
 
 const t = strings("home.today", {
   title: "Today",
+  costs: "Tokens and costs",
   usage: "Usage",
   yesterdaySpend: "Yesterday’s costs",
   requests: "Requests",
@@ -25,18 +27,20 @@ const t = strings("home.today", {
   about: "≈ {amount}",
   perUseHelp: "Estimated charges for API accounts and paid extra usage.",
   inPlanHelp: "What your subscriptions covered, estimated at API prices. You do not pay this.",
-  more: "{percent}% up on yesterday",
-  less: "{percent}% down on yesterday",
+  more: "+{percent}% vs yesterday",
+  less: "−{percent}% vs yesterday",
   same: "Same as yesterday",
   times: "{times} times yesterday",
   quiet: "None by now yesterday",
-  key: "Dashed lines show yesterday’s hourly totals. Changes compare the same time of day.",
-  compared: "Compared with the same time yesterday.",
-  notBilled: "At API prices, not billed",
+  chart: "Requests by hour",
+  hour: "Hour",
+  answered: "Answered",
+  yesterday: "Yesterday",
+  compared: "Compared with the estimate for this time yesterday.",
   unpriced: { one: "1 request has no known price.", other: "{count} requests have no known price." },
   notKnown: "Not known",
   share: "{percent}% of requests",
-  noFailed: "Every request went through",
+  noFailed: "No failures reported",
   trend: "{name} by the hour, today against yesterday",
   recordOff: "pluxy is not keeping a record of requests.",
   recordOn: "Turn it on",
@@ -46,8 +50,12 @@ const t = strings("home.today", {
   see: "See them",
 });
 
-const priceValue = ({ sum }: Trend, missing: number) =>
-  sum > 0 ? t("about", { amount: money(sum) }) : missing > 0 ? t("notKnown") : money(0);
+const priceValue = ({ sum }: Trend, missing?: number) =>
+  sum > 0
+    ? t("about", { amount: money(sum) })
+    : missing === undefined || missing > 0
+      ? t("notKnown")
+      : money(0);
 
 function againstYesterday({ sum, byNow }: Trend): string | undefined {
   if (sum === 0 && byNow === 0) return undefined;
@@ -66,8 +74,7 @@ interface FigureProps {
   note?: string;
   help?: string;
   href: string;
-  trend: Trend;
-  colour?: string;
+  trend?: Trend;
 }
 
 function Figure(props: FigureProps) {
@@ -77,25 +84,51 @@ function Figure(props: FigureProps) {
       href={props.href}
       data-part="home-figure"
       data-measure={props.measure}
-      title={props.help ?? t("compared")}
+      title={props.help ?? (props.measure !== "failed" && props.note ? t("compared") : undefined)}
     >
       <span class="ht-name">{props.name}</span>
       <strong class="ht-value">{props.value}</strong>
-      {props.trend.sum > 0 || props.trend.beforeSum > 0 ? (
+      {props.trend && (props.trend.sum > 0 || props.trend.beforeSum > 0) && (
         <Spark
           values={props.trend.today}
           before={props.trend.before}
           label={t("trend", { name: props.name })}
-          colour={props.colour}
-          height={28}
+          height={24}
         />
-      ) : (
-        <span class="ht-flat" aria-hidden="true" />
       )}
-      <span class="ht-note" title={props.note}>
-        {props.note ?? "\u00a0"}
-      </span>
+      {props.note && <span class="ht-note">{props.note}</span>}
     </a>
+  );
+}
+
+function Hours({ requests, failed, now }: { requests: Trend; failed: Trend; now: number }) {
+  const { today } = daysAt(now);
+  const columns = requests.today.map((total, i) => {
+    const start = today + i * 3_600_000;
+    const bad = failed.today[i] ?? 0;
+    const since = new Date(start).toISOString();
+    return {
+      key: since,
+      name: hourRange(start),
+      tick: formatTime(start, "hour"),
+      values: [total - bad, bad],
+      before: requests.beforeSum > 0 ? requests.before[i] : undefined,
+      href: total ? requestsHref({ since, until: new Date(start + 3_600_000).toISOString() }) : undefined,
+    };
+  });
+  return (
+    <StackedBars
+      label={t("chart")}
+      step={t("hour")}
+      beforeName={t("yesterday")}
+      series={[
+        { id: "answered", name: t("answered"), colour: "var(--px-color-accent)" },
+        { id: "failed", name: t("failed"), colour: "var(--px-color-chart-failure)" },
+      ]}
+      columns={columns}
+      format={(n) => n.toLocaleString()}
+      height={110}
+    />
   );
 }
 
@@ -109,6 +142,7 @@ export function HomeFigures(props: {
   now: number;
 }) {
   const p = usePrivacy();
+  const phone = useMedia("(max-width: 760px)");
   const { usage, now } = props;
   const summary = usage.data;
   if (!summary)
@@ -133,10 +167,45 @@ export function HomeFigures(props: {
   const failed = of("failed");
   const unpricedPlan = props.today?.unpriced_subscription_requests ?? 0;
   const unpricedKeys = (props.today?.unpriced_requests ?? 0) - unpricedPlan;
-  const priceNote = (trend: Trend, missing = 0) =>
-    missing > 0 ? t("unpriced", { count: missing }) : againstYesterday(trend);
+  const change = (trend: Trend) => (requests.beforeSum > 0 ? againstYesterday(trend) : undefined);
+  const priceNote = (trend: Trend, missing: number) =>
+    !props.today ? undefined : missing > 0 ? t("unpriced", { count: missing }) : change(trend);
   const surge = surgeOf(summary.split ?? [], now);
   const surging = surge && (keyName(surge.key, props.keys, surge.label, p.id) ?? t("aTool"));
+  const costs = (
+    <div class="ht-costs">
+      <Figure
+        measure="tokens"
+        name={t("tokens")}
+        value={shortCount(tokens.sum)}
+        note={change(tokens)}
+        href="#/usage?range=day&show=tokens"
+        trend={tokens}
+      />
+      {(props.perUse || perUse.sum > 0) && (
+        <Figure
+          measure="perUse"
+          name={t("perUse")}
+          value={priceValue(perUse, props.today && unpricedKeys)}
+          note={priceNote(perUse, unpricedKeys)}
+          help={t("perUseHelp")}
+          href="#/usage?range=day&show=perUse"
+          trend={perUse}
+        />
+      )}
+      {(props.subscriptions || inPlan.sum > 0) && (
+        <Figure
+          measure="inPlan"
+          name={t("inPlan")}
+          value={priceValue(inPlan, props.today && unpricedPlan)}
+          note={priceNote(inPlan, unpricedPlan)}
+          help={t("inPlanHelp")}
+          href="#/usage?range=day&show=inPlan"
+          trend={inPlan}
+        />
+      )}
+    </div>
+  );
   return (
     <section class="home-today" data-part="home-today" aria-label={t("title")}>
       <header class="home-section-head">
@@ -158,69 +227,51 @@ export function HomeFigures(props: {
           <Icon name="usage" size={14} />
           <span>
             {t("surge", { tool: surging ?? "", count: surge.requests.toLocaleString(), times: surge.times })}{" "}
-            <a href={`#/requests?${new URLSearchParams({ key: surge.key })}`}>{t("see")}</a>
+            <a href={requestsHref({ key: surge.key, within: "today" })}>{t("see")}</a>
           </span>
         </p>
       )}
-      {requests.beforeSum > 0 && <div class="ht-key">{t("key")}</div>}
       <div class="ht-strip">
-        <Figure
-          measure="requests"
-          name={t("requests")}
-          value={requests.sum.toLocaleString()}
-          note={againstYesterday(requests)}
-          href="#/requests"
-          trend={requests}
-        />
-        <Figure
-          measure="tokens"
-          name={t("tokens")}
-          value={shortCount(tokens.sum)}
-          note={againstYesterday(tokens)}
-          href="#/usage"
-          trend={tokens}
-        />
-        {(props.perUse || perUse.sum > 0) && (
+        <div class="ht-totals">
           <Figure
-            measure="perUse"
-            name={t("perUse")}
-            value={priceValue(perUse, unpricedKeys)}
-            note={priceNote(perUse, unpricedKeys)}
-            help={t("perUseHelp")}
-            href="#/usage?range=day&show=perUse"
-            trend={perUse}
+            measure="requests"
+            name={t("requests")}
+            value={requests.sum.toLocaleString()}
+            note={change(requests)}
+            href={requestsHref({ within: "today" })}
           />
-        )}
-        {(props.subscriptions || inPlan.sum > 0) && (
           <Figure
-            measure="inPlan"
-            name={t("inPlan")}
-            value={priceValue(inPlan, unpricedPlan)}
-            note={priceNote(inPlan, unpricedPlan)}
-            help={t("inPlanHelp")}
-            href="#/usage?range=day&show=inPlan"
-            trend={inPlan}
+            measure="failed"
+            name={t("failed")}
+            value={failed.sum.toLocaleString()}
+            note={
+              requests.sum === 0
+                ? undefined
+                : failed.sum === 0
+                  ? t("noFailed")
+                  : t("share", {
+                      percent: ((failed.sum / requests.sum) * 100).toFixed(
+                        failed.sum / requests.sum < 0.1 ? 1 : 0,
+                      ),
+                    })
+            }
+            href={requestsHref({ failed: true, within: "today" })}
           />
+        </div>
+        {(requests.sum > 0 || requests.beforeSum > 0) && (
+          <Hours requests={requests} failed={failed} now={now} />
         )}
-        <Figure
-          measure="failed"
-          name={t("failed")}
-          value={failed.sum.toLocaleString()}
-          note={
-            requests.sum === 0
-              ? undefined
-              : failed.sum === 0
-                ? t("noFailed")
-                : t("share", {
-                    percent: ((failed.sum / requests.sum) * 100).toFixed(
-                      failed.sum / requests.sum < 0.1 ? 1 : 0,
-                    ),
-                  })
-          }
-          href="#/requests?failed=1"
-          trend={failed}
-          colour="var(--px-color-chart-failure)"
-        />
+        {phone ? (
+          <details class="ht-more">
+            <summary>
+              {t("costs")}
+              <Icon name="chevron" size={12} />
+            </summary>
+            {costs}
+          </details>
+        ) : (
+          costs
+        )}
       </div>
     </section>
   );

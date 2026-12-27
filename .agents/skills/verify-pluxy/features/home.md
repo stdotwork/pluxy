@@ -1,8 +1,7 @@
 # Home
 
-The first page of the panel and the app: what needs the person, a live map of tools, computers and AI
-services, today's figures against yesterday, every account with its quota, the latest requests, and
-cards from extensions.
+Overview shows which accounts are ready, what needs attention, hourly requests, quota and
+recent activity. With no accounts, it offers sign-in links and shows how requests will travel.
 
 | Core | Journey |
 | --- | --- |
@@ -10,10 +9,16 @@ cards from extensions.
 | `pv up -first-run` | `home`: the empty page and where its account tiles lead |
 | `pv up -pieces` | `pieces`: cards from extensions, on Overview and elsewhere ([extensions](extensions.md)) |
 
-Compare the page with `GET /accounts`, `GET /accounts/<id>/quota`, `GET /requests` and `GET /usage`:
-the map uses `flows=true` since midnight, the figures `bucket=1h&split=key` since yesterday.
-
-Look at the page at 390 px too: `PV_WIDTH=390`.
+- On the pool, follow the ready and waiting counts to Accounts. In **Today**, use the arrow
+  keys to choose an hour with requests and press Enter. Check the time range on Requests.
+  Use **Show the numbers** to compare the chart with `GET /usage` with `bucket=1h&split=key`
+  since yesterday. On a phone, expand **Tokens and costs**.
+- Compare **Lowest quota left** with `GET /accounts/<id>/quota`. **All limits** reveals the
+  other windows and accounts without fetching quota again.
+- With `pv up-linked 3`, send [requests from a device](devices.md). Compare the counts with
+  `GET /devices/traffic`. A computer name opens Devices, and its request count opens
+  Requests for that computer since the time shown. Check **Latest requests** against
+  `GET /usage/events`, including requests without a tool name.
 
 ## Notes
 

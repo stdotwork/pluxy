@@ -135,7 +135,7 @@ test("a provider picked among accounts that all serve goes too, and one with non
   await expect(sections(page)).toHaveText(["Claude", "Gemini"]);
 });
 
-test("Back returns to the same place on Overview while the figures below are still being read", async ({
+test("Back returns to the same place on Overview while the figures are still being read", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -191,4 +191,33 @@ test("Home left by another link after a return is not taken back to the provider
     await page.goBack();
     await expect(row).toBeFocused();
   }
+});
+
+test("Overview opens an hour of requests and reveals all quota windows without another read", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await openHome(page);
+  const quota = page.locator('[data-part="home-quota"]');
+  const work = quota.locator('[data-part="home-account"]').filter({ hasText: "Work" });
+  await expect(work.getByRole("meter")).toHaveCount(1);
+  const reads: string[] = [];
+  page.on("request", (r) => {
+    if (new URL(r.url()).pathname.endsWith("/quota")) reads.push(r.url());
+  });
+  const limits = page.getByRole("button", { name: "All limits" });
+  await limits.focus();
+  await page.keyboard.press("Space");
+  await expect(work.getByRole("meter")).toHaveCount(2);
+  await expect(work).toContainText("Weekly");
+  await page.keyboard.press("Space");
+  await expect(work.getByRole("meter")).toHaveCount(1);
+  expect(reads).toEqual([]);
+  const chart = page.getByRole("group", { name: "Requests by hour" });
+  const hour = chart.getByRole("link").last();
+  await hour.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#\/requests\?since=/);
+  const query = new URLSearchParams(new URL(page.url()).hash.split("?")[1]);
+  expect(Date.parse(query.get("until") ?? "") - Date.parse(query.get("since") ?? "")).toBe(3_600_000);
 });

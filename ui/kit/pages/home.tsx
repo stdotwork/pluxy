@@ -39,7 +39,6 @@ import {
   READ_MS,
   type Read,
   staleOf,
-  type Verdict,
   verdictOf,
   weekStart,
 } from "./home.helpers";
@@ -78,8 +77,7 @@ const t = strings("home", {
   unreachableHelp: "Check that pluxy is running, then try again.",
   noList: "pluxy could not list its accounts.",
   emptyQuestion: "Which AI account should pluxy use?",
-  emptySentence:
-    "Add the account you pay for, such as Claude, ChatGPT or Gemini. Your coding tools then use it through pluxy, and Overview shows what is left.",
+  emptySentence: "Choose a service below to sign in, then connect a coding tool.",
   guidedSetup: "Guided setup",
   moreKinds: "More",
   refused: "pluxy refused the last change to its settings: {error}. The settings from {time} still serve.",
@@ -319,19 +317,6 @@ function Skeleton() {
   );
 }
 
-function Alert(props: { verdict: Verdict }) {
-  const { verdict } = props;
-  if (verdict.tone !== "bad") return null;
-  return (
-    <div data-part="home-status" data-verdict={verdict.kind} data-tone={verdict.tone}>
-      <Notice tone="danger">
-        <strong>{verdict.headline}</strong>
-        {verdict.note && ` ${verdict.note}`}
-      </Notice>
-    </div>
-  );
-}
-
 function NoAccounts(props: { setup?: Setup }) {
   const { host } = useKit();
   const reminded = laterPending(host);
@@ -506,7 +491,11 @@ export function HomePage() {
     now,
     statusFailed,
     mask: (_, a) => naming.of(a),
-  });
+  }).map((provider) =>
+    provider.out && provider.pools.some((pool) => pool.serves && pool.members.some((m) => m.unchecked))
+      ? { ...provider, out: false }
+      : provider,
+  );
   const verdict = verdictOf({
     status: status.data,
     counts: grouped.counts,
@@ -589,7 +578,6 @@ export function HomePage() {
         {linkRequests}
         {staleTools}
         <GoneKeysNotice accounts={list} name={naming.of} />
-        <Alert verdict={verdict} />
         <ProblemList problems={shared} now={now} run={fix} />
         <HomeProblemsBand
           accounts={needs}
@@ -609,16 +597,6 @@ export function HomePage() {
           run={fix}
           now={now}
         />
-        <HomeServices
-          providers={providers}
-          tiles={accountTiles({ accounts: list, windows, context, name: naming.of })}
-          windows={windows}
-          name={naming.of}
-          inUse={using.has}
-          running={using.runs}
-          unsigned={notSignedIn(packages, list)}
-          now={now}
-        />
         <Kept by={[usage, today.data, keys, list, again, now]}>
           {() => (
             <HomeFigures
@@ -632,14 +610,26 @@ export function HomePage() {
             />
           )}
         </Kept>
-        <HomeRequests
-          usage={usage}
-          latest={latest}
-          running={inFlight}
-          names={{ account: naming.byId, keys, packages }}
-          onRetry={again}
-          now={now}
-        />
+        <div class="home-details">
+          <HomeServices
+            providers={providers}
+            tiles={accountTiles({ accounts: list, windows, context, name: naming.of })}
+            windows={windows}
+            name={naming.of}
+            inUse={using.has}
+            running={using.runs}
+            unsigned={notSignedIn(packages, list)}
+            now={now}
+          />
+          <HomeRequests
+            usage={usage}
+            latest={latest}
+            running={inFlight}
+            names={{ account: naming.byId, keys, packages, here: computers ? linked?.name : undefined }}
+            onRetry={again}
+            now={now}
+          />
+        </div>
         <Kept by={[]}>
           {() => <Slot slot="home.card" title={t("extensionsTitle")} offerTitle={t("addTitle")} />}
         </Kept>
