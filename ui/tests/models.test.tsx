@@ -803,6 +803,32 @@ test("the filter narrows the models by name, alias target, AI service or account
   expect(status()).toBe("No model matches llama.");
 });
 
+test("a model filter stays clearable when refreshing removes the only match and leaves five models", async () => {
+  let models = ["opus", "sonnet", "haiku", "pro", "flash", "mini"].map((id) => ({
+    id,
+    upstream: id,
+    extension: "pluxy/openai-compatible",
+    accounts: ["a1"],
+  }));
+  const w = world({
+    answer: (c) => (c.path === "/models" ? { status: 200, body: { models } } : undefined),
+  });
+  const { root } = await w.mount();
+  const filter = inputByLabel(root, "Filter models");
+  await typeIn(filter, "opus");
+  const rows = () => descend(root).filter((n) => attr(n, "data-part") === "model-row");
+  expect(rows()).toHaveLength(1);
+
+  models = models.slice(1);
+  await press(buttonByText(root, "Refresh"));
+  expect(root.textContent).toContain("No model matches opus.");
+  const refreshed = inputByLabel(root, "Filter models");
+  expect(refreshed.value).toBe("opus");
+  await typeIn(refreshed, "");
+  expect(rows()).toHaveLength(5);
+  expect(inputByLabel(root, "Filter models").value).toBe("");
+});
+
 test("Model names lists every installed AI service, also one that serves no model yet", async () => {
   const w = world({
     packages: [
