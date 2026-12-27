@@ -1938,6 +1938,26 @@ test("the map shows your home, each computer under it with its state, and what i
   expect(m.text()).toContain("30 requests in the last 24 hours");
 });
 
+test("provider totals keep past requests when sharing stops and explain missing providers", async () => {
+  const w = world({
+    devices: home({ ...laptop, limited_to: [] }),
+    accounts: [codexAccount],
+    traffic: dayOf(
+      trafficOf({
+        uses: [
+          { provider: "pluxy/codex", requests: 29 },
+          { requests: 1, failed: 1 },
+        ],
+      }),
+    ),
+  });
+  const m = await w.mount();
+  expect(m.text()).toContain("30 requests in the last 24 hours");
+  expect(m.text()).toContain("1 request with no provider shown");
+  expect(nodeOf(m.root, laptop.id).textContent).toContain("Gets no accounts");
+  expect(nodeOf(m.root, "provider:pluxy/codex").textContent).toContain("29 in 24 h");
+});
+
 test("a request a computer starts shows on the map at once, and is gone when it ends", async () => {
   const w = world({ devices: home(laptop), traffic: dayOf(trafficOf()), accounts: [codexAccount] });
   const m = await w.mount();
@@ -1949,6 +1969,7 @@ test("a request a computer starts shows on the map at once, and is gone when it 
   await w.emit("computers.running", { computer: laptop.id, running });
   expect(nodeOf(m.root, laptop.id).textContent).toContain("1 running");
   expect(dots()).toBe(1);
+  expect(nodeOf(m.root, "provider:pluxy/codex").textContent).toContain("1 running");
   await w.click(nodeOf(m.root, laptop.id));
   expect(pane(m.root).textContent).toContain("gpt-5");
   await w.emit("computers.running", { computer: laptop.id, running: [] });
@@ -2061,6 +2082,7 @@ test("an offline computer says it is offline before what it lacks", async () => 
 test("a computer without a provider says so on the map, and its details say what to run there", async () => {
   const w = world({ devices: home(lackingBox), accounts: [codexAccount] });
   const m = await w.mount();
+  expect(nodeOf(m.root, lackingBox.id).textContent).toContain("Online");
   expect(nodeOf(m.root, lackingBox.id).textContent).toContain("Cannot use ChatGPT (Codex)");
   await w.click(nodeOf(m.root, lackingBox.id));
   expect(pane(m.root).textContent).toContain("pluxy ext install pluxy/codex");
@@ -2258,6 +2280,7 @@ test("past eight computers the map groups the quiet ones, and a list with filter
   const rows = () => all(m.root, "button").filter((b) => attr(b, "class") === "dlist-row");
   expect(nodes(m.root).length).toBe(8);
   expect(nodeOf(m.root, "more").textContent).toContain("7 more computers");
+  expect(nodeOf(m.root, "more").textContent).toContain("6 online");
   expect(nodeOf(m.root, lackingBox.id)).toBeDefined();
   await w.click(nodeOf(m.root, "more"));
   expect(rows().length).toBe(14);
@@ -2469,6 +2492,23 @@ test("a missing home connection status leaves both home and peers unknown, never
   expect(nodeOf(m.root, attic.id).textContent).toContain("Unknown");
   expect(nodeOf(m.root, attic.id).textContent).not.toContain("7 in 24 h");
   expect(m.text()).toContain("2 unknown");
+});
+
+test("a group of computers with unknown status does not report zero online", async () => {
+  const siblings = Array.from({ length: 9 }, (_, i) => ({
+    ...attic,
+    id: deviceN(i + 1).id,
+    name: `laptop-${i + 1}`,
+  }));
+  const w = world({
+    devices: standalone(),
+    link: { ...linked, connection: "offline" },
+    siblings: told({ why: "away", computers: [...told().computers, ...siblings] }),
+  });
+  const m = await w.mount();
+  const group = nodeOf(m.root, "more").textContent;
+  expect(group).toContain("5 unknown");
+  expect(group).not.toContain("0 online");
 });
 
 test("an older or limiting home says why no other computers are shown", async () => {

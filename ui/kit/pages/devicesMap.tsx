@@ -8,11 +8,9 @@ import { Time, useKit } from "../ui";
 import {
   busiest,
   type Computer,
-  flowsOf,
   groupTraffic,
   isOwnRow,
   joinedTo,
-  MAP_SIZES,
   type MapFlow,
   type MapRow,
   type MapShape,
@@ -20,12 +18,13 @@ import {
   mapSize,
   type Network,
   type ProviderNode,
+  passes,
   pickedProvider,
   providerPick,
   toolsOf,
 } from "./computers";
 import { onThisComputer } from "./devices.helpers";
-import { Machine, MachineStack } from "./machine";
+import { Machine } from "./machine";
 import { slug } from "./requestsRunning";
 import { ToolMark } from "./toolMark";
 
@@ -42,7 +41,16 @@ const t = strings("devicesMap", {
   never: "Not connected yet",
   connecting: "Connecting…",
   unknown: "Unknown",
-  requests: "requests in the last 24 hours",
+  homeLink: "Home link",
+  access: "Account access",
+  traffic: "Requests · last 24 h",
+  without: {
+    one: "1 request with no provider shown",
+    other: "{count} requests with no provider shown",
+  },
+  moreOnline: "{count} online",
+  moreUnknown: "{count} unknown",
+  moreProblems: { one: "1 needs attention", other: "{count} need attention" },
   day: "{count} in 24 h",
   running: "{count} running",
   missing: "Cannot use {providers}",
@@ -171,36 +179,30 @@ export function Tools(props: { computer: Pick<Computer, "traffic"> }) {
   );
 }
 
-function ComputerText(props: { computer: Computer; centre: boolean }) {
-  const { computer: c } = props;
+function ComputerText({ computer: c }: { computer: Computer }) {
   const running = c.traffic?.running.length ?? 0;
   const requests = c.traffic?.requests ?? 0;
   const problem = c.state !== "offline" && c.problem !== undefined;
-  const tag = <ComputerTags computer={c} />;
   return (
     <span class="dnet-text">
       <span class="dnet-name">
         <strong>{c.shown}</strong>
-        {!props.centre && tag}
+        <ComputerTags computer={c} />
       </span>
       <span class="dnet-line">
-        {props.centre && tag}
-        {problem ? (
-          <Problem computer={c} />
-        ) : (
-          <span class="dnet-is" data-state={c.state}>
-            <span class="dnet-state" />
-            <span>
-              <StateLine computer={c} />
-            </span>
-          </span>
+        <span class="dnet-is" data-state={c.state}>
+          <span class="dnet-state" />
+          <StateLine computer={c} />
+        </span>
+        {requests > 0 && <span class="b-num">{t("day", { count: count(requests) })}</span>}
+        {running > 0 && (
+          <strong class="dnet-running">
+            <Icon name="pulse" size={14} />
+            {t("running", { count: running })}
+          </strong>
         )}
-        {running > 0 ? (
-          <strong class="dnet-running">{t("running", { count: running })}</strong>
-        ) : (
-          requests > 0 && <span class="b-num">{t("day", { count: count(requests) })}</span>
-        )}
-        {running === 0 && !problem && c.outdated && <span>{t("outdated")}</span>}
+        {problem && <Problem computer={c} />}
+        {c.outdated && <span>{t("outdated")}</span>}
       </span>
     </span>
   );
@@ -232,14 +234,16 @@ export function ComputerTags({ computer }: { computer: Computer }) {
 
 function aboutComputer(c: Computer, here: string): string {
   const state = t(c.isHome && c.state === "offline" ? "linkDown" : c.state);
+  const problem = c.state !== "offline" && problemText(c);
+  const status = [state, problem, c.outdated && t("outdated")].filter(Boolean).join(", ");
   const text = c.traffic
     ? t("about", {
         name: c.shown,
-        state: (c.state === "offline" ? undefined : problemText(c)) ?? state,
+        state: status,
         requests: t("aboutRequests", { count: c.traffic.requests }),
         running: t("aboutRunning", { count: c.traffic.running.length }),
       })
-    : `${c.shown}, ${state}`;
+    : `${c.shown}, ${status}`;
   const tags = [c.isHome && t("home"), c.here && here].filter(Boolean);
   return tags.length > 0 ? `${text} ${tags.join(", ")}.` : text;
 }
@@ -291,22 +295,21 @@ function Wires(props: {
               key={idOf(c.computer)}
               class="dnet-cable"
               data-state={state}
-              data-on={lit(c.computer)}
+              data-on={pick === ids[0] || lit(c.computer)}
               data-joined={isNew ? "" : undefined}
               pathLength={isNew ? 1 : undefined}
               d={c.path}
             />
           );
         })}
-        {shape.joins.map((j) => {
-          const on = lit(j.computer, j.provider);
-          const quiet = shape.flows.every((f) => f.computer !== j.computer);
-          return (
-            (on || (quiet && pick === undefined)) && (
-              <path key={`${idOf(j.computer)}:${j.provider}`} class="dnet-join" data-on={on} d={j.path} />
-            )
-          );
-        })}
+        {shape.joins.map((j) => (
+          <path
+            key={`${idOf(j.computer)}:${j.provider}`}
+            class="dnet-join"
+            data-on={lit(j.computer, j.provider)}
+            d={j.path}
+          />
+        ))}
         {shape.flows.map((f) => (
           <path
             key={`${idOf(f.computer)}:${f.provider}`}
@@ -411,6 +414,7 @@ export function DevicesMap(props: {
 }) {
   const { network, pick } = props;
   const { box, width } = useWidth<HTMLDivElement>(1000);
+  const [highlight, setHighlight] = useState<string>();
   const [focus, setFocus] = useState<string>();
   const [measured, setMeasured] = useState<Record<string, number>>({});
   const keysId = useId();
@@ -426,27 +430,32 @@ export function DevicesMap(props: {
     ...(onAdd ? [{}] : []),
   ];
   const ids = [...shown.map((c) => c.id), ...(more ? [MORE] : []), ...(onAdd ? [ADD] : [])];
-  const { machine, homeMachine } = MAP_SIZES[size];
+  const unknown = rest.filter((c) => c.state === "unknown").length;
+  const troubles = rest.filter((c) => passes(c, "attention")).length;
+  const connected = shown[0]?.state === "online" && shown.slice(1).some((c) => c.state === "online");
   const shape = mapShape({
     rows,
     providers: network.providers.map((n) => n.id),
     width,
-    heights: ids.map((id) => measured[`${size}:${id}`] ?? (size === "wide" && id === ids[0] ? 180 : 76)),
+    computerCount: shown.length,
+    heights: ids.map((id) => measured[`${size}:${id}`] ?? 68),
+    serviceHeights: network.providers.map((n) => measured[`${size}:${providerPick(n.id)}`] ?? 72),
   });
   useLayoutEffect(() => {
     const read: Record<string, number> = {};
-    for (const at of box.current?.querySelectorAll<HTMLElement>(".dnet-computer") ?? [])
+    for (const at of box.current?.querySelectorAll<HTMLElement>("[data-node]") ?? [])
       if (at.offsetHeight > 0) read[`${size}:${at.dataset.node}`] = at.offsetHeight;
     if (Object.entries(read).some(([id, height]) => measured[id] !== height))
       setMeasured({ ...measured, ...read });
   });
+  const related = (row: number, to: string) =>
+    rows[row]?.joined?.includes(to) || shape.flows.some((f) => f.computer === row && f.provider === to);
   const provider = pickedProvider(pick);
   const uses = (row: number) =>
-    pick === undefined ||
-    ids[row] === pick ||
-    (provider !== undefined &&
-      ((rows[row]?.joined ?? []).includes(provider) || used(row).some((f) => f.provider === provider)));
-  const used = (row: number) => flowsOf(rows[row] ?? {});
+    pick === undefined || ids[row] === pick || (provider !== undefined && related(row, provider));
+  const withoutProvider =
+    rows.reduce((total, row) => total + (row.traffic?.requests ?? 0), 0) -
+    shape.flows.reduce((sum, f) => sum + f.requests, 0);
   const pickedRow = pick === undefined ? -1 : ids.indexOf(pick);
   const spots: Spot[] = [
     ...ids.map((id, i): Spot => ({ id, side: 0, y: shape.computers[i]?.y ?? 0 })),
@@ -482,7 +491,16 @@ export function DevicesMap(props: {
     "data-node": id,
     "aria-pressed": act ? undefined : id === pick,
     tabIndex: id === tabStop ? 0 : -1,
-    onFocus: () => setFocus(id),
+    onFocus: (e: FocusEvent) => {
+      setFocus(id);
+      if (!act && e.currentTarget instanceof HTMLElement && e.currentTarget.matches(":focus-visible"))
+        setHighlight(id);
+    },
+    onBlur: () => setHighlight(undefined),
+    onPointerEnter: (e: PointerEvent) => {
+      if (!act && e.pointerType === "mouse") setHighlight(id);
+    },
+    onPointerLeave: () => setHighlight(undefined),
     onClick: act ?? (() => props.onPick(id === pick ? undefined : id)),
   });
   const place = (row: number) => {
@@ -490,107 +508,137 @@ export function DevicesMap(props: {
     return { left: `${at?.x ?? 0}px`, top: `${at?.y ?? 0}px`, width: `${at?.width ?? 0}px` };
   };
   return (
-    // biome-ignore lint/a11y/useSemanticElements: a fieldset groups a form's fields; this groups the map's buttons
-    <div
-      ref={box}
-      class="dnet"
-      data-part="devices-map"
-      data-size={size}
-      role="group"
-      aria-label={t("map")}
-      aria-describedby={keysId}
-      style={{ height: `${shape.height}px` }}
-      onKeyDown={onKeyDown}
-    >
-      <p class="sr-only" id={keysId}>
-        {t("keys")}
-      </p>
-      <Wires shape={shape} width={width} ids={ids} shown={shown} joined={joined} pick={pick} />
-      {shown.map((c, i) => (
-        <button
-          key={c.id}
-          class="dnet-computer"
-          data-centre={i === 0 ? "" : undefined}
-          data-here={c.here ? "" : undefined}
-          data-state={c.state}
-          data-dim={uses(i) ? undefined : ""}
-          data-joined={joined(c.id) ? "" : undefined}
-          aria-label={aboutComputer(c, here)}
-          style={place(i)}
-          {...node(c.id)}
-        >
-          <ComputerText computer={c} centre={size === "wide" && i === 0} />
-          <Machine computer={c} width={i === 0 ? homeMachine : machine} />
-        </button>
-      ))}
-      {more && (
-        <button
-          class="dnet-computer"
-          data-dim={uses(shown.length) ? undefined : ""}
-          style={place(shown.length)}
-          {...node(MORE, props.onMore)}
-        >
-          <span class="dnet-text">
-            <span class="dnet-name">
-              <strong>{t("more", { count: rest.length })}</strong>
-            </span>
-            <span class="dnet-line">
-              <span>{t("moreIn")}</span>
-            </span>
+    <>
+      <div class="dnet-legend">
+        {shape.cables.length > 0 && (
+          <span>
+            <i class="dnet-link-key" data-down={connected ? undefined : ""} />
+            {t("homeLink")}
           </span>
-          <MachineStack width={machine} />
-        </button>
-      )}
-      {onAdd && (
-        <button class="dnet-computer dnet-add" style={place(rows.length - 1)} {...node(ADD, onAdd)}>
-          <span class="dnet-text">
-            <span class="dnet-name">
-              <strong>{t(props.alone ? "addFirst" : "add")}</strong>
-            </span>
-            <span class="dnet-line">
-              <span>{t("addAbout")}</span>
-            </span>
+        )}
+        {shape.joins.length > 0 && (
+          <span>
+            <i class="dnet-access-key" />
+            {t("access")}
           </span>
-          <MachineStack width={machine} plus />
-        </button>
-      )}
-      {network.providers.map((n, i) => {
-        const at = shape.providers[i];
-        const requests = rows.reduce(
-          (sum, _, row) => sum + (used(row).find((f) => f.provider === n.id)?.requests ?? 0),
-          0,
-        );
-        const on =
-          pick === undefined ||
-          provider === n.id ||
-          (pickedRow >= 0 &&
-            ((rows[pickedRow]?.joined ?? []).includes(n.id) ||
-              used(pickedRow).some((f) => f.provider === n.id)));
-        return (
+        )}
+        {shape.flows.length > 0 && (
+          <span>
+            <i class="dnet-traffic-key" style={{ borderColor: providerColour(shape.flows[0]?.provider) }} />
+            {t("traffic")}
+          </span>
+        )}
+        {withoutProvider > 0 && <span>{t("without", { count: withoutProvider })}</span>}
+      </div>
+      {/* biome-ignore lint/a11y/useSemanticElements: a fieldset groups a form's fields; this groups the map's buttons */}
+      <div
+        ref={box}
+        class="dnet"
+        data-part="devices-map"
+        data-size={size}
+        role="group"
+        aria-label={t("map")}
+        aria-describedby={keysId}
+        style={{ height: `${shape.height}px` }}
+        onKeyDown={onKeyDown}
+      >
+        <p class="sr-only" id={keysId}>
+          {t("keys")}
+        </p>
+        <Wires shape={shape} width={width} ids={ids} shown={shown} joined={joined} pick={pick ?? highlight} />
+        {shown.map((c, i) => (
           <button
-            key={n.id}
-            class="dnet-service"
-            data-idle={requests === 0 ? "" : undefined}
-            data-dim={on ? undefined : ""}
-            aria-label={`${t("provider", { name: providerName(n.id), accounts: providerAccounts(n) })}. ${t("aboutRequests", { count: requests })}`}
-            style={{
-              left: `${at?.x ?? 0}px`,
-              top: `${at?.y ?? 0}px`,
-              width: `${at?.width ?? 0}px`,
-              height: `${at?.height ?? 0}px`,
-              "--dnet-provider": providerColour(n.id),
-            }}
-            {...node(providerPick(n.id))}
+            key={c.id}
+            class="dnet-computer"
+            data-centre={c.isHome ? "" : undefined}
+            data-here={c.here ? "" : undefined}
+            data-state={c.state}
+            data-dim={uses(i) ? undefined : ""}
+            data-joined={joined(c.id) ? "" : undefined}
+            aria-label={aboutComputer(c, here)}
+            style={place(i)}
+            {...node(c.id)}
           >
-            <ProviderMark extension={n.id} />
-            <span class="dnet-service-text">
-              <strong>{providerName(n.id)}</strong>
-              {size !== "narrow" && <span class="dnet-muted">{providerAccounts(n)}</span>}
-            </span>
-            {size !== "narrow" && requests > 0 && <b class="b-num">{count(requests)}</b>}
+            <Machine computer={c} />
+            <ComputerText computer={c} />
+            <Tools computer={c} />
           </button>
-        );
-      })}
-    </div>
+        ))}
+        {more && (
+          <button
+            class="dnet-computer dnet-more"
+            data-dim={uses(shown.length) ? undefined : ""}
+            style={place(shown.length)}
+            {...node(MORE, props.onMore)}
+          >
+            <span class="dnet-text">
+              <span class="dnet-name">
+                <strong>{t("more", { count: rest.length })}</strong>
+              </span>
+              <span class="dnet-line">
+                {unknown > 0 ? (
+                  <span>{t("moreUnknown", { count: unknown })}</span>
+                ) : (
+                  <span>{t("moreOnline", { count: rest.filter((c) => c.state === "online").length })}</span>
+                )}
+                {troubles > 0 && <span class="dnet-problem">{t("moreProblems", { count: troubles })}</span>}
+                {more.traffic.running.length > 0 && (
+                  <span class="dnet-running">{t("running", { count: more.traffic.running.length })}</span>
+                )}
+                {more.traffic.requests > 0 && (
+                  <span>{t("day", { count: count(more.traffic.requests) })}</span>
+                )}
+                <span>{t("moreIn")}</span>
+              </span>
+            </span>
+            <Icon name="chevron" />
+          </button>
+        )}
+        {onAdd && (
+          <button class="dnet-computer dnet-add" style={place(rows.length - 1)} {...node(ADD, onAdd)}>
+            <span class="dnet-text">
+              <span class="dnet-name">
+                <strong>{t(props.alone ? "addFirst" : "add")}</strong>
+              </span>
+              <span class="dnet-line">
+                <span>{t("addAbout")}</span>
+              </span>
+            </span>
+            <Icon name="plus" />
+          </button>
+        )}
+        {network.providers.map((n, i) => {
+          const at = shape.providers[i];
+          const flows = shape.flows.filter((f) => f.provider === n.id);
+          const requests = flows.reduce((sum, f) => sum + f.requests, 0);
+          const running = flows.reduce((sum, f) => sum + f.running.length, 0);
+          const activity = running > 0 ? t("running", { count: running }) : undefined;
+          const on = pick === undefined || provider === n.id || (pickedRow >= 0 && related(pickedRow, n.id));
+          return (
+            <button
+              key={n.id}
+              class="dnet-service"
+              data-dim={on ? undefined : ""}
+              aria-label={`${t("provider", { name: providerName(n.id), accounts: providerAccounts(n) })}. ${t("aboutRequests", { count: requests })}${activity ? `, ${activity}` : ""}`}
+              style={{
+                left: `${at?.x ?? 0}px`,
+                top: `${at?.y ?? 0}px`,
+                width: `${at?.width ?? 0}px`,
+                minHeight: `${at?.minHeight ?? 0}px`,
+              }}
+              {...node(providerPick(n.id))}
+            >
+              <ProviderMark extension={n.id} />
+              <span class="dnet-service-text">
+                <strong>{providerName(n.id)}</strong>
+                {size !== "narrow" && <span class="dnet-muted">{providerAccounts(n)}</span>}
+                {activity && <span class="dnet-running">{activity}</span>}
+                {requests > 0 && <span class="dnet-total b-num">{t("day", { count: count(requests) })}</span>}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </>
   );
 }

@@ -213,7 +213,13 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
+  .devices-figures [data-running] .devices-count {
+    color: var(--px-tone-good-text);
+  }
+
   .devices-count {
+    font-size: 1.22em;
+    line-height: 1;
     color: var(--px-color-text);
     font-weight: var(--px-font-weight-strong);
     font-variant-numeric: tabular-nums;

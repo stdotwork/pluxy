@@ -247,11 +247,19 @@ nothing there. Run Tailscale with its own network interface, or give your home's
 
 ## In the panel and the desktop app
 
-**Devices** shows your home in the middle of its computers, each with the coding tools it ran in the last
-24 hours, joined to the AI services it uses. A line gets thicker with more requests, and a tool's mark moving
-along it is a request running now. A thin grey line is a connection without requests. A dark screen is a
-computer that is offline, and a warning sign on one needs a look. pluxy picks a laptop, desktop or server
-from the computer's name and system.
+Open **Devices** to see which computers are online, what they ran and which need attention. On a
+small screen your home comes first. The pictures of laptops, desktops and servers are based on
+each computer’s name and operating system. Hover over a computer or provider to highlight its
+connections. With the keyboard, use the arrow keys to move around the map and Enter to open details.
+
+- A **Home link** connects a computer to the home that manages its sign-ins. A dotted link means
+  pluxy can’t confirm the connection is online.
+- A dashed line to a provider shows **Account access** with no requests in the last 24 hours.
+- A solid line to a provider shows requests in the last 24 hours, even if access has since changed.
+  Thicker lines mean more requests. A moving dot or tool icon marks a new or running request.
+  The total includes requests with no provider shown, such as a request for an unknown model.
+
+### Manage computers
 
 - On your home, **Add a computer** goes from start to finish. If no other computer can reach this pluxy
   yet, it offers your local network or Tailscale and sets up the one you pick. It then shows the command

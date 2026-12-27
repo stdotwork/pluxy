@@ -14,7 +14,6 @@ import {
   type DevicesAddress,
   devicesAddress,
   devicesHash,
-  flowsOf,
   HERE,
   HOME,
   isOwnRow,
@@ -63,8 +62,6 @@ const t = strings("devices", {
   lastUpdate: "Last update from home {time}.",
   checkAgain: "Refresh to check for an update.",
   catchesUp: "Requests made offline appear when those computers reconnect.",
-  legend: "Your home shares sign-ins. Each computer sends requests directly to AI services.",
-  flow: "Thicker lines mean more requests. Moving dots show live requests.",
   other: "Do you already use pluxy on another computer?",
   loading: "Reading devices…",
   failed: "Could not read this pluxy's devices",
@@ -169,7 +166,6 @@ export function DevicesPage() {
   const fromHome = network ? ownAccounts(network, false) : [];
   const waiting = view?.link.state === "waiting";
   const alone = network?.computers.length === 1;
-  const hasFlows = network?.computers.some((c) => flowsOf(c).length > 0);
   const localOnly = linked && !network?.computers.find((c) => c.id === HOME)?.traffic;
   const linking = view !== undefined && linkingNow(view.link);
 
@@ -338,17 +334,10 @@ export function DevicesPage() {
                       alone={alone}
                     />
                   )}
-                  {network.providers.length === 0 && accounts.data ? (
+                  {network.providers.length === 0 && accounts.data && (
                     <p class="dnet-caption">
                       {rich(t("noAccounts"), { accounts: <a href="#/accounts">{t("accountsPlace")}</a> })}
                     </p>
-                  ) : (
-                    !showList &&
-                    (!alone || hasFlows) && (
-                      <p class="dnet-caption">
-                        {!alone && t("legend")} {hasFlows && t("flow")}
-                      </p>
-                    )
                   )}
                   {siblings?.why === "limited" && <p class="dnet-caption">{t("limited")}</p>}
                   {siblings?.why === "older_home" && <p class="dnet-caption">{t("olderHome")}</p>}
