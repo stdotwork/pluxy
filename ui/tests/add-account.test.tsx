@@ -253,14 +253,20 @@ test("before choosing a method and entering a key, sharing names only computers 
 
 test("sharing updates in place and discards stale names when the settings cannot be checked", async () => {
   jest.useFakeTimers();
-  let reply = sharing();
+  let reply: Reply<unknown> | Promise<Reply<unknown>> = sharing();
   const w = world({ reply: (c) => (c.path === "/devices" ? reply : undefined) });
   const page = await w.mount(<AddAccountPage />);
   await begin(page.root, "API key");
   const input = field(page.root, "API key");
   expect(page.text()).toContain("Travel");
-  reply = failure(503, "offline", "unreachable");
+  const pending = deferred<Reply<unknown>>();
+  reply = pending.promise;
   await advance(5000);
+  expect(page.text()).not.toContain("Travel");
+  expect(page.text()).toContain("Checking account sharing");
+  expect(field(page.root, "API key")).toBe(input);
+  pending.resolve(failure(503, "offline", "unreachable"));
+  await settle();
   expect(page.text()).not.toContain("Travel");
   expect(page.text()).toContain("Could not check account sharing.");
   reply = sharing([computer("Desk", [])]);

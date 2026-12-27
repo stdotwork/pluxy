@@ -750,6 +750,7 @@ function SharingPreview({ state }: { state: ReturnType<typeof useDevices> }) {
   } = state.data;
   const linked = link.state === "linked";
   if (!linked && !devices.length) return null;
+  if (state.loading) return <p role="status">{t("checkingSharing")}</p>;
   const recipients = devices.filter((d) => selectsAccount(d, undefined));
   const count = recipients.length;
   const showNames = !privacy.on && count > 0;
