@@ -1955,6 +1955,11 @@
       flex: 1 1 0;
     }
 
+    .frame-body > .b-header[data-crumbs] .b-header-left {
+      flex-wrap: wrap;
+      row-gap: 0;
+    }
+
     .frame-body > .b-header .b-header-right {
       display: contents;
     }

@@ -172,6 +172,34 @@ test("phone actions stay in reach with names hidden", async ({ page }) => {
   }
 });
 
+test("phone titles fit beside the privacy and refresh controls on detail pages", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("pluxy.privacy", "on"));
+  await openAt(page);
+  const header = page.getByRole("banner");
+  for (const [route, title] of [
+    ["add-account", "Add an account"],
+    ["tools/claude-code", "Claude Code"],
+  ] as const) {
+    await page.goto(`${ADDRESS}/panel/#/${route}`);
+    const heading = header.getByRole("heading", { name: title, level: 1 });
+    await expect(heading).toBeVisible();
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect(header.getByRole("button", { name: "Names hidden" })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      if (route === "tools/claude-code")
+        await expect(header.getByRole("button", { name: "Refresh" })).toBeInViewport({ ratio: 1 });
+      const text = heading.getByText(title, { exact: true });
+      expect
+        .soft(await text.evaluate((el) => el.scrollWidth - el.clientWidth), `${title} at ${width}`)
+        .toBe(0);
+      await expectStripHolds(page, title);
+    }
+  }
+});
+
 test("phone account actions work directly with the keyboard", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await core.mgmt("POST", "/accounts", {
