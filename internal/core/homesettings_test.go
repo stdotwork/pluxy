@@ -403,14 +403,48 @@ func TestRoutingSyncTracksTheOverlayPreparedForPublication(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := linkOf(t, device).RoutingSync; got.State != "applying" || !got.LastAppliedAt.Equal(*first) || device.Config().Routing.MaxAttempts != 5 {
-		t.Fatalf("a superseded publication completed newer routing: %+v", got)
+	published := linkOf(t, device).RoutingSync
+	if published.State != "applying" || published.LastAppliedAt == nil || !published.LastAppliedAt.After(*first) || device.Config().Routing.MaxAttempts != 5 {
+		t.Fatalf("the earlier routing became active with newer routing pending: %+v", published)
 	}
 	change(7)
 	if err := device.loadConfig("file", true, "local reload"); err != nil {
 		t.Fatal(err)
 	}
-	if got := linkOf(t, device).RoutingSync; got.State != "applied" || !got.LastAppliedAt.After(*first) || device.Config().Routing.MaxAttempts != 7 {
+	if got := linkOf(t, device).RoutingSync; got.State != "applied" || !got.LastAppliedAt.After(*published.LastAppliedAt) || device.Config().Routing.MaxAttempts != 7 {
 		t.Fatalf("local publication missed the latest routing: %+v", got)
+	}
+}
+
+func TestRoutingSyncFirstPublicationWhileNewerRoutingFails(t *testing.T) {
+	setTestHome(t)
+	home, _ := startCoreWith(t, homeConfig)
+	device, path := startCoreWith(t, deviceConfig)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	func() {
+		device.reloading.Lock()
+		defer device.reloading.Unlock()
+		linkCores(t, home, device)
+		waitFor(t, "first routing received", func() bool { return !device.node.HomeSettings().Empty() })
+		err := device.activate(proposal{content: b, pkgs: device.packageState(), save: func(_, _ *snapshot) error {
+			home.home.ShareSettings(link.HomeSettings{Config: json.RawMessage(`{"routing":{"max_attempts":9}}`)})
+			waitFor(t, "newer routing received", func() bool {
+				o, err := parseHomeOwned(device.node.HomeSettings().Config)
+				return err == nil && o.Routing.MaxAttempts == 9
+			})
+			writeTestFile(t, path, "{")
+			return nil
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}()
+	waitFor(t, "newer routing failed", func() bool { return linkOf(t, device).RoutingSync.State == "failed" })
+	got := linkOf(t, device).RoutingSync
+	if got.LastAppliedAt == nil || !slices.Equal(chainNames(chainsOf(t, device)), []string{"smart"}) {
+		t.Fatalf("first home route is active but its publication is missing: %+v", got)
 	}
 }

@@ -749,7 +749,7 @@ func (n *Node) drop(l *homeLink, ended management.LinkEnded) error {
 	n.computers = computersAnswer{}
 	n.keys.drop()
 	n.settings.drop()
-	n.routing = routingSync{}
+	n.routing = routingSync{latest: n.routing.latest, settled: n.routing.latest}
 	n.usage.leave()
 	home := management.LinkHome{CoreID: l.HomeID, Name: l.HomeName, Address: l.Address}
 	ended.At, ended.Home = second(n.now()), &home

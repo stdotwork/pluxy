@@ -101,21 +101,24 @@ func (n *Node) HomeSettings() HomeSettings {
 	return n.settings.value
 }
 
-func (n *Node) OnSettings(take func(HomeSettings) (newOverlay *json.RawMessage)) {
+type RoutingRevision uint64
+
+func (n *Node) OnSettings(take func(HomeSettings, RoutingRevision) bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	n.settings.on = func(s HomeSettings) {
-		if overlay := take(s); overlay != nil {
-			n.routing.pending = overlay
+		next := n.routing.latest + 1
+		if take(s, next) {
+			n.routing.latest = next
 			n.routing.state = management.RoutingApplying
 		}
 	}
 }
 
 type routingSync struct {
-	pending        *json.RawMessage
-	state, refusal string
-	last           time.Time
+	latest, settled RoutingRevision
+	state, refusal  string
+	last            time.Time
 }
 
 func (r routingSync) stateNow() string {
@@ -156,19 +159,23 @@ func (n *Node) receiveSettings(l *homeLink, raw json.RawMessage) {
 	}
 }
 
-func (n *Node) RoutingResult(overlay *json.RawMessage, applied bool) {
+func (n *Node) RoutingResult(rev RoutingRevision, applied bool) {
 	n.mu.Lock()
 	defer n.finishRoutingChange(n.routing)
-	if overlay == nil || n.routing.pending != overlay {
+	if rev <= n.routing.settled || rev > n.routing.latest {
 		return
 	}
-	if !applied {
-		n.routing.state = management.RoutingFailed
-		return
+	if applied {
+		n.routing.settled = rev
+		n.routing.last = n.now().UTC()
 	}
-	n.routing.pending = nil
-	n.routing.state = management.RoutingApplied
-	n.routing.last = n.now().UTC()
+	if rev == n.routing.latest {
+		if applied {
+			n.routing.state = management.RoutingApplied
+		} else {
+			n.routing.state = management.RoutingFailed
+		}
+	}
 }
 
 func (n *Node) finishRoutingChange(was routingSync) {

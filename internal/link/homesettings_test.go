@@ -19,11 +19,11 @@ type settingsLog struct {
 	sets []HomeSettings
 }
 
-func (l *settingsLog) record(s HomeSettings) *json.RawMessage {
+func (l *settingsLog) record(s HomeSettings, _ RoutingRevision) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.sets = append(l.sets, s)
-	return &s.Config
+	return !s.Empty()
 }
 
 func (l *settingsLog) last() HomeSettings {
@@ -132,10 +132,10 @@ func TestRoutingSyncBelongsToOneLinkAcrossReconnects(t *testing.T) {
 	t.Parallel()
 	p := newPair(t)
 	n := p.node
-	var overlay atomic.Pointer[json.RawMessage]
-	n.OnSettings(func(s HomeSettings) *json.RawMessage {
-		overlay.Store(&s.Config)
-		return &s.Config
+	var received atomic.Uint64
+	n.OnSettings(func(s HomeSettings, rev RoutingRevision) bool {
+		received.Store(uint64(rev))
+		return !s.Empty()
 	})
 	p.approve(t, p.link(t).Match)
 	check := func(state string, at *time.Time) {
@@ -158,7 +158,8 @@ func TestRoutingSyncBelongsToOneLinkAcrossReconnects(t *testing.T) {
 	const first = `{"type":"settings","format":1,"config":{"routing":{}}}`
 	send(first)
 	check("applying", nil)
-	n.RoutingResult(overlay.Load(), true)
+	firstRevision := RoutingRevision(received.Load())
+	n.RoutingResult(firstRevision, true)
 	at := n.Status().RoutingSync.LastAppliedAt
 	if at == nil {
 		t.Fatal("no successful application time")
@@ -173,7 +174,7 @@ func TestRoutingSyncBelongsToOneLinkAcrossReconnects(t *testing.T) {
 	check("applied", at)
 	const second = `{"type":"settings","format":1,"config":{"routing":{"max_attempts":2}}}`
 	send(second)
-	old := overlay.Load()
+	old := RoutingRevision(received.Load())
 	n.RoutingResult(old, false)
 	send(second)
 	check("failed", at)
@@ -191,10 +192,11 @@ func TestRoutingSyncBelongsToOneLinkAcrossReconnects(t *testing.T) {
 	p.approve(t, p.link(t).Match)
 	eventually(t, "same routing on a new link", func() bool { return n.Status().RoutingSync.State == "applying" })
 	send(`{"type":"settings","format":2}`)
+	n.RoutingResult(firstRevision, true)
 	n.RoutingResult(old, true)
 	n.RoutingResult(old, false)
 	check("applying", nil)
-	n.RoutingResult(overlay.Load(), true)
+	n.RoutingResult(RoutingRevision(received.Load()), true)
 	if got := n.Status().RoutingSync; got.State != "applied" || got.LastAppliedAt == nil || !got.LastAppliedAt.After(*at) {
 		t.Fatalf("same home relink: %+v", got)
 	}

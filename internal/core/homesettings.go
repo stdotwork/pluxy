@@ -127,38 +127,46 @@ func homeSource(p packages.Installed) packages.Source {
 	return src
 }
 
-func (c *Core) takeHomeSettings(s link.HomeSettings) (*json.RawMessage, bool) {
-	var next *json.RawMessage
+type homeOverlay struct {
+	raw      json.RawMessage
+	revision link.RoutingRevision
+}
+
+func (c *Core) takeHomeSettings(s link.HomeSettings) {
+	c.storeHomeSettings(s, 0)
+}
+
+func (c *Core) storeHomeSettings(s link.HomeSettings, rev link.RoutingRevision) bool {
+	var next *homeOverlay
 	var stops []spendStop
 	if len(s.Config) > 0 {
 		o, err := parseHomeOwned(s.Config)
 		if err != nil {
 			log.Printf("error: link: your home's settings are not applied, so this pluxy keeps the ones it had: %s", cleanText(err.Error()))
-			return nil, false
+			return false
 		}
 		stops = o.Stops
 		o.Stops = nil
 		b, err := json.Marshal(o)
 		if err != nil {
 			log.Printf("error: link: your home's routing cannot be written: %v", err)
-			return nil, false
+			return false
 		}
-		raw := json.RawMessage(b)
-		next = &raw
+		next = &homeOverlay{raw: b, revision: rev}
 	}
 	c.spending.mu.Lock()
 	c.spending.home = stops
 	c.spending.mu.Unlock()
 	was := c.overlay.Load()
-	if was != nil && next != nil && bytes.Equal(*was, *next) {
-		return nil, false
+	if was != nil && next != nil && bytes.Equal(was.raw, next.raw) {
+		return false
 	}
 	c.overlay.Store(next)
-	return next, was != nil || next != nil
+	return was != nil || next != nil
 }
 
-func (c *Core) homeSettingsChanged(s link.HomeSettings) *json.RawMessage {
-	overlay, changed := c.takeHomeSettings(s)
+func (c *Core) homeSettingsChanged(s link.HomeSettings, rev link.RoutingRevision) bool {
+	changed := c.storeHomeSettings(s, rev)
 	if changed {
 		select {
 		case c.homeApply <- struct{}{}:
@@ -167,7 +175,7 @@ func (c *Core) homeSettingsChanged(s link.HomeSettings) *json.RawMessage {
 	}
 	c.lentProviders.poke()
 	c.homeBound.again()
-	return overlay
+	return changed && !s.Empty()
 }
 
 func (c *Core) applyHomeSettings(ctx context.Context) {
@@ -182,24 +190,26 @@ func (c *Core) applyHomeSettings(ctx context.Context) {
 		err := c.loadConfig("home", true, homeSettingsWhy)
 		c.reloading.Unlock()
 		if err != nil {
-			c.node.RoutingResult(overlay, false)
+			if overlay != nil {
+				c.node.RoutingResult(overlay.revision, false)
+			}
 			log.Printf("error: link: the settings from your home could not be applied: %v", err)
 		}
 	}
 }
 
-func (c *Core) overlayHome(cfg *server.Config) *json.RawMessage {
-	raw := c.overlay.Load()
-	if raw == nil {
-		return nil
+func (c *Core) overlayHome(cfg *server.Config) link.RoutingRevision {
+	overlay := c.overlay.Load()
+	if overlay == nil {
+		return 0
 	}
-	o, err := parseHomeOwned(*raw)
+	o, err := parseHomeOwned(overlay.raw)
 	if err != nil {
 		log.Printf("error: link: your home's settings are not applied: %v", err)
-		return nil
+		return 0
 	}
 	o.apply(cfg)
-	return raw
+	return overlay.revision
 }
 
 func (c *Core) managedOnHome() string {
