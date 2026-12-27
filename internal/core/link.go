@@ -287,6 +287,13 @@ func (c *Core) handleLink(m *server.Management) {
 	m.Handle("GET /link", func(w http.ResponseWriter, r *http.Request) {
 		respond.JSON(w, http.StatusOK, c.linkStatus(c.node.Status()))
 	})
+	m.Handle("POST /link/reconnect/{revision}", func(w http.ResponseWriter, r *http.Request) {
+		if !c.node.Reconnect(r.PathValue("revision")) {
+			respond.Error(w, http.StatusConflict, "conflict", "the connection to your home changed. Check its status before trying again")
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+	})
 	m.Handle("POST /link/providers", func(w http.ResponseWriter, r *http.Request) {
 		var req management.InstallProvidersRequest
 		if !respond.ReadOptional(w, r, &req) {
@@ -344,6 +351,7 @@ func (c *Core) handleLink(m *server.Management) {
 func (c *Core) linkStatus(s management.LinkStatus) management.LinkStatus {
 	c.homeBound.addAccounts(&s)
 	if s.State == management.LinkLinked {
+		s.ReconnectRevision = s.SwitchRevision
 		s.Providers = c.lentProviders.lacking()
 	}
 	return s

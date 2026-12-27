@@ -172,6 +172,7 @@ function world(opts: {
   safeMode?: boolean;
   linkError?: { status: number; code: string; message: string; reason?: string };
   homeAnswers?: Promise<void>;
+  reconnect?: Promise<number>;
   linkOffline?: boolean;
   olderCodes?: boolean;
   codeError?: { status: number; code: string; message: string };
@@ -332,6 +333,8 @@ function world(opts: {
         state.devices = { ...state.devices, requests: [] };
         return reply<T>(204);
       }
+      if (method === "POST" && path.startsWith("/link/reconnect/"))
+        return reply<T>((await opts.reconnect) ?? 202);
       if (method === "POST" && path === "/link") {
         if (opts.homeAnswers) await opts.homeAnswers;
         if (opts.linkOffline) return reply<T>(0);
@@ -1847,10 +1850,80 @@ test("a home shows Linking only while it takes requests or a join code is out", 
   expect(m.text()).toContain("LinkingJoin code for one computer");
 });
 
-test("reconnect guidance clears when a device gets back online", async () => {
-  const w = world({ devices: standalone(), link: { ...linked, connection: "offline" } });
+test("Reconnect now asks once for the saved home and waits for link status to show it online", async () => {
+  jest.useFakeTimers();
+  const retry = Promise.withResolvers<number>();
+  const link: LinkStatus = { ...linked, connection: "offline", reconnect_revision: "first" };
+  const w = world({ devices: standalone(), link, reconnect: retry.promise });
+  const m = await w.mount();
+  const reconnect = () => button(m.root, "Reconnect now");
+  const writes = () => w.calls.filter((c) => c.method !== "GET");
+  await w.emit("link.changed");
+  expect(writes()).toEqual([]);
+  await w.type(first(m.root, "input"), JOIN);
+  await w.click(reconnect());
+  expect(reconnect().disabled).toBe(true);
+  expect(m.text()).toContain("Requesting a retry…");
+  await w.click(reconnect());
+  await w.settle(async () => retry.resolve(202));
+  expect(m.text()).toContain("Retry requested");
+  expect(m.text()).toContain("Cannot reach server");
+  expect(first(m.root, "input").value).toBe(JOIN);
+  expect(reconnect().disabled).toBe(true);
+  await w.click(reconnect());
+  expect(writes()).toEqual([{ method: "POST", path: "/link/reconnect/first", body: undefined }]);
+  w.state.link = { ...link, connection: "connecting" };
+  await w.emit("link.changed");
+  expect(m.text()).toContain("Connecting…");
+  await w.settle(async () => {
+    jest.advanceTimersByTime(5000);
+  });
+  expect(reconnect().disabled).toBe(true);
+  w.state.link = link;
+  await w.emit("link.changed");
+  expect(reconnect().disabled).toBe(false);
+  w.state.link = linked;
+  await w.emit("link.changed");
+  expect(m.text()).not.toContain("Reconnect now");
+  expect(m.text()).not.toContain("Cannot reach server");
+});
+
+test("reconnect feedback stays with its link and never falls back to linking or unlinking", async () => {
+  const retry = Promise.withResolvers<number>();
+  const link: LinkStatus = { ...linked, connection: "offline", reconnect_revision: "old" };
+  const w = world({ devices: standalone(), link, reconnect: retry.promise });
+  const m = await w.mount();
+  await w.click(button(m.root, "Reconnect now"));
+  w.state.link = {
+    ...link,
+    reconnect_revision: "new",
+    home: { ...server, name: "studio" },
+  };
+  await w.emit("link.changed");
+  await w.settle(async () => retry.resolve(409));
+  expect(m.text()).toContain("Cannot reach studio");
+  expect(m.text()).not.toContain("The connection changed");
+  expect(button(m.root, "Reconnect now").disabled).toBe(false);
+  await w.click(button(m.root, "Reconnect now"));
+  expect(m.text()).toContain("The connection changed");
+  w.state.link = none;
+  await w.emit("link.changed");
+  expect(m.text()).not.toContain("Reconnect now");
+  expect(m.text()).not.toContain("The connection changed");
+  expect(w.calls.filter((c) => c.method !== "GET").map((c) => c.path)).toEqual([
+    "/link/reconnect/old",
+    "/link/reconnect/new",
+  ]);
+});
+
+test("an older core that supports switching homes shows automatic reconnect guidance only", async () => {
+  const w = world({
+    devices: standalone(),
+    link: { ...linked, connection: "offline", switch_revision: "first" },
+  });
   const m = await w.mount();
   expect(m.text()).toContain("pluxy keeps trying to reconnect");
+  expect(m.text()).not.toContain("Reconnect now");
   w.state.link = linked;
   await w.emit("link.changed");
   expect(nodeOf(m.root, "home").textContent).not.toContain("Offline");

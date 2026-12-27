@@ -266,6 +266,7 @@ export interface LinkStatus {
     last_applied_at?: string;
   };
   switch_revision?: string;
+  reconnect_revision?: string;
   update?: DeviceUpdate;
   state: LinkState;
   core_id: string;
@@ -418,6 +419,7 @@ export const devicesApi = (host: Host) => ({
   installHere: (allow?: ProviderConsent[]) =>
     host.call<LinkStatus>("POST", "/link/providers", allow ? { allow } : {}),
   linkStatus: () => host.call<LinkStatus>("GET", "/link"),
+  reconnectHome: (revision: string) => host.call<undefined>("POST", `/link/reconnect/${one(revision)}`),
   homesNearby: () => host.call<HomesNearby>("GET", "/link/homes"),
   linkToHome: (address: string, name?: string) =>
     host.call<LinkStatus>("POST", "/link", name ? { address, name } : { address }),

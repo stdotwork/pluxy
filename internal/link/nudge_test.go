@@ -241,9 +241,15 @@ func TestABurstOfNudgesIsOneTry(t *testing.T) {
 	t.Parallel()
 	p, home := waitingOutABackoff(t, time.Hour)
 	before := home.count()
+	revision := p.node.Status().SwitchRevision
 	var wg sync.WaitGroup
-	for range 200 {
+	for range 100 {
 		wg.Go(p.node.Nudge)
+		wg.Go(func() {
+			if !p.node.Reconnect(revision) {
+				t.Error("could not retry the current disconnected link")
+			}
+		})
 	}
 	wg.Wait()
 	eventually(t, "the device tries its home", func() bool { return home.count() > before })
