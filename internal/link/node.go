@@ -137,6 +137,7 @@ type Node struct {
 	ended          *management.LinkEnded
 	cancelConn     context.CancelFunc
 	cancelSearch   context.CancelCauseFunc
+	tryFirst       string
 	onHome         func(home string)
 	onLeases       func(home string, accounts []json.RawMessage, keep []string)
 	online         *peer
@@ -774,6 +775,7 @@ func (n *Node) dropLocked(l *homeLink, ended management.LinkEnded) error {
 	}
 	n.link, n.connection, n.lastErr, n.homeVer, n.trouble = nil, "", "", "", nil
 	n.cancelSearch = nil
+	n.tryFirst = ""
 	n.clockAhead = 0
 	n.usageAhead.Store(0)
 	n.online = nil
@@ -909,12 +911,14 @@ func (e *goneError) Error() string { return e.why }
 func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 	dial, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
+	var first string
 	n.mu.Lock()
 	if n.link == l {
 		n.cancelSearch = cancel
+		first, n.tryFirst = n.tryFirst, ""
 	}
 	n.mu.Unlock()
-	online, err := n.tryHome(dial, l)
+	online, err := n.tryHome(dial, l, first)
 	var gone *goneError
 	if errors.As(err, &gone) {
 		n.mu.Lock()
@@ -927,10 +931,10 @@ func (n *Node) session(ctx context.Context, l *homeLink) (bool, error) {
 	return online, err
 }
 
-func (n *Node) tryHome(ctx context.Context, l *homeLink) (bool, error) {
+func (n *Node) tryHome(ctx context.Context, l *homeLink, first string) (bool, error) {
 	s := n.search(ctx, l.HomeID, n.waysHome(l))
 	defer s.stop()
-	for r := s.next(); r != nil; r = s.next() {
+	for r := s.nextPreferring(first); r != nil; r = s.next() {
 		ws, hello, err := n.greet(ctx, l, r)
 		if gone := (*goneError)(nil); errors.As(err, &gone) {
 			r.close()

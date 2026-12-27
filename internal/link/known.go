@@ -239,9 +239,14 @@ func (n *Node) give(l *homeLink, r *route) error {
 	changed := l.Address != next.Address
 	l.Address, l.Addresses, l.OnHomeNetwork = next.Address, next.Addresses, next.OnHomeNetwork
 	n.changed()
-	if changed && n.cancelSearch != nil {
-		n.cancelSearch(errAddressChanged)
-	} else if !online {
+	if changed {
+		n.tryFirst = next.Address
+		if n.cancelSearch != nil {
+			n.cancelSearch(errAddressChanged)
+			return nil
+		}
+	}
+	if !online {
 		select {
 		case n.nudge <- struct{}{}:
 		default:

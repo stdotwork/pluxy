@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -137,8 +138,18 @@ func (n *Node) search(ctx context.Context, homeID string, ways []way) *search {
 	return s
 }
 
-func (s *search) next() *route {
+func (s *search) next() *route { return s.nextPreferring("") }
+
+func (s *search) nextPreferring(address string) *route {
+	preferred := -1
+	if address != "" {
+		preferred = slices.IndexFunc(s.ways, func(w way) bool { return w.address == address })
+	}
 	for {
+		if r := s.ready[preferred]; r != nil {
+			delete(s.ready, preferred)
+			return r
+		}
 		best, better := -1, false
 		for i := range s.ways {
 			if s.ready[i] != nil {
@@ -148,7 +159,7 @@ func (s *search) next() *route {
 			better = better || s.pending[i]
 		}
 		switch {
-		case best >= 0 && (!better || s.over):
+		case best >= 0 && !s.pending[preferred] && (!better || s.over):
 			r := s.ready[best]
 			delete(s.ready, best)
 			return r
