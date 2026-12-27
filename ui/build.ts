@@ -1,6 +1,7 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { dist as out, report } from "./perf/budget";
+import { dedupeSelectors } from "./perf/selectors";
 
 const PREFIX = "/panel/";
 const ui = import.meta.dir;
@@ -34,12 +35,13 @@ async function stylesheet(name: string): Promise<string> {
   const styles = await Bun.build({ entrypoints: [join(ui, "kit", `${name}.css`)], minify: true });
   const sheet = styles.outputs[0];
   if (!styles.success || !sheet) return failed(styles.logs);
-  const css = (await sheet.text()).replace(EMBEDDED_FONT, (_, data: string) => {
+  const extracted = (await sheet.text()).replace(EMBEDDED_FONT, (_, data: string) => {
     const font = Buffer.from(data, "base64");
     const file = `font-${contentHash(font)}.woff2`;
     writeFileSync(join(out, file), font);
     return `url("${PREFIX}${file}")`;
   });
+  const css = dedupeSelectors(extracted);
   const file = `${name}-${contentHash(css)}.css`;
   writeFileSync(join(out, file), css);
   return file;
