@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/stdotwork/pluxy/management"
 )
 
 const addReplyBase = `"open":true,"until":"2026-12-15T10:10:00Z"`
@@ -55,5 +57,30 @@ func TestDeviceAddJSONCarriesTheAddresses(t *testing.T) {
 	out, errOut, code := runDeviceAdd(t, `{`+addReplyBase+`,"addresses":[{"url":"http://100.100.7.7:7589","kind":"tailnet"}],"reachable":true}`, "--json")
 	if code != 0 || errOut != "" || !strings.Contains(out, `"addresses":[{"url":"http://100.100.7.7:7589","kind":"tailnet"}]`) || !strings.Contains(out, `"reachable":true`) {
 		t.Errorf("device add --json: %d %q %q", code, out, errOut)
+	}
+}
+
+func TestDeviceAddFallbackOnOlderHomes(t *testing.T) {
+	srv, _ := fakeConfigCore(t, map[string]string{"POST /devices/linking": `{` + addReplyBase + `}`})
+	client := &management.Client{URL: srv.URL}
+	for core, want := range map[string]string{
+		"http://[fd12::42]:7589":       "http://[fd12::42]:7589",
+		"https://[fd12::42]":           "https://[fd12::42]",
+		"http://[fe80::1%25eth0]:7589": "http://[fe80::1%25eth0]:7589",
+		"http://[::1]:7589":            "http://<this computer's address>:7589",
+		"https://[::]":                 "https://<this computer's address>",
+		"http://0.0.0.0:7589":          "http://<this computer's address>:7589",
+		"http://localhost":             "http://<this computer's address>",
+		"http://192.168.1.20:7589":     "http://192.168.1.20:7589",
+		"https://home.example":         "https://home.example",
+	} {
+		var out strings.Builder
+		x := &invocation{ctx: t.Context(), client: client, target: target{url: core}, opts: opts{computers: 1}, stdout: &out}
+		if err := runDevicesAdd(x); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), "pluxy link "+want+"\n") {
+			t.Errorf("device add at %s, want %q:\n%s", core, want, &out)
+		}
 	}
 }

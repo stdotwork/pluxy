@@ -114,3 +114,15 @@ func TestHistoryIgnoresUnknownRecordVersionBeforeValidRequests(t *testing.T) {
 		t.Fatalf("history before 2: %+v, want request 1", p)
 	}
 }
+
+func TestLocalHourFindsRequestsOutsideTheRing(t *testing.T) {
+	zone := time.FixedZone("UTC+05:30", 5*3600+30*60)
+	midnight := time.Date(2026, 11, 16, 0, 0, 0, 0, zone)
+	dir := t.TempDir()
+	seedDayFiles(t, dir, []Event{{Timestamp: midnight.Add(-time.Minute)}, {Timestamp: midnight}})
+	s := openTransferStore(t, dir, nil)
+	f := Filter{WeekHour: &WeekHour{Weekday: time.Monday, Hour: 0, Zone: zone}}
+	if p := s.EventsBefore(f, 0, 10); len(p.Events) != 1 || p.Events[0].Seq != 2 {
+		t.Errorf("history %+v, want request 2", p)
+	}
+}

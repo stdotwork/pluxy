@@ -1,5 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import type { ComponentChildren } from "preact";
+import { useState } from "preact/hooks";
 import { act } from "preact/test-utils";
 import {
   type Account,
@@ -23,6 +24,7 @@ import {
 import type { ClientKey } from "../kit/api/config";
 import type { NetworkMethod } from "../kit/api/network";
 import type { Gate } from "../kit/api/packages";
+import { useAsking } from "../kit/attention";
 import { Toasts } from "../kit/base/toasts";
 import { type CoreEvent, createEventHub } from "../kit/events";
 import { homeLinkStatus } from "../kit/homeLink";
@@ -42,6 +44,7 @@ import {
 } from "../kit/pages/devices.helpers";
 import { MAX_BACKUP_BYTES, readBackup } from "../kit/pages/homeFlow";
 import { PrivacyContext, PrivacyState, privacyMasks } from "../kit/privacy";
+import { clockText } from "../kit/time";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, type FakeNode, mountIn, restoreDom, settle } from "./fakeDom";
 
@@ -159,12 +162,15 @@ interface Call {
 
 function world(opts: {
   devices: DevicesReply;
+  update?: (path: string) => number | Promise<number>;
+  devicesRead?: () => Promise<number> | undefined;
   link?: LinkStatus;
   address?: string;
   removed?: DeviceRemoved;
   accounts?: Account[];
   linkError?: { status: number; code: string; message: string };
   homeAnswers?: Promise<void>;
+  linkOffline?: boolean;
   olderCodes?: boolean;
   codeError?: { status: number; code: string; message: string };
   homeTold?: boolean;
@@ -194,14 +200,23 @@ function world(opts: {
   let made = 0;
   const prefs = new Map<string, string>();
   const state = { devices: opts.devices, link: opts.link ?? none };
-  const answer = { shareError: opts.shareError, linkError: opts.linkError, unlinkOffline: false };
+  const answer = {
+    providerError: false,
+    shareError: opts.shareError,
+    linkError: opts.linkError,
+    unlinkOffline: false,
+  };
   const stream: { on?: (e: CoreEvent) => void } = {};
   const reply = <T,>(status: number, body?: unknown) => ({ status, body }) as Reply<T>;
   const host: Host = {
     call: async <T,>(method: Method, path: string, body?: unknown) => {
       calls.push({ method, path, body });
       if (method === "GET" && path === "/client-keys" && opts.keys) return reply<T>(200, { keys: opts.keys });
-      if (method === "GET" && path === "/devices") return reply<T>(200, state.devices);
+      if (method === "GET" && path === "/devices") {
+        const snapshot = state.devices;
+        const read = opts.devicesRead?.();
+        return reply<T>(read ? await read : 200, snapshot);
+      }
       if (method === "GET" && path === "/link") return reply<T>(200, state.link);
       if (method === "GET" && path === "/devices/traffic" && opts.traffic) return reply<T>(200, opts.traffic);
       if (method === "GET" && path === "/link/computers" && opts.siblings)
@@ -300,6 +315,7 @@ function world(opts: {
       }
       if (method === "POST" && path === "/link") {
         if (opts.homeAnswers) await opts.homeAnswers;
+        if (opts.linkOffline) return reply<T>(0);
         if (answer.linkError) {
           const e = answer.linkError;
           return { status: e.status, error: { code: e.code, message: e.message } } as Reply<T>;
@@ -317,7 +333,11 @@ function world(opts: {
         };
         return reply<T>(202, state.link);
       }
+      if (method === "POST" && path.endsWith("/update") && opts.update)
+        return reply<T>(await opts.update(path));
       if (method === "POST" && path.endsWith("/providers")) {
+        if (answer.providerError)
+          return { status: 409, error: { code: "conflict", message: "studio went offline" } } as Reply<T>;
         if (path !== "/link/providers") return reply<T>(202, { device: state.devices.devices[0] });
         const allow = (body as { allow?: { id: string }[] }).allow;
         const providers = (state.link.providers ?? []).filter((p) => !allow?.some((a) => a.id === p.id));
@@ -364,6 +384,7 @@ function world(opts: {
     },
   };
   const toasts = new Toasts({ set: () => 0, clear: () => {}, now: () => 0 });
+  const events = createEventHub(host);
   const kit = {
     toasts,
     host,
@@ -371,7 +392,7 @@ function world(opts: {
     privacy: new PrivacyState(false, () => {}),
     unauthorized: () => {},
     extensionsChanged: () => {},
-    events: createEventHub(host),
+    events,
   } as Kit;
   const mountTree = async (tree: ComponentChildren) => {
     const m = await mountIn(<KitContext.Provider value={kit}>{tree}</KitContext.Provider>);
@@ -409,6 +430,8 @@ function world(opts: {
     await settle();
   };
   return {
+    api: kit.api,
+    events,
     calls,
     state,
     answer,
@@ -423,6 +446,39 @@ function world(opts: {
     submit,
     settle: settleAfter,
   };
+}
+
+for (const signedOut of [false, true]) {
+  const after = signedOut ? "signing out" : "a newer answer";
+  test(`the Devices badge ignores an older answer after ${after}`, async () => {
+    const first = Promise.withResolvers<number>();
+    const asking = { ...standalone(), requests: [request] };
+    let hold = true;
+    const w = world({
+      devices: signedOut ? asking : standalone(),
+      devicesRead: () => (hold ? first.promise : undefined),
+    });
+    const Badge = () => {
+      const [active, setActive] = useState(true);
+      const count = useAsking(w.api, w.events, active);
+      return (
+        <button type="button" onClick={() => setActive(false)}>
+          {count}
+        </button>
+      );
+    };
+    const m = await w.mountTree(<Badge />);
+    expect(w.reads("/devices")).toBe(1);
+    hold = false;
+    w.state.devices = asking;
+    if (signedOut) await w.click(button(m.root, "0"));
+    else await w.emit("device.asked");
+    expect(m.text()).toBe(signedOut ? "0" : "1");
+    first.resolve(200);
+    await settle();
+    expect(m.text()).toBe(signedOut ? "0" : "1");
+    expect(w.reads("/devices")).toBe(signedOut ? 1 : 2);
+  });
 }
 
 test("the command takes the best address core lists, and the browser's address only when core lists none", () => {
@@ -1327,6 +1383,20 @@ test("linking to a home asks with the address and name, then shows the phrase wh
   expect(m.text()).toContain("This pluxy was unlinked from server");
 });
 
+test("losing the connection while linking keeps the form and the code for a retry", async () => {
+  const w = world({ devices: standalone(), linkOffline: true });
+  const m = await w.mount();
+  await w.click(button(m.root, "Link to your home"));
+  const form = first(m.root, "form");
+  await w.type(first(form, "input"), JOIN);
+  await w.submit(form);
+  expect(posts(w, "/link")).toEqual([{ address: JOIN }]);
+  expect(m.text()).toContain("cannot reach pluxy");
+  expect(m.text()).not.toContain("Linking…");
+  expect(button(m.root, "Cancel").disabled).toBe(false);
+  expect(first(first(m.root, "form"), "input").value).toBe(JOIN);
+});
+
 test("a join code links at once, also when the whole command is pasted", async () => {
   const w = world({ devices: standalone(), link: { ...none, name: "laptop" } });
   const m = await w.mount();
@@ -1921,6 +1991,208 @@ const pane = (root: FakeNode) => {
   return found;
 };
 
+const updating = (i: number, state = "failed", latest = "1.5.0") =>
+  deviceN(i, { update: { allowed: true, state, latest } });
+
+test("retry reserves the whole batch before the first reply, including devices open in details", async () => {
+  const one = updating(1);
+  const two = updating(2);
+  const delayed = Promise.withResolvers<number>();
+  const sent: string[] = [];
+  const w = world({
+    devices: home(one, two),
+    update: (path) => {
+      sent.push(path);
+      return path.includes(one.id) ? delayed.promise : 202;
+    },
+  });
+  const m = await w.mount();
+  await w.click(nodeOf(m.root, two.id));
+  await w.click(button(m.root, "Retry failed (2)"));
+  const retry = button(pane(m.root), "Try again");
+  await w.click(retry);
+  expect(sent).toEqual([`/devices/${one.id}/update`]);
+  await w.settle(async () => delayed.resolve(202));
+  expect(sent).toEqual([`/devices/${one.id}/update`, `/devices/${two.id}/update`]);
+  expect(pane(m.root).textContent).toContain("Requested · box-02");
+  expect(pane(m.root).textContent).not.toContain("Try again");
+});
+
+test("a missing update reply needs a successful status check before another attempt", async () => {
+  const one = updating(1);
+  const sent: string[] = [];
+  let read = 200;
+  const w = world({
+    devices: home(one),
+    devicesRead: () => Promise.resolve(read),
+    update: (path) => {
+      sent.push(path);
+      return sent.length === 1 ? 0 : 202;
+    },
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Retry box-01"));
+  await w.click(nodeOf(m.root, one.id));
+  expect(m.text()).toContain("Not confirmed · box-01");
+  expect(m.text()).not.toContain("Not sent");
+  expect(m.text()).not.toContain("Retry box-01");
+  expect(pane(m.root).textContent).not.toContain("Try again");
+  read = 0;
+  await w.click(button(pane(m.root), "Check status"));
+  expect(m.text()).toContain("Could not check");
+  expect(pane(m.root).textContent).not.toContain("Try again");
+  read = 200;
+  await w.click(button(pane(m.root), "Check status"));
+  expect(sent).toHaveLength(1);
+  await w.click(button(pane(m.root), "Try again"));
+  expect(sent).toHaveLength(2);
+  expect(m.text()).toContain("Requested · box-01");
+  expect(m.text()).not.toContain("Not confirmed");
+});
+
+test("a new failure after checking replaces the previous request result", async () => {
+  const one = updating(1);
+  const w = world({ devices: home(one), update: () => 202 });
+  const m = await w.mount();
+  await w.click(button(m.root, "Retry box-01"));
+  expect(m.text()).toContain("Requested · box-01");
+  w.state.devices = home(updating(1, "checking"));
+  await w.emit("devices.changed");
+  expect(m.text()).not.toContain("Requested");
+  w.state.devices = home(one);
+  await w.emit("devices.changed");
+  expect(m.text()).toContain("Retry box-01");
+});
+
+test("a delayed lost reply does not offer a second attempt after installation starts", async () => {
+  const delayed = Promise.withResolvers<number>();
+  const w = world({ devices: home(updating(1)), update: () => delayed.promise });
+  const m = await w.mount();
+  await w.click(button(m.root, "Retry box-01"));
+  w.state.devices = home(updating(1, "installing"));
+  await w.emit("devices.changed");
+  await w.settle(async () => delayed.resolve(0));
+  expect(m.text()).toContain("Updating…");
+  expect(m.text()).not.toContain("Retry box-01");
+  expect(m.text()).not.toContain("Not confirmed");
+  expect(w.calls.filter((c) => c.method === "POST")).toHaveLength(1);
+});
+
+test("a late preflight cannot override a newer refusal, even for queued retries", async () => {
+  const delayed = Promise.withResolvers<number>();
+  let hold = false;
+  const one = updating(1);
+  const two = updating(2);
+  const sent: string[] = [];
+  const w = world({
+    devices: home(one, two),
+    devicesRead: () => (hold ? delayed.promise : undefined),
+    update: (path) => {
+      sent.push(path);
+      return 202;
+    },
+  });
+  const m = await w.mount();
+  hold = true;
+  await w.click(button(m.root, "Retry failed (2)"));
+  hold = false;
+  w.state.devices = home(updating(1, "refused", "1.6.0"), updating(2, "refused", "1.6.0"));
+  await w.emit("devices.changed");
+  expect(m.text()).toContain("could not verify");
+  w.state.devices = home(one, two);
+  await w.settle(async () => delayed.resolve(200));
+  expect(sent).toEqual([]);
+  expect(m.text()).not.toContain("Requested");
+});
+
+test("retry sends only the failures still eligible when each request goes out", async () => {
+  const first = updating(1);
+  const second = updating(2);
+  const third = updating(3);
+  const devices = home(
+    first,
+    second,
+    third,
+    updating(4, "ready"),
+    updating(5, "refused"),
+    updating(6, "restored"),
+    updating(7, "checking"),
+    updating(8, "installing"),
+    updating(9, "restarting"),
+    updating(10, "failed", "1.4.0"),
+    { ...updating(11), online: false },
+    deviceN(12, { update: { allowed: false, state: "failed", latest: "1.5.0" } }),
+  );
+  const sent: string[] = [];
+  const w = world({
+    devices,
+    update: (path) => {
+      sent.push(path);
+      devices.devices[2] = updating(3, "failed", "1.6.0");
+      return sent.length === 2 ? 409 : 202;
+    },
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Retry failed (3)"));
+  const a = `/devices/${first.id}/update`;
+  const b = `/devices/${second.id}/update`;
+  expect(sent).toEqual([a, b]);
+  expect(m.text()).toContain("Requested · box-01");
+  expect(m.text()).toContain("Not sent · box-02");
+  expect(m.text()).toContain("Skipped · box-03");
+  await w.click(button(m.root, "Retry box-02"));
+  expect(sent).toEqual([a, b, b]);
+  expect(m.text()).toContain("Requested · box-02");
+  expect(m.text()).not.toContain("Not sent");
+});
+
+test("retry after Update all stays with the unsent requests and checks permission again", async () => {
+  const ready = [1, 2, 3].map((i) => updating(i, "ready"));
+  const w = world({
+    devices: home(...ready, updating(4)),
+    update: (path) => (path.includes(deviceN(1).id) ? 202 : 409),
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Update all (3)"));
+  w.state.devices = home(
+    updating(1, "checking"),
+    updating(2, "ready"),
+    updating(3, "installing"),
+    updating(4),
+  );
+  await w.emit("devices.changed");
+  w.state.devices = home(
+    deviceN(2, { update: { state: "ready", allowed: false, latest: "1.5.0" } }),
+    updating(4),
+  );
+  await w.click(button(m.root, "Retry box-02"));
+  await settle();
+  expect(w.calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual(
+    ready.map((d) => `/devices/${d.id}/update`),
+  );
+  expect(m.text()).toContain("Skipped · box-02");
+  await w.click(button(m.root, "Dismiss"));
+  expect(m.text()).toContain("Retry box-04");
+});
+
+test("one failed update can be retried in details, and a change since opening stops the request", async () => {
+  const d = updating(1);
+  const w = world({ devices: home(d), update: () => 202 });
+  const m = await w.mount();
+  await w.click(nodeOf(m.root, d.id));
+  w.state.devices = home(updating(1, "refused"));
+  await w.click(button(pane(m.root), "Try again"));
+  await settle();
+  expect(w.calls.filter((c) => c.method === "POST")).toEqual([]);
+  expect(pane(m.root).textContent).toContain("could not verify");
+  expect(pane(m.root).textContent).not.toContain("Try again");
+  w.state.devices = home(d);
+  await w.emit("devices.changed");
+  await w.click(button(pane(m.root), "Try again"));
+  expect(w.calls.filter((c) => c.method === "POST").map((c) => c.path)).toEqual([`/devices/${d.id}/update`]);
+  expect(pane(m.root).textContent).toContain("Requested · box-01");
+});
+
 test("the map shows your home, each computer under it with its state, and what it sent to each provider", async () => {
   const w = world({
     devices: home(laptop, offlineBox, neverBox),
@@ -1929,16 +2201,16 @@ test("the map shows your home, each computer under it with its state, and what i
   });
   const m = await w.mount();
   expect(nodes(m.root).map((n) => attr(n, "aria-label"))).toEqual([
-    "server, Online. 0 requests in the last 24 hours, 0 running now. Your home, This pluxy.",
-    "work laptop, Online. 30 requests in the last 24 hours, 0 running now.",
+    "server, Online. 0 requests, 0 running now. Your home, This pluxy.",
+    "work laptop, Online. 30 requests, 0 running now.",
     "attic, Offline",
     "garage, Not connected yet",
-    "ChatGPT (Codex): 1 account. 20 requests in the last 24 hours",
-    "Claude: No account here. 10 requests in the last 24 hours",
+    "ChatGPT (Codex): 1 account. 20 requests",
+    "Claude: No account here. 10 requests",
   ]);
   expect(nodeOf(m.root, offlineBox.id).textContent).toContain("Offline, seen 5m ago");
   expect(m.text()).toContain("2 of 4 computers online");
-  expect(m.text()).toContain("30 requests in the last 24 hours");
+  expect(m.text()).toContain("30 requests since");
 });
 
 test("provider totals keep past requests when sharing stops and explain missing providers", async () => {
@@ -1955,10 +2227,10 @@ test("provider totals keep past requests when sharing stops and explain missing 
     ),
   });
   const m = await w.mount();
-  expect(m.text()).toContain("30 requests in the last 24 hours");
+  expect(m.text()).toContain("30 requests since");
   expect(m.text()).toContain("1 request with no provider shown");
   expect(nodeOf(m.root, laptop.id).textContent).toContain("Gets no accounts");
-  expect(nodeOf(m.root, "provider:pluxy/codex").textContent).toContain("29 in 24 h");
+  expect(nodeOf(m.root, "provider:pluxy/codex").textContent).toContain("29 requests");
 });
 
 test("a request a computer starts shows on the map at once, and is gone when it ends", async () => {
@@ -1993,6 +2265,25 @@ test("a request that starts in the same millisecond as the last count still show
   } finally {
     clock.mockRestore();
   }
+});
+
+test("Hide names omits saved pairing words but keeps the words needed to approve a request", async () => {
+  const saved = { ...laptop, match: "saved-match-fixture" };
+  const pending = { ...request, match: "pending-match-fixture" };
+  const w = world({ devices: { ...home(saved), requests: [pending] } });
+  const m = await w.mountTree(
+    <PrivacyContext.Provider value={privacyMasks(true)}>
+      <DevicesPage />
+    </PrivacyContext.Provider>,
+  );
+  expect(m.text().includes(pending.match)).toBe(true);
+  await w.click(nodeOf(m.root, saved.id));
+  const details = pane(m.root);
+  const exposesMatch = (node: FakeNode): boolean =>
+    node.attributes.some((a) => a.value.includes(saved.match)) || node.childNodes.some(exposesMatch);
+  expect(details.textContent.includes(saved.match)).toBe(false);
+  expect(exposesMatch(details)).toBe(false);
+  expect(all(details, "dt").map((t) => t.textContent)).toContain("Linked");
 });
 
 test("opening a computer keeps it in the address, and its details hold the everyday actions", async () => {
@@ -2118,6 +2409,10 @@ test("a computer adding its providers says which, and one that needs a person sa
     `/devices/${lackingBox.id}/providers`,
   ]);
   expect(pane(m.root).textContent).toContain("studio is trying again.");
+  w.answer.providerError = true;
+  await w.click(button(pane(m.root), "Try again now"));
+  expect(pane(m.root).textContent).toContain("studio went offline");
+  expect(pane(m.root).textContent).not.toContain("studio is trying again.");
 });
 
 test("on a linked computer one button shows each provider nobody vouches for, and installs those a person accepts", async () => {
@@ -2610,7 +2905,7 @@ test("while reconnecting, the list distinguishes the home link from computers it
   expect(m.text()).toContain("Connecting 1");
   expect(m.text()).toContain("Offline 0");
   expect(m.text()).toContain("Unknown 1");
-  expect(m.text()).toContain("0 requests in the last 24 hours");
+  expect(m.text()).toContain("0 requests since");
   const row = buttonWith(m.root, "attic");
   await away.click(row);
   expect(pane(m.root).textContent).toContain("Unknown");
@@ -2629,7 +2924,7 @@ test("a missing home connection status leaves both home and peers unknown, never
   const m = await w.mount();
   expect(nodeOf(m.root, "home").textContent).toContain("Unknown");
   expect(nodeOf(m.root, attic.id).textContent).toContain("Unknown");
-  expect(nodeOf(m.root, attic.id).textContent).not.toContain("7 in 24 h");
+  expect(nodeOf(m.root, attic.id).textContent).not.toContain("7 requests");
   expect(m.text()).toContain("2 unknown");
 });
 
@@ -2785,6 +3080,19 @@ test("a late new home conflict cannot restore the question after an edit, even i
   expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
 });
 
+test("a switch question cannot unlink a different home connected elsewhere", async () => {
+  const { w, m } = await tryNewHome();
+  expect(m.text()).toContain("Switch to your new home");
+  w.state.link = {
+    ...linked,
+    connection: "offline",
+    home: { ...server, core_id: "f".repeat(32), name: "studio" },
+  };
+  await w.emit("link.changed");
+  expect(m.text()).toContain("Cannot reach studio");
+  expect(m.text()).not.toContain("Switch to your new home");
+});
+
 test("switching to a new home waits for a successful unlink before trying the code again", async () => {
   const { w, m } = await tryNewHome();
   w.answer.linkError = undefined;
@@ -2793,6 +3101,7 @@ test("switching to a new home waits for a successful unlink before trying the co
   expect(w.calls.filter((c) => c.method === "DELETE" && c.path === "/link")).toHaveLength(1);
   expect(posts(w, "/link")).toHaveLength(1);
   expect(w.state.link.state).toBe("linked");
+  expect(m.text()).toContain("cannot reach pluxy");
   w.answer.unlinkOffline = false;
   await w.click(button(m.root, "Switch to your new home"));
   expect(posts(w, "/link")).toEqual([{ address: JOIN }, { address: JOIN }]);
@@ -2878,4 +3187,88 @@ test("a returning home offers to move or to resume renewals after confirmation",
   await w.click(button(m.root, "Yes, keep this home"));
   expect(posts(w, "/home/keep")).toHaveLength(1);
   expect(m.text()).not.toContain(reason);
+});
+
+test("reconnecting leaves the previous report readable until a new one confirms the fault", async () => {
+  const since = "2026-12-20T00:00:00Z";
+  const status = {
+    reported_at: "2026-12-19T23:59:00Z",
+    accounts: [],
+    packages: [{ id: "test/local", state: "crashed", error: "Extension stopped" }],
+  };
+  const d = { ...laptop, since, status };
+  const w = world({ devices: home(d), hash: `#/devices/${d.id}?view=list` });
+  const m = await w.mount();
+  expect(pane(m.root).textContent).toContain("Before reconnect");
+  expect(pane(m.root).textContent).toContain("Extension stopped");
+  expect(m.text()).toContain("Needs attention 0");
+  w.state.devices = home({ ...d, status: { ...status, reported_at: since } });
+  await w.emit("devices.changed");
+  expect(pane(m.root).textContent).not.toContain("Before reconnect");
+  expect(m.text()).toContain("Needs attention 1");
+  w.state.devices = home({ ...d, online: false, since: undefined });
+  await w.emit("devices.changed");
+  expect(pane(m.root).textContent).toContain("Before disconnect");
+  expect(m.text()).toContain("Needs attention 0");
+  w.state.devices = home({ ...d, since: undefined });
+  await w.emit("devices.changed");
+  expect(pane(m.root).textContent).toContain("Report timing unknown");
+  expect(m.text()).toContain("Needs attention 1");
+});
+
+test("the failure filter includes healthy and faulty computers and keeps their request links", async () => {
+  const d = { ...laptop, limited_to: [] };
+  const w = world({
+    devices: home(d, offlineBox),
+    traffic: dayOf(
+      trafficOf({ uses: [{ requests: 30, failed: 1 }] }),
+      trafficOf({ computer: offlineBox.id, uses: [{ requests: 30, failed: 2 }] }),
+    ),
+    hash: `#/devices/${d.id}?show=failed`,
+  });
+  const m = await w.mount();
+  expect(m.text()).toContain("Needs attention 1");
+  expect(m.text()).toContain("Failed requests 2");
+  const rows = () => all(m.root, "button").filter((b) => attr(b, "class") === "dlist-row");
+  expect(rows().map((r) => r.textContent)).toEqual([
+    expect.stringContaining("1 failed"),
+    expect.stringContaining("2 failed"),
+  ]);
+  expect(rows()[0]?.textContent).toContain("Gets no accounts");
+  expect(requestLinks(m.root).map((a) => attr(a, "href"))).toContain(
+    `#/requests?failed=1&device=${d.id}&since=${encodeURIComponent(EARLIER)}`,
+  );
+  w.state.devices = home(laptop, offlineBox);
+  await w.emit("devices.changed");
+  expect(m.text()).toContain("Needs attention 0");
+  expect(m.text()).toContain("Failed requests 2");
+});
+
+test("a sibling's chart starts at the time home sent even when local history differs", async () => {
+  const start = new Date(Date.now() - 2 * 3600000);
+  const w = world({
+    devices: standalone(),
+    link: linked,
+    traffic: dayOf(),
+    siblings: told({
+      since: start.toISOString(),
+      hours: 3,
+      computers: [{ ...attic, traffic: { ...attic.traffic, hourly: [0, 0, 7] } }],
+    }),
+  });
+  const m = await w.mount();
+  await w.click(nodeOf(m.root, attic.id));
+  expect(pane(m.root).textContent).toContain(clockText(start, Date.now()));
+  expect(m.text()).not.toContain("24 h");
+});
+
+test("a saved failure filter with a removed computer and no history can be cleared", async () => {
+  const w = world({ devices: home(laptop), hash: "#/devices/gone?show=failed" });
+  const m = await w.mount();
+  expect(parts(m.root, "detail")).toEqual([]);
+  expect(m.text()).toContain("Failed requests —");
+  expect(m.text()).toContain("Request history unavailable");
+  await w.click(button(m.root, "Show all"));
+  expect(location.hash).toBe("#/devices?view=list");
+  expect(buttonWith(m.root, "work laptop")).toBeDefined();
 });

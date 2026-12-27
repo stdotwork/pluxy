@@ -1,5 +1,5 @@
 use super::admission::{press, require};
-use super::claude_code::Seen;
+use super::claude_code::Ctx;
 use super::routing::install;
 use super::transactions::read;
 use super::vault::dialog_with;
@@ -7,7 +7,7 @@ use super::{eval, wait_for};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
-use tauri::{AppHandle, Webview};
+use tauri::Webview;
 
 const PACKAGE: &str = "pluxy/claude-code";
 const EXECUTION: &str = "pluxy/execution";
@@ -20,16 +20,6 @@ const OWN_PAGE: &str = "[data-part=tool-page][data-tool=claude-code]";
 const PAGE: &str = ".tool-page[data-tool=claude-code]:not([data-part])";
 const ADD_ON: &str = ".addon-detail[aria-label='pluxy/claude-code']";
 const SETTLE: Duration = Duration::from_millis(1300);
-
-pub(super) struct Ctx<'a> {
-    pub app: &'a AppHandle,
-    pub main: &'a Webview,
-    pub seen: &'a Seen,
-    pub hidden: &'a [&'a str],
-    pub x: &'a Value,
-    pub key: &'a str,
-    pub secret: &'a str,
-}
 
 fn js(main: &Webview, f: &str) -> Option<Value> {
     eval(main, &format!("(() => {{ {f} }})()"))
@@ -170,9 +160,9 @@ fn stand_in(records: &Path, name: &str) -> Result<(Vec<String>, String), String>
 }
 
 fn confirmation(c: &Ctx, needles: &[&str]) -> Result<String, String> {
-    let t = dialog_with(c.app, needles)?;
-    c.seen.add(t.clone());
-    if c.hidden.iter().any(|h| t.contains(h)) {
+    let t = dialog_with(c.tool.app, needles)?;
+    c.tool.record(t.clone());
+    if c.tool.hidden.iter().any(|h| t.contains(h)) {
         std::thread::sleep(SETTLE);
         press("alt+c")?;
         return Err(format!(
@@ -183,7 +173,7 @@ fn confirmation(c: &Ctx, needles: &[&str]) -> Result<String, String> {
 }
 
 pub(super) fn run(c: &Ctx) -> Result<(), String> {
-    let main = c.main;
+    let main = c.tool.main;
     let s = |v: &Value| v.as_str().unwrap_or_default().to_string();
     let p = |v: &Value| PathBuf::from(s(v));
     let settings = p(&c.x["tools"]["settings"]);
@@ -262,7 +252,7 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
                 package(main, PACKAGE)?["enabled"] == false,
                 "the package is on while the confirmation is open",
             )?;
-            let still = dialog_with(c.app, &[PACKAGE, RUNS_AS_PROGRAM])?;
+            let still = dialog_with(c.tool.app, &[PACKAGE, RUNS_AS_PROGRAM])?;
             require(!still.is_empty(), "the confirmation closed by itself")?;
             press("alt+c")?;
             wait_for("the page to offer Turn on again", || {

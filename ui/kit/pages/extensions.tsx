@@ -20,6 +20,7 @@ import {
   updatesOf,
 } from "../extensions/catalog";
 import { useInstaller } from "../extensions/consent";
+import { type ExtensionsAddress, extensionHref, extensionsHash } from "../extensions/links";
 import { ExtMark, PurposeHead, runOf, TrustBadge, troubled } from "../extensions/look";
 import { Icon } from "../icons";
 import { StatePane } from "../parts";
@@ -27,9 +28,9 @@ import { usePrivacy } from "../privacy";
 import { usePageRefresh } from "../refresh";
 import { strings } from "../strings";
 import { Notice, PageHead, useCoreEvents, useKit, useLoad, usePoll } from "../ui";
-import { RoundNotice, useRound } from "./accounts";
 import { Panel } from "./detailPane";
 import { copyOf, ExtensionPanel } from "./extension";
+import { RoundNotice, useRound } from "./round";
 import { pageTitle } from "./titles";
 
 const t = strings("extensions", {
@@ -97,23 +98,11 @@ const MEMORY_MS = 10_000;
 const MOST_OFFERED = 8;
 const OFFERED_FIRST = 6;
 
-type Show = "all" | "installed" | "available";
-
-export interface ExtensionsAddress {
-  show: Show;
-  query: string;
-  slot?: string;
-  purpose?: Purpose;
-  pick?: string;
-}
-
 const OLD_KINDS: Readonly<Record<string, Purpose>> = {
   services: "providers",
   themes: "look",
   tools: "tools",
 };
-
-const isShow = (s: string | null): s is Show => s === "installed" || s === "available";
 
 function pickedIn(path: string): string | undefined {
   if (!path.startsWith("extensions/")) return undefined;
@@ -130,24 +119,12 @@ export function extensionsAddress(hash: string): ExtensionsAddress {
   const q = new URLSearchParams(query);
   const show = q.get("show");
   return {
-    show: isShow(show) ? show : q.get("view") === "add" ? "available" : "all",
+    show: show === "installed" || show === "available" ? show : q.get("view") === "add" ? "available" : "all",
     query: q.get("q") ?? "",
     slot: q.get("slot") || undefined,
     purpose: PURPOSES.find((p) => p === (q.get("for") ?? OLD_KINDS[q.get("kind") ?? ""])),
     pick: pickedIn(path),
   };
-}
-
-export const entryHref = (id: string) => `#/extensions/${id.split("/").map(encodeURIComponent).join("/")}`;
-
-export function extensionsHash(a: ExtensionsAddress): string {
-  const q = new URLSearchParams();
-  if (a.show !== "all") q.set("show", a.show);
-  if (a.query) q.set("q", a.query);
-  if (a.slot) q.set("slot", a.slot);
-  if (a.purpose) q.set("for", a.purpose);
-  const s = q.toString();
-  return `${a.pick ? entryHref(a.pick) : "#/extensions"}${s ? `?${s}` : ""}`;
 }
 
 function useAddress(): [ExtensionsAddress, (a: ExtensionsAddress) => void] {
@@ -443,13 +420,10 @@ function UpdatesBand(props: { entries: Entry[]; reload: () => void }) {
     setErrors([]);
     const updated: string[] = [];
     const failed: string[] = [];
-    let asked = false;
     for (const e of entries) {
       const r = await api.updatePackage(e.id);
       if (r.kind === "done") updated.push(e.id);
       else if (r.kind === "gate") {
-        if (asked) continue;
-        asked = true;
         installer.ask(
           { mode: "update", name: e.title, run: (consent) => api.updatePackage(e.id, consent) },
           r.gate,
@@ -477,7 +451,7 @@ function UpdatesBand(props: { entries: Entry[]; reload: () => void }) {
         size="small"
         variant="primary"
         busy={busy}
-        disabled={busy || installer.busy}
+        disabled={busy || !!installer.dialog}
         onClick={updateAll}
       >
         {entries.length === 1 ? t("updateOne") : t("updateAll")}
@@ -778,7 +752,7 @@ export function ExtensionsPage() {
           onAdded={(id) => {
             setAdding(false);
             changed();
-            location.hash = entryHref(id);
+            location.hash = extensionHref(id);
           }}
         />
       )}

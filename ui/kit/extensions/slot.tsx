@@ -7,6 +7,7 @@ import { Icon } from "../icons";
 import { rich, strings } from "../strings";
 import { useCoreEvents, useKit, useLoad, usePoll } from "../ui";
 import { useInstaller } from "./consent";
+import { extensionsHash } from "./links";
 import { PieceCard } from "./pieces";
 import { type Slot as SlotId, SUGGESTIONS_SHOWN } from "./slots";
 
@@ -264,7 +265,7 @@ export function Slot(props: {
       )}
       {home && offers.length > 0 && <ul class="slot-suggestions">{suggestions}</ul>}
       {offers.length > 0 && (
-        <a class="slot-more" href={`#/extensions?show=available&slot=${encodeURIComponent(props.slot)}`}>
+        <a class="slot-more" href={extensionsHash({ show: "available", query: "", slot: props.slot })}>
           {more > 0 ? t("moreCount", { count: more }) : t("more")}
           <Icon name="chevron" size={12} />
         </a>

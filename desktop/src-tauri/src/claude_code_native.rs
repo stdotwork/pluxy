@@ -1,12 +1,13 @@
-use super::admission::{ok, press, require, settle, start};
+use super::admission::{ok, require, settle, start};
 use super::program::processes;
-use super::routing::{call, enable, install};
-use super::transactions::{leftovers, link, read, snapshot, unasked};
-use super::vault::{dialog_with, type_key};
+use super::routing::{enable, install};
+use super::tool_driver::{
+    edit, mode, read_json, records_empty, set_mode, stand_in, Answer, Timing, Tool,
+};
+use super::transactions::{leftovers, link, read, snapshot};
+use super::vault::type_key;
 use super::{log, wait_for};
 use serde_json::{json, Value};
-use std::cell::RefCell;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tauri::{AppHandle, Manager, Webview};
@@ -17,123 +18,16 @@ const LABEL: &str = "fixture Claude Code key";
 const CLIENT: &str = "Claude Code";
 const SAME_INSTANT: &str = "an edit made in the same instant by another program may be lost";
 
-#[derive(Default)]
-pub(super) struct Seen(RefCell<Vec<String>>);
-
-impl Seen {
-    pub(super) fn add(&self, s: impl Into<String>) {
-        self.0.borrow_mut().push(s.into());
-    }
-}
-
-pub(super) fn read_op(
-    main: &Webview,
-    seen: &Seen,
-    op: &str,
-    input: Value,
-) -> Result<Value, String> {
-    let (r, asked) = unasked(|| call(main, PACKAGE, op, input.clone()));
-    let r = r?;
-    seen.add(r.to_string());
-    require(!asked, format!("{op} asked a native confirmation"))?;
-    require(r["ok"] == true, format!("{op} {input}: {r}"))?;
-    Ok(r["value"].clone())
-}
-
-pub(super) fn read_refused(
-    main: &Webview,
-    seen: &Seen,
-    op: &str,
-    input: Value,
-    says: &str,
-) -> Result<(), String> {
-    let (r, asked) = unasked(|| call(main, PACKAGE, op, input.clone()));
-    let r = r?;
-    seen.add(r.to_string());
-    require(!asked, format!("{op} {input} asked a native confirmation"))?;
-    require(
-        r["ok"] == false && r["error"].as_str().is_some_and(|e| e.contains(says)),
-        format!("{op} {input} should be refused with {says:?}: {r}"),
-    )
-}
-
-pub(super) fn confirmed(
-    app: &AppHandle,
-    main: &Webview,
-    seen: &Seen,
-    op: &str,
-    input: Value,
-    needles: &[&str],
-    hidden: &[&str],
-) -> Result<Value, String> {
-    let slot = start(
-        main,
-        "program_call",
-        json!({"package": PACKAGE, "op": op, "input": input}),
-    )?;
-    let what = format!("{} {op}", PACKAGE);
-    let mut all = vec![what.as_str()];
-    all.extend_from_slice(needles);
-    let text = dialog_with(app, &all)?;
-    seen.add(text.clone());
-    if hidden.iter().any(|h| text.contains(h)) {
-        press("alt+c")?;
-        return Err(format!("the {op} confirmation shows a value it must not"));
-    }
-    press("alt+o")?;
-    std::thread::sleep(Duration::from_millis(500));
-    let (r, asked) = unasked(|| settle(main, &slot));
-    let r = r?;
-    seen.add(r.to_string());
-    require(!asked, format!("{op} asked a second native confirmation"))?;
-    Ok(r)
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(super) fn written(
-    app: &AppHandle,
-    main: &Webview,
-    seen: &Seen,
-    op: &str,
-    input: Value,
-    needles: &[&str],
-    hidden: &[&str],
-) -> Result<Value, String> {
-    let r = confirmed(app, main, seen, op, input, needles, hidden)?;
-    require(r["ok"] == true, format!("{op}: {r}"))?;
-    Ok(r["value"].clone())
-}
-
-fn stand_in(records: &Path, name: &str) -> Result<(Vec<String>, String, String), String> {
-    wait_for(&format!("the {name} stand-in's record"), || {
-        records.join(format!("{name}.done")).exists().then_some(())
-    })?;
-    let r = |x: &str| read(&records.join(format!("{name}.{x}"))).unwrap_or_default();
-    let argv = r("argv").lines().map(String::from).collect();
-    Ok((argv, r("cwd").trim_end().to_string(), r("env")))
-}
-
-pub(super) fn mode(p: &Path) -> u32 {
-    std::fs::metadata(p)
-        .map(|m| m.permissions().mode() & 0o777)
-        .unwrap_or(0)
-}
-
-pub(super) fn edit(p: &Path, from: &str, to: &str) -> Result<(), String> {
-    let now = read(p).ok_or_else(|| format!("{} cannot be read", p.display()))?;
-    require(now.contains(from), format!("{} has no {from}", p.display()))?;
-    std::fs::write(p, now.replacen(from, to, 1)).map_err(|e| e.to_string())
+pub(super) struct Ctx<'a> {
+    pub tool: &'a Tool<'a>,
+    pub x: &'a Value,
+    pub key: &'a str,
+    pub secret: &'a str,
 }
 
 pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<(), String> {
-    let x: Value = serde_json::from_slice(
-        &std::fs::read(fixtures.join("expect.json")).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
-    let keys: Value = serde_json::from_slice(
-        &std::fs::read(fixtures.join("keys.json")).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
+    let x = read_json(&fixtures.join("expect.json"))?;
+    let keys = read_json(&fixtures.join("keys.json"))?;
     let key = keys["key"].as_str().ok_or("no key")?.to_string();
     let s = |v: &Value| v.as_str().unwrap_or_default().to_string();
     let p = |v: &Value| PathBuf::from(s(v));
@@ -165,7 +59,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let pair = |k: &str| (s(&x["bytes"][k][0]), s(&x["bytes"][k][1]));
     let txt = |q: &Path| q.display().to_string();
     let hidden = [key.as_str(), login.as_str()];
-    let seen = Seen::default();
+    let tool = Tool::new(app, main, PACKAGE, Timing::Immediate, &hidden);
     let mut secret = String::new();
     let mut out = json!({"steps": []});
     let mut passed = |name: &str| out["steps"].as_array_mut().unwrap().push(json!(name));
@@ -225,7 +119,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             let slot = start(main, "vault_secret_add", json!({"label": LABEL}))?;
             type_key("pluxy secret", &key)?;
             let r = settle(main, &slot)?;
-            seen.add(r.to_string());
+            tool.record(r.to_string());
             require(r["ok"] == true, format!("vault_secret_add: {r}"))?;
             secret = s(&r["value"]["id"]);
             require(secret.starts_with("s-"), format!("the new secret: {r}"))
@@ -237,7 +131,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         "unknown",
         (|| {
             for (q, says) in [(&unknown, "schema"), (&broken, "JSON")] {
-                let v = read_op(main, &seen, "preview", file(q))?;
+                let v = tool.read_op("preview", file(q))?;
                 let st = &v["settings"];
                 require(
                     v["targets"][0]["target"] == json!(txt(q))
@@ -250,7 +144,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 read(&unknown) == Some(bytes("unknown")) && read(&broken) == Some(bytes("broken")),
                 "a refused file changed",
             )?;
-            let v = read_op(main, &seen, "preview", json!({}))?;
+            let v = tool.read_op("preview", json!({}))?;
             require(
                 v["targets"][0]["selected"] == json!(txt(&settings)) && v["applied"] == false,
                 format!("the default preview: {v}"),
@@ -273,15 +167,11 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     step(
         "apply",
         (|| {
-            let v = read_op(main, &seen, "preview", file(&settings))?;
-            let o = written(
-                app,
-                main,
-                &seen,
+            let v = tool.read_op("preview", file(&settings))?;
+            let o = tool.written(
                 "apply",
                 apply_input(&v, &secret),
                 &[&txt(&settings), LABEL, SAME_INSTANT],
-                &hidden,
             )?;
             require(o["outcome"] == "applied", format!("the apply: {o}"))?;
             require(
@@ -292,7 +182,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 mode(&settings) == 0o600,
                 format!("the applied settings' mode: {:o}", mode(&settings)),
             )?;
-            let v = read_op(main, &seen, "preview", file(&settings))?;
+            let v = tool.read_op("preview", file(&settings))?;
             let st = &v["settings"];
             let want = &x["settings_input"];
             require(
@@ -321,21 +211,16 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         (|| {
             let (from, to) = pair("edited_timeout");
             edit(&settings, &from, &to)?;
-            std::fs::set_permissions(&settings, std::fs::Permissions::from_mode(0o640))
-                .map_err(|e| e.to_string())?;
-            let v = read_op(main, &seen, "preview", file(&settings))?;
+            set_mode(&settings, 0o640)?;
+            let v = tool.read_op("preview", file(&settings))?;
             require(
                 v["edited"] == json!([true]),
                 format!("the edit is not seen: {v}"),
             )?;
-            let o = written(
-                app,
-                main,
-                &seen,
+            let o = tool.written(
                 "restore",
                 json!({"targets": v["targets"]}),
                 &[&txt(&settings)],
-                &hidden,
             )?;
             require(o["outcome"] == "restored", format!("the restore: {o}"))?;
             require(
@@ -350,16 +235,8 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     step(
         "clear",
         (|| {
-            let v = read_op(main, &seen, "preview", file(&settings))?;
-            written(
-                app,
-                main,
-                &seen,
-                "apply",
-                apply_input(&v, &secret),
-                &[&txt(&settings), LABEL],
-                &hidden,
-            )?;
+            let v = tool.read_op("preview", file(&settings))?;
+            tool.written("apply", apply_input(&v, &secret), &[&txt(&settings), LABEL])?;
             require(
                 read(&settings) == Some(bytes("applied")),
                 "the second apply",
@@ -372,17 +249,12 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 let (from, to) = pair(k);
                 edit(&settings, &from, &to)?;
             }
-            std::fs::set_permissions(&settings, std::fs::Permissions::from_mode(0o644))
-                .map_err(|e| e.to_string())?;
-            let v = read_op(main, &seen, "preview", file(&settings))?;
-            let o = written(
-                app,
-                main,
-                &seen,
+            set_mode(&settings, 0o644)?;
+            let v = tool.read_op("preview", file(&settings))?;
+            let o = tool.written(
                 "clear",
                 json!({"targets": v["targets"]}),
                 &[&txt(&settings)],
-                &hidden,
             )?;
             require(o["outcome"] == "cleared", format!("the clear: {o}"))?;
             require(
@@ -401,20 +273,12 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     step(
         "corrupt",
         (|| {
-            let v = read_op(main, &seen, "preview", file(&settings))?;
-            written(
-                app,
-                main,
-                &seen,
-                "apply",
-                apply_input(&v, &secret),
-                &[&txt(&settings), LABEL],
-                &hidden,
-            )?;
+            let v = tool.read_op("preview", file(&settings))?;
+            tool.written("apply", apply_input(&v, &secret), &[&txt(&settings), LABEL])?;
             let (from, to) = pair("corrupt");
             edit(&settings, &from, &to)?;
             let corrupt = read(&settings);
-            let v = read_op(main, &seen, "preview", file(&settings))?;
+            let v = tool.read_op("preview", file(&settings))?;
             let st = &v["settings"];
             require(
                 v["applied"] == true
@@ -422,14 +286,11 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     && st["reason"].as_str().is_some_and(|r| r.contains("JSON")),
                 format!("the corrupt file's preview: {v}"),
             )?;
-            let r = confirmed(
-                app,
-                main,
-                &seen,
+            let r = tool.answered(
                 "clear",
                 json!({"targets": v["targets"]}),
                 &[&txt(&settings)],
-                &hidden,
+                Answer::Confirm,
             )?;
             require(
                 r["ok"] == false && r["error"].as_str().is_some_and(|e| e.contains("JSON")),
@@ -439,14 +300,10 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 read(&settings) == corrupt,
                 "the refused clear changed the file",
             )?;
-            let o = written(
-                app,
-                main,
-                &seen,
+            let o = tool.written(
                 "restore",
                 json!({"targets": v["targets"]}),
                 &[&txt(&settings)],
-                &hidden,
             )?;
             require(o["outcome"] == "restored", format!("the restore: {o}"))?;
             require(
@@ -462,20 +319,16 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         "stow",
         (|| {
             let (inode, _) = link(&stow_link)?;
-            let v = read_op(main, &seen, "preview", file(&stow_link))?;
+            let v = tool.read_op("preview", file(&stow_link))?;
             require(
                 v["targets"][0]["target"] == json!(txt(&stow_target))
                     && v["targets"][0]["link"] == json!(stow_text),
                 format!("the stow preview: {v}"),
             )?;
-            written(
-                app,
-                main,
-                &seen,
+            tool.written(
                 "apply",
                 apply_input(&v, &secret),
                 &[&txt(&stow_link), &txt(&stow_target)],
-                &hidden,
             )?;
             require(
                 read(&stow_target) == Some(bytes("stow_applied")) && mode(&stow_target) == 0o600,
@@ -489,20 +342,17 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 read(&stow_folder.join("keep.json")) == Some(bytes("keep")),
                 "a file beside the stow target changed",
             )?;
-            let v = read_op(main, &seen, "preview", file(&stow_link))?;
+            let v = tool.read_op("preview", file(&stow_link))?;
             let replaced = read(&stow_target).unwrap_or_default();
             let tmp = stow_folder.join("settings.json.new");
             std::fs::write(&tmp, &replaced).map_err(|e| e.to_string())?;
             std::fs::rename(&tmp, &stow_target).map_err(|e| e.to_string())?;
             let before = snapshot(&home.join("dotfiles"))?;
-            let r = confirmed(
-                app,
-                main,
-                &seen,
+            let r = tool.answered(
                 "restore",
                 json!({"targets": v["targets"]}),
                 &[&txt(&stow_link)],
-                &hidden,
+                Answer::Confirm,
             )?;
             require(
                 r["ok"] == false && r["error"].as_str().is_some_and(|e| e.contains("changed")),
@@ -512,15 +362,11 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 snapshot(&home.join("dotfiles"))? == before,
                 "the refused write changed a file",
             )?;
-            let v = read_op(main, &seen, "preview", file(&stow_link))?;
-            written(
-                app,
-                main,
-                &seen,
+            let v = tool.read_op("preview", file(&stow_link))?;
+            tool.written(
                 "restore",
                 json!({"targets": v["targets"]}),
                 &[&txt(&stow_link)],
-                &hidden,
             )?;
             require(
                 read(&stow_target) == Some(bytes("stow")),
@@ -539,29 +385,21 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         (|| {
             let (inode, _) = link(&root_link)?;
             let sel = json!({"targets": [{"root": root_link, "path": "settings.json"}]});
-            let v = read_op(main, &seen, "preview", sel.clone())?;
-            written(
-                app,
-                main,
-                &seen,
+            let v = tool.read_op("preview", sel.clone())?;
+            tool.written(
                 "apply",
                 apply_input(&v, &secret),
                 &[&txt(&root_link), &txt(&root_file)],
-                &hidden,
             )?;
             require(
                 read(&root_file) == Some(bytes("root_applied")) && mode(&root_file) == 0o600,
                 format!("the root's file after apply: {:?}", read(&root_file)),
             )?;
-            let v = read_op(main, &seen, "preview", sel)?;
-            written(
-                app,
-                main,
-                &seen,
+            let v = tool.read_op("preview", sel)?;
+            tool.written(
                 "clear",
                 json!({"targets": v["targets"]}),
                 &[&txt(&root_link)],
-                &hidden,
             )?;
             require(!root_file.exists(), "clear left the file it created")?;
             require(
@@ -572,40 +410,27 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("root");
 
-    step(
-        "backups",
-        super::backups::run(&super::backups::Ctx {
-            app,
-            main,
-            seen: &seen,
-            hidden: &hidden,
-            x: &x,
-            key: &key,
-            secret: &secret,
-        }),
-    )?;
+    let ctx = Ctx {
+        tool: &tool,
+        x: &x,
+        key: &key,
+        secret: &secret,
+    };
+    step("backups", super::backups::run(&ctx))?;
     passed("backups");
 
     step(
         "launch",
         (|| {
-            let recipe = read_op(main, &seen, "recipe", json!({}))?;
+            let recipe = tool.read_op("recipe", json!({}))?;
             require(
                 recipe
                     == json!({"client": CLIENT, "kind": "terminal", "program": "claude", "args": []}),
                 format!("the recipe: {recipe}"),
             )?;
-            let launch = |extra: Value| {
-                let mut l = recipe.clone();
-                l["cwd"] = json!(work);
-                l["terminal"] = json!("automatic");
-                if let Some(m) = extra.as_object() {
-                    for (k, v) in m {
-                        l[k] = v.clone();
-                    }
-                }
-                json!({ "launch": l })
-            };
+            let mut launch = recipe.clone();
+            launch["cwd"] = json!(work);
+            launch["terminal"] = json!("automatic");
             let needles = [
                 EXECUTION,
                 "launch",
@@ -613,30 +438,17 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 &txt(&claude),
                 &txt(&work),
             ];
-            let slot = start(main, "launcher_launch", launch(json!({})))?;
-            let text = dialog_with(app, &needles)?;
-            seen.add(text);
-            press("alt+c")?;
-            let r = settle(main, &slot)?;
-            seen.add(r.to_string());
+            let r = tool.launch(&launch, json!({}), &needles, Answer::Cancel)?;
             require(
                 r["ok"] == false,
                 format!("a cancelled launch went ahead: {r}"),
             )?;
             std::thread::sleep(Duration::from_secs(1));
             require(
-                std::fs::read_dir(&records)
-                    .map_err(|e| e.to_string())?
-                    .next()
-                    .is_none(),
+                records_empty(&records)?,
                 "a cancelled launch started something",
             )?;
-            let slot = start(main, "launcher_launch", launch(json!({})))?;
-            let text = dialog_with(app, &needles)?;
-            seen.add(text);
-            press("alt+o")?;
-            let r = settle(main, &slot)?;
-            seen.add(r.to_string());
+            let r = tool.launch(&launch, json!({}), &needles, Answer::Confirm)?;
             require(r["ok"] == true, format!("the confirmed launch: {r}"))?;
             let (argv, cwd, _) = stand_in(&records, "terminal")?;
             require(
@@ -656,16 +468,12 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 !env.lines().any(|l| l.starts_with("ANTHROPIC_")),
                 "claude's environment holds an Anthropic variable",
             )?;
-            let slot = start(
-                main,
-                "launcher_launch",
-                launch(json!({"override": override_claude})),
+            let r = tool.launch(
+                &launch,
+                json!({"override": override_claude}),
+                &[EXECUTION, "launch", &txt(&override_claude)],
+                Answer::Confirm,
             )?;
-            let text = dialog_with(app, &[EXECUTION, "launch", &txt(&override_claude)])?;
-            seen.add(text);
-            press("alt+o")?;
-            let r = settle(main, &slot)?;
-            seen.add(r.to_string());
             require(r["ok"] == true, format!("the override launch: {r}"))?;
             let (argv, cwd, _) = stand_in(&records, "override")?;
             require(
@@ -680,8 +488,8 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         "uninstall",
         (|| {
             let before = std::fs::read(&settings).map_err(|e| e.to_string())?;
-            seen.add(ok(main, "device_enable", json!({"id": w, "enabled": false}))?.to_string());
-            seen.add(ok(main, "device_remove", json!({"id": w}))?.to_string());
+            tool.record(ok(main, "device_enable", json!({"id": w, "enabled": false}))?.to_string());
+            tool.record(ok(main, "device_remove", json!({"id": w}))?.to_string());
             wait_for("no pluxy/claude-code process once removed", || {
                 processes(&tool_program).is_empty().then_some(())
             })?;
@@ -693,29 +501,13 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     )?;
     passed("uninstall");
 
-    step(
-        "tools",
-        super::tools::run(&super::tools::Ctx {
-            app,
-            main,
-            seen: &seen,
-            hidden: &hidden,
-            x: &x,
-            key: &key,
-            secret: &secret,
-        }),
-    )?;
+    step("tools", super::tools::run(&ctx))?;
     passed("tools");
 
     step(
         "audit",
         (|| {
-            let seen = seen.0.borrow();
-            require(!seen.is_empty(), "the check saw no answer")?;
-            require(
-                !seen.iter().any(|t| hidden.iter().any(|h| t.contains(h))),
-                "the key or the login canary reached the window or a confirmation",
-            )?;
+            tool.audit()?;
             let mut left = leftovers(&home.join(".claude"))?;
             left.extend(leftovers(&home.join("dotfiles"))?);
             left.extend(leftovers(&home.join(".local/share/chezmoi"))?);

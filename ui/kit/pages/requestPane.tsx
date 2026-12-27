@@ -3,6 +3,7 @@ import type { ClientKey } from "../api/config";
 import type { Package } from "../api/packages";
 import type { UsageEvent } from "../api/usageEvents";
 import { Button, LinkButton, TraceId } from "../base";
+import { extensionHref } from "../extensions/links";
 import { Slot } from "../extensions/slot";
 import { Icon } from "../icons";
 import { traceLogAddress } from "../nav";
@@ -15,7 +16,6 @@ import { formatTime, fullTime, parseTime } from "../time";
 import { Facts } from "../ui";
 import { decisionOf, shortCount, type traceMode, whyOf } from "./activity";
 import { devicesHash } from "./computers";
-import { entryHref } from "./extensions";
 import { NoServeHelp } from "./requestNoServe";
 import { RequestTimeline } from "./requestTimeline";
 
@@ -378,7 +378,7 @@ export function RequestPane(props: {
           [
             t("from"),
             source?.kind === "package" ? (
-              <a href={entryHref(source.id)}>{t("fromPackage", { name: source.name })}</a>
+              <a href={extensionHref(source.id)}>{t("fromPackage", { name: source.name })}</a>
             ) : (
               source?.name
             ),

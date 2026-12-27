@@ -3,7 +3,7 @@ import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
 import { COMPUTER_FILTERS, type Computer, type ComputerFilter, passes } from "./computers";
 import { accessSummary } from "./deviceAccess";
-import { ComputerTags, count, Hours, Problem, StateLine, Tools } from "./devicesMap";
+import { ComputerTags, failedText, Hours, Problem, requestCount, StateLine, Tools } from "./devicesMap";
 
 const t = strings("devicesList", {
   title: "All computers",
@@ -15,12 +15,14 @@ const t = strings("devicesList", {
   unknown: "Unknown",
   never: "Not connected yet",
   attention: "Needs attention",
+  failed: "Failed requests",
+  incomplete: "Only computers with request history can appear here.",
+  unavailable: "Request history unavailable.",
   find: "Find a computer or group",
   allAccounts: "All shared accounts",
   none: "No computer matches.",
   showAll: "Show all",
   running: "{count} running",
-  day: "in 24 h",
   version: "pluxy {version}",
 });
 
@@ -36,6 +38,7 @@ export function ComputerList(props: {
   const privacy = usePrivacy();
   const matches = computers.filter((c) => passes(c, "all", find));
   const rows = matches.filter((c) => passes(c, filter));
+  const unavailable = matches.length > 0 && !matches.some((c) => c.traffic);
   const top = Math.max(1, ...computers.flatMap((c) => c.traffic?.hourly ?? []));
   const choices = COMPUTER_FILTERS.filter(
     (value) =>
@@ -44,11 +47,12 @@ export function ComputerList(props: {
       value === "online" ||
       value === "offline" ||
       value === "attention" ||
+      value === "failed" ||
       computers.some((c) => c.state === value),
   ).map(
     (value): Choice<ComputerFilter> => ({
       value,
-      label: `${t(value)} ${matches.filter((c) => passes(c, value)).length}`,
+      label: `${t(value)} ${value === "failed" && unavailable ? "—" : matches.filter((c) => passes(c, value)).length}`,
     }),
   );
   return (
@@ -63,9 +67,12 @@ export function ComputerList(props: {
         />
         <Search label={t("find")} value={find} onInput={(next) => props.show({ find: next })} />
       </header>
+      {filter === "failed" && !unavailable && matches.some((c) => !c.traffic) && (
+        <p class="dnet-caption">{t("incomplete")}</p>
+      )}
       {rows.length === 0 ? (
         <p class="dlist-none">
-          {t("none")}{" "}
+          {t(filter === "failed" && unavailable ? "unavailable" : "none")}{" "}
           <button type="button" class="link" onClick={() => props.show({ filter: "all", find: "" })}>
             {t("showAll")}
           </button>
@@ -126,8 +133,8 @@ export function ComputerList(props: {
                   <span class="dlist-count">
                     {c.traffic && (
                       <>
-                        <strong>{count(c.traffic.requests)}</strong>{" "}
-                        <span class="dnet-muted">{t("day")}</span>
+                        <strong>{requestCount(c.traffic.requests)}</strong>
+                        <span class="dnet-muted">{failedText(c)}</span>
                       </>
                     )}
                   </span>

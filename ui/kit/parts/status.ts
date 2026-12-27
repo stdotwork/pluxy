@@ -2,6 +2,7 @@ import type { Account } from "../api/accounts";
 import type { Chain } from "../api/chains";
 import type { Package } from "../api/packages";
 import type { QuotaLimit } from "../api/quota";
+import { extensionHref } from "../extensions/links";
 import { strings } from "../strings";
 import { clockText, shortDuration } from "../time";
 import {
@@ -181,8 +182,6 @@ const GROUP: Record<StatusKind, StatusGroup> = {
 
 export const statusTone = (group: StatusGroup) =>
   group === "needs" ? "bad" : group === "waiting" ? "warn" : group === "serving" ? "good" : "muted";
-
-const extensionHref = (id: string) => `#/extensions/${id.split("/").map(encodeURIComponent).join("/")}`;
 
 export const ROUTING_HREF = "#/routing";
 

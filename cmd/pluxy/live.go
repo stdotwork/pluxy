@@ -18,8 +18,10 @@ import (
 )
 
 const (
-	liveEvery   = 2 * time.Second
-	liveSaysFor = 6 * time.Second
+	liveEvery    = 2 * time.Second
+	liveSaysFor  = 6 * time.Second
+	liveKeyWait  = 50 * time.Millisecond
+	liveKeyBytes = 64
 )
 
 func (x *invocation) showOverview(s screen) error {
@@ -111,30 +113,67 @@ func (v *live) load() {
 	}()
 }
 
-func readKeys(in io.Reader, keys chan<- []string, more <-chan struct{}) {
-	buf := make([]byte, 64)
+func readKeys(in io.Reader, keys chan<- string, more <-chan struct{}) {
+	defer close(keys)
+	buf := make([]byte, liveKeyBytes)
 	for {
 		n, err := in.Read(buf)
-		var pressed []string
-		for rest := string(buf[:n]); rest != ""; {
-			key := rest[:1]
-			if strings.HasPrefix(rest, "\x1b[") || strings.HasPrefix(rest, "\x1bO") {
-				end := strings.IndexFunc(rest[2:], func(r rune) bool { return r >= '@' && r <= '~' })
-				if end < 0 {
-					break
-				}
-				key = rest[:2+end+1]
+		if n > 0 {
+			keys <- string(buf[:n])
+			if _, ok := <-more; !ok {
+				return
 			}
-			pressed = append(pressed, key)
-			rest = rest[len(key):]
 		}
 		if err != nil {
-			close(keys)
 			return
 		}
-		keys <- pressed
-		<-more
 	}
+}
+
+type liveKeys struct {
+	pending string
+	timeout <-chan time.Time
+}
+
+func (k *liveKeys) split(chunk string) []string {
+	rest := k.pending + chunk
+	*k = liveKeys{}
+	var pressed []string
+	for rest != "" {
+		if rest == "\x1b" {
+			break
+		}
+		key := rest[:1]
+		if strings.HasPrefix(rest, "\x1b[") || strings.HasPrefix(rest, "\x1bO") {
+			end := 2
+			for end < len(rest) && rest[end] >= ' ' && rest[end] < '@' {
+				end++
+			}
+			if end == len(rest) {
+				break
+			}
+			if rest[end] < '@' || rest[end] > '~' {
+				rest = rest[end:]
+				continue
+			}
+			key = rest[:end+1]
+		} else if key == "\x1b" && rest[1] >= ' ' {
+			key = rest[:2]
+		}
+		pressed = append(pressed, key)
+		rest = rest[len(key):]
+	}
+	if rest != "" && len(rest) <= liveKeyBytes {
+		k.pending = rest
+		k.timeout = time.After(liveKeyWait)
+	}
+	return pressed
+}
+
+func (k *liveKeys) expire() bool {
+	escape := k.pending == "\x1b"
+	*k = liveKeys{}
+	return escape
 }
 
 func (x *invocation) canGoLive() (in, out *os.File, ok bool) {
@@ -169,7 +208,9 @@ func (x *invocation) watch() error {
 	}
 	defer func() { leave() }()
 	v := &live{x: x, seen: first, checked: time.Now(), wake: make(chan struct{}, 1)}
-	keys, more := make(chan []string), make(chan struct{}, 1)
+	var input liveKeys
+	keys, more := make(chan string), make(chan struct{})
+	defer close(more)
 	go readKeys(in, keys, more)
 	resized := make(chan os.Signal, 1)
 	onResize(resized)
@@ -188,8 +229,12 @@ func (x *invocation) watch() error {
 				loadAt = now.Add(liveEvery)
 				v.load()
 			}
-		case pressed, open := <-keys:
-			if !open || slices.ContainsFunc(pressed, v.press) {
+		case <-input.timeout:
+			if input.expire() && v.press("\x1b") {
+				return nil
+			}
+		case chunk, open := <-keys:
+			if !open || slices.ContainsFunc(input.split(chunk), v.press) {
 				return nil
 			}
 			if p := v.fixing; p != nil {

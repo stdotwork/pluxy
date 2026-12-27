@@ -1,8 +1,9 @@
 import { expect, jest, test } from "bun:test";
 import type { Package, UpdatesReply } from "../kit/api";
 import { ToastStack } from "../kit/base";
+import { extensionHref, extensionsHash } from "../kit/extensions/links";
 import type { Reply } from "../kit/host";
-import { ExtensionsPage, entryHref, extensionsAddress, extensionsHash } from "../kit/pages/extensions";
+import { ExtensionsPage, extensionsAddress } from "../kit/pages/extensions";
 import {
   attribute,
   buttonNamed,
@@ -184,7 +185,7 @@ test("the address of the list is read and written the same way", () => {
   expect(extensionsAddress("#/extensions?for=nonsense").purpose).toBeUndefined();
   expect(extensionsAddress("#/extensions?show=available").show).toBe("available");
   expect(extensionsHash(none)).toBe("#/extensions");
-  expect(entryHref("acme/sunset-themes")).toBe("#/extensions/acme/sunset-themes");
+  expect(extensionHref("acme/sunset-themes")).toBe("#/extensions/acme/sunset-themes");
 });
 
 test("trust badges say who vouches: Comes with pluxy, Verified, Verified by a key, Unverified and Withdrawn", async () => {
@@ -470,6 +471,43 @@ test("an unverified extension asks first: nothing is sent past the gate until In
   expect(w.packages.find((p) => p.id === "jo/low-quota-ping")?.version).toBe("2.0.1");
   expect(dialogText(m.root)).toBe("");
   expect(w.toasts.list[0]).toMatchObject({ title: "Low quota ping is installed" });
+});
+
+test("Update all asks separately after Cancel and approval, and Close declines the last update", async () => {
+  const w = world({
+    packages: [
+      pkg("jo/first", { title: "First", update: "2.0.0" }),
+      pkg("jo/second", { title: "Second", update: "2.0.0" }),
+      pkg("jo/third", { title: "Third", update: "2.0.0" }),
+      pkg("jo/trusted", { title: "Trusted", update: "2.0.0", tier: "verified" }),
+    ],
+    registries: [],
+    gate: (a) => {
+      if (a.kind !== "update" || a.id === "jo/trusted") return;
+      if (a.id === "jo/first") return gate(a.id, { title: "First" });
+      if (a.id === "jo/second") return gate(a.id, { title: "Second", sha256: "cd".repeat(32) });
+      return gate(a.id, { title: "Third", sha256: "ef".repeat(32) });
+    },
+  });
+  const m = await w.mount(<ExtensionsPage />);
+  await press(buttonNamed(m.root, "Update all"));
+  expect(dialogText(m.root)).toContain("Update First to 2.0.0?");
+  expect(w.packages[3]?.version).toBe("2.0.0");
+  await press(buttonNamed(m.root, "Cancel"));
+  expect(dialogText(m.root)).toContain("Update Second to 2.0.0?");
+  expect(w.sent("POST", "/packages/").every((c) => !c.body)).toBe(true);
+  await press(buttonNamed(m.root, "Update anyway"));
+  expect(dialogText(m.root)).toContain("Update Third to 2.0.0?");
+  await press(buttonNamed(m.root, "Close"));
+  expect(dialogText(m.root)).toBe("");
+  expect(w.sent("POST", "/packages/").filter((c) => c.body)).toEqual([
+    {
+      method: "POST",
+      path: "/packages/jo/second/update",
+      body: { allow_unverified: true, expect_sha256: "cd".repeat(32) },
+    },
+  ]);
+  expect(updatesBand(m.root)?.textContent).toContain("2 updates First 2.0.0, Third 2.0.0");
 });
 
 test("an update that needs consent asks with Update anyway and retries with the checksum", async () => {

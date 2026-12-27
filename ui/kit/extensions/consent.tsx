@@ -178,7 +178,11 @@ type Phase<P> =
 
 export function useInstaller<P = Package>(done: (p: P, mode: Mode) => void) {
   const { unauthorized, extensionsChanged, toasts } = useKit();
-  const [phase, setPhase] = useState<Phase<P>>({ kind: "idle" });
+  const [queue, setQueue] = useState<Phase<P>[]>([]);
+  const phase = queue[0] ?? { kind: "idle" };
+  const setPhase = (next: Phase<P>) => setQueue((q) => [next, ...q.slice(1)]);
+  const advance = () => setQueue((q) => q.slice(1));
+  const clear = () => setQueue([]);
   const finish = async (r: Installed<P>, attempt: Attempt<P>, asked?: Gate) => {
     if (asked && r.kind === "failed" && r.reply.status === 409 && r.reply.error?.code === "changed") {
       const again = await attempt.run();
@@ -192,7 +196,7 @@ export function useInstaller<P = Package>(done: (p: P, mode: Mode) => void) {
       if (again.kind !== "gate") r = again;
     }
     if (r.kind === "done") {
-      setPhase({ kind: "idle" });
+      advance();
       extensionsChanged();
       done(r.package, attempt.mode);
       if (r.notice) toasts?.show({ kind: "note", tone: "warn", title: r.notice });
@@ -203,7 +207,7 @@ export function useInstaller<P = Package>(done: (p: P, mode: Mode) => void) {
       return;
     }
     if (r.reply.status === 401) {
-      setPhase({ kind: "idle" });
+      clear();
       unauthorized();
       return;
     }
@@ -211,7 +215,8 @@ export function useInstaller<P = Package>(done: (p: P, mode: Mode) => void) {
     if (asked) setPhase({ kind: "asking", attempt, gate: asked, busy: false, error: message });
     else setPhase({ kind: "failed", message });
   };
-  const ask = (attempt: Attempt<P>, gate: Gate) => setPhase({ kind: "asking", attempt, gate, busy: false });
+  const ask = (attempt: Attempt<P>, gate: Gate) =>
+    setQueue((q) => [...q, { kind: "asking", attempt, gate, busy: false }]);
   const start = async (attempt: Attempt<P>) => {
     setPhase({ kind: "busy", attempt });
     await finish(await attempt.run(), attempt);
@@ -222,10 +227,10 @@ export function useInstaller<P = Package>(done: (p: P, mode: Mode) => void) {
     setPhase({ ...phase, busy: true, error: undefined, notice: undefined });
     await finish(await attempt.run({ sha256: gate.sha256, version: gate.version }), attempt, gate);
   };
-  const cancel = () => setPhase({ kind: "idle" });
   const dialog =
     phase.kind === "asking" ? (
       <ConsentDialog
+        key={phase.gate.id ?? phase.gate.source.id}
         gate={phase.gate}
         mode={phase.attempt.mode}
         name={phase.attempt.name}
@@ -233,7 +238,7 @@ export function useInstaller<P = Package>(done: (p: P, mode: Mode) => void) {
         error={phase.error}
         notice={phase.notice}
         cannotBind={phase.attempt.cannotBind}
-        onCancel={cancel}
+        onCancel={advance}
         onConfirm={confirm}
       />
     ) : null;
@@ -245,6 +250,6 @@ export function useInstaller<P = Package>(done: (p: P, mode: Mode) => void) {
     busy: phase.kind === "busy" || (phase.kind === "asking" && phase.busy),
     busyMode,
     error: phase.kind === "failed" ? phase.message : undefined,
-    clear: cancel,
+    clear,
   };
 }

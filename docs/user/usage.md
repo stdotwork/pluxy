@@ -260,6 +260,11 @@ again, pluxy saves them by itself. Records still waiting when pluxy stops are lo
 
 ## Export and move usage
 
+On **Requests**, **Save as spreadsheet** exports up to 10,000 of the most recent matching requests.
+For all the history pluxy keeps, open **Usage**, expand **Save or add history** and choose
+**Save history**. If you see **Download requested**, check your browser’s downloads to make
+sure the file finished saving.
+
 ```bash
 pluxy usage export > usage.csv
 pluxy usage export --format jsonl > usage.jsonl

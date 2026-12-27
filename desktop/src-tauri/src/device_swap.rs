@@ -166,8 +166,7 @@ impl Catalog {
         p.enabled = true;
         p.admission = Some(Admission::of(&s.admitted));
         p.linux = BTreeMap::new();
-        self.drop_consents_naming(id);
-        if let Err(e) = self.save() {
+        if let Err(e) = self.save_invalidating(Some(id)) {
             self.packages.insert(id.clone(), previous);
             return Err(e);
         }

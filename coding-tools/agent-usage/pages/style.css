@@ -77,7 +77,7 @@ textarea {
 .spread {
   justify-content: space-between;
 }
-#app > * {
+#report > * {
   margin-bottom: var(--gap);
 }
 .toolbar {

@@ -137,6 +137,7 @@ function AskThere(props: {
   const ask = async () => {
     setBusy(true);
     setError(undefined);
+    setAsked(false);
     const r = await api.installOnDevice(props.device);
     setBusy(false);
     if (r.status === 401) return unauthorized();

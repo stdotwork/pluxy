@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "preact/hooks";
 import type { Package } from "../api";
 import { LinkButton, PlanPill } from "../base";
 import { dollars, planAbout, TIER_STEPS, type TierStep } from "../base/tiers";
+import { extensionHref, extensionsHash } from "../extensions/links";
 import { Icon, type IconName } from "../icons";
 import { packageTitle, SettingRow, tryAgainWord, useSavedTick } from "../parts";
 import { useSave } from "../save";
@@ -29,7 +30,6 @@ import {
   useLoad,
   useThemeState,
 } from "../ui";
-import { entryHref, extensionsHash } from "./extensions";
 import { SettingGroup, SettingsColumn } from "./settingGroup";
 import { ThemeSample } from "./themePreview";
 import { pageTitle } from "./titles";
@@ -444,7 +444,7 @@ function ThemePicker(props: Acts & { packages?: readonly Package[] }) {
             </span>
             <small class="theme-about">{t("unusable", { error: l.problem })}</small>
             {l.package ? (
-              <LinkButton href={entryHref(l.package)}>
+              <LinkButton href={extensionHref(l.package)}>
                 {t("openPackage", { title: packageTitle(l.package, props.packages) })}
               </LinkButton>
             ) : (
@@ -518,7 +518,7 @@ function CurrentTheme(
         {t("save")}
       </Button>
       {pkg && (
-        <LinkButton href={entryHref(pkg)}>
+        <LinkButton href={extensionHref(pkg)}>
           {t("openPackage", { title: packageTitle(pkg, props.packages) })}
         </LinkButton>
       )}

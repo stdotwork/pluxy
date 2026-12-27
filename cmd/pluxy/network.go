@@ -56,13 +56,20 @@ func runShare(x *invocation) error {
 }
 
 func runUnshare(x *invocation) error {
-	before := onlineDevices(x)
+	before, known := onlineDevices(x)
 	var m management.NetworkMethod
 	err := withNetworkFix(x.call(http.MethodDelete, "/network/"+url.PathEscape(x.args[0])+"/share", nil, nil, &m, func() { printShare(x, m) }))
-	if err != nil || len(before) == 0 {
+	if err != nil {
 		return err
 	}
-	after := onlineDevices(x)
+	var after []management.Device
+	if len(before) > 0 {
+		after, known = onlineDevices(x)
+	}
+	if !known {
+		x.eprintf("warning: could not check device connections. Run pluxy device list to see which devices are online.\n")
+		return nil
+	}
 	var gone []string
 	for _, d := range before {
 		if !slices.ContainsFunc(after, func(a management.Device) bool { return a.ID == d.ID }) {
@@ -75,10 +82,10 @@ func runUnshare(x *invocation) error {
 	return nil
 }
 
-func onlineDevices(x *invocation) []management.Device {
+func onlineDevices(x *invocation) ([]management.Device, bool) {
 	var r management.DevicesReply
-	if _, err := x.client.Call(x.ctx, http.MethodGet, "/devices", nil, nil, &r); err != nil {
-		return nil
+	if _, err := x.client.Call(x.ctx, http.MethodGet, "/devices", nil, nil, &r); err != nil || r.Devices == nil {
+		return nil, false
 	}
 	var on []management.Device
 	for _, d := range r.Devices {
@@ -86,7 +93,7 @@ func onlineDevices(x *invocation) []management.Device {
 			on = append(on, d)
 		}
 	}
-	return on
+	return on, true
 }
 
 func printShare(x *invocation, m management.NetworkMethod) {

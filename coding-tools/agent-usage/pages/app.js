@@ -17,13 +17,17 @@ const state = {
   report: null,
   sync: null,
   storage: null,
-  sources: null,
-  note: "",
+  syncError: "",
   error: "",
 };
 let pluxy;
 let offsets;
 let syncTimer;
+let polling = false;
+let retryDelay = 1000;
+let refreshId = 0;
+const settings = createSettings();
+const reportView = el("div", { id: "report" });
 
 function el(tag, attrs = {}, ...children) {
   const e = document.createElement(tag);
@@ -52,38 +56,54 @@ function call(op, input = {}) {
 }
 
 async function refresh() {
+  const id = ++refreshId;
+  const syncAtStart = state.sync;
   try {
     const input = { range: state.range, sources: state.selected, offsets, now: Math.floor(Date.now() / 1000) };
     if (state.granularity) input.granularity = state.granularity;
-    state.report = await call("report", input);
-    state.sync = state.report.sync;
-    state.storage = await call("storage");
-    state.sources = await call("sources");
+    const report = await call("report", input);
+    if (id !== refreshId) return;
+    state.report = report;
+    if (state.sync === syncAtStart) state.sync = report.sync;
+    const storage = await call("storage");
+    if (id !== refreshId) return;
+    state.storage = storage;
+    const sources = await call("sources");
+    if (id !== refreshId) return;
+    settings.update(sources);
     state.error = "";
   } catch (e) {
+    if (id !== refreshId) return;
     state.error = `${t.readFailed} (${e.message})`;
   }
   render();
 }
 
 async function sync(now = false) {
+  if (polling || document.hidden) return;
   clearTimeout(syncTimer);
+  polling = true;
   const was = state.sync?.running;
   try {
     state.sync = await call("sync", now ? { now: true } : {});
+    state.syncError = "";
+    retryDelay = 1000;
+    if (state.sync.running) {
+      state.ticks = (state.ticks ?? 0) + 1;
+      if (state.ticks % 5 === 0) await refresh();
+      else render();
+    } else if (was || now || state.error) {
+      await refresh();
+    } else render();
   } catch (e) {
-    state.error = `${t.readFailed} (${e.message})`;
+    state.syncError = v.fill(t.syncFailed, { error: e.message });
+    retryDelay = Math.min(retryDelay * 2, 30000);
     render();
-    return;
+  } finally {
+    polling = false;
+    const delay = state.syncError ? retryDelay : state.sync?.running ? 1000 : 60000;
+    if (!document.hidden) syncTimer = setTimeout(() => sync(), delay);
   }
-  if (state.sync.running) {
-    state.ticks = (state.ticks ?? 0) + 1;
-    if (state.ticks % 5 === 0) await refresh();
-    else render();
-    syncTimer = setTimeout(() => sync(), 1000);
-  } else if (was || now) {
-    await refresh();
-  } else render();
 }
 
 function segmented(label, items, current, onPick) {
@@ -108,7 +128,9 @@ function header() {
     "header",
     { class: "row spread" },
     el("div", {}, el("h1", { text: t.title }), el("p", { class: "muted", text: state.sync ? v.statusLine(state.sync) : t.loading })),
-    el("button", { text: running ? t.syncing : t.syncNow, disabled: running, onclick: () => sync(true) }),
+    running && state.syncError
+      ? el("button", { text: t.retryStatus, onclick: () => sync() })
+      : el("button", { text: running ? t.syncing : t.syncNow, disabled: running, onclick: () => sync(true) }),
   );
 }
 
@@ -384,93 +406,166 @@ function tables(r) {
   return el("section", { class: "panel" }, tabs, body);
 }
 
-function settings() {
-  const s = state.storage;
-  const interval = state.sources?.interval_minutes ?? 5;
+function folderEditor(id) {
+  const label = el("strong");
+  const area = el("textarea", { rows: 2, placeholder: t.foldersDefault });
+  const note = el("span", { role: "status" });
+  const use = el("button", { text: t.foldersSave, onclick: () => save(false) });
+  const reset = el("button", { text: t.foldersReset, onclick: () => save(true) });
+  let saved = "";
+  function showDraft(clean = "") {
+    const text = area.value === saved ? clean : t.unsaved;
+    note.className = "muted";
+    if (note.textContent !== text) note.textContent = text;
+  }
+  area.addEventListener("input", () => showDraft());
+
+  async function save(defaults) {
+    const draft = area.value;
+    const roots = defaults
+      ? []
+      : draft
+          .split("\n")
+          .map((x) => x.trim())
+          .filter(Boolean);
+    note.className = "muted";
+    note.textContent = t.saving;
+    use.disabled = reset.disabled = true;
+    try {
+      const result = await call("roots", { source: id, roots });
+      saved = (result.roots ?? []).join("\n");
+      if (area.value === draft) area.value = saved;
+      showDraft(t.saved);
+    } catch (e) {
+      if (e.code === "forbidden") showDraft();
+      else {
+        note.className = "error";
+        note.textContent = v.fill(t.foldersFailed, { error: e.message });
+      }
+    } finally {
+      use.disabled = reset.disabled = false;
+    }
+    await refresh();
+  }
+
+  return {
+    element: el(
+      "div",
+      { class: "folders" },
+      label,
+      el("span", { class: "muted", text: id }),
+      area,
+      el("div", { class: "row" }, use, reset, note),
+    ),
+    update(src) {
+      label.textContent = `${src.label} `;
+      area.setAttribute("aria-label", `${t.folders}: ${src.label}`);
+      const next = (src.roots ?? []).join("\n");
+      if (saved === next) return;
+      if (area.value === saved) area.value = next;
+      saved = next;
+      showDraft();
+    },
+  };
+}
+
+function createSettings() {
+  const storage = el("div");
+  const intervalNote = el("span", { role: "status" });
   const select = el(
     "select",
-    {
-      "aria-label": t.interval,
-      onchange: async (e) => {
-        await call("settings", { interval_minutes: Number(e.target.value) }).catch(() => {});
-        await refresh();
-      },
+    { "aria-label": t.interval, disabled: true },
+    Object.entries(t.intervals).map(([m, text]) => el("option", { value: m, text })),
+  );
+  let interval;
+  select.selectedIndex = -1;
+  select.addEventListener("change", async () => {
+    const minutes = Number(select.value);
+    select.disabled = true;
+    intervalNote.className = "muted";
+    intervalNote.textContent = t.saving;
+    try {
+      const result = await call("settings", { interval_minutes: minutes });
+      interval = result.interval_minutes;
+      intervalNote.textContent = t.saved;
+    } catch (e) {
+      intervalNote.className = "error";
+      intervalNote.textContent = v.fill(t.intervalFailed, { interval: t.intervals[minutes], error: e.message });
+    } finally {
+      select.value = String(interval);
+      select.disabled = false;
+    }
+    await refresh();
+  });
+  const clearNote = el("span", { class: "muted", role: "status" });
+  const clear = el("button", {
+    text: t.clear,
+    onclick: async () => {
+      try {
+        await call("clear");
+        clearNote.textContent = t.cleared;
+      } catch (e) {
+        if (e.code !== "forbidden") clearNote.textContent = v.fill(t.clearFailed, { error: e.message });
+      }
+      await refresh();
     },
-    Object.entries(t.intervals).map(([m, label]) => el("option", { value: m, selected: Number(m) === interval, text: label })),
-  );
-  const folders = (state.sources?.sources ?? [])
-    .filter((src) => src.status === "active")
-    .map((src) => {
-      const area = el("textarea", { rows: 2, placeholder: t.foldersDefault, "aria-label": `${t.folders}: ${src.label}` });
-      area.value = (src.roots ?? []).join("\n");
-      const save = async (roots) => {
-        try {
-          await call("roots", { source: src.id, roots });
-          state.note = "";
-        } catch (e) {
-          if (e.code !== "forbidden") state.note = v.fill(t.foldersFailed, { error: e.message });
-        }
-        await refresh();
-      };
-      return el(
-        "div",
-        { class: "folders" },
-        el("strong", { text: `${src.label} ` }),
-        el("span", { class: "muted", text: src.id }),
-        area,
-        el(
-          "div",
-          { class: "row" },
-          el("button", {
-            text: t.foldersSave,
-            onclick: () =>
-              save(
-                area.value
-                  .split("\n")
-                  .map((x) => x.trim())
-                  .filter(Boolean),
-              ),
-          }),
-          el("button", { text: t.foldersReset, onclick: () => save([]) }),
-        ),
-      );
-    });
-  return el(
-    "section",
-    { class: "panel" },
-    el("h2", { text: t.storageTitle }),
-    el("p", { class: "muted", text: t.storageDescription }),
-    s ? el("p", { text: v.fill(t.storageCurrent, { size: v.size(s.bytes), rows: v.full(s.rows), files: v.full(s.files) }) }) : null,
-    el("p", { class: "muted", text: s?.last_sync ? v.fill(t.storageLastSync, { time: v.when(s.last_sync) }) : t.neverSynced }),
-    el("label", { class: "row" }, t.interval, select),
-    el(
-      "div",
-      { class: "row" },
-      el("button", {
-        text: t.clear,
-        disabled: state.sync?.running,
-        onclick: async () => {
-          try {
-            await call("clear");
-            state.note = t.cleared;
-          } catch (e) {
-            if (e.code !== "forbidden") state.note = v.fill(t.clearFailed, { error: e.message });
-          }
-          await refresh();
-        },
-      }),
-      state.note ? el("span", { class: "muted", text: state.note }) : null,
+  });
+  const folders = el("div");
+  const editors = new Map();
+  return {
+    element: el(
+      "section",
+      { class: "panel" },
+      el("h2", { text: t.storageTitle }),
+      el("p", { class: "muted", text: t.storageDescription }),
+      storage,
+      el("div", { class: "row" }, el("label", { class: "row" }, t.interval, select), intervalNote),
+      el("div", { class: "row" }, clear, clearNote),
+      el("h3", { text: t.folders }),
+      el("p", { class: "muted", text: t.foldersHint }),
+      folders,
     ),
-    el("h3", { text: t.folders }),
-    el("p", { class: "muted", text: t.foldersHint }),
-    folders,
-  );
+    update(data) {
+      if (interval == null || !select.disabled) {
+        if (interval !== data.interval_minutes && intervalNote.textContent === t.saved) intervalNote.textContent = "";
+        interval = data.interval_minutes;
+        select.value = String(interval);
+        select.disabled = false;
+      }
+      const active = new Set();
+      for (const src of data.sources) {
+        if (src.status !== "active") continue;
+        active.add(src.id);
+        if (!editors.has(src.id)) {
+          const editor = folderEditor(src.id);
+          editors.set(src.id, editor);
+          folders.append(editor.element);
+        }
+        editors.get(src.id).update(src);
+      }
+      for (const [id, editor] of editors) {
+        if (!active.has(id)) {
+          editor.element.remove();
+          editors.delete(id);
+        }
+      }
+    },
+    render() {
+      clear.disabled = state.sync?.running;
+      const s = state.storage;
+      if (!s) return;
+      storage.replaceChildren(
+        el("p", { text: v.fill(t.storageCurrent, { size: v.size(s.bytes), rows: v.full(s.rows), files: v.full(s.files) }) }),
+        el("p", { class: "muted", text: s.last_sync ? v.fill(t.storageLastSync, { time: v.when(s.last_sync) }) : t.neverSynced }),
+      );
+    },
+  };
 }
 
 function render() {
-  const app = document.getElementById("app");
   const r = state.report;
   const parts = [header()];
+  if (state.syncError) parts.push(el("p", { class: "error", role: "status", text: state.syncError }));
   if (state.error) parts.push(el("p", { class: "error", text: state.error }));
   if (r) {
     parts.push(toolbar(r));
@@ -478,8 +573,8 @@ function render() {
     if (empty) parts.push(el("p", { class: "muted empty", text: empty }));
     parts.push(cardsView(r), charts(r), activity(r), tables(r));
   }
-  parts.push(settings());
-  app.replaceChildren(...parts);
+  reportView.replaceChildren(...parts);
+  settings.render();
 }
 
 async function main() {
@@ -491,10 +586,12 @@ async function main() {
   }
   offsets = v.utcOffsets(Date.UTC(2000, 0, 1), Date.now() + 2 * 86400000);
   await refresh();
+  document.getElementById("app").replaceChildren(reportView, settings.element);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clearTimeout(syncTimer);
+    else sync();
+  });
   await sync();
-  setInterval(() => {
-    if (!state.sync?.running) sync();
-  }, 60000);
 }
 
 main();

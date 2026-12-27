@@ -32,7 +32,11 @@ const FOLLOWED = ["/client-keys", "/settings"];
 type Answer = Reply<unknown>;
 const ok = (body: unknown): Answer => ({ status: 200, body });
 
-async function mountWith(tree: ComponentChildren, answers: (path: string) => Answer | Promise<Answer>) {
+async function mountWith(
+  tree: ComponentChildren,
+  answers: (path: string) => Answer | Promise<Answer>,
+  privacy = false,
+) {
   const reads: string[] = [];
   let send: (type: string, data?: unknown) => void = () => {};
   const host = {
@@ -58,7 +62,7 @@ async function mountWith(tree: ComponentChildren, answers: (path: string) => Ans
   } as unknown as Kit;
   const { root } = await mountIn(
     <KitContext.Provider value={kit}>
-      <PrivacyContext.Provider value={privacyMasks(false)}>{tree}</PrivacyContext.Provider>
+      <PrivacyContext.Provider value={privacyMasks(privacy)}>{tree}</PrivacyContext.Provider>
     </KitContext.Provider>,
   );
   await settle();
@@ -67,7 +71,7 @@ async function mountWith(tree: ComponentChildren, answers: (path: string) => Ans
     await act(async () => send(type, data));
     await settle();
   };
-  return { root, reads, hear };
+  return { root, reads, hear, host };
 }
 
 const finished = {
@@ -91,6 +95,40 @@ function requestsAnswer(path: string): Answer {
   if (path.startsWith("/usage?")) return ok({ enabled: true, models: [], series: [] });
   return ok({});
 }
+
+test("a refused spreadsheet save shows neither a saved count nor a warning about names in the file", async () => {
+  const { root, host } = await mountWith(
+    <RequestsPage />,
+    (path) => {
+      if (!path.startsWith("/usage/events")) return requestsAnswer(path);
+      const query = new URL(path, "http://localhost").searchParams;
+      const top = (Number(query.get("before")) || 10002) - 1;
+      const events = Array.from({ length: Math.min(top, Number(query.get("limit"))) }, (_, i) => ({
+        ...finished,
+        seq: top - i,
+        id: `trace-${top - i}`,
+      }));
+      const next = events.at(-1)?.seq ?? 0;
+      return ok({ enabled: true, events, next, more: next > 1, lost: false });
+    },
+    true,
+  );
+  const save = async () => {
+    await act(async () => {
+      button(root, "Save as spreadsheet").dispatchEvent(new Event("click"));
+    });
+    await settle();
+  };
+  host.saveFile = async (name) => `/downloads/${name}`;
+  await save();
+  expect(root.textContent).toContain("pluxy keeps more.");
+  expect(root.textContent).toContain("Names are hidden on screen only.");
+  host.saveFile = () => Promise.reject("disk full");
+  await save();
+  expect(root.textContent).toContain("Not saved: disk full");
+  expect(root.textContent).not.toContain("pluxy keeps more.");
+  expect(root.textContent).not.toContain("Names are hidden on screen only.");
+});
 
 test("Requests reads the key names and settings again on a change, and when its stream opens again", async () => {
   const page = await mountWith(<RequestsPage />, requestsAnswer);

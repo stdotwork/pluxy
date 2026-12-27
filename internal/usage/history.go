@@ -139,12 +139,22 @@ func (s *Store) mayHold(day string, f Filter) bool {
 		return true
 	}
 	byCode := len(f.ErrorCodes) > 0
-	f.ErrorCodes = nil
+	weekHour := f.WeekHour
+	f.ErrorCodes, f.WeekHour = nil, nil
 	for _, ds := range s.loadDaySummaries([]string{day}) {
 		return slices.ContainsFunc(ds.Rows, func(r summaryRow) bool {
 			at := start.Add(time.Duration(r.Hour) * time.Hour)
-			return (r.Failed || !byCode) && f.matchSummaryRow(&r, at, at.Add(time.Hour))
+			end := at.Add(time.Hour)
+			return (r.Failed || !byCode) && f.matchSummaryRow(&r, at, end) && weekHour.overlaps(at, end)
 		})
 	}
 	return true
+}
+
+func (w *WeekHour) overlaps(start, end time.Time) bool {
+	if w.holds(start) || w.holds(end.Add(-time.Nanosecond)) {
+		return true
+	}
+	_, change := start.In(w.Zone).ZoneBounds()
+	return !change.IsZero() && change.Before(end)
 }

@@ -3,7 +3,8 @@ import type { Account, Chain, Package, Status } from "../api";
 import type { UsageSummary } from "../api/usage";
 import type { UsageEventsReply } from "../api/usageEvents";
 import { useCoreEvents, useKit } from "../ui";
-import { ACCOUNTS_POLL_MS, useRound } from "./accounts";
+import { ACCOUNTS_POLL_MS } from "./accounts";
+import { useRound } from "./round";
 
 export type AccountRound = {
   accounts: { accounts: Account[] };
