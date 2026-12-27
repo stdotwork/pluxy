@@ -100,6 +100,9 @@ mod spawn_keys;
 #[path = "swap_native.rs"]
 mod swap;
 #[cfg(target_os = "linux")]
+#[path = "tool_driver_native.rs"]
+mod tool_driver;
+#[cfg(target_os = "linux")]
 #[path = "tools_native.rs"]
 mod tools;
 #[cfg(target_os = "linux")]

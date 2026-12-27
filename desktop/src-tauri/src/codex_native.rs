@@ -1,12 +1,13 @@
-use super::admission::{ok, press, require, settle, start};
-use super::claude_code::{edit, mode};
+use super::admission::{ok, require, settle, start};
 use super::program::processes;
-use super::routing::{call, enable, install};
-use super::transactions::{leftovers, link, read, snapshot, unasked};
-use super::vault::{dialog_with, type_key};
+use super::routing::{enable, install};
+use super::tool_driver::{
+    edit, mode, read_json, records_empty, take_stand_in, Answer, Timing, Tool,
+};
+use super::transactions::{leftovers, link, read, snapshot};
+use super::vault::type_key;
 use super::{log, wait_for};
 use serde_json::{json, Value};
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tauri::{AppHandle, Manager, Webview};
@@ -15,126 +16,10 @@ const PACKAGE: &str = "pluxy/codex-setup";
 const EXECUTION: &str = "pluxy/execution";
 const LABEL: &str = "fixture Codex key";
 const SAME_INSTANT: &str = "an edit made in the same instant by another program may be lost";
-const ARMED: Duration = Duration::from_millis(1300);
-const SPACED: Duration = Duration::from_millis(1100);
-
-#[derive(Default)]
-struct Seen(RefCell<Vec<String>>);
-
-impl Seen {
-    fn add(&self, s: impl Into<String>) {
-        self.0.borrow_mut().push(s.into());
-    }
-}
-
-fn read_op(main: &Webview, seen: &Seen, op: &str, input: Value) -> Result<Value, String> {
-    let (r, asked) = unasked(|| call(main, PACKAGE, op, input.clone()));
-    let r = r?;
-    seen.add(r.to_string());
-    require(!asked, format!("{op} asked a native confirmation"))?;
-    require(r["ok"] == true, format!("{op} {input}: {r}"))?;
-    Ok(r["value"].clone())
-}
-
-fn read_refused(
-    main: &Webview,
-    seen: &Seen,
-    op: &str,
-    input: Value,
-    says: &str,
-) -> Result<(), String> {
-    let (r, asked) = unasked(|| call(main, PACKAGE, op, input.clone()));
-    let r = r?;
-    seen.add(r.to_string());
-    require(!asked, format!("{op} {input} asked a native confirmation"))?;
-    require(
-        r["ok"] == false && r["error"].as_str().is_some_and(|e| e.contains(says)),
-        format!("{op} {input} should be refused with {says:?}: {r}"),
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn answered(
-    app: &AppHandle,
-    main: &Webview,
-    seen: &Seen,
-    op: &str,
-    input: Value,
-    needles: &[&str],
-    hidden: &[&str],
-    cancel: bool,
-) -> Result<Value, String> {
-    std::thread::sleep(SPACED);
-    let slot = start(
-        main,
-        "program_call",
-        json!({"package": PACKAGE, "op": op, "input": input}),
-    )?;
-    let what = format!("{PACKAGE} {op}");
-    let mut all = vec![what.as_str()];
-    all.extend_from_slice(needles);
-    let text = dialog_with(app, &all)?;
-    seen.add(text.clone());
-    if cancel || hidden.iter().any(|h| text.contains(h)) {
-        press("alt+c")?;
-        if !cancel {
-            return Err(format!("the {op} confirmation shows a value it must not"));
-        }
-    } else {
-        std::thread::sleep(ARMED);
-        press("alt+o")?;
-    }
-    std::thread::sleep(Duration::from_millis(500));
-    let (r, asked) = unasked(|| settle(main, &slot));
-    let r = r?;
-    seen.add(r.to_string());
-    require(!asked, format!("{op} asked a second native confirmation"))?;
-    Ok(r)
-}
-
-fn written(
-    app: &AppHandle,
-    main: &Webview,
-    seen: &Seen,
-    op: &str,
-    input: Value,
-    needles: &[&str],
-    hidden: &[&str],
-) -> Result<Value, String> {
-    let r = answered(app, main, seen, op, input, needles, hidden, false)?;
-    require(r["ok"] == true, format!("{op}: {r}"))?;
-    Ok(r["value"].clone())
-}
-
-fn stand_in(records: &Path, name: &str) -> Result<(Vec<String>, String, String), String> {
-    wait_for(&format!("the {name} stand-in's record"), || {
-        records.join(format!("{name}.done")).exists().then_some(())
-    })?;
-    let r = |x: &str| read(&records.join(format!("{name}.{x}"))).unwrap_or_default();
-    let argv = r("argv").lines().map(String::from).collect();
-    let out = (argv, r("cwd").trim_end().to_string(), r("env"));
-    for x in ["argv", "cwd", "env", "done"] {
-        let _ = std::fs::remove_file(records.join(format!("{name}.{x}")));
-    }
-    Ok(out)
-}
-
-fn empty(records: &Path) -> Result<bool, String> {
-    Ok(std::fs::read_dir(records)
-        .map_err(|e| e.to_string())?
-        .next()
-        .is_none())
-}
 
 pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<(), String> {
-    let x: Value = serde_json::from_slice(
-        &std::fs::read(fixtures.join("expect.json")).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
-    let keys: Value = serde_json::from_slice(
-        &std::fs::read(fixtures.join("keys.json")).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
+    let x = read_json(&fixtures.join("expect.json"))?;
+    let keys = read_json(&fixtures.join("keys.json"))?;
     let key = keys["key"].as_str().ok_or("no key")?.to_string();
     let s = |v: &Value| v.as_str().unwrap_or_default().to_string();
     let p = |v: &Value| PathBuf::from(s(v));
@@ -171,7 +56,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     let pair = |k: &str| (s(&x["bytes"][k][0]), s(&x["bytes"][k][1]));
     let txt = |q: &Path| q.display().to_string();
     let hidden = [key.as_str(), login.as_str()];
-    let seen = Seen::default();
+    let tool = Tool::new(app, main, PACKAGE, Timing::Spaced, &hidden);
     let mut secret = String::new();
     let mut models = Value::Null;
     let mut out = json!({"steps": []});
@@ -237,7 +122,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             let slot = start(main, "vault_secret_add", json!({"label": LABEL}))?;
             type_key("pluxy secret", &key)?;
             let r = settle(main, &slot)?;
-            seen.add(r.to_string());
+            tool.record(r.to_string());
             require(r["ok"] == true, format!("vault_secret_add: {r}"))?;
             secret = s(&r["value"]["id"]);
             require(secret.starts_with("s-"), format!("the new secret: {r}"))
@@ -256,7 +141,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 (&keyring, "keyring"),
                 (&bad_config, "no models list"),
             ] {
-                let v = read_op(main, &seen, "preview", files(q, &cat_of(q), &auth_of(q)))?;
+                let v = tool.read_op("preview", files(q, &cat_of(q), &auth_of(q)))?;
                 let st = &v["settings"];
                 require(
                     v["targets"][0]["target"] == json!(txt(q))
@@ -274,7 +159,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                         == Some(bytes("badcat_catalog")),
                 "a refused file changed",
             )?;
-            let v = read_op(main, &seen, "preview", json!({}))?;
+            let v = tool.read_op("preview", json!({}))?;
             require(
                 v["targets"][0]["selected"] == json!(txt(&config))
                     && v["targets"][1]["selected"] == json!(txt(&catalog))
@@ -304,7 +189,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         "import",
         (|| {
             let before = snapshot(&home.join(".codex"))?;
-            let v = read_op(main, &seen, "import", json!({"models": x["served"]}))?;
+            let v = tool.read_op("import", json!({"models": x["served"]}))?;
             require(
                 v["missing"] == json!([]),
                 format!("the import's missing models: {v}"),
@@ -359,15 +244,11 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     step(
         "apply",
         (|| {
-            let v = read_op(main, &seen, "preview", files(&config, &catalog, &auth))?;
-            let o = written(
-                app,
-                main,
-                &seen,
+            let v = tool.read_op("preview", files(&config, &catalog, &auth))?;
+            let o = tool.written(
                 "apply",
                 apply_input(&v),
                 &[&txt(&config), &txt(&catalog), LABEL, SAME_INSTANT],
-                &hidden,
             )?;
             require(o["outcome"] == "applied", format!("the apply: {o}"))?;
             require(
@@ -386,7 +267,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     mode(&catalog)
                 ),
             )?;
-            let v = read_op(main, &seen, "preview", files(&config, &catalog, &auth))?;
+            let v = tool.read_op("preview", files(&config, &catalog, &auth))?;
             let st = &v["settings"];
             require(
                 v["applied"] == true
@@ -412,20 +293,12 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         (|| {
             let (from, to) = pair("edited_policy");
             edit(&config, &from, &to)?;
-            let v = read_op(main, &seen, "preview", files(&config, &catalog, &auth))?;
+            let v = tool.read_op("preview", files(&config, &catalog, &auth))?;
             require(
                 v["edited"] == json!([true, false, false]),
                 format!("the edit is not seen: {v}"),
             )?;
-            let o = written(
-                app,
-                main,
-                &seen,
-                "restore",
-                pins(&v),
-                &[&txt(&config), &txt(&catalog)],
-                &hidden,
-            )?;
+            let o = tool.written("restore", pins(&v), &[&txt(&config), &txt(&catalog)])?;
             require(o["outcome"] == "restored", format!("the restore: {o}"))?;
             require(
                 read(&config) == Some(bytes("original")) && mode(&config) == 0o644,
@@ -440,32 +313,16 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     step(
         "clear",
         (|| {
-            let v = read_op(main, &seen, "preview", files(&config, &catalog, &auth))?;
-            written(
-                app,
-                main,
-                &seen,
-                "apply",
-                apply_input(&v),
-                &[&txt(&config), LABEL],
-                &hidden,
-            )?;
+            let v = tool.read_op("preview", files(&config, &catalog, &auth))?;
+            tool.written("apply", apply_input(&v), &[&txt(&config), LABEL])?;
             require(read(&config) == Some(bytes("applied")), "the second apply")?;
             signed_in()?;
             for k in ["edited_model", "edited_own"] {
                 let (from, to) = pair(k);
                 edit(&config, &from, &to)?;
             }
-            let v = read_op(main, &seen, "preview", files(&config, &catalog, &auth))?;
-            let o = written(
-                app,
-                main,
-                &seen,
-                "clear",
-                pins(&v),
-                &[&txt(&config)],
-                &hidden,
-            )?;
+            let v = tool.read_op("preview", files(&config, &catalog, &auth))?;
+            let o = tool.written("clear", pins(&v), &[&txt(&config)])?;
             require(o["outcome"] == "cleared", format!("the clear: {o}"))?;
             require(
                 read(&config) == Some(bytes("cleared")),
@@ -480,20 +337,12 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     step(
         "corrupt",
         (|| {
-            let v = read_op(main, &seen, "preview", files(&config, &catalog, &auth))?;
-            written(
-                app,
-                main,
-                &seen,
-                "apply",
-                apply_input(&v),
-                &[&txt(&config), LABEL],
-                &hidden,
-            )?;
+            let v = tool.read_op("preview", files(&config, &catalog, &auth))?;
+            tool.written("apply", apply_input(&v), &[&txt(&config), LABEL])?;
             let (from, to) = pair("corrupt");
             edit(&config, &from, &to)?;
             let corrupt = read(&config);
-            let v = read_op(main, &seen, "preview", files(&config, &catalog, &auth))?;
+            let v = tool.read_op("preview", files(&config, &catalog, &auth))?;
             let st = &v["settings"];
             require(
                 v["applied"] == true
@@ -503,16 +352,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                         .is_some_and(|r| r.contains("not TOML")),
                 format!("the corrupt config's preview: {v}"),
             )?;
-            let r = answered(
-                app,
-                main,
-                &seen,
-                "clear",
-                pins(&v),
-                &[&txt(&config)],
-                &hidden,
-                false,
-            )?;
+            let r = tool.answered("clear", pins(&v), &[&txt(&config)], Answer::Confirm)?;
             require(
                 r["ok"] == false && r["error"].as_str().is_some_and(|e| e.contains("not TOML")),
                 format!("a clear of the corrupt config should be refused: {r}"),
@@ -522,15 +362,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 "the refused clear changed a file",
             )?;
             signed_in()?;
-            let o = written(
-                app,
-                main,
-                &seen,
-                "restore",
-                pins(&v),
-                &[&txt(&config), &txt(&catalog)],
-                &hidden,
-            )?;
+            let o = tool.written("restore", pins(&v), &[&txt(&config), &txt(&catalog)])?;
             require(o["outcome"] == "restored", format!("the restore: {o}"))?;
             require(
                 read(&config) == Some(bytes("cleared")),
@@ -547,20 +379,16 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         (|| {
             let (inode, _) = link(&stow_link)?;
             let sel = files(&stow_link, &stow_catalog, &stow_auth);
-            let v = read_op(main, &seen, "preview", sel.clone())?;
+            let v = tool.read_op("preview", sel.clone())?;
             require(
                 v["targets"][0]["target"] == json!(txt(&stow_target))
                     && v["targets"][0]["link"] == json!(stow_text),
                 format!("the stow preview: {v}"),
             )?;
-            written(
-                app,
-                main,
-                &seen,
+            tool.written(
                 "apply",
                 apply_input(&v),
                 &[&txt(&stow_link), &txt(&stow_target)],
-                &hidden,
             )?;
             require(
                 read(&stow_target) == Some(bytes("stow_applied")) && mode(&stow_target) == 0o600,
@@ -582,22 +410,13 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 read(&stow_folder.join("keep.toml")) == Some(bytes("keep")),
                 "a file beside the stow target changed",
             )?;
-            let v = read_op(main, &seen, "preview", sel.clone())?;
+            let v = tool.read_op("preview", sel.clone())?;
             let replaced = read(&stow_target).unwrap_or_default();
             let tmp = stow_folder.join("config.toml.new");
             std::fs::write(&tmp, &replaced).map_err(|e| e.to_string())?;
             std::fs::rename(&tmp, &stow_target).map_err(|e| e.to_string())?;
             let before = snapshot(&home.join("dotfiles"))?;
-            let r = answered(
-                app,
-                main,
-                &seen,
-                "restore",
-                pins(&v),
-                &[&txt(&stow_link)],
-                &hidden,
-                false,
-            )?;
+            let r = tool.answered("restore", pins(&v), &[&txt(&stow_link)], Answer::Confirm)?;
             require(
                 r["ok"] == false && r["error"].as_str().is_some_and(|e| e.contains("changed")),
                 format!("a write to a replaced target should fail as changed: {r}"),
@@ -606,16 +425,8 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 snapshot(&home.join("dotfiles"))? == before,
                 "the refused write changed a file",
             )?;
-            let v = read_op(main, &seen, "preview", sel)?;
-            written(
-                app,
-                main,
-                &seen,
-                "restore",
-                pins(&v),
-                &[&txt(&stow_link)],
-                &hidden,
-            )?;
+            let v = tool.read_op("preview", sel)?;
+            tool.written("restore", pins(&v), &[&txt(&stow_link)])?;
             require(
                 read(&stow_target) == Some(bytes("stow"))
                     && !stow_catalog.exists()
@@ -637,15 +448,11 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             let sel = json!({"targets": [{"root": root_link, "path": "config.toml"},
                 {"root": root_link, "path": "pluxy-model-catalog.json"},
                 {"root": root_link, "path": "auth.json"}]});
-            let v = read_op(main, &seen, "preview", sel.clone())?;
-            written(
-                app,
-                main,
-                &seen,
+            let v = tool.read_op("preview", sel.clone())?;
+            tool.written(
                 "apply",
                 apply_input(&v),
                 &[&txt(&root_link), &txt(&root_config)],
-                &hidden,
             )?;
             require(
                 read(&root_config) == Some(bytes("root_applied")) && mode(&root_config) == 0o600,
@@ -659,16 +466,8 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 read(&root_auth) == Some(bytes("new_auth")),
                 "the root's sign-in file is not the key alone",
             )?;
-            let v = read_op(main, &seen, "preview", sel)?;
-            written(
-                app,
-                main,
-                &seen,
-                "clear",
-                pins(&v),
-                &[&txt(&root_link)],
-                &hidden,
-            )?;
+            let v = tool.read_op("preview", sel)?;
+            tool.written("clear", pins(&v), &[&txt(&root_link)])?;
             require(
                 !root_config.exists() && !root_catalog.exists() && !root_auth.exists(),
                 "clear left the files it created",
@@ -686,37 +485,20 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         (|| {
             let sel = files(&config, &catalog, &auth);
             let list = || -> Result<Vec<Value>, String> {
-                Ok(read_op(main, &seen, "backup-list", json!({}))?["backups"]
+                Ok(tool.read_op("backup-list", json!({}))?["backups"]
                     .as_array()
                     .cloned()
                     .unwrap_or_default())
             };
             require(list()?.is_empty(), "a manual backup exists already")?;
-            let v = read_op(main, &seen, "preview", sel.clone())?;
-            let r = answered(
-                app,
-                main,
-                &seen,
-                "backup-create",
-                pins(&v),
-                &[&txt(&config)],
-                &hidden,
-                true,
-            )?;
+            let v = tool.read_op("preview", sel.clone())?;
+            let r = tool.answered("backup-create", pins(&v), &[&txt(&config)], Answer::Cancel)?;
             require(
                 r["ok"] == false,
                 format!("a cancelled Create backup went ahead: {r}"),
             )?;
             require(list()?.is_empty(), "a cancelled Create backup kept one")?;
-            let o = written(
-                app,
-                main,
-                &seen,
-                "backup-create",
-                pins(&v),
-                &[&txt(&config), "newest 10"],
-                &hidden,
-            )?;
+            let o = tool.written("backup-create", pins(&v), &[&txt(&config), "newest 10"])?;
             let id = s(&o["backup"]);
             let l = list()?;
             require(
@@ -735,7 +517,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             )?;
             let b = &x["backups"];
             edit(&config, &s(&b["edit"][0]), &s(&b["edit"][1]))?;
-            let d = read_op(main, &seen, "backup-diff", json!({"backup": id}))?;
+            let d = tool.read_op("backup-diff", json!({"backup": id}))?;
             require(
                 d["same"] == false
                     && d["files"][0]["changes"] == b["diff"]
@@ -746,64 +528,36 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
             for value in b["values"].as_array().into_iter().flatten() {
                 require(!d.to_string().contains(&s(value)), "the diff shows a value")?;
             }
-            let v = read_op(main, &seen, "preview", sel.clone())?;
+            let v = tool.read_op("preview", sel.clone())?;
             let mut input = pins(&v);
             input["backup"] = json!(id);
-            written(
-                app,
-                main,
-                &seen,
+            tool.written(
                 "backup-restore",
                 input,
                 &[&txt(&config), "No automatic backup is created"],
-                &hidden,
             )?;
             require(
                 read(&config) == Some(bytes("cleared")),
                 "the restored backup's config",
             )?;
-            written(
-                app,
-                main,
-                &seen,
-                "backup-delete",
-                json!({"backup": id}),
-                &[],
-                &hidden,
-            )?;
+            tool.written("backup-delete", json!({"backup": id}), &[])?;
             require(list()?.is_empty(), "the deleted backup is still listed")
         })(),
     )?;
     passed("backups");
 
-    let launch =
-        |recipe: &Value, extra: Value, needles: &[&str], cancel: bool| -> Result<Value, String> {
-            let mut l = recipe.clone();
-            if l.get("cwd").is_none() {
-                l["cwd"] = json!(work);
-            }
-            for (k, v) in extra.as_object().into_iter().flatten() {
-                l[k] = v.clone();
-            }
-            std::thread::sleep(SPACED);
-            let slot = start(main, "launcher_launch", json!({ "launch": l }))?;
-            let text = dialog_with(app, needles)?;
-            seen.add(text);
-            if cancel {
-                press("alt+c")?;
-            } else {
-                std::thread::sleep(ARMED);
-                press("alt+o")?;
-            }
-            let r = settle(main, &slot)?;
-            seen.add(r.to_string());
-            Ok(r)
-        };
+    let launch = |recipe: &Value, extra: Value, needles: &[&str], answer: Answer| {
+        let mut l = recipe.clone();
+        if l.get("cwd").is_none() {
+            l["cwd"] = json!(work);
+        }
+        tool.launch(&l, extra, needles, answer)
+    };
 
     step(
         "cli",
         (|| {
-            let recipe = read_op(main, &seen, "recipe", json!({"target": "cli"}))?;
+            let recipe = tool.read_op("recipe", json!({"target": "cli"}))?;
             require(
                 recipe
                     == json!({"client": "Codex", "kind": "terminal", "program": "codex", "args": []}),
@@ -817,21 +571,24 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 &txt(&codex),
                 &txt(&work),
             ];
-            let r = launch(&recipe, auto.clone(), &needles, true)?;
+            let r = launch(&recipe, auto.clone(), &needles, Answer::Cancel)?;
             require(
                 r["ok"] == false,
                 format!("a cancelled launch went ahead: {r}"),
             )?;
             std::thread::sleep(Duration::from_secs(1));
-            require(empty(&records)?, "a cancelled launch started something")?;
-            let r = launch(&recipe, auto.clone(), &needles, false)?;
+            require(
+                records_empty(&records)?,
+                "a cancelled launch started something",
+            )?;
+            let r = launch(&recipe, auto.clone(), &needles, Answer::Confirm)?;
             require(r["ok"] == true, format!("the confirmed launch: {r}"))?;
-            let (argv, cwd, _) = stand_in(&records, "terminal")?;
+            let (argv, cwd, _) = take_stand_in(&records, "terminal")?;
             require(
                 argv == vec!["-e".to_string(), txt(&codex)] && cwd == txt(&work),
                 format!("the terminal ran with {argv:?} in {cwd}"),
             )?;
-            let (argv, cwd, env) = stand_in(&records, "codex")?;
+            let (argv, cwd, env) = take_stand_in(&records, "codex")?;
             require(
                 argv.is_empty() && cwd == txt(&work),
                 format!("codex ran with {argv:?} in {cwd}"),
@@ -846,11 +603,11 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 &recipe,
                 o,
                 &[EXECUTION, "launch", &txt(&override_codex)],
-                false,
+                Answer::Confirm,
             )?;
             require(r["ok"] == true, format!("the override launch: {r}"))?;
-            let _ = stand_in(&records, "terminal")?;
-            let (argv, cwd, _) = stand_in(&records, "override")?;
+            let _ = take_stand_in(&records, "terminal")?;
+            let (argv, cwd, _) = take_stand_in(&records, "override")?;
             require(
                 argv.is_empty() && cwd == txt(&work),
                 format!("the override ran with {argv:?} in {cwd}"),
@@ -862,13 +619,8 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     step(
         "app",
         (|| {
-            read_refused(main, &seen, "recipe", json!({"target": "app"}), "full path")?;
-            let recipe = read_op(
-                main,
-                &seen,
-                "recipe",
-                json!({"target": "app", "program": codex_app}),
-            )?;
+            tool.read_refused("recipe", json!({"target": "app"}), "full path")?;
+            let recipe = tool.read_op("recipe", json!({"target": "app", "program": codex_app}))?;
             require(
                 recipe["kind"] == "direct"
                     && recipe["program"] == json!(txt(&codex_app))
@@ -879,10 +631,10 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 &recipe,
                 json!({}),
                 &[EXECUTION, "launch", &txt(&codex_app), &txt(&work)],
-                false,
+                Answer::Confirm,
             )?;
             require(r["ok"] == true, format!("the App launch: {r}"))?;
-            let (argv, cwd, env) = stand_in(&records, "app")?;
+            let (argv, cwd, env) = take_stand_in(&records, "app")?;
             require(
                 argv.is_empty() && cwd == txt(&work),
                 format!("the App ran with {argv:?} in {cwd}"),
@@ -900,7 +652,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                 .spawn()
                 .map_err(|e| format!("the unrelated task: {e}"))?;
             let result = (|| {
-                let recipe = read_op(main, &seen, "recipe", json!({"target": "service"}))?;
+                let recipe = tool.read_op("recipe", json!({"target": "service"}))?;
                 let home_now = canon(home.clone())?;
                 require(
                     recipe["kind"] == "direct"
@@ -909,16 +661,19 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
                     format!("the service recipe: {recipe}"),
                 )?;
                 let needles = [EXECUTION, "launch", &txt(&codex), "app-server"];
-                let r = launch(&recipe, json!({}), &needles, true)?;
+                let r = launch(&recipe, json!({}), &needles, Answer::Cancel)?;
                 require(
                     r["ok"] == false,
                     format!("a cancelled restart went ahead: {r}"),
                 )?;
                 std::thread::sleep(Duration::from_secs(1));
-                require(empty(&records)?, "a cancelled restart started something")?;
-                let r = launch(&recipe, json!({}), &needles, false)?;
+                require(
+                    records_empty(&records)?,
+                    "a cancelled restart started something",
+                )?;
+                let r = launch(&recipe, json!({}), &needles, Answer::Confirm)?;
                 require(r["ok"] == true, format!("the confirmed restart: {r}"))?;
-                let (argv, cwd, env) = stand_in(&records, "codex")?;
+                let (argv, cwd, env) = take_stand_in(&records, "codex")?;
                 require(
                     argv == ["app-server", "daemon", "restart"] && cwd == txt(&home_now),
                     format!("codex ran with {argv:?} in {cwd}"),
@@ -943,8 +698,8 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
         "uninstall",
         (|| {
             let before = std::fs::read(&config).map_err(|e| e.to_string())?;
-            seen.add(ok(main, "device_enable", json!({"id": w, "enabled": false}))?.to_string());
-            seen.add(ok(main, "device_remove", json!({"id": w}))?.to_string());
+            tool.record(ok(main, "device_enable", json!({"id": w, "enabled": false}))?.to_string());
+            tool.record(ok(main, "device_remove", json!({"id": w}))?.to_string());
             wait_for("no pluxy/codex-setup process once removed", || {
                 processes(&tool_program).is_empty().then_some(())
             })?;
@@ -959,12 +714,7 @@ pub(crate) fn run(app: &AppHandle, main: &Webview, fixtures: PathBuf) -> Result<
     step(
         "audit",
         (|| {
-            let seen = seen.0.borrow();
-            require(!seen.is_empty(), "the check saw no answer")?;
-            require(
-                !seen.iter().any(|t| hidden.iter().any(|h| t.contains(h))),
-                "the key or the login canary reached the window or a confirmation",
-            )?;
+            tool.audit()?;
             let mut left = leftovers(&home.join(".codex"))?;
             left.extend(leftovers(&home.join("dotfiles"))?);
             left.extend(leftovers(&home.join(".config/codex-stow"))?);

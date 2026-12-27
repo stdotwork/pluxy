@@ -1,26 +1,16 @@
 use super::admission::{press, require, settle, start};
-use super::claude_code::{confirmed, edit, mode, read_op, read_refused, written, Seen};
+use super::claude_code::Ctx;
+use super::tool_driver::{edit, mode, set_mode, Answer};
 use super::transactions::{link, read};
 use super::vault::dialog_with;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use tauri::{AppHandle, Manager, Webview};
+use tauri::{AppHandle, Manager};
 
 const PACKAGE: &str = "pluxy/claude-code";
 const KEEP: usize = 10;
 const NO_AUTOMATIC: &str = "No automatic backup is created";
-
-pub(super) struct Ctx<'a> {
-    pub app: &'a AppHandle,
-    pub main: &'a Webview,
-    pub seen: &'a Seen,
-    pub hidden: &'a [&'a str],
-    pub x: &'a Value,
-    pub key: &'a str,
-    pub secret: &'a str,
-}
 
 fn vault_backups(app: &AppHandle) -> Result<Vec<(String, String)>, String> {
     let name: String = Sha256::digest(PACKAGE.as_bytes())
@@ -73,7 +63,7 @@ fn files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
 }
 
 pub(super) fn run(c: &Ctx) -> Result<(), String> {
-    let (app, main, seen, x) = (c.app, c.main, c.seen, c.x);
+    let (app, main, tool, x) = (c.tool.app, c.tool.main, c.tool, c.x);
     let s = |v: &Value| v.as_str().unwrap_or_default().to_string();
     let p = |v: &Value| PathBuf::from(s(v));
     let txt = |q: &Path| q.display().to_string();
@@ -91,35 +81,31 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         .into_iter()
         .flatten()
         .map(s)
-        .chain(c.hidden.iter().map(|h| h.to_string()))
+        .chain(tool.hidden.iter().map(|h| h.to_string()))
         .collect();
     let mut answers: Vec<String> = Vec::new();
     let mut note = |v: &Value| answers.push(v.to_string());
     let file = |q: &Path| json!({"targets": [{"file": q}]});
     let root_sel = json!({"targets": [{"root": root_link, "path": "settings.json"}]});
-    let preview = |sel: &Value| read_op(main, seen, "preview", sel.clone());
+    let preview = |sel: &Value| tool.read_op("preview", sel.clone());
     let list = |note: &mut dyn FnMut(&Value)| -> Result<Vec<Value>, String> {
-        let v = read_op(main, seen, "backup-list", json!({}))?;
+        let v = tool.read_op("backup-list", json!({}))?;
         note(&v);
         require(v["keep"] == KEEP, format!("the list's keep: {v}"))?;
         Ok(v["backups"].as_array().cloned().unwrap_or_default())
     };
     let ids = |l: &[Value]| l.iter().map(|e| s(&e["id"])).collect::<Vec<_>>();
     let diff = |id: &str, note: &mut dyn FnMut(&Value)| -> Result<Value, String> {
-        let v = read_op(main, seen, "backup-diff", json!({"backup": id}))?;
+        let v = tool.read_op("backup-diff", json!({"backup": id}))?;
         note(&v);
         Ok(v)
     };
     let create = |sel: &Value, at: &Path, note: &mut dyn FnMut(&Value)| -> Result<Value, String> {
         let v = preview(sel)?;
-        let o = written(
-            app,
-            main,
-            seen,
+        let o = tool.written(
             "backup-create",
             json!({"targets": v["targets"]}),
             &[&txt(at), "newest 10"],
-            c.hidden,
         )?;
         note(&o);
         require(
@@ -138,10 +124,10 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         let mut all = vec![what.as_str()];
         all.extend_from_slice(needles);
         let text = dialog_with(app, &all)?;
-        seen.add(text);
+        tool.record(text);
         press("alt+c")?;
         let r = settle(main, &slot)?;
-        seen.add(r.to_string());
+        tool.record(r.to_string());
         require(
             r["ok"] == false,
             format!("a cancelled {op} went ahead: {r}"),
@@ -194,8 +180,7 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
     } else {
         0o640
     };
-    std::fs::set_permissions(&settings, std::fs::Permissions::from_mode(chosen_mode))
-        .map_err(|e| e.to_string())?;
+    set_mode(&settings, chosen_mode)?;
     let edited = read(&settings).unwrap_or_default();
     let d = diff(&first, &mut note)?;
     require(
@@ -221,14 +206,10 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         read(&settings) == Some(edited.clone()),
         "a cancelled restore changed the settings",
     )?;
-    let o = written(
-        app,
-        main,
-        seen,
+    let o = tool.written(
         "backup-restore",
         input,
         &[&txt(&settings), &first, NO_AUTOMATIC],
-        c.hidden,
     )?;
     note(&o);
     require(
@@ -255,14 +236,10 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         d["same"] == false && d["files"][0]["readable"] == false,
         format!("the diff against a broken file: {d}"),
     )?;
-    let o = written(
-        app,
-        main,
-        seen,
+    let o = tool.written(
         "backup-restore",
         json!({"backup": first, "targets": v["targets"]}),
         &[&txt(&settings), &first],
-        c.hidden,
     )?;
     note(&o);
     require(
@@ -275,22 +252,17 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
     )?;
 
     let stranger = format!("b-{}", "0123456789abcdef".repeat(2));
-    read_refused(
-        main,
-        seen,
+    tool.read_refused(
         "backup-diff",
         json!({"backup": stranger}),
         "no manual backup",
     )?;
     let v = preview(&root_sel)?;
-    let r = confirmed(
-        app,
-        main,
-        seen,
+    let r = tool.answered(
         "backup-restore",
         json!({"backup": first, "targets": v["targets"]}),
         &[&first],
-        c.hidden,
+        Answer::Confirm,
     )?;
     require(
         r["ok"] == false && r["error"].as_str().is_some_and(|e| e.contains("backup of")),
@@ -312,15 +284,7 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
     let mut input = x["settings_input"].clone();
     input["targets"] = v["targets"].clone();
     input["key"] = json!(c.secret);
-    written(
-        app,
-        main,
-        seen,
-        "apply",
-        input,
-        &[&txt(&root_link)],
-        c.hidden,
-    )?;
+    tool.written("apply", input, &[&txt(&root_link)])?;
     require(
         read(&root_file) == Some(bytes("root_applied")),
         "the root's file after apply",
@@ -335,21 +299,12 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         "the applied set's record names no backup in the vault",
     )?;
     let theirs = &library[0];
-    read_refused(
-        main,
-        seen,
-        "backup-diff",
-        json!({"backup": theirs}),
-        "no manual backup",
-    )?;
-    let r = confirmed(
-        app,
-        main,
-        seen,
+    tool.read_refused("backup-diff", json!({"backup": theirs}), "no manual backup")?;
+    let r = tool.answered(
         "backup-delete",
         json!({"backup": theirs}),
         &[theirs],
-        c.hidden,
+        Answer::Confirm,
     )?;
     require(
         r["ok"] == false
@@ -400,14 +355,10 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         format!("the diff of an absent file's backup: {d}"),
     )?;
     let v = preview(&root_sel)?;
-    written(
-        app,
-        main,
-        seen,
+    tool.written(
         "backup-restore",
         json!({"backup": absent, "targets": v["targets"]}),
         &[&txt(&root_file), &absent],
-        c.hidden,
     )?;
     require(
         !root_file.exists(),
@@ -418,14 +369,10 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         "the root link changed",
     )?;
     let v = preview(&root_sel)?;
-    written(
-        app,
-        main,
-        seen,
+    tool.written(
         "restore",
         json!({"targets": v["targets"]}),
         &[&txt(&root_link)],
-        c.hidden,
     )?;
     require(!root_file.exists(), "the original's restore made a file")?;
 
@@ -434,15 +381,7 @@ pub(super) fn run(c: &Ctx) -> Result<(), String> {
         ids(&list(&mut note)?).contains(&absent),
         "a cancelled delete removed the backup",
     )?;
-    let o = written(
-        app,
-        main,
-        seen,
-        "backup-delete",
-        json!({"backup": absent}),
-        &[&absent],
-        c.hidden,
-    )?;
+    let o = tool.written("backup-delete", json!({"backup": absent}), &[&absent])?;
     note(&o);
     require(
         !ids(&list(&mut note)?).contains(&absent) && !in_vault(app, &absent)?,
