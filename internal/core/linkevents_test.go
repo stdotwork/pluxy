@@ -186,6 +186,36 @@ func TestAFailedAttemptKeepsTheCodeAndReasonThatPOSTLinkAnswered(t *testing.T) {
 	}
 }
 
+func TestOnlyAJoinCodeForAnotherHomeExplainsTheLinkConflict(t *testing.T) {
+	setTestHome(t)
+	device, home, other := startLinkCore(t), startLinkCore(t), startLinkCore(t)
+	code, err := other.home.NewCode(1, 0, []string{serveLink(t, other)}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(want error, reason string) {
+		t.Helper()
+		rec := manageCall(t, device.Management(), http.MethodPost, "/link", `{"address":"`+code.Join+`"}`)
+		var body struct {
+			management.ErrorBody
+			Reason string `json:"reason"`
+		}
+		if rec.Code != http.StatusConflict || json.Unmarshal(rec.Body.Bytes(), &body) != nil {
+			t.Fatalf("POST /link = %d, want a JSON conflict", rec.Code)
+		}
+		if body.Error.Code != "conflict" || body.Error.Message != want.Error() || body.Reason != reason {
+			t.Fatalf("POST /link = %q (%q), reason %q, want conflict (%q), reason %q", body.Error.Code, body.Error.Message, body.Reason, want, reason)
+		}
+	}
+	approve := askToLink(t, home, device)
+	check(link.ErrWaiting, "")
+	approve()
+	check(link.ErrLinked, "already_linked")
+	if s := linkOf(t, device); s.Home == nil || s.Home.CoreID != home.CoreID() {
+		t.Fatal("the conflict changed the current home")
+	}
+}
+
 func TestAPieceOfAJoinCodeIsNotInWhatManagementShows(t *testing.T) {
 	setTestHome(t)
 	device := startLinkCore(t)

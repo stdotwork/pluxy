@@ -117,7 +117,7 @@ const t = strings("deviceLink", {
   linked: "Linked",
   moved: "New home or new address? Paste its join code or address",
   switchHome:
-    "That code is from another home than {home}. Switch to it? This computer stops using the accounts of {home}.",
+    "That code is for another home. This computer will unlink from {home} and stop using its accounts before trying the code. If the code fails, this computer stays unlinked. Joining another home discards unsent usage reports for {home}.",
   switchNow: "Switch to your new home",
   useAddress: "Connect",
   needsNewAddress: "Paste the join code or the address first.",
@@ -671,6 +671,8 @@ export function Waiting(props: { link: LinkStatus; reload: () => void }) {
   );
 }
 
+const linkKey = (l: LinkStatus) => `${l.home?.core_id}:${l.linked_at}`;
+
 export function HomeTrouble(props: { link: LinkStatus; reload: () => void; makeHome: () => void }) {
   const p = usePrivacy();
   const l = props.link;
@@ -688,7 +690,7 @@ export function HomeTrouble(props: { link: LinkStatus; reload: () => void; makeH
         </h2>
         <p>{t("reconnecting")}</p>
       </div>
-      <HomeMoved home={p.id(home)} reload={props.reload} />
+      <HomeMoved key={linkKey(l)} link={l} reload={props.reload} />
       <div class="devices-gone">
         <span class="devices-muted">{t("gone")}</span>
         <Button onClick={props.makeHome}>{t("makeHome")}</Button>
@@ -805,12 +807,14 @@ export function HomePanel(props: {
   );
 }
 
-function HomeMoved(props: { home: string; reload: () => void }) {
+function HomeMoved(props: { link: LinkStatus; reload: () => void }) {
+  const home = usePrivacy().id(homeName(props.link.home));
   const { api } = useKit();
   const [address, setAddress] = useState("");
   const [missing, setMissing] = useState(false);
   const [conflictingCode, setConflictingCode] = useState<string>();
   const revision = useRef(0);
+  const form = useRef<HTMLFormElement>(null);
   const input = readLinkInput(address);
   const act = useLinkRun(props.reload, linkFailure(input.joins));
   const submit = async (e: Event) => {
@@ -821,20 +825,44 @@ function HomeMoved(props: { home: string; reload: () => void }) {
     if (!input.address) return;
     const submitted = revision.current;
     const r = await act.run(() => api.linkToHome(input.address));
-    if (r && input.joins && r.error?.code === "conflict") {
+    const d = r?.details;
+    if (
+      input.joins &&
+      r?.status === 409 &&
+      r.error?.code === "conflict" &&
+      typeof d === "object" &&
+      d !== null &&
+      "reason" in d &&
+      d.reason === "already_linked"
+    ) {
       act.clear();
       if (submitted === revision.current) setConflictingCode(input.address);
     }
   };
-  const switchHome = async () => {
+  const switchHome = () => {
     if (!conflictingCode || act.busy) return;
-    const left = await act.run(() => api.unlink());
-    if (!left || left.status < 200 || left.status >= 300) return;
-    setConflictingCode(undefined);
-    await act.run(() => api.linkToHome(conflictingCode));
+    const submitted = revision.current;
+    return act.run(async () => {
+      const r = await api.linkStatus();
+      if (r.status !== 200) return r;
+      if (
+        !form.current ||
+        submitted !== revision.current ||
+        r.body?.state !== "linked" ||
+        r.body.connection === "online" ||
+        linkKey(r.body) !== linkKey(props.link)
+      ) {
+        setConflictingCode(undefined);
+        return r;
+      }
+      const left = await api.unlink();
+      if (left.status < 200 || left.status >= 300) return left;
+      setConflictingCode(undefined);
+      return api.linkToHome(conflictingCode);
+    });
   };
   return (
-    <form class="devices-moved" onSubmit={submit}>
+    <form ref={form} class="devices-moved" onSubmit={submit}>
       <label class="field" data-part="field">
         <span class="label">{t("moved")}</span>
         <input
@@ -857,7 +885,7 @@ function HomeMoved(props: { home: string; reload: () => void }) {
       {missing && <Notice tone="danger">{t("needsNewAddress")}</Notice>}
       {conflictingCode && (
         <div class="notice" data-tone="warn" role="alert">
-          <p>{t("switchHome", { home: props.home })}</p>
+          <p>{t("switchHome", { home })}</p>
           <Button variant="primary" busy={act.busy} onClick={switchHome}>
             {t("switchNow")}
           </Button>

@@ -169,7 +169,7 @@ function world(opts: {
   removed?: DeviceRemoved;
   accounts?: Account[];
   safeMode?: boolean;
-  linkError?: { status: number; code: string; message: string };
+  linkError?: { status: number; code: string; message: string; reason?: string };
   homeAnswers?: Promise<void>;
   linkOffline?: boolean;
   olderCodes?: boolean;
@@ -200,6 +200,7 @@ function world(opts: {
     },
   });
   const calls: Call[] = [];
+  const linkReads: Promise<LinkStatus>[] = [];
   let made = 0;
   const prefs = new Map<string, string>();
   const state = { devices: opts.devices, link: opts.link ?? none };
@@ -220,7 +221,10 @@ function world(opts: {
         const read = opts.devicesRead?.();
         return reply<T>(read ? await read : 200, snapshot);
       }
-      if (method === "GET" && path === "/link") return reply<T>(200, state.link);
+      if (method === "GET" && path === "/link") {
+        const read = linkReads.shift();
+        return reply<T>(200, read ? await read : state.link);
+      }
       if (method === "GET" && path === "/devices/traffic" && opts.traffic) return reply<T>(200, opts.traffic);
       if (method === "GET" && path === "/link/computers" && opts.siblings)
         return reply<T>(200, opts.siblings);
@@ -326,8 +330,9 @@ function world(opts: {
         if (opts.homeAnswers) await opts.homeAnswers;
         if (opts.linkOffline) return reply<T>(0);
         if (answer.linkError) {
-          const e = answer.linkError;
-          return { status: e.status, error: { code: e.code, message: e.message } } as Reply<T>;
+          const { status, code, message, reason } = answer.linkError;
+          const error = { code, message };
+          return { status, error, details: { error, reason } };
         }
         if (state.link.state === "linked" || (body as { address: string }).address.startsWith("pxj_")) {
           state.link = { ...linked, match: "", name: state.link.name };
@@ -441,6 +446,7 @@ function world(opts: {
   };
   return {
     api: kit.api,
+    linkReads,
     events,
     calls,
     state,
@@ -3210,7 +3216,7 @@ async function tryNewHome(homeAnswers?: Promise<void>) {
   const w = world({
     devices: standalone(),
     link: { ...linked, connection: "offline" },
-    linkError: { status: 409, code: "conflict", message: "already linked" },
+    linkError: { status: 409, code: "conflict", message: "already linked", reason: "already_linked" },
     homeAnswers,
   });
   const m = await w.mount();
@@ -3221,6 +3227,51 @@ async function tryNewHome(homeAnswers?: Promise<void>) {
   await w.submit(form);
   return { w, m, form, input };
 }
+
+test("a stale reconnect or an older core's conflict leaves the link alone and allows a retry", async () => {
+  for (const message of ["this pluxy is not linked to a home", "already linked"]) {
+    const { promise, resolve } = Promise.withResolvers<void>();
+    const { w, m, form } = await tryNewHome(promise);
+    w.answer.linkError = { status: 409, code: "conflict", message };
+    await w.settle(async () => resolve());
+    expect(m.text()).not.toContain("Switch to your new home");
+    expect(m.text()).toContain(message);
+    w.answer.linkError = undefined;
+    await w.submit(form);
+    expect(w.state.link.connection).toBe("online");
+    expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
+  }
+});
+
+test("confirming before the change event arrives cannot unlink a new or restored connection", async () => {
+  for (const link of [
+    linked,
+    { ...linked, connection: "offline", linked_at: LATER },
+    { ...linked, connection: "offline", home: { ...server, core_id: "f".repeat(32), name: "studio" } },
+  ] satisfies LinkStatus[]) {
+    const { w, m } = await tryNewHome();
+    w.state.link = link;
+    await w.click(button(m.root, "Switch to your new home"));
+    await settle();
+    expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
+    expect(posts(w, "/link")).toHaveLength(1);
+    expect(m.text()).not.toContain("Switch to your new home");
+    if (link.home?.name === "studio") expect(m.text()).toContain("Cannot reach studio");
+  }
+});
+
+test("a late status check cannot act after the panel has changed homes", async () => {
+  const { w, m } = await tryNewHome();
+  const old = w.state.link;
+  const { promise, resolve } = Promise.withResolvers<LinkStatus>();
+  w.linkReads.push(promise);
+  await w.click(button(m.root, "Switch to your new home"));
+  w.state.link = { ...old, home: { ...server, core_id: "f".repeat(32), name: "studio" } };
+  await w.emit("link.changed");
+  expect(m.text()).toContain("Cannot reach studio");
+  await w.settle(async () => resolve(old));
+  expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
+});
 
 for (const replacement of ["http://192.168.1.99:7589", ""]) {
   test(`changing the new home to "${replacement}" cancels the switch question`, async () => {
@@ -3281,7 +3332,9 @@ test("switching to a new home waits for a successful unlink before trying the co
 
 test("a device of a lost home switches to the new one with its join code, after a question", async () => {
   const { w, m } = await tryNewHome();
-  expect(m.text()).toContain("That code is from another home than server");
+  expect(m.text()).toContain("unlink from server");
+  expect(m.text()).toContain("stays unlinked");
+  expect(m.text()).toContain("unsent usage reports");
   expect(w.calls.some((c) => c.method === "DELETE")).toBe(false);
   w.answer.linkError = undefined;
   await w.click(button(m.root, "Switch to your new home"));
