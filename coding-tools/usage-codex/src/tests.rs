@@ -112,6 +112,21 @@ fn counts_a_token_count_without_a_cumulative_counter_as_it_is_and_keeps_nothing_
 }
 
 #[test]
+fn invalid_totals_neither_count_nor_reset_the_cumulative_counter() {
+    let rows = parse(&[
+        count(OCT29, json!({"totalTokens": 0})),
+        count(OCT29, json!({"total_tokens": 10})),
+        count(OCT29, json!({"total_tokens": null})),
+        count(OCT29, json!({"totalTokens": -1})),
+        count(OCT29, json!({"total_tokens": null, "output_tokens": 15})),
+    ]);
+    assert_eq!(
+        rows.rows,
+        BTreeMap::from([((OCT29, String::new()), t([0, 15, 0, 0, 0, 15, 3]))])
+    );
+}
+
+#[test]
 fn a_counter_that_falls_starts_again_from_the_lower_value() {
     let c = |input| json!({"input_tokens": input, "output_tokens": 0, "total_tokens": input});
     let rows = parse(&[
