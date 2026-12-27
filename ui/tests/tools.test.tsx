@@ -2034,3 +2034,37 @@ test("keys of connected tools are folded away from the keys a person made", asyn
   expect(keyRows(folded).map((r) => r.textContent.includes("sk-***11"))).toEqual([true]);
   expect(keyRows(m.root)).toHaveLength(2);
 });
+
+for (const delayed of [false, true]) {
+  const when = delayed ? "after reopening" : "before closing";
+  test(`folding connected tools hides only their keys, even if the reply comes ${when}`, async () => {
+    const w = world({ clients: [CONNECTED], keys: KEYS });
+    const pending = Promise.withResolvers<void>();
+    const call = w.host.call;
+    w.host.call = async (method, path, body, options) => {
+      if (delayed && path === "/client-keys/k1/reveal") await pending.promise;
+      return call(method, path, body, options);
+    };
+    const m = await w.mount(<ToolsPage />);
+    const group = withPart(m.root, "tool-keys-connected")[0] as FakeNode;
+    const toggle = (open: boolean) =>
+      act(async () => {
+        Object.assign(group, { open });
+        group.dispatchEvent(new Event("toggle"));
+      });
+    const values = () => withPart(m.root, "key-value").map((node) => node.textContent);
+    const show = () => press(buttonIn(group, "Show key"));
+    await press(buttonIn(keyRows(m.root)[0] as FakeNode, "Show key"));
+    await toggle(true);
+    await show();
+    expect(values()).toEqual(delayed ? ["sk-shown-k2"] : ["sk-shown-k2", "sk-shown-k1"]);
+    await toggle(false);
+    expect(values()).toEqual(["sk-shown-k2"]);
+    await toggle(true);
+    pending.resolve();
+    await settle();
+    expect(values()).toEqual(["sk-shown-k2"]);
+    await show();
+    expect(values()).toEqual(["sk-shown-k2", "sk-shown-k1"]);
+  });
+}

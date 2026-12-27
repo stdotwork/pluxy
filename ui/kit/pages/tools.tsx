@@ -1,4 +1,4 @@
-import { type ComponentChildren, toChildArray } from "preact";
+import { type ComponentChildren, type RefObject, toChildArray } from "preact";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "preact/hooks";
 import {
   type Account,
@@ -1501,6 +1501,7 @@ function KeyRow(props: {
   shown: boolean;
   onHide: () => void;
   onShown: (key: MadeKey) => void;
+  collapses?: RefObject<number>;
 }) {
   const { api, unauthorized } = useKit();
   const p = usePrivacy();
@@ -1658,8 +1659,10 @@ function KeyRow(props: {
   const show = async () => {
     setMenuOpen(false);
     setShowError(undefined);
+    const before = props.collapses?.current;
     const reply = await api.revealClientKey(key.id);
     if (reply.status === 401) return unauthorized();
+    if (before !== props.collapses?.current) return;
     if (reply.status === 404) return props.onStale();
     const why = problem(reply);
     if (why) return setShowError(t("showFailed", { reason: why }));
@@ -1917,6 +1920,7 @@ function KeysSection(props: {
   onChanged: () => void;
 }) {
   const [noRename, setNoRename] = useState(false);
+  const collapses = useRef(0);
   const addRef = useRef<HTMLButtonElement>(null);
   const lastAdding = useRef(false);
   useLayoutEffect(() => {
@@ -2021,6 +2025,7 @@ function KeysSection(props: {
                 shown={props.made.list.some((made) => made.id === item.id)}
                 onHide={() => props.made.close(item.id)}
                 onShown={props.made.add}
+                collapses={props.ofTools.has(item.id) ? collapses : undefined}
               />
             );
           const ofTools = data.keys.filter((k) => props.ofTools.has(k.id));
@@ -2033,7 +2038,17 @@ function KeysSection(props: {
                 <p class="tools-none">{t("noOtherKeys")}</p>
               )}
               {ofTools.length > 0 && (
-                <details class="tools-other" data-part="tool-keys-connected">
+                <details
+                  class="tools-other"
+                  data-part="tool-keys-connected"
+                  onToggle={(event) => {
+                    if (event.currentTarget.open) return;
+                    collapses.current++;
+                    for (const key of props.made.list) {
+                      if (props.ofTools.has(key.id)) props.made.close(key.id);
+                    }
+                  }}
+                >
                   <summary>
                     <span class="tools-other-mark" aria-hidden="true">
                       <Icon name="chevron" size={14} />
