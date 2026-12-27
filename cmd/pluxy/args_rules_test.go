@@ -15,6 +15,23 @@ import (
 	"github.com/stdotwork/pluxy/internal/core"
 )
 
+func TestQuotedCommandNeedsSeparateWords(t *testing.T) {
+	const message = "run pluxy account list with each command word passed separately"
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"account list", "--json"}, apiError("invalid_request", message)},
+		{[]string{"account list"}, "pluxy: " + message},
+	} {
+		var out, errOut bytes.Buffer
+		code := runCLI(tc.args, &out, &errOut, noEnv)
+		if code != exitUsage || out.Len() != 0 || errOut.String() != tc.want+"\n" {
+			t.Errorf("%q: exit %d, out %q, err %.200q, want exit 2 and %q", tc.args, code, out.String(), errOut.String(), tc.want)
+		}
+	}
+}
+
 func TestDoubleDashEndsFlagParsing(t *testing.T) {
 	t.Run("help", func(t *testing.T) {
 		for _, args := range [][]string{{"--", "--json"}, {"--", "status", "--json"}} {

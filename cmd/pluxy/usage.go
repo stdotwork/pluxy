@@ -119,7 +119,8 @@ func withRemainder(u management.UsageReply, name string) []usage.Group {
 	var rest usage.Totals
 	rest.Requests, rest.Failure, rest.Success = u.Requests, u.Failure, u.Success
 	rest.Tokens = u.Tokens
-	rest.CostUSD, rest.SubscriptionCostUSD, rest.Unpriced = u.CostUSD, u.SubscriptionCostUSD, u.Unpriced
+	rest.CostUSD, rest.SubscriptionCostUSD = u.CostUSD, u.SubscriptionCostUSD
+	rest.Unpriced, rest.UnpricedSubscription = u.Unpriced, u.UnpricedSubscription
 	for _, g := range groups {
 		rest.Requests -= g.Requests
 		rest.Failure -= g.Failure
@@ -129,6 +130,7 @@ func withRemainder(u management.UsageReply, name string) []usage.Group {
 		rest.CostUSD -= g.CostUSD
 		rest.SubscriptionCostUSD -= g.SubscriptionCostUSD
 		rest.Unpriced -= g.Unpriced
+		rest.UnpricedSubscription -= g.UnpricedSubscription
 	}
 	if rest.Requests <= 0 {
 		return groups
@@ -137,6 +139,7 @@ func withRemainder(u management.UsageReply, name string) []usage.Group {
 	rest.Tokens.Input, rest.Tokens.Output = max(rest.Tokens.Input, 0), max(rest.Tokens.Output, 0)
 	rest.CostUSD, rest.SubscriptionCostUSD = max(rest.CostUSD, 0), max(rest.SubscriptionCostUSD, 0)
 	rest.Unpriced = max(rest.Unpriced, 0)
+	rest.UnpricedSubscription = max(rest.UnpricedSubscription, 0)
 	return append(groups, usage.Group{Name: name, Totals: rest})
 }
 
@@ -318,23 +321,21 @@ var usageExportCommand = command{words: "usage export", routes: []string{"GET /u
 		fs.StringVar(&o.format, "format", "csv", "csv, or jsonl for every kept record as JSON lines")
 	},
 	run: func(x *invocation) error {
-		switch x.opts.format {
-		case "jsonl":
-			q := url.Values{}
-			addUsageFilterQuery(q, x.opts)
-			return x.client.Stream(x.ctx, http.MethodGet, "/usage/export", q, x.stdout)
-		case "csv":
-		default:
+		if x.opts.format != "csv" && x.opts.format != "jsonl" {
 			return usageError{fmt.Sprintf("--format %q must be csv or jsonl", x.opts.format)}
 		}
-		if x.json {
+		if x.opts.format == "csv" && x.json {
 			return usageError{"usage export writes CSV; for the recorded requests as JSON use pluxy usage events --json, or --format jsonl"}
 		}
 		if err := refuseAmbiguousDevice(x); err != nil {
 			return err
 		}
-		q := url.Values{"limit": {strconv.Itoa(usageExportPage)}}
+		q := url.Values{}
 		addUsageFilterQuery(q, x.opts)
+		if x.opts.format == "jsonl" {
+			return x.client.Stream(x.ctx, http.MethodGet, "/usage/export", q, x.stdout)
+		}
+		q.Set("limit", strconv.Itoa(usageExportPage))
 		var events []usage.Event
 		var after uint64
 		lost, noted := false, false
