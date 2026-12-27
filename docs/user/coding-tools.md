@@ -21,7 +21,7 @@ connect or disconnect you just made.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/tools-dark.webp">
-  <img alt="The Tools page: the coding tools found on this computer, each with a Connect button" src="../assets/screens/tools-light.webp" width="100%">
+  <img alt="The Tools page shows a Connect button and the settings file it changes for Claude Code, Codex and OpenCode." src="../assets/screens/tools-light.webp" width="100%">
 </picture>
 
 Restart the tool so it reads its new settings. `pluxy tool test` sends one short request through

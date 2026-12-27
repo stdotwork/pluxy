@@ -35,7 +35,7 @@ chain for that model.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/order-dark.webp">
-  <img alt="Order and fallbacks: the accounts a model goes to in turn, and how pluxy chooses between them" src="../assets/screens/order-light.webp" width="100%">
+  <img alt="The Order &amp; fallbacks tab shows why pluxy tries Work before Home for claude-demo-sonnet and keeps the paid API key aside." src="../assets/screens/order-light.webp" width="100%">
 </picture>
 
 ## Strategies

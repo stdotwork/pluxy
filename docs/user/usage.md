@@ -31,7 +31,7 @@ In the panel, **Usage** answers who used what, when and what it cost:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/usage-dark.webp">
-  <img alt="The Usage page: requests, tokens and cost over 7 days, by tool" src="../assets/screens/usage-light.webp" width="100%">
+  <img alt="Usage compares seven days of requests by tool with the previous week and separates pay-per-use costs from usage covered by plans." src="../assets/screens/usage-light.webp" width="100%">
 </picture>
 
 Amounts marked `≈` are worked out from token prices, not read from a bill.
@@ -157,7 +157,7 @@ first word, or when nothing has come from the provider for 30.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/requests-dark.webp">
-  <img alt="The Requests page: a chart of answered and failed requests above the list" src="../assets/screens/requests-light.webp" width="100%">
+  <img alt="The Requests page, filtered to gemini-demo-pro, shows answered and failed requests by day and a timeout in the list below." src="../assets/screens/requests-light.webp" width="100%">
 </picture>
 
 Below that, narrow the list to **Failed** or **Slow** requests (20 seconds or longer until the first word),

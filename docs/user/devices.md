@@ -14,6 +14,15 @@ A linked device:
 
 Each device keeps the rest of its own settings, such as its address, logs and updates.
 
+Open **Devices** on your home to see which computers are online and where their requests go.
+In this example, Desk and StudioBook belong to the **Design** group. Lab also uses the same
+ChatGPT account. Each of the three linked computers has one request in progress.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/devices-dark.webp">
+  <img alt="The Devices map shows Studio linked to Desk, Lab and StudioBook. The four computers sent 45 requests to ChatGPT in the last 24 hours." src="../assets/screens/devices-light.webp" width="100%">
+</picture>
+
 ## Give a guest temporary access
 
 On the home, open **Devices** and choose **Guest access** (under **More actions** on a phone).
