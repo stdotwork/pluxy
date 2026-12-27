@@ -190,7 +190,7 @@ pub fn scan_within(
     let mut seen = HashSet::new();
     let mut visits = 0usize;
     let mut truncated = false;
-    for root in roots {
+    'roots: for root in roots {
         let mut stack = vec![(root.clone(), 0usize)];
         while let Some((dir, depth)) = stack.pop() {
             if cancelled() {
@@ -203,7 +203,7 @@ pub fn scan_within(
                 visits += 1;
                 if visits > MAX_VISITS {
                     truncated = true;
-                    break;
+                    break 'roots;
                 }
                 let path = e.path();
                 let Ok(m) = std::fs::symlink_metadata(&path) else {
