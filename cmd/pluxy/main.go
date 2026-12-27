@@ -774,7 +774,10 @@ func runOnce(o *serveOptions) (restart bool, err error) {
 	}
 	hup := make(chan os.Signal, 1)
 	signal.Notify(hup, syscall.SIGHUP)
-	defer signal.Stop(hup)
+	defer func() {
+		signal.Stop(hup)
+		close(hup)
+	}()
 	go func() {
 		for range hup {
 			_ = c.Reload("SIGHUP")
@@ -842,7 +845,7 @@ func runOnce(o *serveOptions) (restart bool, err error) {
 	updateTo := func(r core.Restart) {
 		kept := listeners.keep(listeners.listener(c.ListenAddr(), ln))
 		update = planRestart(r, *o, kept)
-		if r.Exit {
+		if r.Exit && kept != nil {
 			kept.Close()
 		}
 	}

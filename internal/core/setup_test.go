@@ -221,7 +221,8 @@ func TestOpenCodePiAndOmpAreReadThroughTheirAddOns(t *testing.T) {
 			{"adapter not listed", map[string]string{settings: `{"packages": ["npm:other"]}`}, nc},
 			{"listed, no address", map[string]string{settings: registered}, nu},
 			{"listed with an address, no adapter", map[string]string{cfg: `{"baseUrl": "http://127.0.0.1:8317", "apiKey": "sk"}`}, nu},
-			{"configured", map[string]string{marker: `{"package": "pluxy/pi-setup", "version": "1"}`}, ok},
+			{"only the plugin marker", map[string]string{marker: `{"package": "pluxy/pi-setup", "version": "1"}`}, nu},
+			{"configured", piPluginFiles(), ok},
 			{"/v1 is the same address", map[string]string{cfg: `{"baseUrl": "http://127.0.0.1:8317/v1/", "apiKey": "sk"}`}, ok},
 			{"another provider ID", map[string]string{cfg: `{"baseUrl": "http://127.0.0.1:8317", "apiKey": "sk", "providerId": "mine"}`}, nu},
 			{"marker of another package", map[string]string{cfg: `{"baseUrl": "http://127.0.0.1:8317", "apiKey": "sk"}`, marker: `{"package": "someone/else"}`}, nu},
@@ -968,6 +969,75 @@ func TestSetupPersistenceAndApplyValidation(t *testing.T) {
 			t.Errorf("POST /setup/apply %s: status = %d, want 400 (%s)", body, rec.Code, rec.Body.String())
 		}
 	}
+}
+
+func TestSetupWriteFailureKeepsDecisions(t *testing.T) {
+	home := setTestHome(t)
+	path := filepath.Join(t.TempDir(), setupFileName)
+	config := filepath.Join(home, "config.yaml")
+	open := func() *setupManager {
+		m := newSetupManager(path, nil, false)
+		t.Cleanup(m.stop)
+		return m
+	}
+	m := open()
+	m.found.Imports = []management.SetupImport{{Config: config}}
+	if err := m.recordImport(config, management.SetupLastImport{Brought: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.recordDeclined([]string{"pluxy/claude"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	check := func(m *setupManager, done bool, declined string, brought int) {
+		t.Helper()
+		first, _, _, found := m.snapshot()
+		if first == done || m.updateCheckAnswered() != done {
+			t.Errorf("first run = %v, update check answered = %v, want %v and %v", first, m.updateCheckAnswered(), !done, done)
+		}
+		if got := m.declinedSet(); !maps.Equal(got, map[string]bool{declined: true}) {
+			t.Errorf("declined = %v, want just %s", got, declined)
+		}
+		if len(found.Imports) != 1 || found.Imports[0].LastImport == nil {
+			t.Fatalf("missing last import in %+v", found.Imports)
+		}
+		if got := found.Imports[0].LastImport.Brought; got != brought {
+			t.Errorf("last import brought %d, want %d", got, brought)
+		}
+	}
+	save := func(wantError bool) {
+		t.Helper()
+		for name, err := range map[string]error{
+			"done":         m.markDone(),
+			"update check": m.answerUpdateCheck(),
+			"declined":     m.recordDeclined([]string{"pluxy/gemini"}, []string{"pluxy/claude"}),
+			"import":       m.recordImport(config, management.SetupLastImport{Brought: 2}),
+		} {
+			if (err != nil) != wantError {
+				t.Errorf("%s = %v, want error = %v", name, err, wantError)
+			}
+		}
+	}
+	if err := os.Rename(path, path+".saved"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	save(true)
+	check(m, false, "pluxy/claude", 1)
+	save(true)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(path+".saved", path); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.skipStep("tools"); err != nil {
+		t.Fatal(err)
+	}
+	check(open(), false, "pluxy/claude", 1)
+	save(false)
+	check(open(), true, "pluxy/gemini", 2)
 }
 
 func TestSetupSkip(t *testing.T) {

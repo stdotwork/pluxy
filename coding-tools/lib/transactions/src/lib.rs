@@ -271,12 +271,22 @@ fn kept(
 pub struct Transactions<'a> {
     vault: &'a dyn Vault,
     data: PathBuf,
+    migration_merge: Option<&'a dyn Merge>,
 }
 
 impl<'a> Transactions<'a> {
     pub fn new(vault: &'a dyn Vault, data: impl Into<PathBuf>) -> Transactions<'a> {
         let data: PathBuf = data.into().components().collect();
-        Transactions { vault, data }
+        Transactions {
+            vault,
+            data,
+            migration_merge: None,
+        }
+    }
+
+    pub fn with_migration_merge(mut self, merge: &'a dyn Merge) -> Self {
+        self.migration_merge = Some(merge);
+        self
     }
 
     fn data_folder(&self, make: bool) -> Result<Option<Dir>, Error> {
@@ -553,23 +563,7 @@ impl<'a> Transactions<'a> {
             };
             let mut targets = Vec::new();
             for (original, mode, c) in images {
-                let put = self
-                    .put_image("original", original.as_deref())
-                    .and_then(|o| Ok((o, self.put_image("applied", c.after.as_deref())?)));
-                let (o, a) = match put {
-                    Ok(p) => p,
-                    Err(e) => {
-                        self.sweep(&state);
-                        return Err(e);
-                    }
-                };
-                targets.push(record(
-                    &c.target.pin,
-                    o,
-                    mode.as_ref(),
-                    a,
-                    sha256_of(c.after.as_deref()),
-                ));
+                targets.push(self.store_target(&state, &c, original.as_deref(), mode.as_ref())?);
                 if changed {
                     changes.push(c);
                 } else {
@@ -597,6 +591,91 @@ impl<'a> Transactions<'a> {
             "applied"
         };
         Ok(json!({"outcome": outcome, "changed": changed}))
+    }
+
+    fn store_target(
+        &self,
+        state: &Value,
+        c: &Change,
+        original: Option<&[u8]>,
+        mode: Option<&Mode>,
+    ) -> Result<Value, Error> {
+        let put = || {
+            Ok(record(
+                &c.target.pin,
+                self.put_image("original", original)?,
+                mode,
+                self.put_image("applied", c.after.as_deref())?,
+                sha256_of(c.after.as_deref()),
+            ))
+        };
+        put().inspect_err(|_| self.sweep(state))
+    }
+
+    pub fn migrate(
+        &self,
+        old: &[Pin],
+        next: &Part<'_>,
+        written: &mut dyn FnMut(usize),
+    ) -> Result<Value, Error> {
+        let Part {
+            set,
+            pins,
+            image,
+            merge,
+        } = *next;
+        let state = self.load()?;
+        let rec = &state["sets"][set];
+        if !matches(rec, old) {
+            return Err(Error::invalid_request(format!(
+                "{set} is not applied to these targets"
+            )));
+        }
+        let mut combined = old.to_vec();
+        combined.extend(pins.iter().filter(|p| !old.contains(p)).cloned());
+        check_pins(&combined)?;
+        let mut retired = self.open(set, old)?;
+        self.prepare_undo(&state, rec, &mut retired, Some(merge))?;
+        let mut images = Vec::new();
+        for (i, mut c) in self.open(set, pins)?.into_iter().enumerate() {
+            let (original, mode) = match retired.iter().position(|r| r.target.pin == c.target.pin) {
+                Some(at) => {
+                    let shared = retired.remove(at);
+                    (shared.after, shared.after_mode)
+                }
+                None => self.without_kept_writes(&state, merge, i, &c)?,
+            };
+            c.after = image(i, &c.target.pin, original.as_deref())?;
+            images.push((original, mode, c));
+        }
+        let mut targets = Vec::new();
+        let mut changes = Vec::new();
+        for (original, mode, c) in images {
+            targets.push(self.store_target(&state, &c, original.as_deref(), mode.as_ref())?);
+            changes.push(c);
+        }
+        changes.extend(retired);
+        let mut record = json!({"targets": targets});
+        if self.vault.renewal() == Some(Renewal::Renew) {
+            let files: Vec<_> = targets
+                .iter()
+                .map(|t| json!({"before": t["original"], "mode": t["original_mode"]}))
+                .collect();
+            record["prior"] = json!({"record": null, "files": files});
+        }
+        let (changes, settled): (Vec<_>, Vec<_>) =
+            changes.into_iter().partition(|c| c.after != c.before);
+        let changed = self
+            .run(
+                "migrate",
+                set,
+                changes,
+                &settled,
+                &[(set, Some(record))],
+                written,
+            )
+            .map_err(|f| f.told(TRY_AGAIN))?;
+        Ok(json!({"outcome": "applied", "changed": changed}))
     }
 
     fn take_out(&self, parts: &[Part<'_>]) -> Result<(), Error> {
@@ -800,6 +879,31 @@ impl<'a> Transactions<'a> {
         Ok(leaves_writes(&self.load()?, set, pins))
     }
 
+    fn prepare_undo(
+        &self,
+        state: &Value,
+        rec: &Value,
+        changes: &mut [Change],
+        merge: Option<&dyn Merge>,
+    ) -> Result<(), Error> {
+        for (i, c) in changes.iter_mut().enumerate() {
+            let t = &rec["targets"][i];
+            let original = self.get(&t["original"])?;
+            c.after_mode = Mode::from_json(&t["original_mode"]);
+            c.after = match merge {
+                Some(m) => c.merged(
+                    m,
+                    i,
+                    original.as_deref(),
+                    self.get(&t["applied"])?.as_deref(),
+                    self.without_kept_writes(state, m, i, c)?.0.as_deref(),
+                )?,
+                None => original,
+            };
+        }
+        Ok(())
+    }
+
     fn undo(
         &self,
         op: &str,
@@ -818,21 +922,7 @@ impl<'a> Transactions<'a> {
             };
         }
         if !rec.is_null() && matches(&rec, pins) {
-            for (i, c) in changes.iter_mut().enumerate() {
-                let t = &rec["targets"][i];
-                let original = self.get(&t["original"])?;
-                c.after_mode = Mode::from_json(&t["original_mode"]);
-                c.after = match merge {
-                    Some(m) => c.merged(
-                        m,
-                        i,
-                        original.as_deref(),
-                        self.get(&t["applied"])?.as_deref(),
-                        self.without_kept_writes(&state, m, i, c)?.0.as_deref(),
-                    )?,
-                    None => original,
-                };
-            }
+            self.prepare_undo(&state, &rec, &mut changes, merge)?;
             return self
                 .run(op, set, changes, &[], &[(set, None)], written)
                 .map_err(|f| f.told(TRY_AGAIN));
@@ -921,7 +1011,8 @@ impl<'a> Transactions<'a> {
                 c.after.as_deref(),
                 c.after_mode.as_ref(),
                 match op {
-                    "apply" => WriteMode::OwnerOnly,
+                    "migrate" if c.after_mode.is_some() => WriteMode::Restore,
+                    "apply" | "migrate" => WriteMode::OwnerOnly,
                     "clear" | "restore" => WriteMode::Restore,
                     TAKE_OUT => WriteMode::TakeOut,
                     _ => WriteMode::Keep,
@@ -1022,6 +1113,36 @@ impl<'a> Transactions<'a> {
         Ok((intent, journal))
     }
 
+    fn undo_migration_edit(&self, intent: &Value, file: &Value, target: &Target) -> Option<()> {
+        if intent["op"] != "migrate" || file["intended"].is_null() {
+            return None;
+        }
+        let merge = self.migration_merge?;
+        let index = intent["record"]["targets"]
+            .as_array()?
+            .iter()
+            .position(|t| t["target"] == file["pin"]["target"])?;
+        target.check_place().ok()?;
+        let (id, now) = target.read_now().ok()?;
+        let before = self.get(&file["backup"]).ok()?;
+        let written = self.get(&file["intended"]).ok()?;
+        let merged = merge
+            .merge(index, before.as_deref(), written.as_deref(), now.as_deref())
+            .ok()?;
+        if merged != now {
+            target
+                .replace(
+                    Some(id),
+                    &sha256_of(now.as_deref()),
+                    merged.as_deref(),
+                    Mode::from_json(&file["mode"]).as_ref(),
+                    WriteMode::TakeOut,
+                )
+                .ok()?;
+        }
+        Some(())
+    }
+
     fn roll_back(
         &self,
         journal: &Value,
@@ -1042,6 +1163,9 @@ impl<'a> Transactions<'a> {
                     .read_now()
                     .is_ok_and(|(now, b)| now == *id && sha256_of(b.as_deref()) == after);
             if !ours {
+                if self.undo_migration_edit(intent, f, &c.target).is_some() {
+                    continue;
+                }
                 kept_at.push(c.target.pin.target.display().to_string());
                 if let Some(state) = state.as_mut() {
                     let k = kept(
@@ -1185,11 +1309,16 @@ impl<'a> Transactions<'a> {
                         continue;
                     };
                     let sha = json!(t.pin.sha256);
-                    if sha == f["before"] {
+                    let not_replaced = intent["op"] == "migrate" && pin.file_id == t.pin.file_id;
+                    if sha == f["before"] || not_replaced {
                         continue;
                     }
                     if sha != f["after"] {
-                        keep();
+                        if self.undo_migration_edit(intent, f, t).is_some() {
+                            restored.push(at);
+                        } else {
+                            keep();
+                        }
                         continue;
                     }
                     let before = match self.get(&f["backup"]) {

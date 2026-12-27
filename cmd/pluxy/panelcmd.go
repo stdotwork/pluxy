@@ -32,16 +32,23 @@ func init() {
 }
 
 var openInBrowser = func(getenv func(string) string, link string) error {
+	var cmd *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
-		return exec.Command("rundll32", "url.dll,FileProtocolHandler", link).Start()
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", link)
 	case "darwin":
-		return exec.Command("open", link).Start()
+		cmd = exec.Command("open", link)
+	default:
+		if getenv("DISPLAY") == "" && getenv("WAYLAND_DISPLAY") == "" {
+			return errors.New("no desktop here")
+		}
+		cmd = exec.Command("xdg-open", link)
 	}
-	if getenv("DISPLAY") == "" && getenv("WAYLAND_DISPLAY") == "" {
-		return errors.New("no desktop here")
+	if err := cmd.Start(); err != nil {
+		return err
 	}
-	return exec.Command("xdg-open", link).Start()
+	go cmd.Wait()
+	return nil
 }
 
 func runPanel(x *invocation) error {
