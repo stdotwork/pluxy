@@ -434,9 +434,21 @@ Served by `link.go`, `move.go` and `network.go`. How the link works is in
 | `POST /devices/{id}/providers` | On a home: ask a connected device to install the providers it lacks now. 202 with the device; `providers` in `GET /devices` says how it gets on |
 | `GET /devices/traffic` | What this core and each device sent in the last 24 hours, by tool, account and provider, hour by hour, and the requests running on each now |
 | `GET`, `POST`, `DELETE /link`; `DELETE /link/requests/{match}`; `GET /link/homes` | On a device: its link, one waiting link request by its match phrase, and homes the network shows |
+| `DELETE /link/switch/{revision}` | Unlink only the disconnected home shown by `GET /link`. Use its `switch_revision` after the user confirms a switch. A replacement link or a reconnect returns 409 `conflict`. Offer the switch only when the revision is present and `POST /link` with a join code returns 409 `conflict` with top-level `reason` set to `already_linked`. The new home checks the code only when you retry it after unlinking. Never fall back to `DELETE /link` for a switch. |
 | `POST /link/providers` | On a device: install the providers its home's accounts need and it lacks. `providers` in the answer and in `GET /link` lists them with their state; one in state `needs_ok` carries a `gate` with what to show a person, and installs once `allow` in the body, `[{"id", "sha256"}]`, repeats the `gate`'s checksum. 202; 409 when that is not the package it last showed |
 | `GET /link/computers` | On a device: its home and your home's other devices, with the last 24 hours' requests by tool and provider and the requests running now, but no account, key or model. `why` is `away` (the last list), `limited` (your home gives this device only chosen accounts, and says nothing) or `older_home` |
 | `POST /home/move` | On your home: `{"join": "pxj_...", "check": false}` moves your home to the core that made the join code. This core links to it first, then hands over its sign-ins and lets go of its devices, so a move that fails changes nothing. `check` only looks: `sign_ins_travel` is false when the two reach each other only without encryption |
 | `POST /home/take-over` | Restore your old home's sign-ins. `home_told` means the old home acknowledged the pause. `renewal_pause` here and in `GET /devices` explains when sign-ins are waiting for confirmation |
 | `POST /home/keep` | Confirm this is the only home that should renew the paused sign-ins. Returns 409 when there is no paused home to keep |
 | `GET /network`; `POST`, `DELETE /network/{method}/share` | How other computers reach core, and sharing it over Tailscale |
+
+On a linked device, `GET /link` reports two optional fields independently of `connection`.
+Treat a missing field as unknown, including on older cores.
+
+- `usage_pending` counts usage records held on this device awaiting home confirmation, including
+  records in flight. Zero means none are pending here. Confirmation does not guarantee a complete
+  history at home.
+- `routing_sync.state` is `unknown`, `applying`, `applied`, `rejected`, `incompatible` (unsupported
+  format) or `failed` (could not apply). The optional `routing_sync.last_applied_at` records the
+  last time this device successfully applied home routing on this link since startup. It excludes
+  settings restored from disk and can remain present after a later failure.

@@ -39,11 +39,12 @@ export function startedRequest(event: CoreEvent): ActiveRequest | undefined {
 
 function inWindow(e: UsageEvent, f: UsageFilters): boolean {
   const at = new Date(e.timestamp);
+  const utc = f.zone === "UTC";
   return (
     (!f.since || at.getTime() >= Date.parse(f.since)) &&
     (!f.until || at.getTime() < Date.parse(f.until)) &&
-    (!f.weekday || at.getDay() === Number(f.weekday)) &&
-    (!f.hour || at.getHours() === Number(f.hour))
+    (!f.weekday || (utc ? at.getUTCDay() : at.getDay()) === Number(f.weekday)) &&
+    (!f.hour || (utc ? at.getUTCHours() : at.getHours()) === Number(f.hour))
   );
 }
 

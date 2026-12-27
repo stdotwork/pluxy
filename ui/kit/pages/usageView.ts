@@ -72,6 +72,7 @@ const daysBack = (at: Date, days: number) => {
 };
 
 export interface UsageSpan {
+  asOf: Date;
   unit: "hour" | "day";
   since: Date;
   until?: Date;
@@ -85,27 +86,44 @@ export function spanOf(view: Pick<UsageView, "range" | "day">, now = new Date())
     const day = (view.day && dayFrom(view.day, now)) || midnight(now);
     const today = dayValue(day) === dayValue(now);
     const [since, until] = [ceilHour(day), ceilHour(midnight(day, 1))];
+    const previous = ceilHour(midnight(day, -1));
+    const cutoff = today ? nearHour(daysBack(now, 1)) : since;
     const starts: Date[] = [];
     for (let at = since.getTime(); at < until.getTime(); at += HOUR_MS) starts.push(new Date(at));
     return {
+      asOf: now,
       unit: "hour",
       since,
       until: today ? undefined : until,
       starts,
       back: 1,
-      before: { since: ceilHour(midnight(day, -1)), until: today ? nearHour(daysBack(now, 1)) : since },
+      before: { since: previous, until: new Date(Math.max(previous.getTime(), cutoff.getTime())) },
     };
   }
   const days = DAYS[view.range];
   const back = COMPARED_BACK[view.range];
   const first = midnight(now, 1 - days);
   return {
+    asOf: now,
     unit: "day",
     since: ceilHour(first),
     starts: Array.from({ length: days }, (_, i) => midnight(first, i)),
     back,
     before: { since: ceilHour(midnight(first, -back)), until: nearHour(daysBack(now, back)) },
   };
+}
+
+export function shiftedStarts(span: UsageSpan, compared = false): Date[] {
+  const times = new Map<number, Date>();
+  const days = span.unit === "hour" ? 1 : span.starts.length;
+  for (const first of compared ? [span.since, span.before.since] : [span.since]) {
+    for (let i = 0; i <= days; i++) {
+      const at = ceilHour(midnight(first, i));
+      times.set(at.getHours() * 60 + at.getMinutes(), at);
+    }
+  }
+  const starts = [...times.values()];
+  return starts.some((at) => at.getMinutes()) ? starts : [];
 }
 
 export function queriesOf(view: UsageView, span: UsageSpan): { now: string; before: string } {
@@ -152,7 +170,7 @@ export function columnFilters(view: UsageView, span: UsageSpan, column: number):
     span.unit === "hour"
       ? new Date(start.getTime() + HOUR_MS)
       : (span.starts[column + 1] ?? midnight(start, 1));
-  return { ...spanFilters(view, span), since: iso(start), until: iso(end) };
+  return { ...spanFilters(view, span), since: iso(ceilHour(start)), until: iso(ceilHour(end)) };
 }
 
 const OF_BUCKET: Record<Measure, (b: Omit<UsageBucket, "start">) => number> = {

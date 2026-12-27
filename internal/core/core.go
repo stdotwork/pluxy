@@ -71,6 +71,7 @@ type Revision = management.Revision
 
 type snapshot struct {
 	server.Generation
+	routingRevision   link.RoutingRevision
 	revision          uint64
 	hash              string
 	fileTLS           server.TLSFiles
@@ -111,7 +112,7 @@ type Core struct {
 	home           *link.Home
 	lender         *lender
 	shared         *server.SharedKeys
-	overlay        atomic.Pointer[json.RawMessage]
+	overlay        atomic.Pointer[homeOverlay]
 	homeApply      chan struct{}
 	lentProviders  *lentProviders
 	homeBound      *homeBound
@@ -641,6 +642,9 @@ func (c *Core) activate(p proposal) (err error) {
 		return err
 	}
 	c.publish(next, prev, hash, p.why)
+	if prev != nil && next.routingRevision != 0 && next.routingRevision != prev.routingRevision {
+		c.node.RoutingResult(next.routingRevision, true)
+	}
 	c.recordConfig(p.content, next, prev, hash, p.who, p.why)
 	c.keepLastGood(p.content)
 	c.catchUpSettings(next)
@@ -717,7 +721,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 	}
 	cfg.UseSharedKeys(c.shared)
 	cfg.UseKeyFacts(server.KeyFacts{ID: c.keyID, Tools: c.toolsOfKey})
-	c.overlayHome(cfg)
+	routingRevision := c.overlayHome(cfg)
 	if prev != nil {
 		cfg.NoteClientKeysMatchingHashedManagementKey()
 	}
@@ -729,7 +733,7 @@ func (c *Core) prepare(rev uint64, hash string, b []byte, prev *snapshot, pkgs p
 	}
 	c.keepTLS(cfg, prev)
 
-	next := &snapshot{revision: rev, hash: hash, fileTLS: fileTLS, fileListen: fileListen, pagesFollowListen: pagesFollow, exts: map[string]*host.Managed{}, loaded: map[string]string{}, pkgs: pkgs, failed: map[string]string{}}
+	next := &snapshot{revision: rev, hash: hash, routingRevision: routingRevision, fileTLS: fileTLS, fileListen: fileListen, pagesFollowListen: pagesFollow, exts: map[string]*host.Managed{}, loaded: map[string]string{}, pkgs: pkgs, failed: map[string]string{}}
 	want := map[string]extensionSpec{}
 	if cfg.Extension.Manifest != "" {
 		m, err := host.LoadManifest(cfg.Extension.Manifest)

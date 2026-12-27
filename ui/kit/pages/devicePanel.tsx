@@ -22,7 +22,7 @@ import {
   toolsOf,
 } from "./computers";
 import { Panel, Section } from "./detailPane";
-import { AccountChoice, AccountName, accessTitle } from "./deviceAccess";
+import { AccountChoice, AccountName } from "./deviceAccess";
 import { DeviceHealth } from "./deviceHealth";
 import { MissingProviders } from "./deviceProviders";
 import { type LentRow, recipientSummary } from "./devices.helpers";
@@ -64,6 +64,10 @@ const t = strings("devicePanel", {
   about: "About",
   toolKeys: "Tool keys from home · {keys}",
   noKeys: "No tool keys from home.",
+  selected: "Accounts selected at home",
+  saved: "Saved here",
+  all: "Includes future accounts this home lends.",
+  chosen: "New accounts stay off until you tick them.",
   group: "In {group}. Changing accounts here takes this computer out of the group.",
   system: "System",
   version: "pluxy",
@@ -74,15 +78,14 @@ const t = strings("devicePanel", {
   joinedCode: "Join code {id}",
   joinedWords: "The words {match}",
   offline:
-    "This computer can keep using its sign-ins until they expire. Usage may be incomplete until it reconnects. Run this command on it to check the link.",
-  noAccounts: "It gets no accounts from this home. Tick some below, or give it all of them.",
+    "Existing sign-ins may work until they expire. Usage may be incomplete. Run this command on it to check the link.",
+  noAccounts: "No accounts selected. Tick some below, or choose All accounts.",
   old: "This computer runs an older pluxy than your home. Update pluxy on it to get the same fixes there.",
   unlink: "Unlink",
   unlinkQuestion: "Unlink {name}? It stops using this pluxy's accounts at once.",
   homeAbout:
     "This pluxy keeps the sign-ins and lends them to your other computers. They send their requests straight to the providers, so they do not wait for this one.",
-  homeOff:
-    "If this home is off, the others go on with the sign-ins they already have. A sign-in that runs out then waits until your home is back.",
+  homeOff: "While this home is offline, existing sign-ins may work until they expire.",
   alone: "Your tools on this computer send their requests through this pluxy.",
   openAccounts: "Open Accounts",
   usedBy: "Used by",
@@ -318,14 +321,25 @@ function Access(props: { device: Device; name: string; rows: readonly LentRow[];
   const { api } = useKit();
   const { device: d } = props;
   const privacy = usePrivacy();
-  const { error, busy, act } = useAct(props.reload);
+  const { error, busy, act, status } = useAct(props.reload);
   const [keys, setKeys] = useState<LentKey[]>([]);
   const set = async (accounts: string[] | null) => {
     const done = await act<DeviceLimited>(() => api.limitDevice(d.id, accounts));
     if (done) setKeys(done.keys ?? []);
   };
   return (
-    <Section title={accessTitle()}>
+    <Section
+      title={t("selected")}
+      end={
+        !busy &&
+        status >= 200 &&
+        status < 300 && (
+          <span class="dpane-quiet" role="status">
+            {t("saved")}
+          </span>
+        )
+      }
+    >
       {d.client_key_ids && (
         <p class="dpane-quiet">
           {d.client_key_ids.length
@@ -336,6 +350,7 @@ function Access(props: { device: Device; name: string; rows: readonly LentRow[];
       {d.group && <p class="dpane-quiet">{t("group", { group: privacy.id(d.group) })}</p>}
       <AccountChoice
         rows={props.rows}
+        about={{ all: t("all"), chosen: t("chosen") }}
         limit={d.limited_to}
         busy={busy}
         onChange={(accounts) => void set(accounts)}

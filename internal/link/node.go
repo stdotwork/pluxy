@@ -32,10 +32,11 @@ import (
 )
 
 var (
-	ErrLinked    = errors.New("this pluxy is already linked to a home: pluxy link <address> tells it your home's new address; to link to another home, run pluxy unlink first")
-	ErrWaiting   = errors.New("this pluxy is already waiting for a home to approve it; pluxy unlink cancels that")
-	ErrAsking    = errors.New("this pluxy is asking a home to link right now, and that cannot be cancelled: wait until your home answers or pluxy stops waiting for it; pluxy link status shows the result")
-	ErrNotLinked = errors.New("this pluxy is not linked to a home")
+	ErrLinked      = errors.New("this pluxy is already linked to a home: pluxy link <address> tells it your home's new address; to link to another home, run pluxy unlink first")
+	ErrWaiting     = errors.New("this pluxy is already waiting for a home to approve it; pluxy unlink cancels that")
+	ErrAsking      = errors.New("this pluxy is asking a home to link right now, and that cannot be cancelled: wait until your home answers or pluxy stops waiting for it; pluxy link status shows the result")
+	ErrNotLinked   = errors.New("this pluxy is not linked to a home")
+	ErrLinkChanged = errors.New("the connection to your home changed. Check it before switching homes")
 
 	errAskerLeft = errors.New("the page or command that started it closed before your home answered: link again, with the same join code if you used one")
 )
@@ -122,6 +123,7 @@ type Node struct {
 
 	mu             sync.Mutex
 	link           *homeLink
+	switchRevision string
 	attempt        *attempt
 	failed         *management.LinkAttempt
 	connection     string
@@ -131,7 +133,7 @@ type Node struct {
 	homeVer        string
 	homeLimits     bool
 	clockAhead     time.Duration
-	clockCompared  bool
+	usageAhead     atomic.Int64
 	ended          *management.LinkEnded
 	cancelConn     context.CancelFunc
 	onHome         func(home string)
@@ -158,6 +160,7 @@ type Node struct {
 	encrypts       func(ctx context.Context, addr netip.Addr) bool
 	keys           keptCopy[HomeKeys]
 	settings       keptCopy[HomeSettings]
+	routing        routingSync
 	usage          *outbox
 }
 
@@ -315,7 +318,7 @@ func (n *Node) Nudge() {
 func (n *Node) Woke() {
 	n.woke.Store(true)
 	n.mu.Lock()
-	n.clockCompared = false
+	n.usageAhead.Store(0)
 	n.mu.Unlock()
 	n.Nudge()
 	n.LeasesAgain()
@@ -334,12 +337,7 @@ func (n *Node) ClockAheadOfHome() time.Duration {
 }
 
 func (n *Node) AtHome(t time.Time) time.Time {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if !n.clockCompared {
-		return t
-	}
-	return t.Add(-n.clockAhead)
+	return t.Add(-time.Duration(n.usageAhead.Load()))
 }
 
 func (n *Node) tookLeases(l *homeLink, m leasesMessage) {
@@ -353,7 +351,8 @@ func (n *Node) tookLeases(l *homeLink, m leasesMessage) {
 		return
 	}
 	f, was := n.onLeases, n.clockAhead
-	n.clockAhead, n.clockCompared = ahead, true
+	n.clockAhead = ahead
+	n.usageAhead.Store(int64(ahead))
 	n.mu.Unlock()
 	if ahead != was && ahead != 0 {
 		log.Printf("link: this computer's clock and its home's differ by %s, so the times your home sends are read by your home's clock. Set both clocks right", ahead.Abs())
@@ -413,18 +412,28 @@ func (n *Node) CanLink() error {
 	return nil
 }
 
+func (n *Node) switchRevisionLocked() string {
+	if n.link == nil || n.cancelConn == nil || n.online != nil || n.connection == management.ConnectionOnline {
+		return ""
+	}
+	return n.switchRevision
+}
+
 func (n *Node) Status() management.LinkStatus {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	s := management.LinkStatus{State: management.LinkNone, CoreID: n.self.CoreID, Name: n.self.Name, OS: n.self.OS, Ended: n.ended}
 	switch {
 	case n.link != nil:
+		s.RoutingSync = n.routing.status()
 		s.Name = cmpOr(n.link.Name, s.Name)
 		at, since := n.link.LinkedAt, second(n.since)
 		s.State, s.LinkedAt, s.Match = management.LinkLinked, &at, n.link.Match
 		s.Home = &management.LinkHome{CoreID: n.link.HomeID, Name: n.link.HomeName, Address: n.link.Address, Version: n.homeVer}
 		s.Connection, s.Since, s.LastError = n.connection, &since, n.lastErr
 		s.Addresses = n.addressViews(n.link)
+		s.UsagePending = n.usage.pending()
+		s.SwitchRevision = n.switchRevisionLocked()
 		if n.onUpdate != nil {
 			u := n.updateView()
 			s.Update = &u
@@ -682,8 +691,24 @@ func (n *Node) withdraw(ctx context.Context, a *attempt) (r management.UnlinkRep
 var unlinkTellWait = 5 * time.Second
 
 func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
+	return n.unlink(ctx, nil)
+}
+
+func (n *Node) UnlinkForSwitch(ctx context.Context, revision string) (management.UnlinkReply, error) {
+	return n.unlink(ctx, &revision)
+}
+
+func (n *Node) unlink(ctx context.Context, revision *string) (management.UnlinkReply, error) {
 	n.mu.Lock()
+	if revision != nil && (*revision == "" || *revision != n.switchRevisionLocked()) {
+		n.mu.Unlock()
+		return management.UnlinkReply{}, ErrLinkChanged
+	}
 	a, l := n.attempt, n.link
+	if l != nil && n.cancelConn != nil {
+		n.cancelConn()
+		n.cancelConn = nil
+	}
 	asking := a != nil && a.id == ""
 	n.mu.Unlock()
 	tell, cancel := context.WithTimeout(ctx, unlinkTellWait)
@@ -698,16 +723,17 @@ func (n *Node) Unlink(ctx context.Context) (management.UnlinkReply, error) {
 		}
 		return r, nil
 	case l != nil:
-		n.mu.Lock()
-		if n.link == l && n.cancelConn != nil {
-			n.cancelConn()
-			n.cancelConn = nil
-		}
-		n.mu.Unlock()
 		err := n.leave(tell, l)
 		var he *HomeError
 		told := err == nil || errors.As(err, &he) && he.Code == "unauthorized"
-		if err := n.drop(l, management.LinkEnded{Why: management.EndedUnlinked, Message: "unlinked here"}); err != nil {
+		n.mu.Lock()
+		if revision != nil && n.link != l {
+			n.mu.Unlock()
+			return management.UnlinkReply{}, ErrLinkChanged
+		}
+		err = n.dropLocked(l, management.LinkEnded{Why: management.EndedUnlinked, Message: "unlinked here"})
+		n.mu.Unlock()
+		if err != nil {
 			return management.UnlinkReply{}, err
 		}
 		s := n.Status()
@@ -730,12 +756,15 @@ func (n *Node) leave(ctx context.Context, l *homeLink) error {
 
 func (n *Node) drop(l *homeLink, ended management.LinkEnded) error {
 	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.dropLocked(l, ended)
+}
+
+func (n *Node) dropLocked(l *homeLink, ended management.LinkEnded) error {
 	if n.link != l {
-		n.mu.Unlock()
 		return nil
 	}
 	if err := n.file.Remove(); err != nil {
-		n.mu.Unlock()
 		return err
 	}
 	if n.cancelConn != nil {
@@ -743,12 +772,14 @@ func (n *Node) drop(l *homeLink, ended management.LinkEnded) error {
 		n.cancelConn = nil
 	}
 	n.link, n.connection, n.lastErr, n.homeVer, n.trouble = nil, "", "", "", nil
-	n.clockAhead, n.clockCompared = 0, false
+	n.clockAhead = 0
+	n.usageAhead.Store(0)
 	n.online = nil
 	n.finishComputers()
 	n.computers = computersAnswer{}
 	n.keys.drop()
 	n.settings.drop()
+	n.routing = routingSync{latest: n.routing.latest, settled: n.routing.latest}
 	n.usage.leave()
 	home := management.LinkHome{CoreID: l.HomeID, Name: l.HomeName, Address: l.Address}
 	ended.At, ended.Home = second(n.now()), &home
@@ -758,7 +789,6 @@ func (n *Node) drop(l *homeLink, ended management.LinkEnded) error {
 	}
 	n.changed()
 	log.Printf("link: unlinked from %s: %s", l.HomeName, ended.Message)
-	n.mu.Unlock()
 	return nil
 }
 
@@ -781,6 +811,7 @@ func (n *Node) setEnded(e *management.LinkEnded) {
 func (n *Node) connect() {
 	ctx, cancel := context.WithCancel(n.ctx)
 	n.cancelConn = cancel
+	n.switchRevision = randomText(16)
 	n.connection, n.since, n.lastErr = management.ConnectionConnecting, n.now(), ""
 	l := n.link
 	n.wg.Add(1)
@@ -805,6 +836,9 @@ func (n *Node) setConnection(l *homeLink, state, lastErr string) {
 	was, wasErr := n.connection, n.lastErr
 	if (n.connection == management.ConnectionOnline) != (state == management.ConnectionOnline) {
 		n.since = n.now()
+		if state == management.ConnectionOnline {
+			n.switchRevision = randomText(16)
+		}
 	}
 	n.connection = state
 	if lastErr != "" || state == management.ConnectionOnline {
@@ -1049,12 +1083,7 @@ func (n *Node) fromHome(p *peer, l *homeLink) handlers {
 			return nil
 		}),
 		msgSettings: func(_ context.Context, raw json.RawMessage) error {
-			var m settingsMessage
-			if err := json.Unmarshal(raw, &m); err != nil || m.Format != SettingsFormat {
-				log.Printf("error: link: your home's settings message cannot be read (format %d, this pluxy reads %d), so the settings it applies stay as they were: %v", m.Format, SettingsFormat, err)
-				return nil
-			}
-			n.keep(l, func() { n.settings.set(l.HomeID, m.HomeSettings) })
+			n.receiveSettings(l, raw)
 			return nil
 		},
 		msgSpendAnswer: on(func(_ context.Context, m spendAnswer) error { n.spendAnswer(p, m); return nil }),

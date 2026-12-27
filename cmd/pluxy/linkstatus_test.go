@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLinkStatusListsTheAddressesOfAHomeWithSeveral(t *testing.T) {
@@ -36,6 +37,50 @@ func TestLinkStatusSaysWhatToDoWhenTheHomeIsAway(t *testing.T) {
 	srv, _ := fakeConfigCore(t, map[string]string{"GET /link": `{"state":"linked","name":"laptop","home":{"name":"server","address":"http://192.168.1.20:7589"},"connection":"offline","last_error":"refused"}`})
 	if out, _, _ := runLogs(srv, false, "link", "status"); !strings.Contains(out, "pluxy link <address>") {
 		t.Errorf("link status of a device offline does not say how to give the home's new address:\n%s", out)
+	}
+}
+
+func TestLinkStatusSeparatesHomeContactFromLocalUsageAndRouting(t *testing.T) {
+	const linked = `{"state":"linked","name":"laptop","home":{"name":"server","address":"http://127.0.0.1:7589"},`
+	for _, tc := range []struct {
+		name, connection, fields, usage, routing string
+	}{
+		{"offline", "offline", `,"usage_pending":2,"routing_sync":{"state":"applied","last_applied_at":"2026-12-24T14:02:08Z"}`, "2 records awaiting home confirmation", "applied here"},
+		{"new failure", "online", `,"usage_pending":1,"routing_sync":{"state":"failed","last_applied_at":"2026-12-24T14:02:08Z"}`, "1 record awaiting home confirmation", "failed to apply here"},
+		{"empty", "online", `,"usage_pending":0,"routing_sync":{"state":"applying"}`, "0 records awaiting home confirmation", "applying here"},
+		{"unreadable", "online", `,"routing_sync":{"state":"rejected"}`, "pending count unknown", "rejected here"},
+		{"format", "online", `,"routing_sync":{"state":"incompatible"}`, "pending count unknown", "unsupported format"},
+		{"no application yet", "connecting", `,"usage_pending":20000,"routing_sync":{"state":"unknown"}`, "20000 records awaiting home confirmation", "unknown"},
+		{"future", "online", `,"routing_sync":{"state":"private-value"}`, "pending count unknown", "unknown"},
+		{"older core", "online", "", "pending count unknown", "unknown"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reply := linked + `"connection":"` + tc.connection + `"` + tc.fields + "}"
+			srv, _ := fakeConfigCore(t, map[string]string{"GET /link": reply})
+			for _, terminal := range []bool{false, true} {
+				sep := ": "
+				if terminal {
+					onTerminal(t, 60)
+					sep = " "
+				}
+				out, errOut, code := runLogs(srv, terminal, "link", "status")
+				if code != 0 || errOut != "" || strings.Contains(out, "private-value") {
+					t.Fatalf("terminal=%t: %d %q %q", terminal, code, out, errOut)
+				}
+				said := strings.Join(strings.Fields(strings.ToLower(out)), " ")
+				mustContain(t, "link status", said, tc.connection, "usage here"+sep+tc.usage, "home routing"+sep+tc.routing)
+				if strings.Contains(said, "last applied here") != strings.Contains(tc.fields, "last_applied_at") {
+					t.Errorf("wrong application history: %s", out)
+				}
+				if strings.Contains(tc.fields, "last_applied_at") && !terminal {
+					at := time.Date(2026, 12, 24, 14, 2, 8, 0, time.UTC).Local()
+					mustContain(t, "link status", out, "last applied here: "+at.Format(time.DateTime))
+				}
+			}
+			if out, errOut, code := runLogs(srv, false, "link", "status", "--json"); code != 0 || errOut != "" || out != reply+"\n" {
+				t.Errorf("link status --json changed the response: %d %q %q", code, out, errOut)
+			}
+		})
 	}
 }
 

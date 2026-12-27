@@ -1191,3 +1191,90 @@ func TestAHomeListsADeviceBehindAProxyOnThisMachineAtTheProxysAddressNotTheOneIt
 		})
 	}
 }
+
+func TestASwitchCannotUnlinkTheSameHomeLinkedAgainInTheSameSecond(t *testing.T) {
+	var allow atomic.Bool
+	p := newPairBehind(t, func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == connectPath && !allow.Load() {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	})
+	now := time.Now()
+	p.node.now = func() time.Time { return now }
+	join := func() management.LinkStatus {
+		t.Helper()
+		if _, err := p.node.Link(t.Context(), madeCode(t, p, 1).Join, ""); err != nil {
+			t.Fatal(err)
+		}
+		eventually(t, "offline", func() bool { return p.node.Status().Connection == management.ConnectionOffline })
+		return p.node.Status()
+	}
+	first := join()
+	if _, err := p.node.Unlink(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	second := join()
+	if !first.LinkedAt.Equal(*second.LinkedAt) || first.SwitchRevision == "" || second.SwitchRevision == "" || first.SwitchRevision == second.SwitchRevision {
+		t.Fatal("two links in one second must have distinct revisions")
+	}
+	if _, err := p.node.UnlinkForSwitch(t.Context(), first.SwitchRevision); !errors.Is(err, ErrLinkChanged) {
+		t.Fatalf("a switch for the previous link returned %v", err)
+	}
+	allow.Store(true)
+	p.node.Nudge()
+	eventually(t, "reconnected", func() bool { return online(p.node) })
+	if _, err := p.node.UnlinkForSwitch(t.Context(), second.SwitchRevision); !errors.Is(err, ErrLinkChanged) || !online(p.node) {
+		t.Fatalf("a switch after reconnecting returned %v", err)
+	}
+}
+
+func TestASwitchCannotContinueIfTheLinkChangesWhileTellingTheHome(t *testing.T) {
+	started, release := make(chan struct{}), make(chan struct{})
+	resume := sync.OnceFunc(func() { close(release) })
+	var first atomic.Bool
+	p := newPairBehind(t, func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == connectPath {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			if r.Method == http.MethodDelete && first.CompareAndSwap(false, true) {
+				close(started)
+				<-release
+			}
+			next.ServeHTTP(w, r)
+		})
+	})
+	t.Cleanup(resume)
+	join := func() string {
+		t.Helper()
+		s, err := p.node.Link(t.Context(), madeCode(t, p, 1).Join, "")
+		if err != nil || s.SwitchRevision == "" {
+			t.Fatalf("join for switch: %v", err)
+		}
+		return s.SwitchRevision
+	}
+	old := join()
+	done := make(chan error, 1)
+	go func() {
+		_, err := p.node.UnlinkForSwitch(t.Context(), old)
+		done <- err
+	}()
+	select {
+	case <-started:
+	case err := <-done:
+		t.Fatalf("switch ended before telling the home: %v", err)
+	}
+	if _, err := p.node.Unlink(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	current := join()
+	resume()
+	if err := <-done; !errors.Is(err, ErrLinkChanged) || p.node.Status().SwitchRevision != current || len(list(t, p.home).Devices) != 1 {
+		t.Fatalf("the stale switch returned %v, want a conflict and the new link kept", err)
+	}
+}

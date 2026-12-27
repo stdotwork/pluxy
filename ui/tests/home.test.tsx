@@ -792,7 +792,7 @@ describe("the page", () => {
     expect(reported("d1")).toContain("5 requests");
     expect(reported("studio")).toContain("2 requests");
     expect(row("d2")).toContain("Offline");
-    expect(page.text()).toContain("Offline computers report when they reconnect.");
+    expect(page.text()).toContain("Usage may be incomplete. Check the offline computers.");
     expect(reported("d2")).toContain("1 request");
     expect(page.calls.filter((c) => c === "GET /devices/traffic")).toHaveLength(1);
     expect(page.calls).not.toContain("GET /link/computers");
@@ -845,6 +845,7 @@ describe("the page", () => {
     const page = await mount([good], { link: () => reply });
     const home = () => all(page.root, "a").find((a) => attr(a, "href") === "#/devices/home")?.textContent;
     expect(page.text()).toContain("Viewing Laptop");
+    expect(page.text()).toContain("2 accounts ready here");
     expect(home()).toContain("Studio");
     expect(home()).toContain("Online");
     reply = hiccup;
@@ -854,7 +855,18 @@ describe("the page", () => {
     reply = ok({ ...linked, connection: "offline" });
     await page.emit({ type: "link.changed", data: {} });
     expect(home()).toContain("Unreachable");
+    expect(home()).toContain("Retrying");
+    expect(page.text()).toContain("Requests go straight to providers.");
+    expect(home()).toContain("Existing sign-ins may work until they expire.");
     expect(home()).toContain("Check connection");
+    reply = ok({ ...linked, connection: "connecting" });
+    await page.emit({ type: "link.changed", data: {} });
+    expect(home()).toContain("Connecting");
+    expect(home()).not.toContain("Unreachable");
+    reply = ok({ ...linked, connection: "online" });
+    await page.emit({ type: "link.changed", data: {} });
+    expect(home()).toContain("Online");
+    expect(home()).not.toContain("expire");
     expect(page.calls).not.toContain("GET /link/computers");
   });
 

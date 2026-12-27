@@ -23,6 +23,13 @@ const t = strings("usage.breakdown", {
   title: "All of them",
   change: "Change",
   share: "Share",
+  failureShare: "Share of failures",
+  failedRate: "Failed · Rate",
+  failures: "Failed requests for {name} · {failed}",
+  rate: {
+    one: "{failed} of 1 recorded request ({percent})",
+    other: "{failed} of {total} recorded requests ({percent})",
+  },
   time: "Avg time",
   noPrice: "No price",
   showAll: "Show all {count}",
@@ -67,8 +74,53 @@ export function remainderOf(u: UsageSummary, groups: readonly UsageGroup[]): Usa
 
 const percentOf = (part: number, total: number) => {
   const percent = (part / Math.max(total, 1e-9)) * 100;
-  return percent > 0 && percent < 0.5 ? "<1%" : `${Math.round(percent)}%`;
+  if (!Number.isFinite(percent)) return "—";
+  if (percent > 0 && percent < 1) return "<1%";
+  if (percent > 99 && percent < 100) return ">99%";
+  return `${Math.round(percent)}%`;
 };
+
+const complete = (g: Pick<UsageGroup, "total_requests" | "success_count" | "failure_count">) =>
+  g.success_count >= 0 && g.failure_count >= 0 && g.success_count + g.failure_count === g.total_requests;
+
+function Failures({
+  group,
+  name,
+  href,
+  rates,
+}: {
+  group: UsageGroup;
+  name: string;
+  href?: string;
+  rates: boolean;
+}) {
+  const { failure_count: failed, total_requests: total } = group;
+  const count = failed?.toLocaleString() ?? "—";
+  if (!href || !(failed > 0))
+    return (
+      <>
+        {count}
+        {rates && <span class="usage-rate" />}
+      </>
+    );
+  const percent = rates ? percentOf(failed, total) : undefined;
+  const label = t("failures", {
+    name,
+    failed: percent
+      ? t("rate", { count: total, failed: count, total: total.toLocaleString(), percent })
+      : count,
+  });
+  return (
+    <a class="usage-failures" href={href} aria-label={label} title={label}>
+      <span>{count}</span>
+      {percent && (
+        <span class="usage-rate" style={{ "--rate": `${(failed / total) * 100}%` }}>
+          {percent}
+        </span>
+      )}
+    </a>
+  );
+}
 
 function PerUse({ group }: { group: UsageGroup }) {
   const paid = group.cost_usd ?? 0;
@@ -95,19 +147,26 @@ export function UsageBreakdown(props: {
   const { by, picks } = read.view;
   const [all, setAll] = useState(false);
   const u = read.now;
-  const groups = groupsOf(u, by)
-    .filter((g) => g.total_requests > 0)
-    .sort((a, b) => amountOf(b, measure) - amountOf(a, measure) || b.total_requests - a.total_requests);
+  const groups = groupsOf(u, by).filter((g) => g.total_requests > 0);
   const rest = by === "model" ? undefined : remainderOf(u, groups);
-  const rows = [
-    ...(all ? groups : groups.slice(0, TOP)),
-    ...(rest && (all || groups.length <= TOP) ? [rest] : []),
-  ];
+  if (rest) groups.push(rest);
+  groups.sort((a, b) => amountOf(b, measure) - amountOf(a, measure) || b.total_requests - a.total_requests);
+  const rows = all ? groups : groups.slice(0, TOP);
+  const idOf = (g: UsageGroup) => g.name || (by === "device" ? props.here : undefined);
+  const rates =
+    !u.dropped &&
+    !u.write_errors &&
+    complete(u) &&
+    groups.every(complete) &&
+    rows.some((g) => g.failure_count > 0 && idOf(g));
+  const failed = rates ? t("failedRate") : measureName("failed");
+  const share = t(measure === "failed" ? "failureShare" : "share");
+  const filters = spanFilters(read.view, read.span);
   const whole = amountOf(u, measure);
   const then = new Map((read.before ? groupsOf(read.before, by) : []).map((g) => [g.name, g]));
   const heads = [
     { name: measureName("requests"), measure: "requests" },
-    { name: measureName("failed"), measure: "failed" },
+    { name: failed, measure: "failed" },
     { name: measureName("tokens"), measure: "tokens" },
     { name: measureName("perUse"), measure: "perUse" },
     { name: measureName("inPlan"), measure: "inPlan" },
@@ -121,7 +180,7 @@ export function UsageBreakdown(props: {
               <tr>
                 <th scope="col">{kindName(by)}</th>
                 <th scope="col" class="usage-bar-col">
-                  {t("share")}
+                  {share}
                 </th>
                 {compared && (
                   <th scope="col" class="num">
@@ -148,10 +207,14 @@ export function UsageBreakdown(props: {
                 const name = g.name ? nameOf(by, g.name, g.label) : restName(by);
                 const value = amountOf(g, measure);
                 const was = then.get(g.name);
-                const id = g.name || (by === "device" ? props.here : undefined);
-                const href = requestsHref({ ...spanFilters(read.view, read.span), [by]: id });
+                const id = idOf(g);
+                const row = { ...filters, [by]: id };
                 return (
-                  <tr key={g.name} data-rest={g.name === "" ? "" : undefined}>
+                  <tr
+                    key={g.name}
+                    data-rest={g.name === "" ? "" : undefined}
+                    data-large={g.total_requests >= 1_000_000 ? "" : undefined}
+                  >
                     <th scope="row">
                       <span class="usage-name">
                         <KindMark
@@ -172,10 +235,10 @@ export function UsageBreakdown(props: {
                             {name}
                           </button>
                         )}
-                        {id && (
+                        {id && measure !== "failed" && (
                           <a
                             class="usage-open"
-                            href={href}
+                            href={requestsHref(row)}
                             aria-label={t("open", { name })}
                             title={t("open", { name })}
                           >
@@ -184,7 +247,7 @@ export function UsageBreakdown(props: {
                         )}
                       </span>
                     </th>
-                    <td class="usage-bar-col">
+                    <td class="usage-bar-col" data-label={measure === "failed" ? share : undefined}>
                       <span class="usage-share">
                         <span class="usage-bar" aria-hidden="true">
                           <i
@@ -205,12 +268,13 @@ export function UsageBreakdown(props: {
                     <td class="num" data-label={measureName("requests")}>
                       {g.total_requests.toLocaleString()}
                     </td>
-                    <td
-                      class="num"
-                      data-label={measureName("failed")}
-                      data-failed={g.failure_count > 0 ? "" : undefined}
-                    >
-                      {g.failure_count.toLocaleString()}
+                    <td class="num" data-label={failed} data-failed={g.failure_count > 0 ? "" : undefined}>
+                      <Failures
+                        group={g}
+                        name={name}
+                        rates={rates}
+                        href={id && requestsHref({ ...row, failed: true })}
+                      />
                     </td>
                     <td
                       class="num"

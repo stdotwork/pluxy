@@ -211,6 +211,10 @@
     overflow-wrap: anywhere;
   }
 
+  .hc-check {
+    color: var(--px-color-accent);
+  }
+
   .hc-copy strong {
     overflow: hidden;
     color: var(--px-color-text);

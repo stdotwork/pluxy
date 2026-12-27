@@ -83,6 +83,82 @@ func storedUsageSeq(t *testing.T, dir string) uint64 {
 	return f.Devices[0].UsageSeq
 }
 
+func TestUsageTimestampsDoNotBlockAcknowledgements(t *testing.T) {
+	n := newNodeIn(t.TempDir(), Self{CoreID: nodeID})
+	defer n.Stop()
+	l := &homeLink{HomeID: homeID}
+	n.link = l
+	n.usage.load(homeID)
+	now := time.Now().Truncate(time.Second)
+	n.now = func() time.Time { return now }
+	n.tookLeases(l, leasesMessage{Now: now.Add(-time.Hour).Unix()})
+
+	building, acknowledging := make(chan struct{}), make(chan struct{})
+	done := make(chan time.Time, 1)
+	go func() {
+		var stamp time.Time
+		n.SendUsage(func() json.RawMessage {
+			close(building)
+			<-acknowledging
+			stamp = n.AtHome(now)
+			return record(1)()
+		})
+		done <- stamp
+	}()
+	<-building
+	n.keep(l, func() {
+		close(acknowledging)
+		select {
+		case stamp := <-done:
+			if !stamp.Equal(now.Add(-time.Hour)) {
+				t.Errorf("record timestamp = %v, want the home's time", stamp)
+			}
+			n.usage.ack(0)
+		case <-time.After(2 * time.Second):
+			t.Error("the usage record needs the lock held by its acknowledgement")
+		}
+	})
+	n.Woke()
+	if !n.AtHome(now).Equal(now) || n.ClockAheadOfHome() != time.Hour {
+		t.Error("waking should suspend the timestamp correction but keep the lease clock")
+	}
+}
+
+func TestUsagePendingIncludesRecordsInFlight(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	received, release := make(chan struct{}), make(chan struct{})
+	resume := sync.OnceFunc(func() { close(release) })
+	t.Cleanup(resume)
+	p.home.OnUsage(func(_, _ string, records []json.RawMessage) (int, error) {
+		close(received)
+		<-release
+		return len(records), nil
+	})
+	if p.node.Status().UsagePending != nil {
+		t.Fatal("reported a count before linking")
+	}
+	waiting := p.link(t)
+	if waiting.UsagePending != nil {
+		t.Fatal("reported a count before approval")
+	}
+	p.approve(t, waiting.Match)
+	p.node.SendUsage(record(1))
+	select {
+	case <-received:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the home did not receive the record")
+	}
+	if count := p.node.Status().UsagePending; count == nil || *count != 1 {
+		t.Fatal("the unconfirmed record disappeared from the count")
+	}
+	resume()
+	eventually(t, "the acknowledgement clears the count", func() bool {
+		count := p.node.Status().UsagePending
+		return count != nil && *count == 0
+	})
+}
+
 func TestADeviceSendsItsUsageToItsHomeOnce(t *testing.T) {
 	t.Parallel()
 	p := newPair(t)
@@ -134,21 +210,31 @@ func TestUsageMadeWhileTheHomeIsAwayArrivesOnceAfterBothRestart(t *testing.T) {
 	p.home.OnUsage(got.take)
 	p.approve(t, p.link(t).Match)
 	p.node.SendUsage(record(1))
-	eventually(t, "the home has the first record", func() bool { return len(got.got()) == 1 })
+	eventually(t, "the home has acknowledged the first record", func() bool {
+		count := p.node.Status().UsagePending
+		return len(got.got()) == 1 && count != nil && *count == 0
+	})
 
 	p.home.Stop()
 	eventually(t, "the device sees its home go", func() bool { return p.node.Status().Connection != "online" })
 	for n := 2; n <= 4; n++ {
 		p.node.SendUsage(record(n))
 	}
+	if count := p.node.Status().UsagePending; count == nil || *count != 3 {
+		t.Fatal("the offline device should report three records")
+	}
 	p.node.Stop()
 	p.node = p.newNode(t)
 	p.node.SendUsage(record(5))
+	if count := p.node.Status().UsagePending; count == nil || *count != 4 {
+		t.Fatal("the restarted device should count the three saved records and one new record")
+	}
 	p.restartHome(t, &got)
 
 	eventually(t, "the device's position says the home acknowledged up to 5", func() bool {
 		pos, _, err := jsonFile[usagePosition]{path: filepath.Join(p.nodeDir, HomeUsageFile)}.load()
-		return err == nil && pos.Acked == 5
+		count := p.node.Status().UsagePending
+		return err == nil && pos.Acked == 5 && count != nil && *count == 0
 	})
 	if !slices.Equal(got.got(), records(1, 5)) {
 		t.Fatalf("the home got %q, want each record once, in order", got.got())
@@ -273,6 +359,9 @@ func TestTheOutboxIsBounded(t *testing.T) {
 	m, ok := o.batch()
 	if !ok || m.Seq != 4 || len(m.Records) != 5 || string(m.Records[0]) != `{"n":4}` {
 		t.Fatalf("past the bound: %+v %v, want the newest five from seq 4", m, ok)
+	}
+	if count := o.pending(); count == nil || *count != 5 {
+		t.Fatal("the count must exclude the three discarded records")
 	}
 	o = newOutbox(dir)
 	o.most = 5
@@ -701,9 +790,15 @@ func TestUsageRecoversWithoutReconnecting(t *testing.T) {
 	if _, ok := o.batch(); ok {
 		t.Fatal("sent usage before reading the queue")
 	}
+	if o.pending() != nil {
+		t.Fatal("reported a count while the queue was unreadable")
+	}
 	repair()
 	if m, ok := o.batch(); !ok || m.Seq != 2 || len(m.Records) != 2 || string(m.Records[0]) != `{"n":2}` || string(m.Records[1]) != `{"n":3}` {
 		t.Fatalf("after retry got %s from %d, want records 2 and 3 from 2", m.Records, m.Seq)
+	}
+	if count := o.pending(); count == nil || *count != 2 {
+		t.Fatal("the recovered count should include only the two unconfirmed records")
 	}
 }
 
@@ -725,6 +820,32 @@ func TestUnlinkWithAnUnreadableOutboxKeepsOnlyUnsentUsage(t *testing.T) {
 		m, ok := o.batch()
 		if !ok || m.Seq != 2 || !slices.EqualFunc(m.Records, want, func(r json.RawMessage, w string) bool { return string(r) == w }) {
 			t.Errorf("repaired before unlink = %v, got %s from %d, want %s from 2", before, m.Records, m.Seq, want)
+		}
+	}
+}
+
+func TestUsagePendingNeedsAKnownPosition(t *testing.T) {
+	for _, position := range []string{"", "{", `{"home_id":"` + homeID + `"}`, `{"home_id":"` + homeID + `","acked":2,"sent":1}`} {
+		dir := t.TempDir()
+		o := newOutbox(dir)
+		o.load(homeID)
+		o.add(record(1))
+		o.leave()
+		home := homeID
+		if position == "" {
+			home = otherID
+			if err := os.Remove(o.pos.path); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := os.WriteFile(o.pos.path, []byte(position), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			o = newOutbox(dir)
+			o.load(home)
+			if o.pending() != nil {
+				t.Errorf("reported a count with position %q", position)
+			}
 		}
 	}
 }
@@ -751,6 +872,9 @@ func TestADamagedLineInTheOutboxDoesNotMakeAnotherCountTwice(t *testing.T) {
 	p.home.OnUsage(log.take)
 	o = newOutbox(dir)
 	o.load(homeID)
+	if o.pending() != nil {
+		t.Fatal("reported a count despite a damaged record")
+	}
 	for range 5 {
 		m, ok := o.batch()
 		if !ok {
@@ -758,6 +882,9 @@ func TestADamagedLineInTheOutboxDoesNotMakeAnotherCountTwice(t *testing.T) {
 		}
 		seq, _ := p.home.storeUsage(nodeID, m)
 		o.ack(seq)
+	}
+	if count := o.pending(); count == nil || *count != 0 {
+		t.Fatal("a confirmed drain should restore the count")
 	}
 	if got, want := log.got(), []string{`{"n":1}`, `{"n":3}`, `{"n":4}`}; !slices.Equal(got, want) {
 		t.Fatalf("the home stored %v, want %v", got, want)
@@ -805,8 +932,15 @@ func TestUsageSentButNotAcknowledgedIsNotSentAgainAfterUnlinking(t *testing.T) {
 	if m, ok := o.batch(); !ok || len(m.Records) != 1 || string(m.Records[0]) != `{"n":2}` {
 		t.Fatalf("linked again it sends %+v %v, want only record 2", m, ok)
 	}
+	o.add(record(3))
 	o.leave()
+	if o.pending() != nil {
+		t.Fatal("reported a count after unlinking")
+	}
 	o.load("another-home")
+	if count := o.pending(); count == nil || *count != 0 {
+		t.Fatal("another home should start with an empty queue")
+	}
 	if m, ok := o.batch(); ok {
 		t.Fatalf("another home gets %+v", m)
 	}

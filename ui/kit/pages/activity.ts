@@ -16,6 +16,7 @@ const t = strings("activity", {
   windowSpan: "{from} to {to}",
   windowSince: "since {from}",
   windowUntil: "before {to}",
+  windowUTC: "{hours} UTC",
   windowBoth: "{hours}, {days}",
   after: { one: "after {count} other", other: "after {count} others" },
   fallbackNote: "fallback (step {step})",
@@ -124,6 +125,7 @@ export const SLOW_MS = 20_000;
 export interface WeekHour {
   weekday: number;
   hour: number;
+  utc?: true;
 }
 
 export const NO_FILTERS: Filters = {
@@ -140,11 +142,12 @@ export const PICKED = ["provider", "account", "model", "key", "device"] as const
 export type Picked = (typeof PICKED)[number];
 
 const HOUR_MS = 3_600_000;
-const WEEK_HOUR = /^([0-6])-(\d|1\d|2[0-3])$/;
+const WEEK_HOUR = /^([0-6])-(\d|1\d|2[0-3])(Z)?$/;
 
 const weekHourOf = (value: string | null): WeekHour | undefined => {
   const found = WEEK_HOUR.exec(value ?? "");
-  return found ? { weekday: Number(found[1]), hour: Number(found[2]) } : undefined;
+  if (!found) return;
+  return { weekday: Number(found[1]), hour: Number(found[2]), ...(found[3] && { utc: true }) };
 };
 
 const momentOf = (value: string | null): string | undefined =>
@@ -187,7 +190,7 @@ export function queryOf(f: Filters): string {
   for (const key of PICKED) if (f[key]) q.set(key, f[key]);
   if (f.since) q.set("since", f.since);
   if (f.until) q.set("until", f.until);
-  if (f.at) q.set("at", `${f.at.weekday}-${f.at.hour}`);
+  if (f.at) q.set("at", `${f.at.weekday}-${f.at.hour}${f.at.utc ? "Z" : ""}`);
   return q.toString();
 }
 
@@ -215,18 +218,30 @@ const spanWord = (from: string | undefined, to: string | undefined, now: number)
   return until ? t("windowUntil", { to: dateText(until, now) }) : undefined;
 };
 
-export function weekHourName(weekday: number, hour: number): string {
-  const day = new Date(2026, 1, 1 + weekday);
-  return t("windowDay", {
-    day: formatTime(day, "weekday"),
-    hours: hourRange(new Date(2026, 1, 1 + weekday, hour)),
-  });
+export function weekOffsets(from: number, to: number): number[] {
+  const day = 24 * HOUR_MS;
+  if (!(to >= from && to - from <= 366 * day)) return [];
+  const at = new Date(from);
+  const offsets = new Set([at.getTimezoneOffset()]);
+  for (let time = to; time > from; time -= day) {
+    at.setTime(time);
+    offsets.add(at.getTimezoneOffset());
+  }
+  return [...offsets];
+}
+
+function weekHourName(at: WeekHour, since: string | undefined, end: number): string {
+  const offsets = at.utc ? weekOffsets(Date.parse(since ?? ""), end) : [0];
+  const offset = offsets.length === 1 ? offsets[0] : undefined;
+  const start = new Date(2026, 1, 1 + at.weekday, at.hour, -(offset ?? 0));
+  const hours = t("windowDay", { day: formatTime(start, "weekday"), hours: hourRange(start) });
+  return offset === undefined ? t("windowUTC", { hours }) : hours;
 }
 
 export function windowName(f: Filters, now = Date.now()): string | undefined {
   const days = spanWord(f.since, f.until, now);
   if (!f.at) return days;
-  const hours = weekHourName(f.at.weekday, f.at.hour);
+  const hours = weekHourName(f.at, f.since, f.until ? Date.parse(f.until) - 1 : now);
   return days ? t("windowBoth", { hours, days }) : hours;
 }
 
@@ -307,7 +322,7 @@ export function coreFilters(f: Filters, accounts?: Account[]): UsageFilters {
     until: f.within ? undefined : f.until,
     weekday: f.at && String(f.at.weekday),
     hour: f.at && String(f.at.hour),
-    zone: f.at && hereZone(),
+    zone: f.at && (f.at.utc ? "UTC" : hereZone()),
     model: f.model,
     provider: f.provider,
     account: f.account ? accountValue(f.account, accounts) : "",
