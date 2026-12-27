@@ -214,6 +214,12 @@ test("Overview opens an hour of requests and reveals all quota windows without a
   await expect(work.getByRole("meter")).toHaveCount(1);
   expect(reads).toEqual([]);
   const chart = page.getByRole("group", { name: "Requests by hour" });
+  const columns = chart.locator(".ch-column");
+  await expect(columns.first()).toBeVisible();
+  for (const column of await columns.all()) {
+    await column.focus();
+    await expect(page.getByRole("tooltip")).toBeInViewport({ ratio: 1 });
+  }
   const hour = chart.getByRole("link").last();
   await hour.focus();
   await page.keyboard.press("Enter");
