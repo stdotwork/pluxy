@@ -44,7 +44,6 @@ import { BUSY_SHOWS_AFTER_MS, Button, Facts, Notice, PageHead, useKit, useLoad, 
 import { AccountComputers, ManagedOnHome } from "./accountComputers";
 import { Callout, kindIcon, kindLine, LimitList, useRun } from "./accountParts";
 import { AccountEdit, AccountSettings } from "./accountSettings";
-import { type Reads, RoundNotice } from "./accounts";
 import { linesOf, orderWord, sectionsOf, signsInWith } from "./accounts.helpers";
 import { AccountTools } from "./accountTools";
 import { type AccountRound, useAccountRound } from "./accountUpdates";
@@ -55,6 +54,7 @@ import { homeName } from "./devices.helpers";
 import { planOf } from "./home.helpers";
 import { RenameDialog } from "./renameDialog";
 import { RequestLines } from "./requestLines";
+import { type Reads, RoundNotice } from "./round";
 import { servingKind } from "./routing.helpers";
 import { QuotaButton, TurnOffButton } from "./rowActions";
 import { pageTitle } from "./titles";

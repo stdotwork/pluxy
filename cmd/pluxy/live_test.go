@@ -1,8 +1,10 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stdotwork/pluxy/management"
@@ -164,4 +166,50 @@ func TestLiveSpaceUsesSelectionBeforeMoving(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestLiveSplitKeys(t *testing.T) {
+	for _, tc := range []struct {
+		chunks []string
+		want   []string
+	}{
+		{[]string{"\x1b", "[", "B"}, []string{"\x1b[B"}},
+		{[]string{"j\x1b[", "Ak"}, []string{"j", "\x1b[A", "k"}},
+		{[]string{"\x1bO", "B\x1b", "OA"}, []string{"\x1bOB", "\x1bOA"}},
+		{[]string{"\x1b[1;", "5", "B "}, []string{"\x1b[1;5B", " "}},
+		{[]string{"\x1b", "f"}, []string{"\x1bf"}},
+		{[]string{"\x1b[", "\x03"}, []string{"\x03"}},
+		{[]string{"\x1b[1;", "\x1b[B"}, []string{"\x1b[B"}},
+	} {
+		var input liveKeys
+		var got []string
+		for _, chunk := range tc.chunks {
+			got = append(got, input.split(chunk)...)
+		}
+		if !slices.Equal(got, tc.want) || input.timeout != nil {
+			t.Errorf("reads %q gave %q with %q pending, want %q", tc.chunks, got, input.pending, tc.want)
+		}
+	}
+}
+
+func TestLiveEscapeTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for _, prefix := range []string{"\x1b", "\x1b[", "\x1bO", "\x1b[1;"} {
+			var input liveKeys
+			if got := input.split(prefix); len(got) != 0 {
+				t.Fatalf("acted on %q immediately: %q", prefix, got)
+			}
+			select {
+			case <-input.timeout:
+				if input.expire() != (prefix == "\x1b") {
+					t.Errorf("wrong Escape action for %q", prefix)
+				}
+			case <-time.After(200 * time.Millisecond):
+				t.Fatalf("still waiting for more of %q", prefix)
+			}
+			if got := input.split("j"); !slices.Equal(got, []string{"j"}) {
+				t.Errorf("j after %q timed out gave %q", prefix, got)
+			}
+		}
+	})
 }

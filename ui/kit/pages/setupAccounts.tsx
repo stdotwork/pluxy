@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Account } from "../api";
-import { LINK_CHANGED, type LinkStatus } from "../api/devices";
+import { DEVICE_ASKED, DEVICES_CHANGED, LINK_CHANGED, type LinkStatus } from "../api/devices";
 import { Button, LinkButton } from "../base";
-import { DEVICES_ADDRESS, LINK_FORM_ADDRESS } from "../homeLink";
+import { DEVICES_ADDRESS } from "../homeLink";
 import type { Reply } from "../host";
 import { Icon } from "../icons";
 import {
@@ -34,7 +34,8 @@ import {
   settleApply,
   workingAccounts,
 } from "./setup.helpers";
-import { accountsWord, SetupChoice, type SetupNav, StepScreen, useSetupState } from "./setupStep";
+import { LinkChoice, SetupChoice } from "./setupChoice";
+import { accountsWord, type SetupNav, StepScreen, useSetupState } from "./setupStep";
 
 const t = strings("setupAccounts", {
   title: "Connect an AI account",
@@ -70,8 +71,6 @@ const t = strings("setupAccounts", {
   keysWord: "API keys",
   othersWord: "other accounts",
   servingNone: "None of these can take requests yet.",
-  elsewhere: "Enter a join code or the address of your pluxy home.",
-  linkHere: "Use accounts from another computer",
   linking: "Linking this computer to your home…",
   linkWaiting: "Waiting for {home} to approve this computer.",
   linkedNone: "This computer is linked to {home}, but has no accounts from it yet.",
@@ -310,17 +309,18 @@ function HomeLine() {
   const s = useSetupState();
   const { api } = useKit();
   const link = useLoad("link", api.linkStatus);
+  const devices = useLoad("devices", api.devices);
   useCoreEvents([LINK_CHANGED], link.reload);
-  if (link.phase === "loading") return null;
+  useCoreEvents([DEVICES_CHANGED, DEVICE_ASKED], devices.reload);
   const words = link.data && linkWords(link.data, s.accounts, p);
-  if (!words && s.accounts.length > 0) return null;
+  if (!words) return s.accounts.length === 0 ? <LinkChoice link={link} devices={devices} /> : null;
   return (
     <div data-part="setup-link">
       <SetupChoice
         icon="devices"
-        href={words ? DEVICES_ADDRESS : LINK_FORM_ADDRESS}
-        label={t(words ? "openLink" : "linkHere")}
-        detail={words ? onComputer(words, s.remote) : t("elsewhere")}
+        href={DEVICES_ADDRESS}
+        label={t("openLink")}
+        detail={onComputer(words, s.remote)}
       />
     </div>
   );

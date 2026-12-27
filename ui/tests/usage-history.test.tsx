@@ -59,12 +59,12 @@ function world(answer: (call: Call) => Promise<Reply<unknown>> | Reply<unknown>,
     },
     extensionsChanged: () => {},
   } as unknown as Kit;
-  const mount = async () => {
+  const mount = async (privacy = false) => {
     const release = markCurrentHost(host);
     unmounts.push(async () => release());
     const m = await mountIn(
       <KitContext.Provider value={kit}>
-        <PrivacyContext.Provider value={privacyMasks(false)}>
+        <PrivacyContext.Provider value={privacyMasks(privacy)}>
           <UsageHistory
             onImported={() => {
               importedCalls++;
@@ -157,6 +157,33 @@ test("save writes JSON lines with the local date file name and shows the saved n
     },
   ]);
   expect(notices(m.root)).toEqual([{ tone: "ok", text: `Saved to /downloads/${expectedName}` }]);
+});
+
+test("history clears prior save feedback while writing, on failure and on cancellation", async () => {
+  const w = world((call) =>
+    call.path === "/usage" ? { status: 200, body: {} } : { status: 200, body: { events: [{ model: "m" }] } },
+  );
+  const m = await w.mount(true);
+  const save = () => press(button(m.root, "Save history"));
+  const write = w.host.saveFile;
+  await save();
+  const success = notices(m.root);
+  expect(success[0]?.text).toContain("Saved to /downloads/");
+  expect(success[1]?.text).toContain("Names are hidden on screen only.");
+  const pending = Promise.withResolvers<string>();
+  w.host.saveFile = () => pending.promise;
+  await save();
+  expect(notices(m.root)).toEqual([]);
+  expect(button(m.root, "Save history").disabled).toBe(true);
+  pending.reject("disk full");
+  await settle();
+  expect(notices(m.root)).toEqual([{ tone: "danger", text: "Not saved: disk full" }]);
+  w.host.saveFile = () => Promise.reject(new DOMException("Stopped", "AbortError"));
+  await save();
+  expect(notices(m.root)).toEqual([{ tone: "muted", text: "Save cancelled." }]);
+  w.host.saveFile = write;
+  await save();
+  expect(notices(m.root)).toEqual(success);
 });
 
 test("exportWindows covers every UTC day from the oldest record with open ends and no overlap", () => {

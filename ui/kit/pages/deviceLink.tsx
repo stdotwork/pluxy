@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
+import { problem } from "../api";
 import type {
   HomeNearby,
   HomesNearby,
@@ -186,7 +187,7 @@ const CODE_ENDED = {
   other: "codeEnded",
 } as const;
 
-export const rawError = (r: Reply<unknown>): string => r.error?.message ?? `HTTP ${r.status}`;
+export const rawError = (r: Reply<unknown>): string => problem(r) ?? `HTTP ${r.status}`;
 
 const fromTheHome = (message: string) => /^(your|the) home says: /.test(message);
 
@@ -673,7 +674,7 @@ export function HomeTrouble(props: { link: LinkStatus; reload: () => void; makeH
         <p>{t("reconnecting")}</p>
         {l.last_error && <FailureDetails home={home}>{l.last_error}</FailureDetails>}
       </div>
-      <HomeMoved home={p.id(home)} reload={props.reload} />
+      <HomeMoved key={`${l.home?.core_id}:${l.linked_at}`} home={p.id(home)} reload={props.reload} />
       <div class="devices-gone">
         <span class="devices-muted">{t("gone")}</span>
         <Button onClick={props.makeHome}>{t("makeHome")}</Button>

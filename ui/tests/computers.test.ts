@@ -5,6 +5,7 @@ import {
   type Computer,
   devicesAddress,
   devicesHash,
+  failures,
   joinedTo,
   machineKind,
   mapShape,
@@ -322,7 +323,15 @@ test("device attention distinguishes last report faults from past request failur
       { requests: 1, failed: 1 },
     ],
   };
-  expect(problemOf(device("d"), day)).toEqual({ kind: "failures", count: 3 });
-  expect(problemOf(device("d", { status }), day)).toEqual({ kind: "health", count: 1 });
-  expect(problemOf(device("d", { status, online: false }), day)).toBeUndefined();
+  for (const d of [device("d"), device("d", { status }), device("d", { status, online: false })]) {
+    const n = networkOf({
+      link,
+      devices: reply([d]),
+      traffic: { since: d.linked_at, hours: 24, computers: [{ ...day, requests: 4 }] },
+    });
+    expect(n.computers.filter((c) => passes(c, "failed")).map(failures)).toEqual([3]);
+    expect(n.computers.filter((c) => passes(c, "attention")).map((c) => c.id)).toEqual(
+      d.online && d.status ? ["d"] : [],
+    );
+  }
 });

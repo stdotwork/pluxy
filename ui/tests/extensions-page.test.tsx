@@ -1,8 +1,9 @@
 import { expect, jest, test } from "bun:test";
 import type { Package, UpdatesReply } from "../kit/api";
 import { ToastStack } from "../kit/base";
+import { extensionHref, extensionsHash } from "../kit/extensions/links";
 import type { Reply } from "../kit/host";
-import { ExtensionsPage, entryHref, extensionsAddress, extensionsHash } from "../kit/pages/extensions";
+import { ExtensionsPage, extensionsAddress } from "../kit/pages/extensions";
 import {
   attribute,
   buttonNamed,
@@ -184,7 +185,7 @@ test("the address of the list is read and written the same way", () => {
   expect(extensionsAddress("#/extensions?for=nonsense").purpose).toBeUndefined();
   expect(extensionsAddress("#/extensions?show=available").show).toBe("available");
   expect(extensionsHash(none)).toBe("#/extensions");
-  expect(entryHref("acme/sunset-themes")).toBe("#/extensions/acme/sunset-themes");
+  expect(extensionHref("acme/sunset-themes")).toBe("#/extensions/acme/sunset-themes");
 });
 
 test("trust badges say who vouches: Comes with pluxy, Verified, Verified by a key, Unverified and Withdrawn", async () => {

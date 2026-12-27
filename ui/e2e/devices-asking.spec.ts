@@ -79,6 +79,12 @@ for (const [width, place] of [
     await expect(group).toHaveText("No group");
     await guest.getByText("Only chosen", { exact: true }).click();
     await guest.getByRole("checkbox").first().uncheck();
+    if (place === "Devices") {
+      await page.setViewportSize({ width: 320, height: 900 });
+      const accounts = guest.getByRole("region", { name: "Accounts it may use" });
+      expect(await accounts.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+      await page.setViewportSize({ width, height: 900 });
+    }
     await choose("Studio");
     await expect(guest).toContainText("including new accounts and API keys");
     await expect(guest).toContainText("including new keys and guest keys");
@@ -89,6 +95,18 @@ for (const [width, place] of [
     await save(false);
     await expect(approve).toBeDisabled();
     await expect(guest).toContainText("Choose again before approving");
+    await page.route(
+      "**/devices/requests/*/decline",
+      (route) =>
+        route.fulfill({
+          status: 503,
+          json: { error: { code: "unavailable", message: "this pluxy's devices file cannot be read" } },
+        }),
+      { times: 1 },
+    );
+    await guest.getByRole("button", { name: "Decline" }).click();
+    await expect(guest).toContainText("this pluxy's devices file cannot be read");
+    await expect(approve).toBeDisabled();
     await choose("Studio");
     await expect(guest).toContainText("Gets no accounts");
     await expect(guest).toContainText("No tool keys from home");

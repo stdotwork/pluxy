@@ -1,5 +1,5 @@
-import { useState } from "preact/hooks";
-import { runningExtensions } from "../api";
+import { useMemo, useState } from "preact/hooks";
+import { type Account, runningExtensions, type Status } from "../api";
 import { Button, LinkButton } from "../base";
 import type { Host, Reply } from "../host";
 import { Icon } from "../icons";
@@ -79,7 +79,12 @@ export async function readSetupFacts(api: Kit["api"]): Promise<Reply<SetupFacts>
   };
 }
 
-export function SetupLaterCard() {
+interface OverviewProgress {
+  accounts?: Account[];
+  status?: Status;
+}
+
+export function SetupLaterCard(props: OverviewProgress) {
   const { host } = useKit();
   const [pending, setPending] = useState(() => laterPending(host));
   if (!pending) return null;
@@ -87,19 +92,26 @@ export function SetupLaterCard() {
     forgetLater(host);
     setPending(false);
   };
-  return <SetupProgress onHide={hide} />;
+  return <SetupProgress {...props} onHide={hide} />;
 }
 
-function SetupProgress(props: { onHide: () => void }) {
+function SetupProgress(props: OverviewProgress & { onHide: () => void }) {
   const { api } = useKit();
   const showLoading = useShownAfter(BUSY_SHOWS_AFTER_MS);
-  const progress = useLoad("setup", async () => {
+  const progress = useLoad<SetupFacts | null>("setup", async () => {
     const facts = await readSetupFacts(api);
-    if (facts.status === 404) return { status: 200, body: [] };
-    return { ...facts, body: facts.body && stepsLeft(facts.body) };
+    return facts.status === 404 ? { status: 200, body: null } : facts;
   });
-  if (progress.phase === "loading" && !showLoading) return null;
-  const steps = progress.data;
+  const steps = useMemo(() => {
+    const facts = progress.data;
+    if (!facts) return undefined;
+    return stepsLeft({
+      ...facts,
+      accounts: props.accounts ?? facts.accounts,
+      running: runningExtensions(props.status) ?? facts.running,
+    });
+  }, [progress.data, props.accounts, props.status]);
+  if (progress.data === null || (progress.phase === "loading" && !showLoading)) return null;
   const left = steps?.filter((s) => !s.done).length;
   if (left === 0) return null;
   const message = progress.loading ? t("checking") : t("failed");

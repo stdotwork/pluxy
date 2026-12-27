@@ -172,27 +172,13 @@ func (n *Node) Computers(ctx context.Context) (management.HomeComputers, error) 
 		n.computersAsk = ask
 	}
 	ask.waiters++
-	now := time.Now()
-	deadline := now.Add(computersWithin)
-	send := !now.Before(ask.retryAt)
-	if send {
-		ask.retryAt = deadline
+	if !p.computersQueued && !time.Now().Before(ask.retryAt) {
+		p.computersQueued = true
+		go n.sendComputersAsk(p)
 	}
 	n.mu.Unlock()
 
-	if send {
-		write, cancel := context.WithDeadline(n.ctx, deadline)
-		err := p.send(write, message{Type: msgComputersAsk})
-		cancel()
-		if err != nil {
-			n.mu.Lock()
-			if n.computersAsk == ask {
-				n.finishComputers()
-			}
-			n.mu.Unlock()
-		}
-	}
-	ctx, cancel := context.WithDeadline(ctx, deadline)
+	ctx, cancel := context.WithTimeout(ctx, computersWithin)
 	defer cancel()
 	select {
 	case <-ask.done:
@@ -205,6 +191,31 @@ func (n *Node) Computers(ctx context.Context) (management.HomeComputers, error) 
 		}
 		n.mu.Unlock()
 		return last.reply, nil
+	}
+}
+
+func (n *Node) sendComputersAsk(p *peer) {
+	p.writeMu.Lock()
+	defer p.writeMu.Unlock()
+
+	n.mu.Lock()
+	p.computersQueued = false
+	ask := n.computersAsk
+	if n.online != p || ask == nil {
+		n.mu.Unlock()
+		return
+	}
+	ask.retryAt = time.Now().Add(computersWithin)
+	ctx, cancel := context.WithDeadline(n.ctx, ask.retryAt)
+	n.mu.Unlock()
+	defer cancel()
+
+	if err := p.sendLocked(ctx, message{Type: msgComputersAsk}); err != nil {
+		n.mu.Lock()
+		if n.computersAsk == ask {
+			n.finishComputers()
+		}
+		n.mu.Unlock()
 	}
 }
 

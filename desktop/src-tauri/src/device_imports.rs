@@ -653,17 +653,6 @@ impl Catalog {
         Ok(())
     }
 
-    pub(super) fn drop_consents_naming(&mut self, target: &str) {
-        for p in self.packages.values_mut() {
-            if p.consent
-                .as_ref()
-                .is_some_and(|c| c.targets.iter().any(|t| t.id == target))
-            {
-                p.consent = None;
-            }
-        }
-    }
-
     pub fn imports_allowed(&self, id: &str, roots: &dyn Roots) -> bool {
         self.packages.get(id).is_some_and(|p| {
             p.consent

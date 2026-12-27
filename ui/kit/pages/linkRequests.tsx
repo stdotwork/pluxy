@@ -198,7 +198,7 @@ function RequestRow(props: {
             {showGroups && <ToolKeys ids={group ? group.client_key_ids : props.replacing?.client_key_ids} />}
           </>
         )}
-        {error && !stale && <Notice tone="danger">{p.text(error)}</Notice>}
+        {error && <Notice tone="danger">{p.text(error)}</Notice>}
       </div>
       <div class="devices-actions">
         <Button variant="primary" disabled={stale} onClick={approve}>

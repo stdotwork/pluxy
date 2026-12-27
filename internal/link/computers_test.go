@@ -253,3 +253,70 @@ func TestComputersStopsWaitingWhenTheConnectionCloses(t *testing.T) {
 		t.Fatal("still waiting for a reply on a closed connection")
 	}
 }
+
+func TestComputersCanStopWaitingBehindABusyWriter(t *testing.T) {
+	for name, second := range map[string]bool{"sender cancels": true, "only caller times out": false} {
+		t.Run(name, func(t *testing.T) {
+			n, asked, reply := slowComputers(t)
+			n.mu.Lock()
+			p := n.online
+			n.mu.Unlock()
+			p.writeMu.Lock()
+			unlock := sync.OnceFunc(p.writeMu.Unlock)
+			defer unlock()
+
+			var ctx context.Context
+			var cancel context.CancelFunc
+			if second {
+				ctx, cancel = context.WithCancel(t.Context())
+			} else {
+				ctx, cancel = context.WithTimeout(t.Context(), 200*time.Millisecond)
+			}
+			defer cancel()
+			pending := func(want int) {
+				eventually(t, "callers share the request", func() bool {
+					n.mu.Lock()
+					defer n.mu.Unlock()
+					return n.computersAsk != nil && n.computersAsk.waiters == want
+				})
+			}
+			first := askComputers(t, n, ctx)
+			pending(1)
+			var other <-chan management.HomeComputers
+			if second {
+				other = askComputers(t, n, t.Context())
+				pending(2)
+				cancel()
+			}
+			<-ctx.Done()
+			select {
+			case got := <-first:
+				if got.Why != management.HomeComputersAway {
+					t.Errorf("canceled caller saw %q, want away", got.Why)
+				}
+			case <-time.After(300 * time.Millisecond):
+				t.Error("sender still waiting on the busy writer after cancellation")
+				unlock()
+				<-first
+			}
+			unlock()
+			if second {
+				select {
+				case <-asked:
+				case <-time.After(time.Second):
+					t.Fatal("remaining caller lost the request")
+				}
+				reply()
+				if got := <-other; got.Why != "" || len(got.Computers) != 2 {
+					t.Errorf("remaining caller saw %q and %d computers", got.Why, len(got.Computers))
+				}
+			} else {
+				select {
+				case <-asked:
+					t.Error("home got a stale request after the only caller timed out")
+				case <-time.After(100 * time.Millisecond):
+				}
+			}
+		})
+	}
+}

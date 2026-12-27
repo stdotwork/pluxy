@@ -467,6 +467,14 @@ const usageBody = (requests: number, more: Record<string, unknown> = {}) => ({
   series: [],
   ...more,
 });
+const alone = {
+  linking: { open: false },
+  devices: [],
+  requests: [],
+  accounts: [],
+  addresses: [],
+  reachable: false,
+};
 const desk = { id: "d1", name: "desk", online: true, os: "linux", linked_at: "", version: "1.4.0" };
 const asked = {
   id: "req1",
@@ -538,7 +546,7 @@ async function mount(
             registries_read: 1,
           })
         );
-      if (method === "GET" && path === "/devices" && once.devices) return ok(once.devices(calls));
+      if (method === "GET" && path === "/devices") return ok(once.devices?.(calls) ?? alone);
       if (path === "/link") return once.link?.() ?? ok({ name: "Studio", core_id: "studio", state: "none" });
       if (path === "/devices/traffic") return once.traffic ? ok(once.traffic) : hiccup;
       if (path === "/devices/requests/req1/approve") return ok({ device: desk });
@@ -550,7 +558,7 @@ async function mount(
       if (path === "/packages") return once.packages ? ok({ packages: once.packages }) : hiccup;
       if (path === "/settings") return once.settings ? once.settings() : hiccup;
       return ok({
-        found: { clients: once.clients ?? [] },
+        found: { clients: once.clients ?? [], imports: [] },
         picks: ["claude", "codex", "gemini", "openai-compatible", "xai", "antigravity"].map((id) => ({
           id: `pluxy/${id}`,
           kind: "provider",
@@ -1060,7 +1068,45 @@ describe("the page", () => {
     forgetWindows();
   });
 
-  test("with no accounts it asks one question and offers the kinds of account and guided setup, nothing else", async () => {
+  for (const linked of [false, true]) {
+    test(`the setup reminder follows the last ${linked ? "shared" : "local"} account on Overview`, async () => {
+      jest.useFakeTimers();
+      try {
+        const one = list(account("work", { extension: claude, kind: "oauth" }));
+        const round = { ...good, accounts: linked ? one : list() };
+        const shared = ok({
+          state: "linked",
+          core_id: "lap",
+          name: "Laptop",
+          connection: "online",
+          home: { core_id: "studio", name: "Studio", address: "https://studio.test" },
+        });
+        const page = await mount([round], {
+          prefs: new Map([["setup-later", "http://127.0.0.1:8318"]]),
+          link: linked ? () => shared : undefined,
+        });
+        const progress = () => parts(page.root, "setup-later")[0]?.textContent;
+        const reads = (path: string) => page.calls.filter((c) => c === `GET /${path}`).length;
+        const before = ["accounts", "status", "setup", "models"].map(reads);
+        expect(progress()).toContain(linked ? "1 step left." : "2 steps left.");
+        for (const active of [!linked, linked]) {
+          round.accounts = active ? one : list();
+          for (let i = 0; i < 5; i++) await page.emit({ type: "account.changed" });
+          await page.refresh();
+          expect(page.text().includes("Which AI account should pluxy use?")).toBe(!active);
+          expect(progress()).toContain(active ? "1 step left." : "2 steps left.");
+          expect(progress()).toContain(active ? "Accounts (done)" : "Accounts (to do)");
+          expect(progress()).toContain("Coding tools (to do)");
+        }
+        const extra = ["accounts", "status", "setup", "models"].map((p, i) => reads(p) - (before[i] ?? 0));
+        expect(extra).toEqual([2, 2, 0, 0]);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+  }
+
+  test("with no accounts it offers sign-in, guided setup and accounts from another computer", async () => {
     const page = await mount([{ ...good, accounts: list() }], {
       clients: [
         { id: "claude-code", name: "Claude Code", installed: true, config: "", state: "not-configured" },
@@ -1069,6 +1115,7 @@ describe("the page", () => {
     const text = page.text();
     expect(text).toContain("Which AI account should pluxy use?");
     expect(text).toContain("Guided setup");
+    expect(all(page.root, "a").filter((a) => attr(a, "href") === "#/devices?link")).toHaveLength(1);
     expect(text).toContain("Claude CodeFound here");
     const kinds = parts(page.root, "home-start");
     expect(kinds.map((k) => attr(k, "href"))).toEqual([
@@ -1082,6 +1129,35 @@ describe("the page", () => {
     expect(parts(page.root, "home-quota")).toHaveLength(0);
     expect(parts(page.root, "segmented")).toHaveLength(0);
     expect(text).not.toContain("Last 7 days");
+  });
+
+  test("the invitation disappears when this computer becomes a home or starts linking", async () => {
+    let open = false;
+    const local = { name: "Studio", core_id: "studio", state: "none" };
+    let link = ok(local);
+    const page = await mount([{ ...good, accounts: list() }], {
+      devices: () => ({ ...alone, linking: { open } }),
+      link: () => link,
+    });
+    const offered = () => all(page.root, "a").some((a) => attr(a, "href") === "#/devices?link");
+    expect(offered()).toBe(true);
+    open = true;
+    await page.emit({ type: "devices.changed", data: {} });
+    expect(offered()).toBe(false);
+    open = false;
+    await page.emit({ type: "devices.changed", data: {} });
+    expect(offered()).toBe(true);
+    const home = { core_id: "desk", name: "Desk", address: "https://desk.test" };
+    for (const reply of [
+      hiccup,
+      ok({ ...local, attempt: { started_at: "2026-12-01T03:00:00Z" } }),
+      ok({ ...local, state: "waiting", home }),
+      ok({ ...local, state: "linked", home, connection: "online" }),
+    ]) {
+      link = reply;
+      await page.emit({ type: "link.changed", data: {} });
+      expect(offered()).toBe(false);
+    }
   });
 
   test("with accounts it says how things stand, then today, what is left, the requests and extension cards", async () => {

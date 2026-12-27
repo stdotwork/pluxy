@@ -117,6 +117,16 @@ export function world(init: WorldInit = {}) {
     if (given) return given;
     const { method, path } = call;
     if (method === "GET" && path === "/settings") return { status: 200, body: {}, etag: SEEN_VERSION };
+    if (method === "GET" && path === "/link") return ok({ state: "none", name: "Studio", core_id: "studio" });
+    if (method === "GET" && path === "/devices")
+      return ok({
+        linking: { open: false },
+        devices: [],
+        requests: [],
+        accounts: [],
+        addresses: [],
+        reachable: false,
+      });
     if (method === "GET" && path === "/setup") return ok(structuredClone(state.setup));
     if (method === "POST" && path === "/setup/scan") {
       state.setup.scanned_at = SCANNED;

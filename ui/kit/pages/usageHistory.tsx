@@ -3,7 +3,6 @@ import { problem } from "../api";
 import type { UsageSummary } from "../api/usage";
 import { Button } from "../base";
 import { type Host, isCurrentHost } from "../host";
-import { usePrivacy } from "../privacy";
 import { useSave } from "../save";
 import { strings } from "../strings";
 import { Notice, type Tone, useKit } from "../ui";
@@ -12,11 +11,10 @@ import { Fold } from "./fold";
 const t = strings("usage.history", {
   title: "Save or add history",
   lead: "Keep a copy of your requests, or add those of another computer.",
-  savedTo: {
-    one: "Saved {count} request to {name}.",
-    other: "Saved {count} requests to {name}.",
+  download: {
+    one: "Download requested for {name} ({count} request).",
+    other: "Download requested for {name} ({count} requests).",
   },
-  hidden: "Names are hidden on screen only. The saved file has them.",
   save: "Save history",
   add: "Add history from a file",
   readFailed: "Could not read the history: {reason}",
@@ -156,8 +154,6 @@ export function historyRecords(text: string): { records: unknown[] } | { error: 
 export function UsageHistory(props: { onImported: () => void }) {
   const { host, unauthorized } = useKit();
   const saved = useSave();
-  const p = usePrivacy();
-  const [wasSaved, setWasSaved] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const live = useRef(true);
   const [saving, setSaving] = useState(false);
@@ -234,9 +230,8 @@ export function UsageHistory(props: { onImported: () => void }) {
     const text = `${events.map((e) => JSON.stringify(e)).join("\n")}\n`;
     const name = historyFileName();
     setSaveProgress(undefined);
-    await saved.save(name, text, "application/x-ndjson");
-    setWasSaved(true);
-    finish(host.saveFile ? undefined : { tone: "ok", text: t("savedTo", { count: events.length, name }) });
+    await saved.save(name, text, "application/x-ndjson", t("download", { count: events.length, name }));
+    finish();
   };
 
   const importFile = async (file: File) => {
@@ -338,7 +333,7 @@ export function UsageHistory(props: { onImported: () => void }) {
           </p>
         )}
         {saved.notice}
-        {wasSaved && p.on && <Notice tone="muted">{t("hidden")}</Notice>}
+        {saved.namesNotice}
         {notice && <Notice tone={notice.tone}>{notice.text}</Notice>}
       </div>
     </Fold>

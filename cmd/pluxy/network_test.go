@@ -64,3 +64,31 @@ func TestNetworkUnshareSaysNothingMoreWhenNoDeviceWentOffline(t *testing.T) {
 		t.Fatalf("network unshare: %d %q", code, errOut)
 	}
 }
+
+func TestNetworkUnshareDistinguishesMissingDeviceStatusFromAnEmptyList(t *testing.T) {
+	online := ok(`{"devices":[{"id":"a","name":"studio","online":true}]}`)
+	failed := cannedReply{503, apiError("unavailable", "try again")}
+	const off = `{"id":"tailscale","label":"Tailscale","state":"running","share":{"state":"off"}}`
+	for _, tc := range []struct {
+		name          string
+		before, after cannedReply
+		offline       bool
+	}{
+		{"failed after", online, failed, false},
+		{"failed before", failed, online, false},
+		{"invalid reply", online, ok("{"), false},
+		{"missing list", online, ok("{}"), false},
+		{"empty list", online, ok(`{"devices":[]}`), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv, _ := scriptedCore(t, map[string][]cannedReply{
+				"GET /devices":                    {tc.before, tc.after},
+				"DELETE /network/tailscale/share": {ok(off)},
+			})
+			out, errOut, code := runLogs(srv, false, "network", "unshare", "tailscale", "--json")
+			if code != exitOK || strings.TrimSpace(out) != off || strings.Contains(errOut, "studio went offline") != tc.offline || strings.Contains(errOut, "pluxy device list") == tc.offline {
+				t.Errorf("network unshare: %d %q %q", code, out, errOut)
+			}
+		})
+	}
+}
