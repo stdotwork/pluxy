@@ -228,3 +228,19 @@ func TestServiceProgramRefusesGoBuildCache(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestServiceInstallReportsListenErrors(t *testing.T) {
+	config := filepath.Join(t.TempDir(), "config.json")
+	cfg := `{"listen": "127.0.0.1:65536", "client_keys": ["fake-client-key-1"], "management_key": "fake-management-key"}`
+	if err := os.WriteFile(config, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := fakeService(t, config)
+	code, _, errOut := runService(t, "service", "install", "--config", config)
+	if code != exitFailed || !strings.Contains(errOut, "127.0.0.1:65536") || strings.Contains(errOut, "in use") || strings.Contains(errOut, "pluxy repair") {
+		t.Errorf("exit %d, %s", code, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(f.UnitDir, service.Name)); !os.IsNotExist(err) {
+		t.Errorf("a unit was written: %v", err)
+	}
+}
