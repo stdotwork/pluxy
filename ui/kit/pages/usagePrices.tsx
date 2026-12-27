@@ -10,6 +10,7 @@ import { changeSettingGuarded } from "./settingsWrite.rules";
 import {
   EMPTY_PRICE_FORM,
   formFor,
+  missingPrices,
   type PriceField,
   type PriceForm,
   parsePriceForm,
@@ -169,7 +170,7 @@ export function UsagePrices(props: { unpriced: readonly string[]; onSaved: () =>
       </div>
     );
   const entries = Object.entries(prices).sort(([a], [b]) => a.localeCompare(b));
-  const missing = props.unpriced.filter((model) => !Object.hasOwn(prices, model));
+  const missing = missingPrices(prices, props.unpriced);
   const field = (name: PriceField, label: string, optional: boolean) => (
     <label class="usage-price-field">
       <span>

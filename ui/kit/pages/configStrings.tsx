@@ -26,6 +26,8 @@ export const configText = strings("config", {
   loadingSettings: "Loading settings…",
   settingsFailed: "Could not read pluxy's settings",
 
+  draftBroken:
+    "Saving is paused. The file on disk has a mistake ({error}). Fix it on the computer pluxy runs on, then press Try again.",
   fileBroken:
     "pluxy's settings file has a mistake, so it cannot be shown or changed here: {error}. pluxy keeps working with the settings it read before. Fix the file by hand on the computer pluxy runs on, then press Try again.",
   notInUse:

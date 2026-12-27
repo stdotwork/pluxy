@@ -26,7 +26,7 @@ function PaneCard(props: Parameters<typeof StatePane>[0]) {
 
 type FileLoad =
   | { phase: "loading" }
-  | { phase: "ready"; doc: ConfigDocument; reformatted: boolean }
+  | { phase: "ready"; doc: ConfigDocument; reformatted: boolean; blocked?: string }
   | { phase: "broken"; error: string }
   | { phase: "failed"; error: string };
 
@@ -69,6 +69,7 @@ export function ConfigPage() {
   useEffect(() => setUncovered(false), [p.on]);
   const covered = p.on && !uncovered;
   const doc = file.phase === "ready" ? file.doc : undefined;
+  const blocked = file.phase === "ready" ? file.blocked : undefined;
   const dirty = !!doc && doc.content !== text;
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
@@ -82,29 +83,39 @@ export function ConfigPage() {
     [],
   );
 
+  const latestRead = useRef(0);
   const loadFile = async (how: "open" | "keepEdits" | "refresh" = "open"): Promise<boolean> => {
     if (how === "open") setFile({ phase: "loading" });
+    const request = ++latestRead.current;
     const asked = textRef.current;
     const r = await api.config();
-    if (!live.current) return false;
+    if (!live.current || request !== latestRead.current) return false;
     if (r.status === 401) {
       unauthorized();
       return false;
     }
     if (r.status === 422 || r.error?.code === "invalid_config") {
-      setFile({ phase: "broken", error: fileError(r.error?.message ?? "") });
+      const error = fileError(r.error?.message ?? "");
+      if (file.phase === "ready" && dirtyRef.current)
+        setFile({ ...file, blocked: t("draftBroken", { error }) });
+      else setFile({ phase: "broken", error });
       return true;
     }
-    if (how === "keepEdits" && dirtyRef.current) return true;
-    if (how === "refresh" && doc && textRef.current !== asked) return r.body?.content === doc.content;
+    if (how === "refresh" && doc && textRef.current !== asked) return r.body?.hash === doc.hash;
     if (r.status >= 200 && r.status < 300 && r.body) {
+      if (how === "keepEdits" && file.phase === "ready" && dirtyRef.current) {
+        if (file.blocked)
+          setFile({ ...file, blocked: r.body.hash === file.doc.hash ? undefined : t("conflict") });
+        return true;
+      }
       const ready = readyFile(r.body);
       setFile(ready);
       setText(ready.doc.content);
       if (how === "refresh") setRefreshes((n) => n + 1);
       return true;
     }
-    if (how === "open" || !doc) setFile({ phase: "failed", error: problem(r) ?? "" });
+    if (file.phase === "ready" && file.blocked) setFile({ ...file, blocked: problem(r) || t("fileFailed") });
+    else if (how === "open" || !doc) setFile({ phase: "failed", error: problem(r) ?? "" });
     return false;
   };
   const loadStatus = async (): Promise<boolean> => {
@@ -114,7 +125,7 @@ export function ConfigPage() {
     setNotInUse(desired.revision !== active.revision && desired.error ? desired.error : undefined);
     return true;
   };
-  const loadAll = () => Promise.all([loadFile(), loadStatus()]);
+  const loadAll = (how: "open" | "keepEdits" = "open") => Promise.all([loadFile(how), loadStatus()]);
   usePageRefresh({
     disabled: busy,
     asks: (go) => {
@@ -125,10 +136,7 @@ export function ConfigPage() {
   });
   useRefreshSource("settingsFile", () => loadFile("refresh"));
   useRefreshSource("status", loadStatus);
-  const refused = () => {
-    void loadFile("keepEdits");
-    void loadStatus();
-  };
+  const reread = () => loadAll("keepEdits");
 
   useEffect(() => {
     void loadAll();
@@ -173,7 +181,11 @@ export function ConfigPage() {
     };
   }, []);
 
-  const tryAgain = () => void loadAll();
+  const recovery = blocked ? (
+    <Notice tone="danger">
+      {p.text(blocked)} <Button onClick={reread}>{t("tryAgain")}</Button>
+    </Notice>
+  ) : undefined;
   return (
     <>
       <PageHead title={pageTitle("config")} />
@@ -181,7 +193,7 @@ export function ConfigPage() {
         {file.phase === "broken" && (
           <Notice tone="danger">
             {t("fileBroken", { error: p.text(file.error) })}{" "}
-            <Button onClick={tryAgain}>{t("tryAgain")}</Button>
+            <Button onClick={() => loadAll()}>{t("tryAgain")}</Button>
           </Notice>
         )}
         {notInUse && (
@@ -200,9 +212,10 @@ export function ConfigPage() {
           <Notice tone="muted">
             {t("covered")} <Button onClick={() => setUncovered(true)}>{t("uncover")}</Button>
           </Notice>
-        ) : file.phase === "ready" ? (
+        ) : file.phase === "ready" && (!blocked || dirty) ? (
           <ConfigSource
             key={refreshes}
+            recovery={recovery}
             busy={busy}
             setBusy={setBusy}
             base={file.doc}
@@ -210,8 +223,9 @@ export function ConfigPage() {
             account={account}
             text={text}
             setText={setText}
-            refused={refused}
+            refused={reread}
             saved={(current) => {
+              latestRead.current++;
               const ready = readyFile(current);
               setFile(ready);
               setText(ready.doc.content);
@@ -220,17 +234,9 @@ export function ConfigPage() {
             }}
           />
         ) : null}
-        {file.phase === "ready" && !covered && (
-          <ConfigHistory
-            version={saves}
-            blocked={dirty}
-            busy={busy}
-            setBusy={setBusy}
-            restored={() => {
-              void loadFile("keepEdits");
-              void loadStatus();
-            }}
-          />
+        {(!dirty || covered) && recovery}
+        {file.phase === "ready" && !covered && !blocked && (
+          <ConfigHistory version={saves} blocked={dirty} busy={busy} setBusy={setBusy} restored={reread} />
         )}
         {refreshAsk && (
           <ConfigDialog title={t("refreshQuestion")} close={() => setRefreshAsk(undefined)}>

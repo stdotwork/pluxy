@@ -114,6 +114,38 @@ func TestSpendPeriod(t *testing.T) {
 	}
 }
 
+func TestSpendingEditReportsReservations(t *testing.T) {
+	c := startRulesCore(t).core
+	m := c.Management()
+	save := func(rev int, spent, reserved float64) {
+		t.Helper()
+		body := fmt.Sprintf(`{"revision":%d,"limits":[{"by":"account","id":"a","period":"day","action":"stop","usd":%d}]}`, rev, rev+1)
+		put := manageCall(t, m, "PUT", "/spending", body)
+		get := manageCall(t, m, "GET", "/spending", "")
+		if put.Code != 200 || get.Code != 200 || put.Body.String() != get.Body.String() {
+			t.Fatalf("PUT %d %s, GET %d %s", put.Code, put.Body, get.Code, get.Body)
+		}
+		var reply spendSettings
+		if err := json.Unmarshal(put.Body.Bytes(), &reply); err != nil || len(reply.Limits) != 1 || reply.Limits[0].Spent != spent || reply.Limits[0].Reserved != reserved {
+			t.Fatalf("got %s, want %v spent %v reserved", put.Body, spent, reserved)
+		}
+		if reserved == 0 && strings.Contains(put.Body.String(), `"reserved"`) {
+			t.Fatalf("zero reservation should be omitted: %s", put.Body)
+		}
+	}
+	save(0, 0, 0)
+	if !c.holdSpend("device", link.SpendRequest{Account: "a", ID: "active", USD: .2}) {
+		t.Fatal("reservation refused")
+	}
+	c.spending.mu.Lock()
+	c.spending.saved.Holds = append(c.spending.saved.Holds, spendHold{Account: "a", ID: "expired", USD: .1, Start: time.Now().Add(-24 * time.Hour)})
+	c.spending.mu.Unlock()
+	save(1, 0, .2)
+	cost := .03
+	c.usage.Add(usage.Event{Timestamp: time.Now(), Account: "a", AccountKind: "api_key", Device: "device", SpendID: "active", CostUSD: &cost})
+	save(2, cost, 0)
+}
+
 func TestSimultaneousHoldsShareOneBudget(t *testing.T) {
 	c := startRulesCore(t).core
 	m := c.Management()

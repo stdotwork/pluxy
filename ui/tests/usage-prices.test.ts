@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
   EMPTY_PRICE_FORM,
   formFor,
+  missingPrices,
   parsePriceForm,
   withoutPrice,
   withPrice,
@@ -52,6 +53,14 @@ test("setting a price replaces the entry for the same model in any letter case",
     "gpt-4o": { input: 5, output: 6 },
   });
   expect(withoutPrice(prices, "GPT-4o")).toEqual({ other: { input: 3, output: 4 } });
+});
+
+test("a saved price covers historical model names with different case, spacing or models/ prefix", () => {
+  const prices = { "models/Foo": { input: 1, output: 2 }, " BAR ": { input: 0, output: 0 } };
+  expect(missingPrices(prices, ["foo", " Models/Bar ", "other/foo", "Unpriced"])).toEqual([
+    "other/foo",
+    "Unpriced",
+  ]);
 });
 
 test("a thinking rate goes through the form and back", () => {

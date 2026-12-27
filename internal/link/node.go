@@ -150,7 +150,7 @@ type Node struct {
 	running        []management.ComputerRequest
 	runningOut     chan struct{}
 	computers      computersAnswer
-	computersCame  chan struct{}
+	computersAsk   *computersAsk
 	spendReplies   map[string]chan bool
 	onOnline       func()
 	onInstall      func()
@@ -342,17 +342,24 @@ func (n *Node) AtHome(t time.Time) time.Time {
 	return t.Add(-n.clockAhead)
 }
 
-func (n *Node) homeSays(now int64) {
+func (n *Node) tookLeases(l *homeLink, m leasesMessage) {
 	ahead := time.Duration(0)
-	if now != 0 {
-		ahead = n.now().Sub(time.Unix(now, 0)).Round(clocksAgree)
+	if m.Now != 0 {
+		ahead = n.now().Sub(time.Unix(m.Now, 0)).Round(clocksAgree)
 	}
 	n.mu.Lock()
-	was := n.clockAhead
+	if n.link != l {
+		n.mu.Unlock()
+		return
+	}
+	f, was := n.onLeases, n.clockAhead
 	n.clockAhead, n.clockCompared = ahead, true
 	n.mu.Unlock()
 	if ahead != was && ahead != 0 {
 		log.Printf("link: this computer's clock and its home's differ by %s, so the times your home sends are read by your home's clock. Set both clocks right", ahead.Abs())
+	}
+	if f != nil {
+		f(l.HomeID, m.Accounts, m.Keep)
 	}
 }
 
@@ -736,6 +743,10 @@ func (n *Node) drop(l *homeLink, ended management.LinkEnded) error {
 		n.cancelConn = nil
 	}
 	n.link, n.connection, n.lastErr, n.homeVer, n.trouble = nil, "", "", "", nil
+	n.clockAhead, n.clockCompared = 0, false
+	n.online = nil
+	n.finishComputers()
+	n.computers = computersAnswer{}
 	n.keys.drop()
 	n.settings.drop()
 	n.usage.leave()
@@ -952,6 +963,7 @@ func (n *Node) stay(ctx context.Context, l *homeLink, r *route, ws *websocket.Co
 		n.mu.Lock()
 		if n.online == p {
 			n.online = nil
+			n.finishComputers()
 		}
 		n.mu.Unlock()
 	}()
@@ -1025,13 +1037,7 @@ func (n *Node) fromHome(p *peer, l *homeLink) handlers {
 				log.Printf("error: link: your home's accounts message cannot be read, so the accounts it lends stay as they were: %v", err)
 				return nil
 			}
-			n.homeSays(m.Now)
-			n.mu.Lock()
-			f, current := n.onLeases, n.link == l
-			n.mu.Unlock()
-			if f != nil && current {
-				f(l.HomeID, m.Accounts, m.Keep)
-			}
+			n.tookLeases(l, m)
 			return nil
 		},
 		msgAddresses: on(func(_ context.Context, m addressesMessage) error {

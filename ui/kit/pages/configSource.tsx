@@ -1,3 +1,4 @@
+import type { VNode } from "preact";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { problem } from "../api";
 import type { ConfigDocument } from "../api/config";
@@ -6,18 +7,20 @@ import { lineDiff } from "../diff";
 import { Icon } from "../icons";
 import { usePrivacy } from "../privacy";
 import { Button, Notice, useKit } from "../ui";
-import { ConfigDialog } from "./configDialog";
+import { ConfigDialog, ConfigDiff } from "./configDialog";
 import {
   type CodeMark,
   type CodePiece,
   codeLines,
   codeSpans,
   findAccount,
+  findMatches,
   hideSecrets,
 } from "./configSource.helpers";
 import { fileError, configText as t } from "./configStrings";
 
 export interface ConfigSourceProps {
+  recovery?: VNode;
   busy: boolean;
   setBusy: (busy: boolean) => void;
   base: ConfigDocument;
@@ -146,26 +149,17 @@ export function ConfigSource(props: ConfigSourceProps) {
   const [review, setReview] = useState(false);
   const [query, setQuery] = useState("");
   const [match, setMatch] = useState({ query: "", text: "", index: -1 });
-  const editor = useRef<HTMLTextAreaElement>(null);
-  const diff = useRef<HTMLPreElement>(null);
+  const blocked = !!props.recovery;
   useEffect(() => {
-    const first = diff.current?.querySelector<HTMLElement>("[data-change]");
-    if (review && first && diff.current)
-      diff.current.scrollTop = Math.max(
-        0,
-        first.offsetTop - diff.current.offsetTop - diff.current.clientHeight / 3,
-      );
-  }, [review]);
+    if (blocked) {
+      setReview(false);
+      setError(undefined);
+      setMessage(undefined);
+    }
+  }, [blocked]);
+  const editor = useRef<HTMLTextAreaElement>(null);
   const dirty = props.text !== props.base.content;
-  const matches = useMemo(() => {
-    const found: number[] = [];
-    if (!query) return found;
-    const haystack = props.text.toLowerCase();
-    const needle = query.toLowerCase();
-    for (let at = haystack.indexOf(needle); at !== -1; at = haystack.indexOf(needle, at + needle.length))
-      found.push(at);
-    return found;
-  }, [query, props.text]);
+  const matches = useMemo(() => findMatches(props.text, query), [query, props.text]);
   const index = matches.length && match.query === query && match.text === props.text ? match.index : -1;
   const selectMatch = (n: number) => {
     if (!matches.length) return;
@@ -301,10 +295,11 @@ export function ConfigSource(props: ConfigSourceProps) {
           </span>
         </div>
       </div>
+      {props.recovery}
       {error && <Notice tone="danger">{p.text(error)}</Notice>}
       {message && <Notice tone="ok">{p.text(message)}</Notice>}
       <div class="actions config-actions">
-        <Button disabled={busy} onClick={check}>
+        <Button disabled={busy || blocked} onClick={check}>
           {t("check")}
         </Button>
         <span class="config-actions-end">
@@ -322,7 +317,7 @@ export function ConfigSource(props: ConfigSourceProps) {
           {dirty && (
             <Button
               variant="primary"
-              disabled={busy}
+              disabled={busy || blocked}
               onClick={() => {
                 clear();
                 setReview(true);
@@ -345,7 +340,7 @@ export function ConfigSource(props: ConfigSourceProps) {
             <span data-change="remove">− {t("removed")}</span>
             <span data-change="add">+ {t("added")}</span>
           </div>
-          <pre data-part="diff" class="config-diff" ref={diff}>
+          <ConfigDiff>
             {reviewLines(props.base.content, props.text, props.base.format).map((line, i) => (
               <span
                 key={i}
@@ -357,9 +352,9 @@ export function ConfigSource(props: ConfigSourceProps) {
                 {!line.text.endsWith("\n") && <small>{`\n\\ ${t("noNewline")}\n`}</small>}
               </span>
             ))}
-          </pre>
+          </ConfigDiff>
           <div class="actions">
-            <Button variant="primary" disabled={busy} onClick={save}>
+            <Button variant="primary" disabled={busy || blocked} onClick={save}>
               {t("save")}
             </Button>
             <Button disabled={busy} onClick={() => setReview(false)}>
