@@ -177,9 +177,7 @@ impl View {
             return;
         }
         self.refresh.set_sensitive(false);
-        if change.is_some() {
-            self.list.set_sensitive(false);
-        }
+        self.list.set_sensitive(false);
         let app = self.app.clone();
         let weak = Rc::downgrade(self);
         gtk::glib::MainContext::default().spawn_local(async move {
@@ -187,13 +185,14 @@ impl View {
             let Some(view) = weak.upgrade() else { return };
             view.busy.set(false);
             view.refresh.set_sensitive(true);
-            view.list.set_sensitive(true);
             match result.unwrap_or_else(|_| Err("Could not refresh.".into())) {
-                Ok(data) => view.show(data),
+                Ok(data) => {
+                    view.show(data);
+                    view.list.set_sensitive(true);
+                }
                 Err(message) => {
                     view.activity.set_text(&message);
                     view.activity.set_tooltip_text(Some(&message));
-                    view.list.set_sensitive(false);
                 }
             }
         });
