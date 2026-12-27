@@ -150,7 +150,7 @@ type Node struct {
 	running        []management.ComputerRequest
 	runningOut     chan struct{}
 	computers      computersAnswer
-	computersCame  chan struct{}
+	computersAsk   *computersAsk
 	spendReplies   map[string]chan bool
 	onOnline       func()
 	onInstall      func()
@@ -744,6 +744,9 @@ func (n *Node) drop(l *homeLink, ended management.LinkEnded) error {
 	}
 	n.link, n.connection, n.lastErr, n.homeVer, n.trouble = nil, "", "", "", nil
 	n.clockAhead, n.clockCompared = 0, false
+	n.online = nil
+	n.finishComputers()
+	n.computers = computersAnswer{}
 	n.keys.drop()
 	n.settings.drop()
 	n.usage.leave()
@@ -960,6 +963,7 @@ func (n *Node) stay(ctx context.Context, l *homeLink, r *route, ws *websocket.Co
 		n.mu.Lock()
 		if n.online == p {
 			n.online = nil
+			n.finishComputers()
 		}
 		n.mu.Unlock()
 	}()
