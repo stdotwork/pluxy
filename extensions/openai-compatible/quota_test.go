@@ -517,6 +517,9 @@ func TestOpenRouterDailyRequestPercent(t *testing.T) {
 		percent *float64
 	}{
 		{`{"used":2,"remaining":8}`, new(20.0)},
+		{`{"used":-1,"remaining":8}`, nil},
+		{`{"used":8,"remaining":-1}`, nil},
+		{`{"used":1e308,"remaining":1e308}`, nil},
 		{`{"used":0,"remaining":8,"limit":null}`, new(0.0)},
 		{`{"used":2,"remaining":0}`, new(100.0)},
 		{`{"used":2}`, nil},
