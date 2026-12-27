@@ -138,6 +138,23 @@ fn without_a_request_id_the_key_is_the_message_and_its_session() {
 }
 
 #[test]
+fn without_a_request_id_updates_only_replace_messages_in_the_same_session() {
+    let got = parse(&[
+        block(NOON, "msg", None, "one", [1, 0, 0, 0]),
+        block(NOON, "msg", None, "two", [2, 0, 0, 0]),
+        block(NOON, "msg", None, "one", [3, 0, 0, 0]),
+    ]);
+    let got: Vec<_> = got.out.into_iter().map(|o| (o.3.input, o.2)).collect();
+    assert_eq!(
+        got,
+        vec![
+            (3, Some(hash(&["session", "msg", "one"]))),
+            (2, Some(hash(&["session", "msg", "two"]))),
+        ]
+    );
+}
+
+#[test]
 fn one_message_id_with_two_request_ids_is_two_messages() {
     let got = parse(&[
         block(NOON, "msg_1", Some("req_1"), "s", [10, 0, 0, 0]),

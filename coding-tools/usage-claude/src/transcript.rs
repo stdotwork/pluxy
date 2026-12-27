@@ -38,7 +38,7 @@ struct Message {
 
 pub fn parse(lines: &mut LineReader, out: &mut dyn Out) -> Result<(), Error> {
     let mut messages: Vec<Message> = Vec::new();
-    let mut by_id: HashMap<(String, String), usize> = HashMap::new();
+    let mut by_id = HashMap::new();
     let mut n = 0usize;
     while let Some(line) = lines.next_line()? {
         n += 1;
@@ -61,10 +61,7 @@ pub fn parse(lines: &mut LineReader, out: &mut dyn Out) -> Result<(), Error> {
                 tokens,
                 key: key(&value, id),
             };
-            let at = (
-                id.to_string(),
-                field(&value, "requestId").unwrap_or_default().to_string(),
-            );
+            let at = (id.to_string(), message.key.clone());
             match by_id.get(&at) {
                 Some(&i) => messages[i] = message,
                 None if messages.len() == MAX_MESSAGES => {

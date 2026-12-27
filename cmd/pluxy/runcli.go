@@ -158,8 +158,7 @@ func runCLIWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer, g
 			fmt.Fprintf(stderr, "pluxy: %s\n", msg)
 			groupHelp(stderr, prefix)
 		} else if slices.ContainsFunc(commands, func(c command) bool { return c.words == args[0] }) {
-			fmt.Fprintf(stderr, "pluxy: %s takes no subcommand %q\n", args[0], args[1])
-			help(stderr, "")
+			printError(stderr, wantsJSON(args), usageError{fmt.Sprintf("run pluxy %s with each command word passed separately", args[0])})
 		} else {
 			return runExtensionName(args, nil, stdout, stderr, getenv)
 		}

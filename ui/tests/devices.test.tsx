@@ -186,6 +186,8 @@ function world(opts: {
   listensLater?: boolean;
   siblings?: HomeComputers;
   unsafeMove?: boolean;
+  takeover?: Promise<void>;
+  unlink?: Promise<void>;
 }) {
   Object.defineProperty(globalThis, "location", { configurable: true, value: { hash: opts.hash ?? "" } });
   Object.defineProperty(globalThis, "history", {
@@ -224,6 +226,10 @@ function world(opts: {
       if (method === "POST" && path === "/home/keep") {
         delete state.devices.renewal_pause;
         return reply<T>(200, {});
+      }
+      if (method === "POST" && path === "/home/take-over") {
+        await opts.takeover;
+        return reply<T>(200, { accounts: ["new"], unlinked: false, home_told: false });
       }
       if (method === "POST" && path === "/home/move") {
         const moved = !(body as { check: boolean }).check;
@@ -348,6 +354,7 @@ function world(opts: {
         return reply<T>(202, state.link);
       }
       if (method === "DELETE" && path === "/link") {
+        if (opts.unlink) await opts.unlink;
         if (answer.unlinkOffline) return reply<T>(0);
         const was = state.link;
         state.link = {
@@ -2805,6 +2812,40 @@ const backupFile = (name: string, body: string, size = body.length) => {
   };
 };
 
+async function selectBackup(root: FakeNode, folder: string, body: Promise<string>) {
+  const input = first(dialog(root), "input");
+  const file = { name: "one.json", size: 20, webkitRelativePath: `${folder}/one.json`, text: () => body };
+  await change(Object.assign(input, { files: [file] }));
+}
+
+test("a slow folder read cannot replace a newer restore preview or the sign-ins sent", async () => {
+  const w = world({ devices: standalone() });
+  const m = await w.mount();
+  await w.click(button(m.root, "Restore the sign-ins"));
+  const old = Promise.withResolvers<string>();
+  await selectBackup(m.root, "old", old.promise);
+  await selectBackup(m.root, "latest", Promise.resolve('{"id":"new"}'));
+  expect(inDialog(m.root)).toContain("latest: 1 sign-in");
+  await w.settle(async () => old.resolve('{"id":"old"}'));
+  expect(inDialog(m.root)).toContain("latest: 1 sign-in");
+  await w.click(button(dialog(m.root), "Make this pluxy your home"));
+  expect(posts(w, "/home/take-over")).toEqual([{ accounts: [{ id: "new" }] }]);
+});
+
+test("a restore that finishes after Cancel leaves a reopened dialog alone", async () => {
+  const takeover = Promise.withResolvers<void>();
+  const w = world({ devices: standalone(), takeover: takeover.promise });
+  const m = await w.mount();
+  await w.click(button(m.root, "Restore the sign-ins"));
+  await selectBackup(m.root, "copy", Promise.resolve('{"id":"new"}'));
+  await w.click(button(dialog(m.root), "Make this pluxy your home"));
+  expect(posts(w, "/home/take-over")).toHaveLength(1);
+  await w.click(button(dialog(m.root), "Cancel"));
+  await w.click(button(m.root, "Restore the sign-ins"));
+  await w.settle(async () => takeover.resolve());
+  expect(inDialog(m.root)).toContain("Copied folder");
+});
+
 test("a backup folder over the take-over cap is refused before any file is read", async () => {
   const a = backupFile("a.json", "{}", MAX_BACKUP_BYTES / 2 + 1);
   const b = backupFile("b.json", "{}", MAX_BACKUP_BYTES / 2);
@@ -3000,6 +3041,46 @@ test("a linked computer becomes your home while the old one works: it lets go, t
     seconds: 43_200,
   });
   expect(inDialog(m.root)).toContain("On server, open pluxy and choose Devices, then Move your home");
+});
+
+test("Back from a pending restore cannot open a join code when it finishes", async () => {
+  const takeover = Promise.withResolvers<void>();
+  const w = world({
+    devices: standalone(),
+    link: linked,
+    siblings: told(),
+    hash: "#/devices/home",
+    takeover: takeover.promise,
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Make this pluxy your home"));
+  await w.click(buttonWith(dialog(m.root), "I have a copy"));
+  await selectBackup(m.root, "copy", Promise.resolve('{"id":"new"}'));
+  await w.click(button(dialog(m.root), "Make this pluxy your home"));
+  expect(posts(w, "/home/take-over")).toHaveLength(1);
+  await w.click(button(dialog(m.root), "Back"));
+  await w.settle(async () => takeover.resolve());
+  expect(posts(w, "/devices/codes")).toHaveLength(0);
+  expect(inDialog(m.root)).toContain("I have a copy");
+});
+
+test("dismissing the home dialog while letting go does not start a join code later", async () => {
+  const unlink = Promise.withResolvers<void>();
+  const w = world({
+    devices: standalone(),
+    link: linked,
+    siblings: told(),
+    hash: "#/devices/home",
+    unlink: unlink.promise,
+  });
+  const m = await w.mount();
+  await w.click(button(m.root, "Make this pluxy your home"));
+  await w.click(buttonWith(dialog(m.root), "It still works"));
+  await w.click(button(dialog(m.root), "Let go of server and make the code"));
+  expect(w.calls.some((c) => c.method === "DELETE" && c.path === "/link")).toBe(true);
+  await w.settle(async () => void dialog(m.root).dispatchEvent(new Event("cancel")));
+  await w.settle(async () => unlink.resolve());
+  expect(posts(w, "/devices/codes")).toHaveLength(0);
 });
 
 test("without a copy of a lost home, the accounts to sign in again to stay listed", async () => {

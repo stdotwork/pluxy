@@ -51,7 +51,7 @@ import { accountProblems, outProblems, toolProblems } from "./homeProblems";
 import { HomeProblemsBand } from "./homeProblemsBand";
 import { HomeRequests } from "./homeRequests";
 import { HomeServices } from "./homeServices";
-import { HomeStartMap } from "./homeStartMap";
+import { HomeStartMap, type MapStart } from "./homeStartMap";
 import { flowsQuery, trendQuery } from "./homeToday";
 import { BrokenToolLine, brokenTools } from "./homeTools";
 import { StaleToolsNotice } from "./listenNotices";
@@ -80,8 +80,10 @@ const t = strings("home", {
   noList: "pluxy could not list its accounts.",
   emptyQuestion: "Which AI account should pluxy use?",
   emptySentence: "Choose a service below to sign in, then connect a coding tool.",
+  noAccounts: "No accounts yet",
+  addFirst: "Sign in to an AI service, then connect a coding tool.",
   guidedSetup: "Guided setup",
-  moreKinds: "More",
+  moreKinds: "More AI services",
   refused: "pluxy refused the last change to its settings: {error}. The settings from {time} still serve.",
   noReason: "no reason given",
   openConfig: "Open the settings file",
@@ -345,28 +347,35 @@ function NoAccounts(props: { setup?: Setup; children: ComponentChildren }) {
   const where = (id: string) => `#/add-account?provider=${encodeURIComponent(id)}`;
   const offered = props.setup ? installOrder(props.setup) : undefined;
   const kinds = offered ? [...offered.main, ...offered.more].slice(0, HOME_KINDS) : [];
+  const starts: MapStart[] = kinds.map((k) => ({ extension: k.id, name: kindTitle(k), href: where(k.id) }));
+  const hasChoices = starts.length > 0;
+  if (hasChoices) starts.push({ name: t("moreKinds"), href: "#/add-account" });
+  const guided = reminded ? undefined : (
+    <LinkButton href="#/setup" variant={hasChoices ? "primary" : "secondary"}>
+      {t("guidedSetup")}
+    </LinkButton>
+  );
   return (
     <div class="home-empty">
       <Empty
         icon="accounts"
-        question={t("emptyQuestion")}
-        sentence={t("emptySentence")}
+        question={hasChoices ? t("emptyQuestion") : t("noAccounts")}
+        sentence={hasChoices ? t("emptySentence") : t("addFirst")}
         actions={
-          reminded ? undefined : (
-            <LinkButton href="#/setup" variant="primary">
-              {t("guidedSetup")}
-            </LinkButton>
+          hasChoices ? (
+            guided
+          ) : (
+            <>
+              <LinkButton href="#/add-account" variant="primary">
+                {pageTitle("addAccount")}
+              </LinkButton>
+              {guided}
+            </>
           )
         }
       />
       {props.children}
-      <HomeStartMap
-        tools={tools}
-        starts={[
-          ...kinds.map((k) => ({ extension: k.id, name: kindTitle(k), href: where(k.id) })),
-          { name: t("moreKinds"), href: "#/add-account" },
-        ]}
-      />
+      <HomeStartMap tools={tools} starts={starts} />
     </div>
   );
 }

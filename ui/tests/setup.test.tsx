@@ -983,6 +983,30 @@ test("Done sends one request as each connected tool and says who answered", asyn
   expect(w.sent("POST", "/setup/clients/claude-code/test")).toHaveLength(1);
 });
 
+test("Done checks only the tools still connected after a rescan during the first test", async () => {
+  const first = Promise.withResolvers<{ status: number; body: object }>();
+  const { w, m } = await mount({
+    ...READY,
+    clients: [CONNECTED, client("codex", "Codex", { state: "configured" })],
+    reply: (c) => (c.path === "/setup/clients/claude-code/test" ? first.promise : undefined),
+  });
+  expect(w.sent("POST", "/setup/clients/claude-code/test")).toHaveLength(1);
+  expect(w.sent("POST", "/setup/clients/codex/test")).toHaveLength(0);
+  w.state.setup.found.clients = [CONNECTED, client("gemini", "Gemini", { state: "configured" })];
+  fakeWindow().dispatch("focus");
+  await flush();
+  expect(text(m.root)).toContain("Gemini");
+  await act(async () =>
+    first.resolve({ status: 200, body: { result: { ok: true, model: "model-a", latency_ms: 5 } } }),
+  );
+  await flush();
+  expect(w.calls.filter((c) => c.path.endsWith("/test")).map((c) => c.path)).toEqual([
+    "/setup/clients/claude-code/test",
+    "/setup/clients/gemini/test",
+  ]);
+  expect(states(m.root)).toEqual(["passed", "passed"]);
+});
+
 test("Done says it is checking until the answer is there", async () => {
   let answer: (r: { status: number; body: object }) => void = () => {};
   const { m } = await mount({

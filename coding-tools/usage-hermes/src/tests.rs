@@ -192,6 +192,28 @@ fn a_session_that_switched_models_counts_each_model_at_its_last_call_and_the_res
 }
 
 #[test]
+fn last_seen_alone_dates_both_the_revision_and_the_model_usage() {
+    let d = folder("last-seen");
+    let db = d.join("state.db");
+    let c = store(&db, true);
+    let at = OCT29 as f64;
+    session(&c, S1, "original", at, at, [10, 1, 0, 0, 0, 1]);
+    by_model(&c, S1, "other", "", at + 3600.0, [10, 1, 0, 0, 0, 1]);
+    c.execute_batch("ALTER TABLE session_model_usage DROP COLUMN first_seen")
+        .unwrap();
+    drop(c);
+    let listed = Cache::default().sessions(&db).unwrap();
+    assert_eq!(listed[0].mtime_ns, (OCT29 + 3600) * 1_000_000_000);
+    let got = read(&db, S1);
+    assert_eq!(got.revision, Some((listed[0].size, listed[0].mtime_ns)));
+    assert_eq!(
+        got.rows,
+        vec![(OCT29 + 3600, "other".into(), t([10, 1, 0, 0, 0, 11, 1]))]
+    );
+    std::fs::remove_dir_all(d).unwrap();
+}
+
+#[test]
 fn a_store_from_before_per_model_counts_gives_the_whole_session_to_its_model() {
     let d = folder("old");
     let db = d.join("state.db");

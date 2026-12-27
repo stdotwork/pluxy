@@ -69,13 +69,13 @@ pub fn counts(map: &Map<String, Value>) -> Option<Tokens> {
         ],
     )
     .or_else(|| nested(map, "completion_tokens_details", "reasoning_tokens"));
+    let total = first(map, &["totalTokens", "total_tokens"]);
     if input.is_none()
         && output.is_none()
         && cache_write.is_none()
         && cache_read.is_none()
         && reasoning.is_none()
-        && !map.contains_key("totalTokens")
-        && !map.contains_key("total_tokens")
+        && total.is_none()
     {
         return None;
     }
@@ -100,11 +100,9 @@ pub fn counts(map: &Map<String, Value>) -> Option<Tokens> {
         cache_read,
         cache_write,
         reasoning: reasoning.unwrap_or(0),
-        total: first(
-            map,
-            &["totalTokens", "total_tokens", "total", "totalTokenCount"],
-        )
-        .unwrap_or(known),
+        total: total
+            .or_else(|| first(map, &["total", "totalTokenCount"]))
+            .unwrap_or(known),
         samples: 1,
     })
 }

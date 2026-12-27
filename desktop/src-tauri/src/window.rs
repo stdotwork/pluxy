@@ -146,6 +146,15 @@ impl Store {
         Store { file, prefs }
     }
 
+    pub fn note(&mut self, measured: Option<Measurement>) {
+        if let Some(m) = measured {
+            self.prefs.maximized = m.maximized;
+            if let Some(g) = m.geometry {
+                self.prefs.geometry = Some(g);
+            }
+        }
+    }
+
     pub fn save(&self) -> Result<(), String> {
         if let Some(dir) = self.file.parent() {
             fs::create_dir_all(dir).map_err(|e| format!("saving window preferences: {e}"))?;
@@ -174,14 +183,19 @@ fn page_size(w: &Window) -> Option<(f64, f64)> {
     Some((size.width.round(), size.height.round()))
 }
 
-pub fn note(w: &Window, prefs: &mut Preferences) {
+pub struct Measurement {
+    maximized: bool,
+    geometry: Option<Geometry>,
+}
+
+pub fn measure(w: &Window) -> Option<Measurement> {
     if !w.is_visible().unwrap_or(false) || w.is_minimized().unwrap_or(true) {
-        return;
+        return None;
     }
-    prefs.maximized = w.is_maximized().unwrap_or(false);
-    if let Some(g) = current(w) {
-        prefs.geometry = Some(g);
-    }
+    Some(Measurement {
+        maximized: w.is_maximized().unwrap_or(false),
+        geometry: current(w),
+    })
 }
 
 fn current(w: &Window) -> Option<Geometry> {
@@ -416,6 +430,38 @@ mod tests {
         assert_eq!(
             (p.close_behavior, p.geometry, p.ask_without_tray),
             (Close::Exit, None, true)
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn window_measurements_keep_later_choices_and_the_last_normal_bounds() {
+        let dir = temp();
+        let file = dir.join("window.json");
+        let mut store = Store::open(file.clone());
+        let bounds = Some(g(900., 600., 30, 20));
+        let moved = Measurement {
+            maximized: false,
+            geometry: bounds,
+        };
+        store.prefs.notifications = false;
+        store.prefs.close_behavior = Close::Exit;
+        store.note(Some(moved));
+        store.note(Some(Measurement {
+            maximized: true,
+            geometry: None,
+        }));
+        store.note(None);
+        store.save().unwrap();
+        assert_eq!(
+            Store::open(file).prefs,
+            Preferences {
+                notifications: false,
+                close_behavior: Close::Exit,
+                geometry: bounds,
+                maximized: true,
+                ..Preferences::default()
+            }
         );
         fs::remove_dir_all(dir).unwrap();
     }

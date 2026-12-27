@@ -134,7 +134,7 @@ export function ConnectionCard(props: {
               <span class="connection-label-name">{t("baseUrl")}</span>
               <span class="connection-note">{NOTE[speaks]()}</span>
             </div>
-            <CopyValue value={url} icon="link" />
+            <CopyValue key={url} value={url} icon="link" />
           </div>
         ) : (
           <p class="connection-note">{t("noAddress")}</p>

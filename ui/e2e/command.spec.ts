@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import type { Account } from "../kit/api/accounts";
 import { goTo, nav, openPanel, pageTitle, signIn, useCore } from "./support";
 
-const core = useCore();
+const core = useCore({ tools: "claude,codex" });
 
 const field = (page: Page) => nav(page).getByRole("button", { name: "Search" });
 const menu = (page: Page) => page.getByRole("dialog", { name: "Search pluxy" });
@@ -226,6 +226,28 @@ test("typing finds places, settings sections and their rows, with what was found
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { level: 1, name: "Accounts" })).toBeVisible();
   await expect(page).toHaveURL(/#\/routing$/);
+});
+
+test("search keeps the keys in view as Tools loads", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 560 });
+  const scan = Promise.withResolvers<void>();
+  await page.route("**/management/setup", async (route) => {
+    await scan.promise;
+    await route.continue();
+  });
+  await open(page);
+  await page.keyboard.type("manage keys");
+  await expect(active(page)).toContainText("Keys for coding tools");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#\/tools$/);
+  const keys = page.getByRole("heading", { name: "Keys", exact: true });
+  try {
+    await expect(page.locator("[data-pulse]")).toContainText("Keys");
+  } finally {
+    scan.resolve();
+  }
+  await expect(page.getByRole("link", { name: "Claude Code", exact: true })).toBeVisible();
+  await expect(keys).toBeInViewport();
 });
 
 test("an account is found by name and opens its page", async ({ page }) => {

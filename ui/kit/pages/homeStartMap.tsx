@@ -1,5 +1,6 @@
 import type { ComponentChildren } from "preact";
 import type { SetupClient } from "../api/setup";
+import { useMedia } from "../appFrame";
 import { BrandMark } from "../brand";
 import { Flow, type FlowNode, OTHER_COLOUR } from "../charts";
 import { Icon } from "../icons";
@@ -14,10 +15,8 @@ const t = strings("home.start", {
   providers: "Your AI services",
   here: "This computer",
   connect: "Connect a tool",
-  connectNote: "So its requests go through pluxy",
   found: "Found here",
   signIn: "Sign in",
-  otherServices: "AI services",
 });
 
 const NODE = 44;
@@ -48,17 +47,14 @@ export interface MapStart {
 }
 
 export function HomeStartMap(props: { tools: readonly SetupClient[]; starts: readonly MapStart[] }) {
-  const found = props.tools.slice(0, TOOLS_SHOWN);
-  const tools: FlowNode[] =
-    found.length > 0
-      ? found.map((c) => ({
-          id: toolNode(c.id),
-          height: NODE,
-          quiet: true,
-          href: toolHref(c.id),
-          body: <Node mark={<ToolMark id={c.id} name={c.name} />} name={c.name} note={t("found")} />,
-        }))
-      : [connectNode()];
+  const phone = useMedia("(max-width: 760px)");
+  const tools: FlowNode[] = props.tools.slice(0, TOOLS_SHOWN).map((c) => ({
+    id: toolNode(c.id),
+    height: NODE,
+    quiet: true,
+    href: toolHref(c.id),
+    body: <Node mark={<ToolMark id={c.id} name={c.name} />} name={c.name} note={t("found")} />,
+  }));
   const starts: FlowNode[] = props.starts.map((x) => ({
     id: providerNode(x.extension ?? MORE),
     height: NODE,
@@ -68,22 +64,31 @@ export function HomeStartMap(props: { tools: readonly SetupClient[]; starts: rea
       <Node
         mark={x.extension ? <ProviderMark extension={x.extension} /> : <PlusMark />}
         name={x.name}
-        note={x.extension ? t("signIn") : t("otherServices")}
+        note={x.extension && t("signIn")}
       />
     ),
   }));
+  if (phone || !starts.length) {
+    return (
+      <>
+        {choices(t("providers"), starts)}
+        {choices(t("tools"), tools)}
+      </>
+    );
+  }
+  if (!tools.length) tools.push(connectNode());
   const idle = { value: 0, colour: OTHER_COLOUR };
   return (
     <Flow
       label={t("title")}
       columns={[
-        { ...COLUMNS.tools, name: t("tools"), nodes: tools },
+        { share: 0.29, name: t("tools"), nodes: tools },
         {
-          ...COLUMNS.computers,
+          share: 0.25,
           name: t("computers"),
           nodes: [{ id: HERE, height: NODE * 2, body: <Node mark={<HereMark />} name={t("here")} /> }],
         },
-        { ...COLUMNS.providers, name: t("providers"), nodes: starts },
+        { share: 0.31, name: t("providers"), nodes: starts },
       ]}
       links={[
         ...tools.map((x) => ({ ...idle, id: x.id, from: x.id, to: HERE })),
@@ -93,11 +98,20 @@ export function HomeStartMap(props: { tools: readonly SetupClient[]; starts: rea
   );
 }
 
-const COLUMNS = {
-  tools: { share: 0.24, narrow: 0.41 },
-  computers: { share: 0.19, narrow: 0.11 },
-  providers: { share: 0.31, narrow: 0.42 },
-};
+function choices(label: string, nodes: FlowNode[]) {
+  if (!nodes.length) return null;
+  return (
+    <ul class="hm-choices" aria-label={label}>
+      {nodes.map((node) => (
+        <li key={node.id}>
+          <a href={node.href} {...node.attrs}>
+            {node.body}
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 const PlusMark = () => (
   <span class="hm-add" aria-hidden="true">
@@ -116,5 +130,5 @@ const connectNode = (): FlowNode => ({
   height: NODE,
   quiet: true,
   href: "#/tools",
-  body: <Node mark={<PlusMark />} name={t("connect")} note={t("connectNote")} />,
+  body: <Node mark={<PlusMark />} name={t("connect")} />,
 });

@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { goTo, openPanel, signIn, useCore } from "./support";
 
-const core = useCore();
+const core = useCore({ tools: "none" });
 
 test("Add an account with no provider says a provider comes first and links to Extensions", async ({
   page,
@@ -15,15 +15,19 @@ test("Add an account with no provider says a provider comes first and links to E
   await expect(page.getByRole("heading", { level: 1, name: "Extensions" })).toBeVisible();
 });
 
-test("Home with no account links to Add an account", async ({ page }) => {
+test("without services or tools, Overview offers one direct way to add an account", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
   await page.route("**/v0/management/accounts", async (route) => {
     if (route.request().method() !== "GET") return route.fallback();
     await route.fulfill({ json: { accounts: [] } });
   });
   await openPanel(page, core);
   await signIn(page, core);
-  await expect(page.getByText("Which AI account should pluxy use?")).toBeVisible();
-  await page.getByRole("link", { name: /^More/ }).click();
+  const add = page.getByRole("link", { name: "Add an account", exact: true });
+  await expect(add).toBeInViewport();
+  await expect(page.getByRole("main").getByRole("link", { name: /^More|^Connect a tool/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Guided setup" })).toBeVisible();
+  await add.press("Enter");
   await expect(page.getByRole("heading", { level: 1, name: "Add an account" })).toBeVisible();
 });
 

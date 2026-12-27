@@ -15,6 +15,8 @@ const WORDS: [RegExp, string][] = [
   [/\bnative confirmation\b/gi, "confirmation window"],
 ];
 
+export const cancelled = (e: string | undefined) => !!e && (e === "cancelled" || e.startsWith("cancelled:"));
+
 export const plainError = (message: string) => WORDS.reduce((m, [from, to]) => m.replace(from, to), message);
 
 export function plainReply<T>(r: Reply<T>): Reply<T> {

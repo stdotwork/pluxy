@@ -3,10 +3,9 @@ import { Info } from "../../ui/kit/base";
 import type { Reply } from "../../ui/kit/host";
 import { strings } from "../../ui/kit/strings";
 import { Button, Choices, Facts, Notice, useAction, useLoad, whenText } from "../../ui/kit/ui";
-import { cancelled } from "./clientPage";
 import type { Selection } from "./environment";
 import { reply } from "./host";
-import { nativeReply, useShown } from "./toolWords";
+import { cancelled, nativeReply, useShown } from "./toolWords";
 
 const t = strings("backups", {
   about: "Backups",
