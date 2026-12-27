@@ -138,6 +138,19 @@ struct Saved {
     packages: BTreeMap<String, Package>,
 }
 
+impl Saved {
+    fn drop_consents_naming(&mut self, target: &str) {
+        for p in self.packages.values_mut() {
+            if p.consent
+                .as_ref()
+                .is_some_and(|c| c.targets.iter().any(|t| t.id == target))
+            {
+                p.consent = None;
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Dirs {
     pub root: PathBuf,
@@ -154,6 +167,44 @@ impl Dirs {
     }
     fn catalog(&self) -> PathBuf {
         self.root.join("catalog.json")
+    }
+
+    fn move_catalog_aside(&self, at: u64) -> std::io::Result<PathBuf> {
+        let catalog = self.catalog();
+        let directory = fs::symlink_metadata(&catalog)?.is_dir();
+        let mut aside = self.root.join(format!("{ASIDE}{at}"));
+        let mut n = 0;
+        loop {
+            // Reserve the name exclusively. A plain rename can replace an earlier backup.
+            let reserved = if directory {
+                fs::create_dir(&aside)
+            } else {
+                fs::File::create_new(&aside).map(drop)
+            };
+            match reserved {
+                Ok(()) => break,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                    n += 1;
+                    aside = self.root.join(format!("{ASIDE}{at}-{n}"));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        // A directory in place of catalog.json cannot replace a file or, on Windows, a folder.
+        let dest = if directory {
+            aside.join("catalog.json")
+        } else {
+            aside.clone()
+        };
+        if let Err(e) = fs::rename(catalog, &dest) {
+            let _ = if directory {
+                fs::remove_dir(aside)
+            } else {
+                fs::remove_file(aside)
+            };
+            return Err(e);
+        }
+        Ok(aside)
     }
 }
 
@@ -474,9 +525,8 @@ impl Catalog {
         };
         let failed = read.is_err();
         let packages = read.unwrap_or_else(|why| {
-            let aside = dirs.root.join(format!("{ASIDE}{}", now()));
-            warning = Some(match fs::rename(dirs.catalog(), &aside) {
-                Ok(()) => format!(
+            warning = Some(match dirs.move_catalog_aside(now()) {
+                Ok(aside) => format!(
                     "this device's extension catalog could not be read ({why}); it was moved to {}",
                     aside.display()
                 ),
@@ -639,12 +689,10 @@ impl Catalog {
     }
 
     fn save(&mut self) -> Result<(), String> {
-        let flushed = self.write()?;
-        self.cleanup.extend(flushed);
-        Ok(())
+        self.save_invalidating(None)
     }
 
-    fn write(&self) -> Result<Option<String>, String> {
+    fn save_invalidating(&mut self, target: Option<&str>) -> Result<(), String> {
         if let Some(why) = &self.locked {
             return Err(why.clone());
         }
@@ -654,12 +702,19 @@ impl Catalog {
                 .chain(p.last_good.as_ref())
                 .any(|r| r.tier == "native")
         });
-        let saved = Saved {
+        let mut saved = Saved {
             version: if native { NATIVE_CATALOG } else { 0 },
             packages: self.packages.clone(),
         };
+        // Only publish changes to other packages' choices once the catalog is saved.
+        if let Some(id) = target {
+            saved.drop_consents_naming(id);
+        }
         let bytes = serde_json::to_vec_pretty(&saved).map_err(|e| e.to_string())?;
-        write_private(&self.dirs.catalog(), &bytes)
+        let flushed = write_private(&self.dirs.catalog(), &bytes)?;
+        self.packages = saved.packages;
+        self.cleanup.extend(flushed);
+        Ok(())
     }
 
     fn collect(&mut self) {
@@ -754,10 +809,8 @@ impl Catalog {
             },
         };
         self.packages.insert(id.clone(), package);
-        if previous.is_some() {
-            self.drop_consents_naming(id);
-        }
-        if let Err(e) = self.save() {
+        let replaced = previous.is_some().then_some(id.as_str());
+        if let Err(e) = self.save_invalidating(replaced) {
             match previous {
                 Some(p) => self.packages.insert(id.clone(), p),
                 None => self.packages.remove(id),
@@ -806,8 +859,7 @@ impl Catalog {
         }
         let was = (p.enabled, p.admission.take(), p.consent.take());
         p.enabled = enabled;
-        self.drop_consents_naming(id);
-        if let Err(e) = self.save() {
+        if let Err(e) = self.save_invalidating(Some(id)) {
             if let Some(p) = self.packages.get_mut(id) {
                 (p.enabled, p.admission, p.consent) = was;
             }
@@ -821,8 +873,7 @@ impl Catalog {
             .packages
             .remove(id)
             .ok_or_else(|| format!("{id} is not installed on this device"))?;
-        self.drop_consents_naming(id);
-        if let Err(e) = self.save() {
+        if let Err(e) = self.save_invalidating(Some(id)) {
             self.packages.insert(id.into(), p);
             return Err(e);
         }
@@ -852,8 +903,7 @@ impl Catalog {
         if p.active.tier == "native" || p.last_good.as_ref().is_some_and(|r| r.tier == "native") {
             p.enabled = false;
         }
-        self.drop_consents_naming(id);
-        if let Err(e) = self.save() {
+        if let Err(e) = self.save_invalidating(Some(id)) {
             let p = self.packages.get_mut(id).unwrap();
             let last = std::mem::replace(&mut p.active, p.last_good.take().unwrap());
             p.last_good = Some(last);

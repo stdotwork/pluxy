@@ -666,11 +666,42 @@ fn a_damaged_catalog_is_moved_aside() {
     let root = temp();
     let d = dirs(&root);
     fs::create_dir_all(&d.root).unwrap();
-    fs::write(d.catalog(), b"{not json").unwrap();
-    let c = Catalog::open(d.clone(), false, &NoRoots);
-    assert!(c.warning.as_deref().is_some_and(|w| w.contains("moved")));
-    assert!(c.view(&NoRoots).packages.is_empty());
-    assert!(!d.catalog().exists());
+    let originals = [b"".as_slice(), b"{first", b"{second"];
+    for bytes in originals {
+        fs::write(d.catalog(), bytes).unwrap();
+        let c = Catalog::open(d.clone(), false, &NoRoots);
+        assert!(c.warning.as_deref().is_some_and(|w| w.contains("moved")));
+        assert!(c.view(&NoRoots).packages.is_empty());
+        assert!(!d.catalog().exists());
+    }
+    let mut backups: Vec<_> = fs::read_dir(&d.root)
+        .unwrap()
+        .map(|e| e.unwrap())
+        .filter(|e| e.file_name().to_string_lossy().starts_with(ASIDE))
+        .map(|e| fs::read(e.path()).unwrap())
+        .collect();
+    backups.sort();
+    assert_eq!(backups, originals);
+}
+
+#[cfg(unix)]
+#[test]
+fn colliding_catalog_backups_keep_unreadable_and_empty_files() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = temp();
+    let d = dirs(&root);
+    fs::create_dir_all(&d.root).unwrap();
+    fs::write(d.catalog(), b"original").unwrap();
+    fs::set_permissions(d.catalog(), fs::Permissions::from_mode(0)).unwrap();
+    let first = d.move_catalog_aside(42).unwrap();
+    fs::write(d.catalog(), b"").unwrap();
+    let second = d.move_catalog_aside(42).unwrap();
+    fs::write(d.catalog(), b"last").unwrap();
+    let third = d.move_catalog_aside(42).unwrap();
+    fs::set_permissions(&first, fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(fs::read(first).unwrap(), b"original");
+    assert!(fs::read(second).unwrap().is_empty());
+    assert_eq!(fs::read(third).unwrap(), b"last");
 }
 
 #[test]
@@ -2665,15 +2696,17 @@ fn routing_catalog(root: &Path) -> (Catalog, TestRoots) {
             ("pages/index.html", b"<p>guide"),
         ])
     };
-    add(
-        "pluxy/guide",
-        "1.0.0",
-        web(
-            "pluxy/guide",
-            serde_json::json!([import("pluxy/target", &[1], &["read", "write"], true)]),
-        ),
-        "web",
-    );
+    for id in ["pluxy/guide", "pluxy/manual"] {
+        add(
+            id,
+            "1.0.0",
+            web(
+                id,
+                serde_json::json!([import("pluxy/target", &[1], &["read", "write"], true)]),
+            ),
+            "web",
+        );
+    }
     let index = serde_json::json!({"registry_version": 0, "packages": packages});
     fs::write(
         reg.join("curated.json"),
@@ -2712,6 +2745,7 @@ fn routing_catalog(root: &Path) -> (Catalog, TestRoots) {
         "pluxy/jsrc2",
         "pluxy/jimp",
         "pluxy/guide",
+        "pluxy/manual",
     ] {
         c.commit(stage_from_registry(&d, &roots, "curated", id, Some("1.0.0")).unwrap())
             .unwrap();
@@ -2781,6 +2815,68 @@ fn a_swap_checks_dependencies_and_cycles_when_staged_and_when_committed() {
 fn enable(c: &mut Catalog, id: &str, roots: &TestRoots) -> Result<(), String> {
     let a = candidate(c, id, roots)?;
     c.admit_checked(&a, roots)
+}
+
+#[test]
+fn failed_catalog_changes_keep_import_choices_through_the_next_save() {
+    let root = temp();
+    let (mut c, roots) = routing_catalog(&root);
+    let d = dirs(&root);
+    let target = "pluxy/target";
+    let stage = |v| stage_from_registry(&d, &roots, "curated", target, Some(v)).unwrap();
+    c.commit(stage("2.0.0")).unwrap();
+    enable(&mut c, target, &roots).unwrap();
+    let before = c.get(target).unwrap().clone();
+    let choices = ["pluxy/guide", "pluxy/manual"].map(|id| {
+        let consent = c.consent_candidate(id, &roots).unwrap();
+        c.allow_imports(id, &consent, &roots).unwrap();
+        (id, c.get(id).unwrap().consent.clone().unwrap())
+    });
+    let check = |catalog: &Catalog| {
+        assert_eq!(catalog.get(target), Some(&before));
+        for (id, choice) in &choices {
+            assert_eq!(catalog.get(id).unwrap().consent.as_ref(), Some(choice));
+            let page = (*id, choice.sha256.as_str());
+            assert!(catalog.page_grant(page, target, "read", &roots).is_ok());
+            assert!(catalog.page_grant(page, target, "hidden", &roots).is_err());
+        }
+    };
+    check(&c);
+    let mut fail_save = |change: &dyn Fn(&mut Catalog) -> Result<(), String>| {
+        // A directory in the destination makes the final rename fail, even as root.
+        let saved = root.join("saved.json");
+        fs::rename(d.catalog(), &saved).unwrap();
+        fs::create_dir(d.catalog()).unwrap();
+        let error = change(&mut c).unwrap_err();
+        assert!(error.contains("catalog.json"), "{error}");
+        fs::remove_dir(d.catalog()).unwrap();
+        fs::rename(&saved, d.catalog()).unwrap();
+        check(&c);
+        let enabled = !c.get("example/viewer").unwrap().enabled;
+        c.set_enabled("example/viewer", enabled, &roots).unwrap();
+        let reopened = Catalog::open(d.clone(), false, &roots);
+        assert_eq!(reopened.get("example/viewer").unwrap().enabled, enabled);
+        check(&reopened);
+    };
+    fail_save(&|c| c.set_enabled(target, false, &roots));
+    fail_save(&|c| c.remove(target));
+    fail_save(&|c| c.commit(stage("1.0.0")));
+    fail_save(&|c| c.rollback(target));
+    fail_save(&|c| {
+        let swap = c.swap_update(stage("1.0.0"), &roots).unwrap();
+        c.commit_swap(swap, &roots)
+    });
+    fail_save(&|c| {
+        let swap = c.swap_rollback(target, &roots).unwrap();
+        c.commit_swap(swap, &roots)
+    });
+
+    c.set_enabled(target, false, &roots).unwrap();
+    let reopened = Catalog::open(d, false, &roots);
+    for (id, _) in choices {
+        assert!(c.get(id).unwrap().consent.is_none());
+        assert!(reopened.get(id).unwrap().consent.is_none());
+    }
 }
 
 #[test]
