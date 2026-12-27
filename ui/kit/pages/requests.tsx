@@ -134,7 +134,8 @@ const t = strings("requests", {
   },
   logs: "Logs",
   accountProvider: "{account} · {provider}",
-  hidden: "Names are hidden on screen only. The saved file has them.",
+  download: "Download requested.",
+  downloadCapped: "Download requested for the newest {count} matching requests. pluxy keeps more.",
   savedCapped: "Saved the newest {count} matching requests. pluxy keeps more.",
   saveFailed: "Could not read the requests to save. Try again.",
   newer: { one: "{count} new", other: "{count} new" },
@@ -246,7 +247,6 @@ export function RequestsPage() {
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [capped, setCapped] = useState(false);
-  const [wasSaved, setWasSaved] = useState(false);
 
   const coreFilter = () => coreFilters(filters, accounts.data?.accounts);
   const everyFailed = filters.failed ? queryOf({ ...filters, reason: undefined }) : "";
@@ -650,8 +650,6 @@ export function RequestsPage() {
   const save = async () => {
     setSaving(true);
     setSaveFailed(false);
-    setCapped(false);
-    setWasSaved(false);
     saved.clear();
     const r = await readNewest((before, limit) => api.usageEventsBefore(coreFilter(), before, limit));
     if ("unauthorized" in r) {
@@ -663,9 +661,9 @@ export function RequestsPage() {
       setSaving(false);
       return;
     }
-    await saved.save(csvName(), csvOf(r.events), "text/csv;charset=utf-8");
     setCapped(r.capped);
-    setWasSaved(true);
+    const download = r.capped ? t("downloadCapped", { count: SAVE_LIMIT.toLocaleString() }) : t("download");
+    await saved.save(csvName(), csvOf(r.events), "text/csv;charset=utf-8", download);
     setSaving(false);
   };
 
@@ -1062,8 +1060,10 @@ export function RequestsPage() {
       )}
       {saved.notice}
       {saveFailed && <Notice tone="danger">{t("saveFailed")}</Notice>}
-      {capped && <Notice tone="muted">{t("savedCapped", { count: SAVE_LIMIT.toLocaleString() })}</Notice>}
-      {wasSaved && p.on && <Notice tone="muted">{t("hidden")}</Notice>}
+      {saved.outcome === "saved" && capped && (
+        <Notice tone="muted">{t("savedCapped", { count: SAVE_LIMIT.toLocaleString() })}</Notice>
+      )}
+      {saved.namesNotice}
       {!nearby && <Running names={names} />}
       {(recordOff || !shown?.rows.length) && nearbyHeader}
       {!nearby && !recordOff && (
