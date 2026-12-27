@@ -246,6 +246,50 @@ func TestAPersonGivesADeviceItsHomesNewAddress(t *testing.T) {
 	eventually(t, "the restarted device is online at the new address", func() bool { return inUse(p.node) == movedTo })
 }
 
+func TestANewHomeAddressInterruptsAStalledConnection(t *testing.T) {
+	t.Parallel()
+	for name, path := range map[string]string{"checking the home": WellKnown, "opening the connection": connectPath} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			waiting, canceled := make(chan struct{}), make(chan struct{})
+			var first sync.Once
+			old := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != path {
+					describeHome(w, r)
+					return
+				}
+				first.Do(func() {
+					close(waiting)
+					<-r.Context().Done()
+					close(canceled)
+				})
+			}))
+			t.Cleanup(old.Close)
+			p, m, at := linkedThrough(t, atHome)
+			m.lose(atHome)
+			m.put(atHome, old.Listener.Addr().String())
+			m.put(movedTo, at)
+			select {
+			case <-waiting:
+			case <-time.After(5 * time.Second):
+				t.Fatal("the device did not try the old address")
+			}
+			if _, err := p.node.Link(t.Context(), movedTo, ""); err != nil {
+				t.Fatal(err)
+			}
+			eventually(t, "the device is online at the new address", func() bool { return inUse(p.node) == movedTo })
+			select {
+			case <-canceled:
+			case <-time.After(2 * time.Second):
+				t.Fatal("the request at the old address is still running")
+			}
+			if d := list(t, p.home).Devices; len(d) != 1 || !d[0].Online {
+				t.Errorf("the home lists %+v, want one device online", d)
+			}
+		})
+	}
+}
+
 func TestAnAddressGivenToADeviceOnlineIsForItsNextConnection(t *testing.T) {
 	t.Parallel()
 	p, m, at := linkedThrough(t, atHome)
