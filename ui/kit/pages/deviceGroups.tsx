@@ -4,9 +4,9 @@ import { Button, Search, SegmentedControl } from "../base";
 import { useNow } from "../parts";
 import { usePrivacy } from "../privacy";
 import { strings } from "../strings";
-import { Notice, useKit, useLoad } from "../ui";
+import { Notice, useKit } from "../ui";
 import type { Computer } from "./computers";
-import { AccountChoice, groupNames, toolKeyExpired, toolKeyName } from "./deviceAccess";
+import { AccountChoice, groupNames, toolKeyExpired, toolKeyName, useToolKeys } from "./deviceAccess";
 import { KeysLeft } from "./devicePanel";
 import { useRun } from "./deviceParts";
 import type { LentRow } from "./devices.helpers";
@@ -300,8 +300,7 @@ function ToolKeyChoices(
     busy: boolean;
   },
 ) {
-  const { api } = useKit();
-  const keys = useLoad("keys", api.clientKeys);
+  const keys = useToolKeys();
   const now = useNow();
   const p = usePrivacy();
   const { toolKeys: selected, change, busy } = props;
@@ -318,7 +317,7 @@ function ToolKeyChoices(
           {t("unknown")} {p.text(keys.error)}
         </Notice>
       )}
-      {keys.loading && !keys.data && <p class="dpane-quiet">{t("checking")}</p>}
+      {keys.loading && <p class="dpane-quiet">{t("checking")}</p>}
       {selected?.length === 0 && <p class="dpane-quiet">{t("noKeys")}</p>}
       {selected && keys.data && (
         <ul class="dpane-checks device-group-members">
@@ -339,7 +338,7 @@ function ToolKeyChoices(
           ))}
         </ul>
       )}
-      <GroupChanges {...props} keys={keys.data && !keys.error ? active : undefined} keyName={name} />
+      <GroupChanges {...props} keys={keys.data ? active : undefined} keyName={name} />
     </>
   );
 }

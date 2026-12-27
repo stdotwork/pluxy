@@ -2301,6 +2301,53 @@ test("group search stays clearable when another group takes the ninth computer",
   expect(m.text()).toContain("Keep current accounts and tool keys");
 });
 
+test("group key changes follow configuration and reconnects without losing the draft", async () => {
+  const build = { id: "one", label: "Build", masked: "b***" };
+  const deploy = { id: "two", label: "Deploy", masked: "d***" };
+  const extra = { id: "three", label: "Edit", masked: "e***" };
+  const opts = {
+    devices: home(deviceN(1, { group: "Studio" })),
+    keys: [build, deploy],
+  };
+  const w = world(opts);
+  const m = await w.mount();
+  await w.click(button(m.root, "Studio · 1"));
+  await change(all(m.root, "input").filter((i) => i.value === "chosen")[1]);
+  await change(ticks(m.root)[2]);
+  const review = () => parts(m.root, "group-changes")[0]?.textContent;
+  expect(review()).toContain("Tool keys removedBuild");
+  opts.keys = [build, deploy, extra];
+  await w.emit("config.changed");
+  expect(review()).toContain("Tool keys removedBuild · b***, Edit · e***");
+  expect(ticks(m.root).map((box) => box.checked)).toEqual([true, false, true, false]);
+  Reflect.deleteProperty(opts, "keys");
+  await w.emit("config.changed");
+  expect(m.text()).toContain("Couldn’t check which tool keys are active.");
+  expect(m.text()).not.toContain("Deploy");
+  expect(review()).not.toContain("Tool keys removed");
+  opts.keys = [extra];
+  await w.emit("ready");
+  expect(review()).toContain("Tool keys removedEdit");
+  expect(review()).toContain("Inactive keysRemoved key · two");
+});
+
+test("a pending approval updates the active tool keys of a returning computer", async () => {
+  const opts = {
+    ...asking({
+      devices: [{ ...laptop, id: request.core_id, client_key_ids: ["one"] }],
+      approval_groups: [{ name: "Studio", revision: "one", limited_to: null, client_key_ids: null }],
+    }),
+    keys: [{ id: "one", label: "Build", masked: "b***" }],
+  };
+  const w = world(opts);
+  const m = await w.mount();
+  expect(m.text()).toContain("Only Build · b***.");
+  opts.keys = [];
+  await w.emit("config.changed");
+  expect(m.text()).toContain("Removed key · one");
+  expect(m.text()).not.toContain("Only Build");
+});
+
 test("a group compares active choices and future additions, excluding computers that leave", async () => {
   const limits = { group: "Studio", limited_to: ["acc-1"], client_key_ids: ["old", "gone", "one"] };
   const w = world({
