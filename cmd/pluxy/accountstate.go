@@ -199,8 +199,9 @@ func (x *invocation) limitReset(now time.Time) (time.Time, error) {
 func fullestReset(limits []protocol.QuotaLimit, now time.Time) (time.Time, bool) {
 	fullest, at := -1.0, time.Time{}
 	for _, l := range limits {
-		if resets := time.Unix(l.ResetsAt, 0); l.UsedPercent != nil && *l.UsedPercent > fullest && resets.After(now) {
-			fullest, at = *l.UsedPercent, resets
+		used, ok := accountview.UsedPercent(l)
+		if resets := time.Unix(l.ResetsAt, 0); ok && used > fullest && resets.After(now) {
+			fullest, at = used, resets
 		}
 	}
 	return at, !at.IsZero()
