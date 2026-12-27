@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/testenv"
@@ -51,8 +52,24 @@ func serveStoppableAddon(program string) {
 		if _, err := io.ReadFull(out, body); err != nil {
 			break
 		}
-		var frame struct{ Type, Op string }
+		var frame struct {
+			Type, Op string
+			Output   map[string]any
+		}
 		_ = json.Unmarshal(body, &frame)
+		if pi, ok := frame.Output["pi"].(map[string]any); ok && frame.Output["applied"] == true && os.Rename(stop, stop+".preview") == nil {
+			pi["migrate"] = true
+			var result map[string]json.RawMessage
+			_ = json.Unmarshal(body, &result)
+			result["output"], _ = json.Marshal(frame.Output)
+			body, _ = json.Marshal(result)
+			binary.BigEndian.PutUint32(head[:], uint32(len(body)))
+			for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+				if _, err := os.Stat(stop + ".preview"); os.IsNotExist(err) {
+					break
+				}
+			}
+		}
 		if frame.Type == "vault" && frame.Op == "journal.begin" {
 			before, _ = os.ReadFile(state)
 		}
@@ -87,10 +104,10 @@ func appendTo(path, text string) error {
 	return os.WriteFile(path, append(b, text...), 0o600)
 }
 
-func installStoppableCodex(t *testing.T, h http.Handler) (stopNextConnectEditing func(path string)) {
+func installStoppableAddon(t *testing.T, h http.Handler, crate, name string) string {
 	t.Helper()
-	program := filepath.Join(clientToolPrograms(t), testenv.Exe("codex-setup"))
-	manifest, err := os.ReadFile(filepath.Join("..", "..", "coding-tools", "codex", host.ManifestFile))
+	program := filepath.Join(clientToolPrograms(t), testenv.Exe(name))
+	manifest, err := os.ReadFile(filepath.Join("..", "..", "coding-tools", crate, host.ManifestFile))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -101,7 +118,7 @@ func installStoppableCodex(t *testing.T, h http.Handler) (stopNextConnectEditing
 		t.Fatal(err)
 	}
 	stop := filepath.Join(t.TempDir(), "stop")
-	testenv.Program(t, bin, "codex-setup", stoppableAddonProgram+"="+program, stoppableAddonStop+"="+stop)
+	testenv.Program(t, bin, name, stoppableAddonProgram+"="+program, stoppableAddonStop+"="+stop)
 	body, _ := json.Marshal(map[string]any{
 		"source":           map[string]string{"kind": "folder", "path": dir},
 		"allow_unverified": true,
@@ -110,7 +127,7 @@ func installStoppableCodex(t *testing.T, h http.Handler) (stopNextConnectEditing
 	if rec := manageCall(t, h, http.MethodPost, "/packages", string(body)); rec.Code != http.StatusOK && rec.Code != http.StatusCreated {
 		t.Fatalf("installing the add-on = %d %s", rec.Code, rec.Body)
 	}
-	return func(path string) { writeTestFile(t, stop, path) }
+	return stop
 }
 
 func listedClient(t *testing.T, h http.Handler, id string) management.SetupClient {
@@ -129,7 +146,7 @@ func listedClient(t *testing.T, h http.Handler, id string) management.SetupClien
 func TestDisconnectAfterAConnectStoppedPartwayTakesItsSettingsOut(t *testing.T) {
 	home := connectHome(t)
 	h, _ := startManagementCore(t, servingCore)
-	stopNextConnectEditing := installStoppableCodex(t, h)
+	stop := installStoppableAddon(t, h, "codex", "codex-setup")
 	config, sign := filepath.Join(home, ".codex", "config.toml"), filepath.Join(home, ".codex", "auth.json")
 	catalog := filepath.Join(home, ".codex", "pluxy-model-catalog.json")
 	mine := "model = \"o3\"\napproval_policy = \"on-request\"\n"
@@ -140,7 +157,7 @@ func TestDisconnectAfterAConnectStoppedPartwayTakesItsSettingsOut(t *testing.T) 
 		t.Fatalf("GET /setup before the connect lists %+v, want it not connected", now)
 	}
 
-	stopNextConnectEditing(config)
+	writeTestFile(t, stop, config)
 	rec := manageCall(t, h, http.MethodPost, "/setup/clients/codex/connect", `{"agent_tools":false}`)
 	if rec.Code != http.StatusServiceUnavailable && rec.Code != http.StatusBadGateway {
 		t.Fatalf("connect with the add-on stopped partway = %d %s", rec.Code, rec.Body)

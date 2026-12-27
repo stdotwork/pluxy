@@ -75,13 +75,17 @@ func (c *Core) startMigrations() {
 }
 
 func (c *Core) movePiNames(ctx context.Context) error {
+	id, client, err := canonicalTool("pi")
+	if err != nil {
+		return err
+	}
 	c.setup.toolsMu.Lock()
-	moves, err := c.piUnderOldNames(ctx)
-	c.setup.toolsMu.Unlock()
+	defer c.setup.toolsMu.Unlock()
+	moves, err := c.piUnderOldNames(ctx, client.Name)
 	if err != nil || !moves {
 		return err
 	}
-	r, err := c.ConnectClient(ctx, "pi", "", "", nil)
+	r, err := c.connectClientLocked(ctx, id, client, connectRequest{})
 	if err != nil {
 		return err
 	}
@@ -89,16 +93,12 @@ func (c *Core) movePiNames(ctx context.Context) error {
 	return nil
 }
 
-func (c *Core) piUnderOldNames(ctx context.Context) (bool, error) {
+func (c *Core) piUnderOldNames(ctx context.Context, name string) (bool, error) {
 	rec, err := c.setup.record("pi")
 	if err != nil || rec == nil || rec.Format < toolRecordFormat {
 		return false, err
 	}
-	_, client, err := canonicalTool("pi")
-	if err != nil {
-		return false, err
-	}
-	prog, err := c.clientTool(ctx, "pi", client.Name, userHomeDir(), false)
+	prog, err := c.clientTool(ctx, "pi", name, userHomeDir(), false)
 	if errors.Is(err, errAddonNotInstalled) {
 		return false, nil
 	}

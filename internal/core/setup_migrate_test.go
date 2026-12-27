@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/keptfile"
+	"github.com/stdotwork/pluxy/management"
 )
 
 const olderFormats = "testdata/older"
@@ -328,5 +329,61 @@ func TestRoutingFileWithNoVersionIsSavedAsVersion1(t *testing.T) {
 	}
 	if _, err := os.Stat(keptfile.Aside(file)); !os.IsNotExist(err) {
 		t.Errorf("the old file was moved aside as unreadable: %v", err)
+	}
+}
+
+func TestPiMigrationDoesNotUndoDisconnect(t *testing.T) {
+	home := connectHome(t)
+	c, h := startConnectCore(t, servingCore)
+	migrate := installStoppableAddon(t, h, "pi-setup", "pi-setup")
+	keys := len(c.Config().ClientKeys)
+	if code, _, body := connectWith(t, h, "pi", `{"agent_tools":false}`); code != http.StatusOK {
+		t.Fatalf("connect = %d %s", code, body)
+	}
+	sub := c.Events().Subscribe([]string{management.EventClientChanged}, "")
+	defer sub.Close()
+	writeTestFile(t, migrate, "")
+	moved := make(chan error, 1)
+	other := make(chan int, 1)
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(1))
+	c.setup.toolsMu.Lock()
+	go func() { moved <- c.movePiNames(t.Context()) }()
+	time.Sleep(5 * time.Millisecond)
+	c.setup.toolsMu.Unlock()
+	c.setup.toolsMu.Lock()
+	time.Sleep(5 * time.Millisecond)
+	go func() {
+		other <- manageCall(t, h, http.MethodPost, "/setup/clients/codex/disconnect", "").Code
+	}()
+	time.Sleep(5 * time.Millisecond)
+	c.setup.toolsMu.Unlock()
+	waitUntil(t, "Pi to report its old connection", func() bool {
+		_, err := os.Stat(migrate + ".preview")
+		return err == nil
+	})
+	if err := os.Remove(migrate + ".preview"); err != nil {
+		t.Fatal(err)
+	}
+	code, off, body := connectCall(t, h, "disconnect", "pi")
+	if err := <-moved; err != nil {
+		t.Fatal(err)
+	}
+	if got := <-other; got != http.StatusConflict {
+		t.Errorf("disconnecting an unconnected Codex = %d, want 409", got)
+	}
+	if code != http.StatusOK || !off.KeyRemoved {
+		t.Fatalf("disconnect = %d %s", code, body)
+	}
+	if got := nextClientChanged(t, sub, "migration"); got.ID != "pi" || !got.ConnectedByPluxy {
+		t.Errorf("migration event = %+v", got)
+	}
+	if got := nextClientChanged(t, sub, "disconnect"); got.ID != "pi" || got.ConnectedByPluxy {
+		t.Errorf("disconnect event = %+v", got)
+	}
+	if c.setup.hasRecord("pi") || len(c.Config().ClientKeys) != keys {
+		t.Errorf("after disconnect: Pi recorded = %v, client keys = %d, want %d", c.setup.hasRecord("pi"), len(c.Config().ClientKeys), keys)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".pi", "agent", "pluxy.json")); !os.IsNotExist(err) {
+		t.Errorf("Pi config after disconnect: %v", err)
 	}
 }
