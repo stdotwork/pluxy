@@ -14,6 +14,7 @@ import type {
 import type { UsageGroup } from "../api/usage";
 import { providerName } from "../parts/account";
 import { type Privacy, privacyMasks } from "../privacy";
+import { parseTime } from "../time";
 import { deviceState, homeName, isHome, type LentRow, lentRows, osName } from "./devices.helpers";
 
 export const HERE = "here";
@@ -77,6 +78,14 @@ function lacking(details: MissingProvider[]): ComputerProblem {
 
 const PASSES: readonly string[] = ["ok", "ready", "exhausted", "cooling"];
 
+export function reportTiming(d: Device) {
+  if (!d.online) return "offline";
+  const since = parseTime(d.since);
+  const reported = parseTime(d.status?.reported_at);
+  if (!since || !reported) return "unknown";
+  return reported < since ? "previous" : "current";
+}
+
 export function faultsOf(d: Device) {
   const s = d.status;
   return (
@@ -93,7 +102,7 @@ export function problemOf(d: Device, traffic?: ComputerTraffic): ComputerProblem
   if (d.limited_to?.length === 0) return { kind: "noAccounts" };
   if (d.online) {
     const faults = faultsOf(d);
-    if (faults) return { kind: "health", count: faults };
+    if (faults && reportTiming(d) !== "previous") return { kind: "health", count: faults };
     const count = traffic?.uses.reduce((n, u) => n + (u.failed ?? 0), 0) ?? 0;
     if (count) return { kind: "failures", count };
   }

@@ -6,13 +6,16 @@ import { stateText } from "../states";
 import { strings } from "../strings";
 import { Time } from "../ui";
 import { canTest, useTests } from "./accountTest";
-import { faultsOf } from "./computers";
+import { faultsOf, reportTiming } from "./computers";
 import { Section } from "./detailPane";
 import type { LentRow } from "./devices.helpers";
 import { ToolMark } from "./toolMark";
 
 const t = strings("deviceHealth", {
   title: "Last report",
+  previous: "Before reconnect",
+  offline: "Before disconnect",
+  unknown: "Report timing unknown",
   here: "Open account at home",
   test: "Test from home",
   cost: "A test checks the account from home. It can use quota or cost money.",
@@ -67,8 +70,10 @@ export function DeviceHealth({
   const privacy = usePrivacy();
   const more = (s.more_accounts ?? 0) + (s.more_packages ?? 0);
   const faults = faultsOf(device);
+  const timing = reportTiming(device);
   return (
     <Section title={t("title")} end={<Time value={s.reported_at} />}>
+      {timing !== "current" && <p class="dpane-quiet">{t(timing)}</p>}
       {s.tools?.length ? (
         <ul class="dpane-list">
           {s.tools.map((tool) => (

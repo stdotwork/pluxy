@@ -2909,3 +2909,30 @@ test("a returning home offers to move or to resume renewals after confirmation",
   expect(posts(w, "/home/keep")).toHaveLength(1);
   expect(m.text()).not.toContain(reason);
 });
+
+test("reconnecting leaves the previous report readable until a new one confirms the fault", async () => {
+  const since = "2026-12-20T00:00:00Z";
+  const status = {
+    reported_at: "2026-12-19T23:59:00Z",
+    accounts: [],
+    packages: [{ id: "test/local", state: "crashed", error: "Extension stopped" }],
+  };
+  const d = { ...laptop, since, status };
+  const w = world({ devices: home(d), hash: `#/devices/${d.id}?view=list` });
+  const m = await w.mount();
+  expect(pane(m.root).textContent).toContain("Before reconnect");
+  expect(pane(m.root).textContent).toContain("Extension stopped");
+  expect(m.text()).toContain("Needs attention 0");
+  w.state.devices = home({ ...d, status: { ...status, reported_at: since } });
+  await w.emit("devices.changed");
+  expect(pane(m.root).textContent).not.toContain("Before reconnect");
+  expect(m.text()).toContain("Needs attention 1");
+  w.state.devices = home({ ...d, online: false, since: undefined });
+  await w.emit("devices.changed");
+  expect(pane(m.root).textContent).toContain("Before disconnect");
+  expect(m.text()).toContain("Needs attention 0");
+  w.state.devices = home({ ...d, since: undefined });
+  await w.emit("devices.changed");
+  expect(pane(m.root).textContent).toContain("Report timing unknown");
+  expect(m.text()).toContain("Needs attention 1");
+});
