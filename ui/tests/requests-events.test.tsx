@@ -206,11 +206,25 @@ test("Nearby keeps the original request when more than a page arrived during a d
   await page.hear("request.finished", { ...row(59), device: "other", failed: true });
   expect(page.root.textContent).not.toContain("model-59");
   await page.hear("ready");
-  await act(async () => {
-    button(page.root, "Load missing requests").dispatchEvent(new Event("click"));
-  });
-  await settle();
+  const loadGap = async () => {
+    await act(async () => {
+      button(page.root, "Load missing requests").dispatchEvent(new Event("click"));
+    });
+    await settle();
+  };
+  await loadGap();
   expect(page.root.textContent).toContain("model-8");
   expect(page.root.textContent.match(/Original/g)).toHaveLength(1);
   expect(page.root.textContent).toContain("every matching request");
+
+  rows.unshift(...Array.from({ length: 51 }, (_, i) => row(110 - i)));
+  await page.hear("ready");
+  rows.length = 50;
+  await loadGap();
+  expect(page.root.textContent).not.toContain("Load missing requests");
+  expect(page.root.textContent).not.toContain("Original");
+  expect(page.root.textContent).toContain("model-110");
+  rows.length = 0;
+  await page.hear("ready");
+  expect(page.root.textContent).toContain("No requests match");
 });

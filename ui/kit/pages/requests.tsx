@@ -641,7 +641,7 @@ export function RequestsPage() {
     setList((l) => {
       if (l?.key !== key || olderCursor(l) !== before) return l;
       const next = l.gap
-        ? nearbyPage(l, { rows: body.events, more: body.more })
+        ? nearbyPage(l, { rows: body.events, more: body.more, before })
         : { rows: [...l.rows, ...body.events], more: body.more };
       return { ...l, ...next, older: true, at: Date.now() };
     });

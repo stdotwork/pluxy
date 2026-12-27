@@ -90,18 +90,18 @@ type NearbyRows = Pick<List, "rows" | "more" | "gap">;
 
 export function nearbyPage(
   have: NearbyRows,
-  page: Pick<List, "rows" | "more">,
+  page: Pick<List, "rows" | "more"> & { before?: number },
   top = have.rows[0]?.seq,
 ): NearbyRows {
-  const first = page.rows[0];
+  const newest = Math.max(top ?? 0, page.rows[0]?.seq ?? 0);
+  const newer = have.rows.filter((e) => (page.before ? e.seq >= page.before : e.seq > newest));
   const last = page.rows.at(-1);
-  if (!first || !last) return have;
-  const newer = have.rows.filter((e) => e.seq > first.seq);
-  const older = have.rows.filter((e) => e.seq < last.seq);
+  const older = last && page.more ? have.rows.filter((e) => e.seq < last.seq) : [];
   const rows = [...newer, ...page.rows, ...older];
   const more = older.length ? have.more : page.more;
   const through = have.gap?.through ?? top;
-  if (!page.more || through === undefined || last.seq <= through + 1) return { rows, more, gap: undefined };
+  if (!last || !page.more || through === undefined || last.seq <= through + 1)
+    return { rows, more, gap: undefined };
   const before =
     have.gap && top !== undefined && last.seq <= top ? Math.min(have.gap.before, last.seq) : last.seq;
   return { rows, more, gap: { before, through } };
