@@ -2,13 +2,16 @@ package core
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/stdotwork/pluxy/internal/link"
 	"github.com/stdotwork/pluxy/internal/route"
 	"github.com/stdotwork/pluxy/internal/server"
 	"github.com/stdotwork/pluxy/management"
@@ -231,5 +234,217 @@ func TestAHomeAliasWithoutANameIsRefusedBeforeItIsKept(t *testing.T) {
 	bad := `{"extensions":{"pluxy/codex":{"model_alias":[{"name":"","alias":"fast"}]}}}`
 	if err := checkHomeOwned(json.RawMessage(bad)); err == nil {
 		t.Error("checkHomeOwned accepts an alias with no name")
+	}
+}
+
+func TestRoutingSyncFollowsActiveRoutesThroughFailureAndRecovery(t *testing.T) {
+	setTestHome(t)
+	home := startRulesCore(t).core
+	addChain := func(name string) {
+		t.Helper()
+		if rec := manageCall(t, home.Management(), http.MethodPut, "/chains/"+name, `{"steps":[{"model":"m"}]}`); rec.Code != http.StatusOK {
+			t.Fatal(rec.Code, rec.Body)
+		}
+	}
+	addChain("smart")
+	r := startRulesCore(t)
+	device := r.core
+	if r.chatModel("smart") == http.StatusOK || linkOf(t, home).RoutingSync != nil {
+		t.Fatal("home routing before linking")
+	}
+	linkCores(t, home, device)
+	waitFor(t, "home routing is applied", func() bool {
+		s := linkOf(t, device).RoutingSync
+		return s != nil && s.State == "applied"
+	})
+	applied := linkOf(t, device).RoutingSync
+	if applied.LastAppliedAt == nil || r.chatModel("smart") != http.StatusOK {
+		t.Fatalf("no successful application of smart: %+v", applied)
+	}
+	if err := device.Reload("unrelated reload"); err != nil {
+		t.Fatal(err)
+	}
+	check := func(state string, at *time.Time) {
+		t.Helper()
+		got := linkOf(t, device).RoutingSync
+		if got == nil || got.State != state || got.LastAppliedAt == nil || !got.LastAppliedAt.Equal(*at) {
+			t.Fatalf("GET /link: routing_sync = %+v, want %s at %v", got, state, at)
+		}
+	}
+	check("applied", applied.LastAppliedAt)
+	sub := device.events.Subscribe([]string{management.EventLinkChanged}, "")
+	t.Cleanup(sub.Close)
+	await := func(state string) {
+		t.Helper()
+		awaitChange(t, sub, management.EventLinkChanged, state, func() bool {
+			s := linkOf(t, device).RoutingSync
+			return s != nil && s.State == state
+		})
+	}
+	home.home.ShareSettings(link.HomeSettings{Config: json.RawMessage(`{"routing":{"max_attempts":-1}}`)})
+	await("rejected")
+	check("rejected", applied.LastAppliedAt)
+	var status struct {
+		RoutingSync map[string]json.RawMessage `json:"routing_sync"`
+	}
+	rec := manageCall(t, device.Management(), http.MethodGet, "/link", "")
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil || len(status.RoutingSync) != 2 || status.RoutingSync["state"] == nil || status.RoutingSync["last_applied_at"] == nil {
+		t.Fatalf("unexpected routing_sync fields: %v", status.RoutingSync)
+	}
+	if rec := manageCall(t, home.Management(), http.MethodGet, "/devices", ""); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "routing_sync") {
+		t.Fatal("the home must not report the device's local routing status")
+	}
+	path := device.opts.ConfigPath
+	good, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, path, "{")
+	addChain("new")
+	await("failed")
+	check("failed", applied.LastAppliedAt)
+	if r.chatModel("smart") != http.StatusOK || r.chatModel("new") == http.StatusOK {
+		t.Fatal("failed routing replaced the active routes")
+	}
+	writeTestFile(t, path, string(good))
+	if err := device.Reload("fixed local config"); err != nil {
+		t.Fatal(err)
+	}
+	await("applied")
+	recovered := linkOf(t, device).RoutingSync
+	if recovered.LastAppliedAt == nil || !recovered.LastAppliedAt.After(*applied.LastAppliedAt) || r.chatModel("new") != http.StatusOK {
+		t.Fatalf("repaired config did not activate new routing: %+v", recovered)
+	}
+	if rec := manageCall(t, device.Management(), http.MethodDelete, "/link", ""); rec.Code != http.StatusOK || linkOf(t, device).RoutingSync != nil {
+		t.Fatalf("unlink: %d %s", rec.Code, rec.Body)
+	}
+	waitFor(t, "new is gone", func() bool { return r.chatModel("new") != http.StatusOK })
+	other, _ := startCoreWith(t, homeConfig)
+	device.reloading.Lock()
+	defer device.reloading.Unlock()
+	linkCores(t, other, device)
+	waitFor(t, "the replacement home's settings arrive", func() bool {
+		return linkOf(t, device).RoutingSync.State == "applying"
+	})
+	if got := linkOf(t, device); got.Home.CoreID != other.CoreID() || got.RoutingSync.LastAppliedAt != nil {
+		t.Fatalf("new home inherited routing history: %+v", got.RoutingSync)
+	}
+}
+
+func TestRoutingSyncIgnoresCachedRouting(t *testing.T) {
+	setTestHome(t)
+	device, _ := startCoreWith(t, deviceConfig)
+	device = restartLinked(t, device)
+	if len(device.Config().Routing.Chains) != 0 {
+		t.Fatal("the cached routing did not replace the device's own chain")
+	}
+	if err := device.Reload("local reload"); err != nil {
+		t.Fatal(err)
+	}
+	if got := linkOf(t, device).RoutingSync; got == nil || got.State != "unknown" || got.LastAppliedAt != nil {
+		t.Fatalf("GET /link after starting with cached settings: %+v", got)
+	}
+}
+
+func TestRoutingSyncTracksTheOverlayPreparedForPublication(t *testing.T) {
+	setTestHome(t)
+	home, _ := startCoreWith(t, homeConfig)
+	device, path := startCoreWith(t, deviceConfig)
+	linkCores(t, home, device)
+	waitFor(t, "first application", func() bool {
+		s := linkOf(t, device).RoutingSync
+		return s != nil && s.LastAppliedAt != nil
+	})
+	first := linkOf(t, device).RoutingSync.LastAppliedAt
+	change := func(attempts int) {
+		t.Helper()
+		rec := manageCall(t, home.Management(), http.MethodPatch, "/settings", fmt.Sprintf(`{"routing":{"max_attempts":%d}}`, attempts))
+		if rec.Code != http.StatusOK {
+			t.Fatal(rec.Code, rec.Body)
+		}
+		waitFor(t, "new routing arrived", func() bool {
+			o, err := parseHomeOwned(device.node.HomeSettings().Config)
+			return err == nil && o.Routing.MaxAttempts == attempts
+		})
+	}
+	device.reloading.Lock()
+	defer device.reloading.Unlock()
+	settings := device.node.HomeSettings()
+	settings.Packages = []link.HomePackage{{ID: "acme/one"}}
+	home.home.ShareSettings(settings)
+	waitFor(t, "the package list changed", func() bool {
+		return slices.Equal(device.node.HomeSettings().Packages, settings.Packages)
+	})
+	owned, err := parseHomeOwned(settings.Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owned.Stops = []spendStop{{By: "account", ID: "a", Reset: time.Now().Add(time.Hour)}}
+	settings.Config, err = json.Marshal(owned)
+	if err != nil {
+		t.Fatal(err)
+	}
+	home.home.ShareSettings(settings)
+	waitFor(t, "spending changed", func() bool {
+		return strings.Contains(string(device.node.HomeSettings().Config), "spend_stops")
+	})
+	if got := linkOf(t, device).RoutingSync; got.State != "applied" || !got.LastAppliedAt.Equal(*first) {
+		t.Fatalf("package or spending changes started a routing update: %+v", got)
+	}
+	change(5)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = device.activate(proposal{content: b, pkgs: device.packageState(), save: func(_, _ *snapshot) error {
+		change(6)
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	published := linkOf(t, device).RoutingSync
+	if published.State != "applying" || published.LastAppliedAt == nil || !published.LastAppliedAt.After(*first) || device.Config().Routing.MaxAttempts != 5 {
+		t.Fatalf("the earlier routing became active with newer routing pending: %+v", published)
+	}
+	change(7)
+	if err := device.loadConfig("file", true, "local reload"); err != nil {
+		t.Fatal(err)
+	}
+	if got := linkOf(t, device).RoutingSync; got.State != "applied" || !got.LastAppliedAt.After(*published.LastAppliedAt) || device.Config().Routing.MaxAttempts != 7 {
+		t.Fatalf("local publication missed the latest routing: %+v", got)
+	}
+}
+
+func TestRoutingSyncFirstPublicationWhileNewerRoutingFails(t *testing.T) {
+	setTestHome(t)
+	home, _ := startCoreWith(t, homeConfig)
+	device, path := startCoreWith(t, deviceConfig)
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	func() {
+		device.reloading.Lock()
+		defer device.reloading.Unlock()
+		linkCores(t, home, device)
+		waitFor(t, "first routing received", func() bool { return !device.node.HomeSettings().Empty() })
+		err := device.activate(proposal{content: b, pkgs: device.packageState(), save: func(_, _ *snapshot) error {
+			home.home.ShareSettings(link.HomeSettings{Config: json.RawMessage(`{"routing":{"max_attempts":9}}`)})
+			waitFor(t, "newer routing received", func() bool {
+				o, err := parseHomeOwned(device.node.HomeSettings().Config)
+				return err == nil && o.Routing.MaxAttempts == 9
+			})
+			writeTestFile(t, path, "{")
+			return nil
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}()
+	waitFor(t, "newer routing failed", func() bool { return linkOf(t, device).RoutingSync.State == "failed" })
+	got := linkOf(t, device).RoutingSync
+	if got.LastAppliedAt == nil || !slices.Equal(chainNames(chainsOf(t, device)), []string{"smart"}) {
+		t.Fatalf("first home route is active but its publication is missing: %+v", got)
 	}
 }

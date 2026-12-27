@@ -15,6 +15,7 @@ const t = strings("home.now", {
   ready: { one: "{ready} of 1 account ready", other: "{ready} of {count} accounts ready" },
   back: "{count} waiting · Next back {when}",
   waiting: "{count} waiting",
+  readyHere: { one: "1 account ready here", other: "{count} accounts ready here" },
   readyCount: { one: "1 account ready", other: "{count} accounts ready" },
   noTool: "No coding tool uses pluxy yet.",
   first: "Your first request went through. {account} answered it.",
@@ -25,6 +26,7 @@ const t = strings("home.now", {
 
 export function HomeNow(props: {
   verdict: Verdict;
+  linked: boolean;
   counts: Counts;
   firstBack?: number;
   computers: ComponentChildren;
@@ -44,8 +46,8 @@ export function HomeNow(props: {
   const headline =
     available && waiting + needs > 0
       ? t("ready", { ready: serving, count: serving + waiting + needs })
-      : verdict.kind === "serving" && serving !== props.counts.total
-        ? t("readyCount", { count: serving })
+      : verdict.kind === "serving" && (props.linked || serving !== props.counts.total)
+        ? t(props.linked ? "readyHere" : "readyCount", { count: serving })
         : verdict.headline;
   const tool = props.quiet && verdict.tone !== "bad" ? toolToConnect(props.clients ?? []) : undefined;
   return (

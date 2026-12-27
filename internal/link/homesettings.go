@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/internal/packages"
+	"github.com/stdotwork/pluxy/management"
 )
 
 const (
@@ -98,10 +101,90 @@ func (n *Node) HomeSettings() HomeSettings {
 	return n.settings.value
 }
 
-func (n *Node) OnSettings(f func(HomeSettings)) {
+type RoutingRevision uint64
+
+func (n *Node) OnSettings(take func(HomeSettings, RoutingRevision) bool) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	n.settings.on = f
+	n.settings.on = func(s HomeSettings) {
+		next := n.routing.latest + 1
+		if take(s, next) {
+			n.routing.latest = next
+			n.routing.state = management.RoutingApplying
+		}
+	}
+}
+
+type routingSync struct {
+	latest, settled RoutingRevision
+	state, refusal  string
+	last            time.Time
+}
+
+func (r routingSync) stateNow() string {
+	if r.refusal != "" {
+		return r.refusal
+	}
+	return cmpOr(r.state, management.RoutingUnknown)
+}
+
+func (r routingSync) status() *management.RoutingSync {
+	s := &management.RoutingSync{State: r.stateNow()}
+	if !r.last.IsZero() {
+		at := r.last
+		s.LastAppliedAt = &at
+	}
+	return s
+}
+
+func (n *Node) receiveSettings(l *homeLink, raw json.RawMessage) {
+	var m settingsMessage
+	err := json.Unmarshal(raw, &m)
+	n.mu.Lock()
+	defer n.finishRoutingChange(n.routing)
+	if n.link != l {
+		return
+	}
+	switch {
+	case err != nil || m.Format != SettingsFormat:
+		log.Printf("error: link: your home's settings message cannot be read (format %d, this pluxy reads %d), so the settings it applies stay as they were: %v", m.Format, SettingsFormat, err)
+		n.routing.refusal = management.RoutingIncompatible
+		if err != nil || m.Format == 0 {
+			n.routing.refusal = management.RoutingRejected
+		}
+	case !n.settings.set(l.HomeID, m.HomeSettings):
+		n.routing.refusal = management.RoutingRejected
+	default:
+		n.routing.refusal = ""
+	}
+}
+
+func (n *Node) RoutingResult(rev RoutingRevision, applied bool) {
+	n.mu.Lock()
+	defer n.finishRoutingChange(n.routing)
+	if rev <= n.routing.settled || rev > n.routing.latest {
+		return
+	}
+	if applied {
+		n.routing.settled = rev
+		n.routing.last = n.now().UTC()
+	}
+	if rev == n.routing.latest {
+		if applied {
+			n.routing.state = management.RoutingApplied
+		} else {
+			n.routing.state = management.RoutingFailed
+		}
+	}
+}
+
+func (n *Node) finishRoutingChange(was routingSync) {
+	changed := was.stateNow() != n.routing.stateNow() || was.last != n.routing.last
+	f := n.onChange
+	n.mu.Unlock()
+	if changed && f != nil {
+		f()
+	}
 }
 
 func newKeptSettings(path string, validConfig func(json.RawMessage) error) keptCopy[HomeSettings] {

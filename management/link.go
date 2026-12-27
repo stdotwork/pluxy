@@ -477,10 +477,28 @@ const (
 // LinkAskerLeft is the Code of a LinkAttempt whose POST /link closed before the home answered.
 const LinkAskerLeft = "asker_left"
 
+const (
+	RoutingUnknown      = "unknown"
+	RoutingApplying     = "applying"
+	RoutingApplied      = "applied"
+	RoutingRejected     = "rejected"
+	RoutingIncompatible = "incompatible"
+	RoutingFailed       = "failed"
+)
+
+// RoutingSync describes home routing on this computer during the current link
+// since startup. LastAppliedAt excludes settings restored from disk.
+type RoutingSync struct {
+	State         string     `json:"state"`
+	LastAppliedAt *time.Time `json:"last_applied_at,omitempty"`
+}
+
 // LinkStatus is this core's link to a home. Home's address is the one last connected through.
 // Attempt is set only while State is LinkNone.
 type LinkStatus struct {
-	Update *DeviceUpdate `json:"update,omitempty"`
+	RoutingSync    *RoutingSync  `json:"routing_sync,omitempty"`
+	SwitchRevision string        `json:"switch_revision,omitempty"`
+	Update         *DeviceUpdate `json:"update,omitempty"`
 
 	State      string       `json:"state"`
 	CoreID     string       `json:"core_id"`
@@ -505,6 +523,10 @@ type LinkStatus struct {
 	// since this core started. An ID can be another account's since: MoveReceipts tells them apart.
 	AccountsMoved []string      `json:"accounts_moved,omitempty"`
 	MoveReceipts  []MoveReceipt `json:"move_receipts,omitempty"`
+
+	// UsagePending counts records this computer still holds for its home, including those
+	// sent but unconfirmed. Zero does not guarantee the home has a complete history.
+	UsagePending *int `json:"usage_pending,omitempty"`
 }
 
 // MoveReceipt says that the home with core ID Home confirmed it took the sign-in SignIn, which this

@@ -260,6 +260,12 @@ export interface LinkAttempt {
 }
 
 export interface LinkStatus {
+  usage_pending?: number;
+  routing_sync?: {
+    state: "unknown" | "applying" | "applied" | "rejected" | "incompatible" | "failed";
+    last_applied_at?: string;
+  };
+  switch_revision?: string;
   update?: DeviceUpdate;
   state: LinkState;
   core_id: string;
@@ -416,5 +422,6 @@ export const devicesApi = (host: Host) => ({
   linkToHome: (address: string, name?: string) =>
     host.call<LinkStatus>("POST", "/link", name ? { address, name } : { address }),
   unlink: () => host.call<UnlinkReply>("DELETE", "/link"),
+  unlinkForSwitch: (revision: string) => host.call<UnlinkReply>("DELETE", `/link/switch/${one(revision)}`),
   takeOver: (accounts: unknown[]) => host.call<TakeOverReply>("POST", "/home/take-over", { accounts }),
 });

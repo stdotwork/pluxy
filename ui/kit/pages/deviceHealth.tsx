@@ -23,7 +23,7 @@ const t = strings("deviceHealth", {
   result: "From home · {result}",
   accounts: { one: "1 account", other: "{count} accounts" },
   extensions: { one: "1 extension", other: "{count} extensions" },
-  connected: "Connected",
+  configured: "Configured",
   reconnect: "Reconnect in Tools there",
   extra: "{count} more were left out of this report.",
   empty: "No accounts or extensions reported.",
@@ -81,7 +81,7 @@ export function DeviceHealth({
               <ToolMark id={tool.id} name={tool.name} />
               <span class="dpane-main">{privacy.id(tool.name)}</span>
               <span class={tool.state === "configured" ? "dpane-end" : "device-failed"}>
-                {t(tool.state === "configured" ? "connected" : "reconnect")}
+                {t(tool.state === "configured" ? "configured" : "reconnect")}
               </span>
             </li>
           ))}

@@ -1025,6 +1025,33 @@ func printLinkRequests(x *invocation, requests []management.LinkRequest) {
 	}
 }
 
+func linkHealthFacts(s management.LinkStatus, when func(time.Time) string) [][2]string {
+	usage := "pending count unknown"
+	if n := s.UsagePending; n != nil {
+		usage = plural(int64(*n), "record") + " awaiting home confirmation"
+	}
+	routing := "unknown"
+	if r := s.RoutingSync; r != nil {
+		switch r.State {
+		case management.RoutingApplying:
+			routing = "applying here"
+		case management.RoutingApplied:
+			routing = "applied here"
+		case management.RoutingRejected:
+			routing = "rejected here"
+		case management.RoutingIncompatible:
+			routing = "unsupported format"
+		case management.RoutingFailed:
+			routing = "failed to apply here"
+		}
+	}
+	facts := [][2]string{{"Usage here", usage}, {"Home routing", routing}}
+	if r := s.RoutingSync; r != nil && r.LastAppliedAt != nil {
+		facts = append(facts, [2]string{"Last applied here", when(*r.LastAppliedAt)})
+	}
+	return facts
+}
+
 func printLinkStatus(x *invocation, s management.LinkStatus) {
 	switch s.State {
 	case management.LinkLinked:
@@ -1043,6 +1070,9 @@ func printLinkStatus(x *invocation, s management.LinkStatus) {
 		}
 		if s.Connection == management.ConnectionOffline {
 			x.printf("if your home has a new address, run: pluxy link <address>\n")
+		}
+		for _, f := range linkHealthFacts(s, func(t time.Time) string { return t.Local().Format(time.DateTime) }) {
+			x.printf("%s: %s\n", strings.ToLower(f[0]), f[1])
 		}
 		if len(s.Providers) > 0 {
 			printProviders(x, s.Providers)

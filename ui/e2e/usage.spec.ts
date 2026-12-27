@@ -66,6 +66,37 @@ test.beforeAll(async () => {
   trace.named = (await ask("fake-model", made.body.value)).trace;
 });
 
+test("Usage opens just the failures in an account's row and keeps the filtered view on Back", async ({
+  page,
+}) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  const url = `${core.base}/panel/#/usage?range=30d&by=account&provider=test%2Falpha`;
+  await page.goto(url);
+  const table = page.locator('[data-part="usage-breakdown"]');
+  const failed = table.getByRole("link", { name: /Failed requests for usage-account/ });
+  await expect(failed).toContainText("50%");
+  await expect(table.getByRole("link", { name: /Failed requests for usage-second/ })).toHaveCount(0);
+  const all = table.getByRole("link", { name: "Requests of usage-account" });
+  const query = new URLSearchParams((await all.getAttribute("href"))?.split("?")[1]);
+  expect(query.has("since")).toBe(true);
+  expect(query.get("provider")).toBe("test/alpha");
+  expect(query.has("failed")).toBe(false);
+  await all.focus();
+  await page.keyboard.press("Tab");
+  await expect(failed).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(rows(page)).toHaveCount(1);
+  await expect(row(page, trace.failed ?? "")).toBeVisible();
+  const filters = new URLSearchParams(new URL(page.url()).hash.split("?")[1]);
+  expect(Object.fromEntries(filters)).toEqual({ ...Object.fromEntries(query), failed: "1" });
+  await page.reload();
+  await expect(row(page, trace.failed ?? "")).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(url);
+  await expect(failed).toContainText("50%");
+});
+
 test("Requests opens newest first; Failed, an account and a key filter it, and the address carries them", async ({
   page,
 }) => {

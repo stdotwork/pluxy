@@ -27,7 +27,13 @@ In the panel, **Usage** answers who used what, when and what it cost:
 - **Will it last until reset?** shows [estimates](accounts.md) for accounts in the results, with
   limits likely to run out first at the top. Each estimate uses the account’s recent pace across
   all tools, even when you filter by tool. Select a limit to see its history in Accounts.
-- Click a day, a part of its column or an hour in **When you work** to see the requests behind it.
+- Select a day or part of its column to open Requests for the same time range.
+- Select a cell in **When you work** to open Requests for that local hour of the week.
+
+Usage groups requests into whole UTC hours. Where those hours start partway through a local hour,
+the panel shows when daily totals start. For example, in Kolkata a day runs from 00:30 to 00:30
+the next day. A request at 00:15 counts toward the previous day. **When you work** shows approximate
+local hours in these time zones. Requests checks each timestamp, so its count can differ.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/screens/usage-dark.webp">

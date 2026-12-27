@@ -6,9 +6,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 type settingsLog struct {
@@ -16,10 +19,11 @@ type settingsLog struct {
 	sets []HomeSettings
 }
 
-func (l *settingsLog) record(s HomeSettings) {
+func (l *settingsLog) record(s HomeSettings, _ RoutingRevision) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.sets = append(l.sets, s)
+	return !s.Empty()
 }
 
 func (l *settingsLog) last() HomeSettings {
@@ -121,5 +125,79 @@ func TestHomeSettingsThatDoNotCheckAreNeitherKeptNorSaved(t *testing.T) {
 	restarted.load("home-1")
 	if !restarted.value.equal(good.checked()) {
 		t.Errorf("settings after a restart = %+v, want the last valid ones", restarted.value)
+	}
+}
+
+func TestRoutingSyncBelongsToOneLinkAcrossReconnects(t *testing.T) {
+	t.Parallel()
+	p := newPair(t)
+	n := p.node
+	var received atomic.Uint64
+	n.OnSettings(func(s HomeSettings, rev RoutingRevision) bool {
+		received.Store(uint64(rev))
+		return !s.Empty()
+	})
+	p.approve(t, p.link(t).Match)
+	check := func(state string, at *time.Time) {
+		t.Helper()
+		got := n.Status().RoutingSync
+		if got == nil || got.State != state || !reflect.DeepEqual(got.LastAppliedAt, at) {
+			t.Fatalf("routing_sync = %+v, want %s at %v", got, state, at)
+		}
+	}
+	check("unknown", nil)
+	n.mu.Lock()
+	h := n.fromHome(n.online, n.link)[msgSettings]
+	n.mu.Unlock()
+	send := func(raw string) {
+		t.Helper()
+		if err := h(t.Context(), json.RawMessage(raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const first = `{"type":"settings","format":1,"config":{"routing":{}}}`
+	send(first)
+	check("applying", nil)
+	firstRevision := RoutingRevision(received.Load())
+	n.RoutingResult(firstRevision, true)
+	at := n.Status().RoutingSync.LastAppliedAt
+	if at == nil {
+		t.Fatal("no successful application time")
+	}
+	send(`{"type":"settings","format":1,"config":[]}`)
+	check("rejected", at)
+	send(`{"type":"settings","format":1,"packages":"bad"}`)
+	check("rejected", at)
+	send(`{"type":"settings","format":2,"config":{}}`)
+	check("incompatible", at)
+	send(first)
+	check("applied", at)
+	const second = `{"type":"settings","format":1,"config":{"routing":{"max_attempts":2}}}`
+	send(second)
+	old := RoutingRevision(received.Load())
+	n.RoutingResult(old, false)
+	send(second)
+	check("failed", at)
+	restartHome(p)
+	eventually(t, "the device reconnects", func() bool { return online(n) && p.home.AnyOnline() })
+	check("failed", at)
+
+	if _, err := n.Unlink(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n.Status().RoutingSync != nil {
+		t.Fatal("routing history after unlink")
+	}
+	p.home.ShareSettings(HomeSettings{Config: json.RawMessage(`{"routing":{"max_attempts":2}}`)})
+	p.approve(t, p.link(t).Match)
+	eventually(t, "same routing on a new link", func() bool { return n.Status().RoutingSync.State == "applying" })
+	send(`{"type":"settings","format":2}`)
+	n.RoutingResult(firstRevision, true)
+	n.RoutingResult(old, true)
+	n.RoutingResult(old, false)
+	check("applying", nil)
+	n.RoutingResult(RoutingRevision(received.Load()), true)
+	if got := n.Status().RoutingSync; got.State != "applied" || got.LastAppliedAt == nil || !got.LastAppliedAt.After(*at) {
+		t.Fatalf("same home relink: %+v", got)
 	}
 }

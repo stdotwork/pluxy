@@ -431,7 +431,7 @@ it. Changing a managed setting on the device (`pluxy settings set routing.strate
 `pluxy chain set`, `pluxy ext enable`, and the same in the panel, where such rows say "Managed on your home") is refused
 with a message that names your home. Change it on your home and the device follows. The one exception:
 you can install an extension your home runs and the device lacks. While your home is
-offline, the device keeps routing with the last settings it got.
+offline, the device keeps routing with the last settings it applied.
 
 The device runs the version of each extension your home runs. If it cannot get that version (for
 example, a bundled extension while the two run different pluxy versions), it keeps its own and retries
@@ -443,8 +443,8 @@ Claude Code on your home leaves it connected on the device.
 ### Usage
 
 The device sends your home one record per request: model, account, tokens, cost, timing and outcome,
-never a prompt, reply, header, key or client address. Records wait on the device while your home is
-offline and are sent when it reconnects. On your home, `pluxy usage --by device` and
+never a prompt, reply, header, key or client address. While your home is offline, the device keeps
+up to 20,000 records to send when it reconnects. On your home, `pluxy usage --by device` and
 `pluxy usage events --device <name>` read them. Request logs stay on the device.
 
 To check for a log, open the request in **Requests** on your home. Copy the trace ID below the name
@@ -463,8 +463,16 @@ the code `waiting_for_home`.
 After either computer slept, the device finds its home again within seconds of waking. A device whose
 clock is wrong still uses the accounts it is lent; its log says by how much the two clocks differ.
 
-`pluxy link status` shows the connection (`online`, `connecting` or `offline`), since when, the last
-error, and the accounts that are not at your home.
+On the device, run `pluxy link status` to check the connection (`online`, `connecting` or `offline`),
+how long it has been that way, the last error and which accounts are still here. Even when the
+connection is `online`, usage records may be waiting and routing changes can fail.
+
+- **Usage here** counts records this device still holds while it waits for your home to confirm
+  them, including records already sent. Zero means none are waiting here. Your home's history
+  may still be incomplete. The count is unknown if the device can't read it or runs an older core.
+- **Home routing** tells you whether this device applied your home's routing settings.
+  **Last applied here** shows the last success on this link since pluxy started. You can see
+  that time even if a newer change failed or your home is now offline.
 
 ## When your home's address changes
 
@@ -538,10 +546,14 @@ pluxy unlink
 ```
 
 The device tells your home to forget it and goes back to standalone. It drops your home's accounts,
-keys and settings at once, and its own settings apply again. Usage records not yet sent stay in the
-device's own usage, and reach your home if you link the device to it again. If your home does not answer within 5
-seconds, the device unlinks anyway, and your home
-lists it until you remove it there. `pluxy unlink` also withdraws a request still waiting.
+keys and settings at once, and its own settings apply again. If your home does not answer within 5
+seconds, the device unlinks anyway, and your home lists it until you remove it there. `pluxy unlink`
+also withdraws a request still waiting.
+
+Unlinking leaves the device's own usage history in place. If you link directly back to the same home,
+the device tries to send records it had never sent. If you link to another home first, the device
+sets those records aside locally. It sends none of them to your new home and does not automatically
+send them if you switch back.
 
 ## Move your home to another computer
 
