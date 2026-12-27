@@ -573,6 +573,8 @@ test("lent accounts are named from the account list, and fall back to their ID",
 
 const posts = (w: { calls: Call[] }, path: string) =>
   w.calls.filter((c) => c.method === "POST" && c.path === path).map((c) => c.body);
+const codeHelp = (root: FakeNode) =>
+  all(root, "details").find((d) => d.textContent.startsWith("It does not work"))?.textContent;
 const add = (root: FakeNode) => button(root, "Add a computer");
 const closeSide = (root: FakeNode) =>
   all(parts(root, "devices-side")[0] as FakeNode, "button").find((b) =>
@@ -592,6 +594,9 @@ test("standalone offers both choices; adding a computer shows one command with a
   const dialog = inDialog(m.root);
   expect(dialog).toContain(`pluxy link ${JOIN}1`);
   expect(dialog).toContain("This join code links one computer and ends in 9m.");
+  expect(codeHelp(m.root)).toContain(
+    "This code expires in 9m or when one computer joins, whichever comes first.",
+  );
   expect(dialog).toContain("pluxy cannot show it again");
   expect(dialog).toContain("on the same network as this one, or run Tailscale signed in to the same account");
   expect(dialog).toContain("It has no pluxy yet");
@@ -660,6 +665,9 @@ test("a code for several computers takes how many and how long, and counts who j
     address: "http://192.168.1.20:7589",
   });
   expect(inDialog(m.root)).toContain("This join code links 3 computers and ends in 9m. 0 joined.");
+  expect(codeHelp(m.root)).toContain(
+    "This code expires in 9m or when 3 computers have joined, whichever comes first.",
+  );
   const progress = (joined: number) => ({
     ...w.state.devices,
     codes: [codeOf({ id: "made2", computers: 3, joined })],
