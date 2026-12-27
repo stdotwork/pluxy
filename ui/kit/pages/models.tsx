@@ -297,7 +297,6 @@ function ServedModels(props: {
   pools: PoolMembers | undefined;
   accountName: (id: string) => string;
 }) {
-  // Once used, keep the field mounted so clearing it after a refresh preserves focus.
   const [filter, setFilter] = useState<string>();
   const query = filter ?? "";
   const groups = groupModels(props.models, props.pools);
