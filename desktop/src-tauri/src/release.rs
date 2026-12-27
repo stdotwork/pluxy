@@ -57,7 +57,7 @@ pub struct UpdateArtifact {
     pub size: u64,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct RawFeed {
     format: u64,
     releases: Vec<Release>,
@@ -127,15 +127,17 @@ fn utc_time(s: &str) -> bool {
 }
 
 pub fn parse_feed(bytes: &[u8]) -> Result<Feed, String> {
+    check_feed(network_feed(bytes)?)
+}
+
+fn network_feed(bytes: &[u8]) -> Result<RawFeed, String> {
     if bytes.len() as u64 > MAX_FEED {
         return Err("the feed is larger than 1 MiB".into());
     }
-    check_feed(bytes)
+    serde_json::from_slice(bytes).map_err(|e| format!("the feed is not valid: {e}"))
 }
 
-fn check_feed(bytes: &[u8]) -> Result<Feed, String> {
-    let raw: RawFeed =
-        serde_json::from_slice(bytes).map_err(|e| format!("the feed is not valid: {e}"))?;
+fn check_feed(raw: RawFeed) -> Result<Feed, String> {
     if raw.format != FORMAT {
         return Err(format!(
             "the feed has format {}; this app reads format {FORMAT}",
@@ -220,13 +222,6 @@ impl Feed {
             .max_by(|(a, _), (b, _)| a.cmp_precedence(b))
             .map(|(_, r)| r)
     }
-
-    fn to_json(&self) -> serde_json::Value {
-        serde_json::json!({
-            "format": FORMAT,
-            "releases": self.releases.iter().map(|(_, r)| r).collect::<Vec<_>>(),
-        })
-    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -242,7 +237,7 @@ pub struct Settings {
 struct CacheFile {
     source: String,
     checked_at: u64,
-    feed: serde_json::Value,
+    feed: RawFeed,
 }
 
 struct Cached {
@@ -553,7 +548,7 @@ impl Releases {
         if &c.source != source {
             return None;
         }
-        let feed = check_feed(&serde_json::to_vec(&c.feed).ok()?).ok()?;
+        let feed = check_feed(c.feed).ok()?;
         Some(Cached {
             source: c.source,
             checked_at: c.checked_at,
@@ -643,18 +638,20 @@ impl Releases {
             return;
         }
         let feed = read.and_then(|b| {
-            parse_feed(&b).map_err(|e| Problem {
-                offline: false,
-                message: format!("The release feed was refused: {e}"),
-            })
+            network_feed(&b)
+                .and_then(|raw| check_feed(raw.clone()).map(|feed| (raw, feed)))
+                .map_err(|e| Problem {
+                    offline: false,
+                    message: format!("The release feed was refused: {e}"),
+                })
         });
         match feed {
-            Ok(feed) => {
+            Ok((raw, feed)) => {
                 let checked_at = now();
                 let file = CacheFile {
                     source: source.to_string(),
                     checked_at,
-                    feed: feed.to_json(),
+                    feed: raw,
                 };
                 if let Some(dir) = self.cache_path.parent() {
                     let _ = fs::create_dir_all(dir);
@@ -1278,11 +1275,57 @@ mod tests {
         let check = r.begin_check().unwrap();
         r.checked(&check, Ok(raw));
         assert_eq!(r.view("0.1.0", None).problem, None);
-        let kept = fs::metadata(d.join("release-feed.json")).unwrap().len();
+        let cache = d.join("release-feed.json");
+        let mut legacy: serde_json::Value =
+            serde_json::from_slice(&fs::read(&cache).unwrap()).unwrap();
+        let escaped = https_url(&url).unwrap();
+        for release in legacy["feed"]["releases"].as_array_mut().unwrap() {
+            release["notes_url"] = escaped.clone().into();
+        }
+        fs::write(&cache, serde_json::to_vec(&legacy).unwrap()).unwrap();
+        let kept = fs::metadata(&cache).unwrap().len();
         assert!(kept > MAX_FEED && kept <= MAX_CACHE, "{kept}");
         let v = open().view("0.1.0", None);
         assert!(v.checked_at.is_some(), "the kept feed did not reload");
         assert_eq!(v.app.latest.unwrap().version, "1.0.255");
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_feed_with_many_escaped_update_urls_survives_a_restart() {
+        let url = format!("https://example.com/{}", "é".repeat(338));
+        let artifact = serde_json::json!({"url": url, "signature": "c2ln", "size": 7});
+        let releases = (0..MAX_RELEASES)
+            .map(|i| {
+                let mut r = rel("app", &format!("1.0.{i}"), "stable");
+                r["update"] = serde_json::json!({
+                    "linux-x86_64-appimage": artifact, "windows-x86_64": artifact,
+                    "darwin-x86_64": artifact, "darwin-aarch64": artifact,
+                });
+                r
+            })
+            .collect::<Vec<_>>();
+        let raw =
+            serde_json::to_vec(&serde_json::json!({"format": 1, "releases": releases})).unwrap();
+        assert!(raw.len() as u64 <= MAX_FEED);
+        let d = dir();
+        let cache = d.join("release-feed.json");
+        let open = || Releases::open(d.join("release.json"), cache.clone());
+        let mut r = open();
+        let src = r
+            .check_source(Some("https://feed.example/feed.json"))
+            .unwrap();
+        r.apply_source(src, r.revision()).unwrap();
+        let check = r.begin_check().unwrap();
+        r.checked(&check, Ok(raw));
+        let latest = r.latest(Product::App).unwrap();
+        assert_eq!(
+            latest.update["linux-x86_64-appimage"].url,
+            https_url(&url).unwrap()
+        );
+        let kept = fs::metadata(&cache).unwrap().len();
+        assert!(kept <= MAX_CACHE, "{kept}");
+        assert_eq!(open().latest(Product::App), Some(latest));
         fs::remove_dir_all(d).unwrap();
     }
 

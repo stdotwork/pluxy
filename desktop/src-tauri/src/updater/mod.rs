@@ -1215,7 +1215,7 @@ fn confirm_rollback(
     confirmation::request(&app, id.clone())?;
     std::thread::spawn(move || {
         let st = app.state::<App>();
-        let deadline = Instant::now() + Duration::from_secs(75);
+        let deadline = Instant::now() + confirmation::WAIT;
         let result = loop {
             if let Some(r) = st.confirmations.lock().unwrap().take_result(&id) {
                 break Some(r);
