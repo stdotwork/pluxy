@@ -645,7 +645,8 @@ func TestUsageAppendedAfterAnInterruptedWriteSurvivesAnotherRestart(t *testing.T
 	}
 }
 
-func TestAnAcknowledgementCannotEraseUsageTheDeviceCouldNotRead(t *testing.T) {
+func unreadableOutbox(t *testing.T) (*outbox, func()) {
+	t.Helper()
 	dir := t.TempDir()
 	o := newOutbox(dir)
 	o.load(homeID)
@@ -664,13 +665,21 @@ func TestAnAcknowledgementCannotEraseUsageTheDeviceCouldNotRead(t *testing.T) {
 	o = newOutbox(dir)
 	o.load(homeID)
 	o.online()
+	return o, func() {
+		t.Helper()
+		if err := os.Remove(o.records); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(saved, o.records); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestAnAcknowledgementCannotEraseUsageTheDeviceCouldNotRead(t *testing.T) {
+	o, repair := unreadableOutbox(t)
 	o.add(record(3))
-	if err := os.Remove(o.records); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Rename(saved, o.records); err != nil {
-		t.Fatal(err)
-	}
+	repair()
 	o.ack(1)
 	if n := countUsageLines(t, o.records); n != 2 {
 		t.Fatalf("the acknowledgement left %d records on disk, want both until the device can read them", n)
@@ -678,10 +687,45 @@ func TestAnAcknowledgementCannotEraseUsageTheDeviceCouldNotRead(t *testing.T) {
 
 	o.online()
 	o.ack(1)
-	o = newOutbox(dir)
+	o = newOutbox(filepath.Dir(o.records))
 	o.load(homeID)
 	if m, ok := o.batch(); !ok || m.Seq != 2 || len(m.Records) != 2 || string(m.Records[0]) != `{"n":2}` || string(m.Records[1]) != `{"n":3}` {
 		t.Fatalf("after recovery got %s from %d, want records 2 and 3 from 2", m.Records, m.Seq)
+	}
+}
+
+func TestUsageRecoversWithoutReconnecting(t *testing.T) {
+	o, repair := unreadableOutbox(t)
+	o.add(record(3))
+	o.ack(1)
+	if _, ok := o.batch(); ok {
+		t.Fatal("sent usage before reading the queue")
+	}
+	repair()
+	if m, ok := o.batch(); !ok || m.Seq != 2 || len(m.Records) != 2 || string(m.Records[0]) != `{"n":2}` || string(m.Records[1]) != `{"n":3}` {
+		t.Fatalf("after retry got %s from %d, want records 2 and 3 from 2", m.Records, m.Seq)
+	}
+}
+
+func TestUnlinkWithAnUnreadableOutboxKeepsOnlyUnsentUsage(t *testing.T) {
+	for _, before := range []bool{true, false} {
+		o, repair := unreadableOutbox(t)
+		want := records(2, 2)
+		if before {
+			o.add(record(3))
+			repair()
+			want = records(2, 3)
+		}
+		o.leave()
+		if !before {
+			repair()
+		}
+		o = newOutbox(filepath.Dir(o.records))
+		o.load(homeID)
+		m, ok := o.batch()
+		if !ok || m.Seq != 2 || !slices.EqualFunc(m.Records, want, func(r json.RawMessage, w string) bool { return string(r) == w }) {
+			t.Errorf("repaired before unlink = %v, got %s from %d, want %s from 2", before, m.Records, m.Seq, want)
+		}
 	}
 }
 
