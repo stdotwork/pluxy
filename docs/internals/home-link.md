@@ -27,7 +27,8 @@ A link token opens the link routes and nothing else. The management API answers 
 | `state/home-link.json` | Device | Home's core id, name and known addresses; the link token. `state/home-link-copy.json` is its copy, for when it is damaged |
 | `state/home-keys.json` | Device | Hashes, IDs, labels and masked forms of the home's client and quota keys |
 | `state/home-settings.json` | Device | The last settings message that passed its checks |
-| `state/home-usage.jsonl`, `state/home-usage.json` | Device | Usage records waiting for the home; highest number sent and acknowledged |
+| `state/home-usage.jsonl`, `state/home-usage.json` | Device | Usage records with their home ID and the highest numbers sent and acknowledged |
+| `state/home-usage-saved-*` | Device | Queues set aside on a change of home or during recovery |
 | `credentials/.kept-ids` | Device | IDs of moved accounts that kept another ID than the home's |
 | `state/link-ended.json` | Device or former device | Why the last link or request ended |
 
@@ -402,9 +403,21 @@ acknowledges, takes the records it had sent as stored and renumbers the unsent o
 number. A home restored from an older `devices.json` may acknowledge a lower number than the device
 saw; the device ignores it, and the records in between are missing on the home unless it held them.
 
-When a device unlinks, the records already on the home stay there under its core id and name. Records
-it had never sent wait in case it links to the same home again; linking to another home deletes them.
-Records sent but not acknowledged are not sent again, since the home may have them.
+**Unlinking.** Records already on the home stay there under the device's core id and name. The
+device keeps unsent records for a direct relink to that home. It normally drops records it already
+sent, even without confirmation, because the home may have them.
+
+**Changing homes.** Each local queue entry names its home. Older entries without that ID need an
+intact position file from the older format to identify their home. If any entries belong elsewhere
+or cannot be identified, the device saves the original queue as `state/home-usage-saved-*` before
+keeping only entries for the current home. These files can include confirmed records. The device
+never sends from them automatically, even if it later returns to a previous home.
+
+**Recovery.** While the device cannot read the position file, it saves new entries with their home
+ID and defers numbering them. Once it can read the file, it uses the saved position and the home's
+confirmation to resume delivery. Older versions can discard entries that still lack numbers.
+A lost or damaged position can lead to repeats. If the queue itself cannot be saved, a restart
+can lose new records.
 
 ## Addresses and transport
 

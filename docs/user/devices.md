@@ -443,8 +443,8 @@ Claude Code on your home leaves it connected on the device.
 ### Usage
 
 The device sends your home one record per request: model, account, tokens, cost, timing and outcome,
-never a prompt, reply, header, key or client address. Records wait on the device while your home is
-offline and are sent when it reconnects. On your home, `pluxy usage --by device` and
+never a prompt, reply, header, key or client address. While your home is offline, the device keeps
+up to 20,000 records to send when it reconnects. On your home, `pluxy usage --by device` and
 `pluxy usage events --device <name>` read them. Request logs stay on the device.
 
 To check for a log, open the request in **Requests** on your home. Copy the trace ID below the name
@@ -546,10 +546,14 @@ pluxy unlink
 ```
 
 The device tells your home to forget it and goes back to standalone. It drops your home's accounts,
-keys and settings at once, and its own settings apply again. Usage records not yet sent stay in the
-device's own usage, and reach your home if you link the device to it again. If your home does not answer within 5
-seconds, the device unlinks anyway, and your home
-lists it until you remove it there. `pluxy unlink` also withdraws a request still waiting.
+keys and settings at once, and its own settings apply again. If your home does not answer within 5
+seconds, the device unlinks anyway, and your home lists it until you remove it there. `pluxy unlink`
+also withdraws a request still waiting.
+
+Unlinking leaves the device's own usage history in place. If you link directly back to the same home,
+the device tries to send records it had never sent. If you link to another home first, the device
+sets those records aside locally. It sends none of them to your new home and does not automatically
+send them if you switch back.
 
 ## Move your home to another computer
 
