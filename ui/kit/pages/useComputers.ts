@@ -5,6 +5,7 @@ import {
   type ComputersTraffic,
   DEVICE_ASKED,
   DEVICES_CHANGED,
+  type Device,
   type DevicesReply,
   type HomeComputers,
   LINK_CHANGED,
@@ -160,8 +161,12 @@ export function useTrafficRead() {
   return { traffic, staleAt: state.phase === "failed" ? state.at : undefined, countSoon };
 }
 
-export function useRunningElsewhere(): RunningRequest[] {
-  return runningElsewhere(useTraffic(), usePrivacy());
+export function useRunningElsewhere(devices: readonly Device[] | undefined): RunningRequest[] {
+  const { traffic, staleAt } = useTrafficRead();
+  const p = usePrivacy();
+  if (!devices || staleAt !== undefined) return [];
+  const online = new Set(devices.filter((d) => d.online).map((d) => d.id));
+  return runningElsewhere(traffic, p).filter((r) => r.device && online.has(r.device));
 }
 
 export function runningElsewhere(traffic: ComputersTraffic | undefined, p: Privacy): RunningRequest[] {

@@ -1,7 +1,7 @@
 import type { ComponentProps } from "preact";
 import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { problem, type UsageEvent, type UsageGroup } from "../api";
-import { DEVICES_CHANGED } from "../api/devices";
+import { DEVICES_CHANGED, type Device } from "../api/devices";
 import { usePageFrame } from "../appFrame";
 import { Button, Empty, Search, SegmentedControl, SkeletonRows } from "../base";
 import { Kept } from "../kept";
@@ -191,9 +191,9 @@ export function withOlder(newest: Rows, shown: Rows): Rows {
   return older.length === 0 ? newest : { rows: [...newest.rows, ...older], more: shown.more };
 }
 
-function Running(props: { names: ComponentProps<typeof RunningNow>["names"] }) {
+function Running(props: { names: ComponentProps<typeof RunningNow>["names"]; devices?: readonly Device[] }) {
   const { requests, reload } = useRunning(true);
-  const elsewhere = useRunningElsewhere();
+  const elsewhere = useRunningElsewhere(props.devices);
   return <RunningNow requests={[...requests, ...elsewhere]} names={props.names} reload={reload} />;
 }
 
@@ -213,7 +213,8 @@ export function RequestsPage() {
   const accounts = useLoad("accounts", api.accounts);
   const devices = useLoad("devices", api.devices);
   useCoreEvents([DEVICES_CHANGED], devices.reload);
-  const linked = shownNames(devices.phase === "ready" ? (devices.data?.devices ?? []) : [], p);
+  const currentDevices = devices.phase === "ready" ? devices.data?.devices : undefined;
+  const linked = shownNames(currentDevices ?? [], p);
   const keys = useLoad("keys", api.clientKeys);
   const packages = useLoad("packages", api.packages);
   const settings = useLoad("settings", api.coreSettings);
@@ -1064,7 +1065,7 @@ export function RequestsPage() {
         <Notice tone="muted">{t("savedCapped", { count: SAVE_LIMIT.toLocaleString() })}</Notice>
       )}
       {saved.namesNotice}
-      {!nearby && <Running names={names} />}
+      {!nearby && <Running names={names} devices={currentDevices} />}
       {(recordOff || !shown?.rows.length) && nearbyHeader}
       {!nearby && !recordOff && (
         <Kept

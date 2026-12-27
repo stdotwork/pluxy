@@ -248,6 +248,72 @@ test("a request that started during an old read of what is running appears once 
 
 const unavailable: Answer = { status: 503, body: { error: { code: "internal", message: "down" } } };
 
+async function linkedRequests() {
+  jest.useFakeTimers();
+  const started_at = new Date().toISOString();
+  const desk = {
+    id: "d".repeat(32),
+    name: "desk",
+    online: true,
+    match: "one-two-three",
+    linked_at: started_at,
+  };
+  const local = { id: "local", model: "local-model", started_at };
+  const remote = { id: "remote", model: "remote-model", started_at };
+  const day = { requests: 0, hourly: Array(24).fill(0), uses: [] };
+  const state = { devices: [desk], running: [remote], failed: "" };
+  const page = await mountWith(
+    <RefreshFrame>
+      <RequestsPage />
+    </RefreshFrame>,
+    (path) => {
+      if (path === state.failed) return unavailable;
+      if (path === "/requests") return ok({ requests: [local] });
+      if (path === "/devices")
+        return ok({ linking: { open: false }, devices: state.devices, requests: [], accounts: [] });
+      if (path === "/devices/traffic")
+        return ok({
+          since: started_at,
+          hours: 24,
+          computers: [
+            { ...day, computer: "", running: [local] },
+            { ...day, computer: desk.id, name: desk.name, running: state.running },
+          ],
+        });
+      return requestsAnswer(path);
+    },
+  );
+  const text = () => page.root.textContent;
+  expect(text()).toContain("remote-model");
+  expect(text()).toContain("local-model");
+  return { ...page, text, state, desk, remote };
+}
+
+for (const path of ["/devices/traffic", "/devices"]) {
+  test(`Requests hides stale linked work if ${path} fails and recovers on retry`, async () => {
+    const page = await linkedRequests();
+    page.state.failed = path;
+    await page.click("Refresh");
+    expect(page.text()).toContain("local-model");
+    expect(page.text()).not.toContain("remote-model");
+    page.state.failed = "";
+    page.state.running = [{ ...page.remote, id: "new", model: "new-model" }];
+    await page.click("Try again");
+    expect(page.text()).toContain("new-model");
+    expect(page.text()).not.toContain("remote-model");
+  });
+}
+
+for (const lost of ["offline", "unlinked"]) {
+  test(`Requests drops work from an ${lost} computer on the device change`, async () => {
+    const page = await linkedRequests();
+    page.state.devices = lost === "offline" ? [{ ...page.desk, online: false }] : [];
+    await page.hear("devices.changed", {});
+    expect(page.text()).toContain("local-model");
+    expect(page.text()).not.toContain("remote-model");
+  });
+}
+
 function requestPage(rows: (typeof finished)[], query: URLSearchParams) {
   const before = Number(query.get("before"));
   const matching = rows.filter((r) => !before || r.seq < before);
