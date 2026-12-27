@@ -2012,6 +2012,25 @@ test("a request that starts in the same millisecond as the last count still show
   }
 });
 
+test("Hide names omits saved pairing words but keeps the words needed to approve a request", async () => {
+  const saved = { ...laptop, match: "saved-match-fixture" };
+  const pending = { ...request, match: "pending-match-fixture" };
+  const w = world({ devices: { ...home(saved), requests: [pending] } });
+  const m = await w.mountTree(
+    <PrivacyContext.Provider value={privacyMasks(true)}>
+      <DevicesPage />
+    </PrivacyContext.Provider>,
+  );
+  expect(m.text().includes(pending.match)).toBe(true);
+  await w.click(nodeOf(m.root, saved.id));
+  const details = pane(m.root);
+  const exposesMatch = (node: FakeNode): boolean =>
+    node.attributes.some((a) => a.value.includes(saved.match)) || node.childNodes.some(exposesMatch);
+  expect(details.textContent.includes(saved.match)).toBe(false);
+  expect(exposesMatch(details)).toBe(false);
+  expect(all(details, "dt").map((t) => t.textContent)).toContain("Linked");
+});
+
 test("opening a computer keeps it in the address, and its details hold the everyday actions", async () => {
   const w = world({ devices: home(laptop), traffic: dayOf(trafficOf()), accounts: [codexAccount] });
   const m = await w.mount();

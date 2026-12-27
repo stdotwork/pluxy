@@ -431,8 +431,8 @@ export function ComputerPanel(props: {
         : c.version,
     ]);
   if (d?.address) facts.push([t("address"), p.text(d.address, [d.name])]);
-  if (d) {
-    facts.push([t("linked"), <Time value={d.linked_at} />]);
+  if (d) facts.push([t("linked"), <Time value={d.linked_at} />]);
+  if (d && (d.code || !p.on)) {
     facts.push([
       t("joined"),
       d.code ? t("joinedCode", { id: d.code }) : t("joinedWords", { match: d.match }),
