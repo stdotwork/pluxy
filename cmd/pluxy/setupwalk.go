@@ -268,6 +268,17 @@ func (f walkFacts) providerReady(p management.SetupPick) bool {
 	return p.Kind == "provider" && p.Installed && (f.running == nil || f.running[p.ID])
 }
 
+func (f walkFacts) providerUnavailable() bool {
+	return !f.done("install") && len(installedProviders(f)) != 0
+}
+
+func (f walkFacts) openStepPhrase(step string) string {
+	if (step == "install" || step == "accounts") && f.providerUnavailable() {
+		return "checking the unavailable provider with pluxy ext list"
+	}
+	return openStepPhrases[step]
+}
+
 func (f walkFacts) done(step string) bool {
 	switch step {
 	case "switch":
@@ -1096,6 +1107,8 @@ func (w *setupWalk) toolsStep(f walkFacts) error {
 	case len(connect) == 0 || f.done("accounts"):
 	case w.device:
 		w.say("%s\n", w.noAccountYet())
+	case f.providerUnavailable():
+		w.say("A tool you connect will get errors until a provider is ready.\n")
 	default:
 		w.say("pluxy has no working account yet, so a tool you connect gets errors until you add one.\n")
 	}
@@ -1147,11 +1160,11 @@ func (w *setupWalk) finish(f walkFacts) error {
 		case f.skipped(step):
 			open = append(open, openStepPhrases[step]+" (skipped)")
 		default:
-			open = append(open, openStepPhrases[step])
+			open = append(open, f.openStepPhrase(step))
 		}
 	}
 	if len(open) > 0 {
-		w.say("Not done yet: %s.\n", strings.Join(open, ", "))
+		w.say("Not done yet: %s.\n", strings.Join(slices.Compact(open), ", "))
 	}
 	if !s.UpdateCheck && !s.UpdateCheckAsked {
 		a, err := w.choose(updateCheckQuestion, "n", "yn")
@@ -1227,7 +1240,7 @@ func (w *setupWalk) noAccountYet() string {
 
 func (w *setupWalk) nextSteps(f walkFacts, used []string) {
 	if !f.done("accounts") {
-		if !w.device && !f.done("install") && len(installedProviders(f)) > 0 {
+		if !w.device && f.providerUnavailable() {
 			w.say("Run pluxy ext list to check why no installed provider is ready.\n")
 		} else {
 			w.say("%s\n", w.noAccountYet())

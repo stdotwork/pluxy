@@ -462,7 +462,8 @@ func TestSetupWalkInstallIsNotDoneWhileTheProviderIsNotRunning(t *testing.T) {
 	wantNone(t, "stdout", out, "2/5 Install: done already")
 	wantNone(t, "stderr", errOut, "Sign in to Claude")
 	wantAll(t, "stdout", out, "pluxy ext list")
-	wantAll(t, "stdout", out, "Not done yet: installing a kind of AI account")
+	wantNone(t, "stdout", out, "installing a kind of AI account", "signing in to an account")
+	wantAll(t, "stdout", out, "Not done yet:")
 }
 
 func TestSetupWalkOffersSignInAgainWhenNoAccountCanServe(t *testing.T) {

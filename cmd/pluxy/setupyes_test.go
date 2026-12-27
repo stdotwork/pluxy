@@ -457,6 +457,11 @@ func TestSetupYesChecksCurrentProviders(t *testing.T) {
 		f.extensions = []map[string]any{ext(tc.state, tc.current), ext("draining", false)}
 		f.accounts = []map[string]any{{"id": "a1", "name": "Work", "extension": "pluxy/claude", "state": "active", "health": map[string]any{"state": "ok"}}}
 		rep, out, errOut, _ := f.yes()
+		if !tc.available {
+			summary := stepOf(t, rep, "done").Text
+			wantNone(t, "done", summary, "installing a kind of AI account", "signing in to an account")
+			wantAll(t, "done", summary, "pluxy ext list")
+		}
 		if !tc.available && (!slices.Contains(rep.Next, "pluxy ext list") || slices.Contains(rep.Next, "pluxy account add pluxy/claude")) {
 			t.Errorf("%+v: next commands %q", tc, rep.Next)
 		}

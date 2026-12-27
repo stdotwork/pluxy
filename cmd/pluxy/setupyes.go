@@ -393,7 +393,7 @@ func (r *setupRun) accountsStep(f walkFacts) setupStep {
 		return setupStep{Step: "accounts", State: stepWaiting, Text: "waiting for an installed provider to be ready", Next: []string{"pluxy ext list"}}
 	}
 	if len(next) == 0 {
-		return setupStep{Step: "accounts", State: stepWaiting, Text: "no kind of AI account is installed, so there is nothing to sign in to yet: pluxy setup --yes --pick <id> installs one, such as pluxy/openai-compatible for a service you reach with a base URL and an API key", Next: []string{"pluxy setup"}}
+		return setupStep{Step: "accounts", State: stepWaiting, Text: "install a provider before signing in. For example, if your service uses a base URL and an API key, run pluxy setup --yes --pick pluxy/openai-compatible", Next: []string{"pluxy setup"}}
 	}
 	return setupStep{Step: "accounts", State: stepWaiting,
 		Text: fmt.Sprintf("waiting for a sign-in to %s, which needs you: pluxy account add prints an address to open or asks for a key (pluxy account methods lists the ways to sign in and what each value is)%s", joinOr(names), secretNote(asksSecret)),
@@ -527,11 +527,11 @@ func (r *setupRun) doneStep(f walkFacts) setupStep {
 	var open []string
 	for _, st := range r.rep.Steps {
 		if st.State == stepWaiting || st.State == stepFailed {
-			open = append(open, openStepPhrases[st.Step])
+			open = append(open, f.openStepPhrase(st.Step))
 		}
 	}
 	if len(open) > 0 {
-		return setupStep{Step: "done", State: stepOpen, Text: "not finished yet: " + joinNames(open) + " still to do; run " + r.resume(r.x.opts.picks) + " again after that"}
+		return setupStep{Step: "done", State: stepOpen, Text: "not finished yet: " + joinNames(slices.Compact(open)) + " still to do; run " + r.resume(r.x.opts.picks) + " again after that"}
 	}
 	if !f.setup.FirstRun {
 		return setupStep{Step: "done", State: stepDone, Text: "setup was finished already"}
