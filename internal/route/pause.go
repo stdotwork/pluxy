@@ -310,11 +310,15 @@ func (s *State) clearPause(a *Account) bool {
 	return true
 }
 
+func (p *pause) idle(cutoff time.Time, oldest uint64) bool {
+	return p.probe == 0 && p.seen.Before(cutoff) && p.until.Before(cutoff) && (oldest == 0 || oldest > max(p.last, p.answered))
+}
+
 func (s *State) prunePauses(cutoff time.Time) {
-	o := s.oldest()
+	oldest := s.oldest()
 	changed := false
 	for key, p := range s.pauses {
-		if p.probe == 0 && p.seen.Before(cutoff) && p.until.Before(cutoff) && (o == 0 || o > max(p.last, p.answered)) {
+		if p.idle(cutoff, oldest) {
 			delete(s.pauses, key)
 			changed = changed || !p.until.IsZero()
 		}

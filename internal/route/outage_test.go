@@ -225,3 +225,48 @@ func TestAStandInRemainsWhileAnotherEndpointIsPaused(t *testing.T) {
 		t.Fatalf("outages %+v, want only the second endpoint with its stand-in", out)
 	}
 }
+
+func TestTheFirstRequestAfterIdleSkipsTheExpiredStandIn(t *testing.T) {
+	for _, tc := range []struct {
+		name                 string
+		after                time.Duration
+		preview, wantStandIn bool
+	}{
+		{"at the idle cutoff", 0, true, true},
+		{"past the cutoff", time.Nanosecond, false, false},
+		{"past the cutoff with preview", 2 * sweepEvery, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, noBlocks(Config{}), outageAccounts()...)
+			h.down(5, serverError)
+			if err := h.r.StandIn(t.Context(), claudeExt, "gpt"); err != nil {
+				t.Fatal(err)
+			}
+			h.now = h.r.state.Outages(h.now)[0].NextTry.Add(stateIdle + tc.after)
+			h.attempts = nil
+			if tc.preview {
+				told := 0
+				h.r.state.OnChange(func() { told++ })
+				p := h.r.Plan(t.Context(), PlanRequest{Model: "claude"})
+				order, chain := planIDs(p), stepModels(p.Chain)
+				if slices.Contains(order, "g1") != tc.wantStandIn || slices.Contains(chain, "gpt") != tc.wantStandIn {
+					t.Errorf("preview order %v, chain %v, want stand-in %v", order, chain, tc.wantStandIn)
+				}
+				if told != 0 || len(h.attempts) != 0 {
+					t.Fatalf("preview caused %d notifications and attempts %v", told, h.attempts)
+				}
+			}
+			h.on("c1", serverError())
+			h.on("c2", serverError())
+			h.on("g1", ok())
+			last := h.ask("claude")
+			if tc.wantStandIn {
+				if last.Type != llm.EventFinish || !slices.Contains(h.attempts, "g1") {
+					t.Errorf("attempts %v, want the stand-in to answer", h.attempts)
+				}
+			} else if len(h.attempts) != 1 || h.attempts[0] == "g1" || last.Error == nil || last.Error.Status != 500 {
+				t.Errorf("attempts %v, error %+v, want the original provider's 500", h.attempts, last.Error)
+			}
+		})
+	}
+}
