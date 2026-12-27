@@ -506,6 +506,7 @@ async function mount(
     packages?: unknown[];
     unauthorized?: () => void;
     settings?: () => Reply<unknown>;
+    setup?: () => Reply<unknown>;
     devices?: (calls: readonly string[]) => unknown;
     traffic?: unknown;
     link?: () => Reply<unknown>;
@@ -556,6 +557,7 @@ async function mount(
       if (path === "/login-methods") return ok({ extensions: [{ extension: claude, methods: [] }] });
       if (path === "/client-keys") return once.keys ? ok({ keys: once.keys }) : hiccup;
       if (path === "/packages") return once.packages ? ok({ packages: once.packages }) : hiccup;
+      if (path === "/setup" && once.setup) return once.setup();
       if (path === "/settings") return once.settings ? once.settings() : hiccup;
       return ok({
         found: { clients: once.clients ?? [], imports: [] },
@@ -686,6 +688,32 @@ describe("the page", () => {
       ["Grok (xAI)", "Sign in to Grok (xAI)", "#/add-account?provider=pluxy%2Fxai"],
     ]);
     expect(parts(page.root, "home-provider").map((n) => attr(n, "data-provider"))).toEqual([claude]);
+  });
+
+  test("Check again distinguishes a failed recheck from settings that are still unreadable", async () => {
+    const tool = {
+      id: "codex",
+      name: "Codex",
+      installed: true,
+      connected_by_pluxy: true,
+      config: "~/.codex/config.toml",
+      state: "refused",
+    };
+    const setup = ok({ found: { clients: [tool], imports: [] }, picks: [] });
+    let answer = setup;
+    const page = await mount([good], { setup: () => answer });
+    answer = hiccup;
+    await page.click(button(page.root, "Check again"));
+    expect(page.text()).not.toContain("Still not readable.");
+    expect(page.text()).toContain("Could not check the settings.");
+    answer = setup;
+    await page.click(button(page.root, "Check again"));
+    expect(page.text()).toContain("Still not readable.");
+    expect(page.text()).not.toContain("Could not check the settings.");
+    answer = ok({ found: { clients: [{ ...tool, state: "not-configured" }], imports: [] }, picks: [] });
+    await page.click(button(page.root, "Check again"));
+    expect(page.text()).toContain("Connect again");
+    expect(page.text()).not.toContain("Still not readable.");
   });
 
   test("coding tools set up for another address than pluxy's are named on Overview, with Update tools", async () => {
