@@ -57,14 +57,22 @@ func serveStoppableAddon(program string) {
 			Output   map[string]any
 		}
 		_ = json.Unmarshal(body, &frame)
-		if pi, ok := frame.Output["pi"].(map[string]any); ok && frame.Output["applied"] == true && os.Rename(stop, stop+".preview") == nil {
-			pi["migrate"] = true
+		pi, _ := frame.Output["pi"].(map[string]any)
+		migrate := pi != nil && frame.Output["applied"] == true && os.Rename(stop, stop+".preview") == nil
+		warn := frame.Output["adapter"] != nil && frame.Output["outcome"] != nil && os.Remove(stop+".warning") == nil
+		if migrate || warn {
+			if migrate {
+				pi["migrate"] = true
+			} else {
+				frame.Output["outcome"] = "applied"
+				frame.Output["warning"] = "sensitive cleanup detail"
+			}
 			var result map[string]json.RawMessage
 			_ = json.Unmarshal(body, &result)
 			result["output"], _ = json.Marshal(frame.Output)
 			body, _ = json.Marshal(result)
 			binary.BigEndian.PutUint32(head[:], uint32(len(body)))
-			for deadline := time.Now().Add(20 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+			for deadline := time.Now().Add(20 * time.Second); migrate && time.Now().Before(deadline); time.Sleep(time.Millisecond) {
 				if _, err := os.Stat(stop + ".preview"); os.IsNotExist(err) {
 					break
 				}

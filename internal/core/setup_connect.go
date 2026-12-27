@@ -492,6 +492,7 @@ func (t toolTarget) MarshalJSON() ([]byte, error) { return t.raw, nil }
 
 type toolOutcome struct {
 	Outcome string       `json:"outcome"`
+	Warning string       `json:"warning"`
 	Changed []string     `json:"changed"`
 	Targets []toolTarget `json:"targets"`
 }
@@ -794,6 +795,9 @@ func (c *Core) connectClientLocked(ctx context.Context, id string, client manage
 	connected = true
 	c.setup.forgetOffer(id)
 	if id == "pi" {
+		if out.Warning != "" {
+			log.Print("setup: Pi is connected, but pluxy could not finish removing the old Pi plugin")
+		}
 		c.followPiPlugin(ctx, prog, baseURL)
 	}
 	reply := management.ClientConnection{KeyMade: made, Model: model, Files: connectedFiles(home, p.Targets, out), Replaced: replaced}

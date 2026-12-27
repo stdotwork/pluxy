@@ -342,6 +342,7 @@ func TestPiMigrationDoesNotUndoDisconnect(t *testing.T) {
 	}
 	sub := c.Events().Subscribe([]string{management.EventClientChanged}, "")
 	defer sub.Close()
+	logs := captureLog(t)
 	writeTestFile(t, migrate, "")
 	moved := make(chan error, 1)
 	other := make(chan int, 1)
@@ -361,12 +362,18 @@ func TestPiMigrationDoesNotUndoDisconnect(t *testing.T) {
 		_, err := os.Stat(migrate + ".preview")
 		return err == nil
 	})
-	if err := os.Remove(migrate + ".preview"); err != nil {
+	if err := os.Rename(migrate+".preview", migrate+".warning"); err != nil {
 		t.Fatal(err)
 	}
 	code, off, body := connectCall(t, h, "disconnect", "pi")
 	if err := <-moved; err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(migrate + ".warning"); !os.IsNotExist(err) {
+		t.Fatal("the add-on did not return a migration warning")
+	}
+	if got := logs.String(); !strings.Contains(got, "old Pi plugin") || strings.Contains(got, "sensitive cleanup detail") {
+		t.Errorf("wanted a safe Pi cleanup warning after migration, got %q", got)
 	}
 	if got := <-other; got != http.StatusConflict {
 		t.Errorf("disconnecting an unconnected Codex = %d, want 409", got)
