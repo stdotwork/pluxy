@@ -167,6 +167,14 @@ func TestSetupYesLeavesCLIProxyAPIUnlessToldWhatToDo(t *testing.T) {
 			t.Errorf("switch = %+v, calls %v", st, f.calls)
 		}
 	})
+	t.Run("ambiguous", func(t *testing.T) {
+		f := cpa(t)
+		f.imports = append(f.imports, map[string]any{"kind": "cliproxyapi", "config": "~/other/config.yaml", "accounts": 1})
+		rep, out, errOut, code := f.yes("--cpa", "switch")
+		if code != exitFailed || stepOf(t, rep, "switch").State != stepFailed || f.called("POST /setup/switch") != 0 || !strings.Contains(out+errOut, "several CLIProxyAPI") {
+			t.Errorf("exit %d %s %s calls %v", code, out, errOut, f.calls)
+		}
+	})
 	t.Run("switch", func(t *testing.T) {
 		f := cpa(t)
 		rep, _, _, _ := f.yes("--cpa", "switch")
@@ -429,5 +437,85 @@ func TestAccountAddLineNamesTheValuesAKeySignInNeeds(t *testing.T) {
 	}
 	if line, _ := accountAddLine(management.LoginMethodsReply{}, "pluxy/gemini"); line != "pluxy account add pluxy/gemini" {
 		t.Errorf("%q", line)
+	}
+}
+
+func TestSetupYesChecksCurrentProviders(t *testing.T) {
+	ext := func(state string, current bool) map[string]any {
+		return map[string]any{"id": "pluxy/claude", "state": state, "current": current}
+	}
+	for _, tc := range []struct {
+		state              string
+		current, available bool
+	}{
+		{"active", true, true}, {"idle", true, true}, {"active", false, false},
+		{"draining", false, false}, {"stopped", true, false}, {"quarantined", true, false},
+	} {
+		f := freshWalk(t)
+		f.picks = f.picks[:1]
+		f.picks[0]["installed"] = true
+		f.extensions = []map[string]any{ext(tc.state, tc.current), ext("draining", false)}
+		f.accounts = []map[string]any{{"id": "a1", "name": "Work", "extension": "pluxy/claude", "state": "active", "health": map[string]any{"state": "ok"}}}
+		rep, out, errOut, _ := f.yes()
+		if !tc.available && (!slices.Contains(rep.Next, "pluxy ext list") || slices.Contains(rep.Next, "pluxy account add pluxy/claude")) {
+			t.Errorf("%+v: next commands %q", tc, rep.Next)
+		}
+		if rep.Finished != tc.available || (f.called("POST /setup/clients/claude-code/connect") != 0) != tc.available {
+			t.Errorf("%+v: %s %s calls %v", tc, out, errOut, f.calls)
+		}
+	}
+}
+
+func TestSetupYesRetryKeepsExplicitPick(t *testing.T) {
+	f := freshWalk(t)
+	const digest = "5b5f1d0c5b0a4a9a8f4e8d5d3c9d3a1f0e7b6c5d4e3f2a1b0c9d8e7f6a5b4c3d"
+	f.gates = map[string]map[string]any{"pluxy/codex": {"id": "pluxy/codex", "version": "1.0.0", "sha256": digest, "tier": "unverified"}}
+	rep, _, _, _ := f.yes("--pick", "pluxy/codex", "--tool", "none", "--start", "no")
+	next := stepOf(t, rep, "install").Next
+	if len(next) != 1 {
+		t.Fatalf("retry = %v", next)
+	}
+	args, ok := strings.CutPrefix(next[0], "pluxy setup --yes ")
+	if !ok {
+		t.Fatalf("retry = %v", next)
+	}
+	rep, out, errOut, _ := f.yes(strings.Fields(args)...)
+	if stepOf(t, rep, "tools").State != stepOpen || stepOf(t, rep, "install").State != stepDone || f.pick("pluxy/codex")["installed"] != true || f.pick("pluxy/claude")["installed"] == true {
+		t.Errorf("retry %v: %s %s sent %v", next, out, errOut, f.sent("POST /setup/apply"))
+	}
+	if !slices.Contains(rep.Next, "pluxy setup --yes --pick pluxy/codex --tool none --start no") {
+		t.Errorf("resume after sign-in = %v", rep.Next)
+	}
+}
+
+func TestSetupYesSavesUpdateChoiceOnce(t *testing.T) {
+	for _, tc := range []struct{ installed, fail bool }{{false, false}, {true, false}, {true, true}, {false, true}} {
+		f := freshWalk(t)
+		f.picks = f.picks[:1]
+		f.picks[0]["installed"] = tc.installed
+		f.updateError = tc.fail
+		f.accounts = []map[string]any{{"id": "a1", "name": "Work", "extension": "pluxy/claude", "state": "active", "health": map[string]any{"state": "ok"}}}
+		rep, out, errOut, code := f.yes("--tool", "none", "--update-check=false")
+		got := f.sent("POST /setup/apply")
+		if len(got) != 1 || got[0]["update_check"] != false {
+			t.Errorf("%+v: sent %v", tc, got)
+		}
+		if tc.fail {
+			if code != exitFailed || rep.Finished || f.called("POST /setup/done") != 0 || !strings.Contains(out+errOut, "cannot save preference") || !strings.Contains(strings.Join(rep.Next, " "), "--update-check=false") {
+				t.Errorf("exit %d %s %s calls %v", code, out, errOut, f.calls)
+			}
+		} else if code != exitOK || !rep.Finished {
+			t.Errorf("%+v: exit %d %s %s", tc, code, out, errOut)
+		}
+	}
+}
+
+func TestSetupYesWhenCPAIsRescanned(t *testing.T) {
+	f := freshWalk(t)
+	f.imports = []map[string]any{{"kind": "cliproxyapi", "config": "~/cpa/config.yaml", "accounts": 2, "address": "127.0.0.1:8317"}}
+	f.dropImports = true
+	rep, out, errOut, code := f.yes("--cpa", "switch")
+	if code != exitFailed || rep.Finished || f.called("POST /setup/switch") != 0 || !strings.Contains(stepOf(t, rep, "switch").Text, "CLIProxyAPI") {
+		t.Errorf("%s %s calls %v", out, errOut, f.calls)
 	}
 }

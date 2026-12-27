@@ -69,8 +69,9 @@ func runSetupYes(x *invocation) error {
 		return err
 	}
 	r.found(f)
+	discovered := walkCPA(f.setup)
 	for _, step := range []string{"switch", "install", "accounts", "tools"} {
-		if step == "switch" && walkCPA(f.setup) == nil {
+		if step == "switch" && discovered == nil {
 			if r.x.opts.cpa != "" {
 				r.add(setupStep{Step: "switch", State: stepOpen, Text: "--cpa was given, but no CLIProxyAPI setup was found on this computer"})
 			}
@@ -82,7 +83,15 @@ func runSetupYes(x *invocation) error {
 		var st setupStep
 		switch step {
 		case "switch":
-			st = r.switchStep(f)
+			cpa := walkCPA(f.setup)
+			if cpa == nil || cpa.Config != discovered.Config {
+				if x.opts.cpa != "" {
+					r.add(r.failed("switch", errors.New("the CLIProxyAPI setup changed during discovery. Run pluxy setup to review it")))
+					return r.end()
+				}
+				continue
+			}
+			st = r.switchStep(f, cpa)
 		case "install":
 			st = r.installStep(f)
 		case "accounts":
@@ -98,7 +107,6 @@ func runSetupYes(x *invocation) error {
 	if f, err = r.load(); err != nil {
 		return err
 	}
-	r.updateCheck()
 	r.rep.Core.ServiceCommand = f.serviceCommand
 	r.add(r.doneStep(f))
 	return r.end()
@@ -236,8 +244,7 @@ func (r *setupRun) found(f walkFacts) {
 	r.add(setupStep{Step: "found", State: stepDone, Text: text})
 }
 
-func (r *setupRun) switchStep(f walkFacts) setupStep {
-	cpa := walkCPA(f.setup)
+func (r *setupRun) switchStep(f walkFacts, cpa *management.SetupImport) setupStep {
 	switch {
 	case cpa.Switched != nil:
 		return setupStep{Step: "switch", State: stepDone, Text: "switched from CLIProxyAPI already; pluxy answers at " + cpa.Switched.Address}
@@ -245,6 +252,12 @@ func (r *setupRun) switchStep(f walkFacts) setupStep {
 		return setupStep{Step: "switch", State: stepDone, Text: "CLIProxyAPI's accounts were brought across already"}
 	case f.skipped("switch") && r.x.opts.cpa == "":
 		return setupStep{Step: "switch", State: stepSkipped, Text: "skipped earlier"}
+	}
+	if _, err := foundSetup(f.setup.Found.Imports); err != nil && r.x.opts.cpa != cpaSkip {
+		if r.x.opts.cpa == "" {
+			return setupStep{Step: "switch", State: stepOpen, Text: err.Error()}
+		}
+		return r.failed("switch", fmt.Errorf("%w. Use pluxy switch cpa <config.yaml> to switch or pluxy import cpa <config.yaml> to copy", err))
 	}
 	switch r.x.opts.cpa {
 	case cpaSwitch:
@@ -265,7 +278,7 @@ func (r *setupRun) switchStep(f walkFacts) setupStep {
 	}
 	return setupStep{Step: "switch", State: stepOpen,
 		Text: "a CLIProxyAPI setup" + accountsPart(cpa.Accounts) + " is on this computer (" + cpa.Config + "); left as it is",
-		Next: []string{"pluxy setup --yes --cpa switch", "pluxy setup --yes --cpa copy"}}
+		Next: []string{r.resume(r.x.opts.picks) + " --cpa switch", r.resume(r.x.opts.picks) + " --cpa copy"}}
 }
 
 func providerIDs(picks []management.SetupPick) []string {
@@ -280,10 +293,7 @@ func providerIDs(picks []management.SetupPick) []string {
 
 func (r *setupRun) installStep(f walkFacts) setupStep {
 	todo := []string(r.x.opts.picks)
-	if len(todo) == 0 {
-		if f.skipped("install") {
-			return setupStep{Step: "install", State: stepSkipped, Text: "skipped earlier"}
-		}
+	if len(todo) == 0 && !f.skipped("install") {
 		todo = suggestedUninstalled(f.setup.Picks)
 		for _, id := range f.neededPicks() {
 			if !slices.Contains(todo, id) {
@@ -292,15 +302,27 @@ func (r *setupRun) installStep(f walkFacts) setupStep {
 		}
 	}
 	if len(todo) == 0 {
+		if check := r.x.opts.updateCheck; check.set {
+			if err := r.sub(nil, nil, func(y *invocation) error { return setUpdateCheck(y, check.on) }); err != nil {
+				return r.failed("install", fmt.Errorf("saving --update-check: %w", err))
+			}
+		}
+		if f.skipped("install") {
+			return setupStep{Step: "install", State: stepSkipped, Text: "skipped earlier"}
+		}
+		installed := installedProviders(f)
 		if f.done("install") {
-			return setupStep{Step: "install", State: stepDone, Text: "installed already: " + joinNames(installedProviders(f))}
+			return setupStep{Step: "install", State: stepDone, Text: "installed already: " + joinNames(installed)}
+		}
+		if len(installed) != 0 {
+			return setupStep{Step: "install", State: stepWaiting, Text: "installed but unavailable: " + joinNames(installed), Next: []string{"pluxy ext list"}}
 		}
 		next := []string{"pluxy ext available"}
 		ids := providerIDs(f.setup.Picks)
 		text := "nothing is suggested to install, and no kind of AI account is installed"
 		if len(ids) > 0 {
 			text += "; pick one of " + strings.Join(ids, ", ")
-			next = []string{"pluxy setup --yes --pick " + ids[0]}
+			next = []string{r.resume([]string{ids[0]})}
 		}
 		return setupStep{Step: "install", State: stepWaiting, Text: text, Next: next}
 	}
@@ -313,7 +335,11 @@ func (r *setupRun) installStep(f walkFacts) setupStep {
 			for _, res := range got.Results {
 				switch {
 				case res.Status == management.SetupApplyUnverified && res.Gate != nil:
-					st.Next = append(st.Next, "pluxy setup --yes --sha256 "+res.Gate.SHA256)
+					var picks []string
+					if len(r.x.opts.picks) > 0 {
+						picks = []string{res.ID}
+					}
+					st.Next = append(st.Next, r.resume(picks)+" --sha256 "+res.Gate.SHA256)
 					st.Text += fmt.Sprintf("; %s is unverified, and is installed only once you agree to its digest %s", res.ID, res.Gate.SHA256)
 				case res.Status == management.SetupApplyDone:
 					st.Did = append(st.Did, res.ID)
@@ -356,12 +382,15 @@ func (r *setupRun) accountsStep(f walkFacts) setupStep {
 	var next, names []string
 	asksSecret := false
 	for _, p := range installable(f.setup.Picks) {
-		if p.Kind == "provider" && p.Installed && !f.hasAccount(p.ID) {
+		if f.providerReady(p) && !f.hasAccount(p.ID) {
 			line, secret := accountAddLine(methods, p.ID)
 			next = append(next, line)
 			asksSecret = asksSecret || secret
 			names = append(names, providerNamed(p.ID, p.Title).phrase)
 		}
+	}
+	if len(next) == 0 && len(installedProviders(f)) > 0 {
+		return setupStep{Step: "accounts", State: stepWaiting, Text: "waiting for an installed provider to be ready", Next: []string{"pluxy ext list"}}
 	}
 	if len(next) == 0 {
 		return setupStep{Step: "accounts", State: stepWaiting, Text: "no kind of AI account is installed, so there is nothing to sign in to yet: pluxy setup --yes --pick <id> installs one, such as pluxy/openai-compatible for a service you reach with a base URL and an API key", Next: []string{"pluxy setup"}}
@@ -477,11 +506,21 @@ func clientNames(cs []management.SetupClient) []string {
 	return out
 }
 
-func (r *setupRun) updateCheck() {
-	if !r.x.opts.updateCheck.set {
-		return
+func (r *setupRun) resume(picks []string) string {
+	cmd := "pluxy setup --yes"
+	for _, id := range picks {
+		cmd += " --pick " + quoteArg(id)
 	}
-	_ = r.sub(nil, nil, func(y *invocation) error { return setUpdateCheck(y, r.x.opts.updateCheck.on) })
+	for _, id := range r.x.opts.tools {
+		cmd += " --tool " + quoteArg(id)
+	}
+	if r.x.opts.start != "" {
+		cmd += " --start " + r.x.opts.start
+	}
+	if r.x.opts.updateCheck.set {
+		cmd += " --update-check=" + r.x.opts.updateCheck.String()
+	}
+	return cmd
 }
 
 func (r *setupRun) doneStep(f walkFacts) setupStep {
@@ -492,7 +531,7 @@ func (r *setupRun) doneStep(f walkFacts) setupStep {
 		}
 	}
 	if len(open) > 0 {
-		return setupStep{Step: "done", State: stepOpen, Text: "not finished yet: " + joinNames(open) + " still to do; run pluxy setup --yes again after that"}
+		return setupStep{Step: "done", State: stepOpen, Text: "not finished yet: " + joinNames(open) + " still to do; run " + r.resume(r.x.opts.picks) + " again after that"}
 	}
 	if !f.setup.FirstRun {
 		return setupStep{Step: "done", State: stepDone, Text: "setup was finished already"}
@@ -520,7 +559,7 @@ func (r *setupRun) end() error {
 	last := rep.Steps[len(rep.Steps)-1]
 	rep.Finished = last.Step == "done" && last.State == stepDone
 	if waiting || failed {
-		rep.Next = append(rep.Next, "pluxy setup --yes")
+		rep.Next = append(rep.Next, r.resume(r.x.opts.picks))
 	} else if f, err := r.load(); err == nil {
 		for _, c := range connectedTools(f.setup) {
 			rep.Next = append(rep.Next, "pluxy tool test "+c.ID)
@@ -540,7 +579,7 @@ func (r *setupRun) end() error {
 			return err
 		}
 	} else if waiting || failed {
-		r.x.printf("Setup is not finished: do what the steps above say, then run pluxy setup --yes again.\n")
+		r.x.printf("Setup is not finished: do what the steps above say, then run %s again.\n", r.x.cell(r.resume(r.x.opts.picks)))
 	} else {
 		if len(rep.Next) > 0 {
 			r.x.printf("Try it: %s sends one short message through pluxy, as that tool would.\n", r.x.cell(rep.Next[0]))

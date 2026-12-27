@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/stdotwork/pluxy/internal/core"
+	"github.com/stdotwork/pluxy/internal/host"
 	"github.com/stdotwork/pluxy/management"
 )
 
@@ -263,15 +264,17 @@ func connectedTools(s management.Setup) []management.SetupClient {
 	})
 }
 
+func (f walkFacts) providerReady(p management.SetupPick) bool {
+	return p.Kind == "provider" && p.Installed && (f.running == nil || f.running[p.ID])
+}
+
 func (f walkFacts) done(step string) bool {
 	switch step {
 	case "switch":
 		cpa := walkCPA(f.setup)
 		return cpa != nil && (cpa.Switched != nil || cpa.LastImport != nil)
 	case "install":
-		return slices.ContainsFunc(f.setup.Picks, func(p management.SetupPick) bool {
-			return p.Kind == "provider" && p.Installed && (f.running == nil || f.running[p.ID])
-		})
+		return slices.ContainsFunc(f.setup.Picks, f.providerReady)
 	case "accounts":
 		return slices.ContainsFunc(f.accounts, func(a management.Account) bool { return accountServes(a, f.running) })
 	case "tools":
@@ -348,7 +351,9 @@ func (w *setupWalk) load() (walkFacts, error) {
 		f.serviceCommand = st.ServiceCommand
 		f.running = make(map[string]bool, len(st.Extensions))
 		for _, e := range st.Extensions {
-			f.running[e.ID] = true
+			if e.Current && (e.State == host.StateActive || e.State == host.StateIdle) {
+				f.running[e.ID] = true
+			}
 		}
 	}
 	return f, nil
@@ -955,10 +960,17 @@ func (f walkFacts) hasAccount(provider string) bool {
 }
 
 func (w *setupWalk) accountsStep(f walkFacts) error {
-	asked, installed := false, false
+	if !f.done("install") {
+		if len(installedProviders(f)) > 0 {
+			w.say("No installed provider is ready. Run pluxy ext list to check its state.\n")
+		} else {
+			w.say("No kind of AI account is installed yet, so there is nothing to sign in to. The Install step adds one.\n")
+		}
+		return nil
+	}
+	asked := false
 	for _, p := range installable(f.setup.Picks) {
-		installed = installed || (p.Kind == "provider" && p.Installed)
-		if p.Kind != "provider" || !p.Installed || f.hasAccount(p.ID) {
+		if !f.providerReady(p) || f.hasAccount(p.ID) {
 			continue
 		}
 		asked = true
@@ -967,10 +979,7 @@ func (w *setupWalk) accountsStep(f walkFacts) error {
 			return err
 		}
 	}
-	switch {
-	case !installed:
-		w.say("No kind of AI account is installed yet, so there is nothing to sign in to. The Install step adds one.\n")
-	case !asked:
+	if !asked {
 		w.say("Every kind of AI account you installed has an account already.\n")
 	}
 	return nil
@@ -1218,7 +1227,11 @@ func (w *setupWalk) noAccountYet() string {
 
 func (w *setupWalk) nextSteps(f walkFacts, used []string) {
 	if !f.done("accounts") {
-		w.say("%s\n", w.noAccountYet())
+		if !w.device && !f.done("install") && len(installedProviders(f)) > 0 {
+			w.say("Run pluxy ext list to check why no installed provider is ready.\n")
+		} else {
+			w.say("%s\n", w.noAccountYet())
+		}
 	}
 	switch len(used) {
 	case 0:

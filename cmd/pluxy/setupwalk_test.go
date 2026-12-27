@@ -36,6 +36,9 @@ type fakeWalk struct {
 	running     []string
 	gates       map[string]map[string]any
 
+	extensions     []map[string]any
+	dropImports    bool
+	updateError    bool
 	serviceCommand string
 }
 
@@ -106,10 +109,18 @@ func (f *fakeWalk) serve(w http.ResponseWriter, r *http.Request) {
 			s["scanned_at"] = "2026-11-19T12:00:00Z"
 		}
 		write(s)
+		if f.dropImports {
+			f.imports = nil
+		}
 	case call == "POST /setup/skip":
 		f.skipped = append(f.skipped, body["step"].(string))
 		write(map[string]any{"first_run": f.firstRun, "skipped": f.skipped, "found": map[string]any{}, "picks": []any{}, "pools": []any{}})
 	case call == "POST /setup/apply":
+		if _, ok := body["update_check"]; ok && f.updateError {
+			w.WriteHeader(http.StatusConflict)
+			write(map[string]any{"error": map[string]any{"code": "conflict", "message": "cannot save preference"}})
+			return
+		}
 		results := []any{}
 		consents, _ := body["consents"].([]any)
 		for _, id := range body["picks"].([]any) {
@@ -163,10 +174,10 @@ func (f *fakeWalk) serve(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		write(map[string]any{"client": client, "files": []any{map[string]any{"path": "~/." + id + "/settings.json", "change": "created"}}, "model": "fake-model"})
-	case call == "GET /status" && f.running != nil:
-		var exts []any
+	case call == "GET /status" && (f.running != nil || f.extensions != nil):
+		exts := f.extensions
 		for _, id := range f.running {
-			exts = append(exts, map[string]any{"id": id, "state": "running"})
+			exts = append(exts, map[string]any{"id": id, "state": "active", "current": true})
 		}
 		st := map[string]any{"extensions": exts}
 		if f.serviceCommand != "" {
@@ -449,6 +460,8 @@ func TestSetupWalkInstallIsNotDoneWhileTheProviderIsNotRunning(t *testing.T) {
 		t.Fatalf("exit %d\n%s\n%s", code, out, errOut)
 	}
 	wantNone(t, "stdout", out, "2/5 Install: done already")
+	wantNone(t, "stderr", errOut, "Sign in to Claude")
+	wantAll(t, "stdout", out, "pluxy ext list")
 	wantAll(t, "stdout", out, "Not done yet: installing a kind of AI account")
 }
 
