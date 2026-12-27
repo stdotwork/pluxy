@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/stdotwork/pluxy/internal/keptfile"
 	"github.com/stdotwork/pluxy/internal/private"
 )
 
@@ -48,6 +49,7 @@ type usagePosition struct {
 	Acked     uint64 `json:"acked"`
 	Sent      uint64 `json:"sent"`
 	Uncertain bool   `json:"uncertain,omitempty"`
+	Tagged    bool   `json:"tagged,omitempty"`
 }
 
 func (p *usagePosition) UnmarshalJSON(b []byte) error {
@@ -56,22 +58,21 @@ func (p *usagePosition) UnmarshalJSON(b []byte) error {
 		Acked     *uint64 `json:"acked"`
 		Sent      *uint64 `json:"sent"`
 		Uncertain bool    `json:"uncertain"`
+		Tagged    bool    `json:"tagged"`
 	}
 	if err := json.Unmarshal(b, &saved); err != nil {
 		return err
 	}
-	*p = usagePosition{HomeID: saved.HomeID, Uncertain: saved.Uncertain || saved.Acked == nil || saved.Sent == nil}
-	if saved.Acked != nil {
-		p.Acked = *saved.Acked
-	}
-	if saved.Sent != nil {
-		p.Sent = *saved.Sent
+	*p = usagePosition{HomeID: saved.HomeID, Tagged: saved.Tagged, Uncertain: saved.Uncertain || saved.Acked == nil || saved.Sent == nil}
+	if saved.Acked != nil && saved.Sent != nil {
+		p.Acked, p.Sent = *saved.Acked, *saved.Sent
 	}
 	return nil
 }
 
 type queuedUsage struct {
 	Seq    uint64          `json:"seq"`
+	HomeID string          `json:"home_id"`
 	Record json.RawMessage `json:"record"`
 }
 
@@ -87,6 +88,7 @@ type outbox struct {
 	home       string
 	unread     bool
 	uncertain  bool
+	posDirty   bool
 	pendingAck uint64
 	acked      uint64
 	sent       uint64
@@ -114,7 +116,7 @@ func (o *outbox) pending() *int {
 }
 
 func (o *outbox) unlock() {
-	if o.home == "" || o.unread || o.uncertain || o.torn || o.pendingAck > o.acked {
+	if o.home == "" || o.unread || o.uncertain || o.posDirty || o.torn || o.pendingAck > o.acked {
 		o.count.Store(-1)
 	} else {
 		o.count.Store(int64(len(o.queue)))
@@ -127,36 +129,30 @@ func (o *outbox) load(home string) {
 	defer o.unlock()
 	o.unread, o.pendingAck = false, 0
 	o.home, o.acked, o.sent, o.last, o.queue, o.lines, o.inFlight, o.torn = home, 0, 0, 0, nil, 0, 0, false
-	p, found, err := o.pos.load()
-	o.uncertain = err != nil || found && p.HomeID == ""
-	if err != nil {
-		log.Printf("error: link: %s cannot be read, so the usage records this device has not sent its home yet are sent again: %v", o.pos.path, err)
+	o.posDirty, o.uncertain = false, false
+	if home != "" {
+		o.restore()
 	}
-	if home == "" {
-		return
-	}
-	if found && p.HomeID != home {
-		o.removeFiles()
-		found, p = false, usagePosition{}
-	}
-	o.uncertain = o.uncertain || p.Uncertain || p.Acked > p.Sent
-	o.acked, o.sent = p.Acked, p.Sent
-	if !found {
-		if _, err := os.Lstat(o.records); !errors.Is(err, fs.ErrNotExist) {
-			o.uncertain = true
-		}
-		o.savePosition()
-	}
-	o.restore()
 }
 
 func (o *outbox) restore() {
 	pending := o.queue
+	p, found, err := o.pos.load()
+	valid := found && p.HomeID != "" && p.Acked <= p.Sent
+	o.uncertain = err != nil || found && !valid || p.Uncertain
+	o.posDirty = err != nil && !errors.Is(err, keptfile.ErrDamaged)
+	if err != nil && !o.unread {
+		log.Printf("error: link: cannot read %s, so only records naming this home can be recovered: %v", o.pos.path, err)
+	}
+	o.acked, o.sent = 0, 0
+	if valid && p.HomeID == o.home {
+		o.acked, o.sent = p.Acked, p.Sent
+	}
 	o.queue, o.last, o.lines = nil, o.acked, 0
-	unterminated, err := o.readRecords()
+	unterminated, err := o.readRecords(p, valid)
 	if err != nil {
 		if !o.unread {
-			log.Printf("error: link: %s cannot be read, so usage stays on this device until it can read the file: %v", o.records, err)
+			log.Printf("error: link: usage stays on this device until it can recover the queue for its home: %v", err)
 		}
 		o.unread, o.queue = true, pending
 		return
@@ -164,6 +160,9 @@ func (o *outbox) restore() {
 	o.unread = false
 	if o.last < o.sent {
 		o.uncertain = true
+	}
+	if !valid || p.HomeID != o.home || !p.Tagged {
+		o.savePosition()
 	}
 	o.last = max(o.last, o.sent)
 	for _, q := range pending {
@@ -179,7 +178,7 @@ func (o *outbox) restore() {
 	}
 }
 
-func (o *outbox) readRecords() (unterminated bool, err error) {
+func (o *outbox) readRecords(p usagePosition, valid bool) (unterminated bool, err error) {
 	f, err := private.Open(o.records)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -189,6 +188,7 @@ func (o *outbox) readRecords() (unterminated bool, err error) {
 	}
 	defer f.Close()
 	trimmed := 0
+	var separate, migrate bool
 	r := bufio.NewReaderSize(f, 64<<10)
 	for {
 		line, err := r.ReadBytes('\n')
@@ -198,18 +198,24 @@ func (o *outbox) readRecords() (unterminated bool, err error) {
 		if t := bytes.TrimSpace(line); len(t) > 0 {
 			o.lines++
 			var q queuedUsage
-			if json.Unmarshal(t, &q) != nil || q.Seq == 0 || len(q.Record) == 0 || q.Seq > o.acked && q.Seq <= o.last {
-				o.uncertain = true
-			} else if q.Seq > o.last {
-				if q.Record[0] != '{' {
+			if json.Unmarshal(t, &q) != nil || q.Seq == 0 || len(q.Record) == 0 {
+				o.uncertain, separate = true, true
+			} else {
+				if q.HomeID == "" && valid && !p.Tagged && !p.Uncertain {
+					q.HomeID, migrate = p.HomeID, true
+				}
+				if !valid || q.HomeID != p.HomeID {
 					o.uncertain = true
 				}
-				o.last = q.Seq
-				o.queue = append(o.queue, q)
-				if len(o.queue) > 2*o.most {
-					trimmed += len(o.queue) - o.most
-					o.queue = slices.Clone(o.queue[len(o.queue)-o.most:])
+				if q.HomeID != o.home {
+					separate = true
+				} else {
+					o.restoreRecord(q)
 				}
+			}
+			if len(o.queue) > 2*o.most {
+				trimmed += len(o.queue) - o.most
+				o.queue = slices.Clone(o.queue[len(o.queue)-o.most:])
 			}
 		}
 		if err == io.EOF {
@@ -224,7 +230,63 @@ func (o *outbox) readRecords() (unterminated bool, err error) {
 	if trimmed > 0 {
 		log.Printf("link: %d usage records waiting for your home are more than the %d a device keeps for it; the oldest %d are not sent, and stay in this device's usage", len(o.queue)+trimmed, o.most, trimmed)
 	}
+	if separate {
+		if err := o.separateRecords(); err != nil {
+			return false, err
+		}
+		unterminated = false
+	} else if migrate {
+		if !o.rewrite() {
+			return false, errors.New("could not save the home of the usage records")
+		}
+		unterminated = false
+	}
 	return unterminated, nil
+}
+
+func (o *outbox) restoreRecord(q queuedUsage) {
+	if q.Seq <= o.acked {
+		return
+	}
+	if q.Seq <= o.last {
+		o.uncertain = true
+		return
+	}
+	if q.Record[0] != '{' {
+		o.uncertain = true
+	}
+	o.last = q.Seq
+	o.queue = append(o.queue, q)
+}
+
+func (o *outbox) separateRecords() error {
+	dir, active := filepath.Split(o.records)
+	root, err := private.Dir{Path: dir}.OpenRoot(false)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	name, err := private.TempName("home-usage-saved-")
+	if err != nil {
+		return err
+	}
+	if err := root.Link(active, name); err != nil {
+		return err
+	}
+	if err := private.SyncDir(root); err != nil {
+		_ = root.Remove(name)
+		return err
+	}
+	if !o.rewrite() {
+		old, err := root.Stat(name)
+		current, statErr := root.Stat(active)
+		if err == nil && statErr == nil && os.SameFile(old, current) {
+			_ = root.Remove(name)
+		}
+		return errors.New("could not separate the usage records by home")
+	}
+	log.Printf("link: the original usage queue is saved in %s because some records could not be matched to this home", filepath.Join(dir, name))
+	return nil
 }
 
 func (o *outbox) compact() {
@@ -234,15 +296,21 @@ func (o *outbox) compact() {
 }
 
 func (o *outbox) savePosition() {
-	if err := o.pos.save(usagePosition{HomeID: o.home, Acked: o.acked, Sent: o.sent, Uncertain: o.uncertain}); err != nil {
-		o.uncertain = true
+	if o.posDirty {
+		if _, _, err := o.pos.load(); err != nil && !errors.Is(err, keptfile.ErrDamaged) {
+			return
+		}
+	}
+	err := o.pos.save(usagePosition{HomeID: o.home, Acked: o.acked, Sent: o.sent, Uncertain: o.uncertain, Tagged: true})
+	if err != nil && !o.posDirty {
 		log.Printf("error: %v", err)
 	}
+	o.posDirty = err != nil
 }
 
 func (o *outbox) enqueue(record json.RawMessage) queuedUsage {
 	o.last++
-	q := queuedUsage{Seq: o.last, Record: record}
+	q := queuedUsage{Seq: o.last, HomeID: o.home, Record: record}
 	o.queue = append(o.queue, q)
 	if len(o.queue) > o.most {
 		if !o.dropping {
@@ -312,6 +380,12 @@ func (o *outbox) batch() (usageMessage, bool) {
 		}
 		o.applyAck(o.pendingAck)
 	}
+	if o.posDirty {
+		o.savePosition()
+		if o.posDirty {
+			return usageMessage{}, false
+		}
+	}
 	if len(o.queue) == 0 || (o.inFlight != 0 && o.now().Sub(o.sentAt) < usageResend) {
 		return usageMessage{}, false
 	}
@@ -326,8 +400,13 @@ func (o *outbox) batch() (usageMessage, bool) {
 	}
 	o.inFlight, o.sentAt = m.Seq+uint64(len(m.Records))-1, o.now()
 	if o.inFlight > o.sent {
+		previous := o.sent
 		o.sent = o.inFlight
 		o.savePosition()
+		if o.posDirty {
+			o.sent, o.inFlight = previous, 0
+			return usageMessage{}, false
+		}
 	}
 	return m, true
 }
@@ -387,33 +466,40 @@ func (o *outbox) applyAck(seq uint64) {
 	o.savePosition()
 }
 
-func (o *outbox) rewrite() {
+func (o *outbox) encodedQueue() ([]byte, error) {
+	var b bytes.Buffer
+	e := json.NewEncoder(&b)
+	for _, q := range o.queue {
+		if err := e.Encode(q); err != nil {
+			return nil, err
+		}
+	}
+	return b.Bytes(), nil
+}
+
+func (o *outbox) rewrite() bool {
 	if len(o.queue) == 0 {
 		if err := os.Remove(o.records); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			log.Printf("error: link: removing %s: %v", o.records, err)
 			o.torn = true
-			return
+			return false
 		}
 		o.lines, o.torn = 0, false
-		return
+		return true
 	}
-	var b bytes.Buffer
-	for _, q := range o.queue {
-		line, err := json.Marshal(q)
-		if err != nil {
-			continue
-		}
-		b.Write(line)
-		b.WriteByte('\n')
+	b, err := o.encodedQueue()
+	if err == nil {
+		err = private.WritePath(o.records, b, private.WriteOptions{})
 	}
-	if err := private.WritePath(o.records, b.Bytes(), private.WriteOptions{}); err != nil {
+	if err != nil {
 		if !o.torn {
 			log.Printf("error: link: saving %s: %v", o.records, err)
 		}
 		o.torn = true
-		return
+		return false
 	}
 	o.lines, o.torn = len(o.queue), false
+	return true
 }
 
 func (o *outbox) leave() {
@@ -423,8 +509,17 @@ func (o *outbox) leave() {
 		o.restore()
 	}
 	if o.unread {
-		o.acked = o.sent
-		o.savePosition()
+		if p, found, err := o.pos.load(); err == nil && found && p.HomeID == o.home && p.Sent > p.Acked {
+			p.Acked = p.Sent
+			if err := o.pos.save(p); err != nil {
+				log.Printf("error: %v", err)
+			}
+		}
+		if len(o.queue) > 0 {
+			if err := o.saveUnsent(); err != nil {
+				log.Printf("error: link: saving unsent usage while unlinking: %v", err)
+			}
+		}
 	} else if o.home != "" {
 		o.queue = slices.DeleteFunc(o.queue, func(q queuedUsage) bool { return q.Seq <= o.sent })
 		o.acked = o.sent
@@ -439,12 +534,33 @@ func (o *outbox) leave() {
 	o.home, o.acked, o.sent, o.last, o.queue, o.lines, o.inFlight, o.dropping, o.torn = "", 0, 0, 0, nil, 0, 0, false, false
 }
 
-func (o *outbox) removeFiles() {
-	if err := o.pos.remove(); err != nil {
-		log.Printf("error: %v", err)
+func (o *outbox) saveUnsent() error {
+	b, err := o.encodedQueue()
+	if err != nil {
+		return err
 	}
+	name, err := private.TempName("home-usage-saved-")
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(filepath.Dir(o.records), name)
+	if err := private.WritePath(path, b, private.WriteOptions{NoReplace: true}); err != nil {
+		return err
+	}
+	log.Printf("link: while unlinking, unsent usage was saved separately in %s", path)
+	return nil
+}
+
+func (o *outbox) removeFiles() {
 	if err := os.Remove(o.records); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		log.Printf("error: link: removing %s: %v", o.records, err)
+		o.savePosition()
+		return
+	}
+	if !o.posDirty {
+		if err := o.pos.remove(); err != nil {
+			log.Printf("error: %v", err)
+		}
 	}
 }
 
