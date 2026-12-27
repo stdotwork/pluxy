@@ -41,6 +41,7 @@ export interface SettingsDraft {
 }
 
 export type InvalidField =
+  | "conflict"
   | "priority"
   | "weight"
   | "maxConcurrency"
@@ -289,6 +290,7 @@ export function exactNumbers(text: string): boolean {
 export function accountChange(
   a: Account,
   d: SettingsDraft,
+  latest: Account = a,
 ):
   | { change: AccountChange; invalid?: undefined }
   | { invalid: InvalidField; about?: Record<string, string> } {
@@ -357,5 +359,28 @@ export function accountChange(
     if (key === "") return { invalid: "apiKey" };
     change.api_key = key;
   }
+  if (latest !== a && conflicts(a, latest, change)) return { invalid: "conflict" };
   return { change };
+}
+
+function conflicts(opened: Account, latest: Account, change: AccountChange): boolean {
+  if (
+    opened.id !== latest.id ||
+    opened.public_id !== latest.public_id ||
+    opened.created_at !== latest.created_at ||
+    opened.source !== latest.source ||
+    opened.extension !== latest.extension ||
+    opened.kind !== latest.kind ||
+    latest.edit_in_file
+  )
+    return true;
+  if (change.settings !== undefined && latest.settings_inexact) return true;
+  if (
+    change.api_key !== undefined &&
+    addresses(opened.proxy_url, opened.settings) !== addresses(latest.proxy_url, latest.settings)
+  )
+    return true;
+  const before = new Map<string, unknown>(Object.entries(opened));
+  const now = new Map<string, unknown>(Object.entries(latest));
+  return Object.keys(change).some((key) => JSON.stringify(before.get(key)) !== JSON.stringify(now.get(key)));
 }

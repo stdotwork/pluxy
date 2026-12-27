@@ -43,6 +43,8 @@ const t = strings("accountSettings", {
   disableCoolingHint:
     "Skip failure cooldown and exponential backoff only for this credential; other credentials are unaffected.",
   spendPaidUsage: "Use paid extra usage when the plan runs out (spend_paid_usage)",
+  paidOnElsewhere: "Paid usage was turned on elsewhere. Close and reopen settings to change it.",
+  paidOffElsewhere: "Paid usage was turned off elsewhere. Close and reopen settings to change it.",
   spendPaidUsageHint:
     "Off by default: when this account's plan limits are used up, pluxy leaves it out until they reset instead of using the paid usage it has at the provider (Claude's Extra Usage, Codex credits, xAI's pay-as-you-go or prepaid balance). On: pluxy keeps using the account, and the provider bills for it.",
   websockets: "WebSockets (websockets)",
@@ -106,6 +108,8 @@ const t = strings("accountSettings", {
   discardMessage: "You have unsaved edits in this form. Closing will discard them.",
   discard: "Discard changes",
   keepEditing: "Keep editing",
+  invalid_conflict:
+    "This account or a setting you edited changed elsewhere. Nothing was saved. Close and reopen settings to review the changes.",
   invalid_priority: "Priority must be an integer.",
   invalid_weight: "Weight must be an integer.",
   invalid_maxConcurrency: "Max concurrency must be a non-negative integer.",
@@ -310,7 +314,8 @@ function EditForm(props: {
 }) {
   const { api } = useKit();
   const p = usePrivacy();
-  const a = props.account;
+  const [a] = useState(props.account);
+  const paidChanged = !!a.spend_paid_usage !== !!props.account.spend_paid_usage;
   const [draft, setDraft] = useState<SettingsDraft>(() => {
     const d = draftOf(a);
     const start = props.startAlias;
@@ -344,7 +349,7 @@ function EditForm(props: {
     setDraft((d) => ({ ...d, [key]: value }));
   };
   const submit = () => {
-    const r = accountChange(a, draft);
+    const r = accountChange(a, draft, props.account);
     if (r.invalid) return setInvalid({ field: r.invalid, about: r.about });
     if (Object.keys(r.change).length === 0) return props.close();
     void save.run(() => api.setAccount(a.id, r.change));
@@ -434,13 +439,19 @@ function EditForm(props: {
             checked={draft.disableCooling}
             onChange={(v) => set("disableCooling", v)}
           />
-          {offersPaidUsage(a) && (
-            <Switch
-              label={t("spendPaidUsage")}
-              hint={t("spendPaidUsageHint")}
-              checked={draft.spendPaidUsage}
-              onChange={(v) => set("spendPaidUsage", v)}
-            />
+          {paidChanged ? (
+            <Notice tone="warn">
+              {t(props.account.spend_paid_usage ? "paidOnElsewhere" : "paidOffElsewhere")}
+            </Notice>
+          ) : (
+            offersPaidUsage(a) && (
+              <Switch
+                label={t("spendPaidUsage")}
+                hint={t("spendPaidUsageHint")}
+                checked={draft.spendPaidUsage}
+                onChange={(v) => set("spendPaidUsage", v)}
+              />
+            )
           )}
           {a.extension === "pluxy/codex" && (
             <Switch

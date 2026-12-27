@@ -398,6 +398,10 @@ test("a change of address asks for the key again, and sends it with the change",
   expect(accountChange(a, { ...moved, apiKey: "  sk-new  " })).toEqual({
     change: { settings: { base_url: "https://two.example/v1" }, api_key: "sk-new" },
   });
+  const latest = { ...a, proxy_url: "http://proxy.example:3128" };
+  expect(accountChange(a, { ...moved, apiKey: crypto.randomUUID() }, latest)).toEqual({
+    invalid: "conflict",
+  });
   expect(accountChange(a, { ...draftOf(a), proxyUrl: "http://proxy.example:3128" })).toEqual({
     invalid: "apiKey",
   });

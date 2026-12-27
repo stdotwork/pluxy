@@ -562,27 +562,104 @@ test("privacy mode masks the owner's address in model names: the week's bars, th
   ).toEqual({ model });
 });
 
-test("saving the Edit settings dialog closes it and says Saved., as Rename does", async () => {
-  const page = await open(account({ settings: { api_key: "pluxy-redacted-1" } }));
-  await click(button(page.root, "Edit settings"));
-  const field = all(page.root, "label")
-    .find((l) => l.textContent.startsWith("Priority"))
+function editField(root: FakeNode, name: string) {
+  const field = all(root, "label")
+    .find((l) => l.textContent.startsWith(name))
     ?.childNodes.flatMap((c) => all(c, "input"))[0];
-  if (!field) throw new Error("no priority field in the Edit settings dialog");
+  if (!field) throw new Error(`no ${name} field in the Edit settings dialog`);
+  return field;
+}
+
+async function editPriority(root: FakeNode) {
+  const field = editField(root, "Priority");
   field.value = "5";
   await act(async () => {
     field.dispatchEvent(new Event("input"));
   });
-  const form = all(page.root, "form")[0];
+}
+
+async function submitSettings(root: FakeNode) {
+  const form = all(root, "form")[0];
   if (!form) throw new Error("no Edit settings form");
   await act(async () => {
     form.dispatchEvent(new Event("submit", { cancelable: true }));
   });
   await settle();
+}
+
+test("saving the Edit settings dialog closes it and says Saved., as Rename does", async () => {
+  const page = await open(account({ settings: { api_key: "pluxy-redacted-1" } }));
+  await click(button(page.root, "Edit settings"));
+  await editPriority(page.root);
+  await submitSettings(page.root);
   expect(page.changes().map((c) => `${c.method} ${c.path}`)).toContain("PATCH /accounts/acc-1");
   expect(all(page.root, "form")).toHaveLength(0);
   expect(page.text()).toContain("Saved.");
 });
+
+async function editAcrossPoll(start: Account, latest: Account, edit?: (root: FakeNode) => Promise<void>) {
+  jest.useFakeTimers();
+  let shown = start;
+  const page = await open(start, undefined, {
+    reply: ({ method, path }) =>
+      method === "GET" && path === "/accounts" ? { status: 200, body: { accounts: [shown] } } : undefined,
+  });
+  await click(button(page.root, "Edit settings"));
+  await edit?.(page.root);
+  shown = latest;
+  await act(async () => {
+    jest.advanceTimersByTime(10_000);
+  });
+  await settle();
+  expect(page.calls.filter((c) => c.method === "GET" && c.path === "/accounts")).toHaveLength(2);
+  return page;
+}
+
+test("saving priority after a refresh keeps revoked paid usage and other edits made elsewhere", async () => {
+  const latest = account({ extension: "pluxy/codex", prefix: "work", settings: { websockets: false } });
+  const page = await editAcrossPoll(
+    account({ extension: latest.extension, spend_paid_usage: true }),
+    latest,
+    editPriority,
+  );
+  await submitSettings(page.root);
+  expect(page.changes()).toEqual([{ method: "PATCH", path: "/accounts/acc-1", body: { priority: 5 } }]);
+  expect(page.text()).toContain("Saved.");
+});
+
+test("a refresh alone keeps Save disabled and shows that paid usage was turned off", async () => {
+  const page = await editAcrossPoll(account({ spend_paid_usage: true }), account());
+  expect(button(page.root, "Save").disabled).toBe(true);
+  expect(page.text()).toContain("Paid usage was turned off elsewhere");
+  expect(page.changes()).toHaveLength(0);
+});
+
+for (const on of [true, false]) {
+  test(`explicitly turning paid usage ${on ? "on" : "off"} survives a refresh`, async () => {
+    const start = account(on ? {} : { spend_paid_usage: true });
+    const page = await editAcrossPoll(start, { ...start, priority: 3 }, async (root) => {
+      const field = editField(root, "Use paid extra usage");
+      field.checked = on;
+      await act(async () => {
+        field.dispatchEvent(new Event("change"));
+      });
+    });
+    await submitSettings(page.root);
+    expect(page.changes()).toEqual([
+      { method: "PATCH", path: "/accounts/acc-1", body: { spend_paid_usage: on } },
+    ]);
+  });
+}
+
+for (const latest of [account({ priority: 7 }), account({ extension: "pluxy/codex" })]) {
+  test(`a refreshed ${latest.priority ? "priority" : "provider"} blocks conflicting edits and keeps the draft`, async () => {
+    const page = await editAcrossPoll(account(), latest, editPriority);
+    await submitSettings(page.root);
+    expect(page.changes()).toHaveLength(0);
+    expect(editField(page.root, "Priority").value).toBe("5");
+    expect(page.text()).toContain("Close and reopen");
+  });
+}
 
 test("resetLabel formats weekday and clock with relative countdown, date beyond a week, and passed resets", () => {
   const now = new Date(2026, 10, 27, 12, 0, 0).getTime();
