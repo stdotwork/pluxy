@@ -245,3 +245,191 @@ func TestUsageUnlinkedWhileSeparationIsBlockedKeepsBothQueues(t *testing.T) {
 	other.load(otherID)
 	wantUsageBatch(t, other, 1, 2)
 }
+
+func blockUsagePosition(t *testing.T, o *outbox) func() {
+	t.Helper()
+	path := o.pos.path
+	if err := errors.Join(os.Rename(path, path+".offline"), os.Mkdir(path, 0o700)); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		t.Helper()
+		if err := errors.Join(os.Remove(path), os.Rename(path+".offline", path)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestUsageWaitsForTheSavedPositionBeforeNumberingOfflineRecords(t *testing.T) {
+	for _, restart := range []string{"live", "before repair", "after repair"} {
+		t.Run(restart, func(t *testing.T) {
+			dir := t.TempDir()
+			o := newOutbox(dir)
+			o.load(homeID)
+			o.add(record(1))
+			wantUsageBatch(t, o, 1, 1)
+			o.ack(1)
+			repair := blockUsagePosition(t, o)
+			o = newOutbox(dir)
+			o.load(homeID)
+			o.add(record(2))
+			if restart == "before repair" {
+				o = newOutbox(dir)
+				o.load(homeID)
+			}
+			o.add(record(3))
+			if restart == "live" {
+				o.online()
+				o.ack(1)
+			}
+			wantUsageBatch(t, o, 0)
+			if o.pending() != nil {
+				t.Fatal("counted records without the saved position")
+			}
+			repair()
+			if restart == "after repair" {
+				o = newOutbox(dir)
+				o.load(homeID)
+				o.online()
+				o.ack(1)
+			}
+			wantUsageBatch(t, o, 2, 2, 3)
+			o = newOutbox(dir)
+			o.load(homeID)
+			o.online()
+			o.ack(3)
+			wantUsageBatch(t, o, 0)
+			if p := o.pending(); p == nil || *p != 0 {
+				t.Fatal("missing count after confirmation")
+			}
+		})
+	}
+}
+
+func TestUsageAppliesTheHomesConfirmationAfterReadingTheSentPosition(t *testing.T) {
+	for _, seq := range []uint64{1, 7} {
+		dir := t.TempDir()
+		o := newOutbox(dir)
+		o.load(homeID)
+		o.add(record(1))
+		wantUsageBatch(t, o, 1, 1)
+		repair := blockUsagePosition(t, o)
+		o = newOutbox(dir)
+		o.load(homeID)
+		o.online()
+		o.ack(seq)
+		o.add(record(2))
+		wantUsageBatch(t, o, 0)
+		repair()
+		wantUsageBatch(t, o, seq+1, 2)
+		o.ack(seq + 1)
+		wantUsageBatch(t, o, 0)
+	}
+}
+
+func TestUsageDeferredRecordsStayBoundedAndBelongToTheirHome(t *testing.T) {
+	dir := t.TempDir()
+	o := newOutbox(dir)
+	o.load(homeID)
+	o.add(record(1))
+	wantUsageBatch(t, o, 1, 1)
+	o.ack(1)
+	repair := blockUsagePosition(t, o)
+	o = newOutbox(dir)
+	o.most = 3
+	o.load(homeID)
+	for n := 2; n <= 600; n++ {
+		o.add(record(n))
+	}
+	if n := countUsageLines(t, o.records); n > 2*o.most+compactSlack {
+		t.Fatalf("kept %d lines", n)
+	}
+	initial := newOutbox(t.TempDir())
+	initial.load(otherID)
+	initial.add(record(601))
+	other, err := os.ReadFile(initial.records)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := appendLine(o.records, other); err != nil {
+		t.Fatal(err)
+	}
+	repair()
+	o = newOutbox(dir)
+	o.most = 3
+	o.load(homeID)
+	wantUsageBatch(t, o, 2, 598, 599, 600)
+	o.leave()
+	o.load(otherID)
+	wantUsageBatch(t, o, 0)
+}
+
+func TestUsageChecksLegacyOwnershipOnceThePositionCanBeRead(t *testing.T) {
+	for _, home := range []string{homeID, otherID} {
+		dir := t.TempDir()
+		o := newOutbox(dir)
+		if err := errors.Join(os.WriteFile(o.records, []byte(oldUsageLine), 0o600), o.pos.save(usagePosition{HomeID: homeID})); err != nil {
+			t.Fatal(err)
+		}
+		repair := blockUsagePosition(t, o)
+		o.load(home)
+		o.add(record(2))
+		o.leave()
+		repair()
+		o = newOutbox(dir)
+		o.load(home)
+		if home == homeID {
+			wantUsageBatch(t, o, 1, 1, 2)
+		} else {
+			wantUsageBatch(t, o, 1, 2)
+		}
+	}
+}
+
+func TestUsageKeepsOfflineRecordsWhileSavingAnAcknowledgement(t *testing.T) {
+	for _, restart := range []bool{false, true} {
+		dir := t.TempDir()
+		o := newOutbox(dir)
+		o.load(homeID)
+		o.add(record(1))
+		wantUsageBatch(t, o, 1, 1)
+		repair := blockUsagePosition(t, o)
+		o.ack(1)
+		o.add(record(2))
+		wantUsageBatch(t, o, 0)
+		if o.pending() != nil {
+			t.Fatal("reported a count before saving the acknowledgement")
+		}
+		repair()
+		if restart {
+			o = newOutbox(dir)
+			o.load(homeID)
+			o.online()
+			o.ack(1)
+		}
+		wantUsageBatch(t, o, 2, 2)
+	}
+}
+
+func TestUsageNumbersOnlyKnownDeferredRecordsAfterTheSavedQueue(t *testing.T) {
+	dir := t.TempDir()
+	o := newOutbox(dir)
+	o.load(homeID)
+	o.add(record(1))
+	repair := blockUsagePosition(t, o)
+	o = newOutbox(dir)
+	o.load(homeID)
+	o.add(record(3))
+	if err := appendLine(o.records, []byte(`{"seq":2,"home_id":"`+homeID+`","record":{"n":2}}
+{"seq":0,"deferred":true,"record":{"n":4}}
+{"seq":0,"home_id":"`+homeID+`","record":{"n":5}}
+{"seq":0,"deferred":true,"home_id":"`+otherID+`","record":{"n":6}}
+`)); err != nil {
+		t.Fatal(err)
+	}
+	repair()
+	wantUsageBatch(t, o, 1, 1, 2, 3)
+	o = newOutbox(dir)
+	o.load(homeID)
+	wantUsageBatch(t, o, 1, 1, 2, 3)
+}
