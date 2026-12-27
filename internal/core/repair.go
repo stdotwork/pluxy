@@ -95,10 +95,7 @@ func RepairConfig(path string, runsNow func() bool) (Repair, error) {
 				return nil
 			}})
 		} else {
-			err = writeFileAtomicIf(path, kept, func() bool {
-				now, err := private.ReadFile(path)
-				return err == nil && bytes.Equal(now, b)
-			})
+			err = writeRepair(path, b, kept)
 		}
 		if err != nil {
 			return r, fmt.Errorf("putting back the last settings (damaged file kept as %s): %w", r.Damaged, err)
@@ -110,6 +107,13 @@ func RepairConfig(path string, runsNow func() bool) (Repair, error) {
 		return r, nil
 	}
 	return r, r.leaveTakenPort(b, path)
+}
+
+func writeRepair(path string, before, after []byte) error {
+	return writeFileAtomicIf(path, after, func() bool {
+		now, err := private.ReadFile(path)
+		return err == nil && bytes.Equal(now, before)
+	})
 }
 
 func keepDamaged(path string, data []byte, unread bool) (string, error) {
@@ -167,7 +171,7 @@ func (r *Repair) leaveTakenPort(b []byte, path string) error {
 	if _, err := server.ParseConfig(text, path); err != nil {
 		return err
 	}
-	if err := writeFileAtomic(path, text); err != nil {
+	if err := writeRepair(path, b, text); err != nil {
 		return err
 	}
 	r.ListenFrom, r.Listen = r.Listen, to

@@ -164,3 +164,27 @@ func TestRepairKeepsAnEditMadeWhileRestoring(t *testing.T) {
 		}
 	}
 }
+
+func TestRepairKeepsAnEditMadeWhileCheckingWhoHoldsThePort(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	path := filepath.Join(t.TempDir(), "config.json")
+	original := strings.Replace(servingCore, "127.0.0.1:8317", ln.Addr().String(), 1)
+	writeTestFile(t, path, original)
+	edited := strings.Replace(original, ln.Addr().String(), "127.0.0.1:0", 1)
+	checked := false
+	_, err = RepairConfig(path, func() bool {
+		checked = true
+		writeTestFile(t, path, edited)
+		return false
+	})
+	if !checked || !errors.Is(err, errFileChanged) {
+		t.Errorf("checked port = %v, repair = %v, want the concurrent edit reported", checked, err)
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) != edited {
+		t.Errorf("repair lost the edit made during the port check: %v", err)
+	}
+}
