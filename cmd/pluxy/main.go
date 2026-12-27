@@ -845,7 +845,7 @@ func runOnce(o *serveOptions) (restart bool, err error) {
 	updateTo := func(r core.Restart) {
 		kept := listeners.keep(listeners.listener(c.ListenAddr(), ln))
 		update = planRestart(r, *o, kept)
-		if r.Exit {
+		if r.Exit && kept != nil {
 			kept.Close()
 		}
 	}

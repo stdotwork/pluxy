@@ -31,7 +31,6 @@ type listenerSet struct {
 	kept  net.Listener
 	ended map[net.Listener]chan struct{}
 	open  map[string]net.Listener
-	shut  map[net.Listener]bool
 	conns map[net.Conn]*connEntry
 }
 
@@ -76,7 +75,7 @@ func (l trackedListener) isKept() bool {
 }
 
 func newListenerSet(srv *http.Server, tls bool, errc chan<- error) *listenerSet {
-	s := &listenerSet{srv: srv, tls: tls, errc: errc, open: map[string]net.Listener{}, shut: map[net.Listener]bool{},
+	s := &listenerSet{srv: srv, tls: tls, errc: errc, open: map[string]net.Listener{},
 		conns: map[net.Conn]*connEntry{}, ended: map[net.Listener]chan struct{}{}}
 	srv.ConnState = s.connState
 	connContext, handler := srv.ConnContext, srv.Handler
@@ -116,7 +115,7 @@ func (s *listenerSet) connState(c net.Conn, state http.ConnState) {
 	default:
 		e.idle = state == http.StateIdle
 	}
-	drop := e != nil && e.idle && s.shut[e.ln]
+	drop := e != nil && e.idle && s.ended[e.ln] == nil
 	s.mu.Unlock()
 	if drop {
 		c.Close()
@@ -139,7 +138,7 @@ func (s *listenerSet) serve(ln net.Listener) {
 		}
 		close(ended)
 		s.mu.Lock()
-		closed := s.shut[ln]
+		closed := s.ended[ln] == nil
 		s.mu.Unlock()
 		if closed {
 			return
@@ -196,7 +195,7 @@ func (s *listenerSet) Swap(bound, addr string) (string, error) {
 
 func (s *listenerSet) endLocked(addr string, ln net.Listener) error {
 	delete(s.open, addr)
-	s.shut[ln] = true
+	delete(s.ended, ln)
 	var idle []net.Conn
 	for c, e := range s.conns {
 		if e.ln == ln && e.idle {
@@ -241,8 +240,12 @@ func (s *listenerSet) keep(ln net.Listener) net.Listener {
 		return nil
 	}
 	s.mu.Lock()
-	s.kept = ln
 	ended := s.ended[ln]
+	if ended == nil {
+		s.mu.Unlock()
+		return nil
+	}
+	s.kept = ln
 	s.mu.Unlock()
 	_ = tl.SetDeadline(time.Unix(1, 0))
 	<-ended
