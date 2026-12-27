@@ -116,13 +116,18 @@ type peer struct {
 	ws      *websocket.Conn
 	writeMu sync.Mutex
 
-	spend          bool
-	tellsComputers bool
+	spend           bool
+	tellsComputers  bool
+	computersQueued bool
 }
 
 func (p *peer) send(ctx context.Context, m any) error {
 	p.writeMu.Lock()
 	defer p.writeMu.Unlock()
+	return p.sendLocked(ctx, m)
+}
+
+func (p *peer) sendLocked(ctx context.Context, m any) error {
 	ctx, cancel := context.WithTimeout(ctx, sendWithin)
 	defer cancel()
 	return wsjson.Write(ctx, p.ws, m)
