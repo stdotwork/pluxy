@@ -37,6 +37,7 @@ export interface Command {
   extension?: ExtensionCommand;
   run?: () => Promise<Outcome> | Outcome;
   onlyFor?: readonly string[];
+  accountName?: string;
 }
 
 export type GroupId = "recent" | "actions" | "pages" | "accounts" | "settings" | "extensions";
@@ -182,7 +183,7 @@ export function pageCommands(nav: Nav): Command[] {
       configKey: words.key,
       icon: home.icon,
       href: `#/${home.address}`,
-      target: row.title,
+      target: words.target ?? row.title,
     });
   }
   return out;
@@ -198,7 +199,7 @@ export function accountCommands(
     kind: "account" as const,
     label: show(a),
     hint: `${providerName(a.extension)} · ${conditionWord(accountCondition(a, undefined, now))}`,
-    keywords: [accountName(a)],
+    accountName: accountName(a),
     icon: "accounts" as const,
     href: accountHref(a.id),
   }));
@@ -213,18 +214,10 @@ const cmd = strings("command.accounts", {
   turnedOn: "Turned on",
 });
 
-const SWITCH_WORDS = [
-  "turn",
-  "off",
-  "on",
-  "until",
-  "tomorrow",
-  "pause",
-  "stop",
-  "disable",
-  "enable",
-  "resets",
-];
+const OFF = ["pause", "stop", "disable"];
+const ON = ["enable", "resume"];
+const OFF_WORDS = ["turn", "off", "until", "tomorrow", "resets", ...OFF];
+const ON_WORDS = ["turn", "on", ...ON];
 
 export function accountSwitches(
   accounts: Account[],
@@ -232,14 +225,23 @@ export function accountSwitches(
   turn: (a: Account, off: boolean, until?: Date) => Promise<string | undefined>,
   now = Date.now(),
 ): Command[] {
+  const repeated = new Map<string, boolean>();
+  for (const a of accounts) {
+    const name = show(a);
+    repeated.set(name, repeated.has(name));
+  }
   const command = (a: Account, key: string, label: string, off: boolean, until?: Date): Command => ({
     id: `account-switch:${key}:${a.id}`,
     kind: "action",
     label,
-    hint: providerName(a.extension),
-    keywords: off ? ["pause", "stop", "disable"] : ["enable", "resume"],
+    hint:
+      repeated.get(show(a)) && a.public_id
+        ? `${providerName(a.extension)} · ${a.public_id}`
+        : providerName(a.extension),
+    keywords: off ? OFF : ON,
+    accountName: accountName(a),
     icon: off ? "circlePause" : "serving",
-    onlyFor: SWITCH_WORDS,
+    onlyFor: off ? OFF_WORDS : ON_WORDS,
     run: async () => {
       const failed = await turn(a, off, until);
       return failed === undefined ? { done: cmd(off ? "turnedOff" : "turnedOn") } : { failed };
@@ -281,11 +283,12 @@ function words(text: string): string[] {
 export function rank(query: string, c: Command): number | undefined {
   const label = fold(c.label);
   const labelWords = label.split(/[\s\-_/.·]+/).filter(Boolean);
-  const other = [c.hint ?? "", ...(c.keywords ?? [])].map(fold);
-  if (c.onlyFor && !words(query).some((w) => w.length > 1 && c.onlyFor?.some((o) => o.startsWith(w))))
+  const asked = words(query);
+  const other = [c.hint ?? "", c.accountName ?? "", ...(c.keywords ?? [])].map(fold);
+  if (c.onlyFor && !asked.some((w) => w.length > 1 && c.onlyFor?.some((o) => o.startsWith(w))))
     return undefined;
   let worst = 0;
-  for (const word of words(query)) {
+  for (const word of asked) {
     let best: number | undefined;
     if (label.startsWith(word)) best = 0;
     else if (labelWords.some((w) => w.startsWith(word))) best = 1;
@@ -295,12 +298,16 @@ export function rank(query: string, c: Command): number | undefined {
     if (best === undefined) return undefined;
     worst = Math.max(worst, best);
   }
+  if (worst === 3 && (c.kind === "setting" || c.onlyFor)) {
+    const phrase = asked.join(" ");
+    if (c.keywords?.some((k) => phrase === (c.accountName ? `${k} ${fold(c.accountName)}` : k))) return 2;
+  }
   return worst;
 }
 
 export function aliasOf(query: string, c: Command): string | undefined {
   const asked = words(query);
-  if (asked.length === 0 || c.kind === "account") return undefined;
+  if (asked.length === 0 || c.accountName !== undefined) return undefined;
   const label = fold(c.label);
   if (asked.every((w) => label.includes(w))) return undefined;
   const names = asked.some(typesConfigKey) && c.configKey ? [c.configKey] : [];

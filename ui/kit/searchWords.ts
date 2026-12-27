@@ -6,6 +6,7 @@ export interface SettingWords {
   view?: string;
   page?: string;
   title?: string;
+  target?: string;
   keywords: string[];
 }
 
@@ -276,6 +277,7 @@ export const SETTING_ROWS: SettingWords[] = [
   {
     page: "tools",
     title: "Keys for coding tools",
+    target: "#tools-keys",
     keywords: ["client api keys", "api keys", "access keys", "access key", "manage keys", "generate key"],
   },
   {

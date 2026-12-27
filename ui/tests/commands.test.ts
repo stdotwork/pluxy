@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { Account } from "../kit/api";
 import {
   accountCommands,
+  accountSwitches,
   aliasOf,
   arrange,
   type Command,
@@ -253,6 +254,8 @@ describe("what the menu shows", () => {
     expect(firstLabel("oauth login")).toBe("Add an account");
     expect(firstLabel("plugin store")).toBe("Extensions");
     expect(firstLabel("agent configuration")).toBe("Tools");
+    expect(firstLabel("manage keys")).toBe("Keys for coding tools");
+    expect(firstLabel("management key")).toBe("Management key");
     expect(firstLabel("client api keys")).toBe("Keys for coding tools");
     expect(firstLabel("logs viewer")).toBe("pluxy's log");
     for (const query of [
@@ -284,6 +287,62 @@ describe("what the menu shows", () => {
     const codex = arrange("codex", all, []);
     expect(labels(codex.find((g) => g.id === "accounts")?.items ?? [])).toEqual(["pro-main"]);
     expect(labels(codex.find((g) => g.id === "pages")?.items ?? [])).toEqual(["Tools"]);
+  });
+
+  test("resume finds only turn-on actions, with the named account ahead of a longer match", async () => {
+    const turned: unknown[] = [];
+    const switches = accountSwitches(
+      [
+        account("active", { label: "Resume Work" }),
+        account("paused", { label: "Workshop", disabled: true, disabled_until: "2026-11-28T00:00:00Z" }),
+        account("disabled", { label: "Work", disabled: true }),
+      ],
+      (a) => a.label ?? a.id,
+      async (a, off, until) => {
+        turned.push([a.id, off, until]);
+        return undefined;
+      },
+      NOW,
+    );
+    const found = (query: string) => arrange(query, switches, []).flatMap((g) => g.items);
+    expect(found("Work")).toEqual([]);
+    expect(labels(found("resume"))).toEqual(["Turn on Workshop", "Turn on Work"]);
+    expect(labels(found("resu workshop"))).toEqual(["Turn on Workshop"]);
+    const matches = found("RÉSUMÉ Work");
+    expect(labels(matches)).toEqual(["Turn on Work", "Turn on Workshop"]);
+    await matches[0]?.run?.();
+    expect(turned).toEqual([["disabled", false, undefined]]);
+  });
+
+  test("a hidden account name finds its turn-on action without becoming a visible alias", () => {
+    const switches = accountSwitches(
+      [account("private", { label: "work@example.com", disabled: true })],
+      () => "wo***@e***.com",
+      async () => undefined,
+      NOW,
+    );
+    const query = "resume work@example";
+    const matches = arrange(query, switches, []).flatMap((g) => g.items);
+    expect(labels(matches)).toEqual(["Turn on wo***@e***.com"]);
+    expect(matches.map((c) => aliasOf(query, c))).toEqual([undefined]);
+  });
+
+  test("matching account names keep their provider and public ID in the action hint", () => {
+    const switches = accountSwitches(
+      [
+        account("one", { label: "Work", public_id: "acc_12345678", disabled: true }),
+        account("two", { label: "Work", public_id: "acc_87654321", disabled: true }),
+      ],
+      () => "Work",
+      async () => undefined,
+      NOW,
+    );
+    const query = "resume Work";
+    const matches = arrange(query, switches, []).flatMap((g) => g.items);
+    expect(matches.map((c) => aliasOf(query, c) ?? c.hint)).toEqual([
+      "Claude · acc_12345678",
+      "Claude · acc_87654321",
+    ]);
   });
 
   test("a group shows at most a few matches and says how many more there are", () => {

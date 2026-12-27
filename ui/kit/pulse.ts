@@ -29,16 +29,31 @@ export function usePulse(
     if (!el || !target || shown.current === target.n) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let lit: HTMLElement | undefined;
+    let resized: ResizeObserver | undefined;
     const show = (): boolean => {
-      const found = findTarget(el, target.title);
+      const anchor = target.title.startsWith("#") ? el.querySelector<HTMLElement>(target.title) : null;
+      const found = anchor?.closest("section") ?? findTarget(el, target.title);
       if (!found) return false;
       shown.current = target.n;
       lit = found;
       for (let fold = found.closest("details"); fold; fold = fold.parentElement?.closest("details") ?? null)
         fold.open = true;
-      found.scrollIntoView?.({ block: "center" });
+      const center = () => (anchor ?? found).scrollIntoView?.({ block: "center" });
+      center();
+      if (anchor && el.firstElementChild && typeof ResizeObserver === "function") {
+        let top = el.scrollTop;
+        resized = new ResizeObserver(() => {
+          if (el.scrollTop !== top) return resized?.disconnect();
+          center();
+          top = el.scrollTop;
+        });
+        resized.observe(el.firstElementChild);
+      }
       found.dataset.pulse = "";
-      timer = setTimeout(() => delete found.dataset.pulse, PULSE_MS);
+      timer = setTimeout(() => {
+        resized?.disconnect();
+        delete found.dataset.pulse;
+      }, PULSE_MS);
       return true;
     };
     const watch = show()
@@ -53,6 +68,7 @@ export function usePulse(
     }, FIND_FOR_MS);
     return () => {
       watch?.disconnect();
+      resized?.disconnect();
       clearTimeout(stop);
       clearTimeout(timer);
       if (lit) delete lit.dataset.pulse;
