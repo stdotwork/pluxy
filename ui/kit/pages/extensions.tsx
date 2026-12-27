@@ -420,13 +420,10 @@ function UpdatesBand(props: { entries: Entry[]; reload: () => void }) {
     setErrors([]);
     const updated: string[] = [];
     const failed: string[] = [];
-    let asked = false;
     for (const e of entries) {
       const r = await api.updatePackage(e.id);
       if (r.kind === "done") updated.push(e.id);
       else if (r.kind === "gate") {
-        if (asked) continue;
-        asked = true;
         installer.ask(
           { mode: "update", name: e.title, run: (consent) => api.updatePackage(e.id, consent) },
           r.gate,
@@ -454,7 +451,7 @@ function UpdatesBand(props: { entries: Entry[]; reload: () => void }) {
         size="small"
         variant="primary"
         busy={busy}
-        disabled={busy || installer.busy}
+        disabled={busy || !!installer.dialog}
         onClick={updateAll}
       >
         {entries.length === 1 ? t("updateOne") : t("updateAll")}
