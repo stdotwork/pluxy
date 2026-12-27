@@ -202,6 +202,7 @@ function world(opts: {
   });
   const calls: Call[] = [];
   const linkReads: Promise<LinkStatus | undefined>[] = [];
+  const trafficReads: Promise<ComputersTraffic | undefined>[] = [];
   let made = 0;
   const prefs = new Map<string, string>();
   const state = { devices: opts.devices, link: opts.link ?? none };
@@ -227,7 +228,11 @@ function world(opts: {
         const link = read ? await read : state.link;
         return reply<T>(link ? 200 : 503, link);
       }
-      if (method === "GET" && path === "/devices/traffic" && opts.traffic) return reply<T>(200, opts.traffic);
+      if (method === "GET" && path === "/devices/traffic" && opts.traffic) {
+        const read = trafficReads.shift();
+        const traffic = read ? await read : opts.traffic;
+        return reply<T>(traffic ? 200 : 503, traffic);
+      }
       if (method === "GET" && path === "/link/computers" && opts.siblings)
         return reply<T>(200, opts.siblings);
       if (method === "POST" && path === "/home/keep") {
@@ -451,6 +456,7 @@ function world(opts: {
   return {
     api: kit.api,
     linkReads,
+    trafficReads,
     events,
     calls,
     state,
@@ -2279,6 +2285,62 @@ test("a request a computer starts shows on the map at once, and is gone when it 
   expect(nodeOf(m.root, laptop.id).textContent).not.toContain("running");
   expect(pane(m.root).textContent).toContain("Nothing is running");
 });
+
+test("a failed traffic recount cannot bring back a finished request", async () => {
+  jest.useFakeTimers();
+  const running = [
+    { id: "r1", started_at: EARLIER, model: "gpt-5", provider: "pluxy/codex", label: "Codex" },
+  ];
+  const w = world({ devices: home(laptop), traffic: dayOf(trafficOf({ running })) });
+  const m = await w.mount();
+  await w.emit("ready");
+  const reads = w.reads("/devices/traffic");
+  await w.click(nodeOf(m.root, laptop.id));
+  expect(pane(m.root).textContent).toContain("gpt-5");
+  w.trafficReads.push(Promise.resolve(undefined));
+  await w.emit("computers.running", { computer: laptop.id, running: [] });
+  expect(pane(m.root).textContent).toContain("Nothing is running");
+  await w.settle(async () => {
+    jest.advanceTimersByTime(2000);
+  });
+  expect(w.reads("/devices/traffic")).toBe(reads + 1);
+  expect(pane(m.root).textContent).toContain("Nothing is running");
+});
+
+for (const late of [false, true]) {
+  const scenario = late
+    ? "an obsolete traffic read cannot restore a request after a newer recount"
+    : "a request starting during a read stays live until a later recount";
+  test(scenario, async () => {
+    jest.useFakeTimers();
+    const snapshot = dayOf(trafficOf());
+    const w = world({ devices: home(laptop), traffic: snapshot });
+    const first = Promise.withResolvers<ComputersTraffic>();
+    w.trafficReads.push(first.promise);
+    const m = await w.mount();
+    jest.advanceTimersByTime(1);
+    await w.emit("computers.running", {
+      computer: laptop.id,
+      running: [{ id: "r1", started_at: EARLIER, model: "gpt-5", provider: "pluxy/codex", label: "Codex" }],
+    });
+    if (!late) {
+      first.resolve(snapshot);
+      await settle();
+      expect(nodeOf(m.root, laptop.id).textContent).toContain("1 running");
+    }
+    await w.settle(async () => {
+      jest.advanceTimersByTime(2000);
+    });
+    expect(w.reads("/devices/traffic")).toBe(2);
+    expect(nodeOf(m.root, laptop.id).textContent).not.toContain("running");
+    if (late) {
+      first.resolve(snapshot);
+      await settle();
+    }
+    await w.click(nodeOf(m.root, laptop.id));
+    expect(pane(m.root).textContent).toContain("Nothing is running");
+  });
+}
 
 test("a request that starts in the same millisecond as the last count still shows on the map", async () => {
   const clock = spyOn(Date, "now").mockReturnValue(Date.now());

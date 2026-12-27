@@ -130,12 +130,10 @@ export function useTrafficRead() {
   const [changes, setChanges] = useState<ReadonlyMap<string, { at: number; change: ComputersRunning }>>(
     new Map(),
   );
-  const countedAt = useRef(0);
   const state = useLoad("computersTraffic", async () => {
-    const at = Date.now();
+    const startedAt = Date.now();
     const r = await api.computersTraffic();
-    countedAt.current = at;
-    return r;
+    return { ...r, body: r.body && { startedAt, traffic: r.body } };
   });
   const counting = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(counting.current), []);
@@ -153,11 +151,12 @@ export function useTrafficRead() {
     countSoon();
   });
   usePoll(state.reload, followed ? TRAFFIC_MS : TRAFFIC_POLL_MS, !state.loading);
+  const snapshot = state.data;
   const traffic =
-    state.data &&
+    snapshot &&
     [...changes.values()]
-      .filter((c) => c.at >= countedAt.current)
-      .reduce((traffic, c) => withRunning(traffic, c.change), state.data);
+      .filter((c) => c.at >= snapshot.startedAt)
+      .reduce((traffic, c) => withRunning(traffic, c.change), snapshot.traffic);
   return { traffic, staleAt: state.phase === "failed" ? state.at : undefined, countSoon };
 }
 
