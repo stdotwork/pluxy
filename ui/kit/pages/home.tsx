@@ -596,7 +596,9 @@ export function HomePage() {
           running={inFlight.length}
           quiet={inFlight.length === 0 && latest.data?.length === 0 && usage.data?.total_requests === 0}
           clients={setup?.found.clients}
-          newest={latest.data?.[0]}
+          onlyRequest={
+            latest.data?.length === 1 && (usage.data?.total_requests ?? 0) <= 1 ? latest.data[0] : undefined
+          }
           account={(id) => naming.byId(id)}
           now={now}
         />

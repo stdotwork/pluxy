@@ -31,14 +31,14 @@ export function HomeNow(props: {
   running: number;
   quiet: boolean;
   clients?: SetupClient[];
-  newest?: UsageEvent;
+  onlyRequest?: UsageEvent;
   account: (id: string) => string;
   now: number;
 }) {
   const { verdict, now } = props;
   const waited = useRef(false);
   if (props.quiet) waited.current = true;
-  const first = waited.current && props.newest && !props.newest.failed ? props.newest : undefined;
+  const first = waited.current && !props.onlyRequest?.failed ? props.onlyRequest : undefined;
   const { serving, waiting, needs } = props.counts;
   const available = serving > 0 && verdict.tone !== "bad" && verdict.kind !== "unchecked";
   const headline =

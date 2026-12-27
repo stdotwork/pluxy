@@ -1251,6 +1251,32 @@ describe("the page", () => {
   const requestRows = (root: FakeNode) =>
     parts(root, "home-request").map((r) => [r.textContent, attr(r, "href")]);
 
+  test("the first request message retires after another request", async () => {
+    const page = await mount([{ ...good, usage: summary(0) }]);
+    await page.emit({ type: "request.finished", data: request(1) });
+    expect(page.text()).toContain("Your first request went through. work-1 answered it.");
+    await page.emit({ type: "request.finished", data: request(2, { failed: true, status: 500 }) });
+    expect(page.text()).not.toContain("Your first request");
+    await page.emit({ type: "request.finished", data: request(3, { account: "work-2" }) });
+    expect(page.text()).not.toContain("Your first request");
+  });
+
+  test("a failure followed by success does not claim the first request succeeded", async () => {
+    const page = await mount([{ ...good, usage: summary(0) }]);
+    await page.emit({ type: "request.finished", data: request(1, { failed: true, status: 500 }) });
+    await page.emit({ type: "request.finished", data: request(2) });
+    expect(page.text()).not.toContain("Your first request");
+  });
+
+  test("a batch after a quiet start does not credit the newest as the first request", async () => {
+    const page = await mount([
+      { ...good, usage: summary(0) },
+      { ...good, usage: summary(2), events: eventsOf(request(2), request(1)) },
+    ]);
+    await page.refresh();
+    expect(page.text()).not.toContain("Your first request");
+  });
+
   test("requests that repeat are one row with their count, and a failed one says why", async () => {
     const page = await mount(
       [
