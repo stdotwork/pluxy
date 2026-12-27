@@ -81,6 +81,14 @@ test.describe("a new install", () => {
     const tools = page.getByRole("list", { name: "Your tools" }).getByRole("link");
     await expect(tools).toHaveText([/^Claude Code/, /^Codex/]);
     await expect(tools.last()).toHaveAttribute("href", "#/tools/codex");
+    const computer = page.getByRole("list", { name: "Computers" }).getByText("This computer");
+    await expect(computer).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 720 });
+    await expect(computer).toHaveCount(0);
+    await expect(tools).toHaveText([/^Claude Code/, /^Codex/]);
+    await expect(page.getByRole("link", { name: "Claude Sign in" })).toBeInViewport();
+    await tools.last().press("Enter");
+    await expect(page).toHaveURL(/#\/tools\/codex$/);
   });
 
   test("the new-install screen fits a small window", async ({ page }) => {
