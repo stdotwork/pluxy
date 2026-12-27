@@ -131,10 +131,10 @@ func (s *Store) BindUntil(kind, id string, owner Owner, expires time.Time) {
 	}
 	if el, ok := s.items[k]; ok {
 		e := el.Value.(*entry)
-		moved := e.owner != owner
+		changed := e.owner != owner || !e.expires.Equal(expires)
 		e.owner, e.expires = owner, expires
 		s.order.MoveToFront(el)
-		if moved {
+		if changed {
 			s.changed()
 		}
 		return
