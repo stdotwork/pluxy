@@ -86,6 +86,11 @@ tick only the ones you want accepted on these computers. Leave them all off to a
 keys from home. Give each tool its own key in **Tools** if you want to choose them separately.
 Anyone with a key can use it from another app. Local keys and quota keys are unaffected.
 
+Before you choose **Save group**, check **Changes on save**. It shows which computers gain or
+lose accounts and tool keys, including computers hidden by your search. Expand a count to see
+all the names. Check **Future accounts** and **Future tool keys** if you changed whether new
+ones are included automatically.
+
 When another computer asks to link, you can add it to an existing group before it connects.
 On **Overview** or **Devices**, check the match phrase and choose a **Computer group**.
 Review which accounts and tool keys it will get, including what happens to new ones.

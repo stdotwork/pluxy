@@ -1,0 +1,27 @@
+@layer kit {
+  .device-group-edit [data-part="group-changes"] {
+    display: grid;
+    gap: calc(var(--s) * 2);
+    padding-block: calc(var(--s) * 3);
+    border-block: var(--px-shape-border) solid var(--px-color-border);
+  }
+
+  .device-group-edit .group-change {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: baseline;
+    gap: 0 calc(var(--s) * 3);
+    margin-block-start: var(--s);
+  }
+
+  .device-group-edit .group-change summary {
+    cursor: pointer;
+    min-height: 24px;
+  }
+
+  @container devices (min-width: 32rem) {
+    .device-group-edit .group-change {
+      grid-template-columns: 9rem minmax(0, 1fr);
+    }
+  }
+}
