@@ -692,7 +692,7 @@ fn colliding_catalog_backups_keep_unreadable_and_empty_files() {
     let d = dirs(&root);
     fs::create_dir_all(&d.root).unwrap();
     fs::write(d.catalog(), b"original").unwrap();
-    fs::set_permissions(d.catalog(), fs::Permissions::from_mode(0)).unwrap();
+    fs::set_permissions(d.catalog(), fs::Permissions::from_mode(0o000)).unwrap();
     let first = d.move_catalog_aside(42).unwrap();
     fs::write(d.catalog(), b"").unwrap();
     let second = d.move_catalog_aside(42).unwrap();
