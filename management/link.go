@@ -496,9 +496,10 @@ type RoutingSync struct {
 // LinkStatus is this core's link to a home. Home's address is the one last connected through.
 // Attempt is set only while State is LinkNone.
 type LinkStatus struct {
-	RoutingSync    *RoutingSync  `json:"routing_sync,omitempty"`
-	SwitchRevision string        `json:"switch_revision,omitempty"`
-	Update         *DeviceUpdate `json:"update,omitempty"`
+	RoutingSync       *RoutingSync  `json:"routing_sync,omitempty"`
+	SwitchRevision    string        `json:"switch_revision,omitempty"`
+	ReconnectRevision string        `json:"reconnect_revision,omitempty"`
+	Update            *DeviceUpdate `json:"update,omitempty"`
 
 	State      string       `json:"state"`
 	CoreID     string       `json:"core_id"`

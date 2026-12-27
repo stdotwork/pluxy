@@ -454,6 +454,10 @@ that computer’s settings.
 
 ## While your home is offline
 
+Your computer keeps trying to reconnect automatically. When the network is back, open **Devices**
+on the linked computer and choose **Reconnect now** under **Cannot reach** to try your saved home
+sooner. You don’t need a join code or another approval. The warning clears when your home is online.
+
 A device keeps serving with the credentials it already has. When a lent token expires, or the
 provider refuses it, the device asks your home for a new one. If none comes, the account shows
 `waiting_for_home` and requests go to other accounts. A request that only such an account could
@@ -600,7 +604,7 @@ can use your accounts.
 
 | What happened | A linked computer shows | Do this on it |
 | --- | --- | --- |
-| Your home is away | **Cannot reach** your home. Its tools keep working until a sign-in runs out | Nothing: it reconnects by itself |
+| Your home is away | **Cannot reach** your home. Its tools keep working until a sign-in runs out | Wait for it to reconnect or choose **Reconnect now** in **Devices** |
 | Your home moved | **Your home moved**, with the name of the new one. Its tools have no lent accounts until it links | Paste your new home's join code |
 | It was off while your home moved | That your old home unlinked it, once it is back on | Paste your new home's join code |
 | Your home is gone and another took its place | **Cannot reach** your old home | Paste your new home's join code there, then **Switch to your new home** |

@@ -108,6 +108,12 @@ const t = strings("deviceLink", {
   cancelRequest: "Cancel request",
   away: "Cannot reach {home}",
   reconnecting: "Existing sign-ins may work until they expire. pluxy keeps trying to reconnect.",
+  reconnectNow: "Reconnect now",
+  requesting: "Requesting a retry…",
+  requested: "Retry requested. Still offline.",
+  connecting: "Connecting…",
+  changed: "The connection changed. Check the current home before trying again.",
+  retryFailed: "Couldn’t request a retry. pluxy will keep trying automatically.",
   checkHome: "Check that pluxy is running at home and both computers can reach each other.",
   checkSince: "Trying to connect since",
   gone: "Is it gone for good? This computer can take its place.",
@@ -673,6 +679,34 @@ export function Waiting(props: { link: LinkStatus; reload: () => void }) {
 
 const linkKey = (l: LinkStatus) => `${l.home?.core_id}:${l.linked_at}:${l.switch_revision}`;
 
+function ReconnectHome(props: { revision: string; connecting: boolean; reload: () => void }) {
+  const { api } = useKit();
+  const act = useLinkRun(props.reload, (r) => ({ text: t(r.status === 409 ? "changed" : "retryFailed") }));
+  const [requested, setRequested] = useState(false);
+  useEffect(() => {
+    if (!requested) return;
+    const timer = setTimeout(() => setRequested(false), 5000);
+    return () => clearTimeout(timer);
+  }, [requested]);
+  const disabled = act.busy || requested || props.connecting;
+  const retry = async () => {
+    if (disabled) return;
+    const r = await act.run(() => api.reconnectHome(props.revision));
+    if (r?.status === 202) setRequested(true);
+  };
+  return (
+    <div class="devices-actions">
+      <Button variant="primary" icon="refresh" disabled={disabled} busy={act.busy} onClick={retry}>
+        {t("reconnectNow")}
+      </Button>
+      <p class="devices-muted devices-link-state" role="status">
+        {props.connecting ? t("connecting") : act.busy ? t("requesting") : requested && t("requested")}
+      </p>
+      {act.error && <LinkError error={act.error} />}
+    </div>
+  );
+}
+
 export function HomeTrouble(props: { link: LinkStatus; reload: () => void; makeHome: () => void }) {
   const p = usePrivacy();
   const l = props.link;
@@ -690,6 +724,14 @@ export function HomeTrouble(props: { link: LinkStatus; reload: () => void; makeH
         </h2>
         <p>{t("reconnecting")}</p>
       </div>
+      {l.reconnect_revision && (
+        <ReconnectHome
+          key={l.reconnect_revision}
+          revision={l.reconnect_revision}
+          connecting={l.connection === "connecting"}
+          reload={props.reload}
+        />
+      )}
       <HomeMoved key={linkKey(l)} link={l} reload={props.reload} />
       <div class="devices-gone">
         <span class="devices-muted">{t("gone")}</span>

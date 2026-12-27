@@ -28,6 +28,7 @@ var noCommand = []string{
 	"GET /ui",
 	"GET /devices/traffic",
 	"GET /link/computers",
+	"POST /link/reconnect/{revision}",
 	"DELETE /link/switch/{revision}",
 	"POST /management-key/rotate",
 	"POST /setup/clients/{id}/models",
