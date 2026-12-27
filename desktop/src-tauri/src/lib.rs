@@ -503,12 +503,9 @@ fn stop_owned(st: &App) {
 
 fn remember_window(app: &AppHandle) {
     let st = app.state::<App>();
-    let mut prefs = st.window.lock().unwrap().prefs;
-    if let Some(w) = app.get_window(WINDOW) {
-        window::note(&w, &mut prefs);
-    }
+    let measured = app.get_window(WINDOW).as_ref().and_then(window::measure);
     let mut store = st.window.lock().unwrap();
-    store.prefs = prefs;
+    store.note(measured);
     if let Err(e) = store.save() {
         eprintln!("pluxy-app: {e}");
     }
@@ -3745,10 +3742,8 @@ pub fn run() {
                     close_requested(app);
                 }
                 WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
-                    let st = app.state::<App>();
-                    let mut prefs = st.window.lock().unwrap().prefs;
-                    window::note(window, &mut prefs);
-                    st.window.lock().unwrap().prefs = prefs;
+                    let measured = window::measure(window);
+                    app.state::<App>().window.lock().unwrap().note(measured);
                 }
                 WindowEvent::Destroyed => {
                     #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
