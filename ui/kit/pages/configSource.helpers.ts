@@ -12,8 +12,17 @@ function inComment(content: string, at: number): boolean {
   return false;
 }
 
+const escapePattern = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+export function findMatches(text: string, query: string): number[] {
+  if (!query) return [];
+  // Lowercasing the file can expand characters such as İ and shift every later offset.
+  const pattern = new RegExp(escapePattern(query), "giu");
+  return Array.from(text.matchAll(pattern), (match) => match.index);
+}
+
 export function findAccount(content: string, id: string): { start: number; end: number } | undefined {
-  const escaped = id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escaped = escapePattern(id);
   const key = new RegExp(
     `(^|[\\s{,])["']?id["']?\\s*:\\s*(["']?)${escaped}\\2(?=\\s*(?:[,}\\]]|$)|\\s+#)`,
     "gm",

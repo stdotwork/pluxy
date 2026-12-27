@@ -6,7 +6,7 @@ import { lineDiff } from "../diff";
 import { Icon, type IconName } from "../icons";
 import { Time, whenText } from "../time";
 import { Badge, Button, Notice, useKit, useLoad } from "../ui";
-import { ConfigDialog } from "./configDialog";
+import { ConfigDialog, ConfigDiff } from "./configDialog";
 import { shownContent } from "./configSource.helpers";
 import { configText as t } from "./configStrings";
 import { SettingGroup } from "./settingGroup";
@@ -97,7 +97,12 @@ const restoreAbout = (subject: HistorySubject) => {
 const shown = (content: string, format: ConfigHistoryVersion["format"]) =>
   shownContent(content, format) ?? content;
 
-function HistoryRow(props: { entry: ConfigHistoryEntry; busy: boolean; review: () => void }) {
+function HistoryRow(props: {
+  entry: ConfigHistoryEntry;
+  busy: boolean;
+  pending: boolean;
+  review: () => void;
+}) {
   const e = props.entry;
   const id = useId();
   const sections = e.kind === "config" ? (e.sections ?? []) : [];
@@ -143,7 +148,7 @@ function HistoryRow(props: { entry: ConfigHistoryEntry; busy: boolean; review: (
         {e.current ? (
           <Badge tone="ok">{t("currentVersion")}</Badge>
         ) : (
-          <Button disabled={props.busy} describedBy={id} onClick={props.review}>
+          <Button disabled={props.busy} busy={props.pending} describedBy={id} onClick={props.review}>
             {t("reviewRevision")}
           </Button>
         )}
@@ -171,10 +176,16 @@ export function ConfigHistory(props: {
     mounted.current = true;
   }, [props.version, reload]);
 
+  const latest = useRef(0);
+  const [pending, setPending] = useState<number>();
   const review = async (entry: ConfigHistoryEntry) => {
+    const request = ++latest.current;
+    setPending(entry.id);
     setError(undefined);
     setMessage(undefined);
     const r = await api.configRevision(entry.id);
+    if (request !== latest.current) return;
+    setPending(undefined);
     if (r.status === 401) return unauthorized();
     if (!r.body) setError(t("restoreFailed", { error: problem(r) ?? "" }));
     else if (r.body.kind === "config" && !r.body.now_hash) setError(t("restoreUnverified"));
@@ -224,7 +235,13 @@ export function ConfigHistory(props: {
         {entries.length > 0 && (
           <ol class="config-history-list" aria-label={t("history")}>
             {entries.map((e) => (
-              <HistoryRow key={e.id} entry={e} busy={props.busy} review={() => void review(e)} />
+              <HistoryRow
+                key={e.id}
+                entry={e}
+                pending={pending === e.id}
+                busy={props.busy}
+                review={() => void review(e)}
+              />
             ))}
           </ol>
         )}
@@ -247,7 +264,7 @@ export function ConfigHistory(props: {
                 <span data-change="remove">− {t("removed")}</span>
                 <span data-change="add">+ {t("added")}</span>
               </div>
-              <pre data-part="diff" class="config-diff">
+              <ConfigDiff>
                 {lineDiff(shown(open.now, open.format), shown(open.content, open.format)).map((line, i) => (
                   <span
                     key={i}
@@ -258,7 +275,7 @@ export function ConfigHistory(props: {
                     {line.text}
                   </span>
                 ))}
-              </pre>
+              </ConfigDiff>
             </>
           )}
           <div class="actions">

@@ -1153,6 +1153,30 @@ test("the history lists who changed the file and puts an older version back afte
   expect(root.textContent).toContain("Restored.");
 });
 
+test("a late review cannot replace the chosen revision or reopen it after Cancel", async () => {
+  const older = { ...REVISION.body, id: 1, hash: "h1" };
+  for (const cancel of [false, true]) {
+    const first = held();
+    const w = world((c) => {
+      if (c.path === "/config/history")
+        return { status: 200, body: { entries: [...HISTORY.body.entries, older] } };
+      if (c.path === "/config/history/1") return first.reply;
+      if (c.path === "/config/history/2") return REVISION;
+      return undefined;
+    });
+    const { root } = await w.config();
+    await press(buttonIn(revisionRow(root, 1), "Review"));
+    expect(w.calls.some((call) => call.path === "/config/history/1")).toBe(true);
+    await press(buttonIn(revisionRow(root, 2), "Review"));
+    expect(dialog(root)?.textContent).toContain("Restore revision 2,");
+    if (cancel) await press(buttonIn(root, "Cancel"));
+    first.answer({ status: 200, body: older });
+    await settle();
+    if (cancel) expect(dialog(root)).toBeUndefined();
+    else expect(dialog(root)?.textContent).toContain("Restore revision 2,");
+  }
+});
+
 test("a config history preview without a current file version cannot be restored", async () => {
   const w = world((c) => {
     if (c.path === "/config/history") return HISTORY;
