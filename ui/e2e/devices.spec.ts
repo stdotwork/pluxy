@@ -212,6 +212,13 @@ test("with many computers the map stays short, the list has them all, and the fi
   await expect(page.getByRole("heading", { name: "All computers" })).toBeFocused();
   const rows = page.locator(".dlist-row");
   await expect(rows).toHaveCount(21);
+  const deepRow = rows.filter({ hasText: "machine-19" });
+  await deepRow.click();
+  const details = page.getByLabel("Details: machine-19");
+  await expect(details.getByRole("heading", { name: /^machine-19/ })).toBeInViewport({ ratio: 1 });
+  await expect(deepRow).toBeInViewport();
+  await page.keyboard.press("Escape");
+  await expect(deepRow).toBeFocused();
   await page.getByRole("radio", { name: /^Offline/ }).check();
   await expect(rows).toHaveCount(1);
   await page.reload();
@@ -220,7 +227,6 @@ test("with many computers the map stays short, the list has them all, and the fi
   await page.getByRole("radio", { name: "All 21" }).check();
   await page.getByRole("searchbox", { name: "Find a computer or group" }).fill("machine-19");
   await rows.press("Enter");
-  const details = page.getByLabel("Details: machine-19");
   await expect(details).toBeVisible();
   await page.getByRole("radio", { name: "Map", exact: true }).check();
   await expect(map.getByRole("button", { name: /^machine-19/ })).toBeVisible();
