@@ -23,6 +23,15 @@ ChatGPT account. Each of the three linked computers has one request in progress.
   <img alt="The Devices map shows Studio linked to Desk, Lab and StudioBook. The four computers sent 45 requests to ChatGPT in the last 24 hours." src="../assets/screens/devices-light.webp" width="100%">
 </picture>
 
+## Connect a second computer
+
+1. On the computer with your accounts, open **Devices** and choose **Add a computer**.
+2. On the second computer, choose **Use accounts from another computer** on the empty **Overview**.
+   You can also open **Devices** and choose **Link to your home**.
+3. Paste the join code in **Join code or address** and choose **Link**. Keep the code private.
+   If you enter your home’s address instead, choose **Ask to link**. Compare the match phrase on
+   both computers and choose **Approve** on your home only if the phrases match.
+
 ## Give a guest temporary access
 
 On the home, open **Devices** and choose **Guest access** (under **More actions** on a phone).
@@ -52,6 +61,11 @@ one needs. Choose a computer and **Update pluxy**, or use **Update all** for the
 that are ready. From the command line, use `pluxy device update laptop` and check progress with
 `pluxy device show laptop`. An offline computer gets no queued update.
 
+**Requested** means the update request was accepted. Check the version after the computer restarts
+to confirm the install. If the reply was lost, choose **Check status** beside **Not confirmed**
+before retrying. This checks whether the computer is still eligible without sending another request
+to install the update.
+
 Each computer checks the latest release itself, verifies the signature and download, then restarts
 after requests finish. If the new version exits during its first minute, pluxy restores the previous
 version on the next start. A service starts it again automatically. If you run pluxy by hand, start
@@ -67,10 +81,16 @@ The view updates every two seconds. Press `r` to check again now, or use the up 
 keys to scroll a long list. Press Esc to return to your accounts. There, `r` asks providers for
 fresh limits.
 
-Select a computer in **Devices**. **Last report** shows the account and extension states it last
-sent, including why an account stopped working. A tool found pointing to pluxy reports its name,
-identifier and connection state. Tool settings, paths and key values stay on that computer.
-A connected tool may still fail to send a request. **Last 24 hours** shows failures by client key
+In the panel, open **Devices** and choose **List**. **Needs attention** shows current problems
+and computers behind on updates. **Failed requests** shows computers with recent failures,
+even after they recover.
+
+Select a computer and check **Last report** for account and extension problems. If it says
+**Before reconnect** or **Before disconnect**, wait for a fresh report before acting on it.
+
+A tool pointing to pluxy reports its name, identifier and connection state. Tool settings, paths
+and key values stay on that computer.
+A connected tool may still fail to send a request. **Recent requests** shows failures by client key
 label. **See failed requests** opens just that computer’s failures in Requests.
 
 If a request failed, expand the account count under **Last report**. Open a linked account by
@@ -528,12 +548,12 @@ lists it until you remove it there. `pluxy unlink` also withdraws a request stil
 Both computers must be on, and reach each other over `https` or an encrypted tailnet address: pluxy
 does not send sign-ins over plain `http` on a local network. In **Devices**:
 
-1. On the computer that is to be your home, select your old home in the picture, then **Make this pluxy the
+1. On the computer that is to be your home, select your old home in the picture, then **Make this pluxy your
    home** and **It still works**. It unlinks and shows a join code for all your computers. If it was
    not linked, choose **Add a computer** instead.
 2. On your old home, open **Move, back up or restore**, choose **Move your home** and paste the code. pluxy first checks that your new home
    answers, and says what will change. Then your old home links to the new one and hands over its
-   sign-ins. If linking fails, nothing changes.
+   sign-ins. Check which accounts arrived on the new home before reconnecting the others.
 3. On every other computer, paste the same code.
 
 In a terminal, run `pluxy device add --computers <n>` on your new home, `pluxy home move <code>` on the
@@ -572,6 +592,9 @@ can use your accounts.
 | Your home moved | **Your home moved**, with the name of the new one. Its tools have no lent accounts until it links | Paste your new home's join code |
 | It was off while your home moved | That your old home unlinked it, once it is back on | Paste your new home's join code |
 | Your home is gone and another took its place | **Cannot reach** your old home | Paste your new home's join code there, then **Switch to your new home** |
+
+If `pluxy link status` names a new home and you need a fresh code, run `pluxy device add` on
+that home. Run the `pluxy link` command it prints on the computer you want to reconnect.
 
 ## When the old home comes back
 
