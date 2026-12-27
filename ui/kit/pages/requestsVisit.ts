@@ -19,6 +19,7 @@ export interface List {
   key: string;
   rows: UsageEvent[];
   more: boolean;
+  gap?: { before: number; through: number };
   at: number;
   revision: number;
   answer?: { want: string; seq?: number };
