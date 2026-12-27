@@ -16,7 +16,7 @@ export default async function (j: Journey) {
   const beta = row("test/beta");
   const alpha = row("test/alpha");
   const sidebarPages = mainNav(page).getByRole("group", { name: "From extensions" });
-  await expect(beta).toContainText("Turned off");
+  await expect(beta.getByRole("switch")).not.toBeChecked();
 
   await page.evaluate(() => {
     (window as unknown as { sameDocument: boolean }).sameDocument = true;
@@ -39,12 +39,12 @@ export default async function (j: Journey) {
 
   await step("cli-enable-beta", async () => {
     pluxy("ext", "enable", "test/beta");
-    await expect(beta).not.toContainText("Turned off");
+    await expect(beta.getByRole("switch")).toBeChecked();
     await expect(beta).toBeVisible();
   });
   await step("cli-disable-beta", async () => {
     pluxy("ext", "disable", "test/beta");
-    await expect(beta).toContainText("Turned off");
+    await expect(beta.getByRole("switch")).not.toBeChecked();
   });
   await step("cli-remove-beta", async () => {
     pluxy("ext", "remove", "test/beta");
@@ -56,7 +56,7 @@ export default async function (j: Journey) {
     expect(r.status).toBe(200);
     await expect(page.getByRole("button", { name: "Install Beta" })).toHaveCount(0);
     await expect(beta).toBeVisible();
-    await expect(beta).not.toContainText("Turned off");
+    await expect(beta.getByRole("switch")).toBeChecked();
   });
 
   await step("sidebar-pages-present", async () => {
@@ -66,7 +66,7 @@ export default async function (j: Journey) {
   await step("cli-disable-alpha", async () => {
     const before = await sidebarPages.getByRole("link").count();
     pluxy("ext", "disable", "test/alpha");
-    await expect(alpha).toContainText("Turned off");
+    await expect(alpha.getByRole("switch")).not.toBeChecked();
     await expect(sidebarPages.getByRole("link")).toHaveCount(before - 1);
     note(
       `sidebar group with alpha off: ${(await sidebarPages.innerText().catch(() => "(none)")).replace(/\n/g, " | ")}`,
@@ -74,7 +74,7 @@ export default async function (j: Journey) {
   });
   await step("cli-enable-alpha", async () => {
     pluxy("ext", "enable", "test/alpha");
-    await expect(alpha).not.toContainText("Turned off");
+    await expect(alpha.getByRole("switch")).toBeChecked();
     await expect(sidebarPages.getByRole("link").first()).toBeVisible();
     note(`sidebar group with alpha back: ${(await sidebarPages.innerText()).replace(/\n/g, " | ")}`);
   });

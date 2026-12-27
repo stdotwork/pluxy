@@ -14,6 +14,7 @@ import { resetText } from "../base";
 import { Icon, type IconName } from "../icons";
 import { strings } from "../strings";
 import { formatTime } from "../time";
+import { extensionHref } from "./links";
 import { TimeChart } from "./timeChart";
 
 const t = strings("extensions.pieces", {
@@ -420,8 +421,6 @@ function viewOf(piece: Piece): View {
   return { kind: "failed", reason: piece.error?.message ?? "" };
 }
 
-const packageHref = (id: string) => `#/extensions/${id.split("/").map(encodeURIComponent).join("/")}`;
-
 const PIECE_ICONS: Record<PieceShape, IconName> = {
   stat: "activity",
   meters: "gauge",
@@ -445,7 +444,7 @@ export function PieceCard(props: {
   const title = (
     <h3 class="pc-title">
       {linkToPackage ? (
-        <a href={packageHref(piece.package)} class="pc-title-link">
+        <a href={extensionHref(piece.package)} class="pc-title-link">
           {piece.title}
           <Icon name="arrowUpRight" size={13} />
         </a>
@@ -501,7 +500,7 @@ export function PieceCard(props: {
           <div class="pc-problem" data-part="piece-bad">
             <p class="pc-problem-line">
               {t("badShort", { name: piece.package_title || piece.package })}{" "}
-              <a href={packageHref(piece.package)}>{t("badWhy")}</a>
+              <a href={extensionHref(piece.package)}>{t("badWhy")}</a>
             </p>
           </div>
         ))}

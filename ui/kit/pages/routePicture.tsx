@@ -2,6 +2,7 @@ import type { ComponentChildren } from "preact";
 import { useEffect, useRef, useState } from "preact/hooks";
 import type { Account, RouteLeftOut, RoutePlan } from "../api";
 import { PlanPill, StateChip } from "../base";
+import { extensionHref } from "../extensions/links";
 import { Icon } from "../icons";
 import {
   accountHref,
@@ -18,7 +19,6 @@ import { rich, strings } from "../strings";
 import { Time } from "../time";
 import { Button, ConfirmButton, stateText } from "../ui";
 import type { Line } from "./accounts.helpers";
-import { entryHref } from "./extensions";
 import { useRowDrag } from "./routeDrag";
 import {
   groupDrop,
@@ -749,7 +749,7 @@ export function RoutePicture(props: PictureProps) {
           {off.state === "not_installed" ? (
             <a href="#/extensions">{t("find")}</a>
           ) : (
-            <a href={entryHref(off.provider)}>{t("open", { provider: providerName(off.provider) })}</a>
+            <a href={extensionHref(off.provider)}>{t("open", { provider: providerName(off.provider) })}</a>
           )}
         </p>
       ))}
