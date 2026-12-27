@@ -357,7 +357,7 @@ export function CommandMenu(props: CommandMenuProps) {
       }}
     >
       <div
-        class="command b-glass"
+        class="command"
         data-part="command"
         data-by={props.by}
         data-slot="dialog-popup"
