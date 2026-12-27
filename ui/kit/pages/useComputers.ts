@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import {
   COMPUTERS_RUNNING,
   type ComputersRunning,
@@ -158,15 +158,38 @@ export function useTrafficRead() {
     [...changes.values()]
       .filter((c) => c.at >= snapshot.startedAt)
       .reduce((traffic, c) => withRunning(traffic, c.change), snapshot.traffic);
-  return { traffic, staleAt: state.phase === "failed" ? state.at : undefined, countSoon };
+  return {
+    traffic,
+    staleAt: state.phase === "failed" ? state.at : undefined,
+    countSoon,
+    snapshot,
+    reload: state.reload,
+  };
 }
 
 export function useRunningElsewhere(devices: readonly Device[] | undefined): RunningRequest[] {
-  const { traffic, staleAt } = useTrafficRead();
+  const { traffic, staleAt, snapshot, reload } = useTrafficRead();
   const p = usePrivacy();
+  const previous = useRef<Map<string, string | undefined>>(undefined);
+  const [waiting, setWaiting] = useState<Set<string>>();
+  const online = new Map(devices?.filter((d) => d.online).map((d) => [d.id, d.since]));
+  useLayoutEffect(() => {
+    setWaiting(undefined);
+  }, [snapshot]);
+  useLayoutEffect(() => {
+    if (!devices) return;
+    const before = previous.current;
+    previous.current = online;
+    if (!before) return;
+    const joined = [...online.keys()].filter((id) => !before.has(id) || before.get(id) !== online.get(id));
+    if (!joined.length) return;
+    setWaiting((ids) => new Set([...(ids ?? []), ...joined]));
+    reload();
+  }, [devices, reload]);
   if (!devices || staleAt !== undefined) return [];
-  const online = new Set(devices.filter((d) => d.online).map((d) => d.id));
-  return runningElsewhere(traffic, p).filter((r) => r.device && online.has(r.device));
+  return runningElsewhere(traffic, p).filter(
+    (r) => r.device && online.has(r.device) && !waiting?.has(r.device),
+  );
 }
 
 export function runningElsewhere(traffic: ComputersTraffic | undefined, p: Privacy): RunningRequest[] {

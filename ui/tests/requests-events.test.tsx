@@ -261,7 +261,7 @@ async function linkedRequests() {
   const local = { id: "local", model: "local-model", started_at };
   const remote = { id: "remote", model: "remote-model", started_at };
   const day = { requests: 0, hourly: Array(24).fill(0), uses: [] };
-  const state = { devices: [desk], running: [remote], failed: "" };
+  const state = { devices: [desk], running: [remote], failed: "", trafficReady: Promise.resolve() };
   const page = await mountWith(
     <RefreshFrame>
       <RequestsPage />
@@ -272,14 +272,16 @@ async function linkedRequests() {
       if (path === "/devices")
         return ok({ linking: { open: false }, devices: state.devices, requests: [], accounts: [] });
       if (path === "/devices/traffic")
-        return ok({
-          since: started_at,
-          hours: 24,
-          computers: [
-            { ...day, computer: "", running: [local] },
-            { ...day, computer: desk.id, name: desk.name, running: state.running },
-          ],
-        });
+        return state.trafficReady.then(() =>
+          ok({
+            since: started_at,
+            hours: 24,
+            computers: [
+              { ...day, computer: "", running: [local] },
+              { ...day, computer: desk.id, name: desk.name, running: state.running },
+            ],
+          }),
+        );
       return requestsAnswer(path);
     },
   );
@@ -313,6 +315,22 @@ for (const lost of ["offline", "unlinked"]) {
     expect(page.text()).not.toContain("remote-model");
   });
 }
+
+test("a reconnect waits for current work instead of replaying the last session", async () => {
+  const page = await linkedRequests();
+  page.state.devices = [{ ...page.desk, online: false }];
+  await page.hear("devices.changed", {});
+  page.state.running = [{ ...page.remote, id: "new", model: "new-model" }];
+  const read = Promise.withResolvers<void>();
+  page.state.trafficReady = read.promise;
+  page.state.devices = [page.desk];
+  await page.hear("devices.changed", {});
+  expect(page.text()).not.toContain("remote-model");
+  expect(page.text()).toContain("local-model");
+  read.resolve();
+  await settle();
+  expect(page.text()).toContain("new-model");
+});
 
 function requestPage(rows: (typeof finished)[], query: URLSearchParams) {
   const before = Number(query.get("before"));
