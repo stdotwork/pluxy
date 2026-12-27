@@ -425,7 +425,6 @@ dependencies = [
  "jsonc-parser",
  "pluxy-files",
  "pluxy-program",
- "pluxy-secret",
  "pluxy-setup",
  "pluxy-transactions",
  "serde_json",
@@ -507,7 +506,6 @@ dependencies = [
  "jsonc-parser",
  "pluxy-files",
  "pluxy-program",
- "pluxy-secret",
  "pluxy-setup",
  "pluxy-transactions",
  "serde_json",
@@ -579,6 +577,7 @@ version = "0.1.0"
 dependencies = [
  "pluxy-files",
  "pluxy-program",
+ "pluxy-secret",
  "pluxy-transactions",
  "serde_json",
 ]

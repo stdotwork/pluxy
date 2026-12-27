@@ -1,35 +1,7 @@
 use crate::{config_folder, config_in, config_of, recipe};
-use pluxy_program::Error;
-use pluxy_setup::pinned_read;
-use pluxy_transactions::sha256_of;
-use serde_json::{json, Value};
-use std::cell::Cell;
+use serde_json::json;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-
-fn read_of(pinned: &[u8], read: &[u8]) -> (Value, Option<Vec<u8>>) {
-    (
-        json!({"targets": [{"sha256": sha256_of(Some(pinned))}]}),
-        Some(read.to_vec()),
-    )
-}
-
-#[test]
-fn the_config_read_back_is_the_pinned_files_or_the_read_is_refused() {
-    let n = Cell::new(0);
-    let (_, bytes) = pinned_read(crate::CHANGED, || {
-        n.set(n.get() + 1);
-        Ok::<_, Error>(if n.get() == 1 {
-            read_of(b"{}", b"{\"x\": 1}")
-        } else {
-            read_of(b"{\"x\": 1}", b"{\"x\": 1}")
-        })
-    })
-    .unwrap();
-    assert_eq!((n.get(), bytes.unwrap()), (2, b"{\"x\": 1}".to_vec()));
-    let e = pinned_read(crate::CHANGED, || Ok(read_of(b"{}", b"[]"))).unwrap_err();
-    assert!(e.message.contains("changed while it was read"), "{e}");
-}
 
 #[test]
 fn configs_kilo_would_not_take_are_reported_not_failed() {

@@ -33,6 +33,26 @@ fn a_read_whose_files_changed_is_made_again_once_and_then_refused() {
 }
 
 #[test]
+fn a_retry_returns_the_updated_pin_with_the_matching_bytes() {
+    let mut tries = 0;
+    let (preview, bytes) = pinned_read("the config file", || {
+        tries += 1;
+        let pin: &[u8] = if tries == 1 { b"old" } else { b"new" };
+        Ok((preview_of(&[Some(pin)]), Some(b"new".to_vec())))
+    })
+    .unwrap();
+    assert_eq!((tries, bytes), (2, Some(b"new".to_vec())));
+    assert_eq!(preview, preview_of(&[Some(b"new")]));
+}
+
+#[test]
+fn a_single_absent_file_matches_a_null_pin() {
+    let preview = json!({"targets": [{"sha256": null}]});
+    let (pinned, bytes) = pinned_read("the config file", || Ok((preview.clone(), None))).unwrap();
+    assert_eq!((pinned, bytes), (preview, None));
+}
+
+#[test]
 fn every_file_of_a_set_must_match_its_pin() {
     let same: [Option<Vec<u8>>; 2] = [Some(b"a".to_vec()), None];
     let ok = pinned_read("a file", || {
