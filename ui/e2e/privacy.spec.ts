@@ -458,7 +458,7 @@ for (const { size, busy } of [
 test("with names hidden, Requests and Logs say that a saved file holds the real text", async ({ page }) => {
   await openPanel(page, core);
   await signIn(page, core);
-  const requests = page.getByText("Names are hidden on screen only. The saved file has them.");
+  const requests = page.getByText("Names are hidden on screen only. The file includes them.");
   const logs = page.getByText("A download has the log as pluxy wrote it.");
   await page.goto(`${core.base}/panel/#/requests`);
   const save = page.getByRole("button", { name: "Save as spreadsheet", exact: true });
@@ -471,6 +471,7 @@ test("with names hidden, Requests and Logs say that a saved file holds the real 
   await save.click();
   await download;
   await expect(requests).toBeVisible();
+  await expect(page.getByText("Download requested.", { exact: true })).toBeVisible();
   await page.goto(`${core.base}/panel/#/logs`);
   await expect(logs).toBeVisible();
   await hidden(page).click();
@@ -494,11 +495,12 @@ test("with names hidden, the config file stays covered until asked for, and a sa
   await show.click();
   await expect(file).toHaveValue(/Frau Meyer/);
   await page.goto(`${core.base}/panel/#/usage`);
-  const saved = page.getByText("Names are hidden on screen only. The saved file has them.");
+  const saved = page.getByText("Names are hidden on screen only. The file includes them.");
   await expect(saved).toHaveCount(0);
   const download = page.waitForEvent("download");
   await openFold(page, "Save or add history");
   await page.getByRole("button", { name: "Save history", exact: true }).click();
   await download;
   await expect(saved).toBeVisible();
+  await expect(page.getByText(/^Download requested for pluxy-history-/)).toBeVisible();
 });

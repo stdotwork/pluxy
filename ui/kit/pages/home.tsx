@@ -501,7 +501,7 @@ export function HomePage() {
     return (
       <>
         {head}
-        <SetupLaterCard />
+        <SetupLaterCard accounts={list} status={status.data} />
         <div class="home" data-empty="">
           {computers}
           {linkRequests}
@@ -571,7 +571,7 @@ export function HomePage() {
   return (
     <>
       {head}
-      <SetupLaterCard />
+      <SetupLaterCard accounts={list} status={status.data} />
       <div class="home" data-stale={stale ? "" : undefined}>
         {stale ? (
           <StaleNotice of={failedReads(reads)} at={stale.at} error={stale.error} onRetry={again} />
