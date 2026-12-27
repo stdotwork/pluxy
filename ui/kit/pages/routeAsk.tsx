@@ -47,17 +47,25 @@ export interface Asked {
   session: string;
 }
 
+interface RouteResult {
+  plan: RoutePlan;
+  at: number;
+}
+
 export type RouteState =
   | { kind: "idle" }
   | { kind: "loading"; key: string }
-  | { kind: "ready"; key: string; plan: RoutePlan }
-  | { kind: "failed"; key: string; error: string; plan?: RoutePlan };
+  | { kind: "ready"; key: string; result: RouteResult }
+  | { kind: "failed"; key: string; error: string; result?: RouteResult };
 
 export function useRoute({ model, account, session }: Asked, caller: string, version: unknown) {
   const { api, unauthorized } = useKit();
   const [state, setState] = useState<RouteState>({ kind: "idle" });
-  const { turn, next, settle } = useTurnedSource("route");
   const key = `${model}\n${account}\n${session}\n${caller}`;
+  const kept = (s: RouteState) =>
+    (s.kind === "ready" || s.kind === "failed") && s.key === key ? s.result : undefined;
+  const result = kept(state);
+  const { turn, next, settle } = useTurnedSource("route", result?.at);
   useEffect(() => {
     if (!model) {
       setState({ kind: "idle" });
@@ -66,8 +74,7 @@ export function useRoute({ model, account, session }: Asked, caller: string, ver
     }
     let live = true;
     setState((s) => (s.kind !== "idle" && s.key === key ? s : { kind: "loading", key }));
-    const kept = (s: RouteState) =>
-      s.kind !== "idle" && s.kind !== "loading" && s.key === key ? s.plan : undefined;
+    const fail = (error: string) => setState((s) => ({ kind: "failed", key, error, result: kept(s) }));
     api.route(model, account || undefined, session || undefined, caller || undefined).then(
       (r) => {
         if (!live) return;
@@ -75,16 +82,13 @@ export function useRoute({ model, account, session }: Asked, caller: string, ver
         const error = problem(r);
         const body = r.body;
         settle(turn, !isUnanswered(r));
-        setState((s) =>
-          error === undefined && isRoutePlan(body)
-            ? { kind: "ready", key, plan: body }
-            : { kind: "failed", key, error: error ?? t("unreadable"), plan: kept(s) },
-        );
+        if (error === undefined && isRoutePlan(body))
+          setState({ kind: "ready", key, result: { plan: body, at: Date.now() } });
+        else fail(error ?? t("unreadable"));
       },
       (err) => {
         if (!live) return;
-        const error = err instanceof Error ? err.message : String(err);
-        setState((s) => ({ kind: "failed", key, error, plan: kept(s) }));
+        fail(err instanceof Error ? err.message : String(err));
         settle(turn, false);
       },
     );
@@ -94,7 +98,8 @@ export function useRoute({ model, account, session }: Asked, caller: string, ver
   }, [key, turn, version, api, unauthorized, settle]);
   const reload = () => void next();
   usePoll(reload, ROUTE_POLL_MS, model !== "");
-  return { state, reload };
+  const error = state.kind === "failed" && state.key === key ? state.error : undefined;
+  return { result, error, reload };
 }
 
 export interface ModelChoice {

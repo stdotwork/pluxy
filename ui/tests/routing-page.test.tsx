@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, jest, test } from "bun:test";
 import { act } from "preact/test-utils";
 import { type Account, api, type RouteLeftOut, type RoutePlan, type RouteStep } from "../kit/api";
 import type { CoreSettings } from "../kit/api/settings";
@@ -15,6 +15,10 @@ import { SETTINGS_SCHEMA } from "./settingsSchema";
 
 afterEach(() => {
   restoreDom();
+  if (jest.isFakeTimers()) {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  }
   forgetWindows();
 });
 
@@ -65,7 +69,7 @@ const settings = (over: Partial<CoreSettings["routing"]> = {}): CoreSettings => 
 });
 
 type Answer = Reply<unknown> | "pending";
-type Answers = Record<string, Answer | ((call: Call) => Reply<unknown>)>;
+type Answers = Record<string, Answer | ((call: Call) => Reply<unknown> | Promise<Reply<unknown>>)>;
 const ok = (body: unknown): Reply<unknown> => ({ status: 200, body });
 const hiccup: Reply<unknown> = { status: 502, error: { code: "bad_gateway", message: "core hiccup" } };
 
@@ -1658,3 +1662,67 @@ test("choosing a strategy saves it, and one a home manages cannot be changed her
   const managed = await mount({ ...SERVED, "GET /settings/schema": ok(managedOnHome("studio")) });
   expect(managed.text()).toContain("Managed on your home studio. Change it there.");
 });
+
+test("a failed order refresh identifies the last result and lets me retry it", async () => {
+  jest.useFakeTimers();
+  let reply = ok(plan({ order: [step("a1")] }));
+  const page = await mount({ ...SERVED, "GET /route?model=claude-x": () => reply });
+  expect(rows(page.root).map(([id]) => id)).toEqual(["a1"]);
+  reply = hiccup;
+  await act(async () => {
+    jest.advanceTimersByTime(15_000);
+  });
+  await settle();
+  expect(rows(page.root).map(([id]) => id)).toEqual(["a1"]);
+  expect(routeCalls(page.calls)).toHaveLength(2);
+  expect(picture(page.root).textContent).toContain("Could not refresh. Showing what pluxy said at ");
+  expect(picture(page.root).textContent).not.toContain("at ?");
+  reply = ok(plan({ order: [step("a2")] }));
+  await press(button(page.root, "Try again"));
+  await settle();
+  expect(rows(page.root).map(([id]) => id)).toEqual(["a2"]);
+  expect(page.text()).not.toContain("Could not refresh");
+});
+
+test("a negative fraction cannot set the rest after a service error", async () => {
+  const page = await mountRules();
+  const rest = byLabel(page.root, "input", "Rest after an AI service error (seconds)");
+  await enter(rest, "-0.5");
+  expect(page.changes()).toEqual([]);
+  expect(page.text()).toContain("Enter 0 or more seconds, or -1 to skip the wait.");
+  await enter(rest, "0.5");
+  expect(page.changes().map((c) => c.body)).toEqual([{ routing: { transient_error_cooldown_ms: 500 } }]);
+});
+
+for (const status of [200, 409, 412, 502]) {
+  test(`a late fallback save (${status}) leaves another editor and its error alone`, async () => {
+    const delayed = Promise.withResolvers<Reply<unknown>>();
+    const core = chainCore({ m: MINE, n: [{ model: "n" }, { model: "other" }] });
+    const page = await mount({ ...core.answersFor("m"), "PUT /chains/m": () => delayed.promise });
+    await openEditor(page);
+    await saveEditor(page);
+    expect(putsTo(page, "m")).toHaveLength(1);
+    await press(byLabel(page.root, "button", "Edit the fallback for n"));
+    const model = byLabel(page.root, "input", "Model, step 2");
+    model.value = "new draft";
+    await act(async () => {
+      model.dispatchEvent(new Event("input"));
+    });
+    await press(button(page.root, "+ Add a step"));
+    await saveEditor(page);
+    expect(editors(page.root)[0]?.textContent).toContain("Each step needs a model.");
+    if (status === 412) core.elsewhere({ m: THEIRS });
+    delayed.resolve(
+      status === 200
+        ? ok({ name: "m", steps: MINE })
+        : status === 409
+          ? { status, error: { code: "conflict", message: "a config.yaml cannot hold fallback chains" } }
+          : { ...hiccup, status },
+    );
+    await settle();
+    expect(editors(page.root).length).toBe(1);
+    expect(byLabel(page.root, "input", "Model, step 2").value).toBe("new draft");
+    expect(editors(page.root)[0]?.textContent).toContain("Each step needs a model.");
+    expect(page.text()).not.toContain("cannot hold fallbacks");
+  });
+}

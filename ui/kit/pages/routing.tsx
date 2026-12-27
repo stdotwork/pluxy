@@ -179,12 +179,16 @@ export function RoutingPage() {
   }, [first]);
   const callers = useMemo(() => callersOf(keys.data?.keys ?? []), [keys.data]);
   const caller = asked.tool ? callerOfKey(callers, asked.tool) : undefined;
-  const { state, reload: routeAgain } = useRoute(
+  const {
+    result,
+    error: routeError,
+    reload: routeAgain,
+  } = useRoute(
     asked,
     caller ? asked.tool : "",
     `${accounts.reads}:${chains.reads}:${settings.reads}:${status.reads}`,
   );
-  const plan = state.kind === "ready" || state.kind === "failed" ? state.plan : undefined;
+  const plan = result?.plan;
 
   const identities = list.flatMap(accountIdentities);
   const failed = (title: string, why: string) =>
@@ -346,11 +350,14 @@ export function RoutingPage() {
           chains={chains.data?.chains}
           keys={keys.data?.keys}
         />
-        {state.kind === "failed" && !plan && (
+        {routeError !== undefined && result && (
+          <StaleNotice of={[{ what: "route" }]} at={result.at} error={routeError} onRetry={routeAgain} />
+        )}
+        {routeError !== undefined && !plan && (
           <StatePane
             kind="failed"
             title={t("routeFailed")}
-            details={state.error}
+            details={routeError}
             primary={{ label: tryAgainWord(), onClick: routeAgain }}
           />
         )}
@@ -362,6 +369,7 @@ export function RoutingPage() {
             naming={naming}
             now={now}
             busy={saving > 0}
+            stale={routeError !== undefined}
             waitMs={routing?.max_wait_ms ?? 0}
             tellsReset={routing?.quota_response_mode === "usage-limit"}
             fallbacks={!isYaml && !chains.data?.home && chains.data !== undefined}
@@ -375,7 +383,7 @@ export function RoutingPage() {
             run={fix}
           />
         ) : (
-          state.kind !== "failed" && <StatePane kind="loading" title={t("routing")} rows={3} />
+          routeError === undefined && <StatePane kind="loading" title={t("routing")} rows={3} />
         )}
         <AskMore asked={asked} ask={ask} accounts={list} naming={naming} />
       </>

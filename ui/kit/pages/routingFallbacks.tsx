@@ -69,6 +69,8 @@ const t = strings("routing.fallbacks", {
   skips: "Requests for {model} will never reach {model} itself. Add it as step 1 to try it first.",
   save: "Save",
   cancel: "Cancel",
+  changed: "This fallback changed elsewhere. Check its steps before editing it again.",
+  notSaved: "Could not save the fallback for {model}",
   refused: "pluxy could not save this fallback: {message}",
   unserved:
     "pluxy could not save this fallback: {message}. Pick a model your accounts serve (Tools › Models lists them), or add an account that serves it first.",
@@ -289,7 +291,7 @@ export function Fallbacks(props: {
   wanted?: { model: string };
   onRetry?: () => void;
 }) {
-  const { api, unauthorized } = useKit();
+  const { api, unauthorized, toasts } = useKit();
   const p = usePrivacy();
   const naming = useNaming(props.accounts);
   const [draft, setDraft] = useState<FallbackDraft>();
@@ -306,13 +308,20 @@ export function Fallbacks(props: {
     .sort((a, b) => providerName(a).localeCompare(providerName(b)));
 
   const stepsNow = (list: Chain[] | undefined, name: string) => list?.find((c) => c.name === name)?.steps;
+  // The editor can change or close while a write or its version check is in flight.
+  const revision = useRef(0);
+  const edit = (next?: FallbackDraft) => {
+    revision.current++;
+    setSaving(false);
+    setDraft(next);
+  };
   const open = (next: FallbackDraft) => {
     setWhy(undefined);
     setBase({
       etag: props.chains.data?.etag,
       steps: next.existing ? stepsNow(props.chains.data?.chains, next.name) : undefined,
     });
-    setDraft(next);
+    edit(next);
   };
   const { wanted } = props;
   useEffect(() => {
@@ -332,9 +341,10 @@ export function Fallbacks(props: {
     return { etag: r.body.etag, unchanged: same(now, was) || (goneIsFine && now === undefined), now };
   };
   const save = async () => {
-    if (!draft) return;
+    if (!draft || saving) return;
     const bad = draftProblem(draft, names);
     if (bad) return setWhy(bad);
+    const submitted = revision.current;
     setSaving(true);
     try {
       const name = draft.name.trim();
@@ -344,6 +354,18 @@ export function Fallbacks(props: {
         send: (ifMatch) => api.saveChain(name, stepsOf(draft), ifMatch),
         reread: async () => (fresh = await reread(name, base.steps)),
       });
+      if (sent.kind === "sent" && sent.reply.status === 401) return unauthorized();
+      if (submitted !== revision.current) {
+        const error = sent.kind === "changed" ? t("changed") : problem(sent.reply);
+        if (error !== undefined)
+          toasts?.show({
+            kind: "note",
+            tone: "bad",
+            title: t("notSaved", { model: name }),
+            body: p.text(error, identities),
+          });
+        return props.chains.reload();
+      }
       if (sent.kind === "changed") {
         setBase({ etag: fresh?.etag, steps: fresh?.now });
         if (fresh?.now !== undefined && !draft.existing) setDraft({ ...draft, name, existing: true });
@@ -351,7 +373,6 @@ export function Fallbacks(props: {
         return props.chains.reload();
       }
       const reply = sent.reply;
-      if (reply.status === 401) return unauthorized();
       if (reply.status === 409) {
         setDraft(undefined);
         return props.onYaml();
@@ -366,7 +387,7 @@ export function Fallbacks(props: {
       setDraft(undefined);
       props.chains.reload();
     } finally {
-      setSaving(false);
+      if (submitted === revision.current) setSaving(false);
     }
   };
   const remove = async (name: string) => {
@@ -393,7 +414,7 @@ export function Fallbacks(props: {
     draft ? (
       <Editor
         draft={draft}
-        onChange={setDraft}
+        onChange={edit}
         accounts={props.accounts}
         models={props.models}
         providers={providers}
@@ -401,7 +422,7 @@ export function Fallbacks(props: {
         saving={saving}
         inline={inline}
         onSave={save}
-        onCancel={() => setDraft(undefined)}
+        onCancel={() => edit()}
       />
     ) : null;
 

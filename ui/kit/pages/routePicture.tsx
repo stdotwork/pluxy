@@ -116,6 +116,7 @@ export interface PictureProps {
   naming: ReturnType<typeof useNaming>;
   now: number;
   busy: boolean;
+  stale: boolean;
   waitMs: number;
   tellsReset: boolean;
   fallbacks: boolean;
@@ -668,8 +669,13 @@ export function RoutePicture(props: PictureProps) {
       ref={root}
       aria-busy={props.busy ? "true" : undefined}
     >
-      <p class="rp-answer" data-tone={verdict.tone} data-answer={answer.kind} aria-live="polite">
-        <Icon name={verdict.icon} size={16} />
+      <p
+        class="rp-answer"
+        data-tone={props.stale ? "warn" : verdict.tone}
+        data-answer={answer.kind}
+        aria-live="polite"
+      >
+        <Icon name={props.stale ? "clock" : verdict.icon} size={16} />
         <span>{answerText(plan, answer, { name: naming.byId })}</span>
       </p>
       {notesOf(plan, { name: naming.byId }).map((note, i) => (
