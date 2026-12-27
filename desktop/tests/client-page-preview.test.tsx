@@ -351,6 +351,24 @@ test("Claude Code: a user picked in the distribution shown is written to, and on
   ]);
 });
 
+test("Claude Code: a backup uses the previewed file in the selected WSL distribution", async () => {
+  const { ch, page, read } = await wslPage();
+  await page.pick("WSL");
+  await page.pick(UBUNTU);
+  await page.pick("me");
+  await read();
+  await page.open(MORE);
+  await page.click("Create backup");
+  expect(ch.writes.filter((w) => w.op === "backup-create")).toEqual([
+    {
+      pkg: "pluxy/claude-code",
+      op: "backup-create",
+      environment: { wsl: { distro: UBUNTU, user: "me" } },
+      input: { targets: claudeCodeRead(SETTINGS).targets },
+    },
+  ]);
+});
+
 test("Claude Code: while a write waits, where Claude Code runs cannot be changed", async () => {
   const answer = later<unknown>();
   const ch = channel({ wsl: { distros: [UBUNTU, DEBIAN] }, ops: { apply: () => answer.promise } });

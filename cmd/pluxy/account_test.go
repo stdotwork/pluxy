@@ -1016,7 +1016,7 @@ func TestCLIAccountAddThreeValuesAtEndOfInput(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("account add waited for a line after standard input ended")
 	}
-	if code != 2 || !strings.Contains(errOut, "Third") || strings.Contains(out, "added") {
+	if code != 2 || !strings.Contains(errOut, "needs Third: standard input gave 1 line,") || strings.Contains(out, "added") {
 		t.Fatalf("account add with one of three values: code=%d out=%q err=%q, want 2 and what it needs", code, out, errOut)
 	}
 	out, errOut, code = f.runIn("first\n", true, "account", "add", "test/ext", "--method", "triple", "--id", "triple-flag", "--input", "three=third")
@@ -1563,6 +1563,10 @@ func TestCLIAccountAddMissingValuesNamed(t *testing.T) {
 	want = "the sign-in needs Base URL, API key: standard input gave no line, and"
 	if code != 2 || !strings.Contains(errOut, want) {
 		t.Fatalf("no line for two values: code=%d err=%q, want it to contain %q", code, errOut, want)
+	}
+	_, errOut, code = f.runIn("", false, "account", "add", "test/ext", "--method", "url_key", "--input", "base_url=https://example.test")
+	if code != 2 || !strings.Contains(errOut, "in this order: API key, Quota (optional)") {
+		t.Errorf("base URL given by flag: code=%d err=%q, want only the fields read from standard input", code, errOut)
 	}
 }
 

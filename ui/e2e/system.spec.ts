@@ -69,6 +69,38 @@ test("About shows the build, Models the served models, and Another tool the addr
   await expect(pageTitle(page)).toHaveText("Tools");
 });
 
+test("switching APIs during a copy never marks a different address as Copied", async ({ page }) => {
+  await openPanel(page, core);
+  await signIn(page, core);
+  await openAnotherTool(page);
+  const pending = await page.evaluateHandle(() => {
+    const writes: { text: string; finish: () => void; fail: () => void }[] = [];
+    document.execCommand = () => false;
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: (text: string) => new Promise<void>((finish, fail) => writes.push({ text, finish, fail })),
+      },
+    });
+    return writes;
+  });
+  const card = address(page);
+  const copy = card.getByRole("button");
+  await copy.click();
+  expect(await pending.evaluate((writes) => writes.map((w) => w.text))).toEqual([`${core.base}/v1`]);
+  await card.getByRole("radio", { name: /Claude/ }).check();
+  await expect(card.locator("code")).toHaveText(core.base);
+  await pending.evaluate((writes) => writes.shift()?.finish());
+  expect(await copy.textContent()).toBe("Copy");
+
+  await copy.click();
+  await pending.evaluate((writes) => writes.shift()?.fail());
+  await expect(copy).toHaveText("Not copied");
+  await copy.click();
+  expect(await pending.evaluate((writes) => writes.map((w) => w.text))).toEqual([core.base]);
+  await pending.evaluate((writes) => writes.shift()?.finish());
+  await expect(copy).toHaveText("Copied");
+});
+
 test("Copy puts an address and a model's name on the clipboard", async ({ page, context }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await openPanel(page, core);

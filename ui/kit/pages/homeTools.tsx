@@ -16,6 +16,7 @@ const t = strings("home.tools", {
   checkAgain: "Check again",
   checkAgainOf: "Check {tool}'s settings again",
   still: "Still not readable.",
+  checkFailed: "Could not check the settings.",
   reconnect: "Connect again",
   reconnectOf: "Connect {tool} to pluxy again",
   reconnected: "{tool} uses pluxy again",
@@ -37,7 +38,7 @@ export function BrokenToolLine(props: { client: SetupClient; reload: () => Promi
   const { api, toasts } = useKit();
   const p = usePrivacy();
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<string>();
+  const [note, setNote] = useState<{ state: SetupClient["state"]; text: string }>();
   const { client } = props;
   const tool = client.name;
   const path = shownPath(client.config, p.on);
@@ -45,7 +46,7 @@ export function BrokenToolLine(props: { client: SetupClient; reload: () => Promi
   const act = async () => {
     setBusy(true);
     setNote(undefined);
-    let said: string | undefined = unreadable ? t("still") : undefined;
+    let said: string | undefined;
     if (!unreadable) {
       const failed = problem(await api.connectClient(client.id));
       if (failed !== undefined) said = t("failed", { reason: p.text(failed) });
@@ -57,9 +58,10 @@ export function BrokenToolLine(props: { client: SetupClient; reload: () => Promi
           body: t("reconnectedWhy", { tool }),
         });
     }
-    await props.reload();
+    const checked = await props.reload();
     setBusy(false);
-    setNote(said);
+    if (unreadable) said = t(checked ? "still" : "checkFailed");
+    if (said) setNote({ state: client.state, text: said });
   };
   return (
     <NeedLine
@@ -73,10 +75,10 @@ export function BrokenToolLine(props: { client: SetupClient; reload: () => Promi
       why={
         <>
           {t(unreadable ? "unreadable" : "away", { path, tool })}
-          {note && (
+          {note?.state === client.state && (
             <span class="al-fix-error" role="status">
               {" "}
-              {note}
+              {note.text}
             </span>
           )}
         </>

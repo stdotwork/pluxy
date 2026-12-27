@@ -57,6 +57,16 @@ func TestSpendCellsSayNoPriceInsteadOfZero(t *testing.T) {
 	}
 }
 
+func TestUsageRemainderKeepsUnpricedSubscriptionsInTheirColumn(t *testing.T) {
+	const reply = `{"enabled":true,"by":"device","total_requests":3,"subscription_cost_usd":1.5,
+		"unpriced_requests":2,"unpriced_subscription_requests":2,
+		"breakdown":[{"name":"laptop","total_requests":1,"unpriced_requests":1,"unpriced_subscription_requests":1}]}`
+	out, errOut, code := runAgainstReply(t, 200, reply, "usage", "--by", "device")
+	if code != 0 || !strings.Contains(strings.Join(strings.Fields(out), " "), "(this pluxy) 2 0 0 0 $0.00 $1.50, 1 no price") {
+		t.Errorf("exit %d, out %q, err %q", code, out, errOut)
+	}
+}
+
 func TestUSDKeepsAllRecordedDigits(t *testing.T) {
 	for v, want := range map[float64]string{
 		0: "$0.00", 25: "$25.00", 0.5: "$0.50", 0.015022: "$0.015022", 0.01: "$0.01", 1234.5: "$1,234.50",

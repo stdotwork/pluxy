@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useRef, useState } from "preact/hooks";
+import { useLayoutEffect, useRef, useState } from "preact/hooks";
 import type {
   AccountHere,
   DevicesReply,
@@ -489,7 +489,15 @@ export function BecomeHome(props: {
   const act = useLinkRun(props.reload);
   const address = linkAddress(host.address, props.devices);
 
+  const dismissed = useRef(false);
+  useLayoutEffect(
+    () => () => {
+      dismissed.current = true;
+    },
+    [],
+  );
   const finish = (withHome: boolean) => {
+    if (dismissed.current) return;
     props.close();
     const computers = props.others === undefined ? undefined : props.others + (withHome ? 1 : 0);
     if (computers === 0) return;
@@ -627,6 +635,7 @@ function FromCopy(props: { reload: () => void; back: ComponentChildren; done: ()
   const { api, toasts } = useKit();
   const p = usePrivacy();
   const [read, setRead] = useState<BackupRead>();
+  const picker = useRef<HTMLInputElement>(null);
   const act = useLinkRun(props.reload);
   const confirm = async () => {
     if (read?.kind !== "read") return;
@@ -642,7 +651,7 @@ function FromCopy(props: { reload: () => void; back: ComponentChildren; done: ()
         ? { body: t("movesCancelled", { accounts: cancelled.map(p.id).join(", ") }) }
         : {}),
     });
-    props.done();
+    if (picker.current) props.done();
   };
   return (
     <>
@@ -652,11 +661,17 @@ function FromCopy(props: { reload: () => void; back: ComponentChildren; done: ()
         <input
           type="file"
           multiple
-          ref={(el) => el?.setAttribute("webkitdirectory", "")}
+          disabled={act.busy}
+          ref={(el) => {
+            picker.current = el;
+            el?.setAttribute("webkitdirectory", "");
+          }}
           onChange={async (e) => {
             setRead(undefined);
             act.clear();
-            setRead(await readBackup(Array.from(e.currentTarget.files ?? [])));
+            const { files } = e.currentTarget;
+            const result = await readBackup(Array.from(files ?? []));
+            if (picker.current?.files === files) setRead(result);
           }}
         />
       </label>

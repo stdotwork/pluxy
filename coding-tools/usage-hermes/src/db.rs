@@ -140,6 +140,10 @@ impl Schema {
         let times: Vec<String> = SESSION_TIMES.iter().map(|t| self.session(t)).collect();
         format!("max({})", times.join(", "))
     }
+
+    fn model_time(&self) -> String {
+        format!("coalesce(u.last_seen, {})", self.model_row("first_seen"))
+    }
 }
 
 fn session_ids(c: &Connection) -> Result<HashMap<String, String>, String> {
@@ -182,7 +186,7 @@ fn sessions(c: &Connection, only: Option<&str>) -> Result<Vec<Session>, String> 
         let sum = COUNTERS.map(|n| s.model_row(n)).join(" + ");
         (
             format!("coalesce((SELECT sum({sum}) FROM session_model_usage u WHERE u.session_id = s.id), 0)"),
-            "coalesce((SELECT max(coalesce(u.last_seen, u.first_seen, 0)) FROM session_model_usage u WHERE u.session_id = s.id), 0)".to_string(),
+            format!("coalesce((SELECT max({}) FROM session_model_usage u WHERE u.session_id = s.id), 0)", s.model_time()),
         )
     } else {
         ("0".to_string(), "0".to_string())
@@ -266,9 +270,10 @@ fn read_session(c: &Connection, session: &str, out: &mut dyn Out) -> Result<(), 
     let mut by_model: BTreeMap<(i64, String), [u64; 6]> = BTreeMap::new();
     if s.has_by_model() {
         let q = format!(
-            "SELECT coalesce(u.model, ''), {}, coalesce(u.last_seen, u.first_seen, 0)
+            "SELECT coalesce(u.model, ''), {}, {}
              FROM session_model_usage u WHERE u.session_id = ?1",
-            s.counters(|n| s.model_row(n))
+            s.counters(|n| s.model_row(n)),
+            s.model_time()
         );
         let mut st = tx.prepare(&q).map_err(internal)?;
         let mut rows = st.query([session]).map_err(internal)?;

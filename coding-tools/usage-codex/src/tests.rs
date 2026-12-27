@@ -112,6 +112,21 @@ fn counts_a_token_count_without_a_cumulative_counter_as_it_is_and_keeps_nothing_
 }
 
 #[test]
+fn invalid_totals_neither_count_nor_reset_the_cumulative_counter() {
+    let rows = parse(&[
+        count(OCT29, json!({"totalTokens": 0})),
+        count(OCT29, json!({"total_tokens": 10})),
+        count(OCT29, json!({"total_tokens": null})),
+        count(OCT29, json!({"totalTokens": -1})),
+        count(OCT29, json!({"total_tokens": null, "output_tokens": 15})),
+    ]);
+    assert_eq!(
+        rows.rows,
+        BTreeMap::from([((OCT29, String::new()), t([0, 15, 0, 0, 0, 15, 3]))])
+    );
+}
+
+#[test]
 fn a_counter_that_falls_starts_again_from_the_lower_value() {
     let c = |input| json!({"input_tokens": input, "output_tokens": 0, "total_tokens": input});
     let rows = parse(&[
@@ -222,24 +237,26 @@ const NAME: &str = "rollout-2026-10-29T12-00-00-0198a000-0000-7000-8000-00000000
 
 #[test]
 fn reads_from_the_codex_home_and_names_a_file_by_its_name() {
+    let codex = Codex::default();
     let home = Path::new("/home/someone");
     assert_eq!(
-        Codex.default_roots(home),
+        codex.default_roots(home),
         [
             home.join(".codex/sessions"),
             home.join(".codex/archived_sessions")
         ]
     );
-    assert!(Codex.wanted(Path::new("/a/b/x.jsonl")) && Codex.wanted(Path::new("X.JSONL")));
-    assert!(!Codex.wanted(Path::new("/a/b/x.json")) && !Codex.wanted(Path::new("/a/jsonl")));
+    assert!(codex.wanted(Path::new("/a/b/x.jsonl")) && codex.wanted(Path::new("X.JSONL")));
+    assert!(!codex.wanted(Path::new("/a/b/x.json")) && !codex.wanted(Path::new("/a/jsonl")));
     let active = home.join(".codex/sessions/2026/10/29").join(NAME);
     let archived = home.join(".codex/archived_sessions").join(NAME);
-    assert_eq!(Codex.file_id(&active).as_deref(), Some(NAME));
-    assert_eq!(Codex.file_id(&archived), Codex.file_id(&active));
+    assert_eq!(codex.file_id(&active).as_deref(), Some(NAME));
+    assert_eq!(codex.file_id(&archived), codex.file_id(&active));
 }
 
 #[test]
 fn finds_a_file_by_name_where_codex_puts_it_and_elsewhere() {
+    let codex = Codex::default();
     if !links_allowed() {
         return;
     }
@@ -251,10 +268,10 @@ fn finds_a_file_by_name_where_codex_puts_it_and_elsewhere() {
     for p in [&dated, &other, &flat] {
         write(p, "{}\n");
     }
-    assert_eq!(Codex.locate(&roots, NAME), Some(dated.clone()));
-    assert_eq!(Codex.locate(&roots, "deep.jsonl"), Some(other));
-    assert_eq!(Codex.locate(&roots, "flat.jsonl"), Some(flat));
-    assert_eq!(Codex.locate(&roots, "missing.jsonl"), None);
+    assert_eq!(codex.locate(&roots, NAME), Some(dated.clone()));
+    assert_eq!(codex.locate(&roots, "deep.jsonl"), Some(other));
+    assert_eq!(codex.locate(&roots, "flat.jsonl"), Some(flat));
+    assert_eq!(codex.locate(&roots, "missing.jsonl"), None);
     for bad in [
         "../sessions/2026/10/29/x.jsonl",
         "/etc/passwd",
@@ -262,27 +279,59 @@ fn finds_a_file_by_name_where_codex_puts_it_and_elsewhere() {
         "..",
         "",
     ] {
-        assert_eq!(Codex.locate(&roots, bad), None, "{bad:?}");
+        assert_eq!(codex.locate(&roots, bad), None, "{bad:?}");
     }
     let link = roots[1].join("link.jsonl");
     make_link(&dated, &link).unwrap();
-    assert_eq!(Codex.locate(&roots, "link.jsonl"), None);
+    assert_eq!(codex.locate(&roots, "link.jsonl"), None);
     let _ = std::fs::remove_dir_all(dir);
 }
 
 #[test]
-fn a_session_in_both_folders_is_the_newer_file() {
+fn a_session_in_multiple_folders_uses_the_newest_surviving_copy() {
     let dir = folder("copy");
     let roots = [dir.join("sessions"), dir.join("archived_sessions")];
-    let dated = roots[0].join("2026/10/29").join(NAME);
-    let archived = roots[1].join(NAME);
-    write(&dated, "{}\n");
-    std::thread::sleep(std::time::Duration::from_millis(20));
-    write(&archived, "{}\n{}\n");
-    let (found, _) = pluxy_usage::scan(&roots, &|p| Codex.wanted(p), &|| false).unwrap();
-    assert_eq!(found[0].path, archived);
-    assert_eq!(Codex.locate(&roots, NAME), Some(archived));
-    let _ = std::fs::remove_dir_all(dir);
+    for (older, newer, remove_newest) in [
+        ("sessions/2026/10/29", "archived_sessions", false),
+        ("archived_sessions", "sessions/import/laptop", false),
+        ("sessions/import/tower", "sessions/import/laptop", true),
+    ] {
+        let codex = Codex::default();
+        let old = dir.join(older).join(NAME);
+        let new = dir.join(newer).join(NAME);
+        for (path, tokens, time) in [(&old, 7, OCT29), (&new, 301, OCT29 + 100)] {
+            let line = count(OCT29, json!({"total_tokens": tokens}));
+            write(path, &format!("{line}\n"));
+            std::fs::File::options()
+                .write(true)
+                .open(path)
+                .unwrap()
+                .set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(time as u64))
+                .unwrap();
+        }
+        let (found, _) = pluxy_usage::scan(&roots, &|p| codex.wanted(p), &|| false).unwrap();
+        assert_eq!(found[0].path, new);
+        assert_eq!(found[1].path, old);
+        for file in &found {
+            let root = roots.iter().find(|r| file.path.starts_with(r)).unwrap();
+            codex.entries(root, file);
+        }
+        let (expected, tokens) = if remove_newest {
+            std::fs::remove_file(new).unwrap();
+            (&found[1], 7)
+        } else {
+            (&found[0], 301)
+        };
+        for reader in [codex, Codex::default()] {
+            let path = reader.locate(&roots, NAME).unwrap();
+            let (bytes, size, mtime) = pluxy_usage::read_file(&path).unwrap();
+            assert_eq!(path, expected.path);
+            assert_eq!((size, mtime), (expected.size, expected.mtime_ns));
+            let rows = parse(&[serde_json::from_slice(&bytes).unwrap()]);
+            assert_eq!(rows.rows[&(OCT29, String::new())].total, tokens);
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
 
 fn make_link(target: impl AsRef<Path>, link: impl AsRef<Path>) -> std::io::Result<()> {

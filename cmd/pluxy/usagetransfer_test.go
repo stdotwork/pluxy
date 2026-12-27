@@ -55,6 +55,19 @@ func TestUsageExportJSONLOnATerminalStillWritesTheStreamUnchanged(t *testing.T) 
 	}
 }
 
+func TestUsageExportRefusesAmbiguousDeviceNames(t *testing.T) {
+	for _, format := range []string{"csv", "jsonl"} {
+		srv, calls := fakeConfigCore(t, map[string]string{
+			"GET /devices":      `{"devices":[{"id":"dev1","name":"Laptop"},{"id":"dev2","name":"laptop"}]}`,
+			"GET /usage/export": exportStream,
+		})
+		out, errOut, code := runLogs(srv, false, "usage", "export", "--format", format, "--device", "laptop")
+		if code != exitUsage || out != "" || !strings.Contains(errOut, "--device: dev1, dev2") || len(calls()) != 1 {
+			t.Errorf("%s: exit %d, out %q, err %q, calls %v", format, code, out, errOut, calls())
+		}
+	}
+}
+
 func TestUsageExportJSONLReportsAServerError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)

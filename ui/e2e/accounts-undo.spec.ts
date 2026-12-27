@@ -197,14 +197,23 @@ test("Undo stays while the focus is on it, and Dismiss gives the focus back", as
   await action(page, "Done").focus();
   while (!(await undo(page).evaluate((el) => el === document.activeElement)))
     await page.keyboard.press("Tab");
+  await undo(page).hover();
+  await page.mouse.move(0, 0);
   await page.clock.runFor(60_000);
   await expect(undo(page)).toBeFocused();
   await page.keyboard.press("Tab");
+  await page.clock.runFor(21_000);
+  await expect(notices(page).getByRole("button", { name: "Dismiss" })).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(undo(page)).toHaveCount(0);
   await expect(action(page, "Done")).toBeFocused();
 
   await action(page, "Turn on").click();
+  await expect(undo(page)).toBeVisible();
+  await undo(page).hover();
+  await undo(page).focus();
+  await action(page, "Done").focus();
+  await page.clock.runFor(21_000);
   await expect(undo(page)).toBeVisible();
   await page.mouse.move(0, 0);
   await page.clock.runFor(21_000);

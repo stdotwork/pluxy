@@ -99,6 +99,12 @@ export function ToastStack(props: { store: Toasts }) {
   const list = useToastList(store);
   const stack = useRef<HTMLElement>(null);
   useRoom(stack, list.length);
+  const hovered = useRef(false);
+  useLayoutEffect(() => () => store.resume(), [store]);
+  useLayoutEffect(() => {
+    if (!list.length) hovered.current = false;
+    if (!hovered.current && !stack.current?.contains(document.activeElement)) store.resume();
+  }, [list, store]);
   const cameFrom = useRef<HTMLElement>(undefined);
   const giveFocusBack = () => {
     if (!stack.current?.contains(document.activeElement)) return;
@@ -111,14 +117,23 @@ export function ToastStack(props: { store: Toasts }) {
       class="b-toast-stack"
       data-part="toast-stack"
       aria-label={t("notifications")}
-      onPointerEnter={() => store.pause()}
-      onPointerLeave={() => store.resume()}
+      onPointerEnter={() => {
+        hovered.current = true;
+        store.pause();
+      }}
+      onPointerLeave={(e) => {
+        hovered.current = false;
+        if (!e.currentTarget.contains(document.activeElement)) store.resume();
+      }}
       onFocusIn={(e) => {
         const from = e.relatedTarget;
         if (from instanceof HTMLElement && !e.currentTarget.contains(from)) cameFrom.current = from;
         store.pause();
       }}
-      onFocusOut={() => store.resume()}
+      onFocusOut={(e) => {
+        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+        if (!hovered.current) store.resume();
+      }}
     >
       {list.map((toast) => (
         <ToastCard

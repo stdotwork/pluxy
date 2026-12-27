@@ -1,5 +1,5 @@
 import type { ComponentChildren } from "preact";
-import { useEffect, useRef } from "preact/hooks";
+import { useEffect, useLayoutEffect } from "preact/hooks";
 import type { Account, QuotaLimit, SetupClient } from "../api";
 import { Button } from "../base";
 import { Icon, type IconName } from "../icons";
@@ -92,7 +92,6 @@ function Line(props: {
 function useProofs(clients: SetupClient[]) {
   const s = useSetupState();
   const { api, unauthorized } = useKit();
-  const live = useRef(true);
   const test = async (client: SetupClient) => {
     s.setProof(client.id, () => ({ phase: "sending" }));
     const r = await api.testClient(client.id);
@@ -108,11 +107,11 @@ function useProofs(clients: SetupClient[]) {
     if (e && client) s.setProof(client.id, (now) => afterRequest(now, e));
   });
   const ids = clients.map((c) => c.id).join(" ");
-  useEffect(() => {
-    live.current = true;
+  useLayoutEffect(() => {
+    let live = true;
     const run = async () => {
       for (const client of clients) {
-        if (!live.current) return;
+        if (!live) return;
         if (s.proofs[client.id]) continue;
         if (needsOwnRequest(client, s.accounts, s.models))
           s.setProof(client.id, () => ({ phase: "waiting" }));
@@ -121,7 +120,7 @@ function useProofs(clients: SetupClient[]) {
     };
     void run();
     return () => {
-      live.current = false;
+      live = false;
     };
   }, [ids]);
   return test;

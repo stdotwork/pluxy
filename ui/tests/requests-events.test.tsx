@@ -10,6 +10,7 @@ import { RUNNING_SETTLE_MS, useRunning } from "../kit/pages/requestsLive";
 import { PrivacyContext, privacyMasks } from "../kit/privacy";
 import { type Kit, KitContext } from "../kit/ui";
 import { all, button, mountIn, restoreDom, settle } from "./fakeDom";
+import { RefreshFrame } from "./refreshFrame";
 
 const globals = ["location", "history"] as const;
 const originals = globals.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
@@ -71,7 +72,13 @@ async function mountWith(
     await act(async () => send(type, data));
     await settle();
   };
-  return { root, reads, hear, host };
+  const click = async (label: string) => {
+    await act(async () => {
+      button(root, label).dispatchEvent(new Event("click"));
+    });
+    await settle();
+  };
+  return { root, reads, hear, host, click };
 }
 
 const finished = {
@@ -97,7 +104,7 @@ function requestsAnswer(path: string): Answer {
 }
 
 test("a refused spreadsheet save shows neither a saved count nor a warning about names in the file", async () => {
-  const { root, host } = await mountWith(
+  const { root, host, click } = await mountWith(
     <RequestsPage />,
     (path) => {
       if (!path.startsWith("/usage/events")) return requestsAnswer(path);
@@ -113,18 +120,12 @@ test("a refused spreadsheet save shows neither a saved count nor a warning about
     },
     true,
   );
-  const save = async () => {
-    await act(async () => {
-      button(root, "Save as spreadsheet").dispatchEvent(new Event("click"));
-    });
-    await settle();
-  };
   host.saveFile = async (name) => `/downloads/${name}`;
-  await save();
+  await click("Save as spreadsheet");
   expect(root.textContent).toContain("pluxy keeps more.");
   expect(root.textContent).toContain("Names are hidden on screen only.");
   host.saveFile = () => Promise.reject("disk full");
-  await save();
+  await click("Save as spreadsheet");
   expect(root.textContent).toContain("Not saved: disk full");
   expect(root.textContent).not.toContain("pluxy keeps more.");
   expect(root.textContent).not.toContain("Names are hidden on screen only.");
@@ -207,6 +208,60 @@ test("a request that started during an old read of what is running appears once 
   expect(page.root.textContent).toBe("started-meanwhile");
 });
 
+const unavailable: Answer = { status: 503, body: { error: { code: "internal", message: "down" } } };
+
+function requestPage(rows: (typeof finished)[], query: URLSearchParams) {
+  const before = Number(query.get("before"));
+  const matching = rows.filter((r) => !before || r.seq < before);
+  const events = matching.slice(0, Number(query.get("limit")));
+  return ok({
+    enabled: true,
+    events,
+    next: events.at(-1)?.seq,
+    more: matching.length > events.length,
+    lost: false,
+  });
+}
+
+for (const action of ["Refresh", "reconnect", "Show older"]) {
+  test(`Try again after ${action} repeats the failed read with the same filters`, async () => {
+    location.hash = "#/requests?provider=test%2Flocal";
+    const row = (seq: number) => ({
+      ...finished,
+      seq,
+      provider: "test/local",
+      id: `trace-${seq}`,
+      model: seq === 1 ? "oldest" : `model-${seq}`,
+    });
+    const rows = Array.from({ length: 51 }, (_, i) => row(51 - i));
+    let fail = false;
+    const page = await mountWith(
+      <RefreshFrame>
+        <RequestsPage />
+      </RefreshFrame>,
+      (path) => {
+        if (!path.startsWith("/usage/events")) return requestsAnswer(path);
+        return fail ? unavailable : requestPage(rows, new URL(path, "http://localhost").searchParams);
+      },
+    );
+    page.reads.length = 0;
+    fail = true;
+    if (action === "reconnect") await page.hear("ready");
+    else await page.click(action);
+    expect(page.root.textContent).toContain("model-51");
+    expect(page.root.textContent).not.toContain("oldest");
+    rows.unshift(row(52));
+    fail = false;
+    await page.click("Try again");
+    const reads = page.reads.filter((path) => path.startsWith("/usage/events"));
+    expect(reads).toHaveLength(2);
+    expect(reads[1]).toBe(reads[0]);
+    expect(reads[1]).toContain("provider=test%2Flocal");
+    expect(page.root.textContent).toContain(action === "Show older" ? "oldest" : "model-52");
+    expect(page.root.textContent).not.toContain("Try again");
+  });
+}
+
 test("Nearby keeps the original request when more than a page arrived during a disconnect", async () => {
   const device = "d".repeat(32);
   location.hash = `#/requests?device=${device}&since=2026-12-01T09:55:00Z&until=2026-12-01T10:05:00Z`;
@@ -217,20 +272,12 @@ test("Nearby keeps the original request when more than a page arrived during a d
   });
   const row = (seq: number) => ({ ...finished, seq, device, id: `trace-${seq}`, model: `model-${seq}` });
   const rows = [{ ...row(7), failed: true }, row(6)];
+  let fail = false;
   const page = await mountWith(<RequestsPage />, (path) => {
     if (!path.startsWith("/usage/events")) return requestsAnswer(path);
     const query = new URL(path, "http://localhost").searchParams;
     expect(query.get("device")).toBe(device);
-    const before = Number(query.get("before"));
-    const matching = rows.filter((r) => !before || r.seq < before);
-    const events = matching.slice(0, Number(query.get("limit")));
-    return ok({
-      enabled: true,
-      events,
-      next: events.at(-1)?.seq,
-      more: matching.length > events.length,
-      lost: false,
-    });
+    return fail ? unavailable : requestPage(rows, query);
   });
   expect(page.root.textContent).toContain("Original");
   rows.unshift(...Array.from({ length: 51 }, (_, i) => row(58 - i)));
@@ -244,21 +291,24 @@ test("Nearby keeps the original request when more than a page arrived during a d
   await page.hear("request.finished", { ...row(59), device: "other", failed: true });
   expect(page.root.textContent).not.toContain("model-59");
   await page.hear("ready");
-  const loadGap = async () => {
-    await act(async () => {
-      button(page.root, "Show missing requests").dispatchEvent(new Event("click"));
-    });
-    await settle();
-  };
-  await loadGap();
+  fail = true;
+  await page.click("Show missing requests");
+  expect(page.root.textContent).toContain("Original");
+  fail = false;
+  await page.click("Try again");
   expect(page.root.textContent).toContain("model-8");
   expect(page.root.textContent.match(/Original/g)).toHaveLength(1);
   expect(page.root.textContent).toContain("every matching request");
 
   rows.unshift(...Array.from({ length: 51 }, (_, i) => row(110 - i)));
+  fail = true;
   await page.hear("ready");
+  fail = false;
+  await page.click("Try again");
+  expect(page.root.textContent).toContain("model-110");
+  expect(page.root.textContent).toContain("Original");
   rows.length = 50;
-  await loadGap();
+  await page.click("Show missing requests");
   expect(page.root.textContent).not.toContain("Show missing requests");
   expect(page.root.textContent).not.toContain("Original");
   expect(page.root.textContent).toContain("model-110");

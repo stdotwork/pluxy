@@ -1255,7 +1255,7 @@ func (x *invocation) startInputs(fields []protocol.LoginInput, in signInInputs, 
 			if optionalInput(f, in.kept) {
 				continue
 			}
-			return nil, false, missingInputs(fields, in, f, read)
+			return nil, false, x.missingInputs(fields, in, f, read)
 		}
 		if err := lines.field(&f); err != nil {
 			return nil, false, err
@@ -1282,8 +1282,9 @@ func (x *invocation) startInputs(fields []protocol.LoginInput, in signInInputs, 
 				if optionalInput(f, in.kept) {
 					break
 				}
-				return nil, false, missingInputs(fields, in, f, read)
+				return nil, false, x.missingInputs(fields, in, f, read)
 			}
+			read++
 			var complete bool
 			if text, complete, err = value.add(r); err != nil {
 				return nil, false, err
@@ -1295,7 +1296,6 @@ func (x *invocation) startInputs(fields []protocol.LoginInput, in signInInputs, 
 				break
 			}
 		}
-		read++
 		if text != "" || !optionalInput(f, in.kept) {
 			out[f.Name] = text
 		}
@@ -1304,12 +1304,12 @@ func (x *invocation) startInputs(fields []protocol.LoginInput, in signInInputs, 
 	return out, ended, nil
 }
 
-func missingInputs(fields []protocol.LoginInput, in signInInputs, first protocol.LoginInput, read int) error {
+func (x *invocation) missingInputs(fields []protocol.LoginInput, in signInInputs, first protocol.LoginInput, read int) error {
 	var missing, order []string
 	secret, flagOK := false, false
 	started := false
 	for _, f := range fields {
-		if _, ok := in.vals[f.Name]; ok || in.skipOptional && f.Optional {
+		if _, ok := x.opts.input.values[f.Name]; ok || in.skipOptional && f.Optional {
 			continue
 		}
 		name := fieldName(f)
