@@ -288,19 +288,18 @@ fn finds_a_file_by_name_where_codex_puts_it_and_elsewhere() {
 }
 
 #[test]
-fn a_session_in_both_folders_is_the_newer_file() {
+fn a_session_in_multiple_folders_uses_the_newest_surviving_copy() {
     let dir = folder("copy");
     let roots = [dir.join("sessions"), dir.join("archived_sessions")];
-    let archived = roots[1].join(NAME);
-    for (folder, newer) in [("2026/10/29", false), ("import/laptop", true)] {
+    for (older, newer, remove_newest) in [
+        ("sessions/2026/10/29", "archived_sessions", false),
+        ("archived_sessions", "sessions/import/laptop", false),
+        ("sessions/import/tower", "sessions/import/laptop", true),
+    ] {
         let codex = Codex::default();
-        let nested = roots[0].join(folder).join(NAME);
-        let (old, new) = if newer {
-            (&archived, &nested)
-        } else {
-            (&nested, &archived)
-        };
-        for (path, tokens, time) in [(old, 7, OCT29), (new, 301, OCT29 + 100)] {
+        let old = dir.join(older).join(NAME);
+        let new = dir.join(newer).join(NAME);
+        for (path, tokens, time) in [(&old, 7, OCT29), (&new, 301, OCT29 + 100)] {
             let line = count(OCT29, json!({"total_tokens": tokens}));
             write(path, &format!("{line}\n"));
             std::fs::File::options()
@@ -311,22 +310,28 @@ fn a_session_in_both_folders_is_the_newer_file() {
                 .unwrap();
         }
         let (found, _) = pluxy_usage::scan(&roots, &|p| codex.wanted(p), &|| false).unwrap();
-        assert_eq!(&found[0].path, new);
+        assert_eq!(found[0].path, new);
+        assert_eq!(found[1].path, old);
         for file in &found {
             let root = roots.iter().find(|r| file.path.starts_with(r)).unwrap();
             codex.entries(root, file);
         }
+        let (expected, tokens) = if remove_newest {
+            std::fs::remove_file(new).unwrap();
+            (&found[1], 7)
+        } else {
+            (&found[0], 301)
+        };
         for reader in [codex, Codex::default()] {
             let path = reader.locate(&roots, NAME).unwrap();
             let (bytes, size, mtime) = pluxy_usage::read_file(&path).unwrap();
-            assert_eq!(path, found[0].path);
-            assert_eq!((size, mtime), (found[0].size, found[0].mtime_ns));
+            assert_eq!(path, expected.path);
+            assert_eq!((size, mtime), (expected.size, expected.mtime_ns));
             let rows = parse(&[serde_json::from_slice(&bytes).unwrap()]);
-            assert_eq!(rows.rows[&(OCT29, String::new())].total, 301);
+            assert_eq!(rows.rows[&(OCT29, String::new())].total, tokens);
         }
-        std::fs::remove_file(nested).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
     }
-    std::fs::remove_dir_all(dir).unwrap();
 }
 
 fn make_link(target: impl AsRef<Path>, link: impl AsRef<Path>) -> std::io::Result<()> {

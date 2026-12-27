@@ -9,19 +9,21 @@ use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+type ListedPaths = HashMap<String, Vec<PathBuf>>;
+
 #[derive(Default)]
 struct Codex {
-    paths: Mutex<Option<HashMap<String, PathBuf>>>,
+    paths: Mutex<Option<ListedPaths>>,
 }
 
 impl Codex {
-    fn remember(&self, paths: &mut HashMap<String, PathBuf>, file: &Found) {
+    fn remember(&self, paths: &mut ListedPaths, file: &Found) {
         if let Some(id) = self.file_id(&file.path) {
-            paths.entry(id).or_insert_with(|| file.path.clone());
+            paths.entry(id).or_default().push(file.path.clone());
         }
     }
 
-    fn listed_path(&self, roots: &[PathBuf], id: &str) -> Option<PathBuf> {
+    fn listed_paths(&self, roots: &[PathBuf], id: &str) -> Vec<PathBuf> {
         let mut paths = self.paths.lock().unwrap_or_else(|e| e.into_inner());
         let paths = paths.get_or_insert_with(|| {
             let mut index = HashMap::new();
@@ -32,7 +34,7 @@ impl Codex {
             }
             index
         });
-        paths.get(id).cloned()
+        paths.get(id).cloned().unwrap_or_default()
     }
 }
 
@@ -70,8 +72,9 @@ impl Parser for Codex {
         };
         let wanted = |p: &Path| self.wanted(p);
         if let Some(path) = self
-            .listed_path(roots, id)
-            .and_then(|p| pluxy_usage::locate(roots, p.to_str()?, &wanted))
+            .listed_paths(roots, id)
+            .iter()
+            .find_map(|p| pluxy_usage::locate(roots, p.to_str()?, &wanted))
         {
             return Some(path);
         }
